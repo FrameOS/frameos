@@ -14,6 +14,7 @@ type
     eoSystem = "system"
     eoEventMap = "eventMap"
     eoPanel = "panel"
+    eoVoice = "voice"
   EventClass* = enum
     ecLifecycle = "lifecycle"
     ecInput = "input"
@@ -82,6 +83,7 @@ type
     eiRestart
     eiReboot
     eiUploadScenes
+    eiUiAction
     eiVoiceChat
     eiScreenLock
     eiCustom
@@ -199,10 +201,11 @@ const
   evRestart* = "restart"
   evReboot* = "reboot"
   evUploadScenes* = "uploadScenes"
+  evUiAction* = "uiAction"
   evVoiceChat* = "voiceChat"
   evScreenLock* = "screenLock"
 
-  ContractEventNames*: array[44, string] = [
+  ContractEventNames*: array[45, string] = [
     evInit,
     evRender,
     evOpen,
@@ -245,11 +248,12 @@ const
     evRestart,
     evReboot,
     evUploadScenes,
+    evUiAction,
     evVoiceChat,
     evScreenLock,
   ]
 
-  ContractEventPolicies*: array[44, EventPolicy] = [
+  ContractEventPolicies*: array[45, EventPolicy] = [
     EventPolicy( # init
       class: ecLifecycle, device: edNone, listen: true, dispatch: false,
       origins: {eoSystem, eoHttpAdmin},
@@ -468,19 +472,19 @@ const
       linux: true, esp32: true, wasm: true),
     EventPolicy( # setSceneState
       class: ecSceneCommand, device: edNone, listen: false, dispatch: true,
-      origins: {eoPreview, eoScene, eoSchedule, eoHttpWrite, eoHttpAdmin, eoCloud, eoSystem, eoEventMap},
+      origins: {eoPreview, eoScene, eoSchedule, eoHttpWrite, eoHttpAdmin, eoCloud, eoSystem, eoEventMap, eoVoice},
       renderAfter: raIfStateChanged, coalesceLatest: false, log: elFull,
       aliasOfIndex: -1,
       linux: true, esp32: true, wasm: true),
     EventPolicy( # setCurrentScene
       class: ecSceneCommand, device: edNone, listen: false, dispatch: true,
-      origins: {eoPreview, eoScene, eoSchedule, eoHttpWrite, eoHttpAdmin, eoCloud, eoSystem, eoEventMap},
+      origins: {eoPreview, eoScene, eoSchedule, eoHttpWrite, eoHttpAdmin, eoCloud, eoSystem, eoEventMap, eoVoice},
       renderAfter: raAlways, coalesceLatest: false, log: elFull,
       aliasOfIndex: -1,
       linux: true, esp32: true, wasm: true),
     EventPolicy( # sceneSwitcher
       class: ecSceneCommand, device: edNone, listen: false, dispatch: true,
-      origins: {eoPreview, eoScene, eoSchedule, eoHttpWrite, eoHttpAdmin, eoSystem, eoEventMap},
+      origins: {eoPreview, eoScene, eoSchedule, eoHttpWrite, eoHttpAdmin, eoSystem, eoEventMap, eoVoice},
       renderAfter: raAlways, coalesceLatest: false, log: elFull,
       aliasOfIndex: -1,
       linux: true, esp32: true, wasm: true),
@@ -492,14 +496,14 @@ const
       linux: true, esp32: true, wasm: true),
     EventPolicy( # back
       class: ecSceneCommand, device: edNone, listen: true, dispatch: false,
-      origins: {eoPreview, eoScene, eoSchedule, eoHttpWrite, eoHttpAdmin, eoSystem, eoEventMap},
+      origins: {eoPreview, eoScene, eoSchedule, eoHttpWrite, eoHttpAdmin, eoSystem, eoEventMap, eoVoice},
       renderAfter: raIfStateChanged, coalesceLatest: false, log: elFull,
       aliasOfIndex: -1,
       heardByAll: true,
       linux: true, esp32: true, wasm: true),
     EventPolicy( # forward
       class: ecSceneCommand, device: edNone, listen: true, dispatch: false,
-      origins: {eoPreview, eoScene, eoSchedule, eoHttpWrite, eoHttpAdmin, eoSystem, eoEventMap},
+      origins: {eoPreview, eoScene, eoSchedule, eoHttpWrite, eoHttpAdmin, eoSystem, eoEventMap, eoVoice},
       renderAfter: raIfStateChanged, coalesceLatest: false, log: elFull,
       aliasOfIndex: -1,
       heardByAll: true,
@@ -536,6 +540,12 @@ const
       renderAfter: raNever, coalesceLatest: false, log: elFull,
       aliasOfIndex: -1,
       linux: true, esp32: true, wasm: false),
+    EventPolicy( # uiAction
+      class: ecSceneCommand, device: edNone, listen: false, dispatch: true,
+      origins: {eoVoice, eoPreview, eoScene, eoHttpWrite, eoHttpAdmin, eoSystem},
+      renderAfter: raIfStateChanged, coalesceLatest: false, log: elFull,
+      aliasOfIndex: -1,
+      linux: true, esp32: true, wasm: true),
     EventPolicy( # voiceChat
       class: ecDeviceCommand, device: edNone, listen: false, dispatch: false,
       origins: {eoEventMap},
@@ -552,7 +562,7 @@ const
 
   CustomEventPolicy* = EventPolicy(
     class: ecCustom, device: edNone, listen: true, dispatch: true,
-    origins: {eoDriver, eoPreview, eoScene, eoHttpWrite, eoHttpAdmin, eoSystem},
+    origins: {eoDriver, eoPreview, eoScene, eoHttpWrite, eoHttpAdmin, eoSystem, eoVoice},
     renderAfter: raIfStateChanged, coalesceLatest: false, log: elFull,
     aliasOfIndex: -1, heardByAll: true,
     linux: true, esp32: true, wasm: true)
@@ -560,7 +570,7 @@ const
   SceneChangedLogEvents*: array[3, string] = ["render:scene", "render:sceneChange", "event:setCurrentScene"]
   SceneStateChangedLogEvents*: array[3, string] = ["event:setSceneState", "event:setCurrentScene", "event:uploadScenes"]
 
-  ContractEventNamesText = "init\nrender\nopen\nclose\nkeyDown\nkeyUp\ntextInput\npointerMove\npointerDown\npointerUp\npointerCancel\nuiTimer\nmouseMove\nmouseDown\nmouseUp\ntap\ndoubleTap\nlongPress\nswipe\npinch\nedgeSwipe\nwheel\ntilt\nflick\nshake\norientation\nturnOn\nturnOff\ntoggleScreen\ngpio\nbutton\nsetSceneState\nsetCurrentScene\nsceneSwitcher\nsceneSettings\nback\nforward\nmetrics\nreload\nrestart\nreboot\nuploadScenes\nvoiceChat\nscreenLock\n"
+  ContractEventNamesText = "init\nrender\nopen\nclose\nkeyDown\nkeyUp\ntextInput\npointerMove\npointerDown\npointerUp\npointerCancel\nuiTimer\nmouseMove\nmouseDown\nmouseUp\ntap\ndoubleTap\nlongPress\nswipe\npinch\nedgeSwipe\nwheel\ntilt\nflick\nshake\norientation\nturnOn\nturnOff\ntoggleScreen\ngpio\nbutton\nsetSceneState\nsetCurrentScene\nsceneSwitcher\nsceneSettings\nback\nforward\nmetrics\nreload\nrestart\nreboot\nuploadScenes\nuiAction\nvoiceChat\nscreenLock\n"
 
 proc contractEventIndex*(name: string): int {.raises: [].} =
   ## Index into the tables above, -1 for a custom event: where `name` stands
