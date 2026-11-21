@@ -1,0 +1,22 @@
+{
+  "name": "Voice memos",
+  "category": "data",
+  "description": "Memos spoken into the frame's microphone (the voiceMemo event) or typed, saved as text files in the assets folder and listed newest first.",
+  "version": "1.1.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "events": [
+    "voiceMemo",
+    "back",
+    "forward"
+  ],
+  "permissions": [
+    "assets",
+    "assets-write"
+  ]
+}
