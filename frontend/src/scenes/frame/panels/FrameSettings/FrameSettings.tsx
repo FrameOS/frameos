@@ -11,6 +11,7 @@ import { GpioButtonsSection, InputSettingsSection } from './fields/sharedFields'
 import { ButtonActionsSection } from './fields/buttonActionsSection'
 import { ColorsSection } from './fields/colorsSection'
 import { SoundSection } from './sections/soundSection'
+import { DitheringSection } from './fields/ditheringSection'
 import { FrameSettingsSection } from './sections/FrameSettingsSection'
 import { LanAccessSection } from './sections/lanAccessSection'
 import { LayoutsSection } from './sections/layoutsSection'
@@ -221,6 +222,9 @@ function FrameSettingsPanel(): JSX.Element {
         </FrameSettingsSection>
         <FrameSettingsSection sectionKey="palette">
           <PaletteSection />
+        </FrameSettingsSection>
+        <FrameSettingsSection sectionKey="dithering">
+          <DitheringSection />
         </FrameSettingsSection>
         <FrameSettingsSection sectionKey="colors">
           <ColorsSection />

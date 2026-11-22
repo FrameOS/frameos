@@ -807,6 +807,8 @@ export interface FrameType {
   error_behavior?: FrameErrorBehavior
   palette?: Palette
   colors?: FrameColors
+  /** How the control plane dithers the packed picture (docs/dithering.md); null = Floyd–Steinberg. Never sent to the device. */
+  dither?: FrameDither | null
   buildroot?: FrameBuildrootConfig
   embedded?: FrameEmbeddedConfig
   rpios?: FrameRpiOSConfig
@@ -977,6 +979,15 @@ export interface FrameColorGlobal {
 }
 
 /** frame.json's `colors` (docs/asset-color-profiles.md). */
+/** The frame's `dither` setting (backend/app/utils/panel_dither.py, cloud panel-dither.ts). */
+export interface FrameDither {
+  method: 'floydSteinberg' | 'opendisplay'
+  algorithm?: string
+  dbs?: boolean
+  exposure?: number
+  viewingDistanceCm?: number
+}
+
 export interface FrameColors {
   /** The look of a color e-paper: FrameOS Neutral (the default) or FrameOS Warm. */
   dither?: 'neutral' | 'warm'
