@@ -1,6 +1,6 @@
 from typing import Any, Dict, List, Optional
 
-from pydantic import ConfigDict, RootModel, BaseModel, model_validator
+from pydantic import ConfigDict, RootModel, BaseModel, field_validator, model_validator
 
 from app.utils.services import clean_own_service
 
@@ -33,6 +33,15 @@ class SettingsUpdateRequest(BaseModel):
     buildEnvironment: Optional[Dict[str, Any]] = None
     buildHost: Optional[Dict[str, Any]] = None
     modalSandbox: Optional[Dict[str, Any]] = None
+    # The owner's own dithering presets (docs/dithering.md): {id, name, dither}.
+    ditherPresets: Optional[List[Any]] = None
+
+    @field_validator("ditherPresets")
+    @classmethod
+    def _dither_presets(cls, value):
+        from app.utils.panel_dither import validate_dither_presets
+
+        return validate_dither_presets(value)
 
     @model_validator(mode="after")
     def _own_services(self) -> "SettingsUpdateRequest":
