@@ -55,6 +55,22 @@ suite "Scheduler Tests (Various Time Configurations)":
       check triggered.len == 1
       check triggered[0][1] == "evtEveryDay"
 
+  test "a disabled schedule keeps its entries and fires none":
+    # The panel's "Enable schedule" is off: the entries stay (the panel edits
+    # them) and nothing runs — a frame with the switch off used to keep
+    # switching its scenes every five minutes.
+    var config = new(FrameConfig)
+    config.debug = false
+    config.schedule = FrameSchedule(disabled: true, events: @[
+      ScheduledEvent(id: "daily", minute: 0, hour: 12, weekday: 0,
+        event: "evtDisabled", payload: %*{})
+    ])
+    let logger = newLogger(config)
+    var scheduler = Scheduler(frameConfig: config, logger: logger)
+    clearEventChannel()
+    scheduler.handleSchedule(dateTime(2023, mJan, 2, 12, 0, 0))
+    check drainEvents().len == 0
+
   test "weekday=1 triggers Monday only; skip Sunday":
     var config = new(FrameConfig)
     config.debug = false
