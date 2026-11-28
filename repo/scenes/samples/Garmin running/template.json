@@ -1,0 +1,10 @@
+{
+  "name": "Garmin running",
+  "description": "Your running from Garmin Connect: this week's distance against a weekly goal and twelve weeks of it, your last run with its pace, heart rate zones, training effect and running form (cadence, stride, ground contact, bounce), VO2 max and its trend, the race times it suggests, and the year so far, in kilometers or miles. Reads Garmin Connect's Personal API with a key you make on Garmin Connect, straight from the frame, every half hour.",
+  "config": null,
+  "image": "./image.jpg",
+  "imageWidth": 800,
+  "imageHeight": 600,
+  "scenes": "./scenes.json",
+  "frameosVersion": "2026.11.14"
+}
