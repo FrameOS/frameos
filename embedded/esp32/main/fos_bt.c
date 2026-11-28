@@ -110,9 +110,9 @@ static bool dequeue(bt_event_t *out)
 
 /* The frame's own keyboard layout: `keyboard.json` at the top of its
  * storage (put there like any asset, from either plane), in the contract's
- * layout shape (frameos/keyboard_tables.nim). Read on the render task when
- * the stack starts and when a keyboard connects (a stat on a 24 MB SPIFFS is
- * half a second: never per key), again only when its size or time moved. */
+ * layout shape (frameos/keyboard_tables.nim). Read on the render task when a
+ * keyboard connects (a stat on a 24 MB SPIFFS is half a second: never per
+ * key), again only when its size or time moved. */
 #define BT_LAYOUT_FILE "keyboard.json"
 #define BT_LAYOUT_MAX 4096
 static volatile bool s_layout_due = false;
@@ -149,9 +149,13 @@ static void check_layout(void)
     }
 }
 
+/* Keys and motion only: the layout to read is not somebody at the frame.
+ * Counted as input it kept a deep-sleeping frame up for `awake_input` (five
+ * minutes) after every wake, rendering on wakes that were only check-ins, the
+ * reTerminal Sticky's battery gone in hours (2026-11-28). */
 bool fos_bt_pending(void)
 {
-    return s_count > 0 || s_layout_due;
+    return s_count > 0;
 }
 
 bool fos_bt_process_events(void)
@@ -1112,7 +1116,8 @@ static esp_err_t bt_up(void)
     }
     nimble_port_freertos_init(host_task);
     s_started = true;
-    s_layout_due = true;
+    /* No layout read here: no keyboard is connected yet, and one that
+     * connects asks for it (a stat in front of every boot's first render). */
     fos_client_wake_for_events();
     changed();
     return ESP_OK;
