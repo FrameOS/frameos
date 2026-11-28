@@ -37,6 +37,7 @@
 #include "fos_buzzer.h"
 #include "fos_tone.h"
 #include "fos_touch.h"
+#include "fos_imu.h"
 #include "fos_charger.h"
 #include "fos_codec.h"
 #include "fos_rtc.h"
@@ -4091,8 +4092,9 @@ static bool s_scene_render = false;
 /* Right before esp_deep_sleep: the chips the firmware powered up at boot and
  * the PMIC keeps powered through the ESP32's sleep go dark — the
  * PhotoPainter's panel supply, its audio codec and microphone ADC (bias and
- * all), the speaker amplifier held off. Every step is undone by the next
- * boot's normal init.
+ * all), the speaker amplifier held off, the accelerometer (the Sticky's, the
+ * AMOLED 1.75's) in power-down. Every step is undone by the next boot's
+ * normal init.
  * On the PhotoPainter (schematic): DCDC1 is VCC3V3 for the ESP32, TF card,
  * clock and sensor; ALDO4 is EPD_VCC, the panel and its booster, cut here;
  * ALDO3 is Audio_VCC, the ES8311 / ES7210 and microphones — powered down by
@@ -4102,6 +4104,7 @@ static bool s_scene_render = false;
 static void deep_sleep_power_down(void)
 {
     fos_codec_sleep();
+    fos_imu_sleep();
     esp_err_t err = fos_display_prepare_deep_sleep();
     if (err != ESP_OK && err != ESP_ERR_NOT_SUPPORTED) {
         ESP_LOGW(TAG, "deep sleep: panel supply stayed on: %s", esp_err_to_name(err));

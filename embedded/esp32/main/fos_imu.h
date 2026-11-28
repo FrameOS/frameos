@@ -71,4 +71,8 @@ int fos_imu_position(void);
 int fos_imu_upright_rotate(void);
 /* `imu_axes` changed (the console): the next reading uses it. */
 void fos_imu_axes_changed(void);
+/* Right before a deep sleep: the chip stays on the board's supply through
+ * it, and nothing reads it there, so it goes to power-down instead of
+ * sampling at 104 Hz all night. The next boot's fos_imu_init starts it. */
+void fos_imu_sleep(void);
 #endif

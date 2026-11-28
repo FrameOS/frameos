@@ -73,6 +73,13 @@ CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
 # OTA rollback: a freshly updated image must mark itself valid after booting,
 # otherwise the bootloader rolls back to the previous slot on the next reset.
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+# A deep-sleep wake boots the slot the last boot checked without hashing the
+# 3.5 MB image again: 0.45 s of every wake on the reTerminal Sticky
+# (2026-11-28), most of a timer wake's bootloader. A reset or a power-on still
+# checks it, and an update always restarts (never a deep sleep into the new
+# slot), so the first boot of a new image is checked. Only a bootloader written
+# over USB has this: an update over the air keeps the board's bootloader.
+CONFIG_BOOTLOADER_SKIP_VALIDATE_IN_DEEP_SLEEP=y
 
 # 8MB octal PSRAM (XIAO ESP32-S3). Big allocations (framebuffers, Nim heap)
 # go to PSRAM via malloc; small/hot ones stay in internal SRAM.
