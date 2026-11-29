@@ -1,7 +1,7 @@
 """frames: the reTerminal Sticky's screen lock (docs/buttons.md "The screen lock")
 
 Revision ID: e4c2a8f6b1d3
-Revises: d1b5e7a9c3f2
+Revises: e4b2c6d8f0a1
 Create Date: 2026-11-29 12:00:00.000000
 
 The Sticky's preset map gains one rule: the Action key (`AI`) and DOWN held
@@ -18,7 +18,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision = 'e4c2a8f6b1d3'
-down_revision = 'd1b5e7a9c3f2'
+down_revision = 'e4b2c6d8f0a1'
 branch_labels = None
 depends_on = None
 
