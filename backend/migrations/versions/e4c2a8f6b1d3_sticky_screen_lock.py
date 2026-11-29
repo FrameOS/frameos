@@ -4,8 +4,8 @@ Revision ID: e4c2a8f6b1d3
 Revises: d1b5e7a9c3f2
 Create Date: 2026-11-29 12:00:00.000000
 
-The Sticky's preset map gains one rule: AI and DOWN held together lock the
-screen and unlock it (`screenLock`). A Sticky whose stored map is still the
+The Sticky's preset map gains one rule: the Action key (`AI`) and DOWN held
+together lock the screen and unlock it (`screenLock`). A Sticky whose stored map is still the
 preset's map as the button standard made it (OLD_STICKY_MAP, frozen here)
 gets the new one; a map anyone changed stays as it is. On firmware from
 before the lock that pair held does nothing (UP with either still opens the

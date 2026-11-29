@@ -28,7 +28,7 @@ The standard, in short (docs/buttons.md has the why):
   `forward`, up from the bottom the scene list, down from the top the
   scene's settings.
 - No double or triple press, anywhere: two presses are two presses.
-- Two keys a board marks `lock` (the reTerminal Sticky's AI and DOWN) held
+- Two keys a board marks `lock` (the reTerminal Sticky's Action key and DOWN) held
   together lock the screen and unlock it, in place of Home for that pair.
 """
 

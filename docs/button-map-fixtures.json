@@ -1073,7 +1073,7 @@
             ]
           }
         },
-        "gestureTitle": "AI+DOWN \u00b7 long press",
+        "gestureTitle": "Action + DOWN \u00b7 long press",
         "actionTitle": "Screen lock",
         "rule": {
           "event": "button",

@@ -144,8 +144,15 @@ public enum ButtonBindings {
                              "back": "Back key (two keys together where there is none)", "primary": "Action key",
                              "menu": "Home key", "screen": "Screen key"]
 
+    /// Two keys held together ("AI+DOWN", docs/buttons.md) are each named: "Action + DOWN".
     public static func keyTitle(_ label: String) -> String {
-        keyTitles[label.trimmingCharacters(in: .whitespaces).uppercased()] ?? label
+        if label.contains("+") {
+            return label.split(separator: "+", omittingEmptySubsequences: false).map { part in
+                let key = part.trimmingCharacters(in: .whitespaces)
+                return keyTitles[key.uppercased()] ?? key
+            }.joined(separator: " + ")
+        }
+        return keyTitles[label.trimmingCharacters(in: .whitespaces).uppercased()] ?? label
     }
 
     public static func gestureTitle(_ gesture: ButtonBinding.Gesture) -> String {

@@ -48,9 +48,14 @@ export function actionTitle(action: string): string {
 /** What people call a key whose label on the wire is something else: the reTerminal Sticky's `AI` is the Action key. */
 const KEY_TITLES: Record<string, string> = { AI: 'Action' }
 
-/** A key's name to show, by its label (case-insensitive): the label itself unless the key has a name of its own. */
+/**
+ * A key's name to show, by its label (case-insensitive): the label itself
+ * unless the key has a name of its own. Two keys held together ("AI+DOWN",
+ * docs/buttons.md) are each named: "Action + DOWN".
+ */
 export function keyTitle(label: string): string {
-  return KEY_TITLES[label.trim().toUpperCase()] ?? label
+  const one = (key: string): string => KEY_TITLES[key.trim().toUpperCase()] ?? key.trim()
+  return label.includes('+') ? label.split('+').map(one).join(' + ') : KEY_TITLES[label.trim().toUpperCase()] ?? label
 }
 
 /** The default role of a label (`buttons.roleByLabel`), or ''. */

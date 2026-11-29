@@ -898,7 +898,7 @@
     {
       "name": "screenLock",
       "class": "scene-command",
-      "description": "Lock the screen when it is unlocked, and unlock it when it is locked. While locked, what a person does at the frame (its keys, its glass, its motion) reaches nothing but the rule that sends this again, and the picture is greyed by half with the keys that unlock it marked at the edge beside them. `keys`: where those keys sit on the panel unrotated, each `[x, y]` a share of its width and height (0 the left or top), turned with the frame as a touch is. The reTerminal Sticky's map binds it to AI and DOWN held together (docs/buttons.md \"The screen lock\").",
+      "description": "Lock the screen when it is unlocked, and unlock it when it is locked. While locked, what a person does at the frame (its keys, its glass, its motion) reaches nothing but the rule that sends this again, and the picture is greyed by half with the keys that unlock it marked at the edge beside them. `keys`: where those keys sit on the panel unrotated, each `[x, y]` a share of its width and height (0 the left or top), turned with the frame as a touch is. The reTerminal Sticky's map binds it to its Action key (labelled `AI`) and DOWN held together (docs/buttons.md \"The screen lock\").",
       "listen": false,
       "dispatch": true,
       "payload": [
