@@ -285,8 +285,9 @@ CONFIG_BT_NIMBLE_LOG_LEVEL_ERROR=y
 # Pairing's crypto (AES-CMAC, P-256 ECDH) through the mbedTLS the image has
 # for TLS, not TinyCrypt's copy: -5.8 KB. The controller without its
 # advertising (the frame never advertises; scanning and connecting are their
-# own) and without the direct test mode: -2.6 KB. No HCI error names in the
-# host's error lines (docs/esp32-image-size.md).
+# own) and without the direct test mode: -2.6 KB; pairing the frame from the
+# iOS app (the frame advertising to the phone) will want advertising back. No
+# HCI error names in the host's error lines (docs/esp32-image-size.md).
 CONFIG_BT_NIMBLE_CRYPTO_STACK_MBEDTLS=y
 # CONFIG_BT_NIMBLE_PRINT_ERR_NAME is not set
 # CONFIG_BT_CTRL_BLE_ADV is not set
