@@ -1780,6 +1780,9 @@ proc tree*(self: SceneSettingsScene, width, height: int, paper: bool, title: str
     # save: after a Save it goes quiet, which is how the page says it took it.
     edits = if frame: self.state{"frameValues"} else: self.form(){"edited"}
     saveLit = not edits.isNil and edits.len > 0
+    # The scene's form reached from the frame page's Current scene row: Back
+    # goes to that list (stepBack), so it says Back.
+    listBehind = not frame and not info.isNil and self.openedOnFrame()
   if round:
     if frame:
       # The frame page as the form is: its title in the top arc, Back and
@@ -1790,7 +1793,8 @@ proc tree*(self: SceneSettingsScene, width, height: int, paper: bool, title: str
         cancel = "Back", saveLit = saveLit, save = fields.elems.len > 0)
     else:
       self.roundTree(look, result, width, height, title, min(keyboardTop, height),
-        gear = not info.isNil and not self.panelWindow(), self.pageList(look, 2, look.gap div 2))
+        gear = not info.isNil and not self.panelWindow(), self.pageList(look, 2, look.gap div 2),
+        cancel = if listBehind: "Back" else: "Cancel")
     return
   c = "shrink-0 flex items-center"
   c.px("h", look.line * 3 div 2)
@@ -1800,7 +1804,7 @@ proc tree*(self: SceneSettingsScene, width, height: int, paper: bool, title: str
   let
     header = el("div", move c)
     subPage = self.onSubPage()
-  header.children.add look.button(if frame or subPage: "Back" else: "Cancel", HCancel, false)
+  header.children.add look.button(if frame or subPage or listBehind: "Back" else: "Cancel", HCancel, false)
   header.children.add el("span", "grow truncate text-center font-bold", SvgNode(text: pageTitle))
   # The scene's code (on the layout's page the layout's), where the frame
   # holds the code editor (not the editor's own: it is open on it already),

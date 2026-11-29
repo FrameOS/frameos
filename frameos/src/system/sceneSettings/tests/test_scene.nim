@@ -1835,9 +1835,10 @@ block the_frame_page_opens_the_current_scene:
   sent.setLen(0)
   scene.tap(regionWith(CurrentScene))
   doAssert scene.state["page"].getStr() == "scene", $scene.state
-  discard scene.draw()
+  image = scene.draw()
+  if previews.len > 0: image.writeFile(previews / "settings-frame-current-scene-form.png")
   words = texts(SceneSettingsScene(scene).tree(480, 480, false, "Weather", info = frameSettingsRead()))
-  doAssert "City" in words, words
+  doAssert "City" in words and words.startsWith("Back\n"), words
   # Back: to the list it came from, not out.
   scene.tap(regionWith(0))
   doAssert scene.state["page"].getStr() == "frame" and scene.state["section"].getInt() == -1, $scene.state
