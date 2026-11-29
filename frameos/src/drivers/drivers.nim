@@ -8,6 +8,7 @@ import frameos/channels as hostChannels
 import frameos/driver_abi
 import frameos/driver_render_hint
 import frameos/utils/dither
+from frameos/utils/asset_colors import assetColorsPanelPalette
 from frameos/utils/image import rotateDegrees
 
 
@@ -285,9 +286,17 @@ proc render*(image: Image, rotation = 0) =
   let frame = if rotation == 0 or onPanel: image else: image.rotateDegrees(rotation)
   # The host's copy of the palette override (frameos/utils/dither), flattened
   # into ints the library's own copy is set from before every render; a
-  # count of 0 clears it. Values only, borrowed for the call.
+  # count of 0 clears it. Values only, borrowed for the call. The library
+  # never hears the frame's colors, so when they move the dither's inks
+  # (utils/asset_colors `refreshDitherInks`) it gets them applied, onto the
+  # panel's palette as the host knows it, as its override.
+  let palette =
+    if ditherInksActive() and assetColorsPanelPalette.len > 0:
+      ditherInks(fitPaletteOverride(renderPaletteOverride, assetColorsPanelPalette))
+    else:
+      renderPaletteOverride
   var paletteInts: seq[cint] = @[]
-  for color in renderPaletteOverride:
+  for color in palette:
     paletteInts.add(color[0].cint)
     paletteInts.add(color[1].cint)
     paletteInts.add(color[2].cint)

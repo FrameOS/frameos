@@ -115,13 +115,33 @@ export const colorsCloudFrameSettingsMinVersion = '2026.10.2'
 
 /**
  * `colors` (Pi/Linux: the ESP32 runs the automatic fit by default but has no
- * slot for the setting yet): `{autoFit, global}`, read on every render, so a
- * push needs no restart. Callers gate on cloudFrameSupportsColors.
+ * slot for the setting yet): `{autoFit, global, inks}`, read on every render,
+ * so a push needs no restart. Callers gate on cloudFrameSupportsColors.
  */
 export const colorsCloudFrameSettingKeys: readonly LinuxKey[] = linuxKeysSince(colorsCloudFrameSettingsMinVersion)
 
 export function cloudFrameSupportsColors(frameosVersion: string | null | undefined): boolean {
   return cloudFrameSupportsSettingsFrom(colorsCloudFrameSettingsMinVersion, frameosVersion)
+}
+
+/**
+ * `colors.inks` (the ink tuning): older firmware refuses the whole push on
+ * the key, so cloudFrameSettingsPayload leaves it out below this floor.
+ */
+export const inkTuningCloudFrameSettingsMinVersion = '2026.11.17'
+
+export function cloudFrameSupportsInkTuning(frameosVersion: string | null | undefined): boolean {
+  return cloudFrameSupportsSettingsFrom(inkTuningCloudFrameSettingsMinVersion, frameosVersion)
+}
+
+function cloudColorsPayload(value: unknown, frameosVersion: string | null | undefined): unknown {
+  if (frameosVersion === undefined || cloudFrameSupportsInkTuning(frameosVersion)) {
+    return value
+  }
+  if (!value || typeof value !== 'object' || !('inks' in value)) {
+    return value
+  }
+  return Object.fromEntries(Object.entries(value).filter(([key]) => key !== 'inks'))
 }
 
 /** Firmware from here on takes the frame's event map, on both profiles. */
@@ -854,7 +874,9 @@ export function cloudInputSettingsPayload(value: unknown): Record<string, unknow
  */
 export function cloudFrameSettingsPayload(
   frame: Partial<Record<CloudFrameSettingKey, unknown>>,
-  keys: readonly CloudFrameSettingKey[] = cloudFrameSettingKeys
+  keys: readonly CloudFrameSettingKey[] = cloudFrameSettingKeys,
+  /** The frame's reported version, for sub-keys newer than their key (`colors.inks`). */
+  frameosVersion?: string | null
 ): Record<string, unknown> {
   const settings: Record<string, unknown> = {}
   // Button roles arrived with the input batch (inputCloudFrameSettingsMinVersion):
@@ -896,6 +918,9 @@ export function cloudFrameSettingsPayload(
         break
       case 'event_map':
         converted = cloudEventMapPayload(value)
+        break
+      case 'colors':
+        converted = cloudColorsPayload(value, frameosVersion)
         break
       default:
         // The form keeps numbers as strings; the control plane type-checks them.

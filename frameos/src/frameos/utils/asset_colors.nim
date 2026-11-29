@@ -433,12 +433,15 @@ proc paletteRange*(palette: seq[(int, int, int)]): tuple[lo, hi: float] =
 ## palette" (a full-colour display), where the fit is off by default.
 var assetColorsPanelPalette* {.threadvar.}: seq[(int, int, int)]
 
+proc refreshDitherInks()
+
 proc setAssetColorsPanelPalette*(colors: seq[(int, int, int)]) =
   assetColorsPanelPalette = @[]
   for color in colors:
     # The Spectra table's placeholder entry is not a colour.
     if color[0] < 999:
       assetColorsPanelPalette.add(color)
+  refreshDitherInks()
 
 proc panelPaletteForDevice*(device: string, custom: seq[(int, int, int)] = @[]): seq[(int, int, int)] =
   ## The measured palette a device dithers to, as far as the host can tell
@@ -498,26 +501,32 @@ proc panelShowsColor*(device: string, canvasFormat = pfRgbx): bool =
 # ------------------------------------------------------- frame colour rules
 #
 # frame.json's `colors` block: `{"autoFit": "default" | "on" | "off",
-# "global": {<the sidecar's colors object>}}`. The automatic fit runs on
-# every image drawn onto the canvas (apps/render/image, the JS runtime) and
-# maps the photo's range onto the panel palette's; `default` means on when
-# the panel has a palette. The global correction runs once on the finished
-# canvas, on every display. Both live in thread-local values the host sets
-# from its config (runner.nim per pass, embedded_main per render).
+# "global": {<the sidecar's colors object>}, "inks": "measured" |
+# "warmSkin"}`. The automatic fit runs on every image drawn onto the canvas
+# (apps/render/image, the JS runtime) and maps the photo's range onto the
+# panel palette's; `default` means on when the panel has a palette. The
+# global correction runs once on the finished canvas, on every display,
+# unless it is linear and the panel dithers to color inks: then it moves the
+# palette the dither aims at (`globalThroughPalette`), as the ink tuning
+# does. All of it lives in thread-local values the host sets from its config
+# (runner.nim per pass, embedded_main per render).
 
 type
   FrameColorSettings* = object
     autoFit*: string ## "default", "on" or "off"
     global*: AssetColorProfile
+    inks*: string ## "measured" or "warmSkin"
 
 var frameColorSettings* {.threadvar.}: FrameColorSettings
 
 proc parseFrameColorSettings*(node: JsonNode): FrameColorSettings =
-  result = FrameColorSettings(autoFit: "default")
+  result = FrameColorSettings(autoFit: "default", inks: "measured")
   if node.isNil or node.kind != JObject:
     return
   let mode = node{"autoFit"}.getStr("default")
   result.autoFit = if mode in ["on", "off"]: mode else: "default"
+  if node{"inks"}.getStr("") == "warmSkin":
+    result.inks = "warmSkin"
   let global = node{"global"}
   if not global.isNil and global.kind == JObject:
     result.global = parseAssetColorAdjustments(global)
@@ -525,6 +534,7 @@ proc parseFrameColorSettings*(node: JsonNode): FrameColorSettings =
 
 proc setFrameColorSettings*(settings: FrameColorSettings) =
   frameColorSettings = settings
+  refreshDitherInks()
 
 proc autoFitActive*(): bool =
   ## Whether images drawn from now on get the automatic fit.
@@ -796,6 +806,58 @@ proc isLinearProfile*(profile: AssetColorProfile): bool =
       return false
   true
 
+proc linearMap*(profile: AssetColorProfile): tuple[gain, offset: float] =
+  ## A linear profile's per-channel map before its clamp, v' = gain * v +
+  ## offset on 0 .. 1: `adjustPixel`'s exposure, end points and contrast,
+  ## folded step by step in the same order.
+  result = (1.0, 0.0)
+  if profile.exposure != 0:
+    result.gain = pow(2.0, profile.exposure)
+  if profile.blacks != 0 or profile.whites != 0:
+    let
+      blackPoint = -profile.blacks / 100.0 * EndPointRange
+      whitePoint = 1.0 - profile.whites / 100.0 * EndPointRange
+      span = max(whitePoint - blackPoint, 0.2)
+    result = (result.gain / span, (result.offset - blackPoint) / span)
+  if profile.contrast != 0:
+    let factor = max(1.0 + profile.contrast / 100.0, 0.0)
+    result = (result.gain * factor, (result.offset - 0.5) * factor + 0.5)
+
+const
+  ## A gain below this flattens the picture past what a palette can undo.
+  ThroughPaletteMinGain = 0.05
+  ## "warmSkin": added to Spectra 6's black, white, yellow, red, blue and
+  ## green for the dither alone. Told the red is lighter and the yellow
+  ## greener, it leans on red in skin. A search against Exposure -0.5, Red
+  ## saturation +40, Orange saturation +80 and Orange hue -8°
+  ## (docs/asset-color-profiles.md, "Ink tuning"); mirrored in
+  ## frontend/src/utils/assetColors/inks.ts.
+  WarmSkinInkShifts* = @[(0, 0, 0), (0, 0, 0), (-11, 2, 30), (-6, 5, 7), (6, -5, -1), (0, 0, 0)]
+
+proc globalThroughPalette*(): bool =
+  ## Whether the frame-wide correction moves the palette the dither aims at
+  ## (utils/dither `ditherInks`) instead of rewriting the canvas: a linear
+  ## correction on a panel that dithers to color inks. The panel shows the
+  ## same change, with no pass over the pixels, and a kept canvas can still
+  ## be repainted in place (`globalNeedsPass`).
+  let global = frameColorSettings.global
+  assetColorsPanelPalette.len > 0 and global.hasAdjustments() and global.isLinearProfile() and
+    linearMap(global).gain >= ThroughPaletteMinGain
+
+proc globalNeedsPass*(): bool =
+  ## Whether `applyGlobalColorCorrection` rewrites the finished canvas.
+  frameColorSettings.global.hasAdjustments() and not globalThroughPalette()
+
+proc refreshDitherInks() =
+  ## The dither's inks (utils/dither `setDitherInks`) for the frame's
+  ## colors and panel; run whenever either is set.
+  let shifts = if frameColorSettings.inks == "warmSkin": WarmSkinInkShifts else: @[]
+  if globalThroughPalette():
+    let map = linearMap(frameColorSettings.global)
+    setDitherInks(shifts, map.gain, map.offset)
+  else:
+    setDitherInks(shifts, 0.0, 0.0)
+
 proc linearLut*(profile: AssetColorProfile): array[256, uint8] =
   ## The 8-bit map a linear profile is: `adjustPixel` evaluated once per
   ## level, so the two never disagree.
@@ -925,7 +987,8 @@ proc applyAutoFitAround*(canvas: Image, around: openArray[array[4, int]]) =
   fitRects(canvas, rects)
 
 proc applyGlobalColorCorrection*(canvas: Image) =
-  ## The frame-wide correction, once per render on the finished canvas.
-  if canvas.isNil or not frameColorSettings.global.hasAdjustments():
+  ## The frame-wide correction, once per render on the finished canvas,
+  ## unless the dither's palette carries it (`globalThroughPalette`).
+  if canvas.isNil or not globalNeedsPass():
     return
   applyAssetColors(canvas, frameColorSettings.global)

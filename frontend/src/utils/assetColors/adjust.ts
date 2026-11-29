@@ -217,6 +217,51 @@ export function adjustPixel(profile: AssetColorProfile, r0: number, g0: number, 
   return [r, g, b]
 }
 
+/**
+ * Only the per-channel steps (exposure, the end points, contrast): the same
+ * map for every channel. `isLinearProfile` in asset_colors.nim.
+ */
+export function isLinearProfile(profile: AssetColorProfile): boolean {
+  if (profile.saturation !== 0) {
+    return false
+  }
+  for (const tone of [profile.shadows, profile.midtones, profile.highlights]) {
+    if (tone.luminance !== 0 || tone.r !== 0 || tone.g !== 0 || tone.b !== 0) {
+      return false
+    }
+  }
+  return HUE_RANGE_NAMES.every((name) => {
+    const hue = profile.hues[name]
+    return hue.hue === 0 && hue.saturation === 0 && hue.luminance === 0
+  })
+}
+
+/**
+ * A linear profile's per-channel map before its clamp, v' = gain * v +
+ * offset on 0 .. 1: `adjustPixel`'s exposure, end points and contrast,
+ * folded step by step in the same order. `linearMap` in asset_colors.nim.
+ */
+export function linearMap(profile: AssetColorProfile): { gain: number; offset: number } {
+  let gain = 1
+  let offset = 0
+  if (profile.exposure !== 0) {
+    gain = Math.pow(2, profile.exposure)
+  }
+  if (profile.blacks !== 0 || profile.whites !== 0) {
+    const blackPoint = (-profile.blacks / 100) * END_POINT_RANGE
+    const whitePoint = 1 - (profile.whites / 100) * END_POINT_RANGE
+    const span = Math.max(whitePoint - blackPoint, 0.2)
+    gain = gain / span
+    offset = (offset - blackPoint) / span
+  }
+  if (profile.contrast !== 0) {
+    const factor = Math.max(1 + profile.contrast / 100, 0)
+    gain = gain * factor
+    offset = (offset - 0.5) * factor + 0.5
+  }
+  return { gain, offset }
+}
+
 export interface AutoEndPoints {
   whites: number
   blacks: number

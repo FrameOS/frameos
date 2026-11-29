@@ -426,6 +426,60 @@ suite "the frame's automatic fit":
     applyGlobalColorCorrection(canvas)
     check canvas.unsafe[1, 0].r == 120
 
+  test "a linear correction on a color-ink panel moves the dither's inks, not the canvas":
+    setFrameColorSettings(parseFrameColorSettings(parseJson("""{"global": {"exposure": -0.5}}""")))
+    check globalThroughPalette()
+    check not globalNeedsPass()
+    let canvas = newImage(2, 1)
+    canvas.fill(rgbx(200, 200, 200, 255))
+    applyGlobalColorCorrection(canvas)
+    check canvas.unsafe[1, 0].r == 200
+    # Each ink where half a stop darker lands on it; the TypeScript port
+    # (inks.ts) is pinned to the same numbers.
+    check activePalette(spectra6ColorPalette) == @[(35, 28, 54), (252, 273, 272), (281, 264, 0),
+      (151, 24, 35), (999, 999, 999), (34, 117, 218), (59, 120, 69)]
+
+  test "the linear map is adjustPixel's, before its clamp":
+    for colors in ["""{"exposure": -0.5}""", """{"exposure": 0.7, "contrast": 20}""",
+        """{"whites": -40, "blacks": 15, "contrast": -30}""", """{"exposure": -1, "whites": 25}"""]:
+      let profile = profileOf(colors)
+      check profile.isLinearProfile()
+      let map = linearMap(profile)
+      for v in [0.0, 0.1, 0.35, 0.5, 0.8, 1.0]:
+        let expected = adjustPixel(profile, v, v, v).r
+        check abs(max(0.0, min(1.0, map.gain * v + map.offset)) - expected) < 1e-9
+
+  test "a non-linear correction, or a panel without color inks, keeps the pass":
+    setFrameColorSettings(parseFrameColorSettings(parseJson(
+      """{"global": {"exposure": -0.5, "hues": {"orange": {"saturation": 80}}}}""")))
+    check not globalThroughPalette()
+    check globalNeedsPass()
+    check activePalette(spectra6ColorPalette) == spectra6ColorPalette
+    setFrameColorSettings(parseFrameColorSettings(parseJson("""{"global": {"exposure": -0.5}}""")))
+    setAssetColorsPanelPalette(@[])
+    check not globalThroughPalette()
+    check globalNeedsPass()
+    check activePalette(saturated4ColorPalette) == saturated4ColorPalette
+
+  test "warm skin shifts Spectra 6's inks for the dither alone":
+    setFrameColorSettings(parseFrameColorSettings(parseJson("""{"inks": "warmSkin"}""")))
+    check frameColorSettings.inks == "warmSkin"
+    check not globalNeedsPass()
+    check activePalette(spectra6ColorPalette) == @[(25, 20, 38), (178, 193, 192), (188, 189, 30),
+      (101, 22, 32), (999, 999, 999), (30, 78, 153), (42, 85, 49)]
+    # The six inks a host knows without the hole, as a driver's override.
+    check ditherInks(assetColorsPanelPalette) == @[(25, 20, 38), (178, 193, 192), (188, 189, 30),
+      (101, 22, 32), (30, 78, 153), (42, 85, 49)]
+    # Another panel's table is left as it is.
+    check activePalette(saturated7ColorPalette) == saturated7ColorPalette
+    setFrameColorSettings(parseFrameColorSettings(parseJson(
+      """{"inks": "warmSkin", "global": {"exposure": -0.5, "contrast": 10, "whites": -20, "blacks": 5}}""")))
+    check activePalette(spectra6ColorPalette) == @[(46, 39, 65), (263, 284, 282), (277, 278, 53),
+      (154, 42, 56), (999, 999, 999), (53, 121, 227), (70, 131, 80)]
+    setFrameColorSettings(parseFrameColorSettings(parseJson("""{"inks": "cold"}""")))
+    check frameColorSettings.inks == "measured"
+    check activePalette(spectra6ColorPalette) == spectra6ColorPalette
+
   test "the drawn rectangle follows the placement":
     check drawnImageRect(800, 480, 1600, 1200, "cover") == (0, 0, 800, 480)
     check drawnImageRect(800, 480, 400, 400, "contain") == (160, 0, 480, 480)

@@ -448,7 +448,7 @@ proc renderSceneImage*(self: RunnerThread, exportedScene: ExportedScene, scene: 
     # The frame-wide colour correction, on every display, before the image
     # is stored and shown.
     applyGlobalColorCorrection(outImage)
-    if outImage.isPanelCanvas and frameColorSettings.global.hasAdjustments():
+    if outImage.isPanelCanvas and globalNeedsPass():
       notePanelCanvasWritten()
     # A link code on the panel (the cloud's, or an adoption code on the frame
     # page, which draws either into the render itself) is a presence code
@@ -700,7 +700,7 @@ proc startRenderLoop*(self: RunnerThread, maxCycles = -1): Future[void] {.async.
         # get) go off; after it, the rest may show. No plane frame is ever on
         # the glass over what this frame put there.
         settlePlanesBefore(not (self.localAccessDrawn or self.panelOverlayDrawn) and
-          not frameColorSettings.global.hasAdjustments())
+          not globalNeedsPass())
         pushToPanel(lastFrameImage, self.frameConfig.rotate, markSwitch)
         settlePlanesAfter()
         if not (self.localAccessDrawn or self.panelOverlayDrawn):
@@ -1222,7 +1222,7 @@ proc canvasGenerationForRhythm(canvas: Image): int64 {.nimcall, raises: [].} =
   ## A frame-wide colour correction rewrites the canvas after every render: a
   ## kept panel would be corrected again. Asked of the panel canvas alone.
   {.cast(raises: []).}:
-    if frameColorSettings.global.hasAdjustments():
+    if globalNeedsPass():
       return -1
   panelCanvasGeneration(canvas)
 

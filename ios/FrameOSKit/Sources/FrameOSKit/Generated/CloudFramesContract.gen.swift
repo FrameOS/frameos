@@ -449,6 +449,13 @@ enum CloudFramesContractSource {
             }
           },
           "type": "object"
+        },
+        "inks": {
+          "enum": [
+            "measured",
+            "warmSkin"
+          ],
+          "type": "string"
         }
       },
       "type": "object"

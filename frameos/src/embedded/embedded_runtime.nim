@@ -1408,7 +1408,7 @@ proc beginKeptCanvasFrame*(): bool =
   ## (utils/svg_frames.nim). What else writes into it says so through
   ## rhythmForgetCanvases. A frame-wide color correction is applied to the
   ## finished canvas, and pixels left in place would take it twice.
-  if panelHasPartialWaveform() and not frameColorSettings.global.hasAdjustments():
+  if panelHasPartialWaveform() and not globalNeedsPass():
     beginPanelFrame(renderCanvas().bufferPointer, 0)
     result = true
 
@@ -1431,7 +1431,7 @@ proc canvasGenerationForRhythm(canvas: Image): int64 {.nimcall, raises: [].} =
   ## what `rhythmForgetCanvases` hears of; -1 when a frame-wide colour
   ## correction would apply to a kept panel a second time.
   {.cast(raises: []).}:
-    if frameColorSettings.global.hasAdjustments():
+    if globalNeedsPass():
       return -1
   if canvas.isNil:
     -1

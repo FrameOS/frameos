@@ -161,7 +161,7 @@ export async function pushCloudFrameSettings(frameId: FrameId, frame: Partial<Fr
   const keys = isEsp32CloudFrame(frame)
     ? esp32CloudFrameSettingKeysForVersion(frame.frameos_version)
     : cloudFrameSettingKeysForVersion(frame.frameos_version)
-  const settings = cloudFrameSettingsPayload(frame, keys)
+  const settings = cloudFrameSettingsPayload(frame, keys, frame.frameos_version ?? null)
   if (Object.keys(settings).length === 0) {
     return false
   }
