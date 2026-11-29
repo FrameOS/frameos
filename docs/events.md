@@ -428,7 +428,8 @@ keyboard is (`EventHost.keyboardAt`, from `ui/events.nim`).
 **The screen lock.** `screenLock` locks the frame, and unlocks it: while
 locked, a key, a touch, a swipe or a motion at the frame (origin `driver` or
 `system`) reaches nothing but the frame-map rule that makes `screenLock`
-again, and the host greys every picture with the unlocking keys marked
+again, and the host fades every picture toward white with the unlocking
+keys marked
 (docs/buttons.md "The screen lock").
 
 **Display power.** `turnOn` and `turnOff` ask the host to switch the panel,

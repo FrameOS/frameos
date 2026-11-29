@@ -414,7 +414,7 @@ proc renderSceneImage*(self: RunnerThread, exportedScene: ExportedScene, scene: 
         discard exportedScene.render(scene, context)
     finally:
       endPanelCanvasFrame()
-    # The screen lock greys the picture for whoever stands at the frame, and
+    # The screen lock fades the picture for whoever stands at the frame, and
     # for whoever fetches it too: the frame is locked, not hiding anything.
     if self.sceneEvents.locked:
       drawScreenLock(context.image, self.frameConfig, self.sceneEvents.lockKeys)

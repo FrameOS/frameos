@@ -144,7 +144,7 @@ type
     locked*: bool
       ## The screen lock (`screenLock`, docs/buttons.md "The screen lock"):
       ## what a person does at the frame reaches nothing but the rule that
-      ## unlocks it, and the host greys every picture (screen_lock.nim).
+      ## unlocks it, and the host fades every picture (screen_lock.nim).
     lockKeys*: JsonNode ## where the keys that unlock it sit: the `screenLock` payload's `keys`
 
 proc hasStatePayload*(payload: JsonNode): bool =
@@ -995,7 +995,7 @@ proc process(loop: EventLoop, envelope: EventEnvelope): bool =
   of evScreenLock:
     loop.locked = not loop.locked
     loop.lockKeys = if loop.locked: envelope.payload{"keys"} else: nil
-    # Every panel draws again, under the grey or without it.
+    # Every panel draws again, faded or not.
     rhythmRequestFreshPass()
     loop.renderWanted = true
     result = true

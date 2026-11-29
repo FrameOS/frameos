@@ -138,12 +138,13 @@ Home.
   sent over the API acts as ever. On an ESP32 a press shows nothing either
   (the press map is empty) and the voice key held is declined with the dull
   pair (`fos_screen_locked`, `fos_buttons.c`).
-- Every render while locked is greyed by half, with a white tab at the edge
-  beside each key in `keys`, turned with the frame as a touch is
-  (`screen_lock.nim`, one SVG through the one rasterizer, drawn by
-  `single_scene_host.nim` and the Pi's `runner.nim`). What the canvas holds is
-  then no scene's: the next pass draws everything, so a kept canvas is never
-  greyed twice.
+- Every render while locked is faded half way to white, with a black tab at
+  the edge beside each key in `keys`, turned with the frame as a touch is,
+  and beside the tabs a white pill with a lock and "Hold both to unlock"
+  (`screen_lock.nim`: the fade and the tabs one SVG, the pill the UI layer's,
+  both through the one rasterizer, drawn by `single_scene_host.nim` and the
+  Pi's `runner.nim`). What the canvas holds is then no scene's: the next pass
+  draws everything, so a kept canvas is never faded twice.
 - The lock lives in RAM: a restart unlocks. A board rendered on its plane
   (`render_mode: remote`) does not keep it between pulls.
 - The Sticky's layout says it on its home screen ("Two keys · Up+Down:

@@ -1338,7 +1338,7 @@ interface FrameOSEventPayloads {
   back: Record<string, never>;
   /** Go forward, the other way from \`back\`: the next photo or page (the scene switcher moves its highlight a screenful on). It never switches the scene. The frame's event map binds it to a swipe in from the right edge on a touch screen. */
   forward: Record<string, never>;
-  /** Lock the screen when it is unlocked, and unlock it when it is locked. While locked, what a person does at the frame (its keys, its glass, its motion) reaches nothing but the rule that sends this again, and the picture is greyed by half with the keys that unlock it marked at the edge beside them. \`keys\`: where those keys sit on the panel unrotated, each \`[x, y]\` a share of its width and height (0 the left or top), turned with the frame as a touch is. The reTerminal Sticky's map binds it to UP and DOWN held together, with one thumb (docs/buttons.md "The screen lock"). */
+  /** Lock the screen when it is unlocked, and unlock it when it is locked. While locked, what a person does at the frame (its keys, its glass, its motion) reaches nothing but the rule that sends this again, and the picture is faded half way to white, the keys that unlock it marked black at the edge beside them, with a lock and "Hold both to unlock" by them. \`keys\`: where those keys sit on the panel unrotated, each \`[x, y]\` a share of its width and height (0 the left or top), turned with the frame as a touch is. The reTerminal Sticky's map binds it to UP and DOWN held together, with one thumb (docs/buttons.md "The screen lock"). */
   screenLock: { keys?: any };
 }
 `
