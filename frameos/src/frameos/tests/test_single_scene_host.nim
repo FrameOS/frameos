@@ -983,7 +983,7 @@ block the_frame_page_keeps_the_frame_layout_when_the_focus_moves:
   doAssert page.heldLayout(layoutListing()) == "tests/deskTwo"
   # Its Layout section, as its row on the list opens it (the section's own
   # tests tap it: sceneSettings/tests/test_scene.nim).
-  page.state["section"] = %2
+  page.state["section"] = %3
   render()
   doAssert layoutGear(), "the layout's gear beside its select"
   # The focus to the Welcome: the page stays open in its window, drawn there.

@@ -1146,6 +1146,74 @@ to, and no way to move the frames already in the field (a partition table is
 not changed over the air). A layout for new boards only does not lift the
 limit while the old layout gets the same image.
 
+## Bluetooth keyboards and mice: +184,848 (2026-11-29)
+
+`main/fos_bt.c` and what came with it, S3 8 MB image, local builds against
+935173339 (3,213,856 B): 3,398,704 B, 94.3% of the slot, 201 KB free. It was
++197,328 on that base before the trims below (+194,096 against 656315f84 on
+2026-11-28, +191,648 against 1f37c5d6d as #898). The split below is the
+2026-11-28 build's.
+
+| What | Flash |
+|---|---|
+| The controller (`libbtdm_app`, `libbtbb`) | 71.4 KB |
+| NimBLE (`libbt`) | 65.6 KB |
+| Its strings (the pool, attributed to efuse) | 8.0 KB |
+| Wi-Fi and Bluetooth coexistence | 5.9 KB |
+| `fos_bt.c`, `fos_hid_report.c`, the glue | ~10 KB |
+| The input state's keyboard half, the relative mouse, the JSX UI's keys, wheel and `cursor-*` | ~13 KB |
+| The cursor sprite (`cursor_sprite.nim`) and the LCD overlay | 5.1 KB |
+| The frame page's Bluetooth card | 6.3 KB |
+| The keyboard tables (`keyboard_tables.nim`, `us` alone) | 5.2 KB |
+
+- **The stack is trimmed already**: a central and an observer, no peripheral
+  role, no GATT server, no BLE 5, errors-only logging, and a HID client of
+  our own instead of IDF's `esp_hid` (which needs the HID *service*, and
+  with it the peripheral role and the GATT server: 181.8 KB measured).
+  Bluedroid was 314 KB.
+- **The keyboard tables: −29,360.** The generator wrote one `case` branch per
+  key per layout, nine layouts: `keyboard_gen.nim` was 34.3 KB of code. It
+  writes packed text now (a line a key, a layout only its own keys over the
+  one it inherits, a letter that is its own letter not at all), read line by
+  line by `keyboard_tables.nim`, and the firmware ships `us` alone; a frame's
+  own layout is a `keyboard.json` in its storage. Linux and the preview keep
+  all nine.
+- **The stack's own options: −9,168** (2026-11-29). Pairing's crypto (AES-CMAC,
+  P-256 ECDH) through the mbedTLS the image has for TLS instead of TinyCrypt's
+  copy (`CONFIG_BT_NIMBLE_CRYPTO_STACK_MBEDTLS`): −5.8 KB, `ecc.c`,
+  `aes_encrypt.c`, `cmac_mode.c` gone. The controller without advertising
+  (`CONFIG_BT_CTRL_BLE_ADV`: the frame never advertises; scanning and
+  connecting are their own) and without the direct test mode: −2.6 KB, less
+  than `llm_adv.o` + `lld_adv.o` (7.2 KB) promised, as the controller's HCI
+  command table still names the advertising handlers. No HCI error names
+  (`CONFIG_BT_NIMBLE_PRINT_ERR_NAME`): a few bytes. What the controller keeps
+  is ROM patches in a closed library: `rw_em_show`'s printout of its memory
+  map (1.5 KB with its strings) is called from inside the same object, out
+  of `--wrap`'s reach. Legacy pairing stays (keyboards that know nothing
+  newer), and so does Secure Connections: Just Works under SC is what keeps
+  a sniffed pairing from giving away every key typed after it.
+- **Tables as text again: −3,312.** The cursor's eight shapes were a byte a
+  pixel ('.', 'X', 'o', 2 KB): two bits a pixel in one array now
+  (`cursor_sprite.nim` `packed`). The contract's event names were a `case` of
+  43 string literals (`contractEventIndex`, 1.2 KB): one text read in place
+  (`generate_events_contract.py`). The Bluetooth card's paired and found rows
+  are one function.
+- **The next table, not built:** the firmware's settings are code per key in
+  six places (`fos_config_init` / `fos_config_save`, `cmd_set`,
+  `fos_settings_apply`, `fos_http_status_json`,
+  `fos_settings_describe_changes`): 17.9 KB of code on main, and `cmd_set`'s
+  4 KB of strings. Most of each key's code is its NVS call and its name; a
+  table of key, NVS type, offset and size read by one loop per place (what
+  the app loaders got in #429, −60 KB) would leave the validations that are
+  really per key.
+- Static internal RAM: +19 KB, almost all of it controller code that runs
+  from IRAM and is there whether Bluetooth is on or not. The controller's own
+  `.data` / `.bss` is 1.1 KB (`_bt_*` / `_bt_controller_*` symbols), all that
+  `esp_bt_controller_mem_release` would give back, and releasing it would
+  make turning Bluetooth on a restart: it stays reserved, and the switch
+  works live. What the stack takes while on is heap, given back when it is
+  turned off.
+
 ## Counted, not built
 
 - **Identical code.** `ld.bfd` folds none. Hashing every function that

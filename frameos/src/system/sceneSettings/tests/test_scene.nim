@@ -84,15 +84,16 @@ const
   # The frame page's sections (scene.nim SWifi ...), each opened from its row
   # on the frame page's list: HAction + ASection + the section.
   SWifi = 0
-  SDisplay = 1
-  SLayout = 2
-  SSounds = 3
-  SPower = 4
-  SClock = 5
-  SUpdates = 6
-  SPlane = 7
-  SKeys = 8
-  SAbout = 9
+  SBluetooth = 1
+  SDisplay = 2
+  SLayout = 3
+  SSounds = 4
+  SPower = 5
+  SClock = 6
+  SUpdates = 7
+  SPlane = 8
+  SKeys = 9
+  SAbout = 10
   RowOf = 20000 + 30
 
 proc shown(handler: int): bool =
@@ -1663,6 +1664,92 @@ block the_frame_page_offers_how_long_a_tap_keeps_it_awake:
   frameSettingsApply = nil
   echo "time awake after a tap ok"
 
+block the_frame_page_pairs_and_forgets_bluetooth_devices:
+  # An ESP32 with Bluetooth (main/fos_bt.c): a section of the frame page, its
+  # row saying how many are connected; on its page the switch, the devices on
+  # a card of their own under it, Pair and Stop at once, a device found
+  # paired only when picked, Forget asked twice.
+  var
+    actions: seq[string]
+    applied: seq[JsonNode]
+    pairing = false
+  frameSettingsRead = proc (): JsonNode {.nimcall, gcsafe, raises: [].} =
+    {.cast(gcsafe).}:
+      result = %*{"wifi": {"state": "connected", "ssid": "Home", "rssi": -61, "ip": "192.168.1.20",
+        "networks": ["Home"], "scanning": false, "password": true},
+        "rotate": 0, "renderScale": 0, "version": "2026.11.12",
+        "bluetooth": {"on": true, "ready": true, "pairing": pairing, "devices": [
+          {"address": "aa:bb:cc:dd:ee:01", "name": "MX Keys", "keyboard": true, "mouse": false, "connected": true},
+          {"address": "aa:bb:cc:dd:ee:02", "name": "", "keyboard": false, "mouse": true, "connected": false}]}}
+      if pairing:
+        result{"bluetooth"}["found"] = %*[
+          {"address": "aa:bb:cc:dd:ee:03", "name": "K380", "keyboard": true, "mouse": false, "connecting": false},
+          {"address": "aa:bb:cc:dd:ee:04", "name": "", "keyboard": false, "mouse": false, "connecting": false}]
+  frameSettingsApply = proc (values: JsonNode) {.nimcall, gcsafe, raises: [].} =
+    {.cast(gcsafe).}: applied.add values
+  frameSettingsAction = proc (action: string) {.nimcall, gcsafe, raises: [].} =
+    {.cast(gcsafe).}: actions.add action
+  let scene = settings.exportedScene.init(SceneSettingsId.SceneId, frameConfig, logger, %*{})
+  scene.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather", "opened": "frame"}})
+  let listed = texts(SceneSettingsScene(scene).tree(480, 480, false, "", info = frameSettingsRead()))
+  doAssert "Bluetooth\n1 connected\n" in listed, listed
+  scene.openSection(SBluetooth)
+  let image = scene.draw()
+  if previews.len > 0:
+    image.writeFile(previews / "bluetooth.png")
+  # Pair, then Stop while it looks.
+  scene.tap(regionWith(20018))
+  doAssert actions[^1] == "btPair", $actions
+  pairing = true
+  discard scene.draw()
+  scene.scrollToEnd()
+  let looking = scene.draw()
+  if previews.len > 0:
+    looking.writeFile(previews / "bluetooth-pairing.png")
+  # Nothing found connects by itself: the second one's Pair picks it.
+  doAssert actions[^1] == "btPair", $actions
+  scene.tap(regionWith(20201))
+  doAssert actions[^1] == "btConnect aa:bb:cc:dd:ee:04", $actions
+  discard scene.draw()
+  scene.scrollToEnd()
+  discard scene.draw()
+  scene.tap(regionWith(20019))
+  doAssert actions[^1] == "btStop", $actions
+  pairing = false
+  # Forget the mouse (listed by its address): the first tap only asks.
+  discard scene.draw()
+  scene.scrollToEnd()
+  discard scene.draw()
+  scene.tap(regionWith(20101))
+  doAssert actions[^1] == "btStop", $actions
+  discard scene.draw()
+  scene.scrollToEnd()
+  discard scene.draw()
+  scene.tap(regionWith(20101))
+  doAssert actions[^1] == "btForget aa:bb:cc:dd:ee:02", $actions
+  # The switch shows the host's "on", and a tap turns it off for Save.
+  discard scene.draw()
+  var toggle = -1
+  for r in uiTarget(SceneSettingsId, 1, create = false).regions:
+    let h = r.handlers[ueClick] - 1
+    if h >= 2000 and h < 3000: toggle = h
+  doAssert toggle >= 0, "the Bluetooth switch"
+  scene.tap(regionWith(toggle))
+  discard scene.draw()
+  scene.tap(regionWith(1))
+  doAssert applied.len == 1 and applied[0]{"bluetooth"} == %false, $applied
+  if previews.len > 0:
+    # The same page on e-paper: black on white.
+    let paper = FrameConfig(width: 480, height: 480, device: "pimoroni.inky_impression_7", scalingMode: "cover",
+      saveAssets: %*false)
+    let onPaper = settings.exportedScene.init(SceneSettingsId.SceneId, paper, logger, %*{})
+    onPaper.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather", "opened": "frame"}})
+    onPaper.openSection(SBluetooth)
+    onPaper.draw().writeFile(previews / "bluetooth-paper.png")
+  frameSettingsRead = nil
+  frameSettingsApply = nil
+  frameSettingsAction = nil
+  echo "bluetooth ok"
 block the_frame_page_lists_its_sections:
   # docs/scene-settings.md "The frame page": a frame with all of it (an ESP32
   # with a battery, a buzzer, a clock, an accelerometer, layouts and keys to
@@ -1676,12 +1763,13 @@ block the_frame_page_lists_its_sections:
       "scanning": false, "password": true}, "rotate": 90, "autoRotate": false, "renderScale": 1.5,
       "battery": {"percent": 64}, "clickSounds": "silent", "awakeAfterInputSeconds": 60, "brightness": 80,
       "clock": "2026-11-29 18:05", "updateState": 2, "version": "2026.11.28", "actions": ["linkCloud", "adopt"],
+      "bluetooth": {"on": false, "ready": false, "pairing": false, "devices": []},
       "about": {"chip": "esp32-s3", "cores": 2, "mhz": 240}}
   let scene = settings.exportedScene.init(SceneSettingsId.SceneId, frameConfig, logger, %*{})
   scene.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather", "opened": "frame"}})
   var image = scene.draw()
   if previews.len > 0: image.writeFile(previews / "settings-frame-everything.png")
-  let rows = [("Wi-Fi", "Connected to \xe2\x80\x9cHome\xe2\x80\x9d"), ("Display", "90\xc2\xb0 \xc2\xb7 1.5\xc3\x97"),
+  let rows = [("Wi-Fi", "Connected to \xe2\x80\x9cHome\xe2\x80\x9d"), ("Bluetooth", "Off"), ("Display", "90\xc2\xb0 \xc2\xb7 1.5\xc3\x97"),
     ("Layout", "No layout"), ("Sounds", "Silent"), ("Power", "64%"), ("Date and time", "2026-11-29 18:05"),
     ("Updates", "Up to date"), ("Managed by", "Nobody"), ("Service keys", ""), ("About", "2026.11.28")]
   var words = texts(SceneSettingsScene(scene).tree(480, 480, false, "", info = frameSettingsRead()))
@@ -1700,6 +1788,8 @@ block the_frame_page_lists_its_sections:
     image = scene.draw()
     if previews.len > 0: image.writeFile(previews / ("settings-frame-section-" & $section & ".png"))
     case section
+    of SBluetooth:
+      doAssert "Bluetooth keyboards and mice" in words, words
     of SDisplay:
       doAssert "Brightness 80%" in words and "Auto-rotate" in words and "Scale" in words, words
     of SPower:

@@ -95,22 +95,27 @@ const
   ACancelUnlink = 14 ## back from asking, nothing done
   ADimmer = 16 ## the brightness a step down
   ABrighter = 17 ## and up
+  ABtPair = 18 ## a minute of Bluetooth pairing (the host's `btPair`)
+  ABtStop = 19 ## its end, early (`btStop`)
+  ABtForget = 100 ## + the device's place in the host's `bluetooth.devices`
+  ABtConnect = 200 ## + the device's place in the host's `bluetooth.found`: pair with it (`btConnect`)
   ASection = 30 ## + a section (below): its row on the frame page opens it
   # The frame page is a list of sections, a page each (docs/scene-settings.md
   # "The frame page"): their numbers in the state's `section` (-1, or none,
   # for the list) and their titles.
   SWifi = 0
-  SDisplay = 1
-  SLayout = 2
-  SSounds = 3
-  SPower = 4
-  SClock = 5
-  SUpdates = 6
-  SPlane = 7
-  SKeys = 8 ## a sub-page of its own (openKeysPage), opened from its row
-  SAbout = 9
-  Sections = ["Wi-Fi", "Display", "Layout", "Sounds", "Power", "Date and time", "Updates", "Managed by",
-    "Service keys", "About"]
+  SBluetooth = 1 ## keyboards and mice (an ESP32's, main/fos_bt.c)
+  SDisplay = 2
+  SLayout = 3
+  SSounds = 4
+  SPower = 5
+  SClock = 6
+  SUpdates = 7
+  SPlane = 8
+  SKeys = 9 ## a sub-page of its own (openKeysPage), opened from its row
+  SAbout = 10
+  Sections = ["Wi-Fi", "Bluetooth", "Display", "Layout", "Sounds", "Power", "Date and time", "Updates",
+    "Managed by", "Service keys", "About"]
   # The host's `updateState` (fos_ota_check_t): the words are the page's.
   UpdateChecking = 1
   UpdateAvailable = 3
@@ -315,6 +320,7 @@ proc current(edits, info: JsonNode, name: string): JsonNode =
   if result.isNil:
     result = if name == "wifiSsid": info{"wifi", "ssid"}
       elif name == "cloudUrl": info{"link", "server"}
+      elif name == "bluetooth": info{"bluetooth", "on"}
       else: info{name}
 
 proc text(value: JsonNode): string =
@@ -502,6 +508,9 @@ proc frameFields(self: SceneSettingsScene, info: JsonNode, autoScale: string): J
     password.put("placeholder", newJString(
       if wifi{"password"}.getBool(): "Saved (type to change)" else: "Password"))
     result.elems.add password
+  if section == SBluetooth and not info{"bluetooth"}.isNil:
+    # The switch; the devices are the Bluetooth card's (frameList).
+    result.elems.add field("bluetooth", "Bluetooth keyboards and mice", "boolean")
   if section == SLayout:
     let layout = self.layoutField(info)
     if not layout.isNil:
@@ -771,8 +780,24 @@ proc press(self: SceneSettingsScene, action: int) =
     setBrightness(if action == ABrighter: (pct + 10) div 10 * 10 else: (pct - 1) div 10 * 10, false)
   elif action == ARender:
     sendEvent(evRender, newJObject(), eoPanel)
+  elif action == ABtPair:
+    frameAction("btPair")
+  elif action == ABtStop:
+    frameAction("btStop")
+  elif action >= ABtConnect and action < ABtConnect + 100:
+    # The device where the page listed it when the tap came.
+    let found = arrayOf(frameInfo(){"bluetooth", "found"})
+    let index = action - ABtConnect
+    if index < found.elems.len:
+      frameAction("btConnect " & found.elems[index].str("address"))
   elif self.state{"confirm"}.getInt(-1) == action:
-    if action == AInstallUpdate:
+    if action >= ABtForget:
+      # The device where the page listed it when the second tap came.
+      let devices = arrayOf(frameInfo(){"bluetooth", "devices"})
+      let index = action - ABtForget
+      if index < devices.elems.len:
+        frameAction("btForget " & devices.elems[index].str("address"))
+    elif action == AInstallUpdate:
       frameAction("installUpdate")
     elif action == AUnlinkNow:
       self.state.put("unlinking", newJBool(false))
@@ -877,7 +902,9 @@ proc acting(self: SceneSettingsScene) =
       let field = fields.elems[index]
       let name = field.str("name")
       if handler >= HToggle:
-        values.put(name, newJBool(not values{name}.isOn))
+        # From what it shows: on the frame page, the host's until edited.
+        let shown = if frame: current(values, info, name) else: values{name}
+        values.put(name, newJBool(not shown.isOn))
       else:
         values.put(name, newJString(actedText))
       if not frame:
@@ -1354,6 +1381,73 @@ proc brightnessRow(look: Look, pct: int): SvgNode =
   line.children.add look.iconButton(false, PlusPath, HAction + ABrighter)
   result.children.add line
 
+proc bluetoothRow(look: Look, device: JsonNode, unknown, state: string): SvgNode =
+  ## A keyboard or mouse on the Bluetooth card: its name, else its address,
+  ## over what it is (`unknown` when it says neither) and `state`; the caller
+  ## adds its button. One row for the paired and the found: a second copy of
+  ## it was a kilobyte of the ESP32's image.
+  var name = device.str("name")
+  if name.len == 0:
+    name = device.str("address")
+  let
+    keyboard = device{"keyboard"}.getBool()
+    mouse = device{"mouse"}.getBool()
+  var what = if keyboard and mouse: "Keyboard and mouse" elif keyboard: "Keyboard" elif mouse: "Mouse" else: unknown
+  what.add state
+  let words = el("div", "grow min-w-0 flex flex-col", el("span", "truncate", SvgNode(text: name)))
+  words.children.add el("span", look.grey, SvgNode(text: what)).role("muted")
+  el("div", "flex items-center gap-3", words)
+
+proc bluetoothCard(self: SceneSettingsScene, look: Look, bluetooth: JsonNode, asking: int): SvgNode =
+  ## The keyboards and mice the frame knows (the host's `bluetooth`): each
+  ## by its name, else its address, what it is and whether it is connected,
+  ## with Forget (asked twice); then Pair, or Stop while the frame looks and
+  ## the new ones it hears (`found`), each with its own Pair: nothing new
+  ## connects until it is picked.
+  result = el("div", cardClass(look)).role("card")
+  result.children.add el("span", "font-bold", SvgNode(text: "Bluetooth"))
+  let devices = arrayOf(bluetooth{"devices"})
+  if devices.elems.len == 0:
+    result.children.add el("span", look.grey, SvgNode(text: "No keyboard or mouse paired yet.")).role("muted")
+  for i in 0 ..< devices.elems.len:
+    let device = devices.elems[i]
+    let line = look.bluetoothRow(device, "Device",
+      if device{"connected"}.getBool(): ", connected" else: ", not connected")
+    line.children.add look.pressButton("Forget", ABtForget + i, asking)
+    result.children.add line
+  if bluetooth{"pairing"}.getBool():
+    let line = el("div", "flex items-center gap-3",
+      el("span", "grow min-w-0", SvgNode(text: "Looking for keyboards and mice: put yours in pairing mode, then pick it.")))
+    line.children.add look.pressButton("Stop", ABtStop)
+    result.children.add line
+    let found = arrayOf(bluetooth{"found"})
+    for i in 0 ..< found.elems.len:
+      let device = found.elems[i]
+      let row = look.bluetoothRow(device, "Keyboard or mouse", "")
+      if device{"connecting"}.getBool():
+        row.children.add el("span", look.grey, SvgNode(text: "Pairing\xe2\x80\xa6")).role("muted")
+      else:
+        row.children.add look.pressButton("Pair", ABtConnect + i)
+      result.children.add row
+  elif not bluetooth{"ready"}.getBool():
+    result.children.add el("span", look.grey, SvgNode(text: "Starting\xe2\x80\xa6")).role("muted")
+  else:
+    let line = el("div", "flex")
+    line.children.add look.pressButton("Pair a keyboard or mouse", ABtPair)
+    result.children.add line
+
+proc bluetoothLine(bluetooth: JsonNode): string =
+  ## How the keyboards and mice stand, for the list: off, or how many are
+  ## connected of those paired.
+  if not bluetooth{"on"}.getBool():
+    return "Off"
+  var paired, connected = 0
+  for device in arrayOf(bluetooth{"devices"}).elems:
+    inc paired
+    if device{"connected"}.getBool():
+      inc connected
+  if paired == 0: "On" elif connected == 0: "Not connected" else: $connected & " connected"
+
 proc counted(n: int, noun: string): string =
   ## "1 update", "2 updates".
   result = $n & noun
@@ -1492,6 +1586,10 @@ proc frameList(self: SceneSettingsScene, look: Look, info, fields: JsonNode, aut
       of SWifi:
         shown = not wifi.isNil and wifi.kind == JObject
         if shown: s = wifiLine(wifi)
+      of SBluetooth:
+        let bluetooth = info{"bluetooth"}
+        shown = not bluetooth.isNil and bluetooth.kind == JObject
+        if shown: s = bluetoothLine(bluetooth)
       of SDisplay:
         s = if info{"autoRotate"}.getBool(): "Auto-rotate" else: $info{"rotate"}.getInt() & "\xc2\xb0"
         s.add " \xc2\xb7 "
@@ -1556,6 +1654,10 @@ proc frameList(self: SceneSettingsScene, look: Look, info, fields: JsonNode, aut
       else: ""
     if note.len > 0:
       result.note(look, note)
+  # The keyboards and mice, under their switch while it is on.
+  let bluetooth = info{"bluetooth"}
+  if section == SBluetooth and bluetooth{"on"}.getBool() and not bluetooth{"devices"}.isNil:
+    result.children.add self.bluetoothCard(look, bluetooth, asking)
   # The glass's brightness, where the host can set it: live, no Save.
   let bright = info{"brightness"}
   if section == SDisplay and not bright.isNil and bright.kind == JInt:
@@ -1836,9 +1938,8 @@ proc settingsOwnRun(self: FrameScene, context: ExecutionContext) {.nimcall.} =
     # panel shows no press: what only moves the press waits for a tap.
     acted = -1
     var changed = false
-    when not defined(frameosEmbedded):
-      if context.event == "keyDown":
-        changed = uiTypedKeys([self.uiId], context.payload) # Tab walks the form, Enter presses
+    if context.event == "keyDown":
+      changed = uiTypedKeys([self.uiId], context.payload) # Tab walks the form, Enter presses
     if not changed:
       changed = dispatchUiEvent(self.uiId, context.event, context.payload)
     if acted >= 0:

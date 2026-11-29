@@ -216,14 +216,14 @@ const
       renderAfter: raIfStateChanged, coalesceLatest: false, log: elNameOnly,
       aliasOfIndex: -1,
       heardByAll: true,
-      linux: true, esp32: false, wasm: true),
+      linux: true, esp32: true, wasm: true),
     EventPolicy( # keyUp
       class: ecInput, device: edKeyboard, listen: true, dispatch: false,
       origins: {eoDriver, eoPreview, eoScene, eoSchedule, eoHttpWrite, eoHttpAdmin, eoSystem},
       renderAfter: raIfStateChanged, coalesceLatest: false, log: elNameOnly,
       aliasOfIndex: -1,
       heardByAll: true,
-      linux: true, esp32: false, wasm: true),
+      linux: true, esp32: true, wasm: true),
     EventPolicy( # textInput
       class: ecInput, device: edKeyboard, listen: true, dispatch: false,
       origins: {eoDriver, eoPreview, eoScene, eoSchedule, eoHttpWrite, eoHttpAdmin, eoSystem},
@@ -231,7 +231,7 @@ const
       synthesized: true,
       aliasOfIndex: -1,
       heardByAll: true,
-      linux: true, esp32: false, wasm: true),
+      linux: true, esp32: true, wasm: true),
     EventPolicy( # pointerMove
       class: ecInput, device: edPointer, listen: true, dispatch: false,
       origins: {eoDriver, eoPreview, eoScene, eoSchedule, eoHttpWrite, eoHttpAdmin, eoSystem},
@@ -337,7 +337,7 @@ const
       renderAfter: raNever, coalesceLatest: false, log: elNone,
       aliasOfIndex: -1,
       heardByAll: true,
-      linux: true, esp32: false, wasm: true),
+      linux: true, esp32: true, wasm: true),
     EventPolicy( # tilt
       class: ecInput, device: edMotion, listen: true, dispatch: false,
       origins: {eoDriver, eoPreview, eoScene, eoSchedule, eoHttpWrite, eoHttpAdmin, eoSystem},
@@ -488,54 +488,26 @@ const
   SceneChangedLogEvents*: array[3, string] = ["render:scene", "render:sceneChange", "event:setCurrentScene"]
   SceneStateChangedLogEvents*: array[3, string] = ["event:setSceneState", "event:setCurrentScene", "event:uploadScenes"]
 
-proc contractEventIndex*(name: string): int =
-  ## Index into the tables above, -1 for a custom event. A `case` over string
-  ## literals: no allocation, no table to share between threads.
-  case name
-  of evInit: 0
-  of evRender: 1
-  of evOpen: 2
-  of evClose: 3
-  of evKeyDown: 4
-  of evKeyUp: 5
-  of evTextInput: 6
-  of evPointerMove: 7
-  of evPointerDown: 8
-  of evPointerUp: 9
-  of evPointerCancel: 10
-  of evUiTimer: 11
-  of evMouseMove: 12
-  of evMouseDown: 13
-  of evMouseUp: 14
-  of evTap: 15
-  of evDoubleTap: 16
-  of evLongPress: 17
-  of evSwipe: 18
-  of evPinch: 19
-  of evEdgeSwipe: 20
-  of evWheel: 21
-  of evTilt: 22
-  of evFlick: 23
-  of evShake: 24
-  of evOrientation: 25
-  of evTurnOn: 26
-  of evTurnOff: 27
-  of evToggleScreen: 28
-  of evGpio: 29
-  of evButton: 30
-  of evSetSceneState: 31
-  of evSetCurrentScene: 32
-  of evSceneSwitcher: 33
-  of evSceneSettings: 34
-  of evBack: 35
-  of evForward: 36
-  of evMetrics: 37
-  of evReload: 38
-  of evRestart: 39
-  of evReboot: 40
-  of evUploadScenes: 41
-  of evVoiceChat: 42
-  else: -1
+  ContractEventNamesText = "init\nrender\nopen\nclose\nkeyDown\nkeyUp\ntextInput\npointerMove\npointerDown\npointerUp\npointerCancel\nuiTimer\nmouseMove\nmouseDown\nmouseUp\ntap\ndoubleTap\nlongPress\nswipe\npinch\nedgeSwipe\nwheel\ntilt\nflick\nshake\norientation\nturnOn\nturnOff\ntoggleScreen\ngpio\nbutton\nsetSceneState\nsetCurrentScene\nsceneSwitcher\nsceneSettings\nback\nforward\nmetrics\nreload\nrestart\nreboot\nuploadScenes\nvoiceChat\n"
+
+proc contractEventIndex*(name: string): int {.raises: [].} =
+  ## Index into the tables above, -1 for a custom event: where `name` stands
+  ## in ContractEventNamesText. No allocation, no table to share between threads.
+  {.push checks: off.}
+  var at = 0
+  for i in 0 ..< ContractEventNamesText.len:
+    if ContractEventNamesText[i] != '\n':
+      continue
+    if i - at == name.len:
+      var k = 0
+      while k < name.len and ContractEventNamesText[at + k] == name[k]:
+        inc k
+      if k == name.len:
+        return
+    at = i + 1
+    inc result
+  {.pop.}
+  -1
 
 proc eventAliasCount*(name: string): int =
   ## How many old names a listener may know `name` by (eventAlias).
