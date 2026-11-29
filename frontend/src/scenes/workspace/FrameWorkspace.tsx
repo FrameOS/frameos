@@ -45,6 +45,11 @@ import { isFollowingFrameOrigin } from '../frame/frameAdminApply'
 import { frameEditorsLogic } from '../frame/frameEditorsLogic'
 import { terminalLogic } from '../frame/panels/Terminal/terminalLogic'
 import { frameSettingsLogic } from '../frame/panels/FrameSettings/frameSettingsLogic'
+import { frameSettingsJumpLogic } from '../frame/panels/FrameSettings/frameSettingsJumpLogic'
+import {
+  frameSettingsSectionFromHash,
+  frameSettingsSectionsOnPage,
+} from '../frame/panels/FrameSettings/frameSettingsNav'
 import { logsLogic } from '../frame/panels/Logs/logsLogic'
 import { controlLogic } from '../frame/panels/Scenes/controlLogic'
 import { RenameSceneModal } from '../frame/panels/Scenes/RenameSceneModal'
@@ -71,13 +76,7 @@ import { sceneTileSummaryLabel } from './sceneTileLabels'
 import { frameMetricsPreviewLogic } from './frameMetricsPreviewLogic'
 import { isInFrameAdminMode } from '../../utils/frameAdmin'
 import { sceneIdsRefer } from '../../utils/systemScenes'
-import {
-  frameChangeDrawerKind,
-  frameSettingsSectionIsAllowed,
-  frameToolPanelIsAllowed,
-  workspaceMode,
-  type WorkspaceMode,
-} from './workspaceSurfaces'
+import { frameChangeDrawerKind, frameToolPanelIsAllowed, workspaceMode, type WorkspaceMode } from './workspaceSurfaces'
 
 interface FrameWorkspaceProps {
   id?: string
@@ -281,58 +280,6 @@ function FrameToolDisabled({
   )
 }
 
-const allFrameSettingsSections = [
-  // Render order of FrameSettings.tsx: the on-device cloud link box and the
-  // store-scene service keys sit above Info.
-  { id: 'frame-settings-cloud', label: 'Cloud' },
-  { id: 'frame-settings-store-scene-services', label: 'Service keys' },
-  { id: 'frame-settings-layouts', label: 'Layouts' },
-  { id: 'frame-settings-telemetry', label: 'Log shipping' },
-  { id: 'frame-settings-info', label: 'Info' },
-  { id: 'frame-settings-upgrade', label: 'Update' },
-  { id: 'frame-settings-power', label: 'Power' },
-  { id: 'frame-settings-device', label: 'Device' },
-  { id: 'frame-settings-virtual', label: 'Virtual frame' },
-  { id: 'frame-settings-ssh', label: 'SSH' },
-  { id: 'frame-settings-agent', label: 'Remote' },
-  { id: 'frame-settings-backend', label: 'Backend' },
-  { id: 'frame-http-api-section', label: 'HTTP API' },
-  { id: 'frame-settings-admin', label: 'Admin' },
-  { id: 'frame-http-proxy-section', label: 'HTTPS' },
-  { id: 'frame-settings-network', label: 'Network' },
-  { id: 'frame-settings-lan-access', label: 'Local network access' },
-  { id: 'frame-settings-mountpoints', label: 'Mountpoints' },
-  { id: 'frame-settings-defaults', label: 'Defaults' },
-  { id: 'frame-settings-error-behavior', label: 'Global errors' },
-  { id: 'frame-settings-palette', label: 'Palette' },
-  { id: 'frame-settings-colors', label: 'Colors' },
-  { id: 'frame-settings-qr', label: 'QR code' },
-  { id: 'frame-settings-assets', label: 'Assets' },
-  { id: 'frame-settings-gpio', label: 'GPIO' },
-  { id: 'frame-settings-button-actions', label: 'Button actions' },
-  { id: 'frame-settings-input', label: 'Input' },
-  { id: 'frame-settings-logs', label: 'Logs' },
-  { id: 'frame-settings-reboot', label: 'Reboot' },
-]
-
-function frameSettingsSectionsForFrame(
-  frame?: FrameType | null,
-  mode: WorkspaceMode = workspaceMode()
-): { id: string; label: string }[] {
-  return allFrameSettingsSections.filter((section) => frameSettingsSectionIsAllowed(mode, section.id, frame))
-}
-
-const linkableFrameSettingsSections = new Set([
-  'frame-settings-agent',
-  'frame-settings-lan-access',
-  'frame-settings-power',
-])
-
-function frameSettingsSectionFromHash(hash: string): string | null {
-  const sectionId = hash.replace(/^#/, '')
-  return linkableFrameSettingsSections.has(sectionId) ? sectionId : null
-}
-
 function parseFrameId(frameId?: string): FrameId | null {
   return parseRouteFrameId(frameId)
 }
@@ -417,8 +364,10 @@ function FrameSettingsSectionLinks({ frame }: { frame: FrameType }): JSX.Element
   const frameId = frame.id
   // Per frame, not per mode: which sections FrameSettings renders depends on
   // the device (an esp32 cloud frame shows one), so this cannot be hoisted to
-  // module scope the way the global settings nav is.
-  const frameSettingsSections = frameSettingsSectionsForFrame(frame)
+  // module scope the way the global settings nav is. The same links, in the
+  // same order, as the panel's own "Jump to" row.
+  const { pageSectionIds } = useValues(frameSettingsJumpLogic({ frameId }))
+  const frameSettingsSections = frameSettingsSectionsOnPage(frame, pageSectionIds)
   const splitIndex = Math.ceil(frameSettingsSections.length / 2)
   const sectionColumns = [frameSettingsSections.slice(0, splitIndex), frameSettingsSections.slice(splitIndex)]
 
@@ -1481,7 +1430,8 @@ function FrameWorkspaceForFrame({ frameId }: { frameId: FrameId }): JSX.Element 
     }
 
     // Deep links into a settings section (`…/settings#frame-settings-agent`
-    // from the deploy drawer, `#frame-settings-lan-access` from the Logs panel).
+    // from the deploy drawer, `#frame-settings-lan-access` from the Logs
+    // panel, a "Jump to" link opened in a new tab).
     const linkedSection = frameSettingsSectionFromHash(window.location.hash)
     if (activeToolPanel === 'settings' && linkedSection) {
       scrollToFrameSettingsSection(linkedSection)

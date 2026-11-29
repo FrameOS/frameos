@@ -1,8 +1,10 @@
 import clsx from 'clsx'
 import { Form } from 'kea-forms'
-import { useValues } from 'kea'
+import { useActions, useValues } from 'kea'
 import { frameLogic } from '../../frameLogic'
 import { Spinner } from '../../../../components/Spinner'
+import { JumpToLinks } from '../../../../components/JumpToLinks'
+import { scrollToFrameSettingsSection } from '../../../workspace/workspaceLogic'
 import { CloudSettingsSection } from '../../../settings/CloudSettings'
 import { FrameSettingsProvider, useFrameSettings, type FrameSettingsProps } from './frameSettingsContext'
 import { GpioButtonsSection, InputSettingsSection } from './fields/sharedFields'
@@ -13,6 +15,8 @@ import { LanAccessSection } from './sections/lanAccessSection'
 import { LayoutsSection } from './sections/layoutsSection'
 import { CloudVirtualFrameSection } from './sections/virtualSections'
 import { SettingsHeaderActions } from './SettingsHeaderActions'
+import { frameSettingsJumpLogic } from './frameSettingsJumpLogic'
+import { frameSettingsSectionsOnPage } from './frameSettingsNav'
 import {
   CloudServiceSettingsSection,
   CloudTelemetrySection,
@@ -89,9 +93,12 @@ export function FrameSettings(props: FrameSettingsProps): JSX.Element {
 }
 
 function FrameSettingsPanel(): JSX.Element {
-  const { className, scrollContainer = true, frameId } = useFrameSettings()
+  const { className, scrollContainer = true, frameId, frame } = useFrameSettings()
+  const { pageSectionIds } = useValues(frameSettingsJumpLogic({ frameId }))
+  const { observePanel } = useActions(frameSettingsJumpLogic({ frameId }))
   return (
     <div
+      ref={observePanel}
       className={clsx(
         'frame-tool-panel frame-settings-panel',
         scrollContainer ? 'h-full overflow-y-auto pr-2' : 'overflow-visible',
@@ -103,6 +110,10 @@ function FrameSettingsPanel(): JSX.Element {
       )}
       id="panel-settings-div"
     >
+      <JumpToLinks
+        links={frameSettingsSectionsOnPage(frame, pageSectionIds)}
+        onJump={(sectionId) => scrollToFrameSettingsSection(sectionId)}
+      />
       {/* Contains its own <form>, so it must stay outside the frameForm <Form> below. */}
       <FrameSettingsSection sectionKey="cloud-account">
         <CloudSettingsSection headingId="frame-settings-cloud" action={<SettingsHeaderActions slot="cloud" />} />

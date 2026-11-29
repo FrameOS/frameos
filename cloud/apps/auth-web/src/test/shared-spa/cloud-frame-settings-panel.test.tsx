@@ -337,7 +337,7 @@ describe("the Settings panel on a cloud-managed ESP32", () => {
   it("keeps Power, which only its firmware consumes", () => {
     renderPanel(cloudFrame("esp32-s3"));
 
-    expect(screen.queryByText("Power")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Power" })).toBeTruthy();
   });
 
   it("offers no SSH keys: an ESP32 is flashed, not imaged", () => {
@@ -549,5 +549,41 @@ describe("the Settings panel on a cloud-managed ESP32", () => {
     expect(screen.getByText(/need FrameOS 2026\.8\.31 or newer/)).toBeTruthy();
     // The ungated set stays editable.
     expect(document.querySelector<HTMLInputElement>('input[name="name"]')?.matches(":disabled")).toBe(false);
+  });
+});
+
+/**
+ * The "Jump to" row at the top of the panel: a link per settings heading the
+ * panel actually draws, in the order it draws them. The cloud's panel draws
+ * its sections in another order than a backend's (the pushable set and its
+ * firmware batches first), so the order is read off the page, never assumed.
+ */
+function jumpLinkTargets(): string[] {
+  const row = document.querySelector('[data-jump-to]');
+  return Array.from(row?.querySelectorAll<HTMLAnchorElement>("a") ?? []).map((link) =>
+    (link.getAttribute("href") ?? "").replace(/^#/, ""),
+  );
+}
+
+describe("the Jump to row on a cloud frame's settings", () => {
+  for (const platform of ["raspberry-pi-64", "esp32-s3"]) {
+    it(`${platform}: links every listed heading on the page, in page order`, () => {
+      renderPanel(cloudFrame(platform, "2026.11.1"));
+
+      const targets = jumpLinkTargets();
+      expect(targets.length).toBeGreaterThan(1);
+      const headings = Array.from(document.querySelectorAll<HTMLElement>("#panel-settings-div [id]"));
+      const positions = targets.map((id) => headings.findIndex((element) => element.id === id));
+      expect(positions, "a link scrolls to a heading the panel does not draw").not.toContain(-1);
+      expect(positions).toEqual([...positions].sort((a, b) => a - b));
+    });
+  }
+
+  it("is the first thing on the page", () => {
+    renderPanel(cloudFrame("raspberry-pi-64"));
+
+    const panel = document.getElementById("panel-settings-div");
+    expect(panel?.firstElementChild?.hasAttribute("data-jump-to")).toBe(true);
+    expect(panel?.firstElementChild?.textContent).toMatch(/^Jump to:/);
   });
 });
