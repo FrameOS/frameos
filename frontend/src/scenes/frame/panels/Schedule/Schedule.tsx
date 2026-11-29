@@ -31,6 +31,7 @@ import { Switch } from '../../../../components/Switch'
 import clsx from 'clsx'
 import { getFrameosSceneDragData, hasFrameosSceneDragData, setFrameosSceneDragData } from '../../../workspace/sceneDrag'
 import { SceneDependencyConnector } from '../../../workspace/SceneDependencyConnector'
+import { SceneLinkedTag } from '../../../workspace/SceneLinkedTag'
 import { buildSceneDependencyEntries, buildSceneDependencyGraph } from '../../../workspace/sceneDependencyGrouping'
 import { sceneChildExpansionKey, sceneChildExpansionPath, workspaceLogic } from '../../../workspace/workspaceLogic'
 
@@ -90,6 +91,7 @@ interface SceneScheduleCardProps {
   eventCount: number
   layout: 'strip' | 'grid' | 'responsive'
   nested?: boolean
+  linkedBy?: FrameScene[]
   childSceneCount?: number
   childrenExpanded?: boolean
   onToggleChildren?: () => void
@@ -104,6 +106,7 @@ function SceneScheduleCard({
   eventCount,
   layout,
   nested,
+  linkedBy,
   childSceneCount = 0,
   childrenExpanded,
   onToggleChildren,
@@ -147,6 +150,9 @@ function SceneScheduleCard({
               objectFit="cover"
               className="h-full w-full rounded-none transition duration-200 group-hover:scale-[1.03]"
             />
+            {!nested && linkedBy?.length ? (
+              <SceneLinkedTag parents={linkedBy} className="absolute bottom-1.5 left-1.5 max-w-[calc(100%-0.75rem)]" />
+            ) : null}
           </div>
           <div className="min-w-0 px-3 py-2">
             <div className="truncate text-sm font-semibold">{sceneName(scene)}</div>
@@ -587,7 +593,7 @@ export function Schedule({ scrollContainer = true, drawerMode = false }: Schedul
       : null
   const { setFrameAssetFolderExpanded } = useActions(workspaceLogic)
   const scenesById = Object.fromEntries(sortedScenes.map((scene) => [scene.id, scene]))
-  const { childrenBySceneId, sceneById } = buildSceneDependencyGraph(sortedScenes)
+  const { childrenBySceneId, parentsBySceneId, sceneById } = buildSceneDependencyGraph(sortedScenes)
   const scenePickerEntries = buildSceneDependencyEntries({
     childrenBySceneId,
     frameId,
@@ -678,6 +684,7 @@ export function Schedule({ scrollContainer = true, drawerMode = false }: Schedul
                   eventCount={eventCountsByScene[scene.id] ?? 0}
                   layout={sceneCardLayout}
                   nested={nested}
+                  linkedBy={parentsBySceneId.get(scene.id)}
                   childSceneCount={childSceneCount}
                   childrenExpanded={childrenExpanded}
                   onToggleChildren={() =>

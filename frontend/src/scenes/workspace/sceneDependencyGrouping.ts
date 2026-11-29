@@ -12,6 +12,9 @@ export interface SceneDependencyEntry {
 
 export interface SceneDependencyGraph {
   childrenBySceneId: Map<string, string[]>
+  /** The scenes that show a scene through a scene node (a split's panels), by
+   * the shown scene's id: what the list marks a linked scene with. */
+  parentsBySceneId: Map<string, FrameScene[]>
   sceneById: Map<string, FrameScene>
 }
 
@@ -33,32 +36,14 @@ function sceneChildIds(scene: FrameScene, sceneById: Map<string, FrameScene>): s
 
 export function buildSceneDependencyGraph(scenes: FrameScene[]): SceneDependencyGraph {
   const sceneById = new Map(scenes.map((scene) => [scene.id, scene]))
-  return {
-    childrenBySceneId: new Map(scenes.map((scene) => [scene.id, sceneChildIds(scene, sceneById)])),
-    sceneById,
-  }
-}
-
-function sceneHasMatchingDescendant(
-  sceneId: string,
-  childrenBySceneId: Map<string, string[]>,
-  matchingSceneIds: Set<string>,
-  visited = new Set<string>()
-): boolean {
-  if (visited.has(sceneId)) {
-    return false
-  }
-  visited.add(sceneId)
-
-  for (const childId of childrenBySceneId.get(sceneId) ?? []) {
-    if (
-      matchingSceneIds.has(childId) ||
-      sceneHasMatchingDescendant(childId, childrenBySceneId, matchingSceneIds, visited)
-    ) {
-      return true
+  const childrenBySceneId = new Map(scenes.map((scene) => [scene.id, sceneChildIds(scene, sceneById)]))
+  const parentsBySceneId = new Map<string, FrameScene[]>()
+  for (const scene of scenes) {
+    for (const childId of childrenBySceneId.get(scene.id) ?? []) {
+      parentsBySceneId.set(childId, [...(parentsBySceneId.get(childId) ?? []), scene])
     }
   }
-  return false
+  return { childrenBySceneId, parentsBySceneId, sceneById }
 }
 
 export function buildSceneDependencyEntries({
@@ -76,19 +61,11 @@ export function buildSceneDependencyEntries({
   sceneChildExpansion: Record<string, boolean>
   scenes: FrameScene[]
 }): SceneDependencyEntry[] {
-  const referencedSceneIds = new Set<string>()
-  for (const childIds of childrenBySceneId.values()) {
-    childIds.forEach((childId) => referencedSceneIds.add(childId))
-  }
-
-  const rootCandidates = scenes.filter((scene) => !referencedSceneIds.has(scene.id))
-  const rootScenes = rootCandidates.length > 0 ? rootCandidates : scenes
-  const visibleRootScenes = matchingSceneIds
-    ? rootScenes.filter(
-        (scene) =>
-          matchingSceneIds.has(scene.id) || sceneHasMatchingDescendant(scene.id, childrenBySceneId, matchingSceneIds)
-      )
-    : rootScenes
+  // Every scene is in the list in its own right, the ones another scene shows
+  // (a split's panels) included: a scene put into a split never disappears
+  // from the list (they carry a "linked" mark, `SceneLinkedTag`). Expanding a
+  // scene that shows others lists them again under it, nested.
+  const visibleRootScenes = matchingSceneIds ? scenes.filter((scene) => matchingSceneIds.has(scene.id)) : scenes
   const entries: SceneDependencyEntry[] = []
 
   const appendScene = (scene: FrameScene, nested: boolean, path: string, visited: Set<string>): void => {

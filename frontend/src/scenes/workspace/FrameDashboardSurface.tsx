@@ -65,6 +65,7 @@ import {
 import { sceneTileSummaryLabel } from './sceneTileLabels'
 import { frameSceneStorage, sceneSizeLabel } from '../../utils/frameSceneStorage'
 import { SceneDependencyConnector } from './SceneDependencyConnector'
+import { SceneLinkedTag } from './SceneLinkedTag'
 import {
   LAYOUTS_GROUP_EXPANSION_PATH,
   layoutsGroupExpansionKey,
@@ -548,6 +549,7 @@ function FrameSceneTile({
   childSceneCount,
   childrenExpanded,
   nested,
+  linkedBy,
   onToggleChildren,
   multiSelectEnabled,
   multiSelected,
@@ -562,6 +564,8 @@ function FrameSceneTile({
   childSceneCount?: number
   childrenExpanded?: boolean
   nested?: boolean
+  /** The scenes that show this one (a split's panels): marked on the tile. */
+  linkedBy?: FrameScene[]
   onToggleChildren?: () => void
   multiSelectEnabled?: boolean
   multiSelected?: boolean
@@ -576,6 +580,7 @@ function FrameSceneTile({
   // Also while the update runs: the banner is what spins until it has landed.
   const updateVersion = sceneUpdateVersions[scene.id] || updatingSceneIds[scene.id]
   const hasChildScenes = (childSceneCount ?? 0) > 0
+  const linked = !nested && (linkedBy?.length ?? 0) > 0
 
   const handleTileClick = (): void => {
     if (multiSelectEnabled) {
@@ -650,8 +655,8 @@ function FrameSceneTile({
           </div>
         </div>
       ) : null}
-      {compiled || active || updateVersion ? (
-        <div className="pointer-events-none absolute left-1 top-1 z-10 flex flex-col items-start gap-1">
+      {compiled || active || updateVersion || linked ? (
+        <div className="pointer-events-none absolute left-1 top-1 z-10 flex max-w-[calc(100%-2.75rem)] flex-col items-start gap-1">
           {/* First: the one flag here that asks for something. */}
           {updateVersion && !multiSelectEnabled ? (
             <SceneUpdateBanner frameId={frame.id} sceneId={scene.id} size="small" />
@@ -670,6 +675,7 @@ function FrameSceneTile({
               Active
             </div>
           ) : null}
+          {linked ? <SceneLinkedTag parents={linkedBy ?? []} className="pointer-events-auto" /> : null}
         </div>
       ) : null}
       {hasChildScenes && !multiSelectEnabled ? (
@@ -858,9 +864,11 @@ function FrameScenesBlock({
   const frameLayouts = sortScenesAlphabetically(layoutScenes(liveScenes))
   const activeLayoutId = activeFrameLayout(liveScenes)?.sceneId ?? null
   const activeLayoutName = frameLayouts.find((layout) => layout.id === activeLayoutId)?.name
-  const { childrenBySceneId, sceneById } = buildSceneDependencyGraph(allScenes)
+  const { childrenBySceneId, parentsBySceneId, sceneById } = buildSceneDependencyGraph(allScenes)
   const matchingSceneIds = searchIsActive ? new Set(scenes.map((scene) => scene.id)) : null
-  // Dependent scenes are always grouped under the scene that shows them.
+  // Every scene is a tile of its own; one another scene shows (a split's
+  // panel) is marked linked, and expanding the scene that shows it lists it
+  // again under that one.
   const sceneOverviewEntries = buildSceneDependencyEntries({
     childrenBySceneId,
     frameId: frame.id,
@@ -1002,6 +1010,7 @@ function FrameScenesBlock({
                 childSceneCount={childSceneCount}
                 childrenExpanded={childrenExpanded}
                 nested={nested}
+                linkedBy={parentsBySceneId.get(scene.id)}
                 onToggleChildren={() =>
                   setFrameAssetFolderExpanded(frame.id, sceneChildExpansionPath(scene.id), !childrenExpanded)
                 }
