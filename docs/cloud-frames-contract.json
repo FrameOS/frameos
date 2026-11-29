@@ -170,11 +170,12 @@
       "profiles": {"linux": {"since": "2026.8.31", "restart": true}, "esp32": {"since": "2026.10.4"}}
     },
     "colors": {
-      "$comment": "frame.json's colors: the automatic fit of drawn images into the panel's range (default = on when the panel dithers to a palette) and a frame-wide colour correction with the sidecar's slider set (docs/asset-color-profiles.md).",
+      "$comment": "frame.json's colors: the automatic fit of drawn images into the panel's range (default = on when the panel dithers to a palette), a frame-wide color correction with the sidecar's slider set, and what the dither is told the inks are (docs/asset-color-profiles.md).",
       "rule": {
         "type": "object",
         "keys": {
           "autoFit": {"type": "string", "enum": ["default", "on", "off"]},
+          "inks": {"type": "string", "enum": ["measured", "warmSkin"]},
           "global": {
             "type": "object",
             "keys": {

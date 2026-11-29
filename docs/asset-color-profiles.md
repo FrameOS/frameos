@@ -93,7 +93,7 @@ A palette panel cannot show a photo's whites, so the frame fits every image
 it draws. `frame.json`'s `colors` block:
 
 ```json
-{ "autoFit": "default", "global": { "whites": -10, "hues": { "blue": { "saturation": 20 } } } }
+{ "autoFit": "default", "global": { "whites": -10, "hues": { "blue": { "saturation": 20 } } }, "inks": "warmSkin" }
 ```
 
 * `autoFit`: `default` (on when the panel dithers to color inks: Spectra 6,
@@ -106,6 +106,9 @@ it draws. `frame.json`'s `colors` block:
   no `device` setting at all).
 * `global`: the sidecar's slider set without a palette, applied once to the
   whole finished canvas on every display, after the fit. Neutral by default.
+  On a color-ink panel a linear one moves the dither's inks instead
+  ("Ink tuning" below).
+* `inks`: `measured` (the default) or `warmSkin` ("Ink tuning" below).
 
 The fit is applied by the **consumer**, not the producer: `apps/render/image`
 and the JS runtime's draw call fit the rectangle the image landed on, right
@@ -160,6 +163,45 @@ frame while a panel is chosen: **Auto colors** (on by default) and a
 `frameos-wasm`'s `FrameOSPreview` before the browser-side dither. The
 preview has only the finished frame, so the whole picture stands in for the
 photo; both are display only and remembered per browser.
+
+## Ink tuning: what the dither aims at
+
+What the dither aims at need not be the inks the panel shows. Error
+diffusion makes a region's average match the input as measured in the
+palette it is given, so moving that palette moves the picture, and the panel
+still shows its own inks. `ditherInks` in `utils/dither.nim` does it, from
+values `refreshDitherInks` in `utils/asset_colors.nim` sets; `activePalette`
+returns its result to every palette dither (the ESP32's packer, a Pi
+driver's, handed over as the driver's override by `drivers.nim`).
+
+* **A linear `global` on a color-ink panel** (exposure, whites, blacks,
+  contrast and nothing else; `globalThroughPalette`): each ink is moved to the
+  color the correction maps onto it, `(ink / 255 − offset) / gain`, from
+  `linearMap` (adjustPixel's three linear steps folded). The canvas is not
+  touched: no pass over the pixels (on an ESP32 a read and write of the whole
+  canvas), and a kept canvas can still be repainted in place
+  (`globalNeedsPass` is what the hosts ask). Half a stop this way lands at the
+  dither's own noise level against the pass (16-pixel block means, ΔE 1.1 to
+  2.1, where two dithers of the same picture differ by 0.7 to 1.2). A
+  non-linear `global` (saturation, tints, hues) stays a pass, and so does
+  every correction on a full-color, grayscale or two-color display.
+* **`inks: "warmSkin"`** on a Spectra 6 table (seven entries with the hole,
+  or the six inks): yellow −11 +2 +30, red −6 +5 +7, blue +6 −5 −1
+  (`WarmSkinInkShifts`). Told the red is lighter and the yellow greener, the
+  dither leans on red in skin. The numbers came from a search over the
+  yellow, red, blue and green inks, scored against the exact Exposure −0.5,
+  Red saturation +40, Orange saturation +80, Orange hue −8° on five photos
+  (ΔE on 16-pixel blocks, 2.4 against 3.4 with the stock inks and 17.7 for no
+  correction) and checked on six others (1.6 to 6.3 against 15.5 to 22). It is
+  meant with Exposure −0.5; the Colors settings have a preset that sets both.
+  What it cannot copy is how narrowly the hue sliders pick out reds and
+  oranges: a saturated orange is where it falls furthest from them.
+
+The editor runs the same arithmetic (`frontend/src/utils/assetColors/inks.ts`,
+`finishFramePicture`), dithering toward the moved inks and painting the
+panel's own. Both test suites pin the moved inks to the same numbers. A
+board rendered by its plane applies no `global` today, and no ink tuning
+either.
 
 ## The dither palette override
 

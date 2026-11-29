@@ -12,9 +12,10 @@ import {
   paletteDeviceOf,
   panelAutoFitByDefault,
   panelPaletteForFrame,
+  panelPaletteKindForFrame,
   visiblePalette,
 } from '../../../../../utils/assetColors/devicePalette'
-import { ditherToPalette } from '../../../../../utils/assetColors/dither'
+import { finishFramePicture } from '../../../../../utils/assetColors/inks'
 import {
   type AssetColorProfile,
   defaultAssetColorProfile,
@@ -22,6 +23,10 @@ import {
   serializeAssetColorProfile,
 } from '../../../../../utils/assetColors/profile'
 import type { FrameColorGlobal, FrameColors, FrameType } from '../../../../../types'
+import {
+  cloudFrameSupportsInkTuning,
+  inkTuningCloudFrameSettingsMinVersion,
+} from '../../../../../utils/cloudFrameSettings'
 import { ColorAdjustmentControls } from '../../Assets/ColorAdjustmentControls'
 import { deviceLabelFor } from '../../Assets/assetColorsLogic'
 import { useFrameSettings } from '../frameSettingsContext'
@@ -70,7 +75,8 @@ function FrameColorsPreview({
     hardware: frame.hardware,
   }
   const deviceLabel = deviceLabelFor(paletteDeviceOf(panel))
-  const palette = visiblePalette(panelPaletteForFrame(panel, deviceLabel))
+  const table = panelPaletteForFrame(panel, deviceLabel)
+  const palette = visiblePalette(table)
   const autoFit = colors.autoFit === 'on' || (colors.autoFit !== 'off' && panelAutoFitByDefault(panel, deviceLabel))
 
   useEffect(() => {
@@ -117,14 +123,17 @@ function FrameColorsPreview({
           applyAssetColors(imageData.data, { ...defaultAssetColorProfile(), ...endPoints })
         }
       }
-      applyAssetColors(imageData.data, global)
-      if (dithered && palette.length > 0) {
-        ditherToPalette(imageData.data, source.width, source.height, palette)
-      }
+      finishFramePicture(imageData.data, source.width, source.height, {
+        table,
+        palette,
+        global,
+        inks: colors.inks,
+        dithered,
+      })
       context.putImageData(imageData, 0, 0)
     })
     return () => window.cancelAnimationFrame(handle)
-  }, [source, global, autoFit, dithered, palette.length, frame.palette])
+  }, [source, global, colors.inks, autoFit, dithered, palette.length, frame.palette])
 
   return (
     <div className="space-y-2">
@@ -167,7 +176,9 @@ export function ColorsSection(): JSX.Element {
     hardware: frame.hardware,
   }
   const fitsByDefault = panelAutoFitByDefault(panel, deviceLabelFor(paletteDeviceOf(panel)))
+  const spectra = panelPaletteKindForFrame(panel, deviceLabelFor(paletteDeviceOf(panel))) === 'spectra6'
   const setColors = (next: FrameColors): void => setFrameFormValues({ colors: next })
+  const warmSkinPreset = colors.inks === 'warmSkin' && global.exposure === -0.5
 
   return (
     <>
@@ -208,6 +219,51 @@ export function ColorsSection(): JSX.Element {
             ? 'Default is on here: this panel dithers to a fixed set of color inks. Off shows the image as it is.'
             : 'Default is off here: this display is full color, grayscale or two-color, so there is nothing to fit. Always on still applies it.'}
         </p>
+        {spectra || colors.inks === 'warmSkin' ? (
+          <>
+            <label className="flex flex-wrap items-center gap-2 text-sm">
+              <span className="flex items-center gap-1 @md:w-1/3">
+                Inks
+                <Tooltip
+                  title={
+                    <>
+                      What the dither is told the panel&apos;s inks are. Warm skin tells it the red ink is a little
+                      lighter and the yellow a little greener, so skin tones come out warmer and more colorful. The
+                      panel still shows its own inks, and nothing extra runs on the frame.
+                    </>
+                  }
+                />
+              </span>
+              <Select
+                value={colors.inks ?? 'measured'}
+                onChange={(value) => setColors({ ...colors, inks: value === 'warmSkin' ? 'warmSkin' : undefined })}
+                options={[
+                  { value: 'measured', label: 'As measured' },
+                  { value: 'warmSkin', label: 'Warm skin' },
+                ]}
+                className="min-w-0 flex-1"
+              />
+            </label>
+            <div className="flex flex-wrap items-center gap-3">
+              <p className="frameos-muted text-xs">
+                Warm skin was tuned with Exposure at -0.5. The preset sets both.
+                {frame.frameos_version && !cloudFrameSupportsInkTuning(frame.frameos_version)
+                  ? ` The frame needs FrameOS ${inkTuningCloudFrameSettingsMinVersion} or newer for it.`
+                  : ''}
+              </p>
+              <Button
+                size="small"
+                color="secondary"
+                disabled={warmSkinPreset}
+                onClick={() =>
+                  setColors({ ...colors, inks: 'warmSkin', global: globalOfProfile({ ...global, exposure: -0.5 }) })
+                }
+              >
+                Use the warm skin preset
+              </Button>
+            </div>
+          </>
+        ) : null}
         <div className="flex flex-wrap items-center gap-3 text-sm">
           <span className="flex items-center gap-1">
             Fine tuning
@@ -217,7 +273,8 @@ export function ColorsSection(): JSX.Element {
                   A frame-wide color correction with the same sliders as the photo editor: exposure, contrast, white and
                   black points, saturation, tints per tonal range and per hue. Applied to the whole picture on every
                   display, after the automatic correction, and previewed on the frame&apos;s current image dithered as
-                  the panel will show it.
+                  the panel will show it. On a color e-paper panel, exposure, contrast and the white and black points
+                  cost nothing extra. The other sliders take a pass over the picture, which is slow on an ESP32.
                 </>
               }
             />

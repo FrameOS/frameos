@@ -6,6 +6,7 @@ import { framesModel } from '../../models/framesModel'
 import { urls } from '../../urls'
 import type { AutoEndPoints } from '../../utils/assetColors/adjust'
 import { visiblePalette } from '../../utils/assetColors/devicePalette'
+import type { FrameInkTuning } from '../../utils/assetColors/inks'
 import {
   type AssetColorProfile,
   type HueRangeName,
@@ -79,6 +80,7 @@ export interface photoColorsLogicValues {
   entry: PhotoEntry | null
   fit: PreviewFit
   folderImagePaths: string[]
+  frameInks: FrameInkTuning | null
   globalProfile: AssetColorProfile | null
   hasSavedProfile: boolean
   imagePath: string | null
@@ -280,6 +282,7 @@ export interface photoColorsLogicMeta {
     savedProfileLoading: (saving: boolean) => boolean
     panelPalette: (previewTarget: PhotoPreviewTarget) => RgbTriplet[] | null
     globalProfile: (previewTarget: PhotoPreviewTarget) => AssetColorProfile | null
+    frameInks: (previewTarget: PhotoPreviewTarget) => FrameInkTuning | null
     imageSize: (
       previewTarget: PhotoPreviewTarget,
       source: PreviewSource | null,
@@ -515,6 +518,10 @@ export const photoColorsLogic = kea<photoColorsLogicType>([
     globalProfile: [
       (s) => [s.previewTarget],
       (previewTarget: PhotoPreviewTarget): AssetColorProfile | null => previewTarget.global,
+    ],
+    frameInks: [
+      (s) => [s.previewTarget],
+      (previewTarget: PhotoPreviewTarget): FrameInkTuning | null => previewTarget.inks,
     ],
     imageSize: [
       (s) => [s.previewTarget, s.source, s.entry],

@@ -817,6 +817,8 @@ export interface FrameColors {
   /** The automatic fit of drawn images into the panel's range: `default` = on when the panel dithers to a palette. */
   autoFit?: 'default' | 'on' | 'off'
   global?: FrameColorGlobal
+  /** What the dither is told the inks are: `warmSkin` shifts Spectra 6's for warmer skin (docs/asset-color-profiles.md). */
+  inks?: 'measured' | 'warmSkin'
 }
 
 export interface InputSettings {

@@ -380,6 +380,13 @@ export const cloudFramesContract = {
               "off"
             ]
           },
+          "inks": {
+            "type": "string",
+            "enum": [
+              "measured",
+              "warmSkin"
+            ]
+          },
           "global": {
             "type": "object",
             "keys": {
