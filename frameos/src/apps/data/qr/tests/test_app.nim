@@ -120,3 +120,17 @@ suite "data/qr app":
     check darkPixelCount(controlImage) != darkPixelCount(imageUrlImage)
     check darkPixelCount(controlImage) > 0
     check darkPixelCount(imageUrlImage) > 0
+
+  test "frame URL codes name the frame's address and its key":
+    var config = AppConfig(codeType: "Frame Control URL", size: 10, sizeUnit: "pixels")
+    let app = makeApp(config, makeFrameConfig(frameAccessKey = "secret"))
+    check app.frameUrlCode("192.168.1.23") == "http://192.168.1.23:9999/c?k=secret"
+    check app.frameUrlCode("") == "http://frame.local:9999/c?k=secret"
+    config.codeType = "Frame Image URL"
+    check makeApp(config, makeFrameConfig(frameAccessKey = "secret")).frameUrlCode("192.168.1.23") ==
+      "http://192.168.1.23:9999/?k=secret"
+
+  test "a frame with no key gets no empty k= in its code":
+    let app = makeApp(AppConfig(codeType: "Frame Control URL", size: 10, sizeUnit: "pixels"),
+      makeFrameConfig(frameAccessKey = ""))
+    check app.frameUrlCode("192.168.1.23") == "http://192.168.1.23:9999/c"

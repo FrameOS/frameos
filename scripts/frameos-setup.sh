@@ -1370,6 +1370,9 @@ $frameos_service_startup
 MemoryHigh=${mem_high_kb}K
 MemoryMax=${mem_max_kb}K
 MemorySwapMax=64M
+# Port 80 for the setup hotspot's captive portal, so a phone that joins it
+# opens the setup page by itself (setup.nim frameosServiceContents).
+AmbientCapabilities=CAP_NET_BIND_SERVICE
 ExecStopPost=-+/bin/sh -lc 'mkdir -p "$FRAMEOS_DIR/runtime"; umask 022; printf "serviceResult=%s\nexitCode=%s\nexitStatus=%s\n" "\$SERVICE_RESULT" "\$EXIT_CODE" "\$EXIT_STATUS" > "$FRAMEOS_DIR/runtime/frameos-last-exit"'
 $frameos_service_tty
 

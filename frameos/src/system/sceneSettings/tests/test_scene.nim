@@ -66,15 +66,64 @@ proc regionWith(handler: int): UiRegion =
 proc tap(scene: FrameScene, r: UiRegion) =
   scene.send("tap", tapAt(r.x + r.w / 2, r.y + r.h / 2))
 
-proc scrollTo(scene: FrameScene, y: float32) =
+proc drawSized(scene: FrameScene, w, h: int): Image =
+  settings.exportedScene.render(scene, ExecutionContext(scene: scene, event: "render", payload: %*{},
+    image: newImage(w, h), hasImage: true))
+
+proc scrollTo(scene: FrameScene, y: float32, w = 480, h = 480) =
   ## The list that scrolls, at `y` (clamped to its end), as a finger would leave it.
   let target = uiTarget(SceneSettingsId, 1, create = false)
   for r in target.regions:
     if r.scrollY > 0:
       target.input.scrollTo(r.key, 0, min(y, r.scrollY.float32))
-  discard scene.draw()
+  discard scene.drawSized(w, h)
 
 proc scrollToEnd(scene: FrameScene) = scene.scrollTo(10000)
+
+const
+  # The frame page's sections (scene.nim SWifi ...), each opened from its row
+  # on the frame page's list: HAction + ASection + the section.
+  SWifi = 0
+  SBluetooth = 1
+  SDisplay = 2
+  SLayout = 3
+  SSounds = 4
+  SPower = 5
+  SClock = 6
+  SUpdates = 7
+  SPlane = 8
+  SKeys = 9
+  SAbout = 10
+  RowOf = 20000 + 30
+
+proc shown(handler: int): bool =
+  ## Whether a region with `handler` is there and its middle is in sight.
+  try:
+    let r = regionWith(handler)
+    let cy = r.y + r.h / 2
+    r.visible[1] <= cy and cy < r.visible[3]
+  except ValueError: false
+
+proc openSection(scene: FrameScene, section: int, w = 480, h = 480) =
+  ## A section of the frame page, from its row on the list, scrolled to where
+  ## the row shows.
+  discard scene.drawSized(w, h)
+  doAssert scene.state{"section"}.getInt(-1) == -1, "not on the list: " & $scene.state{"section"}
+  var y = 0'f32
+  while not shown(RowOf + section) and y < 4000:
+    scene.scrollTo(y, w, h)
+    y += 100
+  scene.tap(regionWith(RowOf + section))
+  discard scene.drawSized(w, h)
+  doAssert scene.state{"section"}.getInt(-1) == section, "section " & $section & " did not open"
+
+proc texts(node: SvgNode): string =
+  ## Every text the page's tree holds, a line each, one after the other.
+  if node.isNil: return
+  if node.text.len > 0:
+    result.add node.text & "\n"
+  for child in node.children:
+    result.add texts(child)
 
 block the_form:
   let scene = settings.exportedScene.init(SceneSettingsId.SceneId, frameConfig, logger, %*{})
@@ -481,6 +530,15 @@ block a_round_panel_has_the_frame_page_inside_its_circle:
   if previews.len > 0: image.writeFile(previews / "settings-round-frame.png")
   doAssert page.state["page"].getStr() == "frame", "a round panel kept its frame page"
   allOnTheGlass("the frame page")
+  # Its Wi-Fi section: the network and its password inside the circle too,
+  # and Back there goes to the list.
+  page.openSection(SWifi)
+  image = page.draw()
+  if previews.len > 0: image.writeFile(previews / "settings-round-wifi.png")
+  allOnTheGlass("the Wi-Fi section")
+  doAssert uiTarget(SceneSettingsId, 1, create = false).regions.anyIt(it.field == 4), "no network select"
+  page.tap(regionWith(0))
+  doAssert page.state["section"].getInt() == -1
   # A scene's form on the same panel: the gear is there.
   let form = settings.exportedScene.init(SceneSettingsId.SceneId, roundConfig, logger, %*{})
   form.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather",
@@ -518,8 +576,14 @@ block the_about_card:
   scene.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": ""}})
   doAssert scene.state["page"].getStr() == "frame"
   var words: seq[string]
+  # On the list, its row says the version; the rows are the section's.
   texts(SceneSettingsScene(scene).tree(240, 296, false, "", info = frameSettingsRead()), words)
-  for (label, text) in [("Chip", "ESP32-S3 \xc2\xb7 2 cores \xc2\xb7 240 MHz"), ("Board", "elecrow_crowpanel_watch_2in01"),
+  doAssert "About" in words and words[words.find("About") + 1] == "2026.11.26", $words
+  doAssert "Chip" notin words, $words
+  scene.openSection(SAbout, 240, 296)
+  words.setLen(0)
+  texts(SceneSettingsScene(scene).tree(240, 296, false, "", info = frameSettingsRead()), words)
+  for (label, text) in [("Version", "2026.11.26"), ("Chip", "ESP32-S3 \xc2\xb7 2 cores \xc2\xb7 240 MHz"), ("Board", "elecrow_crowpanel_watch_2in01"),
       ("Display", "LCD_GC9309_240x296 \xc2\xb7 240\xc3\x97296"), ("PSRAM", "5.2 MB free of 8 MB"),
       ("Memory", "96 KB free of 384 KB"), ("Flash", "16 MB"), ("Storage", "2.9 MB free of 4 MB"),
       ("SD card", "30 GB"), ("Uptime", "3 d 4:05"), ("MAC address", "68:ee:8f:5c:c7:54"),
@@ -548,6 +612,7 @@ block the_about_card:
       "memory": [3977236480, 3111292928], "storage": [31268536320, 21474836480], "uptime": 300}}
   let pi = settings.exportedScene.init(SceneSettingsId.SceneId, frameConfig, logger, %*{})
   pi.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": ""}})
+  pi.openSection(SAbout)
   words.setLen(0)
   texts(SceneSettingsScene(pi).tree(480, 480, false, "", info = frameSettingsRead()), words)
   for (label, text) in [("Chip", "BCM2711 \xc2\xb7 ARM 64-bit \xc2\xb7 4 cores \xc2\xb7 1500 MHz"),
@@ -567,6 +632,7 @@ block the_about_card:
     saveAssets: %*false)
   let disc = settings.exportedScene.init(SceneSettingsId.SceneId, round, logger, %*{})
   disc.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": ""}})
+  disc.openSection(SAbout)
   image = disc.draw()
   disc.scrollToEnd()
   image = disc.draw()
@@ -602,7 +668,8 @@ block the_brightness:
   proc finger(x, y: float32): JsonNode = %*{"x": x, "y": y, "pointerId": 1, "pointerType": "touch"}
   let scene = settings.exportedScene.init(SceneSettingsId.SceneId, frameConfig, logger, %*{})
   scene.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": ""}})
-  discard scene.draw()
+  # On Display, under its fields.
+  scene.openSection(SDisplay)
   scene.scrollToEnd()
   var words: seq[string]
   proc texts(node: SvgNode, into: var seq[string]) =
@@ -639,6 +706,7 @@ block the_brightness:
   let watch = FrameConfig(width: 240, height: 296, device: "embedded", scalingMode: "cover", saveAssets: %*false)
   let small = settings.exportedScene.init(SceneSettingsId.SceneId, watch, logger, %*{})
   small.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": ""}})
+  small.openSection(SDisplay, 240, 296)
   var image = settings.exportedScene.render(small, ExecutionContext(scene: small, event: "render", payload: %*{},
     image: newImage(240, 296), hasImage: true))
   let target = uiTarget(SceneSettingsId, 1, create = false)
@@ -658,7 +726,7 @@ block the_brightness:
     saveAssets: %*false)
   let disc = settings.exportedScene.init(SceneSettingsId.SceneId, round, logger, %*{})
   disc.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": ""}})
-  discard disc.draw()
+  disc.openSection(SDisplay)
   disc.scrollToEnd()
   image = disc.draw()
   if previews.len > 0: image.writeFile(previews / "settings-brightness-round.png")
@@ -785,6 +853,28 @@ block the_frame_page:
   doAssert actions == @["open"], $actions
   image = scene.draw()
   if previews.len > 0: image.writeFile(previews / "settings-frame.png")
+  # The frame page is a list: the buttons that act on the frame, then a row
+  # for each section the host has, saying how it stands. Nothing to save
+  # there, so no Save; nothing to change, so no field.
+  block the_list:
+    let page = SceneSettingsScene(scene)
+    let words = texts(page.tree(480, 480, false, "", info = frameSettingsRead()))
+    for (label, summary) in [("Wi-Fi", "Can't find \xe2\x80\x9cHome\xe2\x80\x9d"),
+        ("Display", "0\xc2\xb0 \xc2\xb7 Automatic (1\xc3\x97)"), ("Managed by", "FrameOS Cloud"),
+        ("About", "2026.11.5")]:
+      doAssert (label & "\n" & summary & "\n") in words, label & ": " & words
+    for absent in ["Wi-Fi network", "Rotation", "Sounds", "Power", "Date and time", "Updates", "Layout"]:
+      doAssert absent notin words, absent & ": " & words
+    doAssert not uiTarget(SceneSettingsId, 1, create = false).regions.anyIt(it.handlers[ueClick] == 1 + 1), "Save"
+    doAssert not uiTarget(SceneSettingsId, 1, create = false).regions.anyIt(it.field == 4), "a field"
+  # Wi-Fi: how it is doing, the network to join and its password. The host
+  # hears nothing new: the frame page is up, whichever section shows.
+  scene.openSection(SWifi)
+  doAssert actions == @["open"], $actions
+  doAssert scene.shownName == "Frame settings"
+  doAssert "Wi-Fi\nCan't find" in texts(SceneSettingsScene(scene).tree(480, 480, false, "", info = frameSettingsRead()))
+  image = scene.draw()
+  if previews.len > 0: image.writeFile(previews / "settings-frame-wifi.png")
   # The select box opens its list, all there is to touch while it is up; the
   # network is picked from it.
   doAssert uiTarget(SceneSettingsId, 1, create = false).regions.anyIt(it.field == 4)
@@ -837,8 +927,33 @@ block the_frame_page:
     if r.handlers[ueClick] == KeyBase + ord(kEnter) + 1: key = r
   scene.tap(key)
   discard scene.draw()
-  # 90° and 1.5×: the second and third select boxes, the keyboard away.
-  scene.tap(uiTarget(SceneSettingsId, 1, create = false).regions.filterIt(it.field == 4)[1])
+  # Scanning goes to the host.
+  scene.scrollTo(0)
+  scene.tap(regionWith(20000 + 0))
+  doAssert actions == @["open", "scan"], $actions
+  discard scene.draw()
+  # Save: this section's changes alone, as their fields hold them, and the
+  # section stays up so what it did shows.
+  sent.setLen(0)
+  scene.tap(regionWith(1))
+  doAssert applied.len == 1 and applied[0] == %*{"wifiSsid": "Cafe", "wifiPassword": "x"}, $applied
+  doAssert sent.len == 0 or sent[0][0] == evRender, $sent
+  doAssert scene.state["frameValues"].len == 0
+  doAssert scene.state["page"].getStr() == "frame" and scene.state["section"].getInt() == SWifi
+  online = true
+  image = scene.draw()
+  if previews.len > 0: image.writeFile(previews / "settings-frame-online.png")
+  doAssert "Connected to \xe2\x80\x9cHome\xe2\x80\x9d\nSignal\n-61 dBm\nAddress\n192.168.1.20" in
+    texts(SceneSettingsScene(scene).tree(480, 480, false, "", info = frameSettingsRead()))
+  # Back: the list, the frame page still up for the host.
+  scene.tap(regionWith(0))
+  doAssert scene.state["page"].getStr() == "frame" and scene.state["section"].getInt() == -1
+  doAssert actions == @["open", "scan"], $actions
+  # Display: 90° and 1.5×, its two select boxes.
+  scene.openSection(SDisplay)
+  image = scene.draw()
+  if previews.len > 0: image.writeFile(previews / "settings-frame-display.png")
+  scene.tap(uiTarget(SceneSettingsId, 1, create = false).regions.filterIt(it.field == 4)[0])
   discard scene.draw()
   scene.tap(regionWith(OptionBase + 1))
   discard scene.draw()
@@ -848,10 +963,11 @@ block the_frame_page:
   if previews.len > 0: image.writeFile(previews / "settings-frame-scale.png")
   # Every scale the control plane offers, on 480 px too: Automatic, 0.25,
   # 0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3, 4, in a list that scrolls to the last.
+  doAssert uiTarget(SceneSettingsId, 1, create = false).regions.anyIt(it.scrollY > 0), "the list scrolls"
+  scene.scrollToEnd()
   let scales = uiTarget(SceneSettingsId, 1, create = false).regions
   for option in 7 .. 9:
     doAssert scales.anyIt(it.handlers[ueClick] == OptionBase + option + 1), "no option " & $option
-  doAssert scales.anyIt(it.scrollY > 0), "the list scrolls"
   proc labels(node: SvgNode): seq[string] =
     if node.isNil: return
     result.add node.text
@@ -860,34 +976,14 @@ block the_frame_page:
   scene.tap(regionWith(OptionBase + 6))
   image = scene.draw()
   if previews.len > 0: image.writeFile(previews / "settings-frame-changed.png")
-  # Scanning goes to the host.
-  scene.scrollTo(0)
-  scene.tap(regionWith(20000 + 0))
-  doAssert actions == @["open", "scan"], $actions
-  discard scene.draw()
-  # Save: the changes alone, as their fields hold them, and the page stays.
-  sent.setLen(0)
   scene.tap(regionWith(1))
-  doAssert applied.len == 1 and applied[0] == %*{"wifiSsid": "Cafe", "wifiPassword": "x", "rotate": 90,
-    "renderScale": 1.5}, $applied
-  doAssert sent.len == 0 or sent[0][0] == evRender, $sent
+  doAssert applied.len == 2 and applied[1] == %*{"rotate": 90, "renderScale": 1.5}, $applied
   doAssert scene.state["frameValues"].len == 0
-  doAssert scene.state["page"].getStr() == "frame"
-  # A new rotation restarts the frame: the page says so until it does.
+  # A new rotation restarts the frame: the page says so until it does, on
+  # the section and on the list.
   doAssert scene.state{"restarting"}.getBool()
-  online = true
-  image = scene.draw()
-  if previews.len > 0: image.writeFile(previews / "settings-frame-online.png")
-  # The battery sits with the Wi-Fi facts, on a frame that has one.
-  battery = 78
-  let withBattery = scene.draw()
-  var batteryShown = false
-  for y in 0 ..< image.height:
-    for x in 0 ..< image.width:
-      if image[x, y] != withBattery[x, y]:
-        batteryShown = true
-  doAssert batteryShown, "no Battery line on the frame page"
-  battery = -1
+  doAssert "Restarting to turn the screen" in texts(SceneSettingsScene(scene).tree(480, 480, false, "",
+    info = frameSettingsRead()))
   discard scene.draw()
   # Save hands over what was picked, as it is too: the host applies what
   # differs from what it has (fos_frame_settings.c, frame_settings_linux.nim).
@@ -898,14 +994,40 @@ block the_frame_page:
   scene.tap(regionWith(OptionBase + 0)) # Automatic, as it is
   discard scene.draw()
   scene.tap(regionWith(1))
-  doAssert applied.len == 2 and applied[1] == %*{"renderScale": 0.0}, $applied
+  doAssert applied.len == 3 and applied[2] == %*{"renderScale": 0.0}, $applied
+  discard scene.draw()
+  # An edit Back leaves is let go: nothing saved, nothing kept for later.
+  scene.scrollTo(0)
+  scene.tap(uiTarget(SceneSettingsId, 1, create = false).regions.filterIt(it.field == 4)[0])
+  discard scene.draw()
+  scene.tap(regionWith(OptionBase + 2)) # 180°
+  doAssert scene.state["frameValues"]{"rotate"}.getStr() == "180", $scene.state["frameValues"]
+  discard scene.draw()
+  scene.send(evBack, %*{})
+  doAssert scene.state["section"].getInt() == -1 and applied.len == 3, $applied
+  doAssert "Restarting to turn the screen" in texts(SceneSettingsScene(scene).tree(480, 480, false, "",
+    info = frameSettingsRead()))
+  scene.openSection(SDisplay)
+  doAssert scene.state{"frameValues"}.isNil or scene.state["frameValues"].len == 0, $scene.state
+  scene.tap(regionWith(0))
+  # The battery: on the list, Power's row says it, and its section has it.
+  battery = 78
+  discard scene.draw()
+  var words = texts(SceneSettingsScene(scene).tree(480, 480, false, "", info = frameSettingsRead()))
+  doAssert "Power\n78%\n" in words, words
+  scene.openSection(SPower)
+  words = texts(SceneSettingsScene(scene).tree(480, 480, false, "", info = frameSettingsRead()))
+  doAssert "Battery\n78%\n" in words and "Power\n" in words, words
+  doAssert not uiTarget(SceneSettingsId, 1, create = false).regions.anyIt(it.handlers[ueClick] == 1 + 1),
+    "a section with nothing to change has no Save"
+  scene.tap(regionWith(0))
+  battery = -1
   discard scene.draw()
   # Render again at once; Restart and Reboot only on a second tap. The
-  # buttons sit right under the card, above the fields.
+  # buttons sit at the top of the list, above its rows.
   scene.scrollTo(0)
-  block buttons_under_the_card:
-    let network = uiTarget(SceneSettingsId, 1, create = false).regions.filterIt(it.field == 4)[0]
-    doAssert regionWith(20000 + 3).y < network.y, $regionWith(20000 + 3) & " " & $network
+  block buttons_above_the_rows:
+    doAssert regionWith(20000 + 3).y < regionWith(RowOf + SWifi).y, $regionWith(20000 + 3) & " " & $regionWith(RowOf)
   scene.tap(regionWith(20000 + 1))
   doAssert panelSent == @[evRender], $panelSent
   discard scene.draw()
@@ -971,13 +1093,6 @@ block the_frame_page:
   frameSettingsApply = nil
   frameSettingsAction = nil
 
-proc texts(node: SvgNode): string =
-  ## Every word the page's tree holds, one after the other.
-  if node.isNil: return
-  result.add node.text & "\n"
-  for child in node.children:
-    result.add texts(child)
-
 block the_frame_page_links_a_control_plane:
   # One way to a control plane (docs/scene-settings.md "Connecting the
   # frame"): "Managed by: Nobody" and, where the host offers one, a button
@@ -1004,8 +1119,15 @@ block the_frame_page_links_a_control_plane:
   if previews.len > 0: image.writeFile(previews / "settings-frame-connect-offered.png")
   let page = SceneSettingsScene(scene)
   var words = texts(page.tree(480, 480, false, "", info = facts))
-  doAssert "Nobody" in words, words
+  doAssert "Managed by\nNobody\n" in words, words
+  doAssert "Link to cloud" notin words, "the list only says who manages it: " & words
+  # Its row opens the section that says it again and links it.
+  scene.openSection(SPlane)
+  words = texts(page.tree(480, 480, false, "", info = facts))
+  doAssert "Managed by\nNobody\n" in words and "Link it to manage it" in words, words
   doAssert "Link to cloud" in words and "Link to backend" in words, words
+  image = scene.draw()
+  if previews.len > 0: image.writeFile(previews / "settings-frame-plane.png")
   scene.tap(regionWith(20000 + 8))
   doAssert actions[^1] == "linkCloud", $actions
   discard scene.draw()
@@ -1019,6 +1141,7 @@ block the_frame_page_links_a_control_plane:
   facts["managedBy"] = %"FrameOS Cloud"
   words = texts(page.tree(480, 480, false, "", info = facts))
   doAssert "Nobody" notin words and "Link to backend" notin words and "FrameOS Cloud" in words, words
+  doAssert "Link it to manage it" notin words, words
   # Managed: Unlink where the link buttons were, asked on a page of its own
   # and again on its button.
   facts["actions"] = %*["unlink"]
@@ -1036,7 +1159,8 @@ block the_frame_page_links_a_control_plane:
   discard scene.draw()
   scene.tap(regionWith(20000 + 13))
   doAssert actions[^1] == "unlink", $actions
-  doAssert "Wi-Fi network" in texts(page.tree(480, 480, false, "", info = facts))
+  words = texts(page.tree(480, 480, false, "", info = facts))
+  doAssert "Unlink from" notin words and "Managed by\nFrameOS Cloud" in words, words
   # Cancel and Back go back to the frame page, nothing done.
   actions.setLen(0)
   discard scene.draw()
@@ -1049,6 +1173,7 @@ block the_frame_page_links_a_control_plane:
   discard scene.draw()
   scene.tap(regionWith(0))
   doAssert scene.state["page"].getStr() == "frame" and actions.len == 0, $actions
+  doAssert scene.state["section"].getInt() == SPlane, "Back from asking is to its section"
   doAssert "Unlink from" notin texts(page.tree(480, 480, false, "", info = facts))
   # The cloud, asked and not answered yet.
   facts = %*{"rotate": 0, "renderScale": 0, "actions": [], "link": {"to": "cloud", "code": ""}}
@@ -1113,6 +1238,7 @@ block the_frame_page_links_a_control_plane:
   discard scene.draw()
   scene.tap(regionWith(0))
   doAssert actions[^1] == "cancelLink" and scene.state["page"].getStr() == "frame", $actions
+  doAssert scene.state["section"].getInt() == SPlane, "Back from connecting is to its section"
   frameSettingsApply = nil
   facts = %*{"rotate": 0, "renderScale": 0, "actions": [], "link": {"to": "cloud", "code": "ABCD-1234",
     "where": "cloud.frameos.net/device", "qr": "https://cloud.frameos.net/device?user_code=ABCD-1234"}}
@@ -1143,6 +1269,11 @@ block the_frame_page_links_a_control_plane:
         saveAssets: %*false)
       let paperScene = settings.exportedScene.init(SceneSettingsId.SceneId, paperConfig, logger, %*{})
       paperScene.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "", "opened": "frame"}})
+      facts = %*{"wifi": {"state": "connected", "ssid": "Home", "ip": "192.168.1.20", "rssi": -52, "networks": [],
+        "scanning": false, "password": true}, "rotate": 0, "renderScale": 0, "version": "2026.11.5",
+        "actions": ["linkCloud", "adopt"]}
+      paperScene.drawSized(800, 480).writeFile(previews / ("settings-frame-list-" & name & ".png"))
+      paperScene.openSection(SPlane, 800, 480)
       for (to, code, where, qr) in [("offered", "", "", ""), ("cloud", "ABCD-1234", "cloud.frameos.net/device",
           "https://cloud.frameos.net/device?user_code=ABCD-1234"),
           ("backend", "123456", "192.168.1.20:8787", "192.168.1.20:8787 123456")]:
@@ -1186,8 +1317,10 @@ block the_frame_page_has_the_layout_and_scans_on_the_network_line:
   doAssert scene.wornLayout.shownName == "Frame settings"
   doAssert SceneSettingsScene(scene).heldLayout(layoutListing()) == "layouts/bar"
   var image = scene.draw()
-  if previews.len > 0: image.writeFile(previews / "settings-frame-layout.png")
+  # On the list, Layout's row names the layout the frame shows its scenes in.
+  doAssert "Layout\nBar\n" in texts(SceneSettingsScene(scene).tree(480, 480, false, "", info = frameSettingsRead()))
   # Scan is a button on the network select's own line.
+  scene.openSection(SWifi)
   let network = uiTarget(SceneSettingsId, 1, create = false).regions.filterIt(it.field == 4)[0]
   let scan = regionWith(20000)
   doAssert scan.x >= network.x + network.w and abs((scan.y + scan.h / 2) - (network.y + network.h / 2)) < 4,
@@ -1196,8 +1329,10 @@ block the_frame_page_has_the_layout_and_scans_on_the_network_line:
   doAssert "scan" in actions, $actions
   # The gear beside Layout opens the layout's settings, with its fields.
   discard scene.draw()
-  scene.scrollTo(2000)
-  discard scene.draw()
+  scene.tap(regionWith(0))
+  scene.openSection(SLayout)
+  image = scene.draw()
+  if previews.len > 0: image.writeFile(previews / "settings-frame-layout.png")
   scene.tap(regionWith(20004))
   doAssert scene.state["page"].getStr() == "layout"
   doAssert scene.shownName == "Layout settings"
@@ -1217,10 +1352,11 @@ block the_frame_page_has_the_layout_and_scans_on_the_network_line:
   scene.tap(regionWith(3))
   doAssert sent.len >= 1 and sent[0][1] == %*{"sceneId": "my-editor", "state": {"open": "layouts/bar"}}, $sent
   sent.setLen(0)
-  # Back to the frame page; a layout chosen there is the frame's, not the host's.
+  # Back to the frame page's Layout, where it was opened; a layout chosen
+  # there is the frame's, not the host's.
   discard scene.draw()
   scene.tap(regionWith(0))
-  doAssert scene.state["page"].getStr() == "frame"
+  doAssert scene.state["page"].getStr() == "frame" and scene.state["section"].getInt() == SLayout
   doAssert scene.shownName == "Frame settings"
   # The frame page is the frame's, no scene's: no code button on it.
   discard scene.draw()
@@ -1236,11 +1372,23 @@ block the_frame_page_has_the_layout_and_scans_on_the_network_line:
   frameLayoutShown = layoutAroundFocus
   doAssert SceneSettingsScene(scene).heldLayout(layoutListing()) == "layouts/bar"
   discard scene.draw()
-  scene.scrollTo(2000)
-  discard scene.draw()
   discard regionWith(20004)
   frameLayoutShown = nil
   aroundFocus = nil
+  # Safe mode (docs/scene-layouts.md): no layout around it, on Layout, as a
+  # layout is what it is for; Back goes to the list, and then to the scene.
+  let safe = settings.exportedScene.init(SceneSettingsId.SceneId, frameConfig, logger, %*{})
+  safe.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather", "opened": "frame",
+    "noLayout": true}})
+  doAssert safe.state["page"].getStr() == "frame" and safe.state["section"].getInt() == SLayout, $safe.state
+  discard safe.draw()
+  safe.tap(regionWith(0))
+  doAssert safe.state["section"].getInt() == -1
+  discard safe.draw()
+  sent.setLen(0)
+  safe.tap(regionWith(0))
+  doAssert sent.len >= 1 and sent[0][0] == evSceneSettings, "back to the scene: " & $sent
+  safe.send("close", %*{})
   frameSettingsRead = nil
   frameSettingsAction = nil
   layoutListing = nil
@@ -1272,9 +1420,10 @@ block the_layouts_go_by_category_each_by_name:
       result = %*{"rotate": 0, "renderScale": 0, "version": "2026.11.9"}
   let scene = settings.exportedScene.init(SceneSettingsId.SceneId, frameConfig, logger, %*{})
   scene.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather", "opened": "frame"}})
+  scene.openSection(SLayout)
   proc pick(row: int): string =
     discard scene.draw()
-    # Without Wi-Fi to set, Layout is the page's first select box.
+    # The Layout section's one select box.
     scene.tap(uiTarget(SceneSettingsId, 1, create = false).regions.filterIt(it.field == 4)[0])
     var image = scene.draw()
     if previews.len > 0 and row == 1: image.writeFile(previews / "settings-layouts.png")
@@ -1316,10 +1465,15 @@ block the_frame_page_sets_the_clock_and_offers_an_update:
   let scene = settings.exportedScene.init(SceneSettingsId.SceneId, frameConfig, logger, %*{})
   scene.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather", "opened": "frame"}})
   discard scene.draw()
-  scene.scrollTo(0)
-  discard scene.draw()
-  # Installing restarts the frame: it asks twice, like Reboot. The buttons
-  # are at the top, under the card.
+  # On the list: the release waiting, and the clock as it is.
+  var words = texts(SceneSettingsScene(scene).tree(480, 480, false, "", info = frameSettingsRead()))
+  doAssert "Updates\n2026.11.6 available\n" in words and "Date and time\n2026-11-09 08:57\n" in words, words
+  # Installing restarts the frame: it asks twice, like Reboot. Updates has
+  # the version, what the plane said and the button.
+  scene.openSection(SUpdates)
+  words = texts(SceneSettingsScene(scene).tree(480, 480, false, "", info = frameSettingsRead()))
+  doAssert "Version\n2026.11.5\nUpdate\n2026.11.6 available\n" in words, words
+  if previews.len > 0: scene.draw().writeFile(previews / "settings-frame-updates.png")
   scene.tap(regionWith(20006))
   doAssert "installUpdate" notin actions, $actions
   discard scene.draw()
@@ -1338,6 +1492,11 @@ block the_frame_page_sets_the_clock_and_offers_an_update:
   discard scene.draw()
   doAssert not uiTarget(SceneSettingsId, 1, create = false).regions.anyIt(it.handlers[ueClick] == 20005 + 1)
   # The clock goes to the host as it was typed, and only when it was edited.
+  scene.tap(regionWith(0))
+  scene.openSection(SClock)
+  if previews.len > 0: scene.draw().writeFile(previews / "settings-frame-clock.png")
+  doAssert "Online, the clock follows network time." in texts(SceneSettingsScene(scene).tree(480, 480, false, "",
+    info = frameSettingsRead()))
   scene.state["frameValues"] = %*{"clock": "2026-11-09 07:30"}
   discard scene.draw()
   scene.tap(regionWith(1))
@@ -1366,13 +1525,15 @@ block the_frame_page_updates_the_store_scenes:
   let scene = settings.exportedScene.init(SceneSettingsId.SceneId, frameConfig, logger, %*{})
   scene.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather", "opened": "frame"}})
   discard scene.draw()
-  scene.scrollTo(2000)
+  doAssert "Updates\n2 scene updates\n" in texts(SceneSettingsScene(scene).tree(480, 480, false, "",
+    info = frameSettingsRead()))
+  scene.openSection(SUpdates)
+  doAssert "Scenes\n2 updates\n" in texts(SceneSettingsScene(scene).tree(480, 480, false, "",
+    info = frameSettingsRead()))
   var image = scene.draw()
   if previews.len > 0: image.writeFile(previews / "frame-scene-updates.png")
   scene.tap(regionWith(20007))
   doAssert storeAsked.len == 0, "it asks twice"
-  discard scene.draw()
-  scene.scrollTo(2000)
   image = scene.draw()
   if previews.len > 0: image.writeFile(previews / "frame-scene-updates-again.png")
   scene.tap(regionWith(20007))
@@ -1389,6 +1550,13 @@ block the_frame_page_updates_the_store_scenes:
   storeFacts.delete("updates")
   discard scene.draw()
   doAssert not uiTarget(SceneSettingsId, 1, create = false).regions.anyIt(it.handlers[ueClick] == 20007 + 1)
+  # Nor a row on the list, where nothing is known of a release either.
+  frameSettingsRead = proc (): JsonNode {.nimcall, gcsafe, raises: [].} =
+    %*{"rotate": 0, "renderScale": 0, "version": "2026.11.5"}
+  scene.tap(regionWith(0))
+  discard scene.draw()
+  doAssert not shown(RowOf + SUpdates)
+  scene.send("close", %*{})
   sceneStoreRead = nil
   sceneStoreAction = nil
   frameSettingsRead = nil
@@ -1410,34 +1578,25 @@ block the_frame_page_offers_tap_and_click_sounds:
   let scene = settings.exportedScene.init(SceneSettingsId.SceneId, frameConfig, logger, %*{})
   scene.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather", "opened": "frame"}})
   discard scene.draw()
-  scene.scrollToEnd()
-  discard scene.draw()
   proc boxes(): seq[UiRegion] = uiTarget(SceneSettingsId, 1, create = false).regions.filterIt(it.field == 4)
   proc optionShown(i: int): bool =
     uiTarget(SceneSettingsId, 1, create = false).regions.anyIt(it.handlers[ueClick] == OptionBase + i + 1)
-  # The last select is the sounds' (two options); without the fact, the
-  # scale's (seven).
-  scene.tap(boxes()[^1])
-  discard scene.draw()
-  doAssert optionShown(1) and not optionShown(2), "the sounds select has two options"
-  scene.send("tap", tapAt(470, 5)) # closes it
-  discard scene.draw()
+  # A frame that makes no sound has no Sounds row.
   sounds = false
   discard scene.draw()
-  scene.scrollToEnd()
-  discard scene.draw()
-  scene.tap(boxes()[^1])
-  discard scene.draw()
-  doAssert optionShown(2), "a frame that makes no sound has no sounds select"
-  scene.send("tap", tapAt(470, 5))
-  discard scene.draw()
+  doAssert not shown(RowOf + SSounds), "a Sounds row on a frame that makes no sound"
   sounds = true
+  # One that does: its row says the mode, and its section is the one select,
+  # its two modes.
+  doAssert "Sounds\nNormal\n" in texts(SceneSettingsScene(scene).tree(480, 480, false, "",
+    info = frameSettingsRead()))
+  scene.openSection(SSounds)
+  if previews.len > 0: scene.draw().writeFile(previews / "settings-frame-sounds.png")
+  doAssert boxes().len == 1
+  scene.tap(boxes()[0])
   discard scene.draw()
-  scene.scrollToEnd()
-  discard scene.draw()
-  # The last select: Silent, its first option, and Save hands the name over.
-  scene.tap(boxes()[^1])
-  discard scene.draw()
+  doAssert optionShown(1) and not optionShown(2), "the sounds select has two options"
+  # Silent, its first option, and Save hands the name over.
   scene.tap(regionWith(OptionBase + 0))
   discard scene.draw()
   scene.tap(regionWith(1))
@@ -1465,35 +1624,37 @@ block the_frame_page_offers_how_long_a_tap_keeps_it_awake:
   proc boxes(): seq[UiRegion] = uiTarget(SceneSettingsId, 1, create = false).regions.filterIt(it.field == 4)
   proc optionShown(i: int): bool =
     uiTarget(SceneSettingsId, 1, create = false).regions.anyIt(it.handlers[ueClick] == OptionBase + i + 1)
-  proc openLast() =
+  proc openPower() =
+    scene.openSection(SPower)
+    scene.tap(boxes()[0])
     discard scene.draw()
-    scene.scrollToEnd()
-    discard scene.draw()
-    scene.tap(boxes()[^1])
-    discard scene.draw()
-  # A frame that deep-sleeps: the last select is the time awake, its five
-  # choices (5 minutes held: no sixth).
+  proc words(): string = texts(SceneSettingsScene(scene).tree(480, 480, false, "", info = frameSettingsRead()))
+  # A frame that deep-sleeps: Power's row says the time, and its select has
+  # five choices (5 minutes held: no sixth).
   discard scene.draw()
-  scene.scrollToEnd()
-  if previews.len > 0: scene.draw().writeFile(previews / "frame-awake.png")
-  openLast()
+  doAssert "Power\n5 minutes\n" in words(), words()
+  openPower()
   if previews.len > 0: scene.draw().writeFile(previews / "frame-awake-open.png")
   doAssert optionShown(4) and not optionShown(5), "five choices for 300 s"
   scene.send("tap", tapAt(470, 5))
+  discard scene.draw()
+  scene.tap(regionWith(0))
   # A value of its own (45 s from the console) is a sixth.
   awake = %45
-  openLast()
+  discard scene.draw()
+  doAssert "Power\n45 seconds\n" in words(), words()
+  openPower()
   doAssert optionShown(5) and not optionShown(6), "45 s added as a sixth choice"
   scene.send("tap", tapAt(470, 5))
-  # A frame that never sleeps has no such row: the last select is the
-  # scale's, seven or more.
+  discard scene.draw()
+  scene.tap(regionWith(0))
+  # A frame that never sleeps (and has no battery) has no Power row.
   awake = nil
-  openLast()
-  doAssert optionShown(6), "no time-awake select on a frame that does not sleep"
-  scene.send("tap", tapAt(470, 5))
+  discard scene.draw()
+  doAssert not shown(RowOf + SPower), "a Power row on a frame that does not sleep"
   awake = %300
   # Sleep as soon as it can, the first choice, and Save hands the seconds over.
-  openLast()
+  openPower()
   scene.tap(regionWith(OptionBase + 0))
   discard scene.draw()
   scene.tap(regionWith(1))
@@ -1504,8 +1665,9 @@ block the_frame_page_offers_how_long_a_tap_keeps_it_awake:
   echo "time awake after a tap ok"
 
 block the_frame_page_pairs_and_forgets_bluetooth_devices:
-  # An ESP32 with Bluetooth (main/fos_bt.c): the switch among the fields, the
-  # devices on a card of their own, Pair and Stop at once, a device found
+  # An ESP32 with Bluetooth (main/fos_bt.c): a section of the frame page, its
+  # row saying how many are connected; on its page the switch, the devices on
+  # a card of their own under it, Pair and Stop at once, a device found
   # paired only when picked, Forget asked twice.
   var
     actions: seq[string]
@@ -1529,8 +1691,9 @@ block the_frame_page_pairs_and_forgets_bluetooth_devices:
     {.cast(gcsafe).}: actions.add action
   let scene = settings.exportedScene.init(SceneSettingsId.SceneId, frameConfig, logger, %*{})
   scene.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather", "opened": "frame"}})
-  discard scene.draw()
-  scene.scrollTo(2000)
+  let listed = texts(SceneSettingsScene(scene).tree(480, 480, false, "", info = frameSettingsRead()))
+  doAssert "Bluetooth\n1 connected\n" in listed, listed
+  scene.openSection(SBluetooth)
   let image = scene.draw()
   if previews.len > 0:
     image.writeFile(previews / "bluetooth.png")
@@ -1539,7 +1702,7 @@ block the_frame_page_pairs_and_forgets_bluetooth_devices:
   doAssert actions[^1] == "btPair", $actions
   pairing = true
   discard scene.draw()
-  scene.scrollTo(2000)
+  scene.scrollToEnd()
   let looking = scene.draw()
   if previews.len > 0:
     looking.writeFile(previews / "bluetooth-pairing.png")
@@ -1548,19 +1711,19 @@ block the_frame_page_pairs_and_forgets_bluetooth_devices:
   scene.tap(regionWith(20201))
   doAssert actions[^1] == "btConnect aa:bb:cc:dd:ee:04", $actions
   discard scene.draw()
-  scene.scrollTo(2000)
+  scene.scrollToEnd()
   discard scene.draw()
   scene.tap(regionWith(20019))
   doAssert actions[^1] == "btStop", $actions
   pairing = false
   # Forget the mouse (listed by its address): the first tap only asks.
   discard scene.draw()
-  scene.scrollTo(2000)
+  scene.scrollToEnd()
   discard scene.draw()
   scene.tap(regionWith(20101))
   doAssert actions[^1] == "btStop", $actions
   discard scene.draw()
-  scene.scrollTo(2000)
+  scene.scrollToEnd()
   discard scene.draw()
   scene.tap(regionWith(20101))
   doAssert actions[^1] == "btForget aa:bb:cc:dd:ee:02", $actions
@@ -1581,13 +1744,77 @@ block the_frame_page_pairs_and_forgets_bluetooth_devices:
       saveAssets: %*false)
     let onPaper = settings.exportedScene.init(SceneSettingsId.SceneId, paper, logger, %*{})
     onPaper.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather", "opened": "frame"}})
-    discard onPaper.draw()
-    onPaper.scrollTo(2000)
+    onPaper.openSection(SBluetooth)
     onPaper.draw().writeFile(previews / "bluetooth-paper.png")
   frameSettingsRead = nil
   frameSettingsApply = nil
   frameSettingsAction = nil
   echo "bluetooth ok"
+block the_frame_page_lists_its_sections:
+  # docs/scene-settings.md "The frame page": a frame with all of it (an ESP32
+  # with a battery, a buzzer, a clock, an accelerometer, layouts and keys to
+  # type) lists every section in order, each row saying how it stands; each
+  # opens its page under its own title, and Back, the back key and the
+  # frame's back go to the list again, never further.
+  layoutListing = proc (): seq[LayoutEntry] {.nimcall, gcsafe.} = @[LayoutEntry(id: "layouts/bar", name: "Bar")]
+  serviceKeysSave = proc (text: string): bool {.nimcall, gcsafe, raises: [].} = true
+  frameSettingsRead = proc (): JsonNode {.nimcall, gcsafe, raises: [].} =
+    %*{"wifi": {"state": "connected", "ssid": "Home", "rssi": -58, "ip": "192.168.1.31", "networks": ["Home"],
+      "scanning": false, "password": true}, "rotate": 90, "autoRotate": false, "renderScale": 1.5,
+      "battery": {"percent": 64}, "clickSounds": "silent", "awakeAfterInputSeconds": 60, "brightness": 80,
+      "clock": "2026-11-29 18:05", "updateState": 2, "version": "2026.11.28", "actions": ["linkCloud", "adopt"],
+      "bluetooth": {"on": false, "ready": false, "pairing": false, "devices": []},
+      "about": {"chip": "esp32-s3", "cores": 2, "mhz": 240}}
+  let scene = settings.exportedScene.init(SceneSettingsId.SceneId, frameConfig, logger, %*{})
+  scene.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather", "opened": "frame"}})
+  var image = scene.draw()
+  if previews.len > 0: image.writeFile(previews / "settings-frame-everything.png")
+  let rows = [("Wi-Fi", "Connected to \xe2\x80\x9cHome\xe2\x80\x9d"), ("Bluetooth", "Off"), ("Display", "90\xc2\xb0 \xc2\xb7 1.5\xc3\x97"),
+    ("Layout", "No layout"), ("Sounds", "Silent"), ("Power", "64%"), ("Date and time", "2026-11-29 18:05"),
+    ("Updates", "Up to date"), ("Managed by", "Nobody"), ("Service keys", ""), ("About", "2026.11.28")]
+  var words = texts(SceneSettingsScene(scene).tree(480, 480, false, "", info = frameSettingsRead()))
+  var at = 0
+  for (label, summary) in rows:
+    let found = words.find(label & "\n" & (if summary.len > 0: summary & "\n" else: ""), at)
+    doAssert found >= at, label & " after " & $at & ": " & words
+    at = found
+  for section in SWifi .. SAbout:
+    if section == SKeys: continue # a sub-page of its own: below
+    scene.openSection(section)
+    doAssert scene.state["page"].getStr() == "frame"
+    let title = rows[section][0]
+    words = texts(SceneSettingsScene(scene).tree(480, 480, false, "", info = frameSettingsRead()))
+    doAssert words.startsWith("Back\n" & title & "\n"), title & ": " & words
+    image = scene.draw()
+    if previews.len > 0: image.writeFile(previews / ("settings-frame-section-" & $section & ".png"))
+    case section
+    of SBluetooth:
+      doAssert "Bluetooth keyboards and mice" in words, words
+    of SDisplay:
+      doAssert "Brightness 80%" in words and "Auto-rotate" in words and "Scale" in words, words
+    of SPower:
+      doAssert "Battery\n64%\n" in words and "1 minute" in words, words
+    of SAbout:
+      doAssert "Version\n2026.11.28\nChip\nESP32-S3" in words, words
+    else: discard
+    # Back three ways, the last two from the keys and the frame's edge.
+    case section mod 3
+    of 0: scene.tap(regionWith(0))
+    of 1: scene.send("button", %*{"role": "back", "action": "press"})
+    else: scene.send(evBack, %*{})
+    doAssert scene.state["page"].getStr() == "frame" and scene.state["section"].getInt() == -1, $section
+  # From the list, the service keys: Back there is to the list.
+  discard scene.draw()
+  scene.scrollToEnd()
+  scene.tap(regionWith(RowOf + SKeys))
+  doAssert scene.state["page"].getStr() == "keys"
+  scene.send(evBack, %*{})
+  doAssert scene.state["page"].getStr() == "frame" and scene.state["section"].getInt() == -1
+  scene.send("close", %*{})
+  frameSettingsRead = nil
+  serviceKeysSave = nil
+  layoutListing = nil
+  echo "the frame page's sections ok"
 
 block a_layout_theme:
   # A layout's theme (ui/theme.nim, docs/jsx-ui.md "Themes"): the page in its
@@ -1712,7 +1939,7 @@ block the_frame_page_types_service_keys:
   let scene = settings.exportedScene.init(SceneSettingsId.SceneId, config, logger, %*{})
   scene.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather", "opened": "frame"}})
   discard scene.draw()
-  doAssert (try: (discard regionWith(20015); true) except ValueError: false) == false,
+  doAssert (try: (discard regionWith(RowOf + SKeys); true) except ValueError: false) == false,
     "no Service keys where the host keeps none"
   serviceKeysSave = proc (text: string): bool {.nimcall, gcsafe, raises: [].} =
     {.cast(gcsafe).}: kept.add text
@@ -1721,7 +1948,7 @@ block the_frame_page_types_service_keys:
   scene.scrollTo(0)
   var image = scene.draw()
   if previews.len > 0: image.writeFile(previews / "settings-frame-service-keys.png")
-  scene.tap(regionWith(20015))
+  scene.tap(regionWith(RowOf + SKeys))
   image = scene.draw()
   if previews.len > 0: image.writeFile(previews / "settings-service-keys.png")
   if previews.len > 0:
@@ -1755,7 +1982,7 @@ block the_frame_page_types_service_keys:
   discard scene.draw()
   scene.scrollTo(0)
   discard scene.draw()
-  scene.tap(regionWith(20015))
+  scene.tap(regionWith(RowOf + SKeys))
   discard scene.draw()
   scene.state["pageForm"]["values"]["GitHub API key"] = %"gh"
   scene.state["pageForm"]["edited"] = %*{"GitHub API key": true}

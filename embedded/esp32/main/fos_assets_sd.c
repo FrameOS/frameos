@@ -9,6 +9,7 @@
 #include "driver/sdspi_host.h"
 #include "driver/spi_common.h"
 #include "soc/soc_caps.h"
+#include "esp_attr.h"
 #include "esp_heap_caps.h"
 #include "esp_rom_sys.h"
 #include "esp_log.h"
@@ -186,6 +187,16 @@ static void json_safe_copy(const char *src, char *out, size_t out_len)
  * existing reason vocabulary rather than replacing it: `reason` still says why
  * the mount failed, `probe` says what we found when we looked at the raw
  * sectors and therefore why we did or did not format. */
+/* IDF's wait for MISO to read high before each command (sdspi's
+ * wait_for_miso, 40 ms at most): -1 none, 0 IDF's. Without it first, as the
+ * reTerminal E1004's card needs (it never reads MISO high: every command
+ * waited the whole 40 ms, a 256 KiB file took 42 s to read). The Sticky's
+ * card, on its panel's bus too, answers its first commands with CRC errors
+ * without it (2026-11-28): a mount that fails without the wait tries with it.
+ * What mounted is kept across a deep sleep (RTC memory), so a wake does not
+ * spend a failed attempt finding out again. */
+RTC_DATA_ATTR static int8_t s_miso_wait = -1;
+
 static void log_mount_outcome(const char *action, bool mounted, esp_err_t err,
                               const char *pins, uint32_t freq_khz, int attempts,
                               uint64_t capacity_bytes, const char *probe)
@@ -195,9 +206,12 @@ static void log_mount_outcome(const char *action, bool mounted, esp_err_t err,
     /* Probe tokens are compile-time literals from fos_sd_probe.c, so they are
      * already JSON-safe; the ternary keeps the field out of the line entirely
      * when no probe ran. */
-    char probe_field[64] = "";
+    char probe_field[80] = "";
     if (probe && probe[0]) {
         snprintf(probe_field, sizeof(probe_field), ",\"probe\":\"%s\"", probe);
+    }
+    if (mounted && s_miso_wait == 0) {
+        strlcat(probe_field, ",\"misoWait\":true", sizeof(probe_field));
     }
     if (mounted) {
         snprintf(s_last_log_line, sizeof(s_last_log_line),
@@ -401,15 +415,16 @@ static esp_err_t sd_mount(const fos_config_t *config, bool allow_format, const c
     sdspi_device_config_t slot_config = SDSPI_DEVICE_CONFIG_DEFAULT();
     slot_config.host_id = host.slot;
     slot_config.gpio_cs = (gpio_num_t)config->assets_sd.cs;
-    /* No wait for MISO to read high before each command. IDF's default polls
-     * it up to 40 ms and goes ahead anyway; on the bench reTerminal E1004 (the
-     * card on the panel's bus) MISO never read high there, so EVERY command
-     * waited 40 ms: a sector read took 80 ms, a 256 KiB file 42 s to read and
-     * a cloud upload 66 s a chunk (2026-11-28; 5 s and 3 s without it). The
-     * bench E1002's card does read high, and loses nothing without the wait.
-     * The card's real busy time after a write is still waited for, after the
-     * write, by the driver's own poll. */
-    slot_config.wait_for_miso = -1;
+    /* No wait for MISO to read high before each command, unless this card
+     * needed it (s_miso_wait). IDF's default polls it up to 40 ms and goes
+     * ahead anyway; on the bench reTerminal E1004 (the card on the panel's
+     * bus) MISO never read high there, so EVERY command waited 40 ms: a sector
+     * read took 80 ms, a 256 KiB file 42 s to read and a cloud upload 66 s a
+     * chunk (2026-11-28; 5 s and 3 s without it). The bench E1002's card does
+     * read high, and loses nothing without the wait. The card's real busy time
+     * after a write is still waited for, after the write, by the driver's own
+     * poll. */
+    slot_config.wait_for_miso = s_miso_wait;
 
     esp_vfs_fat_sdmmc_mount_config_t mount_config = {
         /* NEVER true on the boot path — a failed mount must leave the card
@@ -458,8 +473,10 @@ static esp_err_t sd_mount(const fos_config_t *config, bool allow_format, const c
         if (attempt == max_attempts - 1 && host.max_freq_khz > 10000) {
             host.max_freq_khz = 10000;
         }
+        slot_config.wait_for_miso = 0; /* see s_miso_wait */
         vTaskDelay(pdMS_TO_TICKS(250));
     }
+    if (err == ESP_OK) s_miso_wait = slot_config.wait_for_miso;
 
     /* Auto-format, narrowly. ESP_FAIL means "the card talks but FatFs cannot
      * read a volume on it" — which is a blank card AND every exFAT card, so it

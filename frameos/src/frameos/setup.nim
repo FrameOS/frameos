@@ -236,6 +236,13 @@ proc frameosServiceContents*(user: string, consoleOutput = false, memTotalKb = -
     # privileged work through the door, in root's own namespace; that is the
     # path that gets ProtectSystem, not this one.
     "PrivateTmp=yes\n" &
+    # Port 80 for the setup hotspot's captive-portal listener
+    # (server/hotspot_listener.nim): a phone that joins the hotspot asks
+    # captive.apple.com / connectivitycheck.gstatic.com on port 80, and the
+    # 302 it gets there is what opens its "sign in to network" sheet on the
+    # setup page. The runtime runs as the install's login user, which cannot
+    # bind a port under 1024 without this; the Buildroot unit holds the same.
+    "AmbientCapabilities=CAP_NET_BIND_SERVICE\n" &
     "ExecStopPost=-+/bin/sh -lc 'mkdir -p /srv/frameos/runtime; umask 022; printf \"serviceResult=%%s\\nexitCode=%%s\\nexitStatus=%%s\\n\" \"$SERVICE_RESULT\" \"$EXIT_CODE\" \"$EXIT_STATUS\" > /srv/frameos/runtime/frameos-last-exit'\n"
   if framebufferConsole:
     result &= "TTYPath=/dev/tty1\n" &
@@ -420,6 +427,44 @@ proc kernelCmdlineAdditions*(current: string, roamOff: bool): seq[string] =
         return
     result.add(brcmfmacRoamOffParam)
 
+const
+  captivePortalDnsPath* = "/etc/NetworkManager/dnsmasq-shared.d/10-frameos-captive.conf"
+  captivePortalDnsLine = "address=/#/10.42.0.1"
+  captivePortalDnsConf* = "# FrameOS: the setup hotspot is a captive portal.\n" &
+    "#\n" &
+    "# NetworkManager's shared-IPv4 hotspot runs dnsmasq with this directory as\n" &
+    "# its conf-dir. Answering every name with the hotspot's own address makes a\n" &
+    "# phone's connectivity probe land on the frame's port-80 listener, whose\n" &
+    "# redirect opens the setup page by itself (server/hotspot_listener.nim).\n" &
+    captivePortalDnsLine & "\n"
+
+proc captivePortalDnsNeedsUpdate*(current: string): bool =
+  ## Whether the drop-in lacks the one line that matters. Not an exact
+  ## compare: a Buildroot image ships its own copy, with its own comment, on
+  ## a read-only root, and that one must cost no write here.
+  for line in current.splitLines():
+    if line.strip() == captivePortalDnsLine:
+      return false
+  true
+
+proc ensureCaptivePortalDns() =
+  ## NetworkManager reads the conf-dir each time it starts the hotspot's
+  ## dnsmasq, so nothing has to be reloaded.
+  var current = ""
+  try:
+    if fileExists(captivePortalDnsPath):
+      current = readFile(captivePortalDnsPath)
+  except CatchableError:
+    discard
+  if not captivePortalDnsNeedsUpdate(current):
+    setupLog("FrameOS setup: system hardening: captive portal DNS already in place")
+    return
+  setupLog("FrameOS setup: system hardening: setup hotspot answers every name (captive portal)")
+  withWritableMount(captivePortalDnsPath):
+    discard runSetupCommand(privilegedCommand("install -d -m 755 /etc/NetworkManager/dnsmasq-shared.d"),
+      raiseOnError = false)
+    writePrivilegedFile(captivePortalDnsPath, captivePortalDnsConf)
+
 proc setupSystemHardening*(liveApply = true): SetupResult =
   result = setupOk()
   if not commandExists("systemctl"):
@@ -482,6 +527,10 @@ proc setupSystemHardening*(liveApply = true): SetupResult =
         setupLog("FrameOS setup: system hardening: wifi power save already disabled in NetworkManager")
     except CatchableError as e:
       setupLog("FrameOS setup: system hardening: wifi power save failed: " & e.msg)
+    try:
+      ensureCaptivePortalDns()
+    except CatchableError as e:
+      setupLog("FrameOS setup: system hardening: captive portal DNS failed: " & e.msg)
 
   if not liveApply:
     setupLog("FrameOS setup: system hardening: deferring live wifi power_save changes")

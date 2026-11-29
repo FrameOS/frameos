@@ -22,11 +22,20 @@ type
   App* = ref object of AppRoot
     appConfig*: AppConfig
 
+proc frameUrlCode*(self: App, ipAddress: string): string =
+  ## The link a "Frame Control URL" / "Frame Image URL" code holds. A phone
+  ## scans it, so it names the address the phone can reach (url.nim
+  ## `linkHost`), with the frame's access key when it takes one.
+  let host = linkHost(self.frameConfig, ipAddress)
+  if self.appConfig.codeType == "Frame Control URL":
+    authenticatedFrameUrl(self.frameConfig, "/c", host = host)
+  else:
+    authenticatedFrameUrl(self.frameConfig, "/", requireWriteAccess = false, host = host)
+
 proc get*(self: App, context: ExecutionContext): Image =
-  let code = if self.appConfig.codeType == "Frame Control URL":
-      authenticatedFrameUrl(self.frameConfig, "/c")
-    elif self.appConfig.codeType == "Frame Image URL":
-      authenticatedFrameUrl(self.frameConfig, "/", requireWriteAccess = false)
+  let code =
+    if self.appConfig.codeType in ["Frame Control URL", "Frame Image URL"]:
+      self.frameUrlCode(primaryIpAddress())
     else:
       self.appConfig.code
 

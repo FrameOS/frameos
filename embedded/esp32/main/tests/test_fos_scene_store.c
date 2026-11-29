@@ -435,10 +435,12 @@ static void test_recover_index_after_power_cut(void)
     CHECK(slot_of("b") != -1);
     /* And the boot puts it back in place. */
     CHECK(fos_scene_store_recover_index());
+    CHECK(fos_scene_store_index_whole());
     CHECK(file_exists(FOS_SCENE_STORE_INDEX_NAME));
     CHECK(read_entries((entry_t[2]){0}, 2) == 2);
     /* Nothing to do when the index is whole. */
     CHECK(!fos_scene_store_recover_index());
+    CHECK(fos_scene_store_index_whole());
     /* Gone (firmware before 2026.11.6 removed it, then renamed the tmp): the
      * copy too. */
     char path[160];
@@ -455,6 +457,7 @@ static void test_recover_index_after_power_cut(void)
     fos_scene_store_remove_index();
     CHECK(read_entries((entry_t[1]){0}, 1) == -1);
     CHECK(!fos_scene_store_recover_index());
+    CHECK(!fos_scene_store_index_whole());
 }
 
 static void test_the_store_knows_its_slot_files(void)

@@ -303,6 +303,9 @@ class ReleaseImageFrame:
     mode: str = "buildroot"
     frame_host: str = "frame.local"
     frame_port: int = 8787
+    # Empty on purpose: the image is everyone's, so a key here would be every
+    # card's. The frame mints its own at first start
+    # (frameos/src/frameos/frame_access_key.nim).
     frame_access_key: str = ""
     frame_access: str = "private"
     frame_admin_auth: dict[str, Any] = field(default_factory=lambda: {"enabled": False, "user": "", "pass": ""})

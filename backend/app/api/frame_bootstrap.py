@@ -548,6 +548,9 @@ MemorySwapMax=64M
 # Buildroot unit gets ProtectSystem=strict because its privileged work runs
 # in root's own namespace behind the door.
 PrivateTmp=yes
+# Port 80 for the setup hotspot's captive portal, so a phone that joins it
+# opens the setup page by itself (setup.nim frameosServiceContents).
+AmbientCapabilities=CAP_NET_BIND_SERVICE
 ExecStopPost=-+/bin/sh -lc 'mkdir -p /srv/frameos/runtime; umask 022; printf "serviceResult=%%s\\nexitCode=%%s\\nexitStatus=%%s\\n" "$SERVICE_RESULT" "$EXIT_CODE" "$EXIT_STATUS" > /srv/frameos/runtime/frameos-last-exit'
 {frameos_service_tty}
 

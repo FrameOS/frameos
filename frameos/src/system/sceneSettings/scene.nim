@@ -93,18 +93,35 @@ const
   AUnlink = 12 ## asks whether to leave the plane that manages the frame
   AUnlinkNow = 13 ## leaves it (the host's `unlink`), on a second tap
   ACancelUnlink = 14 ## back from asking, nothing done
-  AKeys = 15 ## the service keys typed on the frame (frame_service_keys.nim), on a page of their own
   ADimmer = 16 ## the brightness a step down
   ABrighter = 17 ## and up
   ABtPair = 18 ## a minute of Bluetooth pairing (the host's `btPair`)
   ABtStop = 19 ## its end, early (`btStop`)
   ABtForget = 100 ## + the device's place in the host's `bluetooth.devices`
   ABtConnect = 200 ## + the device's place in the host's `bluetooth.found`: pair with it (`btConnect`)
+  ASection = 30 ## + a section (below): its row on the frame page opens it
+  # The frame page is a list of sections, a page each (docs/scene-settings.md
+  # "The frame page"): their numbers in the state's `section` (-1, or none,
+  # for the list) and their titles.
+  SWifi = 0
+  SBluetooth = 1 ## keyboards and mice (an ESP32's, main/fos_bt.c)
+  SDisplay = 2
+  SLayout = 3
+  SSounds = 4
+  SPower = 5
+  SClock = 6
+  SUpdates = 7
+  SPlane = 8
+  SKeys = 9 ## a sub-page of its own (openKeysPage), opened from its row
+  SAbout = 10
+  Sections = ["Wi-Fi", "Bluetooth", "Display", "Layout", "Sounds", "Power", "Date and time", "Updates",
+    "Managed by", "Service keys", "About"]
   # The host's `updateState` (fos_ota_check_t): the words are the page's.
   UpdateChecking = 1
   UpdateAvailable = 3
   UpdateInstalling = 5
   UpdateWords = ["", "Checking\xe2\x80\xa6", "Up to date", "", "Could not check", "Installing\xe2\x80\xa6"]
+  UpdatingWord = "Updating\xe2\x80\xa6"
   OtherValue = "\1" ## a select box's `other` option; no value of its own is this
   HeadingValue = "\2" ## a group's name in a select box's list: picks nothing
   # The types the panel cannot edit: what they hold is not text.
@@ -122,6 +139,9 @@ const
   PlusPath = "M21 10h6v11h11v6H27v11h-6V27H10v-6h11z"
   # An eye, 48 units square: its white winds against its outline, the pupil in it.
   EyePath = "M2 24Q24 0 46 24Q24 48 2 24ZM7 24Q24 40 41 24Q24 8 7 24ZM24 17a7 7 0 1 1 0 14a7 7 0 1 1 0-14Z"
+  # A chevron pointing right, 48 units square: a row that opens a page.
+  ChevronPath = "M15 9.5 18.5 6l18 18-18 18-3.5-3.5L29.5 24z"
+  PlaneWords = "Link it to manage it from FrameOS Cloud or from your own FrameOS backend."
   # wifiLine's words, by the host's `state`.
   WifiStates = ["connected", "hotspot", "notFound", "auth", "connecting", "unset"]
   WifiBefore = ["Connected to ", "Setup hotspot ", "Can't find ", "Wrong password for ", "Connecting to "]
@@ -212,6 +232,10 @@ proc onLayoutPage(self: SceneSettingsScene): bool =
 proc onKeysPage(self: SceneSettingsScene): bool =
   self.state.str("page") == "keys"
 
+proc section(self: SceneSettingsScene): int =
+  ## The frame page's section showing (SWifi ...), -1 for its list.
+  self.state{"section"}.getInt(-1)
+
 proc showName(self: SceneSettingsScene, name: string) =
   ## What a layout around it calls this page.
   self.shownName = name
@@ -265,18 +289,30 @@ proc panelWindow(self: SceneSettingsScene): bool =
   ## scene's form, whose settings have windows of their own.
   builtInScenesStay and self.id.string == SceneSettingsId
 
-proc showPage(self: SceneSettingsScene, frame: bool) =
-  ## The scene's form or the frame page, its list at the top and no field
-  ## with the keyboard. The host hears the frame page come up (a scan, on a
-  ## frame that is not on Wi-Fi) and go away (no more redraws for its news).
+proc showPage(self: SceneSettingsScene, frame: bool, section = -1) =
+  ## The scene's form or the frame page (on its list, or on `section`), at
+  ## the top and no field with the keyboard. The host hears the frame page
+  ## come up (a scan, on a frame that is not on Wi-Fi) and go away (no more
+  ## redraws for its news), whichever of its sections shows.
   forgetUiTarget(self.uiId, SettingsNode)
   if self.onFrame() and not frame:
     frameAction("close")
   self.state.put("page", newJString(if frame: "frame" else: "scene"))
+  self.state.put("section", newJInt(section))
   self.state.put("confirm", newJInt(-1))
   self.showName(if frame: "Frame settings" else: "Scene settings")
   if frame:
     frameAction("open")
+
+proc openSection(self: SceneSettingsScene, section: int) =
+  ## One of the frame page's sections, or its list (-1): at the top, nothing
+  ## typed or shown there, nothing asked. What was edited and not saved on
+  ## the section left is let go, as Back on any page does.
+  forgetUiTarget(self.uiId, SettingsNode)
+  # What a page keeps while it shows: every reader takes a missing one for none.
+  for key in ["frameValues", "confirm", "unlinking", "address", "shown"]:
+    self.state.fields.del(key)
+  self.state.put("section", newJInt(section))
 
 proc current(edits, info: JsonNode, name: string): JsonNode =
   ## A frame field's value: as changed on the page, else as the host has it.
@@ -386,6 +422,17 @@ proc heldLayout*(self: SceneSettingsScene, layouts: seq[LayoutEntry]): string =
     if layouts[i].id == shown:
       result = shown
 
+proc layoutName(self: SceneSettingsScene): string =
+  ## What the Layout row says: the layout the Layout select holds, by name.
+  ## "" on a frame with no layouts on it, which has no such row.
+  let layouts = if layoutListing.isNil: @[] else: layoutListing()
+  if layouts.len > 0:
+    let held = self.heldLayout(layouts)
+    result = "No layout"
+    for i in 0 ..< layouts.len:
+      if layouts[i].id == held:
+        result = layouts[i].name
+
 proc layoutField(self: SceneSettingsScene, info: JsonNode): JsonNode =
   ## The layout the frame shows its scenes in, its gear beside it for one with
   ## settings. nil for a frame with no layouts on it. Grouped as the store
@@ -416,21 +463,25 @@ proc layoutField(self: SceneSettingsScene, info: JsonNode): JsonNode =
     result.put("button", newJInt(ALayout))
 
 proc frameFields(self: SceneSettingsScene, info: JsonNode, autoScale: string): JsonNode =
-  ## The page's fields, in the shape of a scene's, from the host's facts:
-  ## the network (those in range, the saved one first when it is not among
-  ## them, and a name to type), its password, the rotation and the scale.
-  ## Every scale the control plane offers, on any panel: the page itself
-  ## stops following past a layout of 320 px (uiScale), so it can always set
-  ## the scale back. While a plane is being connected, that page's own: the
-  ## cloud's address, or none.
+  ## The fields of the frame page's section showing, in the shape of a
+  ## scene's, from the host's facts: Wi-Fi's network (those in range, the
+  ## saved one first when it is not among them, and a name to type) and its
+  ## password; Display's rotation and scale; the layout; the sounds; the time
+  ## awake; the clock. None on the list and on the sections that only say
+  ## and do. Every scale the control plane offers, on any panel: the page
+  ## itself stops following past a layout of 320 px (uiScale), so it can
+  ## always set the scale back. While a plane is being connected, that page's
+  ## own: the cloud's address, or none.
   result = newJArray()
   let link = info{"link"}
   if not link.isNil and link.kind == JObject:
     if link.str("to") == "cloud":
       result.elems.add field("cloudUrl", "Cloud address", "string")
     return
-  let wifi = info{"wifi"}
-  if not wifi.isNil and wifi.kind == JObject:
+  let
+    section = self.section()
+    wifi = info{"wifi"}
+  if section == SWifi and not wifi.isNil and wifi.kind == JObject:
     let
       saved = wifi.str("ssid")
       networks = arrayOf(wifi{"networks"})
@@ -457,32 +508,33 @@ proc frameFields(self: SceneSettingsScene, info: JsonNode, autoScale: string): J
     password.put("placeholder", newJString(
       if wifi{"password"}.getBool(): "Saved (type to change)" else: "Password"))
     result.elems.add password
-  let layout = self.layoutField(info)
-  if not layout.isNil:
-    result.elems.add layout
-  var
-    rotate = field("rotate", "Rotation", "integer")
-    options = newJArray()
-  for angle in ["0", "90", "180", "270"]:
-    options.elems.add option(angle, angle & "\xc2\xb0")
-  rotate.put("options", options)
-  result.elems.add rotate
-  if not info{"autoRotate"}.isNil:
-    # Only a frame with an accelerometer (docs/accelerometer.md): the host
-    # says so by handing the setting over.
-    result.elems.add field("autoRotate", "Auto-rotate", "boolean")
-  var scale = field("renderScale", "Scale", "float")
-  options = newJArray()
-  options.elems.add option("0", "Automatic (" & scaleLabel(autoScale) & ")")
-  for step in Scales:
-    options.elems.add option(step, scaleLabel(step))
-  scale.put("options", options)
-  result.elems.add scale
-  if not info{"bluetooth"}.isNil:
-    # Keyboards and mice (an ESP32's, main/fos_bt.c): the switch; its
-    # devices are the Bluetooth card's (frameList).
+  if section == SBluetooth and not info{"bluetooth"}.isNil:
+    # The switch; the devices are the Bluetooth card's (frameList).
     result.elems.add field("bluetooth", "Bluetooth keyboards and mice", "boolean")
-  if not info{"clickSounds"}.isNil:
+  if section == SLayout:
+    let layout = self.layoutField(info)
+    if not layout.isNil:
+      result.elems.add layout
+  var options: JsonNode
+  if section == SDisplay:
+    var rotate = field("rotate", "Rotation", "integer")
+    options = newJArray()
+    for angle in ["0", "90", "180", "270"]:
+      options.elems.add option(angle, angle & "\xc2\xb0")
+    rotate.put("options", options)
+    result.elems.add rotate
+    if not info{"autoRotate"}.isNil:
+      # Only a frame with an accelerometer (docs/accelerometer.md): the host
+      # says so by handing the setting over.
+      result.elems.add field("autoRotate", "Auto-rotate", "boolean")
+    var scale = field("renderScale", "Scale", "float")
+    options = newJArray()
+    options.elems.add option("0", "Automatic (" & scaleLabel(autoScale) & ")")
+    for step in Scales:
+      options.elems.add option(step, scaleLabel(step))
+    scale.put("options", options)
+    result.elems.add scale
+  if section == SSounds and not info{"clickSounds"}.isNil:
     # Only a frame that makes them (a buzzer, a speaker, an LED that follows
     # them): the host says so by handing the mode over.
     var sounds = field("clickSounds", "Tap and click sounds", "string")
@@ -491,7 +543,7 @@ proc frameFields(self: SceneSettingsScene, info: JsonNode, autoScale: string): J
       options.elems.add option(value, label)
     sounds.put("options", options)
     result.elems.add sounds
-  if not info{"awakeAfterInputSeconds"}.isNil:
+  if section == SPower and not info{"awakeAfterInputSeconds"}.isNil:
     # Only a frame that deep-sleeps: the host says so by handing it over.
     var awake = field("awakeAfterInputSeconds", "Stay awake after a press or tap", "integer")
     options = newJArray()
@@ -505,7 +557,7 @@ proc frameFields(self: SceneSettingsScene, info: JsonNode, autoScale: string): J
       options.elems.add option(seconds, seconds & " seconds")
     awake.put("options", options)
     result.elems.add awake
-  if not info{"clock"}.isNil:
+  if section == SClock and not info{"clock"}.isNil:
     # An ESP32's clock, set by hand where no network time reaches it.
     let clock = field("clock", "Date and time", "string")
     clock.put("placeholder", newJString("YYYY-MM-DD HH:MM"))
@@ -688,7 +740,7 @@ proc saveLayoutPage(self: SceneSettingsScene) =
     for key, value in values.pairs:
       worn.state.put(key, value)
     rhythmMarkDue(worn)
-  self.showPage(true)
+  self.showPage(true, SLayout)
 
 proc setBrightness(pct: int, live: bool) =
   ## The glass's brightness to the host, 5 to 100 %: `live` while a finger
@@ -716,10 +768,12 @@ proc press(self: SceneSettingsScene, action: int) =
     self.state.put("address", newJBool(true))
   elif action == AUnlink or action == ACancelUnlink:
     self.state.put("unlinking", newJBool(action == AUnlink))
+  elif action == ASection + SKeys:
+    self.openKeysPage()
+  elif action >= ASection and action < ASection + Sections.len:
+    self.openSection(action - ASection)
   elif action == ALayout:
     self.openLayoutPage()
-  elif action == AKeys:
-    self.openKeysPage()
   elif action == ADimmer or action == ABrighter:
     # 10 % steps from 5 to 100, saved at each.
     let pct = frameInfo(){"brightness"}.getInt(100)
@@ -757,6 +811,25 @@ proc press(self: SceneSettingsScene, action: int) =
     asking = action
   self.state.put("confirm", newJInt(asking))
 
+proc stepBack(self: SceneSettingsScene, info: JsonNode): bool =
+  ## Back, one step (its button, a key with the role `back`, the frame's
+  ## back): from a sub-page to where it was opened (the layout's settings to
+  ## Layout, the service keys to the frame page's list), from asking to unlink
+  ## or from connecting a plane (the link ends) to their section, from a
+  ## section to the list, from the list to the scene's form, and from the form,
+  ## or the list opened on its own, to the scene, nothing saved (true).
+  let frame = self.onFrame() and not info.isNil
+  if self.onSubPage(): self.showPage(true, if self.onLayoutPage(): SLayout else: -1)
+  elif frame and self.state{"unlinking"}.getBool(): self.state.put("unlinking", newJBool(false))
+  elif frame and not info{"link"}.isNil:
+    self.state.put("frameValues", newJObject())
+    self.press(ACancelLink)
+  elif frame and self.section() >= 0: self.openSection(-1)
+  elif frame and not self.openedOnFrame(): self.showPage(false)
+  else:
+    leave()
+    return true
+
 proc acting(self: SceneSettingsScene) =
   ## What the last handler did, to the values of the page showing.
   let
@@ -774,15 +847,7 @@ proc acting(self: SceneSettingsScene) =
   if handler < HAction:
     self.state.put("confirm", newJInt(-1))
   if handler == HCancel:
-    if self.onSubPage(): self.showPage(true)
-    elif frame and self.state{"unlinking"}.getBool():
-      self.state.put("unlinking", newJBool(false))
-    elif frame and not info{"link"}.isNil:
-      # Back from connecting a plane is to the frame page: the link ends.
-      self.state.put("frameValues", newJObject())
-      self.press(ACancelLink)
-    elif frame and not self.openedOnFrame(): self.showPage(false)
-    else: leave()
+    discard self.stepBack(info)
   elif handler == HSave:
     if self.onKeysPage(): self.saveKeysPage()
     elif self.onLayoutPage(): self.saveLayoutPage()
@@ -1268,14 +1333,29 @@ proc addAbout(s: var string, self: SceneSettingsScene, about: JsonNode, key: str
   else:
     s.addBytes value.getBiggestInt()
 
-proc aboutCard(self: SceneSettingsScene, look: Look, about: JsonNode): SvgNode =
+proc aboutLines(self: SceneSettingsScene, card: SvgNode, look: Look, about: JsonNode) =
   ## What the frame is (the host's `about`): a row a fact it gave.
-  result = el("div", cardClass(look), el("div", "font-bold", SvgNode(text: "About")))
   for (key, label) in AboutRows:
     var text: string
     text.addAbout(self, about, $key)
-    result.line(look, $label, text)
-  result = result.role("card")
+    card.line(look, $label, text)
+
+proc menuRow(look: Look, label, summary: string, action: int): SvgNode =
+  ## A row of the frame page's list: the section it opens, how that stands
+  ## now (cut short where it does not fit), and a chevron. The whole row is
+  ## one button, a stop of the keys' ring.
+  var c = "flex items-center rounded-lg"
+  c.px("h", look.line)
+  c.px("px", look.size * 2 div 3)
+  c.px("gap", look.size div 2)
+  if look.paper: c.add " border-2 border-black"
+  else: c.add " bg-zinc-900 active:bg-zinc-700"
+  result = el("div", move c, el("span", "shrink-0", SvgNode(text: label)))
+  c = "flex-1 min-w-0 truncate text-right "
+  c.add look.grey
+  result.children.add el("span", move c, SvgNode(text: summary)).role("muted")
+  result.children.add look.icon(ChevronPath, look.size)
+  result = result.role("button").on("on-click", HAction + action)
 
 proc brightnessRow(look: Look, pct: int): SvgNode =
   ## "Brightness" and its percent over a pill to drag (as tall as the buttons,
@@ -1359,11 +1439,39 @@ proc bluetoothCard(self: SceneSettingsScene, look: Look, bluetooth: JsonNode, as
     line.children.add look.pressButton("Pair a keyboard or mouse", ABtPair)
     result.children.add line
 
-proc frameList(self: SceneSettingsScene, look: Look, info: JsonNode, autoScale: string, width,
+proc bluetoothLine(bluetooth: JsonNode): string =
+  ## How the keyboards and mice stand, for the list: off, or how many are
+  ## connected of those paired.
+  if not bluetooth{"on"}.getBool():
+    return "Off"
+  var paired, connected = 0
+  for device in arrayOf(bluetooth{"devices"}).elems:
+    inc paired
+    if device{"connected"}.getBool():
+      inc connected
+  if paired == 0: "On" elif connected == 0: "Not connected" else: $connected & " connected"
+
+proc counted(n: int, noun: string): string =
+  ## "1 update", "2 updates".
+  result = $n & noun
+  if n != 1:
+    result.add 's'
+
+proc awakeLabel(seconds: int): string =
+  ## A time awake after a tap as its choice says it, else in seconds.
+  result = $seconds
+  for (value, label) in AwakeAfterInput:
+    if value == result:
+      return label
+  result.add " seconds"
+
+proc frameList(self: SceneSettingsScene, look: Look, info, fields: JsonNode, autoScale: string, width,
     height: int): SvgNode =
-  ## The frame page: how it is doing (a card of label and text rows), its
-  ## buttons, what can be changed (the same rows as a scene's fields); or,
-  ## while a control plane is being connected, that.
+  ## The frame page: its sections in a list, a row each that says how that
+  ## stands and opens its page, under the buttons that act on the frame; or a
+  ## section's page: what it says (a card of label and text rows), what it does
+  ## (its buttons) and what can be changed there (`fields`, the same rows as a
+  ## scene's); or, while a control plane is being connected, that.
   let
     actions = arrayOf(info{"actions"}).elems
     link = info{"link"}
@@ -1371,7 +1479,6 @@ proc frameList(self: SceneSettingsScene, look: Look, info: JsonNode, autoScale: 
     # Whether the panel shows colors (utils/asset_colors): an accent for the code.
     # The link's own field (the cloud's address, saved with Save), and what
     # the host would not take of it.
-    let fields = self.frameFields(info, "")
     var address: SvgNode
     # Not while it waits for its first answer: that is a moment, too short
     # to type in.
@@ -1395,66 +1502,144 @@ proc frameList(self: SceneSettingsScene, look: Look, info: JsonNode, autoScale: 
     row.children.add look.pressButton("Cancel", ACancelUnlink)
     result.children.add row
     return
+  let
+    section = self.section()
+    asking = self.state{"confirm"}.getInt(-1)
+    wifi = info{"wifi"}
+    battery = info{"battery", "percent"}
+    about = info{"about"}
+    version = info.str("version")
+    update = info{"updateState"}.getInt(-1)
+    # Who manages it: nobody, where the host offers a plane to link to (each
+    # button opening the same page: linkPage).
+    cloud = actions.offers("linkCloud")
+    backend = actions.offers("adopt")
+    managedBy = if cloud or backend: "Nobody" else: info.str("managedBy")
+    charge = if not battery.isNil and battery.kind == JInt: $battery.getInt() & "%" else: ""
+    release = if update == UpdateAvailable: info.str("updateVersion") & " available"
+      elif update >= 0: UpdateWords[update] else: ""
+  # The store scenes with a newer version, where the control plane says:
+  # read where they are shown.
+  var scenes: tuple[listed, movable: int, busy: bool] = (-1, 0, false)
+  if section < 0 or section == SUpdates:
+    scenes = sceneUpdates(self.uiId)
+  # How it stands, at the top of every page: what the last Save could not
+  # do, a restart on its way, and what the section says.
   let card = el("div", cardClass(look))
-  let wifi = info{"wifi"}
-  if not wifi.isNil and wifi.kind == JObject:
+  card.line(look, "Not saved", info.str("note"))
+  if self.state{"restarting"}.getBool():
+    card.line(look, "Rotation", "Restarting to turn the screen")
+  c = "flex flex-wrap"
+  c.px("gap", look.gap div 2)
+  let buttons = el("div", move c)
+  if section < 0:
+    # What acts on the frame, at the top of the list.
+    buttons.children.add look.pressButton("Render again", ARender)
+    if actions.offers("restart"):
+      buttons.children.add look.pressButton("Restart FrameOS", ARestart, asking)
+    buttons.children.add look.pressButton("Reboot", AReboot, asking)
+  elif section == SWifi and not wifi.isNil and wifi.kind == JObject:
     card.line(look, "Wi-Fi", wifiLine(wifi))
     if wifi.str("state") == "connected":
       let rssi = wifi{"rssi"}
       if not rssi.isNil and rssi.kind == JInt:
         card.line(look, "Signal", $rssi.getInt() & " dBm")
       card.line(look, "Address", wifi.str("ip"))
-  let battery = info{"battery", "percent"}
-  if not battery.isNil and battery.kind == JInt:
-    card.line(look, "Battery", $battery.getInt() & "%")
-  card.line(look, "Not saved", info.str("note"))
-  if self.state{"restarting"}.getBool():
-    card.line(look, "Rotation", "Restarting to turn the screen")
-  # Who manages it: nobody, where the host offers a plane to link to (the
-  # buttons below, each opening the same page: linkPage).
+  elif section == SPower:
+    card.line(look, "Battery", charge)
+  elif section == SUpdates:
+    card.line(look, "Version", version)
+    card.line(look, "Update", release)
+    if update == UpdateAvailable:
+      buttons.children.add look.pressButton("Install update", AInstallUpdate, asking)
+    elif update >= 0 and update != UpdateChecking and update != UpdateInstalling:
+      buttons.children.add look.pressButton("Check for updates", ACheckUpdate)
+    card.line(look, "Scenes", if scenes.busy: UpdatingWord elif scenes.listed > 0: counted(scenes.listed, " update")
+      elif scenes.listed == 0: UpdateWords[2] else: "")
+    if scenes.movable > 0 and not scenes.busy:
+      buttons.children.add look.pressButton("Update scenes", AUpdateScenes, asking)
+  elif section == SPlane:
+    card.line(look, "Managed by", managedBy)
+    if cloud or backend:
+      card.note(look, PlaneWords)
+    if cloud: buttons.children.add look.pressButton("Link to cloud", ALinkCloud)
+    if backend: buttons.children.add look.pressButton("Link to backend", AAdopt)
+    if actions.offers("unlink"): buttons.children.add look.pressButton("Unlink", AUnlink)
+  elif section == SAbout:
+    # What the frame is: looked up, not changed.
+    card.line(look, "Version", version)
+    if not about.isNil and about.kind == JObject:
+      self.aboutLines(card, look, about)
+  if card.children.len > 0:
+    result.children.add card.role("card")
+  if buttons.children.len > 0:
+    result.children.add buttons
+  if section < 0:
+    # The sections, each where the host has what it holds, saying how it
+    # stands: closer to each other than to the buttons, one list.
+    c = "flex flex-col"
+    c.px("gap", look.gap div 3)
+    let rows = el("div", move c)
+    result.children.add rows
+    for i in 0 ..< Sections.len:
+      var
+        s = ""
+        shown = true
+      case i
+      of SWifi:
+        shown = not wifi.isNil and wifi.kind == JObject
+        if shown: s = wifiLine(wifi)
+      of SBluetooth:
+        let bluetooth = info{"bluetooth"}
+        shown = not bluetooth.isNil and bluetooth.kind == JObject
+        if shown: s = bluetoothLine(bluetooth)
+      of SDisplay:
+        s = if info{"autoRotate"}.getBool(): "Auto-rotate" else: $info{"rotate"}.getInt() & "\xc2\xb0"
+        s.add " \xc2\xb7 "
+        let scale = info{"renderScale"}.getFloat()
+        if scale > 0:
+          s.add scaleLabel(scaleText(scale))
+        else:
+          s.add "Automatic ("
+          s.add scaleLabel(autoScale)
+          s.add ')'
+      of SLayout:
+        s = self.layoutName()
+        shown = s.len > 0
+      of SSounds:
+        s = info.str("clickSounds")
+        shown = s.len > 0
+        for (value, label) in ClickSounds:
+          if value == s:
+            s = label
+      of SPower:
+        let awake = info{"awakeAfterInputSeconds"}
+        s = if charge.len > 0: charge elif awake.isNil: "" else: awakeLabel(awake.getInt(300))
+        shown = s.len > 0
+      of SClock:
+        s = info.str("clock")
+        shown = s.len > 0
+      of SUpdates:
+        shown = update >= 0 or scenes.listed >= 0
+        s = if update == UpdateAvailable: release
+          elif scenes.busy: UpdatingWord
+          elif scenes.listed > 0: counted(scenes.listed, " scene update")
+          elif update > 0: release
+          elif update < 0: UpdateWords[2]
+          else: version
+      of SPlane:
+        s = managedBy
+        shown = s.len > 0 or actions.offers("unlink")
+      of SKeys:
+        # Where the host keeps keys typed on the frame (frame_service_keys.nim).
+        shown = not serviceKeysSave.isNil
+      else:
+        s = version
+        shown = s.len > 0 or not about.isNil and about.kind == JObject
+      if shown:
+        rows.children.add look.menuRow(Sections[i], s, ASection + i)
+    return
   let
-    cloud = actions.offers("linkCloud")
-    backend = actions.offers("adopt")
-  card.line(look, "Managed by", if cloud or backend: "Nobody" else: info.str("managedBy"))
-  card.line(look, "Version", info.str("version"))
-  let update = info{"updateState"}.getInt(-1)
-  if update == UpdateAvailable:
-    card.line(look, "Update", info.str("updateVersion") & " available")
-  elif update >= 0:
-    card.line(look, "Update", UpdateWords[update])
-  # The store scenes with a newer version, where the control plane says.
-  let scenes = sceneUpdates(self.uiId)
-  if scenes.busy:
-    card.line(look, "Scenes", "Updating\xe2\x80\xa6")
-  elif scenes.listed == 0:
-    card.line(look, "Scenes", UpdateWords[2])
-  elif scenes.listed > 0:
-    card.line(look, "Scenes", $scenes.listed & (if scenes.listed == 1: " update" else: " updates"))
-  result.children.add card.role("card")
-  let asking = self.state{"confirm"}.getInt(-1)
-  # What the frame can do, right under how it is doing: the fields below can
-  # run longer than the panel.
-  c = "flex flex-wrap"
-  c.px("gap", look.gap div 2)
-  let buttons = el("div", move c)
-  buttons.children.add look.pressButton("Render again", ARender)
-  if update == UpdateAvailable:
-    buttons.children.add look.pressButton("Install update", AInstallUpdate, asking)
-  elif update >= 0 and update != UpdateChecking and update != UpdateInstalling:
-    buttons.children.add look.pressButton("Check for updates", ACheckUpdate)
-  if scenes.movable > 0 and not scenes.busy:
-    buttons.children.add look.pressButton("Update scenes", AUpdateScenes, asking)
-  if actions.offers("restart"):
-    buttons.children.add look.pressButton("Restart FrameOS", ARestart, asking)
-  buttons.children.add look.pressButton("Reboot", AReboot, asking)
-  if cloud: buttons.children.add look.pressButton("Link to cloud", ALinkCloud)
-  if backend: buttons.children.add look.pressButton("Link to backend", AAdopt)
-  if actions.offers("unlink"): buttons.children.add look.pressButton("Unlink", AUnlink)
-  # Where the host keeps keys typed on the frame (frame_service_keys.nim).
-  if not serviceKeysSave.isNil: buttons.children.add look.pressButton("Service keys", AKeys)
-  result.children.add buttons
-  let
-    fields = self.frameFields(info, autoScale)
     edits = self.objectAt("frameValues")
     typing = edits{"typing"}.getBool()
   for i in 0 ..< fields.elems.len:
@@ -1474,16 +1659,12 @@ proc frameList(self: SceneSettingsScene, look: Look, info: JsonNode, autoScale: 
       result.note(look, note)
   # The keyboards and mice, under their switch while it is on.
   let bluetooth = info{"bluetooth"}
-  if bluetooth{"on"}.getBool() and not bluetooth{"devices"}.isNil:
+  if section == SBluetooth and bluetooth{"on"}.getBool() and not bluetooth{"devices"}.isNil:
     result.children.add self.bluetoothCard(look, bluetooth, asking)
   # The glass's brightness, where the host can set it: live, no Save.
   let bright = info{"brightness"}
-  if not bright.isNil and bright.kind == JInt:
+  if section == SDisplay and not bright.isNil and bright.kind == JInt:
     result.children.add look.brightnessRow(bright.getInt())
-  # What the frame is, last: looked up, not changed.
-  let about = info{"about"}
-  if not about.isNil and about.kind == JObject:
-    result.children.add self.aboutCard(look, about)
 
 proc box(c: var string, x, y, w, h: int) =
   c.add "absolute"
@@ -1493,14 +1674,15 @@ proc box(c: var string, x, y, w, h: int) =
   c.px("h", h)
 
 proc roundTree(self: SceneSettingsScene, look: Look, root: SvgNode, width, height: int, title: string,
-    keyboardTop: int, gear: bool, body: SvgNode, cancel = "Cancel", saveLit = true) =
+    keyboardTop: int, gear: bool, body: SvgNode, cancel = "Cancel", saveLit = true, save = true) =
   ## A round panel's: the scene's name in the top arc, Cancel and Save
   ## under it, and `body` (the fields, or the frame page's rows) in a list as
   ## wide as the circle is where the list ends, everything `RoundInset` in
   ## from the rim. With the keyboard up (on the circle's lower half,
   ## ui/keyboard.nim) the name makes way for the buttons and the list ends
   ## above the keys. With `gear` the gear that opens the frame page sits
-  ## between Cancel and Save.
+  ## between Cancel and Save; without `save`, a page with nothing to save,
+  ## Cancel is alone.
   let
     cx = width div 2
     cy = height div 2
@@ -1528,7 +1710,8 @@ proc roundTree(self: SceneSettingsScene, look: Look, root: SvgNode, width, heigh
   buttons.children.add look.button(cancel, HCancel, false)
   if gear:
     buttons.children.add look.gear(false, named = false)
-  buttons.children.add look.button("Save", HSave, saveLit)
+  if save:
+    buttons.children.add look.button("Save", HSave, saveLit)
   root.children.add buttons
   y += rowH + look.gap div 2
   # As far below the centre as it starts above it, or to the keyboard.
@@ -1560,16 +1743,29 @@ proc tree*(self: SceneSettingsScene, width, height: int, paper: bool, title: str
   # every pixel, so a key repaints only what it changed.
   if not paper: c.add " bg-zinc-950 text-white"
   result = el("div", move c).role("page")
+  let
+    frame = not info.isNil and self.onFrame()
+    fields = if frame: self.frameFields(info, autoScale) else: nil
+    section = self.section()
+    # Connecting a control plane, asking to unlink, a section: its own title.
+    pageTitle = if frame and not info{"link"}.isNil: "Connect"
+      elif frame and self.state{"unlinking"}.getBool(): "Unlink"
+      elif frame and section >= 0 and section < Sections.len: Sections[section]
+      elif frame: "Frame settings"
+      else: title
+    # Save on a page with something to save: the scene's form, a sub-page, and
+    # on the frame page a section with fields. Lit while there is something to
+    # save: after a Save it goes quiet, which is how the page says it took it.
+    edits = if frame: self.state{"frameValues"} else: self.form(){"edited"}
+    saveLit = not edits.isNil and edits.len > 0
   if round:
-    if not info.isNil and self.onFrame():
-      # The frame page (Wi-Fi, rotation, scale, restart), as the form is:
-      # its name in the top arc, Back and Save under it, its rows in the
-      # list as wide as the circle, which ends above the keyboard while it
-      # is up. Save is lit while there is something to save.
-      let edits = self.state{"frameValues"}
-      self.roundTree(look, result, width, height, "Frame settings", min(keyboardTop, height),
-        gear = false, self.frameList(look, info, autoScale, width, height),
-        cancel = "Back", saveLit = not edits.isNil and edits.len > 0)
+    if frame:
+      # The frame page as the form is: its title in the top arc, Back and
+      # Save (on a section with fields) under it, its rows in the list as wide
+      # as the circle, which ends above the keyboard while it is up.
+      self.roundTree(look, result, width, height, pageTitle, min(keyboardTop, height),
+        gear = false, self.frameList(look, info, fields, autoScale, width, height),
+        cancel = "Back", saveLit = saveLit, save = fields.elems.len > 0)
     else:
       self.roundTree(look, result, width, height, title, min(keyboardTop, height),
         gear = not info.isNil and not self.panelWindow(), self.pageList(look, 2, look.gap div 2))
@@ -1581,14 +1777,9 @@ proc tree*(self: SceneSettingsScene, width, height: int, paper: bool, title: str
   c.add(if paper: " border-b-2 border-black" else: " border-b border-zinc-800")
   let
     header = el("div", move c)
-    frame = not info.isNil and self.onFrame()
-    # Connecting a control plane: its own title and nothing to save.
-    connecting = frame and not info{"link"}.isNil
     subPage = self.onSubPage()
   header.children.add look.button(if frame or subPage: "Back" else: "Cancel", HCancel, false)
-  header.children.add el("span", "grow truncate text-center font-bold",
-    SvgNode(text: if connecting: "Connect" elif frame and self.state{"unlinking"}.getBool(): "Unlink"
-      elif frame: "Frame settings" else: title))
+  header.children.add el("span", "grow truncate text-center font-bold", SvgNode(text: pageTitle))
   # The scene's code (on the layout's page the layout's), where the frame
   # holds the code editor (not the editor's own: it is open on it already),
   # and none on the frame's own pages.
@@ -1601,12 +1792,10 @@ proc tree*(self: SceneSettingsScene, width, height: int, paper: bool, title: str
     # title and the name (36 with the code button beside them).
     header.children.add look.gear(frame or subPage,
       named = not frame and not subPage and width >= look.size * (if code: 36 else: 31))
-  # Lit while there is something to save: after a Save it goes quiet, which
-  # is how the frame page says it took it.
-  let edits = if frame: self.state{"frameValues"} else: self.form(){"edited"}
-  header.children.add look.button("Save", HSave, not edits.isNil and edits.len > 0)
+  if not frame or fields.elems.len > 0:
+    header.children.add look.button("Save", HSave, saveLit)
   result.children.add header.role("bar")
-  let body = if frame: self.frameList(look, info, autoScale, width, height)
+  let body = if frame: self.frameList(look, info, fields, autoScale, width, height)
     else: self.pageList(look, look.pad, look.pad)
   result.children.add el("div", "flex-1 overflow-y-auto", body)
 
@@ -1645,18 +1834,10 @@ proc drawForm*(self: SceneSettingsScene, image: Image) =
     leave()
 
 proc back(self: SceneSettingsScene) =
-  ## One step back: from a sub-page to the frame page, from the frame page to
-  ## the scene's form, from the form to the scene.
-  if self.onSubPage():
-    self.showPage(true)
+  ## One step back (stepBack), drawn again unless it went to the scene.
+  if not self.stepBack(frameInfo()):
     self.touch()
     sendEvent(evRender, newJObject(), eoScene)
-  elif self.onFrame() and not self.openedOnFrame():
-    self.showPage(false)
-    self.touch()
-    sendEvent(evRender, newJObject(), eoScene)
-  else:
-    leave()
 
 # ------------------------------------------------------------ the scene
 
@@ -1694,10 +1875,12 @@ proc settingsOwnRun(self: FrameScene, context: ExecutionContext) {.nimcall.} =
         self.state.put(key, value)
     # It opens on the scene's form; with no scene showing there is nothing
     # on that one, and the frame page is what the status screen sent you here
-    # for.
-    if (self.state{"page"}.isNil or not payload{"state", "noLayout"}.isNil) and
+    # for. Safe mode (no layout around it, docs/scene-layouts.md "Safe mode")
+    # is for a layout that left the frame unusable: it opens on Layout.
+    let safe = not payload{"state", "noLayout"}.isNil
+    if (self.state{"page"}.isNil or safe) and
         (self.opener().len == 0 or self.openedOnFrame()) and not frameInfo().isNil:
-      self.showPage(true)
+      self.showPage(true, if safe and self.layoutName().len > 0: SLayout else: -1)
   of "open":
     self.touch()
     wentBack = false

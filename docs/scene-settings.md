@@ -102,16 +102,30 @@ for a thumb. The gear is on every page of the panel: the scene's, the frame's
 and a layout's (lit on the last two, where it goes back to the scene's form).
 The code button is on the scene's page, where it opens the scene's code, and
 on a layout's, where it opens the layout's; the frame page and its Service
-keys are the frame's and have none. Back, the gear again, a key with
-the role `back` and the frame's `back` (once any keyboard is away) go back to
-the scene's form with its edits kept; the swipe that opened the panel closes
-it from either page. `sceneSettings {page: "frame"}` (the tray of the Windows 98
-layout) opens straight on the frame page, and there Back goes to the scene. The page
-has a refresh button on the Wi-Fi network's line and a Layout select with a gear for
-that layout's fields (`docs/scene-layouts.md` "On the frame"). Without
-it the panel opens on the scene's form, off Wi-Fi or on a
-scene without fields too, and on the frame page only when no scene is showing
-(an ESP32 with nothing installed opens it from its status screen).
+keys are the frame's and have none. The gear again goes back to the scene's
+form with its edits kept, from anywhere on the frame page; the swipe that
+opened the panel closes it from any page. `sceneSettings {page: "frame"}` (the
+tray of the Windows 98 layout) opens straight on the frame page, and there Back
+from its list goes to the scene. Without it the panel opens on the scene's
+form, off Wi-Fi or on a scene without fields too, and on the frame page only
+when no scene is showing (an ESP32 with nothing installed opens it from its
+status screen).
+
+**A list of sections.** The frame page is a list, as a phone's settings are:
+the buttons that act on the frame, then a row for each section the host has,
+its name, how it stands now (cut short where it does not fit) and a chevron.
+A row opens its section's page under the section's name; Back, a key with the
+role `back` and the frame's `back` (once any keyboard is away) go one step:
+from a section to the list, from the list to the scene's form. Leaving a
+section lets go of what was edited there and not saved, and a section opens at
+its top with nothing typed. Save is in the header only on a page with
+something to change (the sections with fields, the scene's form, the
+sub-pages), and a section stays up after its Save, so a join, a scan or a new
+scale shows where it was asked for. It was one page holding everything until
+2026-11-29, which had grown longer than a small panel can show. Safe mode
+(`docs/scene-layouts.md` "Safe mode") opens straight on Layout, as a layout is
+what it is for. The host hears `open` when the frame page comes up and `close`
+when it goes, whichever section shows: a section changes nothing for it.
 
 The page is built in the scene (`frameos/src/system/sceneSettings/scene.nim`)
 from facts the host hands over, so every host shows the same words. Three
@@ -139,32 +153,45 @@ restart, update or re-join the frame through the screen.
 | ESP32 | `main/fos_frame_settings.c`, through `embedded_runtime.nim` | the station's (`fos_wifi.c`); 64 names by name, case ignored | NVS; the scale live, a rotation restarts | is a reboot: the page shows Reboot alone |
 | Linux | `frameos/frame_settings_linux.nim`, installed by `frameos.nim` | the portal's code (NetworkManager or wpa_supplicant), on a thread of its own; a frame on its hotspot lets it go for the join and raises it again on a failure | `persistFrameApiUpdate`, then a reload or a restart, as a cloud push | Restart FrameOS |
 
-What the page holds, top to bottom:
+What the list holds, top to bottom:
 
-- **A card**: Wi-Fi (connected to what, can't find it, wrong password?,
-  connecting, the setup hotspot), signal, address, the battery on a frame
-  that has one, what the last Save could not do, who manages the frame
-  ("Nobody" where a plane can be connected: below, "Connecting the
-  frame"), the version.
-- **The buttons**, right under the card, above the fields (which can run
-  longer than the panel): **Render again**, **Check for updates** / **Install
-  update** (below), **Update scenes** (below), **Restart FrameOS** (where the
-  host lists it), **Reboot**, **Link to cloud** and **Link to backend**
-  where a plane can be connected (below, "Connecting the frame"), and
-  **Service keys** where the host keeps keys typed on the frame (below,
-  "Service keys"). Restart,
-  Reboot, Install and Update scenes ask for a second tap ("Tap again",
-  red); anything else in between asks again. Render, Restart and Reboot send
-  the contract's device commands from the origin `panel`
-  (`docs/events-contract.json`), so every host runs the restart and reboot it
-  runs for a schedule.
+- **A card**, only when there is something to say: what the last Save could
+  not do (the host's `note`) and a restart on its way after a new rotation.
+  Every section has the same lines at its top.
+- **The buttons**, above the rows (which can run longer than the panel):
+  **Render again**, **Restart FrameOS** (where the host lists it) and
+  **Reboot**. Restart, Reboot, and on their sections Install update, Update
+  scenes and Unlink ask for a second tap ("Tap again", red); anything else in
+  between asks again. Render, Restart and Reboot send the contract's device
+  commands from the origin `panel` (`docs/events-contract.json`), so every
+  host runs the restart and reboot it runs for a schedule.
+- **The rows**, each only where the host hands over what its section holds
+  (`frameList` in the scene; `test_scene.nim` "the_frame_page_lists_its_sections"):
+
+| Row | What it says | Its page |
+|---|---|---|
+| Wi-Fi | how the frame is doing on it: connected to what, can't find it, wrong password?, connecting, the setup hotspot | a card (Wi-Fi, signal, address), **Wi-Fi network** and **Password** |
+| Bluetooth | Off, On, or how many keyboards and mice are connected (an ESP32 S3 with Bluetooth) | **Bluetooth keyboards and mice**, and while it is on the **Bluetooth** card (below) |
+| Display | the rotation (or Auto-rotate) and the scale | **Rotation**, **Auto-rotate**, **Scale**, **Brightness** |
+| Layout | the layout the frame shows its scenes in (a frame with layouts on it) | the **Layout** select, with a gear for that layout's fields (`docs/scene-layouts.md` "On the frame") |
+| Sounds | Silent or Normal | **Tap and click sounds** |
+| Power | the battery, else how long a tap keeps it awake | the battery, **Stay awake after a press or tap** |
+| Date and time | the clock (an ESP32) | **Date and time** |
+| Updates | a release waiting, scene updates, else up to date | Version, Update, Scenes; **Check for updates** / **Install update**, **Update scenes** |
+| Managed by | the plane that manages it, or Nobody where one can be linked | the same, and **Link to cloud** / **Link to backend** ("Connecting the frame"), or **Unlink** ("Unlinking") |
+| Service keys | | the keys typed on the frame (below, "Service keys"), where the host keeps them |
+| About | the version | the version and what the frame is (below, "About") |
+
+What the sections hold:
+
 - **Wi-Fi network**: a select box of the networks in range, the saved one first
   when it is not among them, and "Other network…" for a hidden one (an input
-  to type its name). "Scan for networks" sits right under it; a scan runs when
-  the page opens off Wi-Fi (an ESP32) or on a scan older than 30 s (Linux).
+  to type its name), with a refresh button on its line that scans again; a
+  scan runs when the frame page opens off Wi-Fi (an ESP32) or on a scan older
+  than 30 s (Linux).
 - **Password**: the saved one never shown; what is typed shows with the eye
   on its line (any secret field has it), and hides again with a second tap or
-  when the page is opened again. On an ESP32 an empty one keeps the saved
+  when the section is opened again. On an ESP32 an empty one keeps the saved
   password for the same network and means an open network for another; a
   Linux runtime holds no password (NetworkManager or the supplicant does), so
   there an empty one is an open network.
@@ -212,8 +239,8 @@ What the page holds, top to bottom:
   where it has one. A frame that reaches the internet goes back to network time
   at its next sync, which the page says. One field and no `strftime`, which
   alone brings 12 KB of libc into the image.
-- **Bluetooth keyboards and mice** (an ESP32 S3, `main/fos_bt.c`): a switch
-  that takes effect on Save, no restart (`fos_bt_set_enabled`: the stack is
+- **Bluetooth keyboards and mice** (an ESP32 S3, `main/fos_bt.c`), the
+  Bluetooth section's: a switch that takes effect on Save, no restart (`fos_bt_set_enabled`: the stack is
   started, or stopped and its heap given back; when memory is too short to
   start it now, the note says it starts at the next restart). While it is on, a
   **Bluetooth** card lists every bonded device by the name it serves (GAP
@@ -234,8 +261,8 @@ What the page holds, top to bottom:
   updates** (`fos_ota_check_start`: the same manifest and signature checks as
   an install, nothing downloaded). **Install update** asks for a second tap and
   takes the same path as the plane's own update (`fos_ota_request_for_control_plane`).
-  A frame with no plane shows neither.
-- **Scenes** and **Update scenes** (a frame with a control plane): how many
+  A frame with no plane shows neither. On Updates, with the version.
+- **Scenes** and **Update scenes** (a frame with a control plane, on Updates): how many
   store scenes on the frame have a newer version, and a button that updates
   every one the frame may take in one push. Both are the scene store's
   (`docs/scene-store.md` "What has updates"): the page reads the store host's
@@ -244,16 +271,16 @@ What the page holds, top to bottom:
   and the words stay on the page. It asks for a second tap, as Install update
   does. One only the owner may take is counted and left to the owner. A
   frame with no plane, or whose plane does not list updates, shows neither.
-- **About**, last: what the frame is (below).
 
-Save is lit only while there is something to save, on either page, and goes
-quiet once it is pressed: that is how the page says it took it. On the frame
-page it hands the host what was edited, and the host applies what differs
-from what it has; the page stays up, and a join, a drop or a scan result draws
+Save is lit only while there is something to save, on any page, and goes
+quiet once it is pressed: that is how the page says it took it. On a section
+of the frame page it hands the host what was edited there, and the host
+applies what differs from what it has; the section stays up, and a join, a
+drop or a scan result draws
 it again (the ESP32 while `fos_scenes_settings_shown`, a Linux frame between
 `open` and `close`). A rotation restarts the frame on an ESP32 (and the
-runtime on a Pi): after that Save the page's card says "Restarting to turn the
-screen" (`restarting` in its state), and the ESP32 waits for that redraw to
+runtime on a Pi): after that Save the card at the top of Display and of the
+list says "Restarting to turn the screen" (`restarting` in its state), and the ESP32 waits for that redraw to
 finish before it restarts, up to 30 s, so the frame never goes blank without a
 word (it looked like a crash on a reTerminal Sticky, 2026-11-22). A new scale is
 drawn at once, this page included (the ESP32 hands it to the runtime every
@@ -288,8 +315,9 @@ was off can still be fixed at the frame, the device has the last word:
 
 ### About
 
-The last card on the page says what the frame is, for somebody at the frame
-who wants to know (or is asked) what it runs on. It is read, never set. The
+The About section says what the frame is, for somebody at the frame who
+wants to know (or is asked) what it runs on; its row on the list says the
+version. It is read, never set. The
 host hands the facts over as `about` in `frameSettingsRead`, numbers as they
 are: bytes as bytes, `[total, free]` for what fills, seconds for the uptime.
 The page has every word and every unit (`AboutRows`, `addAbout` and
@@ -316,7 +344,7 @@ out.
 | `build` | Build | the first 8 hex digits of the ELF's SHA-256 (as `usb_api status` has it whole) | |
 
 The browser preview says `chip: "wasm"` ("WebAssembly") alone. The version is
-the first card's. Each value sits beside its name where the two fit, and
+the card's first row (and Updates' too). Each value sits beside its name where the two fit, and
 under it where they do not (`flex-wrap`), wrapped rather than cut: on the
 2.01" watch (240x296) and inside a round panel's circle every word stays on
 the glass (`test_scene.nim` "the_about_card"). A JS app with `frame` reads
@@ -326,8 +354,8 @@ the same facts (`frameos.frame("read")`, `docs/terminal.md`).
 
 A frame that no control plane holds (no cloud link of any kind, no backend
 with its key, no claim token queued) and that has a panel to show a code on
-says **Managed by: Nobody** on its card, and its buttons end with **Link
-to cloud** and **Link to backend**. The host decides what is offered (`actions`:
+says **Managed by: Nobody** on the list, and that section's page offers **Link
+to cloud** and **Link to backend**, under a line that says what they are for. The host decides what is offered (`actions`:
 `linkCloud`, `adopt`); the words are the page's. Either button then shows the
 same page:
 
@@ -357,7 +385,7 @@ The host hands the page one fact for it, `link`: `{to: "cloud" | "backend",
 code, where, qr}`, and for the cloud `server` and, once stopped, `failed`
 (the word above) and `detail`. Starting either ends the other; **Cancel**
 (`cancelLink`) ends either, never a link made and never a local network
-access code, and so does **Back**, which goes back to the frame page.
+access code, and so does **Back**, which goes back to Managed by.
 
 **A code lives only while its page is up, and never long.** Leaving the
 frame page any way (Back, the scene's settings, another scene, a window beside
@@ -451,11 +479,11 @@ all it shows, and that is exactly what is not kept.
 ### Unlinking
 
 A frame a plane holds (the card's **Managed by** names it) has **Unlink**
-where the link buttons were (the host's action `unlink`). It asks first, on a
+on Managed by where the link buttons were (the host's action `unlink`). It asks first, on a
 page of its own: "Unlink from FrameOS Cloud?" (or the backend), what the frame
 keeps (its scenes, its Wi-Fi) and what stops (scenes, settings and commands
 from it), with **Unlink** and **Cancel**; and **Unlink** asks again ("Tap
-again") before it acts. Back and Cancel go back to the frame page.
+again") before it acts. Back and Cancel go back to Managed by.
 
 - **The cloud:** the plane hears it first where it can be reached (`POST
   /api/backends/unlink` with the frame's own token: its frame there says
@@ -475,8 +503,8 @@ refused: no scene takes a frame out of its owner's hands.
 
 ### Service keys
 
-**Service keys** on the frame page opens a page of its own (Back goes to the
-frame page, Save keeps what was edited and goes back there): the frame's
+**Service keys**, a row on the frame page's list, opens a page of its own (Back
+goes to the list, Save keeps what was edited and goes back there): the frame's
 service keys, the API keys and addresses the apps read with
 `frameos.getSetting`, one field each for every key a control plane may send
 (`CloudServiceSettingsFields` in `apps.nim`; `test_scene.nim` holds the page
@@ -652,10 +680,11 @@ ends (as far below the centre as it starts above it). With the keyboard up
 it sits on the circle's lower half (`docs/jsx-ui.md`), the name makes way
 for the buttons, and the list ends above the keys. `test_scene.nim` checks
 every hit region and every pixel drawn, the keyboard down and up. The frame
-page there is laid out the same way: "Frame settings" in the top arc, Back
-and Save under it, its rows in the list as wide as the circle (which ends
-above the keyboard while it is up): a round touch board joins Wi-Fi on it
-like any other touch board. Either list's scroll bar is an arc along the rim
+page there is laid out the same way: "Frame settings" (or the section's name)
+in the top arc, Back under it and Save beside it on a section with something
+to change, its rows in the list as wide as the circle (which ends above the
+keyboard while it is up): a round touch board joins Wi-Fi on it like any other
+touch board. Either list's scroll bar is an arc along the rim
 (docs/jsx-ui.md "Scrolling and clipping").
 
 ## The scene

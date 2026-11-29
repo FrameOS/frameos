@@ -97,7 +97,7 @@ take it off are drawn inside it. Ten pulls down from the top edge of a touch
 screen, each within five seconds of the last (`gestures.safeModePulls` and
 `safeModeGapMs` in the events contract) and with no swipe in from another edge
 between them, open the frame's settings page with no
-layout around it (`sceneSettings {page: "safe"}`). Safe mode changes nothing by
+layout around it (`sceneSettings {page: "safe"}`), on its Layout section. Safe mode changes nothing by
 itself: the layout is only left out of that panel, so Cancel, Back or the idle
 timeout go back to the scene as it was, and anything set there is what Save saves.
 The dispatcher counts the pulls before any event map, so a bad map cannot hide
@@ -132,7 +132,8 @@ built-in scene shows and handed back with the scene (an ESP32 and the browser
 preview, `single_scene_host`; a Pi's runner parks it at every switch), or made
 afresh when that scene wore none.
 
-**On the frame.** Frame settings has a Layout select, with a gear for that
+**On the frame.** Frame settings' Layout section has a Layout select (its row
+on the list names the layout held), with a gear for that
 layout's fields. It lists the layouts by category, a heading over each: a
 layout's `settings.category` ("Multi app layouts", "Single app layouts", the
 store's two layout shelves, their former titles going under them, or a name of the owner's own), else the shelf for
@@ -266,8 +267,10 @@ of its own, all of them running, one with the focus. The samples `Windows 98`
 says none, filling the desktop where that does not fit, on bare desktop where
 there is room (below), and where they were when their scene opens again; moved
 and sized with the mouse, snapped to a half or the
-whole desktop at its edges, a taskbar of what is open, a Start menu and desktop
-icons, Alt+Tab and Alt+F4, full screen with F11, a gear button at the left of a
+whole desktop at its edges, a taskbar of what is open, a Start menu (from a
+keyboard too: the Windows key alone, Ctrl+Escape, Cmd+Space or Alt+F1, then the
+arrows and Enter) and desktop icons, Alt+Tab and Alt+F4, full screen with F11, a
+gear button at the left of a
 scene's title bar for its settings, Start's Control Panel) and `Tiling`
 (tiles that keep their places in an arrangement the top bar steps through: the
 first large on the left and the others in a column, the first on top and the
@@ -442,7 +445,8 @@ to F9. Everywhere else (an editor's preview) they draw the one
 scene, as before.
 **Icons.** The four with icons on the desktop (`Windows 98`, `BeOS`, `Classic
 Mac`, `OS/2 Warp`) take them as the desktops of their day did. A press on bare
-desktop that moves draws a dotted rectangle and picks every icon it touches
+desktop that moves draws a dotted rectangle (over the icons, under the windows,
+which stay holes while it is drawn) and picks every icon it touches
 (Ctrl or Shift keeps those picked before), and a click there picks none; a click
 on an icon picks it alone (Ctrl or Shift: one more, or one less), a double click
 opens it, and a drag of a picked icon moves every icon picked, each let go into
@@ -460,10 +464,14 @@ all the layouts' JavaScript, no runtime or firmware for it: `arranged`,
 `spotsOf`, `pickedOf`, `banded`, `dropped`, `iconColumns`, `iconPointer` and
 `Band` are the same text in the four, each desktop saying only where its cells
 are (`test_windowed_desktops.nim` checks they match). The handlers are on the
-desktop and on each icon, so a press is captured by what it landed on; a move
-with nothing held returns `false`, so a mouse passing over the desktop draws
-nothing, and a maximized window's border takes its press, so no rectangle
-starts there.
+desktop and on each icon, so a press is captured by what it landed on; a press
+lost without its release (a `pointerCancel`, which the holder hears as its
+`onPointerUp`, docs/jsx-ui.md "Events") ends the rectangle and leaves dragged
+icons where they were; a move with nothing held returns `false`, so a mouse
+passing over the desktop draws nothing, unless a rectangle or a drag is still
+going (its release never came: a runtime before 2026.11.17 hands nobody a lost
+press), which it ends; and a maximized window's border takes its press, so no
+rectangle starts there.
 
 `Teletext` and `E-reader` are not desktops, but they read `app.frame.scenes`
 where a host has it: Teletext numbers each page by the scene's place in the list

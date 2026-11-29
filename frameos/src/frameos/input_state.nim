@@ -137,6 +137,12 @@ type
       ## A press there is a key: never an edge swipe, and a tap however the
       ## finger rolled, as long as it lifts on the keyboard.
     round: bool                      ## only the inscribed circle shows and takes touches (panel_shape.nim)
+    cursorScale*: proc (): float
+      ## How many scene pixels one count of a relative mouse moves: the
+      ## showing scene's render scale, from event_loop.nim. A UI laid out at
+      ## half the panel and stretched (scale 2) is crossed as fast as an
+      ## unscaled one, so the cursor moves twice as far. nil: 1.
+    cursorCarryX, cursorCarryY: float ## what a fractional scale left of a move, so slow moves still add up
     # A relative mouse (its drawn cursor, the wheel) and a keyboard: Linux and
     # the preview have them, and an ESP32 has them over Bluetooth
     # (embedded/esp32/main/fos_bt.c).
@@ -643,10 +649,24 @@ proc pointerMoved(state: var InputState, id: int, pointerType: string, x, y: int
     moved.payload["points"] = points
   output.add(moved)
 
+proc scaledCursorMove(state: var InputState, dx, dy: int): (int, int) =
+  ## A relative move in scene pixels: the counts times the render scale, what
+  ## a fraction of a pixel left carried to the next move.
+  var scale = if state.cursorScale.isNil: 1.0 else: state.cursorScale()
+  if scale <= 0.0 or scale.classify in {fcNan, fcInf}:
+    scale = 1.0
+  let fx = dx.float * scale + state.cursorCarryX
+  let fy = dy.float * scale + state.cursorCarryY
+  result = (int(fx), int(fy))
+  state.cursorCarryX = fx - result[0].float
+  state.cursorCarryY = fy - result[1].float
+
 proc cursorMovedBy(state: var InputState, dx, dy: int, origin: EventOrigin, now: MonoTime,
                    output: var seq[InputDelivery]) =
-  ## A relative mouse: the host owns the position. One count is one scene pixel.
-  state.moveCursorTo(state.cursorX + dx, state.cursorY + dy, now)
+  ## A relative mouse: the host owns the position. One count is one scene
+  ## pixel times the render scale (`cursorScale`).
+  let (mx, my) = state.scaledCursorMove(dx, dy)
+  state.moveCursorTo(state.cursorX + mx, state.cursorY + my, now)
   if not state.cursorShown:
     state.cursorShown = true
   state.cursorDirty = true

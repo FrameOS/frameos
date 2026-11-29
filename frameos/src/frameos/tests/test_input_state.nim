@@ -104,6 +104,28 @@ block test_a_relative_mouse_moves_the_hosts_cursor_in_scene_pixels:
   state.tick(at(2 + CursorHideMs), output)
   doAssert not state.cursorVisible and state.takeCursorDirty()
 
+
+block test_a_relative_mouse_moves_further_on_a_scaled_scene:
+  # A render scale of 2 lays the UI out at half the panel and stretches it:
+  # the cursor crosses it as fast as an unscaled one, two scene pixels a count.
+  var state = initInputState(config(800, 480))
+  var scale = 2.0
+  state.cursorScale = proc (): float = scale
+  var output: seq[InputDelivery]
+  state.applyDriverInput(rel(10, -4), eoDriver, at(0), output)
+  doAssert state.cursorX == 420 and state.cursorY == 232, $(state.cursorX, state.cursorY)
+  # A fractional scale carries what is left of a pixel: three counts at 1.5
+  # one at a time are the same 4.5 pixels as one move of three.
+  scale = 1.5
+  for i in 0 ..< 3:
+    state.applyDriverInput(rel(1, -1), eoDriver, at(1 + i), output)
+  doAssert state.cursorX == 424 and state.cursorY == 228, $(state.cursorX, state.cursorY)
+  state.applyDriverInput(rel(1, -1), eoDriver, at(5), output)
+  doAssert state.cursorX == 426 and state.cursorY == 226, $(state.cursorX, state.cursorY)
+  # No scale (or a nonsense one) is one pixel a count.
+  scale = 0.0
+  state.applyDriverInput(rel(3, 3), eoDriver, at(6), output)
+  doAssert state.cursorX == 429 and state.cursorY == 229, $(state.cursorX, state.cursorY)
 block test_a_mouse_picked_up_after_a_touch_continues_from_the_finger:
   var state = initInputState(config(800, 480))
   var output: seq[InputDelivery]

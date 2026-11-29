@@ -1,6 +1,6 @@
 {
   "framePort": 8787,
-  "frameHost": "localhost",
+  "frameHost": "frame.example.com",
   "serverHost": "localhost",
   "serverPort": 8989,
   "serverApiKey": "test-api-key",

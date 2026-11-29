@@ -335,8 +335,12 @@ it forward), and the box around it when that one is at its end.
 **The cursor.** A relative mouse reports motion only, so the dispatcher owns
 its position — in scene pixels, so it moves along the picture's axes on a
 rotated frame — clamps it to the picture, and emits `pointerMove` for pointer
-0. It starts at the centre and follows every pointer (a mouse picked up after
-a touch continues from where the finger was). On a Linux frame with a screen
+0. One count of the mouse is as many scene pixels as the showing scene's
+render scale (`InputState.cursorScale`, docs/jsx-ui.md "Scale"): a UI laid
+out at half the panel and stretched is crossed as fast as an unscaled one, a
+fraction of a pixel carried to the next move. It starts at the centre and
+follows every pointer (a mouse picked up after a touch continues from where
+the finger was). On a Linux frame with a screen
 that shows a write the moment it is made (the framebuffer family: HDMI, DPI,
 the HyperPixels; `cursorPanelDevice`) the runner draws it as a classic
 desktop's software cursor: a pixel-art arrow (`frameos/cursor_sprite.nim`,
