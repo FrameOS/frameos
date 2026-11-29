@@ -306,9 +306,14 @@
   and the scene list's gear (docs/buttons.md; the generated maps). Both
   built-in scenes go through `isBuiltInScene`; a third goes the same way.
 - A gear left of Save opens the **frame page** (doc section "The frame page"):
-  Wi-Fi, rotation, scale, Render again / Restart FrameOS / Reboot (under the
-  card), an About card last (what the frame is: the host's `about` facts as
-  numbers, every word and unit the scene's; doc section "About"), and on a frame no plane holds Link to cloud / Link to backend beside them:
+  a list, Render again / Restart FrameOS / Reboot over a row per section, each
+  saying how it stands and opening a page of its own (Wi-Fi, Display, Layout,
+  Sounds, Power, Date and time, Updates, Managed by, Service keys, About: the
+  state's `section`, `Sections` in the scene; Back is one step, a section's
+  Save stays on it, and a new section is a row and a case in `frameFields` /
+  `frameList`, never more on one page), About saying what the frame is (the
+  host's `about` facts as numbers, every word and unit the scene's; doc
+  section "About"), and on a frame no plane holds Managed by's Link to cloud / Link to backend:
   one page for FrameOS Cloud (the device flow) or a backend (scope `adopt`,
   exchanged at the frame's `POST /api/adopt`), each its code, a QR code and
   Cancel, the cloud's also its server and a Cloud address to change, and a

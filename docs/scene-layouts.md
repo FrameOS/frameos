@@ -97,7 +97,7 @@ take it off are drawn inside it. Ten pulls down from the top edge of a touch
 screen, each within five seconds of the last (`gestures.safeModePulls` and
 `safeModeGapMs` in the events contract) and with no swipe in from another edge
 between them, open the frame's settings page with no
-layout around it (`sceneSettings {page: "safe"}`). Safe mode changes nothing by
+layout around it (`sceneSettings {page: "safe"}`), on its Layout section. Safe mode changes nothing by
 itself: the layout is only left out of that panel, so Cancel, Back or the idle
 timeout go back to the scene as it was, and anything set there is what Save saves.
 The dispatcher counts the pulls before any event map, so a bad map cannot hide
@@ -132,7 +132,8 @@ built-in scene shows and handed back with the scene (an ESP32 and the browser
 preview, `single_scene_host`; a Pi's runner parks it at every switch), or made
 afresh when that scene wore none.
 
-**On the frame.** Frame settings has a Layout select, with a gear for that
+**On the frame.** Frame settings' Layout section has a Layout select (its row
+on the list names the layout held), with a gear for that
 layout's fields. It lists the layouts by category, a heading over each: a
 layout's `settings.category` ("Multi app layouts", "Single app layouts", the
 store's two layout shelves, their former titles going under them, or a name of the owner's own), else the shelf for

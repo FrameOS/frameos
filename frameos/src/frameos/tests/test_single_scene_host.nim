@@ -965,8 +965,8 @@ block the_frame_page_keeps_the_frame_layout_when_the_focus_moves:
     discard w.renderScene(ExecutionContext(scene: w.scene, event: "render",
       payload: %*{}, image: newImage(400, 240), hasImage: true, loopIndex: 0, loopKey: "."))
   proc layoutGear(): bool =
-    ## The gear beside Layout (the frame page's handler 20004), in what the
-    ## page's last render laid out.
+    ## The gear beside Layout (the frame page's handler 20004, on its Layout
+    ## section), in what the page's last render laid out.
     for r in uiTarget(SceneSettingsId, 1, create = false).regions:
       if r.handlers[ueClick] == 20004 + 1:
         return true
@@ -981,6 +981,10 @@ block the_frame_page_keeps_the_frame_layout_when_the_focus_moves:
   doAssert page.state{"page"}.getStr() == "frame"
   doAssert not page.wornLayout.isNil and page.wornLayout.id.string == "tests/deskTwo"
   doAssert page.heldLayout(layoutListing()) == "tests/deskTwo"
+  # Its Layout section, as its row on the list opens it (the section's own
+  # tests tap it: sceneSettings/tests/test_scene.nim).
+  page.state["section"] = %2
+  render()
   doAssert layoutGear(), "the layout's gear beside its select"
   # The focus to the Welcome: the page stays open in its window, drawn there.
   doAssert w.send(eoHttpAdmin, "setCurrentScene", %*{"sceneId": welcome.string})
