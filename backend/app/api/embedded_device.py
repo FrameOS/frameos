@@ -2026,7 +2026,9 @@ async def api_embedded_device_ota_manifest(
     authorization: str = Header(None),
 ):
     """The latest release's OTA manifest, relayed (docs/cloud-frames.md
-    "Signed OTA"): ``{platform, version, size, minisig, downloadUrl}``.
+    "Signed OTA"): ``{platform, version, size, minisig, downloadUrl}`` — or
+    a required stop's, when one lies between the release the board last
+    booted and the latest (docs/upgrade-stops.md).
 
     Also carries a ``sha256`` identifier for firmware from before the signed
     release OTA (per-frame backend builds): that updater compares it against
@@ -2037,7 +2039,9 @@ async def api_embedded_device_ota_manifest(
     frame = _embedded_frame_from_bearer(db, id, authorization)
     platform = _embedded_ota_platform(frame, platform)
     manifest = await latest_release_ota_manifest(
-        platform, f"/api/frames/{frame.id}/embedded/ota/download?platform={platform}"
+        platform,
+        f"/api/frames/{frame.id}/embedded/ota/download?platform={platform}",
+        current_version=frame_runtime_version(frame),
     )
     legacy_id = hashlib.sha256(f"{manifest['version']}:{platform}".encode("utf-8")).hexdigest()
     return Response(
@@ -2052,10 +2056,11 @@ async def api_embedded_device_ota_manifest(
 async def api_embedded_device_ota_download(
     id: int,
     platform: str | None = Query(None),
+    version: str | None = Query(None),
     db: Session = Depends(get_db),
     authorization: str = Header(None),
     range: str | None = Header(None),
 ):
     frame = _embedded_frame_from_bearer(db, id, authorization)
     platform = _embedded_ota_platform(frame, platform)
-    return await stream_latest_release_ota_image(platform, range_header=range)
+    return await stream_latest_release_ota_image(platform, range_header=range, version=version)

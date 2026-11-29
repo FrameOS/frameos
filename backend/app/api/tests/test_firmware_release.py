@@ -369,6 +369,7 @@ async def test_dev_override_survives_github_outage(async_client, tmp_path, monke
             },
         ],
         "release": "",
+        "upgrade_stops": [],
     }
     assert response.status_code == 200
     assert response.content == b"\xe9local-dev-image"
@@ -459,7 +460,7 @@ async def test_ota_manifest_shape():
         "version": "1.2.3",
         "size": 48,
         "minisig": MINISIG,
-        "downloadUrl": "/download/here",
+        "downloadUrl": "/download/here?version=1.2.3",
     }
 
 
@@ -623,3 +624,121 @@ async def test_firmware_signature_error_tokens(async_client, tmp_path, monkeypat
         local_dev = await async_client.get("/api/frames/firmware?platform=esp32-s3-generic&signature=1")
     assert local_dev.status_code == 409
     assert local_dev.json()["detail"] == "unsigned_release"
+
+
+# Required upgrade stops (docs/upgrade-stops.md): an ESP32 below a stop is
+# offered the stop, never the latest; the latest release's upgrade-stops.json
+# adds stops this backend was not built with.
+
+STOPS_DOCUMENT = {
+    "stops": [
+        {"version": "1.2.1", "components": ["esp32"], "reason": "Moves the state partition."},
+        {"version": "1.2.2", "components": ["linux"], "reason": "Not the firmware's."},
+    ]
+}
+
+
+def _release(version: str, *, stops_asset: bool = False) -> dict:
+    download = f"https://github.com/FrameOS/frameos/releases/download/v{version}/"
+    assets = [
+        {"name": f"frameos-{version}-esp32-s3-generic-app.bin", "size": 48,
+         "browser_download_url": f"{download}frameos-{version}-esp32-s3-generic-app.bin"},
+        {"name": f"frameos-{version}-esp32-s3-generic-app.bin.minisig", "size": 120,
+         "browser_download_url": f"{download}frameos-{version}-esp32-s3-generic-app.bin.minisig"},
+    ]
+    if stops_asset:
+        assets.append({"name": "upgrade-stops.json", "size": 200,
+                       "browser_download_url": f"{download}upgrade-stops.json"})
+    return {"tag_name": f"v{version}", "assets": assets}
+
+
+def patch_stops(document=STOPS_DOCUMENT):
+    return patch(
+        "app.api.firmware_release._fetch_upgrade_stops_asset",
+        new_callable=AsyncMock,
+        return_value=document,
+    )
+
+
+def patch_tagged(*releases):
+    by_version = {release["tag_name"][1:]: release for release in releases}
+
+    async def fetch(version):
+        return by_version.get(version)
+
+    return patch("app.api.firmware_release._fetch_release_by_version", side_effect=fetch)
+
+
+@pytest.mark.asyncio
+async def test_ota_manifest_offers_the_stop_before_the_latest():
+    with patch_release(release=_release("1.2.3", stops_asset=True)), patch_stops(), patch_tagged(
+        _release("1.2.1")
+    ), patch_minisig():
+        below = await firmware_release_module.latest_release_ota_manifest("esp32-s3-generic", "/d?platform=p", "1.1.9")
+        on_stop = await firmware_release_module.latest_release_ota_manifest("esp32-s3-generic", "/d?platform=p", "1.2.1")
+        unknown = await firmware_release_module.latest_release_ota_manifest("esp32-s3-generic", "/d?platform=p", None)
+
+    assert below["version"] == "1.2.1"
+    assert below["downloadUrl"] == "/d?platform=p&version=1.2.1"
+    # On the stop (or past it) the rest of the way is clear; a version this
+    # backend does not know is not steered.
+    assert on_stop["version"] == "1.2.3"
+    assert unknown["version"] == "1.2.3"
+
+
+@pytest.mark.asyncio
+async def test_ota_manifest_waits_when_the_stops_cannot_be_read():
+    with patch_release(release=_release("1.2.3", stops_asset=True)), patch_stops(document=None), patch_minisig():
+        with pytest.raises(HTTPException) as exc:
+            await firmware_release_module.latest_release_ota_manifest("esp32-s3-generic", "/d", "1.1.9")
+    assert (exc.value.status_code, exc.value.detail) == (502, "release_lookup_failed")
+
+
+@pytest.mark.asyncio
+async def test_ota_manifest_without_a_stops_asset_uses_the_built_in_table():
+    with patch_release(release=_release("1.2.3")), patch_minisig(), patch(
+        "app.api.firmware_release.compiled_upgrade_stops",
+        return_value=firmware_release_module.parse_upgrade_stops(STOPS_DOCUMENT),
+    ), patch_tagged(_release("1.2.1")):
+        manifest = await firmware_release_module.latest_release_ota_manifest("esp32-s3-generic", "/d", "1.1.9")
+    assert manifest["version"] == "1.2.1"
+
+
+@pytest.mark.asyncio
+async def test_ota_download_streams_the_version_the_manifest_named():
+    streamed = AsyncMock(return_value="streamed")
+    with patch_release(release=_release("1.2.3")), patch_tagged(_release("1.2.1")), patch(
+        "app.api.firmware_release._stream_release_asset", streamed
+    ):
+        assert await firmware_release_module.stream_latest_release_ota_image("esp32-s3-generic", version="1.2.1") == "streamed"
+        assert streamed.await_args.args[0]["name"] == "frameos-1.2.1-esp32-s3-generic-app.bin"
+        assert streamed.await_args.args[1] == "v1.2.1"
+        await firmware_release_module.stream_latest_release_ota_image("esp32-s3-generic")
+        assert streamed.await_args.args[1] == "v1.2.3"
+        with pytest.raises(HTTPException) as exc:
+            await firmware_release_module.stream_latest_release_ota_image("esp32-s3-generic", version="../etc")
+        assert exc.value.detail == "invalid_version"
+
+
+@pytest.mark.asyncio
+async def test_release_for_version_refuses_what_is_not_that_stable_release():
+    prerelease = {**_release("1.2.1"), "prerelease": True}
+    with patch_release(release=_release("1.2.3")), patch_tagged(prerelease):
+        assert await firmware_release_module.release_for_version("1.2.1") is None
+    firmware_release_module.clear_release_cache()
+    with patch_release(release=_release("1.2.3")), patch(
+        "app.api.firmware_release._fetch_release_by_version", new_callable=AsyncMock, return_value=_release("1.2.3")
+    ):
+        assert await firmware_release_module.release_for_version("1.2.1") is None
+        assert await firmware_release_module.release_for_version("1.2.3") is not None
+
+
+@pytest.mark.asyncio
+async def test_firmware_listing_carries_the_upgrade_stops(async_client):
+    with patch_release(release=_release("1.2.3", stops_asset=True)), patch_stops():
+        listing = await async_client.get("/api/frames/firmware")
+    assert listing.status_code == 200
+    assert listing.json()["upgrade_stops"] == [
+        {"version": "1.2.1", "components": ["esp32"], "reason": "Moves the state partition."},
+        {"version": "1.2.2", "components": ["linux"], "reason": "Not the firmware's."},
+    ]
