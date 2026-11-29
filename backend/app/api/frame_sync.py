@@ -2328,8 +2328,10 @@ async def adopt_standalone_frame(
             "server_send_logs": True,
         }
         if device_access_key_missing and frame.frame_access_key:
-            # A fresh card is `private` with no web access key at all (nothing
-            # on the device mints one), so its /image answers 401 to everyone
+            # A fresh card on a runtime up to 2026.11.16 is `private` with no
+            # web access key at all (a newer one mints its own at first start,
+            # frameos/src/frameos/frame_access_key.nim, and is taken over
+            # above), so its /image answers 401 to everyone
             # but the admin session — including the backend's GET /image?k=
             # with the key new_frame minted, which the device never saw
             # (2026-09-08 bench: "Unable to fetch image", no snapshots). Hand
