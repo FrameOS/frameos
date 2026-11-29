@@ -110,6 +110,9 @@ export function EmbeddedUsbFirmwareUpdate({
         // when the board's partition table cannot be read.
         fallbackPlatform: () => releaseFirmwarePlatformForFrame(frame),
         scenes: offerScenes && alsoPushScenes ? scenes : null,
+        // The release the board last reported: the cloud's row, a backend's
+        // deploy baseline. Unknown, and no required stop is checked.
+        currentVersion: frame.frameos_version ?? frame.last_successful_deploy?.frameos_version ?? null,
       }
     )
     if (outcome.status === 'cancelled' || outcome.status === 'failed') {

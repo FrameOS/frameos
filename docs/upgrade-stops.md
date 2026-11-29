@@ -73,6 +73,7 @@ itself. A version that is not a release number (a developer's build,
 | A backend's full deploy to a Linux frame | the backend: always its own release | its own |
 | An ESP32's OTA, from a backend | `GET /api/frames/{id}/embedded/ota/manifest`, `app/api/firmware_release.py` `ota_release_for_device` | its own, merged with the latest release's `upgrade-stops.json` |
 | An ESP32's OTA, from the cloud | `GET /api/frames/{id}/firmware/manifest`, `src/lib/firmware-release.ts` `otaReleaseForDevice` | its own (the cloud deploys from main, so it already holds every stop a release declares) |
+| An ESP32 updated over USB keeping its settings (the workspace's USB card) | the plane's latest release; the update refuses past a stop (`usbUpdateUpgradeStopProblem`) | the plane's listing (`upgrade_stops`) |
 | A self-hosted backend's image | the person running it; the backend checks its database at start | its own |
 
 Every release publishes the whole table as its `upgrade-stops.json` asset
@@ -127,6 +128,16 @@ baseline's `frameos_version`) and the backend's, the plan carries
 `full_deploy.upgrade_stop` (`{version, reason, message}`), the drawer
 suggests updating the frame first, and `_execute_full` refuses before it
 touches the frame. The frame's own update stops at the right release.
+
+### An ESP32 over USB
+
+"Update over USB" keeps the board's partitions (its settings, its `/state`),
+so it would skip a stop as surely as an OTA. It writes the plane's latest
+image only, so with an `esp32` stop between the release the plane last heard
+from the board and the latest, it refuses before anything is written and
+says to update over Wi-Fi (which installs the stop) or to flash the board
+fresh (which erases what the stop migrates). The standalone flasher at
+flash.frameos.net does not know the board's release and does not check.
 
 ### The backend's database
 

@@ -727,7 +727,9 @@
   `frameOSUpgradePath`), both planes' ESP32 OTA manifests (`firmware_release.py`
   `ota_release_for_device`, `firmware-release.ts` `otaReleaseForDevice`; the
   `downloadUrl` names the version), a backend's full deploy to a Linux frame
-  (refuses past a stop: `linux_deploy_upgrade_stop`), the backend's own
+  (refuses past a stop: `linux_deploy_upgrade_stop`), a USB update that
+  keeps an ESP32's settings (refuses: `usbUpdateUpgradeStopProblem`), the
+  backend's own
   database at `alembic upgrade` (`migrations/env.py`,
   `backend_version_history.py`: `version_history`, refuses to migrate past a
   `backend` stop). One update installs one step. What picks a release newer

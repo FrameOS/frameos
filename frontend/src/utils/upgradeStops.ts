@@ -189,12 +189,37 @@ export function upgradeStopNotice(
 /** The same sentence for a Linux frame's own update status
  * (frameos/upgrade.nim: `current_version`, `newest_version` when a stop
  * comes first, and the `upgrade_stops` still ahead). */
-export function upgradeStopNoticeForDeviceStatus(
-  status: { current_version?: unknown; newest_version?: unknown; upgrade_stops?: unknown } | null | undefined
-): string | null {
-  const ahead = Array.isArray(status?.upgrade_stops) ? status.upgrade_stops : []
+export function upgradeStopNoticeForDeviceStatus(status: object | null | undefined): string | null {
+  const fields = (status ?? {}) as { current_version?: unknown; newest_version?: unknown; upgrade_stops?: unknown }
+  const ahead = Array.isArray(fields.upgrade_stops) ? fields.upgrade_stops : []
   const stops = ahead
     .filter((stop): stop is Record<string, unknown> => Boolean(stop) && typeof stop === 'object')
     .map((stop) => ({ ...stop, components: ['linux'] }))
-  return upgradeStopNotice(status?.current_version, status?.newest_version, 'linux', parseUpgradeStops({ stops }))
+  return upgradeStopNotice(fields.current_version, fields.newest_version, 'linux', parseUpgradeStops({ stops }))
+}
+
+/** Why a USB update that keeps the board's partitions may not write the
+ * listed release yet, or null: a required `esp32` stop lies between the
+ * release the board runs and it (docs/upgrade-stops.md). A fresh flash wipes
+ * what the stop migrates, so it is never held back. */
+export function usbUpdateUpgradeStopProblem(
+  currentVersion: string | null | undefined,
+  listing: { release?: unknown; upgrade_stops?: unknown }
+): string | null {
+  const stop = upgradeStopsBetween(
+    currentVersion,
+    listing.release,
+    'esp32',
+    parseUpgradeStops({ stops: listing.upgrade_stops })
+  )[0]
+  if (!stop) {
+    return null
+  }
+  const target = normalizeStopVersion(listing.release)
+  const why = stop.reason.trim() ? ` ${stop.reason.trim()}` : ''
+  return (
+    `This board runs FrameOS ${normalizeStopVersion(currentVersion)}. FrameOS ${stop.version} has to run on it ` +
+    `before ${target} can.${why} Update it over Wi-Fi, which installs ${stop.version} first, or flash it fresh, ` +
+    'which erases its settings.'
+  )
 }
