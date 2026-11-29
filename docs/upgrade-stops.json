@@ -1,0 +1,15 @@
+{
+  "$comment": [
+    "Required upgrade stops: releases nothing may be upgraded past without having run them first.",
+    "Prose: docs/upgrade-stops.md. Conformance corpus: docs/upgrade-stops-fixtures.json.",
+    "After editing, run: python3 frameos/tools/generate_upgrade_stops.py",
+    "A stop is declared in the release that does the migration (or any later one) and is never removed.",
+    "Each stop names the components that must stop there; nothing else is held back by it."
+  ],
+  "components": {
+    "backend": "A self-hosted backend's database: the Docker image and the Home Assistant add-on. Checked when the backend migrates its database at start.",
+    "linux": "The FrameOS runtime on a Linux frame (Raspberry Pi OS, Buildroot, any other distro). Read by the frame's own update and by a backend's deploy.",
+    "esp32": "An ESP32 frame's firmware. Read by both planes when they answer the board's OTA manifest request."
+  },
+  "stops": []
+}
