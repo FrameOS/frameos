@@ -35,6 +35,7 @@ import ./js_runtime/runtime as jsRuntime
 import system/sceneSwitcher/scene as sceneSwitcher
 import system/sceneSettings/scene as sceneSettings
 from ./events import isSceneSettings
+from ./screen_lock import drawScreenLock
 when defined(memProbe): import ./utils/memory
 
 export event_loop
@@ -914,6 +915,8 @@ proc renderScene*(host: SingleSceneHost, context: ExecutionContext): Image =
   discard host.events.drain()
   host.trimWindows()
   host.followDesktop()
+  if host.events.locked:
+    drawScreenLock(result, host.events.frameConfig, host.events.lockKeys)
   # The scene is done with its JS apps until the next render. On a
   # deep-sleeping ESP32 that is a fresh boot away, and the next decode wants
   # the memory: they go. An ESP32 that stays awake keeps them while there is

@@ -46,6 +46,10 @@ uint64_t fos_buttons_wake_mask(void);
 bool fos_buttons_pending(void);
 /* The board has keys configured (the input hold is for it too). */
 bool fos_buttons_present(void);
+
+/* Whether the screen is locked (docs/buttons.md "The screen lock"), set by
+ * the runtime after each render: no voice chat starts while it is. */
+extern bool fos_screen_locked;
 /* A key is down or a short press is inside its double-press window: the
  * dispatcher still has a `press`, `doublePress` or `longPress` to deliver.
  * The render task waits in short slices while this holds, and a deep sleep

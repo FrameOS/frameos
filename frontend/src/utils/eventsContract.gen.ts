@@ -64,6 +64,7 @@ export type ContractEventName =
   | 'reboot'
   | 'uploadScenes'
   | 'voiceChat'
+  | 'screenLock'
 
 export interface ContractEventSpec {
   class: EventClass
@@ -1129,6 +1130,28 @@ export const contractEventSpecs: Record<ContractEventName, ContractEventSpec> = 
       "wasm": false
     },
     "since": "2026.10.20"
+  },
+  "screenLock": {
+    "class": "scene-command",
+    "listen": false,
+    "dispatch": true,
+    "origins": [
+      "scene",
+      "schedule",
+      "http:write",
+      "http:admin",
+      "system",
+      "eventMap"
+    ],
+    "renderAfter": "always",
+    "coalesce": "none",
+    "log": "full",
+    "hosts": {
+      "linux": true,
+      "esp32": true,
+      "wasm": true
+    },
+    "since": "2026.11.17"
   }
 }
 
@@ -1315,6 +1338,8 @@ interface FrameOSEventPayloads {
   back: Record<string, never>;
   /** Go forward, the other way from \`back\`: the next photo or page (the scene switcher moves its highlight a screenful on). It never switches the scene. The frame's event map binds it to a swipe in from the right edge on a touch screen. */
   forward: Record<string, never>;
+  /** Lock the screen when it is unlocked, and unlock it when it is locked. While locked, what a person does at the frame (its keys, its glass, its motion) reaches nothing but the rule that sends this again, and the picture is greyed by half with the keys that unlock it marked at the edge beside them. \`keys\`: where those keys sit on the panel unrotated, each \`[x, y]\` a share of its width and height (0 the left or top), turned with the frame as a touch is. The reTerminal Sticky's map binds it to AI and DOWN held together (docs/buttons.md "The screen lock"). */
+  screenLock: { keys?: any };
 }
 `
 

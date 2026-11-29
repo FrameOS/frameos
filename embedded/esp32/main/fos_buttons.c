@@ -100,6 +100,10 @@ static bool s_enabled[FOS_GPIO_BUTTONS_MAX];
  * clicks nothing and carries `claimed`. */
 static bool s_voice_key[FOS_GPIO_BUTTONS_MAX];
 static fos_voice_hold_t s_hold[FOS_GPIO_BUTTONS_MAX];
+/* The screen lock (docs/buttons.md "The screen lock"), as the runtime last
+ * rendered it (embedded_runtime.nim): a voice key held on a locked screen is
+ * declined like any other refused start. */
+bool fos_screen_locked;
 /* The map the voice keys were last read from: 1 KB, in PSRAM where there is
  * some (fos_cold_calloc). Without it the keys are read every time. */
 static char *s_bound_map = NULL;
@@ -169,7 +173,7 @@ static void voice_keys_sample(const fos_config_t *config, int64_t now)
         for (size_t j = 0; j < s_button_count && !others; j++) others = j != i && s_timing[j].down;
         switch (fos_voice_hold_sample(&s_hold[i], s_timing[i].down, others, now)) {
         case FOS_VOICE_HOLD_START:
-            if (!fos_voice_begin()) fos_buzzer_reject_down();
+            if (fos_screen_locked || !fos_voice_begin()) fos_buzzer_reject_down();
             break;
         case FOS_VOICE_HOLD_END:
             fos_voice_end();

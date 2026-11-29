@@ -425,6 +425,12 @@ it lifts on the keyboard (a finger at the very edge of the glass wanders
 further than `tapSlopPx` as it lands and lifts). The host says where the
 keyboard is (`EventHost.keyboardAt`, from `ui/events.nim`).
 
+**The screen lock.** `screenLock` locks the frame, and unlocks it: while
+locked, a key, a touch, a swipe or a motion at the frame (origin `driver` or
+`system`) reaches nothing but the frame-map rule that makes `screenLock`
+again, and the host greys every picture with the unlocking keys marked
+(docs/buttons.md "The screen lock").
+
 **Display power.** `turnOn` and `turnOff` ask the host to switch the panel,
 and `toggleScreen` switches it to what it is not; the dispatcher keeps which
 (`displayOn`), and the scene hears the `turnOn` or `turnOff` it became. A

@@ -3258,6 +3258,180 @@
     ]
    },
    {
+    "name": "two keys held together lock the screen, and only they unlock it",
+    "why": "`screenLock` (docs/buttons.md \"The screen lock\") flips the frame's lock and draws again: a locked frame's host greys every picture. While locked, a key, a touch or a swipe at the frame (origin driver or system) reaches nothing, the scene and the frame's map alike (the other pair held opens no scene list), except the rule that makes `screenLock`: here AI and DOWN held together, the Sticky's. Sent from outside (the API) an event acts as ever. Unlocked, a key reaches the scene again.",
+    "scenes": [
+     {
+      "id": "fixtures/dispatcher/lockKeys",
+      "name": "lockKeys",
+      "settings": {
+       "execution": "interpreted",
+       "refreshInterval": 300
+      },
+      "nodes": [
+       {
+        "id": "e1",
+        "type": "event",
+        "data": {
+         "keyword": "button"
+        }
+       },
+       {
+        "id": "a1",
+        "type": "app",
+        "data": {
+         "keyword": "logic/setAsState",
+         "config": {
+          "stateKey": "heardButton",
+          "valueJson": true
+         }
+        }
+       }
+      ],
+      "edges": [
+       {
+        "id": "x1",
+        "source": "e1",
+        "sourceHandle": "next",
+        "target": "a1",
+        "targetHandle": "prev"
+       }
+      ],
+      "fields": []
+     }
+    ],
+    "frameEventMap": [
+     {
+      "event": "button",
+      "match": {
+       "label": "AI+DOWN",
+       "action": "longPress"
+      },
+      "emit": "screenLock",
+      "as": {
+       "keys": [
+        [
+         0.25,
+         0
+        ],
+        [
+         0.65,
+         0
+        ]
+       ]
+      }
+     },
+     {
+      "event": "button",
+      "match": {
+       "role": "back",
+       "action": "longPress"
+      },
+      "emit": "sceneSwitcher",
+      "as": {}
+     }
+    ],
+    "scene": "fixtures/dispatcher/lockKeys",
+    "steps": [
+     {
+      "send": [
+       {
+        "origin": "system",
+        "event": "button",
+        "payload": {
+         "label": "AI+DOWN",
+         "action": "longPress",
+         "role": "back"
+        }
+       }
+      ],
+      "trace": [
+       "mapped frame button -> screenLock",
+       "render"
+      ],
+      "handled": 2
+     },
+     {
+      "send": [
+       {
+        "origin": "driver",
+        "event": "button",
+        "payload": {
+         "label": "UP",
+         "action": "press"
+        }
+       },
+       {
+        "origin": "system",
+        "event": "button",
+        "payload": {
+         "label": "DOWN+UP",
+         "action": "longPress",
+         "role": "back"
+        }
+       }
+      ],
+      "trace": [],
+      "current": "fixtures/dispatcher/lockKeys",
+      "state": {
+       "heardButton": null
+      }
+     },
+     {
+      "send": [
+       {
+        "origin": "http:write",
+        "event": "button",
+        "payload": {
+         "label": "UP",
+         "action": "press"
+        }
+       }
+      ],
+      "trace": [
+       "run lockKeys button",
+       "render"
+      ],
+      "state": {
+       "heardButton": true
+      }
+     },
+     {
+      "send": [
+       {
+        "origin": "system",
+        "event": "button",
+        "payload": {
+         "label": "AI+DOWN",
+         "action": "longPress",
+         "role": "back"
+        }
+       }
+      ],
+      "trace": [
+       "mapped frame button -> screenLock",
+       "render"
+      ],
+      "handled": 2
+     },
+     {
+      "send": [
+       {
+        "origin": "driver",
+        "event": "button",
+        "payload": {
+         "label": "UP",
+         "action": "press"
+        }
+       }
+      ],
+      "trace": [
+       "run lockKeys button"
+      ]
+     }
+    ]
+   },
+   {
     "name": "a scene that re-dispatches its own event is handed back after a burst",
     "why": "One drain delivers at most its budget and leaves the rest queued, so the host's render loop (or its one task) gets a turn. Nothing is dropped.",
     "scenes": [

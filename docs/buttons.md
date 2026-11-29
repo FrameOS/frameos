@@ -88,7 +88,7 @@ configured with: they are read as `primary`.
 | reTerminal E1001 / E1002 | REFRESH (voice) | RIGHT / LEFT (see below) | both arrows together | both arrows held | — |
 | reTerminal E1003 | REFRESH (voice) | RIGHT / LEFT (see below) | both arrows, or a swipe | held, or a swipe | — |
 | reTerminal E1004 | REFRESH (Home) | LEFT / RIGHT | both arrows together | REFRESH held, both arrows held | — |
-| reTerminal Sticky | AI (voice) | UP / DOWN | two keys, or a swipe | two keys held, or a swipe | — |
+| reTerminal Sticky | AI (voice) | UP / DOWN | two keys, or a swipe | two keys held, or a swipe (AI and DOWN held: the screen lock) | — |
 | CrowPanel 5.79" / 4.2" e-paper | OK (Home) | PREV / NEXT | EXIT | HOME; EXIT held | — |
 | PhotoPainter | KEY1 (voice) | BOOT is Next | KEY1 and BOOT together | held together | — |
 | XIAO ePaper EE02–EE05 | KEY2 (Home) | KEY1 / KEY3 | two keys together | held together | — |
@@ -115,6 +115,37 @@ panel unrotated, seen from the front.
 
 The XIAO ePaper boards' key order and the PhotoPainter's (which key is easier
 to reach) have not been checked on the hardware yet.
+
+## The screen lock
+
+A frame carried about (the Sticky in a pocket, on a fridge within reach of
+children) can be locked, so nothing pressed or touched does anything. On the
+reTerminal Sticky AI and DOWN, its first and third keys, held together lock
+it, and held together again unlock it. Every other pair held is still Home.
+
+- Two keys a board marks `lock` in `EMBEDDED_BOARD_KEYS` (each with where it
+  sits on the panel unrotated, `[x, y]` as shares of its width and height)
+  make one rule of the preset's map, ahead of the rules that make every pair
+  Back: the pair held (`label` "AI+DOWN", in byte order, as `input_state.nim`
+  names a pair) emits `screenLock` with the keys' places as `keys`. Any rule
+  may emit it (the contract's `screenLock`; Settings > Button actions offers
+  "Screen lock" on any key), without `keys` too.
+- `screenLock` flips `locked` in the dispatcher (`event_loop.nim`). While
+  locked, every key, touch, swipe and motion at the frame (origin driver or
+  system) goes nowhere unless the frame's map makes it `screenLock`; what is
+  sent over the API acts as ever. On an ESP32 a press shows nothing either
+  (the press map is empty) and the voice key held is declined with the dull
+  pair (`fos_screen_locked`, `fos_buttons.c`).
+- Every render while locked is greyed by half, with a white tab at the edge
+  beside each key in `keys`, turned with the frame as a touch is
+  (`screen_lock.nim`, one SVG through the one rasterizer, drawn by
+  `single_scene_host.nim` and the Pi's `runner.nim`). What the canvas holds is
+  then no scene's: the next pass draws everything, so a kept canvas is never
+  greyed twice.
+- The lock lives in RAM: a restart unlocks. A board rendered on its plane
+  (`render_mode: remote`) does not keep it between pulls.
+- The Sticky's layout says it on its home screen ("Two keys · Action+Down:
+  lock"), read off the frame's map.
 
 ## Where it lives
 

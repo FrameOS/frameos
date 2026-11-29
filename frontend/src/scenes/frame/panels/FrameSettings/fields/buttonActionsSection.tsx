@@ -30,6 +30,7 @@ import {
   frameGestureValue,
   frameOffersEdgeGestures,
   frameSupportsBackForward,
+  frameSupportsScreenLock,
   frameSupportsMotionGestures,
   isMotionGesture,
   motionGestures,
@@ -205,6 +206,7 @@ export function ButtonActionsSection(): JSX.Element {
     sceneSwitcher: frameSupportsSceneSwitcher(frame.frameos_version, cloudProfile),
     sceneSettings: frameSupportsSceneSettings(frame.frameos_version, cloudProfile),
     backForward: frameSupportsBackForward(frame.frameos_version, cloudProfile),
+    screenLock: frameSupportsScreenLock(frame.frameos_version, cloudProfile),
   }
   const conflicts = bindingConflicts(bindings, offer)
   // An ESP32 keeps its map in a 1 KB slot; a Show scene's settings are what
