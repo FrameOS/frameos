@@ -31,7 +31,7 @@ export function normalizeStopVersion(value: unknown): string | null {
   if (cleaned.startsWith('v')) {
     cleaned = cleaned.slice(1)
   }
-  cleaned = cleaned.split('+', 1)[0]
+  cleaned = cleaned.split('+', 1)[0] ?? ''
   if (!cleaned) {
     return null
   }
@@ -155,8 +155,8 @@ export function nextUpgradeVersion<T>(
   component: UpgradeStopComponent | string,
   stops: UpgradeStop[] = compiledUpgradeStops()
 ): T | string {
-  const between = upgradeStopsBetween(current, target, component, stops)
-  return between.length > 0 ? between[0].version : target
+  const first = upgradeStopsBetween(current, target, component, stops)[0]
+  return first ? first.version : target
 }
 
 /** The stops ahead as an API reports them: `[{version, reason}]`. */
@@ -173,10 +173,10 @@ export function upgradeStopNotice(
   stops: UpgradeStop[] = compiledUpgradeStops()
 ): string | null {
   const between = upgradeStopsBetween(current, target, component, stops)
-  if (between.length === 0) {
+  const first = between[0]
+  if (!first) {
     return null
   }
-  const [first] = between
   const targetVersion = normalizeStopVersion(target)
   const rest =
     between.length > 1

@@ -13,9 +13,19 @@ import { promises as fs } from "fs";
 import path from "path";
 import { NextResponse } from "next/server";
 import { jsonError } from "./device-flow";
+import {
+  compiledUpgradeStops,
+  normalizeStopVersion,
+  upgradeStopsBetween,
+} from "../../../../../frontend/src/utils/upgradeStops";
 
 export const releaseApiUrl =
   "https://api.github.com/repos/FrameOS/frameos/releases/latest";
+
+/** A published release by its number (a required stop is an older one). */
+export function releaseByVersionApiUrl(version: string): string {
+  return `https://api.github.com/repos/FrameOS/frameos/releases/tags/v${version}`;
+}
 
 // One signed image per chip × flash layout (embedded/esp32/ci_build_image.sh,
 // the esp32 jobs in .github/workflows/docker-publish-multi.yml). The generic
@@ -144,6 +154,13 @@ export interface ReleaseAsset {
 export interface Release {
   assets?: ReleaseAsset[];
   tag_name?: string;
+  draft?: boolean;
+  prerelease?: boolean;
+}
+
+/** "v2026.9.2" -> "2026.9.2": what a device compares against. */
+export function releaseVersion(release: Release): string {
+  return (release.tag_name ?? "").replace(/^v/, "");
 }
 
 export function findAsset(release: Release, suffix: string) {
@@ -269,6 +286,104 @@ export function resetReleaseCacheForTests() {
   releaseCache.fetchedAt = 0;
   releaseCache.lastAttemptAt = 0;
   releaseCache.inFlight = undefined;
+  taggedReleaseCache.clear();
+}
+
+// Older releases by number: a release never changes once published, so a
+// found one is kept for the process; a miss is asked again after a minute.
+const taggedReleaseCache = new Map<
+  string,
+  { release: Release | undefined; at: number }
+>();
+
+const releaseNumber = /^\d+\.\d+\.\d+$/;
+
+/**
+ * The stable release numbered `version` (the latest when it is that one),
+ * or undefined when there is none or GitHub cannot say.
+ */
+export async function fetchReleaseByVersion(
+  version: string,
+  now: number = Date.now(),
+): Promise<Release | undefined> {
+  if (!releaseNumber.test(version)) {
+    return undefined;
+  }
+  const latest = await fetchLatestRelease(now);
+  if (latest && releaseVersion(latest) === version) {
+    return latest;
+  }
+  const cached = taggedReleaseCache.get(version);
+  if (cached && (cached.release || now - cached.at < releaseRetryMs)) {
+    return cached.release;
+  }
+  let release: Release | undefined;
+  try {
+    const response = await fetch(releaseByVersionApiUrl(version), {
+      cache: "no-store",
+      headers: githubReleaseHeaders(),
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (response.ok) {
+      const body = (await response.json()) as Release;
+      if (
+        body &&
+        typeof body === "object" &&
+        releaseVersion(body) === version &&
+        !body.draft &&
+        !body.prerelease
+      ) {
+        release = body;
+      }
+    }
+  } catch {
+    release = undefined;
+  }
+  taggedReleaseCache.set(version, { release, at: now });
+  return release;
+}
+
+/**
+ * The release an ESP32 running `currentVersion` updates to now: the latest,
+ * or the oldest required stop of the `esp32` component between the two
+ * (docs/upgrade-stops.md). The cloud deploys from main, so the table it was
+ * built with already holds every stop a release declares. An unknown
+ * version is not steered. Undefined when GitHub cannot say.
+ */
+export async function otaReleaseForDevice(
+  currentVersion: string | null | undefined,
+  now: number = Date.now(),
+): Promise<Release | undefined> {
+  const latest = await fetchLatestRelease(now);
+  if (!latest) {
+    return undefined;
+  }
+  const between = upgradeStopsBetween(
+    currentVersion,
+    releaseVersion(latest),
+    "esp32",
+    compiledUpgradeStops(),
+  );
+  const stop = between[0];
+  if (!stop) {
+    return latest;
+  }
+  return fetchReleaseByVersion(stop.version, now);
+}
+
+/** The release a download names (`?version=`, from the manifest), else the latest. */
+export async function otaReleaseForDownload(
+  version: string | null,
+  now: number = Date.now(),
+): Promise<Release | undefined | "invalid"> {
+  if (!version) {
+    return fetchLatestRelease(now);
+  }
+  const normalized = normalizeStopVersion(version);
+  if (!normalized || !releaseNumber.test(normalized)) {
+    return "invalid";
+  }
+  return fetchReleaseByVersion(normalized, now);
 }
 
 // Belt and braces: asset URLs come from the GitHub API, but pin the host

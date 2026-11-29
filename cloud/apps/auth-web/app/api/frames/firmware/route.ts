@@ -12,6 +12,7 @@ import {
   type Release,
 } from "../../../../src/lib/firmware-release";
 import { rateLimitResponse } from "../../../../src/lib/rate-limit";
+import { compiledUpgradeStops } from "../../../../../../../frontend/src/utils/upgradeStops";
 
 export const runtime = "nodejs";
 
@@ -122,9 +123,15 @@ export async function GET(request: NextRequest) {
       }
     }
     // Not cacheable by the browser: this IS the "latest release" answer, and
-    // the server-side cache above already bounds how stale it can be.
+    // the server-side cache above already bounds how stale it can be. The
+    // required upgrade stops ride along (docs/upgrade-stops.md), for the SPA
+    // to say what an update installs before it is pressed.
     return NextResponse.json(
-      { assets, release: release.tag_name ?? "" },
+      {
+        assets,
+        release: release.tag_name ?? "",
+        upgrade_stops: compiledUpgradeStops(),
+      },
       { headers: { "cache-control": "no-store" } },
     );
   }

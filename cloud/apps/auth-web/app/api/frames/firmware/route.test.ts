@@ -162,6 +162,8 @@ describe("GET /api/frames/firmware", () => {
         },
       ],
       release: "v1.2.3",
+      // docs/upgrade-stops.md: the stops the cloud was built with.
+      upgrade_stops: [],
     });
     // The listing gets the generous budget; the binary a tight one.
     expect(rateLimitMock.mock.calls[0]?.[1]).toBe("frames:firmware-meta");

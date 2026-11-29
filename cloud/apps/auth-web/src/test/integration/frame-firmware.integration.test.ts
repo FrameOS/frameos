@@ -234,7 +234,8 @@ describe("device-authed firmware manifest + download", () => {
       version: "2026.8.1",
       size: firmwareBytes.length,
       minisig: minisigText,
-      downloadUrl: downloadPath(frame_id),
+      // The download names the version the minisig is for (docs/upgrade-stops.md).
+      downloadUrl: `${downloadPath(frame_id)}&version=2026.8.1`,
     });
   });
 
