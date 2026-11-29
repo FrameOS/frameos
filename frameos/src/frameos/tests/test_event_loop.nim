@@ -1,4 +1,4 @@
-import std/[json, monotimes, options, os, strutils, tables]
+import std/[json, monotimes, options, os, strutils, tables, times]
 import ../channels
 import ../driver_abi
 import ../event_loop
@@ -366,5 +366,33 @@ when not defined(frameosEmbedded):
     doAssert output.len == 1 and output[0].name == "pointerMove"
     doAssert output[0].payload["x"].getInt() == 399
     doAssert output[0].payload["points"] == %*[99, 239, 199, 239, 299, 239], $output[0].payload
+
+block a_pair_a_rule_names_is_one_key_without_a_back_rule:
+  # The Sticky's map (docs/buttons.md "The screen lock"): UP and DOWN held
+  # together are its lock, and no rule makes any pair Back. The pair still
+  # forms, because a rule names it; held, it locks; held again, it unlocks.
+  var renders = 0
+  let config = FrameConfig(width: 800, height: 480, rotate: 270, scalingMode: "cover", saveAssets: %*false,
+    eventMap: %*[{"event": "button", "match": {"label": "DOWN+UP", "action": "longPress"}, "emit": "screenLock",
+      "as": {"keys": [[0.26, 0], [0.38, 0]]}}])
+  var lockHost = EventHost()
+  lockHost.requestRender = proc () = inc renders
+  lockHost.sceneFor = proc (target: Option[SceneId]): FrameScene = nil
+  lockHost.log = proc (entry: JsonNode) = discard
+  let loop = newEventLoop(lockHost, config)
+  proc hold(loop: EventLoop) =
+    loop.enqueue(eoDriver, "gpio", %*{"pin": 5, "label": "UP", "action": "down", "level": 0})
+    loop.enqueue(eoDriver, "gpio", %*{"pin": 6, "label": "DOWN", "action": "down", "level": 0})
+    discard loop.drain()
+    discard loop.tick(getMonoTime() + initDuration(milliseconds = 1500))
+    discard loop.drain()
+    loop.enqueue(eoDriver, "gpio", %*{"pin": 5, "label": "UP", "action": "up", "level": 1})
+    loop.enqueue(eoDriver, "gpio", %*{"pin": 6, "label": "DOWN", "action": "up", "level": 1})
+    discard loop.drain()
+  loop.hold()
+  doAssert loop.locked and renders == 1
+  doAssert loop.lockKeys == %*[[0.26, 0], [0.38, 0]]
+  loop.hold()
+  doAssert not loop.locked and renders == 2
 
 echo "test_event_loop: ok"

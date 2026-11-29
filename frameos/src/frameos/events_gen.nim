@@ -136,8 +136,9 @@ const
   evReboot* = "reboot"
   evUploadScenes* = "uploadScenes"
   evVoiceChat* = "voiceChat"
+  evScreenLock* = "screenLock"
 
-  ContractEventNames*: array[43, string] = [
+  ContractEventNames*: array[44, string] = [
     evInit,
     evRender,
     evOpen,
@@ -181,9 +182,10 @@ const
     evReboot,
     evUploadScenes,
     evVoiceChat,
+    evScreenLock,
   ]
 
-  ContractEventPolicies*: array[43, EventPolicy] = [
+  ContractEventPolicies*: array[44, EventPolicy] = [
     EventPolicy( # init
       class: ecLifecycle, device: edNone, listen: true, dispatch: false,
       origins: {eoSystem, eoHttpAdmin},
@@ -476,6 +478,12 @@ const
       renderAfter: raNever, coalesceLatest: false, log: elFull,
       aliasOfIndex: -1,
       linux: false, esp32: true, wasm: false),
+    EventPolicy( # screenLock
+      class: ecSceneCommand, device: edNone, listen: false, dispatch: true,
+      origins: {eoScene, eoSchedule, eoHttpWrite, eoHttpAdmin, eoSystem, eoEventMap},
+      renderAfter: raAlways, coalesceLatest: false, log: elFull,
+      aliasOfIndex: -1,
+      linux: true, esp32: true, wasm: true),
   ]
 
   CustomEventPolicy* = EventPolicy(
@@ -488,7 +496,7 @@ const
   SceneChangedLogEvents*: array[3, string] = ["render:scene", "render:sceneChange", "event:setCurrentScene"]
   SceneStateChangedLogEvents*: array[3, string] = ["event:setSceneState", "event:setCurrentScene", "event:uploadScenes"]
 
-  ContractEventNamesText = "init\nrender\nopen\nclose\nkeyDown\nkeyUp\ntextInput\npointerMove\npointerDown\npointerUp\npointerCancel\nuiTimer\nmouseMove\nmouseDown\nmouseUp\ntap\ndoubleTap\nlongPress\nswipe\npinch\nedgeSwipe\nwheel\ntilt\nflick\nshake\norientation\nturnOn\nturnOff\ntoggleScreen\ngpio\nbutton\nsetSceneState\nsetCurrentScene\nsceneSwitcher\nsceneSettings\nback\nforward\nmetrics\nreload\nrestart\nreboot\nuploadScenes\nvoiceChat\n"
+  ContractEventNamesText = "init\nrender\nopen\nclose\nkeyDown\nkeyUp\ntextInput\npointerMove\npointerDown\npointerUp\npointerCancel\nuiTimer\nmouseMove\nmouseDown\nmouseUp\ntap\ndoubleTap\nlongPress\nswipe\npinch\nedgeSwipe\nwheel\ntilt\nflick\nshake\norientation\nturnOn\nturnOff\ntoggleScreen\ngpio\nbutton\nsetSceneState\nsetCurrentScene\nsceneSwitcher\nsceneSettings\nback\nforward\nmetrics\nreload\nrestart\nreboot\nuploadScenes\nvoiceChat\nscreenLock\n"
 
 proc contractEventIndex*(name: string): int {.raises: [].} =
   ## Index into the tables above, -1 for a custom event: where `name` stands

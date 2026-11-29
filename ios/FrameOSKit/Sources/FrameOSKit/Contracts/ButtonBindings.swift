@@ -24,25 +24,33 @@ public struct ButtonBinding: Hashable, Sendable, Identifiable {
 
     public var gesture: Gesture
     /// nextScene, prevScene, back, forward, showScene, sceneSwitcher,
-    /// sceneSettings, render, turnOn, turnOff, toggleScreen, voiceChat.
+    /// sceneSettings, render, turnOn, turnOff, toggleScreen, screenLock, voiceChat.
     public var kind: String
     /// For `showScene` alone.
     public var sceneId: String?
     /// For `showScene` alone: the values of that scene's public fields the
     /// press shows it with (`setCurrentScene`'s `state`); empty, the scene as it is.
     public var state: [String: JSONValue]
+    /// For `screenLock` alone: where the keys that unlock sit on the panel
+    /// unrotated (the payload's `keys`, docs/buttons.md "The screen lock"),
+    /// kept as a preset's rule has them; nil, no marks.
+    public var keys: [JSONValue]?
 
     public let id = UUID()
 
-    public init(gesture: Gesture, kind: String, sceneId: String? = nil, state: [String: JSONValue] = [:]) {
+    public init(gesture: Gesture, kind: String, sceneId: String? = nil, state: [String: JSONValue] = [:],
+                keys: [JSONValue]? = nil)
+    {
         self.gesture = gesture
         self.kind = kind
         self.sceneId = sceneId
         self.state = state
+        self.keys = keys
     }
 
     public static func == (lhs: ButtonBinding, rhs: ButtonBinding) -> Bool {
         lhs.gesture == rhs.gesture && lhs.kind == rhs.kind && lhs.sceneId == rhs.sceneId && lhs.state == rhs.state
+            && lhs.keys == rhs.keys
     }
 
     public func hash(into hasher: inout Hasher) {
@@ -50,6 +58,7 @@ public struct ButtonBinding: Hashable, Sendable, Identifiable {
         hasher.combine(kind)
         hasher.combine(sceneId)
         hasher.combine(state)
+        hasher.combine(keys)
     }
 }
 
@@ -58,12 +67,12 @@ public enum ButtonBindings {
         "nextScene": "Next scene", "prevScene": "Previous scene", "back": "Back", "forward": "Forward",
         "showScene": "Show scene", "sceneSwitcher": "Scene switcher", "sceneSettings": "Scene settings",
         "render": "Refresh", "turnOn": "Display on", "turnOff": "Display off", "toggleScreen": "Display on/off",
-        "voiceChat": "Voice chat",
+        "screenLock": "Screen lock", "voiceChat": "Voice chat",
     ]
 
     /// The scene-less actions offered (voice chat only where there is a microphone).
     public static let actionKinds = ["nextScene", "prevScene", "back", "forward", "sceneSwitcher", "sceneSettings",
-                                     "render", "turnOn", "turnOff", "toggleScreen"]
+                                     "render", "turnOn", "turnOff", "toggleScreen", "screenLock"]
 
     static let sceneLessEmits: Set<String> = ["back", "forward", "sceneSwitcher", "sceneSettings", "render", "turnOn",
                                               "turnOff", "toggleScreen", "voiceChat"]
@@ -135,8 +144,15 @@ public enum ButtonBindings {
                              "back": "Back key (two keys together where there is none)", "primary": "Action key",
                              "menu": "Home key", "screen": "Screen key"]
 
+    /// Two keys held together ("AI+UP", docs/buttons.md) are each named: "Action + UP".
     public static func keyTitle(_ label: String) -> String {
-        keyTitles[label.trimmingCharacters(in: .whitespaces).uppercased()] ?? label
+        if label.contains("+") {
+            return label.split(separator: "+", omittingEmptySubsequences: false).map { part in
+                let key = part.trimmingCharacters(in: .whitespaces)
+                return keyTitles[key.uppercased()] ?? key
+            }.joined(separator: " + ")
+        }
+        return keyTitles[label.trimmingCharacters(in: .whitespaces).uppercased()] ?? label
     }
 
     public static func gestureTitle(_ gesture: ButtonBinding.Gesture) -> String {
@@ -190,6 +206,13 @@ public enum ButtonBindings {
             if !binding.state.isEmpty { values["state"] = .object(binding.state) }
             rule["emit"] = "setCurrentScene"
             rule["as"] = .object(values)
+        case "screenLock":
+            rule["emit"] = "screenLock"
+            if let keys = binding.keys {
+                rule["as"] = .object(["keys": .array(keys)])
+            } else {
+                rule["as"] = [:]
+            }
         default:
             rule["emit"] = .string(binding.kind)
             rule["as"] = [:]
@@ -241,6 +264,11 @@ public enum ButtonBindings {
         }
         if sceneLessEmits.contains(emit) && asValues.isEmpty {
             return ButtonBinding(gesture: gesture, kind: emit)
+        }
+        // The screen lock, with where its keys sit when the rule says (a preset's).
+        if emit == "screenLock" && asValues.keys.allSatisfy({ $0 == "keys" }) {
+            guard let keys = asValues["keys"] else { return ButtonBinding(gesture: gesture, kind: emit) }
+            if case .array(let places) = keys { return ButtonBinding(gesture: gesture, kind: emit, keys: places) }
         }
         return nil
     }

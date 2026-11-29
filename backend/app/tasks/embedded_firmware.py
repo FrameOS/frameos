@@ -1374,11 +1374,18 @@ EMBEDDED_BOARD_KEYS: dict[str, list[dict[str, Any]]] = {
     ],
     # UP and DOWN are up and down in the portrait the Sticky is held in (its
     # preset turns the 800x480 panel 270 degrees): on the panel unrotated, UP
-    # sits to the left of DOWN.
+    # sits to the left of DOWN. The three are down the right edge of that
+    # portrait, AI at the top: along the panel's top edge, unrotated. UP and
+    # DOWN held together lock the screen, with one thumb (`lock`: where each
+    # sits on the panel unrotated, docs/buttons.md "The screen lock").
+    # Measured on the Sticky (portrait, 106 mm tall, the glass from 7 mm to
+    # 93 mm): Action 10.5-17.7 mm from the top, UP 24.3-33.7 mm, DOWN
+    # 34.7-44.1 mm, UP's and DOWN's middles 0.26 and 0.38 of the way down
+    # the glass.
     "seeed_reterminal_sticky": [
         {"label": "AI", "role": "primary"},
-        {"label": "UP", "role": "left"},
-        {"label": "DOWN", "role": "right"},
+        {"label": "UP", "role": "left", "lock": [0.26, 0]},
+        {"label": "DOWN", "role": "right", "lock": [0.38, 0]},
     ],
     "seeed_reterminal_e1001": _RETERMINAL_TOP_KEYS,
     "seeed_reterminal_e1002": _RETERMINAL_TOP_KEYS,

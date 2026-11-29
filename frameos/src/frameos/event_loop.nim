@@ -141,6 +141,11 @@ type
       ## Keys that went down on a dark screen and turned it on: nothing of
       ## them (their up, their press or long press, a pair they make) reaches
       ## anyone until they come up.
+    locked*: bool
+      ## The screen lock (`screenLock`, docs/buttons.md "The screen lock"):
+      ## what a person does at the frame reaches nothing but the rule that
+      ## unlocks it, and the host fades every picture (screen_lock.nim).
+    lockKeys*: JsonNode ## where the keys that unlock it sit: the `screenLock` payload's `keys`
 
 proc hasStatePayload*(payload: JsonNode): bool =
   ## Whether an event's payload carries a `state` object. `payload{"state"}` is
@@ -165,6 +170,14 @@ proc boundIn(rules, probe: JsonNode, action: string, voice: bool): bool =
         rule.eventMapRuleMatches(evButton, probe):
       return true
 
+proc namesPair(rules: JsonNode): bool =
+  ## Whether a rule names two keys held together by their label ("DOWN+UP").
+  if rules.isNil or rules.kind != JArray:
+    return false
+  for i in 0 ..< rules.elems.len:
+    if '+' in rules.elems[i]{"match", "label"}.getStr():
+      return true
+
 proc bound(loop: EventLoop, pin: int, label, role, action: string): bool =
   ## input_state's question of the maps (`InputState.bound`). `triplePress`:
   ## a rule of the frame's event map or the showing scene's whose `match`
@@ -172,6 +185,11 @@ proc bound(loop: EventLoop, pin: int, label, role, action: string): bool =
   ## back for a third press. `longPress`: a rule of the frame's map that
   ## makes it `voiceChat`, the hold the ESP32 takes itself
   ## (docs/voice-chat.md).
+  if pin == -1 and role.len == 0:
+    # input_state's pair probe: a rule that names a pair by its label.
+    let scene = if loop.host.sceneFor.isNil: nil else: loop.host.sceneFor(none(SceneId))
+    return (not loop.frameConfig.isNil and namesPair(loop.frameConfig.eventMap)) or
+      (not scene.isNil and namesPair(scene.eventMap))
   let voice = action == "longPress"
   let probe = %*{"pin": pin, "label": label, "role": role, "action": action}
   let scene = if voice or loop.host.sceneFor.isNil: nil else: loop.host.sceneFor(none(SceneId))
@@ -853,6 +871,16 @@ proc wakesFor(loop: EventLoop, key: string): bool =
     if key.len > n and (key[n] == '+' and key.startsWith(k) or key[^(n + 1)] == '+' and key.endsWith(k)):
       return true
 
+proc unlocks(loop: EventLoop, delivery: InputDelivery): bool =
+  ## Whether an input event is one the frame's map makes `screenLock` (two
+  ## keys held, or a motion a map binds): the only thing a locked screen lets
+  ## through. Only the frame's map: a scene's may lock, never unlock.
+  if loop.frameConfig.isNil:
+    return false
+  var index = 0
+  let rule = matchingEventMapRule(loop.frameConfig.eventMap, delivery.name, delivery.payload, index)
+  not rule.isNil and rule.eventMapRuleEmits() == evScreenLock
+
 proc processInput(loop: EventLoop, envelope: EventEnvelope): bool =
   ## What a person did, through the input state: the position every pointer
   ## event carries, the key a code means, the gestures, the button's role and
@@ -900,6 +928,10 @@ proc processInput(loop: EventLoop, envelope: EventEnvelope): bool =
       # the CrowPanel 2.8", 2026-11-27).
       loop.wake(envelope.target)
       result = true
+      continue
+    if loop.locked and delivery.origin in {eoDriver, eoSystem} and not loop.unlocks(delivery):
+      # Locked: a key, a touch, a swipe or a shake at the frame goes nowhere
+      # (sent over the API it acts as ever).
       continue
     let id = pointerIdOf(delivery)
     if id >= 0:
@@ -973,6 +1005,13 @@ proc process(loop: EventLoop, envelope: EventEnvelope): bool =
     result = loop.setDisplay(envelope.name == evTurnOn, envelope)
   of evToggleScreen:
     result = loop.setDisplay(not loop.displayOn, envelope)
+  of evScreenLock:
+    loop.locked = not loop.locked
+    loop.lockKeys = if loop.locked: envelope.payload{"keys"} else: nil
+    # Every panel draws again, faded or not.
+    rhythmRequestFreshPass()
+    loop.renderWanted = true
+    result = true
   else:
     result = loop.deliver(envelope, policy)
 

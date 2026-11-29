@@ -390,7 +390,23 @@ export function frameSettingsRefusal(
   ) {
     return { error: "settings_need_newer_firmware", minFrameosVersion: triplePressMinVersion };
   }
+  // The screen lock is a value inside a key older than it too: an ESP32
+  // before it refuses the whole push (its compiled contract's emits), and an
+  // older runtime never locks.
+  if (eventMap && eventMapEmits(eventMap, "screenLock") && !frameSupportsSettingsFrom(screenLockMinVersion, frame.frameosVersion)) {
+    return { error: "settings_need_newer_firmware", minFrameosVersion: screenLockMinVersion };
+  }
   return null;
+}
+
+// 2026.11.17: `screenLock` (docs/buttons.md "The screen lock"), emitted by a
+// rule of `event_map` (the reTerminal Sticky's UP and DOWN held). The events
+// contract's `screenLock.since`.
+export const screenLockMinVersion = "2026.11.17";
+
+/** Whether a rule of `rules` emits `emit`. */
+export function eventMapEmits(rules: readonly unknown[], emit: string): boolean {
+  return rules.some((rule) => !!rule && typeof rule === "object" && (rule as { emit?: unknown }).emit === emit);
 }
 
 // 2026.11.15: a button's `triplePress` (docs/events.md "Buttons"), bound by a

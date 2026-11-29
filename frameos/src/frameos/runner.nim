@@ -45,6 +45,7 @@ from frameos/upgrade import UpgradeLogWatcher, initUpgradeLogWatcher, poll
 import frameos/utils/memory
 import frameos/watchdog
 import frameos/scene_background
+from frameos/screen_lock import drawScreenLock
 
 import drivers/drivers as drivers
 
@@ -413,6 +414,12 @@ proc renderSceneImage*(self: RunnerThread, exportedScene: ExportedScene, scene: 
         discard exportedScene.render(scene, context)
     finally:
       endPanelCanvasFrame()
+    # The screen lock fades the picture for whoever stands at the frame, and
+    # for whoever fetches it too: the frame is locked, not hiding anything.
+    if self.sceneEvents.locked:
+      drawScreenLock(context.image, self.frameConfig, self.sceneEvents.lockKeys)
+      if context.image.isPanelCanvas:
+        notePanelCanvasWritten()
     # Two things drawn over the scene are for whoever stands at the frame and
     # for nobody who can only fetch its picture: the control QR, which holds
     # the frame access key in every access mode but `public` (utils/url.nim),

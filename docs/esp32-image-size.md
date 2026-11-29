@@ -1827,3 +1827,20 @@ LSM6DS3TR-C, the task, the axis map); `fos_rotation.c` 264; the console's
 the frame page's switch, four contract events) +2.6 KB; strings +0.7 KB.
 The thresholds are integers from the contract (`fos_events_gen.h`), so
 nothing of the gesture rules is a float in the image.
+
+## The screen lock (2026-11-29)
+
+UP and DOWN held on the reTerminal Sticky (docs/buttons.md "The screen
+lock"), measured against main (46e1220f4) by two local builds of the generic
+S3 image: **+2,176 app bytes** for the lock and its look as first merged
+here: `screenLockSvg` 912 and its `box` 249 (the fade and the tabs as an SVG
+node tree), `unlocks` 140, `drawScreenLock` 130, `process` +98,
+`processInput` +51, the Sticky's rule in `fos_board_keys_gen.h` ≈ 60. The
+first version built the SVG as text and drew the tabs ringed and rounded:
++3,296 (`screenLockSvg` 1,797 alone, and the markup overload of
+`renderSvgIntoTarget` it pulled in). The pill beside the tabs (a lock and
+"Hold both to unlock", laid out by the UI layer) is **+2.3 KB** more on the
+32 MB image: `drawScreenLock` +1,156 (the pill's nodes and classes),
+`screenLockSvg` +500 (where the pill goes), its strings +468. A lock alone,
+one more path in the SVG, would be a few hundred bytes. The words on the
+home screen are the Sticky layout's JavaScript: none of the image's.

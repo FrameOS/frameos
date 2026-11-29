@@ -1031,6 +1031,118 @@
         }
       },
       "expect": null
+    },
+    {
+      "rule": {
+        "event": "button",
+        "match": {
+          "label": "AI+DOWN",
+          "action": "longPress"
+        },
+        "emit": "screenLock",
+        "as": {
+          "keys": [
+            [
+              0.25,
+              0
+            ],
+            [
+              0.65,
+              0
+            ]
+          ]
+        }
+      },
+      "expect": {
+        "binding": {
+          "gesture": {
+            "label": "AI+DOWN",
+            "action": "longPress"
+          },
+          "action": {
+            "kind": "screenLock",
+            "keys": [
+              [
+                0.25,
+                0
+              ],
+              [
+                0.65,
+                0
+              ]
+            ]
+          }
+        },
+        "gestureTitle": "Action + DOWN \u00b7 long press",
+        "actionTitle": "Screen lock",
+        "rule": {
+          "event": "button",
+          "match": {
+            "label": "AI+DOWN",
+            "action": "longPress"
+          },
+          "emit": "screenLock",
+          "as": {
+            "keys": [
+              [
+                0.25,
+                0
+              ],
+              [
+                0.65,
+                0
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "rule": {
+        "event": "button",
+        "match": {
+          "label": "BOOT",
+          "action": "longPress"
+        },
+        "emit": "screenLock",
+        "as": {}
+      },
+      "expect": {
+        "binding": {
+          "gesture": {
+            "label": "BOOT",
+            "action": "longPress"
+          },
+          "action": {
+            "kind": "screenLock"
+          }
+        },
+        "gestureTitle": "BOOT \u00b7 long press",
+        "actionTitle": "Screen lock",
+        "rule": {
+          "event": "button",
+          "match": {
+            "label": "BOOT",
+            "action": "longPress"
+          },
+          "emit": "screenLock",
+          "as": {}
+        }
+      }
+    },
+    {
+      "rule": {
+        "event": "button",
+        "match": {
+          "label": "BOOT",
+          "action": "longPress"
+        },
+        "emit": "screenLock",
+        "as": {
+          "keys": "AI"
+        }
+      },
+      "expect": null
     }
   ]
 }

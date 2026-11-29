@@ -82,7 +82,9 @@ describe("bindings and rules", () => {
     // Offered for a long press when the frame has voice chat, never for a press
     // or a double press: the release is what ends a sentence.
     const doublePress = { label: "REFRESH", action: "doublePress" };
-    const all = { voiceChat: true, displayPower: true, sceneSwitcher: true, sceneSettings: true, backForward: true };
+    const all = {
+      voiceChat: true, displayPower: true, sceneSwitcher: true, sceneSettings: true, backForward: true, screenLock: true,
+    };
     expect(frameActionKindsFor(refreshHeld, all)).toEqual([...frameActionKinds, "voiceChat"]);
     expect(frameActionKindsFor(refreshHeld, { ...all, voiceChat: false })).toEqual(frameActionKinds);
     expect(frameActionKindsFor(doublePress, all)).toEqual(frameActionKinds);
@@ -326,8 +328,8 @@ describe("the rules a device or a push carries", () => {
     expect(isEventMapRule("nonsense")).toBe(false);
     // The emits are the contract's: what the eventMap origin may say.
     expect([...eventMapEmits].sort()).toEqual([
-      "back", "forward", "render", "sceneSettings", "sceneSwitcher", "setCurrentScene", "setSceneState", "toggleScreen", "turnOff", "turnOn",
-      "voiceChat",
+      "back", "forward", "render", "sceneSettings", "sceneSwitcher", "screenLock", "setCurrentScene", "setSceneState", "toggleScreen",
+      "turnOff", "turnOn", "voiceChat",
     ]);
   });
 

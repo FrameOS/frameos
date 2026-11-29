@@ -42,6 +42,7 @@ export type FrameActionKind =
   | 'turnOn'
   | 'turnOff'
   | 'toggleScreen'
+  | 'screenLock'
   | 'voiceChat'
 
 /** A scene's settings a press shows it with: its public fields' values (`setCurrentScene`'s `state`). */
@@ -56,6 +57,12 @@ export interface FrameAction {
   kind: FrameActionKind
   sceneId?: string
   state?: ShowSceneState
+  /**
+   * For `screenLock` alone: where the keys that unlock sit on the panel
+   * unrotated, each `[x, y]` (the payload's `keys`, docs/buttons.md "The
+   * screen lock"), kept as a preset's rule has them; absent, no marks.
+   */
+  keys?: unknown[]
 }
 
 /** A swipe in from one edge of a touch screen (the dispatcher's `edgeSwipe`). */
@@ -140,6 +147,7 @@ const ACTION_TITLES: Record<FrameActionKind, string> = {
   turnOn: 'Display on',
   turnOff: 'Display off',
   toggleScreen: 'Display on/off',
+  screenLock: 'Screen lock',
   voiceChat: 'Voice chat',
 }
 
@@ -162,6 +170,7 @@ export const frameActionKinds: readonly FrameActionKind[] = [
   'turnOn',
   'turnOff',
   'toggleScreen',
+  'screenLock',
 ]
 
 /** The first FrameOS that shows the scene switcher (the contract's `sceneSwitcher.since`). */
@@ -200,6 +209,17 @@ export function frameSupportsBackForward(frameosVersion: string | null | undefin
     return true
   }
   return cloudFrameSupportsSettingsFrom(backForwardMinVersion, frameosVersion)
+}
+
+/** The first FrameOS that locks its screen (the contract's `screenLock.since`). */
+export const screenLockMinVersion: string = contractEventSpecs.screenLock.since ?? '0.0.0'
+
+/** Whether a frame on this FrameOS locks its screen, as `frameSupportsSceneSwitcher`. */
+export function frameSupportsScreenLock(frameosVersion: string | null | undefined, cloud: boolean): boolean {
+  if (!cloud && (typeof frameosVersion !== 'string' || frameosVersion.trim().length === 0)) {
+    return true
+  }
+  return cloudFrameSupportsSettingsFrom(screenLockMinVersion, frameosVersion)
 }
 
 /** The first FrameOS that hears its accelerometer (the contract's `flick.since`). */
@@ -245,6 +265,11 @@ export interface FrameActionOffer {
   sceneSettings?: boolean
   /** The frame's FrameOS takes `back` / `forward` (`frameSupportsBackForward`). */
   backForward?: boolean
+  /**
+   * The frame's FrameOS locks its screen (`frameSupportsScreenLock`). The
+   * frame's own map alone: a scene's map may lock and could never unlock.
+   */
+  screenLock?: boolean
 }
 
 export function isEdgeGesture(gesture: FrameGesture): gesture is EdgeGesture {
@@ -409,6 +434,9 @@ export function frameActionKindsFor(gesture: FrameGesture, offer: FrameActionOff
   if (offer.displayPower) {
     kinds.push('turnOn', 'turnOff', 'toggleScreen')
   }
+  if (offer.screenLock) {
+    kinds.push('screenLock')
+  }
   if (offer.voiceChat && gestureCanVoiceChat(gesture)) {
     kinds.push('voiceChat')
   }
@@ -435,6 +463,9 @@ export function frameActionUnavailableReason(binding: ButtonBinding, offer: Fram
   }
   if (kind === 'back' || kind === 'forward') {
     return `needs FrameOS ${backForwardMinVersion}`
+  }
+  if (kind === 'screenLock') {
+    return `needs FrameOS ${screenLockMinVersion}`
   }
   return 'not on this frame'
 }
@@ -534,6 +565,8 @@ export function bindingRule(binding: ButtonBinding): EventMapRule {
     case 'toggleScreen':
     case 'voiceChat':
       return { ...on, emit: binding.action.kind, as: {} }
+    case 'screenLock':
+      return { ...on, emit: 'screenLock', as: binding.action.keys ? { keys: binding.action.keys } : {} }
   }
 }
 
@@ -620,6 +653,15 @@ export function bindingOfRule(rule: EventMapRule): ButtonBinding | null {
   }
   if (SCENE_LESS_EMITS.includes(rule.emit) && keys.length === 0) {
     return { gesture, action: { kind: rule.emit as FrameActionKind } }
+  }
+  // The screen lock, with where its keys sit when the rule says (a preset's).
+  if (rule.emit === 'screenLock' && keys.every((key) => key === 'keys')) {
+    if (as.keys === undefined) {
+      return { gesture, action: { kind: 'screenLock' } }
+    }
+    if (Array.isArray(as.keys)) {
+      return { gesture, action: { kind: 'screenLock', keys: [...as.keys] } }
+    }
   }
   return null
 }

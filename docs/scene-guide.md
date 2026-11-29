@@ -1102,6 +1102,7 @@ back gesture), and a key may be bound to them. They never change the scene.
 | `sceneSettings` |  | yes | `page`? string | all | Show the scene's settings (`scenes.settings`, docs/scene-settings.md): the public fields of the scene showing, as a form to change and save. |
 | `back` | yes |  |  | all | Go back, as a phone's back gesture does: what that is is the scene's (the photo or the page before; the scene switcher moves its highlight a screenful back, the scene settings close unsaved), and a scene that does not listen for it stays as it is. |
 | `forward` | yes |  |  | all | Go forward, the other way from `back`: the next photo or page (the scene switcher moves its highlight a screenful on). |
+| `screenLock` |  | yes | `keys`? json | all | Lock the screen when it is unlocked, and unlock it when it is locked. |
 <!-- END GENERATED: events -->
 
 ## JS API reference
@@ -1587,6 +1588,8 @@ interface FrameOSEventPayloads {
   back: Record<string, never>;
   /** Go forward, the other way from `back`: the next photo or page (the scene switcher moves its highlight a screenful on). It never switches the scene. The frame's event map binds it to a swipe in from the right edge on a touch screen. */
   forward: Record<string, never>;
+  /** Lock the screen when it is unlocked, and unlock it when it is locked. While locked, what a person does at the frame (its keys, its glass, its motion) reaches nothing but the rule that sends this again, and the picture is faded half way to white, the keys that unlock it marked black at the edge beside them, and a padlock by them. `keys`: where those keys sit on the panel unrotated, each `[x, y]` a share of its width and height (0 the left or top), turned with the frame as a touch is. The reTerminal Sticky's map binds it to UP and DOWN held together, with one thumb (docs/buttons.md "The screen lock"). */
+  screenLock: { keys?: any };
 }
 
 interface FrameOSContext {

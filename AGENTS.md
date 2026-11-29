@@ -222,7 +222,7 @@
   walk the scenes, Back held and a Home key pressed are the scene list, a
   Home key held the scene's settings. A board with no Back key gets one from
   two keys held together (`input_state.nim`, only where a map binds Back by
-  role). A key that points somewhere is configured as its direction
+  role), unless its pair is its screen lock (the Sticky: swipes are its Back). A key that points somewhere is configured as its direction
   (`left`/`right`/`up`/`down`) and delivered as `next`/`prev` through the
   frame's rotation (`facing`). A `next`/`prev` press no scene hears is its
   `forward`/`back` (`event_loop.nim`).
@@ -236,6 +236,11 @@
   copy, and never add a hand-written map. An ESP32 sends each key's role with
   its edges (`fos_board_key_role`). The firmware finds its voice key by label,
   so a voice rule always names a label.
+- **The screen lock** (docs/buttons.md of that name): two keys a board marks
+  `lock` (the Sticky's UP and DOWN) held emit `screenLock`; the dispatcher
+  keeps `locked` and lets nothing at the frame through but a frame-map rule
+  that unlocks, and a host fades each render with `screen_lock.nim`. A new
+  host draws it the same way; a new input path goes through `processInput`.
 
 ## The scene switcher: `docs/scene-switcher.md`
 

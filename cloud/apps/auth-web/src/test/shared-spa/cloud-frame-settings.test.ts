@@ -114,6 +114,7 @@ import {
   frameSupportsInputSettings,
   frameSettingsRefusal,
   triplePressMinVersion,
+  screenLockMinVersion,
   gpioButtonRolesMinVersion,
   hardwareFrameSettingKeys,
   hardwareFrameSettingsMinVersion,
@@ -889,6 +890,21 @@ describe("cloud settings push", () => {
     // Past the contract's twelve: invalid on any firmware.
     const thirteen = { event_map: Array.from({ length: 13 }, (_, index) => rule(`K${index}`, "press", "render")) };
     expect(frameSettingsRefusal(esp32(triplePressMinVersion), thirteen)).toEqual({ error: "invalid_settings" });
+  });
+
+  it("gates the screen lock on its floor, on every profile", () => {
+    const esp32 = (frameosVersion: string) => ({ frameosVersion, hardware: { platform: "esp32-s3" } });
+    const linux = (frameosVersion: string) => ({ frameosVersion, hardware: { platform: "pi" } });
+    const lock = {
+      event_map: [
+        { event: "button", match: { label: "AI+DOWN", action: "longPress" }, emit: "screenLock", as: { keys: [[0.25, 0], [0.65, 0]] } },
+      ],
+    };
+    const newer = { error: "settings_need_newer_firmware", minFrameosVersion: screenLockMinVersion };
+    expect(frameSettingsRefusal(esp32("2026.11.16"), lock)).toEqual(newer);
+    expect(frameSettingsRefusal(linux("2026.11.16"), lock)).toEqual(newer);
+    expect(frameSettingsRefusal(esp32(screenLockMinVersion), lock)).toBeNull();
+    expect(frameSettingsRefusal(linux(screenLockMinVersion), lock)).toBeNull();
   });
 
   it("only includes the extended batch for firmware that knows it", () => {
