@@ -445,6 +445,8 @@ static void drop_dev(bt_dev_t *d)
 }
 
 static void start_scan(void);
+static void found_drop(const ble_addr_t *addr);
+static bool is_chosen(const ble_addr_t *addr);
 static void advance(bt_dev_t *d);
 static void finish(bt_dev_t *d);
 static int on_name(uint16_t conn, const struct ble_gatt_error *error, struct ble_gatt_attr *attr, void *arg);
