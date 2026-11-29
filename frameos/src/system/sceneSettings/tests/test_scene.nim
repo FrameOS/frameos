@@ -91,7 +91,8 @@ const
   SClock = 5
   SUpdates = 6
   SPlane = 7
-  SAbout = 8
+  SKeys = 8
+  SAbout = 9
   RowOf = 20000 + 30
 
 proc shown(handler: int): bool =
@@ -1006,7 +1007,7 @@ block the_frame_page:
   doAssert "Restarting to turn the screen" in texts(SceneSettingsScene(scene).tree(480, 480, false, "",
     info = frameSettingsRead()))
   scene.openSection(SDisplay)
-  doAssert scene.state["frameValues"].len == 0
+  doAssert scene.state{"frameValues"}.isNil or scene.state["frameValues"].len == 0, $scene.state
   scene.tap(regionWith(0))
   # The battery: on the list, Power's row says it, and its section has it.
   battery = 78
@@ -1690,9 +1691,10 @@ block the_frame_page_lists_its_sections:
     doAssert found >= at, label & " after " & $at & ": " & words
     at = found
   for section in SWifi .. SAbout:
+    if section == SKeys: continue # a sub-page of its own: below
     scene.openSection(section)
     doAssert scene.state["page"].getStr() == "frame"
-    let title = rows[if section >= SAbout: section + 1 else: section][0]
+    let title = rows[section][0]
     words = texts(SceneSettingsScene(scene).tree(480, 480, false, "", info = frameSettingsRead()))
     doAssert words.startsWith("Back\n" & title & "\n"), title & ": " & words
     image = scene.draw()
@@ -1714,7 +1716,7 @@ block the_frame_page_lists_its_sections:
   # From the list, the service keys: Back there is to the list.
   discard scene.draw()
   scene.scrollToEnd()
-  scene.tap(regionWith(20015))
+  scene.tap(regionWith(RowOf + SKeys))
   doAssert scene.state["page"].getStr() == "keys"
   scene.send(evBack, %*{})
   doAssert scene.state["page"].getStr() == "frame" and scene.state["section"].getInt() == -1
@@ -1847,7 +1849,7 @@ block the_frame_page_types_service_keys:
   let scene = settings.exportedScene.init(SceneSettingsId.SceneId, config, logger, %*{})
   scene.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather", "opened": "frame"}})
   discard scene.draw()
-  doAssert (try: (discard regionWith(20015); true) except ValueError: false) == false,
+  doAssert (try: (discard regionWith(RowOf + SKeys); true) except ValueError: false) == false,
     "no Service keys where the host keeps none"
   serviceKeysSave = proc (text: string): bool {.nimcall, gcsafe, raises: [].} =
     {.cast(gcsafe).}: kept.add text
@@ -1856,7 +1858,7 @@ block the_frame_page_types_service_keys:
   scene.scrollTo(0)
   var image = scene.draw()
   if previews.len > 0: image.writeFile(previews / "settings-frame-service-keys.png")
-  scene.tap(regionWith(20015))
+  scene.tap(regionWith(RowOf + SKeys))
   image = scene.draw()
   if previews.len > 0: image.writeFile(previews / "settings-service-keys.png")
   if previews.len > 0:
@@ -1890,7 +1892,7 @@ block the_frame_page_types_service_keys:
   discard scene.draw()
   scene.scrollTo(0)
   discard scene.draw()
-  scene.tap(regionWith(20015))
+  scene.tap(regionWith(RowOf + SKeys))
   discard scene.draw()
   scene.state["pageForm"]["values"]["GitHub API key"] = %"gh"
   scene.state["pageForm"]["edited"] = %*{"GitHub API key": true}

@@ -93,7 +93,6 @@ const
   AUnlink = 12 ## asks whether to leave the plane that manages the frame
   AUnlinkNow = 13 ## leaves it (the host's `unlink`), on a second tap
   ACancelUnlink = 14 ## back from asking, nothing done
-  AKeys = 15 ## the service keys typed on the frame (frame_service_keys.nim), on a page of their own
   ADimmer = 16 ## the brightness a step down
   ABrighter = 17 ## and up
   ASection = 30 ## + a section (below): its row on the frame page opens it
@@ -108,13 +107,16 @@ const
   SClock = 5
   SUpdates = 6
   SPlane = 7
-  SAbout = 8
-  Sections = ["Wi-Fi", "Display", "Layout", "Sounds", "Power", "Date and time", "Updates", "Managed by", "About"]
+  SKeys = 8 ## a sub-page of its own (openKeysPage), opened from its row
+  SAbout = 9
+  Sections = ["Wi-Fi", "Display", "Layout", "Sounds", "Power", "Date and time", "Updates", "Managed by",
+    "Service keys", "About"]
   # The host's `updateState` (fos_ota_check_t): the words are the page's.
   UpdateChecking = 1
   UpdateAvailable = 3
   UpdateInstalling = 5
   UpdateWords = ["", "Checking\xe2\x80\xa6", "Up to date", "", "Could not check", "Installing\xe2\x80\xa6"]
+  UpdatingWord = "Updating\xe2\x80\xa6"
   OtherValue = "\1" ## a select box's `other` option; no value of its own is this
   HeadingValue = "\2" ## a group's name in a select box's list: picks nothing
   # The types the panel cannot edit: what they hold is not text.
@@ -302,12 +304,10 @@ proc openSection(self: SceneSettingsScene, section: int) =
   ## typed or shown there, nothing asked. What was edited and not saved on
   ## the section left is let go, as Back on any page does.
   forgetUiTarget(self.uiId, SettingsNode)
+  # What a page keeps while it shows: every reader takes a missing one for none.
+  for key in ["frameValues", "confirm", "unlinking", "address", "shown"]:
+    self.state.fields.del(key)
   self.state.put("section", newJInt(section))
-  self.state.put("frameValues", newJObject())
-  self.state.put("confirm", newJInt(-1))
-  self.state.put("unlinking", newJBool(false))
-  self.state.put("address", newJBool(false))
-  self.state.put("shown", newJString(""))
 
 proc current(edits, info: JsonNode, name: string): JsonNode =
   ## A frame field's value: as changed on the page, else as the host has it.
@@ -759,12 +759,12 @@ proc press(self: SceneSettingsScene, action: int) =
     self.state.put("address", newJBool(true))
   elif action == AUnlink or action == ACancelUnlink:
     self.state.put("unlinking", newJBool(action == AUnlink))
+  elif action == ASection + SKeys:
+    self.openKeysPage()
   elif action >= ASection and action < ASection + Sections.len:
     self.openSection(action - ASection)
   elif action == ALayout:
     self.openLayoutPage()
-  elif action == AKeys:
-    self.openKeysPage()
   elif action == ADimmer or action == ABrighter:
     # 10 % steps from 5 to 100, saved at each.
     let pct = frameInfo(){"brightness"}.getInt(100)
@@ -1354,12 +1354,19 @@ proc brightnessRow(look: Look, pct: int): SvgNode =
   line.children.add look.iconButton(false, PlusPath, HAction + ABrighter)
   result.children.add line
 
+proc counted(n: int, noun: string): string =
+  ## "1 update", "2 updates".
+  result = $n & noun
+  if n != 1:
+    result.add 's'
+
 proc awakeLabel(seconds: int): string =
   ## A time awake after a tap as its choice says it, else in seconds.
-  result = $seconds & " seconds"
+  result = $seconds
   for (value, label) in AwakeAfterInput:
-    if value == $seconds:
-      result = label
+    if value == result:
+      return label
+  result.add " seconds"
 
 proc frameList(self: SceneSettingsScene, look: Look, info, fields: JsonNode, autoScale: string, width,
     height: int): SvgNode =
@@ -1411,6 +1418,9 @@ proc frameList(self: SceneSettingsScene, look: Look, info, fields: JsonNode, aut
     cloud = actions.offers("linkCloud")
     backend = actions.offers("adopt")
     managedBy = if cloud or backend: "Nobody" else: info.str("managedBy")
+    charge = if not battery.isNil and battery.kind == JInt: $battery.getInt() & "%" else: ""
+    release = if update == UpdateAvailable: info.str("updateVersion") & " available"
+      elif update >= 0: UpdateWords[update] else: ""
   # The store scenes with a newer version, where the control plane says:
   # read where they are shown.
   var scenes: tuple[listed, movable: int, busy: bool] = (-1, 0, false)
@@ -1439,23 +1449,16 @@ proc frameList(self: SceneSettingsScene, look: Look, info, fields: JsonNode, aut
         card.line(look, "Signal", $rssi.getInt() & " dBm")
       card.line(look, "Address", wifi.str("ip"))
   elif section == SPower:
-    if not battery.isNil and battery.kind == JInt:
-      card.line(look, "Battery", $battery.getInt() & "%")
+    card.line(look, "Battery", charge)
   elif section == SUpdates:
     card.line(look, "Version", version)
+    card.line(look, "Update", release)
     if update == UpdateAvailable:
-      card.line(look, "Update", info.str("updateVersion") & " available")
       buttons.children.add look.pressButton("Install update", AInstallUpdate, asking)
-    elif update >= 0:
-      card.line(look, "Update", UpdateWords[update])
-      if update != UpdateChecking and update != UpdateInstalling:
-        buttons.children.add look.pressButton("Check for updates", ACheckUpdate)
-    if scenes.busy:
-      card.line(look, "Scenes", "Updating\xe2\x80\xa6")
-    elif scenes.listed == 0:
-      card.line(look, "Scenes", UpdateWords[2])
-    elif scenes.listed > 0:
-      card.line(look, "Scenes", $scenes.listed & (if scenes.listed == 1: " update" else: " updates"))
+    elif update >= 0 and update != UpdateChecking and update != UpdateInstalling:
+      buttons.children.add look.pressButton("Check for updates", ACheckUpdate)
+    card.line(look, "Scenes", if scenes.busy: UpdatingWord elif scenes.listed > 0: counted(scenes.listed, " update")
+      elif scenes.listed == 0: UpdateWords[2] else: "")
     if scenes.movable > 0 and not scenes.busy:
       buttons.children.add look.pressButton("Update scenes", AUpdateScenes, asking)
   elif section == SPlane:
@@ -1481,43 +1484,59 @@ proc frameList(self: SceneSettingsScene, look: Look, info, fields: JsonNode, aut
     c.px("gap", look.gap div 3)
     let rows = el("div", move c)
     result.children.add rows
-    if not wifi.isNil and wifi.kind == JObject:
-      rows.children.add look.menuRow(Sections[SWifi], wifiLine(wifi), ASection + SWifi)
-    var s = if info{"autoRotate"}.getBool(): "Auto-rotate" else: $info{"rotate"}.getInt() & "\xc2\xb0"
-    s.add " \xc2\xb7 "
-    let scale = info{"renderScale"}.getFloat()
-    s.add(if scale > 0: scaleLabel(scaleText(scale)) else: "Automatic (" & scaleLabel(autoScale) & ")")
-    rows.children.add look.menuRow(Sections[SDisplay], s, ASection + SDisplay)
-    s = self.layoutName()
-    if s.len > 0:
-      rows.children.add look.menuRow(Sections[SLayout], s, ASection + SLayout)
-    if not info{"clickSounds"}.isNil:
-      s = info.str("clickSounds")
-      for (value, label) in ClickSounds:
-        if value == s:
-          s = label
-      rows.children.add look.menuRow(Sections[SSounds], s, ASection + SSounds)
-    let awake = info{"awakeAfterInputSeconds"}
-    if not awake.isNil or not battery.isNil and battery.kind == JInt:
-      s = if not battery.isNil and battery.kind == JInt: $battery.getInt() & "%" else: awakeLabel(awake.getInt(300))
-      rows.children.add look.menuRow(Sections[SPower], s, ASection + SPower)
-    if not info{"clock"}.isNil:
-      rows.children.add look.menuRow(Sections[SClock], info.str("clock"), ASection + SClock)
-    if update >= 0 or scenes.listed >= 0:
-      s = if update == UpdateAvailable: info.str("updateVersion") & " available"
-        elif scenes.busy: "Updating\xe2\x80\xa6"
-        elif scenes.listed > 0: $scenes.listed & (if scenes.listed == 1: " scene update" else: " scene updates")
-        elif update > 0: UpdateWords[update]
-        elif update < 0: UpdateWords[2]
-        else: version
-      rows.children.add look.menuRow(Sections[SUpdates], s, ASection + SUpdates)
-    if cloud or backend or actions.offers("unlink") or managedBy.len > 0:
-      rows.children.add look.menuRow(Sections[SPlane], managedBy, ASection + SPlane)
-    # Where the host keeps keys typed on the frame (frame_service_keys.nim).
-    if not serviceKeysSave.isNil:
-      rows.children.add look.menuRow("Service keys", "", AKeys)
-    if version.len > 0 or not about.isNil and about.kind == JObject:
-      rows.children.add look.menuRow(Sections[SAbout], version, ASection + SAbout)
+    for i in 0 ..< Sections.len:
+      var
+        s = ""
+        shown = true
+      case i
+      of SWifi:
+        shown = not wifi.isNil and wifi.kind == JObject
+        if shown: s = wifiLine(wifi)
+      of SDisplay:
+        s = if info{"autoRotate"}.getBool(): "Auto-rotate" else: $info{"rotate"}.getInt() & "\xc2\xb0"
+        s.add " \xc2\xb7 "
+        let scale = info{"renderScale"}.getFloat()
+        if scale > 0:
+          s.add scaleLabel(scaleText(scale))
+        else:
+          s.add "Automatic ("
+          s.add scaleLabel(autoScale)
+          s.add ')'
+      of SLayout:
+        s = self.layoutName()
+        shown = s.len > 0
+      of SSounds:
+        s = info.str("clickSounds")
+        shown = s.len > 0
+        for (value, label) in ClickSounds:
+          if value == s:
+            s = label
+      of SPower:
+        let awake = info{"awakeAfterInputSeconds"}
+        s = if charge.len > 0: charge elif awake.isNil: "" else: awakeLabel(awake.getInt(300))
+        shown = s.len > 0
+      of SClock:
+        s = info.str("clock")
+        shown = s.len > 0
+      of SUpdates:
+        shown = update >= 0 or scenes.listed >= 0
+        s = if update == UpdateAvailable: release
+          elif scenes.busy: UpdatingWord
+          elif scenes.listed > 0: counted(scenes.listed, " scene update")
+          elif update > 0: release
+          elif update < 0: UpdateWords[2]
+          else: version
+      of SPlane:
+        s = managedBy
+        shown = s.len > 0 or actions.offers("unlink")
+      of SKeys:
+        # Where the host keeps keys typed on the frame (frame_service_keys.nim).
+        shown = not serviceKeysSave.isNil
+      else:
+        s = version
+        shown = s.len > 0 or not about.isNil and about.kind == JObject
+      if shown:
+        rows.children.add look.menuRow(Sections[i], s, ASection + i)
     return
   let
     edits = self.objectAt("frameValues")
