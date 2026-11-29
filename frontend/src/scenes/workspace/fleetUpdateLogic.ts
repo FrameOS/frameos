@@ -15,7 +15,13 @@ import { deviceUpgradeInFlight, frameLogic, pendingFrameosUpgrade } from '../fra
 import { embeddedOtaSupported, frameAdminLoginIsOnlyAccess } from '../frame/frameDeployUtils'
 import { EMBEDDED_VIRTUAL } from '../../devices'
 import { workspaceLogic } from './workspaceLogic'
-import { frameMenuActionDisabledReason, frameMenuActionIsAllowed, workspaceMode } from './workspaceSurfaces'
+import {
+  frameMenuActionDisabledReason,
+  frameMenuActionIsAllowed,
+  isEsp32CloudFrame,
+  workspaceMode,
+} from './workspaceSurfaces'
+import { upgradeStopsBetween, type UpgradeStop } from '../../utils/upgradeStops'
 
 /**
  * How one frame is asked to update itself — the verb behind the single-frame
@@ -86,6 +92,7 @@ function sleep(ms: number): Promise<void> {
 export interface fleetUpdateLogicValues {
   runningTasks: LongRunningTask[] // longRunningTasksModel
   latestPublishedRelease: string | null // publishedReleaseModel
+  publishedUpgradeStops: UpgradeStop[] // publishedReleaseModel
   homeActiveFramesList: FrameType[] // workspaceLogic
   framesNeedingUpdate: FrameType[]
   startedFrameIds: Record<FrameId, number>
@@ -115,7 +122,11 @@ export interface fleetUpdateLogicMeta {
       runningTasks: LongRunningTask[],
       startedFrameIds: Record<FrameId, number>
     ) => FrameType[]
-    updateAllTitle: (framesNeedingUpdate: FrameType[], latestPublishedRelease: string | null) => string
+    updateAllTitle: (
+      framesNeedingUpdate: FrameType[],
+      latestPublishedRelease: string | null,
+      publishedUpgradeStops: UpgradeStop[]
+    ) => string
   }
 }
 
@@ -135,7 +146,7 @@ export const fleetUpdateLogic = kea<fleetUpdateLogicType>([
   connect({
     values: [
       publishedReleaseModel,
-      ['latestPublishedRelease'],
+      ['latestPublishedRelease', 'publishedUpgradeStops'],
       longRunningTasksModel,
       ['runningTasks'],
       workspaceLogic,
@@ -180,16 +191,34 @@ export const fleetUpdateLogic = kea<fleetUpdateLogicType>([
         ),
     ],
     updateAllTitle: [
-      (s) => [s.framesNeedingUpdate, s.latestPublishedRelease],
+      (s) => [s.framesNeedingUpdate, s.latestPublishedRelease, s.publishedUpgradeStops],
       (
         framesNeedingUpdate: fleetUpdateLogicValues['framesNeedingUpdate'],
-        latestPublishedRelease: fleetUpdateLogicValues['latestPublishedRelease']
+        latestPublishedRelease: fleetUpdateLogicValues['latestPublishedRelease'],
+        publishedUpgradeStops: fleetUpdateLogicValues['publishedUpgradeStops']
       ): string => {
         const count = framesNeedingUpdate.length
         const version = framesNeedingUpdate
           .map((frame) => pendingFrameosUpgrade(frame, latestPublishedRelease)?.currentVersion)
           .find((candidate): candidate is string => !!candidate)
-        return `Update ${count} active ${count === 1 ? 'frame' : 'frames'}${version ? ` to FrameOS ${version}` : ''}`
+        const title = `Update ${count} active ${count === 1 ? 'frame' : 'frames'}${version ? ` to FrameOS ${version}` : ''}`
+        // Below a required upgrade stop (docs/upgrade-stops.md) an update
+        // installs the stop, not the latest: say so.
+        const firstStops = framesNeedingUpdate.flatMap((frame) => {
+          const stop = upgradeStopsBetween(
+            frame.frameos_version,
+            latestPublishedRelease,
+            isEsp32CloudFrame(frame) ? 'esp32' : 'linux',
+            publishedUpgradeStops
+          )[0]
+          return stop ? [stop.version] : []
+        })
+        if (firstStops.length === 0) {
+          return title
+        }
+        const stops = [...new Set(firstStops)]
+        const target = stops.length === 1 ? `FrameOS ${stops[0]}` : 'a required release'
+        return `${title} (${firstStops.length === count ? 'all' : firstStops.length} to ${target} first)`
       },
     ],
   }),

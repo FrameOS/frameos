@@ -17,6 +17,7 @@ import uuid
 from typing import Any
 
 from app.models.frame import cached_app_configs, scene_declared_setting_groups, scene_is_from_store
+from app.utils.upgrade_stops import normalize_version, parse_upgrade_stops, upgrade_step
 
 from ..client import ToolContext, segment, segments
 from ..protocol import McpServer
@@ -1211,14 +1212,27 @@ def register_frame_tools(server: McpServer, ctx: ToolContext) -> None:
     async def frame_firmware_info(frame_id: int, check: bool = True, project_id: int | None = None):
         async def go():
             frame = await get_frame(frame_id, project_id)
+            frameos_version = reported_frameos_version(frame)
             result: dict[str, Any] = {
                 "frame_id": frame_id,
                 "mode": frame.get("mode") or "rpios",
                 "platform": platform_of(frame),
-                "frameos_version": frame.get("version"),
+                "frameos_version": frameos_version,
             }
             try:
-                result["latest_release"] = await api.json("GET", "/api/frames/firmware", project_id=project_id)
+                listing = await api.json("GET", "/api/frames/firmware", project_id=project_id)
+                result["latest_release"] = listing
+                # What frame_firmware_update installs now (docs/upgrade-stops.md):
+                # the latest, or a required stop on the way to it.
+                if isinstance(listing, dict):
+                    step = upgrade_step(
+                        frameos_version,
+                        normalize_version(listing.get("release")) or listing.get("release"),
+                        "esp32" if (frame.get("mode") or "rpios") == "embedded" else "linux",
+                        parse_upgrade_stops({"stops": listing.get("upgrade_stops")}),
+                    )
+                    result["next_version"] = step["next"]
+                    result["upgrade_stops"] = step["stops"]
             except Exception as error:  # noqa: BLE001 — the release lookup is a network call
                 result["latest_release_error"] = str(error)
             if (frame.get("mode") or "rpios") != "embedded":
@@ -1235,7 +1249,12 @@ def register_frame_tools(server: McpServer, ctx: ToolContext) -> None:
 
     server.tool(Tool(
         name="frame_firmware_info",
-        description="The frame's FrameOS version against the latest signed release, and (Linux frames) the device's own upgrade status; check=true asks the device to look up the latest release.",
+        description=(
+            "The frame's FrameOS version against the latest signed release, and (Linux frames) the device's own "
+            "upgrade status; check=true asks the device to look up the latest release. next_version is what "
+            "frame_firmware_update installs now: the latest, or a required upgrade stop on the way to it, which "
+            "upgrade_stops lists with why (the next update goes on from there)."
+        ),
         properties={"frame_id": FRAME_ID, "check": {"type": "boolean"}},
         required=["frame_id"],
         annotations={"readOnlyHint": True},
@@ -1266,6 +1285,20 @@ def register_frame_tools(server: McpServer, ctx: ToolContext) -> None:
         required=["confirm", "frame_id"],
         handler=frame_firmware_update,
     ))
+
+
+def reported_frameos_version(frame: dict[str, Any]) -> str | None:
+    """The FrameOS a frame last said it runs, as the frame JSON carries it:
+    an ESP32's last bootup line, else the deploy baseline (which a Linux
+    frame's reports keep current), else the old `version` column."""
+    embedded = frame.get("embedded") if isinstance(frame.get("embedded"), dict) else {}
+    last_boot = embedded.get("lastBoot") if isinstance(embedded.get("lastBoot"), dict) else {}
+    baseline = frame.get("last_successful_deploy") if isinstance(frame.get("last_successful_deploy"), dict) else {}
+    for value in (last_boot.get("frameosVersion"), baseline.get("frameos_version"), frame.get("version")):
+        version = normalize_version(value)
+        if version:
+            return version
+    return None
 
 
 async def _json(api, method: str, path: str, project_id: int | None, **kwargs: Any):

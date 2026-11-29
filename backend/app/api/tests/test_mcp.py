@@ -672,6 +672,46 @@ async def test_frame_asset_tools_pass_the_storage(async_client, db: Session, red
     assert "error" in unknown or unknown["result"].get("isError") is True
 
 
+@pytest.mark.asyncio
+async def test_frame_firmware_info_names_the_next_step(async_client, db: Session, redis):
+    """docs/upgrade-stops.md: the version the frame last reported (an ESP32's
+    bootup line, not the unwritten `version` column) and what
+    frame_firmware_update installs now: a required stop before the latest."""
+    from unittest.mock import AsyncMock, patch
+
+    from app.api import firmware_release
+
+    created = await async_client.post("/api/frames/new", json={
+        "name": "Sticky", "frame_host": "", "server_host": "localhost", "mode": "embedded", "platform": "esp32-s3",
+    })
+    assert created.status_code == 200, created.text
+    frame_id = created.json()["frame"]["id"]
+    frame = frame_row(db, frame_id)
+    frame.embedded = {**(frame.embedded or {}), "lastBoot": {"frameosVersion": "2026.9.3"}}
+    db.commit()
+
+    firmware_release.clear_release_cache()
+    release = {"tag_name": "v2027.2.1", "assets": [{
+        "name": "upgrade-stops.json", "size": 200,
+        "browser_download_url": "https://github.com/FrameOS/frameos/releases/download/v2027.2.1/upgrade-stops.json",
+    }]}
+    stops = {"stops": [{"version": "2026.12.1", "components": ["esp32"], "reason": "Moves the state partition."}]}
+    with patch("app.api.firmware_release._fetch_latest_release", new_callable=AsyncMock, return_value=release), \
+            patch("app.api.firmware_release._fetch_upgrade_stops_asset", new_callable=AsyncMock, return_value=stops):
+        info = result_json(await call(async_client, "frame_firmware_info", {"frame_id": frame_id}))
+        frame = frame_row(db, frame_id)
+        frame.embedded = {**frame.embedded, "lastBoot": {"frameosVersion": "2026.12.1"}}
+        db.commit()
+        on_stop = result_json(await call(async_client, "frame_firmware_info", {"frame_id": frame_id}))
+    firmware_release.clear_release_cache()
+
+    assert info["frameos_version"] == "2026.9.3"
+    assert info["next_version"] == "2026.12.1"
+    assert info["upgrade_stops"] == [{"version": "2026.12.1", "reason": "Moves the state partition."}]
+    assert on_stop["next_version"] == "2027.2.1"
+    assert on_stop["upgrade_stops"] == []
+
+
 def test_schema_validation_subset():
     schema = {
         "type": "object",

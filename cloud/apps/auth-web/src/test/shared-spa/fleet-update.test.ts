@@ -200,6 +200,19 @@ describe("fleetUpdateLogic on the cloud", () => {
     expect(fleetUpdateLogic.values.updateAllTitle).toBe(`Update 3 active frames to FrameOS ${LATEST}`);
   });
 
+  it("says when the update installs a required upgrade stop first (docs/upgrade-stops.md)", () => {
+    // The frames run 2026.9.20; the latest is 2026.9.22.
+    publishedReleaseModel.actions.setPublishedUpgradeStops([
+      { version: "2026.9.21", components: ["esp32", "linux"], reason: "Moves the state partition." },
+    ]);
+    expect(fleetUpdateLogic.values.updateAllTitle).toBe(`Update 3 active frames to FrameOS ${LATEST} (all to FrameOS 2026.9.21 first)`);
+    publishedReleaseModel.actions.setPublishedUpgradeStops([
+      { version: "2026.9.21", components: ["backend"], reason: "Not the frames'." },
+    ]);
+    expect(fleetUpdateLogic.values.updateAllTitle).toBe(`Update 3 active frames to FrameOS ${LATEST}`);
+    publishedReleaseModel.actions.setPublishedUpgradeStops([]);
+  });
+
   it("asks the frames one after another, spins until the last request, and runs once at a time", async () => {
     fleetUpdateLogic.actions.updateAllFrames();
     expect(fleetUpdateLogic.values.updatingAll).toBe(true);
