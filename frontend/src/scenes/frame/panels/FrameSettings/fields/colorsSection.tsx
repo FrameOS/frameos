@@ -236,7 +236,10 @@ export function ColorsSection(): JSX.Element {
               </span>
               <Select
                 value={colors.inks ?? 'measured'}
-                onChange={(value) => setColors({ ...colors, inks: value === 'warmSkin' ? 'warmSkin' : undefined })}
+                onChange={(value) => {
+                  const rest = Object.fromEntries(Object.entries(colors).filter(([key]) => key !== 'inks'))
+                  setColors(value === 'warmSkin' ? { ...rest, inks: 'warmSkin' } : rest)
+                }}
                 options={[
                   { value: 'measured', label: 'As measured' },
                   { value: 'warmSkin', label: 'Warm skin' },
