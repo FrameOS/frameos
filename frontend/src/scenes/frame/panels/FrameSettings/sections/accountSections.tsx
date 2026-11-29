@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { upgradeStopNoticeForDeviceStatus } from '../../../../../utils/upgradeStops'
 import { useActions, useValues } from 'kea'
 import equal from 'fast-deep-equal'
 import { ArrowDownTrayIcon, ArrowPathIcon, InformationCircleIcon } from '@heroicons/react/24/outline'
@@ -28,7 +29,8 @@ import { frameAdminUpgradeLogic } from '../frameAdminUpgradeLogic'
 import {
   displayVersion,
   hasSettingsFieldValue,
-  latestUpgradeVersion,
+  newestUpgradeReleaseUrl,
+  newestUpgradeVersion,
   settingsInputValue,
   upgradeBuildLabel,
   upgradeHostLabel,
@@ -491,11 +493,12 @@ export function FrameAdminUpgradeSection(): JSX.Element {
   const { checkUpgradeStatus, dryRunUpgrade, confirmStartUpgrade, loadUpgradeStatus } =
     useActions(frameAdminUpgradeLogic)
 
-  const latestVersion = latestUpgradeVersion(upgradeStatus)
+  const latestVersion = newestUpgradeVersion(upgradeStatus)
   const updateAvailable = upgradeStatus?.update_available === true
   const checkingOrPolling = upgradeStatusLoading || isUpgradePolling || upgradeStatusIsActive
   const upgradeDisabled = checkingOrPolling || !updateAvailable
-  const releaseUrl = upgradeStatus?.latest_release?.html_url
+  const releaseUrl = newestUpgradeReleaseUrl(upgradeStatus)
+  const stopNotice = upgradeStopNoticeForDeviceStatus(upgradeStatus)
   const build = upgradeBuildLabel(upgradeStatus)
   const hostLabel = upgradeHostLabel(upgradeStatus)
 
@@ -556,6 +559,7 @@ export function FrameAdminUpgradeSection(): JSX.Element {
                 upgradeStatus?.message ||
                 (updateAvailable ? 'A newer stable release is available.' : 'No upgrade has been checked yet.')}
             </div>
+            {stopNotice ? <div className="frameos-muted text-xs">{stopNotice}</div> : null}
             {upgradeStatus?.log_path ? (
               <div className="frameos-muted text-xs break-all">Log: {upgradeStatus.log_path}</div>
             ) : null}

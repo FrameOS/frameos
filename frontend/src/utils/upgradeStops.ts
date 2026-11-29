@@ -185,3 +185,16 @@ export function upgradeStopNotice(
   const why = first.reason ? ` ${first.reason.replace(/\s*$/, '')}${/[.!?]$/.test(first.reason.trim()) ? '' : '.'}` : ''
   return `This update installs FrameOS ${first.version} first: it has to run before anything newer.${why}${rest}`
 }
+
+/** The same sentence for a Linux frame's own update status
+ * (frameos/upgrade.nim: `current_version`, `newest_version` when a stop
+ * comes first, and the `upgrade_stops` still ahead). */
+export function upgradeStopNoticeForDeviceStatus(
+  status: { current_version?: unknown; newest_version?: unknown; upgrade_stops?: unknown } | null | undefined
+): string | null {
+  const ahead = Array.isArray(status?.upgrade_stops) ? status.upgrade_stops : []
+  const stops = ahead
+    .filter((stop): stop is Record<string, unknown> => Boolean(stop) && typeof stop === 'object')
+    .map((stop) => ({ ...stop, components: ['linux'] }))
+  return upgradeStopNotice(status?.current_version, status?.newest_version, 'linux', parseUpgradeStops({ stops }))
+}

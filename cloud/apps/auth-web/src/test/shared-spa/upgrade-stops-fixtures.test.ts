@@ -10,6 +10,7 @@ import {
   nextUpgradeVersion,
   parseUpgradeStops,
   upgradeStopNotice,
+  upgradeStopNoticeForDeviceStatus,
   upgradeStopsBetween,
 } from "../../../../../../frontend/src/utils/upgradeStops";
 import { UPGRADE_STOP_COMPONENTS } from "../../../../../../frontend/src/generated/upgradeStops.gen";
@@ -76,5 +77,29 @@ describe("upgradeStopNotice", () => {
       "This update installs FrameOS 2026.12.1 first: it has to run before anything newer. " +
         "Moves the state partition to its new layout. 1 more required release follows before 2027.2.1.",
     );
+  });
+});
+
+describe("upgradeStopNoticeForDeviceStatus", () => {
+  // frameos/upgrade.nim applyUpgradePathToStatus: latest_version is what an
+  // update installs, newest_version and upgrade_stops only with a stop ahead.
+  it("words a Linux frame's own status", () => {
+    expect(
+      upgradeStopNoticeForDeviceStatus({
+        current_version: "2026.9.3",
+        latest_version: "2026.12.1",
+        newest_version: "2027.2.1",
+        upgrade_stops: [{ version: "2026.12.1", reason: "Moves the state folder." }],
+      }),
+    ).toBe(
+      "This update installs FrameOS 2026.12.1 first: it has to run before anything newer. " +
+        "Moves the state folder. Update again once it runs to get 2027.2.1.",
+    );
+  });
+
+  it("is nothing without a stop, or for what is not a status", () => {
+    expect(upgradeStopNoticeForDeviceStatus({ current_version: "2026.9.3", latest_version: "2027.2.1" })).toBeNull();
+    expect(upgradeStopNoticeForDeviceStatus(null)).toBeNull();
+    expect(upgradeStopNoticeForDeviceStatus({ upgrade_stops: "2026.12.1", newest_version: 7 })).toBeNull();
   });
 });

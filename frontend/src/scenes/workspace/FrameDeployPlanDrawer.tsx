@@ -131,6 +131,12 @@ import { timezoneOptions } from '../../decorators/timezones'
 import { downloadJson } from '../../utils/objectUrl'
 import { sceneUpdatesLogic, type PendingSceneUpdate } from '../frame/panels/Scenes/sceneUpdatesLogic'
 import { SceneUpdatesSection } from './SceneUpdatesSection'
+import {
+  parseUpgradeStops,
+  upgradeStopNotice,
+  upgradeStopNoticeForDeviceStatus,
+  type UpgradeStop,
+} from '../../utils/upgradeStops'
 
 interface DeployPlanProgressStep {
   label: string
@@ -1028,6 +1034,12 @@ function ShellLessDeploySection({
   const inFlight = deviceUpgradeInFlight(status)
   const deviceVersion = normalizedFirmwareVersion(status?.current_version) ?? deployedFrameosVersion(lastDeploy)
   const latestVersion = normalizedFirmwareVersion(status?.latest_version) ?? CURRENT_FRAMEOS_VERSION
+  // With a required stop ahead (docs/upgrade-stops.md) `latest_version` is
+  // the stop an update installs; `newest_version` is the latest release.
+  const newestVersion =
+    normalizedFirmwareVersion(typeof status?.newest_version === 'string' ? status.newest_version : null) ??
+    latestVersion
+  const stopNotice = upgradeStopNoticeForDeviceStatus(status)
   // The frame's own answer wins; before it arrives the backend's release is
   // the best guess at "latest".
   const updateAvailable = status
@@ -1066,10 +1078,10 @@ function ShellLessDeploySection({
     versionRow = (
       <CloudStatusRow
         label="FrameOS"
-        value={`${deviceVersion} → ${latestVersion}`}
+        value={`${deviceVersion} → ${newestVersion}`}
         detail={
           <>
-            A newer release is published; the frame installs it itself.
+            {stopNotice ?? 'A newer release is published; the frame installs it itself.'}
             {problemLines}
           </>
         }
@@ -2403,6 +2415,7 @@ function OtaUpdateCard({
         )}
       </div>
       {otaSupported ? <FirmwareUpdateState state={updateState} noun="firmware" /> : null}
+      {otaSupported ? <BackendOtaUpgradeStopNote frame={frame} /> : null}
       {deploy ? (
         <div className="space-y-2">
           <DeployChoiceButton
@@ -2628,6 +2641,37 @@ function normalizedFirmwareVersion(value?: string | null): string | null {
   return trimmed || null
 }
 
+/** What an update installs when a required stop lies between the release
+ * the frame runs and `target` (docs/upgrade-stops.md); nothing otherwise. */
+function UpgradeStopNote({
+  current,
+  target,
+  component,
+  stops,
+}: {
+  current: string | null | undefined
+  target: string | null | undefined
+  component: 'esp32' | 'linux'
+  stops: UpgradeStop[]
+}): JSX.Element | null {
+  const notice = upgradeStopNotice(current, target, component, stops)
+  return notice ? <div className="frame-tool-muted text-xs leading-4">{notice}</div> : null
+}
+
+/** The backend's ESP32 card: the release the board last reported against
+ * the latest the plane lists, and the stops it serves with it. */
+function BackendOtaUpgradeStopNote({ frame }: { frame: FrameType }): JSX.Element | null {
+  const releaseInfo = useCloudFirmwareRelease(frame, true)
+  return (
+    <UpgradeStopNote
+      current={frame.last_successful_deploy?.frameos_version}
+      target={releaseInfo.release}
+      component="esp32"
+      stops={releaseInfo.upgradeStops}
+    />
+  )
+}
+
 interface CloudFirmwareReleaseInfo {
   loading: boolean
   error: string | null
@@ -2636,6 +2680,9 @@ interface CloudFirmwareReleaseInfo {
   release: string | null
   /** Byte size of this frame's published firmware asset. */
   assetSize: number | null
+  /** The required upgrade stops the plane serves beside the listing
+   * (docs/upgrade-stops.md): an update below one installs it first. */
+  upgradeStops: UpgradeStop[]
 }
 
 function useCloudFirmwareRelease(frame: FrameType, enabled: boolean): CloudFirmwareReleaseInfo {
@@ -2644,13 +2691,14 @@ function useCloudFirmwareRelease(frame: FrameType, enabled: boolean): CloudFirmw
     error: null,
     release: null,
     assetSize: null,
+    upgradeStops: [],
   })
   useEffect(() => {
     if (!enabled) {
       return
     }
     let cancelled = false
-    setInfo({ loading: true, error: null, release: null, assetSize: null })
+    setInfo({ loading: true, error: null, release: null, assetSize: null, upgradeStops: [] })
     Promise.all([fetchReleaseFirmwareListing(), releaseFirmwarePlatformForFrame(frame)])
       .then(([listing, platform]) => {
         if (cancelled) {
@@ -2662,6 +2710,7 @@ function useCloudFirmwareRelease(frame: FrameType, enabled: boolean): CloudFirmw
           error: null,
           release: normalizedFirmwareVersion(listing.release),
           assetSize: asset?.size ?? null,
+          upgradeStops: parseUpgradeStops({ stops: listing.upgrade_stops }),
         })
       })
       .catch((error) => {
@@ -2673,6 +2722,7 @@ function useCloudFirmwareRelease(frame: FrameType, enabled: boolean): CloudFirmw
           error: error instanceof Error ? error.message : String(error),
           release: null,
           assetSize: null,
+          upgradeStops: [],
         })
       })
     return () => {
@@ -2973,7 +3023,10 @@ function CloudDeployStatus({
         <CloudStatusRow
           label={versionLabel}
           value={`${deviceVersion} → ${releaseInfo.release}`}
-          detail="A newer release is published."
+          detail={
+            upgradeStopNotice(deviceVersion, releaseInfo.release, isEsp32 ? 'esp32' : 'linux', releaseInfo.upgradeStops) ??
+            'A newer release is published.'
+          }
           tone="warn"
         />
       )
@@ -3241,6 +3294,12 @@ function CloudOtaDeployView({
                   The device already runs the latest release ({releaseInfo.release}); asking it to update is a no-op.
                 </div>
               ) : null}
+              <UpgradeStopNote
+                current={deviceVersion}
+                target={releaseInfo.release}
+                component="esp32"
+                stops={releaseInfo.upgradeStops}
+              />
               <FirmwareUpdateState state={updateState} noun="firmware" />
               {/* The button and the checkbox are both inline boxes; without a
                   flex row they sat on one line touching each other. */}
@@ -3706,6 +3765,12 @@ function CloudPiUpdateCard({
             The device already runs the latest release ({releaseInfo.release}); asking it to update is a no-op.
           </div>
         ) : null}
+        <UpgradeStopNote
+          current={deviceVersion}
+          target={releaseInfo.release}
+          component="linux"
+          stops={releaseInfo.upgradeStops}
+        />
         <FirmwareUpdateState state={updateState} noun="release" />
         {/* Same row as the ESP32 card: the button and the checkbox are inline
             boxes and touched each other without one. */}

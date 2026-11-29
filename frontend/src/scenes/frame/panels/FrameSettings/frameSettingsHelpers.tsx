@@ -152,6 +152,16 @@ export function latestUpgradeVersion(status: FrameOSUpgradeStatus | null): strin
   return status?.latest_version || status?.latest_release?.version
 }
 
+/** The newest release: what "Latest release" shows, past any required stop. */
+export function newestUpgradeVersion(status: FrameOSUpgradeStatus | null): string | undefined {
+  return status?.newest_version || latestUpgradeVersion(status)
+}
+
+export function newestUpgradeReleaseUrl(status: FrameOSUpgradeStatus | null): string | undefined {
+  return status?.newest_version ? status.newest_release?.html_url : status?.latest_release?.html_url
+}
+
+
 /** The "Release build" row of the upgrade card. Debian and Ubuntu hosts see
  * the distro release because it decides which precompiled binary they get
  * (bookworm vs trixie, and bullseye gets none). A Buildroot image is not

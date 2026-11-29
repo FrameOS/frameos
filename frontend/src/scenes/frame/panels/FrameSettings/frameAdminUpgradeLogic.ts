@@ -42,9 +42,16 @@ export interface FrameOSUpgradeStatus {
   target?: string
   target_error?: string
   host?: FrameOSUpgradeHost
+  /** The release an update installs now: the latest, or a required stop
+   * on the way to it (docs/upgrade-stops.md). */
   latest_version?: string
   latest_error?: string
   latest_release?: FrameOSUpgradeRelease
+  /** The latest release, present only when a required stop comes first. */
+  newest_version?: string
+  newest_release?: FrameOSUpgradeRelease
+  /** The required stops still ahead, oldest first. */
+  upgrade_stops?: { version: string; reason: string }[]
   update_available?: boolean
   updated_at?: string
   started_at?: string
