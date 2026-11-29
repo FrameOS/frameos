@@ -25,7 +25,9 @@ proc screenLockSvg*(width, height, panelW, panelH, rotate: int, flip: string, ke
   ## panel turned `rotate` degrees: `keys` are `[x, y]` shares of the panel
   ## unrotated (the contract's `screenLock` payload), each put on the
   ## picture's edge nearest to where it lands.
-  let t = max(min(width, height) div 20, 8) # a tab's depth; it is four deep long
+  let
+    t = max(min(width, height) div 20, 8) # a tab's depth
+    half = t * 3 div 2                      # half its length: three deep, a gap between neighbouring keys' tabs
   result = SvgNode(tag: "svg", attrs: @[("width", $width), ("height", $height)],
     children: @[box(0, 0, width, height, "rgba(0,0,0,0.5)")])
   if keys.isNil or keys.kind != JArray:
@@ -41,9 +43,9 @@ proc screenLockSvg*(width, height, panelW, panelH, rotate: int, flip: string, ke
     # On its edge, the nearest: white on the grey, its depth in from the edge.
     result.children.add(
       if min(x, width - 1 - x) <= min(y, height - 1 - y):
-        box(if x < width div 2: 0 else: width - t, y - 2 * t, t, 4 * t, "#fff")
+        box(if x < width div 2: 0 else: width - t, y - half, t, 2 * half, "#fff")
       else:
-        box(x - 2 * t, if y < height div 2: 0 else: height - t, 4 * t, t, "#fff"))
+        box(x - half, if y < height div 2: 0 else: height - t, 2 * half, t, "#fff"))
 
 proc drawScreenLock*(image: Image, frameConfig: FrameConfig, keys: JsonNode) =
   ## Over the picture a render left in `image`. What the canvas holds is then

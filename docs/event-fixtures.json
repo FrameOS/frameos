@@ -3259,7 +3259,7 @@
    },
    {
     "name": "two keys held together lock the screen, and only they unlock it",
-    "why": "`screenLock` (docs/buttons.md \"The screen lock\") flips the frame's lock and draws again: a locked frame's host greys every picture. While locked, a key, a touch or a swipe at the frame (origin driver or system) reaches nothing, the scene and the frame's map alike (the other pair held opens no scene list), except the rule that makes `screenLock`: here AI and DOWN held together, the Sticky's. Sent from outside (the API) an event acts as ever. Unlocked, a key reaches the scene again.",
+    "why": "`screenLock` (docs/buttons.md \"The screen lock\") flips the frame's lock and draws again: a locked frame's host greys every picture. While locked, a key, a touch or a swipe at the frame (origin driver or system) reaches nothing, the scene and the frame's map alike (the other pair held opens no scene list), except the rule that makes `screenLock`: here UP and DOWN held together, the Sticky's. Sent from outside (the API) an event acts as ever. Unlocked, a key reaches the scene again.",
     "scenes": [
      {
       "id": "fixtures/dispatcher/lockKeys",
@@ -3304,7 +3304,7 @@
      {
       "event": "button",
       "match": {
-       "label": "AI+DOWN",
+       "label": "DOWN+UP",
        "action": "longPress"
       },
       "emit": "screenLock",
@@ -3339,7 +3339,7 @@
         "origin": "system",
         "event": "button",
         "payload": {
-         "label": "AI+DOWN",
+         "label": "DOWN+UP",
          "action": "longPress",
          "role": "back"
         }
@@ -3365,7 +3365,7 @@
         "origin": "system",
         "event": "button",
         "payload": {
-         "label": "DOWN+UP",
+         "label": "AI+UP",
          "action": "longPress",
          "role": "back"
         }
@@ -3402,7 +3402,7 @@
         "origin": "system",
         "event": "button",
         "payload": {
-         "label": "AI+DOWN",
+         "label": "DOWN+UP",
          "action": "longPress",
          "role": "back"
         }

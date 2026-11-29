@@ -237,7 +237,7 @@
   its edges (`fos_board_key_role`). The firmware finds its voice key by label,
   so a voice rule always names a label.
 - **The screen lock** (docs/buttons.md of that name): two keys a board marks
-  `lock` (the Sticky's Action key and DOWN) held emit `screenLock`; the dispatcher
+  `lock` (the Sticky's UP and DOWN) held emit `screenLock`; the dispatcher
   keeps `locked` and lets nothing at the frame through but a frame-map rule
   that unlocks, and a host greys each render with `screen_lock.nim`. A new
   host draws it the same way; a new input path goes through `processInput`.

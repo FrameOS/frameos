@@ -28,7 +28,7 @@ The standard, in short (docs/buttons.md has the why):
   `forward`, up from the bottom the scene list, down from the top the
   scene's settings.
 - No double or triple press, anywhere: two presses are two presses.
-- Two keys a board marks `lock` (the reTerminal Sticky's Action key and DOWN) held
+- Two keys a board marks `lock` (the reTerminal Sticky's UP and DOWN) held
   together lock the screen and unlock it, in place of Home for that pair.
 """
 
@@ -117,7 +117,7 @@ def default_event_map(keys: Iterable[dict[str, Any]], *, touch: bool, mic: bool)
         rules.append(_role_rule("prev", "longPress", "setCurrentScene", {"direction": "prev"}))
         rules.append(_role_rule("next", "longPress", "setCurrentScene", {"direction": "next"}))
     # The screen lock: its two keys held together, by the label the pair
-    # makes ("AI+DOWN", input_state.nim: in byte order), ahead of the rules
+    # makes ("DOWN+UP", input_state.nim: in byte order), ahead of the rules
     # that make every other pair Back. The payload says where they sit, for
     # the marks a locked screen draws beside them (screen_lock.nim).
     lock = [k for k in held if k.get("lock")]

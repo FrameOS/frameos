@@ -1051,10 +1051,10 @@ def test_embedded_hardware_preset_for_seeed_reterminal_sticky():
     assert frame.event_map[0]["match"] == {"label": "AI", "action": "longPress"}
     assert frame.event_map[1]["match"] == {"role": "prev", "action": "longPress"}
     assert frame.event_map[2]["match"] == {"role": "next", "action": "longPress"}
-    # AI and DOWN held together lock the screen, ahead of the rule that makes
+    # UP and DOWN held together lock the screen, ahead of the rule that makes
     # every other pair held Home (docs/buttons.md "The screen lock").
-    assert frame.event_map[3]["match"] == {"label": "AI+DOWN", "action": "longPress"}
-    assert frame.event_map[3]["as"] == {"keys": [[0.08, 0], [0.38, 0]]}
+    assert frame.event_map[3]["match"] == {"label": "DOWN+UP", "action": "longPress"}
+    assert frame.event_map[3]["as"] == {"keys": [[0.26, 0], [0.38, 0]]}
     assert frame.event_map[4]["match"] == {"role": "back", "action": "press"}
     assert frame.event_map[5]["match"] == {"role": "back", "action": "longPress"}
     assert not any(rule["match"] == {"label": "AI", "action": "press"} for rule in frame.event_map)

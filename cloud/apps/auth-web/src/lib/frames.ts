@@ -400,7 +400,7 @@ export function frameSettingsRefusal(
 }
 
 // 2026.11.17: `screenLock` (docs/buttons.md "The screen lock"), emitted by a
-// rule of `event_map` (the reTerminal Sticky's AI and DOWN held). The events
+// rule of `event_map` (the reTerminal Sticky's UP and DOWN held). The events
 // contract's `screenLock.since`.
 export const screenLockMinVersion = "2026.11.17";
 

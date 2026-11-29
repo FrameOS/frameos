@@ -50,8 +50,8 @@ const KEY_TITLES: Record<string, string> = { AI: 'Action' }
 
 /**
  * A key's name to show, by its label (case-insensitive): the label itself
- * unless the key has a name of its own. Two keys held together ("AI+DOWN",
- * docs/buttons.md) are each named: "Action + DOWN".
+ * unless the key has a name of its own. Two keys held together ("AI+UP",
+ * docs/buttons.md) are each named: "Action + UP".
  */
 export function keyTitle(label: string): string {
   const one = (key: string): string => KEY_TITLES[key.trim().toUpperCase()] ?? key.trim()

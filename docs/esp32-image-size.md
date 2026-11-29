@@ -1830,7 +1830,7 @@ nothing of the gesture rules is a float in the image.
 
 ## The screen lock (2026-11-29)
 
-AI and DOWN held on the reTerminal Sticky (docs/buttons.md "The screen
+UP and DOWN held on the reTerminal Sticky (docs/buttons.md "The screen
 lock"), measured against main (46e1220f4) by two local builds of the generic
 S3 image: **+2,176 app bytes**. `screenLockSvg` 912 and its `box` 249 (the
 grey and the tabs as an SVG node tree), `unlocks` 140, `drawScreenLock` 130,

@@ -88,7 +88,7 @@ configured with: they are read as `primary`.
 | reTerminal E1001 / E1002 | REFRESH (voice) | RIGHT / LEFT (see below) | both arrows together | both arrows held | — |
 | reTerminal E1003 | REFRESH (voice) | RIGHT / LEFT (see below) | both arrows, or a swipe | held, or a swipe | — |
 | reTerminal E1004 | REFRESH (Home) | LEFT / RIGHT | both arrows together | REFRESH held, both arrows held | — |
-| reTerminal Sticky | AI (voice) | UP / DOWN | two keys, or a swipe | two keys held, or a swipe (Action and DOWN held: the screen lock) | — |
+| reTerminal Sticky | AI (voice) | UP / DOWN | two keys, or a swipe | two keys held, or a swipe (UP and DOWN held: the screen lock) | — |
 | CrowPanel 5.79" / 4.2" e-paper | OK (Home) | PREV / NEXT | EXIT | HOME; EXIT held | — |
 | PhotoPainter | KEY1 (voice) | BOOT is Next | KEY1 and BOOT together | held together | — |
 | XIAO ePaper EE02–EE05 | KEY2 (Home) | KEY1 / KEY3 | two keys together | held together | — |
@@ -120,15 +120,15 @@ to reach) have not been checked on the hardware yet.
 
 A frame carried about (the Sticky in a pocket, on a fridge within reach of
 children) can be locked, so nothing pressed or touched does anything. On the
-reTerminal Sticky the Action key (labelled AI) and DOWN, its first and third
-keys, held together lock it, and held together again unlock it. Every other
-pair held is still Home. People are told "Action": `AI` is only the key's
-label in the map (the firmware finds the voice key by it).
+reTerminal Sticky UP and DOWN, its second and third keys, held together for a
+second lock it, with one thumb, and held together again unlock it. Pressed
+together briefly they are still Back, and Action with either held is still
+Home.
 
 - Two keys a board marks `lock` in `EMBEDDED_BOARD_KEYS` (each with where it
   sits on the panel unrotated, `[x, y]` as shares of its width and height)
   make one rule of the preset's map, ahead of the rules that make every pair
-  Back: the pair held (`label` "AI+DOWN", in byte order, as `input_state.nim`
+  Back: the pair held (`label` "DOWN+UP", in byte order, as `input_state.nim`
   names a pair) emits `screenLock` with the keys' places as `keys`. Any rule
   may emit it (the contract's `screenLock`; Settings > Button actions offers
   "Screen lock" on any key), without `keys` too.
@@ -146,7 +146,7 @@ label in the map (the firmware finds the voice key by it).
   greyed twice.
 - The lock lives in RAM: a restart unlocks. A board rendered on its plane
   (`render_mode: remote`) does not keep it between pulls.
-- The Sticky's layout says it on its home screen ("Two keys · Action+Down:
+- The Sticky's layout says it on its home screen ("Two keys · Up+Down:
   lock"), read off the frame's map.
 
 ## Where it lives
