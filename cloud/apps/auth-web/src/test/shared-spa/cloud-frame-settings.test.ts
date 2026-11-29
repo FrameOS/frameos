@@ -85,6 +85,8 @@ import {
   cloudFrameSupportsEpaperWaveform,
   epaperWaveformCloudFrameSettingKeys,
   epaperWaveformCloudFrameSettingsMinVersion,
+  cloudFrameSupportsInkTuning,
+  inkTuningCloudFrameSettingsMinVersion,
 } from "../../../../../../frontend/src/utils/cloudFrameSettings";
 import {
   EPAPER_WAVEFORM_OPTIONS_MAX,
@@ -859,6 +861,21 @@ describe("cloud settings push", () => {
         esp32CloudFrameSettingKeysForVersion("2026.10.4"),
       ),
     ).toEqual({ palette: { name: "Spectra 6", colors: ["#000000", "#ffffff"], colorNames: ["black", "white"] } });
+  });
+
+  it("sends the ink tuning only to firmware that takes it", () => {
+    // Older firmware refuses the whole push on an unknown `colors` key.
+    const colors = { autoFit: "default", global: { exposure: -0.5 }, inks: "warmSkin" };
+    const keys = cloudFrameSettingKeysForVersion("2026.12.6");
+    expect(cloudFrameSupportsInkTuning("2026.12.5")).toBe(false);
+    expect(cloudFrameSupportsInkTuning(inkTuningCloudFrameSettingsMinVersion)).toBe(true);
+    expect(cloudFrameSettingsPayload({ colors }, keys, "2026.12.6")).toEqual({ colors });
+    expect(cloudFrameSettingsPayload({ colors }, keys, "2026.12.5")).toEqual({
+      colors: { autoFit: "default", global: { exposure: -0.5 } },
+    });
+    expect(cloudFrameSettingsPayload({ colors }, keys, null)).toEqual({
+      colors: { autoFit: "default", global: { exposure: -0.5 } },
+    });
   });
 
   it("gates the colours batch on its floor, Pi/Linux only", () => {

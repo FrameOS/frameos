@@ -103,9 +103,60 @@ proc fitPaletteOverride*(override, default: seq[(int, int, int)]): seq[(int, int
     return result
   default
 
+# ------------------------------------------------------------ dither inks
+#
+# What the dither aims at need not be what the panel shows. Error diffusion
+# makes a region's average match the input as measured in the palette it is
+# given, so a palette moved by the inverse of a linear color change makes
+# that change on the panel without a pass over the pixels, and a small shift
+# of one ink moves the colors mixed from it. The panel still shows its inks.
+# Set by utils/asset_colors (`refreshDitherInks`); a driver `.so` gets them
+# applied, as its override (drivers.nim).
+
+var
+  ditherInkShifts {.threadvar.}: seq[(int, int, int)]
+    ## Added to Spectra 6's six inks (black, white, yellow, red, blue,
+    ## green); empty = none.
+  ditherInkGain {.threadvar.}: float
+    ## The frame's linear correction, v' = gain * v + offset on 0 .. 1
+    ## channels; 0 = none.
+  ditherInkOffset {.threadvar.}: float
+
+proc setDitherInks*(shifts: seq[(int, int, int)], gain, offset: float) =
+  ditherInkShifts = shifts
+  ditherInkGain = gain
+  ditherInkOffset = offset
+
+proc ditherInksActive*(): bool =
+  ditherInkShifts.len > 0 or (ditherInkGain > 0 and (ditherInkGain != 1.0 or ditherInkOffset != 0.0))
+
+proc ditherInks*(palette: seq[(int, int, int)]): seq[(int, int, int)] =
+  ## `palette` as the dither aims at it: the ink shifts on a Spectra 6 table,
+  ## then each ink at the color the frame's linear correction maps onto it.
+  ## Channels may leave 0 .. 255; the dither's arithmetic is plain ints.
+  result = palette
+  # A Spectra 6 table: seven entries with the hole at 4, or its six inks as
+  # a host that drops the hole knows them (assetColorsPanelPalette).
+  let spectra = ditherInkShifts.len == 6 and
+    ((palette.len == 7 and palette.paletteHasHole(4)) or palette.len == 6)
+  if spectra:
+    var ink = 0
+    for i in 0 ..< palette.len:
+      if palette[i][0] < 999:
+        let shift = ditherInkShifts[ink]
+        result[i] = (palette[i][0] + shift[0], palette[i][1] + shift[1], palette[i][2] + shift[2])
+        inc ink
+  if ditherInkGain > 0 and (ditherInkGain != 1.0 or ditherInkOffset != 0.0):
+    template undo(v: int): int =
+      int(floor(((v.float / 255.0 - ditherInkOffset) / ditherInkGain) * 255.0 + 0.5))
+    for i in 0 ..< result.len:
+      if result[i][0] < 999:
+        result[i] = (undo(result[i][0]), undo(result[i][1]), undo(result[i][2]))
+
 proc activePalette*(default: seq[(int, int, int)]): seq[(int, int, int)] =
-  ## The per-photo override fitted onto `default` (see fitPaletteOverride).
-  fitPaletteOverride(renderPaletteOverride, default)
+  ## The per-photo override fitted onto `default` (see fitPaletteOverride),
+  ## as the dither aims at it (ditherInks).
+  ditherInks(fitPaletteOverride(renderPaletteOverride, default))
 
 template clip8(value: int): uint8 =
   ## A template, not an inline proc: the dither loops are -O2 on the ESP32

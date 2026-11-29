@@ -9,7 +9,7 @@ import {
   panelPaletteForFrame,
   visiblePalette,
 } from '../../utils/assetColors/devicePalette'
-import { ditherToPalette } from '../../utils/assetColors/dither'
+import { type FrameInkTuning, finishFramePicture } from '../../utils/assetColors/inks'
 import {
   type AssetColorProfile,
   type RgbTriplet,
@@ -55,6 +55,8 @@ export interface PhotoPreviewTarget {
   autoFit: boolean
   /** The frame's fine tuning (`colors.global`), when it has any. */
   global: AssetColorProfile | null
+  /** The frame's ink tuning (`colors.inks`). */
+  inks: FrameInkTuning | null
 }
 
 export const FULL_FIDELITY_TARGET: PhotoPreviewTarget = {
@@ -66,6 +68,7 @@ export const FULL_FIDELITY_TARGET: PhotoPreviewTarget = {
   height: 0,
   autoFit: false,
   global: null,
+  inks: null,
 }
 
 const PANEL_FAMILIES: [PanelPaletteKind, string][] = [
@@ -96,6 +99,7 @@ function frameTarget(frame: FrameType): PhotoPreviewTarget {
     ...panelRenderSize(frame),
     autoFit: mode === 'on' || (mode !== 'off' && panelAutoFitByDefault(frame, deviceLabel)),
     global: global && profileHasAdjustments(global) ? { ...global, palette: null } : null,
+    inks: frame.colors?.inks ?? null,
   }
 }
 
@@ -112,6 +116,7 @@ export function photoPreviewTargets(frames: FrameType[]): PhotoPreviewTarget[] {
         ...PANEL_FAMILY_SIZE,
         autoFit: autoFitByDefaultForKind(kind),
         global: null,
+        inks: null,
       })
     ),
   ]
@@ -218,11 +223,12 @@ export function renderPhotoPreview(
       applyAssetColors(imageData.data, { ...defaultAssetColorProfile(), ...endPoints })
     }
   }
-  if (target.global) {
-    applyAssetColors(imageData.data, target.global)
-  }
-  if (target.group !== 'original' && palette.length > 0) {
-    ditherToPalette(imageData.data, width, height, palette)
-  }
+  finishFramePicture(imageData.data, width, height, {
+    table: target.palette,
+    palette,
+    global: target.global,
+    inks: target.inks,
+    dithered: target.group !== 'original',
+  })
   return imageData
 }

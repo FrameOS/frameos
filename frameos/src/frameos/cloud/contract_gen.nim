@@ -126,6 +126,8 @@ const CloudContractSettings* = @[
     Rule(kind: rkObject, keys: @[
       KeyRule(name: "autoFit", rule:
         Rule(kind: rkString, strEnum: @["default", "on", "off"])),
+      KeyRule(name: "inks", rule:
+        Rule(kind: rkString, strEnum: @["measured", "warmSkin"])),
       KeyRule(name: "global", rule:
         Rule(kind: rkObject, keys: @[
           KeyRule(name: "exposure", rule:

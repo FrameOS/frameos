@@ -128,9 +128,11 @@ export function ditherToPalette(
   height: number,
   palette: RgbTriplet[],
   out: Uint8ClampedArray | Uint8Array = pixels,
-  jitterAmp = DITHER_JITTER_DEFAULT_AMP
+  jitterAmp = DITHER_JITTER_DEFAULT_AMP,
+  /** What the dither aims at, when it is not the inks it paints (inks.ts `ditherInks`). */
+  aim: RgbTriplet[] = palette
 ): void {
-  const indices = ditherPaletteIndices(pixels, width, height, palette, jitterAmp)
+  const indices = ditherPaletteIndices(pixels, width, height, aim, jitterAmp)
   for (let i = 0; i < indices.length; i++) {
     const [r, g, b] = palette[indices[i] ?? 0] ?? [0, 0, 0]
     out[i * 4] = r

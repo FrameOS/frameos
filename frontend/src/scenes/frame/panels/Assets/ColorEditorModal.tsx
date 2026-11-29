@@ -10,6 +10,7 @@ import { Switch } from '../../../../components/Switch'
 import { spectraPalettes } from '../../../../devices'
 import type { AutoEndPoints } from '../../../../utils/assetColors/adjust'
 import { visiblePalette } from '../../../../utils/assetColors/devicePalette'
+import type { FrameInkTuning } from '../../../../utils/assetColors/inks'
 import {
   type AssetColorProfile,
   type RgbTriplet,
@@ -53,6 +54,8 @@ export interface ColorEditorValues {
   imageSize: { width: number; height: number }
   /** The frame's fine tuning, previewed after the photo's own adjustments. */
   globalProfile?: AssetColorProfile | null
+  /** The frame's ink tuning (`colors.inks`). */
+  frameInks?: FrameInkTuning | null
 }
 
 export interface ColorEditorActions {
@@ -82,7 +85,7 @@ export function ColorEditorCanvas({
   className?: string
   style?: CSSProperties
 }): JSX.Element {
-  const { source, profile, panelPalette, imageSize, showDithered, showAdjusted, fit, globalProfile } = values
+  const { source, profile, panelPalette, imageSize, showDithered, showAdjusted, fit, globalProfile, frameInks } = values
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const workRef = useRef<HTMLCanvasElement | null>(null)
 
@@ -104,6 +107,7 @@ export function ColorEditorCanvas({
         dithered: showDithered,
         adjusted: showAdjusted,
         globalProfile: showAdjusted ? globalProfile : null,
+        inks: showAdjusted ? frameInks : null,
       })
       if (!imageData) {
         return
@@ -113,7 +117,18 @@ export function ColorEditorCanvas({
       canvas.getContext('2d')?.putImageData(imageData, 0, 0)
     })
     return () => window.cancelAnimationFrame(handle)
-  }, [source, profile, panelPalette, imageSize.width, imageSize.height, showDithered, showAdjusted, fit, globalProfile])
+  }, [
+    source,
+    profile,
+    panelPalette,
+    imageSize.width,
+    imageSize.height,
+    showDithered,
+    showAdjusted,
+    fit,
+    globalProfile,
+    frameInks,
+  ])
 
   const dithered = showDithered && visiblePalette(profile.palette ?? panelPalette).length > 0
   return (
