@@ -25,11 +25,6 @@ import frameos/version
 import scenes/scenes as compiledScenes
 import system/options as sceneOptions
 
-# Sockets exist on the device runtimes only — the wasm/embedded builds render
-# this scene too, and there the address lines just say "unknown".
-when not defined(frameosWasm) and not defined(frameosEmbedded):
-  import std/net as system_net
-
 const DEBUG = true
 let PUBLIC_STATE_FIELDS*: seq[StateField] = @[]
 let PERSISTED_STATE_KEYS*: seq[string] = @[]
@@ -193,25 +188,6 @@ proc mdnsHostname*(): string =
   ## default `frame`, so callers fall back to whatever frame.json says.
   let name = systemHostname()
   if name.len == 0: "" else: name & ".local"
-
-proc primaryIpAddress*(): string =
-  ## The local address the kernel would route external traffic through:
-  ## "connect" a UDP socket to a public address (no packet is sent) and read
-  ## the socket's own address back. Empty when there is no usable network.
-  when defined(frameosWasm) or defined(frameosEmbedded):
-    ""
-  else:
-    try:
-      let socket = system_net.newSocket(system_net.Domain.AF_INET,
-        system_net.SockType.SOCK_DGRAM, system_net.Protocol.IPPROTO_UDP)
-      defer: socket.close()
-      socket.connect("1.1.1.1", system_net.Port(53))
-      let (address, _) = socket.getLocalAddr()
-      if address.len > 0 and address != "0.0.0.0":
-        return address
-      ""
-    except CatchableError:
-      ""
 
 proc cloudProviderHostname(state: JsonNode): string =
   let providerUrl = providerUrlFromState(state)

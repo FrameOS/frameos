@@ -7,6 +7,7 @@ import frameos/boot_network
 import frameos/config
 from frameos/cpu_mode_linux import applyCpuMode
 import frameos/display_detect
+import frameos/frame_access_key
 import frameos/input_sources
 import frameos/logger
 import frameos/metrics
@@ -254,9 +255,15 @@ proc bootScreenTick*(self: FrameOS): float =
 
 proc newFrameOS*(): FrameOS =
   var frameConfig = loadConfig()
+  # A frame flashed from a generic image has no HTTP access key and nothing
+  # to give it one (frame_access_key.nim): mint it before anything reads it.
+  let accessKeyMint = ensureFrameAccessKey(frameConfig)
   initTimeZone()
   var logger = newLogger(frameConfig)
   logger.log(%*{"event": "startup"})
+  if accessKeyMint.minted or accessKeyMint.error.len > 0:
+    logger.log(%*{"event": (if accessKeyMint.minted: "frameAccessKey:minted" else: "frameAccessKey:error"),
+      "persisted": accessKeyMint.persisted, "error": accessKeyMint.error})
   var metricsLogger = newMetricsLogger(frameConfig)
   result = FrameOS(
     frameConfig: frameConfig,
