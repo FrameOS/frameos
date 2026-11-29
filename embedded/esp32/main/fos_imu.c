@@ -21,10 +21,13 @@ void fos_imu_decode(const uint8_t raw[6], int *x_mg, int *y_mg, int *z_mg)
  * frame: upright it must say y=+1000, face up z=-1000.
  *
  * What the bench showed (2026-11-28, both boards standing on an edge): the
- * Sticky, standing in the portrait its preset draws (rotation 270), had its
- * chip's -x up, which is the panel's x as the chip's x; the AMOLED, standing
- * with its picture upright at 0, had its chip's +x up, which is the panel's
- * y as the chip's -x. The z rows assume each chip sits behind the glass,
+ * Sticky, hanging in landscape with its picture upright at rotation 0 (the
+ * bench's Sticky is set to 0, not its preset's 270), had its chip's -x up,
+ * which is the panel's y as the chip's x; the AMOLED, standing with its
+ * picture upright at 0, had its chip's +x up, which is the panel's y as the
+ * chip's -x. (The Sticky's reading was first taken for its preset's portrait,
+ * which made its map x=x,y=y and auto-rotate a quarter turn off everywhere.)
+ * The z rows assume each chip sits behind the glass,
  * facing away from it, and the remaining axis follows from both frames'
  * handedness (the chip's is right-handed, the panel's x right, y down, z out
  * is not). Tilts, flicks and shakes come right whatever the map; which side a
@@ -34,7 +37,7 @@ static const struct {
     const char *axes;
 } k_board_axes[] = {
     {"waveshare_esp32_s3_touch_amoled_1_75", "x=y,y=-x,z=-z"},
-    {"seeed_reterminal_sticky", "x=x,y=y,z=-z"},
+    {"seeed_reterminal_sticky", "x=-y,y=x,z=-z"},
 };
 
 const char *fos_imu_board_axes(const char *hardware_preset)

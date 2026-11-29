@@ -34,6 +34,7 @@ import ./input_state
 import ./event_map
 import ./layout_choice
 import ./scene_rhythm
+import ./render_scale
 import ./frame_settings_hooks
 import ./frame_keys
 from ./ui/events as uiEvents import uiTimerDue, uiTimersPending
@@ -184,6 +185,11 @@ proc newEventLoop*(host: EventHost, frameConfig: FrameConfig,
     inputState: initInputState(frameConfig), displayOn: true)
   loop.inputState.keyboardAt = host.keyboardAt
   loop.inputState.bound = proc (pin: int, label, role, action: string): bool = loop.bound(pin, label, role, action)
+  loop.inputState.cursorScale = proc (): float =
+    # A mouse crosses a scaled UI as fast as an unscaled one: the showing
+    # scene's scale, read at each relative move.
+    let current = if loop.host.sceneFor.isNil: nil else: loop.host.sceneFor(none(SceneId))
+    effectiveRenderScale(current, loop.frameConfig)
   loop
 
 proc pending*(loop: EventLoop): int =

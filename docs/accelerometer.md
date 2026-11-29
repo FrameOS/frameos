@@ -113,9 +113,11 @@ console's `imu` prints the chip's reading, gravity along the picture, the map
 in use, the position and auto-rotate's reading: standing the frame upright
 must print `y=+1000` and lying it face up `z=-1000`. The two boards' rows come
 from the bench (2026-11-28, both standing on an edge): the Sticky's chip has
-its -x up standing in the portrait its preset draws, the AMOLED's its +x up
-standing upright at rotation 0. That fixes which chip axis is the panel's y
-(and on the Sticky its x); the z rows assume each chip faces away from the
+its -x up hanging in landscape with its picture upright at rotation 0, the
+AMOLED's its +x up standing upright at rotation 0. That fixes which chip axis
+is the panel's y. (The Sticky's reading was first taken for the portrait its
+preset draws, which turned every auto-rotate a quarter turn the wrong way
+until it was corrected.) The z rows assume each chip faces away from the
 glass, and the third axis follows from handedness (`test_fos_motion.c`
 `test_board_axes`). **Lying each board face up once and reading `z=-1000`
 confirms the rest**; tilts, flicks and shakes come regardless, but which side

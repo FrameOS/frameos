@@ -260,7 +260,12 @@ static void test_board_axes(void)
         int chip[3];   /* the chip's reading, standing as its picture is drawn */
         int upright;   /* that picture's rotation */
     } boards[] = {
-        {"seeed_reterminal_sticky", {-1030, 9, -37}, 270},
+        /* Hanging in landscape at rotation 0, the bench's reading. */
+        {"seeed_reterminal_sticky", {-1030, 9, -37}, 0},
+        /* Standing in its preset's portrait (270): the panel's right edge
+         * down, the chip's +y up. Auto-rotate was a quarter turn off on
+         * both while the map was x=x,y=y. */
+        {"seeed_reterminal_sticky", {9, 1030, -37}, 270},
         {"waveshare_esp32_s3_touch_amoled_1_75", {1049, 0, -4}, 0},
     };
     for (size_t i = 0; i < sizeof(boards) / sizeof(boards[0]); i++) {
