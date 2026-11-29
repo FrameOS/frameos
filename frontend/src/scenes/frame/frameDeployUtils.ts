@@ -89,6 +89,13 @@ export interface FullDeployPlanResponse {
     current_version: string
     transport: 'remote' | 'ssh' | string
   } | null
+  /** A required upgrade stop between the frame's release and this backend's
+   * (docs/upgrade-stops.md): the full deploy refuses while it is set. */
+  upgrade_stop?: {
+    version: string
+    reason: string
+    message: string
+  } | null
   /** Present for embedded (ESP32) frames: full deploy = the latest release over the air + scenes. */
   embedded?: {
     platform: string
@@ -533,6 +540,7 @@ export function buildFullDeployPlanSummary(
           ? CURRENT_FRAMEOS_VERSION
           : `${previousVersion} → ${CURRENT_FRAMEOS_VERSION}`,
     },
+    ...(fullPlan.upgrade_stop ? [{ label: 'Required update first', value: fullPlan.upgrade_stop.message }] : []),
     ...(frame?.device ? [{ label: 'Device', value: String(frame.device) }] : []),
     {
       label: 'Target',
@@ -684,6 +692,17 @@ export function buildDeployRecommendation(
       mode: 'fast',
       title: 'Deploy scenes & settings',
       description: 'Scenes and settings go to the frame over its admin API; the frame updates FrameOS itself.',
+    }
+  }
+
+  const upgradeStop = plan?.full_deploy?.upgrade_stop
+  if (upgradeStop) {
+    // The full deploy would skip a release that has to run on this frame
+    // first, so it refuses; scenes and settings still go.
+    return {
+      mode: 'fast',
+      title: `Update the frame to FrameOS ${upgradeStop.version} first`,
+      description: upgradeStop.message,
     }
   }
 

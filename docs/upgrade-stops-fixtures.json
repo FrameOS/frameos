@@ -1,0 +1,222 @@
+{
+  "$comment": [
+    "Conformance corpus for docs/upgrade-stops.md. Runners: backend/app/utils/tests/test_upgrade_stops.py,",
+    "frameos/src/frameos/tests/test_upgrade_stops.nim, cloud/apps/auth-web/src/lib/upgrade-stops.test.ts,",
+    "frontend's cloud/apps/auth-web/src/test/shared-spa/upgrade-stops-fixtures.test.ts.",
+    "`next` cases: nextUpgradeVersion(from, to, component, stops) and upgradeStopsBetween(...) (`between`, the stops' versions).",
+    "`merge` cases: mergeUpgradeStops(a, b). `parse` cases: parseUpgradeStops(document)."
+  ],
+  "next": [
+    {
+      "name": "no stops: straight to the target",
+      "stops": [],
+      "component": "linux",
+      "from": "2026.9.3",
+      "to": "2027.2.1",
+      "next": "2027.2.1",
+      "between": []
+    },
+    {
+      "name": "a stop between: the stop first",
+      "stops": [{"version": "2026.12.1", "components": ["linux"], "reason": "Moves the state folder."}],
+      "component": "linux",
+      "from": "2026.9.3",
+      "to": "2027.2.1",
+      "next": "2026.12.1",
+      "between": ["2026.12.1"]
+    },
+    {
+      "name": "the stop is the target",
+      "stops": [{"version": "2026.12.1", "components": ["linux"], "reason": "Moves the state folder."}],
+      "component": "linux",
+      "from": "2026.9.3",
+      "to": "2026.12.1",
+      "next": "2026.12.1",
+      "between": []
+    },
+    {
+      "name": "already on the stop",
+      "stops": [{"version": "2026.12.1", "components": ["linux"], "reason": "Moves the state folder."}],
+      "component": "linux",
+      "from": "2026.12.1",
+      "to": "2027.2.1",
+      "next": "2027.2.1",
+      "between": []
+    },
+    {
+      "name": "past the stop",
+      "stops": [{"version": "2026.12.1", "components": ["linux"], "reason": "Moves the state folder."}],
+      "component": "linux",
+      "from": "2027.1.4",
+      "to": "2027.2.1",
+      "next": "2027.2.1",
+      "between": []
+    },
+    {
+      "name": "the stop is past the target",
+      "stops": [{"version": "2027.3.1", "components": ["linux"], "reason": "Moves the state folder."}],
+      "component": "linux",
+      "from": "2026.9.3",
+      "to": "2027.2.1",
+      "next": "2027.2.1",
+      "between": []
+    },
+    {
+      "name": "two stops between: the lower first, both listed in order",
+      "stops": [
+        {"version": "2027.1.2", "components": ["esp32", "linux"], "reason": "Second."},
+        {"version": "2026.12.1", "components": ["linux"], "reason": "First."}
+      ],
+      "component": "linux",
+      "from": "2026.9.3",
+      "to": "2027.2.1",
+      "next": "2026.12.1",
+      "between": ["2026.12.1", "2027.1.2"]
+    },
+    {
+      "name": "a stop of another component holds nothing back",
+      "stops": [{"version": "2026.12.1", "components": ["backend", "esp32"], "reason": "Not the runtime's."}],
+      "component": "linux",
+      "from": "2026.9.3",
+      "to": "2027.2.1",
+      "next": "2027.2.1",
+      "between": []
+    },
+    {
+      "name": "versions compare as numbers, not text",
+      "stops": [{"version": "2026.10.1", "components": ["esp32"], "reason": "Ten is after nine."}],
+      "component": "esp32",
+      "from": "2026.9.30",
+      "to": "2026.11.2",
+      "next": "2026.10.1",
+      "between": ["2026.10.1"]
+    },
+    {
+      "name": "a v prefix and a build suffix are read past",
+      "stops": [{"version": "2026.12.1", "components": ["esp32"], "reason": "Moves the state partition."}],
+      "component": "esp32",
+      "from": "v2026.9.3+ced9d7ce",
+      "to": "v2027.2.1",
+      "next": "2026.12.1",
+      "between": ["2026.12.1"]
+    },
+    {
+      "name": "a build with no release version is not steered",
+      "stops": [{"version": "2026.12.1", "components": ["esp32"], "reason": "Moves the state partition."}],
+      "component": "esp32",
+      "from": "dev",
+      "to": "2027.2.1",
+      "next": "2027.2.1",
+      "between": []
+    },
+    {
+      "name": "an unknown current version is not steered",
+      "stops": [{"version": "2026.12.1", "components": ["linux"], "reason": "Moves the state folder."}],
+      "component": "linux",
+      "from": "",
+      "to": "2027.2.1",
+      "next": "2027.2.1",
+      "between": []
+    },
+    {
+      "name": "a target that is no version comes back as it is",
+      "stops": [{"version": "2026.12.1", "components": ["linux"], "reason": "Moves the state folder."}],
+      "component": "linux",
+      "from": "2026.9.3",
+      "to": "latest",
+      "next": "latest",
+      "between": []
+    },
+    {
+      "name": "not an upgrade: the target as it is",
+      "stops": [{"version": "2026.12.1", "components": ["linux"], "reason": "Moves the state folder."}],
+      "component": "linux",
+      "from": "2027.2.1",
+      "to": "2026.9.3",
+      "next": "2026.9.3",
+      "between": []
+    },
+    {
+      "name": "the backend's database from before version history starts at 0.0.0",
+      "stops": [
+        {"version": "2026.12.1", "components": ["backend"], "reason": "Converts stored scenes."},
+        {"version": "2027.1.2", "components": ["backend"], "reason": "Second."}
+      ],
+      "component": "backend",
+      "from": "0.0.0",
+      "to": "2027.2.1",
+      "next": "2026.12.1",
+      "between": ["2026.12.1", "2027.1.2"]
+    },
+    {
+      "name": "a missing patch number is zero",
+      "stops": [{"version": "2026.12.0", "components": ["linux"], "reason": "Zero."}],
+      "component": "linux",
+      "from": "2026.11",
+      "to": "2026.12.1",
+      "next": "2026.12.0",
+      "between": ["2026.12.0"]
+    }
+  ],
+  "merge": [
+    {
+      "name": "the union, by version, in order",
+      "a": [{"version": "2027.1.2", "components": ["linux"], "reason": "Known when built."}],
+      "b": [{"version": "2026.12.1", "components": ["esp32"], "reason": "Declared since."}],
+      "merged": [
+        {"version": "2026.12.1", "components": ["esp32"], "reason": "Declared since."},
+        {"version": "2027.1.2", "components": ["linux"], "reason": "Known when built."}
+      ]
+    },
+    {
+      "name": "one version in both: the components of both, the first's reason",
+      "a": [{"version": "2026.12.1", "components": ["linux"], "reason": "Known when built."}],
+      "b": [{"version": "2026.12.1", "components": ["esp32", "linux"], "reason": "Said again."}],
+      "merged": [{"version": "2026.12.1", "components": ["esp32", "linux"], "reason": "Known when built."}]
+    },
+    {
+      "name": "the first has no reason: the second's",
+      "a": [{"version": "2026.12.1", "components": ["linux"], "reason": ""}],
+      "b": [{"version": "2026.12.1", "components": ["linux"], "reason": "Said again."}],
+      "merged": [{"version": "2026.12.1", "components": ["linux"], "reason": "Said again."}]
+    }
+  ],
+  "parse": [
+    {
+      "name": "a well-formed document",
+      "document": {
+        "components": {"linux": "..."},
+        "stops": [{"version": "2026.12.1", "components": ["linux", "esp32"], "reason": "Moves the state folder."}]
+      },
+      "stops": [{"version": "2026.12.1", "components": ["esp32", "linux"], "reason": "Moves the state folder."}]
+    },
+    {
+      "name": "what is not a stop is left out, never an error",
+      "document": {
+        "stops": [
+          {"version": "v2026.12.1+abc", "components": ["linux"], "reason": "Normalized."},
+          {"version": "soon", "components": ["linux"], "reason": "No version."},
+          {"version": "2027.1.1", "components": [], "reason": "No component."},
+          {"version": "2027.1.2", "components": "linux", "reason": "Components not a list."},
+          {"version": "2027.1.3", "components": ["linux", 7, ""]},
+          "2027.1.4",
+          null
+        ]
+      },
+      "stops": [
+        {"version": "2026.12.1", "components": ["linux"], "reason": "Normalized."},
+        {"version": "2027.1.3", "components": ["linux"], "reason": ""}
+      ]
+    },
+    {
+      "name": "no stops list",
+      "document": {"components": {}},
+      "stops": []
+    },
+    {
+      "name": "not an object",
+      "document": ["2026.12.1"],
+      "stops": []
+    }
+  ]
+}

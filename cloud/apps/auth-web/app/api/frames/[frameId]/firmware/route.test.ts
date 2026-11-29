@@ -13,6 +13,7 @@ import {
   identityRateLimitResponse,
   rateLimitResponse,
 } from "../../../../../src/lib/rate-limit";
+import { compiledUpgradeStops } from "../../../../../../../../frontend/src/utils/upgradeStops";
 import { GET as getManifest } from "./manifest/route";
 import { GET as getDownload } from "./download/route";
 
@@ -44,8 +45,15 @@ vi.mock("../../../../../src/lib/firmware-release", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   devFirmwareOverride: vi.fn(() => Promise.resolve(undefined)),
 }));
+// The required upgrade stops (docs/upgrade-stops.md): the table the cloud
+// was built with, empty until a stop is declared; per test it holds one.
+vi.mock("../../../../../../../../frontend/src/utils/upgradeStops", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../../../../../../../frontend/src/utils/upgradeStops")>();
+  return { ...original, compiledUpgradeStops: vi.fn(original.compiledUpgradeStops) };
+});
 
 const authMock = vi.mocked(authenticateFrameDevice);
+const compiledStopsMock = vi.mocked(compiledUpgradeStops);
 const devFirmwareMock = vi.mocked(devFirmwareOverride);
 const rateLimitMock = vi.mocked(rateLimitResponse);
 const frameRateLimitMock = vi.mocked(identityRateLimitResponse);
@@ -187,7 +195,8 @@ describe("GET /api/frames/[frameId]/firmware/manifest", () => {
       version: "1.2.3",
       size: firmwareBytes.length,
       minisig: minisigText,
-      downloadUrl: `/api/frames/${frameId}/firmware/download?platform=esp32-s3-generic`,
+      // The download names the version the minisig is for.
+      downloadUrl: `/api/frames/${frameId}/firmware/download?platform=esp32-s3-generic&version=1.2.3`,
     });
     expect(rateLimitMock.mock.calls[0]?.[1]).toBe("frames:device-firmware-meta");
     // The real budget is the frame's, so frames behind one NAT address do
@@ -538,5 +547,87 @@ describe("GET /api/frames/[frameId]/firmware/download", () => {
 
     expect(response.status).toBe(403);
     await expect(response.json()).resolves.toEqual({ error: "frame_mismatch" });
+  });
+});
+
+describe("required upgrade stops (docs/upgrade-stops.md)", () => {
+  // The same release renumbered: what GitHub answers for an older tag.
+  const releaseAt = (version: string) =>
+    JSON.parse(JSON.stringify(releasePayload).replaceAll("1.2.3", version)) as typeof releasePayload;
+
+  function mockReleases(byTag: Record<string, unknown>) {
+    fetchMock.mockImplementation((input) => {
+      const url = String(input);
+      if (url === "https://api.github.com/repos/FrameOS/frameos/releases/latest") {
+        return Promise.resolve(Response.json(releasePayload));
+      }
+      const tag = /\/releases\/tags\/(v[^/]+)$/.exec(url)?.[1];
+      if (tag) {
+        return Promise.resolve(
+          byTag[tag] ? Response.json(byTag[tag]) : new Response("Not Found", { status: 404 }),
+        );
+      }
+      if (url.startsWith("https://github.com/")) {
+        return Promise.resolve(
+          url.endsWith(".minisig") ? new Response(minisigText) : new Response(firmwareBytes.slice()),
+        );
+      }
+      return Promise.reject(new Error(`unexpected fetch: ${url}`));
+    });
+  }
+
+  beforeEach(() => {
+    compiledStopsMock.mockReturnValue([
+      { version: "1.2.1", components: ["esp32"], reason: "Moves the state partition." },
+      { version: "1.2.2", components: ["linux"], reason: "Not the firmware's." },
+    ]);
+  });
+
+  afterEach(() => {
+    compiledStopsMock.mockReset();
+  });
+
+  const manifestFor = async (frameosVersion: string | null) => {
+    authMock.mockResolvedValue({
+      frame: { id: frameId, frameosVersion } as never,
+      linkedClient: { scopes: ["frame:managed"] } as never,
+    });
+    const response = await getManifest(
+      request(`/api/frames/${frameId}/firmware/manifest?platform=esp32-s3-generic`),
+      routeParams(frameId),
+    );
+    return { status: response.status, body: (await response.json()) as Record<string, unknown> };
+  };
+
+  it("offers a board below a stop the stop, by its own tag", async () => {
+    mockReleases({ "v1.2.1": releaseAt("1.2.1") });
+
+    const below = await manifestFor("1.2.0");
+    expect(below.status).toBe(200);
+    expect(below.body.version).toBe("1.2.1");
+    expect(below.body.downloadUrl).toBe(
+      `/api/frames/${frameId}/firmware/download?platform=esp32-s3-generic&version=1.2.1`,
+    );
+    // On the stop the rest of the way is clear; an unknown version is not steered.
+    expect((await manifestFor("1.2.1")).body.version).toBe("1.2.3");
+    expect((await manifestFor(null)).body.version).toBe("1.2.3");
+  });
+
+  it("answers 502 when the stop's release cannot be found, never the latest", async () => {
+    mockReleases({});
+    expect((await manifestFor("1.2.0")).status).toBe(502);
+  });
+
+  it("downloads the version the manifest named", async () => {
+    mockReleases({ "v1.2.1": releaseAt("1.2.1") });
+    const download = (query: string) =>
+      getDownload(request(`/api/frames/${frameId}/firmware/download?platform=esp32-s3-generic${query}`), routeParams(frameId));
+
+    const response = await download("&version=1.2.1");
+    expect(response.status).toBe(200);
+    expect(fetchMock.mock.calls.map((call) => String(call[0]))).toContain(
+      "https://github.com/FrameOS/frameos/releases/download/v1.2.1/frameos-1.2.1-esp32-s3-generic-app.bin",
+    );
+    expect((await download("&version=..%2Fetc")).status).toBe(400);
   });
 });

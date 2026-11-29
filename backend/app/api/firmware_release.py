@@ -58,10 +58,26 @@ from app.tasks.embedded_firmware import (
     EMBEDDED_IMAGE_FORMAT_UF2,
     embedded_release_asset_names,
 )
+from app.utils.upgrade_stops import (
+    UpgradeStop,
+    compiled_upgrade_stops,
+    merge_upgrade_stops,
+    normalize_version,
+    parse_upgrade_stops,
+    upgrade_stops_between,
+)
 
 from . import api_project
 
 RELEASE_API_URL = "https://api.github.com/repos/FrameOS/frameos/releases/latest"
+RELEASE_BY_TAG_API_URL = "https://api.github.com/repos/FrameOS/frameos/releases/tags/v{version}"
+
+# Every release carries the required upgrade stops as this asset
+# (docs/upgrade-stops.md); the latest release's copy is merged into the table
+# this backend was built with, so a stop declared since still holds.
+UPGRADE_STOPS_ASSET = "upgrade-stops.json"
+MAX_UPGRADE_STOPS_ASSET_BYTES = 256 * 1024
+RELEASE_VERSION = re.compile(r"^\d+\.\d+\.\d+$")  # three numeric fields, as privileged.nim validReleaseVersion
 
 # Explicit allow-list of platform -> exact asset suffix. The ESP32 entries
 # come from the flash profiles (EMBEDDED_FLASH_PROFILES.releaseAssets, one
@@ -127,12 +143,18 @@ RELEASE_CACHE_SECONDS = 600
 RELEASE_FAILURE_CACHE_SECONDS = 60
 
 _release_cache: dict[str, Any] = {"at": 0.0, "release": None}
+# Older releases by version (a required stop is one), and each release's
+# upgrade-stops.json by tag: {key: (monotonic time, value)}.
+_tagged_release_cache: dict[str, tuple[float, Optional[dict[str, Any]]]] = {}
+_upgrade_stops_cache: dict[str, tuple[float, Optional[list[UpgradeStop]]]] = {}
 
 
 def clear_release_cache() -> None:
     """Reset the in-process release cache (tests)."""
     _release_cache["at"] = 0.0
     _release_cache["release"] = None
+    _tagged_release_cache.clear()
+    _upgrade_stops_cache.clear()
 
 
 def _local_generic_firmware() -> Optional[dict[str, Any]]:
@@ -175,6 +197,107 @@ async def _latest_release_cached() -> Optional[dict[str, Any]]:
     _release_cache["at"] = now
     _release_cache["release"] = release
     return release
+
+
+async def _fetch_release_by_version(version: str) -> Optional[dict[str, Any]]:
+    """A published release's raw JSON by its number, or None. Tests patch this."""
+    try:
+        async with httpx.AsyncClient(timeout=20.0, follow_redirects=True) as client:
+            response = await client.get(
+                RELEASE_BY_TAG_API_URL.format(version=version),
+                headers={"Accept": "application/vnd.github+json"},
+            )
+    except httpx.HTTPError:
+        return None
+    if response.status_code != 200:
+        return None
+    try:
+        payload = response.json()
+    except ValueError:
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
+async def release_for_version(version: str) -> Optional[dict[str, Any]]:
+    """The release numbered `version` (the latest when it is that one), or
+    None when it is no published, stable release."""
+    if not RELEASE_VERSION.fullmatch(version):
+        return None
+    latest = await _latest_release_cached()
+    if latest is not None and release_version(latest) == version:
+        return latest
+    now = time.monotonic()
+    cached = _tagged_release_cache.get(version)
+    if cached is not None:
+        at, release = cached
+        if now - at < (RELEASE_CACHE_SECONDS if release is not None else RELEASE_FAILURE_CACHE_SECONDS):
+            return release
+    release = await _fetch_release_by_version(version)
+    if release is not None and (
+        release_version(release) != version or release.get("draft") or release.get("prerelease")
+    ):
+        release = None
+    _tagged_release_cache[version] = (now, release)
+    return release
+
+
+async def _fetch_upgrade_stops_asset(asset: dict[str, Any]) -> Optional[Any]:
+    """A release's upgrade-stops.json, parsed, or None. Tests patch this."""
+    size = asset.get("size")
+    if isinstance(size, int) and size > MAX_UPGRADE_STOPS_ASSET_BYTES:
+        return None
+    url = _pinned_asset_url(asset)
+    if not url:
+        return None
+    try:
+        async with httpx.AsyncClient(timeout=20.0, follow_redirects=True) as client:
+            response = await client.get(url)
+    except httpx.HTTPError:
+        return None
+    if response.status_code != 200 or len(response.content) > MAX_UPGRADE_STOPS_ASSET_BYTES:
+        return None
+    try:
+        return response.json()
+    except ValueError:
+        return None
+
+
+async def release_upgrade_stops(release: Optional[dict[str, Any]]) -> Optional[list[UpgradeStop]]:
+    """The stops this backend was built with merged with the ones `release`
+    lists in its upgrade-stops.json. None when the release lists the file and
+    it cannot be read: whatever would pick a release past a stop waits."""
+    compiled = compiled_upgrade_stops()
+    if release is None:
+        return compiled
+    tag = str(release.get("tag_name") or "")
+    asset = next(
+        (
+            candidate
+            for candidate in release.get("assets") or []
+            if isinstance(candidate, dict) and candidate.get("name") == UPGRADE_STOPS_ASSET
+        ),
+        None,
+    )
+    if asset is None:
+        return compiled
+    now = time.monotonic()
+    cached = _upgrade_stops_cache.get(tag)
+    if cached is not None:
+        at, stops = cached
+        if now - at < (RELEASE_CACHE_SECONDS if stops is not None else RELEASE_FAILURE_CACHE_SECONDS):
+            return None if stops is None else merge_upgrade_stops(compiled, stops)
+    document = await _fetch_upgrade_stops_asset(asset)
+    stops = parse_upgrade_stops(document) if isinstance(document, dict) else None
+    _upgrade_stops_cache[tag] = (now, stops)
+    return None if stops is None else merge_upgrade_stops(compiled, stops)
+
+
+async def latest_upgrade_stops() -> list[UpgradeStop]:
+    """Every stop known here: this backend's own and the latest release's.
+    What the SPA reads beside the listing (it only words what an update
+    does), so an unreadable asset falls back to this backend's own table."""
+    stops = await release_upgrade_stops(await _latest_release_cached())
+    return stops if stops is not None else compiled_upgrade_stops()
 
 
 def published_provisioning_assets(release: Optional[dict[str, Any]]) -> Optional[set[str]]:
@@ -236,18 +359,42 @@ async def fetch_release_asset_text(asset: dict[str, Any]) -> Optional[str]:
     return response.text
 
 
-async def latest_release_ota_manifest(platform: str, download_url: str) -> dict[str, Any]:
+async def ota_release_for_device(current_version: Optional[str]) -> dict[str, Any]:
+    """The release an ESP32 running `current_version` updates to now: the
+    latest, or the oldest required stop of the `esp32` component between the
+    two (docs/upgrade-stops.md). An unknown version is not steered. Raises
+    HTTPException 502 release_lookup_failed when GitHub cannot say, or the
+    latest release's stops cannot be read."""
+    latest = await _latest_release_cached()
+    if latest is None:
+        raise HTTPException(status_code=HTTPStatus.BAD_GATEWAY, detail="release_lookup_failed")
+    stops = await release_upgrade_stops(latest)
+    if stops is None:
+        raise HTTPException(status_code=HTTPStatus.BAD_GATEWAY, detail="release_lookup_failed")
+    between = upgrade_stops_between(current_version, release_version(latest), "esp32", stops)
+    if not between:
+        return latest
+    stop = await release_for_version(between[0]["version"])
+    if stop is None:
+        raise HTTPException(status_code=HTTPStatus.BAD_GATEWAY, detail="release_lookup_failed")
+    return stop
+
+
+async def latest_release_ota_manifest(
+    platform: str, download_url: str, current_version: Optional[str] = None
+) -> dict[str, Any]:
     """The OTA manifest the device understands (embedded/esp32/main/fos_ota.c,
     same shape as the cloud's /api/frames/{id}/firmware/manifest):
-    ``{platform, version, size, minisig, downloadUrl}``. Raises HTTPException
-    with the cloud's error tokens: 400 invalid_platform, 404
-    ota_image_not_published, 409 unsigned_release, 502 release_lookup_failed.
+    ``{platform, version, size, minisig, downloadUrl}``, for the release
+    `ota_release_for_device` picks. The download URL names that version
+    (`&version=`), so the image is the one the manifest signed for even when a
+    release ships in between. Raises HTTPException with the cloud's error
+    tokens: 400 invalid_platform, 404 ota_image_not_published, 409
+    unsigned_release, 502 release_lookup_failed.
     """
     if platform not in OTA_ASSETS:
         raise HTTPException(status_code=HTTPStatus.BAD_REQUEST, detail="invalid_platform")
-    release = await _latest_release_cached()
-    if release is None:
-        raise HTTPException(status_code=HTTPStatus.BAD_GATEWAY, detail="release_lookup_failed")
+    release = await ota_release_for_device(current_version)
     asset = find_ota_asset(release, platform)
     if asset is None:
         raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail="ota_image_not_published")
@@ -257,20 +404,32 @@ async def latest_release_ota_manifest(platform: str, download_url: str) -> dict[
     minisig = await fetch_release_asset_text(signature)
     if not minisig:
         raise HTTPException(status_code=HTTPStatus.BAD_GATEWAY, detail="release_lookup_failed")
+    version = release_version(release)
+    separator = "&" if "?" in download_url else "?"
     return {
         "platform": platform,
-        "version": release_version(release),
+        "version": version,
         "size": asset.get("size"),
         "minisig": minisig,
-        "downloadUrl": download_url,
+        "downloadUrl": f"{download_url}{separator}version={version}",
     }
 
 
-async def stream_latest_release_ota_image(platform: str, range_header: Optional[str] = None) -> StreamingResponse:
-    """Pipe the release's bare app image for ``platform`` to the device."""
+async def stream_latest_release_ota_image(
+    platform: str, range_header: Optional[str] = None, version: Optional[str] = None
+) -> StreamingResponse:
+    """Pipe a release's bare app image for ``platform`` to the device: the
+    one the manifest named (`version`), else the latest (a manifest from
+    before the URL carried it)."""
     if platform not in OTA_ASSETS:
         raise HTTPException(status_code=HTTPStatus.BAD_REQUEST, detail="invalid_platform")
-    release = await _latest_release_cached()
+    if version:
+        normalized = normalize_version(version)
+        if normalized is None or not RELEASE_VERSION.fullmatch(normalized):
+            raise HTTPException(status_code=HTTPStatus.BAD_REQUEST, detail="invalid_version")
+        release = await release_for_version(normalized)
+    else:
+        release = await _latest_release_cached()
     if release is None:
         raise HTTPException(status_code=HTTPStatus.BAD_GATEWAY, detail="release_lookup_failed")
     asset = find_ota_asset(release, platform)
@@ -399,8 +558,10 @@ async def api_frames_firmware_release(platform: Optional[str] = Query(None), sig
                 "size": local["size"],
                 "format": EMBEDDED_IMAGE_FORMAT_BIN,
             })
+        # The required upgrade stops (docs/upgrade-stops.md), for the SPA to
+        # say what an update does before it is pressed.
         return JSONResponse(
-            {"assets": assets, "release": release_tag},
+            {"assets": assets, "release": release_tag, "upgrade_stops": await latest_upgrade_stops()},
             headers={"cache-control": "private, max-age=300"},
         )
 

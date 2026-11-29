@@ -3103,3 +3103,57 @@ async def test_execute_fast_walks_the_deploy_progress_stages(monkeypatch: pytest
         ("installing", "frameos setup"),
         ("reloading", "the runtime re-reads its files"),
     ]
+
+
+@pytest.mark.asyncio
+async def test_execute_full_refuses_to_skip_a_required_upgrade_stop(monkeypatch: pytest.MonkeyPatch):
+    """docs/upgrade-stops.md: a full deploy installs this backend's release,
+    so with a required stop between it and the frame's it refuses, saying
+    why, before the frame is touched or marked deploying."""
+    frame = SimpleNamespace(
+        id=24,
+        name="StopFrame",
+        status="ready",
+        last_successful_deploy={"frameos_version": "2026.9.1"},
+        to_dict=lambda: {"id": 24, "name": "StopFrame"},
+    )
+    deployer = RecordingDeployer()
+    workflow = FrameDeployWorkflow(
+        db=None,  # type: ignore[arg-type]
+        redis=None,  # type: ignore[arg-type]
+        frame=frame,  # type: ignore[arg-type]
+        deployer=deployer,  # type: ignore[arg-type]
+        temp_dir="",
+        binary_builder=FakeBinaryBuilder(),  # type: ignore[arg-type]
+    )
+    logged: list[tuple[str, str]] = []
+
+    async def fake_log(_db, _redis, _frame_id, kind, message):
+        logged.append((kind, message))
+
+    monkeypatch.setattr("app.tasks.frame_deploy_workflow.log", fake_log)
+    upgrade_stop = {"version": "2026.10.1", "reason": "Moves the state folder.", "message": "Update to 2026.10.1 first."}
+    full_deploy = FullDeployPlan(
+        target={},
+        low_memory=False,
+        drivers=[],
+        binary_plan=await FakeBinaryBuilder().plan_build(),
+        upgrade_stop=upgrade_stop,
+    )
+    assert full_deploy.to_dict()["upgrade_stop"] == upgrade_stop
+    plan = FrameDeployPlan(
+        mode="full",
+        frame_id=24,
+        frame_name="StopFrame",
+        build_id="build12345678",
+        frame_dict={"id": 24, "name": "StopFrame"},
+        previous_frameos_version="2026.9.1",
+        full_deploy=full_deploy,
+    )
+
+    with pytest.raises(RuntimeError, match="Update to 2026.10.1 first."):
+        await workflow._execute_full(plan)
+
+    assert frame.status == "ready"
+    assert deployer.commands == []
+    assert logged == [("stderr", "🔷 Update to 2026.10.1 first.")]

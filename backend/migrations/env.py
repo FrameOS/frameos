@@ -8,6 +8,11 @@ from alembic import context
 from app.database import Base
 from app.models import *  # noqa
 from app.config import config as app_config
+from app.utils.backend_version_history import (
+    UpgradeStopRequired,
+    check_database_upgrade_stops,
+    record_running_version,
+)
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
@@ -34,6 +39,15 @@ def run_migrations_offline():
     with context.begin_transaction():
         context.run_migrations()
 
+def alembic_command():
+    """The alembic command running ("upgrade", "revision", ...), or None
+    when alembic is driven from code."""
+    cmd = getattr(getattr(config, "cmd_opts", None), "cmd", None)
+    if isinstance(cmd, tuple) and cmd and callable(cmd[0]):
+        return cmd[0].__name__
+    return None
+
+
 def run_migrations_online():
     """Run migrations in 'online' mode."""
     connectable = engine_from_config(
@@ -41,6 +55,18 @@ def run_migrations_online():
         prefix='sqlalchemy.',
         poolclass=pool.NullPool,
     )
+
+    # Required upgrade stops (docs/upgrade-stops.md "The backend's
+    # database"): a release past a stop of the `backend` component refuses a
+    # database whose last release is below it, before anything is migrated,
+    # and every upgrade records the release that ran it.
+    upgrading = alembic_command() in ("upgrade", None)
+    if upgrading:
+        with connectable.connect() as connection:
+            try:
+                check_database_upgrade_stops(connection)
+            except UpgradeStopRequired as error:
+                raise SystemExit(f"FrameOS cannot start on this database yet. {error}") from None
 
     with connectable.connect() as connection:
         context.configure(
@@ -50,6 +76,12 @@ def run_migrations_online():
 
         with context.begin_transaction():
             context.run_migrations()
+
+        if upgrading:
+            # After the migrations' own transactions (SQLite runs one per
+            # migration), in one of its own: commit as you go.
+            record_running_version(connection)
+            connection.commit()
 
 if context.is_offline_mode():
     run_migrations_offline()

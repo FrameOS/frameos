@@ -61,6 +61,7 @@ from app.utils.ssh_authorized_keys import _install_authorized_keys
 from app.utils.ssh_key_utils import normalize_ssh_keys, select_ssh_keys_for_frame
 from app.utils.retired_apps import frame_runtime_version, scenes_for_embedded_runtime
 from app.utils.versions import current_frameos_version, current_remote_version, version_tuple
+from app.utils.upgrade_stops import linux_deploy_upgrade_stop
 
 REMOTE_RUNTIME_APT_PACKAGES = ("hostapd",)
 # The last FrameOS release whose runtime ran Caddy as its HTTPS proxy. Newer
@@ -384,6 +385,10 @@ class FullDeployPlan:
     known_public_keys: list[str] = field(default_factory=list)
     remote_upgrade: RemoteUpgradePlan | None = None
     post_deploy: dict[str, Any] = field(default_factory=dict)
+    # A required upgrade stop between the release the frame runs and this
+    # backend's (docs/upgrade-stops.md): {version, reason, message}. The full
+    # deploy refuses while it is set.
+    upgrade_stop: dict[str, str] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -401,6 +406,7 @@ class FullDeployPlan:
             "ssh_keys_need_install": self.ssh_keys_need_install,
             "remote_upgrade": self.remote_upgrade.to_dict() if self.remote_upgrade else None,
             "post_deploy": self.post_deploy,
+            "upgrade_stop": self.upgrade_stop,
         }
 
 
@@ -989,6 +995,14 @@ class FrameDeployWorkflow:
             drivers=drivers, low_memory=low_memory, previous_frameos_version=previous_frameos_version
         )
 
+        # A full deploy installs this backend's release; a required stop
+        # between it and the frame's (docs/upgrade-stops.md) holds it back.
+        # The baseline's version is what the device last reported
+        # (remember_device_reported_frameos_version keeps it current).
+        upgrade_stop = linux_deploy_upgrade_stop(previous_frameos_version, current_frameos_version())
+        if upgrade_stop:
+            notes.append(upgrade_stop["message"])
+
         return FrameDeployPlan(
             mode="full",
             frame_id=int(self.frame.id),
@@ -1019,6 +1033,7 @@ class FrameDeployWorkflow:
                 known_public_keys=known_public_keys,
                 remote_upgrade=remote_upgrade,
                 post_deploy=post_deploy,
+                upgrade_stop=upgrade_stop,
             ),
             notes=notes,
         )
@@ -1586,6 +1601,13 @@ class FrameDeployWorkflow:
             raise RuntimeError("Full deploy plan missing")
 
         full_plan = plan.full_deploy
+        upgrade_stop = full_plan.upgrade_stop if isinstance(full_plan, FullDeployPlan) else None
+        if upgrade_stop:
+            # Before anything touches the frame: the release it runs is below
+            # a required stop this backend's release is past.
+            message = upgrade_stop["message"]
+            await log(self.db, self.redis, int(self.frame.id), "stderr", f"{icon} {message}")
+            raise RuntimeError(message)
         frame = self.frame
         frame.status = "deploying"
         await update_frame(self.db, self.redis, frame)

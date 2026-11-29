@@ -3,10 +3,11 @@ import { jsonError, requireDatabase } from "../../../../../../src/lib/device-flo
 import { authenticateFrameDevice } from "../../../../../../src/lib/frame-device-auth";
 import {
   devFirmwareOverride,
-  fetchLatestRelease,
   fetchReleaseAssetText,
   findOtaAsset,
   otaPlatformMatchesHardware,
+  otaReleaseForDevice,
+  releaseVersion,
   streamablePlatforms,
 } from "../../../../../../src/lib/firmware-release";
 import {
@@ -34,6 +35,11 @@ export const runtime = "nodejs";
 // slot switches). The cloud never holds the signing key — it can only relay
 // what the release carries, which is exactly the point: a compromised cloud
 // cannot turn the update channel into native code execution.
+//
+// The release is the latest, or a required stop between the release the
+// frame said it runs (frames.frameos_version, every hub hello) and the
+// latest (docs/upgrade-stops.md). `downloadUrl` names that version, so the
+// image is the one the minisig is for even when a release ships in between.
 //
 // A release whose .bin has no .minisig is answered 409 unsigned_release: the
 // device must never be offered an image it could not verify, and a loud
@@ -108,7 +114,7 @@ export async function GET(
     );
   }
 
-  const release = await fetchLatestRelease();
+  const release = await otaReleaseForDevice(auth.frame.frameosVersion);
   if (!release) {
     return jsonError("release_lookup_failed", 502);
   }
@@ -141,10 +147,10 @@ export async function GET(
       platform,
       // Release tags are v-prefixed ("v2026.8.1"); the device compares
       // against esp_app_get_description()->version, which is not.
-      version: (release.tag_name ?? "").replace(/^v/, ""),
+      version: releaseVersion(release),
       size: asset.size,
       minisig,
-      downloadUrl: `/api/frames/${auth.frame.id}/firmware/download?platform=${platform}`,
+      downloadUrl: `/api/frames/${auth.frame.id}/firmware/download?platform=${platform}&version=${releaseVersion(release)}`,
     },
     { headers: { "cache-control": "no-store" } },
   );

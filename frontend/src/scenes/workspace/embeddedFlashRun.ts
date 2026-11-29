@@ -43,6 +43,7 @@ import {
 } from './embeddedFlashShared'
 import { pushScenesOverUsb, pushedScenesMessage } from './embeddedUsbScenePush'
 import type { FirmwareSource, ReleaseImage } from './releaseFirmware'
+import { usbUpdateUpgradeStopProblem } from '../../utils/upgradeStops'
 
 // The two browser flashes of an ESP32, with no frame, plane or page in them:
 // a blank board (the release image from 0x0, then this frame's settings over
@@ -548,6 +549,10 @@ export interface BoardUpdate {
   /** Pushed once the board answers on the new firmware; none, and the board
    * keeps the scenes it has. */
   scenes?: unknown[] | null
+  /** The release the board last reported, when its plane knows it: an update
+   * that keeps the board's partitions refuses to skip a required upgrade
+   * stop (docs/upgrade-stops.md). */
+  currentVersion?: string | null
 }
 
 export type BoardUpdateOutcome =
@@ -587,6 +592,10 @@ export async function updateBoardKeepingSettings(
     reporter.onPortTaken?.()
     reporter.setPhase('preparing')
     const listing = await update.firmware.listing()
+    const stopProblem = usbUpdateUpgradeStopProblem(update.currentVersion, listing)
+    if (stopProblem) {
+      throw new Error(stopProblem)
+    }
     session = await connectEsp(reporter, port)
 
     // The board's own partition table picks the image: an update must keep

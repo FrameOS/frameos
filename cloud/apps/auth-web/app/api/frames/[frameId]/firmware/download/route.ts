@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import { jsonError, requireDatabase } from "../../../../../../src/lib/device-flow";
 import { authenticateFrameDevice } from "../../../../../../src/lib/frame-device-auth";
 import {
-  fetchLatestRelease,
+  otaReleaseForDownload,
   findOtaAsset,
   otaPlatformMatchesHardware,
   streamablePlatforms,
@@ -87,7 +87,12 @@ export async function GET(
     return streamDevFirmwareResponse(dev, rangeStart);
   }
 
-  const release = await fetchLatestRelease();
+  // The version the manifest named (docs/upgrade-stops.md: maybe a required
+  // stop, not the latest); a manifest from before it carried one, the latest.
+  const release = await otaReleaseForDownload(request.nextUrl.searchParams.get("version"));
+  if (release === "invalid") {
+    return jsonError("invalid_version", 400);
+  }
   if (!release) {
     return jsonError("release_lookup_failed", 502);
   }

@@ -52,6 +52,9 @@ export interface ReleaseFirmwareAsset {
 export interface ReleaseFirmwareListing {
   assets?: ReleaseFirmwareAsset[]
   release?: string
+  /** The required upgrade stops the plane knows (docs/upgrade-stops.md):
+   * read with parseUpgradeStops({ stops: upgrade_stops }). */
+  upgrade_stops?: unknown
 }
 
 /** Which published asset fits this frame's chip: the generic image, the

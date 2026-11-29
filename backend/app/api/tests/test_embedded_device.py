@@ -1651,8 +1651,10 @@ async def test_ota_manifest_relays_the_published_release(async_client, no_auth_c
     assert manifest['version'] == '2026.9.2'
     assert manifest['size'] == 700
     assert manifest['minisig'] == MINISIG_TEXT
+    # The download names the version the manifest signed for, so a release
+    # published in between cannot swap the image under it.
     assert manifest['downloadUrl'] == (
-        f'/api/frames/{frame.id}/embedded/ota/download?platform=esp32-s3-generic'
+        f'/api/frames/{frame.id}/embedded/ota/download?platform=esp32-s3-generic&version=2026.9.2'
     )
     # Legacy identifier for firmware from before the signed release OTA: it
     # compares the sha against the image it last applied, so a stable
@@ -1678,7 +1680,7 @@ async def test_ota_manifest_serves_the_layout_the_device_asks_for(async_client, 
     manifest = response.json()
     assert manifest['platform'] == 'esp32-s3-16mb'
     assert manifest['size'] == 701  # the -16mb app image, not the generic one
-    assert manifest['downloadUrl'].endswith('platform=esp32-s3-16mb')
+    assert manifest['downloadUrl'].endswith('platform=esp32-s3-16mb&version=2026.9.2')
 
 
 @pytest.mark.asyncio
@@ -1991,3 +1993,34 @@ async def test_a_render_for_the_board_is_told_its_panel(async_client, db):
     assert thin_client_frame_json(frame, 8)["panel"] == "waveshare.EPD_10in3"
     frame.device = ""
     assert "panel" not in thin_client_frame_json(frame, 8)
+
+
+@pytest.mark.asyncio
+async def test_ota_manifest_offers_a_required_stop_first(async_client, no_auth_client, db):
+    """docs/upgrade-stops.md: a board that last booted below a required stop
+    of the `esp32` component is offered the stop, by its own tag, and the
+    latest release once it runs it."""
+    frame = await device_frame(async_client, db)
+    frame.embedded = {**(frame.embedded or {}), 'lastBoot': {'frameosVersion': '2026.9.0'}}
+    db.commit()
+    latest = release_with('esp32-s3-generic', tag='v2026.9.2')
+    latest['assets'].append(release_asset('upgrade-stops.json', 200))
+    stop = release_with('esp32-s3-generic', tag='v2026.9.1')
+    listing, text = patch_release(latest)
+    stops = patch('app.api.firmware_release._fetch_upgrade_stops_asset', new_callable=AsyncMock, return_value={
+        'stops': [{'version': '2026.9.1', 'components': ['esp32'], 'reason': 'Moves the state partition.'}],
+    })
+    tagged = patch('app.api.firmware_release._fetch_release_by_version', new_callable=AsyncMock, return_value=stop)
+
+    with listing, text, stops, tagged:
+        response = await no_auth_client.get(
+            f'/api/frames/{frame.id}/embedded/ota/manifest?platform=esp32-s3-generic', headers=auth(frame))
+        assert response.status_code == 200, response.text
+        assert response.json()['version'] == '2026.9.1'
+        assert response.json()['downloadUrl'].endswith('&version=2026.9.1')
+
+        frame.embedded = {**frame.embedded, 'lastBoot': {'frameosVersion': '2026.9.1'}}
+        db.commit()
+        response = await no_auth_client.get(
+            f'/api/frames/{frame.id}/embedded/ota/manifest?platform=esp32-s3-generic', headers=auth(frame))
+        assert response.json()['version'] == '2026.9.2'
