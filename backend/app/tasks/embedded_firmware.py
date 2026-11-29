@@ -1377,11 +1377,14 @@ EMBEDDED_BOARD_KEYS: dict[str, list[dict[str, Any]]] = {
     # sits to the left of DOWN. The three are down the right edge of that
     # portrait, AI at the top: along the panel's top edge, unrotated. AI and
     # DOWN held together lock the screen (`lock`: where each sits on the
-    # panel unrotated, docs/buttons.md "The screen lock").
+    # panel unrotated, docs/buttons.md "The screen lock"). Measured on the
+    # Sticky (portrait, 106 mm tall, the glass from 7 mm to 93 mm): Action
+    # 10.5-17.7 mm from the top, DOWN 34.7-44.1 mm, their middles 0.08 and
+    # 0.38 of the way down the glass.
     "seeed_reterminal_sticky": [
-        {"label": "AI", "role": "primary", "lock": [0.25, 0]},
+        {"label": "AI", "role": "primary", "lock": [0.08, 0]},
         {"label": "UP", "role": "left"},
-        {"label": "DOWN", "role": "right", "lock": [0.65, 0]},
+        {"label": "DOWN", "role": "right", "lock": [0.38, 0]},
     ],
     "seeed_reterminal_e1001": _RETERMINAL_TOP_KEYS,
     "seeed_reterminal_e1002": _RETERMINAL_TOP_KEYS,

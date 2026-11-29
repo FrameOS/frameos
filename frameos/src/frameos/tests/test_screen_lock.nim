@@ -6,7 +6,7 @@ import pixie/fileformats/svg
 import frameos/types
 import frameos/screen_lock
 
-const StickyKeys = """[[0.25, 0], [0.65, 0]]"""
+const StickyKeys = """[[0.08, 0], [0.38, 0]]"""
 
 proc stickyConfig(rotate = 270): FrameConfig =
   FrameConfig(width: 800, height: 480, rotate: rotate, flip: "")
@@ -27,14 +27,14 @@ suite "screen lock":
     let t = 480 div 20
     check svg.children.len == 3
     check svg.children[0].attr("fill") == "rgba(0,0,0,0.5)"
-    check svg.tabAt(1) == ($(480 - t), $(int(0.25 * 799) - 2 * t))
-    check svg.tabAt(2) == ($(480 - t), $(int(0.65 * 799) - 2 * t))
+    check svg.tabAt(1) == ($(480 - t), $(int(0.08 * 799) - 2 * t))
+    check svg.tabAt(2) == ($(480 - t), $(int(0.38 * 799) - 2 * t))
 
   test "the tabs turn with the frame":
     # Unrotated the top edge is the top edge.
     let svg = screenLockSvg(800, 480, 800, 480, 0, "", parseJson(StickyKeys))
     let t = 480 div 20
-    check svg.tabAt(1) == ($(int(0.25 * 799) - 2 * t), "0")
+    check svg.tabAt(1) == ($(int(0.08 * 799) - 2 * t), "0")
     # Upside down, the bottom edge.
     let turned = screenLockSvg(800, 480, 800, 480, 180, "", parseJson(StickyKeys))
     check turned.tabAt(1)[1] == $(480 - t)
@@ -51,5 +51,5 @@ suite "screen lock":
     check grey.r in 120'u8 .. 135'u8
     check grey.g == grey.r and grey.b == grey.r
     # Inside AI's tab.
-    let tab = image[480 - 480 div 40, int(0.25 * 799)]
+    let tab = image[480 - 480 div 40, int(0.08 * 799)]
     check tab.r == 255

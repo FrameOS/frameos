@@ -49,7 +49,7 @@ static const char *const k_board_rules[] = {
     "\x02" "OK" "\x04" "voiceChat" "\x08",
     "\x02" "OK" "\x04" "sceneSwitcher" "\x08",
     "\x02" "AI" "\x04" "voiceChat" "\x08",
-    "\x02" "AI+DOWN" "\x04" "screenLock\",\"as\":{\"keys\":[[0.25,0],[0.65,0]]}}",
+    "\x02" "AI+DOWN" "\x04" "screenLock\",\"as\":{\"keys\":[[0.08,0],[0.38,0]]}}",
     "\x02" "REFRESH" "\x04" "voiceChat" "\x08",
     "\x02" "REFRESH" "\x04" "sceneSwitcher" "\x08",
     "\x02" "KEY2" "\x04" "sceneSwitcher" "\x08",
