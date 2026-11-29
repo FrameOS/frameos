@@ -201,6 +201,9 @@ block test_frameos_service_contents_uses_detected_user:
   doAssert service.contains("ExecStart=/srv/frameos/current/frameos")
   doAssert service.contains("RestartSec=5")
   doAssert service.contains("PrivateTmp=yes\n")
+  # The setup hotspot's captive-portal listener binds port 80 as this user.
+  doAssert service.contains("AmbientCapabilities=CAP_NET_BIND_SERVICE\n")
+  doAssert not service.contains("CapabilityBoundingSet=")
   # No ProtectSystem on the sudo-based unit: the privileged steps (systemd
   # drop-ins, cron, fstab, localtime, cmdline.txt, apt-get) run inside its
   # mount namespace and write /etc, /boot and /usr. The hardened Buildroot
@@ -351,8 +354,18 @@ block test_system_hardening_skips_networkmanager_config_without_the_unit:
 
     doAssert not commands.anyIt(it.contains("wifi-powersave-off"))
     doAssert not commands.anyIt(it.contains("reload NetworkManager"))
+    doAssert not commands.anyIt(it.contains("dnsmasq-shared.d"))
   finally:
     resetSetupCommandRunnerForTest()
+
+block test_captive_portal_dns_drop_in:
+  # Missing or without the catch-all line: written. A Buildroot image's own
+  # copy (another comment, same line) is left alone on its read-only root.
+  doAssert captivePortalDnsNeedsUpdate("")
+  doAssert captivePortalDnsNeedsUpdate("# something else\naddress=/example.com/10.42.0.1\n")
+  doAssert not captivePortalDnsNeedsUpdate(captivePortalDnsConf)
+  doAssert not captivePortalDnsNeedsUpdate("# FrameOS: the setup hotspot is a captive portal.\n#\n# image text\naddress=/#/10.42.0.1\n")
+  doAssert captivePortalDnsPath == "/etc/NetworkManager/dnsmasq-shared.d/10-frameos-captive.conf"
 
 block test_write_frame_config_dimensions_persists_detected_size:
   let path = getTempDir() / ("frameos-dimensions-" & $epochTime().int64 & ".json")
