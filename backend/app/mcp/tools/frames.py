@@ -1291,9 +1291,13 @@ def reported_frameos_version(frame: dict[str, Any]) -> str | None:
     """The FrameOS a frame last said it runs, as the frame JSON carries it:
     an ESP32's last bootup line, else the deploy baseline (which a Linux
     frame's reports keep current), else the old `version` column."""
-    embedded = frame.get("embedded") if isinstance(frame.get("embedded"), dict) else {}
-    last_boot = embedded.get("lastBoot") if isinstance(embedded.get("lastBoot"), dict) else {}
-    baseline = frame.get("last_successful_deploy") if isinstance(frame.get("last_successful_deploy"), dict) else {}
+    embedded = frame.get("embedded")
+    last_boot = embedded.get("lastBoot") if isinstance(embedded, dict) else None
+    if not isinstance(last_boot, dict):
+        last_boot = {}
+    baseline = frame.get("last_successful_deploy")
+    if not isinstance(baseline, dict):
+        baseline = {}
     for value in (last_boot.get("frameosVersion"), baseline.get("frameos_version"), frame.get("version")):
         version = normalize_version(value)
         if version:
