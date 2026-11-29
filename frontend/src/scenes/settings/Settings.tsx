@@ -9,6 +9,7 @@ import { Spinner } from '../../components/Spinner'
 import { H6 } from '../../components/H6'
 import { TextInput } from '../../components/TextInput'
 import { Button } from '../../components/Button'
+import { JumpToLinks, type JumpToLink } from '../../components/JumpToLinks'
 import { settingsDetails } from '../frame/panels/secretSettings'
 import { forgetPreviewKeyDecisions, readRememberedPreviewKeyDecisions } from '../frame/panels/Scenes/previewKeyConsent'
 import { Field } from '../../components/Field'
@@ -96,6 +97,7 @@ const settingsNavSections: readonly SettingsNavSection[] = allSettingsNavSection
   .filter((section) => section.items.length > 0)
 
 const settingsNavItems = settingsNavSections.flatMap((section) => section.items)
+const settingsJumpLinks: JumpToLink[] = settingsNavItems.map(([label, href]) => ({ id: href.slice(1), label }))
 
 // The docker version is the release version: it bumps on every release, while
 // the frameos/remote components only bump when their own sources change.
@@ -436,18 +438,22 @@ function AnchoredSettings(): JSX.Element {
     settingsNavLinkRefs.current[activeSettingsSection]?.scrollIntoView({ block: 'nearest' })
   }, [activeSettingsSection])
 
-  const handleSettingsNavClick = (event: ReactMouseEvent<HTMLAnchorElement>, href: SettingsSectionId): void => {
-    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
-      return
-    }
-
-    event.preventDefault()
+  const jumpToSettingsSection = (href: SettingsSectionId): void => {
     setActiveSettingsSection(href)
     if (isMobileWorkspaceViewport()) {
       closeSecondarySidebar()
     }
     window.history.pushState(null, '', `${window.location.pathname}${window.location.search}${href}`)
     scrollToSettingsSection(href.slice(1))
+  }
+
+  const handleSettingsNavClick = (event: ReactMouseEvent<HTMLAnchorElement>, href: SettingsSectionId): void => {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+      return
+    }
+
+    event.preventDefault()
+    jumpToSettingsSection(href)
   }
 
   const settingsTree = (
@@ -525,6 +531,11 @@ function AnchoredSettings(): JSX.Element {
           {settingsActions}
         </div>
         <div className="frame-tool-panel frame-settings-panel settings-panel mx-auto max-w-5xl @container">
+          <JumpToLinks
+            className="mb-4"
+            links={settingsJumpLinks}
+            onJump={(sectionId) => jumpToSettingsSection(`#${sectionId}`)}
+          />
           {showSection('settings-account') ? (
             isHassioIngress ? (
               <IngressAccountSettingsSection />

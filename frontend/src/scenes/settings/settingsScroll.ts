@@ -13,7 +13,7 @@ export function settingsHeaderOffset(): number {
 // shell (.frameos-app-shell) scrolls instead, where window.scrollTo() is a
 // silent no-op. Walk up from the section and take the first ancestor that
 // actually overflows.
-function settingsScrollContainer(section: HTMLElement): HTMLElement | null {
+export function settingsScrollContainer(section: HTMLElement): HTMLElement | null {
   let element: HTMLElement | null = section.parentElement
   while (element && element !== document.body) {
     const overflowY = window.getComputedStyle(element).overflowY

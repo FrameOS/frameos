@@ -16,6 +16,7 @@ import { chatLogic } from '../frame/panels/Chat/chatLogic'
 import { newFrameForm } from '../frames/newFrameForm'
 
 import { frameChangeDrawerKind, type WorkspaceUtilityPanel } from './workspaceSurfaces'
+import { settingsScrollContainer } from '../settings/settingsScroll'
 import { isFrameToolPanel, legacyToolQueryTarget } from './frameToolRoute'
 
 // Re-exported so the SPA's existing `from './workspaceLogic'` imports keep
@@ -419,6 +420,16 @@ export function scrollToFrameSettingsSection(sectionId: string, attempt = 0): vo
     const section = document.getElementById(sectionId)
     if (section) {
       const offset = isMobileWorkspaceViewport() ? (window.matchMedia?.('(max-width: 639px)').matches ? 112 : 128) : 24
+      // The window scrolls a backend's page; the cloud's is pinned under the
+      // account header and its <main> scrolls, where window.scrollTo() does
+      // nothing.
+      const container = settingsScrollContainer(section)
+      if (container) {
+        const top =
+          section.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop - offset
+        container.scrollTo({ top: Math.max(0, top), behavior: 'smooth' })
+        return
+      }
       const top = section.getBoundingClientRect().top + window.scrollY - offset
       window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' })
       return
