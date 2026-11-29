@@ -1,7 +1,7 @@
 """frames: a swipe down from the top opens the frame's settings (docs/buttons.md)
 
 Revision ID: f2a6c8e0b4d7
-Revises: e4b2c6d8f0a1
+Revises: e4c2a8f6b1d3
 Create Date: 2026-11-30 12:00:00.000000
 
 The button standard's swipe down from the top emits `sceneSettings {page:
@@ -17,7 +17,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision = 'f2a6c8e0b4d7'
-down_revision = 'e4b2c6d8f0a1'
+down_revision = 'e4c2a8f6b1d3'
 branch_labels = None
 depends_on = None
 

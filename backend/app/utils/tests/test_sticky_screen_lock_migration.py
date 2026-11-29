@@ -58,8 +58,11 @@ def test_the_new_map_is_the_old_one_with_the_lock_for_the_pair_back():
     # The pair of keys was Back (pressed) and Home (held); now it is the lock.
     pair_back = [rule for rule in migration.OLD_STICKY_MAP if rule["match"].get("role") == "back"]
     assert len(pair_back) == 2
+    # And since f2a6c8e0b4d7 the swipe down opens the frame page (`{page: "frame"}`).
+    old_swipe = {"event": "edgeSwipe", "match": {"edge": "top"}, "emit": "sceneSettings", "as": {}}
+    new_swipe = {**old_swipe, "as": {"page": "frame"}}
     assert [rule for rule in NEW if rule["emit"] != "screenLock"] == [
-        rule for rule in migration.OLD_STICKY_MAP if rule not in pair_back
+        new_swipe if rule == old_swipe else rule for rule in migration.OLD_STICKY_MAP if rule not in pair_back
     ]
     assert [rule["emit"] for rule in NEW].count("screenLock") == 1
 
