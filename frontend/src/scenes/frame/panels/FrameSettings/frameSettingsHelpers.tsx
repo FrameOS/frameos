@@ -161,7 +161,6 @@ export function newestUpgradeReleaseUrl(status: FrameOSUpgradeStatus | null): st
   return status?.newest_version ? status.newest_release?.html_url : status?.latest_release?.html_url
 }
 
-
 /** The "Release build" row of the upgrade card. Debian and Ubuntu hosts see
  * the distro release because it decides which precompiled binary they get
  * (bookworm vs trixie, and bullseye gets none). A Buildroot image is not

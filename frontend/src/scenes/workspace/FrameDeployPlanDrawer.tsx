@@ -3024,8 +3024,12 @@ function CloudDeployStatus({
           label={versionLabel}
           value={`${deviceVersion} → ${releaseInfo.release}`}
           detail={
-            upgradeStopNotice(deviceVersion, releaseInfo.release, isEsp32 ? 'esp32' : 'linux', releaseInfo.upgradeStops) ??
-            'A newer release is published.'
+            upgradeStopNotice(
+              deviceVersion,
+              releaseInfo.release,
+              isEsp32 ? 'esp32' : 'linux',
+              releaseInfo.upgradeStops
+            ) ?? 'A newer release is published.'
           }
           tone="warn"
         />

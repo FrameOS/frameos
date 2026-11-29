@@ -712,6 +712,30 @@
   `enqueueFrameCommand` starts it for `set_scenes`, `notify_update_available`,
   `reboot` and `restart_runtime`; the hub moves it.
 
+## Required upgrade stops: `docs/upgrade-stops.json`
+
+- A release that migrates something (a state partition, a state folder,
+  backend rows) and is followed by one that drops the old reader is a
+  **required stop**: declared in `docs/upgrade-stops.json` with the
+  components that must stop there (`backend`, `linux`, `esp32`) and a
+  reason owners read, then `python3 frameos/tools/generate_upgrade_stops.py`
+  (the backend suite runs `--check`). Never removed. `docs/upgrade-stops.md`
+  is the prose, `docs/upgrade-stops-fixtures.json` the corpus the Python,
+  Nim and TypeScript ports replay.
+- **Every place that picks a release reads it**, and a new one goes through
+  the same functions: a Linux frame's own update (`upgrade.nim`
+  `frameOSUpgradePath`), both planes' ESP32 OTA manifests (`firmware_release.py`
+  `ota_release_for_device`, `firmware-release.ts` `otaReleaseForDevice`; the
+  `downloadUrl` names the version), a backend's full deploy to a Linux frame
+  (refuses past a stop: `linux_deploy_upgrade_stop`), the backend's own
+  database at `alembic upgrade` (`migrations/env.py`,
+  `backend_version_history.py`: `version_history`, refuses to migrate past a
+  `backend` stop). One update installs one step. What picks a release newer
+  than itself merges the latest release's `upgrade-stops.json` asset into its
+  own table. A frame's update status keeps `latest_version` as what an update
+  installs (the planes read it so); `newest_version` and `upgrade_stops` say
+  the rest.
+
 ## AI scene chat: change the prompt/linter, then run the evals
 
 - The cloud AI (`cloud/apps/auth-web/src/lib/ai/`) builds and edits scenes on

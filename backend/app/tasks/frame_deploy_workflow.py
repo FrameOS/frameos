@@ -1601,10 +1601,11 @@ class FrameDeployWorkflow:
             raise RuntimeError("Full deploy plan missing")
 
         full_plan = plan.full_deploy
-        if full_plan.upgrade_stop:
+        upgrade_stop = full_plan.upgrade_stop if isinstance(full_plan, FullDeployPlan) else None
+        if upgrade_stop:
             # Before anything touches the frame: the release it runs is below
             # a required stop this backend's release is past.
-            message = full_plan.upgrade_stop["message"]
+            message = upgrade_stop["message"]
             await log(self.db, self.redis, int(self.frame.id), "stderr", f"{icon} {message}")
             raise RuntimeError(message)
         frame = self.frame

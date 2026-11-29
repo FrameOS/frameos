@@ -3119,7 +3119,12 @@ async def test_execute_full_refuses_to_skip_a_required_upgrade_stop(monkeypatch:
     )
     deployer = RecordingDeployer()
     workflow = FrameDeployWorkflow(
-        db=None, redis=None, frame=frame, deployer=deployer, temp_dir="", binary_builder=FakeBinaryBuilder()
+        db=None,  # type: ignore[arg-type]
+        redis=None,  # type: ignore[arg-type]
+        frame=frame,  # type: ignore[arg-type]
+        deployer=deployer,  # type: ignore[arg-type]
+        temp_dir="",
+        binary_builder=FakeBinaryBuilder(),  # type: ignore[arg-type]
     )
     logged: list[tuple[str, str]] = []
 

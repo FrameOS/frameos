@@ -583,6 +583,13 @@ Both halves are in place.
   The signature still covers every byte, so a resumed image verifies exactly
   like an unbroken one. Each resume is one more request against the route's
   per-frame budget; the firmware stops a run at 8 connections.
+- The manifest names the release an update installs, which is not always
+  the latest: a required upgrade stop between the release the frame said it
+  runs (`frames.frameos_version`) and the latest is offered first
+  (docs/upgrade-stops.md). Its `downloadUrl` carries `&version=`, so the
+  image is the one the manifest's signature is for even when a release ships
+  between the two requests; the backend's `/embedded/ota/manifest` does the
+  same.
 - The cloud can only *suggest*: `notify_update_available` carries no URL,
   and the device fetches release metadata from its own configured archive.
   Since 2026-08-13 the buildroot/Pi client acts on the nudge by launching
