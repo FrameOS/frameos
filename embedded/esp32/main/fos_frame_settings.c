@@ -85,8 +85,9 @@ static const char *manager(void)
  * the panel and the host name escaped). */
 #define JSON_CAP (1536 + (FOS_URL_LEN * 2 + 64) * 6 + 3 * FOS_STR_LEN * 6 + (FOS_WIFI_SCAN_MAX + 1) * (32 * 6 + 4) + \
                   BT_FACTS_CAP)
-/* The Bluetooth section (fos_bt_facts_json): four bonds, each name escaped. */
-#define BT_FACTS_CAP 1280
+/* The Bluetooth section (fos_bt_facts_json): four bonds and, while pairing,
+ * six devices found, each name escaped. */
+#define BT_FACTS_CAP 2816
 
 typedef struct {
     char *buf;
@@ -596,6 +597,8 @@ void fos_frame_settings_action(const char *action)
         fos_bt_pair(FOS_BT_PAIR_SECONDS);
     } else if (strcmp(action, "btStop") == 0) {
         fos_bt_pair(0);
+    } else if (strncmp(action, "btConnect ", 10) == 0) {
+        fos_bt_connect(action + 10);
     } else if (strncmp(action, "btForget ", 9) == 0) {
         fos_bt_forget_one(action + 9);
     } else if (strcmp(action, "checkUpdate") == 0) {

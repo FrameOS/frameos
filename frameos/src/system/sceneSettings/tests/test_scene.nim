@@ -1505,7 +1505,8 @@ block the_frame_page_offers_how_long_a_tap_keeps_it_awake:
 
 block the_frame_page_pairs_and_forgets_bluetooth_devices:
   # An ESP32 with Bluetooth (main/fos_bt.c): the switch among the fields, the
-  # devices on a card of their own, Pair and Stop at once, Forget asked twice.
+  # devices on a card of their own, Pair and Stop at once, a device found
+  # paired only when picked, Forget asked twice.
   var
     actions: seq[string]
     applied: seq[JsonNode]
@@ -1518,6 +1519,10 @@ block the_frame_page_pairs_and_forgets_bluetooth_devices:
         "bluetooth": {"on": true, "ready": true, "pairing": pairing, "devices": [
           {"address": "aa:bb:cc:dd:ee:01", "name": "MX Keys", "keyboard": true, "mouse": false, "connected": true},
           {"address": "aa:bb:cc:dd:ee:02", "name": "", "keyboard": false, "mouse": true, "connected": false}]}}
+      if pairing:
+        result{"bluetooth"}["found"] = %*[
+          {"address": "aa:bb:cc:dd:ee:03", "name": "K380", "keyboard": true, "mouse": false, "connecting": false},
+          {"address": "aa:bb:cc:dd:ee:04", "name": "", "keyboard": false, "mouse": false, "connecting": false}]
   frameSettingsApply = proc (values: JsonNode) {.nimcall, gcsafe, raises: [].} =
     {.cast(gcsafe).}: applied.add values
   frameSettingsAction = proc (action: string) {.nimcall, gcsafe, raises: [].} =
@@ -1538,6 +1543,13 @@ block the_frame_page_pairs_and_forgets_bluetooth_devices:
   let looking = scene.draw()
   if previews.len > 0:
     looking.writeFile(previews / "bluetooth-pairing.png")
+  # Nothing found connects by itself: the second one's Pair picks it.
+  doAssert actions[^1] == "btPair", $actions
+  scene.tap(regionWith(20201))
+  doAssert actions[^1] == "btConnect aa:bb:cc:dd:ee:04", $actions
+  discard scene.draw()
+  scene.scrollTo(2000)
+  discard scene.draw()
   scene.tap(regionWith(20019))
   doAssert actions[^1] == "btStop", $actions
   pairing = false

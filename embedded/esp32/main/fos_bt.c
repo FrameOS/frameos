@@ -332,6 +332,21 @@ static esp_timer_handle_t s_pair_timer = NULL;
  * this. */
 static portMUX_TYPE s_devs_lock = portMUX_INITIALIZER_UNLOCKED;
 
+/* While pairing is open: the keyboards and mice heard advertising that the
+ * frame has no bond with, for the page to list. Nothing connects to one
+ * until it is picked (fos_bt_connect); then the next advertisement it sends
+ * is answered. Under s_devs_lock, like the devices. */
+#define BT_FOUND_MAX 6
+typedef struct {
+    ble_addr_t addr;
+    uint8_t kinds;          /* bit 0 keyboard, bit 1 mouse: its appearance */
+    char name[BT_NAME_MAX]; /* from its advertisement or scan response */
+} bt_found_t;
+static bt_found_t s_found[BT_FOUND_MAX];
+static uint8_t s_found_count = 0;
+static ble_addr_t s_chosen;
+static bool s_chosen_set = false;
+
 static void changed(void)
 {
     void (*hook)(void) = s_change_hook;
@@ -661,6 +676,13 @@ static void finish(bt_dev_t *d)
         s_layout_due = true; /* a keyboard.json put there since */
         fos_client_wake_for_events();
     }
+    /* Paired: listed among the bonds now, not among the devices found. */
+    found_drop(&d->addr);
+    if (is_chosen(&d->addr)) {
+        portENTER_CRITICAL(&s_devs_lock);
+        s_chosen_set = false;
+        portEXIT_CRITICAL(&s_devs_lock);
+    }
     changed();
     start_scan(); /* for the other slot */
 }
@@ -782,27 +804,126 @@ static bool bonded(const ble_addr_t *addr)
     return ble_store_read_peer_sec(&key, &value) == 0;
 }
 
-static bool advertises_hid(const struct ble_gap_disc_desc *disc)
+static bool advertises_hid(const struct ble_hs_adv_fields *fields)
 {
-    struct ble_hs_adv_fields fields;
-    if (ble_hs_adv_parse_fields(&fields, disc->data, disc->length_data) != 0) return false;
-    for (int i = 0; i < fields.num_uuids16; i++) {
-        if (ble_uuid_u16(&fields.uuids16[i].u) == UUID_HID_SERVICE) return true;
+    for (int i = 0; i < fields->num_uuids16; i++) {
+        if (ble_uuid_u16(&fields->uuids16[i].u) == UUID_HID_SERVICE) return true;
     }
     /* 0x03C0..0x03CF: the HID appearances (keyboard 0x03C1, mouse 0x03C2). */
-    return fields.appearance_is_present && (fields.appearance & 0xFFC0) == 0x03C0;
+    return fields->appearance_is_present && (fields->appearance & 0xFFC0) == 0x03C0;
+}
+
+static bool same_addr(const ble_addr_t *a, const ble_addr_t *b)
+{
+    return a->type == b->type && memcmp(a->val, b->val, 6) == 0;
+}
+
+/* Its name, when the advertisement or scan response carries one. */
+static void found_name(bt_found_t *f, const struct ble_hs_adv_fields *fields)
+{
+    if (!fields->name || !fields->name_len) return;
+    size_t len = fields->name_len < BT_NAME_MAX - 1 ? fields->name_len : BT_NAME_MAX - 1;
+    memcpy(f->name, fields->name, len);
+    f->name[len] = '\0';
+}
+
+static bt_found_t *found_find(const ble_addr_t *addr)
+{
+    for (int i = 0; i < s_found_count; i++) {
+        if (same_addr(&s_found[i].addr, addr)) return &s_found[i];
+    }
+    return NULL;
+}
+
+/* A device heard while pairing, listed (or its name filled in from a scan
+ * response); the page drawn again when the list changed. */
+static void found_note(const ble_addr_t *addr, const struct ble_hs_adv_fields *fields, bool add)
+{
+    bool new_one = false;
+    portENTER_CRITICAL(&s_devs_lock);
+    bt_found_t *f = found_find(addr);
+    if (!f && add && s_found_count < BT_FOUND_MAX) {
+        f = &s_found[s_found_count++];
+        memset(f, 0, sizeof(*f));
+        f->addr = *addr;
+        new_one = true;
+    }
+    char before[BT_NAME_MAX] = "";
+    if (f) {
+        strlcpy(before, f->name, sizeof(before));
+        if (fields->appearance_is_present) {
+            if (fields->appearance == 0x03C1) f->kinds |= 1;
+            if (fields->appearance == 0x03C2) f->kinds |= 2;
+        }
+        found_name(f, fields);
+    }
+    bool renamed = f && strcmp(before, f->name) != 0;
+    portEXIT_CRITICAL(&s_devs_lock);
+    if (new_one || renamed) changed();
+}
+
+/* Off the list: it bonded, or pairing ended. */
+static void found_drop(const ble_addr_t *addr)
+{
+    portENTER_CRITICAL(&s_devs_lock);
+    for (int i = 0; i < s_found_count; i++) {
+        if (!same_addr(&s_found[i].addr, addr)) continue;
+        memmove(&s_found[i], &s_found[i + 1], sizeof(s_found[0]) * (size_t)(s_found_count - i - 1));
+        s_found_count--;
+        break;
+    }
+    portEXIT_CRITICAL(&s_devs_lock);
+}
+
+static void found_clear(void)
+{
+    portENTER_CRITICAL(&s_devs_lock);
+    s_found_count = 0;
+    s_chosen_set = false;
+    portEXIT_CRITICAL(&s_devs_lock);
+}
+
+static bool is_chosen(const ble_addr_t *addr)
+{
+    portENTER_CRITICAL(&s_devs_lock);
+    bool chosen = s_chosen_set && same_addr(&s_chosen, addr);
+    portEXIT_CRITICAL(&s_devs_lock);
+    return chosen;
+}
+
+/* The picked device's connect ended, bonded or not: it may be picked again. */
+static void chosen_done(const ble_addr_t *addr)
+{
+    if (!is_chosen(addr)) return;
+    portENTER_CRITICAL(&s_devs_lock);
+    s_chosen_set = false;
+    portEXIT_CRITICAL(&s_devs_lock);
+    changed();
 }
 
 static void consider(const struct ble_gap_disc_desc *disc)
 {
+    bool pairing = esp_timer_get_time() < s_pair_until_us;
+    struct ble_hs_adv_fields fields;
+    bool parsed = ble_hs_adv_parse_fields(&fields, disc->data, disc->length_data) == 0;
+    if (disc->event_type == BLE_HCI_ADV_RPT_EVTYPE_SCAN_RSP) {
+        /* A scan response (pairing scans actively): its name, for a device
+         * already listed. */
+        if (pairing && parsed) found_note(&disc->addr, &fields, false);
+        return;
+    }
     if (s_connecting >= 0 || addr_connected(&disc->addr)) return;
     int slot = free_slot();
     if (slot < 0) return;
     bool directed = disc->event_type == BLE_HCI_ADV_RPT_EVTYPE_DIR_IND;
     if (!directed && disc->event_type != BLE_HCI_ADV_RPT_EVTYPE_ADV_IND) return;
-    bool known = bonded(&disc->addr);
-    bool pairing = esp_timer_get_time() < s_pair_until_us;
-    if (!known && !(pairing && !directed && advertises_hid(disc))) return;
+    if (!bonded(&disc->addr)) {
+        /* A new device: only while pairing, only a keyboard or mouse that
+         * advertises to anyone, and only the one picked on the page. */
+        if (!pairing || directed || !parsed || !advertises_hid(&fields)) return;
+        found_note(&disc->addr, &fields, true);
+        if (!is_chosen(&disc->addr)) return;
+    }
     ble_gap_disc_cancel();
     bt_dev_t *d = &s_devs[slot];
     memset(d, 0, sizeof(*d));
@@ -821,16 +942,16 @@ static void start_scan(void)
 {
     if (!s_synced || s_connecting >= 0 || free_slot() < 0 || ble_gap_disc_active()) return;
     bool pairing = esp_timer_get_time() < s_pair_until_us;
-    /* Pairing: a quick look. Otherwise a slow one, for a bonded device that
-     * wakes and advertises to come back (its high-duty directed bursts last
-     * 1.28 s; a 30 ms window every second meets them). Passive: nothing is
-     * sent. */
+    /* Pairing: a quick look, active, so a device's scan response gives the
+     * page its name. Otherwise a slow one, for a bonded device that wakes and
+     * advertises to come back (its high-duty directed bursts last 1.28 s; a
+     * 30 ms window every second meets them), passive: nothing is sent. */
     struct ble_gap_disc_params params = {
         .itvl = pairing ? 0x00A0 : 0x0640,
         .window = 0x0030,
         .filter_policy = 0,
         .limited = 0,
-        .passive = 1,
+        .passive = pairing ? 0 : 1,
         .filter_duplicates = 1,
     };
     int32_t duration_ms = pairing ? (int32_t)((s_pair_until_us - esp_timer_get_time()) / 1000) : 60000;
@@ -855,7 +976,9 @@ static int gap_event(struct ble_gap_event *event, void *arg)
         if (slot < 0) return 0;
         bt_dev_t *d = &s_devs[slot];
         if (event->connect.status != 0) {
+            ble_addr_t addr = d->addr;
             memset(d, 0, sizeof(*d));
+            chosen_done(&addr);
             start_scan();
             return 0;
         }
@@ -874,8 +997,10 @@ static int gap_event(struct ble_gap_event *event, void *arg)
             snprintf(extra, sizeof(extra), ",\"reason\":%d", event->disconnect.reason);
             log_dev("bt:disconnected", d, extra);
             bool was_ready = d->step == STEP_READY;
+            ble_addr_t addr = d->addr;
             drop_dev(d);
             if (was_ready) changed();
+            chosen_done(&addr);
         }
         start_scan();
         return 0;
@@ -944,6 +1069,7 @@ static void host_task(void *arg)
 static void pair_ended(void *arg)
 {
     (void)arg;
+    found_clear();
     changed();
 }
 
@@ -1006,6 +1132,7 @@ static void bt_down(void)
         if (s_devs[i].used) drop_dev(&s_devs[i]);
     }
     s_connecting = -1;
+    found_clear();
     s_started = false;
     log_line("{\"event\":\"bt:off\",\"source\":\"esp32\"}");
     changed();
@@ -1032,6 +1159,9 @@ void fos_bt_pair(uint32_t seconds)
         return;
     }
     s_pair_until_us = seconds ? esp_timer_get_time() + (int64_t)seconds * 1000000 : 0;
+    /* A new look starts with an empty list (the scan's duplicate filter
+     * starts over too, so everything still advertising is heard again). */
+    found_clear();
     if (s_pair_timer) {
         esp_timer_stop(s_pair_timer);
         if (seconds) esp_timer_start_once(s_pair_timer, (uint64_t)seconds * 1000000);
@@ -1043,6 +1173,41 @@ void fos_bt_pair(uint32_t seconds)
     snprintf(line, sizeof(line), "{\"event\":\"bt:pairing\",\"source\":\"esp32\",\"seconds\":%lu}",
              (unsigned long)seconds);
     log_line(line);
+}
+
+static bool parse_addr(const char *text, uint8_t out[6]);
+
+bool fos_bt_connect(const char *address)
+{
+    uint8_t val[6];
+    if (!s_started || !address || !parse_addr(address, val)) return false;
+    portENTER_CRITICAL(&s_devs_lock);
+    const bt_found_t *f = NULL;
+    for (int i = 0; i < s_found_count && !f; i++) {
+        if (memcmp(s_found[i].addr.val, val, 6) == 0) f = &s_found[i];
+    }
+    if (f) {
+        s_chosen = f->addr;
+        s_chosen_set = true;
+    }
+    portEXIT_CRITICAL(&s_devs_lock);
+    if (!f) return false;
+    /* A minute again from the pick, so a device slow to come back to the
+     * scan is still answered; the list stays. */
+    s_pair_until_us = esp_timer_get_time() + (int64_t)FOS_BT_PAIR_SECONDS * 1000000;
+    if (s_pair_timer) {
+        esp_timer_stop(s_pair_timer);
+        esp_timer_start_once(s_pair_timer, (uint64_t)FOS_BT_PAIR_SECONDS * 1000000);
+    }
+    /* A new scan: the duplicate filter forgets the device, so its next
+     * advertisement is reported, and answered. */
+    ble_gap_disc_cancel();
+    start_scan();
+    changed();
+    char line[96];
+    snprintf(line, sizeof(line), "{\"event\":\"bt:pick\",\"source\":\"esp32\",\"address\":\"%s\"}", address);
+    log_line(line);
+    return true;
 }
 
 void fos_bt_forget(void)
@@ -1168,7 +1333,30 @@ size_t fos_bt_facts_json(char *buf, size_t cap)
                               (k.kinds & 1) ? "true" : "false", (k.kinds & 2) ? "true" : "false",
                               connected ? "true" : "false");
     }
-    if (n + 3 < cap) n += (size_t)snprintf(buf + n, cap - n, "]}");
+    if (n + 2 < cap) n += (size_t)snprintf(buf + n, cap - n, "]");
+    /* While pairing: what was heard and may be picked. */
+    if (esp_timer_get_time() < s_pair_until_us && n + 12 < cap) {
+        n += (size_t)snprintf(buf + n, cap - n, ",\"found\":[");
+        bt_found_t found[BT_FOUND_MAX];
+        ble_addr_t chosen;
+        portENTER_CRITICAL(&s_devs_lock);
+        int found_count = s_found_count;
+        memcpy(found, s_found, sizeof(found));
+        bool chosen_set = s_chosen_set;
+        chosen = s_chosen;
+        portEXIT_CRITICAL(&s_devs_lock);
+        for (int i = 0; i < found_count && n + 260 < cap; i++) {
+            char addr[18];
+            addr_text(&found[i].addr, addr, sizeof(addr));
+            n += (size_t)snprintf(buf + n, cap - n, "%s{\"address\":\"%s\",\"name\":", i ? "," : "", addr);
+            put_json_string(buf, cap, &n, found[i].name);
+            n += (size_t)snprintf(buf + n, cap - n, ",\"keyboard\":%s,\"mouse\":%s,\"connecting\":%s}",
+                                  (found[i].kinds & 1) ? "true" : "false", (found[i].kinds & 2) ? "true" : "false",
+                                  chosen_set && same_addr(&chosen, &found[i].addr) ? "true" : "false");
+        }
+        if (n + 2 < cap) n += (size_t)snprintf(buf + n, cap - n, "]");
+    }
+    if (n + 2 < cap) n += (size_t)snprintf(buf + n, cap - n, "}");
     return n < cap ? n : 0;
 }
 
@@ -1206,6 +1394,20 @@ void fos_bt_print_status(void)
         printf("  %s  %-24s %s%s%s\n", addr, k && k->name[0] ? k->name : "(no name)", state,
                k && (k->kinds & 1) ? ", keyboard" : "", k && (k->kinds & 2) ? ", mouse" : "");
     }
+    if (pairing_s > 0) {
+        bt_found_t found[BT_FOUND_MAX];
+        portENTER_CRITICAL(&s_devs_lock);
+        int found_count = s_found_count;
+        memcpy(found, s_found, sizeof(found));
+        portEXIT_CRITICAL(&s_devs_lock);
+        printf("found (bt connect <address>):%s\n", found_count ? "" : " nothing yet");
+        for (int i = 0; i < found_count; i++) {
+            char addr[18];
+            addr_text(&found[i].addr, addr, sizeof(addr));
+            printf("  %s  %-24s %s%s\n", addr, found[i].name[0] ? found[i].name : "(no name)",
+                   (found[i].kinds & 1) ? "keyboard" : "", (found[i].kinds & 2) ? "mouse" : "");
+        }
+    }
 }
 
 #else /* no Bluetooth in this image (the C3) */
@@ -1227,6 +1429,11 @@ esp_err_t fos_bt_start(void) { return ESP_OK; }
 esp_err_t fos_bt_set_enabled(bool on) { return on ? ESP_ERR_NOT_SUPPORTED : ESP_OK; }
 void fos_bt_pair(uint32_t seconds) { (void)seconds; printf("no Bluetooth in this firmware\n"); }
 void fos_bt_forget(void) {}
+bool fos_bt_connect(const char *address)
+{
+    (void)address;
+    return false;
+}
 bool fos_bt_mouse_connected(void) { return false; }
 void fos_bt_print_status(void) { printf("bluetooth:   not in this firmware\n"); }
 

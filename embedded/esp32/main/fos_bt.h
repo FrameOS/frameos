@@ -3,8 +3,9 @@
 /* Bluetooth LE keyboards and mice (HID over GATT), docs/events.md "Input".
  *
  * The frame is a central: it scans, connects to a HID device that is bonded
- * (or, while pairing is open, to any that advertises the HID service), pairs
- * "Just Works" and keeps the bond in NVS, reads the device's report map
+ * (or, while pairing is open, to the one picked from those that advertise
+ * the HID service: fos_bt_connect), pairs "Just Works" and keeps the bond in
+ * NVS, reads the device's report map
  * (fos_hid_report.c) and subscribes to its input reports. A keyboard's keys
  * become `keyDown` / `keyUp` with the Linux key number (`linuxCode`): the
  * dispatcher's keyboard tables give the `code`, the `key` under the frame's
@@ -38,9 +39,13 @@ bool fos_bt_pending(void);
 /* The render task: what the keyboards and mice did since, to the dispatcher.
  * True when anything was delivered. */
 bool fos_bt_process_events(void);
-/* Connect to a new keyboard or mouse that advertises in the next `seconds`;
- * 0 closes the window. */
+/* List the new keyboards and mice that advertise in the next `seconds` (the
+ * facts' `found`); 0 closes the window. Nothing new connects by itself. */
 void fos_bt_pair(uint32_t seconds);
+/* Connect to and pair with one of the devices found ("aa:bb:cc:dd:ee:ff", as
+ * listed) at its next advertisement; pairing stays open a minute more. False
+ * when no device by that address was found. */
+bool fos_bt_connect(const char *address);
 /* Forget every bonded device and drop their links. */
 void fos_bt_forget(void);
 /* Forget one ("aa:bb:cc:dd:ee:ff", as listed): its bond, its name, its link.
@@ -51,7 +56,8 @@ bool fos_bt_forget_one(const char *address);
 void fos_bt_set_change_hook(void (*hook)(void));
 /* The frame page's facts (docs/scene-settings.md "The frame page"):
  * `,"bluetooth":{on, ready, pairing, devices: [{address, name, keyboard,
- * mouse, connected}]}` written at `buf`; its length, 0 in an image without
+ * mouse, connected}], found: [{address, name, keyboard, mouse, connecting}]}`
+ * (`found` while pairing) written at `buf`; its length, 0 in an image without
  * Bluetooth (no key at all: the page shows no section). */
 size_t fos_bt_facts_json(char *buf, size_t cap);
 /* `bt` on the console. */

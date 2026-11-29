@@ -2268,7 +2268,9 @@ static int cmd_bt(int argc, char **argv)
         long seconds = argc > 2 ? strtol(argv[2], NULL, 10) : 60;
         if (seconds < 1 || seconds > 600) seconds = 60;
         fos_bt_pair((uint32_t)seconds);
-        printf("pairing for %ld s: put the keyboard or mouse in pairing mode\n", seconds);
+        printf("pairing for %ld s: put the keyboard or mouse in pairing mode, then bt connect <address>\n", seconds);
+    } else if (argc > 2 && strcmp(argv[1], "connect") == 0) {
+        printf(fos_bt_connect(argv[2]) ? "connecting to %s\n" : "%s was not found: bt pair, then bt to list\n", argv[2]);
     } else if (argc > 1 && strcmp(argv[1], "stop") == 0) {
         fos_bt_pair(0);
     } else if (argc > 2 && strcmp(argv[1], "forget") == 0) {
@@ -2277,7 +2279,7 @@ static int cmd_bt(int argc, char **argv)
         fos_bt_forget();
         printf("every bonded device forgotten\n");
     } else if (argc > 1) {
-        printf("usage: bt [pair [seconds]|stop|forget [address]]\n");
+        printf("usage: bt [pair [seconds]|connect <address>|stop|forget [address]]\n");
         return 1;
     }
     fos_bt_print_status();
@@ -2591,7 +2593,7 @@ static const fos_console_cmd_t s_commands[] = {
         {.command = "heapinfo", .help = "Per-region heap breakdown (internal + PSRAM)", .func = cmd_heapinfo},
         {.command = "buttons", .help = "buttons [watch [seconds]] — configured buttons, or find which GPIO a press moves", .func = cmd_buttons},
         {.command = "beep", .help = "beep [hz] [ms] — sound the buzzer", .func = cmd_beep},
-        {.command = "bt", .help = "bt [pair [seconds]|stop|forget [address]] — Bluetooth keyboards and mice", .func = cmd_bt},
+        {.command = "bt", .help = "bt [pair [seconds]|connect <address>|stop|forget [address]] — Bluetooth keyboards and mice", .func = cmd_bt},
         {.command = "led", .help = "led [on|off|blink] — the status LED", .func = cmd_led},
         {.command = "imu", .help = "imu — the accelerometer's reading, in thousandths of g", .func = cmd_imu},
         {.command = "i2c", .help = "i2c [sync] — probe the I2C buses again; the clock, the charger, the gauge; sync writes the clock", .func = cmd_i2c},

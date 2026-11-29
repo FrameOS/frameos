@@ -99,6 +99,7 @@ const
   ABtPair = 18 ## a minute of Bluetooth pairing (the host's `btPair`)
   ABtStop = 19 ## its end, early (`btStop`)
   ABtForget = 100 ## + the device's place in the host's `bluetooth.devices`
+  ABtConnect = 200 ## + the device's place in the host's `bluetooth.found`: pair with it (`btConnect`)
   # The host's `updateState` (fos_ota_check_t): the words are the page's.
   UpdateChecking = 1
   UpdateAvailable = 3
@@ -729,6 +730,12 @@ proc press(self: SceneSettingsScene, action: int) =
     frameAction("btPair")
   elif action == ABtStop:
     frameAction("btStop")
+  elif action >= ABtConnect and action < ABtConnect + 100:
+    # The device where the page listed it when the tap came.
+    let found = arrayOf(frameInfo(){"bluetooth", "found"})
+    let index = action - ABtConnect
+    if index < found.elems.len:
+      frameAction("btConnect " & found.elems[index].str("address"))
   elif self.state{"confirm"}.getInt(-1) == action:
     if action >= ABtForget:
       # The device where the page listed it when the second tap came.
@@ -1297,7 +1304,9 @@ proc brightnessRow(look: Look, pct: int): SvgNode =
 proc bluetoothCard(self: SceneSettingsScene, look: Look, bluetooth: JsonNode, asking: int): SvgNode =
   ## The keyboards and mice the frame knows (the host's `bluetooth`): each
   ## by its name, else its address, what it is and whether it is connected,
-  ## with Forget (asked twice); then Pair, or Stop while the frame looks.
+  ## with Forget (asked twice); then Pair, or Stop while the frame looks and
+  ## the new ones it hears (`found`), each with its own Pair: nothing new
+  ## connects until it is picked.
   result = el("div", cardClass(look)).role("card")
   result.children.add el("span", "font-bold", SvgNode(text: "Bluetooth"))
   let devices = arrayOf(bluetooth{"devices"})
@@ -1321,9 +1330,28 @@ proc bluetoothCard(self: SceneSettingsScene, look: Look, bluetooth: JsonNode, as
     result.children.add line
   if bluetooth{"pairing"}.getBool():
     let line = el("div", "flex items-center gap-3",
-      el("span", "grow min-w-0", SvgNode(text: "Looking for a keyboard or mouse: put it in pairing mode.")))
+      el("span", "grow min-w-0", SvgNode(text: "Looking for keyboards and mice: put yours in pairing mode, then pick it.")))
     line.children.add look.pressButton("Stop", ABtStop)
     result.children.add line
+    let found = arrayOf(bluetooth{"found"})
+    for i in 0 ..< found.elems.len:
+      let device = found.elems[i]
+      var name = device.str("name")
+      if name.len == 0:
+        name = device.str("address")
+      let
+        keyboard = device{"keyboard"}.getBool()
+        mouse = device{"mouse"}.getBool()
+        what = if keyboard and mouse: "Keyboard and mouse" elif keyboard: "Keyboard"
+          elif mouse: "Mouse" else: "Keyboard or mouse"
+        words = el("div", "grow min-w-0 flex flex-col", el("span", "truncate", SvgNode(text: name)))
+      words.children.add el("span", look.grey, SvgNode(text: what)).role("muted")
+      let row = el("div", "flex items-center gap-3", words)
+      if device{"connecting"}.getBool():
+        row.children.add el("span", look.grey, SvgNode(text: "Pairing\xe2\x80\xa6")).role("muted")
+      else:
+        row.children.add look.pressButton("Pair", ABtConnect + i)
+      result.children.add row
   elif not bluetooth{"ready"}.getBool():
     result.children.add el("span", look.grey, SvgNode(text: "Starting\xe2\x80\xa6")).role("muted")
   else:
