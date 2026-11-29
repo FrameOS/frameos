@@ -4453,20 +4453,28 @@ static bool cloud_task_needed(void)
     return fos_scenes_from_cloud();
 }
 
-esp_err_t fos_cloud_start(void)
+void fos_cloud_load_stored(void)
 {
     static bool loaded = false;
+    if (loaded) return;
+    loaded = true;
+    load_stored_state();
+}
+
+esp_err_t fos_cloud_start(void)
+{
+    static bool armed = false;
     if (s_dispatch_lock == NULL) s_dispatch_lock = xSemaphoreCreateMutex();
     if (s_task != NULL) return ESP_OK;
-    if (!loaded) {
-        /* Read the stored link state and arm the private-network policy here,
-         * not in the task: main() brings the render loop up immediately after
-         * this call, and an enrolled frame must not get to run even one scene
-         * HTTP request in the window before the task is first scheduled. Both
-         * are pure NVS reads plus string work — nothing that needs a task
-         * context. */
-        loaded = true;
-        load_stored_state();
+    if (!armed) {
+        /* Arm the private-network policy here, not in the task: main() brings
+         * the render loop up immediately after this call, and an enrolled
+         * frame must not get to run even one scene HTTP request in the window
+         * before the task is first scheduled. The stored link state is
+         * normally loaded long before (app_main, fos_cloud_load_stored); the
+         * call here covers a caller that did not. */
+        armed = true;
+        fos_cloud_load_stored();
         apply_network_policy();
     }
     if (!cloud_task_needed()) return ESP_OK;

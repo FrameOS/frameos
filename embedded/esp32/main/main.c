@@ -513,7 +513,10 @@ void app_main(void)
     fos_led_init();
     fos_buzzer_init();
     /* Before the buttons: a voice key held at the first look starts a
-     * voice session (docs/voice-chat.md). */
+     * voice session (docs/voice-chat.md), and the session asks which
+     * plane takes it: a backend's fields came with the config, the cloud's
+     * link is read here (the task waits for fos_cloud_start, below). */
+    fos_cloud_load_stored();
     fos_voice_init();
     /* Before anything else reads the wake status: was this a button press? */
     fos_buttons_wake_boot();
