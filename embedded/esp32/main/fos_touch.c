@@ -225,6 +225,7 @@ int fos_touch_edge_step(fos_touch_edge_t edge, int dx, int dy)
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_sleep.h"
+#include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -334,6 +335,12 @@ static uint8_t s_passed_owned = 0;
  * queued and the scene under it hears nothing. Touch task. */
 static uint8_t s_notice_mask = 0;
 static bool s_woke = false;
+/* The Goodix controller a deep sleep was armed for (fos_touch_arm_wake: its
+ * supply and reset held, so it stays powered and out of reset), by address:
+ * the wake talks to it at once, with no supply settle, no reset and no probe
+ * of the other kinds, which was half a second of every wake on the Sticky.
+ * RTC memory outlives the sleep; any other reset ignores it. */
+RTC_DATA_ATTR static uint8_t s_kept_gt911 = 0;
 /* The last report a CST92xx sent (not its ack read back): the console's. */
 static uint8_t s_last_report[FOS_TOUCH_CST92_REPORT_BYTES];
 /* When the CST92xx last sent a report (esp_timer ms). */
@@ -1123,12 +1130,15 @@ esp_err_t fos_touch_start(void)
             return ESP_ERR_INVALID_ARG;
         }
     }
+    uint8_t kept = esp_reset_reason() == ESP_RST_DEEPSLEEP ? s_kept_gt911 : 0;
+    s_kept_gt911 = 0;
     /* Power before the bus: with the bus started first on a panel whose supply
-     * had dropped, every probe timed out (a Sticky after a reset, 2026-11-09). */
+     * had dropped, every probe timed out (a Sticky after a reset, 2026-11-09).
+     * A controller kept through the sleep never lost it. */
     if (pins->en >= 0) {
         gpio_set_direction((gpio_num_t)pins->en, GPIO_MODE_OUTPUT);
         gpio_set_level((gpio_num_t)pins->en, 1);
-        vTaskDelay(pdMS_TO_TICKS(TOUCH_POWER_SETTLE_MS));
+        if (!kept) vTaskDelay(pdMS_TO_TICKS(TOUCH_POWER_SETTLE_MS));
     }
     s_bus = share ? (i2c_master_bus_handle_t)shared : lent;
     s_bus_owned = false;
@@ -1166,19 +1176,32 @@ esp_err_t fos_touch_start(void)
     static const uint8_t gt_addresses[] = {0x5d, 0x14};
     static const uint8_t ft_addresses[] = {0x48, 0x38};
     int attempts = pins->rst >= 0 ? 3 : 1;
-    /* An AXS5106L first (probe_axs), then a Hynitron CST92xx, each after a
-     * reset of its own: the Goodix one below holds INT low through the reset
-     * to pick an address. */
-    s_addr = probe_reg1(pins, true);
-    if (s_addr == 0) {
-        reset_cst92(pins);
-        /* A CST816T asleep at the first look answers after that reset. */
-        if (!probe_cst92()) s_addr = probe_reg1(pins, false);
-    }
-    if (s_addr) s_controller = s_addr == TOUCH_CST816_ADDR ? CTRL_CST816 : CTRL_AXS5106;
-    if (s_addr == 0 && probe_cst92()) {
-        s_addr = TOUCH_CST92_ADDR;
-        s_controller = CTRL_CST92XX;
+    s_addr = 0;
+    bool kept_answered = kept && probe_gt911(kept);
+    if (kept_answered) {
+        /* As reset_controller leaves it: the controller drives the line. */
+        if (pins->irq >= 0) {
+            gpio_set_direction((gpio_num_t)pins->irq, GPIO_MODE_INPUT);
+            gpio_set_pull_mode((gpio_num_t)pins->irq, GPIO_FLOATING);
+        }
+        s_addr = kept;
+        s_controller = CTRL_GT911;
+    } else {
+        if (kept && pins->en >= 0) vTaskDelay(pdMS_TO_TICKS(TOUCH_POWER_SETTLE_MS));
+        /* An AXS5106L first (probe_axs), then a Hynitron CST92xx, each after a
+         * reset of its own: the Goodix one below holds INT low through the reset
+         * to pick an address. */
+        s_addr = probe_reg1(pins, true);
+        if (s_addr == 0) {
+            reset_cst92(pins);
+            /* A CST816T asleep at the first look answers after that reset. */
+            if (!probe_cst92()) s_addr = probe_reg1(pins, false);
+        }
+        if (s_addr) s_controller = s_addr == TOUCH_CST816_ADDR ? CTRL_CST816 : CTRL_AXS5106;
+        if (s_addr == 0 && probe_cst92()) {
+            s_addr = TOUCH_CST92_ADDR;
+            s_controller = CTRL_CST92XX;
+        }
     }
     for (int attempt = 0; attempt < attempts && s_addr == 0; attempt++) {
         reset_controller(pins);
@@ -1265,11 +1288,12 @@ esp_err_t fos_touch_start(void)
     snprintf(line, sizeof(line),
              "{\"event\":\"touch:ready\",\"source\":\"esp32\",\"controller\":\"%s\",\"address\":\"0x%02x\","
              "\"xMax\":%d,\"yMax\":%d,\"swapped\":%s,\"mirrored\":\"%s\",\"polled\":%s,"
-             "\"sharedBus\":%s,\"wake\":%s,\"ft\":[%u,%u,%u,%u]}",
+             "\"sharedBus\":%s,\"wake\":%s,\"kept\":%s,\"ft\":[%u,%u,%u,%u]}",
              k_controller_names[s_controller], s_addr, s_x_max, s_y_max, s_swap ? "true" : "false",
              mirror_name(),
              s_polled ? "true" : "false", share ? "true" : "false",
-             fos_touch_wake_pin() >= 0 ? "true" : "false", s_ft_power[0], s_ft_power[1], s_ft_power[2],
+             fos_touch_wake_pin() >= 0 ? "true" : "false", kept_answered ? "true" : "false", s_ft_power[0],
+             s_ft_power[1], s_ft_power[2],
              s_ft_power[3]);
     log_line(line);
     return ESP_OK;
@@ -1306,6 +1330,7 @@ esp_err_t fos_touch_arm_wake(void)
     if (pins->en >= 0) gpio_hold_en((gpio_num_t)pins->en);
     if (pins->rst >= 0) gpio_hold_en((gpio_num_t)pins->rst);
     gpio_deep_sleep_hold_en();
+    s_kept_gt911 = s_controller == CTRL_GT911 ? s_addr : 0;
     /* Wake on the line LEAVING its idle level, whichever that is for this
      * controller's trigger setting: read it now, arm the other. */
     int idle = gpio_get_level((gpio_num_t)pin);

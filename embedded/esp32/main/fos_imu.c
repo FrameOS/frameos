@@ -220,6 +220,18 @@ static void imu_task(void *arg)
     }
 }
 
+void fos_imu_sleep(void)
+{
+    if (!fos_imu_present()) return;
+    /* The task may read once more: power-down keeps the last sample. */
+    uint8_t off = 0;
+    if (s_chip == FOS_I2C_LSM6DS3) {
+        fos_i2c_write(FOS_I2C_LSM6DS3, FOS_LSM6DS3_REG_CTRL1_XL, &off, 1);
+    } else {
+        fos_i2c_write(FOS_I2C_QMI8658, FOS_QMI8658_REG_CTRL7, &off, 1);
+    }
+}
+
 esp_err_t fos_imu_init(void)
 {
     if (s_task) return ESP_OK;

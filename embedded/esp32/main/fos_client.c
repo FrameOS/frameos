@@ -37,6 +37,7 @@
 #include "fos_buzzer.h"
 #include "fos_tone.h"
 #include "fos_touch.h"
+#include "fos_imu.h"
 #include "fos_charger.h"
 #include "fos_codec.h"
 #include "fos_rtc.h"
@@ -4091,8 +4092,9 @@ static bool s_scene_render = false;
 /* Right before esp_deep_sleep: the chips the firmware powered up at boot and
  * the PMIC keeps powered through the ESP32's sleep go dark — the
  * PhotoPainter's panel supply, its audio codec and microphone ADC (bias and
- * all), the speaker amplifier held off. Every step is undone by the next
- * boot's normal init.
+ * all), the speaker amplifier held off, the accelerometer (the Sticky's, the
+ * AMOLED 1.75's) in power-down. Every step is undone by the next boot's
+ * normal init.
  * On the PhotoPainter (schematic): DCDC1 is VCC3V3 for the ESP32, TF card,
  * clock and sensor; ALDO4 is EPD_VCC, the panel and its booster, cut here;
  * ALDO3 is Audio_VCC, the ES8311 / ES7210 and microphones — powered down by
@@ -4102,6 +4104,7 @@ static bool s_scene_render = false;
 static void deep_sleep_power_down(void)
 {
     fos_codec_sleep();
+    fos_imu_sleep();
     esp_err_t err = fos_display_prepare_deep_sleep();
     if (err != ESP_OK && err != ESP_ERR_NOT_SUPPORTED) {
         ESP_LOGW(TAG, "deep sleep: panel supply stayed on: %s", esp_err_to_name(err));
@@ -4474,6 +4477,11 @@ static void client_task(void *arg)
         portal_screen_shown = false;
         if (s_join_first) {
             s_join_first = false;
+            /* The stored scene loads while Wi-Fi joins: reading it off /state
+             * and parsing it needs no network, and was 1.2 s after a 2.5 s
+             * join on every timer wake of the reTerminal Sticky (2026-11-28).
+             * The pass below still pulls and applies a newer set. */
+            if (renders_locally(config)) fos_scenes_apply_pending();
             wait_for_boot_join();
         }
         int64_t cycle_start = esp_timer_get_time();

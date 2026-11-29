@@ -1100,6 +1100,38 @@ plane is still told a date only off a clock that was set. Before any
 deep sleep a cloud-enrolled frame also holds the boot open up to 20 s for the
 management socket, so queued commands are not lost to a race with the sleep.
 
+**What a wake does not do again (2026-11-28).** A battery frame's day is
+mostly wakes, so a deep-sleep wake trusts what the chip knew when it went to
+sleep (RTC memory) instead of finding it out again. Measured on the reTerminal
+Sticky, a timer wake reached its scene 3.1 s after the reset instead of
+7.7 s, and its network in 0.6 s instead of 4 to 5:
+- the bootloader boots the slot the last boot checked without hashing the app
+  again (`CONFIG_BOOTLOADER_SKIP_VALIDATE_IN_DEEP_SLEEP`: 0.45 s; a reset and a
+  power-on still check it, and an update always restarts; only a bootloader
+  written over USB has it);
+- the touch controller kept powered through the sleep is spoken to at once,
+  no supply settle, reset or probe of the other kinds (`s_kept_gt911` in
+  `fos_touch.c`: 0.6 s to 13 ms);
+- Wi-Fi joins the access point it joined last, on its channel, before
+  scanning every channel for the strongest node, and DHCP asks for the last
+  address without the ARP probe (`s_last_ap` in `fos_wifi.c`, the two
+  `CONFIG_LWIP_DHCP_*` lines: 3.8 s to 0.13 s); one that does not answer, or a
+  link that drops later, goes back to the scan;
+- no SPIFFS lookup of a name the frame knew was not there or had just read:
+  the combined `scenes.json` (`s_combined_at_sleep`), a schedule with no events
+  (`s_stored_events`), the index the recovery had just parsed
+  (`fos_scene_store_index_whole`): 0.55 s each on the 24 MB `/state`, where a
+  lookup walks every block when the name is absent and when the same name was
+  found just before;
+- the stored scene loads while Wi-Fi joins, not after;
+- an SD card that mounted only with IDF's wait for MISO (the Sticky's, on its
+  panel's bus) gets the wait from the first attempt (`s_miso_wait` in
+  `fos_assets_sd.c`);
+- the accelerometer sleeps too (`fos_imu_sleep`, power-down instead of 104 Hz
+  all night).
+What is left of a wake's boot is SPIFFS: mounting `/state` (1.0 s) and reading
+the scene's file (1.2 s with its parse).
+
 **Wake on button (2026.8.42).** Right before `esp_deep_sleep` every
 registered `gpio_buttons` pin that sits on a wake-capable pad — an RTC IO
 (GPIO 0-21) on the ESP32-S3, GPIO 0-5 on the ESP32-C3 — is armed as a wake

@@ -8,6 +8,7 @@
 #include "freertos/event_groups.h"
 #include "freertos/task.h"
 
+#include "esp_attr.h"
 #include "esp_event.h"
 #include "esp_log.h"
 #include "esp_mac.h"
@@ -78,6 +79,34 @@ static uint32_t s_down_since_ms = 0;
 static uint32_t s_drops = 0;
 static uint8_t s_last_drop_reason = 0;
 static uint32_t s_last_down_ms = 0;
+
+/* The access point this frame joined last, kept across a deep sleep (RTC
+ * memory): a wake joins it on its channel straight away instead of scanning
+ * every channel for the strongest node first (below), which was 1.5 s or more
+ * of every wake. One that does not answer is forgotten and the scan runs; a
+ * link that drops later goes back to the scan too. */
+typedef struct {
+    uint32_t ssid_hash; /* 0: none */
+    uint8_t bssid[6];
+    uint8_t channel;
+} last_ap_t;
+RTC_DATA_ATTR static last_ap_t s_last_ap;
+/* The station's configuration names s_last_ap (station_begin): undone at the
+ * first disconnect. */
+static bool s_fast_join = false;
+
+static uint32_t ssid_hash(const char *ssid)
+{
+    uint32_t h = 2166136261u;
+    for (const char *c = ssid; *c; c++) {
+        h ^= (uint8_t)*c;
+        h *= 16777619u;
+    }
+    return h ? h : 1;
+}
+
+static void station_config(wifi_config_t *wifi_config);
+
 
 static void sta_retry_timer_cb(void *arg)
 {
@@ -244,9 +273,25 @@ static void wifi_event_handler(void *arg, esp_event_base_t base, int32_t id, voi
         if (!s_scan_only) {
             esp_wifi_connect();
         }
+    } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_CONNECTED) {
+        const wifi_event_sta_connected_t *event = (const wifi_event_sta_connected_t *)data;
+        if (event && !s_portal_active) {
+            memcpy(s_last_ap.bssid, event->bssid, sizeof(s_last_ap.bssid));
+            s_last_ap.channel = event->channel;
+            s_last_ap.ssid_hash = ssid_hash(fos_config()->wifi_ssid);
+        }
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
         wifi_event_sta_disconnected_t *event = (wifi_event_sta_disconnected_t *)data;
         uint8_t reason = event ? event->reason : 0;
+        if (s_fast_join) {
+            /* The last access point did not answer, or the link it gave went
+             * down: every retry from here scans for the strongest node. */
+            s_fast_join = false;
+            memset(&s_last_ap, 0, sizeof(s_last_ap));
+            wifi_config_t full;
+            station_config(&full);
+            esp_wifi_set_config(WIFI_IF_STA, &full);
+        }
         s_ip[0] = '\0';
         bool portal_retry = s_portal_active && s_portal_sta_retry && !s_scan_only;
         if (s_state == FOS_WIFI_CONNECTING && !s_scan_only && reason != s_join_reason) {
@@ -392,6 +437,14 @@ static esp_err_t station_begin(void)
     ensure_sta_netif();
     wifi_config_t wifi_config;
     station_config(&wifi_config);
+    s_fast_join = !s_sta_started && esp_reset_reason() == ESP_RST_DEEPSLEEP && s_last_ap.channel != 0 &&
+                  s_last_ap.ssid_hash == ssid_hash(config->wifi_ssid);
+    if (s_fast_join) {
+        wifi_config.sta.scan_method = WIFI_FAST_SCAN;
+        wifi_config.sta.channel = s_last_ap.channel;
+        wifi_config.sta.bssid_set = true;
+        memcpy(wifi_config.sta.bssid, s_last_ap.bssid, sizeof(wifi_config.sta.bssid));
+    }
     if (s_sta_retry_timer) esp_timer_stop(s_sta_retry_timer);
     s_state = FOS_WIFI_CONNECTING;
     s_retries = 0;
