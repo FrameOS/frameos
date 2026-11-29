@@ -398,6 +398,17 @@ block scene_switcher_on_one_scene:
   doAssert picked[^1] == order[0].string, "the tap picked " & $picked
   # Its state is nobody's file: the switcher is never the scene a boot comes back to.
   doAssert switchHost.scene.isNil or switchHost.sceneId.get() == order[0]
+  # Pulled down over the list (the standard's swipe, `{page: "frame"}`): the
+  # frame page in its place, with the settings of the scene the list was
+  # opened over, for its "Current scene" row (docs/scene-settings.md).
+  doAssert switchHost.ensureScene()
+  doAssert switchHost.send(eoEventMap, "sceneSwitcher", %*{})
+  doAssert switchHost.ensureScene() and switchHost.scene of SceneSwitcherScene
+  doAssert switchHost.send(eoEventMap, "sceneSettings", %*{"page": "frame"})
+  doAssert switchHost.ensureScene() and switchHost.scene.id.string == SceneSettingsId
+  doAssert switchHost.scene.state{"opened"}.getStr() == "frame", $switchHost.scene.state
+  doAssert switchHost.scene.state{"from"}.getStr() == order[0].string, $switchHost.scene.state
+  doAssert switchHost.scene.state{"fields"}.kind == JArray, $switchHost.scene.state
   switchHost.dropScene()
   sceneSwitcherListing = nil
 
@@ -682,6 +693,11 @@ block windowed_host_keeps_what_it_leaves:
   # The frame page: one window, the plain id, over the scene those are for.
   doAssert w.send(eoHttpAdmin, "sceneSettings", %*{"page": "frame"})
   doAssert w.ensureScene() and w.scene.id.string == SceneSettingsId
+  doAssert w.scene.state{"from"}.getStr() == toId.string
+  # Its "Current scene" row (`{page: "scene"}` from the page): that scene's
+  # settings in their own window, not back.
+  doAssert w.send(eoScene, "sceneSettings", %*{"page": "scene"})
+  doAssert w.ensureScene() and w.scene.id.string == settingsWindowId(toId.string)
   doAssert w.scene.state{"from"}.getStr() == toId.string
   # Off: one scene at a time again, nothing kept.
   w.setWindowed(false)

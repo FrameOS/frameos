@@ -413,7 +413,7 @@ gesture of that touch, so the slider it began on stays where it was, and
 the frame's event map can make it something of the frame's whatever the
 scene draws (the SenseCAP Indicator's, the reTerminal E1003's and the Sticky's presets: in
 from the left edge `back`, from the right `forward`, up from the bottom the
-scene switcher, down from the top the scene's settings). Lifted, held
+scene switcher, down from the top the frame's settings). Lifted, held
 for a `longPress`, or moved along the edge instead, it is the scene's after
 all: its `pointerDown` goes out then,
 late, and the rest as it comes, so a button at the edge still works. A
@@ -847,7 +847,7 @@ the preview alike. There are two, applied in this order:
   A frame never given one runs its device's: every HyperPixel
   (`pimoroni.hyperpixel*`) takes an edge swipe in from the left as `back`,
   from the right as `forward`, up from the bottom as the scene switcher and
-  down from the top as the scene's settings, and every Inky Impression's A to
+  down from the top as the frame's settings, and every Inky Impression's A to
   D are the standard's (`frameos/device_event_map.nim`, applied when
   frame.json has
   no `eventMap`; the backend leaves the key out until the owner saves one,

@@ -2,18 +2,20 @@
 
 *Written 2026-10-29. What is left is in `docs/forms-todo.md`.*
 
-Swipe down from the top of a touch screen and the frame shows the settings
-of the scene showing: its public fields as a form, to change on the frame
-itself and save. Cancel, the same swipe, one up from the bottom or one in
-from the left (the frame's `back`) goes back as it was.
+Hold a Home key and the frame shows the settings of the scene showing: its
+public fields as a form, to change on the frame itself and save. Swipe down
+from the top of a touch screen and it shows the frame's settings (the frame
+page, below), whose first row, **Current scene**, is that same form. Cancel,
+the same swipe, one up from the bottom or one in from the left (the frame's
+`back`) goes back as it was.
 
 | Piece | Where |
 |---|---|
 | The event that opens it, `sceneSettings` | `docs/events-contract.json` (a `scene-command`), resolved by `frameos/src/frameos/event_loop.nim` |
 | The scene, `system/sceneSettings` (the contract's `scenes.settings`) | `frameos/src/system/sceneSettings/scene.nim`, one module for every host |
 | The fields, the keyboard on the screen, the list that scrolls | the JSX layer's (`docs/jsx-ui.md` "Fields and the keyboard", "Scrolling and clipping") |
-| The default bindings | every touch board's swipe down from the top, a Home key held, the scene list's gear (docs/buttons.md): `TOUCH_EDGE_SWIPES` in `backend/app/utils/button_standard.py`, generated into the firmware's `fos_board_keys_gen.h`, the SPA's `boardKeys.gen.ts` and the Linux devices' `device_event_map_gen.nim` |
-| "Button actions" | `frontend/src/utils/frameEventMap.ts` (the action "Scene settings"); the cloud contract's `event_map` rule allows the emit |
+| The default bindings | every touch board's swipe down from the top (`{page: "frame"}`: the frame page), a Home key held, the scene list's gear (docs/buttons.md): `TOUCH_EDGE_SWIPES` in `backend/app/utils/button_standard.py`, generated into the firmware's `fos_board_keys_gen.h`, the SPA's `boardKeys.gen.ts` and the Linux devices' `device_event_map_gen.nim` |
+| "Button actions" | `frontend/src/utils/frameEventMap.ts` (the actions "Scene settings" and "Frame settings", `{page: "frame"}`); the cloud contract's `event_map` rule allows the emit |
 
 ## Opening and closing it
 
@@ -39,8 +41,9 @@ as it resolves `sceneSwitcher`:
   `sceneSettings` while the switcher shows goes back to the scene: a swipe
   from the other edge closes either built-in scene, so the frame never stacks
   one over the other. `sceneSettings {page: "frame"}` while the switcher shows
-  (its gear, docs/scene-switcher.md) opens the frame page over the scene the
-  switcher was opened from instead, and Back there goes to that scene;
+  (its gear, docs/scene-switcher.md, and the swipe down) opens the frame page
+  over the scene the switcher was opened from instead, with that scene's
+  fields for its Current scene row, and Back there goes to that scene;
   `sceneSwitcher {swap: true}` over a scene's settings (a taskbar's Start)
   opens the list the same way, on every host (a Pi, whose settings are
   `system/sceneSettings#<scene id>`, went back until 2026.11.14). On a desktop, where each opens in a window of its own and stays
@@ -104,15 +107,26 @@ The code button is on the scene's page, where it opens the scene's code, and
 on a layout's, where it opens the layout's; the frame page and its Service
 keys are the frame's and have none. The gear again goes back to the scene's
 form with its edits kept, from anywhere on the frame page; the swipe that
-opened the panel closes it from any page. `sceneSettings {page: "frame"}` (the
-tray of the Windows 98 layout) opens straight on the frame page, and there Back
-from its list goes to the scene. Without it the panel opens on the scene's
-form, off Wi-Fi or on a scene without fields too, and on the frame page only
-when no scene is showing (an ESP32 with nothing installed opens it from its
-status screen).
+opened the panel closes it from any page. `sceneSettings {page: "frame"}` (a
+swipe down from the top in every touch preset, the tray of the Windows 98
+layout) opens straight on the frame page, and there Back from its list goes to
+the scene. Without it the panel opens on the scene's form, off Wi-Fi or on a
+scene without fields too, and on the frame page only when no scene is showing
+(an ESP32 with nothing installed opens it from its status screen).
+
+**Current scene.** The list's first row, over its buttons, is the scene the
+page was opened over, by name: it opens that scene's form, where Back goes to
+the list again (and from the list to the scene). So a swipe down reaches the
+scene's settings in one tap and the frame's sections from the same list. On a
+desktop (`builtInScenesStay`) the scene's settings are a window of their own:
+the row asks for `sceneSettings {page: "scene"}`, which the dispatcher answers
+over the frame page with that scene's window (`settingsWindows`), the page left
+open in its own. There is no row over no scene (an ESP32's home) or a built-in
+one. Until 2026-11-30 the swipe down opened the scene's form, and the frame
+page was behind its gear.
 
 **A list of sections.** The frame page is a list, as a phone's settings are:
-the buttons that act on the frame, then a row for each section the host has,
+the Current scene row, the buttons that act on the frame, then a row for each section the host has,
 its name, how it stands now (cut short where it does not fit) and a chevron.
 A row opens its section's page under the section's name; Back, a key with the
 role `back` and the frame's `back` (once any keyboard is away) go one step:

@@ -10,7 +10,7 @@
  * standard, as the firmware wrote it into its settings (the backend
  * migration d1b5e7a9c3f2's OLD_PRESET_MAPS): a board that stored that one
  * runs today's (fos_board_event_map_is_default).
- * The longest map is 842 bytes (FOS_EVENT_MAP_LEN holds 1023). */
+ * The longest map is 856 bytes (FOS_EVENT_MAP_LEN holds 1023). */
 #pragma once
 
 #include <stdint.h>
@@ -41,7 +41,7 @@ static const char *const k_board_rules[] = {
     "\x01" "right" "\x07" "forward" "\x08",
     "\x01" "left" "\x07" "back" "\x08",
     "\x01" "bottom" "\x07" "sceneSwitcher" "\x08",
-    "\x01" "top" "\x07" "sceneSettings" "\x08",
+    "\x01" "top" "\x07" "sceneSettings\",\"as\":{\"page\":\"frame" "\x09",
     "\x02" "BOOT" "\x05" "toggleScreen" "\x08",
     "\x02" "PWR" "\x05" "toggleScreen" "\x08",
     "\x02" "PWR" "\x04" "sceneSwitcher" "\x08",

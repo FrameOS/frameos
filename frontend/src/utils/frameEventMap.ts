@@ -38,6 +38,7 @@ export type FrameActionKind =
   | 'showScene'
   | 'sceneSwitcher'
   | 'sceneSettings'
+  | 'frameSettings'
   | 'render'
   | 'turnOn'
   | 'turnOff'
@@ -143,6 +144,7 @@ const ACTION_TITLES: Record<FrameActionKind, string> = {
   showScene: 'Show scene',
   sceneSwitcher: 'Scene switcher',
   sceneSettings: 'Scene settings',
+  frameSettings: 'Frame settings',
   render: 'Refresh',
   turnOn: 'Display on',
   turnOff: 'Display off',
@@ -166,6 +168,7 @@ export const frameActionKinds: readonly FrameActionKind[] = [
   'forward',
   'sceneSwitcher',
   'sceneSettings',
+  'frameSettings',
   'render',
   'turnOn',
   'turnOff',
@@ -428,7 +431,7 @@ export function frameActionKindsFor(gesture: FrameGesture, offer: FrameActionOff
     kinds.push('sceneSwitcher')
   }
   if (offer.sceneSettings) {
-    kinds.push('sceneSettings')
+    kinds.push('sceneSettings', 'frameSettings')
   }
   kinds.push('render')
   if (offer.displayPower) {
@@ -458,7 +461,7 @@ export function frameActionUnavailableReason(binding: ButtonBinding, offer: Fram
   if (kind === 'sceneSwitcher') {
     return `needs FrameOS ${sceneSwitcherMinVersion}`
   }
-  if (kind === 'sceneSettings') {
+  if (kind === 'sceneSettings' || kind === 'frameSettings') {
     return `needs FrameOS ${sceneSettingsMinVersion}`
   }
   if (kind === 'back' || kind === 'forward') {
@@ -555,6 +558,10 @@ export function bindingRule(binding: ButtonBinding): EventMapRule {
             ? { sceneId: binding.action.sceneId ?? '', state: { ...binding.action.state } }
             : { sceneId: binding.action.sceneId ?? '' },
       }
+    case 'frameSettings':
+      // The frame page (docs/scene-settings.md "The frame page"), its first
+      // row the current scene's settings: the standard's swipe down.
+      return { ...on, emit: 'sceneSettings', as: { page: 'frame' } }
     case 'back':
     case 'forward':
     case 'sceneSwitcher':
@@ -587,7 +594,8 @@ const SCENE_LESS_EMITS: readonly string[] = [
  * rule matching one label (or one role) and one press, or an `edgeSwipe` rule matching
  * one edge, or a motion rule (`motionGestureOfRule`), that emits a scene switch (by direction, or by id with the
  * scene's settings to show it with), back or
- * forward, the scene switcher, a render or a display switch with nothing
+ * forward, the scene switcher, the scene's settings or the frame's
+ * (`{page: "frame"}`), a render or a display switch with nothing
  * else in `as`.
  * Anything else is the owner's own rule and null here.
  */
@@ -650,6 +658,9 @@ export function bindingOfRule(rule: EventMapRule): ButtonBinding | null {
       }
     }
     return null
+  }
+  if (rule.emit === 'sceneSettings' && keys.length === 1 && as.page === 'frame') {
+    return { gesture, action: { kind: 'frameSettings' } }
   }
   if (SCENE_LESS_EMITS.includes(rule.emit) && keys.length === 0) {
     return { gesture, action: { kind: rule.emit as FrameActionKind } }

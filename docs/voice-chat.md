@@ -118,7 +118,9 @@ frame has no key hold and no microphone path (yet).
   the frame page, which lists the networks (docs/scene-settings.md): the
   frame's own event map's first rule to the scene settings, else to the scene
   switcher, in words (`fos_voice_binding_page_way`, host-tested: `To set it
-  up, swipe down from the top, then tap the gear.` on every touch preset;
+  up, swipe down from the top.` on every touch preset, whose swipe opens the
+  frame page itself, and `..., then tap the gear.` where the rule opens the
+  scene's settings;
   a key's rule only where a finger can tap the gear, the Sticky's AI key read
   as the Action key), the setup hotspot's name while it is up, else
   `Set it up over USB at flash.frameos.net.` A session that finds no Wi-Fi
