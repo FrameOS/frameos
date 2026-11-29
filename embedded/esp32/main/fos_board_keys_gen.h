@@ -10,7 +10,7 @@
  * standard, as the firmware wrote it into its settings (the backend
  * migration d1b5e7a9c3f2's OLD_PRESET_MAPS): a board that stored that one
  * runs today's (fos_board_event_map_is_default).
- * The longest map is 915 bytes (FOS_EVENT_MAP_LEN holds 1023). */
+ * The longest map is 842 bytes (FOS_EVENT_MAP_LEN holds 1023). */
 #pragma once
 
 #include <stdint.h>
@@ -82,7 +82,7 @@ static const fos_board_keys_t k_board_keys[] = {
     {"elecrow_crowpanel_advance_2in8", "\x0f\x06\x0b\x0c\x0d\x0e", "BOOT=screen", 0xb275c3d7u},
     {"elecrow_crowpanel_watch_2in01", "\x0f\x08\x12\x13\x04\x05\x0b\x0c\x0d\x0e", "BOOT=screen HOME=menu OK=primary NEXT=next PREV=prev", 0xd8c9525cu},
     {"elecrow_crowpanel_rotary_1in46", "\x0f\x08\x14\x04\x05\x0b\x0c\x0d\x0e", "BOOT=screen OK=primary NEXT=next PREV=prev", 0x915e4082u},
-    {"seeed_reterminal_sticky", "\x15\x02\x03\x16\x04\x05\x0b\x0c\x0d\x0e", "AI=primary UP=left DOWN=right", 0x400cef5du},
+    {"seeed_reterminal_sticky", "\x15\x02\x03\x16\x0b\x0c\x0d\x0e", "AI=primary UP=left DOWN=right", 0x400cef5du},
     {"seeed_reterminal_e1001", "\x17\x02\x03\x04\x05", "REFRESH=primary LEFT=right RIGHT=left", 0x2653958eu},
     {"seeed_reterminal_e1002", "\x17\x02\x03\x04\x05", "REFRESH=primary LEFT=right RIGHT=left", 0x2653958eu},
     {"seeed_reterminal_e1003", "\x17\x02\x03\x04\x05\x0b\x0c\x0d\x0e", "REFRESH=primary LEFT=right RIGHT=left", 0x46eb76a3u},

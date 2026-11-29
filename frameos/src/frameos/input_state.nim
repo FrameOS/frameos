@@ -113,6 +113,7 @@ type
     chordAtMs: int
     chordOrigin: EventOrigin
     chordDone: bool                 ## its `press` or `longPress` came: the ups make nothing more
+    chordRole: string               ## "back" where the pair is the frame's Back key, else "" (`chordWanted`)
     width, height: int             ## scene pixels
     panelWidth, panelHeight, rotate: int
     flip: string
@@ -127,7 +128,9 @@ type
       ## so a key no rule binds twice is a `press` the moment it comes up. A
       ## `back` press of the key two held keys make (`pin` -1, a label with a
       ## `+`): whether a rule binds Back by its role, not by a key's label —
-      ## only then are two keys held together that key (`chordWanted`). `longPress`: whether the frame takes the hold for a
+      ## only then are two keys held together that key (`chordWanted`); its
+      ## `longPress` with no role: whether a rule names a pair by its label
+      ## ("DOWN+UP"), which then is a pair too. `longPress`: whether the frame takes the hold for a
       ## gesture of its own (the frame's map binds it to `voiceChat`: the
       ## ESP32 starts listening at the hold and the `up` comes `claimed`);
       ## such a key's long press is left to its `up`. nil: neither.
@@ -246,13 +249,22 @@ proc buttonRole*(state: InputState, pin: int, label: string): string =
 
 const ChordProbe = "+" ## the label `chordWanted` asks the maps about: no key has it
 
-proc chordWanted(state: InputState): bool =
-  ## Whether two keys held together are the frame's Back key (docs/events.md
-  ## "Buttons"): a map binds a `back` press by role, as the default map of a
-  ## board with no key of its own for Back does, and not by a key's label
-  ## (EXIT's, an Inky's D). Nothing would hear it otherwise, and a scene that
-  ## wants two keys at once (a game) keeps them.
-  not state.bound.isNil and state.bound(-1, ChordProbe, "back", "press")
+proc chordWanted(state: InputState): string =
+  ## Whether two keys held together are one key, and what it is: "back" where
+  ## they are the frame's Back key (docs/events.md "Buttons"), a map binding a
+  ## `back` press by role, as the default map of a board with no key of its
+  ## own for Back does, and not by a key's label (EXIT's, an Inky's D); ""
+  ## where a map names a pair by its label alone (the Sticky's screen lock,
+  ## docs/buttons.md), which is that pair's and nothing else's; "-" for
+  ## neither: nothing would hear it, and a scene that wants two keys at once
+  ## (a game) keeps them.
+  if state.bound.isNil:
+    return "-"
+  if state.bound(-1, ChordProbe, "back", "press"):
+    return "back"
+  if state.bound(-1, ChordProbe, "", "longPress"):
+    return ""
+  "-"
 
 proc addButton(output: var seq[InputDelivery], name: string, origin: EventOrigin, pin: int,
                label, role, action: string, atMs = -1, durationMs = -1, level = -1, wake = false,
@@ -292,7 +304,7 @@ proc tickButtons(state: var InputState, now: MonoTime, output: var seq[InputDeli
   # one long press, the Back key's, while both are still down.
   if state.chordLabel.len > 0 and not state.chordDone and msSince(now, state.chordAt) >= ButtonLongPressMs:
     state.chordDone = true
-    output.addButton(evButton, state.chordOrigin, -1, state.chordLabel, "back", "longPress", state.chordAtMs,
+    output.addButton(evButton, state.chordOrigin, -1, state.chordLabel, state.chordRole, "longPress", state.chordAtMs,
       msSince(now, state.chordAt))
   var index = 0
   while index < state.buttons.len:
@@ -388,7 +400,9 @@ proc button(state: var InputState, name: string, payload: JsonNode, origin: Even
         # no pair.
         if other.down and not other.longPressed and not other.chord and
             msSince(at, other.downAt) < ButtonLongPressMs:
-          if state.chordWanted():
+          let role = state.chordWanted()
+          if role != "-":
+            state.chordRole = role
             other.chord = true
             chord = true
             state.chordLabel = if other.label < label: other.label & "+" & label else: label & "+" & other.label
@@ -422,7 +436,7 @@ proc button(state: var InputState, name: string, payload: JsonNode, origin: Even
       state.buttons.delete(index)
       if not state.chordDone:
         state.chordDone = true
-        output.addButton(evButton, state.chordOrigin, -1, state.chordLabel, "back", "press", state.chordAtMs,
+        output.addButton(evButton, state.chordOrigin, -1, state.chordLabel, state.chordRole, "press", state.chordAtMs,
           msSince(at, state.chordAt))
       var held = false
       for other in state.buttons:

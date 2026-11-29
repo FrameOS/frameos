@@ -170,6 +170,14 @@ proc boundIn(rules, probe: JsonNode, action: string, voice: bool): bool =
         rule.eventMapRuleMatches(evButton, probe):
       return true
 
+proc namesPair(rules: JsonNode): bool =
+  ## Whether a rule names two keys held together by their label ("DOWN+UP").
+  if rules.isNil or rules.kind != JArray:
+    return false
+  for i in 0 ..< rules.elems.len:
+    if '+' in rules.elems[i]{"match", "label"}.getStr():
+      return true
+
 proc bound(loop: EventLoop, pin: int, label, role, action: string): bool =
   ## input_state's question of the maps (`InputState.bound`). `triplePress`:
   ## a rule of the frame's event map or the showing scene's whose `match`
@@ -177,6 +185,11 @@ proc bound(loop: EventLoop, pin: int, label, role, action: string): bool =
   ## back for a third press. `longPress`: a rule of the frame's map that
   ## makes it `voiceChat`, the hold the ESP32 takes itself
   ## (docs/voice-chat.md).
+  if pin == -1 and role.len == 0:
+    # input_state's pair probe: a rule that names a pair by its label.
+    let scene = if loop.host.sceneFor.isNil: nil else: loop.host.sceneFor(none(SceneId))
+    return (not loop.frameConfig.isNil and namesPair(loop.frameConfig.eventMap)) or
+      (not scene.isNil and namesPair(scene.eventMap))
   let voice = action == "longPress"
   let probe = %*{"pin": pin, "label": label, "role": role, "action": action}
   let scene = if voice or loop.host.sceneFor.isNil: nil else: loop.host.sceneFor(none(SceneId))

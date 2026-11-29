@@ -222,7 +222,7 @@
   walk the scenes, Back held and a Home key pressed are the scene list, a
   Home key held the scene's settings. A board with no Back key gets one from
   two keys held together (`input_state.nim`, only where a map binds Back by
-  role). A key that points somewhere is configured as its direction
+  role), unless its pair is its screen lock (the Sticky: swipes are its Back). A key that points somewhere is configured as its direction
   (`left`/`right`/`up`/`down`) and delivered as `next`/`prev` through the
   frame's rotation (`facing`). A `next`/`prev` press no scene hears is its
   `forward`/`back` (`event_loop.nim`).

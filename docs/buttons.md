@@ -88,7 +88,7 @@ configured with: they are read as `primary`.
 | reTerminal E1001 / E1002 | REFRESH (voice) | RIGHT / LEFT (see below) | both arrows together | both arrows held | — |
 | reTerminal E1003 | REFRESH (voice) | RIGHT / LEFT (see below) | both arrows, or a swipe | held, or a swipe | — |
 | reTerminal E1004 | REFRESH (Home) | LEFT / RIGHT | both arrows together | REFRESH held, both arrows held | — |
-| reTerminal Sticky | AI (voice) | UP / DOWN | two keys, or a swipe | two keys held, or a swipe (UP and DOWN held: the screen lock) | — |
+| reTerminal Sticky | AI (voice) | UP / DOWN | a swipe | a swipe (UP and DOWN held: the screen lock) | — |
 | CrowPanel 5.79" / 4.2" e-paper | OK (Home) | PREV / NEXT | EXIT | HOME; EXIT held | — |
 | PhotoPainter | KEY1 (voice) | BOOT is Next | KEY1 and BOOT together | held together | — |
 | XIAO ePaper EE02–EE05 | KEY2 (Home) | KEY1 / KEY3 | two keys together | held together | — |
@@ -121,15 +121,19 @@ to reach) have not been checked on the hardware yet.
 A frame carried about (the Sticky in a pocket, on a fridge within reach of
 children) can be locked, so nothing pressed or touched does anything. On the
 reTerminal Sticky UP and DOWN, its second and third keys, held together for a
-second lock it, with one thumb, and held together again unlock it. Pressed
-together briefly they are still Back, and Action with either held is still
-Home.
+second lock it, with one thumb, and held together again unlock it. No other
+pair does anything there: two keys pressed at once are hard to hit with one
+hand, a pair held short of the lock would mean nothing, and the glass has
+the swipes for Back and Home.
 
 - Two keys a board marks `lock` in `EMBEDDED_BOARD_KEYS` (each with where it
   sits on the panel unrotated, `[x, y]` as shares of its width and height)
-  make one rule of the preset's map, ahead of the rules that make every pair
-  Back: the pair held (`label` "DOWN+UP", in byte order, as `input_state.nim`
-  names a pair) emits `screenLock` with the keys' places as `keys`. Any rule
+  make one rule of the preset's map, and the board gets no pair-is-Back
+  rules: the pair held (`label` "DOWN+UP", in byte order, as `input_state.nim`
+  names a pair) emits `screenLock` with the keys' places as `keys`. A rule
+  that names a pair by its label is what makes two keys one key in
+  `input_state.nim` (`chordWanted`) where no rule makes a pair Back; such a
+  pair has no role, so its press is nobody's Escape. Any rule
   may emit it (the contract's `screenLock`; Settings > Button actions offers
   "Screen lock" on any key), without `keys` too.
 - `screenLock` flips `locked` in the dispatcher (`event_loop.nim`). While
@@ -140,10 +144,9 @@ Home.
   pair (`fos_screen_locked`, `fos_buttons.c`).
 - Every render while locked is faded half way to white, with a black tab at
   the edge beside each key in `keys`, turned with the frame as a touch is,
-  and beside the tabs a white pill with a lock and "Hold both to unlock"
-  (`screen_lock.nim`: the fade and the tabs one SVG, the pill the UI layer's,
-  both through the one rasterizer, drawn by `single_scene_host.nim` and the
-  Pi's `runner.nim`). What the canvas holds is then no scene's: the next pass
+  and a black padlock beside the tabs (`screen_lock.nim`: one SVG through the
+  one rasterizer, no words, drawn by `single_scene_host.nim` and the Pi's
+  `runner.nim`). What the canvas holds is then no scene's: the next pass
   draws everything, so a kept canvas is never faded twice.
 - The lock lives in RAM: a restart unlocks. A board rendered on its plane
   (`render_mode: remote`) does not keep it between pulls.

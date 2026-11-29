@@ -54,9 +54,14 @@ def _frames(rows: list[dict]) -> dict[int, object]:
     return {row.id: None if row.event_map is None else json.loads(row.event_map) for row in stored}
 
 
-def test_the_frozen_map_is_the_standard_s_without_the_lock():
-    assert [rule for rule in NEW if rule["emit"] != "screenLock"] == migration.OLD_STICKY_MAP
-    assert len(NEW) == len(migration.OLD_STICKY_MAP) + 1
+def test_the_new_map_is_the_old_one_with_the_lock_for_the_pair_back():
+    # The pair of keys was Back (pressed) and Home (held); now it is the lock.
+    pair_back = [rule for rule in migration.OLD_STICKY_MAP if rule["match"].get("role") == "back"]
+    assert len(pair_back) == 2
+    assert [rule for rule in NEW if rule["emit"] != "screenLock"] == [
+        rule for rule in migration.OLD_STICKY_MAP if rule not in pair_back
+    ]
+    assert [rule["emit"] for rule in NEW].count("screenLock") == 1
 
 
 def test_upgrade_gives_a_sticky_on_the_standard_s_map_the_lock_and_keeps_everything_else():

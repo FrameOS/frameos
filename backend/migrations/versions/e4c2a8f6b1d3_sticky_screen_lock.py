@@ -4,12 +4,13 @@ Revision ID: e4c2a8f6b1d3
 Revises: e4b2c6d8f0a1
 Create Date: 2026-11-29 12:00:00.000000
 
-The Sticky's preset map gains one rule: UP and DOWN held together lock the
-screen and unlock it (`screenLock`). A Sticky whose stored map is still the
+The Sticky's preset map: UP and DOWN held together lock the screen and
+unlock it (`screenLock`), and no pair of keys is Back (pressed) or Home
+(held) any more: the glass has the swipes for those. A Sticky whose stored map is still the
 preset's map as the button standard made it (OLD_STICKY_MAP, frozen here)
 gets the new one; a map anyone changed stays as it is. On firmware from
-before the lock that pair held does nothing (UP with either still opens the
-scene list), and the rest of the map runs as before.
+before the lock no pair of keys does anything, and the rest of the map runs
+as before.
 """
 import json
 
