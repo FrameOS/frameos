@@ -1307,13 +1307,22 @@ void fos_scene_store_sweep(void)
     cJSON_Delete(index);
 }
 
+static bool s_index_whole = false;
+
+bool fos_scene_store_index_whole(void)
+{
+    return s_index_whole;
+}
+
 bool fos_scene_store_recover_index(void)
 {
     /* The index gone or torn and the copy whole: the copy is the change that
      * was made (write_index), and goes back in its place. */
+    s_index_whole = false;
     cJSON *index = parse_index_file(FOS_SCENE_STORE_INDEX_NAME);
     if (index != NULL) {
         cJSON_Delete(index);
+        s_index_whole = true;
         return false;
     }
     cJSON *copy = parse_index_file(FOS_SCENE_STORE_INDEX_TMP_NAME);
@@ -1324,5 +1333,6 @@ bool fos_scene_store_recover_index(void)
     path_of(FOS_SCENE_STORE_INDEX_NAME, path);
     path_of(FOS_SCENE_STORE_INDEX_TMP_NAME, tmp);
     remove(path);
-    return rename(tmp, path) == 0;
+    s_index_whole = rename(tmp, path) == 0;
+    return s_index_whole;
 }

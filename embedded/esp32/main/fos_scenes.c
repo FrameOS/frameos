@@ -1935,11 +1935,12 @@ esp_err_t fos_scenes_init(void)
         ESP_LOGI(TAG, "cached scenes.json (%ld bytes, etag %s)", (long)st.st_size,
                  s_etag[0] ? s_etag : "none");
         s_pending = true;
-    } else if (stat(SCENES_INDEX_PATH, &st) == 0 && st.st_size > 2) {
+    } else if (fos_scene_store_index_whole()) {
         /* Already split by an earlier boot: the combined file is gone and the
-         * index is the store. Apply still runs — it just loads one scene. */
-        ESP_LOGI(TAG, "cached per-scene store (index %ld bytes, etag %s)",
-                 (long)st.st_size, s_etag[0] ? s_etag : "none");
+         * index is the store. Apply still runs — it just loads one scene.
+         * The recovery above has just read the index: a stat of it here was
+         * the whole partition walked again (0.55 s of every boot). */
+        ESP_LOGI(TAG, "cached per-scene store (etag %s)", s_etag[0] ? s_etag : "none");
         s_pending = true;
     } else {
         ESP_LOGI(TAG, "no cached scenes; will sync from backend");

@@ -4477,6 +4477,11 @@ static void client_task(void *arg)
         portal_screen_shown = false;
         if (s_join_first) {
             s_join_first = false;
+            /* The stored scene loads while Wi-Fi joins: reading it off /state
+             * and parsing it needs no network, and was 1.2 s after a 2.5 s
+             * join on every timer wake of the reTerminal Sticky (2026-11-28).
+             * The pass below still pulls and applies a newer set. */
+            if (renders_locally(config)) fos_scenes_apply_pending();
             wait_for_boot_join();
         }
         int64_t cycle_start = esp_timer_get_time();

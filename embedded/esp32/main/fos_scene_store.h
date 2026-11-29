@@ -262,5 +262,10 @@ void fos_scene_store_forget(void);
 /* The index gone or torn and its copy whole (a power cut inside a write):
  * the copy goes back in its place. True when it did. */
 bool fos_scene_store_recover_index(void);
+/* Whether the last fos_scene_store_recover_index left a whole index in place
+ * (one that was there, or the copy put back): the boot asks this instead of
+ * looking the index up again, which on SPIFFS walks the whole partition when
+ * the same name was just found (0.55 s on the 32 MB boards' /state). */
+bool fos_scene_store_index_whole(void);
 
 const char *fos_scene_store_err_str(fos_scene_store_err_t err);

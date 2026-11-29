@@ -197,6 +197,10 @@ static void swap_events(schedule_event_t *events, int count)
 RTC_DATA_ATTR static bool s_stored_known = false;
 RTC_DATA_ATTR static size_t s_stored_len = 0;
 RTC_DATA_ATTR static uint32_t s_stored_hash = 0;
+/* How many events the stored schedule holds (-1: not parsed): a schedule
+ * with none (what a frame without one is sent, `[]`) is not read again after
+ * a deep sleep either. */
+RTC_DATA_ATTR static int s_stored_events = -1;
 
 static uint32_t fnv1a(const char *bytes, size_t len)
 {
@@ -208,10 +212,11 @@ static uint32_t fnv1a(const char *bytes, size_t len)
     return h;
 }
 
-static void remember_stored(const char *json, size_t len)
+static void remember_stored(const char *json, size_t len, int events)
 {
     s_stored_len = json ? len : 0;
     s_stored_hash = json ? fnv1a(json, len) : 0;
+    s_stored_events = json ? events : 0;
     s_stored_known = true;
 }
 
@@ -250,7 +255,7 @@ esp_err_t fos_schedule_set_json(const char *json, size_t len)
         swap_events(NULL, 0);
         if (!stored_already(NULL, 0)) {
             persist(NULL, 0);
-            remember_stored(NULL, 0);
+            remember_stored(NULL, 0, 0);
         }
         return ESP_OK;
     }
@@ -264,7 +269,7 @@ esp_err_t fos_schedule_set_json(const char *json, size_t len)
     if (!unchanged) {
         err = persist(json, len);
         if (err == ESP_OK) {
-            remember_stored(json, len);
+            remember_stored(json, len, count);
         } else {
             s_stored_known = false;
         }
@@ -291,10 +296,10 @@ esp_err_t fos_schedule_init(void)
         }
         nvs_close(nvs);
     }
-    if (esp_reset_reason() == ESP_RST_DEEPSLEEP && s_stored_known && s_stored_len == 0) return ESP_OK;
+    if (esp_reset_reason() == ESP_RST_DEEPSLEEP && s_stored_known && s_stored_events == 0) return ESP_OK;
     FILE *f = fopen(SCHEDULE_PATH, "rb");
     if (f == NULL) {
-        remember_stored(NULL, 0); /* no schedule stored */
+        remember_stored(NULL, 0, 0); /* no schedule stored */
         return ESP_OK;
     }
     fseek(f, 0, SEEK_END);
@@ -312,9 +317,9 @@ esp_err_t fos_schedule_init(void)
     size_t got = fread(buf, 1, (size_t)size, f);
     fclose(f);
     buf[got] = '\0';
-    if (got == (size_t)size) remember_stored(buf, got);
     schedule_event_t *events = NULL;
     int count = parse_events(buf, got, &events);
+    if (got == (size_t)size) remember_stored(buf, got, count);
     free(buf);
     if (count < 0) {
         ESP_LOGW(TAG, "stored schedule unparseable, ignoring");
