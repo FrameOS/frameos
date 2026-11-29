@@ -111,7 +111,7 @@ export function renderColorPreview(
     /** The frame's fine tuning (`colors.global`), run on the finished frame after the photo's own. */
     globalProfile?: AssetColorProfile | null
     /** The frame's ink tuning (`colors.inks`). */
-    inks?: FrameInkTuning | null
+    inks?: FrameInkTuning | null | undefined
   }
 ): ImageData | null {
   const { width, height, fit, profile, panelPalette, dithered, adjusted, globalProfile, inks } = options

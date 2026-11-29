@@ -71,7 +71,11 @@ export function globalThroughPalette(
  */
 export function ditherInks(
   palette: RgbTriplet[],
-  options: { table: RgbTriplet[] | null; global?: AssetColorProfile | null; inks?: FrameInkTuning | null }
+  options: {
+    table: RgbTriplet[] | null
+    global?: AssetColorProfile | null | undefined
+    inks?: FrameInkTuning | null | undefined
+  }
 ): RgbTriplet[] {
   const { table, global, inks } = options
   let result = palette.map((color) => [...color] as RgbTriplet)
@@ -113,8 +117,8 @@ export function finishFramePicture(
     table: RgbTriplet[] | null
     /** The inks the picture is dithered to: the photo's own or the panel's. */
     palette: RgbTriplet[]
-    global?: AssetColorProfile | null
-    inks?: FrameInkTuning | null
+    global?: AssetColorProfile | null | undefined
+    inks?: FrameInkTuning | null | undefined
     dithered: boolean
   }
 ): void {
