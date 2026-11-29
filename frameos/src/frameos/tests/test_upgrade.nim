@@ -615,3 +615,102 @@ suite "scheduling an upgrade does not wait for it":
         delEnv("FRAMEOS_DIR")
       if dirExists(tempDir):
         removeDir(tempDir)
+
+# Required upgrade stops (docs/upgrade-stops.md): what an update installs when
+# a stop lies between the running release and the latest. The release API and
+# the upgrade-stops.json asset are canned through the metadata seam.
+const StopTarget = "debian-bookworm-arm64"
+
+proc fakeRelease(version: string, stopsAsset = false, stopsUrl = ""): JsonNode =
+  let download = "https://github.com/FrameOS/frameos/releases/download/v" & version & "/"
+  result = %*{
+    "tag_name": "v" & version,
+    "draft": false,
+    "prerelease": false,
+    "html_url": "https://github.com/FrameOS/frameos/releases/tag/v" & version,
+    "assets": [{
+      "name": "frameos-" & version & "-" & StopTarget & ".tar.gz",
+      "browser_download_url": download & "frameos-" & version & "-" & StopTarget & ".tar.gz",
+    }],
+  }
+  if stopsAsset:
+    result["assets"].add(%*{
+      "name": "upgrade-stops.json",
+      "browser_download_url": (if stopsUrl.len > 0: stopsUrl else: download & "upgrade-stops.json"),
+    })
+
+var cannedMetadata = initTable[string, string]()
+
+proc cannedFetcher(url: string, maxBytes: int): string =
+  if url notin cannedMetadata:
+    raise newException(IOError, "no canned answer for " & url)
+  cannedMetadata[url]
+
+suite "FrameOS upgrade stops":
+  setup:
+    cannedMetadata.clear()
+    setReleaseMetadataFetcherForTest(cannedFetcher)
+
+  teardown:
+    setReleaseMetadataFetcherForTest(nil)
+
+  test "a release without upgrade-stops.json goes straight to the latest":
+    cannedMetadata[GitHubLatestReleaseApi] = $fakeRelease("2027.2.1")
+    let path = frameOSUpgradePath(StopTarget, "2026.9.3")
+    check path.next.version == "2027.2.1"
+    check path.newest.version == "2027.2.1"
+    check path.stops.len == 0
+    check upgradeStopSentence(path) == ""
+
+  test "a stop the latest release declares is installed first, by tag":
+    cannedMetadata[GitHubLatestReleaseApi] = $fakeRelease("2027.2.1", stopsAsset = true)
+    cannedMetadata["https://github.com/FrameOS/frameos/releases/download/v2027.2.1/upgrade-stops.json"] = $(%*{
+      "stops": [
+        {"version": "2026.12.1", "components": ["linux"], "reason": "Moves the state folder."},
+        {"version": "2027.1.1", "components": ["esp32"], "reason": "Not the runtime's."},
+      ],
+    })
+    cannedMetadata[GitHubReleaseByTagApi & "v2026.12.1"] = $fakeRelease("2026.12.1")
+    let path = frameOSUpgradePath(StopTarget, "2026.9.3")
+    check path.next.version == "2026.12.1"
+    check path.next.assetName == "frameos-2026.12.1-" & StopTarget & ".tar.gz"
+    check path.newest.version == "2027.2.1"
+    check path.stops.len == 1
+    check upgradeStopSentence(path) ==
+      " FrameOS 2026.12.1 has to run before anything newer than it: Moves the state folder. 2027.2.1 is the latest release."
+
+    var status = %*{"status": "idle"}
+    applyUpgradePathToStatus(status, path, "2026.9.3")
+    # What an update installs keeps its old name, for the planes' readers.
+    check status{"latest_version"}.getStr() == "2026.12.1"
+    check status{"newest_version"}.getStr() == "2027.2.1"
+    check status{"upgrade_stops"} == %*[{"version": "2026.12.1", "reason": "Moves the state folder."}]
+    check status{"update_available"}.getBool()
+
+    # Once on the stop, the rest of the way is clear and the extra keys go.
+    let onStop = frameOSUpgradePath(StopTarget, "2026.12.1")
+    check onStop.next.version == "2027.2.1"
+    applyUpgradePathToStatus(status, onStop, "2026.12.1")
+    check status{"latest_version"}.getStr() == "2027.2.1"
+    check not status.hasKey("newest_version")
+    check not status.hasKey("upgrade_stops")
+
+  test "an upgrade-stops.json that cannot be read stops the update":
+    cannedMetadata[GitHubLatestReleaseApi] = $fakeRelease("2027.2.1", stopsAsset = true)
+    expect IOError:
+      discard frameOSUpgradePath(StopTarget, "2026.9.3")
+
+  test "an upgrade-stops.json from outside the release is refused":
+    cannedMetadata[GitHubLatestReleaseApi] = $fakeRelease(
+      "2027.2.1", stopsAsset = true, stopsUrl = "https://example.com/upgrade-stops.json")
+    expect ValueError:
+      discard frameOSUpgradePath(StopTarget, "2026.9.3")
+
+  test "GitHub answering another release for a stop is refused":
+    cannedMetadata[GitHubLatestReleaseApi] = $fakeRelease("2027.2.1", stopsAsset = true)
+    cannedMetadata["https://github.com/FrameOS/frameos/releases/download/v2027.2.1/upgrade-stops.json"] = $(%*{
+      "stops": [{"version": "2026.12.1", "components": ["linux"], "reason": "Moves the state folder."}],
+    })
+    cannedMetadata[GitHubReleaseByTagApi & "v2026.12.1"] = $fakeRelease("2027.2.1")
+    expect ValueError:
+      discard frameOSUpgradePath(StopTarget, "2026.9.3")

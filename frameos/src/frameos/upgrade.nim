@@ -8,6 +8,7 @@ import frameos/ota_pubkey
 import frameos/privileged
 import frameos/release_space
 export release_space.frameosInstallDir, release_space.frameosRemoteInstallDir
+import frameos/upgrade_stops
 import frameos/utils/blake2b
 import frameos/device_setup
 from frameos/setup import frameosServiceContents, frameosServiceUser
@@ -18,6 +19,7 @@ import frameos/version
 
 const
   GitHubLatestReleaseApi* = "https://api.github.com/repos/FrameOS/frameos/releases/latest"
+  GitHubReleaseByTagApi* = "https://api.github.com/repos/FrameOS/frameos/releases/tags/"
   GitHubReleaseDownloadPrefix* = "https://github.com/FrameOS/frameos/releases/download/"
   SupportedReleaseTargets = [
     "debian-buster",
@@ -30,6 +32,7 @@ const
   ]
   SupportedArches = ["arm64", "armhf", "armv6", "amd64"]
   MaxReleaseArchiveBytes = 512 * 1024 * 1024
+  MaxUpgradeStopsBytes = 256 * 1024
 
 type
   FrameOSReleaseInfo* = object
@@ -49,6 +52,15 @@ type
     restartServices  ## the new release can take over in place
     rebootDevice     ## setup changed something only a boot re-reads
     stayPut          ## a reboot is needed but the caller asked us not to
+
+  FrameOSUpgradePath* = object
+    ## Where an update goes from here (docs/upgrade-stops.md): `next` is the
+    ## release it installs now, `newest` the latest release, and `stops` the
+    ## required stops still ahead, oldest first (`next` is the first of them
+    ## when there are any). Without stops `next` is `newest`.
+    next*: FrameOSReleaseInfo
+    newest*: FrameOSReleaseInfo
+    stops*: seq[UpgradeStop]
 
   StagedFrameOSRelease* = object
     name*: string
@@ -540,18 +552,91 @@ proc releaseInfoFromPayload*(payload: JsonNode, target: string): FrameOSReleaseI
     raise newException(ValueError, "Latest FrameOS release has no asset for " & target & " (" & result.assetName & ")")
   validateGithubReleaseAssetUrl(result.assetUrl, result.version)
 
-proc latestFrameOSRelease*(target = ""): FrameOSReleaseInfo =
-  let resolvedTarget = if target.len > 0: target else: detectUpgradeTarget()
+# Test seam for the GitHub reads that pick a release (the release API and the
+# upgrade-stops.json asset): nil = the real bounded client.
+type ReleaseMetadataFetcher* = proc(url: string, maxBytes: int): string
+
+var releaseMetadataFetcher: ReleaseMetadataFetcher = nil
+
+proc setReleaseMetadataFetcherForTest*(fetcher: ReleaseMetadataFetcher) =
+  releaseMetadataFetcher = fetcher
+
+proc fetchReleaseMetadata(url: string, maxBytes: int): string =
+  if releaseMetadataFetcher != nil:
+    return releaseMetadataFetcher(url, maxBytes)
   var headers = newHttpHeaders()
   headers["Accept"] = "application/vnd.github+json"
   headers["User-Agent"] = "FrameOS/" & compiledFrameOSVersion()
-  let body = boundedGetContent(
-    GitHubLatestReleaseApi,
-    headers = headers,
-    maxBytes = 2 * 1024 * 1024,
-    maxSeconds = 30,
-  )
-  releaseInfoFromPayload(parseJson(body), resolvedTarget)
+  boundedGetContent(url, headers = headers, maxBytes = maxBytes, maxSeconds = 30)
+
+proc latestReleasePayload(): JsonNode =
+  parseJson(fetchReleaseMetadata(GitHubLatestReleaseApi, 2 * 1024 * 1024))
+
+proc latestFrameOSRelease*(target = ""): FrameOSReleaseInfo =
+  let resolvedTarget = if target.len > 0: target else: detectUpgradeTarget()
+  releaseInfoFromPayload(latestReleasePayload(), resolvedTarget)
+
+proc frameOSReleaseForVersion*(version, target: string): FrameOSReleaseInfo =
+  ## A published release by its number: a required stop is an older release
+  ## than the latest, so it is asked for by tag. The same checks as the latest
+  ## (stable, an asset for this target, on GitHub's download path).
+  let normalized = normalizeReleaseVersion(version)
+  if not validReleaseVersion(normalized):
+    raise newException(ValueError, "Not a FrameOS release number: " & version)
+  let payload = parseJson(fetchReleaseMetadata(GitHubReleaseByTagApi & "v" & normalized, 2 * 1024 * 1024))
+  result = releaseInfoFromPayload(payload, target)
+  if result.version != normalized:
+    raise newException(ValueError, "GitHub answered release " & result.version & " when asked for " & normalized)
+
+proc releaseUpgradeStopsUrl*(payload: JsonNode, version: string): string =
+  ## The release's `upgrade-stops.json` asset, "" when it has none (every
+  ## release from before stops existed). Only from that release's own
+  ## download path.
+  if payload == nil or payload.kind != JObject:
+    return ""
+  let assets = payload{"assets"}
+  if assets == nil or assets.kind != JArray:
+    return ""
+  for asset in assets.items:
+    if asset.kind == JObject and asset{"name"}.getStr("") == UpgradeStopsAssetName:
+      let url = asset{"browser_download_url"}.getStr("")
+      if url == GitHubReleaseDownloadPrefix & "v" & version & "/" & UpgradeStopsAssetName:
+        return url
+      raise newException(ValueError, "Refusing an upgrade-stops.json from outside release " & version & ": " & url)
+  ""
+
+proc upgradeStopsForRelease*(payload: JsonNode, version: string): seq[UpgradeStop] =
+  ## The stops this runtime was built with, and the ones the release lists in
+  ## its upgrade-stops.json (declared since). A release that lists the file
+  ## but cannot be read raises: an update that might skip a stop waits.
+  result = compiledUpgradeStops()
+  let url = releaseUpgradeStopsUrl(payload, version)
+  if url.len == 0:
+    return
+  let body =
+    try:
+      fetchReleaseMetadata(url, MaxUpgradeStopsBytes)
+    except CatchableError as error:
+      raise newException(IOError, "Could not read the required upgrade stops of FrameOS " & version &
+        " (" & error.msg & "); not updating until they can be read")
+  let document =
+    try:
+      parseJson(body)
+    except CatchableError:
+      raise newException(ValueError, "FrameOS " & version & "'s upgrade-stops.json is not JSON; not updating")
+  result = mergeUpgradeStops(result, parseUpgradeStops(document))
+
+proc frameOSUpgradePath*(target, currentVersion: string): FrameOSUpgradePath =
+  ## The latest release, and the release an update from `currentVersion`
+  ## installs now: the oldest required stop between them, if any.
+  let payload = latestReleasePayload()
+  result.newest = releaseInfoFromPayload(payload, target)
+  let stops = upgradeStopsForRelease(payload, result.newest.version)
+  result.stops = upgradeStopsBetween(currentVersion, result.newest.version, "linux", stops)
+  if result.stops.len == 0:
+    result.next = result.newest
+  else:
+    result.next = frameOSReleaseForVersion(result.stops[0].version, target)
 
 proc currentFrameConfigPath(): string =
   frameosInstallDir() / "current" / "frame.json"
@@ -606,6 +691,37 @@ proc applyLatestReleaseToStatus*(payload: JsonNode, release: FrameOSReleaseInfo,
   payload["update_available"] = %(compareFrameOSVersions(currentVersion, release.version) < 0 or currentVersion == "unknown")
   deleteIfPresent(payload, "latest_error")
 
+proc applyUpgradePathToStatus*(payload: JsonNode, path: FrameOSUpgradePath, currentVersion: string) =
+  ## `latest_version` / `latest_release` stay what they always were to their
+  ## readers (the planes' firmware row and deploy progress, the admin card):
+  ## the release an update installs. With a required stop ahead that is the
+  ## stop, and `newest_version` / `newest_release` name the latest release,
+  ## `upgrade_stops` every stop still ahead (docs/upgrade-stops.md "What a
+  ## frame reports").
+  applyLatestReleaseToStatus(payload, path.next, currentVersion)
+  if path.stops.len > 0 and path.newest.version != path.next.version:
+    payload["newest_version"] = %path.newest.version
+    payload["newest_release"] = releaseJson(path.newest)
+    payload["upgrade_stops"] = upgradeStopsJson(path.stops)
+  else:
+    deleteIfPresent(payload, "newest_version")
+    deleteIfPresent(payload, "newest_release")
+    deleteIfPresent(payload, "upgrade_stops")
+
+proc upgradeStopSentence*(path: FrameOSUpgradePath): string =
+  ## "" without a stop ahead; otherwise what the status message adds.
+  if path.stops.len == 0:
+    return ""
+  let stop = path.stops[0]
+  result = " FrameOS " & stop.version & " has to run before anything newer than it"
+  if stop.reason.strip().len > 0:
+    result &= ": " & stop.reason.strip()
+    if result[^1] notin {'.', '!', '?'}:
+      result &= "."
+  else:
+    result &= "."
+  result &= " " & path.newest.version & " is the latest release."
+
 proc frameOSUpgradeStatusPayload*(checkLatest = false): JsonNode =
   var targetError = ""
   let target =
@@ -623,8 +739,8 @@ proc frameOSUpgradeStatusPayload*(checkLatest = false): JsonNode =
     result["target_error"] = %targetError
   if checkLatest and target.len > 0:
     try:
-      let release = latestFrameOSRelease(target)
-      applyLatestReleaseToStatus(result, release, installedFrameOSVersion())
+      let path = frameOSUpgradePath(target, installedFrameOSVersion())
+      applyUpgradePathToStatus(result, path, installedFrameOSVersion())
     except CatchableError as error:
       result["latest_error"] = %error.msg
       result["update_available"] = %false
@@ -1247,10 +1363,15 @@ proc performFrameOSUpgradeThroughDoor(release: FrameOSReleaseInfo): JsonNode =
 
 proc performFrameOSUpgrade*(options: FrameOSUpgradeOptions): JsonNode =
   var release = FrameOSReleaseInfo()
+  var path = FrameOSUpgradePath()
   try:
     let target = detectUpgradeTarget()
-    release = latestFrameOSRelease(target)
     let currentVersion = installedFrameOSVersion()
+    # The latest release, or the required stop on the way to it
+    # (docs/upgrade-stops.md): this update installs `path.next`.
+    path = frameOSUpgradePath(target, currentVersion)
+    release = path.next
+    let stopNote = upgradeStopSentence(path)
     ensureCompatibleInstalledLayout(release)
 
     if currentVersion != "unknown" and compareFrameOSVersions(currentVersion, release.version) >= 0:
@@ -1262,9 +1383,10 @@ proc performFrameOSUpgrade*(options: FrameOSUpgradeOptions): JsonNode =
     if options.dryRun:
       result = statusPayload(
         "dry_run",
-        "FrameOS can be upgraded from " & currentVersion & " to " & release.version & " for " & release.target & ".",
+        "FrameOS can be upgraded from " & currentVersion & " to " & release.version & " for " & release.target & "." & stopNote,
         release,
       )
+      applyUpgradePathToStatus(result, path, currentVersion)
       result["update_available"] = %true
       writeUpgradeStatus(result)
       setupLog(result["message"].getStr())
@@ -1272,7 +1394,8 @@ proc performFrameOSUpgrade*(options: FrameOSUpgradeOptions): JsonNode =
       setupLog("FrameOS upgrade dry run: would stage a new release under " & frameosInstallDir() / "releases")
       return
 
-    result = statusPayload("running", "FrameOS upgrade is running.", release)
+    result = statusPayload("running", "FrameOS upgrade is running." & stopNote, release)
+    applyUpgradePathToStatus(result, path, currentVersion)
     result["started_at"] = %nowIso()
     result["update_available"] = %true
     writeUpgradeStatus(result)
@@ -1295,10 +1418,14 @@ proc performFrameOSUpgrade*(options: FrameOSUpgradeOptions): JsonNode =
         "FrameOS upgraded to " & release.version & ". Restarting services.",
       release,
     )
+    if stopNote.len > 0:
+      result["message"] = %(result["message"].getStr() & stopNote & " Update again once it runs.")
+    applyUpgradePathToStatus(result, path, release.version)
     result["release_dir"] = %staged.frameosReleaseDir
     result["remote_release_dir"] = %staged.remoteReleaseDir
     result["finished_at"] = %nowIso()
-    result["update_available"] = %false
+    # Landed on a required stop: the latest release is still to come.
+    result["update_available"] = %(path.stops.len > 0)
     writeUpgradeStatus(result)
     setupLog(result["message"].getStr())
     finishFrameOSUpgrade(finishAction)
