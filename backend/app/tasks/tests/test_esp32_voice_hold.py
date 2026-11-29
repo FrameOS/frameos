@@ -66,3 +66,26 @@ def test_voice_hold_host_tests_pass(tmp_path: Path):
     assert summary is not None, "could not find the check summary in the output:\n" + run_result.stdout[-4000:]
     assert int(summary.group(1)) >= 20
     assert int(summary.group(2)) == 0
+
+
+def _app_main_body() -> str:
+    source = (MAIN_DIR / "main.c").read_text()
+    start = source.index("void app_main(void)")
+    return source[start:]
+
+
+def test_cloud_link_is_read_before_the_buttons():
+    # A key held to wake the chip reaches its long press (FOS_VOICE_HOLD_MS)
+    # seconds before fos_cloud_start runs (after the panel, the scenes and the
+    # runtime). The voice plane check (plane_configured in fos_voice.c) asks
+    # fos_cloud_api_access, so the cloud's stored link must already be read
+    # when the buttons start, as a backend's fields are with the config:
+    # otherwise a cloud frame refuses the hold that woke it ("Voice chat
+    # needs a backend or FrameOS Cloud").
+    body = _app_main_body()
+    load = body.index("fos_cloud_load_stored();")
+    assert load < body.index("fos_voice_init();")
+    assert load < body.index("fos_buttons_wake_boot();")
+    assert load < body.index("fos_buttons_start()")
+    assert load < body.index("fos_cloud_start()")
+    assert body.index("fos_config_init()") < load

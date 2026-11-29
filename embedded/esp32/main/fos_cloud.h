@@ -58,6 +58,17 @@ typedef enum {
  * runs no task until then. */
 esp_err_t fos_cloud_start(void);
 
+/* Read the stored link (the access token, the frame id, the socket path) out
+ * of NVS and set the state from it, once: no task, no network, no scene
+ * store. app_main calls it right after the config, before the buttons, so a
+ * key held to wake the chip finds the frame enrolled: voice chat's
+ * plane check (fos_voice.c) and fos_cloud_api_access answer from it, and
+ * fos_cloud_start runs seconds later, after the panel and the runtime.
+ * Before it, an enrolled frame looked unlinked for those seconds, and a voice
+ * hold that woke it was refused ("Voice chat needs a backend or FrameOS
+ * Cloud"), where a backend's fields come with the config. */
+void fos_cloud_load_stored(void);
+
 #define FOS_CLOUD_TOKEN_LEN 256
 
 /* Internal-RAM floors for STARTING a management WebSocket session (the
