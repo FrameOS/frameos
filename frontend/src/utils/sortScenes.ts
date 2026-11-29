@@ -15,5 +15,5 @@ export function compareScenesByName(left: FrameScene, right: FrameScene): number
 }
 
 export function sortScenesAlphabetically(scenes: FrameScene[]): FrameScene[] {
-  return [...scenes].toSorted(compareScenesByName)
+  return [...scenes].sort(compareScenesByName)
 }

@@ -1805,6 +1805,19 @@ html[data-frameos-theme='dark'] .frameos-scene-dependency-connector {
   color: #f8fafc;
 }
 
+.frameos-scene-linked-tag {
+  background: rgba(255, 255, 255, 0.92);
+  border-color: rgba(148, 163, 184, 0.45);
+  color: #334155;
+}
+
+.frameos-theme-dark .frameos-scene-linked-tag,
+html[data-frameos-theme='dark'] .frameos-scene-linked-tag {
+  background: rgba(29, 31, 37, 0.88);
+  border-color: rgba(255, 255, 255, 0.18);
+  color: #e2e8f0;
+}
+
 .frameos-scene-child-toggle--compact {
   letter-spacing: 0;
 }

@@ -51,6 +51,7 @@ import {
   setFrameosSplitLeafDragData,
 } from './sceneDrag'
 import { SceneDependencyConnector } from './SceneDependencyConnector'
+import { SceneLinkedTag } from './SceneLinkedTag'
 import {
   buildSceneDependencyEntries,
   buildSceneDependencyGraph,
@@ -192,7 +193,7 @@ function SceneSourceStrip({
   const filteredScenes = searchTerm
     ? scenes.filter((scene) => `${scene.name || ''} ${scene.id}`.toLowerCase().includes(searchTerm))
     : scenes
-  const { childrenBySceneId, sceneById } = buildSceneDependencyGraph(scenes)
+  const { childrenBySceneId, parentsBySceneId, sceneById } = buildSceneDependencyGraph(scenes)
   const sceneEntries = buildSceneDependencyEntries({
     childrenBySceneId,
     frameId: frame.id,
@@ -249,6 +250,12 @@ function SceneSourceStrip({
                         objectFit="cover"
                         className="h-full w-full rounded-none"
                       />
+                      {!nested && parentsBySceneId.get(scene.id)?.length ? (
+                        <SceneLinkedTag
+                          parents={parentsBySceneId.get(scene.id) ?? []}
+                          className="absolute bottom-1 left-1 max-w-[calc(100%-0.5rem)]"
+                        />
+                      ) : null}
                     </div>
                     <div className="frameos-scene-source-title frameos-strong px-2 py-1.5 text-xs font-semibold leading-snug">
                       {scene.name || 'Untitled'}
