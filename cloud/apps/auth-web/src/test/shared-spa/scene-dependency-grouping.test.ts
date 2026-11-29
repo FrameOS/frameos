@@ -10,7 +10,7 @@ import {
   buildSceneDependencyGraph,
 } from '../../../../../../frontend/src/scenes/workspace/sceneDependencyGrouping'
 import { sceneLinkedLabel, sceneLinkedTitle } from '../../../../../../frontend/src/scenes/workspace/SceneLinkedTag'
-import { sceneChildExpansionKey } from '../../../../../../frontend/src/scenes/workspace/workspaceLogic'
+import { sceneChildExpansionKey } from '../../../../../../frontend/src/scenes/workspace/expansionKeys'
 
 function scene(id: string, name: string, children: string[] = []): FrameScene {
   return {

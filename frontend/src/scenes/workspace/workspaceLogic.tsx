@@ -3,6 +3,7 @@ import { actionToUrl, router, urlToAction } from 'kea-router'
 import { framesModel } from '../../models/framesModel'
 import { frameHost, frameIsActive } from '../../decorators/frame'
 import { FrameScene, FrameType, FrameId } from '../../types'
+import { frameAssetFolderExpansionKey } from './expansionKeys'
 import { scenesWithoutLayouts } from '../../utils/sceneLayouts'
 import { frameIdsEqual, parseRouteFrameId } from '../../utils/frameId'
 import { urls } from '../../urls'
@@ -90,23 +91,13 @@ export function frameToolScrollKey(frameId: FrameId, panel: WorkspaceUtilityPane
   return `${frameId}:${panel}`
 }
 
-export function frameAssetFolderExpansionKey(frameId: FrameId, path: string): string {
-  return `${frameId}:${path}`
-}
-
-export function sceneChildExpansionKey(frameId: FrameId, sceneId: string): string {
-  return frameAssetFolderExpansionKey(frameId, sceneChildExpansionPath(sceneId))
-}
+export { frameAssetFolderExpansionKey, sceneChildExpansionKey, sceneChildExpansionPath } from './expansionKeys'
 
 /** A frame's collapsed Layouts group, remembered like an expanded folder. */
 export const LAYOUTS_GROUP_EXPANSION_PATH = 'layouts-group'
 
 export function layoutsGroupExpansionKey(frameId: FrameId): string {
   return frameAssetFolderExpansionKey(frameId, LAYOUTS_GROUP_EXPANSION_PATH)
-}
-
-export function sceneChildExpansionPath(sceneId: string): string {
-  return `scene-children:${sceneId}`
 }
 
 // NEVER a number parse: frame ids are opaque (the backend numbers frames, the

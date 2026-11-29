@@ -1,6 +1,6 @@
 import type { FrameScene, SceneNodeData, FrameId } from '../../types'
 import { sortScenesAlphabetically } from '../../utils/sortScenes'
-import { sceneChildExpansionKey } from './workspaceLogic'
+import { sceneChildExpansionKey } from './expansionKeys'
 
 export { sortScenesAlphabetically } from '../../utils/sortScenes'
 
