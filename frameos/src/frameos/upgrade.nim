@@ -565,7 +565,8 @@ proc fetchReleaseMetadata(url: string, maxBytes: int): string =
   if releaseMetadataFetcher != nil:
     return releaseMetadataFetcher(url, maxBytes)
   var headers = newHttpHeaders()
-  headers["Accept"] = "application/vnd.github+json"
+  if url.startsWith("https://api.github.com/"):
+    headers["Accept"] = "application/vnd.github+json"
   headers["User-Agent"] = "FrameOS/" & compiledFrameOSVersion()
   boundedGetContent(url, headers = headers, maxBytes = maxBytes, maxSeconds = 30)
 
