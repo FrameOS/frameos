@@ -8,6 +8,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "esp_attr.h"
 #include "esp_log.h"
 #include "esp_system.h"
 
@@ -188,10 +189,14 @@ static void swap_events(schedule_event_t *events, int count)
  * 32 MB boards' /state. That was about 2 s on the render task after every
  * scene push, in front of whatever was asked next (the bench, 2026-11-22:
  * a switch to a scene waited 7 s). Unknown (false) until init has looked,
- * and again after a write that failed; a length of 0 is no file. */
-static bool s_stored_known = false;
-static size_t s_stored_len = 0;
-static uint32_t s_stored_hash = 0;
+ * and again after a write that failed; a length of 0 is no file. In RTC
+ * memory: a deep-sleep wake trusts what the frame knew when it went to sleep,
+ * so a frame with no schedule does not look for the file again (a lookup of
+ * a name that is not there walks the whole partition: 0.55 s of every wake
+ * on the reTerminal Sticky, 2026-11-28). */
+RTC_DATA_ATTR static bool s_stored_known = false;
+RTC_DATA_ATTR static size_t s_stored_len = 0;
+RTC_DATA_ATTR static uint32_t s_stored_hash = 0;
 
 static uint32_t fnv1a(const char *bytes, size_t len)
 {
@@ -286,6 +291,7 @@ esp_err_t fos_schedule_init(void)
         }
         nvs_close(nvs);
     }
+    if (esp_reset_reason() == ESP_RST_DEEPSLEEP && s_stored_known && s_stored_len == 0) return ESP_OK;
     FILE *f = fopen(SCHEDULE_PATH, "rb");
     if (f == NULL) {
         remember_stored(NULL, 0); /* no schedule stored */

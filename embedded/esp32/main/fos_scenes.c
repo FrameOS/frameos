@@ -10,6 +10,7 @@
 #include <unistd.h>
 
 #include "esp_heap_caps.h"
+#include "esp_attr.h"
 #include "esp_log.h"
 #include "esp_spiffs.h"
 #include "esp_system.h"
@@ -910,14 +911,22 @@ static int scan_array_elements(const char *json, size_t len,
 /* Whether /state holds a combined payload (SCENES_PATH), kept in step with
  * every write and unlink of it here, so the apply and every change stop
  * asking flash: a stat is a SPIFFS lookup by name, half a second on a 24 MB
- * partition. -1: not known, look once. A plain word, read from any task. */
+ * partition. -1: not known, look once. A plain word, read from any task.
+ * In RTC memory too: a deep-sleep wake starts from what the frame knew when
+ * it went to sleep, so a split store (no combined file, nearly always) does
+ * not look for one at every boot: a name that is not there is the whole
+ * partition walked, 0.55 s of every wake on the reTerminal Sticky, and it
+ * left SPIFFS's search past the index, which cost the next lookup as much
+ * (2026-11-28). Any other reset looks. */
 static volatile int s_combined = -1;
+RTC_DATA_ATTR static int8_t s_combined_at_sleep = -1;
 
 static bool combined_stored(void)
 {
     if (s_combined < 0) {
         struct stat st;
         s_combined = stat(SCENES_PATH, &st) == 0 ? 1 : 0;
+        s_combined_at_sleep = (int8_t)s_combined;
     }
     return s_combined == 1;
 }
@@ -925,6 +934,7 @@ static bool combined_stored(void)
 static void combined_set(bool stored)
 {
     s_combined = stored ? 1 : 0;
+    s_combined_at_sleep = (int8_t)s_combined;
 }
 
 void fos_scenes_wipe_state(void)
@@ -948,6 +958,7 @@ void fos_scenes_wipe_state(void)
     closedir(dir);
     fos_scene_store_forget();
     s_combined = -1;
+    s_combined_at_sleep = -1;
     ESP_LOGI(TAG, "wipe: removed %d file(s) from /state", removed);
 }
 
@@ -1917,7 +1928,8 @@ esp_err_t fos_scenes_init(void)
         }
     }
     struct stat st;
-    bool combined = stat(SCENES_PATH, &st) == 0;
+    bool combined = !(esp_reset_reason() == ESP_RST_DEEPSLEEP && s_combined_at_sleep == 0) &&
+                    stat(SCENES_PATH, &st) == 0;
     combined_set(combined);
     if (combined && st.st_size > 2) {
         ESP_LOGI(TAG, "cached scenes.json (%ld bytes, etag %s)", (long)st.st_size,
