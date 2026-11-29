@@ -2,9 +2,11 @@
   "$comment": [
     "Conformance corpus for docs/upgrade-stops.md. Runners: backend/app/utils/tests/test_upgrade_stops.py,",
     "frameos/src/frameos/tests/test_upgrade_stops.nim, cloud/apps/auth-web/src/lib/upgrade-stops.test.ts,",
-    "frontend's cloud/apps/auth-web/src/test/shared-spa/upgrade-stops-fixtures.test.ts.",
+    "cloud/apps/auth-web/src/test/shared-spa/upgrade-stops-fixtures.test.ts,",
+    "ios/FrameOSKit/Tests/FrameOSKitTests/UpgradeStopsFixtureTests.swift.",
     "`next` cases: nextUpgradeVersion(from, to, component, stops) and upgradeStopsBetween(...) (`between`, the stops' versions).",
-    "`merge` cases: mergeUpgradeStops(a, b). `parse` cases: parseUpgradeStops(document)."
+    "`merge` cases: mergeUpgradeStops(a, b). `parse` cases: parseUpgradeStops(document).",
+    "`notice` cases: what the SPA and the iOS app say before an update (upgradeStopNotice); null when it goes straight to `to`."
   ],
   "next": [
     {
@@ -217,6 +219,79 @@
       "name": "not an object",
       "document": ["2026.12.1"],
       "stops": []
+    }
+  ],
+  "notice": [
+    {
+      "name": "no stop ahead",
+      "stops": [{"version": "2026.12.1", "components": ["esp32", "linux"], "reason": "Moves the state partition to its new layout."}],
+      "component": "esp32",
+      "from": "2026.12.1",
+      "to": "2027.2.1",
+      "notice": null
+    },
+    {
+      "name": "one stop ahead",
+      "stops": [{"version": "2026.12.1", "components": ["esp32", "linux"], "reason": "Moves the state partition to its new layout."}],
+      "component": "esp32",
+      "from": "2026.9.3",
+      "to": "2027.2.1",
+      "notice": "This update installs FrameOS 2026.12.1 first: it has to run before anything newer. Moves the state partition to its new layout. Update again once it runs to get 2027.2.1."
+    },
+    {
+      "name": "two stops ahead",
+      "stops": [
+        {"version": "2026.12.1", "components": ["esp32", "linux"], "reason": "Moves the state partition to its new layout."},
+        {"version": "2027.1.2", "components": ["esp32"], "reason": "Second."}
+      ],
+      "component": "esp32",
+      "from": "2026.9.3",
+      "to": "v2027.2.1",
+      "notice": "This update installs FrameOS 2026.12.1 first: it has to run before anything newer. Moves the state partition to its new layout. 1 more required release follows before 2027.2.1."
+    },
+    {
+      "name": "three stops ahead",
+      "stops": [
+        {"version": "2026.12.1", "components": ["esp32", "linux"], "reason": "Moves the state partition to its new layout."},
+        {"version": "2027.1.2", "components": ["esp32"], "reason": "Second."},
+        {"version": "2027.1.9", "components": ["esp32"], "reason": "Third."}
+      ],
+      "component": "esp32",
+      "from": "2026.9.3",
+      "to": "2027.2.1",
+      "notice": "This update installs FrameOS 2026.12.1 first: it has to run before anything newer. Moves the state partition to its new layout. 2 more required releases follow before 2027.2.1."
+    },
+    {
+      "name": "a reason without a full stop gets one; space around it goes",
+      "stops": [{"version": "2026.12.1", "components": ["linux"], "reason": "  Moves the state folder  "}],
+      "component": "linux",
+      "from": "2026.9.3",
+      "to": "2027.2.1",
+      "notice": "This update installs FrameOS 2026.12.1 first: it has to run before anything newer. Moves the state folder. Update again once it runs to get 2027.2.1."
+    },
+    {
+      "name": "no reason",
+      "stops": [{"version": "2026.12.1", "components": ["linux"], "reason": ""}],
+      "component": "linux",
+      "from": "2026.9.3",
+      "to": "2027.2.1",
+      "notice": "This update installs FrameOS 2026.12.1 first: it has to run before anything newer. Update again once it runs to get 2027.2.1."
+    },
+    {
+      "name": "another component's stop says nothing",
+      "stops": [{"version": "2026.12.1", "components": ["esp32", "linux"], "reason": "Moves the state partition to its new layout."}],
+      "component": "backend",
+      "from": "2026.9.3",
+      "to": "2027.2.1",
+      "notice": null
+    },
+    {
+      "name": "an unknown version says nothing",
+      "stops": [{"version": "2026.12.1", "components": ["esp32", "linux"], "reason": "Moves the state partition to its new layout."}],
+      "component": "esp32",
+      "from": "",
+      "to": "2027.2.1",
+      "notice": null
     }
   ]
 }

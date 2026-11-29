@@ -255,6 +255,11 @@ struct FrameDetailView: View {
                 }
                 if let release = model.latestRelease, model.updateAvailable(frame) {
                     LabeledContent("Newest release", value: release)
+                    if let notice = model.updateNotice(frame) {
+                        Text(notice)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 LabeledContent("Control plane", value: app.current?.planeLabel ?? "")
             } header: {
