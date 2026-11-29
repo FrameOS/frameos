@@ -1381,6 +1381,23 @@ proc brightnessRow(look: Look, pct: int): SvgNode =
   line.children.add look.iconButton(false, PlusPath, HAction + ABrighter)
   result.children.add line
 
+proc bluetoothRow(look: Look, device: JsonNode, unknown, state: string): SvgNode =
+  ## A keyboard or mouse on the Bluetooth card: its name, else its address,
+  ## over what it is (`unknown` when it says neither) and `state`; the caller
+  ## adds its button. One row for the paired and the found: a second copy of
+  ## it was a kilobyte of the ESP32's image.
+  var name = device.str("name")
+  if name.len == 0:
+    name = device.str("address")
+  let
+    keyboard = device{"keyboard"}.getBool()
+    mouse = device{"mouse"}.getBool()
+  var what = if keyboard and mouse: "Keyboard and mouse" elif keyboard: "Keyboard" elif mouse: "Mouse" else: unknown
+  what.add state
+  let words = el("div", "grow min-w-0 flex flex-col", el("span", "truncate", SvgNode(text: name)))
+  words.children.add el("span", look.grey, SvgNode(text: what)).role("muted")
+  el("div", "flex items-center gap-3", words)
+
 proc bluetoothCard(self: SceneSettingsScene, look: Look, bluetooth: JsonNode, asking: int): SvgNode =
   ## The keyboards and mice the frame knows (the host's `bluetooth`): each
   ## by its name, else its address, what it is and whether it is connected,
@@ -1394,18 +1411,8 @@ proc bluetoothCard(self: SceneSettingsScene, look: Look, bluetooth: JsonNode, as
     result.children.add el("span", look.grey, SvgNode(text: "No keyboard or mouse paired yet.")).role("muted")
   for i in 0 ..< devices.elems.len:
     let device = devices.elems[i]
-    var name = device.str("name")
-    if name.len == 0:
-      name = device.str("address")
-    let
-      keyboard = device{"keyboard"}.getBool()
-      mouse = device{"mouse"}.getBool()
-      what = if keyboard and mouse: "Keyboard and mouse" elif keyboard: "Keyboard"
-        elif mouse: "Mouse" else: "Device"
-      state = if device{"connected"}.getBool(): "connected" else: "not connected"
-      words = el("div", "grow min-w-0 flex flex-col", el("span", "truncate", SvgNode(text: name)))
-    words.children.add el("span", look.grey, SvgNode(text: what & ", " & state)).role("muted")
-    let line = el("div", "flex items-center gap-3", words)
+    let line = look.bluetoothRow(device, "Device",
+      if device{"connected"}.getBool(): ", connected" else: ", not connected")
     line.children.add look.pressButton("Forget", ABtForget + i, asking)
     result.children.add line
   if bluetooth{"pairing"}.getBool():
@@ -1416,17 +1423,7 @@ proc bluetoothCard(self: SceneSettingsScene, look: Look, bluetooth: JsonNode, as
     let found = arrayOf(bluetooth{"found"})
     for i in 0 ..< found.elems.len:
       let device = found.elems[i]
-      var name = device.str("name")
-      if name.len == 0:
-        name = device.str("address")
-      let
-        keyboard = device{"keyboard"}.getBool()
-        mouse = device{"mouse"}.getBool()
-        what = if keyboard and mouse: "Keyboard and mouse" elif keyboard: "Keyboard"
-          elif mouse: "Mouse" else: "Keyboard or mouse"
-        words = el("div", "grow min-w-0 flex flex-col", el("span", "truncate", SvgNode(text: name)))
-      words.children.add el("span", look.grey, SvgNode(text: what)).role("muted")
-      let row = el("div", "flex items-center gap-3", words)
+      let row = look.bluetoothRow(device, "Keyboard or mouse", "")
       if device{"connecting"}.getBool():
         row.children.add el("span", look.grey, SvgNode(text: "Pairing\xe2\x80\xa6")).role("muted")
       else:

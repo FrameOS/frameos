@@ -478,13 +478,29 @@ def gen_nim(doc):
     for name, lines in log_events(doc).items():
         out.append(f"  {camel(name)}LogEvents*: array[{len(lines)}, string] = [{', '.join(nim_str(l) for l in lines)}]")
     out.append("")
-    out.append("proc contractEventIndex*(name: string): int =")
-    out.append("  ## Index into the tables above, -1 for a custom event. A `case` over string")
-    out.append("  ## literals: no allocation, no table to share between threads.")
-    out.append("  case name")
-    for index, event in enumerate(events):
-        out.append(f"  of ev{camel(event['name'])}: {index}")
-    out.append("  else: -1")
+    # The names packed as one text, each ended by a newline, and read in
+    # place: a `case` over 43 string literals was 1.2 KB of an ESP32's image
+    # (docs/esp32-image-size.md, "Tables as text").
+    out.append("  ContractEventNamesText = \"" + "".join(event["name"] + "\\n" for event in events) + "\"")
+    out.append("")
+    out.append("proc contractEventIndex*(name: string): int {.raises: [].} =")
+    out.append("  ## Index into the tables above, -1 for a custom event: where `name` stands")
+    out.append("  ## in ContractEventNamesText. No allocation, no table to share between threads.")
+    out.append("  {.push checks: off.}")
+    out.append("  var at = 0")
+    out.append("  for i in 0 ..< ContractEventNamesText.len:")
+    out.append("    if ContractEventNamesText[i] != '\\n':")
+    out.append("      continue")
+    out.append("    if i - at == name.len:")
+    out.append("      var k = 0")
+    out.append("      while k < name.len and ContractEventNamesText[at + k] == name[k]:")
+    out.append("        inc k")
+    out.append("      if k == name.len:")
+    out.append("        return")
+    out.append("    at = i + 1")
+    out.append("    inc result")
+    out.append("  {.pop.}")
+    out.append("  -1")
     out.append("")
     # Procs, not iterators: an inline iterator copies its loop body into every
     # call site once per `yield`, and with ~80 payload keys that was 20 KB of

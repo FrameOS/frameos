@@ -25,7 +25,11 @@ type
   CursorSprite = object
     width, height: int32
     hotX, hotY: int32 ## the pixel that points
-    pixels: string ## a row after the other: '.' clear, 'X' black, 'o' white
+    pixels: string
+      ## a row after the other: '.' clear, 'X' black, 'o' white as the
+      ## shapes are drawn below; packed (`packed`) four pixels a byte, two
+      ## bits each (0 clear, 1 black, 2 white), the first in the low bits,
+      ## in what the image keeps
 
 # ------------------------------------------------- the shapes, at compile time
 
@@ -173,31 +177,49 @@ const
   MoveSprite = outlined(@[doubleArrow(9.5, 4.0, 3.5, 1.5), doubleArrow(9.5, 4.0, 3.5, 1.5).turned(90)], 11)
   NoSprite = CursorSprite()
 
-proc sprite(shape: CursorShape): CursorSprite =
-  case shape
-  of csArrow: ArrowSprite
-  of csPointer: HandSprite
-  of csText: IBeamSprite
-  of csMove: MoveSprite
-  of csEwResize: EwSprite
-  of csNsResize: NsSprite
-  of csNwseResize: NwseSprite
-  of csNeswResize: NeswSprite
-  of csNone: NoSprite
+proc packed(s: CursorSprite): CursorSprite =
+  ## The shape as the image keeps it: four pixels a byte (CursorSprite's
+  ## `pixels`), a quarter of a byte a pixel (the eight were 2 KB of an
+  ## ESP32's image as text).
+  result = s
+  result.pixels = newString((s.pixels.len + 3) div 4)
+  for i in 0 ..< s.pixels.len:
+    let v = if s.pixels[i] == 'X': 1 elif s.pixels[i] == 'o': 2 else: 0
+    result.pixels[i shr 2] = char(ord(result.pixels[i shr 2]) or (v shl ((i and 3) * 2)))
+
+const Sprites: array[CursorShape, CursorSprite] = [
+  csArrow: packed(ArrowSprite),
+  csPointer: packed(HandSprite),
+  csText: packed(IBeamSprite),
+  csMove: packed(MoveSprite),
+  csEwResize: packed(EwSprite),
+  csNsResize: packed(NsSprite),
+  csNwseResize: packed(NwseSprite),
+  csNeswResize: packed(NeswSprite),
+  csNone: NoSprite]
+
+template sprite(shape: CursorShape): CursorSprite = Sprites[shape]
+
+proc pixelAt(s: CursorSprite, i: int32): int32 {.inline.} =
+  ## Pixel `i` of a packed sprite: 0 clear, 1 black, 2 white.
+  (int32(ord(s.pixels[i shr 2])) shr ((i and 3) * 2)) and 3
 
 proc cursorPicture*(shape: CursorShape): tuple[width, height, hotX, hotY: int, pixels: string] =
   ## The shape's picture at 1x, for a host that draws it itself (the browser
   ## preview, wasm_main `frameos_wasm_cursor_sprite`): `pixels` a row after
   ## the other, '.' clear, 'X' black, 'o' white. Empty for `csNone`.
   let s = sprite(shape)
-  (int(s.width), int(s.height), int(s.hotX), int(s.hotY), s.pixels)
+  var pixels = newString(int(s.width * s.height))
+  for i in 0'i32 ..< int32(pixels.len):
+    pixels[i] = ".Xo"[s.pixelAt(i)]
+  (int(s.width), int(s.height), int(s.hotX), int(s.hotY), pixels)
 
 when defined(testing):
   proc spriteRows*(shape: CursorShape): seq[string] =
     ## The tests' look at a shape.
-    let s = sprite(shape)
-    for row in 0 ..< int(s.height):
-      result.add s.pixels[row * int(s.width) ..< (row + 1) * int(s.width)]
+    let picture = cursorPicture(shape)
+    for row in 0 ..< picture.height:
+      result.add picture.pixels[row * picture.width ..< (row + 1) * picture.width]
 
 {.push checks: off, stackTrace: off, raises: [].}
 
@@ -296,10 +318,10 @@ proc drawCursorSprite*(view: MarkView, at: CursorAt, rect: MarkRect, pixels: Mar
       let (cx, cy) = (sx div k, sy div k)
       if cx >= s.width or cy >= s.height:
         continue
-      let c = s.pixels[cy * s.width + cx]
-      if c == '.':
+      let c = s.pixelAt(cy * s.width + cx)
+      if c == 0:
         continue
-      let value = if c == 'X': 0'u8 else: 255'u8
+      let value = if c == 1: 0'u8 else: 255'u8
       if bpp == 2:
         let d = cast[ptr UncheckedArray[uint16]](dstRow)
         d[col] = if value == 0: 0'u16 else: 0xFFFF'u16
