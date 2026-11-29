@@ -16,3 +16,4 @@ from .user_session import *  # noqa: F403
 from .api_token import *  # noqa: F403
 from .photo_entry import *  # noqa: F403
 from .photo_share import *  # noqa: F403
+from .version_history import *  # noqa: F403
