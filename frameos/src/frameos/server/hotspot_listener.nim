@@ -23,9 +23,14 @@
 ## hotspot's DNS answering every name with 10.42.0.1 they land here. The
 ## router answers anything on that port with a 302 to the setup URL
 ## (`captivePortalRedirect`), which is what makes the OS open its "sign in
-## to network" sheet. The unit holds CAP_NET_BIND_SERVICE for this; where
-## port 80 cannot be bound (a dev machine, a port already taken) the portal
-## works as before, by QR code or typed URL, and the log says so.
+## to network" sheet. Every unit holds CAP_NET_BIND_SERVICE for this (the
+## Buildroot one and, on Raspberry Pi OS, `frameosServiceContents`, whose
+## runtime is the install's login user). The DNS half is the backend's: the
+## wpa_supplicant backend's own dnsmasq (`dnsmasqCommand`), and for
+## NetworkManager's shared hotspot a dnsmasq-shared.d drop-in, in the image
+## on Buildroot and written by setup elsewhere (`ensureCaptivePortalDns`).
+## Where port 80 cannot be bound (a dev machine, a port already taken) the
+## portal works as before, by QR code or typed URL, and the log says so.
 import std/[locks, strutils]
 import mummy
 from std/net import Port

@@ -1078,7 +1078,8 @@ BUILDROOT_CAPTIVE_DNS_DROPIN = """# FrameOS: the setup hotspot is a captive port
 # this the hotspot reads as plain "no internet" and the owner has to scan the
 # second QR code. The root filesystem is read-only, so this ships in the
 # image; the armv6 wpa_supplicant backend configures its own dnsmasq the same
-# way at run time.
+# way at run time, and on Raspberry Pi OS setup writes this file
+# (setup.nim ensureCaptivePortalDns), which leaves this copy alone.
 address=/#/10.42.0.1
 """
 
