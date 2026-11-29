@@ -199,6 +199,13 @@ CONFIG_FATFS_MAX_LFN=255
 # pin gets the checked address back instead of a second (rebindable) answer.
 CONFIG_LWIP_HOOK_NETCONN_EXT_RESOLVE_CUSTOM=y
 
+# A battery frame joins its network at every wake, and a wake that only checks
+# in is mostly that join. DHCP asks for the address its last lease gave (kept
+# in NVS: a REQUEST, no DISCOVER and OFFER) and takes the answer without
+# lwIP's ARP probe for a duplicate first, half a second of every join.
+CONFIG_LWIP_DHCP_RESTORE_LAST_IP=y
+CONFIG_LWIP_DHCP_DOES_NOT_CHECK_OFFERED_IP=y
+
 # TCP at the speed of the Wi-Fi rather than of its window. IDF's defaults keep
 # four segments in flight each way (5,760 bytes): on the reTerminal E1003 a
 # Gallery photo spent 1.6 to 9.6 s on the socket and the 1.3 MB picture push
