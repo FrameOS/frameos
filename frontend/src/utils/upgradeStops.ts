@@ -182,7 +182,8 @@ export function upgradeStopNotice(
     between.length > 1
       ? ` ${between.length - 1} more required ${between.length === 2 ? 'release follows' : 'releases follow'} before ${targetVersion}.`
       : ` Update again once it runs to get ${targetVersion}.`
-  const why = first.reason ? ` ${first.reason.replace(/\s*$/, '')}${/[.!?]$/.test(first.reason.trim()) ? '' : '.'}` : ''
+  const reason = first.reason.trim()
+  const why = reason ? ` ${reason}${/[.!?]$/.test(reason) ? '' : '.'}` : ''
   return `This update installs FrameOS ${first.version} first: it has to run before anything newer.${why}${rest}`
 }
 

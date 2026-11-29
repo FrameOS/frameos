@@ -24,7 +24,8 @@
   `scene-form-fixtures.json` (`refreshInterval.ts`, `showIf.ts`),
   `button-map-fixtures.json` (`frameEventMap.ts`), `api-path-fixtures.json`
   (`projectApi.ts`), `server-address-fixtures.json`,
-  `render-on-server-fixtures.json` (`renderOnServer.ts`). Change the SPA
+  `render-on-server-fixtures.json` (`renderOnServer.ts`),
+  `upgrade-stops-fixtures.json` (`upgradeStops.ts`). Change the SPA
   function, its Swift port and the corpus together; the SPA's runners are
   `cloud/apps/auth-web/src/test/shared-spa/*-fixtures.test.ts`.
 - A backend's scene and album installs are its own MCP tools

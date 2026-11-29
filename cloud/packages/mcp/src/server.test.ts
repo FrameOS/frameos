@@ -222,6 +222,41 @@ describe("frameos-cloud MCP server", () => {
     expect(tools.find((tool) => tool.name === "frames_list")?.annotations?.readOnlyHint).toBe(true);
   });
 
+  it("frame_firmware_info names what an update installs now: a required stop first", async () => {
+    let running = "2026.9.3";
+    responders.push((call) => {
+      const url = new URL(call.url);
+      if (url.pathname === "/api/frames/firmware") {
+        return json({
+          assets: [],
+          release: "v2027.2.1",
+          upgrade_stops: [
+            { components: ["esp32"], reason: "Moves the state partition.", version: "2026.12.1" },
+            { components: ["linux"], reason: "Not the firmware's.", version: "2027.1.1" },
+          ],
+        });
+      }
+      if (url.pathname === `/api/frames/${frameId}`) {
+        return json({ frame: { frameos_version: running, hardware: { platform: "esp32-s3" }, id: frameId, name: "Sticky" } });
+      }
+      return undefined;
+    });
+    const client = await connect();
+    const info = async () =>
+      JSON.parse(textOf(await client.callTool({ arguments: { frame_id: frameId }, name: "frame_firmware_info" })));
+
+    expect(await info()).toMatchObject({
+      next_version: "2026.12.1",
+      update_available: true,
+      upgrade_stops: [{ reason: "Moves the state partition.", version: "2026.12.1" }],
+    });
+    running = "2026.12.1";
+    expect(await info()).toMatchObject({ next_version: "2027.2.1", update_available: true, upgrade_stops: [] });
+    // A frame ahead of the release (a developer's build) has no update.
+    running = "2027.3.0";
+    expect(await info()).toMatchObject({ update_available: false, upgrade_stops: [] });
+  });
+
   it("serves the scene guide and the app catalog from the cloud's routes", async () => {
     responders.push((call) => {
       const url = new URL(call.url);

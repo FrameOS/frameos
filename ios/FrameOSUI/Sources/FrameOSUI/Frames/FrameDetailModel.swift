@@ -14,6 +14,8 @@ final class FrameDetailModel {
     var states = FrameStates()
     var commands: [PendingCommand] = []
     var latestRelease: String?
+    /// The required upgrade stops the plane listed with it (docs/upgrade-stops.md).
+    var upgradeStops: [UpgradeStop] = []
     var imageNonce = 0
     /// Cloud: scenes the frame ran before it joined, waiting to be imported.
     var deviceScenes: (count: Int, names: [String])?
@@ -79,7 +81,9 @@ final class FrameDetailModel {
     }
 
     func loadRelease(_ service: FrameOSService) async {
-        if latestRelease == nil { latestRelease = try? await service.latestRelease() }
+        guard latestRelease == nil, let listing = try? await service.releaseListing() else { return }
+        latestRelease = listing.release
+        upgradeStops = listing.upgradeStops
     }
 
     /// Scenes shown on the list: no layouts, no built-ins.
@@ -174,6 +178,15 @@ final class FrameDetailModel {
               let running = frame.frameosVersion?.trimmingCharacters(in: CharacterSet(charactersIn: "v")),
               !release.isEmpty, !running.isEmpty else { return false }
         return release.compare(running, options: .numeric) == .orderedDescending
+    }
+
+    /// What an update installs first, when a required stop lies between the
+    /// release the frame runs and the newest (the SPA's sentence); nil when
+    /// it goes straight to the newest.
+    func updateNotice(_ frame: Frame) -> String? {
+        UpgradeStops.notice(frame.frameosVersion, latestRelease,
+                            component: UpgradeStops.component(isEmbedded: frame.isEmbedded),
+                            stops: upgradeStops)
     }
 
     // MARK: actions

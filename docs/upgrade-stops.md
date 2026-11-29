@@ -19,8 +19,11 @@ still update in two or three steps instead of one per release.
 The table is **`docs/upgrade-stops.json`**. The conformance corpus is
 `docs/upgrade-stops-fixtures.json`, replayed by the backend
 (`app/utils/tests/test_upgrade_stops.py`), the Linux runtime
-(`frameos/src/frameos/tests/test_upgrade_stops.nim`) and the SPA/cloud
-(`cloud/apps/auth-web/src/test/shared-spa/upgrade-stops-fixtures.test.ts`).
+(`frameos/src/frameos/tests/test_upgrade_stops.nim`), the SPA/cloud
+(`cloud/apps/auth-web/src/test/shared-spa/upgrade-stops-fixtures.test.ts`)
+and the iOS app (`ios/FrameOSKit/Tests/FrameOSKitTests/UpgradeStopsFixtureTests.swift`,
+its port `Contracts/UpgradeStops.swift`). Its `notice` cases pin the sentence
+the SPA and the app show before an update, word for word.
 
 ## Declaring a stop
 
@@ -89,7 +92,11 @@ releases, and a merge can add a stop but never take one away.
 **One update is one step.** An update below a stop installs the stop and
 stops there; the next update goes on. An ESP32 checks once a day, so it
 climbs by itself; a person pressing Update presses again once the stop runs,
-and the UI says so before the first press.
+and the UI says so before the first press: the deploy drawer, the frame's
+own admin card, the cloud's "Update N active frames" ("all to FrameOS S
+first"), the iOS app's frame page (under "Newest release"), and
+`frame_firmware_info` on both planes' MCP servers (`next_version`, what
+`frame_firmware_update` installs now, and `upgrade_stops`).
 
 ### A Linux frame updating itself
 
@@ -186,5 +193,3 @@ Releases before this one know nothing of stops:
   itself to the stop first.
 - A Linux frame could go on to the latest release by itself once its stop has
   run; today that is the next update.
-- The iOS app shows the newest release and its Update button installs the
-  stop, but it does not say so yet.

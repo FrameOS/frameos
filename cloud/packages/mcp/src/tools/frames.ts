@@ -3,6 +3,15 @@ import { z } from "zod";
 import { confirmed } from "./confirm";
 import { failure, image, run, text, uuid, type ToolContext } from "../result";
 import { resolveSceneSource, sceneSourceSchema, type SceneSourceInput } from "./scene-source";
+// The required upgrade stops' rules (docs/upgrade-stops.md): the shared
+// SPA's, as the cloud server imports them (src/lib/firmware-release.ts).
+import {
+  compareStopVersions,
+  normalizeStopVersion,
+  parseUpgradeStops,
+  upgradeStopsAhead,
+  upgradeStopsBetween,
+} from "../../../../../frontend/src/utils/upgradeStops";
 
 // Cloud-managed frames. Every call here is one of the /api/frames routes;
 // the few "compound" tools (remove one scene, install from a URL) are two
@@ -10,6 +19,12 @@ import { resolveSceneSource, sceneSourceSchema, type SceneSourceInput } from "./
 // is asynchronous on the API — a `command_id` comes back and the frame
 // applies it when it next talks to the hub — so the tools return that id
 // and point at frame_commands_list.
+
+/** An ESP32's firmware, else a Linux frame's runtime: the two components a
+ * cloud frame's required upgrade stops can name (docs/upgrade-stops.md). */
+function isEsp32Platform(platform: unknown): boolean {
+  return typeof platform === "string" && platform.toLowerCase().startsWith("esp32");
+}
 
 type FrameSummary = Record<string, unknown> & {
   assigned_checksum?: string | null;
@@ -1043,7 +1058,7 @@ export function registerFrameTools(server: McpServer, ctx: ToolContext) {
     {
       annotations: { readOnlyHint: true },
       description:
-        "The latest published FrameOS release and its firmware assets per platform; with frame_id, also that frame's current version so you can tell whether an update is available.",
+        "The latest published FrameOS release and its firmware assets per platform; with frame_id, also that frame's current version, whether an update is available, and next_version: what frame_firmware_update installs now, the latest or a required upgrade stop on the way to it (upgrade_stops lists them with why; the next update goes on from there).",
       inputSchema: { frame_id: uuid().optional() },
     },
     async ({ frame_id }) =>
@@ -1059,6 +1074,16 @@ export function registerFrameTools(server: McpServer, ctx: ToolContext) {
           "GET",
           `/api/frames/${frame_id}`,
         );
+        const running = normalizeStopVersion(detail.frame.frameos_version);
+        const latest = normalizeStopVersion(release.release);
+        // What frame_firmware_update installs now (docs/upgrade-stops.md):
+        // the latest, or a required stop on the way to it.
+        const ahead = upgradeStopsBetween(
+          running,
+          latest,
+          isEsp32Platform(detail.frame.hardware?.platform) ? "esp32" : "linux",
+          parseUpgradeStops({ stops: release.upgrade_stops }),
+        );
         return text({
           frame: {
             frameos_version: detail.frame.frameos_version ?? null,
@@ -1066,11 +1091,9 @@ export function registerFrameTools(server: McpServer, ctx: ToolContext) {
             platform: detail.frame.hardware?.platform ?? null,
           },
           release,
-          update_available:
-            typeof release.release === "string" &&
-            typeof detail.frame.frameos_version === "string" &&
-            release.release.replace(/^v/, "") !==
-              detail.frame.frameos_version.replace(/^v/, ""),
+          update_available: running !== null && latest !== null && compareStopVersions(latest, running) > 0,
+          next_version: ahead[0]?.version ?? latest,
+          upgrade_stops: upgradeStopsAhead(ahead),
         });
       }),
   );

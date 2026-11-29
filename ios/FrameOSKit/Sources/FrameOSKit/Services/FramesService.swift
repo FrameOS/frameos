@@ -103,8 +103,13 @@ extension FrameOSService {
 
     /// The newest signed FrameOS release (`GET /api/frames/firmware`, both planes).
     public func latestRelease() async throws -> String? {
-        let answer = try await client.get("/api/frames/firmware")
-        return answer["release"]?.stringValue
+        try await releaseListing().release
+    }
+
+    /// The release listing: the newest release and the required upgrade
+    /// stops the plane knows (docs/upgrade-stops.md).
+    public func releaseListing() async throws -> ReleaseListing {
+        ReleaseListing(try await client.get("/api/frames/firmware"))
     }
 
     /// "Update FrameOS" / "Update firmware": the cloud's

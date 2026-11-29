@@ -20,6 +20,7 @@ const fixtures = JSON.parse(readFileSync(join(docs, "upgrade-stops-fixtures.json
   next: { name: string; stops: unknown[]; component: string; from: string; to: string; next: string; between: string[] }[];
   merge: { name: string; a: unknown[]; b: unknown[]; merged: unknown[] }[];
   parse: { name: string; document: unknown; stops: unknown[] }[];
+  notice: { name: string; stops: unknown[]; component: string; from: string; to: string; notice: string | null }[];
 };
 const contract = JSON.parse(readFileSync(join(docs, "upgrade-stops.json"), "utf8")) as {
   components: Record<string, string>;
@@ -55,29 +56,13 @@ describe("docs/upgrade-stops-fixtures.json", () => {
   }
 });
 
-describe("upgradeStopNotice", () => {
-  const stops = parseUpgradeStops({
-    stops: [
-      { version: "2026.12.1", components: ["esp32"], reason: "Moves the state partition to its new layout." },
-      { version: "2027.1.2", components: ["esp32"], reason: "Second" },
-    ],
-  });
-
-  it("is nothing when the update goes straight to the target", () => {
-    expect(upgradeStopNotice("2027.1.2", "2027.2.1", "esp32", stops)).toBeNull();
-    expect(upgradeStopNotice("2026.9.3", "2027.2.1", "linux", stops)).toBeNull();
-  });
-
-  it("names the stop, its reason and what follows", () => {
-    expect(upgradeStopNotice("2027.1.1", "2027.2.1", "esp32", stops)).toBe(
-      "This update installs FrameOS 2027.1.2 first: it has to run before anything newer. Second. " +
-        "Update again once it runs to get 2027.2.1.",
-    );
-    expect(upgradeStopNotice("2026.9.3", "v2027.2.1", "esp32", stops)).toBe(
-      "This update installs FrameOS 2026.12.1 first: it has to run before anything newer. " +
-        "Moves the state partition to its new layout. 1 more required release follows before 2027.2.1.",
-    );
-  });
+describe("upgradeStopNotice (the corpus's `notice` cases, as the iOS app replays them)", () => {
+  for (const kase of fixtures.notice) {
+    it(kase.name, () => {
+      const stops = parseUpgradeStops({ stops: kase.stops });
+      expect(upgradeStopNotice(kase.from, kase.to, kase.component, stops)).toBe(kase.notice);
+    });
+  }
 });
 
 describe("upgradeStopNoticeForDeviceStatus", () => {
