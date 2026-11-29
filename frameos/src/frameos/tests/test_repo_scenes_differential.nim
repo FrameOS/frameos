@@ -41,7 +41,15 @@ let networkApps = toHashSet([
   # Open-Meteo, iNaturalist and OpenSky for the scenes' default places
   "weatherOpenMeteoJS", "birdJournal", "flightRadar",
   # the Archive films sample's own JS app: archive.org's search
-  "archiveFilms"
+  "archiveFilms",
+  # the Transit departures samples' own JS app: TfL (London) answers with no
+  # key, so its board was live departures that moved between renders (CI,
+  # 2026-11-29); MBTA, Entur and GTFS-Realtime feeds are the network too
+  "transitBoard",
+  # the data samples that answer without a key the same way: Yahoo Finance's
+  # quotes (still only on a weekend), Wikipedia's On this day, NASA's
+  # DEMO_KEY (rate limited, so one render can get a 429 and the next not)
+  "stocks", "onThisDay", "nasaApod"
 ])
 let hostOnlyApps = toHashSet(["chromiumScreenshot", "rstpSnapshot"])
 # Samples on the network whose app has a generic keyword, so networkApps
