@@ -156,3 +156,28 @@ def upgrade_step(
         "target": target,
         "stops": [{"version": stop["version"], "reason": stop["reason"]} for stop in between],
     }
+
+
+def linux_deploy_upgrade_stop(
+    frame_version: Any, backend_version: Any, stops: Iterable[UpgradeStop] | None = None
+) -> dict[str, str] | None:
+    """The required stop a backend's full deploy of `backend_version` to a
+    Linux frame running `frame_version` would skip, as ``{version, reason,
+    message}``, or None. The deploy installs this backend's own release and
+    no other, so it waits; the frame's own FrameOS update stops there."""
+    between = upgrade_stops_between(frame_version, backend_version, "linux", stops)
+    if not between:
+        return None
+    stop = between[0]
+    target = normalize_version(backend_version)
+    message = (
+        f"This frame runs FrameOS {normalize_version(frame_version)}. FrameOS {stop['version']} has to run on it "
+        f"before FrameOS {target} can."
+    )
+    if stop["reason"].strip():
+        message += f" {stop['reason'].strip()}"
+    message += (
+        f" A full deploy installs {target}, so it waits: update FrameOS on the frame first (its own update "
+        f"installs {stop['version']} before anything newer), then deploy again."
+    )
+    return {"version": stop["version"], "reason": stop["reason"], "message": message}
