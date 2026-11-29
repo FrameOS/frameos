@@ -114,7 +114,7 @@ the scene. Without it the panel opens on the scene's form, off Wi-Fi or on a
 scene without fields too, and on the frame page only when no scene is showing
 (an ESP32 with nothing installed opens it from its status screen).
 
-**Current scene.** The list's first row, over its buttons, is the scene the
+**Current scene.** The list's first row, under its buttons and over Wi-Fi, is the scene the
 page was opened over, by name: it opens that scene's form, where Back goes to
 the list again (and from the list to the scene). So a swipe down reaches the
 scene's settings in one tap and the frame's sections from the same list. On a
@@ -126,7 +126,7 @@ one. Until 2026-11-30 the swipe down opened the scene's form, and the frame
 page was behind its gear.
 
 **A list of sections.** The frame page is a list, as a phone's settings are:
-the Current scene row, the buttons that act on the frame, then a row for each section the host has,
+the buttons that act on the frame, then the Current scene row and a row for each section the host has,
 its name, how it stands now (cut short where it does not fit) and a chevron.
 A row opens its section's page under the section's name; Back, a key with the
 role `back` and the frame's `back` (once any keyboard is away) go one step:

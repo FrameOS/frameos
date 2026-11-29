@@ -1830,8 +1830,9 @@ block the_frame_page_opens_the_current_scene:
   var image = scene.draw()
   if previews.len > 0: image.writeFile(previews / "settings-frame-current-scene.png")
   var words = texts(SceneSettingsScene(scene).tree(480, 480, false, "", info = frameSettingsRead()))
-  doAssert words.find("Current scene\nWeather\n") >= 0 and
-    words.find("Current scene\n") < words.find("Render again\n"), words
+  # Under the buttons, over the sections.
+  doAssert words.find("Current scene\nWeather\n") > words.find("Reboot\n") and
+    words.find("Reboot\n") >= 0, words
   sent.setLen(0)
   scene.tap(regionWith(CurrentScene))
   doAssert scene.state["page"].getStr() == "scene", $scene.state

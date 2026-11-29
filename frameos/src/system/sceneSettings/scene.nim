@@ -1550,10 +1550,6 @@ proc frameList(self: SceneSettingsScene, look: Look, info, fields: JsonNode, aut
   c = "flex flex-wrap"
   c.px("gap", look.gap div 2)
   let buttons = el("div", move c)
-  if section < 0 and self.opener().len > 0 and not isBuiltInScene(self.opener()):
-    # The scene it was opened over, first: its settings (the form, or on a
-    # desktop their window), which a swipe down reaches through this list.
-    result.children.add look.menuRow("Current scene", self.sceneName(), ACurrentScene)
   if section < 0:
     # What acts on the frame, at the top of the list.
     buttons.children.add look.pressButton("Render again", ARender)
@@ -1603,6 +1599,10 @@ proc frameList(self: SceneSettingsScene, look: Look, info, fields: JsonNode, aut
     c.px("gap", look.gap div 3)
     let rows = el("div", move c)
     result.children.add rows
+    if self.opener().len > 0 and not isBuiltInScene(self.opener()):
+      # The scene it was opened over, the list's first row: its settings (the
+      # form, or on a desktop their window), which a swipe down reaches here.
+      rows.children.add look.menuRow("Current scene", self.sceneName(), ACurrentScene)
     for i in 0 ..< Sections.len:
       var
         s = ""
