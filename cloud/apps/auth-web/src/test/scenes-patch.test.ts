@@ -3,6 +3,8 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import {
+  addedSceneIds,
+  buildScenesKeepMessage,
   buildScenesPatchMessage,
   esp32MaxMessageBytes,
   esp32SceneStoreScenes,
@@ -514,5 +516,57 @@ describe("a set in parts", () => {
     expect(scenesPartRecord({ checksum: "c" })).toBeNull();
     expect(scenesPartRecord({ checksum: "c", hashes: { a: 1 } })).toBeNull();
     expect(scenesPartRecord(undefined)).toBeNull();
+  });
+});
+
+describe("a scene added beside a set the cloud does not know", () => {
+  const a = { id: "a", name: "A" };
+  const quiz = { id: "quiz", name: "Quiz" };
+
+  it("reads the ids a row adds", () => {
+    expect(addedSceneIds({ add: ["quiz", 3, ""] })).toEqual(["quiz"]);
+    expect(addedSceneIds({ add: [] })).toBeNull();
+    expect(addedSceneIds({ scenes: [a] })).toBeNull();
+    expect(addedSceneIds(null)).toBeNull();
+  });
+
+  it("puts only the added scenes, with the row's own fields and none of the hub's", () => {
+    const message = buildScenesKeepMessage({
+      id: "row-1",
+      payload: {
+        add: ["quiz"],
+        checksum: "c1",
+        no_patch: true,
+        part: { checksum: "x", hashes: {} },
+        preview: { scene: quiz, scene_id: "quiz", source: "voice" },
+        scene_hashes: { a: "h", quiz: "h2" },
+        scene_id: "quiz",
+        scenes: [a, quiz],
+        state: { question: 1 },
+      },
+    });
+    expect(message).toEqual({
+      checksum: "c1",
+      id: "row-1",
+      keep: true,
+      put: [quiz],
+      scene_id: "quiz",
+      state: { question: 1 },
+      type: "scenes_patch",
+    });
+  });
+
+  it("is no message for a row that adds nothing it carries", () => {
+    expect(buildScenesKeepMessage({ id: "r", payload: { checksum: "c", scenes: [a] } })).toBeNull();
+    expect(buildScenesKeepMessage({ id: "r", payload: { add: ["gone"], checksum: "c", scenes: [a] } })).toBeNull();
+    expect(buildScenesKeepMessage({ id: "r", payload: { add: ["a"], scenes: [a] } })).toBeNull();
+  });
+
+  it("never carries `add` into a patch or a part", () => {
+    const command = { id: "r", payload: { add: ["b"], checksum: "c2", scenes: [a, { id: "b" }] } };
+    const patch = buildScenesPatchMessage(command, { checksum: "c1", hashes: sceneHashes([a]) ?? {}, slots: 256 });
+    expect(patch?.add).toBeUndefined();
+    const part = nextScenesPart(command, null, { partId: "p" });
+    expect(part.ok && part.message.add).toBeFalsy();
   });
 });

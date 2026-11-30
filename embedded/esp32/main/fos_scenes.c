@@ -1954,8 +1954,21 @@ static esp_err_t store_set_as_changes_locked(const char *json, size_t len, fos_s
 /* What the last set stored as changes wrote, for its log line. */
 static char s_set_summary[64];
 
+static esp_err_t set_json_from(const char *json, size_t len, fos_scenes_source_t source, bool urgent);
+static volatile bool s_store_urgent;
+
 esp_err_t fos_scenes_set_json_from(const char *json, size_t len,
                                    fos_scenes_source_t source)
+{
+    return set_json_from(json, len, source, false);
+}
+
+esp_err_t fos_scenes_set_json_urgent(const char *json, size_t len, fos_scenes_source_t source)
+{
+    return set_json_from(json, len, source, true);
+}
+
+static esp_err_t set_json_from(const char *json, size_t len, fos_scenes_source_t source, bool urgent)
 {
     const char *origin = scene_source_str((int)source);
     s_last_error[0] = '\0';
@@ -1983,8 +1996,13 @@ esp_err_t fos_scenes_set_json_from(const char *json, size_t len,
     s_store_changing = true; /* before the lock: the render task looks first */
     store_lock();
     /* On a per-scene store, as changes to it, one scene at a time: nothing
-     * to split after, and the apply reads the new index. */
+     * to split after, and the apply reads the new index. A set that names a
+     * scene to show goes as fast as flash goes (s_store_urgent): paced, it
+     * waited out every tap's input hold, and a voice chat's preview stayed
+     * off the Sticky for as long as somebody kept tapping to find it. */
+    s_store_urgent = urgent;
     err = store_set_as_changes_locked(json, len, source);
+    s_store_urgent = false;
     if (err == ESP_OK) {
         s_last_error[0] = '\0';
         if (split_no_room_len() != 0) set_split_no_room_len(0);
@@ -2272,7 +2290,9 @@ esp_err_t fos_scenes_delete(const char *scene_id, fos_scenes_source_t source)
 esp_err_t fos_scenes_apply_patch(const cJSON *put, const cJSON *order,
                                  fos_scenes_source_t source, const char *etag, bool urgent)
 {
-    if (!cJSON_IsArray(order)) return ESP_ERR_INVALID_ARG;
+    /* No order: the puts are added (or replace the scenes of their ids) and
+     * every other scene stays, new ones last (fos_scene_store_apply). */
+    if (order != NULL && !cJSON_IsArray(order)) return ESP_ERR_INVALID_ARG;
     /* The message's own tree: each scene is printed for its file by the
      * store, one at a time, next to the message it arrived in. */
     fos_scene_store_change_t change = {.put_items = cJSON_IsArray(put) ? put : NULL, .order = order};
@@ -2373,6 +2393,16 @@ void fos_scenes_add_storage_json(cJSON *report)
     cJSON_AddNumberToObject(report, "scenesBytes", (double)scenes_bytes);
     cJSON_AddNumberToObject(report, "sceneCount", count);
     if (sizes != NULL) cJSON_AddItemToObject(report, "sceneBytes", sizes);
+}
+
+int fos_scenes_held_count(void)
+{
+    if (!s_mounted) return 0;
+    store_lock();
+    scene_sizes_refresh_locked();
+    int count = s_scene_sizes_count > 0 ? s_scene_sizes_count : s_loaded;
+    store_unlock();
+    return count;
 }
 
 cJSON *fos_scenes_read_index(void)

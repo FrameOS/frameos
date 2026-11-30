@@ -131,7 +131,7 @@ def test_a_pushed_payload_is_split_on_the_store_task():
     render task."""
     text = re.sub(r"/\*.*?\*/", "", (MAIN_DIR / "fos_scenes.c").read_text(), flags=re.S)
     fns = _functions(text)
-    push = fns["fos_scenes_set_json_from"]
+    push = fns["set_json_from"]  # fos_scenes_set_json_from and _urgent
     # A per-scene store takes the set as changes first (the next test); the
     # whole-file write and the split are for a frame without one.
     whole = push[push.index("write_file_replace(SCENES_PATH"):]
@@ -203,7 +203,7 @@ def test_a_whole_set_goes_into_a_per_scene_store_as_changes():
     assert helper.index("if (combined_stored() || count <= 0) return ESP_ERR_NOT_FOUND;") < helper.index(
         "fos_scene_store_apply_set(")
     assert "forget_dropped_scene" in helper
-    push = fns["fos_scenes_set_json_from"]
+    push = fns["set_json_from"]  # fos_scenes_set_json_from and _urgent
     changes = push[push.index("store_set_as_changes_locked(json, len, source)"):push.index("write_file_replace(SCENES_PATH")]
     order = [changes.index(s) for s in (
         "if (err == ESP_OK)", "save_etag(\"local\")", "s_payload_stored_since_boot = true", "s_pending = true",

@@ -59,7 +59,8 @@ def test_the_runtime_takes_no_scene_the_store_would_refuse():
     # Nothing else hands the runtime a set.
     assert scenes.count("frameos_nim_load_scenes(") == 1
     # And a payload is refused before it is stored for a later apply.
-    start = scenes.index("esp_err_t fos_scenes_set_json_from(")
+    # The body behind fos_scenes_set_json_from and _urgent (after its prototype).
+    start = scenes.index("static esp_err_t set_json_from(const char *json, size_t len, fos_scenes_source_t source, bool urgent)\n{")
     body = scenes[start:scenes.index("\n}\n", start)]
     assert body.index("fos_json_depth_ok(json, len, FOS_JSON_MAX_DEPTH + 2)") < body.index("mount_state()")
 

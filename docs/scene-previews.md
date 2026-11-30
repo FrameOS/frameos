@@ -40,6 +40,18 @@ still holds (on the cloud, whose frame row then holds another set than the
 assigned one, the re-push of the assigned list carries the preview along and
 is a patch of no scenes).
 
+**A preview never takes a scene away, even from a list the plane does not
+know.** On the cloud that list is the assigned one, and an ESP32 that came
+from a backend, or installed scenes from its own store, holds scenes nobody
+assigned: the voice chat's quiz, pushed as "the assigned list (none) plus the
+quiz", replaced the reTerminal Sticky's fifty scenes (2026-11-30). So a
+preview push names the scenes it adds (`add`), and when the hub does not know
+the set the frame holds it sends those alone as a `scenes_patch` with `keep`
+(docs/cloud-frames.md), beside whatever is there. A list that cannot be put
+together (a pulled or private assigned scene) sends no preview at all, never
+the preview alone. The frame also hands such scenes over (`scenes_get`), so
+the owner can import them and the cloud's list is the frame's again.
+
 ## A preview rides along
 
 A preview outlives the pushes that follow it. A scene push without a preview
