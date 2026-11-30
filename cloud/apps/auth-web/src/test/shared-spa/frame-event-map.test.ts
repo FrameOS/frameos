@@ -199,6 +199,25 @@ describe("bindings and rules", () => {
     expect(frameSupportsSceneSettings(null, false)).toBe(true);
   });
 
+  it("binds a swipe down from the top to the frame's settings: the frame page, its first row the scene's", () => {
+    // docs/buttons.md: the standard's swipe down on every touch preset.
+    const top = { edge: "top" };
+    const rule: EventMapRule = { event: "edgeSwipe", match: top, emit: "sceneSettings", as: { page: "frame" } };
+    expect(bindingRule({ gesture: top, action: { kind: "frameSettings" } })).toEqual(rule);
+    expect(bindingOfRule(rule)).toEqual({ gesture: top, action: { kind: "frameSettings" } });
+    expect(frameActionTitle({ kind: "frameSettings" })).toBe("Frame settings");
+    expect(parseFrameActionValue(frameActionValue({ kind: "frameSettings" }))).toEqual({ kind: "frameSettings" });
+    // Any other page is the owner's own rule, kept as it is.
+    expect(bindingOfRule({ ...rule, as: { page: "safe" } })).toBeNull();
+    expect(bindingOfRule({ ...rule, as: { page: "frame", swap: true } })).toBeNull();
+    const old = { voiceChat: false, displayPower: false, sceneSettings: false };
+    expect(frameActionKindsFor(top, old)).not.toContain("frameSettings");
+    expect(frameActionKindsFor(top, { ...old, sceneSettings: true })).toContain("frameSettings");
+    expect(frameActionUnavailableReason({ gesture: top, action: { kind: "frameSettings" } }, old)).toBe(
+      `needs FrameOS ${sceneSettingsMinVersion}`,
+    );
+  });
+
   it("binds the swipes in from the sides to back and forward, on a FrameOS that has them", () => {
     // docs/events.md: the scene's own back and forward, never a scene switch;
     // every touch preset ships them on the left and the right edge.

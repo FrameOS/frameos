@@ -628,15 +628,16 @@ proc builtInScene(loop: EventLoop, envelope: EventEnvelope, sceneId: string): bo
     let worn = current.state{"layout"}
     if not worn.isNil:
       state.put("layout", copy(worn))
-    if sceneId == SceneSettingsId and page == "scene":
-      # From the list's gear, the settings of the scene it was opened from:
-      # read when the list opened, as the scene may be gone since.
+    if sceneId == SceneSettingsId:
+      # The settings of the scene the list was opened from (its gear's page,
+      # and the frame page's "Current scene" row): read when the list opened,
+      # as the scene may be gone since.
       for key in ["fields", "values"]:
         let kept = current.state{key}
         if not kept.isNil:
           state.put(key, copy(kept))
-    elif sceneId == SceneSettingsId:
-      state.put("opened", newJString("frame"))
+      if page == "frame":
+        state.put("opened", newJString("frame"))
     payload.put("state", state)
   elif not current.isBuiltIn or safe:
     let state = newJObject()
@@ -696,17 +697,21 @@ proc settingsWindows(loop: EventLoop, envelope: EventEnvelope): bool =
   ## opened over the scene in front or over the scene the settings in front
   ## are for. While a scene's settings or the frame page are in front, the
   ## command goes back from them, as `builtInScene` does, but for the frame
-  ## page asked for over a scene's settings; over the scene list it opens the
-  ## settings of the scene the list was opened from, each in its window.
+  ## page asked for over a scene's settings, and the scene's settings
+  ## (`{page: "scene"}`, its "Current scene" row) over the frame page; over the
+  ## scene list it opens the settings of the scene the list was opened from,
+  ## each in its window.
   let
     current = loop.host.sceneFor(none(SceneId))
-    framePage = envelope.payload{"page"}.getStr() == "frame"
+    page = envelope.payload{"page"}.getStr()
+    framePage = page == "frame"
     payload = newJObject()
   # A scene's settings window asked for again, or the frame page: back. The
   # scene list instead opens the settings asked for over the scene it was
   # opened from (a swipe down over it), as the frame page opens over either.
   if current.isBuiltIn and isSceneSettings(current.id.string) and
-      not (framePage and current.id.string != SceneSettingsId):
+      not (framePage and current.id.string != SceneSettingsId) and
+      not (page == "scene" and current.id.string == SceneSettingsId):
     sceneWentBackTo = loop.backFrom(current)
     current.state.put("goneBack", newJBool(true))
     payload.put("sceneId", newJString(sceneWentBackTo))

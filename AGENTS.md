@@ -198,7 +198,7 @@
   a map runs its device's:
   every HyperPixel's left/right edge swipe is `back`/`forward` (the scene's
   own, never a scene switch), up from the bottom
-  the scene switcher and down from the top the settings (as the SenseCAP
+  the scene switcher and down from the top the frame page (as the SenseCAP
   preset does), every Inky Impression's A to D the standard's
   (`frameos/device_event_map.nim` and the SPA's `deviceEventMap`, pinned
   together by `device-event-map.test.ts`). `setCurrentScene {direction}` is resolved by the
@@ -313,8 +313,10 @@
   Save is `setCurrentScene {sceneId: from, state}`, which every host already
   applies to public fields; the same command again, or `sceneSwitcher`,
   goes back unsaved.
-- Bound to a swipe down from the top in every touch preset, a Home key held,
-  and the scene list's gear (docs/buttons.md; the generated maps). Both
+- Bound to a Home key held and the scene list's gear (docs/buttons.md; the
+  generated maps). A swipe down from the top in every touch preset opens the
+  frame page (`sceneSettings {page: "frame"}`), whose first row, Current
+  scene, is the scene's form (Back from there is the list). Both
   built-in scenes go through `isBuiltInScene`; a third goes the same way.
 - A gear left of Save opens the **frame page** (doc section "The frame page"):
   a list, Render again / Restart FrameOS / Reboot over a row per section, each

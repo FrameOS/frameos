@@ -24,7 +24,7 @@ public struct ButtonBinding: Hashable, Sendable, Identifiable {
 
     public var gesture: Gesture
     /// nextScene, prevScene, back, forward, showScene, sceneSwitcher,
-    /// sceneSettings, render, turnOn, turnOff, toggleScreen, screenLock, voiceChat.
+    /// sceneSettings, frameSettings, render, turnOn, turnOff, toggleScreen, screenLock, voiceChat.
     public var kind: String
     /// For `showScene` alone.
     public var sceneId: String?
@@ -66,13 +66,13 @@ public enum ButtonBindings {
     public static let actionTitles: [String: String] = [
         "nextScene": "Next scene", "prevScene": "Previous scene", "back": "Back", "forward": "Forward",
         "showScene": "Show scene", "sceneSwitcher": "Scene switcher", "sceneSettings": "Scene settings",
-        "render": "Refresh", "turnOn": "Display on", "turnOff": "Display off", "toggleScreen": "Display on/off",
-        "screenLock": "Screen lock", "voiceChat": "Voice chat",
+        "frameSettings": "Frame settings", "render": "Refresh", "turnOn": "Display on", "turnOff": "Display off",
+        "toggleScreen": "Display on/off", "screenLock": "Screen lock", "voiceChat": "Voice chat",
     ]
 
     /// The scene-less actions offered (voice chat only where there is a microphone).
     public static let actionKinds = ["nextScene", "prevScene", "back", "forward", "sceneSwitcher", "sceneSettings",
-                                     "render", "turnOn", "turnOff", "toggleScreen", "screenLock"]
+                                     "frameSettings", "render", "turnOn", "turnOff", "toggleScreen", "screenLock"]
 
     static let sceneLessEmits: Set<String> = ["back", "forward", "sceneSwitcher", "sceneSettings", "render", "turnOn",
                                               "turnOff", "toggleScreen", "voiceChat"]
@@ -213,6 +213,10 @@ public enum ButtonBindings {
             } else {
                 rule["as"] = [:]
             }
+        case "frameSettings":
+            // The frame page, its first row the current scene's settings.
+            rule["emit"] = "sceneSettings"
+            rule["as"] = ["page": "frame"]
         default:
             rule["emit"] = .string(binding.kind)
             rule["as"] = [:]
@@ -261,6 +265,9 @@ public enum ButtonBindings {
                 return ButtonBinding(gesture: gesture, kind: "showScene", sceneId: sceneId)
             }
             return nil
+        }
+        if emit == "sceneSettings", asValues.count == 1, asValues["page"]?.stringValueIfString == "frame" {
+            return ButtonBinding(gesture: gesture, kind: "frameSettings")
         }
         if sceneLessEmits.contains(emit) && asValues.isEmpty {
             return ButtonBinding(gesture: gesture, kind: emit)

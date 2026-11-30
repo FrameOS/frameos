@@ -26,7 +26,7 @@ The standard, in short (docs/buttons.md has the why):
   board's only way to talk, else Home.
 - A touch screen's edges: in from the left `back`, from the right
   `forward`, up from the bottom the scene list, down from the top the
-  scene's settings.
+  frame's settings (the frame page; its first row is the scene's).
 - No double or triple press, anywhere: two presses are two presses.
 - Two keys a board marks `lock` (the reTerminal Sticky's UP and DOWN) held
   together lock the screen and unlock it, and such a board makes no Back of
@@ -44,12 +44,13 @@ NEXT_ROLES = ("next", "right", "down")
 
 # A touch screen's swipes in from an edge (docs/scene-switcher.md,
 # docs/scene-settings.md): the scene's own back and forward, never another
-# scene, the scene list and the scene's settings.
+# scene, the scene list, and the frame's settings (the frame page, whose
+# first row is the current scene's settings).
 TOUCH_EDGE_SWIPES: list[dict[str, Any]] = [
     {"event": "edgeSwipe", "match": {"edge": "right"}, "emit": "forward", "as": {}},
     {"event": "edgeSwipe", "match": {"edge": "left"}, "emit": "back", "as": {}},
     {"event": "edgeSwipe", "match": {"edge": "bottom"}, "emit": "sceneSwitcher", "as": {}},
-    {"event": "edgeSwipe", "match": {"edge": "top"}, "emit": "sceneSettings", "as": {}},
+    {"event": "edgeSwipe", "match": {"edge": "top"}, "emit": "sceneSettings", "as": {"page": "frame"}},
 ]
 
 

@@ -30,8 +30,9 @@ configured with: they are read as `primary`.
    costs nothing else, and no press waits for it.
 2. **No microphone:** the Action key held is Home.
 3. **A touch screen:** a swipe in from the left edge is `back`, from the right
-   `forward`, up from the bottom Home, down from the top the scene's
-   settings. A touch board's keys do what touch cannot: the screen and the
+   `forward`, up from the bottom Home, down from the top the frame's
+   settings (the frame page, `sceneSettings {page: "frame"}`; its first row
+   is the scene's settings). A touch board's keys do what touch cannot: the screen and the
    voice chat.
 4. **One key, no glass** (a TRMNL, a C3): pressed, the scene's; held, Home. In
    Home that key walks the tiles, and the hold opens the one it is on.

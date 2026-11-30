@@ -1816,6 +1816,64 @@ block the_frame_page_lists_its_sections:
   layoutListing = nil
   echo "the frame page's sections ok"
 
+block the_frame_page_opens_the_current_scene:
+  # docs/scene-settings.md "The frame page": its list's first row is the
+  # scene it was opened over (a swipe down opens the list), which opens that
+  # scene's form; Back there goes to the list again, and from the list to the
+  # scene. On a desktop the row brings the scene's settings window forward.
+  frameSettingsRead = proc (): JsonNode {.nimcall, gcsafe, raises: [].} = %*{"version": "2026.11.30"}
+  const CurrentScene = 20000 + 15
+  let fields = %*[{"name": "city", "label": "City", "type": "string", "placeholder": "Where?", "secret": false}]
+  let scene = settings.exportedScene.init(SceneSettingsId.SceneId, frameConfig, logger, %*{})
+  scene.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather", "opened": "frame",
+    "fields": fields, "values": {"city": "Tallinn"}}})
+  var image = scene.draw()
+  if previews.len > 0: image.writeFile(previews / "settings-frame-current-scene.png")
+  var words = texts(SceneSettingsScene(scene).tree(480, 480, false, "", info = frameSettingsRead()))
+  # Under the buttons, over the sections.
+  doAssert words.find("Current scene\nWeather\n") > words.find("Reboot\n") and
+    words.find("Reboot\n") >= 0, words
+  sent.setLen(0)
+  scene.tap(regionWith(CurrentScene))
+  doAssert scene.state["page"].getStr() == "scene", $scene.state
+  image = scene.draw()
+  if previews.len > 0: image.writeFile(previews / "settings-frame-current-scene-form.png")
+  words = texts(SceneSettingsScene(scene).tree(480, 480, false, "Weather", info = frameSettingsRead()))
+  doAssert "City" in words and words.startsWith("Back\n"), words
+  # Back: to the list it came from, not out.
+  scene.tap(regionWith(0))
+  doAssert scene.state["page"].getStr() == "frame" and scene.state["section"].getInt() == -1, $scene.state
+  doAssert evSceneSettings notin sent.mapIt(it[0]), $sent
+  # The frame's back on the form, then Back on the list: out to the scene.
+  discard scene.draw()
+  scene.tap(regionWith(CurrentScene))
+  discard scene.draw()
+  scene.send(evBack, %*{})
+  doAssert scene.state["page"].getStr() == "frame", $scene.state
+  discard scene.draw()
+  sent.setLen(0)
+  scene.tap(regionWith(0))
+  doAssert sent.filterIt(it[0] == evSceneSettings).len == 1, $sent
+  scene.send("close", %*{})
+  # Over no scene (an ESP32's home), no row.
+  scene.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "", "opened": "frame"}})
+  discard scene.draw()
+  doAssert not shown(CurrentScene)
+  scene.send("close", %*{})
+  # On a desktop: the frame page's window asks for the scene's settings window.
+  builtInScenesStay = true
+  scene.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather", "opened": "frame"}})
+  discard scene.draw()
+  sent.setLen(0)
+  scene.tap(regionWith(CurrentScene))
+  let asked = sent.filterIt(it[0] == evSceneSettings)
+  doAssert asked.len == 1 and asked[0][1] == %*{"page": "scene"}, $sent
+  doAssert scene.state["page"].getStr() == "frame"
+  builtInScenesStay = false
+  scene.send("close", %*{})
+  frameSettingsRead = nil
+  echo "the frame page's current scene ok"
+
 block a_layout_theme:
   # A layout's theme (ui/theme.nim, docs/jsx-ui.md "Themes"): the page in its
   # colors, Cancel as boxes inside each other that take its press as a whole.

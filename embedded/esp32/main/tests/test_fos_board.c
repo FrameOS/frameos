@@ -172,7 +172,8 @@ static void test_event_maps(void)
     CHECK(strstr(e1003, "\"edge\":\"right\"},\"emit\":\"forward\"") != NULL, "e1003 right edge is forward");
     CHECK(strstr(e1003, "\"edge\":\"left\"},\"emit\":\"back\"") != NULL, "e1003 left edge is back");
     CHECK(strstr(e1003, "\"edge\":\"bottom\"},\"emit\":\"sceneSwitcher\"") != NULL, "e1003 bottom edge");
-    CHECK(strstr(e1003, "\"edge\":\"top\"},\"emit\":\"sceneSettings\"") != NULL, "e1003 top edge");
+    CHECK(strstr(e1003, "\"edge\":\"top\"},\"emit\":\"sceneSettings\",\"as\":{\"page\":\"frame\"}") != NULL,
+          "e1003 top edge: the frame page");
     CHECK(strstr(e1001, "edgeSwipe") == NULL, "the e1001 has no glass");
     /* The Indicator's one key is its Screen key: pressed the screen, held
      * the scene list (no microphone). */
@@ -191,7 +192,7 @@ static void test_event_maps(void)
     CHECK(strstr(sticky, "\"label\":\"AI\",\"action\":\"longPress\"},\"emit\":\"voiceChat\"") != NULL, "AI held talks");
     CHECK(strstr(sticky, "\"role\":\"next\",\"action\":\"longPress\"") != NULL, "an arrow held walks");
     CHECK(strstr(sticky, "\"label\":\"AI\",\"action\":\"press\"") == NULL, "AI once is the scene's");
-    CHECK(strstr(sticky, "\"edge\":\"top\"},\"emit\":\"sceneSettings\"") != NULL, "sticky top edge");
+    CHECK(strstr(sticky, "\"edge\":\"top\"},\"emit\":\"sceneSettings\",\"as\":{\"page\":\"frame\"}") != NULL, "sticky top edge");
     /* The PhotoPainter: KEY1 is its Action key and talks, BOOT is next. */
     const char *photopainter = event_map("waveshare_esp32_s3_photopainter");
     CHECK(strstr(photopainter, "\"label\":\"KEY1\",\"action\":\"longPress\"},\"emit\":\"voiceChat\"") != NULL,

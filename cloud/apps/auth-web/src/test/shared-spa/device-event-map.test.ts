@@ -18,7 +18,7 @@ function nimMap(name: string): unknown {
 }
 
 describe("deviceEventMap", () => {
-  it("gives every HyperPixel back and forward from the left and the right edge, up from the bottom the scene switcher and down from the top the settings", () => {
+  it("gives every HyperPixel back and forward from the left and the right edge, up from the bottom the scene switcher and down from the top the frame's settings", () => {
     for (const device of [
       "pimoroni.hyperpixel4sq_touch",
       "pimoroni.hyperpixel4_touch",
@@ -28,7 +28,7 @@ describe("deviceEventMap", () => {
         { event: "edgeSwipe", match: { edge: "right" }, emit: "forward", as: {} },
         { event: "edgeSwipe", match: { edge: "left" }, emit: "back", as: {} },
         { event: "edgeSwipe", match: { edge: "bottom" }, emit: "sceneSwitcher", as: {} },
-        { event: "edgeSwipe", match: { edge: "top" }, emit: "sceneSettings", as: {} },
+        { event: "edgeSwipe", match: { edge: "top" }, emit: "sceneSettings", as: { page: "frame" } },
       ]);
     }
   });

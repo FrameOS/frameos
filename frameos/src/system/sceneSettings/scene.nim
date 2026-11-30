@@ -1,7 +1,9 @@
 ## The scene's settings, `system/sceneSettings` (docs/scene-settings.md): the
 ## public fields of the scene it was opened from, as a form to change and
-## save. A swipe down from the top of a touch screen opens it (the frame's
-## event map: `edgeSwipe {edge: top}` emits `sceneSettings`).
+## save. A Home key held opens it (the frame's event map); a swipe down from
+## the top of a touch screen opens the frame page (`edgeSwipe {edge: top}`
+## emits `sceneSettings {page: "frame"}`), whose first row, "Current scene",
+## is this form.
 ##
 ## Built into every runtime, as the scene switcher is, and shown like any
 ## scene. `sceneSettings` (docs/events-contract.json) opens it, and the
@@ -97,6 +99,7 @@ const
   ABrighter = 17 ## and up
   ABtPair = 18 ## a minute of Bluetooth pairing (the host's `btPair`)
   ABtStop = 19 ## its end, early (`btStop`)
+  ACurrentScene = 15 ## the list's first row: the settings of the scene it was opened over
   ABtForget = 100 ## + the device's place in the host's `bluetooth.devices`
   ABtConnect = 200 ## + the device's place in the host's `bluetooth.found`: pair with it (`btConnect`)
   ASection = 30 ## + a section (below): its row on the frame page opens it
@@ -566,6 +569,14 @@ proc frameFields(self: SceneSettingsScene, info: JsonNode, autoScale: string): J
 proc opener(self: SceneSettingsScene): string =
   self.state.str("from")
 
+proc sceneName(self: SceneSettingsScene): string =
+  ## The name of the scene it was opened over, from the host's scene list
+  ## (its id without one).
+  result = self.opener()
+  for entry in listEntries():
+    if entry.id == result and entry.name.len > 0:
+      return entry.name
+
 var wentBack {.threadvar.}: bool
   ## It went back by itself (Save, Cancel, its timeout), not merely lost the
   ## focus to a window beside it: its "close" ends it (docs/scene-layouts.md
@@ -768,6 +779,13 @@ proc press(self: SceneSettingsScene, action: int) =
     self.state.put("address", newJBool(true))
   elif action == AUnlink or action == ACancelUnlink:
     self.state.put("unlinking", newJBool(action == AUnlink))
+  elif action == ACurrentScene:
+    if self.panelWindow():
+      # On a desktop the scene's settings are a window of their own
+      # (event_loop.settingsWindows): it comes forward beside this one.
+      sendEvent(evSceneSettings, %*{"page": "scene"}, eoScene)
+    else:
+      self.showPage(false)
   elif action == ASection + SKeys:
     self.openKeysPage()
   elif action >= ASection and action < ASection + Sections.len:
@@ -817,7 +835,9 @@ proc stepBack(self: SceneSettingsScene, info: JsonNode): bool =
   ## Layout, the service keys to the frame page's list), from asking to unlink
   ## or from connecting a plane (the link ends) to their section, from a
   ## section to the list, from the list to the scene's form, and from the form,
-  ## or the list opened on its own, to the scene, nothing saved (true).
+  ## or the list opened on its own, to the scene, nothing saved (true). The
+  ## form reached from a list opened on its own (its "Current scene" row, a
+  ## swipe down) goes back to that list.
   let frame = self.onFrame() and not info.isNil
   if self.onSubPage(): self.showPage(true, if self.onLayoutPage(): SLayout else: -1)
   elif frame and self.state{"unlinking"}.getBool(): self.state.put("unlinking", newJBool(false))
@@ -826,6 +846,7 @@ proc stepBack(self: SceneSettingsScene, info: JsonNode): bool =
     self.press(ACancelLink)
   elif frame and self.section() >= 0: self.openSection(-1)
   elif frame and not self.openedOnFrame(): self.showPage(false)
+  elif not self.onFrame() and self.openedOnFrame() and not frameInfo().isNil: self.showPage(true)
   else:
     leave()
     return true
@@ -1578,6 +1599,10 @@ proc frameList(self: SceneSettingsScene, look: Look, info, fields: JsonNode, aut
     c.px("gap", look.gap div 3)
     let rows = el("div", move c)
     result.children.add rows
+    if self.opener().len > 0 and not isBuiltInScene(self.opener()):
+      # The scene it was opened over, the list's first row: its settings (the
+      # form, or on a desktop their window), which a swipe down reaches here.
+      rows.children.add look.menuRow("Current scene", self.sceneName(), ACurrentScene)
     for i in 0 ..< Sections.len:
       var
         s = ""
@@ -1755,6 +1780,9 @@ proc tree*(self: SceneSettingsScene, width, height: int, paper: bool, title: str
     # save: after a Save it goes quiet, which is how the page says it took it.
     edits = if frame: self.state{"frameValues"} else: self.form(){"edited"}
     saveLit = not edits.isNil and edits.len > 0
+    # The scene's form reached from the frame page's Current scene row: Back
+    # goes to that list (stepBack), so it says Back.
+    listBehind = not frame and not info.isNil and self.openedOnFrame()
   if round:
     if frame:
       # The frame page as the form is: its title in the top arc, Back and
@@ -1765,7 +1793,8 @@ proc tree*(self: SceneSettingsScene, width, height: int, paper: bool, title: str
         cancel = "Back", saveLit = saveLit, save = fields.elems.len > 0)
     else:
       self.roundTree(look, result, width, height, title, min(keyboardTop, height),
-        gear = not info.isNil and not self.panelWindow(), self.pageList(look, 2, look.gap div 2))
+        gear = not info.isNil and not self.panelWindow(), self.pageList(look, 2, look.gap div 2),
+        cancel = if listBehind: "Back" else: "Cancel")
     return
   c = "shrink-0 flex items-center"
   c.px("h", look.line * 3 div 2)
@@ -1775,7 +1804,7 @@ proc tree*(self: SceneSettingsScene, width, height: int, paper: bool, title: str
   let
     header = el("div", move c)
     subPage = self.onSubPage()
-  header.children.add look.button(if frame or subPage: "Back" else: "Cancel", HCancel, false)
+  header.children.add look.button(if frame or subPage or listBehind: "Back" else: "Cancel", HCancel, false)
   header.children.add el("span", "grow truncate text-center font-bold", SvgNode(text: pageTitle))
   # The scene's code (on the layout's page the layout's), where the frame
   # holds the code editor (not the editor's own: it is open on it already),
@@ -1802,10 +1831,7 @@ proc title(self: SceneSettingsScene): string =
     return "Service keys"
   if self.onLayoutPage():
     return "Layout settings"
-  result = self.opener()
-  for entry in listEntries():
-    if entry.id == result and entry.name.len > 0:
-      return entry.name
+  self.sceneName()
 
 proc drawForm*(self: SceneSettingsScene, image: Image) =
   ## One render: laid out, drawn into `image`, and the form left behind for

@@ -77,8 +77,9 @@ bottom}`) on every touch screen that ships an event map: the HyperPixels
 reTerminal E1003, whose e-paper has a touch glass: that is how a touch
 screen changes the scene. In from the left and the right are `back` and
 `forward`, the scene's own (docs/events.md), which the switcher takes as a
-screenful back and on. Down from the top is the scene's settings
-(`sceneSettings`, [scene-settings.md](scene-settings.md)), the other scene
+screenful back and on. Down from the top is the frame's settings
+(`sceneSettings {page: "frame"}`, [scene-settings.md](scene-settings.md): the
+frame page, its first row the scene's settings), the other scene
 the runtime draws itself. Every board's keys open it too (docs/buttons.md:
 it is Home): a Home key pressed, a Back key held, two keys held together on
 a board without a Back key, an Action key held on a board without a
