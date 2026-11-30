@@ -361,7 +361,10 @@ export interface PresetPicks {
   noRoom: string[]
 }
 
-/** What a preset ticks: the Scene store, then its samples while the board has room for them. */
+/** What a preset ticks: the Scene store, then its samples while the board has
+ * room for them. One scene's place is kept for the layout they may wear
+ * (`pickedSceneCount`), so a preset with a layout is never a set the board
+ * cannot take: the repo's samples are more than a set holds. */
 export function presetPicks(key: ScenePresetKey, samples: FlasherSample[], kind: StandaloneBoardKind): PresetPicks {
   const room = standaloneSceneRoom(kind)
   const store = samples.filter((sample) => sample.store)
@@ -373,7 +376,7 @@ export function presetPicks(key: ScenePresetKey, samples: FlasherSample[], kind:
     if (picked.includes(sample.name)) {
       continue
     }
-    if (bytes + sample.bytes > room.bytes || count + sample.scenes > STANDALONE_MAX_SCENES) {
+    if (bytes + sample.bytes > room.bytes || count + sample.scenes > STANDALONE_MAX_SCENES - 1) {
       noRoom.push(sample.name)
       continue
     }

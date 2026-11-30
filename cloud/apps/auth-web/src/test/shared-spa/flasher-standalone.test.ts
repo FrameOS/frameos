@@ -379,6 +379,30 @@ describe("the scenes to start with", () => {
     expect(pickedScenesProblem(chosen, small, samples)).toBeNull();
   });
 
+  it("keeps a scene's place for the layout when a preset fills a set", () => {
+    const many = [
+      sample("Scene store", { store: true }),
+      ...Array.from({ length: 130 }, (_, index) => sample(`Scene ${index}`, { bytes: 1024 })),
+    ];
+    const { picked, noRoom } = presetPicks("everything", many, paper);
+    expect(picked).toHaveLength(127);
+    expect(noRoom).toEqual(["Scene 126", "Scene 127", "Scene 128", "Scene 129"]);
+    const layout: FlasherLayout = {
+      name: "Top bar layout",
+      title: "Top bar",
+      description: "",
+      id: "layout-top-bar",
+      desktop: false,
+      devices: [],
+      bytes: 2048,
+      file: "top-bar-layout.json",
+      thumb: null,
+    };
+    const chosen = pickedScenes(many, picked, layout);
+    expect(pickedSceneCount(chosen)).toBe(128);
+    expect(pickedScenesProblem(chosen, paper, many)).toBeNull();
+  });
+
   it("refuses a set the board cannot take", () => {
     const tooBig = pickedScenes(samples, ["Big photo", "Clock"]);
     expect(pickedScenesProblem(tooBig, small, samples)).toMatch(/room for about 717 KB.*Untick some/);

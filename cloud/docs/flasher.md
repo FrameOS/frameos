@@ -192,7 +192,9 @@ taste: a clock and the weather, plus the frame's tools on a touch board),
 e-paper" (none of those: a suggestion, never a limit), "Everything" (every
 sample, on any panel) and "Only the Scene store". A preset
 follows the board picked after it; a tick by hand ends that. A preset fills
-the board while it has room and says how many did not fit; a set picked by
+the board while it has room, one scene's place kept for the layout the scenes
+may wear, and says how many did not fit (the repo's samples are more than one
+set holds, so "Everything" leaves the last of the list out); a set picked by
 hand that the board cannot take is refused before the flash: more than 128
 scenes, or more than 70% of the layout's `/state` (1 MB on 8 MB of flash, 8
 MB on 16, 24 MB on 32; a board the flasher has no preset for counts as 8 MB).

@@ -15,6 +15,12 @@ import {
   flasherSampleThumb,
   type FlasherSampleSource,
 } from "../../../../../../cloud-frontend/src/flasher/sampleCatalog";
+import {
+  pickedSceneCount,
+  pickedScenes,
+  pickedScenesProblem,
+  presetPicks,
+} from "../../../../../../cloud-frontend/src/flasher/standalone";
 
 const repoRoot = fileURLToPath(new URL("../../../../../../", import.meta.url));
 
@@ -160,8 +166,14 @@ describe("the flasher's index", () => {
     expect(leftOut.get("Video player")).toBe("video");
     expect(leftOut.get("Chromium Screenshot")).toBe("pi");
     expect(leftOut.get("OpenAI image")).toBe("key");
-    // A set holds 128 scenes: "Everything" has to fit in it, with a layout.
-    expect(index.samples.reduce((sum, sample) => sum + sample.scenes, 0) + 1).toBeLessThanOrEqual(128);
+    // A set holds 128 scenes, and the samples are more than that: "Everything"
+    // fills a set, a layout's place kept, and says how many did not fit.
+    const board = { touch: true, fast: true, flashSize: "32MB" };
+    const { picked, noRoom } = presetPicks("everything", index.samples, board);
+    const everything = pickedScenes(index.samples, picked, index.layouts[0] ?? null);
+    expect(pickedSceneCount(everything)).toBeLessThanOrEqual(128);
+    expect(pickedScenesProblem(everything, board, index.samples)).toBeNull();
+    expect(picked.length + noRoom.length).toBe(index.samples.length);
   });
 
   it("offers the repo's layouts beside the samples, the reTerminals' first", () => {
