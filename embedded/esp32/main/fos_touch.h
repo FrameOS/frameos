@@ -183,11 +183,14 @@ fos_touch_edge_t fos_touch_edge_at(int x, int y, int width, int height);
  * (input_state.nim edgeAt): the rim, within FOS_GESTURE_EDGE_PX of the circle
  * inside the square, named for the quarter it is in. Pure. */
 fos_touch_edge_t fos_touch_edge_at_round(int x, int y, int width, int height);
-/* A press that began at that edge and is now (dx, dy) from where it began:
- * 1 an edge swipe (FOS_GESTURE_SWIPE_MIN_PX inward, more inward than along),
- * -1 no longer one (it went along the edge: a drag the scene gets), 0 not
- * yet one or the other. Pure. */
-int fos_touch_edge_step(fos_touch_edge_t edge, int dx, int dy);
+/* A press that began at that edge of a `width` x `height` screen (the
+ * scene's) `elapsed_ms` ago and is now (dx, dy) from where it began: 1 an
+ * edge swipe (FOS_GESTURE_EDGE_SWIPE_PERCENT of the screen across that edge
+ * inward, at least FOS_GESTURE_SWIPE_MIN_PX, more inward than along, within
+ * FOS_GESTURE_EDGE_SWIPE_MS), -1 no longer one (it went along the edge, or
+ * took too long: a drag the scene gets), 0 not yet one or the other. The
+ * dispatcher's rule (input_state.nim pointerMoved, edgeSwipePx). Pure. */
+int fos_touch_edge_step(fos_touch_edge_t edge, int dx, int dy, int width, int height, int elapsed_ms);
 
 #ifdef ESP_PLATFORM
 #include "esp_err.h"

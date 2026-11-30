@@ -499,7 +499,7 @@
       "name": "edgeSwipe",
       "class": "input",
       "device": "pointer",
-      "description": "A finger or a pen that went down within `gestures.edgePx` of an edge of the screen and moved at least `gestures.swipeMinPx` away from it, as on a phone: `edge` is where it started, `direction` the way it went. The frame takes that touch: the scene hears no pointerDown, pointerMove or pointerUp of it, so a slider under it stays as it was. A touch there that lifts, holds or moves along the edge instead is the scene's after all, with its pointerDown a little late. Not a mouse.",
+      "description": "A finger or a pen that went down within `gestures.edgePx` of an edge of the screen and moved quickly away from it, as on a phone: at least `gestures.edgeSwipePercent` of the screen across that edge (and `gestures.swipeMinPx`) within `gestures.edgeSwipeMs` of going down. `edge` is where it started, `direction` the way it went. The frame takes that touch: the scene hears no pointerDown, pointerMove or pointerUp of it, so a slider under it stays as it was. A touch there that lifts, holds, moves along the edge or moves away too slowly (a stroke drawn near the edge) is the scene's after all, with its pointerDown a little late. Not a mouse.",
       "listen": true,
       "dispatch": false,
       "payload": [
@@ -934,6 +934,9 @@
     "directions": ["left", "right", "up", "down"],
     "$edgeComment": "edgeSwipe: a touch or pen press this close to an edge, in scene pixels, is held back from the scene until it is a swipe away from that edge (then the frame's) or not (then the scene's, delivered as it happened).",
     "edgePx": 24,
+    "$edgeSwipeComment": "What makes a held edge press a swipe: it goes at least edgeSwipePercent of the screen's size across that edge (the height for the top and bottom, the width for the sides; never less than swipeMinPx) away from the edge, more away than along it, within edgeSwipeMs of going down. Slower or shorter it is the scene's, so a stroke drawn slowly near the top of a drawing scene stays a stroke (the reTerminal E1003, 2026-11-30). Timed by the glass's own stamps (`atMs`) where a driver gives them.",
+    "edgeSwipePercent": 20,
+    "edgeSwipeMs": 300,
     "$safeModeComment": "The way out of a layout that cannot be used: this many edgeSwipes from the top edge, each within safeModeGapMs of the last and with no edgeSwipe from another edge between them, open the frame's settings page with no layout around it (docs/scene-layouts.md \"Safe mode\"), whatever the frame's event map says those swipes do. Nothing is changed unless that page is saved.",
     "safeModePulls": 10,
     "safeModeGapMs": 5000,

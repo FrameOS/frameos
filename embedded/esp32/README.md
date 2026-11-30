@@ -1540,8 +1540,9 @@ never waits for the render task to finish a render or a panel update. What
 is taken is the press map of the picture showing, which the runtime leaves
 after every render (`docs/server-rendering.md` "The click").
 An edge swipe (the dispatcher's `edgeSwipe`: down within the contract's
-`gestures.edgePx` of an edge, then `swipeMinPx` inward and more inward than
-along) plays four clicks instead, stepping up, or down for a swipe down from
+`gestures.edgePx` of an edge, then a fifth of the screen inward
+(`edgeSwipePercent`, at least `swipeMinPx`), more inward than along, within
+`edgeSwipeMs`) plays four clicks instead, stepping up, or down for a swipe down from
 the top, the moment the finger has gone far enough, and its lift is silent.
 The touch task mirrors the rule (`fos_touch_edge_at` / `fos_touch_edge_step`,
 the distances generated into `fos_events_gen.h`); a press on the frame's

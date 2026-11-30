@@ -40,6 +40,8 @@
  * buzzer, so the swipe's chirp sounds when the swipe is one, not a render later. */
 #define FOS_GESTURE_EDGE_PX 24
 #define FOS_GESTURE_SWIPE_MIN_PX 48
+#define FOS_GESTURE_EDGE_SWIPE_PERCENT 20
+#define FOS_GESTURE_EDGE_SWIPE_MS 300
 #define FOS_GESTURE_TAP_SLOP_PX 16
 /* How the accelerometer's readings become tilt, flick, shake and orientation
  * (`motion`: fos_motion.c), in thousandths of g and milliseconds. */

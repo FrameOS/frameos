@@ -197,11 +197,13 @@ def load():
             if "since" in schedule and not VERSION_RE.fullmatch(schedule["since"]):
                 fail(f"{where}: schedule.since must be a FrameOS version")
 
-    for section, keys in (("gestures", ("tapSlopPx", "tapMs", "doubleTapMs", "longPressMs", "swipeMinPx", "edgePx", "safeModePulls", "safeModeGapMs")),
+    for section, keys in (("gestures", ("tapSlopPx", "tapMs", "doubleTapMs", "longPressMs", "swipeMinPx", "edgePx", "edgeSwipePercent", "edgeSwipeMs", "safeModePulls", "safeModeGapMs")),
                           ("buttons", ("doublePressMs", "longPressMs"))):
         for key in keys:
             if not isinstance(doc[section].get(key), int) or doc[section][key] <= 0:
                 fail(f"{section}.{key}: a positive integer")
+    if doc["gestures"]["edgeSwipePercent"] >= 100:
+        fail("gestures.edgeSwipePercent: a share of the screen, under 100")
     for key, event in (("switcher", "sceneSwitcher"), ("settings", "sceneSettings")):
         if not re.fullmatch(r"system/[a-zA-Z]+", doc["scenes"].get(key, "")):
             fail(f"scenes.{key}: the built-in scene `{event}` shows, `system/<name>`")
@@ -419,6 +421,8 @@ def gen_nim(doc):
         f"  GestureLongPressMs* = {int(doc['gestures']['longPressMs'])}",
         f"  GestureSwipeMinPx* = {int(doc['gestures']['swipeMinPx'])}",
         f"  GestureEdgePx* = {int(doc['gestures']['edgePx'])}",
+        f"  GestureEdgeSwipePercent* = {int(doc['gestures']['edgeSwipePercent'])}",
+        f"  GestureEdgeSwipeMs* = {int(doc['gestures']['edgeSwipeMs'])}",
         "  ## The way out of a layout that cannot be used (docs/scene-layouts.md \"Safe mode\").",
         f"  GestureSafeModePulls* = {int(doc['gestures']['safeModePulls'])}",
         f"  GestureSafeModeGapMs* = {int(doc['gestures']['safeModeGapMs'])}",
@@ -726,6 +730,8 @@ def gen_c(doc):
         " * buzzer, so the swipe's chirp sounds when the swipe is one, not a render later. */",
         f"#define FOS_GESTURE_EDGE_PX {int(doc['gestures']['edgePx'])}",
         f"#define FOS_GESTURE_SWIPE_MIN_PX {int(doc['gestures']['swipeMinPx'])}",
+        f"#define FOS_GESTURE_EDGE_SWIPE_PERCENT {int(doc['gestures']['edgeSwipePercent'])}",
+        f"#define FOS_GESTURE_EDGE_SWIPE_MS {int(doc['gestures']['edgeSwipeMs'])}",
         f"#define FOS_GESTURE_TAP_SLOP_PX {int(doc['gestures']['tapSlopPx'])}",
         "/* How the accelerometer's readings become tilt, flick, shake and orientation",
         " * (`motion`: fos_motion.c), in thousandths of g and milliseconds. */",

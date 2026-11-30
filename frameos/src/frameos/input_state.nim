@@ -91,8 +91,10 @@ type PointerRecord = object
   # (`edge`, "" for none) is held back (`edgeHeld`, its pointerDown) until it
   # is an `edgeSwipe` — then the frame's (`edgeTaken`), and the scene hears
   # nothing of it — or not: then the held press goes out, late, and the rest
-  # as it comes.
+  # as it comes. `downStamped`: its down carried the glass's own time
+  # (`atMs`), so a move is timed against it only when it carries one too.
   edge: string
+  downStamped: bool
   edgeHeld: seq[InputDelivery]
   edgeTaken: bool
   onKeys: bool ## went down on the keyboard on the screen (`keyboardAt`)
@@ -604,6 +606,14 @@ proc edgeTravel(rec: PointerRecord): tuple[inward, along: int] =
   of "top": (rec.y - rec.downY, rec.x - rec.downX)
   else: (rec.downY - rec.y, rec.x - rec.downX)
 
+proc edgeSwipePx*(edge: string, width, height: int): int =
+  ## How far from its edge a held press must go to be the frame's swipe:
+  ## `GestureEdgeSwipePercent` of the screen across that edge, never less
+  ## than `GestureSwipeMinPx` (docs/events.md "Edge swipes"; the ESP32's chirp
+  ## mirrors it, fos_touch_edge_step).
+  let across = if edge == "left" or edge == "right": width else: height
+  max(GestureSwipeMinPx, across * GestureEdgeSwipePercent div 100)
+
 proc releaseEdge(rec: ptr PointerRecord, output: var seq[InputDelivery]) =
   ## The held edge press is the scene's after all: its pointerDown now.
   for held in rec.edgeHeld:
@@ -627,16 +637,25 @@ proc thinPoints*[T](points: var seq[T]) =
 
 proc pointerMoved(state: var InputState, id: int, pointerType: string, x, y: int,
                   origin: EventOrigin, now: MonoTime, output: var seq[InputDelivery],
-                  passed: seq[int] = @[]) =
+                  passed: seq[int] = @[], stamped = false) =
   ## `passed`: where the pointer was between its last move delivered and this
   ## one (scene pixels, oldest first), from moves a queue coalesced into it.
+  ## `now`: when the move was seen; `stamped` when that is the glass's own
+  ## time (`atMs`) rather than its delivery.
   let rec = state.pointer(id, pointerType, origin)
   state.place(rec, x, y)
   if rec.down and rec.edgeTaken:
     return
   if rec.down and rec.edge.len > 0:
+    # Too slow to be the frame's swipe: a stroke drawn near the edge, the
+    # scene's from here. A move with no stamp after a down with one (an older
+    # ESP32's moves, relayed to a plane long after) cannot say how long it
+    # took, and is not held to it.
+    if (stamped or not rec.downStamped) and msSince(now, rec.downAt) > GestureEdgeSwipeMs:
+      releaseEdge(rec, output)
+  if rec.down and rec.edge.len > 0:
     let (inward, along) = edgeTravel(rec[])
-    if inward >= GestureSwipeMinPx and inward > abs(along):
+    if inward >= edgeSwipePx(rec.edge, state.width, state.height) and inward > abs(along):
       # Away from the edge: the frame's swipe, and none of it the scene's.
       rec.edgeTaken = true
       rec.edgeHeld.setLen(0)
@@ -725,7 +744,8 @@ proc addModifiers(state: InputState, payload: JsonNode) =
   if state.meta: payload["meta"] = %true
 
 proc pointerDown(state: var InputState, id: int, pointerType: string, button: int,
-                 origin: EventOrigin, now: MonoTime, output: var seq[InputDelivery]) =
+                 origin: EventOrigin, now: MonoTime, output: var seq[InputDelivery],
+                 stamped = false) =
   let rec = state.pointer(id, pointerType, origin)
   if button >= 0 and button < 31:
     rec.buttons = rec.buttons or (1 shl button)
@@ -739,6 +759,7 @@ proc pointerDown(state: var InputState, id: int, pointerType: string, button: in
     rec.longPressed = false
     rec.edgeTaken = false
     rec.edgeHeld.setLen(0)
+    rec.downStamped = stamped
     # The keyboard on the screen reaches the screen's edges: a finger on its
     # outer keys is typing, not swiping, and the key lights up as it goes down.
     rec.onKeys = state.onKeyboard(rec.x, rec.y)
@@ -1075,7 +1096,11 @@ proc applyNamedPointerOrKey(state: var InputState, name: string, payload: JsonNo
             let (px, py) = state.wireToScene(points[2 * i].getInt(), points[2 * i + 1].getInt())
             passed.add px
             passed.add py
-      state.pointerMoved(id, pointerType, x, y, origin, now, output, passed)
+      # Timed by the glass's stamp where the move has one, as a down is: an
+      # ESP32 delivers its touch queue between renders, and a quick swipe
+      # read at delivery would be a slow one (an edge swipe has a time limit).
+      state.pointerMoved(id, pointerType, x, y, origin, seenAt(payload, now), output, passed,
+        stamped = payload.isInt("atMs"))
     else:
       let rec = state.pointer(id, pointerType, origin)
       state.pointerMoved(id, pointerType, rec.x, rec.y, origin, now, output)
@@ -1084,7 +1109,8 @@ proc applyNamedPointerOrKey(state: var InputState, name: string, payload: JsonNo
     # between renders, so a release waits out the render its press caused,
     # and a 100 ms tap on a 1 s render was a long press timed from `now`.
     let (id, pointerType) = state.pointerFromPayload(payload, origin)
-    state.pointerDown(id, pointerType, payload{"button"}.getInt(0), origin, seenAt(payload, now), output)
+    state.pointerDown(id, pointerType, payload{"button"}.getInt(0), origin, seenAt(payload, now), output,
+      stamped = payload.isInt("atMs"))
   of evPointerUp, evMouseUp:
     let (id, pointerType) = state.pointerFromPayload(payload, origin)
     state.pointerUp(id, pointerType, payload{"button"}.getInt(0), origin, seenAt(payload, now), output)

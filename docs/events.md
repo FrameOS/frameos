@@ -405,8 +405,10 @@ the screen (on a screen at least four of those across) is held back from the
 scene until it shows what it is. On a round screen (the HyperPixel 2.1"
 Round shows, and its glass reads, only the circle inside its square:
 `frameos/src/frameos/panel_shape.nim`) the edge is the rim, named for the
-quarter of the circle the press is in. Moved `swipeMinPx` away from that edge, more
-away than along it, it is an `edgeSwipe {edge, direction, x, y, startX,
+quarter of the circle the press is in. Moved quickly and far away from that
+edge — `edgeSwipePercent` of the screen across it (the height for the top and
+bottom, the width for the sides; never less than `swipeMinPx`), more away than
+along it, within `edgeSwipeMs` of going down — it is an `edgeSwipe {edge, direction, x, y, startX,
 startY, …}` (`edge` where it began, `direction` the way it went) and the
 frame's: the scene hears no `pointerDown`, `pointerMove`, `pointerUp` or
 gesture of that touch, so the slider it began on stays where it was, and
@@ -414,9 +416,15 @@ the frame's event map can make it something of the frame's whatever the
 scene draws (the SenseCAP Indicator's, the reTerminal E1003's and the Sticky's presets: in
 from the left edge `back`, from the right `forward`, up from the bottom the
 scene switcher, down from the top the frame's settings). Lifted, held
-for a `longPress`, or moved along the edge instead, it is the scene's after
-all: its `pointerDown` goes out then,
-late, and the rest as it comes, so a button at the edge still works. A
+for a `longPress`, moved along the edge, or still short of the distance
+when `edgeSwipeMs` has passed, it is the scene's after all: its `pointerDown`
+goes out then, late, and the rest as it comes, so a button at the edge still
+works and a stroke drawn slowly near the top of a drawing scene (or a tile
+pushed down in a game) stays the scene's instead of opening the settings
+(the reTerminal E1003, 2026-11-30). The time is the glass's: an ESP32 stamps
+every report it queues (`atMs`, a move's too), so a quick swipe read after a
+render is still quick; a move with no stamp after a down with one (an older
+firmware's) is not held to the time. A
 mouse is never held, and neither is a press on the keyboard on the screen
 (a JSX field's, [`jsx-ui.md`](jsx-ui.md) "Fields and the keyboard"), whose
 outer keys reach the edges: it is a key, its `pointerDown` delivered at once,
