@@ -808,12 +808,14 @@ block test_a_press_at_an_edge_is_the_frames_swipe_or_the_scenes_press:
   state.touch(evPointerMove, 770, 242, 30, output)
   doAssert output.len == 0, "still held inside the swipe distance"
   state.touch(evPointerMove, 700, 250, 60, output)
+  doAssert output.len == 0, "92 px of 800: not yet a fifth of the screen across"
+  state.touch(evPointerMove, 620, 250, 90, output)
   doAssert output.names == @[evEdgeSwipe], $output.names
   doAssert output[0].payload["edge"].getStr() == "right"
   doAssert output[0].payload["direction"].getStr() == "left"
   doAssert output[0].payload["startX"].getInt() == 792
   output.setLen(0)
-  state.touch(evPointerMove, 600, 255, 90, output)
+  state.touch(evPointerMove, 600, 255, 100, output)
   state.touch(evPointerUp, 590, 255, 120, output)
   doAssert output.len == 0, "the rest of that touch is the frame's: " & $output.names
   # A tap at the left edge: the scene's, delivered at the release.
@@ -853,10 +855,75 @@ block test_a_press_at_an_edge_is_the_frames_swipe_or_the_scenes_press:
   doAssert output.len == 0, $output.names
   # In a corner, the nearer edge: 3 px from the top, 10 from the left.
   state.touch(evPointerDown, 10, 3, 7000, output)
-  state.touch(evPointerMove, 12, 80, 7050, output)
+  state.touch(evPointerMove, 12, 110, 7050, output)
   doAssert output.names == @[evEdgeSwipe] and output[0].payload["edge"].getStr() == "top" and
     output[0].payload["direction"].getStr() == "down", $output.names
-  state.touch(evPointerUp, 12, 80, 7100, output)
+  state.touch(evPointerUp, 12, 110, 7100, output)
+
+block test_an_edge_swipe_is_quick_and_long:
+  # A stroke drawn near an edge is the scene's: an edge swipe goes a fifth of
+  # the screen across that edge (GestureEdgeSwipePercent) within
+  # GestureEdgeSwipeMs of going down. Slow drawing near the top of a drawing
+  # scene opened the settings on the reTerminal E1003 (2026-11-30).
+  doAssert edgeSwipePx("top", 800, 480) == 96 and edgeSwipePx("left", 800, 480) == 160
+  doAssert edgeSwipePx("top", 200, 200) == GestureSwipeMinPx, "never under swipeMinPx"
+  var state = initInputState(config(800, 480))
+  var output: seq[InputDelivery]
+  proc wire(px, size: int): int = (px * 32768 + size div 2) div size
+  let t0Ms = int(t0.ticks div 1_000_000)
+  proc touch(state: var InputState, name: string, x, y, at: int, output: var seq[InputDelivery],
+             seen = -1, deliveredAt = -1) =
+    ## `seen`: the glass's own stamp (`atMs`), -1 for none; `deliveredAt`
+    ## when the dispatcher gets it (else `at`).
+    let buttons = if name == evPointerUp: 0 else: 1
+    let payload = %*{"x": wire(x, 800), "y": wire(y, 480), "pointerId": 1,
+      "pointerType": "touch", "button": 0, "buttons": buttons}
+    if seen >= 0:
+      payload["atMs"] = %(t0Ms + seen)
+    discard state.applyNamedInput(name, payload, eoDriver,
+      t0 + initDuration(milliseconds = (if deliveredAt >= 0: deliveredAt else: at)), output)
+  # Slowly down from the top: held while it might still be one, the scene's
+  # once too slow, its press first and the stroke from there.
+  state.touch(evPointerDown, 400, 5, 0, output)
+  state.touch(evPointerMove, 400, 30, 150, output)
+  doAssert output.len == 0, "held: " & $output.names
+  state.touch(evPointerMove, 400, 60, GestureEdgeSwipeMs + 50, output)
+  doAssert output.names == @[evPointerDown, evPointerMove], $output.names
+  doAssert output[0].payload["y"].getInt() < GestureEdgePx, "the press where it went down"
+  output.setLen(0)
+  state.touch(evPointerMove, 400, 200, GestureEdgeSwipeMs + 300, output)
+  doAssert output.names == @[evPointerMove], "far, but long after: " & $output.names
+  output.setLen(0)
+  state.touch(evPointerUp, 400, 200, GestureEdgeSwipeMs + 400, output)
+  doAssert evEdgeSwipe notin output.names, $output.names
+  output.setLen(0)
+  # Far enough, but too late: the scene's.
+  state.touch(evPointerDown, 400, 5, 1000, output)
+  state.touch(evPointerMove, 400, 150, 1000 + GestureEdgeSwipeMs + 1, output)
+  doAssert output.names == @[evPointerDown, evPointerMove], $output.names
+  state.touch(evPointerUp, 400, 150, 1500, output)
+  output.setLen(0)
+  # Quick but short (a flick near the top): held, then the scene's tap-less press.
+  state.touch(evPointerDown, 400, 5, 2000, output)
+  state.touch(evPointerMove, 400, 70, 2060, output)
+  doAssert output.len == 0, "65 px of 480 is no fifth: still held"
+  state.touch(evPointerUp, 400, 70, 2100, output)
+  doAssert output.names == @[evPointerDown, evPointerUp, evSwipe], $output.names
+  output.setLen(0)
+  # A quick swipe the frame was too busy to read at once (an ESP32 drains its
+  # touch queue after a render): timed by its stamps, it is a swipe.
+  state.touch(evPointerDown, 400, 5, 3000, output, seen = 3000, deliveredAt = 4500)
+  state.touch(evPointerMove, 400, 50, 3060, output, seen = 3060, deliveredAt = 4500)
+  state.touch(evPointerMove, 400, 120, 3120, output, seen = 3120, deliveredAt = 4500)
+  doAssert output.names == @[evEdgeSwipe], $output.names
+  state.touch(evPointerUp, 400, 120, 3150, output, seen = 3150, deliveredAt = 4500)
+  output.setLen(0)
+  # The same swipe from a firmware that stamps only its downs and ups: its
+  # moves cannot say when, and are not held to the time.
+  state.touch(evPointerDown, 400, 5, 5000, output, seen = 5000, deliveredAt = 6500)
+  state.touch(evPointerMove, 400, 120, 6500, output)
+  doAssert output.names == @[evEdgeSwipe], $output.names
+  state.touch(evPointerUp, 400, 120, 6500, output, seen = 5150, deliveredAt = 6500)
 
 block test_a_press_on_the_keyboard_on_the_screen_is_a_key:
   # A JSX field's keyboard reaches the screen's edges (the SenseCAP
@@ -895,16 +962,16 @@ block test_a_press_on_the_keyboard_on_the_screen_is_a_key:
   output.setLen(0)
   # Above the keyboard the right edge is the frame's as ever.
   state.touch(evPointerDown, 470, 100, 3000, output)
-  state.touch(evPointerMove, 410, 102, 3040, output)
+  state.touch(evPointerMove, 360, 102, 3040, output)
   doAssert output.names == @[evEdgeSwipe], $output.names
-  state.touch(evPointerUp, 410, 102, 3080, output)
+  state.touch(evPointerUp, 360, 102, 3080, output)
   output.setLen(0)
   # Its bottom edge is the frame's too: a swipe up from it over the keys.
   state.touch(evPointerDown, 240, 475, 4000, output)
   doAssert output.names.len == 0, "held: " & $output.names
-  state.touch(evPointerMove, 242, 400, 4040, output)
+  state.touch(evPointerMove, 242, 370, 4040, output)
   doAssert output.names == @[evEdgeSwipe] and output[0].payload["edge"].getStr() == "bottom", $output.names
-  state.touch(evPointerUp, 242, 400, 4080, output)
+  state.touch(evPointerUp, 242, 370, 4080, output)
   output.setLen(0)
   # A key on the bottom row in the band, tapped: held until the lift, then
   # the key as ever.
@@ -935,17 +1002,17 @@ block test_on_a_round_screen_an_edge_swipe_starts_at_the_rim:
   # square's bottom. Up from there is the bottom edge's swipe.
   state.touch(evPointerDown, 100, 420, 0, output)
   doAssert output.len == 0, "held: " & $output.names
-  state.touch(evPointerMove, 104, 340, 50, output)
+  state.touch(evPointerMove, 104, 310, 50, output)
   doAssert output.names == @[evEdgeSwipe] and output[0].payload["edge"].getStr() == "bottom" and
     output[0].payload["direction"].getStr() == "up", $output.names
-  state.touch(evPointerUp, 104, 330, 80, output)
+  state.touch(evPointerUp, 104, 300, 80, output)
   output.setLen(0)
   # On the rim at the right, inward: the right edge's.
   state.touch(evPointerDown, 470, 260, 1000, output)
-  state.touch(evPointerMove, 400, 262, 1050, output)
+  state.touch(evPointerMove, 360, 262, 1050, output)
   doAssert output.names == @[evEdgeSwipe] and output[0].payload["edge"].getStr() == "right" and
     output[0].payload["direction"].getStr() == "left", $output.names
-  state.touch(evPointerUp, 400, 262, 1080, output)
+  state.touch(evPointerUp, 360, 262, 1080, output)
   output.setLen(0)
   # Further in than GestureEdgePx from the rim: the scene's at once.
   state.touch(evPointerDown, 240, 440, 2000, output)

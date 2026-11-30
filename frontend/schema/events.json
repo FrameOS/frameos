@@ -676,7 +676,7 @@
   },
   {
     "name": "edgeSwipe",
-    "description": "A finger or a pen that went down within `gestures.edgePx` of an edge of the screen and moved at least `gestures.swipeMinPx` away from it, as on a phone: `edge` is where it started, `direction` the way it went. The frame takes that touch: the scene hears no pointerDown, pointerMove or pointerUp of it, so a slider under it stays as it was. A touch there that lifts, holds or moves along the edge instead is the scene's after all, with its pointerDown a little late. Not a mouse.",
+    "description": "A finger or a pen that went down within `gestures.edgePx` of an edge of the screen and moved quickly away from it, as on a phone: at least `gestures.edgeSwipePercent` of the screen across that edge (and `gestures.swipeMinPx`) within `gestures.edgeSwipeMs` of going down. `edge` is where it started, `direction` the way it went. The frame takes that touch: the scene hears no pointerDown, pointerMove or pointerUp of it, so a slider under it stays as it was. A touch there that lifts, holds, moves along the edge or moves away too slowly (a stroke drawn near the edge) is the scene's after all, with its pointerDown a little late. Not a mouse.",
     "canListen": true,
     "fields": [
       {

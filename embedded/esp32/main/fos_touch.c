@@ -204,9 +204,10 @@ fos_touch_edge_t fos_touch_edge_at(int x, int y, int width, int height)
     return edge;
 }
 
-int fos_touch_edge_step(fos_touch_edge_t edge, int dx, int dy)
+int fos_touch_edge_step(fos_touch_edge_t edge, int dx, int dy, int width, int height, int elapsed_ms)
 {
     int inward, along;
+    if (elapsed_ms > FOS_GESTURE_EDGE_SWIPE_MS) return -1;
     switch (edge) {
     case FOS_TOUCH_EDGE_LEFT: inward = dx; along = dy; break;
     case FOS_TOUCH_EDGE_RIGHT: inward = -dx; along = dy; break;
@@ -214,7 +215,10 @@ int fos_touch_edge_step(fos_touch_edge_t edge, int dx, int dy)
     case FOS_TOUCH_EDGE_BOTTOM: inward = -dy; along = dx; break;
     default: return -1;
     }
-    if (inward >= FOS_GESTURE_SWIPE_MIN_PX && inward > abs(along)) return 1;
+    int across = edge == FOS_TOUCH_EDGE_LEFT || edge == FOS_TOUCH_EDGE_RIGHT ? width : height;
+    int need = across * FOS_GESTURE_EDGE_SWIPE_PERCENT / 100;
+    if (need < FOS_GESTURE_SWIPE_MIN_PX) need = FOS_GESTURE_SWIPE_MIN_PX;
+    if (inward >= need && inward > abs(along)) return 1;
     if (abs(along) <= FOS_GESTURE_TAP_SLOP_PX || abs(along) < inward) return 0;
     return -1;
 }
@@ -457,6 +461,7 @@ static void click(uint8_t kind, uint8_t id, int taken)
  * dispatcher's edges are named in. */
 static fos_touch_edge_t s_edge[FOS_TOUCH_POINTS_MAX];
 static int16_t s_edge_x[FOS_TOUCH_POINTS_MAX], s_edge_y[FOS_TOUCH_POINTS_MAX];
+static int64_t s_edge_at_ms[FOS_TOUCH_POINTS_MAX];
 
 static void scene_point(uint16_t wx, uint16_t wy, int *x, int *y, int *w, int *h)
 {
@@ -476,6 +481,7 @@ static void edge_begin(uint8_t id, uint16_t wx, uint16_t wy, int taken)
     s_edge[id] = taken == 2 && edge != FOS_TOUCH_EDGE_BOTTOM ? FOS_TOUCH_EDGE_NONE : edge;
     s_edge_x[id] = (int16_t)x;
     s_edge_y[id] = (int16_t)y;
+    s_edge_at_ms[id] = esp_timer_get_time() / 1000;
 }
 
 static void edge_moved(uint8_t id, uint16_t wx, uint16_t wy)
@@ -483,7 +489,8 @@ static void edge_moved(uint8_t id, uint16_t wx, uint16_t wy)
     if (s_edge[id] == FOS_TOUCH_EDGE_NONE) return;
     int x, y, w, h;
     scene_point(wx, wy, &x, &y, &w, &h);
-    int step = fos_touch_edge_step(s_edge[id], x - s_edge_x[id], y - s_edge_y[id]);
+    int elapsed = (int)(esp_timer_get_time() / 1000 - s_edge_at_ms[id]);
+    int step = fos_touch_edge_step(s_edge[id], x - s_edge_x[id], y - s_edge_y[id], w, h, elapsed);
     if (step == 0) return;
     if (step > 0) {
         s_beeped &= (uint8_t)~(1u << id);
@@ -506,18 +513,18 @@ bool fos_touch_process_events(void)
     while (budget-- > 0 && dequeue(&event, &passed)) {
         char payload[160 + 12 * FOS_TOUCH_PASSED_MAX];
         /* The wire position, the finger (pointer ids from 1: 0 is the one
-         * mouse cursor), `touch`, and for a down or an up the primary
-         * button, what is held after it and when the glass said so
-         * (`atMs`, the clock the Nim side reads): the queue is drained
-         * between renders, and a tap is timed by its own two reports, not
-         * by when they were delivered (docs/events.md "Pointer"). */
+         * mouse cursor), `touch`, when the glass said so (`atMs`, the clock
+         * the Nim side reads), and for a down or an up the primary button
+         * and what is held after it: the queue is drained between renders,
+         * and a tap or an edge swipe is timed by its own reports, not by
+         * when they were delivered (docs/events.md "Pointer"). */
         if (event.kind == FOS_TOUCH_MOVE) {
             /* And where the finger passed since the last move delivered. */
             char points[12 * FOS_TOUCH_PASSED_MAX + 16];
             if (fos_touch_passed_json(&passed, points, sizeof(points)) == 0) points[0] = '\0';
             snprintf(payload, sizeof(payload),
-                     "{\"x\":%u,\"y\":%u,\"pointerId\":%u,\"pointerType\":\"touch\",\"buttons\":1%s}",
-                     event.x, event.y, event.id + 1, points);
+                     "{\"x\":%u,\"y\":%u,\"pointerId\":%u,\"pointerType\":\"touch\",\"buttons\":1,\"atMs\":%lld%s}",
+                     event.x, event.y, event.id + 1, (long long)event.at_ms, points);
         } else {
             snprintf(payload, sizeof(payload),
                      "{\"x\":%u,\"y\":%u,\"pointerId\":%u,\"pointerType\":\"touch\",\"button\":0,\"buttons\":%d,\"atMs\":%lld}",

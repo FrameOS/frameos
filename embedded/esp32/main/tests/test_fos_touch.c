@@ -246,13 +246,24 @@ static void test_edge_swipe(void)
     CHECK(fos_touch_edge_at_round(233, 233, 466, 466) == FOS_TOUCH_EDGE_NONE, "round: the middle");
     CHECK(fos_touch_edge_at_round(120, 120, 466, 466) == FOS_TOUCH_EDGE_NONE, "round: inside the band");
     CHECK(fos_touch_edge_at(70, 70, 466, 466) == FOS_TOUCH_EDGE_NONE, "the square's rule misses the rim there");
-    CHECK(fos_touch_edge_step(FOS_TOUCH_EDGE_BOTTOM, 3, -10) == 0, "a little up: not yet");
-    CHECK(fos_touch_edge_step(FOS_TOUCH_EDGE_BOTTOM, 10, -FOS_GESTURE_SWIPE_MIN_PX) == 1, "far enough up: a swipe");
-    CHECK(fos_touch_edge_step(FOS_TOUCH_EDGE_TOP, 0, FOS_GESTURE_SWIPE_MIN_PX + 5) == 1, "down from the top");
-    CHECK(fos_touch_edge_step(FOS_TOUCH_EDGE_TOP, 0, -30) == 0, "out past the edge: nothing");
-    CHECK(fos_touch_edge_step(FOS_TOUCH_EDGE_BOTTOM, 60, -50) == -1, "more along than inward: a drag");
-    CHECK(fos_touch_edge_step(FOS_TOUCH_EDGE_LEFT, 30, FOS_GESTURE_TAP_SLOP_PX + 20) == -1, "along the left edge");
-    CHECK(fos_touch_edge_step(FOS_TOUCH_EDGE_RIGHT, -FOS_GESTURE_SWIPE_MIN_PX, 0) == 1, "in from the right");
+    /* A small screen: swipeMinPx is the distance (20% of 200 is less). */
+    CHECK(fos_touch_edge_step(FOS_TOUCH_EDGE_BOTTOM, 3, -10, 200, 200, 20) == 0, "a little up: not yet");
+    CHECK(fos_touch_edge_step(FOS_TOUCH_EDGE_BOTTOM, 10, -FOS_GESTURE_SWIPE_MIN_PX, 200, 200, 60) == 1, "far enough up: a swipe");
+    CHECK(fos_touch_edge_step(FOS_TOUCH_EDGE_TOP, 0, FOS_GESTURE_SWIPE_MIN_PX + 5, 200, 200, 60) == 1, "down from the top");
+    CHECK(fos_touch_edge_step(FOS_TOUCH_EDGE_TOP, 0, -30, 200, 200, 60) == 0, "out past the edge: nothing");
+    CHECK(fos_touch_edge_step(FOS_TOUCH_EDGE_BOTTOM, 60, -50, 200, 200, 60) == -1, "more along than inward: a drag");
+    CHECK(fos_touch_edge_step(FOS_TOUCH_EDGE_LEFT, 30, FOS_GESTURE_TAP_SLOP_PX + 20, 200, 200, 60) == -1, "along the left edge");
+    CHECK(fos_touch_edge_step(FOS_TOUCH_EDGE_RIGHT, -FOS_GESTURE_SWIPE_MIN_PX, 0, 200, 200, 60) == 1, "in from the right");
+    /* The reTerminal E1003's 1404 x 1872 (portrait): down from the top is a
+     * fifth of its height, 374 px, and quick; a slow stroke near the top is
+     * the scene's (2026-11-30). */
+    CHECK(fos_touch_edge_step(FOS_TOUCH_EDGE_TOP, 0, 200, 1404, 1872, 100) == 0, "200 px down a tall screen: not yet");
+    CHECK(fos_touch_edge_step(FOS_TOUCH_EDGE_TOP, 0, 380, 1404, 1872, 200) == 1, "a fifth of it, quickly: a swipe");
+    CHECK(fos_touch_edge_step(FOS_TOUCH_EDGE_TOP, 0, 380, 1404, 1872, FOS_GESTURE_EDGE_SWIPE_MS + 1) == -1,
+          "as far, too slowly: the scene's stroke");
+    CHECK(fos_touch_edge_step(FOS_TOUCH_EDGE_TOP, 0, 60, 1404, 1872, FOS_GESTURE_EDGE_SWIPE_MS + 1) == -1,
+          "a slow start near the top: the scene's at once");
+    CHECK(fos_touch_edge_step(FOS_TOUCH_EDGE_LEFT, 290, 0, 1404, 1872, 150) == 1, "the sides by the width: 281 px");
 }
 
 /* The Hynitron CST92xx (the AMOLED 1.75's CST9217): two five-byte records,

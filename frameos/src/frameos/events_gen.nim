@@ -70,6 +70,8 @@ const
   GestureLongPressMs* = 500
   GestureSwipeMinPx* = 48
   GestureEdgePx* = 24
+  GestureEdgeSwipePercent* = 20
+  GestureEdgeSwipeMs* = 300
   ## The way out of a layout that cannot be used (docs/scene-layouts.md "Safe mode").
   GestureSafeModePulls* = 10
   GestureSafeModeGapMs* = 5000
