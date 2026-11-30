@@ -1844,3 +1844,14 @@ first version built the SVG as text and drew the tabs ringed and rounded:
 `screenLockSvg` +500 (where the pill goes), its strings +468. A lock alone,
 one more path in the SVG, would be a few hundred bytes. The words on the
 home screen are the Sticky layout's JavaScript: none of the image's.
+
+## 256 scenes (2026-11-30)
+
+A set of 256 scenes in 512 slot files, and the scene list built only near
+the screen (embedded/esp32/README.md "How big a set may be",
+docs/scene-switcher.md), measured against main (c597b26f0) by two local
+builds of the 32 MB image: **+304 app bytes**, and **664 bytes less
+internal RAM** (`used_diram`: the store's work arrays of one change left
+`.bss` for a PSRAM block). The list's pieces +366 (`system/sceneSwitcher`),
+the store's kept block +86, the scene store's origins +52 (a constant), and
+`grouped` moving its entries instead of copying them -156 in `system.nim`.

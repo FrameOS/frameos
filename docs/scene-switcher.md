@@ -452,5 +452,5 @@ color table and headings that flow with the cells: the firmware-size comment
 on that pull request (#940) is the number.
 
 Building only the pieces near the screen (2026-11-30) is a loop over the
-pieces and a test per piece where the loop over the tiles was: the
-firmware-size comment on its pull request is the number.
+pieces and a test per piece where the loop over the tiles was: +366 bytes of
+the module on the S3 image (docs/esp32-image-size.md "256 scenes").
