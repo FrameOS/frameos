@@ -10,6 +10,7 @@ import { workspaceMode } from './workspaceSurfaces'
 import { startEmbeddedUsbLogStream } from '../../models/embeddedUsbLogsModel'
 import { framesModel } from '../../models/framesModel'
 import type { FrameType } from '../../types'
+import { countFlashRun } from '../../utils/flasherEvents'
 import { webSerialSupported as isWebSerialSupported, webSerialUnavailableReason } from '../../utils/webSerial'
 import { appendBrowserFlashLog, type FlashPhase } from './embeddedFlashShared'
 import { updateBoardKeepingSettings } from './embeddedFlashRun'
@@ -93,6 +94,21 @@ export function EmbeddedUsbFirmwareUpdate({
   }, [frame.id])
 
   const update = async (): Promise<void> => {
+    const pushScenes = offerScenes && alsoPushScenes ? scenes : null
+    // Counted on FrameOS Cloud alone, as flash.frameos.net counts its own
+    // (utils/flasherEvents.ts): the board and how it went, nothing of the
+    // frame's. A backend's install reports to nobody.
+    const finishRun =
+      plane === 'cloud'
+        ? countFlashRun({
+            kind: 'update',
+            mode: 'workspace',
+            board: frame.hardware?.hardwarePreset || undefined,
+            panel: frame.hardware?.device || undefined,
+            platform: frameHardwarePlatform(frame) || undefined,
+            scenes: pushScenes?.length,
+          })
+        : null
     // The click's own gesture opens the port prompt inside
     // updateBoardKeepingSettings, so nothing may be awaited before it.
     const outcome = await updateBoardKeepingSettings(
@@ -109,12 +125,13 @@ export function EmbeddedUsbFirmwareUpdate({
         // The backend's provisioning answer / the per-chip generic image only
         // when the board's partition table cannot be read.
         fallbackPlatform: () => releaseFirmwarePlatformForFrame(frame),
-        scenes: offerScenes && alsoPushScenes ? scenes : null,
+        scenes: pushScenes,
         // The release the board last reported: the cloud's row, a backend's
         // deploy baseline. Unknown, and no required stop is checked.
         currentVersion: frame.frameos_version ?? frame.last_successful_deploy?.frameos_version ?? null,
       }
     )
+    finishRun?.(outcome.status)
     if (outcome.status === 'cancelled' || outcome.status === 'failed') {
       return
     }

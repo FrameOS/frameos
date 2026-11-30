@@ -1,8 +1,9 @@
-// What flash.frameos.net counts (cloud/docs/flasher.md "What is counted"):
-// anonymous events the page sends to /api/flasher/events, passed on to
-// PostHog. The page has no account and stores nothing on the device, so an
-// event names no person: a visit id that lives only in the page's memory,
-// and facts about the board and the run. Anything else is dropped here: an
+// What a browser flash counts (cloud/docs/flasher.md "What is counted"):
+// anonymous events flash.frameos.net, and the cloud workspace's own flashers,
+// send to /api/flasher/events, passed on to PostHog. They store nothing on
+// the device, so an event names no person, even from a signed-in page: a
+// visit id that lives only in the page's memory, and facts about the board
+// and the run. Anything else is dropped here: an
 // event the page does not send, a property not on these lists, a value that
 // is not one of its kind.
 
@@ -19,8 +20,10 @@ export type FlasherEventName = (typeof flasherEventNames)[number];
 const choices: Record<string, readonly string[]> = {
   // How the page was reached: on its own, or opened by a backend's USB card.
   entry: ["page", "bridge"],
-  // What it was doing: a standalone frame, a backend's job, a setup file.
-  mode: ["standalone", "bridge", "file"],
+  // What it was doing: a standalone frame, a backend's job, a setup file;
+  // or on FrameOS Cloud, a board added (Add frame), a frame's board flashed
+  // again ("Redeploy to this board"), a frame's USB card's update.
+  mode: ["standalone", "bridge", "file", "enroll", "relink", "workspace"],
   kind: ["setup", "update", "provision"],
   outcome: ["done", "written", "failed", "cancelled"],
   usb: ["yes", "blocked", "no"],

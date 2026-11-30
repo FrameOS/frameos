@@ -245,12 +245,22 @@ function mockCloudApi(
     if (url === "/api/account/usage") {
       return Promise.resolve(Response.json({ usage: { cloud_rendered_frames: cloudRendered } }));
     }
+    if (url === "/api/flasher/events") {
+      return Promise.resolve(new Response(null, { status: 204 }));
+    }
     return Promise.reject(new Error(`unexpected fetch: ${url}`));
   });
 }
 
 function fetchedUrls() {
   return fetchMock.mock.calls.map(([input]) => String(input));
+}
+
+// The counts a run sent (frontend/src/utils/flasherEvents.ts).
+function flashCounts() {
+  return fetchMock.mock.calls
+    .filter(([input]) => String(input) === "/api/flasher/events")
+    .map(([, init]) => JSON.parse(String(init?.body)) as { event: string; properties: Record<string, unknown> });
 }
 
 // What the flasher writes for the zone this test process runs in — the same
@@ -521,6 +531,27 @@ describe("Esp32CloudFlasher", () => {
       name: "Kitchen",
       ...(zone ? { timezone: zone } : {}),
     });
+    // Counted as flash.frameos.net counts its runs: the panel and how it
+    // went, never the frame's name or the Wi-Fi.
+    const counts = flashCounts();
+    expect(counts.map((count) => count.event)).toEqual([
+      "flasher flash started",
+      "flasher flash finished",
+    ]);
+    expect(counts[0]!.properties).toEqual({
+      kind: "setup",
+      mode: "enroll",
+      panel: "EPD_7in5_V2",
+      platform: "esp32-s3-generic",
+    });
+    expect(counts[1]!.properties).toMatchObject({
+      kind: "setup",
+      mode: "enroll",
+      panel: "EPD_7in5_V2",
+      outcome: "done",
+      platform: "esp32-s3-generic",
+    });
+    expect(JSON.stringify(counts)).not.toMatch(/Kitchen|My Home WiFi|pa ss/);
   });
 
   it("leaves the time zone alone when re-enrolling an existing frame", async () => {
@@ -580,6 +611,11 @@ describe("Esp32CloudFlasher", () => {
       ([input]) => String(input) === "/api/frames/claim-tokens",
     );
     expect(JSON.parse(String(mintCall?.[1]?.body))).toEqual({ frame_id: "abc-123" });
+    // A frame's board flashed again counts as `relink`, not a new frame.
+    expect(flashCounts().map((count) => [count.event, count.properties.mode])).toEqual([
+      ["flasher flash started", "relink"],
+      ["flasher flash finished", "relink"],
+    ]);
   });
 
   it("hands off to the enrolled frame once it appears in the account", async () => {

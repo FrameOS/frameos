@@ -60,6 +60,18 @@ describe("the flasher's counts", () => {
     });
   });
 
+  it("takes the cloud workspace's own runs by their mode", () => {
+    for (const mode of ["enroll", "relink", "workspace"]) {
+      expect(
+        parseFlasherEvent({
+          event: "flasher flash started",
+          visit,
+          properties: { kind: mode === "workspace" ? "update" : "setup", mode, board: "seeed_reterminal_sticky" },
+        })?.properties,
+      ).toEqual({ kind: mode === "workspace" ? "update" : "setup", mode, board: "seeed_reterminal_sticky" });
+    }
+  });
+
   it("refuses what the page does not send", () => {
     expect(parseFlasherEvent({ event: "flasher hacked", visit })).toBeNull();
     expect(parseFlasherEvent({ event: "flasher opened", visit: "me@example.com" })).toBeNull();

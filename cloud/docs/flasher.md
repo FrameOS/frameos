@@ -251,7 +251,7 @@ frame's Settings.
 The page counts how it is used, for questions like how many boards are
 flashed a day, which ones, and how often a flash fails. It stores nothing on
 the device and needs no consent: no cookies, no local storage, no PostHog
-script. `src/flasher/flasherEvents.ts` sends each event to
+script. `frontend/src/utils/flasherEvents.ts` sends each event to
 `POST /api/flasher/events` on the page's own host (`keepalive`, never
 awaited), and auth-web's route (`app/api/flasher/events/route.ts`) passes it
 to PostHog with `capturePostHogEvent`, with no person profile
@@ -261,7 +261,7 @@ to PostHog with `capturePostHogEvent`, with no person profile
 | Event | When | Properties |
 | --- | --- | --- |
 | `flasher opened` | the page loads | `entry` (`page`, `bridge`), `usb` (`yes`, `blocked`, `no`), `board` and `board_from_link` for a `?board=` link |
-| `flasher flash started` | a flash, update or settings run is clicked, after the form's checks | `kind` (`setup`, `update`, `provision`), `mode` (`standalone`, `bridge`, `file`), `board`, `panel`, `platform`, `preset` (`hand` when picked by hand), `scenes`, `scene_bytes` |
+| `flasher flash started` | a flash, update or settings run is clicked, after the form's checks | `kind` (`setup`, `update`, `provision`), `mode` (`standalone`, `bridge`, `file`; on FrameOS Cloud `enroll`, `relink`, `workspace`, below), `board`, `panel`, `platform`, `preset` (`hand` when picked by hand), `scenes`, `scene_bytes` |
 | `flasher flash finished` | that run ends | the same, plus `outcome` (`done`, `written`, `failed`, `cancelled`), `seconds`, and for a setup that is done the detected `platform` and `flash_size` |
 | `flasher tool used` | Connect, Set Wi-Fi or Restart in Board tools | `tool` (`connect`, `wifi`, `restart`), `outcome` |
 
@@ -274,6 +274,28 @@ catalog keys, counts) and answers 400 to anything else: never a frame's name,
 a Wi-Fi network, a backend's address or a scene. A new property goes on that
 list and on the privacy page's flasher paragraph (`app/legal/privacy`), which
 says what is collected.
+
+**FrameOS Cloud's own flashers count the same runs** (`countFlashRun`), sent
+from the signed-in page to the same route on the cloud's host and kept the
+same way: a visit id of the page's, never the account. Each has a `mode` of
+its own:
+
+| `mode` | Where | `kind` |
+| --- | --- | --- |
+| `enroll` | Add frame's USB flasher (`cloud-frontend/src/components/Esp32CloudFlasher.tsx`) | `setup` |
+| `relink` | the same flasher re-linking a frame's board ("Redeploy to this board", `CloudFrameUsbRelink.tsx`) | `setup` |
+| `workspace` | a frame's USB card, "Update firmware, keep settings" (`EmbeddedUsbFirmwareUpdate.tsx`) | `update` |
+
+A self-hosted backend's USB card (its flash, its update, its settings run)
+counts nothing: an owner's own install reports to nobody's PostHog. Its
+plain-http flashes open this page as a bridge and are counted here as
+`bridge`. A board's preset is `board` (`seeed_reterminal_sticky`, ...); a bare
+panel on a XIAO is `panel` alone.
+
+How many boards were flashed, per board and month: `flasher flash finished`
+with `outcome` = `done`, broken down by `board`, monthly (the "Board flashes
+per month" insight on the FrameOS dashboard). Those are runs, not people or
+devices: a board flashed twice counts twice.
 
 ## Deploying
 
