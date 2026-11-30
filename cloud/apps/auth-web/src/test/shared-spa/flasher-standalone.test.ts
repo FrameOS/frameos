@@ -1,8 +1,15 @@
 // A standalone ESP32 set up by flash.frameos.net
 // (cloud-frontend/src/flasher/standalone.ts, cloud/docs/flasher.md): what the
 // console is told, in what order, and which scenes the frame starts with.
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import type { FlasherLayout, FlasherSample } from "../../../../../../cloud-frontend/src/flasher/sampleCatalog";
+import {
+  flasherSampleIndex,
+  type FlasherLayout,
+  type FlasherSample,
+} from "../../../../../../cloud-frontend/src/flasher/sampleCatalog";
 import { BOARD_KEYS } from "../../../../../../frontend/src/generated/boardKeys.gen";
 import {
   CUSTOM_BOARD,
@@ -401,6 +408,27 @@ describe("the scenes to start with", () => {
     const chosen = pickedScenes(many, picked, layout);
     expect(pickedSceneCount(chosen)).toBe(128);
     expect(pickedScenesProblem(chosen, paper, many)).toBeNull();
+  });
+
+  it("ticks of the repo's samples, for Everything, a set a board takes with a layout", () => {
+    // The samples as cloud-frontend/build.mjs reads them: more scenes than a set holds.
+    const root = fileURLToPath(new URL("../../../../../../repo/scenes/samples/", import.meta.url));
+    const sources = readdirSync(root, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => ({
+        name: entry.name,
+        title: entry.name,
+        description: "",
+        hasImage: true,
+        scenes: JSON.parse(readFileSync(join(root, entry.name, "scenes.json"), "utf8")),
+      }));
+    const index = flasherSampleIndex(sources);
+    const board = { touch: true, fast: true, flashSize: "32MB" };
+    const { picked, noRoom } = presetPicks("everything", index.samples, board);
+    const everything = pickedScenes(index.samples, picked, index.layouts[0] ?? null);
+    expect(pickedSceneCount(everything)).toBeLessThanOrEqual(128);
+    expect(pickedScenesProblem(everything, board, index.samples)).toBeNull();
+    expect(picked.length + noRoom.length).toBe(index.samples.length);
   });
 
   it("refuses a set the board cannot take", () => {
