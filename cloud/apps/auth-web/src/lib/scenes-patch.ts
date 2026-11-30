@@ -24,20 +24,28 @@ export const scenesKeepMinVersion = "2026.11.17";
 // travel as a set_current_scene behind the push (frame-scenes.ts).
 export const esp32PushedStateMinVersion = "2026.11.6";
 
-// The ESP32 scene store's slot files (FOS_SCENE_STORE_SLOTS in
-// embedded/esp32/main/fos_scene_store.h; the backend's
-// ESP32_SCENE_STORE_SLOTS). scenes-patch.test.ts and the backend's
-// test_embedded_scenes_patch_slots.py read the header. 256 from 2026.11.12,
-// twice the 128 scenes a set holds there, so a change to every scene fits
-// beside the set; 32 on the firmware before it, and on one whose version is
-// not known.
-export const esp32SceneStoreSlots = 256;
+// The ESP32 scene store: its slot files (FOS_SCENE_STORE_SLOTS in
+// embedded/esp32/main/fos_scene_store.h) and the most scenes a set holds
+// (FOS_SCENE_STORE_SCENES, a set with more cannot be sent at all), by the
+// first firmware that has them, newest first (the backend's
+// ESP32_SCENE_STORE_TIERS). Twice as many slots as scenes, so a change to
+// every scene fits beside the set. scenes-patch.test.ts and the backend's
+// test_embedded_scenes_patch_slots.py read the header for the newest, and the
+// backend's test reads this table.
+export const esp32SceneStoreTiers = [
+  { since: "2026.11.17", slots: 512, scenes: 256 },
+  { since: "2026.11.12", slots: 256, scenes: 128 },
+] as const;
+// The newest firmware's store (the header's).
+export const esp32SceneStoreSlots = 512;
+export const esp32SceneStoreScenes = 256;
+// On the firmware before every tier, and on one whose version is not known:
+// 32 slot files, and a set of 32 scenes in one message.
 export const esp32SceneStoreSlotsBefore = 32;
+export const esp32SceneStoreScenesBefore = 32;
+// The first firmware whose store takes a set bigger than one message: from
+// it a set over the cap goes in parts (nextScenesPart).
 export const esp32SceneStoreSlotsVersion = "2026.11.12";
-
-// The most scenes a set holds on that store (FOS_SCENE_STORE_SCENES in the
-// same header): a set with more cannot be sent at all.
-export const esp32SceneStoreScenes = 128;
 
 // The most one management WebSocket message to an ESP32 may be
 // (FOS_CLOUD_WS_MAX_MSG in embedded/esp32/main/fos_cloud.c): the board holds
@@ -59,20 +67,32 @@ function versionParts(version: string | null | undefined): number[] | null {
   return numbers ? numbers.split(".").map(Number) : null;
 }
 
-/** The slot files of the scene store on a board running `frameosVersion`. */
-export function esp32SceneStoreSlotsFor(frameosVersion: string | null | undefined): number {
-  const runs = versionParts(frameosVersion);
-  const first = versionParts(esp32SceneStoreSlotsVersion) as number[];
-  if (runs === null) {
-    return esp32SceneStoreSlotsBefore;
-  }
+/** Whether `runs` is `first` or later, by their numbers. */
+function atLeast(runs: number[], first: number[]): boolean {
   for (let i = 0; i < Math.max(runs.length, first.length); i++) {
     const difference = (runs[i] ?? 0) - (first[i] ?? 0);
     if (difference !== 0) {
-      return difference > 0 ? esp32SceneStoreSlots : esp32SceneStoreSlotsBefore;
+      return difference > 0;
     }
   }
-  return esp32SceneStoreSlots;
+  return true;
+}
+
+/** The scene store on a board running `frameosVersion`: its tier, the fewest when it is not known. */
+function esp32SceneStoreFor(frameosVersion: string | null | undefined): { slots: number; scenes: number } {
+  const runs = versionParts(frameosVersion);
+  const tier = runs === null ? undefined : esp32SceneStoreTiers.find((t) => atLeast(runs, versionParts(t.since) as number[]));
+  return tier ?? { scenes: esp32SceneStoreScenesBefore, slots: esp32SceneStoreSlotsBefore };
+}
+
+/** The slot files of the scene store on a board running `frameosVersion`. */
+export function esp32SceneStoreSlotsFor(frameosVersion: string | null | undefined): number {
+  return esp32SceneStoreFor(frameosVersion).slots;
+}
+
+/** The most scenes a set holds on a board running `frameosVersion`. */
+export function esp32SceneStoreScenesFor(frameosVersion: string | null | undefined): number {
+  return esp32SceneStoreFor(frameosVersion).scenes;
 }
 
 function sceneId(scene: unknown): string | null {

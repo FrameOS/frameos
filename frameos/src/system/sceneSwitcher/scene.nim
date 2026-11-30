@@ -113,6 +113,13 @@ type
 
 const
   SwitcherNode = 1 ## the ui/events target its tiles live in
+  PieceTiles = 8
+    ## The list is built in pieces of this many tiles (`tree`), each a box in
+    ## the list at its own place among the list's children whatever it holds:
+    ## only the pieces near where the list is scrolled to get their tiles, the
+    ## rest are empty boxes as tall as theirs would be (the list scrolls as far
+    ## as before), and a tile keeps its key (its piece's and its place in it)
+    ## while the list scrolls. 256 tiles at once were twice the tree of 128.
   ListKey = 1
     ## The list's place in the tree (ui/layout.nim keys a child `key * 31 + i
     ## + 1`): the root's first child. Its scroll is kept by that key.
@@ -465,14 +472,15 @@ proc before(a, b: string): bool =
   if not decided:
     result = if a.len != b.len: a.len < b.len else: a < b
 
-proc grouped*(entries: seq[SwitcherEntry]): seq[SwitcherEntry] =
+proc grouped*(entries: sink seq[SwitcherEntry]): seq[SwitcherEntry] =
   ## `entries` in the order the switcher shows them, which is the desktops'
   ## `grouped` (docs/scene-layouts.md "Long lists of scenes"): each category's scenes
   ## under it, System first (the frame's own apps), then the categories by
   ## name with case aside, then the scenes with none (or "Other"); in the
   ## list's order within each, and the list as it is where no scene has one.
   ## Each one's `category` becomes its group's name, "" for Other: the first
-  ## one has a category when any does.
+  ## one has a category when any does. The entries are moved, never copied:
+  ## 256 scenes' names and icons are read again at every render.
   var names: seq[string]
   result = entries
   for i in 0 ..< result.len:
@@ -483,15 +491,18 @@ proc grouped*(entries: seq[SwitcherEntry]): seq[SwitcherEntry] =
         dec at
       names.insert(result[i].category, at)
   if names.len > 0:
-    let all = move(result)
+    var all = move(result)
+    var other = newSeq[bool](all.len) # no category: after every group, in the list's order
+    for i in 0 ..< all.len:
+      other[i] = all[i].category.len == 0
     result = newSeqOfCap[SwitcherEntry](all.len)
     for name in names:
-      for entry in all:
-        if entry.category == name:
-          result.add entry
-    for entry in all:
-      if entry.category.len == 0:
-        result.add entry
+      for i in 0 ..< all.len:
+        if not other[i] and all[i].category == name:
+          result.add move(all[i])
+    for i in 0 ..< all.len:
+      if other[i]:
+        result.add move(all[i])
 
 proc holds(text, part: string): bool =
   ## Whether `part` is in `text`, ASCII letters in either case.
@@ -1128,19 +1139,41 @@ proc tree*(self: SceneSwitcherScene, width, height: int, paper: bool, unit = 0):
   var look = TileLook(paper: paper)
   let opener = self.opener()
   let spots = self.spots(grid)
-  let scroll = if grid.round: int(listScroll()) else: 0
+  let scroll = int(listScroll())
+  # Only the tiles near what the list shows are built (`PieceTiles`): those in
+  # it, where it is scrolled to (kept in range, as the layout keeps it), and a
+  # row more each way. Every scroll is a render that builds them again.
+  let
+    count = self.entries.len
+    ends = if count > 0: spots[count - 1].top + grid.tileH else: 0
+    y = clamp(scroll, 0, max(ends + (if grid.round: 0 else: grid.pad) - grid.listH, 0))
+    near = self.rowH(grid)
   var group = -1
-  for index in 0 ..< self.entries.len:
-    if index == 0 or self.entries[index].category != self.entries[index - 1].category:
-      inc group
-    if self.heads(index):
-      # Across its row: a category starts a row of its own.
-      list.children.add heading(grid, spots[index], grid.cols, self.entries[index].category, paper)
-    look.hue = group
-    look.lit = index == lit
-    look.showing = self.entries[index].id == opener
-    list.children.add self.tile(look, index, spots[index],
-      if grid.round: grid.lens(spots[index].top, scroll) else: grid)
+  var first = 0
+  while first < count:
+    let last = min(first + PieceTiles, count) - 1
+    # The piece is the rows its tiles are in, the heading over the first with it.
+    let top = spots[first].top - (if self.heads(first): grid.headingH else: 0)
+    let bottom = spots[last].top + grid.tileH
+    let shows = bottom >= y - near and top <= y + grid.listH + near
+    c = ""
+    c.at(0, top, grid.listW, bottom - top)
+    let piece = el("div", move c)
+    for index in first .. last:
+      if index == 0 or self.entries[index].category != self.entries[index - 1].category:
+        inc group
+      if shows:
+        let spot = (col: spots[index].col, top: spots[index].top - top)
+        if self.heads(index):
+          # Across its row: a category starts a row of its own.
+          piece.children.add heading(grid, spot, grid.cols, self.entries[index].category, paper)
+        look.hue = group
+        look.lit = index == lit
+        look.showing = self.entries[index].id == opener
+        piece.children.add self.tile(look, index, spot,
+          if grid.round: grid.lens(spots[index].top, scroll) else: grid)
+    list.children.add piece
+    first = last + 1
 
 const
   PaperWhite = color(1, 1, 1, 1)

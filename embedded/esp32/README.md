@@ -1974,20 +1974,61 @@ to a failed optimization; the index of the set it had stays until that
 payload has loaded, and one the runtime refuses too is dropped for the set
 from before.
 
-### How big a set may be (2026.11.12)
+### How big a set may be (2026.11.17)
 
-**As big as `/state` has room for, in up to 128 scenes**
+**As big as `/state` has room for, in up to 256 scenes**
 (`FOS_SCENE_STORE_SCENES`: the index keeps an icon of up to a kilobyte for
 each and is read whole for every catalog, which is what bounds the count).
-The store has twice as many slot files (`FOS_SCENE_STORE_SLOTS`, 256), so a
+The store has twice as many slot files (`FOS_SCENE_STORE_SLOTS`, 512), so a
 change to every scene of a full set fits beside the set it replaces until
-the index switches. Both planes send such a change as a patch to a board on
-2026.11.12 and keep to the 32 slots of the firmware before it
-(`esp32_scene_store_slots`, `esp32SceneStoreSlotsFor`). Until then a set was
-512 KB and 32 scenes whatever the partition: a reTerminal Sticky refused
-529 KB with 14 MB of its 24 MB `/state` free (`payload-too-large`, the
-hardware bench, 2026-11-18). It holds 97 scenes and 2.3 MB now, and a
-reTerminal E1002 17 scenes and 680 KB on its 1 MB `/state`.
+the index switches. A set of more is refused whole, never cut: the board
+keeps the set it has.
+
+| Firmware | Scenes | Slot files |
+|---|---|---|
+| 2026.11.17 and later | 256 | 512 |
+| 2026.11.12 to 2026.11.16 | 128 | 256 |
+| before 2026.11.12, or not known | 32, in one message of 512 KB | 32 |
+
+Both planes know the tier by the firmware a board runs
+(`esp32_scene_store_slots` / `esp32_scene_store_scenes` on a backend,
+`esp32SceneStoreSlotsFor` / `esp32SceneStoreScenesFor` on the cloud, one
+table each, `ESP32_SCENE_STORE_TIERS` and `esp32SceneStoreTiers`, which
+`test_embedded_scenes_patch_slots.py` holds to the header and to each
+other): a patch goes only where its puts fit the slots, the cloud's parts
+never hold more scenes than the board does, and a backend says in the
+frame's log, once a set, that a board on older firmware was sent more
+scenes than it holds. The browser flasher picks as many as the release it
+writes holds (`standaloneMaxScenes`, cloud/docs/flasher.md).
+
+What a set this size costs (2026-11-30):
+
+- **The index.** 256 entries that each keep the most an entry may (a
+  127-character id, a 256-byte name, a kilobyte of icon, the category and
+  the file types at 128 bytes each) are 469 KB of index, under the 512 KB
+  every reader takes (`test_a_full_set_of_the_longest_entries`); only
+  escapes go past that, and a change that would is refused with the set as
+  it was. The samples average some 360 bytes an entry: 92 KB for 256. Every
+  catalog read parses it whole (the boot, each change, the HTTP and USB
+  lists), and the runtime parses its own copy of the text
+  (`setSceneCatalog`); the C tree is let go before the runtime's is made, so
+  the two are never held together (docs/esp32-memory.md "The scene index").
+- **The work arrays.** What grew with the count is in PSRAM: the store's
+  work arrays of one change (`s_fresh`, `s_written`, one block made at the
+  first change, 1.5 KB, no longer internal `.bss`), the boot's pick
+  (`activate_from_index`, 2 KB, no longer on the main task's 8 KB stack),
+  a backend set's pieces (`fos_scene_set_t`, 2 KB), the scene store's
+  origins (51 KB, in its PSRAM block already) and the render task's
+  id-to-slot map (34 KB).
+- **The scene list.** The built-in list builds only the tiles near what it
+  shows (docs/scene-switcher.md "The tiles"), so 256 scenes cost it what a
+  screenful does.
+
+Until 2026.11.12 a set was 512 KB and 32 scenes whatever the partition: a
+reTerminal Sticky refused 529 KB with 14 MB of its 24 MB `/state` free
+(`payload-too-large`, the hardware bench, 2026-11-18). It holds 97 scenes
+and 2.3 MB now, and a reTerminal E1002 17 scenes and 680 KB on its 1 MB
+`/state`.
 
 What is **held in memory** is still bounded, at 512 KB
 (`SCENES_HELD_MAX_BYTES`): a whole payload a producer hands over in one

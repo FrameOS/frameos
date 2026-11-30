@@ -489,10 +489,17 @@ proc crowded(): seq[SwitcherEntry] =
     result.add SwitcherEntry(id: "scene-" & $(10 + i), name: "Extra " & $i,
       category: ["Clocks", "Garden", "Photos"][i div 5])
 
+proc inList(tree: SvgNode): seq[SvgNode] =
+  ## What the list (the root's first child) holds, its headings and cells, in
+  ## order: the list is built in pieces of tiles (`PieceTiles`), each a box.
+  for piece in tree.children[0].children:
+    for child in piece.children:
+      result.add child
+
 proc headings(tree: SvgNode): seq[string] =
-  ## The headings in the list (the root's first child), in order: a heading
-  ## starts with its span of text and a rule, a cell with its icon.
-  for child in tree.children[0].children:
+  ## The headings in the list, in order: a heading starts with its span of
+  ## text and a rule, a cell with its icon.
+  for child in tree.inList:
     if child.children.len >= 1 and child.children[0].tag == "span":
       result.add child.children[0].children[0].text
 
@@ -569,7 +576,7 @@ block categories_head_their_scenes_and_other_comes_last:
   let plain = newSwitcher(config(800, 480, "framebuffer"), opener = "scene-1")
   discard plain.draw(newImage(800, 480))
   doAssert plain.tree(800, 480, false).headings.len == 0
-  doAssert plain.tree(800, 480, false).children[0].children.len == 9
+  doAssert plain.tree(800, 480, false).inList.len == 9
   # E-paper, with the keys on a scene under a heading further down.
   listed = categorized()
   let paper = newSwitcher(config(800, 480, "waveshare.EPD_7in5_V2"), opener = "scene-4")
@@ -1016,6 +1023,138 @@ block the_header_searches_the_scenes:
   scene.send("keyDown", %*{"key": "Escape", "code": "Escape"})
   scene.send("open", %*{"sceneId": SceneSwitcherId})
   doAssert scene.entries.len == 20 and not scene.state.hasKey("query")
+
+proc nodesIn(n: SvgNode): int =
+  ## Every node of a tree.
+  result = 1
+  for c in n.children:
+    result += nodesIn(c)
+
+proc cellsIn(tree: SvgNode): int =
+  ## The tiles the list holds now: a tile is pressed (`on-click`), a heading not.
+  for child in tree.inList:
+    for (name, _) in child.attrs:
+      if name == "on-click":
+        inc result
+
+proc hundreds(count: int): seq[SwitcherEntry] =
+  ## `count` scenes in eight categories, a third with an icon: what an ESP32
+  ## holds from 2026.11.17 (256).
+  const Groups = ["Clocks", "Weather", "Photos", "Art", "Games", "System", "News", "Home"]
+  result = entries(count)
+  for i in 0 ..< count:
+    result[i].category = Groups[(i * 7 div 3) mod Groups.len]
+    if i mod 3 == 0:
+      result[i].icon = "M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"
+
+block hundreds_of_scenes_build_only_what_shows:
+  # 256 scenes: the tree holds the tiles near what the list shows and no
+  # more (`PieceTiles`), the list scrolls as far as all of them, and a
+  # finger, the keys, a screenful and the search reach every one.
+  listed = hundreds(256)
+  sent.setLen(0)
+  frameSettingsRead = nil
+  let scene = newSwitcher(config(480, 480, "embedded"), opener = "scene-1")
+  let grid = switcherGrid(480, 480, thumbnails = false)
+  preview("switcher-480x480-lcd-256", scene.draw(newImage565(480, 480)))
+  doAssert scene.entries.len == 256 and scene.headed
+  let tree = scene.tree(480, 480, false)
+  let built = tree.cellsIn
+  doAssert built >= grid.cols * grid.rows, "a screenful at least: " & $built
+  doAssert built <= grid.cols * (grid.rows + 4) + 16, "the tiles near what shows, not 256: " & $built
+  # A node or so a piece left empty, and the tiles' own: a fifth of the tree
+  # with every tile in it (a list as tall as all of them, as every render
+  # built it before).
+  doAssert nodesIn(tree) < 10 * built + 64, "nodes: " & $nodesIn(tree)
+  let all = scene.tree(480, 60_000, false)
+  doAssert all.cellsIn == 256
+  doAssert nodesIn(tree) * 4 < nodesIn(all), $nodesIn(tree) & " of " & $nodesIn(all)
+  echo "  256 scenes on 480x480: ", built, " tiles built, ", nodesIn(tree), " nodes of ", nodesIn(all)
+  discard scene.tree(480, 480, false)
+  # The list scrolls as far as the last tile and the padding under it.
+  let spots = scene.spots(grid)
+  let ends = spots[^1].top + grid.tileH + grid.pad - grid.listH
+  discard scene.draw(newImage565(480, 480))
+  doAssert abs(listRegion().scrollY - ends.float32) < 1, $listRegion().scrollY & " " & $ends
+  # A finger drags it to its end: the last scene in sight, and a tap picks it.
+  var drags = 0
+  while listScroll() < listRegion().scrollY and drags < 100:
+    scene.drag(240, 470, 60)
+    discard scene.draw(newImage565(480, 480))
+    doAssert scene.tree(480, 480, false).cellsIn <= grid.cols * (grid.rows + 4) + 16
+    inc drags
+  doAssert listScroll() == listRegion().scrollY, "dragged to the end: " & $listScroll()
+  doAssert shownWhole(255), "the last tile in sight at " & $listScroll()
+  preview("switcher-480x480-lcd-256-end", scene.draw(newImage565(480, 480)))
+  var r = uiTarget(SceneSwitcherId, 1).regions[tileRegion(255)]
+  sent.setLen(0)
+  scene.send("tap", touchAt(r.x + r.w / 2, r.y + r.h / 2))
+  doAssert sent.len == 1 and sent[0][1]["sceneId"].getStr() == scene.entries[255].id, $sent
+  # Dragged back a little: a tile keeps its key (its piece's place and its
+  # own in it) while the list scrolls, so what is pressed stays pressed.
+  let before = uiTarget(SceneSwitcherId, 1).regions[tileRegion(250)].key
+  scene.drag(240, 200, 260)
+  discard scene.draw(newImage565(480, 480))
+  doAssert tileRegion(250) >= 0 and uiTarget(SceneSwitcherId, 1).regions[tileRegion(250)].key == before
+
+block hundreds_of_scenes_walked_by_the_keys:
+  # E-paper with the keys: every tile they walk onto shows whole, inverted,
+  # with only the tiles around it built; a screenful goes as far.
+  listed = hundreds(256)
+  frameSettingsRead = nil
+  # Opened from the scene shown first (the categories put them in their order).
+  let scene = newSwitcher(config(800, 480, "waveshare.EPD_7in5_V2"), opener = grouped(hundreds(256))[0].id)
+  let grid = switcherGrid(800, 480, thumbnails = false)
+  discard scene.draw(newImage(800, 480))
+  for i in 1 ..< 48:
+    scene.send("button", %*{"label": "RIGHT", "role": "next", "action": "press"})
+    doAssert scene.highlighted() == i
+    discard scene.draw(newImage(800, 480))
+    doAssert shownWhole(i), "tile " & $i & " in sight at " & $listScroll()
+  # A screenful on, to the last tile, every one in sight.
+  var steps = 0
+  while scene.highlighted() < 255 and steps < 64:
+    scene.send("forward", %*{})
+    discard scene.draw(newImage(800, 480))
+    doAssert shownWhole(scene.highlighted()), "tile " & $scene.highlighted() & " at " & $listScroll()
+    doAssert scene.tree(800, 480, true).cellsIn <= grid.cols * (grid.rows + 4) + 16
+    inc steps
+  doAssert scene.highlighted() == 255, $scene.highlighted()
+  let image = scene.draw(newImage(800, 480))
+  preview("switcher-800x480-eink-256-end", oneBit(image))
+  # The last tile inverted: ink behind it.
+  let r = uiTarget(SceneSwitcherId, 1).regions[tileRegion(255)]
+  var ink = 0
+  for y in int(r.y) ..< int(r.y + r.h):
+    for x in int(r.x) ..< int(r.x + r.w):
+      if image[x, y].r < 128: inc ink
+  doAssert ink * 2 > int(r.w * r.h), "the highlighted tile is inverted: " & $ink
+  # Round from the last to the first: the list at its top again.
+  scene.send("forward", %*{})
+  discard scene.draw(newImage(800, 480))
+  doAssert scene.highlighted() == 0 and listScroll() == 0
+  # The search keeps the scenes it holds, whatever their number.
+  scene.state["query"] = %"night"
+  discard scene.draw(newImage(800, 480))
+  doAssert scene.entries.len == 13, $scene.entries.len # "Night sky" is every twentieth from the eighth
+  for entry in scene.entries:
+    doAssert "Night" in entry.name, entry.name
+
+block hundreds_of_scenes_on_a_round_panel:
+  # The lens on a round panel with 256: the tiles near the circle built, every
+  # region on the glass, at the top and at the end.
+  listed = hundreds(256)
+  let scene = newSwitcher(config(480, 480, "pimoroni.hyperpixel2r"), opener = "scene-1")
+  let grid = switcherGrid(480, 480, false, round = true)
+  discard scene.draw(newImage(480, 480))
+  onTheGlass("256 at the top")
+  doAssert scene.tree(480, 480, false).cellsIn <= grid.cols * (grid.rows + 4) + 16
+  scene.state["highlight"] = %scene.entries[255].id
+  scene.send("button", %*{"label": "LEFT", "role": "prev", "action": "press"})
+  scene.send("button", %*{"label": "RIGHT", "role": "next", "action": "press"})
+  discard scene.draw(newImage(480, 480))
+  doAssert shownWhole(255), "the last tile in sight at " & $listScroll()
+  onTheGlass("256 at the end")
 
 block the_frames_home_stays:
   # What an ESP32 that takes taps starts on with nothing picked and no scene

@@ -41,6 +41,10 @@ const MAX_TAPS = Number(args.taps || 16)
 const MIN_TEXT_PX = Number(args.minText || 9) // what a person must read, in canvas pixels
 const LAYOUT = args.layout || '' // a layout sample's folder: every scene wears it
 const BUILTINS = !!args.builtins // the scene list, settings and frame page instead of the scenes
+// How many scenes the frame holds in --builtins (`--sceneCount`): a third of
+// the samples, 45, without it; past the samples, light copies of them under
+// ids and names of their own (an ESP32 holds 256 from 2026.11.17).
+const SCENE_COUNT = args.sceneCount ? Math.max(2, Number(args.sceneCount)) : null
 const CACHE_DIR = args.cache || join(process.env.HOME, '.frameos-bench/ux/http-cache')
 mkdirSync(CACHE_DIR, { recursive: true })
 
@@ -682,7 +686,8 @@ function backGesture() {
 }
 
 // --------------------------------------------------------------- run
-const outDir = join(OUT, PANEL_KEY + (LAYOUT ? '@' + LAYOUT.replace(/[^a-zA-Z0-9]+/g, '-') : '') + (BUILTINS ? '@builtins' : ''))
+const outDir = join(OUT, PANEL_KEY + (LAYOUT ? '@' + LAYOUT.replace(/[^a-zA-Z0-9]+/g, '-') : '') +
+  (BUILTINS ? '@builtins' + (SCENE_COUNT ? `-${SCENE_COUNT}` : '') : ''))
 mkdirSync(outDir, { recursive: true })
 const results = []
 const safe = (s) => s.replace(/[^a-zA-Z0-9._-]+/g, '_').slice(0, 60)
@@ -710,7 +715,17 @@ console.error(`[${PANEL_KEY}] ${W}x${H} rot ${panel.rotate || 0} fmt ${panel.pix
 async function runBuiltins() {
   const many = sceneList.filter((_, i) => i % 3 === 0).slice(0, 44)
   const home = sceneList.find((s) => s.__folder === 'Clock')
-  const set = [home, ...many.filter((s) => s.id !== home.id)]
+  const set = [home, ...many.filter((s) => s.id !== home.id)].slice(0, SCENE_COUNT ?? undefined)
+  // More than that: light copies of the samples, each its own id and name with
+  // the sample's icon and category and no nodes. The list reads a scene's
+  // name, icon and category and nothing else, and a board holds one scene
+  // and its index, never all of them parsed as this runtime would.
+  for (let k = 0; SCENE_COUNT !== null && set.length < SCENE_COUNT; k++) {
+    const s = sceneList[k % sceneList.length]
+    const copy = Math.floor(k / sceneList.length) + 2
+    set.push({ id: `${s.id}~${copy}`, name: `${s.name || s.id} ${copy}`, settings: { icon: s.settings?.icon,
+      category: s.settings?.category }, nodes: [], edges: [], fields: [], __folder: s.__folder })
+  }
   const results = []
   const shots = []
   let prev = null
@@ -722,17 +737,31 @@ async function runBuiltins() {
   }
   const step = (tag, fn) => {
     const before = currentScene()
+    // The step's own peak over what was live before it (the model's ceiling's
+    // accounting: what a board's PSRAM would have to hold for it).
+    let memBefore = null
+    try {
+      call('frameos_wasm_memory_reset_peak', null, [], [])
+      memBefore = call('frameos_wasm_memory_used', 'number', [], [])
+    } catch {}
     const t0 = performance.now()
     const delivered = fn()
     const inputMs = performance.now() - t0
     const r = render()
     const l = takeLogs()
+    let memPeak = null
+    try {
+      memPeak = memBefore === null ? null : call('frameos_wasm_memory_peak', 'number', [], []) - memBefore
+    } catch {}
+    const placed = uiElements()
     const s = { tag, before, after: currentScene(), delivered, inputMs: Math.round(inputMs), renderMs: Math.round(r.ms), code: r.code,
-      changed: diffFraction(prev, r.pixels), logErrors: errorsIn(l), error: r.error, shot: save(tag, r),
+      changed: diffFraction(prev, r.pixels), logErrors: errorsIn(l), error: r.error, shot: save(tag, r), memPeak,
+      uiElements: placed ? placed.filter((e) => e.scene === currentScene()).length : null,
       press: pressMap().filter((p) => p.taken).length, texts: textProblems(currentScene()), elements: elementProblems(currentScene()) }
     prev = r.pixels
     results.push(s)
-    console.error(`[${PANEL_KEY}] ${tag}: ${s.after} ${s.renderMs} ms changed ${s.changed}`)
+    console.error(`[${PANEL_KEY}] ${tag}: ${s.after} ${s.renderMs} ms changed ${s.changed}` +
+      (memPeak === null ? '' : ` peak +${Math.round(memPeak / 1024)} KB`) + (s.uiElements === null ? '' : ` ${s.uiElements} elements`))
     return s
   }
   const ev = (name, payload = {}) => () => call('frameos_wasm_event', 'boolean', ['string', 'string'], [name, JSON.stringify(payload)])
@@ -769,7 +798,7 @@ async function runBuiltins() {
     }
   }
   const saveResults = () =>
-    writeFileSync(join(outDir, 'builtins.json'), JSON.stringify({ panel: PANEL_KEY, layout: LAYOUT, W, H, results }, null, 1))
+    writeFileSync(join(outDir, 'builtins.json'), JSON.stringify({ panel: PANEL_KEY, layout: LAYOUT, W, H, scenes: set.length, results }, null, 1))
   await bootBig()
   step('00-home-scene', () => 0)
   const keys = panel.keys || []

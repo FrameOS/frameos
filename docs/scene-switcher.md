@@ -243,6 +243,29 @@ Sticky's home screen left it below the hole, 2026-11-25), and then up to
 where a row starts, so the list's first row shows whole (never a row of
 names whose icons are above the edge), short of the list's end.
 
+**Only what is near the screen is built** (2026-11-30, for the 256 scenes
+an ESP32 holds from 2026.11.17). The list is made of pieces of eight tiles
+(`PieceTiles`), each a box at the place its rows have in the list and at its
+own place among the list's children: the pieces whose rows are in sight, or
+a row away from it, get their tiles and headings, and every other piece is
+an empty box as tall as its rows. So the list scrolls exactly as far as
+before, the keys and a finger reach every tile, and a tile keeps its key
+(its piece's place, then its own in the piece: docs/jsx-ui.md "Keys") while
+the list scrolls, so a pressed tile stays pressed and the layout's memo
+keeps its answers. Every scroll is a render that builds the pieces again
+around where the list is (a drag, the wheel, the keys' `reveal`, a
+screenful, the round panel's lens); the place is the one the layout will
+keep, so a scroll asked past the end builds the end. The Code editor's
+file view and the Browser sample draw only what shows the same way. With
+256 scenes in eight categories a 480x480 LCD builds 48 tiles and 349 nodes,
+where every tile was 1,687 (`test_scene.nim`
+`hundreds_of_scenes_build_only_what_shows`). In the UX bench's model of each
+board's memory (`tools/ux-bench`, `--builtins 1 --sceneCount 256`), opening
+the list with 256 scenes peaked at 1.3 MB on the reTerminal Sticky, 2.1 MB on
+the E1003 and 0.9 MB on the SenseCAP Indicator, where it was 5.3, 5.3 and 4.4
+MB, and each scroll or key after it at about 0.35 MB on the Sticky, where it
+was 1.6 MB.
+
 The header ends with the gear and Close. **A frame that takes no taps has no
 Close**: e-paper whose event map binds its keys and nothing else
 (`takesNoTaps`; every touch preset binds the edge swipes, so a map of keys
@@ -427,3 +450,7 @@ The icon view (2026-11-21) replaced the number row, the name-card layout,
 the densest-grid search and the picture tiles with one fixed cell, a category
 color table and headings that flow with the cells: the firmware-size comment
 on that pull request (#940) is the number.
+
+Building only the pieces near the screen (2026-11-30) is a loop over the
+pieces and a test per piece where the loop over the tiles was: the
+firmware-size comment on its pull request is the number.

@@ -311,6 +311,41 @@ export function frameHardwareIsEsp32(frame: {
   );
 }
 
+/**
+ * A device's hardware report as a plane keeps it: whole within `maxBytes`
+ * (the frame hub's maxHardwareBytes, and an enrollment's the same), else
+ * without the one part that grows with the scenes, an ESP32's size of each
+ * scene on its state partition (`storage.sceneBytes`: up to 256 of them from
+ * firmware 2026.11.17, some 12 KB of ids), else nothing. A report over the
+ * cap used to be dropped whole, its platform with it. Never cut otherwise:
+ * what is kept is what the device said.
+ */
+export function hardwareReport(value: unknown, maxBytes: number): Record<string, unknown> | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return null;
+  }
+  const fits = (report: unknown) => {
+    try {
+      return Buffer.byteLength(JSON.stringify(report) ?? "null", "utf8") <= maxBytes;
+    } catch {
+      return false;
+    }
+  };
+  const report = value as Record<string, unknown>;
+  if (fits(report)) {
+    return report;
+  }
+  const storage = report.storage;
+  if (storage && typeof storage === "object" && !Array.isArray(storage) && "sceneBytes" in storage) {
+    const { sceneBytes: _sizes, ...rest } = storage as Record<string, unknown>;
+    const lighter = { ...report, storage: rest };
+    if (fits(lighter)) {
+      return lighter;
+    }
+  }
+  return null;
+}
+
 /** The contract profile a frame validates against. */
 export function frameContractProfile(frame: { hardware: unknown }): ContractProfile {
   return frameHardwareIsEsp32(frame) ? "esp32" : "linux";

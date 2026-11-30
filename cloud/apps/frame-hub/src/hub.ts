@@ -45,6 +45,7 @@ import {
   frameForLinkedClient,
   frameHardwareIsEsp32,
   frameImageAssetPath,
+  hardwareReport,
   framePreviewIsWatched,
   frameTelemetryLogsScope,
   frameTelemetryMetricsScope,
@@ -96,6 +97,7 @@ import {
   buildScenesKeepMessage,
   buildScenesPatchMessage,
   esp32MaxMessageBytes,
+  esp32SceneStoreScenesFor,
   esp32SceneStoreSlotsFor,
   esp32SceneStoreSlotsVersion,
   nextScenesPart,
@@ -1065,10 +1067,12 @@ export async function startFrameHub(
     session: DeviceSession,
     command: { id: string; payload: unknown },
     base: HeldScenes | null,
-    input: { part: ScenesPartRecord | null; retry: boolean; showing: unknown },
+    input: { frameosVersion: string; part: ScenesPartRecord | null; retry: boolean; showing: unknown },
   ): Promise<OutgoingCommand | { fail: string } | { skip: true }> {
     const partId = randomUUID();
-    const step = nextScenesPart(command, base, { partId, showing: input.showing });
+    // As many scenes as the board's firmware holds (128 before 2026.11.17).
+    const limits = { maxScenes: esp32SceneStoreScenesFor(input.frameosVersion) };
+    const step = nextScenesPart(command, base, { limits, partId, showing: input.showing });
     if (!step.ok) {
       return { fail: step.error };
     }
@@ -1229,7 +1233,12 @@ export async function startFrameHub(
           (part !== null ||
             Buffer.byteLength(JSON.stringify(patch ?? commandMessage(command)), "utf8") > esp32MaxMessageBytes)
         ) {
-          return scenesPartMessage(session, command, base, { part, retry, showing });
+          return scenesPartMessage(session, command, base, {
+            frameosVersion: frame.frameosVersion,
+            part,
+            retry,
+            showing,
+          });
         }
         if (patch) {
           session.patchedCommands.add(command.id);
@@ -1482,9 +1491,10 @@ export async function startFrameHub(
         // The device reports its hardware facts (panel, memory, partition
         // sizes) on every hello; without this refresh the enrollment-time
         // snapshot goes stale the first time the panel or firmware changes.
-        ...(isRecord(hello.hardware) &&
-        withinJsonByteLimit(hello.hardware, maxHardwareBytes)
-          ? { hardware: hello.hardware }
+        // Past the cap, without each scene's size on an ESP32's /state
+        // (256 of them from 2026.11.17), never dropped whole for those.
+        ...(hardwareReport(hello.hardware, maxHardwareBytes)
+          ? { hardware: hardwareReport(hello.hardware, maxHardwareBytes) }
           : {}),
       })
       .where(eq(frames.id, frameId));
@@ -2303,9 +2313,8 @@ export async function startFrameHub(
         // framebuffer frame that learned its panel size after hello (Pi 5
         // late KMS) sends one, so the workspace stops showing the image's
         // 800x480 default. Same size gate as hello.
-        ...(isRecord(rest.hardware) &&
-        withinJsonByteLimit(rest.hardware, maxHardwareBytes)
-          ? { hardware: rest.hardware }
+        ...(hardwareReport(rest.hardware, maxHardwareBytes)
+          ? { hardware: hardwareReport(rest.hardware, maxHardwareBytes) }
           : {}),
       })
       .where(eq(frames.id, session.frame.id));

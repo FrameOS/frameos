@@ -27,6 +27,7 @@ import {
   frameTelemetryMetricsScope,
   isValidEd25519PublicKey,
   redeemClaimToken,
+  hardwareReport,
 } from "../../../../src/lib/frames";
 import { notifyFrameAdded } from "../../../../src/lib/activity-notifications";
 import { accountLimits, countCloudRenderedFramesForAccount, hardwareIsCloudRendered } from "../../../../src/lib/usage";
@@ -111,16 +112,10 @@ function frameWsUrl(request: NextRequest): string | undefined {
 }
 
 function parseHardware(value: unknown): Record<string, unknown> | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    return null;
-  }
   // The frame hub's maxHardwareBytes (frame-hub protocol.ts): the same report
-  // refreshed on hello. 8 KB, with an ESP32's per-scene sizes in storage.
-  const serialized = JSON.stringify(value);
-  if (serialized.length > 8 * 1024) {
-    return null;
-  }
-  return value as Record<string, unknown>;
+  // refreshed on hello. 8 KB, an ESP32's per-scene sizes in storage left out
+  // past it (a board of 256 scenes).
+  return hardwareReport(value, 8 * 1024);
 }
 
 // Device enrollment (wire contract: docs/cloud-frames.md "Enrollment").

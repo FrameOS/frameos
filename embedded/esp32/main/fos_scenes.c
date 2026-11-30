@@ -1099,13 +1099,14 @@ static int load_scene_index(void)
             s_slot_count++;
         }
     }
-    if (s_slot_count > 0) {
-        /* The runtime now knows every scene by name without parsing one. */
-        char *catalog = cJSON_PrintUnformatted(index);
-        if (catalog != NULL) frameos_nim_set_scene_catalog(catalog);
-        cJSON_free(catalog);
-    }
+    /* The runtime now knows every scene by name without parsing one. The
+     * tree goes first: the runtime parses its own copy of the text, and with
+     * 256 scenes the two trees and three texts together were twice the
+     * index's peak (docs/esp32-memory.md, "The scene index"). */
+    char *catalog = s_slot_count > 0 ? cJSON_PrintUnformatted(index) : NULL;
     cJSON_Delete(index);
+    if (catalog != NULL) frameos_nim_set_scene_catalog(catalog);
+    cJSON_free(catalog);
     return s_slot_count;
 }
 
@@ -1209,7 +1210,10 @@ static bool activate_from_index(const char *origin)
 {
     if (load_scene_index() == 0) return false;
 
-    fos_boot_scene_t scenes[SCENES_SET_MAX];
+    /* Not on the stack: 256 of them are 2 KB, and the first call is the boot's,
+     * on the main task's 8 KB. */
+    fos_boot_scene_t *scenes = fos_cold_calloc((size_t)s_slot_count, sizeof(*scenes));
+    if (scenes == NULL) return false;
     for (int i = 0; i < s_slot_count; i++) {
         scenes[i] = (fos_boot_scene_t){
             .id = s_slots[i].id, .is_layout = s_slots[i].is_layout, .is_default = s_slots[i].is_default};
@@ -1235,12 +1239,13 @@ static bool activate_from_index(const char *origin)
      * runtime finds no taps to take), and the switcher opens over it as the
      * frame's home (fos_boot_scene.h). */
     bool home = fos_boot_scene_home(scenes, s_slot_count, scene_id);
+    int other = fos_boot_scene_other(scenes, s_slot_count, scene_id);
+    free(scenes);
     if (pick >= 0 && strcmp(s_slots[pick].id, scene_id) == 0 && consume_oom_scene_mark(scene_id)) {
         /* The scene that drove the last restart out of memory. Rendering it
          * again here — before the cloud session is even up — would loop the
          * board; start on the next scene of the payload instead (a lone
          * scene has no alternative and is retried). */
-        int other = fos_boot_scene_other(scenes, s_slot_count, scene_id);
         if (other >= 0) {
             ESP_LOGW(TAG, "last scene %s aborted out of memory before the restart; starting on %s",
                      scene_id, s_slots[other].id);
@@ -3134,7 +3139,8 @@ fos_scene_set_t *fos_scenes_backend_fetch(bool force, char *etag_out, size_t eta
          * reTerminal E1004 (no-memory, 378-415 KB, 2026-11-16). An answer
          * over what is held in memory, or one there was no block for (the
          * second try), goes straight into the store (backend_spool). */
-        fos_scene_set_t *pieces = calloc(1, sizeof(*pieces));
+        /* 2 KB of pointers and lengths for 256 scenes: PSRAM's (fos_cold_calloc). */
+        fos_scene_set_t *pieces = fos_cold_calloc(1, sizeof(*pieces));
         fos_http_response_t response = {0};
         spool_t spool = {0};
         fos_scene_sink_t sink = {.begin = spool_begin, .bytes = spool_bytes, .end = spool_end, .ctx = &spool};

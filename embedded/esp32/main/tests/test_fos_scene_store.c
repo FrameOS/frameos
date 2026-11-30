@@ -754,6 +754,63 @@ static void test_the_index_stays_readable(void)
     free(scene);
 }
 
+/* A full set of scenes that each keep the most the index takes of one (a
+ * 127-character id, a 256-byte name, a kilobyte of icon, a category and the
+ * file types of 128 bytes, "WxH" of 32) is still an index every reader
+ * takes: what FOS_SCENE_STORE_SCENES may be is bounded by this (some 470 KB
+ * of FOS_SCENE_STORE_MAX_BYTES at 256 scenes). Only escapes go past it, and
+ * those are refused (test_the_index_stays_readable). */
+static void test_a_full_set_of_the_longest_entries(void)
+{
+    fresh_dir();
+    enum { SCENE_LEN = 2048 };
+    char *texts = malloc((size_t)FOS_SCENE_STORE_SCENES * SCENE_LEN);
+    fos_scene_store_put_t *puts = malloc(sizeof(*puts) * FOS_SCENE_STORE_SCENES);
+    char id[FOS_SCENE_STORE_ID_LEN], first[FOS_SCENE_STORE_ID_LEN], name[257], icon[1025], text[129], size[33];
+    memset(name, 'n', 256);
+    name[256] = '\0';
+    /* An icon's path: one move and its numbers, as long as it may be. */
+    memset(icon, '1', 1024);
+    icon[0] = 'M';
+    icon[1024] = '\0';
+    memset(text, 'c', 128);
+    text[128] = '\0';
+    memset(size, '9', 32);
+    size[32] = '\0';
+    for (int i = 0; i < FOS_SCENE_STORE_SCENES; i++) {
+        /* Its number, then the rest of the 127 characters an id may be. */
+        memset(id, 'i', sizeof(id) - 1);
+        id[sizeof(id) - 1] = '\0';
+        char number[8];
+        snprintf(number, sizeof(number), "%04d", i);
+        memcpy(id, number, 4);
+        if (i == 0) memcpy(first, id, sizeof(id));
+        char *scene = texts + (size_t)i * SCENE_LEN;
+        int len = snprintf(scene, SCENE_LEN,
+                           "{\"id\":\"%s\",\"name\":\"%s\",\"refreshInterval\":3600,\"settings\":{\"icon\":\"%s\","
+                           "\"category\":\"%s\",\"opens\":\"%s\",\"windowSize\":\"%s\"}}",
+                           id, name, icon, text, text, size);
+        CHECK(len > 0 && len < SCENE_LEN);
+        puts[i] = (fos_scene_store_put_t){scene, (size_t)len};
+    }
+    fos_scene_store_result_t result;
+    fos_scene_store_change_t all = {.puts = puts, .put_count = FOS_SCENE_STORE_SCENES, .replace_all = true};
+    CHECK(fos_scene_store_apply(&all, &result, NULL, NULL) == FOS_SCENE_STORE_OK);
+    CHECK(result.scene_count == FOS_SCENE_STORE_SCENES);
+    long index_bytes = named_file_size("scene-index.json");
+    CHECK(index_bytes > 400 * 1024 && index_bytes <= FOS_SCENE_STORE_MAX_BYTES);
+    printf("  a full set of the longest entries: %d scenes, %ld bytes of index (of %d)\n", FOS_SCENE_STORE_SCENES,
+           index_bytes, FOS_SCENE_STORE_MAX_BYTES);
+    /* Every entry kept all of it, and the index reads back whole. */
+    CHECK(entry_says(first, "icon", icon) && entry_says(first, "name", name));
+    CHECK(entry_says(first, "category", text) && entry_says(first, "windowSize", size));
+    entry_t *entries = calloc(FOS_SCENE_STORE_SCENES + 1, sizeof(*entries));
+    CHECK(read_entries(entries, FOS_SCENE_STORE_SCENES + 1) == FOS_SCENE_STORE_SCENES);
+    free(entries);
+    free(puts);
+    free(texts);
+}
+
 static void test_layouts_and_the_default(void)
 {
     fresh_dir();
@@ -1104,7 +1161,7 @@ static void test_a_whole_set_at_once_where_there_is_room(void)
     /* Room but no slots for all of them at once: the long way, which gives
      * each replaced file back before the next. */
     fresh_dir();
-    enum { MANY = 100 };
+    enum { MANY = FOS_SCENE_STORE_SLOTS / 3 + 1 }; /* three times that is more slots than there are */
     static char small[3][MANY][32];
     fos_scene_store_put_t lots[MANY];
     for (int v = 0; v < 3; v++) {
@@ -1113,7 +1170,7 @@ static void test_a_whole_set_at_once_where_there_is_room(void)
     for (int i = 0; i < MANY; i++) lots[i] = (fos_scene_store_put_t){small[0][i], strlen(small[0][i])};
     fos_scene_store_change_t first = {.puts = lots, .put_count = MANY, .replace_all = true};
     CHECK(fos_scene_store_apply(&first, &result, NULL, NULL) == FOS_SCENE_STORE_OK);
-    /* Each replaced once, no sweep: two hundred slots hold a file. */
+    /* Each replaced once, no sweep: twice MANY slots hold a file. */
     for (int i = 0; i < MANY; i++) {
         fos_scene_store_put_t put = {small[1][i], strlen(small[1][i])};
         fos_scene_store_change_t one = {.puts = &put, .put_count = 1};
@@ -1578,6 +1635,7 @@ int main(void)
     test_category_in_the_index();
     test_opens_in_the_index();
     test_the_index_stays_readable();
+    test_a_full_set_of_the_longest_entries();
     test_replace_all();
     test_every_2_kb_written_is_paced();
     test_a_set_file_from_its_scenes();

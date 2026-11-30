@@ -47,6 +47,7 @@ import { serverRenderedBoardScene } from "../../../../auth-web/src/lib/cloud-ren
 import {
   esp32MaxMessageBytes,
   esp32SceneStoreScenes,
+  esp32SceneStoreScenesFor,
   esp32SceneStoreSlotsVersion,
 } from "../../../../auth-web/src/lib/scenes-patch";
 import {
@@ -1005,6 +1006,8 @@ describe("scenes_patch", () => {
 // would be over an ESP32's cap on a message (512 KiB) goes out as several.
 describe("a set in parts", () => {
   const esp32 = { frameos_version: esp32SceneStoreSlotsVersion, hardware: { platform: "esp32-s3" } };
+  // What a set holds on that firmware's store: fewer than on the newest.
+  const heldMost = esp32SceneStoreScenesFor(esp32.frameos_version);
   type Scene = { id: string; name: string; nodes: never[]; pad?: string; v?: number };
   const scene = (id: string, kb: number, v?: number): Scene => ({
     id,
@@ -1019,7 +1022,7 @@ describe("a set in parts", () => {
   // The firmware's side of a scene message (embedded/esp32/main/fos_cloud.c):
   // a message over the cap is refused, a patch is taken only against the
   // checksum last applied (one whose own checksum is held is acked and
-  // changes nothing), `order` names scenes held or put, at most 128. Taken,
+  // changes nothing), `order` names scenes held or put, at most `heldMost`. Taken,
   // it is acked, and `scene_ack`ed once live: only then does the checksum the
   // next patch must name move.
   class Board {
@@ -1054,7 +1057,7 @@ describe("a set in parts", () => {
         return "message_too_large";
       }
       if (message.type === "set_scenes") {
-        return (message.scenes as Scene[]).length > esp32SceneStoreScenes ? "scene_store_failed" : undefined;
+        return (message.scenes as Scene[]).length > heldMost ? "scene_store_failed" : undefined;
       }
       if (message.checksum === this.applied) {
         return undefined;
@@ -1068,7 +1071,7 @@ describe("a set in parts", () => {
       if (order.length === 0 || !order.every((id) => known.has(id))) {
         return "patch_refused";
       }
-      return order.length > esp32SceneStoreScenes ? "no_room" : undefined;
+      return order.length > heldMost ? "no_room" : undefined;
     }
 
     apply(message: Record<string, unknown>) {
@@ -1472,10 +1475,12 @@ describe("a set in parts", () => {
   });
 
   it("fails a set the board can never be sent, before a byte goes out", async () => {
+    expect(heldMost).toBeLessThan(esp32SceneStoreScenes);
     const { device, frame } = await boardWithSetOne();
     for (const [scenes, error] of [
-      // More scenes than a board's set holds.
-      [Array.from({ length: esp32SceneStoreScenes + 1 }, (_, i) => scene(`s-${i}`, 5)), "too_many_scenes"],
+      // More scenes than this board's set holds: fewer than the newest
+      // firmware's, which the hub must not send it.
+      [Array.from({ length: heldMost + 1 }, (_, i) => scene(`s-${i}`, 5)), "too_many_scenes"],
       // One scene no message holds.
       [[scene("a", 1), scene("huge", 520)], "payload_too_large"],
     ] as const) {
@@ -3032,6 +3037,22 @@ describe("inbound size limits", () => {
     }, "state after oversized hardware");
     const [after] = await db.select().from(frames).where(eq(frames.id, frame.id));
     expect((after?.hardware as Record<string, unknown>).width).toBe(1920);
+
+    // Over the cap by each scene's size on an ESP32's /state alone (256
+    // scenes, from 2026.11.17): kept without those sizes, never dropped whole.
+    const sceneBytes = Object.fromEntries(Array.from({ length: 256 }, () => [randomUUID(), 12_544]));
+    device.send({
+      hardware: { platform: "esp32-s3", width: 800, storage: { sceneCount: 256, sceneBytes } },
+      id: randomUUID(),
+      states: { active_scene: "clock" },
+      type: "state",
+    });
+    const esp32 = await waitFor(async () => {
+      const [r] = await db.select().from(frames).where(eq(frames.id, frame.id));
+      const hardware = r?.hardware as Record<string, unknown> | null;
+      return hardware?.platform === "esp32-s3" ? hardware : undefined;
+    }, "hardware kept without the scenes' sizes");
+    expect(esp32).toEqual({ platform: "esp32-s3", width: 800, storage: { sceneCount: 256 } });
     device.ws.close();
   });
 
