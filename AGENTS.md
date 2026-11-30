@@ -556,9 +556,10 @@
   queued `set_scenes` carries them, never a second command); on a backend the
   switch rides the queue behind a forced pull that still asks for a patch. The
   device writes a change that activates its scene unpaced (`s_store_urgent`).
-- **A set is as big as `/state` has room for, in up to 128 scenes** (256 slot
+- **A set is as big as `/state` has room for, in up to 256 scenes** (512 slot
   files, so a change to every scene fits beside the set; the README's "How
-  big a set may be"). What is HELD in memory stays 512 KB
+  big a set may be"; 128 and 256 on firmware 2026.11.12 to 2026.11.16, 32
+  before). What is HELD in memory stays 512 KB
   (`SCENES_HELD_MAX_BYTES`: a producer's whole payload, a backend answer in
   blocks); a backend answer over it, or one there was no block for, is read
   straight into slot files no index names (`fos_scene_pieces_read_to`, the
@@ -566,9 +567,13 @@
   `fos_scene_meta.c`) and committed as one change on the render task. A new
   way to bring a set in goes through the staging or the one-scene calls,
   never a bigger block. One staging at a time; a staged file is no sweep's
-  and no put's. The planes know the slots by the firmware a board runs
-  (`esp32_scene_store_slots`, `esp32SceneStoreSlotsFor`): change the header
-  and both together.
+  and no put's. The planes know the slots and the scenes by the firmware a
+  board runs (one table each: the backend's `ESP32_SCENE_STORE_TIERS`, the
+  cloud's `esp32SceneStoreTiers`), and so does the browser flasher
+  (`standaloneMaxScenes`, by the release it writes): change the header, add
+  a tier to both tables and the flasher's, together. The scene list builds
+  only the tiles near what it shows (`PieceTiles`): keep it that way, a
+  set is many screenfuls.
 - Flash is erased before it is written, and finding what to erase must not
   cost a walk of the partition per block: `fos_spiffs_gc.c` walks once, from
   where it stopped. Emptying files is a write a page too: the store task does

@@ -8,10 +8,13 @@ import {
   buildScenesPatchMessage,
   esp32MaxMessageBytes,
   esp32SceneStoreScenes,
+  esp32SceneStoreScenesBefore,
+  esp32SceneStoreScenesFor,
   esp32SceneStoreSlots,
   esp32SceneStoreSlotsBefore,
   esp32SceneStoreSlotsFor,
   esp32SceneStoreSlotsVersion,
+  esp32SceneStoreTiers,
   esp32ScenesPartBytes,
   nextScenesPart,
   patchLeavesPanel,
@@ -27,6 +30,11 @@ describe("scenes_patch and the board's slots", () => {
     const header = firmware("fos_scene_store.h");
     expect(Number(/#define\s+FOS_SCENE_STORE_SLOTS\s+(\d+)/.exec(header)?.[1])).toBe(esp32SceneStoreSlots);
     expect(Number(/#define\s+FOS_SCENE_STORE_SCENES\s+(\d+)/.exec(header)?.[1])).toBe(esp32SceneStoreScenes);
+    // The newest tier is the header's, and every tier has twice the slots.
+    expect(esp32SceneStoreTiers[0]).toMatchObject({ scenes: esp32SceneStoreScenes, slots: esp32SceneStoreSlots });
+    for (const tier of esp32SceneStoreTiers) {
+      expect(tier.slots).toBe(2 * tier.scenes);
+    }
     const cap = /#define\s+FOS_CLOUD_WS_MAX_MSG\s+\((\d+)\s*\*\s*(\d+)\)/.exec(firmware("fos_cloud.c"));
     expect(Number(cap?.[1]) * Number(cap?.[2])).toBe(esp32MaxMessageBytes);
     expect(esp32ScenesPartBytes).toBeLessThan(esp32MaxMessageBytes);
@@ -53,13 +61,28 @@ describe("scenes_patch and the board's slots", () => {
     expect(esp32SceneStoreSlotsBefore).toBe(32);
     expect(esp32SceneStoreSlotsFor("2026.11.11")).toBe(32);
     expect(esp32SceneStoreSlotsFor("2026.11.6")).toBe(32);
-    expect(esp32SceneStoreSlotsFor("2026.11.12")).toBe(esp32SceneStoreSlots);
-    expect(esp32SceneStoreSlotsFor("v2026.11.12+abc")).toBe(esp32SceneStoreSlots);
+    expect(esp32SceneStoreSlotsFor("2026.11.12")).toBe(256);
+    expect(esp32SceneStoreSlotsFor("v2026.11.12+abc")).toBe(256);
+    expect(esp32SceneStoreSlotsFor("2026.11.16")).toBe(256);
+    expect(esp32SceneStoreSlotsFor("2026.11.17")).toBe(esp32SceneStoreSlots);
+    expect(esp32SceneStoreSlotsFor("v2026.11.17+abc")).toBe(esp32SceneStoreSlots);
     expect(esp32SceneStoreSlotsFor("2026.12.1")).toBe(esp32SceneStoreSlots);
     expect(esp32SceneStoreSlotsFor("2027.1.0")).toBe(esp32SceneStoreSlots);
     // Not known: the fewest, a patch that fits any board.
     expect(esp32SceneStoreSlotsFor(null)).toBe(32);
     expect(esp32SceneStoreSlotsFor("dev")).toBe(32);
+    // The parts begin with the first tier.
+    expect(esp32SceneStoreSlotsVersion).toBe(esp32SceneStoreTiers[esp32SceneStoreTiers.length - 1]?.since);
+  });
+
+  it("knows the scenes a set holds by the firmware a board runs", () => {
+    expect(esp32SceneStoreScenesBefore).toBe(32);
+    expect(esp32SceneStoreScenesFor("2026.11.11")).toBe(32);
+    expect(esp32SceneStoreScenesFor("2026.11.12")).toBe(128);
+    expect(esp32SceneStoreScenesFor("2026.11.16+abc")).toBe(128);
+    expect(esp32SceneStoreScenesFor("2026.11.17")).toBe(esp32SceneStoreScenes);
+    expect(esp32SceneStoreScenesFor("2027.1.0")).toBe(256);
+    expect(esp32SceneStoreScenesFor(null)).toBe(32);
   });
 });
 
@@ -168,8 +191,14 @@ describe("scenes_patch", () => {
 // taken only against the checksum last applied and one whose checksum it
 // holds acked as applied already (ws_handle_set_scenes), and the store's
 // change (fos_scene_store_apply: every put a new slot beside the set held,
-// `order` naming a scene held or put, 128 scenes at most, never none).
+// `order` naming a scene held or put, as many scenes as its firmware's store
+// holds at most, never none). The newest firmware's store unless it is told.
 class Board {
+  constructor(
+    readonly maxScenes: number = esp32SceneStoreScenes,
+    readonly slots: number = esp32SceneStoreSlots,
+  ) {}
+
   scenes: Array<{ id: string }> = [];
   applied = "";
   // Every set this board held, for what must be true of each.
@@ -182,7 +211,7 @@ class Board {
     const checksum = String(message.checksum);
     if (message.type === "set_scenes") {
       const scenes = message.scenes as Array<{ id: string }>;
-      if (scenes.length === 0 || scenes.length > esp32SceneStoreScenes) {
+      if (scenes.length === 0 || scenes.length > this.maxScenes) {
         return "scene_store_failed";
       }
       return this.hold(scenes, checksum);
@@ -194,7 +223,7 @@ class Board {
       return "base_mismatch";
     }
     const put = message.put as Array<{ id: string }>;
-    if (this.scenes.length + put.length > esp32SceneStoreSlots) {
+    if (this.scenes.length + put.length > this.slots) {
       return "no_room";
     }
     const next: Array<{ id: string }> = [];
@@ -208,7 +237,7 @@ class Board {
     if (next.length === 0) {
       return "patch_refused";
     }
-    if (next.length > esp32SceneStoreScenes) {
+    if (next.length > this.maxScenes) {
       return "no_room";
     }
     return this.hold(next, checksum);
@@ -240,13 +269,15 @@ function deliver(
   payload: Record<string, unknown>,
   input: { base?: HeldScenes | null; limits?: { partBytes: number }; showing?: string } = {},
 ): Array<Record<string, unknown>> {
+  // As the hub sends it: as many scenes as the board's firmware holds.
+  const limits = { maxScenes: board.maxScenes, ...input.limits };
   const sent: Array<Record<string, unknown>> = [];
   let base = input.base === undefined ? board.base : input.base;
   for (let part = 0; part < 200; part += 1) {
     const step = nextScenesPart(
       { id: "row", payload },
       base,
-      { limits: input.limits, partId: `part-${part}`, showing: input.showing },
+      { limits, partId: `part-${part}`, showing: input.showing },
     );
     if (!step.ok) {
       throw new Error(step.error);
@@ -376,16 +407,19 @@ describe("a set in parts", () => {
     }
   });
 
-  it("never holds more than 128 scenes on the way", () => {
-    // 128 held, the one on the panel among them; 128 others pushed.
-    const board = new Board();
-    const old = Array.from({ length: 128 }, (_, i) => scene(`old-${i}`, 1));
+  it.each([
+    ["2026.11.16", esp32SceneStoreScenesFor("2026.11.16")],
+    ["the newest firmware", esp32SceneStoreScenes],
+  ])("never holds more scenes than a board on %s does on the way", (_, most) => {
+    // A full set held, the one on the panel among them; as many others pushed.
+    const board = new Board(most, 2 * most);
+    const old = Array.from({ length: most }, (_, i) => scene(`old-${i}`, 1));
     board.take({ checksum: "set-1", scenes: old, type: "set_scenes" });
-    const next = Array.from({ length: 128 }, (_, i) => scene(`new-${i}`, 8));
+    const next = Array.from({ length: most }, (_, i) => scene(`new-${i}`, 8));
     const sent = deliver(board, { checksum: "set-2", scenes: next }, { showing: "old-5" });
     expect(sent.length).toBeGreaterThan(3);
     for (const ids of board.held) {
-      expect(ids.length).toBeLessThanOrEqual(esp32SceneStoreScenes);
+      expect(ids.length).toBeLessThanOrEqual(most);
     }
     for (const ids of board.held.slice(1, -1)) {
       expect(ids).toContain("old-5");
@@ -393,16 +427,17 @@ describe("a set in parts", () => {
     expect(board.scenes).toEqual(next);
 
     // A full set that keeps the scene on the panel for the last part has no
-    // place for a new scene before it: 127 scenes changed and one new, first
-    // in the order, which would otherwise go with the first part as the 129th.
-    const full = new Board();
-    const kept = Array.from({ length: 127 }, (_, i) => scene(`k-${i}`, 1));
+    // place for a new scene before it: all but one scene changed and one new,
+    // first in the order, which would otherwise go with the first part as
+    // one too many.
+    const full = new Board(most, 2 * most);
+    const kept = Array.from({ length: most - 1 }, (_, i) => scene(`k-${i}`, 1));
     full.take({ checksum: "set-1", scenes: [scene("showing", 1), ...kept], type: "set_scenes" });
     const edited = [scene("new", 8), ...kept.map((entry) => scene(entry.id, 8, { v: 2 }))];
     const parts = deliver(full, { checksum: "set-2", scenes: edited }, { limits: { partBytes: 64 * 1024 }, showing: "showing" });
     expect(parts.length).toBeGreaterThan(10);
     for (const ids of full.held.slice(1, -1)) {
-      expect(ids).toHaveLength(esp32SceneStoreScenes);
+      expect(ids).toHaveLength(most);
       expect(ids).toContain("showing");
       expect(ids).not.toContain("new");
     }
@@ -438,11 +473,21 @@ describe("a set in parts", () => {
   });
 
   it("refuses a set of more scenes than a board holds, and a list it cannot name", () => {
-    const many = Array.from({ length: 129 }, (_, i) => scene(`s-${i}`, 5));
+    const many = Array.from({ length: esp32SceneStoreScenes + 1 }, (_, i) => scene(`s-${i}`, 5));
     expect(nextScenesPart({ id: "row", payload: { checksum: "n", scenes: many } }, null, { partId: "p" })).toEqual({
       error: "too_many_scenes",
       ok: false,
     });
+    // A board on older firmware holds fewer: what the hub passes for it.
+    const older = { maxScenes: esp32SceneStoreScenesFor("2026.11.16") };
+    const some = many.slice(0, older.maxScenes + 1);
+    expect(nextScenesPart({ id: "row", payload: { checksum: "n", scenes: some } }, null, { limits: older, partId: "p" })).toEqual({
+      error: "too_many_scenes",
+      ok: false,
+    });
+    expect(
+      nextScenesPart({ id: "row", payload: { checksum: "n", scenes: some.slice(1) } }, null, { limits: older, partId: "p" }),
+    ).toMatchObject({ ok: true });
     expect(
       nextScenesPart({ id: "row", payload: { checksum: "n", scenes: [{ name: "no id" }] } }, null, { partId: "p" }),
     ).toMatchObject({ ok: false });

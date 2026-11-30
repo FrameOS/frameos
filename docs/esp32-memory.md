@@ -1062,6 +1062,33 @@ early, so its "held" number is no comparison.
 | Assets inside a scene | No | Packages make them possible |
 | Firmware | +3.0 KB | +7.4 KB |
 
+## The scene index (2026-11-30)
+
+A set holds 256 scenes from 2026.11.17 (embedded/esp32/README.md "How big a
+set may be"), and the index that names them (`scene-index.json`) is read
+whole by every catalog read. What one read holds at its peak, for an index
+of N bytes (92 KB for 256 entries the size the samples' are, 469 KB for 256
+that each keep the most an entry may):
+
+- `load_scene_index` (the boot, each change): the text, then its cJSON tree
+  (about N plus 150 KB for 256 entries of a dozen keys), then the text
+  printed again for the runtime. The tree is let go before the runtime
+  parses the text (`setSceneCatalog`: its own copy, a `JsonNode` tree and
+  the `SwitcherEntry` list it keeps), so the C tree and the Nim tree are
+  never held together: about 4N plus 400 KB at the peak, some 0.8 MB for
+  256 entries the samples' size, where the two trees together were N and
+  150 KB more. The catalog the runtime keeps is the list, about N.
+- The store's own reads of it (a change, a staging, a sweep, one scene's
+  read) are the text and its tree, about 2N plus 150 KB, one at a time
+  under the store lock.
+
+What grew with the count went to PSRAM: the store's work arrays of one
+change (`s_fresh`, `s_written`: 1.5 KB of internal `.bss` at 256, now one
+block made at the first change, so the internal RAM they took at 128 is
+free too), the boot's pick of a scene (`activate_from_index`: 2 KB, off
+the main task's 8 KB stack) and a backend set read in pieces (2 KB,
+`fos_cold_calloc`).
+
 ## Boot and render costs
 
 Same bench frame, for context when weighing "do less at boot" ideas:

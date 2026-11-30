@@ -414,7 +414,7 @@ static fos_scene_store_err_t write_index(const cJSON *index)
     size_t len = strlen(text);
     /* An index no reader would take back (fos_scene_store_read_file) is
      * never written: the change is refused and the set stays as it was.
-     * make_entry bounds what one scene adds; this is for what 128 of them
+     * make_entry bounds what one scene adds; this is for what 256 of them
      * can still come to once every character is written as an escape. */
     if (len > FOS_SCENE_STORE_MAX_BYTES) {
         cJSON_free(text);
@@ -779,10 +779,21 @@ void fos_scene_store_stage_counts(unsigned int id, int *written, int *kept, size
     if (written_bytes != NULL) *written_bytes = live ? s_stage.written_bytes : 0;
 }
 
-/* The work arrays of one change: one writer at a time (the caller's lock),
- * and 128 pointers are not for an 8 KB task's stack. */
-static cJSON *s_fresh[FOS_SCENE_STORE_SCENES];
-static int16_t s_written[FOS_SCENE_STORE_SCENES];
+/* The work arrays of one change: one writer at a time (the caller's lock).
+ * 256 pointers and slots are not for an 8 KB task's stack, nor for internal
+ * RAM as a static (1.5 KB of .bss): one block of the caller's (PSRAM), made
+ * at the first change and kept. */
+static cJSON **s_fresh;
+static int16_t *s_written;
+
+static bool work_arrays(void)
+{
+    if (s_fresh == NULL) {
+        s_fresh = big_alloc(FOS_SCENE_STORE_SCENES * (sizeof(*s_fresh) + sizeof(*s_written)));
+        if (s_fresh != NULL) s_written = (int16_t *)(s_fresh + FOS_SCENE_STORE_SCENES);
+    }
+    return s_fresh != NULL;
+}
 
 fos_scene_store_err_t fos_scene_store_apply(const fos_scene_store_change_t *change,
                                             fos_scene_store_result_t *result,
@@ -801,7 +812,7 @@ fos_scene_store_err_t fos_scene_store_apply(const fos_scene_store_change_t *chan
     mark_slots(old, &used);
     char path[PATH_LEN];
 
-    fos_scene_store_err_t err = FOS_SCENE_STORE_OK;
+    fos_scene_store_err_t err = work_arrays() ? FOS_SCENE_STORE_OK : FOS_SCENE_STORE_ERR_NO_MEMORY;
     cJSON **fresh = s_fresh; /* the puts' new entries, each until it is placed */
     int fresh_count = 0;
     int16_t *written = s_written;
@@ -815,7 +826,9 @@ fos_scene_store_err_t fos_scene_store_apply(const fos_scene_store_change_t *chan
         /* The puts are in their files already: their entries are the fresh
          * ones, and a failure gives the files back like any put's. */
         put_count = 0;
-        if (!staging(change->staged) || s_stage.file != NULL) {
+        if (err != FOS_SCENE_STORE_OK) {
+            fos_scene_store_stage_drop(change->staged); /* no work arrays: its files given back */
+        } else if (!staging(change->staged) || s_stage.file != NULL) {
             err = FOS_SCENE_STORE_ERR_INVALID;
         } else {
             while (s_stage.entries->child != NULL) {

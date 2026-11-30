@@ -1578,23 +1578,80 @@ SERVED_SCENES_TTL_SECONDS = 30 * 24 * 3600
 # bigger than the board made room for, and it refused the set (the SenseCAP's
 # layout push, 2026-11-28).
 SERVED_SETS_KEPT = 4
-# The ESP32 scene store's slot files (FOS_SCENE_STORE_SLOTS in
-# embedded/esp32/main/fos_scene_store.h; the cloud's esp32SceneStoreSlots in
-# scenes-patch.ts): test_embedded_scenes_patch_slots.py reads both. 256 from
-# 2026.11.12, twice the 128 scenes a set holds there, so a change to every
-# scene fits beside the set; 32 on the firmware before it, and on one whose
-# version is not known.
-ESP32_SCENE_STORE_SLOTS = 256
+# The ESP32 scene store (embedded/esp32/main/fos_scene_store.h): its slot
+# files (FOS_SCENE_STORE_SLOTS) and the most scenes a set holds
+# (FOS_SCENE_STORE_SCENES), by the first firmware that has them, newest first
+# (the cloud's esp32SceneStoreTiers in scenes-patch.ts):
+# test_embedded_scenes_patch_slots.py reads both. Twice as many slots as
+# scenes, so a change to every scene fits beside the set. 32 slots and a set
+# of 32 on the firmware before them, and on one whose version is not known.
+ESP32_SCENE_STORE_TIERS: tuple[tuple[str, int, int], ...] = (
+    ("2026.11.17", 512, 256),
+    ("2026.11.12", 256, 128),
+)
+ESP32_SCENE_STORE_SLOTS = ESP32_SCENE_STORE_TIERS[0][1]
+ESP32_SCENE_STORE_SCENES = ESP32_SCENE_STORE_TIERS[0][2]
 ESP32_SCENE_STORE_SLOTS_BEFORE = 32
-ESP32_SCENE_STORE_SLOTS_VERSION = "2026.11.12"
+ESP32_SCENE_STORE_SCENES_BEFORE = 32
+# A set over what a board's store holds is said in its log once an ETag.
+REFUSED_COUNT_KEY = "frame:{}:embedded_scenes_over:{}"
+REFUSED_COUNT_TTL_SECONDS = 30 * 24 * 3600
 
 
-def esp32_scene_store_slots(version: str | None) -> int:
+def _esp32_scene_store_tier(version: str | None) -> tuple[int, int]:
     from app.utils.versions import version_tuple
 
     runs = version_tuple(version)
-    first = version_tuple(ESP32_SCENE_STORE_SLOTS_VERSION)
-    return ESP32_SCENE_STORE_SLOTS if runs is not None and first is not None and runs >= first else ESP32_SCENE_STORE_SLOTS_BEFORE
+    if runs is not None:
+        for since, slots, scenes in ESP32_SCENE_STORE_TIERS:
+            first = version_tuple(since)
+            if first is not None and runs >= first:
+                return slots, scenes
+    return ESP32_SCENE_STORE_SLOTS_BEFORE, ESP32_SCENE_STORE_SCENES_BEFORE
+
+
+def esp32_scene_store_slots(version: str | None) -> int:
+    """The slot files of the scene store on a board running `version`."""
+    return _esp32_scene_store_tier(version)[0]
+
+
+def esp32_scene_store_scenes(version: str | None) -> int:
+    """The most scenes a set holds on a board running `version`: it refuses
+    one of more, whole, and keeps the set it has (fos_scene_pieces.h)."""
+    return _esp32_scene_store_tier(version)[1]
+
+
+async def _say_set_over_the_store(db: Session, redis, frame: Frame, payload: bytes, etag: str) -> None:
+    """A set of more scenes than the board's firmware holds: the board refuses
+    it and keeps the scenes it has, which its own log line does not explain.
+    Said in the frame's log once for each such set, where the firmware is
+    known (an older one; an unknown one may be any)."""
+    from app.models.log import new_log
+    from app.utils.versions import version_tuple
+
+    version = frame_runtime_version(frame)
+    if redis is None or version_tuple(version) is None:
+        return
+    try:
+        count = len(json.loads(payload))
+    except ValueError:
+        return
+    holds = esp32_scene_store_scenes(version)
+    if count <= holds:
+        return
+    try:
+        if not await redis.set(REFUSED_COUNT_KEY.format(int(frame.id), etag), "1", nx=True,
+                               ex=REFUSED_COUNT_TTL_SECONDS):
+            return
+    except Exception:
+        return
+    since, _, newest = ESP32_SCENE_STORE_TIERS[0]
+    more = f", or update its firmware: FrameOS {since} and later hold {newest}" if holds < newest else ""
+    await new_log(
+        db, redis, int(frame.id), "stderr",
+        f"This frame's firmware (FrameOS {version}) holds at most {holds} scenes, and it was sent {count}. "
+        f"It keeps the scenes it had. Remove {count - holds} and push again{more}.",
+    )
 
 
 def _scene_hash(scene: dict) -> str:
@@ -1733,6 +1790,7 @@ async def api_embedded_device_scenes(
     if patch and if_none_match:
         body = await _embedded_scenes_patch(redis, frame, payload, if_none_match.strip()) or payload
     await _remember_served_scenes(redis, frame, payload, etag)
+    await _say_set_over_the_store(db, redis, frame, payload, etag)
     return Response(content=body, media_type="application/json",
                     headers={"ETag": etag})
 

@@ -228,8 +228,34 @@ const STATE_PARTITION_BYTES: Record<string, number> = {
   '32MB': 24 * 1024 * 1024,
 }
 
-/** A set holds up to this many scenes (FOS_SCENE_STORE_SCENES, embedded/esp32/README.md "How big a set may be"). */
-export const STANDALONE_MAX_SCENES = 128
+/** A set holds up to this many scenes on the firmware of FrameOS
+ * `STANDALONE_MAX_SCENES_SINCE` and later (FOS_SCENE_STORE_SCENES,
+ * embedded/esp32/README.md "How big a set may be"), and
+ * `STANDALONE_MAX_SCENES_BEFORE` on the releases before it the flasher may
+ * still write. The flasher writes the newest signed release, so the number
+ * follows the release its listing names (`standaloneMaxScenes`); until the
+ * listing is in, the fewer. */
+export const STANDALONE_MAX_SCENES = 256
+export const STANDALONE_MAX_SCENES_BEFORE = 128
+export const STANDALONE_MAX_SCENES_SINCE = '2026.11.17'
+
+/** The most scenes a set holds on the release the listing names ("v2026.11.17"); the fewer when it names none. */
+export function standaloneMaxScenes(release: string | null | undefined): number {
+  const numbers = (text: string | null | undefined) =>
+    (/^v?(\d+(?:\.\d+)*)/.exec((text ?? '').trim())?.[1] ?? '').split('.').filter(Boolean).map(Number)
+  const runs = numbers(release)
+  const since = numbers(STANDALONE_MAX_SCENES_SINCE)
+  if (runs.length === 0) {
+    return STANDALONE_MAX_SCENES_BEFORE
+  }
+  for (let i = 0; i < Math.max(runs.length, since.length); i++) {
+    const difference = (runs[i] ?? 0) - (since[i] ?? 0)
+    if (difference !== 0) {
+      return difference > 0 ? STANDALONE_MAX_SCENES : STANDALONE_MAX_SCENES_BEFORE
+    }
+  }
+  return STANDALONE_MAX_SCENES
+}
 
 /** The share of `/state` a set may take: SPIFFS keeps its own pages, and the
  * scenes keep their state beside them (a reTerminal E1002 held 680 KB of
@@ -364,8 +390,14 @@ export interface PresetPicks {
 /** What a preset ticks: the Scene store, then its samples while the board has
  * room for them. One scene's place is kept for the layout they may wear
  * (`pickedSceneCount`), so a preset with a layout is never a set the board
- * cannot take: the repo's samples are more than a set holds. */
-export function presetPicks(key: ScenePresetKey, samples: FlasherSample[], kind: StandaloneBoardKind): PresetPicks {
+ * cannot take: the repo's samples are more than a set holds. `maxScenes`: what
+ * a set holds on the release the flasher writes (`standaloneMaxScenes`). */
+export function presetPicks(
+  key: ScenePresetKey,
+  samples: FlasherSample[],
+  kind: StandaloneBoardKind,
+  maxScenes: number = STANDALONE_MAX_SCENES_BEFORE
+): PresetPicks {
   const room = standaloneSceneRoom(kind)
   const store = samples.filter((sample) => sample.store)
   let bytes = store.reduce((sum, sample) => sum + sample.bytes, 0)
@@ -376,7 +408,7 @@ export function presetPicks(key: ScenePresetKey, samples: FlasherSample[], kind:
     if (picked.includes(sample.name)) {
       continue
     }
-    if (bytes + sample.bytes > room.bytes || count + sample.scenes > STANDALONE_MAX_SCENES - 1) {
+    if (bytes + sample.bytes > room.bytes || count + sample.scenes > maxScenes - 1) {
       noRoom.push(sample.name)
       continue
     }
@@ -457,17 +489,19 @@ export function sceneBytesLabel(bytes: number): string {
   return bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : `${Math.ceil(bytes / 1024)} KB`
 }
 
-/** Why the picked scenes cannot go on the board, or null. */
+/** Why the picked scenes cannot go on the board, or null. `maxScenes`: what a
+ * set holds on the release the flasher writes (`standaloneMaxScenes`). */
 export function pickedScenesProblem(
   picked: PickedScenes,
   kind: StandaloneBoardKind,
-  samples: FlasherSample[] | null
+  samples: FlasherSample[] | null,
+  maxScenes: number = STANDALONE_MAX_SCENES_BEFORE
 ): string | null {
   if (samples === null) {
     return null
   }
-  if (pickedSceneCount(picked) > STANDALONE_MAX_SCENES) {
-    return `A frame holds at most ${STANDALONE_MAX_SCENES} scenes. Untick some.`
+  if (pickedSceneCount(picked) > maxScenes) {
+    return `A frame holds at most ${maxScenes} scenes. Untick some.`
   }
   const room = standaloneSceneRoom(kind)
   if (picked.bytes > room.bytes) {

@@ -195,9 +195,15 @@ follows the board picked after it; a tick by hand ends that. A preset fills
 the board while it has room, one scene's place kept for the layout the scenes
 may wear, and says how many did not fit (the repo's samples are more than one
 set holds, so "Everything" leaves the last of the list out); a set picked by
-hand that the board cannot take is refused before the flash: more than 128
-scenes, or more than 70% of the layout's `/state` (1 MB on 8 MB of flash, 8
-MB on 16, 24 MB on 32; a board the flasher has no preset for counts as 8 MB).
+hand that the board cannot take is refused before the flash: more scenes
+than the firmware it writes holds, or more than 70% of the layout's `/state`
+(1 MB on 8 MB of flash, 8 MB on 16, 24 MB on 32; a board the flasher has no
+preset for counts as 8 MB). It always writes the newest signed release, so
+the count follows the release its listing names (`standaloneMaxScenes`,
+`loadRelease`): 256 from 2026.11.17, 128 before, and 128 until the listing
+is in (embedded/esp32/README.md "How big a set may be"). A set from a
+control plane (the bridge, a setup file) is the plane's to keep to the
+board's number; the board refuses more, whole, and keeps what it had.
 The page says how long the scenes take (`sceneUploadSeconds`): over the cable
 at about 11 KB a second deflated to about a third, and onto the board, where
 each scene's file costs a walk of `/state` (about 1.5 s on a 32 MB board).

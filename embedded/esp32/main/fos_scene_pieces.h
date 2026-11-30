@@ -30,7 +30,7 @@
 #include "fos_http_body.h"
 
 /* The scenes a store holds (FOS_SCENE_STORE_SCENES): more is refused, not cut. */
-#define FOS_SCENE_PIECES_MAX 128
+#define FOS_SCENE_PIECES_MAX 256
 
 typedef struct {
     char *rest; /* NUL-terminated */

@@ -63,6 +63,7 @@ import {
   sceneUploadSeconds,
   standaloneBoard,
   standaloneBoardKind,
+  standaloneMaxScenes,
   standaloneProblem,
   standaloneProvisioning,
   standaloneSceneRoom,
@@ -133,6 +134,10 @@ export interface flasherLogicValues {
   timeZone: string | null
   samples: FlasherSample[] | null
   samplesError: string | null
+  /** The release the flasher writes ("v2026.11.17"), once its listing is in. */
+  release: string | null
+  /** What a set holds on that release (standaloneMaxScenes). */
+  maxScenes: number
   layouts: FlasherLayout[]
   /** The layout picked (its sample's name), "" for none. */
   layout: string
@@ -183,6 +188,8 @@ export interface flasherLogicActions {
   setPassword: (password: string) => { password: string }
   setTimeZone: (timeZone: string | null) => { timeZone: string | null }
   loadSamples: () => { value: true }
+  loadRelease: () => { value: true }
+  setRelease: (release: string | null) => { release: string | null }
   loadStoreCovers: () => { value: true }
   setStoreCovers: (covers: Record<string, StoreCover>) => { covers: Record<string, StoreCover> }
   setSamples: (
@@ -242,6 +249,8 @@ export const flasherLogic = kea<flasherLogicType>([
     setPassword: (password: string) => ({ password }),
     setTimeZone: (timeZone: string | null) => ({ timeZone }),
     loadSamples: true,
+    loadRelease: true,
+    setRelease: (release: string | null) => ({ release }),
     loadStoreCovers: true,
     setStoreCovers: (covers: Record<string, StoreCover>) => ({ covers }),
     setSamples: (samples: FlasherSample[] | null, error: string | null) => ({ samples, error }),
@@ -283,6 +292,7 @@ export const flasherLogic = kea<flasherLogicType>([
     timeZone: [null as string | null, { setTimeZone: (_, { timeZone }) => timeZone }],
     samples: [null as FlasherSample[] | null, { setSamples: (_, { samples }) => samples }],
     samplesError: [null as string | null, { setSamples: (_, { error }) => error }],
+    release: [null as string | null, { setRelease: (_, { release }) => release }],
     layouts: [[] as FlasherLayout[], { setLayouts: (_, { layouts }) => layouts }],
     layout: ['', { setLayout: (_, { layout }) => layout }],
     layoutByHand: [false, { setLayout: (_, { byHand }) => byHand }],
@@ -337,6 +347,9 @@ export const flasherLogic = kea<flasherLogicType>([
     standaloneIssue: [(s) => [s.choices], (choices: StandaloneChoices): string | null => standaloneProblem(choices)],
     boardKind: [(s) => [s.board], (board: string): StandaloneBoardKind => standaloneBoardKind(board)],
     sceneRoom: [(s) => [s.boardKind], (kind: StandaloneBoardKind): StandaloneSceneRoom => standaloneSceneRoom(kind)],
+    // The flasher writes the newest signed release: a set holds what its
+    // firmware holds (256 from 2026.11.17), the fewer until the listing is in.
+    maxScenes: [(s) => [s.release], (release: string | null): number => standaloneMaxScenes(release)],
     // The layout picked, while the board can wear it.
     chosenLayout: [
       (s) => [s.layouts, s.layout, s.board],
@@ -353,9 +366,13 @@ export const flasherLogic = kea<flasherLogicType>([
         pickedScenes(samples ?? [], picked, layout),
     ],
     scenesIssue: [
-      (s) => [s.chosenScenes, s.boardKind, s.samples],
-      (chosen: PickedScenes, kind: StandaloneBoardKind, samples: FlasherSample[] | null): string | null =>
-        pickedScenesProblem(chosen, kind, samples),
+      (s) => [s.chosenScenes, s.boardKind, s.samples, s.maxScenes],
+      (
+        chosen: PickedScenes,
+        kind: StandaloneBoardKind,
+        samples: FlasherSample[] | null,
+        maxScenes: number
+      ): string | null => pickedScenesProblem(chosen, kind, samples, maxScenes),
     ],
     uploadSeconds: [
       (s) => [s.chosenScenes, s.sceneRoom],
@@ -518,6 +535,22 @@ export const flasherLogic = kea<flasherLogicType>([
           actions.setSamples(null, `Could not load the scenes to start with (${errorDetail(error)}).`)
         }
       },
+      loadRelease: async () => {
+        // The release the flasher writes, for how many scenes its firmware
+        // holds. Without it the fewer: the engine looks it up again to flash.
+        try {
+          const listing = await publicFirmwareSource().listing()
+          actions.setRelease(typeof listing.release === 'string' && listing.release ? listing.release : null)
+        } catch {
+          // The fewer scenes, as before the listing.
+        }
+      },
+      setRelease: () => {
+        // A preset is ticked again for the scenes the release holds.
+        if (values.preset !== null && values.samples) {
+          actions.applyPreset(values.preset)
+        }
+      },
       loadStoreCovers: async () => {
         // Thumbnails only: without the listing the list is as it was.
         try {
@@ -552,7 +585,7 @@ export const flasherLogic = kea<flasherLogicType>([
         }
       },
       applyPreset: ({ preset }) => {
-        const { picked, noRoom } = presetPicks(preset, values.samples ?? [], values.boardKind)
+        const { picked, noRoom } = presetPicks(preset, values.samples ?? [], values.boardKind, values.maxScenes)
         actions.setPicks(picked, preset, noRoom)
       },
       runSetup: async () => {
@@ -751,6 +784,7 @@ export const flasherLogic = kea<flasherLogicType>([
       board_from_link: Boolean(board),
     })
     actions.loadSamples()
+    actions.loadRelease()
     actions.loadStoreCovers()
     if (new URLSearchParams(window.location.search).get('bridge') === '1') {
       actions.setMode('bridge')

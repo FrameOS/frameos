@@ -37,11 +37,15 @@
 
 /* The most scenes a set holds. What the index keeps of each (its icon is up
  * to a kilobyte) is read whole for every catalog, so this is what bounds a
- * set's count; its bytes are bounded by /state alone. */
-#define FOS_SCENE_STORE_SCENES 128
+ * set's count; its bytes are bounded by /state alone. 256 scenes that keep
+ * all of it are some 470 KB of index, under FOS_SCENE_STORE_MAX_BYTES
+ * (test_fos_scene_store.c `test_a_full_set_of_the_longest_entries`). It was
+ * 128 from 2026.11.12 and 32 before: the control planes know which by the
+ * firmware a board runs (esp32_scene_store_scenes, esp32SceneStoreScenesFor). */
+#define FOS_SCENE_STORE_SCENES 256
 /* Slot files: twice that, so a change to every scene of a full set fits
  * beside the set it replaces until the index is switched. */
-#define FOS_SCENE_STORE_SLOTS 256
+#define FOS_SCENE_STORE_SLOTS 512
 #define FOS_SCENE_STORE_ID_LEN 128
 /* The most one file may be: a scene is read whole to be run, and so are the
  * index and a combined payload not split yet. */

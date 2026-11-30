@@ -133,12 +133,14 @@ async def _remember_device_storage(db: Session, redis: Redis, frame: Frame, body
     }
     # Each scene's footprint on the partition, by scene id (the pages its file
     # takes, in the units of stateUsedBytes: fos_spiffs_footprint.c). Bounded:
-    # a board holds 32 scenes at most.
+    # a board holds 256 scenes at most (ESP32_SCENE_STORE_SCENES).
     sizes = reported.get("sceneBytes")
     if isinstance(sizes, dict):
+        from app.api.embedded_device import ESP32_SCENE_STORE_SCENES
+
         kept = {
             key: int(value)
-            for key, value in list(sizes.items())[:64]
+            for key, value in list(sizes.items())[:ESP32_SCENE_STORE_SCENES]
             if isinstance(key, str) and 0 < len(key) <= 128 and isinstance(value, (int, float)) and value >= 0
         }
         if kept:

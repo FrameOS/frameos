@@ -71,7 +71,13 @@ python3 tools/ux-bench/sheet.py out.png 300 4 a.png b.png ...                   
 ```
 
 - `--builtins 1`: the scene list with 45 scenes, dragged and walked by the
-  keys; the settings of scenes with many fields; the frame page. Each is a
+  keys; the settings of scenes with many fields; the frame page.
+  `--sceneCount 256` gives the frame that many (light copies of the
+  samples past the 45: a name, an icon and a category, which is all the list
+  reads, where loading every sample would measure this runtime holding them
+  all parsed, which a board never does), in `<panel>@builtins-256`; each step records its memory peak
+  over what was live before it (`memPeak`, the model's accounting) and how
+  many UI elements the scene placed (`uiElements`). Each is a
   section: one the runtime quits in (the model's memory ceiling) is a
   `<section>-runtime-exit` entry in `builtins.json`, and the next starts in a
   fresh runtime. The model can be stricter than a board: the E1004 held

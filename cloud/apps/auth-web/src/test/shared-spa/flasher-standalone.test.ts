@@ -11,8 +11,12 @@ import {
   type FlasherSample,
 } from "../../../../../../cloud-frontend/src/flasher/sampleCatalog";
 import { BOARD_KEYS } from "../../../../../../frontend/src/generated/boardKeys.gen";
+import { esp32SceneStoreScenes, esp32SceneStoreScenesFor } from "../../lib/scenes-patch";
 import {
   CUSTOM_BOARD,
+  STANDALONE_MAX_SCENES,
+  STANDALONE_MAX_SCENES_BEFORE,
+  STANDALONE_MAX_SCENES_SINCE,
   TOUCH_PRESETS,
   boardFromQuery,
   boardLayouts,
@@ -28,6 +32,7 @@ import {
   standaloneBoardKind,
   standaloneBoards,
   standaloneHostname,
+  standaloneMaxScenes,
   standaloneProblem,
   standaloneProvisioning,
   standaloneSceneRoom,
@@ -391,9 +396,16 @@ describe("the scenes to start with", () => {
       sample("Scene store", { store: true }),
       ...Array.from({ length: 130 }, (_, index) => sample(`Scene ${index}`, { bytes: 1024 })),
     ];
+    // Until the release is known, what a set holds on the releases before
+    // 2026.11.17.
     const { picked, noRoom } = presetPicks("everything", many, paper);
     expect(picked).toHaveLength(127);
     expect(noRoom).toEqual(["Scene 126", "Scene 127", "Scene 128", "Scene 129"]);
+    // The release that holds 256: all of them, and a place for the layout still.
+    const lots = [...many, ...Array.from({ length: 130 }, (_, index) => sample(`More ${index}`, { bytes: 1024 }))];
+    const roomy = presetPicks("everything", lots, paper, standaloneMaxScenes("v2026.11.17"));
+    expect(roomy.picked).toHaveLength(255);
+    expect(roomy.noRoom).toHaveLength(lots.length - 255);
     const layout: FlasherLayout = {
       name: "Top bar layout",
       title: "Top bar",
@@ -424,11 +436,33 @@ describe("the scenes to start with", () => {
       }));
     const index = flasherSampleIndex(sources);
     const board = { touch: true, fast: true, flashSize: "32MB" };
-    const { picked, noRoom } = presetPicks("everything", index.samples, board);
-    const everything = pickedScenes(index.samples, picked, index.layouts[0] ?? null);
-    expect(pickedSceneCount(everything)).toBeLessThanOrEqual(128);
-    expect(pickedScenesProblem(everything, board, index.samples)).toBeNull();
-    expect(picked.length + noRoom.length).toBe(index.samples.length);
+    for (const most of [STANDALONE_MAX_SCENES_BEFORE, STANDALONE_MAX_SCENES]) {
+      const { picked, noRoom } = presetPicks("everything", index.samples, board, most);
+      const everything = pickedScenes(index.samples, picked, index.layouts[0] ?? null);
+      expect(pickedSceneCount(everything)).toBeLessThanOrEqual(most);
+      expect(pickedScenesProblem(everything, board, index.samples, most)).toBeNull();
+      expect(picked.length + noRoom.length).toBe(index.samples.length);
+    }
+  });
+
+  it("holds as many scenes as the firmware of the release it writes", () => {
+    // The flasher writes the newest signed release: the number its listing names.
+    expect(standaloneMaxScenes("v2026.11.16")).toBe(STANDALONE_MAX_SCENES_BEFORE);
+    expect(standaloneMaxScenes("v2026.11.17")).toBe(STANDALONE_MAX_SCENES);
+    expect(standaloneMaxScenes("2026.12.0")).toBe(STANDALONE_MAX_SCENES);
+    // Before the listing is in, or a listing that names none: the fewer.
+    expect(standaloneMaxScenes(null)).toBe(STANDALONE_MAX_SCENES_BEFORE);
+    expect(standaloneMaxScenes("local-dev")).toBe(STANDALONE_MAX_SCENES_BEFORE);
+    // The firmware's number (FOS_SCENE_STORE_SCENES), and the control planes'.
+    const header = readFileSync(
+      fileURLToPath(new URL("../../../../../../embedded/esp32/main/fos_scene_store.h", import.meta.url)),
+      "utf8",
+    );
+    expect(Number(/#define\s+FOS_SCENE_STORE_SCENES\s+(\d+)/.exec(header)?.[1])).toBe(STANDALONE_MAX_SCENES);
+    expect(esp32SceneStoreScenes).toBe(STANDALONE_MAX_SCENES);
+    for (const release of ["2026.11.12", "2026.11.16", STANDALONE_MAX_SCENES_SINCE, "2027.1.0"]) {
+      expect(standaloneMaxScenes(`v${release}`), release).toBe(esp32SceneStoreScenesFor(release));
+    }
   });
 
   it("refuses a set the board cannot take", () => {
@@ -437,9 +471,14 @@ describe("the scenes to start with", () => {
     // No panel holds a scene back: the DVD logo runs on a fast e-paper.
     expect(pickedScenesProblem(pickedScenes(samples, ["Star shooter"]), paper, samples)).toBeNull();
     const many = Array.from({ length: 130 }, (_, index) => sample(`Scene ${index}`, { bytes: 1024 }));
+    const all = pickedScenes(many, many.map((entry) => entry.name));
+    expect(pickedScenesProblem(all, paper, many)).toMatch(/at most 128 scenes/);
+    // On the release that holds 256, 130 go; 257 do not.
+    expect(pickedScenesProblem(all, paper, many, standaloneMaxScenes("v2026.11.17"))).toBeNull();
+    const more = Array.from({ length: 257 }, (_, index) => sample(`Scene ${index}`, { bytes: 1024 }));
     expect(
-      pickedScenesProblem(pickedScenes(many, many.map((entry) => entry.name)), paper, many),
-    ).toMatch(/at most 128 scenes/);
+      pickedScenesProblem(pickedScenes(more, more.map((entry) => entry.name)), paper, more, STANDALONE_MAX_SCENES),
+    ).toMatch(/at most 256 scenes/);
     // The store is always among the picked, ticked or not.
     expect(pickedScenes(samples, []).samples.map((entry) => entry.name)).toEqual(["Scene store"]);
   });
