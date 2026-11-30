@@ -34,7 +34,11 @@ import {
 import { deviceSceneIdForFrame } from "../../../../../../src/lib/scene-images";
 import { rateLimitResponse } from "../../../../../../src/lib/rate-limit";
 import { scenesForFrame } from "../../../../../../src/lib/retired-apps";
-import { sceneListWithPreview } from "../../../../../../src/lib/scene-preview-list";
+import {
+  previewListUnavailableDetail,
+  previewedSceneIds,
+  sceneListWithPreview,
+} from "../../../../../../src/lib/scene-preview-list";
 import { readSession } from "../../../../../../src/lib/session";
 import {
   compiledSceneHint,
@@ -305,8 +309,13 @@ export async function POST(
       // The frame keeps its assigned scenes, with the preview in them
       // (lib/scene-preview-list.ts): an ESP32 is sent the previewed scenes
       // alone, and the Install or Discard after it changes one.
+      // Never the preview alone: sent whole, a list of only the preview
+      // replaced every scene the frame held.
       const assigned = await buildScenesPayloadForFrame(db, frame.id);
-      const delivered = "scenes" in assigned ? sceneListWithPreview(assigned.scenes, bundle) : bundle;
+      if ("error" in assigned) {
+        return jsonError(assigned.error, 409, { detail: previewListUnavailableDetail });
+      }
+      const delivered = sceneListWithPreview(assigned.scenes, bundle);
       // The same digest the assignment push uses (buildScenesPayloadForFrame):
       // the device stores it opaquely and echoes it in scene_ack, which is
       // how the workspace can tell this ad-hoc set apart from the assigned one.
@@ -329,6 +338,9 @@ export async function POST(
           source: "editor",
         },
         scenes: delivered,
+        // What this push adds: on a frame whose set the cloud does not know
+        // the hub sends these alone, beside what it holds (scenes-patch.ts).
+        add: previewedSceneIds(bundle),
         ...(sceneId ? { scene_id: sceneId } : {}),
         ...(state ? { state } : {}),
       };

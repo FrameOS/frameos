@@ -13,6 +13,12 @@ import { createHash } from "node:crypto";
 // `unknown_verb`, which cost every push to it twice (the patch, then the list).
 export const scenesPatchMinVersion = "2026.11.6";
 
+// The first ESP32 firmware that takes a `scenes_patch` with `keep: true`: the
+// puts added to whatever the frame holds, nothing removed, no base to name
+// (fos_cloud.c ws_handle_set_scenes). Before it a scene the cloud adds to a
+// frame whose set it does not know cannot be sent without replacing that set.
+export const scenesKeepMinVersion = "2026.11.17";
+
 // The first ESP32 firmware that opens a pushed scene (set_scenes' or
 // scenes_patch's `scene_id`) with the push's `state`; before it the values
 // travel as a set_current_scene behind the push (frame-scenes.ts).
@@ -156,6 +162,7 @@ export function buildScenesPatchMessage(
     scene_hashes: _hashes,
     no_patch: _noPatch,
     part: _part,
+    add: _add,
     ...rest
   } = payload as Record<string, unknown>;
   if (!Array.isArray(scenes) || scenes.length === 0 || typeof rest.checksum !== "string" || !rest.checksum) {
@@ -185,6 +192,64 @@ export function buildScenesPatchMessage(
     put,
     type: "scenes_patch",
   };
+}
+
+// ---------------------------------------------------------------------------
+// A scene added, never a set replaced. A set_scenes row whose push adds scenes
+// (an AI's preview: the voice chat's, the editor's "Preview on frame") names
+// them in `add`; its `scenes` are still the whole list the cloud means the
+// frame to hold. When the frame holds a set the cloud does not know (it moved
+// here from a backend, installed from its own store, holds what an earlier
+// add left), that list is not what the frame holds, and sent whole it took
+// every other scene away. Such a row goes as `scenes_patch` with `keep`:
+// only the added scenes, put beside whatever is there.
+
+/** The ids a set_scenes row adds (`add`), or null when it adds none. */
+export function addedSceneIds(payload: unknown): string[] | null {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    return null;
+  }
+  const add = (payload as Record<string, unknown>).add;
+  if (!Array.isArray(add)) {
+    return null;
+  }
+  const ids = add.filter((id): id is string => typeof id === "string" && id.length > 0);
+  return ids.length > 0 ? ids : null;
+}
+
+/**
+ * The `scenes_patch` with `keep: true` that puts a row's added scenes beside
+ * whatever the frame holds, or null when the row adds nothing it carries.
+ * The row's own id, checksum, scene_id and state go with it: acked and
+ * scene_acked as any push is.
+ */
+export function buildScenesKeepMessage(command: { id: string; payload: unknown }): Record<string, unknown> | null {
+  const payload = command.payload;
+  const added = addedSceneIds(payload);
+  if (added === null) {
+    return null;
+  }
+  const {
+    scenes,
+    scene_hashes: _hashes,
+    no_patch: _noPatch,
+    part: _part,
+    add: _add,
+    preview: _preview,
+    ...rest
+  } = payload as Record<string, unknown>;
+  if (!Array.isArray(scenes) || typeof rest.checksum !== "string" || !rest.checksum) {
+    return null;
+  }
+  const wanted = new Set(added);
+  const put = scenes.filter((scene) => {
+    const id = sceneId(scene);
+    return id !== null && wanted.has(id);
+  });
+  if (put.length === 0) {
+    return null;
+  }
+  return { ...rest, id: command.id, keep: true, put, type: "scenes_patch" };
 }
 
 // ---------------------------------------------------------------------------
@@ -321,6 +386,7 @@ export function nextScenesPart(
     scene_hashes: _hashes,
     no_patch: _noPatch,
     part: _part,
+    add: _add,
     ...rest
   } = payload as Record<string, unknown>;
   const target = rest.checksum;

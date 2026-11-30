@@ -92,6 +92,8 @@ import { previewWatchGraceMs } from "../../auth-web/src/lib/frame-sleep";
 import { keywordsRuntimeLacks } from "../../auth-web/src/lib/retired-apps";
 import { safeLocalOrigin } from "../../auth-web/src/lib/local-origin";
 import {
+  addedSceneIds,
+  buildScenesKeepMessage,
   buildScenesPatchMessage,
   esp32MaxMessageBytes,
   esp32SceneStoreSlotsFor,
@@ -99,6 +101,7 @@ import {
   nextScenesPart,
   patchLeavesPanel,
   scenesPartRecord,
+  scenesKeepMinVersion,
   scenesPatchMinVersion,
   type HeldScenes,
   type ScenesPartRecord,
@@ -1128,6 +1131,33 @@ export async function startFrameHub(
     return { message: step.message, refusalRequeues, writtenSent: true };
   }
 
+  // The `keep` patch of a row that adds scenes to a frame whose set is not
+  // known. The frame then holds the added scenes beside ones the cloud has
+  // never seen, so the row is no base for a patch (its scene_hashes go): the
+  // next push that is not an add goes whole. A refusal fails the row; it is
+  // never sent again as the whole list. Firmware before the verb gets nothing.
+  async function scenesKeepMessage(
+    frameId: string,
+    command: { id: string; payload: unknown },
+    frameosVersion: string,
+  ): Promise<OutgoingCommand | { fail: string }> {
+    if (!frameosVersionSatisfies(scenesKeepMinVersion, frameosVersion)) {
+      return { fail: "frame_scenes_unknown" };
+    }
+    const message = buildScenesKeepMessage(command);
+    if (!message) {
+      return { fail: "invalid_patch" };
+    }
+    if (Buffer.byteLength(JSON.stringify(message), "utf8") > esp32MaxMessageBytes) {
+      return { fail: "payload_too_large" };
+    }
+    await db
+      .update(frameCommands)
+      .set({ payload: sql`${frameCommands.payload} - 'scene_hashes'` })
+      .where(and(eq(frameCommands.id, command.id), eq(frameCommands.frameId, frameId)));
+    return { message };
+  }
+
   // What a queued command goes out as: the row's own message, except that a
   // set_scenes to an ESP32 whose current set is known goes as the difference
   // from it (scenes_patch, lib/scenes-patch.ts), and one that would be over
@@ -1180,6 +1210,13 @@ export async function startFrameHub(
         const part = scenesPartRecord(command.payload.part);
         const showing = isRecord(frame.lastState) ? frame.lastState.active_scene : undefined;
         const base = await scenesHeldByFrame(session.frame.id, frame.scenesChecksum, part, retry);
+        // A push that adds scenes (an AI's preview) to a frame whose set the
+        // cloud does not know: only the added scenes, beside whatever it
+        // holds (lib/scenes-patch.ts buildScenesKeepMessage). Sent whole, the
+        // row's list replaced every scene the cloud never saw.
+        if (base === null && part === null && addedSceneIds(command.payload) !== null) {
+          return scenesKeepMessage(session.frame.id, command, frame.frameosVersion);
+        }
         const patch = base
           ? buildScenesPatchMessage(command, { ...base, slots: esp32SceneStoreSlotsFor(frame.frameosVersion) })
           : null;

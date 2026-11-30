@@ -617,6 +617,7 @@ export type VoiceQueueOutcome = {
   command_id?: string | undefined;
   type?: string | undefined;
   error?: string | undefined;
+  detail?: string | undefined;
 };
 export type VoiceQueue = (
   type: "set_current_scene" | "scene_event" | "render",

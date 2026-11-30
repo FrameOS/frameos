@@ -86,7 +86,11 @@ import { photoBasename } from "../../../../../../src/lib/photos/paths";
 import { identityRateLimitResponse, rateLimitResponse } from "../../../../../../src/lib/rate-limit";
 import { scenesForFrame } from "../../../../../../src/lib/retired-apps";
 import { deviceSceneIdForFrame, resolveStoreSceneForFrameScene } from "../../../../../../src/lib/scene-images";
-import { sceneListWithPreview } from "../../../../../../src/lib/scene-preview-list";
+import {
+  previewListUnavailableDetail,
+  previewedSceneIds,
+  sceneListWithPreview,
+} from "../../../../../../src/lib/scene-preview-list";
 import { voiceRefusal } from "../../../../../../src/lib/voice-permissions";
 
 export const runtime = "nodejs";
@@ -405,8 +409,13 @@ export async function POST(
     // selectable until installed or discarded (docs/scene-previews.md).
     const previewScenes: VoicePreview = async (previewed, sceneId) => {
       const bundle = scenesForFrame(previewed, frame.frameosVersion);
+      // Never the preview alone: sent whole, a list of only the preview
+      // replaced every scene the frame held.
       const assigned = await buildScenesPayloadForFrame(db, frame.id);
-      const delivered = "scenes" in assigned ? sceneListWithPreview(assigned.scenes, bundle) : bundle;
+      if ("error" in assigned) {
+        return { detail: previewListUnavailableDetail, error: assigned.error, ok: false };
+      }
+      const delivered = sceneListWithPreview(assigned.scenes, bundle);
       const checksum = createHash("sha256").update(JSON.stringify(delivered)).digest("hex");
       await supersedePendingCommands(db, frame.id, "set_scenes");
       // `preview` outlives the bundle (spentCommandPayload keeps it): the
@@ -427,6 +436,9 @@ export async function POST(
           },
           scene_id: sceneId,
           scenes: delivered,
+          // What this push adds: on a frame whose set the cloud does not know
+          // the hub sends these alone, beside what it holds (scenes-patch.ts).
+          add: previewedSceneIds(bundle),
         },
         type: "set_scenes",
       });

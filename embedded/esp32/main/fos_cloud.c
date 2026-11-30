@@ -252,6 +252,21 @@ static esp_err_t nvs_store_str(const char *key, const char *value)
     return err;
 }
 
+/* The scenes a frame holds are offered to a provider (hello's `scene_count`,
+ * which makes it ask with `scenes_get`) only when they are not what that
+ * provider pushed, and once per set: a provider asks again on every connect
+ * while its owner has not imported them, and reading every scene file is
+ * about half a second each on a 32 MB board's /state, on every wake of a
+ * sleeping one. The etag of the set last sent is kept (`cloud_sg_etag`);
+ * the provider keeps the snapshot of it, and a changed set is offered again. */
+static bool scenes_worth_offering(void)
+{
+    if (fos_scenes_from_cloud()) return false;
+    char sent[FOS_SCENES_ETAG_LEN] = "";
+    nvs_load_str("cloud_sg_etag", sent, sizeof(sent));
+    return strcmp(sent, fos_scenes_etag()) != 0;
+}
+
 /* Drop a key; a missing key is success. */
 static void nvs_erase_key_quiet(const char *key)
 {
@@ -1750,6 +1765,13 @@ static void add_state_fields(cJSON *msg, nim_snapshot_t *snap, bool with_hardwar
     } else {
         cJSON_AddStringToObject(msg, "scenes_checksum", fos_scenes_etag());
     }
+    /* How many scenes the frame holds, as the Linux hello says (only while
+     * they are worth offering, scenes_worth_offering): a provider
+     * that has assigned this frame nothing asks for them (`scenes_get`) and
+     * offers its owner the import. A frame that moved here from a backend,
+     * or that installed scenes from its own store, otherwise looked empty to
+     * the cloud, and the cloud's first push replaced everything it held. */
+    if (scenes_worth_offering()) cJSON_AddNumberToObject(msg, "scene_count", fos_scenes_held_count());
 }
 
 /* Tell the provider when the render task moves to another scene. hello only
@@ -2009,6 +2031,7 @@ typedef enum {
     ASSET_JOB_DELETE = 5,
     ASSET_JOB_RENAME = 6,
     ASSET_JOB_PUT_CHUNK = 7,
+    ASSET_JOB_SCENES = 8, /* scenes_get: the frame's own scenes, as one JSON document */
 } asset_job_kind_t;
 
 typedef struct {
@@ -2181,6 +2204,7 @@ typedef struct {
     size_t sent;
     int seq;
     bool failed;
+    const char *content_type; /* NULL: image/bmp */
 } image_stream_t;
 
 static bool image_stream_flush(image_stream_t *st, bool done)
@@ -2207,7 +2231,7 @@ static bool image_stream_flush(image_stream_t *st, bool done)
     if (st->seq == 0) {
         cJSON_AddNumberToObject(msg, "size", (double)st->total);
         cJSON_AddNumberToObject(msg, "mtime", (double)(esp_timer_get_time() / 1000000));
-        cJSON_AddStringToObject(msg, "content_type", "image/bmp");
+        cJSON_AddStringToObject(msg, "content_type", st->content_type ? st->content_type : "image/bmp");
     }
     if (!s_ws_client || !s_ws_ready) {
         cJSON_Delete(msg);
@@ -2260,7 +2284,7 @@ static bool asset_job_run_image(const asset_job_t *job)
     }
     image_stream_t st = {.id = job->id, .raw = NULL, .raw_len = 0, .b64 = NULL,
                          .b64_cap = ((FOS_CLOUD_ASSET_CHUNK_BYTES + 2) / 3) * 4 + 8,
-                         .total = 0, .sent = 0, .seq = 0, .failed = false};
+                         .total = 0, .sent = 0, .seq = 0, .failed = false, .content_type = NULL};
     st.raw = fos_big_malloc(FOS_CLOUD_ASSET_CHUNK_BYTES);
     st.b64 = fos_big_malloc(st.b64_cap);
     if (!st.raw || !st.b64) {
@@ -2288,6 +2312,53 @@ static bool asset_job_run_image(const asset_job_t *job)
     free(st.raw);
     free(st.b64);
     return true;
+}
+
+/* scenes_get: the scenes this frame holds, for a provider that has assigned
+ * it none (docs/cloud-frames.md "Scenes the frame already had"), as the Linux
+ * runtime sends them: {"scenes":[...],"active_scene":"<id>"} in asset_chunk
+ * frames. The set is read once (fos_scenes_json_copy, in PSRAM while it
+ * goes) and sent through the image path's chunk writer, so no second copy of
+ * it is made; the provider bounds and parses it. */
+static void asset_job_run_scenes(const asset_job_t *job)
+{
+    char etag[FOS_SCENES_ETAG_LEN];
+    strlcpy(etag, fos_scenes_etag(), sizeof(etag)); /* the set about to be read */
+    size_t len = 0;
+    char *scenes = fos_scenes_json_copy(&len);
+    char head[] = "{\"scenes\":";
+    char tail[sizeof(((nim_snapshot_t *)0)->scene_id) * 2 + 40];
+    nim_snapshot_t snap;
+    nim_snapshot_take(&snap);
+    tail[0] = '\0';
+    if (snap.ok && snap.scene_id[0]) {
+        cJSON *id = cJSON_CreateString(snap.scene_id);
+        char *quoted = id ? cJSON_PrintUnformatted(id) : NULL;
+        if (quoted && strlen(quoted) + 20 < sizeof(tail)) snprintf(tail, sizeof(tail), ",\"active_scene\":%s", quoted);
+        cJSON_free(quoted);
+        cJSON_Delete(id);
+    }
+    nim_snapshot_release(&snap);
+    strlcat(tail, "}", sizeof(tail));
+    const char *body = scenes != NULL && len > 0 ? scenes : "[]";
+    size_t body_len = scenes != NULL && len > 0 ? len : 2;
+    image_stream_t st = {.id = job->id, .raw = NULL, .raw_len = 0, .b64 = NULL,
+                         .b64_cap = ((FOS_CLOUD_ASSET_CHUNK_BYTES + 2) / 3) * 4 + 8,
+                         .total = strlen(head) + body_len + strlen(tail), .sent = 0, .seq = 0,
+                         .failed = false, .content_type = "application/json"};
+    st.raw = fos_big_malloc(FOS_CLOUD_ASSET_CHUNK_BYTES);
+    st.b64 = fos_big_malloc(st.b64_cap);
+    if (!st.raw || !st.b64) {
+        asset_chunk_send_error(job->id, "no_memory");
+    } else if (image_stream_write(&st, (const uint8_t *)head, strlen(head)) &&
+               image_stream_write(&st, (const uint8_t *)body, body_len) &&
+               image_stream_write(&st, (const uint8_t *)tail, strlen(tail)) &&
+               (st.sent >= st.total || image_stream_flush(&st, true))) {
+        nvs_store_str("cloud_sg_etag", etag);
+    }
+    free(st.raw);
+    free(st.b64);
+    free(scenes);
 }
 
 /* Write verbs ack from the job (the ack carries the result), so the SPI
@@ -2408,6 +2479,7 @@ static bool ws_process_asset_jobs(void)
                 }
                 break;
             case ASSET_JOB_GET: asset_job_run_get(&job); break;
+            case ASSET_JOB_SCENES: asset_job_run_scenes(&job); break;
             case ASSET_JOB_PUT:
                 asset_job_run_put(&job);
                 break;
@@ -2671,7 +2743,24 @@ static void ws_handle_set_scenes(const cJSON *root, const cJSON *id, bool patch,
     const cJSON *scene_id = cJSON_GetObjectItem(root, "scene_id");
     bool select = cJSON_IsString(scene_id) && scene_id->valuestring[0];
     esp_err_t err;
-    if (patch) {
+    /* `keep`: the puts are added to whatever this frame holds and nothing
+     * else changes (no `order`, no base): what a provider sends for a scene
+     * it adds without knowing the frame's set, such as the AI's preview on a
+     * frame whose scenes came from elsewhere. Sent whole, that push was the
+     * provider's list (nothing) plus the preview, and every other scene went. */
+    bool keep = patch && cJSON_IsTrue(cJSON_GetObjectItem(root, "keep"));
+    if (keep) {
+        const cJSON *put = cJSON_GetObjectItem(root, "put");
+        if (!cJSON_IsString(checksum) || !cJSON_IsArray(put) || cJSON_GetArraySize(put) == 0) {
+            ws_ack(id, false, "invalid_patch");
+            return;
+        }
+        err = fos_scenes_apply_patch(put, NULL, FOS_SCENES_SOURCE_CLOUD, NULL, select);
+        if (err != ESP_OK) {
+            ws_ack(id, false, err == ESP_ERR_NO_MEM ? "no_room" : "patch_refused");
+            return;
+        }
+    } else if (patch) {
         const cJSON *base = cJSON_GetObjectItem(root, "base_checksum");
         bool from_cloud = fos_scenes_from_cloud();
         const char *refused = NULL;
@@ -2717,7 +2806,10 @@ static void ws_handle_set_scenes(const cJSON *root, const cJSON *id, bool patch,
         /* Declared CLOUD so the store remembers who installed these scenes:
          * apply_network_policy() keeps the RFC1918 deny alive on that flag
          * even after a demotion drops FOS_CLOUD_ENROLLED. */
-        err = fos_scenes_set_json_from(payload, strlen(payload), FOS_SCENES_SOURCE_CLOUD);
+        /* A set that names a scene to show is written unpaced, as a patch
+         * that does is: somebody waits to see it. */
+        err = select ? fos_scenes_set_json_urgent(payload, strlen(payload), FOS_SCENES_SOURCE_CLOUD)
+                     : fos_scenes_set_json_from(payload, strlen(payload), FOS_SCENES_SOURCE_CLOUD);
         cJSON_free(payload);
         if (err != ESP_OK) {
             const char *detail = fos_scenes_last_error();
@@ -3640,13 +3732,10 @@ static void dispatch_verb(const char *type, cJSON *root, const cJSON *id,
          * than `unknown_verb`, which would say the provider invented it. */
         ws_ack(id, false, "unsupported_verb");
     } else if (strcmp(type, "scenes_get") == 0) {
-        /* Documented, Linux only (contract: profiles ["linux"]): it hands a
-         * provider the scenes an owner built on the frame's own admin page.
-         * This firmware has no on-device editor — whatever is in its store
-         * came from a control plane or the USB tool, which still holds it —
-         * and sends no `scene_count` in its hello, so a provider following
-         * the protocol never asks. */
-        ws_ack(id, false, "unsupported_verb");
+        /* The scenes this frame holds, which the provider may not have: a
+         * backend it moved from, its own scene store, the browser flasher's
+         * samples. Run by the cloud task like an asset read. */
+        ws_handle_asset_verb_in(ASSET_JOB_SCENES, root, id, false);
     } else if (strcmp(type, "error") == 0 || strcmp(type, "ack") == 0) {
         /* provider-side notices; nothing to do */
     } else {
@@ -4264,6 +4353,7 @@ static void cloud_demote(const char *reason)
     nvs_erase_key_quiet("cloud_fid");
     nvs_erase_key_quiet("cloud_ws");
     nvs_erase_key_quiet("cloud_wsurl");
+    nvs_erase_key_quiet("cloud_sg_etag"); /* the next provider has not seen the scenes */
     fos_settings_forget_cache(); /* the provider's service settings go with the link */
     crypto_wipe(s_access_token, sizeof(s_access_token));
     memset(s_frame_id, 0, sizeof(s_frame_id));

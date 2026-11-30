@@ -43,10 +43,12 @@ export function commandMessage(command: {
   payload: unknown;
 }): Record<string, unknown> {
   // scene_hashes and no_patch are the hub's own bookkeeping (scenes-patch.ts),
-  // and so is a set_scenes row's `part` (how far a set sent in parts got).
+  // and so are a set_scenes row's `part` (how far a set sent in parts got)
+  // and `add` (the scenes the push adds, for a `keep` patch).
   const { scene_hashes: _hashes, no_patch: _noPatch, ...payload } = isRecord(command.payload) ? command.payload : {};
   if (command.type === "set_scenes") {
     delete payload.part;
+    delete payload.add;
   }
   return { ...payload, id: command.id, type: command.type };
 }

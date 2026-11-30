@@ -824,6 +824,61 @@ describe("scenes_patch", () => {
     device.ws.close();
   });
 
+  it("adds an AI preview beside a set it does not know, never as its own list", async () => {
+    // docs/scene-previews.md "A preview never takes a scene away": the frame
+    // came from a backend with scenes the cloud never assigned. The preview
+    // row's list (nothing assigned, plus the quiz) sent whole replaced them.
+    const { frame, privateKey, token } = await createFrameFixture();
+    const device = await openDevice(token);
+    await handshake(device, privateKey, { ...esp32, frameos_version: "2026.11.17", scenes_checksum: "backend-etag" });
+    const quiz = { id: "quiz", name: "Quiz", nodes: [] };
+    const preview = await enqueueFrameCommand(db, {
+      frameId: frame.id,
+      payload: {
+        add: ["quiz"],
+        checksum: "preview-1",
+        preview: { name: "Quiz", scene: quiz, scene_id: "quiz", source: "voice" },
+        scene_id: "quiz",
+        scenes: [quiz],
+      },
+      type: "set_scenes",
+    });
+    const kept = await device.next((msg) => msg.id === preview?.id, "the preview, kept beside the frame's set");
+    expect(kept).toEqual({ checksum: "preview-1", id: preview?.id, keep: true, put: [quiz], scene_id: "quiz", type: "scenes_patch" });
+    await settle(device, frame.id, preview?.id, "preview-1");
+    // The frame holds the quiz beside scenes the cloud never saw: the row is
+    // no base for a patch, so a push that adds nothing goes whole.
+    const [row] = await db.select().from(frameCommands).where(eq(frameCommands.id, String(preview?.id)));
+    expect((row?.payload as Record<string, unknown>).scene_hashes).toBeUndefined();
+    const next = await enqueueFrameCommand(db, {
+      frameId: frame.id,
+      payload: { checksum: "set-2", scenes: [sceneA, quiz] },
+      type: "set_scenes",
+    });
+    const whole = await device.next((msg) => msg.id === next?.id, "the next push, whole");
+    expect(whole.type).toBe("set_scenes");
+    expect(whole.add).toBeUndefined();
+    device.ws.close();
+  });
+
+  it("refuses an AI preview to firmware that cannot keep the set it does not know", async () => {
+    const { frame, privateKey, token } = await createFrameFixture();
+    const device = await openDevice(token);
+    await handshake(device, privateKey, { ...esp32, scenes_checksum: "backend-etag" });
+    const quiz = { id: "quiz", name: "Quiz", nodes: [] };
+    const preview = await enqueueFrameCommand(db, {
+      frameId: frame.id,
+      payload: { add: ["quiz"], checksum: "preview-1", scene_id: "quiz", scenes: [quiz] },
+      type: "set_scenes",
+    });
+    const failed = await waitFor(async () => {
+      const [row] = await db.select().from(frameCommands).where(eq(frameCommands.id, String(preview?.id)));
+      return row?.status === "failed" ? row : undefined;
+    }, "the preview refused");
+    expect(failed.error).toBe("frame_scenes_unknown");
+    device.ws.close();
+  });
+
   it("knows a scene by the digest it was queued with, whatever order its keys come back in", async () => {
     // The queue's jsonb column gives keys back by length, then bytes: a
     // digest of the scene read from it made every scene whose keys were in

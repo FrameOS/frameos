@@ -75,10 +75,14 @@ bool fos_scenes_state_mounted(void);
 esp_err_t fos_scenes_set_json(const char *json, size_t len);
 esp_err_t fos_scenes_set_json_from(const char *json, size_t len,
                                    fos_scenes_source_t source);
+/* The same, written as fast as flash goes instead of paced around renders
+ * and taps: the set names a scene to show and somebody waits to see it. */
+esp_err_t fos_scenes_set_json_urgent(const char *json, size_t len, fos_scenes_source_t source);
 
 /* One scene at a time. Add or replace one scene (a JSON object with an `id`),
  * remove one, or apply a control plane's patch (`put`: the scenes that
- * changed, `order`: every id the frame should hold, in order; the rest go).
+ * changed, `order`: every id the frame should hold, in order; the rest go;
+ * no `order`: the puts are added and every other scene stays).
  * Safe from any task: the bytes are on flash when this returns and the render
  * task picks the change up (fos_scenes_apply_pending), reloading the resident
  * scene only if it is what changed. A scene already on the frame is never
@@ -105,6 +109,9 @@ char *fos_scenes_get_json(const char *scene_id, size_t *out_len);
  * scenesBytes and sceneCount. The cloud's hardware.storage, the backend
  * hello's storage and the scene list's all come from here. */
 void fos_scenes_add_storage_json(struct cJSON *report);
+/* How many scenes the frame holds, off the storage report's cache (one read
+ * of the index per change of the store): the cloud hello's `scene_count`. */
+int fos_scenes_held_count(void);
 
 /* The index alone, as a tree the caller cJSON_Delete()s (NULL without one):
  * no storage report, which stats every slot file. */

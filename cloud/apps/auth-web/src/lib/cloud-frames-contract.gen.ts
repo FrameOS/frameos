@@ -1281,7 +1281,8 @@ export const cloudFramesContract = {
       "scope": null,
       "content": false,
       "profiles": [
-        "linux"
+        "linux",
+        "esp32"
       ]
     }
   ],

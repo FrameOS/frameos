@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { sceneListWithPreview } from "../lib/scene-preview-list";
+import { previewedSceneIds, sceneListWithPreview } from "../lib/scene-preview-list";
 
 const a = { id: "a", name: "A" };
 const b = { id: "b", name: "B" };
@@ -25,5 +25,11 @@ describe("a preview keeps the frame's list", () => {
 
   it("is the bundle on a frame with nothing listed", () => {
     expect(sceneListWithPreview([], [a])).toEqual([a]);
+  });
+});
+
+describe("what a preview push adds", () => {
+  it("names every previewed scene that has an id", () => {
+    expect(previewedSceneIds([a, { name: "no id" }, b])).toEqual(["a", "b"]);
   });
 });
