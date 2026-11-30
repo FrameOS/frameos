@@ -4,7 +4,7 @@
     "name": "Code editor",
     "settings": {
       "category": "System",
-      "opens": "txt md json csv log xml yaml yml toml ini js ts tsx jsx css html",
+      "opens": "json csv log xml yaml yml toml ini js ts tsx jsx css html txt md",
       "execution": "interpreted",
       "refreshInterval": 86400,
       "backgroundColor": "#0d1117",

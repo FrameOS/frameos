@@ -160,8 +160,8 @@ describe("the flasher's index", () => {
     expect(leftOut.get("Video player")).toBe("video");
     expect(leftOut.get("Chromium Screenshot")).toBe("pi");
     expect(leftOut.get("OpenAI image")).toBe("key");
-    // A set holds 128 scenes: "Everything" has to fit in it, with a layout.
-    expect(index.samples.reduce((sum, sample) => sum + sample.scenes, 0) + 1).toBeLessThanOrEqual(128);
+    // A set holds 128 scenes and the samples are more than that: what
+    // "Everything" ticks of them is flasher-standalone.test.ts's.
   });
 
   it("offers the repo's layouts beside the samples, the reTerminals' first", () => {
