@@ -491,13 +491,17 @@ kept.
   the folder again.
 - **A file that is no picture opens in the scene that reads it.** A scene
   names the kinds of file it opens (`settings.opens`, its extensions as text:
-  the PDF viewer `"pdf"`, the ePub reader `"epub"`, the Code editor
-  `"txt md json csv ..."`; docs/scene-guide.md), every host lists that as
+  the PDF viewer `"pdf"`, the ePub reader `"epub"`, Writing `"md txt markdown
+  text"`, the Code editor `"json csv log ... txt md"`; docs/scene-guide.md),
+  every host lists that as
   `opens` on `app.frame.scenes` (`listingItem`; an ESP32 keeps it in its scene
   index, `make_entry`'s `keep_text`), and a tap on such a file is
   `setCurrentScene {sceneId, state: {file: "<storage>:<path>"}}`: the scene's
-  public field `file`, which it reads once and sets back to `""`. The first
-  scene in the frame's order that opens the kind wins. With none, a card over
+  public field `file`, which it reads once and sets back to `""`. Where more
+  than one scene opens the kind, the one that names it earliest in its list
+  wins, and then the first in the frame's order: a scene names what it is made
+  for first and what it can also read after (prose goes to Writing, and to the
+  Code editor on a frame without it). With none, a card over
   the page says "Can't open .mp3 files" and a tap puts it away; in the
   browser preview such a file is downloaded instead, as before.
 - **Thumbnails or a list**, two buttons in its header. Thumbnails are

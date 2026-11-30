@@ -296,8 +296,10 @@
   under it. A new repo sample names its category.
 - `settings.opens` is the file types a scene opens, their extensions as text
   ("pdf", "txt md json"), listed the same way (`opens`; an ESP32's index keeps
-  128 bytes or fewer). The Files app sends such a file to the first scene that
-  names its kind as `setCurrentScene {sceneId, state: {file: "<storage>:<path>"}}`:
+  128 bytes or fewer). The Files app sends such a file to the scene that
+  names its kind earliest in its list (then the first in the frame's order:
+  Writing's "md txt" before the Code editor's code and data, "txt md" last)
+  as `setCurrentScene {sceneId, state: {file: "<storage>:<path>"}}`:
   a scene that says `opens` has the public field `file` and sets it back to
   "" once open (docs/scene-guide.md, docs/scene-store.md "The Files app").
 

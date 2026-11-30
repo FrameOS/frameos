@@ -421,6 +421,7 @@ suite "the Files scene":
     problems = @[]
     let papers = getTempDir() / "frameos-files-open-" & $epochTime().int
     createDir(papers)
+    writeFile(papers / "data.json", "{}")
     writeFile(papers / "manual.pdf", "%PDF-1.4")
     writeFile(papers / "notes.txt", "hello")
     writeFile(papers / "song.mp3", "ID3")
@@ -428,7 +429,8 @@ suite "the Files scene":
       {.cast(gcsafe).}:
         result = %*[{"id": "asset-browser", "name": "Files"},
           {"id": "pdf-viewer", "name": "PDF viewer", "opens": "pdf"},
-          {"id": "code-editor", "name": "Code editor", "opens": "txt md, .JSON"}]
+          {"id": "code-editor", "name": "Code editor", "opens": ".JSON csv, txt md"},
+          {"id": "writing", "name": "Writing", "opens": "md txt"}]
     defer:
       windowSceneListing = nil
       removeDir(papers)
@@ -443,19 +445,24 @@ suite "the Files scene":
     let scene = load(config)
     scene.state["spot"] = %*{"dir": "", "page": 1, "view": "list"}
     let before = draw(scene, config, "open-with")
-    # The rows: manual.pdf, notes.txt, song.mp3.
+    # The rows: data.json, manual.pdf, notes.txt, song.mp3.
     proc row(i: int): int = 60 + 48 * i + 24
-    scene.tap(200, row(0))
+    scene.tap(200, row(1))
     var asked = sent()
     check asked.len == 1
     if asked.len == 1:
       check asked[0]{"sceneId"}.getStr() == "pdf-viewer"
       check asked[0]{"state"}{"file"}.getStr() == "assets:manual.pdf"
-    scene.tap(200, row(1))
+    scene.tap(200, row(0))
     asked = sent()
     check asked.len == 1 and asked[0]{"sceneId"}.getStr() == "code-editor"
-    # Nothing opens an .mp3: a card says so, and a tap anywhere puts it away.
+    # Two scenes open a .txt: the one that names it earlier in its list,
+    # though the other comes first on the frame.
     scene.tap(200, row(2))
+    asked = sent()
+    check asked.len == 1 and asked[0]{"sceneId"}.getStr() == "writing"
+    # Nothing opens an .mp3: a card says so, and a tap anywhere puts it away.
+    scene.tap(200, row(3))
     check sent().len == 0
     let card = draw(scene, config, "cannot-open")
     check card[400, 240] != before[400, 240]
