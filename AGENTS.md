@@ -1548,7 +1548,10 @@
   serves no API but `GET /api/frames/firmware`, the store's public listing
   and covers, and `POST /api/flasher/events`, its anonymous counts
   (`flasherServesApi`; `cloud/docs/flasher.md` "What is counted": a new
-  property goes on the route's list and on the privacy page too).
+  property goes on the route's list and on the privacy page too). FrameOS
+  Cloud's own USB flashers (Add frame, a frame's USB update) send the same
+  counts through `countFlashRun` (`utils/flasherEvents.ts`) with a `mode` of
+  their own; a self-hosted backend's send none.
 - **One engine**: `scenes/workspace/embeddedFlashRun.ts` (`flashAndSetUpBoard`,
   `updateBoardKeepingSettings`, `provisionOverUsb`) is what the backend's
   USB buttons and the flasher run. A fix to how a board is flashed goes

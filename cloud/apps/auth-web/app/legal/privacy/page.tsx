@@ -13,7 +13,7 @@ export const metadata = { title: "Privacy Policy" };
 // actually requires ("concise, transparent, intelligible... clear and plain
 // language", art. 12(1)) — the dense version is not the compliant one.
 
-const lastUpdated = "25 November 2026";
+const lastUpdated = "30 November 2026";
 
 export default function PrivacyPage() {
   const entity = getLegalEntity();
@@ -157,7 +157,10 @@ export default function PrivacyPage() {
         counts go through our servers to the same PostHog in the EU, without
         your IP address and without a location, and never include a
         frame&rsquo;s name, your Wi-Fi network, a backend&rsquo;s address or a
-        password. Collecting them rests on our{" "}
+        password. When you flash or update a board over USB inside FrameOS
+        Cloud (adding a frame, or from a frame&rsquo;s page), the same counts
+        are sent the same way, under a random identifier of their own and never
+        tied to your account. Collecting them rests on our{" "}
         <strong>legitimate interest</strong> (art. 6(1)(f)) in knowing which
         boards people use and whether flashing works.
       </p>

@@ -39,7 +39,13 @@ import { FrameSetupError, parseFrameSetupDocument, type FlasherJob } from '../..
 import { webSerialNeedsFlasher, webSerialSupported } from '../../../frontend/src/utils/webSerial'
 import { browserTimeZone } from '../lib/browser-time-zone'
 import { bridgeFirmwareSource, listenForBridgeJob, type BridgeConnection } from './bridgeClient'
-import { sendFlasherEvent, type FlasherEventProperties } from './flasherEvents'
+import {
+  countFlashRun,
+  sendFlasherEvent,
+  type FinishFlashRun,
+  type FlashOutcome,
+  type FlasherEventProperties,
+} from '../../../frontend/src/utils/flasherEvents'
 import { type FlasherLayout, type FlasherSample } from './sampleCatalog'
 import {
   FLASHER_SAMPLES_URL,
@@ -111,8 +117,8 @@ interface FlasherCache {
   connection?: BridgeConnection | null
   /** Each picked sample's scenes (and the layout's), fetched once. */
   sampleScenes?: Map<string, Promise<Record<string, unknown>[]>>
-  /** The run being counted (flasherEvents.ts): when it started and what it was. */
-  run?: { startedAt: number; properties: FlasherEventProperties }
+  /** Ends the run being counted (flasherEvents.ts countFlashRun). */
+  finishRun?: FinishFlashRun
 }
 
 // This package runs no kea-typegen (frontend/ does), so the logic type is
@@ -475,28 +481,25 @@ export const flasherLogic = kea<flasherLogicType>([
     }
 
     const started = (kind: FlasherRunResult['kind']): void => {
-      const properties = runFacts(kind)
-      state.run = { startedAt: Date.now(), properties }
-      sendFlasherEvent('flasher flash started', properties)
+      state.finishRun = countFlashRun(runFacts(kind))
     }
 
     const finish = (
       kind: FlasherRunResult['kind'],
-      outcome: 'done' | 'written' | 'failed' | 'cancelled',
+      outcome: FlashOutcome,
       found: FlasherEventProperties = {}
     ): void => {
       if (outcome !== 'cancelled') {
         actions.setLastRun({ kind, ok: outcome === 'done' })
       }
       state.connection?.send({ type: 'finished', outcome, message: values.message })
-      const run = state.run
-      state.run = undefined
-      sendFlasherEvent('flasher flash finished', {
-        ...(run?.properties ?? { kind, mode: values.mode }),
-        outcome,
-        seconds: run ? (Date.now() - run.startedAt) / 1000 : undefined,
-        ...found,
-      })
+      const finishRun = state.finishRun
+      state.finishRun = undefined
+      if (finishRun) {
+        finishRun(outcome, found)
+      } else {
+        sendFlasherEvent('flasher flash finished', { kind, mode: values.mode, outcome, ...found })
+      }
     }
 
     return {

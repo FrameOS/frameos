@@ -10,6 +10,7 @@ import {
 } from '../../../frontend/src/scenes/workspace/embeddedFlashImage'
 import { watchdogResetAfterFlash } from '../../../frontend/src/scenes/workspace/esp32WatchdogReset'
 import { verifyReleaseImage } from '../../../frontend/src/scenes/workspace/releaseFirmware'
+import { countFlashRun, type FlashOutcome } from '../../../frontend/src/utils/flasherEvents'
 import { NOT_A_LOGIN } from '../../../frontend/src/utils/notALogin'
 import { ReleaseSignatureError } from '../../../frontend/src/utils/releaseSigning'
 import { writeWithTimeout } from '../../../frontend/src/scenes/workspace/serialWrite'
@@ -993,6 +994,18 @@ export function Esp32CloudFlasher({
     setError(undefined)
     setProgress(0)
     setKnownFrameIds(null)
+    // Counted as flash.frameos.net counts its runs (utils/flasherEvents.ts):
+    // the board, never the frame's name or the Wi-Fi.
+    const finishRun = countFlashRun({
+      kind: 'setup',
+      mode: reenrollFrame ? 'relink' : 'enroll',
+      board: provisionCommand === 'hardware' ? provisionKey || undefined : undefined,
+      panel: provisionCommand === 'panel' ? provisionKey || undefined : carrierPanel || undefined,
+      platform: firmwarePlatform,
+    })
+    // Firmware on the board: a failure after it is a `written` run.
+    let written = false
+    let flashSize: string | null = null
     let port: SerialPortLike | null = null
     try {
       const serial = (navigator as unknown as { serial: WebSerialLike }).serial
@@ -1064,7 +1077,7 @@ export function Esp32CloudFlasher({
             wrongChip = new Error(chipMismatch)
             throw wrongChip
           }
-          const flashSize = await detectFlashSize(loader)
+          flashSize = await detectFlashSize(loader)
           const platform = layoutMatchedPlatform(firmwarePlatform, flashSize, release.assets)
           if (flashSize) {
             log(
@@ -1140,6 +1153,7 @@ export function Esp32CloudFlasher({
         )
       }
 
+      written = true
       setPhase('provisioning')
       // Minted here, not at the start: claim tokens are single-use and there is
       // no revoke endpoint, so minting before the download/connect/flash burned
@@ -1243,6 +1257,7 @@ export function Esp32CloudFlasher({
       await provisionOverSerial(consolePort, commands, log, firmware ? firstBootConsoleWaitMs(firmware.bytes) : 90000)
 
       setPhase('done')
+      finishRun('done', { platform: firmware?.platform, flash_size: flashSize })
       log(
         reenrollFrame
           ? wifiSsid
@@ -1254,6 +1269,12 @@ export function Esp32CloudFlasher({
       )
     } catch (flashError) {
       const message = flashError instanceof Error ? flashError.message : String(flashError)
+      const outcome: FlashOutcome = written
+        ? 'written'
+        : /No port selected|NotFoundError/i.test(message)
+          ? 'cancelled'
+          : 'failed'
+      finishRun(outcome)
       setPhase('error')
       setError(message)
       log(`Error: ${message}`)
