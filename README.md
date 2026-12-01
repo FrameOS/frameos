@@ -1,47 +1,50 @@
 # FrameOS
 
-FrameOS is an **operating system for single function smart frames**. 
+FrameOS is an **operating system for single function smart frames**: a kitchen calendar, a photo
+frame, a meeting room display, a dashboard. It runs on a Raspberry Pi, or as firmware on an
+ESP32-S3, drives e-ink, LCD and HDMI displays, and renders its scenes on the device itself. It's
+designed for both screens that update **60 seconds per frame**, and for screens that update
+**60 frames per second**.
 
-It's meant to be deployed on a Raspberry Pi, and can be used with a variety of e-ink and traditional displays. It's designed for both screens that update **60 seconds per frame**, and for screens that update **60 frames per second**.
+## Getting started
 
-Think smart home calendars, meeting room displays, thermostats, industrial dashboards, public advertisement screens, and more.
+Start from the hardware you have:
 
-To get started:
+- **A Seeed reTerminal, a Waveshare PhotoPainter or another ESP32-S3 display.** Plug it in and
+  flash it from Chrome or Edge at [flash.frameos.net](https://flash.frameos.net/): pick the board,
+  your WiFi and the scenes to start with. No account, no backend, nothing to install. Add more
+  scenes later from the Scene store on the frame. Your device's page in the
+  [device database](https://frameos.net/devices/) names its preset and anything special about it.
+  See the [ESP32 guide](https://frameos.net/guide/esp32).
+- **A Raspberry Pi and a display.** Flash the generic SD image from the
+  [latest release](https://github.com/FrameOS/frameos/releases), join the `FrameOS-XXXX` hotspot
+  from your phone, and manage the frame from the admin page it serves itself. See
+  [a standalone frame](https://frameos.net/guide/standalone) and the
+  [Raspberry Pi guide](https://frameos.net/guide/raspberry).
+- **Several frames, or scenes of your own.** Manage them from the
+  [self-hosted backend](#frameos-backend) (a Docker container or a Home Assistant add-on) or from
+  [FrameOS Cloud](https://frameos.net/guide/cloud). Both flash ESP32 boards and build Pi SD images
+  from the browser, and a frame moves between standalone, a backend and the cloud without
+  reflashing.
+- **A board too small to render**, like the ESP32-C3 in a TRMNL or the Pico W in a Pimoroni Inky
+  Frame. These run as thin clients: the [backend](#frameos-backend) draws each picture for them,
+  and for an ESP32-C3 FrameOS Cloud can too, on a paid plan.
+- **No hardware yet.** [playground.frameos.net](https://playground.frameos.net) runs the frame's
+  runtime in your browser, and a [virtual frame](https://frameos.net/guide/virtual) shows scenes on
+  any tablet or browser.
 
-1. Install the [FrameOS backend](https://frameos.net/guide/backend), a dockerized python app, which is used to deploy apps onto individual frames via SSH.
-
-2. Read the [device hardware guide](https://frameos.net/devices/) for your screen type. Typically you'll just need to connect the display to a Raspberry Pi, install the OS, and make sure it's reachable over the network. 
-
-3. Once connected, deploy our prebuilt scenes, or code your own directly inside the backend.
-
-4. Finally, for a professional look, 3d print a case around your frame.
+[What each one needs](https://frameos.net/guide#what-each-one-needs) puts the platforms side by
+side. Then [deploy a scene](https://frameos.net/guide/first-deploy) from the scene store or the
+samples, or build your own in the scene editor. For a professional look,
+[3D print a case](https://frameos.net/cases) around your frame.
 
 ![](https://frameos.net/assets/images/walkthrough-c32e7b67dd9a6f14ebef743755b0fc8e.gif)
-
-
-## Development with Flox
-
-If you use [Flox](https://flox.dev), this repo now ships a checked-in environment. Running `flox activate` bootstraps the core toolchains and installs the repo-local development dependencies for Python, pnpm, and Nim.
-
-```bash
-flox activate
-pnpm dev
-```
-
-The activation hook creates a local `.venv`, installs `backend/requirements.txt`, runs `pnpm install --frozen-lockfile` for the workspace, and installs the Nim dependencies for `frameos/` and `frameos/remote/`.
-
-If you want Redis managed by Flox as well, start it with:
-
-```bash
-flox services start redis
-```
-
-
 
 ## Supported platforms
 
 Supported are all the most common e-ink displays out there, on a Raspberry Pi or an
-[ESP32-S3](https://frameos.net/guide/esp32).
+[ESP32-S3](https://frameos.net/guide/esp32). Boards without the memory to render, the ESP32-C3 and
+the [Pico W](https://frameos.net/guide/pico), run as thin clients.
 
 - Pimoroni e-ink frames
 - Waveshare e-ink
@@ -56,12 +59,12 @@ Supported are all the most common e-ink displays out there, on a Raspberry Pi or
 FrameOS supports Seeed Studio's reTerminal ePaper displays out of the box. Each one has a hardware
 preset: pick it, flash the frame from the browser, and scenes render on the device itself.
 
-- reTerminal E1003 - 10.3" 16-level grayscale, touch ([Seeed wiki](https://wiki.seeedstudio.com/getting_started_with_reterminal_e1003/))
+- [reTerminal E1003](https://frameos.net/devices/seeed-reterminal-e1003) - 10.3" 16-level grayscale, touch ([buy](https://www.seeedstudio.com/reTerminal-E1003-p-6731.html?sensecap_affiliate=NK0JMuC&referring_service=link))
 - [reTerminal E1004](https://frameos.net/devices/seeed-reterminal-e1004) - 13.3" Spectra 6 color ([buy](https://www.seeedstudio.com/reTerminal-E1004-p-6692.html?sensecap_affiliate=NK0JMuC&referring_service=link))
 - [reTerminal E1002](https://frameos.net/devices/seeed-reterminal-e1002) - 7.3" Spectra 6 color ([buy](https://www.seeedstudio.com/reTerminal-E1002-p-6533.html?sensecap_affiliate=NK0JMuC&referring_service=link))
-- [reTerminal E1001](https://frameos.net/devices/seeed-reterminal-e1001) - 7.5" black/white ([buy](https://www.seeedstudio.com/reTerminal-E1001-p-6534.html?sensecap_affiliate=NK0JMuC&referring_service=link))
+- [reTerminal E1001](https://frameos.net/devices/seeed-reterminal-e1001) - 7.5" black/white, should work but not yet confirmed on hardware ([buy](https://www.seeedstudio.com/reTerminal-E1001-p-6534.html?sensecap_affiliate=NK0JMuC&referring_service=link))
 - [reTerminal Sticky](https://frameos.net/devices/seeed-reterminal-sticky) - 3.97" black/white ([buy](https://www.seeedstudio.com/reTerminal-Sticky-p-6861.html?sensecap_affiliate=NK0JMuC&referring_service=link))
-- [XIAO ePaper Display Board EE04](https://frameos.net/devices/seeed-xiao-epaper-ee04) and [EE05](https://frameos.net/devices/seeed-xiao-epaper-ee05) - bring your own panel
+- [XIAO ePaper Display Board EE04](https://frameos.net/devices/seeed-xiao-epaper-ee04) and [EE05](https://frameos.net/devices/seeed-xiao-epaper-ee05) - bring your own panel, should work but not yet confirmed on hardware
   ([buy EE04](https://www.seeedstudio.com/XIAO-ePaper-Display-Board-EE04-p-6560.html?sensecap_affiliate=NK0JMuC&referring_service=link),
   [buy EE05](https://www.seeedstudio.com/XIAO-ePaper-Display-Board-EE05-p-6755.html?sensecap_affiliate=NK0JMuC&referring_service=link))
 
@@ -80,11 +83,11 @@ ESP32-S3. Waveshare's ready-made frames work out of the box:
 And panels to build into a frame of your own:
 
 - [13.3" (E)](https://frameos.net/devices/waveshare-epd-13in3e) - Spectra 6 color ([buy](https://www.waveshare.com/13.3inch-e-paper-hat-plus-e.htm?sku=29355&aff_id=79380))
-- 9.7" (E) - Spectra 6 color, 1120x784 ([buy](https://www.waveshare.com/9.7inch-e-paper-e.htm?sku=35923&aff_id=79380))
+- [9.7" (E)](https://frameos.net/devices/waveshare-epd-9in7e) - Spectra 6 color, 1120x784, should work but not yet confirmed on hardware ([buy](https://www.waveshare.com/9.7inch-e-paper-e.htm?sku=35923&aff_id=79380))
 - [7.3" (E)](https://frameos.net/devices/waveshare-epd-7in3e) - Spectra 6 color ([buy](https://www.waveshare.com/7.3inch-e-paper-hat-e.htm?sku=27875&aff_id=79380))
 - [4" (E)](https://frameos.net/devices/waveshare-epd-4in0e) - Spectra 6 color ([buy](https://www.waveshare.com/4inch-e-paper-hat-plus-e.htm?sku=27367&aff_id=79380))
 - [7.5"](https://frameos.net/devices/waveshare-7.5inch-800x480-epaper) - black/white ([buy](https://www.waveshare.com/7.5inch-e-Paper-HAT.htm?aff_id=79380))
-- [10.3"](https://frameos.net/devices/waveshare-epd-10in3) - 16-level grayscale, Raspberry Pi only ([buy](https://www.waveshare.com/10.3inch-e-Paper-HAT.htm?aff_id=79380))
+- [10.3"](https://frameos.net/devices/waveshare-epd-10in3) - 16-level grayscale, on a Raspberry Pi or an ESP32-S3 ([buy](https://www.waveshare.com/10.3inch-e-Paper-HAT.htm?aff_id=79380))
 
 The [Waveshare buying guide](https://frameos.net/devices/waveshare-other-displays) lists what's
 tested on real hardware and what to know before buying.
@@ -124,7 +127,7 @@ Espressif for use on Espressif chips).
 
 ## FrameOS backend
 
-The FrameOS backend is where you set up your frames. You can run it continuously on a server, or locally on your computer when needed. You'll just miss out on log aggregation if the backend is offline. The frames run independently.
+The FrameOS backend is where you set up your frames. You can run it continuously on a server, or locally on your computer when needed. A Raspberry Pi or an ESP32-S3 renders its own scenes and keeps running while the backend is offline; you'll just miss out on log aggregation. Thin clients (an ESP32-C3, a Pico W) and virtual frames are the exception: the backend draws their pictures, so it has to stay up for them.
 
 Read more in [the documentation](https://frameos.net/guide/backend).
 
@@ -322,3 +325,20 @@ export FRAMEOS_BUILDROOT_FORCE_LOCAL_BUILD=1
 ```
 
 The corresponding GitHub workflow is `.github/workflows/frameos-buildroot.yml` and triggers on pushes to `main` when `backend/tools/buildroot.Dockerfile` changes. It writes `buildroot-images.json` with digest data used by runtime image resolution.
+
+## Development with Flox
+
+If you use [Flox](https://flox.dev), this repo now ships a checked-in environment. Running `flox activate` bootstraps the core toolchains and installs the repo-local development dependencies for Python, pnpm, and Nim.
+
+```bash
+flox activate
+pnpm dev
+```
+
+The activation hook creates a local `.venv`, installs `backend/requirements.txt`, runs `pnpm install --frozen-lockfile` for the workspace, and installs the Nim dependencies for `frameos/` and `frameos/remote/`.
+
+If you want Redis managed by Flox as well, start it with:
+
+```bash
+flox services start redis
+```
