@@ -627,9 +627,20 @@ static void role_field(const char *label, char *out, size_t out_len)
     }
 }
 
+static int64_t s_last_edge_ms = 0; /* fos_buttons_last_edge_us */
+
+int64_t fos_buttons_last_edge_us(void)
+{
+    return s_last_edge_ms * 1000;
+}
+
 void fos_buttons_process_events(void)
 {
     if (!s_queue) return;
+    if (__atomic_load_n(&s_enc_detents, __ATOMIC_RELAXED) != 0 ||
+        __atomic_load_n(&s_toggle_presses, __ATOMIC_RELAXED) != 0) {
+        s_last_edge_ms = now_ms();
+    }
     /* The crown's detents, one press each (encoder_isr). */
     for (int n = __atomic_exchange_n(&s_enc_detents, 0, __ATOMIC_RELAXED); n != 0; n += n > 0 ? -1 : 1) {
         char payload[96];
@@ -664,6 +675,8 @@ void fos_buttons_process_events(void)
          * and the `button` the edges add up to (`press`, `longPress`, two keys
          * held together) are the Nim dispatcher's (input_state.nim), timed
          * from `atMs`. */
+        int64_t at_ms = fos_wake_edge_at_ms(event.at_ms, now_ms());
+        if (at_ms > s_last_edge_ms) s_last_edge_ms = at_ms;
         char payload[272];
         snprintf(payload, sizeof(payload),
                  "{\"pin\":%d,\"label\":\"%s\"%s,\"level\":%d,\"action\":\"%s\"%s%s,\"atMs\":%lld}",
@@ -673,7 +686,7 @@ void fos_buttons_process_events(void)
                  /* A voice hold took this press: the dispatcher makes no
                   * `button` of it (docs/voice-chat.md). */
                  event.claimed ? ",\"claimed\":true" : "",
-                 (long long)fos_wake_edge_at_ms(event.at_ms, now_ms()));
+                 (long long)at_ms);
         /* `driver`: a press is hardware talking, and the contract lets it say
          * input and nothing else. fos_events.c hands it to the scene and asks
          * for the render when a listener took it; this is the render task, so

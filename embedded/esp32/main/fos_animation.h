@@ -326,6 +326,27 @@ int64_t fos_glass_slot_wait_us(int64_t now_us, int64_t free_at_us, int64_t lead_
  * lead smoothed (`previous` 0: none yet), each sample held to 10 ms..1 s. */
 int64_t fos_glass_lead_note(int64_t previous_us, int64_t sample_us);
 
+/* Keys on a slow panel (docs/realtime-rendering.md "Keys on a slow panel"):
+ * on an e-paper that refreshes whole and slowly (the 13.3" Spectra's half
+ * minute and more) a render a key asked for waits until the keys have been
+ * quiet a while, so right, right is one refresh showing where the second right
+ * went, not two (the reTerminal E1004, 2026-12-02). How long the keys must be
+ * quiet, from how long the panel's last full refresh took (`refresh_ms`, 0:
+ * none yet): a tenth of it, none under FOS_KEY_GATHER_MIN_REFRESH_MS (an LCD,
+ * a partial update) and at most FOS_KEY_GATHER_QUIET_MAX_US. */
+#define FOS_KEY_GATHER_MIN_REFRESH_MS 2000
+#define FOS_KEY_GATHER_QUIET_MAX_US (3000 * 1000LL)
+#define FOS_KEY_GATHER_MAX_US (12 * 1000000LL)
+int64_t fos_key_gather_quiet_us(uint32_t refresh_ms);
+
+/* Whether such a render still waits at `now_us`: a key is down (its press,
+ * delivered at its `up`, or its hold is still to come), or the newest key
+ * edge (`last_key_us`, 0: none) is younger than `quiet_us`. Never more than
+ * FOS_KEY_GATHER_MAX_US past `started_us`: a key pressed again and again
+ * draws all the same. */
+bool fos_key_gather_goes_on(int64_t now_us, int64_t started_us, int64_t last_key_us, int64_t quiet_us,
+                            bool key_down);
+
 /* Whether a load starting now gets the buzzer's quiet taps
  * (fos_buzzer_loading_begin): e-paper has no loading mark to draw, and a
  * frame must not tap at a room nobody is in, so only when someone at the frame

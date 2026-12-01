@@ -937,6 +937,35 @@ starts with an opaque rectangle, or the frame takes it for one that does
 not cover the panel and draws it whole every time (`coversOpaque`, "A
 whole-frame SVG repaints what changed").
 
+### Keys on a slow panel
+
+An e-paper that refreshes whole and slowly cannot show a key's answer
+quickly anyway, and a second key pressed while the first one's picture goes
+up is a second refresh: on the reTerminal E1004 (a 13.3" Spectra, half a
+minute and more a refresh) right, right on the scene switcher was two
+refreshes, the first showing where the first right went (2026-12-02). So a
+render a key asked for waits until the keys have been quiet for a while,
+taking every press meanwhile, and draws once where they went
+(`key_gather_wait` in `fos_client.c`, the rule `fos_key_gather_quiet_us` /
+`fos_key_gather_goes_on` in `fos_animation.c`, host-tested):
+
+- **How long**: a tenth of the panel's last full refresh
+  (`fos_display_refresh_ms`, kept in RTC memory through a deep sleep), 3 s at
+  most, none under a 2 s refresh. A 13.3" or 7.3" Spectra waits 3 s or about
+  2, a 7.5" black-and-white 0.4 s. An LCD and a partial-refresh panel (the
+  E1003, the Sticky) never wait: their pictures are quick, and taps there
+  have their own pacing (above).
+- **From when**: the newest key edge, when the button task saw it, and while
+  a key is down (its `press` comes at its `up`, its hold later). A press
+  starts the quiet over; 12 s after the render was wanted it draws however
+  the keys go on.
+- **Every way in**: from the idle wait and from the boot a key woke out of a
+  deep sleep (the wake press is replayed, and the presses after it gather with
+  it). A `setCurrentScene` a press made is applied as it comes, so the render
+  is of the scene the last press asked for. `render:keys` logs how long it
+  waited (`waitedMs`), the quiet asked (`quietMs`) and whether a key came
+  meanwhile (`more`).
+
 ### A switch that takes a while: the loading mark
 
 On a fast panel a scene switch used to give no sign of life while the next

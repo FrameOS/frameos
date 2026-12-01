@@ -55,6 +55,10 @@ extern bool fos_screen_locked;
  * The render task waits in short slices while this holds, and a deep sleep
  * waits for it to end, so the decision is delivered and not lost. */
 bool fos_buttons_busy(void);
+/* When the newest key edge the render task took was made (esp_timer us; 0:
+ * none yet): a render a key asked for on a slow panel waits for the keys to
+ * be quiet (fos_key_gather_goes_on). Render task. */
+int64_t fos_buttons_last_edge_us(void);
 /* Arm the registered buttons as deep-sleep wake sources. `*armed_mask`
  * (may be NULL) receives the GPIO bit mask actually armed — 0 when no
  * button can wake this chip, or every key is currently held. Call right
