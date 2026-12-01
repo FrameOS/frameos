@@ -100,6 +100,15 @@ function isScenesHostPath(pathname: string) {
   );
 }
 
+// The crawler files (app/robots.txt, app/sitemap.xml) describe the store:
+// the scenes host answers them and no other host does, so a robots.txt meant
+// for the store never speaks for the cloud's account pages.
+export const crawlerFilePaths = ["/robots.txt", "/sitemap.xml"] as const;
+
+function isCrawlerFilePath(pathname: string) {
+  return (crawlerFilePaths as readonly string[]).includes(pathname);
+}
+
 // The old home of the private scene list — /account/scenes — moved to the
 // scenes host as the store's second tab. (/scenes, once its clean alias,
 // is the SPA's scenes library since 2026.10.)
@@ -288,6 +297,10 @@ export function resolveSurfaceRoute(
   }
   if (playgroundIsOwnHost && pathMatchesPrefix(pathname, playgroundPath)) {
     return redirectTo(requestUrl, playground, "/");
+  }
+
+  if (isCrawlerFilePath(pathname)) {
+    return host === scenes.host.toLowerCase() ? undefined : { kind: "notFound" };
   }
 
   // The account surface may share the cloud origin (production since

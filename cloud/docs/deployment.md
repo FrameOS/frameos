@@ -629,6 +629,15 @@ compatibility with linked FrameOS backends — including the legacy
 WebSocket paths proxied but 308-redirects every other path to
 `cloud.frameos.net` (the account surface lived there until 2026-08).
 
+`scenes.frameos.net` alone answers `/robots.txt` and `/sitemap.xml`
+(`crawlerFilePaths` in `src/lib/surfaces.ts`; every other host 404s them):
+the sitemap lists the store front, its shelves and every public, active
+scene page, never a private, shared or pulled one
+(`src/lib/store-sitemap.ts`). The store front is the frames SPA's shell, so
+its route gives that HTML the store's own title, description, canonical
+address and an intro of its shelves that the SPA replaces when it mounts
+(`src/lib/store-front-shell.ts`).
+
 Production uses:
 
 ```text

@@ -302,6 +302,20 @@ describe("frames SPA shell", () => {
     }
   });
 
+  // The store front wears the store's own head (src/lib/store-front-shell.ts);
+  // the workspace's other pages keep the shell's.
+  it("gives the store front its own title, and only the store front", async () => {
+    const { GET: store } = await import("../../store/route");
+    const storeBody = await (
+      await store(new NextRequest("http://localhost:3000/store?category=clocks"))
+    ).text();
+    expect(storeBody).toContain("<title>Clocks &amp; time | FrameOS scene store</title>");
+    expect(storeBody).toContain('<link rel="canonical" href="http://localhost:3000/store?category=clocks" />');
+    expect(storeBody).toContain("cloud_signed_in:");
+    const framesBody = await (await get("http://localhost:3000/frames")).text();
+    expect(framesBody).not.toContain("FrameOS scene store");
+  });
+
   it("substitutes the machine's LAN address for a localhost enrollment origin", async () => {
     // A frame flashed against `pnpm dev` receives cloud_url over serial; if
     // that is http://localhost:3000 the device dials itself and never

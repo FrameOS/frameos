@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getHomeUrl, getStorePath } from "../src/lib/env";
+import { getHomeUrl, getStorePath, getStoreUrl } from "../src/lib/env";
+import { storeFrontResponse } from "../src/lib/store-front-shell";
 import { GET as serveFramesAppShell } from "./frames/[[...path]]/route";
 
 export const runtime = "nodejs";
@@ -18,5 +19,11 @@ export async function GET(request: NextRequest) {
       headers: { "cache-control": "no-store" },
     });
   }
-  return serveFramesAppShell(request);
+  // The shell, with the store's own title, description and an intro of its
+  // shelves for whoever reads the HTML before (or without) the SPA.
+  return storeFrontResponse(
+    await serveFramesAppShell(request),
+    getStoreUrl(),
+    request.nextUrl.searchParams,
+  );
 }

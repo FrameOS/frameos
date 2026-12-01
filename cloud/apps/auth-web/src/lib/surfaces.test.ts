@@ -236,6 +236,21 @@ describe("surface routing", () => {
     expect(
       resolveSurfaceRoute(new URL("http://localhost:3000/")),
     ).toBeUndefined();
+    expect(
+      resolveSurfaceRoute(new URL("http://localhost:3000/sitemap.xml")),
+    ).toBeUndefined();
+  });
+
+  // The store's robots.txt and sitemap speak for the scenes host alone.
+  it("answers the crawler files on the scenes host and on no other", () => {
+    configureMergedOrigins();
+    for (const path of ["/robots.txt", "/sitemap.xml"]) {
+      expect(resolveSurfaceRoute(new URL(`https://scenes.frameos.net${path}`))).toBeUndefined();
+      expect(resolveSurfaceRoute(new URL(`https://cloud.frameos.net${path}`))?.kind).toBe("notFound");
+    }
+    configureSplitOrigins();
+    expect(resolveSurfaceRoute(new URL("https://account.frameos.net/sitemap.xml"))?.kind).toBe("notFound");
+    expect(resolveSurfaceRoute(new URL("https://scenes.frameos.net/sitemap.xml"))).toBeUndefined();
   });
 
   it("keeps cloud as the login domain", () => {
