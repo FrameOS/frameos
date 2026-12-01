@@ -36,6 +36,7 @@ import {
   defaultSceneDescription,
   socialDescription,
 } from "../../../src/lib/social-description";
+import { scenePageTitle } from "../../../src/lib/scene-page-title";
 import { listingForVersion } from "../../../src/lib/store-listing";
 import { previewDeviceFor } from "../../../../../../frontend/src/sceneWorkspace/lib/preview-devices";
 import { storeEmbedFor } from "../../../src/lib/store-embed";
@@ -82,9 +83,11 @@ export async function generateMetadata({
   const db = createDb();
   const [scene] = await db
     .select({
+      category: storeScenes.category,
       description: storeScenes.description,
       id: storeScenes.id,
       name: storeScenes.name,
+      needs: storeScenes.needs,
       publisher: accounts.displayName,
       shareToken: storeScenes.shareToken,
       status: storeScenes.status,
@@ -128,7 +131,9 @@ export async function generateMetadata({
     : undefined;
   const imageUrl = images?.[0]?.url;
   return {
-    title: scene.name,
+    // The tab and search title says what the scene is; the social card keeps
+    // the bare name beside its site name.
+    title: scenePageTitle(scene),
     description,
     openGraph: {
       title: scene.name,

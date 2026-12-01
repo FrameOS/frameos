@@ -19,6 +19,7 @@ import { imageSetForVersion } from "../../lib/store-images";
 import MyScenesPage from "../../../app/my-scenes/page";
 import { PATCH as adminPatchScene } from "../../../app/api/admin/scenes/[sceneId]/route";
 import { generateMetadata as generateSceneMetadata } from "../../../app/s/[slug]/page";
+import { GET as getSitemap } from "../../../app/sitemap.xml/route";
 import {
   DELETE as deleteScene,
   PATCH as patchScene,
@@ -920,6 +921,10 @@ describe("store publish and distribution", () => {
     expect(describedMetadata.openGraph?.description).toBe(
       describedMetadata.description,
     );
+    // The tab and search title says what the page is, the name first.
+    expect((describedMetadata as { title?: string }).title).toBe(
+      `${described.name as string}: a FrameOS scene for e-paper and LCD frames`,
+    );
 
     // The zip's manifest always carries a description; scenes without one
     // exist (older uploads, cleared in the editor), so blank it directly.
@@ -943,6 +948,39 @@ describe("store publish and distribution", () => {
     expect(blankMetadata.description).toMatch(
       /^A FrameOS scene by Store Tester \d+\. Preview it in your browser/,
     );
+  });
+
+  it("lists the store front and public scenes in the sitemap, never a private or pulled one", async () => {
+    const { accessToken } = await linkClient(publishScopes);
+    const scene = async (name: string, visibility: string) =>
+      (
+        await readJson(
+          await publish(accessToken, {
+            content_base64: templateZip({ name }).toString("base64"),
+            name,
+            visibility,
+          }),
+        )
+      ).scene as Record<string, unknown>;
+    const listed = await scene("Sitemap Public", "public");
+    const hidden = await scene("Sitemap Private", "private");
+    const pulled = await scene("Sitemap Pulled", "public");
+    await db
+      .update(storeScenes)
+      .set({ status: "pulled" })
+      .where(eq(storeScenes.id, pulled.id as string));
+
+    const response = await getSitemap();
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toContain("application/xml");
+    const xml = await response.text();
+    expect(xml).toContain("<loc>http://localhost:3000/store</loc>");
+    expect(xml).toContain("<loc>http://localhost:3000/store?category=calendar</loc>");
+    expect(xml).toMatch(
+      new RegExp(`<url><loc>http://localhost:3000/s/${listed.slug as string}</loc><lastmod>\\d{4}-\\d{2}-\\d{2}T[^<]+</lastmod></url>`),
+    );
+    expect(xml).not.toContain(`/s/${hidden.slug as string}<`);
+    expect(xml).not.toContain(`/s/${pulled.slug as string}<`);
   });
 
   it("shows the version's cover as the store tile, and nothing when the version has no images", async () => {
