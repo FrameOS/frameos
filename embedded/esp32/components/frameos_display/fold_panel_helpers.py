@@ -32,6 +32,11 @@ helper folded in an earlier round (so `SetCursor`, which calls
 `SendCommand`, can fold once `SendCommand` has). No body with a
 preprocessor line folds. Line numbers stay where they were.
 
+Then the sequences (SEQUENCE_MIN below): a run of the copy's statements that
+are each a constant send, a DEV_Delay_ms of a constant or the busy wait
+becomes a table read by fos_epd_seq, which makes the same calls in the same
+order.
+
 Usage: fold_panel_helpers.py --include-dir DIR --host FILE --out-dir DIR SOURCE...
 """
 
@@ -265,14 +270,267 @@ def rewrite(source: Source) -> str:
     return text
 
 
+# The sequences. A driver's Init is mostly one statement after another, each
+# a call of its SendCommand or SendData with a constant, a DEV_Delay_ms of a
+# constant or its busy wait: every call five or six bytes of code, its byte
+# one. A run of SEQUENCE_MIN or more such statements becomes the table of
+# them and one call of fos_epd_seq (below), which makes the same calls in the
+# same order with the driver's own functions (the shared ones where they are
+# folded): the same bytes, pins and waits on the bus, 5,120 bytes less image
+# (2026-12-02; 4 statements was 48 bytes more, 3 was 1 KB more: the call and
+# its ops cost about what four statements do). The functions are named once
+# in an ops table: one for every driver whose helpers all fold, in
+# fos_epd_folded.inc, else one in the driver.
+SEQUENCE_MIN = 5
+SEQUENCE_TYPES = (
+    "struct fos_epd_ops { void (*command)(UBYTE); void (*data)(UBYTE); void (*busy)(void); }; "
+    "void fos_epd_seq(const UBYTE *at, const struct fos_epd_ops *ops); "
+)
+SEQUENCE_DEFINITION = """
+/* Written by fold_panel_helpers.py: a run of a driver's constant sends,
+   waits and busy waits, read from its table. A byte h below 0x80 is a
+   command (the byte after it) followed by h data bytes; 0x80 + n is n + 1
+   data bytes; 0xC0 is DEV_Delay_ms of the two bytes after it (low first);
+   0xC1 the driver's busy wait; 0xFF the end. The functions are the
+   driver's (`ops`). */
+""" + SEQUENCE_TYPES.replace("; ", ";\n") + """
+void fos_epd_seq(const UBYTE *at, const struct fos_epd_ops *ops)
+{
+    for (;;) {
+        unsigned head = *at++, count;
+        if (head < 0x80) {
+            ops->command(*at++);
+            count = head;
+        } else if (head < 0xC0) {
+            count = (head & 0x3F) + 1;
+        } else if (head == 0xC0) {
+            DEV_Delay_ms(at[0] | (at[1] << 8));
+            at += 2;
+            continue;
+        } else if (head == 0xC1) {
+            ops->busy();
+            continue;
+        } else {
+            return;
+        }
+        while (count--) ops->data(*at++);
+    }
+}
+"""
+SEND_HELPER = re.compile(r"\bstatic\s+(?:inline\s+)?void\s+(\w+_Send(Command|Data))\s*\(\s*UBYTE\s+(\w+)\s*\)\s*\{")
+BUSY_HELPER = re.compile(r"\bstatic\s+(?:inline\s+)?void\s+(\w*(?:[Bb]usy|[Ii]dle)\w*)\s*\(\s*(?:void)?\s*\)\s*\{")
+CONSTANT = r"(0[xX][0-9A-Fa-f]+|\d+)[uU]?"
+
+
+def sequence_statements(code: str, source: Source):
+    """(start, end, kind, value, function) of every statement a sequence may
+    hold, in order: kind is "Command", "Data", "Delay" or "Busy"."""
+    sends: dict[str, tuple[str, str]] = {}
+    for match in SEND_HELPER.finditer(code):
+        close = matching_brace(code, match.end() - 1)
+        body = code[match.end() : close].strip()
+        forward = re.fullmatch(r"(fos_epd_\w+)\s*\(\s*" + re.escape(match.group(3)) + r"\s*\)\s*;", body)
+        sends[match.group(1)] = (match.group(2), forward.group(1) if forward else match.group(1))
+    busies: dict[str, str] = {}
+    for match in BUSY_HELPER.finditer(code):
+        close = matching_brace(code, match.end() - 1)
+        body = code[match.end() : close].strip()
+        forward = re.fullmatch(r"(fos_epd_\w+)\s*\(\s*\)\s*;", body)
+        busies[match.group(1)] = forward.group(1) if forward else match.group(1)
+    alternatives = []
+    if sends:
+        alternatives.append(r"(?P<send>" + "|".join(map(re.escape, sends)) + r")\s*\(\s*" + CONSTANT + r"\s*\)\s*;")
+    if "DEV_Delay_ms" not in source.redefined:
+        alternatives.append(r"DEV_Delay_ms\s*\(\s*(?P<ms>\d+)[uUlL]*\s*\)\s*;")
+    if busies:
+        alternatives.append(r"(?P<busy>" + "|".join(map(re.escape, busies)) + r")\s*\(\s*\)\s*;")
+    if not alternatives:
+        return [], sends, busies
+    statements = []
+    for match in re.finditer(r"\b(?:" + "|".join(alternatives) + r")", code):
+        if match.group("send") if sends else None:
+            kind, function = sends[match.group("send")]
+            value = int(match.group(2), 0)
+            if value > 0xFF:
+                continue
+            statements.append((match.start(), match.end(), kind, value, function))
+        elif busies and match.group("busy"):
+            statements.append((match.start(), match.end(), "Busy", 0, busies[match.group("busy")]))
+        elif match.group("ms") is not None:
+            value = int(match.group("ms"))
+            if value > 0xFFFF:
+                continue
+            statements.append((match.start(), match.end(), "Delay", value, "DEV_Delay_ms"))
+    return statements, sends, busies
+
+
+def sequence_runs(code: str, statements) -> list[list]:
+    """Runs of statements with nothing but white space (and comments, which
+    the masked code has as spaces) between them, each starting where a
+    statement may start: not the body of an `if`, `for` or `else`, not a
+    label's, not inside a preprocessor line."""
+    runs: list[list] = []
+    current: list = []
+    for statement in statements:
+        start = statement[0]
+        if current and code[current[-1][1] : start].strip() == "":
+            current.append(statement)
+            continue
+        if len(current) >= SEQUENCE_MIN:
+            runs.append(current)
+        before = code[:start].rstrip()
+        current = [statement] if before and before[-1] in ";{}" else []
+    if len(current) >= SEQUENCE_MIN:
+        runs.append(current)
+    kept = []
+    for run in runs:
+        line_start = code.rfind("\n", 0, run[0][0]) + 1
+        region = code[line_start : run[-1][1]]
+        if any(line.lstrip().startswith("#") for line in region.split("\n")) or "\\\n" in region:
+            continue
+        # One busy wait per run: the table names one.
+        while len({s[4] for s in run if s[2] == "Busy"}) > 1:
+            first = next(s[4] for s in run if s[2] == "Busy")
+            cut = next(i for i, s in enumerate(run) if s[2] == "Busy" and s[4] != first)
+            head, run = run[:cut], run[cut:]
+            if len(head) >= SEQUENCE_MIN:
+                kept.append(head)
+        if len(run) >= SEQUENCE_MIN:
+            kept.append(run)
+    return kept
+
+
+def sequence_table(run) -> list[int]:
+    table: list[int] = []
+    group = None  # (where its head is, "command" or "data")
+    for _, _, kind, value, _ in run:
+        if kind == "Command":
+            group = (len(table), "command")
+            table += [0x00, value]
+        elif kind == "Data":
+            if group and group[1] == "command" and table[group[0]] < 0x7F:
+                table[group[0]] += 1
+            elif group and group[1] == "data" and table[group[0]] < 0xBF:
+                table[group[0]] += 1
+            else:
+                group = (len(table), "data")
+                table.append(0x80)
+            table.append(value)
+        elif kind == "Delay":
+            group = None
+            table += [0xC0, value & 0xFF, value >> 8]
+        else:
+            group = None
+            table.append(0xC1)
+    return table
+
+
+SHARED_OPS: dict[str, tuple[str, str, str]] = {}
+
+
+def top_level_start(code: str, at: int) -> int:
+    """Where the top-level declaration holding `at` begins: just after the
+    `;` or `}` (or the preprocessor line) at file scope before it, so text put
+    there changes no line number."""
+    depth = 0
+    last = 0
+    index = 0
+    while index < at:
+        c = code[index]
+        if c in "\"'":
+            end = index + 1
+            while end < len(code) and code[end] != c:
+                end += 2 if code[end] == "\\" else 1
+            index = end + 1
+            continue
+        if c == "#" and code[code.rfind("\n", 0, index) + 1 : index].strip() == "":
+            index = code.find("\n", index)
+            index = len(code) if index < 0 else index
+            if depth == 0:
+                last = index + 1
+            continue
+        if c == "{":
+            depth += 1
+        elif c == "}":
+            depth -= 1
+            if depth == 0:
+                last = index + 1
+        elif c == ";" and depth == 0:
+            last = index + 1
+        index += 1
+    return last
+
+
+def sequences(text: str, source: Source) -> tuple[str, int]:
+    """The copy with every run of constant sends a table (see SEQUENCE_MIN)."""
+    code = mask_comments(text)
+    statements, sends, busies = sequence_statements(code, source)
+    runs = sequence_runs(code, statements)
+    commands = sorted({target for kind, target in sends.values() if kind == "Command"})
+    datas = sorted({target for kind, target in sends.values() if kind == "Data"})
+    planned = []
+    for run in runs:
+        if len({s[4] for s in run if s[2] == "Command"}) > 1 or len({s[4] for s in run if s[2] == "Data"}) > 1:
+            continue
+        command = next((s[4] for s in run if s[2] == "Command"), commands[0] if commands else "0")
+        data = next((s[4] for s in run if s[2] == "Data"), datas[0] if datas else "0")
+        busy = next((s[4] for s in run if s[2] == "Busy"), "0")
+        planned.append((run, (command, data, busy)))
+    # One ops table per set of functions: the shared helpers' sets once for
+    # every driver (SHARED_OPS, written into fos_epd_folded.inc), a set with
+    # one of the driver's own before the first function that uses it.
+    ops_names: dict[tuple[str, str, str], str] = {}
+    inserts: dict[int, str] = {}
+    first_insert = None
+    for run, functions in planned:
+        if functions in ops_names:
+            continue
+        at = top_level_start(code, run[0][0])
+        if all(f == "0" or f.startswith("fos_epd_") for f in functions):
+            digest = hashlib.sha1("|".join(functions).encode()).hexdigest()[:8]
+            name = f"fos_epd_ops_{digest}"
+            SHARED_OPS[name] = functions
+            piece = f"extern const struct fos_epd_ops {name}; "
+        else:
+            name = f"fos_epd_ops_{len(ops_names)}"
+            declarations = [
+                f"void {function}{signature}; "
+                for function, signature in zip(functions, ("(UBYTE)", "(UBYTE)", "(void)"))
+                if function.startswith("fos_epd_")
+            ]
+            command, data, busy = functions
+            piece = "".join(declarations) + f"static const struct fos_epd_ops {name} = {{ {command}, {data}, {busy} }}; "
+        ops_names[functions] = name
+        inserts[at] = inserts.get(at, "") + piece
+        first_insert = at if first_insert is None else min(first_insert, at)
+    if first_insert is not None:
+        inserts[first_insert] = SEQUENCE_TYPES + inserts[first_insert]
+    edits = [(run[0][0], run[-1][1], functions, run) for run, functions in planned]
+    edits += [(at, at, None, piece) for at, piece in inserts.items()]
+    for start, end, functions, run in sorted(edits, key=lambda e: (-e[0], e[2] is None)):
+        if functions is None:
+            text = text[:start] + run + text[start:]
+            continue
+        table = ", ".join(f"0x{b:02X}" for b in [*sequence_table(run), 0xFF])
+        replacement = (
+            f"{{ static const UBYTE seq[] = {{ {table} }}; "
+            f"fos_epd_seq(seq, &{ops_names[functions]}); }}"
+        )
+        text = text[:start] + replacement + "\n" * text[start:end].count("\n") + text[end:]
+    return text, len(planned)
+
+
 def shared_definitions(groups: list[list[Helper]]) -> str:
     lines = [
         "/* Written by fold_panel_helpers.py: the panel drivers' helpers that are\n"
         "   the same in several of them, once. Included by DEV_Config_esp.c. */\n",
+        SEQUENCE_DEFINITION,
     ]
     for members in groups:
         first = members[0]
         lines.append(f"{first.ret} {first.shared}({first.params_text or 'void'});\n")
+    for name, (command, data, busy) in sorted(SHARED_OPS.items()):
+        lines.append(f"const struct fos_epd_ops {name} = {{ {command}, {data}, {busy} }};\n")
     for members in groups:
         first = members[0]
         folded = {h.name: h.shared for h in first.source.helpers if h.shared and h is not first}
@@ -302,14 +560,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("sources", type=Path, nargs="+")
     args = parser.parse_args(argv)
 
+    SHARED_OPS.clear()
     sources = [Source(path) for path in args.sources]
     groups = plan(sources, shared_api(args.include_dir, args.host))
     args.out_dir.mkdir(parents=True, exist_ok=True)
+    runs = 0
     for source in sources:
-        write_if_changed(args.out_dir / source.path.name, rewrite(source))
+        text, count = sequences(rewrite(source), source)
+        runs += count
+        write_if_changed(args.out_dir / source.path.name, text)
     write_if_changed(args.out_dir / "fos_epd_folded.inc", shared_definitions(groups))
     helpers = sum(len(g) for g in groups)
-    print(f"fold_panel_helpers: {helpers} driver helpers share {len(groups)} definitions")
+    print(f"fold_panel_helpers: {helpers} driver helpers share {len(groups)} definitions, {runs} runs of sends are tables")
     return 0
 
 
