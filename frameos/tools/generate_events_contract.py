@@ -772,7 +772,11 @@ def gen_c(doc):
     def mask(spec):
         return " | ".join(f"FOS_ORIGIN_{upper_snake(o)}" for o in spec["origins"])
 
-    out.append("static const fos_event_spec_t FOS_EVENT_SPECS[] = {")
+    # Weak, not static: every file that asks fos_event_spec would carry its own
+    # copy of the table and the lookup (three of each in the image, 2026-12-02);
+    # the linker keeps one and --gc-sections drops the rest.
+    out.append("/* Weak: one copy in the image however many files include this. */")
+    out.append("__attribute__((weak)) const fos_event_spec_t FOS_EVENT_SPECS[] = {")
     for event in doc["events"]:
         out.append(
             f"    {{FOS_EVENT_{upper_snake(event['name'])}, FOS_EVENT_CLASS_{upper_snake(event['class'])},\n"
@@ -783,7 +787,7 @@ def gen_c(doc):
     out.append(f"#define FOS_EVENT_SPEC_COUNT {len(doc['events'])}")
     out.append("")
     custom = doc["customEvents"]
-    out.append("static const fos_event_spec_t FOS_CUSTOM_EVENT_SPEC = {")
+    out.append("__attribute__((weak)) const fos_event_spec_t FOS_CUSTOM_EVENT_SPEC = {")
     out.append(f"    NULL, FOS_EVENT_CLASS_CUSTOM,\n     {mask(custom)}, 0, {1 if custom['coalesce'] == 'latest' else 0}}};")
     declarable = " | ".join(f"FOS_ORIGIN_{upper_snake(o)}" for o in custom.get("declarableOrigins", [])) or "0"
     out.append("/* Origins a scene opts into per custom event; the Nim dispatcher knows the scene's answer. */")
@@ -791,7 +795,8 @@ def gen_c(doc):
     out += [
         "",
         "/* The contract row of `name`; the custom-event row for any other name. Never NULL. */",
-        "static inline const fos_event_spec_t *fos_event_spec(const char *name)",
+        "const fos_event_spec_t *fos_event_spec(const char *name);",
+        "__attribute__((weak, noinline)) const fos_event_spec_t *fos_event_spec(const char *name)",
         "{",
         "    if (name != NULL) {",
         "        for (size_t i = 0; i < FOS_EVENT_SPEC_COUNT; i++) {",

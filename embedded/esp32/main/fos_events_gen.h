@@ -134,7 +134,8 @@ typedef struct {
     uint8_t coalesce_latest; /* a newer one waiting replaces the older (pointer moves) */
 } fos_event_spec_t;
 
-static const fos_event_spec_t FOS_EVENT_SPECS[] = {
+/* Weak: one copy in the image however many files include this. */
+__attribute__((weak)) const fos_event_spec_t FOS_EVENT_SPECS[] = {
     {FOS_EVENT_INIT, FOS_EVENT_CLASS_LIFECYCLE,
      FOS_ORIGIN_SYSTEM | FOS_ORIGIN_HTTP_ADMIN, 0, 0},
     {FOS_EVENT_RENDER, FOS_EVENT_CLASS_LIFECYCLE,
@@ -226,14 +227,15 @@ static const fos_event_spec_t FOS_EVENT_SPECS[] = {
 };
 #define FOS_EVENT_SPEC_COUNT 44
 
-static const fos_event_spec_t FOS_CUSTOM_EVENT_SPEC = {
+__attribute__((weak)) const fos_event_spec_t FOS_CUSTOM_EVENT_SPEC = {
     NULL, FOS_EVENT_CLASS_CUSTOM,
      FOS_ORIGIN_DRIVER | FOS_ORIGIN_PREVIEW | FOS_ORIGIN_SCENE | FOS_ORIGIN_HTTP_WRITE | FOS_ORIGIN_HTTP_ADMIN | FOS_ORIGIN_SYSTEM, 0, 0};
 /* Origins a scene opts into per custom event; the Nim dispatcher knows the scene's answer. */
 #define FOS_CUSTOM_EVENT_DECLARABLE_ORIGINS (FOS_ORIGIN_SCHEDULE | FOS_ORIGIN_CLOUD)
 
 /* The contract row of `name`; the custom-event row for any other name. Never NULL. */
-static inline const fos_event_spec_t *fos_event_spec(const char *name)
+const fos_event_spec_t *fos_event_spec(const char *name);
+__attribute__((weak, noinline)) const fos_event_spec_t *fos_event_spec(const char *name)
 {
     if (name != NULL) {
         for (size_t i = 0; i < FOS_EVENT_SPEC_COUNT; i++) {
