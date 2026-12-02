@@ -1603,6 +1603,28 @@ async def test_settings_includes_schedule_and_utc_offset(async_client, no_auth_c
 
 
 @pytest.mark.asyncio
+async def test_settings_schedule_leaves_out_what_the_panel_switched_off(async_client, no_auth_client, db):
+    # fos_schedule.c reads no switch: an entry that is off, or every entry of
+    # a schedule that is off, is left out (the cloud's scheduleDevicePayload).
+    frame = await device_frame(async_client, db)
+    on = {'id': 'a', 'minute': 0, 'hour': 7, 'weekday': 0, 'event': 'render', 'payload': {}}
+    off = {'id': 'b', 'minute': 0, 'hour': 8, 'weekday': 0, 'event': 'render', 'payload': {}, 'disabled': True}
+    frame.schedule = {'disabled': False, 'events': [{**on, 'disabled': False}, off]}
+    db.add(frame)
+    db.commit()
+    response = await no_auth_client.get(
+        f'/api/frames/{frame.id}/embedded/settings', headers=auth(frame))
+    assert response.json()['schedule'] == {'events': [on]}
+
+    frame.schedule = {'disabled': True, 'events': [on, off]}
+    db.add(frame)
+    db.commit()
+    response = await no_auth_client.get(
+        f'/api/frames/{frame.id}/embedded/settings', headers=auth(frame))
+    assert response.json()['schedule'] == {'events': []}
+
+
+@pytest.mark.asyncio
 async def test_settings_etag_supports_cheap_polling(async_client, no_auth_client, db):
     frame = await device_frame(async_client, db)
 

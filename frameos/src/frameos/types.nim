@@ -283,6 +283,7 @@ type
     weekday*: int # 0 for every day, 1-7 mon-sun, 8 for every weekday, 9 for every weekend
     event*: string
     payload*: JsonNode
+    disabled*: bool ## the panel's switch on one entry: kept, never fired
 
   # Part of FrameConfig
   HttpHeaderPair* = object
