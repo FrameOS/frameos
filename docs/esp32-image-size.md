@@ -1901,7 +1901,7 @@ Nothing that keeps every behaviour is near that size. What closes the gap is a d
 | Lever | Saves | Cost |
 |---|---:|---|
 | **Bluetooth off on the 8 MB image only** (`CONFIG_BT_ENABLED=n` in that layout's defaults; 16 and 32 MB keep it) | −157,088 (+ the Nim side's Bluetooth pieces, not counted) | No Bluetooth keyboards and mice on the 8 MB boards: SenseCAP Indicator D1, the TRMNL DIY kits, CrowPanel 5.79" and 4.2" e-paper, a generic S3. The reTerminals, the Sticky, the CrowPanel LCDs and the Waveshare boards are 16 or 32 MB. The image per flash layout already exists. |
-| **Rodata in PSRAM** (#1208, draft): FrameOS's own read-only data (Nim's literals and tables, the C shell's, QuickJS's atoms and bytecode, the drivers' tables) deflated in the image, PSRAM mapped at its link address and filled by the ROM's `tinfl` early in boot | −155,936 (≈ −162,900 with zopfli) | 279,232 B of PSRAM held for good on 8 MB boards (what scenes, windows and the E1004 budget get); an S3 without PSRAM no longer boots the 8 MB image; ~50–70 ms of boot and wake (estimated); not yet run on a board |
+| ~~Rodata in PSRAM~~ (#1208, **declined**: "PSRAM is precious", the owner, 2026-12-02; don't propose spending PSRAM to save flash again): FrameOS's own read-only data (Nim's literals and tables, the C shell's, QuickJS's atoms and bytecode, the drivers' tables) deflated in the image, PSRAM mapped at its link address and filled by the ROM's `tinfl` early in boot | −155,936 (≈ −162,900 with zopfli) | 279,232 B of PSRAM held for good on 8 MB boards (what scenes, windows and the E1004 budget get); an S3 without PSRAM no longer boots the 8 MB image; ~50–70 ms of boot and wake (estimated); not yet run on a board |
 | `--overflowChecks:off` | −39,424 | Integer overflow wraps instead of raising (bounds checks still catch an index) |
 | Setup hotspot off (`ESP_WIFI_SOFTAP_SUPPORT=n`) | −40,400 | No Wi-Fi setup portal: USB or the frame page only |
 | Log level ERROR everywhere / IDF's components only | −34,576 / −8,016 | Every INFO and WARN line / IDF's own |
@@ -1960,7 +1960,7 @@ every image draw, OverwriteBlend included: hot. `blends` is the modes above.
 
 - Veneers for ESP-IDF's own code: ~4,800 long calls to ROM and IRAM, ≈ −10 KB,
   once every object `sections.ld` places in IRAM is excluded.
-- Rodata in PSRAM including IDF libraries that first run after `app_main`:
+- (Declined with #1208, for the same reason.) Rodata in PSRAM including IDF libraries that first run after `app_main`:
   −197,360 for 348,800 B of PSRAM; the Bluetooth stack inflated only when it
   is turned on: ≈ −42,500 for ≈ 122 KB while on. Both can fail at boot if a
   startup hook reads the data early.
