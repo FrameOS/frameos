@@ -61,4 +61,47 @@ final class Provision {
     private static String jsonString(String value) {
         return "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
     }
+
+    /**
+     * A frame provisioned by the first version of this app answered on
+     * `frameAccess: "public"` and logged in with the same password on every
+     * frame. Rewritten once, before the runtime starts (it mints the API key
+     * then), and never touched again: the runtime is otherwise the only writer
+     * of this file. A password the owner has changed is left alone.
+     */
+    static void upgradeConfig(File files, String password) throws Exception {
+        File config = new File(files, "boot/frame.json");
+        if (!config.isFile()) return;
+        org.json.JSONObject json = new org.json.JSONObject(readText(config));
+        boolean changed = false;
+        if ("public".equals(json.optString("frameAccess", ""))) {
+            json.put("frameAccess", "private");
+            changed = true;
+        }
+        org.json.JSONObject admin = json.optJSONObject("frameAdminAuth");
+        if (admin != null) {
+            String pass = admin.optString("pass", "");
+            if (pass.isEmpty() || pass.equals(MainActivity.DEFAULT_PASSWORD)) {
+                admin.put("pass", password);
+                changed = true;
+            }
+        }
+        if (!changed) return;
+        File temp = new File(config.getPath() + ".new");
+        try (FileOutputStream out = new FileOutputStream(temp)) {
+            out.write(json.toString(2).getBytes("UTF-8"));
+        }
+        if (!temp.renameTo(config)) throw new Exception("cannot replace " + config);
+        Log.i(TAG, "frame.json: private access, own password");
+    }
+
+    private static String readText(File file) throws Exception {
+        java.io.ByteArrayOutputStream body = new java.io.ByteArrayOutputStream();
+        try (java.io.InputStream in = new java.io.FileInputStream(file)) {
+            byte[] buffer = new byte[8192];
+            int read;
+            while ((read = in.read(buffer)) > 0) body.write(buffer, 0, read);
+        }
+        return body.toString("UTF-8");
+    }
 }

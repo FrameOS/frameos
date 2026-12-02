@@ -151,6 +151,8 @@ public class MainActivity extends Activity {
     // kept in this app's own storage, as a Pi's setup script generates one:
     // a shipped constant is the same password on every frame.
     static final String ADMIN_USER = "admin";
+    /** The password the first prototype wrote into every frame. */
+    static final String DEFAULT_PASSWORD = "frameos";
     private String adminPass;
 
     // The panel's own settings (Panel.java). `rotate` is the one value that
@@ -296,6 +298,15 @@ public class MainActivity extends Activity {
                         return;
                     } finally {
                         provisioning = false;
+                    }
+                } else {
+                    // A frame provisioned by the first version: public API and
+                    // the same password everywhere. Upgraded once; the runtime
+                    // mints the API key at this start.
+                    try {
+                        Provision.upgradeConfig(files, adminPassword());
+                    } catch (Exception e) {
+                        Log.w(TAG, "frame.json access: " + e);
                     }
                 }
                 ProcessBuilder pb = new ProcessBuilder(new File(bin, "frameos").getPath());
@@ -1373,19 +1384,33 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * The admin password: minted on the first start and kept in this app's own
-     * storage, as a Pi's setup script generates one. A constant would be the
-     * same password on every frame ever flashed.
+     * The admin password: frame.json's once the runtime has written it (it is
+     * the frame's, and the frame page may have changed it), minted on the first
+     * start otherwise, as a Pi's setup script generates one. A constant would be
+     * the same password on every frame ever flashed.
      */
     String adminPassword() {
         if (adminPass == null) {
-            adminPass = prefs.getString("adminPass", "");
-            if (adminPass.isEmpty()) {
-                adminPass = randomSecret(12);
+            JSONObject admin = frameConfig().optJSONObject("frameAdminAuth");
+            adminPass = admin == null ? "" : admin.optString("pass", "");
+            if (adminPass.isEmpty()) adminPass = prefs.getString("adminPass", "");
+            if (adminPass.isEmpty() || adminPass.equals(DEFAULT_PASSWORD)) {
+                adminPass = randomPassword(8);
                 prefs.edit().putString("adminPass", adminPass).apply();
             }
         }
         return adminPass;
+    }
+
+    /** boot/frame.json as the runtime wrote it; empty when there is none. */
+    private JSONObject frameConfig() {
+        try {
+            File config = new File(getFilesDir(), "boot/frame.json");
+            if (!config.isFile()) return new JSONObject();
+            return new JSONObject(readText(config));
+        } catch (Exception e) {
+            return new JSONObject();
+        }
     }
 
     /**
@@ -1394,22 +1419,22 @@ public class MainActivity extends Activity {
      * than mints. Empty until the runtime has started once.
      */
     String frameAccessKey() {
-        try {
-            File config = new File(getFilesDir(), "boot/frame.json");
-            if (!config.isFile()) return "";
-            return new JSONObject(readText(config)).optString("frameAccessKey", "");
-        } catch (Exception e) {
-            return "";
-        }
+        return frameConfig().optString("frameAccessKey", "");
     }
 
-    private static String randomSecret(int bytes) {
-        byte[] random = new byte[bytes];
-        new SecureRandom().nextBytes(random);
-        StringBuilder text = new StringBuilder(bytes * 2);
-        for (byte value : random) {
-            text.append(Character.forDigit((value >> 4) & 0xF, 16));
-            text.append(Character.forDigit(value & 0xF, 16));
+    /**
+     * Eight characters a person can type off the panel: no i/l/o/0/1 (they
+     * read as each other), 30 symbols. The frame's login is rate limited and
+     * only reachable on the local network, so this is not a shorter secret
+     * than the port, it is one that gets used.
+     */
+    private static final String PASSWORD_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789";
+
+    private static String randomPassword(int length) {
+        SecureRandom random = new SecureRandom();
+        StringBuilder text = new StringBuilder(length);
+        for (int i = 0; i < length; i++) {
+            text.append(PASSWORD_ALPHABET.charAt(random.nextInt(PASSWORD_ALPHABET.length())));
         }
         return text.toString();
     }

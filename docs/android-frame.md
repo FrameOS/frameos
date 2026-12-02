@@ -237,12 +237,14 @@ on first start, when `boot/frame.json` is missing, it writes
  "frameAdminAuth": {"enabled": true, "user": "admin", "pass": "<generated>"}}
 ```
 
-The admin password is minted on the first start and kept in the app's
-`SharedPreferences` (as a Pi's setup script generates one), never a constant.
-`frameAccess` is `private` and carries no key: the runtime mints one at its
-first start (`frame_access_key.nim`, as it does on a card with no plane) and
-writes it into `frame.json`. The panel shows both, and the frame page's link
-with the key in it.
+The admin password is minted on the first start and written into `frame.json`
+(as a Pi's setup script generates one), never a constant; the panel shows the
+frame's own password, eight characters chosen so they can be typed off the
+screen. `frameAccess` is `private` and carries no key: the runtime mints one at
+its first start (`frame_access_key.nim`, as it does on a card with no plane) and
+writes it into `frame.json`. A frame provisioned by an earlier build is upgraded
+once on start — `frameAccess: "public"` becomes `"private"`, and the shared
+`frameos` password is replaced by this frame's own.
 
 The panel size comes from `getRealSize` (the window metrics leave the status
 bar out and gave a 1280×752 scene), not from the window. Nothing is downloaded:
