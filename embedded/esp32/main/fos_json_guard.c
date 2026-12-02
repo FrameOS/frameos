@@ -1,5 +1,7 @@
 #include "fos_json_guard.h"
 
+#include <stdio.h>
+
 /* In the firmware cJSON is compiled with this limit (CMakeLists.txt): a
  * build that lost the definition, or moved one number alone, stops here. */
 #ifdef ESP_PLATFORM
@@ -61,4 +63,33 @@ bool fos_json_whole(const char *text, size_t len)
     if (last - first < 2) return false;
     char open = text[first], close = text[last - 1];
     return (open == '[' && close == ']') || (open == '{' && close == '}');
+}
+
+void fos_json_escape(const char *src, char *out, size_t out_len)
+{
+    if (!out || out_len == 0) return;
+    out[0] = '\0';
+    if (!src) return;
+
+    size_t used = 0;
+    for (const unsigned char *p = (const unsigned char *)src; *p && used + 1 < out_len; p++) {
+        unsigned char c = *p;
+        if (c == '"' || c == '\\') {
+            if (used + 2 >= out_len) break;
+            out[used++] = '\\';
+            out[used++] = (char)c;
+        } else if (c == '\n' || c == '\r' || c == '\t') {
+            if (used + 2 >= out_len) break;
+            out[used++] = '\\';
+            out[used++] = c == '\n' ? 'n' : (c == '\r' ? 'r' : 't');
+        } else if (c < 0x20) {
+            if (used + 6 >= out_len) break;
+            int written = snprintf(out + used, out_len - used, "\\u%04x", (unsigned)c);
+            if (written != 6) break;
+            used += 6;
+        } else {
+            out[used++] = (char)c;
+        }
+    }
+    out[used] = '\0';
 }

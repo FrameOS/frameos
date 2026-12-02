@@ -29,3 +29,9 @@ bool fos_json_depth_ok(const char *text, size_t len, int max_depth);
  * last byte lost on a serial line) or with a stray byte in front fails it,
  * at the cost of two scans for space, not a parse. */
 bool fos_json_whole(const char *text, size_t len);
+
+/* `src` as the inside of a JSON string into `out` (`out_len` bytes, always
+ * terminated): a quote and a backslash escaped, newline, return and tab as
+ * their two-character escapes, other control bytes as six. A character that
+ * does not fit ends it, never half an escape. A NULL `src` is "". */
+void fos_json_escape(const char *src, char *out, size_t out_len);

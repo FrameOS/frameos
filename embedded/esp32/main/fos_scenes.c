@@ -192,35 +192,6 @@ static void store_unlock(void)
     if (s_scene_file_lock != NULL) xSemaphoreGiveRecursive(s_scene_file_lock);
 }
 
-static void json_escape_value(const char *src, char *out, size_t out_len)
-{
-    if (!out || out_len == 0) return;
-    out[0] = '\0';
-    if (!src) return;
-
-    size_t used = 0;
-    for (const unsigned char *p = (const unsigned char *)src; *p && used + 1 < out_len; p++) {
-        unsigned char c = *p;
-        if (c == '"' || c == '\\') {
-            if (used + 2 >= out_len) break;
-            out[used++] = '\\';
-            out[used++] = (char)c;
-        } else if (c == '\n' || c == '\r' || c == '\t') {
-            if (used + 2 >= out_len) break;
-            out[used++] = '\\';
-            out[used++] = c == '\n' ? 'n' : (c == '\r' ? 'r' : 't');
-        } else if (c < 0x20) {
-            if (used + 6 >= out_len) break;
-            int written = snprintf(out + used, out_len - used, "\\u%04x", (unsigned)c);
-            if (written != 6) break;
-            used += 6;
-        } else {
-            out[used++] = (char)c;
-        }
-    }
-    out[used] = '\0';
-}
-
 static void etag_get(char *out, size_t out_len);
 
 static void log_scene_event(const char *event, const char *status, const char *origin,
@@ -234,16 +205,16 @@ static void log_scene_event(const char *event, const char *status, const char *o
     char detail_esc[128];
     char etag_esc[128];
     char err_name_esc[64];
-    json_escape_value(event, event_esc, sizeof(event_esc));
-    json_escape_value(status, status_esc, sizeof(status_esc));
-    json_escape_value(origin, origin_esc, sizeof(origin_esc));
-    json_escape_value(scene_id, scene_id_esc, sizeof(scene_id_esc));
-    json_escape_value(detail, detail_esc, sizeof(detail_esc));
+    fos_json_escape(event, event_esc, sizeof(event_esc));
+    fos_json_escape(status, status_esc, sizeof(status_esc));
+    fos_json_escape(origin, origin_esc, sizeof(origin_esc));
+    fos_json_escape(scene_id, scene_id_esc, sizeof(scene_id_esc));
+    fos_json_escape(detail, detail_esc, sizeof(detail_esc));
     char etag[ETAG_LEN];
     etag_get(etag, sizeof(etag));
-    json_escape_value(etag, etag_esc, sizeof(etag_esc));
-    json_escape_value(esp_err == ESP_OK ? "OK" : fos_http_err_name(esp_err),
-                      err_name_esc, sizeof(err_name_esc));
+    fos_json_escape(etag, etag_esc, sizeof(etag_esc));
+    fos_json_escape(esp_err == ESP_OK ? "OK" : fos_http_err_name(esp_err),
+                    err_name_esc, sizeof(err_name_esc));
 
     char log_line[1024];
     snprintf(log_line, sizeof(log_line),
