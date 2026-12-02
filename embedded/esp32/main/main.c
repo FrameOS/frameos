@@ -960,7 +960,9 @@ void app_main(void)
         if (fos_rtc_present()) fos_rtc_log_status();
         log_bootup_event(true);
         fos_http_start(false);
+#if !CONFIG_IDF_TARGET_ESP32
         fos_ota_start_periodic_task(24);
+#endif
         BOOTMEM("after-http+ota");
         FOS_MEM_LOG_MILESTONE(TAG, "after-http+ota");
     } else {
