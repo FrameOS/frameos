@@ -128,7 +128,13 @@ proc newRecordingHost(sceneId: SceneId, logs: ref seq[JsonNode]): RecordingHost 
       if sceneId.string.len == 0: nil else: host.sceneInstance(sceneId),
     runScene: proc (scene: FrameScene, event: string, payload: JsonNode) =
       let line = "run " & sceneName(scene) & " " & event
-      let pinned = line & " " & $payload
+      # When an input event was seen (`atMs`) is the runner's clock: a pinned
+      # payload is the rest of it.
+      var shown = payload
+      if not payload.isNil and payload.kind == JObject and payload.hasKey("atMs"):
+        shown = payload.copy()
+        shown.delete("atMs")
+      let pinned = line & " " & $shown
       host.trace.add(if pinned in host.pinned: pinned else: line)
       runOn(scene, event, payload),
     # Input reaches a scene only under the names it listens for (runner.nim and

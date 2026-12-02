@@ -548,6 +548,16 @@ proc pressEvent(rec: PointerRecord, name: string, origin: EventOrigin, button: i
   result = pointerEvent(rec, name, origin, buttons = true)
   result.payload["button"] = %button
 
+proc stampedAt(d: InputDelivery, at: MonoTime): InputDelivery =
+  ## A press, a move and a release say when they were seen (`atMs`, ms on
+  ## the host's monotonic clock: the driver's stamp where it gave one), so a
+  ## reader that times a finger times the glass, not the queue. A box let go
+  ## glides by the finger's speed (ui/glide.nim): an ESP32 delivers its touch
+  ## reports between renders, and timed at delivery a quick flick read as
+  ## no speed at all (cloud-w and the SenseCAP, 2026-12-02).
+  d.payload["atMs"] = %(at.ticks div 1_000_000)
+  d
+
 proc moveCursorTo(state: var InputState, x, y: int, now: MonoTime) =
   state.cursorX = state.clampX(x)
   state.cursorY = state.clampY(y)
@@ -673,7 +683,7 @@ proc pointerMoved(state: var InputState, id: int, pointerType: string, x, y: int
     if abs(along) <= GestureTapSlopPx or abs(along) < inward:
       return # not yet one or the other: held, the move with it
     releaseEdge(rec, output) # along the edge: a drag that happens to start there
-  var moved = pointerEvent(rec[], evPointerMove, origin, buttons = true)
+  var moved = pointerEvent(rec[], evPointerMove, origin, buttons = true).stampedAt(now)
   if passed.len >= 2:
     let points = newJArray()
     for i in 0 ..< passed.len div 2:
@@ -772,7 +782,7 @@ proc pointerDown(state: var InputState, id: int, pointerType: string, button: in
     if rec.onKeys and rec.edge != "bottom":
       rec.edge = ""
     pressed = true
-  let down = pressEvent(rec[], evPointerDown, origin, button)
+  let down = pressEvent(rec[], evPointerDown, origin, button).stampedAt(now)
   state.addModifiers(down.payload)
   if rec.edgeTaken:
     return
@@ -797,7 +807,7 @@ proc pointerUp(state: var InputState, id: int, pointerType: string, button: int,
     return
   if rec.edge.len > 0:
     releaseEdge(rec, output) # lifted before it was a swipe: the scene's press after all
-  output.add(pressEvent(rec[], evPointerUp, origin, button))
+  output.add(pressEvent(rec[], evPointerUp, origin, button).stampedAt(now))
   if not rec.down or rec.buttons != 0:
     return
   rec.down = false

@@ -132,7 +132,7 @@
   },
   {
     "name": "pointerMove",
-    "description": "When a pointer (a finger, a mouse, a pen) moves (not logged). A move that stands for others the scene did not hear (they came while it was busy) lists where those were in `points`, x, y, x, y, ... oldest first, in the units of `x` and `y`.",
+    "description": "When a pointer (a finger, a mouse, a pen) moves (not logged). A move that stands for others the scene did not hear (they came while it was busy) lists where those were in `points`, x, y, x, y, ... oldest first, in the units of `x` and `y`. A move, a press and a release say when they were seen in `atMs` (ms on the frame's monotonic clock: the driver's stamp where it gives one, else when the frame took the event), so a reader timing a finger times the glass and not the queue: an ESP32 delivers its touch reports between renders.",
     "canListen": true,
     "fields": [
       {

@@ -309,9 +309,13 @@ controller's track id; a finger's arrival is a `pointerMove` to where it
 landed, then its `pointerDown`, as the Linux evdev translator sends it) and the render task hands them to this dispatcher
 between passes, so a touch made during a render arrives as a tap when the
 runtime is free. Its `pointerDown` and `pointerUp` carry `atMs`, when the
-glass reported them, on the clock of a button's `atMs` (below; the
-dispatcher's alone, a scene's pointer events do not pass it on), and the
-gestures are timed from those, never from the delivery; the render task
+glass reported them, on the clock of a button's `atMs` (below), and the
+gestures are timed from those, never from the delivery; a scene's
+`pointerDown`, `pointerMove` and `pointerUp` pass it on (one that came with
+none says when the frame took it), so a box let go glides by how fast the
+finger went, not by how fast its reports came (`ui/glide.nim`: a flick
+delivered in one go after a render read as no speed, cloud-w and the
+SenseCAP, 2026-12-02); the render task
 hands the glass's reports over before it ticks the dispatcher. Before
 2026-10-26 a press whose `active:` style started a 1 s render had its release
 delivered after it, and the tap was a `longPress`. `pointerDown` / `pointerUp`
