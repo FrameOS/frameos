@@ -772,6 +772,222 @@ static void hint_take(bool *usable, fos_it8951_rect_t *box)
     s_hint_whole = false;
 }
 
+
+#include <stdio.h>
+
+extern void EPD_7IN5B_V2_WaitUntilIdle(void);
+extern void EPD_7IN5B_V2_Sleep(void);
+
+static bool s_7in5b_has_base = false;
+static uint32_t s_7in5b_partials_since_full = 0;
+static uint32_t s_7in5b_red_hash = 0;
+
+static void gdew_cmd(uint8_t cmd)
+{
+    DEV_Digital_Write(EPD_DC_PIN, 0);
+    DEV_Digital_Write(EPD_CS_PIN, 0);
+    DEV_SPI_WriteByte(cmd);
+    DEV_Digital_Write(EPD_CS_PIN, 1);
+}
+
+static void gdew_data(uint8_t val)
+{
+    DEV_Digital_Write(EPD_DC_PIN, 1);
+    DEV_Digital_Write(EPD_CS_PIN, 0);
+    DEV_SPI_WriteByte(val);
+    DEV_Digital_Write(EPD_CS_PIN, 1);
+}
+
+static void gdew_lut(uint8_t reg, const uint8_t *lut, size_t len)
+{
+    gdew_cmd(reg);
+    DEV_Digital_Write(EPD_DC_PIN, 1);
+    DEV_Digital_Write(EPD_CS_PIN, 0);
+    for (size_t i = 0; i < 42; i++) {
+        DEV_SPI_WriteByte(i < len ? lut[i] : 0x00);
+    }
+    DEV_Digital_Write(EPD_CS_PIN, 1);
+}
+
+static void gdew_reset(void)
+{
+    DEV_Digital_Write(EPD_RST_PIN, 1);
+    DEV_Delay_ms(20);
+    DEV_Digital_Write(EPD_RST_PIN, 0);
+    DEV_Delay_ms(2);
+    DEV_Digital_Write(EPD_RST_PIN, 1);
+    DEV_Delay_ms(20);
+}
+
+static uint32_t hash_red_plane_7in5b(const uint8_t *buf, size_t len)
+{
+    if (len != 96000) return 0;
+    uint32_t h = 2166136261u;
+    const uint8_t *red = buf + 48000;
+    for (size_t i = 0; i < 48000; i++) {
+        h ^= red[i];
+        h *= 16777619u;
+    }
+    return h;
+}
+
+static bool save_prev_bw_7in5b(const uint8_t *buf)
+{
+    FILE *f = fopen("/state/prev_bw.bin", "wb");
+    if (!f) return false;
+    size_t n = fwrite(buf, 1, 48000, f);
+    fclose(f);
+    return n == 48000;
+}
+
+/* GxEPD2_750c_GDEW075Z08 register-loaded B/W partial refresh LUTs. */
+static const uint8_t k_lut_20_lutc[] = {
+    0x00, 0x03, 0x05, 0x00, 0x00, 0x02,
+    0x00, 0x05, 0x05, 0x00, 0x00, 0x01,
+    0x00, 0x05, 0x05, 0x00, 0x00, 0x01,
+    0x00, 0x05, 0x05, 0x00, 0x00, 0x03,
+};
+static const uint8_t k_lut_21_lutww[] = {
+    0x00, 0x03, 0x05, 0x00, 0x00, 0x02,
+    0x00, 0x05, 0x05, 0x00, 0x00, 0x01,
+    0x00, 0x05, 0x05, 0x00, 0x00, 0x01,
+    0x00, 0x05, 0x05, 0x00, 0x00, 0x03,
+};
+static const uint8_t k_lut_22_lutkw[] = {
+    0x20, 0x03, 0x05, 0x00, 0x00, 0x02,
+    0x20, 0x05, 0x05, 0x00, 0x00, 0x01,
+    0x00, 0x05, 0x05, 0x00, 0x00, 0x01,
+    0x20, 0x05, 0x05, 0x00, 0x00, 0x03,
+};
+static const uint8_t k_lut_23_lutwk[] = {
+    0x40, 0x03, 0x05, 0x00, 0x00, 0x02,
+    0x40, 0x05, 0x05, 0x00, 0x00, 0x01,
+    0x00, 0x05, 0x05, 0x00, 0x00, 0x01,
+    0x40, 0x05, 0x05, 0x00, 0x00, 0x03,
+};
+static const uint8_t k_lut_24_lutkk[] = {
+    0x00, 0x03, 0x05, 0x00, 0x00, 0x02,
+    0x00, 0x05, 0x05, 0x00, 0x00, 0x01,
+    0x00, 0x05, 0x05, 0x00, 0x00, 0x01,
+    0x00, 0x05, 0x05, 0x00, 0x00, 0x03,
+};
+
+static esp_err_t try_gdew075z08_bw_partial(const uint8_t *buf, size_t len)
+{
+    if (!s_panel || strcmp(s_panel->name, "EPD_7in5b_V2") != 0) return ESP_ERR_NOT_SUPPORTED;
+    if (len != 96000 || !s_7in5b_has_base || s_7in5b_partials_since_full >= 10) return ESP_ERR_NOT_SUPPORTED;
+    if (hash_red_plane_7in5b(buf, len) != s_7in5b_red_hash) return ESP_ERR_NOT_SUPPORTED;
+
+    FILE *prev = fopen("/state/prev_bw.bin", "rb");
+    if (!prev) return ESP_ERR_NOT_SUPPORTED;
+
+    esp_err_t err = ensure_module();
+    if (err != ESP_OK) {
+        fclose(prev);
+        return err;
+    }
+
+    refresh_wait();
+    int64_t t0 = esp_timer_get_time();
+    DEV_SPI_Acquire();
+
+    gdew_reset();
+    gdew_cmd(0x01); /* POWER SETTING */
+    gdew_data(0x07);
+    gdew_data(0x07);
+    gdew_data(0x3f);
+    gdew_data(0x3f);
+
+    gdew_cmd(0x06); /* Booster Soft Start */
+    gdew_data(0x17);
+    gdew_data(0x17);
+    gdew_data(0x28);
+    gdew_data(0x17);
+
+    gdew_cmd(0x61); /* TRES 800x480 */
+    gdew_data(0x03);
+    gdew_data(0x20);
+    gdew_data(0x01);
+    gdew_data(0xE0);
+
+    gdew_cmd(0x15);
+    gdew_data(0x00);
+
+    gdew_cmd(0x60); /* TCON */
+    gdew_data(0x22);
+
+    gdew_cmd(0x00); /* PANEL SETTING: KW register LUT */
+    gdew_data(0x3F);
+
+    gdew_cmd(0x82); /* VCOM_DC: -2.45V */
+    gdew_data(0x2F);
+
+    gdew_cmd(0x50); /* VCOM and data interval */
+    gdew_data(0x10);
+    gdew_data(0x07);
+
+    gdew_lut(0x20, k_lut_20_lutc, sizeof(k_lut_20_lutc));
+    gdew_lut(0x21, k_lut_21_lutww, sizeof(k_lut_21_lutww));
+    gdew_lut(0x22, k_lut_22_lutkw, sizeof(k_lut_22_lutkw));
+    gdew_lut(0x23, k_lut_23_lutwk, sizeof(k_lut_23_lutwk));
+    gdew_lut(0x24, k_lut_24_lutkk, sizeof(k_lut_24_lutkk));
+    gdew_lut(0x25, NULL, 0);
+
+    gdew_cmd(0x04); /* POWER ON */
+    DEV_Delay_ms(100);
+    EPD_7IN5B_V2_WaitUntilIdle();
+
+    gdew_cmd(0x91); /* partial in */
+    gdew_cmd(0x90); /* partial window: 0..799, 0..479 */
+    gdew_data(0x00);
+    gdew_data(0x00);
+    gdew_data(0x03);
+    gdew_data(0x1F);
+    gdew_data(0x00);
+    gdew_data(0x00);
+    gdew_data(0x01);
+    gdew_data(0xDF);
+    gdew_data(0x01);
+
+    /* Previous B/W frame -> 0x13 (streamed from /state/prev_bw.bin) */
+    gdew_cmd(0x13);
+    DEV_Digital_Write(EPD_DC_PIN, 1);
+    DEV_Digital_Write(EPD_CS_PIN, 0);
+    uint8_t chunk[512];
+    size_t sent = 0;
+    while (sent < 48000) {
+        size_t want = (48000 - sent) < sizeof(chunk) ? (48000 - sent) : sizeof(chunk);
+        size_t got = fread(chunk, 1, want, prev);
+        if (got == 0) break;
+        DEV_SPI_Write_nByte(chunk, (uint32_t)got);
+        sent += got;
+    }
+    DEV_Digital_Write(EPD_CS_PIN, 1);
+    fclose(prev);
+
+    /* New B/W frame -> 0x10 */
+    gdew_cmd(0x10);
+    DEV_Digital_Write(EPD_DC_PIN, 1);
+    DEV_Digital_Write(EPD_CS_PIN, 0);
+    DEV_SPI_Write_nByte((uint8_t *)buf, 48000);
+    DEV_Digital_Write(EPD_CS_PIN, 1);
+
+    gdew_cmd(0x12); /* DISPLAY REFRESH */
+    DEV_Delay_ms(10);
+    EPD_7IN5B_V2_WaitUntilIdle();
+    gdew_cmd(0x92); /* partial out */
+    EPD_7IN5B_V2_Sleep();
+
+    DEV_SPI_Release();
+
+    save_prev_bw_7in5b(buf);
+    s_7in5b_partials_since_full++;
+    ESP_LOGI(TAG, "GDEW075Z08 register-LUT B/W partial #%lu took %lld ms",
+             (unsigned long)s_7in5b_partials_since_full,
+             (long long)((esp_timer_get_time() - t0) / 1000));
+    return ESP_OK;
+}
+
 esp_err_t fos_display_blit(const uint8_t *buf, size_t len)
 {
     /* Something other than the render's update: the next one hashes it all
@@ -783,10 +999,19 @@ esp_err_t fos_display_blit(const uint8_t *buf, size_t len)
     esp_err_t err = ensure_module();
     if (err != ESP_OK) return err;
 
+    if (try_gdew075z08_bw_partial(buf, len) == ESP_OK) {
+        return ESP_OK;
+    }
+
     if (!refresh_hand_over(buf, len)) {
         refresh_wait();
         err = refresh_in_place(buf);
         if (err != ESP_OK) return err;
+    }
+    if (s_panel && strcmp(s_panel->name, "EPD_7in5b_V2") == 0 && len == 96000) {
+        s_7in5b_has_base = save_prev_bw_7in5b(buf);
+        s_7in5b_partials_since_full = 0;
+        s_7in5b_red_hash = hash_red_plane_7in5b(buf, len);
     }
     note_full_refresh(buf, len);
     return ESP_OK;
