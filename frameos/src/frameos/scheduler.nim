@@ -68,6 +68,7 @@ proc logScheduleSummary*(self: Scheduler, dt: DateTime) =
   var payload = %*{
     "event": "scheduler:loaded",
     "entries": count,
+    "disabled": schedule != nil and schedule.disabled,
     "timeZone": self.frameConfig.timeZone,
     "localTime": dt.format("yyyy-MM-dd HH:mm"),
   }
@@ -113,6 +114,12 @@ proc handleSchedule*(self: Scheduler, dt: DateTime) =
   # firing yesterday's events.
   let schedule = self.frameConfig.schedule
   if schedule == nil:
+    return
+  # The panel's "Enable schedule": off keeps the entries (they are what the
+  # panel edits) and only stops them firing. The flag lived in frame.json as
+  # a field the runtime did not know, so a frame with the switch off went on
+  # switching scenes every five minutes.
+  if schedule.disabled:
     return
   let matched = schedule.events.filter(proc(ev: ScheduledEvent): bool =
     ev.minute == dt.minute and ev.hour == dt.hour and weekdayMatches(ev.weekday, dt)

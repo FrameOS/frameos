@@ -273,6 +273,7 @@ type
   # Part of FrameConfig
   FrameSchedule* = ref object
     events*: seq[ScheduledEvent]
+    disabled*: bool   ## the panel's "Enable schedule": off means no entry fires
 
   # Part of FrameConfig/FrameSchedule
   ScheduledEvent* = ref object
