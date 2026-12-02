@@ -40,6 +40,10 @@ export const BOARD_KEYS: Record<string, BoardKeys> = {
     gpioButtons: [{"pin": 3, "label": "POWER", "role": "primary"}],
     eventMap: [{"event": "button", "match": {"label": "POWER", "action": "longPress"}, "emit": "sceneSwitcher", "as": {}}],
   },
+  "xteink_x4_pro": {
+    gpioButtons: [{"pin": 3, "label": "POWER", "role": "primary"}, {"pin": 0, "label": "LEFT", "role": "prev"}, {"pin": 7, "label": "RIGHT", "role": "next"}],
+    eventMap: [{"event": "button", "match": {"label": "POWER", "action": "longPress"}, "emit": "sceneSwitcher", "as": {}}, {"event": "button", "match": {"role": "prev", "action": "longPress"}, "emit": "setCurrentScene", "as": {"direction": "prev"}}, {"event": "button", "match": {"role": "next", "action": "longPress"}, "emit": "setCurrentScene", "as": {"direction": "next"}}, {"event": "button", "match": {"role": "back", "action": "press"}, "emit": "back", "as": {}}, {"event": "button", "match": {"role": "back", "action": "longPress"}, "emit": "sceneSwitcher", "as": {}}],
+  },
   "esp32_c3_042_oled": {
     gpioButtons: [{"pin": 9, "label": "BOOT", "role": "primary"}],
     eventMap: [{"event": "button", "match": {"label": "BOOT", "action": "longPress"}, "emit": "sceneSwitcher", "as": {}}],

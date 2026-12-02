@@ -174,6 +174,11 @@ const boardChoices = [
     value: 'hw:elecrow_crowpanel_epd_4in2',
     platform: genericPlatform,
   },
+  {
+    label: 'XTEINK X4 Pro (ESP32-S3; SSD1677 panel batches)',
+    value: 'hw:xteink_x4_pro',
+    platform: genericPlatform,
+  },
   // The C3 presets of EMBEDDED_HARDWARE_PRESETS (esp32Hardware.ts, fos_console.c).
   { label: 'TRMNL OG (7.5" ESP32-C3)', value: 'hw:trmnl_og', platform: genericC3Platform },
   { label: 'TRMNL BWRY (7.5" color ESP32-C3)', value: 'hw:trmnl_bwry', platform: genericC3Platform },

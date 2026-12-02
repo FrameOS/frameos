@@ -781,6 +781,14 @@ static int cmd_set(int argc, char **argv)
               "rst=5,dc=4,cs=21,cs2=-1,busy=6,sck=8,mosi=10,pwr=-1",
               "3:POWER",
               0, 2.0f, -1, 0, 0 },
+            /* XTEINK X4 Pro (ESP32-S3, 16 MB flash, 8 MB PSRAM): the X4's
+             * glass on other pins (FreeInk's bring-up). EPD_4in26 drives the
+             * SSD1677 batches only; the UC8179 and UC8279 ones stay blank.
+             * The battery is a CW2017 gauge, which nothing reads yet. */
+            { "xteink_x4_pro", "EPD_4in26",
+              "rst=14,dc=18,cs=13,cs2=-1,busy=6,sck=12,mosi=11,pwr=-1",
+              "3:POWER\n0:LEFT\n7:RIGHT",
+              -1, 2.0f, -1, 0, 0 },
             /* ESP32-C3 dev board with the 0.42" SSD1306 OLED (HW-675 / 01Space):
              * I2C on SDA GPIO5 / SCL GPIO6 carried as mosi/sck, BOOT on GPIO9,
              * 4 MB flash, no PSRAM, no battery. */

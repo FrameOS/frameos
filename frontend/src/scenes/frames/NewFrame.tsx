@@ -367,6 +367,17 @@ const XTEINK_X4_PINS: NonNullable<NonNullable<NewFrameFormType['device_config']>
   mosi: 10,
   pwr: -1,
 }
+// Mirrors EMBEDDED_XTEINK_X4_PRO_PINS in backend/app/tasks/embedded_firmware.py.
+const XTEINK_X4_PRO_PINS: NonNullable<NonNullable<NewFrameFormType['device_config']>['pins']> = {
+  rst: 14,
+  dc: 18,
+  cs: 13,
+  cs2: -1,
+  busy: 6,
+  sck: 12,
+  mosi: 11,
+  pwr: -1,
+}
 // The Sunton ESP32-8048S070's LCD is wired by the firmware's board table too.
 const SUNTON_ESP32_8048S070_PINS: NonNullable<NonNullable<NewFrameFormType['device_config']>['pins']> = {
   rst: -1,
@@ -617,6 +628,14 @@ const EMBEDDED_HARDWARE_PRESET_CONFIGS: Partial<Record<FrameEmbeddedHardwarePres
     flashSize: '16MB',
     psramMB: 0,
     pins: XTEINK_X4_PINS,
+  },
+  xteink_x4_pro: {
+    label: 'XTEINK X4 Pro (ESP32-S3; SSD1677 panel batches)',
+    platform: EMBEDDED_ESP32_S3,
+    device: 'waveshare.EPD_4in26',
+    flashSize: '16MB',
+    psramMB: 8,
+    pins: XTEINK_X4_PRO_PINS,
   },
   esp32_c3_042_oled: {
     label: 'ESP32-C3 0.42" OLED dev board (I2C, thin client)',

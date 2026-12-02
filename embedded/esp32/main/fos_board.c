@@ -484,6 +484,11 @@ static const struct {
      * STC8H1K28 coprocessor (0x30, fos_board_i2c_writes), the BM8563 clock
      * (0x51, a PCF8563) and the GT911 touch panel (0x5d). */
     {"elecrow_crowpanel_advance_7", "sda=15,scl=16"},
+    /* The XTEINK X4 Pro's one bus, SDA39/SCL38 (FreeInk's bring-up): the
+     * BM8563 clock (0x51, a PCF8563), the CW2017 fuel gauge (0x63, not read)
+     * and the GT911 touch panel (0x5d), unpowered until GPIO2 is held low,
+     * which nothing does yet. */
+    {"xteink_x4_pro", "sda=39,scl=38"},
 };
 
 const char *fos_board_i2c_buses(const char *hardware_preset)

@@ -94,6 +94,7 @@ configured with: they are read as `primary`.
 | PhotoPainter | KEY1 (voice) | BOOT is Next | KEY1 and BOOT together | held together | — |
 | XIAO ePaper EE02–EE05 | KEY2 (Home) | KEY1 / KEY3 | two keys together | held together | — |
 | TRMNL DIY kits | BOOT (Home) | KEY3 or KEY1 is Next | both together | held together | — |
+| XTEINK X4 Pro | POWER (Home) | LEFT / RIGHT | LEFT and RIGHT together | held together | — |
 | TRMNL OG / BWRY, XIAO 7.5", C3 OLED, XTEINK X4 | the one key (Home) | — | — | the key held | — |
 | 13.3E6 | BOOT (voice) | — | — | — | — |
 | SenseCAP Indicator, Sunton 7", CrowPanel Advance 7.0" | — | — | swipe | swipe; the key held | BUTTON / BOOT |

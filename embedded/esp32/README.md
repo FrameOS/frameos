@@ -237,6 +237,7 @@ or the preset dropdown in the frontends — the authoritative table is
 | `trmnl_og_diy_kit` | S3 | EPD_7in5_V2 | Seeed XIAO ePaper Driver Board; battery GPIO1 ÷2, switch GPIO6 |
 | `trmnl_4in26_diy_kit` | S3 | EPD_4in26 4.26" | Seeed XIAO ePaper Driver Board; battery GPIO1 ÷2, switch GPIO6 |
 | `xteink_x4` | C3 | EPD_4in26 4.26" | XTEINK X4 reader; TF shares EPD SPI, SD assets off; battery GPIO0 ÷2 |
+| `xteink_x4_pro` | S3 | EPD_4in26 4.26" (SSD1677 batches only) | XTEINK X4 Pro reader (16 MB flash, 8 MB PSRAM), pins from FreeInk's bring-up; POWER 3 / LEFT 0 / RIGHT 7; BM8563 clock on SDA39/SCL38. Not yet: the UC8179/UC8279 panel batches, GT911 touch (power GPIO2 active-low), CW2017 gauge, 1-bit SDMMC slot, frontlight |
 
 Board facts worth knowing before reading a schematic (from the Waveshare docs),
 for the two Spectra boards most of the bench work runs on:

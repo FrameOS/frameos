@@ -839,6 +839,7 @@ describe("Esp32CloudFlasher", () => {
         "hw:seeed_xiao_ee05",
         "hw:elecrow_crowpanel_5in79",
         "hw:elecrow_crowpanel_epd_4in2",
+        "hw:xteink_x4_pro",
       ]),
     );
     const c3Group = picker.querySelector('optgroup[label^="ESP32-C3 boards"]');

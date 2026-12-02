@@ -253,6 +253,18 @@ export const ESP32_XTEINK_X4_PIN_LAYOUT: Esp32PinLayout = {
   pwr: -1,
 }
 
+// Mirrors EMBEDDED_XTEINK_X4_PRO_PINS.
+export const ESP32_XTEINK_X4_PRO_PIN_LAYOUT: Esp32PinLayout = {
+  rst: 14,
+  dc: 18,
+  cs: 13,
+  cs2: -1,
+  busy: 6,
+  sck: 12,
+  mosi: 11,
+  pwr: -1,
+}
+
 export const ESP32_SEEED_RETERMINAL_STICKY_PIN_LAYOUT: Esp32PinLayout = {
   rst: 17,
   dc: 16,
@@ -536,6 +548,16 @@ export const ESP32_HARDWARE_PRESET_CONFIGS: Partial<Record<FrameEmbeddedHardware
     flashSize: '16MB',
     psramMB: 0,
     pins: ESP32_XTEINK_X4_PIN_LAYOUT,
+  },
+  // The X4's glass on an S3 with PSRAM: a standalone frame. EPD_4in26 drives
+  // the SSD1677 batches; the UC8179 and UC8279 ones stay blank.
+  xteink_x4_pro: {
+    label: 'XTEINK X4 Pro (ESP32-S3; SSD1677 panel batches)',
+    platform: EMBEDDED_ESP32_S3,
+    device: 'waveshare.EPD_4in26',
+    flashSize: '16MB',
+    psramMB: 8,
+    pins: ESP32_XTEINK_X4_PRO_PIN_LAYOUT,
   },
   esp32_c3_042_oled: {
     label: 'ESP32-C3 0.42" OLED dev board (I2C, thin client)',
@@ -1052,6 +1074,7 @@ export const ESP32_PIN_LAYOUT_PRESETS: { value: string; label: string; pins: Esp
     pins: ESP32_XIAO_EPAPER_DRIVER_BOARD_PIN_LAYOUT,
   },
   { value: 'xteink-x4', label: 'XTEINK X4 (ESP32-C3)', pins: ESP32_XTEINK_X4_PIN_LAYOUT },
+  { value: 'xteink-x4-pro', label: 'XTEINK X4 Pro (ESP32-S3)', pins: ESP32_XTEINK_X4_PRO_PIN_LAYOUT },
   {
     value: 'seeed-reterminal-sticky',
     label: 'Seeed reTerminal Sticky',

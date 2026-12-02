@@ -59,6 +59,8 @@ describe("standalone boards", () => {
     expect(keys).toContain("seeed_reterminal_e1002");
     expect(keys).toContain("seeed_sensecap_indicator_d1");
     expect(keys).toContain("seeed_xiao_ee04");
+    // The X4 Pro is an S3 with PSRAM, unlike the X4: it runs on its own.
+    expect(keys).toContain("xteink_x4_pro");
     // A C3 or a Pico is a thin client.
     for (const thin of ["trmnl_og", "trmnl_bwry", "xteink_x4", "esp32_c3_042_oled"]) {
       expect(keys).not.toContain(thin);
@@ -69,6 +71,7 @@ describe("standalone boards", () => {
   it("reads a ?board= link", () => {
     expect(boardFromQuery("?board=seeed_reterminal_e1002")).toBe("seeed_reterminal_e1002");
     expect(boardFromQuery("?board=custom")).toBe(CUSTOM_BOARD);
+    expect(boardFromQuery("?board=xteink_x4_pro")).toBe("xteink_x4_pro");
     expect(boardFromQuery("?board=trmnl_og")).toBeNull();
     expect(boardFromQuery("")).toBeNull();
   });

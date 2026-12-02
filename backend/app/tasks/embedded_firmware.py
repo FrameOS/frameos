@@ -516,6 +516,26 @@ EMBEDDED_XTEINK_X4_PINS = {
     "mosi": 10,
     "pwr": -1,
 }
+# XTEINK X4 Pro (ESP32-S3, 16 MB flash, 8 MB PSRAM): the X4's 800x480 glass
+# on other pins, so it runs the on-device renderer. The panel's controller
+# varies by batch (SSD1677, UC8179 or UC8279); EPD_4in26 drives the SSD1677
+# ones only. Pins, keys and the I2C bus from FreeInk's hardware-confirmed
+# bring-up (Free-Ink/freeink-sdk docs/xteink-x4pro-support.md). The bus,
+# SDA39/SCL38, holds the BM8563 clock (0x51, a PCF8563), the CW2017 fuel
+# gauge (0x63, not read) and the GT911 touch panel (0x5d, not driven: its
+# supply is GPIO2 held low). The TF slot is 1-bit SDMMC, not SPI: no SD
+# assets.
+EMBEDDED_XTEINK_X4_PRO_PINS = {
+    "rst": 14,
+    "dc": 18,
+    "cs": 13,
+    "cs2": -1,
+    "busy": 6,
+    "sck": 12,
+    "mosi": 11,
+    "pwr": -1,
+}
+EMBEDDED_XTEINK_X4_PRO_I2C = {"i2cBuses": "sda=39,scl=38"}
 # Seeed XIAO ePaper Driver Board (the TRMNL DIY kits): XIAO ESP32-S3 Plus
 # carrier with EPD on SCK7/MOSI9, CS44, DC10, RST38, BUSY4.
 EMBEDDED_XIAO_EPAPER_DRIVER_BOARD_PINS = {
@@ -958,6 +978,18 @@ EMBEDDED_HARDWARE_PRESETS: dict[str, dict[str, Any]] = {
         "gpioButtons": [{"pin": 3, "label": "POWER"}],
         **EMBEDDED_XTEINK_X4_BATTERY,
     },
+    "xteink_x4_pro": {
+        "device": "waveshare.EPD_4in26",
+        "flashSize": "16MB",
+        "psramMB": 8,
+        "pins": EMBEDDED_XTEINK_X4_PRO_PINS,
+        "gpioButtons": [
+            {"pin": 3, "label": "POWER"},
+            {"pin": 0, "label": "LEFT"},
+            {"pin": 7, "label": "RIGHT"},
+        ],
+        **EMBEDDED_XTEINK_X4_PRO_I2C,
+    },
     "esp32_c3_042_oled": {
         "device": "oled.ssd1306_72x40",
         "platform": "esp32-c3",
@@ -1352,6 +1384,13 @@ EMBEDDED_BOARD_KEYS: dict[str, list[dict[str, Any]]] = {
     "trmnl_og_diy_kit": [{"label": "BOOT", "role": "primary"}, {"label": "KEY3", "role": "next"}],
     "trmnl_4in26_diy_kit": [{"label": "BOOT", "role": "primary"}, {"label": "KEY1", "role": "next"}],
     "xteink_x4": [{"label": "POWER", "role": "primary"}],
+    # Which of LEFT and RIGHT turns which way is FreeInk's reading of the
+    # stock firmware (Left the previous page): not checked on a frame.
+    "xteink_x4_pro": [
+        {"label": "POWER", "role": "primary"},
+        {"label": "LEFT", "role": "prev"},
+        {"label": "RIGHT", "role": "next"},
+    ],
     "esp32_c3_042_oled": [{"label": "BOOT", "role": "primary"}],
     "seeed_sensecap_indicator_d1": [{"label": "BUTTON", "role": "screen"}],
     "sunton_esp32_8048s070": _ONE_SCREEN_KEY_BOOT,

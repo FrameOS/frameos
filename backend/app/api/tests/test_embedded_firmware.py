@@ -1486,6 +1486,33 @@ def test_embedded_hardware_preset_for_inky_frames():
         assert layout["flash"]["flashBytes"] == (2 if flash == "2MB" else 4) * 1024 * 1024
 
 
+def test_embedded_hardware_preset_for_xteink_x4_pro():
+    """The X4 Pro is an S3 with 8 MB of PSRAM: the X4's glass on other pins,
+    rendered on the frame, not by a plane (FreeInk's bring-up notes)."""
+    frame = Frame(id=9, embedded={"hardwarePreset": "xteink_x4_pro"})
+    ensure_embedded_frame_defaults(frame)
+    assert embedded_panel_for_frame(frame) == "EPD_4in26"
+    assert embedded_platform_for_frame(frame) == "esp32-s3"
+    assert embedded_flash_size_for_frame(frame) == "16MB"
+    assert embedded_module_psram_bytes(frame) == 8 * 1024 * 1024
+    assert embedded_render_mode_for_frame(frame) != EMBEDDED_RENDER_REMOTE
+    check_embedded_panel_fits_memory(frame)
+    assert embedded_pins_for_frame(frame) == {
+        "rst": 14, "dc": 18, "cs": 13, "cs2": -1,
+        "busy": 6, "sck": 12, "mosi": 11, "pwr": -1,
+    }
+    assert frame.gpio_buttons == [
+        {"pin": 3, "label": "POWER", "role": "primary"},
+        {"pin": 0, "label": "LEFT", "role": "prev"},
+        {"pin": 7, "label": "RIGHT", "role": "next"},
+    ]
+    preset = embedded_firmware_module.EMBEDDED_HARDWARE_PRESETS["xteink_x4_pro"]
+    assert preset["i2cBuses"] == "sda=39,scl=38"
+    # The CW2017 gauge and the SDMMC slot are not read yet.
+    assert "batteryPin" not in frame.device_config
+    assert "sdCardAssets" not in preset
+
+
 def test_embedded_hardware_preset_for_trmnl_diy_kits():
     for preset, panel, button in (
         ("trmnl_og_diy_kit", "EPD_7in5_V2", {"pin": 5, "label": "KEY3", "role": "next"}),

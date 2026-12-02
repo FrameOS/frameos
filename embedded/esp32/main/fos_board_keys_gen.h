@@ -73,6 +73,7 @@ static const fos_board_keys_t k_board_keys[] = {
     {"trmnl_og_diy_kit", "\x08\x02\x03\x04\x05", "BOOT=primary KEY3=next", 0x00000000u},
     {"trmnl_4in26_diy_kit", "\x08\x02\x03\x04\x05", "BOOT=primary KEY1=next", 0x00000000u},
     {"xteink_x4", "\x09", "POWER=primary", 0x00000000u},
+    {"xteink_x4_pro", "\x09\x02\x03\x04\x05", "POWER=primary LEFT=prev RIGHT=next", 0x00000000u},
     {"esp32_c3_042_oled", "\x08", "BOOT=primary", 0x00000000u},
     {"seeed_sensecap_indicator_d1", "\x0a\x07\x0b\x0c\x0d\x0e", "BUTTON=screen", 0x94e09742u},
     {"sunton_esp32_8048s070", "\x0f\x08\x0b\x0c\x0d\x0e", "BOOT=screen", 0x915e4082u},
