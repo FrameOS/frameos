@@ -8,6 +8,7 @@ corpus: docs/event-fixtures.json). Outputs (all committed):
   frameos/src/frameos/keyboard_gen.nim                  the keyboard tables, packed (frameos/keyboard_tables.nim reads them)
   embedded/esp32/main/fos_events_gen.h                  the ESP32's C paths
   embedded/esp32/main/fos_events_gen.c                  ... and their one table
+  frameos/src/frameos/motion/fos_motion_gen.h           fos_motion.c's numbers (the ESP32 and the Android driver)
   frontend/src/utils/eventsContract.gen.ts              the shared SPA (editor, Monaco typings)
   frontend/schema/events.json                           the editor catalog (also read by the legacy
                                                         compiled-scene codegen and the AI context)
@@ -38,6 +39,7 @@ OUTPUTS = {
     "nim_keyboard": REPO / "frameos" / "src" / "frameos" / "keyboard_gen.nim",
     "c": REPO / "embedded" / "esp32" / "main" / "fos_events_gen.h",
     "c_table": REPO / "embedded" / "esp32" / "main" / "fos_events_gen.c",
+    "c_motion": REPO / "frameos" / "src" / "frameos" / "motion" / "fos_motion_gen.h",
     "ts_frontend": REPO / "frontend" / "src" / "utils" / "eventsContract.gen.ts",
     "catalog": REPO / "frontend" / "schema" / "events.json",
     "ts_wasm": REPO / "frameos" / "wasm" / "src" / "events.gen.ts",
@@ -698,6 +700,41 @@ def c_str(s):
     return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
+def gen_c_motion(doc):
+    """The numbers and names fos_motion.c reads, beside it under frameos/src: the
+    ESP32 firmware compiles it from there, and so does the Android driver
+    (drivers/androidFrame, through frameos/panel_motion.nim). One file the
+    Linux build carries, so it never reaches into embedded/."""
+    out = [
+        f"/* {BANNER}",
+        " *",
+        " * How an accelerometer's readings become tilt, flick, shake and orientation",
+        " * (`motion` in the contract: fos_motion.c), in thousandths of g and",
+        " * milliseconds. */",
+        "#pragma once",
+        "",
+        f"#define FOS_MOTION_TILT_MG {round(doc['motion']['tiltG'] * 1000)}",
+        f"#define FOS_MOTION_REST_MG {round(doc['motion']['restG'] * 1000)}",
+        f"#define FOS_MOTION_SHAKE_MG {round(doc['motion']['shakeG'] * 1000)}",
+        f"#define FOS_MOTION_TILT_HOLD_MS {int(doc['motion']['tiltHoldMs'])}",
+        f"#define FOS_MOTION_REST_MS {int(doc['motion']['restMs'])}",
+        f"#define FOS_MOTION_SHAKE_COUNT {int(doc['motion']['shakeCount'])}",
+        f"#define FOS_MOTION_SHAKE_MS {int(doc['motion']['shakeMs'])}",
+        "",
+    ]
+    for position in doc["motion"]["positions"]:
+        out.append(f"#define FOS_MOTION_POSITION_{upper_snake(position)} {c_str(position)}")
+    out += [""]
+    names = {event["name"] for event in doc["events"]}
+    for name in ["tilt", "flick", "shake", "orientation"]:
+        if name not in names:
+            fail(f"motion: the contract has no `{name}` event, and fos_motion.c makes one")
+        # The same token as fos_events_gen.h's, so a file that includes both is fine.
+        out.append(f"#define FOS_EVENT_{upper_snake(name)} {c_str(name)}")
+    out.append("")
+    return "\n".join(out)
+
+
 def gen_c(doc):
     origins = origin_names(doc)
     out = [
@@ -747,20 +784,8 @@ def gen_c(doc):
         f"#define FOS_GESTURE_EDGE_SWIPE_PERCENT {int(doc['gestures']['edgeSwipePercent'])}",
         f"#define FOS_GESTURE_EDGE_SWIPE_MS {int(doc['gestures']['edgeSwipeMs'])}",
         f"#define FOS_GESTURE_TAP_SLOP_PX {int(doc['gestures']['tapSlopPx'])}",
-        "/* How the accelerometer's readings become tilt, flick, shake and orientation",
-        " * (`motion`: fos_motion.c), in thousandths of g and milliseconds. */",
-        f"#define FOS_MOTION_TILT_MG {round(doc['motion']['tiltG'] * 1000)}",
-        f"#define FOS_MOTION_REST_MG {round(doc['motion']['restG'] * 1000)}",
-        f"#define FOS_MOTION_SHAKE_MG {round(doc['motion']['shakeG'] * 1000)}",
-        f"#define FOS_MOTION_TILT_HOLD_MS {int(doc['motion']['tiltHoldMs'])}",
-        f"#define FOS_MOTION_REST_MS {int(doc['motion']['restMs'])}",
-        f"#define FOS_MOTION_SHAKE_COUNT {int(doc['motion']['shakeCount'])}",
-        f"#define FOS_MOTION_SHAKE_MS {int(doc['motion']['shakeMs'])}",
         "",
     ]
-    for position in doc["motion"]["positions"]:
-        out.append(f"#define FOS_MOTION_POSITION_{upper_snake(position)} {c_str(position)}")
-    out += [""]
     for event in doc["events"]:
         out.append(f"#define FOS_EVENT_{upper_snake(event['name'])} {c_str(event['name'])}")
     out += ["", "typedef enum {"]
@@ -1186,6 +1211,7 @@ GENERATORS = {
     "ts_wasm": gen_ts_wasm,
     "ts_cloud": gen_ts_cloud,
     "py": gen_py,
+    "c_motion": gen_c_motion,
 }
 
 

@@ -3,7 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "fos_events_gen.h"
+#include "fos_motion_gen.h"
 
 /* A frame that moves less than this between readings (smoothed) is still. */
 #define STILL_MG 50

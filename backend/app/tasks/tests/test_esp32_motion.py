@@ -9,19 +9,21 @@ import pytest
 
 # Runs embedded/esp32/main/tests/test_fos_motion.c: what an accelerometer's
 # readings mean (fos_motion.c, docs/accelerometer.md) — tilt, flick, shake and
-# orientation by the contract's `motion` numbers (fos_events_gen.h), the
+# orientation by the contract's `motion` numbers (fos_motion_gen.h), the
 # rotation auto-rotate follows, a board's axes. Pure C: a laptop compiler is
 # all it needs, like test_esp32_i2c_devices.py next door.
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 MAIN_DIR = REPO_ROOT / "embedded" / "esp32" / "main"
-SOURCES = [MAIN_DIR / "fos_motion.c", MAIN_DIR / "fos_imu.c"]
+# Shared with the Android frame's driver, so it lives where the Linux build has it.
+MOTION_DIR = REPO_ROOT / "frameos" / "src" / "frameos" / "motion"
+SOURCES = [MOTION_DIR / "fos_motion.c", MAIN_DIR / "fos_imu.c"]
 TEST_SOURCE = MAIN_DIR / "tests" / "test_fos_motion.c"
 
 
 def test_motion_is_pure():
     """No IDF and no bus: the module is readings in, events out."""
-    text = (MAIN_DIR / "fos_motion.c").read_text()
+    text = (MOTION_DIR / "fos_motion.c").read_text()
     assert "ESP_PLATFORM" not in text
     assert "esp_" not in text
     assert "fos_i2c" not in text
@@ -40,6 +42,8 @@ def test_fos_motion_host_tests_pass(tmp_path: Path):
             "-O2",
             "-I",
             str(MAIN_DIR),
+            "-I",
+            str(MOTION_DIR),
             *[str(source) for source in SOURCES],
             str(TEST_SOURCE),
             "-lm",

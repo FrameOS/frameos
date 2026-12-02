@@ -14,7 +14,9 @@ idf_component_register(
         "fos_climate.c"
         "fos_gauge.c"
         "fos_imu.c"
-        "fos_motion.c"
+        # What the accelerometer's readings mean, shared with the Android
+        # frame's driver: frameos/src/frameos/motion (docs/accelerometer.md).
+        "../../../frameos/src/frameos/motion/fos_motion.c"
         "fos_rotation.c"
         "fos_touch.c"
         "fos_usb_pads.c"
@@ -85,6 +87,8 @@ idf_component_register(
         "fos_sscanf.c"
         "fos_printf.c"
         "fos_cxx_new.c"
+    PRIV_INCLUDE_DIRS
+        "../../../frameos/src/frameos/motion"
     PRIV_REQUIRES
         nvs_flash
         esp_wifi

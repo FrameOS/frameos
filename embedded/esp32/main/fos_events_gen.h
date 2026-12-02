@@ -44,22 +44,6 @@
 #define FOS_GESTURE_EDGE_SWIPE_PERCENT 20
 #define FOS_GESTURE_EDGE_SWIPE_MS 300
 #define FOS_GESTURE_TAP_SLOP_PX 16
-/* How the accelerometer's readings become tilt, flick, shake and orientation
- * (`motion`: fos_motion.c), in thousandths of g and milliseconds. */
-#define FOS_MOTION_TILT_MG 350
-#define FOS_MOTION_REST_MG 120
-#define FOS_MOTION_SHAKE_MG 800
-#define FOS_MOTION_TILT_HOLD_MS 350
-#define FOS_MOTION_REST_MS 600
-#define FOS_MOTION_SHAKE_COUNT 3
-#define FOS_MOTION_SHAKE_MS 900
-
-#define FOS_MOTION_POSITION_UPRIGHT "upright"
-#define FOS_MOTION_POSITION_TURNED_LEFT "turnedLeft"
-#define FOS_MOTION_POSITION_TURNED_RIGHT "turnedRight"
-#define FOS_MOTION_POSITION_UPSIDE_DOWN "upsideDown"
-#define FOS_MOTION_POSITION_FACE_UP "faceUp"
-#define FOS_MOTION_POSITION_FACE_DOWN "faceDown"
 
 #define FOS_EVENT_INIT "init"
 #define FOS_EVENT_RENDER "render"

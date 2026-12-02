@@ -546,8 +546,8 @@ jobs:
             -o /tmp/test_fos_i2c_devices
           /tmp/test_fos_i2c_devices
           # An accelerometer's readings to tilt, flick, shake and orientation, pure.
-          cc -std=c11 -Wall -Wextra -Werror -O2 -Iembedded/esp32/main \
-            embedded/esp32/main/fos_motion.c embedded/esp32/main/fos_imu.c embedded/esp32/main/tests/test_fos_motion.c -lm \
+          cc -std=c11 -Wall -Wextra -Werror -O2 -Iembedded/esp32/main -Iframeos/src/frameos/motion \
+            frameos/src/frameos/motion/fos_motion.c embedded/esp32/main/fos_imu.c embedded/esp32/main/tests/test_fos_motion.c -lm \
             -o /tmp/test_fos_motion
           /tmp/test_fos_motion
           # A scene's tone as text (frameos.tone(), X-FrameOS-Tone), pure.

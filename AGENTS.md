@@ -647,7 +647,9 @@
 - The reTerminal Sticky's LSM6DS3TR-C and the AMOLED 1.75's QMI8658 are read
   by one task (`embedded/esp32/main/fos_imu.c`, the chip's axes turned into
   the panel's by `k_board_axes` or `set imu_axes`), and what the readings mean
-  is `fos_motion.c` (pure, `tests/test_fos_motion.c`): gravity along the
+  is `fos_motion.c` (pure, `tests/test_fos_motion.c`; it lives in
+  `frameos/src/frameos/motion/` because the Android frame's driver compiles
+  the same file, `panel_motion.nim`: never a port of it): gravity along the
   picture for `frameos.accelerometer()` (`app_runtime.accelerometerReader`),
   the input events `tilt`, `flick`, `shake`, `orientation` (device `motion`,
   their numbers the contract's `motion` block: never a threshold of a host's
