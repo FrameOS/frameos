@@ -9,7 +9,8 @@
     tools/frame-bench/bench.py import [<run-dir> ...]     # run dirs -> ../frameos-benchmarks/data/*.jsonl
     tools/frame-bench/bench.py sizes v2026.11.12 ...     # release image sizes -> images.jsonl
     tools/frame-bench/bench.py html                       # data -> ../frameos-benchmarks/index.html (scores, trends)
-    tools/frame-bench/bench.py restore                    # undo a killed benchmark suite (backend, scenes)
+    tools/frame-bench/bench.py restore                    # undo a killed benchmark suite (backend, scenes, sleep)
+    tools/frame-bench/bench.py ota                        # update the boards benched over the network
 
 The boards are shared between agents: `run` books each board it benches
 (tools/frame-bench/boards.py, ~/.frameos-bench/BOOKINGS.md) for as long as it
@@ -20,6 +21,13 @@ free ones meanwhile) unless `--skip-booked`. Pass `--who "<session> (...)"`
 A Linux frame (a Raspberry Pi) is benched over SSH, not USB: list it in
 ~/.frameos-bench/linux-frames.json (`["root@10.8.0.171"]`) or
 $FRAMEOS_BENCH_SSH; `--linux-only` benches those alone (framebench/linux.py).
+
+An ESP32 off the USB but on the frames' network (the reTerminal E1004) is
+benched over the network: its backend frame id in
+~/.frameos-bench/network-frames.json (`[6]`) or $FRAMEOS_BENCH_NET, its port
+`net:<id>` (framebench/network.py). Every `run` includes it; one that sleeps
+on battery has its sleep turned off before its suites and back after. Its
+firmware is updated over the air (`ota`), never flashed.
 
 Environment: FRAMEOS_BENCH_BACKEND (default http://localhost:8989),
 FRAMEOS_BENCH_TOKEN (a backend API token), FRAMEOS_BENCH_HOST_IP (this
@@ -97,6 +105,13 @@ def pick(frames, wanted):
 def run_frame(ctx, frame, suites, results, keep=None):
     res = {**{k: v for k, v in frame.items() if k != 'api_key'}, 'suites': {}}
     results.append(res)
+    if frame.get('network'):
+        # A board over the network that sleeps answers nothing between its
+        # wakes: its sleep off in the backend first, and back when the run
+        # closes its console (network.py `prepare`).
+        print(f"[{frame.get('name')}] sleep ...", flush=True)
+        res['woken'] = ctx.console(frame).prepare()
+        print(f"[{frame.get('name')}] {res['woken']}", flush=True)
     for name in suites:
         if name not in SUITES:
             continue
@@ -178,6 +193,9 @@ def cmd_run(args):
             print('the boards moved since inventory.json (' + '; '.join(moved) + '): discovering again')
             frames = inventory.discover(be if be.token else None)
             inventory.save(saved, frames)
+        # Every run includes the boards over the network, whatever the saved
+        # list says (network-frames.json is read now).
+        frames += inventory.network_frames(be if be.token else None, skip, have={f['port'] for f in frames})
     frames = pick(frames, args.frames)
     # Someone else's boards: waited for in their own thread, found when free.
     found = {f['module'] for f in frames}
@@ -280,6 +298,36 @@ def cmd_sizes(args):
     print(f'{len(done)} image row(s) added' + (': ' + ', '.join(done) if done else ''))
 
 
+def cmd_ota(args):
+    """Update every board benched over the network (network.py) to the newest
+    release its backend offers: they are off the USB, so this is how."""
+    from framebench import network
+    who = os.environ.get('FRAMEOS_BENCH_WHO') or f'bench-{os.getpid()}'
+    rc = 0
+    for fid in network.net_targets():
+        if args.frames and str(fid) not in args.frames.split(','):
+            continue
+        con = network.NetConsole(fid)
+        key = bookings.key_of((con.frame().get('device_config') or {}).get('hardwarePreset') or '')
+        if key:
+            done, refused = bookings.book([key], who, 'bench.py ota', 1)
+            if not done:
+                print(f'net:{fid}: booked by someone else ({refused}), not updated')
+                con.close()
+                rc = 1
+                continue
+        try:
+            print(f'net:{fid}: {con.prepare()}')
+            ok, what = con.update_over_the_air(args.timeout)
+            print(f"net:{fid}: {'updated' if ok else 'not updated'}: {what}")
+            rc = rc or (0 if ok else 1)
+        finally:
+            con.close()
+            if key:
+                bookings.release([key], who)
+    return rc
+
+
 def cmd_html(args):
     from framebench import charts
     print(f'report: {charts.write(args.out)}')
@@ -315,6 +363,14 @@ def cmd_restore(args, ports=None):
     """What a killed benchmark suite left on a board (its backend pointed at a
     closed port, the benchmark scenes): put back, port by port."""
     from framebench.linux import open_console
+    if args is not None:
+        # An explicit restore also puts back the sleep a killed run turned off
+        # on a board over the network (network.py `prepare`).
+        from framebench import network
+        for fid in network.net_targets():
+            done = network.restore_settings(fid)
+            if done:
+                print(f'net:{fid}: {done}')
     wanted = {p for p in benchmarks._journal() if ports is None or p in ports}
     if not wanted:
         if args is not None:
@@ -382,13 +438,17 @@ def main():
     h = sub.add_parser('html', help='data -> a static HTML report')
     h.add_argument('--out', help='default frameos-benchmarks/index.html')
     sub.add_parser('restore', help='undo what a killed benchmark suite left on the boards')
+    o = sub.add_parser('ota', help='update the boards benched over the network (network-frames.json) to the newest '
+                       'release their backend offers')
+    o.add_argument('--frames', help='comma list of backend frame ids (default: all of them)')
+    o.add_argument('--timeout', type=float, default=900.0, help='seconds to wait for each to come back')
     s = sub.add_parser('scores', help='the scores as a Markdown table')
     s.add_argument('--builds', help='comma list of builds to show')
     s.add_argument('--reference', metavar='BUILD', help='print the REFERENCE table from this build instead')
     args = ap.parse_args()
     sys.exit({'discover': lambda a: (cmd_discover(a), 0)[1], 'run': cmd_run, 'report': cmd_report,
               'import': cmd_import, 'sizes': cmd_sizes, 'html': cmd_html, 'restore': lambda a: (cmd_restore(a), 0)[1],
-              'scores': cmd_scores}[args.cmd](args) or 0)
+              'scores': cmd_scores, 'ota': cmd_ota}[args.cmd](args) or 0)
 
 
 if __name__ == '__main__':

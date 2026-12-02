@@ -6,6 +6,9 @@ a time (``dtr=False`` then ``rts=False``) passes through "EN low" and resets
 the board. So: open with the defaults, never touch the lines, and keep the
 port open between commands. The chip's own USB-Serial/JTAG port and the Pico's
 CDC port do not reset on open either way.
+
+A port on another machine's USB (`usb:<host>:<N>`, remote_usb.py) is the same
+console over RFC2217, opened without setting the lines at all.
 """
 from __future__ import annotations
 
@@ -18,6 +21,8 @@ from dataclasses import dataclass, field
 from typing import Callable, Optional
 
 import serial  # pyserial
+
+from .remote_usb import open_serial
 
 # A firmware panic, abort or watchdog. Each match is one "incident" line.
 INCIDENT_PATTERNS = {
@@ -65,7 +70,7 @@ class Console:
     boots: list = field(default_factory=list)
 
     def __post_init__(self):
-        self.s = serial.Serial(self.port, self.baud, timeout=0.1)
+        self.s = open_serial(self.port, self.baud, 0.1)
         self.raw = open(self.raw_path, 'a', buffering=1) if self.raw_path else None
         self.lines: queue.Queue = queue.Queue()
         self.history: list = []
@@ -85,7 +90,7 @@ class Console:
                 time.sleep(1.0)
                 try:
                     self.s.close()
-                    self.s = serial.Serial(self.port, self.baud, timeout=0.1)
+                    self.s = open_serial(self.port, self.baud, 0.1)
                 except Exception:
                     pass
                 continue

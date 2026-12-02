@@ -10,6 +10,16 @@ A Linux frame (a Raspberry Pi) has no USB console: it is benched over SSH
 (framebench/linux.py), listed in ~/.frameos-bench/linux-frames.json or
 $FRAMEOS_BENCH_SSH, and its "port" is `ssh:<user@host>`. It is matched with its
 backend frame by its server API key's hash.
+
+An ESP32 off the USB (the reTerminal E1004 since 2026-12-02) is benched over
+the network (framebench/network.py): its backend frame id is listed in
+~/.frameos-bench/network-frames.json or $FRAMEOS_BENCH_NET, and its "port" is
+`net:<frame id>`. Its firmware is updated over the air.
+
+A board on another machine's USB (the bench hub on `flasher-one` since
+2026-12-02) is `usb:<host>:<N>`, its console RFC2217 through the host's SSH
+forwards (framebench/remote_usb.py): asked and benched like a local port. The hosts are
+listed in ~/.frameos-bench/usb-hosts.json or $FRAMEOS_BENCH_USB_HOSTS.
 """
 from __future__ import annotations
 
@@ -19,7 +29,7 @@ import os
 import subprocess
 
 from .console import Console, parse_payload_json
-from . import linux
+from . import linux, network, remote_usb
 
 # Boards with a touch panel the bench can tap (module ids from fos_board.c).
 TOUCH_MODULES = {'seeed_sensecap_indicator_d1', 'guition_esp32_4848s040', 'sunton_esp32_8048s070', 'waveshare_esp32_s3_touch_amoled_1_75', 'seeed_reterminal_sticky', 'seeed_reterminal_e1003',
@@ -43,16 +53,19 @@ PANEL_REFRESH_S = {'EPD_7in3e': 32, 'EPD_13in3e': 35, 'EPD_10in3': 4, 'EPD_3in97
 
 
 def serial_ports():
+    """This machine's serial ports, then every remote USB host's."""
     ports = sorted(glob.glob('/dev/ttyUSB*') + glob.glob('/dev/ttyACM*') + glob.glob('/dev/cu.usb*'))
-    return ports
+    return ports + remote_usb.serial_ports()
 
 
 def port_busy(port: str) -> bool:
     """Whether another process has the port open (a session's console, an
     esptool flash): never open one, since its lines are someone's. An SSH
     frame has no port to hold: its booking says who has it."""
-    if linux.is_ssh_port(port):
+    if linux.is_ssh_port(port) or network.is_net_port(port):
         return False
+    if remote_usb.is_remote_port(port):
+        return remote_usb.busy(port) is not None
     try:
         return subprocess.run(['fuser', '-s', port], capture_output=True, timeout=10).returncode == 0
     except (OSError, subprocess.SubprocessError):
@@ -77,6 +90,9 @@ def probe_port(port: str, timeout: float = 25.0, deadline: float = 60.0) -> dict
 def probe_port_now(port: str, timeout: float = 25.0) -> dict | None:
     if linux.is_ssh_port(port):
         st = linux.probe(port[4:])
+        return {'port': port, 'status': st} if st else None
+    if network.is_net_port(port):
+        st = network.probe(int(port[4:]))
         return {'port': port, 'status': st} if st else None
     try:
         con = Console(port)
@@ -120,6 +136,7 @@ def describe(port: str, status: dict) -> dict:
         'render_mode': render_mode,
         'kind': 'pico' if pico else ('thin' if render_mode == 'remote' else 'local'),
         'linux': is_linux,
+        'network': status.get('transport') == 'network',
         'lcd': lcd,
         'touch': module in TOUCH_MODULES or bool(board.get('touch')),
         'refresh_s': 0 if lcd else PANEL_REFRESH_S.get(display, 30),
@@ -183,14 +200,36 @@ def discover(backend=None, ports=None, skip_ports=(), serial=True) -> list[dict]
             print(f'{port}: no answer over SSH')
             continue
         frames.append(_with_backend(describe(port, st), by_id, port, st))
+    if serial and not ports:
+        frames += network_frames(backend, skip_ports, by_id)
     return frames
+
+
+def network_frames(backend=None, skip_ports=(), by_id=None, have=()) -> list[dict]:
+    """The boards benched over the network (network.py) that answer, or say
+    in their backend frame that they sleep, minus the ports in `have`."""
+    by_id = by_id if by_id is not None else _backend_frames(backend)
+    out = []
+    for fid in network.net_targets():
+        port = f'net:{fid}'
+        if port in have:
+            continue
+        if port in skip_ports:
+            print(f'{port}: a frame booked by someone else, skipped')
+            continue
+        st = network.probe(fid)
+        if not st:
+            print(f'{port}: no answer over the network, and its backend frame does not sleep')
+            continue
+        out.append(_with_backend(describe(port, st), by_id, port, st))
+    return out
 
 
 def find(module: str, backend=None, exclude=()) -> dict | None:
     """The board with `module` (a booked one now free): the ports no one has
     open and no frame of this run uses, asked in turn."""
     by_id = _backend_frames(backend)
-    for port in serial_ports() + ['ssh:' + t for t in linux.ssh_targets()]:
+    for port in serial_ports() + ['ssh:' + t for t in linux.ssh_targets()] + [f'net:{i}' for i in network.net_targets()]:
         if port in exclude or port_busy(port):
             continue
         found = probe_port(port, timeout=15.0, deadline=30.0)
@@ -212,8 +251,9 @@ def still_there(frames: list[dict]) -> list[str]:
         found = probe_port(f['port'], timeout=15.0, deadline=30.0)
         status = (found or {}).get('status') or {}
         module = (status.get('board') or {}).get('module', '')
-        if linux.is_ssh_port(f['port']):
+        if linux.is_ssh_port(f['port']) or network.is_net_port(f['port']):
             # A Linux frame's address is its own; its backend id is not in it.
+            # A network frame's port is its backend id.
             if module != f.get('module'):
                 moved.append(f"{f['port']}: saved {f.get('module')}, found {module or 'nothing'}")
             continue

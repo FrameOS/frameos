@@ -1,6 +1,8 @@
 # Frame bench
 
-A hardware bench for every FrameOS frame on this machine's USB, and every
+A hardware bench for every FrameOS frame on this machine's USB or another's
+(`usb:<host>:<N>` over RFC2217, `framebench/remote_usb.py`: the bench hub is
+on `flasher-one` since 2026-12-02), and every
 Raspberry Pi frame listed for it over SSH (`--linux-only`): scenes,
 layouts and desktop windows, input, switch storms, a memory soak, a hanging
 backend, reboots and server rendering, with a report of crashes, OOMs, slow
