@@ -45,6 +45,7 @@ proc clip(path: string, colors: openArray[string], seconds = 1.0) =
 const ServerPy = """
 import http.server, json, os, re, sys
 videos = sys.argv[2]
+searches = 0
 class Server(http.server.BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -85,9 +86,23 @@ class Server(http.server.BaseHTTPRequestHandler):
                   {"id": "photo", "type": "IMAGE"}]
         self.answer(200, json.dumps(assets).encode(), "application/json")
     def do_GET(self):
+        global searches
         parts = self.path.split("/")
         if self.path.startswith("/files/"):
             return self.file(parts[2])
+        # A stand-in for archive.org: a search finds one film, "long" and
+        # "short" by turns, and a film's files and its video.
+        if self.path.startswith("/advancedsearch.php"):
+            searches += 1
+            film = "long" if searches % 2 else "short"
+            body = {"response": {"docs": [{"identifier": film, "title": film.title() + " film", "year": "1950"}]}}
+            return self.answer(200, json.dumps(body).encode(), "application/json")
+        if self.path.startswith("/metadata/"):
+            body = {"metadata": {"title": parts[2].title() + " film", "year": "1950"},
+                    "files": [{"name": "cover.jpg", "format": "JPEG"}, {"name": parts[2] + ".mp4", "format": "h.264"}]}
+            return self.answer(200, json.dumps(body).encode(), "application/json")
+        if self.path.startswith("/download/"):
+            return self.file({"long": "../long/long.mp4", "short": "../green.mp4"}.get(parts[2], "none"))
         if self.headers.get("x-api-key") != "secret" or len(parts) != 6 or parts[5] != "playback":
             return self.answer(401, b"", "text/plain")
         name = {"red": "a.mp4", "blue": "b.mp4"}.get(parts[3])
@@ -104,6 +119,8 @@ if haveFfmpeg:
   # Long enough to skip about in: 12 seconds of red, then 12 of blue.
   createDir(assets / "long")
   clip(assets / "long" / "long.mp4", ["red", "blue"], seconds = 12)
+  # Archive films' second film: 6 seconds of green.
+  clip(assets / "green.mp4", ["green"], seconds = 6)
 
 suite "the video samples":
   setup:
@@ -146,6 +163,7 @@ suite "the video samples":
     let c = image[x, y].rgba
     if c.r > 180 and c.g < 80 and c.b < 80: "red"
     elif c.b > 180 and c.r < 80 and c.g < 80: "blue"
+    elif c.g > 100 and c.r < 60 and c.b < 60: "green"
     elif c.r < 30 and c.g < 30 and c.b < 30: "black"
     else: $c
 
@@ -411,6 +429,87 @@ suite "the video samples":
           seen.len >= 2)
         last.shot("immich-videos")
         check seen.len >= 2
+        check problems.len == 0
+        if problems.len > 0: echo problems
+      finally:
+        server.terminate()
+        discard server.waitForExit()
+        server.close()
+
+  test "Archive films plays like a film: a tap pauses, buttons for the film before and after, a bar to drag":
+    if not haveFfmpeg or findExe("python3").len == 0:
+      skip()
+    else:
+      problems = @[]
+      let port = 20000 + getCurrentProcessId() mod 1000
+      let server = serve(port)
+      try:
+        # archive.org is the stand-in server: "long" (12 s red, 12 s blue)
+        # and "short" (6 s green) found by turns.
+        let scenes = parseFile(Samples / "Archive films" / "scenes.json")
+        let sources = scenes[0]["apps"]["archiveFilms"]["sources"]
+        const Real = "const ARCHIVE = 'https://archive.org'"
+        doAssert Real in sources["app.tsx"].getStr()
+        sources["app.tsx"] = %sources["app.tsx"].getStr().replace(Real, "const ARCHIVE = 'http://127.0.0.1:" & $port & "'")
+        setUploadedInterpretedScenes(parseInterpretedScenes($(%*[scenes[0]])))
+        resetInterpretedScenes()
+        let config = frame()
+        logger.frameConfig = config
+        let scene = init("archive-films".SceneId, config, logger, %*{"titles": false})
+        # The picture left of the buttons, the top bar, and the buttons'
+        # row of a 320x180 frame: the film before, pause, the film after.
+        proc film(image: Image): string = image.color(60, 90)
+        proc barUp(image: Image): bool = image[60, 6].rgba.r < 160 and image[60, 6].rgba.g < 100
+        const RowY = 82
+        const PrevX = 113
+        const NextX = 207
+        var now = scene.play(20, proc(image: Image): bool = image.film == "red")
+        check now.film == "red"
+        check not now.barUp
+        # A tap on the picture pauses it, never the next film, and shows the
+        # controls, which stay while it is paused.
+        check scene.tapAt(60, 90) == @["pointerDown", "pointerUp", "tap"]
+        now = scene.play(5)
+        now.shot("archive-films-paused")
+        check now.film == "red"
+        check now.barUp
+        # Another tap plays it again, and the controls go by themselves.
+        discard scene.tapAt(60, 90)
+        now = scene.play(8, proc(image: Image): bool = not image.barUp)
+        check not now.barUp
+        check now.film == "red"
+        # The controls (and a pause), then the film after: the short one.
+        discard scene.tapAt(60, 90)
+        now = scene.draw()[0]
+        check now.barUp
+        check scene.tapAt(NextX, RowY) == @["pointerDown", "pointerUp", "tap"]
+        now = scene.play(10, proc(image: Image): bool = image.film == "green")
+        now.shot("archive-films-next")
+        check now.film == "green"
+        # The film before: the long one again, where it was (red).
+        discard scene.tapAt(PrevX, RowY)
+        now = scene.play(10, proc(image: Image): bool = image.film == "red")
+        check now.film == "red"
+        # Its bar dragged to four fifths and let go: 19 s in, blue.
+        let fourFifths = TrackLeft + int(0.8 * TrackWidth)
+        check scene.touch("pointerDown", TrackLeft - 4, BarY) == @["pointerDown"]
+        discard scene.touch("pointerMove", 120, BarY)
+        let (dragging, _) = scene.draw()
+        dragging.shot("archive-films-scrubbing")
+        check dragging.film == "red" # not there until it lets go
+        discard scene.touch("pointerMove", fourFifths, BarY)
+        check scene.touch("pointerUp", fourFifths, BarY) == @["pointerUp", "swipe"]
+        now = scene.play(10, proc(image: Image): bool = image.film == "blue")
+        check now.film == "blue"
+        # The keys: next is the film after (the short one, kept), and the
+        # frame's back the one before.
+        runEvent(scene, ExecutionContext(scene: scene, event: "button", payload: %*{"action": "press", "role": "next",
+          "label": "C"}, loopIndex: 0, loopKey: ".", nextSleep: -1))
+        now = scene.play(10, proc(image: Image): bool = image.film == "green")
+        check now.film == "green"
+        scene.send("back", %*{})
+        now = scene.play(10, proc(image: Image): bool = image.film == "blue")
+        check now.film == "blue"
         check problems.len == 0
         if problems.len > 0: echo problems
       finally:
