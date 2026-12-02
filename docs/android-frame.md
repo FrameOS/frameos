@@ -176,12 +176,15 @@ canvas.
 ### The runtime: a native child, no root and no userland
 
 The runtime is an ELF built for Android itself (bionic, NDK clang) and travels
-in the APK as `assets/frameos/frameos`. On start the app unpacks it, with the
-two OpenSSL libraries, into its own storage and runs it as a child — no
+in the APK as a native library, `lib/<abi>/libframeosrt.so`: since Android 10
+`nativeLibraryDir` (where the installer puts it, with
+`android:extractNativeLibs="true"`) is the one place an app may execute a
+binary from. The app runs it from there as a child, and unpacks only the two
+OpenSSL libraries and the default scene's picture into its own storage — no
 `proot`, no rootfs, no `chroot`, no `su`, no `LD_PRELOAD` shim:
 
 ```
-<files>/bin/frameos
+<nativeLibraryDir>/libframeosrt.so
   FRAMEOS_ANDROID_DIR=<files>/ao      # frame.bin, only if no region is handed over
   FRAMEOS_CONFIG=<files>/boot/frame.json
   FRAMEOS_SCENES_JSON=<files>/boot/scenes.json
@@ -209,8 +212,8 @@ two OpenSSL libraries, into its own storage and runs it as a child — no
 - **Exactly one runtime.** The runtime is the app's direct child, so
   `Process.destroy()` kills it; before every start and in the watchdog the app
   also scans `/proc` for processes whose command line *starts with*
-  `<files>/bin/frameos` and kills them, and restarts when the count is not
-  one.
+  `<nativeLibraryDir>/libframeosrt.so` and kills them, and restarts when the
+  count is not one.
 - The watchdog reads `exitValue`, RSS (`/proc/<pid>/statm`) and the child's
   output going silent. That output is **logcat**, tag `FrameOS`: a ring buffer
   in RAM that rotates itself, so no log file sits on the flash. Silence is
@@ -369,7 +372,9 @@ The result is a stripped PIE ELF (32-bit ARM, interpreter
 `FRAMEOS_LIBCRYPTO` naming another build), signs with
 `ANDROID_KEYSTORE` or a throwaway key kept beside the sources
 (`.debug.keystore`, so a rebuild installs over the last one), and leaves only
-the APK.
+the APK. It puts the runtime in the APK as `lib/<abi>/libframeosrt.so`, which
+the installer extracts into `nativeLibraryDir` (the only place Android 10 and
+later execute from).
 
 ## Running it on an emulator
 
@@ -432,9 +437,10 @@ edge swipes if the frame should change scenes from the screen:
   about 32 fps in the app; the driver's copy is 0.1–1 ms. With
   `-gpu swiftshader_indirect` the emulator window can lose its
   `DisplaySurfaceGl` and go grey while the guest framebuffer is still fine.
-- Executing the runtime from the app's storage is allowed up to Android 9; from
-  Android 10 on, the binary has to live in `lib/<abi>/` (nativeLibraryDir) with
-  `android:extractNativeLibs="true"` — which is where a product build puts it.
+- The runtime lives in `lib/<abi>/` (nativeLibraryDir) with
+  `android:extractNativeLibs="true"`, the only place Android 10 and later let an
+  app execute a binary from. Executing it from the app's own storage, which is
+  what this did up to Android 9, is refused there (`avc: denied … execute`).
 
 ## What Android does not do
 

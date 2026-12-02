@@ -284,7 +284,6 @@ public class MainActivity extends Activity {
             try {
                 stopRuntime();
                 File files = getFilesDir();
-                File bin = new File(files, "bin");
                 File boot = new File(files, "boot");
                 File tmp = new File(files, "tmp");
                 new File(files, "ao").mkdirs();
@@ -315,7 +314,7 @@ public class MainActivity extends Activity {
                         Log.w(TAG, "frame.json access: " + e);
                     }
                 }
-                ProcessBuilder pb = new ProcessBuilder(new File(bin, "frameos").getPath());
+                ProcessBuilder pb = new ProcessBuilder(runtimePath());
                 // The runtime's own relative paths (./state, ./assets, a scene's
                 // relative image folder) are the Pi's /srv here: the app's files.
                 pb.directory(files);
@@ -411,13 +410,14 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * The runtime and the one shared library it dlopens travel in the APK.
-     * They are unpacked on start when the APK is newer than the last unpack
-     * (so an update replaces them, and a same-size rebuild is not missed),
-     * into the app's own storage, executable by this uid.
+     * The runtime travels in the APK as a native library the installer
+     * extracts: since Android 10 nativeLibraryDir is the one place this app is
+     * allowed to execute a binary from. The one shared library it dlopens and
+     * the default scene's picture are still assets, unpacked on start when the
+     * APK is newer than the last unpack (so an update replaces them, and a
+     * same-size rebuild is not missed), into the app's own storage.
      */
     private boolean extractRuntime(File files) {
-        File bin = new File(files, "bin");
         File lib = new File(files, "lib");
         File stamp = new File(files, "runtime.stamp");
         String version;
@@ -428,13 +428,13 @@ public class MainActivity extends Activity {
             version = String.valueOf(System.currentTimeMillis());
         }
         if (version.equals(readSmallFile(stamp))
-                && new File(bin, "frameos").isFile()
                 && new File(lib, "libssl.so").isFile()
                 && new File(lib, "libcrypto.so").isFile()) return true;
-        if (!bin.isDirectory() && !bin.mkdirs()) return false;
+        // A build from before the move to nativeLibraryDir left a copy here:
+        // the installer's is what runs now, and 30+ MB is not kept twice.
+        new File(files, "bin/frameos").delete();
         if (!lib.isDirectory() && !lib.mkdirs()) return false;
         new File(files, "assets").mkdirs();
-        if (!extract("frameos/frameos", new File(bin, "frameos"))) return false;
         if (!extract("frameos/libssl.so", new File(lib, "libssl.so"))) return false;
         if (!extract("frameos/libcrypto.so", new File(lib, "libcrypto.so"))) return false;
         // The default scene's first picture (src/scenes/default.nim).
@@ -508,9 +508,14 @@ public class MainActivity extends Activity {
         killRuntimes();
     }
 
+    /** Where the installer put the runtime: the one place Android executes. */
+    private String runtimePath() {
+        return new File(getApplicationInfo().nativeLibraryDir, "libframeosrt.so").getPath();
+    }
+
     /** The command line every process of ours has: the app's runtime binary. */
     private String runtimeCommand() {
-        return new File(getFilesDir(), "bin/frameos").getPath();
+        return runtimePath();
     }
 
     /** Every process of ours whose path is the runtime, ours to kill or not. */

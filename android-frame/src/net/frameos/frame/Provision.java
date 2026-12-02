@@ -7,9 +7,9 @@ import java.io.FileOutputStream;
 
 /**
  * The one thing a new frame needs: boot/frame.json. The runtime is a native
- * bionic binary inside the APK (assets/frameos/frameos), so there is no
- * userland to download, no rootfs, no proot, and nothing to fetch from the
- * network on first start.
+ * bionic library inside the APK (lib/<abi>/libframeosrt.so, extracted by the
+ * installer into nativeLibraryDir), so there is no userland to download, no
+ * rootfs, no proot, and nothing to fetch from the network on first start.
  */
 final class Provision {
     private static final String TAG = "FrameOS";

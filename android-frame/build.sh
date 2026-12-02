@@ -1,8 +1,9 @@
 #!/bin/bash
 # Builds and signs the APK with the SDK tools (no Gradle: one Activity, no
 # libraries, one drawable), one ABI per APK. The runtime is a native bionic
-# binary built by build-runtime-android.sh and travels inside the
-# APK as an asset: no proot, no rootfs.
+# binary built by build-runtime-android.sh and travels inside the APK as
+# a native library, lib/<abi>/libframeosrt.so: since Android 10 an app may
+# execute only what the installer put in nativeLibraryDir. No proot, no rootfs.
 #
 #   ./build.sh [armeabi-v7a|arm64-v8a]
 #
@@ -56,10 +57,12 @@ ALIAS="${ANDROID_KEY_ALIAS:-androiddebugkey}"
 
 # out/ also holds the runtime build-runtime-android.sh made: only this
 # script's own steps are cleared.
-mkdir -p out/classes out/assets
+mkdir -p out/classes out/assets out/lib/$ABI
 [ -d assets ] && cp -a assets/. out/assets/
+# aapt2 packs a file in lib/ only if it is named lib*.so; the runtime is an
+# executable, the installer is what puts it in nativeLibraryDir.
+cp "$RUNTIME" out/lib/$ABI/libframeosrt.so
 mkdir -p out/assets/frameos
-cp "$RUNTIME" out/assets/frameos/frameos
 cp "$LIBSSL" out/assets/frameos/libssl.so
 cp "$LIBCRYPTO" out/assets/frameos/libcrypto.so
 # The source build's default scene draws this (src/scenes/default.nim,
