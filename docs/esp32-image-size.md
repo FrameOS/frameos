@@ -1877,7 +1877,8 @@ Built side by side against main, each measured alone, each green on CI:
 | PR | Cut | Saves | |
 |---|---|---:|---|
 | #1210 | The Nim runtime's and QuickJS's calls to ROM and IRAM (memcpy, the soft-float and 64-bit helpers, the heap) through three veneer islands in flash 640 KB apart (`tools/veneer_calls.py`): 3,422 calls in 134 objects, long ones 3,956 → 41. The -O2 modules, `quickjs_hot.c` and `fos_rows.c` keep their direct calls | −9,408 | merged |
-| #1215 | `link_order.txt` written again by `link_order.py optimize` from a build of main with #1210 in it (long calls 9,394 → 8,620) | −3,632 | open |
+| #1215 | `link_order.txt` written again by `link_order.py optimize` from a build of main with #1210 in it (long calls 9,394 → 8,620) | −3,632 | merged |
+| #1216 | The events contract's C table in a generated `fos_events_gen.c` instead of a `static` copy in every file that includes the header; one JSON string escape for `fos_client.c` and `fos_scenes.c` (#1209's two source changes, done at the source) | −1,472 | open |
 | #1211 | A raise in the generated C: no repeated `name` store and nil `parent` store (734 / 703 sites), `new(T)` as `fosNewOf(&NTI)` (816), a literal message as one `fosRaiseLit` call (525); `tools/fold_nim_raises.py` | −13,856 | declined |
 | #1209 | Runs of five or more constant sends, delays and busy waits in the e-paper drivers turned into byte tables read by `fos_epd_seq` at the copy step (257 runs in 76 drivers, every bus trace the same); the events contract's table once instead of three `static` copies; one JSON escaper | −6,560 | declined |
 | #1207 | Two all-zero `DRAM_ATTR` arrays (FreeRTOS's `port_IntStack`, the IPC buffers) renamed into `.bss` in the archives before the link (`tools/zero_data_to_bss.py`) | −3,408 | declined |
@@ -1890,7 +1891,7 @@ its source, not patched after it is copied ("too hacky", #1209). What the
 image's tooling may do is lay out and connect what the source says (the
 link order, the veneers), not rewrite it. Don't propose any of the three
 again in that form. #1209's events table and JSON escaper were ordinary
-source changes (the table alone −1,184) and could come back on their own.
+source changes, and came back on their own as #1216.
 
 Main with #1210 builds at **3,391,696 bytes, 94.1 %**, and at
 3,388,064 (94.0 %) with the new link order: **144,032 over the line.**
