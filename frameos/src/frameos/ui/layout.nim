@@ -1495,13 +1495,8 @@ proc layoutAbsolute(n: UiNode, size: Vec2) =
     if h < 0 and hasTop and hasBottom: h = max(ph - top - bottom, 0)
     let s = c.layout(if w >= 0: w else: max(pw, 0), if h >= 0: h else: Unbounded, w >= 0, h >= 0)
     c.size = s
-    # A box that scrolls moves its content: the viewport it emits shifts the
-    # in-flow children by (sx, sy), and an `absolute` child placed against the
-    # padding box has to move with them or it lands a scroll away from the
-    # placeholder it covers (the store's thumbnails in a scrolled grid).
-    let scrolled = n.scrollAt
-    c.x = b.border[3] + (if hasLeft: left elif hasRight: pw - right - s.x else: b.pad[3]) - scrolled[0]
-    c.y = b.border[0] + (if hasTop: top elif hasBottom: ph - bottom - s.y else: b.pad[0]) - scrolled[1]
+    c.x = b.border[3] + (if hasLeft: left elif hasRight: pw - right - s.x else: b.pad[3])
+    c.y = b.border[0] + (if hasTop: top elif hasBottom: ph - bottom - s.y else: b.pad[0])
 
 proc layout(n: UiNode, w, h: float32, fixW, fixH: bool, force = false): Vec2 =
   ## `n`'s border-box size: `w` x `h` where fixed, else the room it may take
