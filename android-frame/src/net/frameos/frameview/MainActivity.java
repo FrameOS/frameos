@@ -1108,13 +1108,19 @@ public class MainActivity extends Activity {
     /**
      * The window is the panel: it is locked to the natural orientation and
      * never resized, so the finger is already a panel pixel. The runtime turns
-     * it into a scene point with the frame's `rotate`.
+     * it into a scene point with the frame's `rotate`. The finger keeps the id
+     * Android gave it, so two fingers are two pointers in the scene.
      */
-    void sendTouch(char kind, float x, float y) {
+    void sendTouch(char kind, int index, MotionEvent event) {
         OutputStream stream = out;
         if (stream == null) { ensureInput(); return; }
         int w = view.getWidth(), h = view.getHeight();
-        if (w <= 0 || h <= 0 || x < 0 || y < 0 || x >= w || y >= h) return;
+        if (w <= 0 || h <= 0) return;
+        // A finger that slid off the edge is reported outside the window; it is
+        // clamped, never dropped: a dropped up leaves the scene holding a
+        // pointer that never lets go.
+        float x = Math.max(0, Math.min(w - 1, event.getX(index)));
+        float y = Math.max(0, Math.min(h - 1, event.getY(index)));
         // A touch arrives in the view's pixels, and the runtime measures it
         // across the canvas it drew (frame.json's width/height) — that canvas
         // may be half the panel, and the runtime turns it by `rotate` itself.
@@ -1124,10 +1130,23 @@ public class MainActivity extends Activity {
         int bx = Math.min(cw - 1, (int) (x * cw / w));
         int by = Math.min(ch - 1, (int) (y * ch / h));
         try {
-            stream.write((kind + " " + bx + " " + by + "\n").getBytes());
+            stream.write((kind + " " + event.getPointerId(index) + " " + bx + " " + by + "\n").getBytes());
             stream.flush();
         } catch (Exception e) {
             Log.w(TAG, "touch failed: " + e);
+            out = null;
+        }
+    }
+
+    /** Every finger up at once: the window lost the touch stream. */
+    void sendCancel() {
+        OutputStream stream = out;
+        if (stream == null) return;
+        try {
+            stream.write("c\n".getBytes());
+            stream.flush();
+        } catch (Exception e) {
+            Log.w(TAG, "cancel failed: " + e);
             out = null;
         }
     }
@@ -1164,12 +1183,21 @@ public class MainActivity extends Activity {
     }
 
     void onTouch(MotionEvent event) {
-        float x = event.getX(), y = event.getY();
         switch (event.getActionMasked()) {
-            case MotionEvent.ACTION_DOWN: sendTouch('d', x, y); break;
-            case MotionEvent.ACTION_MOVE: sendTouch('m', x, y); break;
-            case MotionEvent.ACTION_UP: sendTouch('u', x, y); break;
-            case MotionEvent.ACTION_CANCEL: sendTouch('c', x, y); break;
+            case MotionEvent.ACTION_DOWN:
+            case MotionEvent.ACTION_POINTER_DOWN:
+                sendTouch('d', event.getActionIndex(), event);
+                break;
+            case MotionEvent.ACTION_MOVE:
+                for (int i = 0; i < event.getPointerCount(); i++) sendTouch('m', i, event);
+                break;
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_POINTER_UP:
+                sendTouch('u', event.getActionIndex(), event);
+                break;
+            case MotionEvent.ACTION_CANCEL:
+                sendCancel();
+                break;
             default: break;
         }
     }

@@ -31,7 +31,8 @@
 ## The app owns the socket (an abstract one, so there is no file and no SELinux
 ## file label to allow): this driver dials it and reconnects when the app
 ## restarts. Input is a line protocol, pixels in the panel's own coordinates:
-## `d x y` (down), `m x y` (move), `u x y` (up), `c` (cancel), and `g x y z`
+## a finger is `d id x y` (down), `m id x y` (move) or `u id x y` (up) with the
+## id the app gave it (`touch.nim`), `c` lets every finger go, and `g x y z`
 ## (gravity in thousandths of g along the picture's axes, the app's
 ## accelerometer, setPanelGravity; panel_motion.nim makes the tilt, flick,
 ## shake and orientation gestures from it). The app's window is the panel (it
@@ -42,7 +43,7 @@
 ## so this module is built as that library and the runtime is not rebuilt for
 ## it.
 
-import std/[os, posix, strutils, json, atomics, monotimes]
+import std/[os, posix, strutils, json, atomics, monotimes, options]
 import pixie
 import frameos/driver_context
 import frameos/device_setup
@@ -51,6 +52,7 @@ import frameos/driver_render_hint
 import frameos/panel_gravity
 import frameos/panel_motion
 import frameos/channels as hostChannels
+import ./touch
 
 const
   DirEnv* = "FRAMEOS_ANDROID_DIR"
@@ -247,11 +249,11 @@ proc wire(value, extent: int): int =
     return 0
   max(0, min(WireMax, value * WireMax div (extent - 1)))
 
-proc emit(kind: DriverInputKind, x, y, width, height: int) =
+proc emit(kind: DriverInputKind, pointerId, x, y, width, height: int) =
   hostChannels.sendInputEvent(DriverInputEvent(
     kind: kind.cint,
     deviceId: 1,
-    pointerId: PointerId,
+    pointerId: pointerId.cint,
     pointerType: dptTouch.ord.cint,
     code: 0,
     x: wire(x, width).cint,
@@ -280,13 +282,16 @@ proc handleLine(line: string, width, height: int) =
     setPanelGravity(motionDetector.g[0].float / 1000.0,
       motionDetector.g[1].float / 1000.0, motionDetector.g[2].float / 1000.0)
     return
-  let x = try: parseInt(parts[1]) except CatchableError: 0
-  let y = try: parseInt(parts[2]) except CatchableError: 0
-  case parts[0]
-  of "d": emit(dikPointerDown, x, y, width, height)
-  of "m": emit(dikPointerAbs, x, y, width, height)
-  of "u": emit(dikPointerUp, x, y, width, height)
-  of "c": emit(dikPointerCancel, 0, 0, width, height)
+  let touch = parseTouch(line)
+  if touch.isNone:
+    return
+  let t = touch.get
+  case t.kind
+  of 'd': emit(dikPointerDown, PointerId + t.pointerId, t.x, t.y, width, height)
+  of 'm': emit(dikPointerAbs, PointerId + t.pointerId, t.x, t.y, width, height)
+  of 'u': emit(dikPointerUp, PointerId + t.pointerId, t.x, t.y, width, height)
+  # -1: every pointer of this device lets go (input_state.cancelPointers).
+  of 'c': emit(dikPointerCancel, -1, 0, 0, width, height)
   else: discard
 
 proc connectInput(name: cstring): cint =

@@ -18,7 +18,7 @@ FrameOS runtime (native bionic binary, built with the NDK, inside the APK)
 android-frame/ (the app)
         ├─ owns the region, maps it, paints the newest slot (3 slots, never
         │  overwrite one that is drawn or waiting)
-        ├─ touches → "d/m/u x y" lines on the socket
+        ├─ touches → "d/m/u id x y" lines on the socket, one per finger
         ├─ is the HOME screen: starts on boot, Home never leaves it
         └─ on a physical turn saves `rotate` through the runtime's frame API
 ```
@@ -67,7 +67,9 @@ The app owns the touch socket — an **abstract** one (`@frameos-input`), so the
 is no file and no SELinux file label the runtime would have to be allowed to
 connect to (a `shell_data_file` socket is refused to an Android app:
 `avc: denied … tclass=sock_file`). The driver dials it and reconnects when the
-app restarts; input is `d x y` / `m x y` / `u x y` / `c` in panel pixels, turned
+app restarts; input is `d id x y` / `m id x y` / `u id x y` / `c` in panel
+pixels — one line a finger, `id` the app's own pointer id (a line with no id is
+an app from before multitouch, finger 0), `c` letting every finger go — turned
 into `dikPointerDown` / `dikPointerAbs` / `dikPointerUp` / `dikPointerCancel`
 with the wire scale of `docs/events-contract.json`, and `g x y z` in
 thousandths of g for the accelerometer (the section below).
