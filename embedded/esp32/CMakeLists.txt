@@ -80,6 +80,32 @@ if(CONFIG_IDF_TARGET_ARCH_XTENSA)
     target_link_options(${CMAKE_PROJECT_NAME}.elf PRIVATE "-Wl,--size-opt")
 endif()
 
+# FrameOS's own read-only data (Nim's literals and tables, QuickJS's, the C
+# shell's strings) is deflated in the image and inflated into PSRAM at boot,
+# at the addresses it was linked for (main/fos_overlay.c). The linker script
+# is IDF's with that data moved to an address of its own
+# (tools/rodata_overlay.py patch-ld, found before IDF's by the -L), and the
+# ELF is packed after the link, before elf2image reads it.
+if(CONFIG_IDF_TARGET_ESP32S3 AND CONFIG_SPIRAM AND CONFIG_ESPTOOLPY_FLASHSIZE_8MB)
+    set(FOS_OVL_LD_DIR "${CMAKE_BINARY_DIR}/fos_overlay_ld")
+    set(FOS_IDF_SECTIONS_LD "${CMAKE_BINARY_DIR}/esp-idf/esp_system/ld/sections.ld")
+    set(FOS_OVL_TOOL "${CMAKE_CURRENT_LIST_DIR}/tools/rodata_overlay.py")
+    add_custom_command(
+        OUTPUT "${FOS_OVL_LD_DIR}/sections.ld"
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${FOS_OVL_LD_DIR}"
+        COMMAND "${fos_python}" "${FOS_OVL_TOOL}" patch-ld "${FOS_IDF_SECTIONS_LD}" "${FOS_OVL_LD_DIR}/sections.ld"
+        DEPENDS "${FOS_IDF_SECTIONS_LD}" "${FOS_OVL_TOOL}"
+        VERBATIM)
+    add_custom_target(fos_overlay_ld DEPENDS "${FOS_OVL_LD_DIR}/sections.ld")
+    add_dependencies(fos_overlay_ld __ldgen_output_sections.ld)
+    add_dependencies(${CMAKE_PROJECT_NAME}.elf fos_overlay_ld)
+    target_link_options(${CMAKE_PROJECT_NAME}.elf BEFORE PRIVATE "-L${FOS_OVL_LD_DIR}")
+    set_property(TARGET ${CMAKE_PROJECT_NAME}.elf APPEND PROPERTY LINK_DEPENDS "${FOS_OVL_LD_DIR}/sections.ld")
+    add_custom_command(TARGET ${CMAKE_PROJECT_NAME}.elf POST_BUILD
+        COMMAND "${fos_python}" "${FOS_OVL_TOOL}" pack "$<TARGET_FILE:${CMAKE_PROJECT_NAME}.elf>"
+        VERBATIM)
+endif()
+
 # cJSON recurses once per nested array or object and stops at
 # CJSON_NESTING_LIMIT, 1000 as it ships: a few hundred `[` from a control
 # plane, a scene or the device's own HTTP API overflowed the 8 to 10 KB stacks

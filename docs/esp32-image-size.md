@@ -1855,3 +1855,132 @@ internal RAM** (`used_diram`: the store's work arrays of one change left
 `.bss` for a PSRAM block). The list's pieces +366 (`system/sceneSwitcher`),
 the store's kept block +86, the scene store's origins +52 (a constant), and
 `grouped` moving its entries instead of copying them -156 in `system.nim`.
+
+## Rodata in PSRAM (2026-12-02, prototype)
+
+*Measured as relinks of main at 5d8249556 (`build-base`, 3,401,008 B, S3 8 MB
+layout) with IDF's generated `sections.ld` patched, then built whole by
+`ci_build_image.sh` with the overlay in the build (3,245,072 B, 90.0 % of the
+slot, 1,040 B over the 90 % line), and checked in Espressif's QEMU 9.2.2 with
+quad PSRAM. Not yet run on a board: a prototype, and PSRAM is the owner's
+call.*
+
+**The idea.** IDF can copy all of flash rodata into PSRAM at boot
+(`CONFIG_SPIRAM_RODATA`: `Cache_Flash_To_SPIRAM_Copy`, then the DROM pages are
+remapped). Copying saves no flash. Inflating does: the linker places chosen
+rodata at a virtual address of its own (`.flash.ovl`, no flash behind it),
+the image carries it deflated, and at boot PSRAM pages are mapped at that
+address and the ROM's `tinfl_decompress` (no flash cost) fills them. Every
+pointer into that data is the address it was linked at, so nothing else
+changes.
+
+**How well things deflate** (zlib -9, the linked bytes):
+
+| What | Bytes | Deflated | Ratio |
+|---|---:|---:|---:|
+| The merged string pool, FrameOS's half | 95,479 | 35,284 | 0.37 |
+| Nim's `TM__` literals and tables | 109,249 | 48,951 | 0.45 |
+| Nim's other rodata | 28,741 | 16,252 | 0.57 |
+| QuickJS (atoms, opcode tables, preludes' bytecode), not libunicode | 17,451 | 7,684 | 0.44 |
+| The C shell's rodata (`fos_*`) | 14,508 | 7,701 | 0.53 |
+| The display drivers' tables | 14,409 | 6,842 | 0.47 |
+| The built-in font (read in place, blocks already deflated) | 61,128 | 54,250 | 0.89 |
+| libunicode's tables | 42,223 | 33,086 | 0.78 |
+| All flash rodata | 502,576 | | |
+| Code (`.text`), any archive | | | 0.67–0.72 |
+
+Code deflates badly (Xtensa's 2/3-byte encodings are dense already), rodata
+well; the font and the Unicode tables are packed already and are not worth
+their PSRAM.
+
+**Variants measured** (whole images, elf2image of the relinked ELF):
+
+| Variant | Image | Saved | PSRAM held | 
+|---|---:|---:|---:|
+| B: FrameOS's archives (Nim, QuickJS, `main`, display), less font, libunicode, the printf path | 3,244,992 | −156,016 | 279,232 |
+| C: B + the IDF libraries that run only after `app_main` (lwIP, mbedTLS, HTTP, Wi-Fi and BT blobs, cJSON, NVS, SPIFFS/FatFS, esp_lcd, I2C) | 3,203,648 | −197,360 | 348,800 |
+| B with zopfli (`pigz -11`) instead of zlib -9 | ≈3,238,100 | ≈−162,900 | 279,232 |
+| Lazy Bluetooth: NimBLE + controller code and rodata, inflated when Bluetooth is turned on (not built) | | ≈−42,500 | 122,290 while on |
+
+B is 960 bytes under the 90 % line (3,244,032) by itself.
+
+**What must stay in flash** (read before CORE init 106, where the overlay is
+inflated, or with the cache off):
+
+- All of IDF's startup (CORE 1–105: efuse tables, heap, timers, the PSRAM
+  driver itself), the bootloader handoff, and anything an ISR reads while the
+  cache is off (that is in DRAM already, as it must be today).
+- **The printf path**: FrameOS wraps `vprintf` & co. (`fos_printf.c`), and
+  IDF's own `ESP_LOGW`/`E` before `app_main` go through it, into QuickJS's
+  `cutils.c` / `dtoa.c`. Those three objects and `fos_sscanf.c` stay out, and
+  so does `fos_overlay.c`, which reports a failure.
+  (`ESP_EARLY_LOG*` goes to `esp_rom_printf` and IDF's own strings: unaffected.)
+- The panic handler, backtraces, the core dump (off): IDF's, unaffected.
+- Variant C adds IDF libraries whose code first runs in `app_main`; any of
+  them reached earlier by an IDF hook would fault at boot, loudly. C is
+  riskier for 41 KB more and 70 KB more PSRAM.
+
+**The build.** No second link: `.flash.ovl` sits at a constant 0x3c400000,
+above anything a slot can hold (text and rodata share the linear address
+space from 0, and a slot is at most 0x3F0000), so its contents never depend
+on the rest. `tools/rodata_overlay.py patch-ld` writes IDF's `sections.ld`
+with FrameOS's archives' rodata moved there, a `.flash.ovl_blob` placeholder
+(192 KB) after `.flash.rodata`, and `_rodata_reserved_end` past the overlay
+(so IDF's MMU driver reserves those addresses and maps PSRAM's heap after
+them); the project's CMakeLists puts its directory first on the `-L` path.
+After the link, `pack` deflates `.flash.ovl` into the placeholder (a u32
+length and a zlib stream), shrinks that section to it and makes `.flash.ovl`
+NOBITS, and elf2image (which reads sections, not segments) leaves it out.
+App SHA, signature, OTA, rollback and `BOOTLOADER_SKIP_VALIDATE_IN_DEEP_SLEEP`
+see an ordinary image. The full ELF keeps the symbols; the strings' bytes are
+only in the image (gdb cannot print them from the ELF).
+
+**At boot** (`main/fos_overlay.c`, `ESP_SYSTEM_INIT_FN` CORE 106, right after
+PSRAM joins the heap at 103 and before the console and stdio at 110):
+`heap_caps_aligned_alloc(64 KB, len)` in PSRAM, its physical address from
+`esp_mmu_vaddr_to_paddr`, `mmu_hal_map_region` at 0x3c400000 (the same
+physical pages are also the heap block: nothing touches them through it;
+the block is padded to whole cache lines plus one, so no line is shared with
+the next heap block), `tinfl_decompress` with the zlib header (adler-32
+checked), `Cache_WriteBack_Addr`. Any failure aborts with a ROM print: the
+image cannot run without its rodata.
+
+**QEMU** (quad PSRAM, the same tree built with `SPIRAM_MODE_QUAD`, DIO):
+the overlay mapped and inflated, and a CRC-32 of the 284,224 bytes read back
+after a cache invalidate (so from PSRAM) matched the host's (`780f2a0e`).
+Boot then goes on to where the unmodified QEMU build also stops (IDF's
+secondary init, a QEMU limit noted in `sdkconfig.qemu.defaults`). QEMU's
+29 ms is no timing.
+
+**Costs.**
+
+- PSRAM: 279 KB held for good on every board running the image (3.4 % of
+  8 MB). It comes off what the scenes get (`memory.sceneMemoryBytes`): check
+  the window limit and the E1004-class budgets. Gated to the 8 MB layout
+  only: the 16/32 MB images have 711 KB of slot to spare and keep their
+  PSRAM.
+- An S3 without PSRAM cannot run the 8 MB image at all (today it runs as a
+  thin client): the data cannot be mapped into internal RAM, and 279 KB would
+  not fit there.
+- Boot and every deep-sleep wake: one inflate of 279 KB from 122 KB.
+  Estimated 50–70 ms at the 160 MHz the CPU runs during CORE init (ROM tinfl
+  ~30 cycles/byte, plus the flash and PSRAM traffic); to be measured on a
+  board (the boot line `fos_overlay: ... in N us`). Against a 3.1 s wake.
+- Speed after boot: the data is read through the same cache, from octal
+  PSRAM instead of QIO flash: no slower, possibly faster on a miss; it does
+  share the MSPI bus with an RGB LCD's frame buffer, as flash does.
+- Tooling: `firmware_size.py`'s per-subsystem tables come from the map and
+  still count the overlay's input sections at full size (the app total is
+  the `.bin`, which is right); the map's `.flash.ovl` needs subtracting and
+  the blob adding before the breakdown is trusted again.
+
+**Not done.**
+
+- Code in the overlay (IBUS mapping of the same PSRAM, ICache sync): 0.67–0.72
+  ratio, so a poor trade except lazily. The lazy Bluetooth variant (NimBLE +
+  controller flash code and rodata, 122 KB → 80 KB, held only while
+  Bluetooth is on) is ≈42 KB, but every path into the stack must inflate it
+  first, and the PHY's and coexistence's calls into `libbtbb`/controller at
+  Wi-Fi start would need tracing: a call into an unmapped page is an
+  instruction-fetch exception.
+- zopfli for the blob (≈6.8 KB more): `pigz -11` is not in the build image.

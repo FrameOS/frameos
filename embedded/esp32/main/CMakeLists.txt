@@ -16,6 +16,7 @@ idf_component_register(
         "fos_imu.c"
         "fos_motion.c"
         "fos_rotation.c"
+        "fos_overlay.c"
         "fos_touch.c"
         "fos_usb_pads.c"
         "fos_usj_attach.c"
@@ -115,6 +116,7 @@ idf_component_register(
         frameos_quickjs
         monocypher
         bt
+        esp_mm
 )
 
 # Calls to ROM and IRAM go through veneers in flash (fos_veneers.h): a
@@ -176,6 +178,13 @@ target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=printf" "-Wl,--wrap
 # pull in the C++ exception runtime and type_info classes (1.5 KB) for a catch
 # that cannot run. -u: NVS is linked after main, so the definitions must be in.
 target_link_libraries(${COMPONENT_LIB} INTERFACE "-u _ZnajRKSt9nothrow_t")
+
+# FrameOS's rodata deflated in the image and inflated into PSRAM at boot
+# (fos_overlay.c, the project's CMakeLists.txt, tools/rodata_overlay.py).
+# -u: the init function is the object's only way in.
+if(CONFIG_IDF_TARGET_ESP32S3 AND CONFIG_SPIRAM AND CONFIG_ESPTOOLPY_FLASHSIZE_8MB)
+    target_link_libraries(${COMPONENT_LIB} INTERFACE "-u fos_overlay_linked")
+endif()
 
 # Default panel for a local development build. All panel drivers are
 # compiled in regardless; this only picks the boot-time default before
