@@ -109,7 +109,9 @@ tools (`android-frame/build.sh`; no Gradle, no signing key in the repository).
   behind an opaque window on the emulator tested);
 - a frame leaves the queue only once it reached the screen;
 - `HOME` + `LAUNCHER`, `singleTask`, `configChanges` for every configuration
-  that must not recreate the activity;
+  that must not recreate the activity; installed as an ordinary app, two Back
+  presses in a row leave it and stop the runtime, while as the home screen
+  Back only hides the panel;
 - immersive flags include the `LAYOUT_*` ones so the picture's area never
   shrinks while a system bar shows.
 

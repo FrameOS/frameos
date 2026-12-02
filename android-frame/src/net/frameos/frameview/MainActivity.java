@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
@@ -149,6 +150,9 @@ public class MainActivity extends Activity {
     private volatile String sessionCookie;
     private final Object rotateLock = new Object();
     private volatile int retrySeconds = 3;
+    // Back twice in a row leaves the app when it is not the home screen.
+    private static final long BACK_EXIT_MS = 2000;
+    private long lastBackAt = 0;
     // The frame's admin login. The password is minted on the first start and
     // kept in this app's own storage, as a Pi's setup script generates one:
     // a shipped constant is the same password on every frame.
@@ -1568,9 +1572,39 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** The frame is the home screen: Back hides the panel and does nothing else. */
+    /**
+     * Back hides the panel. As the home screen it does nothing else, and a
+     * frame has no other way out; installed as an ordinary app, two presses in
+     * a row leave it (and the runtime goes with it).
+     */
     @Override public void onBackPressed() {
-        if (panel != null && panel.getVisibility() == View.VISIBLE) hidePanel();
+        if (panel != null && panel.getVisibility() == View.VISIBLE) {
+            hidePanel();
+            return;
+        }
+        if (launchedAsHome()) return;
+        long now = System.currentTimeMillis();
+        if (now - lastBackAt <= BACK_EXIT_MS) {
+            finishAndRemoveTask();
+            return;
+        }
+        lastBackAt = now;
+        Toast.makeText(this, "Press Back again to leave FrameOS", Toast.LENGTH_SHORT).show();
+    }
+
+    /**
+     * True when Android started this app as the home screen: the system's
+     * intent carries CATEGORY_HOME, a launcher's icon carries LAUNCHER.
+     */
+    private boolean launchedAsHome() {
+        Intent intent = getIntent();
+        return intent != null && intent.hasCategory(Intent.CATEGORY_HOME);
+    }
+
+    /** The activity is singleTask: a second tap on its icon arrives here. */
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
     }
 
     // --------------------------------------------------------- the rotation
