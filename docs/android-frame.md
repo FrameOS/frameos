@@ -277,8 +277,9 @@ the way the frame hangs is chosen before a picture is there.
 The sheet holds what only the Android side knows: orientation (Auto, the
 accelerometer as before, or a fixed `rotate` for a frame hung on its side),
 brightness, night dimming, keep-awake, a status line (scene size, rotate, fps,
-input, age of the last frame), the frame page's link with its access key and
-the admin login, Redraw and Restart FrameOS through the runtime's
+input, age of the last frame), the frame page's link with its access key, the
+admin login and a QR of that link (the runtime draws it), Redraw and Restart
+FrameOS through the runtime's
 frame API on localhost, Android settings, and Leave the frame (Settings >
 Home: the app is the home screen, so this is the way out). It is all kept in
 the app's `SharedPreferences`; a fixed rotation is also saved as frame.json's

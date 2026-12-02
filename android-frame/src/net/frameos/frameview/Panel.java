@@ -6,6 +6,7 @@ import android.util.TypedValue;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
@@ -44,6 +45,7 @@ final class Panel extends ScrollView {
     private final TextView nightFromText, nightToText;
     private final TextView diagnostics;
     private final TextView credentials;
+    private final ImageView qr;
 
     private final Runnable tick = new Runnable() {
         @Override public void run() {
@@ -127,6 +129,11 @@ final class Panel extends ScrollView {
         credentials.setTypeface(Typeface.MONOSPACE);
         credentials.setTextIsSelectable(true);
         body.addView(credentials);
+        qr = new ImageView(host);
+        qr.setAdjustViewBounds(true);
+        LinearLayout.LayoutParams qrParams = new LinearLayout.LayoutParams(dp(220), dp(220));
+        qrParams.setMargins(0, dp(8), 0, 0);
+        body.addView(qr, qrParams);
 
         body.addView(text("Status", 18, TEXT));
         diagnostics = text("", 14, MUTED);
@@ -150,6 +157,19 @@ final class Panel extends ScrollView {
         String link = host.frameUrl();
         credentials.setText("Page: " + (link.isEmpty() ? "(no address yet)" : link)
                 + "\nAdmin: " + MainActivity.ADMIN_USER + " / " + host.adminPassword());
+        qr.setImageBitmap(null);
+        qr.setVisibility(View.GONE);
+        if (!link.isEmpty()) {
+            // The runtime draws it; the request is a network call to this
+            // device's own server, so it does not run on the UI thread.
+            new Thread(() -> {
+                android.graphics.Bitmap bitmap = host.frameQr(link);
+                host.runOnUiThread(() -> {
+                    qr.setImageBitmap(bitmap);
+                    qr.setVisibility(bitmap == null ? View.GONE : View.VISIBLE);
+                });
+            }, "frame-qr").start();
+        }
         int current = host.storedRotation();
         for (int i = 0; i < ANGLES.length; i++) {
             angleButtons[i].setBackground(background(ANGLES[i] == current ? ACCENT : BUTTON));

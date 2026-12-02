@@ -5,6 +5,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
@@ -33,6 +34,7 @@ import android.view.OrientationEventListener;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.Toast;
 
 import org.json.JSONArray;
@@ -1411,6 +1413,47 @@ public class MainActivity extends Activity {
         } catch (Exception e) {
             return new JSONObject();
         }
+    }
+
+    /**
+     * The QR of a link, drawn by the runtime (utils/qr.nim): a phone scans it
+     * and lands on the frame page with the key already in the URL, which is
+     * not something to type. Null until the runtime has started.
+     */
+    Bitmap frameQr(String data) {
+        try {
+            String cookie = sessionCookie;
+            if (cookie == null) {
+                cookie = adminLogin();
+                if (cookie == null) return null;
+                sessionCookie = cookie;
+            }
+            java.net.HttpURLConnection c = (java.net.HttpURLConnection)
+                    new java.net.URL("http://127.0.0.1:8787/api/admin/qr").openConnection();
+            c.setRequestMethod("POST");
+            c.setDoOutput(true);
+            c.setConnectTimeout(3000);
+            c.setReadTimeout(5000);
+            c.setRequestProperty("Content-Type", "application/json");
+            c.setRequestProperty("Cookie", cookie);
+            c.getOutputStream().write(("{\"data\":\"" + jsonEscape(data) + "\"}")
+                    .getBytes("UTF-8"));
+            int code = c.getResponseCode();
+            if (code != 200) {
+                if (code == 401) sessionCookie = null;
+                return null;
+            }
+            try (InputStream in = c.getInputStream()) {
+                return BitmapFactory.decodeStream(in);
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "qr failed: " + e);
+            return null;
+        }
+    }
+
+    private static String jsonEscape(String value) {
+        return value.replace("\\", "\\\\").replace("\"", "\\\"");
     }
 
     /**

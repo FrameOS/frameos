@@ -1,5 +1,6 @@
 import json
 import strutils
+import pixie
 import mummy
 import mummy/routers
 import httpcore
@@ -7,6 +8,7 @@ import locks
 import frameos/channels
 import frameos/local_access
 import frameos/upgrade
+import frameos/utils/qr
 import frameos/cloud/link_state
 from frameos/cloud/hub_client import refreshLocalNetworkPolicy
 import ../auth
@@ -76,6 +78,38 @@ proc addAdminApiRoutes*(router: var Router) =
     headers["Content-Type"] = "application/json"
     headers["Set-Cookie"] = clearAdminSessionCookieHeader(request)
     request.respond(Http200, headers, $(%*{"status": "ok"}))
+  )
+
+  # The panel's QR: the frame page's link (the access key included), which is
+  # nobody's idea of something to type off a glass screen. The runtime renders
+  # it because the encoder is already here — the one system/index draws with.
+  router.post("/api/admin/qr", proc(request: Request) {.gcsafe.} =
+    if not hasAdminAccess(request):
+      jsonResponse(request, Http401, %*{"detail": "Unauthorized"})
+      return
+    let payload = try:
+        parseJson(if request.body == "": "{}" else: request.body)
+      except CatchableError:
+        jsonResponse(request, Http400, %*{"detail": "Invalid JSON"})
+        return
+    if payload.kind != JObject:
+      jsonResponse(request, Http400, %*{"detail": "Invalid JSON"})
+      return
+    let data = payload{"data"}.getStr("")
+    if data.len == 0 or data.len > 1024:
+      jsonResponse(request, Http400, %*{"detail": "data: 1 to 1024 characters"})
+      return
+    var png: string
+    {.gcsafe.}:
+      try:
+        png = qrEncode(data).qrImage(480, padding = 2).encodeImage(PngFormat)
+      except ValueError:
+        jsonResponse(request, Http400, %*{"detail": "Does not fit a QR code"})
+        return
+    var headers: mummy.HttpHeaders
+    headers["Content-Type"] = "image/png"
+    headers["Cache-Control"] = "no-store"
+    request.respond(Http200, headers, png)
   )
 
   router.get("/api/settings", proc(request: Request) {.gcsafe.} =
