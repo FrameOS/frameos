@@ -28,6 +28,14 @@ int main(void)
     check(fos_json_depth_ok("\"\\\"[[[[\"", 9, 2), true, "an escaped quote does not end the string");
     check(fos_json_depth_ok("]]]]]]]]{", 9, 1), true, "stray closers never go negative");
 
+    char escaped[16];
+    fos_json_escape("a\"b\\c\n\x01", escaped, sizeof escaped);
+    check(strcmp(escaped, "a\\\"b\\\\c\\n\\u0001") == 0, true, "quote, backslash, newline and a control byte");
+    fos_json_escape("abc\"", escaped, 5);
+    check(strcmp(escaped, "abc") == 0, true, "an escape that does not fit is left out whole");
+    fos_json_escape(NULL, escaped, sizeof escaped);
+    check(escaped[0] == '\0', true, "NULL is the empty string");
+
     char *bomb = malloc(2001);
     memset(bomb, '[', 2000);
     bomb[2000] = '\0';
