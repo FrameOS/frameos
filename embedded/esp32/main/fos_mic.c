@@ -29,7 +29,7 @@
  *   bclk_div = 8 (the PDM minimum)      -> mclk = 8.192 MHz
  *   mclk = PLL 160 MHz / (19 + 17/32)   -> 8.192 MHz exactly
  */
-#if SOC_I2S_SUPPORTS_PDM2PCM
+#if SOC_I2S_SUPPORTS_PDM2PCM && SOC_GDMA_SUPPORTED
 #include <stdlib.h>
 #include "esp_private/gdma.h"
 #include "esp_private/gpio.h"
@@ -56,7 +56,7 @@ static bool s_codec = false;
  * DMA reads from being pure start-up noise. */
 #define MIC_POWER_SETTLE_MS 20
 
-#if SOC_I2S_SUPPORTS_PDM2PCM
+#if SOC_I2S_SUPPORTS_PDM2PCM && SOC_GDMA_SUPPORTED
 
 #define MIC_I2S_PORT 0
 #define MIC_HW (&I2S0)
@@ -226,7 +226,7 @@ static void setup_i2s(int clk_pin, int data_pin)
 
 esp_err_t fos_mic_start(int clk_pin, int data_pin, int pwr_pin)
 {
-#if !SOC_I2S_SUPPORTS_PDM2PCM
+#if !(SOC_I2S_SUPPORTS_PDM2PCM && SOC_GDMA_SUPPORTED)
     (void)clk_pin;
     (void)data_pin;
     (void)pwr_pin;
@@ -304,7 +304,7 @@ esp_err_t fos_mic_start(int clk_pin, int data_pin, int pwr_pin)
 esp_err_t fos_mic_read(void *dst, size_t len, size_t *got, uint32_t timeout_ms)
 {
     if (got) *got = 0;
-#if !SOC_I2S_SUPPORTS_PDM2PCM
+#if !(SOC_I2S_SUPPORTS_PDM2PCM && SOC_GDMA_SUPPORTED)
     (void)dst;
     (void)len;
     (void)timeout_ms;
@@ -335,7 +335,7 @@ esp_err_t fos_mic_read(void *dst, size_t len, size_t *got, uint32_t timeout_ms)
 
 void fos_mic_stop(void)
 {
-#if SOC_I2S_SUPPORTS_PDM2PCM
+#if SOC_I2S_SUPPORTS_PDM2PCM && SOC_GDMA_SUPPORTED
     if (s_active) release_hw();
 #endif
     if (s_pwr_pin >= 0) {
