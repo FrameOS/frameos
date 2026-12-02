@@ -18,7 +18,8 @@
 ## A client's context is `clientTlsContext`: it is the one place
 ## `FRAMEOS_CA_FILE` (an Android frame's one PEM bundle, since OpenSSL there
 ## cannot read the system anchors) is honoured, so a new TLS client goes
-## through it rather than `newContext()` of its own.
+## through it rather than `newContext()` of its own (std/httpclient's
+## default context included: pass `sslContext = clientTlsContext()`).
 import std/[dynlib, net, os]
 import std/openssl
 
@@ -28,7 +29,9 @@ proc clientTlsContext*(): SslContext =
   ## SHA1): the app hands one PEM bundle in `FRAMEOS_CA_FILE` and everything
   ## that opens TLS trusts it. Elsewhere, or with no such file, this is
   ## std/net's own `newContext()`; a misspelt path falls back rather than
-  ## replace the platform's anchors with nothing.
+  ## replace the platform's anchors with nothing. The bundle REPLACES the
+  ## platform's anchors, it does not add to them: on Android it is the
+  ## system's whole set, so a bundle of one private CA trusts that CA alone.
   let caFile = getEnv("FRAMEOS_CA_FILE")
   if caFile.len > 0 and fileExists(caFile):
     result = newContext(caFile = caFile)

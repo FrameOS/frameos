@@ -66,12 +66,63 @@ tools/frame-bench/boards.py release sticky,e1003 --who ...
    tokens). `FRAMEOS_BENCH_HOST_IP` is this machine's address as the frames see
    it (the offline suite points a frame at a port here that never answers).
    The frames' network must be able to open connections to it (a router rule).
-2. **Nothing else holds the serial ports** (`fuser /dev/ttyUSB* /dev/ttyACM*`):
+2. **Nothing else holds the serial ports** (`fuser /dev/ttyUSB* /dev/ttyACM*`;
+   for a remote host's, a ser2net client or a process on it: next section):
    the bench keeps every port open for the whole run. A board with a CH340 /
    CH9102 bridge resets when its DTR/RTS lines flip one at a time; the bench
    opens ports with pyserial's defaults and never touches the lines. Never use
    `dtr=False; rts=False` on these boards.
 3. pyserial: `frameos/.venv/bin/python3` has it.
+
+## USB boards on another machine (flasher-one)
+
+Since 2026-12-02 the bench's USB hub is not on the machine that runs the
+bench and its backend (the dev box VM) but on a small VM of its own,
+`flasher-one` (`ssh flasher-one`, set up by the homelab repo's
+`ansible/playbooks/flasher.yml`). `framebench/remote_usb.py` makes its ports
+the bench's like local ones:
+
+- **A port is `usb:<host>:<N>`**: the board on that host's USB port N, which
+  is `/dev/flasher/portN` there whatever chip it has (a udev name off the
+  port's place on the VM's xHCI controller: it does not move between
+  sessions, unlike a `ttyUSB` number). The hosts are listed in
+  `~/.frameos-bench/usb-hosts.json` (`["flasher-one"]`) or
+  `$FRAMEOS_BENCH_USB_HOSTS`; `discover` and `run` ask every port of every
+  host after the local ones. On flasher-one, port 11 is the SenseCAP's RP2040
+  and never answers; port 13 is empty.
+- **The console is RFC2217**: ser2net serves port N on `127.0.0.1:4000+N` of
+  the host, and the systemd unit `flasher-tunnel@<host>` here keeps the
+  forwards of `Host <host>-tunnel` in `~/.ssh/config` open (both from the
+  playbook: `127.0.0.1:41000+N` for flasher-one, `42000+N` for a second
+  host). The bench reads the forwards with `ssh -G <host>-tunnel` and starts
+  no tunnel of its own; a forward that does not listen is an error naming the
+  unit (`systemctl status flasher-tunnel@flasher-one`). The console never
+  sets DTR or RTS (pyserial's RFC2217 open would set them one after the
+  other); ser2net's own open raises both together, as a local open does, so a
+  CH340 board does not reset. The lines do work through it, so a deliberate
+  reset by the auto-reset lines is possible; the bench does not use one.
+- **ser2net gives a port to the newest client** (`kickolduser`): a second
+  session that opens a board's port silently takes it from the first. Book
+  before you open, always. A port counts as busy while any ser2net client has
+  it or a process on the host holds the device (`remote_usb.busy`).
+- **Flash on the host**: `~/.frameos-bench/backend/flash.sh` and
+  `flash_checked.sh` take a `usb:` port and run esptool ON flasher-one over SSH
+  (`remote_usb.flash`: the image copied once by its sha into `~/fw/`, a
+  `read-mac` first so a link that cannot write never erases otadata, then
+  otadata and ota_0 as on a local port). About a minute a board at 460800,
+  every one verified on 2026-12-02 (the dev box's passthrough had been failing
+  esptool's stub upload the day before). Until this change is on main, point
+  the scripts at a checkout that has it: `FRAMEOS_BENCH_TOOLS=<worktree>/tools/frame-bench`.
+- **By hand**: `ssh flasher-one ls -l /dev/flasher/`;
+  `ssh -t flasher-one pyserial-miniterm /dev/flasher/port10 115200` (only when
+  no ser2net client has it: book first); `ssh flasher-one esptool -p
+  /dev/flasher/portN ...`.
+- **Times**: a console line comes over the LAN (0.3 ms ping) and SSH, a few ms
+  later than from a local port, so console-stamped tap latencies after
+  2026-12-02 are a few ms longer than those before. A board whose console says
+  nothing at all for a while is not the tunnel's doing: the 5.79" was found
+  wedged and silent the night of the move and ran normally after an esptool
+  reset (`read-mac` with `--after hard-reset`).
 
 ## Linux frames (a Raspberry Pi, over SSH)
 
@@ -116,6 +167,42 @@ backend's `serverApiKey` bearer), SSH for the rest (`restart` is
   push, `restart`) ends `Deactivated successfully` and is none.
 - One SSH connection carries every call (`ControlMaster`): a burst of fresh
   logins went unanswered on the Pi Zero for a minute.
+
+## ESP32 boards over the network (off the USB)
+
+A board taken off the USB hub but still on the frames' network and attached
+to the bench backend (the reTerminal E1004, since 2026-12-02) is benched by
+`framebench/network.py`: its lines are the backend's log of the frame
+(`GET .../logs?after_id=`, the batches the board uploads after each pass:
+its own console text and the JSON events, from which `render #N started /
+done in / failed at` are written as fos_client.c writes them), and what a
+console is told goes to the board's own HTTP API with its `serverApiKey`
+(HTTPS on its proxy port, checked against the frame's CA): events, `restart`,
+the scene list, a scene put or deleted, the picture.
+
+- **List it** by its backend frame id in `~/.frameos-bench/network-frames.json`
+  (`[6]`) or `$FRAMEOS_BENCH_NET`; its port is `net:6`, its booking key its
+  board's (`e1004`). Every `run` (and `discover`) includes it.
+- **Sleep off first.** A board that sleeps on battery (`deepSleepOnBattery`,
+  the E1004 off its USB power) answers nothing between wakes: the run turns
+  that off in the backend frame before its first suite, waits for the board's
+  `settings:sync` saying it took it (up to its `wakeCheckSeconds` + 5 min, 20
+  min for the E1004), and puts it back when it is done.
+  `~/.frameos-bench/net-settings-before-bench-<id>.json` keeps the setting as
+  it was for `bench.py restore` after a killed run. A sleeping board is found
+  by discovery from its backend frame (`asleep`).
+- **Firmware goes over the air**: `bench.py ota` asks each network board to
+  update from its backend's OTA manifest (the newest release that backend
+  offers: move the bench backend first) and waits for its bootup. It cannot
+  be flashed.
+- **Times include the upload.** A line is stamped when the backend took it,
+  so a wall time (a switch's `wall_ms`) carries the batch's lag; the render's
+  own `ms` is the board's. Compare a network board with its own earlier runs.
+- What it cannot do is `skipped` or empty: the offline suite (its lines are
+  the backend's, so it is never pointed away: the benchmark suite runs
+  unisolated), `heapinfo` (no minimum-ever-free), `touch drag` (the edge
+  swipes), and the ELF of its image (a release version is taken as that
+  release's ELF once `bench.py sizes <v> --elf` recorded it).
 
 ## Running
 

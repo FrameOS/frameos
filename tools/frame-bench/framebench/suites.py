@@ -511,7 +511,7 @@ def suite_input(ctx, frame):
     # settings, each timed to the built-in scene's finished picture. The way
     # a touch frame is used most; `builtin` times the same scenes opened by a
     # command, without the touch task, the gesture or the event map.
-    if not frame.get('linux'):
+    if not frame.get('linux') and not frame.get('network'):  # `touch drag` is the board's console
         out.update(edge_swipes(con, frame, issues))
     issues += incidents_since(con, t0, 'input')
     return {'input': out, 'issues': issues}
@@ -525,6 +525,20 @@ def panel_size(display):
     except (OSError, ValueError):
         return None
     return (panel['width'], panel['height']) if panel.get('width') and panel.get('height') else None
+
+
+def _render_ended(x, n):
+    """Whether line `x` ends render `n` (`#579`): the console's `render #579
+    done in` / `failed at`, or the JSON `render:done` / `render:error` the
+    firmware writes beside it with that `count`. Either can lose bytes on a
+    board's console (a CH340 under a burst of lines: the SenseCAP's
+    `render #579 done in 2111 t":"metrics"...`, 2026-12-02), and one alone was
+    a swipe reported never drawn."""
+    if RENDER_DONE.match(x) or RENDER_FAILED.match(x):
+        return x.split()[1] == n
+    if x.startswith(('{"event":"render:done"', '{"event":"render:error"')):
+        return f'"count":{n.lstrip("#")},' in x
+    return False
 
 
 def edge_swipes(con, frame, issues):
@@ -565,8 +579,8 @@ def edge_swipes(con, frame, issues):
                 if state['n'] is None and (sid in named or f'"{title}"' in named):
                     state['n'] = x.split()[1]
                 return False
-            if state['n'] is not None and (RENDER_DONE.match(x) or RENDER_FAILED.match(x)):
-                return x.split()[1] == state['n']
+            if state['n'] is not None:
+                return _render_ended(x, state['n'])
             # Still a burst's frame (another render came in its second):
             # opened and drawn, with no time of its own.
             return state['open'] and state['n'] is None and '"event":"render:burst"' in x
@@ -675,8 +689,8 @@ def key_presses(con, frame, issues):
                 if state['n'] is None and (state['open'] if sid is None else (sid in named or f'"{title}"' in named)):
                     state['n'] = state['last']
                 return False
-            if state['n'] is not None and (RENDER_DONE.match(x) or RENDER_FAILED.match(x)):
-                return x.split()[1] == state['n']
+            if state['n'] is not None:
+                return _render_ended(x, state['n'])
             return state['open'] and state['n'] is None and '"event":"render:burst"' in x
         t_done, line, _ = con.wait_for(shown, render_timeout(frame) + hold_ms / 1000)
         if t_done and line and '"event":"render:burst"' in line:
@@ -847,6 +861,10 @@ def suite_offline(ctx, frame, tarpit_port=8998):
         # a push and a restart), and a Linux runtime makes no backend round
         # trip on its render path: no console `set backend` to point it away.
         return {'skipped': 'a Linux frame: its backend cannot be pointed away for a while', 'issues': []}
+    if frame.get('network'):
+        # Its lines come from its backend (network.py): pointed away, it
+        # would go silent along with the backend.
+        return {'skipped': 'benched over the network: its lines are its backend\'s', 'issues': []}
     con = ctx.console(frame)
     if frame['kind'] != 'local' or not ctx.host_ip or not frame.get('backend_url'):
         return {'skipped': 'needs a local-rendering frame with a backend, and --host-ip', 'issues': []}

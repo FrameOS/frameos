@@ -223,7 +223,7 @@ two OpenSSL libraries, into its own storage and runs it as a child — no
   hashes a CA directory by SHA1, so pointing it at
   `/system/etc/security/cacerts` trusts nothing. The app writes those anchors
   as one PEM file (`files/etc/ssl/certs/ca-certificates.crt`) once and the
-  runtime loads it (`FRAMEOS_CA_FILE`, `utils/http_client.nim`); without it
+  runtime loads it (`FRAMEOS_CA_FILE`, `utils/tls_client.nim` `clientTlsContext`); without it
   every cloud call failed with `certificate verify failed`. `Access network
   state` backs the panel's status line; the panel's Network button opens
   Android's Wi-Fi settings.

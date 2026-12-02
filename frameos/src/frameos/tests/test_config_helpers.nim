@@ -82,6 +82,17 @@ suite "config parsing (jsony)":
     check parseFrameConfig("""{"schedule": null}""").schedule.events.len == 0
     check parseFrameConfig("""{"schedule": {}}""").schedule.events.len == 0
 
+  test "schedule reads the panel's switches, the whole one and each entry's":
+    # What the schedule page saves on a frame of its own: both stay in
+    # frame.json, and the scheduler is what keeps them from firing.
+    let config = parseFrameConfig($(%*{"schedule": {"disabled": true, "events": [
+      {"id": "on", "minute": 0, "hour": 7, "weekday": 0, "event": "render"},
+      {"id": "off", "minute": 0, "hour": 8, "weekday": 0, "event": "render", "disabled": true}
+    ]}}))
+    check config.schedule.disabled
+    check not config.schedule.events[0].disabled
+    check config.schedule.events[1].disabled
+
   test "deviceConfig maps upload keys, trims headers, keeps unknown pins default":
     let config = parseFrameConfig($(%*{"deviceConfig": {
       "vcom": -1.5,

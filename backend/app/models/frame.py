@@ -1057,6 +1057,27 @@ def ensure_agent_shared_secret(agent: Any, previous: Any = None) -> dict:
     return result
 
 
+def schedule_device_payload(schedule: Any) -> dict[str, Any] | None:
+    """What a device that does not know the panel's switches runs of a stored
+    schedule: nothing when the schedule is off, and only the entries that are
+    on, without the `disabled` key. An ESP32's `fos_schedule.c` reads no
+    switch, so its settings payload goes through this; the cloud's
+    `scheduleDevicePayload` is the same rule, zero events for a schedule
+    that is off included. None (no schedule stored) stays None."""
+    if not isinstance(schedule, dict):
+        return None
+    if schedule.get("disabled"):
+        return {"events": []}
+    events = schedule.get("events")
+    return {
+        "events": [
+            {key: item for key, item in event.items() if key != "disabled"}
+            for event in (events if isinstance(events, list) else [])
+            if isinstance(event, dict) and not event.get("disabled")
+        ]
+    }
+
+
 def get_frame_json(db: Session, frame: Frame) -> dict:
     https_proxy = normalize_https_proxy(frame.https_proxy)
     network = frame.network or {}
