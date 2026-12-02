@@ -10,6 +10,7 @@ if(NIM_GENERATED_SRCS)
     idf_component_register(
         SRCS ${NIM_GENERATED_SRCS} "frameos_nim_glue.c" "fos_log_backoff.c" "fos_oom_policy.c" "fos_netguard.c" "fos_version.c" "fos_rows.c" "fos_js_io.c"
              "fos_heap_walk.c" "fos_log_ring.c"
+             "fos_veneer_island_a.c" "fos_veneer_island_b.c" "fos_veneer_island_c.c"
         INCLUDE_DIRS "include"
         PRIV_INCLUDE_DIRS "nimcache"
         # frameos_quickjs: the Nim js_runtime binds QuickJS (include path +
@@ -97,6 +98,19 @@ if(NIM_GENERATED_SRCS)
     if(CONFIG_IDF_TARGET_ARCH_XTENSA)
         set_property(SOURCE "frameos_nim_glue.c" "fos_netguard.c" "fos_js_io.c" "fos_log_ring.c"
             APPEND PROPERTY COMPILE_OPTIONS "-include" "${CMAKE_CURRENT_LIST_DIR}/../../main/fos_veneers.h")
+        # The generated C and QuickJS call ROM and IRAM through the veneer
+        # islands (fos_veneer_island.h): tools/veneer_calls.py, a step before
+        # the link (the project's CMakeLists.txt), renames the calls and puts
+        # the islands in the link order. -u: nothing names an island until
+        # then. The -O2 modules, QuickJS's and fos_rows.c keep their direct
+        # calls.
+        target_link_libraries(${COMPONENT_LIB} INTERFACE
+            "-u fos_veneer_island_a" "-u fos_veneer_island_b" "-u fos_veneer_island_c")
+        set(veneer_keep "fos_rows.c" "quickjs_hot.c")
+        foreach(hot ${FRAMEOS_NIM_HOT_MODULES})
+            list(APPEND veneer_keep "${hot}")
+        endforeach()
+        idf_build_set_property(FOS_VENEER_KEEP "${veneer_keep}")
     endif()
 else()
     # fos_netguard.c is in both branches on purpose: fos_cloud.c arms the
