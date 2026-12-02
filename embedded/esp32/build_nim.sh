@@ -133,4 +133,9 @@ python3 "$SCRIPT_DIR/tools/fold_nim_inlines.py" "$NIMCACHE"
 # per C file (~28 KB of flash; see the script).
 python3 "$SCRIPT_DIR/tools/fold_nim_strings.py" "$NIMCACHE"
 
+# `new(T)` and `raise newException(...)` as one call each, and the stores a
+# raise repeats dropped (~13.6 KB of flash; see the script). After the
+# strings: a literal message may be a shared one by then.
+python3 "$SCRIPT_DIR/tools/fold_nim_raises.py" "$NIMCACHE"
+
 echo "nimcache ready: $(ls "$NIMCACHE" | wc -l | tr -d ' ') files in $NIMCACHE"
