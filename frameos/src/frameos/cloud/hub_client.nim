@@ -66,6 +66,7 @@ import frameos/interpreter
 import frameos/js_runtime/app_runtime
 import frameos/local_access
 import frameos/scenes
+from frameos/utils/tls_client import clientTlsContext
 import frameos/server/api
 import frameos/server/settings_apply
 import frameos/setup as frameSetup
@@ -1742,9 +1743,9 @@ proc dialManagementSocket*(providerUrl, wsPath, accessToken: string,
         let tls =
           when defined(testing):
             if hubDialCaFile.len > 0: std_net.newContext(caFile = hubDialCaFile)
-            else: std_net.newContext()
+            else: clientTlsContext()
           else:
-            std_net.newContext()
+            clientTlsContext()
         tls.wrapConnectedSocket(socket, handshakeAsClient, uri.hostname)
         await socket.send(request) # the handshake happens inside this send
         requireCertificateFor(socket, uri.hostname)

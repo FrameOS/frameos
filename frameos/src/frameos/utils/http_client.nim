@@ -1239,7 +1239,7 @@ else:
       socket.connect(address, port, timeout = ioTimeoutMs(timeoutMs, deadline))
       socket.setSocketSendRecvTimeouts(ioTimeoutMs(timeoutMs, deadline))
       if isSsl:
-        sslContext = newContext()
+        sslContext = clientTlsContext()
         # An IP literal's certificate must name the address too (std/net
         # checks names only).
         sslContext.wrapTlsClient(socket, parsed.hostname)
