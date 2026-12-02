@@ -127,3 +127,7 @@ frontend/editor-smoke.png
 embedded/pico/build*/
 cloud/.dev-firmware/
 .env.local
+
+# The Android app: build output and a local signing key
+android-frame/out/
+android-frame/.debug.keystore

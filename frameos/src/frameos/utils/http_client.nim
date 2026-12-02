@@ -24,7 +24,7 @@ const
   DefaultFetchMaxSeconds* = 35.0
   DefaultFetchMaxRedirects* = 5
 
-import std/[monotimes, strutils, times]
+import std/[monotimes, os, strutils, times]
 import frameos/js_runtime/run_budget
 import frameos/spool
 import frameos/utils/redacted_url

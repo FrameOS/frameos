@@ -75,6 +75,17 @@ const
   ## The way out of a layout that cannot be used (docs/scene-layouts.md "Safe mode").
   GestureSafeModePulls* = 10
   GestureSafeModeGapMs* = 5000
+  ## How a host with an accelerometer makes tilt, flick, shake and orientation
+  ## out of what it reads (docs/accelerometer.md; the ESP32's fos_motion.c).
+  MotionTiltMg* = 350
+  MotionRestMg* = 120
+  MotionShakeMg* = 800
+  MotionTiltHoldMs* = 350
+  MotionRestMs* = 600
+  MotionShakeCount* = 3
+  MotionShakeMs* = 900
+  MotionPositions*: array[6, string] = ["upright", "turnedLeft", "turnedRight", "upsideDown", "faceUp", "faceDown"]
+  MotionDirections*: array[4, string] = ["left", "right", "up", "down"]
   ## A GPIO button: a short press waits `ButtonDoublePressMs` for a second down; a hold is a `longPress` at every whole `ButtonLongPressMs`.
   ButtonDoublePressMs* = 350
   ButtonLongPressMs* = 1000

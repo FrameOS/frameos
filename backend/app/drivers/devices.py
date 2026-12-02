@@ -337,6 +337,10 @@ def drivers_for_frame(frame: Frame) -> dict[str, Driver]:
         device_drivers = {"hyperPixel4": DRIVERS["hyperPixel4"]}
     elif device == "framebuffer":
         device_drivers = {"frameBuffer": DRIVERS["frameBuffer"]}
+    elif device == "android.frame":
+        # The app is the panel AND the input device (an abstract socket): there
+        # is no /dev/fb0 and no evdev on Android.
+        device_drivers = {"androidFrame": DRIVERS["androidFrame"]}
     elif device == "http.upload":
         device_drivers = {"httpUpload": DRIVERS["httpUpload"]}
     elif device.startswith("waveshare."):
@@ -358,7 +362,12 @@ def drivers_for_frame(frame: Frame) -> dict[str, Driver]:
             device_drivers["bootconfig"] = replace(DRIVERS["bootConfig"], lines=list(boot_config_lines))
 
     # Enable evdev for devices that can have local input attached.
-    if device not in INKY_BUTTON_DEVICES and not device.startswith("waveshare.") and device not in VIRTUAL_OUTPUT_DEVICES:
+    if (
+        device not in INKY_BUTTON_DEVICES
+        and not device.startswith("waveshare.")
+        and device not in VIRTUAL_OUTPUT_DEVICES
+        and device != "android.frame"
+    ):
         device_drivers["evdev"] = DRIVERS["evdev"]
 
     default_gpio_buttons = device_gpio_button_defaults(frame.device)

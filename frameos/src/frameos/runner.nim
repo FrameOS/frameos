@@ -13,6 +13,7 @@ from frameos/cpu_mode_linux import applyCpuMode
 import frameos/device_setup
 import frameos/event_log
 import frameos/event_loop
+from frameos/input_state import initInputState
 import frameos/interpreter
 from frameos/js_runtime/app_runtime import pumpJsAsync, nextJsAsyncMs, markVideoPlaneScenesDue, videoOnPlane
 import frameos/display_detect
@@ -650,16 +651,17 @@ proc startRenderLoop*(self: RunnerThread, maxCycles = -1): Future[void] {.async.
       let interval = currentScene.refreshInterval
       reclaimRetiredExportedScenes(currentExportedScenesGeneration(), self.logger)
       # Refresh the scene's snapshot on a switch, and otherwise whenever the
-      # one on disk has gone stale. Writing it only once per scene — which is
+      # one held has gone stale. Writing it only once per scene — which is
       # what "not sceneImageExists" alone did — left the workspace showing a
       # frame's boot render for as long as it stayed on one scene, which is
-      # forever for most frames. Written once the panel has the picture
+      # forever for most frames. Encoded once the panel has the picture
       # (below), and on a thread of its own (scene_snapshot_writer.nim): the
       # PNG encode is most of a second on a Pi Zero, three for a photo, and
-      # on this thread it held every tap and switch back by that. Never for
-      # a built-in scene (the switcher, the settings): no list shows one.
+      # on this thread it held every tap and switch back by that. The PNG
+      # stays in memory (scene_image_store.nim), never on the card. Never
+      # for a built-in scene (the switcher, the settings): no list shows one.
       # Nor while one of this scene is still being written: an animation
-      # would copy its every frame until the first was on disk.
+      # would copy its every frame until the first was kept.
       let saveSnapshot = not isBuiltInScene(currentScene.id.string) and
         (sceneChangedThisCycle or sceneImageIsStale(self.frameConfig.assetsPath, currentScene.id)) and
         not snapshotPending(currentScene.id.string)
@@ -1129,6 +1131,15 @@ proc runtimeCommand(self: RunnerThread, command: RuntimeCommand, payload: JsonNo
       # The logger and metrics threads run on copies, not on this ref.
       applyLoggerSettings(self.frameConfig)
       applyMetricsSettings(self.frameConfig)
+      # A reload is how a display rotation reaches this runtime: the panel's
+      # size (and rotation) changed, and `input_state` copies the geometry when
+      # the loop is made, so a touch would be read against the old panel. The
+      # browser preview re-makes its input state for the same reason.
+      if not self.eventLoop.isNil:
+        let loop = EventLoop(self.eventLoop)
+        let keyboardAt = loop.inputState.keyboardAt
+        loop.inputState = initInputState(self.frameConfig)
+        loop.inputState.keyboardAt = keyboardAt
       # A new processor speed (`cpu_mode`) takes effect here, no restart.
       applyCpuMode(self.frameConfig.deviceConfig.cpuMode)
     except Exception as e:

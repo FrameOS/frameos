@@ -312,27 +312,29 @@ the control plane") brings it back with the page.
 ### Pictures
 
 *Not drawn since 2026-11-21 (the icon view, "The tiles"); the hook and the
-Linux host's copies stay for now.* On Linux each tile showed the scene's last snapshot: the PNG the runner writes
-under `<assets>/.frameos/scene_images/` on every switch and at most once a
-minute after (`render:sceneImage:saved`), once the panel has the picture
-and on a thread of its own below the runner's priority
-(`scene_snapshot_writer.nim`: the encode is most of a second on a Pi Zero,
-three for a photo, and on the runner it held every tap and switch back by
-that), and never for the switcher or the settings themselves.
-`scene_switcher_linux.nim` fits it to the tile (halved by pixie's box
-filter, then drawn), and keeps it until the file changes. A scene not shown
-since the card was made has its icon (or its first letter) in the picture's place.
+Linux host's copies stay for now.* On Linux each tile showed the scene's last
+snapshot: the PNG the runner takes on every switch and at most once a minute
+after (`render:sceneImage:saved`), once the panel has the picture. The encode
+is most of a second on a Pi Zero and three for a photo, so it runs on a thread
+of its own below the runner's priority (`scene_snapshot_writer.nim`). The PNG
+is written under `<assets>/.frameos/scene_images/`, with the switcher's small
+copy beside it (`scene_thumbs/`), and served by the `scene_images` routes and
+the hub's `asset_get`; an **Android frame keeps it in memory instead**
+(`frameos/scene_image_store.nim`), never on its eMMC: the scene-image files
+there came to ~22 MB a day at that pace.
+`scene_switcher_linux.nim` fits it to the tile (halved by pixie's box filter,
+then drawn), and keeps it until the snapshot changes. A scene not shown since
+the runtime started has its icon (or its first letter) in the picture's place;
+the next render writes its snapshot again.
 
 Opening it is fast on a Pi Zero (a 720x720 PNG is a few hundred ms to decode
 there):
 
-- The snapshot writer writes a small copy beside each snapshot from the
-  pixels it has in hand, halved down to a shorter side of 320 to 639 px
-  (360x360 on a HyperPixel 4.0 Square), with no decode:
-  `.frameos/scene_thumbs/<snapshot>.qoi` (QOI is a few ms to write and to
-  read). The switcher reads the copy, unless the snapshot is newer (one from
-  an older runtime, or put there by a control plane), which it decodes, and
-  keeps what it read until the snapshot changes.
+- An Android frame's snapshot lives in memory (`scene_image_store.nim`), never
+  on the card; every other host writes it and its `.qoi` copy.
+- A snapshot file an older runtime left on the card is still read (with its
+  `.frameos/scene_thumbs/<snapshot>.qoi` copy when that is no older), and a
+  memory snapshot wins over one.
 - A render on a fast panel decodes for 120 ms at most; the tiles it did not
   get to show their older picture, or their number, and the switcher
   renders again at once (`sceneSwitcherThumbnailPass`). E-paper waits for

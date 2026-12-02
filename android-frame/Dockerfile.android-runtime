@@ -1,0 +1,12 @@
+# The runtime-build image plus the Android NDK (Linux x86_64), so a native
+# bionic runtime is built in here rather than in the host's NDK cache.
+FROM frameos-runtime-build
+RUN apt-get update -qq && apt-get install -y -qq unzip file >/dev/null \
+ && curl -sSL -o /tmp/ndk.zip \
+      https://dl.google.com/android/repository/android-ndk-r26d-linux.zip \
+ && unzip -q /tmp/ndk.zip -d /opt \
+ && rm /tmp/ndk.zip
+ENV ANDROID_NDK_ROOT=/opt/android-ndk-r26d
+ENV ANDROID_NDK_HOME=/opt/android-ndk-r26d
+ENV ANDROID_API=21
+WORKDIR /src

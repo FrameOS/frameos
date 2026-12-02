@@ -1,19 +1,22 @@
 ## What the scene switcher (system/sceneSwitcher/scene.nim) shows on a Linux
 ## frame: the scene list the dispatcher walks for `setCurrentScene
 ## {direction}` (`sceneOrderSnapshot`) with each scene's name, and each
-## scene's last picture — the snapshot the runner writes on every switch and
+## scene's last picture — the snapshot the runner takes on every switch and
 ## at most once a minute after (`render:sceneImage:saved`, scenes.nim
-## `sceneImagePath`), fitted to its tile and kept until the file changes.
+## `sceneImagePath`), fitted to its tile and kept until the snapshot changes.
+## The PNG stays in memory on an Android frame (`scene_image_store.nim`),
+## never on its eMMC; every other host writes it under `.frameos/scene_images/`
+## and the switcher reads it from there.
 ##
 ## Fast on a Pi Zero (docs/scene-switcher.md "Pictures"): a 720x720 PNG is a
 ## few hundred ms to decode there, and opening the switcher decoded every
 ## scene whose snapshot had changed since it last showed. So the picture
 ## kept per scene is a small one (`ThumbnailSourceSide`): the snapshot writer
-## (scene_snapshot_writer.nim) writes it beside every snapshot from the pixels
-## it has in hand (`.frameos/scene_thumbs/`, QOI: a few ms to write and to
-## read), and that is what is read instead of the snapshot. A switcher render decodes for `PassBudgetMs` at
-## most and draws the rest as numbers (or their older picture), then renders
-## again (`linuxThumbnailPass`), so it is up at once and fills in.
+## (scene_snapshot_writer.nim) keeps each snapshot in memory
+## (`scene_image_store.nim`), and the switcher decodes it the first time a
+## tile shows it. A switcher render decodes for `PassBudgetMs` at most and
+## draws the rest as numbers (or their older picture), then renders again
+## (`linuxThumbnailPass`), so it is up at once and fills in.
 ##
 ## Runner thread only: the kept pictures are its own (a threadvar), and the
 ## scene registry is read under its lock.
@@ -23,6 +26,7 @@ import pixie
 import frameos/types
 import frameos/interpreter
 import frameos/scenes
+import frameos/scene_image_store
 import system/sceneSwitcher/scene as sceneSwitcher
 
 const
@@ -35,7 +39,7 @@ const
     ## rest without and asks for another render.
 
 type KeptThumbnail = object
-  key: string     ## the snapshot file it is of: its time and size
+  key: string     ## the snapshot it is of: its memory revision, or a file's time and size
   source: Image   ## that snapshot halved down to ThumbnailSourceSide
   fitted: Image   ## and fitted to the tile it was last asked for
   fittedW, fittedH: int
@@ -78,12 +82,21 @@ proc thumbnailSource*(image: Image): Image =
     result = result.minifyBy2()
 
 proc sceneThumbPath*(assetsPath, sceneId: string): string =
-  ## The small copy of a scene's snapshot: beside `scene_images`, never in
-  ## it, so nothing that lists or serves snapshots sees it.
+  ## Where a runtime before the in-memory store left a small copy of a
+  ## scene's snapshot: beside `scene_images`, never in it. Read for those
+  ## scenes; never written now.
   let snapshot = sceneImagePath(assetsPath, sceneId)
   snapshot.parentDir.parentDir / "scene_thumbs" / snapshot.extractFilename.changeFileExt("qoi")
 
-proc snapshotKey(path: string): string =
+proc snapshotKey(assetsPath, sceneId: string): string =
+  ## What the tile's picture is of: the memory snapshot's revision, else a
+  ## file an older runtime left on the card, else "".
+  let path = sceneImagePath(assetsPath, sceneId)
+  let memory = sceneImageMemoryKey(path)
+  if memory.len > 0:
+    return memory
+  if not fileExists(path):
+    return ""
   $getLastModificationTime(path).toUnixFloat() & ":" & $getFileSize(path)
 
 proc forgetSceneThumbnails*() =
@@ -91,9 +104,12 @@ proc forgetSceneThumbnails*() =
   keptThumbnails.clear()
 
 proc loadSource(assetsPath, sceneId, path: string): Image =
-  ## A snapshot's small copy from the disk: the one beside it when that is
-  ## no older, else the snapshot itself, halved (one written by an older
-  ## runtime, or put there by a control plane).
+  ## The snapshot from memory; else, for one an older runtime left on the
+  ## card, its small copy beside it when that is no older, else the snapshot
+  ## itself, halved.
+  let memory = sceneImageMemoryPng(path)
+  if memory.len > 0:
+    return thumbnailSource(decodeImage(memory))
   let thumb = sceneThumbPath(assetsPath, sceneId)
   if fileExists(thumb) and getLastModificationTime(thumb) >= getLastModificationTime(path):
     try:
@@ -127,10 +143,10 @@ proc linuxSceneThumbnail*(frameConfig: FrameConfig, sceneId: string, width, heig
     let assetsPath = if frameConfig.isNil: "" else: frameConfig.assetsPath
     try:
       let path = sceneImagePath(assetsPath, sceneId)
-      if not fileExists(path):
+      let key = snapshotKey(assetsPath, sceneId)
+      if key.len == 0:
         keptThumbnails.del(sceneId)
         return nil
-      let key = snapshotKey(path)
       var kept = keptThumbnails.getOrDefault(sceneId)
       if kept.source.isNil or kept.key != key:
         if passActive and (getMonoTime() - passStarted).inMilliseconds >= PassBudgetMs:

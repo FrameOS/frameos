@@ -42,6 +42,14 @@ proc printHelp() =
 when isMainModule:
   try:
     let args = commandLineParams()
+    when defined(android):
+      # The Linux image's own paths: an Android frame is updated by its app
+      # (the APK carries this runtime), never by a release tarball, and
+      # nothing here runs as root.
+      if args.len > 0 and args[0] in ["setup", "driver-setup", "privileged-worker", "upgrade"]:
+        stderr.writeLine("frameos " & args[0] &
+          ": not available on Android, the app updates and configures this runtime")
+        quit(1)
     if args.len > 0 and args[0] in ["version", "--version", "-v"]:
       # Printed and nothing else: `frameos --version` used to fall through to
       # the start branch below (every unrecognised `--flag` does) and boot a

@@ -1390,6 +1390,9 @@ proc activeConnectionStatus*(frameOS: FrameOS): JsonNode =
 
 proc stopAp*(frameOS: FrameOS) {.gcsafe.} =
   ## Tear down the hotspot
+  when defined(android):
+    # The app owns Wi-Fi on Android: no hostapd, no NetworkManager.
+    return
   if not hotspotRunning(frameOS):
     pLog("portal:stopAp:notStarted")
     return
@@ -1459,6 +1462,9 @@ proc startAp*(frameOS: FrameOS, frameConfig: FrameConfig) {.gcsafe.} =
   ## the connect thread's portalRequestConfig after a failed join, where a
   ## string read off the live config could tear under a reload (AGENTS.md,
   ## "Refs do not cross threads").
+  when defined(android):
+    # Android has no hostapd to drive and the app owns the radio.
+    return
   if hotspotRunning(frameOS):
     pLog("portal:startAp:alreadyRunning")
     return
@@ -1920,6 +1926,10 @@ proc checkNetwork*(self: FrameOS): bool =
   # can reload the config, so it reads the runtime's config directly.
   # A "bootOnly" hotspot needs the connectivity probe even when networkCheck
   # ("wait for network before rendering") is switched off.
+  when defined(android):
+    # The runtime is the app's child and already has its sockets and its
+    # resolver: there is nothing to join and so nothing to probe.
+    return false
   if (not self.frameConfig.network.networkCheck and self.frameConfig.network.wifiHotspot != "bootOnly") or
       self.frameConfig.network.networkCheckTimeoutSeconds <= 0:
     return false
@@ -1928,6 +1938,9 @@ proc checkNetwork*(self: FrameOS): bool =
 proc pinNetworkBackend*(frameOS: FrameOS) =
   ## The configured backend, before anything touches the radio (the frame
   ## page's scan included). On the runtime's thread.
+  when defined(android):
+    # Bionic has neither backend, and the app is the one that joins networks.
+    return
   if frameOS.frameConfig != nil and frameOS.frameConfig.network != nil:
     setNetworkBackendOverride(frameOS.frameConfig.network.networkBackend)
 
@@ -1950,6 +1963,9 @@ proc ensureNetworkBackendReady*(frameOS: FrameOS) {.gcsafe.} =
   ## applies the Wi-Fi regulatory domain, and - on the supplicant backend -
   ## does what NetworkManager autoconnect would have done, i.e. brings the
   ## saved network back up after a reboot.
+  when defined(android):
+    # Bionic has neither backend, and the app is the one that joins networks.
+    return
   pinNetworkBackend(frameOS)
   joinSavedNetwork(effectiveWifiCountry(frameOS.frameConfig))
 
@@ -2034,6 +2050,9 @@ proc startLinkWatchdog*(frameOS: FrameOS) =
   ## Once, after the boot network check: its first look then finds the
   ## router the check just reached, and a link that dies a minute later is
   ## a miss against a router that answered.
+  when defined(android):
+    # No supplicant to repair, and the link is the app's.
+    return
   if linkWatchdogStarted or activeNetworkBackend() != nbSupplicant:
     return
   linkWatchdogStarted = true

@@ -713,18 +713,20 @@ narrower:
   the WebAssembly build of the FrameOS runtime. The data stays with whoever
   opened the page; the server renders nothing.
 - **After deploy**, the provider may keep a copy of the snapshot the device
-  already writes for itself. The runner saves a PNG per scene under
+  already takes for itself. The runner saves a PNG per scene under
   `{assets}/.frameos/scene_images/` on every scene switch and whenever the
-  one on disk is over a minute old, because the on-device admin uses it too.
-  Nothing new is rendered for the cloud's benefit.
+  one on disk is over a minute old, because the on-device admin and the scene
+  switcher use it too; an Android frame keeps it in memory instead
+  (`scene_image_store.nim`), never on its eMMC. Nothing new is rendered for
+  the cloud's benefit.
 
 The `render` message is what makes the second one timely without making it
-expensive. The device announces the write; the provider decides whether to
+expensive. The device announces the snapshot; the provider decides whether to
 spend the frame's uplink on fetching it, and the reference provider fetches
 only while somebody has that frame open in a browser (`preview_watched_at`,
 stamped by the preview routes and by an attached browser socket, with a
 three-minute window). A frame nobody is looking at costs one small JSON
-message per snapshot write and nothing else — no polling, no scraping, and no
+message per snapshot and nothing else — no polling, no scraping, and no
 standing stream of images out of a home.
 
 The fetch itself is the ordinary `asset_get` verb (or `image_get` when the

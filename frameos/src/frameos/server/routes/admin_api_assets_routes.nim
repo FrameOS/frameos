@@ -2,6 +2,7 @@ import json
 import base64
 import times
 import std/[os, strformat, strutils, tables]
+import std/locks
 import pixie
 import frameos/utils/image
 import checksums/md5
@@ -13,6 +14,8 @@ import ../api
 import ../state
 import ./common
 import frameos/channels
+import frameos/scene_image_store
+import frameos/utils/temp_dir
 
 # mummy buffers whole responses in RAM, and assets can include multi-hundred
 # MB videos: serving one of those would blow straight through MemoryMax and
@@ -56,7 +59,7 @@ when defined(posix) and not defined(frameosEmbedded) and not defined(frameosWasm
   import std/posix
 
 proc uploadChunkTempRoot(): string =
-  normalizedPath(getTempDir() / "frameos-upload-chunks")
+  normalizedPath(frameosTempDir() / "frameos-upload-chunks")
 
 # Part files are named by a keyed hash of the upload id, not by the id
 # itself: the id is the client's (the admin SPA's, the hub's), so on a shared
@@ -542,6 +545,62 @@ proc writeThumbnail*(sourcePath, thumbPath: string) =
   writeFile(tempPath, image.encodeImage(PngFormat))
   moveFile(tempPath, thumbPath)
 
+proc thumbnailPngFromBytes(content: string): string =
+  ## `writeThumbnail` without a cache file: a scene snapshot lives in memory.
+  var image = decodeImageBounded(content, ThumbnailMaxEdge, ThumbnailMaxEdge)
+  if image.width > ThumbnailMaxEdge or image.height > ThumbnailMaxEdge:
+    let scale = min(ThumbnailMaxEdge / image.width, ThumbnailMaxEdge / image.height)
+    image = image.resize(
+      max(1, (image.width.float * scale).int),
+      max(1, (image.height.float * scale).int))
+  image.encodeImage(PngFormat)
+
+type MemoryThumbnail = object
+  generation: string
+  png: string
+  seqNo: uint64 ## which write it was: the oldest goes first at the cap
+
+const MaxMemoryThumbs* = 32
+  ## One entry a scene snapshot (a few tens of KB each); a frame that has
+  ## browsed hundreds of store scenes, or been moved to another card, would
+  ## otherwise keep every path it ever thumbnailed.
+
+var
+  memoryThumbsLock: Lock
+  memoryThumbs: Table[string, MemoryThumbnail]
+  memoryThumbSeq: uint64
+initLock(memoryThumbsLock)
+
+proc memoryThumbPng(path, generation, png: string): string =
+  ## The 320px PNG decoded once per snapshot, not once per request: the admin
+  ## panel and the control planes ask for the same tile again and again, and
+  ## a panel-size decode is a few hundred ms on a Pi Zero.
+  withLock memoryThumbsLock:
+    if memoryThumbs.hasKey(path) and memoryThumbs[path].generation == generation:
+      return memoryThumbs[path].png
+  result = thumbnailPngFromBytes(png)
+  withLock memoryThumbsLock:
+    inc memoryThumbSeq
+    memoryThumbs[path] = MemoryThumbnail(generation: generation, png: result, seqNo: memoryThumbSeq)
+    if memoryThumbs.len > MaxMemoryThumbs:
+      var
+        oldestKey = ""
+        oldestSeq = high(uint64)
+      for key, thumb in memoryThumbs:
+        if thumb.seqNo < oldestSeq:
+          oldestSeq = thumb.seqNo
+          oldestKey = key
+      if oldestKey.len > 0:
+        memoryThumbs.del(oldestKey)
+
+when defined(testing):
+  proc memoryThumbPngForTest*(path, generation, png: string): string =
+    memoryThumbPng(path, generation, png)
+
+  proc memoryThumbsHeldForTest*(): int =
+    withLock memoryThumbsLock:
+      result = memoryThumbs.len
+
 proc getAssetPayload*(path: string, thumb: bool): tuple[status: httpcore.HttpCode, headers: mummy.HttpHeaders, body: string] =
   let assetsPath = configuredAssetsPath()
   let relPath = path.strip()
@@ -561,13 +620,19 @@ proc getAssetPayload*(path: string, thumb: bool): tuple[status: httpcore.HttpCod
     var headers: mummy.HttpHeaders
     headers["Content-Type"] = "application/json"
     return (Http400, headers, $(%*{"detail": "Invalid path"}))
-  if not fileExists(fullPath):
+  # A scene snapshot lives in memory (scene_image_store.nim); one an older
+  # runtime left on the card is still read.
+  let memoryPng = sceneImageMemoryPng(fullPath)
+  if memoryPng.len == 0 and not fileExists(fullPath):
     var headers: mummy.HttpHeaders
     headers["Content-Type"] = "application/json"
     return (Http404, headers, $(%*{"detail": "Asset not found"}))
 
   if not thumb:
     var headers: mummy.HttpHeaders
+    if memoryPng.len > 0:
+      setInertAssetHeaders(headers, contentTypeForFilePath(fullPath), fullPath)
+      return (Http200, headers, memoryPng)
     let fileSize = getFileSize(fullPath)
     if fileSize > MaxAssetDownloadBytes:
       headers["Content-Type"] = "application/json"
@@ -576,6 +641,18 @@ proc getAssetPayload*(path: string, thumb: bool): tuple[status: httpcore.HttpCod
       }))
     setInertAssetHeaders(headers, contentTypeForFilePath(fullPath), fullPath)
     return (Http200, headers, readFile(fullPath))
+
+  if memoryPng.len > 0:
+    try:
+      var headers: mummy.HttpHeaders
+      setInertAssetHeaders(headers, ThumbnailContentType, fullPath)
+      return (Http200, headers,
+        memoryThumbPng(fullPath, sceneImageMemoryKey(fullPath), memoryPng))
+    except CatchableError:
+      # Not an image (a cover POSTed as junk): the bytes, as before.
+      var headers: mummy.HttpHeaders
+      setInertAssetHeaders(headers, contentTypeForFilePath(fullPath), fullPath)
+      return (Http200, headers, memoryPng)
 
   # Cache key: the path names the entry, the size and mtime say which
   # contents it was rendered from. Keyed on the path alone, a replaced image

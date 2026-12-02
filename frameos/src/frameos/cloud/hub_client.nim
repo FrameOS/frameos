@@ -65,6 +65,7 @@ import frameos/events
 import frameos/interpreter
 import frameos/js_runtime/app_runtime
 import frameos/local_access
+import frameos/scene_image_store
 import frameos/scenes
 from frameos/utils/tls_client import clientTlsContext
 import frameos/server/api
@@ -535,14 +536,18 @@ proc defaultReadAsset(path: string, thumb: bool): AssetReadResult {.gcsafe.} =
       fullPath = resolveAssetPath(path)
     except CatchableError:
       return AssetReadResult(error: "invalid_path")
-    if dirExists(fullPath):
-      return AssetReadResult(error: "is_directory")
-    if not fileExists(fullPath):
-      return AssetReadResult(error: "not_found")
-    # Pre-read size gate for originals. Thumbnails are generated small, and
-    # getAssetPayload's own 50 MiB ceiling still bounds a pathological one.
-    if not thumb and getFileSize(fullPath) > HubMaxAssetFileBytes:
-      return AssetReadResult(error: "too_large")
+    # A scene snapshot lives in memory (scene_image_store.nim); one an older
+    # runtime left on the card is still read.
+    let memorySavedAt = sceneImageMemorySavedAt(fullPath)
+    if memorySavedAt < 0:
+      if dirExists(fullPath):
+        return AssetReadResult(error: "is_directory")
+      if not fileExists(fullPath):
+        return AssetReadResult(error: "not_found")
+      # Pre-read size gate for originals. Thumbnails are generated small, and
+      # getAssetPayload's own 50 MiB ceiling still bounds a pathological one.
+      if not thumb and getFileSize(fullPath) > HubMaxAssetFileBytes:
+        return AssetReadResult(error: "too_large")
     let (status, _, body) = getAssetPayload(path, thumb)
     if status != Http200:
       # The route answers failures as JSON; keep its wording for the log.
@@ -564,7 +569,8 @@ proc defaultReadAsset(path: string, thumb: bool): AssetReadResult {.gcsafe.} =
       # Thumbnails are always the generated 320x320 preview; originals go by
       # extension (same table getAssetPayload uses for its own header).
       contentType: if thumb: ThumbnailContentType else: contentTypeForFilePath(fullPath),
-      mtime: getFileInfo(fullPath).lastWriteTime.toUnix())
+      mtime: if memorySavedAt >= 0: memorySavedAt.BiggestInt
+             else: getFileInfo(fullPath).lastWriteTime.toUnix())
 
 proc defaultWriteAsset(path: string, data: string): JsonNode {.gcsafe.} =
   ## Store one uploaded file. resolveAssetUploadPath sanitizes the filename

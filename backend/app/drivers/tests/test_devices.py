@@ -30,6 +30,12 @@ def test_web_only_frame_has_no_native_drivers():
     assert drivers_for_frame(frame("web_only")) == {}
 
 
+def test_android_frame_is_its_own_panel_and_takes_no_evdev():
+    drivers = drivers_for_frame(frame("android.frame"))
+
+    assert list(drivers) == ["androidFrame"]
+
+
 def test_framebuffer_frame_uses_evdev_for_local_input():
     drivers = drivers_for_frame(frame("framebuffer"))
 

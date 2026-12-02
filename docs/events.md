@@ -936,9 +936,13 @@ emit it, and only the ESP32 host has it.
 **Motion** (docs/accelerometer.md) is bound the same way on a frame with an
 accelerometer (the reTerminal Sticky, the Waveshare 1.75" AMOLED: the board's
 `hardware.imu`, else its preset; the SPA's `utils/accelerometer.ts`
-`frameHasAccelerometer`, the iOS app's `Accelerometer.present`). "Button
-actions" and "Map buttons" both offer a `flick` or a `tilt` toward one side,
-a `shake` and the `orientation` it comes to rest in, written as one rule each:
+`frameHasAccelerometer`, the iOS app's `Accelerometer.present`). The Android
+frame's driver makes the same four events from its app's accelerometer
+(docs/accelerometer.md "The Android frame"); its board is no ESP32 preset and
+reports no `hardware.imu`, so the settings' motion rules are not offered there
+yet. "Button actions" and "Map buttons" both offer a `flick` or a `tilt`
+toward one side, a `shake` and the `orientation` it comes to rest in, written
+as one rule each:
 
 ```json
 {"event": "flick", "match": {"direction": "right"}, "emit": "forward", "as": {}}

@@ -1,0 +1,435 @@
+# The Android frame
+
+An Android device (`android-frame/`) as a FrameOS **frame**, not a client: the
+runtime draws on it the way it draws on a Pi or an ESP32, and the app is its
+panel and its glass. There is no WebView, no HTTP in the frame path, and no
+port of the engine.
+
+```
+FrameOS runtime (native bionic binary, built with the NDK, inside the APK)
+  └─ drivers/androidFrame      (frameos/src/drivers/androidFrame, compiled in)
+        ├─ reportPanelCanvas(RGB565, rotates) → the runtime keeps one 565
+        │                                       canvas and hands it the scene
+        ├─ render(image)             → copies it into a slot of the app's
+        │                              ashmem region (the fd comes over a socket)
+        └─ input thread              → dials the app's abstract socket and
+                                       sends DriverInputEvents to the host
+                                              ↓
+android-frame/ (the app)
+        ├─ owns the region, maps it, paints the newest slot (3 slots, never
+        │  overwrite one that is drawn or waiting)
+        ├─ touches → "d/m/u id x y" lines on the socket, one per finger
+        ├─ is the HOME screen: starts on boot, Home never leaves it
+        └─ on a physical turn saves `rotate` through the runtime's frame API
+```
+
+## The transport
+
+The picture lives in an **ashmem region the app owns**, mapped by both
+processes: the app allocates and maps it read-only, the runtime maps the same
+pages as its frame buffer. Nothing about a frame touches the flash.
+
+```
+u32 'ARMF', width, height, stride, slotSeq, frames, rotate,
+    panelWidth << 16 | panelHeight
+then two RGB565 slots of width * height * 2 bytes
+```
+
+`slotSeq` is `seq << 1 | slot`, published after the pixels and the geometry are
+in memory (a release store), so a reader that sees the new word reads a whole
+picture. A runtime that takes the region over *continues* the count from the
+word the previous one left (`seq = slotSeq >> 1` then `+ 1`): resetting it to 0
+reads as a new frame naming slot 0 before anything was drawn, and a host that
+was watching draws the stale picture there — the torn stripes seen after a
+watchdog restart. `width`/`height` are the scene as the runtime drew it (the
+panel's dims, swapped at 90/270), `rotate` is the turn the app applies while
+drawing,
+and the panel word is fixed (`1280 << 16 | 800` for the DPF103). The region is
+sized once, for the panel: a rotation swaps width and height, so a slot still
+fits and the size never has to change (a mapping that shrinks under a reader is
+a `SIGBUS`).
+
+**The fd travels, not a path.** A process Android spawns inherits no fd but
+0/1/2 — `java.lang.Process` closes the rest — so the app hands the region over
+on an abstract socket of its own (`@frameos-shm`): the driver connects, writes
+`F\n`, and reads back the size as text with the fd attached in `SCM_RIGHTS`
+(`android-frame/jni/frameosshm.c` is the one native piece, 40 lines; the driver's
+`requestShm` is the other side). Reopening `/proc/<pid>/fd/<n>` is not an
+option: on this kernel it opens a fresh, empty ashmem region (`mmap` fails with
+`EINVAL`).
+
+`$FRAMEOS_ANDROID_DIR/frame.bin` remains as the fallback for a runtime started
+with no app, or an app that could not make a region: same layout, one
+memory-mapped file the driver creates (`0666`), never resized downward. A
+headless run on the emulator works that way.
+
+The app owns the touch socket — an **abstract** one (`@frameos-input`), so there
+is no file and no SELinux file label the runtime would have to be allowed to
+connect to (a `shell_data_file` socket is refused to an Android app:
+`avc: denied … tclass=sock_file`). The driver dials it and reconnects when the
+app restarts; input is `d id x y` / `m id x y` / `u id x y` / `c` in panel
+pixels — one line a finger, `id` the app's own pointer id (a line with no id is
+an app from before multitouch, finger 0), `c` letting every finger go — turned
+into `dikPointerDown` / `dikPointerAbs` / `dikPointerUp` / `dikPointerCancel`
+with the wire scale of `docs/events-contract.json`, and `g x y z` in
+thousandths of g for the accelerometer (the section below).
+
+## The driver
+
+`frameos/src/drivers/androidFrame/androidFrame.nim`, registered as the
+`androidFrame` driver in `backend/app/drivers/drivers.py` and mapped from the
+device name `android.frame` in `backend/app/drivers/devices.py`. It is a
+driver module like any other (the codegen writes `frameos_driver_*` exports), so
+it builds as a shared library with
+`frameos/tools/build_driver_libraries.py` and as part of a runtime built for
+this device.
+
+- **No evdev**: the app is the input device, and there is no `/dev/input` to
+  read. That is why `drivers_for_frame("android.frame")` returns the driver
+  alone.
+- **Rotation is the panel's**: the driver reports `rotates = true` (from
+  `render`, where the host polls it — a `threadvar` written at init is not what
+  the render thread reads), so `drivers.render` hands it the scene as drawn and
+  the runtime keeps one RGB565 canvas across rotations. The app draws the
+  picture turned by the header's `rotate`; the driver only publishes it. A
+  touch is scaled from the app's window to `frame.json`'s width/height — the
+  canvas the runtime normalises the wire position across, and whose rotation
+  `panelToScenePoint` then undoes. Sending the window's own pixels was wrong
+  as soon as the canvas was smaller than the panel: everything past the
+  canvas' width clamped to one edge, so half the screen "did not react".
+- **No framebuffer, no `/dev`**: nothing here opens a device node.
+
+## The app
+
+`android-frame/` — one Activity, no libraries, ~700 lines, built with the SDK
+tools (`android-frame/build.sh`; no Gradle, no signing key in the repository).
+
+- the newest frame is copied into a free bitmap and painted by a plain `View`
+  (not a `SurfaceView`: its layer is not caught by `screencap` and it sits
+  behind an opaque window on the emulator tested);
+- a frame leaves the queue only once it reached the screen;
+- `HOME` + `LAUNCHER`, `singleTask`, `configChanges` for every configuration
+  that must not recreate the activity; installed as an ordinary app, two Back
+  presses in a row leave it and stop the runtime, while as the home screen
+  Back only hides the panel;
+- immersive flags include the `LAYOUT_*` ones so the picture's area never
+  shrinks while a system bar shows.
+
+### A fixed panel, the turn in the picture
+
+The activity is locked to the display's natural orientation
+(`screenOrientation="landscape"`), so the window is always the panel
+(1280×800) and never resizes. The device's physical angle comes from an
+`OrientationEventListener` (the accelerometer; it works while the activity is
+locked), snapped to 0/90/180/270 and debounced by 200 ms. The listener counts
+the device's turn counter-clockwise while frame.json's `rotate` and
+`Canvas.rotate` count clockwise, so the snapped angle is inverted
+(`(360 - angle) % 360`) before it is saved. A turn saves
+`rotate` through the runtime's own frame API (`POST /api/frames/<id>`,
+`{"rotate": 90}`) with the reused admin session: the runtime writes
+`frame.json` atomically and reloads itself. The app never writes that file —
+the runtime's writer is the only one, which also keeps the two from racing.
+
+The runtime then renders the scene at the turned size (`800×1280` at 90/270)
+into its kept RGB565 canvas; the driver copies it and the app turns it when it
+draws (`canvas.rotate`), which the GPU does for free. The picture exactly fills
+the panel after the turn — no scaling, no letterbox — and the display's own
+rotation animation never runs. A reload costs ~15 ms on the DPF103 (a heavy
+scene can take a few hundred ms to rebuild); the old picture is shown until the
+new one arrives.
+
+Touch is even simpler: the window is the panel, so `MotionEvent.getX/Y` is
+already a panel pixel. The app sends it as is, and the runtime's
+`pointerToScenePoint` turns it into the scene's pixel with the same `rotate`
+(`180` included). No inverse transform in the app or the driver.
+
+### The accelerometer
+
+The app is also the frame's accelerometer (docs/accelerometer.md): a
+`SensorEventListener` on `TYPE_ACCELEROMETER` (the raw reading, not the
+system's filtered gravity, because a shake is its jolt) sends `g x y z` in
+thousandths of g over the touch socket, about fifty a second while the app
+resumes. It sends gravity along the picture's axes as the picture is shown:
+Android's force reading is turned around and its y flipped (the screen's y
+goes up, the scene's down), and x and y are turned by the picture's `rotate`,
+the same turn `Canvas.rotate` makes. z is out of the glass.
+
+The driver keeps the latest reading (`panel_gravity.nim`) for
+`frameos.accelerometer()`, and makes the four gestures out of the same stream
+(`panel_motion.nim`, a port of the ESP32's `fos_motion.c` with the contract's
+numbers): `tilt`, `flick`, `shake` and `orientation`, named along the picture
+as it is shown. Positions are the picture's own, so while auto-rotate keeps
+the picture upright a quarter turn is no `orientation` change; with a fixed
+rotation it names the physical turn. Auto-rotation stays the panel's own
+`OrientationEventListener` above.
+
+The app's `requestedRotate` is written before the save and cleared on failure;
+a failed save (the runtime may still be starting) is retried with a backoff
+from 3 s up to 60 s while the physical angle stays put, and again once the
+first frame appears (the fixed angle's first save usually beats the runtime).
+`width`/`height` in `frame.json` stay the panel's, so the driver's panel hint is
+true for the life of the process and the runtime never falls back to an RGBA
+canvas.
+
+### The runtime: a native child, no root and no userland
+
+The runtime is an ELF built for Android itself (bionic, NDK clang) and travels
+in the APK as `assets/frameos/frameos`. On start the app unpacks it, with the
+two OpenSSL libraries, into its own storage and runs it as a child — no
+`proot`, no rootfs, no `chroot`, no `su`, no `LD_PRELOAD` shim:
+
+```
+<files>/bin/frameos
+  FRAMEOS_ANDROID_DIR=<files>/ao      # frame.bin, only if no region is handed over
+  FRAMEOS_CONFIG=<files>/boot/frame.json
+  FRAMEOS_SCENES_JSON=<files>/boot/scenes.json
+  TMPDIR=<files>/tmp                  # Android has no /tmp
+  LD_LIBRARY_PATH=<files>/lib         # libssl.so.3, libcrypto.so.3
+  FRAMEOS_LIBCRYPTO_PATH=<files>/lib/libcrypto.so.3
+```
+
+- **The driver is inside the binary.** `generate_driver_sources.py
+  --compilation-mode static` writes `src/drivers/drivers.nim` as an import of
+  `drivers/androidFrame/androidFrame`, so there is no `drivers/androidFrame.so`
+  and no `dlopen`. Static codegen honours the panel-canvas hint the same way
+  the shared path does: a driver that says it turns frames itself gets the
+  scene as it was drawn plus `renderRotation()`, so this panel's turn stays
+  the app's `canvas.rotate` and the runtime does not rotate again.
+- **OpenSSL is loaded at run time.** Nim's static-link branch of the OpenSSL
+  wrapper predates the 1.1 API that mummy's TLS server uses, so `libssl.so.3`
+  and `libcrypto.so.3` are built for Android beside the runtime and unpacked
+  into `files/lib`; `LD_LIBRARY_PATH` lets the dynamic linker find them by
+  soname, and the cloud key's Ed25519 gets `libcrypto` by path.
+- **bionic has no `glob(3)`** before API 28, and Nim's `walkFiles` (SSL cert
+  dirs, uploaded scene files) calls it: `android-frame/board/glob.c` is linked
+  in. It covers what a frame asks for — a directory prefix and a basename
+  pattern.
+- **Exactly one runtime.** The runtime is the app's direct child, so
+  `Process.destroy()` kills it; before every start and in the watchdog the app
+  also scans `/proc` for processes whose command line *starts with*
+  `<files>/bin/frameos` and kills them, and restarts when the count is not
+  one.
+- The watchdog reads `exitValue`, RSS (`/proc/<pid>/statm`) and the child's
+  output going silent. That output is **logcat**, tag `FrameOS`: a ring buffer
+  in RAM that rotates itself, so no log file sits on the flash. Silence is
+  judged against the runtime's own `render:sleep ms=N` line: a scene waiting
+  five minutes (Word clock) or a day (Year progress) is not wedged, and
+  restarting it every three minutes is what turned a sleeping scene into a
+  black or striped screen.
+- **Network is Android's, and the runtime inherits it**: it is the app's
+  child, same uid and `inet` group, and it resolves names through bionic's own
+  resolver — no `/etc/resolv.conf` to write. **HTTPS needs one bundle**: the
+  system anchors are named by their old (MD5) subject hash, and OpenSSL 3
+  hashes a CA directory by SHA1, so pointing it at
+  `/system/etc/security/cacerts` trusts nothing. The app writes those anchors
+  as one PEM file (`files/etc/ssl/certs/ca-certificates.crt`) once and the
+  runtime loads it (`FRAMEOS_CA_FILE`, `utils/tls_client.nim` `clientTlsContext`); without it
+  every cloud call failed with `certificate verify failed`. `Access network
+  state` backs the panel's status line; the panel's Network button opens
+  Android's Wi-Fi settings.
+- There is no proot in the path any more, and nothing runs as root.
+
+### A new frame, from an APK alone
+
+Provisioning is the app's, in `android-frame/src/net/frameos/frameview/Provision.java`:
+on first start, when `boot/frame.json` is missing, it writes
+
+```json
+{"frameHost": "127.0.0.1", "framePort": 8787, "frameAccess": "private",
+ "width": <panel>, "height": <panel>, "device": "android.frame", "rotate": 0,
+ "timeZone": "<device>", "assetsPath": "<files>/assets",
+ "frameAdminAuth": {"enabled": true, "user": "admin", "pass": "<generated>"}}
+```
+
+The admin password is minted on the first start and written into `frame.json`
+(as a Pi's setup script generates one), never a constant; the panel shows the
+frame's own password, eight characters chosen so they can be typed off the
+screen. `frameAccess` is `private` and carries no key: the runtime mints one at
+its first start (`frame_access_key.nim`, as it does on a card with no plane) and
+writes it into `frame.json`. A frame provisioned by an earlier build is upgraded
+once on start — `frameAccess: "public"` becomes `"private"`, and the shared
+`frameos` password is replaced by this frame's own.
+
+The panel size comes from `getRealSize` (the window metrics leave the status
+bar out and gave a 1280×752 scene), not from the window. Nothing is downloaded:
+the runtime, OpenSSL and the JNI piece all come from the APK. A frame with no
+scenes then shows the built-in `system/index` ("No scenes installed yet", its
+address to open) — that is the first-run state, not a failure. Everything lives
+under the app's storage, so `pm uninstall` leaves nothing behind.
+
+### Nothing of our own for the cloud or the scenes
+
+A frame with no scenes is a normal first state: the runtime falls back to its
+built-in `system/index` (frame URL, address, network, link state), and the cloud
+link is the runtime's own device flow (`cloud/device_flow.nim`: a user code and
+a QR drawn on the panel, started from the frame's portal page or the admin
+`POST /api/cloud/connect`) or a claim code typed on the portal
+(`claimToken`). The app adds **no** pairing screen and no link button of its
+own: it only gives the runtime its network, and the panel keeps the one
+shortcut that needs a keyboard Android provides — Wi-Fi settings.
+
+### The panel's own settings
+
+A one-finger hold of ~0.9 s in the top-left corner (`ADMIN_CORNER = 140` px)
+opens a settings sheet over the picture; the same hold closes it, and so does
+Done. The upstream four-finger tap does not work on the DPF103's `gslX680`:
+the panel sees three fingers, and after any multi-finger gesture the controller
+stops reporting until a reboot. Once the hold opens the sheet the app sends the
+runtime a cancel, so a scene never acts on a hand meant for the panel. On a first start (no saved rotation) the sheet comes up on its own, so
+the way the frame hangs is chosen before a picture is there.
+
+The sheet holds what only the Android side knows: orientation (Auto, the
+accelerometer as before, or a fixed `rotate` for a frame hung on its side),
+brightness, night dimming, keep-awake, a status line (scene size, rotate, fps,
+input, age of the last frame), the frame page's link with its access key, the
+admin login and a QR of that link (the runtime draws it), Redraw and Restart
+FrameOS through the runtime's
+frame API on localhost, Android settings, and Leave the frame (Settings >
+Home: the app is the home screen, so this is the way out). It is all kept in
+the app's `SharedPreferences`; a fixed rotation is also saved as frame.json's
+`rotate`, because the runtime renders the scene at the turned size. The app
+is the only writer of `rotate` on Android: the runtime's frame page is not
+reachable here, and its value would fight the chosen angle.
+
+Night dimming is on by default, 23:00–08:00, and the sheet changes the hours
+or turns it off. Inside the window the picture is the day brightness's slider
+value only in name: the app sets the window to `1/255`, and because Android
+clamps a window's brightness at the panel's setting minimum (`10/255` on the
+DPF103), the last step is a root write: the app runs `su -c` and echoes 1
+into `/sys/class/backlight/*/brightness`.
+It lands two seconds after the change (or after a start), once the framework
+has applied its own value, and is repeated every minute while the window is
+on; leaving the window applies the day brightness and the framework owns the
+backlight again. Without root the write is skipped and the screen stays at
+the framework's minimum.
+
+## On a control plane
+
+The frame is a normal local-rendering frame: the plane pushes scenes and
+settings, the runtime draws them on the device. Do **not** turn "Render scenes"
+on for it (`render_mode: remote`), or the plane renders and the device only
+shows pictures — the opposite of what this is for.
+
+## Building it
+
+The runtime build runs in a Linux image that has Nim 2.2.4, python3, node/pnpm
+and the Android NDK (r26d):
+
+```sh
+cd android-frame
+docker build --platform linux/amd64 -t frameos-android-build \
+  -f Dockerfile.android-runtime .
+
+./build-runtime-android.sh armv7   # → out/frameos-android-armv7 (+ .libssl.so, .libcrypto.so)
+./build-runtime-android.sh arm64   # → out/frameos-android-arm64
+
+./build.sh armeabi-v7a             # → out/app.apk (runtime + OpenSSL + the JNI lib)
+```
+
+`build-runtime-android.sh` rsyncs the tree to `../../.build` (outside the
+repo), builds QuickJS and OpenSSL for the ABI there, and then runs
+`nim c --os:android --cpu:<arm|arm64> --cc:clang` with
+`-d:useMalloc -d:ssl -d:nimNoGetRandom`. For armv7 it passes
+`-march=armv7-a -mfpu=vfpv3-d16 -mfloat-abi=softfp`: the armeabi-v7a ABI is
+softfp, which is part of what proot hid and what costs the pixie float path.
+The result is a stripped PIE ELF (32-bit ARM, interpreter
+`/system/bin/linker`), about 33 MB with the repo scenes and web assets in it.
+
+`build.sh` needs those files in `out/` (or `FRAMEOS_RUNTIME` /
+`FRAMEOS_LIBCRYPTO` naming another build), signs with
+`ANDROID_KEYSTORE` or a throwaway key, and leaves only the APK.
+
+## Running it on an emulator
+
+`/system/bin/linker` and one ABI per APK: an armeabi-v7a APK needs a 32-bit
+guest. **An Apple Silicon host cannot do that**: the emulator refuses a 32-bit
+guest (`CPU Architecture 'arm' is not supported by the QEMU2 emulator`), and
+the older emulators that pass that check die in their TCG on macOS
+(`mprotect failed`). The functional checks therefore run the **arm64** build on
+the arm64 API 24 AVD (`frameos_api24`, 1280×800), with the armeabi-v7a build
+checked as an ELF and left for the live frame.
+
+Headless, without the app (the driver falls back to `frame.bin`):
+
+```sh
+adb -s emulator-5556 push out/frameos-android-arm64 /data/local/tmp/frameos
+adb -s emulator-5556 push out/frameos-android-arm64.libssl.so /data/local/tmp/lib/libssl.so.3
+adb -s emulator-5556 push out/frameos-android-arm64.libcrypto.so /data/local/tmp/lib/libcrypto.so.3
+adb -s emulator-5556 shell 'chmod 755 /data/local/tmp/frameos; mkdir -p /data/local/tmp/ao'
+adb -s emulator-5556 shell 'cd /data/local/tmp && LD_LIBRARY_PATH=/data/local/tmp/lib \
+  TMPDIR=/data/local/tmp/tmp FRAMEOS_ANDROID_DIR=/data/local/tmp/ao \
+  ./frameos > /data/local/tmp/frameos.log 2>&1 &'
+adb -s emulator-5556 forward tcp:8787 tcp:8787
+```
+
+With the app, `frame.bin` is not used at all: the app owns the ashmem region
+and serves its fd on `@frameos-shm`.
+
+`frame.json` on such a run: `device: "android.frame"`, `width`/`height` equal to
+the screen, `frameHost: "127.0.0.1"`, an admin password, and an `eventMap` for
+edge swipes if the frame should change scenes from the screen:
+
+```json
+{"eventMap": [
+  {"event": "edgeSwipe", "match": {"edge": "bottom"}, "emit": "sceneSwitcher", "as": {}},
+  {"event": "edgeSwipe", "match": {"edge": "top"},    "emit": "sceneSettings", "as": {}}
+]}
+```
+
+## Known limits
+
+- **No 32-bit ARM emulator on Apple Silicon** (above): the armeabi-v7a build is
+  verified as an ELF and on the live frame, not in an emulator here.
+- **A scheduled scene switch can wedge the runtime.** Seen on the DPF103
+  (2026-11-28 02:30 and 04:20): the scheduler switched away from a running
+  animated scene (`event:setCurrentScene` origin `schedule`, then
+  `event:open` of the new one) and the runtime wrote nothing for 180 s; the
+  app's watchdog restarted it, and the same scene then rendered in under a
+  second. The sleeping-scene case is fixed (the watchdog's deadline is
+  `render:sleep ms=N`), this one is open: the last line before the silence is
+  the new scene's `event:open`.
+- The frame API save (`POST /api/frames/<id>`) needs the admin session until a
+  driver-origin path exists; the app keeps it and re-logs in on a 401. The
+  runtime writes `frame.json` itself, into the app's storage.
+- The panel's settings live in the app, not in the runtime: a fixed rotation
+  overrides what a control plane writes to `rotate` on the next start (Auto
+  leaves it alone), and Wi-Fi is Android's — the runtime has no NetworkManager
+  or wpa_supplicant, so its frame page shows no Wi-Fi block. The panel sheet
+  links to Android's own settings instead.
+- The emulator (run it with `-gpu host`) and Block Drop's 0.03 s interval give
+  about 32 fps in the app; the driver's copy is 0.1–1 ms. With
+  `-gpu swiftshader_indirect` the emulator window can lose its
+  `DisplaySurfaceGl` and go grey while the guest framebuffer is still fine.
+- Executing the runtime from the app's storage is allowed up to Android 9; from
+  Android 10 on, the binary has to live in `lib/<abi>/` (nativeLibraryDir) with
+  `android:extractNativeLibs="true"` — which is where a product build puts it.
+
+## What Android does not do
+
+The Linux frame's host half is gated out with `when defined(android)`, because
+there is no init, no root and no Wi-Fi daemon:
+
+- **Network backend, boot hotspot and link watchdog** (`portal.nim`:
+  `ensureNetworkBackendReady`, `checkNetwork`, `startAp`/`stopAp`,
+  `startLinkWatchdog`, `connectToWifi`): the app owns the radio. The portal's
+  Wi-Fi page refuses, and the panel's Network button opens Android settings.
+- **Self-upgrade**: `frameos upgrade` and `POST /api/upgrade` answer "this
+  frame updates with its app" (HTTP 409); `/api/upgrade/status` never checks
+  GitHub. The APK carries the runtime.
+- **`setup`, `driver-setup`, `privileged-worker`**: not available; the app
+  configures the frame and writes `frame.json`.
+- **Writers of `/dev/fb0`** (`loading_mark_panel.nim`, `cursor_panel.nim`) and
+  the glibc allocator tuning (`mallopt`, `malloc_trim` in
+  `frameos/utils/memory.nim`): no framebuffer, and bionic is not glibc.
+- **The frame page's system steps** (`frame_settings_linux.nim`): rotation and
+  scale work, Wi-Fi has no block, and `settings_apply` queues no timezone or
+  samba-mount job (`/etc/localtime`, `/etc/fstab`, apt, systemd). Reboot from
+  the page is a no-op (`rebootSystemDetached`).
+- `frame.bin` under `$FRAMEOS_ANDROID_DIR` is the fallback when no region is
+  handed over (headless runs); with the app the picture is ashmem only.
+
+## Tests
+
+`backend/app/drivers/tests/test_devices.py` pins the device → driver mapping
+(the driver alone, no evdev). The module compiles as a library on every commit
+that touches it; there is no Android CI job yet.

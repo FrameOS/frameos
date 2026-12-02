@@ -186,6 +186,25 @@ deep-sleep wake), the panel runs again: a *repaint*. Open:
 
 ---
 
+## The Android frame: what is still open
+
+`docs/android-frame.md` is the doc; the hardware is a DPF103 (1280×800,
+Android 7, armeabi-v7a) running the app as its home screen. Left:
+
+- **A scheduled scene switch can wedge the runtime**: a `schedule` switch
+  while an animated scene runs leaves the runtime silent until the app's
+  watchdog restarts it (2026-11-28, twice at night). The last line before the
+  silence is the new scene's `event:open`.
+- **No CI job**: the driver compiles as a library with every change and
+  `test_devices.py` pins the mapping, but the app and the JNI shim have no
+  automated test, and no workflow builds the bionic runtime.
+- **A store release is a stage of its own**: the runtime has to move from the
+  app's storage to `lib/<abi>/` with `targetSdk` 35 and an AAB, because
+  executing it from `files/` stops working at Android 10 (the doc's "Known
+  limits").
+
+---
+
 ## Open questions (decisions, not code)
 
 - `store:publish` human review: always, only for the public store, or
