@@ -37,6 +37,7 @@ jobs:
       renderer: ${{ steps.areas.outputs.renderer }}
       frontend_e2e: ${{ steps.areas.outputs.frontend_e2e }}
       deploy: ${{ steps.areas.outputs.deploy }}
+      android: ${{ steps.areas.outputs.android }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1138,6 +1139,34 @@ jobs:
             echo "::error::Committed generated files are stale. Run 'pnpm --dir frontend run build' and commit the result (app loaders first: cd frameos && FRAMEOS_ROOT_DIR=. python3 tools/makeapploaders.py)."
             exit 1
           fi
+
+  # The Android frame's APK, as the release builds it (docker-publish-multi.yml
+  # build-android-frame), for one ABI: the one the bench frame runs. Signed
+  # with a throwaway key, and kept a week for a test install.
+  android-frame:
+    name: Android frame APK
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up the Android frame's toolchain
+        uses: ./.github/actions/android-frame-toolchain
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build the APK
+        run: ANDROID_BUILD_DIR="$RUNNER_TEMP/android-build" android-frame/ci-build.sh armeabi-v7a
+
+      - name: Upload the APK
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: frameos-frame-armeabi-v7a
+          path: android-frame/out/frameos-frame-armeabi-v7a.apk
+          retention-days: 7
+          if-no-files-found: error
 
   pico-firmware:
     name: Pico W / Pico 2 W firmware

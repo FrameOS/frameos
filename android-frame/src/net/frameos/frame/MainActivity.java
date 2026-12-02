@@ -1,4 +1,4 @@
-package net.frameos.frameview;
+package net.frameos.frame;
 
 import android.app.Activity;
 import android.content.Context;
@@ -75,7 +75,7 @@ import java.util.Calendar;
  * not shown over an opaque window on the emulator this was built against.
  */
 public class MainActivity extends Activity {
-    private static final String TAG = "FrameView";
+    private static final String TAG = "FrameOSFrame";
     private static final int HEADER_WORDS = 8;
     private static final int SLOTS = 3;
     private static final int SHM_SLOTS = 2;   // what the driver publishes into
@@ -211,7 +211,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
-        prefs = getSharedPreferences("frameview", MODE_PRIVATE);
+        prefs = getSharedPreferences("frame", MODE_PRIVATE);
         storedRotate = prefs.getInt("rotate", UNSET);
         boolean firstRun = storedRotate == UNSET;
         if (firstRun) {

@@ -18,6 +18,7 @@ import { workspaceLogic } from './workspaceLogic'
 import {
   frameMenuActionDisabledReason,
   frameMenuActionIsAllowed,
+  isAndroidFrame,
   isEsp32CloudFrame,
   workspaceMode,
 } from './workspaceSurfaces'
@@ -49,6 +50,10 @@ export function fleetUpdateVerbForFrame(frame: FrameType): FleetUpdateVerb | nul
       : null
   }
   if (frame.managed_by === 'cloud') {
+    return null
+  }
+  // A new FrameOS is a new APK on the device (docs/android-frame.md).
+  if (isAndroidFrame(frame)) {
     return null
   }
   if ((frame.mode ?? 'rpios') === 'embedded') {

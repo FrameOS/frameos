@@ -47,6 +47,9 @@ COMMON_IRRELEVANT = [
     ".github/workflows/frameos-cross.yml",
     ".github/workflows/frameos-cross-toolchain.yml",
     ".github/workflows/docker-publish-multi.yml",
+    # The Android frame's app: only its own job builds it (the area below).
+    "android-frame/**",
+    ".github/actions/android-frame-toolchain/**",
 ]
 
 
@@ -142,6 +145,24 @@ AREAS: dict[str, list[tuple[str, bool]]] = {
             "backend/**",
             "scripts/**",
             ".github/workflows/pull-request-tests.yml",
+        ),
+    ],
+    # The Android frame's APK (android-frame/ci-build.sh): its app, the
+    # runtime it carries (frameos/, its assets from repo/ and frontend/, the
+    # root manifests), the bird its default scene draws, its toolchain.
+    "android": [
+        ("android-frame/**", True),
+        ("e2e/assets/bird.png", True),
+        (".github/actions/android-frame-toolchain/**", True),
+        *irrelevant(
+            "cloud/**",
+            "cloud-frontend/**",
+            "embedded/**",
+            "backend/**",
+            "e2e/**",
+            "scripts/**",
+            "tools/**",
+            ".github/workflows/e2e-docker.yml",
         ),
     ],
 }

@@ -16,7 +16,7 @@ static int fdOf(JNIEnv *env, jobject fileDescriptor) {
 }
 
 JNIEXPORT jint JNICALL
-Java_net_frameos_frameview_MainActivity_sendFd(JNIEnv *env, jclass clazz,
+Java_net_frameos_frame_MainActivity_sendFd(JNIEnv *env, jclass clazz,
                                                jobject sockFd, jint fd, jstring msg) {
     int sock = fdOf(env, sockFd);
     if (sock < 0) return -1;

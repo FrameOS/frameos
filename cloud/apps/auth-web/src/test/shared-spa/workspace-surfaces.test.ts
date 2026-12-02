@@ -13,6 +13,7 @@ import {
   frameCapabilities,
   frameChangeDrawerKind,
   frameHasStoreScene,
+  isAndroidFrame,
   isEsp32Frame,
   frameMenuActionDisabledReason,
   frameMenuActionIsAllowed,
@@ -429,6 +430,20 @@ describe("the esp32 cloud device profile", () => {
     expect(frameMenuActionDisabledReason("cloud", "updateFirmware", piFrame)).toBeNull();
     expect(frameMenuActionIsAllowed("backend", "updateFirmware")).toBe(false);
     expect(frameMenuActionIsAllowed("frameAdmin", "updateFirmware")).toBe(false);
+  });
+
+  it("offers no update to an Android frame: a new FrameOS is a new APK", () => {
+    // docs/android-frame.md: the runtime travels inside the app; the device
+    // answers notify_update_available `unsupported_verb`. Its platform is the
+    // frame.json mode (rpios), so the display device is what tells it apart,
+    // in the hello on the cloud and at the top level on a backend.
+    const cloudAndroid = { hardware: { platform: "rpios", device: "android.frame" } };
+    const backendAndroid = { device: "android.frame", mode: "rpios" };
+    expect(isAndroidFrame(cloudAndroid)).toBe(true);
+    expect(isAndroidFrame(backendAndroid)).toBe(true);
+    expect(isAndroidFrame(piFrame)).toBe(false);
+    expect(frameMenuActionIsAllowed("cloud", "updateFirmware", cloudAndroid)).toBe(false);
+    expect(frameMenuActionIsAllowed("cloud", "updateFirmware", piFrame)).toBe(true);
   });
 
   it("offers the display-power actions only to displays whose driver has one", () => {

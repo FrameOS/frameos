@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="net.frameos.frameview"
-    android:versionCode="1" android:versionName="0.1">
+    package="net.frameos.frame">
     <uses-permission android:name="android.permission.INTERNET"/>
     <!-- The panel shows the SSID and the app writes the rootfs's resolv.conf
          from the device's own DNS servers (no root: the runtime is its child

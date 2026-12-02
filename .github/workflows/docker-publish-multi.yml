@@ -842,6 +842,50 @@ jobs:
             release-assets/*-pico-2w.uf2
           if-no-files-found: error
 
+  # The Android frame (docs/android-frame.md): one APK per ABI, the runtime
+  # inside it, built on the runner itself (ci-build.sh, no image). Signed
+  # here with a throwaway key; github-release signs it again with the
+  # project's (an APK signed with another key cannot be installed over it).
+  build-android-frame:
+    name: Build Android frame APK (${{ matrix.abi }})
+    needs: [update-versions]
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        abi: [armeabi-v7a, arm64-v8a]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.update-versions.outputs.release_sha }}
+
+      - name: Set up the Android frame's toolchain
+        uses: ./.github/actions/android-frame-toolchain
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build the APK
+        env:
+          DOCKER_VERSION: ${{ needs.update-versions.outputs.docker_version }}
+          ABI: ${{ matrix.abi }}
+        run: |
+          set -euo pipefail
+          FRAMEOS_VERSION="$DOCKER_VERSION" ANDROID_BUILD_DIR="$RUNNER_TEMP/android-build" \
+            android-frame/ci-build.sh "$ABI"
+          mkdir -p release-assets
+          cp "android-frame/out/frameos-frame-$ABI.apk" \
+            "release-assets/frameos-$DOCKER_VERSION-android-$ABI.apk"
+          ls -lh release-assets
+
+      - name: Upload the APK
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          # github-release downloads artifacts by the frameos-<version>-*
+          # name pattern, so this name must keep that prefix.
+          name: frameos-${{ needs.update-versions.outputs.docker_version }}-android-${{ matrix.abi }}
+          path: release-assets/*.apk
+          if-no-files-found: error
+
   # The runtime image, one native build per platform:
   # amd64 on an epyc-8 slot, arm64 on GitHub's free Ampere runners, where the
   # cross legs already build. Never under QEMU: the image compiles QuickJS,
@@ -1062,7 +1106,7 @@ jobs:
 
   github-release:
     name: Create GitHub Release
-    needs: [update-versions, push-multiarch, build-prebuilt-cross, build-buildroot-release-image, build-esp32-generic-firmware, build-esp32-layout-firmware, sign-wasm-runtime, build-pico-firmware, update-addon-repo, release-notes]
+    needs: [update-versions, push-multiarch, build-prebuilt-cross, build-buildroot-release-image, build-esp32-generic-firmware, build-esp32-layout-firmware, sign-wasm-runtime, build-pico-firmware, build-android-frame, update-addon-repo, release-notes]
     runs-on: ubuntu-24.04
     permissions:
       actions: write # dispatches the Discord notification
@@ -1107,6 +1151,50 @@ jobs:
       # automatically (app/tasks/buildroot_image.py verifies the .minisig on
       # download and on every cache hit), so they are no longer "flashed by
       # hand from a machine that already trusts what it downloaded".
+      # The Android frame's APKs, signed again with the project's key: the
+      # build jobs never see it. Android installs an update only over an APK
+      # signed with the same key, so a release without the key ships no APK
+      # rather than one no later release could update. The key's certificate
+      # is pinned in android-frame/release-cert.sha256 once it exists, so a
+      # replaced secret fails here and not on every frame.
+      - name: Sign the Android frame's APKs
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          apks=(release-assets/frameos-*-android-*.apk)
+          [ ${#apks[@]} -gt 0 ] || { echo "::error::no Android frame APKs to sign"; exit 1; }
+          if [ -z "${ANDROID_KEYSTORE_BASE64:-}" ]; then
+            echo "::warning::ANDROID_KEYSTORE_BASE64 is not set: this release ships no Android frame APK"
+            rm -f "${apks[@]}"
+            exit 0
+          fi
+          bt=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          keystore=$(mktemp)
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$keystore"
+          status=0
+          for apk in "${apks[@]}"; do
+            "$bt/apksigner" sign --ks "$keystore" --ks-pass env:ANDROID_KEYSTORE_PASS \
+              --key-pass env:ANDROID_KEYSTORE_PASS --ks-key-alias "${ANDROID_KEY_ALIAS:-frameos-frame}" \
+              "$apk" || { status=$?; break; }
+          done
+          shred -u "$keystore"
+          [ "$status" -eq 0 ] || exit "$status"
+          rm -f release-assets/*.apk.idsig
+          pinned=android-frame/release-cert.sha256
+          for apk in "${apks[@]}"; do
+            cert=$("$bt/apksigner" verify --print-certs "$apk" \
+              | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+            [ -n "$cert" ] || { echo "::error::$apk does not verify"; exit 1; }
+            if [ -f "$pinned" ] && [ "$cert" != "$(tr -d '[:space:]' < "$pinned")" ]; then
+              echo "::error::$apk is signed by $cert, not the certificate in $pinned"
+              exit 1
+            fi
+          done
+
       - name: Sign release archives and firmware
         env:
           FRAMEOS_FIRMWARE_SIGNING_KEY: ${{ secrets.FRAMEOS_FIRMWARE_SIGNING_KEY }}
@@ -1118,7 +1206,7 @@ jobs:
           fi
           shopt -s nullglob
           archives=()
-          for asset in release-assets/frameos-*.tar.gz release-assets/frameos-*.bin release-assets/frameos-*.img.gz release-assets/frameos-*.uf2; do
+          for asset in release-assets/frameos-*.tar.gz release-assets/frameos-*.bin release-assets/frameos-*.img.gz release-assets/frameos-*.uf2 release-assets/frameos-*.apk; do
             [ -f "$asset.minisig" ] || archives+=("$asset")
           done
           if [ ${#archives[@]} -eq 0 ]; then
@@ -1147,7 +1235,7 @@ jobs:
           # the cloud refuse an asset whose signature names another version
           # or target (docs/security-todo.md, closed 2026-09-19), so an asset
           # renamed after signing has to fail HERE, not on every frame.
-          for asset in release-assets/frameos-*.tar.gz release-assets/frameos-*.bin release-assets/frameos-*.img.gz release-assets/frameos-*.uf2; do
+          for asset in release-assets/frameos-*.tar.gz release-assets/frameos-*.bin release-assets/frameos-*.img.gz release-assets/frameos-*.uf2 release-assets/frameos-*.apk; do
             [ -f "$asset.minisig" ] || { echo "::error::$asset is unsigned"; exit 1; }
             python3 tools/sign_firmware.py verify \
               --public release-assets/firmware-signing.pub "$asset"

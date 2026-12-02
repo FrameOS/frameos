@@ -49,7 +49,13 @@ let networkApps = toHashSet([
   # the data samples that answer without a key the same way: Yahoo Finance's
   # quotes (still only on a weekend), Wikipedia's On this day, NASA's
   # DEMO_KEY (rate limited, so one render can get a 429 and the next not)
-  "stocks", "onThisDay", "nasaApod"
+  "stocks", "onThisDay", "nasaApod",
+  # Open-Meteo answers with no key too: the weather samples' own apps and the
+  # places they look up (Weather year, then World clock, slipped past the
+  # self-determinism bracket on CI, PR #1206, 2026-12-02); the Map sample's
+  # tiles (maps.frameos.net) and The news, painted's BBC feed the same way
+  "openMeteo", "weatherYear", "worldTimes", "placeLookup", "weatherPainter",
+  "map", "newsPainter"
 ])
 let hostOnlyApps = toHashSet(["chromiumScreenshot", "rstpSnapshot"])
 # Samples on the network whose app has a generic keyword, so networkApps
