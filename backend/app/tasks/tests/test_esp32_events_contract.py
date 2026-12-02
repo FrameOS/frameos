@@ -18,6 +18,7 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[4]
 MAIN_DIR = REPO_ROOT / "embedded" / "esp32" / "main"
 HEADER = MAIN_DIR / "fos_events_gen.h"
+TABLE = MAIN_DIR / "fos_events_gen.c"
 TEST_SOURCE = MAIN_DIR / "tests" / "test_fos_events.c"
 ESP32_DIR = REPO_ROOT / "embedded" / "esp32"
 DISPATCH_SOURCE = MAIN_DIR / "fos_events.c"
@@ -33,9 +34,10 @@ def test_generated_tables_are_current():
 
 
 def test_header_is_pure():
-    source = HEADER.read_text()
-    assert "esp_" not in source, "fos_events_gen.h must not pull in IDF headers or calls"
-    assert "freertos" not in source
+    for path in (HEADER, TABLE):
+        source = path.read_text()
+        assert "esp_" not in source, f"{path.name} must not pull in IDF headers or calls"
+        assert "freertos" not in source
 
 
 def test_the_firmware_paths_read_the_contract():
@@ -56,7 +58,7 @@ def test_every_producer_goes_through_the_one_dispatcher():
 def test_fos_events_answers_the_origin_fixtures(tmp_path: Path):
     binary = tmp_path / "test_fos_events"
     compile_result = subprocess.run(
-        ["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-O2", "-I", str(MAIN_DIR), str(TEST_SOURCE), "-o", str(binary)],
+        ["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-O2", "-I", str(MAIN_DIR), str(TABLE), str(TEST_SOURCE), "-o", str(binary)],
         capture_output=True,
         text=True,
     )
@@ -79,7 +81,7 @@ def test_fos_events_dispatch_routes_events(tmp_path: Path):
             "-I", str(MAIN_DIR / "tests" / "host_shim"),
             "-I", str(ESP32_DIR / "components" / "frameos_nim" / "include"),
             "-I", str(ESP32_DIR / "components" / "frameos_display" / "include"),
-            str(DISPATCH_SOURCE), str(MAIN_DIR / "fos_json_guard.c"), str(DISPATCH_TEST_SOURCE), "-o", str(binary),
+            str(DISPATCH_SOURCE), str(TABLE), str(MAIN_DIR / "fos_json_guard.c"), str(DISPATCH_TEST_SOURCE), "-o", str(binary),
         ],
         capture_output=True,
         text=True,
