@@ -1,6 +1,7 @@
 #include "fos_client.h"
 #include "fos_cpu.h"
 #include "fos_heap_walk.h"
+#include "fos_json_guard.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -1058,35 +1059,6 @@ bool fos_client_render_in_flight(void)
     return s_render_in_flight;
 }
 
-static void json_escape_value(const char *src, char *out, size_t out_len)
-{
-    if (!out || out_len == 0) return;
-    out[0] = '\0';
-    if (!src) return;
-
-    size_t used = 0;
-    for (const unsigned char *p = (const unsigned char *)src; *p && used + 1 < out_len; p++) {
-        unsigned char c = *p;
-        if (c == '"' || c == '\\') {
-            if (used + 2 >= out_len) break;
-            out[used++] = '\\';
-            out[used++] = (char)c;
-        } else if (c == '\n' || c == '\r' || c == '\t') {
-            if (used + 2 >= out_len) break;
-            out[used++] = '\\';
-            out[used++] = c == '\n' ? 'n' : (c == '\r' ? 'r' : 't');
-        } else if (c < 0x20) {
-            if (used + 6 >= out_len) break;
-            int written = snprintf(out + used, out_len - used, "\\u%04x", (unsigned)c);
-            if (written != 6) break;
-            used += 6;
-        } else {
-            out[used++] = (char)c;
-        }
-    }
-    out[used] = '\0';
-}
-
 static void current_scene_details(char *scene_id, size_t scene_id_len,
                                   char *scene_name, size_t scene_name_len)
 {
@@ -1115,16 +1087,16 @@ static void log_render_event(const char *event, const char *scene_id,
     char refresh_esc[64];
     char reason_esc[96];
     char err_name_esc[64];
-    json_escape_value(event, event_esc, sizeof(event_esc));
-    json_escape_value(scene_id, scene_id_esc, sizeof(scene_id_esc));
-    json_escape_value(scene_name, scene_name_esc, sizeof(scene_name_esc));
-    json_escape_value(status, status_esc, sizeof(status_esc));
-    json_escape_value(stage, stage_esc, sizeof(stage_esc));
-    json_escape_value(mode, mode_esc, sizeof(mode_esc));
-    json_escape_value(refresh, refresh_esc, sizeof(refresh_esc));
-    json_escape_value(reason, reason_esc, sizeof(reason_esc));
-    json_escape_value(esp_err == ESP_OK ? "OK" : esp_err_to_name(esp_err),
-                      err_name_esc, sizeof(err_name_esc));
+    fos_json_escape(event, event_esc, sizeof(event_esc));
+    fos_json_escape(scene_id, scene_id_esc, sizeof(scene_id_esc));
+    fos_json_escape(scene_name, scene_name_esc, sizeof(scene_name_esc));
+    fos_json_escape(status, status_esc, sizeof(status_esc));
+    fos_json_escape(stage, stage_esc, sizeof(stage_esc));
+    fos_json_escape(mode, mode_esc, sizeof(mode_esc));
+    fos_json_escape(refresh, refresh_esc, sizeof(refresh_esc));
+    fos_json_escape(reason, reason_esc, sizeof(reason_esc));
+    fos_json_escape(esp_err == ESP_OK ? "OK" : esp_err_to_name(esp_err),
+                    err_name_esc, sizeof(err_name_esc));
 
     char log_line[1536];
     snprintf(log_line, sizeof(log_line),
@@ -2659,13 +2631,13 @@ static void push_status_info(void)
     char panel[2 * FOS_STR_LEN];
     char cloud_url[2 * FOS_URL_LEN];
     char backend_url[2 * FOS_URL_LEN];
-    json_escape_value(config->hostname, name, sizeof(name));
-    json_escape_value(config->panel, panel, sizeof(panel));
+    fos_json_escape(config->hostname, name, sizeof(name));
+    fos_json_escape(config->panel, panel, sizeof(panel));
     /* The hotspot's facts are not here: while it is up the portal's own
      * screen shows (show_portal_screen). */
     bool portal = fos_wifi_state() == FOS_WIFI_PORTAL;
-    json_escape_value(config->cloud_url, cloud_url, sizeof(cloud_url));
-    json_escape_value(config->backend_url, backend_url, sizeof(backend_url));
+    fos_json_escape(config->cloud_url, cloud_url, sizeof(cloud_url));
+    fos_json_escape(config->backend_url, backend_url, sizeof(backend_url));
     const esp_app_desc_t *app = esp_app_get_description();
 
     /* Worst case of every %s below plus the fixed JSON: gcc's
@@ -3993,7 +3965,7 @@ static void render_failure_recover(const char *scene_name)
     /* Escaped and bounded: a scene name is user-controlled and goes into a
      * JSON log line that the cloud parses. */
     char scene_esc[128];
-    json_escape_value(scene_name ? scene_name : "", scene_esc, sizeof(scene_esc));
+    fos_json_escape(scene_name ? scene_name : "", scene_esc, sizeof(scene_esc));
     char line[320];
     snprintf(line, sizeof(line),
              "{\"event\":\"render:recover\",\"source\":\"esp32\","
@@ -4425,7 +4397,7 @@ static void client_task(void *arg)
         bool button_wake = fos_buttons_woke_by_button(&wake_pin, wake_label, sizeof(wake_label));
         force_render = button_wake;
         if (button_wake || fos_touch_woke_chip()) note_input_awake();
-        json_escape_value(wake_label, label_esc, sizeof(label_esc));
+        fos_json_escape(wake_label, label_esc, sizeof(label_esc));
         char line[192];
         if (button_wake) {
             /* `mask`: every pad the wake reported low. One bit, and the pin

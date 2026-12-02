@@ -68,6 +68,7 @@ idf_component_register(
         "fos_tls.c"
         "fos_tls_dates.c"
         "fos_events.c"
+        "fos_events_gen.c"
         "fos_schedule.c"
         "fos_settings.c"
         "fos_tz.c"

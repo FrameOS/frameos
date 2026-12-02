@@ -7,6 +7,7 @@ corpus: docs/event-fixtures.json). Outputs (all committed):
   frameos/src/frameos/events_gen.nim                    every Nim host (Linux, ESP32, wasm)
   frameos/src/frameos/keyboard_gen.nim                  the keyboard tables, packed (frameos/keyboard_tables.nim reads them)
   embedded/esp32/main/fos_events_gen.h                  the ESP32's C paths
+  embedded/esp32/main/fos_events_gen.c                  ... and their one table
   frontend/src/utils/eventsContract.gen.ts              the shared SPA (editor, Monaco typings)
   frontend/schema/events.json                           the editor catalog (also read by the legacy
                                                         compiled-scene codegen and the AI context)
@@ -36,6 +37,7 @@ OUTPUTS = {
     "nim": REPO / "frameos" / "src" / "frameos" / "events_gen.nim",
     "nim_keyboard": REPO / "frameos" / "src" / "frameos" / "keyboard_gen.nim",
     "c": REPO / "embedded" / "esp32" / "main" / "fos_events_gen.h",
+    "c_table": REPO / "embedded" / "esp32" / "main" / "fos_events_gen.c",
     "ts_frontend": REPO / "frontend" / "src" / "utils" / "eventsContract.gen.ts",
     "catalog": REPO / "frontend" / "schema" / "events.json",
     "ts_wasm": REPO / "frameos" / "wasm" / "src" / "events.gen.ts",
@@ -690,11 +692,12 @@ def gen_c(doc):
     out = [
         f"/* {BANNER}",
         " *",
-        " * Header-only and IDF-free: names, classes and the origin allow-lists — what",
+        " * IDF-free: names, classes and the origin allow-lists — what",
         " * is left of an event's policy (log, render-after, coalescing) is the Nim",
         " * dispatcher's — for the one C path that looks at an event before the Nim runtime",
         " * does (fos_events.c, which every producer calls) and the cloud verb that",
-        " * vets a name first (fos_cloud.c). Host-tested by main/tests/test_fos_events.c. */",
+        " * vets a name first (fos_cloud.c). The table itself is fos_events_gen.c, one",
+        " * copy in the image. Host-tested by main/tests/test_fos_events.c. */",
         "#pragma once",
         "",
         "#include <stdbool.h>",
@@ -772,36 +775,17 @@ def gen_c(doc):
     def mask(spec):
         return " | ".join(f"FOS_ORIGIN_{upper_snake(o)}" for o in spec["origins"])
 
-    out.append("static const fos_event_spec_t FOS_EVENT_SPECS[] = {")
-    for event in doc["events"]:
-        out.append(
-            f"    {{FOS_EVENT_{upper_snake(event['name'])}, FOS_EVENT_CLASS_{upper_snake(event['class'])},\n"
-            f"     {mask(event)}, {1 if event.get('schedule', {}).get('endsRuntime') else 0}, "
-            f"{1 if event['coalesce'] == 'latest' else 0}}},"
-        )
-    out.append("};")
     out.append(f"#define FOS_EVENT_SPEC_COUNT {len(doc['events'])}")
-    out.append("")
+    out.append("extern const fos_event_spec_t FOS_EVENT_SPECS[FOS_EVENT_SPEC_COUNT];")
+    out.append("extern const fos_event_spec_t FOS_CUSTOM_EVENT_SPEC;")
     custom = doc["customEvents"]
-    out.append("static const fos_event_spec_t FOS_CUSTOM_EVENT_SPEC = {")
-    out.append(f"    NULL, FOS_EVENT_CLASS_CUSTOM,\n     {mask(custom)}, 0, {1 if custom['coalesce'] == 'latest' else 0}}};")
     declarable = " | ".join(f"FOS_ORIGIN_{upper_snake(o)}" for o in custom.get("declarableOrigins", [])) or "0"
     out.append("/* Origins a scene opts into per custom event; the Nim dispatcher knows the scene's answer. */")
     out.append(f"#define FOS_CUSTOM_EVENT_DECLARABLE_ORIGINS ({declarable})")
     out += [
         "",
         "/* The contract row of `name`; the custom-event row for any other name. Never NULL. */",
-        "static inline const fos_event_spec_t *fos_event_spec(const char *name)",
-        "{",
-        "    if (name != NULL) {",
-        "        for (size_t i = 0; i < FOS_EVENT_SPEC_COUNT; i++) {",
-        "            if (strcmp(FOS_EVENT_SPECS[i].name, name) == 0) {",
-        "                return &FOS_EVENT_SPECS[i];",
-        "            }",
-        "        }",
-        "    }",
-        "    return &FOS_CUSTOM_EVENT_SPEC;",
-        "}",
+        "const fos_event_spec_t *fos_event_spec(const char *name);",
         "",
         "/* What the firmware's C edges ask (fos_events.c). For a custom event an origin",
         " * a scene can opt into passes here: whether the scene showing declared it is",
@@ -1140,10 +1124,52 @@ def gen_py(doc):
     return "\n".join(out) + "\n"
 
 
+def gen_c_table(doc):
+    def mask(spec):
+        return " | ".join(f"FOS_ORIGIN_{upper_snake(o)}" for o in spec["origins"])
+
+    out = [
+        f"/* {BANNER}",
+        " *",
+        " * The contract's rows for the firmware's C (fos_events_gen.h): one copy in the",
+        " * image, whoever includes the header. */",
+        '#include "fos_events_gen.h"',
+        "",
+        "const fos_event_spec_t FOS_EVENT_SPECS[FOS_EVENT_SPEC_COUNT] = {",
+    ]
+    for event in doc["events"]:
+        out.append(
+            f"    {{FOS_EVENT_{upper_snake(event['name'])}, FOS_EVENT_CLASS_{upper_snake(event['class'])},\n"
+            f"     {mask(event)}, {1 if event.get('schedule', {}).get('endsRuntime') else 0}, "
+            f"{1 if event['coalesce'] == 'latest' else 0}}},"
+        )
+    out.append("};")
+    out.append("")
+    custom = doc["customEvents"]
+    out.append("const fos_event_spec_t FOS_CUSTOM_EVENT_SPEC = {")
+    out.append(f"    NULL, FOS_EVENT_CLASS_CUSTOM,\n     {mask(custom)}, 0, {1 if custom['coalesce'] == 'latest' else 0}}};")
+    out += [
+        "",
+        "const fos_event_spec_t *fos_event_spec(const char *name)",
+        "{",
+        "    if (name != NULL) {",
+        "        for (size_t i = 0; i < FOS_EVENT_SPEC_COUNT; i++) {",
+        "            if (strcmp(FOS_EVENT_SPECS[i].name, name) == 0) {",
+        "                return &FOS_EVENT_SPECS[i];",
+        "            }",
+        "        }",
+        "    }",
+        "    return &FOS_CUSTOM_EVENT_SPEC;",
+        "}",
+    ]
+    return "\n".join(out) + "\n"
+
+
 GENERATORS = {
     "nim": gen_nim,
     "nim_keyboard": gen_nim_keyboard,
     "c": gen_c,
+    "c_table": gen_c_table,
     "ts_frontend": gen_ts_frontend,
     "catalog": gen_catalog,
     "ts_wasm": gen_ts_wasm,
