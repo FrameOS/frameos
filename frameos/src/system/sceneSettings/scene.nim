@@ -1972,7 +1972,8 @@ proc settingsOwnRun(self: FrameScene, context: ExecutionContext) {.nimcall.} =
       self.acting()
     if changed or acted >= 0:
       self.touch()
-      if not self.slow or context.event in ["tap", "pointerUp", "keyDown", "textInput"]:
+      # A list let go glides on its timer (ui/glide.nim), a step a picture.
+      if not self.slow or context.event in ["tap", "pointerUp", "keyDown", "textInput", "uiTimer"]:
         sendEvent(evRender, newJObject(), eoScene)
 
 proc runSettings(self: FrameScene, context: ExecutionContext) =

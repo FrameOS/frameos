@@ -101,6 +101,7 @@ type
     flash*: int          ## a key just typed (its byte), drawn lit for a moment after the press; 0 none
     flashDrawn*: bool    ## ... and a layout has drawn it so
     pressedDrawn*: bool  ## a layout has drawn `pressed` (a quick tap's press lingers until one has)
+    glideDrawn*: bool    ## a layout has drawn the scroll as it is (a box let go glides on once one has)
     reveal*: bool        ## scroll the focused field into view at the next layout
     slow*: bool          ## a change costs a refresh (panel_shape.panelIsFast): no press shows
     paper*: bool         ## the panel draws in inks: the keyboard's and a select's look
@@ -2941,6 +2942,7 @@ proc layoutUi*(root: SvgNode, width, height: int, input: var UiInput,
     textsSeen.setLen(0)
   if input.pressed.len > 0:
     input.pressedDrawn = true
+  input.glideDrawn = true
   focusSeen = false
   endsFound = false
   # The frame's keyboard, when it is this UI's (layoutUiDocked): laid out in

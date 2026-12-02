@@ -1273,7 +1273,25 @@ A box with `overflow-y-auto` (or `-scroll`, `overflow-x-auto`,
   layout it is routed like the pointer: over a scene in a window it scrolls
   that scene's box in its own coordinates, a window behind's too, without
   bringing it forward. On e-paper the box shows where it got to when the finger
-  lifts.
+  lifts, as below.
+- **A box let go** goes on a little and eases to a stop (`ui/glide.nim`,
+  `letGo` and `coasted` in `ui/events.nim`). Lifted while it moved, the
+  finger's speed over its last moves (the glass's own stamps, `atMs`, where
+  the driver gives them) carries it as far as the finger would have gone in
+  300 ms, never more than the box shows; a finger that stopped before it
+  lifted throws nothing, and a finger on the box again stops it where it
+  shows. On a fast panel the box followed the finger, and the rest is timed
+  (350 ms, eased out, a picture each tick). On a slow one nothing moved under
+  the finger, so the whole way, from where the box showed to where it comes
+  to rest, is one to three pictures, each shorter than the last (56%, 89%,
+  100% of a long way; under 48 px it is one jump), each drawn before the next
+  is made: e-paper's partial updates show a motion stop instead of a jump.
+  It runs on the UI's timer (`uiTimer`, the dispatcher's tick, which every
+  host has), so no host does anything for it, and every UI that scrolls gets
+  it: an app's boxes, the scene switcher's list, the settings. A control
+  plane that draws each picture in a fresh process keeps the box where it
+  comes to rest (`lastingUiInput`). A frame's buttons turning a page and the
+  wheel jump, as before.
 - **It needs a height**: a box that scrolls is as tall as its own classes
   or its container make it (`h-*`, `max-h-*`, `flex-1` in a column with a
   height), and lays its children out at their own heights however tall,
@@ -1288,7 +1306,7 @@ A box with `overflow-y-auto` (or `-scroll`, `overflow-x-auto`,
   that scrolls sideways) scrolls the box around it that does, as in a browser.
   So does the wheel.
 - **`onScroll`** hears every scroll a finger or the wheel makes (on a slow
-  panel, once the finger lifts): `e.scrollTop` and `e.scrollLeft` (also on
+  panel, once the finger lifts), and each picture of a box let go: `e.scrollTop` and `e.scrollLeft` (also on
   `e.target`, as React's), in the UI's pixels. A scroll the layout makes
   itself (a caret brought into sight) is heard with the next event (a key,
   a tap): the layout runs inside a render, where no handler can. Like any
