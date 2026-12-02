@@ -272,6 +272,31 @@ suite "ui layout":
     check r[2].geom == (16, 80, 168, 16)
     check r[3].geom == (176, 8, 16, 16)
 
+  test "an absolute child moves with the box that scrolls it":
+    # The store's thumbnails: an `<img class="absolute left-0 top-0">` over the
+    # tile it belongs to, inside a grid that scrolls. Placed against the
+    # padding box alone it stayed where it was before the scroll and the
+    # picture landed a scroll away from its own tile.
+    let scrolled = SvgNode(tag: "div")
+    scrolled.attrs.add(("class", "relative h-[100px] overflow-y-auto"))
+    scrolled.attrs.add(("scroll-top", "40"))
+    for i in 0 ..< 3:
+      scrolled.children.add el("div", "h-[60px] bg-red-500")
+    scrolled.children.add el("div", "absolute left-0 top-[10px] w-4 h-4 bg-black")
+    proc walk(n: SvgNode, found: var seq[SvgNode]) =
+      if n.filled or n.attr("fill").len > 0: found.add n
+      for c in n.children: walk(c, found)
+    var nodes: seq[SvgNode]
+    walk(layoutUi(scrolled, 200, 100), nodes)
+    # The black box is the tile's picture: over the content, moved by the scroll.
+    var black = -1
+    for i, nd in nodes:
+      if nd.tag == "rect" and nd.filled and nd.fill.r == 0 and nd.fill.g == 0 and nd.fill.b == 0:
+        black = i
+    check black >= 0
+    check nodes[black].attr("x") == "0"
+    check nodes[black].attr("y") == "-30"
+
   test "a negative inset places an absolute child, as a browser does":
     # A badge over a corner (`-top-1 -right-1`), a box hanging off the left
     # edge (`left-[-40px]`), and one stretched between two negative insets.

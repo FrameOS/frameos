@@ -1,7 +1,8 @@
-## A scene's snapshot written off the runner thread: the PNG every switch saves
-## (`.frameos/scene_images/`, what the workspace, the cloud and the status
-## screen show of the scene) and the scene switcher's small copy beside it
-## (scene_switcher_linux.nim, `.frameos/scene_thumbs/`).
+## A scene's snapshot encoded off the runner thread: the PNG every switch saves
+## (what the workspace, the cloud, the scene switcher and the status screen
+## show of the scene). An Android frame keeps it in memory
+## (`scene_image_store.nim`), never on its eMMC; every other host writes it to
+## the card, where a snapshot an older runtime left is still read.
 ##
 ## The PNG encode is most of a second for a UI on a Pi Zero and three for a
 ## photo; on the runner it held every tap, switch and render that came in the
@@ -71,14 +72,20 @@ proc writeAtomically(path, body: string) =
   moveFile(temp, path)
 
 proc writeSceneSnapshot*(assetsPath, sceneId: string, image: Image): int =
-  ## Writes `image` as `sceneId`'s snapshot and its switcher copy; the PNG's
-  ## size. The writer thread's work, and a test's.
+  ## Keeps `image` as `sceneId`'s snapshot; the PNG's size. An Android frame
+  ## keeps it in memory (`saveSceneImagePng`; scene_image_store.nim), no file
+  ## and no switcher copy on the eMMC. Elsewhere the card holds the PNG, and
+  ## the switcher's small copy beside it. The writer thread's work, and a
+  ## test's.
   let png = encodePng(image)
-  writeAtomically(sceneImagePath(assetsPath, sceneId), png)
-  try:
-    writeAtomically(sceneThumbPath(assetsPath, sceneId), encodeImage(thumbnailSource(image), QoiFormat))
-  except CatchableError:
-    discard # the switcher decodes the snapshot instead
+  when defined(android):
+    discard saveSceneImagePng(assetsPath, sceneId, png)
+  else:
+    writeAtomically(sceneImagePath(assetsPath, sceneId), png)
+    try:
+      writeAtomically(sceneThumbPath(assetsPath, sceneId), encodeImage(thumbnailSource(image), QoiFormat))
+    except CatchableError:
+      discard # the switcher decodes the snapshot instead
   png.len
 
 var sysGettid {.importc: "SYS_gettid", header: "<sys/syscall.h>".}: clong
@@ -167,7 +174,7 @@ proc queueSceneSnapshot*(assetsPath, sceneId: string): bool =
   true
 
 proc waitSceneSnapshots*() =
-  ## Until every queued snapshot is on disk (tests, a clean shutdown).
+  ## Until every queued snapshot is kept (tests, a clean shutdown).
   withLock jobsLock:
     while jobs.len > 0 or writing.len > 0:
       wait(jobsCond, jobsLock)

@@ -344,8 +344,9 @@ proc linuxFrameSettingsRead*(): JsonNode {.nimcall, gcsafe, raises: [].} =
       if config == nil or not framePageOffered(config):
         return nil
       var f: WifiFacts
-      withLock factsLock:
-        f = facts
+      when not defined(android):
+        withLock factsLock:
+          f = facts
       result = %*{"rotate": config.rotate, "renderScale": config.renderScale,
         "version": installedFrameOSVersion(), "actions": ["restart"]}
       let bright = backlightPercent()
@@ -354,24 +355,27 @@ proc linuxFrameSettingsRead*(): JsonNode {.nimcall, gcsafe, raises: [].} =
       let manager = managedBy(config)
       if manager.len > 0:
         result["managedBy"] = %manager
-      if f.note.len > 0:
-        result["note"] = %f.note
-      if not f.known or f.device.len > 0:
-        let state =
-          if f.joining: "connecting"
-          elif f.hotspot: "hotspot"
-          elif f.connected: "connected"
-          elif f.ssid.len == 0: "unset"
-          else: "off"
-        var wifi = %*{"state": state, "ssid": f.ssid, "scanning": f.scanning,
-          # The runtime never holds the password (NetworkManager or the
-          # supplicant does): an empty one is an open network.
-          "password": false, "networks": f.networks}
-        if f.hotspot:
-          wifi["hotspot"] = %f.hotspotSsid
-        if f.connected and f.ip.len > 0:
-          wifi["ip"] = %f.ip
-        result["wifi"] = wifi
+      # Android owns the radio (the app joins networks and shows their state),
+      # so the page keeps rotation and scale and offers no Wi-Fi block.
+      when not defined(android):
+        if f.note.len > 0:
+          result["note"] = %f.note
+        if not f.known or f.device.len > 0:
+          let state =
+            if f.joining: "connecting"
+            elif f.hotspot: "hotspot"
+            elif f.connected: "connected"
+            elif f.ssid.len == 0: "unset"
+            else: "off"
+          var wifi = %*{"state": state, "ssid": f.ssid, "scanning": f.scanning,
+            # The runtime never holds the password (NetworkManager or the
+            # supplicant does): an empty one is an open network.
+            "password": false, "networks": f.networks}
+          if f.hotspot:
+            wifi["hotspot"] = %f.hotspotSsid
+          if f.connected and f.ip.len > 0:
+            wifi["ip"] = %f.ip
+          result["wifi"] = wifi
       # What the frame is (about_linux.nim), and where the plane that
       # manages it is.
       var about = linuxAboutFacts(f.device)
@@ -400,6 +404,11 @@ proc endPendingLinks() =
 proc linuxFrameSettingsAction*(action: string) {.nimcall, gcsafe, raises: [].} =
   {.cast(gcsafe).}:
     try:
+      when defined(android):
+        # Nothing here has a job: Wi-Fi is the app's (the page offers no Wi-Fi
+        # block), and the update buttons are drawn only with an update state,
+        # which this host does not report.
+        return
       case action
       of "open":
         var fresh = false
@@ -492,21 +501,23 @@ proc linuxFrameSettingsApply*(changes: JsonNode) {.nimcall, gcsafe, raises: [].}
       if not bright.isNil and bright.kind == JInt and setBacklightPercent(bright.getInt()) and
           not changes{"live"}.getBool():
         writeFile(brightnessPath, $bright.getInt())
-      if not changes{"wifiSsid"}.isNil or not changes{"wifiPassword"}.isNil:
-        # A password alone is for the saved network.
-        var
-          ssid = changes{"wifiSsid"}.getStr()
-          same = false
-        let password = changes{"wifiPassword"}.getStr()
-        withLock factsLock:
-          if ssid.len == 0:
-            ssid = facts.ssid
-          same = ssid.len == 0 or facts.connected and facts.ssid == ssid and password.len == 0
+      # Android owns the radio (the app joins networks and shows their state).
+      when not defined(android):
+        if not changes{"wifiSsid"}.isNil or not changes{"wifiPassword"}.isNil:
+          # A password alone is for the saved network.
+          var
+            ssid = changes{"wifiSsid"}.getStr()
+            same = false
+          let password = changes{"wifiPassword"}.getStr()
+          withLock factsLock:
+            if ssid.len == 0:
+              ssid = facts.ssid
+            same = ssid.len == 0 or facts.connected and facts.ssid == ssid and password.len == 0
+            if not same:
+              facts.joining = true
+              facts.note = ""
           if not same:
-            facts.joining = true
-            facts.note = ""
-        if not same:
-          queue(Job(kind: jkJoin, ssid: ssid, password: password))
+            queue(Job(kind: jkJoin, ssid: ssid, password: password))
       # The rotation and the scale that differ from the frame's, through the
       # persist a cloud push takes.
       let config = runnerConfig()

@@ -41,6 +41,16 @@ DRIVERS = {
         can_render=True,
         can_turn_on_off=True
     ),
+    # The Android frame's panel (docs/android-frame.md): frames into a shared
+    # file, touches from the app over an abstract socket. No evdev: the app is
+    # the input device.
+    "androidFrame": Driver(
+        name="androidFrame",
+        import_path="androidFrame/androidFrame",
+        setup_import_path="androidFrame/androidFrame",
+        can_render=True,
+        can_turn_on_off=True,
+    ),
     "waveshare": Driver(
         name="waveshare",
         import_path="waveshare/waveshare",

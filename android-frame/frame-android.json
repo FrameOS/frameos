@@ -1,0 +1,20 @@
+{
+  "name": "Android Frame",
+  "mode": "rpios",
+  "device": "android.frame",
+  "width": 1280,
+  "height": 800,
+  "frameAccess": "private",
+  "frameHost": "127.0.0.1",
+  "framePort": 8787,
+  "metricsInterval": 0,
+  "serverSendLogs": false,
+  "frameSettingsOnScreen": false,
+  "scalingMode": "contain",
+  "timeZoneUpdates": {
+    "enabled": false
+  },
+  "debug": true,
+  "scenes": [],
+  "rotate": 0
+}

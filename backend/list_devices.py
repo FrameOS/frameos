@@ -16,6 +16,7 @@ def build_groups():
         {"value": 'web_only', "label": 'Web only'},
         {"value": 'framebuffer', "label": 'HDMI / Framebuffer'},
         {"value": 'http.upload', "label": 'HTTP upload'},
+        {"value": 'android.frame', "label": 'Android frame (app)'},
     ]
 
     # Pimoroni

@@ -378,8 +378,13 @@ proc init*(frameOS: FrameOS) =
   syncDriverContext(frameOS, driverCtx)
 
 proc render*(image: Image, rotation = 0) =
-  # Statically linked drivers are handed the frame turned here.
-  let image = if ((rotation mod 360) + 360) mod 360 == 0: image else: image.rotateDegrees(rotation)
+  # A driver that said it turns frames itself (its panel canvas hint) is handed
+  # the frame as the scene drew it, with the turn it still owes; anything else
+  # gets it turned here, which is what a static driver always did before.
+  let rotation = ((rotation mod 360) + 360) mod 360
+  let onPanel = rotation != 0 and panelCanvas().rotates
+  setRenderRotation(if onPanel: rotation else: 0)
+  let image = if rotation == 0 or onPanel: image else: image.rotateDegrees(rotation)
   {(newline + '  ').join(render_drivers or ["discard"])}
   # Statically linked drivers share this module's hint copy; shared
   # libraries answered through their exported symbol above.

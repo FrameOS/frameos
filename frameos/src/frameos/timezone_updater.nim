@@ -50,7 +50,9 @@ proc boundedGunzip*(compressed: string, maxBytes: int): string =
   if declaredSize > maxBytes:
     raise newException(IOError, &"timezone data declares {declaredSize} bytes, more than the {maxBytes} byte limit")
   if findExe("gzip").len > 0:
-    let res = runProcessPiped("gzip", @["-dc"], input = compressed,
+    # Separate flags: Android 7's /system/bin/gzip takes "-d -c" but reads
+    # "-dc" as a file name and exits 1 (the tzdata then never loaded).
+    let res = runProcessPiped("gzip", @["-d", "-c"], input = compressed,
                               timeoutMs = GunzipTimeoutMs, maxOutputBytes = maxBytes)
     if res.outputExceeded:
       raise newException(IOError, &"timezone data inflated past the {maxBytes} byte limit")

@@ -52,6 +52,7 @@ import frameos/scene_rhythm
 import frameos/ui/events
 import frameos/render_scale
 import frameos/panel_shape
+import frameos/panel_gravity
 import frameos/scene_store_hooks
 import frameos/scene_code_hooks
 import frameos/frame_settings_hooks
@@ -206,7 +207,9 @@ var accelerometerReader*: proc (x, y, z: var float): bool {.nimcall, gcsafe.}
   ## Which way gravity pulls, in g along the picture's axes as it shows now
   ## (x to its right, y to its bottom, z out of the glass), where the frame
   ## has an accelerometer (docs/accelerometer.md): the ESP32's `fos_imu_gravity`
-  ## (embedded_runtime.nim), a test's stub. nil, or false, where there is none.
+  ## (embedded_runtime.nim), a test's stub. nil, or false, where there is none;
+  ## a panel driver that reads one outside the runtime (the Android app,
+  ## panel_gravity.nim) is the fallback.
 var boardRotation* = -1
   ## The board's rotation where the runtime draws for one that turns the
   ## picture itself (the wasm runtime's `set_frame`), else -1: what
@@ -660,7 +663,9 @@ when defined(testing):
 
 proc readAccelerometer*(x, y, z: var float): bool =
   let reader = accelerometerReader
-  not reader.isNil and reader(x, y, z)
+  if not reader.isNil:
+    return reader(x, y, z)
+  panelGravity(x, y, z)
 
 proc jsAccelerometer(ctx: ptr JSContext): JSValue {.nimcall.} =
   ## `frameos.accelerometer()` (docs/accelerometer.md): "x y z" in g, or "" (null

@@ -73,7 +73,8 @@ proc storedSceneImagePayload(sceneId: string, thumb = false): tuple[status: Http
   headers["Cache-Control"] = "no-cache"
   let assetsPath = configuredAssetsPath()
   let path = sceneImagePath(assetsPath, sceneId)
-  if not fileExists(path):
+  let png = sceneImagePng(assetsPath, sceneId)
+  if png.len == 0:
     headers["Content-Type"] = "application/json"
     return (Http404, headers, $(%*{"detail": "Scene image not found"}))
 
@@ -91,7 +92,7 @@ proc storedSceneImagePayload(sceneId: string, thumb = false): tuple[status: Http
 
   headers["Content-Type"] = contentTypeForFilePath(path)
   headers["Content-Disposition"] = "inline; filename=\"" & sceneImageFilename(sceneId) & "\""
-  (Http200, headers, readFile(path))
+  (Http200, headers, png)
 
 proc renderStatusScreenPng(): string =
   ## The status screen as it would render right now, on this frame's panel
@@ -116,7 +117,7 @@ proc statusScreenImagePayload(thumb: bool): tuple[status: HttpCode, headers: mum
   ## redraw saved in its place so the next request (and the runner's stale
   ## check) find it. An actual picture of the screen, never a placeholder.
   let assetsPath = configuredAssetsPath()
-  let age = storedFileAgeSeconds(sceneImagePath(assetsPath, StatusScreenSceneId))
+  let age = sceneImageAgeSeconds(assetsPath, StatusScreenSceneId)
   if age < 0 or age >= StatusScreenSnapshotMaxAgeSeconds:
     discard saveSceneImagePng(assetsPath, StatusScreenSceneId, renderStatusScreenPng())
   storedSceneImagePayload(StatusScreenSceneId, thumb)
@@ -184,10 +185,10 @@ proc copySceneImagePayload(sceneId: string, body: JsonNode): tuple[status: HttpC
   let assetsPath = configuredAssetsPath()
   let sourceSceneId = body{"source_scene_id"}.getStr("")
   if sourceSceneId.len > 0:
-    let sourcePath = sceneImagePath(assetsPath, sourceSceneId)
-    if not fileExists(sourcePath):
+    let sourcePng = sceneImagePng(assetsPath, sourceSceneId)
+    if sourcePng.len == 0:
       return (Http404, %*{"detail": "Source scene has no image"})
-    return (Http201, saveStoredSceneImagePayload(sceneId, readFile(sourcePath)))
+    return (Http201, saveStoredSceneImagePayload(sceneId, sourcePng))
   if body{"template_id"}.getStr("").len > 0:
     # Saved templates live in the backend's database; the frame keeps none.
     return (Http404, %*{"detail": "Template image not found"})

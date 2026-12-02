@@ -14,8 +14,26 @@
 ## which the release toolchain opens on its own and keeps out of the
 ## program's symbols. Without it an address gets no TLS at all, never an
 ## unchecked one.
-import std/[dynlib, net]
+##
+## A client's context is `clientTlsContext`: it is the one place
+## `FRAMEOS_CA_FILE` (an Android frame's one PEM bundle, since OpenSSL there
+## cannot read the system anchors) is honoured, so a new TLS client goes
+## through it rather than `newContext()` of its own.
+import std/[dynlib, net, os]
 import std/openssl
+
+proc clientTlsContext*(): SslContext =
+  ## A TLS client's context. An Android frame's system anchors are unusable
+  ## (Android names them by MD5's subject hash, OpenSSL 3 looks them up by
+  ## SHA1): the app hands one PEM bundle in `FRAMEOS_CA_FILE` and everything
+  ## that opens TLS trusts it. Elsewhere, or with no such file, this is
+  ## std/net's own `newContext()`; a misspelt path falls back rather than
+  ## replace the platform's anchors with nothing.
+  let caFile = getEnv("FRAMEOS_CA_FILE")
+  if caFile.len > 0 and fileExists(caFile):
+    result = newContext(caFile = caFile)
+  else:
+    result = newContext()
 
 when not defined(nimDisableCertificateValidation) and not defined(windows):
   type CheckIpAsc = proc (cert: PX509, address: cstring, flags: cuint): cint {.cdecl, gcsafe, raises: [].}

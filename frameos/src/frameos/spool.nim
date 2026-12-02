@@ -20,6 +20,7 @@
 
 import std/[os, streams, strutils]
 import frameos/utils/system
+import frameos/utils/temp_dir
 
 const
   DefaultWindowBytes* = 8 * 1024
@@ -279,7 +280,7 @@ proc spoolFallbackDir(): string =
   when defined(frameosEmbedded):
     "/state/spool"
   else:
-    getTempDir() / "frameos-spool"
+    frameosTempDir() / "frameos-spool"
 
 proc spoolScratchDir*(preferred = ""): string =
   ## Where a file-backed spool lives. `preferred` is the caller's storage of

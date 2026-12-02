@@ -24,7 +24,7 @@ const
   DefaultFetchMaxSeconds* = 35.0
   DefaultFetchMaxRedirects* = 5
 
-import std/[monotimes, strutils, times]
+import std/[monotimes, os, strutils, times]
 import frameos/js_runtime/run_budget
 import frameos/spool
 import frameos/utils/redacted_url
@@ -1239,7 +1239,7 @@ else:
       socket.connect(address, port, timeout = ioTimeoutMs(timeoutMs, deadline))
       socket.setSocketSendRecvTimeouts(ioTimeoutMs(timeoutMs, deadline))
       if isSsl:
-        sslContext = newContext()
+        sslContext = clientTlsContext()
         # An IP literal's certificate must name the address too (std/net
         # checks names only).
         sslContext.wrapTlsClient(socket, parsed.hostname)

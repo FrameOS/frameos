@@ -175,7 +175,10 @@ proc addAdminApiRoutes*(router: var Router) =
       jsonResponse(request, Http401, %*{"detail": "Unauthorized"})
       return
     {.gcsafe.}:
-      let checkLatest = request.queryParams.getOrDefault("check", "") in ["1", "true", "yes"]
+      var checkLatest = request.queryParams.getOrDefault("check", "") in ["1", "true", "yes"]
+      when defined(android):
+        # The APK carries this runtime; there is no release tarball to fetch.
+        checkLatest = false
       jsonResponse(request, Http200, frameOSUpgradeStatusPayload(checkLatest))
   )
 
@@ -184,6 +187,11 @@ proc addAdminApiRoutes*(router: var Router) =
       jsonResponse(request, Http401, %*{"detail": "Unauthorized"})
       return
     {.gcsafe.}:
+      when defined(android):
+        # An Android frame is updated by its app (which carries the runtime);
+        # the Linux upgrade path would replace a binary the APK owns.
+        jsonResponse(request, Http409, %*{"detail": "This frame updates with its app"})
+        return
       var payload: JsonNode
       try:
         payload = parseJson(if request.body.strip().len == 0: "{}" else: request.body)

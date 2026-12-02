@@ -8,6 +8,7 @@ import frameos/channels
 from frameos/events import isSceneSettings, SceneSettingsId
 import frameos/cloud/scene_guard
 import frameos/hal/files as halFiles
+import frameos/scene_image_store
 import frameos/types
 import frameos/scene_rhythm
 import frameos/interpreter
@@ -463,8 +464,26 @@ proc sceneImageRelativePath*(assetsPath, path: string): string =
   else:
     fullPath[(root.len + 1) .. ^1]
 
+proc sceneImagePng*(assetsPath, sceneId: string): string =
+  ## A scene's last snapshot: the memory copy the runner wrote, else one an
+  ## older runtime left on the card.
+  let path = sceneImagePath(assetsPath, sceneId)
+  result = sceneImageMemoryPng(path)
+  if result.len == 0 and storedFileExists(path):
+    result = readFile(path)
+
+proc sceneImageAgeSeconds*(assetsPath, sceneId: string): float =
+  ## Seconds since the snapshot was written, -1 when the scene has none.
+  let path = sceneImagePath(assetsPath, sceneId)
+  let savedAt = sceneImageMemorySavedAt(path)
+  if savedAt >= 0:
+    epochTime() - savedAt
+  else:
+    storedFileAgeSeconds(path)
+
 proc sceneImageExists*(assetsPath: string, sceneId: SceneId): bool =
-  storedFileExists(sceneImagePath(assetsPath, sceneId.string))
+  let path = sceneImagePath(assetsPath, sceneId.string)
+  sceneImageMemoryPng(path).len > 0 or storedFileExists(path)
 
 # How old a per-scene snapshot may get before the next render rewrites it.
 #
@@ -479,7 +498,7 @@ const SCENE_IMAGE_MAX_AGE_SECONDS* = 60.0
 
 proc sceneImageIsStale*(assetsPath: string, sceneId: SceneId): bool =
   ## True when the snapshot is missing or older than SCENE_IMAGE_MAX_AGE_SECONDS.
-  let age = storedFileAgeSeconds(sceneImagePath(assetsPath, sceneId.string))
+  let age = sceneImageAgeSeconds(assetsPath, sceneId.string)
   age < 0 or age >= SCENE_IMAGE_MAX_AGE_SECONDS
 
 proc sceneStatePath(sceneId: SceneId): string =
@@ -488,6 +507,7 @@ proc sceneStatePath(sceneId: SceneId): string =
 proc removePersistedState*(sceneId: SceneId) =
   if lastPersistedStates.hasKey(sceneId.string):
     lastPersistedStates.delete(sceneId.string)
+  dropSceneImageMemory(sceneImageFilename(sceneId.string))
   let statePath = sceneStatePath(sceneId)
   try:
     if storedFileExists(statePath):
@@ -601,9 +621,16 @@ proc getLastImagePng*(): string =
   return encodePng(width, height, 4, copy[0].addr, copy.len * 4)
 
 proc saveSceneImagePng*(assetsPath: string, sceneId: string, png: string): SceneImageSaveResult =
+  ## On an Android frame the PNG is kept in memory and served from there: a
+  ## snapshot is a preview, and the card wears out (an eMMC: ~22 MB a day at
+  ## one PNG a minute). Gone at a restart; the next render writes it again.
+  ## Every other host keeps the file, as before.
   let path = sceneImagePath(assetsPath, sceneId)
-  ensureParentDir(path)
-  writeTextFile(path, png)
+  when defined(android):
+    putSceneImageMemory(path, png)
+  else:
+    ensureParentDir(path)
+    writeTextFile(path, png)
   SceneImageSaveResult(
     sceneId: sceneId,
     path: path,

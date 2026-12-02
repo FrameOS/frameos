@@ -69,21 +69,24 @@ createThread(thread, serveTls, server)
 let caFile = getTempDir() / ("frameos-tls-client-test-" & $getCurrentProcessId() & ".pem")
 writeFile(caFile, ownAddressCert & otherAddressCert)
 
+proc connectTo(port: int): Socket =
+  result = newSocket()
+  var connected = false
+  for attempt in 0 ..< 50:
+    try:
+      result.connect("127.0.0.1", Port(port))
+      connected = true
+      break
+    except OSError:
+      sleep(20)
+  doAssert connected
+
 proc handshake(port: int, checked: bool) =
   ## Both certificates are trusted (each is its own CA): only the address
   ## can tell them apart.
   let ctx = newContext(verifyMode = CVerifyPeer, caFile = caFile)
-  var socket = newSocket()
+  let socket = connectTo(port)
   try:
-    var connected = false
-    for attempt in 0 ..< 50:
-      try:
-        socket.connect("127.0.0.1", Port(port))
-        connected = true
-        break
-      except OSError:
-        sleep(20)
-    doAssert connected
     if checked: ctx.wrapTlsClient(socket, "127.0.0.1")
     else: ctx.wrapConnectedSocket(socket, handshakeAsClient, "127.0.0.1")
   finally:
@@ -100,6 +103,36 @@ suite "a TLS client to an address":
     handshake(otherPort, checked = false)
     expect SslError:
       handshake(otherPort, checked = true)
+
+suite "the client's TLS context":
+  test "the bundle FRAMEOS_CA_FILE names is what it trusts":
+    putEnv("FRAMEOS_CA_FILE", caFile)
+    try:
+      let ctx = clientTlsContext()
+      let socket = connectTo(ownPort)
+      try:
+        ctx.wrapTlsClient(socket, "127.0.0.1")
+      finally:
+        socket.close()
+        ctx.destroyContext()
+    finally:
+      delEnv("FRAMEOS_CA_FILE")
+
+  test "a bundle that is not there falls back to the platform's anchors":
+    # A misspelt path in an app's environment must not make newContext raise:
+    # the frame keeps the anchors it had.
+    putEnv("FRAMEOS_CA_FILE", getTempDir() / ("frameos-no-ca-" & $getCurrentProcessId() & ".pem"))
+    try:
+      let ctx = clientTlsContext()
+      let socket = connectTo(otherPort)
+      try:
+        expect SslError:
+          ctx.wrapTlsClient(socket, "127.0.0.1")
+      finally:
+        socket.close()
+        ctx.destroyContext()
+    finally:
+      delEnv("FRAMEOS_CA_FILE")
 
 removeFile(caFile)
 # Down before the process exits: a serving thread still holding its TLS

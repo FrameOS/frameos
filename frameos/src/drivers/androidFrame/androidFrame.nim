@@ -1,0 +1,444 @@
+## The Android frame's panel: the picture into a shared file, a finger back
+## over an abstract Unix socket.
+##
+## A frame whose glass is an Android app has no `/dev/fb0` and no evdev. This
+## driver is its panel: the runtime draws into an RGB565 canvas it keeps
+## (`reportPanelCanvas`), every render copies that canvas into one of two slots
+## of shared memory, and a thread reads touches from the app and hands them to
+## the host as `DriverInputEvent`s (`frameos/channels.sendInputEvent`).
+##
+## The memory is an ashmem region the app allocates and maps (`ShmFdEnv`: its
+## fd, inherited). With no such fd the region is a memory-mapped file
+## (`$FRAMEOS_ANDROID_DIR/frame.bin`) instead — a stand on a host, where the two
+## processes have no other way to name the same pages.
+##
+## The panel never changes size: the app is locked to the display's natural
+## orientation and turns the picture on its own canvas (`rotates = true`), so
+## the driver is handed the scene as it was drawn and the app draws it turned
+## by the `rotate` in the header. A rotation only swaps width and height, so a
+## slot still fits and the region never grows.
+##
+## What either side maps:
+##
+##     u32 magic 'ARMF', width, height, stride, slotSeq, frames, rotate,
+##     panelWidth << 16 | panelHeight
+##     then two RGB565 slots of width * height * 2 bytes
+##
+## `slotSeq` is `seq << 1 | slot`, published once the slot holds a whole frame,
+## with the geometry that describes it — so a reader that sees the new word
+## reads a whole picture.
+##
+## The app owns the socket (an abstract one, so there is no file and no SELinux
+## file label to allow): this driver dials it and reconnects when the app
+## restarts. Input is a line protocol, pixels in the panel's own coordinates:
+## `d x y` (down), `m x y` (move), `u x y` (up), `c` (cancel), and `g x y z`
+## (gravity in thousandths of g along the picture's axes, the app's
+## accelerometer, setPanelGravity; panel_motion.nim makes the tilt, flick,
+## shake and orientation gestures from it). The app's window is the panel (it
+## never resizes), so a finger is already a panel pixel.
+##
+## Why a swapped driver (docs/android-frame.md): the release binary loads
+## `drivers/frameBuffer.so` and looks up generic symbols (`frameos_driver_*`),
+## so this module is built as that library and the runtime is not rebuilt for
+## it.
+
+import std/[os, posix, strutils, json, atomics, monotimes]
+import pixie
+import frameos/driver_context
+import frameos/device_setup
+import frameos/driver_abi
+import frameos/driver_render_hint
+import frameos/panel_gravity
+import frameos/panel_motion
+import frameos/channels as hostChannels
+
+const
+  DirEnv* = "FRAMEOS_ANDROID_DIR"
+    ## Where `frame.bin` lives; the app maps the same file. Unused when the
+    ## app hands over an ashmem region (`ShmFdEnv`): then there is no file.
+  SocketEnv* = "FRAMEOS_ANDROID_SOCK"
+    ## The abstract socket name the app binds for touch. Default: `SocketName`.
+  SocketName* = "frameos-input"
+  ShmSocketEnv* = "FRAMEOS_ANDROID_SHM_SOCK"
+    ## Where the app hands over the frame's region: its fd, in SCM_RIGHTS. A
+    ## process Android spawns cannot inherit a fd, and two processes have no
+    ## other way to name the same memory without a path on the flash.
+  ShmSocketName* = "frameos-shm"
+  HeaderWords = 8
+  Magic = 0x464D5241'u32
+    ## "ARMF": a reader that does not know this file refuses it.
+  WireMax = 32767
+    ## docs/events-contract.json `pointer.wireMax`: the driver→host scale.
+  PointerId = 17
+    ## deviceId 1 * PointersPerDevice 16 + 1: this panel's first contact.
+  PanelCanvasRgb565 = 1
+    ## `fos_pixel_format_t` RGB565: an LCD window.
+
+type
+  Driver* = ref object of FrameOSDriver
+    logger*: DriverLogger
+    dir*: string
+    width*: int
+    height*: int
+    slotBytes*: int
+    fd*: cint
+    shmFd*: cint
+    shmBytes*: int
+    map*: pointer
+    hdr*: ptr UncheckedArray[uint32]
+    seq*: uint32
+    panelWidth*: int
+    panelHeight*: int
+
+  InputArgs = object
+    ## Values only, nothing a second runtime could own (frameos/driver_abi).
+    name*: array[64, char]
+    width*: int
+    height*: int
+
+  ## The three C pieces of an SCM_RIGHTS message (no Nim wrapper for them).
+  IoVec {.importc: "struct iovec", header: "<sys/uio.h>", bycopy, completeStruct.} = object
+    iovBase {.importc: "iov_base".}: pointer
+    iovLen {.importc: "iov_len".}: csize_t
+  MsgHdr {.importc: "struct msghdr", header: "<sys/socket.h>", bycopy, completeStruct.} = object
+    msgName {.importc: "msg_name".}: pointer
+    msgNamelen {.importc: "msg_namelen".}: SockLen
+    msgIov {.importc: "msg_iov".}: ptr IoVec
+    msgIovlen {.importc: "msg_iovlen".}: csize_t
+    msgControl {.importc: "msg_control".}: pointer
+    msgControllen {.importc: "msg_controllen".}: csize_t
+    msgFlags {.importc: "msg_flags".}: cint
+  Cmsghdr {.importc: "struct cmsghdr", header: "<sys/socket.h>", bycopy, completeStruct.} = object
+    cmsgLen {.importc: "cmsg_len".}: csize_t
+    cmsgLevel {.importc: "cmsg_level".}: cint
+    cmsgType {.importc: "cmsg_type".}: cint
+
+const
+  CmsgSpaceInt = sizeof(Cmsghdr) + sizeof(cint)
+
+proc cRecvMsg(fd: cint, msg: ptr MsgHdr, flags: cint): int {.
+  importc: "recvmsg", header: "<sys/socket.h>".}
+
+var
+  inputThread: Thread[InputArgs]
+  motionDetector: MotionDetector
+
+proc frameFile(d: Driver): string = d.dir / "frame.bin"
+
+proc logEvent(d: Driver, event: string, extra: JsonNode = nil) =
+  var payload = %*{"event": event}
+  if extra != nil and extra.kind == JObject:
+    for key, value in extra:
+      payload[key] = value
+  if d.logger != nil and d.logger.log != nil:
+    d.logger.log(payload)
+  else:
+    echo payload
+
+# ------------------------------------------------------------------ the frame
+
+proc initHeader(d: Driver, width, height: int) =
+  d.hdr = cast[ptr UncheckedArray[uint32]](d.map)
+  d.hdr[0] = Magic
+  d.hdr[1] = width.uint32 # image width, rewritten per frame
+  d.hdr[2] = height.uint32 # image height
+  d.hdr[3] = width.uint32 # stride, in pixels
+  # hdr[4] (slotSeq) keeps whatever the previous runtime published: a host
+  # already watching reads it as "seen", and a reset to 0 looked like a frame
+  # naming slot 0 before this runtime had drawn anything (a stale picture).
+  d.hdr[5] = 0 # frames published
+  d.hdr[6] = 0 # the frame's rotation, degrees
+  d.hdr[7] = (d.panelWidth.uint32 shl 16) or d.panelHeight.uint32
+  d.seq = (d.hdr[4] shr 1) + 1
+    # Continue the count: the first publish of this runtime is then a number
+    # the host has not seen, and seq 0 is not published twice.
+
+proc openShm(d: Driver, width, height: int, bytes: int): bool =
+  ## The app's ashmem region: it sized and mapped it already, so there is
+  ## nothing to create. A region shorter than the frame would fault on the
+  ## pages past its end, so the size is checked, never assumed.
+  if d.shmBytes > 0 and bytes > d.shmBytes:
+    return false
+  d.map = mmap(nil, bytes, PROT_READ or PROT_WRITE, MAP_SHARED, d.shmFd, 0.Off)
+  if d.map == MAP_FAILED:
+    return false
+  d.initHeader(width, height)
+  true
+
+proc openFrameFile(d: Driver, width, height: int): bool =
+  ## Creates the file and maps it. The size never shrinks: a file that gets
+  ## shorter under an app's live mapping is a SIGBUS in that app (a page past
+  ## the new end cannot be materialised), so the panel can only grow.
+  let bytes = HeaderWords * 4 + d.slotBytes * 2
+  try:
+    createDir(d.dir)
+  except OSError:
+    discard
+  d.fd = posix.open(frameFile(d).cstring, O_RDWR or O_CREAT, Mode(0o666))
+  # 0666 for real: the app maps it READ_ONLY as another uid, and the runtime's
+  # umask (077 under su) would leave a fresh 0666 create at 0600.
+  if d.fd >= 0:
+    discard fchmod(d.fd, Mode(0o666))
+  if d.fd < 0:
+    return false
+  var existing: Stat
+  if fstat(d.fd, existing) != 0:
+    return false
+  if int(existing.st_size) < bytes:
+    if posix.ftruncate(d.fd, bytes.int64.Off) != 0:
+      return false
+  d.map = mmap(nil, bytes, PROT_READ or PROT_WRITE, MAP_SHARED, d.fd, 0.Off)
+  if d.map == MAP_FAILED:
+    return false
+  d.initHeader(width, height)
+  true
+
+proc openFrame(d: Driver, width, height: int): bool =
+  d.width = width
+  d.height = height
+  d.slotBytes = width * height * 2
+  if d.shmFd >= 0:
+    return d.openShm(width, height, HeaderWords * 4 + d.slotBytes * 2)
+  d.openFrameFile(width, height)
+
+proc slotPtr(d: Driver, index: int): ptr UncheckedArray[uint8] =
+  cast[ptr UncheckedArray[uint8]](cast[int](d.map) + HeaderWords * 4 + index * d.slotBytes)
+
+proc pack565(c: ColorRGBX): uint16 {.inline.} =
+  ((c.r shr 3).uint16 shl 11) or ((c.g shr 2).uint16 shl 5) or (c.b shr 3).uint16
+
+proc copyFrame(d: Driver, image: Image) =
+  ## The image is the scene as it was drawn: the driver told the host it turns
+  ## frames itself (`rotates = true`), so a rotation only swapped its width and
+  ## height and the app draws it turned by `hdr[6]`. A slot still fits.
+  let width = image.width
+  let height = image.height
+  if width <= 0 or height <= 0 or width * height * 2 > d.slotBytes:
+    return
+  let dst = d.slotPtr(int(d.seq and 1))
+  if image.format == pfRgb565:
+    for y in 0 ..< height:
+      copyMem(addr dst[y * width * 2], image.data16[image.dataIndex(0, y)].addr,
+              width * 2)
+  else:
+    for y in 0 ..< height:
+      let row = cast[ptr UncheckedArray[uint16]](addr dst[y * width * 2])
+      for x in 0 ..< width:
+        row[x] = pack565(image.data[image.dataIndex(x, y)])
+  # The geometry travels with the pixels, before the release store: a reader
+  # that sees the new slotSeq reads the size that slot holds.
+  d.hdr[1] = width.uint32
+  d.hdr[2] = height.uint32
+  d.hdr[3] = width.uint32
+  d.hdr[6] = renderRotation().uint32
+
+proc publish(d: Driver) =
+  ## The release store: every pixel byte and the geometry that describes them
+  ## are in memory before the word that names the slot.
+  let cell = cast[ptr Atomic[uint32]](addr d.hdr[4])
+  cell[].store((d.seq shl 1) or uint32(d.seq and 1), moRelease)
+  d.seq += 1
+  d.hdr[5] = d.seq
+
+# ----------------------------------------------------------------- the touch
+
+proc wire(value, extent: int): int =
+  if extent <= 1:
+    return 0
+  max(0, min(WireMax, value * WireMax div (extent - 1)))
+
+proc emit(kind: DriverInputKind, x, y, width, height: int) =
+  hostChannels.sendInputEvent(DriverInputEvent(
+    kind: kind.cint,
+    deviceId: 1,
+    pointerId: PointerId,
+    pointerType: dptTouch.ord.cint,
+    code: 0,
+    x: wire(x, width).cint,
+    y: wire(y, height).cint,
+    value: 0,
+    flags: (if kind in {dikPointerDown, dikPointerUp}: difHasPosition.ord.cint else: 0)))
+
+proc handleLine(line: string, width, height: int) =
+  let parts = line.strip().splitWhitespace()
+  if parts.len == 0:
+    return
+  if parts[0] == "g" and parts.len >= 4:
+    # Gravity in thousandths of g along the picture's axes (docs/accelerometer.md):
+    # the app has the accelerometer, the runtime reads it through panel_gravity.
+    let gx = try: parseInt(parts[1]) except CatchableError: 0
+    let gy = try: parseInt(parts[2]) except CatchableError: 0
+    let gz = try: parseInt(parts[3]) except CatchableError: 0
+    # The gestures, from the same reading (docs/accelerometer.md): the app sends
+    # gravity already along the picture's axes, so a tilt, flick, shake and
+    # orientation are made here as fos_motion.c makes them on an ESP32.
+    let nowMs = getMonoTime().ticks div 1_000_000
+    for event in motionDetector.step(gx, gy, gz, nowMs):
+      hostChannels.sendEvent(event.eventName(), event.payload(), eoDriver)
+    # frameos.accelerometer() reads the smoothed gravity, as on an ESP32 (about
+    # 60 ms): the driver's own reading, taken every 20 ms.
+    setPanelGravity(motionDetector.g[0].float / 1000.0,
+      motionDetector.g[1].float / 1000.0, motionDetector.g[2].float / 1000.0)
+    return
+  let x = try: parseInt(parts[1]) except CatchableError: 0
+  let y = try: parseInt(parts[2]) except CatchableError: 0
+  case parts[0]
+  of "d": emit(dikPointerDown, x, y, width, height)
+  of "m": emit(dikPointerAbs, x, y, width, height)
+  of "u": emit(dikPointerUp, x, y, width, height)
+  of "c": emit(dikPointerCancel, 0, 0, width, height)
+  else: discard
+
+proc connectInput(name: cstring): cint =
+  let fd = posix.socket(AF_UNIX, posix.SOCK_STREAM, 0)
+  if int(fd) < 0:
+    return -1
+  var address: Sockaddr_un
+  zeroMem(addr address, sizeof(address))
+  address.sun_family = cast[typeof(address.sun_family)](AF_UNIX)
+  # Abstract namespace: sun_path[0] is NUL and the name follows it. The socket
+  # is the app's (it binds it), so there is no file and no file label.
+  let length = name.len
+  if length == 0 or length + 1 >= address.sun_path.len:
+    discard posix.close(cint(fd))
+    return -1
+  copyMem(addr address.sun_path[1], name, length)
+  proc cConnect(fd: cint, address: pointer, length: SockLen): cint {.
+    importc: "connect", header: "<sys/socket.h>".}
+  if cConnect(cint(fd), addr address, SockLen(2 + 1 + length)) != 0:
+    discard posix.close(cint(fd))
+    return -1
+  cint(fd)
+
+proc requestShm(name: cstring): tuple[fd: cint, bytes: int] =
+  ## Asks the app for its frame region: one text (the size) and the ashmem fd
+  ## attached. Retried, because the app opens its socket while this process is
+  ## already coming up.
+  result = (-1.cint, 0)
+  for _ in 0 ..< 40:
+    let conn = connectInput(name)
+    if conn < 0:
+      sleep(300)
+      continue
+    var ask = "F\n"
+    discard posix.write(conn, cast[pointer](addr ask[0]), ask.len)
+    var text: array[32, char]
+    zeroMem(addr text, sizeof(text))
+    var iov = IoVec(iovBase: addr text[0], iovLen: csize_t(text.len - 1))
+    var control: array[CmsgSpaceInt, byte]
+    var mh: MsgHdr
+    mh.msgIov = addr iov
+    mh.msgIovlen = csize_t(1)
+    mh.msgControl = addr control[0]
+    mh.msgControllen = csize_t(control.len)
+    let got = cRecvMsg(conn, addr mh, 0)
+    discard posix.close(conn)
+    if got <= 0:
+      sleep(300)
+      continue
+    var bytes = 0
+    try:
+      bytes = parseInt($cast[cstring](addr text[0]))
+    except CatchableError:
+      bytes = 0
+    if mh.msgControllen >= CmsgSpaceInt:
+      let c = cast[ptr Cmsghdr](mh.msgControl)
+      if c.cmsgLevel == SOL_SOCKET and c.cmsgType == SCM_RIGHTS:
+        return (cast[ptr cint](cast[int](c) + sizeof(Cmsghdr))[], bytes)
+    sleep(300)
+
+proc inputLoop(args: InputArgs) {.thread.} =
+  ## One client (the app), blocking. A touch costs a read and a channel send,
+  ## not a render, so a scene asleep on a long interval hears it at once.
+  var connFd: cint = -1
+  var line = ""
+  let buffer = alloc(512)
+  let name = cast[cstring](args.name[0].unsafeAddr)
+  while true:
+    if connFd < 0:
+      let fd = connectInput(name)
+      if fd < 0:
+        sleep(300)
+        continue
+      connFd = fd
+      line.setLen(0)
+    let got = posix.read(connFd, buffer, 512)
+    if got <= 0:
+      discard posix.close(connFd)
+      connFd = -1
+      continue
+    let chunk = cast[cstring](buffer)
+    for i in 0 ..< got:
+      if chunk[i] == '\n':
+        # The panel is fixed (the app locks its window): a touch arrives in
+        # the panel's own pixels and the runtime turns it by `rotate`.
+        handleLine(line, args.width, args.height)
+        line.setLen(0)
+      elif chunk[i] != '\r':
+        line.add(chunk[i])
+
+# ---------------------------------------------------------------------- host
+
+proc setup*(frameOS: DriverContext = nil): SetupResult =
+  ## Nothing to install: no pins, no overlay, no console.
+  setupOk()
+
+proc init*(frameOS: DriverContext): Driver =
+  let width = if frameOS.frameConfig != nil and frameOS.frameConfig.width > 0:
+      frameOS.frameConfig.width else: 1280
+  let height = if frameOS.frameConfig != nil and frameOS.frameConfig.height > 0:
+      frameOS.frameConfig.height else: 800
+  result = Driver(
+    name: "androidFrame",
+    dir: getEnv(DirEnv, "/tmp/frameos-android"),
+    logger: frameOS.logger,
+    panelWidth: width,
+    panelHeight: height,
+    shmFd: -1,
+    fd: -1,
+  )
+  motionDetector = initMotionDetector()
+  # The picture's memory first: the app hands over its region, or the driver
+  # falls back to a file on a stand that has no app (the host, the emulator).
+  var shm = getEnv(ShmSocketEnv, ShmSocketName)
+  var shmName: array[64, char]
+  for i in 0 ..< min(shm.len, shmName.len - 1):
+    shmName[i] = shm[i]
+  let given = requestShm(cast[cstring](addr shmName[0]))
+  result.shmFd = given.fd
+  result.shmBytes = given.bytes
+  if not result.openFrame(width, height):
+    result.logEvent("android:frame:error", %*{
+      "path": (if result.shmFd >= 0: "ashmem " & $result.shmFd else: result.frameFile)})
+  # The panel takes RGB565 as it is, and it never changes size: the app is
+  # locked to the display's natural orientation and turns the picture on its
+  # own canvas, so the host hands the scene over unturned and keeps one 565
+  # canvas for every frame.
+  var name = getEnv(SocketEnv, SocketName)
+  var args = InputArgs(width: width, height: height)
+  for i in 0 ..< min(name.len, args.name.len - 1):
+    args.name[i] = name[i]
+  createThread(inputThread, inputLoop, args)
+  result.logEvent("android:frame:ready", %*{"width": width, "height": height,
+    "rotates": true, "shm": result.shmFd >= 0, "file": result.frameFile,
+    "socket": name})
+
+proc render*(self: Driver, image: Image) =
+  if self.map == nil or image.isNil:
+    return
+  # The host polls this on the render thread and folds it in after the call
+  # (frameos/driver_render_hint), so it is said here: a `threadvar` written at
+  # init is not what the render thread reads. The panel is fixed; the app
+  # turns the picture on its own canvas.
+  reportPanelCanvas(self.panelWidth, self.panelHeight, PanelCanvasRgb565, rotates = true)
+  try:
+    self.copyFrame(image)
+    self.publish()
+  except Exception as e:
+    self.logEvent("android:frame:error", %*{"error": e.msg})
+
+proc turnOn*(self: Driver) =
+  discard
+
+proc turnOff*(self: Driver) =
+  discard

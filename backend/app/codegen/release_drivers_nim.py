@@ -19,6 +19,9 @@ from app.drivers.waveshare import get_variant_keys, write_waveshare_driver_nim
 
 BASE_RELEASE_DRIVER_KEYS = (
     "frameBuffer",
+    # The Android frame's panel (docs/android-frame.md): a release binary must
+    # know the driver so a frame set to `android.frame` loads it by that name.
+    "androidFrame",
     "evdev",
     "gpioButton",
     "inky",

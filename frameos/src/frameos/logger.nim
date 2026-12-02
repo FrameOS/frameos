@@ -231,7 +231,7 @@ proc logsRequestBody*(logs: seq[SerializedLog]): string =
 
 proc getSslContext(self: LoggerThread): SslContext =
   if self.sslContext == nil:
-    self.sslContext = newContext()
+    self.sslContext = clientTlsContext()
   self.sslContext
 
 proc postLogsTo(settings: LoggerSettings, sslContext: SslContext, body: string): int =
@@ -274,7 +274,7 @@ proc postLogLinesOnce*(settings: LoggerSettings, logs: seq[SerializedLog]): int 
   ## Returns the HTTP status; the caller decides what a failure means.
   if settings.serverHost.len == 0 or settings.serverPort <= 0 or logs.len == 0:
     return 0
-  let sslContext = if settings.useTls: newContext() else: nil
+  let sslContext = if settings.useTls: clientTlsContext() else: nil
   try:
     postLogsTo(settings, sslContext, compress(logsRequestBody(logs)))
   finally:

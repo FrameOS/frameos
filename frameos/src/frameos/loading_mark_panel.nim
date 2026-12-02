@@ -25,7 +25,7 @@
 import std/[locks, monotimes, os]
 import ./loading_mark
 import ./video/planes
-when defined(linux):
+when defined(linux) and not defined(android):
   import posix
   import linuxfb
   import ./panel_shape
@@ -207,7 +207,7 @@ proc loadingMarkDevice*(device: string): bool =
     device in ["pimoroni.hyperpixel4", "pimoroni.hyperpixel4_touch",
       "pimoroni.hyperpixel4sq", "pimoroni.hyperpixel4sq_touch"]
 
-when defined(linux):
+when defined(linux) and not defined(android):
   proc fbRead(handle: cint, offset: int, dst: pointer, len: int): bool {.nimcall, gcsafe, raises: [].} =
     pread(handle, dst, len, Off(offset)) == len
 
@@ -264,7 +264,7 @@ proc beginLoadingMark*(device: string, rotation: int, flip: string): int =
   when defined(testing):
     if not loadingMarkTestPanel.io.write.isNil:
       return beginLoadingMarkOn(loadingMarkTestPanel)
-  when defined(linux):
+  when defined(linux) and not defined(android):
     let panel = framebufferPanel(rotation, flip, panelIsRound(device))
     if panel.io.write.isNil:
       return 0

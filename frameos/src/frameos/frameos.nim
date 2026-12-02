@@ -352,45 +352,51 @@ proc start*(self: FrameOS) {.async.} =
     netportal.networkCheckTickHook = proc(): float {.gcsafe.} =
       {.gcsafe.}:
         frameOS.bootScreenTick()
-  # Decide (and log) NetworkManager vs wpa_supplicant before anything touches
-  # the radio, and let the supplicant backend rejoin its saved network: a
-  # touch screen's join (up to 15 s on the supplicant) goes behind its scene.
-  if networkPlan.behind:
-    netportal.pinNetworkBackend(self)
-  else:
-    netportal.ensureNetworkBackendReady(self)
-
   var firstSceneId: Option[SceneId] = none(SceneId)
-  # The boot hotspot needs a connectivity probe to decide whether to start,
-  # so it runs the network check even when "wait for network" is switched off.
-  let hotspotBootOnly = networkPlan.hotspot
-  if networkPlan.waits:
-    let connected = checkNetwork(self)
-    netportal.networkCheckProgressHook = nil
-    netportal.networkCheckTickHook = nil
-    if connected:
-      self.renderBootScreen("Network connected. Loading scenes…")
-    elif hotspotBootOnly:
-      self.renderBootScreen("No network. Starting the setup hotspot…")
+  when defined(android):
+    # The app owns the network here: the runtime is its child and already has
+    # its sockets and resolver, there is no backend or hotspot to drive, and
+    # no link the runtime could repair.
+    self.logger.log(%*{"event": "networkCheck", "status": "android"})
+  else:
+    # Decide (and log) NetworkManager vs wpa_supplicant before anything touches
+    # the radio, and let the supplicant backend rejoin its saved network: a
+    # touch screen's join (up to 15 s on the supplicant) goes behind its scene.
+    if networkPlan.behind:
+      netportal.pinNetworkBackend(self)
     else:
-      self.renderBootScreen("No network yet. Loading scenes…")
-    if hotspotBootOnly:
+      netportal.ensureNetworkBackendReady(self)
+
+    # The boot hotspot needs a connectivity probe to decide whether to start,
+    # so it runs the network check even when "wait for network" is switched off.
+    let hotspotBootOnly = networkPlan.hotspot
+    if networkPlan.waits:
+      let connected = checkNetwork(self)
+      netportal.networkCheckProgressHook = nil
+      netportal.networkCheckTickHook = nil
       if connected:
-        netportal.stopAp(self)
+        self.renderBootScreen("Network connected. Loading scenes…")
+      elif hotspotBootOnly:
+        self.renderBootScreen("No network. Starting the setup hotspot…")
       else:
-        netportal.startAp(self, self.frameConfig)
-        if self.network.hotspotStatus == HotspotStatus.enabled:
-          firstSceneId = some("system/wifiHotspot".SceneId)
+        self.renderBootScreen("No network yet. Loading scenes…")
+      if hotspotBootOnly:
+        if connected:
+          netportal.stopAp(self)
         else:
-          self.logger.log(%*{"event": "portal:startAp:startupFailed",
-                             "status": $self.network.hotspotStatus})
-  elif not networkPlan.behind:
-    self.logger.log(%*{"event": "networkCheck", "status": "skipped"})
-  # The supplicant backend's join ends here (behind the scene: on the check's
-  # own thread); from now on the watchdog rejoins a link that drops or stops
-  # passing traffic. NetworkManager needs none.
-  if not networkPlan.behind:
-    netportal.startLinkWatchdog(self)
+          netportal.startAp(self, self.frameConfig)
+          if self.network.hotspotStatus == HotspotStatus.enabled:
+            firstSceneId = some("system/wifiHotspot".SceneId)
+          else:
+            self.logger.log(%*{"event": "portal:startAp:startupFailed",
+                               "status": $self.network.hotspotStatus})
+    elif not networkPlan.behind:
+      self.logger.log(%*{"event": "networkCheck", "status": "skipped"})
+    # The supplicant backend's join ends here (behind the scene: on the check's
+    # own thread); from now on the watchdog rejoins a link that drops or stops
+    # passing traffic. NetworkManager needs none.
+    if not networkPlan.behind:
+      netportal.startLinkWatchdog(self)
 
   let bootCrashCount = registerBootCrash()
   self.logger.log(%*{"event": "boot:guard", "crashesWithoutRender": bootCrashCount})
@@ -418,8 +424,9 @@ proc start*(self: FrameOS) {.async.} =
   self.runner.start(firstSceneId)
   # The runner owns the panel from here; the boot canvas is dead weight.
   bootCanvas = nil
-  if networkPlan.behind:
-    netportal.startNetworkCheckBehind(self, networkPlan.hotspot)
+  when not defined(android):
+    if networkPlan.behind:
+      netportal.startNetworkCheckBehind(self, networkPlan.hotspot)
 
   # Cloud-managed frames (docs/cloud-frames.md): a background thread completes
   # any pending claim-token enrollment from provisioning and, once the frame is

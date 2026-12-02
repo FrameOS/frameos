@@ -119,7 +119,7 @@ proc currentPanel(): MarkPanel =
   when defined(testing):
     if not cursorTestPanel.io.write.isNil:
       return cursorTestPanel
-  when defined(linux):
+  when defined(linux) and not defined(android):
     if cursorPanelDevice(cursorDevice):
       return framebufferPanel(cursorRotation, cursorFlip, false)
 

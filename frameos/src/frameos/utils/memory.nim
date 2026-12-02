@@ -511,7 +511,10 @@ proc setupRenderMemory*() =
   ## after the first large frees, after which multi-MB decode buffers come
   ## from the sbrk arena and stay resident forever; pinning the threshold
   ## keeps them mmap'd (munmap on free) at negligible syscall cost.
-  when defined(linux) and not defined(frameosEmbedded) and not defined(frameosWasm):
+  # Android is glibc-free: bionic (API 25, jemalloc) has neither glibc's tunable
+  # mallopt nor its thread arenas, so there is nothing to pin here.
+  when defined(linux) and not defined(android) and not defined(frameosEmbedded) and
+      not defined(frameosWasm):
     proc mallopt(param: cint, value: cint): cint {.importc, header: "<malloc.h>".}
     const M_TRIM_THRESHOLD = cint(-1)
     const M_MMAP_THRESHOLD = cint(-3)
@@ -529,6 +532,7 @@ proc reclaimRenderMemory*() =
   ## free heap pages to the OS on Linux frame targets.
   GC_fullCollect()
 
-  when defined(linux) and not defined(frameosEmbedded) and not defined(frameosWasm):
+  when defined(linux) and not defined(android) and not defined(frameosEmbedded) and
+      not defined(frameosWasm):
     proc malloc_trim(pad: csize_t): cint {.importc: "malloc_trim", header: "<malloc.h>".}
     discard malloc_trim(0.csize_t)
