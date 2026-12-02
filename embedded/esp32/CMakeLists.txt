@@ -78,6 +78,38 @@ if(CONFIG_IDF_TARGET_ARCH_XTENSA)
     # the whole link.
     idf_build_set_property(COMPILE_OPTIONS "-mno-target-align" APPEND)
     target_link_options(${CMAKE_PROJECT_NAME}.elf PRIVATE "-Wl,--size-opt")
+
+    # The Nim runtime's and QuickJS's ~4,000 calls to ROM and IRAM (memcpy,
+    # the soft-float helpers, free) go through veneer islands that stand
+    # among their objects (components/frameos_nim/fos_veneer_island.h):
+    # tools/veneer_calls.py renames each object's calls to its nearest
+    # island's and writes the islands into the link order above. Before the
+    # link, when the archives are built; again on every link, which renames
+    # nothing twice.
+    idf_build_get_property(fos_veneer_keep FOS_VENEER_KEEP)
+    if(fos_veneer_keep)
+        set(fos_veneer_args "")
+        foreach(keep ${fos_veneer_keep})
+            list(APPEND fos_veneer_args "--keep=${keep}")
+        endforeach()
+        foreach(fos_veneer_component frameos_nim frameos_quickjs)
+            idf_component_get_property(fos_veneer_lib ${fos_veneer_component} COMPONENT_LIB)
+            list(APPEND fos_veneer_args "--rename=$<TARGET_FILE:${fos_veneer_lib}>")
+        endforeach()
+        foreach(fos_veneer_component frameos_nim frameos_quickjs main frameos_display monocypher)
+            idf_component_get_property(fos_veneer_lib ${fos_veneer_component} COMPONENT_LIB)
+            list(APPEND fos_veneer_args "$<TARGET_FILE:${fos_veneer_lib}>")
+        endforeach()
+        idf_component_get_property(fos_veneer_nim frameos_nim COMPONENT_LIB)
+        add_custom_command(TARGET ${CMAKE_PROJECT_NAME}.elf PRE_LINK
+            COMMAND "${fos_python}" "${CMAKE_CURRENT_LIST_DIR}/tools/veneer_calls.py"
+                    --objcopy "${CMAKE_OBJCOPY}" --ar "${CMAKE_AR}"
+                    --order-ld "${FOS_LINK_ORDER_LD}"
+                    --targets "${CMAKE_CURRENT_LIST_DIR}/components/frameos_nim/fos_veneer_island.h"
+                    --island-archive "$<TARGET_FILE:${fos_veneer_nim}>"
+                    ${fos_veneer_args}
+            VERBATIM)
+    endif()
 endif()
 
 # cJSON recurses once per nested array or object and stops at
