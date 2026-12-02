@@ -389,12 +389,26 @@ def _sync_control_code(value: Any) -> dict[str, Any] | None:
 
 
 def _sync_schedule(value: Any) -> dict[str, Any] | None:
+    """The schedule as the frame keeps it, the panel's switches included:
+    `disabled` on the whole schedule and on each entry. The admin-API push
+    sends this, and the runtime's scheduler is what keeps an entry that is
+    off from firing; dropping the whole switch here pushed every entry of a
+    schedule turned off. A switch that is on is left out, so a frame.json
+    written with `"disabled": false` compares equal to one without it."""
     if not isinstance(value, dict):
         return None
     events = value.get("events")
     if not isinstance(events, list) or not events:
         return None
-    return _sync_compact_mapping({"events": events})
+    events = [
+        {key: item for key, item in event.items() if key != "disabled" or _sync_bool(item)}
+        if isinstance(event, dict) else event
+        for event in events
+    ]
+    schedule: dict[str, Any] = {"events": events}
+    if _sync_bool(value.get("disabled")):
+        schedule["disabled"] = True
+    return _sync_compact_mapping(schedule)
 
 
 def _sync_gpio_buttons(value: Any) -> list[dict[str, Any]] | None:

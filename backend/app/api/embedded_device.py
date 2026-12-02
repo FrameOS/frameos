@@ -69,6 +69,7 @@ from app.models.frame import (
     normalize_event_map,
     normalize_frame_admin_auth,
     normalize_https_proxy,
+    schedule_device_payload,
     shipped_frame_settings,
 )
 from app.models.settings import get_settings_dict
@@ -1821,8 +1822,10 @@ def embedded_settings_document(db: Session, frame: Frame) -> tuple[bytes, str]:
         **({} if is_thin_client_frame(frame) else embedded_settings_payload(db, frame)),
         "frame": embedded_frame_settings(frame),
         # The scene schedule ({"events": [...]}) — the device evaluates it
-        # on-device (fos_schedule.c), same event model as the Pi scheduler.
-        "schedule": frame.schedule if isinstance(frame.schedule, dict) else None,
+        # on-device (fos_schedule.c), same event model as the Pi scheduler,
+        # but it reads none of the panel's switches: the entries that are
+        # off, or all of them when the schedule is, are left out here.
+        "schedule": schedule_device_payload(frame.schedule),
     }
     payload = json.dumps(payload_dict, separators=(",", ":"), sort_keys=True).encode("utf-8")
     return payload, embedded_payload_etag(payload)

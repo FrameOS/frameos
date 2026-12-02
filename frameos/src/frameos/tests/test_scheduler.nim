@@ -71,6 +71,28 @@ suite "Scheduler Tests (Various Time Configurations)":
     scheduler.handleSchedule(dateTime(2023, mJan, 2, 12, 0, 0))
     check drainEvents().len == 0
 
+  test "an entry switched off is kept and never fires, nor is it next":
+    # The panel's switch on one entry: the others at the same minute still
+    # run, and the summary's next entry is the next one that will.
+    var config = new(FrameConfig)
+    config.debug = false
+    config.schedule = FrameSchedule(events: @[
+      ScheduledEvent(id: "off", minute: 0, hour: 12, weekday: 0,
+        event: "evtOff", payload: %*{}, disabled: true),
+      ScheduledEvent(id: "on", minute: 0, hour: 12, weekday: 0,
+        event: "evtOn", payload: %*{}),
+      ScheduledEvent(id: "offSoon", minute: 30, hour: 12, weekday: 0,
+        event: "evtOffSoon", payload: %*{}, disabled: true),
+    ])
+    let logger = newLogger(config)
+    var scheduler = Scheduler(frameConfig: config, logger: logger)
+    clearEventChannel()
+    scheduler.handleSchedule(dateTime(2023, mJan, 2, 12, 0, 0))
+    let fired = drainEvents()
+    check fired.len == 1
+    check fired[0][1] == "evtOn"
+    check nextDueDescription(config.schedule, dateTime(2023, mJan, 2, 12, 10, 0)) == "Tue 12:00 evtOn"
+
   test "weekday=1 triggers Monday only; skip Sunday":
     var config = new(FrameConfig)
     config.debug = false

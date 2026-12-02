@@ -14,6 +14,8 @@ import frameos/cloud/enrollment
 import frameos/cloud/link_state
 import frameos/privileged
 import frameos/network_state
+from std/net import destroyContext
+from frameos/utils/tls_client import clientTlsContext
 from frameos/cloud/contract import isIanaZone
 from frameos/setup import setupTimezone
 import drivers/drivers as frameDrivers
@@ -234,6 +236,18 @@ proc isHotspotActive*(frameOS: FrameOS): bool =
   frameOS.network.hotspotStatus == HotspotStatus.enabled
 
 proc setLogger*(l: Logger) = logger = l
+
+proc networkCheckGet(url: string): Response =
+  ## The network check's one request, through the frame's TLS client context
+  ## (`tls_client.clientTlsContext`, an Android frame's CA bundle included)
+  ## rather than std/httpclient's own. The body is read before it returns.
+  let ctx = clientTlsContext()
+  let client = newHttpClient(timeout = 5000, sslContext = ctx)
+  try:
+    result = client.get(url)
+  finally:
+    client.close()
+    ctx.destroyContext()
 
 proc pLog(ev: string, extra: JsonNode = %*{}) =
   {.gcsafe.}:
@@ -1734,9 +1748,8 @@ proc connectToWifi*(frameOS: FrameOS, options: PortalSetupOptions) {.gcsafe.} =
     var connected = false
     syncClock()
     for attempt in 0..<4:
-      let client = newHttpClient(timeout = 5000)
       try:
-        let response = client.get(frameConfig.network.networkCheckUrl)
+        let response = networkCheckGet(frameConfig.network.networkCheckUrl)
         if response.status.startsWith("200"):
           frameOS.network.status = NetworkStatus.connected
           noteNetworkCheck(NetworkStatus.connected)
@@ -1764,8 +1777,6 @@ proc connectToWifi*(frameOS: FrameOS, options: PortalSetupOptions) {.gcsafe.} =
         noteNetworkCheck(NetworkStatus.error, e.msg)
         rememberError("Network check failed: " & e.msg)
         sleep(3000 * (attempt + 1)) # wait before retrying
-      finally:
-        client.close()
 
     if not connected:
       log(%*{"event": "portal:connect:netCheckFailed"})
@@ -1834,9 +1845,8 @@ proc runNetworkCheck*(handle: RuntimeHandle, check: NetworkCheck): bool =
       logNetworkDiagnostics("timeout")
       return false
     probeAfterRepair = false
-    let client = newHttpClient(timeout = 5000)
     try:
-      let response = client.get(url)
+      let response = networkCheckGet(url)
       if response.status.startsWith("200"):
         frameOS.network.status = NetworkStatus.connected
         noteNetworkCheck(NetworkStatus.connected)
@@ -1868,9 +1878,6 @@ proc runNetworkCheck*(handle: RuntimeHandle, check: NetworkCheck): bool =
       if not diagnosticsLogged:
         diagnosticsLogged = true
         logNetworkDiagnostics("first error: " & e.msg)
-
-    finally:
-      client.close()
 
     # If no wifi configured (first boot?), bail and show the AP
     if attempt == 1:

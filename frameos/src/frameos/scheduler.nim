@@ -44,7 +44,11 @@ proc nextDueDescription*(schedule: FrameSchedule, dt: DateTime): string =
   var best = -1
   var bestEvent = ""
   let nowMinutes = dt.hour * 60 + dt.minute
+  if schedule.disabled:
+    return ""
   for ev in schedule.events:
+    if ev.disabled:
+      continue
     for dayOffset in 0 .. 7:
       let candidate = dt + initDuration(days = dayOffset)
       if not weekdayMatches(ev.weekday, candidate):
@@ -65,10 +69,12 @@ proc logScheduleSummary*(self: Scheduler, dt: DateTime) =
   ## answer in the logs before the entry fires.
   let schedule = self.frameConfig.schedule
   let count = if schedule == nil: 0 else: schedule.events.len
+  let off = if schedule == nil: 0 else: schedule.events.countIt(it.disabled)
   var payload = %*{
     "event": "scheduler:loaded",
     "entries": count,
     "disabled": schedule != nil and schedule.disabled,
+    "entriesOff": off,
     "timeZone": self.frameConfig.timeZone,
     "localTime": dt.format("yyyy-MM-dd HH:mm"),
   }
@@ -115,14 +121,14 @@ proc handleSchedule*(self: Scheduler, dt: DateTime) =
   let schedule = self.frameConfig.schedule
   if schedule == nil:
     return
-  # The panel's "Enable schedule": off keeps the entries (they are what the
-  # panel edits) and only stops them firing. The flag lived in frame.json as
-  # a field the runtime did not know, so a frame with the switch off went on
-  # switching scenes every five minutes.
+  # The panel's "Enable schedule", and its switch on each entry: off keeps
+  # the entries (they are what the panel edits) and only stops them firing.
+  # Both flags lived in frame.json as fields the runtime did not know, so a
+  # frame with the switch off went on switching scenes every five minutes.
   if schedule.disabled:
     return
   let matched = schedule.events.filter(proc(ev: ScheduledEvent): bool =
-    ev.minute == dt.minute and ev.hour == dt.hour and weekdayMatches(ev.weekday, dt)
+    not ev.disabled and ev.minute == dt.minute and ev.hour == dt.hour and weekdayMatches(ev.weekday, dt)
   )
 
   if self.frameConfig.debug and len(matched) > 0:
