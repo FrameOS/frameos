@@ -81,7 +81,7 @@ def test_the_build_runs_it_before_the_link():
 
 @pytest.mark.skipif(any(shutil.which(tool) is None for tool in TOOLS), reason="no host C toolchain")
 def test_only_zero_filled_writable_unrelocated_sections_move(tmp_path: Path):
-    archive = build_archive(tmp_path)
+    build_archive(tmp_path)
     tool = load_tool()
     obj = tmp_path / "port.c.obj"
     assert tool.candidates(obj.read_bytes(), 64) == [(".dram1.0", ".bss.stack")]
