@@ -205,6 +205,11 @@ Android 7, armeabi-v7a) running the app as its home screen. Left:
   installing it: `su pm install` where there is root, `PackageInstaller` as a
   device owner, else a prompt) is not built, and so neither plane offers an
   update for an Android frame.
+- **No plane knows it has an accelerometer**: the gestures reach scenes, but
+  the event maps offer them only to a frame that reports `hardware.imu`
+  (`frameHasAccelerometer`), and the Linux runtime reports none. The driver
+  knows once the app's first `a` line arrives; a photo frame often has no
+  sensor, so it is the device's word, not the `android.frame` device name.
 - **No test runs the app**: CI builds the APK (the `android-frame` job), and
   `test_devices.py` and `test_panel_motion.nim` cover the driver's side; the
   app and the JNI shim are tested on the bench frame alone.
