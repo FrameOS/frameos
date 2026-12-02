@@ -80,6 +80,24 @@ if(CONFIG_IDF_TARGET_ARCH_XTENSA)
     target_link_options(${CMAKE_PROJECT_NAME}.elf PRIVATE "-Wl,--size-opt")
 endif()
 
+# FreeRTOS's interrupt stack (3 KB) and the IPC task's semaphore buffers are
+# DRAM_ATTR arrays with no initializer: `.dram0.data`, zeros the image carries
+# and the bootloader copies. tools/zero_data_to_bss.py turns each such section
+# of the archive just built into `.bss.<symbol>`: the same internal RAM, zeroed
+# by the startup code before anything runs, and no bytes in the image.
+idf_build_get_property(fos_zero_python PYTHON)
+set(fos_zero_archives "")
+foreach(fos_zero_component freertos esp_system)
+    idf_component_get_property(fos_zero_lib ${fos_zero_component} COMPONENT_LIB)
+    list(APPEND fos_zero_archives "$<TARGET_FILE:${fos_zero_lib}>")
+endforeach()
+# Before the link, which is when every archive is built and the step can run
+# again: an archive already done has nothing left to move.
+add_custom_command(TARGET ${CMAKE_PROJECT_NAME}.elf PRE_LINK
+    COMMAND "${fos_zero_python}" "${CMAKE_CURRENT_LIST_DIR}/tools/zero_data_to_bss.py"
+            --objcopy "${CMAKE_OBJCOPY}" --ar "${CMAKE_AR}" ${fos_zero_archives}
+    VERBATIM)
+
 # cJSON recurses once per nested array or object and stops at
 # CJSON_NESTING_LIMIT, 1000 as it ships: a few hundred `[` from a control
 # plane, a scene or the device's own HTTP API overflowed the 8 to 10 KB stacks
@@ -97,3 +115,4 @@ foreach(fos_plain_assert newlib frameos_quickjs)
     idf_component_get_property(fos_plain_assert_lib ${fos_plain_assert} COMPONENT_LIB)
     target_compile_definitions(${fos_plain_assert_lib} PRIVATE FOS_ASSERT_PLAIN)
 endforeach()
+
