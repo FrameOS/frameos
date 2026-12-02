@@ -279,7 +279,9 @@ def suite_benchmark(ctx, frame):
     refreshing = False
     try:
         # Journaled either way, so a killed run's scenes are deleted.
-        isolate(con, frame, backend_url if getattr(ctx, 'isolate', True) else None)
+        # A board over the network is never pointed away: its lines are its
+        # backend's (network.py).
+        isolate(con, frame, backend_url if getattr(ctx, 'isolate', True) and not frame.get('network') else None)
         if debug_was == '1':
             # The probe split is not on every firmware's render line: time
             # every board without it, as it ships.

@@ -828,8 +828,12 @@ def probe(target: str) -> dict | None:
 
 
 def open_console(port: str, raw_path: str | None = None):
-    """The console of a bench port: a serial device, or `ssh:<target>`."""
+    """The console of a bench port: a serial device, `ssh:<target>`, or
+    `net:<backend frame id>` (an ESP32 over the network, network.py)."""
     if is_ssh_port(port):
         return LinuxConsole(port[4:], raw_path)
+    if port.startswith('net:'):
+        from .network import NetConsole
+        return NetConsole(int(port[4:]), raw_path)
     from .console import Console
     return Console(port, raw_path)
