@@ -42,6 +42,7 @@ from __future__ import annotations
 
 import argparse
 import fnmatch
+import os
 import re
 import subprocess
 import sys
@@ -216,6 +217,7 @@ def run(args: argparse.Namespace) -> int:
         if not changes:
             continue
         data_of = dict(members[aname])
+        built = archive.stat()
         with tempfile.TemporaryDirectory(prefix="veneer_calls_") as tmp:
             work = Path(tmp)
             for index, (member, renames) in enumerate(changes.items()):
@@ -229,6 +231,12 @@ def run(args: argparse.Namespace) -> int:
                 subprocess.run(
                     [args.ar, "r", str(archive.resolve()), *changed[start : start + 200]], check=True, cwd=work
                 )
+        # The archive keeps the time it was built at. ldgen's sections.ld is
+        # made from these archives before the link and a rename moves no
+        # section, but a newer archive makes it stale to ninja: the next
+        # build, the CI's `idf.py qemu` included, linked the image again
+        # (~50 s, inside the QEMU smoke's 60 s; main's CI, 2026-12-02).
+        os.utime(archive, ns=(built.st_atime_ns, built.st_mtime_ns))
         renamed_objects += len(changes)
     where = ", ".join(f"{n} at ~{at // 1024} KB" for n, at in sorted(islands.items()))
     print(f"veneer_calls: {renamed_calls} calls in {renamed_objects} objects through the islands ({where})")

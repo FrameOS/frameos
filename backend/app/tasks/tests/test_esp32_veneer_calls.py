@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 import re
 import shutil
 import subprocess
@@ -113,6 +114,8 @@ def test_calls_are_renamed_and_addresses_are_not(tmp_path: Path):
     archive = tmp_path / "libframeos_nim.a"
     members = ["caller.c.obj", *(f"fos_veneer_island_{i}.c.obj" for i in tool.ISLANDS)]
     subprocess.run(["ar", "rcs", str(archive), *members], cwd=tmp_path, check=True)
+    built = archive.stat().st_mtime_ns - 10**9
+    os.utime(archive, ns=(built, built))
     order = tmp_path / "link_order.ld"
     order.write_text(".flash.text : {\n" + order_line("libframeos_nim.a", "caller.c.obj") + "}\n")
 
@@ -132,6 +135,9 @@ def test_calls_are_renamed_and_addresses_are_not(tmp_path: Path):
         str(archive),
     ]
     assert tool.main(argv) == 0
+    # Renamed in place, the archive keeps its time: what ninja made from it
+    # before the link (sections.ld) is not stale, and the next build links nothing.
+    assert archive.stat().st_mtime_ns == built
     subprocess.run(["ar", "x", str(archive), "caller.c.obj"], cwd=tmp_path, check=True)
     undefined = subprocess.run(
         ["nm", "-u", str(tmp_path / "caller.c.obj")], check=True, capture_output=True, text=True

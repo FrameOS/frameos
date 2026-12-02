@@ -117,7 +117,11 @@ suite "data/qr app":
     imageConfig.codeType = "Frame Image URL"
     let imageUrlImage = makeApp(imageConfig, frameConfig).get(ExecutionContext(hasImage: false))
 
-    check darkPixelCount(controlImage) != darkPixelCount(imageUrlImage)
+    # The two URLs name the machine's own address, so two different codes can
+    # have as many dark pixels as each other (a CI runner's did): compare the
+    # patterns themselves.
+    check controlImage.width == imageUrlImage.width
+    check controlImage.data != imageUrlImage.data
     check darkPixelCount(controlImage) > 0
     check darkPixelCount(imageUrlImage) > 0
 
