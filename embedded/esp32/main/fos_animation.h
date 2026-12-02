@@ -333,9 +333,11 @@ int64_t fos_glass_lead_note(int64_t previous_us, int64_t sample_us);
  * went, not two (the reTerminal E1004, 2026-12-02). How long the keys must be
  * quiet, from how long the panel's last full refresh took (`refresh_ms`, 0:
  * none yet): a tenth of it, none under FOS_KEY_GATHER_MIN_REFRESH_MS (an LCD,
- * a partial update) and at most FOS_KEY_GATHER_QUIET_MAX_US. */
+ * a partial update) and at most FOS_KEY_GATHER_QUIET_MAX_US: a second, because
+ * the wait comes before the refresh and adds to the time to the first flash.
+ * Presses further apart than that are a refresh each (the owner's call). */
 #define FOS_KEY_GATHER_MIN_REFRESH_MS 2000
-#define FOS_KEY_GATHER_QUIET_MAX_US (3000 * 1000LL)
+#define FOS_KEY_GATHER_QUIET_MAX_US (1000 * 1000LL)
 #define FOS_KEY_GATHER_MAX_US (12 * 1000000LL)
 int64_t fos_key_gather_quiet_us(uint32_t refresh_ms);
 

@@ -1004,7 +1004,7 @@ static void glass_slot_wait(void)
 
 /* Keys on a slow panel (docs/realtime-rendering.md of that name): a render a
  * key asked for on an e-paper that refreshes whole and slowly waits until the
- * keys have been quiet a tenth of its refresh (3 s at most, from the wake a
+ * keys have been quiet a tenth of its refresh (1 s at most, from the wake a
  * key made too), taking each press meanwhile, so right, right is one
  * refresh of where the second right went. A 13.3" Spectra's refresh is half a
  * minute and more: drawn at the first right, the second waited all of it and

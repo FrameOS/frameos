@@ -950,9 +950,11 @@ taking every press meanwhile, and draws once where they went
 `fos_key_gather_goes_on` in `fos_animation.c`, host-tested):
 
 - **How long**: a tenth of the panel's last full refresh
-  (`fos_display_refresh_ms`, kept in RTC memory through a deep sleep), 3 s at
-  most, none under a 2 s refresh. A 13.3" or 7.3" Spectra waits 3 s or about
-  2, a 7.5" black-and-white 0.4 s. An LCD and a partial-refresh panel (the
+  (`fos_display_refresh_ms`, kept in RTC memory through a deep sleep), 1 s at
+  most, none under a 2 s refresh. A 13.3" or 7.3" Spectra waits 1 s, a 7.5"
+  black-and-white 0.4 s. The wait comes before the refresh, so it is time to
+  the first flash: 3 s was tried and was too long. Presses more than a second
+  apart are a refresh each, which is the owner's call (2026-12-02). An LCD and a partial-refresh panel (the
   E1003, the Sticky) never wait: their pictures are quick, and taps there
   have their own pacing (above).
 - **From when**: the newest key edge, when the button task saw it, and while

@@ -1182,7 +1182,7 @@ minute of refresh for a button nothing listens to. A scene's own
 `setCurrentScene` dispatch switches scenes through the same queue the HTTP,
 schedule and cloud paths use (`frameos_nim_set_scene_select_hook`).
 On an e-paper that refreshes whole and slowly the frame that follows waits
-until the keys have been quiet a tenth of the panel's refresh (3 s at most,
+until the keys have been quiet a tenth of the panel's refresh (1 s at most,
 on the E1004's 13.3" Spectra), so a burst of presses is one refresh of where
 they went (docs/realtime-rendering.md "Keys on a slow panel").
 
