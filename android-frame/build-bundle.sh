@@ -117,6 +117,16 @@ for apk in "$B"/check/splits/*.apk; do
     echo "$(basename "$apk") says extractNativeLibs=false: FrameOS would not run from Play" >&2
     exit 1
   fi
+  # Each base APK carries the application element, and the manifest's
+  # explicit true must reach it (a check that only looks for false would
+  # pass on a dump it cannot read).
+  case "$(basename "$apk")" in
+    base-master*.apk)
+      grep -qE 'extractNativeLibs\([^)]*\)=true' <<<"$manifest" || {
+        echo "$(basename "$apk") does not say extractNativeLibs=true" >&2
+        exit 1
+      } ;;
+  esac
 done
 python3 - "$B/check/splits" "${ABIS[@]}" <<'PY'
 import glob, os, sys, zipfile
