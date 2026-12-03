@@ -59,7 +59,11 @@ static bool s_internal = false; /* FOS_ASSETS_INTERNAL_PATH is mounted */
 static char s_mounts[FLASH_MOUNTS_MAX][16];
 static int s_mount_count = 0;
 static int s_fds[FLASH_MAX_FDS];
+static bool s_writing[FLASH_MAX_FDS]; /* opened to write: its close is a change */
 static SemaphoreHandle_t s_lock = NULL;
+/* fos_assets_flash_changes(): read on the render task, moved by any task. An
+ * increment lost to a race still moves it from what a reader last saw. */
+static volatile uint32_t s_changes = 0;
 
 static int64_t partition_free(void)
 {
@@ -139,6 +143,9 @@ static int fv_open(const char *path, int flags, int mode)
     if (local < 0) {
         close(global_fd);
         errno = ENFILE;
+    } else if ((flags & O_ACCMODE) != O_RDONLY) {
+        s_writing[local] = true;
+        s_changes++;
     }
     return local;
 }
@@ -182,8 +189,12 @@ static int fv_close(int fd)
     if (global_fd < 0) return -1;
     xSemaphoreTake(s_lock, portMAX_DELAY);
     s_fds[fd] = -1;
+    bool wrote = s_writing[fd];
+    s_writing[fd] = false;
     xSemaphoreGive(s_lock);
-    return close(global_fd);
+    int result = close(global_fd);
+    if (wrote) s_changes++;
+    return result;
 }
 
 static void dir_stat(struct stat *st)
@@ -215,7 +226,9 @@ static int fv_unlink(const char *path)
     char norm[FLASH_FULL_MAX], full[FLASH_FULL_MAX];
     normalize(path, norm, sizeof(norm));
     if (map_path(norm, full, sizeof(full)) != 0) return -1;
-    return unlink(full);
+    int result = unlink(full);
+    if (result == 0) s_changes++;
+    return result;
 }
 
 /* A folder's marker: `<folder>/.k`. */
@@ -239,6 +252,7 @@ static int fv_mkdir(const char *path, mode_t mode)
     int global_fd = open(marker, O_WRONLY | O_CREAT | O_TRUNC, 0664);
     if (global_fd < 0) return -1;
     close(global_fd);
+    s_changes++;
     return 0;
 }
 
@@ -267,6 +281,7 @@ static int fv_rmdir(const char *path)
         }
     }
     if (marker_path(norm, marker, sizeof(marker)) == 0) unlink(marker);
+    s_changes++;
     return 0;
 }
 
@@ -329,10 +344,17 @@ static int fv_rename(const char *src, const char *dst)
         return -1;
     }
     struct stat st;
-    if (stat(src_full, &st) == 0) return rename(src_full, dst_full);
-    if (dir_exists(src_norm)) return rename_folder(src_norm, dst_norm);
-    errno = ENOENT;
-    return -1;
+    int result = -1;
+    if (stat(src_full, &st) == 0) {
+        result = rename(src_full, dst_full);
+    } else if (dir_exists(src_norm)) {
+        result = rename_folder(src_norm, dst_norm);
+    } else {
+        errno = ENOENT;
+    }
+    /* A folder half renamed is a change too. */
+    s_changes++;
+    return result;
 }
 
 typedef struct {
@@ -451,6 +473,11 @@ esp_err_t fos_assets_flash_mount(const char *assets_path)
     ESP_LOGI(TAG, "%s lives on the state partition (%lld KB free for files, paths up to %d bytes)",
              assets_path, (long long)(fos_assets_flash_free_bytes() / 1024), FLASH_PATH_MAX);
     return ESP_OK;
+}
+
+int64_t fos_assets_flash_changes(void)
+{
+    return s_active ? (int64_t)s_changes : -1;
 }
 
 bool fos_assets_flash_active(void)

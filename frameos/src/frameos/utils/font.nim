@@ -104,10 +104,39 @@ proc fileTypeface*(font: string, assetsPath: string): Typeface =
     refuseFont(font, "could not be read in place", %*{"error": error.msg})
     return nil
 
+when defined(frameosEmbedded):
+  proc fos_vfs_assets_changes(): int64 {.importc, cdecl.}
+
+type FontsLook = object
+  ## When the fonts folder was last asked something, and how it stood.
+  at: MonoTime
+  changes: int64
+  asked: bool
+
+when defined(testing):
+  var fontsChangesForTest*: proc(): int64 {.nimcall, gcsafe, raises: [].}
+    ## Counted changes on a host (the tests): what an ESP32's flash says.
+
+proc fontsChanges(): int64 =
+  ## How many times the frame's assets changed since boot where that is
+  ## counted, -1 elsewhere. On an ESP32 whose assets are on its flash every
+  ## lookup by name walks the partition (~290 ms on the ESP-Mosaico's 24 MB,
+  ## a picture's stall in a scroll), and nothing writes there but through the
+  ## VFS that counts (main/fos_assets_flash.c).
+  when defined(testing):
+    if fontsChangesForTest != nil:
+      return fontsChangesForTest()
+  when defined(frameosEmbedded): fos_vfs_assets_changes() else: -1
+
+proc due(look: FontsLook, changes: int64, now: MonoTime, seconds: int): bool =
+  ## Whether to ask the fonts folder again: where its changes are counted,
+  ## after one; elsewhere every `seconds`.
+  not look.asked or (if changes >= 0: changes != look.changes else: (now - look.at).inSeconds >= seconds)
+
 var
   emojiFace: Typeface
   emojiAssets: string
-  emojiLookedAt: MonoTime
+  emojiLook: FontsLook
 
 proc getEmojiFallbackTypeface(assetsPath: string): Typeface =
   ## The colour emoji face a text falls back to for the runes its own face
@@ -117,15 +146,18 @@ proc getEmojiFallbackTypeface(assetsPath: string): Typeface =
   ## colour glyph cache; docs/esp32-fonts.md "Emoji"), so a Pi no longer holds
   ## the 10.7 MB font parsed whole, and the Text app, JSX and SVG text draw
   ## the same emoji on a Pi, an ESP32 and in the browser preview. Whether the
-  ## folder has it is asked at most every 30 s, not at every text. Read on the
-  ## render thread only.
+  ## folder has it is asked at most every 30 s, not at every text, and on an
+  ## ESP32 whose assets are on its flash only after something there changed.
+  ## Read on the render thread only.
   if assetsPath.len == 0:
     return nil
-  let now = getMonoTime()
-  if emojiAssets != assetsPath or (now - emojiLookedAt).inSeconds >= 30 or
+  let
+    now = getMonoTime()
+    changes = fontsChanges()
+  if emojiAssets != assetsPath or emojiLook.due(changes, now, 30) or
       (emojiFace != nil and emojiFace.isStale):
     emojiAssets = assetsPath
-    emojiLookedAt = now
+    emojiLook = FontsLook(at: now, changes: changes, asked: true)
     emojiFace =
       if fileExists(assetsPath & "/fonts/" & emojiFallbackFont): fileTypeface(emojiFallbackFont, assetsPath)
       else: nil
@@ -240,7 +272,8 @@ const svgFontListingSeconds = 30
   ## it) is kept: a font synced onto the frame is found by its family within
   ## this (by its file at once), and a scene naming forty families does not
   ## list the folder forty times (on an ESP32 a listing of the card's 61 fonts
-  ## is a directory read, not free).
+  ## is a directory read, not free). Where the assets' changes are counted
+  ## (an ESP32's flash: `fontsChanges`), until one instead.
 
 const genericFontFamilies = [
   "sansserif", "serif", "monospace", "cursive", "fantasy", "systemui",
@@ -258,7 +291,7 @@ var svgFontChoices: Table[string, string] = initTable[string, string]()
 var svgFontsParsed = 0
   ## How many fonts SVG text has caused to be parsed, against svgTypefaceBudget.
 var svgFontListing: seq[string]
-var svgFontListedAt: MonoTime
+var svgFontLook: FontsLook
 var svgFontArrived: string
   ## The file name that listed the folder again last (svgFontFileFor): a
   ## name the listing leaves out whatever it is (a junk file) does it once.
@@ -309,18 +342,22 @@ proc svgFontFileFor*(family: string, weight = 400, italic = false): string =
   if key.len == 0 or key in genericFontFamilies:
     return ""
 
-  let now = getMonoTime()
+  let
+    now = getMonoTime()
+    changes = fontsChanges()
   # A file named that the folder has and its listing does not (downloaded or
   # synced since) lists the folder again: a font is drawn the moment it is on
-  # the frame, not up to svgFontListingSeconds later.
-  let arrived = name.len < family.len and family.toLowerAscii().endsWith(".ttf") and
+  # the frame, not up to svgFontListingSeconds later. Where changes are
+  # counted a new file moved the count, and the lookup is not made: there it
+  # was a walk of the partition for every text naming a file the frame lacks.
+  let arrived = changes < 0 and name.len < family.len and family.toLowerAscii().endsWith(".ttf") and
     family != svgFontArrived and '/' notin family and family notin svgFontListing and
     fileExists(svgFontAssetsPath & "/fonts/" & family)
-  if arrived or svgFontListing.len == 0 or (now - svgFontListedAt).inSeconds >= svgFontListingSeconds:
+  if arrived or svgFontListing.len == 0 or svgFontLook.due(changes, now, svgFontListingSeconds):
     let listing = getAvailableFonts(svgFontAssetsPath)
     withLock typefaceLock:
       svgFontListing = listing
-      svgFontListedAt = now
+      svgFontLook = FontsLook(at: now, changes: changes, asked: true)
       svgFontChoices.clear()
       svgFontArrived = if arrived: family else: ""
 

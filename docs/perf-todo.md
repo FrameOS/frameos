@@ -416,8 +416,12 @@ runs each of three flicks and a 2.4 s drag, the median picture:
 9.7-11.0 to 11.0-11.3 on the second and 7.1-7.6 to 8.1 on the third. A
 flick's steps are 150-400 px of a 427 px box, mostly a leap or too little
 left to move; a drag's 20 px steps are where it pays. Both builds have the
-same one-picture stalls of 300-600 ms in the text measure (the font read
-from flash while a write has the cache off), in some runs and not others.
+same one-picture stalls of 300-600 ms in the text measure, in some runs and
+not others. They were the fonts folder, asked again every 30 s on the
+render task (2026-12-04): the emoji face's `fileExists` and the families'
+listing, each a walk of the flash's SPIFFS pages, 289 to 293 ms on the
+Mosaico, where the assets are on the flash. Now asked again only after a
+change there (`docs/esp32-fonts.md` "How a scene names a card font").
 
 The switcher had never used the damage repaint on such a board: `drawUi`
 forgot every buffer's record at each render (`rhythmForgetCanvases`), so

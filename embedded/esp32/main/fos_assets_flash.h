@@ -28,3 +28,11 @@ int64_t fos_assets_flash_free_bytes(void);
  * internal storage is mounted beside an SD card on every board, and its few
  * MB are not what the card at the assets path has free. */
 int64_t fos_assets_flash_free_bytes_at(const char *path);
+/* How many times the files under the flash mounts changed since boot (an open
+ * to write and its close, a removal, a rename, a folder made or removed),
+ * while the assets path is on the flash; -1 when it is not. Every lookup by
+ * name walks the partition (~290 ms on a 32 MB board's 24 MB), so a reader
+ * that would look a name up again (the fonts folder, for the text of a scene)
+ * looks again only when this moved. Nothing writes the folder but through
+ * this VFS. */
+int64_t fos_assets_flash_changes(void);
