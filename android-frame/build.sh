@@ -61,6 +61,8 @@ ALIAS="${ANDROID_KEY_ALIAS:-androiddebugkey}"
 
 # out/ also holds the runtime build-runtime-android.sh made: only this
 # script's own steps are cleared.
+# One ABI per APK: a lib/ left from another build would be packed as well.
+rm -rf out/lib
 mkdir -p out/classes out/assets out/lib/$ABI
 [ -d assets ] && cp -a assets/. out/assets/
 # aapt2 packs a file in lib/ only if it is named lib*.so; the runtime is an

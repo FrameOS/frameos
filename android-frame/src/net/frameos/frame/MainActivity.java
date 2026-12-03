@@ -756,6 +756,10 @@ public class MainActivity extends Activity {
             // reports size 0, and a channel is read-only or write-only), so the
             // mapping is the app's one native call: jni/frameosshm.c.
             frameMemory = new MemoryFile("frameos-frame", bytes);
+            // Never purged: a region the system may reclaim under pressure
+            // would read back as zeros, and the runtime would be drawing into
+            // pages the app no longer shares.
+            frameMemory.allowPurging(false);
             FileDescriptor fd = (FileDescriptor) MemoryFile.class
                     .getMethod("getFileDescriptor").invoke(frameMemory);
             Os.dup2(fd, frameFd);
