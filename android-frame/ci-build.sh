@@ -8,7 +8,7 @@
 #
 # Needs on PATH: Nim 2.2.4, pnpm (the web assets), a JDK (javac, keytool),
 # python3, rsync; ANDROID_NDK_ROOT (r26d) and ANDROID_HOME with build-tools
-# and platforms;android-24. Signs with ANDROID_KEYSTORE when it is set (see
+# and platforms;android-36. Signs with ANDROID_KEYSTORE when it is set (see
 # build.sh), else with a throwaway key. Writes out/frameos-frame-<abi>.apk.
 set -euo pipefail
 cd "$(dirname "$0")"

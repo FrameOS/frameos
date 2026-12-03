@@ -28,16 +28,8 @@ BT=$(ls -d "$SDK"/build-tools/* | sort -V | tail -1)
 # carry stubs that may not be the release surface.
 JAR="${ANDROID_JAR:-$(ls -d "$SDK"/platforms/android-* | grep -E "/android-[0-9]+$" | sort -V | tail -1)/android.jar}"
 ABI="${1:-armeabi-v7a}"
-# FrameOS's version, without a build's "+sha": yyyy.mm.n.
-VERSION_NAME="${FRAMEOS_VERSION:-$(python3 -c 'import json; print(json.load(open("../versions.json"))["frameos"].split("+")[0])')}"
-VERSION_CODE=$(python3 -c '
-import re, sys
-m = re.fullmatch(r"(\d{4})\.(\d{1,2})\.(\d{1,3})", sys.argv[1])
-if not m:
-    sys.exit("version " + sys.argv[1] + " is not yyyy.mm.n")
-y, mo, n = map(int, m.groups())
-print(y * 100000 + mo * 1000 + n)
-' "$VERSION_NAME")
+# FrameOS's version: VERSION_NAME and VERSION_CODE (the bundle's too).
+. ./app-version.sh
 case "$ABI" in
   armeabi-v7a) RT_ABI=armv7; TRIPLE=armv7a-linux-androideabi ;;
   arm64-v8a)   RT_ABI=arm64; TRIPLE=aarch64-linux-android ;;

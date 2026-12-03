@@ -11,9 +11,14 @@
 # local check only, ANDROID_KEYSTORE=$PWD/.debug.keystore works.
 set -eo pipefail
 cd "$(dirname "$0")"
-SDK="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
+# The SDK, the platform jar and the NDK are found as build.sh finds them.
+SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}"
+[ -d "$SDK" ] || SDK="$HOME/Android/Sdk"
 BT=$(ls -d "$SDK"/build-tools/* | sort -V | tail -1)
-JAR="${ANDROID_JAR:-$(ls -d "$SDK"/platforms/android-* | sort -V | tail -1)/android.jar}"
+JAR="${ANDROID_JAR:-$(ls -d "$SDK"/platforms/android-* | grep -E "/android-[0-9]+$" | sort -V | tail -1)/android.jar}"
+# FrameOS's version: VERSION_NAME and VERSION_CODE, the APK's own, so Play
+# takes each release's bundle once.
+. ./app-version.sh
 BUNDLETOOL="${BUNDLETOOL_JAR:-$(ls "$HOME/Library/Caches/frameos"/bundletool-*.jar 2>/dev/null | sort -V | tail -1)}"
 [ -f "$BUNDLETOOL" ] || {
   echo "no bundletool: set BUNDLETOOL_JAR to bundletool-all-<version>.jar" >&2
@@ -48,8 +53,11 @@ cp ../e2e/assets/bird.png "$B/assets/frameos/bird.png"
 "$BT/aapt2" compile --dir res -o "$B/res.zip"
 "$BT/aapt2" link --proto-format -o "$B/base.apk" -I "$JAR" \
   --manifest AndroidManifest.xml -A "$B/assets" "$B/res.zip" \
-  --min-sdk-version 24 --target-sdk-version 36
-(cd "$B/base" && unzip -q ../base.apk && mv AndroidManifest.xml manifest/)
+  --min-sdk-version 24 --target-sdk-version 36 \
+  --version-code "$VERSION_CODE" --version-name "$VERSION_NAME"
+python3 -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' \
+  "$B/base.apk" "$B/base"
+mv "$B/base/AndroidManifest.xml" "$B/base/manifest/"
 
 javac --release 8 -classpath "$JAR" -d "$B/classes" src/net/frameos/frame/*.java
 "$BT/d8" --lib "$JAR" --min-api 24 --output "$B" "$B/classes/net/frameos/frame/"*.class
@@ -57,7 +65,11 @@ mv "$B/classes.dex" "$B/base/dex/classes.dex"
 
 # The runtime and OpenSSL travel in lib/<abi>/, the one place Android runs and
 # loads code from; the JNI piece is built here so the bundle needs no APK run.
-CLANG=$(ls -d "$SDK"/ndk/*/toolchains/llvm/prebuilt/darwin-*/bin | sort -V | tail -1)
+if [ -n "${ANDROID_NDK_ROOT:-}" ]; then
+  CLANG=$(ls -d "$ANDROID_NDK_ROOT"/toolchains/llvm/prebuilt/*/bin | head -1)
+else
+  CLANG=$(ls -d "$SDK"/ndk/*/toolchains/llvm/prebuilt/*/bin | sort -V | tail -1)
+fi
 for abi in "${ABIS[@]}"; do
   case "$abi" in
     armeabi-v7a) RT=armv7; TRIPLE=armv7a-linux-androideabi ;;
@@ -71,8 +83,17 @@ for abi in "${ABIS[@]}"; do
     -Wl,-z,max-page-size=16384 -o "$B/base/lib/$abi/libframeosshm.so" jni/frameosshm.c
 done
 
-# bundletool takes the module's files at the root of the zip.
-(cd "$B/base" && zip -qr ../base.zip .)
+# bundletool takes the module's files at the root of the zip (python3, as in
+# build.sh, rather than zip, which not every host has).
+python3 - "$B/base" "$B/base.zip" <<'PY'
+import os, sys, zipfile
+base = sys.argv[1]
+with zipfile.ZipFile(sys.argv[2], "w", zipfile.ZIP_DEFLATED) as out:
+    for root, _, files in sorted(os.walk(base)):
+        for name in sorted(files):
+            path = os.path.join(root, name)
+            out.write(path, os.path.relpath(path, base))
+PY
 java -jar "$BUNDLETOOL" build-bundle --modules="$B/base.zip" --output="$B/app.aab"
 
 [ -f "$KEYSTORE" ] || { echo "no keystore at $KEYSTORE" >&2; exit 1; }
@@ -81,3 +102,4 @@ jarsigner -keystore "$KEYSTORE" -storepass "$KEYPASS" -keypass "$KEYPASS" \
 
 java -jar "$BUNDLETOOL" validate --bundle="$B/app.aab" 2>&1 | grep -v '^WARNING' | tail -3
 ls -lh "$B/app.aab"
+echo "versionName $VERSION_NAME, versionCode $VERSION_CODE"

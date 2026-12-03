@@ -44,7 +44,7 @@ No WebView, no libraries, one Activity.
   (`$ANDROID_HOME/ndk/*`, armeabi-v7a + arm64) into `lib/` of the APK.
 - `ci-build.sh <abi>` — the runtime and the APK in one go on a Linux x86_64
   host (Nim 2.2.4, pnpm, a JDK, `ANDROID_NDK_ROOT` r26d, `ANDROID_HOME` with
-  `platforms;android-24`): what the release and pull-request jobs run.
+  `platforms;android-36`): what the release and pull-request jobs run.
 - `build-runtime-android.sh`, `build-runtime-inner.sh` and
   `Dockerfile.android-runtime` — the runtime itself, one ABI a run, in that
   image on a Mac or natively (`ANDROID_RUNTIME_NATIVE=1`); `frame-android.json` is the driver-selection config it builds with

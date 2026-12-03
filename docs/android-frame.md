@@ -338,8 +338,8 @@ or the runtime build the armeabi-v7a APK too (`android-frame` in
 
 The APK's `versionName` is FrameOS's (`2026.12.1`) and its `versionCode`
 `yyyy·100000 + mm·1000 + n` (`202612001`), so every release installs over the
-one before; the app unpacks the runtime it carries again whenever the APK
-changes. An update is a new APK installed on the device (`adb install -r`, or
+one before; the installer extracts the runtime and OpenSSL it carries afresh
+with each one. An update is a new APK installed on the device (`adb install -r`, or
 a file manager), and an APK signed with another key installs only after an
 uninstall, which takes the frame's settings, scenes and plane link with it.
 Neither plane can update an Android frame: the runtime answers the cloud's
@@ -351,7 +351,8 @@ update action for a frame whose display is `android.frame`
 
 `android-frame/ci-build.sh armeabi-v7a|arm64-v8a` builds one ABI's runtime and
 APK on a Linux x86_64 host that has Nim 2.2.4, pnpm, a JDK, the NDK r26d
-(`ANDROID_NDK_ROOT`) and the SDK's build-tools and `platforms;android-24`
+(`ANDROID_NDK_ROOT`) and the SDK's build-tools (35 or later, for
+`zipalign -P 16`) and `platforms;android-36`
 (`ANDROID_HOME`): what CI runs. On another host the runtime builds in an image
 that has the same:
 
@@ -400,7 +401,9 @@ local check only). `BUNDLETOOL_JAR` names `bundletool-all-<version>.jar`
 and each carries its own OpenSSL — that is why the libraries are no longer
 assets: an AAB's `assets/` is shared by every ABI. `bundletool validate`
 passes, and the universal APK built from the bundle installs and draws on the
-DPF103 (API 25).
+DPF103 (API 25). Its `versionName` and `versionCode` are the APK's, from the
+one rule both scripts source (`app-version.sh`): Play refuses a code it has
+seen, so a bundle uploads once per release.
 
 ## Running it on an emulator
 
