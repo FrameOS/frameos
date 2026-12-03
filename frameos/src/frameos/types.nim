@@ -301,6 +301,13 @@ type
     partialMaxRefreshesBeforeFull*: int
     httpUploadUrl*: string
     httpUploadHeaders*: seq[HttpHeaderPair]
+    ## A Samsung EMDX color e-paper on the network (drivers/samsungEmdx): its
+    ## address, its six-digit MDC PIN, its MAC for Wake-on-LAN ("" = none) and
+    ## the port the frame serves the picture on for the download (0 = any).
+    emdxHost*: string
+    emdxPin*: string
+    emdxMac*: string
+    emdxServePort*: int
     pins*: PinOverrides
     when not defined(frameosEmbedded) and not defined(frameosWasm):
       ## The processor speed (the contract's `cpu_mode`: auto, battery,

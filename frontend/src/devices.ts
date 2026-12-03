@@ -55,6 +55,19 @@ export const devices: OptionGroup<Option>[] = [
     ],
   },
   {
+    label: 'Samsung',
+    options: [
+      {
+        value: 'samsung.em32dx',
+        label: 'Samsung EMDX 32" 2560x1440 Spectra 6 Color (EM32DX, over the network)',
+      },
+      {
+        value: 'samsung.em13dx',
+        label: 'Samsung EMDX 13" 1600x1200 Spectra 6 Color (EM13DX, over the network)',
+      },
+    ],
+  },
+  {
     label: 'Waveshare',
     options: [
       { value: 'waveshare.EPD_1in02d', label: 'Waveshare 1.02" (D) 128x80 Black/White' },
@@ -210,20 +223,29 @@ export const devices: OptionGroup<Option>[] = [
 
 /**
  * The drivers a FrameOS Cloud frame can be switched to from its Settings
- * panel: every Linux driver but HTTP upload, whose upload URL is not a
- * setting the cloud may push. A frame reporting a driver that is not in the
+ * panel: every Linux driver but HTTP upload and the Samsung EMDX, whose
+ * upload URL and display address and PIN are not settings the cloud may
+ * push. A frame reporting a driver that is not in the
  * list (an older alias) keeps it as an option, so the field never renders
  * blank or silently proposes a different driver.
  */
 export function cloudDisplayDriverOptions(current?: string | null): OptionGroup<Option>[] {
   const groups = devices
-    .map((group) => ({ ...group, options: group.options.filter((option) => option.value !== 'http.upload') }))
+    .map((group) => ({
+      ...group,
+      options: group.options.filter(
+        (option) => option.value !== 'http.upload' && !samsungEmdxDevices.has(String(option.value))
+      ),
+    }))
     .filter((group) => group.options.length > 0)
   if (current && !groups.some((group) => group.options.some((option) => option.value === current))) {
     return [{ label: 'Current', options: [{ value: current, label: current }] }, ...groups]
   }
   return groups
 }
+
+/** Samsung's EMDX color e-paper, on the network (drivers/samsungEmdx). */
+export const samsungEmdxDevices = new Set(['samsung.em32dx', 'samsung.em13dx'])
 
 export const partialRefreshDevices = new Set(['waveshare.EPD_7in5_V2', 'waveshare.EPD_13in3b'])
 

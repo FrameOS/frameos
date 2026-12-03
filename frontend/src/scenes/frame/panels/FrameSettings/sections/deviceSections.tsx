@@ -19,6 +19,7 @@ import {
   normalizeBuildrootPlatform,
   partialRefreshDefaultsByDevice,
   partialRefreshDevices,
+  samsungEmdxDevices,
   virtualColorModes,
 } from '../../../../../devices'
 import {
@@ -274,6 +275,38 @@ export function DeviceSettingsSection(): JSX.Element {
               />
             )}
           </Field>
+        ) : null}
+        {samsungEmdxDevices.has(frameForm.device ?? '') ? (
+          <Group name="device_config">
+            <Field
+              name="emdxHost"
+              label="Display address"
+              tooltip="The Samsung display's IP address on your network. The frame connects to it on port 1515 (MDC) and the display downloads each new picture from the frame."
+            >
+              <TextInput name="emdxHost" placeholder="192.168.1.50" required />
+            </Field>
+            <Field
+              name="emdxPin"
+              label="Display PIN"
+              tooltip="The six-digit PIN set on the display for network control (MDC). 000000 until it is changed."
+            >
+              <TextInput name="emdxPin" type="password" placeholder="000000" autoComplete="off" required />
+            </Field>
+            <Field
+              name="emdxMac"
+              label="Display MAC address"
+              tooltip="Optional. When set, the frame wakes the display with Wake-on-LAN before each new picture, for a display that sleeps between updates."
+            >
+              <TextInput name="emdxMac" placeholder="00:11:22:33:44:55" />
+            </Field>
+            <Field
+              name="emdxServePort"
+              label="Download port"
+              tooltip="The port on the frame the display downloads the picture from, open only while a picture is sent. Leave empty for any free port; set one if a firewall sits between the two."
+            >
+              <NumberTextInput name="emdxServePort" placeholder="any" />
+            </Field>
+          </Group>
         ) : null}
         {frameForm.device === 'http.upload' ? (
           <div className="">

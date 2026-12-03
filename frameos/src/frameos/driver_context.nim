@@ -33,6 +33,10 @@ type
     partialMaxRefreshesBeforeFull*: int
     httpUploadUrl*: string
     httpUploadHeaders*: seq[HttpHeaderPair]
+    emdxHost*: string
+    emdxPin*: string
+    emdxMac*: string
+    emdxServePort*: int
     pins*: PinOverrides
 
   PaletteConfig* {.acyclic.} = ref object

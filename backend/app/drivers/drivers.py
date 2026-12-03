@@ -93,6 +93,14 @@ DRIVERS = {
         import_path="httpUpload/httpUpload",
         can_render=True,
     ),
+    # A Samsung EMDX color e-paper on the network: the frame tells it over
+    # MDC (TLS, the display's PIN) to download the picture, and serves the
+    # download itself (drivers/samsungEmdx).
+    "samsungEmdx": Driver(
+        name="samsungEmdx",
+        import_path="samsungEmdx/samsungEmdx",
+        can_render=True,
+    ),
     "evdev": Driver( # touch and mouse inputs
         name="evdev",
         import_path="evdev/evdev",

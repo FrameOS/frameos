@@ -105,6 +105,10 @@ proc buildDriverContext(frameOS: FrameOS): driverContext.DriverContext =
     deviceConfig.partialMaxAreaPercent = sourceDeviceConfig.partialMaxAreaPercent
     deviceConfig.partialMaxRefreshesBeforeFull = sourceDeviceConfig.partialMaxRefreshesBeforeFull
     deviceConfig.httpUploadUrl = sourceDeviceConfig.httpUploadUrl
+    deviceConfig.emdxHost = sourceDeviceConfig.emdxHost
+    deviceConfig.emdxPin = sourceDeviceConfig.emdxPin
+    deviceConfig.emdxMac = sourceDeviceConfig.emdxMac
+    deviceConfig.emdxServePort = sourceDeviceConfig.emdxServePort
     if not sourceDeviceConfig.pins.isNil:
       deviceConfig.pins = driverContext.PinOverrides(
         rst: sourceDeviceConfig.pins.rst,
@@ -291,6 +295,10 @@ proc cloneDriverContext(source: DriverContext): DriverContext =
         deviceConfig.partialMaxAreaPercent = sourceConfig.deviceConfig.partialMaxAreaPercent
         deviceConfig.partialMaxRefreshesBeforeFull = sourceConfig.deviceConfig.partialMaxRefreshesBeforeFull
         deviceConfig.httpUploadUrl = sourceConfig.deviceConfig.httpUploadUrl
+        deviceConfig.emdxHost = sourceConfig.deviceConfig.emdxHost
+        deviceConfig.emdxPin = sourceConfig.deviceConfig.emdxPin
+        deviceConfig.emdxMac = sourceConfig.deviceConfig.emdxMac
+        deviceConfig.emdxServePort = sourceConfig.deviceConfig.emdxServePort
         if not sourceConfig.deviceConfig.pins.isNil:
           deviceConfig.pins = PinOverrides(
             rst: sourceConfig.deviceConfig.pins.rst,

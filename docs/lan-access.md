@@ -122,7 +122,10 @@ sleep loop compares the text it last drew with the one it should show and
 repaints when they differ; on the ESP32 a generation number does the same. A
 battery ESP32 stays awake while a code is up. A frame whose output is not a
 physical panel (`web_only`, `http.upload`) has nowhere to show a code and
-answers `no_panel`, so local network access cannot be turned on there.
+answers `no_panel`, so local network access cannot be turned on there. Nor
+does a Samsung EMDX (`samsung.em32dx`, `samsung.em13dx`): it is a panel, but
+it downloads its picture from the frame over plain HTTP on the LAN, which is
+an image leaving the frame.
 
 Turning it **off** needs no code, and clears a code that is showing. On an
 ESP32 the USB console's `set allow_local_network 1` turns it on directly: the
