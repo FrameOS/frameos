@@ -49,14 +49,14 @@
 #define FOS_I2S_PDM_MCLK_DIV {.integer = 19, .denominator = 32, .numerator = 17}
 #define FOS_I2S_DMA_TRIGGER GDMA_MAKE_TRIGGER(GDMA_TRIG_PERIPH_I2S, 0)
 #endif
+/* `dir`, not `direction`: IDF 5's field of that name is a designator. */
 #if ESP_IDF_VERSION_MAJOR >= 6
-#define FOS_I2S_NEW_DMA(direction, out)                                                       \
-    gdma_new_ahb_channel(&(gdma_channel_alloc_config_t){0},                                  \
-                         (direction) == GDMA_CHANNEL_DIRECTION_TX ? (out) : NULL,            \
-                         (direction) == GDMA_CHANNEL_DIRECTION_RX ? (out) : NULL)
+#define FOS_I2S_NEW_DMA(dir, out)                                                \
+    gdma_new_ahb_channel(&(gdma_channel_alloc_config_t){0},                     \
+                         (dir) == GDMA_CHANNEL_DIRECTION_TX ? (out) : NULL,     \
+                         (dir) == GDMA_CHANNEL_DIRECTION_RX ? (out) : NULL)
 #else
-#define FOS_I2S_NEW_DMA(direction, out) \
-    gdma_new_ahb_channel(&(gdma_channel_alloc_config_t){.direction = (direction)}, (out))
+#define FOS_I2S_NEW_DMA(dir, out) gdma_new_ahb_channel(&(gdma_channel_alloc_config_t){.direction = (dir)}, (out))
 #endif
 
 /* Power the controller, reset the receiver and set it to 16-bit samples
