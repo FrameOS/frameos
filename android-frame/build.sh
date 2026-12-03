@@ -22,7 +22,9 @@ cd "$(dirname "$0")"
 SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}"
 [ -d "$SDK" ] || SDK="$HOME/Android/Sdk"
 BT=$(ls -d "$SDK"/build-tools/* | sort -V | tail -1)
-JAR="$SDK/platforms/android-24/android.jar"
+# The newest platform jar, not 24: the app compiles against SharedMemory
+# (API 27) with a Build.VERSION guard, while targetSdk stays 24.
+JAR="$(ls -d "$SDK"/platforms/android-* | sort -V | tail -1)/android.jar"
 ABI="${1:-armeabi-v7a}"
 # FrameOS's version, without a build's "+sha": yyyy.mm.n.
 VERSION_NAME="${FRAMEOS_VERSION:-$(python3 -c 'import json; print(json.load(open("../versions.json"))["frameos"].split("+")[0])')}"
