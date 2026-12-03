@@ -195,11 +195,6 @@ Android 7, armeabi-v7a) running the app as its home screen. Left:
   while an animated scene runs leaves the runtime silent until the app's
   watchdog restarts it (2026-11-28, twice at night). The last line before the
   silence is the new scene's `event:open`.
-- **The release key**: the release job signs the APKs with
-  `ANDROID_KEYSTORE_BASE64` / `ANDROID_KEYSTORE_PASS` / `ANDROID_KEY_ALIAS`
-  and ships none while they are unset. Once the key exists, commit its
-  certificate's SHA-256 as `android-frame/release-cert.sha256`. Frames
-  installed from a build with another key take one uninstall.
 - **Updates are by hand**: a new APK installed on the device. A self-update
   (the app reading the latest release, checking its minisign signature, and
   installing it: `su pm install` where there is root, `PackageInstaller` as a
