@@ -601,14 +601,61 @@ proc programJsLive(scene: InterpretedFrameScene): bool {.inline.} =
   scene.jsReady and (scene.jsKind == sjRuntime or
     (programJsReady and scene.jsGeneration == programJsGeneration))
 
+# A program's natives find their scene by a handle (interpreter's
+# programNative): a small number survives the trip through JavaScript, where
+# a number is a double and a 64-bit address is not exact. The table holds
+# addresses, not references, so it keeps no scene alive, as the address it
+# stands in for did not. A handle is its scene's while the scene's program is
+# evaluated: taken when it is (programHandle), given back when it is dropped
+# (dropProgram), so a program evaluated again (the debug profile switched, its
+# context released for memory, a layout worn again) keeps one, and a scene that
+# goes by any path leaves none behind. Programs are evaluated, run and dropped
+# on the thread that renders: the table is that thread's.
+var programScenes {.threadvar.}: seq[pointer]
+var freeProgramHandles {.threadvar.}: seq[int32]
+
+proc programHandle*(scene: InterpretedFrameScene): int32 =
+  ## The scene's handle, taken on the first evaluation of its program.
+  if scene.programHandle != 0:
+    return scene.programHandle
+  if freeProgramHandles.len > 0:
+    result = freeProgramHandles.pop()
+    programScenes[result.int - 1] = cast[pointer](scene)
+  else:
+    programScenes.add cast[pointer](scene)
+    result = programScenes.len.int32
+  scene.programHandle = result
+
+proc programScene*(handle: int32): pointer =
+  ## The scene a handle stands for, nil for none. Not a reference: the caller
+  ## holds it as a cursor, for the length of a native call.
+  if handle > 0 and handle.int <= programScenes.len:
+    result = programScenes[handle.int - 1]
+
+proc releaseProgramHandle(scene: InterpretedFrameScene) =
+  let handle = scene.programHandle
+  if handle == 0:
+    return
+  scene.programHandle = 0
+  if handle.int <= programScenes.len and programScenes[handle.int - 1] == cast[pointer](scene):
+    programScenes[handle.int - 1] = nil
+    freeProgramHandles.add handle
+
+proc liveProgramHandlesForTest*(): int =
+  for scene in programScenes:
+    if not scene.isNil:
+      inc result
+
 proc dropProgram*(scene: InterpretedFrameScene) =
   ## The program's ways in, given back (or forgotten, when the runtime they
-  ## lived in is gone): the program is evaluated again on demand.
+  ## lived in is gone): the program is evaluated again on demand. Its handle
+  ## goes with it: nothing calls a native of a program that is not there.
   if scene.programReady and scene.programJsLive:
     for entry in scene.programEntries:
       JS_FreeValue(scene.js.context, entry)
   scene.programReady = false
   reset(scene.programEntries)
+  releaseProgramHandle(scene)
 
 proc freeProgramKit(ctx: ptr JSContext) =
   ## A context's kit (`programKit`), given back before the context goes.

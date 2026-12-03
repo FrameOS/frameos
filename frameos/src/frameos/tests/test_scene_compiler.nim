@@ -204,6 +204,34 @@ suite "scene compiler":
     check image.asImage().width == 8
     check scene.values.len == 0 # the run's handles went with it
 
+  test "a program keeps one handle while it lives, and gives it back when it goes":
+    # The natives find their scene by a handle (runtime.programHandle). A
+    # program evaluated again keeps the one it had, and a scene that goes
+    # leaves none: a handle a scene could not give back pinned it for good.
+    let store = LogStore()
+    let before = liveProgramHandlesForTest()
+    let scene = started(@[node(1, "code", code("'one'"))], @[], store, "tests/handles".SceneId)
+    check scene.getDataNode(1.NodeId, ctx(scene)).asString() == "one"
+    let handle = scene.programHandle
+    check handle > 0
+    check liveProgramHandlesForTest() == before + 1
+    # The debug profile switched: another program in the same context.
+    scene.frameConfig.debug = true
+    check scene.getDataNode(1.NodeId, ctx(scene)).asString() == "one"
+    check scene.programHandle == handle
+    check liveProgramHandlesForTest() == before + 1
+    # Its context released for memory: the program goes, and is evaluated
+    # again on the next run.
+    cleanupSceneJs(scene)
+    check scene.programHandle == 0
+    check liveProgramHandlesForTest() == before
+    check scene.getDataNode(1.NodeId, ctx(scene)).asString() == "one"
+    check liveProgramHandlesForTest() == before + 1
+    forgetSceneGraph(scene)
+    check scene.programHandle == 0
+    check liveProgramHandlesForTest() == before
+    setUploadedInterpretedScenes(initTable[SceneId, ExportedInterpretedScene]())
+
   proc isolationCase(store: LogStore): tuple[a, b, c, d: InterpretedFrameScene] =
     ## Two scenes with code, the first changing its globals and built-ins,
     ## and two scenes of Nim apps alone, rendered.
