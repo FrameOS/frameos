@@ -6,6 +6,7 @@
 #include <jni.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/mman.h>
 
 /** java.io.FileDescriptor's own int (`getInt$`, a libcore @hide method). */
 static int fdOf(JNIEnv *env, jobject fileDescriptor) {
@@ -45,4 +46,20 @@ Java_net_frameos_frame_MainActivity_sendFd(JNIEnv *env, jclass clazz,
     ssize_t sent = sendmsg(sock, &mh, 0);
     (*env)->ReleaseStringUTFChars(env, msg, text);
     return (jint)sent;
+}
+
+/**
+ * The frame's region, mapped into this process, as a direct ByteBuffer.
+ * Java cannot build a channel over an ashmem fd (a MemoryFile reports size 0
+ * on Android 10+, and a channel is read-only or write-only, never both), and
+ * copying the region every frame costs a memcpy of megabytes per frame, so the
+ * mapping is the one thing only C can do here. Read-only: the runtime writes,
+ * the app only looks.
+ */
+JNIEXPORT jobject JNICALL
+Java_net_frameos_frame_MainActivity_mapFrameRegion(JNIEnv *env, jclass clazz,
+                                                       jint fd, jint length) {
+    void *p = mmap(NULL, (size_t)length, PROT_READ, MAP_SHARED, fd, 0);
+    if (p == MAP_FAILED) return NULL;
+    return (*env)->NewDirectByteBuffer(env, p, (jlong)length);
 }

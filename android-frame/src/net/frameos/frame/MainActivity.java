@@ -99,6 +99,9 @@ public class MainActivity extends Activity {
     }
     private static native int sendFd(FileDescriptor socket, int fd, String msg);
 
+    /** The region, mapped read-only here: `jni/frameosshm.c`. */
+    private static native ByteBuffer mapFrameRegion(int fd, int length);
+
     private final Object lock = new Object();
     private final Bitmap[] slots = new Bitmap[SLOTS];
     private final boolean[] busy = new boolean[SLOTS];
@@ -110,8 +113,6 @@ public class MainActivity extends Activity {
     private int frameFd = -1;
     private int frameBytes;
     private ByteBuffer frameMap;
-    private byte[] frameBuf;
-    private byte[] frameHeader;
     private int newest = -1;           // a published frame the view has not drawn
     private volatile int lastSlot = -1; // the last frame that reached the screen
     private boolean running = true;
@@ -751,17 +752,15 @@ public class MainActivity extends Activity {
             frameFd = 300;
             while (new File("/proc/self/fd/" + frameFd).exists()) frameFd++;
             // The region stays ashmem: a frame is RAM, never a file written to
-            // the flash. It cannot be mapped from Java on Android 10+ (the
-            // MemoryFile reports size 0, so neither a read-only nor a write-only
-            // channel can map it), so the camera-side picture is read out with
-            // MemoryFile.readBytes into this buffer instead.
+            // the flash. Java cannot map it on Android 10+ (the MemoryFile
+            // reports size 0, and a channel is read-only or write-only), so the
+            // mapping is the app's one native call: jni/frameosshm.c.
             frameMemory = new MemoryFile("frameos-frame", bytes);
             FileDescriptor fd = (FileDescriptor) MemoryFile.class
                     .getMethod("getFileDescriptor").invoke(frameMemory);
             Os.dup2(fd, frameFd);
-            frameBuf = new byte[bytes];
-            frameHeader = new byte[HEADER_WORDS * 4];
-            frameMap = ByteBuffer.wrap(frameBuf);
+            frameMap = mapFrameRegion(frameFd, bytes);
+            if (frameMap == null) throw new java.io.IOException("mapFrameRegion");
             frameMap.order(ByteOrder.LITTLE_ENDIAN);
             Log.i(TAG, "ashmem " + bytes + " bytes, fd " + frameFd);
         } catch (Exception e) {
@@ -805,14 +804,6 @@ public class MainActivity extends Activity {
         int frames = 0;
         while (running) {
             try {
-                // Only the header is copied on every turn: the region cannot be
-                // mapped here (Android 10+), and a slot is megabytes — copying
-                // it while nothing changed burned the CPU for no picture.
-                ByteBuffer hdr = null;
-                if (frameMemory != null && frameHeader != null) {
-                    frameMemory.readBytes(frameHeader, 0, 0, frameHeader.length);
-                    hdr = ByteBuffer.wrap(frameHeader).order(ByteOrder.LITTLE_ENDIAN);
-                }
                 if (map == null) {
                     map = mapFrame(headerBytes);
                     if (map == null) { sleep(300); continue; }
@@ -821,11 +812,8 @@ public class MainActivity extends Activity {
                     // seen and wait for a publish that follows the mapping.
                     seen = map.getInt(16);
                 }
-                int slotSeq = (hdr != null ? hdr : map).getInt(16);
+                int slotSeq = map.getInt(16);
                 if (slotSeq == seen) { sleep(3); continue; }
-                if (frameMemory != null && frameBuf != null) {
-                    frameMemory.readBytes(frameBuf, 0, 0, frameBuf.length);
-                }
                 int w = map.getInt(4), h = map.getInt(8);
                 int rot = map.getInt(24);
                 if (w > 0 && h > 0 && (w != width || h != height)) {
@@ -954,12 +942,6 @@ public class MainActivity extends Activity {
 
     private ByteBuffer mapFrame(int headerBytes) {
         try {
-            // The first attachment still takes the whole region: the magic
-            // and the size are read from it here, and the loop above polls only
-            // the header from then on.
-            if (frameMemory != null && frameBuf != null) {
-                frameMemory.readBytes(frameBuf, 0, 0, frameBuf.length);
-            }
             ByteBuffer map = frameMap != null
                     ? frameMap.duplicate().order(ByteOrder.LITTLE_ENDIAN)
                     : mapFrameFile(headerBytes);
