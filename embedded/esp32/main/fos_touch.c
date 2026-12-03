@@ -235,6 +235,9 @@ int fos_touch_edge_step(fos_touch_edge_t edge, int dx, int dy, int width, int he
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "soc/soc_caps.h"
+#if CONFIG_IDF_TARGET_ESP32S3
+#include "soc/rtc.h"
+#endif
 #if SOC_PM_SUPPORT_EXT0_WAKEUP
 #include "driver/rtc_io.h"
 #endif
@@ -1311,16 +1314,43 @@ bool fos_touch_present(void)
     return s_present;
 }
 
+#if CONFIG_IDF_TARGET_ESP32S3
+/* The deep sleep about to start keeps VDD_SPI, the flash's supply, powered
+ * (fos_touch_arm_wake), because the controller's reset or supply line sits
+ * on a pad of that domain (FOS_WAKE_TOUCH_VDD_SPI: the reTerminal E1003's
+ * reset on GPIO48). IDF's deep sleep powers the domain down whatever
+ * esp_sleep_pd_config asked (sleep_modes.c forces RTC_SLEEP_PD_VDDSDIO in
+ * esp_deep_sleep_start), and the one place it is written is rtc_sleep_init's
+ * SDIO_PD_EN, so the linker hands that call here (main/CMakeLists.txt) and
+ * the flag is cleared for a deep sleep that asked for it. Light sleep (which
+ * nothing here uses) and every other deep sleep go through untouched. */
+static bool s_keep_vdd_spi = false;
+void __real_rtc_sleep_init(rtc_sleep_config_t cfg);
+void __wrap_rtc_sleep_init(rtc_sleep_config_t cfg)
+{
+    if (s_keep_vdd_spi && cfg.deep_slp) cfg.vddsdio_pd_en = 0;
+    __real_rtc_sleep_init(cfg);
+}
+#endif
+
+/* What a deep sleep does for the controller's wake (fos_wake_touch_plan). */
+static fos_wake_touch_t wake_plan(const fos_touch_pins_t *pins)
+{
+    fos_wake_touch_t plan = fos_wake_touch_plan(pins->rst, pins->en, FOS_WAKE_S3_VDD_SPI_PADS);
+#if !CONFIG_IDF_TARGET_ESP32S3
+    /* Only the S3's sleep is taught to keep VDD_SPI. */
+    if (plan == FOS_WAKE_TOUCH_VDD_SPI) plan = FOS_WAKE_TOUCH_NONE;
+#endif
+    return plan;
+}
+
 int fos_touch_wake_pin(void)
 {
 #if SOC_PM_SUPPORT_EXT0_WAKEUP
     const fos_touch_pins_t *pins = &fos_config()->touch_pins;
     if (!s_present) return -1;
     int pin = pins->irq;
-    return pin >= 0 && rtc_gpio_is_valid_gpio((gpio_num_t)pin) &&
-                   fos_wake_touch_holds(pins->rst, pins->en, FOS_WAKE_S3_UNHELD_PADS)
-               ? pin
-               : -1;
+    return pin >= 0 && rtc_gpio_is_valid_gpio((gpio_num_t)pin) && wake_plan(pins) != FOS_WAKE_TOUCH_NONE ? pin : -1;
 #else
     return -1;
 #endif
@@ -1332,6 +1362,10 @@ esp_err_t fos_touch_arm_wake(void)
     if (pin < 0) return ESP_OK;
 #if SOC_PM_SUPPORT_EXT0_WAKEUP
     const fos_touch_pins_t *pins = &fos_config()->touch_pins;
+#if CONFIG_IDF_TARGET_ESP32S3
+    /* A line on a VDD_SPI pad holds its level only while that supply stays. */
+    s_keep_vdd_spi = wake_plan(pins) == FOS_WAKE_TOUCH_VDD_SPI;
+#endif
     /* The controller stays powered and out of reset through the sleep, so
      * it can raise its line: the digital pads hold their level. */
     if (pins->en >= 0) gpio_hold_en((gpio_num_t)pins->en);

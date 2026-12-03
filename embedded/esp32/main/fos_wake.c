@@ -21,13 +21,15 @@ uint64_t fos_wake_button_mask(const int *pins, size_t count, uint64_t valid_mask
     return armed;
 }
 
-bool fos_wake_touch_holds(int rst, int en, uint64_t unheld_mask)
+fos_wake_touch_t fos_wake_touch_plan(int rst, int en, uint64_t vdd_spi_mask)
 {
     const int lines[] = {rst, en};
+    fos_wake_touch_t plan = FOS_WAKE_TOUCH_HELD;
     for (size_t i = 0; i < 2; i++) {
-        if (lines[i] > 63 || (lines[i] >= 0 && (unheld_mask & (1ULL << lines[i])))) return false;
+        if (lines[i] > 63) return FOS_WAKE_TOUCH_NONE;
+        if (lines[i] >= 0 && (vdd_spi_mask & (1ULL << lines[i]))) plan = FOS_WAKE_TOUCH_VDD_SPI;
     }
-    return true;
+    return plan;
 }
 
 int fos_wake_button_index(const int *pins, size_t count, uint64_t status_mask)

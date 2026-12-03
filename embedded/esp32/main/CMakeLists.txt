@@ -157,6 +157,15 @@ set_source_files_properties(fos_spiffs_gc.c PROPERTIES
 # -u: the only reference is esp_spiffs.c's, which the archive scan can pass.
 target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=SPIFFS_gc" "-u __wrap_SPIFFS_gc")
 
+# A deep sleep that keeps the touch controller's VDD_SPI reset pad powered
+# (the reTerminal E1003's GPIO48) goes through fos_touch.c's
+# __wrap_rtc_sleep_init, which keeps SDIO_PD_EN clear: IDF's deep sleep
+# offers no other way to keep the domain up. -u: the only reference is
+# sleep_modes.c's, in an archive linked after main.
+if(CONFIG_IDF_TARGET_ESP32S3)
+    target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=rtc_sleep_init" "-u __wrap_rtc_sleep_init")
+endif()
+
 # sscanf and siscanf go through fos_sscanf.c: cJSON's "%lg" read-back is
 # strtod there and tzset's five TZ formats are read by its integer scanner,
 # so neither of newlib's scanf engines (9.6 + 8.3 KB) is linked.
