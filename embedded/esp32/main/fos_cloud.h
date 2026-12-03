@@ -80,6 +80,31 @@ void fos_cloud_load_stored(void);
 #define FOS_CLOUD_WS_MIN_INTERNAL_FREE (24 * 1024)
 #define FOS_CLOUD_WS_MIN_INTERNAL_BLOCK (12 * 1024)
 
+/* A board without PSRAM (fos_checkin.h): its TLS is on the internal heap, one
+ * session at a time, and the management socket is a check-in after a pass,
+ * not a link kept open. */
+bool fos_cloud_link_in_turns(void);
+/* The link's one turn on such a board (always granted on any other): the
+ * check-in holds it while its socket is open, an update's run while it
+ * fetches. wait_ms 0 = only if free now. */
+bool fos_cloud_link_turn_take(uint32_t wait_ms);
+void fos_cloud_link_turn_give(void);
+/* Render task. Opens a check-in after a pass, if one is due (always before a
+ * deep sleep) and the turn is free; true while one is open. back_in_s and
+ * next_render_at are what its close announces (the latest call's). */
+bool fos_cloud_checkin_open(uint32_t back_in_s, int64_t next_render_at, bool before_sleep,
+                            bool input_held);
+/* Render task, each slice of the idle wait: closes an open check-in once its
+ * queue is through and quiet, or its budget is spent. */
+void fos_cloud_checkin_poll(void);
+/* Render task, before a deep sleep: waits for the queue (true) or gives up
+ * at the budget or timeout_ms (false). The session stays open for the sleep
+ * announce. */
+bool fos_cloud_checkin_wait(uint32_t timeout_ms);
+/* Render task, before a pass's pulls: closes an open check-in and waits for
+ * its client to be gone, up to timeout_ms. */
+void fos_cloud_checkin_end(uint32_t timeout_ms);
+
 fos_cloud_state_t fos_cloud_state(void);
 /* "none" | "pending" | "enrolled" | "error" */
 const char *fos_cloud_state_name(void);

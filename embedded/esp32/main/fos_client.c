@@ -45,6 +45,7 @@
 #include "fos_codec.h"
 #include "fos_rtc.h"
 #include "fos_cloud.h"
+#include "fos_checkin.h"
 #include "fos_config.h"
 #include "fos_rotation.h"
 #include "fos_events.h"
@@ -4507,6 +4508,10 @@ static void client_task(void *arg)
             if (renders_locally(config)) fos_scenes_apply_pending();
             wait_for_boot_join();
         }
+        /* A board without PSRAM holds one TLS session at a time
+         * (fos_checkin.h): a cloud check-in still open from the last pass's
+         * wait closes before this pass's pulls open theirs. */
+        fos_cloud_checkin_end(FOS_CHECKIN_CLOSE_WAIT_MS);
         int64_t cycle_start = esp_timer_get_time();
         s_tl_pass_us = cycle_start;
         int64_t due_at_us = wait_ended_us ? wait_ended_us : cycle_start;
@@ -5192,6 +5197,19 @@ static void client_task(void *arg)
             keep_awake_s = keep_awake_remaining_seconds();
         }
         if (deep_sleep_now && fos_display_present() && keep_awake_s == 0 &&
+            fos_cloud_link_in_turns() && fos_cloud_state() == FOS_CLOUD_ENROLLED &&
+            fos_wifi_ip()[0] != '\0') {
+            /* A board without PSRAM keeps no socket (fos_checkin.h): it
+             * checks in now, the pull done, for what waited out the sleep. An
+             * arriving verb arms the keep-awake hold, which cancels this
+             * pass's deep sleep below; otherwise the session stays open for
+             * the sleep announce. */
+            time_t due = fos_wifi_time_synced() && s_next_render_due > 1000000000 ? s_next_render_due : 0;
+            if (fos_cloud_checkin_open(sleep_s, (int64_t)due, true, false)) {
+                fos_cloud_checkin_wait((uint32_t)(FOS_CHECKIN_BUDGET_US / 1000));
+            }
+            keep_awake_s = keep_awake_remaining_seconds();
+        } else if (deep_sleep_now && fos_display_present() && keep_awake_s == 0 &&
             fos_cloud_state() == FOS_CLOUD_ENROLLED && fos_wifi_ip()[0] != '\0' &&
             !fos_cloud_ws_connected() && !cloud_socket_waited_out) {
             /* Hold the boot open briefly for the provider's management socket
@@ -5326,6 +5344,13 @@ static void client_task(void *arg)
          * the idle task on this core runs between two renders. */
         int64_t wait_ms = (int64_t)sleep_s * 1000 < (int64_t)sleep_ms ? (int64_t)sleep_s * 1000 : sleep_ms;
         int64_t wait_until_us = sleep_decided_us + wait_ms * 1000;
+        /* A board without PSRAM checks in with the cloud now, its pull done
+         * (fos_checkin.h): at most once a minute, not while someone taps, and
+         * closed from the wait below once what was queued has come. */
+        {
+            time_t due = fos_wifi_time_synced() && s_next_render_due > 1000000000 ? s_next_render_due : 0;
+            fos_cloud_checkin_open((uint32_t)(wait_ms / 1000), (int64_t)due, false, input_hold_on());
+        }
         do {
             /* 50 ms while a button is busy: its `press` is due 350 ms after
              * the tap and its `longPress` 1 s into the hold, while it is still
@@ -5375,6 +5400,9 @@ static void client_task(void *arg)
                 pdTRUE, pdFALSE,
                 fos_wake_slice_ticks(slice_until_us - esp_timer_get_time(), max_slice, portTICK_PERIOD_MS));
             if (bits & RESTART_NOTICE_BIT) serve_restart_notice();
+            /* A cloud check-in through its queue (or out of time) closes
+             * here, so the socket is down well before the next pull. */
+            fos_cloud_checkin_poll();
             bool nim = renders_locally(config);
             /* Somebody wants a render. Decided below: now, or — while a voice
              * session holds the panel — when it releases, in one pass. */

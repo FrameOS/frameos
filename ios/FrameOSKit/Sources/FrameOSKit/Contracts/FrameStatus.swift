@@ -69,6 +69,11 @@ public enum FrameStatus {
     public static func checkinDescription(_ frame: Frame, now: Double = FrameTime.nowMs()) -> String? {
         guard let checkin = checkin(frame, now: now) else { return nil }
         let approx = checkin.announced ? "" : "~"
+        if checkin.kind == .sleeping && checkin.reason == "checkin" {
+            // A board without PSRAM, awake and pulling its pictures: the
+            // socket is a check-in after each one.
+            return "next check-in \(FrameTime.relativeFuture(checkin.wakeAt, now: now, approx: approx))"
+        }
         if checkin.kind == .sleeping {
             var parts = ["asleep · wakes \(FrameTime.relativeFuture(checkin.wakeAt, now: now, approx: approx))"]
             if let renderAt = checkin.renderAt {

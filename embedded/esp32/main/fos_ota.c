@@ -66,6 +66,11 @@ _Static_assert(FOS_OTA_DL_HTTP_EAGAIN == ESP_ERR_HTTP_EAGAIN,
  * reverse holds too: a pass that starts while the OTA is busy skips its
  * render (fos_client.c, `render:skipped reason=ota`). */
 #define FOS_OTA_RENDER_WAIT_MAX_MS (10 * 60 * 1000)
+/* On a board without PSRAM an update's fetches take the link's turn
+ * (fos_cloud_link_turn_take): a cloud check-in may hold it, and closes within
+ * its budget (FOS_CHECKIN_BUDGET_US) — the cloud's update notice arrives in
+ * exactly such a session. Any other board is granted it at once. */
+#define FOS_OTA_TURN_WAIT_MS (45 * 1000)
 #define FOS_OTA_AUTH_LEN (FOS_CLOUD_TOKEN_LEN + 16)
 
 static StaticSemaphore_t s_ota_lock_storage;
@@ -903,10 +908,16 @@ esp_err_t fos_ota_check_and_apply(void)
         ESP_LOGW(TAG, "OTA check already in progress; skipping concurrent request");
         return ESP_ERR_INVALID_STATE;
     }
+    if (!fos_cloud_link_turn_take(FOS_OTA_TURN_WAIT_MS)) {
+        ESP_LOGW(TAG, "OTA check: the cloud check-in still has the link; skipping");
+        xSemaphoreGive(lock);
+        return ESP_ERR_INVALID_STATE;
+    }
 
     /* Busy only while a download runs (set inside, at the download). */
     esp_err_t err = ota_check_and_apply_locked();
     s_ota_busy = false;
+    fos_cloud_link_turn_give();
     xSemaphoreGive(lock);
     return err;
 }
@@ -1074,7 +1085,10 @@ static void ota_check_task(void *arg)
     esp_err_t err = ESP_FAIL;
     SemaphoreHandle_t lock = ota_lock();
     if (lock != NULL && xSemaphoreTake(lock, 0) == pdTRUE) {
-        if (backend_ready() ? backend_source(&src) : cloud_source(&src)) err = ota_fetch_manifest(&src, &manifest, &up_to_date);
+        if (fos_cloud_link_turn_take(FOS_OTA_TURN_WAIT_MS)) {
+            if (backend_ready() ? backend_source(&src) : cloud_source(&src)) err = ota_fetch_manifest(&src, &manifest, &up_to_date);
+            fos_cloud_link_turn_give();
+        }
         xSemaphoreGive(lock);
     }
     if (err == ESP_OK && !up_to_date) strlcpy(s_check_version, manifest.version, sizeof(s_check_version));
@@ -1179,9 +1193,20 @@ static void cloud_ota_task(void *arg)
             return;
         }
     }
+    /* The notice came in a check-in on a board without PSRAM: its socket
+     * goes before the manifest is fetched. */
+    if (!fos_cloud_link_turn_take(FOS_OTA_TURN_WAIT_MS)) {
+        ota_source_t src = {.plane = "cloud"};
+        ota_log(&src, "skipped", "link-busy");
+        xSemaphoreGive(lock);
+        s_cloud_ota_running = false;
+        vTaskDelete(NULL);
+        return;
+    }
     /* Busy only while a download runs (set at the download). */
     esp_err_t err = cloud_ota_run();
     s_ota_busy = false;
+    fos_cloud_link_turn_give();
     xSemaphoreGive(lock);
     s_cloud_ota_running = false;
     if (err != ESP_OK) {

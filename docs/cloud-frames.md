@@ -614,7 +614,7 @@ socket was down).
 | `state` | `hello`-shaped | sent on scene change / significant events. `states` is keyed by scene id (`{sceneId: {field: value}}`) on every profile: ESP32 firmware before **2026.10.5** sent its one resident scene's state flat, which a provider read as no state at all |
 | `log_batch` | `{"logs": [{"timestamp", "scene"?, "payload"}…]}` | only with `telemetry:logs`; batched (device: ≤2 s / ≤100 lines); provider stores with a hard per-frame retention cap and counts retained bytes toward the account's storage usage |
 | `metrics` | `{"metrics": {…}}` | only with `telemetry:metrics` |
-| `sleep` | `{"wake_in_seconds", "next_render_at"?, "reason", "wake_check"}` | ESP32 (firmware **2026.8.41**+), sent synchronously right before `esp_deep_sleep` halts the CPU: back (and redialing) in `wake_in_seconds`; `next_render_at` is the unix time of the next panel refresh (omitted without a synced clock; later than the wake when the wake is only a `wake_check_seconds` command check-in, `wake_check: true`); `reason` is `battery` / `always` / `battery_critical`. The forecast is an upper bound: a press on a registered GPIO button wakes the frame early (firmware **2026.8.42**+), and the reconnect clears it like any other. The provider stores the forecast (`next_wake_at` / `next_render_at` / `sleep_reason` on the frame row, cleared again on the next connect), **terminates the socket itself** — a halted chip sends no close frame, and waiting for the heartbeat to notice would keep the frame "connected" for up to a minute after it went dark — and records the disconnect as `asleep`. The SPA shows "asleep · wakes in 5 min" (and "overdue" when the wake never comes) instead of "last seen just now"; for firmware without the message it estimates the wake from the pushed power settings. The ESP32 metrics sample carries `onBattery` (the firmware's own cell-present test) for that estimate |
+| `sleep` | `{"wake_in_seconds", "next_render_at"?, "reason", "wake_check"}` | ESP32 (firmware **2026.8.41**+), sent synchronously right before `esp_deep_sleep` halts the CPU: back (and redialing) in `wake_in_seconds`; `next_render_at` is the unix time of the next panel refresh (omitted without a synced clock; later than the wake when the wake is only a `wake_check_seconds` command check-in, `wake_check: true`); `reason` is `battery` / `always` / `battery_critical`, or `checkin` from a board without PSRAM closing its check-in ("Hardware the cloud renders for" below): awake and pulling pictures, back on the socket in `wake_in_seconds`, which the SPA shows as "next check-in in 4 min". The forecast is an upper bound: a press on a registered GPIO button wakes the frame early (firmware **2026.8.42**+), and the reconnect clears it like any other. The provider stores the forecast (`next_wake_at` / `next_render_at` / `sleep_reason` on the frame row, cleared again on the next connect), **terminates the socket itself** — a halted chip sends no close frame, and waiting for the heartbeat to notice would keep the frame "connected" for up to a minute after it went dark — and records the disconnect as `asleep`. The SPA shows "asleep · wakes in 5 min" (and "overdue" when the wake never comes) instead of "last seen just now"; for firmware without the message it estimates the wake from the pushed power settings. The ESP32 metrics sample carries `onBattery` (the firmware's own cell-present test) for that estimate |
 | `scene_ack` | `{"checksum", "active_scene"}` | after a successful `set_scenes` or `scenes_patch`, drives provider-side sync state. When the acked checksum matches the provider's current assigned set, the provider also promotes its per-scene deploy ledger (`assigned_scene_state` → `deployed_scene_state` on the frame row) so the workspace can name WHICH scene is still pending on later edits |
 | `assets` | `{"id", "assets": […], "truncated"?}` | reply to `assets_list`; the provider caches the latest listing per frame (the reference provider rejects listings over **256 KiB** of JSON rather than truncating them) |
 | `asset_chunk` | `{"id", "seq", "data", "done", …}` | reply stream to `asset_get`, `image_get` and `scenes_get` (the command the `id` names decides where the bytes go — a `scenes_get` reply is never stored as an asset); the provider reassembles in order, bounds the total at its per-file cap, and discards the partial file on a chunk carrying `"error"` or on disconnect |
@@ -1555,6 +1555,28 @@ POST, the same, with {nowMs, edges?, events?} (at most 16 KiB) when the device h
 - **Logs.** A render puts `render:server` (or `render:error`) and the
   scene's error lines on the frame's log, `source: "cloud"`, where the frame
   has `telemetry:logs`.
+- **A board without PSRAM checks in.** An ESP32-C3 (and any ESP32 without
+  PSRAM) does its TLS on its internal RAM, which holds one session at a time,
+  so it keeps no management socket open beside its pulls
+  (`embedded/esp32/main/fos_checkin.h`). After each pass, its pull done, the
+  render task opens the socket; the hub says `ready` with what it queued and
+  delivers it; once that is through and 1.5 s pass quietly (or 30 s at most),
+  the board sends `sleep` with `reason: "checkin"` and `wake_in_seconds` the
+  wait to its next pull, and closes. A pass closes a check-in still open
+  before its pull, once what is queued is through (5 s at most: a verb that
+  asks for a render, a switch, starts that pass with more behind it). At
+  most one a minute while it stays awake (a key or a tap is a
+  pass too) and none while it is pressed; a pass that ends in a deep sleep
+  checks in every time, and its own `sleep` goes on that socket. An update's
+  fetches take the same turn (`fos_cloud_link_turn_take` in `fos_ota.c`), so
+  a `notify_update_available` heard in a check-in runs once its socket is
+  down. Logs reach the cloud only during a check-in (a runtime's log ring is
+  replayed at its `ready`); the C3's thin-client stub keeps no ring, so its
+  lines, `cloud:checkin` included, are on its console alone. Firmware before this dialed the socket only
+  with 128 KB of free PSRAM, so such a board enrolled and pulled and never
+  heard a command, a settings push or an update notice. The internal-RAM
+  floors it dials on (48 KB free, 20 KB in one block) are a starting point:
+  measure them on a board (`docs/esp32-memory.md`).
 
 ## Provider-side HTTP API (account-authenticated)
 
