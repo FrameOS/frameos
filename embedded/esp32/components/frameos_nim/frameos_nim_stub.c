@@ -11,8 +11,8 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 
-#define STUB_LOG_SLOTS 8
-#define STUB_LOG_LINE_MAX 512
+#define STUB_LOG_SLOTS 2
+#define STUB_LOG_LINE_MAX 384
 
 static char s_stub_backend_url[192] = "";
 static char s_stub_backend_auth[192] = "";
@@ -253,9 +253,11 @@ bool frameos_nim_send_event_wait(uint32_t origin, const char *event, const char 
     if (busy) *busy = false;
     return false;
 }
+static bool s_stub_bootup_sent = false;
 void frameos_nim_log_hook(const char *msg)
 {
     if (!msg || !msg[0] || !s_stub_send_logs || !s_stub_upload_enabled) return;
+    if (s_stub_bootup_sent || strstr(msg, "bootup") == NULL) return;
     if (!s_stub_backend_url[0] || !s_stub_backend_auth[0]) return;
     stub_ensure_lock();
     if (!s_stub_log_lock || xSemaphoreTake(s_stub_log_lock, pdMS_TO_TICKS(50)) != pdTRUE) return;
@@ -284,7 +286,7 @@ bool frameos_nim_flush_log_batch(void)
         xSemaphoreGive(s_stub_log_lock);
         return false;
     }
-    static char body[2048];
+    char body[896];
     size_t pos = 0;
     pos += (size_t)snprintf(body, sizeof(body), "{\"logs\":[");
     bool first = true;
@@ -325,6 +327,7 @@ bool frameos_nim_flush_log_batch(void)
         ESP_LOGW("fos_stub_log", "POST %s failed: err=%s status=%d", url, esp_err_to_name(err), status);
         return false;
     }
+    s_stub_bootup_sent = true;
     return true;
 }
 void frameos_nim_flush_logs(void)

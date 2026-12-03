@@ -963,8 +963,8 @@ void app_main(void)
         frameos_nim_set_log_upload_enabled(true);
         if (config->assets_sd.enabled) fos_assets_sd_log_status();
         if (fos_rtc_present()) fos_rtc_log_status();
-        log_bootup_event(true);
         fos_http_start(false);
+        log_bootup_event(true);
 #if !CONFIG_IDF_TARGET_ESP32
         fos_ota_start_periodic_task(24);
 #endif

@@ -1,6 +1,7 @@
 #include "frameos_display.h"
 
-#include <stdio.h>
+#include <fcntl.h>
+#include <unistd.h>
 #include <string.h>
 
 #include "driver/gpio.h"
@@ -773,7 +774,8 @@ static void hint_take(bool *usable, fos_it8951_rect_t *box)
 }
 
 
-#include <stdio.h>
+#include <fcntl.h>
+#include <unistd.h>
 
 extern void EPD_7IN5B_V2_WaitUntilIdle(void);
 extern void EPD_7IN5B_V2_Sleep(void);
@@ -833,11 +835,16 @@ static uint32_t hash_red_plane_7in5b(const uint8_t *buf, size_t len)
 
 static bool save_prev_bw_7in5b(const uint8_t *buf)
 {
-    FILE *f = fopen("/state/prev_bw.bin", "wb");
-    if (!f) return false;
-    size_t n = fwrite(buf, 1, 48000, f);
-    fclose(f);
-    return n == 48000;
+    int fd = open("/state/prev_bw.bin", O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0) return false;
+    size_t off = 0;
+    while (off < 48000) {
+        ssize_t n = write(fd, buf + off, 48000 - off);
+        if (n <= 0) { close(fd); return false; }
+        off += (size_t)n;
+    }
+    close(fd);
+    return true;
 }
 
 /* GxEPD2_750c_GDEW075Z08 register-loaded B/W partial refresh LUTs. */
@@ -878,12 +885,12 @@ static esp_err_t try_gdew075z08_bw_partial(const uint8_t *buf, size_t len)
     if (len != 96000 || !s_7in5b_has_base || s_7in5b_partials_since_full >= 10) return ESP_ERR_NOT_SUPPORTED;
     if (hash_red_plane_7in5b(buf, len) != s_7in5b_red_hash) return ESP_ERR_NOT_SUPPORTED;
 
-    FILE *prev = fopen("/state/prev_bw.bin", "rb");
-    if (!prev) return ESP_ERR_NOT_SUPPORTED;
+    int prev_fd = open("/state/prev_bw.bin", O_RDONLY);
+    if (prev_fd < 0) return ESP_ERR_NOT_SUPPORTED;
 
     esp_err_t err = ensure_module();
     if (err != ESP_OK) {
-        fclose(prev);
+        close(prev_fd);
         return err;
     }
 
@@ -957,13 +964,13 @@ static esp_err_t try_gdew075z08_bw_partial(const uint8_t *buf, size_t len)
     size_t sent = 0;
     while (sent < 48000) {
         size_t want = (48000 - sent) < sizeof(chunk) ? (48000 - sent) : sizeof(chunk);
-        size_t got = fread(chunk, 1, want, prev);
-        if (got == 0) break;
+        ssize_t got = read(prev_fd, chunk, want);
+        if (got <= 0) break;
         DEV_SPI_Write_nByte(chunk, (uint32_t)got);
-        sent += got;
+        sent += (size_t)got;
     }
     DEV_Digital_Write(EPD_CS_PIN, 1);
-    fclose(prev);
+    close(prev_fd);
 
     /* New B/W frame -> 0x10 */
     gdew_cmd(0x10);
