@@ -116,7 +116,7 @@ esp_err_t fos_config_parse_pins(const char *spec, fos_pins_t *pins)
         if (!eq) return ESP_ERR_INVALID_ARG;
         *eq = '\0';
         int value = atoi(eq + 1);
-        if (value < -1 || value > 48) return ESP_ERR_INVALID_ARG;
+        if (value < -1 || value > FOS_GPIO_PIN_MAX) return ESP_ERR_INVALID_ARG;
         if (strcmp(tok, "rst") == 0) pins->rst = value;
         else if (strcmp(tok, "dc") == 0) pins->dc = value;
         else if (strcmp(tok, "cs") == 0) pins->cs = value;
@@ -146,7 +146,7 @@ esp_err_t fos_config_parse_assets_sd_pins(const char *spec, fos_assets_sd_config
         if (!eq) return ESP_ERR_INVALID_ARG;
         *eq = '\0';
         int value = atoi(eq + 1);
-        if (value < -1 || value > 48) return ESP_ERR_INVALID_ARG;
+        if (value < -1 || value > FOS_GPIO_PIN_MAX) return ESP_ERR_INVALID_ARG;
         if (strcmp(tok, "cs") == 0) assets_sd->cs = value;
         else if (strcmp(tok, "sck") == 0) assets_sd->sck = value;
         else if (strcmp(tok, "miso") == 0) assets_sd->miso = value;
@@ -187,7 +187,7 @@ esp_err_t fos_config_parse_mic_pins(const char *spec, fos_mic_pins_t *mic_pins)
         if (!eq) return ESP_ERR_INVALID_ARG;
         *eq = '\0';
         int value = atoi(eq + 1);
-        if (value < -1 || value > 48) return ESP_ERR_INVALID_ARG;
+        if (value < -1 || value > FOS_GPIO_PIN_MAX) return ESP_ERR_INVALID_ARG;
         if (strcmp(tok, "clk") == 0) mic_pins->clk = value;
         else if (strcmp(tok, "data") == 0) mic_pins->data = value;
         else if (strcmp(tok, "pwr") == 0) mic_pins->pwr = value;
@@ -224,7 +224,7 @@ static esp_err_t parse_pin_slots(const char *spec, const fos_pin_slot_t *slots, 
         if (!eq) return ESP_ERR_INVALID_ARG;
         *eq = '\0';
         int value = atoi(eq + 1);
-        if (value < -1 || value > 48) return ESP_ERR_INVALID_ARG;
+        if (value < -1 || value > FOS_GPIO_PIN_MAX) return ESP_ERR_INVALID_ARG;
         size_t i = 0;
         for (; i < slot_count; i++) {
             if (strcmp(tok, slots[i].name) == 0) break;
@@ -302,7 +302,7 @@ esp_err_t fos_config_parse_i2c_buses(const char *spec, fos_i2c_bus_t *buses, uin
             if (!eq) return ESP_ERR_INVALID_ARG;
             *eq = '\0';
             int value = atoi(eq + 1);
-            if (value < 0 || value > 48) return ESP_ERR_INVALID_ARG;
+            if (value < 0 || value > FOS_GPIO_PIN_MAX) return ESP_ERR_INVALID_ARG;
             if (strcmp(tok, "sda") == 0) sda = value;
             else if (strcmp(tok, "scl") == 0) scl = value;
             else return ESP_ERR_INVALID_ARG;
@@ -413,7 +413,7 @@ esp_err_t fos_config_parse_gpio_buttons(const char *spec, fos_config_t *config)
         char *end = NULL;
         long pin = strtol(line, &end, 10);
         if (end == line || *end != '\0') return ESP_ERR_INVALID_ARG;
-        if (pin < 0 || pin > 48) return ESP_ERR_INVALID_ARG;
+        if (pin < 0 || pin > FOS_GPIO_PIN_MAX) return ESP_ERR_INVALID_ARG;
         const char *reserved = fos_config_gpio_pin_reserved((int)pin);
         if (reserved != NULL) {
             /* Every writer lands here — NVS at boot, the USB console, the

@@ -35,6 +35,15 @@ static const char *TAG = "usb_cdc";
 
 static bool s_up = false;
 static SemaphoreHandle_t s_rx;
+/* Set at the console's first read. The port is up from the top of app_main
+ * (main.c), the console a while later (90 s on a first boot, which formats
+ * /state). What the host sends meanwhile is dropped: a browser flasher probes
+ * `usb_api status` every few seconds while it waits, and kept, every probe
+ * would be answered at once when the console came, after the one the flasher
+ * took, in front of the replies to what it sends next. Dropped, a board still
+ * booting answers nothing, as one whose port is not up yet does. */
+static volatile bool s_reading = false;
+static uint32_t s_dropped = 0;
 
 /* ------------------------------------------------------------ the reset */
 
@@ -106,12 +115,24 @@ static void on_rx(int itf, cdcacm_event_t *event)
 {
     (void)itf;
     (void)event;
+    if (!s_reading) {
+        /* In TinyUSB's own task: this read arms the endpoint where no packet
+         * is being copied (FOS_USB_CDC_CORE). */
+        uint8_t sink[64];
+        size_t got = 0;
+        while (tinyusb_cdcacm_read(CDC_ITF, sink, sizeof(sink), &got) == ESP_OK && got > 0) s_dropped += got;
+        return;
+    }
     xSemaphoreGive(s_rx);
 }
 
 int fos_usb_cdc_read(uint8_t *buf, size_t len, TickType_t ticks)
 {
     if (!s_up) return -1;
+    if (!s_reading) {
+        s_reading = true;
+        if (s_dropped) ESP_LOGI(TAG, "dropped %u bytes sent before the console started", (unsigned)s_dropped);
+    }
     TickType_t start = xTaskGetTickCount();
     for (;;) {
         size_t got = 0;
@@ -250,7 +271,9 @@ esp_err_t fos_usb_cdc_start(void)
     esp_err_t err = esp_timer_create(&timer_args, &s_reset_timer);
     if (err != ESP_OK) return err;
 
-    const tinyusb_config_t usb = TINYUSB_DEFAULT_CONFIG();
+    tinyusb_config_t usb = TINYUSB_DEFAULT_CONFIG();
+    usb.task.xCoreID = FOS_USB_CDC_CORE;
+    usb.task.priority = FOS_USB_CDC_TASK_PRIORITY;
     err = tinyusb_driver_install(&usb);
     if (err != ESP_OK) return err;
     const tinyusb_config_cdcacm_t acm = {
@@ -262,7 +285,14 @@ esp_err_t fos_usb_cdc_start(void)
     if (err != ESP_OK) return err;
     s_up = true;
     err = mirror_stdout();
-    if (err != ESP_OK) ESP_LOGE(TAG, "stdout is not mirrored to the USB port: %s", esp_err_to_name(err));
+    if (err != ESP_OK) {
+        /* Said on the port too: the log line goes to the UART alone, and a
+         * port that reads its commands and answers none looks like a dead
+         * USB stack (the VFS table was full, 2026-12-03). */
+        ESP_LOGE(TAG, "stdout is not mirrored to the USB port: %s", esp_err_to_name(err));
+        static const char note[] = "console: stdout is not mirrored to this port, commands run unanswered\r\n";
+        cdc_put((const uint8_t *)note, sizeof(note) - 1);
+    }
     return ESP_OK;
 }
 

@@ -578,7 +578,7 @@ static bool apply_frame_settings(const cJSON *frame)
 
     const cJSON *battery_pin = cJSON_GetObjectItem(frame, "batteryPin");
     if (cJSON_IsNumber(battery_pin) && battery_pin->valuedouble >= -1 &&
-        battery_pin->valuedouble <= 48 &&
+        battery_pin->valuedouble <= FOS_GPIO_PIN_MAX &&
         config->battery_pin != (int8_t)battery_pin->valuedouble &&
         settings_pin_usable("batteryPin", (int)battery_pin->valuedouble)) {
         config->battery_pin = (int8_t)battery_pin->valuedouble;
@@ -598,7 +598,7 @@ static bool apply_frame_settings(const cJSON *frame)
 
     const cJSON *battery_enable_pin = cJSON_GetObjectItem(frame, "batteryEnablePin");
     if (cJSON_IsNumber(battery_enable_pin) && battery_enable_pin->valuedouble >= -1 &&
-        battery_enable_pin->valuedouble <= 48 &&
+        battery_enable_pin->valuedouble <= FOS_GPIO_PIN_MAX &&
         config->battery_enable_pin != (int8_t)battery_enable_pin->valuedouble &&
         settings_pin_usable("batteryEnablePin", (int)battery_enable_pin->valuedouble)) {
         config->battery_enable_pin = (int8_t)battery_enable_pin->valuedouble;
@@ -610,7 +610,7 @@ static bool apply_frame_settings(const cJSON *frame)
      * Live: the next tone reads both (fos_buzzer.c), no restart. */
     const cJSON *buzzer_pin = cJSON_GetObjectItem(frame, "buzzerPin");
     if (cJSON_IsNumber(buzzer_pin) && buzzer_pin->valuedouble >= -1 &&
-        buzzer_pin->valuedouble <= 48 &&
+        buzzer_pin->valuedouble <= FOS_GPIO_PIN_MAX &&
         config->buzzer_pin != (int8_t)buzzer_pin->valuedouble &&
         settings_pin_usable("buzzerPin", (int)buzzer_pin->valuedouble)) {
         config->buzzer_pin = (int8_t)buzzer_pin->valuedouble;
@@ -626,7 +626,7 @@ static bool apply_frame_settings(const cJSON *frame)
     /* The status LED the notes light (fos_led.c) and how it is lit; -1 =
      * none. Live: the next note reads both. */
     const cJSON *led_pin = cJSON_GetObjectItem(frame, "ledPin");
-    if (cJSON_IsNumber(led_pin) && led_pin->valuedouble >= -1 && led_pin->valuedouble <= 48 &&
+    if (cJSON_IsNumber(led_pin) && led_pin->valuedouble >= -1 && led_pin->valuedouble <= FOS_GPIO_PIN_MAX &&
         config->led_pin != (int8_t)led_pin->valuedouble &&
         settings_pin_usable("ledPin", (int)led_pin->valuedouble)) {
         config->led_pin = (int8_t)led_pin->valuedouble;
@@ -697,7 +697,7 @@ static bool apply_frame_settings(const cJSON *frame)
         for (size_t i = 0; i < sizeof(mic_keys) / sizeof(mic_keys[0]); i++) {
             const cJSON *value = cJSON_GetObjectItem(frame, mic_keys[i].key);
             int8_t *slot = (int8_t *)((char *)&config->mic_pins + mic_keys[i].offset);
-            if (cJSON_IsNumber(value) && value->valuedouble >= -1 && value->valuedouble <= 48 &&
+            if (cJSON_IsNumber(value) && value->valuedouble >= -1 && value->valuedouble <= FOS_GPIO_PIN_MAX &&
                 *slot != (int8_t)value->valuedouble &&
                 settings_pin_usable(mic_keys[i].key, (int)value->valuedouble)) {
                 *slot = (int8_t)value->valuedouble;

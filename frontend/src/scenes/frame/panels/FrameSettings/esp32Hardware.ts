@@ -700,14 +700,14 @@ export const ESP32_HARDWARE_PRESET_CONFIGS: Partial<Record<FrameEmbeddedHardware
       mountPath: '/srv/assets',
     },
   },
-  // An ESP32-S31 (RISC-V, 16 MB of flash and of PSRAM): the S3's renderer on
+  // An ESP32-S31 (RISC-V, 16 MB of flash, 32 MB of PSRAM): the S3's renderer on
   // its own release image. Its USB-C is the chip's USB OTG, the console a CDC.
   espressif_esp_mosaico: {
     label: 'Espressif ESP-Mosaico (2.16" AMOLED ESP32-S31)',
     platform: EMBEDDED_ESP32_S31,
     device: 'amoled.co5300_480x480',
     flashSize: '16MB',
-    psramMB: 16,
+    psramMB: 32,
     pins: ESP32_ESPRESSIF_ESP_MOSAICO_PIN_LAYOUT,
   },
   elecrow_crowpanel_watch_2in01: {

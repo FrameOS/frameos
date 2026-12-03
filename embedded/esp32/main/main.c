@@ -84,6 +84,7 @@
 #include "frameos_nim.h"
 #include "fos_log_ring.h"
 #include "fos_restart.h"
+#include "fos_usb_cdc.h"
 
 /* The one external copy of fos_mem.h's inline fos_big_malloc. */
 extern inline void *fos_big_malloc(size_t size);
@@ -508,6 +509,16 @@ void app_main(void)
      * latches it on (the reTerminal Sticky's flip-flop): before anything
      * slower, so a short press is enough. */
     fos_charger_latch_power(config->hardware_preset);
+#if FOS_USB_CDC
+    /* A chip whose console is its USB OTG port (the S31's) puts the port up
+     * now, not where the console starts: a first boot formats /state before
+     * that (87 s on the ESP-Mosaico's 8 MB), and a browser flasher that found
+     * no port after its flash asked the person to pick it again meanwhile.
+     * The boot log goes out on it from here; what the host sends is dropped
+     * until the console reads (fos_usb_cdc.c), so a flasher's probes of a
+     * board still booting go unanswered, as they did with no port. */
+    if (fos_usb_cdc_start() != ESP_OK) ESP_LOGW(TAG, "USB console unavailable");
+#endif
 
     /* Before the wake check below: a button wake clicks the buzzer, and the
      * status LED that follows it (fos_led.c) lights with it. */

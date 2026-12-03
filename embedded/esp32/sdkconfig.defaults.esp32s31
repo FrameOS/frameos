@@ -33,3 +33,10 @@ CONFIG_TINYUSB_CDC_EP_BUFSIZE=512
 CONFIG_TINYUSB_DESC_MANUFACTURER_STRING="FrameOS"
 CONFIG_TINYUSB_DESC_PRODUCT_STRING="FrameOS"
 CONFIG_TINYUSB_DESC_CDC_STRING="FrameOS console"
+
+# The console's stdout reaches that port through a VFS of its own
+# (/dev/fos_cdc), registered after /dev/console, the UART, USB-Serial/JTAG,
+# /dev/null, lwIP's sockets, /state, /assets and the SD card: IDF's default of
+# eight was full by then, the registration failed and the port answered
+# nothing, its commands read and run (on the Mosaico, 2026-12-03).
+CONFIG_VFS_MAX_COUNT=12

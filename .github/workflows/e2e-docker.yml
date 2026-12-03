@@ -538,6 +538,11 @@ jobs:
             embedded/esp32/main/fos_config_parse.c embedded/esp32/main/tests/test_fos_config_parse.c \
             -o /tmp/test_fos_config_parse
           /tmp/test_fos_config_parse
+          cc -std=c11 -Wall -Wextra -Werror -O2 -DFOS_GPIO_PIN_MAX=61 -Iembedded/esp32/main \
+            -Iembedded/esp32/main/tests/host_shim \
+            embedded/esp32/main/fos_config_parse.c embedded/esp32/main/tests/test_fos_config_parse.c \
+            -o /tmp/test_fos_config_parse_s31
+          /tmp/test_fos_config_parse_s31
           cc -std=c11 -Wall -Wextra -Werror -O2 -Iembedded/esp32/main \
             embedded/esp32/main/tests/test_fos_schedule_catchup.c \
             -o /tmp/test_fos_schedule_catchup

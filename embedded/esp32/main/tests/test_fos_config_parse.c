@@ -11,7 +11,8 @@
  *      main/fos_config_parse.c main/tests/test_fos_config_parse.c \
  *      -o /tmp/test_fos_config_parse && /tmp/test_fos_config_parse
  *
- * (.github/workflows/e2e-docker.yml runs exactly that in CI.)
+ * and again with -DFOS_GPIO_PIN_MAX=61, the ESP32-S31's GPIOs (fos_config.h).
+ * (.github/workflows/e2e-docker.yml runs exactly those in CI.)
  */
 #include <math.h>
 #include <stdio.h>
@@ -36,7 +37,7 @@ static int g_checks = 0;
 /* The chip table the real one consults; here: an S3-shaped flash window. */
 const char *fos_config_gpio_pin_reserved(int pin)
 {
-    if (pin < 0 || pin > 48) return "not a GPIO on this chip";
+    if (pin < 0 || pin > FOS_GPIO_PIN_MAX) return "not a GPIO on this chip";
     if (pin >= 26 && pin <= 32) return "SPI flash / PSRAM pad";
     if (pin == 43 || pin == 44) return "claimed by a driver";
     return NULL;
@@ -82,7 +83,7 @@ static void test_parse_pins_refusals(void)
     fos_pins_t p = pins_all(1);
     CHECK(fos_config_parse_pins("rst", &p) == ESP_ERR_INVALID_ARG, "missing = accepted");
     CHECK(fos_config_parse_pins("rst=5,bogus=1", &p) == ESP_ERR_INVALID_ARG, "unknown key accepted");
-    CHECK(fos_config_parse_pins("rst=49", &p) == ESP_ERR_INVALID_ARG, "pin 49 accepted");
+    CHECK(fos_config_parse_pins("rst=62", &p) == ESP_ERR_INVALID_ARG, "pin 62 accepted");
     CHECK(fos_config_parse_pins("rst=-2", &p) == ESP_ERR_INVALID_ARG, "pin -2 accepted");
     CHECK(fos_config_parse_pins("RST=5", &p) == ESP_ERR_INVALID_ARG, "upper-case key accepted");
     CHECK(fos_config_parse_pins("rst=abc", &p) == ESP_OK && p.rst == 0,
@@ -106,7 +107,7 @@ static void test_parse_assets_sd_pins(void)
     CHECK(sd.enabled && !sd.autoformat && sd.max_freq_khz == 1234, "touched non-pin fields");
     CHECK(fos_config_parse_assets_sd_pins("rst=5", &sd) == ESP_ERR_INVALID_ARG,
           "display pin key accepted for the SD bus");
-    CHECK(fos_config_parse_assets_sd_pins("cs=49", &sd) == ESP_ERR_INVALID_ARG, "pin 49 accepted");
+    CHECK(fos_config_parse_assets_sd_pins("cs=62", &sd) == ESP_ERR_INVALID_ARG, "pin 62 accepted");
     CHECK(fos_config_parse_assets_sd_pins("cs", &sd) == ESP_ERR_INVALID_ARG, "missing = accepted");
     char out[64];
     sd.pwr = sd.det = -1;
@@ -397,13 +398,61 @@ static void test_parse_gpio_buttons(void)
           strcmp(again.gpio_buttons[1].label, "B two") == 0, "round trip differs");
 }
 
+/* Every parser takes the chip's last GPIO and refuses the one after it: an
+ * S3's 48, an S31's 61. Held to the S3's 48 on an S31, the ESP-Mosaico's bus
+ * on GPIO56 (its touch panel) and its BOOT key on GPIO61 were refused. */
+static void test_pin_bound_is_the_chips(void)
+{
+    char spec[64];
+    fos_pins_t pins = pins_all(1);
+    snprintf(spec, sizeof(spec), "busy=%d", FOS_GPIO_PIN_MAX);
+    CHECK(fos_config_parse_pins(spec, &pins) == ESP_OK && pins.busy == FOS_GPIO_PIN_MAX, "%s refused", spec);
+    snprintf(spec, sizeof(spec), "busy=%d", FOS_GPIO_PIN_MAX + 1);
+    CHECK(fos_config_parse_pins(spec, &pins) == ESP_ERR_INVALID_ARG, "%s accepted", spec);
+
+    fos_i2c_bus_t buses[FOS_I2C_BUSES_MAX];
+    uint8_t count = 0;
+    snprintf(spec, sizeof(spec), "sda=%d,scl=3", FOS_GPIO_PIN_MAX);
+    CHECK(fos_config_parse_i2c_buses(spec, buses, &count) == ESP_OK && count == 1 &&
+              buses[0].sda == FOS_GPIO_PIN_MAX, "%s refused", spec);
+    snprintf(spec, sizeof(spec), "sda=%d,scl=3", FOS_GPIO_PIN_MAX + 1);
+    CHECK(fos_config_parse_i2c_buses(spec, buses, &count) == ESP_ERR_INVALID_ARG, "%s accepted", spec);
+
+    fos_touch_pins_t touch;
+    snprintf(spec, sizeof(spec), "sda=%d,scl=3,int=6,rst=-1,en=-1", FOS_GPIO_PIN_MAX);
+    CHECK(fos_config_parse_touch_pins(spec, &touch) == ESP_OK && touch.sda == FOS_GPIO_PIN_MAX, "%s refused", spec);
+    snprintf(spec, sizeof(spec), "sda=%d,scl=3,int=6,rst=-1,en=-1", FOS_GPIO_PIN_MAX + 1);
+    CHECK(fos_config_parse_touch_pins(spec, &touch) == ESP_ERR_INVALID_ARG, "%s accepted", spec);
+
+    fos_config_t config;
+    reset_buttons(&config);
+    snprintf(spec, sizeof(spec), "%d:A", FOS_GPIO_PIN_MAX);
+    CHECK(fos_config_parse_gpio_buttons(spec, &config) == ESP_OK && config.gpio_button_count == 1 &&
+              config.gpio_buttons[0].pin == FOS_GPIO_PIN_MAX, "%s refused", spec);
+    reset_buttons(&config);
+    snprintf(spec, sizeof(spec), "%d:A", FOS_GPIO_PIN_MAX + 1);
+    CHECK(fos_config_parse_gpio_buttons(spec, &config) == ESP_ERR_INVALID_ARG && config.gpio_button_count == 2,
+          "%s accepted", spec);
+
+#if FOS_GPIO_PIN_MAX >= 61
+    /* The ESP-Mosaico's own (fos_board.c, the console's preset row). */
+    CHECK(fos_config_parse_i2c_buses("sda=56,scl=3", buses, &count) == ESP_OK && count == 1 && buses[0].sda == 56,
+          "the Mosaico's bus refused");
+    CHECK(fos_config_parse_touch_pins("sda=56,scl=3,int=6,rst=-1,en=-1", &touch) == ESP_OK && touch.sda == 56 &&
+              touch.irq == 6 && touch.rst == -1, "the Mosaico's touch panel refused");
+    reset_buttons(&config);
+    CHECK(fos_config_parse_gpio_buttons("7:AI\n61:BOOT", &config) == ESP_OK && config.gpio_button_count == 2 &&
+              config.gpio_buttons[1].pin == 61 && strcmp(config.gpio_buttons[1].label, "BOOT") == 0,
+          "the Mosaico's keys refused");
+#endif
+}
+
 static void test_parse_gpio_buttons_refusals_leave_config_untouched(void)
 {
     static const char *bad[] = {
         "5",            /* no colon */
         "x:A",          /* not a number */
         "5x:A",         /* trailing junk on the pin */
-        "49:A",         /* past the GPIO range */
         "-1:A",         /* "none" is not a button */
         "26:A",         /* SPI flash pad (chip table) */
         "43:A",         /* claimed by a driver (chip table) */
@@ -448,7 +497,7 @@ static void test_parse_touch_and_codec_pins(void)
           "touch %d/%d/%d/%d/%d", touch.sda, touch.scl, touch.irq, touch.rst, touch.en);
     CHECK(fos_config_parse_touch_pins("en=-1", &touch) == ESP_OK && touch.en == -1 && touch.sda == 3, "subset");
     CHECK(fos_config_parse_touch_pins("sda=3,scl=2,irq=21", &touch) == ESP_ERR_INVALID_ARG, "irq is not a key");
-    CHECK(fos_config_parse_touch_pins("sda=49", &touch) == ESP_ERR_INVALID_ARG && touch.sda == 3, "off the chip");
+    CHECK(fos_config_parse_touch_pins("sda=62", &touch) == ESP_ERR_INVALID_ARG && touch.sda == 3, "off the chip");
     CHECK(fos_config_parse_touch_pins("sda", &touch) == ESP_ERR_INVALID_ARG, "no value");
     char out[FOS_STR_LEN];
     fos_config_format_touch_pins(&touch, out, sizeof(out));
@@ -490,6 +539,7 @@ int main(void)
     test_normalize_render_scale();
     test_parse_gpio_buttons();
     test_parse_gpio_buttons_refusals_leave_config_untouched();
+    test_pin_bound_is_the_chips();
     test_format_gpio_buttons_is_bounded();
 
     printf("%d checks, %d failures\n", g_checks, g_failures);

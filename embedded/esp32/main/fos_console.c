@@ -869,7 +869,7 @@ static int cmd_set(int argc, char **argv)
               "rst=-1,dc=-1,cs=-1,cs2=-1,busy=-1,sck=-1,mosi=-1,pwr=-1",
               "0:BOOT",
               -1, 2.0f, -1, 0, 0 },
-            /* Espressif ESP-Mosaico V1.2 (ESP32-S31, 16 MB flash, 16 MB
+            /* Espressif ESP-Mosaico V1.2 (ESP32-S31, 16 MB flash, 32 MB
              * PSRAM): the square 2.16" 480x480 CO5300 AMOLED on QSPI, its
              * wiring the driver's own board table (lcd_qspi_amoled.c), so no
              * EPD pins; the AI key on GPIO7 and BOOT on GPIO61 (its POWER
@@ -2945,8 +2945,17 @@ esp_err_t fos_console_start(void)
     }
 #endif
 
-    if (xTaskCreate(fos_console_task, "console", FOS_CONSOLE_TASK_STACK_SIZE, NULL,
-                    FOS_CONSOLE_TASK_PRIORITY, NULL) != pdTRUE) {
+#if FOS_CONSOLE_HAS_USB_CDC
+    /* It reads the USB port: on TinyUSB's core and below its task, payload
+     * priority included (FOS_USB_CDC_CORE). */
+    _Static_assert(FOS_CONSOLE_PAYLOAD_PRIORITY < FOS_USB_CDC_TASK_PRIORITY,
+                   "the console must stay below TinyUSB's task while it reads a payload");
+    BaseType_t core = FOS_USB_CDC_CORE;
+#else
+    BaseType_t core = tskNO_AFFINITY;
+#endif
+    if (xTaskCreatePinnedToCore(fos_console_task, "console", FOS_CONSOLE_TASK_STACK_SIZE, NULL,
+                                FOS_CONSOLE_TASK_PRIORITY, NULL, core) != pdTRUE) {
         return ESP_FAIL;
     }
     return ESP_OK;

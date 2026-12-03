@@ -38,11 +38,24 @@
 #include "esp_err.h"
 #include "freertos/FreeRTOS.h"
 
-/* The USB device, the CDC-ACM interface and the stdout mirror. Once, from
- * the console's start. */
+/* TinyUSB's task, and the core every reader of the port runs on, below that
+ * priority. TinyUSB lets an OUT endpoint go (busy and claimed cleared) before
+ * the packet it took is copied out of the endpoint's buffer, and a read
+ * (tud_cdc_n_read) arms the endpoint again itself: from the other core, or
+ * from a task above TinyUSB's, it aimed the next packet at that buffer before
+ * the copy, and a usb_api payload lost one packet and had the next twice (4
+ * in 20 uploads of 363 KB on the ESP-Mosaico, 2026-12-03). On one core and
+ * below it, a reader never runs inside that window. Core 0: the render task
+ * holds core 1 on an LCD. */
+#define FOS_USB_CDC_CORE 0
+#define FOS_USB_CDC_TASK_PRIORITY 7
+
+/* The USB device, the CDC-ACM interface and the stdout mirror: early in
+ * app_main, and again from the console's start, where it does nothing. */
 esp_err_t fos_usb_cdc_start(void);
 
 /* Up to len bytes the host sent, waiting at most ticks for the first;
- * returns the count, 0 on timeout, -1 before fos_usb_cdc_start. */
+ * returns the count, 0 on timeout, -1 before fos_usb_cdc_start. The console's
+ * first call opens the port's input: what came before it was dropped. */
 int fos_usb_cdc_read(uint8_t *buf, size_t len, TickType_t ticks);
 #endif

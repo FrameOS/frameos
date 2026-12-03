@@ -16,7 +16,7 @@ from app.tasks.embedded_firmware import (
     ensure_embedded_frame_defaults,
 )
 
-# The Espressif ESP-Mosaico V1.2 (ESP32-S31, 16 MB flash, 16 MB PSRAM): a
+# The Espressif ESP-Mosaico V1.2 (ESP32-S31, 16 MB flash, 32 MB PSRAM): a
 # platform of its own, one release image (the 16 MB layout), the square
 # 480x480 CO5300 AMOLED on the AMOLED 1.75's QSPI driver, and the S31 image
 # starting as this board (main/fos_defaults.h).

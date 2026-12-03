@@ -469,7 +469,7 @@ EMBEDDED_WAVESHARE_AMOLED_1_75_CODEC = {
     "codecPins": "mclk=42,bclk=9,ws=45,din=10,dout=8,pa=46",
     "i2cBuses": "sda=15,scl=14",
 }
-# Espressif ESP-Mosaico V1.2 (ESP32-S31, 16 MB flash, 16 MB PSRAM): the
+# Espressif ESP-Mosaico V1.2 (ESP32-S31NRV32, 16 MB flash, 32 MB PSRAM): the
 # square 2.16" 480x480 AMOLED, a CO5300 on QSPI (CS50, SCLK42, D0-D3
 # 36/51/35/9, reset 44), the AMOLED 1.75's driver with a board row of its own
 # (embedded/esp32/components/frameos_display/lcd_qspi_amoled.c), so the EPD
@@ -1163,7 +1163,7 @@ EMBEDDED_HARDWARE_PRESETS: dict[str, dict[str, Any]] = {
         "device": "amoled.co5300_480x480",
         "platform": "esp32-s31",
         "flashSize": "16MB",
-        "psramMB": 16,
+        "psramMB": 32,
         "pins": EMBEDDED_ESPRESSIF_ESP_MOSAICO_PINS,
         "gpioButtons": EMBEDDED_ESPRESSIF_ESP_MOSAICO_GPIO_BUTTONS,
         **EMBEDDED_ESPRESSIF_ESP_MOSAICO_TOUCH,

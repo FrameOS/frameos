@@ -148,7 +148,7 @@ static bool shares_display_bus(const fos_config_t *config)
 
 static bool valid_pin(int8_t pin)
 {
-    return pin >= 0 && pin <= 48;
+    return pin >= 0 && pin <= FOS_GPIO_PIN_MAX;
 }
 
 /* A socket with no chip select is read as a 1-bit SD bus on the chip's
