@@ -9,7 +9,7 @@ import { DropdownMenu } from '../../../../components/DropdownMenu'
 import { Spinner } from '../../../../components/Spinner'
 import { ArrowDownTrayIcon, ArrowUpTrayIcon, MagnifyingGlassIcon, XMarkIcon } from '@heroicons/react/24/solid'
 import { ChevronRightIcon, ClockIcon, CommandLineIcon, StopCircleIcon } from '@heroicons/react/24/outline'
-import { EMBEDDED_ESP32_S3 } from '../../../../devices'
+import { EMBEDDED_ESP32_S3, EMBEDDED_ESP32_S31 } from '../../../../devices'
 import {
   webSerialBlockedByInsecureContext,
   webSerialSupported as isWebSerialSupported,
@@ -400,7 +400,8 @@ export function Logs({ fullScreen = false, compact = false, className }: LogsPro
   // answers for a self-hosted Pico thin client, which speaks the same
   // `usb_api` console.
   const isEsp32Frame =
-    (frame?.mode === 'embedded' && (frame.embedded?.platform || EMBEDDED_ESP32_S3) === EMBEDDED_ESP32_S3) ||
+    (frame?.mode === 'embedded' &&
+      [EMBEDDED_ESP32_S3, EMBEDDED_ESP32_S31].includes(frame.embedded?.platform || EMBEDDED_ESP32_S3)) ||
     frameSupportsUsbSerialConsole(frame)
   const showUsbLogControls = isEsp32Frame && webSerialSupported
   const usbLogStreamState = usbLogStreamStatesByFrameId[frameId]

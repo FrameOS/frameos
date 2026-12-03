@@ -181,6 +181,7 @@ describe("layoutPlatformForPartitions", () => {
     { platform: "esp32-s3-32mb" },
     { platform: "esp32-c3-generic" },
     { platform: "esp32-c3-8mb" },
+    { platform: "esp32-s31-generic" },
   ];
   const layout32 = [
     { name: "nvs", type: 1, subtype: 2, offset: 0x9000, size: 24 * 1024 },
@@ -200,6 +201,12 @@ describe("layoutPlatformForPartitions", () => {
   it("names the layout image a bigger board is running", () => {
     expect(layoutPlatformForPartitions("esp32-s3", layout32, assets)).toBe("esp32-s3-32mb");
     expect(layoutPlatformForPartitions("esp32-s3", layout16, assets)).toBe("esp32-s3-16mb");
+  });
+
+  it("keeps an ESP32-S31 on its own image, whose layout is the 16 MB one", () => {
+    expect(layoutPlatformForPartitions("esp32-s31", layout16, assets)).toBe("esp32-s31-generic");
+    expect(layoutPlatformForPartitions("esp32-s31", layout32, assets)).toBe("esp32-s31-generic");
+    expect(layoutPlatformForPartitions("esp32-s31-generic", [], assets)).toBe("esp32-s31-generic");
   });
 
   it("falls back to the generic image when the release has no image for the layout", () => {

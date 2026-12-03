@@ -325,6 +325,27 @@ COPY repo/apps repo/apps
 COPY repo/scenes repo/scenes
 COPY --from=app-builder /app/frameos /app/frameos
 
+# The ESP32-S31's firmware (the Espressif ESP-Mosaico's) builds on ESP-IDF
+# 6.1, where the chip is a preview target; the S3 and C3 stay on the 5.5
+# above. Espressif's own image of 6.1.1 (Ubuntu 24.04, every target's
+# toolchain), pinned by digest, with esp32-ci's Nim and sources. After
+# app-builder on purpose: the toolchain hash (embedded/esp32/ci_toolchain_image.sh)
+# stops there, and that script's `esp32-s31` reads this FROM line for the PR
+# job, which pulls the image and mounts the checkout as it does for the S3.
+FROM espressif/idf:v6.1.1@sha256:2b4f966c37eaedc19542b0637a5f850b2eff9478d8e858192aa0073d92c2dc91 AS esp32-s31-ci
+
+ENV PATH="/opt/nim/bin:${PATH}"
+
+WORKDIR /app
+
+COPY --from=nim-toolchain /opt/nim /opt/nim
+COPY --from=app-builder /root/.nimble /root/.nimble
+COPY backend/app backend/app
+COPY embedded embedded
+COPY repo/apps repo/apps
+COPY repo/scenes repo/scenes
+COPY --from=app-builder /app/frameos /app/frameos
+
 FROM ${PYTHON_IMAGE} AS python-deps
 
 ENV DEBIAN_FRONTEND=noninteractive

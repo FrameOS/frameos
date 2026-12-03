@@ -10,9 +10,21 @@
 
 #include <stdbool.h>
 
+#include "sdkconfig.h"
 #include "soc/soc_caps.h"
 
-#if SOC_I2S_SUPPORTS_PDM2PCM
+/* The receiver below is the S3's I2S0 as the S3 lays it out: its signal
+ * names, its PLL 160 MHz clock, ESP-IDF 5.5's GDMA calls. The ESP32-S31
+ * decodes PDM too, but its I2S is wired otherwise and it builds on ESP-IDF 6,
+ * so neither its microphone nor its codec's speaker run yet. The classic
+ * ESP32 decodes PDM as well, without the GDMA this receiver is fed by. */
+#if SOC_I2S_SUPPORTS_PDM2PCM && SOC_GDMA_SUPPORTED && CONFIG_IDF_TARGET_ESP32S3
+#define FOS_I2S_REGISTERS 1
+#else
+#define FOS_I2S_REGISTERS 0
+#endif
+
+#if FOS_I2S_REGISTERS
 #include "hal/hal_utils.h"
 
 /* Power the controller, reset the receiver and set it to 16-bit samples

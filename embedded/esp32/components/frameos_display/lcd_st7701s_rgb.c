@@ -238,6 +238,7 @@ void fos_lcd_st7701s_size(int *width, int *height)
 #include "driver/i2c_master.h"
 #include "esp_heap_caps.h"
 #include "esp_lcd_panel_ops.h"
+#include "esp_idf_version.h"
 #include "esp_lcd_panel_rgb.h"
 #include "esp_rom_sys.h"
 #include "esp_timer.h"
@@ -666,7 +667,12 @@ static esp_err_t rgb_init(void)
             .flags.pclk_active_neg = b->pclk_active_neg,
         },
         .data_width = 16,
+#if ESP_IDF_VERSION_MAJOR >= 6
+        /* 6.x names the frame buffer's format, where 5.5 counted its bits. */
+        .in_color_format = LCD_COLOR_FMT_RGB565,
+#else
         .bits_per_pixel = 16,
+#endif
         /* Three frame buffers (s_fbs): a new picture never lands in the one
          * being scanned (a single buffer showed the new picture's top over
          * the old one's bottom for a frame or two: a flicker every time the

@@ -14,6 +14,7 @@ const ROUND = new Set(['AMOLED_CO5300_466x466', 'LCD_ST77961_360x360'])
 const PANELS = {
   sensecap: ['seeed_sensecap_indicator_d1'],
   amoled175: ['waveshare_esp32_s3_touch_amoled_1_75'],
+  mosaico: ['espressif_esp_mosaico'],
   crowwatch: ['elecrow_crowpanel_watch_2in01'],
   crowadv7: ['elecrow_crowpanel_advance_7'],
   crowadv28: ['elecrow_crowpanel_advance_2in8'],
@@ -42,7 +43,8 @@ for (const [name, [presetKey, rotateOverride]] of Object.entries(PANELS)) {
     label: k.label, role: k.role, pin: pins[k.label] ?? synthetic++,
     ...(k.hold === false || PRESS_ONLY[presetKey]?.includes(k.label) ? { hold: false } : {}),
   }))
-  const thin = p.platform !== 'esp32-s3'
+  // The S3 and the S31 render on the board; a C3 or a Pico is drawn for.
+  const thin = p.platform !== 'esp32-s3' && p.platform !== 'esp32-s31'
   const psram = (p.psramMB || 8) * 1024 * 1024
   out[name] = {
     preset: presetKey, panel: p.panel, width: p.width, height: p.height, rotate,

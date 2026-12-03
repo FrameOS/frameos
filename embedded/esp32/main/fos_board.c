@@ -29,6 +29,7 @@ static const struct {
     {"esp32c61", "esp32-c61"},
     {"esp32h2", "esp32-h2"},
     {"esp32p4", "esp32-p4"},
+    {"esp32s31", "esp32-s31"},
 };
 
 const char *fos_board_target_name(const char *idf_target)
@@ -358,10 +359,10 @@ static const struct {
  * (Elecrow's config.h and lessons): GPIO47 high for the touch controller,
  * the microphone and the sensors, GPIO40 low for the LCD, its backlight and
  * the touch panel. -1 ends the list. */
-static const fos_board_rail_t k_watch_rails[] = {{47, 1}, {40, 0}, {-1, 0}};
+static const fos_board_rail_t k_watch_rails[] = {{47, 1, 0, false}, {40, 0, 0, false}, {-1, 0, 0, false}};
 /* The CrowPanel 1.46" rotary's LCD supply (VDD and VDDIO): GPIO1 high
  * (Elecrow's schematic, Q11 to Q10). */
-static const fos_board_rail_t k_rotary_1in46_rails[] = {{1, 1}, {-1, 0}};
+static const fos_board_rail_t k_rotary_1in46_rails[] = {{1, 1, 0, false}, {-1, 0, 0, false}};
 
 /* The boards with a crown or a knob: its two phases, pulled up, A the one
  * that leads for NEXT. The watch's GPIO19 leads (Elecrow's B; GPIO20 first
@@ -395,11 +396,28 @@ static bool is_x4_pro(const char *hardware_preset)
 /* The XTEINK X4 Pro's touch supply: GPIO1 high (the OEM's first write at
  * board init) and GPIO2 low, without which its GT911 never answers
  * (FreeInk's docs/xteink-x4pro-support.md, "Power rails"). */
-static const fos_board_rail_t k_x4_pro_rails[] = {{1, 1}, {2, 0}, {-1, 0}};
+static const fos_board_rail_t k_x4_pro_rails[] = {{1, 1, 0, false}, {2, 0, 0, false}, {-1, 0, 0, false}};
+
+/* The Espressif ESP-Mosaico V1.2 (Espressif's BSP, esp_mosaico.c): its 3.3 V
+ * switch, on when GPIO60 is low, feeds the display and the expansion modules,
+ * and the BSP opens it over 50 ms (BSP_VCC_3V3_RAMP_MS); GPIO57 is its power
+ * chip's (SAM8108) shutdown request, open-drain, low to ask, let go to stay
+ * on. */
+static const fos_board_rail_t k_mosaico_rails[] = {
+    {60, 0, 50, false},
+    {57, 1, 0, true},
+    {-1, 0, 0, false},
+};
+
+static bool is_mosaico(const char *hardware_preset)
+{
+    return hardware_preset && strcmp(hardware_preset, "espressif_esp_mosaico") == 0;
+}
 
 const fos_board_rail_t *fos_board_rails(const char *hardware_preset)
 {
     if (is_x4_pro(hardware_preset)) return k_x4_pro_rails;
+    if (is_mosaico(hardware_preset)) return k_mosaico_rails;
     int i = elecrow_round(hardware_preset);
     return i < 0 ? NULL : k_elecrow_rounds[i].rails;
 }
@@ -523,6 +541,12 @@ static const struct {
      * fos_gauge.c) and the GT911 touch panel (0x5d), powered by the board's
      * rails (GPIO1 high, GPIO2 low: fos_board_rails). */
     {"xteink_x4_pro", "sda=39,scl=38"},
+    /* The Espressif ESP-Mosaico V1.2's mainboard bus, SDA56/SCL3 (Espressif's
+     * BSP; V1.0 had it on 0/1, where V1.2 has the expansion modules' own
+     * bus): the CST9220 touch controller (0x5a), the ES8311 codec (0x19),
+     * the BMI270 IMU (0x69), the BMM150 magnetometer and the BQ27220 fuel
+     * gauge (0x55, fos_gauge.c). */
+    {"espressif_esp_mosaico", "sda=56,scl=3"},
 };
 
 const char *fos_board_i2c_buses(const char *hardware_preset)
@@ -661,6 +685,11 @@ static const struct {
      * reset GPIO4; its supply is the board's rails (GPIO2 low: FreeInk's
      * BoardConfig.h, confirmed on hardware there). */
     {"xteink_x4_pro", "sda=39,scl=38,int=10,rst=4,en=-1"},
+    /* The ESP-Mosaico V1.2's Hynitron CST9220 (0x5a, the CST9217's protocol)
+     * on the mainboard bus (SDA56/SCL3, which fos_i2c.c lends it), INT GPIO6,
+     * no reset line; its supply is the board's 3.3 V switch (fos_board_rails).
+     * Espressif's BSP neither swaps nor mirrors its axes. */
+    {"espressif_esp_mosaico", "sda=56,scl=3,int=6,rst=-1,en=-1"},
 };
 
 /* A glass mounted against its panel. The Indicator's sits upside down: a tap

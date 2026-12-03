@@ -14,6 +14,7 @@ import {
   BUILDROOT_RASPBERRY_PI_64,
   EMBEDDED_ESP32_C3,
   EMBEDDED_ESP32_S3,
+  EMBEDDED_ESP32_S31,
   EMBEDDED_PICO_2W,
   EMBEDDED_PICO_W,
   EMBEDDED_VIRTUAL,
@@ -388,6 +389,18 @@ const XTEINK_X4_PRO_PINS: NonNullable<NonNullable<NewFrameFormType['device_confi
   mosi: 11,
   pwr: -1,
 }
+// The ESP-Mosaico's AMOLED is wired by the firmware's board table too.
+// Mirrors EMBEDDED_ESPRESSIF_ESP_MOSAICO_PINS.
+const ESPRESSIF_ESP_MOSAICO_PINS: NonNullable<NonNullable<NewFrameFormType['device_config']>['pins']> = {
+  rst: -1,
+  dc: -1,
+  cs: -1,
+  cs2: -1,
+  busy: -1,
+  sck: -1,
+  mosi: -1,
+  pwr: -1,
+}
 // The Sunton ESP32-8048S070's LCD is wired by the firmware's board table too.
 const SUNTON_ESP32_8048S070_PINS: NonNullable<NonNullable<NewFrameFormType['device_config']>['pins']> = {
   rst: -1,
@@ -712,6 +725,14 @@ const EMBEDDED_HARDWARE_PRESET_CONFIGS: Partial<Record<FrameEmbeddedHardwarePres
     psramMB: 8,
     pins: WAVESHARE_AMOLED_1_75_PINS,
     sdCardAssets: WAVESHARE_AMOLED_1_75_SD_CARD_ASSETS,
+  },
+  espressif_esp_mosaico: {
+    label: 'Espressif ESP-Mosaico (2.16" AMOLED ESP32-S31)',
+    platform: EMBEDDED_ESP32_S31,
+    device: 'amoled.co5300_480x480',
+    flashSize: '16MB',
+    psramMB: 16,
+    pins: ESPRESSIF_ESP_MOSAICO_PINS,
   },
   elecrow_crowpanel_watch_2in01: {
     label: 'Elecrow CrowPanel 2.01" watch (ESP32-S3)',
@@ -1280,7 +1301,7 @@ export function NewFrame({ headerAction }: { headerAction?: JSX.Element }): JSX.
               onClick={() => setNewFrameValues(setInstallMethodValues('embedded', savedSettings))}
               title="Flash embedded device"
               description={
-                'ESP32-S3/C3 boards and e-ink devices like the TRMNL, XTEINK X4, Inky Frame (Pico W), reTerminal, and CrowPanel.' +
+                'ESP32-S3/C3/S31 boards and e-ink devices like the TRMNL, XTEINK X4, Inky Frame (Pico W), reTerminal, and CrowPanel.' +
                 (embeddedUsbFlasherHost
                   ? ` This page can't reach USB, so the USB part goes through ${embeddedUsbFlasherHost}, with this frame's settings.`
                   : '')

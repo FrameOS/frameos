@@ -61,6 +61,9 @@ describe("standalone boards", () => {
     expect(keys).toContain("seeed_xiao_ee04");
     // The X4 Pro is an S3 with PSRAM, unlike the X4: it runs on its own.
     expect(keys).toContain("xteink_x4_pro");
+    // The ESP-Mosaico is an ESP32-S31, flashed with that chip's own image.
+    expect(standaloneBoards.find((board) => board.key === "espressif_esp_mosaico")?.platform).toBe("esp32-s31");
+    expect(standaloneBoards.find((board) => board.key === "seeed_reterminal_e1002")?.platform).toBe("esp32-s3");
     // A C3 or a Pico is a thin client.
     for (const thin of ["trmnl_og", "trmnl_bwry", "xteink_x4", "esp32_c3_042_oled"]) {
       expect(keys).not.toContain(thin);
@@ -72,6 +75,7 @@ describe("standalone boards", () => {
     expect(boardFromQuery("?board=seeed_reterminal_e1002")).toBe("seeed_reterminal_e1002");
     expect(boardFromQuery("?board=custom")).toBe(CUSTOM_BOARD);
     expect(boardFromQuery("?board=xteink_x4_pro")).toBe("xteink_x4_pro");
+    expect(boardFromQuery("?board=espressif_esp_mosaico")).toBe("espressif_esp_mosaico");
     expect(boardFromQuery("?board=trmnl_og")).toBeNull();
     expect(boardFromQuery("")).toBeNull();
   });
@@ -300,6 +304,7 @@ describe("the boards' screens", () => {
     expect(standaloneBoardKind("seeed_sensecap_indicator_d1")).toEqual({ touch: true, fast: true, flashSize: "8MB" });
     expect(standaloneBoardKind("seeed_reterminal_sticky")).toEqual({ touch: true, fast: false, flashSize: "32MB" });
     expect(standaloneBoardKind("seeed_reterminal_e1002")).toEqual({ touch: false, fast: false, flashSize: "32MB" });
+    expect(standaloneBoardKind("espressif_esp_mosaico")).toEqual({ touch: true, fast: true, flashSize: "16MB" });
     expect(standaloneBoardKind(CUSTOM_BOARD)).toEqual({ touch: false, fast: false, flashSize: null });
     expect(standaloneBoardKind("")).toEqual({ touch: false, fast: null, flashSize: null });
   });

@@ -139,6 +139,9 @@ NATIVE_DEVICE_DIMENSIONS = {
     # The Waveshare ESP32-S3-Touch-AMOLED-1.75's round QSPI AMOLED (embedded/esp32
     # AMOLED_CO5300_466x466); no Pi driver.
     "amoled.co5300_466x466": (466, 466),
+    # The Espressif ESP-Mosaico's square QSPI AMOLED (embedded/esp32
+    # AMOLED_CO5300_480x480); no Pi driver.
+    "amoled.co5300_480x480": (480, 480),
     # The Elecrow CrowPanel 2.01" watch's GC9309 IPS on one SPI lane (embedded/esp32
     # LCD_GC9309_240x296); no Pi driver.
     "lcd.gc9309_240x296": (240, 296),

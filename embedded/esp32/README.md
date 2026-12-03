@@ -151,10 +151,29 @@ git clone --depth 1 --branch v5.5.4 --recursive --shallow-submodules \
 cd esp-idf && ./install.sh esp32s3,esp32c3
 ```
 
+The ESP32-S31 (the Espressif ESP-Mosaico) is the exception: it builds only
+on ESP-IDF 6.1.1, where it is a preview target (`idf.py --preview`). The
+release builds it in Espressif's own image, `espressif/idf:v6.1.1` (the
+Dockerfile's `esp32-s31-ci` stage, pinned by digest;
+`ci_toolchain_image.sh esp32-s31` names it). On a laptop, point
+`FRAMEOS_ESP32_S31_IDF_PATH` at a v6.1.1 checkout (`./install.sh esp32s31`)
+and the S3 and C3 keep theirs; `ci_build_image.sh` refuses an older IDF for
+the S31.
+
+The registry components (`main/idf_component.yml`) are pinned by two locks:
+`dependencies.lock` (what the S3 solves on 5.5.4) and
+`dependencies.lock.esp32s31` (what the S31 solves on 6.1.1, its extras
+`espressif/esp_tinyusb` and `espressif/cjson` included; `CMakeLists.txt`
+names it). A change to the manifest refreshes both, each from a configure of
+its own target in its own toolchain image: a lock whose manifest hash is
+stale is solved again at every build, from whatever the registry serves that
+day (`test_esp32_component_lock.py` holds the two to one manifest).
+
 Only the release job and local development build firmware: the self-hosted
 backend and the cloud flash the signed generic release image for a board's
 chip and flash layout and never compile. `ci_build_image.sh` is the release
-recipe (`FRAMEOS_ESP32_PLATFORM=esp32-{s3,c3}[-{4,8,16,32}mb]`); the on-device
+recipe (`FRAMEOS_ESP32_PLATFORM=esp32-{s3,c3}[-{4,8,16,32}mb]` or
+`esp32-s31`); the on-device
 Nim runtime needs `nim` (>= 2.2) on PATH, without it the S3 image builds in
 thin-client-only mode.
 
@@ -213,7 +232,7 @@ when QEMU reaches `app_main`, the script reports that stronger signal too.
 
 ## Chip targets and supported boards
 
-Three chip targets build from this project:
+Four chip targets build from this project:
 
 - **ESP32-S3** (default): the full firmware, including the on-device Nim/pixie
   renderer and QuickJS. Needs a module with PSRAM for local rendering.
@@ -243,6 +262,60 @@ Three chip targets build from this project:
   backend flashes it, flash.frameos.net does from a backend, and the cloud's
   Add frame flasher does as a bare panel (FrameOS Cloud draws for it, one of
   the plan's frames drawn by FrameOS Cloud).
+- **ESP32-S31**: the full firmware, as the S3's, for the Espressif
+  ESP-Mosaico (two RISC-V cores, 16 MB of flash and 32 MB of PSRAM in the
+  package). One image, `esp32-s31-generic`, in the 16 MB OTA layout
+  (`partitions_ota_16mb.csv`: 4032 KB OTA slots, the first build 93.2 % full),
+  on ESP-IDF 6.1.1 (see Toolchain; `sdkconfig.defaults.esp32s31` is its
+  overlay, newlib kept over 6.x's Picolibc for `fos_printf.c` /
+  `fos_sscanf.c`). Its size report has totals only: IDF 6.1's
+  `esp_idf_size` writes no `--format json`, the per-archive table the S3's
+  report reads.
+
+  **Its USB-C is the chip's USB OTG port**, not a USB-Serial/JTAG and not a
+  USB-UART bridge. The firmware's console there is a CDC-ACM device
+  (`main/fos_usb_cdc.c`, TinyUSB, Espressif's 303a:4001, named FrameOS), the
+  console's third channel beside the UART, and its control lines reset the
+  chip the way a bridge's auto-reset circuit would (`main/fos_usb_reset.c`,
+  host-tested): esptool's and the browsers' DTR/RTS reset starts the ROM's
+  download mode, by the chip's force-download bit. The ROM downloads over the
+  same port under its own USB identity, so a host sees another device each
+  time the board changes between the two. esptool on the command line finds
+  it again by itself (or hold BOOT while pressing RESET and name the port);
+  in a browser a page may only open a device the person chose, so every
+  browser flasher (`embeddedFlashRun.ts`, the cloud's Add frame) asks twice:
+  once for the download device after the reset, once for FrameOS after the
+  flash (`askForPortAgain`, `PortAgainPrompt.tsx`: a button, because the
+  port prompt needs a click). A port already granted is taken without asking.
+  After the flash the board is reset by its RTC watchdog as the S3 is
+  (`esp32WatchdogReset.ts`, the S31's LP_WDT at 0x20801000, from esptool's
+  `targets/esp32s31.py`), and a flasher talking to the ROM's download device
+  sends it no reset of the control lines (`no_reset`): it is in download
+  mode already.
+
+  **On the board** (an ESP-Mosaico V1.2, 2026-12-03): flashed by esptool-js's
+  stub, as the browser flashers do, and by esptool 5.7. esptool 5.3.1's S31
+  stub fails every read from 0x50000 on, so use 5.7 or later on the command
+  line. The reset into download mode, the force-download bit cleared by a
+  masked write and the watchdog's reset work as described above. The board
+  showed three faults, each fixed:
+
+  - IDF's eight VFS slots were full before the console's stdout mirror took
+    its own, so the port read commands and answered none
+    (`CONFIG_VFS_MAX_COUNT=12`).
+  - TinyUSB lets an OUT endpoint go before it copies the packet out of the
+    endpoint's buffer, and a read from the other core armed the endpoint
+    into that buffer again. 4 uploads in 20 lost a packet and doubled the
+    next. The console now reads on TinyUSB's core, below its task
+    (`FOS_USB_CDC_CORE`).
+  - The config's pins stopped at the S3's GPIO48, so the board's bus (GPIO56:
+    touch, gauge) and its BOOT key (GPIO61) were refused (`FOS_GPIO_PIN_MAX`).
+
+  The port comes up at the top of `app_main`: a first boot formats the 8 MB
+  /state for about 90 s before the console starts, and what the host sends
+  until the console reads is dropped, so a flasher's probes of a board still
+  booting go unanswered rather than all answered later. A payload crosses at about
+  1.2 MB/s (363 KB in 0.3 s), and 49 scenes (2.4 MB) were stored in 50 s.
 
 Known boards ship as hardware presets (`set hardware <preset>` on the console,
 or the preset dropdown in the frontends — the authoritative table is
@@ -348,6 +421,7 @@ for the two Spectra boards most of the bench work runs on:
 | `sunton_esp32_8048s070` | S3 | LCD_EK9716_800x480 7" IPS LCD (RGB, 16-bit colour) | Sunton (GUITION) ESP32-8048S070, 16MB flash, 8MB PSRAM (renders on-device); the LCD's wiring is the driver's board table (no SPI init, no IO expander), chosen by the preset or, without one, by the panel alone (`set panel LCD_EK9716_800x480`), backlight GPIO2, no EPD pins; the BOOT key GPIO0 (pressed: the screen off or on, twice: the scene switcher; a swipe in from the left or right edge: `back` or `forward`, up from the bottom: the scene switcher, down from the top: the frame's settings); GT911 touch on the chip's I2C 19/20 (the pads are claimed from the USB-Serial/JTAG PHY first, `fos_usb_pads.c`, and the console then offers no USB-Serial/JTAG channel), reset GPIO38, polled (its interrupt line is behind an unpopulated R17); microSD on its own SPI bus (CS10/SCK12/MISO13/MOSI11); USB is a CH340 on UART0 |
 | `elecrow_crowpanel_advance_7` | S3 | LCD_SC7277_800x480 7" IPS LCD (RGB, 16-bit colour) | Elecrow CrowPanel Advance 7.0" (hardware V1.2), ESP32-S3-WROOM-1-N16R8, 16MB flash, 8MB PSRAM (renders on-device, the generic image); the glass takes no init, its wiring the RGB driver's board table (`lcd_st7701s_rgb.c`: B GPIO21/47/48/45/38, G GPIO9-14, R GPIO7/17/18/3/46, DE42 VSYNC41 HSYNC40 PCLK39, falling edge, 21 MHz: 51 frames a second; at 12 MHz, 29, it flickered); the STC8H1K28 coprocessor at 0x30 on SDA15/SCL16 holds the GT911's reset and the backlight: `fos_board_i2c_writes` sends it 0x19 (touch out of reset) and 0x10 (backlight on) when the bus opens, and the backlight goes off and on through it (0x05 / 0x10, `fos_board_i2c_backlight`); the GT911 (polled, as Elecrow's driver has it: its INT on GPIO1 does not move) and the BM8563 clock (a PCF8563) on the same bus; BOOT GPIO0 (pressed: the screen off or on, twice: the scene switcher); the edges swipe. The DIP-switch-muxed microphone, speaker and TF slot are not driven; a V1.3+ board's coprocessor takes other commands (untried) |
 | `elecrow_crowpanel_advance_2in8` | S3 | LCD_ST7789_320x240 2.8" IPS LCD (SPI, 16-bit colour) | Elecrow CrowPanel Advance 2.8" (hardware V1.2), ESP32-S3-WROOM-1-N16R8, 16MB flash, 8MB PSRAM (renders on-device, the generic image); the ST7789 keeps its own picture and is sent only what changed, on one SPI lane at 80 MHz through the watch's driver (`lcd_qspi_amoled.c`: CS40, SCLK42, MOSI39, D/C41, no reset line, so a software reset; MADCTL 0xA0 for its landscape, inverted colours); the backlight on GPIO38 through a transistor, dimmable (`set brightness`, `dim_after`); the FocalTech FT6336U at 0x38 on SDA15/SCL16 (INT 47, reset 48) reports the glass in portrait, so its axes are swapped and x mirrored (`FOS_BOARD_TOUCH_ACROSS`); the LMD3526 PDM microphone on clock 9 / data 10 through an SGM3799 switch that GPIO45 high turns from the wireless header to it (`micPwrPin`); the passive buzzer on GPIO8 (4 kHz); the TF slot on CS7/SCK5/MISO4/MOSI6; BOOT GPIO0 (pressed: the screen off and on; twice: the scene switcher; held: voice chat); the edges swipe. No clock chip and no coprocessor on this size (its STC8G only lights the charge LEDs); the cell has no divider to an ADC. Not driven: the NS4168 I2S speaker amplifier (GPIO11-13, mute GPIO21) and the wireless module header. |
+| `espressif_esp_mosaico` | S31 | AMOLED_CO5300_480x480 2.16" square AMOLED (QSPI, 16-bit color) | Espressif ESP-Mosaico V1.2, ESP32-S31NRV32, 16MB flash, 32MB PSRAM (renders on-device, its own image, `esp32-s31-generic`); the CO5300 of the AMOLED 1.75's driver with a board row of its own (`lcd_qspi_amoled.c`: CS50, SCLK42, D0-D3 36/51/35/9, reset 44); the board's 3.3 V switch (GPIO60 low) and the power chip's line (GPIO57) are the firmware's (`fos_board_rails`); keys AI (GPIO7: pressed the Action, held Home) and BOOT (GPIO61: pressed the screen off or on, held the scene switcher), POWER the SAM8108 power chip's; the edges swipe; CST9220 touch (0x5a, INT 6, no reset line), the ES8311 codec, the BMI270 IMU and the BQ27220 gauge on SDA56/SCL3 (the gauge read, the codec, the microphone and the IMU not used yet); USB-C is the USB OTG port (see the ESP32-S31 above). On hardware: the flash, the console, the panel, Wi-Fi, the touch controller, the keys' levels and the gauge; taps and key presses unchecked |
 | `waveshare_esp32_s3_touch_amoled_1_75` | S3 | AMOLED_CO5300_466x466 1.75" round AMOLED (QSPI, 16-bit colour) | Waveshare ESP32-S3-Touch-AMOLED-1.75 and its -B (the same board in a case), ESP32-S3R8, 16MB flash, 8MB PSRAM (renders on-device, the generic image); the CO5300 keeps its own picture and is sent only the rectangle that changed (`lcd_qspi_amoled.c`: CS12, SCLK38, D0-D3 GPIO4-7, reset 39), so a flash write never tears it and there is no "Updating" screen; only the circle is glass (`fos_display_round`: the switcher, the settings, the keyboard, the edge swipes and the loading mark keep inside it, and with no frame page on a round panel it sets up through the hotspot like an e-paper board); BOOT GPIO0 (held: voice chat) and PWR on the TCA9554 expander's P4 (`fos_board_expander_keys`, no setting names it; pressed: the screen off or on, twice: the scene switcher); the edges swipe; CST9217 touch (0x5a, INT 11, reset 40, read on its interrupt alone), the ES8311 speaker and ES7210 microphones (MCLK42, BCLK9, WS45, DIN10, DOUT8, PA46), the AXP2101 gauge, the PCF85063 clock and the QMI8658 accelerometer (`imu`) all on SDA15/SCL14; TF slot in SPI mode (CS41/SCK2/MISO3/MOSI1) |
 | `elecrow_crowpanel_watch_2in01` | S3 | LCD_GC9309_240x296 2.01" IPS LCD (SPI, 16-bit colour) | Elecrow CrowPanel 2.01" watch, ESP32-S3R8, 16MB flash, 8MB PSRAM (renders on-device, the generic image); the GC9309 keeps its own picture and is sent only the rectangle that changed, on one SPI lane at 80 MHz (`lcd_qspi_amoled.c`, the AMOLED's driver: CS9, SCLK7, MOSI8, D/C10, reset 6, backlight 13); the board's rails GPIO47 high and GPIO40 low (`fos_board_rails`); BOOT GPIO0 (pressed: the screen off or on, twice: the scene switcher) and the crown: pressed OK (GPIO18, held: voice chat), turned NEXT / PREV presses (GPIO19 leads for NEXT, GPIO20, `fos_board_encoder_pins`); the power key is HOME and opens the scene switcher (its STC8G1K08 power chip flips GPIO14 while the key is down, `fos_board_toggle_key`: a flip after 400 ms of quiet is one press); the edges swipe; AXS5106L touch (0x63, FocalTech's registers, INT 2, reset 5) and the PCF8563 clock on SDA4/SCL3; LMD3526 PDM microphone (clock 12, data 11); the vibration motor (GPIO45) plays the buzzer's notes, the I2S speaker is not driven; LED GPIO16 (lit high); battery GPIO1 behind 100k / 137k |
 | `elecrow_crowpanel_rotary_1in46` | S3 | LCD_ST77961_360x360 1.46" round IPS LCD (SPI, 16-bit colour) | Elecrow CrowPanel 1.46" rotary, ESP32-S3R8, 16MB flash, 8MB PSRAM (renders on-device, the generic image); the ST77961 keeps its own picture and is sent only the rectangle that changed, on one SPI lane at 80 MHz (`lcd_qspi_amoled.c`, the watch's driver: CS9, SCLK10, MOSI11, D/C3, reset 14, backlight 46); only the circle is glass (`fos_display_round`); the LCD's supply GPIO1 high (`fos_board_rails`); BOOT GPIO0 (pressed: the screen off or on, twice: the scene switcher) and the knob: pressed OK (GPIO41), turned NEXT / PREV presses (Elecrow's B GPIO42 leads for NEXT, A GPIO45, `fos_board_encoder_pins`). The press is the whole glass pushed down on the knob, so a press is also a tap wherever the finger lands: a scene sees both, and to press OK without tapping anything, push on a spot with nothing to tap; the edges swipe; CST816T touch (0x15 on its own SDA6/SCL7, INT 5, reset 13; told to stay awake and pull INT for every report); power LED GPIO40 (lit low). Not driven: the eight-LED ring (GPIO48, supply GPIO17); not read: the cell (its divider is on GPIO18, an ADC2 pin) |

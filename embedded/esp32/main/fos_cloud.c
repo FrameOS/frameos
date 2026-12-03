@@ -514,6 +514,8 @@ const char *fos_platform_name(void)
     return "esp32-s3";
 #elif CONFIG_IDF_TARGET_ESP32C3
     return "esp32-c3";
+#elif CONFIG_IDF_TARGET_ESP32S31
+    return "esp32-s31";
 #else
     return "esp32";
 #endif

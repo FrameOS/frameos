@@ -30,7 +30,9 @@ export function releaseByVersionApiUrl(version: string): string {
 // One signed image per chip × flash layout (embedded/esp32/ci_build_image.sh,
 // the esp32 jobs in .github/workflows/docker-publish-multi.yml). The generic
 // ones ARE the 8 MB S3 / 4 MB C3 / 4 MB classic ESP32 layouts; the others
-// carry the layout in the name. Every image carries every panel driver and selects one at runtime
+// carry the layout in the name. The ESP32-S31 (the Espressif ESP-Mosaico) has
+// one image, its 16 MB layout, built on ESP-IDF 6.1. Every image carries
+// every panel driver and selects one at runtime
 // (`set panel` over serial / NVS). The self-hosted backend keeps the same
 // table in EMBEDDED_FLASH_PROFILES (backend/app/tasks/embedded_firmware.py),
 // and a device names its own entry when it asks for an OTA manifest
@@ -39,6 +41,7 @@ export const esp32ReleasePlatforms = [
   "esp32-s3-generic",
   "esp32-c3-generic",
   "esp32-generic",
+  "esp32-s31-generic",
   "esp32-s3-4mb",
   "esp32-s3-16mb",
   "esp32-s3-32mb",
@@ -101,16 +104,17 @@ export const otaAssets = esp32ReleasePlatforms.map((platform) => ({
 
 // The chip family a release platform is built for, from its name
 // ("esp32-s3-16mb" -> "esp32-s3", "esp32-8mb" -> "esp32", the classic
-// ESP32); undefined for anything not an ESP32 image.
+// ESP32, "esp32-s31-generic" -> "esp32-s31", never the S3); undefined for
+// anything not an ESP32 image.
 export function releasePlatformChip(platform: string): string | undefined {
-  const match = /^(esp32-(?:s3|c3))(?:-|$)/.exec(platform);
+  const match = /^(esp32-(?:s31|s3|c3))(?:-|$)/.exec(platform);
   if (match) {
     return match[1];
   }
   return /^esp32-(?:generic|\d+mb)$/.test(platform) ? "esp32" : undefined;
 }
 
-// The chip a hardware report names: "esp32-s3" | "esp32-c3" (fos_platform_name),
+// The chip a hardware report names: "esp32-s3" | "esp32-c3" | "esp32-s31" (fos_platform_name),
 // or "esp32" for the classic ESP32 — whose report also says
 // `localRenderSupported`. Firmware from before 2026-08 said "esp32" for every
 // chip, which was an S3, and never sent that field: such a report names no
@@ -125,7 +129,7 @@ function reportedChip(hardware: Record<string, unknown>): string | undefined {
       ? "esp32"
       : undefined;
   }
-  const match = /^(esp32-(?:s3|c3))(?:-|$)/.exec(platform);
+  const match = /^(esp32-(?:s31|s3|c3))(?:-|$)/.exec(platform);
   return match?.[1];
 }
 
@@ -134,7 +138,8 @@ function reportedChip(hardware: Record<string, unknown>): string | undefined {
  * own platform (fos_ota_platform: chip x flash layout it was BUILT with) and
  * the cloud cannot know the layout — an E1002 is a 32 MB chip running the 8 MB
  * layout — but it does know the chip: the enrollment / hello hardware report
- * carries `platform: "esp32-s3" | "esp32-c3" | "esp32"` (fos_platform_name).
+ * carries `platform: "esp32-s3" | "esp32-c3" | "esp32-s31" | "esp32"`
+ * (fos_platform_name).
  * A C3 asking for an S3 image is either a bug or a stolen token being used to
  * fetch images, and either way the answer is no. Older reports that say just
  * "esp32" without `localRenderSupported` (or a non-ESP32 board with no OTA at

@@ -7,13 +7,14 @@ import { Spinner } from '../../components/Spinner'
 import { frameLogic } from '../frame/frameLogic'
 import { frameRendersOnServer } from '../../utils/renderOnServer'
 import { workspaceMode } from './workspaceSurfaces'
-import { startEmbeddedUsbLogStream } from '../../models/embeddedUsbLogsModel'
+import { askForPortAgain, startEmbeddedUsbLogStream } from '../../models/embeddedUsbLogsModel'
 import { framesModel } from '../../models/framesModel'
 import type { FrameType } from '../../types'
 import { countFlashRun } from '../../utils/flasherEvents'
 import { webSerialSupported as isWebSerialSupported, webSerialUnavailableReason } from '../../utils/webSerial'
 import { appendBrowserFlashLog, type FlashPhase } from './embeddedFlashShared'
 import { updateBoardKeepingSettings } from './embeddedFlashRun'
+import { PortAgainPrompt } from './PortAgainPrompt'
 import { frameHardwarePlatform, planeFirmwareSource, releaseFirmwarePlatformForFrame } from './releaseFirmware'
 import { workspaceLogic } from './workspaceLogic'
 
@@ -118,6 +119,7 @@ export function EmbeddedUsbFirmwareUpdate({
         setProgress,
         setMessage,
         onPortTaken: () => openFrameToolBehindDrawer(frame.id, 'logs'),
+        askForPort: (message) => askForPortAgain(frame.id, message),
       },
       {
         firmware: planeFirmwareSource(),
@@ -184,6 +186,7 @@ export function EmbeddedUsbFirmwareUpdate({
           <div className="h-full rounded-full bg-blue-500 transition-all" style={{ width: `${progress}%` }} />
         </div>
       ) : null}
+      <PortAgainPrompt frameId={frame.id} />
       {message ? (
         <div
           className={

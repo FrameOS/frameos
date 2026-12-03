@@ -1,0 +1,42 @@
+# ESP32-S31 target overlay. Apply last, after the flash-size profile:
+#   SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.16mb-ota;sdkconfig.defaults.esp32s31"
+# The S31 builds on ESP-IDF 6.1 (FRAMEOS_ESP32_S31_IDF_PATH in
+# ci_build_image.sh; the S3 and C3 stay on 5.5), where the chip is a preview
+# target. The base config's S3 keys this chip does not have are ignored.
+CONFIG_IDF_TARGET="esp32s31"
+
+# Newlib, not 6.x's default Picolibc: the image's printf and sscanf are
+# fos_printf.c / fos_sscanf.c, --wraps that answer byte for byte as newlib's
+# (their host tests hold them to it), and the S3 image runs newlib.
+CONFIG_LIBC_NEWLIB=y
+# CONFIG_LIBC_PICOLIBC is not set
+
+# The S31's PSRAM is in the package, octal, and runs at 200 MHz (the base
+# config's 80 MHz is an S3 speed this chip does not offer).
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_SPEED_200M=y
+
+# cJSON's nesting limit: the firmware's FOS_JSON_MAX_DEPTH (main/fos_json_guard.h
+# asserts they agree). On 5.5 the root CMakeLists.txt defines it for every
+# component; on 6.x cJSON is espressif/cjson, which takes it from here.
+CONFIG_CJSON_NESTING_LIMIT=32
+
+# The console over the USB OTG port, the ESP-Mosaico's USB-C (main/fos_usb_cdc.c):
+# one CDC-ACM interface. Its FIFOs hold a usb_api payload's chunks as they
+# come (USB is flow controlled, so they only pace it, never lose bytes) and a
+# reply's lines until the host reads them.
+CONFIG_TINYUSB_CDC_ENABLED=y
+CONFIG_TINYUSB_CDC_COUNT=1
+CONFIG_TINYUSB_CDC_RX_BUFSIZE=4096
+CONFIG_TINYUSB_CDC_TX_BUFSIZE=4096
+CONFIG_TINYUSB_CDC_EP_BUFSIZE=512
+CONFIG_TINYUSB_DESC_MANUFACTURER_STRING="FrameOS"
+CONFIG_TINYUSB_DESC_PRODUCT_STRING="FrameOS"
+CONFIG_TINYUSB_DESC_CDC_STRING="FrameOS console"
+
+# The console's stdout reaches that port through a VFS of its own
+# (/dev/fos_cdc), registered after /dev/console, the UART, USB-Serial/JTAG,
+# /dev/null, lwIP's sockets, /state, /assets and the SD card: IDF's default of
+# eight was full by then, the registration failed and the port answered
+# nothing, its commands read and run (on the Mosaico, 2026-12-03).
+CONFIG_VFS_MAX_COUNT=12

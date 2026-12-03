@@ -18,6 +18,7 @@ const assets = [
   { name: "d", platform: "esp32-c3-8mb", size: 1 },
   { name: "e", platform: "esp32-generic", size: 1 },
   { name: "f", platform: "esp32-16mb", size: 1 },
+  { name: "g", platform: "esp32-s31-generic", size: 1 },
 ];
 
 describe("layoutMatchedPlatform", () => {
@@ -32,6 +33,12 @@ describe("layoutMatchedPlatform", () => {
     expect(layoutMatchedPlatform("esp32-generic", "4MB", assets)).toBe("esp32-generic");
     expect(layoutMatchedPlatform("esp32-generic", "16MB", assets)).toBe("esp32-16mb");
     expect(layoutMatchedPlatform("esp32-generic", "8MB", assets)).toBe("esp32-generic");
+  });
+
+  it("gives an ESP32-S31 its own 16 MB image, never the S3's", () => {
+    expect(layoutMatchedPlatform("esp32-s31-generic", "16MB", assets)).toBe("esp32-s31-generic");
+    expect(layoutMatchedPlatform("esp32-s31-generic", "32MB", assets)).toBe("esp32-s31-generic");
+    expect(layoutMatchedPlatform("esp32-s31-generic", null, assets)).toBe("esp32-s31-generic");
   });
 
   it("falls back to the generic image for an unknown size or a release without the match", () => {
@@ -118,7 +125,16 @@ describe("releaseChipMismatch", () => {
 
   it("refuses chips FrameOS publishes no firmware for", () => {
     expect(releaseChipMismatch("ESP32-S2", "esp32-s3-generic")).toMatch(
-      /only has firmware for the ESP32-S3, the ESP32-C3 and the classic ESP32/
+      /only has firmware for the ESP32-S3, the ESP32-C3, the ESP32-S31 and the classic ESP32/
     );
+  });
+
+  // 'esp32-s31' starts with 'esp32-s3', and "ESP32-S31" with "ESP32-S3": the
+  // S3's image boot-loops on an S31 and the other way round.
+  it("never takes an ESP32-S31 for an ESP32-S3", () => {
+    expect(releaseChipMismatch("ESP32-S31", "esp32-s31-generic")).toBeNull();
+    expect(releaseChipMismatch("ESP32-S31", "esp32-s3-generic")).toMatch(/ESP32-S31.*built for the ESP32-S3/);
+    expect(releaseChipMismatch("ESP32-S3", "esp32-s31-generic")).toMatch(/ESP32-S3.*built for the ESP32-S31/);
+    expect(releaseChipMismatch("ESP32", "esp32-s31-generic")).toMatch(/a classic ESP32.*built for the ESP32-S31/);
   });
 });

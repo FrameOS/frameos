@@ -2299,12 +2299,14 @@ def test_release_asset_names_cover_every_flash_layout_once():
     assert embedded_release_asset_names("uf2") == ["pico-w", "pico-2w"]
     names = embedded_release_asset_names()
     # Generic first: they are the fallback and what the cloud flasher ships.
-    assert names[:3] == ["esp32-s3-generic", "esp32-c3-generic", "esp32-generic"]
+    assert names[:4] == ["esp32-s3-generic", "esp32-c3-generic", "esp32-generic", "esp32-s31-generic"]
     assert len(names) == len(set(names))
     assert set(names) == {
         "esp32-s3-generic",
         "esp32-c3-generic",
         "esp32-generic",
+        # The S31's one image, its 16 MB layout (the ESP-Mosaico's).
+        "esp32-s31-generic",
         "esp32-s3-4mb",
         "esp32-s3-16mb",
         "esp32-s3-32mb",

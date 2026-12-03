@@ -1,3 +1,11 @@
+# cJSON is IDF's `json` on 5.5 and the registry's espressif/cjson on 6.x
+# (main/idf_component.yml): the ESP32-S31 builds on 6.x.
+if(IDF_VERSION_MAJOR GREATER_EQUAL 6)
+    set(fos_json_component espressif__cjson)
+else()
+    set(fos_json_component json)
+endif()
+
 idf_component_register(
     SRCS
         "main.c"
@@ -22,6 +30,8 @@ idf_component_register(
         "fos_touch.c"
         "fos_usb_pads.c"
         "fos_usj_attach.c"
+        "fos_usb_reset.c"
+        "fos_usb_cdc.c"
         "fos_hid_report.c"
         "fos_bt.c"
         "fos_codec.c"
@@ -104,12 +114,18 @@ idf_component_register(
         esp-tls
         app_update
         spi_flash
-        json
+        ${fos_json_component}
         mbedtls
         console
         driver
         esp_driver_i2c
         esp_driver_gpio
+        esp_driver_ledc
+        esp_driver_i2s
+        esp_driver_spi
+        esp_driver_uart
+        esp_driver_usb_serial_jtag
+        esp_driver_sdspi
         esp_hw_support
         hal
         soc

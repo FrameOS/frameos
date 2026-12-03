@@ -13,16 +13,32 @@
 # carries main's toolchain image under this tag
 # (tools/gha-runners/bin/gha-image-warm.sh); anywhere else, or after a change
 # to these lines, the job builds it from the esp32-ci registry layer cache.
+#
+# `ci_toolchain_image.sh esp32-s31` prints the ESP32-S31's instead: the image
+# the Dockerfile's `esp32-s31-ci` stage starts from (Espressif's ESP-IDF 6.1,
+# pinned by digest), which the job pulls rather than builds. One pin, read
+# from the Dockerfile by both workflows.
 set -euo pipefail
 
 dockerfile="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/Dockerfile"
-python3 - "$dockerfile" <<'PY'
+python3 - "$dockerfile" "${1:-}" <<'PY'
 import hashlib
 import re
 import sys
 
+dockerfile, chip = sys.argv[1], sys.argv[2]
+if chip == "esp32-s31":
+    for line in open(dockerfile, encoding="utf-8"):
+        match = re.match(r"FROM\s+(\S+)\s+AS\s+esp32-s31-ci\s*$", line)
+        if match:
+            print(match.group(1))
+            sys.exit(0)
+    sys.exit("no esp32-s31-ci stage in " + dockerfile)
+if chip:
+    sys.exit("unknown toolchain: " + chip)
+
 lines = []
-for line in open(sys.argv[1], encoding="utf-8"):
+for line in open(dockerfile, encoding="utf-8"):
     if re.match(r"FROM\s+\S+\s+AS\s+app-builder\s*$", line):
         break
     lines.append(line)

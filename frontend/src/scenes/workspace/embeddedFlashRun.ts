@@ -2,6 +2,8 @@ import type { ESPLoader, Transport as EspTransport } from 'esptool-js'
 
 import {
   embeddedUsbLogStreamSessionPort,
+  grantedS31ConsolePort,
+  isRomUsbOtgPort,
   prepareSerialPortReconnect,
   resolveLiveSerialPort,
   stopEmbeddedUsbLogStream,
@@ -43,6 +45,7 @@ import {
   type FlashTraceRecorder,
 } from './embeddedFlashShared'
 import { pushScenesOverUsb, pushedScenesMessage } from './embeddedUsbScenePush'
+import { s31DownloadPort } from './s31DownloadPort'
 import type { FirmwareSource, ReleaseImage } from './releaseFirmware'
 import { usbUpdateUpgradeStopProblem } from '../../utils/upgradeStops'
 
@@ -72,6 +75,12 @@ export interface FlashReporter {
   setMessage: (message: string | null) => void
   /** The port is the flash's: a frame's page opens its logs behind it. */
   onPortTaken?: () => void
+  /** The board came back as another USB device (an ESP32-S31: its ROM's
+   * download device and FrameOS's console are two), which a page is handed
+   * only from a click: show the question with a button that opens the port
+   * prompt (askForPortAgain, PortAgainPrompt). Null when the person declines.
+   * Without it such a board's flash stops where the person must choose. */
+  askForPort?: (message: string) => Promise<SerialPort | null>
 }
 
 function say(reporter: FlashReporter, message: string): void {
@@ -255,6 +264,52 @@ async function resetAfterFlash(loader: ESPLoader, transport: EspTransport): Prom
   }
 }
 
+/** The chips whose USB device changes at a reset: the ESP32-S31 downloads
+ * over its ROM's USB OTG device, and FrameOS's console is a TinyUSB one. */
+function usbDeviceChangesAtReset(chipName: string | undefined): boolean {
+  return chipName === 'ESP32-S31'
+}
+
+/**
+ * The port of the board's ROM download: the one picked, unless it is FrameOS's
+ * console on an ESP32-S31. That console reboots into the ROM on the classic
+ * DTR/RTS sequence as esptool sends it (main/fos_usb_reset.c), and the ROM is
+ * another USB device, so the person chooses it.
+ */
+async function downloadPort(reporter: FlashReporter, port: SerialPort): Promise<SerialPort> {
+  return s31DownloadPort(port, (message) => say(reporter, message), reporter.askForPort)
+}
+
+/**
+ * The board's FrameOS console after the reset that ends a flash, on a chip
+ * whose USB device changes at a reset: the one this page already has, else
+ * the one the person chooses.
+ */
+async function consolePortAfterReset(reporter: FlashReporter, port: SerialPort): Promise<SerialPort> {
+  const deadline = Date.now() + POST_FLASH_BOOT_WAIT_MS + 5000
+  while (Date.now() < deadline) {
+    const known = (await grantedS31ConsolePort()) ?? (await resolveLiveSerialPort(port))
+    if (known && known !== port) {
+      await prepareSerialPortReconnect(known)
+      return known
+    }
+    await sleep(500)
+  }
+  const chosen = reporter.askForPort
+    ? await reporter.askForPort(
+        'The board restarted into FrameOS, which shows up as another USB device than its download mode. ' +
+          'Choose that port once it appears (it is named FrameOS) to finish.'
+      )
+    : null
+  if (!chosen) {
+    throw new Error(
+      'The board runs FrameOS now as another USB device than the one it was flashed through. ' +
+        'Choose that port with “Read the board again” to finish.'
+    )
+  }
+  return chosen
+}
+
 interface EspSession {
   loader: ESPLoader
   transport: EspTransport
@@ -272,7 +327,8 @@ async function connectEsp(reporter: FlashReporter, port: SerialPort): Promise<Es
   reporter.setPhase('connecting')
   say(reporter, 'Connecting to the board')
   const loader = new ESPLoader({ transport, baudrate: 460800, enableTracing: true, terminal })
-  const chip = await loader.main()
+  // A ROM's USB OTG download device is in download mode already: no reset.
+  const chip = await loader.main(isRomUsbOtgPort(port) ? 'no_reset' : 'default_reset')
   return { loader, transport, chip, terminal, trace }
 }
 
@@ -342,6 +398,7 @@ export async function flashAndSetUpBoard(reporter: FlashReporter, setup: BoardSe
     reporter.onPortTaken?.()
     reporter.setPhase('preparing')
     const listing = await setup.firmware.listing()
+    port = await downloadPort(reporter, port)
     session = await connectEsp(reporter, port)
 
     // The image is picked by the chip in front of us, not by the frame's
@@ -428,6 +485,9 @@ export async function flashAndSetUpBoard(reporter: FlashReporter, setup: BoardSe
       // the chip. Best effort: a failure here leaves a note, not a
       // half-provisioned board.
       await setup.onFlashSizeDetected(detectedFlashSize, (message) => say(reporter, message))
+    }
+    if (usbDeviceChangesAtReset(session.loader.chip?.CHIP_NAME)) {
+      port = await consolePortAfterReset(reporter, port)
     }
     await sleep(POST_FLASH_BOOT_WAIT_MS)
     port = await waitForUsbApiReadyAfterFlash(
@@ -542,8 +602,8 @@ function assertDeviceLayoutMatches(partitions: Esp32Partition[] | null, plan: Fi
 
 export interface BoardUpdate {
   firmware: FirmwareSource
-  /** 'esp32-c3' / 'esp32-s3' / 'esp32' when the frame knows its chip: used
-   * when esptool cannot name the chip it is talking to. */
+  /** 'esp32-c3' / 'esp32-s3' / 'esp32' / 'esp32-s31' when the frame knows
+   * its chip: used when esptool cannot name the chip it is talking to. */
   knownChip?: string
   /** The image when the board's partition table cannot be read. */
   fallbackPlatform: () => Promise<string>
@@ -597,6 +657,7 @@ export async function updateBoardKeepingSettings(
     if (stopProblem) {
       throw new Error(stopProblem)
     }
+    port = await downloadPort(reporter, port)
     session = await connectEsp(reporter, port)
 
     // The board's own partition table picks the image: an update must keep
@@ -685,6 +746,9 @@ export async function updateBoardKeepingSettings(
   await session.transport.disconnect().catch(() => undefined)
 
   try {
+    if (usbDeviceChangesAtReset(session.loader.chip?.CHIP_NAME)) {
+      port = await consolePortAfterReset(reporter, port)
+    }
     await sleep(POST_FLASH_BOOT_WAIT_MS)
     port = await waitForUsbApiReadyAfterFlash(
       reporter.frameId,

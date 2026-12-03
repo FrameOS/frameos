@@ -249,6 +249,8 @@ async def test_frame_json_keeps_the_service_keys_the_frame_holds_of_its_own(monk
 def test_gpio_button_labels_cannot_split_the_console_spec(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(embedded_firmware, "embedded_hardware_preset_for_frame", lambda _frame: None)
     frame = SimpleNamespace(
+        embedded={},
+        device_config={},
         gpio_buttons=[{"pin": 2, "label": "Up, next"}, {"pin": 5, "label": "a:b,c"}],
     )
 

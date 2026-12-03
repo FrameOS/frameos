@@ -1,5 +1,6 @@
 /* Panels that keep their own picture, behind an SPI controller: the CO5300
- * 466x466 AMOLED of the Waveshare ESP32-S3-Touch-AMOLED-1.75 on QSPI, and the
+ * 466x466 AMOLED of the Waveshare ESP32-S3-Touch-AMOLED-1.75 and the CO5300
+ * 480x480 AMOLED of the Espressif ESP-Mosaico (an ESP32-S31) on QSPI, and the
  * GC9309 240x296 IPS of the Elecrow CrowPanel 2.01" watch, the round
  * ST77961 360x360 of the CrowPanel 1.46" rotary and the ST7789 320x240 of the
  * CrowPanel Advance 2.8" on one lane with a D/C line.
@@ -49,6 +50,15 @@ static const uint8_t k_co5300_init[] = {
     0xFE, 1, 0x20, 0x19, 1, 0x10, 0x1C, 1, 0xA0, 0xFE, 1, 0x00, 0xC4, 1, 0x80, 0x3A, 1, 0x55,
     0x35, 1, 0x00, 0x53, 1, 0x20, 0x51, 1, 0xFF, 0x63, 1, 0xFF,
     0x2A, 4, 0x00, 0x06, 0x01, 0xD7, 0x2B, 4, 0x00, 0x00, 0x01, 0xD1, 0x11, INIT_WAIT,
+};
+
+/* The ESP-Mosaico's 2.16" CO5300 (Espressif's BSP, esp-mosaico-bsp
+ * display.c): the same setup over the whole 480x480 of the controller's RAM,
+ * which this glass fills (no gap). */
+static const uint8_t k_co5300_480_init[] = {
+    0xFE, 1, 0x20, 0x19, 1, 0x10, 0x1C, 1, 0xA0, 0xFE, 1, 0x00, 0xC4, 1, 0x80, 0x3A, 1, 0x55,
+    0x35, 1, 0x00, 0x53, 1, 0x20, 0x51, 1, 0xFF, 0x63, 1, 0xFF,
+    0x2A, 4, 0x00, 0x00, 0x01, 0xDF, 0x2B, 4, 0x00, 0x00, 0x01, 0xDF, 0x11, INIT_WAIT,
 };
 
 /* Elecrow's GC9309 sequence (their ESP-IDF lesson 3, "copied from the
@@ -131,6 +141,21 @@ static const qspi_board_t k_boards[] = {
         .init = k_co5300_init, .init_len = sizeof(k_co5300_init),
     },
     {
+        /* Espressif ESP-Mosaico V1.2 (an ESP32-S31; Espressif's BSP,
+         * esp_mosaico.h): CS GPIO50, SCLK GPIO42, D0..D3 GPIO36, 51, 35, 9,
+         * reset GPIO44 (V1.0 boards swap SCLK and reset: 44 and 42), no
+         * backlight. Its supply is the board's 3.3 V switch (GPIO60, low:
+         * fos_board_rails). The tearing line (GPIO43) is unused, as on the
+         * 1.75". 40 MHz is the BSP's. */
+        .preset = "espressif_esp_mosaico",
+        .panel = "AMOLED_CO5300_480x480",
+        .width = 480, .height = 480,
+        .cs = 50, .sclk = 42, .data = {36, 51, 35, 9}, .rst = 44,
+        .dc = -1, .backlight = -1,
+        .spi_hz = 40 * 1000 * 1000,
+        .init = k_co5300_480_init, .init_len = sizeof(k_co5300_480_init),
+    },
+    {
         .preset = "elecrow_crowpanel_watch_2in01",
         .panel = "LCD_GC9309_240x296",
         .width = 240, .height = 296,
@@ -201,7 +226,9 @@ bool fos_lcd_qspi_round(void)
     return s_board->round;
 }
 
-#if CONFIG_IDF_TARGET_ESP32S3
+/* The S3's and the S31's SPI masters drive four lanes with DMA: both run the
+ * driver below. */
+#if CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32S31
 
 #include "driver/gpio.h"
 #include "driver/ledc.h"

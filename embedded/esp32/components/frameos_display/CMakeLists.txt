@@ -96,7 +96,7 @@ idf_component_register(
         "include"
         "${FRAMEOS_GENERATED_DIR}"
         "${FRAMEOS_VENDOR_DIR}"
-    PRIV_REQUIRES driver esp_timer esp_lcd esp_driver_i2c esp_driver_gpio esp_driver_spi
+    PRIV_REQUIRES driver esp_timer esp_lcd esp_driver_i2c esp_driver_gpio esp_driver_spi esp_driver_ledc
 )
 
 if(NOT CMAKE_SCRIPT_MODE_FILE AND vendor_srcs)

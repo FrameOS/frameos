@@ -153,9 +153,22 @@ seconds (scenes go over a CH340 at about 11 KB/s).
 ## A standalone frame
 
 `cloud-frontend/src/flasher/standalone.ts`: the boards are the SPA's ESP32-S3
-hardware presets (`esp32Hardware.ts`, mirroring the backend's and the
-firmware's), plus "Other ESP32-S3 board" (a panel, the XIAO's pins unless
-told). A C3 or a Pico is a thin client and needs a plane to draw for it. The
+and ESP32-S31 hardware presets (`esp32Hardware.ts`, mirroring the backend's
+and the firmware's; each board carries its chip, and an S31 gets the
+`esp32-s31-generic` image), plus "Other ESP32-S3 board" (a panel, the XIAO's
+pins unless told). A C3 or a Pico is a thin client and needs a plane to draw
+for it.
+
+An ESP32-S31 (the ESP-Mosaico) changes USB identity twice in a flash: its
+FrameOS console and its ROM's download mode are both on its USB OTG port,
+as two different devices (`embedded/esp32/README.md` "Chip targets"). A page
+may only open a device the person chose, so the engine asks for the port
+again at each change (`askForPort` on the reporter: `askForPortAgain` in
+`embeddedUsbLogsModel.ts`, drawn by `PortAgainPrompt.tsx` as a "Choose the
+port" button, because the browser's port prompt needs a click). A port the
+page was already given is taken without asking. The cloud's Add frame
+(`Esp32CloudFlasher.tsx`, its own loop) asks the same way, through
+`s31DownloadPort.ts` (the engine's too) before the flash and on its own after it. The
 console gets `set hardware` (or `set panel`), a carrier board's panel, the
 preset's rotation, `hostname`, `time_zone`, then the Wi-Fi; no `backend`, no
 `cloud_url`. A board with no login set refuses its HTTP API's writes, so none

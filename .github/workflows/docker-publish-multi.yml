@@ -541,6 +541,80 @@ jobs:
             release-assets/*-esp32-generic-size.json
           if-no-files-found: error
 
+  # The ESP32-S31's image (the Espressif ESP-Mosaico): the 16 MB layout, its
+  # one, published as esp32-s31-generic. Built in the Dockerfile's
+  # esp32-s31-ci stage (ESP-IDF 6.1, where the chip is a preview target; the
+  # jobs above stay on 5.5). Signed by the github-release job like the rest.
+  build-esp32-s31-firmware:
+    name: Build ESP32-S31 firmware
+    needs: [update-versions]
+    runs-on: epyc-8
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.update-versions.outputs.release_sha }}
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Login to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # The app-builder layers come from the esp32-ci cache, as for the jobs
+      # above; the stage's base is Espressif's image, pulled by digest.
+      - name: Build ESP32-S31 CI Docker image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: esp32-s31-ci
+          tags: frameos-esp32-s31-ci
+          load: true
+          push: false
+          cache-from: type=registry,ref=ghcr.io/frameos/frameos-build-cache:esp32-ci
+
+      - name: Build firmware
+        timeout-minutes: 60
+        env:
+          DOCKER_VERSION: ${{ needs.update-versions.outputs.docker_version }}
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          docker run --rm \
+            -e FRAMEOS_SELECTED_PANEL=EPD_7in5_V2 \
+            -e DOCKER_VERSION \
+            -e FRAMEOS_VERSION="$DOCKER_VERSION" \
+            -e FRAMEOS_ESP32_PLATFORM=esp32-s31 \
+            -e FRAMEOS_ESP32_BUILD_DIR=build-ci-s31 \
+            -v "$PWD/release-assets:/release-assets" \
+            frameos-esp32-s31-ci \
+            bash -lc '
+              set -euo pipefail
+              bash embedded/esp32/ci_build_image.sh
+              cp embedded/esp32/build-ci-s31/merged-binary.bin \
+                "/release-assets/frameos-$DOCKER_VERSION-esp32-s31-generic.bin"
+              cp embedded/esp32/build-ci-s31/frameos_esp32.bin \
+                "/release-assets/frameos-$DOCKER_VERSION-esp32-s31-generic-app.bin"
+              cp embedded/esp32/build-ci-s31/firmware-size.json \
+                "/release-assets/frameos-$DOCKER_VERSION-esp32-s31-generic-size.json"
+            '
+          ls -lh release-assets/
+
+      - name: Upload ESP32-S31 firmware
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: frameos-${{ needs.update-versions.outputs.docker_version }}-esp32-s31
+          path: |
+            release-assets/*-esp32-s31-generic.bin
+            release-assets/*-esp32-s31-generic-app.bin
+            release-assets/*-esp32-s31-generic-size.json
+          if-no-files-found: error
+
   # The same firmware on every other flash layout a board can have: one signed
   # image per chip × {4mb,8mb,16mb,32mb}, minus the ones the generic images
   # already ARE (esp32-s3 = 8MB, esp32-c3 and esp32 = 4MB). A backend then
@@ -1121,7 +1195,7 @@ jobs:
 
   github-release:
     name: Create GitHub Release
-    needs: [update-versions, push-multiarch, build-prebuilt-cross, build-buildroot-release-image, build-esp32-generic-firmware, build-esp32-layout-firmware, sign-wasm-runtime, build-pico-firmware, build-android-frame, update-addon-repo, release-notes]
+    needs: [update-versions, push-multiarch, build-prebuilt-cross, build-buildroot-release-image, build-esp32-generic-firmware, build-esp32-layout-firmware, build-esp32-s31-firmware, sign-wasm-runtime, build-pico-firmware, build-android-frame, update-addon-repo, release-notes]
     runs-on: ubuntu-24.04
     permissions:
       actions: write # dispatches the Discord notification

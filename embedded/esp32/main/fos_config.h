@@ -14,6 +14,23 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "esp_err.h"
+#if __has_include("sdkconfig.h")
+#include "sdkconfig.h"
+#endif
+
+/* The highest GPIO a pin setting may name, before the chip's own table
+ * (fos_config_gpio_pin_reserved) has its say: the S3's 48 (the C3 and the
+ * classic ESP32 end lower, and their table refuses the rest), and the
+ * ESP32-S31's 61. Held to 48 there, the ESP-Mosaico's bus (GPIO56), and so
+ * its touch panel, and its BOOT key (GPIO61) were refused as they were read,
+ * and the board took no taps (2026-12-03). The host tests build both. */
+#ifndef FOS_GPIO_PIN_MAX
+#if CONFIG_IDF_TARGET_ESP32S31
+#define FOS_GPIO_PIN_MAX 61
+#else
+#define FOS_GPIO_PIN_MAX 48
+#endif
+#endif
 
 #define FOS_STR_LEN 128
 #define FOS_AP_PSK_LEN 64          /* WPA2 passphrases are 8-63 characters */

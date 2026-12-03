@@ -82,6 +82,21 @@ EMBEDDED_PLATFORMS: dict[str, dict[str, Any]] = {
         "defaultPsramMB": 0,
         "localRenderSupported": False,
     },
+    # The ESP32-S31 (dual RISC-V at 320 MHz, PSRAM in the package): the
+    # Espressif ESP-Mosaico's chip. Built on ESP-IDF 6.1 as a preview target
+    # (embedded/esp32/ci_build_image.sh), one image, the 16 MB layout. Its
+    # USB-C is the USB OTG port: the console is a CDC-ACM device there
+    # (main/fos_usb_cdc.c), and the ROM's download mode comes back as another
+    # USB device.
+    "esp32-s31": {
+        "label": "ESP32-S31",
+        "family": "esp32",
+        "idfTarget": "esp32s31",
+        "aliases": {"esp32s31"},
+        "maxGpio": 61,
+        "defaultPsramMB": 8,
+        "localRenderSupported": True,
+    },
     "pico-w": {
         "label": "Raspberry Pi Pico W",
         "family": "pico",
@@ -453,6 +468,33 @@ EMBEDDED_WAVESHARE_AMOLED_1_75_TOUCH = {"touchPins": "sda=15,scl=14,int=11,rst=4
 EMBEDDED_WAVESHARE_AMOLED_1_75_CODEC = {
     "codecPins": "mclk=42,bclk=9,ws=45,din=10,dout=8,pa=46",
     "i2cBuses": "sda=15,scl=14",
+}
+# Espressif ESP-Mosaico V1.2 (ESP32-S31NRV32, 16 MB flash, 32 MB PSRAM): the
+# square 2.16" 480x480 AMOLED, a CO5300 on QSPI (CS50, SCLK42, D0-D3
+# 36/51/35/9, reset 44), the AMOLED 1.75's driver with a board row of its own
+# (embedded/esp32/components/frameos_display/lcd_qspi_amoled.c), so the EPD
+# pin slots carry nothing. One mainboard bus, SDA56/SCL3: the CST9220 touch
+# controller (0x5a, INT GPIO6, no reset line), the ES8311 codec, the BMI270
+# IMU and the BQ27220 fuel gauge. The AI key is GPIO7 and BOOT GPIO61, both
+# active low; its POWER key is the power chip's (SAM8108), not the firmware's.
+# Its 3.3 V switch (GPIO60 low, opened over 50 ms) and the power chip's line
+# (GPIO57, let go) are the firmware's own (fos_board_rails). Espressif's BSP
+# (esp-mosaico-bsp); parity with fos_board.c and fos_console.c's preset row.
+# The microphone, the speaker and the IMU are not used yet.
+EMBEDDED_ESPRESSIF_ESP_MOSAICO_PINS = {
+    "rst": -1,
+    "dc": -1,
+    "cs": -1,
+    "cs2": -1,
+    "busy": -1,
+    "sck": -1,
+    "mosi": -1,
+    "pwr": -1,
+}
+EMBEDDED_ESPRESSIF_ESP_MOSAICO_GPIO_BUTTONS = [{"pin": 7, "label": "AI"}, {"pin": 61, "label": "BOOT"}]
+EMBEDDED_ESPRESSIF_ESP_MOSAICO_TOUCH = {
+    "touchPins": "sda=56,scl=3,int=6,rst=-1,en=-1",
+    "i2cBuses": "sda=56,scl=3",
 }
 # Elecrow CrowPanel 2.01" watch (ESP32-S3R8, 16 MB flash, 8 MB PSRAM): the
 # 240x296 IPS glass, a GC9309 on one SPI lane that keeps its own picture. Its
@@ -1115,6 +1157,17 @@ EMBEDDED_HARDWARE_PRESETS: dict[str, dict[str, Any]] = {
             "maxFrequencyKHz": EMBEDDED_SD_CARD_ASSETS_DEFAULT_MAX_FREQUENCY_KHZ,
         },
     },
+    # Espressif ESP-Mosaico V1.2 (ESP32-S31): the square 480x480 QSPI AMOLED;
+    # see EMBEDDED_ESPRESSIF_ESP_MOSAICO_PINS.
+    "espressif_esp_mosaico": {
+        "device": "amoled.co5300_480x480",
+        "platform": "esp32-s31",
+        "flashSize": "16MB",
+        "psramMB": 32,
+        "pins": EMBEDDED_ESPRESSIF_ESP_MOSAICO_PINS,
+        "gpioButtons": EMBEDDED_ESPRESSIF_ESP_MOSAICO_GPIO_BUTTONS,
+        **EMBEDDED_ESPRESSIF_ESP_MOSAICO_TOUCH,
+    },
     # Elecrow CrowPanel 2.01" watch: the 240x296 GC9309 IPS on one SPI lane;
     # see EMBEDDED_ELECROW_CROWPANEL_WATCH_2IN01_PINS.
     "elecrow_crowpanel_advance_7": {
@@ -1469,6 +1522,9 @@ EMBEDDED_BOARD_KEYS: dict[str, list[dict[str, Any]]] = {
     "sunton_esp32_8048s070": _ONE_SCREEN_KEY_BOOT,
     "guition_esp32_4848s040": [],
     "waveshare_esp32_s3_touch_amoled_1_75": [{"label": "PWR", "role": "screen"}, {"label": "BOOT", "role": "primary"}],
+    # The Mosaico's AI key is its Action (no microphone in use yet: held, Home)
+    # and BOOT its Screen; POWER is the power chip's.
+    "espressif_esp_mosaico": [{"label": "AI", "role": "primary"}, {"label": "BOOT", "role": "screen"}],
     "elecrow_crowpanel_advance_7": _ONE_SCREEN_KEY_BOOT,
     "elecrow_crowpanel_advance_2in8": _ONE_SCREEN_KEY_BOOT,
     "elecrow_crowpanel_watch_2in01": [
@@ -1598,6 +1654,7 @@ EMBEDDED_EXTRA_PANELS = {
     "LCD_SC7277_800x480": FOS_PIXEL_RGB565,
     # The Waveshare 1.75" round CO5300 AMOLED on QSPI (lcd_qspi_amoled.c).
     "AMOLED_CO5300_466x466": FOS_PIXEL_RGB565,
+    "AMOLED_CO5300_480x480": FOS_PIXEL_RGB565,
     # The Elecrow CrowPanel 2.01" watch's GC9309 on one SPI lane, the same driver.
     "LCD_GC9309_240x296": FOS_PIXEL_RGB565,
     # The Elecrow CrowPanel 1.46" rotary's round ST77961, the same driver.
@@ -1625,6 +1682,7 @@ EMBEDDED_DEVICE_PANELS = {
     "lcd.ek9716_800x480": "LCD_EK9716_800x480",
     "lcd.sc7277_800x480": "LCD_SC7277_800x480",
     "amoled.co5300_466x466": "AMOLED_CO5300_466x466",
+    "amoled.co5300_480x480": "AMOLED_CO5300_480x480",
     "lcd.gc9309_240x296": "LCD_GC9309_240x296",
     "lcd.st77961_360x360": "LCD_ST77961_360x360",
     "lcd.st7789_320x240": "LCD_ST7789_320x240",
@@ -1679,7 +1737,12 @@ EMBEDDED_FLASH_PROFILES: dict[str, dict[str, Any]] = {
         "flashBytes": 16 * 1024 * 1024,
         "partitionTable": "partitions_ota_16mb.csv",
         "otaSupported": True,
-        "releaseAssets": {"esp32-s3": "esp32-s3-16mb", "esp32-c3": "esp32-c3-16mb", "esp32": "esp32-16mb"},
+        "releaseAssets": {
+            "esp32-s3": "esp32-s3-16mb",
+            "esp32-c3": "esp32-c3-16mb",
+            "esp32": "esp32-16mb",
+            "esp32-s31": "esp32-s31-generic",
+        },
     },
     "32MB": {
         "flashSize": "32MB",
@@ -1707,6 +1770,8 @@ EMBEDDED_RELEASE_FIRMWARE: dict[str, dict[str, str]] = {
     "esp32-s3": {"asset": "esp32-s3-generic", "flashSize": "8MB", "format": EMBEDDED_IMAGE_FORMAT_BIN},
     "esp32-c3": {"asset": "esp32-c3-generic", "flashSize": "4MB", "format": EMBEDDED_IMAGE_FORMAT_BIN},
     "esp32": {"asset": "esp32-generic", "flashSize": "4MB", "format": EMBEDDED_IMAGE_FORMAT_BIN},
+    # One S31 image, the 16 MB layout (the ESP-Mosaico's flash): its generic.
+    "esp32-s31": {"asset": "esp32-s31-generic", "flashSize": "16MB", "format": EMBEDDED_IMAGE_FORMAT_BIN},
     "pico-w": {"asset": "pico-w", "flashSize": "2MB", "format": EMBEDDED_IMAGE_FORMAT_UF2},
     "pico-2w": {"asset": "pico-2w", "flashSize": "4MB", "format": EMBEDDED_IMAGE_FORMAT_UF2},
 }
@@ -2496,6 +2561,9 @@ def embedded_gpio_buttons_for_frame(frame: Frame) -> list[tuple[int, str]]:
     preset_key = embedded_hardware_preset_for_frame(frame)
     if raw_buttons is None and preset_key:
         raw_buttons = EMBEDDED_HARDWARE_PRESETS[preset_key].get("gpioButtons")
+    # The chip's highest GPIO: 48 on the S3, 61 on the S31 (the ESP-Mosaico's
+    # BOOT key), 21 on the C3.
+    max_gpio = embedded_max_gpio_for_frame(frame)
     for raw_button in raw_buttons or []:
         if not isinstance(raw_button, dict):
             continue
@@ -2503,7 +2571,7 @@ def embedded_gpio_buttons_for_frame(frame: Frame) -> list[tuple[int, str]]:
             pin = int(raw_button.get("pin"))
         except (TypeError, ValueError):
             continue
-        if pin < 0 or pin > 48:
+        if pin < 0 or pin > max_gpio:
             continue
         label = str(raw_button.get("label") or f"Pin {pin}")
         # ":" separates pin from label and "," separates buttons in the USB

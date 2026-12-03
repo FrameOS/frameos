@@ -1342,6 +1342,7 @@ void __wrap_rtc_sleep_init(rtc_sleep_config_t cfg)
 }
 #endif
 
+#if SOC_PM_SUPPORT_EXT0_WAKEUP
 /* What a deep sleep does for the controller's wake (fos_wake_touch_plan). */
 static fos_wake_touch_t wake_plan(const fos_touch_pins_t *pins)
 {
@@ -1352,6 +1353,7 @@ static fos_wake_touch_t wake_plan(const fos_touch_pins_t *pins)
 #endif
     return plan;
 }
+#endif
 
 int fos_touch_wake_pin(void)
 {
@@ -1379,7 +1381,9 @@ esp_err_t fos_touch_arm_wake(void)
      * it can raise its line: the digital pads hold their level. */
     if (pins->en >= 0) gpio_hold_en((gpio_num_t)pins->en);
     if (pins->rst >= 0) gpio_hold_en((gpio_num_t)pins->rst);
+#if !SOC_GPIO_SUPPORT_HOLD_SINGLE_IO_IN_DSLP
     gpio_deep_sleep_hold_en();
+#endif
     s_kept_gt911 = s_controller == CTRL_GT911 ? s_addr : 0;
     /* Wake on the line LEAVING its idle level, whichever that is for this
      * controller's trigger setting: read it now, arm the other. */

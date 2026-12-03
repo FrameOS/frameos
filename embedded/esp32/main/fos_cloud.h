@@ -227,7 +227,8 @@ const char *fos_cloud_link_server(void);
 /* How long a pending link holds the frame awake, 0 when none (a failed one
  * included). */
 uint32_t fos_cloud_link_seconds_left(void);
-/* "esp32-s3" | "esp32-c3" | "esp32": the platform a frame reports. */
+/* "esp32-s3" | "esp32-c3" | "esp32-s31" | "esp32": the platform a frame
+ * reports. */
 const char *fos_platform_name(void);
 
 /* A scene changed here (USB, HTTP): the checksum the cloud knows no longer

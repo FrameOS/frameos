@@ -1,5 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fetchLatestRelease, releaseFreshMs, releaseRetryMs, resetReleaseCacheForTests } from './firmware-release'
+import {
+  esp32ReleasePlatforms,
+  fetchLatestRelease,
+  otaAssets,
+  otaPlatformMatchesHardware,
+  releaseFreshMs,
+  releasePlatformChip,
+  releaseRetryMs,
+  resetReleaseCacheForTests,
+} from './firmware-release'
 
 const fetchMock = vi.fn<typeof fetch>()
 
@@ -113,5 +122,28 @@ describe('fetchLatestRelease cache', () => {
     await fetchLatestRelease(1000)
     const init = fetchMock.mock.calls[0]?.[1] as RequestInit
     expect(init.headers).not.toHaveProperty('authorization')
+  })
+})
+
+describe('the ESP32-S31 image', () => {
+  // 'esp32-s31-generic' starts with 'esp32-s3': read as an S3 image it would be
+  // refused to the Mosaico that asks for it and offered to an S3.
+  it('is its own chip, never the S3', () => {
+    expect(releasePlatformChip('esp32-s31-generic')).toBe('esp32-s31')
+    expect(releasePlatformChip('esp32-s3-generic')).toBe('esp32-s3')
+    expect(releasePlatformChip('esp32-s3-16mb')).toBe('esp32-s3')
+    expect(releasePlatformChip('esp32-c3-generic')).toBe('esp32-c3')
+  })
+
+  it('goes only to a board that says it is an ESP32-S31', () => {
+    expect(otaPlatformMatchesHardware('esp32-s31-generic', { platform: 'esp32-s31' })).toBe(true)
+    expect(otaPlatformMatchesHardware('esp32-s31-generic', { platform: 'esp32-s3' })).toBe(false)
+    expect(otaPlatformMatchesHardware('esp32-s3-generic', { platform: 'esp32-s31' })).toBe(false)
+    expect(otaPlatformMatchesHardware('esp32-s3-16mb', { platform: 'esp32-s31' })).toBe(false)
+  })
+
+  it('is published with its OTA image', () => {
+    expect(esp32ReleasePlatforms).toContain('esp32-s31-generic')
+    expect(otaAssets).toContainEqual({ platform: 'esp32-s31-generic', suffix: '-esp32-s31-generic-app.bin' })
   })
 })

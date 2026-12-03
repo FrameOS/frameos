@@ -122,6 +122,22 @@ static void load_defaults(void)
     cfg->pins.sck = FRAMEOS_DEFAULT_PIN_SCK;
     cfg->pins.mosi = FRAMEOS_DEFAULT_PIN_MOSI;
     cfg->pins.pwr = FRAMEOS_DEFAULT_PIN_PWR;
+    /* An image that starts as a board (the S31's, fos_defaults.h) gives it
+     * its own touch panel, buses, LED and key map before anything is stored,
+     * as fos_config_init does for a provisioned one. */
+    if (cfg->hardware_preset[0]) {
+        fos_config_parse_touch_pins(fos_board_touch_pins(cfg->hardware_preset), &cfg->touch_pins);
+        fos_config_parse_codec_pins(fos_board_codec_pins(cfg->hardware_preset), &cfg->codec_pins);
+        int led_pin, led_type;
+        fos_board_led(cfg->hardware_preset, &led_pin, &led_type);
+        cfg->led_pin = (int8_t)led_pin;
+        cfg->led_type = (uint8_t)led_type;
+        if (fos_config_parse_i2c_buses(fos_board_i2c_buses(cfg->hardware_preset), cfg->i2c_buses,
+                                       &cfg->i2c_bus_count) != ESP_OK) {
+            cfg->i2c_bus_count = 0;
+        }
+        fos_board_event_map(cfg->hardware_preset, cfg->event_map, sizeof(cfg->event_map));
+    }
 }
 
 static void nvs_get_string(nvs_handle_t nvs, const char *key, char *out, size_t out_len)
@@ -593,6 +609,7 @@ static bool gpio_pin_is_memory_pad(int pin)
     /* GPIO12-17: the in-package SPI flash of the C3 modules FrameOS runs on. */
     if (pin >= 12 && pin <= 17) return true;
 #endif
+    /* The S31's flash and PSRAM have pads of their own, none a GPIO. */
     return false;
 }
 

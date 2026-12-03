@@ -20,6 +20,7 @@ const releasePlatformByHardware: Record<string, string> = {
   'esp32-s3': 'esp32-s3-generic',
   'esp32-c3': 'esp32-c3-generic',
   esp32: 'esp32-generic',
+  'esp32-s31': 'esp32-s31-generic',
 }
 
 /** The platform string this frame is known by: what the device reported at

@@ -25,6 +25,13 @@ PANEL="${FRAMEOS_SELECTED_PANEL:-EPD_7in5_V2}"
 #                       partition table its chip actually has instead of the
 #                       generic image's (docs/todo.md, "the self-hosted backend
 #                       flashes what the cloud flashes")
+#   esp32-s31           the full firmware for the ESP32-S31 (the Espressif
+#                       ESP-Mosaico), 16MB OTA A/B layout, its one image. The
+#                       chip is a preview target of ESP-IDF 6.1, so it builds
+#                       there (`idf.py --preview`), never on the 5.5 the S3
+#                       and C3 build on: FRAMEOS_ESP32_S31_IDF_PATH names that
+#                       tree when IDF_PATH is another (the Dockerfile's
+#                       esp32-s31-ci stage is Espressif's own image of it).
 # The layouts mirror EMBEDDED_FLASH_PROFILES in
 # backend/app/tasks/embedded_firmware.py and the partitions*.csv +
 # sdkconfig.defaults.* files next to this script.
@@ -49,8 +56,9 @@ case "$PLATFORM" in
                            CHIP="esp32-c3"; LAYOUT="${PLATFORM#esp32-c3-}" ;;
     esp32-4mb|esp32-8mb|esp32-16mb|esp32-32mb)
                            CHIP="esp32"; LAYOUT="${PLATFORM#esp32-}" ;;
+    esp32-s31)             CHIP="esp32-s31"; LAYOUT="16mb" ;;
     *)
-        echo "Unsupported FRAMEOS_ESP32_PLATFORM: $PLATFORM (expected esp32-s3, esp32-c3, esp32, or esp32{,-s3,-c3}-{4mb,8mb,16mb,32mb})" >&2
+        echo "Unsupported FRAMEOS_ESP32_PLATFORM: $PLATFORM (expected esp32-s3, esp32-c3, esp32, esp32-s31, or esp32{,-s3,-c3}-{4mb,8mb,16mb,32mb})" >&2
         exit 1
         ;;
 esac
@@ -112,7 +120,19 @@ case "$CHIP" in
         IDF_TARGET_NAME="esp32"
         DEFAULT_SDKCONFIG_DEFAULTS="$DEFAULT_SDKCONFIG_DEFAULTS;$SCRIPT_DIR/sdkconfig.defaults.esp32"
         ;;
+    esp32-s31)
+        IDF_TARGET_NAME="esp32s31"
+        DEFAULT_SDKCONFIG_DEFAULTS="$DEFAULT_SDKCONFIG_DEFAULTS;$SCRIPT_DIR/sdkconfig.defaults.esp32s31"
+        if [[ -n "${FRAMEOS_ESP32_S31_IDF_PATH:-}" ]]; then
+            IDF_PATH="$FRAMEOS_ESP32_S31_IDF_PATH"
+        fi
+        ;;
 esac
+# A preview target builds only when idf.py is told it may.
+IDF_PREVIEW=()
+if [[ "$CHIP" == "esp32-s31" ]]; then
+    IDF_PREVIEW=(--preview)
+fi
 if [[ "$QEMU_SMOKE" == "1" && "$PLATFORM" != "esp32-s3" ]]; then
     echo "QEMU smoke only covers the 8MB esp32-s3 layout (qemu-xtensa)" >&2
     exit 1
@@ -187,6 +207,17 @@ fi
 if [[ -d "$NIM_BIN_DIR" ]]; then
     export PATH="$NIM_BIN_DIR:$PATH"
 fi
+if [[ "$CHIP" == "esp32-s31" ]]; then
+    # The S31 is a target of ESP-IDF 6.1 and later only, and the firmware's
+    # 6.x branches (cJSON from the registry, esp_libc, PSA hashing) are what
+    # it builds with: say so rather than fail in CMake.
+    idf_version="$(idf.py --version)"
+    if [[ ! "$idf_version" =~ ^ESP-IDF\ v(6\.[1-9]|6\.[1-9][0-9]|[7-9]\.) ]]; then
+        echo "The ESP32-S31 builds on ESP-IDF 6.1 or later; $IDF_PATH is $idf_version." >&2
+        echo "Set FRAMEOS_ESP32_S31_IDF_PATH to a 6.1 tree (or build in the Dockerfile's esp32-s31-ci stage)." >&2
+        exit 1
+    fi
+fi
 
 mkdir -p "$BUILD_DIR"
 cd "$SCRIPT_DIR"
@@ -194,14 +225,15 @@ cd "$SCRIPT_DIR"
 export FRAMEOS_SELECTED_PANEL="$PANEL"
 export IDF_TARGET="$IDF_TARGET_NAME"
 echo "Building FrameOS ESP32 firmware for $PLATFORM ($CHIP, $FLASH_SIZE flash, $PARTITION_TABLE; all panels compiled in, default panel $FRAMEOS_SELECTED_PANEL)"
-if [[ "$CHIP" != "esp32-s3" ]]; then
+if [[ "$CHIP" == "esp32-c3" || "$CHIP" == "esp32" ]]; then
     # Thin client: leave nimcache empty so the stub links in. A stale S3
     # nimcache from an earlier build must not leak into another chip's image.
+    # The S31 runs the whole runtime, like the S3.
     ./build_nim.sh clean
 else
     ./build_nim.sh
 fi
-idf.py -B "$BUILD_DIR" \
+idf.py "${IDF_PREVIEW[@]}" -B "$BUILD_DIR" \
     -D SDKCONFIG="$SDKCONFIG_PATH" \
     -D SDKCONFIG_DEFAULTS="$SDKCONFIG_DEFAULTS" \
     reconfigure build merge-bin
