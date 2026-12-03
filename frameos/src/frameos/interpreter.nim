@@ -1728,8 +1728,8 @@ proc programNative(ctx: ptr JSContext, thisVal: JSValueConst, argc: cint, argv: 
   ## Every native the program calls. The interpreter clock stops while one
   ## runs (an app may wait on the network), as for any binding; the run's
   ## wall-clock deadline does not.
-  # The data value is a small handle, never the pointer: a JS number is a
-  # double, and an Android heap pointer (0xb4…) is past 2^53.
+  # A handle into sceneHandles, never the address itself: the value crosses
+  # JavaScript, where a number is a double and a pointer is not a number.
   var handle: int32
   discard JS_ToInt32(ctx, addr handle, data[])
   let scene {.cursor.} = sceneForHandle(handle)
@@ -1900,14 +1900,13 @@ proc ensureProgram(scene: InterpretedFrameScene) =
     if JS_IsException(fn) == 0:
       # The context's kit, given the natives, is what the program is called
       # with (scene_compiler.ProgramKit).
-      # The natives find their scene by a small number (programNative): a JS
-      # number is a double, and an Android heap pointer (0xb4…) is past 2^53.
+      # The natives find their scene by a handle (programNative), not by the
+      # address that handle stands for.
       var address = JS_NewInt32(ctx, sceneHandle(scene))
       let natives = JS_NewObject(ctx)
       for op in ProgramOp:
         discard JS_SetPropertyStr(ctx, natives, ProgramNativeNames[op],
-          JS_NewCFunctionData(ctx, programNative, 2, op.ord.cint, 1,
-            addr address))
+          JS_NewCFunctionData(ctx, programNative, 2, op.ord.cint, 1, addr address))
       var argv = [natives]
       let kit = JS_Call(ctx, programKit(scene.js), jsUndefined(ctx), 1, addr argv[0])
       JS_FreeValue(ctx, natives)
