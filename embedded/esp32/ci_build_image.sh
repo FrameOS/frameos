@@ -16,7 +16,10 @@ PANEL="${FRAMEOS_SELECTED_PANEL:-EPD_7in5_V2}"
 #   esp32-c3            thin-client firmware (no PSRAM on any supported C3
 #                       board → no local rendering), 4MB no-OTA layout (the
 #                       generic release image)
-#   esp32-{s3,c3}-{4mb,8mb,16mb,32mb}
+#   esp32               the classic ESP32 (WROOM-32, no PSRAM): thin-client
+#                       firmware like the C3's, 4MB no-OTA layout (the
+#                       generic release image)
+#   esp32{,-s3,-c3}-{4mb,8mb,16mb,32mb}
 #                       the same firmware on an explicit layout — one release
 #                       asset per layout, so a board is flashed with the
 #                       partition table its chip actually has instead of the
@@ -39,12 +42,15 @@ QEMU_TIMEOUT_SECONDS="${FRAMEOS_ESP32_QEMU_TIMEOUT_SECONDS:-60}"
 case "$PLATFORM" in
     esp32-s3)              CHIP="esp32-s3"; LAYOUT="8mb" ;;
     esp32-c3)              CHIP="esp32-c3"; LAYOUT="4mb" ;;
+    esp32)                 CHIP="esp32"; LAYOUT="4mb" ;;
     esp32-s3-4mb|esp32-s3-8mb|esp32-s3-16mb|esp32-s3-32mb)
                            CHIP="esp32-s3"; LAYOUT="${PLATFORM#esp32-s3-}" ;;
     esp32-c3-4mb|esp32-c3-8mb|esp32-c3-16mb|esp32-c3-32mb)
                            CHIP="esp32-c3"; LAYOUT="${PLATFORM#esp32-c3-}" ;;
+    esp32-4mb|esp32-8mb|esp32-16mb|esp32-32mb)
+                           CHIP="esp32"; LAYOUT="${PLATFORM#esp32-}" ;;
     *)
-        echo "Unsupported FRAMEOS_ESP32_PLATFORM: $PLATFORM (expected esp32-s3, esp32-c3, or esp32-{s3,c3}-{4mb,8mb,16mb,32mb})" >&2
+        echo "Unsupported FRAMEOS_ESP32_PLATFORM: $PLATFORM (expected esp32-s3, esp32-c3, esp32, or esp32{,-s3,-c3}-{4mb,8mb,16mb,32mb})" >&2
         exit 1
         ;;
 esac
@@ -101,6 +107,10 @@ case "$CHIP" in
         IDF_TARGET_NAME="esp32c3"
         # The chip overlay applies LAST, after the flash-size profile.
         DEFAULT_SDKCONFIG_DEFAULTS="$DEFAULT_SDKCONFIG_DEFAULTS;$SCRIPT_DIR/sdkconfig.defaults.esp32c3"
+        ;;
+    esp32)
+        IDF_TARGET_NAME="esp32"
+        DEFAULT_SDKCONFIG_DEFAULTS="$DEFAULT_SDKCONFIG_DEFAULTS;$SCRIPT_DIR/sdkconfig.defaults.esp32"
         ;;
 esac
 if [[ "$QEMU_SMOKE" == "1" && "$PLATFORM" != "esp32-s3" ]]; then
@@ -184,9 +194,9 @@ cd "$SCRIPT_DIR"
 export FRAMEOS_SELECTED_PANEL="$PANEL"
 export IDF_TARGET="$IDF_TARGET_NAME"
 echo "Building FrameOS ESP32 firmware for $PLATFORM ($CHIP, $FLASH_SIZE flash, $PARTITION_TABLE; all panels compiled in, default panel $FRAMEOS_SELECTED_PANEL)"
-if [[ "$CHIP" == "esp32-c3" ]]; then
-    # Thin client: leave nimcache empty so the stub links in. A stale Xtensa
-    # nimcache from an earlier S3 build must not leak into a RISC-V image.
+if [[ "$CHIP" != "esp32-s3" ]]; then
+    # Thin client: leave nimcache empty so the stub links in. A stale S3
+    # nimcache from an earlier build must not leak into another chip's image.
     ./build_nim.sh clean
 else
     ./build_nim.sh
@@ -218,8 +228,9 @@ file_size() {
 require_line '^CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192$' "$SDKCONFIG_PATH"
 # The console must answer on UART0 (boards whose USB-C is a USB-UART bridge,
 # e.g. Seeed reTerminal E10xx) as well as on the chip's USB-Serial/JTAG port.
+# The classic ESP32 has no USB-Serial/JTAG: UART0 is its only console.
 require_line '^CONFIG_ESP_CONSOLE_UART_DEFAULT=y$' "$SDKCONFIG_PATH"
-if [[ "$QEMU_SMOKE" != "1" ]]; then
+if [[ "$QEMU_SMOKE" != "1" && "$CHIP" != "esp32" ]]; then
     require_line '^CONFIG_ESP_CONSOLE_SECONDARY_USB_SERIAL_JTAG=y$' "$SDKCONFIG_PATH"
 fi
 require_line "^CONFIG_IDF_TARGET=\"$IDF_TARGET_NAME\"\$" "$SDKCONFIG_PATH"

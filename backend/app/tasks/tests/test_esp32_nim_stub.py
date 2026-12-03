@@ -3,12 +3,14 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-# The ESP32-C3 thin-client image has no Nim runtime: frameos_nim's CMake
-# links frameos_nim_stub.c instead of frameos_nim_glue.c. A function added to
-# frameos_nim.h and the glue but not the stub links on the S3 and fails on
-# the C3 — which only the release workflow builds (2026-10-10, release
-# 2026.10.2: `undefined reference to frameos_nim_set_colors`). Pull-request
-# CI never compiles the C3 image, so this is the check that catches it.
+# The thin-client images (the ESP32-C3 and the classic ESP32) have no Nim
+# runtime: frameos_nim's CMake links frameos_nim_stub.c instead of
+# frameos_nim_glue.c. A function added to frameos_nim.h and the glue but not
+# the stub links on the S3 and fails on the thin clients — which only the
+# release workflow built (2026-10-10, release 2026.10.2: `undefined reference
+# to frameos_nim_set_colors`). The ESP32 firmware job builds both now, but
+# only on a pull request that touches the firmware; this check is the fast
+# one.
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 COMPONENT = REPO_ROOT / "embedded" / "esp32" / "components" / "frameos_nim"
