@@ -383,9 +383,16 @@ class FrameDeployer:
             if os.path.exists(config_path):
                 with open(config_path, "r") as f:
                     config = json.load(f)
-                    app_loader_nim = write_app_loader_nim(app_dir, config)
-                    with open(os.path.join(app_dir, "app_loader.nim"), "w") as lf:
-                        lf.write(app_loader_nim)
+                loader_path = os.path.join(app_dir, "app_loader.nim")
+                if config.get("program") is True:
+                    # Run by the scene's program as JavaScript (scene_compiler.nim
+                    # `ProgramApps`): no Nim module, so no loader
+                    # (frameos/tools/makeapploaders.py does the same).
+                    if os.path.exists(loader_path):
+                        os.unlink(loader_path)
+                    continue
+                with open(loader_path, "w") as lf:
+                    lf.write(write_app_loader_nim(app_dir, config))
 
         with open(os.path.join(source_dir, "src", "apps", "apps.nim"), "w") as f:
             f.write(write_apps_nim(source_dir))
