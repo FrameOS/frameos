@@ -358,13 +358,22 @@ BUILDROOT_WPA_SUPPLICANT_FSTAB_LINE = (
 # root-only (umask=077). Everything that touches /boot at runtime already runs
 # as root: frameos.service, frameos-remote.service, the first-boot setup
 # service, and portal.nim's sudo tee of /boot/frameos-hostname.
-BUILDROOT_BOOT_FSTAB_LINE = "LABEL=BOOT /boot vfat defaults,noatime,umask=077 0 0"
+#
+# Both FAT partitions are checked at boot (fsck pass 2, `fsck.fat -a` from
+# dosfstools): a frame is unplugged, not shut down, and a FAT left dirty grows
+# broken cluster chains until the kernel remounts it read-only on the first
+# error (Cloud-5's /srv/assets, 2026-11-24 and again 2026-12-03, when the
+# bench could not write its video clips). An image composed from a base built
+# before fsck.fat was in it gets the same fstab: systemd-fsck skips a
+# partition whose checker is missing, so the pass is harmless there.
+BUILDROOT_BOOT_FSTAB_LINE = "LABEL=BOOT /boot vfat defaults,noatime,umask=077 0 2"
+BUILDROOT_ASSETS_FSTAB_LINE = "LABEL=ASSETS /srv/assets vfat defaults,noatime,umask=000 0 2"
 BUILDROOT_FSTAB_CONTENT = (
     "\n".join(
         [
             BUILDROOT_BOOT_FSTAB_LINE,
             "LABEL=FRAMEOS /srv/frameos ext4 defaults,noatime 0 2",
-            "LABEL=ASSETS /srv/assets vfat defaults,noatime,umask=000 0 0",
+            BUILDROOT_ASSETS_FSTAB_LINE,
             BUILDROOT_NETWORK_MANAGER_CONNECTIONS_FSTAB_LINE,
             BUILDROOT_WPA_SUPPLICANT_FSTAB_LINE,
             BUILDROOT_NETWORK_MANAGER_VARLIB_FSTAB_LINE,
@@ -2382,6 +2391,7 @@ class BuildrootImageBuilder:
                     "BR2_PACKAGE_E2FSPROGS_RESIZE2FS=y",
                     "BR2_PACKAGE_DOSFSTOOLS=y",
                     "BR2_PACKAGE_DOSFSTOOLS_MKFS_FAT=y",
+                    "BR2_PACKAGE_DOSFSTOOLS_FSCK_FAT=y",
                     "BR2_PACKAGE_NANO=y",
                     "BR2_PACKAGE_IPROUTE2=y",
                     "BR2_PACKAGE_IPTABLES=y",

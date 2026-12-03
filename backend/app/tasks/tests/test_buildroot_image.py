@@ -509,6 +509,7 @@ def test_buildroot_config_avoids_ncurses_selecting_packages(tmp_path):
     assert "BR2_PACKAGE_E2FSPROGS_RESIZE2FS=y" in config
     assert "BR2_PACKAGE_DOSFSTOOLS=y" in config
     assert "BR2_PACKAGE_DOSFSTOOLS_MKFS_FAT=y" in config
+    assert "BR2_PACKAGE_DOSFSTOOLS_FSCK_FAT=y" in config
     assert "BR2_PACKAGE_NANO=y" in config
     assert "BR2_PACKAGE_IMAGEMAGICK=y" not in config
     assert "BR2_PACKAGE_IPTABLES=y" in config
@@ -932,8 +933,10 @@ def test_base_bootstrap_overlay_installs_expand_sd_card_service(tmp_path, monkey
     assert (overlay / "srv/frameos/state/NetworkManager/var-lib").is_dir()
     assert (overlay / "var/lib/systemd/timesync").is_dir()
     # /boot must be root-only: it can hold one-time provisioning secrets.
-    assert "LABEL=BOOT /boot vfat defaults,noatime,umask=077 0 0" in fstab_text
-    assert "umask=000 0 0\nLABEL=FRAMEOS" not in fstab_text
+    assert "LABEL=BOOT /boot vfat defaults,noatime,umask=077 0 2" in fstab_text
+    assert "umask=000 0 2\nLABEL=FRAMEOS" not in fstab_text
+    # Both FAT partitions are checked at boot: a dirty FAT goes read-only.
+    assert "LABEL=ASSETS /srv/assets vfat defaults,noatime,umask=000 0 2" in fstab_text
     multi_user_wants = overlay / "etc" / "systemd" / "system" / "multi-user.target.wants"
     for service in ("dcron.service", "systemd-timesyncd.service"):
         link = multi_user_wants / service
@@ -943,8 +946,8 @@ def test_base_bootstrap_overlay_installs_expand_sd_card_service(tmp_path, monkey
 
 def test_partition_post_build_script_mounts_boot_root_only():
     script = buildroot_image_module.PARTITION_POST_BUILD_SCRIPT
-    assert "LABEL=BOOT /boot vfat defaults,noatime,umask=077 0 0" in script
-    assert "LABEL=BOOT /boot vfat defaults,noatime,umask=000 0 0" not in script
+    assert "LABEL=BOOT /boot vfat defaults,noatime,umask=077 0 2" in script
+    assert "LABEL=BOOT /boot vfat defaults,noatime,umask=000" not in script
     assert buildroot_image_module.BUILDROOT_NETWORK_MANAGER_CONNECTIONS_FSTAB_LINE in script
 
 
