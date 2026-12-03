@@ -54,9 +54,9 @@ def test_the_components_give_it_only_to_files_without_iram_code():
     assert "fos_rows.c" not in given["frameos_nim"]
 
 
-def test_the_header_is_forced_into_main_on_xtensa_only():
+def test_the_header_is_forced_into_main_on_the_s3_only():
     text = CMAKE.read_text()
-    block = text[text.index("if(CONFIG_IDF_TARGET_ARCH_XTENSA)\n    get_target_property(fos_veneered_srcs"):]
+    block = text[text.index("if(CONFIG_IDF_TARGET_ESP32S3)\n    get_target_property(fos_veneered_srcs"):]
     block = block[: block.index("endif()")]
     assert "-include;${CMAKE_CURRENT_LIST_DIR}/fos_veneers.h" in block
     source = HEADER.read_text()
