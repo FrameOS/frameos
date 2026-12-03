@@ -74,7 +74,7 @@ EMBEDDED_PLATFORMS: dict[str, dict[str, Any]] = {
     # client like the C3. Its picture lives in internal RAM beside Wi-Fi and
     # TLS: an 800x480 three-color panel (96 KB) fits, a 4-bit one does not.
     "esp32": {
-        "label": "ESP32 (classic)",
+        "label": "ESP32 classic",
         "family": "esp32",
         "idfTarget": "esp32",
         "aliases": {"esp32-classic", "esp32-wroom-32", "esp32-devkitc"},

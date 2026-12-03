@@ -2254,6 +2254,17 @@ def test_a_classic_esp32_is_a_4mb_thin_client_on_its_own_pins_and_image():
     assert embedded_release_firmware_for_frame(eight, published_assets=set())["asset"] == "esp32-generic"
 
 
+def test_the_classic_esp32_default_pins_are_the_firmwares():
+    # A board provisioned without pins runs fos_defaults.h's; the backend
+    # sends its own, so the two must be the same numbers.
+    defaults = (Path(__file__).resolve().parents[4] / "embedded/esp32/main/fos_defaults.h").read_text()
+    classic = defaults[defaults.index("#if CONFIG_IDF_TARGET_ESP32\n") :]
+    classic = classic[: classic.index("#else")]
+    for key, define in (("rst", "RST"), ("dc", "DC"), ("cs", "CS"), ("busy", "BUSY"), ("sck", "SCK"), ("mosi", "MOSI")):
+        pin = embedded_firmware_module.EMBEDDED_CLASSIC_ESP32_DEFAULT_PINS[key]
+        assert f"#define FRAMEOS_DEFAULT_PIN_{define} {pin}\n" in classic, key
+
+
 def test_release_asset_names_cover_every_flash_layout_once():
     # The pico UF2s are a separate set: no .bin, no OTA image beside them.
     assert embedded_release_asset_names("uf2") == ["pico-w", "pico-2w"]
