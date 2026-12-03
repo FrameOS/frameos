@@ -2486,8 +2486,15 @@ request to a host and the ones after it:
 | github.com, lite.duckduckgo.com | 2.5 s, 1.3 s | as before | as before |
 
 GitHub and DuckDuckGo answer an offered session with a full handshake; a
-server that did so is not kept (its next connect offers none and is), so it
-never puts a host that does resume out of the table.
+server that did so, and never took one, is not kept (its next connect offers
+none and is), so it never puts a host that does resume out of the table. A
+server that has taken one keeps the session of a refusal (the table's
+`resumes`): Cloudflare's edge for frameos.net takes about half the tickets
+it is offered (`maps.frameos.net`, `scenes.frameos.net`: openssl from a
+desk, and the E1003's Map fetches in the bench, 2026-12-03), and dropping the session there made the connect
+after each refusal a full handshake too, two in three in all. On the E1003
+that is the Map sample's 0.45 s fetch becoming 1.6 to 1.9 s (the chain ends
+at a P-384 root).
 
 How: mbedTLS hands a session over at `mbedtls_ssl_handshake`, and ESP-IDF
 keeps one only inside an `esp_http_client`, of which the glue makes one a
