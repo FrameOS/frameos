@@ -26,6 +26,35 @@ suite "font helpers":
     let fonts = getAvailableFonts(root)
     check fonts == @["", "a.ttf", "b.ttf"]
 
+  test "svg font families: a font is looked for again after the folder changed":
+    let root = getTempDir() / "frameos-font-changes"
+    let fontsDir = root / "fonts"
+    if dirExists(root):
+      removeDir(root)
+    createDir(fontsDir)
+    var changes {.global.}: int64
+    changes = 0
+    fontsChangesForTest = proc(): int64 {.nimcall, gcsafe, raises: [].} =
+      {.cast(gcsafe).}: changes
+    defer:
+      fontsChangesForTest = nil
+      setSvgFontAssetsPath("/srv/assets")
+      if dirExists(root):
+        removeDir(root)
+    setSvgFontAssetsPath(root)
+    check svgFontFileFor("Lantern") == ""
+    # Where the changes are counted (an ESP32's flash), nothing is looked up
+    # again until they move: not by family, not by the file's own name.
+    writeFile(fontsDir / "Lantern-Regular.ttf", "")
+    check svgFontFileFor("Lantern") == ""
+    check svgFontFileFor("Lantern-Regular.ttf") == ""
+    changes = 1
+    check svgFontFileFor("Lantern") == "Lantern-Regular.ttf"
+    # Where they are not, a file named is found the moment it is there.
+    fontsChangesForTest = nil
+    writeFile(fontsDir / "Harbor-Regular.ttf", "")
+    check svgFontFileFor("Harbor-Regular.ttf") == "Harbor-Regular.ttf"
+
   test "getTypeface rejects path traversal names":
     expect(ValueError):
       discard getTypeface("../evil.ttf", getTempDir())

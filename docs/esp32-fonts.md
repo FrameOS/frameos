@@ -127,7 +127,8 @@ collection "Sync fonts" copies to an ESP32's card and a deploy copies to a
 Pi), emoji draw in colour on every host: a text's face falls back to it for
 the runes it lacks (`withEmojiFallback` in `utils/font.nim`), in the Text
 app's text, JSX text and SVG `<text>` alike. Whether the folder has it is
-asked at most every 30 s. On every host it is read in place (a Pi held the
+asked at most every 30 s, and on a board whose assets are on its flash only
+after something there changed (below). On every host it is read in place (a Pi held the
 10.7 MB font parsed whole until 2026-11-21), so the three draw the same
 emoji the same way; the browser preview has it when its Files hold it.
 
@@ -296,6 +297,17 @@ The same ways as on a Pi, now all honoured on an ESP32:
   files with weight and italic (`svgFontFileFor`; the folder is listed at
   most every 30 s, so a scene naming forty families lists it once, and again
   when a file named is there and the listing does not have it).
+
+On a board with no card in use the assets are on the state partition
+(`main/fos_assets_flash.c`), where every lookup by name, a file there or not,
+walks SPIFFS's pages: ~290 ms on the ESP-Mosaico's 24 MB. The emoji face's
+check and the family listing each cost that, every 30 s, as a picture's stall
+in a scroll or a drag (2026-12-04, three runs of the Browser each had both).
+That VFS counts every change of its files (`fos_assets_flash_changes`, an open
+to write and its close, a removal, a rename, a folder made or removed), and
+there the fonts folder is asked again only when the count moved
+(`fontsChanges` in `utils/font.nim`), the lookup of a file named not at all.
+Nothing writes the folder but through that VFS. A card keeps the 30 s.
 
 A name the frame does not have draws in the built-in face. On a Pi the first
 eight faces SVG and JSX name are parsed whole as before and the rest read in

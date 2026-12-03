@@ -469,6 +469,15 @@ size_t fos_psram_largest_free_block(void)
 
 /* main/fos_assets_flash.c, absent from a build without it. */
 extern int64_t fos_assets_flash_free_bytes_at(const char *path) __attribute__((weak));
+extern int64_t fos_assets_flash_changes(void) __attribute__((weak));
+
+/* How many times the assets on the flash changed (fos_assets_flash.h), -1
+ * where the assets are not on the flash: utils/font.nim asks the fonts folder
+ * again only when it moved, since every lookup there walks the partition. */
+int64_t fos_vfs_assets_changes(void)
+{
+    return fos_assets_flash_changes ? fos_assets_flash_changes() : -1;
+}
 
 /* Free bytes on the filesystem holding `path`, for the Nim side's
  * getAvailableDiskSpace (utils/system.nim): the spool checks it before
