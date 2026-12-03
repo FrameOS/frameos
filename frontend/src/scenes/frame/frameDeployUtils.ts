@@ -774,7 +774,10 @@ export function buildDeployRecommendation(
 }
 
 export function embeddedFlashSize(frame: FrameType): '2MB' | '4MB' | '8MB' | '16MB' | '32MB' {
-  const raw = frame.embedded?.layout?.flash?.flashSize ?? frame.embedded?.flashSize ?? '8MB'
+  // A classic ESP32 (a WROOM-32 module) is 4 MB unless it says otherwise, as
+  // the backend reads it (embedded_flash_size_for_frame).
+  const fallback = frame.embedded?.platform === 'esp32' ? '4MB' : '8MB'
+  const raw = frame.embedded?.layout?.flash?.flashSize ?? frame.embedded?.flashSize ?? fallback
   const normalized = typeof raw === 'string' ? raw.trim().toUpperCase().replace(/\s+/g, '') : '8MB'
   return normalized === '2MB' ||
     normalized === '4MB' ||

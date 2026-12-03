@@ -10,8 +10,10 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  ESP32_CLASSIC_PIN_LAYOUT,
   ESP32_XIAO_PIN_LAYOUT,
   PIMORONI_INKY_FRAME_PIN_LAYOUT,
+  esp32DefaultFlashSize,
   esp32ExtraPins,
   esp32HardwarePresetConfig,
   esp32PinLayoutForPreset,
@@ -91,5 +93,47 @@ describe("a round trip through the pin form", () => {
     expect(normalizeEsp32PinLayout(withFuture, "waveshare.EPD_7in3e", "custom")).toMatchObject({ led_activity: 6 });
     // `sclk` is the old spelling of `sck`, folded into it — not an extra.
     expect(esp32ExtraPins({ sclk: 18 })).toEqual({});
+  });
+});
+
+// The classic ESP32's flash is GPIO6-11 and its console GPIO1/3: the XIAO
+// layout every other board without a preset is offered (rst=5, dc=4, cs=3,
+// busy=6, sck=7, mosi=9) would hang it, and the form writes what it
+// recommends when the panel changes.
+describe("the classic ESP32's layout", () => {
+  it("mirrors the backend's defaults (test_embedded_firmware.py holds them to the firmware's)", () => {
+    const backend = readFileSync(
+      resolve(__dirname, "../../../../../..", "backend/app/tasks/embedded_firmware.py"),
+      "utf8",
+    );
+    const block = backend.match(/EMBEDDED_CLASSIC_ESP32_DEFAULT_PINS = \{([\s\S]*?)\}/)?.[1] ?? "";
+    const pins = Object.fromEntries(
+      [...block.matchAll(/"(\w+)": (-?\d+)/g)].map((m) => [m[1], Number(m[2])]),
+    );
+    expect(pins).toEqual(ESP32_CLASSIC_PIN_LAYOUT);
+  });
+
+  it("is what a classic ESP32 without a preset is offered, and never a flash pin", () => {
+    const recommended = esp32RecommendedPinLayout("waveshare.EPD_7in5b_V2", "custom", "esp32");
+    expect(recommended).toEqual(ESP32_CLASSIC_PIN_LAYOUT);
+    for (const gpio of Object.values(recommended)) {
+      expect([1, 3, 6, 7, 8, 9, 10, 11]).not.toContain(gpio);
+    }
+    expect(normalizeEsp32PinLayout(undefined, "waveshare.EPD_7in5b_V2", "custom", "esp32")).toEqual(
+      ESP32_CLASSIC_PIN_LAYOUT,
+    );
+    expect(esp32PinLayoutForPreset("recommended", "waveshare.EPD_7in5b_V2", "custom", "esp32")).toEqual(
+      ESP32_CLASSIC_PIN_LAYOUT,
+    );
+    expect(esp32PinLayoutPresetValue(ESP32_CLASSIC_PIN_LAYOUT)).toBe("esp32-classic");
+    // Every other board keeps what it had.
+    expect(esp32RecommendedPinLayout("waveshare.EPD_7in5_V2", "custom", "esp32-s3")).toEqual(ESP32_XIAO_PIN_LAYOUT);
+    expect(esp32RecommendedPinLayout("waveshare.EPD_7in5_V2", "custom")).toEqual(ESP32_XIAO_PIN_LAYOUT);
+  });
+
+  it("is a 4 MB board unless it says otherwise", () => {
+    expect(esp32DefaultFlashSize("esp32")).toBe("4MB");
+    expect(esp32DefaultFlashSize("esp32-s3")).toBe("8MB");
+    expect(esp32DefaultFlashSize(undefined)).toBe("8MB");
   });
 });

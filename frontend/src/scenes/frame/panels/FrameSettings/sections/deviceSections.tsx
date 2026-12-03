@@ -183,7 +183,8 @@ export function DeviceSettingsSection(): JSX.Element {
                       pins: normalizeEsp32PinLayout(
                         frameForm.device_config?.pins,
                         frameForm.device,
-                        embeddedHardwarePreset
+                        embeddedHardwarePreset,
+                        frameForm.embedded?.platform
                       ),
                     }
                     setFrameFormValues({
@@ -218,7 +219,13 @@ export function DeviceSettingsSection(): JSX.Element {
                       !currentPresetConfig.panelSelectable
                         ? 'custom'
                         : embeddedHardwarePreset
-                    const previousPins = normalizeEsp32PinLayout(currentPins, previousDevice, embeddedHardwarePreset)
+                    const platform = frameForm.embedded?.platform
+                    const previousPins = normalizeEsp32PinLayout(
+                      currentPins,
+                      previousDevice,
+                      embeddedHardwarePreset,
+                      platform
+                    )
                     const nextDeviceConfig: NonNullable<FrameType['device_config']> = {
                       ...(frameForm.device_config ?? {}),
                     }
@@ -228,10 +235,10 @@ export function DeviceSettingsSection(): JSX.Element {
                       !currentPins ||
                       esp32PinLayoutsEqual(
                         previousPins,
-                        esp32RecommendedPinLayout(previousDevice, embeddedHardwarePreset)
+                        esp32RecommendedPinLayout(previousDevice, embeddedHardwarePreset, platform)
                       )
                     ) {
-                      nextDeviceConfig.pins = esp32RecommendedPinLayout(nextDevice, nextHardwarePreset)
+                      nextDeviceConfig.pins = esp32RecommendedPinLayout(nextDevice, nextHardwarePreset, platform)
                       shouldUpdateDeviceConfig = true
                     }
                     if (nextHardwarePreset === 'custom' && embeddedHardwarePreset !== 'custom') {

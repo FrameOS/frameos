@@ -360,6 +360,7 @@ export function normalizeBuildrootPlatform(platform?: string | null): string {
 
 export const EMBEDDED_ESP32_S3 = 'esp32-s3'
 export const EMBEDDED_ESP32_C3 = 'esp32-c3'
+export const EMBEDDED_ESP32 = 'esp32'
 export const EMBEDDED_PICO_W = 'pico-w'
 export const EMBEDDED_PICO_2W = 'pico-2w'
 export const EMBEDDED_VIRTUAL = 'virtual'
@@ -368,6 +369,8 @@ export const embeddedPlatforms: Option[] = [
   { value: EMBEDDED_ESP32_S3, label: 'ESP32-S3' },
   // No PSRAM on supported C3 boards: firmware runs thin-client only.
   { value: EMBEDDED_ESP32_C3, label: 'ESP32-C3 (thin client)' },
+  // The classic ESP32 (the WROOM-32 modules): no PSRAM either.
+  { value: EMBEDDED_ESP32, label: 'ESP32 classic (thin client)' },
   // Pico family: generic UF2 flashed over BOOTSEL, provisioned over USB
   // serial — the backend never builds per-frame firmware for these.
   { value: EMBEDDED_PICO_W, label: 'Raspberry Pi Pico W (thin client)' },
@@ -378,11 +381,17 @@ export const embeddedPlatforms: Option[] = [
   { value: EMBEDDED_VIRTUAL, label: 'Virtual frame (backend renderer)' },
 ]
 
-// ESP32-C3 and the Pico family have no PSRAM to render scenes on-device:
-// their firmware runs thin-client only, with the backend doing the rendering.
-// Used to tag hardware presets for those boards in the preset dropdowns.
+// The ESP32-C3, the classic ESP32 and the Pico family have no PSRAM to render
+// scenes on-device: their firmware runs thin-client only, with the backend
+// doing the rendering. Used to tag hardware presets for those boards in the
+// preset dropdowns. Matched exactly: every ESP32-S3 starts with "esp32".
 export function isThinClientEmbeddedPlatform(platform?: string | null): boolean {
-  return platform === EMBEDDED_ESP32_C3 || platform === EMBEDDED_PICO_W || platform === EMBEDDED_PICO_2W
+  return (
+    platform === EMBEDDED_ESP32_C3 ||
+    platform === EMBEDDED_ESP32 ||
+    platform === EMBEDDED_PICO_W ||
+    platform === EMBEDDED_PICO_2W
+  )
 }
 
 // How the backend quantizes a virtual frame's rendered image.

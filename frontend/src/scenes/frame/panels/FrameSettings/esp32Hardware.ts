@@ -9,6 +9,7 @@
  */
 import type { Option } from '../../../../components/Select'
 import {
+  EMBEDDED_ESP32,
   EMBEDDED_ESP32_C3,
   EMBEDDED_ESP32_S3,
   EMBEDDED_PICO_2W,
@@ -96,6 +97,20 @@ export const ESP32_XIAO_PIN_LAYOUT: Esp32PinLayout = {
   busy: 6,
   sck: 7,
   mosi: 9,
+  pwr: -1,
+}
+
+// The classic ESP32's own defaults (fos_defaults.h, the backend's
+// EMBEDDED_CLASSIC_ESP32_DEFAULT_PINS): the VSPI pins. The XIAO layout above
+// is GPIO3 (its console) and GPIO6-9 (its flash) on this chip.
+export const ESP32_CLASSIC_PIN_LAYOUT: Esp32PinLayout = {
+  rst: 16,
+  dc: 19,
+  cs: 5,
+  cs2: -1,
+  busy: 17,
+  sck: 18,
+  mosi: 23,
   pwr: -1,
 }
 
@@ -915,13 +930,24 @@ export function esp32HardwarePresetConfig(
 
 export function esp32RecommendedPinLayout(
   device?: string,
-  hardwarePreset?: FrameEmbeddedHardwarePreset | string
+  hardwarePreset?: FrameEmbeddedHardwarePreset | string,
+  platform?: string | null
 ): Esp32PinLayout {
   const presetConfig = esp32HardwarePresetConfig(normalizeEsp32HardwarePreset(hardwarePreset))
   if (presetConfig) {
     return { ...presetConfig.pins }
   }
+  if (platform === EMBEDDED_ESP32) {
+    return { ...ESP32_CLASSIC_PIN_LAYOUT }
+  }
   return device === ESP32_WAVESHARE_13IN3E6_DEVICE ? { ...ESP32_XIAO_13IN3E_PIN_LAYOUT } : { ...ESP32_XIAO_PIN_LAYOUT }
+}
+
+/** The flash size a board of this platform has when nothing says otherwise:
+ * the classic ESP32's WROOM-32 modules are 4 MB, every other default 8 MB
+ * (embedded_flash_size_for_frame in the backend). */
+export function esp32DefaultFlashSize(platform?: string | null): FrameEmbeddedFlashSize {
+  return platform === EMBEDDED_ESP32 ? '4MB' : '8MB'
 }
 
 export function normalizeEsp32PinNumber(value: unknown, fallback: number): number {
@@ -1062,9 +1088,10 @@ export function esp32ExtraPins(value: Esp32Pins | undefined): Partial<InkyFrameE
 export function normalizeEsp32PinLayout(
   value: Esp32Pins | undefined,
   device?: string,
-  hardwarePreset?: FrameEmbeddedHardwarePreset | string
+  hardwarePreset?: FrameEmbeddedHardwarePreset | string,
+  platform?: string | null
 ): Esp32PinLayout & Partial<InkyFrameExtraPins> {
-  const recommended = esp32RecommendedPinLayout(device, hardwarePreset)
+  const recommended = esp32RecommendedPinLayout(device, hardwarePreset, platform)
   if (!value || typeof value !== 'object') {
     return recommended
   }
@@ -1091,6 +1118,7 @@ export function esp32PinLayoutsEqual(first: Esp32PinLayout, second: Esp32PinLayo
 export const ESP32_PIN_LAYOUT_PRESETS: { value: string; label: string; pins: Esp32PinLayout }[] = [
   { value: 'xiao', label: 'Seeed XIAO ESP32-S3', pins: ESP32_XIAO_PIN_LAYOUT },
   { value: 'xiao-13in3e', label: 'Seeed XIAO ESP32-S3 + CS2 on GPIO8', pins: ESP32_XIAO_13IN3E_PIN_LAYOUT },
+  { value: 'esp32-classic', label: 'ESP32 classic (VSPI)', pins: ESP32_CLASSIC_PIN_LAYOUT },
   {
     value: 'waveshare-photopainter',
     label: 'Waveshare ESP32-S3 PhotoPainter',
@@ -1169,14 +1197,15 @@ export function esp32PinLayoutPresetOptions(device?: string): Option[] {
 export function esp32PinLayoutForPreset(
   preset: string,
   device?: string,
-  hardwarePreset?: FrameEmbeddedHardwarePreset | string
+  hardwarePreset?: FrameEmbeddedHardwarePreset | string,
+  platform?: string | null
 ): Esp32PinLayout | null {
   const layoutPreset = ESP32_PIN_LAYOUT_PRESETS.find(({ value }) => value === preset)
   if (layoutPreset) {
     return { ...layoutPreset.pins }
   }
   if (preset === 'recommended') {
-    return esp32RecommendedPinLayout(device, hardwarePreset)
+    return esp32RecommendedPinLayout(device, hardwarePreset, platform)
   }
   return null
 }

@@ -30,13 +30,22 @@ export function normalizeRenderMode(value: unknown): RenderMode | undefined {
 
 // Boards without a runtime of their own: the plane renders every picture
 // for them whatever the setting says (cloud-rendered.ts on the cloud,
-// isThinClientEmbeddedPlatform on the backend).
+// isThinClientEmbeddedPlatform on the backend). Never "esp32": every S3's
+// report starts with it, and so did an S3's whole report before 2026-08. A
+// classic ESP32 reports "esp32" with `localRenderSupported: false`, which is
+// how a report says it; a backend frame names its platform exactly.
 const thinPlatformPrefixes = ['esp32-c3', 'pico', 'virtual']
+const backendThinPlatforms = new Set(['esp32'])
+
+/** A backend frame's configured platform is a board without a runtime. */
+function backendPlatformIsThin(platform: string): boolean {
+  return backendThinPlatforms.has(platform) || thinPlatformPrefixes.some((prefix) => platform.startsWith(prefix))
+}
 
 /**
  * Whether the board the frame reported can run its own scenes: an ESP32-S3
- * can, a C3, a Pico and a virtual frame cannot. A frame that never reported
- * its hardware is given the benefit of the doubt.
+ * can, a C3, a classic ESP32, a Pico and a virtual frame cannot. A frame
+ * that never reported its hardware is given the benefit of the doubt.
  */
 export function frameCanRenderItself(hardware: FrameType['hardware'] | null | undefined): boolean {
   if (!hardware) {
@@ -87,7 +96,7 @@ export function frameCouldRenderOnServer(
     return false
   }
   const platform = (frame.embedded?.platform ?? 'esp32-s3').toLowerCase()
-  if (!platform.startsWith('esp32') || thinPlatformPrefixes.some((prefix) => platform.startsWith(prefix))) {
+  if (!platform.startsWith('esp32') || backendPlatformIsThin(platform)) {
     return false
   }
   return backendFrameRenderMode(frame) === 'local'
@@ -120,7 +129,5 @@ export function frameRendersOnServer(
   if (platform.startsWith('virtual')) {
     return false
   }
-  return (
-    thinPlatformPrefixes.some((prefix) => platform.startsWith(prefix)) || backendFrameRenderMode(frame) === 'remote'
-  )
+  return backendPlatformIsThin(platform) || backendFrameRenderMode(frame) === 'remote'
 }

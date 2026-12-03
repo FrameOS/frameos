@@ -16,7 +16,7 @@ public enum RenderOnServer {
     // Boards without a runtime of their own: the plane renders every picture for them.
     static let thinPlatformPrefixes = ["esp32-c3", "pico", "virtual"]
     // The backend's thin-client platforms (devices.ts isThinClientEmbeddedPlatform), matched exactly.
-    static let backendThinPlatforms: Set<String> = ["esp32-c3", "pico-w", "pico-2w"]
+    static let backendThinPlatforms: Set<String> = ["esp32-c3", "esp32", "pico-w", "pico-2w"]
 
     /// A stored render mode in any of its spellings, or nil when unset or unknown.
     public static func normalize(_ value: JSONValue?) -> RenderMode? {
@@ -29,7 +29,7 @@ public enum RenderOnServer {
     }
 
     /// Whether the board the frame reported can run its own scenes: an
-    /// ESP32-S3 can, a C3, a Pico and a virtual frame cannot. A frame that
+    /// ESP32-S3 can, a C3, a classic ESP32, a Pico and a virtual frame cannot. A frame that
     /// never reported its hardware is given the benefit of the doubt.
     public static func canRenderItself(hardware: [String: JSONValue]?) -> Bool {
         guard let hardware else { return true }
