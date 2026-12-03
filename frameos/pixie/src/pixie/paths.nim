@@ -1935,6 +1935,17 @@ when defined(testing):
     ## where a long text's single path peaked. For tests, which cannot ask
     ## the allocator for a high-water mark of what was live.
 
+template storeEdge(image: Image, index: int, color: ColorRGBX) =
+  ## An antialiased edge pixel of a solid fill, stored as `fillCoverage`
+  ## stores one: undithered on a dithered 565 canvas, whose dither is for
+  ## what a picture or a gradient paints. A shape's first fill and its fill
+  ## from kept coverage (`blitMask`) are then the same pixels; the edges of
+  ## rows that took this shortcut were dithered and the others not.
+  if image.format == pfRgb565:
+    image.data16[index] = rgbxToRgb565(color)
+  else:
+    image.setPixel(index, color)
+
 proc fillShapes(
   image: Image,
   shapes: seq[Polygon],
@@ -2173,7 +2184,7 @@ proc fillShapes(
                       applyOpacity(vecRgbx, area)
                     else:
                       rgbx * area
-                image.setPixel(dataIndex, blender(backdrop, source))
+                image.storeEdge(dataIndex, blender(backdrop, source))
 
             block: # Right-side partial coverage
               let
@@ -2211,7 +2222,7 @@ proc fillShapes(
                       applyOpacity(vecRgbx, area)
                     else:
                       rgbx * area
-                image.setPixel(dataIndex, blender(backdrop, source))
+                image.storeEdge(dataIndex, blender(backdrop, source))
 
             let
               fillBegin = leftCoverEnd.clamp(0, image.width)
