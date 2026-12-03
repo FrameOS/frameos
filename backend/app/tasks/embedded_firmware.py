@@ -2132,7 +2132,7 @@ def embedded_sd_card_assets_for_frame(frame: Frame) -> dict[str, Any]:
     enabled = raw.get("enabled") is True
     # A socket needs its bus; without a chip select it is a 1-bit SD bus
     # (fos_assets_sd.c), which only an S3 has.
-    sd_bus_keys = EMBEDDED_SD_CARD_ASSETS_BUS_PIN_KEYS
+    sd_bus_keys: tuple[str, ...] = EMBEDDED_SD_CARD_ASSETS_BUS_PIN_KEYS
     if pins["cs"] < 0 and embedded_platform_for_frame(frame) == "esp32-s3":
         sd_bus_keys = tuple(key for key in sd_bus_keys if key != "cs")
     if enabled and any(pins[key] < 0 for key in sd_bus_keys):
