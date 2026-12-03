@@ -1733,6 +1733,11 @@ proc programNative(ctx: ptr JSContext, thisVal: JSValueConst, argc: cint, argv: 
   var handle: int32
   discard JS_ToInt32(ctx, addr handle, data[])
   let scene {.cursor.} = sceneForHandle(handle)
+  if scene.isNil:
+    # A native outlived its scene: say so as a JavaScript error instead of
+    # running programOp against nil.
+    return JS_ThrowInternalError(ctx, "program native without a scene (handle %s)",
+      $handle)
   let guard = guardForContext(ctx)
   enterNativeCall(guard)
   # An app's get is its own phase (`app`, and inside it `get`); timing it here
