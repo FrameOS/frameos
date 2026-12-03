@@ -298,3 +298,18 @@ int64_t fos_glass_lead_note(int64_t previous_us, int64_t sample_us)
     if (sample_us > 1000000) sample_us = 1000000;
     return previous_us <= 0 ? sample_us : (previous_us * 3 + sample_us) / 4;
 }
+
+int64_t fos_key_gather_quiet_us(uint32_t refresh_ms)
+{
+    if (refresh_ms < FOS_KEY_GATHER_MIN_REFRESH_MS) return 0;
+    int64_t quiet_us = (int64_t)refresh_ms * 100;
+    return quiet_us > FOS_KEY_GATHER_QUIET_MAX_US ? FOS_KEY_GATHER_QUIET_MAX_US : quiet_us;
+}
+
+bool fos_key_gather_goes_on(int64_t now_us, int64_t started_us, int64_t last_key_us, int64_t quiet_us,
+                            bool key_down)
+{
+    if (quiet_us <= 0 || now_us - started_us >= FOS_KEY_GATHER_MAX_US) return false;
+    if (key_down) return true;
+    return last_key_us > 0 && now_us - last_key_us < quiet_us;
+}

@@ -528,6 +528,34 @@ static void test_an_animation_is_pictured_once(void)
     CHECK(fos_animation_push_wanted(false, false), "and so does a new one");
 }
 
+static void test_keys_on_a_slow_panel_gather(void)
+{
+    /* How long the keys must be quiet, by the panel's last full refresh. */
+    CHECK(fos_key_gather_quiet_us(0) == 0, "no refresh seen yet: no wait");
+    CHECK(fos_key_gather_quiet_us(400) == 0, "a quick panel draws at once");
+    CHECK(fos_key_gather_quiet_us(1999) == 0, "under two seconds: at once");
+    CHECK(fos_key_gather_quiet_us(4000) == 400 * MS, "a 7.5\" mono's 4 s: 400 ms");
+    CHECK(fos_key_gather_quiet_us(8000) == 800 * MS, "an 8 s refresh: 0.8 s");
+    CHECK(fos_key_gather_quiet_us(18000) == 1000 * MS, "a 7.3\" Spectra's 18 s: 1 s at most");
+    CHECK(fos_key_gather_quiet_us(60000) == FOS_KEY_GATHER_QUIET_MAX_US, "the 13.3\" Spectra's minute: 1 s at most");
+
+    /* The E1004: right at 0, right again 800 ms later, one render 1 s after. */
+    int64_t quiet = fos_key_gather_quiet_us(45000);
+    int64_t start = 1000 * MS;
+    CHECK(fos_key_gather_goes_on(start, start, start, quiet, false), "the first right's render waits");
+    CHECK(fos_key_gather_goes_on(start + 900 * MS, start, start, quiet, false), "still quiet for less than 1 s");
+    CHECK(!fos_key_gather_goes_on(start + 1000 * MS, start, start, quiet, false), "1 s of quiet: render");
+    int64_t second = start + 800 * MS;
+    CHECK(fos_key_gather_goes_on(start + 1000 * MS, start, second, quiet, false), "the second right starts it over");
+    CHECK(fos_key_gather_goes_on(second + 900 * MS, start, second, quiet, false), "and waits its own second");
+    CHECK(!fos_key_gather_goes_on(second + 1000 * MS, start, second, quiet, false), "then one render for both");
+    CHECK(fos_key_gather_goes_on(start + 5000 * MS, start, start, quiet, true), "a key still down waits for its up");
+    CHECK(!fos_key_gather_goes_on(start + FOS_KEY_GATHER_MAX_US, start, start + 11 * 1000 * MS, quiet, true),
+          "pressed again and again: drawn after 12 s all the same");
+    CHECK(!fos_key_gather_goes_on(start, start, 0, quiet, false), "no key: no wait");
+    CHECK(!fos_key_gather_goes_on(start, start, start, 0, true), "a quick panel never waits");
+}
+
 int main(void)
 {
     test_wanted();
@@ -550,6 +578,7 @@ int main(void)
     test_a_stroke_renders_for_the_glass();
     test_a_layouts_second_is_a_second();
     test_an_animation_is_pictured_once();
+    test_keys_on_a_slow_panel_gather();
     printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

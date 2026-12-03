@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "driver/gpio.h"
+#include "esp_attr.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_system.h"
@@ -494,6 +495,14 @@ esp_err_t fos_display_spi_bus_share(int miso_pin, int *host)
  * hold: the drivers toggle CS by hand, so a shared card gets a word in only
  * while the panel sleeps through a wait with its chip selects high
  * (DEV_Delay_ms, fos_bus_share.h): a waveform, not a command. */
+/* fos_display_refresh_ms: RTC memory, so the wake a key made knows it. */
+static RTC_DATA_ATTR uint32_t s_refresh_ms;
+
+uint32_t fos_display_refresh_ms(void)
+{
+    return s_refresh_ms;
+}
+
 static esp_err_t refresh_in_place(const uint8_t *buf)
 {
     int64_t start = esp_timer_get_time();
@@ -524,7 +533,8 @@ static esp_err_t refresh_in_place(const uint8_t *buf)
         s_panel_rested = false;
     }
     s_panel_awake = keep_awake;
-    ESP_LOGI(TAG, "blit + refresh took %lld ms (bus lent %lu times)", (esp_timer_get_time() - start) / 1000,
+    s_refresh_ms = (uint32_t)((esp_timer_get_time() - start) / 1000);
+    ESP_LOGI(TAG, "blit + refresh took %lu ms (bus lent %lu times)", (unsigned long)s_refresh_ms,
              (unsigned long)(DEV_SPI_Bus_Yields() - lent));
     return ESP_OK;
 }

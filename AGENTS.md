@@ -1176,6 +1176,11 @@
   panel chip select written behind `DEV_Digital_Write` would let a card clock
   the panel (`test_esp32_bus_share.py` reads for it). A touch
   board runs at 240 MHz like an LCD (`cpu_240` in `main.c`).
+- **Keys on a slow panel** (`docs/realtime-rendering.md` of that name): on
+  an e-paper that refreshes whole and slowly, a render a key asked for waits
+  for the keys to be quiet a tenth of the last refresh, 1 s at most
+  (`key_gather_wait`, the rule in `fos_animation.c`), from the idle wait and
+  from a key's wake alike; a burst of presses is one refresh.
 - **A press shows at once** (`docs/realtime-rendering.md` of that name,
   `fos_press.h`): an LCD's touch task shades the element under a finger (the
   press map's `taken` 3, `lcd_press.c`) in the buffer on the glass at its

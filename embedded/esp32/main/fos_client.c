@@ -1003,6 +1003,40 @@ static void glass_slot_wait(void)
     process_input_events();
 }
 
+/* Keys on a slow panel (docs/realtime-rendering.md of that name): a render a
+ * key asked for on an e-paper that refreshes whole and slowly waits until the
+ * keys have been quiet a tenth of its refresh (1 s at most, from the wake a
+ * key made too), taking each press meanwhile, so right, right is one
+ * refresh of where the second right went. A 13.3" Spectra's refresh is half a
+ * minute and more: drawn at the first right, the second waited all of it and
+ * then had its own (the reTerminal E1004, 2026-12-02). Not an LCD and not a
+ * partial-refresh panel, whose pictures are quick. */
+static void key_gather_wait(void)
+{
+    if (fos_display_is_lcd() || fos_display_supports_partial()) return;
+    int64_t quiet_us = fos_key_gather_quiet_us(fos_display_refresh_ms());
+    int64_t start = esp_timer_get_time();
+    if (!fos_key_gather_goes_on(start, start, fos_buttons_last_edge_us(), quiet_us, fos_buttons_busy())) return;
+    int64_t first = fos_buttons_last_edge_us();
+    while (fos_key_gather_goes_on(esp_timer_get_time(), start, fos_buttons_last_edge_us(), quiet_us,
+                                  fos_buttons_busy())) {
+        if (xEventGroupWaitBits(s_events, RESTART_NOTICE_BIT, pdFALSE, pdFALSE, pdMS_TO_TICKS(50)) &
+            RESTART_NOTICE_BIT) {
+            break;
+        }
+        process_input_events();
+        /* A key's `setCurrentScene` only queued the switch: applied now, so
+         * the render shows where the presses went. */
+        fos_scenes_apply_pending_selection();
+    }
+    char line[128];
+    snprintf(line, sizeof(line),
+             "{\"event\":\"render:keys\",\"source\":\"esp32\",\"waitedMs\":%lld,\"quietMs\":%lld,\"more\":%s}",
+             (long long)((esp_timer_get_time() - start) / 1000), (long long)(quiet_us / 1000),
+             fos_buttons_last_edge_us() != first ? "true" : "false");
+    frameos_nim_log_hook(line);
+}
+
 void fos_client_request_commands_sync(void)
 {
     if (s_events) {
@@ -4565,6 +4599,8 @@ static void client_task(void *arg)
              * renders once and goes back to deep sleep, which loses the
              * queue. */
             fos_scenes_apply_pending_selection();
+            /* A key's render on a slow panel: after the keys go quiet. */
+            if (force_render) key_gather_wait();
         } else {
             /* Rendered on the server: keys, the glass, the schedule and the
              * frame's HTTP API go to the plane with this pass's pull, which

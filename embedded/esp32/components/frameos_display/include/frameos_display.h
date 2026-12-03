@@ -330,6 +330,10 @@ void fos_display_glass_wait(void);
  * (the IT8951); 0 when it would take one now, or cannot say. What a render a
  * finger asked for is timed to (fos_client.c glass_slot_wait). */
 int64_t fos_display_glass_free_at(void);
+/* How long the last full refresh took (ms; 0: none since a cold boot), kept
+ * through a deep sleep: how slow the glass is, for a render a key asked for
+ * (fos_key_gather_quiet_us). */
+uint32_t fos_display_refresh_ms(void);
 /* Parts of the picture were drawn roughly while someone tapped and nobody has
  * for a while: pack the canvas and hand it to fos_display_update, not as input. */
 bool fos_display_settle_due(int64_t now_us);
