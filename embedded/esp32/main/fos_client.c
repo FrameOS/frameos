@@ -109,7 +109,11 @@ _Static_assert((RENDER_NOW_BIT + INPUT_EVENTS_BIT + COMMANDS_BIT + RELEASE_BIT +
                    (RENDER_NOW_BIT | INPUT_EVENTS_BIT | COMMANDS_BIT | RELEASE_BIT | FRAME_DUE_BIT |
                     SCENE_RENDER_BIT | LINK_BIT | START_RENDER_LOOP_BIT | RESTART_NOTICE_BIT),
                "fos_client event group bits must be distinct");
+#if CONFIG_SPIRAM
 #define CLIENT_TASK_STACK_BYTES 40960
+#else
+#define CLIENT_TASK_STACK_BYTES 12288
+#endif
 
 /* Below FOS_POWER_CRITICAL_MV (fos_power.h) for two passes running we stop
  * rendering and sleep this long to protect the cell. */
@@ -5578,6 +5582,7 @@ void fos_client_start(void)
         /* The backend's round trips, off the render task (the link task,
          * above): only a frame with a backend makes them. Low priority: a
          * render or a tap goes first. */
+#if CONFIG_SPIRAM
         if (fos_config()->backend_url[0]) {
             s_link_round = xSemaphoreCreateMutex();
             if (s_link_round == NULL ||
@@ -5587,6 +5592,7 @@ void fos_client_start(void)
                 ESP_LOGW(TAG, "backend link task did not start: the render task keeps the round trips");
             }
         }
+#endif
     }
 }
 

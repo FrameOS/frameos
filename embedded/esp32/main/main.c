@@ -827,6 +827,11 @@ void app_main(void)
     } else if (frameos_nim_available()) {
         ESP_LOGW(TAG, "nim runtime compiled in but not started (panel too large for PSRAM)");
     } else {
+        int width = fos_display_present() ? fos_display_width() : 800;
+        int height = fos_display_present() ? fos_display_height() : 480;
+        frameos_nim_init(width, height, config->hostname, config->max_http_response_bytes,
+                         config->backend_url, config->api_key,
+                         config->server_send_logs, config->rotate);
         ESP_LOGI(TAG, "nim runtime not compiled in (thin-client only)");
     }
 
@@ -960,9 +965,11 @@ void app_main(void)
         frameos_nim_set_log_upload_enabled(true);
         if (config->assets_sd.enabled) fos_assets_sd_log_status();
         if (fos_rtc_present()) fos_rtc_log_status();
-        log_bootup_event(true);
         fos_http_start(false);
+        log_bootup_event(true);
+#if !CONFIG_IDF_TARGET_ESP32
         fos_ota_start_periodic_task(24);
+#endif
         BOOTMEM("after-http+ota");
         FOS_MEM_LOG_MILESTONE(TAG, "after-http+ota");
     } else {

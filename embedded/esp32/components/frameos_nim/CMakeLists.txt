@@ -120,7 +120,7 @@ else()
         SRCS "frameos_nim_stub.c" "fos_netguard.c" "fos_version.c" "fos_heap_walk.c" "fos_log_ring.c"
         INCLUDE_DIRS "include"
         # esp_timer: fos_heap_walk.c stamps its cached PSRAM reading.
-        PRIV_REQUIRES lwip esp_timer
+        PRIV_REQUIRES lwip esp_timer esp_http_client esp-tls mbedtls
     )
     message(STATUS "frameos_nim: no nimcache/, building stub (run build_nim.sh)")
 endif()

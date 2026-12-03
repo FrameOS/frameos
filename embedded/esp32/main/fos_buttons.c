@@ -894,7 +894,11 @@ esp_err_t fos_buttons_arm_wake(uint64_t *armed_mask)
         rtc_gpio_pulldown_dis((gpio_num_t)pin);
         rtc_gpio_pullup_en((gpio_num_t)pin);
     }
+#if CONFIG_IDF_TARGET_ESP32
+    err = esp_sleep_enable_ext1_wakeup(mask, ESP_EXT1_WAKEUP_ALL_LOW);
+#else
     err = esp_sleep_enable_ext1_wakeup(mask, ESP_EXT1_WAKEUP_ANY_LOW);
+#endif
 #elif SOC_GPIO_SUPPORT_DEEPSLEEP_WAKEUP
     /* C3: the driver sets the internal pull-ups itself
      * (ESP_SLEEP_GPIO_ENABLE_INTERNAL_RESISTORS, on by default). */

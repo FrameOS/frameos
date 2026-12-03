@@ -43,7 +43,7 @@ project(frameos_esp32)
 # Code layout on Xtensa (the S3; the C3's RISC-V image is 1.4 MB and has
 # neither problem). Both measured in docs/esp32-image-size.md, "Calls,
 # alignment and strings" (2026-11-18).
-if(CONFIG_IDF_TARGET_ARCH_XTENSA)
+if(CONFIG_IDF_TARGET_ESP32S3)
     # A CALL8 is 3 bytes and reaches 512 KB; a call further than that stays
     # the 6-byte L32R + CALLX8 that -mlongcalls emits. link_order.txt names
     # FrameOS's objects in an order that keeps callers near what they call

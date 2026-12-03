@@ -128,7 +128,7 @@ idf_component_register(
 # CALL8 where a call was an L32R, a CALLX8 and a literal. Not from a file
 # with IRAM code, which must not call flash: test_esp32_veneers.py holds
 # every main/*.c that says IRAM_ATTR to this list.
-if(CONFIG_IDF_TARGET_ARCH_XTENSA)
+if(CONFIG_IDF_TARGET_ESP32S3)
     get_target_property(fos_veneered_srcs ${COMPONENT_LIB} SOURCES)
     list(FILTER fos_veneered_srcs INCLUDE REGEX "\\.c$")
     list(FILTER fos_veneered_srcs EXCLUDE REGEX "/?(fos_led|fos_mic|fos_touch)\\.c$")

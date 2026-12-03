@@ -147,7 +147,11 @@ static int console_channel_read(fos_console_channel_t channel, uint8_t *buf, siz
 #define FOS_USB_API_RAW_CHUNK 384
 #define FOS_USB_API_PAYLOAD_READ_CHUNK 2048
 #define FOS_CONSOLE_MAX_CMDLINE_LENGTH 512
+#if CONFIG_SPIRAM
 #define FOS_CONSOLE_TASK_STACK_SIZE 8192
+#else
+#define FOS_CONSOLE_TASK_STACK_SIZE 4096
+#endif
 /* Idle priority of the console task, and the one it climbs to while a
  * usb_api payload is on the wire. The render task runs at 5 (fos_client.c);
  * at 2 the console lost the CPU for whole renders on the single-core C3 and

@@ -3,6 +3,65 @@
 #include "frameos_nim.h"
 
 #include <stdio.h>
+#include <string.h>
+
+#include "esp_crt_bundle.h"
+#include "esp_http_client.h"
+#include "esp_log.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
+
+#define STUB_LOG_SLOTS 2
+#define STUB_LOG_LINE_MAX 384
+
+static char s_stub_backend_url[192] = "";
+static char s_stub_backend_auth[192] = "";
+static bool s_stub_send_logs = false;
+static bool s_stub_upload_enabled = false;
+static SemaphoreHandle_t s_stub_log_lock = NULL;
+static char s_stub_logs[STUB_LOG_SLOTS][STUB_LOG_LINE_MAX];
+static size_t s_stub_log_head = 0;
+static size_t s_stub_log_count = 0;
+
+static void stub_ensure_lock(void)
+{
+    if (!s_stub_log_lock) s_stub_log_lock = xSemaphoreCreateMutex();
+}
+
+static size_t stub_append_escaped_json(char *dst, size_t cap, size_t pos, const char *line)
+{
+    const char *p = line;
+    while (*p == ' ' || *p == '\t') p++;
+    if (*p == '{') {
+        size_t n = strlen(p);
+        if (pos + n < cap) {
+            memcpy(dst + pos, p, n);
+            pos += n;
+        }
+        return pos;
+    }
+    int n = snprintf(dst + pos, cap > pos ? cap - pos : 0, "{\"event\":\"log\",\"source\":\"esp32\",\"line\":\"");
+    if (n > 0 && pos + (size_t)n < cap) pos += (size_t)n;
+    for (const char *c = line; *c && pos + 8 < cap; c++) {
+        if (*c == '"' || *c == '\\') {
+            dst[pos++] = '\\';
+            dst[pos++] = *c;
+        } else if (*c == '\n') {
+            dst[pos++] = '\\';
+            dst[pos++] = 'n';
+        } else if (*c == '\r') {
+            continue;
+        } else if ((unsigned char)*c >= 0x20) {
+            dst[pos++] = *c;
+        }
+    }
+    if (pos + 3 < cap) {
+        dst[pos++] = '"';
+        dst[pos++] = '}';
+    }
+    dst[pos] = '\0';
+    return pos;
+}
 
 bool frameos_nim_available(void) { return false; }
 void frameos_nim_set_render_buffer_hooks(void *(*acquire)(size_t len), void (*release)(void *ptr)) { (void)acquire; (void)release; }
@@ -30,8 +89,18 @@ bool frameos_nim_init(int width, int height, const char *frame_name,
                       const char *api_key, bool server_send_logs, int rotate)
 {
     (void)width; (void)height; (void)frame_name; (void)max_http_response_bytes;
-    (void)backend_url; (void)api_key; (void)server_send_logs;
     (void)rotate;
+    s_stub_backend_url[0] = '\0';
+    s_stub_backend_auth[0] = '\0';
+    s_stub_send_logs = server_send_logs;
+    if (backend_url && backend_url[0]) {
+        strlcpy(s_stub_backend_url, backend_url, sizeof(s_stub_backend_url));
+        size_t len = strlen(s_stub_backend_url);
+        while (len > 0 && s_stub_backend_url[len - 1] == '/') s_stub_backend_url[--len] = '\0';
+    }
+    if (api_key && api_key[0]) {
+        snprintf(s_stub_backend_auth, sizeof(s_stub_backend_auth), "Bearer %s", api_key);
+    }
     return false;
 }
 int frameos_nim_render(uint8_t *buf, size_t len, int pixel_format)
@@ -184,16 +253,88 @@ bool frameos_nim_send_event_wait(uint32_t origin, const char *event, const char 
     if (busy) *busy = false;
     return false;
 }
-void frameos_nim_log_hook(const char *msg) { (void)msg; }
+static bool s_stub_bootup_sent = false;
+void frameos_nim_log_hook(const char *msg)
+{
+    if (!msg || !msg[0] || !s_stub_send_logs || !s_stub_upload_enabled) return;
+    if (s_stub_bootup_sent || strstr(msg, "bootup") == NULL) return;
+    if (!s_stub_backend_url[0] || !s_stub_backend_auth[0]) return;
+    stub_ensure_lock();
+    if (!s_stub_log_lock || xSemaphoreTake(s_stub_log_lock, pdMS_TO_TICKS(50)) != pdTRUE) return;
+    size_t idx = (s_stub_log_head + s_stub_log_count) % STUB_LOG_SLOTS;
+    if (s_stub_log_count == STUB_LOG_SLOTS) {
+        s_stub_log_head = (s_stub_log_head + 1) % STUB_LOG_SLOTS;
+    } else {
+        s_stub_log_count++;
+    }
+    strlcpy(s_stub_logs[idx], msg, STUB_LOG_LINE_MAX);
+    xSemaphoreGive(s_stub_log_lock);
+}
 size_t frameos_nim_log_recent(frameos_log_entry_t *out, size_t max)
 {
     (void)out; (void)max;
     return 0;
 }
 void frameos_nim_set_log_tap(void (*tap)(const char *line, uint32_t seq)) { (void)tap; }
-void frameos_nim_set_log_upload_enabled(bool enabled) { (void)enabled; }
-void frameos_nim_flush_logs(void) {}
-bool frameos_nim_flush_log_batch(void) { return false; }
+void frameos_nim_set_log_upload_enabled(bool enabled) { s_stub_upload_enabled = enabled; }
+bool frameos_nim_flush_log_batch(void)
+{
+    if (!s_stub_send_logs || !s_stub_upload_enabled || !s_stub_backend_url[0] || !s_stub_backend_auth[0]) return false;
+    stub_ensure_lock();
+    if (!s_stub_log_lock || xSemaphoreTake(s_stub_log_lock, pdMS_TO_TICKS(50)) != pdTRUE) return false;
+    if (s_stub_log_count == 0) {
+        xSemaphoreGive(s_stub_log_lock);
+        return false;
+    }
+    char body[896];
+    size_t pos = 0;
+    pos += (size_t)snprintf(body, sizeof(body), "{\"logs\":[");
+    bool first = true;
+    while (s_stub_log_count > 0 && pos + 64 < sizeof(body)) {
+        const char *line = s_stub_logs[s_stub_log_head];
+        size_t need = strlen(line) + 64;
+        if (!first && pos + need >= sizeof(body) - 4) break;
+        if (!first) body[pos++] = ',';
+        pos = stub_append_escaped_json(body, sizeof(body) - 4, pos, line);
+        s_stub_log_head = (s_stub_log_head + 1) % STUB_LOG_SLOTS;
+        s_stub_log_count--;
+        first = false;
+    }
+    body[pos++] = ']';
+    body[pos++] = '}';
+    body[pos] = '\0';
+    xSemaphoreGive(s_stub_log_lock);
+
+    char url[sizeof(s_stub_backend_url) + 16];
+    snprintf(url, sizeof(url), "%s/api/log", s_stub_backend_url);
+    esp_http_client_config_t cfg = {
+        .url = url,
+        .method = HTTP_METHOD_POST,
+        .timeout_ms = 5000,
+        .crt_bundle_attach = esp_crt_bundle_attach,
+        .buffer_size = 1024,
+    };
+    esp_http_client_handle_t client = esp_http_client_init(&cfg);
+    if (!client) return false;
+    esp_http_client_set_header(client, "Authorization", s_stub_backend_auth);
+    esp_http_client_set_header(client, "Content-Type", "application/json");
+    esp_http_client_set_header(client, "User-Agent", "FrameOS-ESP32/1");
+    esp_http_client_set_post_field(client, body, (int)pos);
+    esp_err_t err = esp_http_client_perform(client);
+    int status = esp_http_client_get_status_code(client);
+    esp_http_client_cleanup(client);
+    if (err != ESP_OK || status < 200 || status >= 300) {
+        ESP_LOGW("fos_stub_log", "POST %s failed: err=%s status=%d", url, esp_err_to_name(err), status);
+        return false;
+    }
+    s_stub_bootup_sent = true;
+    return true;
+}
+void frameos_nim_flush_logs(void)
+{
+    while (frameos_nim_flush_log_batch()) {
+    }
+}
 uint8_t *fos_nim_http_request(const char *method, const char *url,
                               const void *body, size_t body_len,
                               const char *headers, size_t headers_len,
