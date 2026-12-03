@@ -522,14 +522,25 @@ full-canvas rect, and a fill ahead of it would wipe what the damage repaint
 keeps.
 
 A box that scrolled is moved rather than drawn when that is exact (pixie's
-`scrollDamage`, `docs/jsx-ui.md` "A box that scrolled moves"): the rows of
-the buffer inside the box move by the step (`moveRect`, timed as the render
-line's `copy`), and the strip that scrolled in plus anything else that
-changed are the boxes repainted. The moved box is part of what the render
-changed (`panelPaint`, the IT8951's damage hint), and a buffer that moves
-takes nothing in from another buffer first: the move needs the picture
-this buffer holds. A sixteen-grey canvas moves only by four rows at a
-time, where its ordered dither repeats.
+`scrollDamage`, asked first, `docs/jsx-ui.md` "A box that scrolled moves"):
+the rows of the buffer inside the box move by the step (`moveRect`, timed
+as the render line's `copy`), and the strip that scrolled in plus anything
+else that changed are the boxes repainted. The moved box is part of what
+the render changed (`panelPaint`, the IT8951's damage hint), and a buffer
+whose box scrolled takes nothing in from another buffer: the move needs
+the picture this buffer holds, and the other buffers hold other steps of
+the scroll. A step of half a large box or more is drawn whole, nothing
+compared. A sixteen-grey canvas moves only by four rows at a time, where
+its ordered dither repeats.
+
+A built-in scene's UI (the scene switcher, the scene settings: `drawUi`)
+forgets the rectangles' records at each render, never the buffers' own:
+it forgot both until 2026-12-03, so on an LCD with two or three buffers
+the next buffer never had a record and every press and scroll step drew
+the whole UI (`forgetPanelRegions(wholeFrames = false)`). A buffer's
+record is only ever of the latest render into it (`beginPanelFrame` takes
+it off), so whatever draws over a rectangle leaves the whole frames'
+records true.
 
 pixie shares the parsed data of a `<path d>` between SVGs (a per-thread cache
 by the data's text), so "this element did not change" is a pointer

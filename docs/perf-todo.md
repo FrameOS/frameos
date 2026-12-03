@@ -378,27 +378,49 @@ main's own change since the release: main itself measured 28.
 
 ## A box that scrolled moves (2026-12-03)
 
-A scroll step repainted the whole box: on the ESP-Mosaico (480x480 AMOLED,
-two buffers) the scene switcher's glide was ~90-100 ms a picture, of which
-raster ~55-65 (the list drawn again from kept coverage), and 130-200 ms
-where new tiles came into the built range. Now, when the damage is mostly a
-box that scrolled, pixie's `scrollDamage` checks that the box's content
-moved by whole panel pixels in a way a move reproduces exactly (one flat
-color behind it, every moved element drawn from what pixie keeps: a glyph
-from the glyph cache, a shape from kept coverage, a square box on whole
-pixels), and `svg_frames.nim` moves the box's rows and draws only the strip
-that scrolled in and what else changed (`docs/jsx-ui.md` "A box that
-scrolled moves"). In `test_svg_frames.nim`'s 200x216 list a scrolled
-picture draws 3,000 to 8,800 pixels where it drew 43,600; on a laptop the
-check is ~40 us for a screenful of text (~1,100 glyphs) against ~260 us to
-draw the box, and grows with what the box holds (~150 us for five
-screenfuls built ahead).
+A scroll step repainted the whole box. Now pixie's `scrollDamage` is asked
+first: when a box's content moved by whole panel pixels in a way a move
+reproduces exactly (one flat color behind it, every moved element drawn
+from what pixie keeps: a glyph from the glyph cache, a shape from kept
+coverage, a square box on whole pixels), `svg_frames.nim` moves the box's
+rows and draws only the strip that scrolled in and what else changed;
+when the move is not worth it, the same look gave the damage (the box and
+what changed outside it) and damageRects is not asked; a step of half a
+box that is half the panel or more is drawn whole, nothing compared
+(`docs/jsx-ui.md` "A box that scrolled moves"). In `test_svg_frames.nim`'s
+200x216 list a scrolled picture draws 3,000 to 8,800 pixels where it drew
+43,600.
 
-What it costs: +9,184 bytes of the S31 image (3,873,600 to 3,882,784):
-`scrollDamage` and its helpers 4.1 KB, the test of each element (`movedAs`
-and the two caches' predicates) 1.9 KB, the in-order matching 0.7 KB,
-`svg_frames.nim`'s move 0.9 KB, the viewports' record 0.3 KB, and ~1.2 KB
-of hooks and of the image's layout shifting.
+On the ESP-Mosaico (480x480 AMOLED, two buffers), the scene switcher, three
+runs each of three flicks and a 2.4 s drag, the median picture:
+
+| | before | after |
+|---|---|---|
+| slow drag | 102.7 ms (raster 62.3) | 82.8 ms (raster 19.0, look 25.8, move 4.0) |
+| flick 1 | 138.5 ms | 151.9 ms |
+| flick 2 | 87.9 ms | 84.0 ms |
+| flick 3 | 114.3 ms | 112.3 ms |
+
+`render:burst` went from 5.7-6.7 to 6.3-7.3 fps on the first flick,
+9.7-11.0 to 11.0-11.3 on the second and 7.1-7.6 to 8.1 on the third. A
+flick's steps are 150-400 px of a 427 px box, mostly a leap or too little
+left to move; a drag's 20 px steps are where it pays. Both builds have the
+same one-picture stalls of 300-600 ms in the text measure (the font read
+from flash while a write has the cache off), in some runs and not others.
+
+The switcher had never used the damage repaint on such a board: `drawUi`
+forgot every buffer's record at each render (`rhythmForgetCanvases`), so
+the other buffer never had one and each picture was drawn whole, with no
+look at all. It now forgets only the rectangles' records
+(`forgetPanelRegions(wholeFrames = false)`), which also makes a press in
+the switcher or the scene settings repaint only what it changed there.
+
+The look is per element, and on the S31 it is memory-bound: ~43 us on a
+laptop for a 480x480 grid of ~730 elements, ~20-26 ms for the switcher's
+~460 on the board. Comparing each element's properties field by field,
+where a copy with the other's place was compared before, took 40% off it.
+
+What it costs: +10,256 bytes of the S31 image (3,873,600 to 3,883,856).
 
 ## Still open
 
@@ -458,6 +480,13 @@ of hooks and of the image's layout shifting.
   not the default until a soak under Wi-Fi traffic says it holds.
 - **Refs with setters and a native `frameos.animate`** (a drag or an
   animation without `get()`): new API, needs a design.
+- **A cheaper look at a scroll**: `scrollDamage` matches every element of
+  the box that scrolled (~20-26 ms of the switcher's ~460 on an
+  ESP-Mosaico, half of what the move saves on a drag). Elements parsed from
+  the same nodes as last time (the layout's kept subtrees, a nested `<svg>`
+  whose children came back) need no match, only the move's own tests on
+  `next`; a scene that builds its rows afresh each render (the switcher's
+  tiles) could keep them instead.
 - **A scroll moved from the newer buffer**: a box that scrolled moves the
   pixels of the buffer being drawn, which on a two-buffer LCD holds the
   picture of two renders back, so the strip drawn is two steps tall. Moving

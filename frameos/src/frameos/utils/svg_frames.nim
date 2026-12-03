@@ -60,10 +60,12 @@ const
   MaxHeldFrames = 6
     ## Records kept (a parse is 16-45 KB of PSRAM on an ESP32): three frame
     ## buffers, each with a whole frame or a hole's picture and a bar's.
-  ScrollWorth = 16384
-    ## Damage this large (in pixels) is worth a look for a box that scrolled
-    ## (pixie's scrollDamage): its pixels moved, and only what scrolled in
-    ## drawn.
+  LeapShare = 0.5'f32
+    ## A step of this share of a box that scrolled, or more, in a box that is
+    ## half the panel or more: the frame drawn whole, nothing compared. The
+    ## look at a scroll (pixie's scrollDamage: its every element matched,
+    ## ~20 ms of an ESP-Mosaico's 480x480 scene switcher) costs about what
+    ## moving the half that stays saves.
   MoveCost = 4
     ## Pixels moved for the cost of one rastered, about (a row move is a
     ## memmove; a raster blends every element over the pixel).
@@ -358,12 +360,26 @@ proc forgetPanelFrames*() =
   heldPixelFrames.setLen(0)
   endPanelFrame()
 
-proc forgetPanelRegions*() =
+proc forgetPanelRegions*(wholeFrames = true) =
   ## What the rectangles of the panel's buffers held is not known any more (a
   ## scene switch, a hole that moved, something drawn over the canvas). Whole
   ## frames' records go too: the next frame is drawn whole anyway. The frame
   ## being drawn is left alone.
-  heldFrames.setLen(0)
+  ##
+  ## `wholeFrames` false keeps them: what draws over the rectangles is a
+  ## whole-frame SVG of its own (a built-in scene's UI, drawUi), and each
+  ## buffer's record is what its next render there repaints the damage of.
+  ## A record is only ever of the latest render into its buffer
+  ## (beginPanelFrame takes it off), so it is still true.
+  if wholeFrames:
+    heldFrames.setLen(0)
+  else:
+    var i = 0
+    while i < heldFrames.len:
+      if heldFrames[i].isRegion:
+        heldFrames.delete(i)
+      else:
+        inc i
   regionHeld = none(HeldFrame)
 
 type PixelBox* = tuple[x, y, w, h: int]
@@ -472,21 +488,29 @@ proc renderSvgFrame*(root: SvgNode, target: Image, owed: var Option[Color], whol
     base: Option[HeldFrame] # the frame the buffer holds after any copy
     copied = false # pixels came in from another buffer
     moved = (x: 0, y: 0, w: 0, h: 0) # the box whose pixels moved (a scroll)
+    scrolled = false # a box scrolled: the other buffers hold other steps of it
+    leapt = false # by most of it: drawn whole, nothing compared
   probe(phDamage):
     if held.isSome and held.get().generation == panelGeneration and
         held.get().width == target.width and held.get().height == target.height:
-      rects = damageRects(held.get().svg, parsed, target.width, target.height, MaxRepaints).rects
-      if rects.area >= ScrollWorth:
-        # A box that scrolled: its pixels moved where the content went, and
-        # only what scrolled in and what else changed drawn. Pixel for pixel
-        # what the repaint would draw, or not done (pixie's scrollDamage).
-        let s = scrollDamage(held.get().svg, parsed, target.width, target.height, MaxRepaints)
-        if s.found and target.movesExactly(s.dx, s.dy) and
-            s.rects.area + (s.w - abs(s.dx)) * (s.h - abs(s.dy)) div MoveCost < rects.area:
-          probe(phCopy):
-            target.moveRect(s)
-          rects = s.rects
-          moved = (s.x, s.y, s.w, s.h)
+      # A box that scrolled: its pixels moved where the content went, and only
+      # what scrolled in and what else changed drawn. Pixel for pixel what the
+      # repaint would draw, or not done (pixie's scrollDamage), and when not,
+      # its damage without a damageRects.
+      let s = scrollDamage(held.get().svg, parsed, target.width, target.height, MaxRepaints, LeapShare)
+      scrolled = s.found or s.leap or s.still.len > 0
+      if s.leap and 2 * s.w * s.h >= whole:
+        leapt = true
+      elif s.found and target.movesExactly(s.dx, s.dy) and
+          s.rects.area + (s.w - abs(s.dx)) * (s.h - abs(s.dy)) div MoveCost < s.still.area:
+        probe(phCopy):
+          target.moveRect(s)
+        rects = s.rects
+        moved = (s.x, s.y, s.w, s.h)
+      elif s.still.len > 0:
+        rects = s.still
+      else:
+        rects = damageRects(held.get().svg, parsed, target.width, target.height, MaxRepaints).rects
       # Its own frame is the base only when it saves a repaint. Assigned
       # here unconditionally, the copy below assigned `base` a second time,
       # and Nim 2.2.4 builds that `base = some(...)` into `base` without
@@ -497,7 +521,7 @@ proc renderSvgFrame*(root: SvgNode, target: Image, owed: var Option[Color], whol
       # (2026-11-07). `base` is assigned once on any path now.
       if rects.area < whole:
         base = held
-    if rects.area >= whole:
+    if rects.area >= whole and not leapt:
       # Its own frame is no help (none, written over, another scene's): the
       # newest frame another buffer holds, copied in, unless the damage
       # against that is the whole frame too.
@@ -514,7 +538,7 @@ proc renderSvgFrame*(root: SvgNode, target: Image, owed: var Option[Color], whol
           if panelBufferGeneration(heldFrames[source].buffer) == heldFrames[source].generation.int64:
             rects = found.rects
             base = some(heldFrames[source])
-    elif rects.area >= CatchUpArea and base.isSome and moved.w == 0:
+    elif rects.area >= CatchUpArea and base.isSome and not scrolled:
       # Most of what this buffer is behind on (it was last drawn two or
       # three renders ago on an LCD's three) the newest frame of another
       # buffer already shows: copied in, and only what is new since that

@@ -107,6 +107,19 @@ block:
   doAssert closeTo(buffers[0], wholeRender(frame(42)))
 
 block:
+  # A built-in scene's UI forgets the rectangles' records at every render, not
+  # the buffers' (drawUi): its next frame into either buffer is the damage.
+  discard renderInto(44, frame(44))
+  discard renderInto(45, frame(45))
+  forgetPanelRegions(wholeFrames = false)
+  doAssert renderInto(46, frame(46)) < W * H div 2
+  doAssert closeTo(buffers[0], wholeRender(frame(46)))
+  doAssert renderInto(47, frame(47)) < W * H div 2
+  doAssert closeTo(buffers[1], wholeRender(frame(47)))
+  forgetPanelRegions()
+  doAssert renderInto(48, frame(48)) == W * H
+
+block:
   # An e-paper's one canvas (the IT8951's, whose upload hashes only the box a
   # render gives): every pixel a render changed is inside its box, and a
   # render that cannot say gives none.

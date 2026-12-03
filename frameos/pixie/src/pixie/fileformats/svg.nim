@@ -2390,6 +2390,12 @@ type ScrollDamage* = object
   dx*, dy*: int       ## by this much
   rects*: seq[tuple[x, y, w, h: int]]
     ## Then repainted: what scrolled in, and everything else that changed.
+  still*: seq[tuple[x, y, w, h: int]]
+    ## Without the move: the viewport and everything else that changed (no
+    ## damageRects needed). Empty when the content was not looked at.
+  leap*: bool
+    ## The viewport moved by `most` of its size or more (x .. dy say how):
+    ## nothing looked at, and `found` false.
 
 proc overlaps(a, b: Rect): bool =
   ## The two share pixels (an area, not an edge).
@@ -2456,13 +2462,20 @@ proc movedAs(a, b: SvgElement, d: Vec2, clip: Rect, width, height: int): bool =
     # A box that clips inside it, moved with what it holds; on the canvas,
     # where its edge rounds to the same pixel either way.
     return false
-  # Everything else the same: `a`'s properties where `b`'s are. (A copy of
-  # a UI's properties copies no text: its fill is a literal.)
-  var there = pa
-  there.transform[2, 0] = pb.transform[2, 0]
-  there.transform[2, 1] = pb.transform[2, 1]
-  there.clip = pb.clip
-  there == pb and sameCommands(a.path, b.path)
+  # Everything else the same, field by field: a copy of `a`'s properties with
+  # `b`'s place was 40% of a scroll's look, its strings copied for each.
+  if not sameCommands(a.path, b.path):
+    return false
+  for name, x, y in fieldPairs(pa, pb):
+    when name == "transform":
+      for i in 0 .. 2:
+        for j in 0 .. 2:
+          if (i != 2 or j == 2) and x[i, j] != y[i, j]: # [2, 0], [2, 1]: the place, above
+            return false
+    elif name != "clip": # above
+      if x != y:
+        return false
+  true
 
 proc align(
   ia0, ia1, ib0, ib1: int, same: proc(i, j: int): bool {.raises: [].},
@@ -2522,7 +2535,7 @@ proc align(
         inc j
 
 proc scrollDamage*(
-  previous, next: Svg, width, height: int, maxRects = 4
+  previous, next: Svg, width, height: int, maxRects = 4, most = 1'f32
 ): ScrollDamage {.raises: [].} =
   ## A box that scrolled, as a move: when a nested `<svg>` of `next` is one of
   ## `previous` (the same clip) whose content moved by whole pixels, and
@@ -2547,7 +2560,10 @@ proc scrollDamage*(
   ## - Everything outside the viewport: matched as damageRects matches it.
   ##
   ## A move is no good on a canvas whose stores depend on the place (a
-  ## sixteen-grey one dithers by position): the caller decides by format.
+  ## sixteen-grey one dithers by position): the caller decides by format,
+  ## and by what each costs: `still` is the damage if nothing moves. A step
+  ## of `most` of the viewport's size or more is a `leap`, the content not
+  ## looked at: what a move would save of it is less than the look costs.
   ## What the cache's history decides is not asked: a shape's first fill,
   ## before its coverage is kept, can differ in an edge pixel from the kept
   ## coverage's blend, and a move carries that pixel along as the damage
@@ -2572,8 +2588,10 @@ proc scrollDamage*(
         let
           mx = n.tx.float64 - p.tx.float64
           my = n.ty.float64 - p.ty.float64
+        # Any whole-pixel step (bounded for the conversion to pixels below):
+        # one of most of the box is a leap.
         if (mx != 0 or my != 0) and mx == round(mx) and my == round(my) and
-            abs(mx) < n.clip.w.float64 and abs(my) < n.clip.h.float64:
+            abs(mx) < 1e6 and abs(my) < 1e6:
           (va, vb, d) = (i, j, vec2(mx.float32, my.float32))
           break finding
   if va < 0:
@@ -2587,7 +2605,13 @@ proc scrollDamage*(
     x1 = clamp(round(clip.x + clip.w).int, 0, width)
     y1 = clamp(round(clip.y + clip.h).int, 0, height)
     (dx, dy) = (d.x.int, d.y.int)
-  if x1 - x0 <= abs(dx) or y1 - y0 <= abs(dy):
+  (result.x, result.y, result.w, result.h, result.dx, result.dy) = (x0, y0, x1 - x0, y1 - y0, dx, dy)
+  if x1 - x0 <= 0 or y1 - y0 <= 0:
+    return
+  if abs(dx).float32 >= most * (x1 - x0).float32 or abs(dy).float32 >= most * (y1 - y0).float32 or
+      x1 - x0 <= abs(dx) or y1 - y0 <= abs(dy):
+    # Nothing, or too little, left in sight to move.
+    result.leap = true
     return
   let window = rect(x0.float32, y0.float32, (x1 - x0).float32, (y1 - y0).float32)
   template a: untyped = previous.elements
@@ -2595,7 +2619,9 @@ proc scrollDamage*(
   var
     boxes: seq[Rect]
     misses = 0
-  const MaxMisses = 128 # changes in sight past which it is not a scroll
+  const MaxMisses = 64
+    # Changes in sight past which it is not a scroll: the viewport is
+    # repainted, and their boxes (each joined with the rest) go unmade.
   proc inWindow(box: Rect): Rect =
     box.intersect(window)
   proc moved(box: Rect): Rect =
@@ -2659,23 +2685,28 @@ proc scrollDamage*(
     proc sameMoved(i, j: int): bool {.raises: [].} =
       movedAs(a[i], b[j], d, clip, width, height)
     proc goneA(i: int) {.raises: [PixieError].} =
-      if a[i].visible:
+      if misses <= MaxMisses and a[i].visible:
         let box = a[i].paintBounds().moved
         if box.w > 0 and box.h > 0:
           inc misses
           boxes.addBox(box)
     proc newB(j: int) {.raises: [PixieError].} =
-      if b[j].visible:
+      if misses <= MaxMisses and b[j].visible:
         let box = b[j].paintBounds().inWindow
         if box.w > 0 and box.h > 0:
           inc misses
           boxes.addBox(box)
     align(a0, a1, b0, b1, sameMoved, goneA, newB)
-    if misses > MaxMisses:
-      return
   except:
     return
-  result = ScrollDamage(found: true, x: x0, y: y0, w: x1 - x0, h: y1 - y0, dx: dx, dy: dy)
+  # Not moved: the viewport whole, with what changed outside it.
+  var still = @[window]
+  for box in boxes:
+    still.addBox(box)
+  result.still = still.pixelBoxes(maxRects, width, height)
+  if misses > MaxMisses:
+    return
+  result.found = true
   result.rects = boxes.pixelBoxes(maxRects, width, height)
   # What scrolled in: a band at the edge the content moved away from.
   if dy > 0: result.rects.add((x0, y0, x1 - x0, dy))

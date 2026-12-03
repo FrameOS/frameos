@@ -377,8 +377,26 @@ block:
       var drawn = 0
       for r in s.rects: drawn += r.w * r.h
       doAssert drawn <= (2 * abs(a - b) + 4) * W, &"{a} to {b}: {s.rects}"
-  # A jump past the viewport's height leaves nothing to move.
+  # Without the move, `still` is the damage: the viewport whole, a whole
+  # render's pixels after it is repainted, with no damageRects.
+  block:
+    let
+      s = scrollDamage(parseSvg(page(0), W, H), parseSvg(page(37), W, H), W, H, 6)
+      target = fresh(page(0), pfRgbx)
+    doAssert s.still == @[(x: 0, y: 20, w: W, h: H - 20)], $s.still
+    for r in s.still:
+      parseSvg(page(37), W, H).renderInto(target.view(r.x, r.y, r.w, r.h), r.x, r.y)
+    let want = fresh(page(37), pfRgbx)
+    for y in 0 ..< H:
+      for x in 0 ..< W:
+        doAssert target[x, y] == want[x, y], &"still: ({x}, {y}) is {target[x, y]}, a whole render {want[x, y]}"
+  # A jump past the viewport's height leaves nothing to move, and a step of
+  # `most` of it or more is a leap: nothing looked at.
   doAssert not scrollDamage(parseSvg(page(0), W, H), parseSvg(page(H), W, H), W, H).found
+  let leap = scrollDamage(parseSvg(page(0), W, H), parseSvg(page(50), W, H), W, H, 6, most = 0.5)
+  doAssert leap.leap and not leap.found and leap.still.len == 0 and leap.dy == -50 and
+    (leap.x, leap.y, leap.w, leap.h) == (0, 20, W, H - 20), $leap
+  doAssert not scrollDamage(parseSvg(page(0), W, H), parseSvg(page(49), W, H), W, H, 6, most = 0.5).leap
   # A row that changed as well: its box beside the strip.
   let ticked2 = scrollDamage(parseSvg(page(0), W, H), parseSvg(page(10, ticked = 20), W, H), W, H, 6)
   doAssert ticked2.found and ticked2.rects.len == 2, $ticked2.rects

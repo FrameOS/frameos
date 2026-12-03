@@ -1192,7 +1192,10 @@ proc drawUi*(self: FrameScene, sceneId: string, tree: SvgNode, image: Image, pap
   ## when that time is up.
   # Not a pass of the scene_rhythm: the panel the scene underneath left in
   # these buffers is gone, and a panel of it that is not due must not stay.
-  rhythmForgetCanvases()
+  # The buffers' records of this UI's own frames stay: forgotten at every
+  # render, an LCD's next buffer never had one, and a press or a scroll step
+  # was the whole UI drawn again.
+  rhythmForgetCanvases(wholeFrames = false)
   let target = uiTarget(sceneId, 1)
   target.input.paper = paper
   target.input.slow = slow
