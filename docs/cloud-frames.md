@@ -1482,9 +1482,12 @@ provider at all.
 On the cloud it covers an ESP32-C3 or a classic ESP32 (no runtime of its own:
 a report with `localRenderSupported: false`) and any ESP32 whose owner set
 `render_mode` to `"remote"` in Settings → Power ("Render scenes"), firmware
-2026.11.7 on. The cloud's Add frame flasher offers no classic ESP32 board yet:
-one has only been run against a self-hosted backend, and the cloud link keeps
-a second TLS session open beside its picture pulls. The device keeps Wi-Fi, its panel and its deep sleep;
+2026.11.7 on. The Add frame flasher offers a classic ESP32 as a bare panel on
+its VSPI pins, and only the panels whose picture fits beside its Wi-Fi (96,000
+bytes, the 7.5" B's: `EMBEDDED_CLASSIC_ESP32_MAX_PICTURE_BYTES`, each panel's
+`pictureBytes` in `cloud-frontend/src/lib/generated-devices.ts`). Until one has
+run on the cloud, mind that its link keeps a WebSocket's TLS session open
+beside the picture pulls in about 73 KB of free RAM. The device keeps Wi-Fi, its panel and its deep sleep;
 the cloud runs the scene and hands over the panel's bytes. What its keys,
 touch, own schedule and own HTTP API would have told its scene comes with the
 pull as a `POST` body, and the cloud runs it in the same render

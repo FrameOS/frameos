@@ -214,8 +214,26 @@ def build_esp32_panels():
     return panels
 
 
+def esp32_panels_with_picture_bytes():
+    from app.tasks.embedded_firmware import embedded_buffer_size, embedded_pixel_format_for_panel
+
+    sizes = {}
+    for key in get_variant_keys():
+        variant = convert_waveshare_source(key)
+        sizes[variant.key] = (variant.width or 0, variant.height or 0)
+    sizes["EPD_5in79_BW"] = sizes.get("EPD_5in79", (792, 272))
+    sizes["EPD_4in2_BW"] = sizes.get("EPD_4in2", (400, 300))
+    panels = []
+    for panel in build_esp32_panels():
+        width, height = sizes[panel["key"]]
+        picture = embedded_buffer_size(width, height, embedded_pixel_format_for_panel(panel["key"]))
+        panels.append({**panel, "pictureBytes": picture})
+    return panels
+
+
 def write_cloud_ts(path: str) -> None:
     from app.drivers.devices import SAMSUNG_EMDX_DEVICES, device_dimensions
+    from app.tasks.embedded_firmware import EMBEDDED_CLASSIC_ESP32_MAX_PICTURE_BYTES
     groups = []
     for group in build_groups():
         options = []
@@ -248,8 +266,13 @@ def write_cloud_ts(path: str) -> None:
         "",
         f"export const piDeviceGroups: DeviceGroup[] = {json.dumps(groups, indent=2)}",
         "",
-        "// Panels compiled into the generic ESP32 firmware (runtime `set panel`).",
-        f"export const esp32Panels: {{ key: string; label: string }}[] = {json.dumps(build_esp32_panels(), indent=2)}",
+        "// Panels compiled into the generic ESP32 firmware (runtime `set panel`),",
+        "// with the bytes of the picture each one is sent (embedded_buffer_size).",
+        "export const esp32Panels: { key: string; label: string; pictureBytes: number }[] = "
+        + json.dumps(esp32_panels_with_picture_bytes(), indent=2),
+        "",
+        "// The biggest picture a classic ESP32 holds (EMBEDDED_CLASSIC_ESP32_MAX_PICTURE_BYTES).",
+        f"export const classicEsp32MaxPictureBytes = {EMBEDDED_CLASSIC_ESP32_MAX_PICTURE_BYTES}",
         "",
     ]
     with open(path, "w") as handle:

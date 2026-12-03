@@ -858,231 +858,288 @@ export const piDeviceGroups: DeviceGroup[] = [
   }
 ]
 
-// Panels compiled into the generic ESP32 firmware (runtime `set panel`).
-export const esp32Panels: { key: string; label: string }[] = [
+// Panels compiled into the generic ESP32 firmware (runtime `set panel`),
+// with the bytes of the picture each one is sent (embedded_buffer_size).
+export const esp32Panels: { key: string; label: string; pictureBytes: number }[] = [
   {
     "key": "EPD_1in02d",
-    "label": "Waveshare 1.02\" (D) 128x80 Black/White"
+    "label": "Waveshare 1.02\" (D) 128x80 Black/White",
+    "pictureBytes": 1280
   },
   {
     "key": "EPD_1in54_DES",
-    "label": "Waveshare 1.54\" (DES) 152x152 Black/White"
+    "label": "Waveshare 1.54\" (DES) 152x152 Black/White",
+    "pictureBytes": 2888
   },
   {
     "key": "EPD_1in54c",
-    "label": "Waveshare 1.54\" (C) 152x152 Black/White/Yellow"
+    "label": "Waveshare 1.54\" (C) 152x152 Black/White/Yellow",
+    "pictureBytes": 5776
   },
   {
     "key": "EPD_1in54",
-    "label": "Waveshare 1.54\" 200x200 Black/White"
+    "label": "Waveshare 1.54\" 200x200 Black/White",
+    "pictureBytes": 5000
   },
   {
     "key": "EPD_1in54_V2",
-    "label": "Waveshare 1.54\" (V2) 200x200 Black/White"
+    "label": "Waveshare 1.54\" (V2) 200x200 Black/White",
+    "pictureBytes": 5000
   },
   {
     "key": "EPD_1in54b",
-    "label": "Waveshare 1.54\" (B) 200x200 Black/White/Red"
+    "label": "Waveshare 1.54\" (B) 200x200 Black/White/Red",
+    "pictureBytes": 10000
   },
   {
     "key": "EPD_1in54b_V2",
-    "label": "Waveshare 1.54\" (B V2) 200x200 Black/White/Red"
+    "label": "Waveshare 1.54\" (B V2) 200x200 Black/White/Red",
+    "pictureBytes": 10000
   },
   {
     "key": "EPD_1in64g",
-    "label": "Waveshare 1.64\" (G) 168x168 Black/White/Yellow/Red"
+    "label": "Waveshare 1.64\" (G) 168x168 Black/White/Yellow/Red",
+    "pictureBytes": 7056
   },
   {
     "key": "EPD_2in13_DES",
-    "label": "Waveshare 2.13\" (DES) 212x104 Black/White"
+    "label": "Waveshare 2.13\" (DES) 212x104 Black/White",
+    "pictureBytes": 2756
   },
   {
     "key": "EPD_2in13b",
-    "label": "Waveshare 2.13\" (B) 212x104 Black/White/Red"
+    "label": "Waveshare 2.13\" (B) 212x104 Black/White/Red",
+    "pictureBytes": 5512
   },
   {
     "key": "EPD_2in13b_V3",
-    "label": "Waveshare 2.13\" (B V3) 212x104 Black/White/Red"
+    "label": "Waveshare 2.13\" (B V3) 212x104 Black/White/Red",
+    "pictureBytes": 5512
   },
   {
     "key": "EPD_2in13bc",
-    "label": "Waveshare 2.13\" (BC) 212x104 Black/White/Yellow"
+    "label": "Waveshare 2.13\" (BC) 212x104 Black/White/Yellow",
+    "pictureBytes": 5512
   },
   {
     "key": "EPD_2in13c",
-    "label": "Waveshare 2.13\" (C) 212x104 Black/White/Yellow"
+    "label": "Waveshare 2.13\" (C) 212x104 Black/White/Yellow",
+    "pictureBytes": 5512
   },
   {
     "key": "EPD_2in13d",
-    "label": "Waveshare 2.13\" (D) 212x104 Black/White"
+    "label": "Waveshare 2.13\" (D) 212x104 Black/White",
+    "pictureBytes": 2756
   },
   {
     "key": "EPD_2in13",
-    "label": "Waveshare 2.13\" 250x122 Black/White"
+    "label": "Waveshare 2.13\" 250x122 Black/White",
+    "pictureBytes": 4000
   },
   {
     "key": "EPD_2in13_V2",
-    "label": "Waveshare 2.13\" (V2) 250x122 Black/White"
+    "label": "Waveshare 2.13\" (V2) 250x122 Black/White",
+    "pictureBytes": 4000
   },
   {
     "key": "EPD_2in13_V3",
-    "label": "Waveshare 2.13\" (V3) 250x122 Black/White"
+    "label": "Waveshare 2.13\" (V3) 250x122 Black/White",
+    "pictureBytes": 4000
   },
   {
     "key": "EPD_2in13_V4",
-    "label": "Waveshare 2.13\" (V4) 250x122 Black/White"
+    "label": "Waveshare 2.13\" (V4) 250x122 Black/White",
+    "pictureBytes": 4000
   },
   {
     "key": "EPD_2in13b_V4",
-    "label": "Waveshare 2.13\" (B V4) 250x122 Black/White/Red"
+    "label": "Waveshare 2.13\" (B V4) 250x122 Black/White/Red",
+    "pictureBytes": 8000
   },
   {
     "key": "EPD_2in13g",
-    "label": "Waveshare 2.13\" (G) 250x122 Black/White/Yellow/Red"
+    "label": "Waveshare 2.13\" (G) 250x122 Black/White/Yellow/Red",
+    "pictureBytes": 7750
   },
   {
     "key": "EPD_2in13g_V2",
-    "label": "Waveshare 2.13\" (G V2) 250x122 Black/White/Yellow/Red"
+    "label": "Waveshare 2.13\" (G V2) 250x122 Black/White/Yellow/Red",
+    "pictureBytes": 7750
   },
   {
     "key": "EPD_2in15b",
-    "label": "Waveshare 2.15\" (B) 296x160 Black/White/Red"
+    "label": "Waveshare 2.15\" (B) 296x160 Black/White/Red",
+    "pictureBytes": 11840
   },
   {
     "key": "EPD_2in15g",
-    "label": "Waveshare 2.15\" (G) 296x160 Black/White/Yellow/Red"
+    "label": "Waveshare 2.15\" (G) 296x160 Black/White/Yellow/Red",
+    "pictureBytes": 11840
   },
   {
     "key": "EPD_2in36g",
-    "label": "Waveshare 2.36\" (G) 296x168 Black/White/Yellow/Red"
+    "label": "Waveshare 2.36\" (G) 296x168 Black/White/Yellow/Red",
+    "pictureBytes": 12432
   },
   {
     "key": "EPD_2in66",
-    "label": "Waveshare 2.66\" 296x152 Black/White"
+    "label": "Waveshare 2.66\" 296x152 Black/White",
+    "pictureBytes": 5624
   },
   {
     "key": "EPD_2in66b",
-    "label": "Waveshare 2.66\" (B) 296x152 Black/White/Red"
+    "label": "Waveshare 2.66\" (B) 296x152 Black/White/Red",
+    "pictureBytes": 11248
   },
   {
     "key": "EPD_2in66g",
-    "label": "Waveshare 2.66\" (G) 360x184 Black/White/Yellow/Red"
+    "label": "Waveshare 2.66\" (G) 360x184 Black/White/Yellow/Red",
+    "pictureBytes": 16560
   },
   {
     "key": "EPD_2in7",
-    "label": "Waveshare 2.7\" 264x176 4 Grayscale"
+    "label": "Waveshare 2.7\" 264x176 4 Grayscale",
+    "pictureBytes": 11616
   },
   {
     "key": "EPD_2in7_V2",
-    "label": "Waveshare 2.7\" (V2) 264x176 4 Grayscale"
+    "label": "Waveshare 2.7\" (V2) 264x176 4 Grayscale",
+    "pictureBytes": 11616
   },
   {
     "key": "EPD_2in7b",
-    "label": "Waveshare 2.7\" (B) 264x176 Black/White/Red"
+    "label": "Waveshare 2.7\" (B) 264x176 Black/White/Red",
+    "pictureBytes": 11616
   },
   {
     "key": "EPD_2in7b_V2",
-    "label": "Waveshare 2.7\" (B V2) 264x176 Black/White/Red"
+    "label": "Waveshare 2.7\" (B V2) 264x176 Black/White/Red",
+    "pictureBytes": 11616
   },
   {
     "key": "EPD_2in9",
-    "label": "Waveshare 2.9\" 296x128 Black/White"
+    "label": "Waveshare 2.9\" 296x128 Black/White",
+    "pictureBytes": 4736
   },
   {
     "key": "EPD_2in9_DES",
-    "label": "Waveshare 2.9\" (DES) 296x128 Black/White"
+    "label": "Waveshare 2.9\" (DES) 296x128 Black/White",
+    "pictureBytes": 4736
   },
   {
     "key": "EPD_2in9_V2",
-    "label": "Waveshare 2.9\" (V2) 296x128 4 Grayscale"
+    "label": "Waveshare 2.9\" (V2) 296x128 4 Grayscale",
+    "pictureBytes": 9472
   },
   {
     "key": "EPD_2in9_V3",
-    "label": "Waveshare 2.9\" (V3) 296x128 4 Grayscale"
+    "label": "Waveshare 2.9\" (V3) 296x128 4 Grayscale",
+    "pictureBytes": 9472
   },
   {
     "key": "EPD_2in9b",
-    "label": "Waveshare 2.9\" (B) 296x128 Black/White/Red"
+    "label": "Waveshare 2.9\" (B) 296x128 Black/White/Red",
+    "pictureBytes": 9472
   },
   {
     "key": "EPD_2in9b_V3",
-    "label": "Waveshare 2.9\" (B V3) 296x128 Black/White/Red"
+    "label": "Waveshare 2.9\" (B V3) 296x128 Black/White/Red",
+    "pictureBytes": 9472
   },
   {
     "key": "EPD_2in9b_V4",
-    "label": "Waveshare 2.9\" (B V4) 296x128 Black/White/Red"
+    "label": "Waveshare 2.9\" (B V4) 296x128 Black/White/Red",
+    "pictureBytes": 9472
   },
   {
     "key": "EPD_2in9bc",
-    "label": "Waveshare 2.9\" (BC) 296x128 Black/White/Yellow"
+    "label": "Waveshare 2.9\" (BC) 296x128 Black/White/Yellow",
+    "pictureBytes": 9472
   },
   {
     "key": "EPD_2in9c",
-    "label": "Waveshare 2.9\" (C) 296x128 Black/White/Yellow"
+    "label": "Waveshare 2.9\" (C) 296x128 Black/White/Yellow",
+    "pictureBytes": 9472
   },
   {
     "key": "EPD_2in9d",
-    "label": "Waveshare 2.9\" (D) 296x128 Black/White"
+    "label": "Waveshare 2.9\" (D) 296x128 Black/White",
+    "pictureBytes": 4736
   },
   {
     "key": "EPD_3in0g",
-    "label": "Waveshare 3.0\" (G) 400x168 Black/White/Yellow/Red"
+    "label": "Waveshare 3.0\" (G) 400x168 Black/White/Yellow/Red",
+    "pictureBytes": 16800
   },
   {
     "key": "EPD_3in52",
-    "label": "Waveshare 3.52\" 360x240 Black/White"
+    "label": "Waveshare 3.52\" 360x240 Black/White",
+    "pictureBytes": 10800
   },
   {
     "key": "EPD_3in52b",
-    "label": "Waveshare 3.52\" (B) 360x240 Black/White/Red"
+    "label": "Waveshare 3.52\" (B) 360x240 Black/White/Red",
+    "pictureBytes": 21600
   },
   {
     "key": "EPD_3in7",
-    "label": "Waveshare 3.7\" 480x280 4 Grayscale"
+    "label": "Waveshare 3.7\" 480x280 4 Grayscale",
+    "pictureBytes": 33600
   },
   {
     "key": "EPD_3in97",
-    "label": "Good Display 3.97\" 800x480 Black/White"
+    "label": "Good Display 3.97\" 800x480 Black/White",
+    "pictureBytes": 48000
   },
   {
     "key": "EPD_4in0e",
-    "label": "Waveshare 4.0\" (E) 600x400 Spectra 6 Color"
+    "label": "Waveshare 4.0\" (E) 600x400 Spectra 6 Color",
+    "pictureBytes": 120000
   },
   {
     "key": "EPD_4in01f",
-    "label": "Waveshare 4.01\" (F) 640x400 7 Color"
+    "label": "Waveshare 4.01\" (F) 640x400 7 Color",
+    "pictureBytes": 128000
   },
   {
     "key": "EPD_4in2",
-    "label": "Waveshare 4.2\" 400x300 4 Grayscale"
+    "label": "Waveshare 4.2\" 400x300 4 Grayscale",
+    "pictureBytes": 30000
   },
   {
     "key": "EPD_4in2_BW",
-    "label": "Waveshare 4.2\" 400x300 Black/White (Elecrow CrowPanel)"
+    "label": "Waveshare 4.2\" 400x300 Black/White (Elecrow CrowPanel)",
+    "pictureBytes": 15000
   },
   {
     "key": "EPD_4in2_V2",
-    "label": "Waveshare 4.2\" (V2) 400x300 4 Grayscale"
+    "label": "Waveshare 4.2\" (V2) 400x300 4 Grayscale",
+    "pictureBytes": 30000
   },
   {
     "key": "EPD_4in2b",
-    "label": "Waveshare 4.2\" (B) 400x300 Black/White/Red"
+    "label": "Waveshare 4.2\" (B) 400x300 Black/White/Red",
+    "pictureBytes": 30000
   },
   {
     "key": "EPD_4in2b_V2",
-    "label": "Waveshare 4.2\" (B V2) 400x300 Black/White/Red"
+    "label": "Waveshare 4.2\" (B V2) 400x300 Black/White/Red",
+    "pictureBytes": 30000
   },
   {
     "key": "EPD_4in2bc",
-    "label": "Waveshare 4.2\" (BC) 400x300 Black/White/Yellow"
+    "label": "Waveshare 4.2\" (BC) 400x300 Black/White/Yellow",
+    "pictureBytes": 30000
   },
   {
     "key": "EPD_4in2c",
-    "label": "Waveshare 4.2\" (C) 400x300 Black/White/Yellow"
+    "label": "Waveshare 4.2\" (C) 400x300 Black/White/Yellow",
+    "pictureBytes": 30000
   },
   {
     "key": "EPD_4in26",
-    "label": "Waveshare 4.26\" 800x480 4 Grayscale"
+    "label": "Waveshare 4.26\" 800x480 4 Grayscale",
+    "pictureBytes": 96000
   },
   {
     "key": "EPD_4in26_X4PRO",
@@ -1098,130 +1155,165 @@ export const esp32Panels: { key: string; label: string }[] = [
   },
   {
     "key": "EPD_4in37b",
-    "label": "Waveshare 4.37\" (B) 480x176 Black/White/Red"
+    "label": "Waveshare 4.37\" (B) 480x176 Black/White/Red",
+    "pictureBytes": 21120
   },
   {
     "key": "EPD_4in37g",
-    "label": "Waveshare 4.37\" (G) 512x368 Black/White/Yellow/Red"
+    "label": "Waveshare 4.37\" (G) 512x368 Black/White/Yellow/Red",
+    "pictureBytes": 47104
   },
   {
     "key": "EPD_5in65f",
-    "label": "Waveshare 5.65\" (F) 600x448 7 Color"
+    "label": "Waveshare 5.65\" (F) 600x448 7 Color",
+    "pictureBytes": 134400
   },
   {
     "key": "EPD_5in79",
-    "label": "Waveshare 5.79\" 792x272 4 Grayscale"
+    "label": "Waveshare 5.79\" 792x272 4 Grayscale",
+    "pictureBytes": 53856
   },
   {
     "key": "EPD_5in79_BW",
-    "label": "Good Display 5.79\" 792x272 Black/White (Elecrow CrowPanel)"
+    "label": "Good Display 5.79\" 792x272 Black/White (Elecrow CrowPanel)",
+    "pictureBytes": 26928
   },
   {
     "key": "EPD_5in79b",
-    "label": "Waveshare 5.79\" (B) 792x272 Black/White/Red"
+    "label": "Waveshare 5.79\" (B) 792x272 Black/White/Red",
+    "pictureBytes": 53856
   },
   {
     "key": "EPD_5in79g",
-    "label": "Waveshare 5.79\" (G) 792x272 Black/White/Yellow/Red"
+    "label": "Waveshare 5.79\" (G) 792x272 Black/White/Yellow/Red",
+    "pictureBytes": 53856
   },
   {
     "key": "EPD_5in83",
-    "label": "Waveshare 5.83\" 600x448 Black/White"
+    "label": "Waveshare 5.83\" 600x448 Black/White",
+    "pictureBytes": 33600
   },
   {
     "key": "EPD_5in83b",
-    "label": "Waveshare 5.83\" (B) 600x448 Black/White/Red"
+    "label": "Waveshare 5.83\" (B) 600x448 Black/White/Red",
+    "pictureBytes": 67200
   },
   {
     "key": "EPD_5in83bc",
-    "label": "Waveshare 5.83\" (BC) 600x448 Black/White/Yellow"
+    "label": "Waveshare 5.83\" (BC) 600x448 Black/White/Yellow",
+    "pictureBytes": 67200
   },
   {
     "key": "EPD_5in83c",
-    "label": "Waveshare 5.83\" (C) 600x448 Black/White/Yellow"
+    "label": "Waveshare 5.83\" (C) 600x448 Black/White/Yellow",
+    "pictureBytes": 67200
   },
   {
     "key": "EPD_5in83_V2",
-    "label": "Waveshare 5.83\" (V2) 648x480 4 Grayscale"
+    "label": "Waveshare 5.83\" (V2) 648x480 4 Grayscale",
+    "pictureBytes": 77760
   },
   {
     "key": "EPD_5in83b_V2",
-    "label": "Waveshare 5.83\" (B V2) 648x480 Black/White/Red"
+    "label": "Waveshare 5.83\" (B V2) 648x480 Black/White/Red",
+    "pictureBytes": 77760
   },
   {
     "key": "EPD_5in84",
-    "label": "Waveshare 5.84\" 768x256 Black/White"
+    "label": "Waveshare 5.84\" 768x256 Black/White",
+    "pictureBytes": 24576
   },
   {
     "key": "EPD_7in3e",
-    "label": "Waveshare 7.3\" (E) 800x480 Spectra 6 Color"
+    "label": "Waveshare 7.3\" (E) 800x480 Spectra 6 Color",
+    "pictureBytes": 192000
   },
   {
     "key": "EPD_7in3f",
-    "label": "Waveshare 7.3\" (F) 800x480 7 Color"
+    "label": "Waveshare 7.3\" (F) 800x480 7 Color",
+    "pictureBytes": 192000
   },
   {
     "key": "EPD_7in3g",
-    "label": "Waveshare 7.3\" (G) 800x480 Black/White/Yellow/Red"
+    "label": "Waveshare 7.3\" (G) 800x480 Black/White/Yellow/Red",
+    "pictureBytes": 96000
   },
   {
     "key": "EPD_7in5",
-    "label": "Waveshare 7.5\" 640x384 Black/White"
+    "label": "Waveshare 7.5\" 640x384 Black/White",
+    "pictureBytes": 30720
   },
   {
     "key": "EPD_7in5b",
-    "label": "Waveshare 7.5\" (B) 640x384 Black/White/Red"
+    "label": "Waveshare 7.5\" (B) 640x384 Black/White/Red",
+    "pictureBytes": 61440
   },
   {
     "key": "EPD_7in5bc",
-    "label": "Waveshare 7.5\" (BC) 640x384 Black/White/Yellow"
+    "label": "Waveshare 7.5\" (BC) 640x384 Black/White/Yellow",
+    "pictureBytes": 61440
   },
   {
     "key": "EPD_7in5c",
-    "label": "Waveshare 7.5\" (C) 640x384 Black/White/Yellow"
+    "label": "Waveshare 7.5\" (C) 640x384 Black/White/Yellow",
+    "pictureBytes": 61440
   },
   {
     "key": "EPD_7in5_V2",
-    "label": "Waveshare 7.5\" (V2) 800x480 Black/White"
+    "label": "Waveshare 7.5\" (V2) 800x480 Black/White",
+    "pictureBytes": 48000
   },
   {
     "key": "EPD_7in5b_V2",
-    "label": "Waveshare 7.5\" (B V2) 800x480 Black/White/Red"
+    "label": "Waveshare 7.5\" (B V2) 800x480 Black/White/Red",
+    "pictureBytes": 96000
   },
   {
     "key": "EPD_7in5yr",
-    "label": "TRMNL BWRY 7.5\" (YR) 800x480 Black/White/Yellow/Red"
+    "label": "TRMNL BWRY 7.5\" (YR) 800x480 Black/White/Yellow/Red",
+    "pictureBytes": 96000
   },
   {
     "key": "EPD_7in5_HD",
-    "label": "Waveshare 7.5\" (HD) 880x528 Black/White"
+    "label": "Waveshare 7.5\" (HD) 880x528 Black/White",
+    "pictureBytes": 58080
   },
   {
     "key": "EPD_7in5b_HD",
-    "label": "Waveshare 7.5\" (B HD) 880x528 Black/White/Red"
+    "label": "Waveshare 7.5\" (B HD) 880x528 Black/White/Red",
+    "pictureBytes": 116160
   },
   {
     "key": "EPD_9in7e",
-    "label": "Waveshare 9.7\" (E) 1120x784 Spectra 6 Color"
+    "label": "Waveshare 9.7\" (E) 1120x784 Spectra 6 Color",
+    "pictureBytes": 439040
   },
   {
     "key": "EPD_10in2b",
-    "label": "Waveshare 10.2\" (B) 960x640 Black/White/Red"
+    "label": "Waveshare 10.2\" (B) 960x640 Black/White/Red",
+    "pictureBytes": 153600
   },
   {
     "key": "EPD_10in3",
-    "label": "Waveshare 10.3\" 1872x1404 16 Grayscale"
+    "label": "Waveshare 10.3\" 1872x1404 16 Grayscale",
+    "pictureBytes": 1314144
   },
   {
     "key": "EPD_13in3b",
-    "label": "Waveshare 13.3\" (B) 960x680 Black/White/Red"
+    "label": "Waveshare 13.3\" (B) 960x680 Black/White/Red",
+    "pictureBytes": 163200
   },
   {
     "key": "EPD_13in3k",
-    "label": "Waveshare 13.3\" (K) 960x680 4 Grayscale"
+    "label": "Waveshare 13.3\" (K) 960x680 4 Grayscale",
+    "pictureBytes": 163200
   },
   {
     "key": "EPD_13in3e",
-    "label": "Waveshare 13.3\" (E) 1600x1200 Spectra 6 Color"
+    "label": "Waveshare 13.3\" (E) 1600x1200 Spectra 6 Color",
+    "pictureBytes": 960000
   }
 ]
+
+// The biggest picture a classic ESP32 holds (EMBEDDED_CLASSIC_ESP32_MAX_PICTURE_BYTES).
+export const classicEsp32MaxPictureBytes = 96000

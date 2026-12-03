@@ -2265,6 +2265,35 @@ def test_the_classic_esp32_default_pins_are_the_firmwares():
         assert f"#define FRAMEOS_DEFAULT_PIN_{define} {pin}\n" in classic, key
 
 
+def test_a_classic_esp32_is_warned_off_a_panel_whose_picture_does_not_fit():
+    def plan_for(device):
+        frame = Frame(id=33, device=device, embedded={"platform": "esp32"}, server_host="host",
+                      server_api_key="key", network={"wifiSSID": "net"})
+        ensure_embedded_frame_defaults(frame)
+        return embedded_provisioning_plan(frame)
+
+    # The 7.5" B's two planes are 96,000 bytes, the most a classic ESP32 holds.
+    assert not any("classic ESP32" in warning for warning in plan_for("waveshare.EPD_7in5b_V2")["warnings"])
+    too_big = [warning for warning in plan_for("waveshare.EPD_7in3e")["warnings"] if "classic ESP32" in warning]
+    assert len(too_big) == 1 and "192 KB picture" in too_big[0]
+
+
+def test_the_cloud_flashers_panel_list_is_the_backends():
+    # cloud-frontend's generated-devices.ts is written by list_devices.py; the
+    # cloud flasher offers a classic ESP32 only the panels under the limit.
+    from list_devices import esp32_panels_with_picture_bytes
+
+    generated = (Path(__file__).resolve().parents[4] / "cloud-frontend/src/lib/generated-devices.ts").read_text()
+    marker = "export const esp32Panels: { key: string; label: string; pictureBytes: number }[] = "
+    listed = json.loads(generated[generated.index(marker) + len(marker) :].split("\n\n", 1)[0])
+    assert listed == esp32_panels_with_picture_bytes(), "run: cd backend && python3 list_devices.py --cloud-ts ../cloud-frontend/src/lib/generated-devices.ts"
+    limit = embedded_firmware_module.EMBEDDED_CLASSIC_ESP32_MAX_PICTURE_BYTES
+    assert f"export const classicEsp32MaxPictureBytes = {limit}\n" in generated
+    by_key = {panel["key"]: panel["pictureBytes"] for panel in listed}
+    assert by_key["EPD_7in5b_V2"] == limit
+    assert by_key["EPD_7in3e"] > limit
+
+
 def test_release_asset_names_cover_every_flash_layout_once():
     # The pico UF2s are a separate set: no .bin, no OTA image beside them.
     assert embedded_release_asset_names("uf2") == ["pico-w", "pico-2w"]

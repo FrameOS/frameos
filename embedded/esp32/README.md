@@ -228,16 +228,19 @@ Three chip targets build from this project:
   UART0 console behind the board's USB-UART bridge (no USB-Serial/JTAG on this
   chip), DIO flash, and Wi-Fi, lwIP and mbedTLS sized for ~300 KB of internal
   RAM of which an 800x480 three-color picture takes 96 KB. A 4-bit panel's
-  picture does not fit. Its default panel pins are the VSPI ones (`rst=16,dc=19,
+  picture does not fit (`EMBEDDED_CLASSIC_ESP32_MAX_PICTURE_BYTES`: the
+  backend's provisioning plan warns, and the cloud flasher offers only the
+  panels under it). Its default panel pins are the VSPI ones (`rst=16,dc=19,
   cs=5,busy=17,sck=18,mosi=23`), clear of GPIO6-11 (the module's flash) and
   GPIO1/3 (the console). Differences from the C3: no periodic OTA task (an 8 KB
   stack plus a TLS session it has no room for; a plane-sent update is a boot
   request), a 12 KB render task, and one key wakes it from deep sleep (its
   `ext1` wakes on every pin low or any pin high, and the keys are active-low,
   so it is the first key the board names). Release images:
-  `esp32-generic` (4 MB, no OTA) and `esp32-{8,16,32}mb`. The cloud's Add frame
-  flasher does not offer it yet; a self-hosted backend and flash.frameos.net
-  (from a backend) do.
+  `esp32-generic` (4 MB, no OTA) and `esp32-{8,16,32}mb`. A self-hosted
+  backend flashes it, flash.frameos.net does from a backend, and the cloud's
+  Add frame flasher does as a bare panel (FrameOS Cloud draws for it, one of
+  the plan's frames drawn by FrameOS Cloud).
 
 Known boards ship as hardware presets (`set hardware <preset>` on the console,
 or the preset dropdown in the frontends — the authoritative table is
