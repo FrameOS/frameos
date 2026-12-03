@@ -5,23 +5,35 @@ description: >-
   assets), the Android NDK r26d (cached; the runner's own NDK is another
   release, and the runtime is built and tested with r26d), and the SDK's
   android-36 platform (the targetSdk; build.sh compiles against the newest
-  numbered platform there) beside the runner's build-tools and JDK.
+  numbered platform there) beside the runner's build-tools and JDK. With
+  `bundletool`, also what build-bundle.sh needs: bundletool, pinned, named by
+  BUNDLETOOL_JAR. A job that only packs runtimes built elsewhere (the
+  release's App Bundle) passes `runtime: 'false'` and skips Nim and Node.
 inputs:
   github-token:
     description: For setup-nim's release lookups.
     required: true
+  runtime:
+    description: Set up Nim, the nimble packages, Node and pnpm, to build the runtime.
+    default: 'true'
+  bundletool:
+    description: Fetch bundletool and set BUNDLETOOL_JAR, for build-bundle.sh.
+    default: 'false'
 runs:
   using: composite
   steps:
     - name: Set up Nim
+      if: inputs.runtime == 'true'
       uses: ./.github/actions/setup-nim
       with:
         github-token: ${{ inputs.github-token }}
 
     - name: Set up Node and pnpm
+      if: inputs.runtime == 'true'
       uses: ./.github/actions/setup-node-pnpm
 
     - name: The runtime's nimble packages
+      if: inputs.runtime == 'true'
       shell: bash
       run: cd frameos && nimble install -d
 
@@ -53,3 +65,14 @@ runs:
           (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" >/dev/null
         fi
         ls "$ANDROID_HOME/platforms" "$ANDROID_HOME/build-tools"
+
+    - name: Fetch bundletool
+      if: inputs.bundletool == 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        jar="$RUNNER_TEMP/bundletool-all-1.18.3.jar"
+        curl -sSL --retry 5 -o "$jar" \
+          https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar
+        echo "a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29  $jar" | sha256sum -c -
+        echo "BUNDLETOOL_JAR=$jar" >> "$GITHUB_ENV"

@@ -333,8 +333,8 @@ signed in `github-release` with the project's key (`ANDROID_KEYSTORE_BASE64`,
 `ANDROID_KEYSTORE_PASS`, `ANDROID_KEY_ALIAS`; its certificate pinned in
 `android-frame/release-cert.sha256`) and, like every asset, with minisign. A
 release made without the key ships no APK. Pull requests that touch the app
-or the runtime build the armeabi-v7a APK too (`android-frame` in
-`pull-request-tests.yml`), signed with a throwaway key.
+or the runtime build the armeabi-v7a APK and its App Bundle too
+(`android-frame` in `pull-request-tests.yml`), signed with a throwaway key.
 
 The APK's `versionName` is FrameOS's (`2026.12.1`) and its `versionCode`
 `yyyy·100000 + mm·1000 + n` (`202612001`), so every release installs over the
@@ -346,6 +346,37 @@ Neither plane can update an Android frame: the runtime answers the cloud's
 `notify_update_available` with `unsupported_verb`, and both planes hide the
 update action for a frame whose display is `android.frame`
 (`isAndroidFrame` in `workspaceSurfaces.ts`).
+
+### Google Play
+
+Every release also builds Play's App Bundle (the `build-android-bundle` job):
+both ABIs in one `.aab`, from the runtimes the two APK legs built (handed
+over as `android-runtime-<version>-<abi>` artifacts, never published), with
+the APKs' `versionName` and `versionCode`. It is signed with the **upload
+key** (`ANDROID_UPLOAD_KEYSTORE_BASE64`, `ANDROID_UPLOAD_KEYSTORE_PASS`,
+`ANDROID_UPLOAD_KEY_ALIAS`, `frameos-upload` when unset) and kept as the run's
+`play-bundle-<version>` artifact, not a release asset: it installs through
+Play alone, and the owner uploads it in Play Console. Without the upload key
+it is built and checked with a throwaway key and not kept. The job is
+`continue-on-error`: a bundle that fails neither fails the release nor holds
+back the cloud deploy that waits for a successful one, so a release without a
+`play-bundle` artifact is read in that job's log.
+
+Play signs what it ships with the **app signing key** it holds (Play App
+Signing), and that is the release key itself, given to Play once, before the
+first upload, with Play Console's "Export and upload a key from Java
+keystore". An APK from Play and one from GitHub are then the same app to
+Android, and a frame moves between them without an uninstall; a key Google
+generated would make them two apps. The upload key only proves an upload is
+ours, and Play replaces it on request.
+
+Before it signs, `build-bundle.sh` checks what Play makes of the bundle:
+`bundletool build-apks` generates the APKs as Play's servers do, none may say
+`extractNativeLibs="false"` (the runtime is executed from `nativeLibraryDir`;
+bundletool's default stores the libraries uncompressed and says false from
+Android 6, and `bundle-config.json` turns that off), and every ABI's runtime
+must be in one of them. It ends by printing the signing certificate's SHA-256
+in the form Play Console shows the upload key's (App integrity), to compare.
 
 ## Building it
 
@@ -393,8 +424,9 @@ so `SharedMemory`-era classes are on the classpath while old devices still get
 the old path.
 
 `build-bundle.sh` is Play's artifact, no Gradle: `aapt2 link --proto-format`
-gives the module (`resources.pb`), `bundletool build-bundle` wraps it, and
-`jarsigner` signs it with the upload key (`ANDROID_KEYSTORE`,
+gives the module (`resources.pb`), `bundletool build-bundle` wraps it (with
+`bundle-config.json`), the APKs Play would make of it are checked (section
+"Google Play"), and `jarsigner` signs it with the upload key (`ANDROID_KEYSTORE`,
 `ANDROID_KEYSTORE_PASS`, `ANDROID_KEY_ALIAS`; the `.debug.keystore` is for a
 local check only). `BUNDLETOOL_JAR` names `bundletool-all-<version>.jar`
 (the default looks in `~/Library/Caches/frameos`). Both ABIs go in one bundle

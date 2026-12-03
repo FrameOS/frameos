@@ -975,6 +975,94 @@ jobs:
           path: release-assets/*.apk
           if-no-files-found: error
 
+      # The runtime and its OpenSSL, for build-android-bundle: Play's bundle
+      # carries the very binaries the APKs do. Not a frameos-<version>-*
+      # name, so github-release does not publish them.
+      - name: Upload the runtime
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-runtime-${{ needs.update-versions.outputs.docker_version }}-${{ matrix.abi }}
+          path: android-frame/out/frameos-android-*
+          retention-days: 7
+          if-no-files-found: error
+
+  # Google Play's App Bundle (android-frame/build-bundle.sh, docs/android-frame.md
+  # "Google Play"): both ABIs in one .aab from the runtimes the APK legs
+  # built, signed with the UPLOAD key (Play re-signs what it ships with the
+  # app signing key it holds), kept as a workflow artifact for the owner to
+  # upload. Without ANDROID_UPLOAD_KEYSTORE_BASE64 it is still built and
+  # checked, with a throwaway key, and not kept. Play is not the release:
+  # nothing waits for this job and it cannot fail the run
+  # (continue-on-error), because cloud-ci.yml deploys the cloud only after a
+  # successful one. The upload key is unsealed only here, on a GitHub-hosted
+  # runner; unlike the release key, Play resets it on request if it leaks.
+  build-android-bundle:
+    name: Build Android frame App Bundle
+    needs: [update-versions, build-android-frame]
+    runs-on: ubuntu-24.04
+    continue-on-error: true
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.update-versions.outputs.release_sha }}
+
+      - name: Set up the Android frame's toolchain
+        uses: ./.github/actions/android-frame-toolchain
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          runtime: 'false'
+          bundletool: 'true'
+
+      - name: Download the runtimes
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: android-runtime-${{ needs.update-versions.outputs.docker_version }}-*
+          path: android-frame/out
+          merge-multiple: true
+
+      - name: Build and sign the App Bundle
+        id: bundle
+        env:
+          DOCKER_VERSION: ${{ needs.update-versions.outputs.docker_version }}
+          ANDROID_UPLOAD_KEYSTORE_BASE64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}
+          ANDROID_UPLOAD_KEYSTORE_PASS: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_PASS }}
+          ANDROID_UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          # Artifacts keep no file modes; the bundle records them.
+          chmod 755 android-frame/out/frameos-android-*
+          keystore="$RUNNER_TEMP/upload.p12"
+          if [ -n "${ANDROID_UPLOAD_KEYSTORE_BASE64:-}" ]; then
+            printf '%s' "$ANDROID_UPLOAD_KEYSTORE_BASE64" | base64 -d > "$keystore"
+            export ANDROID_KEYSTORE_PASS="${ANDROID_UPLOAD_KEYSTORE_PASS:-}"
+            export ANDROID_KEY_ALIAS="${ANDROID_UPLOAD_KEY_ALIAS:-frameos-upload}"
+          else
+            echo "::warning::ANDROID_UPLOAD_KEYSTORE_BASE64 is not set: the App Bundle is built and checked with a throwaway key, and not kept"
+            export ANDROID_KEYSTORE_PASS=throwaway ANDROID_KEY_ALIAS=throwaway
+            keytool -genkeypair -storetype PKCS12 -keystore "$keystore" \
+              -storepass throwaway -keypass throwaway -alias throwaway \
+              -keyalg RSA -keysize 2048 -validity 1 -dname "CN=throwaway"
+          fi
+          status=0
+          FRAMEOS_VERSION="$DOCKER_VERSION" ANDROID_KEYSTORE="$keystore" \
+            android-frame/build-bundle.sh arm64-v8a armeabi-v7a || status=$?
+          shred -u "$keystore"
+          [ "$status" -eq 0 ] || exit "$status"
+          if [ -n "${ANDROID_UPLOAD_KEYSTORE_BASE64:-}" ]; then
+            mkdir -p play
+            cp android-frame/out/bundle/app.aab "play/frameos-$DOCKER_VERSION-android.aab"
+            echo "kept=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload the App Bundle
+        if: steps.bundle.outputs.kept == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: play-bundle-${{ needs.update-versions.outputs.docker_version }}
+          path: play/*.aab
+          if-no-files-found: error
+
   # The runtime image, one native build per platform:
   # amd64 on an epyc-8 slot, arm64 on GitHub's free Ampere runners, where the
   # cross legs already build. Never under QEMU: the image compiles QuickJS,
