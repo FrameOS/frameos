@@ -1172,7 +1172,8 @@ jobs:
             rm -f "${apks[@]}"
             exit 0
           fi
-          bt=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          build_tools=("$ANDROID_HOME"/build-tools/*)
+          bt=$(printf '%s\n' "${build_tools[@]}" | sort -V | tail -1)
           keystore=$(mktemp)
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$keystore"
           status=0
