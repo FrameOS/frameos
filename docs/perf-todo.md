@@ -422,6 +422,55 @@ where a copy with the other's place was compared before, took 40% off it.
 
 What it costs: +10,256 bytes of the S31 image (3,873,600 to 3,883,856).
 
+Most of what was left was where it looked, not what (2026-12-04). Where a
+pair did not agree, `align` looked for the first element along all of the
+other list, then for the second along all of the first: every row out of
+sight (filled afresh, so never moved) cost a look along the whole list,
+nine looks in ten of the switcher's 6,800 for its 457 elements. It now
+looks for the nearest place where both agree again a few elements on (a
+run that differs where it is: a row's box and its words), along up to 64,
+before it looks both ways at once for the nearer of the two, and it stops
+once the misses already say it is no scroll. In the test's list that is
+at most one look an element. On the ESP-Mosaico, three runs each, the
+median picture:
+
+| | before | after |
+|---|---|---|
+| switcher, slow drag | 83.2 ms (look 25.4) | 69.2 ms (look 11.3) |
+| Browser, slow drag on a long page | 133.6 ms (look 26.7) | 130.2 ms (look 21.0) |
+| Browser, first flick | 337 ms | 316 ms |
+
++352 bytes of the S31 image. The Browser's look is the move's own tests
+of a thousand glyphs, each one `movedAs`.
+
+**Moving from the newer buffer, measured and not kept** (2026-12-04). A
+buffer two renders behind can take a scrolled box from the buffer on the
+glass, one render behind, moved by the one step since. Built with the
+firmware's write count telling the buffers apart (a buffer written while
+it was copied is drawn whole), and only for a step that leapt from the
+buffer's own picture (a slow step moves its own rows, which costs half:
+they were just written, still in the cache). In the test's list a fling
+of 60 px steps drew 19,600 to 29,900 of 48,000 pixels a picture where it
+drew all of them. On the board it is a wash: on the switcher's flicks the
+look at the newer picture (12 to 24 ms) and a copy out of the other
+buffer (5 to 8 ms) cost more than the raster it saves (about 10 ms of a
+step of 90 px and more: a strip of tiles costs nearly what the box does),
+a picture of 172 ms where the leap was 154; on the Browser a leap turned
+into a move saves 30 to 40 ms of 300 to 600. Against the faster look
+alone, the median picture of the switcher's three flicks went 182, 83 and
+106 ms to 133, 79 and 111, the Browser's 316, 365 and 183 to 267, 332 and
+248: the noise of a 300 ms stall here and there. +1,568 bytes. Worth trying again with a look that costs nothing (below).
+
+**Rounded corners** (2026-12-04): a large rounded box filled afresh (too
+large for a kept mask, a store card) and moved by whole rows gives the
+same pixels between its corners every time (300 random boxes on RGBX and
+on dithered RGB565, once the first fill's edges are stored as the kept
+fill's are), and differs in a corner row in 25 and 9 of them. So such a
+box could move all but its corner rows and draw those again. Not built:
+no scene measured here has one in a box that scrolls (the switcher's
+tiles are kept masks, the Browser has none); the Scene store's cards are
+the place to measure it.
+
 ## Still open
 
 - **A render that is already running is not stopped for a tap** (2026-11-24).
@@ -480,19 +529,18 @@ What it costs: +10,256 bytes of the S31 image (3,873,600 to 3,883,856).
   not the default until a soak under Wi-Fi traffic says it holds.
 - **Refs with setters and a native `frameos.animate`** (a drag or an
   animation without `get()`): new API, needs a design.
-- **A cheaper look at a scroll**: `scrollDamage` matches every element of
-  the box that scrolled (~20-26 ms of the switcher's ~460 on an
-  ESP-Mosaico, half of what the move saves on a drag). Elements parsed from
-  the same nodes as last time (the layout's kept subtrees, a nested `<svg>`
-  whose children came back) need no match, only the move's own tests on
-  `next`; a scene that builds its rows afresh each render (the switcher's
-  tiles) could keep them instead.
-- **A scroll moved from the newer buffer**: a box that scrolled moves the
-  pixels of the buffer being drawn, which on a two-buffer LCD holds the
-  picture of two renders back, so the strip drawn is two steps tall. Moving
-  them over from the buffer on the glass (one render back) would halve it.
-  A box with rounded corners is drawn whole: moving all but the rows its
-  corners cut, and drawing those, would take it too.
+- **A cheaper look at a scroll**: `scrollDamage` still tests every element
+  of the box that scrolled (~11 ms of the switcher's ~460 on an
+  ESP-Mosaico, 21 ms of the Browser's thousand glyphs). Elements parsed
+  from the same nodes as last time (the layout's kept subtrees, a nested
+  `<svg>` whose children came back) need no match, only the move's own
+  tests on `next`; a scene that builds its rows afresh each render (the
+  switcher's tiles) could keep them instead. With the look near nothing,
+  the move from the newer buffer (above, "Moving from the newer buffer")
+  is worth measuring again.
+- **A box with rounded corners that scrolls** is drawn whole: moving all but
+  its corner rows and drawing those would take it (above, "Rounded
+  corners"); measure it on the Scene store first.
 - **The LCD refill off the CPU** (GDMA from the bounce callback,
   `docs/realtime-todo.md` item 1): IDF internals, high risk.
 - The 460 KB image push after a render on a backend-managed frame

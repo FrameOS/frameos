@@ -712,6 +712,11 @@ block a_list_that_scrolls:
       endPanelFrame()
       if svgFrameMovedForTest:
         inc result
+        # About one look at each element: a pair that differs where it is
+        # (a row out of sight is filled afresh, so it never moves) is passed
+        # over, not looked for to the end of both lists.
+        doAssert scrollLooksForTest.calls <= scrollLooksForTest.elements,
+          &"{format} frame {i}: {scrollLooksForTest.calls} looks for {scrollLooksForTest.elements} elements"
       for py in 0 ..< SH:
         for px in 0 ..< SW:
           let (p, q) = (target[px, py], expected[px, py])

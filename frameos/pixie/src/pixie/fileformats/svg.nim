@@ -2479,15 +2479,28 @@ proc movedAs(a, b: SvgElement, d: Vec2, clip: Rect, width, height: int): bool =
 
 proc align(
   ia0, ia1, ib0, ib1: int, same: proc(i, j: int): bool {.raises: [].},
-  onlyA, onlyB: proc(i: int) {.raises: [PixieError].}
+  onlyA, onlyB: proc(i: int) {.raises: [PixieError].},
+  lost: proc(): bool {.raises: [].} = nil
 ) {.raises: [PixieError].} =
   ## Elements `ia0 ..< ia1` of one parse against `ib0 ..< ib1` of another,
   ## matched in order (damageRects' way, `same` saying which agree); the
-  ## ones left over to `onlyA` and `onlyB`. Where nothing agrees within
-  ## `Resync`, a few looks run to the end: the pieces of a long list built
-  ## and let go as it scrolls are hundreds of elements at a time.
+  ## ones left over to `onlyA` and `onlyB`, until `lost` says the rest does
+  ## not matter. Where a pair does not agree, the nearest place the two agree
+  ## again: a few added or removed, or a run that differs where it is (a
+  ## row lit: its box and its words; a shape out of sight that is filled
+  ## afresh, so it never moves), then, a few times, a look both ways at once
+  ## for the nearer: the pieces of a long list built and let go as it
+  ## scrolls are hundreds of elements at a time.
+  ##
+  ## Every way of matching in order gives a right answer (what is left over
+  ## is drawn where it was and where it is); what the order of the looks
+  ## decides is the cost. A look to the end first, both ways in full, was
+  ## nine `same` in ten of an ESP-Mosaico scene switcher's look at a scroll
+  ## (6,800 for 457 elements, 21 ms) and two in three of the Browser's on a
+  ## long page: every element just out of sight took one.
   const
     Resync = 8
+    LongRun = 64 # a run that differs in place, looked along
     LongLooks = 8
   var
     i = ia0
@@ -2498,27 +2511,48 @@ proc align(
       inc i
       inc j
       continue
-    var added, removed = 0
+    if not lost.isNil and lost():
+      return
+    var added, removed, replaced = 0
     for k in 1 .. Resync:
       if i < ia1 and j + k < ib1 and same(i, j + k):
         added = k
       elif j < ib1 and i + k < ia1 and same(i + k, j):
         removed = k
-      if added + removed > 0:
+      elif i + k < ia1 and j + k < ib1 and same(i + k, j + k):
+        replaced = k
+      if added + removed + replaced > 0:
         break
-    if added + removed == 0 and i < ia1 and j < ib1 and looks < LongLooks:
-      inc looks
-      var k = j + Resync + 1
-      while k < ib1 and not same(i, k):
+    if added + removed + replaced == 0:
+      var k = Resync + 1
+      while k <= LongRun and i + k < ia1 and j + k < ib1:
+        if same(i + k, j + k):
+          replaced = k
+          break
         inc k
-      var l = i + Resync + 1
-      while l < ia1 and not same(l, j):
-        inc l
-      if k < ib1 and (l >= ia1 or k - j <= l - i):
-        added = k - j
-      elif l < ia1:
-        removed = l - i
-    if added > 0:
+    if replaced == 0 and added + removed == 0 and i < ia1 and j < ib1 and looks < LongLooks:
+      inc looks
+      var
+        k = j + Resync + 1
+        l = i + Resync + 1
+      while k < ib1 or l < ia1:
+        if k < ib1:
+          if same(i, k):
+            added = k - j
+            break
+          inc k
+        if l < ia1:
+          if same(l, j):
+            removed = l - i
+            break
+          inc l
+    if replaced > 0:
+      for _ in 1 .. replaced:
+        onlyA(i)
+        inc i
+        onlyB(j)
+        inc j
+    elif added > 0:
       for _ in 1 .. added:
         onlyB(j)
         inc j
@@ -2533,6 +2567,11 @@ proc align(
       if j < ib1:
         onlyB(j)
         inc j
+
+when defined(testing):
+  var scrollLooksForTest*: tuple[calls, elements: int]
+    ## The last scrollDamage's looks at a pair of its content (`movedAs`),
+    ## and the content's elements in both parses (FrameOS's tests).
 
 proc scrollDamage*(
   previous, next: Svg, width, height: int, maxRects = 4, most = 1'f32
@@ -2682,7 +2721,11 @@ proc scrollDamage*(
     align(0, a0, 0, b0, sameOutside, onlyA, onlyB)
     align(a1, a.len, b1, b.len, sameOutside, onlyA, onlyB)
     # The content: moved, or repainted.
+    when defined(testing):
+      scrollLooksForTest = (0, a1 - a0 + b1 - b0)
     proc sameMoved(i, j: int): bool {.raises: [].} =
+      when defined(testing):
+        inc scrollLooksForTest.calls
       movedAs(a[i], b[j], d, clip, width, height)
     proc goneA(i: int) {.raises: [PixieError].} =
       if misses <= MaxMisses and a[i].visible:
@@ -2696,7 +2739,9 @@ proc scrollDamage*(
         if box.w > 0 and box.h > 0:
           inc misses
           boxes.addBox(box)
-    align(a0, a1, b0, b1, sameMoved, goneA, newB)
+    proc lost(): bool {.raises: [].} =
+      misses > MaxMisses # not a scroll: the rest of it is not looked at
+    align(a0, a1, b0, b1, sameMoved, goneA, newB, lost)
   except:
     return
   # Not moved: the viewport whole, with what changed outside it.
