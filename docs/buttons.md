@@ -27,7 +27,13 @@ configured with: they are read as `primary`.
 
 1. **No Back key:** two keys pressed together are Back. Pressed and let go,
    `back`; held, Home. Nobody presses two keys at once by accident, so this
-   costs nothing else, and no press waits for it.
+   costs nothing else, and no press waits for it. **Never the page keys of a
+   reader held in the hand** (the reTerminal Sticky's UP and DOWN, the XTEINK
+   X4 Pro's LEFT and RIGHT): Prev and Next squeezed together to go back is
+   nothing anyone would guess. Those readers have a touch screen, so their
+   Back is the swipe in from the left edge, and their page keys held
+   together are the screen lock (below). A new board held in the hand goes
+   the same way.
 2. **No microphone:** the Action key held is Home.
 3. **A touch screen:** a swipe in from the left edge is `back`, from the right
    `forward`, up from the bottom Home, down from the top the frame's
@@ -129,7 +135,8 @@ second lock it, with one thumb, and held together again unlock it; on the
 XTEINK X4 Pro, a reader held the same way, LEFT and RIGHT do. No other
 pair does anything there: two keys pressed at once are hard to hit with one
 hand, a pair held short of the lock would mean nothing, and the glass has
-the swipes for Back and Home.
+the swipes for Back and Home. That pair is never Back either (rule 1 of
+"When a board lacks a key").
 
 - Two keys a board marks `lock` in `EMBEDDED_BOARD_KEYS` (each with where it
   sits on the panel unrotated, `[x, y]` as shares of its width and height)
