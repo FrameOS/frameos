@@ -236,7 +236,7 @@ suite "local access challenge":
     check consumeLocalAccessCode("123456").error == "code_expired"
 
   test "only a physical panel can show a code":
-    for device in ["", "  ", "web_only", "http.upload", "wasm"]:
+    for device in ["", "  ", "web_only", "http.upload", "wasm", "samsung.em32dx", "samsung.em13dx"]:
       check not localAccessPanelDevice(device)
     for device in ["framebuffer", "waveshare.EPD_7in5_V2", "pimoroni.inky_impression_7",
                    "pimoroni.hyperpixel2r", "pimoroni.inky_python"]:

@@ -216,7 +216,9 @@ const INKY_NATIVE_DEVICES = new Set([
   'pimoroni.inky_what_ssd1683_red',
   'pimoroni.inky_what_ssd1683_yellow',
 ])
-const VIRTUAL_OUTPUT_DEVICES = new Set(['http.upload', 'web_only'])
+// backend/app/drivers/devices.py SAMSUNG_EMDX_DEVICES
+const SAMSUNG_EMDX_DEVICES = new Set(['samsung.em32dx', 'samsung.em13dx'])
+const VIRTUAL_OUTPUT_DEVICES = new Set(['http.upload', 'web_only', ...SAMSUNG_EMDX_DEVICES])
 const WAVESHARE_NO_SPI_VARIANTS = new Set(['EPD_12in48', 'EPD_12in48b', 'EPD_12in48b_V2'])
 const WAVESHARE_BOOT_CONFIG_SPI_VARIANTS = new Set(['EPD_10in3', 'EPD_13in3e'])
 const WAVESHARE_BOOT_CONFIG_VARIANTS = new Set(['EPD_10in3', 'EPD_13in3e'])
@@ -272,6 +274,8 @@ function inferFrameDriverNames(frame?: Partial<FrameType> | null): string[] {
     drivers.add('frameBuffer')
   } else if (device === 'http.upload') {
     drivers.add('httpUpload')
+  } else if (SAMSUNG_EMDX_DEVICES.has(device)) {
+    drivers.add('samsungEmdx')
   } else if (device.startsWith('waveshare.')) {
     const variant = device.split('.')[1]
     drivers.add('waveshare')

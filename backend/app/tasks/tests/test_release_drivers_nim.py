@@ -27,6 +27,8 @@ def test_release_driver_specs_include_base_drivers_and_waveshare_variants():
     assert drivers["hyperPixel4"].can_turn_on_off is True
     assert "inkyPython" in drivers
     assert drivers["inkyPython"].can_png is True
+    assert "samsungEmdx" in drivers
+    assert drivers["samsungEmdx"].can_render is True
     assert "waveshare_EPD_7in3e" in drivers
     assert drivers["waveshare_EPD_7in3e"].variant == "EPD_7in3e"
     assert drivers["waveshare_EPD_7in3e"].import_path == "waveshare/waveshare_EPD_7in3e"
@@ -72,6 +74,9 @@ def test_release_shared_registry_filters_drivers_at_runtime():
         assert f'"{device}"' in source
     assert "LegacyFb" not in source
     assert 'of "inky":' in source
+    assert 'of "samsungEmdx":\n    return isSamsungEmdxDevice(device)' in source
+    assert 'device in ["samsung.em32dx", "samsung.em13dx"]' in source
+    assert "not isSamsungEmdxDevice(device)" in source
     assert "proc evdevEnabledDevice(device: string): bool" in source
     assert 'device != "web_only"' in source
     assert 'not isInkyButtonDevice(device)' in source

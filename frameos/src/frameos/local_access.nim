@@ -255,13 +255,16 @@ proc localAccessPanelDevice*(device: string): bool =
   ## Whether what the runner draws reaches a physical panel someone can stand
   ## in front of. The device names the whole output: `web_only` and a frame
   ## with no device at all have none, `http.upload` POSTs the image to a URL,
-  ## and the browser preview is a browser. A panel driver never sits next to
-  ## one of those (backend drivers.py, drivers_for_frame: one device, one
-  ## output driver; evdev and gpioButton only read). Such a frame cannot show
-  ## a code and refuses the challenge with `no_panel`, and the runner never
-  ## draws one there, so the code cannot ride an upload either.
+  ## a Samsung EMDX (`samsung.*`) downloads it from the frame over plain HTTP
+  ## on the LAN, and the browser preview is a browser. A panel driver never
+  ## sits next to one of those (backend drivers.py, drivers_for_frame: one
+  ## device, one output driver; evdev and gpioButton only read). Such a frame
+  ## cannot show a code and refuses the challenge with `no_panel`, and the
+  ## runner never draws one there, so the code cannot ride an upload or a
+  ## download either.
   let name = device.strip()
-  not (name.len == 0 or name == "web_only" or name == "http.upload" or name == "wasm")
+  not (name.len == 0 or name == "web_only" or name == "http.upload" or name == "wasm" or
+    name.startsWith("samsung."))
 
 const LocalAccessRateLimitedDetail* = "Too many wrong codes in the last hour. Try again later."
 

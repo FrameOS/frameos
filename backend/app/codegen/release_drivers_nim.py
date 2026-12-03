@@ -26,6 +26,7 @@ BASE_RELEASE_DRIVER_KEYS = (
     "gpioButton",
     "inky",
     "httpUpload",
+    "samsungEmdx",
     "inkyHyperPixel2r",
     "hyperPixel4",
     "inkyPython",
@@ -244,8 +245,11 @@ proc isInkyDriverDevice(device: string): bool =
     "pimoroni.inky_python",
   ]
 
+proc isSamsungEmdxDevice(device: string): bool =
+  device in ["samsung.em32dx", "samsung.em13dx"]
+
 proc evdevEnabledDevice(device: string): bool =
-  not isInkyButtonDevice(device) and not device.startsWith("waveshare.") and device != "http.upload" and device != "web_only"
+  not isInkyButtonDevice(device) and not device.startsWith("waveshare.") and device != "http.upload" and device != "web_only" and not isSamsungEmdxDevice(device)
 
 proc normalizedWaveshareVariant(device: string): string =
   const prefix = "waveshare."
@@ -272,6 +276,8 @@ proc shouldLoadDriver(spec: DriverSpec, frameOS: FrameOS): bool =
     return isInkyButtonDevice(device) or frameOS.frameConfig.gpioButtons.len > 0
   of "httpUpload":
     return device == "http.upload"
+  of "samsungEmdx":
+    return isSamsungEmdxDevice(device)
   of "inkyHyperPixel2r":
     return device == "pimoroni.hyperpixel2r"
   of "hyperPixel4":

@@ -71,9 +71,15 @@ INKY_BUTTON_DEVICES = {
     "pimoroni.inky_impression_13",
     "pimoroni.inky_impression_13_2025",
 }
+# Samsung's EMDX color e-paper, reached over the network (drivers/samsungEmdx).
+SAMSUNG_EMDX_DEVICES = {
+    "samsung.em32dx",
+    "samsung.em13dx",
+}
 VIRTUAL_OUTPUT_DEVICES = {
     "http.upload",
     "web_only",
+    *SAMSUNG_EMDX_DEVICES,
 }
 
 WAVESHARE_RPI_ZERO_PHOTOPAINTER_7IN3E_DEVICE = "waveshare.rpi_zero_photopainter_7in3e"
@@ -119,6 +125,9 @@ DEVICE_GPIO_BUTTON_DEFAULTS = {
 }
 
 NATIVE_DEVICE_DIMENSIONS = {
+    # Samsung EMDX color e-paper (Spectra 6), on the network.
+    "samsung.em32dx": (2560, 1440),
+    "samsung.em13dx": (1600, 1200),
     # ESP32 thin-client OLED (embedded/esp32 OLED_SSD1306_72x40); no Pi driver.
     "oled.ssd1306_72x40": (72, 40),
     # The Seeed SenseCAP Indicator's RGB LCD (embedded/esp32 LCD_ST7701S_480x480); no Pi driver.
@@ -348,6 +357,8 @@ def drivers_for_frame(frame: Frame) -> dict[str, Driver]:
         device_drivers = {"androidFrame": DRIVERS["androidFrame"]}
     elif device == "http.upload":
         device_drivers = {"httpUpload": DRIVERS["httpUpload"]}
+    elif device in SAMSUNG_EMDX_DEVICES:
+        device_drivers = {"samsungEmdx": DRIVERS["samsungEmdx"]}
     elif device.startswith("waveshare."):
         apply_device_config_defaults(frame)
         waveshare = replace(DRIVERS["waveshare"])

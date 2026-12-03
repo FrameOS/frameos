@@ -345,6 +345,11 @@ export interface FrameType {
     partialMaxRefreshesBeforeFull?: number
     uploadUrl?: string
     uploadHeaders?: { name: string; value: string }[]
+    /** A Samsung EMDX display on the network (frameos/src/drivers/samsungEmdx). */
+    emdxHost?: string
+    emdxPin?: string
+    emdxMac?: string
+    emdxServePort?: number
     psramMB?: number
     /** ESP32 power management, backend-managed frames.
      *

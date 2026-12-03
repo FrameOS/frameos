@@ -93,6 +93,11 @@ def serialize_device_config(cfg: Optional[dict]) -> dict:
         # CPU governor from it (cpu_governor.nim). Present-only: unset is auto.
         **({"cpuMode": cpu_mode} if (cpu_mode := device_config_cpu_mode(cfg)) else {}),
         **({"uploadUrl": str(cfg.get('uploadUrl'))} if cfg.get('uploadUrl') else {}),
+        # A Samsung EMDX display on the network (drivers/samsungEmdx).
+        **({"emdxHost": str(cfg.get('emdxHost')).strip()} if cfg.get('emdxHost') else {}),
+        **({"emdxPin": str(cfg.get('emdxPin')).strip()} if cfg.get('emdxPin') else {}),
+        **({"emdxMac": str(cfg.get('emdxMac')).strip()} if cfg.get('emdxMac') else {}),
+        **_optional_config_int(cfg, "emdxServePort"),
         **({"uploadHeaders": [
             {"name": str(h.get('name')).strip(), "value": str(h.get('value', ''))}
             for h in cfg.get('uploadHeaders', [])

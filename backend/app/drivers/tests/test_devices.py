@@ -36,6 +36,12 @@ def test_android_frame_is_its_own_panel_and_takes_no_evdev():
     assert list(drivers) == ["androidFrame"]
 
 
+def test_samsung_emdx_displays_use_the_network_driver_and_nothing_else():
+    for device, size in (("samsung.em32dx", (2560, 1440)), ("samsung.em13dx", (1600, 1200))):
+        assert drivers_for_frame(frame(device)) == {"samsungEmdx": DRIVERS["samsungEmdx"]}
+        assert device_dimensions(device) == size
+
+
 def test_framebuffer_frame_uses_evdev_for_local_input():
     drivers = drivers_for_frame(frame("framebuffer"))
 

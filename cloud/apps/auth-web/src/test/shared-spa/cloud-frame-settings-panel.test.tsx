@@ -273,8 +273,11 @@ describe("the Settings panel on a cloud-managed Linux frame", () => {
     expect(driver?.value).toBe("framebuffer");
     const options = Array.from(driver?.querySelectorAll("option") ?? []).map((option) => option.value);
     expect(options).toContain("pimoroni.hyperpixel4sq_touch");
-    // Its upload URL is not a setting the cloud can push.
+    // Its upload URL is not a setting the cloud can push, nor a Samsung
+    // EMDX display's address and PIN.
     expect(options).not.toContain("http.upload");
+    expect(options).not.toContain("samsung.em32dx");
+    expect(options).not.toContain("samsung.em13dx");
   });
 
   it("disables (never hides) the display driver below its floor, and says why", () => {

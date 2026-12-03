@@ -93,6 +93,21 @@ suite "config parsing (jsony)":
     check not config.schedule.events[0].disabled
     check config.schedule.events[1].disabled
 
+  test "deviceConfig reads a Samsung EMDX display's settings":
+    let cfg = parseFrameConfig($(%*{"deviceConfig": {
+      "emdxHost": "192.168.1.50",
+      "emdxPin": "123456",
+      "emdxMac": "00:11:22:33:44:55",
+      "emdxServePort": 8788,
+    }})).deviceConfig
+    check cfg.emdxHost == "192.168.1.50"
+    check cfg.emdxPin == "123456"
+    check cfg.emdxMac == "00:11:22:33:44:55"
+    check cfg.emdxServePort == 8788
+    let unset = parseFrameConfig($(%*{"deviceConfig": {}})).deviceConfig
+    check unset.emdxHost == ""
+    check unset.emdxServePort == 0
+
   test "deviceConfig maps upload keys, trims headers, keeps unknown pins default":
     let config = parseFrameConfig($(%*{"deviceConfig": {
       "vcom": -1.5,
