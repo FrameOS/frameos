@@ -48,6 +48,7 @@ runs:
         set -euo pipefail
         echo "ANDROID_NDK_ROOT=$HOME/android-ndk-r26d" >> "$GITHUB_ENV"
         if [ ! -f "$ANDROID_HOME/platforms/android-24/android.jar" ]; then
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-24" >/dev/null
+          # yes dies of SIGPIPE once sdkmanager stops reading: not a failure.
+          (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-24" >/dev/null
         fi
         ls "$ANDROID_HOME/build-tools"
