@@ -1855,3 +1855,117 @@ internal RAM** (`used_diram`: the store's work arrays of one change left
 `.bss` for a PSRAM block). The list's pieces +366 (`system/sceneSwitcher`),
 the store's kept block +86, the scene store's origins +52 (a constant), and
 `grouped` moving its entries instead of copying them -156 in `system.nim`.
+
+---
+
+# Back under 90 %? Bluetooth's +157 KB, and everything else (2026-12-02)
+
+*`esp32-s3`, 8 MB layout, `EPD_7in5_V2`, fresh `ci_build_image.sh` builds in
+`frameos-esp32-ci-local`. Main at 5d8249556 builds at **3,401,008 bytes,
+94.4 % of the 3520K slot**; the line the owner keeps is 90 %, 3,244,032
+bytes: **156,976 over**, almost exactly what Bluetooth added (147,664
+after #1210 and the day's other merges). The 16 and
+32 MB images (4032K slots) are at 82 % and not the problem. Four areas were
+looked at side by side (ESP-IDF and the vendor libraries, the C shell and
+the drivers, the Nim runtime, rodata compressed into PSRAM) plus the Nim
+checks one kind at a time.*
+
+## The cuts that change nothing, and the ones declined
+
+Built side by side against main, each measured alone, each green on CI:
+
+| PR | Cut | Saves | |
+|---|---|---:|---|
+| #1210 | The Nim runtime's and QuickJS's calls to ROM and IRAM (memcpy, the soft-float and 64-bit helpers, the heap) through three veneer islands in flash 640 KB apart (`tools/veneer_calls.py`): 3,422 calls in 134 objects, long ones 3,956 → 41. The -O2 modules, `quickjs_hot.c` and `fos_rows.c` keep their direct calls | −9,408 | merged |
+| #1215 | `link_order.txt` written again by `link_order.py optimize` from a build of main with #1210 in it (long calls 9,394 → 8,620) | −3,632 | merged |
+| #1216 | The events contract's C table in a generated `fos_events_gen.c` instead of a `static` copy in every file that includes the header; one JSON string escape for `fos_client.c` and `fos_scenes.c` (#1209's two source changes, done at the source) | −1,472 | open |
+| #1211 | A raise in the generated C: no repeated `name` store and nil `parent` store (734 / 703 sites), `new(T)` as `fosNewOf(&NTI)` (816), a literal message as one `fosRaiseLit` call (525); `tools/fold_nim_raises.py` | −13,856 | declined |
+| #1209 | Runs of five or more constant sends, delays and busy waits in the e-paper drivers turned into byte tables read by `fos_epd_seq` at the copy step (257 runs in 76 drivers, every bus trace the same); the events contract's table once instead of three `static` copies; one JSON escaper | −6,560 | declined |
+| #1207 | Two all-zero `DRAM_ATTR` arrays (FreeRTOS's `port_IntStack`, the IPC buffers) renamed into `.bss` in the archives before the link (`tools/zero_data_to_bss.py`) | −3,408 | declined |
+
+**Why three were declined** (the owner, 2026-12-02): a pass that rewrites
+Nim's generated C into something the Nim source does not show is "too
+magic" (#1211). The rewrite of IDF's objects before the link (#1207's
+`.bss` half) was declined with it. A driver that should send its commands as a table is changed at
+its source, not patched after it is copied ("too hacky", #1209). What the
+image's tooling may do is lay out and connect what the source says (the
+link order, the veneers), not rewrite it. Don't propose any of the three
+again in that form. #1209's events table and JSON escaper were ordinary
+source changes, and came back on their own as #1216.
+
+Main with #1210 builds at **3,391,696 bytes, 94.1 %**, and at
+3,388,064 (94.0 %) with the new link order: **144,032 over the line.**
+Nothing that keeps every behaviour is near that size. What closes the gap is a decision.
+
+## What closes the gap, and what each costs
+
+| Lever | Saves | Cost |
+|---|---:|---|
+| **Bluetooth off on the 8 MB image only** (`CONFIG_BT_ENABLED=n` in that layout's defaults; 16 and 32 MB keep it) | −157,088 (+ the Nim side's Bluetooth pieces, not counted) | No Bluetooth keyboards and mice on the 8 MB boards: SenseCAP Indicator D1, the TRMNL DIY kits, CrowPanel 5.79" and 4.2" e-paper, a generic S3. The reTerminals, the Sticky, the CrowPanel LCDs and the Waveshare boards are 16 or 32 MB. The image per flash layout already exists. |
+| ~~Rodata in PSRAM~~ (#1208, **declined**: "PSRAM is precious", the owner, 2026-12-02; don't propose spending PSRAM to save flash again): FrameOS's own read-only data (Nim's literals and tables, the C shell's, QuickJS's atoms and bytecode, the drivers' tables) deflated in the image, PSRAM mapped at its link address and filled by the ROM's `tinfl` early in boot | −155,936 (≈ −162,900 with zopfli) | 279,232 B of PSRAM held for good on 8 MB boards (what scenes, windows and the E1004 budget get); an S3 without PSRAM no longer boots the 8 MB image; ~50–70 ms of boot and wake (estimated); not yet run on a board |
+| `--overflowChecks:off` | −39,424 | Integer overflow wraps instead of raising (bounds checks still catch an index) |
+| Setup hotspot off (`ESP_WIFI_SOFTAP_SUPPORT=n`) | −40,400 | No Wi-Fi setup portal: USB or the frame page only |
+| Log level ERROR everywhere / IDF's components only | −34,576 / −8,016 | Every INFO and WARN line / IDF's own |
+| IPv6 off | −23,648 | IPv6 |
+| `--boundChecks:off` | −19,248 | An out-of-range index reads or writes memory |
+| `--objChecks:off --fieldChecks:off` | −15,888 | A wrong conversion or variant field is not caught |
+| memprot, lwIP asserts, GMAC, SAE-H2E off | −15,696 | memprot (−7.2 KB) is an exploit mitigation |
+| `--assertions:off` | −14,448 | `assert` (not `doAssert`) compiled out |
+| WPA3 SAE off | −14,208 | WPA3-only networks |
+| `--rangeChecks:off` | −11,952 | A value out of its range type is not caught |
+| The preludes' bytecode deflated | −9,899 | An inflate at each context start; up to 14.6 KB held |
+| `SPI_FLASH_ROM_IMPL` | −8,656 | The ROM's flash driver, without IDF's newer chip fixes |
+| TLS: P-521, non-AES GCM, CCM, deterministic ECDSA, RSA key exchange | −8,192 | Servers that offer only those |
+| `blends.nim` at -Os | −6,976 | Hue, saturation, color, luminosity, soft light, burn and dodge blending about half as fast; normal blending is in images/paints and stays -O2 |
+| `paths.nim`'s per-path setup at -Os (estimate) | ≈ −5,000 | Needs a bench of an animated SVG |
+| The LCD splash's tables deflated | ≈ −3,200 | 18 KB of RAM during the splash |
+| `-d:danger` (every Nim check and assertion) | −108,624 | All of the above at once (−162,464 in September, before the check pass and the folds) |
+
+Each Nim flag was a whole build with it added to `FRAMEOS_EXTRA_NIM_FLAGS`.
+`--mm:arc` cannot be measured that way (`build_nim.sh`'s own `--mm:orc`
+comes later); it was −13,600 in September.
+
+## The -O2 modules, per module
+
+All ten at -Os would be −52,475 of objects: `paths` +18,666, `images`
++14,364, `blends` +8,116, `paints` +3,855, `common` +2,869, `typed_ops`
++2,694, `resample` +957, `internal` +614, `pixel_ops` +228, `rgb565` +201.
+In `images`, `blendLineAny` (+5,074) and `blendSampleLineAny` (+3,634) are
+every image draw, OverwriteBlend included: hot. `blends` is the modes above.
+`typed_ops` is `frameos.ops`, which exists to be fast.
+
+## Looked at, not worth it
+
+- Nim string headers as compound literals (no address is ever taken):
+  +8,240; only where not passed to `appendString`/`eqStrings` +6,032; a
+  statement expression +11,152. GCC sees the length and expands the copies
+  inline. A header in rodata behind one literal-pool word is the cheapest
+  form Xtensa has.
+- Inlining knobs on the Nim C, hot modules left alone:
+  `max-inline-insns-single` 0 / 10 / 20 −2,656 / −2,448 / −1,568,
+  `-fno-ipa-cp -fno-ipa-sra -fno-partial-inlining` −1,424,
+  `-mauto-litpools` +24,496. Cold Nim is not over-inlined.
+- libmain: LTO +12,800; `-fno-ipa-cp` +480, `-fno-thread-jumps` +528;
+  `-fno-inline-small-functions` −304 and `-finline-limit=4` −240, slower.
+- `link_order.py optimize` a second time on its own output: +256.
+- Zero-filled data left: ~800 B, inside the Wi-Fi and Bluetooth blobs.
+- gdbstub, coredump and app_trace are not linked; the IDF Kconfig holds
+  nothing big that is not a feature.
+- In PSRAM: the built-in font (deflates to 0.89) and libunicode's tables
+  (0.78) are not worth their RAM; code deflates to 0.67–0.72 and would need
+  to be mapped executable.
+- The drivers' sequence pass in other shapes: five arguments a call, runs of
+  three or four, an ops pointer per table: 0.4–1.6 KB less than the kept one.
+
+## Counted, not built
+
+- Veneers for ESP-IDF's own code: ~4,800 long calls to ROM and IRAM, ≈ −10 KB,
+  once every object `sections.ld` places in IRAM is excluded.
+- (Declined with #1208, for the same reason.) Rodata in PSRAM including IDF libraries that first run after `app_main`:
+  −197,360 for 348,800 B of PSRAM; the Bluetooth stack inflated only when it
+  is turned on: ≈ −42,500 for ≈ 122 KB while on. Both can fail at boot if a
+  startup hook reads the data early.
+- Generic instances: `=destroy` 131 / 24.7 KB, `get` 53 / 13.4 KB, `=copy`
+  8.9 KB, `=sink` 8.4 KB, `[]=` 7.9 KB, `[]` 7.1 KB, `delete` 6.0 KB,
+  `setLen` 5.3 KB; a shared raiser for `delete`'s IndexDefect message 1–2 KB.
+- The settings as one field table: −1.5 to −2 KB, a rewrite of six places.
