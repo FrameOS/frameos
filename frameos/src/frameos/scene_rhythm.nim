@@ -547,11 +547,13 @@ proc rhythmReleaseScene*(scene: FrameScene) =
     unregisterCanvas(scene.rhythm.embedImage)
     scene.rhythm.embedImage = nil
 
-proc rhythmForgetCanvases*() =
+proc rhythmForgetCanvases*(wholeFrames = true) =
   ## Something other than a scene drew over the canvas (an error screen, the
-  ## status screen).
+  ## status screen). `wholeFrames` false: a built-in scene's UI, drawn whole
+  ## from an SVG of its own, which keeps the buffers' records of its frames
+  ## (forgetPanelRegions).
   forgetCanvasMarks()
-  forgetPanelRegions()
+  forgetPanelRegions(wholeFrames)
 
 proc rhythmResetAfterAbort*() =
   ## The ESP32's out-of-memory abort skips every `finally`: the next render

@@ -376,6 +376,52 @@ against 29.5 (295, 29 ms; the line rounds to whole ms), twice each, before
 that gate. The 27 ms of 2026.11.14 against 30 seen earlier the same day was
 main's own change since the release: main itself measured 28.
 
+## A box that scrolled moves (2026-12-03)
+
+A scroll step repainted the whole box. Now pixie's `scrollDamage` is asked
+first: when a box's content moved by whole panel pixels in a way a move
+reproduces exactly (one flat color behind it, every moved element drawn
+from what pixie keeps: a glyph from the glyph cache, a shape from kept
+coverage, a square box on whole pixels), `svg_frames.nim` moves the box's
+rows and draws only the strip that scrolled in and what else changed;
+when the move is not worth it, the same look gave the damage (the box and
+what changed outside it) and damageRects is not asked; a step of half a
+box that is half the panel or more is drawn whole, nothing compared
+(`docs/jsx-ui.md` "A box that scrolled moves"). In `test_svg_frames.nim`'s
+200x216 list a scrolled picture draws 3,000 to 8,800 pixels where it drew
+43,600.
+
+On the ESP-Mosaico (480x480 AMOLED, two buffers), the scene switcher, three
+runs each of three flicks and a 2.4 s drag, the median picture:
+
+| | before | after |
+|---|---|---|
+| slow drag | 102.7 ms (raster 62.3) | 82.8 ms (raster 19.0, look 25.8, move 4.0) |
+| flick 1 | 138.5 ms | 151.9 ms |
+| flick 2 | 87.9 ms | 84.0 ms |
+| flick 3 | 114.3 ms | 112.3 ms |
+
+`render:burst` went from 5.7-6.7 to 6.3-7.3 fps on the first flick,
+9.7-11.0 to 11.0-11.3 on the second and 7.1-7.6 to 8.1 on the third. A
+flick's steps are 150-400 px of a 427 px box, mostly a leap or too little
+left to move; a drag's 20 px steps are where it pays. Both builds have the
+same one-picture stalls of 300-600 ms in the text measure (the font read
+from flash while a write has the cache off), in some runs and not others.
+
+The switcher had never used the damage repaint on such a board: `drawUi`
+forgot every buffer's record at each render (`rhythmForgetCanvases`), so
+the other buffer never had one and each picture was drawn whole, with no
+look at all. It now forgets only the rectangles' records
+(`forgetPanelRegions(wholeFrames = false)`), which also makes a press in
+the switcher or the scene settings repaint only what it changed there.
+
+The look is per element, and on the S31 it is memory-bound: ~43 us on a
+laptop for a 480x480 grid of ~730 elements, ~20-26 ms for the switcher's
+~460 on the board. Comparing each element's properties field by field,
+where a copy with the other's place was compared before, took 40% off it.
+
+What it costs: +10,256 bytes of the S31 image (3,873,600 to 3,883,856).
+
 ## Still open
 
 - **A render that is already running is not stopped for a tap** (2026-11-24).
@@ -434,15 +480,19 @@ main's own change since the release: main itself measured 28.
   not the default until a soak under Wi-Fi traffic says it holds.
 - **Refs with setters and a native `frameos.animate`** (a drag or an
   animation without `get()`): new API, needs a design.
-- **Scroll as a row move**: a scroll step repaints the whole box. The
-  scene switcher on the ESP-Mosaico (480x480 AMOLED, 2026-12-03, its glide
-  on whole pixels so every shape and letter comes from the caches): ~90 ms
-  a picture, of which raster ~53 (the 480x480 drawn again from kept
-  coverage), layout 8, parse 8; 150-180 ms where the next tiles come into
-  the built range (text 15, emit 13, parse 28 more). Copying the rows that
-  are still on the panel and drawing only the strip that scrolls in would
-  take most of the raster; the tiles built further ahead, or between
-  pictures, the rest. A glide runs ~6-8 pictures a second there now.
+- **A cheaper look at a scroll**: `scrollDamage` matches every element of
+  the box that scrolled (~20-26 ms of the switcher's ~460 on an
+  ESP-Mosaico, half of what the move saves on a drag). Elements parsed from
+  the same nodes as last time (the layout's kept subtrees, a nested `<svg>`
+  whose children came back) need no match, only the move's own tests on
+  `next`; a scene that builds its rows afresh each render (the switcher's
+  tiles) could keep them instead.
+- **A scroll moved from the newer buffer**: a box that scrolled moves the
+  pixels of the buffer being drawn, which on a two-buffer LCD holds the
+  picture of two renders back, so the strip drawn is two steps tall. Moving
+  them over from the buffer on the glass (one render back) would halve it.
+  A box with rounded corners is drawn whole: moving all but the rows its
+  corners cut, and drawing those, would take it too.
 - **The LCD refill off the CPU** (GDMA from the bounce callback,
   `docs/realtime-todo.md` item 1): IDF internals, high risk.
 - The 460 KB image push after a render on a backend-managed frame

@@ -1,4 +1,4 @@
-import pixie, pixie/fileformats/svg, strformat, strutils
+import pixie, pixie/fileformats/svg, std/[algorithm, sequtils], strformat, strutils
 
 # `damage` and `renderInto` with an origin: an animation that repaints only
 # the box that changed must leave its target as a whole render would, down to
@@ -349,3 +349,63 @@ block:
   let ticked = damageRects(before, parseSvg(page(0, ticked = 5), W, H), W, H, 6)
   doAssert ticked.rects.len == 1 and ticked.rects[0].h <= 10 and ticked.rects[0].w < 80, "one row that differs is its own box: " & $ticked.rects
 
+
+  # scrollDamage: the same scroll as a move of the viewport's pixels by 37
+  # rows and a repaint of what scrolled in, byte for byte the page scrolled,
+  # on RGBX and on a dithered RGB565 canvas alike (solid fills store plainly).
+  proc moved(target: Image, s: ScrollDamage) =
+    # The viewport's rows, each from s.dy rows away (dx is 0 here).
+    let rows = toSeq(s.y + max(s.dy, 0) ..< s.y + s.h + min(s.dy, 0))
+    for y in (if s.dy > 0: rows.reversed else: rows):
+      for x in s.x ..< s.x + s.w:
+        target[x, y] = target[x, y - s.dy]
+  for format in [pfRgbx, pfRgb565]:
+    for (a, b) in [(0, 37), (37, 30), (30, 95), (95, 96)]:
+      let
+        s = scrollDamage(parseSvg(page(a), W, H), parseSvg(page(b), W, H), W, H, 6)
+        target = fresh(page(a), format)
+      doAssert s.found and s.dx == 0 and s.dy == a - b and (s.x, s.y, s.w, s.h) == (0, 20, W, H - 20), $s
+      target.moved(s)
+      for r in s.rects:
+        parseSvg(page(b), W, H).renderInto(target.view(r.x, r.y, r.w, r.h), r.x, r.y)
+      let want = fresh(page(b), format)
+      for y in 0 ..< H:
+        for x in 0 ..< W:
+          doAssert target[x, y] == want[x, y], &"{format} {a} to {b}: ({x}, {y}) is {target[x, y]}, a whole render {want[x, y]}"
+      # What was drawn: the rows that scrolled in, and the header's edge
+      # (paintBounds keeps a pixel of margin) where it was and moved to.
+      var drawn = 0
+      for r in s.rects: drawn += r.w * r.h
+      doAssert drawn <= (2 * abs(a - b) + 4) * W, &"{a} to {b}: {s.rects}"
+  # Without the move, `still` is the damage: the viewport whole, a whole
+  # render's pixels after it is repainted, with no damageRects.
+  block:
+    let
+      s = scrollDamage(parseSvg(page(0), W, H), parseSvg(page(37), W, H), W, H, 6)
+      target = fresh(page(0), pfRgbx)
+    doAssert s.still == @[(x: 0, y: 20, w: W, h: H - 20)], $s.still
+    for r in s.still:
+      parseSvg(page(37), W, H).renderInto(target.view(r.x, r.y, r.w, r.h), r.x, r.y)
+    let want = fresh(page(37), pfRgbx)
+    for y in 0 ..< H:
+      for x in 0 ..< W:
+        doAssert target[x, y] == want[x, y], &"still: ({x}, {y}) is {target[x, y]}, a whole render {want[x, y]}"
+  # A jump past the viewport's height leaves nothing to move, and a step of
+  # `most` of it or more is a leap: nothing looked at.
+  doAssert not scrollDamage(parseSvg(page(0), W, H), parseSvg(page(H), W, H), W, H).found
+  let leap = scrollDamage(parseSvg(page(0), W, H), parseSvg(page(50), W, H), W, H, 6, most = 0.5)
+  doAssert leap.leap and not leap.found and leap.still.len == 0 and leap.dy == -50 and
+    (leap.x, leap.y, leap.w, leap.h) == (0, 20, W, H - 20), $leap
+  doAssert not scrollDamage(parseSvg(page(0), W, H), parseSvg(page(49), W, H), W, H, 6, most = 0.5).leap
+  # A row that changed as well: its box beside the strip.
+  let ticked2 = scrollDamage(parseSvg(page(0), W, H), parseSvg(page(10, ticked = 20), W, H), W, H, 6)
+  doAssert ticked2.found and ticked2.rects.len == 2, $ticked2.rects
+  # Not a move: half a pixel, and a gradient behind the rows (it stays where
+  # it is while the rows go).
+  doAssert not scrollDamage(parseSvg(page(0), W, H), parseSvg(page(0).replace("viewBox=\"0 0 ", "viewBox=\"0 0.5 "), W, H), W, H).found
+  let
+    gradient = """<defs><linearGradient id="g" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="120"><stop offset="0" stop-color="#000"/><stop offset="1" stop-color="#fff"/></linearGradient></defs>""" &
+      &"""<rect x="0" y="0" width="{W}" height="{H}" fill="url(#g)"/>"""
+    over = (proc (scroll: int): string = page(scroll).replace(&"""<rect x="0" y="0" width="{W}" height="{H}" fill="#ffffff"/>""", gradient))
+  doAssert not scrollDamage(parseSvg(over(0), W, H), parseSvg(over(9), W, H), W, H).found
+  echo "svg scroll damage ok"
