@@ -2,6 +2,8 @@
 # Builds the Google Play App Bundle without Gradle: aapt2 links the module in
 # proto format, bundletool wraps it, jarsigner signs it with the upload key.
 # The APK build stays the one to run on a frame; this is what Play takes.
+# Before signing it builds the APKs Play would make of the bundle and checks
+# them. The release runs it (docker-publish-multi.yml build-android-bundle).
 #
 #   ./build-bundle.sh [arm64-v8a|armeabi-v7a ...]   (default: both)
 #
@@ -95,13 +97,61 @@ with zipfile.ZipFile(sys.argv[2], "w", zipfile.ZIP_DEFLATED) as out:
             out.write(path, os.path.relpath(path, base))
 PY
 ./check-page-size.sh "$B/base.zip"
-java -jar "$BUNDLETOOL" build-bundle --modules="$B/base.zip" --output="$B/app.aab"
+# bundle-config.json: Play's APKs keep the libraries compressed and extracted
+# at install, as the manifest asks, instead of bundletool's default (stored,
+# and android:extractNativeLibs="false" on Android 6 and later).
+java -jar "$BUNDLETOOL" build-bundle --modules="$B/base.zip" --config=bundle-config.json \
+  --output="$B/app.aab"
+
+# What Play makes of it: the APKs bundletool generates from the bundle, as
+# Play's servers do (unsigned here). The runtime is executed from
+# nativeLibraryDir, so none may say extractNativeLibs="false": a Play install
+# would start and never run FrameOS. And each ABI's runtime is in one of them.
+java -jar "$BUNDLETOOL" build-apks --bundle="$B/app.aab" --output="$B/check.apks" 2>&1 \
+  | { grep -v '^WARNING' || true; }
+python3 -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' \
+  "$B/check.apks" "$B/check"
+for apk in "$B"/check/splits/*.apk; do
+  manifest=$("$BT/aapt2" dump xmltree --file AndroidManifest.xml "$apk")
+  if grep -qE 'extractNativeLibs\([^)]*\)=false' <<<"$manifest"; then
+    echo "$(basename "$apk") says extractNativeLibs=false: FrameOS would not run from Play" >&2
+    exit 1
+  fi
+  # Each base APK carries the application element, and the manifest's
+  # explicit true must reach it (a check that only looks for false would
+  # pass on a dump it cannot read).
+  case "$(basename "$apk")" in
+    base-master*.apk)
+      grep -qE 'extractNativeLibs\([^)]*\)=true' <<<"$manifest" || {
+        echo "$(basename "$apk") does not say extractNativeLibs=true" >&2
+        exit 1
+      } ;;
+  esac
+done
+python3 - "$B/check/splits" "${ABIS[@]}" <<'PY'
+import glob, os, sys, zipfile
+splits, abis = sys.argv[1], sys.argv[2:]
+names = set()
+for apk in glob.glob(os.path.join(splits, "*.apk")):
+    names.update(zipfile.ZipFile(apk).namelist())
+missing = [abi for abi in abis if f"lib/{abi}/libframeosrt.so" not in names]
+if missing:
+    sys.exit("no runtime in Play's APKs for " + ", ".join(missing))
+print("Play's APKs:", ", ".join(sorted(os.path.basename(p) for p in glob.glob(os.path.join(splits, "*.apk")))))
+PY
+rm -rf "$B/check" "$B/check.apks"
 
 [ -f "$KEYSTORE" ] || { echo "no keystore at $KEYSTORE" >&2; exit 1; }
-jarsigner -keystore "$KEYSTORE" -storepass "$KEYPASS" -keypass "$KEYPASS" \
+# The password through the environment, not the command line.
+FOS_BUNDLE_KEYPASS="$KEYPASS" jarsigner -keystore "$KEYSTORE" \
+  -storepass:env FOS_BUNDLE_KEYPASS -keypass:env FOS_BUNDLE_KEYPASS \
   "$B/app.aab" "$ALIAS" >/dev/null
 
 # validate fails the script itself; its summary is printed without the warnings.
 java -jar "$BUNDLETOOL" validate --bundle="$B/app.aab" 2>&1 | { grep -v '^WARNING' || true; } | tail -3
 ls -lh "$B/app.aab"
 echo "versionName $VERSION_NAME, versionCode $VERSION_CODE"
+# Play Console shows the upload key's certificate in this form (App
+# integrity): the two must match, or Play refuses the upload.
+echo "signed by the certificate with SHA-256 $(keytool -printcert -jarfile "$B/app.aab" \
+  | sed -n 's/^[[:space:]]*SHA256: //p' | head -1)"

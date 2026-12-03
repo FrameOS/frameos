@@ -35,8 +35,12 @@ No WebView, no libraries, one Activity.
 - `build-bundle.sh` — the Play App Bundle: the same module linked with
   `aapt2 --proto-format`, wrapped by `bundletool` and signed with the upload
   key. Both ABIs in one bundle, each with its own OpenSSL (`assets/` is shared
-  across ABIs, `lib/<abi>/` is not). `BUNDLETOOL_JAR` names the jar. Pull
-  requests build and validate it for armeabi-v7a.
+  across ABIs, `lib/<abi>/` is not), and the APKs Play would make of it
+  checked first (`bundle-config.json` keeps the libraries extracted at
+  install, which the runtime needs). `BUNDLETOOL_JAR` names the jar. Pull
+  requests build and check it for armeabi-v7a; every release builds it for
+  both ABIs, signed with the upload key, as the run's `play-bundle-<version>`
+  artifact (`../docs/android-frame.md` "Google Play").
 - `check-page-size.sh <apk or module zip>` — every library under `lib/` is
   aligned for 16 KB pages; `build.sh` and `build-bundle.sh` run it on what they
   made.
