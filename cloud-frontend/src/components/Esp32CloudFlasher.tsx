@@ -175,7 +175,7 @@ const boardChoices = [
     platform: genericPlatform,
   },
   {
-    label: 'XTEINK X4 Pro (ESP32-S3; SSD1677 panel batches)',
+    label: 'XTEINK X4 Pro (4.26" ESP32-S3)',
     value: 'hw:xteink_x4_pro',
     platform: genericPlatform,
   },

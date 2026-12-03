@@ -145,6 +145,11 @@ NATIVE_DEVICE_DIMENSIONS = {
     # The Elecrow CrowPanel 4.2"'s glass in black and white (embedded/esp32
     # EPD_4in2_BW); on a Pi the Waveshare 4.2" driver, four greys.
     "waveshare.EPD_4in2_BW": (400, 300),
+    # The XTEINK X4 Pro's glass by batch (embedded/esp32 EPD_4in26_X4PRO and
+    # the UltraChip ones); no Pi driver.
+    "waveshare.EPD_4in26_X4PRO": (800, 480),
+    "waveshare.EPD_4in26_UC8179": (800, 480),
+    "waveshare.EPD_4in26_UC8279": (800, 480),
     "pimoroni.inky_impression_7_3": (800, 480),
     "pimoroni.inky_impression_7_color": (800, 480),
     "pimoroni.inky_impression_5_7": (600, 448),

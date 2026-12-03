@@ -387,8 +387,19 @@ static int elecrow_round(const char *hardware_preset)
     return -1;
 }
 
+static bool is_x4_pro(const char *hardware_preset)
+{
+    return hardware_preset && strcmp(hardware_preset, "xteink_x4_pro") == 0;
+}
+
+/* The XTEINK X4 Pro's touch supply: GPIO1 high (the OEM's first write at
+ * board init) and GPIO2 low, without which its GT911 never answers
+ * (FreeInk's docs/xteink-x4pro-support.md, "Power rails"). */
+static const fos_board_rail_t k_x4_pro_rails[] = {{1, 1}, {2, 0}, {-1, 0}};
+
 const fos_board_rail_t *fos_board_rails(const char *hardware_preset)
 {
+    if (is_x4_pro(hardware_preset)) return k_x4_pro_rails;
     int i = elecrow_round(hardware_preset);
     return i < 0 ? NULL : k_elecrow_rounds[i].rails;
 }
@@ -428,6 +439,39 @@ int fos_board_toggle_key(const char *hardware_preset)
 {
     int i = elecrow_round(hardware_preset);
     return i < 0 ? -1 : k_elecrow_rounds[i].toggle;
+}
+
+const char *fos_board_touch_key(const char *hardware_preset)
+{
+    return is_x4_pro(hardware_preset) ? "HOME" : NULL;
+}
+
+/* The profile the X4 Pro's stock firmware writes to its CW2017 (its app's
+ * table, FreeInk's BatteryMonitor.cpp). */
+static const uint8_t k_x4_pro_cw2017_profile[80] = {
+    0x50, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xaa, 0xbf, 0xb5, 0xb4, 0xa4, 0x9c, 0xeb, 0xe2,
+    0xdf, 0xe5, 0xca, 0xa0, 0x8a, 0x62, 0x53, 0x48, 0x40, 0x3a, 0x32, 0xb1, 0xae, 0xda, 0xb5, 0xff,
+    0xff, 0xff, 0xe8, 0xdb, 0xd9, 0xd6, 0xd4, 0xd2, 0xd0, 0xcb, 0xc3, 0xbc, 0x9e, 0x87, 0x7b, 0x71,
+    0x72, 0x7c, 0x8c, 0xa3, 0xb7, 0xc8, 0xa5, 0x4f, 0x00, 0x00, 0xab, 0x02, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x64, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x23,
+};
+
+const uint8_t *fos_board_cw2017_profile(const char *hardware_preset)
+{
+    return is_x4_pro(hardware_preset) ? k_x4_pro_cw2017_profile : NULL;
+}
+
+int fos_board_charge_status_pin(const char *hardware_preset)
+{
+    return is_x4_pro(hardware_preset) ? 21 : -1;
+}
+
+bool fos_board_frontlight(const char *hardware_preset, int *cool, int *warm)
+{
+    if (!is_x4_pro(hardware_preset)) return false;
+    *cool = 8;
+    *warm = 9;
+    return true;
 }
 
 size_t fos_board_expander_keys(const char *hardware_preset, fos_board_key_t *out, size_t max)
@@ -485,9 +529,9 @@ static const struct {
      * (0x51, a PCF8563) and the GT911 touch panel (0x5d). */
     {"elecrow_crowpanel_advance_7", "sda=15,scl=16"},
     /* The XTEINK X4 Pro's one bus, SDA39/SCL38 (FreeInk's bring-up): the
-     * BM8563 clock (0x51, a PCF8563), the CW2017 fuel gauge (0x63, not read)
-     * and the GT911 touch panel (0x5d), unpowered until GPIO2 is held low,
-     * which nothing does yet. */
+     * BM8563 clock (0x51, a PCF8563), the CW2017 fuel gauge (0x63,
+     * fos_gauge.c) and the GT911 touch panel (0x5d), powered by the board's
+     * rails (GPIO1 high, GPIO2 low: fos_board_rails). */
     {"xteink_x4_pro", "sda=39,scl=38"},
 };
 
@@ -557,6 +601,11 @@ static const struct {
     /* The CrowPanel 4.2"'s: the same bus, its supply switched by GPIO42
      * (IO42_TF_3.3_CTL, high on: Elecrow's schematic and TF demo). */
     {"elecrow_crowpanel_epd_4in2", "cs=10,sck=39,miso=13,mosi=40,pwr=42"},
+    /* The XTEINK X4 Pro's TF slot has no chip select: a 1-bit SDMMC bus,
+     * CLK GPIO41, CMD GPIO42, D0 GPIO40 (cs=-1, fos_assets_sd.c), its supply
+     * switched on by GPIO5 LOW (fos_board_sd_power_active_low; FreeInk's
+     * SdCardManager.cpp). */
+    {"xteink_x4_pro", "cs=-1,sck=41,miso=40,mosi=42,pwr=5"},
 };
 
 const char *fos_board_sd_pins(const char *hardware_preset)
@@ -566,6 +615,11 @@ const char *fos_board_sd_pins(const char *hardware_preset)
         if (strcmp(hardware_preset, k_sd_pins[i].preset) == 0) return k_sd_pins[i].pins;
     }
     return "";
+}
+
+bool fos_board_sd_power_active_low(const char *hardware_preset)
+{
+    return is_x4_pro(hardware_preset);
 }
 
 /* Touch panels. The reTerminal Sticky's Goodix GT911 (0x5d or 0x14, chosen
@@ -617,6 +671,11 @@ static const struct {
     /* The CrowPanel Advance 2.8"'s FocalTech FT6336U (0x38) on the board's
      * bus, INT GPIO47, reset GPIO48 (V1.2 schematic, Elecrow's lesson 3). */
     {"elecrow_crowpanel_advance_2in8", "sda=15,scl=16,int=47,rst=48,en=-1"},
+    /* The XTEINK X4 Pro's GT911 (0x5d) on the board's bus with the clock
+     * and the gauge (SDA39/SCL38, which fos_i2c.c lends it), INT GPIO10,
+     * reset GPIO4; its supply is the board's rails (GPIO2 low: FreeInk's
+     * BoardConfig.h, confirmed on hardware there). */
+    {"xteink_x4_pro", "sda=39,scl=38,int=10,rst=4,en=-1"},
 };
 
 /* A glass mounted against its panel. The Indicator's sits upside down: a tap
@@ -638,6 +697,10 @@ static const struct {
      * 240x320, under a panel turned to landscape: x runs down it, and the
      * panel's x is its y mirrored (Elecrow's lesson 3: swap_xy, mirror_y). */
     {"elecrow_crowpanel_advance_2in8", FOS_BOARD_TOUCH_ACROSS | FOS_BOARD_TOUCH_MIRROR_X},
+    /* The XTEINK X4 Pro's GT911 reports portrait (480x800) under the
+     * landscape panel: swapped, then the panel's y mirrored (FreeInk's
+     * swapXY + flipY, confirmed there by a corner-tap test). */
+    {"xteink_x4_pro", FOS_BOARD_TOUCH_MIRROR_Y},
 };
 
 int fos_board_touch_mirror(const char *hardware_preset)

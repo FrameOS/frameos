@@ -1488,10 +1488,12 @@ def test_embedded_hardware_preset_for_inky_frames():
 
 def test_embedded_hardware_preset_for_xteink_x4_pro():
     """The X4 Pro is an S3 with 8 MB of PSRAM: the X4's glass on other pins,
-    rendered on the frame, not by a plane (FreeInk's bring-up notes)."""
+    rendered on the frame, not by a plane (FreeInk's bring-up notes), held
+    portrait as the reTerminal Sticky is."""
     frame = Frame(id=9, embedded={"hardwarePreset": "xteink_x4_pro"})
     ensure_embedded_frame_defaults(frame)
-    assert embedded_panel_for_frame(frame) == "EPD_4in26"
+    # The panel that asks the glass which controller its batch has.
+    assert embedded_panel_for_frame(frame) == "EPD_4in26_X4PRO"
     assert embedded_platform_for_frame(frame) == "esp32-s3"
     assert embedded_flash_size_for_frame(frame) == "16MB"
     assert embedded_module_psram_bytes(frame) == 8 * 1024 * 1024
@@ -1501,16 +1503,54 @@ def test_embedded_hardware_preset_for_xteink_x4_pro():
         "rst": 14, "dc": 18, "cs": 13, "cs2": -1,
         "busy": 6, "sck": 12, "mosi": 11, "pwr": -1,
     }
+    # The arrows by where they point on the panel, which the rotation turns
+    # into Next and Prev; LEFT and RIGHT held together lock the screen.
     assert frame.gpio_buttons == [
         {"pin": 3, "label": "POWER", "role": "primary"},
-        {"pin": 0, "label": "LEFT", "role": "prev"},
-        {"pin": 7, "label": "RIGHT", "role": "next"},
+        {"pin": 0, "label": "LEFT", "role": "down"},
+        {"pin": 7, "label": "RIGHT", "role": "up"},
     ]
     preset = embedded_firmware_module.EMBEDDED_HARDWARE_PRESETS["xteink_x4_pro"]
+    assert preset["rotate"] == 270
     assert preset["i2cBuses"] == "sda=39,scl=38"
-    # The CW2017 gauge and the SDMMC slot are not read yet.
+    assert preset["touchPins"] == "sda=39,scl=38,int=10,rst=4,en=-1"
+    rules = {
+        (rule["match"].get("label"), rule["match"].get("action")): rule["emit"]
+        for rule in preset["eventMap"]
+        if rule["event"] == "button"
+    }
+    assert rules[("LEFT+RIGHT", "longPress")] == "screenLock"
+    assert rules[("HOME", "press")] == "sceneSwitcher"
+    assert {rule["match"]["edge"] for rule in preset["eventMap"] if rule["event"] == "edgeSwipe"} == {
+        "left", "right", "top", "bottom",
+    }
+    # The batches' panels are a frame's to name, and keep the preset.
+    frame.device = "waveshare.EPD_4in26_UC8279"
+    ensure_embedded_frame_defaults(frame)
+    assert embedded_panel_for_frame(frame) == "EPD_4in26_UC8279"
+    assert frame.embedded["hardwarePreset"] == "xteink_x4_pro"
+    # The TF slot is a 1-bit SD bus: no chip select, and still enabled.
+    sd = embedded_sd_card_assets_for_frame(frame)
+    assert sd["enabled"] is True
+    assert sd["pins"] == {"cs": -1, "sck": 41, "miso": 40, "mosi": 42, "pwr": 5, "det": -1}
+    settings = _provisioned(embedded_provisioning_plan(frame))
+    assert settings["assets_sd_pins"] == "cs=-1,sck=41,miso=40,mosi=42,pwr=5"
+    assert settings["assets_sd"] == "1"
+    # The CW2017 gauge is read off I2C: no divider pin.
     assert "batteryPin" not in frame.device_config
-    assert "sdCardAssets" not in preset
+
+
+def test_sd_card_without_chip_select_needs_an_s3():
+    """A socket with no chip select is read on an SDMMC host, which a C3 does
+    not have: there it stays off."""
+    frame = Frame(id=9, embedded={"platform": "esp32-c3"}, device_config={
+        "sdCardAssets": {"enabled": True, "pins": {"cs": -1, "sck": 4, "miso": 5, "mosi": 6}},
+    })
+    assert embedded_sd_card_assets_for_frame(frame)["enabled"] is False
+    frame = Frame(id=9, embedded={"platform": "esp32-s3"}, device_config={
+        "sdCardAssets": {"enabled": True, "pins": {"cs": -1, "sck": 4, "miso": 5, "mosi": 6}},
+    })
+    assert embedded_sd_card_assets_for_frame(frame)["enabled"] is True
 
 
 def test_embedded_hardware_preset_for_trmnl_diy_kits():

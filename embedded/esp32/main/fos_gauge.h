@@ -50,6 +50,17 @@
 #define FOS_AXP2101_REG_BATTERY_PCT 0xA4   /* the gauge's state of charge, percent */
 #define FOS_AXP2101_CHIP_ID 0x4A
 
+/* CellWise CW2017 registers (FreeInk's BatteryMonitor.cpp, read back from
+ * the XTEINK X4 Pro's stock firmware). */
+#define FOS_CW2017_REG_VERSION 0x00   /* 0xA0 while it starts; 0x0D / 0x0F running */
+#define FOS_CW2017_REG_VCELL_H 0x02   /* a 14-bit cell voltage, big-endian over 0x02/0x03 */
+#define FOS_CW2017_REG_SOC 0x04       /* percent */
+#define FOS_CW2017_REG_MODE 0x08      /* 0x00 running; 0xF0, 0x30, 0x00 restarts it */
+#define FOS_CW2017_REG_SOC_ALERT 0x0B /* bit 7: a battery profile is loaded */
+#define FOS_CW2017_REG_BATINFO 0x10   /* the 80-byte profile, 0x10..0x5F */
+#define FOS_CW2017_BATINFO_LEN 80
+#define FOS_CW2017_UPDATE_FLAG 0x80
+
 #define FOS_AXP2101_STATUS1_VBUS_GOOD (1u << 5)
 #define FOS_AXP2101_STATUS1_BATTERY (1u << 3)
 #define FOS_AXP2101_GAUGE_ENABLE (1u << 3)
@@ -76,6 +87,14 @@ void fos_gauge_decode(uint16_t voltage_mv, uint16_t soc, int16_t current_ma, uin
  * input behind it (VBUS not good): what the callers take as "on battery". */
 void fos_gauge_decode_axp2101(uint8_t status1, uint8_t status2, uint8_t vbat_h, uint8_t vbat_l,
                               uint8_t soc, fos_gauge_status_t *out);
+/* The CW2017's to the same status; pure. It cannot tell whether an input
+ * powers the board: `charging` is the charger's status pin (the X4 Pro's
+ * GPIO21, high while it charges), and a cell that is not charging reads as
+ * on battery, a full one on USB included. */
+void fos_gauge_decode_cw2017(uint8_t vcell_h, uint8_t vcell_l, uint8_t soc, bool charging,
+                             fos_gauge_status_t *out);
+/* The version register says its calculation runs (not 0xA0, starting). */
+bool fos_gauge_cw2017_running(uint8_t version);
 
 #ifdef ESP_PLATFORM
 #include "esp_err.h"

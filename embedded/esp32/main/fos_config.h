@@ -82,6 +82,11 @@ typedef struct {
 #define FOS_BUTTON_EXPANDER_BASE 64
 #define FOS_BUTTON_EXPANDER_PIN(n) (FOS_BUTTON_EXPANDER_BASE + (n))
 #define FOS_BUTTON_IS_EXPANDER(pin) ((pin) >= FOS_BUTTON_EXPANDER_BASE && (pin) < FOS_BUTTON_EXPANDER_BASE + 8)
+/* A key the touch controller reports, not a GPIO: the XTEINK X4 Pro's
+ * capacitive Home pad below the glass, the GT911's key bit
+ * (fos_board_touch_key, fos_touch_key_down). Read by the button task's poll
+ * like an expander key, and it wakes nothing on its own. */
+#define FOS_BUTTON_TOUCH_KEY (FOS_BUTTON_EXPANDER_BASE + 8)
 
 /* The capacitive touch panel (fos_touch.c; docs/events.md "Input"): a GT911
  * on its I2C bus, its interrupt line, its reset and the load switch that
@@ -313,6 +318,11 @@ typedef struct {
     uint8_t brightness;
     uint8_t dim_brightness;
     uint32_t dim_after_sec;
+    /* A frontlit e-paper's lamp (fos_frontlight.c): its level in percent
+     * (0 = off, the default) and its warmth (0 cool .. 100 warm, default
+     * 50). The frame's own (its frame page, the console): no plane sets it. */
+    uint8_t frontlight;
+    uint8_t frontlight_warmth;
     size_t gpio_button_count;
     fos_gpio_button_t gpio_buttons[FOS_GPIO_BUTTONS_MAX];
     fos_pins_t pins;

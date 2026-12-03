@@ -1,7 +1,7 @@
 /*
  * Host tests for the pure halves of the I2C chip drivers: the charger's
  * register decode (fos_charger.c), the clock's BCD conversions (fos_rtc.c),
- * the fuel gauges' decodes (fos_gauge.c: BQ27220, AXP2101) and the climate sensor's
+ * the fuel gauges' decodes (fos_gauge.c: BQ27220, AXP2101, CW2017) and the climate sensor's
  * measurement decode (fos_climate.c). No IDF: the files keep their
  * arithmetic above the ESP_PLATFORM guard.
  *
@@ -183,6 +183,25 @@ static void test_gauge_decode(void)
     CHECK(g.pct == -1, "soc 200 is no reading");
 }
 
+static void test_gauge_decode_cw2017(void)
+{
+    fos_gauge_status_t g;
+    /* 0x3200 = 12800 steps of 312.5 uV: 4000 mV; 77 %, charging. */
+    fos_gauge_decode_cw2017(0x32, 0x00, 77, true, &g);
+    CHECK(g.present && g.mv == 4000 && g.pct == 77, "cell %d mV %d%%", g.mv, g.pct);
+    CHECK(g.charging && !g.discharging && !g.full && g.current_ma == 0, "charging");
+    /* The top two bits of the high byte are not the voltage's. */
+    fos_gauge_decode_cw2017(0xF2, 0xF8, 40, false, &g);
+    CHECK(g.mv == 4078 && g.discharging && !g.charging, "on battery %d mV", g.mv);
+    /* No reading yet, and a soc past 100. */
+    fos_gauge_decode_cw2017(0x00, 0x00, 0, false, &g);
+    CHECK(!g.present && g.pct == -1 && !g.discharging, "0 V is no cell");
+    fos_gauge_decode_cw2017(0x32, 0x00, 101, false, &g);
+    CHECK(g.pct == -1, "soc 101 is no reading");
+    CHECK(fos_gauge_cw2017_running(0x0D) && fos_gauge_cw2017_running(0x0F), "running versions");
+    CHECK(!fos_gauge_cw2017_running(0xA0) && !fos_gauge_cw2017_running(0x00), "starting or absent");
+}
+
 static void test_gauge_decode_axp2101(void)
 {
     fos_gauge_status_t g;
@@ -275,6 +294,7 @@ int main(void)
     test_rtc_pcf85063();
     test_gauge_decode();
     test_gauge_decode_axp2101();
+    test_gauge_decode_cw2017();
     test_climate_decode();
     printf("%s: %d checks, %d failures\n", g_failures ? "FAILED" : "ok", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;

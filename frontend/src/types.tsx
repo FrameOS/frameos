@@ -466,6 +466,7 @@ export interface FrameType {
         | 'elecrow_crowpanel_5in79'
         | 'elecrow_crowpanel_advance_2in8'
         | 'elecrow_crowpanel_epd_4in2'
+        | 'xteink_x4_pro'
       pins?: {
         cs?: number
         sck?: number

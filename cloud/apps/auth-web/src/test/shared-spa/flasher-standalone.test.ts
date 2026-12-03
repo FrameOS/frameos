@@ -106,6 +106,28 @@ describe("standaloneProvisioning", () => {
     ]);
   });
 
+  it("asks an X4 Pro's glass which it is, and names a batch's controller only when picked", () => {
+    const x4 = standaloneBoards.find((board) => board.key === "xteink_x4_pro")!;
+    expect(x4.panelSelectable).toBe(true);
+    expect(x4.defaultPanel).toBe("EPD_4in26_X4PRO");
+    expect(x4.panelChoices.map((choice) => choice.key)).toEqual([
+      "EPD_4in26_X4PRO",
+      "EPD_4in26",
+      "EPD_4in26_UC8179",
+      "EPD_4in26_UC8279",
+    ]);
+    // The default panel is the board's own: no `set panel` for it.
+    const asked = standaloneProvisioning(choices({ board: "xteink_x4_pro", panel: "EPD_4in26_X4PRO" })).settings;
+    expect(asked.map((setting) => setting.key)).not.toContain("panel");
+    const named = standaloneProvisioning(choices({ board: "xteink_x4_pro", panel: "EPD_4in26_UC8279" })).settings;
+    expect(named.slice(0, 2)).toEqual([
+      { key: "hardware", value: "xteink_x4_pro", secret: false },
+      { key: "panel", value: "EPD_4in26_UC8279", secret: false },
+    ]);
+    // Every other board picks from every panel.
+    expect(standaloneBoards.find((board) => board.key === "seeed_xiao_ee04")!.panelChoices).toEqual([]);
+  });
+
   it("wires any other S3 by its panel, the XIAO's pins unless told", () => {
     const custom = standaloneProvisioning(choices({ board: CUSTOM_BOARD, panel: "EPD_7in5_V2" })).settings;
     expect(custom[0]).toEqual({ key: "panel", value: "EPD_7in5_V2", secret: false });

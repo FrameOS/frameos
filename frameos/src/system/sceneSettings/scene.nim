@@ -392,6 +392,27 @@ const AwakeAfterInput = [("0", "Sleep as soon as it can"), ("60", "1 minute"), (
   ## Power choices (PowerSettingsFields.tsx), with the frame's own value
   ## added when it is none of them.
 
+const FrontlightLevels = [("0", "Off"), ("10", "10%"), ("25", "25%"), ("50", "50%"), ("75", "75%"),
+                         ("100", "100%")]
+  ## A frontlit e-paper's lamp (an ESP32's fos_frontlight.c), in percent.
+const FrontlightWarmths = [("0", "Cool"), ("25", "Cooler"), ("50", "Neutral"), ("75", "Warmer"),
+                           ("100", "Warm")]
+
+proc percentField(info: JsonNode, name, label: string, choices: openArray[(string, string)]): JsonNode =
+  ## A choice of percentages, with the frame's own value added when it is
+  ## none of them.
+  result = field(name, label, "integer")
+  let options = newJArray()
+  let pct = $info{name}.getInt()
+  var listed = false
+  for (value, text) in choices:
+    options.elems.add option(value, text)
+    if value == pct:
+      listed = true
+  if not listed:
+    options.elems.add option(pct, pct & "%")
+  result.put("options", options)
+
 proc scaleLabel(scale: string): string =
   scale & "\xc3\x97"
 
@@ -537,6 +558,10 @@ proc frameFields(self: SceneSettingsScene, info: JsonNode, autoScale: string): J
       options.elems.add option(step, scaleLabel(step))
     scale.put("options", options)
     result.elems.add scale
+    if not info{"frontlight"}.isNil:
+      # Only a frontlit e-paper: the host says so by handing its lamp over.
+      result.elems.add percentField(info, "frontlight", "Light", FrontlightLevels)
+      result.elems.add percentField(info, "frontlightWarmth", "Light colour", FrontlightWarmths)
   if section == SSounds and not info{"clickSounds"}.isNil:
     # Only a frame that makes them (a buzzer, a speaker, an LED that follows
     # them): the host says so by handing the mode over.

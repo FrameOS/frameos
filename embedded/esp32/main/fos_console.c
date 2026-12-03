@@ -29,6 +29,7 @@
 #include "fos_assets.h"
 #include "fos_assets_flash.h"
 #include "fos_assets_sd.h"
+#include "fos_frontlight.h"
 #include "fos_battery.h"
 #include "fos_board.h"
 #include "fos_buttons.h"
@@ -337,6 +338,9 @@ static int cmd_status(int argc, char **argv)
            config->touch_beep ? 1 : 0);
     printf("brightness:  %u%%, %u%% after %lu s idle (0: never), now %d%%\n", config->brightness,
            config->dim_brightness, (unsigned long)config->dim_after_sec, fos_client_brightness_now());
+    if (fos_frontlight_present()) {
+        printf("frontlight:  %u%%, warmth %u%%\n", config->frontlight, config->frontlight_warmth);
+    }
     if (config->led_pin >= 0) {
         printf("led:         GPIO %d, %s%s\n", (int)config->led_pin, fos_config_led_type_name(config->led_type),
                fos_led_present() ? "" : " (pin refused, see boot log)");
@@ -614,7 +618,7 @@ static int cmd_set(int argc, char **argv)
                "deep_sleep|deep_sleep_on_battery|wake_check|awake_input|wake_schedule|"
                "battery_pin|battery_divider|battery_enable_pin|buzzer_pin|buzzer_tone_hz|touch_beep|click_sounds|bluetooth|mic_pins|voice_chat|"
                "auto_rotate|imu_axes|"
-               "cpu_mode|brightness|dim_after|dim_brightness|led_pin|led_type|i2c_buses|touch_pins|codec_pins|"
+               "cpu_mode|brightness|dim_after|dim_brightness|frontlight|frontlight_warmth|led_pin|led_type|i2c_buses|touch_pins|codec_pins|"
                "pins|gpio_buttons|ap_psk> "
                "<value...>\n");
         return 1;
@@ -782,10 +786,11 @@ static int cmd_set(int argc, char **argv)
               "3:POWER",
               0, 2.0f, -1, 0, 0 },
             /* XTEINK X4 Pro (ESP32-S3, 16 MB flash, 8 MB PSRAM): the X4's
-             * glass on other pins (FreeInk's bring-up). EPD_4in26 drives the
-             * SSD1677 batches only; the UC8179 and UC8279 ones stay blank.
-             * The battery is a CW2017 gauge, which nothing reads yet. */
-            { "xteink_x4_pro", "EPD_4in26",
+             * glass on other pins (FreeInk's bring-up), its controller asked
+             * at boot (SSD1677, UC8179 or UC8279 by batch: xteink_x4pro.h).
+             * Touch, the Home pad, the TF slot, the CW2017 gauge and the
+             * frontlight are the board's (fos_board.c). */
+            { "xteink_x4_pro", "EPD_4in26_X4PRO",
               "rst=14,dc=18,cs=13,cs2=-1,busy=6,sck=12,mosi=11,pwr=-1",
               "3:POWER\n0:LEFT\n7:RIGHT",
               -1, 2.0f, -1, 0, 0 },
@@ -1184,6 +1189,14 @@ static int cmd_set(int argc, char **argv)
     else if (strcmp(key, "dim_brightness") == 0) {
         int pct = atoi(value);
         config->dim_brightness = (uint8_t)(pct < 0 ? 0 : pct > 100 ? 100 : pct);
+    }
+    /* A frontlit e-paper's lamp, percent, and its warmth (fos_frontlight.c). */
+    else if (strcmp(key, "frontlight") == 0 || strcmp(key, "frontlight_warmth") == 0) {
+        int pct = atoi(value);
+        uint8_t held = (uint8_t)(pct < 0 ? 0 : pct > 100 ? 100 : pct);
+        if (key[10] == '\0') config->frontlight = held;
+        else config->frontlight_warmth = held;
+        fos_frontlight_apply();
     }
     else if (strcmp(key, "dim_after") == 0) {
         uint32_t seconds = strtoul(value, NULL, 10);

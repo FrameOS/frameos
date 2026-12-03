@@ -339,6 +339,16 @@ export const ESP32_ELECROW_CROWPANEL_EPD_4IN2_SD_CARD_PIN_LAYOUT: Esp32SdCardPin
   ...ESP32_ELECROW_CROWPANEL_5IN79_SD_CARD_PIN_LAYOUT,
   pwr: 42,
 }
+// The XTEINK X4 Pro's TF slot has no chip select: a 1-bit SD bus (CLK 41,
+// CMD 42, D0 40 as sck/mosi/miso), its supply on while GPIO5 is low.
+export const ESP32_XTEINK_X4_PRO_SD_CARD_PIN_LAYOUT: Esp32SdCardPinLayout = {
+  cs: -1,
+  sck: 41,
+  miso: 40,
+  mosi: 42,
+  pwr: 5,
+  det: -1,
+}
 
 // The Inky Frame carrier's wiring beyond the eight ESP32-vocabulary keys: BUSY
 // and the five front buttons sit behind a shift register (clock/latch/data,
@@ -472,6 +482,9 @@ export interface Esp32HardwarePresetConfig {
   sdCardAssets?: Esp32SdCardAssets
   /** A carrier board for many panels: `device` is only the default, and picking another keeps the preset. */
   panelSelectable?: boolean
+  /** The panels the board can have, for a short pick (the flasher's): the
+   * XTEINK X4 Pro's glass by batch, `device` the one that asks it. */
+  panelChoices?: { device: string; label: string }[]
   /** The rotation the board is held at, set when the preset is picked: the
    * Sticky's 3.97" panel is landscape, and the board stands portrait. */
   rotate?: number
@@ -549,15 +562,32 @@ export const ESP32_HARDWARE_PRESET_CONFIGS: Partial<Record<FrameEmbeddedHardware
     psramMB: 0,
     pins: ESP32_XTEINK_X4_PIN_LAYOUT,
   },
-  // The X4's glass on an S3 with PSRAM: a standalone frame. EPD_4in26 drives
-  // the SSD1677 batches; the UC8179 and UC8279 ones stay blank.
+  // The X4's glass on an S3 with PSRAM: a standalone frame. Its controller
+  // depends on the batch, and the firmware asks it which (EPD_4in26_X4PRO).
   xteink_x4_pro: {
-    label: 'XTEINK X4 Pro (ESP32-S3; SSD1677 panel batches)',
+    label: 'XTEINK X4 Pro (4.26" ESP32-S3)',
     platform: EMBEDDED_ESP32_S3,
-    device: 'waveshare.EPD_4in26',
+    device: 'waveshare.EPD_4in26_X4PRO',
+    // The controller goes by batch; the firmware asks it, and one named
+    // here wins over what it answers.
+    panelSelectable: true,
+    panelChoices: [
+      { device: 'waveshare.EPD_4in26_X4PRO', label: 'Ask the screen at boot (recommended)' },
+      { device: 'waveshare.EPD_4in26', label: 'SSD1677' },
+      { device: 'waveshare.EPD_4in26_UC8179', label: 'UC8179' },
+      { device: 'waveshare.EPD_4in26_UC8279', label: 'UC8279' },
+    ],
     flashSize: '16MB',
     psramMB: 8,
+    rotate: 270,
     pins: ESP32_XTEINK_X4_PRO_PIN_LAYOUT,
+    sdCardAssets: {
+      enabled: true,
+      preset: 'xteink_x4_pro',
+      pins: ESP32_XTEINK_X4_PRO_SD_CARD_PIN_LAYOUT,
+      maxFrequencyKHz: 20000,
+      mountPath: '/srv/assets',
+    },
   },
   esp32_c3_042_oled: {
     label: 'ESP32-C3 0.42" OLED dev board (I2C, thin client)',

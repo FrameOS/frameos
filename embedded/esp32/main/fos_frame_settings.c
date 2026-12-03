@@ -12,6 +12,7 @@
  * it does (fos_wifi_set_change_hook, fos_scenes_settings_shown).
  */
 #include "fos_restart.h"
+#include "fos_frontlight.h"
 #include "fos_frame_settings.h"
 
 #include <stdio.h>
@@ -226,6 +227,13 @@ char *fos_frame_settings_json(void)
      * on one that cannot dim) offers its brightness; the page has the words. */
     if (fos_client_brightness_now() >= 0) {
         snprintf(line, sizeof(line), ",\"brightness\":%u", (unsigned)config->brightness);
+        put(&out, line);
+    }
+    /* A frontlit e-paper offers its lamp (fos_frontlight.c); the page has
+     * the words. */
+    if (fos_frontlight_present()) {
+        snprintf(line, sizeof(line), ",\"frontlight\":%u,\"frontlightWarmth\":%u", (unsigned)config->frontlight,
+                 (unsigned)config->frontlight_warmth);
         put(&out, line);
     }
     /* A frame that makes sounds (a buzzer, a codec's speaker, an LED that
@@ -455,6 +463,20 @@ void fos_frame_settings_apply(const char *json)
         fos_client_apply_brightness();
         bright = !cJSON_IsTrue(cJSON_GetObjectItem(root, "live"));
     }
+    /* The frontlight: on the glass at once, the frame's own (no plane
+     * adopts it). */
+    bool lamp = false;
+    const char *lamp_keys[2] = {"frontlight", "frontlightWarmth"};
+    uint8_t *lamp_values[2] = {&config->frontlight, &config->frontlight_warmth};
+    for (int i = 0; i < 2; i++) {
+        const cJSON *pct = cJSON_GetObjectItem(root, lamp_keys[i]);
+        if (cJSON_IsNumber(pct) && pct->valuedouble >= 0 && pct->valuedouble <= 100 &&
+            (uint8_t)pct->valuedouble != *lamp_values[i] && fos_frontlight_present()) {
+            *lamp_values[i] = (uint8_t)pct->valuedouble;
+            lamp = true;
+        }
+    }
+    if (lamp) fos_frontlight_apply();
     /* The clock, in the frame's own time zone, and on the board's battery
      * clock too so the next cold boot starts right. */
     const cJSON *clock_text = cJSON_GetObjectItem(root, "clock");
@@ -510,6 +532,7 @@ void fos_frame_settings_apply(const char *json)
     if (sounds) strlcat(changes, "clickSounds,", sizeof(changes));
     if (awake) strlcat(changes, "awakeAfterInputSeconds,", sizeof(changes));
     if (bright) strlcat(changes, "brightness,", sizeof(changes));
+    if (lamp) strlcat(changes, "frontlight,", sizeof(changes));
     if (wifi) strlcat(changes, "wifi,", sizeof(changes));
     if (turns) strlcat(changes, "autoRotate,", sizeof(changes));
     if (rotated) strlcat(changes, "rotate,", sizeof(changes));

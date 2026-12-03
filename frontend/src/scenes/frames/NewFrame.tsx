@@ -315,6 +315,16 @@ const seeedReterminalSdCardAssets = (
   maxFrequencyKHz: 20000,
 })
 
+// The XTEINK X4 Pro's TF slot: a 1-bit SD bus, no chip select
+// (EMBEDDED_XTEINK_X4_PRO_SD_CARD_PINS).
+const XTEINK_X4_PRO_SD_CARD_ASSETS: NonNullable<NonNullable<NewFrameFormType['device_config']>['sdCardAssets']> = {
+  enabled: true,
+  preset: 'xteink_x4_pro',
+  mountPath: '/srv/assets',
+  pins: { cs: -1, sck: 41, miso: 40, mosi: 42, pwr: 5, det: -1 },
+  maxFrequencyKHz: 20000,
+}
+
 // Mirrors EMBEDDED_TRMNL_OG_PINS and friends in backend/app/tasks/embedded_firmware.py
 const TRMNL_OG_PINS: NonNullable<NonNullable<NewFrameFormType['device_config']>['pins']> = {
   rst: 10,
@@ -630,12 +640,14 @@ const EMBEDDED_HARDWARE_PRESET_CONFIGS: Partial<Record<FrameEmbeddedHardwarePres
     pins: XTEINK_X4_PINS,
   },
   xteink_x4_pro: {
-    label: 'XTEINK X4 Pro (ESP32-S3; SSD1677 panel batches)',
+    label: 'XTEINK X4 Pro (4.26" ESP32-S3)',
     platform: EMBEDDED_ESP32_S3,
-    device: 'waveshare.EPD_4in26',
+    device: 'waveshare.EPD_4in26_X4PRO',
+    panelSelectable: true,
     flashSize: '16MB',
     psramMB: 8,
     pins: XTEINK_X4_PRO_PINS,
+    sdCardAssets: XTEINK_X4_PRO_SD_CARD_ASSETS,
   },
   esp32_c3_042_oled: {
     label: 'ESP32-C3 0.42" OLED dev board (I2C, thin client)',

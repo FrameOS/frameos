@@ -21,6 +21,7 @@
 #include "lcd_qspi_amoled.h"
 #include "lcd_st7701s_rgb.h"
 #include "photo_painter_pmic.h"
+#include "xteink_x4pro.h"
 
 static const char *TAG = "fos_display";
 
@@ -171,6 +172,15 @@ esp_err_t fos_display_init(const fos_display_config_t *config)
     if (!entry) {
         ESP_LOGE(TAG, "panel %s is not supported by this firmware", config->panel);
         return ESP_ERR_NOT_FOUND;
+    }
+    /* The XTEINK X4 Pro's glass is one of three controllers by batch: asked
+     * which, on its pins, before the SPI bus takes them (xteink_x4pro.h). */
+    if (strcmp(entry->name, FOS_X4PRO_AUTO_PANEL) == 0) {
+        const char *name = fos_x4pro_panel_name(
+            fos_x4pro_detect(config->sck, config->mosi, config->cs, config->dc, config->rst, config->busy));
+        for (size_t i = 0; i < fos_panel_table_count; i++) {
+            if (strcmp(fos_panel_table[i].name, name) == 0) entry = &fos_panel_table[i];
+        }
     }
     if (entry->requires_cs2 && config->cs2 < 0) {
         ESP_LOGE(TAG, "panel %s requires pins.cs2 for the second chip-select", entry->name);

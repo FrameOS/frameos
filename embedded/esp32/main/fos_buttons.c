@@ -349,6 +349,7 @@ static void read_expander(void)
 
 static int button_level(const fos_gpio_button_t *button)
 {
+    if (button->pin == FOS_BUTTON_TOUCH_KEY) return fos_touch_key_down() ? 0 : 1;
     if (!FOS_BUTTON_IS_EXPANDER(button->pin)) return gpio_get_level(button->pin);
     if (s_expander_in < 0) return 1;
     int bit = button->pin - FOS_BUTTON_EXPANDER_BASE;
@@ -521,6 +522,12 @@ esp_err_t fos_buttons_start(void)
         button->pin = (int8_t)FOS_BUTTON_EXPANDER_PIN(keys[i].pin);
         strlcpy(button->label, keys[i].label, sizeof(button->label));
     }
+    const char *touch_key = fos_board_touch_key(config->hardware_preset);
+    if (touch_key && s_button_count < FOS_GPIO_BUTTONS_MAX) {
+        fos_gpio_button_t *button = &s_buttons[s_button_count++];
+        button->pin = FOS_BUTTON_TOUCH_KEY;
+        strlcpy(button->label, touch_key, sizeof(button->label));
+    }
     if (s_button_count == 0) {
         ESP_LOGI(TAG, "no GPIO buttons configured");
         return ESP_OK;
@@ -535,7 +542,7 @@ esp_err_t fos_buttons_start(void)
     for (size_t i = 0; i < s_button_count; i++) {
         s_enabled[i] = false;
         const fos_gpio_button_t *button = &s_buttons[i];
-        if (FOS_BUTTON_IS_EXPANDER(button->pin)) {
+        if (FOS_BUTTON_IS_EXPANDER(button->pin) || button->pin == FOS_BUTTON_TOUCH_KEY) {
             /* The expander's pin: an input already (TCA9554 pins power up as
              * inputs). The bus comes up after the buttons (fos_i2c_init):
              * until it answers, every poll reads the key up. */

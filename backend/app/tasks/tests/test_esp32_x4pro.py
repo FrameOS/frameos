@@ -1,0 +1,93 @@
+from __future__ import annotations
+
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+# Runs embedded/esp32/main/tests/test_fos_x4pro_detect.c, and reads the panel
+# table and the presets for the XTEINK X4 Pro's glass.
+#
+# The X4 Pro's controller depends on the batch (SSD1677, UC8179 or UC8279):
+# its panel, EPD_4in26_X4PRO, asks the glass at boot which it is and runs the
+# panel that answered (components/frameos_display/xteink_x4pro.h).
+
+REPO_ROOT = Path(__file__).resolve().parents[4]
+ESP32_DIR = REPO_ROOT / "embedded" / "esp32"
+COMPONENT = ESP32_DIR / "components" / "frameos_display"
+SOURCE = COMPONENT / "xteink_x4pro_detect.c"
+TEST_SOURCE = ESP32_DIR / "main" / "tests" / "test_fos_x4pro_detect.c"
+
+
+def test_the_verdict_is_pure():
+    source = SOURCE.read_text()
+    assert "esp_" not in source and "freertos" not in source and "gpio" not in source
+
+
+@pytest.mark.skipif(shutil.which("cc") is None, reason="no C compiler on PATH")
+def test_fos_x4pro_detect_host_tests_pass(tmp_path: Path):
+    binary = tmp_path / "test_fos_x4pro_detect"
+    compile_result = subprocess.run(
+        ["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-O2", "-I", str(COMPONENT / "include"),
+         str(SOURCE), str(TEST_SOURCE), "-o", str(binary)],
+        capture_output=True,
+        text=True,
+        timeout=180,
+    )
+    assert compile_result.returncode == 0, "X4 Pro probe host tests do not compile:\n" + compile_result.stderr
+    run_result = subprocess.run([str(binary)], capture_output=True, text=True, timeout=180)
+    assert run_result.returncode == 0, "X4 Pro probe host tests failed:\n" + run_result.stdout[-4000:]
+
+
+def test_every_panel_the_probe_names_is_in_the_table_and_the_backend():
+    from app.tasks.embedded_firmware import EMBEDDED_DEVICE_PANELS, EMBEDDED_EXTRA_PANELS, FOS_PIXEL_1BPP
+
+    table = (COMPONENT / "generate_panel_table.py").read_text()
+    names = re.findall(r'return "(EPD_4in26[A-Z0-9_]*)";', SOURCE.read_text())
+    assert sorted(names) == ["EPD_4in26", "EPD_4in26_UC8179", "EPD_4in26_UC8279"]
+    for name in ("EPD_4in26_X4PRO", "EPD_4in26_UC8179", "EPD_4in26_UC8279"):
+        assert f'"name": "{name}"' in table
+        assert EMBEDDED_EXTRA_PANELS[name] == FOS_PIXEL_1BPP
+        assert EMBEDDED_DEVICE_PANELS[f"waveshare.{name}"] == name
+    # The UltraChip parts update partially; the auto panel is never run as
+    # itself once the display layer has asked the glass.
+    assert '"EPD_4in26_UC8179": (' in table and '"EPD_4in26_UC8279": (' in table
+    assert '"EPD_4in26_X4PRO": (' not in table
+
+
+def test_the_display_layer_asks_before_the_bus_starts():
+    display = (COMPONENT / "frameos_display.c").read_text()
+    init = display[display.index("esp_err_t fos_display_init(") :]
+    init = init[: init.index("\n}\n")]
+    assert init.index("FOS_X4PRO_AUTO_PANEL") < init.index("DEV_SetPinConfig")
+    assert "DEV_Module_Init" not in init
+
+
+@pytest.mark.skipif(shutil.which("cc") is None, reason="no C compiler on PATH")
+def test_fos_frontlight_host_tests_pass(tmp_path: Path):
+    main = ESP32_DIR / "main"
+    binary = tmp_path / "test_fos_frontlight"
+    compile_result = subprocess.run(
+        ["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-O2", "-I", str(main),
+         str(main / "fos_frontlight.c"), str(main / "tests" / "test_fos_frontlight.c"), "-o", str(binary)],
+        capture_output=True,
+        text=True,
+        timeout=180,
+    )
+    assert compile_result.returncode == 0, "frontlight host tests do not compile:\n" + compile_result.stderr
+    run_result = subprocess.run([str(binary)], capture_output=True, text=True, timeout=180)
+    assert run_result.returncode == 0, "frontlight host tests failed:\n" + run_result.stdout[-4000:]
+
+
+def test_the_frontlight_and_the_sd_power_are_the_x4_pros():
+    board = (ESP32_DIR / "main" / "fos_board.c").read_text()
+    assert '{"xteink_x4_pro", "cs=-1,sck=41,miso=40,mosi=42,pwr=5"}' in board
+    assert "*cool = 8;" in board and "*warm = 9;" in board
+    # The scene's words: the host hands the lamp over, the page names it.
+    scene = (REPO_ROOT / "frameos" / "src" / "system" / "sceneSettings" / "scene.nim").read_text()
+    frame_settings = (ESP32_DIR / "main" / "fos_frame_settings.c").read_text()
+    for key in ("frontlight", "frontlightWarmth"):
+        assert f'"{key}"' in scene
+        assert f'\\"{key}\\"' in frame_settings or f'"{key}"' in frame_settings

@@ -6,6 +6,7 @@ idf_component_register(
         "fos_buttons.c"
         "fos_button_timing.c"
         "fos_buzzer.c"
+        "fos_frontlight.c"
         "fos_tone.c"
         "fos_restart.c"
         "fos_led.c"
@@ -115,6 +116,7 @@ idf_component_register(
         vfs
         fatfs
         sdmmc
+        esp_driver_sdmmc
         frameos_display
         frameos_nim
         frameos_quickjs

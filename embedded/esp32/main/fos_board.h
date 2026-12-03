@@ -107,10 +107,26 @@ typedef struct {
     const char *label;
 } fos_board_key_t;
 size_t fos_board_expander_keys(const char *hardware_preset, fos_board_key_t *out, size_t max);
+/* A key the touch controller reports beside its glass (fos_buttons.c adds
+ * it as FOS_BUTTON_TOUCH_KEY): its label, NULL for a board without. The
+ * XTEINK X4 Pro's capacitive Home pad, the GT911's key bit. */
+const char *fos_board_touch_key(const char *hardware_preset);
+/* The battery profile a CellWise CW2017 fuel gauge needs for the board's
+ * cell (80 bytes, FOS_CW2017_BATINFO_LEN), NULL for a board without: the
+ * gauge reports 0 % until it has one, and its numbers are this cell's
+ * alone. The XTEINK X4 Pro's, as its stock firmware loads it. */
+const uint8_t *fos_board_cw2017_profile(const char *hardware_preset);
+/* The charger's status line, high while it charges, -1 for a board
+ * without: the X4 Pro's GPIO21, all its CW2017 gauge cannot say. */
+int fos_board_charge_status_pin(const char *hardware_preset);
+/* A frontlight's two LED strings, each a PWM that is on high: false for a
+ * board without one. The X4 Pro's: cool GPIO8, warm GPIO9. */
+bool fos_board_frontlight(const char *hardware_preset, int *cool, int *warm);
 /* GPIOs the board drives at boot, before anything it powers is probed: its
  * peripherals' supplies (fos_charger_latch_power drives them). NULL for a
  * board without; else a list ended by pin -1. The Elecrow CrowPanel 2.01"
- * watch's GPIO47 high and GPIO40 low, the 1.46" rotary's GPIO1 high. */
+ * watch's GPIO47 high and GPIO40 low, the 1.46" rotary's GPIO1 high, the
+ * XTEINK X4 Pro's GPIO1 high and GPIO2 low (its GT911's supply). */
 typedef struct {
     int pin;
     int level;
@@ -156,6 +172,10 @@ const char *fos_board_rtc_chip(const char *hardware_preset);
  * console's `set hardware` and the stored-config default. Keep in step with
  * EMBEDDED_SD_CARD_ASSETS_PRESET_PINS. */
 const char *fos_board_sd_pins(const char *hardware_preset);
+/* The slot's power switch is on when its pin is LOW (the XTEINK X4 Pro's
+ * GPIO5): fos_assets_sd.c pulses it high, then holds it low, before each
+ * mount attempt. Every other board's is on high. */
+bool fos_board_sd_power_active_low(const char *hardware_preset);
 
 /* The board's capacitive touch panel as the `touch_pins` spec
  * (`sda=3,scl=2,int=21,rst=41,en=42`), "" for a board without one. The Seeed
