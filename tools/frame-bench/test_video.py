@@ -109,8 +109,30 @@ def test_the_turned_clip_is_a_phone_held_upright():
         assert [s.get('rotation') for s in stream.get('side_data_list', [])] == [-90]
 
 
+def test_a_folder_that_cannot_be_made_is_not_reported_as_full():
+    # Cloud-5's assets FAT went read-only after an error (2026-12-03) and the
+    # suite said "0 MB free".
+    tmp = tempfile.mkdtemp()
+    clip = os.path.join(tmp, 'a.mp4')
+    with open(clip, 'wb') as fh:
+        fh.write(b'x' * 10)
+
+    def ro(target, command, timeout=60, data=None):
+        return subprocess.CompletedProcess(['ssh'], 1, b'',
+                                           b"mkdir: cannot create directory 'frame-bench-video': Read-only file system\n")
+    real, video.ssh = video.ssh, ro
+    try:
+        copied, why = video.copy_clips('root@frame', '/srv/assets', [clip])
+    finally:
+        video.ssh = real
+        shutil.rmtree(tmp)
+    assert copied == []
+    assert why == "cannot write /srv/assets: mkdir: cannot create directory 'frame-bench-video': Read-only file system"
+
+
 if __name__ == '__main__':
     for name, fn in list(globals().items()):
         if name.startswith('test_') and callable(fn):
             fn()
             print('ok', name)
+

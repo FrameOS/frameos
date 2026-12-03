@@ -86,6 +86,11 @@ def copy_clips(target: str, assets: str, paths: list[str]) -> tuple[list[str], s
     names = ' '.join(shlex.quote(os.path.basename(p)) for p in paths)
     res = ssh(target, f'mkdir -p {shlex.quote(remote_dir)} && cd {shlex.quote(remote_dir)} && '
                       f'(sha256sum {names} 2>/dev/null; true) && df -k . | tail -1', 60)
+    if res.returncode != 0:
+        # A folder that cannot be made is no "0 MB free": Cloud-5's FAT went
+        # read-only after an error (2026-12-03) and was reported as full.
+        err = (res.stderr or b'').decode(errors='replace').strip().splitlines()
+        return [], f'cannot write {assets}: {err[-1] if err else f"exit {res.returncode}"}'
     lines = (res.stdout or b'').decode(errors='replace').splitlines()
     there = {}
     for line in lines[:-1]:

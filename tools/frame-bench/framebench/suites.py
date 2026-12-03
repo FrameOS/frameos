@@ -478,8 +478,14 @@ def suite_input(ctx, frame):
     if not frame['touch'] and not keyed:
         return {'skipped': 'no touch and no keys', 'issues': []}
     t0 = time.time()
+    # Next and previous need a scene to go to: a frame holding one scene (the
+    # Sticky as a cloud frame with one quiz, 2026-12-03) rightly draws nothing
+    # for them, which is no failure of the frame.
+    walkable = len([s for s in scene_list(con) if not s.get('isLayout')]) >= 2
+    if not walkable:
+        out['walk'] = {'skipped': 'one scene: next and previous have nowhere to go'}
     if keyed:
-        out.update(key_presses(con, frame, issues))
+        out.update(key_presses(con, frame, issues, walkable))
     if not frame['touch']:
         issues += incidents_since(con, t0, 'input')
         return {'input': out, 'issues': issues}
@@ -497,7 +503,7 @@ def suite_input(ctx, frame):
     # SceneDirections): `previous` was refused on every board, and a scene
     # that ticks (the E1003's clock) hid it by rendering anyway. Recorded
     # under `previous` as before.
-    for direction, sent in (('next', 'next'), ('previous', 'prev')):
+    for direction, sent in (('next', 'next'), ('previous', 'prev')) if walkable else ():
         con.drain()
         t = time.time()
         con.send('event setCurrentScene {"direction":"%s"}' % sent)
@@ -648,7 +654,7 @@ def _key_rule(event_map, key, role, action):
     return None
 
 
-def key_presses(con, frame, issues):
+def key_presses(con, frame, issues, walkable=True):
     """The keys, as the button task hands them over (`event gpio` edges):
     the key whose press is the scene list (a Home key), timed to the list's
     finished picture, and the next-scene key held, timed from its press to
@@ -711,7 +717,7 @@ def key_presses(con, frame, issues):
             wait_render(con, render_timeout(frame))
     walker = next((k for k in keys if k.get('hold') is not False and _key_role(k.get('role', ''), rotate) == 'next'
                    and ((_key_rule(emap, k, 'next', 'longPress') or {}).get('as') or {}).get('direction') == 'next'), None)
-    if walker:
+    if walker and walkable:
         timed('key_next_held', walker, 1500)
     settle_renders(con)
     return out
