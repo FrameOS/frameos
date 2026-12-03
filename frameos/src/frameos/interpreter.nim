@@ -1195,6 +1195,23 @@ proc logNodeErrorPayload(scene: InterpretedFrameScene, nodeId: NodeId, payload: 
     payload["sourceNodeId"] = %sourceNodeId
   scene.logger.log(payload)
 
+var sceneHandles: seq[InterpretedFrameScene]
+
+proc sceneHandle(scene: InterpretedFrameScene): int32 =
+  ## The number a program's natives find their scene by: an index, small
+  ## enough to survive as a JavaScript number on any host, and per instance —
+  ## two copies of one scene id must not share it.
+  ## shortcut: the entry holds its scene for the life of the process; a
+  ## frame that starts many scenes keeps one ref each. Free the slot from the
+  ## scene's own teardown when that memory starts to matter.
+  sceneHandles.add scene
+  sceneHandles.len.int32
+
+proc sceneForHandle(handle: int32): InterpretedFrameScene =
+  if handle <= 0 or handle.int > sceneHandles.len:
+    return nil
+  sceneHandles[handle - 1]
+
 proc hold(scene: InterpretedFrameScene, ctx: ptr JSContext, v: Value): JSValue =
   ## A value for the program: its handle.
   if v.kind == fkNone:
@@ -1701,9 +1718,11 @@ proc programNative(ctx: ptr JSContext, thisVal: JSValueConst, argc: cint, argv: 
   ## Every native the program calls. The interpreter clock stops while one
   ## runs (an app may wait on the network), as for any binding; the run's
   ## wall-clock deadline does not.
-  var address: float64
-  discard JS_ToFloat64(ctx, addr address, data[])
-  let scene {.cursor.} = cast[InterpretedFrameScene](cast[pointer](address.int))
+  # The data value is a small handle, never the pointer: a JS number is a
+  # double, and an Android heap pointer (0xb4…) is past 2^53.
+  var handle: int32
+  discard JS_ToInt32(ctx, addr handle, data[])
+  let scene {.cursor.} = sceneForHandle(handle)
   let guard = guardForContext(ctx)
   enterNativeCall(guard)
   # An app's get is its own phase (`app`, and inside it `get`); timing it here
@@ -1871,11 +1890,14 @@ proc ensureProgram(scene: InterpretedFrameScene) =
     if JS_IsException(fn) == 0:
       # The context's kit, given the natives, is what the program is called
       # with (scene_compiler.ProgramKit).
-      var address = JS_NewFloat64(ctx, cast[int](cast[pointer](scene)).float64)
+      # The natives find their scene by a small number (programNative): a JS
+      # number is a double, and an Android heap pointer (0xb4…) is past 2^53.
+      var address = JS_NewInt32(ctx, sceneHandle(scene))
       let natives = JS_NewObject(ctx)
       for op in ProgramOp:
         discard JS_SetPropertyStr(ctx, natives, ProgramNativeNames[op],
-          JS_NewCFunctionData(ctx, programNative, 2, op.ord.cint, 1, addr address))
+          JS_NewCFunctionData(ctx, programNative, 2, op.ord.cint, 1,
+            addr address))
       var argv = [natives]
       let kit = JS_Call(ctx, programKit(scene.js), jsUndefined(ctx), 1, addr argv[0])
       JS_FreeValue(ctx, natives)
