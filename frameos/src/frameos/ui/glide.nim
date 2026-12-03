@@ -10,8 +10,9 @@
 ## panel (e-paper) does not glide: nothing moved under the finger there, and
 ## the box shows where it got to when the finger lifts, in one picture.
 
-# Flash on an ESP32: inlined into ui/events.nim, with its checks (see
-# ui/layout.nim). Nothing here can go out of range or overflow.
+# Flash on an ESP32: inlined into ui/events.nim, without checks, as
+# ui/events.nim and ui/layout.nim are. Nothing here can go out of range or
+# overflow.
 {.push boundChecks: off, overflowChecks: off, rangeChecks: off, raises: [].}
 
 const
