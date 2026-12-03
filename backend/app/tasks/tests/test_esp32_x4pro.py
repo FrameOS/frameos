@@ -87,5 +87,6 @@ def test_the_frontlight_is_the_x4_pros():
     # The scene's words: the host hands the lamp over, the page names it.
     scene = (REPO_ROOT / "frameos" / "src" / "system" / "sceneSettings" / "scene.nim").read_text()
     frame_settings = (ESP32_DIR / "main" / "fos_frame_settings.c").read_text()
-    assert '"frontlight"' in scene
-    assert '\\"frontlight\\"' in frame_settings and '"frontlight"' in frame_settings
+    for key in ("frontlight", "frontlightWarmth"):
+        assert f'"{key}"' in scene
+        assert f'\\"{key}\\"' in frame_settings and f'"{key}"' in frame_settings

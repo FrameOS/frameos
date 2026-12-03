@@ -615,7 +615,7 @@ static int cmd_set(int argc, char **argv)
                "deep_sleep|deep_sleep_on_battery|wake_check|awake_input|wake_schedule|"
                "battery_pin|battery_divider|battery_enable_pin|buzzer_pin|buzzer_tone_hz|touch_beep|click_sounds|bluetooth|mic_pins|voice_chat|"
                "auto_rotate|imu_axes|"
-               "cpu_mode|brightness|dim_after|dim_brightness|frontlight|led_pin|led_type|i2c_buses|touch_pins|codec_pins|"
+               "cpu_mode|brightness|dim_after|dim_brightness|frontlight|frontlight_warmth|led_pin|led_type|i2c_buses|touch_pins|codec_pins|"
                "pins|gpio_buttons|ap_psk> "
                "<value...>\n");
         return 1;
@@ -1187,10 +1187,10 @@ static int cmd_set(int argc, char **argv)
         int pct = atoi(value);
         config->dim_brightness = (uint8_t)(pct < 0 ? 0 : pct > 100 ? 100 : pct);
     }
-    /* A frontlit e-paper's lamp, percent (fos_frontlight.c). */
-    else if (strcmp(key, "frontlight") == 0) {
+    /* A frontlit e-paper's lamp and its warmth, percent (fos_frontlight.c). */
+    else if (strcmp(key, "frontlight") == 0 || strcmp(key, "frontlight_warmth") == 0) {
         int pct = atoi(value);
-        config->frontlight = (uint8_t)(pct < 0 ? 0 : pct > 100 ? 100 : pct);
+        *(key[10] ? &config->frontlight_warmth : &config->frontlight) = (uint8_t)(pct < 0 ? 0 : pct > 100 ? 100 : pct);
         fos_frontlight_apply();
     }
     else if (strcmp(key, "dim_after") == 0) {

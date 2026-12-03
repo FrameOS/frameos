@@ -1,11 +1,15 @@
 #include "fos_frontlight.h"
 
-uint16_t fos_frontlight_duty(int level)
+uint16_t fos_frontlight_duty(int level, int warmth, int warm)
 {
-    if (level <= 0) return 0;
-    if (level >= 100) return FOS_FRONTLIGHT_DUTY_MAX;
-    /* (level / 100)^2, rounded, and never 0 for a level that is on. */
-    uint32_t duty = ((uint32_t)level * (uint32_t)level * FOS_FRONTLIGHT_DUTY_MAX + 5000) / 10000;
+    /* How far the warmth leans toward this string's end. */
+    int toward = warm ? warmth : 100 - warmth;
+    if (level <= 0 || toward <= 0) return 0;
+    int pct = toward >= 50 ? level : level * toward / 50;
+    if (pct <= 0) return 0;
+    if (pct >= 100) return FOS_FRONTLIGHT_DUTY_MAX;
+    /* (pct / 100)^2, rounded, and never 0 for a level that is on. */
+    uint32_t duty = ((uint32_t)pct * (uint32_t)pct * FOS_FRONTLIGHT_DUTY_MAX + 5000) / 10000;
     return (uint16_t)(duty ? duty : 1);
 }
 
@@ -71,17 +75,15 @@ static bool set_up(void)
     return true;
 }
 
-static void put(uint16_t duty)
-{
-    for (int i = 0; i < 2; i++) {
-        ledc_set_duty(FL_MODE, FL_CHANNEL(i), duty);
-        ledc_update_duty(FL_MODE, FL_CHANNEL(i));
-    }
-}
-
 void fos_frontlight_apply(void)
 {
-    if (set_up()) put(s_dark ? 0 : fos_frontlight_duty(fos_config()->frontlight));
+    if (!set_up()) return;
+    const fos_config_t *config = fos_config();
+    for (int i = 0; i < 2; i++) {
+        ledc_set_duty(FL_MODE, FL_CHANNEL(i), s_dark ? 0 : fos_frontlight_duty(config->frontlight,
+                                                                              config->frontlight_warmth, i));
+        ledc_update_duty(FL_MODE, FL_CHANNEL(i));
+    }
 }
 
 void fos_frontlight_power(bool on)

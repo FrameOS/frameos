@@ -319,9 +319,10 @@ typedef struct {
     uint8_t dim_brightness;
     uint32_t dim_after_sec;
     /* A frontlit e-paper's lamp (fos_frontlight.c): its level in percent,
-     * 0 = off (the default). The frame's own (its frame page, the console):
-     * no plane sets it. */
+     * 0 = off (the default), and its warmth (0 cool .. 100 warm, default
+     * 50). The frame's own (its frame page, the console): no plane sets it. */
     uint8_t frontlight;
+    uint8_t frontlight_warmth;
     size_t gpio_button_count;
     fos_gpio_button_t gpio_buttons[FOS_GPIO_BUTTONS_MAX];
     fos_pins_t pins;

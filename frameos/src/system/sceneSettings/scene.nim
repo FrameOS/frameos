@@ -395,6 +395,9 @@ const AwakeAfterInput = [("0", "Sleep as soon as it can"), ("60", "1 minute"), (
 const FrontlightLevels = [("0", "Off"), ("10", "10%"), ("25", "25%"), ("50", "50%"), ("75", "75%"),
                          ("100", "100%")]
   ## A frontlit e-paper's lamp (an ESP32's fos_frontlight.c), in percent.
+const FrontlightWarmths = [("0", "Cool"), ("25", "Cooler"), ("50", "Neutral"), ("75", "Warmer"),
+                           ("100", "Warm")]
+  ## Its two strings' mix: 0 the cool one alone, 100 the warm one alone.
 
 proc choiceField(name, label, own, unit: string, choices: openArray[(string, string)]): JsonNode =
   ## A number picked from `choices`, with the frame's own value (`own`, then
@@ -559,6 +562,8 @@ proc frameFields(self: SceneSettingsScene, info: JsonNode, autoScale: string): J
     if not lamp.isNil:
       # Only a frontlit e-paper: the host says so by handing its lamp over.
       result.elems.add choiceField("frontlight", "Light", $lamp.getInt(), "%", FrontlightLevels)
+      result.elems.add choiceField("frontlightWarmth", "Light color", $info{"frontlightWarmth"}.getInt(50), "%",
+        FrontlightWarmths)
   if section == SSounds and not info{"clickSounds"}.isNil:
     # Only a frame that makes them (a buzzer, a speaker, an LED that follows
     # them): the host says so by handing the mode over.

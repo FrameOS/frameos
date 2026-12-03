@@ -232,7 +232,8 @@ char *fos_frame_settings_json(void)
     /* A frontlit e-paper offers its lamp (fos_frontlight.c); the page has
      * the words. */
     if (fos_frontlight_present()) {
-        snprintf(line, sizeof(line), ",\"frontlight\":%u", (unsigned)config->frontlight);
+        snprintf(line, sizeof(line), ",\"frontlight\":%u,\"frontlightWarmth\":%u", (unsigned)config->frontlight,
+                 (unsigned)config->frontlight_warmth);
         put(&out, line);
     }
     /* A frame that makes sounds (a buzzer, a codec's speaker, an LED that
@@ -464,13 +465,17 @@ void fos_frame_settings_apply(const char *json)
     }
     /* The frontlight: on the glass at once, the frame's own (no plane
      * adopts it). */
-    const cJSON *lamp_pct = cJSON_GetObjectItem(root, "frontlight");
-    bool lamp = cJSON_IsNumber(lamp_pct) && lamp_pct->valueint >= 0 && lamp_pct->valueint <= 100 &&
-        lamp_pct->valueint != config->frontlight;
-    if (lamp) {
-        config->frontlight = (uint8_t)lamp_pct->valueint;
-        fos_frontlight_apply();
+    bool lamp = false;
+    static const char *const lamp_keys[2] = {"frontlight", "frontlightWarmth"};
+    uint8_t *lamp_values[2] = {&config->frontlight, &config->frontlight_warmth};
+    for (int i = 0; i < 2; i++) {
+        const cJSON *pct = cJSON_GetObjectItem(root, lamp_keys[i]);
+        if (cJSON_IsNumber(pct) && pct->valueint >= 0 && pct->valueint <= 100 && pct->valueint != *lamp_values[i]) {
+            *lamp_values[i] = (uint8_t)pct->valueint;
+            lamp = true;
+        }
     }
+    if (lamp) fos_frontlight_apply();
     /* The clock, in the frame's own time zone, and on the board's battery
      * clock too so the next cold boot starts right. */
     const cJSON *clock_text = cJSON_GetObjectItem(root, "clock");

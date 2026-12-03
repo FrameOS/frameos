@@ -1608,7 +1608,7 @@ block the_frame_page_offers_tap_and_click_sounds:
 
 block the_frame_page_offers_a_frontlight:
   # A frontlit e-paper (an ESP32's fos_frontlight.c): Display has its lamp's
-  # level, a pick goes to the host as a number on Save.
+  # level and color, a pick goes to the host as a number on Save.
   var
     applied: seq[JsonNode]
     lamp = true
@@ -1619,6 +1619,7 @@ block the_frame_page_offers_a_frontlight:
         "rotate": 270, "renderScale": 0, "version": "2026.12.3"}
       if lamp:
         result["frontlight"] = %0
+        result["frontlightWarmth"] = %50
   frameSettingsApply = proc (values: JsonNode) {.nimcall, gcsafe, raises: [].} =
     {.cast(gcsafe).}: applied.add values
   let scene = settings.exportedScene.init(SceneSettingsId.SceneId, frameConfig, logger, %*{})
@@ -1628,10 +1629,11 @@ block the_frame_page_offers_a_frontlight:
   discard scene.draw()
   scene.openSection(SDisplay)
   discard scene.draw()
-  doAssert "Light\nOff\n" in words(), words()
-  # Rotation, Scale, Light: the last one; 50 % its fourth choice.
+  doAssert "Light\nOff\n" in words() and "Light color\nCool\nCooler\nNeutral\n" in words(), words()
+  # Rotation, Scale, Light, Light color: the one before last; 50 % its
+  # fourth choice.
   scene.scrollToEnd()
-  scene.tap(boxes()[^1])
+  scene.tap(boxes()[^2])
   discard scene.draw()
   if previews.len > 0: scene.draw().writeFile(previews / "frame-frontlight-open.png")
   scene.tap(regionWith(OptionBase + 3))
