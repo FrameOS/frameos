@@ -12,6 +12,8 @@ REGRESS_FAIL_MIN_MS = 500
 FPS_REGRESS_RATIO = 1.25    # an animation 25 % below the baseline's frame rate ...
 FPS_REGRESS_MIN = 2.0       # ... and at least this many fps below it is a regression
 FPS_FAIL_RATIO = 2.0        # half the frame rate or worse is a fail
+SCROLL_REGRESS_RATIO = 1.25  # a scroll's average picture 25 % slower than the baseline's ...
+SCROLL_REGRESS_MIN_MS = 15   # ... and at least this many ms slower is a regression
 
 
 def _ms(v):
@@ -128,6 +130,21 @@ def compare(current: dict, baseline: dict) -> list[dict]:
             if op and all(op) and cp and not all(cp):
                 issues.append({'severity': 'slow', 'kind': 'path_regression', 'where': f"{f['name']}: scene {name}",
                                'detail': 'drew in place before, packs a separate image now'})
+        # A scroll by a finger (benchmarks.SCROLL_GESTURES): each gesture's
+        # average picture. The switcher only against a run with as many
+        # scenes: its list is the frame's own.
+        cur_bm = ((f.get('suites') or {}).get('benchmark') or {}).get('benchmark') or {}
+        old_bm = ((b.get('suites') or {}).get('benchmark') or {}).get('benchmark') or {}
+        for key in ('scroll', 'switcher'):
+            cg, og = (cur_bm.get(key) or {}), (old_bm.get(key) or {})
+            if key == 'switcher' and cg.get('scenes') != og.get('scenes'):
+                continue
+            for g, cv in (cg.get('gestures') or {}).items():
+                ov = (og.get('gestures') or {}).get(g) or {}
+                cm, om = cv.get('avg_ms'), ov.get('avg_ms')
+                if cm and om and cm > om * SCROLL_REGRESS_RATIO and cm - om >= SCROLL_REGRESS_MIN_MS:
+                    issues.append({'severity': 'slow', 'kind': 'scroll_regression', 'where': f"{f['name']}: {key} {g}",
+                                   'detail': f'average picture {om} ms -> {cm} ms ({ov.get("fps")} -> {cv.get("fps")} fps)'})
     return issues
 
 
@@ -220,6 +237,19 @@ def write(run: dict, out_dir: str, baseline: dict | None = None) -> str:
                 path = f"{v.get('decoder')} {'plane' if v.get('plane') else 'canvas'}"
                 md.append(f"| {name} | {path} | {v.get('fps')} / {v.get('rate')} | {v.get('late')} | {v.get('dropped')} | "
                           f"{v.get('worst_late_ms')} | {v.get('seconds')} |")
+            md.append('')
+        bm = (suites.get('benchmark') or {}).get('benchmark') or {}
+        scrolled = [('Bench: scroll', (bm.get('scroll') or {}).get('gestures')),
+                    (f"Scene switcher ({(bm.get('switcher') or {}).get('scenes')} scenes)",
+                     (bm.get('switcher') or {}).get('gestures'))]
+        if any(g for _, g in scrolled):
+            # benchmarks.SCROLL_GESTURES, timed by the `render:burst` lines.
+            md.append('| Scrolled by a finger | gesture | pictures | average ms | longest ms | fps |')
+            md.append('|---|---|---|---|---|---|')
+            for name, gestures in scrolled:
+                for g, v in (gestures or {}).items():
+                    md.append(f"| {name} | {g} | {v.get('frames')} | {_ms(v.get('avg_ms'))} | {_ms(v.get('max_ms'))} | "
+                              f"{v.get('fps') if v.get('fps') is not None else '—'} |")
             md.append('')
         for key in ('builtin', 'input', 'storm', 'offline', 'thin', 'device'):
             src = suites.get(key) or (suites.get('thin') if key == 'device' else None)

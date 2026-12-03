@@ -281,6 +281,19 @@ def frame_metrics(fr: dict, issues: list[dict]) -> list[dict]:
             if entry.get('taps'):
                 s = spread(entry['taps'])
                 _m(rows, 'bench.ui.tap_ms', _median_of(s), 'ms', s)
+        # Scrolled by a finger (benchmarks.SCROLL_GESTURES): the slow drag's
+        # pictures and frame rate, the flicks' average picture.
+        for name, gestures in (('scroll', (bm.get('scroll') or {}).get('gestures')),
+                               ('switcher', (bm.get('switcher') or {}).get('gestures'))):
+            if not gestures:
+                continue
+            drag = gestures.get('drag') or {}
+            _m(rows, f'bench.{name}.drag_ms', drag.get('avg_ms'), 'ms')
+            _m(rows, f'bench.{name}.drag_fps', drag.get('fps'), 'fps')
+            flicks = [g.get('avg_ms') for k, g in gestures.items() if k.startswith('flick') and g.get('avg_ms')]
+            s = spread(flicks)
+            _m(rows, f'bench.{name}.flick_ms', _median_of(s), 'ms', s)
+        _m(rows, 'bench.switcher.scenes', (bm.get('switcher') or {}).get('scenes'), 'count')
         heap = bm.get('heap') or {}
         _m(rows, 'mem.min_ever.internal', (heap.get('internal') or {}).get('min_ever_free'), 'bytes')
         _m(rows, 'mem.min_ever.psram', (heap.get('psram') or {}).get('min_ever_free'), 'bytes')

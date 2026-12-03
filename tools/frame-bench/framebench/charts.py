@@ -29,6 +29,7 @@ TRENDS = [
     ('bench.image.pack_ms', 'Dither + pack, per panel megapixel', 'ms/Mpx', 'panel'),
     ('bench.switch_ms', 'Switch to a benchmark scene', 'ms', None),
     ('bench.ui.tap_ms', 'Tap to picture', 'ms', None),
+    ('bench.scroll.drag_ms', 'A long page dragged: ms a picture (fast panels)', 'ms', None),
     ('resp.boot.first_render_ms', 'Restart to first picture', 'ms', None),
     ('scenes.warm_ms', "Own scenes: median warm render (scene sets differ)", 'ms', None),
     ('mem.idle.psram_free', 'Idle free PSRAM', 'KB', 'kb'),
