@@ -665,6 +665,7 @@ frameos> status
 frameos> wifi MySSID MyPassword          # saves and reboots
 frameos> set panel EPD_7in5_V2
 frameos> set pins rst=5,dc=4,cs=3,cs2=-1,busy=6,sck=7,mosi=9,pwr=-1
+frameos> set time_zone Europe/Brussels  # a backend's frame takes the zone in its settings there
 frameos> set render_mode local           # or: remote (rendered on the server)
 frameos> set deep_sleep 1                # battery mode: deep sleep between refreshes
 frameos> set wake_schedule 1             # align wake to wall-clock interval boundaries

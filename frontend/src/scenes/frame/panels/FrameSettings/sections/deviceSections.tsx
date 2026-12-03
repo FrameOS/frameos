@@ -432,14 +432,16 @@ export function DeviceSettingsSection(): JSX.Element {
             ]}
           />
         </Field>
-        {mode === 'buildroot' || mode === 'rpios' ? (
+        {mode === 'buildroot' || mode === 'rpios' || isEmbeddedMode ? (
           <Field
             name="timezone"
             label="Timezone"
             tooltip={
-              mode === 'buildroot'
-                ? 'IANA timezone applied to the Buildroot operating system during setup.'
-                : 'IANA timezone applied to Raspberry Pi OS during setup. Leave unchanged to keep a detected timezone.'
+              isEmbeddedMode
+                ? "The time zone of the frame's clock, its scenes and its schedule. The frame takes it on its next settings check: no reflash, no reboot."
+                : mode === 'buildroot'
+                  ? 'IANA timezone applied to the Buildroot operating system during setup.'
+                  : 'IANA timezone applied to Raspberry Pi OS during setup. Leave unchanged to keep a detected timezone.'
             }
           >
             <Select name="timezone" options={frameTimezoneOptions} />

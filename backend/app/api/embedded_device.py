@@ -60,6 +60,7 @@ from starlette.background import BackgroundTask
 from sqlalchemy.orm import Session
 
 from app.utils.tz_slice import tz_slice
+from app.utils.timezone import stored_timezone
 from app.utils.retired_apps import frame_runtime_version, scenes_for_embedded_runtime
 from app.database import get_db
 from app.drivers.devices import device_dimensions
@@ -1978,8 +1979,10 @@ def embedded_frame_settings(frame: Frame) -> dict:
         # keeps its own clock, QuickJS Date and the schedule in the zone
         # (fos_tz.h). Older firmware ignores both keys. The slice is omitted
         # for a zone tzdata does not know; the device then asks tz.frameos.net.
-        "timeZone": (getattr(frame, "timezone", None) or "").strip(),
-        "timeZoneData": tz_slice((getattr(frame, "timezone", None) or "").strip()),
+        # A frame with no zone here gets neither key: the firmware reads ""
+        # as UTC, which wiped the zone a console `set time_zone` had given it
+        # on the next poll.
+        **_embedded_time_zone_settings(frame),
         # The device matches schedule events in frame-local wall-clock time;
         # firmware without fos_tz applies this flat offset to UTC. Sent as
         # the CURRENT offset, so a DST shift propagates on the next poll.
@@ -2016,6 +2019,13 @@ def _embedded_tls_settings(frame: Frame) -> dict:
         "cert": str(certs.get("server") or ""),
         "key": str(certs.get("server_key") or ""),
     }
+
+
+def _embedded_time_zone_settings(frame: Frame) -> dict:
+    zone = stored_timezone(getattr(frame, "timezone", None))
+    if not zone:
+        return {}
+    return {"timeZone": zone, "timeZoneData": tz_slice(zone)}
 
 
 def _frame_utc_offset_minutes(frame: Frame) -> int:
