@@ -386,6 +386,33 @@ static void wait_for_render_idle(const ota_source_t *src, uint32_t timeout_ms)
     }
 }
 
+static bool backend_ready(void);
+
+/* Every update run takes the link's turn (FOS_OTA_TURN_WAIT_MS at most) and
+ * gives it back with ota_link_give. On a board without PSRAM the turn is not
+ * enough: a pass that closed the check-in hands it over and goes on to its
+ * pull, and the manifest's TLS session beside that pull is one more than the
+ * internal heap holds. So there the run is busy from the turn on, not from
+ * the download: the next pass yields (`render:skipped reason=ota`), and a
+ * pull already under way is waited out before anything is fetched. */
+static bool ota_link_take(const char *plane)
+{
+    if (!fos_cloud_link_turn_take(FOS_OTA_TURN_WAIT_MS)) return false;
+    if (fos_cloud_link_in_turns()) {
+        s_ota_busy = true;
+        ota_source_t src = {.plane = plane};
+        wait_for_render_idle(&src, FOS_OTA_RENDER_WAIT_MAX_MS);
+    }
+    return true;
+}
+
+static void ota_link_give(void)
+{
+    /* Every run holds the OTA lock, so no other run's busy is cleared here. */
+    s_ota_busy = false;
+    fos_cloud_link_turn_give();
+}
+
 typedef struct {
     char version[32];
     char download_url[FOS_URL_LEN + 192];
@@ -908,16 +935,16 @@ esp_err_t fos_ota_check_and_apply(void)
         ESP_LOGW(TAG, "OTA check already in progress; skipping concurrent request");
         return ESP_ERR_INVALID_STATE;
     }
-    if (!fos_cloud_link_turn_take(FOS_OTA_TURN_WAIT_MS)) {
+    if (!ota_link_take(backend_ready() ? "backend" : "cloud")) {
         ESP_LOGW(TAG, "OTA check: the cloud check-in still has the link; skipping");
         xSemaphoreGive(lock);
         return ESP_ERR_INVALID_STATE;
     }
 
-    /* Busy only while a download runs (set inside, at the download). */
+    /* Busy while a download runs (set inside, at the download), and on a
+     * board without PSRAM from the turn on (ota_link_take). */
     esp_err_t err = ota_check_and_apply_locked();
-    s_ota_busy = false;
-    fos_cloud_link_turn_give();
+    ota_link_give();
     xSemaphoreGive(lock);
     return err;
 }
@@ -1085,9 +1112,9 @@ static void ota_check_task(void *arg)
     esp_err_t err = ESP_FAIL;
     SemaphoreHandle_t lock = ota_lock();
     if (lock != NULL && xSemaphoreTake(lock, 0) == pdTRUE) {
-        if (fos_cloud_link_turn_take(FOS_OTA_TURN_WAIT_MS)) {
+        if (ota_link_take(backend_ready() ? "backend" : "cloud")) {
             if (backend_ready() ? backend_source(&src) : cloud_source(&src)) err = ota_fetch_manifest(&src, &manifest, &up_to_date);
-            fos_cloud_link_turn_give();
+            ota_link_give();
         }
         xSemaphoreGive(lock);
     }
@@ -1195,7 +1222,7 @@ static void cloud_ota_task(void *arg)
     }
     /* The notice came in a check-in on a board without PSRAM: its socket
      * goes before the manifest is fetched. */
-    if (!fos_cloud_link_turn_take(FOS_OTA_TURN_WAIT_MS)) {
+    if (!ota_link_take("cloud")) {
         ota_source_t src = {.plane = "cloud"};
         ota_log(&src, "skipped", "link-busy");
         xSemaphoreGive(lock);
@@ -1203,10 +1230,10 @@ static void cloud_ota_task(void *arg)
         vTaskDelete(NULL);
         return;
     }
-    /* Busy only while a download runs (set at the download). */
+    /* Busy while a download runs (set at the download), and on a board
+     * without PSRAM from the turn on (ota_link_take). */
     esp_err_t err = cloud_ota_run();
-    s_ota_busy = false;
-    fos_cloud_link_turn_give();
+    ota_link_give();
     xSemaphoreGive(lock);
     s_cloud_ota_running = false;
     if (err != ESP_OK) {

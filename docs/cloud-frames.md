@@ -1486,11 +1486,10 @@ a report with `localRenderSupported: false`) and any ESP32 whose owner set
 its VSPI pins, and only the panels whose picture fits beside its Wi-Fi (96,000
 bytes, the 7.5" B's: `EMBEDDED_CLASSIC_ESP32_MAX_PICTURE_BYTES`, each panel's
 `pictureBytes` in `cloud-frontend/src/lib/generated-devices.ts`). A board
-without PSRAM (a C3, a classic ESP32) never opens the management WebSocket:
-`ws_heap_ready` (`fos_cloud.c`) asks for 128 KB of free PSRAM before it
-dials. It enrolls with one HTTPS `POST`, keeps the token, and then only pulls
-its pictures, one TLS session at a time. The cloud's commands and settings
-pushes do not reach it yet. The device keeps Wi-Fi, its panel and its deep sleep;
+without PSRAM (a C3, a classic ESP32) enrolls with one HTTPS `POST`, keeps
+the token, pulls its pictures and checks in on the management WebSocket
+between them, one TLS session at a time ("A board without PSRAM checks in"
+below). The device keeps Wi-Fi, its panel and its deep sleep;
 the cloud runs the scene and hands over the panel's bytes. What its keys,
 touch, own schedule and own HTTP API would have told its scene comes with the
 pull as a `POST` body, and the cloud runs it in the same render
@@ -1555,8 +1554,8 @@ POST, the same, with {nowMs, edges?, events?} (at most 16 KiB) when the device h
 - **Logs.** A render puts `render:server` (or `render:error`) and the
   scene's error lines on the frame's log, `source: "cloud"`, where the frame
   has `telemetry:logs`.
-- **A board without PSRAM checks in.** An ESP32-C3 (and any ESP32 without
-  PSRAM) does its TLS on its internal RAM, which holds one session at a time,
+- **A board without PSRAM checks in.** An ESP32-C3, a classic ESP32 (and any
+  ESP32 without PSRAM) does its TLS on its internal RAM, which holds one session at a time,
   so it keeps no management socket open beside its pulls
   (`embedded/esp32/main/fos_checkin.h`). After each pass, its pull done, the
   render task opens the socket; the hub says `ready` with what it queued and

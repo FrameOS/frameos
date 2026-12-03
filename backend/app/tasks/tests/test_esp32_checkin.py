@@ -51,10 +51,24 @@ def test_a_pass_closes_the_checkin_before_its_pulls():
 
 def test_every_update_run_takes_the_links_turn():
     """An update's manifest and image are TLS too: on such a board they wait
-    for a check-in's socket to go, and give the turn back on every path."""
+    for a check-in's socket to go, and give the turn back on every path. The
+    turn alone is not enough: a pass that closed the check-in goes on to its
+    pull, so from the turn on the run is busy (the next pass yields) and a
+    pull under way is waited out before the manifest is fetched."""
     ota = (MAIN_DIR / "fos_ota.c").read_text()
-    assert ota.count("fos_cloud_link_turn_take(FOS_OTA_TURN_WAIT_MS)") == 3
-    assert ota.count("fos_cloud_link_turn_give();") == 3
+    assert ota.count("fos_cloud_link_turn_take(") == 1
+    assert ota.count("fos_cloud_link_turn_give();") == 1
+    take = ota[ota.index("static bool ota_link_take(const char *plane)") :]
+    take = take[: take.index("\n}\n")]
+    assert "fos_cloud_link_in_turns()" in take
+    assert take.index("s_ota_busy = true;") < take.index("wait_for_render_idle(")
+    give = ota[ota.index("static void ota_link_give(void)") :]
+    give = give[: give.index("\n}\n")]
+    assert give.index("s_ota_busy = false;") < give.index("fos_cloud_link_turn_give();")
+    # The three runs: the periodic and boot check, the frame page's check,
+    # the cloud's notice. Each gives the turn back once.
+    assert ota.count("ota_link_take(") == 4
+    assert ota.count("ota_link_give();") == 3
 
 
 def test_a_checkin_waits_for_no_scene_ack_a_drawn_board_never_sends():
