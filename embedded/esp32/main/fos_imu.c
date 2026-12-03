@@ -7,7 +7,8 @@ void fos_imu_decode(const uint8_t raw[6], int *x_mg, int *y_mg, int *z_mg)
     int16_t x = (int16_t)(raw[0] | (raw[1] << 8));
     int16_t y = (int16_t)(raw[2] | (raw[3] << 8));
     int16_t z = (int16_t)(raw[4] | (raw[5] << 8));
-    /* 4 g over the int16 range (the LSM6DS3's 0.122 mg a step is the same). */
+    /* 4 g over the int16 range (the LSM6DS3's 0.122 mg a step is the same,
+     * and the BMI270's). */
     if (x_mg) *x_mg = (int)x * 4000 / 32768;
     if (y_mg) *y_mg = (int)y * 4000 / 32768;
     if (z_mg) *z_mg = (int)z * 4000 / 32768;
@@ -38,6 +39,10 @@ static const struct {
 } k_board_axes[] = {
     {"waveshare_esp32_s3_touch_amoled_1_75", "x=y,y=-x,z=-z"},
     {"seeed_reterminal_sticky", "x=-y,y=x,z=-z"},
+    /* Face up reads +1 g on the chip's z (the bench, 2026-12-03); x and y
+     * are Espressif's bubble level's (esp-mosaico-claw
+     * mosaic_imu_platform.c): chip x along the screen's width, y up it. */
+    {"espressif_esp_mosaico", "x=x,y=-y,z=z"},
 };
 
 const char *fos_imu_board_axes(const char *hardware_preset)
@@ -59,6 +64,7 @@ const char *fos_imu_board_axes(const char *hardware_preset)
 #include "esp_log.h"
 #include "esp_timer.h"
 
+#include "fos_bmi270_config.h"
 #include "fos_config.h"
 #include "fos_events.h"
 #include "fos_i2c.h"
@@ -116,6 +122,44 @@ static esp_err_t start_lsm6ds3(void)
     return err;
 }
 
+static esp_err_t bmi270_set(uint8_t reg, uint8_t value)
+{
+    return fos_i2c_write(FOS_I2C_BMI270, reg, &value, 1);
+}
+
+/* Bosch's sequence (bmi2.c: bmi2_soft_reset, write_config_file): a reset,
+ * the advanced power save off so writes need no gaps, its program written
+ * 14 bytes at a time (an even count: its address is in words), started, and
+ * running within some 20 ms. */
+static esp_err_t start_bmi270(void)
+{
+    esp_err_t err = bmi270_set(FOS_BMI270_REG_CMD, FOS_BMI270_CMD_SOFTRESET);
+    vTaskDelay(pdMS_TO_TICKS(20));
+    if (err == ESP_OK) err = bmi270_set(FOS_BMI270_REG_PWR_CONF, 0);
+    vTaskDelay(pdMS_TO_TICKS(20));
+    if (err == ESP_OK) err = bmi270_set(FOS_BMI270_REG_INIT_CTRL, 0);
+    for (size_t at = 0; at < sizeof(k_bmi270_config) && err == ESP_OK; at += 14) {
+        uint8_t words[2] = {(uint8_t)((at / 2) & 0x0f), (uint8_t)((at / 2) >> 4)};
+        size_t len = sizeof(k_bmi270_config) - at < 14 ? sizeof(k_bmi270_config) - at : 14;
+        err = fos_i2c_write(FOS_I2C_BMI270, FOS_BMI270_REG_INIT_ADDR_0, words, 2);
+        if (err == ESP_OK) err = fos_i2c_write(FOS_I2C_BMI270, FOS_BMI270_REG_INIT_DATA, k_bmi270_config + at, len);
+    }
+    if (err == ESP_OK) err = bmi270_set(FOS_BMI270_REG_INIT_CTRL, 1);
+    uint8_t status = 0;
+    for (int i = 0; i < 15 && err == ESP_OK && (status & 0x0f) != 1; i++) {
+        vTaskDelay(pdMS_TO_TICKS(10));
+        err = fos_i2c_read(FOS_I2C_BMI270, FOS_BMI270_REG_INTERNAL_STATUS, &status, 1);
+    }
+    if (err == ESP_OK && (status & 0x0f) != 1) {
+        ESP_LOGW(TAG, "the BMI270 did not start its program (status 0x%02x)", status);
+        return ESP_ERR_INVALID_RESPONSE;
+    }
+    if (err == ESP_OK) err = bmi270_set(FOS_BMI270_REG_ACC_CONF, FOS_BMI270_ACC_CONF_100HZ);
+    if (err == ESP_OK) err = bmi270_set(FOS_BMI270_REG_ACC_RANGE, FOS_BMI270_ACC_RANGE_4G);
+    if (err == ESP_OK) err = bmi270_set(FOS_BMI270_REG_PWR_CTRL, FOS_BMI270_PWR_CTRL_ACC);
+    return err;
+}
+
 bool fos_imu_present(void)
 {
     return s_chip != FOS_I2C_CHIP_COUNT;
@@ -130,7 +174,9 @@ esp_err_t fos_imu_read(int *x_mg, int *y_mg, int *z_mg)
 {
     if (!fos_imu_present()) return ESP_ERR_INVALID_STATE;
     uint8_t raw[6];
-    uint8_t reg = s_chip == FOS_I2C_QMI8658 ? FOS_QMI8658_REG_AX_L : FOS_LSM6DS3_REG_OUTX_L_XL;
+    uint8_t reg = s_chip == FOS_I2C_QMI8658  ? FOS_QMI8658_REG_AX_L
+                  : s_chip == FOS_I2C_BMI270 ? FOS_BMI270_REG_ACC_X_LSB
+                                             : FOS_LSM6DS3_REG_OUTX_L_XL;
     esp_err_t err = fos_i2c_read(s_chip, reg, raw, sizeof(raw));
     if (err == ESP_OK) fos_imu_decode(raw, x_mg, y_mg, z_mg);
     return err;
@@ -227,6 +273,9 @@ void fos_imu_sleep(void)
     uint8_t off = 0;
     if (s_chip == FOS_I2C_LSM6DS3) {
         fos_i2c_write(FOS_I2C_LSM6DS3, FOS_LSM6DS3_REG_CTRL1_XL, &off, 1);
+    } else if (s_chip == FOS_I2C_BMI270) {
+        /* A reset is its suspend, the lowest it draws. */
+        bmi270_set(FOS_BMI270_REG_CMD, FOS_BMI270_CMD_SOFTRESET);
     } else {
         fos_i2c_write(FOS_I2C_QMI8658, FOS_QMI8658_REG_CTRL7, &off, 1);
     }
@@ -241,6 +290,8 @@ esp_err_t fos_imu_init(void)
         s_chip = FOS_I2C_QMI8658;
     } else if (fos_i2c_present(FOS_I2C_LSM6DS3) && (err = start_lsm6ds3()) == ESP_OK) {
         s_chip = FOS_I2C_LSM6DS3;
+    } else if (fos_i2c_present(FOS_I2C_BMI270) && (err = start_bmi270()) == ESP_OK) {
+        s_chip = FOS_I2C_BMI270;
     }
     if (!fos_imu_present()) return err;
     fos_motion_init(&s_motion);

@@ -70,6 +70,7 @@ describe("which frames have a microphone", () => {
       "elecrow_crowpanel_advance_2in8",
       "waveshare_esp32_s3_photopainter",
       "waveshare_esp32_s3_epaper_13_3e6",
+      "espressif_esp_mosaico",
     ]);
     expect(boardMicrophonePins({ hardwarePreset: "seeed_reterminal_sticky" })).toEqual({ clk: 19, data: 20, pwr: 38 });
     // The CrowPanel 2.01" watch's PDM microphone is on the board's own rail.
@@ -88,6 +89,9 @@ describe("which frames have a microphone", () => {
     expect(backendFrameHasMicrophone({}, "waveshare_esp32_s3_photopainter")).toBe(true);
     expect(backendFrameHasMicrophone({ micClkPin: -1 }, "waveshare_esp32_s3_epaper_13_3e6")).toBe(true);
     expect(cloudFrameHasMicrophone({ platform: "esp32-s3", hardwarePreset: "waveshare_esp32_s3_photopainter" }, {})).toBe(true);
+    // The ESP-Mosaico's, its one ES8311's own ADC.
+    expect(backendFrameHasMicrophone({}, "espressif_esp_mosaico")).toBe(true);
+    expect(cloudFrameHasMicrophone({ platform: "esp32-s31", hardwarePreset: "espressif_esp_mosaico" }, {})).toBe(true);
     expect(backendFrameHasMicrophone(undefined, "custom")).toBe(false);
     // Pins configured on an E1004's J2 header (either spelling) make a microphone.
     expect(backendFrameHasMicrophone({ micClkPin: 42, micDataPin: 41 }, "seeed_reterminal_e1004")).toBe(true);

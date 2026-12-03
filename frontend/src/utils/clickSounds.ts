@@ -29,6 +29,7 @@ export const SOUND_HARDWARE_PRESETS: ReadonlySet<string> = new Set([
   // Its vibration motor plays the notes.
   'elecrow_crowpanel_watch_2in01',
   'elecrow_crowpanel_advance_2in8',
+  'espressif_esp_mosaico',
 ])
 
 /**

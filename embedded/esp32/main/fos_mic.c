@@ -27,7 +27,8 @@
  *
  *   bclk = 16000 Hz * 64 (PDM over-sampling, DSR 8S) = 1.024 MHz
  *   bclk_div = 8 (the PDM minimum)      -> mclk = 8.192 MHz
- *   mclk = PLL 160 MHz / (19 + 17/32)   -> 8.192 MHz exactly
+ *   mclk = PLL 160 MHz / (19 + 17/32)   -> 8.192 MHz exactly (the S31's
+ *          XTAL 40 MHz / (4 + 113/128): FOS_I2S_PDM_MCLK_DIV)
  */
 #if FOS_I2S_REGISTERS
 #include <stdlib.h>
@@ -67,9 +68,6 @@ static bool s_codec = false;
 #define MIC_DMA_BUF_BYTES 1024
 #define MIC_DMA_BUFS 6
 #define MIC_BCLK_DIV 8
-#define MIC_MCLK_DIV_INT 19
-#define MIC_MCLK_DIV_NUM 17
-#define MIC_MCLK_DIV_DEN 32
 
 static gdma_channel_handle_t s_dma = NULL;
 static lldesc_t *s_desc = NULL; /* MIC_DMA_BUFS descriptors, a ring */
@@ -87,7 +85,7 @@ static bool IRAM_ATTR on_rx_eof(gdma_channel_handle_t chan, gdma_event_data_t *e
     (void)chan;
     (void)user;
     BaseType_t woke = pdFALSE;
-    const uint8_t *buf = ((lldesc_t *)event->rx_eof_desc_addr)->buf;
+    const uint8_t *buf = (const uint8_t *)((lldesc_t *)event->rx_eof_desc_addr)->buf;
     if (xQueueIsQueueFullFromISR(s_filled)) {
         const uint8_t *dropped;
         BaseType_t woke2 = pdFALSE;
@@ -154,10 +152,9 @@ static esp_err_t setup_dma(void)
         s_desc[i].buf = s_bufs + (size_t)i * MIC_DMA_BUF_BYTES;
         s_desc[i].empty = (uint32_t)&s_desc[(i + 1) % MIC_DMA_BUFS];
     }
-    gdma_channel_alloc_config_t alloc = { .direction = GDMA_CHANNEL_DIRECTION_RX };
-    esp_err_t err = gdma_new_ahb_channel(&alloc, &s_dma);
+    esp_err_t err = FOS_I2S_NEW_DMA(GDMA_CHANNEL_DIRECTION_RX, &s_dma);
     if (err != ESP_OK) return err;
-    err = gdma_connect(s_dma, GDMA_MAKE_TRIGGER(GDMA_TRIG_PERIPH_I2S, 0));
+    err = gdma_connect(s_dma, FOS_I2S_DMA_TRIGGER);
     if (err != ESP_OK) return err;
     gdma_rx_event_callbacks_t callbacks = { .on_recv_eof = on_rx_eof };
     return gdma_register_rx_event_callbacks(s_dma, &callbacks, NULL);
@@ -177,10 +174,10 @@ void fos_i2s_rx_prepare(const hal_utils_clk_div_t *mclk_div, int bclk_div, bool 
     i2s_ll_rx_set_sample_bit(hw, 16, 16);
     i2s_ll_rx_set_half_sample_bit(hw, 16);
     i2s_ll_rx_enable_mono_mode(hw, mono);
-    /* Its clock (i2s_hal_set_rx_clock) from the 160 MHz PLL. */
+    /* Its clock (i2s_hal_set_rx_clock) from the 160 MHz PLL (the S31's XTAL). */
     PERIPH_RCC_ATOMIC() {
         i2s_ll_rx_enable_clock(hw);
-        i2s_ll_rx_clk_set_src(hw, I2S_CLK_SRC_PLL_160M);
+        i2s_ll_rx_clk_set_src(hw, FOS_I2S_CLK_SRC);
     }
     i2s_ll_rx_set_mclk(hw, mclk_div);
     i2s_ll_rx_set_bck_div_num(hw, (uint32_t)bclk_div);
@@ -191,11 +188,7 @@ static void setup_i2s(int clk_pin, int data_pin)
     i2s_dev_t *hw = MIC_HW;
     /* The clock, fixed at 16 kHz; the slot: one 16-bit PCM sample per frame
      * from the left PDM slot (i2s_hal_pdm_set_rx_slot, stereo frame). */
-    const hal_utils_clk_div_t mclk_div = {
-        .integer = MIC_MCLK_DIV_INT,
-        .denominator = MIC_MCLK_DIV_DEN,
-        .numerator = MIC_MCLK_DIV_NUM,
-    };
+    const hal_utils_clk_div_t mclk_div = FOS_I2S_PDM_MCLK_DIV;
     fos_i2s_rx_prepare(&mclk_div, MIC_BCLK_DIV, false);
     i2s_ll_rx_set_active_chan_mask(hw, I2S_PDM_SLOT_LEFT);
     i2s_ll_share_bck_ws(hw, false);

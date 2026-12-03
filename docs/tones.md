@@ -32,7 +32,7 @@ with the same bounds (`embedded/esp32/main/fos_tone.c`, host-tested by
 
 | host | plays it on | `app.frame.tone` |
 |---|---|---|
-| ESP32 with its own runtime | the buzzer, the codec's speaker (PhotoPainter), and the status LED lights with the notes (`fos_buzzer_scene_tone`) | true when it has any of them |
+| ESP32 with its own runtime | the buzzer, the codec's speaker (PhotoPainter, ESP-Mosaico), and the status LED lights with the notes (`fos_buzzer_scene_tone`) | true when it has any of them |
 | ESP32 or Pico rendered on its control plane | the board, from the render's `X-FrameOS-Tone` | true (the plane cannot tell) |
 | the browser preview | Web Audio, a soft triangle wave at the same pitches (`frameos/wasm/src/tones.ts`); a page may take them itself (`onTone`) | true |
 | Raspberry Pi | nothing | undefined |

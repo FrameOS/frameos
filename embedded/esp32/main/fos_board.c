@@ -751,6 +751,10 @@ static const struct {
      * ES7210's data on GPIO10, the ES8311's on GPIO8, the NS4150B amplifier
      * on GPIO46 (Waveshare's BSP). */
     {"waveshare_esp32_s3_touch_amoled_1_75", "mclk=42,bclk=9,ws=45,din=10,dout=8,pa=46"},
+    /* The Espressif ESP-Mosaico: one ES8311 at 0x19, its own ADC the
+     * microphone; MCLK54, BCLK37, WS49, the ES8311's ADC data on GPIO40,
+     * its DAC's on GPIO52, the amplifier on GPIO45 (esp-mosaico-bsp). */
+    {"espressif_esp_mosaico", "mclk=54,bclk=37,ws=49,din=40,dout=52,pa=45"},
 };
 
 const char *fos_board_codec_pins(const char *hardware_preset)

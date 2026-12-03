@@ -148,6 +148,24 @@ static void nvs_get_string(nvs_handle_t nvs, const char *key, char *out, size_t 
     }
 }
 
+/* A formatted pin set ("mclk=-1,bclk=37,...") that names a pin. */
+static bool names_a_pin(const char *spec)
+{
+    for (const char *eq = strchr(spec, '='); eq; eq = strchr(eq + 1, '='))
+        if (eq[1] != '-') return true;
+    return false;
+}
+
+/* The touch panel's or the codec's pins as stored, else the board's own. A
+ * stored set naming no pin is the board's too: a save writes every set, so
+ * that is what a board saved before its row existed holds (an ESP-Mosaico
+ * flashed before its codec was known). `none` is one turned off. */
+static const char *stored_pins(const char *stored, const char *board)
+{
+    if (strcmp(stored, "none") == 0) return "";
+    return names_a_pin(stored) ? stored : board;
+}
+
 /* PEM material lives in a blob: NVS strings top out at ~4000 bytes, and a
  * certificate chain can be longer than that. Absent or oversized keeps the
  * default (empty); the buffer is always NUL-terminated. */
@@ -356,16 +374,18 @@ esp_err_t fos_config_init(void)
     if (nvs_get_u8(nvs, "frontlight", &u8) == ESP_OK && u8 <= 100) cfg->frontlight = u8;
     if (nvs_get_u8(nvs, "fl_warmth", &u8) == ESP_OK && u8 <= 100) cfg->frontlight_warmth = u8;
     /* The touch panel and the audio codec the same way: stored, else the
-     * board's own (fos_board_touch_pins / fos_board_codec_pins), so a Sticky
-     * or a PhotoPainter provisioned before the keys existed gets them with
-     * the update. */
+     * board's own (fos_board_touch_pins / fos_board_codec_pins, stored_pins),
+     * so a board provisioned before its row existed gets them with the
+     * update. */
     char touch_pins[FOS_STR_LEN] = "";
     nvs_get_string(nvs, "touch_pins", touch_pins, sizeof(touch_pins));
-    fos_config_parse_touch_pins(touch_pins[0] ? touch_pins : fos_board_touch_pins(cfg->hardware_preset),
+    memset(&cfg->touch_pins, -1, sizeof(cfg->touch_pins));
+    fos_config_parse_touch_pins(stored_pins(touch_pins, fos_board_touch_pins(cfg->hardware_preset)),
                                 &cfg->touch_pins);
     char codec_pins[FOS_STR_LEN] = "";
     nvs_get_string(nvs, "codec_pins", codec_pins, sizeof(codec_pins));
-    fos_config_parse_codec_pins(codec_pins[0] ? codec_pins : fos_board_codec_pins(cfg->hardware_preset),
+    memset(&cfg->codec_pins, -1, sizeof(cfg->codec_pins));
+    fos_config_parse_codec_pins(stored_pins(codec_pins, fos_board_codec_pins(cfg->hardware_preset)),
                                 &cfg->codec_pins);
     /* The status LED the same way: stored, else the board's own (fos_led.c). */
     if (nvs_get_i8(nvs, "led", &i8) == ESP_OK) {
@@ -517,12 +537,16 @@ esp_err_t fos_config_save(void)
     FOS_NVS_SET(nvs_set_u32(nvs, "dim_after", cfg->dim_after_sec), "dim_after");
     FOS_NVS_SET(nvs_set_u8(nvs, "frontlight", cfg->frontlight), "frontlight");
     FOS_NVS_SET(nvs_set_u8(nvs, "fl_warmth", cfg->frontlight_warmth), "fl_warmth");
+    /* A set naming no pin is `none` only where the board has pins of its
+     * own to turn off; elsewhere the board's row decides (stored_pins). */
     char touch_pins[FOS_STR_LEN];
     fos_config_format_touch_pins(&cfg->touch_pins, touch_pins, sizeof(touch_pins));
-    FOS_NVS_SET(nvs_set_str(nvs, "touch_pins", touch_pins), "touch_pins");
+    bool touch_off = !names_a_pin(touch_pins) && fos_board_touch_pins(cfg->hardware_preset)[0];
+    FOS_NVS_SET(nvs_set_str(nvs, "touch_pins", touch_off ? "none" : touch_pins), "touch_pins");
     char codec_pins[FOS_STR_LEN];
     fos_config_format_codec_pins(&cfg->codec_pins, codec_pins, sizeof(codec_pins));
-    FOS_NVS_SET(nvs_set_str(nvs, "codec_pins", codec_pins), "codec_pins");
+    bool codec_off = !names_a_pin(codec_pins) && fos_board_codec_pins(cfg->hardware_preset)[0];
+    FOS_NVS_SET(nvs_set_str(nvs, "codec_pins", codec_off ? "none" : codec_pins), "codec_pins");
     FOS_NVS_SET(nvs_set_i8(nvs, "led", cfg->led_pin), "led");
     FOS_NVS_SET(nvs_set_u8(nvs, "led_type", cfg->led_type), "led_type");
     char i2c_buses[FOS_STR_LEN];

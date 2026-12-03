@@ -2,7 +2,7 @@
 // its motion gestures in "Button actions" and "Map buttons", and the
 // auto-rotate setting. The board says so in its hardware report (`imu`, an
 // accelerometer answered at boot); before its first report the board's
-// preset does (the two boards FrameOS knows one on). A frame that reported
+// preset does (the boards FrameOS knows one on). A frame that reported
 // none has none, whatever its preset says.
 //
 // Import-free on purpose: the cloud's node test suite exercises it directly.
@@ -12,6 +12,7 @@
 export const ACCELEROMETER_HARDWARE_PRESETS: readonly string[] = [
   'seeed_reterminal_sticky',
   'waveshare_esp32_s3_touch_amoled_1_75',
+  'espressif_esp_mosaico',
 ]
 
 interface AccelerometerFrame {

@@ -474,13 +474,15 @@ EMBEDDED_WAVESHARE_AMOLED_1_75_CODEC = {
 # 36/51/35/9, reset 44), the AMOLED 1.75's driver with a board row of its own
 # (embedded/esp32/components/frameos_display/lcd_qspi_amoled.c), so the EPD
 # pin slots carry nothing. One mainboard bus, SDA56/SCL3: the CST9220 touch
-# controller (0x5a, INT GPIO6, no reset line), the ES8311 codec, the BMI270
-# IMU and the BQ27220 fuel gauge. The AI key is GPIO7 and BOOT GPIO61, both
-# active low; its POWER key is the power chip's (SAM8108), not the firmware's.
-# Its 3.3 V switch (GPIO60 low, opened over 50 ms) and the power chip's line
-# (GPIO57, let go) are the firmware's own (fos_board_rails). Espressif's BSP
+# controller (0x5a, INT GPIO6, no reset line), the ES8311 codec (0x19), the
+# BMI270 IMU (0x69) and the BQ27220 fuel gauge. The AI key is GPIO7 and BOOT
+# GPIO61, both active low; its POWER key is the power chip's (SAM8108), not
+# the firmware's. Its 3.3 V switch (GPIO60 low, opened over 50 ms) and the
+# power chip's line (GPIO57, let go) are the firmware's own
+# (fos_board_rails). The codec is the speaker (MCLK54, BCLK37, WS49, DAC data
+# GPIO52, amplifier GPIO45) and, through its own ADC (data GPIO40), the one
+# microphone; the IMU is the accelerometer. Espressif's BSP
 # (esp-mosaico-bsp); parity with fos_board.c and fos_console.c's preset row.
-# The microphone, the speaker and the IMU are not used yet.
 EMBEDDED_ESPRESSIF_ESP_MOSAICO_PINS = {
     "rst": -1,
     "dc": -1,
@@ -496,6 +498,7 @@ EMBEDDED_ESPRESSIF_ESP_MOSAICO_TOUCH = {
     "touchPins": "sda=56,scl=3,int=6,rst=-1,en=-1",
     "i2cBuses": "sda=56,scl=3",
 }
+EMBEDDED_ESPRESSIF_ESP_MOSAICO_CODEC = {"codecPins": "mclk=54,bclk=37,ws=49,din=40,dout=52,pa=45"}
 # Elecrow CrowPanel 2.01" watch (ESP32-S3R8, 16 MB flash, 8 MB PSRAM): the
 # 240x296 IPS glass, a GC9309 on one SPI lane that keeps its own picture. Its
 # wiring (CS9, SCLK7, MOSI8, D/C10, reset 6, backlight 13) is the same
@@ -802,6 +805,7 @@ EMBEDDED_SOUND_PRESETS = frozenset({
     # Its vibration motor plays the notes: a click is a tick on the wrist.
     "elecrow_crowpanel_watch_2in01",
     "elecrow_crowpanel_advance_2in8",
+    "espressif_esp_mosaico",
 })
 # The presets whose board has an accelerometer (fos_imu.c; docs/accelerometer.md):
 # the settings offer auto-rotate for them, and the device reports `hardware.imu`.
@@ -809,6 +813,7 @@ EMBEDDED_SOUND_PRESETS = frozenset({
 EMBEDDED_ACCELEROMETER_PRESETS = frozenset({
     "seeed_reterminal_sticky",
     "waveshare_esp32_s3_touch_amoled_1_75",
+    "espressif_esp_mosaico",
 })
 EMBEDDED_SEEED_RETERMINAL_E10XX_LED = {
     "ledPin": 6,
@@ -1167,6 +1172,7 @@ EMBEDDED_HARDWARE_PRESETS: dict[str, dict[str, Any]] = {
         "pins": EMBEDDED_ESPRESSIF_ESP_MOSAICO_PINS,
         "gpioButtons": EMBEDDED_ESPRESSIF_ESP_MOSAICO_GPIO_BUTTONS,
         **EMBEDDED_ESPRESSIF_ESP_MOSAICO_TOUCH,
+        **EMBEDDED_ESPRESSIF_ESP_MOSAICO_CODEC,
     },
     # Elecrow CrowPanel 2.01" watch: the 240x296 GC9309 IPS on one SPI lane;
     # see EMBEDDED_ELECROW_CROWPANEL_WATCH_2IN01_PINS.
@@ -1522,8 +1528,8 @@ EMBEDDED_BOARD_KEYS: dict[str, list[dict[str, Any]]] = {
     "sunton_esp32_8048s070": _ONE_SCREEN_KEY_BOOT,
     "guition_esp32_4848s040": [],
     "waveshare_esp32_s3_touch_amoled_1_75": [{"label": "PWR", "role": "screen"}, {"label": "BOOT", "role": "primary"}],
-    # The Mosaico's AI key is its Action (no microphone in use yet: held, Home)
-    # and BOOT its Screen; POWER is the power chip's.
+    # The Mosaico's AI key is its Action (held, it talks: the codec's
+    # microphone) and BOOT its Screen; POWER is the power chip's.
     "espressif_esp_mosaico": [{"label": "AI", "role": "primary"}, {"label": "BOOT", "role": "screen"}],
     "elecrow_crowpanel_advance_7": _ONE_SCREEN_KEY_BOOT,
     "elecrow_crowpanel_advance_2in8": _ONE_SCREEN_KEY_BOOT,

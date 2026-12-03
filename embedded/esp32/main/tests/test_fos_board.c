@@ -644,7 +644,8 @@ static void test_default_maps(void)
 }
 
 /* The Espressif ESP-Mosaico (ESP32-S31): its 3.3 V switch opened over
- * 50 ms and its power chip's line let go, its bus and glass, its two keys. */
+ * 50 ms and its power chip's line let go, its bus and glass, its codec, its
+ * two keys. */
 static void test_esp_mosaico(void)
 {
     const char *preset = "espressif_esp_mosaico";
@@ -659,12 +660,15 @@ static void test_esp_mosaico(void)
     CHECK(fos_board_touch_mirror(preset) == 0, "the glass as mounted");
     int clk, data, pwr;
     CHECK(!fos_board_mic_pins(preset, &clk, &data, &pwr), "no PDM microphone");
+    CHECK(strcmp(fos_board_codec_pins(preset), "mclk=54,bclk=37,ws=49,din=40,dout=52,pa=45") == 0,
+          "one ES8311: the speaker and the microphone");
     CHECK(strcmp(fos_board_sd_pins(preset), "") == 0, "no TF slot");
     char map[1024];
     fos_board_event_map(preset, map, sizeof(map));
     CHECK(strstr(map, "\"label\":\"BOOT\",\"action\":\"press\"},\"emit\":\"toggleScreen\"") != NULL,
           "BOOT pressed toggles the screen");
-    CHECK(strstr(map, "voiceChat") == NULL, "no voice yet");
+    CHECK(strstr(map, "\"label\":\"AI\",\"action\":\"longPress\"},\"emit\":\"voiceChat\"") != NULL,
+          "AI held talks");
     CHECK(strstr(map, "\"edgeSwipe\"") != NULL, "the edges swipe");
 }
 

@@ -5,12 +5,15 @@ from pathlib import Path
 
 from app.models.frame import Frame
 from app.tasks.embedded_firmware import (
+    EMBEDDED_ACCELEROMETER_PRESETS,
     EMBEDDED_DEVICE_PANELS,
     EMBEDDED_HARDWARE_PRESETS,
     EMBEDDED_PANEL_FORMATS,
     EMBEDDED_PLATFORMS,
+    EMBEDDED_SOUND_PRESETS,
     FOS_PIXEL_RGB565,
     embedded_platform_for_frame,
+    embedded_preset_has_microphone,
     embedded_provisioning_plan,
     embedded_release_firmware_for_frame,
     ensure_embedded_frame_defaults,
@@ -90,3 +93,22 @@ def test_the_s31_image_starts_as_the_mosaico():
     overlay = (ESP32_DIR / "sdkconfig.defaults.esp32s31").read_text()
     assert 'CONFIG_IDF_TARGET="esp32s31"' in overlay
     assert "CONFIG_TINYUSB_CDC_ENABLED=y" in overlay
+
+
+def test_its_codec_is_the_speaker_and_the_microphone_and_ai_held_talks():
+    preset = EMBEDDED_HARDWARE_PRESETS[PRESET]
+    # One ES8311: its DAC the speaker, its own ADC the one microphone
+    # (fos_codec.c); the BMI270 the accelerometer (fos_imu.c).
+    assert preset["codecPins"] == "mclk=54,bclk=37,ws=49,din=40,dout=52,pa=45"
+    assert embedded_preset_has_microphone(preset)
+    assert PRESET in EMBEDDED_SOUND_PRESETS
+    assert PRESET in EMBEDDED_ACCELEROMETER_PRESETS
+    rules = {
+        (rule["match"].get("label"), rule["match"]["action"]): rule["emit"]
+        for rule in preset["eventMap"]
+        if rule["event"] == "button"
+    }
+    # Action held talks; the scene list moves to the Screen key held.
+    assert rules[("AI", "longPress")] == "voiceChat"
+    assert rules[("BOOT", "press")] == "toggleScreen"
+    assert rules[("BOOT", "longPress")] == "sceneSwitcher"

@@ -30,21 +30,24 @@ static const char *TAG = "fos_i2c";
  * instead of hanging its task (a console, a render pass) behind it. */
 #define I2C_LOCK_TIMEOUT_MS 500
 
+/* A chip's address, and the other one its address pin can give it (0: none),
+ * probed when the first does not answer. */
 static const struct {
     const char *name;
-    uint8_t address;
+    uint8_t address, other;
 } k_chips[FOS_I2C_CHIP_COUNT] = {
     [FOS_I2C_PCF8563] = {"pcf8563", 0x51},
     [FOS_I2C_SHT4X] = {"sht4x", 0x44},
     [FOS_I2C_SY6974B] = {"sy6974b", 0x6b},
     [FOS_I2C_BQ27220] = {"bq27220", 0x55},
     [FOS_I2C_LSM6DS3] = {"lsm6ds3", 0x6a},
-    [FOS_I2C_ES8311] = {"es8311", 0x18},
+    [FOS_I2C_ES8311] = {"es8311", 0x18, 0x19},
     [FOS_I2C_ES7210] = {"es7210", 0x40},
     [FOS_I2C_AXP2101] = {"axp2101", 0x34},
     [FOS_I2C_TCA9554] = {"tca9554", 0x20},
     [FOS_I2C_QMI8658] = {"qmi8658", 0x6b},
     [FOS_I2C_CW2017] = {"cw2017", 0x63},
+    [FOS_I2C_BMI270] = {"bmi270", 0x69, 0x68},
 };
 
 /* Two chips FrameOS knows answer at 0x6b: the reTerminal E-series' SY6974B
@@ -56,11 +59,15 @@ static const struct {
 
 static bool identity_ok(size_t chip, i2c_master_dev_handle_t dev)
 {
-    if (chip != FOS_I2C_QMI8658 && chip != FOS_I2C_SY6974B && chip != FOS_I2C_CW2017) return true;
+    if (chip != FOS_I2C_QMI8658 && chip != FOS_I2C_SY6974B && chip != FOS_I2C_CW2017 && chip != FOS_I2C_BMI270) {
+        return true;
+    }
     uint8_t reg = 0x00, who = 0;
     if (i2c_master_transmit_receive(dev, &reg, 1, &who, 1, I2C_XFER_TIMEOUT_MS) != ESP_OK) return false;
     /* A CW2017's VERSION: 0xA0 while it starts, 0x0D or 0x0F running. */
     if (chip == FOS_I2C_CW2017) return who == 0xA0 || (who & 0xFD) == 0x0D;
+    /* 0x68 is many chips' address (clocks, other IMUs). */
+    if (chip == FOS_I2C_BMI270) return who == 0x24;
     return (who == QMI8658_WHO_AM_I) == (chip == FOS_I2C_QMI8658);
 }
 
@@ -130,10 +137,14 @@ static void probe_bus_locked(i2c_master_bus_handle_t bus, uint8_t index)
 {
     for (size_t c = 0; c < FOS_I2C_CHIP_COUNT; c++) {
         if (s_devices[c]) continue; /* found on an earlier bus */
-        if (i2c_master_probe(bus, k_chips[c].address, I2C_PROBE_TIMEOUT_MS) != ESP_OK) continue;
+        uint8_t address = k_chips[c].address;
+        if (i2c_master_probe(bus, address, I2C_PROBE_TIMEOUT_MS) != ESP_OK) {
+            address = k_chips[c].other;
+            if (!address || i2c_master_probe(bus, address, I2C_PROBE_TIMEOUT_MS) != ESP_OK) continue;
+        }
         i2c_device_config_t dev_config = {
             .dev_addr_length = I2C_ADDR_BIT_LEN_7,
-            .device_address = k_chips[c].address,
+            .device_address = address,
             .scl_speed_hz = I2C_SPEED_HZ,
         };
         if (i2c_master_bus_add_device(bus, &dev_config, &s_devices[c]) != ESP_OK) {

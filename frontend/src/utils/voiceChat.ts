@@ -121,12 +121,14 @@ export const EMBEDDED_PRESET_MICROPHONE_PINS: Partial<Record<FrameEmbeddedHardwa
 /**
  * Boards whose microphone is an I2S codec's, not PDM pins (fos_codec.c): the
  * Waveshare PhotoPainter and 13.3E6 carry an ES7210 ADC (and an ES8311 DAC
- * for a speaker). Their pins are `codecPins` on the preset and nothing the
- * owner edits; a frame with one has a microphone whatever its mic pins say.
+ * for a speaker), the ESP-Mosaico one ES8311, whose own ADC is its
+ * microphone. Their pins are `codecPins` on the preset and nothing the owner
+ * edits; a frame with one has a microphone whatever its mic pins say.
  */
 export const EMBEDDED_PRESETS_WITH_CODEC_MICROPHONE: readonly FrameEmbeddedHardwarePreset[] = [
   'waveshare_esp32_s3_photopainter',
   'waveshare_esp32_s3_epaper_13_3e6',
+  'espressif_esp_mosaico',
 ]
 
 export const EMBEDDED_PRESETS_WITH_MICROPHONE: readonly FrameEmbeddedHardwarePreset[] = [

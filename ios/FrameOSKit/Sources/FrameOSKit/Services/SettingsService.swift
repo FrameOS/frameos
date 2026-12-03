@@ -55,7 +55,7 @@ public enum Microphone {
         "seeed_reterminal_e1002": (42, 41),
         "seeed_reterminal_e1003": (42, 41),
     ]
-    static let codecPresets: Set<String> = ["waveshare_esp32_s3_photopainter", "waveshare_esp32_s3_epaper_13_3e6"]
+    static let codecPresets: Set<String> = ["waveshare_esp32_s3_photopainter", "waveshare_esp32_s3_epaper_13_3e6", "espressif_esp_mosaico"]
 
     public static func present(_ frame: Frame, plane: PlaneKind) -> Bool {
         switch plane {

@@ -70,6 +70,7 @@
 
 static SemaphoreHandle_t s_lock = NULL;
 static esp_timer_handle_t s_stop_timer = NULL;
+static int64_t s_note_end_us = 0; /* when the note sounding now is over */
 static esp_timer_handle_t s_loading_timer = NULL;
 static volatile uint8_t s_loading_rounds = 0; /* left to play, 0: not loading */
 static bool s_timer_ready = false;
@@ -185,6 +186,7 @@ static void start_note_locked(const fos_buzzer_note_t *note)
             ledc_update_duty(BUZZER_MODE, BUZZER_CHANNEL);
         }
     }
+    s_note_end_us = esp_timer_get_time() + (int64_t)note->duration_ms * 1000;
     esp_timer_start_once(s_stop_timer, (uint64_t)note->duration_ms * 1000);
 }
 
@@ -201,9 +203,11 @@ static void stop_tone(void *arg)
 {
     (void)arg;
     xSemaphoreTake(s_lock, portMAX_DELAY);
-    /* Active again: a new sound restarted the timer while this callback
-     * waited for the lock, and it is not over yet. */
-    if (!esp_timer_is_active(s_stop_timer)) {
+    /* A new sound restarted the timer while this callback waited for the
+     * lock, and it is not over yet. Not esp_timer_is_active: on IDF 6 a
+     * timer is active while its own callback runs, and no note ended (the
+     * ESP-Mosaico's speaker, 2026-12-03). */
+    if (esp_timer_get_time() >= s_note_end_us) {
         if (s_note_next < s_note_count) {
             start_note_locked(&s_notes[s_note_next++]);
         } else {

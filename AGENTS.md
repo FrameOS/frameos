@@ -601,7 +601,8 @@
   microphone on the S3's USB pads), the crown (OK) on the Elecrow CrowPanel
   2.01" watch (PDM microphone), KEY1 / BOOT on the Waveshare PhotoPainter
   / 13.3E6 (an ES7210 codec microphone, `fos_codec.c`, whose ES8311 speaker
-  plays the buzzer's notes) — streams speech to the frame's control
+  plays the buzzer's notes), AI on the ESP-Mosaico (its one ES8311's own ADC
+  is the microphone when no ES7210 answers) — streams speech to the frame's control
   plane and runs one turn of the AI chat with the frame in context and only
   the frame-scoped voice tools (`list_scenes`, `activate_scene`,
   `set_scene_state`, `render_now`, `show_image` — a one-picture
@@ -647,8 +648,9 @@
 
 ## The accelerometer: `docs/accelerometer.md`
 
-- The reTerminal Sticky's LSM6DS3TR-C and the AMOLED 1.75's QMI8658 are read
-  by one task (`embedded/esp32/main/fos_imu.c`, the chip's axes turned into
+- The reTerminal Sticky's LSM6DS3TR-C, the AMOLED 1.75's QMI8658 and the
+  ESP-Mosaico's BMI270 (found by its chip id, at either address, its 328-byte
+  Bosch program loaded at start: `fos_bmi270_config.h`) are read by one task (`embedded/esp32/main/fos_imu.c`, the chip's axes turned into
   the panel's by `k_board_axes` or `set imu_axes`), and what the readings mean
   is `fos_motion.c` (pure, `tests/test_fos_motion.c`; it lives in
   `frameos/src/frameos/motion/` because the Android frame's driver compiles

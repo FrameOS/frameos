@@ -2,8 +2,10 @@
  * The board's accelerometer (docs/accelerometer.md): a QST QMI8658 six-axis
  * IMU at I2C 0x6b on the Waveshare ESP32-S3-Touch-AMOLED-1.75 (fos_i2c.c
  * tells it from the reTerminal charger at the same address by its WHO_AM_I),
- * or an ST LSM6DS3TR-C at 0x6a on the Seeed reTerminal Sticky. FrameOS runs
- * the accelerometer alone at +/-4 g, the gyroscope off.
+ * an ST LSM6DS3TR-C at 0x6a on the Seeed reTerminal Sticky, or a Bosch
+ * BMI270 at 0x69 on the Espressif ESP-Mosaico (its program loaded first:
+ * fos_bmi270_config.h). FrameOS runs the accelerometer alone at +/-4 g, the
+ * gyroscope off.
  *
  * A task reads it 50 times a second while a scene reads it
  * (frameos.accelerometer(): fos_imu_gravity) and 25 times otherwise, turns
@@ -43,7 +45,24 @@
 /* Block data update (a sample's bytes from one sample) and auto-increment. */
 #define FOS_LSM6DS3_CTRL3_C_BDU_INC 0x44u
 
-/* The six data bytes as either chip sends them (x, y, z, little-endian), at
+/* BMI270 registers (Bosch's datasheet BST-BMI270-DS000, bmi2_defs.h). */
+#define FOS_BMI270_REG_ACC_X_LSB 0x0c        /* x, y, z: six bytes, little-endian */
+#define FOS_BMI270_REG_INTERNAL_STATUS 0x21  /* [3:0] 1: its program runs */
+#define FOS_BMI270_REG_ACC_CONF 0x40
+#define FOS_BMI270_REG_ACC_RANGE 0x41
+#define FOS_BMI270_REG_INIT_CTRL 0x59        /* 0 while its program is written, then 1 */
+#define FOS_BMI270_REG_INIT_ADDR_0 0x5b      /* where the next bytes go, in words: [3:0], then [11:4] */
+#define FOS_BMI270_REG_INIT_DATA 0x5e
+#define FOS_BMI270_REG_PWR_CONF 0x7c         /* bit 0: advanced power save */
+#define FOS_BMI270_REG_PWR_CTRL 0x7d         /* bit 2: the accelerometer on */
+#define FOS_BMI270_REG_CMD 0x7e
+#define FOS_BMI270_CMD_SOFTRESET 0xb6        /* back to suspend, its program gone */
+/* Performance mode, normal averaging, 100 Hz. */
+#define FOS_BMI270_ACC_CONF_100HZ 0xa8u
+#define FOS_BMI270_ACC_RANGE_4G 0x01u
+#define FOS_BMI270_PWR_CTRL_ACC 0x04u
+
+/* The six data bytes as any of the three sends them (x, y, z, little-endian), at
  * +/-4 g, in thousandths of g. Pure. */
 void fos_imu_decode(const uint8_t raw[6], int *x_mg, int *y_mg, int *z_mg);
 
@@ -57,7 +76,7 @@ const char *fos_imu_board_axes(const char *hardware_preset);
  * started, if there is one. ESP_ERR_NOT_FOUND without. */
 esp_err_t fos_imu_init(void);
 bool fos_imu_present(void);
-/* "qmi8658", "lsm6ds3", or "" */
+/* "qmi8658", "lsm6ds3", "bmi270", or "" */
 const char *fos_imu_chip(void);
 /* The latest sample as the chip reports it, thousandths of g, read now. */
 esp_err_t fos_imu_read(int *x_mg, int *y_mg, int *z_mg);
