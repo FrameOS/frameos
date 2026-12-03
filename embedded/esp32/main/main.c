@@ -825,6 +825,11 @@ void app_main(void)
     } else if (frameos_nim_available()) {
         ESP_LOGW(TAG, "nim runtime compiled in but not started (panel too large for PSRAM)");
     } else {
+        int width = fos_display_present() ? fos_display_width() : 800;
+        int height = fos_display_present() ? fos_display_height() : 480;
+        frameos_nim_init(width, height, config->hostname, config->max_http_response_bytes,
+                         config->backend_url, config->api_key,
+                         config->server_send_logs, config->rotate);
         ESP_LOGI(TAG, "nim runtime not compiled in (thin-client only)");
     }
 
