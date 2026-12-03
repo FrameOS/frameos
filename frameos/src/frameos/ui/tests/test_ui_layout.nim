@@ -986,44 +986,29 @@ suite "fields, clipping and scrolling":
     discard at("pointerUp", 60, now - 1500)
     check not uiTimersPending() and target.input.scrolled(key)[1] == mid + 30
 
-  test "on a slow panel a box let go comes to rest in a few steps":
+  test "on a slow panel a box let go shows where it got to, and no more":
+    # E-paper takes a drag whole: nothing moved under the finger, so nothing
+    # glides after it either, however fast it went.
     let target = uiTarget("stepping", 5)
     target.input.slow = true
     var heard: seq[float]
     target.call = proc(handler: int, name: string, event: JsonNode, hit: UiHit) =
       if name == "scroll": heard.add(event{"scrollTop"}.getFloat())
-    proc relayout() =
-      let rows = el("div", "h-[100px] w-[100px] overflow-y-auto bg-white", el("div", "h-[2000px]"))
-      rows.attrs.add(("on-scroll", "1"))
-      target.regions.setLen(0)
-      discard layout.layoutUi(rows, 100, 100, target.input, target.regions, target.memo)
-    relayout()
+    let rows = el("div", "h-[100px] w-[100px] overflow-y-auto bg-white", el("div", "h-[2000px]"))
+    rows.attrs.add(("on-scroll", "1"))
+    discard layout.layoutUi(rows, 100, 100, target.input, target.regions, target.memo)
     let key = target.regions[0].key
-    proc at(event: string, y: float32): bool =
+    let base = getMonoTime().ticks div 1_000_000
+    proc at(event: string, y: float32, atMs: int64): bool =
       dispatchUiEvent("stepping", event, %*{"x": 50, "y": y, "pointerId": 1, "pointerType": "touch",
-        "buttons": (if event == "pointerUp": 0 else: 1)})
-    proc tick(): bool = dispatchUiEvent("stepping", "uiTimer", newJObject())
-    # Nothing showed under the finger (a drag is taken whole there): the way
-    # from where the box showed, 200 px, in three pictures, each shorter.
-    discard at("pointerDown", 90)
-    discard at("pointerMove", 0)
-    discard at("pointerMove", -110)
+        "buttons": (if event == "pointerUp": 0 else: 1), "atMs": base + atMs})
+    discard at("pointerDown", 90, 0)
+    discard at("pointerMove", 0, 10)
+    discard at("pointerMove", -110, 20)
     check heard.len == 0
-    check at("pointerUp", -110)
-    var steps = @[target.input.scrolled(key)[1]]
-    while uiTimersPending():
-      check not tick() # each picture first
-      relayout()
-      check tick()
-      steps.add target.input.scrolled(key)[1]
-    checkpoint $steps
-    check steps.len == 3 and steps[^1] == 200 and heard == @[steps[0].float, steps[1], steps[2]]
-    check steps[0] > steps[1] - steps[0] and steps[1] - steps[0] > steps[2] - steps[1]
-    # A short drag is one jump.
-    discard at("pointerDown", 90)
-    discard at("pointerMove", 60)
-    discard at("pointerUp", 60)
-    check not uiTimersPending() and target.input.scrolled(key)[1] == 230
+    check at("pointerUp", -110, 25)
+    check target.input.scrolled(key)[1] == 200 and heard == @[200.0]
+    check not uiTimersPending()
 
   test "scrollTop scrolls a box when the app changes it":
     proc page(top: string): SvgNode =
