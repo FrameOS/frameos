@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   detectFlashSize,
   layoutMatchedPlatform,
+  layoutPlatformForPartitions,
+  releaseChip,
+  releaseChipFromChipName,
   releaseChipMismatch,
 } from "../../../../../../frontend/src/scenes/workspace/embeddedFlashImage";
 
@@ -13,6 +16,8 @@ const assets = [
   { name: "b", platform: "esp32-s3-16mb", size: 1 },
   { name: "c", platform: "esp32-c3-generic", size: 1 },
   { name: "d", platform: "esp32-c3-8mb", size: 1 },
+  { name: "e", platform: "esp32-generic", size: 1 },
+  { name: "f", platform: "esp32-16mb", size: 1 },
 ];
 
 describe("layoutMatchedPlatform", () => {
@@ -21,6 +26,12 @@ describe("layoutMatchedPlatform", () => {
     expect(layoutMatchedPlatform("esp32-c3-generic", "8MB", assets)).toBe("esp32-c3-8mb");
     expect(layoutMatchedPlatform("esp32-s3-generic", "8MB", assets)).toBe("esp32-s3-generic");
     expect(layoutMatchedPlatform("esp32-s3-generic", "16MB", assets)).toBe("esp32-s3-16mb");
+  });
+
+  it("keeps a classic ESP32 on its own images: 4 MB is its generic size", () => {
+    expect(layoutMatchedPlatform("esp32-generic", "4MB", assets)).toBe("esp32-generic");
+    expect(layoutMatchedPlatform("esp32-generic", "16MB", assets)).toBe("esp32-16mb");
+    expect(layoutMatchedPlatform("esp32-generic", "8MB", assets)).toBe("esp32-generic");
   });
 
   it("falls back to the generic image for an unknown size or a release without the match", () => {
@@ -54,6 +65,37 @@ describe("detectFlashSize", () => {
   });
 });
 
+describe("releaseChip", () => {
+  it("reads the chip off a release image or chip platform", () => {
+    expect(releaseChip("esp32-s3-16mb")).toBe("esp32-s3");
+    expect(releaseChip("esp32-s3")).toBe("esp32-s3");
+    expect(releaseChip("esp32-c3-generic")).toBe("esp32-c3");
+    expect(releaseChip("esp32")).toBe("esp32");
+    expect(releaseChip("esp32-generic")).toBe("esp32");
+    expect(releaseChip("esp32-32mb")).toBe("esp32");
+    // What no chip names stays the S3, as it always was.
+    expect(releaseChip("esp32-s3-epd7in5v2")).toBe("esp32-s3");
+    expect(releaseChip("")).toBe("esp32-s3");
+  });
+
+  it("names esptool's chips exactly: ESP32 is a prefix of the others", () => {
+    expect(releaseChipFromChipName("ESP32")).toBe("esp32");
+    expect(releaseChipFromChipName("ESP32-S3")).toBe("esp32-s3");
+    expect(releaseChipFromChipName("ESP32-C3")).toBe("esp32-c3");
+    expect(releaseChipFromChipName("ESP32-S2")).toBeNull();
+    expect(releaseChipFromChipName(undefined)).toBeNull();
+  });
+
+  it("picks a classic board's update image by its partition table", () => {
+    const table = (size: number) => [
+      { name: "nvs", type: 1, subtype: 2, offset: 0x9000, size: 0x6000 },
+      { name: "state", type: 1, subtype: 0x82, offset: 0x10000, size: size - 0x10000 },
+    ];
+    expect(layoutPlatformForPartitions("esp32", table(4 * 1024 * 1024), assets)).toBe("esp32-generic");
+    expect(layoutPlatformForPartitions("esp32", table(16 * 1024 * 1024), assets)).toBe("esp32-16mb");
+  });
+});
+
 describe("releaseChipMismatch", () => {
   // The image used to follow the configured hardware alone: a C3 or a classic
   // ESP32 got the S3 image written over it and boot-looped in the ROM.
@@ -61,6 +103,8 @@ describe("releaseChipMismatch", () => {
     expect(releaseChipMismatch("ESP32-S3", "esp32-s3-generic")).toBeNull();
     expect(releaseChipMismatch("ESP32-S3", "esp32-s3-32mb")).toBeNull();
     expect(releaseChipMismatch("ESP32-C3", "esp32-c3-generic")).toBeNull();
+    expect(releaseChipMismatch("ESP32", "esp32-generic")).toBeNull();
+    expect(releaseChipMismatch("ESP32", "esp32-16mb")).toBeNull();
     expect(releaseChipMismatch(undefined, "esp32-s3-generic")).toBeNull();
     expect(releaseChipMismatch("", "esp32-s3-generic")).toBeNull();
   });
@@ -68,10 +112,13 @@ describe("releaseChipMismatch", () => {
   it("refuses the other supported chip's image and names the fix", () => {
     expect(releaseChipMismatch("ESP32-C3", "esp32-s3-generic")).toMatch(/ESP32-C3.*built for the ESP32-S3/);
     expect(releaseChipMismatch("ESP32-S3", "esp32-c3-8mb")).toMatch(/ESP32-S3.*built for the ESP32-C3/);
+    expect(releaseChipMismatch("ESP32", "esp32-s3-generic")).toMatch(/a classic ESP32.*built for the ESP32-S3/);
+    expect(releaseChipMismatch("ESP32-S3", "esp32-generic")).toMatch(/ESP32-S3.*built for the classic ESP32/);
   });
 
   it("refuses chips FrameOS publishes no firmware for", () => {
-    expect(releaseChipMismatch("ESP32", "esp32-s3-generic")).toMatch(/only has firmware for the ESP32-S3 and ESP32-C3/);
-    expect(releaseChipMismatch("ESP32-S2", "esp32-s3-generic")).toMatch(/only has firmware for the ESP32-S3 and ESP32-C3/);
+    expect(releaseChipMismatch("ESP32-S2", "esp32-s3-generic")).toMatch(
+      /only has firmware for the ESP32-S3, the ESP32-C3 and the classic ESP32/
+    );
   });
 });

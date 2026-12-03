@@ -297,6 +297,19 @@ describe("GET /api/frames/[frameId]/firmware/manifest", () => {
       linkedClient: { scopes: ["frame:managed"] } as never,
     });
     expect((await manifest("esp32-s3-generic")).status).toBe(200);
+
+    // The classic ESP32 says "esp32" too, with localRenderSupported, which
+    // that older firmware never sent: it gets its own images and no other.
+    authMock.mockResolvedValue({
+      frame: {
+        id: frameId,
+        hardware: { platform: "esp32", localRenderSupported: false },
+      } as never,
+      linkedClient: { scopes: ["frame:managed"] } as never,
+    });
+    expect((await manifest("esp32-s3-generic")).status).toBe(409);
+    expect((await manifest("esp32-c3-generic")).status).toBe(409);
+    expect((await manifest("esp32-8mb")).status).toBe(404);
   });
 
   it("404s when the release has no such asset", async () => {

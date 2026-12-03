@@ -1024,7 +1024,7 @@ describe("Esp32CloudFlasher", () => {
     clickFlash();
 
     const alert = await screen.findByRole("alert", undefined, { timeout: 5000 });
-    expect(alert.textContent).toMatch(/only has firmware for the ESP32-S3 and ESP32-C3/);
+    expect(alert.textContent).toMatch(/a classic ESP32.*built for the ESP32-S3/);
     // Not a link problem: no slower retry, nothing written, no code spent.
     expect(esptool.calls.main).toHaveBeenCalledOnce();
     expect(esptool.calls.writeFlash).not.toHaveBeenCalled();

@@ -19,13 +19,26 @@ const firmwareListingUrl = '/api/frames/firmware'
 const releasePlatformByHardware: Record<string, string> = {
   'esp32-s3': 'esp32-s3-generic',
   'esp32-c3': 'esp32-c3-generic',
+  esp32: 'esp32-generic',
 }
 
 /** The platform string this frame is known by: what the device reported at
  * enrollment (cloud frames) or the configured embedded platform (backend
- * frames, which have no device-reported hardware). */
+ * frames, which have no device-reported hardware).
+ *
+ * A report of plain "esp32" is the classic ESP32's only when it also says
+ * `localRenderSupported`: firmware from before 2026-08 reported "esp32" for
+ * every chip, which was an S3, and never sent that field. */
 export function frameHardwarePlatform(frame: FrameType): string {
-  return (frame.hardware?.platform ?? frame.embedded?.platform ?? '').toLowerCase()
+  const reported = frame.hardware?.platform
+  if (typeof reported === 'string' && reported) {
+    const platform = reported.toLowerCase()
+    if (platform === 'esp32' && typeof frame.hardware?.localRenderSupported !== 'boolean') {
+      return 'esp32-s3'
+    }
+    return platform
+  }
+  return (frame.embedded?.platform ?? '').toLowerCase()
 }
 
 /** Whether a published release asset is known for this frame's platform —

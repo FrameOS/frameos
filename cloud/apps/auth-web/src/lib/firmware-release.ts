@@ -29,8 +29,8 @@ export function releaseByVersionApiUrl(version: string): string {
 
 // One signed image per chip × flash layout (embedded/esp32/ci_build_image.sh,
 // the esp32 jobs in .github/workflows/docker-publish-multi.yml). The generic
-// pair IS the 8 MB S3 / 4 MB C3 layout; the others carry the layout in the
-// name. Every image carries every panel driver and selects one at runtime
+// ones ARE the 8 MB S3 / 4 MB C3 / 4 MB classic ESP32 layouts; the others
+// carry the layout in the name. Every image carries every panel driver and selects one at runtime
 // (`set panel` over serial / NVS). The self-hosted backend keeps the same
 // table in EMBEDDED_FLASH_PROFILES (backend/app/tasks/embedded_firmware.py),
 // and a device names its own entry when it asks for an OTA manifest
@@ -38,12 +38,16 @@ export function releaseByVersionApiUrl(version: string): string {
 export const esp32ReleasePlatforms = [
   "esp32-s3-generic",
   "esp32-c3-generic",
+  "esp32-generic",
   "esp32-s3-4mb",
   "esp32-s3-16mb",
   "esp32-s3-32mb",
   "esp32-c3-8mb",
   "esp32-c3-16mb",
   "esp32-c3-32mb",
+  "esp32-8mb",
+  "esp32-16mb",
+  "esp32-32mb",
 ] as const;
 
 // Explicit allow-list of platform -> exact asset suffix. The upstream host and
@@ -96,8 +100,31 @@ export const otaAssets = esp32ReleasePlatforms.map((platform) => ({
 }));
 
 // The chip family a release platform is built for, from its name
-// ("esp32-s3-16mb" -> "esp32-s3"); undefined for anything not an ESP32 image.
+// ("esp32-s3-16mb" -> "esp32-s3", "esp32-8mb" -> "esp32", the classic
+// ESP32); undefined for anything not an ESP32 image.
 export function releasePlatformChip(platform: string): string | undefined {
+  const match = /^(esp32-(?:s3|c3))(?:-|$)/.exec(platform);
+  if (match) {
+    return match[1];
+  }
+  return /^esp32-(?:generic|\d+mb)$/.test(platform) ? "esp32" : undefined;
+}
+
+// The chip a hardware report names: "esp32-s3" | "esp32-c3" (fos_platform_name),
+// or "esp32" for the classic ESP32 — whose report also says
+// `localRenderSupported`. Firmware from before 2026-08 said "esp32" for every
+// chip, which was an S3, and never sent that field: such a report names no
+// chip that can be checked.
+function reportedChip(hardware: Record<string, unknown>): string | undefined {
+  const platform = hardware.platform;
+  if (typeof platform !== "string") {
+    return undefined;
+  }
+  if (platform === "esp32") {
+    return typeof hardware.localRenderSupported === "boolean"
+      ? "esp32"
+      : undefined;
+  }
   const match = /^(esp32-(?:s3|c3))(?:-|$)/.exec(platform);
   return match?.[1];
 }
@@ -107,10 +134,11 @@ export function releasePlatformChip(platform: string): string | undefined {
  * own platform (fos_ota_platform: chip x flash layout it was BUILT with) and
  * the cloud cannot know the layout — an E1002 is a 32 MB chip running the 8 MB
  * layout — but it does know the chip: the enrollment / hello hardware report
- * carries `platform: "esp32-s3" | "esp32-c3"` (fos_platform_name). A C3 asking
- * for an S3 image is either a bug or a stolen token being used to fetch
- * images, and either way the answer is no. Older reports that say just
- * "esp32" (or a non-ESP32 board with no OTA at all) cannot be checked and pass.
+ * carries `platform: "esp32-s3" | "esp32-c3" | "esp32"` (fos_platform_name).
+ * A C3 asking for an S3 image is either a bug or a stolen token being used to
+ * fetch images, and either way the answer is no. Older reports that say just
+ * "esp32" without `localRenderSupported` (or a non-ESP32 board with no OTA at
+ * all) cannot be checked and pass.
  */
 export function otaPlatformMatchesHardware(
   platform: string,
@@ -120,15 +148,11 @@ export function otaPlatformMatchesHardware(
   if (!chip) {
     return false;
   }
-  const reported =
-    hardware && typeof hardware === "object" && !Array.isArray(hardware)
-      ? (hardware as { platform?: unknown }).platform
-      : undefined;
-  if (typeof reported !== "string") {
+  if (!hardware || typeof hardware !== "object" || Array.isArray(hardware)) {
     return true;
   }
-  const reportedChip = releasePlatformChip(reported);
-  return reportedChip === undefined ? true : reportedChip === chip;
+  const reported = reportedChip(hardware as Record<string, unknown>);
+  return reported === undefined ? true : reported === chip;
 }
 
 /** The bare app image for a platform, or undefined on an older release. */
