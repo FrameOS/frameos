@@ -510,11 +510,17 @@ function StandaloneCard(): JSX.Element {
       {custom || chosen?.panelSelectable ? (
         <Field
           label="Panel"
-          hint={custom ? 'The e-paper or screen wired to the board.' : 'The panel plugged into the board.'}
+          hint={
+            custom
+              ? 'The e-paper or screen wired to the board.'
+              : chosen?.panelChoices.length
+                ? "The screen's controller changes from batch to batch, and the frame asks it which. Pick one only if the screen stays blank."
+                : 'The panel plugged into the board.'
+          }
         >
           <select className={inputClass} value={choices.panel} onChange={(event) => setPanel(event.target.value)}>
-            <option value="">Choose the panel…</option>
-            {esp32Panels.map((option) => (
+            {chosen?.panelChoices.length ? null : <option value="">Choose the panel…</option>}
+            {(chosen?.panelChoices.length ? chosen.panelChoices : esp32Panels).map((option) => (
               <option key={option.key} value={option.key}>
                 {option.label}
               </option>

@@ -516,6 +516,32 @@ EMBEDDED_XTEINK_X4_PINS = {
     "mosi": 10,
     "pwr": -1,
 }
+# XTEINK X4 Pro (ESP32-S3, 16 MB flash, 8 MB PSRAM): the X4's 800x480 glass
+# on other pins, so it runs the on-device renderer. The panel's controller
+# varies by batch (SSD1677, UC8179 or UC8279): EPD_4in26_X4PRO asks the
+# glass at boot and runs EPD_4in26, EPD_4in26_UC8179 or EPD_4in26_UC8279
+# (components/frameos_display/xteink_x4pro.h). Pins, keys and the I2C bus from
+# FreeInk's hardware-confirmed bring-up (Free-Ink/freeink-sdk
+# docs/xteink-x4pro-support.md). The bus, SDA39/SCL38, holds the BM8563 clock
+# (0x51, a PCF8563), the CW2017 fuel gauge (0x63, fos_gauge.c) and the GT911
+# touch panel (0x5d, its supply the board's rails). The frontlight is two
+# PWMs (fos_frontlight.c), the firmware's own. Its TF slot is not read yet:
+# it has no chip select, so it needs the S3's SDMMC host.
+EMBEDDED_XTEINK_X4_PRO_PINS = {
+    "rst": 14,
+    "dc": 18,
+    "cs": 13,
+    "cs2": -1,
+    "busy": 6,
+    "sck": 12,
+    "mosi": 11,
+    "pwr": -1,
+}
+EMBEDDED_XTEINK_X4_PRO_I2C = {"i2cBuses": "sda=39,scl=38"}
+# Its GT911 on that bus, INT GPIO10, reset GPIO4; the supply is the board's
+# rails (GPIO1 high, GPIO2 low: fos_board_rails). Parity with fos_board.c's
+# k_touch_pins, nothing provisions it.
+EMBEDDED_XTEINK_X4_PRO_TOUCH = {"touchPins": "sda=39,scl=38,int=10,rst=4,en=-1"}
 # Seeed XIAO ePaper Driver Board (the TRMNL DIY kits): XIAO ESP32-S3 Plus
 # carrier with EPD on SCK7/MOSI9, CS44, DC10, RST38, BUSY4.
 EMBEDDED_XIAO_EPAPER_DRIVER_BOARD_PINS = {
@@ -958,6 +984,26 @@ EMBEDDED_HARDWARE_PRESETS: dict[str, dict[str, Any]] = {
         "gpioButtons": [{"pin": 3, "label": "POWER"}],
         **EMBEDDED_XTEINK_X4_BATTERY,
     },
+    "xteink_x4_pro": {
+        "device": "waveshare.EPD_4in26_X4PRO",
+        # The panel that asks the controller which it is; a frame that names
+        # one (EPD_4in26 for the SSD1677 batches, EPD_4in26_UC8179,
+        # EPD_4in26_UC8279) keeps it.
+        "panelSelectable": True,
+        "flashSize": "16MB",
+        "psramMB": 8,
+        # The panel is landscape and the reader is held portrait, as the
+        # reTerminal Sticky is: a new frame starts at this rotation.
+        "rotate": 270,
+        "pins": EMBEDDED_XTEINK_X4_PRO_PINS,
+        "gpioButtons": [
+            {"pin": 3, "label": "POWER"},
+            {"pin": 0, "label": "LEFT"},
+            {"pin": 7, "label": "RIGHT"},
+        ],
+        **EMBEDDED_XTEINK_X4_PRO_I2C,
+        **EMBEDDED_XTEINK_X4_PRO_TOUCH,
+    },
     "esp32_c3_042_oled": {
         "device": "oled.ssd1306_72x40",
         "platform": "esp32-c3",
@@ -1352,6 +1398,20 @@ EMBEDDED_BOARD_KEYS: dict[str, list[dict[str, Any]]] = {
     "trmnl_og_diy_kit": [{"label": "BOOT", "role": "primary"}, {"label": "KEY3", "role": "next"}],
     "trmnl_4in26_diy_kit": [{"label": "BOOT", "role": "primary"}, {"label": "KEY1", "role": "next"}],
     "xteink_x4": [{"label": "POWER", "role": "primary"}],
+    # Which of LEFT and RIGHT turns which way is FreeInk's reading of the
+    # stock firmware (Left the previous page): not checked on a frame.
+    # Laid out as the reTerminal Sticky's: held portrait (rotate 270), the
+    # page keys on its long sides point at the panel's bottom (LEFT) and top
+    # (RIGHT) edges as it comes, so they are Prev and Next through the
+    # rotation, and held together they lock the screen; Back is a swipe from
+    # the left edge. HOME is the capacitive pad below the glass, the GT911's
+    # key (fos_board_extras): the scene list, and held its settings.
+    "xteink_x4_pro": [
+        {"label": "POWER", "role": "primary"},
+        {"label": "LEFT", "role": "down", "lock": [0.5, 1]},
+        {"label": "RIGHT", "role": "up", "lock": [0.5, 0]},
+        {"label": "HOME", "role": "menu"},
+    ],
     "esp32_c3_042_oled": [{"label": "BOOT", "role": "primary"}],
     "seeed_sensecap_indicator_d1": [{"label": "BUTTON", "role": "screen"}],
     "sunton_esp32_8048s070": _ONE_SCREEN_KEY_BOOT,
@@ -1498,6 +1558,12 @@ EMBEDDED_EXTRA_PANELS = {
     # The Elecrow CrowPanel 4.2"'s glass in black and white on Elecrow's
     # waveforms, with partial updates (EPD_4in2.c, whose own entry is four greys).
     "EPD_4in2_BW": FOS_PIXEL_1BPP,
+    # The XTEINK X4 Pro's 4.26" glass by batch (components/frameos_display/
+    # xteink_x4pro.c): the panel that asks the controller which it is, and
+    # the two UltraChip ones to name (the SSD1677 batches are EPD_4in26).
+    "EPD_4in26_X4PRO": FOS_PIXEL_1BPP,
+    "EPD_4in26_UC8179": FOS_PIXEL_1BPP,
+    "EPD_4in26_UC8279": FOS_PIXEL_1BPP,
 }
 EMBEDDED_PANEL_FORMATS.update(EMBEDDED_EXTRA_PANELS)
 # Device keys for those panels (the `waveshare.<key>` convention does not fit).
@@ -1512,6 +1578,9 @@ EMBEDDED_DEVICE_PANELS = {
     "lcd.st7789_320x240": "LCD_ST7789_320x240",
     "waveshare.EPD_5in79_BW": "EPD_5in79_BW",
     "waveshare.EPD_4in2_BW": "EPD_4in2_BW",
+    "waveshare.EPD_4in26_X4PRO": "EPD_4in26_X4PRO",
+    "waveshare.EPD_4in26_UC8179": "EPD_4in26_UC8179",
+    "waveshare.EPD_4in26_UC8279": "EPD_4in26_UC8279",
 }
 EMBEDDED_SUPPORTED_PANELS = {"none", *EMBEDDED_PANEL_FORMATS.keys()}
 EMBEDDED_FLASH_OFFSET = "0x0"

@@ -33,6 +33,7 @@ export const TOUCH_PRESETS = new Set([
   'elecrow_crowpanel_advance_7',
   'elecrow_crowpanel_advance_2in8',
   'elecrow_crowpanel_rotary_1in46',
+  'xteink_x4_pro',
 ])
 
 export interface StandaloneBoard {
@@ -42,6 +43,9 @@ export interface StandaloneBoard {
   panelSelectable: boolean
   /** Its own default panel, as a console key. */
   defaultPanel: string | null
+  /** The panels it can have, as console keys, when that is a short list (the
+   * XTEINK X4 Pro's glass by batch): picked from these, not every panel. */
+  panelChoices: { key: string; label: string }[]
   /** The rotation the board is held at (the Sticky stands portrait). */
   rotate: number | null
   touch: boolean
@@ -69,6 +73,10 @@ export const standaloneBoards: StandaloneBoard[] = Object.entries(ESP32_HARDWARE
     label: config!.label,
     panelSelectable: config!.panelSelectable === true,
     defaultPanel: consolePanelKey(config!.device),
+    panelChoices: (config!.panelChoices ?? []).flatMap(({ device, label }) => {
+      const key = consolePanelKey(device)
+      return key ? [{ key, label }] : []
+    }),
     rotate: typeof config!.rotate === 'number' ? config!.rotate : null,
     touch: TOUCH_PRESETS.has(key),
     fast: deviceIsFast(config!.device),

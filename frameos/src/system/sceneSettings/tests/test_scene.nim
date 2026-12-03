@@ -1606,6 +1606,54 @@ block the_frame_page_offers_tap_and_click_sounds:
   frameSettingsApply = nil
   echo "tap and click sounds ok"
 
+block the_frame_page_offers_a_frontlight:
+  # A frontlit e-paper (an ESP32's fos_frontlight.c): Display has its lamp's
+  # level and color, a pick goes to the host as a number on Save.
+  var
+    applied: seq[JsonNode]
+    lamp = true
+  frameSettingsRead = proc (): JsonNode {.nimcall, gcsafe, raises: [].} =
+    {.cast(gcsafe).}:
+      result = %*{"wifi": {"state": "connected", "ssid": "Home", "rssi": -61, "ip": "192.168.1.20",
+        "networks": ["Home"], "scanning": false, "password": true},
+        "rotate": 270, "renderScale": 0, "version": "2026.12.3"}
+      if lamp:
+        result["frontlight"] = %0
+        result["frontlightWarmth"] = %50
+  frameSettingsApply = proc (values: JsonNode) {.nimcall, gcsafe, raises: [].} =
+    {.cast(gcsafe).}: applied.add values
+  let scene = settings.exportedScene.init(SceneSettingsId.SceneId, frameConfig, logger, %*{})
+  scene.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather", "opened": "frame"}})
+  proc boxes(): seq[UiRegion] = uiTarget(SceneSettingsId, 1, create = false).regions.filterIt(it.field == 4)
+  proc words(): string = texts(SceneSettingsScene(scene).tree(480, 480, false, "", info = frameSettingsRead()))
+  discard scene.draw()
+  scene.openSection(SDisplay)
+  discard scene.draw()
+  doAssert "Light\nOff\n" in words() and "Light color\nCool\nCooler\nNeutral\n" in words(), words()
+  # Rotation, Scale, Light, Light color: the one before last; 50 % its
+  # fourth choice.
+  scene.scrollToEnd()
+  scene.tap(boxes()[^2])
+  discard scene.draw()
+  if previews.len > 0: scene.draw().writeFile(previews / "frame-frontlight-open.png")
+  scene.tap(regionWith(OptionBase + 3))
+  discard scene.draw()
+  scene.tap(regionWith(1))
+  doAssert applied.len == 1 and applied[0] == %*{"frontlight": 50}, $applied
+  scene.send("close", %*{})
+  # A frame without one has neither.
+  lamp = false
+  let plain = settings.exportedScene.init(SceneSettingsId.SceneId, frameConfig, logger, %*{})
+  plain.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather", "opened": "frame"}})
+  discard plain.draw()
+  plain.openSection(SDisplay)
+  discard plain.draw()
+  doAssert "Light" notin texts(SceneSettingsScene(plain).tree(480, 480, false, "", info = frameSettingsRead()))
+  plain.send("close", %*{})
+  frameSettingsRead = nil
+  frameSettingsApply = nil
+  echo "frontlight ok"
+
 block the_frame_page_offers_how_long_a_tap_keeps_it_awake:
   var
     applied: seq[JsonNode]

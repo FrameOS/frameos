@@ -59,6 +59,8 @@ describe("standalone boards", () => {
     expect(keys).toContain("seeed_reterminal_e1002");
     expect(keys).toContain("seeed_sensecap_indicator_d1");
     expect(keys).toContain("seeed_xiao_ee04");
+    // The X4 Pro is an S3 with PSRAM, unlike the X4: it runs on its own.
+    expect(keys).toContain("xteink_x4_pro");
     // A C3 or a Pico is a thin client.
     for (const thin of ["trmnl_og", "trmnl_bwry", "xteink_x4", "esp32_c3_042_oled"]) {
       expect(keys).not.toContain(thin);
@@ -69,6 +71,7 @@ describe("standalone boards", () => {
   it("reads a ?board= link", () => {
     expect(boardFromQuery("?board=seeed_reterminal_e1002")).toBe("seeed_reterminal_e1002");
     expect(boardFromQuery("?board=custom")).toBe(CUSTOM_BOARD);
+    expect(boardFromQuery("?board=xteink_x4_pro")).toBe("xteink_x4_pro");
     expect(boardFromQuery("?board=trmnl_og")).toBeNull();
     expect(boardFromQuery("")).toBeNull();
   });
@@ -101,6 +104,28 @@ describe("standaloneProvisioning", () => {
       { key: "hardware", value: "seeed_xiao_ee04", secret: false },
       { key: "panel", value: "EPD_7in3e", secret: false },
     ]);
+  });
+
+  it("asks an X4 Pro's glass which it is, and names a batch's controller only when picked", () => {
+    const x4 = standaloneBoards.find((board) => board.key === "xteink_x4_pro")!;
+    expect(x4.panelSelectable).toBe(true);
+    expect(x4.defaultPanel).toBe("EPD_4in26_X4PRO");
+    expect(x4.panelChoices.map((choice) => choice.key)).toEqual([
+      "EPD_4in26_X4PRO",
+      "EPD_4in26",
+      "EPD_4in26_UC8179",
+      "EPD_4in26_UC8279",
+    ]);
+    // The default panel is the board's own: no `set panel` for it.
+    const asked = standaloneProvisioning(choices({ board: "xteink_x4_pro", panel: "EPD_4in26_X4PRO" })).settings;
+    expect(asked.map((setting) => setting.key)).not.toContain("panel");
+    const named = standaloneProvisioning(choices({ board: "xteink_x4_pro", panel: "EPD_4in26_UC8279" })).settings;
+    expect(named.slice(0, 2)).toEqual([
+      { key: "hardware", value: "xteink_x4_pro", secret: false },
+      { key: "panel", value: "EPD_4in26_UC8279", secret: false },
+    ]);
+    // Every other board picks from every panel.
+    expect(standaloneBoards.find((board) => board.key === "seeed_xiao_ee04")!.panelChoices).toEqual([]);
   });
 
   it("wires any other S3 by its panel, the XIAO's pins unless told", () => {

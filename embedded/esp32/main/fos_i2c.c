@@ -44,6 +44,7 @@ static const struct {
     [FOS_I2C_AXP2101] = {"axp2101", 0x34},
     [FOS_I2C_TCA9554] = {"tca9554", 0x20},
     [FOS_I2C_QMI8658] = {"qmi8658", 0x6b},
+    [FOS_I2C_CW2017] = {"cw2017", 0x63},
 };
 
 /* Two chips FrameOS knows answer at 0x6b: the reTerminal E-series' SY6974B
@@ -55,9 +56,11 @@ static const struct {
 
 static bool identity_ok(size_t chip, i2c_master_dev_handle_t dev)
 {
-    if (chip != FOS_I2C_QMI8658 && chip != FOS_I2C_SY6974B) return true;
+    if (chip != FOS_I2C_QMI8658 && chip != FOS_I2C_SY6974B && chip != FOS_I2C_CW2017) return true;
     uint8_t reg = 0x00, who = 0;
     if (i2c_master_transmit_receive(dev, &reg, 1, &who, 1, I2C_XFER_TIMEOUT_MS) != ESP_OK) return false;
+    /* A CW2017's VERSION: 0xA0 while it starts, 0x0D or 0x0F running. */
+    if (chip == FOS_I2C_CW2017) return who == 0xA0 || (who & 0xFD) == 0x0D;
     return (who == QMI8658_WHO_AM_I) == (chip == FOS_I2C_QMI8658);
 }
 

@@ -35,6 +35,10 @@ typedef enum {
     /* Six-axis IMU, 0x6b (the AMOLED 1.75: fos_imu.c). The SY6974B's address
      * too: whichever says WHO_AM_I 0x05 at register 0 is the IMU. */
     FOS_I2C_QMI8658 = 9,
+    /* Fuel gauge, 0x63 (fos_gauge.c; the XTEINK X4 Pro). The CrowPanel
+     * watch's touch controller answers there too: only a chip whose version
+     * register reads a CW2017's is one. */
+    FOS_I2C_CW2017 = 10,
     FOS_I2C_CHIP_COUNT
 } fos_i2c_chip_t;
 

@@ -1856,6 +1856,27 @@ internal RAM** (`used_diram`: the store's work arrays of one change left
 the store's kept block +86, the scene store's origins +52 (a constant), and
 `grouped` moving its entries instead of copying them -156 in `system.nim`.
 
+## The XTEINK X4 Pro (2026-12-03)
+
+The preset (#1218): a probe for which of three controllers a batch of its
+glass has, the UC8179 and UC8279 drivers, the CW2017 gauge, the GT911's
+Home pad and the frontlight, measured against main (33beb5f7e) by two local
+builds of the generic S3 image: **+5,856 app bytes**. The probe and the two
+UltraChip drivers 2,119; `fos_gauge.c` +669; the frame page's Light and
+Light color +578; strings +554; `fos_frontlight.c` 516; the panel table and
+`EPD_4in26.c` +310; `fos_board.c` +211 (the 80-byte cell profile, the
+rails); the rest (frame settings, keys, console, touch, config) +0.8 KB.
+The first version was +16,464: its TF slot moved to a pull request of its
+own (8.7 KB, below), and what took the rest down was the UltraChip command
+sequences as byte tables walked by one loop where each command was a call,
+with the probe's read and write as one clocking loop (−276); the gauge read
+in one I2C burst and its profile checked with one read (−218); the frame
+page's Light, Light color and stay-awake rows built by one function (−321);
+the light's two settings read as integers (−112 in the frame settings) and
+its mix as one function a string (−54); and one `fos_board_extras()` lookup
+for what only that board has, where each was a function (−83). The warmth
+(Light color) is 736 of the total: one level for both strings was +5,120.
+
 ---
 
 # Back under 90 %? Bluetooth's +157 KB, and everything else (2026-12-02)

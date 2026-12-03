@@ -88,6 +88,24 @@ def build_groups():
                 "value": "waveshare.EPD_4in2_BW",
                 "label": 'Waveshare 4.2" 400x300 Black/White (ESP32, Elecrow CrowPanel 4.2")',
             })
+        if v.key == "EPD_4in26":
+            # The XTEINK X4 Pro's glass, whose controller depends on the
+            # batch: the ESP32 panel that asks it which, and the UltraChip
+            # ones to name.
+            waveshare_devices.extend([
+                {
+                    "value": "waveshare.EPD_4in26_X4PRO",
+                    "label": 'XTEINK X4 Pro 4.26" 800x480 Black/White (ESP32, controller detected)',
+                },
+                {
+                    "value": "waveshare.EPD_4in26_UC8179",
+                    "label": 'XTEINK X4 Pro 4.26" 800x480 Black/White (ESP32, UC8179)',
+                },
+                {
+                    "value": "waveshare.EPD_4in26_UC8279",
+                    "label": 'XTEINK X4 Pro 4.26" 800x480 Black/White (ESP32, UC8279)',
+                },
+            ])
         if v.key == "EPD_7in3e":
             waveshare_devices.append({
                 "value": WAVESHARE_RPI_ZERO_PHOTOPAINTER_7IN3E_DEVICE,
@@ -181,6 +199,10 @@ def build_esp32_panels():
             panels.append({"key": "EPD_5in79_BW", "label": 'Good Display 5.79" 792x272 Black/White (Elecrow CrowPanel)'})
         if v.key == "EPD_4in2":
             panels.append({"key": "EPD_4in2_BW", "label": 'Waveshare 4.2" 400x300 Black/White (Elecrow CrowPanel)'})
+        if v.key == "EPD_4in26":
+            panels.append({"key": "EPD_4in26_X4PRO", "label": 'XTEINK X4 Pro 4.26" 800x480 Black/White (controller detected)'})
+            panels.append({"key": "EPD_4in26_UC8179", "label": 'XTEINK X4 Pro 4.26" 800x480 Black/White (UC8179)'})
+            panels.append({"key": "EPD_4in26_UC8279", "label": 'XTEINK X4 Pro 4.26" 800x480 Black/White (UC8279)'})
     return panels
 
 

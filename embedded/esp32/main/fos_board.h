@@ -107,10 +107,32 @@ typedef struct {
     const char *label;
 } fos_board_key_t;
 size_t fos_board_expander_keys(const char *hardware_preset, fos_board_key_t *out, size_t max);
+/* What a board has that no shared table says, NULL for a board with none of
+ * it: the XTEINK X4 Pro's Home pad, gauge, charger line and frontlight. One
+ * lookup for them all, where a function each cost flash for one board. */
+typedef struct {
+    /* A key the touch controller reports beside its glass (fos_buttons.c
+     * adds it as FOS_BUTTON_TOUCH_KEY): its label, NULL for none. The X4
+     * Pro's capacitive Home pad, the GT911's key bit. */
+    const char *touch_key;
+    /* The cell profile a CellWise CW2017 fuel gauge needs (80 bytes,
+     * FOS_CW2017_BATINFO_LEN), NULL for none: the gauge reports 0 % until it
+     * has one, and its numbers are this cell's alone. The X4 Pro's, as its
+     * stock firmware loads it. */
+    const uint8_t *cw2017_profile;
+    /* The charger's status line, high while it charges, -1 for none: the X4
+     * Pro's GPIO21, all its CW2017 cannot say. */
+    int8_t charge_pin;
+    /* A frontlight's two LED strings, cool and warm, each a PWM that is on
+     * high, -1 for none (fos_frontlight.c). The X4 Pro's GPIO8 and GPIO9. */
+    int8_t light[2];
+} fos_board_extras_t;
+const fos_board_extras_t *fos_board_extras(const char *hardware_preset);
 /* GPIOs the board drives at boot, before anything it powers is probed: its
  * peripherals' supplies (fos_charger_latch_power drives them). NULL for a
  * board without; else a list ended by pin -1. The Elecrow CrowPanel 2.01"
- * watch's GPIO47 high and GPIO40 low, the 1.46" rotary's GPIO1 high. */
+ * watch's GPIO47 high and GPIO40 low, the 1.46" rotary's GPIO1 high, the
+ * XTEINK X4 Pro's GPIO1 high and GPIO2 low (its GT911's supply). */
 typedef struct {
     int pin;
     int level;

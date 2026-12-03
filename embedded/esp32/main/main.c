@@ -35,6 +35,7 @@
 #include "esp_timer.h"
 
 #include "fos_assets.h"
+#include "fos_frontlight.h"
 #include "fos_assets_flash.h"
 #include "fos_assets_sd.h"
 #include "fos_battery.h"
@@ -512,6 +513,7 @@ void app_main(void)
      * status LED that follows it (fos_led.c) lights with it. */
     fos_led_init();
     fos_buzzer_init();
+    fos_frontlight_apply();
     /* Before the buttons: a voice key held at the first look starts a
      * voice session (docs/voice-chat.md), and the session asks which
      * plane takes it: a backend's fields came with the config, the cloud's

@@ -39,6 +39,7 @@
 #define FOS_TOUCH_REG_X_MAX 0x8048      /* x_output_max L/H, then y_output_max L/H */
 #define FOS_TOUCH_REG_STATUS 0x814E     /* bit 7: a report is ready; bits 0-3: fingers */
 #define FOS_TOUCH_STATUS_READY 0x80
+#define FOS_TOUCH_STATUS_KEY 0x10 /* a key beside the glass is down (the X4 Pro's Home pad) */
 /* The contract's pointer wire (docs/events-contract.json `pointer.wireMax`). */
 #define FOS_TOUCH_WIRE_MAX 32767
 
@@ -208,6 +209,9 @@ bool fos_touch_process_events(void);
 bool fos_touch_pending(void);
 /* A finger is on the glass now (the touch task's last report). */
 bool fos_touch_finger_down(void);
+/* The controller's own key is down (FOS_TOUCH_STATUS_KEY, as its last
+ * ready report said: a key held still sends no new one). */
+bool fos_touch_key_down(void);
 /* The touch panel is configured and answered at boot. */
 bool fos_touch_present(void);
 /* The interrupt line (-1 = none), for the wake log. */

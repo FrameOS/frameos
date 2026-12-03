@@ -29,6 +29,7 @@
 #include "fos_assets.h"
 #include "fos_assets_flash.h"
 #include "fos_assets_sd.h"
+#include "fos_frontlight.h"
 #include "fos_battery.h"
 #include "fos_board.h"
 #include "fos_buttons.h"
@@ -614,7 +615,7 @@ static int cmd_set(int argc, char **argv)
                "deep_sleep|deep_sleep_on_battery|wake_check|awake_input|wake_schedule|"
                "battery_pin|battery_divider|battery_enable_pin|buzzer_pin|buzzer_tone_hz|touch_beep|click_sounds|bluetooth|mic_pins|voice_chat|"
                "auto_rotate|imu_axes|"
-               "cpu_mode|brightness|dim_after|dim_brightness|led_pin|led_type|i2c_buses|touch_pins|codec_pins|"
+               "cpu_mode|brightness|dim_after|dim_brightness|frontlight|frontlight_warmth|led_pin|led_type|i2c_buses|touch_pins|codec_pins|"
                "pins|gpio_buttons|ap_psk> "
                "<value...>\n");
         return 1;
@@ -781,6 +782,15 @@ static int cmd_set(int argc, char **argv)
               "rst=5,dc=4,cs=21,cs2=-1,busy=6,sck=8,mosi=10,pwr=-1",
               "3:POWER",
               0, 2.0f, -1, 0, 0 },
+            /* XTEINK X4 Pro (ESP32-S3, 16 MB flash, 8 MB PSRAM): the X4's
+             * glass on other pins (FreeInk's bring-up), its controller asked
+             * at boot (SSD1677, UC8179 or UC8279 by batch: xteink_x4pro.h).
+             * Touch, the Home pad, the TF slot, the CW2017 gauge and the
+             * frontlight are the board's (fos_board.c). */
+            { "xteink_x4_pro", "EPD_4in26_X4PRO",
+              "rst=14,dc=18,cs=13,cs2=-1,busy=6,sck=12,mosi=11,pwr=-1",
+              "3:POWER\n0:LEFT\n7:RIGHT",
+              -1, 2.0f, -1, 0, 0 },
             /* ESP32-C3 dev board with the 0.42" SSD1306 OLED (HW-675 / 01Space):
              * I2C on SDA GPIO5 / SCL GPIO6 carried as mosi/sck, BOOT on GPIO9,
              * 4 MB flash, no PSRAM, no battery. */
@@ -1176,6 +1186,12 @@ static int cmd_set(int argc, char **argv)
     else if (strcmp(key, "dim_brightness") == 0) {
         int pct = atoi(value);
         config->dim_brightness = (uint8_t)(pct < 0 ? 0 : pct > 100 ? 100 : pct);
+    }
+    /* A frontlit e-paper's lamp and its warmth, percent (fos_frontlight.c). */
+    else if (strcmp(key, "frontlight") == 0 || strcmp(key, "frontlight_warmth") == 0) {
+        int pct = atoi(value);
+        *(key[10] ? &config->frontlight_warmth : &config->frontlight) = (uint8_t)(pct < 0 ? 0 : pct > 100 ? 100 : pct);
+        fos_frontlight_apply();
     }
     else if (strcmp(key, "dim_after") == 0) {
         uint32_t seconds = strtoul(value, NULL, 10);

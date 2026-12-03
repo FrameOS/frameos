@@ -21,6 +21,7 @@ export type FrameEmbeddedHardwarePreset =
   | 'trmnl_og_diy_kit'
   | 'trmnl_4in26_diy_kit'
   | 'xteink_x4'
+  | 'xteink_x4_pro'
   | 'esp32_c3_042_oled'
   | 'seeed_sensecap_indicator_d1'
   | 'sunton_esp32_8048s070'
@@ -465,6 +466,7 @@ export interface FrameType {
         | 'elecrow_crowpanel_5in79'
         | 'elecrow_crowpanel_advance_2in8'
         | 'elecrow_crowpanel_epd_4in2'
+        | 'xteink_x4_pro'
       pins?: {
         cs?: number
         sck?: number

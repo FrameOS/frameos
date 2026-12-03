@@ -315,6 +315,9 @@ static uint32_t s_hz = 0; /* the controller's clock (attach) */
 static uint8_t s_addr = 0;
 static int s_x_max = 0, s_y_max = 0;
 static bool s_swap = false;
+/* The GT911's key bit (FOS_TOUCH_STATUS_KEY) as its last ready report had
+ * it: written by the touch task, read by the button task's poll. */
+static volatile bool s_key_down = false;
 static int s_mirror = 0; /* FOS_BOARD_TOUCH_MIRROR_*, after the swap */
 static SemaphoreHandle_t s_irq = NULL;
 static portMUX_TYPE s_queue_lock = portMUX_INITIALIZER_UNLOCKED;
@@ -422,6 +425,11 @@ static bool dequeue(fos_touch_event_t *out, fos_touch_passed_t *passed)
 bool fos_touch_pending(void)
 {
     return s_count > 0;
+}
+
+bool fos_touch_key_down(void)
+{
+    return s_key_down;
 }
 
 bool fos_touch_finger_down(void)
@@ -750,6 +758,7 @@ static int read_points(fos_touch_point_t *points)
         return -1;
     }
     int count = fos_touch_decode(report, sizeof(report), points, FOS_TOUCH_POINTS_MAX);
+    if (report[0] & FOS_TOUCH_STATUS_READY) s_key_down = (report[0] & FOS_TOUCH_STATUS_KEY) != 0;
     /* Every ready report is cleared, one that does not decode too: left set,
      * the controller sends no other. */
     if (report[0] & FOS_TOUCH_STATUS_READY) reg_write_byte(FOS_TOUCH_REG_STATUS, 0);

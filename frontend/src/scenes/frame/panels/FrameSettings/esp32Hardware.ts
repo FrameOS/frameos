@@ -253,6 +253,18 @@ export const ESP32_XTEINK_X4_PIN_LAYOUT: Esp32PinLayout = {
   pwr: -1,
 }
 
+// Mirrors EMBEDDED_XTEINK_X4_PRO_PINS.
+export const ESP32_XTEINK_X4_PRO_PIN_LAYOUT: Esp32PinLayout = {
+  rst: 14,
+  dc: 18,
+  cs: 13,
+  cs2: -1,
+  busy: 6,
+  sck: 12,
+  mosi: 11,
+  pwr: -1,
+}
+
 export const ESP32_SEEED_RETERMINAL_STICKY_PIN_LAYOUT: Esp32PinLayout = {
   rst: 17,
   dc: 16,
@@ -460,6 +472,9 @@ export interface Esp32HardwarePresetConfig {
   sdCardAssets?: Esp32SdCardAssets
   /** A carrier board for many panels: `device` is only the default, and picking another keeps the preset. */
   panelSelectable?: boolean
+  /** The panels the board can have, for a short pick (the flasher's): the
+   * XTEINK X4 Pro's glass by batch, `device` the one that asks it. */
+  panelChoices?: { device: string; label: string }[]
   /** The rotation the board is held at, set when the preset is picked: the
    * Sticky's 3.97" panel is landscape, and the board stands portrait. */
   rotate?: number
@@ -536,6 +551,26 @@ export const ESP32_HARDWARE_PRESET_CONFIGS: Partial<Record<FrameEmbeddedHardware
     flashSize: '16MB',
     psramMB: 0,
     pins: ESP32_XTEINK_X4_PIN_LAYOUT,
+  },
+  // The X4's glass on an S3 with PSRAM: a standalone frame. Its controller
+  // depends on the batch, and the firmware asks it which (EPD_4in26_X4PRO).
+  xteink_x4_pro: {
+    label: 'XTEINK X4 Pro (4.26" ESP32-S3)',
+    platform: EMBEDDED_ESP32_S3,
+    device: 'waveshare.EPD_4in26_X4PRO',
+    // The controller goes by batch; the firmware asks it, and one named
+    // here wins over what it answers.
+    panelSelectable: true,
+    panelChoices: [
+      { device: 'waveshare.EPD_4in26_X4PRO', label: 'Ask the screen at boot (recommended)' },
+      { device: 'waveshare.EPD_4in26', label: 'SSD1677' },
+      { device: 'waveshare.EPD_4in26_UC8179', label: 'UC8179' },
+      { device: 'waveshare.EPD_4in26_UC8279', label: 'UC8279' },
+    ],
+    flashSize: '16MB',
+    psramMB: 8,
+    rotate: 270,
+    pins: ESP32_XTEINK_X4_PRO_PIN_LAYOUT,
   },
   esp32_c3_042_oled: {
     label: 'ESP32-C3 0.42" OLED dev board (I2C, thin client)',
@@ -1052,6 +1087,7 @@ export const ESP32_PIN_LAYOUT_PRESETS: { value: string; label: string; pins: Esp
     pins: ESP32_XIAO_EPAPER_DRIVER_BOARD_PIN_LAYOUT,
   },
   { value: 'xteink-x4', label: 'XTEINK X4 (ESP32-C3)', pins: ESP32_XTEINK_X4_PIN_LAYOUT },
+  { value: 'xteink-x4-pro', label: 'XTEINK X4 Pro (ESP32-S3)', pins: ESP32_XTEINK_X4_PRO_PIN_LAYOUT },
   {
     value: 'seeed-reterminal-sticky',
     label: 'Seeed reTerminal Sticky',

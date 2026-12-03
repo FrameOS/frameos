@@ -392,6 +392,27 @@ const AwakeAfterInput = [("0", "Sleep as soon as it can"), ("60", "1 minute"), (
   ## Power choices (PowerSettingsFields.tsx), with the frame's own value
   ## added when it is none of them.
 
+const FrontlightLevels = [("0", "Off"), ("10", "10%"), ("25", "25%"), ("50", "50%"), ("75", "75%"),
+                         ("100", "100%")]
+  ## A frontlit e-paper's lamp (an ESP32's fos_frontlight.c), in percent.
+const FrontlightWarmths = [("0", "Cool"), ("25", "Cooler"), ("50", "Neutral"), ("75", "Warmer"),
+                           ("100", "Warm")]
+  ## Its two strings' mix: 0 the cool one alone, 100 the warm one alone.
+
+proc choiceField(name, label, own, unit: string, choices: openArray[(string, string)]): JsonNode =
+  ## A number picked from `choices`, with the frame's own value (`own`, then
+  ## `unit`) added when it is none of them.
+  result = field(name, label, "integer")
+  let options = newJArray()
+  var listed = false
+  for (value, text) in choices:
+    options.elems.add option(value, text)
+    if value == own:
+      listed = true
+  if not listed:
+    options.elems.add option(own, own & unit)
+  result.put("options", options)
+
 proc scaleLabel(scale: string): string =
   scale & "\xc3\x97"
 
@@ -537,6 +558,12 @@ proc frameFields(self: SceneSettingsScene, info: JsonNode, autoScale: string): J
       options.elems.add option(step, scaleLabel(step))
     scale.put("options", options)
     result.elems.add scale
+    let lamp = info{"frontlight"}
+    if not lamp.isNil:
+      # Only a frontlit e-paper: the host says so by handing its lamp over.
+      result.elems.add choiceField("frontlight", "Light", $lamp.getInt(), "%", FrontlightLevels)
+      result.elems.add choiceField("frontlightWarmth", "Light color", $info{"frontlightWarmth"}.getInt(50), "%",
+        FrontlightWarmths)
   if section == SSounds and not info{"clickSounds"}.isNil:
     # Only a frame that makes them (a buzzer, a speaker, an LED that follows
     # them): the host says so by handing the mode over.
@@ -548,18 +575,8 @@ proc frameFields(self: SceneSettingsScene, info: JsonNode, autoScale: string): J
     result.elems.add sounds
   if section == SPower and not info{"awakeAfterInputSeconds"}.isNil:
     # Only a frame that deep-sleeps: the host says so by handing it over.
-    var awake = field("awakeAfterInputSeconds", "Stay awake after a press or tap", "integer")
-    options = newJArray()
-    let seconds = $info{"awakeAfterInputSeconds"}.getInt(300)
-    var listed = false
-    for (value, label) in AwakeAfterInput:
-      options.elems.add option(value, label)
-      if value == seconds:
-        listed = true
-    if not listed:
-      options.elems.add option(seconds, seconds & " seconds")
-    awake.put("options", options)
-    result.elems.add awake
+    result.elems.add choiceField("awakeAfterInputSeconds", "Stay awake after a press or tap",
+      $info{"awakeAfterInputSeconds"}.getInt(300), " seconds", AwakeAfterInput)
   if section == SClock and not info{"clock"}.isNil:
     # An ESP32's clock, set by hand where no network time reaches it.
     let clock = field("clock", "Date and time", "string")

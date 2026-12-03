@@ -27,7 +27,13 @@ configured with: they are read as `primary`.
 
 1. **No Back key:** two keys pressed together are Back. Pressed and let go,
    `back`; held, Home. Nobody presses two keys at once by accident, so this
-   costs nothing else, and no press waits for it.
+   costs nothing else, and no press waits for it. **Never the page keys of a
+   reader held in the hand** (the reTerminal Sticky's UP and DOWN, the XTEINK
+   X4 Pro's LEFT and RIGHT): Prev and Next squeezed together to go back is
+   nothing anyone would guess. Those readers have a touch screen, so their
+   Back is the swipe in from the left edge, and their page keys held
+   together are the screen lock (below). A new board held in the hand goes
+   the same way.
 2. **No microphone:** the Action key held is Home.
 3. **A touch screen:** a swipe in from the left edge is `back`, from the right
    `forward`, up from the bottom Home, down from the top the frame's
@@ -94,6 +100,7 @@ configured with: they are read as `primary`.
 | PhotoPainter | KEY1 (voice) | BOOT is Next | KEY1 and BOOT together | held together | — |
 | XIAO ePaper EE02–EE05 | KEY2 (Home) | KEY1 / KEY3 | two keys together | held together | — |
 | TRMNL DIY kits | BOOT (Home) | KEY3 or KEY1 is Next | both together | held together | — |
+| XTEINK X4 Pro | POWER (Home) | LEFT / RIGHT | a swipe | HOME (the touch pad), POWER held, a swipe (LEFT and RIGHT held: the screen lock) | — |
 | TRMNL OG / BWRY, XIAO 7.5", C3 OLED, XTEINK X4 | the one key (Home) | — | — | the key held | — |
 | 13.3E6 | BOOT (voice) | — | — | — | — |
 | SenseCAP Indicator, Sunton 7", CrowPanel Advance 7.0" | — | — | swipe | swipe; the key held | BUTTON / BOOT |
@@ -111,8 +118,10 @@ beside the green REFRESH key. So unrotated RIGHT is Prev and LEFT Next (their
 `EMBEDDED_BOARD_KEYS` directions are `left` and `right`), and turned upside
 down the other way round. The Sticky's UP and DOWN are up and down in the
 portrait it is held in, 270 degrees from its panel, so on the panel unrotated
-they are `left` and `right`. A direction is always where the key sits on the
-panel unrotated, seen from the front.
+they are `left` and `right`. The XTEINK X4 Pro is held the same way, its
+LEFT and RIGHT under the glass: on the panel unrotated LEFT is `down` and
+RIGHT `up`, Prev and Next as it is held. A direction is always where the key
+sits on the panel unrotated, seen from the front.
 
 The XIAO ePaper boards' key order and the PhotoPainter's (which key is easier
 to reach) have not been checked on the hardware yet.
@@ -122,10 +131,12 @@ to reach) have not been checked on the hardware yet.
 A frame carried about (the Sticky in a pocket, on a fridge within reach of
 children) can be locked, so nothing pressed or touched does anything. On the
 reTerminal Sticky UP and DOWN, its second and third keys, held together for a
-second lock it, with one thumb, and held together again unlock it. No other
+second lock it, with one thumb, and held together again unlock it; on the
+XTEINK X4 Pro, a reader held the same way, LEFT and RIGHT do. No other
 pair does anything there: two keys pressed at once are hard to hit with one
 hand, a pair held short of the lock would mean nothing, and the glass has
-the swipes for Back and Home.
+the swipes for Back and Home. That pair is never Back either (rule 1 of
+"When a board lacks a key").
 
 - Two keys a board marks `lock` in `EMBEDDED_BOARD_KEYS` (each with where it
   sits on the panel unrotated, `[x, y]` as shares of its width and height)

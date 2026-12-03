@@ -82,6 +82,8 @@ idf_component_register(
         "photo_painter_pmic.c"
         "oled_ssd1306.c"
         "it8951.c"
+        "xteink_x4pro.c"
+        "xteink_x4pro_detect.c"
         "lcd_st7701s_rgb.c"
         "lcd_qspi_amoled.c"
         "lcd_qspi_box.c"

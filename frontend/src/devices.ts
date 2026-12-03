@@ -117,6 +117,18 @@ export const devices: OptionGroup<Option>[] = [
       { value: 'waveshare.EPD_4in2bc', label: 'Waveshare 4.2" (BC) 400x300 Black/White/Yellow' },
       { value: 'waveshare.EPD_4in2c', label: 'Waveshare 4.2" (C) 400x300 Black/White/Yellow' },
       { value: 'waveshare.EPD_4in26', label: 'Waveshare 4.26" 800x480 4 Grayscale' },
+      {
+        value: 'waveshare.EPD_4in26_X4PRO',
+        label: 'XTEINK X4 Pro 4.26" 800x480 Black/White (ESP32, controller detected)',
+      },
+      {
+        value: 'waveshare.EPD_4in26_UC8179',
+        label: 'XTEINK X4 Pro 4.26" 800x480 Black/White (ESP32, UC8179)',
+      },
+      {
+        value: 'waveshare.EPD_4in26_UC8279',
+        label: 'XTEINK X4 Pro 4.26" 800x480 Black/White (ESP32, UC8279)',
+      },
       { value: 'waveshare.EPD_4in37b', label: 'Waveshare 4.37" (B) 480x176 Black/White/Red' },
       { value: 'waveshare.EPD_4in37g', label: 'Waveshare 4.37" (G) 512x368 Black/White/Yellow/Red' },
       { value: 'waveshare.EPD_5in65f', label: 'Waveshare 5.65" (F) 600x448 7 Color' },

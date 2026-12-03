@@ -40,6 +40,10 @@ export const BOARD_KEYS: Record<string, BoardKeys> = {
     gpioButtons: [{"pin": 3, "label": "POWER", "role": "primary"}],
     eventMap: [{"event": "button", "match": {"label": "POWER", "action": "longPress"}, "emit": "sceneSwitcher", "as": {}}],
   },
+  "xteink_x4_pro": {
+    gpioButtons: [{"pin": 3, "label": "POWER", "role": "primary"}, {"pin": 0, "label": "LEFT", "role": "down"}, {"pin": 7, "label": "RIGHT", "role": "up"}],
+    eventMap: [{"event": "button", "match": {"label": "POWER", "action": "longPress"}, "emit": "sceneSwitcher", "as": {}}, {"event": "button", "match": {"label": "HOME", "action": "press"}, "emit": "sceneSwitcher", "as": {}}, {"event": "button", "match": {"label": "HOME", "action": "longPress"}, "emit": "sceneSettings", "as": {}}, {"event": "button", "match": {"role": "prev", "action": "longPress"}, "emit": "setCurrentScene", "as": {"direction": "prev"}}, {"event": "button", "match": {"role": "next", "action": "longPress"}, "emit": "setCurrentScene", "as": {"direction": "next"}}, {"event": "button", "match": {"label": "LEFT+RIGHT", "action": "longPress"}, "emit": "screenLock", "as": {"keys": [[0.5, 1], [0.5, 0]]}}, {"event": "edgeSwipe", "match": {"edge": "right"}, "emit": "forward", "as": {}}, {"event": "edgeSwipe", "match": {"edge": "left"}, "emit": "back", "as": {}}, {"event": "edgeSwipe", "match": {"edge": "bottom"}, "emit": "sceneSwitcher", "as": {}}, {"event": "edgeSwipe", "match": {"edge": "top"}, "emit": "sceneSettings", "as": {"page": "frame"}}],
+  },
   "esp32_c3_042_oled": {
     gpioButtons: [{"pin": 9, "label": "BOOT", "role": "primary"}],
     eventMap: [{"event": "button", "match": {"label": "BOOT", "action": "longPress"}, "emit": "sceneSwitcher", "as": {}}],

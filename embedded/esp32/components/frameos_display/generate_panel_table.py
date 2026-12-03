@@ -74,6 +74,24 @@ PARTIAL_PANELS = {
         "NULL",
         "NULL",
     ),
+    # The XTEINK X4 Pro's UltraChip batches: DU on the panel's OTP waveforms
+    # (xteink_x4pro.c).
+    "EPD_4in26_UC8179": (
+        "fos_x4pro_uc8179_partial_init",
+        "fos_x4pro_uc_partial_show",
+        "fos_x4pro_uc_rest",
+        "NULL",
+        "NULL",
+        "NULL",
+    ),
+    "EPD_4in26_UC8279": (
+        "fos_x4pro_uc8279_partial_init",
+        "fos_x4pro_uc_partial_show",
+        "fos_x4pro_uc_rest",
+        "NULL",
+        "NULL",
+        "NULL",
+    ),
     "EPD_10in3": (
         "fos_it8951_10in3_partial_init",
         "fos_it8951_10in3_partial_show",
@@ -132,6 +150,50 @@ EXTRA_PANELS = [
         "clear": "EPD_4in2_Clear_BW",
         "display": "EPD_4in2_Display_BW",
         "sleep": "EPD_4IN2_Sleep",
+    },
+    {
+        # The XTEINK X4 Pro's 4.26" glass, whose controller depends on the
+        # batch: fos_display_init asks it which (xteink_x4pro.h) and runs
+        # EPD_4in26 (the SSD1677 batches) or one of the two below. Its own
+        # slots are the SSD1677's.
+        "name": "EPD_4in26_X4PRO",
+        "width": 800,
+        "height": 480,
+        "format": 1,  # FOS_PIXEL_1BPP
+        "bus": 0,
+        "header": "xteink_x4pro.h",
+        "init": "fos_x4pro_ssd1677_init",
+        "clear": "EPD_4in26_Clear",
+        "display": "EPD_4in26_Display",
+        "sleep": "EPD_4in26_Sleep",
+    },
+    {
+        # The X4 Pro batches with an UltraChip UC8179 (xteink_x4pro.c), in
+        # black and white on the panel's OTP waveforms, partial updates in
+        # PARTIAL_PANELS.
+        "name": "EPD_4in26_UC8179",
+        "width": 800,
+        "height": 480,
+        "format": 1,  # FOS_PIXEL_1BPP
+        "bus": 0,
+        "header": "xteink_x4pro.h",
+        "init": "fos_x4pro_uc8179_init",
+        "clear": "fos_x4pro_uc_clear",
+        "display": "fos_x4pro_uc_display",
+        "sleep": "fos_x4pro_uc_sleep",
+    },
+    {
+        # ... and with an UltraChip UC8279 (its glass from gate 120).
+        "name": "EPD_4in26_UC8279",
+        "width": 800,
+        "height": 480,
+        "format": 1,  # FOS_PIXEL_1BPP
+        "bus": 0,
+        "header": "xteink_x4pro.h",
+        "init": "fos_x4pro_uc8279_init",
+        "clear": "fos_x4pro_uc_clear",
+        "display": "fos_x4pro_uc_display",
+        "sleep": "fos_x4pro_uc_sleep",
     },
     {
         "name": "OLED_SSD1306_72x40",
@@ -499,7 +561,7 @@ def generate(repo_root: Path, out_dir: Path) -> None:
         "",
     ]
     parts.extend(f'#include "{header.name}"' for header in headers)
-    parts.extend(f'#include "{panel["header"]}"' for panel in EXTRA_PANELS)
+    parts.extend(f'#include "{header}"' for header in dict.fromkeys(panel["header"] for panel in EXTRA_PANELS))
     parts.extend([
         "",
         "/* A wrapper that only forwards is not in the table: the driver's own",

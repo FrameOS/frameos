@@ -1,4 +1,5 @@
 #include "fos_client.h"
+#include "fos_frontlight.h"
 #include "fos_cpu.h"
 #include "fos_heap_walk.h"
 #include "fos_json_guard.h"
@@ -795,6 +796,9 @@ static bool s_display_dark = false;
 
 static void display_power(bool on)
 {
+    /* A frontlit e-paper's lamp goes with the screen; the glass keeps its
+     * picture and renders on, as any e-paper's. */
+    fos_frontlight_power(on);
     if (fos_display_power(on) != ESP_OK) return;
     bool was_dark = s_display_dark;
     s_display_dark = !on;
@@ -4115,6 +4119,7 @@ static void deep_sleep_power_down(void)
 {
     fos_codec_sleep();
     fos_imu_sleep();
+    fos_frontlight_sleep();
     esp_err_t err = fos_display_prepare_deep_sleep();
     if (err != ESP_OK && err != ESP_ERR_NOT_SUPPORTED) {
         ESP_LOGW(TAG, "deep sleep: panel supply stayed on: %s", esp_err_to_name(err));
