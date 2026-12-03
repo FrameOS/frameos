@@ -484,9 +484,11 @@ edge swipes if the frame should change scenes from the screen:
   Android 16 device.
 - **16 KB page sizes are linked for, not run on.** Every ELF here is linked
   with `-Wl,-z,max-page-size=16384` (the runtime, `libframeosshm.so`, OpenSSL)
-  because Play requires it of an app targeting Android 15+, but the devices at
-  hand report 4 KB pages (`getconf PAGESIZE`), so a 16 KB boot was not run
-  (2026-12-02).
+  because Play requires it of an app targeting Android 15+, and
+  `check-page-size.sh` fails `build.sh` and `build-bundle.sh` when a library in
+  what they made is aligned for less (a 4 KB one loads on a 4 KB device all
+  the same, so nothing else would notice). The devices at hand report 4 KB
+  pages (`getconf PAGESIZE`), so a 16 KB boot was not run (2026-12-02).
 
 ## What Android does not do
 

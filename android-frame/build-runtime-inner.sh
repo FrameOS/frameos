@@ -46,7 +46,10 @@ SSLDIR="$WORK/openssl-$ABI"
 # The OpenSSL android config finds the NDK by looking for `clang` on $PATH,
 # then uses the per-triple wrapper in that directory.
 export PATH="$BIN:$PATH"
-if [ ! -f "$SSLDIR/lib/libssl.a" ]; then
+# Built again when a build root's copy predates the 16 KB link flag below
+# (the stamp is written after it): a cached 4 KB OpenSSL would otherwise be
+# copied into every APK from that root.
+if [ ! -f "$SSLDIR/lib/libssl.a" ] || [ ! -f "$SSLDIR/.max-page-size-16384" ]; then
   curl -sL -o "$WORK/openssl.tar.gz" https://github.com/openssl/openssl/releases/download/openssl-3.0.16/openssl-3.0.16.tar.gz
   rm -rf "$WORK/openssl-src" && mkdir -p "$WORK/openssl-src"
   tar xf "$WORK/openssl.tar.gz" -C "$WORK/openssl-src" --strip-components=1
@@ -60,6 +63,7 @@ if [ ! -f "$SSLDIR/lib/libssl.a" ]; then
   # there; this is appended to the shared libraries link line.
   make -j4 CNF_LDFLAGS="-Wl,-z,max-page-size=16384" >/dev/null
   make install_sw >/dev/null
+  touch "$SSLDIR/.max-page-size-16384"
   cd "$WORK/repo/frameos"
 fi
 echo "== glob (bionic has none)"

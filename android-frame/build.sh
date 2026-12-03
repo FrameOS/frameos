@@ -89,8 +89,9 @@ mkdir -p "out/lib/$ABI"
   -Wl,-z,max-page-size=16384 jni/frameosshm.c
 
 cd out
-# The dex and the JNI library into the APK aapt2 made (python3, which the
-# build needs anyway, rather than zip, which not every host has).
+# The dex and lib/<abi>/ (the runtime, OpenSSL, the JNI library) into the APK
+# aapt2 made (python3, which the build needs anyway, rather than zip, which not
+# every host has).
 python3 - app-unsigned.apk classes.dex lib <<'PY'
 import os, sys, zipfile
 with zipfile.ZipFile(sys.argv[1], "a", zipfile.ZIP_DEFLATED) as apk:
@@ -112,5 +113,8 @@ APK="frameos-frame-$ABI.apk"
 # Leave only the signed APK: everything else is a build step.
 cd ..
 rm -rf out/classes out/classes.dex out/app-unsigned.apk out/app-aligned.apk out/*.apk.idsig out/assets out/res.zip out/lib
+# Every library in it is linked for 16 KB pages (Play's rule; a 4 KB one
+# would load on every device at hand all the same).
+./check-page-size.sh "out/$APK"
 ls -lh "out/$APK"
 echo "versionName $VERSION_NAME, versionCode $VERSION_CODE"

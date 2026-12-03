@@ -94,12 +94,14 @@ with zipfile.ZipFile(sys.argv[2], "w", zipfile.ZIP_DEFLATED) as out:
             path = os.path.join(root, name)
             out.write(path, os.path.relpath(path, base))
 PY
+./check-page-size.sh "$B/base.zip"
 java -jar "$BUNDLETOOL" build-bundle --modules="$B/base.zip" --output="$B/app.aab"
 
 [ -f "$KEYSTORE" ] || { echo "no keystore at $KEYSTORE" >&2; exit 1; }
 jarsigner -keystore "$KEYSTORE" -storepass "$KEYPASS" -keypass "$KEYPASS" \
   "$B/app.aab" "$ALIAS" >/dev/null
 
-java -jar "$BUNDLETOOL" validate --bundle="$B/app.aab" 2>&1 | grep -v '^WARNING' | tail -3
+# validate fails the script itself; its summary is printed without the warnings.
+java -jar "$BUNDLETOOL" validate --bundle="$B/app.aab" 2>&1 | { grep -v '^WARNING' || true; } | tail -3
 ls -lh "$B/app.aab"
 echo "versionName $VERSION_NAME, versionCode $VERSION_CODE"
