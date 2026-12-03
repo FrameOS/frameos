@@ -77,6 +77,27 @@
       }
     },
     {
+      "name": "cloud frame without PSRAM between check-ins",
+      "plane": "cloud",
+      "frame": {
+        "id": "c4b",
+        "status": "active",
+        "connected": false,
+        "last_seen_at": "2026-10-12T11:59:00Z",
+        "next_wake_at": "2026-10-12T12:04:00Z",
+        "next_render_at": "2026-10-12T12:04:00Z",
+        "sleep_reason": "checkin",
+        "scenes_checksum": "abc"
+      },
+      "expect": {
+        "label": "offline",
+        "activity": "next check-in in 4 min",
+        "deploy": null,
+        "firmware": null,
+        "active": true
+      }
+    },
+    {
       "name": "cloud frame overdue",
       "plane": "cloud",
       "frame": {

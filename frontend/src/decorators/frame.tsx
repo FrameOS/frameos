@@ -586,6 +586,11 @@ export function frameCheckinDescription(
     return null
   }
   const approx = checkin.announced ? '' : '~'
+  if (checkin.kind === 'sleeping' && checkin.reason === 'checkin') {
+    // A board without PSRAM, awake and pulling its pictures: the socket is a
+    // check-in after each one (docs/cloud-frames.md "A board without PSRAM").
+    return `next check-in ${formatFrameRelativeFuture(checkin.wakeAt, now, approx)}`
+  }
   if (checkin.kind === 'sleeping') {
     const parts = [`asleep · wakes ${formatFrameRelativeFuture(checkin.wakeAt, now, approx)}`]
     if (checkin.renderAt) {

@@ -2911,6 +2911,22 @@ function CloudDeployStatus({
         tone="warn"
       />
     )
+  } else if (offline && checkin?.kind === 'sleeping' && checkin.reason === 'checkin') {
+    // A board without PSRAM, awake: FrameOS Cloud draws its pictures, and its
+    // one TLS session goes to the cloud's socket after each picture's pull.
+    const checkinClock = new Date(checkin.wakeAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    connection = (
+      <CloudStatusRow
+        label="Connection"
+        value="Between check-ins"
+        detail={
+          'This board has no PSRAM, so it connects to FrameOS Cloud for its commands after each picture it pulls. ' +
+          `Next check-in ${formatFrameRelativeFuture(checkin.wakeAt)} (${checkinClock}). ` +
+          'Pushes queue on the account and apply then.'
+        }
+        tone="muted"
+      />
+    )
   } else if (offline && checkin?.kind === 'sleeping') {
     // A battery frame between wakes: not a problem, just a schedule. Say
     // when the push lands rather than "offline".

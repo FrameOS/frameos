@@ -30,6 +30,8 @@ main/                     boot orchestration + platform modules
   fos_render_pull.c       the thin-client pull's URL, ETag and answers: backend or cloud (host-tested)
   fos_ota.c               signed release OTA (manifest + streaming verify) when an OTA partition exists
   fos_cloud.c             cloud-managed frames: claim-token enrollment + management WS
+  fos_checkin.c           a board without PSRAM's cloud check-in between pulls: when one is due,
+                          when it is through, its memory floors (host-tested)
   fos_url_guard.c         provider URL rules: local-host exception for plain http/ws, ws_url
                           override guard, origin comparison for the OTA bearer, and "is this
                           request's Origin its own Host" for the HTTP server (host-tested)

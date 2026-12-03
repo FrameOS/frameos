@@ -1,4 +1,5 @@
 #include "fos_cloud.h"
+#include "fos_checkin.h"
 #include "fos_restart.h"
 #include "fos_buzzer.h"
 #include "fos_cloud_contract.h"
@@ -178,7 +179,49 @@ static bool s_ws_ready = false;
  * -1 = no ready frame yet this session. */
 static volatile int s_initial_pending = -1;
 static volatile int s_initial_dispatched = 0;
+/* When the ready frame or the session's last verb came: a check-in closes
+ * after a quiet moment past it (fos_checkin.h). */
+static volatile int64_t s_last_verb_us = 0;
 static TaskHandle_t s_task = NULL;
+
+/* A board without PSRAM (fos_checkin.h): its TLS is on the internal heap,
+ * one session at a time, so the management socket is opened for a check-in
+ * after a pass and closed again, never kept. Decided once, at the first ask:
+ * the PSRAM a board has does not change. */
+static int s_in_turns = -1;
+/* The link's one turn on such a board: the check-in holds it while its
+ * socket is open, an update's run (fos_ota.c) while it fetches. A counting
+ * semaphore, not a mutex: the render task takes it for a check-in and the
+ * cloud task gives it back once the socket is down. */
+static SemaphoreHandle_t s_link_turn = NULL;
+/* The render task asks (open), the cloud task dials; the render task asks it
+ * closed (closing), the cloud task stops the client, gives the turn back
+ * and clears both. */
+static volatile bool s_checkin_open = false;
+static volatile bool s_checkin_closing = false;
+static int64_t s_checkin_opened_us = 0;
+static volatile int64_t s_checkin_last_end_us = -1;
+static uint32_t s_checkin_back_in_s = 0;
+static int64_t s_checkin_next_render_at = 0;
+
+bool fos_cloud_link_in_turns(void)
+{
+    if (s_in_turns < 0) s_in_turns = heap_caps_get_total_size(MALLOC_CAP_SPIRAM) == 0 ? 1 : 0;
+    return s_in_turns == 1;
+}
+
+bool fos_cloud_link_turn_take(uint32_t wait_ms)
+{
+    if (!fos_cloud_link_in_turns()) return true;
+    if (s_link_turn == NULL) return true; /* before fos_cloud_start: nothing else holds it */
+    return xSemaphoreTake(s_link_turn, pdMS_TO_TICKS(wait_ms)) == pdTRUE;
+}
+
+void fos_cloud_link_turn_give(void)
+{
+    if (!fos_cloud_link_in_turns() || s_link_turn == NULL) return;
+    xSemaphoreGive(s_link_turn);
+}
 
 fos_cloud_state_t fos_cloud_state(void) { return s_state; }
 
@@ -3870,6 +3913,7 @@ static void ws_handle_message(const char *data, size_t len)
          * this one is additive and outlives the session — the provider's
          * `403 insufficient_scope` is what removes the keys again. */
         fos_settings_cloud_scope_granted(service_settings_granted);
+        s_last_verb_us = esp_timer_get_time();
         s_ws_ready = true;
         s_ws_auth_failures = 0; /* a completed handshake clears the streak */
         ws_backoff_reset();
@@ -3908,6 +3952,7 @@ static void ws_handle_message(const char *data, size_t len)
         dispatch_lock_take();
         dispatch_verb(type, root, id, FOS_ORIGIN_CLOUD, false);
         dispatch_lock_give();
+        s_last_verb_us = esp_timer_get_time();
         /* Counted AFTER the dispatch: a set_scenes has written its payload
          * and a set_current_scene has queued its switch by now, so the
          * render task that stops waiting on this count finds them. */
@@ -3930,6 +3975,120 @@ bool fos_cloud_wait_initial_commands(uint32_t timeout_ms, int *pending_out)
         if (esp_timer_get_time() >= deadline) return false;
         vTaskDelay(pdMS_TO_TICKS(100));
     }
+}
+
+/* ------------------------------------------- the check-in (fos_checkin.h) */
+
+/* Work this session owes an answer to: an SD file being streamed, or a
+ * scene payload's ack (written by the store, acked by ws_poll_scene_ack) on a
+ * board that runs its scenes. One the cloud draws for writes the empty scene
+ * it is sent and never applies it (docs/server-rendering.md "Nothing to keep
+ * on the board"), so no ack comes to wait for. */
+static bool checkin_busy(void)
+{
+    return (s_scene_ack_pending && fos_client_renders_locally()) || fos_cloud_asset_jobs_pending();
+}
+
+bool fos_cloud_checkin_open(uint32_t back_in_s, int64_t next_render_at, bool before_sleep,
+                            bool input_held)
+{
+    if (!fos_cloud_link_in_turns() || s_state != FOS_CLOUD_ENROLLED || s_task == NULL ||
+        fos_wifi_state() != FOS_WIFI_CONNECTED) {
+        return false;
+    }
+    /* What the close says: the latest pass's wait, also for a session a
+     * deep-sleep pass opened and a verb then kept awake. */
+    s_checkin_back_in_s = back_in_s;
+    s_checkin_next_render_at = next_render_at;
+    if (s_checkin_open) return !s_checkin_closing;
+    if (!before_sleep && !fos_checkin_due(esp_timer_get_time(), s_checkin_last_end_us, input_held)) {
+        return false;
+    }
+    /* An update has the link (fos_ota.c): it hears the cloud again after. */
+    if (!fos_cloud_link_turn_take(0)) return false;
+    s_checkin_opened_us = esp_timer_get_time();
+    s_checkin_closing = false;
+    s_checkin_open = true;
+    xTaskNotifyGive(s_task);
+    return true;
+}
+
+/* Says when the board is back (the hub stores it, keeps the commands queued
+ * till then and drops the socket) and asks the cloud task to close. */
+static void checkin_log(const char *status)
+{
+    char line[200];
+    snprintf(line, sizeof(line),
+             "{\"event\":\"cloud:checkin\",\"source\":\"esp32\",\"status\":\"%s\","
+             "\"pending\":%d,\"handled\":%d,\"ms\":%lld,\"backIn\":%lu}",
+             status, s_initial_pending, s_initial_dispatched,
+             (long long)((esp_timer_get_time() - s_checkin_opened_us) / 1000),
+             (unsigned long)s_checkin_back_in_s);
+    /* The console too: a board without PSRAM runs the stub, whose log hook
+     * keeps nothing (and ESP_LOGI is compiled out). */
+    printf("%s\n", line);
+    frameos_nim_log_hook(line);
+}
+
+static void checkin_close(const char *status)
+{
+    if (!s_checkin_open || s_checkin_closing) return;
+    checkin_log(status);
+    if (s_ws_ready) {
+        fos_cloud_flush_logs(1000);
+        if (fos_cloud_announce_sleep(fos_checkin_back_in_seconds(s_checkin_back_in_s),
+                                     s_checkin_next_render_at, "checkin", false)) {
+            vTaskDelay(pdMS_TO_TICKS(250)); /* on the air before the client stops */
+        }
+    }
+    s_checkin_closing = true;
+    if (s_task) xTaskNotifyGive(s_task);
+}
+
+void fos_cloud_checkin_poll(void)
+{
+    if (!s_checkin_open || s_checkin_closing) return;
+    fos_checkin_progress_t progress =
+        fos_checkin_progress(s_ws_ready, s_initial_pending, s_initial_dispatched, checkin_busy(),
+                             esp_timer_get_time(), s_checkin_opened_us, s_last_verb_us);
+    if (progress == FOS_CHECKIN_WAITING) return;
+    checkin_close(progress == FOS_CHECKIN_DRAINED ? "drained" : s_ws_ready ? "timeout" : "no_session");
+}
+
+bool fos_cloud_checkin_wait(uint32_t timeout_ms)
+{
+    int64_t deadline = esp_timer_get_time() + (int64_t)timeout_ms * 1000LL;
+    while (s_checkin_open && !s_checkin_closing && fos_wifi_state() == FOS_WIFI_CONNECTED) {
+        /* Before a deep sleep the scene work a verb brought holds the sleep
+         * itself (sleep:held), so only the queue counts here. */
+        int64_t now = esp_timer_get_time();
+        fos_checkin_progress_t progress =
+            fos_checkin_progress(s_ws_ready, s_initial_pending, s_initial_dispatched, false, now,
+                                 s_checkin_opened_us, s_last_verb_us);
+        if (progress == FOS_CHECKIN_DRAINED) return true;
+        if (progress == FOS_CHECKIN_TIMED_OUT || now >= deadline) return false;
+        vTaskDelay(pdMS_TO_TICKS(100));
+    }
+    return false;
+}
+
+void fos_cloud_checkin_end(uint32_t timeout_ms)
+{
+    if (!s_checkin_open) return;
+    /* The pass a verb asked for (a switch, a render): what is queued behind
+     * it first, briefly, so the pull draws after all of it. */
+    int64_t through_by = esp_timer_get_time() + (int64_t)FOS_CHECKIN_FINISH_WAIT_MS * 1000LL;
+    while (s_checkin_open && !s_checkin_closing && s_ws_ready &&
+           !fos_checkin_queue_through(s_initial_pending, s_initial_dispatched, checkin_busy()) &&
+           esp_timer_get_time() < through_by) {
+        vTaskDelay(pdMS_TO_TICKS(50));
+    }
+    checkin_close(!s_ws_ready ? "no_session"
+                  : fos_checkin_queue_through(s_initial_pending, s_initial_dispatched, checkin_busy())
+                      ? "pass"
+                      : "pass_cut");
+    int64_t deadline = esp_timer_get_time() + (int64_t)timeout_ms * 1000LL;
+    while (s_checkin_open && esp_timer_get_time() < deadline) vTaskDelay(pdMS_TO_TICKS(50));
 }
 
 /* Jittered exponential backoff for the redial, as promised by
@@ -4180,9 +4339,15 @@ static bool ws_heap_ready(void)
     size_t largest_internal =
         heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     size_t free_psram = heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (free_internal >= FOS_CLOUD_WS_MIN_INTERNAL_FREE &&
-        largest_internal >= FOS_CLOUD_WS_MIN_INTERNAL_BLOCK &&
-        free_psram >= FOS_CLOUD_WS_MIN_PSRAM_FREE) {
+    /* A board without PSRAM does its TLS on the internal heap and has no
+     * PSRAM to ask for: before this it never dialed at all (fos_checkin.h). */
+    const bool in_turns = fos_cloud_link_in_turns();
+    const size_t need_free = in_turns ? FOS_CHECKIN_MIN_INTERNAL_FREE : FOS_CLOUD_WS_MIN_INTERNAL_FREE;
+    const size_t need_block = in_turns ? FOS_CHECKIN_MIN_INTERNAL_BLOCK : FOS_CLOUD_WS_MIN_INTERNAL_BLOCK;
+    const size_t need_psram = in_turns ? 0 : FOS_CLOUD_WS_MIN_PSRAM_FREE;
+    if (fos_checkin_dial_memory_ok(in_turns, free_internal, largest_internal, free_psram,
+                                   FOS_CLOUD_WS_MIN_PSRAM_FREE, FOS_CLOUD_WS_MIN_INTERNAL_FREE,
+                                   FOS_CLOUD_WS_MIN_INTERNAL_BLOCK)) {
         if (warned) {
             warned = false;
             ESP_LOGI(TAG, "ws: memory recovered (internal %u free/%u block, psram %u free); dialing again",
@@ -4193,7 +4358,7 @@ static bool ws_heap_ready(void)
     }
     /* Name the pool that is short: "low memory" alone sends people to the
      * wrong half of the device. */
-    const char *pool = free_psram < FOS_CLOUD_WS_MIN_PSRAM_FREE ? "PSRAM" : "internal RAM";
+    const char *pool = free_psram < need_psram ? "PSRAM" : "internal RAM";
     /* Kept short on purpose: s_last_error is a small fixed buffer and `status`
      * prints it on one line. The full numbers go to the log line below. */
     char detail[sizeof(s_last_error)];
@@ -4205,9 +4370,8 @@ static bool ws_heap_ready(void)
         warned = true;
         ESP_LOGW(TAG, "ws: %s — internal %u free/%u block (needs %u/%u), psram %u free (needs %u)",
                  detail, (unsigned)free_internal, (unsigned)largest_internal,
-                 (unsigned)FOS_CLOUD_WS_MIN_INTERNAL_FREE,
-                 (unsigned)FOS_CLOUD_WS_MIN_INTERNAL_BLOCK,
-                 (unsigned)free_psram, (unsigned)FOS_CLOUD_WS_MIN_PSRAM_FREE);
+                 (unsigned)need_free, (unsigned)need_block,
+                 (unsigned)free_psram, (unsigned)need_psram);
         ESP_LOGW(TAG, "ws: the link stays down until memory frees up; it retries on its own.");
         char event[288];
         snprintf(event, sizeof(event),
@@ -4332,7 +4496,35 @@ static bool ws_process_asset_jobs(void) { return false; }
 static bool ws_demote_requested(void) { return false; }
 static void ws_clear_demote_request(void) {}
 
+bool fos_cloud_checkin_open(uint32_t back_in_s, int64_t next_render_at, bool before_sleep,
+                            bool input_held)
+{
+    (void)back_in_s;
+    (void)next_render_at;
+    (void)before_sleep;
+    (void)input_held;
+    return false;
+}
+void fos_cloud_checkin_poll(void) {}
+bool fos_cloud_checkin_wait(uint32_t timeout_ms)
+{
+    (void)timeout_ms;
+    return false;
+}
+void fos_cloud_checkin_end(uint32_t timeout_ms) { (void)timeout_ms; }
+
 #endif /* FOS_CLOUD_HAVE_WS */
+
+/* The cloud task, once a check-in's socket is down (or the link went with
+ * it): the turn back to whoever waits for it. */
+static void checkin_released(void)
+{
+    if (!s_checkin_open) return;
+    s_checkin_last_end_us = esp_timer_get_time();
+    s_checkin_closing = false;
+    s_checkin_open = false;
+    fos_cloud_link_turn_give();
+}
 
 /* Return to standalone: drop the provider credentials, keep the device key
  * (docs/cloud-frames.md — a revoked frame still needs a fresh claim token to
@@ -4349,6 +4541,7 @@ static void ws_clear_demote_request(void) {}
 static void cloud_demote(const char *reason)
 {
     ws_stop();
+    checkin_released();
     nvs_erase_key_quiet("cloud_token");
     nvs_erase_key_quiet("cloud_fid");
     nvs_erase_key_quiet("cloud_ws");
@@ -4395,6 +4588,13 @@ static void cloud_task(void *arg)
     int64_t ws_stall_since_us = 0;
 
     while (true) {
+        /* A check-in the render task asked closed (fos_checkin.h): its
+         * client down and the turn back, Wi-Fi or not. */
+        if (s_checkin_closing) {
+            ws_stop();
+            ws_started = false;
+            checkin_released();
+        }
         if (s_unlink_requested) {
             /* Unlinked on the frame page (fos_cloud_unlink): the cloud hears
              * it first where it can (its frame says revoked, as when the
@@ -4433,11 +4633,34 @@ static void cloud_task(void *arg)
                 ws_started = false;
                 continue;
             }
+            if (fos_cloud_link_in_turns() && !s_checkin_open) {
+                /* A board without PSRAM: the socket only while a check-in
+                 * holds the turn. A redial a dead client scheduled waits for
+                 * the next one. */
+                if (ws_started) {
+                    ws_stop();
+                    ws_started = false;
+                }
+                ws_stall_since_us = 0;
+                ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(1000));
+                continue;
+            }
             if (!ws_started) {
                 ws_backoff_reset(); /* a fresh link starts from the minimum */
                 ws_start();
                 ws_started = true;
                 ws_stall_since_us = 0;
+#ifdef FOS_CLOUD_HAVE_WS
+                if (s_ws_client == NULL && fos_cloud_link_in_turns()) {
+                    /* No room to dial (ws_heap_ready said why): the check-in
+                     * is over now, not at its budget, which a deep sleep
+                     * would spend awake. */
+                    checkin_log("no_memory");
+                    ws_started = false;
+                    checkin_released();
+                    continue;
+                }
+#endif
             }
 #ifdef FOS_CLOUD_HAVE_WS
             /* Stall watchdog: the client library owns the fast redial loop,
@@ -4555,6 +4778,10 @@ esp_err_t fos_cloud_start(void)
 {
     static bool armed = false;
     if (s_dispatch_lock == NULL) s_dispatch_lock = xSemaphoreCreateMutex();
+    if (s_link_turn == NULL && fos_cloud_link_in_turns()) {
+        s_link_turn = xSemaphoreCreateBinary();
+        if (s_link_turn) xSemaphoreGive(s_link_turn);
+    }
     if (s_task != NULL) return ESP_OK;
     if (!armed) {
         /* Arm the private-network policy here, not in the task: main() brings

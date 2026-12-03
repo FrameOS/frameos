@@ -894,6 +894,23 @@ said 8,940 bytes used. The four 2 KB answers now come from the heap
 answer are frames of their own after the body is built: 5,224 bytes used,
 enrolling, on the same board. The rule gives 8.1 KB; the stack is 8.5 KB.
 
+### The cloud's socket on a board without PSRAM (2026-12-03, unmeasured)
+
+An ESP32-C3 or a classic ESP32 has no PSRAM, so mbedTLS, the WebSocket
+client's 10 KB task stack and its two 4 KB buffers all come from internal
+RAM, beside the picture's buffer. Until 2026-12 the management socket asked
+for 128 KB of free PSRAM before it dialed, so these boards never opened it.
+They now check in between pulls, one TLS session at a time
+(`fos_checkin.h`, docs/cloud-frames.md "Hardware the cloud renders for"),
+and dial when internal RAM has 48 KB free and 20 KB in one block
+(`FOS_CHECKIN_MIN_INTERNAL_FREE` / `_BLOCK`): room for a 16 KB TLS record
+and the client. That is a starting point taken from a classic ESP32 driving
+a 7.5" B, which idled at ~73 KB free with ~37 KB in one block and pulled over
+HTTPS steadily (#1217); nobody has measured a check-in on a board. On one:
+`heapinfo` before, during and after a check-in (`cloud:checkin` on the
+console), and the lowest `min_ever_free` across a day of them, then set the
+floors from that and write it here.
+
 ## The scene showing keeps its interpreters (2026-11-23)
 
 The hardware bench's reTerminal E1004 (8 MB PSRAM, a 3.84 MB 565 canvas that

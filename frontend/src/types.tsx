@@ -273,7 +273,7 @@ export interface FrameType {
    * frameCheckin() estimates from the power settings. */
   next_wake_at?: string | null
   next_render_at?: string | null
-  sleep_reason?: 'battery' | 'always' | 'battery_critical' | string | null
+  sleep_reason?: 'battery' | 'always' | 'battery_critical' | 'checkin' | string | null
   /** The device's last firmware-update log line (the ESP32's `ota:<plane>`,
    * the Pi's `cloud:upgrade`), folded into the row in one vocabulary while
    * an update runs (downloading, progress "<written>/<total>", verified,

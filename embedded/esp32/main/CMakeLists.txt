@@ -51,6 +51,7 @@ idf_component_register(
         "fos_client.c"
         "fos_render_pull.c"
         "fos_render_relay.c"
+        "fos_checkin.c"
         "fos_cloud.c"
         "fos_url_guard.c"
         "fos_cloud_contract.c"
