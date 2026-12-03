@@ -1142,7 +1142,8 @@ jobs:
 
   # The Android frame's APK, as the release builds it (docker-publish-multi.yml
   # build-android-frame), for one ABI: the one the bench frame runs. Signed
-  # with a throwaway key, and kept a week for a test install.
+  # with a throwaway key, and kept a week for a test install. The App Bundle
+  # is built and validated beside it.
   android-frame:
     name: Android frame APK
     needs: changes
@@ -1159,6 +1160,19 @@ jobs:
 
       - name: Build the APK
         run: ANDROID_BUILD_DIR="$RUNNER_TEMP/android-build" android-frame/ci-build.sh armeabi-v7a
+
+      # Play's App Bundle from the same runtime (build-bundle.sh, which no
+      # release runs: the owner uploads it), so the script is built and
+      # validated on every change, signed with the APK's throwaway key.
+      - name: Build the App Bundle
+        run: |
+          set -euo pipefail
+          jar="$RUNNER_TEMP/bundletool-all-1.18.3.jar"
+          curl -sSL --retry 5 -o "$jar" \
+            https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar
+          echo "a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29  $jar" | sha256sum -c -
+          BUNDLETOOL_JAR="$jar" ANDROID_KEYSTORE="$PWD/android-frame/.debug.keystore" \
+            android-frame/build-bundle.sh armeabi-v7a
 
       - name: Upload the APK
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

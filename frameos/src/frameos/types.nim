@@ -812,6 +812,7 @@ type
     program*: CompiledScene
     programReady*: bool
     programEntries*: array[3, JSValue]
+    programHandle*: int32 ## what its natives find it by while its program is evaluated (runtime.programHandle); 0 for none
     ## The context the program runs in right now, and how many runs of it are
     ## on the stack (an app's execNode runs a flow inside a flow).
     programCtx*: ExecutionContext

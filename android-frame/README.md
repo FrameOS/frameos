@@ -35,7 +35,12 @@ No WebView, no libraries, one Activity.
 - `build-bundle.sh` — the Play App Bundle: the same module linked with
   `aapt2 --proto-format`, wrapped by `bundletool` and signed with the upload
   key. Both ABIs in one bundle, each with its own OpenSSL (`assets/` is shared
-  across ABIs, `lib/<abi>/` is not). `BUNDLETOOL_JAR` names the jar.
+  across ABIs, `lib/<abi>/` is not). `BUNDLETOOL_JAR` names the jar. Pull
+  requests build and validate it for armeabi-v7a.
+- `check-page-size.sh <apk or module zip>` — every library under `lib/` is
+  aligned for 16 KB pages; `build.sh` and `build-bundle.sh` run it on what they
+  made.
+- `app-version.sh` — the version both builds give the app: FrameOS's.
 - `build.sh` — builds and signs the APK with the SDK tools (no Gradle). The
   signing key is never in the repository: pass `ANDROID_KEYSTORE` /
   `ANDROID_KEYSTORE_PASS` / `ANDROID_KEY_ALIAS`, or a throwaway key is generated

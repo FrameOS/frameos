@@ -13,6 +13,13 @@
         android:extractNativeLibs="true"
         android:usesCleartextTraffic="true"
         android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen">
+        <!-- Targeting API 36, Android 16 ignores screenOrientation where the
+             smallest width is 600dp or more (a tablet as a frame). The window
+             is the panel, so the frame keeps its landscape lock there, in
+             compatibility mode as before. The opt-out ends for an app that
+             targets API 37. -->
+        <property android:name="android.window.PROPERTY_COMPAT_ALLOW_RESTRICTED_RESIZABILITY"
+            android:value="true"/>
         <activity android:name=".MainActivity" android:exported="true"
             android:launchMode="singleTask"
             android:stateNotNeeded="true"
