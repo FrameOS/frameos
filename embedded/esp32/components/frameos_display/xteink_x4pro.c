@@ -73,24 +73,16 @@ static void probe_output(int pin, int level)
     gpio_set_level((gpio_num_t)pin, level);
 }
 
-static void probe_write(const probe_pins_t *p, uint8_t value)
+/* A byte clocked out on the data line (`read` false) or in from it, most
+ * significant bit first: the bit is set or sampled half a tick before SCK
+ * rises. */
+static uint8_t probe_byte(const probe_pins_t *p, uint8_t value, bool read)
 {
     for (int i = 0; i < 8; i++) {
-        gpio_set_level((gpio_num_t)p->mosi, (value & 0x80) ? 1 : 0);
+        if (!read) gpio_set_level((gpio_num_t)p->mosi, (value & 0x80) ? 1 : 0);
         probe_tick();
-        gpio_set_level((gpio_num_t)p->sck, 1);
-        probe_tick();
-        gpio_set_level((gpio_num_t)p->sck, 0);
-        value <<= 1;
-    }
-}
-
-static uint8_t probe_read_byte(const probe_pins_t *p)
-{
-    uint8_t value = 0;
-    for (int i = 0; i < 8; i++) {
-        probe_tick();
-        value = (uint8_t)((value << 1) | (gpio_get_level((gpio_num_t)p->mosi) ? 1 : 0));
+        value = (uint8_t)(value << 1);
+        if (read && gpio_get_level((gpio_num_t)p->mosi)) value |= 1;
         gpio_set_level((gpio_num_t)p->sck, 1);
         probe_tick();
         gpio_set_level((gpio_num_t)p->sck, 0);
@@ -106,12 +98,12 @@ static void probe_command_read(const probe_pins_t *p, uint8_t command, uint8_t *
     gpio_set_level((gpio_num_t)p->dc, 0);
     gpio_set_level((gpio_num_t)p->cs, 0);
     probe_tick();
-    probe_write(p, command);
+    probe_byte(p, command, false);
     gpio_set_level((gpio_num_t)p->dc, 1);
     gpio_set_direction((gpio_num_t)p->mosi, GPIO_MODE_INPUT);
     gpio_set_pull_mode((gpio_num_t)p->mosi, GPIO_PULLUP_ONLY);
     probe_tick();
-    for (int i = 0; i < len; i++) out[i] = probe_read_byte(p);
+    for (int i = 0; i < len; i++) out[i] = probe_byte(p, 0, true);
     gpio_set_level((gpio_num_t)p->cs, 1);
     probe_output(p->mosi, 0);
 }
@@ -211,11 +203,21 @@ static void uc_send(UBYTE command, const UBYTE *data, int len)
     for (int i = 0; i < len; i++) uc_data(data[i]);
 }
 
+/* A sequence of commands as bytes, each its command, its data's length and
+ * its data, ended by UC_END: a table walked by one loop, where a call a
+ * command cost flash. */
+#define UC_END 0xFF
+
+static void uc_run(const UBYTE *seq)
+{
+    for (; seq[0] != UC_END; seq += 2 + seq[1]) uc_send(seq[0], seq + 2, seq[1]);
+}
+
 /* BUSY_N is low while the controller works. A command sent before it is
  * high again can be dropped (FreeInk's note on these parts). */
-static void uc_wait(const char *stage)
+static void uc_wait(void)
 {
-    DEV_Busy_Wait(stage, 0, 10);
+    DEV_Busy_Wait("x4pro", 0, 10);
 }
 
 /* The waveform the last refresh started: waited for before the panel's next
@@ -223,7 +225,7 @@ static void uc_wait(const char *stage)
 static void uc_finish(void)
 {
     if (!s_pending) return;
-    uc_wait("x4pro refresh");
+    uc_wait();
     if (s_pending_partial) uc_command(UC_PTOUT);
     if (s_uc == FOS_X4PRO_UC8179) {
         static const UBYTE idle[] = {0xA9, 0x07}; /* the border floats again */
@@ -237,7 +239,7 @@ static void uc_power_on(void)
 {
     if (s_powered) return;
     uc_command(UC_PON);
-    uc_wait("x4pro power on");
+    uc_wait();
     s_powered = true;
 }
 
@@ -246,24 +248,29 @@ static void uc_power_off(void)
     uc_finish();
     if (!s_powered) return;
     uc_command(UC_POF);
-    uc_wait("x4pro power off");
+    uc_wait();
     s_powered = false;
+}
+
+/* `count` rows of one byte. */
+static void uc_rows(UBYTE fill, int count)
+{
+    static UBYTE row[X4PRO_ROW_BYTES];
+    memset(row, fill, sizeof(row));
+    while (count-- > 0) DEV_SPI_Write_nByte(row, sizeof(row));
 }
 
 /* One plane of the addressed 800x600: the picture's rows where the glass
  * is (`image` NULL: `fill`), white everywhere else. */
 static void uc_plane(UBYTE command, const uint8_t *image, UBYTE fill)
 {
-    static UBYTE row[X4PRO_ROW_BYTES];
     uc_command(command);
     DEV_Digital_Write(EPD_DC_PIN, 1);
     DEV_Digital_Write(EPD_CS_PIN, 0);
     int before = s_uc == FOS_X4PRO_UC8279 ? UC8279_GATE_OFFSET : 0;
-    memset(row, 0xFF, sizeof(row));
-    for (int y = 0; y < before; y++) DEV_SPI_Write_nByte(row, sizeof(row));
+    uc_rows(0xFF, before);
     if (!image) {
-        memset(row, fill, sizeof(row));
-        for (int y = 0; y < X4PRO_HEIGHT; y++) DEV_SPI_Write_nByte(row, sizeof(row));
+        uc_rows(fill, X4PRO_HEIGHT);
     } else if (s_uc == FOS_X4PRO_UC8279) {
         DEV_SPI_Write_nByte((uint8_t *)image, (uint32_t)X4PRO_ROW_BYTES * X4PRO_HEIGHT);
     } else {
@@ -271,8 +278,7 @@ static void uc_plane(UBYTE command, const uint8_t *image, UBYTE fill)
             DEV_SPI_Write_nByte((uint8_t *)image + (size_t)y * X4PRO_ROW_BYTES, X4PRO_ROW_BYTES);
         }
     }
-    memset(row, 0xFF, sizeof(row));
-    for (int y = before + X4PRO_HEIGHT; y < X4PRO_GATES; y++) DEV_SPI_Write_nByte(row, sizeof(row));
+    uc_rows(0xFF, X4PRO_GATES - before - X4PRO_HEIGHT);
     DEV_Digital_Write(EPD_CS_PIN, 1);
 }
 
@@ -286,35 +292,26 @@ static void uc_reset(void)
     DEV_Delay_ms(60);
 }
 
+/* The resolution both parts address (800x600) and the gate scan's start. */
+#define UC_TRES_GSST                                                                                    \
+    UC_TRES, 4, X4PRO_WIDTH >> 8, X4PRO_WIDTH & 0xFF, X4PRO_GATES >> 8, X4PRO_GATES & 0xFF, UC_GSST, 4, 0, 0, \
+        0, 0
+
+static const UBYTE k_uc8279_init[] = {
+    UC_PSR, 2, 0x37, 0x4D, UC_TRES_GSST, UC_PFS, 1, 0x20, UC_PLL, 1, 0x0E, UC_GATE_SCAN, 1, 0x02, UC_END,
+};
+static const UBYTE k_uc8179_init[] = {
+    UC_PSR, 2, 0x3F, 0x0A, UC_TRES_GSST, UC_PFS, 1, 0x20, UC_BTST, 4, 0x25, 0x25, 0x3C, 0x25,
+    UC_GATE_SCAN, 1, 0x02, UC_PWS, 1, 0x22, UC_END,
+};
+
 static int uc_init(fos_x4pro_controller_t controller)
 {
     uc_finish();
     s_uc = controller;
     s_powered = false;
     uc_reset();
-    static const UBYTE tres[] = {X4PRO_WIDTH >> 8, X4PRO_WIDTH & 0xFF, X4PRO_GATES >> 8, X4PRO_GATES & 0xFF};
-    static const UBYTE gsst[] = {0x00, 0x00, 0x00, 0x00};
-    if (controller == FOS_X4PRO_UC8279) {
-        static const UBYTE psr[] = {0x37, 0x4D};
-        uc_send(UC_PSR, psr, sizeof(psr));
-        uc_send(UC_TRES, tres, sizeof(tres));
-        uc_send(UC_GSST, gsst, sizeof(gsst));
-        static const UBYTE pfs = 0x20, pll = 0x0E, scan = 0x02;
-        uc_send(UC_PFS, &pfs, 1);
-        uc_send(UC_PLL, &pll, 1);
-        uc_send(UC_GATE_SCAN, &scan, 1);
-    } else {
-        static const UBYTE psr[] = {0x3F, 0x0A};
-        static const UBYTE btst[] = {0x25, 0x25, 0x3C, 0x25};
-        uc_send(UC_PSR, psr, sizeof(psr));
-        uc_send(UC_TRES, tres, sizeof(tres));
-        uc_send(UC_GSST, gsst, sizeof(gsst));
-        static const UBYTE pfs = 0x20, scan = 0x02, pws = 0x22;
-        uc_send(UC_PFS, &pfs, 1);
-        uc_send(UC_BTST, btst, sizeof(btst));
-        uc_send(UC_GATE_SCAN, &scan, 1);
-        uc_send(UC_PWS, &pws, 1);
-    }
+    uc_run(controller == FOS_X4PRO_UC8279 ? k_uc8279_init : k_uc8179_init);
     return 0;
 }
 
@@ -330,46 +327,42 @@ int fos_x4pro_uc8279_init(void)
 
 /* Start a refresh on the OTP waveforms: GC (`fast` false) drives every
  * pixel, DU (`fast`) only those whose old and new planes differ, inside a
- * partial window over the whole glass. The PSR written after PON is the one
- * that latches (PON reloads the MTP), with REG clear: the OTP's tables. */
+ * partial window over the whole glass. Each part's is two sequences, before
+ * PON and after it, the second ending in DRF. The PSR written after PON is
+ * the one that latches (PON reloads the MTP), with REG clear: the OTP's
+ * tables. The UC8279's partial window is its glass: x 0 to 799, gates 120
+ * to 599. */
+#define UC_DU UC_PFS, 1, 0x20, UC_GATE_SCAN, 1, 0x02
+#define UC8279_PTL                                                                                      \
+    UC_PTL, 9, 0x00, 0x00, (X4PRO_WIDTH - 1) >> 8, ((X4PRO_WIDTH - 1) | 0x07) & 0xFF, UC8279_GATE_OFFSET >> 8, \
+        UC8279_GATE_OFFSET & 0xFF, (UC8279_GATE_OFFSET + X4PRO_HEIGHT - 1) >> 8,                         \
+        (UC8279_GATE_OFFSET + X4PRO_HEIGHT - 1) & 0xFF, 0x01
+
+static const UBYTE k_uc8279_gc[] = {UC_CDI, 1, 0x97, UC_CCSET, 1, 0x02, UC_TSSET, 1, 0x1E, UC_END};
+static const UBYTE k_uc8279_du[] = {UC_CDI, 1, 0xD7, UC_CCSET, 1, 0x02, UC_TSSET, 1, 0x5A, UC_DU, UC_END};
+static const UBYTE k_uc8279_gc_on[] = {UC_PSR, 2, 0x17, 0x4D, UC_DRF, 0, UC_END};
+static const UBYTE k_uc8279_du_on[] = {UC_PTIN, 0, UC8279_PTL, UC_PSR, 2, 0x17, 0x4D, UC_DRF, 0, UC_END};
+static const UBYTE k_uc8179_gc[] = {
+    UC_CDI, 2, 0x29, 0x07, UC_CCSET, 1, 0x02, UC_TSSET, 1, 0x1E, UC_PSR, 2, 0x1F, 0x0A, UC_END,
+};
+static const UBYTE k_uc8179_du[] = {
+    UC_CDI, 2, 0x29, 0x07, UC_CCSET, 1, 0x02, UC_TSSET, 1, 0x5A, UC_PSR, 2, 0x1F, 0x0A, UC_DU, UC_END,
+};
+static const UBYTE k_uc8179_gc_on[] = {UC_DRF, 0, UC_END};
+/* The whole glass: no window on this part. */
+static const UBYTE k_uc8179_du_on[] = {UC_PTIN, 0, UC_DRF, 0, UC_END};
+/* [UC8279][fast][after PON] */
+static const UBYTE *const k_uc_refresh[2][2][2] = {
+    {{k_uc8179_gc, k_uc8179_gc_on}, {k_uc8179_du, k_uc8179_du_on}},
+    {{k_uc8279_gc, k_uc8279_gc_on}, {k_uc8279_du, k_uc8279_du_on}},
+};
+
 static void uc_refresh(bool fast)
 {
-    static const UBYTE ccset = 0x02, pfs = 0x20, scan = 0x02;
-    UBYTE tsset = fast ? 0x5A : 0x1E;
-    if (s_uc == FOS_X4PRO_UC8279) {
-        UBYTE cdi = fast ? 0xD7 : 0x97;
-        uc_send(UC_CDI, &cdi, 1);
-        uc_send(UC_CCSET, &ccset, 1);
-        uc_send(UC_TSSET, &tsset, 1);
-        if (fast) {
-            uc_send(UC_PFS, &pfs, 1);
-            uc_send(UC_GATE_SCAN, &scan, 1);
-        }
-        uc_power_on();
-        if (fast) {
-            const int ys = UC8279_GATE_OFFSET, ye = UC8279_GATE_OFFSET + X4PRO_HEIGHT - 1, xe = X4PRO_WIDTH - 1;
-            const UBYTE window[] = {0x00, 0x00, (UBYTE)(xe >> 8), (UBYTE)(xe | 0x07),
-                                   (UBYTE)(ys >> 8), (UBYTE)(ys & 0xFF), (UBYTE)(ye >> 8), (UBYTE)(ye & 0xFF), 0x01};
-            uc_command(UC_PTIN);
-            uc_send(UC_PTL, window, sizeof(window));
-        }
-        static const UBYTE psr[] = {0x17, 0x4D};
-        uc_send(UC_PSR, psr, sizeof(psr));
-    } else {
-        static const UBYTE active[] = {0x29, 0x07};
-        static const UBYTE psr[] = {0x1F, 0x0A};
-        uc_send(UC_CDI, active, sizeof(active));
-        uc_send(UC_CCSET, &ccset, 1);
-        uc_send(UC_TSSET, &tsset, 1);
-        uc_send(UC_PSR, psr, sizeof(psr));
-        if (fast) {
-            uc_send(UC_PFS, &pfs, 1);
-            uc_send(UC_GATE_SCAN, &scan, 1);
-        }
-        uc_power_on();
-        if (fast) uc_command(UC_PTIN); /* the whole glass: no window on this part */
-    }
-    uc_command(UC_DRF);
+    const UBYTE *const *steps = k_uc_refresh[s_uc == FOS_X4PRO_UC8279][fast];
+    uc_run(steps[0]);
+    uc_power_on();
+    uc_run(steps[1]);
     /* The waveform has begun once BUSY_N drops (50 ms at most). */
     for (int waited = 0; waited < 50 && DEV_Digital_Read(EPD_BUSY_PIN); waited += 10) DEV_Delay_ms(10);
     s_pending = true;

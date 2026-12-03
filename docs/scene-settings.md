@@ -149,8 +149,8 @@ runtime; a JS app the owner lets have them reads and uses the same three
 
 | Hook | What |
 |---|---|
-| `frameSettingsRead` | on every render: nil when the host offers no page (a plane's render of a board) or the frame's control plane turned it off (below); else `wifi` (`state`: connected, connecting, notFound, auth, hotspot, unset, off; `ssid`, `hotspot`, `rssi`, `ip`, `networks` in range, `scanning`, `password`: one is saved; absent: no Wi-Fi to set here), `rotate`, `renderScale`, `managedBy`, `version`, `actions` (what the page may offer besides Render again and Reboot: `restart` on a Pi; `linkCloud` and `adopt`, below), `cloudLink` (`code`, `uri`) and `adopt` (`address`, `seconds`) while a link is under way, `note` (what the last Save could not do), `clickSounds` (`silent`, `normal`: only on a frame that makes sounds), `awakeAfterInputSeconds` (0 to 3600: only on a frame that deep-sleeps), `brightness` (5 to 100: only where the glass can dim), `frontlight` and `frontlightWarmth` (0 to 100: only on a frontlit e-paper), and on an ESP32 `clock` and `updateState` (0 idle, 1 checking, 2 current, 3 available, 4 failed, 5 installing; `fos_ota_check_t`) with `updateVersion`, and on an S3 `bluetooth` (`on`, `ready`, `pairing`, `devices`: each bond's `address`, `name`, `keyboard`, `mouse`, `connected`; while pairing `found`: each new device heard, `address`, `name`, `keyboard`, `mouse`, `connecting`; absent: no Bluetooth in the image); `about`, what the frame is (below, "About") |
-| `frameSettingsApply` | Save: what changed, `wifiSsid` with `wifiPassword`, `rotate`, `renderScale`, `clickSounds`, `awakeAfterInputSeconds`, `frontlight`, `frontlightWarmth`, `clock`, `bluetooth`; and with no Save, `brightness` as it moves (`live: true` while a finger drags it: set, not kept) |
+| `frameSettingsRead` | on every render: nil when the host offers no page (a plane's render of a board) or the frame's control plane turned it off (below); else `wifi` (`state`: connected, connecting, notFound, auth, hotspot, unset, off; `ssid`, `hotspot`, `rssi`, `ip`, `networks` in range, `scanning`, `password`: one is saved; absent: no Wi-Fi to set here), `rotate`, `renderScale`, `managedBy`, `version`, `actions` (what the page may offer besides Render again and Reboot: `restart` on a Pi; `linkCloud` and `adopt`, below), `cloudLink` (`code`, `uri`) and `adopt` (`address`, `seconds`) while a link is under way, `note` (what the last Save could not do), `clickSounds` (`silent`, `normal`: only on a frame that makes sounds), `awakeAfterInputSeconds` (0 to 3600: only on a frame that deep-sleeps), `brightness` (5 to 100: only where the glass can dim), `frontlight` (0 to 100: only on a frontlit e-paper), and on an ESP32 `clock` and `updateState` (0 idle, 1 checking, 2 current, 3 available, 4 failed, 5 installing; `fos_ota_check_t`) with `updateVersion`, and on an S3 `bluetooth` (`on`, `ready`, `pairing`, `devices`: each bond's `address`, `name`, `keyboard`, `mouse`, `connected`; while pairing `found`: each new device heard, `address`, `name`, `keyboard`, `mouse`, `connecting`; absent: no Bluetooth in the image); `about`, what the frame is (below, "About") |
+| `frameSettingsApply` | Save: what changed, `wifiSsid` with `wifiPassword`, `rotate`, `renderScale`, `clickSounds`, `awakeAfterInputSeconds`, `frontlight`, `clock`, `bluetooth`; and with no Save, `brightness` as it moves (`live: true` while a finger drags it: set, not kept) |
 | `frameSettingsAction` | `open` and `close` as the page comes and goes, `scan`, `checkUpdate`, `installUpdate`, `linkCloud`, `adopt`, `cancelLink`, `btPair` / `btStop` (a minute of pairing), `btConnect <address>` (pair with one found), `btForget <address>` |
 
 The page is for somebody at the frame. A key or a tap that came in over the
@@ -186,7 +186,7 @@ What the list holds, top to bottom:
 |---|---|---|
 | Wi-Fi | how the frame is doing on it: connected to what, can't find it, wrong password?, connecting, the setup hotspot | a card (Wi-Fi, signal, address), **Wi-Fi network** and **Password** |
 | Bluetooth | Off, On, or how many keyboards and mice are connected (an ESP32 S3 with Bluetooth) | **Bluetooth keyboards and mice**, and while it is on the **Bluetooth** card (below) |
-| Display | the rotation (or Auto-rotate) and the scale | **Rotation**, **Auto-rotate**, **Scale**, **Light**, **Light colour**, **Brightness** |
+| Display | the rotation (or Auto-rotate) and the scale | **Rotation**, **Auto-rotate**, **Scale**, **Light**, **Brightness** |
 | Layout | the layout the frame shows its scenes in (a frame with layouts on it) | the **Layout** select, with a gear for that layout's fields (`docs/scene-layouts.md` "On the frame") |
 | Sounds | Silent or Normal | **Tap and click sounds** |
 | Power | the battery, else how long a tap keeps it awake | the battery, **Stay awake after a press or tap** |
@@ -242,14 +242,12 @@ What the sections hold:
   `brightness` setting (NVS, `set brightness`), a Pi in `state/brightness`,
   put back at its start (the kernel forgets it). While the page is up the
   idle dim never shows: touching it is input.
-- **Light** and **Light colour** (a frontlit e-paper: the XTEINK X4 Pro's
-  cool and warm LED strings, `fos_frontlight.c`): Off, 10, 25, 50, 75 or
-  100 %, and Cool, Cooler, Neutral, Warmer or Warm (the frame's own value
-  added when it is none of them), on the glass at Save. The frame's own, like
-  Tap and click sounds, and no plane adopts it: NVS `frontlight` (default 0,
-  off) and `fl_warmth` (default 50), the console's `set frontlight` and
-  `set frontlight_warmth`. Dark while the screen is turned off and in deep
-  sleep.
+- **Light** (a frontlit e-paper: the XTEINK X4 Pro's cool and warm LED
+  strings, lit together, `fos_frontlight.c`): Off, 10, 25, 50, 75 or 100 %
+  (the frame's own value added when it is none of them), on the glass at
+  Save. The frame's own, like Tap and click sounds, and no plane adopts it:
+  NVS `frontlight` (default 0, off), the console's `set frontlight`. Dark
+  while the screen is turned off and in deep sleep.
 - **Stay awake after a press or tap** (an ESP32 that deep-sleeps: `deep_sleep`
   or `deep_sleep_on_battery`): how long a press or a tap keeps it up before it
   sleeps again, the web app's Power choices (Sleep as soon as it can, 1, 5, 10,

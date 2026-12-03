@@ -522,11 +522,11 @@ esp_err_t fos_buttons_start(void)
         button->pin = (int8_t)FOS_BUTTON_EXPANDER_PIN(keys[i].pin);
         strlcpy(button->label, keys[i].label, sizeof(button->label));
     }
-    const char *touch_key = fos_board_touch_key(config->hardware_preset);
-    if (touch_key && s_button_count < FOS_GPIO_BUTTONS_MAX) {
+    const fos_board_extras_t *extras = fos_board_extras(config->hardware_preset);
+    if (extras && extras->touch_key && s_button_count < FOS_GPIO_BUTTONS_MAX) {
         fos_gpio_button_t *button = &s_buttons[s_button_count++];
         button->pin = FOS_BUTTON_TOUCH_KEY;
-        strlcpy(button->label, touch_key, sizeof(button->label));
+        strlcpy(button->label, extras->touch_key, sizeof(button->label));
     }
     if (s_button_count == 0) {
         ESP_LOGI(TAG, "no GPIO buttons configured");

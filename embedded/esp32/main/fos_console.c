@@ -338,9 +338,6 @@ static int cmd_status(int argc, char **argv)
            config->touch_beep ? 1 : 0);
     printf("brightness:  %u%%, %u%% after %lu s idle (0: never), now %d%%\n", config->brightness,
            config->dim_brightness, (unsigned long)config->dim_after_sec, fos_client_brightness_now());
-    if (fos_frontlight_present()) {
-        printf("frontlight:  %u%%, warmth %u%%\n", config->frontlight, config->frontlight_warmth);
-    }
     if (config->led_pin >= 0) {
         printf("led:         GPIO %d, %s%s\n", (int)config->led_pin, fos_config_led_type_name(config->led_type),
                fos_led_present() ? "" : " (pin refused, see boot log)");
@@ -618,7 +615,7 @@ static int cmd_set(int argc, char **argv)
                "deep_sleep|deep_sleep_on_battery|wake_check|awake_input|wake_schedule|"
                "battery_pin|battery_divider|battery_enable_pin|buzzer_pin|buzzer_tone_hz|touch_beep|click_sounds|bluetooth|mic_pins|voice_chat|"
                "auto_rotate|imu_axes|"
-               "cpu_mode|brightness|dim_after|dim_brightness|frontlight|frontlight_warmth|led_pin|led_type|i2c_buses|touch_pins|codec_pins|"
+               "cpu_mode|brightness|dim_after|dim_brightness|frontlight|led_pin|led_type|i2c_buses|touch_pins|codec_pins|"
                "pins|gpio_buttons|ap_psk> "
                "<value...>\n");
         return 1;
@@ -1190,12 +1187,10 @@ static int cmd_set(int argc, char **argv)
         int pct = atoi(value);
         config->dim_brightness = (uint8_t)(pct < 0 ? 0 : pct > 100 ? 100 : pct);
     }
-    /* A frontlit e-paper's lamp, percent, and its warmth (fos_frontlight.c). */
-    else if (strcmp(key, "frontlight") == 0 || strcmp(key, "frontlight_warmth") == 0) {
+    /* A frontlit e-paper's lamp, percent (fos_frontlight.c). */
+    else if (strcmp(key, "frontlight") == 0) {
         int pct = atoi(value);
-        uint8_t held = (uint8_t)(pct < 0 ? 0 : pct > 100 ? 100 : pct);
-        if (key[10] == '\0') config->frontlight = held;
-        else config->frontlight_warmth = held;
+        config->frontlight = (uint8_t)(pct < 0 ? 0 : pct > 100 ? 100 : pct);
         fos_frontlight_apply();
     }
     else if (strcmp(key, "dim_after") == 0) {

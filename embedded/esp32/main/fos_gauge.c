@@ -94,14 +94,15 @@ static bool axp2101_present(void)
 /* The CW2017 (the XTEINK X4 Pro's): read only on a board that has its
  * cell's profile, which the chip loses with its power and reports 0 %
  * without. Its address is the CrowPanel watch's touch controller's too. */
-static const uint8_t *cw2017_profile(void)
+static const fos_board_extras_t *cw2017_board(void)
 {
-    return fos_board_cw2017_profile(fos_config()->hardware_preset);
+    const fos_board_extras_t *board = fos_board_extras(fos_config()->hardware_preset);
+    return board && board->cw2017_profile ? board : NULL;
 }
 
 static bool cw2017_present(void)
 {
-    return fos_i2c_present(FOS_I2C_CW2017) && cw2017_profile() != NULL;
+    return fos_i2c_present(FOS_I2C_CW2017) && cw2017_board() != NULL;
 }
 
 bool fos_gauge_present(void)
@@ -116,14 +117,22 @@ const char *fos_gauge_chip_name(void)
     return axp2101_present() ? "axp2101" : "none";
 }
 
-static esp_err_t cw2017_get(uint8_t reg, uint8_t *value)
+/* VERSION (0x00) to SOC_ALERT (0x0B) in one read: the chip moves to the
+ * next register by itself, as the Linux driver's bulk reads of its CW2015
+ * sibling rely on. */
+#define CW2017_REGS 12
+
+static esp_err_t cw2017_regs(uint8_t r[CW2017_REGS])
 {
-    return fos_i2c_read(FOS_I2C_CW2017, reg, value, 1);
+    return fos_i2c_read(FOS_I2C_CW2017, FOS_CW2017_REG_VERSION, r, CW2017_REGS);
 }
 
-static esp_err_t cw2017_put(uint8_t reg, uint8_t value)
+/* Its calculation runs (MODE 0x00, a running version) and has a state of
+ * charge. */
+static bool cw2017_running(const uint8_t r[CW2017_REGS])
 {
-    return fos_i2c_write(FOS_I2C_CW2017, reg, &value, 1);
+    return r[FOS_CW2017_REG_MODE] == 0x00 && fos_gauge_cw2017_running(r[FOS_CW2017_REG_VERSION]) &&
+        r[FOS_CW2017_REG_SOC] <= 100;
 }
 
 /* MODE 0xF0, 0x30, 0x00, 20 ms apart, then the calculation's start (a
@@ -132,18 +141,13 @@ static esp_err_t cw2017_restart(void)
 {
     static const uint8_t steps[] = {0xF0, 0x30, 0x00};
     for (size_t i = 0; i < sizeof(steps); i++) {
-        esp_err_t err = cw2017_put(FOS_CW2017_REG_MODE, steps[i]);
+        esp_err_t err = fos_i2c_write(FOS_I2C_CW2017, FOS_CW2017_REG_MODE, &steps[i], 1);
         if (err != ESP_OK) return err;
         vTaskDelay(pdMS_TO_TICKS(20));
     }
-    uint8_t value = 0;
-    int tries = 0;
-    while (!(cw2017_get(FOS_CW2017_REG_VERSION, &value) == ESP_OK && fos_gauge_cw2017_running(value))) {
-        if (++tries >= 50) return ESP_ERR_TIMEOUT;
-        vTaskDelay(pdMS_TO_TICKS(20));
-    }
-    for (tries = 0; tries < 30; tries++) {
-        if (cw2017_get(FOS_CW2017_REG_SOC, &value) == ESP_OK && value <= 100) return ESP_OK;
+    uint8_t r[CW2017_REGS];
+    for (int tries = 0; tries < 40; tries++) {
+        if (cw2017_regs(r) == ESP_OK && cw2017_running(r)) return ESP_OK;
         vTaskDelay(pdMS_TO_TICKS(100));
     }
     return ESP_ERR_TIMEOUT;
@@ -156,36 +160,29 @@ static esp_err_t cw2017_restart(void)
 static bool s_cw2017_ready = false;
 static int64_t s_cw2017_tried_us = 0;
 
-static esp_err_t cw2017_ensure(void)
+static esp_err_t cw2017_ensure(const uint8_t *profile)
 {
     if (s_cw2017_ready) return ESP_OK;
     int64_t now = esp_timer_get_time();
     if (s_cw2017_tried_us && now - s_cw2017_tried_us < 1000000) return ESP_ERR_INVALID_STATE;
     s_cw2017_tried_us = now;
-    const uint8_t *profile = cw2017_profile();
-    uint8_t mode = 0, version = 0, alert = 0, stored = 0;
-    esp_err_t err = cw2017_get(FOS_CW2017_REG_MODE, &mode);
-    if (err == ESP_OK) err = cw2017_get(FOS_CW2017_REG_VERSION, &version);
-    if (err == ESP_OK) err = cw2017_get(FOS_CW2017_REG_SOC_ALERT, &alert);
-    bool loaded = err == ESP_OK && (alert & FOS_CW2017_UPDATE_FLAG);
-    for (int i = 0; err == ESP_OK && loaded && i < FOS_CW2017_BATINFO_LEN; i++) {
-        err = cw2017_get((uint8_t)(FOS_CW2017_REG_BATINFO + i), &stored);
-        loaded = stored == profile[i];
-    }
+    uint8_t r[CW2017_REGS], stored[FOS_CW2017_BATINFO_LEN];
+    esp_err_t err = cw2017_regs(r);
+    if (err == ESP_OK) err = fos_i2c_read(FOS_I2C_CW2017, FOS_CW2017_REG_BATINFO, stored, sizeof(stored));
     if (err != ESP_OK) return err;
-    bool restart = mode != 0x00 || !fos_gauge_cw2017_running(version);
-    if (!loaded) {
+    bool restart = !cw2017_running(r);
+    if (!(r[FOS_CW2017_REG_SOC_ALERT] & FOS_CW2017_UPDATE_FLAG) || memcmp(stored, profile, sizeof(stored)) != 0) {
         ESP_LOGI("fos_gauge", "cw2017: loading the cell's profile");
-        for (int i = 0; err == ESP_OK && i < FOS_CW2017_BATINFO_LEN; i++) {
-            err = cw2017_put((uint8_t)(FOS_CW2017_REG_BATINFO + i), profile[i]);
+        /* fos_i2c_write takes 15 bytes at most. */
+        for (int i = 0; err == ESP_OK && i < FOS_CW2017_BATINFO_LEN; i += 10) {
+            err = fos_i2c_write(FOS_I2C_CW2017, (uint8_t)(FOS_CW2017_REG_BATINFO + i), profile + i, 10);
         }
-        if (err == ESP_OK) err = cw2017_put(FOS_CW2017_REG_SOC_ALERT, FOS_CW2017_UPDATE_FLAG);
+        static const uint8_t loaded = FOS_CW2017_UPDATE_FLAG;
+        if (err == ESP_OK) err = fos_i2c_write(FOS_I2C_CW2017, FOS_CW2017_REG_SOC_ALERT, &loaded, 1);
         if (err != ESP_OK) return err;
         vTaskDelay(pdMS_TO_TICKS(20));
         restart = true;
     }
-    uint8_t soc = 0;
-    if (!restart && (cw2017_get(FOS_CW2017_REG_SOC, &soc) != ESP_OK || soc > 100)) restart = true;
     if (restart) err = cw2017_restart();
     s_cw2017_ready = err == ESP_OK;
     return err;
@@ -193,35 +190,32 @@ static esp_err_t cw2017_ensure(void)
 
 /* The charger's status pin, high while it charges: the only way this board
  * says an input is in. An input without a pull, configured once. */
-static bool cw2017_charging(void)
+static bool cw2017_charging(int pin)
 {
-    static int8_t s_pin = -2;
-    if (s_pin == -2) {
-        s_pin = (int8_t)fos_board_charge_status_pin(fos_config()->hardware_preset);
-        if (s_pin >= 0) {
-            gpio_set_direction((gpio_num_t)s_pin, GPIO_MODE_INPUT);
-            gpio_set_pull_mode((gpio_num_t)s_pin, GPIO_FLOATING);
-        }
+    static bool s_configured = false;
+    if (pin < 0) return false;
+    if (!s_configured) {
+        s_configured = true;
+        gpio_set_direction((gpio_num_t)pin, GPIO_MODE_INPUT);
+        gpio_set_pull_mode((gpio_num_t)pin, GPIO_FLOATING);
     }
-    return s_pin >= 0 && gpio_get_level((gpio_num_t)s_pin) == 1;
+    return gpio_get_level((gpio_num_t)pin) == 1;
 }
 
 static esp_err_t cw2017_read(fos_gauge_status_t *out)
 {
-    esp_err_t err = cw2017_ensure();
-    uint8_t mode = 0, version = 0, vcell[2] = {0}, soc = 0;
-    if (err == ESP_OK) err = cw2017_get(FOS_CW2017_REG_MODE, &mode);
-    if (err == ESP_OK) err = cw2017_get(FOS_CW2017_REG_VERSION, &version);
-    if (err == ESP_OK) err = cw2017_get(FOS_CW2017_REG_VCELL_H, &vcell[0]);
-    if (err == ESP_OK) err = cw2017_get(FOS_CW2017_REG_VCELL_H + 1, &vcell[1]);
-    if (err == ESP_OK) err = cw2017_get(FOS_CW2017_REG_SOC, &soc);
+    const fos_board_extras_t *board = cw2017_board();
+    uint8_t r[CW2017_REGS];
+    esp_err_t err = cw2017_ensure(board->cw2017_profile);
+    if (err == ESP_OK) err = cw2017_regs(r);
     if (err != ESP_OK) return err;
-    if (mode != 0x00 || !fos_gauge_cw2017_running(version) || soc > 100) {
+    if (!cw2017_running(r)) {
         /* Asleep or restarted under us: the next read brings it back. */
         s_cw2017_ready = false;
         return ESP_ERR_INVALID_STATE;
     }
-    fos_gauge_decode_cw2017(vcell[0], vcell[1], soc, cw2017_charging(), out);
+    fos_gauge_decode_cw2017(r[FOS_CW2017_REG_VCELL_H], r[FOS_CW2017_REG_VCELL_H + 1], r[FOS_CW2017_REG_SOC],
+                            cw2017_charging(board->charge_pin), out);
     return ESP_OK;
 }
 

@@ -109,7 +109,6 @@ static void load_defaults(void)
     cfg->brightness = 100;
     cfg->dim_brightness = 10;
     cfg->frontlight = 0;
-    cfg->frontlight_warmth = 50;
     cfg->led_pin = -1;
     cfg->led_type = FOS_LED_GPIO;
     cfg->i2c_bus_count = 0;
@@ -338,7 +337,6 @@ esp_err_t fos_config_init(void)
     if (nvs_get_u8(nvs, "dim_bright", &u8) == ESP_OK && u8 <= 100) cfg->dim_brightness = u8;
     if (nvs_get_u32(nvs, "dim_after", &u32) == ESP_OK) cfg->dim_after_sec = u32;
     if (nvs_get_u8(nvs, "frontlight", &u8) == ESP_OK && u8 <= 100) cfg->frontlight = u8;
-    if (nvs_get_u8(nvs, "fl_warmth", &u8) == ESP_OK && u8 <= 100) cfg->frontlight_warmth = u8;
     /* The touch panel and the audio codec the same way: stored, else the
      * board's own (fos_board_touch_pins / fos_board_codec_pins), so a Sticky
      * or a PhotoPainter provisioned before the keys existed gets them with
@@ -500,7 +498,6 @@ esp_err_t fos_config_save(void)
     FOS_NVS_SET(nvs_set_u8(nvs, "dim_bright", cfg->dim_brightness), "dim_bright");
     FOS_NVS_SET(nvs_set_u32(nvs, "dim_after", cfg->dim_after_sec), "dim_after");
     FOS_NVS_SET(nvs_set_u8(nvs, "frontlight", cfg->frontlight), "frontlight");
-    FOS_NVS_SET(nvs_set_u8(nvs, "fl_warmth", cfg->frontlight_warmth), "fl_warmth");
     char touch_pins[FOS_STR_LEN];
     fos_config_format_touch_pins(&cfg->touch_pins, touch_pins, sizeof(touch_pins));
     FOS_NVS_SET(nvs_set_str(nvs, "touch_pins", touch_pins), "touch_pins");

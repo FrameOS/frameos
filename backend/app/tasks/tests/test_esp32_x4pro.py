@@ -83,10 +83,9 @@ def test_fos_frontlight_host_tests_pass(tmp_path: Path):
 
 def test_the_frontlight_is_the_x4_pros():
     board = (ESP32_DIR / "main" / "fos_board.c").read_text()
-    assert "*cool = 8;" in board and "*warm = 9;" in board
+    assert ".light = {8, 9}," in board
     # The scene's words: the host hands the lamp over, the page names it.
     scene = (REPO_ROOT / "frameos" / "src" / "system" / "sceneSettings" / "scene.nim").read_text()
     frame_settings = (ESP32_DIR / "main" / "fos_frame_settings.c").read_text()
-    for key in ("frontlight", "frontlightWarmth"):
-        assert f'"{key}"' in scene
-        assert f'\\"{key}\\"' in frame_settings or f'"{key}"' in frame_settings
+    assert '"frontlight"' in scene
+    assert '\\"frontlight\\"' in frame_settings and '"frontlight"' in frame_settings

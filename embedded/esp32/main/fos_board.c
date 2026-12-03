@@ -441,11 +441,6 @@ int fos_board_toggle_key(const char *hardware_preset)
     return i < 0 ? -1 : k_elecrow_rounds[i].toggle;
 }
 
-const char *fos_board_touch_key(const char *hardware_preset)
-{
-    return is_x4_pro(hardware_preset) ? "HOME" : NULL;
-}
-
 /* The profile the X4 Pro's stock firmware writes to its CW2017 (its app's
  * table, FreeInk's BatteryMonitor.cpp). */
 static const uint8_t k_x4_pro_cw2017_profile[80] = {
@@ -456,22 +451,16 @@ static const uint8_t k_x4_pro_cw2017_profile[80] = {
     0x00, 0x00, 0x64, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x23,
 };
 
-const uint8_t *fos_board_cw2017_profile(const char *hardware_preset)
-{
-    return is_x4_pro(hardware_preset) ? k_x4_pro_cw2017_profile : NULL;
-}
+static const fos_board_extras_t k_x4_pro_extras = {
+    .touch_key = "HOME",
+    .cw2017_profile = k_x4_pro_cw2017_profile,
+    .charge_pin = 21,
+    .light = {8, 9},
+};
 
-int fos_board_charge_status_pin(const char *hardware_preset)
+const fos_board_extras_t *fos_board_extras(const char *hardware_preset)
 {
-    return is_x4_pro(hardware_preset) ? 21 : -1;
-}
-
-bool fos_board_frontlight(const char *hardware_preset, int *cool, int *warm)
-{
-    if (!is_x4_pro(hardware_preset)) return false;
-    *cool = 8;
-    *warm = 9;
-    return true;
+    return is_x4_pro(hardware_preset) ? &k_x4_pro_extras : NULL;
 }
 
 size_t fos_board_expander_keys(const char *hardware_preset, fos_board_key_t *out, size_t max)

@@ -1405,7 +1405,7 @@ EMBEDDED_BOARD_KEYS: dict[str, list[dict[str, Any]]] = {
     # (RIGHT) edges as it comes, so they are Prev and Next through the
     # rotation, and held together they lock the screen; Back is a swipe from
     # the left edge. HOME is the capacitive pad below the glass, the GT911's
-    # key (fos_board_touch_key): the scene list, and held its settings.
+    # key (fos_board_extras): the scene list, and held its settings.
     "xteink_x4_pro": [
         {"label": "POWER", "role": "primary"},
         {"label": "LEFT", "role": "down", "lock": [0.5, 1]},
