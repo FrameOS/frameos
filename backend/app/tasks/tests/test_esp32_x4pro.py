@@ -81,9 +81,10 @@ def test_fos_frontlight_host_tests_pass(tmp_path: Path):
     assert run_result.returncode == 0, "frontlight host tests failed:\n" + run_result.stdout[-4000:]
 
 
-def test_the_frontlight_is_the_x4_pros():
+def test_the_frontlight_and_the_sd_power_are_the_x4_pros():
     board = (ESP32_DIR / "main" / "fos_board.c").read_text()
-    assert ".light = {8, 9}," in board
+    assert ".light = {8, 9}," in board and ".sd_power_low = true," in board
+    assert '{"xteink_x4_pro", "cs=-1,sck=41,miso=40,mosi=42,pwr=5"}' in board
     # The scene's words: the host hands the lamp over, the page names it.
     scene = (REPO_ROOT / "frameos" / "src" / "system" / "sceneSettings" / "scene.nim").read_text()
     frame_settings = (ESP32_DIR / "main" / "fos_frame_settings.c").read_text()

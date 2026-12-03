@@ -6,9 +6,12 @@
 #include <stdlib.h>
 
 #include "driver/gpio.h"
-#include "driver/sdspi_host.h"
-#include "driver/spi_common.h"
 #include "soc/soc_caps.h"
+#include "driver/sdspi_host.h"
+#if SOC_SDMMC_HOST_SUPPORTED
+#include "driver/sdmmc_host.h"
+#endif
+#include "driver/spi_common.h"
 #include "esp_attr.h"
 #include "esp_heap_caps.h"
 #include "esp_rom_sys.h"
@@ -18,6 +21,7 @@
 #include "freertos/task.h"
 #include "sdmmc_cmd.h"
 
+#include "fos_board.h"
 #include "fos_sd_diskio.h"
 #include "fos_sd_probe.h"
 #include "frameos_display.h"
@@ -147,11 +151,24 @@ static bool valid_pin(int8_t pin)
     return pin >= 0 && pin <= 48;
 }
 
+/* A socket with no chip select is read as a 1-bit SD bus on the chip's
+ * SDMMC host (the XTEINK X4 Pro's): SCK is the card's CLK, MOSI its CMD and
+ * MISO its D0. Only where the chip has that host. */
+static bool uses_sdmmc(const fos_config_t *config)
+{
+#if SOC_SDMMC_HOST_SUPPORTED
+    return config->assets_sd.cs < 0;
+#else
+    (void)config;
+    return false;
+#endif
+}
+
 static bool valid_config(const fos_config_t *config)
 {
     if (!config || !config->assets_sd.enabled) return false;
     return config->assets_path[0] &&
-        valid_pin(config->assets_sd.cs) &&
+        (valid_pin(config->assets_sd.cs) || uses_sdmmc(config)) &&
         valid_pin(config->assets_sd.sck) &&
         valid_pin(config->assets_sd.miso) &&
         valid_pin(config->assets_sd.mosi);
@@ -257,29 +274,15 @@ static bool probe_read_sectors(void *ctx, uint64_t lba, uint32_t count, uint8_t 
 
 /* Returns the verdict; *detail always receives a token fit for the log. Any
  * failure to set the probe up at all is a refusal, never a format. */
-static fos_sd_probe_verdict_t sd_probe_blank(const sdmmc_host_t *host_template,
-                                             const sdspi_device_config_t *slot_config,
-                                             const char **detail)
+static fos_sd_probe_verdict_t sd_probe_card(sdmmc_host_t *host, const char **detail)
 {
-    *detail = "probe_unavailable";
     fos_sd_probe_verdict_t verdict = FOS_SD_PROBE_REFUSE;
-
-    sdmmc_host_t host = *host_template;
-    if (host.init && host.init() != ESP_OK) return verdict;
-
-    sdspi_dev_handle_t handle = 0;
-    esp_err_t err = sdspi_host_init_device(slot_config, &handle);
-    if (err != ESP_OK) {
-        ESP_LOGW(TAG, "SD probe could not attach to the SPI bus: %s", esp_err_to_name(err));
-        return verdict;
-    }
-    host.slot = handle;
-
+    esp_err_t err;
     sdmmc_card_t *card = calloc(1, sizeof(sdmmc_card_t));
     /* sdmmc transfers want a DMA-capable, word-aligned buffer. */
     uint8_t *scratch = heap_caps_malloc(FOS_SD_PROBE_SCRATCH_BYTES, MALLOC_CAP_DMA);
     if (card && scratch) {
-        err = sdmmc_card_init(&host, card);
+        err = sdmmc_card_init(host, card);
         if (err != ESP_OK) {
             *detail = "probe_card_init_failed";
         } else if (card->csd.sector_size != FOS_SD_SECTOR_BYTES) {
@@ -297,6 +300,34 @@ static fos_sd_probe_verdict_t sd_probe_blank(const sdmmc_host_t *host_template,
 
     free(scratch);
     free(card);
+    return verdict;
+}
+
+static fos_sd_probe_verdict_t sd_probe_blank(const sdmmc_host_t *host_template, const void *slot_config,
+                                             const char **detail)
+{
+    *detail = "probe_unavailable";
+    sdmmc_host_t host = *host_template;
+    if (host.init && host.init() != ESP_OK) return FOS_SD_PROBE_REFUSE;
+#if SOC_SDMMC_HOST_SUPPORTED
+    if (!(host.flags & SDMMC_HOST_FLAG_SPI)) {
+        /* The SD bus (uses_sdmmc): its slot set up as the mount does, and
+         * let go after. */
+        fos_sd_probe_verdict_t verdict = FOS_SD_PROBE_REFUSE;
+        if (sdmmc_host_init_slot(host.slot, slot_config) == ESP_OK) verdict = sd_probe_card(&host, detail);
+        host.deinit_p(host.slot);
+        return verdict;
+    }
+#endif
+
+    sdspi_dev_handle_t handle = 0;
+    esp_err_t err = sdspi_host_init_device(slot_config, &handle);
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "SD probe could not attach to the SPI bus: %s", esp_err_to_name(err));
+        return FOS_SD_PROBE_REFUSE;
+    }
+    host.slot = handle;
+    fos_sd_probe_verdict_t verdict = sd_probe_card(&host, detail);
     sdspi_host_remove_device(handle);
     return verdict;
 }
@@ -311,20 +342,36 @@ static void sd_unmount(void)
     s_host = -1;
 }
 
-/* The slot's power switch and card-detect contact (reTerminal E-series:
- * GPIO16 high powers the socket, GPIO15 low means a card is seated). Powers
- * the slot up and reads the contact; false when the contact says the slot
- * is empty, so the mount can say so without a bus probe. */
+/* The slot's power switch (reTerminal E-series: GPIO16 high powers the
+ * socket). One that is on LOW (the XTEINK X4 Pro's GPIO5) is cycled: off
+ * (high) long enough for the card to reset, then on, as its stock firmware
+ * does before each mount. Driven high afterwards, its reads fail. */
+static void slot_power(const fos_config_t *config)
+{
+    if (config->assets_sd.pwr < 0) return;
+    gpio_num_t pin = (gpio_num_t)config->assets_sd.pwr;
+    gpio_reset_pin(pin);
+    gpio_set_direction(pin, GPIO_MODE_OUTPUT);
+    const fos_board_extras_t *board = fos_board_extras(config->hardware_preset);
+    if (board && board->sd_power_low) {
+        gpio_set_level(pin, 1);
+        vTaskDelay(pdMS_TO_TICKS(80));
+        gpio_set_level(pin, 0);
+        vTaskDelay(pdMS_TO_TICKS(120));
+        return;
+    }
+    gpio_set_level(pin, 1);
+    /* The TPS22916's rise plus the card's own power-up (the SD spec's
+     * 1 ms minimum before the first command). */
+    vTaskDelay(pdMS_TO_TICKS(10));
+}
+
+/* Powers the slot up and reads its card-detect contact (the E-series' GPIO15
+ * low means a card is seated); false when the contact says the slot is
+ * empty, so the mount can say so without a bus probe. */
 static bool slot_power_and_detect(const fos_config_t *config)
 {
-    if (config->assets_sd.pwr >= 0) {
-        gpio_reset_pin((gpio_num_t)config->assets_sd.pwr);
-        gpio_set_direction((gpio_num_t)config->assets_sd.pwr, GPIO_MODE_OUTPUT);
-        gpio_set_level((gpio_num_t)config->assets_sd.pwr, 1);
-        /* The TPS22916's rise plus the card's own power-up (the SD spec's
-         * 1 ms minimum before the first command). */
-        vTaskDelay(pdMS_TO_TICKS(10));
-    }
+    slot_power(config);
     s_card_detected = -1;
     if (config->assets_sd.det >= 0) {
         gpio_reset_pin((gpio_num_t)config->assets_sd.det);
@@ -335,6 +382,39 @@ static bool slot_power_and_detect(const fos_config_t *config)
         return s_card_detected == 1;
     }
     return true;
+}
+
+#if SOC_SDMMC_HOST_SUPPORTED
+/* A 1-bit SD bus on slot 1 (uses_sdmmc). SDMMC_HOST_DEFAULT() names every
+ * callback the host has, and each one it names is linked in: these are the
+ * ones a 1-bit, 3.3 V, non-DDR card is ever asked for (sdmmc_common.c,
+ * sdmmc_cmd.c check the rest for NULL). DEINIT_ARG says deinit_p takes the
+ * slot, which is how the VFS lets the slot go after a failed mount or an
+ * unmount. */
+static const sdmmc_host_t k_sd_bus_host = {
+    .flags = SDMMC_HOST_FLAG_1BIT | SDMMC_HOST_FLAG_DEINIT_ARG,
+    .slot = SDMMC_HOST_SLOT_1,
+    .max_freq_khz = SDMMC_FREQ_DEFAULT,
+    .io_voltage = 3.3f,
+    .init = &sdmmc_host_init,
+    .get_bus_width = &sdmmc_host_get_slot_width,
+    .set_card_clk = &sdmmc_host_set_card_clk,
+    .do_transaction = &sdmmc_host_do_transaction,
+    .deinit_p = &sdmmc_host_deinit_slot,
+    .get_real_freq = &sdmmc_host_get_real_freq,
+    .check_buffer_alignment = &sdmmc_host_check_buffer_alignment,
+};
+#endif
+
+static esp_err_t mount_once(const sdmmc_host_t *host, const void *slot,
+                            const esp_vfs_fat_sdmmc_mount_config_t *mount_config)
+{
+#if SOC_SDMMC_HOST_SUPPORTED
+    if (!(host->flags & SDMMC_HOST_FLAG_SPI)) {
+        return esp_vfs_fat_sdmmc_mount(s_mount_point, host, slot, mount_config, &s_card);
+    }
+#endif
+    return esp_vfs_fat_sdspi_mount(s_mount_point, host, slot, mount_config, &s_card);
 }
 
 /* Mount the card at config->assets_path.
@@ -354,7 +434,8 @@ static esp_err_t sd_mount(const fos_config_t *config, bool allow_format, const c
     }
     strlcpy(s_mount_point, config->assets_path, sizeof(s_mount_point));
 
-    bool shared = shares_display_bus(config);
+    bool sdmmc = uses_sdmmc(config);
+    bool shared = !sdmmc && shares_display_bus(config);
     if (!slot_power_and_detect(config)) {
         ESP_LOGW(TAG, "SD slot empty (card-detect GPIO %d high)", (int)config->assets_sd.det);
         set_last_error(ESP_ERR_NOT_FOUND);
@@ -363,6 +444,26 @@ static esp_err_t sd_mount(const fos_config_t *config, bool allow_format, const c
     }
 
     sdmmc_host_t host = SDSPI_HOST_DEFAULT();
+    sdspi_device_config_t slot_config = SDSPI_DEVICE_CONFIG_DEFAULT();
+    const void *slot = &slot_config;
+#if SOC_SDMMC_HOST_SUPPORTED
+    /* No chip select: SCK is the card's CLK, MOSI its CMD, MISO its D0. */
+    sdmmc_slot_config_t sd_bus = {
+        .clk = (gpio_num_t)config->assets_sd.sck,
+        .cmd = (gpio_num_t)config->assets_sd.mosi,
+        .d0 = (gpio_num_t)config->assets_sd.miso,
+        .d1 = GPIO_NUM_NC, .d2 = GPIO_NUM_NC, .d3 = GPIO_NUM_NC,
+        .d4 = GPIO_NUM_NC, .d5 = GPIO_NUM_NC, .d6 = GPIO_NUM_NC, .d7 = GPIO_NUM_NC,
+        .cd = SDMMC_SLOT_NO_CD,
+        .wp = SDMMC_SLOT_NO_WP,
+        .width = 1,
+        .flags = SDMMC_SLOT_FLAG_INTERNAL_PULLUP,
+    };
+    if (sdmmc) {
+        host = k_sd_bus_host;
+        slot = &sd_bus;
+    }
+#endif
     if (config->assets_sd.max_freq_khz > 0) {
         host.max_freq_khz = config->assets_sd.max_freq_khz;
     }
@@ -381,7 +482,7 @@ static esp_err_t sd_mount(const fos_config_t *config, bool allow_format, const c
             return share_err;
         }
         host.slot = (spi_host_device_t)host_id;
-    } else {
+    } else if (!sdmmc) {
         if (SD_OWN_HOST < 0) {
             /* A C3: one general SPI host, and the card is not on the panel's. */
             ESP_LOGW(TAG, "SD assets need a second SPI host or the panel's pins; not available on this chip");
@@ -408,11 +509,11 @@ static esp_err_t sd_mount(const fos_config_t *config, bool allow_format, const c
             return err;
         }
     }
-    s_host = (int)host.slot;
+    /* The SD bus is no SPI bus to free (sd_unmount). */
+    s_host = sdmmc ? -1 : (int)host.slot;
     s_shared_bus = shared;
     esp_err_t err = ESP_OK;
 
-    sdspi_device_config_t slot_config = SDSPI_DEVICE_CONFIG_DEFAULT();
     slot_config.host_id = host.slot;
     slot_config.gpio_cs = (gpio_num_t)config->assets_sd.cs;
     /* No wait for MISO to read high before each command, unless this card
@@ -460,7 +561,11 @@ static esp_err_t sd_mount(const fos_config_t *config, bool allow_format, const c
     int attempts = 0;
     for (int attempt = 1; attempt <= max_attempts; attempt++) {
         attempts = attempt;
-        err = esp_vfs_fat_sdspi_mount(s_mount_point, &host, &slot_config, &mount_config, &s_card);
+        /* A card on the SD bus is powered off and on again before each retry,
+         * as the X4 Pro's stock firmware does (the first is
+         * slot_power_and_detect's). */
+        if (sdmmc && attempt > 1) slot_power(config);
+        err = mount_once(&host, slot, &mount_config);
         if (err == ESP_OK) break;
         ESP_LOGW(TAG, "mounting SD assets at %s failed (attempt %d/%d, %s, pins=%s, %lu kHz)",
                  s_mount_point, attempt, max_attempts, esp_err_to_name(err), pins,
@@ -476,7 +581,7 @@ static esp_err_t sd_mount(const fos_config_t *config, bool allow_format, const c
         slot_config.wait_for_miso = 0; /* see s_miso_wait */
         vTaskDelay(pdMS_TO_TICKS(250));
     }
-    if (err == ESP_OK) s_miso_wait = slot_config.wait_for_miso;
+    if (err == ESP_OK && !sdmmc) s_miso_wait = slot_config.wait_for_miso;
 
     /* Auto-format, narrowly. ESP_FAIL means "the card talks but FatFs cannot
      * read a volume on it" — which is a blank card AND every exFAT card, so it
@@ -486,7 +591,7 @@ static esp_err_t sd_mount(const fos_config_t *config, bool allow_format, const c
      * FOS_SD_PROBE_REFUSE and we stay unmounted, exactly as before. */
     const char *probe = "";
     if (err == ESP_FAIL && !allow_format && config->assets_sd.autoformat) {
-        fos_sd_probe_verdict_t verdict = sd_probe_blank(&host, &slot_config, &probe);
+        fos_sd_probe_verdict_t verdict = sd_probe_blank(&host, slot, &probe);
         if (verdict == FOS_SD_PROBE_REFUSE) {
             ESP_LOGW(TAG, "SD auto-format declined [%s] — the card is not provably "
                           "empty, leaving it untouched", probe);
@@ -495,7 +600,7 @@ static esp_err_t sd_mount(const fos_config_t *config, bool allow_format, const c
             action = "autoformat";
             mount_config.format_if_mount_failed = true;
             attempts++;
-            err = esp_vfs_fat_sdspi_mount(s_mount_point, &host, &slot_config, &mount_config, &s_card);
+            err = mount_once(&host, slot, &mount_config);
             mount_config.format_if_mount_failed = false;
             if (err != ESP_OK) {
                 ESP_LOGW(TAG, "SD auto-format failed: %s", esp_err_to_name(err));
@@ -507,7 +612,7 @@ static esp_err_t sd_mount(const fos_config_t *config, bool allow_format, const c
     if (err != ESP_OK) {
         ESP_LOGW(TAG, "SD assets unavailable [%s] — %s",
                  mount_reason(err).code, mount_reason(err).detail);
-        if (!shared) spi_bus_free(host.slot);
+        if (!shared && s_host >= 0) spi_bus_free((spi_host_device_t)s_host);
         s_host = -1;
         s_card = NULL;
         set_last_error(err);
@@ -526,7 +631,7 @@ static esp_err_t sd_mount(const fos_config_t *config, bool allow_format, const c
              (unsigned long long)(capacity / (1024ULL * 1024ULL)),
              pins,
              (unsigned long)host.max_freq_khz,
-             shared ? ", on the panel's SPI bus" : "");
+             shared ? ", on the panel's SPI bus" : sdmmc ? ", 1-bit SD" : "");
     log_mount_outcome(action, true, ESP_OK, pins, host.max_freq_khz, attempts, capacity, probe);
     return ESP_OK;
 }

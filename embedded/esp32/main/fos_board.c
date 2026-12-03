@@ -456,6 +456,7 @@ static const fos_board_extras_t k_x4_pro_extras = {
     .cw2017_profile = k_x4_pro_cw2017_profile,
     .charge_pin = 21,
     .light = {8, 9},
+    .sd_power_low = true,
 };
 
 const fos_board_extras_t *fos_board_extras(const char *hardware_preset)
@@ -590,6 +591,11 @@ static const struct {
     /* The CrowPanel 4.2"'s: the same bus, its supply switched by GPIO42
      * (IO42_TF_3.3_CTL, high on: Elecrow's schematic and TF demo). */
     {"elecrow_crowpanel_epd_4in2", "cs=10,sck=39,miso=13,mosi=40,pwr=42"},
+    /* The XTEINK X4 Pro's TF slot has no chip select: a 1-bit SDMMC bus,
+     * CLK GPIO41, CMD GPIO42, D0 GPIO40 (cs=-1, fos_assets_sd.c), its supply
+     * switched on by GPIO5 LOW (fos_board_extras' sd_power_low; FreeInk's
+     * SdCardManager.cpp). */
+    {"xteink_x4_pro", "cs=-1,sck=41,miso=40,mosi=42,pwr=5"},
 };
 
 const char *fos_board_sd_pins(const char *hardware_preset)

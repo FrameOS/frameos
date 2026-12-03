@@ -108,8 +108,9 @@ typedef struct {
 } fos_board_key_t;
 size_t fos_board_expander_keys(const char *hardware_preset, fos_board_key_t *out, size_t max);
 /* What a board has that no shared table says, NULL for a board with none of
- * it: the XTEINK X4 Pro's Home pad, gauge, charger line and frontlight. One
- * lookup for them all, where a function each cost flash for one board. */
+ * it: the XTEINK X4 Pro's Home pad, gauge, charger line, frontlight and TF
+ * slot's power. One lookup for them all, where a function each cost flash
+ * for one board. */
 typedef struct {
     /* A key the touch controller reports beside its glass (fos_buttons.c
      * adds it as FOS_BUTTON_TOUCH_KEY): its label, NULL for none. The X4
@@ -126,6 +127,10 @@ typedef struct {
     /* A frontlight's two LED strings, cool and warm, each a PWM that is on
      * high, -1 for none (fos_frontlight.c). The X4 Pro's GPIO8 and GPIO9. */
     int8_t light[2];
+    /* The TF slot's power switch is on when its pin is LOW (the X4 Pro's
+     * GPIO5): fos_assets_sd.c pulses it high, then holds it low, before each
+     * mount attempt. Every other board's is on high. */
+    bool sd_power_low;
 } fos_board_extras_t;
 const fos_board_extras_t *fos_board_extras(const char *hardware_preset);
 /* GPIOs the board drives at boot, before anything it powers is probed: its

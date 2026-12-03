@@ -339,6 +339,16 @@ export const ESP32_ELECROW_CROWPANEL_EPD_4IN2_SD_CARD_PIN_LAYOUT: Esp32SdCardPin
   ...ESP32_ELECROW_CROWPANEL_5IN79_SD_CARD_PIN_LAYOUT,
   pwr: 42,
 }
+// The XTEINK X4 Pro's TF slot has no chip select: a 1-bit SD bus (CLK 41,
+// CMD 42, D0 40 as sck/mosi/miso), its supply on while GPIO5 is low.
+export const ESP32_XTEINK_X4_PRO_SD_CARD_PIN_LAYOUT: Esp32SdCardPinLayout = {
+  cs: -1,
+  sck: 41,
+  miso: 40,
+  mosi: 42,
+  pwr: 5,
+  det: -1,
+}
 
 // The Inky Frame carrier's wiring beyond the eight ESP32-vocabulary keys: BUSY
 // and the five front buttons sit behind a shift register (clock/latch/data,
@@ -571,6 +581,13 @@ export const ESP32_HARDWARE_PRESET_CONFIGS: Partial<Record<FrameEmbeddedHardware
     psramMB: 8,
     rotate: 270,
     pins: ESP32_XTEINK_X4_PRO_PIN_LAYOUT,
+    sdCardAssets: {
+      enabled: true,
+      preset: 'xteink_x4_pro',
+      pins: ESP32_XTEINK_X4_PRO_SD_CARD_PIN_LAYOUT,
+      maxFrequencyKHz: 20000,
+      mountPath: '/srv/assets',
+    },
   },
   esp32_c3_042_oled: {
     label: 'ESP32-C3 0.42" OLED dev board (I2C, thin client)',

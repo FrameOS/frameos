@@ -1877,6 +1877,20 @@ its mix as one function a string (−54); and one `fos_board_extras()` lookup
 for what only that board has, where each was a function (−83). The warmth
 (Light color) is 736 of the total: one level for both strings was +5,120.
 
+## The X4 Pro's TF slot (2026-12-03)
+
+The slot has no chip select and FreeInk found it silent in SPI mode, so it
+is a 1-bit SD bus on the S3's SDMMC host (#1222), measured against #1218 by
+two local builds: **+8,432 app bytes**, 7.2 KB of them ESP-IDF's host,
+never linked before (`sdmmc_host.c` 5,406, `sdmmc_transaction.c` 1,188,
+`vfs_fat_sdmmc.c` 302, `sdmmc_periph.c` 200, `gpio.c` +123), then
+`fos_assets_sd.c` +399 and strings +532. `SDMMC_HOST_DEFAULT()` links every
+callback the host has; a struct naming only those a 1-bit, 3.3 V card
+without DDR is asked for is 603 bytes less of `sdmmc_host.c`. The SD bus
+going through the SPI mount's own retry loop, probe and log lines
+(`mount_once`), not a copy of them, is 498 less of `fos_assets_sd.c`. A
+host driver of our own would be the next cut; not done.
+
 ---
 
 # Back under 90 %? Bluetooth's +157 KB, and everything else (2026-12-02)
