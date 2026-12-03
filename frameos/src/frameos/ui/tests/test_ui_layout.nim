@@ -6,6 +6,7 @@ import frameos/ui/tailwind
 import frameos/ui/layout
 import frameos/ui/keyboard
 import frameos/ui/events
+from frameos/ui/glide import CoastMs
 from frameos/utils/memory import waitingTextDrops
 
 # The UI layout: Tailwind classes read, boxes placed the way a browser places
@@ -934,6 +935,80 @@ suite "fields, clipping and scrolling":
     check heard[^1] == (4, 250.0) and heard.len == 2
     discard at("pointerUp", 10)
     check heard.len == 2
+
+  test "a box let go moving goes on a little and eases to a stop":
+    let target = uiTarget("coasting", 5)
+    target.input.slow = false
+    var heard: seq[float]
+    target.call = proc(handler: int, name: string, event: JsonNode, hit: UiHit) =
+      if name == "scroll": heard.add(event{"scrollTop"}.getFloat())
+    proc relayout() =
+      let rows = el("div", "h-[100px] w-[100px] overflow-y-auto bg-white", el("div", "h-[2000px]"))
+      rows.attrs.add(("on-scroll", "1"))
+      target.regions.setLen(0)
+      discard layout.layoutUi(rows, 100, 100, target.input, target.regions, target.memo)
+    relayout()
+    let key = target.regions[0].key
+    proc at(event: string, y: float32, atMs: int64): bool =
+      dispatchUiEvent("coasting", event, %*{"x": 50, "y": y, "pointerId": 1, "pointerType": "touch",
+        "buttons": (if event == "pointerUp": 0 else: 1), "atMs": atMs})
+    proc tick(): bool = dispatchUiEvent("coasting", "uiTimer", newJObject())
+    proc drag(base: int64) =
+      # Up 10 px every 10 ms, lifted moving: a pixel a millisecond.
+      discard at("pointerDown", 90, base)
+      for i in 1 .. 4:
+        discard at("pointerMove", 90 - 10 * i.float32, base + 10 * i)
+      discard at("pointerUp", 40, base + 50)
+    let now = getMonoTime().ticks div 1_000_000
+    # A fast panel: the box followed the finger, 40 px past the slop; let go, it goes on
+    # by what the box shows at most (100 px), timed from the lift.
+    drag(now - 2000)
+    check target.input.scrolled(key)[1] == 40 and uiTimersPending()
+    check not tick() # not before a layout drew where it is
+    relayout()
+    check tick() # the lift was long ago: at rest at once
+    check target.input.scrolled(key)[1] == 140 and heard[^1] == 140 and not uiTimersPending()
+    # Halfway through its time, most of the way: eased out.
+    drag(now - 50 - CoastMs div 2)
+    relayout()
+    check tick()
+    let mid = target.input.scrolled(key)[1]
+    checkpoint "halfway: " & $mid
+    check mid > 180 + 50 and mid < 280
+    # A finger on it again stops it where it shows.
+    discard at("pointerDown", 50, now)
+    discard at("pointerUp", 50, now + 10)
+    relayout()
+    check not tick() and target.input.scrolled(key)[1] == mid
+    # A finger that stopped before it lifted throws nothing.
+    discard at("pointerDown", 90, now - 2000)
+    discard at("pointerMove", 60, now - 1990)
+    discard at("pointerUp", 60, now - 1500)
+    check not uiTimersPending() and target.input.scrolled(key)[1] == mid + 30
+
+  test "on a slow panel a box let go shows where it got to, and no more":
+    # E-paper takes a drag whole: nothing moved under the finger, so nothing
+    # glides after it either, however fast it went.
+    let target = uiTarget("stepping", 5)
+    target.input.slow = true
+    var heard: seq[float]
+    target.call = proc(handler: int, name: string, event: JsonNode, hit: UiHit) =
+      if name == "scroll": heard.add(event{"scrollTop"}.getFloat())
+    let rows = el("div", "h-[100px] w-[100px] overflow-y-auto bg-white", el("div", "h-[2000px]"))
+    rows.attrs.add(("on-scroll", "1"))
+    discard layout.layoutUi(rows, 100, 100, target.input, target.regions, target.memo)
+    let key = target.regions[0].key
+    let base = getMonoTime().ticks div 1_000_000
+    proc at(event: string, y: float32, atMs: int64): bool =
+      dispatchUiEvent("stepping", event, %*{"x": 50, "y": y, "pointerId": 1, "pointerType": "touch",
+        "buttons": (if event == "pointerUp": 0 else: 1), "atMs": base + atMs})
+    discard at("pointerDown", 90, 0)
+    discard at("pointerMove", 0, 10)
+    discard at("pointerMove", -110, 20)
+    check heard.len == 0
+    check at("pointerUp", -110, 25)
+    check target.input.scrolled(key)[1] == 200 and heard == @[200.0]
+    check not uiTimersPending()
 
   test "scrollTop scrolls a box when the app changes it":
     proc page(top: string): SvgNode =

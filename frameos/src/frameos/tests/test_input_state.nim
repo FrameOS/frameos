@@ -718,6 +718,34 @@ block test_two_keys_held_together_are_back_only_before_a_hold:
   state.edge(3, "REFRESH", 1, 3000, output)
   doAssert output.kinds == @["gpio:up", "button:longPress"], $output.kinds
 
+block test_a_finger_delivered_late_says_when_it_moved:
+  # A box let go glides by the finger's speed over its last moves
+  # (ui/glide.nim). An ESP32 hands the glass's reports over between renders,
+  # so a flick comes in one go after a render: each press, move and release
+  # says when the glass saw it (`atMs`), and one with no stamp when it was
+  # taken. Read at delivery, a flick was no speed and never glided (cloud-w
+  # and the SenseCAP, 2026-12-02).
+  var state = initInputState(config(800, 480))
+  var output: seq[InputDelivery]
+  let base = t0.ticks div 1_000_000
+  discard state.applyNamedInput(evPointerDown, %*{"x": 16000, "y": 16000, "pointerId": 1,
+    "pointerType": "touch", "button": 0, "buttons": 1, "atMs": base + 1000}, eoDriver, at(1900), output)
+  for i in 1 .. 3:
+    discard state.applyNamedInput(evPointerMove, %*{"x": 16000, "y": 16000 - 1000 * i, "pointerId": 1,
+      "pointerType": "touch", "buttons": 1, "atMs": base + 1000 + 16 * i}, eoDriver, at(1900), output)
+  discard state.applyNamedInput(evPointerUp, %*{"x": 16000, "y": 13000, "pointerId": 1,
+    "pointerType": "touch", "button": 0, "buttons": 0, "atMs": base + 1056}, eoDriver, at(1900), output)
+  var stamps: seq[int]
+  for d in output:
+    if d.name in [evPointerDown, evPointerMove, evPointerUp]:
+      stamps.add d.payload["atMs"].getInt() - base
+  doAssert stamps == @[1000, 1016, 1032, 1048, 1056], $stamps
+  # A producer with no stamp (the preview, a request): when the frame took it.
+  output.setLen(0)
+  discard state.applyNamedInput(evPointerMove, %*{"x": 100, "y": 100, "pointerId": 2,
+    "pointerType": "mouse", "buttons": 0}, eoHttpWrite, at(2500), output)
+  doAssert output[0].payload["atMs"].getInt() - base == 2500
+
 block test_someone_elses_press_is_delivered_as_said:
   # HTTP, the cloud, a schedule or a scene: no line moved, nothing to time.
   var state = initInputState(config(800, 480))

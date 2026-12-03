@@ -1280,12 +1280,12 @@ interface FrameOSEventPayloads {
   keyUp: { code: string; key: string; shift: boolean; ctrl: boolean; alt: boolean; meta: boolean; linuxCode?: number };
   /** Text a key press produced under the frame's keyboard layout, one event per printable key (Ctrl/Alt/Meta chords produce none). Made by the dispatcher from \`keyDown\`; a preview forwards the browser's \`beforeinput\`. */
   textInput: { text: string };
-  /** When a pointer (a finger, a mouse, a pen) moves (not logged). A move that stands for others the scene did not hear (they came while it was busy) lists where those were in \`points\`, x, y, x, y, ... oldest first, in the units of \`x\` and \`y\`. */
-  pointerMove: { x: number; y: number; pointerId: number; pointerType: string; buttons: number; points?: any };
+  /** When a pointer (a finger, a mouse, a pen) moves (not logged). A move that stands for others the scene did not hear (they came while it was busy) lists where those were in \`points\`, x, y, x, y, ... oldest first, in the units of \`x\` and \`y\`. A move, a press and a release say when they were seen in \`atMs\` (ms on the frame's monotonic clock: the driver's stamp where it gives one, else when the frame took the event), so a reader timing a finger times the glass and not the queue: an ESP32 delivers its touch reports between renders. */
+  pointerMove: { x: number; y: number; pointerId: number; pointerType: string; buttons: number; points?: any; atMs?: number };
   /** When a pointer button is pressed or a finger touches the panel (not logged). The position is on every pointer event. A modifier key held on a keyboard (Linux, the preview) adds \`shift\`, \`ctrl\`, \`alt\` or \`meta\` as true. */
-  pointerDown: { x: number; y: number; button: number; buttons: number; pointerId: number; pointerType: string; shift?: boolean; ctrl?: boolean; alt?: boolean; meta?: boolean };
+  pointerDown: { x: number; y: number; button: number; buttons: number; pointerId: number; pointerType: string; shift?: boolean; ctrl?: boolean; alt?: boolean; meta?: boolean; atMs?: number };
   /** When a pointer button is released or a finger lifts (not logged) */
-  pointerUp: { x: number; y: number; button: number; buttons: number; pointerId: number; pointerType: string };
+  pointerUp: { x: number; y: number; button: number; buttons: number; pointerId: number; pointerType: string; atMs?: number };
   /** When a pointer that was down is lost without a release: the queue overflowed, the device went away. A scene holding a drag lets go. */
   pointerCancel: { x: number; y: number; pointerId: number; pointerType: string };
   /** When a mouse moves (not logged). An alias of \`pointerMove\` with its old payload. */

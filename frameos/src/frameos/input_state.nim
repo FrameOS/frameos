@@ -81,6 +81,7 @@ type PointerRecord = object
   origin: EventOrigin
   down: bool
   downAt: MonoTime
+  seen: MonoTime    ## when its last press, move or release was seen (their `atMs`)
   downX, downY: int
   moved: bool       ## left the tap slop while down
   longPressed: bool
@@ -534,7 +535,13 @@ proc pointer(state: var InputState, id: int, pointerType: string, origin: EventO
 
 proc pointerEvent(rec: PointerRecord, name: string, origin: EventOrigin, buttons = false): InputDelivery =
   ## Every pointer and gesture payload: where, which pointer, what kind; a
-  ## move, a press and a release also say which buttons are held.
+  ## move, a press and a release also say which buttons are held and when
+  ## they were seen (`atMs`, ms on the host's monotonic clock: the driver's
+  ## stamp where it gave one), so a reader that times a finger times the
+  ## glass, not the queue. A box let go glides by the finger's speed
+  ## (ui/glide.nim): an ESP32 delivers its touch reports between renders,
+  ## and timed at delivery a quick flick read as no speed at all (cloud-w
+  ## and the SenseCAP, 2026-12-02).
   let payload = newJObject()
   payload["x"] = %rec.x
   payload["y"] = %rec.y
@@ -542,6 +549,7 @@ proc pointerEvent(rec: PointerRecord, name: string, origin: EventOrigin, buttons
   payload["pointerType"] = %rec.pointerType
   if buttons:
     payload["buttons"] = %rec.buttons
+    payload["atMs"] = %(rec.seen.ticks div 1_000_000)
   InputDelivery(name: name, origin: origin, payload: payload)
 
 proc pressEvent(rec: PointerRecord, name: string, origin: EventOrigin, button: int): InputDelivery =
@@ -643,6 +651,7 @@ proc pointerMoved(state: var InputState, id: int, pointerType: string, x, y: int
   ## `now`: when the move was seen; `stamped` when that is the glass's own
   ## time (`atMs`) rather than its delivery.
   let rec = state.pointer(id, pointerType, origin)
+  rec.seen = now
   state.place(rec, x, y)
   if rec.down and rec.edgeTaken:
     return
@@ -747,6 +756,7 @@ proc pointerDown(state: var InputState, id: int, pointerType: string, button: in
                  origin: EventOrigin, now: MonoTime, output: var seq[InputDelivery],
                  stamped = false) =
   let rec = state.pointer(id, pointerType, origin)
+  rec.seen = now
   if button >= 0 and button < 31:
     rec.buttons = rec.buttons or (1 shl button)
   var pressed = false
@@ -786,6 +796,7 @@ proc pointerDown(state: var InputState, id: int, pointerType: string, button: in
 proc pointerUp(state: var InputState, id: int, pointerType: string, button: int,
                origin: EventOrigin, now: MonoTime, output: var seq[InputDelivery]) =
   let rec = state.pointer(id, pointerType, origin)
+  rec.seen = now
   if button >= 0 and button < 31:
     rec.buttons = rec.buttons and not (1 shl button)
   if rec.edgeTaken:

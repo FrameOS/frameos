@@ -25,6 +25,7 @@ import std/[json, monotimes, strutils, times]
 import frameos/events_gen
 import frameos/ui/layout
 import frameos/ui/keyboard
+import frameos/ui/glide
 import frameos/cursor_shape
 
 type
@@ -66,6 +67,13 @@ type
     dragPointer, dragKey: int
     dragX, dragY: float32
     dragging, dragged: bool
+    # The finger dragging a box, timed. A box let go while it moved, on a
+    # fast panel (ui/glide.nim): its key + 1 (0: none), the way it goes, timed
+    # from `coastAt` (ms, `monoMs`).
+    finger: Finger
+    coasting: int
+    coastFrom, coastTo: Axes
+    coastAt: int
     holdPointer: int            ## the pointer whose hold opened a key's accents, -1 for none
     # A key held that types again (backspace): its pointer (-1 for none), the
     # key, when it next types and how many times it has.
@@ -197,6 +205,9 @@ when not defined(frameosEmbedded):
       let i = target.input
       var scrolls = newJArray()
       for (key, x, y) in i.scrolls:
+        # A box coasting is kept where it comes to rest: no timer runs on
+        # in a process that drew one picture.
+        let (x, y) = if target.coasting == key + 1: (target.coastTo[0], target.coastTo[1]) else: (x, y)
         if (x != 0 or y != 0) and scrolls.len < MaxKeptScrolls:
           scrolls.add %*[newJInt(key), newJFloat(x.float), newJFloat(y.float)]
       if i.focus <= 0 and i.open <= 0 and i.link.len == 0 and i.ring <= 0 and scrolls.len == 0:
@@ -298,7 +309,12 @@ proc handlerKind(event: string): int =
   else: -1
 
 proc timerPending(target: UiTarget): bool =
-  target.input.flash > 0 or target.repeatPointer >= 0 or target.pressLinger
+  target.input.flash > 0 or target.repeatPointer >= 0 or target.pressLinger or target.coasting > 0
+
+template monoMs(now: MonoTime): int =
+  ## Ms on the host's monotonic clock, as a box let go is timed
+  ## (ui/glide.nim `Finger.at`): on a 32-bit board it wraps after 24 days.
+  int(now.ticks div 1_000_000)
 
 proc uiTimersPending*(): bool =
   ## Whether a UI is timing something (a key's light, a key held): a host
@@ -311,12 +327,15 @@ proc uiTimerDue*(sceneId: string, now: MonoTime): bool =
   ## Whether a UI of the scene showing has a timer due: the dispatcher's tick
   ## asks, and sends the scene `uiTimer`. A key's light starts its time when
   ## a render has shown it. A held key of a scene no longer showing lets go:
-  ## its release went to another scene.
+  ## its release went to another scene; a box gliding there stops where it is.
   for target in targets:
     if target.sceneId != sceneId:
       target.repeatPointer = -1
       target.pressLinger = false
+      target.coasting = 0
       continue
+    if target.coasting > 0 and target.input.glideDrawn:
+      result = true # the glide's next picture, once a layout drew the last
     if target.input.flash > 0 and target.input.flashDrawn:
       if not target.flashSeen:
         target.flashSeen = true
@@ -932,10 +951,55 @@ proc holdKey(target: UiTarget, code, pointer: int, lx: float32) =
   target.holdPointer = pointer
   target.inputOnly = true
 
+proc stampOf(payload: JsonNode): int =
+  ## When a pointer event was seen (`atMs`, the host's monotonic ms; every
+  ## press, move and release input_state.nim delivers says). One without
+  ## says 0: its drag never glides.
+  int(payload{"atMs"}.getBiggestInt())
+
+proc coasted(target: UiTarget, now: MonoTime): bool =
+  ## `uiTimer`: a box let go a picture further on, once a layout drew the
+  ## last, heard by its onScroll.
+  if target.coasting == 0 or not target.input.glideDrawn:
+    return
+  let r = target.regionOf(target.coasting - 1)
+  if r < 0:
+    target.coasting = 0 # the box is gone
+    return
+  let share = coastShare(now.monoMs - target.coastAt)
+  template along(a: int): float32 =
+    target.coastFrom[a] + (target.coastTo[a] - target.coastFrom[a]) * share
+  target.input.scrollTo(target.coasting - 1, along(0), along(1))
+  target.input.glideDrawn = false
+  target.inputOnly = true
+  target.scrolledBy(target.regions[r])
+  if share >= 1:
+    target.coasting = 0
+  true
+
+proc letGo(target: UiTarget, box: UiRegion, at: int) =
+  ## The finger lifted at `at` off the box it dragged, on a fast panel:
+  ## moving, the box goes on a little by its speed (ui/glide.nim), from
+  ## where it is.
+  if at - target.finger.at > StillMs:
+    return # it had stopped
+  let
+    (sx, sy) = target.input.scrolled(box.key)
+    tx = clamp(sx + flingDistance(target.finger.speed[0], box.w), 0, box.scrollX)
+    ty = clamp(sy + flingDistance(target.finger.speed[1], box.h), 0, box.scrollY)
+  target.coastFrom = [sx, sy]
+  target.coastTo = [tx, ty]
+  if tx != sx or ty != sy:
+    target.coasting = box.key + 1
+    target.coastAt = at # from the lift: one seen behind a render is partly gone
+    target.input.glideDrawn = false
+
 proc timePassed(target: UiTarget, now: MonoTime): bool =
-  ## `uiTimer`: a key's light goes out, a held key types again. True when
-  ## the picture changed.
+  ## `uiTimer`: a key's light goes out, a held key types again, a box let go
+  ## glides on. True when the picture changed.
   template i: untyped = target.input
+  if target.coasted(now):
+    result = true
   if i.flash > 0 and target.flashSeen and now >= target.flashDue:
     i.flash = 0
     i.flashDrawn = false
@@ -1179,6 +1243,7 @@ proc wheel(target: UiTarget, r: UiRegion, payload: JsonNode): bool =
     sy = clamp(fromY + payload{"deltaY"}.getFloat() * WheelNotchPx, 0, r.scrollY)
   if sx == fromX and sy == fromY:
     return false
+  target.coasting = 0
   target.input.scrollTo(r.key, sx, sy)
   target.inputOnly = true
   target.scrolledBy(r)
@@ -1221,6 +1286,7 @@ proc ringBox(t: UiTarget, s, ring: int, scrollY, start: float32, back: bool): bo
   if t.input.focus > 0:
     t.blurField()
   let key = t.regions[s].key
+  t.coasting = 0
   t.input.ring = ring
   t.input.scrollTo(key, t.input.scrolled(key)[0], scrollY)
   t.input.turn = key + 1
@@ -1790,6 +1856,8 @@ proc dispatchUiEvent*(sceneId, event: string, payload: JsonNode, keysOnly = fals
   for target in targets:
     if target.sceneId != sceneId or keysOnly and not (target.input.keyboard and target.input.focus > 0):
       continue
+    if down:
+      target.coasting = 0 # a finger on it again stops a box let go where it shows
     if not target.dragging:
       for r in target.regions:
         target.scrolledBy(r, unheard = true)
@@ -1862,15 +1930,18 @@ proc dispatchUiEvent*(sceneId, event: string, payload: JsonNode, keysOnly = fals
           # last move: an app that moved it meanwhile (scrollTop, a code
           # editor's lines measured above the screen) keeps what it did.
           let (sx, sy) = target.input.scrolled(box.key)
-          target.input.scrollTo(box.key,
+          let to: Axes = [
             # The finger moved in the canvas's pixels; the box scrolls in the UI's.
-            if box.scrollX > 0: clamp(sx - dx / scale, 0, box.scrollX) else: sx,
-            if box.scrollY > 0: clamp(sy - dy / scale, 0, box.scrollY) else: sy)
+            float32(if box.scrollX > 0: clamp(sx - dx / scale, 0, box.scrollX) else: sx),
+            float32(if box.scrollY > 0: clamp(sy - dy / scale, 0, box.scrollY) else: sy)]
+          target.input.scrollTo(box.key, to[0], to[1])
           target.dragX = x
           target.dragY = y
           target.inputOnly = true
           # A slow panel shows where it got to when the finger lifts.
           if not target.input.slow:
+            # How fast the box goes, for a glide when it lifts (ui/glide.nim).
+            target.finger.follow([to[0] - sx, to[1] - sy], payload.stampOf)
             target.scrolledBy(box)
             result = true
           continue
@@ -1881,6 +1952,8 @@ proc dispatchUiEvent*(sceneId, event: string, payload: JsonNode, keysOnly = fals
           target.dragged = true
           if target.input.slow:
             target.scrolledBy(target.regions[r])
+          elif kind == ord(uePointerUp):
+            target.letGo(target.regions[r], payload.stampOf) # a cancel throws nothing
           result = true
     if target.repeatPointer == pointer and (released or down):
       target.repeatPointer = -1 # backspace let go
@@ -2076,6 +2149,7 @@ proc dispatchUiEvent*(sceneId, event: string, payload: JsonNode, keysOnly = fals
           target.dragX = x
           target.dragY = y
           target.dragging = false
+          target.finger = Finger(at: payload.stampOf)
     if event == "wheel" and placed:
       for i in countdown(target.regions.high, 0):
         if target.regions[i].scrolls and target.regions[i].inside(lx, ly) and
