@@ -4045,52 +4045,71 @@ suite "windows by the frame's room, and windows hidden under others":
 suite "a window behind another where only a few scenes run at once":
   # Each run of a window behind another draws the whole desktop again (it is a
   # picture): where only a few scenes run at once it runs every few seconds
-  # (scene_rhythm.WindowBehindSeconds), and on a Pi at its own pace.
+  # (scene_rhythm.WindowBehindSeconds), and anywhere at most every ten times
+  # what a pass that ran it took (WindowBehindShare); on a Pi at its own pace
+  # below that.
   setup:
     windowSceneListing = proc(): JsonNode {.closure, gcsafe.} =
       %*[{"id": "tests/fast", "name": "Fast", "windowSize": "300x200"},
         {"id": "tests/red", "name": "Red", "windowSize": "300x200"}]
 
-  test "an animation behind runs every few seconds there, at its own pace elsewhere":
-    for (memory, few) in [(8 * 1024 * 1024 - 65536, true), (0, false)]:
-      checkpoint $few
-      deviceMemoryBytesOverride = memory
-      discard focusOn("tests/red")
-      desk().state["openScenes"] = %*[]
-      chooseLayout(Layout)
+  proc fastRunsBehind(memory: int, passSeconds: float): int =
+    ## How often Fast (an animation) runs behind Red in 20 passes 0.1 s apart,
+    ## each pass taking `passSeconds`.
+    deviceMemoryBytesOverride = memory
+    discard focusOn("tests/red")
+    desk().state["openScenes"] = %*[]
+    chooseLayout(Layout)
+    discard pass()
+    desk().state["windowMode"] = %"on"
+    desk().state["boxes"] = %*{}
+    desk().state["wins"] = %*[]
+    discard pass()
+    discard focusOn("tests/fast")
+    discard pass()
+    discard focusOn("tests/red")
+    discard pass()
+    # Red in front, over half of Fast.
+    var ws = wins()
+    for w in ws:
+      if w{"id"}.getStr() == "tests/fast":
+        w["x"] = %0; w["y"] = %0; w["w"] = %300; w["h"] = %200; w["max"] = %false
+      elif w{"id"}.getStr() == "tests/red":
+        w["x"] = %150; w["y"] = %100; w["w"] = %300; w["h"] = %200; w["max"] = %false
+    desk().state["wins"] = ws
+    rhythmPassSecondsOverride = passSeconds
+    discard pass()
+    let fast = hosted["tests/fast"]
+    check not isHole(fast) # something is over it: a picture
+    let before = fast.state{"runs"}.getInt()
+    for i in 1 .. 20:
+      clock += 0.1
       discard pass()
-      desk().state["windowMode"] = %"on"
-      desk().state["boxes"] = %*{}
-      desk().state["wins"] = %*[]
-      discard pass()
-      discard focusOn("tests/fast")
-      discard pass()
-      discard focusOn("tests/red")
-      discard pass()
-      # Red in front, over half of Fast.
-      var ws = wins()
-      for w in ws:
-        if w{"id"}.getStr() == "tests/fast":
-          w["x"] = %0; w["y"] = %0; w["w"] = %300; w["h"] = %200; w["max"] = %false
-        elif w{"id"}.getStr() == "tests/red":
-          w["x"] = %150; w["y"] = %100; w["w"] = %300; w["h"] = %200; w["max"] = %false
-      desk().state["wins"] = ws
-      discard pass()
-      let fast = hosted["tests/fast"]
-      check not isHole(fast) # something is over it: a picture
-      let before = fast.state{"runs"}.getInt()
-      for i in 1 .. 20:
-        clock += 0.1
-        discard pass()
-      let ran = fast.state{"runs"}.getInt() - before
-      checkpoint "ran " & $ran
-      if few: check ran <= 1
-      else: check ran >= 10
-      check problems.len == 0
+    result = fast.state{"runs"}.getInt() - before
+    check problems.len == 0
+    rhythmPassSecondsOverride = 0
     deviceMemoryBytesOverride = 0
     desk().state["openScenes"] = %*[]
     chooseLayout("")
     discard pass()
+
+  test "an animation behind runs every few seconds there, at its own pace elsewhere":
+    for (memory, few) in [(8 * 1024 * 1024 - 65536, true), (0, false)]:
+      checkpoint $few
+      let ran = fastRunsBehind(memory, 0.0)
+      checkpoint "ran " & $ran
+      if few: check ran <= 1
+      else: check ran >= 10
+
+  test "an animation behind a window takes at most a tenth of the frame's time on a Pi":
+    # The Scene store in front of DVD logo bounce on a Pi 5's macOS desktop:
+    # each pass that ran the DVD took 47 ms, and it asked for one every 33 ms,
+    # so the frame drew the whole desktop again without a pause, for a day
+    # (2026-12-03). A pass of 50 ms: once every half second at most.
+    let ran = fastRunsBehind(0, 0.05)
+    checkpoint "ran " & $ran
+    check ran >= 2
+    check ran <= 5
 
 suite "one scene at a time, a window closed or put away (each desktop's arrive and reopen)":
   test "are the same functions, word for word, in every desktop of windows with one scene at a time":
