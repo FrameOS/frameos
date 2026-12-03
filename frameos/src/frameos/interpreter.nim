@@ -1195,6 +1195,33 @@ proc logNodeErrorPayload(scene: InterpretedFrameScene, nodeId: NodeId, payload: 
     payload["sourceNodeId"] = %sourceNodeId
   scene.logger.log(payload)
 
+var sceneHandles: seq[InterpretedFrameScene]
+var freeSceneHandles: seq[int32]
+
+proc sceneHandle(scene: InterpretedFrameScene): int32 =
+  ## The number a program's natives find their scene by: an index, small
+  ## enough to survive as a JavaScript number on any host, and per instance —
+  ## two copies of one scene id must not share it. A slot let go comes back
+  ## into use, so a frame that starts and stops scenes keeps none alive.
+  if freeSceneHandles.len > 0:
+    result = freeSceneHandles.pop()
+    sceneHandles[result.int - 1] = scene
+  else:
+    sceneHandles.add scene
+    result = sceneHandles.len.int32
+
+proc releaseSceneHandle(scene: InterpretedFrameScene) =
+  for i in 0 ..< sceneHandles.len:
+    if sceneHandles[i] == scene:
+      sceneHandles[i] = nil
+      freeSceneHandles.add (i + 1).int32
+      return
+
+proc sceneForHandle(handle: int32): InterpretedFrameScene =
+  if handle <= 0 or handle.int > sceneHandles.len:
+    return nil
+  sceneHandles[handle - 1]
+
 proc hold(scene: InterpretedFrameScene, ctx: ptr JSContext, v: Value): JSValue =
   ## A value for the program: its handle.
   if v.kind == fkNone:
@@ -1701,9 +1728,16 @@ proc programNative(ctx: ptr JSContext, thisVal: JSValueConst, argc: cint, argv: 
   ## Every native the program calls. The interpreter clock stops while one
   ## runs (an app may wait on the network), as for any binding; the run's
   ## wall-clock deadline does not.
-  var address: float64
-  discard JS_ToFloat64(ctx, addr address, data[])
-  let scene {.cursor.} = cast[InterpretedFrameScene](cast[pointer](address.int))
+  # A handle into sceneHandles, never the address itself: the value crosses
+  # JavaScript, where a number is a double and a pointer is not a number.
+  var handle: int32
+  discard JS_ToInt32(ctx, addr handle, data[])
+  let scene {.cursor.} = sceneForHandle(handle)
+  if scene.isNil:
+    # A native outlived its scene: say so as a JavaScript error instead of
+    # running programOp against nil.
+    return JS_ThrowInternalError(ctx, "program native without a scene (handle %s)",
+      $handle)
   let guard = guardForContext(ctx)
   enterNativeCall(guard)
   # An app's get is its own phase (`app`, and inside it `get`); timing it here
@@ -1871,7 +1905,9 @@ proc ensureProgram(scene: InterpretedFrameScene) =
     if JS_IsException(fn) == 0:
       # The context's kit, given the natives, is what the program is called
       # with (scene_compiler.ProgramKit).
-      var address = JS_NewFloat64(ctx, cast[int](cast[pointer](scene)).float64)
+      # The natives find their scene by a handle (programNative), not by the
+      # address that handle stands for.
+      var address = JS_NewInt32(ctx, sceneHandle(scene))
       let natives = JS_NewObject(ctx)
       for op in ProgramOp:
         discard JS_SetPropertyStr(ctx, natives, ProgramNativeNames[op],
@@ -2853,6 +2889,7 @@ proc forgetSceneGraph*(scene: InterpretedFrameScene) =
   ## A scene that goes lets go of its apps, its values and its program (the
   ## hosts' teardown, scenes.nim and single_scene_host.nim, after its child
   ## scenes). Closures go first: they hold the scene, an ORC cycle otherwise.
+  releaseSceneHandle(scene)
   scene.execNode = nil
   scene.getDataNode = nil
   # Before the apps are dropped: each JS app node owns a QuickJS runtime

@@ -4,7 +4,8 @@ description: >-
   runner: Nim 2.2.4 and the runtime's nimble packages, Node and pnpm (the web
   assets), the Android NDK r26d (cached; the runner's own NDK is another
   release, and the runtime is built and tested with r26d), and the SDK's
-  android-24 platform beside the runner's build-tools and JDK.
+  android-36 platform (the targetSdk; build.sh compiles against the newest
+  numbered platform there) beside the runner's build-tools and JDK.
 inputs:
   github-token:
     description: For setup-nim's release lookups.
@@ -42,13 +43,13 @@ runs:
         unzip -q "$RUNNER_TEMP/ndk.zip" -d "$HOME"
         rm "$RUNNER_TEMP/ndk.zip"
 
-    - name: The SDK's android-24 platform
+    - name: The SDK's android-36 platform
       shell: bash
       run: |
         set -euo pipefail
         echo "ANDROID_NDK_ROOT=$HOME/android-ndk-r26d" >> "$GITHUB_ENV"
-        if [ ! -f "$ANDROID_HOME/platforms/android-24/android.jar" ]; then
+        if [ ! -f "$ANDROID_HOME/platforms/android-36/android.jar" ]; then
           # yes dies of SIGPIPE once sdkmanager stops reading: not a failure.
-          (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-24" >/dev/null
+          (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" >/dev/null
         fi
-        ls "$ANDROID_HOME/build-tools"
+        ls "$ANDROID_HOME/platforms" "$ANDROID_HOME/build-tools"

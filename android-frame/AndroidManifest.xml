@@ -7,7 +7,10 @@
          and uses the same sockets). -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
+    <!-- extractNativeLibs: the runtime is executed from nativeLibraryDir, and
+         a compressed .so in the APK is never extracted there. -->
     <application android:label="FrameOS Frame" android:icon="@drawable/ic_launcher"
+        android:extractNativeLibs="true"
         android:usesCleartextTraffic="true"
         android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen">
         <activity android:name=".MainActivity" android:exported="true"

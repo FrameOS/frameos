@@ -23,6 +23,7 @@ import android.net.Network;
 import android.net.wifi.WifiInfo;
 import android.net.wifi.WifiManager;
 import android.net.LocalSocketAddress;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -46,10 +47,11 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileDescriptor;
 import java.io.FileInputStream;
+import java.io.RandomAccessFile;
+import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
-import java.io.RandomAccessFile;
 import java.net.URLEncoder;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -96,6 +98,9 @@ public class MainActivity extends Activity {
         }
     }
     private static native int sendFd(FileDescriptor socket, int fd, String msg);
+
+    /** The region, mapped read-only here: `jni/frameosshm.c`. */
+    private static native ByteBuffer mapFrameRegion(int fd, int length);
 
     private final Object lock = new Object();
     private final Bitmap[] slots = new Bitmap[SLOTS];
@@ -284,7 +289,6 @@ public class MainActivity extends Activity {
             try {
                 stopRuntime();
                 File files = getFilesDir();
-                File bin = new File(files, "bin");
                 File boot = new File(files, "boot");
                 File tmp = new File(files, "tmp");
                 new File(files, "ao").mkdirs();
@@ -315,7 +319,7 @@ public class MainActivity extends Activity {
                         Log.w(TAG, "frame.json access: " + e);
                     }
                 }
-                ProcessBuilder pb = new ProcessBuilder(new File(bin, "frameos").getPath());
+                ProcessBuilder pb = new ProcessBuilder(runtimePath());
                 // The runtime's own relative paths (./state, ./assets, a scene's
                 // relative image folder) are the Pi's /srv here: the app's files.
                 pb.directory(files);
@@ -326,10 +330,11 @@ public class MainActivity extends Activity {
                 // (spools, image decodes) live on the app's own storage.
                 pb.environment().put("TMPDIR", tmp.getPath());
                 // OpenSSL is loaded at run time by soname, and the cloud key's
-                // Ed25519 dlopens libcrypto by path: both live here.
-                pb.environment().put("LD_LIBRARY_PATH", new File(files, "lib").getPath());
-                pb.environment().put("FRAMEOS_LIBCRYPTO_PATH",
-                        new File(files, "lib/libcrypto.so").getPath());
+                // Ed25519 dlopens libcrypto by path: both travel in the APK's
+                // lib/<abi>/ and are unpacked by the installer.
+                String nativeDir = getApplicationInfo().nativeLibraryDir;
+                pb.environment().put("LD_LIBRARY_PATH", nativeDir);
+                pb.environment().put("FRAMEOS_LIBCRYPTO_PATH", nativeDir + "/libcrypto.so");
                 // Android's anchors are MD5-named, which OpenSSL 3 will not
                 // look up in a directory: one bundle, and the runtime loads it.
                 File ca = writeCertBundle(files);
@@ -411,14 +416,15 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * The runtime and the one shared library it dlopens travel in the APK.
-     * They are unpacked on start when the APK is newer than the last unpack
-     * (so an update replaces them, and a same-size rebuild is not missed),
-     * into the app's own storage, executable by this uid.
+     * The runtime, the OpenSSL libraries it dlopens and the JNI piece travel in
+     * the APK as native libraries the installer extracts: nativeLibraryDir is
+     * the one place Android 10 and later run code from, and a file there is
+     * read-only, which Android 14's dynamic code loading wants. Only the
+     * default scene's picture is still an asset, unpacked on start when the
+     * APK is newer than the last unpack (so an update replaces it, and a
+     * same-size rebuild is not missed).
      */
     private boolean extractRuntime(File files) {
-        File bin = new File(files, "bin");
-        File lib = new File(files, "lib");
         File stamp = new File(files, "runtime.stamp");
         String version;
         try {
@@ -428,15 +434,13 @@ public class MainActivity extends Activity {
             version = String.valueOf(System.currentTimeMillis());
         }
         if (version.equals(readSmallFile(stamp))
-                && new File(bin, "frameos").isFile()
-                && new File(lib, "libssl.so").isFile()
-                && new File(lib, "libcrypto.so").isFile()) return true;
-        if (!bin.isDirectory() && !bin.mkdirs()) return false;
-        if (!lib.isDirectory() && !lib.mkdirs()) return false;
+                && new File(files, "assets/bird.png").isFile()) return true;
+        // Builds from before the move left these in the app's own storage: the
+        // installer's are what runs now, and 40+ MB is not kept twice.
+        new File(files, "bin/frameos").delete();
+        new File(files, "lib/libssl.so").delete();
+        new File(files, "lib/libcrypto.so").delete();
         new File(files, "assets").mkdirs();
-        if (!extract("frameos/frameos", new File(bin, "frameos"))) return false;
-        if (!extract("frameos/libssl.so", new File(lib, "libssl.so"))) return false;
-        if (!extract("frameos/libcrypto.so", new File(lib, "libcrypto.so"))) return false;
         // The default scene's first picture (src/scenes/default.nim).
         extract("frameos/bird.png", new File(files, "assets/bird.png"));
         try (java.io.FileOutputStream out = new java.io.FileOutputStream(stamp)) {
@@ -480,6 +484,11 @@ public class MainActivity extends Activity {
 
     private boolean extract(String asset, File target) {
         try {
+            // A previous unpack left the file read-only (setReadable below), so
+            // a new one cannot be written over it: EACCES on the second install.
+            if (target.exists() && !target.delete()) {
+                target.setWritable(true, true);
+            }
             try (InputStream from = getAssets().open(asset);
                  OutputStream to = new java.io.FileOutputStream(target)) {
                 byte[] buffer = new byte[65536];
@@ -508,9 +517,14 @@ public class MainActivity extends Activity {
         killRuntimes();
     }
 
+    /** Where the installer put the runtime: the one place Android executes. */
+    private String runtimePath() {
+        return new File(getApplicationInfo().nativeLibraryDir, "libframeosrt.so").getPath();
+    }
+
     /** The command line every process of ours has: the app's runtime binary. */
     private String runtimeCommand() {
-        return new File(getFilesDir(), "bin/frameos").getPath();
+        return runtimePath();
     }
 
     /** Every process of ours whose path is the runtime, ours to kill or not. */
@@ -718,21 +732,38 @@ public class MainActivity extends Activity {
      */
     private void openFrameMemory() {
         // Two slots, the driver's own count; a turned scene has the panel's
-        // pixels either way.
-        int bytes = HEADER_WORDS * 4 + SHM_SLOTS * width * height * 2;
+        // pixels either way. The size is the display's, not the default
+        // 1280x800 the config starts with: the region is created before the
+        // first layout, and a region smaller than the panel is refused by the
+        // runtime (left black).
+        android.util.DisplayMetrics dm = new android.util.DisplayMetrics();
+        // The physical panel, not this activity's window: on a foldable the
+        // window can be the folded screen at create time, and a region smaller
+        // than the panel is refused by the runtime.
+        getWindowManager().getDefaultDisplay().getRealMetrics(dm);
+        long panelPixels = (long) Math.max(1, dm.widthPixels) * Math.max(1, dm.heightPixels);
+        int bytes = (int) (HEADER_WORDS * 4 + SHM_SLOTS * panelPixels * 2);
         frameBytes = bytes;
         try {
-            frameMemory = new MemoryFile("frameos-frame", bytes);
-            FileDescriptor fd = (FileDescriptor) MemoryFile.class
-                    .getMethod("getFileDescriptor").invoke(frameMemory);
-            // A number this app picks, above anything the framework hands out
-            // here: dup2 gives it and leaves it off the close-on-exec list, which
-            // is what lets `su` and the runtime inherit it.
+            // The frame's slot number: above anything the framework hands out
+            // here, so dup2 leaves it off the close-on-exec list and the
+            // runtime inherits it.
             frameFd = 300;
             while (new File("/proc/self/fd/" + frameFd).exists()) frameFd++;
+            // The region stays ashmem: a frame is RAM, never a file written to
+            // the flash. Java cannot map it on Android 10+ (the MemoryFile
+            // reports size 0, and a channel is read-only or write-only), so the
+            // mapping is the app's one native call: jni/frameosshm.c.
+            frameMemory = new MemoryFile("frameos-frame", bytes);
+            // Never purged: a region the system may reclaim under pressure
+            // would read back as zeros, and the runtime would be drawing into
+            // pages the app no longer shares.
+            frameMemory.allowPurging(false);
+            FileDescriptor fd = (FileDescriptor) MemoryFile.class
+                    .getMethod("getFileDescriptor").invoke(frameMemory);
             Os.dup2(fd, frameFd);
-            frameMap = new FileInputStream(fd).getChannel()
-                    .map(FileChannel.MapMode.READ_ONLY, 0, bytes);
+            frameMap = mapFrameRegion(frameFd, bytes);
+            if (frameMap == null) throw new java.io.IOException("mapFrameRegion");
             frameMap.order(ByteOrder.LITTLE_ENDIAN);
             Log.i(TAG, "ashmem " + bytes + " bytes, fd " + frameFd);
         } catch (Exception e) {
@@ -779,13 +810,15 @@ public class MainActivity extends Activity {
                 if (map == null) {
                     map = mapFrame(headerBytes);
                     if (map == null) { sleep(300); continue; }
-                    // Whatever the header already names is the previous
-                    // runtime's picture, not a frame for this one: adopt it as
-                    // seen and wait for a publish that follows the mapping.
-                    seen = map.getInt(16);
                 }
                 int slotSeq = map.getInt(16);
-                if (slotSeq == seen) { sleep(3); continue; }
+                // 0 is a region a runtime has just set up and not drawn into
+                // yet (it continues a previous count on a restart, so a live
+                // picture is never 0). Anything else is a picture to draw:
+                // adopting it as "seen" left the panel black when the runtime
+                // rendered before this thread mapped (the Moto, 57 ms against
+                // ~150), until the scene's next frame — an hour for a clock.
+                if (slotSeq == 0 || slotSeq == seen) { sleep(3); continue; }
                 int w = map.getInt(4), h = map.getInt(8);
                 int rot = map.getInt(24);
                 if (w > 0 && h > 0 && (w != width || h != height)) {
@@ -1320,30 +1353,12 @@ public class MainActivity extends Activity {
         if (night == nightActive) return;
         nightActive = night;
         if (night) {
-            // The window cannot go below the panel's setting minimum (10 of
-            // 255 here), so the last step to 1/255 is the backlight itself.
+            // 1/255 is below the panel's setting minimum (10/255 here): the
+            // framework applies its minimum, and that is dim enough.
             applyBrightness(NIGHT_BRIGHTNESS);
-            dimBacklight(1);
         } else {
             applyBrightness(brightness());
         }
-    }
-
-    /** A root write to the backlight; the next applyBrightness takes it back. */
-    private void dimBacklight(int step) {
-        new Thread(() -> {
-            try {
-                // The framework applies the window's own brightness right
-                // after a start or a resume, so the write must land after it.
-                Thread.sleep(2000);
-                Runtime.getRuntime().exec(new String[]{"su", "-c",
-                        "for f in /sys/class/backlight/*/brightness; do echo " + step + " > $f; done"})
-                        .waitFor();
-            } catch (InterruptedException ignored) {
-            } catch (Exception e) {
-                Log.w(TAG, "backlight write failed: " + e);
-            }
-        }, "frame-backlight").start();
     }
 
     private boolean isNight() {
@@ -1358,9 +1373,6 @@ public class MainActivity extends Activity {
         nightHandler = new Handler(Looper.getMainLooper());
         nightTask = () -> {
             applyNight();
-            // A display update can put the framework's own (10/255) value
-            // back; at night this is the last word.
-            if (nightActive) dimBacklight(1);
             nightHandler.postDelayed(nightTask, NIGHT_TICK_MS);
         };
         nightHandler.postDelayed(nightTask, NIGHT_TICK_MS);

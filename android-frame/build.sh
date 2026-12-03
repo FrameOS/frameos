@@ -1,8 +1,9 @@
 #!/bin/bash
 # Builds and signs the APK with the SDK tools (no Gradle: one Activity, no
 # libraries, one drawable), one ABI per APK. The runtime is a native bionic
-# binary built by build-runtime-android.sh and travels inside the
-# APK as an asset: no proot, no rootfs.
+# binary built by build-runtime-android.sh and travels inside the APK as
+# a native library, lib/<abi>/libframeosrt.so: since Android 10 an app may
+# execute only what the installer put in nativeLibraryDir. No proot, no rootfs.
 #
 #   ./build.sh [armeabi-v7a|arm64-v8a]
 #
@@ -21,18 +22,14 @@ cd "$(dirname "$0")"
 SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}"
 [ -d "$SDK" ] || SDK="$HOME/Android/Sdk"
 BT=$(ls -d "$SDK"/build-tools/* | sort -V | tail -1)
-JAR="$SDK/platforms/android-24/android.jar"
+# The newest numbered platform jar, not 24: the sources compile against the
+# current SDK surface, while targetSdk is 36 for Play. Only numbered platforms:
+# the preview sandboxes (android-UpsideDownCake…) sort after android-36 and
+# carry stubs that may not be the release surface.
+JAR="${ANDROID_JAR:-$(ls -d "$SDK"/platforms/android-* | grep -E "/android-[0-9]+$" | sort -V | tail -1)/android.jar}"
 ABI="${1:-armeabi-v7a}"
-# FrameOS's version, without a build's "+sha": yyyy.mm.n.
-VERSION_NAME="${FRAMEOS_VERSION:-$(python3 -c 'import json; print(json.load(open("../versions.json"))["frameos"].split("+")[0])')}"
-VERSION_CODE=$(python3 -c '
-import re, sys
-m = re.fullmatch(r"(\d{4})\.(\d{1,2})\.(\d{1,3})", sys.argv[1])
-if not m:
-    sys.exit("version " + sys.argv[1] + " is not yyyy.mm.n")
-y, mo, n = map(int, m.groups())
-print(y * 100000 + mo * 1000 + n)
-' "$VERSION_NAME")
+# FrameOS's version: VERSION_NAME and VERSION_CODE (the bundle's too).
+. ./app-version.sh
 case "$ABI" in
   armeabi-v7a) RT_ABI=armv7; TRIPLE=armv7a-linux-androideabi ;;
   arm64-v8a)   RT_ABI=arm64; TRIPLE=aarch64-linux-android ;;
@@ -56,23 +53,30 @@ ALIAS="${ANDROID_KEY_ALIAS:-androiddebugkey}"
 
 # out/ also holds the runtime build-runtime-android.sh made: only this
 # script's own steps are cleared.
-mkdir -p out/classes out/assets
+# One ABI per APK: a lib/ left from another build would be packed as well.
+rm -rf out/lib
+mkdir -p out/classes out/assets out/lib/$ABI
 [ -d assets ] && cp -a assets/. out/assets/
+# aapt2 packs a file in lib/ only if it is named lib*.so; the runtime is an
+# executable and OpenSSL is dlopened by soname, the installer is what puts
+# them in nativeLibraryDir (and a .so there is read-only, which Android 14's
+# dynamic code loading wants).
+cp "$RUNTIME" out/lib/$ABI/libframeosrt.so
+cp "$LIBSSL" out/lib/$ABI/libssl.so
+cp "$LIBCRYPTO" out/lib/$ABI/libcrypto.so
 mkdir -p out/assets/frameos
-cp "$RUNTIME" out/assets/frameos/frameos
-cp "$LIBSSL" out/assets/frameos/libssl.so
-cp "$LIBCRYPTO" out/assets/frameos/libcrypto.so
 # The source build's default scene draws this (src/scenes/default.nim,
-# "./assets/bird.png"); the release ships it in /srv/assets.
+# "./assets/bird.png"); the release ships it in /srv/assets. It is the only
+# asset left: OpenSSL is in lib/<abi>/ now.
 cp ../e2e/assets/bird.png out/assets/frameos/bird.png
 # One drawable: the launcher icon. aapt2 compiles the still resources, then
 # links them into the APK.
 "$BT/aapt2" compile --dir res -o out/res.zip
 "$BT/aapt2" link -o out/app-unsigned.apk -I "$JAR" --manifest AndroidManifest.xml \
-  -A out/assets out/res.zip --min-sdk-version 21 --target-sdk-version 24 \
+  -A out/assets out/res.zip --min-sdk-version 24 --target-sdk-version 36 \
   --version-code "$VERSION_CODE" --version-name "$VERSION_NAME"
 javac --release 8 -classpath "$JAR" -d out/classes src/net/frameos/frame/*.java
-"$BT/d8" --lib "$JAR" --min-api 21 --output out out/classes/net/frameos/frame/*.class
+"$BT/d8" --lib "$JAR" --min-api 24 --output out out/classes/net/frameos/frame/*.class
 
 # The one native piece: passing the frame's fd to the runtime (jni/).
 if [ -n "${ANDROID_NDK_ROOT:-}" ]; then
@@ -81,7 +85,8 @@ else
   CLANG=$(ls -d "$SDK"/ndk/*/toolchains/llvm/prebuilt/*/bin | sort -V | tail -1)
 fi
 mkdir -p "out/lib/$ABI"
-"$CLANG/${TRIPLE}21-clang" -shared -fPIC -O2 -o "out/lib/$ABI/libframeosshm.so" jni/frameosshm.c
+"$CLANG/${TRIPLE}21-clang" -shared -fPIC -O2 -o "out/lib/$ABI/libframeosshm.so" \
+  -Wl,-z,max-page-size=16384 jni/frameosshm.c
 
 cd out
 # The dex and the JNI library into the APK aapt2 made (python3, which the
@@ -99,7 +104,7 @@ if [ ! -f "$KEYSTORE" ]; then
   keytool -genkeypair -keystore "$KEYSTORE" -storepass "$KEYPASS" -keypass "$KEYPASS" \
     -alias "$ALIAS" -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=FrameOS" >/dev/null 2>&1
 fi
-"$BT/zipalign" -f 4 app-unsigned.apk app-aligned.apk
+"$BT/zipalign" -f -P 16 4 app-unsigned.apk app-aligned.apk
 APK="frameos-frame-$ABI.apk"
 "$BT/apksigner" sign --ks "$KEYSTORE" --ks-pass "pass:$KEYPASS" --key-pass "pass:$KEYPASS" \
   --ks-key-alias "$ALIAS" --out "$APK" app-aligned.apk

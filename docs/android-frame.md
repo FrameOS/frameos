@@ -26,8 +26,8 @@ android-frame/ (the app)
 ## The transport
 
 The picture lives in an **ashmem region the app owns**, mapped by both
-processes: the app allocates and maps it read-only, the runtime maps the same
-pages as its frame buffer. Nothing about a frame touches the flash.
+processes: the app allocates and maps it, the runtime maps the same pages as
+its frame buffer. Nothing about a frame touches the flash.
 
 ```
 u32 'ARMF', width, height, stride, slotSeq, frames, rotate,
@@ -45,18 +45,29 @@ watchdog restart. `width`/`height` are the scene as the runtime drew it (the
 panel's dims, swapped at 90/270), `rotate` is the turn the app applies while
 drawing,
 and the panel word is fixed (`1280 << 16 | 800` for the DPF103). The region is
-sized once, for the panel: a rotation swaps width and height, so a slot still
-fits and the size never has to change (a mapping that shrinks under a reader is
-a `SIGBUS`).
+sized once, from the physical display (`getRealMetrics`, folded or not), before
+the first layout: a rotation swaps width and height, so a slot still fits and
+the size never has to change (a mapping that shrinks under a reader is a
+`SIGBUS`).
 
 **The fd travels, not a path.** A process Android spawns inherits no fd but
 0/1/2 — `java.lang.Process` closes the rest — so the app hands the region over
 on an abstract socket of its own (`@frameos-shm`): the driver connects, writes
 `F\n`, and reads back the size as text with the fd attached in `SCM_RIGHTS`
-(`android-frame/jni/frameosshm.c` is the one native piece, 40 lines; the driver's
+(`android-frame/jni/frameosshm.c` is the one native piece; the driver's
 `requestShm` is the other side). Reopening `/proc/<pid>/fd/<n>` is not an
 option: on this kernel it opens a fresh, empty ashmem region (`mmap` fails with
 `EINVAL`).
+
+Java cannot map the region itself: an ashmem `MemoryFile` reports a file size
+of 0 on Android 10 and later, so `FileChannel.map` refuses it — and copying the
+region per frame was 11 MB at 72 fps, 64% of a core. `jni/frameosshm.c` maps it
+once into a direct `ByteBuffer` (read-only: the runtime writes, the app only
+looks) and the loop reads the picture in place. The app draws the first picture
+it finds there instead of waiting for a publish after the first read: the
+runtime can render before the app's read thread is up (the Moto, 57 ms against
+~150), and adopting that picture as "seen" left the panel black until the
+scene's next frame — an hour for a clock.
 
 `$FRAMEOS_ANDROID_DIR/frame.bin` remains as the fallback for a runtime started
 with no app, or an app that could not make a region: same layout, one
@@ -176,18 +187,21 @@ canvas.
 ### The runtime: a native child, no root and no userland
 
 The runtime is an ELF built for Android itself (bionic, NDK clang) and travels
-in the APK as `assets/frameos/frameos`. On start the app unpacks it, with the
-two OpenSSL libraries, into its own storage and runs it as a child — no
-`proot`, no rootfs, no `chroot`, no `su`, no `LD_PRELOAD` shim:
+in the APK as a native library, `lib/<abi>/libframeosrt.so`: since Android 10
+`nativeLibraryDir` (where the installer puts it, with
+`android:extractNativeLibs="true"`) is the one place an app may execute a
+binary from. The app runs it from there as a child, and unpacks only the
+default scene's picture into its own storage — no `proot`, no rootfs, no
+`chroot`, no `su`, no `LD_PRELOAD` shim:
 
 ```
-<files>/bin/frameos
+<nativeLibraryDir>/libframeosrt.so
   FRAMEOS_ANDROID_DIR=<files>/ao      # frame.bin, only if no region is handed over
   FRAMEOS_CONFIG=<files>/boot/frame.json
   FRAMEOS_SCENES_JSON=<files>/boot/scenes.json
   TMPDIR=<files>/tmp                  # Android has no /tmp
-  LD_LIBRARY_PATH=<files>/lib         # libssl.so.3, libcrypto.so.3
-  FRAMEOS_LIBCRYPTO_PATH=<files>/lib/libcrypto.so.3
+  LD_LIBRARY_PATH=<nativeLibraryDir>  # libssl.so, libcrypto.so
+  FRAMEOS_LIBCRYPTO_PATH=<nativeLibraryDir>/libcrypto.so
 ```
 
 - **The driver is inside the binary.** `generate_driver_sources.py
@@ -198,10 +212,12 @@ two OpenSSL libraries, into its own storage and runs it as a child — no
   scene as it was drawn plus `renderRotation()`, so this panel's turn stays
   the app's `canvas.rotate` and the runtime does not rotate again.
 - **OpenSSL is loaded at run time.** Nim's static-link branch of the OpenSSL
-  wrapper predates the 1.1 API that mummy's TLS server uses, so `libssl.so.3`
-  and `libcrypto.so.3` are built for Android beside the runtime and unpacked
-  into `files/lib`; `LD_LIBRARY_PATH` lets the dynamic linker find them by
-  soname, and the cloud key's Ed25519 gets `libcrypto` by path.
+  wrapper predates the 1.1 API that mummy's TLS server uses, so `libssl.so`
+  and `libcrypto.so` are built for Android beside the runtime and travel in
+  `lib/<abi>/` like it (the installer extracts them, read-only, which Android
+  14's dynamic code loading wants); `LD_LIBRARY_PATH` is `nativeLibraryDir`,
+  so the dynamic linker finds them by soname, and the cloud key's Ed25519 gets
+  `libcrypto` by path.
 - **bionic has no `glob(3)`** before API 28, and Nim's `walkFiles` (SSL cert
   dirs, uploaded scene files) calls it: `android-frame/board/glob.c` is linked
   in. It covers what a frame asks for — a directory prefix and a basename
@@ -209,8 +225,8 @@ two OpenSSL libraries, into its own storage and runs it as a child — no
 - **Exactly one runtime.** The runtime is the app's direct child, so
   `Process.destroy()` kills it; before every start and in the watchdog the app
   also scans `/proc` for processes whose command line *starts with*
-  `<files>/bin/frameos` and kills them, and restarts when the count is not
-  one.
+  `<nativeLibraryDir>/libframeosrt.so` and kills them, and restarts when the
+  count is not one.
 - The watchdog reads `exitValue`, RSS (`/proc/<pid>/statm`) and the child's
   output going silent. That output is **logcat**, tag `FrameOS`: a ring buffer
   in RAM that rotates itself, so no log file sits on the flash. Silence is
@@ -294,16 +310,11 @@ is the only writer of `rotate` on Android: the runtime's frame page is not
 reachable here, and its value would fight the chosen angle.
 
 Night dimming is on by default, 23:00–08:00, and the sheet changes the hours
-or turns it off. Inside the window the picture is the day brightness's slider
-value only in name: the app sets the window to `1/255`, and because Android
-clamps a window's brightness at the panel's setting minimum (`10/255` on the
-DPF103), the last step is a root write: the app runs `su -c` and echoes 1
-into `/sys/class/backlight/*/brightness`.
-It lands two seconds after the change (or after a start), once the framework
-has applied its own value, and is repeated every minute while the window is
-on; leaving the window applies the day brightness and the framework owns the
-backlight again. Without root the write is skipped and the screen stays at
-the framework's minimum.
+or turns it off. Inside the window the app asks for `1/255`; Android clamps a
+window's brightness at the panel's setting minimum (`10/255` on the DPF103), so
+that minimum is what shows. Leaving the window applies the day brightness and
+the framework owns the backlight again. No root and no `su`: the app never
+writes `/sys/class/backlight`.
 
 ## On a control plane
 
@@ -327,8 +338,8 @@ or the runtime build the armeabi-v7a APK too (`android-frame` in
 
 The APK's `versionName` is FrameOS's (`2026.12.1`) and its `versionCode`
 `yyyy·100000 + mm·1000 + n` (`202612001`), so every release installs over the
-one before; the app unpacks the runtime it carries again whenever the APK
-changes. An update is a new APK installed on the device (`adb install -r`, or
+one before; the installer extracts the runtime and OpenSSL it carries afresh
+with each one. An update is a new APK installed on the device (`adb install -r`, or
 a file manager), and an APK signed with another key installs only after an
 uninstall, which takes the frame's settings, scenes and plane link with it.
 Neither plane can update an Android frame: the runtime answers the cloud's
@@ -340,7 +351,8 @@ update action for a frame whose display is `android.frame`
 
 `android-frame/ci-build.sh armeabi-v7a|arm64-v8a` builds one ABI's runtime and
 APK on a Linux x86_64 host that has Nim 2.2.4, pnpm, a JDK, the NDK r26d
-(`ANDROID_NDK_ROOT`) and the SDK's build-tools and `platforms;android-24`
+(`ANDROID_NDK_ROOT`) and the SDK's build-tools (35 or later, for
+`zipalign -P 16`) and `platforms;android-36`
 (`ANDROID_HOME`): what CI runs. On another host the runtime builds in an image
 that has the same:
 
@@ -353,6 +365,7 @@ docker build --platform linux/amd64 -t frameos-android-build \
 ./build-runtime-android.sh arm64   # → out/frameos-android-arm64
 
 ./build.sh armeabi-v7a             # → out/frameos-frame-armeabi-v7a.apk (runtime + OpenSSL + the JNI lib)
+./build-bundle.sh                  # → out/bundle/app.aab (both ABIs, Play's format)
 ```
 
 `build-runtime-android.sh` rsyncs the tree to `../../.build` (outside the
@@ -369,7 +382,28 @@ The result is a stripped PIE ELF (32-bit ARM, interpreter
 `FRAMEOS_LIBCRYPTO` naming another build), signs with
 `ANDROID_KEYSTORE` or a throwaway key kept beside the sources
 (`.debug.keystore`, so a rebuild installs over the last one), and leaves only
-the APK.
+the APK. It puts the runtime and OpenSSL in the APK as
+`lib/<abi>/libframeosrt.so`, `libssl.so` and `libcrypto.so`, which the
+installer extracts into `nativeLibraryDir` (the only place Android 10 and
+later execute and load code from). `aapt2 link` sets
+`--min-sdk-version 24 --target-sdk-version 36`: Play has taken only target 36
+for new apps and updates since 2026-08-31. `javac` and `d8` compile against the
+newest platform's `android.jar` (`ANDROID_JAR` overrides), not the API 24 one,
+so `SharedMemory`-era classes are on the classpath while old devices still get
+the old path.
+
+`build-bundle.sh` is Play's artifact, no Gradle: `aapt2 link --proto-format`
+gives the module (`resources.pb`), `bundletool build-bundle` wraps it, and
+`jarsigner` signs it with the upload key (`ANDROID_KEYSTORE`,
+`ANDROID_KEYSTORE_PASS`, `ANDROID_KEY_ALIAS`; the `.debug.keystore` is for a
+local check only). `BUNDLETOOL_JAR` names `bundletool-all-<version>.jar`
+(the default looks in `~/Library/Caches/frameos`). Both ABIs go in one bundle
+and each carries its own OpenSSL — that is why the libraries are no longer
+assets: an AAB's `assets/` is shared by every ABI. `bundletool validate`
+passes, and the universal APK built from the bundle installs and draws on the
+DPF103 (API 25). Its `versionName` and `versionCode` are the APK's, from the
+one rule both scripts source (`app-version.sh`): Play refuses a code it has
+seen, so a bundle uploads once per release.
 
 ## Running it on an emulator
 
@@ -385,8 +419,8 @@ Headless, without the app (the driver falls back to `frame.bin`):
 
 ```sh
 adb -s emulator-5556 push out/frameos-android-arm64 /data/local/tmp/frameos
-adb -s emulator-5556 push out/frameos-android-arm64.libssl.so /data/local/tmp/lib/libssl.so.3
-adb -s emulator-5556 push out/frameos-android-arm64.libcrypto.so /data/local/tmp/lib/libcrypto.so.3
+adb -s emulator-5556 push out/frameos-android-arm64.libssl.so /data/local/tmp/lib/libssl.so
+adb -s emulator-5556 push out/frameos-android-arm64.libcrypto.so /data/local/tmp/lib/libcrypto.so
 adb -s emulator-5556 shell 'chmod 755 /data/local/tmp/frameos; mkdir -p /data/local/tmp/ao'
 adb -s emulator-5556 shell 'cd /data/local/tmp && LD_LIBRARY_PATH=/data/local/tmp/lib \
   TMPDIR=/data/local/tmp/tmp FRAMEOS_ANDROID_DIR=/data/local/tmp/ao \
@@ -432,9 +466,23 @@ edge swipes if the frame should change scenes from the screen:
   about 32 fps in the app; the driver's copy is 0.1–1 ms. With
   `-gpu swiftshader_indirect` the emulator window can lose its
   `DisplaySurfaceGl` and go grey while the guest framebuffer is still fine.
-- Executing the runtime from the app's storage is allowed up to Android 9; from
-  Android 10 on, the binary has to live in `lib/<abi>/` (nativeLibraryDir) with
-  `android:extractNativeLibs="true"` — which is where a product build puts it.
+- The runtime lives in `lib/<abi>/` (nativeLibraryDir) with
+  `android:extractNativeLibs="true"`, the only place Android 10 and later let an
+  app execute a binary from. Executing it from the app's own storage, which is
+  what this did up to Android 9, is refused there (`avc: denied … execute`).
+- **targetSdk 36 ignores the `landscape` lock on large screens.** From API 36
+  Android ignores `screenOrientation` and `resizeableActivity` where the
+  smallest width is 600dp or more (tablets, an unfolded large foldable in
+  desktop mode). The window-is-the-panel design expects the panel's own
+  orientation; phones (the Razr+ inner screen is 411dp) and the DPF103 stay
+  below it, so they are unaffected. A tablet listing would need an adaptive
+  layout, or the temporary per-app opt-out (`PROPERTY_COMPAT_ALLOW_ORIENTATION_OVERRIDE`,
+  gone in API 37).
+- **16 KB page sizes are linked for, not run on.** Every ELF here is linked
+  with `-Wl,-z,max-page-size=16384` (the runtime, `libframeosshm.so`, OpenSSL)
+  because Play requires it of an app targeting Android 15+, but the devices at
+  hand report 4 KB pages (`getconf PAGESIZE`), so a 16 KB boot was not run
+  (2026-12-02).
 
 ## What Android does not do
 

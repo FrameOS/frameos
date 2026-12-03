@@ -54,7 +54,11 @@ if [ ! -f "$SSLDIR/lib/libssl.a" ]; then
   cd "$WORK/openssl-src"
   ./Configure "$OPENSSL_TARGET" no-tests shared \
     -D__ANDROID_API__=21 --prefix="$SSLDIR" >/dev/null
-  make -j4 >/dev/null
+  # 16 KB pages: Play requires it of every app targeting Android 15+, and
+  # the linker default segment alignment is 4 KB.
+  # CNF_LDFLAGS, not LDFLAGS: that one would replace whatever Configure put
+  # there; this is appended to the shared libraries link line.
+  make -j4 CNF_LDFLAGS="-Wl,-z,max-page-size=16384" >/dev/null
   make install_sw >/dev/null
   cd "$WORK/repo/frameos"
 fi
@@ -83,6 +87,7 @@ nim c --out:"$OUTDIR/frameos-android-$ABI" --nimcache:"$WORK/nimcache-$ABI" \
   "${ARCH_ARGS[@]}" \
   --passC:-O2 --passC:-ffunction-sections --passC:-fdata-sections \
   --passL:-Wl,--gc-sections --passL:-s \
+  --passL:-Wl,-z,max-page-size=16384 \
   src/frameos.nim 2>&1 | tail -40
 # OpenSSL is loaded at run time (the Nim static-link branch predates the 1.1
 # API that mummy TLS server uses), so both shared libraries travel with the
