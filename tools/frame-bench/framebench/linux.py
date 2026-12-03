@@ -93,6 +93,7 @@ INSTALL = '/srv/frameos'
 SSH_OPTS = ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', '-o', 'ServerAliveInterval=15',
             '-o', 'ControlMaster=auto', '-o', 'ControlPath=' + os.path.expanduser('~/.ssh/fb-%C'),
             '-o', 'ControlPersist=15m']
+FOLLOWER_PID = 'FRAMEBENCH-FOLLOWER-PID'
 RENDER_LOG_PAUSE_S = 10.0  # runner.nim's render-log pause after two fast renders
 JOURNAL_LINE = re.compile(r'^\((\d+(?:\.\d+)?), (.*)\)$')
 # systemd on the service: what ends it badly. `Deactivated successfully` is an
@@ -229,6 +230,7 @@ class LinuxConsole:
         self._fence = 0.0  # lines the frame wrote before the last drain stay out of the queue
         self.offset, self.offset_rtt = (0.0, 0.0)
         self._proc = None
+        self._follower_pid = None
         self._th = None
 
     def __init__(self, target: str, raw_path: Optional[str] = None, follow: bool = True):
@@ -303,12 +305,21 @@ class LinuxConsole:
     # ------------------------------------------------------------ reading
     def _reader(self):
         while self._alive:
-            self._proc = subprocess.Popen(['ssh', *SSH_OPTS, self.target, 'journalctl -u frameos -f -n 0 -o cat --no-pager'],
+            # The follower says its pid first, so close() can end it: a
+            # follower whose ssh went away lives on under Dropbear, blocked on
+            # a pipe nobody reads (nine of them on Cloud-W after a day of
+            # runs, 2026-12-03).
+            self._proc = subprocess.Popen(['ssh', *SSH_OPTS, self.target,
+                                           f'echo {FOLLOWER_PID} $$; exec journalctl -u frameos -f -n 0 -o cat --no-pager'],
                                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0)
             for raw in iter(self._proc.stdout.readline, b''):
                 if not self._alive:
                     break
-                self._line(raw.decode(errors='replace').rstrip('\r\n'))
+                text = raw.decode(errors='replace').rstrip('\r\n')
+                if text.startswith(FOLLOWER_PID + ' '):
+                    self._follower_pid = text.split()[1]
+                    continue
+                self._line(text)
             if self._alive:
                 self._log('#READ-ERROR the journal follower ended; following again')
                 time.sleep(2)
@@ -808,6 +819,12 @@ class LinuxConsole:
 
     def close(self):
         self._alive = False
+        pid = self._follower_pid
+        if pid and pid.isdigit():
+            try:
+                ssh(self.target, f'kill {pid} 2>/dev/null; true', 15)
+            except Exception:
+                pass
         if self._proc is not None:
             try:
                 self._proc.terminate()
