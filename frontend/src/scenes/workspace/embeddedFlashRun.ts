@@ -23,6 +23,7 @@ import {
   layoutPlatformForPartitions,
   parseEsp32PartitionTable,
   partitionTableFlashMb,
+  releaseChipFromChipName,
   releaseChipMismatch,
   type Esp32Partition,
   type FirmwareUpdateWritePlan,
@@ -541,8 +542,8 @@ function assertDeviceLayoutMatches(partitions: Esp32Partition[] | null, plan: Fi
 
 export interface BoardUpdate {
   firmware: FirmwareSource
-  /** 'esp32-c3' / 'esp32-s3' when the frame knows its chip; else what
-   * esptool says it is talking to. */
+  /** 'esp32-c3' / 'esp32-s3' / 'esp32' when the frame knows its chip: used
+   * when esptool cannot name the chip it is talking to. */
   knownChip?: string
   /** The image when the board's partition table cannot be read. */
   fallbackPlatform: () => Promise<string>
@@ -606,8 +607,11 @@ export async function updateBoardKeepingSettings(
     const log = (line: string): void => appendBrowserFlashLog(reporter.frameId, line)
     const devicePartitions = await readDevicePartitionTable(session.loader, log)
     let platform: string
+    // The chip in front of us first: what the frame says it is comes second,
+    // and a guess from the chip's description ("ESP32-D0WD-V3") last.
+    const boardChip = releaseChipFromChipName(session.loader.chip?.CHIP_NAME)
     if (devicePartitions) {
-      const chip = update.knownChip || (/esp32-c3/i.test(session.chip) ? 'esp32-c3' : 'esp32-s3')
+      const chip = boardChip || update.knownChip || (/esp32-c3/i.test(session.chip) ? 'esp32-c3' : 'esp32-s3')
       platform = layoutPlatformForPartitions(chip, devicePartitions, listing.assets)
       const mb = partitionTableFlashMb(devicePartitions)
       log(
@@ -617,6 +621,11 @@ export async function updateBoardKeepingSettings(
       )
     } else {
       platform = await update.fallbackPlatform()
+    }
+    // An image for another chip flashes "fine" and boot-loops in the ROM.
+    const chipMismatch = releaseChipMismatch(session.loader.chip?.CHIP_NAME, platform)
+    if (chipMismatch) {
+      throw new Error(chipMismatch)
     }
     image = await update.firmware.image(platform, listing, (message) => say(reporter, message))
     // Planned and checked against the board before anything is written: a

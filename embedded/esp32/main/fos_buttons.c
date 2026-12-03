@@ -895,6 +895,19 @@ esp_err_t fos_buttons_arm_wake(uint64_t *armed_mask)
         rtc_gpio_pullup_en((gpio_num_t)pin);
     }
 #if CONFIG_IDF_TARGET_ESP32
+    /* The classic ESP32's ext1 wakes on every pin low or any pin high: for
+     * keys to ground, "every pin low" over two keys is both held at once. One
+     * key wakes it, the first the board names that can (ext0 is the touch
+     * line's, fos_touch.c). */
+    uint64_t first = 0;
+    for (size_t i = 0; i < count && first == 0; i++) {
+        if (pins[i] >= 0 && pins[i] < 64 && (mask & (1ULL << pins[i]))) first = 1ULL << pins[i];
+    }
+    if (mask & ~first) {
+        ESP_LOGW(TAG, "buttons not armed for wake (a classic ESP32 wakes on one key): GPIO mask 0x%llx",
+                 (unsigned long long)(mask & ~first));
+    }
+    mask = first;
     err = esp_sleep_enable_ext1_wakeup(mask, ESP_EXT1_WAKEUP_ALL_LOW);
 #else
     err = esp_sleep_enable_ext1_wakeup(mask, ESP_EXT1_WAKEUP_ANY_LOW);

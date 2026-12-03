@@ -665,7 +665,7 @@ export const flasherLogic = kea<flasherLogicType>([
         started('update')
         const outcome = await updateBoardKeepingSettings(reporter(), {
           firmware: firmware(),
-          knownChip: job?.setup.provisioning.platform.startsWith('esp32-')
+          knownChip: job?.setup.provisioning.platform.startsWith('esp32')
             ? job.setup.provisioning.platform
             : undefined,
           fallbackPlatform: async () =>

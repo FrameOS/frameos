@@ -105,6 +105,11 @@ const metadataPayload = {
       size: firmwareBytes.length,
     },
     {
+      name: "frameos-1.2.3-esp32-generic.bin",
+      platform: "esp32-generic",
+      size: firmwareBytes.length,
+    },
+    {
       name: "frameos-1.2.3-raspberry-pi-64-buildroot.img.gz",
       platform: "raspberry-pi-64",
       size: 1024,
@@ -753,6 +758,9 @@ describe("Esp32CloudFlasher", () => {
     expect(pinsSpecError("rst=5,cs2=-1")).toBeUndefined();
     expect(pinsSpecError("bogus=5")).toMatch(/Unknown pin/);
     expect(pinsSpecError("rst=99")).toMatch(/between -1/);
+    // A classic ESP32's GPIOs end at 39.
+    expect(pinsSpecError("busy=39", 39)).toBeUndefined();
+    expect(pinsSpecError("busy=40", 39)).toMatch(/between -1 \(not wired\) and 39/);
   });
 
   it("asks a carrier board which panel it holds and sets it after the board", async () => {
@@ -869,6 +877,58 @@ describe("Esp32CloudFlasher", () => {
     expect(fetchedUrls()).toContain("/api/account/usage");
     expect(fetchedUrls()).toContain("/api/frames/firmware?platform=esp32-c3-generic");
     expect(port.writes).toContain('set hardware "trmnl_og"');
+  });
+
+  it("offers a classic ESP32 only the panels whose picture fits beside its Wi-Fi", async () => {
+    mockCloudApi();
+    stubSerial(createHealthyPort());
+    render(<Esp32CloudFlasher cloudOrigin={window.location.origin} />);
+
+    const picker = await screen.findByLabelText("Frame hardware");
+    const classicGroup = picker.querySelector('optgroup[label^="Classic ESP32"]');
+    const classic = Array.from(classicGroup?.querySelectorAll("option") ?? []).map((option) =>
+      option.getAttribute("value"),
+    );
+    // The 7.5" B's two planes are 96,000 bytes, the most it holds; a 4-bit
+    // color panel or the 7.5" HD B is more.
+    expect(classic).toContain("classic:EPD_7in5b_V2");
+    expect(classic).toContain("classic:EPD_7in5_V2");
+    expect(classic).not.toContain("classic:EPD_7in3e");
+    expect(classic).not.toContain("classic:EPD_7in5b_HD");
+    expect(classic).not.toContain("classic:EPD_13in3e");
+  });
+
+  it("flashes a classic ESP32 with its own image, drawn by the cloud, on its own pins", async () => {
+    mockCloudApi();
+    esptool.calls.chipName = "ESP32";
+    const port = createHealthyPort();
+    stubSerial(port);
+    render(<Esp32CloudFlasher cloudOrigin={window.location.origin} />);
+    await fillRequiredFields("classic:EPD_7in5b_V2");
+    expect(screen.getByText(/A classic ESP32 has too little memory/)).toBeTruthy();
+    expect(screen.getByLabelText("GPIO pins (optional)").getAttribute("placeholder")).toMatch(/rst=16,dc=19,cs=5/);
+
+    clickFlash();
+    await screen.findByTestId("esp32-flash-done", undefined, { timeout: 5000 });
+
+    expect(fetchedUrls()).toContain("/api/account/usage");
+    expect(fetchedUrls()).toContain("/api/frames/firmware?platform=esp32-generic");
+    expect(port.writes).toContain('set panel "EPD_7in5b_V2"');
+    expect(port.writes.some((line) => line.startsWith("set hardware"))).toBe(false);
+  });
+
+  it("refuses an ESP32-S3 board picked as a classic ESP32 before writing", async () => {
+    mockCloudApi();
+    esptool.calls.chipName = "ESP32-S3";
+    stubSerial(createHealthyPort());
+    render(<Esp32CloudFlasher cloudOrigin={window.location.origin} />);
+    await fillRequiredFields("classic:EPD_7in5_V2");
+
+    clickFlash();
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toMatch(/ESP32-S3/);
+    expect(esptool.calls.writeFlash).not.toHaveBeenCalled();
   });
 
   it("refuses an ESP32-C3 board before flashing when the plan has no room for it", async () => {
@@ -1024,7 +1084,7 @@ describe("Esp32CloudFlasher", () => {
     clickFlash();
 
     const alert = await screen.findByRole("alert", undefined, { timeout: 5000 });
-    expect(alert.textContent).toMatch(/only has firmware for the ESP32-S3 and ESP32-C3/);
+    expect(alert.textContent).toMatch(/a classic ESP32.*built for the ESP32-S3/);
     // Not a link problem: no slower retry, nothing written, no code spent.
     expect(esptool.calls.main).toHaveBeenCalledOnce();
     expect(esptool.calls.writeFlash).not.toHaveBeenCalled();

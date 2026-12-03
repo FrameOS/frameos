@@ -184,11 +184,41 @@ export function partitionTableFlashMb(partitions: readonly Esp32Partition[]): nu
   return RELEASE_LAYOUT_MB.find((mb) => extent <= mb * 1024 * 1024) ?? null
 }
 
+export type ReleaseChip = 'esp32-s3' | 'esp32-c3' | 'esp32'
+
+/**
+ * The chip a release image or a chip platform names: 'esp32-s3-16mb' and
+ * 'esp32-s3' are the S3, 'esp32-c3-generic' the C3, and 'esp32',
+ * 'esp32-generic' and 'esp32-8mb' the classic ESP32. Anything else is the
+ * S3, the chip a platform of no known chip has always been taken for.
+ */
+export function releaseChip(platform: string): ReleaseChip {
+  const name = platform.trim().toLowerCase()
+  if (name.startsWith('esp32-c3')) {
+    return 'esp32-c3'
+  }
+  if (name === 'esp32' || name === 'esp32-generic' || /^esp32-\d+mb$/.test(name)) {
+    return 'esp32'
+  }
+  return 'esp32-s3'
+}
+
+/** The chip esptool-js names ('ESP32-S3', 'ESP32-C3', 'ESP32': its CHIP_NAME), or null for any other. */
+export function releaseChipFromChipName(chipName: string | null | undefined): ReleaseChip | null {
+  const name = (chipName ?? '').trim().toUpperCase()
+  return name === 'ESP32-S3' ? 'esp32-s3' : name === 'ESP32-C3' ? 'esp32-c3' : name === 'ESP32' ? 'esp32' : null
+}
+
+// The flash size each chip's generic image is built for: the 8 MB S3, the
+// 4 MB C3 and the 4 MB classic ESP32 (a WROOM-32 module).
+const genericFlashMb: Record<ReleaseChip, number> = { 'esp32-s3': 8, 'esp32-c3': 4, esp32: 4 }
+
 /**
  * The release image whose partition table matches the one already on the
  * board — the only image the NVS-sparing update can write. The release
- * publishes one merged image per chip × flash layout; the generic pair IS
- * the 8 MB S3 / 4 MB C3 layout, the rest carry the size in their name
+ * publishes one merged image per chip × flash layout; the generic ones ARE
+ * the 8 MB S3 / 4 MB C3 / 4 MB classic layouts, the rest carry the size in
+ * their name
  * (cloud-frontend's layoutMatchedPlatform picks the same names from the
  * chip's flash id when a blank board is enrolled).
  *
@@ -201,14 +231,13 @@ export function layoutPlatformForPartitions(
   partitions: readonly Esp32Partition[],
   assets?: readonly { platform: string }[]
 ): string {
-  const chip = chipPlatform.startsWith('esp32-c3') ? 'esp32-c3' : 'esp32-s3'
+  const chip = releaseChip(chipPlatform)
   const generic = `${chip}-generic`
   const mb = partitionTableFlashMb(partitions)
   if (mb === null) {
     return generic
   }
-  const genericMb = chip === 'esp32-c3' ? 4 : 8
-  if (mb === genericMb) {
+  if (mb === genericFlashMb[chip]) {
     return generic
   }
   const candidate = `${chip}-${mb}mb`
@@ -219,7 +248,8 @@ export function layoutPlatformForPartitions(
  * The release image for a chip and the flash size esptool just read off the
  * board — the blank-board twin of layoutPlatformForPartitions, for the
  * enrollment and provisioning flashers that write the whole chip and so get
- * to choose its layout. The generic pair IS the 8 MB S3 / 4 MB C3 layout. A
+ * to choose its layout. The generic ones ARE the 8 MB S3 / 4 MB C3 / 4 MB
+ * classic layouts. A
  * board flashed with its own layout uses the whole chip and later asks the
  * OTA manifest for that same layout, so the pick here decides what the board
  * runs for good. Unknown size, or a release without that image: the generic
@@ -230,47 +260,63 @@ export function layoutMatchedPlatform(
   detectedFlashSize: string | null,
   assets?: readonly { platform: string }[]
 ): string {
-  const chip = chipPlatform.startsWith('esp32-c3') ? 'esp32-c3' : 'esp32-s3'
+  const chip = releaseChip(chipPlatform)
   const size = (detectedFlashSize ?? '').trim().toUpperCase()
   if (!/^(4|8|16|32)MB$/.test(size)) {
     return chipPlatform
   }
-  const genericSize = chip === 'esp32-c3' ? '4MB' : '8MB'
-  if (size === genericSize) {
+  if (size === `${genericFlashMb[chip]}MB`) {
     return chipPlatform
   }
   const candidate = `${chip}-${size.toLowerCase()}`
   return assets?.some((asset) => asset.platform === candidate) ? candidate : chipPlatform
 }
 
+const chipLabel: Record<ReleaseChip, string> = {
+  'esp32-s3': 'ESP32-S3',
+  'esp32-c3': 'ESP32-C3',
+  esp32: 'classic ESP32',
+}
+const chipKind: Record<ReleaseChip, string> = {
+  'esp32-s3': 'an ESP32-S3',
+  'esp32-c3': 'an ESP32-C3',
+  esp32: 'a classic ESP32',
+}
+
 /**
  * Why `platform`'s image must not go onto the chip esptool just detected, or
- * null when it may. Releases publish ESP32-S3 and ESP32-C3 images only, and
- * the image used to be picked from the frame's configured hardware (or the
- * board chosen in the cloud picker) alone: a C3 or a classic ESP32 got the S3
- * image written over it, and its ROM then boot-looped printing its banner
- * ("invalid header") for good — a flash that "worked" on a board that never
- * ran FrameOS. A chip esptool could not name is let through; the image header
- * check in the ROM is the last word then.
+ * null when it may. Releases publish ESP32-S3, ESP32-C3 and classic ESP32
+ * images, and the image used to be picked from the frame's configured
+ * hardware (or the board chosen in the cloud picker) alone: a C3 or a classic
+ * ESP32 got the S3 image written over it, and its ROM then boot-looped
+ * printing its banner ("invalid header") for good — a flash that "worked" on
+ * a board that never ran FrameOS. The chip is esptool-js's CHIP_NAME, matched
+ * exactly ("ESP32" is a prefix of the other two). A chip esptool could not
+ * name is let through; the image header check in the ROM is the last word
+ * then.
  */
 export function releaseChipMismatch(chipName: string | null | undefined, platform: string): string | null {
-  const chip = (chipName ?? '').trim().toUpperCase()
-  if (!chip) {
+  if (!(chipName ?? '').trim()) {
     return null
   }
-  const imageChip = platform.startsWith('esp32-c3') ? 'ESP32-C3' : platform.startsWith('esp32-s3') ? 'ESP32-S3' : null
-  if (imageChip === null || chip.startsWith(imageChip)) {
+  if (!platform.trim().toLowerCase().startsWith('esp32')) {
     return null
   }
-  if (chip.startsWith('ESP32-S3') || chip.startsWith('ESP32-C3')) {
-    const kind = chip.startsWith('ESP32-S3') ? 'an ESP32-S3' : 'an ESP32-C3'
+  const imageChip = releaseChip(platform)
+  const boardChip = releaseChipFromChipName(chipName)
+  if (boardChip === imageChip) {
+    return null
+  }
+  if (boardChip) {
+    const kind = chipKind[boardChip]
     return (
-      `This board is ${kind}, but the ${platform} image is built for the ${imageChip}. ` +
+      `This board is ${kind}, but the ${platform} image is built for the ${chipLabel[imageChip]}. ` +
       `Pick hardware that uses ${kind} (or change the frame's board), then flash again. Nothing was written.`
     )
   }
   return (
-    `This board is ${chipName}. FrameOS only has firmware for the ESP32-S3 and ESP32-C3, ` + 'so nothing was written.'
+    `This board is ${chipName}. FrameOS only has firmware for the ESP32-S3, the ESP32-C3 and the classic ESP32, ` +
+    'so nothing was written.'
   )
 }
 

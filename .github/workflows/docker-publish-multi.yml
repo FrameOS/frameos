@@ -502,6 +502,17 @@ jobs:
                 "/release-assets/frameos-$DOCKER_VERSION-esp32-c3-generic-app.bin"
               cp embedded/esp32/build-ci-c3/firmware-size.json \
                 "/release-assets/frameos-$DOCKER_VERSION-esp32-c3-generic-size.json"
+              # The classic ESP32 (WROOM-32, no PSRAM): a thin client like
+              # the C3, on the same 4MB no-OTA layout.
+              FRAMEOS_ESP32_PLATFORM=esp32 \
+                FRAMEOS_ESP32_BUILD_DIR=build-ci-esp32 \
+                bash embedded/esp32/ci_build_image.sh
+              cp embedded/esp32/build-ci-esp32/merged-binary.bin \
+                "/release-assets/frameos-$DOCKER_VERSION-esp32-generic.bin"
+              cp embedded/esp32/build-ci-esp32/frameos_esp32.bin \
+                "/release-assets/frameos-$DOCKER_VERSION-esp32-generic-app.bin"
+              cp embedded/esp32/build-ci-esp32/firmware-size.json \
+                "/release-assets/frameos-$DOCKER_VERSION-esp32-generic-size.json"
             '
           ls -lh release-assets/
 
@@ -523,20 +534,22 @@ jobs:
             release-assets/*-esp32-s3-generic-app.bin
             release-assets/*-esp32-c3-generic.bin
             release-assets/*-esp32-c3-generic-app.bin
+            release-assets/*-esp32-generic.bin
+            release-assets/*-esp32-generic-app.bin
             release-assets/*-esp32-s3-generic-size.json
             release-assets/*-esp32-c3-generic-size.json
+            release-assets/*-esp32-generic-size.json
           if-no-files-found: error
 
   # The same firmware on every other flash layout a board can have: one signed
-  # image per chip × {4mb,8mb,16mb,32mb}, minus the two the generic pair
-  # already IS (esp32-s3 = 8MB, esp32-c3 = 4MB). A backend then flashes a
-  # 16MB XTEINK X4 or a 32MB 13.3E6 board with the partition table it actually
-  # has instead of the generic image's, which is step 1 of docs/todo.md "the
-  # self-hosted backend flashes what the cloud flashes". One job per chip on
-  # GitHub-hosted runners (the three layouts share one build tree and, on the
-  # S3, one Nim compile) so nothing here queues behind the epyc pool; the
-  # generic job above stays exactly as it was — the cloud flasher depends on
-  # its assets.
+  # image per chip × {4mb,8mb,16mb,32mb}, minus the ones the generic images
+  # already ARE (esp32-s3 = 8MB, esp32-c3 and esp32 = 4MB). A backend then
+  # flashes a 16MB XTEINK X4 or a 32MB 13.3E6 board with the partition table it
+  # actually has instead of the generic image's, which is step 1 of docs/todo.md
+  # "the self-hosted backend flashes what the cloud flashes". One job per chip on
+  # GitHub-hosted runners (the three layouts share one build tree and, on the S3,
+  # one Nim compile) so nothing here queues behind the epyc pool; the generic job
+  # above stays exactly as it was — the cloud flasher depends on its assets.
   build-esp32-layout-firmware:
     name: Build ESP32 firmware per flash layout
     needs: [update-versions]
@@ -551,6 +564,8 @@ jobs:
           - chip: esp32-s3
             layouts: "4mb 16mb 32mb"
           - chip: esp32-c3
+            layouts: "8mb 16mb 32mb"
+          - chip: esp32
             layouts: "8mb 16mb 32mb"
     steps:
       - name: Checkout code

@@ -17,7 +17,7 @@ import { writeWithTimeout } from '../../../frontend/src/scenes/workspace/serialW
 import { loadEsptool } from '../lib/esptool'
 import { fetchReleaseListing, releaseLookupErrorFromResponse } from '../lib/release-lookup'
 import { clearRememberedWifi, loadRememberedWifi, storeRememberedWifi } from '../lib/remembered-wifi'
-import { esp32Panels } from '../lib/generated-devices'
+import { classicEsp32MaxPictureBytes, esp32Panels } from '../lib/generated-devices'
 import { cloudFrameUrl } from '../routes'
 import { fetchFrameList, useEnrollmentWatch } from './enrollmentWatch'
 import { browserTimeZone, claimTokenTimeZoneFields } from '../lib/browser-time-zone'
@@ -46,9 +46,18 @@ const firmwareApiUrl = '/api/frames/firmware'
 // asset.
 const genericPlatform = 'esp32-s3-generic'
 const genericC3Platform = 'esp32-c3-generic'
+const genericClassicPlatform = 'esp32-generic'
 const legacyPlatform = 'esp32-s3-epd7in5v2'
-const genericFirmwareSuffix = '-esp32-s3-generic.bin'
-const genericC3FirmwareSuffix = '-esp32-c3-generic.bin'
+// The boards with no runtime of their own (no PSRAM): FrameOS Cloud draws
+// their pictures, one of the plan's frames drawn by FrameOS Cloud each
+// (cloud-rendered.ts reads their `localRenderSupported: false`).
+const cloudDrawnPlatforms: ReadonlySet<string> = new Set([genericC3Platform, genericClassicPlatform])
+
+// A classic ESP32 (a WROOM-32 dev board) with a bare panel wired to its VSPI
+// pins (fos_defaults.h). Only the panels whose picture fits beside its
+// Wi-Fi: the 7.5" B's 96,000 bytes at most, never a 4-bit color one
+// (EMBEDDED_CLASSIC_ESP32_MAX_PICTURE_BYTES in embedded_firmware.py).
+const classicPanels = esp32Panels.filter((panel) => panel.pictureBytes <= classicEsp32MaxPictureBytes)
 
 // Hardware picker. Integrated boards are BUNDLES: `set hardware <preset>`
 // makes the firmware apply the panel, EPD wiring, GPIO buttons and TF-card
@@ -212,16 +221,27 @@ export function cloudRenderedRoomError(usage: unknown): string | undefined {
   return max > 0
     ? `Your plan has ${max} frame${max === 1 ? '' : 's'} drawn by FrameOS Cloud, and all of them are in use. ` +
         'Free one up or move to a larger plan. Nothing was flashed.'
-    : 'An ESP32-C3 board needs a paid plan: it has too little memory to draw scenes, so FrameOS Cloud draws them ' +
-        'for it. Nothing was flashed.'
+    : 'An ESP32-C3 or classic ESP32 board needs a paid plan: it has too little memory to draw scenes, so ' +
+        'FrameOS Cloud draws them for it. Nothing was flashed.'
 }
 
 // The console's `set pins` spec (fos_config_parse_pins): comma-separated
 // key=gpio pairs, -1 meaning "not wired".
 const pinKeys = ['rst', 'dc', 'cs', 'cs2', 'busy', 'sck', 'mosi', 'pwr'] as const
 const defaultPinsPlaceholder = 'rst=5,dc=4,cs=3,cs2=-1,busy=6,sck=7,mosi=9,pwr=-1'
+const classicPinsPlaceholder = 'rst=16,dc=19,cs=5,cs2=-1,busy=17,sck=18,mosi=23,pwr=-1'
 
-export function pinsSpecError(spec: string): string | undefined {
+/** Which release image the picked hardware needs: a board names its chip, a
+ * bare panel on a classic ESP32 is the classic's, any other a XIAO ESP32-S3's. */
+function firmwarePlatformFor(choice: string): string {
+  const board = boardChoices.find((entry) => entry.value === choice)
+  if (board) {
+    return board.platform
+  }
+  return choice.startsWith('classic:') ? genericClassicPlatform : genericPlatform
+}
+
+export function pinsSpecError(spec: string, maxGpio = 48): string | undefined {
   const trimmed = spec.trim()
   if (!trimmed) {
     return undefined
@@ -235,8 +255,8 @@ export function pinsSpecError(spec: string): string | undefined {
       return `Unknown pin "${match[1]}" — valid pins are ${pinKeys.join(', ')}.`
     }
     const value = Number(match[2])
-    if (value < -1 || value > 48) {
-      return `Pin ${match[1]} must be a GPIO number between -1 (not wired) and 48.`
+    if (value < -1 || value > maxGpio) {
+      return `Pin ${match[1]} must be a GPIO number between -1 (not wired) and ${maxGpio}.`
     }
   }
   return undefined
@@ -520,7 +540,7 @@ function pickFirmwareAsset(release: FirmwareListing, platform: string): Firmware
     release.assets?.find((entry) => entry.platform === platform) ??
     (platform === genericPlatform ? release.assets?.find((entry) => entry.platform === legacyPlatform) : undefined)
   if (!asset) {
-    const suffix = platform === genericC3Platform ? genericC3FirmwareSuffix : genericFirmwareSuffix
+    const suffix = `-${platform}.bin`
     throw new Error(
       `Release ${
         release.release || '?'
@@ -832,14 +852,13 @@ export function Esp32CloudFlasher({
 
   // What to provision for the chosen hardware: a whole-board preset via
   // `set hardware`, or a bare panel via `set panel`.
-  const provisionKey = panelChoice.replace(/^(hw|panel):/, '')
+  const provisionKey = panelChoice.replace(/^(hw|panel|classic):/, '')
   const provisionCommand = panelChoice.startsWith('hw:') ? 'hardware' : 'panel'
-  // Which firmware asset the chosen hardware needs. Bare panels are wired to
-  // a XIAO ESP32-S3; board bundles carry their chip in boardChoices.
   const chosenBoard = boardChoices.find((choice) => choice.value === panelChoice)
-  const firmwarePlatform = chosenBoard?.platform ?? genericPlatform
+  const firmwarePlatform = firmwarePlatformFor(panelChoice)
   const needsCarrierPanel = Boolean(chosenBoard && 'takesAnyPanel' in chosenBoard)
-  const drawnByCloud = firmwarePlatform === genericC3Platform
+  const drawnByCloud = cloudDrawnPlatforms.has(firmwarePlatform)
+  const onClassic = firmwarePlatform === genericClassicPlatform
 
   // The account's usage (GET /api/account/usage), asked once a board the cloud
   // draws for is picked and read by the flash; null when it could not be read,
@@ -855,8 +874,7 @@ export function Esp32CloudFlasher({
 
   function pickHardware(value: string): void {
     setPanelChoice(value)
-    const picked = boardChoices.find((choice) => choice.value === value)
-    if (!reenrollFrame && picked?.platform === genericC3Platform) {
+    if (!reenrollFrame && cloudDrawnPlatforms.has(firmwarePlatformFor(value))) {
       void readUsage()
     }
   }
@@ -948,7 +966,7 @@ export function Esp32CloudFlasher({
       setPhase('error')
       return
     }
-    const pinsError = panelSelectable ? pinsSpecError(pinsSpec) : undefined
+    const pinsError = panelSelectable ? pinsSpecError(pinsSpec, onClassic ? 39 : 48) : undefined
     if (pinsError) {
       setError(pinsError)
       setPhase('error')
@@ -1376,12 +1394,22 @@ export function Esp32CloudFlasher({
                   </option>
                 ))}
               </optgroup>
+              <optgroup label="Classic ESP32 + Waveshare panel, drawn by FrameOS Cloud (paid plans)">
+                {classicPanels.map((panel) => (
+                  <option key={panel.key} value={`classic:${panel.key}`}>
+                    {panel.label}
+                  </option>
+                ))}
+              </optgroup>
             </select>
             {drawnByCloud ? (
               <p className="frameos-muted text-xs">
-                An ESP32-C3 has too little memory to draw scenes, so FrameOS Cloud draws them and sends the board the
-                picture. Each one counts as one of your plan&apos;s frames drawn by FrameOS Cloud, which the paid plans
-                include.
+                {onClassic ? 'A classic ESP32' : 'An ESP32-C3'} has too little memory to draw scenes, so FrameOS Cloud
+                draws them and sends the board the picture. Each one counts as one of your plan&apos;s frames drawn by
+                FrameOS Cloud, which the paid plans include.
+                {onClassic
+                  ? ' Wire the panel to the VSPI pins (RST 16, DC 19, CS 5, BUSY 17, SCK 18, MOSI 23), or enter its pins below.'
+                  : null}
               </p>
             ) : null}
             {needsCarrierPanel ? (
@@ -1408,7 +1436,7 @@ export function Esp32CloudFlasher({
               disabled={busy}
               maxLength={128}
               onChange={(event) => setPinsSpec(event.target.value)}
-              placeholder={`GPIO pins (optional — e.g. ${defaultPinsPlaceholder})`}
+              placeholder={`GPIO pins (optional — e.g. ${onClassic ? classicPinsPlaceholder : defaultPinsPlaceholder})`}
               value={pinsSpec}
             />
           </>

@@ -1,8 +1,8 @@
 """Server-side scene rendering for ESP32 thin clients.
 
-PSRAM-less boards (ESP32-C3: TRMNL OG/BWRY, XTEINK X4) cannot run the
-on-device renderer, so the backend renders their scenes and the device blits
-the result. The rendering happens inside the same emscripten wasm bundle the
+PSRAM-less boards (ESP32-C3: TRMNL OG/BWRY, XTEINK X4; the classic ESP32)
+cannot run the on-device renderer, so the backend renders their scenes and
+the device blits the result. The rendering happens inside the same emscripten wasm bundle the
 browser live-preview uses (frameos/tools/build_wasm.sh), hosted by a short-
 lived Node subprocess (backend/tools/embedded_wasm_render.mjs).
 

@@ -967,6 +967,10 @@ void app_main(void)
         if (fos_rtc_present()) fos_rtc_log_status();
         fos_http_start(false);
         log_bootup_event(true);
+        /* Not on the classic ESP32: a check in the running frame needs an
+         * 8 KB task and a TLS download beside the picture in internal RAM.
+         * An update the plane offers is a boot request, applied at the next
+         * boot with the leanest task set (above). */
 #if !CONFIG_IDF_TARGET_ESP32
         fos_ota_start_periodic_task(24);
 #endif

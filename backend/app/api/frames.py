@@ -1769,11 +1769,11 @@ async def dispatch_frame_event(db: Session, redis: Redis, frame: Frame, event: s
             db, redis, frame, scenes_override=upload, scene_id=scene_id
         )
         return "OK"
-    # A thin client (ESP32-C3, Pico) renders nothing itself and keeps no scene
-    # state: the backend is its runtime, as for a virtual frame. The scene
-    # choice and its state go into the store the next render pull is seeded
-    # from BEFORE the event reaches the device (queued or pushed): the device
-    # re-renders on it, and that pull must already see them.
+    # A thin client (ESP32-C3, classic ESP32, Pico) renders nothing itself and
+    # keeps no scene state: the backend is its runtime, as for a virtual frame.
+    # The scene choice and its state go into the store the next render pull is
+    # seeded from BEFORE the event reaches the device (queued or pushed): the
+    # device re-renders on it, and that pull must already see them.
     if is_thin_client_frame(frame) and event in {"setCurrentScene", "setSceneState"} and isinstance(body, dict):
         from .virtual_frame import apply_virtual_scene_state, resolve_virtual_scene_id
 

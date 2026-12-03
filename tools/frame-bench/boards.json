@@ -40,6 +40,7 @@
   "chips": {
     "esp32-s3": {"cores": 2, "max_mhz": 240, "jpeg_hw": false, "ppa": false},
     "esp32-c3": {"cores": 1, "max_mhz": 160, "jpeg_hw": false, "ppa": false},
+    "esp32": {"cores": 2, "max_mhz": 240, "jpeg_hw": false, "ppa": false, "_note": "The classic ESP32 (WROOM-32): a thin client, no PSRAM."},
     "esp32-p4": {"cores": 2, "max_mhz": 400, "jpeg_hw": true, "ppa": true, "_note": "FrameOS has no P4 build yet (fos_board.c only names the chip); when one uses the JPEG decoder and the PPA, the image score is where it shows."},
     "rp2350": {"cores": 2, "max_mhz": 150, "jpeg_hw": false, "ppa": false, "_note": "A thin client: its plane renders for it."},
     "bcm2835": {"cores": 1, "max_mhz": 1000, "jpeg_hw": false, "ppa": false, "_note": "ARM1176JZF-S (ARMv6) on the Pi Zero W: 1 GHz at most, 700 MHz under the powersave governor the Buildroot image runs it at."},

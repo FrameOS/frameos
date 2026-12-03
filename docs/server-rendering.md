@@ -40,8 +40,9 @@ eight times the canvas where that is more, up to 1 GiB. A board's render
 has the board's own ceiling ("Renders run in the frame's memory",
 `docs/ai-chat.md`).
 
-This is the thin-client mode a PSRAM-less board (ESP32-C3) has always run in,
-offered as a choice to a board that has its own runtime (every ESP32-S3).
+This is the thin-client mode a PSRAM-less board (an ESP32-C3, a classic
+ESP32) has always run in, offered as a choice to a board that has its own
+runtime (every ESP32-S3).
 Neither plane builds firmware for it: the switch is a setting.
 
 What the frame stops doing with its scenes, it stops doing entirely: in

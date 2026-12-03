@@ -1479,9 +1479,18 @@ provider at all.
 ## Hardware the cloud renders for
 
 `docs/server-rendering.md` is the spec, shared with the self-hosted backend.
-On the cloud it covers an ESP32-C3 (no runtime of its own) and any ESP32 whose
-owner set `render_mode` to `"remote"` in Settings → Power ("Render scenes"),
-firmware 2026.11.7 on. The device keeps Wi-Fi, its panel and its deep sleep;
+On the cloud it covers an ESP32-C3 or a classic ESP32 (no runtime of its own:
+a report with `localRenderSupported: false`) and any ESP32 whose owner set
+`render_mode` to `"remote"` in Settings → Power ("Render scenes"), firmware
+2026.11.7 on. The Add frame flasher offers a classic ESP32 as a bare panel on
+its VSPI pins, and only the panels whose picture fits beside its Wi-Fi (96,000
+bytes, the 7.5" B's: `EMBEDDED_CLASSIC_ESP32_MAX_PICTURE_BYTES`, each panel's
+`pictureBytes` in `cloud-frontend/src/lib/generated-devices.ts`). A board
+without PSRAM (a C3, a classic ESP32) never opens the management WebSocket:
+`ws_heap_ready` (`fos_cloud.c`) asks for 128 KB of free PSRAM before it
+dials. It enrolls with one HTTPS `POST`, keeps the token, and then only pulls
+its pictures, one TLS session at a time. The cloud's commands and settings
+pushes do not reach it yet. The device keeps Wi-Fi, its panel and its deep sleep;
 the cloud runs the scene and hands over the panel's bytes. What its keys,
 touch, own schedule and own HTTP API would have told its scene comes with the
 pull as a `POST` body, and the cloud runs it in the same render

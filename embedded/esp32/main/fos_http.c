@@ -66,10 +66,12 @@ static const char *TAG = "fos_http";
 #define FOS_HTTPS_WARN_INTERNAL_FREE (96 * 1024)
 #define FOS_HTTPS_MIN_INTERNAL_FREE (48 * 1024)
 #define FOS_HTTPS_MIN_INTERNAL_BLOCK (40 * 1024)
-#if CONFIG_SPIRAM
-#define FOS_HTTPD_STACK_BYTES (11 * 1024)
-#else
+/* The classic ESP32's internal RAM is short (fos_client.c,
+ * CLIENT_TASK_STACK_BYTES), and its thin client runs no scene code here. */
+#if CONFIG_IDF_TARGET_ESP32
 #define FOS_HTTPD_STACK_BYTES (6 * 1024)
+#else
+#define FOS_HTTPD_STACK_BYTES (11 * 1024)
 #endif
 #define FOS_HTTP_MUTATION_KEEP_AWAKE_MS (3 * 60 * 1000u)
 #define FOS_HTTP_UPLOAD_SCENE_ID_LEN 128

@@ -6,6 +6,7 @@
     { "hardware": { "platform": "esp32-s3" }, "expect": true },
     { "hardware": { "platform": "ESP32-S3" }, "expect": true },
     { "hardware": { "platform": "esp32" }, "expect": true },
+    { "hardware": { "platform": "esp32", "localRenderSupported": false }, "expect": false },
     { "hardware": { "platform": "esp32-c3" }, "expect": false },
     { "hardware": { "platform": "ESP32-C3" }, "expect": false },
     { "hardware": { "platform": "pico-2w" }, "expect": false },
@@ -38,6 +39,7 @@
     { "platform": null, "powerProfile": "esp32", "offersRenderOnServer": true },
     { "platform": "esp32-s3", "powerProfile": "esp32", "offersRenderOnServer": true },
     { "platform": "esp32-c3", "powerProfile": "esp32", "offersRenderOnServer": false },
+    { "platform": "esp32", "powerProfile": "esp32", "offersRenderOnServer": false },
     { "platform": "pico-w", "powerProfile": "pico", "offersRenderOnServer": false },
     { "platform": "pico-2w", "powerProfile": "pico", "offersRenderOnServer": false },
     { "platform": "virtual", "powerProfile": null, "offersRenderOnServer": false }

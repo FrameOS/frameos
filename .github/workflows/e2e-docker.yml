@@ -207,7 +207,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.esp32 == 'true'
     # A 16-core slot of the self-hosted pool; pull requests from forks stay on
-    # GitHub-hosted runners. Three legs side by side, where one job built the
+    # GitHub-hosted runners. The legs side by side, where one job built the
     # three images one after another (they share no object file, and a
     # firmware build is one Nim compile and one IDF build).
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'epyc-16' }}
@@ -239,6 +239,19 @@ jobs:
             build_dir: build-ci-32mb
             qemu: '0'
             size: esp32-s3-32mb
+          # The thin clients (no Nim: the stub links in), which share every
+          # C file with the S3 behind their own #if branches. Before these
+          # only the release built them.
+          - leg: esp32-c3
+            platform: esp32-c3
+            build_dir: build-ci-c3
+            qemu: '0'
+            size: ''
+          - leg: esp32
+            platform: esp32
+            build_dir: build-ci-esp32
+            qemu: '0'
+            size: ''
     steps:
       - name: Use HTTP/1.1 toward github.com
         run: git config --global http.https://github.com/.version HTTP/1.1

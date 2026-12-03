@@ -14,6 +14,7 @@ import {
   ESP32_WAVESHARE_13IN3E6_HARDWARE_PRESET,
   ESP32_WAVESHARE_PHOTOPAINTER_HARDWARE_PRESET,
   INKY_FRAME_EXTRA_PIN_FIELDS,
+  esp32DefaultFlashSize,
   esp32HardwarePresetConfig,
   esp32PinLayoutForPreset,
   esp32PinLayoutPresetOptions,
@@ -65,7 +66,9 @@ export function Esp32HardwareFields(): JSX.Element {
               {({ value, onChange }) => (
                 <Select
                   name="embedded.flashSize"
-                  value={(value as FrameEmbeddedFlashSize | undefined) ?? '8MB'}
+                  value={
+                    (value as FrameEmbeddedFlashSize | undefined) ?? esp32DefaultFlashSize(frameForm.embedded?.platform)
+                  }
                   options={ESP32_FLASH_SIZE_OPTIONS}
                   onChange={(nextFlashSize) => {
                     const flashSize = nextFlashSize as FrameEmbeddedFlashSize
@@ -95,10 +98,15 @@ export function Esp32HardwareFields(): JSX.Element {
               const pins = normalizeEsp32PinLayout(
                 value as Esp32Pins | undefined,
                 frameForm.device,
-                embeddedHardwarePreset
+                embeddedHardwarePreset,
+                frameForm.embedded?.platform
               )
               const preset = esp32PinLayoutPresetValue(pins)
-              const recommended = esp32RecommendedPinLayout(frameForm.device, embeddedHardwarePreset)
+              const recommended = esp32RecommendedPinLayout(
+                frameForm.device,
+                embeddedHardwarePreset,
+                frameForm.embedded?.platform
+              )
               return (
                 <div className="space-y-3">
                   <Select
@@ -113,7 +121,12 @@ export function Esp32HardwareFields(): JSX.Element {
                         setEsp32HardwarePreset(ESP32_WAVESHARE_13IN3E6_HARDWARE_PRESET)
                         return
                       }
-                      const layout = esp32PinLayoutForPreset(nextPreset, frameForm.device, embeddedHardwarePreset)
+                      const layout = esp32PinLayoutForPreset(
+                        nextPreset,
+                        frameForm.device,
+                        embeddedHardwarePreset,
+                        frameForm.embedded?.platform
+                      )
                       if (layout) {
                         if (embeddedHardwarePreset !== 'custom') {
                           setEsp32HardwarePresetCustom({

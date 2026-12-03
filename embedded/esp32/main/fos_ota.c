@@ -81,9 +81,10 @@ static void note_install_failed(void);
 /* ----------------------------------------------------------- platform
  * The release publishes one signed app image per chip × flash layout
  * (ci_build_image.sh, .github/workflows/docker-publish-multi.yml). The
- * 8 MB S3 and 4 MB C3 layouts ARE the "generic" pair; the others carry the
- * layout in the name. Sized from what this image was built with, which is
- * also the partition table the merged image put on the board. */
+ * 8 MB S3 and the 4 MB C3 and classic ESP32 layouts ARE the "generic"
+ * images; the others carry the layout in the name. Sized from what this
+ * image was built with, which is also the partition table the merged image
+ * put on the board. */
 const char *fos_ota_platform(void)
 {
 #if CONFIG_IDF_TARGET_ESP32S3
@@ -95,6 +96,16 @@ const char *fos_ota_platform(void)
     return "esp32-s3-32mb";
 #else
     return "esp32-s3-generic";
+#endif
+#elif CONFIG_IDF_TARGET_ESP32
+#if CONFIG_ESPTOOLPY_FLASHSIZE_8MB
+    return "esp32-8mb";
+#elif CONFIG_ESPTOOLPY_FLASHSIZE_16MB
+    return "esp32-16mb";
+#elif CONFIG_ESPTOOLPY_FLASHSIZE_32MB
+    return "esp32-32mb";
+#else
+    return "esp32-generic";
 #endif
 #else
 #if CONFIG_ESPTOOLPY_FLASHSIZE_8MB

@@ -33,6 +33,7 @@ from app.tasks.embedded_firmware import (
     embedded_ota_supported_for_frame,
     embedded_panel_for_frame,
     embedded_pins_for_frame,
+    embedded_release_firmware_for_frame,
     embedded_pixel_format_for_panel,
     embedded_provisioning_plan,
     embedded_release_asset_names,
@@ -179,7 +180,7 @@ def test_embedded_flash_size_profiles():
     # Each layout names the release image built with exactly that partition
     # table -- what a board is flashed with, since nothing is built here.
     assert embedded_firmware_module.EMBEDDED_FLASH_PROFILES['32MB']['releaseAssets'] == {
-        'esp32-s3': 'esp32-s3-32mb', 'esp32-c3': 'esp32-c3-32mb',
+        'esp32-s3': 'esp32-s3-32mb', 'esp32-c3': 'esp32-c3-32mb', 'esp32': 'esp32-32mb',
     }
 
 
@@ -2236,22 +2237,83 @@ def test_firmware_layout_for_a_pico_frame_has_no_partition_rows():
     assert any(partition["name"] == "factory" for partition in esp32_layout["flash"]["partitions"])
 
 
+def test_a_classic_esp32_is_a_4mb_thin_client_on_its_own_pins_and_image():
+    frame = Frame(id=31, embedded={"platform": "esp32"}, server_host="host", server_port=8989, server_api_key="key")
+    assert embedded_platform_for_frame(frame) == "esp32"
+    assert embedded_firmware_module.EMBEDDED_PLATFORMS["esp32"]["localRenderSupported"] is False
+    assert embedded_flash_size_for_frame(frame) == "4MB"
+    pins = embedded_pins_for_frame(frame)
+    # Clear of GPIO6-11 (the module's flash) and GPIO1/3 (its console).
+    assert not {pins[key] for key in ("rst", "dc", "cs", "busy", "sck", "mosi")} & {1, 3, 6, 7, 8, 9, 10, 11}
+    assert pins == embedded_firmware_module.EMBEDDED_CLASSIC_ESP32_DEFAULT_PINS
+    release = embedded_release_firmware_for_frame(frame)
+    assert release is not None and release["asset"] == "esp32-generic" and release["otaSupported"] is False
+    eight = Frame(id=32, embedded={"platform": "esp32", "flashSize": "8MB"}, server_host="host")
+    assert embedded_release_firmware_for_frame(eight, published_assets={"esp32-8mb"})["asset"] == "esp32-8mb"
+    # A release from before the classic images: the generic one is still what is asked for.
+    assert embedded_release_firmware_for_frame(eight, published_assets=set())["asset"] == "esp32-generic"
+
+
+def test_the_classic_esp32_default_pins_are_the_firmwares():
+    # A board provisioned without pins runs fos_defaults.h's; the backend
+    # sends its own, so the two must be the same numbers.
+    defaults = (Path(__file__).resolve().parents[4] / "embedded/esp32/main/fos_defaults.h").read_text()
+    classic = defaults[defaults.index("#if CONFIG_IDF_TARGET_ESP32\n") :]
+    classic = classic[: classic.index("#else")]
+    for key, define in (("rst", "RST"), ("dc", "DC"), ("cs", "CS"), ("busy", "BUSY"), ("sck", "SCK"), ("mosi", "MOSI")):
+        pin = embedded_firmware_module.EMBEDDED_CLASSIC_ESP32_DEFAULT_PINS[key]
+        assert f"#define FRAMEOS_DEFAULT_PIN_{define} {pin}\n" in classic, key
+
+
+def test_a_classic_esp32_is_warned_off_a_panel_whose_picture_does_not_fit():
+    def plan_for(device):
+        frame = Frame(id=33, device=device, embedded={"platform": "esp32"}, server_host="host",
+                      server_api_key="key", network={"wifiSSID": "net"})
+        ensure_embedded_frame_defaults(frame)
+        return embedded_provisioning_plan(frame)
+
+    # The 7.5" B's two planes are 96,000 bytes, the most a classic ESP32 holds.
+    assert not any("classic ESP32" in warning for warning in plan_for("waveshare.EPD_7in5b_V2")["warnings"])
+    too_big = [warning for warning in plan_for("waveshare.EPD_7in3e")["warnings"] if "classic ESP32" in warning]
+    assert len(too_big) == 1 and "192 KB picture" in too_big[0]
+
+
+def test_the_cloud_flashers_panel_list_is_the_backends():
+    # cloud-frontend's generated-devices.ts is written by list_devices.py; the
+    # cloud flasher offers a classic ESP32 only the panels under the limit.
+    from list_devices import esp32_panels_with_picture_bytes
+
+    generated = (Path(__file__).resolve().parents[4] / "cloud-frontend/src/lib/generated-devices.ts").read_text()
+    marker = "export const esp32Panels: { key: string; label: string; pictureBytes: number }[] = "
+    listed = json.loads(generated[generated.index(marker) + len(marker) :].split("\n\n", 1)[0])
+    assert listed == esp32_panels_with_picture_bytes(), "run: cd backend && python3 list_devices.py --cloud-ts ../cloud-frontend/src/lib/generated-devices.ts"
+    limit = embedded_firmware_module.EMBEDDED_CLASSIC_ESP32_MAX_PICTURE_BYTES
+    assert f"export const classicEsp32MaxPictureBytes = {limit}\n" in generated
+    by_key = {panel["key"]: panel["pictureBytes"] for panel in listed}
+    assert by_key["EPD_7in5b_V2"] == limit
+    assert by_key["EPD_7in3e"] > limit
+
+
 def test_release_asset_names_cover_every_flash_layout_once():
     # The pico UF2s are a separate set: no .bin, no OTA image beside them.
     assert embedded_release_asset_names("uf2") == ["pico-w", "pico-2w"]
     names = embedded_release_asset_names()
     # Generic first: they are the fallback and what the cloud flasher ships.
-    assert names[:2] == ["esp32-s3-generic", "esp32-c3-generic"]
+    assert names[:3] == ["esp32-s3-generic", "esp32-c3-generic", "esp32-generic"]
     assert len(names) == len(set(names))
     assert set(names) == {
         "esp32-s3-generic",
         "esp32-c3-generic",
+        "esp32-generic",
         "esp32-s3-4mb",
         "esp32-s3-16mb",
         "esp32-s3-32mb",
         "esp32-c3-8mb",
         "esp32-c3-16mb",
         "esp32-c3-32mb",
+        "esp32-8mb",
+        "esp32-16mb",
+        "esp32-32mb",
     }
 
 
