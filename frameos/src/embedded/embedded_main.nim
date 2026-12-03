@@ -24,7 +24,7 @@ import frameos/utils/asset_colors
 import frameos/utils/dither
 from frameos/utils/http_client import releaseStrandedHttp
 from frameos/js_runtime/app_runtime import pumpJsAsync, nextJsAsyncMs
-from frameos/ui/events import uiTimersPending
+from frameos/ui/events import uiTimersPending, uiGlideDue
 import frameos/utils/image as frameos_image
 import frameos/utils/memory
 import frameos/utils/panel_damage
@@ -1210,11 +1210,15 @@ proc fos_nim_next_async_ms_impl(): cint {.exportc, cdecl.} =
   ## (0: something is ready now), -1 when none is pending. An answer from the
   ## request task wakes the wait itself. A UI timing something (a key's light,
   ## a quick tap's press: ui/events.nim) is looked at every 50 ms, or its
-  ## light would stay up to a whole slice (a second) past its moment.
+  ## light would stay up to a whole slice (a second) past its moment. A box
+  ## let go whose last picture is drawn has its next due now: the glide goes
+  ## on render after render, as the drag under the finger did.
   const UiTimerSliceMs = 50
   try:
     var ms = nextJsAsyncMs()
-    if uiTimersPending() and (ms < 0 or ms > UiTimerSliceMs):
+    if uiGlideDue():
+      ms = 0
+    elif uiTimersPending() and (ms < 0 or ms > UiTimerSliceMs):
       ms = UiTimerSliceMs
     ms.cint
   except Exception:

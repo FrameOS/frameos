@@ -434,8 +434,15 @@ main's own change since the release: main itself measured 28.
   not the default until a soak under Wi-Fi traffic says it holds.
 - **Refs with setters and a native `frameos.animate`** (a drag or an
   animation without `get()`): new API, needs a design.
-- **Scroll as a row move**: nothing on the bench board scrolls (the
-  switcher's 18 tiles fit), so a scroll step is unmeasured.
+- **Scroll as a row move**: a scroll step repaints the whole box. The
+  scene switcher on the ESP-Mosaico (480x480 AMOLED, 2026-12-03, its glide
+  on whole pixels so every shape and letter comes from the caches): ~90 ms
+  a picture, of which raster ~53 (the 480x480 drawn again from kept
+  coverage), layout 8, parse 8; 150-180 ms where the next tiles come into
+  the built range (text 15, emit 13, parse 28 more). Copying the rows that
+  are still on the panel and drawing only the strip that scrolls in would
+  take most of the raster; the tiles built further ahead, or between
+  pictures, the rest. A glide runs ~6-8 pictures a second there now.
 - **The LCD refill off the CPU** (GDMA from the bounce callback,
   `docs/realtime-todo.md` item 1): IDF internals, high risk.
 - The 460 KB image push after a render on a backend-managed frame

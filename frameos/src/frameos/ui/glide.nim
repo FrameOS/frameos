@@ -4,11 +4,22 @@
 ## UI's timer (`uiTimer`), which every host already ticks.
 ##
 ## On a fast panel (an LCD, a Pi's screen) a drag that ends moving goes on a
-## little and eases to a stop: by how fast the finger went over its last
+## little and slows to a stop: from how fast the finger went over its last
 ## moves (`follow`), for as far as `flingDistance` says, never more than
-## the box shows, in `CoastMs` with an ease-out, a picture each tick. A slow
-## panel (e-paper) does not glide: nothing moved under the finger there, and
-## the box shows where it got to when the finger lifts, in one picture.
+## the box shows. It leaves the finger at the finger's own speed and slows
+## evenly (`coastMs`, `coastShare`), so the lift is no jolt: a glide that
+## set off faster than the finger went, or a picture that stood still at the
+## lift, showed as a jerk where it should flow on. Each of its pictures is
+## a whole pixel on from the last (`glideAt`, `stopAt`): everything in the
+## box keeps the fraction of a pixel it had, and pixie draws a shape or a
+## letter it drew at that fraction before from what it kept. At a new
+## fraction every picture, the Scene switcher's tiles and their names were
+## drawn afresh each one, 300-400 ms a picture on the ESP-Mosaico where
+## the drag's took 100 (2026-12-03). A slow panel (e-paper)
+## does not glide: nothing moved under the finger there, and the box shows
+## where it got to when the finger lifts, in one picture.
+
+import std/math
 
 # Flash on an ESP32: inlined into ui/events.nim, without checks, as
 # ui/events.nim and ui/layout.nim are. Nothing here can go out of range or
@@ -26,8 +37,6 @@ const
     ## How far a box goes on: as far as the finger would have in this long.
   MinSpeed = 0.2'f32
     ## Slower than this (pixels a millisecond) is no fling.
-  CoastMs* = 350
-    ## The glide, from the lift to rest.
 
 type
   Axes* = array[2, float32] ## across, down
@@ -62,10 +71,45 @@ proc flingDistance*(speed, room: float32): float32 {.inline.} =
     return 0
   clamp(speed * FlingMs, -room, room)
 
-proc coastShare*(ms: int): float32 {.inline.} =
-  ## The share of the way a box let go has gone `ms` after the lift: fast at
-  ## first, slower to the stop, all of it at `CoastMs`.
-  let u = 1 - clamp(ms.float32 * (1'f32 / CoastMs), 0, 1)
+proc stopAt*(at, way, most: float32): float32 {.inline.} =
+  ## Where a box at `at` (scrolled that way, 0 to `most`) let go stops,
+  ## `way` (`flingDistance`) on: on a whole pixel, unless an end of the box
+  ## stops it first. No way, it stays where it is.
+  if way == 0:
+    return at
+  let to = at + way
+  if to <= 0:
+    return 0
+  if to >= most:
+    return most
+  clamp(round(to), 0, most)
+
+proc coastMs*(way, speed: float32): float32 {.inline.} =
+  ## How long a box let go takes to go `way` (pixels, `flingDistance` as far
+  ## as the box lets it) from `speed` (pixels a millisecond, the same way):
+  ## slowing evenly from the finger's speed to none takes twice as long as
+  ## the way at that speed. Uncapped, `FlingMs`'s way is twice `FlingMs`; a
+  ## box that stops it sooner (its end, what it shows) slows harder, so it
+  ## still leaves the finger at the finger's speed.
+  if way == 0 or speed == 0:
+    return 0
+  max(2 * way / speed, 0)
+
+proc coastShare*(ms, coast: float32): float32 {.inline.} =
+  ## The share of its way a box let go has gone `ms` after the lift, the
+  ## glide `coast` ms long (`coastMs`): at the finger's speed at first,
+  ## slower evenly to the stop, all of it at `coast`.
+  if coast <= 0 or ms >= coast:
+    return 1
+  let u = 1 - max(ms, 0) / coast
   1 - u * u
+
+proc glideAt*(start, stop, share: float32): float32 {.inline.} =
+  ## Where a box let go from `start` towards `stop` (`stopAt`) is, `share`
+  ## of the way there (`coastShare`): on a whole pixel, never back past
+  ## `start` or on past `stop`, and at `stop` at the end.
+  if share >= 1:
+    return stop
+  clamp(round(start + (stop - start) * share), min(start, stop), max(start, stop))
 
 {.pop.}

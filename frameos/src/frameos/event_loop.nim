@@ -37,12 +37,12 @@ import ./scene_rhythm
 import ./render_scale
 import ./frame_settings_hooks
 import ./frame_keys
-from ./ui/events as uiEvents import uiTimerDue, uiTimersPending
+from ./ui/events as uiEvents import uiTimerDue, uiTimersPending, uiGlideDue
 
 export events
 export input_state.InputState, input_state.cursorVisible, input_state.takeCursorDirty, input_state.cursorSpace,
   input_state.pointersDown, input_state.buttonsHeld, input_state.buttonsBusy
-export uiTimersPending
+export uiTimersPending, uiGlideDue
 
 const
   DefaultLaneCapacity* = 256
