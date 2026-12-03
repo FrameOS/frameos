@@ -33,6 +33,7 @@ from app.tasks.embedded_firmware import (
     embedded_ota_supported_for_frame,
     embedded_panel_for_frame,
     embedded_pins_for_frame,
+    embedded_release_firmware_for_frame,
     embedded_pixel_format_for_panel,
     embedded_provisioning_plan,
     embedded_release_asset_names,
@@ -179,7 +180,7 @@ def test_embedded_flash_size_profiles():
     # Each layout names the release image built with exactly that partition
     # table -- what a board is flashed with, since nothing is built here.
     assert embedded_firmware_module.EMBEDDED_FLASH_PROFILES['32MB']['releaseAssets'] == {
-        'esp32-s3': 'esp32-s3-32mb', 'esp32-c3': 'esp32-c3-32mb',
+        'esp32-s3': 'esp32-s3-32mb', 'esp32-c3': 'esp32-c3-32mb', 'esp32': 'esp32-32mb',
     }
 
 
@@ -2236,22 +2237,43 @@ def test_firmware_layout_for_a_pico_frame_has_no_partition_rows():
     assert any(partition["name"] == "factory" for partition in esp32_layout["flash"]["partitions"])
 
 
+def test_a_classic_esp32_is_a_4mb_thin_client_on_its_own_pins_and_image():
+    frame = Frame(id=31, embedded={"platform": "esp32"}, server_host="host", server_port=8989, server_api_key="key")
+    assert embedded_platform_for_frame(frame) == "esp32"
+    assert embedded_firmware_module.EMBEDDED_PLATFORMS["esp32"]["localRenderSupported"] is False
+    assert embedded_flash_size_for_frame(frame) == "4MB"
+    pins = embedded_pins_for_frame(frame)
+    # Clear of GPIO6-11 (the module's flash) and GPIO1/3 (its console).
+    assert not {pins[key] for key in ("rst", "dc", "cs", "busy", "sck", "mosi")} & {1, 3, 6, 7, 8, 9, 10, 11}
+    assert pins == embedded_firmware_module.EMBEDDED_CLASSIC_ESP32_DEFAULT_PINS
+    release = embedded_release_firmware_for_frame(frame)
+    assert release is not None and release["asset"] == "esp32-generic" and release["otaSupported"] is False
+    eight = Frame(id=32, embedded={"platform": "esp32", "flashSize": "8MB"}, server_host="host")
+    assert embedded_release_firmware_for_frame(eight, published_assets={"esp32-8mb"})["asset"] == "esp32-8mb"
+    # A release from before the classic images: the generic one is still what is asked for.
+    assert embedded_release_firmware_for_frame(eight, published_assets=set())["asset"] == "esp32-generic"
+
+
 def test_release_asset_names_cover_every_flash_layout_once():
     # The pico UF2s are a separate set: no .bin, no OTA image beside them.
     assert embedded_release_asset_names("uf2") == ["pico-w", "pico-2w"]
     names = embedded_release_asset_names()
     # Generic first: they are the fallback and what the cloud flasher ships.
-    assert names[:2] == ["esp32-s3-generic", "esp32-c3-generic"]
+    assert names[:3] == ["esp32-s3-generic", "esp32-c3-generic", "esp32-generic"]
     assert len(names) == len(set(names))
     assert set(names) == {
         "esp32-s3-generic",
         "esp32-c3-generic",
+        "esp32-generic",
         "esp32-s3-4mb",
         "esp32-s3-16mb",
         "esp32-s3-32mb",
         "esp32-c3-8mb",
         "esp32-c3-16mb",
         "esp32-c3-32mb",
+        "esp32-8mb",
+        "esp32-16mb",
+        "esp32-32mb",
     }
 
 

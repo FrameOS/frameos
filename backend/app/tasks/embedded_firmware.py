@@ -70,6 +70,18 @@ EMBEDDED_PLATFORMS: dict[str, dict[str, Any]] = {
         "defaultPsramMB": 0,
         "localRenderSupported": False,
     },
+    # The classic ESP32 (ESP32-D0WD, the WROOM-32 modules): no PSRAM, a thin
+    # client like the C3. Its picture lives in internal RAM beside Wi-Fi and
+    # TLS: an 800x480 three-color panel (96 KB) fits, a 4-bit one does not.
+    "esp32": {
+        "label": "ESP32 (classic)",
+        "family": "esp32",
+        "idfTarget": "esp32",
+        "aliases": {"esp32-classic", "esp32-wroom-32", "esp32-devkitc"},
+        "maxGpio": 39,
+        "defaultPsramMB": 0,
+        "localRenderSupported": False,
+    },
     "pico-w": {
         "label": "Raspberry Pi Pico W",
         "family": "pico",
@@ -119,6 +131,19 @@ EMBEDDED_DEFAULT_PINS = {
     "pwr": -1,
 }
 EMBEDDED_13IN3E_DEFAULT_PINS = {**EMBEDDED_DEFAULT_PINS, "cs2": 8}
+# The classic ESP32's (embedded/esp32/main/fos_defaults.h): the VSPI pins,
+# clear of GPIO6-11 (its flash) and GPIO1/3 (its console), which the S3's
+# defaults above are not.
+EMBEDDED_CLASSIC_ESP32_DEFAULT_PINS = {
+    "rst": 16,
+    "dc": 19,
+    "cs": 5,
+    "cs2": -1,
+    "busy": 17,
+    "sck": 18,
+    "mosi": 23,
+    "pwr": -1,
+}
 # Waveshare ESP32-S3 PhotoPainter schematic pinout:
 # EPD_DC=GPIO8, EPD_CS=GPIO9, EPD_SCK=GPIO10, EPD_DIN=GPIO11,
 # EPD_RST=GPIO12, EPD_BUSY=GPIO13.
@@ -1634,28 +1659,28 @@ EMBEDDED_FLASH_PROFILES: dict[str, dict[str, Any]] = {
         "flashBytes": 4 * 1024 * 1024,
         "partitionTable": "partitions_4mb.csv",
         "otaSupported": False,
-        "releaseAssets": {"esp32-s3": "esp32-s3-4mb", "esp32-c3": "esp32-c3-generic"},
+        "releaseAssets": {"esp32-s3": "esp32-s3-4mb", "esp32-c3": "esp32-c3-generic", "esp32": "esp32-generic"},
     },
     "8MB": {
         "flashSize": "8MB",
         "flashBytes": 8 * 1024 * 1024,
         "partitionTable": "partitions.csv",
         "otaSupported": True,
-        "releaseAssets": {"esp32-s3": "esp32-s3-generic", "esp32-c3": "esp32-c3-8mb"},
+        "releaseAssets": {"esp32-s3": "esp32-s3-generic", "esp32-c3": "esp32-c3-8mb", "esp32": "esp32-8mb"},
     },
     "16MB": {
         "flashSize": "16MB",
         "flashBytes": 16 * 1024 * 1024,
         "partitionTable": "partitions_ota_16mb.csv",
         "otaSupported": True,
-        "releaseAssets": {"esp32-s3": "esp32-s3-16mb", "esp32-c3": "esp32-c3-16mb"},
+        "releaseAssets": {"esp32-s3": "esp32-s3-16mb", "esp32-c3": "esp32-c3-16mb", "esp32": "esp32-16mb"},
     },
     "32MB": {
         "flashSize": "32MB",
         "flashBytes": 32 * 1024 * 1024,
         "partitionTable": "partitions_ota_32mb.csv",
         "otaSupported": True,
-        "releaseAssets": {"esp32-s3": "esp32-s3-32mb", "esp32-c3": "esp32-c3-32mb"},
+        "releaseAssets": {"esp32-s3": "esp32-s3-32mb", "esp32-c3": "esp32-c3-32mb", "esp32": "esp32-32mb"},
     },
 }
 # The published GENERIC images (release assets), and the layout each is built
@@ -1675,6 +1700,7 @@ EMBEDDED_IMAGE_FORMAT_UF2 = "uf2"
 EMBEDDED_RELEASE_FIRMWARE: dict[str, dict[str, str]] = {
     "esp32-s3": {"asset": "esp32-s3-generic", "flashSize": "8MB", "format": EMBEDDED_IMAGE_FORMAT_BIN},
     "esp32-c3": {"asset": "esp32-c3-generic", "flashSize": "4MB", "format": EMBEDDED_IMAGE_FORMAT_BIN},
+    "esp32": {"asset": "esp32-generic", "flashSize": "4MB", "format": EMBEDDED_IMAGE_FORMAT_BIN},
     "pico-w": {"asset": "pico-w", "flashSize": "2MB", "format": EMBEDDED_IMAGE_FORMAT_UF2},
     "pico-2w": {"asset": "pico-2w", "flashSize": "4MB", "format": EMBEDDED_IMAGE_FORMAT_UF2},
 }
@@ -1830,6 +1856,9 @@ def embedded_flash_size_for_frame(frame: Frame) -> str:
     if platform == "pico-w":
         return "2MB"
     if platform == "pico-2w":
+        return "4MB"
+    if platform == "esp32":
+        # The WROOM-32 modules are 4MB; the generic classic image is built for it.
         return "4MB"
     return EMBEDDED_DEFAULT_FLASH_SIZE
 
@@ -2072,6 +2101,8 @@ def embedded_default_pins_for_frame(frame: Frame) -> dict[str, int]:
     preset_key = embedded_hardware_preset_for_frame(frame)
     if preset_key:
         return dict(EMBEDDED_HARDWARE_PRESETS[preset_key]["pins"])
+    if _embedded_platform_or_default(frame) == "esp32":
+        return dict(EMBEDDED_CLASSIC_ESP32_DEFAULT_PINS)
     return embedded_default_pins_for_panel(embedded_panel_for_frame(frame))
 
 
