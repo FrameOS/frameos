@@ -1648,6 +1648,65 @@ until the next console line arrived: the E1002 did the same on 2026-11-20
 (a scene switcher close), before any of this, so it is the E1002's own
 (worth its own look), not this change's.
 
+## QuickJS's hot functions together
+
+Between 2026.11.17 and main 4ca8102ad the frame bench's CPU score fell from
+1228 to 1201 on the Elecrow 2.8" and from 1224 to 1196 on the watch, all of
+it the JSON loop (`JSON.stringify` and `JSON.parse` of 200 rows, ten times):
+512 to 558 ms, with int, float and str the same within 1 ms. Bisected on the
+2.8" in turn (the CPU scene, median of five warm renders, ms):
+
+| build | JSON |
+|---|---:|
+| 2026.11.17 | 512 |
+| dfea80152 (before #1210) | 519 |
+| #1210 (the veneer islands) | 480 |
+| #1215 (link order written again) | 537 |
+| #1216 | 533 |
+| main 4ca8102ad | 557 / 558 / 558 / 560 / 563 |
+| main, `dtoa.c`, `cutils.c` and the glue's calls direct again | 561 |
+| main relinked with 12 / 16 / 1,024 / 2,048 bytes of padding before QuickJS | 559 / 548 / 534 / 544 |
+
+No commit touched QuickJS, and the veneers are not it (direct calls again
+change nothing; #1210 was the fastest build of all). A few bytes of padding
+in front of QuickJS move it up to 25 ms. Each build is steady to ±5 ms over its five
+renders: what moves it is where the code lands. The S3's instruction cache
+is 32 KB, eight ways of 128 sets of 32-byte lines, so code 4 KB apart shares
+a set. QuickJS is 330 KB of the image, and the ~100 functions the JSON loop
+runs (the tokenizer, the property and atom code, the string buffers,
+`js_dtoa`, the allocator) were spread over all of it: which of them evicted
+which was chance, dealt again by every change anywhere before or inside it.
+
+`quickjs_hot.txt` lists QuickJS's hot functions and `link_order.py emit
+--hot` places them together, before the rest of `quickjs_hot.c.obj`
+(each function's literal pool and code, and its GCC clones). The list is
+`tools/quickjs_hot.py`'s: the CPU benchmark's four loops run in a QuickJS
+built on the host from the same sources with gprof, and every function that
+ran 500 times a pass or 0.5 % of the time, hottest first: 97 functions,
+about 35 KB on the image. The interpreter's loop (`JS_CallInternal`, 28 KB)
+is left where it is. Nothing is copied or aligned: the image is 240 bytes
+smaller (3,409,392 -> 3,409,152, a1ddbe967; one veneer island lands inside
+the group, which costs nothing).
+
+On the 2.8", relinks of main 4ca8102ad: the group 452, the group behind the
+same 12 / 16 / 1,024 bytes of padding 450 / 451 / 451. The branch against its
+base, built and flashed in turn (full benchmark suite):
+
+| 2.8", ms | base A | branch B | base A | branch B |
+|---|---:|---:|---:|---:|
+| JSON (cpu) | 549 | 451 | 548 | 452 |
+| int / float / str (cpu) | 663 / 1113 / 360 | 664 / 1117 / 359 | 665 / 1116 / 361 | 664 / 1116 / 360 |
+| raster | 1073 | 1079 | 1082 | 1074 |
+| UI / image | 115 / 892 | 116 / 898 | 116 / 895 | 117 / 895 |
+| animation, fps | 11.6 | 11.7 | 11.65 | 11.7 |
+
+JSON 18 % faster, and faster than any build before it (2026.11.17: 512): the
+CPU score 1206 -> 1266 on the 2.8".
+
+The other three loops, raster, the UI, the image and the animation stay
+within 1 % (the run-to-run spread). Rerun the tool when QuickJS is updated
+or the benchmark's loops change, then bench the CPU scene against main.
+
 ## Measured, needs a decision
 
 | Lever | Saves | Cost |
