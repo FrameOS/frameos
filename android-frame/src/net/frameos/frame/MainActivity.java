@@ -23,10 +23,13 @@ import android.net.Network;
 import android.net.wifi.WifiInfo;
 import android.net.wifi.WifiManager;
 import android.net.LocalSocketAddress;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.MemoryFile;
+import android.os.ParcelFileDescriptor;
+import android.os.SharedMemory;
 import android.provider.Settings;
 import android.system.Os;
 import android.util.Log;
@@ -46,6 +49,8 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileDescriptor;
 import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.RandomAccessFile;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
@@ -105,9 +110,11 @@ public class MainActivity extends Activity {
     // by the inherited fd: RAM only, no file on the frame's flash, and no root
     // for either side. `frameFd` is a dup so nothing closes it behind the map.
     private MemoryFile frameMemory;
+    private RandomAccessFile frameRaf;
     private int frameFd = -1;
     private int frameBytes;
     private ByteBuffer frameMap;
+    private byte[] frameBuf;
     private int newest = -1;           // a published frame the view has not drawn
     private volatile int lastSlot = -1; // the last frame that reached the screen
     private boolean running = true;
@@ -480,6 +487,11 @@ public class MainActivity extends Activity {
 
     private boolean extract(String asset, File target) {
         try {
+            // A previous unpack left the file read-only (setReadable below), so
+            // a new one cannot be written over it: EACCES on the second install.
+            if (target.exists() && !target.delete()) {
+                target.setWritable(true, true);
+            }
             try (InputStream from = getAssets().open(asset);
                  OutputStream to = new java.io.FileOutputStream(target)) {
                 byte[] buffer = new byte[65536];
@@ -723,21 +735,35 @@ public class MainActivity extends Activity {
      */
     private void openFrameMemory() {
         // Two slots, the driver's own count; a turned scene has the panel's
-        // pixels either way.
-        int bytes = HEADER_WORDS * 4 + SHM_SLOTS * width * height * 2;
+        // pixels either way. The size is the display's, not the default
+        // 1280x800 the config starts with: the region is created before the
+        // first layout, and a region smaller than the panel is refused by the
+        // runtime (left black).
+        android.util.DisplayMetrics dm = new android.util.DisplayMetrics();
+        // The physical panel, not this activity's window: on a foldable the
+        // window can be the folded screen at create time, and a region smaller
+        // than the panel is refused by the runtime.
+        getWindowManager().getDefaultDisplay().getRealMetrics(dm);
+        long panelPixels = (long) Math.max(1, dm.widthPixels) * Math.max(1, dm.heightPixels);
+        int bytes = (int) (HEADER_WORDS * 4 + SHM_SLOTS * panelPixels * 2);
         frameBytes = bytes;
         try {
+            // The frame's slot number: above anything the framework hands out
+            // here, so dup2 leaves it off the close-on-exec list and the
+            // runtime inherits it.
+            frameFd = 300;
+            while (new File("/proc/self/fd/" + frameFd).exists()) frameFd++;
+            // The region stays ashmem: a frame is RAM, never a file written to
+            // the flash. It cannot be mapped from Java on Android 10+ (the
+            // MemoryFile reports size 0, so neither a read-only nor a write-only
+            // channel can map it), so the camera-side picture is read out with
+            // MemoryFile.readBytes into this buffer instead.
             frameMemory = new MemoryFile("frameos-frame", bytes);
             FileDescriptor fd = (FileDescriptor) MemoryFile.class
                     .getMethod("getFileDescriptor").invoke(frameMemory);
-            // A number this app picks, above anything the framework hands out
-            // here: dup2 gives it and leaves it off the close-on-exec list, which
-            // is what lets `su` and the runtime inherit it.
-            frameFd = 300;
-            while (new File("/proc/self/fd/" + frameFd).exists()) frameFd++;
             Os.dup2(fd, frameFd);
-            frameMap = new FileInputStream(fd).getChannel()
-                    .map(FileChannel.MapMode.READ_ONLY, 0, bytes);
+            frameBuf = new byte[bytes];
+            frameMap = ByteBuffer.wrap(frameBuf);
             frameMap.order(ByteOrder.LITTLE_ENDIAN);
             Log.i(TAG, "ashmem " + bytes + " bytes, fd " + frameFd);
         } catch (Exception e) {
@@ -781,6 +807,12 @@ public class MainActivity extends Activity {
         int frames = 0;
         while (running) {
             try {
+                // The region is not mapped in this process (Android 10+ cannot
+                // map ashmem from Java), so every turn of the loop copies the
+                // app's own region into the buffer the reads below use.
+                if (frameMemory != null && frameBuf != null) {
+                    frameMemory.readBytes(frameBuf, 0, 0, frameBuf.length);
+                }
                 if (map == null) {
                     map = mapFrame(headerBytes);
                     if (map == null) { sleep(300); continue; }
