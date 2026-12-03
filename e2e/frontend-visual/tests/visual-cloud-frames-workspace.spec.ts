@@ -226,8 +226,13 @@ test.describe('cloud /frames workspace @e2e', () => {
       panelPicker.locator('option', { hasText: 'Waveshare PhotoPainter 7.3" (ESP32-S3 — buttons, SD card)' })
     ).toHaveCount(1)
 
-    // The full compiled-in panel table is offered for bare-panel XIAO builds.
-    await expect(panelPicker.locator('option', { hasText: 'Waveshare 7.5" (V2) 800x480 Black/White' })).toHaveCount(1)
+    // The full compiled-in panel table is offered for bare-panel XIAO builds,
+    // and the panels whose picture fits beside a classic ESP32's Wi-Fi for it.
+    const xiao = panelPicker.locator('optgroup[label="Seeed XIAO ESP32-S3 + Waveshare panel"]')
+    const classic = panelPicker.locator('optgroup[label^="Classic ESP32 + Waveshare panel"]')
+    await expect(xiao.locator('option', { hasText: 'Waveshare 7.5" (V2) 800x480 Black/White' })).toHaveCount(1)
+    await expect(classic.locator('option', { hasText: 'Waveshare 7.5" (V2) 800x480 Black/White' })).toHaveCount(1)
+    await expect(classic.locator('option', { hasText: 'Spectra 6 Color' })).toHaveCount(0)
 
     expectNoCloudFrontendErrors(readErrors)
   })

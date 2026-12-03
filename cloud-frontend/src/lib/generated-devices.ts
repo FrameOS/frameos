@@ -27,6 +27,10 @@ export const piDeviceGroups: DeviceGroup[] = [
       {
         "value": "http.upload",
         "label": "HTTP upload"
+      },
+      {
+        "value": "android.frame",
+        "label": "Android frame (app)"
       }
     ]
   },
@@ -1143,15 +1147,18 @@ export const esp32Panels: { key: string; label: string; pictureBytes: number }[]
   },
   {
     "key": "EPD_4in26_X4PRO",
-    "label": "XTEINK X4 Pro 4.26\" 800x480 Black/White (controller detected)"
+    "label": "XTEINK X4 Pro 4.26\" 800x480 Black/White (controller detected)",
+    "pictureBytes": 48000
   },
   {
     "key": "EPD_4in26_UC8179",
-    "label": "XTEINK X4 Pro 4.26\" 800x480 Black/White (UC8179)"
+    "label": "XTEINK X4 Pro 4.26\" 800x480 Black/White (UC8179)",
+    "pictureBytes": 48000
   },
   {
     "key": "EPD_4in26_UC8279",
-    "label": "XTEINK X4 Pro 4.26\" 800x480 Black/White (UC8279)"
+    "label": "XTEINK X4 Pro 4.26\" 800x480 Black/White (UC8279)",
+    "pictureBytes": 48000
   },
   {
     "key": "EPD_4in37b",

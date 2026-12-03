@@ -215,17 +215,23 @@ def build_esp32_panels():
 
 
 def esp32_panels_with_picture_bytes():
-    from app.tasks.embedded_firmware import embedded_buffer_size, embedded_pixel_format_for_panel
+    from app.drivers.devices import device_dimensions
+    from app.tasks.embedded_firmware import (
+        EMBEDDED_DEVICE_PANELS,
+        embedded_buffer_size,
+        embedded_pixel_format_for_panel,
+    )
 
-    sizes = {}
-    for key in get_variant_keys():
-        variant = convert_waveshare_source(key)
-        sizes[variant.key] = (variant.width or 0, variant.height or 0)
-    sizes["EPD_5in79_BW"] = sizes.get("EPD_5in79", (792, 272))
-    sizes["EPD_4in2_BW"] = sizes.get("EPD_4in2", (400, 300))
+    # The device each panel is, as the backend names it: the panels with no
+    # Waveshare driver of their own (the CrowPanels' black-and-white glass,
+    # the XTEINK X4 Pro's batches) by EMBEDDED_DEVICE_PANELS.
+    devices = {panel: device for device, panel in EMBEDDED_DEVICE_PANELS.items()}
     panels = []
     for panel in build_esp32_panels():
-        width, height = sizes[panel["key"]]
+        dims = device_dimensions(devices.get(panel["key"], f"waveshare.{panel['key']}"))
+        if dims is None:
+            raise ValueError(f"no size for the ESP32 panel {panel['key']}")
+        width, height = dims
         picture = embedded_buffer_size(width, height, embedded_pixel_format_for_panel(panel["key"]))
         panels.append({**panel, "pictureBytes": picture})
     return panels
