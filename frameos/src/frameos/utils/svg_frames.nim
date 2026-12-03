@@ -60,6 +60,13 @@ const
   MaxHeldFrames = 6
     ## Records kept (a parse is 16-45 KB of PSRAM on an ESP32): three frame
     ## buffers, each with a whole frame or a hole's picture and a bar's.
+  ScrollWorth = 16384
+    ## Damage this large (in pixels) is worth a look for a box that scrolled
+    ## (pixie's scrollDamage): its pixels moved, and only what scrolled in
+    ## drawn.
+  MoveCost = 4
+    ## Pixels moved for the cost of one rastered, about (a row move is a
+    ## memmove; a raster blends every element over the pixel).
 
 type HeldFrame = object
   buffer: pointer
@@ -114,6 +121,8 @@ var
 when defined(testing):
   var svgFramePixelsForTest* = 0
     ## Pixels the last renderSvgFrame repainted (test_svg_frames.nim).
+  var svgFrameMovedForTest* = false
+    ## Whether it moved a box's pixels (a scroll) before.
 
   proc heldPixelFrameBytesForTest*(): int =
     ## The memory the kept pixel frames hold (test_hellfire_scene.nim).
@@ -244,6 +253,44 @@ proc copyRectIn(target: Image, source: pointer, r: tuple[x, y, w, h: int]) =
 proc copyFrameIn(target: Image, source: pointer) =
   ## What `source` (another of the panel's buffers) holds where `target` is.
   target.copyRectIn(source, (0, 0, target.width, target.height))
+
+proc movesExactly(target: Image, dx, dy: int): bool =
+  ## Whether a picture moved by (dx, dy) in `target` holds what drawing it
+  ## there would store. A dithered 565 canvas stores by the pixel's place
+  ## only what a picture or a gradient paints and the edge of a shape filled
+  ## afresh, which scrollDamage never moves; a sixteen-grey one dithers
+  ## every store through a 4x4 matrix by the pixel's place, so only a move
+  ## by whole cells of it keeps the pattern (and only up or down: two
+  ## pixels share a byte).
+  target.format != pfGray4 or (dx == 0 and dy mod 4 == 0)
+
+proc moveRect(target: Image, s: ScrollDamage) =
+  ## The pixels of the box (s.x, s.y, s.w, s.h) moved by (s.dx, s.dy) inside
+  ## it: what was at (x - dx, y - dy) is at (x, y) wherever both are in the
+  ## box. What scrolls in keeps what it held, for the repaint.
+  let
+    x0 = s.x + max(s.dx, 0)
+    x1 = s.x + s.w + min(s.dx, 0)
+    y0 = s.y + max(s.dy, 0)
+    y1 = s.y + s.h + min(s.dy, 0)
+    n = x1 - x0
+  if n <= 0 or y1 <= y0:
+    return
+  template row(y: int) =
+    let
+      dst = target.dataIndex(x0, y)
+      src = target.dataIndex(x0 - s.dx, y - s.dy)
+    if target.format == pfGray4:
+      copyGray4Levels(target.data8, dst, target.data8, src, n) # another row: no overlap
+    else:
+      moveMem(target.pixelAddr(dst), target.pixelAddr(src), n * target.bytesPerPixel)
+  # Rows taken before they are written over: from the far end when moving down.
+  if s.dy > 0:
+    for y in countdown(y1 - 1, y0):
+      row(y)
+  else:
+    for y in y0 ..< y1:
+      row(y)
 
 proc canvasesShown(svg: Svg): seq[tuple[image: Image, version: int]] =
   for p in svg.pictures:
@@ -424,10 +471,22 @@ proc renderSvgFrame*(root: SvgNode, target: Image, owed: var Option[Color], whol
     rects = @[(x: 0, y: 0, w: target.width, h: target.height)]
     base: Option[HeldFrame] # the frame the buffer holds after any copy
     copied = false # pixels came in from another buffer
+    moved = (x: 0, y: 0, w: 0, h: 0) # the box whose pixels moved (a scroll)
   probe(phDamage):
     if held.isSome and held.get().generation == panelGeneration and
         held.get().width == target.width and held.get().height == target.height:
       rects = damageRects(held.get().svg, parsed, target.width, target.height, MaxRepaints).rects
+      if rects.area >= ScrollWorth:
+        # A box that scrolled: its pixels moved where the content went, and
+        # only what scrolled in and what else changed drawn. Pixel for pixel
+        # what the repaint would draw, or not done (pixie's scrollDamage).
+        let s = scrollDamage(held.get().svg, parsed, target.width, target.height, MaxRepaints)
+        if s.found and target.movesExactly(s.dx, s.dy) and
+            s.rects.area + (s.w - abs(s.dx)) * (s.h - abs(s.dy)) div MoveCost < rects.area:
+          probe(phCopy):
+            target.moveRect(s)
+          rects = s.rects
+          moved = (s.x, s.y, s.w, s.h)
       # Its own frame is the base only when it saves a repaint. Assigned
       # here unconditionally, the copy below assigned `base` a second time,
       # and Nim 2.2.4 builds that `base = some(...)` into `base` without
@@ -455,7 +514,7 @@ proc renderSvgFrame*(root: SvgNode, target: Image, owed: var Option[Color], whol
           if panelBufferGeneration(heldFrames[source].buffer) == heldFrames[source].generation.int64:
             rects = found.rects
             base = some(heldFrames[source])
-    elif rects.area >= CatchUpArea and base.isSome:
+    elif rects.area >= CatchUpArea and base.isSome and moved.w == 0:
       # Most of what this buffer is behind on (it was last drawn two or
       # three renders ago on an LCD's three) the newest frame of another
       # buffer already shows: copied in, and only what is new since that
@@ -483,6 +542,7 @@ proc renderSvgFrame*(root: SvgNode, target: Image, owed: var Option[Color], whol
       rects.add canvasRects(base.get(), parsed, target)
   when defined(testing):
     svgFramePixelsForTest = 0
+    svgFrameMovedForTest = moved.w > 0
   try:
     probe(phRaster):
       for r in rects:
@@ -495,9 +555,14 @@ proc renderSvgFrame*(root: SvgNode, target: Image, owed: var Option[Color], whol
   except CatchableError:
     return false
   if not target.isView and not copied and base.isSome and rects.area < whole:
-    # The buffer's own last frame plus these boxes: all this render changed.
+    # The buffer's own last frame plus these boxes, and the box whose pixels
+    # moved: all this render changed.
     var (left, top, right, bottom) = (target.width, target.height, 0, 0)
+    if moved.w > 0:
+      (left, top, right, bottom) = (moved.x, moved.y, moved.x + moved.w, moved.y + moved.h)
     for r in rects:
+      if r.w <= 0 or r.h <= 0:
+        continue
       left = min(left, r.x)
       top = min(top, r.y)
       right = max(right, r.x + r.w)

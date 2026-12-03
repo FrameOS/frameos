@@ -618,3 +618,120 @@ block a_moving_logo_through_three_buffers:
   clearCoverageCache()
   forgetPanelFrames()
   echo &"a moving logo ok: {repainted div 20} pixels, {hits} mask hits, {misses} misses in 20 frames"
+
+
+block a_list_that_scrolls:
+  # A list scrolled by whole pixels (a finger's drag, a glide, a wheel): the
+  # pixels the buffer already holds move with it and only what scrolled in,
+  # the bar and what else changed are drawn (pixie's scrollDamage). Every
+  # frame is byte for byte a whole render of a fresh layout, in every format
+  # a panel's canvas has: RGBX, a dithered RGB565 (an ESP32 LCD's, a Pi
+  # HyperPixel's), 8-bit grey and the sixteen greys, which move only by
+  # whole cells of their dither (four rows) and are drawn as before otherwise.
+  # With the device's caches, as every host that repaints damage runs: a
+  # glyph is blitted from its mask, so it is the same pixels wherever it
+  # lands. The whole render goes first, so the glyphs it draws are the
+  # ones the frame finds (a glyph's very first draw, before its mask, can be
+  # a coverage level off what the mask gives: no move's doing).
+  const
+    SW = 200
+    SH = 240
+  proc el(tag, classes: string, children: varargs[SvgNode]): SvgNode =
+    result = SvgNode(tag: tag, attrs: @[("class", classes)])
+    for c in children: result.children.add c
+  proc page(i: int, list, row: string): SvgNode =
+    result = el("div", "flex flex-col h-full bg-zinc-950 text-white")
+    result.children.add el("div", "h-6 px-2 text-xs", SvgNode(text: "Scenes"))
+    let rows = el("div", list)
+    for k in 0 ..< 40:
+      let on = k == 9 and i mod 7 == 3 # a row lit for a moment: damage of its own
+      rows.children.add el("div",
+        if on: "flex items-center gap-2 p-1 rounded-lg bg-amber-300 text-black" else: row,
+        el("div", "w-3 h-3 rounded-full bg-sky-400"),
+        el("span", "text-sm", SvgNode(text: "Scene number " & $k)))
+    result.children.add rows
+  proc scrolls(format: PixelFormat, steps: openArray[float], list = "flex-1 overflow-y-auto flex flex-col gap-1 px-2",
+      scale = 1, row = "flex items-center gap-2 p-1 rounded-lg bg-zinc-800"): int =
+    ## The frames whose pixels moved, of the list scrolled to each of `steps`
+    ## in turn through an LCD's two buffers; every frame checked.
+    forgetPanelFrames()
+    coverageCacheBudget = 256 * 1024
+    glyphCacheBudget = 128 * 1024
+    clearCoverageCache()
+    var
+      store: array[2, seq[uint32]]
+      bufs: array[2, Image]
+      memo = UiMemo()
+      key = -1
+    for b in 0 .. 1:
+      store[b] = newSeq[uint32](SW * SH)
+      let at = addr store[b][0]
+      bufs[b] =
+        case format
+        of pfRgbx: newImageOver(SW, SH, at)
+        of pfRgb565: newImage565Over(SW, SH, at)
+        of pfGray8: newImageGray8Over(SW, SH, at)
+        of pfGray4: newImageGray4Over(SW, SH, at)
+      bufs[b].ditherStores = format == pfRgb565
+    proc laidOut(memo: UiMemo, y: float, i: int): SvgNode =
+      var
+        regions: seq[UiRegion]
+        input: UiInput
+      if key >= 0:
+        input.scrollTo(key, 0, y.float32)
+      result = layoutUi(page(i, list, row), SW div scale, SH div scale, input, regions, memo)
+      if key < 0:
+        for r in regions:
+          if r.scrollY > 0: key = r.key
+    # Every shape drawn once before (a whole render draws a shape's very first
+    # fill afresh and blends it from its kept coverage after, a coverage
+    # level apart at a curve: pixie's, as in any render).
+    parseSvg(laidOut(UiMemo(), 0, 0), SW, SH).renderInto(newImageLike(bufs[0], SW, SH))
+    doAssert key >= 0
+    for i, y in steps:
+      let expected = newImageLike(bufs[0], SW, SH)
+      expected.ditherStores = format == pfRgb565
+      parseSvg(laidOut(UiMemo(), y, i), SW, SH).renderInto(expected)
+      let target = bufs[i mod 2]
+      beginPanelFrame(target.bufferPointer, 0)
+      var owed = some(color(0, 0, 0, 1))
+      doAssert renderSvgFrame(laidOut(memo, y, i), target, owed, true, reuse = true)
+      endPanelFrame()
+      if svgFrameMovedForTest:
+        inc result
+      for py in 0 ..< SH:
+        for px in 0 ..< SW:
+          let (p, q) = (target[px, py], expected[px, py])
+          doAssert p == q, &"{format} frame {i} (scrolled to {y}): ({px}, {py}) is {p}, a whole render {q}"
+    coverageCacheBudget = 0
+    glyphCacheBudget = 0
+    clearCoverageCache()
+    forgetPanelFrames()
+  # Drags both ways, a glide's shrinking steps, a jump of most of a screenful,
+  # a half pixel (drawn as before), the end and back.
+  const Steps = [0.0, 6.0, 13.0, 25.0, 40.0, 61.0, 77.0, 89.0, 96.0, 100.0, 102.0, 103.0,
+    103.0, 90.0, 71.0, 70.0, 250.0, 236.0, 236.5, 230.0, 222.0, 2000.0, 1990.0, 1985.0]
+  for format in [pfRgbx, pfRgb565, pfGray8]:
+    let moved = scrolls(format, Steps)
+    # All but a jump of most of the list, a half pixel, the end, and one
+    # where the row the list cuts at the panel's bottom edge costs more to
+    # draw in both its places than the move saves.
+    doAssert moved == 15, &"{format}: {moved} frames moved"
+  # The sixteen greys move by four rows at a time alone.
+  doAssert scrolls(pfGray4, Steps) == 4
+  # (Each buffer two frames back: 8, 8, 6, 6, 8, 8, 8 rows.)
+  doAssert scrolls(pfGray4, [0.0, 4.0, 8.0, 12.0, 14.0, 18.0, 22.0, 26.0, 30.0]) == 5
+  # At render scale 2 a half pixel of the layout is a whole one of the panel.
+  doAssert scrolls(pfRgb565, [0.0, 3.0, 6.5, 10.0, 13.5, 20.0, 19.5, 12.0], scale = 2) == 6
+  # A list whose box has rounded corners: the corners show what is behind the
+  # list, which does not move with it. Drawn as before.
+  doAssert scrolls(pfRgb565, Steps[0 .. 8],
+    "flex-1 overflow-y-auto flex flex-col gap-1 px-2 m-2 rounded-xl bg-zinc-800") == 0
+  # Cards too large for a kept mask are filled afresh, their curved edges
+  # rounded by where they land (and on a dithered canvas stored by it): each
+  # is drawn again where it is and where its pixels went, the rest moves.
+  doAssert scrolls(pfRgb565, Steps, row = "flex items-center gap-2 p-1 rounded-2xl bg-zinc-800 h-72") == 0
+  # Behind it a gradient, the same everywhere the list goes: drawn as before.
+  doAssert scrolls(pfRgbx, Steps[0 .. 8],
+    "flex-1 overflow-y-auto flex flex-col gap-1 px-2 bg-gradient-to-b from-zinc-900 to-zinc-700") == 0
+  echo "a list that scrolls ok"
