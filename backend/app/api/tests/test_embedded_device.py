@@ -1290,9 +1290,10 @@ async def test_settings_includes_live_frame_settings(async_client, no_auth_clien
         # batteryPin, batteryDivider) are present-only: absent from
         # device_config means absent from the poll, so the device's own
         # (console-provisioned) values are never clobbered by defaults.
-        'utcOffsetMinutes': 0,  # no timezone set on the frame
-        'timeZone': '',  # firmware >= 2026.8.34 installs the zone itself
-        'timeZoneData': None,
+        # No timezone set on the frame: no timeZone / timeZoneData either,
+        # so a zone the console gave the board stays (an empty name is UTC
+        # to the firmware).
+        'utcOffsetMinutes': 0,
         'rotate': 0,
         'scalingMode': 'contain',
         'renderScale': 1.5,
@@ -1325,8 +1326,6 @@ async def test_settings_includes_live_frame_settings(async_client, no_auth_clien
         'deepSleep': False,
         'wakeSchedule': False,
         'utcOffsetMinutes': 0,
-        'timeZone': '',
-        'timeZoneData': None,
         'rotate': 0,
         'scalingMode': 'cover',
         'renderScale': 0.0,
@@ -1592,6 +1591,10 @@ async def test_settings_includes_schedule_and_utc_offset(async_client, no_auth_c
     response = await no_auth_client.get(
         f'/api/frames/{frame.id}/embedded/settings', headers=auth(frame))
     assert response.json()['frame']['utcOffsetMinutes'] == 120
+    # Firmware from 2026.8.34 installs the zone itself, from its name and
+    # the tzdata slice beside it.
+    assert response.json()['frame']['timeZone'] == 'Etc/GMT-2'
+    assert response.json()['frame']['timeZoneData']['timezones']
 
     # No schedule → explicit null, so the device clears a stored one.
     frame.schedule = None

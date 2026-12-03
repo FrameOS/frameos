@@ -587,7 +587,7 @@ function AnchoredSettings(): JSX.Element {
                         <Field
                           name="timezone"
                           label="Default timezone"
-                          tooltip="Used for Buildroot SD card images unless a frame overrides it. Raspberry Pi OS frames keep their existing timezone until one is set on the frame."
+                          tooltip="Given to Buildroot SD card images and ESP32 frames when they are added, unless the frame sets its own. A frame added earlier keeps its zone: change it in the frame's settings. Raspberry Pi OS frames keep their existing timezone until one is set on the frame."
                         >
                           <Select options={timezoneOptions} />
                         </Field>
