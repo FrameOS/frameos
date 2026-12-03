@@ -63,18 +63,18 @@ static void test_a_session_is_offered_to_its_own_host_and_port_alone(void)
     fos_tls_sessions_t table;
     memset(&table, 0, sizeof(table));
     void *stale = &s_f;
-    CHECK(fos_tls_sessions_take(&table, "example.com:443", 0, &stale) == NULL);
+    CHECK(fos_tls_sessions_take(&table, "example.com:443", 0, &stale, NULL) == NULL);
     CHECK(stale == NULL);
-    CHECK(fos_tls_sessions_put(&table, "example.com:443", &s_a, 1000) == NULL);
+    CHECK(fos_tls_sessions_put(&table, "example.com:443", &s_a, 1000, false) == NULL);
     /* Another host, the same host on another port, a name it starts: none. */
-    CHECK(fos_tls_sessions_take(&table, "example.org:443", 2000, &stale) == NULL);
-    CHECK(fos_tls_sessions_take(&table, "example.com:8443", 2000, &stale) == NULL);
-    CHECK(fos_tls_sessions_take(&table, "example.com:4", 2000, &stale) == NULL);
-    CHECK(fos_tls_sessions_take(&table, "xample.com:443", 2000, &stale) == NULL);
-    CHECK(fos_tls_sessions_take(&table, "", 2000, &stale) == NULL);
-    CHECK(fos_tls_sessions_take(&table, NULL, 2000, &stale) == NULL);
+    CHECK(fos_tls_sessions_take(&table, "example.org:443", 2000, &stale, NULL) == NULL);
+    CHECK(fos_tls_sessions_take(&table, "example.com:8443", 2000, &stale, NULL) == NULL);
+    CHECK(fos_tls_sessions_take(&table, "example.com:4", 2000, &stale, NULL) == NULL);
+    CHECK(fos_tls_sessions_take(&table, "xample.com:443", 2000, &stale, NULL) == NULL);
+    CHECK(fos_tls_sessions_take(&table, "", 2000, &stale, NULL) == NULL);
+    CHECK(fos_tls_sessions_take(&table, NULL, 2000, &stale, NULL) == NULL);
     CHECK(stale == NULL);
-    CHECK(fos_tls_sessions_take(&table, "example.com:443", 2000, &stale) == &s_a);
+    CHECK(fos_tls_sessions_take(&table, "example.com:443", 2000, &stale, NULL) == &s_a);
 }
 
 static void test_a_session_taken_is_out_of_the_table_until_put_back(void)
@@ -82,15 +82,15 @@ static void test_a_session_taken_is_out_of_the_table_until_put_back(void)
     fos_tls_sessions_t table;
     memset(&table, 0, sizeof(table));
     void *stale = NULL;
-    CHECK(fos_tls_sessions_put(&table, "example.com:443", &s_a, 0) == NULL);
-    CHECK(fos_tls_sessions_take(&table, "example.com:443", 10, &stale) == &s_a);
+    CHECK(fos_tls_sessions_put(&table, "example.com:443", &s_a, 0, false) == NULL);
+    CHECK(fos_tls_sessions_take(&table, "example.com:443", 10, &stale, NULL) == &s_a);
     /* A second task connecting to the same host meanwhile gets none: two
      * connections never offer one session. */
-    CHECK(fos_tls_sessions_take(&table, "example.com:443", 20, &stale) == NULL);
+    CHECK(fos_tls_sessions_take(&table, "example.com:443", 20, &stale, NULL) == NULL);
     CHECK(stale == NULL);
     /* Its handshake over, the session it ended with goes in. */
-    CHECK(fos_tls_sessions_put(&table, "example.com:443", &s_b, 30) == NULL);
-    CHECK(fos_tls_sessions_take(&table, "example.com:443", 40, &stale) == &s_b);
+    CHECK(fos_tls_sessions_put(&table, "example.com:443", &s_b, 30, false) == NULL);
+    CHECK(fos_tls_sessions_take(&table, "example.com:443", 40, &stale, NULL) == &s_b);
 }
 
 static void test_a_newer_session_takes_the_place_of_the_hosts_older_one(void)
@@ -98,19 +98,19 @@ static void test_a_newer_session_takes_the_place_of_the_hosts_older_one(void)
     fos_tls_sessions_t table;
     memset(&table, 0, sizeof(table));
     void *stale = NULL;
-    CHECK(fos_tls_sessions_put(&table, "example.com:443", &s_a, 0) == NULL);
+    CHECK(fos_tls_sessions_put(&table, "example.com:443", &s_a, 0, false) == NULL);
     /* Two connections to one host ended: the first one's session comes back
      * to be freed, and the host holds one slot, not two. */
-    CHECK(fos_tls_sessions_put(&table, "example.com:443", &s_b, 10) == &s_a);
-    CHECK(fos_tls_sessions_put(&table, "b.example:443", &s_c, 20) == NULL);
-    CHECK(fos_tls_sessions_put(&table, "c.example:443", &s_d, 30) == NULL);
-    CHECK(fos_tls_sessions_put(&table, "d.example:443", &s_e, 40) == NULL);
-    CHECK(fos_tls_sessions_put(&table, "e.example:443", &s_f, 41) == NULL);
-    CHECK(fos_tls_sessions_put(&table, "f.example:443", &s_g, 42) == NULL);
+    CHECK(fos_tls_sessions_put(&table, "example.com:443", &s_b, 10, false) == &s_a);
+    CHECK(fos_tls_sessions_put(&table, "b.example:443", &s_c, 20, false) == NULL);
+    CHECK(fos_tls_sessions_put(&table, "c.example:443", &s_d, 30, false) == NULL);
+    CHECK(fos_tls_sessions_put(&table, "d.example:443", &s_e, 40, false) == NULL);
+    CHECK(fos_tls_sessions_put(&table, "e.example:443", &s_f, 41, false) == NULL);
+    CHECK(fos_tls_sessions_put(&table, "f.example:443", &s_g, 42, false) == NULL);
     /* The table is full with the host in one slot: a seventh host would put
      * the oldest out, not find a second copy to spare. */
-    CHECK(fos_tls_sessions_take(&table, "example.com:443", 50, &stale) == &s_b);
-    CHECK(fos_tls_sessions_take(&table, "example.com:443", 60, &stale) == NULL);
+    CHECK(fos_tls_sessions_take(&table, "example.com:443", 50, &stale, NULL) == &s_b);
+    CHECK(fos_tls_sessions_take(&table, "example.com:443", 60, &stale, NULL) == NULL);
 }
 
 static void test_the_host_used_longest_ago_goes_first(void)
@@ -119,27 +119,27 @@ static void test_the_host_used_longest_ago_goes_first(void)
     memset(&table, 0, sizeof(table));
     void *stale = NULL;
     CHECK(FOS_TLS_SESSION_SLOTS == 6);
-    CHECK(fos_tls_sessions_put(&table, "a.example:443", &s_a, 100) == NULL);
-    CHECK(fos_tls_sessions_put(&table, "b.example:443", &s_b, 200) == NULL);
-    CHECK(fos_tls_sessions_put(&table, "c.example:443", &s_c, 300) == NULL);
-    CHECK(fos_tls_sessions_put(&table, "d.example:443", &s_d, 400) == NULL);
-    CHECK(fos_tls_sessions_put(&table, "e.example:443", &s_e, 450) == NULL);
-    CHECK(fos_tls_sessions_put(&table, "f.example:443", &s_f, 460) == NULL);
+    CHECK(fos_tls_sessions_put(&table, "a.example:443", &s_a, 100, false) == NULL);
+    CHECK(fos_tls_sessions_put(&table, "b.example:443", &s_b, 200, false) == NULL);
+    CHECK(fos_tls_sessions_put(&table, "c.example:443", &s_c, 300, false) == NULL);
+    CHECK(fos_tls_sessions_put(&table, "d.example:443", &s_d, 400, false) == NULL);
+    CHECK(fos_tls_sessions_put(&table, "e.example:443", &s_e, 450, false) == NULL);
+    CHECK(fos_tls_sessions_put(&table, "f.example:443", &s_f, 460, false) == NULL);
     /* a is used again: taken, and put back as of now. */
-    CHECK(fos_tls_sessions_take(&table, "a.example:443", 500, &stale) == &s_a);
-    CHECK(fos_tls_sessions_put(&table, "a.example:443", &s_a, 600) == NULL);
+    CHECK(fos_tls_sessions_take(&table, "a.example:443", 500, &stale, NULL) == &s_a);
+    CHECK(fos_tls_sessions_put(&table, "a.example:443", &s_a, 600, false) == NULL);
     /* One host more than it holds: b, used longest ago, is the one let go. */
-    CHECK(fos_tls_sessions_put(&table, "g.example:443", &s_g, 700) == &s_b);
-    CHECK(fos_tls_sessions_take(&table, "b.example:443", 800, &stale) == NULL);
+    CHECK(fos_tls_sessions_put(&table, "g.example:443", &s_g, 700, false) == &s_b);
+    CHECK(fos_tls_sessions_take(&table, "b.example:443", 800, &stale, NULL) == NULL);
     /* And then c. */
-    CHECK(fos_tls_sessions_put(&table, "h.example:443", &s_h, 750) == &s_c);
-    CHECK(fos_tls_sessions_take(&table, "a.example:443", 800, &stale) == &s_a);
-    CHECK(fos_tls_sessions_take(&table, "c.example:443", 800, &stale) == NULL);
-    CHECK(fos_tls_sessions_take(&table, "d.example:443", 800, &stale) == &s_d);
-    CHECK(fos_tls_sessions_take(&table, "e.example:443", 800, &stale) == &s_e);
-    CHECK(fos_tls_sessions_take(&table, "f.example:443", 800, &stale) == &s_f);
-    CHECK(fos_tls_sessions_take(&table, "g.example:443", 800, &stale) == &s_g);
-    CHECK(fos_tls_sessions_take(&table, "h.example:443", 800, &stale) == &s_h);
+    CHECK(fos_tls_sessions_put(&table, "h.example:443", &s_h, 750, false) == &s_c);
+    CHECK(fos_tls_sessions_take(&table, "a.example:443", 800, &stale, NULL) == &s_a);
+    CHECK(fos_tls_sessions_take(&table, "c.example:443", 800, &stale, NULL) == NULL);
+    CHECK(fos_tls_sessions_take(&table, "d.example:443", 800, &stale, NULL) == &s_d);
+    CHECK(fos_tls_sessions_take(&table, "e.example:443", 800, &stale, NULL) == &s_e);
+    CHECK(fos_tls_sessions_take(&table, "f.example:443", 800, &stale, NULL) == &s_f);
+    CHECK(fos_tls_sessions_take(&table, "g.example:443", 800, &stale, NULL) == &s_g);
+    CHECK(fos_tls_sessions_take(&table, "h.example:443", 800, &stale, NULL) == &s_h);
     CHECK(stale == NULL);
 }
 
@@ -149,24 +149,24 @@ static void test_a_session_not_used_for_ten_minutes_is_not_offered(void)
     memset(&table, 0, sizeof(table));
     void *stale = NULL;
     CHECK(FOS_TLS_SESSION_MAX_AGE_MS == 10 * MINUTE);
-    CHECK(fos_tls_sessions_put(&table, "example.com:443", &s_a, 0) == NULL);
+    CHECK(fos_tls_sessions_put(&table, "example.com:443", &s_a, 0, false) == NULL);
     /* Still good at ten minutes. */
-    CHECK(fos_tls_sessions_take(&table, "example.com:443", 10 * MINUTE, &stale) == &s_a);
+    CHECK(fos_tls_sessions_take(&table, "example.com:443", 10 * MINUTE, &stale, NULL) == &s_a);
     CHECK(stale == NULL);
-    CHECK(fos_tls_sessions_put(&table, "example.com:443", &s_a, 10 * MINUTE) == NULL);
+    CHECK(fos_tls_sessions_put(&table, "example.com:443", &s_a, 10 * MINUTE, false) == NULL);
     /* Past it: handed back to be freed, never offered, and its slot is free. */
-    CHECK(fos_tls_sessions_take(&table, "example.com:443", 20 * MINUTE + 1, &stale) == NULL);
+    CHECK(fos_tls_sessions_take(&table, "example.com:443", 20 * MINUTE + 1, &stale, NULL) == NULL);
     CHECK(stale == &s_a);
-    CHECK(fos_tls_sessions_take(&table, "example.com:443", 20 * MINUTE + 2, &stale) == NULL);
+    CHECK(fos_tls_sessions_take(&table, "example.com:443", 20 * MINUTE + 2, &stale, NULL) == NULL);
     CHECK(stale == NULL);
     /* One too old goes before a free slot is spent, so a table never fills
      * with what cannot be offered. */
     memset(&table, 0, sizeof(table));
-    CHECK(fos_tls_sessions_put(&table, "old.example:443", &s_a, 0) == NULL);
-    CHECK(fos_tls_sessions_put(&table, "new.example:443", &s_b, 11 * MINUTE) == &s_a);
-    CHECK(fos_tls_sessions_take(&table, "old.example:443", 11 * MINUTE, &stale) == NULL);
+    CHECK(fos_tls_sessions_put(&table, "old.example:443", &s_a, 0, false) == NULL);
+    CHECK(fos_tls_sessions_put(&table, "new.example:443", &s_b, 11 * MINUTE, false) == &s_a);
+    CHECK(fos_tls_sessions_take(&table, "old.example:443", 11 * MINUTE, &stale, NULL) == NULL);
     CHECK(stale == NULL);
-    CHECK(fos_tls_sessions_take(&table, "new.example:443", 11 * MINUTE, &stale) == &s_b);
+    CHECK(fos_tls_sessions_take(&table, "new.example:443", 11 * MINUTE, &stale, NULL) == &s_b);
 }
 
 static void test_what_cannot_be_kept_comes_straight_back(void)
@@ -178,18 +178,57 @@ static void test_what_cannot_be_kept_comes_straight_back(void)
     long_key[sizeof(long_key) - 1] = '\0';
     /* The caller frees what put() returns: a session with no name to keep it
      * under is that. */
-    CHECK(fos_tls_sessions_put(&table, long_key, &s_a, 0) == &s_a);
-    CHECK(fos_tls_sessions_put(&table, "", &s_a, 0) == &s_a);
-    CHECK(fos_tls_sessions_put(&table, NULL, &s_a, 0) == &s_a);
-    CHECK(fos_tls_sessions_put(NULL, "example.com:443", &s_a, 0) == &s_a);
-    CHECK(fos_tls_sessions_put(&table, "example.com:443", NULL, 0) == NULL);
+    CHECK(fos_tls_sessions_put(&table, long_key, &s_a, 0, false) == &s_a);
+    CHECK(fos_tls_sessions_put(&table, "", &s_a, 0, false) == &s_a);
+    CHECK(fos_tls_sessions_put(&table, NULL, &s_a, 0, false) == &s_a);
+    CHECK(fos_tls_sessions_put(NULL, "example.com:443", &s_a, 0, false) == &s_a);
+    CHECK(fos_tls_sessions_put(&table, "example.com:443", NULL, 0, false) == NULL);
     void *stale = NULL;
-    CHECK(fos_tls_sessions_take(&table, "example.com:443", 1, &stale) == NULL);
-    CHECK(fos_tls_sessions_take(NULL, "example.com:443", 1, &stale) == NULL);
+    CHECK(fos_tls_sessions_take(&table, "example.com:443", 1, &stale, NULL) == NULL);
+    CHECK(fos_tls_sessions_take(NULL, "example.com:443", 1, &stale, NULL) == NULL);
     /* The longest key that fits is kept whole. */
     long_key[FOS_TLS_SESSION_KEY_LEN - 1] = '\0';
-    CHECK(fos_tls_sessions_put(&table, long_key, &s_b, 0) == NULL);
-    CHECK(fos_tls_sessions_take(&table, long_key, 1, &stale) == &s_b);
+    CHECK(fos_tls_sessions_put(&table, long_key, &s_b, 0, false) == NULL);
+    CHECK(fos_tls_sessions_take(&table, long_key, 1, &stale, NULL) == &s_b);
+}
+
+static void test_a_host_that_resumed_is_remembered_with_its_session(void)
+{
+    fos_tls_sessions_t table;
+    memset(&table, 0, sizeof(table));
+    void *stale = NULL;
+    bool resumes = true;
+    /* Nothing kept: nothing known of the host. */
+    CHECK(fos_tls_sessions_take(&table, "maps.example:443", 0, &stale, &resumes) == NULL);
+    CHECK(!resumes);
+    /* A first session, from a full handshake: the host has taken none yet. */
+    CHECK(fos_tls_sessions_put(&table, "maps.example:443", &s_a, 0, false) == NULL);
+    resumes = true;
+    CHECK(fos_tls_sessions_take(&table, "maps.example:443", 10, &stale, &resumes) == &s_a);
+    CHECK(!resumes);
+    /* It took the one offered: said so with the session it ended with. */
+    CHECK(fos_tls_sessions_put(&table, "maps.example:443", &s_b, 20, true) == NULL);
+    CHECK(fos_tls_sessions_take(&table, "maps.example:443", 30, &stale, &resumes) == &s_b);
+    CHECK(resumes);
+    /* Taking it clears the slot whole: another host put in its place is not
+     * said to resume. */
+    CHECK(fos_tls_sessions_put(&table, "other.example:443", &s_c, 40, false) == NULL);
+    CHECK(fos_tls_sessions_take(&table, "other.example:443", 50, &stale, &resumes) == &s_c);
+    CHECK(!resumes);
+    /* A newer session of the host takes the flag it is put with. */
+    CHECK(fos_tls_sessions_put(&table, "maps.example:443", &s_d, 60, true) == NULL);
+    CHECK(fos_tls_sessions_put(&table, "maps.example:443", &s_e, 70, false) == &s_d);
+    CHECK(fos_tls_sessions_take(&table, "maps.example:443", 80, &stale, &resumes) == &s_e);
+    CHECK(!resumes);
+    /* One too old to offer says nothing of the host either. */
+    CHECK(fos_tls_sessions_put(&table, "maps.example:443", &s_f, 0, true) == NULL);
+    resumes = true;
+    CHECK(fos_tls_sessions_take(&table, "maps.example:443", 11 * MINUTE, &stale, &resumes) == NULL);
+    CHECK(stale == &s_f);
+    CHECK(!resumes);
+    /* The flag costs the table nothing on the ESP32 (it sits where the
+     * pointer's padding before the 64-bit time was). */
+    CHECK(sizeof(void *) != 4 || sizeof(fos_tls_sessions_t) == 576);
 }
 
 int main(void)
@@ -201,6 +240,7 @@ int main(void)
     test_the_host_used_longest_ago_goes_first();
     test_a_session_not_used_for_ten_minutes_is_not_offered();
     test_what_cannot_be_kept_comes_straight_back();
+    test_a_host_that_resumed_is_remembered_with_its_session();
     printf("%d checks, %d failures\n", checks, failures);
     return failures == 0 ? 0 : 1;
 }

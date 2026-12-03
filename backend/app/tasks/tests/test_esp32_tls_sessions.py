@@ -133,11 +133,19 @@ def test_a_session_the_server_takes_frees_the_receive_buffers_its_skipped_states
 def test_a_server_that_did_not_take_the_session_is_not_kept():
     # GitHub and DuckDuckGo answer an offered session with a full handshake:
     # their sessions held two of the four slots and put Hacker News's and
-    # Wikipedia's out (the E1003, 2026-11-24).
+    # Wikipedia's out (the E1003, 2026-11-24). A host that has taken one is
+    # kept through a refusal: Cloudflare's edge takes about half the tickets
+    # offered to maps.frameos.net, and dropping its session made the connect
+    # after every refusal a full handshake too (the Map sample, 2026-12-03).
     glue = GLUE.read_text()
     end = glue[glue.index("static void tls_resume_end(bool connected)") :]
     end = end[: end.index("\n}\n")]
-    assert "if (connected && spare != NULL && (offer == NULL || mine->taken)) {" in end
+    assert "bool resumes = mine->taken || mine->resumes;" in end
+    assert "if (connected && spare != NULL && (offer == NULL || resumes)) {" in end
+    assert "fos_tls_sessions_put(&s_tls_resume->kept, mine->key, spare, now_ms, resumes)" in end
+    begin = glue[glue.index("static void tls_resume_begin(const char *url)") :]
+    begin = begin[: begin.index("\n}\n")]
+    assert "fos_tls_sessions_take(&s_tls_resume->kept, key, now_ms, &stale, &mine->resumes)" in begin
     steps = glue[glue.index("static int tls_handshake_resuming(mbedtls_ssl_context *ssl, bool *taken)") :]
     steps = steps[: steps.index("\n}\n")]
     assert "if (resumed) *taken = true;" in steps

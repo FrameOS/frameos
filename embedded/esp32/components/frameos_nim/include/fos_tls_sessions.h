@@ -15,8 +15,13 @@
  * - It is taken out of the table while a connection offers it, so two tasks
  *   never hold one session, and put back (or the newer one the server gave)
  *   when the handshake is over. One that failed is not put back, and neither
- *   is the session of a server that did not take the one it was offered
- *   (GitHub, DuckDuckGo): it would hold a slot for nothing.
+ *   is the session of a server that did not take the one it was offered and
+ *   never took one before (GitHub, DuckDuckGo): it would hold a slot for
+ *   nothing. A host that has taken one (`resumes`) keeps its new session
+ *   through a refusal: Cloudflare's edge for frameos.net takes about half the
+ *   tickets it is offered (maps.frameos.net, scenes.frameos.net, 2026-12-03),
+ *   and dropping its session made every connect after a refusal a full
+ *   handshake as well, two in three in all.
  * - FOS_TLS_SESSION_SLOTS hosts; the one used longest ago goes first. One not
  *   used for FOS_TLS_SESSION_MAX_AGE_MS is let go when its host is next asked
  *   for or the table is next written.
@@ -46,6 +51,9 @@ extern "C" {
 typedef struct {
     char key[FOS_TLS_SESSION_KEY_LEN];
     void *session; /* NULL: the slot is free */
+    /* The host has taken a session it was offered. Beside the pointer, in
+     * what was padding before used_ms on the ESP32: the table stays 576 bytes. */
+    bool resumes;
     int64_t used_ms;
 } fos_tls_session_slot_t;
 
@@ -81,33 +89,39 @@ static inline bool fos_tls_session_key(const char *host, int port, char *out, si
 /* The session kept for `key`, taken out of the table: the caller's now, to
  * offer and then to free or put back. NULL when there is none. One kept
  * longer than FOS_TLS_SESSION_MAX_AGE_MS unused is not offered: it comes
- * back through `*stale`, to be freed. */
+ * back through `*stale`, to be freed. `*resumes` (when given) says whether
+ * the host has taken a session it was offered, for the session offered. */
 static inline void *fos_tls_sessions_take(fos_tls_sessions_t *table, const char *key, int64_t now_ms,
-                                          void **stale)
+                                          void **stale, bool *resumes)
 {
     if (stale != NULL) *stale = NULL;
+    if (resumes != NULL) *resumes = false;
     if (table == NULL || key == NULL || key[0] == '\0') return NULL;
     for (size_t i = 0; i < FOS_TLS_SESSION_SLOTS; i++) {
         fos_tls_session_slot_t *slot = &table->slots[i];
         if (slot->session == NULL || strcmp(slot->key, key) != 0) continue;
         void *session = slot->session;
+        bool resumed = slot->resumes;
         slot->session = NULL;
         slot->key[0] = '\0';
+        slot->resumes = false;
         if (now_ms - slot->used_ms > FOS_TLS_SESSION_MAX_AGE_MS) {
             if (stale != NULL) *stale = session;
             return NULL;
         }
+        if (resumes != NULL) *resumes = resumed;
         return session;
     }
     return NULL;
 }
 
-/* Keeps `session` for `key`, as of `now_ms`. What it took the place of comes
+/* Keeps `session` for `key`, as of `now_ms`, with whether the host has
+ * taken a session it was offered (`resumes`). What it took the place of comes
  * back to be freed: the session the key had, else one too old to offer, else
  * (the table full) the one used longest ago. NULL when a free slot took it.
  * A key that does not fit is not kept: `session` itself comes back. */
 static inline void *fos_tls_sessions_put(fos_tls_sessions_t *table, const char *key, void *session,
-                                         int64_t now_ms)
+                                         int64_t now_ms, bool resumes)
 {
     if (table == NULL || session == NULL) return session;
     if (key == NULL || key[0] == '\0' || strlen(key) >= FOS_TLS_SESSION_KEY_LEN) return session;
@@ -135,6 +149,7 @@ static inline void *fos_tls_sessions_put(fos_tls_sessions_t *table, const char *
     void *displaced = into->session;
     into->session = session;
     into->used_ms = now_ms;
+    into->resumes = resumes;
     strcpy(into->key, key);
     return displaced;
 }

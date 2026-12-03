@@ -1129,10 +1129,10 @@ proc renderEmbeddedScene(owner: FrameScene, nodeId: NodeId, index: int, sceneId,
   rhythmLeaveChild(saved)
   child.repainting = false
   if due:
-    # A window behind another, where only a few scenes run at once: at most
-    # every few seconds, as each of its runs draws the whole desktop again.
+    # A window behind another: each of its runs draws the whole desktop
+    # again, so not as often as it asks (rhythmWindowBehindFloor).
     rhythmAfterRun(child, rdRun, nil, nil, inner.nextSleep,
-      floor = if hostWindow and windowLimit() > 0: WindowBehindSeconds else: 0.0)
+      floor = if hostWindow: rhythmWindowBehindFloor(windowLimit() > 0) else: 0.0)
   if not r.embedImage.isNil or embedBytesAllowed(image.byteSize):
     if r.embedImage.isNil:
       r.embedImage = image

@@ -637,7 +637,12 @@ at most every five seconds (`scene_rhythm.WindowBehindSeconds`), whatever its
 own interval: each of its runs is the whole desktop drawn again, and an
 animation behind took the window in front from 20 frames a second to 1 on the
 SenseCAP Indicator. Brought to the front, it runs at its own pace at once (the
-switch starts a fresh pass). A Pi and the browser keep every window's own pace.
+switch starts a fresh pass). Everywhere, a Pi and the browser too, a window
+behind another runs at most every ten times what the last pass that ran one
+took (`scene_rhythm.WindowBehindShare`): it costs the frame at most a tenth of
+its time, and below that it keeps its own pace. Without it, DVD logo bounce
+behind the Scene store on a Pi 5's macOS desktop drew the whole desktop again
+21 times a second, 47 ms each: a core at 100 % for a day (2026-12-03).
 
 **Windows or one scene** (`windowMode`, every desktop of windows): Automatic,
 On or Off. Off, the desktop shows the frame's scene alone in its look, one

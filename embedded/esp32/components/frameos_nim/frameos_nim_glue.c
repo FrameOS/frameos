@@ -2587,6 +2587,7 @@ typedef struct {
     mbedtls_ssl_session *got;   /* the session its handshake ended with */
     bool offered;
     bool taken;                 /* the server resumed the one offered */
+    bool resumes;               /* the host took one it was offered before */
     char key[FOS_TLS_SESSION_KEY_LEN];
 } tls_resume_t;
 
@@ -2654,7 +2655,7 @@ static void tls_resume_begin(const char *url)
     }
     if (mine != NULL && mine->task == NULL) {
         mine->task = xTaskGetCurrentTaskHandle();
-        mine->offer = fos_tls_sessions_take(&s_tls_resume->kept, key, now_ms, &stale);
+        mine->offer = fos_tls_sessions_take(&s_tls_resume->kept, key, now_ms, &stale, &mine->resumes);
         mine->got = NULL;
         mine->offered = false;
         mine->taken = false;
@@ -2666,9 +2667,13 @@ static void tls_resume_begin(const char *url)
 
 /* After the connect: the session it ended with is kept for the host's next
  * one, in place of the one offered. A connect that failed keeps neither, and
- * neither does one whose server did not take the session offered: a host
- * that does not resume would hold a slot for nothing. (Its next connect
- * offers none and is kept again, so it is asked every other time.) */
+ * neither does one whose server did not take the session offered and never
+ * took one before: a host that does not resume would hold a slot for nothing.
+ * (Its next connect offers none and is kept again, so it is asked every other
+ * time.) A host that has resumed keeps the session of a refusal: Cloudflare's
+ * edge takes about half the tickets offered to maps.frameos.net, and a
+ * session dropped there made the next connect a full handshake for certain,
+ * 1.1 to 1.4 s of a reTerminal E1003 (a P-384 root) two requests in three. */
 static void tls_resume_end(bool connected)
 {
     if (s_tls_resume == NULL) return;
@@ -2680,8 +2685,9 @@ static void tls_resume_end(bool connected)
     if (mine != NULL) {
         offer = mine->offer;
         spare = mine->got;
-        if (connected && spare != NULL && (offer == NULL || mine->taken)) {
-            spare = fos_tls_sessions_put(&s_tls_resume->kept, mine->key, spare, now_ms);
+        bool resumes = mine->taken || mine->resumes;
+        if (connected && spare != NULL && (offer == NULL || resumes)) {
+            spare = fos_tls_sessions_put(&s_tls_resume->kept, mine->key, spare, now_ms, resumes);
         }
         memset(mine, 0, sizeof(*mine));
     }

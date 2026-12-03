@@ -74,6 +74,13 @@ const
     ## tree, its raster), which on a SenseCAP Indicator took the window in
     ## front from 20 frames a second to 1 while an animation ran behind it
     ## (2026-11-19). In front it runs at its own pace again.
+  WindowBehindShare = 10.0
+    ## And on every host a window behind runs at most every this many times
+    ## what the last pass that ran one took: it costs the frame at most a
+    ## tenth of its time. Without it a Pi kept every window behind at its own
+    ## pace, and DVD logo bounce behind the Scene store on a Pi 5's macOS
+    ## desktop drew the whole desktop again 21 times a second (47 ms each,
+    ## for a 30 fps animation): a core at 100 % for a day (2026-12-03).
 
 type CanvasMark = object
   canvas: Image
@@ -98,6 +105,10 @@ var
   passPace {.threadvar.}: float
   passHoldsFloor {.threadvar.}: bool
   passCanvas {.threadvar.}: Image
+  passRanBehind {.threadvar.}: bool
+    ## A window behind another ran on this pass (`rhythmWindowBehindFloor`).
+  behindPassSeconds {.threadvar.}: float
+    ## How long the last pass that ran a window behind another took.
   passGeneration {.threadvar.}: int64
   keepAllowed {.threadvar.}: bool
     ## This pass may leave a cell as the canvas holds it: every scene on the
@@ -125,6 +136,9 @@ var
 when defined(testing):
   var rhythmClockOverride* {.threadvar.}: float
     ## Tests set the monotonic clock (seconds); 0 = the real one.
+  var rhythmPassSecondsOverride* {.threadvar.}: float
+    ## Tests set how long a pass takes (seconds), which a set clock cannot
+    ## measure; 0 = measured.
 
 var builtInRunner*: proc(scene: FrameScene, context: ExecutionContext): bool {.nimcall.}
   ## Set by the interpreter: a built-in scene's event, through the layout it
@@ -492,6 +506,12 @@ proc rhythmLeaveRender*(scene: FrameScene, passStarted: bool) =
       scene.layoutPaced = false
   if not passStarted:
     return
+  if passRanBehind:
+    passRanBehind = false
+    behindPassSeconds = rhythmNow() - passStart
+    when defined(testing):
+      if rhythmPassSecondsOverride > 0:
+        behindPassSeconds = rhythmPassSecondsOverride
   if not passCanvas.isNil and passGeneration >= 0:
     let i = canvasMarkOf(passCanvas)
     if i >= 0:
@@ -509,6 +529,16 @@ proc rhythmLeaveRender*(scene: FrameScene, passStarted: bool) =
     if passReused + passRepainted + passKept > 0:
       scene.logLine(%*{"event": "render:rhythm", "sceneId": scene.id.string,
         "reused": passReused, "repainted": passRepainted, "kept": passKept})
+
+proc rhythmWindowBehindFloor*(fewRun: bool): float =
+  ## The soonest a window behind another (a picture, so each of its runs
+  ## draws the whole desktop again) may run again, whatever it asks: every
+  ## WindowBehindSeconds where only a few scenes run at once (`fewRun`, an
+  ## ESP32), and anywhere not so often that it takes more than a tenth of the
+  ## frame's time (WindowBehindShare). Called for a run of one: the pass
+  ## measures itself for the next.
+  passRanBehind = true
+  max(if fewRun: WindowBehindSeconds else: 0.0, behindPassSeconds * WindowBehindShare)
 
 proc rhythmReleaseScene*(scene: FrameScene) =
   ## The scene is going away: a `<Scene>`'s picture is held by the canvas
