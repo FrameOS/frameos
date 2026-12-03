@@ -65,6 +65,7 @@
 #include "fos_press.h"
 #include "fos_led.h"
 #include "fos_power.h"
+#include "fos_panic_note.h"
 #include "fos_render_pull.h"
 #include "fos_render_relay.h"
 #include "cJSON.h"
@@ -4458,7 +4459,12 @@ static void client_task(void *arg)
         force_render = button_wake;
         if (button_wake || fos_touch_woke_chip()) note_input_awake();
         fos_json_escape(wake_label, label_esc, sizeof(label_esc));
-        char line[192];
+        /* Read and cleared at every boot; said after a panic only (a power cycle
+         * may leave RTC memory as it was). */
+        const char *panic_note = fos_panic_note_take();
+        esp_reset_reason_t reset = esp_reset_reason();
+        if (reset != ESP_RST_PANIC && reset != ESP_RST_INT_WDT && reset != ESP_RST_TASK_WDT) panic_note = "";
+        char line[448];
         if (button_wake) {
             /* `mask`: every pad the wake reported low. One bit, and the pin
              * is beyond dispute; a label dispute (E1004, 2026-10-12: "I
@@ -4469,8 +4475,8 @@ static void client_task(void *arg)
                      (unsigned long long)fos_buttons_wake_mask());
         } else {
             snprintf(line, sizeof(line),
-                     "{\"event\":\"wake\",\"source\":\"esp32\",\"cause\":\"%s\"}",
-                     wake_cause_name());
+                     "{\"event\":\"wake\",\"source\":\"esp32\",\"cause\":\"%s\"%s}",
+                     wake_cause_name(), panic_note);
         }
         frameos_nim_log_hook(line);
         /* The verdict of an OTA that restarted the chip before its line

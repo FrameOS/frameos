@@ -125,7 +125,7 @@ link_order.txt            the order FrameOS's objects stand in inside the S3 ima
 main/tests/               host tests for the IDF-free modules (plain `cc`, no IDF; each file's
                           header carries its command line). The netguard, local network access code
                           (test_esp32_lan_access.py: fos_lan_access + fos_panel_draw), SD probe, board,
-                          power, wake, battery-filter, version, Wi-Fi network order, OTA download, LCD splash and loading mark,
+                          power, wake, panic note, battery-filter, version, Wi-Fi network order, OTA download, LCD splash and loading mark,
                           slot cache, refresh queue, TLS session table (test_esp32_tls_sessions.py), login
                           throttle (test_esp32_http_gate.py), certificate dates (test_esp32_tls_dates.py)
                           (lcd_loading.c) and scene-event (contract table +
@@ -1260,6 +1260,27 @@ sample carries `wakeCause` (`timer` / `button` / `power_on` / `restart` /
 what actually woke the frame. The pure pin arithmetic is `fos_wake.c`, host
 tested by `main/tests/test_fos_wake.c`; a button's debounce and press kinds
 are `fos_button_timing.c`, host tested by `main/tests/test_button_timing.c`.
+
+**Where a panic stopped (2026-12-04).** After a panic or a watchdog reset the
+wake line says where the chip stopped:
+
+    {"event":"wake","source":"esp32","cause":"panic","reason":"Load access fault",
+     "task":"render","pc":"0x4018a824","trace":"0x4018d87e 0x4018d62e ..."}
+
+ESP-IDF's handler prints the crash on the chip's own consoles, UART0 and
+USB-Serial-JTAG, and a board whose console is TinyUSB's CDC on the OTG port
+(the ESP-Mosaico: its USB-C is that port alone) never shows it, because the
+tasks and interrupts behind that console are the first thing a panic stops;
+a frame in the field has nobody at a console anyway. So the handler is
+wrapped (`-Wl,--wrap=esp_panic_handler`, `fos_panic_note.c`): before IDF's
+own, it notes the reason, the task, the PC and up to eight more addresses in
+RTC memory that a software reset keeps, and the next boot's wake line reads
+and clears the note. `trace` is the backtrace on Xtensa; on RISC-V, which
+keeps no frame pointers, the return address and the words on the stack
+that point into the code in flash, most of them return addresses:
+`addr2line -pfiaC -e frameos_esp32.elf <pc> <trace...>` (the toolchain's,
+`riscv32-esp-elf-` or `xtensa-esp32s3-elf-`) sorts them out. The fields
+are written by `fos_panic_note_fields` (pure, `main/tests/test_fos_panic_note.c`).
 
 **Wake on touch.** A touch panel's interrupt line is armed beside the keys
 (`ext0` on its RTC IO, `fos_touch_arm_wake`), on the level that leaves the
