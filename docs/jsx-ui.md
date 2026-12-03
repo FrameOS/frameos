@@ -1275,21 +1275,38 @@ A box with `overflow-y-auto` (or `-scroll`, `overflow-x-auto`,
   bringing it forward. On e-paper the box shows where it got to when the finger
   lifts.
 - **A box let go** on a fast panel (an LCD, a Pi's screen) goes on a little
-  and eases to a stop (`ui/glide.nim`, `letGo` and `coasted` in
+  and slows to a stop (`ui/glide.nim`, `letGo` and `coasted` in
   `ui/events.nim`). Lifted while it moved, how fast it went under the finger
   over its last moves (timed by the glass's own stamps, `atMs`, where the
   driver gives them; moves closer than 8 ms together are timed together)
   carries it as far as it would have gone in 300 ms, never more than the box
-  shows, in 350 ms, eased out, a picture each tick, each made once a layout
-  drew the last. A finger that stopped before it lifted throws nothing; a
-  finger on the screen again, the wheel or a frame's buttons turning a page
-  stop it where it shows. It runs on the UI's timer (`uiTimer`, the
-  dispatcher's tick, which every host has), so no host does anything for it,
-  and every UI that scrolls gets it: an app's boxes, the scene switcher's
-  list, the settings. A control plane that draws each picture in a fresh
-  process keeps the box where it comes to rest (`lastingUiInput`). E-paper
-  does not glide: nothing moves under the finger there, and a box going on
-  by itself after the lift would be the only motion it ever showed.
+  shows. It leaves the finger at the finger's speed and slows evenly to
+  rest, so the way takes twice as long as it would at that speed (600 ms
+  uncapped; a box that stops it sooner slows it harder). It is timed from
+  the lift, and the lift's own picture is its first step; each next one is
+  made as soon as a layout drew the last (`uiGlideDue`: an ESP32's wait and
+  a Pi's loop tick at once then, not at the end of their slice), so the
+  glide goes on at the pace of the renders, as the drag before it did. Each
+  picture is a whole pixel on from the last, and it stops on one unless an
+  end of the box stops it (`glideAt`, `stopAt`): what the box holds keeps
+  the fraction of a pixel it had under the finger, so pixie draws each shape
+  and letter from what it kept (its caches key on the fraction). At a new
+  fraction each picture the scene switcher's tiles and names were drawn
+  afresh every time, 300-400 ms a picture on the ESP-Mosaico where a drag's
+  took 100, and the list then rested at a fraction no later picture hit. A
+  glide that set off faster than the finger (it was 350 ms for the same
+  way), a lift picture that showed the box where the finger left it and a
+  50 ms slice between pictures made a jerk at the lift, a stop of a picture
+  or two and then most of the way in one jump on that board (2026-12-03).
+  A finger that stopped before
+  it lifted throws nothing; a finger on the screen again, the wheel or a
+  frame's buttons turning a page stop it where it shows. It runs on the
+  UI's timer (`uiTimer`, the dispatcher's tick, which every host has), and
+  every UI that scrolls gets it: an app's boxes, the scene switcher's list,
+  the settings. A control plane that draws each picture in a fresh process
+  keeps the box where it comes to rest (`lastingUiInput`). E-paper does not
+  glide: nothing moves under the finger there, and a box going on by itself
+  after the lift would be the only motion it ever showed.
 - **It needs a height**: a box that scrolls is as tall as its own classes
   or its container make it (`h-*`, `max-h-*`, `flex-1` in a column with a
   height), and lays its children out at their own heights however tall,

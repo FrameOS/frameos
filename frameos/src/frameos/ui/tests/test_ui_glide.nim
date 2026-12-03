@@ -1,4 +1,5 @@
 import std/unittest
+import std/math
 import frameos/ui/glide
 
 # A box let go: how fast it went, how far it goes on, how it slows
@@ -34,7 +35,41 @@ suite "a box let go":
     check flingDistance(5, 400) == 400
     check flingDistance(-5, 400) == -400
 
-  test "it slows to the stop":
-    check coastShare(0) == 0 and coastShare(CoastMs) == 1
-    check coastShare(CoastMs div 2) > 0.5 # most of the way in half the time
-    check coastShare(-10) == 0 and coastShare(2 * CoastMs) == 1
+  test "it leaves the finger at the finger's speed and slows evenly to the stop":
+    # Twice as long as the way at the finger's speed: uncapped, 600 ms.
+    check coastMs(FlingMs, 1) == 2 * FlingMs and coastMs(-FlingMs, -1) == 2 * FlingMs
+    # A box that stops it sooner slows it harder, from the same speed.
+    check coastMs(400, 5) == 160
+    check coastMs(0, 3) == 0 and coastMs(10, 0) == 0
+    for (way, speed) in [(FlingMs, 1'f32), (400'f32, 5'f32), (-60'f32, -0.2'f32)]:
+      let coast = coastMs(way, speed)
+      check coastShare(0, coast) == 0 and coastShare(coast, coast) == 1
+      check coastShare(-10, coast) == 0 and coastShare(2 * coast, coast) == 1
+      # Its first millisecond goes as far as the finger's last, no farther:
+      # no jolt at the lift.
+      let firstMs = way * coastShare(1, coast)
+      checkpoint $way & " at " & $speed & ": " & $firstMs
+      check abs(firstMs - speed) < abs(speed) * 0.01 and abs(firstMs) <= abs(speed)
+      # Evenly slower: three quarters of the way in half the time.
+      check abs(coastShare(coast / 2, coast) - 0.75) < 0.001
+    check coastShare(10, 0) == 1 and coastShare(-10, 0) == 1 # no way: at rest
+
+  test "its pictures are whole pixels apart, so what it draws is drawn from what was kept":
+    # A box at a fraction stops on a whole pixel, unless an end stops it.
+    check stopAt(735.9, -271.7, 1200) == 464
+    check stopAt(735.9, 271.6, 1200) == 1008
+    check stopAt(735.9, 600, 1000.6) == 1000.6'f32 # its end, as it is
+    check stopAt(80.4, -100, 1000) == 0
+    check stopAt(735.9, 0, 1200) == 735.9'f32 # not thrown that way: it stays
+    # Every step on a whole pixel, none back past the start or on past the
+    # stop, the stop itself at the end.
+    for (start, stop) in [(735.9'f32, 464'f32), (200'f32, 621'f32), (0'f32, 1000.6'f32), (12.4'f32, 12'f32)]:
+      for i in 0 .. 20:
+        let at = glideAt(start, stop, i.float32 / 20)
+        checkpoint $start & " to " & $stop & " at " & $i & ": " & $at
+        check at >= min(start, stop) and at <= max(start, stop)
+        if i == 20:
+          check at == stop
+        elif at != start:
+          check at == round(at)
+    check glideAt(0, 1000.6, 0.9999) == 1000 # not on past its end

@@ -1,4 +1,4 @@
-import std/[algorithm, json, monotimes, os, sequtils, strutils, times, unittest]
+import std/[algorithm, json, math, monotimes, os, sequtils, strutils, times, unittest]
 import pixie
 import pixie/fileformats/svg
 import frameos/utils/font # installs the typeface resolver text uses
@@ -6,7 +6,6 @@ import frameos/ui/tailwind
 import frameos/ui/layout
 import frameos/ui/keyboard
 import frameos/ui/events
-from frameos/ui/glide import CoastMs
 from frameos/utils/memory import waitingTextDrops
 
 # The UI layout: Tailwind classes read, boxes placed the way a browser places
@@ -936,7 +935,7 @@ suite "fields, clipping and scrolling":
     discard at("pointerUp", 10)
     check heard.len == 2
 
-  test "a box let go moving goes on a little and eases to a stop":
+  test "a box let go moving goes on a little and slows to a stop":
     let target = uiTarget("coasting", 5)
     target.input.slow = false
     var heard: seq[float]
@@ -954,32 +953,41 @@ suite "fields, clipping and scrolling":
         "buttons": (if event == "pointerUp": 0 else: 1), "atMs": atMs})
     proc tick(): bool = dispatchUiEvent("coasting", "uiTimer", newJObject())
     proc drag(base: int64) =
-      # Up 10 px every 10 ms, lifted moving: a pixel a millisecond.
+      # Up 10 px every 10 ms, lifted moving: about a pixel a millisecond.
       discard at("pointerDown", 90, base)
       for i in 1 .. 4:
         discard at("pointerMove", 90 - 10 * i.float32, base + 10 * i)
       discard at("pointerUp", 40, base + 50)
-    let now = getMonoTime().ticks div 1_000_000
-    # A fast panel: the box followed the finger, 40 px past the slop; let go, it goes on
-    # by what the box shows at most (100 px), timed from the lift.
-    drag(now - 2000)
-    check target.input.scrolled(key)[1] == 40 and uiTimersPending()
-    check not tick() # not before a layout drew where it is
-    relayout()
-    check tick() # the lift was long ago: at rest at once
+    proc nowMs(): int64 = getMonoTime().ticks div 1_000_000
+    # A fast panel: the box followed the finger, 40 px past the slop; let go,
+    # it goes on by what the box shows at most (100 px), timed from the lift,
+    # and the lift's own picture is the glide's first: let go long ago, it is
+    # at rest at once.
+    drag(nowMs() - 2000)
     check target.input.scrolled(key)[1] == 140 and heard[^1] == 140 and not uiTimersPending()
-    # Halfway through its time, most of the way: eased out.
-    drag(now - 50 - CoastMs div 2)
+    # Let go 20 ms ago: the lift's picture is already a step on, about as far
+    # as the finger went meanwhile and never farther (it leaves at the
+    # finger's speed and slows), so the box does not stand still at the lift.
+    drag(nowMs() - 50 - 20)
+    let first = target.input.scrolled(key)[1]
+    checkpoint "the lift's step: " & $first
+    check first > 180 + 15 and first < 180 + 40 and heard[^1] == first and uiTimersPending()
+    # On a whole pixel: what the box holds is where the drag had it, to the
+    # fraction, so pixie draws it from what it kept.
+    check first == round(first)
+    # The next picture once a layout drew this one, and then at once.
+    check not uiGlideDue() and not tick()
     relayout()
-    check tick()
+    sleep(5) # the glide is timed in whole ms
+    check uiGlideDue() and tick()
     let mid = target.input.scrolled(key)[1]
-    checkpoint "halfway: " & $mid
-    check mid > 180 + 50 and mid < 280
+    check mid > first and mid < 280 and mid == round(mid) and heard[^1] == mid and not uiGlideDue()
     # A finger on it again stops it where it shows.
+    let now = nowMs()
     discard at("pointerDown", 50, now)
     discard at("pointerUp", 50, now + 10)
     relayout()
-    check not tick() and target.input.scrolled(key)[1] == mid
+    check not tick() and target.input.scrolled(key)[1] == mid and not uiGlideDue()
     # A finger that stopped before it lifted throws nothing.
     discard at("pointerDown", 90, now - 2000)
     discard at("pointerMove", 60, now - 1990)
