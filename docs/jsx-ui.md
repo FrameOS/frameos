@@ -106,7 +106,7 @@ cheap is that the pictures are reconciled, not the code:
   and whatever changed outside it), and damageRects is not asked. A step
   of half the box or more, in a box of half the panel or more, is a leap:
   nothing is compared and the frame is drawn whole, since the look (every
-  element of the box matched, ~20 ms of the scene switcher on an
+  element of the box matched, ~11 ms of the scene switcher on an
   ESP-Mosaico) costs about what moving the half that stays saves. A box
   with rounded corners or a gradient or picture behind its content, a step
   of half a pixel, and on a sixteen-grey canvas any step that is not four
@@ -118,9 +118,11 @@ cheap is that the pictures are reconciled, not the code:
   is kept, can be a level off the kept blend in an edge pixel, and a move
   carries that pixel along where the repaint leaves it. On the
   ESP-Mosaico a slow drag through the scene switcher went from 103 to
-  83 ms a picture (raster 62 to 19 ms, the look 26 and the move 4); a
-  flick's steps are mostly too large to gain (`docs/perf-todo.md` "A box
-  that scrolled moves").
+  83 ms a picture (raster 62 to 19 ms, the look 26 and the move 4), and
+  to 69 ms once the look matched in order without looking along the whole
+  list for every row out of sight (the look 11 ms); a flick's steps are
+  mostly too large to gain (`docs/perf-todo.md` "A box that scrolled
+  moves").
 - **A box draws only what can touch it.** Each box is repainted alone, and
   pixie skips every element whose bounds miss it: a card's box costs that
   card's paths, not the other cards' flattening and strokes.
