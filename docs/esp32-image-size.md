@@ -1856,6 +1856,26 @@ internal RAM** (`used_diram`: the store's work arrays of one change left
 the store's kept block +86, the scene store's origins +52 (a constant), and
 `grouped` moving its entries instead of copying them -156 in `system.nim`.
 
+## The XTEINK X4 Pro (2026-12-03)
+
+The preset (#1218): a probe for which of three controllers a batch of its
+glass has, the UC8179 and UC8279 drivers, the CW2017 gauge, the GT911's
+Home pad and the frontlight, measured against main (33beb5f7e) by two local
+builds of the generic S3 image: **+5,120 app bytes**. The probe and the two
+UltraChip drivers 2,119; `fos_gauge.c` +669; `fos_frontlight.c` 433;
+strings +469; `fos_board.c` +211 (the 80-byte cell profile, the rails); the
+frame page's Light +239; the panel table and `EPD_4in26.c` +310; the rest
+(frame settings, keys, console, touch, config) +0.6 KB. The first version
+was +16,464: its TF slot moved to a pull request of its own (8.7 KB, below),
+and what took the rest down was the UltraChip command sequences as byte
+tables walked by one loop where each command was a call, with the probe's
+read and write as one clocking loop (−276); the gauge read in one I2C burst
+and its profile checked with one read (−218); one light level for both LED
+strings instead of a level and a warmth (−137 in `fos_frontlight.c`, −175
+in the frame settings, −660 in the frame page, whose Light and stay-awake
+rows now share one field builder); and one `fos_board_extras()` lookup for
+what only that board has, where each was a function (−83).
+
 ---
 
 # Back under 90 %? Bluetooth's +157 KB, and everything else (2026-12-02)
