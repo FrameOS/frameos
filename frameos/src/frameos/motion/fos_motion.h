@@ -2,11 +2,15 @@
  * What an accelerometer's readings mean (docs/accelerometer.md): which way
  * down is along the picture's axes, and the gestures the contract names —
  * `tilt`, `flick`, `shake` and `orientation` (docs/events-contract.json
- * `motion`, whose numbers fos_events_gen.h carries). Auto-rotate reads the
- * same position.
+ * `motion`, whose numbers fos_motion_gen.h beside it carries). Auto-rotate
+ * reads the same position.
  *
- * Pure (main/tests/test_fos_motion.c): readings in, events out. fos_imu.c
- * reads the chip 50 times a second and feeds them here.
+ * Pure (embedded/esp32/main/tests/test_fos_motion.c): readings in, events
+ * out. One file for every host with an accelerometer: on an ESP32 fos_imu.c
+ * reads the chip 50 times a second and feeds them here; on an Android frame
+ * the app sends its sensor's readings and the driver does
+ * (drivers/androidFrame through frameos/panel_motion.nim). It lives under
+ * frameos/src so the Linux build, which carries nothing from embedded/, has it.
  *
  * Frames of reference. A reading is the panel's: x towards the unrotated
  * panel's right, y towards its bottom, z out of the glass, in thousandths of

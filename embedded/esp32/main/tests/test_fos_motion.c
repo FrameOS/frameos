@@ -4,7 +4,8 @@
  *
  * Build and run (from embedded/esp32/):
  *
- *   cc -std=c11 -Wall -Wextra -Werror -O2 -Imain main/fos_motion.c main/fos_imu.c \
+ *   M=../../frameos/src/frameos/motion
+ *   cc -std=c11 -Wall -Wextra -Werror -O2 -Imain -I$M $M/fos_motion.c main/fos_imu.c \
  *      main/tests/test_fos_motion.c -lm -o /tmp/test_fos_motion && /tmp/test_fos_motion
  *
  * (backend/app/tasks/tests/test_esp32_motion.py does exactly that in CI.)
@@ -13,7 +14,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "fos_events_gen.h"
+#include "fos_motion_gen.h"
 #include "fos_imu.h"
 #include "fos_motion.h"
 

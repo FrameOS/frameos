@@ -1,4 +1,4 @@
-package net.frameos.frameview;
+package net.frameos.frame;
 
 import android.util.Log;
 

@@ -1,4 +1,4 @@
-package net.frameos.frameview;
+package net.frameos.frame;
 
 import android.app.Activity;
 import android.content.Context;
@@ -75,7 +75,7 @@ import java.util.Calendar;
  * not shown over an opaque window on the emulator this was built against.
  */
 public class MainActivity extends Activity {
-    private static final String TAG = "FrameView";
+    private static final String TAG = "FrameOSFrame";
     private static final int HEADER_WORDS = 8;
     private static final int SLOTS = 3;
     private static final int SHM_SLOTS = 2;   // what the driver publishes into
@@ -133,15 +133,15 @@ public class MainActivity extends Activity {
     private volatile long reloadStartedMs;
     private volatile long lastNoFrameMs;
     private OrientationEventListener orientation;
-    // The frame's accelerometer (docs/accelerometer.md): gravity to the
-    // runtime as `g x y z`, so a scene falls the way the frame is tipped.
+    // The frame's accelerometer (docs/accelerometer.md): its readings to the
+    // runtime as `a x y z`, so a scene falls the way the frame is tipped.
     // The raw accelerometer, not the system's filtered gravity: a shake is
     // the reading's jolt away from gravity, and the driver's gestures need it.
     private SensorManager sensorManager;
     private Sensor gravitySensor;
     private final SensorEventListener gravityListener = new SensorEventListener() {
         @Override public void onSensorChanged(SensorEvent event) {
-            sendGravity(event.values[0], event.values[1], event.values[2]);
+            sendAccelerometer(event.values[0], event.values[1], event.values[2]);
         }
         @Override public void onAccuracyChanged(Sensor sensor, int accuracy) { }
     };
@@ -211,7 +211,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
-        prefs = getSharedPreferences("frameview", MODE_PRIVATE);
+        prefs = getSharedPreferences("frame", MODE_PRIVATE);
         storedRotate = prefs.getInt("rotate", UNSET);
         boolean firstRun = storedRotate == UNSET;
         if (firstRun) {
@@ -1163,25 +1163,25 @@ public class MainActivity extends Activity {
      * flip, and the picture's own turn (`rotate`) takes the panel's axes to
      * the scene's. The runtime reads the latest one through frameos.accelerometer().
      */
-    void sendGravity(float x, float y, float z) {
+    /**
+     * The accelerometer as the sensor reads it, to the runtime as `a x y z`:
+     * the force on the panel's axes (the display in its natural orientation:
+     * x right, y down, z out of the glass), in thousandths of g. Android's y
+     * points up, so it is the one axis turned. The runtime does the rest with
+     * the ESP32's own rules (fos_motion.c): gravity, the picture's rotation,
+     * the tilt, flick, shake and orientation gestures.
+     */
+    void sendAccelerometer(float x, float y, float z) {
         OutputStream stream = out;
         if (stream == null) return;
         if (Float.isNaN(x) || Float.isNaN(y) || Float.isNaN(z)) return;
-        float px = -x, py = y, pz = -z;
-        float sx, sy;
-        switch (((rotate % 360) + 360) % 360) {
-            case 90:  sx = py;  sy = -px; break;
-            case 180: sx = -px; sy = -py; break;
-            case 270: sx = -py; sy = px;  break;
-            default:  sx = px;  sy = py;  break;
-        }
         float scale = 1000f / 9.80665f;
         try {
-            stream.write(("g " + Math.round(sx * scale) + " " + Math.round(sy * scale)
-                    + " " + Math.round(pz * scale) + "\n").getBytes());
+            stream.write(("a " + Math.round(x * scale) + " " + Math.round(-y * scale)
+                    + " " + Math.round(z * scale) + "\n").getBytes());
             stream.flush();
         } catch (Exception e) {
-            Log.w(TAG, "gravity failed: " + e);
+            Log.w(TAG, "accelerometer failed: " + e);
             out = null;
         }
     }

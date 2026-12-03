@@ -25,7 +25,8 @@ leaving it out elsewhere.
 The Android frame's app has one too and sends its reading (the section "The
 Android frame"): `frameos.accelerometer()` and `app.frame.accelerometer` work
 there, and the driver makes the same `tilt`, `flick`, `shake` and
-`orientation` events from it (`panel_motion.nim`, a port of `fos_motion.c`).
+`orientation` events from it with the ESP32's own `fos_motion.c`, compiled
+into the runtime (`panel_motion.nim`).
 Auto-rotate is the app's own `OrientationEventListener`, not the frame's
 `auto_rotate` setting.
 
@@ -134,14 +135,17 @@ a tilt names, `orientation` and auto-rotate follow the map.
 
 The Android frame's accelerometer is the app's: `MainActivity` reads the raw
 accelerometer (`Sensor.TYPE_ACCELEROMETER`; the system's filtered gravity
-would hide a shake) and sends `g x y z` in thousandths of g over the same
-socket it sends touches on, at `SENSOR_DELAY_GAME` (about 50 a second, while
-the app resumes). The app does the arithmetic the ESP32's firmware does: the
-store is gravity, not the force on the chip, along the picture's axes as the
-picture is shown (the app's `rotate` is taken out), x right, y down, z out of
-the glass. The driver keeps the latest reading (`panel_gravity.nim`) and makes
-the four gestures from the same stream (`panel_motion.nim`, `fos_motion.c`'s
-rules and the contract's numbers). Positions are the picture's own: while the
+would hide a shake) and sends `a x y z` over the same socket it sends touches
+on, at `SENSOR_DELAY_GAME` (about 50 a second, while the app resumes): the
+reading as the sensor takes it, a force on the panel's axes (the display in
+its natural orientation, x right, y down, z out of the glass) in thousandths
+of g, which is what an ESP32's chip hands `fos_motion.c` once its axes are
+mapped. The app turns nothing: Android's y points up, so it is the one axis
+whose sign it changes. The driver hands each reading to `fos_motion.c`
+(`frameos/src/frameos/motion/`, compiled in through `panel_motion.nim`) with
+the rotation its last picture was drawn at, which makes the four gestures and
+the picture's gravity, the latest of which `panel_gravity.nim` keeps for
+`frameos.accelerometer()`. Positions are the picture's own: while the
 app's auto-rotate keeps the picture upright, a quarter turn of the frame is no
 `orientation` change (faceUp and faceDown still are); with a fixed rotation it
 names the physical turn. `auto_rotate` is the app's turn, not the frame's
@@ -160,11 +164,11 @@ off.
 | part | file |
 |---|---|
 | the chips, the axis map, the task | `embedded/esp32/main/fos_imu.c` |
-| readings to gestures and positions (pure, host-tested) | `fos_motion.c`, `tests/test_fos_motion.c` |
+| readings to gestures and positions (pure, host-tested), every host | `frameos/src/frameos/motion/fos_motion.c` (numbers in `fos_motion_gen.h`), `embedded/esp32/main/tests/test_fos_motion.c` |
 | the live rotation | `fos_rotation.c`, `embedded_main.nim` `fos_nim_set_rotation_impl` |
 | `frameos.accelerometer()`, `app.frame.accelerometer` | `js_runtime/app_runtime.nim` (`accelerometerReader`) |
-| the latest reading a panel driver took | `panel_gravity.nim`; the Android app's `g` line, `drivers/androidFrame/androidFrame.nim` |
-| the gestures from that reading | `panel_motion.nim` (the Android driver); `fos_motion.c` on an ESP32 |
+| the latest gravity a panel driver made | `panel_gravity.nim`; the Android app's `a` line, `drivers/androidFrame/androidFrame.nim` |
+| `fos_motion.c` in the Linux runtime | `panel_motion.nim` (`{.compile.}`), its bridge test `tests/test_panel_motion.nim` |
 | the events and the numbers | `docs/events-contract.json` (`motion`) |
 | the store tag | `frontend/src/utils/sceneNeeds.ts` (`accelerometer`) |
 | binding gestures | `frontend/src/utils/frameEventMap.ts`, `utils/accelerometer.ts` |

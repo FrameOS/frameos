@@ -1509,6 +1509,12 @@ proc handleCloudVerb*(ctx: CloudVerbContext, msg: JsonNode): CloudVerbReply {.gc
       result = CloudVerbReply(ack: ackOk(id))
       discard ctx.sendEventFn(if turnOn: "turnOn" else: "turnOff", %*{}, eoCloud)
   of "notify_update_available":
+    when defined(android):
+      # The runtime travels inside the app: a new FrameOS is a new APK
+      # (docs/android-frame.md), and `frameos upgrade` refuses here. Say so
+      # rather than ack a nudge nothing will act on.
+      ctx.audit("notify_update_available", false, "unsupported_verb")
+      return CloudVerbReply(ack: ackError(id, "unsupported_verb"))
     # The provider supplies no URLs and no binaries — this nudges the device
     # to run its own signed upgrade flow (frameos/upgrade.nim), which fetches
     # release metadata from its configured archive and verifies signatures

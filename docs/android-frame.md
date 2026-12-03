@@ -147,17 +147,19 @@ already a panel pixel. The app sends it as is, and the runtime's
 
 The app is also the frame's accelerometer (docs/accelerometer.md): a
 `SensorEventListener` on `TYPE_ACCELEROMETER` (the raw reading, not the
-system's filtered gravity, because a shake is its jolt) sends `g x y z` in
+system's filtered gravity, because a shake is its jolt) sends `a x y z` in
 thousandths of g over the touch socket, about fifty a second while the app
-resumes. It sends gravity along the picture's axes as the picture is shown:
-Android's force reading is turned around and its y flipped (the screen's y
-goes up, the scene's down), and x and y are turned by the picture's `rotate`,
-the same turn `Canvas.rotate` makes. z is out of the glass.
+resumes: the reading as the sensor takes it, the force on the panel's axes in
+its natural orientation (x right, y down, z out of the glass; Android's y
+points up, so it is the one axis the app turns). The app does no other
+arithmetic.
 
-The driver keeps the latest reading (`panel_gravity.nim`) for
-`frameos.accelerometer()`, and makes the four gestures out of the same stream
-(`panel_motion.nim`, a port of the ESP32's `fos_motion.c` with the contract's
-numbers): `tilt`, `flick`, `shake` and `orientation`, named along the picture
+The driver hands each reading to the ESP32's own `fos_motion.c`
+(`frameos/src/frameos/motion/`, compiled into the runtime through
+`panel_motion.nim`: one implementation, never a port) with the rotation its
+last picture was drawn at. That makes the picture's gravity, which
+`panel_gravity.nim` keeps for `frameos.accelerometer()`, and the four
+gestures, `tilt`, `flick`, `shake` and `orientation`, named along the picture
 as it is shown. Positions are the picture's own, so while auto-rotate keeps
 the picture upright a quarter turn is no `orientation` change; with a fixed
 rotation it names the physical turn. Auto-rotation stays the panel's own
@@ -231,7 +233,7 @@ two OpenSSL libraries, into its own storage and runs it as a child — no
 
 ### A new frame, from an APK alone
 
-Provisioning is the app's, in `android-frame/src/net/frameos/frameview/Provision.java`:
+Provisioning is the app's, in `android-frame/src/net/frameos/frame/Provision.java`:
 on first start, when `boot/frame.json` is missing, it writes
 
 ```json
@@ -310,10 +312,37 @@ settings, the runtime draws them on the device. Do **not** turn "Render scenes"
 on for it (`render_mode: remote`), or the plane renders and the device only
 shows pictures — the opposite of what this is for.
 
+## Releases, versions and updates
+
+The app is `net.frameos.frame`, named "FrameOS Frame" ("FrameOS" alone is the
+control panel app's name). Every FrameOS release carries one APK per ABI,
+`frameos-<version>-android-armeabi-v7a.apk` and `…-arm64-v8a.apk`, built by
+the release's `build-android-frame` job (`android-frame/ci-build.sh`) and
+signed in `github-release` with the project's key (`ANDROID_KEYSTORE_BASE64`,
+`ANDROID_KEYSTORE_PASS`, `ANDROID_KEY_ALIAS`; its certificate pinned in
+`android-frame/release-cert.sha256`) and, like every asset, with minisign. A
+release made without the key ships no APK. Pull requests that touch the app
+or the runtime build the armeabi-v7a APK too (`android-frame` in
+`pull-request-tests.yml`), signed with a throwaway key.
+
+The APK's `versionName` is FrameOS's (`2026.12.1`) and its `versionCode`
+`yyyy·100000 + mm·1000 + n` (`202612001`), so every release installs over the
+one before; the app unpacks the runtime it carries again whenever the APK
+changes. An update is a new APK installed on the device (`adb install -r`, or
+a file manager), and an APK signed with another key installs only after an
+uninstall, which takes the frame's settings, scenes and plane link with it.
+Neither plane can update an Android frame: the runtime answers the cloud's
+`notify_update_available` with `unsupported_verb`, and both planes hide the
+update action for a frame whose display is `android.frame`
+(`isAndroidFrame` in `workspaceSurfaces.ts`).
+
 ## Building it
 
-The runtime build runs in a Linux image that has Nim 2.2.4, python3, node/pnpm
-and the Android NDK (r26d):
+`android-frame/ci-build.sh armeabi-v7a|arm64-v8a` builds one ABI's runtime and
+APK on a Linux x86_64 host that has Nim 2.2.4, pnpm, a JDK, the NDK r26d
+(`ANDROID_NDK_ROOT`) and the SDK's build-tools and `platforms;android-24`
+(`ANDROID_HOME`): what CI runs. On another host the runtime builds in an image
+that has the same:
 
 ```sh
 cd android-frame
@@ -323,11 +352,12 @@ docker build --platform linux/amd64 -t frameos-android-build \
 ./build-runtime-android.sh armv7   # → out/frameos-android-armv7 (+ .libssl.so, .libcrypto.so)
 ./build-runtime-android.sh arm64   # → out/frameos-android-arm64
 
-./build.sh armeabi-v7a             # → out/app.apk (runtime + OpenSSL + the JNI lib)
+./build.sh armeabi-v7a             # → out/frameos-frame-armeabi-v7a.apk (runtime + OpenSSL + the JNI lib)
 ```
 
 `build-runtime-android.sh` rsyncs the tree to `../../.build` (outside the
-repo), builds QuickJS and OpenSSL for the ABI there, and then runs
+repo, or `ANDROID_BUILD_DIR`) and runs `build-runtime-inner.sh` there, in the
+image or, with `ANDROID_RUNTIME_NATIVE=1`, on the host. It builds QuickJS and OpenSSL for the ABI there, and then runs
 `nim c --os:android --cpu:<arm|arm64> --cc:clang` with
 `-d:useMalloc -d:ssl -d:nimNoGetRandom`. For armv7 it passes
 `-march=armv7-a -mfpu=vfpv3-d16 -mfloat-abi=softfp`: the armeabi-v7a ABI is
@@ -337,7 +367,9 @@ The result is a stripped PIE ELF (32-bit ARM, interpreter
 
 `build.sh` needs those files in `out/` (or `FRAMEOS_RUNTIME` /
 `FRAMEOS_LIBCRYPTO` naming another build), signs with
-`ANDROID_KEYSTORE` or a throwaway key, and leaves only the APK.
+`ANDROID_KEYSTORE` or a throwaway key kept beside the sources
+(`.debug.keystore`, so a rebuild installs over the last one), and leaves only
+the APK.
 
 ## Running it on an emulator
 
@@ -414,8 +446,10 @@ there is no init, no root and no Wi-Fi daemon:
   `startLinkWatchdog`, `connectToWifi`): the app owns the radio. The portal's
   Wi-Fi page refuses, and the panel's Network button opens Android settings.
 - **Self-upgrade**: `frameos upgrade` and `POST /api/upgrade` answer "this
-  frame updates with its app" (HTTP 409); `/api/upgrade/status` never checks
-  GitHub. The APK carries the runtime.
+  frame updates with its app" (HTTP 409), the cloud's
+  `notify_update_available` `unsupported_verb`; `/api/upgrade/status` never
+  checks GitHub. The APK carries the runtime (the section "Releases, versions
+  and updates").
 - **`setup`, `driver-setup`, `privileged-worker`**: not available; the app
   configures the frame and writes `frame.json`.
 - **Writers of `/dev/fb0`** (`loading_mark_panel.nim`, `cursor_panel.nim`) and
@@ -431,5 +465,8 @@ there is no init, no root and no Wi-Fi daemon:
 ## Tests
 
 `backend/app/drivers/tests/test_devices.py` pins the device → driver mapping
-(the driver alone, no evdev). The module compiles as a library on every commit
-that touches it; there is no Android CI job yet.
+(the driver alone, no evdev). `frameos/src/frameos/tests/test_panel_motion.nim`
+is the accelerometer bridge (the rules' own tests are `fos_motion.c`'s, in
+`embedded/esp32/main/tests`). The `android-frame` job of
+`pull-request-tests.yml` builds the APK on every pull request that touches the
+app or the runtime.

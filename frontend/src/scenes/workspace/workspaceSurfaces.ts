@@ -609,6 +609,20 @@ const virtualCloudFrameHiddenPanels: readonly WorkspaceUtilityPanel[] = ['assets
 const virtualCloudFrameHiddenMenuActions: readonly FrameMenuAction[] = ['updateFirmware']
 
 /**
+ * The Android frame (docs/android-frame.md): its runtime travels inside the
+ * app, so a new FrameOS is a new APK, installed on the device. It answers
+ * `notify_update_available` with `unsupported_verb` and its own upgrade route
+ * with 409, so neither plane offers an update it cannot do. Read by its
+ * display device, which both planes carry (`device`, or the hello's
+ * `hardware.device`): its platform is the frame.json mode, `rpios`.
+ */
+export function isAndroidFrame(frame?: FrameCapabilityInput | null): boolean {
+  return frameDisplayDevice(frame) === 'android.frame'
+}
+
+const androidFrameHiddenMenuActions: readonly FrameMenuAction[] = ['updateFirmware']
+
+/**
  * The settings a cloud virtual frame has headings for: its own section (size
  * and view link) and the log switch. The rest of the cloud's list is a
  * panel's or a board's (flip, palette, buttons, power, SSH keys, local
@@ -907,6 +921,9 @@ export function frameMenuActionIsAllowed(
     return false
   }
   if (isEmbeddedHardwareFrame(frame) && embeddedHardwareHiddenMenuActions.includes(action)) {
+    return false
+  }
+  if (isAndroidFrame(frame) && androidFrameHiddenMenuActions.includes(action)) {
     return false
   }
   if (hidesForAdminApiOnly(mode, frame) && adminApiOnlyHiddenMenuActions.includes(action)) {

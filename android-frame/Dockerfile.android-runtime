@@ -1,11 +1,25 @@
-# The runtime-build image plus the Android NDK (Linux x86_64), so a native
-# bionic runtime is built in here rather than in the host's NDK cache.
-FROM frameos-runtime-build
-RUN apt-get update -qq && apt-get install -y -qq unzip file >/dev/null \
- && curl -sSL -o /tmp/ndk.zip \
+# What build-runtime-inner.sh needs, for a host that is not Linux x86_64 (a
+# Mac): Nim 2.2.4, Node with pnpm (the web assets), the Android NDK r26d and
+# OpenSSL's build tools. CI does not use it: the release and pull-request jobs
+# run the same script on the runner (ci-build.sh).
+#
+#   docker build --platform linux/amd64 -t frameos-android-build \
+#     -f Dockerfile.android-runtime .
+FROM debian:bookworm-slim
+RUN apt-get update -qq \
+ && apt-get install -y -qq --no-install-recommends \
+      build-essential ca-certificates curl file git perl python3 unzip xz-utils >/dev/null \
+ && rm -rf /var/lib/apt/lists/*
+RUN curl -sSL -o /tmp/nim.tar.xz https://nim-lang.org/download/nim-2.2.4-linux_x64.tar.xz \
+ && tar xf /tmp/nim.tar.xz -C /opt && rm /tmp/nim.tar.xz
+RUN curl -sSL -o /tmp/node.tar.xz https://nodejs.org/dist/v22.12.0/node-v22.12.0-linux-x64.tar.xz \
+ && tar xf /tmp/node.tar.xz -C /opt && rm /tmp/node.tar.xz \
+ && /opt/node-v22.12.0-linux-x64/bin/corepack enable
+RUN curl -sSL -o /tmp/ndk.zip \
       https://dl.google.com/android/repository/android-ndk-r26d-linux.zip \
  && unzip -q /tmp/ndk.zip -d /opt \
  && rm /tmp/ndk.zip
+ENV PATH=/opt/nim-2.2.4/bin:/opt/node-v22.12.0-linux-x64/bin:$PATH
 ENV ANDROID_NDK_ROOT=/opt/android-ndk-r26d
 ENV ANDROID_NDK_HOME=/opt/android-ndk-r26d
 ENV ANDROID_API=21

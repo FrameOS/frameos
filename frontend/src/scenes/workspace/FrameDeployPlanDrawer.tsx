@@ -123,6 +123,7 @@ import { workspaceLogic } from './workspaceLogic'
 import {
   frameMenuActionDisabledReason,
   frameMenuActionIsAllowed,
+  isAndroidFrame,
   isEsp32CloudFrame,
   isPicoPlatform,
   workspaceMode,
@@ -1182,13 +1183,15 @@ function ShellLessDeploySection({
             <button
               type="button"
               onClick={() => startDeviceUpgrade()}
-              disabled={deviceUpgradeLoading || inFlight || !updateAvailable}
+              disabled={deviceUpgradeLoading || inFlight || !updateAvailable || isAndroidFrame(frame)}
               title={
-                inFlight
-                  ? 'The frame is installing the update'
-                  : updateAvailable
-                    ? 'The frame downloads the latest release, verifies its signature and installs it'
-                    : 'The frame already runs the latest release'
+                isAndroidFrame(frame)
+                  ? "An Android frame's FrameOS comes with its app: install the new release's APK on the device"
+                  : inFlight
+                    ? 'The frame is installing the update'
+                    : updateAvailable
+                      ? 'The frame downloads the latest release, verifies its signature and installs it'
+                      : 'The frame already runs the latest release'
               }
               className={clsx(
                 updateAvailable && !inFlight ? 'frameos-primary-action' : 'frameos-secondary-button',

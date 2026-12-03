@@ -32,11 +32,13 @@
 ## file label to allow): this driver dials it and reconnects when the app
 ## restarts. Input is a line protocol, pixels in the panel's own coordinates:
 ## a finger is `d id x y` (down), `m id x y` (move) or `u id x y` (up) with the
-## id the app gave it (`touch.nim`), `c` lets every finger go, and `g x y z`
-## (gravity in thousandths of g along the picture's axes, the app's
-## accelerometer, setPanelGravity; panel_motion.nim makes the tilt, flick,
-## shake and orientation gestures from it). The app's window is the panel (it
-## never resizes), so a finger is already a panel pixel.
+## id the app gave it (`touch.nim`), `c` lets every finger go, and `a x y z`
+## is the app's accelerometer as the sensor reads it: the force on the
+## unrotated panel's axes (x right, y down, z out of the glass) in thousandths
+## of g. panel_motion.nim (the ESP32's fos_motion.c) turns it into gravity
+## along the picture, for setPanelGravity, and the tilt, flick, shake and
+## orientation gestures. The app's window is the panel (it never resizes), so
+## a finger is already a panel pixel.
 ##
 ## Why a swapped driver (docs/android-frame.md): the release binary loads
 ## `drivers/frameBuffer.so` and looks up generic symbols (`frameos_driver_*`),
@@ -124,6 +126,10 @@ proc cRecvMsg(fd: cint, msg: ptr MsgHdr, flags: cint): int {.
 var
   inputThread: Thread[InputArgs]
   motionDetector: MotionDetector
+    ## The input thread's alone: it is made before that thread starts.
+  pictureRotate: Atomic[int]
+    ## The rotation the last picture was drawn at (the render thread's
+    ## renderRotation), for the input thread's accelerometer.
 
 proc frameFile(d: Driver): string = d.dir / "frame.bin"
 
@@ -233,6 +239,7 @@ proc copyFrame(d: Driver, image: Image) =
   d.hdr[2] = height.uint32
   d.hdr[3] = width.uint32
   d.hdr[6] = renderRotation().uint32
+  pictureRotate.store(renderRotation(), moRelaxed)
 
 proc publish(d: Driver) =
   ## The release store: every pixel byte and the geometry that describes them
@@ -265,22 +272,22 @@ proc handleLine(line: string, width, height: int) =
   let parts = line.strip().splitWhitespace()
   if parts.len == 0:
     return
-  if parts[0] == "g" and parts.len >= 4:
-    # Gravity in thousandths of g along the picture's axes (docs/accelerometer.md):
-    # the app has the accelerometer, the runtime reads it through panel_gravity.
-    let gx = try: parseInt(parts[1]) except CatchableError: 0
-    let gy = try: parseInt(parts[2]) except CatchableError: 0
-    let gz = try: parseInt(parts[3]) except CatchableError: 0
-    # The gestures, from the same reading (docs/accelerometer.md): the app sends
-    # gravity already along the picture's axes, so a tilt, flick, shake and
-    # orientation are made here as fos_motion.c makes them on an ESP32.
+  if parts[0] == "a" and parts.len >= 4:
+    # The accelerometer's reading, the force on the panel's axes in thousandths
+    # of g (docs/accelerometer.md): the same numbers an ESP32's chip gives
+    # fos_motion.c, which makes the gestures here as it does there.
+    var force: array[3, int]
+    for i in 0 .. 2:
+      force[i] = try: parseInt(parts[i + 1]) except CatchableError: 0
+    let rotate = pictureRotate.load(moRelaxed)
     let nowMs = getMonoTime().ticks div 1_000_000
-    for event in motionDetector.step(gx, gy, gz, nowMs):
-      hostChannels.sendEvent(event.eventName(), event.payload(), eoDriver)
-    # frameos.accelerometer() reads the smoothed gravity, as on an ESP32 (about
-    # 60 ms): the driver's own reading, taken every 20 ms.
-    setPanelGravity(motionDetector.g[0].float / 1000.0,
-      motionDetector.g[1].float / 1000.0, motionDetector.g[2].float / 1000.0)
+    for event in motionDetector.step(force, nowMs, rotate):
+      hostChannels.sendEvent(event.name, event.payload, eoDriver)
+    # frameos.accelerometer() reads the smoothed gravity along the picture, as
+    # on an ESP32 (about 60 ms).
+    var gravity: array[3, int]
+    if motionDetector.gravityMg(rotate, gravity):
+      setPanelGravity(gravity[0].float / 1000.0, gravity[1].float / 1000.0, gravity[2].float / 1000.0)
     return
   let touch = parseTouch(line)
   if touch.isNone:

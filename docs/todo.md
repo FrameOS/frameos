@@ -195,9 +195,24 @@ Android 7, armeabi-v7a) running the app as its home screen. Left:
   while an animated scene runs leaves the runtime silent until the app's
   watchdog restarts it (2026-11-28, twice at night). The last line before the
   silence is the new scene's `event:open`.
-- **No CI job**: the driver compiles as a library with every change and
-  `test_devices.py` pins the mapping, but the app and the JNI shim have no
-  automated test, and no workflow builds the bionic runtime.
+- **The release key**: the release job signs the APKs with
+  `ANDROID_KEYSTORE_BASE64` / `ANDROID_KEYSTORE_PASS` / `ANDROID_KEY_ALIAS`
+  and ships none while they are unset. Once the key exists, commit its
+  certificate's SHA-256 as `android-frame/release-cert.sha256`. Frames
+  installed from a build with another key take one uninstall.
+- **Updates are by hand**: a new APK installed on the device. A self-update
+  (the app reading the latest release, checking its minisign signature, and
+  installing it: `su pm install` where there is root, `PackageInstaller` as a
+  device owner, else a prompt) is not built, and so neither plane offers an
+  update for an Android frame.
+- **No plane knows it has an accelerometer**: the gestures reach scenes, but
+  the event maps offer them only to a frame that reports `hardware.imu`
+  (`frameHasAccelerometer`), and the Linux runtime reports none. The driver
+  knows once the app's first `a` line arrives; a photo frame often has no
+  sensor, so it is the device's word, not the `android.frame` device name.
+- **No test runs the app**: CI builds the APK (the `android-frame` job), and
+  `test_devices.py` and `test_panel_motion.nim` cover the driver's side; the
+  app and the JNI shim are tested on the bench frame alone.
 - **A store release is a stage of its own**: the runtime has to move from the
   app's storage to `lib/<abi>/` with `targetSdk` 35 and an AAB, because
   executing it from `files/` stops working at Android 10 (the doc's "Known
