@@ -2,6 +2,7 @@
   "_doc": "What a board's console does not say. `key` is the board's short name, what a booking names (framebench/bookings.py). Optional: an unknown board is benched and recorded from `usb_api status` alone (records.board_identity); an entry adds its name, panel size and chip features. Keys: `boards` by module id (fos_board.c), `panels` by display id, `chips` by target. See tools/frame-bench/SCORES.md. A Linux frame (a Raspberry Pi, benched over SSH: framebench/linux.py) is keyed by its model as /proc/device-tree/model names it (`raspberry_pi_zero_w`), its display by the frame's `device` driver, its chip by the SoC; `ram_bytes` stands where an ESP32 has PSRAM.",
   "boards": {
     "seeed_sensecap_indicator_d1": {"key": "sensecap", "name": "SenseCAP Indicator D1", "target": "esp32-s3", "display": "LCD_ST7701S_480x480", "psram_bytes": 8388608, "flash_bytes": 8388608},
+    "espressif_esp_mosaico": {"key": "mosaico", "name": "Espressif ESP-Mosaico", "target": "esp32-s31", "display": "AMOLED_CO5300_480x480", "psram_bytes": 16777216, "flash_bytes": 16777216},
     "waveshare_esp32_s3_touch_amoled_1_75": {"key": "amoled175", "name": "Waveshare ESP32-S3-Touch-AMOLED-1.75", "target": "esp32-s3", "display": "AMOLED_CO5300_466x466", "psram_bytes": 8388608, "flash_bytes": 16777216},
     "guition_esp32_4848s040": {"key": "guition4848", "name": "Guition ESP32-4848S040", "target": "esp32-s3", "display": "LCD_ST7701S_480x480", "psram_bytes": 8388608, "flash_bytes": 16777216},
     "elecrow_crowpanel_watch_2in01": {"key": "crowwatch", "name": "Elecrow CrowPanel 2.01\" watch", "target": "esp32-s3", "display": "LCD_GC9309_240x296", "psram_bytes": 8388608, "flash_bytes": 16777216},
@@ -25,6 +26,7 @@
     "LCD_SC7277_800x480": {"width": 800, "height": 480, "kind": "lcd", "colors": "rgb565"},
     "LCD_ST7789_320x240": {"width": 320, "height": 240, "kind": "lcd", "colors": "rgb565"},
     "AMOLED_CO5300_466x466": {"width": 466, "height": 466, "kind": "lcd", "colors": "rgb565"},
+    "AMOLED_CO5300_480x480": {"width": 480, "height": 480, "kind": "lcd", "colors": "rgb565"},
     "LCD_GC9309_240x296": {"width": 240, "height": 296, "kind": "lcd", "colors": "rgb565"},
     "LCD_ST77961_360x360": {"width": 360, "height": 360, "kind": "lcd", "colors": "rgb565"},
     "EPD_3in97": {"width": 800, "height": 480, "kind": "epaper", "colors": "bw"},
@@ -41,6 +43,7 @@
     "esp32-s3": {"cores": 2, "max_mhz": 240, "jpeg_hw": false, "ppa": false},
     "esp32-c3": {"cores": 1, "max_mhz": 160, "jpeg_hw": false, "ppa": false},
     "esp32": {"cores": 2, "max_mhz": 240, "jpeg_hw": false, "ppa": false, "_note": "The classic ESP32 (WROOM-32): a thin client, no PSRAM."},
+    "esp32-s31": {"cores": 2, "max_mhz": 320, "jpeg_hw": false, "ppa": false, "_note": "Two RISC-V cores (the ESP-Mosaico); built on ESP-IDF 6.1 as a preview target, its own image (esp32-s31-generic)."},
     "esp32-p4": {"cores": 2, "max_mhz": 400, "jpeg_hw": true, "ppa": true, "_note": "FrameOS has no P4 build yet (fos_board.c only names the chip); when one uses the JPEG decoder and the PPA, the image score is where it shows."},
     "rp2350": {"cores": 2, "max_mhz": 150, "jpeg_hw": false, "ppa": false, "_note": "A thin client: its plane renders for it."},
     "bcm2835": {"cores": 1, "max_mhz": 1000, "jpeg_hw": false, "ppa": false, "_note": "ARM1176JZF-S (ARMv6) on the Pi Zero W: 1 GHz at most, 700 MHz under the powersave governor the Buildroot image runs it at."},

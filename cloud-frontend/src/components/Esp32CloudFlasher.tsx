@@ -9,6 +9,13 @@ import {
   releaseChipMismatch,
 } from '../../../frontend/src/scenes/workspace/embeddedFlashImage'
 import { watchdogResetAfterFlash } from '../../../frontend/src/scenes/workspace/esp32WatchdogReset'
+import {
+  askForPortAgain,
+  grantedS31ConsolePort,
+  isRomUsbOtgPort,
+} from '../../../frontend/src/models/embeddedUsbLogsModel'
+import { s31DownloadPort } from '../../../frontend/src/scenes/workspace/s31DownloadPort'
+import { PortAgainPrompt } from '../../../frontend/src/scenes/workspace/PortAgainPrompt'
 import { verifyReleaseImage } from '../../../frontend/src/scenes/workspace/releaseFirmware'
 import { countFlashRun, type FlashOutcome } from '../../../frontend/src/utils/flasherEvents'
 import { NOT_A_LOGIN } from '../../../frontend/src/utils/notALogin'
@@ -58,6 +65,11 @@ const cloudDrawnPlatforms: ReadonlySet<string> = new Set([genericC3Platform, gen
 // Wi-Fi: the 7.5" B's 96,000 bytes at most, never a 4-bit color one
 // (EMBEDDED_CLASSIC_ESP32_MAX_PICTURE_BYTES in embedded_firmware.py).
 const classicPanels = esp32Panels.filter((panel) => panel.pictureBytes <= classicEsp32MaxPictureBytes)
+// The ESP32-S31's own image (the Espressif ESP-Mosaico): its 16 MB layout.
+const genericS31Platform = 'esp32-s31-generic'
+// The port question this flasher puts when an ESP32-S31 comes back as
+// another USB device (askForPortAgain, PortAgainPrompt).
+const cloudFlasherPortId = 'cloud-esp32-flasher'
 
 // Hardware picker. Integrated boards are BUNDLES: `set hardware <preset>`
 // makes the firmware apply the panel, EPD wiring, GPIO buttons and TF-card
@@ -187,6 +199,11 @@ const boardChoices = [
     label: 'XTEINK X4 Pro (4.26" ESP32-S3)',
     value: 'hw:xteink_x4_pro',
     platform: genericPlatform,
+  },
+  {
+    label: 'Espressif ESP-Mosaico (2.16" AMOLED ESP32-S31)',
+    value: 'hw:espressif_esp_mosaico',
+    platform: genericS31Platform,
   },
   // The C3 presets of EMBEDDED_HARDWARE_PRESETS (esp32Hardware.ts, fos_console.c).
   { label: 'TRMNL OG (7.5" ESP32-C3)', value: 'hw:trmnl_og', platform: genericC3Platform },
@@ -441,6 +458,30 @@ async function findReplacementPort(
     return candidateInfo.usbVendorId === info.usbVendorId && candidateInfo.usbProductId === info.usbProductId
   })
   return candidates.length === 1 ? candidates[0] : undefined
+}
+
+// An ESP32-S31 restarts into FrameOS as another USB device than the ROM it
+// was flashed through: the console this page was already given, else the one
+// the person chooses (the PortAgainPrompt the flasher shows).
+async function s31ConsolePort(log: (line: string) => void): Promise<SerialPortLike> {
+  const deadline = Date.now() + 12000
+  while (Date.now() < deadline) {
+    const known = await grantedS31ConsolePort()
+    if (known) {
+      return known as unknown as SerialPortLike
+    }
+    await sleep(500)
+  }
+  log('The board restarted into FrameOS as another USB device: choose its port to finish.')
+  const chosen = await askForPortAgain(
+    cloudFlasherPortId,
+    'The board restarted into FrameOS, which shows up as another USB device than its download mode. ' +
+      'Choose that port once it appears (it is named FrameOS) to finish.',
+  )
+  if (!chosen) {
+    throw new Error('The board runs FrameOS now, as another USB device. Flash again to finish setting it up.')
+  }
+  return chosen as unknown as SerialPortLike
 }
 
 // Re-enumeration takes a couple of seconds; keep retrying the open until the
@@ -1055,6 +1096,12 @@ export function Esp32CloudFlasher({
         port = await serial.requestPort()
         log(`Selected ${describeSerialPort(port.getInfo?.())}.`)
       }
+      // FrameOS's console on an ESP32-S31: restarted into the ROM's download
+      // mode, another USB device the person chooses (any other port as it is).
+      port = (await s31DownloadPort(port as SerialPort, log, (message) =>
+        askForPortAgain(cloudFlasherPortId, message),
+      )) as unknown as SerialPortLike
+      let chipName: string | undefined
 
       setPhase('flashing')
       const { ESPLoader, Transport } = await loadEsptool()
@@ -1090,7 +1137,9 @@ export function Esp32CloudFlasher({
           transport,
         } as never)
         try {
-          await loader.main()
+          // A ROM's USB OTG download device is in download mode already: no reset.
+          await loader.main(isRomUsbOtgPort(port as SerialPort) ? 'no_reset' : 'default_reset')
+          chipName = loader.chip?.CHIP_NAME
           log(`Connected: ${loader.chip?.CHIP_NAME ?? 'ESP32'}`)
           // Before anything is downloaded or written: the wrong chip's image
           // flashes "fine" and then boot-loops in the ROM for good. Not a
@@ -1276,6 +1325,10 @@ export function Esp32CloudFlasher({
         })
       }
       log('Waiting for the board to come back after reset…')
+      if (chipName === 'ESP32-S31') {
+        // FrameOS's console is another USB device than the ROM's download.
+        port = await s31ConsolePort(log)
+      }
       const consolePort = await openConsolePort(serial, port)
       await provisionOverSerial(consolePort, commands, log, firmware ? firstBootConsoleWaitMs(firmware.bytes) : 90000)
 
@@ -1496,6 +1549,7 @@ export function Esp32CloudFlasher({
           </button>
         </div>
       </div>
+      <PortAgainPrompt frameId={cloudFlasherPortId} />
       {error ? (
         <p className="frameos-warning-button rounded-xl border px-3 py-2 text-xs" role="alert">
           {error}

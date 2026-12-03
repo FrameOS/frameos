@@ -6,6 +6,7 @@ import { CheckIcon, ChevronUpDownIcon } from '@heroicons/react/20/solid'
 
 import { Spinner } from '../../../frontend/src/components/Spinner'
 import { ESP32_HARDWARE_PRESET_CONFIGS } from '../../../frontend/src/scenes/frame/panels/FrameSettings/esp32Hardware'
+import { PortAgainPrompt } from '../../../frontend/src/scenes/workspace/PortAgainPrompt'
 import { NOT_A_LOGIN } from '../../../frontend/src/utils/notALogin'
 import { sceneNeedLabel } from '../../../frontend/src/utils/sceneNeeds'
 import { esp32Panels } from '../lib/generated-devices'
@@ -62,6 +63,11 @@ function RunStatus(): JSX.Element | null {
   }
   return (
     <div className="space-y-2">
+      <PortAgainPrompt
+        frameId={FLASHER_FRAME_ID}
+        buttonClassName={primaryButtonClass}
+        secondaryButtonClassName={secondaryButtonClass}
+      />
       {phase === 'flashing' && progress !== null ? (
         <div className="frameos-inset h-2 w-full overflow-hidden rounded-full border">
           <div className="h-full rounded-full bg-blue-500 transition-all" style={{ width: `${progress}%` }} />
@@ -475,7 +481,7 @@ function StandaloneCard(): JSX.Element {
   return (
     <Card title="Set up a standalone frame">
       <div className={mutedClass}>
-        For an ESP32-S3 frame that runs by itself, with no backend or account. It shows the scenes you pick below and
+        For an ESP32-S3 or ESP32-S31 frame that runs by itself, with no backend or account. It shows the scenes you pick below and
         works offline. Add more scenes later from the Scene store on the frame. To change its settings, plug it in and
         come back to this page.
       </div>

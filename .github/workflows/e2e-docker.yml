@@ -252,6 +252,14 @@ jobs:
             build_dir: build-ci-esp32
             qemu: '0'
             size: ''
+          # The ESP32-S31 (the ESP-Mosaico), on ESP-IDF 6.1: Espressif's image,
+          # pulled (ci_toolchain_image.sh esp32-s31 reads the pin).
+          - leg: esp32-s31
+            platform: esp32-s31
+            build_dir: build-ci-s31
+            qemu: '0'
+            size: esp32-s31
+            toolchain: esp32-s31
     steps:
       - name: Use HTTP/1.1 toward github.com
         run: git config --global http.https://github.com/.version HTTP/1.1
@@ -311,8 +319,10 @@ jobs:
       # cache seed_esp32_cache keeps (mode=max, so every stage's layers).
       - name: Look for the toolchain image
         id: toolchain
+        env:
+          TOOLCHAIN: ${{ matrix.toolchain }}
         run: |
-          tag="$(bash embedded/esp32/ci_toolchain_image.sh)"
+          tag="$(bash embedded/esp32/ci_toolchain_image.sh "$TOOLCHAIN")"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           if docker image inspect "$tag" > /dev/null 2>&1; then
             echo "present=true" >> "$GITHUB_OUTPUT"
@@ -337,9 +347,14 @@ jobs:
         if: steps.toolchain.outputs.present != 'true'
         env:
           TAG: ${{ steps.toolchain.outputs.tag }}
+          TOOLCHAIN: ${{ matrix.toolchain }}
         run: |
-          docker build --target esp-idf-toolchain -t "$TAG" \
-            --cache-from type=registry,ref=ghcr.io/frameos/frameos-build-cache:esp32-ci .
+          if [ "$TOOLCHAIN" = "esp32-s31" ]; then
+            docker pull "$TAG"
+          else
+            docker build --target esp-idf-toolchain -t "$TAG" \
+              --cache-from type=registry,ref=ghcr.io/frameos/frameos-build-cache:esp32-ci .
+          fi
 
       # ESP-IDF's ccache, one archive per leg in the pool's shared cache
       # (frameos/tools/ci_nimcache.sh, which keeps any directory as one
@@ -680,7 +695,7 @@ jobs:
             STACKED_NOTE=" This PR targets \`$BASE_REF\`, so the difference also counts the PRs it is stacked on."
           fi
           args=()
-          for f in .firmware-size/esp32-s3.json .firmware-size/esp32-s3-32mb.json; do
+          for f in .firmware-size/esp32-s3.json .firmware-size/esp32-s3-32mb.json .firmware-size/esp32-s31.json; do
             [ -f "$f" ] && args+=(--current "$f")
           done
           for f in .firmware-size/baseline/*.json; do

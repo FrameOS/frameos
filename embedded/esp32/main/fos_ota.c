@@ -87,12 +87,16 @@ static void note_install_failed(void);
  * The release publishes one signed app image per chip × flash layout
  * (ci_build_image.sh, .github/workflows/docker-publish-multi.yml). The
  * 8 MB S3 and the 4 MB C3 and classic ESP32 layouts ARE the "generic"
- * images; the others carry the layout in the name. Sized from what this
+ * images; the others carry the layout in the name. The S31's one image is
+ * its 16 MB layout (the ESP-Mosaico's flash), and it is that chip's
+ * "generic". Sized from what this
  * image was built with, which is also the partition table the merged image
  * put on the board. */
 const char *fos_ota_platform(void)
 {
-#if CONFIG_IDF_TARGET_ESP32S3
+#if CONFIG_IDF_TARGET_ESP32S31
+    return "esp32-s31-generic";
+#elif CONFIG_IDF_TARGET_ESP32S3
 #if CONFIG_ESPTOOLPY_FLASHSIZE_4MB
     return "esp32-s3-4mb";
 #elif CONFIG_ESPTOOLPY_FLASHSIZE_16MB

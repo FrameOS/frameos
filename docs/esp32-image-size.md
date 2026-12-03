@@ -38,9 +38,21 @@ move a subsystem between the two.
 The `esp32_firmware_size_report` job then posts ONE sticky
 "ESP32 firmware size" comment on the PR — edited in place on every push, never
 a commit — comparing the build with the latest GitHub release. Releases publish
-their own document as `frameos-<version>-esp32-{s3,c3}-generic-size.json`, so
+their own document as `frameos-<version>-esp32-{s3,c3,s31}-generic-size.json`, so
 the comparison is per subsystem and per object once the baseline release
 carries one, and totals-only (from the release asset byte counts) before that.
+
+The ESP32-S31's image (the ESP-Mosaico's, `esp32-s31-generic`) is built on
+ESP-IDF 6.1.1 in the 16 MB OTA layout, so its budget is a 4032 KB slot, not
+the S3's 3520 KB: the first build was 3,849,344 bytes, 93.2 % of it, 279,424
+free (2026-12-03). Its document has the totals and the slot headroom alone:
+IDF 6.1's `esp_idf_size` dropped `--format json` (only `json2` is left),
+which is what `firmware_size.py measure` reads for the per-archive table.
+Teaching it `json2` is the next step there; until then the S31's comment is
+totals-only and a change that grows it shows only as bytes. Every cut in
+this doc is the S3's: the S31 compiles RISC-V, where a call is 4 bytes (2
+compressed) and the `CALL8` reach, `link_order.txt` and
+`-mno-target-align` do not apply.
 
 ```bash
 # The same report locally, against the latest release:

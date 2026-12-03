@@ -26,6 +26,7 @@ void fos_charger_decode(uint8_t reg08, uint8_t reg0a, fos_charger_status_t *out)
 #ifdef ESP_PLATFORM
 
 #include "driver/gpio.h"
+#include "soc/soc_caps.h"
 #include "esp_rom_sys.h"
 
 #include "fos_board.h"
@@ -51,7 +52,10 @@ void fos_charger_enable(const char *hardware_preset)
     if (gpio_config(&cfg) != ESP_OK) return;
     gpio_set_level((gpio_num_t)pin, 0);
     gpio_hold_en((gpio_num_t)pin);
+#if !SOC_GPIO_SUPPORT_HOLD_SINGLE_IO_IN_DSLP
+    /* A chip that holds single pads (the S31) needs gpio_hold_en alone. */
     gpio_deep_sleep_hold_en();
+#endif
 }
 
 void fos_charger_latch_power(const char *hardware_preset)
@@ -59,8 +63,30 @@ void fos_charger_latch_power(const char *hardware_preset)
     /* The supplies of the board's peripherals (the CrowPanel watch's), on
      * before anything probes them. */
     for (const fos_board_rail_t *rail = fos_board_rails(hardware_preset); rail && rail->pin >= 0; rail++) {
-        gpio_set_direction((gpio_num_t)rail->pin, GPIO_MODE_OUTPUT);
-        gpio_set_level((gpio_num_t)rail->pin, rail->level);
+        gpio_num_t pin = (gpio_num_t)rail->pin;
+        /* A level a deep sleep held goes back to the pin's to set. */
+        gpio_hold_dis(pin);
+        /* The level first, so the pin never drives the other one: a ramped
+         * switch starts shut. */
+        gpio_set_level(pin, rail->ramp_ms > 0 ? !rail->level : rail->level);
+        gpio_set_direction(pin, rail->open_drain ? GPIO_MODE_OUTPUT_OD : GPIO_MODE_OUTPUT);
+        if (rail->ramp_ms > 0) {
+            /* Opened gradually, as the board's own firmware opens it: the
+             * duty toward `level` from none to all, 20 us a period (the
+             * switch's gate smooths it), before the pin settles there. */
+            const int period_us = 20;
+            const int periods = rail->ramp_ms * 1000 / period_us;
+            for (int i = 0; i < periods; i++) {
+                int on_us = i * period_us / periods;
+                if (on_us > 0) {
+                    gpio_set_level(pin, rail->level);
+                    esp_rom_delay_us((uint32_t)on_us);
+                }
+                gpio_set_level(pin, !rail->level);
+                esp_rom_delay_us((uint32_t)(period_us - on_us));
+            }
+        }
+        gpio_set_level(pin, rail->level);
     }
     int hold = -1, lock = -1;
     if (!fos_board_power_latch_pins(hardware_preset, &hold, &lock) || hold < 0 || lock < 0) return;

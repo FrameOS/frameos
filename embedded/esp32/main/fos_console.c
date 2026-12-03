@@ -104,11 +104,16 @@ static const char *TAG = "fos_console";
 #if !FOS_CONSOLE_HAS_USB_SERIAL_JTAG && !FOS_CONSOLE_HAS_UART
 #error "fos_console needs a UART or USB-Serial/JTAG console (CONFIG_ESP_CONSOLE_*)"
 #endif
+/* The ESP32-S31's USB OTG port as a CDC-ACM device (fos_usb_cdc.h): the
+ * ESP-Mosaico's USB-C. stdout is mirrored to it there. */
+#include "fos_usb_cdc.h"
+#define FOS_CONSOLE_HAS_USB_CDC FOS_USB_CDC
 
 typedef enum {
     FOS_CONSOLE_CHANNEL_NONE = 0,
     FOS_CONSOLE_CHANNEL_UART,
     FOS_CONSOLE_CHANNEL_USB_SERIAL_JTAG,
+    FOS_CONSOLE_CHANNEL_USB_CDC,
 } fos_console_channel_t;
 
 /* The channel whose command is executing right now (commands run on the
@@ -132,6 +137,10 @@ static int console_channel_read(fos_console_channel_t channel, uint8_t *buf, siz
 #if FOS_CONSOLE_HAS_USB_SERIAL_JTAG
     case FOS_CONSOLE_CHANNEL_USB_SERIAL_JTAG:
         return usb_serial_jtag_read_bytes(buf, (uint32_t)len, ticks);
+#endif
+#if FOS_CONSOLE_HAS_USB_CDC
+    case FOS_CONSOLE_CHANNEL_USB_CDC:
+        return fos_usb_cdc_read(buf, len, ticks);
 #endif
     default:
         return -1;
@@ -859,6 +868,17 @@ static int cmd_set(int argc, char **argv)
             { "waveshare_esp32_s3_touch_amoled_1_75", "AMOLED_CO5300_466x466",
               "rst=-1,dc=-1,cs=-1,cs2=-1,busy=-1,sck=-1,mosi=-1,pwr=-1",
               "0:BOOT",
+              -1, 2.0f, -1, 0, 0 },
+            /* Espressif ESP-Mosaico V1.2 (ESP32-S31, 16 MB flash, 16 MB
+             * PSRAM): the square 2.16" 480x480 CO5300 AMOLED on QSPI, its
+             * wiring the driver's own board table (lcd_qspi_amoled.c), so no
+             * EPD pins; the AI key on GPIO7 and BOOT on GPIO61 (its POWER
+             * key is its power chip's). The 3.3 V switch, the touch panel
+             * and the bus come from fos_board.c; the battery is the BQ27220
+             * gauge's. The S31 image starts as this board (fos_defaults.h). */
+            { "espressif_esp_mosaico", "AMOLED_CO5300_480x480",
+              "rst=-1,dc=-1,cs=-1,cs2=-1,busy=-1,sck=-1,mosi=-1,pwr=-1",
+              "7:AI\n61:BOOT",
               -1, 2.0f, -1, 0, 0 },
             /* Elecrow CrowPanel 2.01" watch (ESP32-S3R8, 16 MB flash): the
              * 240x296 GC9309 IPS on one SPI lane, its wiring the driver's
@@ -1723,6 +1743,12 @@ static uint32_t console_channel_bits_per_second(fos_console_channel_t channel)
 #endif
 #if FOS_CONSOLE_HAS_USB_SERIAL_JTAG
     case FOS_CONSOLE_CHANNEL_USB_SERIAL_JTAG:
+        return 921600;
+#endif
+#if FOS_CONSOLE_HAS_USB_CDC
+    /* USB high speed, but stdout is also the UART's: its 115200 baud paces
+     * every reply, as on the S3's USB-Serial/JTAG. */
+    case FOS_CONSOLE_CHANNEL_USB_CDC:
         return 921600;
 #endif
     default:
@@ -2775,6 +2801,9 @@ static void fos_console_task(void *arg)
 #if FOS_CONSOLE_HAS_USB_SERIAL_JTAG
         FOS_CONSOLE_CHANNEL_USB_SERIAL_JTAG,
 #endif
+#if FOS_CONSOLE_HAS_USB_CDC
+        FOS_CONSOLE_CHANNEL_USB_CDC,
+#endif
     };
     /* Zeroed (.bss), the channel set here: an initialised one is a kilobyte
      * of line buffers stored in the image. */
@@ -2897,12 +2926,21 @@ esp_err_t fos_console_start(void)
         return err;
     }
 #endif
+#if FOS_CONSOLE_HAS_USB_CDC
+    /* Before the task: its channel reads from the device. A failure leaves
+     * the UART (and USB-Serial/JTAG) console as it is. */
+    err = fos_usb_cdc_start();
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "usb cdc console init failed: %s", esp_err_to_name(err));
+        err = ESP_OK;
+    }
+#endif
 #if FOS_CONSOLE_HAS_USB_SERIAL_JTAG
     if (usb_pads_taken) {
         /* After the UART console is up: the notice is a whole line on the
          * wire. Printed before it, it raced the log ring's first flush and
          * came out cut short ("co" on the Sunton, 2026-11-22). */
-        printf("console: GPIO19/20 are spoken for here, no usb-serial-jtag channel\n");
+        printf("console: the USB pads are spoken for here, no usb-serial-jtag channel\n");
         fflush(stdout);
     }
 #endif

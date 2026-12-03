@@ -211,7 +211,7 @@ static void apply_hostname(esp_netif_t *netif)
  * (2026-10-22). Called between esp_wifi_set_config and esp_wifi_start. */
 static void apply_station_bandwidth(void)
 {
-    esp_err_t err = esp_wifi_set_bandwidth(WIFI_IF_STA, WIFI_BW_HT20);
+    esp_err_t err = esp_wifi_set_bandwidth(WIFI_IF_STA, WIFI_BW20);
     if (err != ESP_OK) {
         ESP_LOGW(TAG, "failed to set the station to 20 MHz: %s", esp_err_to_name(err));
     }

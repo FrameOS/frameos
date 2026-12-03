@@ -74,6 +74,7 @@ static void test_target_names(void)
     expect_target("esp32c61", "esp32-c61");
     expect_target("esp32h2", "esp32-h2");
     expect_target("esp32p4", "esp32-p4");
+    expect_target("esp32s31", "esp32-s31");
 
     /* An unmapped chip stays readable rather than becoming a wrong guess. */
     expect_target("esp32c99", "esp32c99");
@@ -642,11 +643,37 @@ static void test_default_maps(void)
     CHECK(!fos_board_event_map_is_default("elecrow_crowpanel_rotary_1in46", NULL), "no map at all is not");
 }
 
+/* The Espressif ESP-Mosaico (ESP32-S31): its 3.3 V switch opened over
+ * 50 ms and its power chip's line let go, its bus and glass, its two keys. */
+static void test_esp_mosaico(void)
+{
+    const char *preset = "espressif_esp_mosaico";
+    const fos_board_rail_t *rails = fos_board_rails(preset);
+    CHECK(rails && rails[0].pin == 60 && rails[0].level == 0 && rails[0].ramp_ms == 50 && !rails[0].open_drain,
+          "GPIO60 low opens the 3.3 V switch, over 50 ms");
+    CHECK(rails && rails[1].pin == 57 && rails[1].level == 1 && rails[1].ramp_ms == 0 && rails[1].open_drain,
+          "GPIO57 let go: the power chip stays on");
+    CHECK(rails && rails[2].pin == -1, "two rails");
+    CHECK(strcmp(fos_board_i2c_buses(preset), "sda=56,scl=3") == 0, "the mainboard bus");
+    CHECK(strcmp(fos_board_touch_pins(preset), "sda=56,scl=3,int=6,rst=-1,en=-1") == 0, "the CST9220");
+    CHECK(fos_board_touch_mirror(preset) == 0, "the glass as mounted");
+    int clk, data, pwr;
+    CHECK(!fos_board_mic_pins(preset, &clk, &data, &pwr), "no PDM microphone");
+    CHECK(strcmp(fos_board_sd_pins(preset), "") == 0, "no TF slot");
+    char map[1024];
+    fos_board_event_map(preset, map, sizeof(map));
+    CHECK(strstr(map, "\"label\":\"BOOT\",\"action\":\"press\"},\"emit\":\"toggleScreen\"") != NULL,
+          "BOOT pressed toggles the screen");
+    CHECK(strstr(map, "voiceChat") == NULL, "no voice yet");
+    CHECK(strstr(map, "\"edgeSwipe\"") != NULL, "the edges swipe");
+}
+
 int main(void)
 {
     test_crowpanel_advance_2in8();
     test_crowpanel_advance_7();
     test_crowpanel_boards();
+    test_esp_mosaico();
     test_amoled_1_75();
     test_touch_pins();
     test_codec_pins();

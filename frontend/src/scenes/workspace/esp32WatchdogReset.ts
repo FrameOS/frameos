@@ -1,5 +1,6 @@
 /**
- * Post-flash reset via the ESP32-S3 / ESP32-C3 RTC watchdog, like
+ * Post-flash reset via the ESP32-S3 / ESP32-C3 RTC watchdog (the ESP32-S31's LP
+ * one), like
  * `esptool --after watchdog-reset`.
  *
  * A DTR/RTS reset pulse goes through the USB-Serial/JTAG strap logic, which on
@@ -39,6 +40,17 @@ const RTC_WATCHDOG_REGISTERS: Record<string, RtcWatchdogRegisters> = {
     wdtConfig0: 0x60008090,
     wdtConfig1: 0x60008094,
     wdtWriteProtect: 0x600080a8,
+  },
+  // The ESP32-S31's LP watchdog (esptool's targets/esp32s31.py: LP_WDT at
+  // 0x20801000, the same config words as the RTC_CNTL one). Its force
+  // download latch is LP_SYSTEM's SYS_CTRL bit 2, the one the firmware's USB
+  // console sets to reboot into the ROM (main/fos_usb_cdc.c): cleared, or the
+  // watchdog's reset lands in the ROM again.
+  'ESP32-S31': {
+    forceDownloadBoot: { reg: 0x20700008, mask: 0x4 },
+    wdtConfig0: 0x20801000,
+    wdtConfig1: 0x20801004,
+    wdtWriteProtect: 0x20801018,
   },
 }
 const RTC_CNTL_WDT_WKEY = 0x50d83aa1

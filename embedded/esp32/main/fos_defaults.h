@@ -11,6 +11,36 @@
  */
 #pragma once
 
+#ifdef ESP_PLATFORM
+#include "sdkconfig.h"
+#endif
+
+/* The ESP32-S31 image is the Espressif ESP-Mosaico's, the one S31 board
+ * FrameOS knows: a freshly flashed one starts as that board (its glass, its
+ * keys, no EPD wiring) instead of as nothing, so it boots onto its own screen
+ * and joins a network there, with no `set hardware` over a USB port that
+ * comes back as another device once FrameOS runs (fos_usb_cdc.c). A
+ * provisioned board's NVS still wins. */
+#if CONFIG_IDF_TARGET_ESP32S31
+#ifndef FRAMEOS_DEFAULT_HARDWARE_PRESET
+#define FRAMEOS_DEFAULT_HARDWARE_PRESET "espressif_esp_mosaico"
+#endif
+#ifndef FRAMEOS_DEFAULT_PANEL
+#define FRAMEOS_DEFAULT_PANEL "AMOLED_CO5300_480x480"
+#endif
+#ifndef FRAMEOS_DEFAULT_GPIO_BUTTONS
+#define FRAMEOS_DEFAULT_GPIO_BUTTONS "7:AI\n61:BOOT"
+#endif
+#define FRAMEOS_DEFAULT_PIN_RST -1
+#define FRAMEOS_DEFAULT_PIN_DC -1
+#define FRAMEOS_DEFAULT_PIN_CS -1
+#define FRAMEOS_DEFAULT_PIN_CS2 -1
+#define FRAMEOS_DEFAULT_PIN_BUSY -1
+#define FRAMEOS_DEFAULT_PIN_SCK -1
+#define FRAMEOS_DEFAULT_PIN_MOSI -1
+#define FRAMEOS_DEFAULT_PIN_PWR -1
+#endif
+
 #ifndef FRAMEOS_DEFAULT_WIFI_SSID
 #define FRAMEOS_DEFAULT_WIFI_SSID ""
 #endif

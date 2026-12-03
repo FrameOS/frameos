@@ -281,6 +281,21 @@ EXTRA_PANELS = [
         "sleep": "fos_lcd_qspi_sleep",
     },
     {
+        # The Espressif ESP-Mosaico's square 2.16" AMOLED (an ESP32-S31
+        # board): a CO5300 on QSPI, the 1.75"'s driver, all of its 480x480
+        # glass.
+        "name": "AMOLED_CO5300_480x480",
+        "width": 480,
+        "height": 480,
+        "format": 9,  # FOS_PIXEL_RGB565
+        "bus": 4,
+        "header": "lcd_qspi_amoled.h",
+        "init": "fos_lcd_qspi_init",
+        "clear": "fos_lcd_qspi_clear",
+        "display": "fos_lcd_qspi_display",
+        "sleep": "fos_lcd_qspi_sleep",
+    },
+    {
         # The Elecrow CrowPanel 2.01" watch's IPS glass: a GC9309 on one SPI
         # lane holding its own picture, the same driver as the AMOLED's.
         "name": "LCD_GC9309_240x296",

@@ -38,6 +38,12 @@ endif()
 message(STATUS "FrameOS ESP32 app version: ${PROJECT_VER}")
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+# The ESP32-S31 builds on ESP-IDF 6.1, with registry components the S3 and
+# C3 images do not take (esp_tinyusb, and cJSON, which 6.x moved out of IDF):
+# a component lock of its own, so neither build re-solves the other's.
+if(IDF_TARGET STREQUAL "esp32s31")
+    idf_build_set_property(DEPENDENCIES_LOCK "${CMAKE_CURRENT_LIST_DIR}/dependencies.lock.esp32s31")
+endif()
 project(frameos_esp32)
 
 # Code layout on Xtensa (the S3; the C3's RISC-V image is 1.4 MB and has
@@ -118,14 +124,24 @@ endif()
 # that parse them. The limit is the firmware's own (FOS_JSON_MAX_DEPTH,
 # main/fos_json_guard.h, which asserts the two agree) for every parse in the
 # image, IDF's included, so no call site can forget the scan in front of it.
-idf_build_set_property(COMPILE_DEFINITIONS "CJSON_NESTING_LIMIT=32" APPEND)
+# On ESP-IDF 6 cJSON is the registry's espressif/cjson, which defines the
+# limit itself from CONFIG_CJSON_NESTING_LIMIT (sdkconfig.defaults.esp32s31).
+if(IDF_VERSION_MAJOR LESS 6)
+    idf_build_set_property(COMPILE_DEFINITIONS "CJSON_NESTING_LIMIT=32" APPEND)
+endif()
 
 # A failed assert calls __assert_func with no arguments, in everything
 # compiled from source (main/fos_assert.h, which says why that is the same
 # call): newlib defines the function and QuickJS has its own, so they keep
 # the plain one. The bootloader is a project of its own and is not given it.
+# ESP-IDF 6 renamed the libc component newlib to esp_libc (the S31's build).
 idf_build_set_property(COMPILE_OPTIONS "SHELL:-include ${CMAKE_CURRENT_LIST_DIR}/main/fos_assert.h" APPEND)
-foreach(fos_plain_assert newlib frameos_quickjs)
+if(IDF_VERSION_MAJOR GREATER_EQUAL 6)
+    set(fos_libc_component esp_libc)
+else()
+    set(fos_libc_component newlib)
+endif()
+foreach(fos_plain_assert ${fos_libc_component} frameos_quickjs)
     idf_component_get_property(fos_plain_assert_lib ${fos_plain_assert} COMPONENT_LIB)
     target_compile_definitions(${fos_plain_assert_lib} PRIVATE FOS_ASSERT_PLAIN)
 endforeach()

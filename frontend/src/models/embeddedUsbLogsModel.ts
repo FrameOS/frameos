@@ -231,6 +231,100 @@ export function serialPortReconnectRequiresReselection(original: SerialPort): bo
   return serialPortReconnectEligible.get(original) === false
 }
 
+// Espressif's USB vendor id; 0x1001 is the USB-Serial/JTAG peripheral of an
+// S3 or C3 (one device in the ROM and in FrameOS alike), 0x4001 esp_tinyusb's
+// one-CDC device: FrameOS's console on an ESP32-S31 (main/fos_usb_cdc.c).
+const ESPRESSIF_USB_VENDOR_ID = 0x303a
+const USB_SERIAL_JTAG_PRODUCT_ID = 0x1001
+const TINYUSB_CDC_PRODUCT_ID = 0x4001
+
+function serialPortUsbIds(port: SerialPort): { vendor?: number | undefined; product?: number | undefined } {
+  try {
+    const info = port.getInfo()
+    return { vendor: info.usbVendorId, product: info.usbProductId }
+  } catch (error) {
+    return {}
+  }
+}
+
+/** FrameOS's own console on an ESP32-S31: a TinyUSB CDC, which its ROM's
+ * download device is not. */
+export function isS31FrameosConsolePort(port: SerialPort): boolean {
+  const { vendor, product } = serialPortUsbIds(port)
+  return vendor === ESPRESSIF_USB_VENDOR_ID && product === TINYUSB_CDC_PRODUCT_ID
+}
+
+/** A chip's ROM serving its download over USB OTG (an ESP32-S31 started with
+ * BOOT held, or sent there by its console): in download mode already, where
+ * a reset on its lines is no use. */
+export function isRomUsbOtgPort(port: SerialPort): boolean {
+  const { vendor, product } = serialPortUsbIds(port)
+  return (
+    vendor === ESPRESSIF_USB_VENDOR_ID &&
+    product !== undefined &&
+    product !== USB_SERIAL_JTAG_PRODUCT_ID &&
+    product !== TINYUSB_CDC_PRODUCT_ID
+  )
+}
+
+/** The one ESP32-S31 FrameOS console this page was given and that is plugged
+ * in, or null (none, or more than one). */
+export async function grantedS31ConsolePort(): Promise<SerialPort | null> {
+  let ports: SerialPort[] = []
+  try {
+    ports = await navigator.serial.getPorts()
+  } catch (error) {
+    return null
+  }
+  const consoles = ports.filter((port) => isS31FrameosConsolePort(port) && serialPortIsConnected(port))
+  return consoles.length === 1 ? (consoles[0] ?? null) : null
+}
+
+// A board whose USB device changes at a reset: the ESP32-S31's ROM downloads
+// over one USB device and FrameOS's console is another (main/fos_usb_cdc.c),
+// so the port a flash started on is gone once the board restarts, and its
+// successor was never granted. A browser hands a new device over only from a
+// click: the flash asks (askForPortAgain), the flasher on the page shows the
+// question with a button (PortAgainPrompt), and the click opens the prompt
+// (choosePortAgain).
+const portAgainResolvers = new Map<FrameId, (port: SerialPort | null) => void>()
+
+function settlePortAgain(frameId: FrameId, port: SerialPort | null): void {
+  const resolve = portAgainResolvers.get(frameId)
+  portAgainResolvers.delete(frameId)
+  embeddedUsbLogsModel.actions.setPortAgainRequest(frameId, null)
+  resolve?.(port)
+}
+
+/** Ask the person to choose the board's port again; resolves with the port,
+ * or null when they decline. A question still open is declined first. */
+export function askForPortAgain(frameId: FrameId, message: string): Promise<SerialPort | null> {
+  if (portAgainResolvers.has(frameId)) {
+    settlePortAgain(frameId, null)
+  }
+  return new Promise((resolve) => {
+    portAgainResolvers.set(frameId, resolve)
+    embeddedUsbLogsModel.actions.setPortAgainRequest(frameId, message)
+  })
+}
+
+/** In the click: the browser's port prompt. Closed with nothing chosen, the
+ * question stays up. */
+export async function choosePortAgain(frameId: FrameId): Promise<void> {
+  let port: SerialPort
+  try {
+    port = await navigator.serial.requestPort()
+  } catch (error) {
+    return
+  }
+  await prepareSerialPortReconnect(port)
+  settlePortAgain(frameId, port)
+}
+
+export function declinePortAgain(frameId: FrameId): void {
+  settlePortAgain(frameId, null)
+}
+
 // When the board reboots (e.g. after flashing), its USB device re-enumerates
 // and the SerialPort object we hold goes permanently stale — every open()
 // fails with NetworkError. The replacement object is already granted, so it
@@ -331,12 +425,10 @@ export function embeddedUsbApiCanUse(frameId: FrameId): boolean {
   return lastPort !== undefined && serialPortIsConnected(lastPort)
 }
 
-// Espressif's own USB-Serial/JTAG has no baud rate. Any other vendor is a
-// USB-UART bridge (the E10xx boards' CH340, a CH343, a CP210x) carrying the
-// console at USB_SERIAL_BAUD_RATE, where a 1200x1600 preview holds the
-// board's console for two minutes.
-const ESPRESSIF_USB_VENDOR_ID = 0x303a
-
+// Espressif's own USB devices (the USB-Serial/JTAG, an ESP32-S31's CDC) have
+// no baud rate. Any other vendor is a USB-UART bridge (the E10xx boards'
+// CH340, a CH343, a CP210x) carrying the console at USB_SERIAL_BAUD_RATE,
+// where a 1200x1600 preview holds the board's console for two minutes.
 export function embeddedUsbLinkIsUartBridge(frameId: FrameId): boolean {
   const port = sessions.get(frameId)?.port ?? lastPorts.get(frameId)
   return port !== undefined && port.getInfo().usbVendorId !== ESPRESSIF_USB_VENDOR_ID
@@ -1237,6 +1329,7 @@ export async function startEmbeddedUsbLogStream(
 
 // Generated by kea-typegen. Update if you're an agent, ignore if you're human.
 export interface embeddedUsbLogsModelValues {
+  portAgainRequestsByFrameId: Record<FrameId, string>
   usbLogStreamStatesByFrameId: Record<FrameId, EmbeddedUsbLogStreamState>
   usbLogsByFrameId: Record<FrameId, LogType[]>
 }
@@ -1245,6 +1338,13 @@ export interface embeddedUsbLogsModelValues {
 export interface embeddedUsbLogsModelActions {
   appendUsbLog: (log: LogType) => {
     log: LogType
+  }
+  setPortAgainRequest: (
+    frameId: FrameId,
+    message: string | null
+  ) => {
+    frameId: FrameId
+    message: string | null
   }
   setUsbLogStreamState: (
     frameId: FrameId,
@@ -1270,8 +1370,19 @@ export const embeddedUsbLogsModel = kea<embeddedUsbLogsModelType>([
     setUsbLogStreamState: (frameId: FrameId, streamState: EmbeddedUsbLogStreamState) => ({ frameId, streamState }),
     startUsbLogStream: (frameId: FrameId) => ({ frameId }),
     stopUsbLogStream: (frameId: FrameId) => ({ frameId }),
+    setPortAgainRequest: (frameId: FrameId, message: string | null) => ({ frameId, message }),
   }),
   reducers({
+    /** The question askForPortAgain puts to the person, by frame. */
+    portAgainRequestsByFrameId: [
+      {} as Record<FrameId, string>,
+      {
+        setPortAgainRequest: (state, { frameId, message }) => {
+          const { [frameId]: _, ...rest } = state
+          return message ? { ...rest, [frameId]: message } : rest
+        },
+      },
+    ],
     usbLogsByFrameId: [
       {} as Record<FrameId, LogType[]>,
       {

@@ -21,7 +21,7 @@ static const char *TAG = "fos_codec";
  * the way the PDM microphone's is (fos_i2s.h, which exists where the I2S
  * decodes PDM). The C3's I2S is HW version 2 as well, but has neither, and
  * no board of it carries a codec. */
-#if SOC_I2S_HW_VERSION_2 && SOC_I2S_SUPPORTS_PDM2PCM
+#if SOC_I2S_HW_VERSION_2 && FOS_I2S_REGISTERS
 #define FOS_CODEC_I2S 1
 #else
 #define FOS_CODEC_I2S 0
@@ -439,6 +439,8 @@ void fos_codec_sleep(void)
     if (s_pa_pin >= 0) {
         gpio_set_level((gpio_num_t)s_pa_pin, 0);
         gpio_hold_en((gpio_num_t)s_pa_pin);
+#if !SOC_GPIO_SUPPORT_HOLD_SINGLE_IO_IN_DSLP
         gpio_deep_sleep_hold_en();
+#endif
     }
 }

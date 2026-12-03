@@ -206,6 +206,10 @@ export const devices: OptionGroup<Option>[] = [
         label: 'CO5300 1.75" round AMOLED 466x466 (ESP32 QSPI, Waveshare ESP32-S3-Touch-AMOLED-1.75)',
       },
       {
+        value: 'amoled.co5300_480x480',
+        label: 'CO5300 2.16" AMOLED 480x480 (ESP32 QSPI, Espressif ESP-Mosaico)',
+      },
+      {
         value: 'lcd.gc9309_240x296',
         label: 'GC9309 2.01" IPS LCD 240x296 (ESP32 SPI, Elecrow CrowPanel 2.01" watch)',
       },
@@ -361,12 +365,16 @@ export function normalizeBuildrootPlatform(platform?: string | null): string {
 export const EMBEDDED_ESP32_S3 = 'esp32-s3'
 export const EMBEDDED_ESP32_C3 = 'esp32-c3'
 export const EMBEDDED_ESP32 = 'esp32'
+/** The ESP32-S31 (the Espressif ESP-Mosaico): an S3's renderer on a RISC-V
+ * chip, its own release image (`esp32-s31-generic`). */
+export const EMBEDDED_ESP32_S31 = 'esp32-s31'
 export const EMBEDDED_PICO_W = 'pico-w'
 export const EMBEDDED_PICO_2W = 'pico-2w'
 export const EMBEDDED_VIRTUAL = 'virtual'
 
 export const embeddedPlatforms: Option[] = [
   { value: EMBEDDED_ESP32_S3, label: 'ESP32-S3' },
+  { value: EMBEDDED_ESP32_S31, label: 'ESP32-S31' },
   // No PSRAM on supported C3 boards: firmware runs thin-client only.
   { value: EMBEDDED_ESP32_C3, label: 'ESP32-C3 (thin client)' },
   // The classic ESP32 (the WROOM-32 modules): no PSRAM either.

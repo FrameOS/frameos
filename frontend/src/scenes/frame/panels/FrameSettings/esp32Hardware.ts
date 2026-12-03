@@ -12,6 +12,7 @@ import {
   EMBEDDED_ESP32,
   EMBEDDED_ESP32_C3,
   EMBEDDED_ESP32_S3,
+  EMBEDDED_ESP32_S31,
   EMBEDDED_PICO_2W,
   EMBEDDED_PICO_W,
   isThinClientEmbeddedPlatform,
@@ -226,6 +227,19 @@ export const ESP32_SUNTON_ESP32_8048S070_SD_CARD_PIN_LAYOUT: Esp32SdCardPinLayou
 // firmware's own board table (components/frameos_display/lcd_qspi_amoled.c):
 // no EPD pins.
 export const ESP32_WAVESHARE_AMOLED_1_75_PIN_LAYOUT: Esp32PinLayout = {
+  rst: -1,
+  dc: -1,
+  cs: -1,
+  cs2: -1,
+  busy: -1,
+  sck: -1,
+  mosi: -1,
+  pwr: -1,
+}
+// The Espressif ESP-Mosaico's 2.16" square AMOLED (a CO5300 on QSPI) is wired
+// by the firmware's board table as well (lcd_qspi_amoled.c): no EPD pins.
+// Mirrors EMBEDDED_ESPRESSIF_ESP_MOSAICO_PINS.
+export const ESP32_ESPRESSIF_ESP_MOSAICO_PIN_LAYOUT: Esp32PinLayout = {
   rst: -1,
   dc: -1,
   cs: -1,
@@ -685,6 +699,16 @@ export const ESP32_HARDWARE_PRESET_CONFIGS: Partial<Record<FrameEmbeddedHardware
       maxFrequencyKHz: 20000,
       mountPath: '/srv/assets',
     },
+  },
+  // An ESP32-S31 (RISC-V, 16 MB of flash and of PSRAM): the S3's renderer on
+  // its own release image. Its USB-C is the chip's USB OTG, the console a CDC.
+  espressif_esp_mosaico: {
+    label: 'Espressif ESP-Mosaico (2.16" AMOLED ESP32-S31)',
+    platform: EMBEDDED_ESP32_S31,
+    device: 'amoled.co5300_480x480',
+    flashSize: '16MB',
+    psramMB: 16,
+    pins: ESP32_ESPRESSIF_ESP_MOSAICO_PIN_LAYOUT,
   },
   elecrow_crowpanel_watch_2in01: {
     label: 'Elecrow CrowPanel 2.01" watch (ESP32-S3)',

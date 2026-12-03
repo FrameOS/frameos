@@ -1,4 +1,4 @@
-import { EMBEDDED_ESP32_S3 } from '../../../frontend/src/devices'
+import { EMBEDDED_ESP32_S3, EMBEDDED_ESP32_S31 } from '../../../frontend/src/devices'
 import { ESP32_HARDWARE_PRESET_CONFIGS } from '../../../frontend/src/scenes/frame/panels/FrameSettings/esp32Hardware'
 import type { ProvisioningCommands } from '../../../frontend/src/scenes/workspace/embeddedFlashRun'
 import type { EmbeddedUsbConfigKey } from '../../../frontend/src/models/embeddedUsbLogsModel'
@@ -8,8 +8,9 @@ import { SCENE_STORE_ID, type FlasherLayout, type FlasherSample } from './sample
 // with no backend and no account, set up by flash.frameos.net from what the
 // person picks. The boards are the SPA's hardware presets (one table, which
 // mirrors the backend's and the firmware's: esp32Hardware.ts) for an
-// ESP32-S3 — a C3 or a Pico is a thin client and needs a plane to render for
-// it — plus any other S3 with a panel wired to it.
+// ESP32-S3 or an ESP32-S31 (the ESP-Mosaico, its own image) — a C3 or a Pico
+// is a thin client and needs a plane to render for it — plus any other S3
+// with a panel wired to it.
 
 /** "Other ESP32-S3 board": a panel wired to it, the XIAO's pins unless told. */
 export const CUSTOM_BOARD = 'custom'
@@ -34,11 +35,14 @@ export const TOUCH_PRESETS = new Set([
   'elecrow_crowpanel_advance_2in8',
   'elecrow_crowpanel_rotary_1in46',
   'xteink_x4_pro',
+  'espressif_esp_mosaico',
 ])
 
 export interface StandaloneBoard {
   key: string
   label: string
+  /** Its chip, as a platform ('esp32-s3', 'esp32-s31'): which release image it takes. */
+  platform: string
   /** A carrier board for many panels (the XIAO EE04/EE05): pick the panel. */
   panelSelectable: boolean
   /** Its own default panel, as a console key. */
@@ -67,10 +71,11 @@ function consolePanelKey(device: string): string | null {
 }
 
 export const standaloneBoards: StandaloneBoard[] = Object.entries(ESP32_HARDWARE_PRESET_CONFIGS)
-  .filter(([, config]) => config?.platform === EMBEDDED_ESP32_S3)
+  .filter(([, config]) => config?.platform === EMBEDDED_ESP32_S3 || config?.platform === EMBEDDED_ESP32_S31)
   .map(([key, config]) => ({
     key,
     label: config!.label,
+    platform: config!.platform,
     panelSelectable: config!.panelSelectable === true,
     defaultPanel: consolePanelKey(config!.device),
     panelChoices: (config!.panelChoices ?? []).flatMap(({ device, label }) => {

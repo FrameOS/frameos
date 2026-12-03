@@ -12,6 +12,7 @@ import {
 } from 'kea'
 
 import {
+  askForPortAgain,
   embeddedUsbLogsModel,
   startEmbeddedUsbLogStream,
   stopEmbeddedUsbLogStream,
@@ -417,6 +418,7 @@ export const flasherLogic = kea<flasherLogicType>([
         actions.setMessage(message)
         state.connection?.status(values.phase, message, values.progress)
       },
+      askForPort: (message) => askForPortAgain(FLASHER_FRAME_ID, message),
     })
 
     const firmware = (): FirmwareSource =>
@@ -618,6 +620,9 @@ export const flasherLogic = kea<flasherLogicType>([
           }
           const layout = values.chosenLayout
           plan = standaloneProvisioning(values.choices, layout)
+          // The board's chip picks the image: the S3's, or an ESP32-S31's own.
+          chipPlatform = genericReleasePlatform(standaloneBoard(values.choices.board)?.platform ?? 'esp32-s3')
+          configuredPlatform = chipPlatform
           const kind = values.boardKind
           // Fetched now, without waiting: the port prompt must stay the
           // click's first await. The engine asks for them after the flash.

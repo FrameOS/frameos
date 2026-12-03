@@ -27,7 +27,13 @@
 #include "nvs.h"
 #include "esp_sleep.h"
 #include "esp_timer.h"
+#include "esp_idf_version.h"
+#if ESP_IDF_VERSION_MAJOR >= 6
+/* Mbed TLS 4 (ESP-IDF 6, the S31's build) hashes through PSA only. */
+#include "psa/crypto.h"
+#else
 #include "mbedtls/sha256.h"
+#endif
 /* The ROM's inflater (tinfl), for a FOSB version 2 picture. */
 #include "miniz.h"
 
@@ -645,6 +651,11 @@ static void sha256_hex(const uint8_t sha[FOS_DISPLAY_HASH_LEN], char out[FOS_DIS
 static esp_err_t sha256_buffer(const uint8_t *buf, size_t len, uint8_t out[FOS_DISPLAY_HASH_LEN])
 {
     if (!buf || !out) return ESP_ERR_INVALID_ARG;
+#if ESP_IDF_VERSION_MAJOR >= 6
+    size_t hashed = 0;
+    psa_status_t status = psa_hash_compute(PSA_ALG_SHA_256, buf, len, out, 32, &hashed);
+    return status == PSA_SUCCESS && hashed == 32 ? ESP_OK : ESP_FAIL;
+#else
     mbedtls_sha256_context ctx;
     mbedtls_sha256_init(&ctx);
     int rc = mbedtls_sha256_starts(&ctx, false);
@@ -652,6 +663,7 @@ static esp_err_t sha256_buffer(const uint8_t *buf, size_t len, uint8_t out[FOS_D
     if (rc == 0) rc = mbedtls_sha256_finish(&ctx, out);
     mbedtls_sha256_free(&ctx);
     return rc == 0 ? ESP_OK : ESP_FAIL;
+#endif
 }
 
 /* `sha256`: the buffer's, when it is known already (a pull checked it); NULL

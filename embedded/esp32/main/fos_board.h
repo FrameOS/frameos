@@ -137,10 +137,19 @@ const fos_board_extras_t *fos_board_extras(const char *hardware_preset);
  * peripherals' supplies (fos_charger_latch_power drives them). NULL for a
  * board without; else a list ended by pin -1. The Elecrow CrowPanel 2.01"
  * watch's GPIO47 high and GPIO40 low, the 1.46" rotary's GPIO1 high, the
- * XTEINK X4 Pro's GPIO1 high and GPIO2 low (its GT911's supply). */
+ * XTEINK X4 Pro's GPIO1 high and GPIO2 low (its GT911's supply), the
+ * ESP-Mosaico's GPIO60 low (its 3.3 V switch, opened over 50 ms) and GPIO57
+ * let go (its power chip's shutdown line). */
 typedef struct {
     int pin;
     int level;
+    /* A switch opened gradually: the time over which the pin's duty goes
+     * from none to all of `level`, so the capacitors behind it do not pull
+     * the supply down. 0: at once. */
+    int ramp_ms;
+    /* An open-drain line: `level` 1 lets it go (the board pulls it up), 0
+     * pulls it low. */
+    bool open_drain;
 } fos_board_rail_t;
 const fos_board_rail_t *fos_board_rails(const char *hardware_preset);
 /* One-byte commands sent to I2C devices when the board's first bus comes up

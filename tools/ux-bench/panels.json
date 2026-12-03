@@ -75,7 +75,9 @@
      "edge": "top"
     },
     "emit": "sceneSettings",
-    "as": {}
+    "as": {
+     "page": "frame"
+    }
    }
   ]
  },
@@ -192,7 +194,128 @@
      "edge": "top"
     },
     "emit": "sceneSettings",
+    "as": {
+     "page": "frame"
+    }
+   }
+  ]
+ },
+ "mosaico": {
+  "preset": "espressif_esp_mosaico",
+  "panel": "AMOLED_CO5300_480x480",
+  "width": 480,
+  "height": 480,
+  "rotate": 0,
+  "pixelFormat": 9,
+  "touch": true,
+  "round": false,
+  "mic": false,
+  "canvasBits": 16,
+  "memoryBytes": 14346240,
+  "embedded": true,
+  "keys": [
+   {
+    "label": "AI",
+    "role": "primary",
+    "pin": 7
+   },
+   {
+    "label": "BOOT",
+    "role": "screen",
+    "pin": 61
+   }
+  ],
+  "gpioButtons": [
+   {
+    "pin": 7,
+    "label": "AI",
+    "role": "primary"
+   },
+   {
+    "pin": 61,
+    "label": "BOOT",
+    "role": "screen"
+   }
+  ],
+  "eventMap": [
+   {
+    "event": "button",
+    "match": {
+     "label": "AI",
+     "action": "longPress"
+    },
+    "emit": "sceneSwitcher",
     "as": {}
+   },
+   {
+    "event": "button",
+    "match": {
+     "label": "BOOT",
+     "action": "press"
+    },
+    "emit": "toggleScreen",
+    "as": {}
+   },
+   {
+    "event": "button",
+    "match": {
+     "label": "BOOT",
+     "action": "longPress"
+    },
+    "emit": "sceneSwitcher",
+    "as": {}
+   },
+   {
+    "event": "button",
+    "match": {
+     "role": "back",
+     "action": "press"
+    },
+    "emit": "back",
+    "as": {}
+   },
+   {
+    "event": "button",
+    "match": {
+     "role": "back",
+     "action": "longPress"
+    },
+    "emit": "sceneSwitcher",
+    "as": {}
+   },
+   {
+    "event": "edgeSwipe",
+    "match": {
+     "edge": "right"
+    },
+    "emit": "forward",
+    "as": {}
+   },
+   {
+    "event": "edgeSwipe",
+    "match": {
+     "edge": "left"
+    },
+    "emit": "back",
+    "as": {}
+   },
+   {
+    "event": "edgeSwipe",
+    "match": {
+     "edge": "bottom"
+    },
+    "emit": "sceneSwitcher",
+    "as": {}
+   },
+   {
+    "event": "edgeSwipe",
+    "match": {
+     "edge": "top"
+    },
+    "emit": "sceneSettings",
+    "as": {
+     "page": "frame"
+    }
    }
   ]
  },
@@ -351,7 +474,9 @@
      "edge": "top"
     },
     "emit": "sceneSettings",
-    "as": {}
+    "as": {
+     "page": "frame"
+    }
    }
   ]
  },
@@ -431,7 +556,9 @@
      "edge": "top"
     },
     "emit": "sceneSettings",
-    "as": {}
+    "as": {
+     "page": "frame"
+    }
    }
   ]
  },
@@ -511,7 +638,9 @@
      "edge": "top"
     },
     "emit": "sceneSettings",
-    "as": {}
+    "as": {
+     "page": "frame"
+    }
    }
   ]
  },
@@ -650,7 +779,9 @@
      "edge": "top"
     },
     "emit": "sceneSettings",
-    "as": {}
+    "as": {
+     "page": "frame"
+    }
    }
   ]
  },
@@ -1010,20 +1141,22 @@
    {
     "event": "button",
     "match": {
-     "role": "back",
-     "action": "press"
-    },
-    "emit": "back",
-    "as": {}
-   },
-   {
-    "event": "button",
-    "match": {
-     "role": "back",
+     "label": "DOWN+UP",
      "action": "longPress"
     },
-    "emit": "sceneSwitcher",
-    "as": {}
+    "emit": "screenLock",
+    "as": {
+     "keys": [
+      [
+       0.26,
+       0
+      ],
+      [
+       0.38,
+       0
+      ]
+     ]
+    }
    },
    {
     "event": "edgeSwipe",
@@ -1055,7 +1188,9 @@
      "edge": "top"
     },
     "emit": "sceneSettings",
-    "as": {}
+    "as": {
+     "page": "frame"
+    }
    }
   ]
  },
@@ -1141,20 +1276,22 @@
    {
     "event": "button",
     "match": {
-     "role": "back",
-     "action": "press"
-    },
-    "emit": "back",
-    "as": {}
-   },
-   {
-    "event": "button",
-    "match": {
-     "role": "back",
+     "label": "DOWN+UP",
      "action": "longPress"
     },
-    "emit": "sceneSwitcher",
-    "as": {}
+    "emit": "screenLock",
+    "as": {
+     "keys": [
+      [
+       0.26,
+       0
+      ],
+      [
+       0.38,
+       0
+      ]
+     ]
+    }
    },
    {
     "event": "edgeSwipe",
@@ -1186,7 +1323,9 @@
      "edge": "top"
     },
     "emit": "sceneSettings",
-    "as": {}
+    "as": {
+     "page": "frame"
+    }
    }
   ]
  },
@@ -1515,7 +1654,9 @@
      "edge": "top"
     },
     "emit": "sceneSettings",
-    "as": {}
+    "as": {
+     "page": "frame"
+    }
    }
   ]
  },
@@ -1646,7 +1787,9 @@
      "edge": "top"
     },
     "emit": "sceneSettings",
-    "as": {}
+    "as": {
+     "page": "frame"
+    }
    }
   ]
  },
@@ -2030,7 +2173,9 @@
      "edge": "top"
     },
     "emit": "sceneSettings",
-    "as": {}
+    "as": {
+     "page": "frame"
+    }
    }
   ]
  },
@@ -2079,7 +2224,9 @@
      "edge": "top"
     },
     "emit": "sceneSettings",
-    "as": {}
+    "as": {
+     "page": "frame"
+    }
    }
   ]
  }

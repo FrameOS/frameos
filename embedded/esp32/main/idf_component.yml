@@ -4,3 +4,16 @@ dependencies:
   # the IDF component manager at configure time; fos_cloud.c degrades to an
   # enrollment-only build via __has_include if the component is absent.
   espressif/esp_websocket_client: "^1.2.0"
+  # cJSON: ESP-IDF 6 took its `json` component out (the ESP32-S31 image builds
+  # on 6.x, the S3 and C3 images on 5.5, whose `json` main/CMakeLists.txt
+  # names instead). The same cJSON either way.
+  espressif/cjson:
+    version: "^1.7.19"
+    rules:
+      - if: "idf_version >=6.0"
+  # The ESP32-S31's USB-C (the ESP-Mosaico's) is its USB OTG port, not
+  # USB-Serial/JTAG: the console is a CDC-ACM device there (fos_usb_cdc.c).
+  espressif/esp_tinyusb:
+    version: "^3.0.1"
+    rules:
+      - if: "target == esp32s31"

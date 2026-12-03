@@ -1,19 +1,29 @@
 #include "fos_usb_pads.h"
 
 #include "sdkconfig.h"
-#if CONFIG_IDF_TARGET_ESP32S3
+#if CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32S31
 #include "hal/usb_serial_jtag_ll.h"
+#define FOS_USB_PADS 1
+#else
+#define FOS_USB_PADS 0
 #endif
 
-/* GPIO19/20 are the ESP32-S3's USB D-/D+ pads. */
+/* The USB-Serial/JTAG D-/D+ pads: GPIO19/20 on the ESP32-S3, GPIO33/34 on
+ * the ESP32-S31 (whose USB-C on the ESP-Mosaico is the USB OTG port, on pads
+ * of its own). */
+#if CONFIG_IDF_TARGET_ESP32S31
+#define FOS_USB_PAD_D_MINUS 33
+#define FOS_USB_PAD_D_PLUS 34
+#else
 #define FOS_USB_PAD_D_MINUS 19
 #define FOS_USB_PAD_D_PLUS 20
+#endif
 
 static bool s_claimed = false;
 
 void fos_usb_pads_claim(int pin_a, int pin_b)
 {
-#if CONFIG_IDF_TARGET_ESP32S3
+#if FOS_USB_PADS
     if (pin_a != FOS_USB_PAD_D_MINUS && pin_a != FOS_USB_PAD_D_PLUS &&
         pin_b != FOS_USB_PAD_D_MINUS && pin_b != FOS_USB_PAD_D_PLUS) {
         return;

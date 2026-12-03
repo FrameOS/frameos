@@ -106,6 +106,7 @@ configured with: they are read as `primary`.
 | SenseCAP Indicator, Sunton 7", CrowPanel Advance 7.0" | — | — | swipe | swipe; the key held | BUTTON / BOOT |
 | CrowPanel Advance 2.8" | — | — | swipe | swipe | BOOT (held: voice) |
 | AMOLED 1.75" | BOOT (voice) | — | swipe | swipe; PWR held | PWR |
+| ESP-Mosaico | AI (Home; the microphone is not used yet) | — | swipe | swipe; BOOT held | BOOT (POWER is the power chip's) |
 | CrowPanel 2.01" watch | the crown pushed (voice) | the crown turned | swipe | the power key; BOOT held; swipe | BOOT |
 | CrowPanel 1.46" rotary | the knob pushed (Home) | the knob turned | swipe | BOOT held, the knob held; swipe | BOOT |
 | Guition 4848S040, every HyperPixel | — | — | swipe | swipe | — |

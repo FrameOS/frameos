@@ -425,7 +425,10 @@ class NetConsole:
         version = boot.get('version') or ''
         elf = ''
         if version and re.fullmatch(r'\d{4}\.\d+\.\d+', version):
-            platform = 'esp32-s3-32mb' if (known.get('flash_bytes') or 0) >= 32 * 1024 * 1024 else 'esp32-s3-generic'
+            if known.get('target') == 'esp32-s31':
+                platform = 'esp32-s31-generic'  # the ESP-Mosaico: its chip's one image
+            else:
+                platform = 'esp32-s3-32mb' if (known.get('flash_bytes') or 0) >= 32 * 1024 * 1024 else 'esp32-s3-generic'
             elf = next((e for e, (v, p) in records.release_elfs().items() if v == version and p == platform), '')
         listed = []
         if reachable:

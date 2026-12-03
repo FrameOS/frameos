@@ -3,13 +3,14 @@ import { CloudArrowDownIcon } from '@heroicons/react/24/outline'
 import { useActions } from 'kea'
 
 import { Spinner } from '../../components/Spinner'
-import { startEmbeddedUsbLogStream } from '../../models/embeddedUsbLogsModel'
+import { askForPortAgain, startEmbeddedUsbLogStream } from '../../models/embeddedUsbLogsModel'
 import { framesModel, scheduleEmbeddedUsbFrameImageRefresh } from '../../models/framesModel'
 import type { FrameId, FrameType } from '../../types'
 import { apiFetch } from '../../utils/apiFetch'
 import { webSerialSupported as isWebSerialSupported } from '../../utils/webSerial'
 import { flashAndSetUpBoard, type EmbeddedProvisioningPlan } from './embeddedFlashRun'
 import { appendBrowserFlashLog, type FlashPhase } from './embeddedFlashShared'
+import { PortAgainPrompt } from './PortAgainPrompt'
 import { planeFirmwareSource, releaseFirmwarePlatform } from './releaseFirmware'
 import { workspaceLogic } from './workspaceLogic'
 
@@ -163,6 +164,7 @@ export function EmbeddedReleaseFlasher({
         setProgress,
         setMessage,
         onPortTaken: () => openFrameToolBehindDrawer(frame.id, 'logs'),
+        askForPort: (message) => askForPortAgain(frame.id, message),
       },
       {
         firmware: planeFirmwareSource(),
@@ -251,6 +253,7 @@ export function EmbeddedReleaseFlasher({
           <div className="h-full rounded-full bg-blue-500 transition-all" style={{ width: `${progress}%` }} />
         </div>
       ) : null}
+      <PortAgainPrompt frameId={frame.id} />
       {message ? (
         <div
           className={
