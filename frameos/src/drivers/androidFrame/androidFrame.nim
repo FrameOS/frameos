@@ -118,7 +118,13 @@ type
     cmsgType {.importc: "cmsg_type".}: cint
 
 const
-  CmsgSpaceInt = sizeof(Cmsghdr) + sizeof(cint)
+  # CMSG_SPACE(sizeof(int)), not the two sizes added: the kernel aligns both the
+  # header and the data to sizeof(long), so on a 64-bit build the buffer is 24
+  # bytes, not 20 — a shorter one truncates the message and the fd read out of
+  # it is garbage (EBADF on mmap). 32-bit builds land on 16 either way.
+  CmsgAlign = sizeof(clong)
+  CmsgSpaceInt = (sizeof(Cmsghdr) + CmsgAlign - 1) div CmsgAlign * CmsgAlign +
+    (sizeof(cint) + CmsgAlign - 1) div CmsgAlign * CmsgAlign
 
 proc cRecvMsg(fd: cint, msg: ptr MsgHdr, flags: cint): int {.
   importc: "recvmsg", header: "<sys/socket.h>".}
