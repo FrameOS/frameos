@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 
-from app.tasks.binary_builder import FrameBinaryPlan
+from app.tasks.binary_builder import FrameBinaryBuilder, FrameBinaryPlan
 from app.tasks.frame_deploy_workflow import (
     FRAMEOS_AVAILABLE_COMMANDS,
     EmbeddedFullDeployPlan,
@@ -118,34 +118,30 @@ class RecordingDeployer(FakeDeployer):
         self.scenes_runtime_version = runtime_version
 
 
-class FakeBinaryBuilder:
+class FakeBinaryBuilder(FrameBinaryBuilder):
+    """A frame no release fits (bullseye, say): the full deploy is refused."""
+
+    def __init__(self) -> None:
+        pass
+
     async def plan_build(self, **_kwargs) -> FrameBinaryPlan:
         return FrameBinaryPlan(
             build_id="build12345678",
-            target=TargetMetadata(arch="arm64", distro="raspios", version="bookworm"),
-            compilation_mode="static",
-            allow_cross_compile=True,
-            force_cross_compile=False,
-            cross_compile_supported=True,
-            build_host_configured=False,
-            will_attempt_cross_compile=True,
-            prebuilt_entry=None,
-            prebuilt_target="debian-bookworm-arm64",
+            target=TargetMetadata(arch="arm64", distro="raspios", version="bullseye"),
+            prebuilt_target="debian-bullseye-arm64",
+            will_attempt_precompiled=False,
+            precompiled_skip_reason="no FrameOS release is published for debian-bullseye-arm64",
         )
 
 
-class FakePrecompiledBinaryBuilder:
+class FakePrecompiledBinaryBuilder(FrameBinaryBuilder):
+    def __init__(self) -> None:
+        pass
+
     async def plan_build(self, **_kwargs) -> FrameBinaryPlan:
         return FrameBinaryPlan(
             build_id="build12345678",
             target=TargetMetadata(arch="arm64", distro="raspios", version="bookworm"),
-            compilation_mode="precompiled",
-            allow_cross_compile=True,
-            force_cross_compile=False,
-            cross_compile_supported=True,
-            build_host_configured=False,
-            will_attempt_cross_compile=False,
-            prebuilt_entry=None,
             prebuilt_target="debian-bookworm-arm64",
             will_attempt_precompiled=True,
             precompiled_release_url="https://example.test/frameos.tar.gz",
@@ -363,109 +359,148 @@ async def test_full_deploy_runs_remote_upgrade_with_planned_transport(monkeypatc
     ]
 
 
-@pytest.mark.asyncio
-async def test_full_plan_defaults_to_precompiled(monkeypatch: pytest.MonkeyPatch):
-    captured_modes: list[str] = []
-
-    class CapturingBinaryBuilder(FakeBinaryBuilder):
-        async def plan_build(self, **kwargs) -> FrameBinaryPlan:
-            captured_modes.append(kwargs["compilation_mode"])
-            return await super().plan_build(**kwargs)
-
-    frame = SimpleNamespace(
-        id=2,
-        name="StaticDefault",
-        ssh_keys=[],
-        rpios={"crossCompilation": "auto"},
-        reboot=None,
-        last_successful_deploy={"frameos_version": "9.9.9"},
-        last_successful_deploy_at="2026-01-01T00:00:00+00:00",
-        to_dict=lambda: {"id": 2, "name": "StaticDefault"},
-    )
-    monkeypatch.setattr("app.tasks.frame_deploy_workflow.drivers_for_frame", lambda _frame: {})
+def _patch_plan_settings(monkeypatch: pytest.MonkeyPatch, drivers: dict | None = None) -> None:
+    monkeypatch.setattr("app.tasks.frame_deploy_workflow.drivers_for_frame", lambda _frame: drivers or {})
     monkeypatch.setattr("app.tasks.frame_deploy_workflow.get_settings_dict", lambda _db, project_id=None: {})
     monkeypatch.setattr("app.tasks.frame_deploy_workflow.select_ssh_keys_for_frame", lambda _frame, _settings: [])
     monkeypatch.setattr("app.tasks.frame_deploy_workflow.normalize_ssh_keys", lambda _settings: [])
 
-    workflow = FrameDeployWorkflow(
-        db=None,
-        redis=None,
-        frame=frame,
-        deployer=FakeDeployer(),
-        temp_dir="",
-        binary_builder=CapturingBinaryBuilder(),
-    )
 
-    await workflow.plan("full")
+class CapturingBinaryBuilder(FakePrecompiledBinaryBuilder):
+    def __init__(self) -> None:
+        super().__init__()
+        self.calls: list[dict] = []
 
-    assert captured_modes == ["precompiled"]
+    async def plan_build(self, **kwargs) -> FrameBinaryPlan:
+        self.calls.append(kwargs)
+        return await super().plan_build(**kwargs)
 
 
 @pytest.mark.asyncio
-async def test_full_plan_ignores_legacy_frame_cross_compilation_override(monkeypatch: pytest.MonkeyPatch):
-    captured_kwargs: list[dict] = []
-
-    class CapturingBinaryBuilder(FakeBinaryBuilder):
-        async def plan_build(self, **kwargs) -> FrameBinaryPlan:
-            captured_kwargs.append(kwargs)
-            return FrameBinaryPlan(
-                build_id="build12345678",
-                target=TargetMetadata(arch="arm64", distro="raspios", version="bookworm"),
-                compilation_mode="static",
-                allow_cross_compile=kwargs["allow_cross_compile"],
-                force_cross_compile=kwargs["force_cross_compile"],
-                cross_compile_supported=True,
-                build_host_configured=False,
-                will_attempt_cross_compile=False,
-                prebuilt_entry=None,
-                prebuilt_target="debian-bookworm-arm64",
-                allow_on_device_fallback=kwargs["allow_on_device_fallback"],
-            )
-
+async def test_full_plan_installs_the_release(monkeypatch: pytest.MonkeyPatch):
+    builder = CapturingBinaryBuilder()
     frame = SimpleNamespace(
-        id=22,
-        name="LegacyCrossOverride",
+        id=2,
+        name="Release",
         ssh_keys=[],
-        rpios={"crossCompilation": "always"},
+        rpios={"crossCompilation": "auto", "compilationMode": "static"},  # an old frame's, ignored
         reboot=None,
         last_successful_deploy={"frameos_version": "9.9.9"},
         last_successful_deploy_at="2026-01-01T00:00:00+00:00",
-        to_dict=lambda: {"id": 22, "name": "LegacyCrossOverride"},
+        to_dict=lambda: {"id": 2, "name": "Release"},
     )
-    monkeypatch.setattr("app.tasks.frame_deploy_workflow.drivers_for_frame", lambda _frame: {})
-    monkeypatch.setattr(
-        "app.tasks.frame_deploy_workflow.get_settings_dict",
-        lambda _db, project_id=None: {"buildEnvironment": {"provider": "none"}},
-    )
-    monkeypatch.setattr("app.tasks.frame_deploy_workflow.select_ssh_keys_for_frame", lambda _frame, _settings: [])
-    monkeypatch.setattr("app.tasks.frame_deploy_workflow.normalize_ssh_keys", lambda _settings: [])
+    _patch_plan_settings(monkeypatch)
 
     workflow = FrameDeployWorkflow(
-        db=None,
-        redis=None,
-        frame=frame,
-        deployer=FakeDeployer(),
-        temp_dir="",
-        binary_builder=CapturingBinaryBuilder(),
+        db=None, redis=None, frame=frame, deployer=FakeDeployer(), temp_dir="", binary_builder=builder
+    )
+    plan = await workflow.plan("full")
+
+    # The target the plan detected is the one the release is picked for: the
+    # frame's old installation mode is ignored (compiled scenes and source
+    # builds were removed in 2026.12.0).
+    assert builder.calls == [{"target_override": TargetMetadata(arch="arm64", distro="raspios", version="bookworm")}]
+    assert isinstance(plan.full_deploy, FullDeployPlan)
+    assert plan.full_deploy.unavailable is None
+    assert plan.frame_dict["build_kind"] == "precompiled"
+    assert "The FrameOS release for this frame will be installed." in plan.notes
+    full = plan.to_dict()["full_deploy"]
+    assert full["unavailable"] is None
+    assert "quickjs" not in full
+    assert full["binary"]["will_attempt_precompiled"] is True
+    package_names = {pkg.name for pkg in plan.full_deploy.package_plans}
+    assert "build-essential" not in package_names
+    assert "libssl-dev" not in package_names
+
+
+@pytest.mark.asyncio
+async def test_full_plan_without_a_release_is_refused_before_touching_the_frame(monkeypatch: pytest.MonkeyPatch):
+    # A frame on a distro no release is built for (Raspberry Pi OS bullseye):
+    # the plan says why, and executing it refuses before any change.
+    frame = SimpleNamespace(
+        id=21,
+        name="Bullseye",
+        ssh_keys=[],
+        rpios={},
+        reboot=None,
+        status="ready",
+        last_successful_deploy={"frameos_version": "9.9.9"},
+        last_successful_deploy_at="2026-01-01T00:00:00+00:00",
+        to_dict=lambda: {"id": 21, "name": "Bullseye"},
+    )
+    _patch_plan_settings(monkeypatch)
+    logs: list[tuple[str, str]] = []
+
+    async def fake_log(_db, _redis, _frame_id, log_type, line, *_args, **_kwargs):
+        logs.append((log_type, line))
+
+    monkeypatch.setattr("app.tasks.frame_deploy_workflow.log", fake_log)
+    deployer = RecordingDeployer()
+    deployer.installed_packages = {"ntp"}
+    workflow = FrameDeployWorkflow(
+        db=None, redis=None, frame=frame, deployer=deployer, temp_dir="", binary_builder=FakeBinaryBuilder()
     )
 
     plan = await workflow.plan("full")
 
-    assert captured_kwargs == [
-        {
-            "allow_cross_compile": False,
-            "force_cross_compile": False,
-            "allow_on_device_fallback": True,
-            "compilation_mode": "precompiled",
-        }
-    ]
-    assert "Cross compilation setting: global" in plan.notes
+    assert isinstance(plan.full_deploy, FullDeployPlan)
+    unavailable = plan.full_deploy.unavailable
+    assert unavailable and unavailable.startswith(
+        "Full deploy unavailable: no FrameOS release is published for debian-bullseye-arm64"
+    )
+    assert "bookworm or newer" in unavailable
+    assert "Fast deploys (scenes and settings) keep working" in unavailable
+    assert unavailable in plan.notes
+    assert plan.to_dict()["full_deploy"]["unavailable"] == unavailable
+
+    deployer.commands.clear()
+    with pytest.raises(RuntimeError, match="Full deploy unavailable"):
+        await workflow._execute_full(plan)
+    assert frame.status == "ready"
+    assert deployer.commands == []
+    assert logs == [("stderr", f"🔷 {unavailable}")]
+
+
+@pytest.mark.asyncio
+async def test_plan_lists_the_scenes_that_carry_nim(monkeypatch: pytest.MonkeyPatch):
+    frame = SimpleNamespace(
+        id=23,
+        name="NimScenes",
+        ssh_keys=[],
+        rpios={},
+        reboot=None,
+        https_proxy={"enable": False},
+        scenes=[
+            {"id": "plain", "name": "Plain", "nodes": []},
+            {"id": "old", "name": "Heat timer", "nodes": [{"id": "c", "type": "code", "data": {"code": "1 + 1"}}]},
+        ],
+        last_successful_deploy={"frameos_version": "9.9.9", "https_proxy": {"enable": False}},
+        last_successful_deploy_at="2026-01-01T00:00:00+00:00",
+        to_dict=lambda: {"id": 23, "name": "NimScenes", "https_proxy": {"enable": False}},
+    )
+    _patch_plan_settings(monkeypatch)
+    workflow = FrameDeployWorkflow(
+        db=None,
+        redis=None,
+        frame=frame,
+        deployer=FakeDeployer(installed_packages={"ntp"}),
+        temp_dir="",
+        binary_builder=FakePrecompiledBinaryBuilder(),
+    )
+
+    for mode in ("fast", "full", "combined"):
+        plan = await workflow.plan(mode)
+        data = plan.to_dict()
+        # Top level, where the deploy drawer reads it.
+        assert data["nim_scenes"] == [{"id": "old", "name": "Heat timer"}]
+        assert any('Scene "Heat timer" carries Nim' in note and "nim-converter" in note for note in data["notes"])
+
+    frame.scenes = [{"id": "plain", "name": "Plain", "nodes": []}]
+    assert (await workflow.plan("fast")).to_dict()["nim_scenes"] == []
 
 
 @pytest.mark.asyncio
 async def test_full_plan_supports_buildroot_without_remote_apt(monkeypatch: pytest.MonkeyPatch):
-    captured_kwargs: list[dict] = []
-
     class BuildrootDeployer(FakeDeployer):
         async def get_distro(self) -> str:
             return "buildroot"
@@ -474,279 +509,43 @@ async def test_full_plan_supports_buildroot_without_remote_apt(monkeypatch: pyte
             return "aarch64"
 
         async def get_distro_version(self) -> str:
-            return "22.04"
+            return "2025.02.13"
 
         async def get_total_memory_mb(self) -> int:
             return 512
 
-    class BuildrootBinaryBuilder(FakeBinaryBuilder):
-        async def plan_build(self, **kwargs) -> FrameBinaryPlan:
-            captured_kwargs.append(kwargs)
-            return FrameBinaryPlan(
-                build_id="build12345678",
-                target=TargetMetadata(arch="aarch64", distro="buildroot", version="22.04"),
-                compilation_mode="static",
-                allow_cross_compile=kwargs["allow_cross_compile"],
-                force_cross_compile=kwargs["force_cross_compile"],
-                cross_compile_supported=True,
-                build_host_configured=False,
-                will_attempt_cross_compile=True,
-                prebuilt_entry=None,
-                prebuilt_target=None,
-            )
-
+    builder = CapturingBinaryBuilder()
     frame = SimpleNamespace(
         id=29,
         name="BuildrootFull",
         mode="buildroot",
         ssh_keys=[],
-        buildroot={"compilationMode": "static"},
-        rpios={"crossCompilation": "never"},
+        buildroot={},
+        rpios={},
         reboot=None,
         last_successful_deploy={"frameos_version": "9.9.9"},
         last_successful_deploy_at="2026-01-01T00:00:00+00:00",
         to_dict=lambda: {"id": 29, "name": "BuildrootFull", "mode": "buildroot"},
     )
-    monkeypatch.setattr("app.tasks.frame_deploy_workflow.drivers_for_frame", lambda _frame: {"waveshare": SimpleNamespace()})
-    monkeypatch.setattr("app.tasks.frame_deploy_workflow.get_settings_dict", lambda _db, project_id=None: {})
-    monkeypatch.setattr("app.tasks.frame_deploy_workflow.select_ssh_keys_for_frame", lambda _frame, _settings: [])
-    monkeypatch.setattr("app.tasks.frame_deploy_workflow.normalize_ssh_keys", lambda _settings: [])
+    _patch_plan_settings(monkeypatch, {"waveshare": SimpleNamespace()})
 
     workflow = FrameDeployWorkflow(
-        db=None,
-        redis=None,
-        frame=frame,
-        deployer=BuildrootDeployer(),
-        temp_dir="",
-        binary_builder=BuildrootBinaryBuilder(),
+        db=None, redis=None, frame=frame, deployer=BuildrootDeployer(), temp_dir="", binary_builder=builder
     )
-
     plan = await workflow.plan("full")
 
-    assert captured_kwargs == [
-            {
-                "allow_cross_compile": True,
-                "force_cross_compile": True,
-                "allow_on_device_fallback": False,
-                "compilation_mode": "static",
-            }
-        ]
-    assert plan.full_deploy is not None
+    assert builder.calls == [
+        {"target_override": TargetMetadata(arch="aarch64", distro="buildroot", version="2025.02.13")}
+    ]
+    assert isinstance(plan.full_deploy, FullDeployPlan)
     assert plan.full_deploy.target["distro"] == "buildroot"
     assert plan.full_deploy.package_plans == []
     assert plan.full_deploy.package_alternatives == []
-    assert plan.full_deploy.remote_build_fallback_package_plans == []
-    assert plan.full_deploy.quickjs_required_if_remote_build is False
-
-
-@pytest.mark.asyncio
-async def test_full_plan_buildroot_default_uses_precompiled_without_build_environment(
-    monkeypatch: pytest.MonkeyPatch,
-):
-    captured_kwargs: list[dict] = []
-
-    class BuildrootDeployer(FakeDeployer):
-        async def get_distro(self) -> str:
-            return "buildroot"
-
-        async def get_cpu_architecture(self) -> str:
-            return "aarch64"
-
-        async def get_distro_version(self) -> str:
-            return "2025.02.13"
-
-        async def get_total_memory_mb(self) -> int:
-            return 512
-
-    class BuildrootPrecompiledBinaryBuilder(FakeBinaryBuilder):
-        async def plan_build(self, **kwargs) -> FrameBinaryPlan:
-            captured_kwargs.append(kwargs)
-            return FrameBinaryPlan(
-                build_id="build12345678",
-                target=TargetMetadata(arch="aarch64", distro="buildroot", version="2025.02.13"),
-                compilation_mode="precompiled",
-                allow_cross_compile=kwargs["allow_cross_compile"],
-                force_cross_compile=kwargs["force_cross_compile"],
-                cross_compile_supported=True,
-                build_host_configured=False,
-                will_attempt_cross_compile=False,
-                prebuilt_entry=None,
-                prebuilt_target="debian-bookworm-arm64",
-                requested_compilation_mode="precompiled",
-                allow_on_device_fallback=kwargs["allow_on_device_fallback"],
-                will_attempt_precompiled=True,
-                precompiled_release_url="https://example.test/frameos.tar.gz",
-            )
-
-    frame = SimpleNamespace(
-        id=31,
-        name="BuildrootPrecompiled",
-        mode="buildroot",
-        ssh_keys=[],
-        buildroot={},
-        rpios={"crossCompilation": "never"},
-        reboot=None,
-        last_successful_deploy={"frameos_version": "9.9.9"},
-        last_successful_deploy_at="2026-01-01T00:00:00+00:00",
-        to_dict=lambda: {"id": 31, "name": "BuildrootPrecompiled", "mode": "buildroot"},
-    )
-    monkeypatch.setattr("app.tasks.frame_deploy_workflow.drivers_for_frame", lambda _frame: {})
-    monkeypatch.setattr(
-        "app.tasks.frame_deploy_workflow.get_settings_dict",
-        lambda _db, project_id=None: {"buildEnvironment": {"provider": "none"}},
-    )
-    monkeypatch.setattr("app.tasks.frame_deploy_workflow.select_ssh_keys_for_frame", lambda _frame, _settings: [])
-    monkeypatch.setattr("app.tasks.frame_deploy_workflow.normalize_ssh_keys", lambda _settings: [])
-
-    workflow = FrameDeployWorkflow(
-        db=None,
-        redis=None,
-        frame=frame,
-        deployer=BuildrootDeployer(),
-        temp_dir="",
-        binary_builder=BuildrootPrecompiledBinaryBuilder(),
-    )
-
-    plan = await workflow.plan("full")
-
-    assert captured_kwargs == [
-        {
-            "allow_cross_compile": False,
-            "force_cross_compile": False,
-            "allow_on_device_fallback": False,
-            "compilation_mode": "precompiled",
-        }
-    ]
-    assert plan.full_deploy is not None
-    assert plan.full_deploy.binary_plan.will_attempt_precompiled is True
-    assert plan.full_deploy.binary_plan.prebuilt_target == "debian-bookworm-arm64"
-    assert plan.full_deploy.package_plans == []
-    assert plan.full_deploy.remote_build_fallback_package_plans == []
-
-
-@pytest.mark.asyncio
-async def test_full_plan_buildroot_source_fallback_requires_build_environment(
-    monkeypatch: pytest.MonkeyPatch,
-):
-    class BuildrootDeployer(FakeDeployer):
-        async def get_distro(self) -> str:
-            return "buildroot"
-
-        async def get_cpu_architecture(self) -> str:
-            return "aarch64"
-
-        async def get_distro_version(self) -> str:
-            return "2025.02.13"
-
-        async def get_total_memory_mb(self) -> int:
-            return 512
-
-    class BuildrootSourceFallbackBinaryBuilder(FakeBinaryBuilder):
-        async def plan_build(self, **kwargs) -> FrameBinaryPlan:
-            return FrameBinaryPlan(
-                build_id="build12345678",
-                target=TargetMetadata(arch="aarch64", distro="buildroot", version="2025.02.13"),
-                compilation_mode="static",
-                allow_cross_compile=kwargs["allow_cross_compile"],
-                force_cross_compile=kwargs["force_cross_compile"],
-                cross_compile_supported=True,
-                build_host_configured=False,
-                will_attempt_cross_compile=False,
-                prebuilt_entry=None,
-                prebuilt_target="debian-bookworm-arm64",
-                requested_compilation_mode="precompiled",
-                allow_on_device_fallback=kwargs["allow_on_device_fallback"],
-                will_attempt_precompiled=False,
-                precompiled_skip_reason="1 compiled scene is configured",
-            )
-
-    frame = SimpleNamespace(
-        id=32,
-        name="BuildrootCompiledScene",
-        mode="buildroot",
-        ssh_keys=[],
-        buildroot={},
-        rpios={"crossCompilation": "never"},
-        reboot=None,
-        last_successful_deploy={"frameos_version": "9.9.9"},
-        last_successful_deploy_at="2026-01-01T00:00:00+00:00",
-        to_dict=lambda: {"id": 32, "name": "BuildrootCompiledScene", "mode": "buildroot"},
-    )
-    monkeypatch.setattr("app.tasks.frame_deploy_workflow.drivers_for_frame", lambda _frame: {})
-    monkeypatch.setattr(
-        "app.tasks.frame_deploy_workflow.get_settings_dict",
-        lambda _db, project_id=None: {"buildEnvironment": {"provider": "none"}},
-    )
-    monkeypatch.setattr("app.tasks.frame_deploy_workflow.select_ssh_keys_for_frame", lambda _frame, _settings: [])
-    monkeypatch.setattr("app.tasks.frame_deploy_workflow.normalize_ssh_keys", lambda _settings: [])
-
-    workflow = FrameDeployWorkflow(
-        db=None,
-        redis=None,
-        frame=frame,
-        deployer=BuildrootDeployer(),
-        temp_dir="",
-        binary_builder=BuildrootSourceFallbackBinaryBuilder(),
-    )
-
-    with pytest.raises(RuntimeError, match="Buildroot deploys can use a precompiled FrameOS release only"):
-        await workflow.plan("full")
-
-
-@pytest.mark.asyncio
-async def test_full_plan_buildroot_explicit_source_build_requires_build_environment(
-    monkeypatch: pytest.MonkeyPatch,
-):
-    class BuildrootDeployer(FakeDeployer):
-        async def get_distro(self) -> str:
-            return "buildroot"
-
-        async def get_cpu_architecture(self) -> str:
-            return "aarch64"
-
-        async def get_distro_version(self) -> str:
-            return "2025.02.13"
-
-        async def get_total_memory_mb(self) -> int:
-            return 512
-
-    frame = SimpleNamespace(
-        id=33,
-        name="BuildrootStatic",
-        mode="buildroot",
-        ssh_keys=[],
-        buildroot={"compilationMode": "static"},
-        rpios={"crossCompilation": "never"},
-        reboot=None,
-        last_successful_deploy={"frameos_version": "9.9.9"},
-        last_successful_deploy_at="2026-01-01T00:00:00+00:00",
-        to_dict=lambda: {"id": 33, "name": "BuildrootStatic", "mode": "buildroot"},
-    )
-    monkeypatch.setattr("app.tasks.frame_deploy_workflow.drivers_for_frame", lambda _frame: {})
-    monkeypatch.setattr(
-        "app.tasks.frame_deploy_workflow.get_settings_dict",
-        lambda _db, project_id=None: {"buildEnvironment": {"provider": "none"}},
-    )
-    monkeypatch.setattr("app.tasks.frame_deploy_workflow.select_ssh_keys_for_frame", lambda _frame, _settings: [])
-    monkeypatch.setattr("app.tasks.frame_deploy_workflow.normalize_ssh_keys", lambda _settings: [])
-
-    workflow = FrameDeployWorkflow(
-        db=None,
-        redis=None,
-        frame=frame,
-        deployer=BuildrootDeployer(),
-        temp_dir="",
-        binary_builder=FakeBinaryBuilder(),
-    )
-
-    with pytest.raises(RuntimeError, match="Buildroot source deploys require Docker"):
-        await workflow.plan("full")
+    assert plan.full_deploy.unavailable is None
 
 
 @pytest.mark.asyncio
 async def test_full_plan_corrects_buildroot_mode_when_target_is_ubuntu(monkeypatch: pytest.MonkeyPatch):
-    captured_kwargs: list[dict] = []
-
     class UbuntuDeployer(FakeDeployer):
         def __init__(self):
             super().__init__(installed_packages={"ntp"})
@@ -764,39 +563,20 @@ async def test_full_plan_corrects_buildroot_mode_when_target_is_ubuntu(monkeypat
         async def log(self, log_type: str, message: str) -> None:
             self.logs.append((log_type, message))
 
-    class UbuntuBinaryBuilder(FakeBinaryBuilder):
-        async def plan_build(self, **kwargs) -> FrameBinaryPlan:
-            captured_kwargs.append(kwargs)
-            return FrameBinaryPlan(
-                build_id="build12345678",
-                target=TargetMetadata(arch="aarch64", distro="ubuntu", version="noble"),
-                compilation_mode="static",
-                allow_cross_compile=kwargs["allow_cross_compile"],
-                force_cross_compile=kwargs["force_cross_compile"],
-                cross_compile_supported=True,
-                build_host_configured=False,
-                will_attempt_cross_compile=False,
-                prebuilt_entry=None,
-                prebuilt_target=None,
-            )
-
     frame = SimpleNamespace(
         id=30,
         name="MisconfiguredUbuntu",
         mode="buildroot",
         ssh_user="root",
         ssh_keys=[],
-        buildroot={"compilationMode": "static"},
-        rpios={"crossCompilation": "never", "compilationMode": "precompiled"},
+        buildroot={},
+        rpios={},
         reboot=None,
         last_successful_deploy={"frameos_version": "9.9.9"},
         last_successful_deploy_at="2026-01-01T00:00:00+00:00",
         to_dict=lambda: {"id": 30, "name": "MisconfiguredUbuntu", "mode": frame.mode, "ssh_user": frame.ssh_user},
     )
-    monkeypatch.setattr("app.tasks.frame_deploy_workflow.drivers_for_frame", lambda _frame: {})
-    monkeypatch.setattr("app.tasks.frame_deploy_workflow.get_settings_dict", lambda _db, project_id=None: {})
-    monkeypatch.setattr("app.tasks.frame_deploy_workflow.select_ssh_keys_for_frame", lambda _frame, _settings: [])
-    monkeypatch.setattr("app.tasks.frame_deploy_workflow.normalize_ssh_keys", lambda _settings: [])
+    _patch_plan_settings(monkeypatch)
 
     deployer = UbuntuDeployer()
     workflow = FrameDeployWorkflow(
@@ -805,7 +585,7 @@ async def test_full_plan_corrects_buildroot_mode_when_target_is_ubuntu(monkeypat
         frame=frame,
         deployer=deployer,
         temp_dir="",
-        binary_builder=UbuntuBinaryBuilder(),
+        binary_builder=FakePrecompiledBinaryBuilder(),
     )
 
     plan = await workflow.plan("full")
@@ -814,58 +594,12 @@ async def test_full_plan_corrects_buildroot_mode_when_target_is_ubuntu(monkeypat
     assert frame.ssh_user == "pi"
     assert plan.frame_dict["mode"] == "rpios"
     assert plan.frame_dict["ssh_user"] == "pi"
-    assert captured_kwargs == [
-        {
-            "allow_cross_compile": True,
-            "force_cross_compile": False,
-            "allow_on_device_fallback": False,
-            "compilation_mode": "precompiled",
-        }
-    ]
     assert plan.full_deploy is not None
     assert plan.full_deploy.target["distro"] == "ubuntu"
-    assert {pkg.name for pkg in plan.full_deploy.package_plans} >= {"hostapd", "build-essential"}
+    assert {pkg.name for pkg in plan.full_deploy.package_plans} >= {"hostapd"}
     # HTTPS is served by the runtime; the caddy package is no longer planned.
     assert "caddy" not in {pkg.name for pkg in plan.full_deploy.package_plans}
     assert deployer.logs == [("stdinfo", "🔷 Detected ubuntu; updating frame deployment mode from buildroot to rpios")]
-
-
-@pytest.mark.asyncio
-async def test_full_plan_maps_the_retired_shared_mode_to_a_single_binary(monkeypatch: pytest.MonkeyPatch):
-    captured_modes: list[str] = []
-
-    class CapturingBinaryBuilder(FakeBinaryBuilder):
-        async def plan_build(self, **kwargs) -> FrameBinaryPlan:
-            captured_modes.append(kwargs["compilation_mode"])
-            return await super().plan_build(**kwargs)
-
-    frame = SimpleNamespace(
-        id=3,
-        name="SharedExplicit",
-        ssh_keys=[],
-        rpios={"crossCompilation": "auto", "compilationMode": "shared"},
-        reboot=None,
-        last_successful_deploy={"frameos_version": "9.9.9"},
-        last_successful_deploy_at="2026-01-01T00:00:00+00:00",
-        to_dict=lambda: {"id": 3, "name": "SharedExplicit"},
-    )
-    monkeypatch.setattr("app.tasks.frame_deploy_workflow.drivers_for_frame", lambda _frame: {})
-    monkeypatch.setattr("app.tasks.frame_deploy_workflow.get_settings_dict", lambda _db, project_id=None: {})
-    monkeypatch.setattr("app.tasks.frame_deploy_workflow.select_ssh_keys_for_frame", lambda _frame, _settings: [])
-    monkeypatch.setattr("app.tasks.frame_deploy_workflow.normalize_ssh_keys", lambda _settings: [])
-
-    workflow = FrameDeployWorkflow(
-        db=None,
-        redis=None,
-        frame=frame,
-        deployer=FakeDeployer(),
-        temp_dir="",
-        binary_builder=CapturingBinaryBuilder(),
-    )
-
-    await workflow.plan("full")
-
-    assert captured_modes == ["static"]
 
 
 @pytest.mark.asyncio
@@ -926,11 +660,11 @@ async def test_combined_plan_includes_fast_and_full_sections(monkeypatch: pytest
     assert plan.fast_deploy is not None
     assert plan.full_deploy is not None
     assert any("Fast deploy keeps the frame configuration" in note for note in plan.notes)
-    assert any("Full deploy additionally rebuilds or uploads the FrameOS binary" in note for note in plan.notes)
+    assert any("Full deploy additionally installs the FrameOS release binary" in note for note in plan.notes)
 
 
 @pytest.mark.asyncio
-async def test_full_plan_reports_installed_state_and_remote_build_dependencies(monkeypatch: pytest.MonkeyPatch):
+async def test_full_plan_reports_installed_state(monkeypatch: pytest.MonkeyPatch):
     frame = SimpleNamespace(
         id=7,
         name="Office",
@@ -941,10 +675,7 @@ async def test_full_plan_reports_installed_state_and_remote_build_dependencies(m
         last_successful_deploy_at="2026-01-01T00:00:00+00:00",
         to_dict=lambda: {"id": 7, "name": "Office"},
     )
-    deployer = FakeDeployer(
-        installed_packages={"build-essential", "ntp", "python3-pip"},
-        existing_paths={"/srv/frameos/vendor/quickjs/quickjs-2026-06-04-quickts.2"},
-    )
+    deployer = FakeDeployer(installed_packages={"ntp", "python3-pip"})
     deployer.success_commands.update(
         {
             "systemctl is-enabled caddy.service >/dev/null 2>&1 || systemctl is-active caddy.service >/dev/null 2>&1",
@@ -965,16 +696,14 @@ async def test_full_plan_reports_installed_state_and_remote_build_dependencies(m
         frame=frame,
         deployer=deployer,
         temp_dir="",
-        binary_builder=FakeBinaryBuilder(),
+        binary_builder=FakePrecompiledBinaryBuilder(),
     )
 
     plan = await workflow.plan("full")
 
     assert plan.full_deploy is not None
-    assert plan.full_deploy.binary_plan.will_attempt_cross_compile is True
-    assert plan.full_deploy.quickjs_installed is True
     package_map = {pkg.name: pkg for pkg in plan.full_deploy.package_plans}
-    assert package_map["build-essential"].installed is True
+    assert "build-essential" not in package_map
     assert "libssl-dev" not in package_map
     assert "libunistring-dev" not in package_map
     assert "libtool" not in package_map
@@ -1004,7 +733,7 @@ async def test_full_plan_native_hyperpixel_uses_native_gpio_without_vendor_sync(
         id=30,
         name="NativeHyperPixel",
         ssh_keys=[],
-        rpios={"crossCompilation": "auto", "compilationMode": "precompiled"},
+        rpios={"crossCompilation": "auto"},
         reboot=None,
         last_successful_deploy={"frameos_version": "9.9.9"},
         last_successful_deploy_at="2026-01-01T00:00:00+00:00",
@@ -1036,58 +765,12 @@ async def test_full_plan_native_hyperpixel_uses_native_gpio_without_vendor_sync(
 
 
 @pytest.mark.asyncio
-async def test_full_plan_skips_remote_build_dependencies_for_precompiled(monkeypatch: pytest.MonkeyPatch):
-    frame = SimpleNamespace(
-        id=17,
-        name="PrecompiledFrame",
-        ssh_keys=[],
-        rpios={"crossCompilation": "auto", "compilationMode": "precompiled"},
-        reboot=None,
-        last_successful_deploy={"frameos_version": "9.9.9"},
-        last_successful_deploy_at="2026-01-01T00:00:00+00:00",
-        to_dict=lambda: {"id": 17, "name": "PrecompiledFrame"},
-    )
-    deployer = FakeDeployer()
-
-    monkeypatch.setattr("app.tasks.frame_deploy_workflow.drivers_for_frame", lambda _frame: {})
-    monkeypatch.setattr("app.tasks.frame_deploy_workflow.get_settings_dict", lambda _db, project_id=None: {})
-    monkeypatch.setattr("app.tasks.frame_deploy_workflow.select_ssh_keys_for_frame", lambda _frame, _settings: [])
-    monkeypatch.setattr("app.tasks.frame_deploy_workflow.normalize_ssh_keys", lambda _settings: [])
-
-    workflow = FrameDeployWorkflow(
-        db=None,
-        redis=None,
-        frame=frame,
-        deployer=deployer,
-        temp_dir="",
-        binary_builder=FakePrecompiledBinaryBuilder(),
-    )
-
-    plan = await workflow.plan("full")
-
-    assert plan.full_deploy is not None
-    assert plan.full_deploy.binary_plan.will_attempt_precompiled is True
-    assert plan.full_deploy.quickjs_required_if_remote_build is False
-    assert plan.full_deploy.remote_build_fallback_package_plans == []
-    package_names = {pkg.name for pkg in plan.full_deploy.package_plans}
-    assert "build-essential" not in package_names
-    assert "libssl-dev" not in package_names
-    assert "libunistring-dev" not in package_names
-    assert "libtool" not in package_names
-    assert "cmake" not in package_names
-    assert "pkg-config" not in package_names
-    assert "libatomic-ops-dev" not in package_names
-    assert "libicu-dev" not in package_names
-    assert "zlib1g-dev" not in package_names
-
-
-@pytest.mark.asyncio
 async def test_full_plan_includes_cifs_utils_for_enabled_mountpoints(monkeypatch: pytest.MonkeyPatch):
     frame = SimpleNamespace(
         id=18,
         name="MountedFrame",
         ssh_keys=[],
-        rpios={"crossCompilation": "auto", "compilationMode": "precompiled"},
+        rpios={"crossCompilation": "auto"},
         reboot=None,
         mountpoints={
             "enabled": True,
@@ -1128,7 +811,7 @@ async def test_full_plan_installs_ffmpeg_for_scenes_that_play_video(monkeypatch:
             id=19,
             name="VideoFrame",
             ssh_keys=[],
-            rpios={"crossCompilation": "auto", "compilationMode": "precompiled"},
+            rpios={"crossCompilation": "auto"},
             reboot=None,
             mountpoints=None,
             scenes=scenes,
@@ -1353,7 +1036,7 @@ async def test_post_deploy_plan_normalizes_legacy_reboot_crontab():
 
 
 @pytest.mark.asyncio
-async def test_full_plan_tracks_helper_actions_and_fallback_packages(monkeypatch: pytest.MonkeyPatch):
+async def test_full_plan_tracks_helper_actions(monkeypatch: pytest.MonkeyPatch):
     frame = SimpleNamespace(
         id=12,
         name="FallbackFrame",
@@ -1365,11 +1048,7 @@ async def test_full_plan_tracks_helper_actions_and_fallback_packages(monkeypatch
         to_dict=lambda: {"id": 12, "name": "FallbackFrame"},
     )
     deployer = FakeDeployer()
-
-    monkeypatch.setattr("app.tasks.frame_deploy_workflow.drivers_for_frame", lambda _frame: {})
-    monkeypatch.setattr("app.tasks.frame_deploy_workflow.get_settings_dict", lambda _db, project_id=None: {})
-    monkeypatch.setattr("app.tasks.frame_deploy_workflow.select_ssh_keys_for_frame", lambda _frame, _settings: [])
-    monkeypatch.setattr("app.tasks.frame_deploy_workflow.normalize_ssh_keys", lambda _settings: [])
+    _patch_plan_settings(monkeypatch)
 
     workflow = FrameDeployWorkflow(
         db=None,
@@ -1377,19 +1056,18 @@ async def test_full_plan_tracks_helper_actions_and_fallback_packages(monkeypatch
         frame=frame,
         deployer=deployer,
         temp_dir="",
-        binary_builder=FakeBinaryBuilder(),
+        binary_builder=FakePrecompiledBinaryBuilder(),
     )
 
     plan = await workflow.plan("full")
 
     assert plan.full_deploy is not None
     assert [helper.helper for helper in plan.full_deploy.dependency_helper_plans] == ["ensure_ntp"]
-    assert [pkg.name for pkg in plan.full_deploy.remote_build_fallback_package_plans] == ["libssl-dev"]
     assert "libssl-dev" not in {pkg.name for pkg in plan.full_deploy.package_plans}
 
 
 @pytest.mark.asyncio
-async def test_install_planned_remote_dependencies_uses_helper_and_fallback_plans(monkeypatch: pytest.MonkeyPatch):
+async def test_install_planned_remote_dependencies_uses_helper_and_package_plans(monkeypatch: pytest.MonkeyPatch):
     frame = SimpleNamespace(
         id=13,
         name="DependencyFrame",
@@ -1427,14 +1105,13 @@ async def test_install_planned_remote_dependencies_uses_helper_and_fallback_plan
         drivers=[],
         binary_plan=await FakeBinaryBuilder().plan_build(),
         dependency_helper_plans=[HelperActionPlan(helper="ensure_ntp", reason="time synchronization")],
-        package_plans=[PackagePlan(name="caddy", reason="proxy", installed=False)],
-        remote_build_fallback_package_plans=[PackagePlan(name="libssl-dev", reason="fallback", installed=False)],
+        package_plans=[PackagePlan(name="hostapd", reason="hotspot", installed=False)],
     )
 
-    await workflow._install_planned_remote_dependencies(full_plan=full_plan, cross_compiled=False)
+    await workflow._install_planned_remote_dependencies(full_plan=full_plan)
 
     assert helper_calls == ["ensure_ntp"]
-    assert package_calls == [("caddy", None), ("libssl-dev", None)]
+    assert package_calls == [("hostapd", None)]
 
 
 
@@ -2251,9 +1928,9 @@ async def test_execute_full_marks_stuck_deploy_as_undeployed(monkeypatch: pytest
     # cleared and the deploy CONTINUES — the per-frame Redis lock guards
     # against a concurrent one. Returning early used to log "completed" for
     # a deploy that never ran and cost the user a third click. The fake
-    # builder has no build step, so the deploy stops right after the reset
+    # builder has no release to fetch, so the deploy stops at the build step
     # and the status log shows the reset followed by the real start.
-    with pytest.raises(AttributeError):
+    with pytest.raises(RuntimeError, match="Full deploy unavailable"):
         await workflow._execute_full(plan)
 
     assert updated_statuses[:2] == ["uninitialized", "deploying"]
@@ -2283,7 +1960,7 @@ async def test_execute_full_does_not_activate_release_when_setup_fails(monkeypat
         frame=frame,
         deployer=deployer,
         temp_dir="",
-        binary_builder=FakeBinaryBuilder(),
+        binary_builder=FakePrecompiledBinaryBuilder(),
     )
     updated_statuses: list[str] = []
 
@@ -2299,16 +1976,10 @@ async def test_execute_full_does_not_activate_release_when_setup_fails(monkeypat
 
     async def fake_build_full_release_binary(_full_plan):
         await record_command("build")
-        return SimpleNamespace(
-            cross_compiled=True,
-            prebuilt_entry=None,
-            build_dir="/tmp/build",
-            driver_library_paths=[],
-        )
+        return SimpleNamespace(build_dir="/tmp/build", driver_library_paths=[])
 
-    async def fake_prepare_remote_for_full_release(**_kwargs):
-        await record_command("prepare_remote")
-        return None
+    async def fake_install_planned_remote_dependencies(**_kwargs):
+        await record_command("install_dependencies")
 
     async def fake_prepare_release_directory(_build_id):
         await record_command("prepare_release")
@@ -2330,7 +2001,7 @@ async def test_execute_full_does_not_activate_release_when_setup_fails(monkeypat
         lambda _full_plan: record_command("ssh_keys"),
     )
     monkeypatch.setattr(workflow, "_build_full_release_binary", fake_build_full_release_binary)
-    monkeypatch.setattr(workflow, "_prepare_remote_for_full_release", fake_prepare_remote_for_full_release)
+    monkeypatch.setattr(workflow, "_install_planned_remote_dependencies", fake_install_planned_remote_dependencies)
     monkeypatch.setattr(workflow, "_prepare_release_directory", fake_prepare_release_directory)
     monkeypatch.setattr(workflow, "_publish_release_binary", fake_publish_release_binary)
     monkeypatch.setattr(workflow, "_upload_release_metadata", fake_upload_release_metadata)
@@ -2347,7 +2018,7 @@ async def test_execute_full_does_not_activate_release_when_setup_fails(monkeypat
             target={},
             low_memory=False,
             drivers=[],
-            binary_plan=await FakeBinaryBuilder().plan_build(),
+            binary_plan=await FakePrecompiledBinaryBuilder().plan_build(),
             post_deploy={"final_action": "restart_frameos"},
         ),
     )
@@ -2392,7 +2063,7 @@ async def test_full_deploy_continues_when_legacy_shared_driver_setup_segfaults_a
         frame=frame,
         deployer=deployer,
         temp_dir="",
-        binary_builder=FakeBinaryBuilder(),
+        binary_builder=FakePrecompiledBinaryBuilder(),
     )
     updated_statuses: list[str] = []
 
@@ -2406,7 +2077,7 @@ async def test_full_deploy_continues_when_legacy_shared_driver_setup_segfaults_a
     monkeypatch.setattr("app.tasks.frame_deploy_workflow.ensure_sudo_available", lambda _deployer: record_command("sudo"))
     monkeypatch.setattr(workflow, "_install_authorized_keys_for_full_deploy", lambda _full_plan: record_command("ssh_keys"))
     monkeypatch.setattr(workflow, "_build_full_release_binary", lambda _full_plan: record_command("build"))
-    monkeypatch.setattr(workflow, "_prepare_remote_for_full_release", lambda **_kwargs: record_command("prepare_remote"))
+    monkeypatch.setattr(workflow, "_install_planned_remote_dependencies", lambda **_kwargs: record_command("install_dependencies"))
     monkeypatch.setattr(workflow, "_prepare_release_directory", lambda _build_id: record_command("prepare_release"))
     monkeypatch.setattr(workflow, "_publish_release_binary", lambda **_kwargs: record_command("publish_binary"))
     monkeypatch.setattr(workflow, "_upload_release_metadata", lambda _build_id: record_command("upload_metadata"))
@@ -2427,7 +2098,7 @@ async def test_full_deploy_continues_when_legacy_shared_driver_setup_segfaults_a
             target={},
             low_memory=False,
             drivers=[],
-            binary_plan=await FakeBinaryBuilder().plan_build(),
+            binary_plan=await FakePrecompiledBinaryBuilder().plan_build(),
             post_deploy={"final_action": "restart_frameos"},
         ),
     )
@@ -2474,47 +2145,6 @@ async def test_setup_json_reset_cleanup_skips_when_helper_absent():
 
     assert not any("Removing setup JSON reset helper" in message for _level, message in deployer.logs)
     assert not any("systemctl disable frameos-firstboot-setup.service" in command for command in deployer.commands)
-
-
-@pytest.mark.asyncio
-async def test_remote_build_uses_x86_feature_flags(monkeypatch: pytest.MonkeyPatch, tmp_path):
-    archive_path = tmp_path / "build_build12345678.tar.gz"
-    archive_path.write_bytes(b"archive")
-    frame = SimpleNamespace(id=24, name="RemoteBuildFlags")
-    deployer = RecordingDeployer()
-    deployer.db = None
-    deployer.redis = None
-    deployer.frame = frame
-    workflow = FrameDeployWorkflow(
-        db=None,
-        redis=None,
-        frame=frame,
-        deployer=deployer,
-        temp_dir="",
-        binary_builder=FakeBinaryBuilder(),
-    )
-    uploaded: list[str] = []
-
-    async def fake_upload_file(_db, _redis, _frame, remote_path, _data):
-        uploaded.append(remote_path)
-
-    monkeypatch.setattr("app.tasks.frame_deploy_workflow.upload_file", fake_upload_file)
-
-    await workflow._publish_remote_built_binary(
-        SimpleNamespace(
-            archive_path=str(archive_path),
-            build_dir=str(tmp_path / "build_build12345678"),
-            driver_library_paths=[],
-            target=TargetMetadata(arch="x86_64", distro="debian", version="bookworm"),
-        ),
-        "build12345678",
-        "/srv/frameos/releases/release_build12345678/frameos",
-        "quickjs-2026-06-04-quickts.2",
-    )
-
-    assert uploaded == ["/srv/frameos/build/build_build12345678.tar.gz"]
-    make_command = next(command for command in deployer.commands if "make -j$PARALLEL" in command)
-    assert "EXTRA_CFLAGS='-mavx2 -mavx -msse4.1 -mssse3 -mpclmul -mvpclmulqdq' make -j$PARALLEL" in make_command
 
 
 def _embedded_workflow_frame(**overrides) -> SimpleNamespace:
@@ -2596,7 +2226,6 @@ async def test_plan_full_for_embedded_returns_release_ota_plan():
     }
     assert payload["packages"] == []
     assert payload["binary"]["will_attempt_precompiled"] is False
-    assert payload["binary"]["cross_compile_supported"] is False
     assert payload["embedded"]["action"] == "release_ota_upload_scenes"
     assert payload["embedded"]["otaSupported"] is True
     assert payload["embedded"]["releasePlatform"] == "esp32-s3-generic"
@@ -2972,14 +2601,8 @@ async def test_full_plan_reports_a_mode_correction_without_persisting_it(monkeyp
             return FrameBinaryPlan(
                 build_id="build12345678",
                 target=TargetMetadata(arch="aarch64", distro="ubuntu", version="noble"),
-                compilation_mode="static",
-                allow_cross_compile=kwargs["allow_cross_compile"],
-                force_cross_compile=kwargs["force_cross_compile"],
-                cross_compile_supported=True,
-                build_host_configured=False,
-                will_attempt_cross_compile=False,
-                prebuilt_entry=None,
-                prebuilt_target=None,
+                prebuilt_target="ubuntu-24.04-arm64",
+                will_attempt_precompiled=True,
             )
 
     frame = SimpleNamespace(
@@ -2988,8 +2611,8 @@ async def test_full_plan_reports_a_mode_correction_without_persisting_it(monkeyp
         mode="buildroot",
         ssh_user="root",
         ssh_keys=[],
-        buildroot={"compilationMode": "static"},
-        rpios={"crossCompilation": "never", "compilationMode": "precompiled"},
+        buildroot={},
+        rpios={},
         reboot=None,
         last_successful_deploy={"frameos_version": "9.9.9"},
         last_successful_deploy_at="2026-01-01T00:00:00+00:00",

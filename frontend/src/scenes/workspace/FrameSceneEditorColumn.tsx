@@ -2,15 +2,13 @@ import { BindLogic, useActions, useMountedLogic, useValues } from 'kea'
 import { useEffect, type ComponentType } from 'react'
 import {
   BoltIcon,
-  CodeBracketIcon,
   Cog6ToothIcon,
   PuzzlePieceIcon,
   ServerStackIcon,
   VariableIcon,
 } from '@heroicons/react/24/outline'
 
-import type { FrameId, FrameScene, FrameType } from '../../types'
-import { sceneIsCompiledForFrame } from '../../utils/sceneExecution'
+import type { FrameId } from '../../types'
 import { withIsLayout } from '../../utils/sceneLayouts'
 import { SceneEditorBody, SceneEditorInfoPanel, type SceneEditorPanel } from '../../embed/SceneEditorBody'
 import { sceneFileTreeLogic } from '../../embed/sceneFileTreeLogic'
@@ -21,7 +19,6 @@ import { diagramLogic } from '../frame/panels/Diagram/diagramLogic'
 import { Apps } from '../frame/panels/Apps/Apps'
 import { Events } from '../frame/panels/Events/Events'
 import { SceneJSON } from '../frame/panels/SceneJSON/SceneJSON'
-import { SceneSource } from '../frame/panels/SceneSource/SceneSource'
 import { SceneState } from '../frame/panels/SceneState/SceneState'
 import { workspaceLogic, type WorkspaceUtilityPanel } from './workspaceLogic'
 import { sceneUtilityPanelIsAllowed, workspaceMode } from './workspaceSurfaces'
@@ -29,9 +26,8 @@ import { sceneUtilityPanelIsAllowed, workspaceMode } from './workspaceSurfaces'
 // The diagram's side panels, the store editor's set (its Preview is the
 // workspace's own column): keyed by the workspace's utility panel names (the
 // URL's drawer hash, openWorkspaceSceneUtility), filtered by the control
-// plane's allow-list (workspaceSurfaces.ts). Source shows generated Nim, so
-// only a compiled scene has it.
-function framePanels(frameId: FrameId, frame: FrameType, scene: FrameScene | null): SceneEditorPanel[] {
+// plane's allow-list (workspaceSurfaces.ts).
+function framePanels(frameId: FrameId): SceneEditorPanel[] {
   const panels: (SceneEditorPanel & { panel: WorkspaceUtilityPanel })[] = [
     {
       panel: 'info',
@@ -52,7 +48,6 @@ function framePanels(frameId: FrameId, frame: FrameType, scene: FrameScene | nul
       icon: <BoltIcon className="h-5 w-5" />,
       render: (scene) => <Events frameId={frameId} sceneId={scene.id} />,
     },
-    { panel: 'source', label: 'Source', icon: <CodeBracketIcon className="h-5 w-5" />, render: () => <SceneSource /> },
     {
       panel: 'json',
       label: 'JSON',
@@ -61,11 +56,7 @@ function framePanels(frameId: FrameId, frame: FrameType, scene: FrameScene | nul
     },
   ]
   const mode = workspaceMode()
-  return panels.filter(
-    (definition) =>
-      sceneUtilityPanelIsAllowed(mode, definition.panel) &&
-      (definition.panel !== 'source' || sceneIsCompiledForFrame(scene, frame.mode))
-  )
+  return panels.filter((definition) => sceneUtilityPanelIsAllowed(mode, definition.panel))
 }
 
 /** Selects the node the route names (?nodeId=, from an app's "Back to
@@ -138,7 +129,7 @@ function FrameSceneEditor({ frameId, ...props }: SceneWorkspaceEditorProps & { f
           setSelectedSceneId={() => {}}
           scenes={[scene]}
           theme={props.theme ?? 'light'}
-          panels={framePanels(frameId, frame, scene)}
+          panels={framePanels(frameId)}
           template={null}
           nested
           activePanel={utilityPanel}

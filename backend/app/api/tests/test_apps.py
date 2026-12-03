@@ -25,7 +25,7 @@ async def test_api_apps_source(async_client):
     """
     Test that /api/apps/source returns the source code for a given app.
     """
-    response = await async_client.get('/api/apps/source?keyword=logic/ifElse')
+    response = await async_client.get('/api/apps/source?keyword=render/text')
     data = response.json()
     assert response.status_code == 200, "Expected /api/apps/source to return status 200"
     assert 'app.nim' in data, "Expected 'app.nim' to be part of the returned sources"
@@ -130,3 +130,16 @@ async def test_api_apps_accepts_labelled_select_options(async_client, monkeypatc
     assert response.status_code == 200, response.text
     field = response.json()['apps']['data/labelled']['fields'][0]
     assert field['options'] == ["auto", {"value": "et", "label": "Eesti"}]
+
+
+@pytest.mark.asyncio
+async def test_validate_nim_source_says_nim_no_longer_runs(async_client):
+    # Compiled scenes were removed in 2026.12.0: a .nim file is never checked,
+    # it is pointed at the converter.
+    data = {'file': 'app.nim', 'source': 'proc get*(): string = "ok"'}
+    response = await async_client.post('/api/apps/validate_source', json=data)
+    assert response.status_code == 200
+    errors = response.json().get('errors')
+    assert len(errors) == 1
+    assert 'no longer runs Nim' in errors[0]['error']
+    assert 'nim-converter' in errors[0]['error']

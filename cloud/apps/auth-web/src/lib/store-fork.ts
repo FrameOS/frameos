@@ -30,8 +30,8 @@ import { identityRateLimitResponse } from "./rate-limit";
 import { storeBanRefusal } from "./store-ban";
 import { newSceneDailyLimit } from "./store-publish-limit";
 import {
-  compiledSceneHint,
-  compiledSceneNames,
+  nimSceneHint,
+  nimSceneNames,
   maxSceneZipBytes,
   maxScenesPerAccount,
   rebuildZip,
@@ -65,12 +65,12 @@ export async function forkStoreScene(
   if (!Array.isArray(input.scenes) || input.scenes.length === 0) {
     return jsonError("invalid_scenes", 400);
   }
-  // Publishing refuses compiled scenes; so does the fork, now, rather than
-  // minting a private scene no frame can be given.
-  const compiled = compiledSceneNames(input.scenes);
+  // Publishing refuses scenes that carry Nim; so does the fork, rather than
+  // minting a private scene no frame can run whole.
+  const compiled = nimSceneNames(input.scenes);
   if (compiled.length > 0) {
     return jsonError("scene_requires_compilation", 400, {
-      hint: compiledSceneHint,
+      hint: nimSceneHint,
       scenes: compiled,
     });
   }

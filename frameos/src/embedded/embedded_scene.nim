@@ -16,12 +16,6 @@ import frameos/utils/image
 import frameos/utils/qr
 import frameos/utils/status_screen
 
-# Fallback-scene parameters: the backend firmware build extracts these from
-# the frame's scene JSON and passes them as -d: defines (see build_nim.sh and
-# backend embedded_firmware.py).
-const frameosSceneName {.strdefine.}: string = "default"
-const frameosSceneBackground {.strdefine.}: string = "#ffffff"
-
 # The last status pushed from C: name, panel, ip, portal ssid, cloud state…
 # nil until the first push; the screen then shows what Nim knows on its own.
 var statusInfo: JsonNode = nil
@@ -114,8 +108,6 @@ proc buildStatusScreen*(canvas: Image; frameName: string): StatusScreen =
   result.notes = @["No scenes installed yet."]
   if onScreen:
     result.notes.add("Swipe down from the top for the frame's settings.")
-  if frameosSceneName.len > 0 and frameosSceneName != "default":
-    result.notes.add("Built-in scene: " & frameosSceneName)
 
 proc renderDemoInto*(canvas: Image; frameName: string; renderCount: int): Image =
   ## Draws the status screen into `canvas` (the persistent canvas) and returns
@@ -125,10 +117,6 @@ proc renderDemoInto*(canvas: Image; frameName: string; renderCount: int): Image 
   discard renderCount
   result = canvas
   drawStatusScreen(result, buildStatusScreen(canvas, frameName))
-  # A baked non-white background (frameosSceneBackground) used to tint the
-  # demo scene; the status screen is black-on-white by design, so the value
-  # is only kept for the build that still passes it.
-  discard frameosSceneBackground
 
 # ------------------------------------------------------- the portal's screen
 #

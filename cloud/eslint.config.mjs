@@ -43,10 +43,10 @@ export default tseslint.config(
       // Same exclusion, same reason: mounts EmbeddedReleaseFlasher.
       "**/src/test/shared-spa/embedded-release-flasher.test.tsx",
       // The USB board classifier type-imports embeddedUsbLogsModel; the
-      // scene-execution corpus runner imports frameDeployUtils. Both are in
-      // the tsconfig exclude for the same strict-compiler reason.
+      // scene-Nim corpus runner imports utils/sceneApps. Both are in the
+      // tsconfig exclude for the same strict-compiler reason.
       "**/src/test/shared-spa/usb-board-identity.test.ts",
-      "**/src/test/shared-spa/scene-execution-fixtures.test.ts",
+      "**/src/test/shared-spa/scene-nim-fixtures.test.ts",
       // Same exclusion, same reason: imports utils/sceneApps.
       "**/src/test/shared-spa/app-list-category.test.ts",
       // Same exclusion, same reason: mounts embeddedUsbConnectLogic.

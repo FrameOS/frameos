@@ -2,12 +2,12 @@ import { MakeLogicType, actions, connect, kea, key, path, props, reducers, selec
 import { FrameScene, RepositoryType, SceneNodeData, TemplateType, FrameId } from '../../../../types'
 import { findConnectedScenes } from '../Scenes/utils'
 import { framesModel } from '../../../../models/framesModel'
-import { sceneExecutionForFrame } from '../../../../utils/sceneExecution'
 import { fetchTemplateScenes } from './templatesLogic'
 import { livePreviewLogic } from '../Scenes/livePreviewLogic'
 import type { FrameType } from '../../../../types'
 import type { StateField } from '../../../../types'
 import { sceneStateFields } from '../../../../utils/refreshInterval'
+import { sceneCarriesNim } from '../../../../utils/sceneApps'
 
 export interface TemplateRowLogicProps {
   frameId?: FrameId
@@ -21,6 +21,7 @@ export interface templateRowLogicValues {
   canLoadRemoteScenes: boolean
   descriptionExpanded: boolean
   frameMode: 'buildroot' | 'embedded' | 'rpios' | undefined
+  nimSceneCount: number
   remoteScenes: FrameScene[] | null
   scenes: FrameScene[]
   trySceneConfig: {
@@ -53,13 +54,11 @@ export interface templateRowLogicMeta {
       frames: Record<FrameId, FrameType>,
       arg: FrameId | undefined
     ) => 'buildroot' | 'embedded' | 'rpios' | undefined
-    trySceneConfig: (
-      scenes: FrameScene[],
-      frameMode: 'buildroot' | 'embedded' | 'rpios' | undefined
-    ) => {
+    trySceneConfig: (scenes: FrameScene[]) => {
       mainScene: FrameScene
       payloadScenes: FrameScene[]
     } | null
+    nimSceneCount: (scenes: FrameScene[]) => number
     trySceneFields: (
       trySceneConfig: {
         mainScene: FrameScene
@@ -125,10 +124,9 @@ export const templateRowLogic = kea<templateRowLogicType>([
         frameId ? frames[frameId]?.mode : undefined,
     ],
     trySceneConfig: [
-      (s) => [s.scenes, s.frameMode],
-      (scenes: templateRowLogicValues['scenes'], frameMode: templateRowLogicValues['frameMode']) => {
-        const interpretedScenes = scenes.filter((scene) => sceneExecutionForFrame(scene, frameMode) === 'interpreted')
-        if (!interpretedScenes.length) {
+      (s) => [s.scenes],
+      (scenes: templateRowLogicValues['scenes']) => {
+        if (!scenes.length) {
           return null
         }
         const parentCounts = new Map<string, number>()
@@ -144,9 +142,9 @@ export const templateRowLogic = kea<templateRowLogicType>([
           }
         }
 
-        let mainScene = interpretedScenes[0]
+        let mainScene = scenes[0]
         let lowestParents = parentCounts.get(mainScene.id) ?? 0
-        for (const scene of interpretedScenes.slice(1)) {
+        for (const scene of scenes.slice(1)) {
           const parents = parentCounts.get(scene.id) ?? 0
           if (parents < lowestParents) {
             lowestParents = parents
@@ -157,6 +155,12 @@ export const templateRowLogic = kea<templateRowLogicType>([
         const payloadScenes = scenes.filter((scene) => connectedIds.has(scene.id))
         return { mainScene, payloadScenes }
       },
+    ],
+    // Scenes saved before FrameOS 2026.12.0 removed compiled scenes may still
+    // carry Nim: they install, run without those parts, and want converting.
+    nimSceneCount: [
+      (s) => [s.scenes],
+      (scenes: templateRowLogicValues['scenes']) => scenes.filter((scene) => sceneCarriesNim(scene)).length,
     ],
     trySceneFields: [
       (s) => [s.trySceneConfig],

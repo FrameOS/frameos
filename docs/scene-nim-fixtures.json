@@ -1,0 +1,414 @@
+{
+  "$comment": "Conformance corpus for the one scene rule left after compiled scenes were removed (FrameOS 2026.12.0): does a scene carry Nim that nothing runs? A scene-local app with app.nim/config.nim and no JavaScript sibling, a code node with Nim in data.code and nothing in data.codeJS, or a source node. Such a scene still renders what the interpreter can; every plane offers the converter (docs/nim-to-js-conversion.md) and the cloud store refuses it. `execution` is what normalizing a scene stamps: always \"interpreted\", an old \"compiled\" stamp included. Implementations: backend/app/utils/scene_execution.py (scene_carries_nim, normalize_scene_execution); frontend/src/utils/sceneApps.ts (sceneCarriesNim) + frontend/src/utils/sceneExecution.ts (normalizeSceneExecution); cloud/packages/scene-convert (sceneCarriesNim) + cloud/apps/auth-web/src/lib/store.ts (nimSceneNames). Runners: backend/app/utils/tests/test_scene_nim_fixtures.py and cloud/apps/auth-web/src/test/shared-spa/scene-nim-fixtures.test.ts. Add a case here first; a runner that disagrees is the bug.",
+  "scenes": [
+    {
+      "name": "plain interpreted scene with no settings key: absent means interpreted",
+      "scene": {
+        "id": "s-plain",
+        "name": "Plain",
+        "nodes": [
+          {
+            "id": "n1",
+            "type": "app",
+            "data": {
+              "keyword": "render/text"
+            }
+          }
+        ],
+        "edges": []
+      },
+      "carriesNim": false,
+      "execution": "interpreted"
+    },
+    {
+      "name": "explicit interpreted stamp",
+      "scene": {
+        "id": "s-interp",
+        "name": "Interp",
+        "nodes": [],
+        "edges": [],
+        "settings": {
+          "execution": "interpreted"
+        }
+      },
+      "carriesNim": false,
+      "execution": "interpreted"
+    },
+    {
+      "name": "an old compiled stamp on a scene with no Nim: nothing to convert, stamped interpreted",
+      "scene": {
+        "id": "s-compiled",
+        "name": "Compiled",
+        "nodes": [],
+        "edges": [],
+        "settings": {
+          "execution": "compiled"
+        }
+      },
+      "carriesNim": false,
+      "execution": "interpreted"
+    },
+    {
+      "name": "unknown execution value reads as interpreted everywhere",
+      "scene": {
+        "id": "s-banana",
+        "name": "Banana",
+        "nodes": [],
+        "edges": [],
+        "settings": {
+          "execution": "banana"
+        }
+      },
+      "carriesNim": false,
+      "execution": "interpreted"
+    },
+    {
+      "name": "settings present but no execution key",
+      "scene": {
+        "id": "s-nokey",
+        "name": "No key",
+        "nodes": [],
+        "edges": [],
+        "settings": {
+          "refreshInterval": 60
+        }
+      },
+      "carriesNim": false,
+      "execution": "interpreted"
+    },
+    {
+      "name": "Nim code node with no JavaScript twin",
+      "scene": {
+        "id": "s-nimcode",
+        "name": "Nim code",
+        "nodes": [
+          {
+            "id": "n1",
+            "type": "code",
+            "data": {
+              "code": "result = 1"
+            }
+          }
+        ],
+        "edges": []
+      },
+      "carriesNim": true,
+      "execution": "interpreted"
+    },
+    {
+      "name": "Nim code node with a JavaScript twin: the JavaScript runs, nothing to convert",
+      "scene": {
+        "id": "s-twin",
+        "name": "Twin",
+        "nodes": [
+          {
+            "id": "n1",
+            "type": "code",
+            "data": {
+              "code": "result = 1",
+              "codeJS": "return 1"
+            }
+          }
+        ],
+        "edges": []
+      },
+      "carriesNim": false,
+      "execution": "interpreted"
+    },
+    {
+      "name": "whitespace-only Nim code is not code",
+      "scene": {
+        "id": "s-ws",
+        "name": "Whitespace",
+        "nodes": [
+          {
+            "id": "n1",
+            "type": "code",
+            "data": {
+              "code": "   \n  "
+            }
+          }
+        ],
+        "edges": []
+      },
+      "carriesNim": false,
+      "execution": "interpreted"
+    },
+    {
+      "name": "JavaScript-only code node",
+      "scene": {
+        "id": "s-js",
+        "name": "JS",
+        "nodes": [
+          {
+            "id": "n1",
+            "type": "code",
+            "data": {
+              "codeJS": "return 1"
+            }
+          }
+        ],
+        "edges": []
+      },
+      "carriesNim": false,
+      "execution": "interpreted"
+    },
+    {
+      "name": "app node carrying Nim-only sources",
+      "scene": {
+        "id": "s-appnim",
+        "name": "App Nim",
+        "nodes": [
+          {
+            "id": "n1",
+            "type": "app",
+            "data": {
+              "keyword": "custom",
+              "sources": {
+                "app.nim": "proc run() = discard",
+                "config.json": "{}"
+              }
+            }
+          }
+        ],
+        "edges": []
+      },
+      "carriesNim": true,
+      "execution": "interpreted"
+    },
+    {
+      "name": "app node carrying config.nim only",
+      "scene": {
+        "id": "s-confignim",
+        "name": "Config Nim",
+        "nodes": [
+          {
+            "id": "n1",
+            "type": "app",
+            "data": {
+              "keyword": "custom",
+              "sources": {
+                "config.nim": "const x = 1"
+              }
+            }
+          }
+        ],
+        "edges": []
+      },
+      "carriesNim": true,
+      "execution": "interpreted"
+    },
+    {
+      "name": "app node with Nim sources AND a JavaScript sibling: the JavaScript runs, nothing to convert",
+      "scene": {
+        "id": "s-appboth",
+        "name": "App both",
+        "nodes": [
+          {
+            "id": "n1",
+            "type": "app",
+            "data": {
+              "keyword": "custom",
+              "sources": {
+                "app.nim": "proc run() = discard",
+                "app.ts": "export function run() {}"
+              }
+            }
+          }
+        ],
+        "edges": []
+      },
+      "carriesNim": false,
+      "execution": "interpreted"
+    },
+    {
+      "name": "app node with a .jsx source counts as JavaScript",
+      "scene": {
+        "id": "s-appjsx",
+        "name": "App jsx",
+        "nodes": [
+          {
+            "id": "n1",
+            "type": "app",
+            "data": {
+              "keyword": "custom",
+              "sources": {
+                "app.nim": "x",
+                "app.jsx": "export function run() {}"
+              }
+            }
+          }
+        ],
+        "edges": []
+      },
+      "carriesNim": false,
+      "execution": "interpreted"
+    },
+    {
+      "name": "empty app.nim string is not a Nim source",
+      "scene": {
+        "id": "s-appempty",
+        "name": "App empty",
+        "nodes": [
+          {
+            "id": "n1",
+            "type": "app",
+            "data": {
+              "keyword": "custom",
+              "sources": {
+                "app.nim": "",
+                "config.json": "{}"
+              }
+            }
+          }
+        ],
+        "edges": []
+      },
+      "carriesNim": false,
+      "execution": "interpreted"
+    },
+    {
+      "name": "scene-level app with Nim-only sources, referenced by keyword from a node",
+      "scene": {
+        "id": "s-sceneapp",
+        "name": "Scene app",
+        "apps": {
+          "myapp": {
+            "sources": {
+              "app.nim": "proc run() = discard"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "n1",
+            "type": "app",
+            "data": {
+              "keyword": "myapp"
+            }
+          }
+        ],
+        "edges": []
+      },
+      "carriesNim": true,
+      "execution": "interpreted"
+    },
+    {
+      "name": "scene-level app with Nim-only sources that no node references still carries Nim",
+      "scene": {
+        "id": "s-sceneapp-unref",
+        "name": "Scene app unreferenced",
+        "apps": {
+          "orphan": {
+            "sources": {
+              "app.nim": "proc run() = discard"
+            }
+          }
+        },
+        "nodes": [],
+        "edges": []
+      },
+      "carriesNim": true,
+      "execution": "interpreted"
+    },
+    {
+      "name": "scene-level app with a JavaScript source",
+      "scene": {
+        "id": "s-sceneapp-js",
+        "name": "Scene app JS",
+        "apps": {
+          "myapp": {
+            "sources": {
+              "app.ts": "export function run() {}",
+              "config.json": "{}"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "n1",
+            "type": "app",
+            "data": {
+              "keyword": "myapp"
+            }
+          }
+        ],
+        "edges": []
+      },
+      "carriesNim": false,
+      "execution": "interpreted"
+    },
+    {
+      "name": "source node",
+      "scene": {
+        "id": "s-source",
+        "name": "Source",
+        "nodes": [
+          {
+            "id": "n1",
+            "type": "source",
+            "data": {}
+          }
+        ],
+        "edges": []
+      },
+      "carriesNim": true,
+      "execution": "interpreted"
+    },
+    {
+      "name": "event, state and dispatch nodes never carry Nim",
+      "scene": {
+        "id": "s-events",
+        "name": "Events",
+        "nodes": [
+          {
+            "id": "n1",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "n2",
+            "type": "state",
+            "data": {
+              "keyword": "count"
+            }
+          },
+          {
+            "id": "n3",
+            "type": "dispatch",
+            "data": {
+              "keyword": "setSceneState"
+            }
+          }
+        ],
+        "edges": []
+      },
+      "carriesNim": false,
+      "execution": "interpreted"
+    },
+    {
+      "name": "an old compiled stamp AND Nim content: stamped interpreted, carries Nim, refused by the cloud store",
+      "scene": {
+        "id": "s-both",
+        "name": "Both",
+        "nodes": [
+          {
+            "id": "n1",
+            "type": "code",
+            "data": {
+              "code": "result = 1"
+            }
+          }
+        ],
+        "edges": [],
+        "settings": {
+          "execution": "compiled"
+        }
+      },
+      "carriesNim": true,
+      "execution": "interpreted"
+    }
+  ]
+}

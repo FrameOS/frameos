@@ -17,7 +17,6 @@ from arq import ArqRedis as Redis
 from sqlalchemy.orm import Session
 
 from app.drivers.devices import drivers_for_frame
-from app.codegen.drivers_nim import COMPILATION_MODE_PRECOMPILED, normalize_compilation_mode
 from app.models.assets import sync_assets
 from app.models.frame import (
     Frame,
@@ -31,11 +30,14 @@ from app.utils.frame_secrets import deployed_frame_snapshot
 from app.models.log import new_log as log
 from app.models.settings import get_settings_dict
 from app.tasks._frame_deployer import FrameDeployer
-from app.tasks.binary_builder import FrameBinaryBuilder, FrameBinaryBuildResult, FrameBinaryPlan
+from app.tasks.binary_builder import (
+    FrameBinaryBuilder,
+    FrameBinaryBuildResult,
+    FrameBinaryPlan,
+    full_deploy_unavailable_message,
+)
 from app.tasks.frame_deploy_helpers import (
-    DEFAULT_QUICKJS_VERSION,
     ensure_ntp_installed,
-    ensure_quickjs,
     ensure_sudo_available,
     icon,
     install_if_necessary,
@@ -53,7 +55,6 @@ from app.tasks.setup_json_reset import (
     render_setup_json_reset_service,
     setup_json_reset_file_path,
 )
-from app.utils.build_environment import selected_build_environment_provider
 from app.utils import embedded_assets
 from app.utils.frame_http import _fetch_frame_http_bytes
 from app.utils.remote_exec import upload_file
@@ -62,6 +63,8 @@ from app.utils.ssh_key_utils import normalize_ssh_keys, select_ssh_keys_for_fram
 from app.utils.retired_apps import frame_runtime_version, scenes_for_embedded_runtime
 from app.utils.versions import current_frameos_version, current_remote_version, version_tuple
 from app.utils.upgrade_stops import linux_deploy_upgrade_stop
+from app.utils.scene_execution import nim_scene_message, nim_scenes
+from app.utils.cross_compile import TargetMetadata
 
 REMOTE_RUNTIME_APT_PACKAGES = ("hostapd",)
 # The last FrameOS release whose runtime ran Caddy as its HTTPS proxy. Newer
@@ -72,16 +75,11 @@ REMOTE_RUNTIME_APT_PACKAGES = ("hostapd",)
 # whose deploy baseline already says it runs something newer is never probed
 # again.
 LAST_CADDY_FRAMEOS_VERSION = "2026.9.13"
-REMOTE_BUILD_APT_PACKAGES = ("build-essential",)
 
 HELPER_ENSURE_NTP = "ensure_ntp"
 FRAMEOS_AVAILABLE_COMMANDS = ("start", "check", "setup", "help")
 FRAME_SYNC_CURRENT_REVISION_KEY = "frame_sync_current_revision"
 FRAME_SYNC_DEPLOYED_REVISION_KEY = "frame_sync_deployed_revision"
-REMOTE_BUILD_FEATURE_CFLAGS = {
-    "amd64": ("-mavx2", "-mavx", "-msse4.1", "-mssse3", "-mpclmul", "-mvpclmulqdq"),
-    "x86_64": ("-mavx2", "-mavx", "-msse4.1", "-mssse3", "-mpclmul", "-mvpclmulqdq"),
-}
 
 
 def _new_frame_sync_deploy_revision(frame_dict: dict[str, Any]) -> str:
@@ -375,11 +373,7 @@ class FullDeployPlan:
     package_plans: list[PackagePlan] = field(default_factory=list)
     package_alternatives: list[PackageAlternativePlan] = field(default_factory=list)
     dependency_helper_plans: list[HelperActionPlan] = field(default_factory=list)
-    remote_build_fallback_package_plans: list[PackagePlan] = field(default_factory=list)
     vendor_sync_plans: list[VendorSyncPlan] = field(default_factory=list)
-    quickjs_required_if_remote_build: bool = False
-    quickjs_dirname: str | None = None
-    quickjs_installed: bool = False
     ssh_keys_need_install: bool = False
     selected_public_keys: list[str] = field(default_factory=list)
     known_public_keys: list[str] = field(default_factory=list)
@@ -389,6 +383,10 @@ class FullDeployPlan:
     # backend's (docs/upgrade-stops.md): {version, reason, message}. The full
     # deploy refuses while it is set.
     upgrade_stop: dict[str, str] | None = None
+    # No FrameOS release fits this frame (a distro outside the release
+    # matrix, such as Debian bullseye): what the full deploy refuses with.
+    # Since 2026.12.0 nothing builds FrameOS from source for one frame.
+    unavailable: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -398,15 +396,11 @@ class FullDeployPlan:
             "binary": self.binary_plan.to_dict(),
             "packages": [pkg.to_dict() for pkg in self.package_plans],
             "package_alternatives": [pkg.to_dict() for pkg in self.package_alternatives],
-            "quickjs": {
-                "required_if_remote_build": self.quickjs_required_if_remote_build,
-                "dirname": self.quickjs_dirname,
-                "installed": self.quickjs_installed,
-            },
             "ssh_keys_need_install": self.ssh_keys_need_install,
             "remote_upgrade": self.remote_upgrade.to_dict() if self.remote_upgrade else None,
             "post_deploy": self.post_deploy,
             "upgrade_stop": self.upgrade_stop,
+            "unavailable": self.unavailable,
         }
 
 
@@ -437,18 +431,10 @@ class EmbeddedFullDeployPlan:
             "low_memory": False,
             "drivers": [],
             "binary": {
-                "will_attempt_cross_compile": False,
                 "will_attempt_precompiled": False,
-                "cross_compile_supported": False,
-                "build_host_configured": False,
             },
             "packages": [],
             "package_alternatives": [],
-            "quickjs": {
-                "required_if_remote_build": False,
-                "dirname": None,
-                "installed": False,
-            },
             "ssh_keys_need_install": False,
             "remote_upgrade": None,
             "post_deploy": {},
@@ -475,6 +461,9 @@ class FrameDeployPlan:
     full_deploy: FullDeployPlan | EmbeddedFullDeployPlan | None = None
     fast_deploy: FastDeployPlan | None = None
     notes: list[str] = field(default_factory=list)
+    # The frame's scenes that carry Nim nothing runs ([{id, name}]): they
+    # render what the interpreter can, and the SPA offers the converter.
+    nim_scenes: list[dict[str, str]] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -484,6 +473,7 @@ class FrameDeployPlan:
             "build_id": self.build_id,
             "previous_frameos_version": self.previous_frameos_version,
             "notes": self.notes,
+            "nim_scenes": self.nim_scenes,
             "fast_deploy": self.fast_deploy.to_dict() if self.fast_deploy else None,
             "full_deploy": self.full_deploy.to_dict() if self.full_deploy else None,
         }
@@ -605,7 +595,15 @@ class FrameDeployWorkflow:
         else:
             raise ValueError(f"Unsupported deploy mode: {mode}")
         _apply_frame_sync_deploy_revision(self.frame, plan.frame_dict)
+        plan.nim_scenes = nim_scenes(getattr(self.frame, "scenes", None))
+        for scene in plan.nim_scenes:
+            plan.notes.append(nim_scene_message(scene["name"]))
         return plan
+
+    async def _log_nim_scenes(self, plan: FrameDeployPlan) -> None:
+        """One deploy log line per scene that carries Nim nothing runs."""
+        for scene in plan.nim_scenes:
+            await log(self.db, self.redis, int(self.frame.id), "stderr", f"{icon} {nim_scene_message(scene['name'])}")
 
     # Matches the arq job_timeout, so a crashed worker can never wedge a
     # frame's deploys for longer than the job itself could have run.
@@ -624,6 +622,7 @@ class FrameDeployWorkflow:
                       "If it is stuck, use \"Cancel deploy\" in the frame menu to clear it.")
             raise RuntimeError(f"Deploy already in progress for frame {self.frame.id}")
         try:
+            await self._log_nim_scenes(plan)
             if plan.mode == "fast":
                 if (getattr(self.frame, "mode", None) or "rpios") == "embedded":
                     await self._execute_embedded_fast(plan)
@@ -696,7 +695,7 @@ class FrameDeployWorkflow:
 
         notes = [
             "Fast deploy keeps the frame configuration and interpreted scenes up to date without rebuilding FrameOS.",
-            "Full deploy additionally rebuilds or uploads the FrameOS binary, installs any missing dependencies, and applies system-level changes.",
+            "Full deploy additionally installs the FrameOS release binary, installs any missing dependencies, and applies system-level changes.",
             *fast_plan.notes,
             *[note for note in full_plan.notes if note not in fast_plan.notes],
         ]
@@ -832,45 +831,15 @@ class FrameDeployWorkflow:
         driver_names = sorted(drivers.keys())
 
         settings = _get_frame_settings(self.db, self.frame)
-        build_environment_provider = selected_build_environment_provider(settings)
-        compile_settings = (self.frame.buildroot if is_buildroot else self.frame.rpios) or {}
-        compilation_mode = normalize_compilation_mode(compile_settings.get("compilationMode"))
-        buildroot_precompiled_requested = is_buildroot and compilation_mode == COMPILATION_MODE_PRECOMPILED
-        cross_compilation_setting = "always" if is_buildroot and not buildroot_precompiled_requested else "global"
-
-        if build_environment_provider == "none" and cross_compilation_setting == "always":
-            raise RuntimeError(
-                "Server-side compilation is disabled in global settings. Buildroot source deploys require Docker, "
-                "a build host, or Modal sandboxes because Buildroot targets cannot compile on device."
-            )
-
-        allow_cross_compile = build_environment_provider != "none"
-        force_cross_compile = (
-            is_buildroot and not buildroot_precompiled_requested
-        )
-        allow_on_device_fallback = False if is_buildroot else build_environment_provider == "none"
         binary_plan = await self.binary_builder.plan_build(
-            allow_cross_compile=allow_cross_compile,
-            force_cross_compile=force_cross_compile,
-            allow_on_device_fallback=allow_on_device_fallback,
-            compilation_mode=compilation_mode,
+            target_override=TargetMetadata(arch=arch, distro=distro, version=distro_version)
         )
-        # Lands in `last_successful_deploy`, so "which frames still get a
-        # source build" is one query (docs/legacy-source-builds.md).
         frame_dict["build_kind"] = binary_plan.build_kind
-        if is_buildroot and not binary_plan.will_attempt_precompiled:
-            binary_plan.force_cross_compile = True
-            if not binary_plan.cross_compile_supported:
-                raise RuntimeError(
-                    "Buildroot source deploys require cross-compilation, but this target architecture is not supported."
-                )
-            if build_environment_provider == "none":
-                raise RuntimeError(
-                    "Server-side compilation is disabled in global settings. Buildroot deploys can use a "
-                    "precompiled FrameOS release only when no compiled scenes are configured and a matching "
-                    "release binary exists. Choose Docker, build host, or Modal sandboxes as the build environment, "
-                    "or remove compiled scenes and use precompiled binaries."
-                )
+        unavailable = (
+            None
+            if binary_plan.will_attempt_precompiled
+            else full_deploy_unavailable_message(binary_plan.precompiled_skip_reason or "no FrameOS release fits this frame")
+        )
 
         selected_keys = select_ssh_keys_for_frame(self.frame, settings)
         selected_public_keys = [key.get("public") for key in selected_keys if key.get("public")]
@@ -891,21 +860,11 @@ class FrameDeployWorkflow:
             for alternative in package_alternatives
             if alternative.names == ["ntp", "ntpsec"] and not alternative.installed_package
         ]
-        remote_build_fallback_package_plans: list[PackagePlan] = []
 
         if not is_buildroot:
             for pkg_name in REMOTE_RUNTIME_APT_PACKAGES:
                 package_plans.append(await self._plan_package(pkg_name, "base remote deploy dependency"))
 
-        if not is_buildroot and not binary_plan.will_attempt_precompiled:
-            for pkg_name in REMOTE_BUILD_APT_PACKAGES:
-                package_plans.append(await self._plan_package(pkg_name, "base remote build dependency"))
-            if not binary_plan.will_attempt_cross_compile:
-                package_plans.append(await self._plan_package("libssl-dev", "OpenSSL headers for on-device FrameOS build"))
-            else:
-                remote_build_fallback_package_plans.append(
-                    await self._plan_package("libssl-dev", "OpenSSL headers if cross-compilation falls back to an on-device build")
-                )
         if not is_buildroot and _mountpoints_enabled(self.frame):
             package_plans.append(await self._plan_package("cifs-utils", "Samba/CIFS mountpoint support"))
 
@@ -935,49 +894,13 @@ class FrameDeployWorkflow:
                 )
             )
 
-        quickjs_required_if_remote_build = not is_buildroot and not force_cross_compile and not binary_plan.will_attempt_precompiled
-        quickjs_dirname = None
-        quickjs_installed = False
-        if quickjs_required_if_remote_build:
-            quickjs_version = (
-                binary_plan.prebuilt_entry.version_for("quickjs", DEFAULT_QUICKJS_VERSION)
-                if binary_plan.prebuilt_entry
-                else DEFAULT_QUICKJS_VERSION
-            )
-            quickjs_dirname = f"quickjs-{quickjs_version}"
-            quickjs_installed = await self._path_exists(f"/srv/frameos/vendor/quickjs/{quickjs_dirname}")
-            if not quickjs_installed and not binary_plan.will_attempt_cross_compile:
-                for pkg_name in (
-                    "libunistring-dev",
-                    "libtool",
-                    "cmake",
-                    "pkg-config",
-                    "libatomic-ops-dev",
-                    "libicu-dev",
-                    "zlib1g-dev",
-                ):
-                    package_plans.append(await self._plan_package(pkg_name, "QuickJS build dependency"))
-
         notes = [
             f"Detected distro: {distro} ({distro_version}), architecture: {arch}, total memory: {total_memory} MiB",
-            f"Cross compilation setting: {cross_compilation_setting}",
-            f"Compilation mode: {compilation_mode}",
         ]
-        if compilation_mode == COMPILATION_MODE_PRECOMPILED:
-            if binary_plan.will_attempt_precompiled:
-                notes.append("Precompiled FrameOS release will be used because all scenes are interpreted.")
-            else:
-                notes.append(
-                    "Precompiled FrameOS release will be skipped"
-                    + (
-                        f": {binary_plan.precompiled_skip_reason}."
-                        if binary_plan.precompiled_skip_reason
-                        else "."
-                    )
-                    + " Falling back to a single executable built from source."
-                )
-        if low_memory and not binary_plan.will_attempt_precompiled:
-            notes.append("Device is low memory; on-device build path will stop FrameOS before compilation.")
+        if unavailable:
+            notes.append(unavailable)
+        else:
+            notes.append("The FrameOS release for this frame will be installed.")
         if not selected_public_keys:
             notes.append("No SSH public keys selected for deployment.")
         elif ssh_keys_need_install:
@@ -1023,17 +946,14 @@ class FrameDeployWorkflow:
                 package_plans=package_plans,
                 package_alternatives=package_alternatives,
                 dependency_helper_plans=dependency_helper_plans,
-                remote_build_fallback_package_plans=remote_build_fallback_package_plans,
                 vendor_sync_plans=vendor_sync_plans,
-                quickjs_required_if_remote_build=quickjs_required_if_remote_build,
-                quickjs_dirname=quickjs_dirname,
-                quickjs_installed=quickjs_installed,
                 ssh_keys_need_install=ssh_keys_need_install,
                 selected_public_keys=selected_public_keys,
                 known_public_keys=known_public_keys,
                 remote_upgrade=remote_upgrade,
                 post_deploy=post_deploy,
                 upgrade_stop=upgrade_stop,
+                unavailable=unavailable,
             ),
             notes=notes,
         )
@@ -1608,6 +1528,11 @@ class FrameDeployWorkflow:
             message = upgrade_stop["message"]
             await log(self.db, self.redis, int(self.frame.id), "stderr", f"{icon} {message}")
             raise RuntimeError(message)
+        unavailable = full_plan.unavailable if isinstance(full_plan, FullDeployPlan) else None
+        if unavailable:
+            # No release fits this frame; nothing builds one from source.
+            await log(self.db, self.redis, int(self.frame.id), "stderr", f"{icon} {unavailable}")
+            raise RuntimeError(unavailable)
         frame = self.frame
         frame.status = "deploying"
         await update_frame(self.db, self.redis, frame)
@@ -1623,17 +1548,10 @@ class FrameDeployWorkflow:
             await self._progress("building", self._build_stage_detail(full_plan), kind="linux_full")
             build_result = await self._build_full_release_binary(full_plan)
             await self._progress("uploading", "dependencies and the release", kind="linux_full")
-            quickjs_dirname = await self._prepare_remote_for_full_release(
-                full_plan=full_plan,
-                build_result=build_result,
-                build_id=build_id,
-            )
+            if isinstance(full_plan, FullDeployPlan):
+                await self._install_planned_remote_dependencies(full_plan=full_plan)
             await self._prepare_release_directory(build_id)
-            await self._publish_release_binary(
-                build_result=build_result,
-                build_id=build_id,
-                quickjs_dirname=quickjs_dirname,
-            )
+            await self._publish_release_binary(build_result=build_result, build_id=build_id)
             await self._upload_release_metadata(build_id)
             await self._sync_vendor_dependencies(
                 full_plan=full_plan,
@@ -1670,12 +1588,7 @@ class FrameDeployWorkflow:
     def _build_stage_detail(full_plan: FullDeployPlan | EmbeddedFullDeployPlan) -> str:
         if not isinstance(full_plan, FullDeployPlan):
             return "fetching the release"
-        binary = full_plan.binary_plan.to_dict() if hasattr(full_plan.binary_plan, "to_dict") else {}
-        if binary.get("will_attempt_precompiled"):
-            return "fetching the precompiled release"
-        if binary.get("will_attempt_cross_compile"):
-            return "cross-compiling FrameOS"
-        return "building FrameOS on the frame"
+        return "fetching the release"
 
     async def _deploy_remote_for_full_deploy_if_needed(self, full_plan: FullDeployPlan) -> None:
         if not full_plan.remote_upgrade:
@@ -1731,41 +1644,10 @@ class FrameDeployWorkflow:
     async def _build_full_release_binary(self, full_plan: FullDeployPlan) -> FrameBinaryBuildResult:
         return await self.binary_builder.build(full_plan.binary_plan)
 
-    async def _prepare_remote_for_full_release(
-        self,
-        *,
-        full_plan: FullDeployPlan,
-        build_result: FrameBinaryBuildResult,
-        build_id: str,
-    ) -> str | None:
-        await self._stop_frameos_for_remote_build_if_needed(
-            full_plan=full_plan,
-            cross_compiled=build_result.cross_compiled,
-        )
-        await self._install_planned_remote_dependencies(
-            full_plan=full_plan,
-            cross_compiled=build_result.cross_compiled,
-        )
-        return await ensure_quickjs(
-            self.deployer,
-            prebuilt_entry=build_result.prebuilt_entry,
-            build_id=build_id,
-            cross_compiled=build_result.cross_compiled,
-            quickjs_installed=full_plan.quickjs_installed,
-            quickjs_dirname=full_plan.quickjs_dirname or f"quickjs-{DEFAULT_QUICKJS_VERSION}",
-        )
-
-    async def _stop_frameos_for_remote_build_if_needed(self, *, full_plan: FullDeployPlan, cross_compiled: bool) -> None:
-        if full_plan.low_memory and not cross_compiled:
-            await self.deployer.log("stdout", f"{icon} Low memory device, stopping FrameOS for compilation")
-            await self.deployer.exec_command("sudo -n systemctl stop frameos.service", raise_on_error=False)
-
-    async def _install_planned_remote_dependencies(self, *, full_plan: FullDeployPlan, cross_compiled: bool) -> None:
+    async def _install_planned_remote_dependencies(self, *, full_plan: FullDeployPlan) -> None:
         await self.deployer.log("stdout", f"{icon} Installing dependencies on remote")
         await self._run_dependency_helper_plans(full_plan.dependency_helper_plans)
         await self._install_package_plans(full_plan.package_plans)
-        if not cross_compiled:
-            await self._install_package_plans(full_plan.remote_build_fallback_package_plans)
 
     async def _run_dependency_helper_plans(self, helper_plans: list[HelperActionPlan]) -> None:
         for helper_plan in helper_plans:
@@ -1794,106 +1676,26 @@ class FrameDeployWorkflow:
         *,
         build_result: FrameBinaryBuildResult,
         build_id: str,
-        quickjs_dirname: str | None,
     ) -> None:
-        release_frameos_path = self._release_frameos_path(build_id)
-        if build_result.cross_compiled:
-            await self._publish_cross_compiled_binary(build_result, release_frameos_path)
-            await self._publish_cross_compiled_driver_libraries(build_result, build_id)
-            return
-        await self._publish_remote_built_binary(build_result, build_id, release_frameos_path, quickjs_dirname)
-
-    async def _publish_cross_compiled_binary(
-        self,
-        build_result: FrameBinaryBuildResult,
-        release_frameos_path: str,
-    ) -> None:
-        message = "Using precompiled FrameOS binary" if build_result.precompiled else "Using cross-compiled binary"
-        await self.deployer.log("stdout", f"{icon} {message}")
+        await self.deployer.log("stdout", f"{icon} Using the FrameOS release binary")
         if not build_result.binary_path:
-            raise RuntimeError("Cross compilation succeeded but binary path is unknown")
-        await upload_binary(self.deployer, build_result.binary_path, release_frameos_path)
-
-    async def _publish_cross_compiled_driver_libraries(
-        self,
-        build_result: FrameBinaryBuildResult,
-        build_id: str,
-    ) -> None:
-        await self._publish_cross_compiled_libraries(
+            raise RuntimeError("The FrameOS release has no binary")
+        await upload_binary(self.deployer, build_result.binary_path, self._release_frameos_path(build_id))
+        await self._publish_driver_libraries(
             local_paths=build_result.driver_library_paths,
-            label="driver",
             remote_dir=self._release_driver_dir(build_id),
         )
 
-    async def _publish_cross_compiled_libraries(
-        self,
-        *,
-        local_paths: list[str],
-        label: str,
-        remote_dir: str,
-    ) -> None:
+    async def _publish_driver_libraries(self, *, local_paths: list[str], remote_dir: str) -> None:
         if not local_paths:
             return
-        await self.deployer.log("stdout", f"{icon} Uploading shared {label} libraries")
+        await self.deployer.log("stdout", f"{icon} Uploading shared driver libraries")
         await self.deployer.exec_command(f"mkdir -p {shlex.quote(remote_dir)}")
         for local_path in local_paths:
             if not os.path.isfile(local_path):
-                raise RuntimeError(f"Shared {label} library missing after cross compilation: {local_path}")
+                raise RuntimeError(f"Shared driver library missing from the release: {local_path}")
             remote_path = f"{remote_dir}/{os.path.basename(local_path)}"
             await upload_binary(self.deployer, local_path, remote_path)
-
-    async def _publish_remote_built_binary(
-        self,
-        build_result: FrameBinaryBuildResult,
-        build_id: str,
-        release_frameos_path: str,
-        quickjs_dirname: str | None,
-    ) -> None:
-        await self.deployer.log("stdout", f"{icon} Building FrameOS on remote, no cross-compilation")
-        remote_archive_path = self._remote_build_archive_path(build_id)
-        remote_build_dir = self._remote_build_dir(build_id)
-        await self.deployer.log("stdout", f"> add {remote_archive_path}")
-
-        with open(build_result.archive_path, "rb") as fh:
-            data = fh.read()
-        await upload_file(
-            self.deployer.db,
-            self.deployer.redis,
-            self.deployer.frame,
-            remote_archive_path,
-            data,
-        )
-
-        await self.deployer.exec_command(
-            f"cd /srv/frameos/build && tar -xzf build_{build_id}.tar.gz && rm build_{build_id}.tar.gz"
-        )
-        if quickjs_dirname:
-            await self.deployer.exec_command(
-                f"ln -s /srv/frameos/vendor/quickjs/{quickjs_dirname} {remote_build_dir}/quickjs",
-            )
-        extra_cflags = " ".join(REMOTE_BUILD_FEATURE_CFLAGS.get(build_result.target.arch.lower(), ()))
-        make_prefix = f"EXTRA_CFLAGS={shlex.quote(extra_cflags)} " if extra_cflags else ""
-        await self.deployer.exec_command(
-            f"cd {remote_build_dir} && "
-            "PARALLEL_MEM=$(awk '/MemTotal/{printf \"%.0f\\n\", $2/1024/250}' /proc/meminfo) && "
-            "PARALLEL=$(($PARALLEL_MEM < $(nproc) ? $PARALLEL_MEM : $(nproc))) && "
-            f"{make_prefix}make -j$PARALLEL",
-            timeout=3600,
-        )
-        await self.deployer.exec_command(
-            f"cp {remote_build_dir}/frameos {release_frameos_path}"
-        )
-        local_paths = build_result.driver_library_paths
-        if local_paths:
-            release_dir = self._release_driver_dir(build_id)
-            await self.deployer.exec_command(f"mkdir -p {shlex.quote(release_dir)}")
-            for local_path in local_paths:
-                relative_path = os.path.relpath(local_path, build_result.build_dir)
-                remote_source = f"{remote_build_dir}/{relative_path}"
-                remote_dest = f"{release_dir}/{os.path.basename(local_path)}"
-                await self.deployer.exec_command(
-                    f"cp {shlex.quote(remote_source)} {shlex.quote(remote_dest)}"
-                )
 
     async def _upload_release_metadata(self, build_id: str) -> None:
         # The release directory gets this backend's own FrameOS: the scenes go
@@ -1918,7 +1720,6 @@ class FrameDeployWorkflow:
                 os.path.join(build_result.build_dir, "vendor", vendor_plan.vendor_folder),
                 vendor_plan.vendor_folder,
                 vendor_plan.label,
-                build_result.cross_compiled,
                 build_id,
                 vendor_plan.preserve_remote_paths,
             )
@@ -2145,14 +1946,6 @@ class FrameDeployWorkflow:
     @classmethod
     def _release_driver_dir(cls, build_id: str) -> str:
         return f"{cls._release_dir(build_id)}/drivers"
-
-    @staticmethod
-    def _remote_build_dir(build_id: str) -> str:
-        return f"/srv/frameos/build/build_{build_id}"
-
-    @staticmethod
-    def _remote_build_archive_path(build_id: str) -> str:
-        return f"/srv/frameos/build/build_{build_id}.tar.gz"
 
     async def _run_post_deploy_cleanup(self, *, post_deploy: dict[str, Any]) -> None:
         await self.deployer.log("stdout", f"{icon} Running final cleanup scripts")

@@ -369,9 +369,7 @@ async def test_create_local_build_archive_generates_shared_driver_makefiles(
     build_dir = temp_dir / f"build_{deployer.build_id}"
     build_dir.mkdir()
 
-    await deployer.create_local_build_archive(
-        str(build_dir), str(source_dir), "arm64", compilation_mode="precompiled"
-    )
+    await deployer.create_local_build_archive(str(build_dir), str(source_dir), "arm64")
 
     assert len(commands) == 2
     assert "-d:useMalloc" in commands[0]

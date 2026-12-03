@@ -23,8 +23,7 @@ import pytest
 from app.codegen.drivers_nim import (
     write_driver_library_nim,
     write_drivers_nim,
-    COMPILATION_MODE_PRECOMPILED,
-    COMPILATION_MODE_STATIC,
+    write_linked_drivers_nim,
 )
 from app.codegen.release_drivers_nim import (
     release_driver_specs,
@@ -82,13 +81,19 @@ def test_release_shared_drivers_module_imports_what_it_uses():
     assert_symbols_are_imported(source, "release shared drivers.nim")
 
 
-@pytest.mark.parametrize(
-    "mode", [COMPILATION_MODE_STATIC, COMPILATION_MODE_PRECOMPILED]
-)
-def test_per_frame_drivers_module_imports_what_it_uses(mode):
+def test_frame_drivers_module_imports_what_it_uses():
     drivers = {name: DRIVERS[name] for name in ("frameBuffer", "inky", "waveshare")}
-    source = write_drivers_nim(drivers, mode)
-    assert_symbols_are_imported(source, f"drivers.nim ({mode})")
+    source = write_drivers_nim(drivers)
+    assert_symbols_are_imported(source, "drivers.nim")
+
+
+def test_linked_drivers_module_imports_what_it_uses():
+    # The Android frame's registry: every driver linked into the binary.
+    drivers = {name: DRIVERS[name] for name in ("frameBuffer", "inky", "waveshare")}
+    source = write_linked_drivers_nim(drivers)
+    assert "DriverInstance = " in source
+    assert "DriverSpec(" not in source
+    assert_symbols_are_imported(source, "linked drivers.nim")
 
 
 def test_every_driver_library_imports_what_it_uses():
@@ -114,12 +119,10 @@ def test_both_host_generators_agree_on_their_frameos_imports():
     # what shipped the broken release.
     release = imported_modules(write_release_shared_drivers_nim(all_release_drivers()))
     drivers = {name: DRIVERS[name] for name in ("frameBuffer", "inky", "waveshare")}
-    shared = imported_modules(
-        write_drivers_nim(drivers, COMPILATION_MODE_PRECOMPILED)
-    )
+    shared = imported_modules(write_drivers_nim(drivers))
     frameos_release = {m for m in release if m.startswith("frameos/")}
     frameos_shared = {m for m in shared if m.startswith("frameos/")}
     assert frameos_shared <= frameos_release, (
-        "the per-frame precompiled generator imports frameos modules the "
+        "the frame.json generator imports frameos modules the "
         f"release generator does not: {sorted(frameos_shared - frameos_release)}"
     )

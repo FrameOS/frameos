@@ -48,7 +48,7 @@ from app.models.settings import get_settings_dict
 from app.utils.frame_secrets import SETTINGS_FINGERPRINTS_KEY, shipped_settings_fingerprints
 from app.utils.legacy_app_migration import migrate_legacy_apps_in_scenes
 from app.utils.retired_apps import retire_apps_in_scenes
-from app.utils.scene_execution import normalize_scenes_execution
+from app.utils.scene_execution import retire_compiled_scenes
 from app.utils.server_render import SERVER_RENDERED_BOARD_SCENE
 
 logger = logging.getLogger(__name__)
@@ -163,7 +163,7 @@ async def import_embedded_frame_scenes(
     # As a Pi's adoption takes its scenes: they may predate a retired app.
     migrate_legacy_apps_in_scenes(scenes)
     retire_apps_in_scenes(scenes)
-    normalize_scenes_execution(scenes)
+    retire_compiled_scenes(scenes)
 
     # The row as it is now: the board's check-ins wrote to it while it was read.
     db.refresh(frame)

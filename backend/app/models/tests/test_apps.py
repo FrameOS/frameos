@@ -24,7 +24,7 @@ async def test_get_local_frame_apps():
 
 @pytest.mark.asyncio
 async def test_get_one_app_sources():
-    sources = get_one_app_sources("logic/ifElse")
+    sources = get_one_app_sources("render/text")
     assert "app.nim" in sources
     assert "config.json" in sources
 

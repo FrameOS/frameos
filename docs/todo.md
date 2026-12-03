@@ -16,7 +16,8 @@ line in the map).
    hosts the frames' management WebSocket. Item 3 (the hub renders for thin
    clients) waits on a reason to ship, since its plans cannot be bought until
    billing resumes; item 2 (a hardware bench that runs on every release) has
-   not started; item 1 (delete the compiler) not before December 2026.
+   not started; item 1 is what is left of the compiler's deletion (2026.12.0):
+   closing the converter's public window.
 2. **`docs/security-todo.md`** — nothing critical open on any plane. The
    highs left are device and isolation work: ESP32 Secure Boot and flash/NVS
    encryption, the preview worker on its own origin (blocked on a per-preview
@@ -67,16 +68,12 @@ line in the map).
 
 ---
 
-**Compiled scenes are deprecated (2026-08-30).** No editor action produces
-new Nim, every surface that shows a compiled scene warns and points at the
-converter (scenes.frameos.net/nim-converter, the editor button, MCP
-`scene_convert`, the CLI), deploys install release binaries, and
-`last_successful_deploy.build_kind` records which frames still build from
-source (`docs/legacy-source-builds.md`). Deleting the source-build path is
-item 1 of `docs/convergence-todo.md` — not before December 2026, maybe much
-later or never; until then the legacy path keeps working when asked for,
-and hardening it (the unsandboxed Nim stage in `docs/security-todo.md`) is
-not a priority. The "Both control planes" rule below stands.
+**Compiled scenes are gone (FrameOS 2026.12.0).** Every scene runs in the
+interpreter and every deploy installs a release binary. A scene that still
+carries Nim renders what the interpreter can, and every surface that shows one
+offers the converter (the editor's **Convert all** / **Convert scene**,
+scenes.frameos.net/nim-converter, MCP `scene_convert`, the CLI). The "Both
+control planes" rule below stands.
 
 Two rules that shape most entries:
 
@@ -137,14 +134,14 @@ device).
 
 ## Backend Docker image: root, and a full build toolchain
 
-Both halves are held in place by the deprecated source-build path
-(`docs/legacy-source-builds.md`), so neither is a one-line `USER`:
+Neither half is a one-line `USER`:
 
-- The toolchain (Nim, `build-essential`, `docker-ce-cli`, `/root/.nimble`) IS
-  the legacy build environment — the Modal executor runs this very image as
-  its sandbox with `HOME=/root` (`backend/app/utils/modal_sandbox.py`), and
-  `nim check` for Nim apps (`api/apps.py`) reads `/root/.nimble`. It leaves
-  with item 1 of `docs/convergence-todo.md`, not before.
+- The toolchain (Nim, `build-essential`, `docker-ce-cli`, `/root/.nimble`) is
+  the build environment that is left after compiled scenes went (2026.12.0):
+  the Modal executor runs this very image as its sandbox with `HOME=/root`
+  (`backend/app/utils/modal_sandbox.py`) for SD images and FrameOS Remote's
+  source fallback. It leaves when those stop compiling (convergence item 7,
+  stage 4), not before.
 - Dropping root is an entrypoint job (start as root, `chown` the data dir,
   `setpriv` down), not a Dockerfile `USER` — existing volumes hold a
   root-owned `frameos.db` and a 0600 `secret_key`, and the image auto-updates

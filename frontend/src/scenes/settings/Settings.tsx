@@ -62,7 +62,7 @@ const allSettingsNavSections: readonly SettingsNavSection[] = [
     items: [
       ['Defaults', '#settings-defaults'],
       ['SSH Keys', '#settings-ssh'],
-      ['Advanced: legacy source builds', '#settings-build-environment'],
+      ['Advanced: build environment', '#settings-build-environment'],
       ['Custom fonts', '#settings-fonts'],
     ],
   },
@@ -383,7 +383,7 @@ function AnchoredSettings(): JSX.Element {
   const defaultSshKeyIds = getDefaultSshKeyIds(settings?.ssh_keys)
   const buildEnvironmentProvider = settings?.buildEnvironment?.provider || (inHassioAddon() ? 'none' : 'docker')
   const [activeSettingsSection, setActiveSettingsSection] = useState<SettingsSectionId>(settingsNavItems[0][1])
-  const [showLegacySourceBuilds, setShowLegacySourceBuilds] = useState(false)
+  const [showBuildEnvironment, setShowBuildEnvironment] = useState(false)
   const settingsNavLinkRefs = useRef<Record<string, HTMLAnchorElement | null>>({})
   const framesUsingKey = (keyId: string) =>
     framesList.filter((frame) => (frame.ssh_keys ?? defaultSshKeyIds).includes(keyId))
@@ -749,25 +749,24 @@ function AnchoredSettings(): JSX.Element {
                       </Box>
                     </Group>
                     <H6 id="settings-build-environment" className="pt-4">
-                      Advanced: legacy source builds
+                      Advanced: build environment for SD images and FrameOS Remote
                     </H6>
-                    {showLegacySourceBuilds ? (
+                    {showBuildEnvironment ? (
                       <Box className="p-3 space-y-3">
                         <div className="app-compiled-warning rounded-xl p-3 text-sm leading-loose">
-                          FrameOS is distributed as released binaries; a normal deploy never compiles anything. A source
-                          build is only needed for <strong>legacy compiled scenes</strong> (Nim code nodes, Nim apps) —
-                          convert those to interpreted scenes at scenes.frameos.net/nim-converter and this section stops
-                          mattering.
+                          FrameOS is distributed as released binaries: a deploy installs them and never compiles
+                          anything (compiled scenes were removed in FrameOS 2026.12.0). The build environment is only
+                          for building Buildroot SD images and FrameOS Remote when no prebuilt one fits.
                         </div>
                         <p className="text-sm leading-loose">
-                          To compile FrameOS from source, we need access to a Linux shell where we can run commands
-                          through Docker. There are a few options for that.
+                          Those builds need a Linux shell that runs commands through Docker. There are a few options
+                          for that.
                         </p>
                         <Group name="buildEnvironment">
                           <Field name="provider" label="Build system">
                             <Select
                               options={[
-                                { value: 'none', label: 'Compile on device' },
+                                { value: 'none', label: 'None (prebuilt only)' },
                                 { value: 'docker', label: 'Docker (privileged mode)' },
                                 { value: 'buildHost', label: 'Build host via SSH' },
                                 { value: 'modal', label: 'Modal sandboxes' },
@@ -777,9 +776,8 @@ function AnchoredSettings(): JSX.Element {
                         </Group>
                         {buildEnvironmentProvider === 'none' ? (
                           <div className="frameos-inset flex items-start gap-2 rounded-lg border p-3 text-sm leading-loose">
-                            You can still use prebuilt images and binaries for quick deploys. FrameOS source
-                            cross-compilation on the backend is disabled. Raspberry Pi OS frames will compile custom
-                            code on device (might be very slow).
+                            SD images and FrameOS Remote use prebuilt artifacts only. Deploys are not affected: they
+                            always install the released binaries.
                           </div>
                         ) : null}
                         {buildEnvironmentProvider === 'docker' ? (
@@ -937,10 +935,10 @@ function AnchoredSettings(): JSX.Element {
                       </Box>
                     ) : (
                       <Box className="p-3 text-sm leading-loose">
-                        Only needed for legacy compiled scenes.{' '}
+                        Only needed to build SD images or FrameOS Remote when no prebuilt one fits.{' '}
                         <button
                           type="button"
-                          onClick={() => setShowLegacySourceBuilds(true)}
+                          onClick={() => setShowBuildEnvironment(true)}
                           className="frameos-link hover:underline"
                         >
                           Show

@@ -67,7 +67,7 @@ from app.utils.network import device_server_host_error, is_safe_host
 from app.utils.server_address import split_address
 from app.utils.render_scale import normalize_render_scale
 from app.utils.retired_apps import frame_runtime_version, retire_apps_in_scenes, scenes_for_frame
-from app.utils.scene_execution import DEFAULT_SCENE_EXECUTION, normalize_scenes_execution
+from app.utils.scene_execution import retire_compiled_scenes
 from app.utils.timezone import frame_timezone, stored_timezone
 from app.utils.versions import current_frameos_version, version_tuple
 
@@ -633,14 +633,13 @@ def _scene_edges_by_key(scene: Any) -> dict[str, Any]:
 
 
 def _scene_compare_settings(settings: Any) -> dict[str, Any]:
-    # Absent means interpreted (app/utils/scene_execution.py), so a stamped
+    # Every scene is interpreted (app/utils/scene_execution.py), so a stamped
     # backend copy and an unstamped device copy of the same scene must not
     # count as a change - otherwise a frame whose scenes predate the stamp
     # would show as out of sync until its next deploy.
     pruned = _sync_prune_empty(settings)
     result = dict(pruned) if isinstance(pruned, dict) else {}
-    if result.get("execution") == DEFAULT_SCENE_EXECUTION:
-        result.pop("execution")
+    result.pop("execution", None)
     return result
 
 
@@ -1620,7 +1619,7 @@ def backend_state_push_payload(frame: Frame) -> dict[str, Any]:
         if value not in (None, ""):
             payload[key] = value
     scenes = copy.deepcopy(frame.scenes) if isinstance(frame.scenes, list) else []
-    normalize_scenes_execution(scenes)
+    retire_compiled_scenes(scenes)
     payload["scenes"] = scenes
     auth = normalize_frame_admin_auth(frame.frame_admin_auth)
     if auth["enabled"] and auth["user"] and auth["pass"]:
@@ -2309,7 +2308,7 @@ async def adopt_standalone_frame(
             # sent the retired keyword: utils/retired_apps.py).
             migrate_legacy_apps_in_scenes(remote_scenes)
             retire_apps_in_scenes(remote_scenes)
-            normalize_scenes_execution(remote_scenes)
+            retire_compiled_scenes(remote_scenes)
             frame.scenes = remote_scenes
             # The service keys its store scenes use come with them, as a
             # store install grants what its scene declares (an adopted
@@ -2555,12 +2554,12 @@ async def apply_frame_sync(
                 # legacy/* apps, or hold data/immich (utils/retired_apps.py)
                 migrate_legacy_apps_in_scenes(backend_scenes)
                 retire_apps_in_scenes(backend_scenes)
-                normalize_scenes_execution(backend_scenes)
+                retire_compiled_scenes(backend_scenes)
             frame.scenes = backend_scenes
             database_changed = True
         if not _sync_values_equal(frame_scenes, remote_scenes):
             # Same stamp the stored copy gets, so device and backend agree.
-            normalize_scenes_execution(frame_scenes)
+            retire_compiled_scenes(frame_scenes)
             # ...and in the form its runtime reads (utils/retired_apps.py).
             backend_push_payload["scenes"] = scenes_for_frame(frame_scenes, frame_runtime_version(frame))
 

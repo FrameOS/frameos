@@ -140,9 +140,9 @@ proc setupExportScenes(data: JsonNode): JsonNode =
   for scene in scenes.items:
     if scene == nil or scene.kind != JObject:
       continue
-    let execution = scene{"settings"}{"execution"}.getStr("compiled")
-    if execution == "interpreted":
-      result.add(scene)
+    # Every scene is interpreted (2026.12.0): an older backend's "compiled"
+    # stamp no longer keeps one out.
+    result.add(scene)
 
 proc installServiceFile(sourcePath, destinationPath: string) =
   if not fileExists(sourcePath):

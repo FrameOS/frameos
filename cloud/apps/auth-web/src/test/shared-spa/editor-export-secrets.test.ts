@@ -2,10 +2,9 @@
 //
 // Pure editor helpers from the 2026-09 review: every export path stripped
 // of `secret: true` field values, fresh node ids on a scene copy, duplicate
-// state-field codenames refused, and inline Nim validation that never runs
-// on a surface without the backend.
+// state-field codenames refused.
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import type { AppConfig, DiagramNode, FrameScene } from "../../../../../../frontend/src/types";
 import {
   stripSecretFieldValues,
@@ -13,11 +12,6 @@ import {
 } from "../../../../../../frontend/src/utils/stripSecretFieldValues";
 import { duplicateScenes, remapNodeIds } from "../../../../../../frontend/src/utils/duplicateScenes";
 import { frameFormSceneErrors } from "../../../../../../frontend/src/scenes/frame/frameFormSceneErrors";
-import {
-  canValidateNimSource,
-  isNimSourceFile,
-  validateNimSource,
-} from "../../../../../../frontend/src/utils/validateNimSource";
 
 const catalog: Record<string, AppConfig> = {
   "data/weather": {
@@ -103,61 +97,5 @@ describe("frameFormSceneErrors", () => {
       } as Partial<FrameScene>,
     ]);
     expect(errors!.fields.map((field: { name: string }) => field.name)).toEqual(["", "Codename must be unique", ""]);
-  });
-});
-
-describe("validateNimSource", () => {
-  const fetchMock = vi.fn<typeof fetch>();
-  type TestWindow = Window & { FRAMEOS_EMBEDDED_NO_BACKEND?: boolean; FRAMEOS_APP_CONFIG?: { cloudMode?: boolean } };
-  const testWindow = window as TestWindow;
-
-  beforeEach(() => {
-    fetchMock.mockReset();
-    vi.stubGlobal("fetch", fetchMock);
-  });
-  afterEach(() => {
-    vi.unstubAllGlobals();
-    delete testWindow.FRAMEOS_EMBEDDED_NO_BACKEND;
-    delete testWindow.FRAMEOS_APP_CONFIG;
-  });
-
-  it("only validates .nim files", () => {
-    expect(isNimSourceFile("app.nim")).toBe(true);
-    expect(isNimSourceFile("README.md")).toBe(false);
-    expect(isNimSourceFile("config.json")).toBe(false);
-    expect(isNimSourceFile("app.ts")).toBe(false);
-  });
-
-  it("never posts from the embedded editor or the cloud", async () => {
-    testWindow.FRAMEOS_EMBEDDED_NO_BACKEND = true;
-    expect(canValidateNimSource()).toBe(false);
-    expect(await validateNimSource("app.nim", "echo 1")).toBeNull();
-    delete testWindow.FRAMEOS_EMBEDDED_NO_BACKEND;
-    testWindow.FRAMEOS_APP_CONFIG = { cloudMode: true };
-    expect(canValidateNimSource()).toBe(false);
-    expect(await validateNimSource("app.nim", "echo 1")).toBeNull();
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
-
-  it("clears on a failed request and keeps well-formed errors", async () => {
-    // apiFetch scopes backend calls to a project (one /api/projects lookup,
-    // cached for the module); everything else is the validation itself.
-    const validations: Response[] = [
-      new Response("nope", { status: 500 }),
-      Response.json({ errors: [{ line: 1, column: 2, error: "boom" }, { junk: true }] }),
-    ];
-    fetchMock.mockImplementation(async (input) => {
-      // Project-scoped: /api/projects/1/api/apps/validate_source.
-      if (String(input).includes("validate_source")) {
-        return validations.shift()!;
-      }
-      if (String(input).includes("/api/projects")) {
-        return Response.json({ projects: [{ id: 1 }] });
-      }
-      throw new Error(`unexpected fetch: ${String(input)}`);
-    });
-    expect(await validateNimSource("app.nim", "echo 1")).toBeNull();
-    expect(await validateNimSource("app.nim", "echo 1")).toEqual([{ line: 1, column: 2, error: "boom" }]);
-    expect(validations).toHaveLength(0);
   });
 });

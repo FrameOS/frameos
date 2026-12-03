@@ -14,12 +14,10 @@ from urllib.parse import urljoin
 
 import httpx
 
-from app.codegen.drivers_nim import COMPILATION_MODE_PRECOMPILED
 from app.config import config
 from app.codegen.release_drivers_nim import release_driver_specs
 from app.drivers.devices import drivers_for_frame
 from app.models.frame import Frame
-from app.utils.scene_execution import scene_is_interpreted
 from app.tasks._frame_deployer import FrameDeployer
 from app.utils.versions import get_versions
 from app.utils.release_signing import release_asset_name, verify_release_archive_signature
@@ -43,14 +41,6 @@ class PrecompiledFrameOSResult:
     vendor_folders: list[str]
     archive_path: str
     cache_hit: bool = False
-
-
-def frame_compiled_scene_count(frame: Frame) -> int:
-    count = 0
-    for scene in getattr(frame, "scenes", None) or []:
-        if isinstance(scene, dict) and not scene_is_interpreted(scene):
-            count += 1
-    return count
 
 
 def release_version() -> str | None:
@@ -101,10 +91,7 @@ async def download_precompiled_frameos_release(
         if not artifact_root:
             raise RuntimeError(f"Precompiled FrameOS archive did not contain target {target}")
         release_drivers = release_driver_specs() if install_all_drivers else drivers_for_frame(frame)
-        required_driver_names = FrameDeployer.driver_library_names(
-            release_drivers,
-            COMPILATION_MODE_PRECOMPILED,
-        )
+        required_driver_names = FrameDeployer.driver_library_names(release_drivers)
         copied_driver_paths = _copy_required_drivers(
             artifact_root=artifact_root,
             build_dir=build_path,

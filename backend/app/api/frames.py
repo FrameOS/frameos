@@ -69,7 +69,6 @@ from app.models.frame import (
 )
 from app.models.log import FRAME_ACTIVITY_LOG_TYPES, LOG_LIMIT_PER_FRAME, Log, new_log as log
 from app.models.metrics import METRICS_RETAINED_PER_FRAME, Metrics
-from app.codegen.scene_nim import write_scene_nim
 from app.utils.ssh_utils import (
     get_ssh_connection,
     exec_command,
@@ -123,7 +122,7 @@ from app.utils.upload_limits import (
     read_upload_limited,
     reject_oversized_content_length,
 )
-from app.utils.scene_execution import normalize_scenes_execution
+from app.utils.scene_execution import retire_compiled_scenes
 from app.utils.remote_exec import (
     RemoteTransport,
     normalize_remote_transport,
@@ -161,7 +160,7 @@ from app.api.frame_sync import (
     read_frame_sync_hint_headers,
     store_frame_sync_hint_headers,
 )
-from app.tasks.utils import JobAlreadyQueuedError, find_nim_v2
+from app.tasks.utils import JobAlreadyQueuedError
 from app.tasks._frame_deployer import FrameDeployer
 from app.tasks.frame_deploy_workflow import FrameDeployWorkflow
 from app.redis import close_redis_connection, create_redis_connection, get_redis
@@ -173,7 +172,6 @@ from app.ws.remote_ws import (
     assets_list_on_frame,
     exec_shell_on_frame,
 )
-from app.models.assets import copy_custom_fonts_to_local_source_folder
 from app.models.settings import get_settings_dict
 from app.utils.build_environment import selected_build_environment_provider
 from app.utils.build_host import get_build_executor_config
@@ -197,9 +195,7 @@ from app.tasks.embedded_firmware import (
 from app.tasks.buildroot_image import (
     buildroot_artifact_dir,
     buildroot_agent_defaults,
-    buildroot_sd_image_no_build_environment_message,
     buildroot_sd_image_config_fingerprint,
-    can_use_precompiled_buildroot_sd_image,
     clear_buildroot_sd_image,
     ensure_buildroot_frame_defaults,
     latest_buildroot_sd_image,
@@ -210,7 +206,6 @@ from app.tasks.buildroot_image import (
     validate_buildroot_network,
     validate_buildroot_wifi_credentials,
 )
-from app.codegen.drivers_nim import frame_compilation_mode
 from app.drivers.devices import apply_device_config_defaults, apply_device_gpio_button_defaults
 from app.api.project_scope import project_get_or_404
 from app.api.firmware_release import latest_published_provisioning_assets
@@ -1990,129 +1985,6 @@ async def api_frame_upload_scenes(
         raise exc
 
 
-@api_project.post("/frames/{id:int}/download_build_zip")
-async def api_frame_local_build_zip(                 # noqa: D401
-    id: int,
-    db: Session = Depends(get_db),
-    redis: Redis = Depends(get_redis),
-):
-    frame = _project_frame(db, id) or _not_found()
-
-    # Locate Nim (needed only for path checks inside helpers)
-    try:
-        nim_path = find_nim_v2()
-    except Exception as exc:
-        raise HTTPException(
-            status_code=HTTPStatus.INTERNAL_SERVER_ERROR,
-            detail=f"Unable to locate Nim installation: {exc}",
-        )
-
-    # Workspace ────────────────────────────────────────────────────────────
-    with tempfile.TemporaryDirectory() as tmp:
-        deployer = FrameDeployer(db, redis, frame, nim_path, tmp)
-        source_dir = deployer.create_local_source_folder(tmp)
-
-        # Apply all frame‑specific code generation (scenes, drivers, …)
-        await deployer.make_local_modifications(source_dir, compilation_mode=frame_compilation_mode(frame))
-        await copy_custom_fonts_to_local_source_folder(db, source_dir, frame.project_id)
-
-        # Package → .zip
-        zip_path = os.path.join(tmp, f"frameos_{deployer.build_id}.zip")
-        with zipfile.ZipFile(
-            zip_path,
-            "w",
-            compression=zipfile.ZIP_DEFLATED,
-            strict_timestamps=False,   # 🚩 allow < 1980 timestamps
-        ) as zf:
-            for root, _dirs, files in os.walk(source_dir):
-                for file in files:
-                    full = os.path.join(root, file)
-                    arc  = os.path.relpath(full, source_dir)
-                    zf.write(full, arc)
-
-        # --- read once *before* tmp dir vanishes ---------------------------
-        async with aiofiles.open(zip_path, "rb") as fh:
-            zip_bytes = await fh.read()
-
-        async def sender():
-            # stream from an in‑memory view – no filesystem dependency
-            yield zip_bytes
-
-        safe_name = (frame.name or "frame").replace(" ", "_").replace("/", "_")
-        filename  = f"{safe_name}_{deployer.build_id}.zip"
-        headers   = {
-            "Content-Disposition": (
-                f'attachment; filename="{_ascii_safe(filename)}"'
-            )
-        }
-        return StreamingResponse(sender(), headers=headers, media_type="application/zip")
-
-
-@api_project.post("/frames/{id:int}/download_c_source_zip")
-async def api_frame_local_c_source_zip(
-    id: int,
-    db: Session = Depends(get_db),
-    redis: Redis = Depends(get_redis),
-):
-    frame = _project_frame(db, id) or _not_found()
-
-    try:
-        nim_path = find_nim_v2()
-    except Exception as exc:
-        raise HTTPException(
-            status_code=HTTPStatus.INTERNAL_SERVER_ERROR,
-            detail=f"Unable to locate Nim installation: {exc}",
-        )
-
-    with tempfile.TemporaryDirectory() as tmp:
-        deployer = FrameDeployer(db, redis, frame, nim_path, tmp)
-
-        try:
-            arch = await deployer.get_cpu_architecture()
-        except Exception as exc:
-            raise HTTPException(
-                status_code=HTTPStatus.BAD_GATEWAY,
-                detail=f"Unable to detect frame architecture: {exc}",
-            )
-
-        source_dir = deployer.create_local_source_folder(tmp)
-        compilation_mode = frame_compilation_mode(frame)
-        await deployer.make_local_modifications(source_dir, compilation_mode=compilation_mode)
-        await copy_custom_fonts_to_local_source_folder(db, source_dir, frame.project_id)
-
-        build_dir = os.path.join(tmp, f"build_{deployer.build_id}")
-        os.makedirs(build_dir, exist_ok=True)
-        await deployer.create_local_build_archive(build_dir, source_dir, arch, compilation_mode=compilation_mode)
-
-        zip_path = os.path.join(tmp, f"frameos_{deployer.build_id}_c_source.zip")
-        with zipfile.ZipFile(
-            zip_path,
-            "w",
-            compression=zipfile.ZIP_DEFLATED,
-            strict_timestamps=False,
-        ) as zf:
-            for root, _dirs, files in os.walk(build_dir):
-                for file in files:
-                    full = os.path.join(root, file)
-                    arc = os.path.relpath(full, build_dir)
-                    zf.write(full, arc)
-
-        async with aiofiles.open(zip_path, "rb") as fh:
-            zip_bytes = await fh.read()
-
-    async def sender():
-        yield zip_bytes
-
-    safe_name = (frame.name or "frame").replace(" ", "_").replace("/", "_")
-    filename = f"{safe_name}_{deployer.build_id}_c_source.zip"
-    headers = {
-        "Content-Disposition": (
-            f'attachment; filename="{_ascii_safe(filename)}"'
-        )
-    }
-    return StreamingResponse(sender(), headers=headers, media_type="application/zip")
-
-
 @api_project.post("/frames/{id:int}/download_binary_zip")
 async def api_frame_local_binary_zip(
     id: int,
@@ -2121,33 +1993,26 @@ async def api_frame_local_binary_zip(
 ):
     frame = _project_frame(db, id) or _not_found()
 
-    try:
-        # Ensure Nim is available before attempting to build
-        nim_path = find_nim_v2()
-    except Exception as exc:
-        raise HTTPException(
-            status_code=HTTPStatus.INTERNAL_SERVER_ERROR,
-            detail=f"Unable to locate Nim installation: {exc}",
-        )
-
+    # The FrameOS release this frame's full deploy installs, its binary and
+    # the driver libraries it needs (nothing is built per frame any more).
     with tempfile.TemporaryDirectory() as tmp:
-        deployer = FrameDeployer(db, redis, frame, nim_path, tmp)
+        deployer = FrameDeployer(db, redis, frame, "", tmp)
         builder = FrameBinaryBuilder(db=db, redis=redis, frame=frame, deployer=deployer, temp_dir=tmp)
 
         try:
-            build_plan = await builder.plan_build(force_cross_compile=True)
+            build_plan = await builder.plan_build()
             build_result = await builder.build(build_plan)
         except Exception as exc:
             raise HTTPException(
                 status_code=HTTPStatus.INTERNAL_SERVER_ERROR,
-                detail=f"Failed to build FrameOS binary: {exc}",
+                detail=f"Failed to fetch the FrameOS release: {exc}",
             ) from exc
 
         binary_path = build_result.binary_path
         if not binary_path:
             raise HTTPException(
                 status_code=HTTPStatus.INTERNAL_SERVER_ERROR,
-                detail="Cross compilation completed without producing a binary",
+                detail="The FrameOS release has no binary",
             )
 
         dist_dir = os.path.join(tmp, "dist")
@@ -3181,20 +3046,6 @@ async def api_frame_upload_image(
         "message": "Frame image updated",
         **image_info,
     }
-
-
-@api_project.get("/frames/{id:int}/scene_source/{scene}")
-async def api_frame_scene_source(id: int, scene: str, db: Session = Depends(get_db)):
-    frame = _project_frame(db, id)
-    if frame is None:
-        raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail="Frame not found")
-
-    for scene_json in frame.scenes or []:
-        if scene_json.get("id") == scene:
-            return {"source": write_scene_nim(frame, scene_json)}
-    raise HTTPException(
-        status_code=HTTPStatus.NOT_FOUND, detail=f"Scene {scene} not found"
-    )
 
 
 async def _load_frame_assets(
@@ -4243,8 +4094,8 @@ async def api_frame_buildroot_sd_image_status(
     try:
         base_entry = await resolve_buildroot_base_entry(platform)
     except Exception:
-        if not can_use_precompiled_buildroot_sd_image(frame):
-            raise
+        # The release image needs no base image entry.
+        pass
     return {
         "sdImage": await refresh_buildroot_sd_image_status(db, redis, frame, base_entry)
         or {
@@ -4269,12 +4120,6 @@ async def api_frame_buildroot_sd_image(
 
     settings = get_settings_dict(db, project_id=frame.project_id)
     build_environment_provider = selected_build_environment_provider(settings)
-    if build_environment_provider == "none" and not can_use_precompiled_buildroot_sd_image(frame):
-        _bad_request(
-            buildroot_sd_image_no_build_environment_message(
-                "precompiled Buildroot SD image mode with no compiled scenes"
-            )
-        )
     if build_environment_requires_executor_config(build_environment_provider) and get_build_executor_config(db, frame.project_id) is None:
         _bad_request(f"Selected build environment '{build_environment_provider}' is not configured")
 
@@ -4969,7 +4814,7 @@ def check_frame_settings(update_data: dict[str, Any], frame: Frame) -> None:
     bad_app_configs = bad_app_configs_message(update_data.get("scenes"))
     if bad_app_configs:
         _bad_request(bad_app_configs)
-    normalize_scenes_execution(update_data.get("scenes"))
+    retire_compiled_scenes(update_data.get("scenes"))
     # An editor tab or a saved draft from before the upgrade still holds the
     # retired Nim keyword (data/immich); store it as the JS app it became.
     from app.utils.retired_apps import retire_apps_in_scenes

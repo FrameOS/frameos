@@ -1,7 +1,6 @@
 # `frameosSharedLibrary` used to select this branch too — it built a scene as
-# its own `.so`. Those modes are gone (see LEGACY_COMPILATION_MODES in
-# backend/app/codegen/drivers_nim.py); drivers are the only thing that still
-# crosses a `.so` boundary.
+# its own `.so` (retired 2026-08-16, and compiled scenes with it in
+# 2026.12.0); drivers are the only thing that still crosses a `.so` boundary.
 when defined(frameosDriverLibrary):
   import json
   import options

@@ -365,8 +365,8 @@ jobs:
           key: ${{ steps.assets_key.outputs.key }}
 
       # No `nimble build` here: e2e/Makefile builds its own binary from a copy
-      # of frameos/ with this shard's scenes compiled in, and that build is
-      # the one it runs (the one that used to be here was a minute of compile
+      # of frameos/ (the plain runtime: every scene runs in its interpreter),
+      # and that build is the one it runs (the one that used to be here was a minute of compile
       # nobody ran). What it did that the copy needs is `nimble assets`, its
       # `before build` hook: the copy has no frontend to build them from.
       - name: FrameOS nim setup
@@ -841,14 +841,14 @@ jobs:
       # Pure-Python pins: the script's fallback release equals versions.json's
       # `docker` entry, and the release CalVer arithmetic never goes backwards.
       - name: Release pin and CalVer tests
-        run: python3 -m unittest scripts.tests.test_setup_script_defaults tools.tests.test_update_versions -v
+        run: python3 -m unittest scripts.tests.test_setup_script_defaults tools.tests.test_update_versions tools.tests.test_release_notices -v
 
       - name: Run setup script container tests
         run: python3 -m unittest scripts.tests.test_frameos_setup -v
 
   # The deploy E2E tests, in two jobs that run side by side: the SSH deploy
-  # (three deploys of a frame into a disposable SSH container, each compiling
-  # FrameOS its own way) and the rest (the runtime's render log and a real
+  # (a release built from this checkout, full- and fast-deployed into a
+  # disposable SSH container) and the rest (the runtime's render log and a real
   # Buildroot SD image, which need a native build of this commit). One job
   # ran all of it in a row and was the run's long pole.
   # Pull requests from forks run on GitHub-hosted runners: the self-hosted
@@ -903,8 +903,9 @@ jobs:
       - name: Verify Docker
         run: docker version
 
-      # The SSH deploy compiles inside its own containers; it needs the
-      # checkout's assets, QuickJS and app loaders, not a build of its own.
+      # The SSH deploy builds its release inside the cross containers; it
+      # needs the checkout's assets, QuickJS and app loaders, not a build of
+      # its own.
       - name: Prepare FrameOS build inputs
         run: |
           cd frameos
@@ -971,11 +972,11 @@ jobs:
           mkdir -p ../frontend/dist/assets
           mkdir -p ../frontend/dist/img
           mkdir -p ../frontend/dist/static
-          # The two tests (compile on the device; cross compile + precompiled)
-          # side by side, each against its own target container: their two
-          # ~90 s compiles ran one after another. -rA prints each test's
-          # phase log, which xdist would otherwise keep to failures.
-          TEST=1 FRAMEOS_E2E_DEPLOY=1 pytest -n 2 -rA app/tasks/tests/test_real_ssh_deploy_e2e.py -q
+          # One test: a release built from this checkout (bin/cross's release
+          # build), signed and served locally, installed by a full deploy over
+          # SSH, then a fast deploy. A deploy compiles nothing since 2026.12.0.
+          # -rA prints its phase log.
+          TEST=1 FRAMEOS_E2E_DEPLOY=1 pytest -rA app/tasks/tests/test_real_ssh_deploy_e2e.py -q
 
   runtime-e2e:
     name: Runtime + Buildroot E2E

@@ -455,8 +455,53 @@ def main(argv: List[str] | None = None) -> int:
         raise SystemExit("OPENAI_API_KEY is required in the environment or .env.local to generate release notes.")
 
     notes = generate_notes(api_key, args, context)
-    write_output(args.output, notes)
+    write_output(args.output, with_release_notices(notes, args.version, base_ref))
     return 0
+
+
+# Notices an owner must read before updating (a removed feature, a required
+# step), written by hand and put first in the notes verbatim: the model writes
+# the rest. `docs/release-notices/<version>.md` goes into the first release at
+# or after that version, i.e. every release whose range (previous tag, this
+# version] holds it, so a notice dated 2026.12.0 still lands if that release
+# is cut as 2026.12.1.
+RELEASE_NOTICES_DIR = ROOT / "docs" / "release-notices"
+
+
+def version_key(version: str) -> tuple[int, ...] | None:
+    match = re.fullmatch(r"v?(\d+(?:\.\d+)*)", version.strip())
+    if not match:
+        return None
+    return tuple(int(part) for part in match.group(1).split("."))
+
+
+def release_notices(version: str, previous_version: str | None) -> List[str]:
+    current = version_key(version)
+    previous = version_key(previous_version) if previous_version else None
+    if current is None or not RELEASE_NOTICES_DIR.is_dir():
+        return []
+    found: List[tuple[tuple[int, ...], str]] = []
+    for path in RELEASE_NOTICES_DIR.glob("*.md"):
+        key = version_key(path.stem)
+        if key is None or key > current or (previous is not None and key <= previous):
+            continue
+        found.append((key, path.read_text(encoding="utf-8").strip()))
+    return [text for _, text in sorted(found) if text]
+
+
+def previous_release_version(base_ref: str | None) -> str | None:
+    if not base_ref:
+        return None
+    # No tag reachable: every notice up to this version.
+    tag = run_git(["describe", "--tags", "--abbrev=0", "--match", "v[0-9]*", base_ref], check=False).strip()
+    return tag or None
+
+
+def with_release_notices(notes: str, version: str, base_ref: str | None) -> str:
+    notices = release_notices(version, previous_release_version(base_ref))
+    if not notices:
+        return notes
+    return "## Before you update\n\n" + "\n\n".join(notices) + "\n\n" + notes.lstrip()
 
 
 if __name__ == "__main__":

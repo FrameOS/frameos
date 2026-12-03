@@ -25,7 +25,6 @@ from frameos/metrics import defaultProcessMemoryUsage
 from frameos/logger import LoggerSettings, postLogLinesOnce
 from frameos/scenes import getLastImagePng, getLastPublicState, getLastPublicSceneState, getAllPublicStates,
     getUploadedScenePayload, getDynamicSceneOptions, publicStateFieldsCopy
-from scenes/scenes import sceneOptions
 import ./embedded_assets
 import ./state
 from ./auth import frameAdminAuthSnapshot
@@ -1449,8 +1448,6 @@ proc renderControlPage*(request: Request) =
     seenSceneIds[sceneIdString] = true
     allSceneOptions.add((id: sceneId, name: sceneName))
 
-  for (sceneId, sceneName) in sceneOptions:
-    addSceneOption(sceneId, sceneName)
   var dynamicSceneOptions: seq[tuple[id: SceneId, name: string]]
   {.gcsafe.}:
     dynamicSceneOptions = getDynamicSceneOptions()
@@ -1512,33 +1509,24 @@ proc frameStatesPayload*(exposeSecrets: bool): tuple[sceneId: SceneId, states: J
 proc uploadedScenesPayload*(): JsonNode =
   getUploadedScenePayload()
 
-proc sceneJsonIsCompiled(scene: JsonNode): bool =
-  scene{"settings"}{"execution"}.getStr("") == "compiled"
-
 proc deviceScenesPayload*(): JsonNode =
-  ## Every interpreted scene this frame holds, as the JSON its owner would
-  ## export: the answer to the cloud's `scenes_get` (docs/cloud-frames.md).
-  ## `{"scenes": [...], "skipped_compiled": N}`.
+  ## Every scene this frame holds, as the JSON its owner would export: the
+  ## answer to the cloud's `scenes_get` (docs/cloud-frames.md).
+  ## `{"scenes": [...], "skipped_compiled": 0}`.
   ##
   ## The uploaded set comes first and wins an id both stores hold, as in the
   ## frame's scene registry: it is what the frame was last handed (a local
-  ## upload, or a provider's push).
-  ## Compiled scenes are counted, never sent: their behaviour is in the binary,
-  ## and a provider only takes interpreted node graphs. Only the ones a scene
-  ## store lists are seen: a deploy writes scenes.json as the interpreted
-  ## subset, and the all_scenes.json that listed the rest is gone (#505).
+  ## upload, or a provider's push). `skipped_compiled` stays on the wire for
+  ## the readers written before 2026.12.0, which had compiled scenes to count:
+  ## every scene is interpreted now, an old "compiled" stamp included.
   var scenes = newJArray()
   var seen: seq[string] = @[]
-  var compiledIds: seq[string] = @[]
 
   proc consider(scene: JsonNode) =
     if scene == nil or scene.kind != JObject:
       return
     let sceneId = scene{"id"}.getStr("")
-    if sceneId.len == 0 or sceneId in seen or sceneId in compiledIds:
-      return
-    if sceneJsonIsCompiled(scene):
-      compiledIds.add(sceneId)
+    if sceneId.len == 0 or sceneId in seen:
       return
     seen.add(sceneId)
     scenes.add(scene)
@@ -1548,4 +1536,4 @@ proc deviceScenesPayload*(): JsonNode =
       consider(scene)
   for scene in loadScenePayload():
     consider(scene)
-  result = %*{"scenes": scenes, "skipped_compiled": compiledIds.len}
+  result = %*{"scenes": scenes, "skipped_compiled": 0}

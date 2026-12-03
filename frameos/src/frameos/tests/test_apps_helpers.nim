@@ -48,7 +48,7 @@ suite "frameos app helpers":
     check savedAssetDir("/srv/assets", "data/unsplash", "data/unsplash") == "/srv/assets/saved/unsplash"
     # A node the owner named keeps its own folder, under the app's.
     check savedAssetDir("/srv/assets", "data/openaiImage", "Sunsets") == "/srv/assets/saved/openaiImage/Sunsets"
-    # A compiled scene from before the keyword travelled: the name alone.
+    # A node with no keyword: the name alone.
     check savedAssetDir("/srv/assets", "", "Living room") == "/srv/assets/saved/Living room"
     check savedAssetDir("/srv/assets", "", "") == "/srv/assets/saved"
 

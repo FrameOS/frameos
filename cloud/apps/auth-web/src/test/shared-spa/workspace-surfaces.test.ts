@@ -37,7 +37,6 @@ import {
   scenesLibraryPages,
   sceneToolPanelDisabledReason,
   sceneToolPanelIsAllowed,
-  sceneUtilityPanelIsAllowed,
 } from "../../../../../../frontend/src/scenes/workspace/workspaceSurfaces";
 
 // The shared SPA (frontend/src) renders the cloud fleet UI as well as the
@@ -69,11 +68,6 @@ describe("cloud mode hides everything the protocol cannot do", () => {
   it("offers the Assets panel (the read-only assets_list/asset_get pair)", () => {
     expect(frameToolPanelIsAllowed("cloud", "assets")).toBe(true);
     expect(sceneToolPanelIsAllowed("cloud", "assets")).toBe(true);
-  });
-
-  it("offers no generated-Nim Source panel (cloud frames are interpreted)", () => {
-    expect(sceneUtilityPanelIsAllowed("cloud", "source")).toBe(false);
-    expect(allowedSceneUtilityPanels.cloud).not.toContain("source");
   });
 
   it("offers no SD-card build, remote-agent, stop or archive action", () => {

@@ -39,7 +39,7 @@ from app.models.user import User
 from app.redis import get_redis
 from app.utils.legacy_app_migration import migrate_legacy_apps_in_scenes
 from app.utils.retired_apps import retire_apps_in_scenes
-from app.utils.scene_execution import normalize_scenes_execution
+from app.utils.scene_execution import retire_compiled_scenes
 from app.schemas.cloud import (
     CloudBackupKeyImportRequest,
     CloudBackupRestoreRequest,
@@ -292,7 +292,7 @@ async def restore_cloud_backup(
         # retired Nim app (data/immich)
         migrate_legacy_apps_in_scenes(scenes)
         retire_apps_in_scenes(scenes)
-        normalize_scenes_execution(scenes)
+        retire_compiled_scenes(scenes)
         template = Template(
             project_id=project.id,
             name=fields.get("name") or backup.get("name") or "Restored template",
@@ -335,7 +335,7 @@ async def restore_cloud_backup(
             # retired Nim app (data/immich)
             migrate_legacy_apps_in_scenes(frame.scenes)
             retire_apps_in_scenes(frame.scenes)
-            normalize_scenes_execution(frame.scenes)
+            retire_compiled_scenes(frame.scenes)
         agent = dict(frame.agent or {}) if isinstance(frame.agent, dict) else {}
         agent["agentSharedSecret"] = secure_token(32)
         frame.agent = agent

@@ -25,6 +25,7 @@ export interface ConversionReport {
   sceneId: string
   sceneName: string
   executionBefore: string
+  /** Always 'interpreted' from a converter since FrameOS 2026.12.0; an older one may still say 'compiled'. */
   executionAfter: 'compiled' | 'interpreted'
   items: ConversionReportItem[]
   needsModel: string[]
@@ -108,11 +109,20 @@ export async function convertSceneWithFeedback(
 ): Promise<FrameScene | null> {
   const result = await request(scene)
   const lines = describeConversion(result.report)
-  if (!result.ok || !result.scene) {
-    window.alert(
-      result.error ?? `The scene could not be converted completely.${lines.length ? `\n\n${lines.join('\n')}` : ''}`
-    )
+  if (!result.scene) {
+    window.alert(result.error ?? `The scene could not be converted.${lines.length ? `\n\n${lines.join('\n')}` : ''}`)
     return null
+  }
+  if (!result.ok) {
+    // Applied all the same: the scene runs interpreted either way (compiled
+    // scenes were removed in FrameOS 2026.12.0), the result carries less Nim
+    // than before, and what is left says what it misses (needsConversion).
+    window.alert(
+      `Converted "${scene.name || 'scene'}" in part: some Nim needs porting by hand and does nothing until then.${
+        lines.length ? `\n\n${lines.join('\n')}` : ''
+      }\n\nIt is not saved yet — check it, then save.`
+    )
+    return result.scene
   }
   window.alert(
     `Converted "${scene.name || 'scene'}" to an interpreted scene.${

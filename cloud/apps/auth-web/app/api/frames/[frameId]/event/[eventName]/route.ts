@@ -41,8 +41,8 @@ import {
 } from "../../../../../../src/lib/scene-preview-list";
 import { readSession } from "../../../../../../src/lib/session";
 import {
-  compiledSceneHint,
-  compiledSceneNames,
+  nimSceneHint,
+  nimSceneNames,
   detectRiskFlags,
   riskFlagShell,
 } from "../../../../../../src/lib/store";
@@ -90,7 +90,7 @@ const maxScenesPerUpload = 20;
 // checksum afterwards, and the workspace showing "out of sync" is the truth
 // about an ad-hoc preview. It does go through the same two refusals as an
 // assignment push, though (assignScenesToFrame): a scene the store would
-// flag `shell` and a legacy compiled scene are refused here too, so the
+// flag `shell` and a scene that carries Nim are refused here too, so the
 // ad-hoc route is not a way around the gates on the assigned one. Anything
 // else the backend accepts as an event — an input event, a lifecycle event, a
 // custom event no scene on the frame lets the cloud send — 404s honestly.
@@ -295,10 +295,10 @@ export async function POST(
           reason: riskFlagShell,
         });
       }
-      const compiled = compiledSceneNames(scenes);
+      const compiled = nimSceneNames(scenes);
       if (compiled.length > 0) {
         return jsonError("scene_refused", 422, {
-          detail: compiledSceneHint,
+          detail: nimSceneHint,
           reason: "compiled",
           scenes: compiled,
         });

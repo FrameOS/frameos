@@ -209,7 +209,8 @@ default). Then the list is sent as "Install & activate" sends it, showing the
 scene unless `show: false`. Refused:
 
 - a scene that is not an object with a string `id` (`invalid_scene`), an id of
-  a built-in scene (`system/…`), a compiled scene (`scene_requires_compilation`),
+  a built-in scene (`system/…`), a scene stamped compiled by a runtime before
+  2026.12.0 that reached the plane unretired (`scene_requires_compilation`),
   a layout the layout rule refuses (`invalid_layout`, `scene_layout_problem`)
   or a scene with an app whose config.json is not strict JSON
   (`invalid_app_config`: the file is what the app asks for, read one way by

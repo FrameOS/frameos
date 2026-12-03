@@ -2,7 +2,7 @@ from app.utils.legacy_app_migration import (
     migrate_legacy_apps_in_scene,
     migrate_legacy_apps_in_scenes,
 )
-from app.utils.scene_execution import scene_requires_compilation
+from app.utils.scene_execution import scene_carries_nim
 
 
 def app_node(node_id: str, keyword: str, config: dict | None = None, **extra) -> dict:
@@ -204,7 +204,7 @@ def test_resize_and_rotate_are_marked_for_conversion_not_inlined():
     # keyword and config values survive untouched
     assert resize["data"]["keyword"] == "legacy/resize"
     assert resize["data"]["config"] == {"width": "800", "height": "480"}
-    assert not scene_requires_compilation(scene)
+    assert not scene_carries_nim(scene)
 
 def test_render_chain_edges_survive():
     render_event = {"id": "ev", "type": "event", "position": {"x": 0, "y": 0}, "data": {"keyword": "render"}}

@@ -19,13 +19,12 @@ from typing import Any, Iterator
 import asyncssh
 import pytest
 
-from app.codegen.drivers_nim import COMPILATION_MODE_STATIC
+from app.tasks.tests.test_cross_bin import load_cross_module
 from app.models.frame import Frame
 from app.models.log import Log
-from app.models.settings import Settings
 from app.tasks._frame_deployer import FrameDeployer
 from app.tasks import precompiled_frameos
-from app.tasks.frame_deploy_workflow import FrameDeployPlan, FrameDeployWorkflow
+from app.tasks.frame_deploy_workflow import FrameDeployPlan, FrameDeployWorkflow, FullDeployPlan
 from app.tasks.precompiled_frameos import release_version
 from app.tasks.tests.release_signing_helpers import minisig_for, trust_test_key
 from app.tasks.utils import find_nim_v2
@@ -243,7 +242,7 @@ def _frame(
     target: SshTarget,
     *,
     name: str,
-    rpios: dict[str, Any],
+    rpios: dict[str, Any] | None = None,
 ) -> Frame:
     project = ensure_default_project(db)
     frame = Frame(
@@ -296,26 +295,12 @@ def _frame(
             "agentRunCommands": False,
             "agentSharedSecret": "unused",
         },
-        rpios=rpios,
+        rpios=rpios or {},
     )
     db.add(frame)
     db.commit()
     db.refresh(frame)
     return frame
-
-
-def _set_build_environment_provider(db, frame: Frame, provider: str) -> None:
-    setting = (
-        db.query(Settings)
-        .filter(Settings.project_id == frame.project_id, Settings.key == "buildEnvironment")
-        .one_or_none()
-    )
-    value = {"provider": provider}
-    if setting is None:
-        db.add(Settings(project_id=frame.project_id, key="buildEnvironment", value=value))
-    else:
-        setting.value = value
-    db.commit()
 
 
 async def _run_full_deploy(
@@ -337,13 +322,12 @@ async def _run_full_deploy(
         temp_dir=str(temp_dir),
     )
     plan = await workflow.plan("full")
-    assert plan.full_deploy is not None
+    assert isinstance(plan.full_deploy, FullDeployPlan)
     binary_plan = plan.full_deploy.binary_plan
     _say(
         "full deploy plan: "
-        f"precompiled={binary_plan.will_attempt_precompiled}, "
-        f"cross_compile={binary_plan.will_attempt_cross_compile}, "
-        f"remote_build={not binary_plan.will_attempt_precompiled and not binary_plan.will_attempt_cross_compile}"
+        f"release={binary_plan.precompiled_release_url}, "
+        f"unavailable={plan.full_deploy.unavailable}"
     )
     await workflow.execute(plan)
     return plan
@@ -390,56 +374,22 @@ async def _assert_current_binary_runs(db, redis: NullRedis, frame: Frame) -> Non
     assert "setup" in "\n".join(output)
 
 
-async def _download_remote_file(target: SshTarget, remote_path: str, local_path: Path) -> None:
-    _say(f"downloading {remote_path} from SSH target to {local_path}")
-    async with asyncssh.connect(
-        target.host,
-        port=target.port,
-        username=target.user,
-        password=target.password,
-        known_hosts=None,
-    ) as ssh:
-        await asyncssh.scp((ssh, remote_path), str(local_path))
-
-
-def _build_precompiled_release_archive(
-    binary_path: Path,
-    release_root: Path,
-    precompiled_target: str,
-) -> Path:
+def _package_release(release_dir: Path, release_root: Path, slug: str) -> Path:
+    """What the release workflow publishes for `slug`, made from what
+    `bin/cross release` built: the tarball and its signature."""
     version = release_version()
     assert version
-    release_dir = release_root / f"v{version}"
-    archive_root_name = f"frameos-{version}-{precompiled_target}"
-    artifact_root = release_root / "payload" / archive_root_name
-    release_dir.mkdir(parents=True, exist_ok=True)
-    artifact_root.mkdir(parents=True, exist_ok=True)
-
-    packaged_binary = artifact_root / "frameos"
-    shutil.copy2(binary_path, packaged_binary)
-    packaged_binary.chmod(0o755)
-    (artifact_root / "metadata.json").write_text(
-        json.dumps(
-            {
-                "slug": precompiled_target,
-                "release_artifact": True,
-                "driver_libraries": [],
-            },
-            indent=2,
-            sort_keys=True,
-        )
-        + "\n",
-        encoding="utf-8",
-    )
-
-    archive_path = release_dir / f"frameos-{version}-{precompiled_target}.tar.gz"
+    archive_root_name = f"frameos-{version}-{slug}"
+    published_dir = release_root / f"v{version}"
+    published_dir.mkdir(parents=True, exist_ok=True)
+    archive_path = published_dir / f"{archive_root_name}.tar.gz"
     with tarfile.open(archive_path, "w:gz") as archive:
-        archive.add(artifact_root, arcname=archive_root_name)
+        archive.add(release_dir, arcname=archive_root_name)
     # The release pipeline publishes a detached minisign signature beside every
     # archive and the backend refuses an archive without one; this local
     # release is signed with the test key the test trusts (trust_test_key).
     archive_path.with_name(archive_path.name + ".minisig").write_text(minisig_for(archive_path), encoding="utf-8")
-    _say(f"packaged and signed local precompiled release archive {archive_path}")
+    _say(f"packaged and signed local release archive {archive_path}")
     return archive_path
 
 
@@ -507,134 +457,78 @@ def _prepare_deploy_environment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
     return nim_path
 
 
-# The deploy paths in two tests, each with a target of its own, so CI runs the
-# two full compiles (~90 s each) side by side: on the device plus the fast
-# restart, then the backend's cross compile and the precompiled release made
-# from what it deployed.
+# Since 2026.12.0 a full deploy installs a release and nothing else: the
+# test builds this checkout's release the way the release workflow does
+# (`bin/cross release`, in the cross toolchain container), publishes it on a
+# local server, deploys it over SSH and restarts it with a fast deploy.
 @pytest.mark.asyncio
-async def test_real_ssh_compile_on_device_and_fast_deploy(
+async def test_real_ssh_release_deploy_and_fast_deploy(
     db,
     ssh_target: SshTarget,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _say("starting real SSH deploy E2E: compile on device, fast deploy")
-    redis = NullRedis()
+    _say("starting real SSH deploy E2E: release deploy, fast deploy")
+    redis: Any = NullRedis()
     nim_path = _prepare_deploy_environment(tmp_path, monkeypatch)
+    frame = _frame(db, ssh_target, name="DeployE2ERelease")
 
-    with _phase("full deploy with compile on device"):
-        remote_frame = _frame(
-            db,
-            ssh_target,
-            name="DeployE2ERemote",
-            rpios={"compilationMode": COMPILATION_MODE_STATIC},
-        )
-        _set_build_environment_provider(db, remote_frame, "none")
-        remote_plan = await _run_full_deploy(
-            db,
-            redis,
-            remote_frame,
-            temp_dir=tmp_path / "remote-build",
-            nim_path=nim_path,
-        )
-    assert remote_plan.full_deploy is not None
-    assert remote_plan.full_deploy.binary_plan.compilation_mode == COMPILATION_MODE_STATIC
-    assert remote_plan.full_deploy.binary_plan.will_attempt_precompiled is False
-    assert remote_plan.full_deploy.binary_plan.will_attempt_cross_compile is False
-    assert remote_frame.status == "starting"
-    with _phase("verify remote-built binary runs"):
-        await _assert_current_binary_runs(db, redis, remote_frame)
+    with _phase("plan a full deploy the frame's distro has no release for"):
+        deployer = FrameDeployer(db=db, redis=redis, frame=frame, nim_path=nim_path, temp_dir=str(tmp_path / "plan"))
 
-    remote_frame.https_proxy = {"enable": True, "port": 9443, "certs": {}}
-    db.add(remote_frame)
-    db.commit()
-    with _phase("fast deploy restart path"):
-        fast_plan = await _run_fast_deploy(db, redis, remote_frame)
-    assert fast_plan.fast_deploy is not None
-    assert fast_plan.fast_deploy.action == "restart_service"
-    assert remote_frame.last_successful_deploy["https_proxy"]["port"] == 9443
+        async def bullseye() -> str:
+            return "bullseye"
 
-    _say("checking deploy logs for required evidence")
-    logs = "\n".join(_log_lines(db, remote_frame))
-    assert "Generating C sources from Nim sources" in logs
-    assert "Building FrameOS on remote, no cross-compilation" in logs
-    _say("real SSH deploy E2E (compile on device, fast deploy) completed successfully")
+        monkeypatch.setattr(deployer, "get_distro_version", bullseye)
+        workflow = FrameDeployWorkflow(db=db, redis=redis, frame=frame, deployer=deployer, temp_dir=str(tmp_path / "plan"))
+        refused_plan = await workflow.plan("full")
+        assert isinstance(refused_plan.full_deploy, FullDeployPlan)
+        assert refused_plan.full_deploy.unavailable
+        with pytest.raises(RuntimeError, match="Full deploy unavailable"):
+            await workflow.execute(refused_plan)
 
+    deployer = FrameDeployer(db=db, redis=redis, frame=frame, nim_path=nim_path, temp_dir=str(tmp_path / "probe"))
+    arch = await deployer.get_cpu_architecture()
+    slug = {"x86_64": "debian-bookworm-amd64", "aarch64": "debian-bookworm-arm64"}[arch]
 
-@pytest.mark.asyncio
-async def test_real_ssh_cross_compiled_and_precompiled_deploy(
-    db,
-    ssh_target: SshTarget,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    _say("starting real SSH deploy E2E: cross compile, precompiled")
-    redis = NullRedis()
-    nim_path = _prepare_deploy_environment(tmp_path, monkeypatch)
+    release_root = tmp_path / "release"
+    with _phase(f"build the {slug} release"):
+        cross = load_cross_module()
+        frameos_root = Path(__file__).resolve().parents[4] / "frameos"
+        await cross.build_release_target(slug, frameos_root, tmp_path / "release-artifacts")
+        _package_release(tmp_path / "release-artifacts" / slug, release_root, slug)
 
-    with _phase("full deploy with backend cross compile"):
-        cross_frame = _frame(
-            db,
-            ssh_target,
-            name="DeployE2ECross",
-            rpios={"compilationMode": COMPILATION_MODE_STATIC},
-        )
-        _set_build_environment_provider(db, cross_frame, "docker")
-        cross_plan = await _run_full_deploy(
-            db,
-            redis,
-            cross_frame,
-            temp_dir=tmp_path / "cross-build",
-            nim_path=nim_path,
-        )
-    assert cross_plan.full_deploy is not None
-    assert cross_plan.full_deploy.binary_plan.will_attempt_cross_compile is True
-    assert cross_frame.status == "starting"
-    with _phase("verify cross-compiled binary runs"):
-        await _assert_current_binary_runs(db, redis, cross_frame)
-
-    compiled_binary = tmp_path / "compiled-frameos"
-    with _phase("download deployed binary for precompiled release fixture"):
-        await _download_remote_file(ssh_target, "/srv/frameos/current/frameos", compiled_binary)
-    assert compiled_binary.stat().st_size > 1024 * 1024
-    _say(f"downloaded binary size: {compiled_binary.stat().st_size} bytes")
-
-    release_root = tmp_path / "precompiled-release"
-    with _phase("package local precompiled release archive"):
-        precompiled_target = cross_plan.full_deploy.binary_plan.prebuilt_target
-        assert precompiled_target
-        _build_precompiled_release_archive(compiled_binary, release_root, precompiled_target)
-    monkeypatch.setattr(precompiled_frameos, "RELEASE_BASE_URL", "")
-
-    with _phase("full deploy using precompiled binary"):
+    with _phase("full deploy of the release"):
         with _serve_directory(release_root) as base_url:
             monkeypatch.setattr(precompiled_frameos, "RELEASE_BASE_URL", base_url)
-            precompiled_frame = _frame(
-                db,
-                ssh_target,
-                name="DeployE2EPrecompiled",
-                rpios={"compilationMode": "precompiled"},
-            )
-            precompiled_plan = await _run_full_deploy(
+            plan = await _run_full_deploy(
                 db,
                 redis,
-                precompiled_frame,
-                temp_dir=tmp_path / "precompiled-build",
+                frame,
+                temp_dir=tmp_path / "deploy",
                 nim_path=nim_path,
             )
-
-    assert precompiled_plan.full_deploy is not None
-    assert precompiled_plan.full_deploy.binary_plan.will_attempt_precompiled is True
-    assert precompiled_frame.status == "starting"
-    with _phase("verify precompiled binary runs"):
-        await _assert_current_binary_runs(db, redis, precompiled_frame)
-
+    assert isinstance(plan.full_deploy, FullDeployPlan)
+    assert plan.full_deploy.binary_plan.will_attempt_precompiled is True
+    assert plan.full_deploy.unavailable is None
+    assert frame.status == "starting"
+    assert frame.last_successful_deploy["build_kind"] == "precompiled"
+    with _phase("verify the release binary runs"):
+        await _assert_current_binary_runs(db, redis, frame)
     with _phase("verify deployed frame.json"):
-        current_frame_json = await _remote_read(db, redis, precompiled_frame, "/srv/frameos/current/frame.json")
-    assert '"name": "DeployE2EPrecompiled"' in current_frame_json
+        current_frame_json = await _remote_read(db, redis, frame, "/srv/frameos/current/frame.json")
+    assert '"name": "DeployE2ERelease"' in current_frame_json
 
-    _say("checking deploy logs for required evidence")
-    logs = "\n".join(_log_lines(db, cross_frame) + _log_lines(db, precompiled_frame))
-    assert "Cross compilation succeeded; skipping remote build" in logs
-    assert "Using precompiled FrameOS binary" in logs
-    _say("real SSH deploy E2E (cross compile, precompiled) completed successfully")
+    frame.https_proxy = {"enable": True, "port": 9443, "certs": {}}
+    db.add(frame)
+    db.commit()
+    with _phase("fast deploy restart path"):
+        fast_plan = await _run_fast_deploy(db, redis, frame)
+    assert fast_plan.fast_deploy is not None
+    assert fast_plan.fast_deploy.action == "restart_service"
+    assert frame.last_successful_deploy["https_proxy"]["port"] == 9443
+
+    logs = "\n".join(_log_lines(db, frame))
+    assert "Using the FrameOS release binary" in logs
+    assert "Full deploy unavailable" in logs
+    _say("real SSH deploy E2E (release deploy, fast deploy) completed successfully")

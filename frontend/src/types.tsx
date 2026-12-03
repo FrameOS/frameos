@@ -1,5 +1,4 @@
 import { Edge, Node } from 'reactflow'
-import type { FrameCompilationModeOptionValue } from './utils/frameBuildOptions'
 import type { FrameId } from './utils/frameId'
 import type { ScheduledEventName } from './utils/scheduleEvents'
 import type { EventOrigin } from './utils/eventsContract.gen'
@@ -533,8 +532,8 @@ export interface FrameType {
   led_type?: 'gpio' | 'gpio_inverted' | 'ws2812'
   flip?: 'horizontal' | 'vertical' | 'both' | ''
   scenes?: FrameScene[]
-  /** How many scenes are on the legacy compiled path (a source build on every deploy). */
-  compiled_scene_count?: number
+  /** How many of the frame's scenes carry Nim that nothing runs since FrameOS 2026.12.0 (sceneCarriesNim). */
+  nim_scene_count?: number
   debug?: boolean
   last_log_at?: string
   log_to_file?: string
@@ -1392,6 +1391,8 @@ export interface FrameSceneSettings {
   /** The scene asks the frame's layout for the whole panel, unless a field with role fullScreen says otherwise
    * (utils/fullScreen.ts). */
   fullScreen?: boolean
+  /** Always written 'interpreted' (older runtimes read it). 'compiled' is only ever READ, off a scene saved before
+   * FrameOS 2026.12.0 removed compiled scenes; normalizeSceneExecution stamps it 'interpreted'. */
   execution?: 'compiled' | 'interpreted'
   autoArrangeOnLoad?: boolean
   splitScreenLayout?: Record<string, any>
@@ -1785,7 +1786,6 @@ export interface FrameBuildrootConfig {
   // (SSH key, FrameOS Remote) is on it until someone puts it there.
   adopted?: boolean
   platform?: string
-  compilationMode?: FrameCompilationModeOptionValue
   sdImage?: {
     status?: 'idle' | 'queued' | 'building' | 'ready' | 'error' | 'missing' | 'stale'
     buildId?: string
@@ -1814,7 +1814,6 @@ export interface FrameBuildrootConfig {
 export interface FrameRpiOSConfig {
   platform?: string
   crossCompilation?: '' | 'auto' | 'always' | 'never'
-  compilationMode?: FrameCompilationModeOptionValue
 }
 
 export interface FrameEmbeddedConfig {

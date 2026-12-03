@@ -40,7 +40,7 @@ import { scenesForFrame } from "./retired-apps";
 import { withStoreSceneOrigin } from "./scene-origin";
 import { sceneEventMapsOf, withSceneEventMaps } from "./scene-event-map";
 import { sceneLayoutsOf, versionIsLayout, withSceneLayouts } from "./scene-layouts";
-import { compiledSceneNames } from "./store";
+import { nimSceneNames } from "./store";
 import { maxSceneZipUncompressedBytes } from "./store";
 import { readSceneZipScenes } from "./scene-zip";
 import { sceneHashes } from "./scenes-patch";
@@ -2165,11 +2165,11 @@ export async function buildScenesPayloadForFrame(
     if (!extracted) {
       return { error: "invalid_scene_payload" };
     }
-    // A cloud frame runs the interpreter only: a legacy compiled scene would
-    // deploy and then log `not_interpreted`. Refuse here, before anything is
-    // committed, and count it.
-    if (compiledSceneNames(extracted.scenes).length > 0) {
-      logWarn("frames.assign.refused_compiled_scene", {
+    // Nothing runs Nim (compiled scenes were removed in FrameOS 2026.12.0):
+    // a scene that carries some would run without it. Refuse here, before
+    // anything is committed, and count it. The wire code stays the old one.
+    if (nimSceneNames(extracted.scenes).length > 0) {
+      logWarn("frames.assign.refused_nim_scene", {
         frameId,
         sceneId: assignment.sceneId,
       });
@@ -2302,7 +2302,7 @@ export async function publicStoreSceneForFrame(
   if (!extracted) {
     return { error: "invalid_scene_payload" };
   }
-  if (compiledSceneNames(extracted.scenes).length > 0) {
+  if (nimSceneNames(extracted.scenes).length > 0) {
     return { error: "scene_requires_compilation" };
   }
   if (extracted.bytes > maxScenesPayloadBytes) {

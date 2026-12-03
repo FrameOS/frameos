@@ -26,9 +26,9 @@ import {
   isJavaScriptCatalogApp,
   isRepoAppKeyword,
   sceneAppToAppConfig,
-  hasCompiledNimAppSource,
+  codeNodeCarriesNim,
+  hasNimOnlyAppSource,
 } from '../../../../utils/sceneApps'
-import { sceneExecutionForFrame } from '../../../../utils/sceneExecution'
 import { eventPayloadIsSceneState } from '../../../../utils/eventsContract'
 import { frameEventForScene } from '../../../../utils/frameEvents'
 import type { RuntimeNodeError } from '../../../../utils/frameRuntimeErrors'
@@ -72,7 +72,7 @@ export interface appNodeLogicValues {
   isJavaScriptApp: boolean
   isJavaScriptSceneApp: boolean
   isLegacyNimApp: boolean
-  isNimAppInInterpretedScene: boolean
+  isNimApp: boolean
   isScene: boolean
   isSceneApp: boolean
   isSelected: boolean
@@ -86,7 +86,6 @@ export interface appNodeLogicValues {
   output: OutputField[] | null
   runtimeNodeError: RuntimeNodeError | null
   scene: FrameScene | null
-  sceneIsCompiled: boolean
   showMoreEventFilters: boolean
   showNextPrev: boolean
   showOutput: boolean
@@ -166,16 +165,10 @@ export interface appNodeLogicMeta {
     isSceneApp: (currentScene: FrameScene | null, node: DiagramNode | null) => boolean
     isJavaScriptSceneApp: (isSceneApp: boolean, sources: Record<string, string> | null) => boolean
     isJavaScriptApp: (node: DiagramNode | null, sources: Record<string, string> | null) => boolean
-    isNimAppInInterpretedScene: (
-      currentScene: FrameScene | null,
-      node: DiagramNode | null,
-      sources: Record<string, string> | null,
-      frameForm: Partial<FrameType>
-    ) => boolean
+    isNimApp: (node: DiagramNode | null, sources: Record<string, string> | null) => boolean
     isLegacyNimApp: (isApp: boolean, sources: Record<string, string> | null) => boolean
-    sceneIsCompiled: (currentScene: FrameScene | null, frameForm: Partial<FrameType>) => boolean
     codeNodeLanguage: (node: DiagramNode | null) => CodeNodeLanguage
-    appMenuEditLabel: (isNimAppInInterpretedScene: boolean) => string
+    appMenuEditLabel: (isNimApp: boolean) => string
     configJson: (
       app: AppConfig | null,
       sourceConfigJson: [Partial<AppConfig> | null, string | Error | null]
@@ -414,51 +407,42 @@ export const appNodeLogic = kea<appNodeLogicType>([
         return 'keyword' in node.data && isJavaScriptCatalogApp(node.data.keyword)
       },
     ],
-    isNimAppInInterpretedScene: [
-      (s) => [s.currentScene, s.node, s.sources, s.frameForm],
-      (
-        currentScene: appNodeLogicValues['currentScene'],
-        node: appNodeLogicValues['node'],
-        sources: appNodeLogicValues['sources'],
-        frameForm: appNodeLogicValues['frameForm']
-      ): boolean => {
-        if (sceneExecutionForFrame(currentScene, frameForm?.mode) !== 'interpreted' || node?.type !== 'app') {
+    // A built-in Nim app from the catalog (read only here), or a scene app
+    // with Nim-only sources (nothing runs those: convert the scene).
+    isNimApp: [
+      (s) => [s.node, s.sources],
+      (node: appNodeLogicValues['node'], sources: appNodeLogicValues['sources']): boolean => {
+        if (node?.type !== 'app') {
           return false
         }
         if (sources) {
           // A JavaScript sibling wins on every plane: only Nim-only sources are a Nim app.
-          return hasCompiledNimAppSource(sources)
+          return hasNimOnlyAppSource(sources)
         }
         return 'keyword' in node.data && !isRepoAppKeyword(node.data.keyword)
       },
     ],
-    // A scene-local app that only has Nim: the legacy path, shown as such.
+    // A scene-local app that only has Nim: nothing runs it since FrameOS
+    // 2026.12.0, shown as such with the converter.
     isLegacyNimApp: [
       (s) => [s.isApp, s.sources],
       (isApp: appNodeLogicValues['isApp'], sources: appNodeLogicValues['sources']): boolean =>
-        isApp && hasCompiledNimAppSource(sources),
+        isApp && hasNimOnlyAppSource(sources),
     ],
-    sceneIsCompiled: [
-      (s) => [s.currentScene, s.frameForm],
-      (currentScene: appNodeLogicValues['currentScene'], frameForm: appNodeLogicValues['frameForm']): boolean =>
-        sceneExecutionForFrame(currentScene, frameForm?.mode) !== 'interpreted',
-    ],
-    // Per node, not per scene: only a code node that still carries Nim and no
-    // JavaScript twin gets the legacy Nim editor. Everything else is JavaScript.
+    // Per node: a code node that still carries Nim and no JavaScript twin
+    // shows its Nim read only, with the converter. Everything else is JavaScript.
     codeNodeLanguage: [
       (s) => [s.node],
       (node: appNodeLogicValues['node']): CodeNodeLanguage => {
         if (node?.type !== 'code') {
           return 'js'
         }
-        const data = node.data as CodeNodeData
-        return data.code?.trim() && !data.codeJS?.trim() ? 'nim' : 'js'
+        return codeNodeCarriesNim(node.data as CodeNodeData) ? 'nim' : 'js'
       },
     ],
     appMenuEditLabel: [
-      (s) => [s.isNimAppInInterpretedScene],
-      (isNimAppInInterpretedScene: appNodeLogicValues['isNimAppInInterpretedScene']): string =>
-        isNimAppInInterpretedScene ? 'View nim app' : 'Edit App',
+      (s) => [s.isNimApp],
+      (isNimApp: appNodeLogicValues['isNimApp']): string => (isNimApp ? 'View Nim app' : 'Edit App'),
     ],
     configJson: [
       (s) => [s.app, s.sourceConfigJson],

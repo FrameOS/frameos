@@ -15,7 +15,6 @@ import {
 import { AppNodeData, FrameId } from '../../types'
 
 import { frameLogic } from './frameLogic'
-import { sceneExecutionForFrame } from '../../utils/sceneExecution'
 import type { FrameType } from '../../types'
 
 // Tracks what is being edited in a frame's workspace: which editors (scene
@@ -71,7 +70,6 @@ export interface frameEditorsLogicValues {
   openEditors: FrameEditor[]
   scenesOpen: boolean
   selectedSceneId: string | null
-  selectedSceneIsInterpreted: boolean
   selectedSceneName: string | null
 }
 
@@ -134,7 +132,6 @@ export interface frameEditorsLogicMeta {
       activeSceneEditorId: string | null
     ) => string | null
     selectedSceneName: (frameForm: Partial<FrameType>, selectedSceneId: string | null) => string | null
-    selectedSceneIsInterpreted: (frameForm: Partial<FrameType>, selectedSceneId: string | null) => boolean
   }
 }
 
@@ -289,18 +286,6 @@ export const frameEditorsLogic = kea<frameEditorsLogicType>([
         selectedSceneId: frameEditorsLogicValues['selectedSceneId']
       ): string | null =>
         selectedSceneId ? (frameForm?.scenes?.find((s) => s.id === selectedSceneId)?.name ?? null) : null,
-    ],
-    selectedSceneIsInterpreted: [
-      (s) => [s.frameForm, s.selectedSceneId],
-      (
-        frameForm: frameEditorsLogicValues['frameForm'],
-        selectedSceneId: frameEditorsLogicValues['selectedSceneId']
-      ): boolean =>
-        !!selectedSceneId &&
-        sceneExecutionForFrame(
-          frameForm?.scenes?.find((scene) => scene.id === selectedSceneId),
-          frameForm?.mode
-        ) === 'interpreted',
     ],
   })),
   listeners(({ actions, pathString }) => ({

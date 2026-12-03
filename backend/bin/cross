@@ -25,7 +25,7 @@ if str(BACKEND_ROOT) not in sys.path:
 
 
 # The release matrix lives in the backend package so the deploy planner can
-# consult it (a frame outside the matrix gets a source build, not a 404).
+# consult it (a frame outside the matrix gets no full deploy, not a 404).
 from app.utils.release_targets import (
     TARGET_MAP,
     TARGETS,
@@ -382,110 +382,6 @@ async def generate_remote_build_dir(
     )
 
 
-async def build_target(
-    slug: str,
-    frameos_root: Path,
-    artifacts_dir: Path,
-    compilation_mode: str | None = None,
-) -> Path:
-    if slug not in TARGET_MAP:
-        raise SystemExit(f"Unknown target '{slug}'. Run --list-targets to see available options.")
-
-    target = TARGET_MAP[slug]
-    frameos_root = frameos_root.resolve()
-    artifacts_dir = artifacts_dir.resolve()
-    repo_root = repo_root_for_frameos_root(frameos_root)
-    versions_path = repo_root / "versions.json"
-    if not versions_path.is_file():
-        raise RuntimeError(f"Build versions file is missing: {versions_path}")
-    artifacts_dir.mkdir(parents=True, exist_ok=True)
-
-    from backend.app.tasks._frame_deployer import FrameDeployer  # type: ignore  # noqa: E402
-    from backend.app.tasks.binary_builder import FrameBinaryBuilder  # type: ignore  # noqa: E402
-    from backend.app.tasks.utils import find_nim_v2  # type: ignore  # noqa: E402
-    from backend.app.utils import local_exec  # type: ignore  # noqa: E402
-    from backend.app.utils.cross_compile import TargetMetadata  # type: ignore  # noqa: E402
-    from app.utils import local_exec as app_local_exec  # type: ignore  # noqa: E402
-
-    class StandaloneFrameDeployer(FrameDeployer):
-        def __init__(self, frame: FrameStub, nim_path: str, temp_dir: str, logger):
-            super().__init__(db=None, redis=None, frame=frame, nim_path=nim_path, temp_dir=temp_dir)
-            self._logger = logger
-
-        async def log(self, type: str, line: str, timestamp=None):  # type: ignore[override]
-            await self._logger(type, line)
-
-    nim_path = find_nim_v2()
-    frame = load_frame_stub(frameos_root)
-
-    async def console_log(level: str, message: str) -> None:
-        print(f"[{slug}][{level}] {message}")
-
-    async def exec_log(_db, _redis, _frame_id, level: str, message: str, timestamp=None):
-        await console_log(level, message)
-
-    local_exec.log = exec_log  # type: ignore[assignment]
-    app_local_exec.log = exec_log  # type: ignore[assignment]
-
-    with tempfile.TemporaryDirectory(prefix=f"frameos-cross-{slug}-") as tmp:
-        deployer = StandaloneFrameDeployer(frame=frame, nim_path=nim_path, temp_dir=tmp, logger=console_log)
-        builder = FrameBinaryBuilder(
-            db=None,
-            redis=None,
-            frame=frame,
-            deployer=deployer,
-            temp_dir=tmp,
-            source_root=str(frameos_root),
-            logger=console_log,
-        )
-        target_override = TargetMetadata(
-            arch=target.arch,
-            distro=target.distro,
-            version=target.version,
-            platform=target.platform,
-            image=target.image,
-        )
-        build_plan = await builder.plan_build(
-            allow_cross_compile=True,
-            force_cross_compile=True,
-            target_override=target_override,
-            compilation_mode=compilation_mode,
-        )
-        build_result = await builder.build(build_plan)
-        binary_path = build_result.binary_path
-        if not binary_path:
-            raise RuntimeError("Cross compilation completed without producing a binary")
-
-        target_dir = artifacts_dir / slug
-        target_dir.mkdir(parents=True, exist_ok=True)
-        destination = target_dir / "frameos"
-        shutil.copy2(binary_path, destination)
-        os.chmod(destination, 0o755)
-        shutil.copy2(versions_path, target_dir / "versions.json")
-        if build_result.driver_library_paths:
-            driver_dir = target_dir / "drivers"
-            driver_dir.mkdir(parents=True, exist_ok=True)
-            for driver_library_path in build_result.driver_library_paths:
-                src = Path(driver_library_path)
-                if not src.is_file():
-                    raise RuntimeError(f"Shared driver library missing after build: {src}")
-                shutil.copy2(src, driver_dir / src.name)
-        metadata = {
-            "slug": slug,
-            "arch": target.arch,
-            "distro": target.distro,
-            "version": target.version,
-            "platform": target.platform,
-            "image": target.image,
-            "compilation_mode": build_plan.compilation_mode,
-            "driver_libraries": build_result.driver_library_names,
-        }
-        with (target_dir / "metadata.json").open("w", encoding="utf-8") as fh:
-            json.dump(metadata, fh, indent=2)
-        print(f"Built {slug} → {destination}")
-        return destination
-
-
 async def build_release_target(
     slug: str,
     frameos_root: Path,
@@ -506,11 +402,11 @@ async def build_release_target(
         raise RuntimeError(f"Release versions file is missing: {versions_path}")
 
     from backend.app.tasks._frame_deployer import FrameDeployer  # type: ignore  # noqa: E402
-    from backend.app.tasks.binary_builder import resolve_prebuilt_entry  # type: ignore  # noqa: E402
+    from backend.app.tasks.prebuilt_deps import resolve_prebuilt_entry  # type: ignore  # noqa: E402
     from backend.app.tasks.utils import find_nim_v2  # type: ignore  # noqa: E402
     from backend.app.utils import local_exec  # type: ignore  # noqa: E402
     from backend.app.utils.cross_compile import CrossCompiler, TargetMetadata  # type: ignore  # noqa: E402
-    from app.codegen.drivers_nim import COMPILATION_MODE_PRECOMPILED, compiled_drivers  # type: ignore  # noqa: E402
+    from app.codegen.drivers_nim import compiled_drivers  # type: ignore  # noqa: E402
     from app.codegen.release_drivers_nim import (  # type: ignore  # noqa: E402
         release_driver_specs,
         write_release_driver_libraries,
@@ -530,10 +426,7 @@ async def build_release_target(
     nim_path = find_nim_v2()
     frame = load_frame_stub(frameos_root)
     release_drivers = release_driver_specs()
-    driver_library_names = FrameDeployer.driver_library_names(
-        release_drivers,
-        COMPILATION_MODE_PRECOMPILED,
-    )
+    driver_library_names = FrameDeployer.driver_library_names(release_drivers)
     driver_names = [driver.name for driver in compiled_drivers(release_drivers)]
 
     async def console_log(level: str, message: str) -> None:
@@ -551,7 +444,6 @@ async def build_release_target(
         await deployer.log("stdout", "Preparing release driver registry")
         await deployer.make_local_modifications(
             source_dir,
-            compilation_mode=COMPILATION_MODE_PRECOMPILED,
             drivers_override=release_drivers,
             drivers_nim_source=write_release_shared_drivers_nim(release_drivers),
         )
@@ -601,7 +493,6 @@ async def build_release_target(
                 str(build_dir),
                 source_dir,
                 target.arch,
-                compilation_mode=COMPILATION_MODE_PRECOMPILED,
                 drivers_override=release_drivers,
             )
             write_release_build_marker(
@@ -612,11 +503,7 @@ async def build_release_target(
                 driver_library_names=driver_library_names,
             )
 
-        driver_library_paths = deployer.driver_library_paths(
-            str(build_dir),
-            release_drivers,
-            COMPILATION_MODE_PRECOMPILED,
-        )
+        driver_library_paths = deployer.driver_library_paths(str(build_dir), release_drivers)
 
         if not rebuild and release_build_outputs_complete(
             build_dir,
@@ -744,7 +631,6 @@ async def build_release_target(
             "platform": target.platform,
             "image": target.image,
             "release_artifact": True,
-            "compilation_mode": COMPILATION_MODE_PRECOMPILED,
             "driver_registry": "runtime-filtered",
             "driver_libraries": driver_library_names,
             "vendor_folders": vendor_folders,
@@ -772,18 +658,6 @@ def parse_args(argv: Iterable[str]) -> argparse.Namespace:
 
     subparsers.add_parser("list", help="List available cross compilation targets")
     subparsers.add_parser("matrix", help="Emit the GitHub Actions matrix JSON")
-
-    build = subparsers.add_parser("build", help="Build a specific cross compilation target")
-    build.add_argument("--target", required=True, help="Target slug (distro-version-arch)")
-    build.add_argument("--frameos-root", default=str(Path.cwd()), help="Path to the frameos source tree")
-    build.add_argument("--artifacts-dir", default="build/cross", help="Directory for compiled binaries")
-    build.add_argument(
-        "--compilation-mode",
-        dest="compilation_mode",
-        choices=("static", "shared", "shared-scenes", "precompiled"),
-        default=None,
-        help="Override compilation mode (static, shared, shared-scenes, or precompiled release when eligible)",
-    )
 
     release = subparsers.add_parser(
         "release",
@@ -827,17 +701,6 @@ def main(argv: list[str]) -> int:
         return 0
     if args.command == "matrix":
         print(targets_matrix_json())
-        return 0
-    if args.command == "build":
-        frameos_root = Path(args.frameos_root)
-        artifacts_dir = Path(args.artifacts_dir)
-        if not artifacts_dir.is_absolute():
-            artifacts_dir = frameos_root / artifacts_dir
-
-        async def _build() -> Path:
-            return await build_target(args.target, frameos_root, artifacts_dir, args.compilation_mode)
-
-        asyncio.run(_build())
         return 0
     if args.command == "release":
         frameos_root = Path(args.frameos_root)

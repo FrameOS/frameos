@@ -22,8 +22,8 @@ command -v nim >/dev/null || { echo "nim not found on PATH" >&2; exit 1; }
 rm -rf "$NIMCACHE"
 mkdir -p "$NIMCACHE"
 
-# Compiled-scene parameters from the backend (e.g. "-d:frameosSceneName=clock");
-# empty for a generic image.
+# Extra Nim defines for a measurement build (e.g. "-d:memProbe"); empty for
+# the release image.
 EXTRA_NIM_FLAGS="${FRAMEOS_EXTRA_NIM_FLAGS:-}"
 # nimble.paths at nimble.lock's packages, every one of them (nimble setup
 # when it is missing or older than the lock).

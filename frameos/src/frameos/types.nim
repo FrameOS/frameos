@@ -565,7 +565,8 @@ type
     run*: proc (self: AppRoot, context: ExecutionContext): void
     get*: proc (self: AppRoot, key: string): Value
 
-  # Exported data/functions for compiled scenes.
+  # Exported data/functions of a scene: a native one (system/*) or, as
+  # ExportedInterpretedScene, one read from scenes.json.
   #
   # Acyclic, by promise: a scene's export holds its graph, its fields and
   # plain procs, never anything that leads back to it. The registry hands
@@ -975,8 +976,8 @@ type
     ## same way: a test done with the loop sets it, rather than waiting out
     ## `maxCycles` at the scenes' own pace.
     stopRenderLoop*: bool = false
-    ## Compiled scenes initialized since their last "open": the generated init
-    ## fires "open" itself, so the runner must not fire it a second time.
+    ## Native scenes (system/*) initialized since their last "open": the runner
+    ## does not fire it for them a second time.
     openedByInit*: seq[SceneId]
     ## The scene event dispatcher (frameos/event_loop.EventLoop, which imports
     ## this module — hence the base type). Made by the runner on first use.

@@ -432,8 +432,10 @@ block test_write_setup_release_payload_updates_remote_frame_config:
     doAssert remoteConfig{"serverHost"}.getStr() == "backend.frameos.local"
     doAssert remoteConfig{"serverPort"}.getInt() == 443
     doAssert not fileExists(frameosCurrent / "all_scenes.json.gz")
-    doAssert interpretedScenes.len == 1
+    # An older backend's "compiled" stamp keeps no scene out (2026.12.0).
+    doAssert interpretedScenes.len == 2
     doAssert interpretedScenes[0]{"id"}.getStr() == "interpreted-scene"
+    doAssert interpretedScenes[1]{"id"}.getStr() == "compiled-scene"
   finally:
     if dirExists(tempRoot):
       removeDir(tempRoot)

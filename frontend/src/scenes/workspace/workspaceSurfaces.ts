@@ -19,7 +19,6 @@ export type WorkspaceUtilityPanel =
   | 'assets'
   | 'terminal'
   | 'settings'
-  | 'source'
   | 'json'
   | 'preview'
   | 'ping'
@@ -151,9 +150,8 @@ export const allowedSceneToolPanels: Record<WorkspaceMode, readonly WorkspaceUti
 
 /** Per-scene utility panels in the scene workspace. */
 export const allowedSceneUtilityPanels: Record<WorkspaceMode, readonly WorkspaceUtilityPanel[]> = {
-  backend: ['state', 'stateVariables', 'apps', 'events', 'source', 'json', 'info'],
-  frameAdmin: ['state', 'stateVariables', 'apps', 'events', 'source', 'json', 'info'],
-  // `source` renders generated Nim; cloud frames are interpreted-only.
+  backend: ['state', 'stateVariables', 'apps', 'events', 'json', 'info'],
+  frameAdmin: ['state', 'stateVariables', 'apps', 'events', 'json', 'info'],
   cloud: ['state', 'stateVariables', 'apps', 'events', 'json', 'info'],
 }
 

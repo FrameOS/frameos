@@ -21,12 +21,8 @@ if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
 
 from app.codegen.drivers_nim import (  # noqa: E402
-    COMPILATION_MODE_PRECOMPILED,
     compiled_drivers,
-    compilation_mode_uses_shared_drivers,
     driver_library_filename,
-    frame_compilation_mode,
-    normalize_compilation_mode,
 )
 from app.drivers.devices import drivers_for_frame  # noqa: E402
 from generate_driver_sources import generate_driver_sources, load_frame_stub  # noqa: E402
@@ -68,16 +64,13 @@ async def build_driver_libraries(
     nim_path: str,
     nim_args: Iterable[str],
     strip_command: str | None,
-    only_if_shared: bool,
-    compilation_mode: str | None,
 ) -> list[Path]:
     frame = load_frame_stub(config_path)
-    mode = normalize_compilation_mode(compilation_mode or frame_compilation_mode(frame))
-    if only_if_shared and not compilation_mode_uses_shared_drivers(mode):
-        print(f"Compilation mode is {mode}; skipping shared driver libraries")
-        return []
-
+    drivers = compiled_drivers(drivers_for_frame(frame))
     out_dir.mkdir(parents=True, exist_ok=True)
+    if not drivers:
+        print("No driver to build as a library for this frame.json")
+        return []
 
     with tempfile.TemporaryDirectory(prefix="frameos-driver-libs-") as tmp:
         source_dir = Path(tmp) / "frameos"
@@ -94,7 +87,6 @@ async def build_driver_libraries(
         generate_driver_sources(
             frameos_root=source_dir,
             config_path=config_path,
-            compilation_mode=COMPILATION_MODE_PRECOMPILED,
         )
 
         if not (source_dir / "quickjs" / "libquickjs.a").exists():
@@ -103,7 +95,7 @@ async def build_driver_libraries(
         run(["nimble", "setup"], cwd=source_dir)
 
         built: list[Path] = []
-        for driver in compiled_drivers(drivers_for_frame(frame)):
+        for driver in drivers:
             output = out_dir / driver_library_filename(driver)
             nimcache = out_dir / ".nimcache" / driver.name
             if nimcache.exists():
@@ -136,17 +128,6 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--strip", default="strip", help="Strip executable to run on built libraries")
     parser.add_argument("--no-strip", action="store_true", help="Do not strip built libraries")
     parser.add_argument(
-        "--only-if-shared",
-        action="store_true",
-        help="Skip unless the effective compilation mode uses shared libraries",
-    )
-    parser.add_argument(
-        "--compilation-mode",
-        choices=("static", "precompiled"),
-        default=None,
-        help="Override frame.json rpios.compilationMode when deciding whether to skip",
-    )
-    parser.add_argument(
         "--nim-arg",
         action="append",
         default=[],
@@ -165,8 +146,6 @@ def main(argv: list[str]) -> int:
             nim_path=args.nim,
             nim_args=args.nim_arg,
             strip_command=None if args.no_strip else args.strip,
-            only_if_shared=args.only_if_shared,
-            compilation_mode=args.compilation_mode,
         )
     )
     for path in built:

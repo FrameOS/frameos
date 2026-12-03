@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from app.codegen.scene_nim import get_events_schema
 from app.utils.events_contract_gen import (
     DEVICE_COMMAND_EVENTS,
     REFUSED_BY_ORIGIN,
@@ -51,11 +50,3 @@ def test_what_a_scene_is_refused_is_a_device_command_or_a_lifecycle_event():
 
 def test_scene_changed_log_events_are_the_contracts():
     assert list(SCENE_CHANGED_LOG_EVENTS) == CONTRACT["logEvents"]["sceneChanged"]
-
-
-def test_the_codegen_finds_the_catalog_from_any_working_directory(tmp_path, monkeypatch):
-    """It used to be CWD-relative: a miss silently produced payload-less dispatch nodes."""
-    monkeypatch.chdir(tmp_path)
-    names = [event["name"] for event in get_events_schema()]
-    assert names == [event["name"] for event in CONTRACT["events"] if event["listen"] or event["dispatch"]]
-    assert "uploadScenes" not in names

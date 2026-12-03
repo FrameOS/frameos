@@ -1612,7 +1612,7 @@ describe("store publish and distribution", () => {
     expect((await readJson(junk)).error).toBe("invalid_share");
   });
 
-  it("refuses a compiled scene at save and at fork, not at assign time", async () => {
+  it("refuses a scene that carries Nim at save and at fork, not at assign time", async () => {
     const { accessToken } = await linkClient(publishScopes);
     const published = await publish(accessToken);
     const sceneId = ((await readJson(published)).scene as Record<string, unknown>).id as string;
@@ -1622,7 +1622,10 @@ describe("store publish and distribution", () => {
         fields: [],
         id: "scene-1",
         name: "Compiled",
-        nodes: [{ data: { keyword: "render/color" }, id: "n1", position: { x: 0, y: 0 }, type: "app" }],
+        nodes: [
+          { data: { keyword: "render/color" }, id: "n1", position: { x: 0, y: 0 }, type: "app" },
+          { data: { code: 'state{"a"}.getStr' }, id: "n2", position: { x: 0, y: 0 }, type: "code" },
+        ],
         settings: { execution: "compiled" },
       },
     ];

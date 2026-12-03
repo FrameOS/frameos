@@ -717,7 +717,7 @@ function CacheSection({ logicProps }: { logicProps: EditAppLogicProps }): JSX.El
 
 export function AppConfigForm({ logicProps }: { logicProps: EditAppLogicProps }): JSX.Element {
   const logic = appConfigFormLogic(logicProps)
-  const { config, configError, apt, requiresCompiledOnSave } = useValues(logic)
+  const { config, configError, apt, nimOnly } = useValues(logic)
   const { setConfigKey, setShowConfigSource } = useActions(logic)
   if (!config) {
     return (
@@ -742,7 +742,7 @@ export function AppConfigForm({ logicProps }: { logicProps: EditAppLogicProps })
       : []),
   ]
   return (
-    <fieldset disabled={requiresCompiledOnSave} className="@container min-w-0 space-y-3 pb-4">
+    <fieldset disabled={nimOnly} className="@container min-w-0 space-y-3 pb-4">
       <Section title="App">
         <div className="grid gap-3 @md:grid-cols-2">
           <Row label="Name" hint={text('name').trim() ? undefined : 'Required'}>

@@ -311,8 +311,7 @@ proc eventFilterValue*(value: JsonNode): string =
 
 proc eventPayloadValueMatches*(payload: JsonNode, key: string, expected: string): bool =
   ## Event listener filters: does the payload's value for key match the
-  ## configured filter string? Empty filters match anything. Shared by the
-  ## interpreter and compiled scene codegen.
+  ## configured filter string? Empty filters match anything.
   if expected.len == 0:
     return true
   if payload.isNil or payload.kind != JObject or not payload.hasKey(key):
@@ -348,7 +347,7 @@ proc stateFieldSeed*(field: StateField): JsonNode =
     return nil
   var seedValue = field.value
   if field.fieldType == "json" and seedValue.kind == JString:
-    # Compiled scenes parse JSON string defaults; stay consistent
+    # A json field's default may be written as a string: parse it
     try:
       seedValue = parseJsonBounded(seedValue.getStr())
     except CatchableError:
@@ -377,8 +376,8 @@ proc stateAtDeclaredDefault*(field: StateField, value: JsonNode): bool =
 
 proc declaredStateFields*(exported: ExportedScene): seq[StateField] =
   ## Every field the scene declares, defaults included: all of them for an
-  ## interpreted scene, only the public ones for a compiled scene (its
-  ## private persisted fields keep persisting unconditionally).
+  ## interpreted scene, only the public ones for a native one (its private
+  ## persisted fields keep persisting unconditionally).
   if exported.isNil:
     return @[]
   if exported of ExportedInterpretedScene:

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
 from pathlib import Path
 from typing import Any
@@ -36,8 +37,21 @@ def iter_app_dirs(apps_root: Path):
                 yield app_dir
 
 
+def is_program_app(app_dir: Path) -> bool:
+    """`"program": true`: the scene's program runs it as JavaScript
+    (scene_compiler.nim `ProgramApps`); it has no Nim module to load."""
+    try:
+        return json.loads((app_dir / "config.json").read_text()).get("program") is True
+    except (OSError, ValueError):
+        return False
+
+
 def write_generated_app_files(app_dir: Path) -> None:
-    (app_dir / "app_loader.nim").write_text(write_app_loader_nim(str(app_dir)))
+    loader = app_dir / "app_loader.nim"
+    if is_program_app(app_dir):
+        loader.unlink(missing_ok=True)
+        return
+    loader.write_text(write_app_loader_nim(str(app_dir)))
 
 
 def main() -> None:

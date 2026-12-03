@@ -31,7 +31,49 @@ def _stamp_scenes(connection, table_name: str) -> None:
     # 2026-08-30 (app/utils/scene_execution.py), but this one-time stamp of
     # data that predates the decision keeps its meaning — a self-hoster
     # upgrading late must not find their compiled scenes silently switched.
-    from app.utils.scene_execution import explicit_scene_execution, scene_requires_compilation
+    # Frozen copies of the rules as they were (app/utils/scene_execution.py
+    # lost them with compiled scenes in 2026.12.0, whose migration
+    # d8f1a3c5e7b9 then stamps every scene interpreted).
+    def has_text(value) -> bool:
+        return isinstance(value, str) and bool(value.strip())
+
+    js_sources = ("app.ts", "app.tsx", "app.js", "app.jsx")
+
+    def sources_require_compilation(sources) -> bool:
+        if not isinstance(sources, dict):
+            return False
+        if not (has_text(sources.get("app.nim")) or has_text(sources.get("config.nim"))):
+            return False
+        return not any(sources.get(name) is not None for name in js_sources)
+
+    def scene_requires_compilation(scene) -> bool:
+        apps = scene.get("apps") if isinstance(scene.get("apps"), dict) else {}
+        for app in apps.values():
+            if isinstance(app, dict) and sources_require_compilation(app.get("sources")):
+                return True
+        for node in scene.get("nodes") or []:
+            if not isinstance(node, dict):
+                continue
+            data = node.get("data") if isinstance(node.get("data"), dict) else {}
+            if node.get("type") == "source":
+                return True
+            if node.get("type") == "app":
+                if sources_require_compilation(data.get("sources")):
+                    return True
+                keyword = data.get("keyword")
+                scene_app = apps.get(keyword) if isinstance(keyword, str) else None
+                if isinstance(scene_app, dict) and sources_require_compilation(scene_app.get("sources")):
+                    return True
+            elif node.get("type") == "code" and has_text(data.get("code")) and not has_text(data.get("codeJS")):
+                return True
+        return False
+
+    def explicit_scene_execution(scene):
+        settings = scene.get("settings")
+        if not isinstance(settings, dict):
+            return None
+        value = settings.get("execution")
+        return value if value in ("compiled", "interpreted") else None
 
     def normalize_scenes_execution(scenes) -> bool:
         if not isinstance(scenes, list):

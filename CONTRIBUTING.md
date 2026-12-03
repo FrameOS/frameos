@@ -69,9 +69,9 @@ docker run -d -p 8989:8989 \
 
 That plain container is all a normal install needs: deploys install released
 binaries and SD-card images are generated without Docker privileges. The
-Docker-socket + `--privileged` variant in `README.md` exists only for the
-deprecated per-frame source build (`docs/legacy-source-builds.md`); do not
-reach for it otherwise.
+Docker-socket + `--privileged` variant in `README.md` only hands the backend
+a local build environment (Settings → Build environment); do not reach for it
+otherwise.
 
 ## Creating migrations
 
@@ -128,8 +128,8 @@ builds in Docker is the *backend* image (`docker build --target runtime`,
 `.github/workflows/e2e-docker.yml` "Build Docker Image") and the ESP32
 firmware (`--target esp32-ci`, which also runs the firmware's host tests —
 see `embedded/esp32/README.md`). Cross-compiling the runtime for a Pi target
-without a Pi uses the prebuilt toolchain containers: `make cross-<target>`
-and `make release-<target>` (`make cross-list` prints the targets; see
+without a Pi uses the prebuilt toolchain containers: `make release-<target>`
+(`make cross-list` prints the targets; see
 `README.md`, "Cross-compilation").
 
 The end-to-end suites — the scene-renderer snapshots, the Playwright

@@ -1,7 +1,7 @@
 ## The built-in apps a scene's program runs itself (scene_compiler.nim
 ## `ProgramApps`, docs/scene-compiler.md "Program apps"): no Nim app, no
-## registry row, the same behaviour as the Nim apps they stand in for (whose
-## own tests, src/apps/<app>/tests, keep the modules compiled scenes import).
+## registry row, the same behaviour as the Nim apps they stood in for (deleted
+## with compiled scenes, 2026.12.0, their only importers).
 
 import std/[algorithm, json, os, strutils, tables, unittest]
 import pixie

@@ -53,7 +53,7 @@ export function AppNode({ id, isConnectable }: NodeProps<AppNodeData | DispatchN
     isSceneApp,
     isJavaScriptSceneApp,
     isJavaScriptApp,
-    isNimAppInInterpretedScene,
+    isNimApp,
     isLegacyNimApp,
     isDataApp,
     configJsonError,
@@ -82,7 +82,7 @@ export function AppNode({ id, isConnectable }: NodeProps<AppNodeData | DispatchN
   useEffect(() => {
     updateNodeInternals(id)
   }, [updateNodeInternals, id, handleKey])
-  const hideReadOnlyNimAppAction = isInFrameAdminMode() && isNimAppInInterpretedScene
+  const hideReadOnlyNimAppAction = isInFrameAdminMode() && isNimApp
   const runtimeErrorTitle = runtimeNodeError ? `${runtimeNodeError.event}: ${runtimeNodeError.message}` : undefined
   const runtimeErrorClassName = runtimeNodeError ? 'border-red-500 shadow-red-500/80 ring-2 ring-red-500/70' : null
 
@@ -167,7 +167,7 @@ export function AppNode({ id, isConnectable }: NodeProps<AppNodeData | DispatchN
             {isLegacyNimApp ? (
               <span
                 className="text-[10px] leading-tight px-1 py-0.5 rounded bg-amber-200 text-amber-950 whitespace-nowrap inline-flex items-center gap-1.5"
-                title="This app only has Nim sources, which run only in a compiled scene (legacy: a whole-frame recompilation on every deploy). Convert converts the whole scene — this app and every other Nim node and app in it — to an interpreted scene, in place, unsaved."
+                title="This app only has Nim sources: nothing runs them since FrameOS 2026.12.0 removed compiled scenes, so it does nothing until converted. Convert ports the whole scene (this app and every other Nim node and app in it) to JavaScript, in place, unsaved."
               >
                 Legacy Nim
                 <button

@@ -175,6 +175,7 @@ export function TemplateRow({
     trySceneConfig,
     scenes: templateScenes,
     canLoadRemoteScenes,
+    nimSceneCount,
     descriptionExpanded,
   } = useValues(templateRowLogic({ frameId, template, repository }))
   const { startTryScene, toggleDescription } = useActions(templateRowLogic({ frameId, template, repository }))
@@ -208,9 +209,6 @@ export function TemplateRow({
   const unsupported = compatibility?.supported === false
   const unsupportedReason = compatibility?.reason ?? 'This scene is not supported on ESP32 frames.'
   const canInstall = !unsupported
-  // Mirrors the preview button's visibility: scenes exist, but none run interpreted,
-  // so there's nothing the (browser or on-frame) live preview could execute.
-  const compiledOnly = templateScenes.length > 0 && !trySceneConfig && !canLoadRemoteScenes
   const showFavourite = Boolean(favouriteId && onToggleFavourite)
   // Only locally saved templates can be published, and only when the cloud
   // link has the store:publish feature enabled (Settings → FrameOS Cloud).
@@ -309,13 +307,15 @@ export function TemplateRow({
             <div className="flex-1">
               <H6>
                 {template.name}
-                {compiledOnly ? (
+                {nimSceneCount > 0 ? (
                   <Tag
-                    color="gray"
+                    color="orange"
                     className="ml-2 normal-case"
-                    title="This template only contains compiled scenes — deploy it to the frame to run it; live preview is unavailable"
+                    title={`${
+                      nimSceneCount === 1 ? 'One scene here carries' : `${nimSceneCount} scenes here carry`
+                    } Nim, which FrameOS no longer runs (compiled scenes were removed in FrameOS 2026.12.0). Installed, it runs without those parts until converted: install it, then use Convert all in the frame's scenes.`}
                   >
-                    compiled
+                    needs conversion
                   </Tag>
                 ) : null}
                 <SceneAccessTags flags={accessFlags} className="ml-2" />

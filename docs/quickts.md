@@ -75,9 +75,7 @@ Done 2026-09-02 with `2026-06-04-quickts.1`; on `2026-06-04-quickts.2` since
   `tools/prebuilt-deps/r2_put_source.py`. Every fetcher reads the mirror:
   `frameos.nimble` (`build_quickjs`), `frameos/tools/install_prebuilt_quickjs.py`
   (default version), `frameos/tools/build_wasm.sh`, the root `Dockerfile`,
-  `tools/prebuilt-deps/build.sh` + `Dockerfile.quickjs`, and
-  `backend/app/tasks/frame_deploy_helpers.py` (`DEFAULT_QUICKJS_VERSION`, the
-  on-device source-build fallback). The component is still called `quickjs`
+  and `tools/prebuilt-deps/build.sh` + `Dockerfile.quickjs`. The component is still called `quickjs`
   everywhere -- it *is* QuickJS -- so nothing keyed on that name moved.
   `build_quickjs` refuses a `quickjs/` of another version, and
   `build_wasm.sh` fetches the pinned sources when `quickjs/` is not them.

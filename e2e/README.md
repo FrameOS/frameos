@@ -19,10 +19,10 @@ cd e2e
 ./run dataGradient # only scenes whose name contains "dataGradient"
 ```
 
-A fixture that says `settings.execution: "interpreted"` is rendered by the
-interpreter only (its code nodes are JavaScript with no Nim twin, so there is
-no compiled half to compare; the render is `<id>.png`, kept like a pair's when
-within the threshold of the committed one), and a
+Every fixture is rendered by the interpreter, as every scene is since
+2026.12.0 (until then each was also compiled into the binary and the two
+renders had to match); the render is `<id>.png`, and the committed one stays
+when the new one is within the threshold of it. A
 fixture's `e2eEvents` list is POSTed to the frame's `/event/<name>` after the
 first render, so an input scene (`inputTouch`, `inputKeyboard`) is snapshotted
 showing what it heard: the last upload of the burst, taken once nothing more
@@ -39,10 +39,11 @@ Every fixture is drawn on `frame.json`'s 320x480 frame unless it says
 own, one after the other (the JSX interfaces, `scenes/jsx*.json`, are
 800x480, 480x800 and 480x480).
 
-`./run` hands off to the `Makefile`: `makescenes.py` compiles the fixture
-scenes in `scenes/` into `generated/`, a copy of `frameos/` is built with
-them (`make build` in `tmp/frameos`), then `makesnapshots.py` runs that
-binary once per scene and diffs the PNGs against `snapshots/`. Pixie renders
+`./run` hands off to the `Makefile`: `makescenes.py` gathers the fixture
+scenes in `scenes/` into `generated/scenes.json`, a copy of `frameos/` is
+built (`make build` in `tmp/frameos`), then `makesnapshots.py` runs that
+binary with the scenes once per scene and diffs the PNGs against
+`snapshots/`. Pixie renders
 these in software from fonts in the repo, so the output is
 platform-independent **as long as the app is deterministic**: fixtures
 must pin `now`, seeds and any network input (the harness serves fixtures

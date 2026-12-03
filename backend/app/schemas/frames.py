@@ -176,7 +176,7 @@ class FrameBase(BaseModel):
     project_id: Optional[int] = None
     ssh_host_key: Optional[str] = None
     ssh_host_key_fingerprint: Optional[str] = None
-    compiled_scene_count: Optional[int] = None
+    nim_scene_count: Optional[int] = None
     active_connections: Optional[int] = None
     active_scene_id: Optional[str] = None
     frame_sync_hint: Optional[FrameSyncHint] = None

@@ -52,7 +52,6 @@ async def test_get_deploy_plan_returns_plan_without_execution(
             events.append(f"plan:{mode}")
             return type("Plan", (), {"to_dict": lambda self: {"mode": mode, "ok": True}})()
 
-    monkeypatch.setattr("app.api.frames.find_nim_v2", lambda: "/usr/bin/nim")
     monkeypatch.setattr("app.api.frames.FrameDeployer", FakeDeployer)
     monkeypatch.setattr("app.api.frames.FrameDeployWorkflow", FakeWorkflow)
 
@@ -109,7 +108,6 @@ async def test_post_deploy_plan_uses_preview_frame_values(
         async def plan(self, mode: str):
             return type("Plan", (), {"to_dict": lambda self: {"mode": mode, "ok": True}})()
 
-    monkeypatch.setattr("app.api.frames.find_nim_v2", lambda: "/usr/bin/nim")
     monkeypatch.setattr("app.api.frames.FrameDeployer", FakeDeployer)
     monkeypatch.setattr("app.api.frames.FrameDeployWorkflow", FakeWorkflow)
 
@@ -180,7 +178,6 @@ async def test_get_deploy_plan_does_not_persist_the_detected_mode(
             self.pending_mode_change = "Detected ubuntu: the next deploy switches it to rpios"
             return type("Plan", (), {"notes": [], "to_dict": lambda self: {"mode": mode, "notes": self.notes}})()
 
-    monkeypatch.setattr("app.api.frames.find_nim_v2", lambda: "/usr/bin/nim")
     monkeypatch.setattr("app.api.frames.FrameDeployer", FakeDeployer)
     monkeypatch.setattr("app.api.frames.FrameDeployWorkflow", FakeWorkflow)
 

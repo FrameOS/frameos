@@ -20,7 +20,7 @@ import {
   slugifyName,
   slugSuffix,
   validateSceneZip,
-  compiledSceneHint,
+  nimSceneHint,
 } from "./store";
 import { goingPublicRefusal } from "./store-image-moderation";
 import {
@@ -268,16 +268,16 @@ export async function publishStoreScene(
     return jsonError(validation.error, 400);
   }
   const validated = validation.value;
-  if (validated.compiledScenes.length > 0) {
-    // Counted: the number of refusals is how many people still hit the
-    // legacy path from the cloud side.
-    logWarn("store.publish.refused_compiled_scene", {
+  if (validated.nimScenes.length > 0) {
+    // Counted: the number of refusals is how many people still bring Nim
+    // (compiled scenes were removed in FrameOS 2026.12.0).
+    logWarn("store.publish.refused_nim_scene", {
       accountId,
-      scenes: validated.compiledScenes.length,
+      scenes: validated.nimScenes.length,
     });
     return jsonError("scene_requires_compilation", 400, {
-      hint: compiledSceneHint,
-      scenes: validated.compiledScenes,
+      hint: nimSceneHint,
+      scenes: validated.nimScenes,
     });
   }
   const uploadedPreview = validated.previewImage;

@@ -46,7 +46,7 @@ proc readCacheConfig*(data: JsonNode): NodeCacheConfig =
       inputEnabled = jBoolOr(cc, "inputEnabled", false)
       durationEnabled = jBoolOr(cc, "durationEnabled", false)
       if durationEnabled:
-        # 60s matches the compiled codegen's default; an unparseable duration
+        # 60s when none is given; an unparseable duration
         # must not become 0 ("expire every render")
         durationSec = jFloatOr(cc, "duration", 60.0)
       expressionEnabled = jBoolOr(cc, "expressionEnabled", false)

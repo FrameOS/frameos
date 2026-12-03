@@ -119,7 +119,7 @@ function AppFolderFiles({
 }): JSX.Element {
   const logicProps = { frameId, sceneId, nodeId: entry.nodeId }
   useMountedLogic(editAppLogic(logicProps))
-  const { filenames, sourcesLoading, activeFile, changedFiles, modelMarkers } = useValues(editAppLogic(logicProps))
+  const { filenames, sourcesLoading, activeFile, changedFiles } = useValues(editAppLogic(logicProps))
   const { addFile, deleteFile } = useActions(editAppLogic(logicProps))
   if (sourcesLoading) {
     return (
@@ -138,16 +138,12 @@ function AppFolderFiles({
           active={activeApp && activeFile === file}
           icon={fileIcon(file)}
           label={
-            <span className={clsx(modelMarkers[file]?.length ? 'text-red-500' : null)}>
+            <span>
               {file}
               {changedFiles[file] ? <span className="ml-1 font-bold">•</span> : null}
             </span>
           }
-          title={
-            modelMarkers[file]?.length
-              ? `line ${modelMarkers[file][0].startLineNumber}: ${modelMarkers[file][0].message}`
-              : file
-          }
+          title={file}
           onClick={(event) => onOpenFile(file, event)}
           actions={
             removable(file) ? (

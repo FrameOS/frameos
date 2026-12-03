@@ -194,8 +194,8 @@ jobs:
       # runner pool's address: nimble's fetch of QRgen died with "expected
       # flush after ref listing" on all six epyc-8 legs of the 2026.9.1 run
       # while the GitHub-hosted ARM legs sailed through. HTTP/1.1 from the
-      # same host succeeds every time (frameos-cross.yml and
-      # pull-request-tests.yml carry the same step). Harmless on GitHub-hosted
+      # same host succeeds every time (pull-request-tests.yml
+      # carries the same step). Harmless on GitHub-hosted
       # runners.
       - name: Use HTTP/1.1 toward github.com
         run: git config --global http.https://github.com/.version HTTP/1.1

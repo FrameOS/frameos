@@ -132,7 +132,10 @@ describe("POST /api/scenes/convert", () => {
     expect(payload.ok).toBe(false);
     expect(payload.model).toMatchObject({ calls: 0, name: null, source: "none" });
     expect(payload.reports[0]?.needsModel).toEqual(["dfacd0d4-cb93-4119-ac69-e4f2059add27"]);
-    expect(payload.scene.settings.execution).toBe("compiled");
+    // Never stamped "compiled" (removed in FrameOS 2026.12.0): `ok: false`
+    // and the report carry what is left over.
+    expect(payload.scene.settings.execution).toBe("interpreted");
+    expect(payload.reports[0]?.executionAfter).toBe("interpreted");
     const code = payload.scene.nodes.find((node) => node.id.startsWith("964cf503"));
     expect(code?.data.codeJS).toBe('stateValue === "heat" ? -40 : 0');
     expect(payload.render).toBeNull();

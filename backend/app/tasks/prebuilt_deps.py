@@ -213,8 +213,46 @@ def resolve_prebuilt_target(distro: str, version: str, arch: str) -> str | None:
     return f"{distro_key}-{release_key}-{arch_key}"
 
 
+async def resolve_prebuilt_entry(
+    *,
+    distro: str,
+    distro_version: str,
+    arch: str,
+    logger=None,
+) -> tuple[PrebuiltEntry | None, str | None]:
+    """The prebuilt dependencies (QuickJS, ...) a cross build of this target
+    can use, and the target's slug. The release build (`backend/bin/cross
+    release`) is the one caller."""
+    icon = "🔶"
+    prebuilt_entry = None
+    prebuilt_target = resolve_prebuilt_target(distro, distro_version, arch)
+    if prebuilt_target:
+        try:
+            manifest = await fetch_prebuilt_manifest()
+        except Exception as exc:  # pragma: no cover - network/manifest failures vary
+            if logger:
+                await logger(
+                    "stderr",
+                    f"{icon} Could not load prebuilt manifest for target {prebuilt_target}: {exc}",
+                )
+        else:
+            prebuilt_entry = manifest.get(prebuilt_target)
+            if logger:
+                if prebuilt_entry:
+                    await logger("stdout", f"{icon} Using prebuilt target '{prebuilt_target}' for deps when possible")
+                else:
+                    await logger("stdout", f"{icon} No prebuilt components published for '{prebuilt_target}'")
+    elif logger and distro in ("raspios", "debian"):
+        await logger(
+            "stdout",
+            f"{icon} No matching prebuilt target for this distro/version/arch combination",
+        )
+    return prebuilt_entry, prebuilt_target
+
+
 __all__ = [
     "PrebuiltEntry",
     "fetch_prebuilt_manifest",
+    "resolve_prebuilt_entry",
     "resolve_prebuilt_target",
 ]

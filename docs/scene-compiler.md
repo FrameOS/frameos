@@ -146,10 +146,10 @@ and so out of every image). They are `logic/ifElse`,
   rendering. Numbers in log lines read as JavaScript writes them (`5`, not
   `5.0`).
 - No app instance (`appsByNodeId` has none) and no native call per run.
-- The Nim modules stay in `src/apps` for compiled scenes, which import them
-  (`backend/app/codegen/scene_nim.py`), and so do their tests.
-  `test_program_apps.nim` runs each program app and checks the compiler's
-  list against the `config.json` flags.
+- They have no Nim module (compiled scenes, which imported them, were
+  removed in 2026.12.0): only their `config.json` stays in `src/apps`, for
+  the editor's catalog. `test_program_apps.nim` runs each program app and
+  checks the compiler's list against the `config.json` flags.
 
 A new one is an entry in `ProgramApps`, a case in `AP`, `"program": true` in
 its `config.json`, and a test. Only an app whose work is a few lines of

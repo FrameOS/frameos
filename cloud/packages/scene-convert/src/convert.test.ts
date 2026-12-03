@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { convertScene, describeReport, sceneRequiresCompilation } from "./convert";
+import { convertScene, describeReport, sceneCarriesNim } from "./convert";
 import type { ModelPort, ModelRequest } from "./model";
 import type { Scene, SceneEdge, SceneNode } from "./types";
 
@@ -51,8 +51,8 @@ function edgesInto(scene: Scene, nodeId: string): SceneEdge[] {
 }
 
 describe("vannituba — fixture #1", () => {
-  it("is a compiled scene before conversion", () => {
-    expect(sceneRequiresCompilation(fixture("vannituba.json"))).toBe(true);
+  it("carries Nim before conversion", () => {
+    expect(sceneCarriesNim(fixture("vannituba.json"))).toBe(true);
   });
 
   it("converts every code node without the model and the app with one call", async () => {
@@ -114,7 +114,7 @@ describe("vannituba — fixture #1", () => {
     expect(model.requests[0]?.instructions).toContain("frameos.setState");
 
     // Fully interpreted, and it says where it came from.
-    expect(sceneRequiresCompilation(scene)).toBe(false);
+    expect(sceneCarriesNim(scene)).toBe(false);
     expect(scene.settings?.execution).toBe("interpreted");
     expect(scene.settings?.convertedFrom).toEqual({
       at: "2026-08-30T12:00:00.000Z",
@@ -137,14 +137,16 @@ describe("vannituba — fixture #1", () => {
     const { scene, report } = await convertScene(fixture("vannituba.json"));
     expect(report.modelCalls).toBe(0);
     expect(report.needsModel).toEqual(["dfacd0d4-cb93-4119-ac69-e4f2059add27"]);
-    expect(report.executionAfter).toBe("compiled");
-    expect(scene.settings?.execution).toBe("compiled");
-    expect(scene.settings?.convertedFrom).toBeUndefined();
+    // Never "compiled" (removed in FrameOS 2026.12.0): the leftover is the report's.
+    expect(report.executionAfter).toBe("interpreted");
+    expect(scene.settings?.execution).toBe("interpreted");
+    expect(sceneCarriesNim(scene)).toBe(true);
     // …but the code nodes did get their JavaScript, so a second run has less to do.
     expect(node(scene, "964cf503").data?.codeJS).toBe('stateValue === "heat" ? -40 : 0');
     const lines = describeReport(report);
     expect(lines.some((line) => line.includes('app "Heat timer": needs model'))).toBe(true);
-    expect(lines.at(-1)).toContain("execution: compiled → compiled");
+    expect(lines.at(-1)).toContain("execution: compiled → interpreted");
+    expect(lines.at(-1)).toContain("needs the model: 1");
   });
 
   it("is idempotent: converting the converted scene changes nothing", async () => {
@@ -166,7 +168,8 @@ describe("vannituba — fixture #1", () => {
       reason: "It shells out to a script.",
       source: "app.nim",
     });
-    expect(scene.settings?.execution).toBe("compiled");
+    expect(scene.settings?.execution).toBe("interpreted");
+    expect(report.executionAfter).toBe("interpreted");
     // Nothing replaced the Nim, so it stays — the scene still says what is missing.
     expect((node(scene, "dfacd0d4").data?.sources as Record<string, string>)["app.ts"]).toBeUndefined();
     expect((node(scene, "dfacd0d4").data?.sources as Record<string, string>)["app.nim"]).toContain("proc run*");
@@ -185,7 +188,7 @@ describe("vannituba — fixture #1", () => {
     expect(report.items.find((item) => item.kind === "app")).toMatchObject({ attempts: 2, status: "converted" });
   });
 
-  it("gives up after maxAttempts and keeps the scene compiled", async () => {
+  it("gives up after maxAttempts and reports the app for a manual port", async () => {
     const model = fakeModel(() => ({ files: { "app.ts": "const x = 1" }, notes: "" }));
     const { report } = await convertScene(fixture("vannituba.json"), { maxAttempts: 2, model });
     expect(report.modelCalls).toBe(2);
@@ -231,7 +234,8 @@ describe("edge cases", () => {
     const { scene: out, report } = await convertScene(scene);
     expect(report.needsManualPort).toEqual(["src1"]);
     expect(out.nodes?.[1]?.data?.needsConversion).toMatchObject({ source: "source" });
-    expect(out.settings?.execution).toBe("compiled");
+    expect(out.settings?.execution).toBe("interpreted");
+    expect(report.executionAfter).toBe("interpreted");
   });
 
   it("declares an undeclared but used argument from its feeding edge", async () => {
@@ -364,7 +368,7 @@ describe("edge cases", () => {
     expect(config.output).toEqual([{ name: "image", type: "image" }]);
     expect(out.apps!.redFill!.sources!["app.nim"]).toBeUndefined();
     expect(Object.keys(out.apps!.redFill!.sources!).sort()).toEqual(["app.ts", "config.json"]);
-    expect(sceneRequiresCompilation(out)).toBe(false);
+    expect(sceneCarriesNim(out)).toBe(false);
     expect(out.settings?.execution).toBe("interpreted");
   });
 

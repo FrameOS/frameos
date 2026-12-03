@@ -241,7 +241,7 @@ suite "the event map a frame reports":
     check frameApiPayload(state){"event_map"} == %*[]
 
 suite "the scenes a frame reports to a provider (scenes_get)":
-  test "uploaded scenes first, disk scenes after, compiled ones counted not sent":
+  test "uploaded scenes first, disk scenes after, an old compiled stamp sent too":
     let tempRoot = getTempDir() / "frameos-api-device-scenes"
     createDir(tempRoot)
     let scenesPath = tempRoot / "scenes.json"
@@ -255,12 +255,13 @@ suite "the scenes a frame reports to a provider (scenes_get)":
     setUploadedScenePayload($(%*[{"id": "clock", "name": "Clock (uploaded)"}]))
     try:
       let payload = deviceScenesPayload()
-      check payload{"scenes"}.len == 2
+      check payload{"scenes"}.len == 3
       # The uploaded copy wins an id both stores hold.
       check payload{"scenes"}[0]{"name"}.getStr() == "Clock (uploaded)"
       check payload{"scenes"}[1]{"id"}.getStr() == "photos"
-      # `legacy` says so itself.
-      check payload{"skipped_compiled"}.getInt() == 1
+      # Every scene is interpreted since 2026.12.0, whatever it was stamped.
+      check payload{"scenes"}[2]{"id"}.getStr() == "legacy"
+      check payload{"skipped_compiled"}.getInt() == 0
     finally:
       setUploadedScenePayload("")
       delEnv("FRAMEOS_SCENES_JSON")

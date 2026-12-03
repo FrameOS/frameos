@@ -44,7 +44,6 @@ COMMON_IRRELEVANT = [
     ".github/workflows/ghcr-cache-retention.yml",
     ".github/workflows/buildroot-base-image.yml",
     ".github/workflows/frameos-buildroot.yml",
-    ".github/workflows/frameos-cross.yml",
     ".github/workflows/frameos-cross-toolchain.yml",
     ".github/workflows/docker-publish-multi.yml",
     # The Android frame's app: only its own job builds it (the area below).
@@ -79,7 +78,8 @@ AREAS: dict[str, list[tuple[str, bool]]] = {
         ),
     ],
     # e2e/Makefile's renderer snapshots: the runtime plus the backend files the
-    # Makefile copies into its build (codegen, drivers, js_apps.py).
+    # Makefile copies into its build (the driver and app-loader codegen,
+    # drivers, js_apps.py).
     "renderer": [
         ("backend/app/codegen/**", True),
         ("backend/app/drivers/**", True),

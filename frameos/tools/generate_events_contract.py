@@ -10,8 +10,7 @@ corpus: docs/event-fixtures.json). Outputs (all committed):
   embedded/esp32/main/fos_events_gen.c                  ... and their one table
   frameos/src/frameos/motion/fos_motion_gen.h           fos_motion.c's numbers (the ESP32 and the Android driver)
   frontend/src/utils/eventsContract.gen.ts              the shared SPA (editor, Monaco typings)
-  frontend/schema/events.json                           the editor catalog (also read by the legacy
-                                                        compiled-scene codegen and the AI context)
+  frontend/schema/events.json                           the editor catalog (also read by the AI context)
   frameos/wasm/src/events.gen.ts                        the frameos-wasm npm package
   cloud/apps/auth-web/src/lib/events-contract.gen.ts    the cloud's event route and schedule validator
   backend/app/utils/events_contract_gen.py              the self-hosted backend
