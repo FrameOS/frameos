@@ -109,10 +109,14 @@ _Static_assert((RENDER_NOW_BIT + INPUT_EVENTS_BIT + COMMANDS_BIT + RELEASE_BIT +
                    (RENDER_NOW_BIT | INPUT_EVENTS_BIT | COMMANDS_BIT | RELEASE_BIT | FRAME_DUE_BIT |
                     SCENE_RENDER_BIT | LINK_BIT | START_RENDER_LOOP_BIT | RESTART_NOTICE_BIT),
                "fos_client event group bits must be distinct");
-#if CONFIG_SPIRAM
-#define CLIENT_TASK_STACK_BYTES 40960
-#else
+/* The classic ESP32 has about 300 KB of internal RAM and no PSRAM, and its
+ * thin client holds an 800x480 three-color picture (96 KB) beside Wi-Fi and
+ * a TLS session: its render task gets the stack a thin client's pass uses
+ * (no Nim, no QuickJS). The C3 keeps the stack it has always had. */
+#if CONFIG_IDF_TARGET_ESP32
 #define CLIENT_TASK_STACK_BYTES 12288
+#else
+#define CLIENT_TASK_STACK_BYTES 40960
 #endif
 
 /* Below FOS_POWER_CRITICAL_MV (fos_power.h) for two passes running we stop
@@ -5581,8 +5585,11 @@ void fos_client_start(void)
         ESP_LOGI(TAG, "render task allocated");
         /* The backend's round trips, off the render task (the link task,
          * above): only a frame with a backend makes them. Low priority: a
-         * render or a tap goes first. */
-#if CONFIG_SPIRAM
+         * render or a tap goes first. Not on the classic ESP32: its internal
+         * RAM has no room for a second task's stack beside the picture, and
+         * the render task makes the round trips itself, as it does when the
+         * task does not start. */
+#if !CONFIG_IDF_TARGET_ESP32
         if (fos_config()->backend_url[0]) {
             s_link_round = xSemaphoreCreateMutex();
             if (s_link_round == NULL ||

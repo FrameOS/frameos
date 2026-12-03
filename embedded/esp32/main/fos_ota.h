@@ -25,9 +25,9 @@
 #include "esp_err.h"
 
 /* The release asset family this image was built for — "esp32-s3-generic",
- * "esp32-s3-16mb", "esp32-c3-generic", … — derived from the chip and the
- * flash layout compiled in, so an OTA always fetches the image whose
- * partition table matches the one on the board. */
+ * "esp32-s3-16mb", "esp32-c3-generic", "esp32-8mb", … — derived from the
+ * chip and the flash layout compiled in, so an OTA always fetches the image
+ * whose partition table matches the one on the board. */
 const char *fos_ota_platform(void);
 
 /* Mark the running image valid (cancels pending rollback). Called after the

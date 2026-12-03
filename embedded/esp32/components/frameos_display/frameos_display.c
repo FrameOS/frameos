@@ -1,8 +1,9 @@
 #include "frameos_display.h"
 
 #include <fcntl.h>
-#include <unistd.h>
+#include <stdio.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "driver/gpio.h"
 #include "esp_attr.h"
@@ -793,9 +794,26 @@ static void hint_take(bool *usable, fos_it8951_rect_t *box)
     s_hint_whole = false;
 }
 
-
-#include <fcntl.h>
-#include <unistd.h>
+/* ------------------------------------- the 7.5" B's black-and-white update
+ * The Waveshare 7.5" B (GDEW075Z08: EK79655 / GD7965, EPD_7in5b_V2) has no
+ * partial waveform in its OTP (Waveshare's EPD_7IN5B_V2_Init_Part stalls on
+ * BUSY), but takes one loaded into its registers: GxEPD2_750c_GDEW075Z08's,
+ * black and white alone. A picture whose red plane is the one on the glass
+ * goes up that way in ~2.4 s, where a three-color refresh is ~26 s; red that
+ * changes, and the picture after GDEW075Z08_PARTIALS_MAX of these (for their
+ * ghosts), is a full refresh. The controller is reset and loaded for each
+ * one, and is sent the black-and-white plane on the glass with the new one:
+ * kept in PSRAM, or in /state on a board without (a classic ESP32, whose
+ * internal RAM has no 48 KB to spare). Nothing of it outlives a deep sleep:
+ * the first picture after a wake is a full refresh. Measured on an
+ * ESP32-D0WD-V3 (#1217).
+ *
+ * The ghosts are counted in pictures, not in the glass's wear as a panel in
+ * the partial table's are (fos_ghost_add): that needs the whole glass in
+ * memory, which a classic ESP32 does not have. */
+#define GDEW075Z08_PLANE_BYTES (800 * 480 / 8)
+#define GDEW075Z08_PARTIALS_MAX 10
+#define GDEW075Z08_PLANE_PATH "/state/prev_bw.bin"
 
 extern void EPD_7IN5B_V2_WaitUntilIdle(void);
 extern void EPD_7IN5B_V2_Sleep(void);
@@ -803,6 +821,13 @@ extern void EPD_7IN5B_V2_Sleep(void);
 static bool s_7in5b_has_base = false;
 static uint32_t s_7in5b_partials_since_full = 0;
 static uint32_t s_7in5b_red_hash = 0;
+/* The black-and-white plane on the glass, where there is PSRAM for it. */
+static uint8_t *s_7in5b_plane = NULL;
+
+static bool gdew075z08_picture(size_t len)
+{
+    return s_panel && strcmp(s_panel->name, "EPD_7in5b_V2") == 0 && len == 2 * GDEW075Z08_PLANE_BYTES;
+}
 
 static void gdew_cmd(uint8_t cmd)
 {
@@ -841,29 +866,57 @@ static void gdew_reset(void)
     DEV_Delay_ms(20);
 }
 
-static uint32_t hash_red_plane_7in5b(const uint8_t *buf, size_t len)
+/* FNV-1a of the red plane, the second half of the panel's picture. */
+static uint32_t hash_red_plane_7in5b(const uint8_t *buf)
 {
-    if (len != 96000) return 0;
     uint32_t h = 2166136261u;
-    const uint8_t *red = buf + 48000;
-    for (size_t i = 0; i < 48000; i++) {
+    const uint8_t *red = buf + GDEW075Z08_PLANE_BYTES;
+    for (size_t i = 0; i < GDEW075Z08_PLANE_BYTES; i++) {
         h ^= red[i];
         h *= 16777619u;
     }
     return h;
 }
 
-static bool save_prev_bw_7in5b(const uint8_t *buf)
+/* The black-and-white plane now on the glass, for the next update. */
+static bool keep_plane_7in5b(const uint8_t *buf)
 {
-    int fd = open("/state/prev_bw.bin", O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (!s_7in5b_plane) s_7in5b_plane = heap_caps_malloc(GDEW075Z08_PLANE_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (s_7in5b_plane) {
+        memcpy(s_7in5b_plane, buf, GDEW075Z08_PLANE_BYTES);
+        return true;
+    }
+    int fd = open(GDEW075Z08_PLANE_PATH, O_WRONLY | O_CREAT | O_TRUNC, 0644);
     if (fd < 0) return false;
     size_t off = 0;
-    while (off < 48000) {
-        ssize_t n = write(fd, buf + off, 48000 - off);
-        if (n <= 0) { close(fd); return false; }
+    while (off < GDEW075Z08_PLANE_BYTES) {
+        ssize_t n = write(fd, buf + off, GDEW075Z08_PLANE_BYTES - off);
+        if (n <= 0) {
+            close(fd);
+            return false;
+        }
         off += (size_t)n;
     }
     close(fd);
+    return true;
+}
+
+/* Sends the kept plane as the data the open command takes. */
+static bool send_plane_7in5b(int fd)
+{
+    if (s_7in5b_plane) {
+        DEV_SPI_Write_nByte(s_7in5b_plane, GDEW075Z08_PLANE_BYTES);
+        return true;
+    }
+    uint8_t chunk[512];
+    size_t sent = 0;
+    while (sent < GDEW075Z08_PLANE_BYTES) {
+        size_t want = GDEW075Z08_PLANE_BYTES - sent < sizeof(chunk) ? GDEW075Z08_PLANE_BYTES - sent : sizeof(chunk);
+        ssize_t got = read(fd, chunk, want);
+        if (got <= 0) return false;
+        DEV_SPI_Write_nByte(chunk, (uint32_t)got);
+        sent += (size_t)got;
+    }
     return true;
 }
 
@@ -901,16 +954,19 @@ static const uint8_t k_lut_24_lutkk[] = {
 
 static esp_err_t try_gdew075z08_bw_partial(const uint8_t *buf, size_t len)
 {
-    if (!s_panel || strcmp(s_panel->name, "EPD_7in5b_V2") != 0) return ESP_ERR_NOT_SUPPORTED;
-    if (len != 96000 || !s_7in5b_has_base || s_7in5b_partials_since_full >= 10) return ESP_ERR_NOT_SUPPORTED;
-    if (hash_red_plane_7in5b(buf, len) != s_7in5b_red_hash) return ESP_ERR_NOT_SUPPORTED;
+    if (!gdew075z08_picture(len)) return ESP_ERR_NOT_SUPPORTED;
+    if (!s_7in5b_has_base || s_7in5b_partials_since_full >= GDEW075Z08_PARTIALS_MAX) return ESP_ERR_NOT_SUPPORTED;
+    if (hash_red_plane_7in5b(buf) != s_7in5b_red_hash) return ESP_ERR_NOT_SUPPORTED;
 
-    int prev_fd = open("/state/prev_bw.bin", O_RDONLY);
-    if (prev_fd < 0) return ESP_ERR_NOT_SUPPORTED;
+    int prev_fd = -1;
+    if (!s_7in5b_plane) {
+        prev_fd = open(GDEW075Z08_PLANE_PATH, O_RDONLY);
+        if (prev_fd < 0) return ESP_ERR_NOT_SUPPORTED;
+    }
 
     esp_err_t err = ensure_module();
     if (err != ESP_OK) {
-        close(prev_fd);
+        if (prev_fd >= 0) close(prev_fd);
         return err;
     }
 
@@ -976,27 +1032,27 @@ static esp_err_t try_gdew075z08_bw_partial(const uint8_t *buf, size_t len)
     gdew_data(0xDF);
     gdew_data(0x01);
 
-    /* Previous B/W frame -> 0x13 (streamed from /state/prev_bw.bin) */
+    /* The plane on the glass -> 0x13 */
     gdew_cmd(0x13);
     DEV_Digital_Write(EPD_DC_PIN, 1);
     DEV_Digital_Write(EPD_CS_PIN, 0);
-    uint8_t chunk[512];
-    size_t sent = 0;
-    while (sent < 48000) {
-        size_t want = (48000 - sent) < sizeof(chunk) ? (48000 - sent) : sizeof(chunk);
-        ssize_t got = read(prev_fd, chunk, want);
-        if (got <= 0) break;
-        DEV_SPI_Write_nByte(chunk, (uint32_t)got);
-        sent += (size_t)got;
-    }
+    bool sent_plane = send_plane_7in5b(prev_fd);
     DEV_Digital_Write(EPD_CS_PIN, 1);
-    close(prev_fd);
+    if (prev_fd >= 0) close(prev_fd);
+    if (!sent_plane) {
+        /* A short file: the panel takes a full refresh instead. */
+        gdew_cmd(0x92); /* partial out */
+        EPD_7IN5B_V2_Sleep();
+        DEV_SPI_Release();
+        s_7in5b_has_base = false;
+        return ESP_ERR_NOT_SUPPORTED;
+    }
 
-    /* New B/W frame -> 0x10 */
+    /* The new black-and-white plane -> 0x10 */
     gdew_cmd(0x10);
     DEV_Digital_Write(EPD_DC_PIN, 1);
     DEV_Digital_Write(EPD_CS_PIN, 0);
-    DEV_SPI_Write_nByte((uint8_t *)buf, 48000);
+    DEV_SPI_Write_nByte((uint8_t *)buf, GDEW075Z08_PLANE_BYTES);
     DEV_Digital_Write(EPD_CS_PIN, 1);
 
     gdew_cmd(0x12); /* DISPLAY REFRESH */
@@ -1007,7 +1063,8 @@ static esp_err_t try_gdew075z08_bw_partial(const uint8_t *buf, size_t len)
 
     DEV_SPI_Release();
 
-    save_prev_bw_7in5b(buf);
+    /* Without the plane kept, the next one could not say what changed. */
+    s_7in5b_has_base = keep_plane_7in5b(buf);
     s_7in5b_partials_since_full++;
     ESP_LOGI(TAG, "GDEW075Z08 register-LUT B/W partial #%lu took %lld ms",
              (unsigned long)s_7in5b_partials_since_full,
@@ -1035,10 +1092,10 @@ esp_err_t fos_display_blit(const uint8_t *buf, size_t len)
         err = refresh_in_place(buf);
         if (err != ESP_OK) return err;
     }
-    if (s_panel && strcmp(s_panel->name, "EPD_7in5b_V2") == 0 && len == 96000) {
-        s_7in5b_has_base = save_prev_bw_7in5b(buf);
+    if (gdew075z08_picture(len)) {
+        s_7in5b_has_base = keep_plane_7in5b(buf);
         s_7in5b_partials_since_full = 0;
-        s_7in5b_red_hash = hash_red_plane_7in5b(buf, len);
+        s_7in5b_red_hash = hash_red_plane_7in5b(buf);
     }
     note_full_refresh(buf, len);
     return ESP_OK;
