@@ -130,8 +130,8 @@ main/tests/               host tests for the IDF-free modules (plain `cc`, no ID
                           fos_events.c dispatch) tests run from the backend's
                           pytest suite (backend/app/tasks/tests/test_esp32_*.py, which also
                           checks that every frameos_nim.h function has a frameos_nim_stub.c
-                          twin: the C3 thin client links the stub, and only a release builds
-                          it); the contract
+                          twin: the thin clients link the stub, and the ESP32 job builds
+                          them only when the firmware changed); the contract
                           walker, JSON guard, sscanf, upload limits, assets-path, URL guard, minisig,
                           config-parse, schedule catch-up, console-line and render-pull tests run in the ESP32 job of
                           .github/workflows/e2e-docker.yml. Nothing else runs them, so a new
@@ -211,7 +211,7 @@ when QEMU reaches `app_main`, the script reports that stronger signal too.
 
 ## Chip targets and supported boards
 
-Two chip targets build from this project:
+Three chip targets build from this project:
 
 - **ESP32-S3** (default): the full firmware, including the on-device Nim/pixie
   renderer and QuickJS. Needs a module with PSRAM for local rendering.
@@ -222,6 +222,22 @@ Two chip targets build from this project:
   the wasm scene runtime (`backend/app/utils/embedded_render.py`) and the
   device blits the packed bitmap.
   Built with the 4 MB no-OTA layout so one image fits every supported C3 board.
+- **ESP32** (classic: ESP32-D0WD, the WROOM-32 modules): thin-client-only like
+  the C3 (`FRAMEOS_ESP32_PLATFORM=esp32 ./ci_build_image.sh`; a frame whose
+  platform is `esp32`). `sdkconfig.defaults.esp32` goes on last: no PSRAM, a
+  UART0 console behind the board's USB-UART bridge (no USB-Serial/JTAG on this
+  chip), DIO flash, and Wi-Fi, lwIP and mbedTLS sized for ~300 KB of internal
+  RAM of which an 800x480 three-color picture takes 96 KB. A 4-bit panel's
+  picture does not fit. Its default panel pins are the VSPI ones (`rst=16,dc=19,
+  cs=5,busy=17,sck=18,mosi=23`), clear of GPIO6-11 (the module's flash) and
+  GPIO1/3 (the console). Differences from the C3: no periodic OTA task (an 8 KB
+  stack plus a TLS session it has no room for; a plane-sent update is a boot
+  request), a 12 KB render task, and one key wakes it from deep sleep (its
+  `ext1` wakes on every pin low or any pin high, and the keys are active-low,
+  so it is the first key the board names). Release images:
+  `esp32-generic` (4 MB, no OTA) and `esp32-{8,16,32}mb`. The cloud's Add frame
+  flasher does not offer it yet; a self-hosted backend and flash.frameos.net
+  (from a backend) do.
 
 Known boards ship as hardware presets (`set hardware <preset>` on the console,
 or the preset dropdown in the frontends — the authoritative table is
@@ -699,8 +715,9 @@ tools write a new release around the NVS partition over USB.
 A self-hosted backend flashes a blank board exactly like the cloud does:
 the deploy drawer's **Flash latest release** writes the published image for
 the board's chip and flash layout
-(`frameos-<version>-esp32-{s3,c3}-{generic,4mb,8mb,16mb,32mb}.bin`; the
-generic pair is the 8 MB S3 / 4 MB C3 layout) and then sends this frame's
+(`frameos-<version>-esp32-{s3,c3}-{generic,4mb,8mb,16mb,32mb}.bin` and
+`frameos-<version>-esp32-{generic,8mb,16mb,32mb}.bin` for the classic ESP32;
+the generic ones are the 8 MB S3 / 4 MB C3 / 4 MB classic layouts) and then sends this frame's
 settings over the USB console. Nothing is compiled. **Apply frame settings**
 under USB setup replays the same list on a board flashed by hand, and the
 device pulls whatever a console line cannot carry (its HTTPS certificate and
@@ -1138,7 +1155,7 @@ the scene's file (1.2 s with its parse).
 registered `gpio_buttons` pin that sits on a wake-capable pad — an RTC IO
 (GPIO 0-21) on the ESP32-S3, GPIO 0-5 on the ESP32-C3 — is armed as a wake
 source (`ext1` any-low on the S3, `esp_deep_sleep_enable_gpio_wakeup` on the
-C3; the RTC_PERIPH domain stays powered so the internal pull-ups hold), next
+C3, `ext1` all-low over the first such key alone on the classic ESP32; the RTC_PERIPH domain stays powered so the internal pull-ups hold), next
 to the timer. A press brings the frame back early: the boot notes which pin
 woke it (`fos_buttons_wake_boot`), hands that press to the scene as the usual
 `button` edges (`"wake": true` on its `down`) on the first render pass, and that pass
@@ -2338,8 +2355,9 @@ internal RAM went from 90 KB free with a 43 KB block to 103 KB with 55 KB.
 The send side stays small on purpose: each frame in flight is a copy in
 DMA-capable internal RAM, and a 64 KB send buffer with 64 TX buffers drained
 the 64 KB DMA pool to 6 KB; 16 KB with IDF's 32 TX buffers kept it at 44 KB.
-The C3 overlay (no PSRAM) keeps IDF's values. `test_esp32_network_buffers.py`
-pins all three. What is left of a photo's network time is opening the
+The C3 overlay (no PSRAM) keeps IDF's values, and the classic ESP32's
+(`sdkconfig.defaults.esp32`) goes below them. `test_esp32_network_buffers.py`
+pins them all. What is left of a photo's network time is opening the
 request: DNS, connect and the TLS handshake, 2.3 to 4 s to
 gallery.frameos.net.
 
@@ -2417,7 +2435,7 @@ default 8MB) and fail early with an actionable error; backend-rendered
 thin-client builds are allowed for panels that exceed local PSRAM.
 
 **Thin clients reserve their framebuffer at boot.** A PSRAM-less board (every
-supported ESP32-C3) has no second heap to put the packed panel buffer in, so
+supported ESP32-C3, a classic ESP32) has no second heap to put the packed panel buffer in, so
 `fos_big_malloc` lands it on internal RAM — and an XTEINK X4 asking a
 Wi-Fi-fragmented C3 heap for 96000 contiguous bytes fails with six figures
 still free. `fos_framebuffer_reserve()` therefore takes that buffer once in

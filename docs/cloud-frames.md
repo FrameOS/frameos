@@ -1479,9 +1479,12 @@ provider at all.
 ## Hardware the cloud renders for
 
 `docs/server-rendering.md` is the spec, shared with the self-hosted backend.
-On the cloud it covers an ESP32-C3 (no runtime of its own) and any ESP32 whose
-owner set `render_mode` to `"remote"` in Settings → Power ("Render scenes"),
-firmware 2026.11.7 on. The device keeps Wi-Fi, its panel and its deep sleep;
+On the cloud it covers an ESP32-C3 or a classic ESP32 (no runtime of its own:
+a report with `localRenderSupported: false`) and any ESP32 whose owner set
+`render_mode` to `"remote"` in Settings → Power ("Render scenes"), firmware
+2026.11.7 on. The cloud's Add frame flasher offers no classic ESP32 board yet:
+one has only been run against a self-hosted backend, and the cloud link keeps
+a second TLS session open beside its picture pulls. The device keeps Wi-Fi, its panel and its deep sleep;
 the cloud runs the scene and hands over the panel's bytes. What its keys,
 touch, own schedule and own HTTP API would have told its scene comes with the
 pull as a `POST` body, and the cloud runs it in the same render

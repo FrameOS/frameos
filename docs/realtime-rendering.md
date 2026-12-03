@@ -1395,6 +1395,17 @@ reTerminal Sticky (Touch test in the Windows 98 layout, 2026-11-09): about
 0.2 s from the press to the render starting, 90 ms render, 30 to 80 ms pack,
 500 ms on the panel; 0.85 to 0.95 s in all, down from 2.6 s and more.
 
+**The 7.5" B outside the table.** The Waveshare 7.5" B (`EPD_7in5b_V2`,
+GDEW075Z08) is no `PARTIAL_PANELS` entry: its OTP has no partial waveform.
+`fos_display_blit` loads one into its registers (GxEPD2's, black and white
+alone) when a picture's red plane is the one on the glass: about 2.4 s, where
+its three-color refresh is about 26 s. Red that changes, the first picture
+after a boot or a wake, and every eleventh picture are full refreshes. It
+keeps no copy of the glass and so no wear count (the ghosts are counted in
+pictures), only the black-and-white plane on the glass: in PSRAM, or in
+`/state/prev_bw.bin` on a board without (a classic ESP32), which is 48 KB
+written to flash per picture. Measured on an ESP32-D0WD-V3 (#1217).
+
 ## Measuring
 
 - The render line's bracket with `set debug 1` (`frameos/render_probe.nim`):
