@@ -330,10 +330,11 @@ public class MainActivity extends Activity {
                 // (spools, image decodes) live on the app's own storage.
                 pb.environment().put("TMPDIR", tmp.getPath());
                 // OpenSSL is loaded at run time by soname, and the cloud key's
-                // Ed25519 dlopens libcrypto by path: both live here.
-                pb.environment().put("LD_LIBRARY_PATH", new File(files, "lib").getPath());
-                pb.environment().put("FRAMEOS_LIBCRYPTO_PATH",
-                        new File(files, "lib/libcrypto.so").getPath());
+                // Ed25519 dlopens libcrypto by path: both travel in the APK's
+                // lib/<abi>/ and are unpacked by the installer.
+                String nativeDir = getApplicationInfo().nativeLibraryDir;
+                pb.environment().put("LD_LIBRARY_PATH", nativeDir);
+                pb.environment().put("FRAMEOS_LIBCRYPTO_PATH", nativeDir + "/libcrypto.so");
                 // Android's anchors are MD5-named, which OpenSSL 3 will not
                 // look up in a directory: one bundle, and the runtime loads it.
                 File ca = writeCertBundle(files);
@@ -415,15 +416,15 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * The runtime travels in the APK as a native library the installer
-     * extracts: since Android 10 nativeLibraryDir is the one place this app is
-     * allowed to execute a binary from. The one shared library it dlopens and
-     * the default scene's picture are still assets, unpacked on start when the
-     * APK is newer than the last unpack (so an update replaces them, and a
-     * same-size rebuild is not missed), into the app's own storage.
+     * The runtime, the OpenSSL libraries it dlopens and the JNI piece travel in
+     * the APK as native libraries the installer extracts: nativeLibraryDir is
+     * the one place Android 10 and later run code from, and a file there is
+     * read-only, which Android 14's dynamic code loading wants. Only the
+     * default scene's picture is still an asset, unpacked on start when the
+     * APK is newer than the last unpack (so an update replaces it, and a
+     * same-size rebuild is not missed).
      */
     private boolean extractRuntime(File files) {
-        File lib = new File(files, "lib");
         File stamp = new File(files, "runtime.stamp");
         String version;
         try {
@@ -433,15 +434,13 @@ public class MainActivity extends Activity {
             version = String.valueOf(System.currentTimeMillis());
         }
         if (version.equals(readSmallFile(stamp))
-                && new File(lib, "libssl.so").isFile()
-                && new File(lib, "libcrypto.so").isFile()) return true;
-        // A build from before the move to nativeLibraryDir left a copy here:
-        // the installer's is what runs now, and 30+ MB is not kept twice.
+                && new File(files, "assets/bird.png").isFile()) return true;
+        // Builds from before the move left these in the app's own storage: the
+        // installer's are what runs now, and 40+ MB is not kept twice.
         new File(files, "bin/frameos").delete();
-        if (!lib.isDirectory() && !lib.mkdirs()) return false;
+        new File(files, "lib/libssl.so").delete();
+        new File(files, "lib/libcrypto.so").delete();
         new File(files, "assets").mkdirs();
-        if (!extract("frameos/libssl.so", new File(lib, "libssl.so"))) return false;
-        if (!extract("frameos/libcrypto.so", new File(lib, "libcrypto.so"))) return false;
         // The default scene's first picture (src/scenes/default.nim).
         extract("frameos/bird.png", new File(files, "assets/bird.png"));
         try (java.io.FileOutputStream out = new java.io.FileOutputStream(stamp)) {
@@ -811,13 +810,15 @@ public class MainActivity extends Activity {
                 if (map == null) {
                     map = mapFrame(headerBytes);
                     if (map == null) { sleep(300); continue; }
-                    // Whatever the header already names is the previous
-                    // runtime's picture, not a frame for this one: adopt it as
-                    // seen and wait for a publish that follows the mapping.
-                    seen = map.getInt(16);
                 }
                 int slotSeq = map.getInt(16);
-                if (slotSeq == seen) { sleep(3); continue; }
+                // 0 is a region a runtime has just set up and not drawn into
+                // yet (it continues a previous count on a restart, so a live
+                // picture is never 0). Anything else is a picture to draw:
+                // adopting it as "seen" left the panel black when the runtime
+                // rendered before this thread mapped (the Moto, 57 ms against
+                // ~150), until the scene's next frame — an hour for a clock.
+                if (slotSeq == 0 || slotSeq == seen) { sleep(3); continue; }
                 int w = map.getInt(4), h = map.getInt(8);
                 int rot = map.getInt(24);
                 if (w > 0 && h > 0 && (w != width || h != height)) {
