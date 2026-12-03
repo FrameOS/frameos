@@ -1196,16 +1196,26 @@ proc logNodeErrorPayload(scene: InterpretedFrameScene, nodeId: NodeId, payload: 
   scene.logger.log(payload)
 
 var sceneHandles: seq[InterpretedFrameScene]
+var freeSceneHandles: seq[int32]
 
 proc sceneHandle(scene: InterpretedFrameScene): int32 =
   ## The number a program's natives find their scene by: an index, small
   ## enough to survive as a JavaScript number on any host, and per instance —
-  ## two copies of one scene id must not share it.
-  ## shortcut: the entry holds its scene for the life of the process; a
-  ## frame that starts many scenes keeps one ref each. Free the slot from the
-  ## scene's own teardown when that memory starts to matter.
-  sceneHandles.add scene
-  sceneHandles.len.int32
+  ## two copies of one scene id must not share it. A slot let go comes back
+  ## into use, so a frame that starts and stops scenes keeps none alive.
+  if freeSceneHandles.len > 0:
+    result = freeSceneHandles.pop()
+    sceneHandles[result.int - 1] = scene
+  else:
+    sceneHandles.add scene
+    result = sceneHandles.len.int32
+
+proc releaseSceneHandle(scene: InterpretedFrameScene) =
+  for i in 0 ..< sceneHandles.len:
+    if sceneHandles[i] == scene:
+      sceneHandles[i] = nil
+      freeSceneHandles.add (i + 1).int32
+      return
 
 proc sceneForHandle(handle: int32): InterpretedFrameScene =
   if handle <= 0 or handle.int > sceneHandles.len:
@@ -2875,6 +2885,7 @@ proc forgetSceneGraph*(scene: InterpretedFrameScene) =
   ## A scene that goes lets go of its apps, its values and its program (the
   ## hosts' teardown, scenes.nim and single_scene_host.nim, after its child
   ## scenes). Closures go first: they hold the scene, an ORC cycle otherwise.
+  releaseSceneHandle(scene)
   scene.execNode = nil
   scene.getDataNode = nil
   # Before the apps are dropped: each JS app node owns a QuickJS runtime

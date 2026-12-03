@@ -22,8 +22,8 @@ cd "$(dirname "$0")"
 SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}"
 [ -d "$SDK" ] || SDK="$HOME/Android/Sdk"
 BT=$(ls -d "$SDK"/build-tools/* | sort -V | tail -1)
-# The newest platform jar, not 24: the app compiles against SharedMemory
-# (API 27) with a Build.VERSION guard, while targetSdk stays 24.
+# The newest platform jar rather than 24: the sources are compiled against the
+# current SDK surface, while targetSdk stays 24 for the frames it runs on.
 JAR="$(ls -d "$SDK"/platforms/android-* | sort -V | tail -1)/android.jar"
 ABI="${1:-armeabi-v7a}"
 # FrameOS's version, without a build's "+sha": yyyy.mm.n.
