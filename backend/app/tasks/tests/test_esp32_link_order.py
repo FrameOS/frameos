@@ -122,6 +122,56 @@ def test_emit_writes_the_objects_in_the_files_order(tmp_path):
     ]
 
 
+def test_emit_puts_quickjs_hot_functions_together_before_its_object(tmp_path):
+    tool = load_tool()
+    order = tmp_path / "link_order.txt"
+    order.write_text(
+        "libframeos_quickjs.a fos_unicode_case.c.obj\n"
+        "libmain.a fos_http.c.obj\n"
+        "libframeos_quickjs.a quickjs_hot.c.obj\n"
+        "libframeos_quickjs.a dtoa.c.obj\n"
+    )
+    hot = tmp_path / "quickjs_hot.txt"
+    hot.write_text("# a comment\n\nquickjs_hot.c.obj json_next_token\ndtoa.c.obj round_to_d   # a clone too\n")
+    out = tmp_path / "link_order.ld"
+    assert tool.main(["emit", "--order", str(order), "--hot", str(hot), "--out", str(out)]) == 0
+    sections = "(.literal .literal.* .text .text.*)"
+    lines = [line.strip() for line in out.read_text().splitlines() if line.startswith("  *")]
+    assert lines == [
+        f"*libframeos_quickjs.a:fos_unicode_case.c.obj{sections}",
+        f"*libmain.a:fos_http.c.obj{sections}",
+        # The group, in the file's order, at the head of QuickJS's code: a
+        # function's pool and code, and GCC's clones of it (`$constprop$0`).
+        "*libframeos_quickjs.a:quickjs_hot.c.obj(.literal.json_next_token .literal.json_next_token$* "
+        ".text.json_next_token .text.json_next_token$*)",
+        "*libframeos_quickjs.a:dtoa.c.obj(.literal.round_to_d .literal.round_to_d$* .text.round_to_d .text.round_to_d$*)",
+        f"*libframeos_quickjs.a:quickjs_hot.c.obj{sections}",
+        f"*libframeos_quickjs.a:dtoa.c.obj{sections}",
+    ]
+    # An order without QuickJS's object (the C3's): the group at the end.
+    script = tool.emit_script([("libmain.a", "fos_http.c.obj")], None, tool.read_hot(hot))
+    assert script.index("fos_http.c.obj") < script.index("json_next_token")
+    hot.write_text("quickjs_hot.c.obj json_next_token\ndtoa.c.obj json_next_token\n")
+    with pytest.raises(SystemExit, match="listed twice"):
+        tool.read_hot(hot)
+    hot.write_text("quickjs_hot.c.obj json_next_token(\n")
+    with pytest.raises(SystemExit, match="expected"):
+        tool.read_hot(hot)
+
+
+def test_the_committed_hot_list_names_quickjs_functions():
+    tool = load_tool()
+    hot = tool.read_hot(ESP32 / "quickjs_hot.txt")
+    objects = {obj for obj, _ in hot}
+    assert objects <= {"quickjs_hot.c.obj", "dtoa.c.obj", "cutils.c.obj", "libregexp.c.obj", "libunicode.c.obj"}
+    names = {name for _, name in hot}
+    # The JSON benchmark's path, and never the interpreter's 28 KB loop.
+    assert {"json_next_token", "js_dtoa", "JS_GetPropertyInternal"} <= names
+    assert "JS_CallInternal" not in names
+    cmake = (ESP32 / "CMakeLists.txt").read_text()
+    assert '--hot "${CMAKE_CURRENT_LIST_DIR}/quickjs_hot.txt"' in cmake
+
+
 def test_emit_reads_a_rot13_nimcache_with_the_same_order_file(tmp_path):
     tool = load_tool()
     scrambled = codecs.encode("@m..@sframeos@sinterpreter", "rot13") + ".nim.c"

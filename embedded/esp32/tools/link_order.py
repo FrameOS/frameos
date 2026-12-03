@@ -17,7 +17,7 @@ loops, QuickJS) at the ends. CMake turns it into a script for the linker's
 --section-ordering-file (`emit`). Nothing else changes: same objects, same
 code, fewer bytes per call and one instruction less to run.
 
-    link_order.py emit     --order link_order.txt --nimcache DIR --out link_order.ld
+    link_order.py emit     --order link_order.txt --nimcache DIR [--hot quickjs_hot.txt] --out link_order.ld
     link_order.py measure  --build-dir build
     link_order.py optimize --build-dir build --out link_order.txt   (seconds with numpy)
 
@@ -28,6 +28,13 @@ when `measure` says an update is worth it (a new big module, before a
 release), build again and commit the file. An order that is out of date costs
 bytes, never correctness: an object the file does not name keeps the place the
 linker gives it, a name with no object matches nothing.
+
+`quickjs_hot.txt` (`emit --hot`, written by `tools/quickjs_hot.py`) names
+QuickJS's hot functions, one by one: they stand together, before
+`quickjs_hot.c.obj`, where the order file puts it. Spread over QuickJS's
+330 KB they shared the instruction cache's sets by chance, and that chance
+moved the JSON benchmark 480-560 ms from one unrelated change to the next
+(docs/esp32-image-size.md, "QuickJS's hot functions together").
 """
 
 from __future__ import annotations
@@ -58,6 +65,9 @@ OWN_ARCHIVES = (
     "libmonocypher.a",
 )
 NIM_ARCHIVE = "libframeos_nim.a"
+# The archive whose hot functions quickjs_hot.txt names (`emit --hot`).
+HOT_ARCHIVE = "libframeos_quickjs.a"
+HOT_OBJECT = "quickjs_hot.c.obj"
 
 # The line of the order file that stands for every Nim module it does not
 # name (a module added since the order was made): beside the hub, where a
@@ -193,7 +203,34 @@ def nim_members(nimcache: Path | None) -> dict[str, str]:
     return members
 
 
-def emit_script(order: list[tuple[str, str]], nimcache: Path | None) -> str:
+def read_hot(path: Path) -> list[tuple[str, str]]:
+    """quickjs_hot.txt: `<object> <function>` per line, the group's order."""
+    hot: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for number, raw in enumerate(path.read_text().splitlines(), 1):
+        line = raw.split("#", 1)[0].strip()
+        if not line:
+            continue
+        parts = line.split()
+        if len(parts) != 2 or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", parts[1]):
+            raise SystemExit(f"{path}:{number}: expected `<object> <function>`, got {raw!r}")
+        if parts[1] in seen:
+            raise SystemExit(f"{path}:{number}: {parts[1]} is listed twice")
+        seen.add(parts[1])
+        hot.append((parts[0], parts[1]))
+    return hot
+
+
+def hot_patterns(function: str) -> str:
+    """A function's literal pool and code, under the names GCC may give its
+    clones too (`round_to_d$constprop$0`). In one statement the linker keeps
+    the object's own order, which has the pool first, as L32R needs."""
+    return " ".join(f".{kind}.{function}{tail}" for kind in ("literal", "text") for tail in ("", "$*"))
+
+
+def emit_script(
+    order: list[tuple[str, str]], nimcache: Path | None, hot: list[tuple[str, str]] | None = None
+) -> str:
     members = nim_members(nimcache)
     named = {key for archive, key in order if archive == NIM_ARCHIVE}
     rest = [members[key] for key in sorted(members) if key not in named]
@@ -206,7 +243,13 @@ def emit_script(order: list[tuple[str, str]], nimcache: Path | None) -> str:
     def place(archive: str, member: str) -> None:
         lines.append(f"  *{archive}:{ld_name(member)}{SECTION_PATTERNS}\n")
 
+    group = [f"  *{HOT_ARCHIVE}:{obj}({hot_patterns(function)})\n" for obj, function in hot or []]
     for archive, key in order:
+        if group and (archive, key) == (HOT_ARCHIVE, HOT_OBJECT):
+            # QuickJS's hot functions, together, at the head of its code;
+            # each stands in the group, not in its own object.
+            lines.extend(group)
+            group = []
         if archive == NIM_ARCHIVE and key == REST:
             for member in rest:
                 place(archive, member)
@@ -217,6 +260,7 @@ def emit_script(order: list[tuple[str, str]], nimcache: Path | None) -> str:
                 place(archive, members[key])
         else:
             place(archive, key)
+    lines.extend(group)  # an order without QuickJS's object: at the end
     lines.append("}\n")
     return "".join(lines)
 
@@ -601,7 +645,8 @@ def optimize(args: argparse.Namespace) -> int:
 
 def emit(args: argparse.Namespace) -> int:
     order = read_order(Path(args.order))
-    script = emit_script(order, Path(args.nimcache) if args.nimcache else None)
+    hot = read_hot(Path(args.hot)) if args.hot else None
+    script = emit_script(order, Path(args.nimcache) if args.nimcache else None, hot)
     out = Path(args.out)
     # Unchanged text keeps its timestamp: the link depends on this file.
     if not out.exists() or out.read_text() != script:
@@ -617,6 +662,7 @@ def main(argv: list[str] | None = None) -> int:
     emit_parser = commands.add_parser("emit", help="write the linker's section ordering script from the order file")
     emit_parser.add_argument("--order", required=True)
     emit_parser.add_argument("--nimcache", help="the generated Nim C files (their names give the Nim objects)")
+    emit_parser.add_argument("--hot", help="quickjs_hot.txt: QuickJS's hot functions, placed together")
     emit_parser.add_argument("--out", required=True)
     emit_parser.set_defaults(run=emit)
 

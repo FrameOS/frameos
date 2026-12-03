@@ -494,7 +494,12 @@
   (`link_order: ...`); when that climbs, or before a release, run
   `tools/link_order.py optimize --build-dir <build> --out link_order.txt`
   on a finished build and commit the file. Stale costs bytes, never
-  correctness.
+  correctness. QuickJS's hot functions stand together at the head of its
+  code (`embedded/esp32/quickjs_hot.txt`, written by `tools/quickjs_hot.py`
+  from a host profile of the CPU benchmark): spread over its 330 KB they
+  shared the 32 KB instruction cache's sets by chance, and any change
+  anywhere moved the JSON benchmark between 480 and 560 ms (452 together).
+  Run the tool when QuickJS or the benchmark's loops change.
 - The image is assembled and linked without branch-target alignment
   (`-mno-target-align`, `--size-opt`); the modules at -O2 because their loops
   are the frame rate keep the assembler's (`FRAMEOS_NIM_HOT_MODULES`,
