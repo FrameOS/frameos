@@ -91,6 +91,7 @@ import {
   deviceConfigWithVoicePermission,
   effectiveMicrophonePins,
   microphonePinsNameOne,
+  presetHasCodecMicrophone,
   voicePermissionsFromDeviceConfig,
   voicePermissionsOf,
   type VoicePermissionKey,
@@ -907,7 +908,8 @@ export function FrameSettingsProvider({
   // ones over those, and name a microphone when clock and data are GPIOs:
   // one rule for the placeholders, the voice chat controls and the "Voice
   // chat" button action, so an E1004 (no microphone) shows the pins field
-  // with "-1" and nothing else of the voice chat.
+  // with "-1" and nothing else of the voice chat. A board whose microphone is
+  // its codec's has one whatever the pins say (`presetHasCodecMicrophone`).
   const boardMicPins = esp32CloudProfile
     ? boardMicrophonePins({
         hardwarePreset: frame.hardware?.hardwarePreset,
@@ -917,7 +919,9 @@ export function FrameSettingsProvider({
   const configuredMicPins = esp32CloudProfile
     ? { clk: frameForm.mic_clk_pin, data: frameForm.mic_data_pin, pwr: frameForm.mic_pwr_pin }
     : configuredMicrophonePinsOf(powerDeviceConfig)
-  const hasMicrophone = microphonePinsNameOne(effectiveMicrophonePins(configuredMicPins, boardMicPins))
+  const hasMicrophone =
+    presetHasCodecMicrophone(esp32CloudProfile ? frame.hardware?.hardwarePreset : embeddedHardwarePreset) ||
+    microphonePinsNameOne(effectiveMicrophonePins(configuredMicPins, boardMicPins))
   const microphoneDisabledReason = cloudFrameSupportsEsp32VoiceChat(frame.frameos_version)
     ? undefined
     : frame.frameos_version

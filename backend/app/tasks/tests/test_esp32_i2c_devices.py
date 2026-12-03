@@ -38,7 +38,9 @@ def test_pure_halves_stay_above_the_platform_guard():
         text = source.read_text()
         guard = text.index("#ifdef ESP_PLATFORM")
         pure = text[:guard]
-        assert "esp_" not in pure, f"{source.name}: IDF reference above the guard"
+        # A preset's name is no IDF reference ("espressif_esp_mosaico").
+        code = re.sub(r'"[^"\n]*"', '""', pure)
+        assert "esp_" not in code, f"{source.name}: IDF reference above the guard"
         assert "fos_i2c.h" not in pure, f"{source.name}: the bus include belongs below the guard"
 
 

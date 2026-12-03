@@ -384,16 +384,16 @@ static int cmd_status(int argc, char **argv)
                config->voice_chat ? "on" : "off", fos_voice_busy() ? " (session running)" : "");
     }
     else if (fos_codec_has_mic()) {
-        printf("microphone:  es7210 codec (codec_pins); voice chat %s%s\n", config->voice_chat ? "on" : "off",
+        printf("microphone:  the codec's (codec_pins); voice chat %s%s\n", config->voice_chat ? "on" : "off",
                fos_voice_busy() ? " (session running)" : "");
     }
     else printf("microphone:  none (set mic_pins clk=42,data=41,pwr=38)\n");
     if (config->codec_pins.bclk >= 0 && config->codec_pins.ws >= 0) {
         char codec[FOS_STR_LEN];
         fos_config_format_codec_pins(&config->codec_pins, codec, sizeof(codec));
-        printf("codec:       %s%s%s (%s)\n", fos_codec_has_speaker() ? "es8311 speaker" : "",
+        printf("codec:       %s%s%s (%s)\n", fos_codec_has_speaker() ? "speaker" : "",
                fos_codec_has_speaker() && fos_codec_has_mic() ? " + " : "",
-               fos_codec_has_mic() ? "es7210 microphone" : (fos_codec_has_speaker() ? "" : "no chip answered"), codec);
+               fos_codec_has_mic() ? "microphone" : (fos_codec_has_speaker() ? "" : "no chip answered"), codec);
     }
     fos_touch_print_status();
     printf("cpu:         %lu MHz (cpu_mode %s)\n", (unsigned long)(esp_clk_cpu_freq() / 1000000),
@@ -2337,8 +2337,8 @@ static int cmd_bt(int argc, char **argv)
 static int cmd_beep(int argc, char **argv)
 {
     fos_config_t *config = fos_config();
-    if (config->buzzer_pin < 0) {
-        printf("no buzzer_pin set\n");
+    if (config->buzzer_pin < 0 && !fos_codec_has_speaker()) {
+        printf("no buzzer_pin set, no codec speaker\n");
         return 1;
     }
     long freq_hz = argc > 1 ? strtol(argv[1], NULL, 10) : (long)config->buzzer_tone_hz;
@@ -2570,14 +2570,15 @@ static int cmd_lcd(int argc, char **argv)
 }
 
 /* `mic [seconds]`: record from the microphone and print how loud it was,
- * the bench check that the PDM pins are wired (docs/voice-chat.md). A
- * silent room reads a peak in the tens, a voice at arm's length in the
- * thousands, a flat 0 is a microphone that is not there or not powered. */
+ * the bench check that the PDM pins (or the codec's) are wired
+ * (docs/voice-chat.md). A silent room reads a peak in the tens, a voice at
+ * arm's length in the thousands, a flat 0 is a microphone that is not there
+ * or not powered. */
 static int cmd_mic(int argc, char **argv)
 {
     fos_config_t *config = fos_config();
-    if (config->mic_pins.clk < 0 || config->mic_pins.data < 0) {
-        printf("no mic_pins set (set mic_pins clk=42,data=41,pwr=38)\n");
+    if ((config->mic_pins.clk < 0 || config->mic_pins.data < 0) && !fos_codec_has_mic()) {
+        printf("no mic_pins set (set mic_pins clk=42,data=41,pwr=38) and no codec microphone\n");
         return 1;
     }
     if (fos_voice_busy()) {

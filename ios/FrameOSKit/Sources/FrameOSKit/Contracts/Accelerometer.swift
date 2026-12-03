@@ -4,9 +4,9 @@ import Foundation
 /// its motion gestures (a flick, a tilt, a shake, laid face down) in Button
 /// actions. A port of frontend/src/utils/accelerometer.ts
 /// `frameHasAccelerometer`: the board's hardware report (`imu`) when it has
-/// sent one, else its preset (the two boards FrameOS knows one on).
+/// sent one, else its preset (the boards FrameOS knows one on).
 public enum Accelerometer {
-    public static let hardwarePresets: Set<String> = ["seeed_reterminal_sticky", "waveshare_esp32_s3_touch_amoled_1_75"]
+    public static let hardwarePresets: Set<String> = ["seeed_reterminal_sticky", "waveshare_esp32_s3_touch_amoled_1_75", "espressif_esp_mosaico"]
 
     public static func present(_ frame: Frame) -> Bool {
         if case .bool(let reported)? = frame.hardware["imu"] { return reported }

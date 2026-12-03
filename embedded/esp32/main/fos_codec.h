@@ -1,7 +1,9 @@
 /*
- * The I2S audio codec of the Waveshare PhotoPainter and 13.3E6: an Everest
- * ES8311 DAC driving a speaker through a power amplifier, and an ES7210 ADC
- * with the board's microphones, both slaves on one I2S bus the ESP32 clocks
+ * The I2S audio codec of the Waveshare PhotoPainter, 13.3E6 and AMOLED 1.75
+ * and the Espressif ESP-Mosaico: an Everest ES8311 driving a speaker through
+ * a power amplifier, and an ES7210 ADC with the board's microphones (on the
+ * Mosaico, which has none, the ES8311's own ADC and its one microphone),
+ * slaves on one I2S bus the ESP32 clocks
  * (`codec_pins`; the chips answer on an `i2c_buses` bus, fos_i2c.c). Two
  * uses, nothing more:
  *
@@ -34,7 +36,7 @@
  * the bus and sets the I2S controller up (clock off until used). False
  * without `codec_pins` or without a chip. */
 bool fos_codec_init(void);
-/* An ES7210 answered: a microphone to talk into. */
+/* An ES7210 answered, or an ES8311 with `din` wired: a microphone to talk into. */
 bool fos_codec_has_mic(void);
 /* An ES8311 answered: a speaker for the buzzer's notes. */
 bool fos_codec_has_speaker(void);

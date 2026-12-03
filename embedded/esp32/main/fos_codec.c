@@ -40,11 +40,9 @@ static const char *TAG = "fos_codec";
 
 #define CODEC_I2S_PORT 0
 #define CODEC_HW (&I2S0)
-/* PLL 160 MHz / (39 + 1/16) = 4.096 MHz = 256 x 16 kHz; bclk = mclk / 8 =
- * 512 kHz = 16 kHz x 2 slots x 16 bits. */
-#define CODEC_MCLK_DIV_INT 39
-#define CODEC_MCLK_DIV_NUM 1
-#define CODEC_MCLK_DIV_DEN 16
+/* PLL 160 MHz / (39 + 1/16) = 4.096 MHz = 256 x 16 kHz (the S31's XTAL
+ * 40 MHz / (9 + 49/64): FOS_I2S_CODEC_MCLK_DIV); bclk = mclk / 8 = 512 kHz
+ * = 16 kHz x 2 slots x 16 bits. */
 #define CODEC_BCLK_DIV 8
 /* The tone ring: 32 ms of 16-bit mono, looped by the DMA with no CPU in
  * between, so a tone is written once. 1 KB of internal RAM, claimed at init
@@ -100,6 +98,7 @@ static esp_err_t es8311_setup(void)
         {0x12, 0x00, 0x00}, {0x13, 0x00, 0x10}, /* DAC power up; output to the HP drive */
         {0x1C, 0x00, 0x6A}, {0x37, 0x00, 0x08}, /* equalizer bypasses */
         {0x32, 0x00, 0xBF},                     /* volume: es8311_voice_volume_set(75) */
+        {0x17, 0x00, 0xC8}, {0x14, 0x00, 0x1A}, /* es8311_microphone_config: ADC gain, analog mic, PGA */
     };
     esp_err_t err = w8(FOS_I2C_ES8311, 0x00, 0x1F); /* reset */
     if (err != ESP_OK) return err;
@@ -189,14 +188,15 @@ static esp_err_t es7210_power_down(void)
 static void i2s_setup(const fos_codec_pins_t *pins)
 {
     i2s_dev_t *hw = CODEC_HW;
-    const hal_utils_clk_div_t mclk_div = {
-        .integer = CODEC_MCLK_DIV_INT,
-        .denominator = CODEC_MCLK_DIV_DEN,
-        .numerator = CODEC_MCLK_DIV_NUM,
-    };
+    const hal_utils_clk_div_t mclk_div = FOS_I2S_CODEC_MCLK_DIV;
     /* The controller's clocks and the receiver's 16-bit mono samples and
      * clock dividers, the way the PDM microphone has them (fos_mic.c). */
     fos_i2s_rx_prepare(&mclk_div, CODEC_BCLK_DIV, true);
+    /* The receiver a slave of the transmitter's bit and word clocks, as
+     * the full-duplex driver makes its second channel: a master of its own
+     * runs dividers of its own, out of step with the words the codec sends
+     * (the ESP-Mosaico read noise at half of full scale that way). */
+    i2s_ll_rx_set_slave_mod(hw, true);
     /* The transmitter (i2s_hal_std_set_tx_slot, HW version 2): master,
      * 16-bit slots, Philips (one bit shift), mono copied into both slots. */
     i2s_ll_tx_reset(hw);
@@ -227,7 +227,7 @@ static void i2s_setup(const fos_codec_pins_t *pins)
     PERIPH_RCC_ATOMIC() {
         i2s_ll_tx_enable_clock(hw);
         i2s_ll_mclk_bind_to_tx_clk(hw);
-        i2s_ll_tx_clk_set_src(hw, I2S_CLK_SRC_PLL_160M);
+        i2s_ll_tx_clk_set_src(hw, FOS_I2S_CLK_SRC);
     }
     i2s_ll_tx_set_mclk(hw, &mclk_div);
     i2s_ll_tx_set_bck_div_num(hw, CODEC_BCLK_DIV);
@@ -268,10 +268,9 @@ static esp_err_t tone_ring_setup(void)
         s_tx_desc[i].buf = (uint8_t *)s_tone + (size_t)i * (TONE_BYTES / 2);
         s_tx_desc[i].empty = (uint32_t)&s_tx_desc[(i + 1) % 2];
     }
-    gdma_channel_alloc_config_t alloc = {.direction = GDMA_CHANNEL_DIRECTION_TX};
-    esp_err_t err = gdma_new_ahb_channel(&alloc, &s_tx_dma);
+    esp_err_t err = FOS_I2S_NEW_DMA(GDMA_CHANNEL_DIRECTION_TX, &s_tx_dma);
     if (err != ESP_OK) return err;
-    return gdma_connect(s_tx_dma, GDMA_MAKE_TRIGGER(GDMA_TRIG_PERIPH_I2S, 0));
+    return gdma_connect(s_tx_dma, FOS_I2S_DMA_TRIGGER);
 }
 
 /* The transmitter runs whenever anything needs the clocks: a tone, or the
@@ -322,8 +321,11 @@ bool fos_codec_init(void)
     ESP_LOGW(TAG, "no I2S codec support on this chip");
     return false;
 #else
-    s_has_mic = fos_i2c_present(FOS_I2C_ES7210) && pins->din >= 0;
-    s_has_speaker = fos_i2c_present(FOS_I2C_ES8311) && pins->dout >= 0;
+    /* The microphones are an ES7210's, else the ES8311's own ADC's (the
+     * ESP-Mosaico's one microphone). */
+    bool es7210 = fos_i2c_present(FOS_I2C_ES7210), es8311 = fos_i2c_present(FOS_I2C_ES8311);
+    s_has_mic = (es7210 || es8311) && pins->din >= 0;
+    s_has_speaker = es8311 && pins->dout >= 0;
     if (!s_has_mic && !s_has_speaker) {
         ESP_LOGW(TAG, "codec pins set but no ES8311 / ES7210 answered on the I2C buses");
         return false;
@@ -345,11 +347,12 @@ bool fos_codec_init(void)
         return false;
     }
     i2s_setup(pins);
-    if (s_has_speaker && es8311_setup() != ESP_OK) {
+    if (es8311 && (s_has_speaker || !es7210) && es8311_setup() != ESP_OK) {
         ESP_LOGW(TAG, "ES8311 did not take its configuration");
         s_has_speaker = false;
+        if (!es7210) s_has_mic = false;
     }
-    if (s_has_mic && es7210_setup() != ESP_OK) {
+    if (s_has_mic && es7210 && es7210_setup() != ESP_OK) {
         ESP_LOGW(TAG, "ES7210 did not take its configuration");
         s_has_mic = false;
     }
@@ -432,8 +435,8 @@ void fos_codec_tone(uint32_t freq_hz)
 void fos_codec_sleep(void)
 {
     if (!s_ready) return;
-    if (s_has_speaker && es8311_power_down() != ESP_OK) ESP_LOGW(TAG, "ES8311 did not power down");
-    if (s_has_mic && es7210_power_down() != ESP_OK) ESP_LOGW(TAG, "ES7210 did not power down");
+    if (fos_i2c_present(FOS_I2C_ES8311) && es8311_power_down() != ESP_OK) ESP_LOGW(TAG, "ES8311 did not power down");
+    if (fos_i2c_present(FOS_I2C_ES7210) && es7210_power_down() != ESP_OK) ESP_LOGW(TAG, "ES7210 did not power down");
     /* The amplifier's enable floats once the chip sleeps, and an amplifier
      * that drifts on idles at milliamps: hold it low until the next boot. */
     if (s_pa_pin >= 0) {
