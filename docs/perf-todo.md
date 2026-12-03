@@ -391,6 +391,17 @@ box that is half the panel or more is drawn whole, nothing compared
 200x216 list a scrolled picture draws 3,000 to 8,800 pixels where it drew
 43,600.
 
+A moved pixel is only right if the first fill of a shape (drawn directly)
+and its later fills (blitted from kept coverage) are the same pixels. On a
+dithered RGB565 canvas (an ESP32 LCD's) they were not: the rows a fill takes
+through its trapezoid shortcut stored their edge pixels with `setPixel`,
+dithered by their place, and the kept mask's blit stores them undithered. Of
+200 random shapes, 199 differed (7,319 pixels, up to 9 levels); now none do
+(`storeEdge` in pixie's `paths.nim`, 2026-12-04). What is left, on every
+surface, is a mask's rounding: 2 of 200 on RGBX and 4 on 8-bit grey, all of
+them a circle's edge a level off, from coverage computed at another place's
+fraction; making those exact would change every first fill's pixels.
+
 On the ESP-Mosaico (480x480 AMOLED, two buffers), the scene switcher, three
 runs each of three flicks and a 2.4 s drag, the median picture:
 

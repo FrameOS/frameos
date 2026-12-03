@@ -115,8 +115,12 @@ cheap is that the pictures are reconciled, not the code:
   every frame byte for byte against a whole render on RGBX, dithered
   RGB565, 8-bit and four-bit grey. One thing is not asked, as the damage
   repaint does not ask it: a shape's very first fill, before its coverage
-  is kept, can be a level off the kept blend in an edge pixel, and a move
-  carries that pixel along where the repaint leaves it. On the
+  is kept, can be a level off the kept blend in an edge pixel at a
+  whole-pixel offset (a mask's rounding), and a move carries that pixel
+  along where the repaint leaves it. On a dithered RGB565 canvas a solid
+  fill's edge pixels are stored undithered on every path, as a kept mask's
+  blit stores them (they were dithered by their place on the rows a fill
+  takes through its trapezoid shortcut, so every straight edge differed). On the
   ESP-Mosaico a slow drag through the scene switcher went from 103 to
   83 ms a picture (raster 62 to 19 ms, the look 26 and the move 4), and
   to 69 ms once the look matched in order without looking along the whole

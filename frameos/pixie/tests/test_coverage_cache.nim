@@ -184,5 +184,36 @@ block:
         translate(vec2(round(at.x * 4) / 4, round(at.y * 4) / 4)))
       coverageCacheBudget = 4 * 1024 * 1024
       doAssert maxDiff(canvas, quarter) <= tolerance("rgbx"), "draw " & $i & ": " & $maxDiff(canvas, quarter)
+# On a dithered 565 canvas (an ESP32 LCD's) a solid fill's edge pixels are
+# stored as they are, as a kept mask's blit stores them, and as a plain 565
+# canvas stores them: the dither is for pictures and gradients. The rows a
+# fill takes through its trapezoid shortcut had their edges dithered by their
+# place, so a shape's first fill and its fill from kept coverage differed
+# along every edge, and a scrolled box that moves those pixels (FrameOS's
+# svg_frames.nim) carried them a level off. What is left is a plain canvas's
+# own (a mask's rounding at a whole-pixel offset).
+block:
+  coverageCacheBudget = 4 * 1024 * 1024
+  for i in 0 ..< 24:
+    let shape = newPath()
+    shape.moveTo(4, 0)
+    shape.lineTo(46 + i.float32 * 0.37, 3)
+    shape.lineTo(50, 30)
+    shape.lineTo(0, 27 - i.float32 * 0.21)
+    shape.closePath()
+    shape.share()
+    let at = translate(vec2(10 + i.float32 * 3.31, 8 + i.float32 * 0.43))
+    var drawn: array[2, array[2, Image]] # [dithered][first fill, from the mask]
+    for dither in 0 .. 1:
+      clearCoverageCache()
+      for k in 0 .. 1:
+        drawn[dither][k] = make("565")
+        drawn[dither][k].ditherStores = dither == 1
+        drawn[dither][k].fill(rgba(30, 40, 50, 255))
+        drawn[dither][k].fillPath(shape, rgba(200, 120, 37, 255), at) # seen once, then from its mask
+    doAssert differing(drawn[1][0], drawn[0][0]) == 0,
+      "shape " & $i & ": its first fill dithered in " & $differing(drawn[1][0], drawn[0][0]) & " pixels"
+    doAssert differing(drawn[1][1], drawn[0][1]) == 0
+    doAssert differing(drawn[1][0], drawn[1][1]) == differing(drawn[0][0], drawn[0][1])
 coverageCacheBudget = 0
 echo "coverage cache ok"
