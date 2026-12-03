@@ -310,16 +310,11 @@ is the only writer of `rotate` on Android: the runtime's frame page is not
 reachable here, and its value would fight the chosen angle.
 
 Night dimming is on by default, 23:00–08:00, and the sheet changes the hours
-or turns it off. Inside the window the picture is the day brightness's slider
-value only in name: the app sets the window to `1/255`, and because Android
-clamps a window's brightness at the panel's setting minimum (`10/255` on the
-DPF103), the last step is a root write: the app runs `su -c` and echoes 1
-into `/sys/class/backlight/*/brightness`.
-It lands two seconds after the change (or after a start), once the framework
-has applied its own value, and is repeated every minute while the window is
-on; leaving the window applies the day brightness and the framework owns the
-backlight again. Without root the write is skipped and the screen stays at
-the framework's minimum.
+or turns it off. Inside the window the app asks for `1/255`; Android clamps a
+window's brightness at the panel's setting minimum (`10/255` on the DPF103), so
+that minimum is what shows. Leaving the window applies the day brightness and
+the framework owns the backlight again. No root and no `su`: the app never
+writes `/sys/class/backlight`.
 
 ## On a control plane
 

@@ -1353,30 +1353,12 @@ public class MainActivity extends Activity {
         if (night == nightActive) return;
         nightActive = night;
         if (night) {
-            // The window cannot go below the panel's setting minimum (10 of
-            // 255 here), so the last step to 1/255 is the backlight itself.
+            // 1/255 is below the panel's setting minimum (10/255 here): the
+            // framework applies its minimum, and that is dim enough.
             applyBrightness(NIGHT_BRIGHTNESS);
-            dimBacklight(1);
         } else {
             applyBrightness(brightness());
         }
-    }
-
-    /** A root write to the backlight; the next applyBrightness takes it back. */
-    private void dimBacklight(int step) {
-        new Thread(() -> {
-            try {
-                // The framework applies the window's own brightness right
-                // after a start or a resume, so the write must land after it.
-                Thread.sleep(2000);
-                Runtime.getRuntime().exec(new String[]{"su", "-c",
-                        "for f in /sys/class/backlight/*/brightness; do echo " + step + " > $f; done"})
-                        .waitFor();
-            } catch (InterruptedException ignored) {
-            } catch (Exception e) {
-                Log.w(TAG, "backlight write failed: " + e);
-            }
-        }, "frame-backlight").start();
     }
 
     private boolean isNight() {
@@ -1391,9 +1373,6 @@ public class MainActivity extends Activity {
         nightHandler = new Handler(Looper.getMainLooper());
         nightTask = () -> {
             applyNight();
-            // A display update can put the framework's own (10/255) value
-            // back; at night this is the last word.
-            if (nightActive) dimBacklight(1);
             nightHandler.postDelayed(nightTask, NIGHT_TICK_MS);
         };
         nightHandler.postDelayed(nightTask, NIGHT_TICK_MS);
