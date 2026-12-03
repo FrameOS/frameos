@@ -1529,28 +1529,10 @@ def test_embedded_hardware_preset_for_xteink_x4_pro():
     ensure_embedded_frame_defaults(frame)
     assert embedded_panel_for_frame(frame) == "EPD_4in26_UC8279"
     assert frame.embedded["hardwarePreset"] == "xteink_x4_pro"
-    # The TF slot is a 1-bit SD bus: no chip select, and still enabled.
-    sd = embedded_sd_card_assets_for_frame(frame)
-    assert sd["enabled"] is True
-    assert sd["pins"] == {"cs": -1, "sck": 41, "miso": 40, "mosi": 42, "pwr": 5, "det": -1}
-    settings = _provisioned(embedded_provisioning_plan(frame))
-    assert settings["assets_sd_pins"] == "cs=-1,sck=41,miso=40,mosi=42,pwr=5"
-    assert settings["assets_sd"] == "1"
+    # Its TF slot is not read yet (a 1-bit SD bus, no chip select).
+    assert embedded_sd_card_assets_for_frame(frame)["enabled"] is False
     # The CW2017 gauge is read off I2C: no divider pin.
     assert "batteryPin" not in frame.device_config
-
-
-def test_sd_card_without_chip_select_needs_an_s3():
-    """A socket with no chip select is read on an SDMMC host, which a C3 does
-    not have: there it stays off."""
-    frame = Frame(id=9, embedded={"platform": "esp32-c3"}, device_config={
-        "sdCardAssets": {"enabled": True, "pins": {"cs": -1, "sck": 4, "miso": 5, "mosi": 6}},
-    })
-    assert embedded_sd_card_assets_for_frame(frame)["enabled"] is False
-    frame = Frame(id=9, embedded={"platform": "esp32-s3"}, device_config={
-        "sdCardAssets": {"enabled": True, "pins": {"cs": -1, "sck": 4, "miso": 5, "mosi": 6}},
-    })
-    assert embedded_sd_card_assets_for_frame(frame)["enabled"] is True
 
 
 def test_embedded_hardware_preset_for_trmnl_diy_kits():

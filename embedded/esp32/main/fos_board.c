@@ -601,11 +601,6 @@ static const struct {
     /* The CrowPanel 4.2"'s: the same bus, its supply switched by GPIO42
      * (IO42_TF_3.3_CTL, high on: Elecrow's schematic and TF demo). */
     {"elecrow_crowpanel_epd_4in2", "cs=10,sck=39,miso=13,mosi=40,pwr=42"},
-    /* The XTEINK X4 Pro's TF slot has no chip select: a 1-bit SDMMC bus,
-     * CLK GPIO41, CMD GPIO42, D0 GPIO40 (cs=-1, fos_assets_sd.c), its supply
-     * switched on by GPIO5 LOW (fos_board_sd_power_active_low; FreeInk's
-     * SdCardManager.cpp). */
-    {"xteink_x4_pro", "cs=-1,sck=41,miso=40,mosi=42,pwr=5"},
 };
 
 const char *fos_board_sd_pins(const char *hardware_preset)
@@ -615,11 +610,6 @@ const char *fos_board_sd_pins(const char *hardware_preset)
         if (strcmp(hardware_preset, k_sd_pins[i].preset) == 0) return k_sd_pins[i].pins;
     }
     return "";
-}
-
-bool fos_board_sd_power_active_low(const char *hardware_preset)
-{
-    return is_x4_pro(hardware_preset);
 }
 
 /* Touch panels. The reTerminal Sticky's Goodix GT911 (0x5d or 0x14, chosen

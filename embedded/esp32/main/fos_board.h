@@ -172,10 +172,6 @@ const char *fos_board_rtc_chip(const char *hardware_preset);
  * console's `set hardware` and the stored-config default. Keep in step with
  * EMBEDDED_SD_CARD_ASSETS_PRESET_PINS. */
 const char *fos_board_sd_pins(const char *hardware_preset);
-/* The slot's power switch is on when its pin is LOW (the XTEINK X4 Pro's
- * GPIO5): fos_assets_sd.c pulses it high, then holds it low, before each
- * mount attempt. Every other board's is on high. */
-bool fos_board_sd_power_active_low(const char *hardware_preset);
 
 /* The board's capacitive touch panel as the `touch_pins` spec
  * (`sda=3,scl=2,int=21,rst=41,en=42`), "" for a board without one. The Seeed

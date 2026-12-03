@@ -116,7 +116,6 @@ idf_component_register(
         vfs
         fatfs
         sdmmc
-        esp_driver_sdmmc
         frameos_display
         frameos_nim
         frameos_quickjs
