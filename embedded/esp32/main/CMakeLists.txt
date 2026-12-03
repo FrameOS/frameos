@@ -41,6 +41,7 @@ idf_component_register(
         "fos_mic.c"
         "fos_voice.c"
         "fos_wake.c"
+        "fos_panic_note.c"
         "fos_power.c"
         "fos_config.c"
         "fos_config_parse.c"
@@ -184,6 +185,13 @@ target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=SPIFFS_gc" "-u __wr
 if(CONFIG_IDF_TARGET_ESP32S3)
     target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=rtc_sleep_init" "-u __wrap_rtc_sleep_init")
 endif()
+
+# A panic goes through fos_panic_note.c first, which notes where it stopped
+# for the next boot's wake line (the S31's TinyUSB console never shows IDF's
+# panic output). -u: the only reference is panic_handler.c's, in esp_system,
+# linked after main.
+target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_panic_handler"
+    "-u __wrap_esp_panic_handler")
 
 # sscanf and siscanf go through fos_sscanf.c: cJSON's "%lg" read-back is
 # strtod there and tzset's five TZ formats are read by its integer scanner,
