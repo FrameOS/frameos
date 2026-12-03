@@ -470,14 +470,18 @@ edge swipes if the frame should change scenes from the screen:
   `android:extractNativeLibs="true"`, the only place Android 10 and later let an
   app execute a binary from. Executing it from the app's own storage, which is
   what this did up to Android 9, is refused there (`avc: denied … execute`).
-- **targetSdk 36 ignores the `landscape` lock on large screens.** From API 36
-  Android ignores `screenOrientation` and `resizeableActivity` where the
-  smallest width is 600dp or more (tablets, an unfolded large foldable in
-  desktop mode). The window-is-the-panel design expects the panel's own
-  orientation; phones (the Razr+ inner screen is 411dp) and the DPF103 stay
-  below it, so they are unaffected. A tablet listing would need an adaptive
-  layout, or the temporary per-app opt-out (`PROPERTY_COMPAT_ALLOW_ORIENTATION_OVERRIDE`,
-  gone in API 37).
+- **targetSdk 36 and the `landscape` lock on large screens.** Android 16
+  ignores `screenOrientation`, `resizeableActivity` and aspect-ratio limits
+  for an app targeting API 36 where the smallest width is 600dp or more
+  (tablets, an unfolded large foldable). The window-is-the-panel design
+  expects the panel's own orientation, so the manifest sets Android's
+  temporary opt-out on `<application>`,
+  `android.window.PROPERTY_COMPAT_ALLOW_RESTRICTED_RESIZABILITY`: such a
+  screen keeps the lock, in compatibility mode as before. Phones (the Razr+
+  inner screen is 411dp) and the DPF103 (API 25) never reach the rule. The
+  opt-out is not honored for an app targeting API 37, so that move needs a
+  frame that follows the window's orientation. Not yet seen on a 600dp
+  Android 16 device.
 - **16 KB page sizes are linked for, not run on.** Every ELF here is linked
   with `-Wl,-z,max-page-size=16384` (the runtime, `libframeosshm.so`, OpenSSL)
   because Play requires it of an app targeting Android 15+, but the devices at
