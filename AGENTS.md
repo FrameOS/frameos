@@ -1125,7 +1125,11 @@
   the panel: `reportInterpreterDiscards`), and a whole-frame SVG on an LCD repaints only
   pixie's damage box (`utils/svg_frames.nim`, keyed on the firmware's write
   count per buffer): a new writer into an LCD buffer that is not a render in
-  place calls `fos_display_mark_written`.
+  place calls `fos_display_mark_written`. A box that scrolled has its pixels
+  moved instead where that is exactly what drawing gives (pixie's
+  `scrollDamage`, `movedAs`; docs/jsx-ui.md "A box that scrolled moves"):
+  a new kind of element, or a store that depends on the pixel's place (a
+  dither), is one `movedAs` refuses until a test shows it moves exactly.
 - **Partial refresh on e-paper** (doc section of that name): a panel in
   `PARTIAL_PANELS` updates through `fos_display_update`, which keeps the exact
   picture on the glass, and `panel_damage.nim` dithers only the runs of the

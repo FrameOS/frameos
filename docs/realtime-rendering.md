@@ -521,6 +521,16 @@ canvas was filled twice per render, by the background and by the SVG's own
 full-canvas rect, and a fill ahead of it would wipe what the damage repaint
 keeps.
 
+A box that scrolled is moved rather than drawn when that is exact (pixie's
+`scrollDamage`, `docs/jsx-ui.md` "A box that scrolled moves"): the rows of
+the buffer inside the box move by the step (`moveRect`, timed as the render
+line's `copy`), and the strip that scrolled in plus anything else that
+changed are the boxes repainted. The moved box is part of what the render
+changed (`panelPaint`, the IT8951's damage hint), and a buffer that moves
+takes nothing in from another buffer first: the move needs the picture
+this buffer holds. A sixteen-grey canvas moves only by four rows at a
+time, where its ordered dither repeats.
+
 pixie shares the parsed data of a `<path d>` between SVGs (a per-thread cache
 by the data's text), so "this element did not change" is a pointer
 comparison, its bounds are measured once, and a fill keeps the shapes it

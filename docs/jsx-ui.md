@@ -86,6 +86,32 @@ cheap is that the pictures are reconciled, not the code:
   page's thousand moved glyphs one by one was up to 390 ms of a scrolled
   frame on the SenseCAP against 20 ms of raster (the Browser sample,
   2026-11-24).
+- **A box that scrolled moves.** When the damage is mostly such a box
+  (16,384 pixels or more), pixie's `scrollDamage` looks at it once more,
+  for a move: its content moved by whole panel pixels, and moving the
+  pixels the buffer holds gives exactly what drawing them there would.
+  Then `svg_frames.nim` moves the box's rows (a `moveMem` a row) and draws
+  only the strip that scrolled in and whatever else changed: a row lit
+  under the finger, the bar, anything drawn over the box. What it asks:
+  behind the content one flat color, the same in both pictures (the topmost
+  thing under it that covers the box: an opaque square-cornered fill);
+  every element that moved drawn from what pixie keeps, the same pixels
+  wherever a whole pixel takes it (a glyph from the glyph cache, a shape
+  from kept coverage, a square box on whole pixels), with the same paint,
+  shape and clip; and the move worth it (a moved pixel counted a quarter
+  of a drawn one). An element that does not qualify is drawn again where
+  it is and where its pixels went: a picture or a gradient (a dithered
+  canvas stores them by their place), a stroke, a shape too large for a
+  mask or mostly off the panel, one that changed. A box with rounded
+  corners or a gradient or picture behind its content, a step of half a
+  pixel, a jump of most of the box, and on a sixteen-grey canvas any step
+  that is not four whole rows up or down (its dither is a 4x4 matrix by
+  the pixel's place) are drawn as before. `test_svg_frames.nim` "a list
+  that scrolls" checks every frame byte for byte against a whole render on
+  RGBX, dithered RGB565, 8-bit and four-bit grey. One thing is not asked,
+  as the damage repaint does not ask it: a shape's very first fill, before
+  its coverage is kept, can be a level off the kept blend in an edge
+  pixel, and a move carries that pixel along where the repaint leaves it.
 - **A box draws only what can touch it.** Each box is repainted alone, and
   pixie skips every element whose bounds miss it: a card's box costs that
   card's paths, not the other cards' flattening and strokes.
@@ -1307,6 +1333,14 @@ A box with `overflow-y-auto` (or `-scroll`, `overflow-x-auto`,
   keeps the box where it comes to rest (`lastingUiInput`). E-paper does not
   glide: nothing moves under the finger there, and a box going on by itself
   after the lift would be the only motion it ever showed.
+- **A step moves what the panel shows**: on an LCD each picture of a drag,
+  a glide or the wheel moves the pixels already in the box by the step and
+  draws only the strip that scrolled in ("Repainting what changed": "A box
+  that scrolled moves"). A box gets it when what is behind its content is
+  one flat color under square corners (`bg-zinc-900` on it or around it,
+  not `rounded-xl` on the box itself or a gradient behind it) and its rows
+  hold text, solid boxes and small shapes; a picture or a gradient in a row
+  is drawn again each step, the rest still moves.
 - **It needs a height**: a box that scrolls is as tall as its own classes
   or its container make it (`h-*`, `max-h-*`, `flex-1` in a column with a
   height), and lays its children out at their own heights however tall,
