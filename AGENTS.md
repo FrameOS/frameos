@@ -8,6 +8,31 @@
 - There are TWO control planes for frames: the self-hosted backend (`backend/` + `frontend/`) and FrameOS Cloud (`cloud/` + `cloud-frontend/`). **Any frame-facing feature or fix must land on both, or explicitly note why it's one-sided** — unless the task says otherwise. When you touch frame panels, frame APIs, device verbs, or provisioning/flashing, check the other control plane before calling the work done. Neither plane builds ESP32 firmware: both flash the signed generic release image, provision over the USB console, and offer the release OTA (`docs/todo.md`, `embedded/esp32/README.md`).
 - The frame workspace UI is SHARED code (`frontend/src`), wrapped for cloud by `cloud-frontend/`. A fix that "doesn't show on cloud" is usually NOT a fork — check the `workspaceSurfaces` gating (`frontend/src/scenes/workspace/`) and remember the cloud serves a PREBUILT bundle: auth-web's predev rebuilds it via turbo (`scripts/build-frames-app.mjs`), but a long-running `pnpm dev` session keeps serving the bundle from its start.
 
+## Where the runtime is going: `docs/greenfield.md`
+
+- The plan from today's runtime to the one we would build now. Decided
+  (owner, 2026-12-04): **C is the native language** the runtime moves to,
+  **gradually**: Nim stays for now and shrinks by replacement, never by a
+  line-by-line translation, and may stay where its checks are what keep code
+  safe (a reader of bytes the frame did not make). **Binary size is still the
+  first objective**: a step is judged by the ESP32 image first.
+- **The freeze** (step 0.2): nothing the end state removes gets a new user.
+  No new UI in Nim (a built-in scene's UI is JSX); no new JSON text across
+  the C↔Nim boundary or into a new native (read the JS object or pass
+  values); no new copy of a rule in a second language (a corpus pins an
+  existing copy, it does not license a new one); no new per-key settings
+  code; no new helper copied between samples. A new native subsystem
+  without untrusted input is written in C and called through the boundary
+  that exists.
+- **A scene is an app** (`docs/scene-apps.md`, step 1): a scene that is one
+  app is written `"app": "<key>"`, no nodes; its render runs no program
+  (`scene_compiler.singleApp`, `interpreter.runSceneApp`), and an app field
+  nobody sets or wires is the scene's field of that name. A reader of a
+  scene's nodes goes through `sceneNodes` / `scene_nodes` / the SPA's
+  `sceneApp.ts`, never `scene.nodes`; a new node kind is a cost the
+  decision of step 1.7 (the graph's runtime off the device, measured at
+  159 KB) has to carry.
+
 ## The iOS app: `docs/ios-app.md`
 
 - `ios/` is a native SwiftUI client of BOTH planes (`FrameOSKit`: the
