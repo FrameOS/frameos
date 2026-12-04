@@ -23,6 +23,7 @@ import {
 import { isBrokenLayout, sceneLayoutProblemText } from "../../../../../../frontend/src/utils/sceneLayoutRule";
 import { sceneIconProblem } from "../../../../../../frontend/src/utils/sceneIcon";
 import { sceneCategoryTitles } from "../../../../../../frontend/src/utils/sceneCategory";
+import { sceneEdges, sceneNodes } from "../../../../../../frontend/src/utils/sceneApp";
 
 export type LintLevel = "error" | "warning";
 
@@ -588,8 +589,9 @@ export function lintScene(
     issues.push({ level, message, scene: sceneLabel, ...(node ? { node } : {}) });
   };
 
-  const nodes = Array.isArray(scene.nodes) ? scene.nodes.map(obj).filter(Boolean) as JsonObject[] : [];
-  const edges = Array.isArray(scene.edges) ? scene.edges.map(obj).filter(Boolean) as JsonObject[] : [];
+  // A scene that is one app is linted as the graph it stands for (docs/scene-apps.md).
+  const nodes = sceneNodes(scene).map(obj).filter(Boolean) as JsonObject[];
+  const edges = sceneEdges(scene).map(obj).filter(Boolean) as JsonObject[];
   const sceneApps = obj(scene.apps);
   const settings = obj(scene.settings) ?? {};
 

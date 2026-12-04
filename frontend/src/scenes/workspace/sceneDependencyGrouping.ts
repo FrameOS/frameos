@@ -1,6 +1,7 @@
 import type { FrameScene, SceneNodeData, FrameId } from '../../types'
 import { sortScenesAlphabetically } from '../../utils/sortScenes'
 import { sceneChildExpansionKey } from './expansionKeys'
+import { sceneNodes } from '../../utils/sceneApp'
 
 export { sortScenesAlphabetically } from '../../utils/sortScenes'
 
@@ -21,7 +22,7 @@ export interface SceneDependencyGraph {
 function sceneChildIds(scene: FrameScene, sceneById: Map<string, FrameScene>): string[] {
   const childIds = new Set<string>()
 
-  for (const node of scene.nodes ?? []) {
+  for (const node of sceneNodes(scene)) {
     if (node.type !== 'scene') {
       continue
     }

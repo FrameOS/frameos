@@ -3,6 +3,7 @@ import { hasNimOnlyAppSource, isJavaScriptCatalogApp, sceneAppToAppConfig } from
 import { isCloudMode } from './cloudMode'
 import { isEsp32Frame } from '../scenes/workspace/workspaceSurfaces'
 import { sceneNeeds } from './sceneNeeds'
+import { sceneNodes } from './sceneApp'
 
 export interface CompatibilityResult {
   supported: boolean
@@ -192,7 +193,7 @@ export function templateCompatibilityForFrame(
   }
 
   for (const scene of scenes) {
-    for (const node of scene.nodes ?? []) {
+    for (const node of sceneNodes(scene)) {
       if (node.type === 'source') {
         return unsupported(
           `"${scene.name || 'Untitled scene'}" uses a source node, which nothing runs since FrameOS 2026.12.0.`

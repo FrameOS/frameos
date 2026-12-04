@@ -1,6 +1,7 @@
 import { AppConfig, AppNodeData, DispatchNodeData, EventNodeData, FrameScene, SceneNodeData } from '../types'
 import { v4 as uuidv4 } from 'uuid'
 import { frameEventsForScene } from './frameEvents'
+import { sceneAppKey } from './sceneApp'
 
 /** Duplicate scenes, giving each a new unique ID */
 export function duplicateScenes(newScenes: FrameScene[]): FrameScene[] {
@@ -24,13 +25,17 @@ export function duplicateScenes(newScenes: FrameScene[]): FrameScene[] {
  * code node with the original while both were open.
  */
 export function remapNodeIds(scene: FrameScene): FrameScene {
+  if (sceneAppKey(scene)) {
+    // One app (docs/scene-apps.md): no nodes of its own to give ids.
+    return { ...scene }
+  }
   const nodeIds = new Map<string, string>()
-  const nodes = scene.nodes.map((node) => {
+  const nodes = (scene.nodes ?? []).map((node) => {
     const id = uuidv4()
     nodeIds.set(node.id, id)
     return { ...node, id }
   })
-  const edges = scene.edges.map((edge) => ({
+  const edges = (scene.edges ?? []).map((edge) => ({
     ...edge,
     id: uuidv4(),
     source: nodeIds.get(edge.source) ?? edge.source,
@@ -46,7 +51,7 @@ export function remapSceneIds(newScenes: FrameScene[], getNewSceneId: (id: strin
     const frameScene: FrameScene = {
       ...scene,
       id,
-      nodes: scene.nodes.map((node) => {
+      nodes: scene.nodes?.map((node) => {
         if (node.type === 'code' || node.type === 'state' || node.type === 'app') {
           return node
         } else if (node.type === 'dispatch' || node.type === 'event') {
@@ -115,7 +120,7 @@ export function remapSceneIds(newScenes: FrameScene[], getNewSceneId: (id: strin
           return node
         }
       }),
-      edges: scene.edges.map((edge) => ({ ...edge })),
+      edges: scene.edges?.map((edge) => ({ ...edge })),
       fields: scene.fields?.map((field) => {
         if (field.type === 'scene') {
           return { ...field, value: field.value ? getNewSceneId(field.value) : field.value }

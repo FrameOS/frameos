@@ -106,6 +106,7 @@ import { normalizeCustomEvent } from '../../utils/frameEvents'
 import { normalizeFieldOptions } from '../../utils/selectOptions'
 import { assetsPathError } from '../../utils/assetsPath'
 import { frameFormSceneErrors } from './frameFormSceneErrors'
+import { collapseSceneApp, expandSceneApp, sceneNodes } from '../../utils/sceneApp'
 import { savedScenesWithPushed } from '../../utils/scenePush'
 import {
   cloneSplitScreenSceneLayout,
@@ -1648,7 +1649,7 @@ function getScenesWithoutParents(scenes: FrameScene[]): FrameScene[] {
 
   const linkedSceneIds = new Set<string>()
   for (const scene of scenes) {
-    for (const node of scene.nodes) {
+    for (const node of sceneNodes(scene)) {
       if (node.type === 'scene') {
         const linkedSceneId = (node.data as SceneNodeData)?.keyword
         if (linkedSceneId) {
@@ -1793,7 +1794,8 @@ function normalizeFrameForSubmit(frame: Partial<FrameType>): Partial<FrameType> 
   const normalizedFrame = {
     ...frame,
     timezone_updater: compactTimezoneUpdaterForSubmit(frame.timezone_updater),
-    scenes: frame.scenes?.map((scene) => sanitizeScene(scene, frame)),
+    // A graph of one app drawn whole is saved as that app (docs/scene-apps.md).
+    scenes: frame.scenes?.map((scene) => collapseSceneApp(sanitizeScene(scene, frame))),
   }
   for (const key of NUMERIC_FRAME_KEYS) {
     if (key in normalizedFrame && normalizedFrame[key] !== undefined) {
@@ -2210,7 +2212,10 @@ function trimFieldName<T extends { name?: string }>(field: T): T {
 /** The Cmd+S window listener of each mounted frameLogic, by logic path — see afterMount. */
 const saveKeydownHandlers = new Map<string, (event: KeyboardEvent) => void>()
 
-export function sanitizeScene(scene: Partial<FrameScene>, _frame: Partial<FrameType>): FrameScene {
+export function sanitizeScene(original: Partial<FrameScene>, _frame: Partial<FrameType>): FrameScene {
+  // A scene that is one app (docs/scene-apps.md) is edited as the graph it
+  // stands for; a save writes it as one app again (normalizeFrameForSubmit).
+  const scene = expandSceneApp(original)
   // AI-generated scenes used to carry the user's prompt here. It was never
   // needed to run the scene and could hold more than the user meant to share
   // in an exported scenes.json, so it is dropped on load and gone on save.

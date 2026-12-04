@@ -1,5 +1,6 @@
 import type { FrameScene } from '../types'
 import { diffHunks, diffLines, splitLines, type DiffHunk } from './lineDiff'
+import { sceneNodes } from './sceneApp'
 
 // What a scene update changes, as files (the deploy drawer's "Scene updates"):
 // a scene's code is not diffed as JSON. Each app's sources, each inline app's
@@ -68,7 +69,7 @@ export function sceneCodeFiles(scene: FrameScene, folder = ''): SceneCodeFile[] 
         : app,
     ])
   )
-  const nodes = (scene.nodes ?? []).map((node) => {
+  const nodes = sceneNodes(scene).map((node) => {
     const data = (node.data ?? {}) as Record<string, unknown>
     let next: Record<string, unknown> | null = null
     if (node.type === 'app' && data.sources && typeof data.sources === 'object') {

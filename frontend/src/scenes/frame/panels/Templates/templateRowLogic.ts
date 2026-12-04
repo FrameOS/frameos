@@ -8,6 +8,7 @@ import type { FrameType } from '../../../../types'
 import type { StateField } from '../../../../types'
 import { sceneStateFields } from '../../../../utils/refreshInterval'
 import { sceneCarriesNim } from '../../../../utils/sceneApps'
+import { sceneNodes } from '../../../../utils/sceneApp'
 
 export interface TemplateRowLogicProps {
   frameId?: FrameId
@@ -131,7 +132,7 @@ export const templateRowLogic = kea<templateRowLogicType>([
         }
         const parentCounts = new Map<string, number>()
         for (const scene of scenes) {
-          for (const node of scene.nodes) {
+          for (const node of sceneNodes(scene)) {
             if (node.type !== 'scene') {
               continue
             }

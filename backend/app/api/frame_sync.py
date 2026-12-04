@@ -70,6 +70,7 @@ from app.utils.retired_apps import frame_runtime_version, retire_apps_in_scenes,
 from app.utils.scene_execution import retire_compiled_scenes
 from app.utils.timezone import frame_timezone, stored_timezone
 from app.utils.versions import current_frameos_version, version_tuple
+from app.utils.scene_app import scene_edges, scene_nodes
 
 FrameFetch = Callable[..., Awaitable[tuple[int, bytes, dict[str, Any]]]]
 
@@ -541,8 +542,8 @@ def _scene_title(scene: Any) -> str:
 def _scene_summary(scene: Any) -> str:
     if not isinstance(scene, dict):
         return _sync_summary(scene)
-    nodes = scene.get("nodes")
-    edges = scene.get("edges")
+    nodes = scene_nodes(scene)
+    edges = scene_edges(scene)
     node_count = len(nodes) if isinstance(nodes, list) else 0
     edge_count = len(edges) if isinstance(edges, list) else 0
     return f"{_scene_title(scene)} ({node_count} nodes, {edge_count} edges)"
@@ -567,10 +568,10 @@ def _scene_node_compare_value(node: Any) -> dict[str, Any]:
 
 
 def _scene_nodes_by_id(scene: Any) -> dict[str, Any]:
-    if not isinstance(scene, dict) or not isinstance(scene.get("nodes"), list):
+    if not isinstance(scene, dict):
         return {}
     nodes: dict[str, Any] = {}
-    for index, node in enumerate(scene["nodes"]):
+    for index, node in enumerate(scene_nodes(scene)):
         if isinstance(node, dict):
             nodes[str(node.get("id") or f"index:{index}")] = node
     return nodes
@@ -624,11 +625,11 @@ def _scene_clean_node_detail_path(path: str, label: str) -> str:
 
 
 def _scene_edges_by_key(scene: Any) -> dict[str, Any]:
-    if not isinstance(scene, dict) or not isinstance(scene.get("edges"), list):
+    if not isinstance(scene, dict):
         return {}
     return {
         _scene_edge_key(edge, index): edge
-        for index, edge in enumerate(scene["edges"])
+        for index, edge in enumerate(scene_edges(scene))
     }
 
 
