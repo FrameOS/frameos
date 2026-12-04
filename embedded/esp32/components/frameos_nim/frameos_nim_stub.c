@@ -7,7 +7,9 @@
 
 #include "esp_crt_bundle.h"
 #include "esp_http_client.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 
 /* A thin client's one log line to its backend: the bootup event, which tells
@@ -223,10 +225,27 @@ bool frameos_nim_send_event_wait(uint32_t origin, const char *event, const char 
     if (busy) *busy = false;
     return false;
 }
+static bool s_stub_done_sent = false;
+static int64_t s_stub_last_metrics_us = -900000000LL;
 void frameos_nim_log_hook(const char *msg)
 {
-    if (!msg || !s_stub_send_logs || s_stub_bootup_sent) return;
-    if (strstr(msg, "\"event\":\"bootup\"") == NULL || strlen(msg) >= STUB_BOOTUP_MAX) return;
+    if (!msg || !s_stub_send_logs || strlen(msg) >= STUB_BOOTUP_MAX) return;
+    bool is_bootup = !s_stub_bootup_sent && strstr(msg, "\"event\":\"bootup\"") != NULL;
+    bool is_done = !s_stub_done_sent && strstr(msg, "\"stage\":\"complete\"") != NULL &&
+                   strstr(msg, "\"status\":\"error\"") == NULL;
+    bool is_metrics = strstr(msg, "\"event\":\"metrics\"") != NULL;
+    if (!is_bootup) {
+        if (!is_done && !is_metrics) return;
+        if (heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) < 28672) return;
+        if (is_done) {
+            s_stub_done_sent = true;
+        } else {
+            int64_t now = esp_timer_get_time();
+            if (now - s_stub_last_metrics_us < 900000000LL) return;
+            s_stub_last_metrics_us = now;
+        }
+    } else {
+        }
     taskENTER_CRITICAL(&s_stub_log_lock);
     strlcpy(s_stub_bootup, msg, sizeof(s_stub_bootup));
     taskEXIT_CRITICAL(&s_stub_log_lock);
@@ -240,11 +259,12 @@ void frameos_nim_set_log_tap(void (*tap)(const char *line, uint32_t seq)) { (voi
 void frameos_nim_set_log_upload_enabled(bool enabled) { s_stub_upload_enabled = enabled; }
 bool frameos_nim_flush_log_batch(void)
 {
-    if (!s_stub_send_logs || !s_stub_upload_enabled || s_stub_bootup_sent) return false;
+    if (!s_stub_send_logs || !s_stub_upload_enabled) return false;
     if (!s_stub_backend_url[0] || !s_stub_backend_auth[0]) return false;
     char body[STUB_BOOTUP_MAX + 16];
     taskENTER_CRITICAL(&s_stub_log_lock);
     int len = s_stub_bootup[0] ? snprintf(body, sizeof(body), "{\"logs\":[%s]}", s_stub_bootup) : 0;
+    s_stub_bootup[0] = 0;
     taskEXIT_CRITICAL(&s_stub_log_lock);
     if (len <= 0 || (size_t)len >= sizeof(body)) return false;
 
