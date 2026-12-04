@@ -1,7 +1,8 @@
 // A scene that is one app (docs/scene-apps.md): the SPA's and the cloud's
 // frontend/src/utils/sceneApp.ts, and what the cloud sends a frame
 // (scenesForRuntime), replaying docs/scene-app-fixtures.json, which the
-// runtime (test_scene_app.nim) and the backend (test_scene_app.py) replay too.
+// runtime (test_scene_app.nim) and the backend (test_scene_app.py) replay too;
+// `fields` is the scene-field lowering an older runtime gets (lib/scene-fields.ts).
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
@@ -15,6 +16,7 @@ import {
   sceneNodes,
 } from "../../../../../../frontend/src/utils/sceneApp";
 import { scenesForRuntime } from "../../lib/retired-apps";
+import { lowerSceneFields } from "../../lib/scene-fields";
 
 const fixtures = JSON.parse(
   readFileSync(new URL("../../../../../../docs/scene-app-fixtures.json", import.meta.url), "utf8"),
@@ -59,6 +61,21 @@ describe("docs/scene-app-fixtures.json", () => {
       const scenes = [structuredClone(testCase.scene)];
       expect(scenesForRuntime(scenes, testCase.runtimeVersion)).toEqual([testCase.result]);
       expect(scenes).toEqual([testCase.scene]);
+    });
+  }
+
+  for (const testCase of fixtures.fields) {
+    it(`fields: ${testCase.name}`, () => {
+      const scenes = [structuredClone(testCase.scene)];
+      expect(scenesForRuntime(scenes, testCase.runtimeVersion)).toEqual([testCase.result]);
+      expect(scenes).toEqual([testCase.scene]);
+      if (!testCase.scene.app) {
+        // The lowering alone, on a graph, for every runtime it applies to.
+        const lowered = lowerSceneFields(structuredClone(testCase.scene));
+        if (testCase.runtimeVersion === "2026.12.0") {
+          expect(lowered).toEqual(testCase.result);
+        }
+      }
     });
   }
 });

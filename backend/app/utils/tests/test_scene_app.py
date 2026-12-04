@@ -10,6 +10,7 @@ from app.utils.scene_app import (
     FIRST_RUNTIME,
     collapse,
     expand,
+    lower_scene_fields,
     scene_app_edges,
     scene_app_key,
     scene_app_nodes,
@@ -59,3 +60,13 @@ def test_runtime(case):
     # The one path to a device does the same, and leaves what is stored alone.
     assert scenes_for_runtime(scenes, case["runtimeVersion"]) == [case["result"]]
     assert scenes == [case["scene"]]
+
+
+@pytest.mark.parametrize("case", FIXTURES["fields"], ids=lambda case: case["name"])
+def test_fields(case):
+    stored = copy.deepcopy(case["scene"])
+    assert scenes_for_scene_app_runtime([stored], case["runtimeVersion"]) == [case["result"]]
+    assert scenes_for_runtime([stored], case["runtimeVersion"]) == [case["result"]]
+    assert stored == case["scene"]
+    if "app" not in case["scene"] and case["runtimeVersion"] == "2026.12.0":
+        assert lower_scene_fields(copy.deepcopy(case["scene"])) == case["result"]
