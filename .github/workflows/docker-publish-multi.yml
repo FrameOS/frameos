@@ -1363,10 +1363,19 @@ jobs:
           [ "$status" -eq 0 ] || exit "$status"
           rm -f release-assets/*.apk.idsig
           pinned=android-frame/release-cert.sha256
+          # The digest line names its signer as the build-tools please:
+          # "Signer #1 certificate SHA-256 digest: …" up to 36, "V3.0 Signer:
+          # certificate SHA-256 digest: …" in 37 (which failed 2026.12.0's
+          # release). Read the digest whatever comes before it, and refuse an
+          # APK with more than one: ours is signed by one key.
           for apk in "${apks[@]}"; do
             cert=$("$bt/apksigner" verify --print-certs "$apk" \
-              | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+              | sed -n 's/^.*certificate SHA-256 digest: //p' | sort -u)
             [ -n "$cert" ] || { echo "::error::$apk does not verify"; exit 1; }
+            if [ "$(printf '%s\n' "$cert" | wc -l)" -ne 1 ]; then
+              echo "::error::$apk has more than one signing certificate: $(echo $cert)"
+              exit 1
+            fi
             if [ -f "$pinned" ] && [ "$cert" != "$(tr -d '[:space:]' < "$pinned")" ]; then
               echo "::error::$apk is signed by $cert, not the certificate in $pinned"
               exit 1
