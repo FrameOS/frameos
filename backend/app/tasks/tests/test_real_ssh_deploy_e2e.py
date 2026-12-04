@@ -495,7 +495,20 @@ async def test_real_ssh_release_deploy_and_fast_deploy(
     with _phase(f"build the {slug} release"):
         cross = load_cross_module()
         frameos_root = Path(__file__).resolve().parents[4] / "frameos"
-        await cross.build_release_target(slug, frameos_root, tmp_path / "release-artifacts")
+        # Only what this frame installs: the runtime and its drivers' libraries
+        # (none for web_only), no FrameOS Remote. The whole release is ~14
+        # minutes of compile on the release runners; this is a few.
+        from app.codegen.release_drivers_nim import release_driver_specs
+        from app.drivers.devices import drivers_for_frame
+
+        release_drivers = release_driver_specs()
+        await cross.build_release_target(
+            slug,
+            frameos_root,
+            tmp_path / "release-artifacts",
+            drivers=[name for name in drivers_for_frame(frame) if name in release_drivers],
+            with_remote=False,
+        )
         _package_release(tmp_path / "release-artifacts" / slug, release_root, slug)
 
     with _phase("full deploy of the release"):

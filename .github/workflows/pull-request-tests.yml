@@ -973,9 +973,11 @@ jobs:
           mkdir -p ../frontend/dist/img
           mkdir -p ../frontend/dist/static
           # One test: a release built from this checkout (bin/cross's release
-          # build), signed and served locally, installed by a full deploy over
-          # SSH, then a fast deploy. A deploy compiles nothing since 2026.12.0.
-          # -rA prints its phase log.
+          # build, narrowed to the runtime and the frame's drivers: the whole
+          # release with FrameOS Remote was ~20 minutes here), signed and
+          # served locally, installed by a full deploy over SSH, then a fast
+          # deploy. A deploy compiles nothing since 2026.12.0. -rA prints its
+          # phase log.
           TEST=1 FRAMEOS_E2E_DEPLOY=1 pytest -rA app/tasks/tests/test_real_ssh_deploy_e2e.py -q
 
   runtime-e2e:

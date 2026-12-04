@@ -388,7 +388,17 @@ async def build_release_target(
     artifacts_dir: Path,
     *,
     rebuild: bool = False,
+    drivers: Iterable[str] | None = None,
+    with_remote: bool = True,
 ) -> Path:
+    """Build `slug`'s release: the runtime, every shared driver library and
+    FrameOS Remote, as the release workflow publishes it.
+
+    `drivers` (a subset of the release's driver names) and
+    `with_remote=False` narrow it to what one frame needs, for the SSH deploy
+    E2E: a full release is ~14 minutes of compile, the runtime alone a few. A
+    narrowed build is never read from or written to the release artifact
+    cache, which holds whole releases only."""
     if slug not in TARGET_MAP:
         raise SystemExit(f"Unknown target '{slug}'. Run --list-targets to see available options.")
 
@@ -426,6 +436,13 @@ async def build_release_target(
     nim_path = find_nim_v2()
     frame = load_frame_stub(frameos_root)
     release_drivers = release_driver_specs()
+    if drivers is not None:
+        wanted = set(drivers)
+        unknown = wanted - set(release_drivers)
+        if unknown:
+            raise RuntimeError(f"Not release drivers: {', '.join(sorted(unknown))}")
+        release_drivers = {name: driver for name, driver in release_drivers.items() if name in wanted}
+    narrowed = drivers is not None or not with_remote
     driver_library_names = FrameDeployer.driver_library_names(release_drivers)
     driver_names = [driver.name for driver in compiled_drivers(release_drivers)]
 
@@ -460,14 +477,14 @@ async def build_release_target(
         target_dir = artifacts_dir / slug
         destination = target_dir / "frameos"
         artifact_cache_dir = release_artifact_cache_dir(slug, input_hash)
-        if not rebuild and release_artifact_complete(
+        if not rebuild and not narrowed and release_artifact_complete(
             target_dir,
             input_hash=input_hash,
             driver_library_names=driver_library_names,
         ):
             print(f"Using local release {slug} → {destination}")
             return destination
-        if not rebuild and release_artifact_complete(
+        if not rebuild and not narrowed and release_artifact_complete(
             artifact_cache_dir,
             input_hash=input_hash,
             driver_library_names=driver_library_names,
@@ -541,67 +558,69 @@ async def build_release_target(
         if not binary_path:
             raise RuntimeError("Release cross compilation completed without producing a binary")
 
-        remote_source_dir = Path(source_dir) / "remote"
-        if not remote_source_dir.is_dir():
-            raise RuntimeError(f"FrameOS Remote source directory is missing: {remote_source_dir}")
-        remote_build_dir = release_remote_build_cache_dir(slug, input_hash)
-        if rebuild:
-            shutil.rmtree(remote_build_dir, ignore_errors=True)
-        if release_remote_generated_build_dir_complete(remote_build_dir, input_hash=input_hash):
-            await deployer.log("stdout", f"Using cached generated remote build directory: {remote_build_dir}")
-        else:
-            shutil.rmtree(remote_build_dir, ignore_errors=True)
-            await generate_remote_build_dir(
-                deployer=deployer,
-                remote_source_dir=remote_source_dir,
-                build_dir=remote_build_dir,
-                arch=target.arch,
-                nim_path=nim_path,
-                repo_root=repo_root,
-            )
-            write_release_remote_build_marker(
-                remote_build_dir,
-                slug=slug,
-                input_hash=input_hash,
-            )
+        remote_binary_path: str | None = None
+        if with_remote:
+            remote_source_dir = Path(source_dir) / "remote"
+            if not remote_source_dir.is_dir():
+                raise RuntimeError(f"FrameOS Remote source directory is missing: {remote_source_dir}")
+            remote_build_dir = release_remote_build_cache_dir(slug, input_hash)
+            if rebuild:
+                shutil.rmtree(remote_build_dir, ignore_errors=True)
+            if release_remote_generated_build_dir_complete(remote_build_dir, input_hash=input_hash):
+                await deployer.log("stdout", f"Using cached generated remote build directory: {remote_build_dir}")
+            else:
+                shutil.rmtree(remote_build_dir, ignore_errors=True)
+                await generate_remote_build_dir(
+                    deployer=deployer,
+                    remote_source_dir=remote_source_dir,
+                    build_dir=remote_build_dir,
+                    arch=target.arch,
+                    nim_path=nim_path,
+                    repo_root=repo_root,
+                )
+                write_release_remote_build_marker(
+                    remote_build_dir,
+                    slug=slug,
+                    input_hash=input_hash,
+                )
 
-        if not rebuild and release_remote_build_output_complete(remote_build_dir):
-            await deployer.log("stdout", f"Using cached compiled remote output: {remote_build_dir}")
-            remote_binary_path = str(remote_build_dir / REMOTE_BINARY)
-        else:
-            target_override = TargetMetadata(
-                arch=target.arch,
-                distro=target.distro,
-                version=target.version,
-                platform=target.platform,
-                image=target.image,
-            )
-            remote_compiler = CrossCompiler(
-                db=None,
-                redis=None,
-                frame=frame,
-                deployer=deployer,
-                target=target_override,
-                temp_dir=tmp,
-                build_dir=remote_build_dir,
-                logger=console_log,
-                output_name=REMOTE_BINARY,
-                compile_script_name="compile_frameos_remote.sh",
-                needs_quickjs=False,
-            )
-            remote_binary_path = await remote_compiler.build(str(remote_source_dir))
-        if not remote_binary_path:
-            raise RuntimeError("Release cross compilation completed without producing a remote binary")
-
+            if not rebuild and release_remote_build_output_complete(remote_build_dir):
+                await deployer.log("stdout", f"Using cached compiled remote output: {remote_build_dir}")
+                remote_binary_path = str(remote_build_dir / REMOTE_BINARY)
+            else:
+                target_override = TargetMetadata(
+                    arch=target.arch,
+                    distro=target.distro,
+                    version=target.version,
+                    platform=target.platform,
+                    image=target.image,
+                )
+                remote_compiler = CrossCompiler(
+                    db=None,
+                    redis=None,
+                    frame=frame,
+                    deployer=deployer,
+                    target=target_override,
+                    temp_dir=tmp,
+                    build_dir=remote_build_dir,
+                    logger=console_log,
+                    output_name=REMOTE_BINARY,
+                    compile_script_name="compile_frameos_remote.sh",
+                    needs_quickjs=False,
+                )
+                remote_binary_path = await remote_compiler.build(str(remote_source_dir))
+            if not remote_binary_path:
+                raise RuntimeError("Release cross compilation completed without producing a remote binary")
         target_tmp = artifacts_dir / f".{slug}.tmp-{os.getpid()}"
         shutil.rmtree(target_tmp, ignore_errors=True)
         target_tmp.mkdir(parents=True, exist_ok=True)
         tmp_destination = target_tmp / "frameos"
         shutil.copy2(binary_path, tmp_destination)
         os.chmod(tmp_destination, 0o755)
-        tmp_remote_destination = target_tmp / REMOTE_BINARY
-        shutil.copy2(remote_binary_path, tmp_remote_destination)
-        os.chmod(tmp_remote_destination, 0o755)
+        if remote_binary_path:
+            tmp_remote_destination = target_tmp / REMOTE_BINARY
+            shutil.copy2(remote_binary_path, tmp_remote_destination)
+            os.chmod(tmp_remote_destination, 0o755)
         shutil.copy2(versions_path, target_tmp / "versions.json")
 
         driver_dir = target_tmp / "drivers"
@@ -634,7 +653,7 @@ async def build_release_target(
             "driver_registry": "runtime-filtered",
             "driver_libraries": driver_library_names,
             "vendor_folders": vendor_folders,
-            "remote_binary": REMOTE_BINARY,
+            "remote_binary": REMOTE_BINARY if remote_binary_path else None,
             "release_cache_version": RELEASE_CACHE_VERSION,
             "input_hash": input_hash,
         }
@@ -642,7 +661,7 @@ async def build_release_target(
             json.dump(metadata, fh, indent=2)
         shutil.rmtree(target_dir, ignore_errors=True)
         target_tmp.rename(target_dir)
-        if not release_artifact_complete(
+        if not narrowed and not release_artifact_complete(
             artifact_cache_dir,
             input_hash=input_hash,
             driver_library_names=driver_library_names,

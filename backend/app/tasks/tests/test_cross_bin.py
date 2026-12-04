@@ -260,6 +260,30 @@ async def test_build_release_target_uses_runtime_filtered_driver_catalog(
     assert FakeFrameDeployer.archive_calls == 1
     assert FakeCrossCompiler.build_calls == 2
 
+    # Narrowed to one frame's needs (the SSH deploy E2E): no FrameOS Remote,
+    # and never the whole release from the artifact cache, nor into it.
+    narrow_dir = tmp_path / "narrow"
+    narrowed = await cross_module.build_release_target(
+        "debian-trixie-amd64",
+        frameos_root,
+        narrow_dir,
+        drivers=["httpUpload"],
+        with_remote=False,
+    )
+    assert narrowed.read_bytes() == b"release-frameos"
+    assert not (narrow_dir / "debian-trixie-amd64" / "frameos_remote").exists()
+    narrow_metadata = json.loads((narrow_dir / "debian-trixie-amd64" / "metadata.json").read_text(encoding="utf-8"))
+    assert narrow_metadata["remote_binary"] is None
+    assert FakeCrossCompiler.build_calls == 2  # the runtime's compiled outputs are reused
+    with pytest.raises(RuntimeError, match="Not release drivers: nope"):
+        await cross_module.build_release_target(
+            "debian-trixie-amd64", frameos_root, narrow_dir, drivers=["nope"], with_remote=False
+        )
+    # The whole release still comes back whole.
+    shutil.rmtree(artifacts_dir / "debian-trixie-amd64")
+    await cross_module.build_release_target("debian-trixie-amd64", frameos_root, artifacts_dir)
+    assert (artifacts_dir / "debian-trixie-amd64" / "frameos_remote").read_bytes() == b"release-remote"
+
 
 def test_compute_release_input_hash_tracks_source_and_target(tmp_path: Path):
     cross_module = load_cross_module()

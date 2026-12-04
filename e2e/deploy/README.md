@@ -32,7 +32,8 @@ sudo. The test deploys over real SSH/SCP and covers:
 - a fast deploy
 
 It builds a release from the local checkout with `backend/bin/cross`'s release
-build (Docker), packages and signs it as a local release archive, serves it
+build (Docker), narrowed to the runtime and the drivers its frame uses (no
+FrameOS Remote, which a deploy never installs), packages and signs it as a local release archive, serves it
 through the precompiled release code path, and deploys it over SSH. A deploy
 compiles nothing: per-frame source builds were removed in 2026.12.0.
 
