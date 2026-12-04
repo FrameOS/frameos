@@ -5,7 +5,7 @@ import ../scene_switcher_linux
 import ../scene_snapshot_writer
 import ../types
 import ../events_gen
-import system/sceneSwitcher/scene as sceneSwitcher
+import frameos/scene_listing
 
 # What the scene switcher shows on a Linux frame (docs/scene-switcher.md):
 # the scene list `setCurrentScene {direction}` walks, with names, and each

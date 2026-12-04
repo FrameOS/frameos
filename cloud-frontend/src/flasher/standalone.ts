@@ -21,7 +21,7 @@ export const CUSTOM_BOARD = 'custom'
 // firmware's event map (fos_board_keys_gen.h, generated with BOARD_KEYS in
 // frontend/src/generated/boardKeys.gen.ts), and these are the boards whose map
 // has more than button rules (the edge swipes): the frames that take taps
-// (`takesNoTaps` in system/sceneSwitcher/scene.nim says the rest take none).
+// (`takesNoTaps` in system/builtInUi.nim says the rest take none).
 // flasher-standalone.test.ts reads BOARD_KEYS for it.
 export const TOUCH_PRESETS = new Set([
   'seeed_reterminal_sticky',

@@ -242,7 +242,7 @@ libframeos_nim.a frameos/utils/image.nim
 libframeos_nim.a frameos/event_loop.nim
 libframeos_nim.a pixie/src/pixie/fileformats/bmp.nim
 libframeos_nim.a apps/render/gradient/app_loader.nim
-libframeos_nim.a system/sceneSwitcher/scene.nim
+libframeos_nim.a frameos/scene_listing.nim
 libframeos_nim.a frameos/utils/font.nim
 libframeos_nim.a frameos/ui/keyboard.nim
 libframeos_nim.a frameos/tones.nim

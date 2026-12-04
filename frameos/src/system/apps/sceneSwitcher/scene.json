@@ -1,0 +1,22 @@
+{
+  "id": "system/sceneSwitcher",
+  "name": "Scene switcher",
+  "settings": {"execution": "interpreted", "refreshInterval": 3600, "backgroundColor": "#09090b"},
+  "fields": [
+    {"name": "from", "type": "string", "access": "public", "value": ""},
+    {"name": "home", "type": "boolean", "access": "public", "value": false},
+    {"name": "layout", "type": "json", "access": "public"},
+    {"name": "fields", "type": "json", "access": "public"},
+    {"name": "values", "type": "json", "access": "public"}
+  ],
+  "nodes": [
+    {"id": "render", "type": "event", "data": {"keyword": "render"}},
+    {"id": "switcher", "type": "app", "data": {"keyword": "sceneSwitcher", "config": {}}},
+    {"id": "draw", "type": "app", "data": {"keyword": "render/image", "config": {"placement": "stretch"}}}
+  ],
+  "edges": [
+    {"id": "e1", "type": "appNodeEdge", "source": "render", "target": "draw", "sourceHandle": "next", "targetHandle": "prev"},
+    {"id": "e2", "type": "codeNodeEdge", "source": "switcher", "target": "draw", "sourceHandle": "fieldOutput", "targetHandle": "fieldInput/image"}
+  ],
+  "apps": {"sceneSwitcher": {}}
+}

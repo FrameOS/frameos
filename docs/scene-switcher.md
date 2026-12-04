@@ -11,7 +11,7 @@ one. A gear in its header opens the frame's own settings page.
 | Piece | Where |
 |---|---|
 | The event that opens it, `sceneSwitcher` | `docs/events-contract.json` (a `scene-command`), resolved by `frameos/src/frameos/event_loop.nim` |
-| The scene, `system/sceneSwitcher` (the contract's `scenes.switcher`) | `frameos/src/system/sceneSwitcher/scene.nim`, one module for every host |
+| The scene, `system/sceneSwitcher` (the contract's `scenes.switcher`) | a system app ([system-apps.md](system-apps.md)): `frameos/src/system/apps/sceneSwitcher/` (its scene.json, config.json and `app.tsx`), one app for every host |
 | What it lists, and the pictures | the host's: `frameos/scene_switcher_linux.nim`, `embedded/embedded_runtime.nim`, `wasm/wasm_main.nim` |
 | The default bindings | `frameos/device_event_map.nim` (every HyperPixel), the SenseCAP Indicator's, the Sunton S070's and the reTerminal E1003's presets (`fos_board.c` `TOUCH_EDGE_SWIPES` and `INDICATOR_EVENT_MAP`/`ONE_BUTTON_TOGGLE`, `EMBEDDED_HARDWARE_PRESETS`, the SPA's `NewFrame.tsx`) |
 | "Button actions" | `frontend/src/utils/frameEventMap.ts` (the action "Scene switcher", and the edges of a touch screen as rows) |
@@ -128,11 +128,18 @@ writes neither `last_scene` nor `pending_scene` for it). Its state (`from`,
 scrolled, which is kept with its UI's input like any scrolling box's
 (docs/jsx-ui.md "Scrolling and clipping").
 
-It is an `ExportedInterpretedScene` with no nodes, whose `init`, `runEvent`
-and `render` are its own: the Linux runner finds it with the system scenes
-(`system/scenes.nim`), and `single_scene_host.nim` builds it when the
-current scene is `system/sceneSwitcher` (`isBuiltInScene`), running every
-scene through its export so the switcher needs nothing else from the host.
+It is a system app (2026-12-04, [system-apps.md](system-apps.md)): a scene of
+three nodes (the render event, the app, `render/image`) whose one app is a
+JSX app, `app.tsx`, run in the system runtime, whose heap no scene can take.
+Its state is the scene's state, and what it remembers between renders goes
+there too, because an interpreter may be let go between renders. The Linux
+runner finds it with the system scenes (`system/scenes.nim`,
+`systemSceneExport`), and `single_scene_host.nim` builds it when the current
+scene is `system/sceneSwitcher` (`isBuiltInScene`, now in
+`frameos/scene_listing.nim`), so the switcher needs nothing else from the
+host. Until then it was a Nim module (`system/sceneSwitcher/scene.nim`) that
+built the same UI tree by hand; the app draws the same pixels (its tests
+compared the two picture for picture).
 
 ### What it lists
 
@@ -157,19 +164,18 @@ without one, or in a category named "Other" in any case, last under "Other".
 Within a group the scenes keep the list's order (the flash.frameos.net
 flasher puts the store first). Where no scene has a category there are no
 headings, and the list is as the host gave it. The keys walk the
-tiles in the order shown. JavaScript lowers every letter
-for the comparison and the Nim lowers A to Z and the Latin-1 capitals
-(`folded`): two categories that differ only in another script's capitals can
-sort the other way round.
+tiles in the order shown. Since it is a JSX app its `grouped` is the
+desktops' function word for word (`test_windowed_desktops.nim` checks the
+copies, the switcher's included).
 
 ### How it is drawn
 
-It builds a UI tree in Nim (`SvgNode`s with Tailwind classes) and lays it out
-with the JSX layer (`ui/layout.nim`), so it needs no QuickJS and draws
-through the one rasterizer (`utils/svg_frames.nim`): on an LCD only the
+Its `get()` returns JSX, laid out by the JSX layer (`ui/layout.nim`) and
+drawn through the one rasterizer (`utils/svg_frames.nim`): on an LCD only the
 tile that changed is repainted. Its tiles are regions for `ui/events.nim`,
-which hit-tests the taps and scrolls the list under a finger as it does a JS
-app's UI. It is laid out at the
+which hit-tests the taps and scrolls the list under a finger as for any JS
+app's UI; the keys are its own (`onEvent`: its highlight is its focus, and
+the interpreter leaves it out of the scene's key ring). It is laid out at the
 frame's render scale, sized for a 480 px panel, within the bounds the settings
 panel keeps (docs/scene-settings.md, "At the frame's scale").
 
@@ -184,11 +190,11 @@ desktop's theme. It was cards of a number and a name (until 2026-11-21), and
 for a day the Scene store's tiles, which the owner found a bunch of square
 buttons with unlimited whitespace.
 
-`switcherGrid` lays the cells out from the room it has, from the left, as many
+`grid` lays the cells out from the room it has, from the left, as many
 across as fit, close together, and the rows that do not fit scroll (`rows` is
 how many show: a screenful for the keys). The cells are a share of a unit
-that is the panel's shorter side, 400 px at most (`CellUnitMax`; the header
-keeps its 480, `GridUnitMax`): in a desktop's window, on a 480 px square and
+that is the panel's shorter side, 400 px at most (the header
+keeps its 480): in a desktop's window, on a 480 px square and
 on a 10" panel alike a cell is 84 px wide (Explorer's is about 75 to 90 at
 100%, Finder's 80 to 100), 4 px apart, with a 40 px icon and 12 px letters,
 90 px tall with room under the names. A bigger panel or window shows more of them, never larger ones
@@ -234,8 +240,8 @@ the header to the bottom edge, the whole width (ui/layout.nim; docs/jsx-ui.md
 "Scrolling and clipping"), each placed by `spots`. A list longer than the
 screen scrolls, with the layer's thin bar at its right edge; the rows cut by
 the bottom edge say there is more. Its scroll is the layer's, kept by the
-list's place in the tree (the root's first child, `ListKey`), which is how
-the keys move it too. Opened, the list starts at its top and, at its first
+list's place in the tree (the root's first child), which is how the keys
+move it too (`scrollTop`, `scrollList`). Opened, the list starts at its top and, at its first
 render, brings the scene it was opened from to its middle when it is further
 down: measured in the room that render has (a layout's hole, a window), never
 the panel's, which is all the open knows (`revealing`; the reTerminal
@@ -245,7 +251,7 @@ names whose icons are above the edge), short of the list's end.
 
 **Only what is near the screen is built** (2026-11-30, for the 256 scenes
 an ESP32 holds from 2026.11.17). The list is made of pieces of eight tiles
-(`PieceTiles`), each a box at the place its rows have in the list and at its
+(`PIECE`), each a box at the place its rows have in the list and at its
 own place among the list's children: the pieces whose rows are in sight, or
 a row away from it, get their tiles and headings, and every other piece is
 an empty box as tall as its rows. So the list scrolls exactly as far as
@@ -258,8 +264,8 @@ screenful, the round panel's lens); the place is the one the layout will
 keep, so a scroll asked past the end builds the end. The Code editor's
 file view and the Browser sample draw only what shows the same way. With
 256 scenes in eight categories a 480x480 LCD builds 48 tiles and 349 nodes,
-where every tile was 1,687 (`test_scene.nim`
-`hundreds_of_scenes_build_only_what_shows`). In the UX bench's model of each
+where every tile was 1,687 (`system/apps/tests/test_scene_switcher.nim`
+`hundreds_of_scenes_build_only_what_shows`; the app builds 25 tiles there). In the UX bench's model of each
 board's memory (`tools/ux-bench`, `--builtins 1 --sceneCount 256`), opening
 the list with 256 scenes peaked at 1.3 MB on the reTerminal Sticky, 2.1 MB on
 the E1003 and 0.9 MB on the SenseCAP Indicator, where it was 5.3, 5.3 and 4.4
@@ -294,7 +300,7 @@ the control plane") brings it back with the page.
   then).
 - **A round panel** (`frameos/panel_shape.nim` `panelIsRound`: the HyperPixel
   2.1" Round, whose 480x480 shows and takes touches only inside its circle)
-  keeps everything `RoundInset` (12 px) in from the rim, where the bezel
+  keeps everything `ROUND_INSET` (12 px, panel_shape's `RoundInset`) in from the rim, where the bezel
   covers the glass: the list is the square inscribed in that circle and
   scrolls inside it, the arc above holds the title (12 o'clock) and the one
   below Close and the gear (6), each box cut to the chord it sits on. The
@@ -305,7 +311,7 @@ the control plane") brings it back with the page.
   Its scroll bar is an arc along the rim (docs/jsx-ui.md "Scrolling and
   clipping"). The bottom swipe opens it from the rim there (`input_state.nim`
   `edgeAt`).
-  `test_scene.nim` checks every hit region where it shows and every pixel
+  `test_scene_switcher.nim` checks every hit region where it shows and every pixel
   drawn for 1, 5, 9 and 20 scenes, with categories and without, at the top
   of the list and scrolled to its end, pressed and highlighted.
 
@@ -414,6 +420,12 @@ the switcher, press NEXT n times, press OK: the scene n after the one
 showing.
 
 ## Flash
+
+Since 2026-12-04 it is a system app: the image holds its `app.tsx` as
+QuickJS bytecode, deflated (`tools/prelude_bytecode.nim`), in place of the
+Nim module, and the JSX layer, the runtime and the system runtime's arena
+are what it runs on. The numbers are in [system-apps.md](system-apps.md)
+"What it costs". The history of the Nim module follows.
 
 The generic ESP32-S3 image (`embedded/esp32/ci_build_image.sh`) is 13.6 KB
 bigger with it than without: the module's code 8.6 KB and its strings

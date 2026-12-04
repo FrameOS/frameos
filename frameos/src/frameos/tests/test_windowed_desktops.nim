@@ -3570,7 +3570,12 @@ suite "the desktop's icons, picked with a rectangle and dragged (each desktop wi
 
 suite "a long list of scenes, by category (each desktop's grouped)":
   test "is the same function, word for word, in every desktop with a list of scenes":
-    let copies = copiesOf(GroupedStart, [layout, macos, beos, classicMac, nextstep, os2, omarchy, tiling])
+    var copies = copiesOf(GroupedStart, [layout, macos, beos, classicMac, nextstep, os2, omarchy, tiling])
+    # And the scene switcher's, a system app (docs/system-apps.md).
+    const switcher = staticRead("../../system/apps/sceneSwitcher/app.tsx")
+    let at = switcher.find(GroupedStart)
+    check at >= 0
+    copies.add switcher[at ..< switcher.find("\n}\n", at)]
     check copies[0].len > 0
     for text in copies: check text == copies[0]
 

@@ -1,0 +1,23 @@
+{
+  "name": "Scene switcher",
+  "category": "data",
+  "description": "Every scene on the frame as an icon, to tap or to walk with the keys (docs/scene-switcher.md).",
+  "version": "1.0.0",
+  "events": [
+    "open",
+    "close",
+    "setCurrentScene",
+    "button",
+    "keyDown",
+    "back",
+    "forward",
+    "pointerDown"
+  ],
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ]
+}

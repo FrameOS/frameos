@@ -502,6 +502,7 @@ type
     maxStackSizeBytes*: int  ## JS stack ceiling; 0 keeps QuickJS's default
     executionTimeoutMs*: int ## Interpreter-time ceiling per entry; 0 disables
     heapBudget*: ptr JsHeapBudget ## Shared per-scene heap ceiling (nil: only the per-runtime limit)
+    systemHeap*: bool ## the system runtime's (runtime.nim `systemJs`): on an ESP32 its heap is the arena reserved at boot
 
   QuickJS* = object
     ## QuickJS wrapper object containing runtime and context
@@ -1510,9 +1511,13 @@ proc newQuickJS*(config: QuickJSConfig = defaultConfig()): QuickJS =
     # the scene's shared heap budget when the caller has one.
     proc fos_js_new_runtime_accounted(account: pointer): ptr JSRuntime {.importc: "fos_js_new_runtime_accounted",
         header: "fos_qjs_glue.h".}
+    proc fos_js_new_runtime_system(account: pointer): ptr JSRuntime {.importc: "fos_js_new_runtime_system",
+        header: "fos_qjs_glue.h".}
     let account = cast[ptr JsRuntimeAccount](alloc0(sizeof(JsRuntimeAccount)))
     account.budget = config.heapBudget
-    let rt = fos_js_new_runtime_accounted(account)
+    let rt =
+      if config.systemHeap: fos_js_new_runtime_system(account)
+      else: fos_js_new_runtime_accounted(account)
   else:
     let account: ptr JsRuntimeAccount = nil
     let rt =
@@ -1829,6 +1834,8 @@ proc setModuleLoader*(js: QuickJS,
   ## js_strdup'd string; QuickJS frees it.
   JS_SetModuleLoaderFunc(js.runtime, cast[pointer](normalize), cast[pointer](loader), opaque)
 
+proc namespaceOfModule(js: QuickJS, compiled: JSValue, filename: string): JSValue
+
 proc evalModuleNamespace*(js: QuickJS, code: string, filename: string = "<module>", flags: cint = 0): JSValue =
   ## Evaluate `code` as a real ES module and return its namespace object —
   ## the thing that carries its `export`s.
@@ -1849,6 +1856,13 @@ proc evalModuleNamespace*(js: QuickJS, code: string, filename: string = "<module
     JS_FreeValue(ctx, compiled)
     raise newException(JSException, describeJsError(errorMsg))
 
+  result = js.namespaceOfModule(compiled, filename)
+
+proc namespaceOfModule(js: QuickJS, compiled: JSValue, filename: string): JSValue =
+  ## A module compiled or read from bytecode, run, and its namespace: what
+  ## `evalModuleNamespace` and `evalModuleNamespaceBytecode` share. Takes
+  ## `compiled`.
+  let ctx = js.context
   let moduleDef = moduleDefOf(compiled)
   if moduleDef == nil:
     JS_FreeValue(ctx, compiled)
@@ -1876,6 +1890,28 @@ proc evalModuleNamespace*(js: QuickJS, code: string, filename: string = "<module
     let errorMsg = toNimString(ctx, exception)
     JS_FreeValue(ctx, result)
     raise newException(JSException, describeJsError(errorMsg))
+
+proc evalModuleNamespaceBytecode*(js: QuickJS, bytecode: openArray[byte], filename: string): JSValue =
+  ## `evalModuleNamespace` for a module compiled ahead of time
+  ## (tools/prelude_bytecode.nim writes the system apps', docs/system-apps.md):
+  ## read, its imports resolved, run, and its namespace. The caller owns the
+  ## value.
+  let ctx = js.context
+  let obj = JS_ReadObject(ctx, cast[ptr uint8](unsafeAddr bytecode[0]), bytecode.len.csize_t, JS_READ_OBJ_BYTECODE)
+  if JS_IsException(obj) != 0:
+    let exception = JS_GetException(ctx)
+    defer: JS_FreeValue(ctx, exception)
+    raise newException(JSException, describeJsError(toNimString(ctx, exception)))
+  var resolved: cint = -1
+  {.emit: """
+  if (JS_VALUE_GET_TAG(`obj`) == JS_TAG_MODULE) `resolved` = JS_ResolveModule(`ctx`, `obj`);
+  """.}
+  if resolved < 0:
+    JS_FreeValue(ctx, obj)
+    let exception = JS_GetException(ctx)
+    defer: JS_FreeValue(ctx, exception)
+    raise newException(JSException, "Not a module, or its imports did not resolve: " & filename)
+  js.namespaceOfModule(obj, filename)
 
 proc compileToBytecode*(js: QuickJS, code: string, filename: string = "<input>", isModule: bool = false): seq[byte] =
   ## Compile JavaScript code to bytecode format
