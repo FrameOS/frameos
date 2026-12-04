@@ -215,12 +215,109 @@ def runtime_reads_scene_apps(runtime_version: str | None) -> bool:
     return floor is None or reported >= floor
 
 
+def _config_field_names(sources: Any) -> list[str]:
+    """The names of the fields an app's config.json declares, in order, each
+    once (the first declaration wins); none when it is no config."""
+    from app.utils.app_config import parse_app_config
+
+    if not isinstance(sources, dict):
+        return []
+    config = parse_app_config(sources.get("config.json"))
+    fields = config.get("fields") if isinstance(config, dict) else None
+    names: list[str] = []
+    for field in fields if isinstance(fields, list) else []:
+        name = field.get("name") if isinstance(field, dict) else None
+        if isinstance(name, str) and name and name not in names:
+            names.append(name)
+    return names
+
+
+def _coordinate(position: Any, axis: str) -> float:
+    value = position.get(axis) if isinstance(position, dict) else None
+    return value if isinstance(value, (int, float)) and not isinstance(value, bool) else 0
+
+
+def lower_scene_fields(scene: Any) -> Any:
+    """`scene` with a state node and edge for every field a runtime from
+    before 2026.12.1 would not give its JS apps by itself ("Fields declared
+    once", docs/scene-apps.md): a field of an app's config.json that the
+    app's node neither sets in its config nor has wired, named like one of
+    the scene's fields. A new dict when anything is added; the scene as it
+    is otherwise. Expects the graph (expand first)."""
+    if not isinstance(scene, dict):
+        return scene
+    nodes = scene.get("nodes")
+    if not isinstance(nodes, list):
+        return scene
+    edges = scene.get("edges") if isinstance(scene.get("edges"), list) else []
+    apps = scene.get("apps") if isinstance(scene.get("apps"), dict) else {}
+    scene_fields = {
+        field.get("name")
+        for field in scene.get("fields") or []
+        if isinstance(field, dict) and isinstance(field.get("name"), str)
+    } if isinstance(scene.get("fields"), list) else set()
+    if not scene_fields:
+        return scene
+    added_nodes: list[dict] = []
+    added_edges: list[dict] = []
+    for node in nodes:
+        if not isinstance(node, dict) or node.get("type") != "app" or not isinstance(node.get("id"), str):
+            continue
+        data = node.get("data") if isinstance(node.get("data"), dict) else {}
+        keyword = data.get("keyword")
+        app = apps.get(keyword) if isinstance(keyword, str) else None
+        if not isinstance(app, dict) or not isinstance(app.get("sources"), dict):
+            continue
+        config = data.get("config") if isinstance(data.get("config"), dict) else {}
+        node_id = node["id"]
+        wired = {
+            edge.get("targetHandle")
+            for edge in edges
+            if isinstance(edge, dict) and edge.get("target") == node_id
+        }
+        index = 0
+        for name in _config_field_names(app["sources"]):
+            if name in config or f"fieldInput/{name}" in wired or name not in scene_fields:
+                continue
+            state_id = f"{node_id}-field-{name}"
+            position = node.get("position")
+            added_nodes.append(
+                {
+                    "id": state_id,
+                    "type": "state",
+                    "position": {
+                        "x": _coordinate(position, "x") - 250,
+                        "y": _coordinate(position, "y") + 80 * index,
+                    },
+                    "data": {"keyword": name},
+                }
+            )
+            added_edges.append(
+                {
+                    "id": f"{state_id}-edge",
+                    "type": "codeNodeEdge",
+                    "source": state_id,
+                    "sourceHandle": "fieldOutput",
+                    "target": node_id,
+                    "targetHandle": f"fieldInput/{name}",
+                }
+            )
+            index += 1
+    if not added_nodes:
+        return scene
+    return {**scene, "nodes": [*nodes, *added_nodes], "edges": [*edges, *added_edges]}
+
+
 def scenes_for_scene_app_runtime(scenes: Any, runtime_version: str | None) -> Any:
     """What a runtime of `runtime_version` receives: an older one the graph
-    of every scene that is one app."""
+    of every scene that is one app, with the scene's fields wired into the
+    app fields it would not give them by itself (`lower_scene_fields`)."""
     if runtime_reads_scene_apps(runtime_version):
         return scenes
-    return expand_scenes(scenes)
+    expanded = expand_scenes(scenes)
+    if not isinstance(expanded, list):
+        return expanded
+    return [lower_scene_fields(scene) for scene in expanded]
 
 
 __all__ = [
@@ -230,6 +327,7 @@ __all__ = [
     "collapsed_app",
     "expand",
     "expand_scenes",
+    "lower_scene_fields",
     "runtime_reads_scene_apps",
     "scene_app_edges",
     "scene_app_key",
