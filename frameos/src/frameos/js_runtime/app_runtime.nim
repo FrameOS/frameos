@@ -3538,26 +3538,18 @@ proc sceneFieldsOf(config, nodeConfig: JsonNode, scene: FrameScene, nodeId: Node
   ## default. A scene declares a field once; no state node and edge forward it.
   if not (scene of InterpretedFrameScene): return
   let owner = InterpretedFrameScene(scene)
-  if owner.source.isNil or owner.source.stateFields.len == 0: return
-  let fields = config{"fields"}
-  if fields.isNil or fields.kind != JArray: return
-  var wired: seq[string]
-  if not owner.graph.isNil:
-    for input in owner.graph.appInputs.getOrDefault(nodeId.int):
-      wired.add input.field
-  for field in fields.elems:
-    if field.kind != JObject: continue
-    let name = field{"name"}.getStr()
-    if name.len == 0 or name in wired: continue
-    if not nodeConfig.isNil and nodeConfig.kind == JObject and nodeConfig.hasKey(name): continue
-    var known = false
-    for taken in result:
-      if taken[0] == name: known = true
-    if known: continue
-    for declared in owner.source.stateFields:
-      if declared.name == name:
-        result.add (name, field{"type"}.getStr())
-        break
+  if owner.source.isNil or owner.graph.isNil: return
+  let inputs = owner.graph.appInputs.getOrDefault(nodeId.int)
+  for declared in owner.source.stateFields:
+    let name = declared.name
+    if not nodeConfig{name}.isNil: continue
+    block found:
+      for input in inputs:
+        if input.field == name: break found
+      for field in config{"fields"}.getElems():
+        if field{"name"}.getStr() == name:
+          result.add (name, field{"type"}.getStr())
+          break found
 
 proc takeSceneFields(app: DynamicJsApp) =
   ## The scene's values of the fields that are its (`sceneFieldsOf`), before
