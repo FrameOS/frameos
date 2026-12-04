@@ -1,0 +1,104 @@
+# A scene that is one app
+
+Most scenes are one JSX or JavaScript app drawn whole: of the 163 samples,
+98 were exactly a `render` event, the app, and `render/image` stretching the
+app's picture over the canvas. Such a scene is written as the app it is:
+
+```json
+{
+  "id": "calculator",
+  "name": "Calculator",
+  "app": "jsxUi",
+  "apps": { "jsxUi": { "sources": { "app.tsx": "…", "config.json": "…" } } },
+  "settings": { "refreshInterval": 3600 },
+  "fields": []
+}
+```
+
+`app` names an entry of the scene's own `apps` (a JavaScript app), and the
+scene has no `nodes` and no `edges`. Everything else a scene carries
+(`settings`, `fields`, `eventMap`, `layout`, `origin`, …) is as before.
+Its `get()` is the picture, its `onEvent` hears the events it subscribes to,
+its handlers run on taps and keys, and the scene's fields are what it reads
+from `app.state`, as in the graph it stands for.
+
+This is step 1.1 of `docs/greenfield.md`: the app as the unit of a scene.
+The graph stays, as an editor feature and for scenes that need more than one
+app; a scene that is one app is just not written as one.
+
+## The graph it stands for
+
+`docs/scene-app-fixtures.json` (`graph`) pins it; with `<key>` the app:
+
+- `render`: an event node, keyword `render`
+- `app`: an app node, keyword `<key>`, config `{}`
+- `image`: `render/image`, config `{"placement": "stretch"}`
+- `render` → `image` (`next` → `prev`), `app` → `image`
+  (`fieldOutput` → `fieldInput/image`)
+
+Every implementation writes exactly this graph: the runtime's reader
+(`frameos/src/frameos/scene_app.nim`, used by `interpreter.readScene` and the
+runtime's raw readers of a scene's JSON), the backend
+(`backend/app/utils/scene_app.py`) and the SPA and the cloud
+(`frontend/src/utils/sceneApp.ts`).
+
+## Which scenes are one app (`key`)
+
+`sceneAppKey` / `scene_app_key`: `app` is a non-empty string naming an
+**object** entry of the scene's own `apps`, and the scene has no nodes (an
+empty list counts as none). Anything else is no app: a scene of nodes is
+never one app whatever its `app` says, and a built-in's keyword
+(`render/image`, `data/rstpSnapshot`) never becomes a node through `app`, so
+the cloud's guard of refused apps (`cloud/scene_guard.nim`) cannot be walked
+around this way.
+
+Every reader of a scene's nodes asks `sceneNodes` / `sceneEdges` (or
+expands the scene first), never `scene.nodes`: a scene that is one app has
+none.
+
+## Which graphs are written as one app (`collapse`)
+
+A graph is written as one app when it is exactly the graph above up to its
+node and edge ids and positions:
+
+- three nodes and two edges;
+- an event node with keyword `render`, no filter (no `config` keys, no
+  `label`);
+- an app node whose keyword is an object entry of the scene's `apps`, with
+  no `config` keys, no `cache`, no `sources` and no `name` of its own;
+- a `render/image` node, not cached, whose config says `placement:
+  "stretch"`, and at most `blendMode: "normal"` and `offsetX` / `offsetY` of
+  `0` (a number or a string) beside it (its default placement is `cover`:
+  a graph without one stays a graph);
+- `render` → `image` by `next` → `prev`, the app → `image` by
+  `fieldOutput` → `fieldInput/image`.
+
+What is written is the scene with `nodes` and `edges` removed and `app` set;
+every other key is kept. What is lost is only the editor's (ids,
+positions).
+
+## What each runtime is sent (`runtime`)
+
+The runtime reads `app` from **2026.12.1** (`firstRuntime`). Both planes'
+one path to a device (`scenes_for_runtime` / `scenesForRuntime`, the same
+function the retired apps go through, `docs/retired-apps.md`) sends an
+older runtime the graph instead; a current one, and an unknown one (a fresh
+install of the current release), the scene as it is.
+
+## On the frame
+
+The reader expands the scene into the graph, so everything after it (the
+planner, the apps, layouts, holes, windows, rhythm) is what it was. Its
+render needs no program: `scene_compiler.singleApp` recognizes the shape (in
+either spelling, so every stored scene of that shape gets it too), the
+compiler writes no program for it, and `interpreter.runSceneApp` does what
+the program's render listener did, step for step and with the same log
+lines: the image node's hints offered, the app's value set as its image (an
+app that throws gets its error painted there), the hints withdrawn, the image
+node run. Such a scene compiles no program at its start and evaluates no
+program kit in its context. `test_scene_app.nim` renders every offline
+sample of that shape both ways and compares them pixel for pixel.
+
+An app's `execNode` or `getDataNode` on such a scene (none of the shape's
+apps calls either) makes it run the program its graph compiles to from then
+on (`asProgram`).
