@@ -16,6 +16,7 @@ docs/app-config-fixtures.json is the corpus this, the runtime and the SPA
 from __future__ import annotations
 
 import json
+from app.utils.scene_app import scene_nodes
 from typing import Any
 
 __all__ = [
@@ -77,8 +78,8 @@ def scene_app_config_problem(scene: Any) -> str | None:
     for keyword, app in (apps.items() if isinstance(apps, dict) else ()):
         if isinstance(app, dict) and _broken(app.get("sources")):
             return named(keyword)
-    nodes = scene.get("nodes")
-    for node in nodes if isinstance(nodes, list) else ():
+    nodes = scene_nodes(scene)
+    for node in nodes:
         data = node.get("data") if isinstance(node, dict) else None
         if isinstance(node, dict) and node.get("type") == "app" and isinstance(data, dict) and _broken(data.get("sources")):
             return named(data.get("keyword") or node.get("id") or "app")

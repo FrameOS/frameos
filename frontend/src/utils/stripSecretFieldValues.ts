@@ -65,6 +65,10 @@ export function stripSecretNodeConfig(node: DiagramNode, apps: Record<string, Ap
 /** The scene with every secret app-config value removed from its nodes. */
 export function stripSecretFieldValues(scene: FrameScene, catalog: Record<string, AppConfig>): FrameScene {
   const apps = mergeSceneAndCatalogApps(catalog, scene)
-  const nodes = (scene.nodes ?? []).map((node) => stripSecretNodeConfig(node, apps))
-  return nodes.some((node, index) => node !== scene.nodes[index]) ? { ...scene, nodes } : scene
+  if (!scene.nodes) {
+    return scene
+  }
+  const sceneNodeList = scene.nodes
+  const nodes = sceneNodeList.map((node) => stripSecretNodeConfig(node, apps))
+  return nodes.some((node, index) => node !== sceneNodeList[index]) ? { ...scene, nodes } : scene
 }

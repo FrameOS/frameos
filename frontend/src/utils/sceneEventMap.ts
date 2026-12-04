@@ -15,6 +15,7 @@
 import type { EventMapRule, EventMapValue, FrameScene, FrameType, GPIOButton } from '../types'
 import { buttonActions, buttonRoleByLabel } from './eventsContract.gen'
 import { configuredGpioButtonsForDevice } from './deviceGpioButtons'
+import { sceneNodes } from './sceneApp'
 
 /** One `button` listener of the scene, by what it filters on. */
 export interface ButtonListener {
@@ -160,7 +161,7 @@ function listenerTitle(identity: ButtonListener['identity'], action?: string): s
 export function sceneButtonListeners(scene: Pick<FrameScene, 'nodes'> | null | undefined): ButtonListener[] {
   const listeners: ButtonListener[] = []
   const seen = new Set<string>()
-  for (const node of scene?.nodes ?? []) {
+  for (const node of sceneNodes(scene)) {
     if (node?.type !== 'event') {
       continue
     }

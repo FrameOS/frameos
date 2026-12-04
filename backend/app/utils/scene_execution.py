@@ -27,6 +27,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from app.utils.js_apps import find_js_app_source_key
+from app.utils.scene_app import scene_nodes
 
 INTERPRETED = "interpreted"
 NIM_SOURCE_FILES = ("app.nim", "config.nim")
@@ -93,7 +94,7 @@ def scene_carries_nim(scene: object) -> bool:
     apps = _scene_apps(scene)
     if any(isinstance(app, dict) and sources_carry_nim(app.get("sources")) for app in apps.values()):
         return True
-    return any(isinstance(node, dict) and _node_carries_nim(node, apps) for node in scene.get("nodes") or [])
+    return any(isinstance(node, dict) and _node_carries_nim(node, apps) for node in scene_nodes(scene))
 
 
 def nim_scenes(scenes: Iterable[Any] | None) -> list[dict[str, str]]:
@@ -176,7 +177,7 @@ def retire_compiled_scene(scene: Any, *, now: datetime | None = None) -> bool:
     changed = False
     settings = scene.get("settings") if isinstance(scene.get("settings"), dict) else {}
     apps = _scene_apps(scene)
-    nodes = [node for node in scene.get("nodes") or [] if isinstance(node, dict)]
+    nodes = [node for node in scene_nodes(scene) if isinstance(node, dict)]
 
     if isinstance(settings.get("convertedFrom"), dict):
         for app in apps.values():

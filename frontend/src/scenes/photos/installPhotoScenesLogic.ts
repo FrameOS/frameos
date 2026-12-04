@@ -28,6 +28,7 @@ import {
   type PhotoAlbumShape,
 } from './photoAlbumScene'
 import { parentPhotoPath, photoBaseName } from './photoPaths'
+import { sceneNodes } from '../../utils/sceneApp'
 
 export interface InstallPhotoScenesLogicProps {
   frameId: FrameId
@@ -79,7 +80,7 @@ function takePreselection(frameId: FrameId): PhotoScenePreselection | null {
 /** The scene on the frame that already plays this link (and this photo), if any. */
 function existingPhotoScene(scenes: FrameScene[], albumUrl: string, photo: string | null): FrameScene | undefined {
   return scenes.find((scene) =>
-    (scene.nodes ?? []).some((node) => {
+    sceneNodes(scene).some((node) => {
       const data = node.data as { keyword?: string; config?: Record<string, unknown> } | undefined
       const config = data?.config ?? {}
       return (

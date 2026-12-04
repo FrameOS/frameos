@@ -4,6 +4,8 @@
 // the editor expects. Ported from the previous ai-scene.ts, which ported them
 // from the self-hosted backend's ai_scene.py.
 
+import { sceneAppKey, sceneEdges, sceneNodes } from "../../../../../../frontend/src/utils/sceneApp";
+
 export type JsonObject = Record<string, unknown>;
 
 export function formatAiException(error: unknown): string {
@@ -36,8 +38,9 @@ export function validateScenePayload(payload: JsonObject): string[] {
     const entry = scene as JsonObject;
     const sceneId = entry.id;
     const sceneName = entry.name;
-    const nodes = entry.nodes;
-    const edges = entry.edges;
+    // A scene that is one app is checked as the graph it stands for (docs/scene-apps.md).
+    const nodes = sceneAppKey(entry) ? sceneNodes(entry) : entry.nodes;
+    const edges = sceneAppKey(entry) ? sceneEdges(entry) : entry.edges;
     const settings = (entry.settings ?? {}) as JsonObject;
     if (!sceneId || !sceneName) {
       issues.push(`Scene ${index} is missing id or name.`);
@@ -114,7 +117,7 @@ export function validateAppKeywords(
       entry.apps && typeof entry.apps === "object" && !Array.isArray(entry.apps)
         ? new Set(Object.keys(entry.apps as JsonObject))
         : new Set<string>();
-    const nodes = Array.isArray(entry.nodes) ? entry.nodes : [];
+    const nodes = sceneNodes(entry);
     for (const node of nodes) {
       if (!node || typeof node !== "object" || Array.isArray(node)) {
         continue;
@@ -295,7 +298,7 @@ export function bundleRepoApps(
       continue;
     }
     const entry = scene as JsonObject;
-    const nodes = Array.isArray(entry.nodes) ? entry.nodes : [];
+    const nodes = sceneNodes(entry);
     for (const node of nodes) {
       if (!node || typeof node !== "object" || Array.isArray(node)) {
         continue;

@@ -8,6 +8,7 @@ from typing import Any, Iterable, Literal
 
 from app.models.apps import get_app_configs
 from app.utils.repo_apps import repo_app_configs
+from app.utils.scene_app import scene_edges, scene_nodes
 
 MAX_DESCRIPTION_LENGTH = 220
 MAX_COMPACT_ITEMS_PER_SECTION = 120
@@ -156,7 +157,7 @@ def _app_item(keyword: str, config: dict[str, Any]) -> AiCatalogItem:
 def _condense_scene(scene: dict[str, Any]) -> dict[str, Any]:
     nodes: list[dict[str, Any]] = []
     edges: list[str] = []
-    for node in scene.get("nodes", []):
+    for node in scene_nodes(scene):
         if not isinstance(node, dict):
             continue
         data = node.get("data") or {}
@@ -166,7 +167,7 @@ def _condense_scene(scene: dict[str, Any]) -> dict[str, Any]:
             condensed["keyword"] = keyword
         nodes.append(condensed)
 
-    for edge in scene.get("edges", []):
+    for edge in scene_edges(scene):
         if not isinstance(edge, dict):
             continue
         source = edge.get("source")
@@ -203,7 +204,7 @@ def _scene_item(template_path: Path, repo_root: Path) -> AiCatalogItem:
                 continue
             if example_scene is None:
                 example_scene = _condense_scene(scene)
-            for node in scene.get("nodes", []):
+            for node in scene_nodes(scene):
                 if not isinstance(node, dict):
                     continue
                 node_type = node.get("type")

@@ -37,6 +37,7 @@ import {
 import type { ResponsesToolDefinition } from "./openai";
 import { retireAppsInScenes, withRetiredAppsReplaced } from "../retired-apps";
 import { formatLintIssues, lintScenes, type LintIssue } from "./scene-lint";
+import { expandSceneApp, sceneNodes } from "../../../../../../frontend/src/utils/sceneApp";
 import { currentSceneAssignments, maxScenesPerFrame } from "../frame-scenes";
 import {
   declaredServiceSettingGroups,
@@ -871,7 +872,7 @@ function newIssues(issues: LintIssue[], baseline: LintIssue[]): LintIssue[] {
 function partialSceneIssue(current: JsonObject, delivered: JsonObject): string | undefined {
   const ids = (scene: JsonObject) =>
     new Set(
-      (Array.isArray(scene.nodes) ? scene.nodes : [])
+      sceneNodes(scene)
         .map((node) => (node as JsonObject)?.id)
         .filter((id): id is string => typeof id === "string"),
     );
@@ -919,7 +920,7 @@ function coerceDeliveredScenes(rawScenes: unknown): unknown[] {
       return entry.scenes;
     }
     // A single scene object, unwrapped.
-    if (entry.nodes !== undefined || entry.id !== undefined || entry.name !== undefined) {
+    if (entry.nodes !== undefined || entry.app !== undefined || entry.id !== undefined || entry.name !== undefined) {
       return [entry];
     }
   }
@@ -1214,7 +1215,9 @@ export type ScenePatchResult = { scene: JsonObject; changes: string[]; issues: s
 // not be applied (unknown ids, malformed entries); the caller refuses the
 // whole patch when there are any, so a typo never silently half-applies.
 export function applyScenePatch(base: JsonObject, args: JsonObject): ScenePatchResult {
-  const scene = cloneJson(base);
+  // A scene that is one app is patched as the graph it stands for (the
+  // editor writes it as one app again when it saves; docs/scene-apps.md).
+  const scene = expandSceneApp(cloneJson(base));
   const changes: string[] = [];
   const issues: string[] = [];
   const nodes = objectList(scene.nodes);
