@@ -219,7 +219,9 @@ part people can see and change:
 
 - Types: `string`, `text`, `float`, `integer`, `boolean`, `color`, `date`,
   `json`, `node`, `scene`, `image`, `font`, `select`, `path`.
-- `value` is the default, always a string (`"600"`, `"true"`, `"Brussels"`).
+- `value` is the default, written as what it is: a number for `integer` and
+  `float` (`600`), `true` / `false` for `boolean`, text for the rest
+  (`"Brussels"`). An app node's `config` is written the same way.
 - `options` (select only) is a list of strings, `["dark", "light"]`, or of
   `{ "value": "dark", "label": "Dark mode" }` pairs. State and config always
   hold the value, never the label.
@@ -368,7 +370,10 @@ calls, and it calls no other:
 
 **What the app sees.**
 
-- `app.config`: its fields, with what the node's config and edges set.
+- `app.config`: its fields, with what the node's config and edges set. A field
+  the node neither sets nor wires is the scene's field of the same name, if the
+  scene declares one: declare a field once, in `fields`, and give the app a
+  field of that name; never a state node and an edge to forward it.
 - `app.state`: the scene's state, read by key. Write it with
   `frameos.setState(key, value)`.
 - `app.frame`: the frame, read only: `width`, `height` (always set, also in
