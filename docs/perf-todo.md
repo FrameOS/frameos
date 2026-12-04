@@ -376,6 +376,33 @@ against 29.5 (295, 29 ms; the line rounds to whole ms), twice each, before
 that gate. The 27 ms of 2026.11.14 against 30 seen earlier the same day was
 main's own change since the release: main itself measured 28.
 
+## Scrolling on the hardware bench (2026-12-04)
+
+The `benchmark` suite (`tools/frame-bench/SCORES.md`) scrolls a long page
+and the scene switcher by a finger on every fast panel: three flicks and a
+slow 2.4 s drag each, through the board's touch task where it has one,
+timed by the `render:burst` lines (`bench.scroll.*`, `bench.switcher.*`,
+`bench.py report --baseline` for a regression). Its page is a virtualized
+list of the Browser's kind of rows (`benchmarks/scroll/app.tsx`). Writing
+it, on the ESP-Mosaico (render scale 2, the median picture of a drag):
+
+| the page | ms a picture | damage (the look) | raster |
+|---|---|---|---|
+| 80 entries built whole, each a title and a wrapped paragraph | 1,400 | 610 | 470-670 |
+| the same, one line each | 760-870 | 320 | 270-380 |
+| a virtualized list, one line a row (the bench's) | 80-100 | 16 | 35-50 |
+| the same with a 1 px border under each row | 110-120 | 35 | 48-51 |
+| the same with the border, six words in gray, truncated | 180-280 | 55-90 | 85-125 |
+
+A box's look and its parse are of everything it holds, shown or not, so a
+long list built whole is as slow as the letters it holds (docs/jsx-ui.md,
+"onScroll": a virtualized list). Those were from the top of the page with
+the probe on. Under the suite (`debug 0`, the drag after three flicks, so
+mid-page with a screenful more of rows built, and a `get()` each time the
+rows built run out): the page's drag is 164 ms a picture at 5.7 fps and
+its flicks 135-231 ms, the switcher's (56 scenes) 91 ms at 10.1 fps and
+83-126 ms.
+
 ## A box that scrolled moves (2026-12-03)
 
 A scroll step repainted the whole box. Now pixie's `scrollDamage` is asked
@@ -563,6 +590,12 @@ the place to measure it.
 - An e-paper board (Gray8 surface, the reTerminal E1003's touch) and a Pi
   have not been benchmarked with these changes; the cache and blits run on
   every surface and their test covers RGBX, 565 and Gray8.
+- **A border under each row of a box that scrolls**: a `border-b` on every
+  row of the bench's scroll page doubles the look (16 to 35 ms) and takes a
+  drag from 9.4 to 6.9 fps on the ESP-Mosaico ("Scrolling on the hardware
+  bench"). A row of lines alike gives the look many places a row could
+  have come from; finding the move by the rows that differ (text) first
+  might be the way.
 - **A DU's picture at 1 or 2 bits a pixel** (the IT8951): while somebody taps
   every changed tile goes up as 4 bpp and is halftoned to black and white on
   the way, so a whole-panel change is 1.3 MB on a 20 MHz bus, ~0.55 s before

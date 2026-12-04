@@ -31,11 +31,31 @@ deleted after, and timed only by what every firmware prints:
 | `ui` | a JSX UI of 48 cards (flex, grid, Tailwind, text), one picked each render; a tap picks one | layout + text + raster; the tap's path to a picture |
 | `image` | a 1024x768 JPEG inside the scene (a data URL), through `data/downloadImage` (cache off) and `render/image` (cover) | JPEG decode, resize to the panel, and on e-paper the dither + pack |
 | `anim` | twelve balls moved by the clock at 30 fps | the frame rate an animation gets (fast panels only) |
+| `scroll` | a long page (400 rows of a colored mark, a number and a few words, a virtualized list as the Browser draws its page) in a box that scrolls under a bar, scrolled by a finger: three flicks the box glides on after, and a slow 2.4 s drag; then the scene switcher, opened over it, scrolled the same way | the scroll repaint (a box's pixels moved, the look that finds the move, the strip drawn) and the switcher's list, as fast as a finger sees them (fast panels only) |
 
 Each is switched to once (cold: compile + first render) and rendered five
 times (three for `raster` and `ui` on a panel with a 20 s or longer refresh,
 whose picture changes each render). The CPU, base and image pictures are the
 same each render, so an e-paper panel does not refresh after the first.
+
+`scroll` is not rendered: a finger moves it (`benchmarks.SCROLL_GESTURES`).
+On a touch board it goes through the board's own touch task (`touch drag`,
+firmware 2026.11.16 and later, in panel pixels turned the way the frame
+hangs), as the glass's reports would; elsewhere (no touch, an older
+release, a Linux frame) through the console's pointer events, a move a
+60th of a second. Each gesture is timed by what the board says of its
+pictures: the one logged when a burst starts and the `render:burst` line
+that sums the rest up (their count, average and longest, and the frame
+rate), recorded as `bench.scroll.drag_ms` / `drag_fps` (the slow drag),
+`bench.scroll.flick_ms` (the flicks' median) and the same for
+`bench.switcher.*`, with `bench.switcher.scenes` beside them: the switcher
+lists the frame's own scenes, so it compares a board with itself, and a run
+with as many scenes. A Linux runtime logs two pictures and pauses its log
+(as for `anim`), so a Pi's gesture is those two, each after the pause is
+over. None of these is scored yet; `bench.py report --baseline` calls a
+gesture whose average picture is 25 % and 15 ms slower a `scroll_regression`.
+The memory the scores read is taken before it, so that the long page and the
+switcher leave it as it was.
 
 While the suite runs the board's backend points at `http://127.0.0.1:9`, a
 closed port on the board itself: no scene pull takes the benchmark scenes
@@ -66,7 +86,7 @@ an LCD has no dither, and neither is counted as zero.
 | **Graphics** | `bench.raster.net_ms` (raster minus base), `bench.ui.net_ms`, `bench.anim.fps` | raster per panel megapixel; the UI and fps as felt |
 | **Image** | `bench.image.render_ms`, `bench.image.pack_ms` (e-paper that packs apart) | decode + resize per megapixel decoded plus drawn (0.79 + the panel's); dither per panel megapixel, against panels of the same colors only (a black-and-white threshold is 31 ms a megapixel, a six-color Spectra dither 2,100: `BY_PANEL_COLORS`) |
 | **Responsiveness** | `bench.switch_ms` (median cold switch to a benchmark scene), `bench.ui.tap_ms`, `resp.boot.first_render_ms`, `resp.switcher.open_ms` | no: as felt, the panel's refresh included (a 30 s Spectra is slow to respond, and that is the board) |
-| **Memory** | `mem.min_ever.psram`, `mem.min_ever.internal` (heapinfo's minimum since boot, after the benchmark), `mem.largest.psram`, `mem.idle.psram_free` | no: room left for scenes on this board (a panel's frame buffer is part of the board) |
+| **Memory** | `mem.min_ever.psram`, `mem.min_ever.internal` (heapinfo's minimum since boot, after the benchmark, before `scroll`), `mem.largest.psram`, `mem.idle.psram_free` | no: room left for scenes on this board (a panel's frame buffer is part of the board) |
 
 **FrameOS score** = geometric mean of CPU, Graphics, Image and
 Responsiveness. **Memory** and **Stability** stand beside it and are never

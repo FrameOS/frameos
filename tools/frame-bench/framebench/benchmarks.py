@@ -5,7 +5,8 @@ The frame's own scenes differ per board and change between runs, so their
 times compare a board with itself at best. These scenes do not: a baseline,
 four pieces of JavaScript timed by the board's own clock, one SVG raster, one
 JSX UI, one JPEG decode + resize (+ the panel's dither), and on a fast panel
-an animation. They are ordinary scenes (tools/frame-bench/benchmarks/<name>),
+an animation and a long page scrolled by a finger (with the scene switcher
+scrolled the same way after it). They are ordinary scenes (tools/frame-bench/benchmarks/<name>),
 put on the board over USB (`usb_api scene-put`, firmware 2026.11.7 and later)
 next to its own and deleted after, and timed by the lines every firmware
 prints (`render #N (...): render X ms, dither+pack Y ms`, `render #N done in
@@ -46,7 +47,20 @@ JSX_SCENES = [
     ('raster', 'Bench: raster', 3600, False),
     ('ui', 'Bench: UI', 3600, False),
     ('anim', 'Bench: animation', 0.033, True),
+    ('scroll', 'Bench: scroll', 3600, True),
 ]
+# A scroll's gestures (the `scroll` benchmark and the scene switcher, fast
+# panels): three flicks, after which the box glides on, and a slow drag, down
+# the middle of the picture: (name, from, to as a fraction of its height, the
+# seconds the finger takes). The ESP-Mosaico's measurements of the scroll
+# repaint (docs/perf-todo.md "A box that scrolled moves"), in fractions.
+SCROLL_GESTURES = (
+    ('flick', 0.875, 0.354, 0.15),
+    ('flick_short', 0.875, 0.5625, 0.12),
+    ('flick_back', 0.3125, 0.875, 0.18),
+    ('drag', 0.833, 0.333, 2.4),
+)
+FINGER_STEP_S = 1 / 60  # a move a 60th of a second, as a touch panel reports
 PHOTO = 'image/photo-1024x768.jpg'
 PHOTO_MPX = 1024 * 768 / 1e6
 
@@ -248,11 +262,139 @@ def _render_entry(w, t_cmd, t_done):
             'bench': [{k: v for k, v in b.items() if k != 't'} for b in w['bench']]}
 
 
+# ------------------------------------------------------------- scrolling
+def finger(con, y0, y1, seconds, x=0.5):
+    """A finger down at `y0`, moved to `y1` over `seconds` and lifted (wire
+    coordinates, fractions of the picture, as `tap`), its moves paced by the
+    clock: the console's pointer events, which every runtime takes, with a
+    touch panel or without."""
+    wx = int(32767 * x)
+
+    def at(y):
+        return int(32767 * y)
+    con.send('event pointerDown {"x":%d,"y":%d,"pointerId":1,"pointerType":"touch","button":0,"buttons":1}'
+             % (wx, at(y0)))
+    steps = max(2, round(seconds / FINGER_STEP_S))
+    t0 = time.time()
+    for i in range(1, steps + 1):
+        time.sleep(max(0.0, t0 + seconds * i / steps - time.time()))
+        con.send('event pointerMove {"x":%d,"y":%d,"pointerId":1,"pointerType":"touch","buttons":1}'
+                 % (wx, at(y0 + (y1 - y0) * i / steps)))
+    con.send('event pointerUp {"x":%d,"y":%d,"pointerId":1,"pointerType":"touch","button":0,"buttons":0}'
+             % (wx, at(y1)))
+
+
+def touch_drag(con, frame):
+    """A finger through the board's own touch task where it has one (`touch
+    drag`, firmware 2026.11.16 and later), as the glass's reports come: in
+    panel pixels, the picture's vertical turned the way the frame hangs, as
+    the input suite's edge swipes. None where it has none (no touch, a Linux
+    frame, one over the network, a panel boards.json does not size)."""
+    from .suites import _console_rotate, panel_size
+    if not frame.get('touch') or frame.get('linux') or frame.get('network'):
+        return None
+    size = panel_size(frame.get('display'))
+    rotate = _console_rotate(con)
+    if not size or rotate not in (0, 90, 180, 270):
+        return None
+    w, h = size
+
+    def at(fy):  # a point down the middle of the picture, `fy` of its height
+        return {0: (w // 2, round(fy * (h - 1))), 90: (round((1 - fy) * (w - 1)), h // 2),
+                180: (w // 2, round((1 - fy) * (h - 1))), 270: (round(fy * (w - 1)), h // 2)}[rotate]
+
+    def drag(y0, y1, seconds):
+        con.send('touch drag %d %d %d %d %d' % (*at(y0), *at(y1), round(seconds * 1000)))
+    return drag
+
+
+def gesture_summary(w: dict) -> dict:
+    """A gesture's pictures from what the console said while it ran (a
+    `summarize`): on an ESP32 the picture logged at the start of a burst and
+    the `render:burst` line that sums the rest up (fos_animation.h): how many,
+    the average and the longest picture, and the frame rate of the longest
+    burst (a flick's glide is one burst with its drag). A Linux runtime logs
+    a gesture's first two pictures and pauses its log, and the console says
+    their period as a `render:animation` line (linux.py): those."""
+    kept = [{k: b.get(k) for k in ('frames', 'seconds', 'fps', 'avgMs', 'maxMs')} for b in w.get('burst') or []]
+    logged = [d['ms'] for d in w.get('done') or [] if d.get('ms') is not None]
+    frames = sum(b.get('frames') or 0 for b in kept) + len(logged)
+    total = sum((b.get('avgMs') or 0) * (b.get('frames') or 0) for b in kept) + sum(logged)
+    main = max(kept, key=lambda b: b.get('frames') or 0, default=None)
+    fps = [a.get('fps') for a in w.get('animation') or [] if a.get('fps')]
+    return {'bursts': kept, 'logged': logged, 'frames': frames,
+            'avg_ms': round(total / frames) if frames else None,
+            'max_ms': max([b.get('maxMs') or 0 for b in kept] + logged) if frames else None,
+            'fps': main.get('fps') if main else (max(fps) if fps else None)}
+
+
+def scroll_gestures(con, frame) -> dict:
+    """Each of SCROLL_GESTURES on what the panel shows, followed until its
+    pictures stop. Timed by the `render:burst` lines the firmware sums a
+    burst's pictures up in. A Linux runtime prints none: it logs two fast
+    pictures and pauses its render log for ten seconds (runner.nim
+    `render:pause`), so each gesture there waits that out first and is timed
+    by those two."""
+    from .suites import settle_renders
+    out = {}
+    touch = touch_drag(con, frame)
+
+    def once(y0, y1, seconds):
+        settle_renders(con)  # quiet first: the gesture's pictures are its own burst
+        if getattr(con, 'linux', False):
+            con.idle(10.5)
+        con.drain()
+        (touch or (lambda a, b, s: finger(con, a, b, s)))(y0, y1, seconds)
+        # A flick glides on for a second or two after the lift, and a burst
+        # is summed up a second after its last picture: one still drawing
+        # when the wait ends (slow pictures) has its line to come.
+        got = con.idle(seconds + 3)
+        for _ in range(0 if getattr(con, 'linux', False) else 4):
+            said = [x for _, x in got if x.startswith('render #') or '"event":"render:burst"' in x]
+            if not said or '"event":"render:burst"' in said[-1]:
+                break
+            _, _, more = con.wait_for(lambda x: '"event":"render:burst"' in x, 6)
+            got += more
+            if not any('"event":"render:burst"' in x for _, x in more):
+                break
+        return got
+    for name, y0, y1, seconds in SCROLL_GESTURES:
+        got = once(y0, y1, seconds)
+        if touch and not any(x.startswith('touch drag: started') for _, x in got):
+            touch = None  # a release without `touch drag`: the pointer events, from here on
+            got = once(y0, y1, seconds)
+        out[name] = {**gesture_summary(summarize(got)), 'via': 'touch' if touch else 'events'}
+    return out
+
+
+def switcher_gestures(con, frame) -> dict:
+    """The scene switcher (every runtime's) opened over the scroll benchmark
+    and scrolled by the same gestures, then closed. Its tiles are the frame's
+    own scenes and the benchmark's, so it compares a board with itself."""
+    from .suites import render_timeout, scene_list, settle_renders, wait_render
+    scenes = len([s for s in scene_list(con) if not s.get('isLayout')])
+    con.drain()
+    con.send('event sceneSwitcher')
+    # Opened when its first picture is drawn: a render of its own, or a
+    # burst's quiet frame that only the `render:burst` line counts.
+    t, _, _ = con.wait_for(lambda x: (x.startswith('render #') and ' done in ' in x) or
+                           '"event":"render:burst"' in x, render_timeout(frame))
+    out = {'scenes': scenes, 'opened': bool(t)}
+    if t:
+        out['gestures'] = scroll_gestures(con, frame)
+    settle_renders(con)
+    con.drain()
+    con.send('event sceneSwitcher')  # the same command again goes back
+    wait_render(con, render_timeout(frame))
+    return out
+
+
 # ------------------------------------------------------------- the suite
 def suite_benchmark(ctx, frame):
     """The benchmark scenes, each switched to (cold) and rendered `ctx.bench_n`
     times (warm), a tap on the UI on a touch board, the animation's frame rate
-    on a fast panel, and the memory afterwards. Console only: no backend."""
+    and a long page and the scene switcher scrolled by a finger on a fast
+    panel, and the memory afterwards. Console only: no backend."""
     from .suites import (SLOW_PANEL_S, incidents_since, issue, recover_after_boot, render_timeout, status,
                          switch_scene, tap, wait_render)
     if frame['kind'] != 'local':
@@ -286,7 +428,15 @@ def suite_benchmark(ctx, frame):
             # The probe split is not on every firmware's render line: time
             # every board without it, as it ships.
             con.command('set debug 0', 1.5)
+        def read_memory():
+            results['heap'] = heapinfo(con)
+            results['memory'] = status(con).get('memory') or {}
         for scene in scenes_for(frame):
+            key = scene['id'].split('-')[2]
+            if key == 'scroll':
+                # The memory the scores read is what the other benchmarks
+                # left (SCORES.md): read before the long page and the switcher.
+                read_memory()
             payload = json.dumps(scene, separators=(',', ':')).encode()
             ok, line = con.put_bytes(f'scene-put {len(payload)}', payload, 120)
             if not ok:
@@ -298,7 +448,6 @@ def suite_benchmark(ctx, frame):
                 issues.append(issue('fail', 'bench_put', scene['name'], line[:200]))
                 continue
             note_scene(frame, scene['id'])
-            key = scene['id'].split('-')[2]
             entry = {'id': scene['id'], 'bytes': len(payload)}
             if slow and refreshing:
                 con.idle(frame.get('refresh_s', 0))
@@ -326,6 +475,14 @@ def suite_benchmark(ctx, frame):
                 anim = running[1:] if len(running) > 1 else running
                 entry['animation'] = [{k: a.get(k) for k in ('frames', 'fps', 'avgMs', 'maxMs', 'periodMs', 'seconds')} for a in anim]
                 entry['fps'] = stats([a.get('fps') for a in anim])
+            elif key == 'scroll':
+                # A finger instead of `render`: the scroll repaint (a box's
+                # pixels moved, the look that finds the move, the strip
+                # drawn), then the scene switcher's list the same way.
+                entry['gestures'] = scroll_gestures(con, frame)
+                results['switcher'] = switcher_gestures(con, frame)
+                if not any(g['frames'] for g in entry['gestures'].values()):
+                    issues.append(issue('fail', 'bench_scroll', scene['name'], 'no gesture drew a picture'))
             else:
                 # A scene whose picture changes each render costs a refresh on
                 # e-paper: three, not five, on a 30 s panel.
@@ -378,9 +535,8 @@ def suite_benchmark(ctx, frame):
             if any(i['kind'] in ('reboot', 'ota_mid_run') for i in new):
                 recover_after_boot(con, frame)
             results[key] = entry
-        results['heap'] = heapinfo(con)
-        st2 = status(con)
-        results['memory'] = st2.get('memory') or {}
+        if 'heap' not in results:
+            read_memory()
     finally:
         if before:
             con.send(f'scene {before}')
@@ -389,7 +545,7 @@ def suite_benchmark(ctx, frame):
         if debug_was == '1':
             con.command('set debug 1', 1.5)
     # The lowest free PSRAM any benchmark render left.
-    lows = [x.get('freePsram') for e in results.values() if isinstance(e, dict)
+    lows = [x.get('freePsram') for k, e in results.items() if isinstance(e, dict) and k != 'scroll'  # after the memory read
             for x in (e.get('warm') or []) + ([e['cold']] if e.get('cold') else []) if x.get('freePsram')]
     results['psram_low'] = min(lows) if lows else None
     issues += [i for i in incidents_since(con, t_suite, 'bench restore') if i['kind'] in ('reboot', 'ota_mid_run')
