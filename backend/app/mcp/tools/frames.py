@@ -18,6 +18,7 @@ from typing import Any
 
 from app.models.frame import cached_app_configs, scene_declared_setting_groups, scene_is_from_store
 from app.utils.upgrade_stops import normalize_version, parse_upgrade_stops, upgrade_step
+from app.utils.scene_app import scene_app_key, scene_nodes
 
 from ..client import ToolContext, segment, segments
 from ..protocol import McpServer
@@ -129,7 +130,7 @@ def redact_frame(frame: dict[str, Any]) -> dict[str, Any]:
 
 
 def compact_scene(scene: dict[str, Any]) -> dict[str, Any]:
-    nodes = scene.get("nodes") or []
+    nodes = scene_nodes(scene)
     apps = sorted(
         {
             str(node.get("data", {}).get("keyword"))
@@ -241,7 +242,7 @@ def as_scene_list(value: Any) -> list[dict[str, Any]]:
     if not isinstance(value, list) or not value or not all(isinstance(scene, dict) for scene in value):
         raise McpInputError("scenes must be a scene object or a non-empty list of scene objects")
     for scene in value:
-        if not isinstance(scene.get("nodes"), list):
+        if not isinstance(scene.get("nodes"), list) and not scene_app_key(scene):
             raise McpInputError(f"scene {scene.get('id') or scene.get('name') or '?'} has no nodes list")
     return copy.deepcopy(value)
 

@@ -5,6 +5,7 @@ import hashlib
 import re
 from pathlib import Path
 from app.utils.js_apps import find_js_app_source_filename, find_js_app_source_key
+from app.utils.scene_app import scene_nodes
 
 repo_root = Path(__file__).resolve().parents[3]
 local_apps_path = str(repo_root / "frameos" / "src" / "apps")
@@ -117,7 +118,7 @@ def get_scene_apps_from_scenes(scenes: list[dict]) -> dict[str, dict]:
                 ):
                     apps[get_scene_app_id(keyword, sources)] = sources
 
-        for node in scene.get("nodes", []):
+        for node in scene_nodes(scene):
             if node.get("type") != "app":
                 continue
             keyword = node.get("data", {}).get("keyword")

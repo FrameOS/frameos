@@ -12,6 +12,7 @@
 // (account_settings) and seed the preview automatically.
 
 import { keyedRepoAppSources } from "../../generated/keyedRepoApps";
+import { sceneNodes } from "../../utils/sceneApp";
 
 export type PreviewSettingsField = {
   label: string;
@@ -136,7 +137,7 @@ export function requiredSettingsForScenes(
   const scenes = rawScenes as SceneJson[];
   const keys = new Set<string>();
   for (const scene of scenes) {
-    for (const node of scene.nodes ?? []) {
+    for (const node of sceneNodes(scene)) {
       if (node.type !== "app") {
         continue;
       }
@@ -227,7 +228,7 @@ export function embeddedSourceSettingsForScenes(
   const scenes = rawScenes as SceneJson[];
   const keys = new Set<string>();
   for (const scene of scenes) {
-    for (const node of scene.nodes ?? []) {
+    for (const node of sceneNodes(scene)) {
       if (node.type !== "app") {
         continue;
       }

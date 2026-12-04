@@ -121,64 +121,7 @@
         "persist": "disk"
       }
     ],
-    "nodes": [
-      {
-        "id": "ddeb87bc-e09e-5b47-814d-ec42b72763e9",
-        "type": "event",
-        "position": {
-          "x": 0,
-          "y": 0
-        },
-        "data": {
-          "keyword": "render"
-        }
-      },
-      {
-        "id": "4768e0c1-9688-5e4b-8543-2dc22df6b7e4",
-        "type": "app",
-        "position": {
-          "x": 300,
-          "y": -190
-        },
-        "data": {
-          "keyword": "immichVideos",
-          "config": {}
-        }
-      },
-      {
-        "id": "0b2f313d-18d5-502e-b335-a65c79c0d97f",
-        "type": "app",
-        "position": {
-          "x": 300,
-          "y": 0
-        },
-        "data": {
-          "keyword": "render/image",
-          "config": {
-            "placement": "stretch",
-            "blendMode": "normal"
-          }
-        }
-      }
-    ],
-    "edges": [
-      {
-        "id": "44ad4959-55e0-5c4f-8954-251fa8ea0ae6",
-        "type": "appNodeEdge",
-        "source": "ddeb87bc-e09e-5b47-814d-ec42b72763e9",
-        "target": "0b2f313d-18d5-502e-b335-a65c79c0d97f",
-        "sourceHandle": "next",
-        "targetHandle": "prev"
-      },
-      {
-        "id": "1a385d1b-5dc0-52aa-b494-e4036910d762",
-        "type": "codeNodeEdge",
-        "source": "4768e0c1-9688-5e4b-8543-2dc22df6b7e4",
-        "target": "0b2f313d-18d5-502e-b335-a65c79c0d97f",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/image"
-      }
-    ],
+    "app": "immichVideos",
     "apps": {
       "immichVideos": {
         "name": "Immich videos",

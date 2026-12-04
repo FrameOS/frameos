@@ -13,6 +13,7 @@ finds its app by the name.
 from __future__ import annotations
 
 import json
+from app.utils.scene_app import scene_nodes
 from pathlib import Path
 from typing import Any
 
@@ -82,7 +83,7 @@ def bundle_repo_apps(payload: dict[str, Any]) -> list[str]:
     for scene in scenes if isinstance(scenes, list) else []:
         if not isinstance(scene, dict):
             continue
-        for node in scene.get("nodes") or []:
+        for node in scene_nodes(scene):
             if not isinstance(node, dict) or node.get("type") != "app":
                 continue
             data = node.get("data")

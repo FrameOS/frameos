@@ -124,6 +124,7 @@ export default tseslint.config(
       "**/src/test/shared-spa/monaco-paths.test.ts",
       "**/src/test/shared-spa/app-node-logic.test.ts",
       "**/src/test/shared-spa/scene-json-logic.test.ts",
+      "**/src/test/shared-spa/scene-app-editor.test.ts",
       "**/src/test/shared-spa/select-options.test.ts",
       "**/src/test/shared-spa/select-missing-value.test.tsx",
       // The store error-code wording (2026-09 review §2), same reason.

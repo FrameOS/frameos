@@ -1312,7 +1312,7 @@ export const diagramLogic = kea<diagramLogicType>([
         // selected flag and the measured sizes
         const selectedNodeIds = values.selectedNodeIds
         const currentById = new Map(values.nodes.map((node) => [node.id, node]))
-        const newNodes = scene.nodes.map((n) => {
+        const newNodes = (scene.nodes ?? []).map((n) => {
           const node = withMeasuredSize(n, currentById.get(n.id))
           return selectedNodeIds.includes(n.id) ? { ...node, selected: true } : node
         })
@@ -1323,7 +1323,7 @@ export const diagramLogic = kea<diagramLogicType>([
       if (scene && !equal(scene.edges, oldScene?.edges)) {
         // edges changed on the form, update our local state, but retain the selected flag
         const selectedEdgeId = values.selectedEdgeId
-        const newEdges = scene.edges.map((e) => (e.id === selectedEdgeId ? { ...e, selected: true } : e))
+        const newEdges = (scene.edges ?? []).map((e) => (e.id === selectedEdgeId ? { ...e, selected: true } : e))
         if (!equal(newEdges, values.edges)) {
           actions.setEdges(newEdges)
         }

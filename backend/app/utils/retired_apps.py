@@ -27,6 +27,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Iterable
 
+from app.utils.scene_app import scenes_for_scene_app_runtime
 from app.utils.versions import version_tuple
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -401,6 +402,9 @@ def strip_app_test_files(scenes: list) -> list:
 def scenes_for_runtime(scenes: Any, runtime_version: str | None) -> list:
     """A copy of `scenes` as a runtime of `runtime_version` must receive them."""
     result = copy.deepcopy(scenes) if isinstance(scenes, list) else []
+    # A scene that is one app goes to an older runtime as its graph, before
+    # the restore below walks the nodes (docs/scene-apps.md).
+    result = scenes_for_scene_app_runtime(result, runtime_version)
     lacking = keywords_runtime_lacks(runtime_version)
     restore_apps_in_scenes(result, lacking)
     retire_apps_in_scenes(result, [keyword for keyword in RETIRED_APPS if keyword not in lacking])

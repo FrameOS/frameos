@@ -69,6 +69,7 @@ import Testing
         #expect(one["default"] == nil)
         #expect(SceneLayouts.isLayout(one))
         #expect(one["nodes"] == starter.scene["nodes"])
+        #expect(one["app"] == starter.scene["app"])
     }
 
     @Test func whatEveryScenesWears() {

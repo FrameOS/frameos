@@ -35,6 +35,8 @@
  * under its stricter tsconfig.
  */
 
+import { sceneNodes } from './sceneApp'
+
 /**
  * What an app may ask for. A write only ever lands inside the assets folder, so "files" covers reading the assets folder
  * but never writing it. "frame" is `frameos.frame`: the frame page's facts and powers (Wi-Fi, rotation, scale, render,
@@ -537,7 +539,7 @@ function displayOrder(permissions: Iterable<ScenePermission>, namespaces: Iterab
  */
 export function sceneAccess(scene: unknown): SceneAccess {
   const sceneRecord = record(scene)
-  const nodes = Array.isArray(sceneRecord?.['nodes']) ? (sceneRecord?.['nodes'] as unknown[]) : []
+  const nodes: unknown[] = sceneNodes(sceneRecord)
   const sceneApps = record(sceneRecord?.['apps'])
   const apps: AppAccess[] = []
   const seen = new Set<unknown>()
@@ -627,7 +629,7 @@ export function sceneAppConfigProblem(scene: unknown): string | null {
       return named(keyword)
     }
   }
-  for (const node of Array.isArray(sceneRecord['nodes']) ? (sceneRecord['nodes'] as unknown[]) : []) {
+  for (const node of sceneNodes(sceneRecord)) {
     const nodeRecord = record(node)
     const data = record(nodeRecord?.['data'])
     if (nodeRecord?.['type'] === 'app' && broken(data?.['sources'])) {

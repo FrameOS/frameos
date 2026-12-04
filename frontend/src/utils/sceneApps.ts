@@ -2,6 +2,7 @@ import type { AppConfig, AppNodeData, CodeNodeData, FrameScene, SceneApp } from 
 import { apiFetch } from './apiFetch'
 import { embeddedBuiltinAppSources } from '../generated/builtinApps'
 import { embeddedRepoAppConfigs, embeddedRepoAppSources } from '../generated/repoApps'
+import { sceneNodes } from './sceneApp'
 
 export const javascriptAppSourceFiles = ['app.ts', 'app.js', 'app.tsx', 'app.jsx']
 export const javascriptCatalogAppKeywords = Object.keys(embeddedRepoAppConfigs)
@@ -71,7 +72,7 @@ export function sceneCarriesNim(scene: Partial<FrameScene>): boolean {
     return true
   }
 
-  return (scene.nodes ?? []).some((node) => {
+  return sceneNodes(scene).some((node) => {
     if (node.type === 'app') {
       const data = node.data as AppNodeData | undefined
       return (
