@@ -31,22 +31,29 @@ proc sceneAppKey*(scene: JsonNode): string =
     return ""
   app.getStr()
 
+# The graph as text, read by the scene reader itself (interpreter.readScene)
+# and by `parseJson` here: one constant, no code per node. The app's key goes
+# between the two halves of the nodes, as a JSON string.
+const
+  SceneAppNodesHead = """[{"id":"render","type":"event","position":{"x":0,"y":0},"data":{"keyword":"render"}},""" &
+    """{"id":"app","type":"app","position":{"x":0,"y":200},"data":{"keyword":"""
+  SceneAppNodesTail = ""","config":{}}},""" &
+    """{"id":"image","type":"app","position":{"x":300,"y":0},"data":{"keyword":"render/image","config":{"placement":"stretch"}}}]"""
+  SceneAppEdgesText* = """[{"id":"render-image","type":"appNodeEdge","source":"render","target":"image",""" &
+    """"sourceHandle":"next","targetHandle":"prev"},""" &
+    """{"id":"app-image","type":"codeNodeEdge","source":"app","target":"image",""" &
+    """"sourceHandle":"fieldOutput","targetHandle":"fieldInput/image"}]"""
+
+proc sceneAppNodesText*(app: string): string =
+  ## The nodes of the graph a scene that is `app` stands for, as JSON text.
+  SceneAppNodesHead & escapeJson(app) & SceneAppNodesTail
+
 proc sceneAppNodes*(app: string): JsonNode =
   ## The nodes of the graph a scene that is `app` stands for.
-  %*[
-    {"id": "render", "type": "event", "position": {"x": 0, "y": 0},
-     "data": {"keyword": "render"}},
-    {"id": "app", "type": "app", "position": {"x": 0, "y": 200},
-     "data": {"keyword": app, "config": {}}},
-    {"id": "image", "type": "app", "position": {"x": 300, "y": 0},
-     "data": {"keyword": "render/image", "config": {"placement": "stretch"}}}]
+  parseJson(sceneAppNodesText(app))
 
 proc sceneAppEdges*(): JsonNode =
-  %*[
-    {"id": "render-image", "type": "appNodeEdge", "source": "render", "target": "image",
-     "sourceHandle": "next", "targetHandle": "prev"},
-    {"id": "app-image", "type": "codeNodeEdge", "source": "app", "target": "image",
-     "sourceHandle": "fieldOutput", "targetHandle": "fieldInput/image"}]
+  parseJson(SceneAppEdgesText)
 
 proc sceneNodes*(scene: JsonNode): JsonNode =
   ## A scene's nodes, those of the graph it stands for when it is one app.

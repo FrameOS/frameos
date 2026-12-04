@@ -297,7 +297,11 @@ const SamplesDir = "../repo/scenes/samples"
 # What reaches the network or the host and so draws differently between two
 # renders (test_repo_scenes_differential.nim keeps the full list): a
 # bracketing render of the program skips whatever still disagrees with itself.
-let skipTemplates = toHashSet(["Gallery", "Scene store", "Browser"])
+let skipTemplates = toHashSet(["Gallery", "Scene store", "Browser",
+  # live departures that move between two renders (TfL answers with no key;
+  # test_repo_scenes_differential.nim's `transitBoard`)
+  "Transit departures (Boston, USA)", "Transit departures (GTFS-Realtime, any country)",
+  "Transit departures (London, UK)", "Transit departures (Norway)"])
 
 putEnv("FRAMEOS_E2E_FIXED_EPOCH", "1767225600")
 availableRenderBytesOverride = 8 * 1024 * 1024

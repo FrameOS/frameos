@@ -1940,42 +1940,8 @@ template programRun(scene: InterpretedFrameScene, context: ExecutionContext, ent
       if scene.programDepth == 0:
         scene.values.setLen(0)
 
-proc runSceneApp(scene: InterpretedFrameScene, context: ExecutionContext) =
-  ## The render of a scene that is one app (scene_compiler.singleApp), with
-  ## no program: what the program's render listener did, step for step and
-  ## with the same log lines. The image node's hints are offered, the app's
-  ## value set as its image (an app that throws gets its error painted
-  ## there), the hints withdrawn and the image node run. No node cache: the
-  ## shape has none.
-  let appId = scene.program.sceneApp
-  let imageId = scene.program.sceneImage
-  let profile = scene.program.profile
-  try:
-    let image = scene.appOf(imageId)
-    if profile: scene.profileStart(imageId, false, context)
-    let offered = scene.offerImageHints(imageId, image.appKeyword, context)
-    try:
-      let app = scene.appOf(appId)
-      if profile: scene.profileStart(appId, true, context)
-      let value = getInterpretedApp(app.appKeyword, app, context)
-      if profile: scene.profileEnd(appId, true, value, context)
-      setInterpretedAppField(image.appKeyword, image, "image", value)
-    except Exception as e:
-      if scene.profiles.len > 0 and scene.profiles[^1].nodeId == appId:
-        discard scene.profiles.pop()
-      scene.logger.log(%*{"event": "interpreter:setField:error", "sceneId": scene.id.string,
-        "nodeId": imageId.int, "input": "image", "error": e.msg, "stacktrace": e.getStackTrace(),
-        "producer": appId.int})
-      scene.paintInputError(image, "image", e.msg, context)
-    withdrawImageHints(image.appKeyword, offered, context)
-    runInterpretedApp(image.appKeyword, image, context)
-    if profile: scene.profileEnd(imageId, false, VNone(), context)
-  except Exception as e:
-    if scene.profiles.len > 0 and scene.profiles[^1].nodeId == imageId:
-      discard scene.profiles.pop()
-    scene.logger.log(%*{"event": "runEventInterpreted:error", "sceneId": scene.id.string,
-      "contextEvent": context.event, "nodeId": imageId.int, "error": e.msg,
-      "stacktrace": e.getStackTrace()})
+proc runSceneApp(scene: InterpretedFrameScene, context: ExecutionContext)
+  ## Below, beside the listeners' error line.
 
 proc asProgram(scene: InterpretedFrameScene) =
   ## A scene that is one app asked for a node by id (an app's `execNode` or
@@ -2209,10 +2175,52 @@ proc applyPublicStateFromPayload(scene: InterpretedFrameScene, payload: JsonNode
 
 {.push boundChecks: off, overflowChecks: off, rangeChecks: off.}
 
+proc errorLine(scene: FrameScene, event: string, nodeId: NodeId, e: ref Exception): JsonNode =
+  ## An error's log line: `nodeId` is how the editor puts it on its node
+  ## (frameRuntimeErrors.ts).
+  %*{"event": event, "sceneId": scene.id, "nodeId": nodeId.int, "error": $e.msg,
+    "stacktrace": e.getStackTrace()}
+
 proc logListenerError(scene: FrameScene, event: string, nodeId: NodeId, e: ref Exception) =
-  ## `nodeId` is how the editor puts the error on its node (frameRuntimeErrors.ts).
-  scene.logger.log(%*{"event": "runEventInterpreted:error", "sceneId": scene.id,
-    "contextEvent": event, "nodeId": nodeId.int, "error": $e.msg, "stacktrace": e.getStackTrace()})
+  let line = scene.errorLine("runEventInterpreted:error", nodeId, e)
+  line["contextEvent"] = %event
+  scene.logger.log(line)
+
+proc runSceneApp(scene: InterpretedFrameScene, context: ExecutionContext) =
+  ## The render of a scene that is one app (scene_compiler.singleApp), with
+  ## no program: what the program's render listener did, step for step and
+  ## with the same log lines. The image node's hints are offered, the app's
+  ## value set as its image (an app that throws gets its error painted
+  ## there), the hints withdrawn and the image node run. No node cache: the
+  ## shape has none.
+  let appId = scene.program.sceneApp
+  let imageId = scene.program.sceneImage
+  let profile = scene.program.profile
+  try:
+    let image = scene.appOf(imageId)
+    if profile: scene.profileStart(imageId, false, context)
+    let offered = scene.offerImageHints(imageId, image.appKeyword, context)
+    try:
+      let app = scene.appOf(appId)
+      if profile: scene.profileStart(appId, true, context)
+      let value = getInterpretedApp(app.appKeyword, app, context)
+      if profile: scene.profileEnd(appId, true, value, context)
+      setInterpretedAppField(image.appKeyword, image, "image", value)
+    except Exception as e:
+      if scene.profiles.len > 0 and scene.profiles[^1].nodeId == appId:
+        discard scene.profiles.pop()
+      let line = scene.errorLine("interpreter:setField:error", imageId, e)
+      line["input"] = %"image"
+      line["producer"] = %appId.int
+      scene.logger.log(line)
+      scene.paintInputError(image, "image", e.msg, context)
+    withdrawImageHints(image.appKeyword, offered, context)
+    runInterpretedApp(image.appKeyword, image, context)
+    if profile: scene.profileEnd(imageId, false, VNone(), context)
+  except Exception as e:
+    if scene.profiles.len > 0 and scene.profiles[^1].nodeId == imageId:
+      discard scene.profiles.pop()
+    scene.logListenerError(context.event, imageId, e)
 
 proc listensFor(scene: InterpretedFrameScene, event: string): bool {.inline.} =
   ## An event node of its own listens for `event`.
@@ -3249,16 +3257,10 @@ proc sceneAppGraph(scene: FrameSceneInput) =
       scene.apps[scene.app].kind != JObject:
     scene.app = ""
     return
-  for node in sceneAppNodes(scene.app):
-    let id = node["id"].getStr()
-    let data = node["data"]
-    data["__frameosSourceNodeId"] = newJString(id)
-    scene.nodes.add DiagramNode(id: mapSourceNodeId(id), nodeType: node["type"].getStr(), data: data)
-  for edge in sceneAppEdges():
-    scene.edges.add DiagramEdge(id: mapSourceNodeId(edge["id"].getStr()),
-      source: mapSourceNodeId(edge["source"].getStr()), target: mapSourceNodeId(edge["target"].getStr()),
-      sourceHandle: edge["sourceHandle"].getStr(), targetHandle: edge["targetHandle"].getStr(),
-      edgeType: edge["type"].getStr())
+  var i = 0
+  scene.nodes = readList(sceneAppNodesText(scene.app), i, readNode)
+  i = 0
+  scene.edges = readList(SceneAppEdgesText, i, readEdge)
 
 proc readScene(s: string, i: var int, withFiles: bool): FrameSceneInput =
   ## `withFiles`: the apps' files stay in `apps` (sfResident).
