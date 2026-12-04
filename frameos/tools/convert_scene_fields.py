@@ -27,30 +27,30 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 BUILTIN_APPS = os.path.join(ROOT, "frameos", "src", "apps")
+sys.path.insert(0, os.path.join(ROOT, "backend"))
+from app.utils.app_config import parse_app_config  # noqa: E402  (the one strict reader of a config.json)
+
+# docs/scene-value-fixtures.json; frontend/src/utils/sceneValues.ts is the same rule.
 INTEGER = re.compile(r"^-?\d+$")
+DECIMAL = re.compile(r"^-?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$")
+MAX_SAFE_INTEGER = 2**53 - 1
 FORWARDING_HANDLES = ("fieldOutput", "stateOutput")
 
 
 def app_fields(scene, keyword, cache={}):
     """{name: type} of an app's config.json: the scene's own, else a built-in's."""
     app = (scene.get("apps") or {}).get(keyword)
-    text = None
     if isinstance(app, dict) and isinstance(app.get("sources"), dict):
-        text = app["sources"].get("config.json")
-    elif keyword not in cache:
-        path = os.path.join(BUILTIN_APPS, keyword, "config.json")
-        cache[keyword] = open(path).read() if os.path.exists(path) else None
-        text = cache[keyword]
+        config = parse_app_config(app["sources"].get("config.json"))
     else:
-        text = cache[keyword]
-    try:
-        config = json.loads(text) if isinstance(text, str) else {}
-    except ValueError:
-        return {}
+        if keyword not in cache:
+            path = os.path.join(BUILTIN_APPS, keyword, "config.json")
+            cache[keyword] = parse_app_config(open(path).read()) if keyword and os.path.exists(path) else None
+        config = cache[keyword]
     fields = {}
-    for field in config.get("fields") or []:
+    for field in (config or {}).get("fields") or []:
         if isinstance(field, dict) and isinstance(field.get("name"), str) and field["name"] not in fields:
-            fields[field["name"]] = field.get("type") or ""
+            fields[field["name"]] = field.get("type") if isinstance(field.get("type"), str) else ""
     return fields
 
 
@@ -101,19 +101,21 @@ def drop_forwarding_state_nodes(scene):
 
 
 def typed(value, field_type):
+    """How a value of a field of `field_type` is written (docs/scene-value-fixtures.json `value`)."""
     if not isinstance(value, str):
         return value
-    if field_type == "boolean" and value.strip().lower() in ("true", "false"):
-        return value.strip().lower() == "true"
-    if field_type == "integer" and INTEGER.match(value.strip()):
-        return int(value.strip())
-    if field_type == "float":
-        try:
-            number = float(value)
-        except ValueError:
-            return value
-        if math.isfinite(number) and value.strip() == value and value:
-            return int(number) if INTEGER.match(value) else number
+    if field_type == "boolean":
+        text = value.strip().lower()
+        return True if text == "true" else False if text == "false" else value
+    if field_type == "integer":
+        text = value.strip()
+        if INTEGER.match(text) and abs(int(text)) <= MAX_SAFE_INTEGER:
+            return int(text)
+        return value
+    if field_type == "float" and DECIMAL.match(value):
+        number = float(value)
+        if math.isfinite(number):
+            return int(number) if number.is_integer() and abs(number) <= MAX_SAFE_INTEGER else number
     return value
 
 
@@ -122,7 +124,7 @@ def type_values(scene):
     for field in scene.get("fields") or []:
         if isinstance(field, dict) and "value" in field:
             new = typed(field["value"], field.get("type") or "")
-            if type(new) is not type(field["value"]):
+            if new is not field["value"]:
                 field["value"] = new
                 changed += 1
     for node in scene.get("nodes") or []:
@@ -135,7 +137,7 @@ def type_values(scene):
         fields = app_fields(scene, data.get("keyword") or "")
         for key, value in list(config.items()):
             new = typed(value, fields.get(key, ""))
-            if type(new) is not type(value):
+            if new is not value:
                 config[key] = new
                 changed += 1
     return changed
@@ -181,4 +183,5 @@ def main():
         sys.exit(1)
 
 
-main()
+if __name__ == "__main__":
+    main()

@@ -120,3 +120,16 @@ do. Built-in Nim apps are not changed: they are leaving the image (decision
 Of the samples, one app field met an unset, unwired scene field of the same
 name with another value before this rule (Weather's `hours`, on panels in
 current and daily mode, which draw no hours).
+
+## Typed values
+
+A field's value is written as what it is: a `boolean` field's as `true` /
+`false`, an `integer` or `float` field's as a JSON number, in a scene
+field's `value` and in an app node's config alike (`docs/scene-value-fixtures.json`;
+`frontend/src/utils/sceneValues.ts`, `frameos/tools/convert_scene_fields.py`).
+Text that is no such value (`"yes"`, `" 1.5"`, `"Infinity"`, an integer past
+2^53) stays text. Every supported runtime reads both forms (JS apps since
+May 2026, `runtimeConfigFromNode`; Nim apps since September,
+`app_config.nim`; scene fields through `valueFromJsonByType`), and the planner
+reads `0` and `"0"` alike (`configFieldString`), so no plane lowers it for an
+older frame. A state node's `data.value` is not a field and stays as it is.
