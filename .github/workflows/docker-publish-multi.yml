@@ -1373,7 +1373,7 @@ jobs:
               | sed -n 's/^.*certificate SHA-256 digest: //p' | sort -u)
             [ -n "$cert" ] || { echo "::error::$apk does not verify"; exit 1; }
             if [ "$(printf '%s\n' "$cert" | wc -l)" -ne 1 ]; then
-              echo "::error::$apk has more than one signing certificate: $(echo $cert)"
+              echo "::error::$apk has more than one signing certificate: $(printf '%s' "$cert" | tr '\n' ' ')"
               exit 1
             fi
             if [ -f "$pinned" ] && [ "$cert" != "$(tr -d '[:space:]' < "$pinned")" ]; then
