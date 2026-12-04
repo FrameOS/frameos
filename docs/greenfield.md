@@ -613,7 +613,7 @@ behind a required upgrade stop (`docs/upgrade-stops.md`).
 - [x] **0.2 The freeze** above, written into AGENTS.md beside the rules it
   replaces, so a new subsystem does not add to what is being taken apart.
   (2026-12-04: AGENTS.md "Where the runtime is going".)
-- [ ] **0.3 Baselines**, recorded here when taken, on the bench boards
+- [x] **0.3 Baselines**, recorded below ("0.3 Baselines") when taken, on the bench boards
   (`.claude/skills/frame-bench`, booked):
   - image bytes per subsystem: the v2026.11.17 JSON above;
   - a tap on the SenseCAP home panel (76–83 ms of render, 85–90 ms to
@@ -641,6 +641,155 @@ behind a required upgrade stop (`docs/upgrade-stops.md`).
   gate opens ("not before December 2026"): one execution model fewer
   (`compiledScenes`, `registerCompiledScene`, `js_app_runtime.nim`, the
   Python→Nim codegen) before the others move.
+
+
+#### 0.3 Baselines (main 835feeb2b, 2026.12.0, measured 2026-12-04)
+
+All board numbers are from the image `2026.12.0-main-835feeb`. It was built from origin/main 835feeb2b with `~/.frameos-bench/firmware/build.sh` and flashed to each board at 230400 baud: the generic image on the SenseCAP Indicator and the E1002, the 32mb image on the E1003. Boards hang off flasher-one (SenseCAP usb:10, E1002 usb:7, E1003 usb:8). Each was driven through `framebench.console.Console`, and the probe scripts (and their raw output) are kept on the bench host in `~/.frameos-bench/greenfield-baselines/`.
+
+"Isolated" means `set backend http://127.0.0.1:9` for the run, so no backend pull lands in a measured render. Each board's backend was restored afterwards. A median is written as m (min–max, n).
+
+##### Size (decision 1's table, ESP32-S3 generic, 8 MB layout)
+
+Source: the build's `firmware-size.json`, set against the v2026.11.17 release asset `frameos-2026.11.17-esp32-s3-generic-size.json`. The 11.17 column reproduces the doc's existing table.
+
+| What | v2026.11.17 | main 835feeb | Δ |
+|---|---:|---:|---:|
+| App image | 3,401,008 | **3,420,688** | +19,680 |
+| Share of the 3,604,480 B slot | 94.36 % | **94.90 %** | +0.54 pt |
+| Over the 90 % line (3,244,032) | 156,976 | **176,656** | +19,680 |
+| Free in the slot | 203,472 | 183,792 | −19,680 |
+| Nim, total (core + stdlib + apps + packages + font) | 1,495,625 | 1,497,408 | +1,783 |
+| · FrameOS core (Nim) | 1,240,677 | 1,244,479 | +3,802 |
+| · Nim stdlib | 119,409 | 118,926 | −483 |
+| · FrameOS apps (Nim) | 56,111 | 55,190 | −921 |
+| · Nim packages | 18,293 | 17,678 | −615 |
+| · Embedded font | 61,135 | 61,135 | 0 |
+| pixie | 348,189 | 354,885 | +6,696 |
+| · paths.nim | 71,941 | 72,191 | +250 |
+| · fileformats/svg.nim | 56,574 | 63,468 | +6,894 |
+| · images.nim | 37,110 | 36,712 | −398 |
+| · webp / jpeg / png / bmp / gif | 35,424 / 31,567 / 17,575 / 7,398 / 5,534 | 35,314 / 31,365 / 17,665 / 7,226 / 5,648 | −110 / −202 / +90 / −172 / +114 |
+| js_runtime | 192,750 | 192,457 | −293 |
+| · app_runtime.nim | 148,215 | 147,750 | −465 |
+| utils | 166,298 | 164,938 | −1,360 |
+| · image / asset_colors / status_screen / text / svg_frames | 35,731 / 19,008 / 15,226 / 12,506 / 8,830 | 35,359 / 17,853 / 14,392 / 12,321 / 9,803 | −372 / −1,155 / −834 / −185 / +973 |
+| ui | 108,115 | 106,978 | −1,137 |
+| · layout / events / tailwind / keyboard | 58,738 / 27,554 / 10,377 / 7,802 | 57,775 / 27,507 / 10,306 / 7,746 | −963 / −47 / −71 / −56 |
+| Graph, total | 180,383 | 179,191 | −1,192 |
+| · interpreter.nim | 76,231 | 76,042 | −189 |
+| · scene_compiler.nim | 24,246 | 24,091 | −155 |
+| · planner + values + spool + apps | 23,795 | 23,868 | +73 |
+| · Nim apps | 56,111 | 55,190 | −921 |
+| · (types.nim, not in the graph row) | 7,915 | 7,922 | +7 |
+| Built-in scenes | 80,035 | 80,058 | +23 |
+| · settings / switcher | 58,925 / 21,110 | 58,956 / 21,102 | +31 / −8 |
+| C↔Nim boundary | 74,620 | 75,358 | +738 |
+| event_loop + input_state + single_scene_host + scene_rhythm | 70,625 | 68,782 | −1,843 |
+| stdlib + packages | 137,702 | 136,604 | −1,098 |
+| QuickJS | 358,678 | 358,289 | −389 |
+| fos_* firmware shell (C) | 277,740 | 282,678 | +4,938 |
+| String pool | 148,296 | 150,045 | +1,749 |
+| Storage (SPIFFS / FatFS / SD / NVS) | 88,691 | 95,535 | +6,844 |
+| Display drivers (C) | 86,291 | 90,287 | +3,996 |
+| mbedTLS + certificates / Wi-Fi / lwIP / IDF misc | — | 121,162 / 292,428 / 120,104 / 306,074 | −16 / +25 / +72 / +322 |
+
+Since 11.17 the image grew 19,680 B. The growth is storage +6.8 KB, pixie's SVG reader +6.9 KB, the fos shell +4.9 KB, display drivers +4.0 KB and the string pool +1.7 KB. Deleting compiled scenes saved no flash on the ESP32, because they were never in its image.
+
+##### Memory (heapinfo over usb_api, and `status`.memory)
+
+| What | Board | Number | How |
+|---|---|---:|---|
+| PSRAM free / min_ever_free / largest block | SenseCAP Indicator (8 MB PSRAM, 480x480 RGB LCD) | 3,861,012 / **3,414,420** / 3,801,088 of 8,388,608 | `framebench.benchmarks.heapinfo`, fresh boot (`restart`) on Calculator, 30 s after the first render, isolated, n = 1 |
+| Internal free / min_ever_free / largest | SenseCAP | 76,995 / **56,763** / 38,912 | same |
+| Internal, malloc-able free / min_ever_free / largest | SenseCAP | 36,028 / 22,300 / 27,648 | same |
+| PSRAM free / min_ever_free / largest | reTerminal E1003 (10.3" IT8951, 32mb image) | 5,017,284 / **4,895,196** / 4,849,664 of 8,388,608 (framebuffer reserve 1,314,144) | heapinfo, fresh boot on Analog clock face, 30 s after boot, n = 1 |
+| Internal free / min_ever_free / largest | E1003 | 115,567 / **95,463** / 53,248 | same |
+| Internal, malloc-able free / min_ever_free / largest | E1003 | 62,104 / 42,000 / 31,744 | same |
+| PSRAM free / min_ever_free / largest | reTerminal E1002 (7.3" Spectra 6, EPD_7in3e, 8 MB) | 5,796,160 / **5,333,316** / 5,505,024 of 8,388,608 (framebuffer reserve 192,000) | heapinfo, awake on Big typographic clock 30 s after a `render`. The boot had begun at a timer wake and run several renders (no fresh `restart`), n = 1 |
+| Internal free / min_ever_free / largest | E1002 | 77,279 / **49,951** / 38,912 | same |
+| Internal, malloc-able free / min_ever_free / largest | E1002 | 37,072 / 20,732 / 21,504 | same |
+| Allocations per frame | — | **not measured** | The tree has no allocation-count probe. The ~560 a frame in docs/realtime-todo.md item 5 came from an instrumented build on 2026-10-25, and repeating it needs that instrumentation built again. |
+
+##### Taps and input (LCD: SenseCAP Indicator, ST7701S 480x480 RGB)
+
+All runs were isolated. `touch tap <x> <y>` goes through the touch task. A render line's "render N ms" is the render task's time for the scene, and "done in" runs to the present. Taps with `set debug 1` print the probe split, of which the table gives medians.
+
+| What | Board | Number | How |
+|---|---|---:|---|
+| Home panel card tap: first render after the tap | SenseCAP | **72.5 ms** (64–82, n = 16 over two runs; one outlier at 282) | Home scene, `touch tap 63 132`, debug 0, 8 taps per run |
+| Home card tap: render:done | SenseCAP | **76.5 ms** (68–86, n = 16; outlier 286) | same |
+| Home card tap: renders after the first | SenseCAP | two of ~25 ms, then one of ~3 ms | same |
+| Home card tap, split (debug 1, taps 2–8) | SenseCAP | scene 79.5 · app 69.5 · get 7.5 · walk 3.1 · layout 7.0 (first tap 10.2) · emit 3.1 · parse 4.2 · damage 24.0 (copy 20.9) · raster 14.0 (first tap 33.8) · native 4.7 · settle 0.3 · persist 0.6 · input 12.4 | probe split on the render line, n = 7 |
+| Home card tap, around the app node (scene − app) | SenseCAP | **9.6 ms** (8.7–10.0, n = 7): native 4.7 + settle 0.3 + persist 0.6 = 5.6 located, **~4 ms not located** | same lines, scene − app − native − settle − persist |
+| Home card tap, render:timeline | SenseCAP | waited 89.8–95.8 (the tap's hold included) · scene 82–88 · total 175–184 | `render:timeline` JSON, debug 1, n = 8 |
+| Calculator key `7` (keys set a signal()): first render | SenseCAP | **62.5 ms** (45–64 typical; 262 once; n = 8) | Calculator sample, `touch tap 69 212`, debug 0 |
+| Calculator `7`: render:done | SenseCAP | **67 ms** (50–68 typical; 266 once; n = 8) | same |
+| Calculator `7`: the burst that follows | SenseCAP | 2 frames, avg **62 ms** (55–67; 167 once; n = 8) | `render:burst` summary |
+| Calculator `7`, split (debug 1) | SenseCAP | scene 66.6 · app 57.2 · get 11.4 · walk 5.2 · layout 7.2 · emit 1.3 · parse 1.6 · damage 21.7 (copy 20.9) · raster 4.4 · native 4.5 · input 4.1 | probe split, n = 7 |
+| Calculator `7`, quiet frames in the burst | SenseCAP | app 48–52 · get 2–3 · damage 19–24 (copy 18–23) · raster 6–11 | same |
+| Calculator `7`, around the app node | SenseCAP | scene − app 9.1–10.5 (n = 5; two lines skewed by a burst) | same |
+| Calculator `7`, render:timeline | SenseCAP | waited 6–10 · scene 52–75 (120 and 293 once) · total 61–83 | debug 1, n = 8 |
+| Lift to DU start (render "done in", which ends when the DU waveform starts) | reTerminal E1003 (IT8951, 1872x1404 shown at its 2x render scale) | **80.5 ms** (68–93, n = 8) at debug 0; 80.5 ms (71–93, n = 8) at debug 1 | Calculator sample, `touch tap` at 8 keypad points, isolated. Each logs `it8951: partial fast, N rect(s) up in 5–16 ms (hash 19–21 ms), waveform started` |
+| E1003 tap: scene render | E1003 | 26 ms (19–32, n = 8) debug 0; with debug 1 scene 18.0–34.3 · app 12.4–28.3 · get 1.4–1.6 · layout 2.4–3.5 · raster 3.1–16.8 (grows with the display's digits) · native 3.0–3.7 | render line + probe |
+| E1003 tap, render:timeline | E1003 | waited 67–68 · scene 21.6–38.0 · update **45.6–58.0** (of which 19–21 ms is the tile hash before the upload) · total 141–162 | debug 1, n = 8 |
+
+##### Animation (SenseCAP Indicator, isolated)
+
+| What | Board | Number | How |
+|---|---|---:|---|
+| JSX DVD Logo Bounce | SenseCAP | **29.0 fps** (28.7–29.2, 4 windows of 10 s); avgMs 30–31, period 33 ms | `render:animation` lines, debug 0 |
+| DVD, get() alone | SenseCAP | **4.5 ms** (4.5–4.6) of app 21.8–22.1, scene 28.8–29.3 | debug 1 `quiet N:` medians, 4 windows of ~280–293 frames |
+| DVD, the rest of a quiet frame | SenseCAP | walk 1.6 · parse 3.3 · damage 2.5 · raster 7.6–7.7 · native 2.0; frames that get logged run 37–41 ms (native 8–9.3) | same |
+| Pixel toys, Hellfire (palette mode, `frameos.pixels`) | SenseCAP | **32.9 fps** (32.9–33.0, 4 windows of 10 s); avgMs 29–30, maxMs 41–75, period 20 ms | Pixel toys sample, `event setCurrentScene {"sceneId":…,"state":{"effect":"fire"}}`, debug 0 |
+| Hellfire, get() alone | SenseCAP | **13.0 ms** (12.9–13.0) of app 22.2, scene 28.5, native 2.3; 31.2–31.3 fps under debug 1 | debug 1 `quiet N:` medians, 4 windows of 311–313 frames |
+
+##### Scene start and the switcher
+
+| What | Board | Number | How |
+|---|---|---:|---|
+| First switcher open after boot | SenseCAP | **858 ms** first render (814–890, n = 3; the 890 at debug 1), then 174–189 and ~32 ms; wall clock to the last frame 1.0–1.2 s | `restart`, Calculator, then `event sceneSwitcher`. Isolated, n = 3 boots |
+| First open, split (debug 1) | SenseCAP | scene 878.7 · app 846.6 · raster 541.0 (glyph 290 × 312 ms) · layout 107.1 · text 65.1 · emit 57.7 · parse 60.2 · get 36.0 · build 37.8 · walk 10.0 | probe split, n = 1 |
+| Second open, same boot | SenseCAP | **317 ms** (288–330, n = 3), then 97–105 and ~32 ms | the same boot, back to Calculator, `event sceneSwitcher` again |
+| Second open, split (debug 1) | SenseCAP | scene 306.5 · raster 174.2 (glyph 290 × 14.4 ms) · layout 14.8 · text 0.3 · get 40.0 | n = 1 |
+
+##### A deep sleeper's timer wake (reTerminal E1002, Spectra 6, attached to its backend)
+
+The scene is Big typographic clock (refreshInterval 60). Deep sleep and `wakeCheckSeconds 0` were set on the backend's `device_config` and over the console (`set deep_sleep 1`, `set wake_check 0`), so the wake's settings sync keeps them. The board was watched for 9 minutes, and both settings were put back afterwards.
+
+Times are host stamps of the console lines, counted from the arrival of the ROM's `rst:0x5 (DSLEEP)` line, at 0.1 s granularity. The chip's own clock reads about 0.4 s more: `W (4242)` printed at host +3.8 s. The ESP log stamps are given where a line has one.
+
+| What | Board | Number | How |
+|---|---|---:|---|
+| ROM + bootloader → app loaded | E1002 | **0.74 s** (`I (739) boot: Loaded app`, every one of n = 11 wakes) | ESP stamp |
+| SD card mounted | E1002 | **1.50 s** on the chip clock (1.18 once, n = 11) | `W (1502) fos_assets_sd: SD assets mounted` |
+| Nim runtime initialized → `wake` event | E1002 | +1.1–1.3 s → +1.5–2.8 s | host stamps, n = 4 |
+| Cloud link's boot commands drained | E1002 | `waitedMs` 1,697–1,992 | `cloud:boot_commands` event. The frame has a cloud link and waits for its boot commands before the scene loads |
+| Scene loaded (`loadScene … resident`) | E1002 | **+3.7–4.2 s** | host stamps, n = 3 |
+| Render start | E1002 | +4.1–4.7 s | n = 3 |
+| Scene start on the wake: first render | E1002 | **2,185 ms** (2,120–2,253, n = 4) + dither+pack 484–495 ms; done in 2,912 ms (2,787–3,261) | render line, debug 0 |
+| The same scene's render while awake | E1002 | 226 ms + dither+pack 478 ms (n = 1). With debug 1 at the 60 s renders of a deep-sleep-mode frame kept awake by the console: 579–662 ms (n = 4) | render line |
+| Wake render, split (debug 1) | E1002 | scene 2,003.9 · app 1,852.7 · raster 1,684.5, of which **card 52 pages in 1,335.8 ms** (the SD card font, read page by page) and glyph 21 × 439.0 ms · prelude 12.5 · compile 109.4 · init 130.5 · native 120.6 · fit 77.7 · get 28.9; render:timeline pass 2,601 · scene 2,726 · before 408 · after 137 · total 5,879 | `set debug 1` kept across the sleep, n = 1 wake. The run was cut short by the restore |
+| Awake render split for comparison (debug 1) | E1002 | card 9 pages in 235.5 ms or 2 in 68.0 ms, or none · glyph 21 × 25–77 ms · compile 105–108 · init 160–237 | n = 4 |
+| `rst` → `sleep` event (asleep) | E1002 | **+7.1–8.35 s** (n = 3); metrics `uptimeSeconds` 6 | host stamps. Then `wakeInSeconds` 52–55 |
+| The same wake with the backend unreachable | E1002 | rst → sleep +10.0–11.3 s (n = 4); scene loaded +4.9–6.0 s, after the failed scenes / settings / commands connects | `set backend http://127.0.0.1:9`, the same scene |
+
+The Spectra waveform is not in these numbers. render:done reports `refresh: updated` 0.1 s after "refreshing display" (timeline `update` 7.5 ms), and the `sleep` event follows at once.
+
+##### Photo change (SenseCAP Indicator, 640x640 JPEG to a 480x480 panel)
+
+| What | Board | Number | How |
+|---|---|---:|---|
+| Baseline JPEG, 640x640, q85, 70,984 B | SenseCAP | **1,314 ms** render (1,305–1,319, n = 7); done in 1,309–1,323 | One-scene test (`usb_api scene-put`): `data/downloadImage` of a `data:` URL, cache off, into `render/image` (cover). The image comes from `tools/frame-bench/benchmarks/image/make_photo.py`. Renders from the `render` command, 5 at debug 0 and 2 at debug 1. Isolated |
+| Progressive JPEG, same picture, 68,523 B | SenseCAP | **1,565 ms** render (1,562–1,574, n = 7) | same |
+
+Not the same path as the old 3.7 s / 6.3 s slideshow figures, which used `localImage` → `zoomPan` from the SD card (Ken Burns). The SenseCAP holds no assets, and usb_api has no asset put, so this measures the decode into `render/image` from a data URL instead. The two are not comparable.
+
+##### Not measured
+
+- **Allocations per frame.** The tree has no allocation-count probe. The ~560 a frame in docs/realtime-todo.md item 5 came from an instrumented build on 2026-10-25.
+- **The slideshow's Ken Burns path (`localImage` → `zoomPan`) on the Indicator.** The SenseCAP has no SD card assets, and usb_api has no asset put. The photo rows above measure the JPEG decode into `render/image` instead.
+- **A first switcher open on the E1002 / E1003.** It was measured on the SenseCAP only.
 
 ## Step 1: the app as the unit (decision 3)
 
