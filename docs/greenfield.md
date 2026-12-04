@@ -601,8 +601,18 @@ behind a required upgrade stop (`docs/upgrade-stops.md`).
   (decision 4); the open decisions at the end of this page as their steps
   come. The flash layout (decision 8) is not one of them: no step waits for
   it.
-- [ ] **0.2 The freeze** above, written into AGENTS.md beside the rules it
+  - **Taken 2026-12-04** (owner): C is the native language, reached
+    **gradually**: Nim stays for now and shrinks by replacement, and may
+    stay where its checks are what keep code safe (memory safety: a reader of
+    bytes the frame did not make). **Binary size stays the first
+    objective.** So what stands in for a caught Defect is, for now, the
+    Defect: code that keeps Nim keeps it, and a part moved to C answers
+    the question when it moves.
+  - Still open: the two `docs/ui-todo.md` revisions (decision 4, needed by
+    step 4) and the open decisions below as their steps come.
+- [x] **0.2 The freeze** above, written into AGENTS.md beside the rules it
   replaces, so a new subsystem does not add to what is being taken apart.
+  (2026-12-04: AGENTS.md "Where the runtime is going".)
 - [ ] **0.3 Baselines**, recorded here when taken, on the bench boards
   (`.claude/skills/frame-bench`, booked):
   - image bytes per subsystem: the v2026.11.17 JSON above;
@@ -625,7 +635,9 @@ behind a required upgrade stop (`docs/upgrade-stops.md`).
     step 5.5's codec port is measured against;
   - a deep sleeper's wake by phase (mount, scene, picture, asleep: decision
     10's table), for steps 1.5 and 6.2.
-- [ ] **0.4 Delete compiled scenes** when `docs/convergence-todo.md` item 1's
+- [x] **0.4 Delete compiled scenes** (done in 2026.12.0, #1239: every
+  scene runs in the interpreter, `docs/nim-to-js-conversion.md` is the way
+  across) when `docs/convergence-todo.md` item 1's
   gate opens ("not before December 2026"): one execution model fewer
   (`compiledScenes`, `registerCompiledScene`, `js_app_runtime.nim`, the
   Python→Nim codegen) before the others move.
@@ -659,17 +671,40 @@ runtime's, on both planes.
   they live on `/state` beside the scene slots and count in
   `hardware.storage`. The first package is the desktops' helpers: delete the
   six to eight copies and the copy checks in `test_windowed_desktops.nim`.
+  - **Not started (2026-12-04)**, sized: the thirteen functions the copy
+    checks pin are 15.3 KB of source once and 82.0 KB across the eight
+    desktops, 66.7 KB repeated. A frame holding one desktop gains nothing
+    from a package; one holding several gains about 15 KB of source and
+    its bytecode per extra desktop. The work is the scene store's (a package
+    beside the slots on `/state`, counted in `hardware.storage`), both
+    planes' pushes, the editor and the store, more than this step's PR.
 - [ ] **1.5 A bytecode cache on the device.** The bytecode the device
   compiled for a scene's program, its apps and its packages is kept on
   storage, keyed by the source's hash and the QuickJS, quickts and kit
   versions, and read at the next start. Measure the deep sleeper's wake
   from 0.3; on an ESP32 it is a cache, never part of the scene's set.
+  - **Measured, not built (2026-12-04).** On a host (x86, `-d:release`) the
+    246 JS modules of the samples compile in 167 ms and read from their
+    bytecode in 9.4 ms (18x), the largest (the Code editor's 79 KB
+    `app.tsx`) 8.2 ms against 0.24 ms; the bytecode is 83 % of the source
+    (2.58 MB against 3.11 MB). On an ESP32 the cache is a file read, and a
+    SPIFFS lookup by name is ~0.5 s on the 32 MB boards' `/state`: more than
+    a small scene's compile. So the win needs the S3's own compile time and
+    a store that finds the file without a lookup (the scene store's one
+    directory listing): wait for the deep sleeper's wake by phase (0.3).
 - [ ] **1.6 Decision: the program from the plane.** Port
   `scene_compiler.nim` to the shared TypeScript, pinned to the Nim one by a
   corpus of programs, and let scenes arrive with their program. The device
   compiler can leave the image (−24 KB) only once a frame with no plane
   (store installs) and the Code editor on the frame have a compiler
   elsewhere; until then it stays, and 1.5 makes it cheap.
+  - **Measured (2026-12-04):** a scene that is one app, 98 of the 163
+    samples, already needs no program (1.1): `scene_compiler.compileScene`
+    writes none and the frame compiles nothing at its start. The compiler
+    and what only it reaches are 24,694 B of the image
+    (`embedded/esp32/tools/cut_reach.py` over the linker map and the
+    objects' relocations, cut at `compileScene`). The decision stays open:
+    a frame with no plane and the Code editor still compile on the frame.
 - [ ] **1.7 Decision: the graph's runtime off the device.** The compiler is
   24 KB; what runs the graph is the rest of the 180 KB (decision 1's
   table). Once a graph arrives as a module (1.6), its nodes are calls: the
@@ -682,6 +717,15 @@ runtime's, on both planes.
   (the fusions the planner gave must come out of the calls: a decode into
   the canvas, no second image). Take it before step 5.5: what leaves here
   is never ported.
+  - **Measured (2026-12-04):** cutting the image's call graph at the
+    compiler, the graph's entry points (`sceneGraph`, `ensureProgram`,
+    `programNative`, `cacheLookup`, the planner) and the Nim apps'
+    (`initApp`, `getApp`, `runApp`, `setAppField`) leaves 159,401 B
+    unreachable: the compiler 24.8 KB, the interpreter's graph half
+    18.6 KB, the Nim apps and what only they reach 76.6 KB (the fifteen
+    apps, `utils/text`, the resampler's paths), the planner 7.8 KB. Inside
+    the −120 to −165 KB of `docs/perf-todo.md`. What the calls must keep
+    (decode, resample, text, split as natives) comes back out of that.
 
 ## Step 2: the bridge (decision 5)
 
