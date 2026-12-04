@@ -55,7 +55,7 @@ export function appFieldTypes(config: unknown): AppFieldTypes {
 
 /**
  * The scene with its fields' values and its app nodes' config typed. An app's field types come from the
- * scene's own `apps` (its config.json, read strictly) or, for a built-in, from `builtinConfig`. Returns the
+ * scene's own `apps` (its config.json, read strictly) or, for a built-in, from `builtinConfig` (the SPA's is `typedSceneForSave`). Returns the
  * same object when nothing changes, a copy otherwise.
  */
 export function typedSceneValues<T extends Record<string, any>>(
@@ -76,17 +76,19 @@ export function typedSceneValues<T extends Record<string, any>>(
         return { ...field, value }
       })
     : scene.fields
-  const cache: Record<string, AppFieldTypes> = {}
+  const cache = new Map<string, AppFieldTypes>()
   const typesOf = (keyword: string): AppFieldTypes => {
-    if (!(keyword in cache)) {
+    let types = cache.get(keyword)
+    if (!types) {
       const own = scene.apps && typeof scene.apps === 'object' ? scene.apps[keyword] : undefined
       const sources = own && typeof own === 'object' ? own.sources : undefined
-      cache[keyword] =
+      types =
         sources && typeof sources === 'object'
           ? appFieldTypes(parseAppConfig(sources['config.json']))
           : appFieldTypes(builtinConfig(keyword))
+      cache.set(keyword, types)
     }
-    return cache[keyword]
+    return types
   }
   const nodes = Array.isArray(scene.nodes)
     ? scene.nodes.map((node: any) => {

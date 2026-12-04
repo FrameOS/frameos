@@ -30,13 +30,14 @@ def test_scene(case):
     assert json.dumps(scene, sort_keys=True) == json.dumps(case["out"], sort_keys=True)
 
 
-def test_the_samples_are_typed():
-    """Every sample's values are written typed: run the converter with --no-fields."""
+def test_the_repo_scenes_are_converted():
+    """Every repo scene's values are written typed, and no state node only
+    forwards a field the runtime gives the app itself (docs/scene-apps.md)."""
     pending = []
     for path in sorted((ROOT / "repo" / "scenes").glob("**/scenes.json")):
         scenes = json.loads(path.read_text())
         for scene in scenes if isinstance(scenes, list) else []:
-            if convert.type_values(scene):
+            if convert.type_values(scene) or convert.drop_forwarding_state_nodes(scene):
                 pending.append(str(path.relative_to(ROOT)))
                 break
     assert pending == [], f"run python3 frameos/tools/convert_scene_fields.py: {pending[:5]}"
