@@ -50,9 +50,9 @@
         "data": {
           "keyword": "icalJson",
           "config": {
-            "exportCount": "80",
-            "addLocation": "true",
-            "addUrl": "false"
+            "exportCount": 80,
+            "addLocation": true,
+            "addUrl": false
           },
           "cache": {
             "enabled": true,
@@ -100,42 +100,6 @@
             "duration": 300
           }
         }
-      },
-      {
-        "id": "state-url",
-        "type": "state",
-        "position": {
-          "x": -640,
-          "y": -300
-        },
-        "data": {
-          "keyword": "url",
-          "value": ""
-        }
-      },
-      {
-        "id": "state-theme",
-        "type": "state",
-        "position": {
-          "x": 40,
-          "y": -560
-        },
-        "data": {
-          "keyword": "theme",
-          "value": "light"
-        }
-      },
-      {
-        "id": "state-clock",
-        "type": "state",
-        "position": {
-          "x": 40,
-          "y": -490
-        },
-        "data": {
-          "keyword": "clock",
-          "value": "24h"
-        }
       }
     ],
     "edges": [
@@ -172,35 +136,11 @@
         "type": "codeNodeEdge"
       },
       {
-        "id": "url-feed",
-        "source": "state-url",
-        "target": "feed",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/url",
-        "type": "codeNodeEdge"
-      },
-      {
         "id": "today-parse",
         "source": "today",
         "target": "parse",
         "sourceHandle": "fieldOutput",
         "targetHandle": "fieldInput/exportFrom",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "state-theme-edge",
-        "source": "state-theme",
-        "target": "picture",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/theme",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "state-clock-edge",
-        "source": "state-clock",
-        "target": "picture",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/clock",
         "type": "codeNodeEdge"
       }
     ],

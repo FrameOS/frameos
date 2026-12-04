@@ -36,7 +36,7 @@
         "name": "home",
         "type": "boolean",
         "label": "Show the scene list as a home screen",
-        "value": "true",
+        "value": true,
         "access": "public",
         "persist": "disk"
       },
@@ -44,7 +44,7 @@
         "name": "date",
         "type": "boolean",
         "label": "Show the date",
-        "value": "true",
+        "value": true,
         "access": "public",
         "persist": "disk"
       },
@@ -52,7 +52,7 @@
         "name": "swipes",
         "type": "boolean",
         "label": "Home screen: how to get around (the keys and the swipes)",
-        "value": "true",
+        "value": true,
         "access": "public",
         "persist": "disk"
       },
@@ -60,7 +60,7 @@
         "name": "signal",
         "type": "boolean",
         "label": "Show the Wi-Fi signal",
-        "value": "true",
+        "value": true,
         "access": "public",
         "persist": "disk"
       },
@@ -68,7 +68,7 @@
         "name": "battery",
         "type": "boolean",
         "label": "Show the battery",
-        "value": "true",
+        "value": true,
         "access": "public",
         "persist": "disk"
       },
@@ -98,7 +98,7 @@
         "name": "refresh",
         "type": "boolean",
         "label": "Action key once: also draw the picture again",
-        "value": "true",
+        "value": true,
         "access": "public",
         "persist": "disk"
       },

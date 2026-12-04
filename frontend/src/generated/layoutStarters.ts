@@ -75,7 +75,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "showWindow",
           "type": "boolean",
           "label": "Show window",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         },
@@ -83,7 +83,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "showIcons",
           "type": "boolean",
           "label": "Show desktop icons",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         },
@@ -91,7 +91,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "twentyFourHour",
           "type": "boolean",
           "label": "24-hour clock",
-          "value": "false",
+          "value": false,
           "access": "public",
           "persist": "disk"
         },
@@ -194,7 +194,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "twentyFourHour",
           "type": "boolean",
           "label": "24-hour clock",
-          "value": "false",
+          "value": false,
           "access": "public",
           "persist": "disk"
         },
@@ -297,7 +297,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "showKeys",
           "type": "boolean",
           "label": "Function keys",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         }
@@ -396,7 +396,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "showWindow",
           "type": "boolean",
           "label": "Show window",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         },
@@ -404,7 +404,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "showDock",
           "type": "boolean",
           "label": "Show Dock",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         },
@@ -412,7 +412,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "twentyFourHour",
           "type": "boolean",
           "label": "24-hour clock",
-          "value": "false",
+          "value": false,
           "access": "public",
           "persist": "disk"
         }
@@ -507,7 +507,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "showDock",
           "type": "boolean",
           "label": "Show Dock",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         },
@@ -515,7 +515,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "twentyFourHour",
           "type": "boolean",
           "label": "24-hour clock",
-          "value": "false",
+          "value": false,
           "access": "public",
           "persist": "disk"
         }
@@ -690,7 +690,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "twentyFourHour",
           "type": "boolean",
           "label": "24-hour clock",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         }
@@ -785,7 +785,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "showLaunchPad",
           "type": "boolean",
           "label": "Show LaunchPad",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         },
@@ -793,7 +793,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "showWindow",
           "type": "boolean",
           "label": "Show window",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         },
@@ -801,7 +801,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "twentyFourHour",
           "type": "boolean",
           "label": "24-hour clock",
-          "value": "false",
+          "value": false,
           "access": "public",
           "persist": "disk"
         },
@@ -987,7 +987,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "showWindowBar",
           "type": "boolean",
           "label": "Show window bar",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         },
@@ -995,7 +995,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "twentyFourHour",
           "type": "boolean",
           "label": "24-hour clock",
-          "value": "false",
+          "value": false,
           "access": "public",
           "persist": "disk"
         },
@@ -1072,7 +1072,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "showSeconds",
           "type": "boolean",
           "label": "Show seconds",
-          "value": "false",
+          "value": false,
           "access": "public",
           "persist": "disk"
         }
@@ -1164,7 +1164,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "showClock",
           "type": "boolean",
           "label": "Show clock",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         },
@@ -1172,7 +1172,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "twentyFourHour",
           "type": "boolean",
           "label": "24-hour clock",
-          "value": "false",
+          "value": false,
           "access": "public",
           "persist": "disk"
         },
@@ -1180,7 +1180,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "showProgress",
           "type": "boolean",
           "label": "Day progress line",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         }
@@ -1395,7 +1395,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "showDate",
           "type": "boolean",
           "label": "Show the date",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         }
@@ -1539,7 +1539,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "holds",
           "type": "boolean",
           "label": "Under each key, smaller: what holding it does",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         },
@@ -1547,7 +1547,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "tip",
           "type": "boolean",
           "label": "Under the name: how to use the keys",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         },
@@ -1555,7 +1555,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "signal",
           "type": "boolean",
           "label": "Show the Wi-Fi signal",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         },
@@ -1563,7 +1563,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "battery",
           "type": "boolean",
           "label": "Show the battery",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         },
@@ -1593,7 +1593,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "refresh",
           "type": "boolean",
           "label": "Refresh key pressed: draw the picture again",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         },
@@ -1702,7 +1702,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "home",
           "type": "boolean",
           "label": "Show the scene list as a home screen",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         },
@@ -1710,7 +1710,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "date",
           "type": "boolean",
           "label": "Show the date",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         },
@@ -1718,7 +1718,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "swipes",
           "type": "boolean",
           "label": "Home screen: how to get around (the keys and the swipes)",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         },
@@ -1726,7 +1726,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "signal",
           "type": "boolean",
           "label": "Show the Wi-Fi signal",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         },
@@ -1734,7 +1734,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "battery",
           "type": "boolean",
           "label": "Show the battery",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         },
@@ -1764,7 +1764,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "refresh",
           "type": "boolean",
           "label": "Action key once: also draw the picture again",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         },
@@ -1962,7 +1962,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "showSeconds",
           "type": "boolean",
           "label": "Seconds on the clock",
-          "value": "false",
+          "value": false,
           "access": "public",
           "persist": "disk"
         }
@@ -2092,7 +2092,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "showSeconds",
           "type": "boolean",
           "label": "Show seconds",
-          "value": "false",
+          "value": false,
           "access": "public",
           "persist": "disk"
         }

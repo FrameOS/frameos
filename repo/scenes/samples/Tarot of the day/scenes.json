@@ -27,54 +27,6 @@
         }
       },
       {
-        "id": "state-deck",
-        "type": "state",
-        "position": {
-          "x": -320,
-          "y": -700
-        },
-        "data": {
-          "keyword": "deck",
-          "value": "nouveau"
-        }
-      },
-      {
-        "id": "state-focus",
-        "type": "state",
-        "position": {
-          "x": -320,
-          "y": -630
-        },
-        "data": {
-          "keyword": "focus",
-          "value": "the day ahead"
-        }
-      },
-      {
-        "id": "state-textModel",
-        "type": "state",
-        "position": {
-          "x": -320,
-          "y": -560
-        },
-        "data": {
-          "keyword": "textModel",
-          "value": "gpt-6.1-terra"
-        }
-      },
-      {
-        "id": "state-imageModel",
-        "type": "state",
-        "position": {
-          "x": -320,
-          "y": -490
-        },
-        "data": {
-          "keyword": "imageModel",
-          "value": "gpt-image-2"
-        }
-      },
-      {
         "id": "tall",
         "type": "code",
         "position": {
@@ -114,8 +66,8 @@
         "data": {
           "keyword": "render/split",
           "config": {
-            "rows": "2",
-            "columns": "1",
+            "rows": 2,
+            "columns": 1,
             "height_ratios": "1 1"
           }
         }
@@ -130,8 +82,8 @@
         "data": {
           "keyword": "render/split",
           "config": {
-            "rows": "1",
-            "columns": "2",
+            "rows": 1,
+            "columns": 2,
             "width_ratios": "2 3"
           }
         }
@@ -256,38 +208,6 @@
       }
     ],
     "edges": [
-      {
-        "id": "state-deck-edge",
-        "source": "state-deck",
-        "target": "paint",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/deck",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "state-focus-edge",
-        "source": "state-focus",
-        "target": "paint",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/focus",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "state-textModel-edge",
-        "source": "state-textModel",
-        "target": "paint",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/textModel",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "state-imageModel-edge",
-        "source": "state-imageModel",
-        "target": "paint",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/imageModel",
-        "type": "codeNodeEdge"
-      },
       {
         "id": "flow",
         "source": "render",

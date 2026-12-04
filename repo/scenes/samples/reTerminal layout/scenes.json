@@ -111,7 +111,7 @@
         "name": "holds",
         "type": "boolean",
         "label": "Under each key, smaller: what holding it does",
-        "value": "true",
+        "value": true,
         "access": "public",
         "persist": "disk"
       },
@@ -119,7 +119,7 @@
         "name": "tip",
         "type": "boolean",
         "label": "Under the name: how to use the keys",
-        "value": "true",
+        "value": true,
         "access": "public",
         "persist": "disk"
       },
@@ -127,7 +127,7 @@
         "name": "signal",
         "type": "boolean",
         "label": "Show the Wi-Fi signal",
-        "value": "true",
+        "value": true,
         "access": "public",
         "persist": "disk"
       },
@@ -135,7 +135,7 @@
         "name": "battery",
         "type": "boolean",
         "label": "Show the battery",
-        "value": "true",
+        "value": true,
         "access": "public",
         "persist": "disk"
       },
@@ -165,7 +165,7 @@
         "name": "refresh",
         "type": "boolean",
         "label": "Refresh key pressed: draw the picture again",
-        "value": "true",
+        "value": true,
         "access": "public",
         "persist": "disk"
       },

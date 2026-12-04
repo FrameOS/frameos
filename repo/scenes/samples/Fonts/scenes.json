@@ -32,7 +32,7 @@
         "name": "page",
         "label": "Page of the list",
         "type": "integer",
-        "value": "0",
+        "value": 0,
         "access": "private",
         "persist": "memory"
       },
@@ -56,7 +56,7 @@
         "name": "shelf",
         "label": "Page of the catalog",
         "type": "integer",
-        "value": "0",
+        "value": 0,
         "access": "private",
         "persist": "memory"
       },

@@ -79,7 +79,7 @@
         "name": "hideChecked",
         "label": "Hide ticked rows",
         "type": "boolean",
-        "value": "true",
+        "value": true,
         "hint": "Leave out the rows whose checkbox is ticked (they go at the next refresh).",
         "access": "public",
         "persist": "disk"

@@ -82,7 +82,7 @@
       {
         "name": "hours",
         "type": "integer",
-        "value": "8",
+        "value": 8,
         "access": "public",
         "persist": "disk",
         "label": "Hours to show",
@@ -116,7 +116,7 @@
       {
         "name": "days",
         "type": "integer",
-        "value": "7",
+        "value": 7,
         "access": "public",
         "persist": "disk",
         "label": "Days to show",
@@ -151,7 +151,7 @@
       {
         "name": "showHourlyValues",
         "type": "boolean",
-        "value": "true",
+        "value": true,
         "access": "public",
         "persist": "disk",
         "label": "Show hourly icons and temperatures",
@@ -185,7 +185,7 @@
       {
         "name": "showHourlyGraph",
         "type": "boolean",
-        "value": "true",
+        "value": true,
         "access": "public",
         "persist": "disk",
         "label": "Show hourly graph",
@@ -219,7 +219,7 @@
       {
         "name": "lowContrast",
         "type": "boolean",
-        "value": "false",
+        "value": false,
         "access": "public",
         "persist": "disk",
         "label": "Low contrast",
@@ -267,7 +267,7 @@
         "name": "refreshSeconds",
         "role": "refreshInterval",
         "type": "float",
-        "value": "900",
+        "value": 900,
         "access": "public",
         "persist": "disk",
         "label": "Refresh interval in seconds"
@@ -603,7 +603,7 @@
         "data": {
           "keyword": "weatherOpenMeteoJS",
           "config": {
-            "forecastDays": "7"
+            "forecastDays": 7
           },
           "cache": {
             "enabled": true,
@@ -671,8 +671,8 @@
         "data": {
           "keyword": "render/split",
           "config": {
-            "rows": "2",
-            "columns": "1",
+            "rows": 2,
+            "columns": 1,
             "height_ratios": "2 3"
           }
         }
@@ -742,7 +742,7 @@
           "keyword": "weatherPanel",
           "config": {
             "mode": "current",
-            "roundTop": "0"
+            "roundTop": 0
           }
         }
       },
@@ -756,8 +756,8 @@
         "data": {
           "keyword": "weatherPanel",
           "config": {
-            "showLocation": "false",
-            "roundTop": "0.4"
+            "showLocation": false,
+            "roundTop": 0.4
           }
         }
       },
@@ -774,66 +774,11 @@
         }
       },
       {
-        "id": "bd840933-b140-58a9-9984-e5244f8db5c9",
-        "type": "state",
-        "position": {
-          "x": 2548,
-          "y": 63.25
-        },
-        "data": {
-          "keyword": "lowContrast"
-        }
-      },
-      {
-        "id": "ad5f231f-cf89-5a40-aff3-0d22a1ad5376",
-        "type": "state",
-        "position": {
-          "x": 2588,
-          "y": 1155.25
-        },
-        "data": {
-          "keyword": "hours"
-        }
-      },
-      {
-        "id": "4e1e47e4-cb70-580b-8538-60bc191ef0e2",
-        "type": "state",
-        "position": {
-          "x": 2564,
-          "y": 1091.25
-        },
-        "data": {
-          "keyword": "days"
-        }
-      },
-      {
-        "id": "52f55909-1573-5520-9b74-9e77cb915da3",
-        "type": "state",
-        "position": {
-          "x": 3178,
-          "y": 612.375
-        },
-        "data": {
-          "keyword": "mode"
-        }
-      },
-      {
         "id": "6f3b5b88-7f66-559f-a391-4827d10aed9b",
         "type": "state",
         "position": {
           "x": 2636,
           "y": 1283.25
-        },
-        "data": {
-          "keyword": "stackedMode"
-        }
-      },
-      {
-        "id": "6f3b5b88-7f66-559f-a391-4827d10aed9b__for__47a3a2cc-40fd-53cc-aa64-226e625c659e",
-        "type": "state",
-        "position": {
-          "x": 2636,
-          "y": 1343.25
         },
         "data": {
           "keyword": "stackedMode"
@@ -862,50 +807,6 @@
         }
       },
       {
-        "id": "7a88f32a-f60b-588c-8512-4e610d002f51",
-        "type": "state",
-        "position": {
-          "x": 686,
-          "y": -176.75
-        },
-        "data": {
-          "keyword": "location"
-        }
-      },
-      {
-        "id": "a7733512-fdf7-5969-9a93-b9a4b2530c90",
-        "type": "state",
-        "position": {
-          "x": 638,
-          "y": -304.75
-        },
-        "data": {
-          "keyword": "temperatureUnit"
-        }
-      },
-      {
-        "id": "fae4754a-9400-57ec-9b9b-938d9e9aed2d",
-        "type": "state",
-        "position": {
-          "x": 614,
-          "y": -368.75
-        },
-        "data": {
-          "keyword": "windSpeedUnit"
-        }
-      },
-      {
-        "id": "55a4b31f-2ab9-5ec4-b4aa-3658975be375",
-        "type": "state",
-        "position": {
-          "x": 590,
-          "y": -432.75
-        },
-        "data": {
-          "keyword": "precipitationUnit"
-        }
-      },
-      {
         "id": "a3f3687c-f60e-599d-b37a-9cab2648f15e",
         "type": "app",
         "position": {
@@ -927,61 +828,6 @@
         "data": {
           "keyword": "refreshSeconds"
         }
-      },
-      {
-        "type": "state",
-        "position": {
-          "x": 2492,
-          "y": 899.25
-        },
-        "data": {
-          "keyword": "lowContrast"
-        },
-        "id": "bd840933-b140-58a9-9984-e5244f8db5c9__for__0577a754-303f-5a69-8946-0e88db98905d"
-      },
-      {
-        "type": "state",
-        "position": {
-          "x": 3034,
-          "y": 228.375
-        },
-        "data": {
-          "keyword": "lowContrast"
-        },
-        "id": "bd840933-b140-58a9-9984-e5244f8db5c9__for__47a3a2cc-40fd-53cc-aa64-226e625c659e"
-      },
-      {
-        "type": "state",
-        "position": {
-          "x": 2239,
-          "y": -304.8125
-        },
-        "data": {
-          "keyword": "lowContrast"
-        },
-        "id": "bd840933-b140-58a9-9984-e5244f8db5c9__for__9751b31e-0143-50b2-9e06-0439edf819be"
-      },
-      {
-        "type": "state",
-        "position": {
-          "x": 3130,
-          "y": 484.375
-        },
-        "data": {
-          "keyword": "hours"
-        },
-        "id": "ad5f231f-cf89-5a40-aff3-0d22a1ad5376__for__47a3a2cc-40fd-53cc-aa64-226e625c659e"
-      },
-      {
-        "type": "state",
-        "position": {
-          "x": 3106,
-          "y": 420.375
-        },
-        "data": {
-          "keyword": "days"
-        },
-        "id": "4e1e47e4-cb70-580b-8538-60bc191ef0e2__for__47a3a2cc-40fd-53cc-aa64-226e625c659e"
       },
       {
         "type": "state",
@@ -1051,8 +897,8 @@
         "data": {
           "keyword": "render/split",
           "config": {
-            "rows": "3",
-            "columns": "1",
+            "rows": 3,
+            "columns": 1,
             "height_ratios": "5 4 4"
           }
         }
@@ -1110,9 +956,9 @@
           "keyword": "weatherPanel",
           "config": {
             "mode": "current",
-            "showLocation": "true",
-            "showDetails": "true",
-            "roundTop": "0"
+            "showLocation": true,
+            "showDetails": true,
+            "roundTop": 0
           }
         }
       },
@@ -1127,8 +973,8 @@
           "keyword": "weatherPanel",
           "config": {
             "mode": "hourly",
-            "showLocation": "false",
-            "roundTop": "0.3846"
+            "showLocation": false,
+            "roundTop": 0.3846
           }
         }
       },
@@ -1143,64 +989,9 @@
           "keyword": "weatherPanel",
           "config": {
             "mode": "daily",
-            "showLocation": "false",
-            "roundTop": "0.6923"
+            "showLocation": false,
+            "roundTop": 0.6923
           }
-        }
-      },
-      {
-        "id": "full_low_contrast_current",
-        "type": "state",
-        "position": {
-          "x": 1223,
-          "y": -752.8125
-        },
-        "data": {
-          "keyword": "lowContrast"
-        }
-      },
-      {
-        "id": "full_low_contrast_hourly",
-        "type": "state",
-        "position": {
-          "x": 1193,
-          "y": 79.1875
-        },
-        "data": {
-          "keyword": "lowContrast"
-        }
-      },
-      {
-        "id": "full_low_contrast_daily",
-        "type": "state",
-        "position": {
-          "x": 1213,
-          "y": 1155.1875
-        },
-        "data": {
-          "keyword": "lowContrast"
-        }
-      },
-      {
-        "id": "full_hours",
-        "type": "state",
-        "position": {
-          "x": 1265,
-          "y": 271.1875
-        },
-        "data": {
-          "keyword": "hours"
-        }
-      },
-      {
-        "id": "full_days",
-        "type": "state",
-        "position": {
-          "x": 1237,
-          "y": 1219.1875
-        },
-        "data": {
-          "keyword": "days"
         }
       },
       {
@@ -1223,83 +1014,6 @@
         },
         "data": {
           "keyword": "showHourlyGraph"
-        }
-      },
-      {
-        "id": "weather_language",
-        "type": "state",
-        "position": {
-          "x": 662,
-          "y": -240.75
-        },
-        "data": {
-          "keyword": "language"
-        }
-      },
-      {
-        "id": "language_for_current_panel",
-        "type": "state",
-        "position": {
-          "x": 2572,
-          "y": 127.25
-        },
-        "data": {
-          "keyword": "language"
-        }
-      },
-      {
-        "id": "language_for_stacked_panel",
-        "type": "state",
-        "position": {
-          "x": 2612,
-          "y": 1219.25
-        },
-        "data": {
-          "keyword": "language"
-        }
-      },
-      {
-        "id": "language_for_mode_panel",
-        "type": "state",
-        "position": {
-          "x": 3154,
-          "y": 548.375
-        },
-        "data": {
-          "keyword": "language"
-        }
-      },
-      {
-        "id": "language_for_full_current",
-        "type": "state",
-        "position": {
-          "x": 1247,
-          "y": -688.8125
-        },
-        "data": {
-          "keyword": "language"
-        }
-      },
-      {
-        "id": "language_for_full_hourly",
-        "type": "state",
-        "position": {
-          "x": 1289,
-          "y": 335.1875
-        },
-        "data": {
-          "keyword": "language"
-        }
-      },
-      {
-        "id": "language_for_full_daily",
-        "type": "state",
-        "position": {
-          "x": 1261,
-          "y": 1283.1875
-        },
-        "data": {
-          "keyword": "language"
         }
       }
     ],
@@ -1385,14 +1099,6 @@
         "type": "codeNodeEdge"
       },
       {
-        "id": "966362e6-e23f-59aa-a164-f7f11ff78691",
-        "source": "bd840933-b140-58a9-9984-e5244f8db5c9",
-        "sourceHandle": "fieldOutput",
-        "target": "c775cef1-1e59-588e-9900-c05d12d9dae0",
-        "targetHandle": "fieldInput/lowContrast",
-        "type": "codeNodeEdge"
-      },
-      {
         "id": "e5272b6e-c169-56a8-bb77-8c85cc535665",
         "source": "e168b128-9841-5e0f-8f91-b7cb5cc72782",
         "sourceHandle": "fieldOutput",
@@ -1406,14 +1112,6 @@
         "sourceHandle": "fieldOutput",
         "target": "0577a754-303f-5a69-8946-0e88db98905d",
         "targetHandle": "fieldInput/icons",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "4413a696-29da-5488-a858-b6e7fe9412eb",
-        "source": "bd840933-b140-58a9-9984-e5244f8db5c9__for__0577a754-303f-5a69-8946-0e88db98905d",
-        "sourceHandle": "fieldOutput",
-        "target": "0577a754-303f-5a69-8946-0e88db98905d",
-        "targetHandle": "fieldInput/lowContrast",
         "type": "codeNodeEdge"
       },
       {
@@ -1433,38 +1131,6 @@
         "type": "codeNodeEdge"
       },
       {
-        "id": "0158b26c-e016-5a20-ae68-fc9805a7b624",
-        "source": "bd840933-b140-58a9-9984-e5244f8db5c9__for__47a3a2cc-40fd-53cc-aa64-226e625c659e",
-        "sourceHandle": "fieldOutput",
-        "target": "47a3a2cc-40fd-53cc-aa64-226e625c659e",
-        "targetHandle": "fieldInput/lowContrast",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "0d617112-a020-5696-95b3-8ffc2fb664c5",
-        "source": "bd840933-b140-58a9-9984-e5244f8db5c9__for__9751b31e-0143-50b2-9e06-0439edf819be",
-        "sourceHandle": "fieldOutput",
-        "target": "9751b31e-0143-50b2-9e06-0439edf819be",
-        "targetHandle": "fieldInput/lowContrast",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "392e7c6a-c8f8-5369-8a18-175d02ea25eb",
-        "source": "ad5f231f-cf89-5a40-aff3-0d22a1ad5376",
-        "sourceHandle": "fieldOutput",
-        "target": "0577a754-303f-5a69-8946-0e88db98905d",
-        "targetHandle": "fieldInput/hours",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "66fa7435-2fee-568d-a542-c6e18c5668c5",
-        "source": "4e1e47e4-cb70-580b-8538-60bc191ef0e2",
-        "sourceHandle": "fieldOutput",
-        "target": "0577a754-303f-5a69-8946-0e88db98905d",
-        "targetHandle": "fieldInput/days",
-        "type": "codeNodeEdge"
-      },
-      {
         "id": "406f5cac-4f66-5eb3-827a-aa6e6df17cea",
         "source": "b510053c-c79e-5a3a-a5ca-78f8c48676cb",
         "sourceHandle": "fieldOutput",
@@ -1478,22 +1144,6 @@
         "sourceHandle": "fieldOutput",
         "target": "0577a754-303f-5a69-8946-0e88db98905d",
         "targetHandle": "fieldInput/showGraph",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "0d7dbe3b-bee0-5593-8727-84fb924f106e",
-        "source": "ad5f231f-cf89-5a40-aff3-0d22a1ad5376__for__47a3a2cc-40fd-53cc-aa64-226e625c659e",
-        "sourceHandle": "fieldOutput",
-        "target": "47a3a2cc-40fd-53cc-aa64-226e625c659e",
-        "targetHandle": "fieldInput/hours",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "b3a794bb-9492-5ea5-904c-a2acbce13399",
-        "source": "4e1e47e4-cb70-580b-8538-60bc191ef0e2__for__47a3a2cc-40fd-53cc-aa64-226e625c659e",
-        "sourceHandle": "fieldOutput",
-        "target": "47a3a2cc-40fd-53cc-aa64-226e625c659e",
-        "targetHandle": "fieldInput/days",
         "type": "codeNodeEdge"
       },
       {
@@ -1518,54 +1168,6 @@
         "sourceHandle": "fieldOutput",
         "target": "0577a754-303f-5a69-8946-0e88db98905d",
         "targetHandle": "fieldInput/mode",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "stacked_mode_for_round_panel",
-        "source": "6f3b5b88-7f66-559f-a391-4827d10aed9b__for__47a3a2cc-40fd-53cc-aa64-226e625c659e",
-        "sourceHandle": "fieldOutput",
-        "target": "47a3a2cc-40fd-53cc-aa64-226e625c659e",
-        "targetHandle": "fieldInput/stackedMode",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "eb1db00e-d032-5bc3-a0e6-1608b73f17a1",
-        "source": "52f55909-1573-5520-9b74-9e77cb915da3",
-        "sourceHandle": "fieldOutput",
-        "target": "47a3a2cc-40fd-53cc-aa64-226e625c659e",
-        "targetHandle": "fieldInput/mode",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "8a57db49-3eb9-5e4d-a5fb-124109e6b96c",
-        "source": "7a88f32a-f60b-588c-8512-4e610d002f51",
-        "sourceHandle": "fieldOutput",
-        "target": "e168b128-9841-5e0f-8f91-b7cb5cc72782",
-        "targetHandle": "fieldInput/location",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "9d82ed3e-c352-5d03-aab2-4a181aa549b5",
-        "source": "a7733512-fdf7-5969-9a93-b9a4b2530c90",
-        "sourceHandle": "fieldOutput",
-        "target": "e168b128-9841-5e0f-8f91-b7cb5cc72782",
-        "targetHandle": "fieldInput/temperatureUnit",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "2a30752a-e2ec-5ebe-a2ba-6aebb61a05b4",
-        "source": "fae4754a-9400-57ec-9b9b-938d9e9aed2d",
-        "sourceHandle": "fieldOutput",
-        "target": "e168b128-9841-5e0f-8f91-b7cb5cc72782",
-        "targetHandle": "fieldInput/windSpeedUnit",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "91d975fe-045b-5f3d-883a-78ddd4e7d846",
-        "source": "55a4b31f-2ab9-5ec4-b4aa-3658975be375",
-        "sourceHandle": "fieldOutput",
-        "target": "e168b128-9841-5e0f-8f91-b7cb5cc72782",
-        "targetHandle": "fieldInput/precipitationUnit",
         "type": "codeNodeEdge"
       },
       {
@@ -1721,46 +1323,6 @@
         "type": "codeNodeEdge"
       },
       {
-        "id": "full_current_low",
-        "source": "full_low_contrast_current",
-        "sourceHandle": "fieldOutput",
-        "target": "full_current_panel",
-        "targetHandle": "fieldInput/lowContrast",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "full_hourly_low",
-        "source": "full_low_contrast_hourly",
-        "sourceHandle": "fieldOutput",
-        "target": "full_hourly_panel",
-        "targetHandle": "fieldInput/lowContrast",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "full_daily_low",
-        "source": "full_low_contrast_daily",
-        "sourceHandle": "fieldOutput",
-        "target": "full_daily_panel",
-        "targetHandle": "fieldInput/lowContrast",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "full_hourly_hours",
-        "source": "full_hours",
-        "sourceHandle": "fieldOutput",
-        "target": "full_hourly_panel",
-        "targetHandle": "fieldInput/hours",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "full_daily_days",
-        "source": "full_days",
-        "sourceHandle": "fieldOutput",
-        "target": "full_daily_panel",
-        "targetHandle": "fieldInput/days",
-        "type": "codeNodeEdge"
-      },
-      {
         "id": "full_hourly_values",
         "source": "full_show_values",
         "sourceHandle": "fieldOutput",
@@ -1783,62 +1345,6 @@
         "target": "a3f3687c-f60e-599d-b37a-9cab2648f15e",
         "targetHandle": "prev",
         "type": "appNodeEdge"
-      },
-      {
-        "id": "weather_language_edge",
-        "source": "weather_language",
-        "sourceHandle": "fieldOutput",
-        "target": "e168b128-9841-5e0f-8f91-b7cb5cc72782",
-        "targetHandle": "fieldInput/language",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "language_current_panel",
-        "source": "language_for_current_panel",
-        "sourceHandle": "fieldOutput",
-        "target": "c775cef1-1e59-588e-9900-c05d12d9dae0",
-        "targetHandle": "fieldInput/language",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "language_stacked_panel",
-        "source": "language_for_stacked_panel",
-        "sourceHandle": "fieldOutput",
-        "target": "0577a754-303f-5a69-8946-0e88db98905d",
-        "targetHandle": "fieldInput/language",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "language_mode_panel",
-        "source": "language_for_mode_panel",
-        "sourceHandle": "fieldOutput",
-        "target": "47a3a2cc-40fd-53cc-aa64-226e625c659e",
-        "targetHandle": "fieldInput/language",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "language_full_current",
-        "source": "language_for_full_current",
-        "sourceHandle": "fieldOutput",
-        "target": "full_current_panel",
-        "targetHandle": "fieldInput/language",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "language_full_hourly",
-        "source": "language_for_full_hourly",
-        "sourceHandle": "fieldOutput",
-        "target": "full_hourly_panel",
-        "targetHandle": "fieldInput/language",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "language_full_daily",
-        "source": "language_for_full_daily",
-        "sourceHandle": "fieldOutput",
-        "target": "full_daily_panel",
-        "targetHandle": "fieldInput/language",
-        "type": "codeNodeEdge"
       }
     ],
     "customEvents": []

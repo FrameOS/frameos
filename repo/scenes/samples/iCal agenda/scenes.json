@@ -32,7 +32,7 @@
         "name": "fontSize",
         "persist": "disk",
         "type": "float",
-        "value": "20"
+        "value": 20
       },
       {
         "access": "public",
@@ -40,7 +40,7 @@
         "name": "titleFontSize",
         "persist": "disk",
         "type": "float",
-        "value": "28"
+        "value": 28
       },
       {
         "name": "font",
@@ -56,7 +56,7 @@
         "type": "float",
         "persist": "disk",
         "access": "public",
-        "value": "60"
+        "value": 60
       }
     ],
     "nodes": [
@@ -108,10 +108,10 @@
             "inputEnabled": true
           },
           "config": {
-            "addLocation": "false",
-            "addTimezone": "true",
-            "addUrl": "false",
-            "exportCount": "40"
+            "addLocation": false,
+            "addTimezone": true,
+            "addUrl": false,
+            "exportCount": 40
           },
           "keyword": "icalJson"
         },
@@ -179,7 +179,7 @@
         "data": {
           "config": {
             "borderColor": "#ffffff",
-            "borderWidth": "0",
+            "borderWidth": 0,
             "fontColor": "#000000",
             "overflow": "visible",
             "position": "left",
@@ -206,10 +206,9 @@
       {
         "data": {
           "config": {
-            "baseFontSize": "20",
+            "baseFontSize": 20,
             "textColor": "#000000",
-            "titleColor": "#000000",
-            "titleFontSize": "28"
+            "titleColor": "#000000"
           },
           "keyword": "eventsToAgenda"
         },
@@ -235,25 +234,6 @@
       },
       {
         "data": {
-          "keyword": "events"
-        },
-        "dragging": false,
-        "height": 48,
-        "id": "66ac0d50-8342-4e11-b594-d27e46f80cfc",
-        "position": {
-          "x": 1210.7033031429971,
-          "y": -332.7392074186162
-        },
-        "positionAbsolute": {
-          "x": 1210.7033031429971,
-          "y": -332.7392074186162
-        },
-        "selected": false,
-        "type": "state",
-        "width": 145
-      },
-      {
-        "data": {
           "keyword": "fontSize"
         },
         "dragging": false,
@@ -270,25 +250,6 @@
         "selected": false,
         "type": "state",
         "width": 170
-      },
-      {
-        "data": {
-          "keyword": "titleFontSize"
-        },
-        "dragging": false,
-        "height": 48,
-        "id": "9e1961fd-6516-4ada-b5eb-6d68182f8772",
-        "position": {
-          "x": 1131.8474632402952,
-          "y": -475.58258624041605
-        },
-        "positionAbsolute": {
-          "x": 1131.8474632402952,
-          "y": -475.58258624041605
-        },
-        "selected": false,
-        "type": "state",
-        "width": 209
       },
       {
         "id": "2e47fecc-3ed0-4490-808d-a682774db538",
@@ -459,27 +420,11 @@
         "type": "codeNodeEdge"
       },
       {
-        "id": "21d1fbca-6481-4d4a-bfe6-d7bf61ad8869",
-        "source": "66ac0d50-8342-4e11-b594-d27e46f80cfc",
-        "sourceHandle": "fieldOutput",
-        "target": "261ac021-20e0-4699-9147-541a762c013a",
-        "targetHandle": "fieldInput/events",
-        "type": "codeNodeEdge"
-      },
-      {
         "id": "c503a106-1190-4d47-b0b0-feb907dae00b",
         "source": "e34e1f24-6a38-48e9-90db-de4242f277f9",
         "sourceHandle": "fieldOutput",
         "target": "261ac021-20e0-4699-9147-541a762c013a",
         "targetHandle": "fieldInput/baseFontSize",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "ea88d063-165c-46a9-8647-5950c7d2e9e3",
-        "source": "9e1961fd-6516-4ada-b5eb-6d68182f8772",
-        "sourceHandle": "fieldOutput",
-        "target": "261ac021-20e0-4699-9147-541a762c013a",
-        "targetHandle": "fieldInput/titleFontSize",
         "type": "codeNodeEdge"
       },
       {

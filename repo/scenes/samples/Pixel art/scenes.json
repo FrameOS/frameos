@@ -81,7 +81,7 @@
         "name": "gridLines",
         "label": "Show the grid lines",
         "type": "boolean",
-        "value": "true",
+        "value": true,
         "access": "public",
         "persist": "disk"
       },

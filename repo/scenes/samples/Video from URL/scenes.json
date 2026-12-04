@@ -29,7 +29,7 @@
         "name": "loop",
         "label": "Loop",
         "type": "boolean",
-        "value": "true",
+        "value": true,
         "access": "public",
         "persist": "disk"
       },

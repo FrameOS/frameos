@@ -16,7 +16,7 @@
         "name": "latitude",
         "label": "Latitude",
         "type": "float",
-        "value": "51.50735",
+        "value": 51.50735,
         "persist": "disk",
         "access": "public"
       },
@@ -24,7 +24,7 @@
         "name": "longitude",
         "label": "Longitude",
         "type": "float",
-        "value": "-0.12776",
+        "value": -0.12776,
         "persist": "disk",
         "access": "public"
       },
@@ -32,7 +32,7 @@
         "name": "zoom",
         "label": "Zoom",
         "type": "float",
-        "value": "3",
+        "value": 3,
         "persist": "disk",
         "access": "public",
         "hint": "4 shows a country, 7 a region, 10 a city, 13 a neighbourhood and 15 its buildings. Fractions work."
@@ -104,7 +104,7 @@
         "name": "pin",
         "label": "Pin",
         "type": "boolean",
-        "value": "false",
+        "value": false,
         "persist": "disk",
         "access": "public",
         "hint": "A pin on the latitude and longitude, in the middle of the map."
@@ -143,7 +143,7 @@
         "name": "labels",
         "label": "Most names",
         "type": "integer",
-        "value": "100",
+        "value": 100,
         "persist": "disk",
         "access": "public",
         "hint": "At most this many place names, 0 for none. Names that would overlap are left out."
@@ -152,7 +152,7 @@
         "name": "labelSize",
         "label": "Name size",
         "type": "integer",
-        "value": "13",
+        "value": 13,
         "persist": "disk",
         "access": "public",
         "hint": "In pixels, before the scale. 11 to 18 reads well."
@@ -323,127 +323,6 @@
         }
       },
       {
-        "id": "e2b5c8a1-3d6f-4a9e-b7c2-1f4d8a6e5b41",
-        "type": "state",
-        "position": {
-          "x": 323,
-          "y": -498
-        },
-        "data": {
-          "keyword": "latitude"
-        }
-      },
-      {
-        "id": "f3c6d9b2-4e7a-4b1f-8c3d-2a5e9b7f6c52",
-        "type": "state",
-        "position": {
-          "x": 299,
-          "y": -564
-        },
-        "data": {
-          "keyword": "longitude"
-        }
-      },
-      {
-        "id": "a4d7e1c3-5f8b-4c2a-9d4e-3b6f1c8a7d63",
-        "type": "state",
-        "position": {
-          "x": 275,
-          "y": -630
-        },
-        "data": {
-          "keyword": "zoom"
-        }
-      },
-      {
-        "id": "b5e8f2d4-6a9c-4d3b-8e5f-4c7a2d9b8e74",
-        "type": "state",
-        "position": {
-          "x": 251,
-          "y": -696
-        },
-        "data": {
-          "keyword": "theme"
-        }
-      },
-      {
-        "id": "d7a1b4f6-8c2e-4f5d-a1b7-6e9c4f2d1a96",
-        "type": "state",
-        "position": {
-          "x": 227,
-          "y": -762
-        },
-        "data": {
-          "keyword": "detail"
-        }
-      },
-      {
-        "id": "c6f9a3e5-7b1d-4e4c-9f6a-5d8b3e1c9f85",
-        "type": "state",
-        "position": {
-          "x": 203,
-          "y": -828
-        },
-        "data": {
-          "keyword": "pin"
-        }
-      },
-      {
-        "id": "e8b2c5a7-9d3f-4a6e-b2c8-7f1d5a3e2b07",
-        "type": "state",
-        "position": {
-          "x": 179,
-          "y": -894
-        },
-        "data": {
-          "keyword": "places"
-        }
-      },
-      {
-        "id": "f9c3d6b8-1e4a-4b7f-83d9-8a2e6b4f3c18",
-        "type": "state",
-        "position": {
-          "x": 155,
-          "y": -960
-        },
-        "data": {
-          "keyword": "labels"
-        }
-      },
-      {
-        "id": "a1d4e7c9-2f5b-4c8a-94ea-9b3f7c5a4d29",
-        "type": "state",
-        "position": {
-          "x": 131,
-          "y": -1026
-        },
-        "data": {
-          "keyword": "labelSize"
-        }
-      },
-      {
-        "id": "b2e5f8da-3a6c-4d9b-a5fb-1c4a8d6b5e3a",
-        "type": "state",
-        "position": {
-          "x": 107,
-          "y": -1092
-        },
-        "data": {
-          "keyword": "lang"
-        }
-      },
-      {
-        "id": "c3f6a9eb-4b7d-4eac-b6fc-2d5b9e7c6f4b",
-        "type": "state",
-        "position": {
-          "x": 83,
-          "y": -1158
-        },
-        "data": {
-          "keyword": "maxKb"
-        }
-      },
-      {
         "id": "7a1e4c9d-3b52-4f86-a0d7-91c6e2b8f301",
         "type": "event",
         "position": {
@@ -494,94 +373,6 @@
         "sourceHandle": "fieldOutput",
         "target": "1b9e5f0a-7c42-4d8e-b3a6-5e2d9c7f1a20",
         "targetHandle": "fieldInput/image",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "0e1f2a3b-4c5d-4e6f-8a7b-9c0d1e2f3b00",
-        "source": "e2b5c8a1-3d6f-4a9e-b7c2-1f4d8a6e5b41",
-        "sourceHandle": "fieldOutput",
-        "target": "c4a7e2d1-9f3b-4e6a-8d15-2a7b6c9e3f30",
-        "targetHandle": "fieldInput/latitude",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "0e1f2a3b-4c5d-4e6f-8a7b-9c0d1e2f3b01",
-        "source": "f3c6d9b2-4e7a-4b1f-8c3d-2a5e9b7f6c52",
-        "sourceHandle": "fieldOutput",
-        "target": "c4a7e2d1-9f3b-4e6a-8d15-2a7b6c9e3f30",
-        "targetHandle": "fieldInput/longitude",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "0e1f2a3b-4c5d-4e6f-8a7b-9c0d1e2f3b02",
-        "source": "a4d7e1c3-5f8b-4c2a-9d4e-3b6f1c8a7d63",
-        "sourceHandle": "fieldOutput",
-        "target": "c4a7e2d1-9f3b-4e6a-8d15-2a7b6c9e3f30",
-        "targetHandle": "fieldInput/zoom",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "0e1f2a3b-4c5d-4e6f-8a7b-9c0d1e2f3b03",
-        "source": "b5e8f2d4-6a9c-4d3b-8e5f-4c7a2d9b8e74",
-        "sourceHandle": "fieldOutput",
-        "target": "c4a7e2d1-9f3b-4e6a-8d15-2a7b6c9e3f30",
-        "targetHandle": "fieldInput/theme",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "0e1f2a3b-4c5d-4e6f-8a7b-9c0d1e2f3b04",
-        "source": "d7a1b4f6-8c2e-4f5d-a1b7-6e9c4f2d1a96",
-        "sourceHandle": "fieldOutput",
-        "target": "c4a7e2d1-9f3b-4e6a-8d15-2a7b6c9e3f30",
-        "targetHandle": "fieldInput/detail",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "0e1f2a3b-4c5d-4e6f-8a7b-9c0d1e2f3b05",
-        "source": "c6f9a3e5-7b1d-4e4c-9f6a-5d8b3e1c9f85",
-        "sourceHandle": "fieldOutput",
-        "target": "c4a7e2d1-9f3b-4e6a-8d15-2a7b6c9e3f30",
-        "targetHandle": "fieldInput/pin",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "0e1f2a3b-4c5d-4e6f-8a7b-9c0d1e2f3b06",
-        "source": "e8b2c5a7-9d3f-4a6e-b2c8-7f1d5a3e2b07",
-        "sourceHandle": "fieldOutput",
-        "target": "c4a7e2d1-9f3b-4e6a-8d15-2a7b6c9e3f30",
-        "targetHandle": "fieldInput/places",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "0e1f2a3b-4c5d-4e6f-8a7b-9c0d1e2f3b07",
-        "source": "f9c3d6b8-1e4a-4b7f-83d9-8a2e6b4f3c18",
-        "sourceHandle": "fieldOutput",
-        "target": "c4a7e2d1-9f3b-4e6a-8d15-2a7b6c9e3f30",
-        "targetHandle": "fieldInput/labels",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "0e1f2a3b-4c5d-4e6f-8a7b-9c0d1e2f3b08",
-        "source": "a1d4e7c9-2f5b-4c8a-94ea-9b3f7c5a4d29",
-        "sourceHandle": "fieldOutput",
-        "target": "c4a7e2d1-9f3b-4e6a-8d15-2a7b6c9e3f30",
-        "targetHandle": "fieldInput/labelSize",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "0e1f2a3b-4c5d-4e6f-8a7b-9c0d1e2f3b09",
-        "source": "b2e5f8da-3a6c-4d9b-a5fb-1c4a8d6b5e3a",
-        "sourceHandle": "fieldOutput",
-        "target": "c4a7e2d1-9f3b-4e6a-8d15-2a7b6c9e3f30",
-        "targetHandle": "fieldInput/lang",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "0e1f2a3b-4c5d-4e6f-8a7b-9c0d1e2f3b10",
-        "source": "c3f6a9eb-4b7d-4eac-b6fc-2d5b9e7c6f4b",
-        "sourceHandle": "fieldOutput",
-        "target": "c4a7e2d1-9f3b-4e6a-8d15-2a7b6c9e3f30",
-        "targetHandle": "fieldInput/maxKb",
         "type": "codeNodeEdge"
       },
       {

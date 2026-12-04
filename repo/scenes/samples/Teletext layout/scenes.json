@@ -57,7 +57,7 @@
         "name": "showSeconds",
         "type": "boolean",
         "label": "Seconds on the clock",
-        "value": "false",
+        "value": false,
         "access": "public",
         "persist": "disk"
       }

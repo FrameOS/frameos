@@ -77,7 +77,7 @@
         "type": "boolean",
         "label": "Background gradient",
         "description": "Use the theme's gradient background. Turn off for a flat background color.",
-        "value": "true",
+        "value": true,
         "access": "public",
         "persist": "disk"
       },
@@ -86,7 +86,7 @@
         "type": "boolean",
         "label": "Show flair",
         "description": "Show the small analog clock and the optional exact digital time/date.",
-        "value": "false",
+        "value": false,
         "access": "public",
         "persist": "disk"
       },
@@ -118,7 +118,7 @@
         "type": "boolean",
         "label": "Show small digital time",
         "description": "Adds a small exact time and date under the word clock.",
-        "value": "true",
+        "value": true,
         "access": "public",
         "persist": "disk",
         "showIf": [
@@ -361,114 +361,6 @@
         "height": 293
       },
       {
-        "id": "displayMode-state",
-        "type": "state",
-        "position": {
-          "x": 323,
-          "y": -550
-        },
-        "data": {
-          "keyword": "displayMode",
-          "value": "grid"
-        }
-      },
-      {
-        "id": "clockDialLocation-state",
-        "type": "state",
-        "position": {
-          "x": 299,
-          "y": -614
-        },
-        "data": {
-          "keyword": "clockDialLocation",
-          "value": "top-right"
-        }
-      },
-      {
-        "id": "theme-state",
-        "type": "state",
-        "position": {
-          "x": 227,
-          "y": -806
-        },
-        "data": {
-          "keyword": "theme",
-          "value": "midnight"
-        }
-      },
-      {
-        "id": "startColor-state",
-        "type": "state",
-        "position": {
-          "x": 203,
-          "y": -870
-        },
-        "data": {
-          "keyword": "startColor",
-          "value": "#101826"
-        }
-      },
-      {
-        "id": "endColor-state",
-        "type": "state",
-        "position": {
-          "x": 179,
-          "y": -934
-        },
-        "data": {
-          "keyword": "endColor",
-          "value": "#28485c"
-        }
-      },
-      {
-        "id": "litColor-state",
-        "type": "state",
-        "position": {
-          "x": 155,
-          "y": -998
-        },
-        "data": {
-          "keyword": "litColor",
-          "value": "#fff4d6"
-        }
-      },
-      {
-        "id": "dimColor-state",
-        "type": "state",
-        "position": {
-          "x": 131,
-          "y": -1062
-        },
-        "data": {
-          "keyword": "dimColor",
-          "value": "#51677a"
-        }
-      },
-      {
-        "id": "accentColor-state",
-        "type": "state",
-        "position": {
-          "x": 107,
-          "y": -1126
-        },
-        "data": {
-          "keyword": "accentColor",
-          "value": "#d9a441"
-        }
-      },
-      {
-        "id": "showDigital-state",
-        "type": "state",
-        "position": {
-          "x": 83,
-          "y": -1190
-        },
-        "data": {
-          "keyword": "showDigital",
-          "value": "true"
-        }
-      },
-      {
         "id": "word-clock-panel",
         "type": "app",
         "position": {
@@ -491,34 +383,10 @@
           "keyword": "render/image",
           "config": {
             "placement": "stretch",
-            "offsetX": "0",
-            "offsetY": "0",
+            "offsetX": 0,
+            "offsetY": 0,
             "blendMode": "normal"
           }
-        }
-      },
-      {
-        "id": "showFlair-state",
-        "type": "state",
-        "position": {
-          "x": 275,
-          "y": -678
-        },
-        "data": {
-          "keyword": "showFlair",
-          "value": "false"
-        }
-      },
-      {
-        "id": "backgroundGradient-state",
-        "type": "state",
-        "position": {
-          "x": 251,
-          "y": -742
-        },
-        "data": {
-          "keyword": "backgroundGradient",
-          "value": "true"
         }
       }
     ],
@@ -546,94 +414,6 @@
         "target": "render-image",
         "sourceHandle": "fieldOutput",
         "targetHandle": "fieldInput/image"
-      },
-      {
-        "id": "edge-display-mode",
-        "type": "codeNodeEdge",
-        "source": "displayMode-state",
-        "target": "word-clock-panel",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/displayMode"
-      },
-      {
-        "id": "edge-clock-dial-location",
-        "type": "codeNodeEdge",
-        "source": "clockDialLocation-state",
-        "target": "word-clock-panel",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/clockDialLocation"
-      },
-      {
-        "id": "edge-theme",
-        "type": "codeNodeEdge",
-        "source": "theme-state",
-        "target": "word-clock-panel",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/theme"
-      },
-      {
-        "id": "edge-start-color",
-        "type": "codeNodeEdge",
-        "source": "startColor-state",
-        "target": "word-clock-panel",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/startColor"
-      },
-      {
-        "id": "edge-end-color",
-        "type": "codeNodeEdge",
-        "source": "endColor-state",
-        "target": "word-clock-panel",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/endColor"
-      },
-      {
-        "id": "edge-lit-color",
-        "type": "codeNodeEdge",
-        "source": "litColor-state",
-        "target": "word-clock-panel",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/litColor"
-      },
-      {
-        "id": "edge-dim-color",
-        "type": "codeNodeEdge",
-        "source": "dimColor-state",
-        "target": "word-clock-panel",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/dimColor"
-      },
-      {
-        "id": "edge-accent-color",
-        "type": "codeNodeEdge",
-        "source": "accentColor-state",
-        "target": "word-clock-panel",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/accentColor"
-      },
-      {
-        "id": "edge-show-digital",
-        "type": "codeNodeEdge",
-        "source": "showDigital-state",
-        "target": "word-clock-panel",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/showDigital"
-      },
-      {
-        "id": "edge-show-flair",
-        "type": "codeNodeEdge",
-        "source": "showFlair-state",
-        "target": "word-clock-panel",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/showFlair"
-      },
-      {
-        "id": "edge-background-gradient",
-        "type": "codeNodeEdge",
-        "source": "backgroundGradient-state",
-        "target": "word-clock-panel",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/backgroundGradient"
       }
     ],
     "customEvents": []

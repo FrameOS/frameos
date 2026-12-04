@@ -59,7 +59,7 @@
         "name": "showClock",
         "type": "boolean",
         "label": "Show clock",
-        "value": "true",
+        "value": true,
         "access": "public",
         "persist": "disk"
       },
@@ -67,7 +67,7 @@
         "name": "twentyFourHour",
         "type": "boolean",
         "label": "24-hour clock",
-        "value": "false",
+        "value": false,
         "access": "public",
         "persist": "disk"
       },
@@ -75,7 +75,7 @@
         "name": "showProgress",
         "type": "boolean",
         "label": "Day progress line",
-        "value": "true",
+        "value": true,
         "access": "public",
         "persist": "disk"
       }

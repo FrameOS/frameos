@@ -89,7 +89,7 @@
         "type": "boolean",
         "label": "Full screen",
         "description": "Center the clock and fill the shortest screen dimension; hide the title and digital time.",
-        "value": "false",
+        "value": false,
         "access": "public",
         "persist": "disk"
       },
@@ -98,7 +98,7 @@
         "type": "boolean",
         "label": "Very full screen",
         "description": "Zoom in until the dial itself reaches the screen edges; the bezel is cropped.",
-        "value": "false",
+        "value": false,
         "access": "public",
         "persist": "disk",
         "showIf": [
@@ -113,7 +113,7 @@
         "name": "showTitle",
         "type": "boolean",
         "label": "Show title",
-        "value": "true",
+        "value": true,
         "access": "public",
         "persist": "disk",
         "showIf": [
@@ -153,7 +153,7 @@
         "name": "showDigital",
         "type": "boolean",
         "label": "Show digital time",
-        "value": "true",
+        "value": true,
         "access": "public",
         "persist": "disk",
         "showIf": [
@@ -169,7 +169,7 @@
         "type": "boolean",
         "label": "Use 24-hour time",
         "description": "Turn off to show the digital time as 12-hour AM/PM.",
-        "value": "true",
+        "value": true,
         "access": "public",
         "persist": "disk",
         "showIf": [
@@ -193,7 +193,7 @@
         "name": "showMinuteTicks",
         "type": "boolean",
         "label": "Show minute ticks",
-        "value": "true",
+        "value": true,
         "access": "public",
         "persist": "disk"
       },
@@ -202,7 +202,7 @@
         "type": "boolean",
         "label": "Show second hand",
         "description": "The scene refreshes once per minute, so the second hand updates only on each render.",
-        "value": "false",
+        "value": false,
         "access": "public",
         "persist": "disk"
       },
@@ -211,7 +211,7 @@
         "type": "boolean",
         "label": "Show background flair",
         "description": "Add decorative glow, ribbons and subtle neon lines behind the dial.",
-        "value": "true",
+        "value": true,
         "access": "public",
         "persist": "disk"
       },
@@ -633,171 +633,12 @@
         }
       },
       {
-        "id": "state-style",
-        "type": "state",
-        "data": {
-          "keyword": "style",
-          "value": "station clock"
-        },
-        "position": {
-          "x": 323,
-          "y": -442
-        }
-      },
-      {
-        "id": "state-title",
-        "type": "state",
-        "data": {
-          "keyword": "title",
-          "value": "Local time"
-        },
-        "position": {
-          "x": 275,
-          "y": -574
-        }
-      },
-      {
-        "id": "state-showTitle",
-        "type": "state",
-        "data": {
-          "keyword": "showTitle",
-          "value": "true"
-        },
-        "position": {
-          "x": 299,
-          "y": -508
-        }
-      },
-      {
-        "id": "state-showDigital",
-        "type": "state",
-        "data": {
-          "keyword": "showDigital",
-          "value": "true"
-        },
-        "position": {
-          "x": 251,
-          "y": -640
-        }
-      },
-      {
-        "id": "state-showMinuteTicks",
-        "type": "state",
-        "data": {
-          "keyword": "showMinuteTicks",
-          "value": "true"
-        },
-        "position": {
-          "x": 203,
-          "y": -772
-        }
-      },
-      {
-        "id": "state-showSecondHand",
-        "type": "state",
-        "data": {
-          "keyword": "showSecondHand",
-          "value": "false"
-        },
-        "position": {
-          "x": 179,
-          "y": -838
-        }
-      },
-      {
-        "id": "state-backgroundStart",
-        "type": "state",
-        "data": {
-          "keyword": "backgroundStart",
-          "value": "#172033"
-        },
-        "position": {
-          "x": 107,
-          "y": -1036
-        }
-      },
-      {
-        "id": "state-backgroundEnd",
-        "type": "state",
-        "data": {
-          "keyword": "backgroundEnd",
-          "value": "#315469"
-        },
-        "position": {
-          "x": 83,
-          "y": -1102
-        }
-      },
-      {
-        "id": "state-dialColor",
-        "type": "state",
-        "data": {
-          "keyword": "dialColor",
-          "value": "#F4EBDD"
-        },
-        "position": {
-          "x": 59,
-          "y": -1168
-        }
-      },
-      {
-        "id": "state-inkColor",
-        "type": "state",
-        "data": {
-          "keyword": "inkColor",
-          "value": "#16202A"
-        },
-        "position": {
-          "x": 35,
-          "y": -1234
-        }
-      },
-      {
-        "id": "state-mutedColor",
-        "type": "state",
-        "data": {
-          "keyword": "mutedColor",
-          "value": "#7C8A92"
-        },
-        "position": {
-          "x": 11,
-          "y": -1300
-        }
-      },
-      {
-        "id": "state-accentColor",
-        "type": "state",
-        "data": {
-          "keyword": "accentColor",
-          "value": "#C66A4A"
-        },
-        "position": {
-          "x": -13,
-          "y": -1366
-        }
-      },
-      {
         "id": "clock-face",
         "type": "app",
         "data": {
           "keyword": "clockFace",
           "config": {
-            "time": "",
-            "style": "station clock",
-            "showTitle": "true",
-            "title": "Local time",
-            "showDigital": "true",
-            "use24Hour": "true",
-            "showMinuteTicks": "true",
-            "showSecondHand": "false",
-            "showBackgroundFlair": "true",
-            "theme": "dusk",
-            "backgroundStart": "#172033",
-            "backgroundEnd": "#315469",
-            "dialColor": "#F4EBDD",
-            "inkColor": "#16202A",
-            "mutedColor": "#7C8A92",
-            "accentColor": "#C66A4A"
+            "time": ""
           }
         },
         "position": {
@@ -812,50 +653,14 @@
           "keyword": "render/image",
           "config": {
             "placement": "stretch",
-            "offsetX": "0",
-            "offsetY": "0",
+            "offsetX": 0,
+            "offsetY": 0,
             "blendMode": "normal"
           }
         },
         "position": {
           "x": 390,
           "y": 0
-        }
-      },
-      {
-        "id": "state-theme",
-        "type": "state",
-        "data": {
-          "keyword": "theme",
-          "value": "dusk"
-        },
-        "position": {
-          "x": 131,
-          "y": -970
-        }
-      },
-      {
-        "id": "state-showBackgroundFlair",
-        "type": "state",
-        "data": {
-          "keyword": "showBackgroundFlair",
-          "value": "true"
-        },
-        "position": {
-          "x": 155,
-          "y": -904
-        }
-      },
-      {
-        "id": "state-use24Hour",
-        "type": "state",
-        "data": {
-          "keyword": "use24Hour",
-          "value": "true"
-        },
-        "position": {
-          "x": 227,
-          "y": -706
         }
       }
     ],
@@ -877,132 +682,12 @@
         "targetHandle": "fieldInput/time"
       },
       {
-        "id": "edge-style-to-face",
-        "type": "codeNodeEdge",
-        "source": "state-style",
-        "target": "clock-face",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/style"
-      },
-      {
-        "id": "edge-title-to-face",
-        "type": "codeNodeEdge",
-        "source": "state-title",
-        "target": "clock-face",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/title"
-      },
-      {
-        "id": "edge-showTitle-to-face",
-        "type": "codeNodeEdge",
-        "source": "state-showTitle",
-        "target": "clock-face",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/showTitle"
-      },
-      {
-        "id": "edge-showDigital-to-face",
-        "type": "codeNodeEdge",
-        "source": "state-showDigital",
-        "target": "clock-face",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/showDigital"
-      },
-      {
-        "id": "edge-showMinuteTicks-to-face",
-        "type": "codeNodeEdge",
-        "source": "state-showMinuteTicks",
-        "target": "clock-face",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/showMinuteTicks"
-      },
-      {
-        "id": "edge-showSecondHand-to-face",
-        "type": "codeNodeEdge",
-        "source": "state-showSecondHand",
-        "target": "clock-face",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/showSecondHand"
-      },
-      {
-        "id": "edge-backgroundStart-to-face",
-        "type": "codeNodeEdge",
-        "source": "state-backgroundStart",
-        "target": "clock-face",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/backgroundStart"
-      },
-      {
-        "id": "edge-backgroundEnd-to-face",
-        "type": "codeNodeEdge",
-        "source": "state-backgroundEnd",
-        "target": "clock-face",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/backgroundEnd"
-      },
-      {
-        "id": "edge-dialColor-to-face",
-        "type": "codeNodeEdge",
-        "source": "state-dialColor",
-        "target": "clock-face",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/dialColor"
-      },
-      {
-        "id": "edge-inkColor-to-face",
-        "type": "codeNodeEdge",
-        "source": "state-inkColor",
-        "target": "clock-face",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/inkColor"
-      },
-      {
-        "id": "edge-mutedColor-to-face",
-        "type": "codeNodeEdge",
-        "source": "state-mutedColor",
-        "target": "clock-face",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/mutedColor"
-      },
-      {
-        "id": "edge-accentColor-to-face",
-        "type": "codeNodeEdge",
-        "source": "state-accentColor",
-        "target": "clock-face",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/accentColor"
-      },
-      {
         "id": "edge-face-to-image",
         "type": "codeNodeEdge",
         "source": "clock-face",
         "target": "render-image",
         "sourceHandle": "fieldOutput",
         "targetHandle": "fieldInput/image"
-      },
-      {
-        "id": "edge-theme-to-face",
-        "type": "codeNodeEdge",
-        "source": "state-theme",
-        "target": "clock-face",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/theme"
-      },
-      {
-        "id": "edge-showBackgroundFlair-to-face",
-        "type": "codeNodeEdge",
-        "source": "state-showBackgroundFlair",
-        "target": "clock-face",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/showBackgroundFlair"
-      },
-      {
-        "id": "edge-use24Hour-to-face",
-        "type": "codeNodeEdge",
-        "source": "state-use24Hour",
-        "target": "clock-face",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/use24Hour"
       }
     ],
     "customEvents": []

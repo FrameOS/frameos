@@ -45,7 +45,7 @@
         "name": "fullScreen",
         "type": "boolean",
         "label": "Full screen",
-        "value": "true",
+        "value": true,
         "access": "public",
         "persist": "disk",
         "role": "fullScreen",

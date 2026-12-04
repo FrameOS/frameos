@@ -60,7 +60,7 @@
         "name": "showKeys",
         "type": "boolean",
         "label": "Function keys",
-        "value": "true",
+        "value": true,
         "access": "public",
         "persist": "disk"
       }

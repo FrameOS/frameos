@@ -63,7 +63,7 @@
         "name": "pace",
         "label": "Seconds between frames",
         "type": "float",
-        "value": "3600",
+        "value": 3600,
         "access": "private",
         "persist": "memory",
         "role": "refreshInterval"
