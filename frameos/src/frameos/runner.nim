@@ -37,7 +37,7 @@ import frameos/utils/image
 import frameos/utils/time
 import frameos/scenes
 import frameos/scene_switcher_linux
-from system/sceneSwitcher/scene import isBuiltInScene, listingItem
+from frameos/scene_listing import isBuiltInScene, listingItem
 from frameos/scene_rhythm import rhythmCanvasGeneration, rhythmAwaited, rhythmMarkDue
 from frameos/js_runtime/app_runtime import windowSceneListing
 import frameos/boot_guard

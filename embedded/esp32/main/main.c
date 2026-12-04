@@ -71,6 +71,7 @@
 #include "fos_ota.h"
 #include "fos_scenes.h"
 #include "fos_scene_state.h"
+#include "fos_qjs_glue.h"
 #include "fos_schedule.h"
 #include "fos_settings.h"
 #include "fos_tz.h"
@@ -887,6 +888,10 @@ void app_main(void)
         int height = fos_display_present() ? fos_display_height() : 480;
         char frame_name[64];
         snprintf(frame_name, sizeof(frame_name), "frame %lu", (unsigned long)config->frame_id);
+        /* The system runtime's heap (docs/system-apps.md), before any scene
+         * can take PSRAM: the scene switcher opens however much a scene used. */
+        if (!fos_system_heap_reserve())
+            ESP_LOGW(TAG, "no system heap: the system apps allocate as scenes do");
         /* The picture's rotation: the frame's, or 0 where the display turns
          * it (a USB disk's panel has the canvas's shape, fos_rotation.c). */
         if (frameos_nim_init(width, height, frame_name, config->max_http_response_bytes,

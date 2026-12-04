@@ -420,8 +420,8 @@ other categories by name whatever the case, and the scenes with none last as
 Other. Nothing maps a category: a name of the
 owner's own is a heading like the store's. Where no scene has a category (an
 older runtime lists none), the list is as it always was. That is `grouped`, one more function the same text in each of those
-eight layouts. The scene switcher groups its own list by the same rule in Nim
-(`grouped` in `system/sceneSwitcher/scene.nim`, docs/scene-switcher.md "What
+eight layouts. The scene switcher, a JSX app since 2026-12-04, has the same
+function word for word (`system/apps/sceneSwitcher/app.tsx`, docs/scene-switcher.md "What
 it lists"): change it with them. A scene's own icon (`icon` on its entry, one path in a 24 box:
 `docs/scene-icons.md`) is drawn, in the color of the text around it, wherever a
 desktop draws a scene's icon: `Windows 98`'s Start, taskbar and desktop icons,

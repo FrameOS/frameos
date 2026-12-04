@@ -14,6 +14,7 @@
 #include <string.h>
 
 #include "esp_heap_caps.h"
+#include "multi_heap.h"
 #include "quickjs/quickjs.h"
 #include "fos_qjs_glue.h"
 
@@ -203,4 +204,187 @@ struct JSRuntime *fos_js_new_runtime_accounted(fos_js_runtime_account_t *account
 struct JSRuntime *fos_js_new_runtime(void)
 {
     return fos_js_new_runtime_accounted(NULL);
+}
+
+/* The system runtime's heap (docs/system-apps.md): an arena of PSRAM
+ * reserved at boot, before any scene runs, that only the system runtime
+ * allocates from. A scene that used up the rest of PSRAM, or its own JS heap,
+ * leaves the frame's own apps (the scene switcher) their room. The arena is
+ * the IDF's TLSF heap over one block (multi_heap_register), so the system
+ * runtime's blocks never interleave with a scene's.
+ *
+ * The arena is a floor, not a ceiling: what does not fit in it (the switcher
+ * over a set of 256 scenes) spills into PSRAM as the scenes allocate, while
+ * there is room. Each spilled block carries a link (`sys_spill_t`), so the
+ * runtime's blocks outside the arena are known too: after an out-of-memory
+ * abort out of a system app (fos_system_heap_reset) they are freed and the
+ * arena made whole again, because everything in either was that runtime's. */
+static void *s_system_block;
+static multi_heap_handle_t s_system_heap;
+
+typedef struct sys_spill {
+    struct sys_spill *next, *prev;
+} sys_spill_t; /* 8 bytes: a block's alignment stays what the heap gave */
+static sys_spill_t *s_spills;
+static size_t s_spill_bytes, s_spill_peak;
+
+bool fos_system_heap_reserve(void)
+{
+    if (s_system_heap != NULL)
+        return true;
+    s_system_block = heap_caps_malloc(FOS_SYSTEM_HEAP_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (s_system_block != NULL)
+        s_system_heap = multi_heap_register(s_system_block, FOS_SYSTEM_HEAP_BYTES);
+    return s_system_heap != NULL;
+}
+
+void fos_system_heap_reset(void)
+{
+    while (s_spills != NULL) {
+        sys_spill_t *spill = s_spills;
+        s_spills = spill->next;
+        heap_caps_free(spill);
+    }
+    s_spill_bytes = 0;
+    if (s_system_block != NULL)
+        s_system_heap = multi_heap_register(s_system_block, FOS_SYSTEM_HEAP_BYTES);
+}
+
+bool fos_system_heap_info(fos_system_heap_info_t *info)
+{
+    if (s_system_heap == NULL)
+        return false;
+    multi_heap_info_t heap;
+    multi_heap_get_info(s_system_heap, &heap);
+    info->total = FOS_SYSTEM_HEAP_BYTES;
+    info->free_now = heap.total_free_bytes;
+    info->min_ever_free = heap.minimum_free_bytes;
+    info->spilled = s_spill_bytes;
+    info->spilled_peak = s_spill_peak;
+    return true;
+}
+
+static inline bool in_arena(const void *ptr)
+{
+    return (const uint8_t *)ptr >= (const uint8_t *)s_system_block &&
+           (const uint8_t *)ptr < (const uint8_t *)s_system_block + FOS_SYSTEM_HEAP_BYTES;
+}
+
+static size_t fos_sys_usable_size(const void *ptr)
+{
+    if (ptr == NULL)
+        return 0;
+    if (in_arena(ptr))
+        return multi_heap_get_allocated_size(s_system_heap, (void *)ptr);
+    return heap_caps_get_allocated_size((sys_spill_t *)ptr - 1) - sizeof(sys_spill_t);
+}
+
+static void *sys_alloc(size_t size)
+{
+    void *ptr = multi_heap_malloc(s_system_heap, size);
+    if (ptr != NULL)
+        return ptr;
+    sys_spill_t *spill = heap_caps_malloc(sizeof(sys_spill_t) + size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (spill == NULL)
+        return NULL;
+    spill->prev = NULL;
+    spill->next = s_spills;
+    if (s_spills != NULL)
+        s_spills->prev = spill;
+    s_spills = spill;
+    s_spill_bytes += heap_caps_get_allocated_size(spill);
+    if (s_spill_bytes > s_spill_peak)
+        s_spill_peak = s_spill_bytes;
+    return spill + 1;
+}
+
+static void sys_release(void *ptr)
+{
+    if (in_arena(ptr)) {
+        multi_heap_free(s_system_heap, ptr);
+        return;
+    }
+    sys_spill_t *spill = (sys_spill_t *)ptr - 1;
+    if (spill->prev != NULL)
+        spill->prev->next = spill->next;
+    else
+        s_spills = spill->next;
+    if (spill->next != NULL)
+        spill->next->prev = spill->prev;
+    s_spill_bytes -= heap_caps_get_allocated_size(spill);
+    heap_caps_free(spill);
+}
+
+static void *fos_sys_malloc(JSMallocState *s, size_t size)
+{
+    if (s->malloc_size + size > s->malloc_limit)
+        return fos_js_refuse(size, FOS_JS_REFUSED_BY_LIMIT);
+    void *ptr = sys_alloc(size);
+    if (ptr == NULL)
+        return fos_js_refuse(size, FOS_JS_REFUSED_BY_HEAP);
+    s->malloc_count++;
+    fos_js_charge(s, fos_sys_usable_size(ptr) + FOS_JS_MALLOC_OVERHEAD);
+    return ptr;
+}
+
+static void fos_sys_free(JSMallocState *s, void *ptr)
+{
+    if (ptr == NULL)
+        return;
+    s->malloc_count--;
+    fos_js_release(s, fos_sys_usable_size(ptr) + FOS_JS_MALLOC_OVERHEAD);
+    sys_release(ptr);
+}
+
+static void *fos_sys_realloc(JSMallocState *s, void *ptr, size_t size)
+{
+    if (ptr == NULL)
+        return size == 0 ? NULL : fos_sys_malloc(s, size);
+    if (size == 0) {
+        fos_sys_free(s, ptr);
+        return NULL;
+    }
+    size_t old_size = fos_sys_usable_size(ptr);
+    if (s->malloc_size + size - old_size > s->malloc_limit)
+        return fos_js_refuse(size, FOS_JS_REFUSED_BY_LIMIT);
+    void *new_ptr = in_arena(ptr) ? multi_heap_realloc(s_system_heap, ptr, size) : NULL;
+    if (new_ptr == NULL) {
+        /* Out of the arena's room, or a spilled block: moved, by a new block
+         * wherever there is one (a spilled block's links stay its own). */
+        if (size <= old_size)
+            return ptr;
+        new_ptr = sys_alloc(size);
+        if (new_ptr == NULL)
+            return fos_js_refuse(size, FOS_JS_REFUSED_BY_HEAP);
+        memcpy(new_ptr, ptr, old_size);
+        sys_release(ptr);
+    }
+    size_t new_size = fos_sys_usable_size(new_ptr);
+    if (new_size >= old_size)
+        fos_js_charge(s, new_size - old_size);
+    else
+        fos_js_release(s, old_size - new_size);
+    return new_ptr;
+}
+
+static const JSMallocFunctions fos_sys_malloc_funcs = {
+    .js_malloc = fos_sys_malloc,
+    .js_free = fos_sys_free,
+    .js_realloc = fos_sys_realloc,
+    .js_malloc_usable_size = fos_sys_usable_size,
+};
+
+struct JSRuntime *fos_js_new_runtime_system(fos_js_runtime_account_t *account)
+{
+    /* No arena (a board without PSRAM): the system runtime allocates as the
+     * scenes do. */
+    if (!fos_system_heap_reserve())
+        return fos_js_new_runtime_accounted(account);
+    JSRuntime *rt = JS_NewRuntime2(&fos_sys_malloc_funcs, account);
+    if (rt == NULL)
+        return NULL;
+    /* The arena spills into PSRAM: a ceiling as a scene's runtime has. */
+    JS_SetMemoryLimit(rt, FOS_JS_MEMORY_LIMIT);
+    JS_SetMaxStackSize(rt, FOS_JS_STACK_SIZE);
+    return rt;
 }

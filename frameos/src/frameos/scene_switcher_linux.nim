@@ -1,4 +1,4 @@
-## What the scene switcher (system/sceneSwitcher/scene.nim) shows on a Linux
+## What the scene switcher (system/apps/sceneSwitcher) shows on a Linux
 ## frame: the scene list the dispatcher walks for `setCurrentScene
 ## {direction}` (`sceneOrderSnapshot`) with each scene's name, and each
 ## scene's last picture — the snapshot the runner takes on every switch and
@@ -27,7 +27,7 @@ import frameos/types
 import frameos/interpreter
 import frameos/scenes
 import frameos/scene_image_store
-import system/sceneSwitcher/scene as sceneSwitcher
+import frameos/scene_listing
 
 const
   ThumbnailSourceSide* = 320

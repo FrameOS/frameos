@@ -26,7 +26,8 @@ import frameos/single_scene_host
 import frameos/scene_rhythm
 import frameos/layout_choice
 import frameos/frame_service_keys
-import system/sceneSwitcher/scene as sceneSwitcher
+import frameos/scene_listing
+from system/builtInUi import takesNoTaps, panelLook
 import system/sceneSettings/scene as sceneSettings
 import frameos/scene_store_hooks
 import frameos/scene_code_hooks

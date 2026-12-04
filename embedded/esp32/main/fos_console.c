@@ -1,6 +1,7 @@
 #include "fos_restart.h"
 #include "fos_console.h"
 #include "fos_heap_walk.h"
+#include "fos_qjs_glue.h"
 
 #include <ctype.h>
 #include <fcntl.h>
@@ -462,6 +463,15 @@ static int cmd_heapinfo(int argc, char **argv)
            (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
            (unsigned)fos_heap_largest_free_block(MALLOC_CAP_SPIRAM),
            (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM));
+    fos_system_heap_info_t sys;
+    if (fos_system_heap_info(&sys)) {
+        /* The system apps' arena (docs/system-apps.md): its least free, and
+         * the most that spilled past it, are what size FOS_SYSTEM_HEAP_BYTES. */
+        printf("--- system apps (fos_system_heap)\n");
+        printf("total=%u free=%u min_ever_free=%u spilled=%u spilled_peak=%u\n", (unsigned)sys.total,
+               (unsigned)sys.free_now, (unsigned)sys.min_ever_free, (unsigned)sys.spilled,
+               (unsigned)sys.spilled_peak);
+    }
     printf("--- per-region detail\n");
     heap_caps_print_heap_info(MALLOC_CAP_SPIRAM);
     heap_caps_print_heap_info(MALLOC_CAP_INTERNAL);

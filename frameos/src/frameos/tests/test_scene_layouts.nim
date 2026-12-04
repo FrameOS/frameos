@@ -14,7 +14,8 @@ from ../ui/layout import frameKeyboard
 from ../utils/image import panelToScenePoint
 import ../js_runtime/app_runtime
 from ../ui/events import uiListens
-import system/sceneSwitcher/scene as switcher
+import frameos/scene_listing
+from system/apps import systemSceneExport
 import system/sceneSettings/scene as sceneSettings
 import ./repo_scenes
 
@@ -770,8 +771,8 @@ suite "a canvas that stays":
     let scene = newScene("tests/split")
     let canvas = newImage(W, H)
     discard pass(scene, canvas)
-    let built = switcher.exportedScene.init(SceneSwitcherId.SceneId, config, logger(), %*{})
-    discard switcher.exportedScene.render(built, ExecutionContext(scene: built, event: "render",
+    let built = systemSceneExport(SceneSwitcherId).init(SceneSwitcherId.SceneId, config, logger(), %*{})
+    discard render(built, ExecutionContext(scene: built, event: "render",
       payload: %*{}, image: canvas, hasImage: true, loopIndex: 0, loopKey: ".", nextSleep: -1))
     rhythmClockOverride = 1001.0
     discard pass(scene, canvas)
@@ -1301,8 +1302,8 @@ suite "the layout chosen on the frame":
       # Not what the install set for the layout it would have worn.
       check worn{"state", "title"}.isNil
       check selected[0]{"state", "from"}.getStr() == scene.id.string
-      let list = switcher.exportedScene.init(SceneSwitcherId.SceneId, config, logger(), %*{})
-      switcher.exportedScene.runEvent(list, ExecutionContext(scene: list, event: "setCurrentScene",
+      let list = systemSceneExport(SceneSwitcherId).init(SceneSwitcherId.SceneId, config, logger(), %*{})
+      runEvent(list, ExecutionContext(scene: list, event: "setCurrentScene",
         payload: selected[0], loopIndex: 0, loopKey: ".", nextSleep: -1))
       discard pass(list)
       check list.layoutOf.id.string == "tests/uiLayout"
@@ -1329,13 +1330,13 @@ suite "a layout around the built-in scenes":
     logged = @[]
 
   proc opened(layoutId: string): FrameScene =
-    result = switcher.exportedScene.init(SceneSwitcherId.SceneId, config, logger(), %*{})
-    switcher.exportedScene.runEvent(result, ExecutionContext(scene: result, event: "setCurrentScene",
+    result = systemSceneExport(SceneSwitcherId).init(SceneSwitcherId.SceneId, config, logger(), %*{})
+    runEvent(result, ExecutionContext(scene: result, event: "setCurrentScene",
       payload: %*{"state": {"from": "tests/content", "layout": {"sceneId": layoutId}}},
       loopIndex: 0, loopKey: ".", nextSleep: -1))
 
   proc drawn(scene: FrameScene): Image =
-    switcher.exportedScene.render(scene, ExecutionContext(scene: scene, event: "render", payload: %*{},
+    render(scene, ExecutionContext(scene: scene, event: "render", payload: %*{},
       image: newImage(W, H), hasImage: true, loopIndex: 0, loopKey: ".", nextSleep: -1))
 
   test "the scene list is drawn inside the layout of the scene it was opened from":
@@ -1397,7 +1398,7 @@ suite "a layout around the built-in scenes":
     check scene.wornLayout.holeIn.y == 0 and scene.wornLayout.holeIn.h == H
 
   test "opened from a scene with no layout it wears none":
-    let scene = switcher.exportedScene.init(SceneSwitcherId.SceneId, config, logger(), %*{})
+    let scene = systemSceneExport(SceneSwitcherId).init(SceneSwitcherId.SceneId, config, logger(), %*{})
     discard drawn(scene)
     check scene.wornLayout.isNil
 
