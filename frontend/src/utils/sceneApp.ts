@@ -101,8 +101,12 @@ export function expandSceneApp<T>(scene: T): T {
   return { ...rest, nodes: sceneAppNodes(app), edges: sceneAppEdges() } as T
 }
 
+/** The scenes with each one app as its graph; the same array when none is. */
 export function expandSceneApps<T>(scenes: T[]): T[] {
-  return Array.isArray(scenes) ? scenes.map((scene) => expandSceneApp(scene)) : scenes
+  if (!Array.isArray(scenes) || !scenes.some((scene) => sceneAppKey(scene))) {
+    return scenes
+  }
+  return scenes.map((scene) => expandSceneApp(scene))
 }
 
 function noKeys(value: unknown): boolean {
@@ -201,6 +205,10 @@ export function collapseSceneApp<T>(scene: T): T {
   return { ...rest, app } as T
 }
 
+/** The scenes with each graph of one app written as it; the same array when none is. */
 export function collapseSceneApps<T>(scenes: T[]): T[] {
-  return Array.isArray(scenes) ? scenes.map((scene) => collapseSceneApp(scene)) : scenes
+  if (!Array.isArray(scenes) || !scenes.some((scene) => collapsedSceneApp(scene))) {
+    return scenes
+  }
+  return scenes.map((scene) => collapseSceneApp(scene))
 }
