@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[4]
 FIXTURES = json.loads((ROOT / "docs" / "scene-value-fixtures.json").read_text())
 
 _spec = importlib.util.spec_from_file_location("convert_scene_fields", ROOT / "frameos" / "tools" / "convert_scene_fields.py")
+assert _spec is not None and _spec.loader is not None
 convert = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(convert)
 

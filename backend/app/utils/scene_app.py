@@ -133,7 +133,8 @@ def collapsed_app(scene: Any) -> str:
     edges = scene.get("edges")
     if not isinstance(nodes, list) or not isinstance(edges, list) or len(nodes) != 3 or len(edges) != 2:
         return ""
-    apps = scene.get("apps") if isinstance(scene.get("apps"), dict) else {}
+    _apps_raw = scene.get("apps")
+    apps: dict = _apps_raw if isinstance(_apps_raw, dict) else {}
     event = app = image = None
     for node in nodes:
         data = _data(node)
@@ -249,8 +250,10 @@ def lower_scene_fields(scene: Any) -> Any:
     nodes = scene.get("nodes")
     if not isinstance(nodes, list):
         return scene
-    edges = scene.get("edges") if isinstance(scene.get("edges"), list) else []
-    apps = scene.get("apps") if isinstance(scene.get("apps"), dict) else {}
+    _edges_raw = scene.get("edges")
+    edges: list = _edges_raw if isinstance(_edges_raw, list) else []
+    _apps_raw = scene.get("apps")
+    apps: dict = _apps_raw if isinstance(_apps_raw, dict) else {}
     scene_fields = {
         field.get("name")
         for field in scene.get("fields") or []
@@ -263,12 +266,14 @@ def lower_scene_fields(scene: Any) -> Any:
     for node in nodes:
         if not isinstance(node, dict) or node.get("type") != "app" or not isinstance(node.get("id"), str):
             continue
-        data = node.get("data") if isinstance(node.get("data"), dict) else {}
+        _data_raw = node.get("data")
+        data: dict = _data_raw if isinstance(_data_raw, dict) else {}
         keyword = data.get("keyword")
         app = apps.get(keyword) if isinstance(keyword, str) else None
         if not isinstance(app, dict) or not isinstance(app.get("sources"), dict):
             continue
-        config = data.get("config") if isinstance(data.get("config"), dict) else {}
+        _config_raw = data.get("config")
+        config: dict = _config_raw if isinstance(_config_raw, dict) else {}
         node_id = node["id"]
         wired = {
             edge.get("targetHandle")
