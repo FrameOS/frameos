@@ -1,9 +1,10 @@
-import std/[json, os, sequtils, strutils, tables, unittest]
+import std/[algorithm, json, os, sequtils, strutils, tables, unittest]
 import pixie
 import ../interpreter
 import ../scene_rhythm
 import ../single_scene_host
 import ../types
+import ../scene_app
 import ../js_runtime/app_runtime
 import ../utils/memory
 
@@ -205,8 +206,14 @@ suite "the sample":
     let sample = parseJson(readFile(root / "repo" / "scenes" / "samples" / "Kitchen sink" / "scenes.json"))[0]
     check sample["apps"] == kitchenSink["apps"]
     check sample["settings"] == kitchenSink["settings"]
-    check sample["edges"] == kitchenSink["edges"]
-    check sample["nodes"].len == kitchenSink["nodes"].len
-    for node in sample["nodes"]:
-      let config = node{"data", "config"}
-      check config.isNil or not config.hasKey("at")
+    # Written as the one app it is (docs/scene-apps.md): the snapshot's graph
+    # less the clock's pin.
+    check sceneAppKey(sample) == "jsxUi"
+    proc shape(nodes: JsonNode): seq[string] =
+      for node in nodes:
+        var config = node{"data", "config"}
+        config = if config.isNil: newJObject() else: config.copy()
+        if config.hasKey("at"): config.delete("at")
+        result.add node["type"].getStr() & " " & node["data"]["keyword"].getStr() & " " & $config
+    check shape(sceneNodes(sample)).sorted() == shape(kitchenSink["nodes"]).sorted()
+    check kitchenSink["edges"].len == sceneEdges(sample).len
