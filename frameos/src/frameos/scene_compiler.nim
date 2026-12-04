@@ -625,8 +625,36 @@ proc wrapEnd(e: var Emitter, id: int, cyclic, profile, isData: bool) =
   if cyclic:
     e.put "}finally{W.delete(#)}", id
 
+proc singleApp*(g: SceneGraph): tuple[app, image: int] =
+  ## A scene that is one app drawn whole: a `render` event that runs
+  ## render/image, whose image is that app's value, and nothing else. It is
+  ## the shape of most scenes (100 of the 163 samples, and what a scene's
+  ## `app` names, `interpreter.readScene`), and its render needs no program:
+  ## `interpreter.runSceneApp` does what the program would. (0, 0) for any
+  ## other graph.
+  if g.nodes.len != 3 or g.next.len != 1 or g.appInputs.len != 1 or
+      g.codeInputs.len > 0 or g.fieldTargets.len > 0:
+    return
+  var event, image, app = 0
+  for node in g.nodes:
+    let id = node.id.int
+    if node.nodeType == "event" and node.keyword == "render" and eventFilters(node).match.len == 0:
+      event = id
+    elif node.nodeType != "app" or readCacheConfig(node.data).enabled:
+      return
+    elif node.keyword == "render/image":
+      image = id
+    elif not isProgramApp(node.keyword):
+      app = id
+  if event == 0 or image == 0 or app == 0 or g.next.getOrDefault(event, 0) != image:
+    return
+  let inputs = g.appInputs.getOrDefault(image)
+  if inputs.len != 1 or inputs[0].inline or inputs[0].field != "image" or inputs[0].source != app:
+    return
+  (app, image)
+
 proc compileScene*(g: SceneGraph, profile = false,
-    brokenCache: seq[(NodeId, string)] = @[]): CompiledScene =
+    brokenCache: seq[(NodeId, string)] = @[], asProgram = false): CompiledScene =
   ## The program for a scene. It evaluates to a function of the kit
   ## (`ProgramKit` called with interpreter.nim's natives, `programOp`)
   ## returning the scene's three ways in:
@@ -637,6 +665,13 @@ proc compileScene*(g: SceneGraph, profile = false,
   ## `profile` puts the per-node debug profile around every node
   ## (`frameConfig.debug`); `brokenCache` names cached nodes whose expression
   ## did not compile, and why: they say so on every run instead.
+  ##
+  ## A scene that is one app (`singleApp`) gets no program unless `asProgram`.
+  if not asProgram:
+    let one = singleApp(g)
+    if one.app != 0:
+      return CompiledScene(profile: profile, listens: @["render"], wholeFrame: true,
+        sceneApp: one.app.NodeId, sceneImage: one.image.NodeId)
   result = CompiledScene(profile: profile, brokenCache: brokenCache)
   let cyclic = cyclicDataNodes(g)
   let depths = producerDepths(g, cyclic)
@@ -871,8 +906,8 @@ proc compileScene*(g: SceneGraph, profile = false,
   result.snippets = move e.snippets
 
 proc compileScene*(nodes: seq[DiagramNode], edges: seq[DiagramEdge], profile = false,
-    brokenCache: seq[(NodeId, string)] = @[]): CompiledScene =
+    brokenCache: seq[(NodeId, string)] = @[], asProgram = false): CompiledScene =
   ## The program for nodes and edges not read yet (the tests).
-  compileScene(sceneGraph(nodes, edges), profile, brokenCache)
+  compileScene(sceneGraph(nodes, edges), profile, brokenCache, asProgram)
 
 {.pop.}

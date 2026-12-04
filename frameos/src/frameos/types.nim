@@ -712,6 +712,10 @@ type
     eventMap*: JsonNode
     ## The installed copy's layout ({sceneId, state}), docs/scene-layouts.md.
     layout*: JsonNode
+    ## A scene that is one app: the key in `apps` of the app it is
+    ## (docs/scene-apps.md). It is read as the graph that draws that app
+    ## (`interpreter.sceneAppGraph`); "" for a scene of nodes.
+    app*: string
 
   # A scene's diagram as one JavaScript program (frameos/scene_compiler.nim),
   # made once per scene and shared by the scene's instances.
@@ -746,6 +750,10 @@ type
     ## Every snippet has been checked to stay inside the parentheses the
     ## program puts around it (interpreter.snippetStaysInside), once.
     confined*: bool
+    ## A scene that is one app drawn whole (scene_compiler.singleApp): its
+    ## app and its render/image node. Such a scene has no program (`source`
+    ## is empty): interpreter.runSceneApp does what the program would.
+    sceneApp*, sceneImage*: NodeId
 
   SceneInput* = object
     ## An edge into a node's field or code argument: from another node's
