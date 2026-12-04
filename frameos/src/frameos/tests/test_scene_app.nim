@@ -11,6 +11,8 @@ import ../types
 import ../utils/memory
 import ../scene_app
 import ../cloud/scene_guard
+import ../js_runtime/app_runtime
+import ../values
 
 proc node(id: int, nodeType: string, data: JsonNode): DiagramNode =
   DiagramNode(id: id.NodeId, nodeType: nodeType, data: data)
@@ -248,6 +250,46 @@ suite "the app key":
   test "the cloud's guard reads the app a scene is":
     let scenes = parseJson("""[{"id": "x", "app": "rstpSnapshot", "apps": {"rstpSnapshot": {"sources": {}}}}]""")
     check refusedCloudAppKeyword(scenes) == "rstpSnapshot"
+
+suite "fields declared once":
+  proc zoneScene(sceneId: string, nodeConfig: JsonNode, wired: bool): FrameScene =
+    var nodes = @[node(2, "app", %*{"keyword": "zoneApp", "config": nodeConfig})]
+    var edges: seq[DiagramEdge]
+    if wired:
+      nodes.add node(5, "state", %*{"keyword": "other"})
+      edges.add edge(20, 5, "stateOutput", 2, "fieldInput/zone", "codeNodeEdge")
+    upload(sceneId.SceneId, ExportedInterpretedScene(name: sceneId,
+      backgroundColor: parseHtmlColor("#000000"), refreshInterval: 1.0,
+      stateFields: @[StateField(name: "zone", fieldType: "string", value: %"Europe/Tallinn", access: "public"),
+                     StateField(name: "other", fieldType: "string", value: %"wired", access: "public")],
+      nodes: nodes, edges: edges,
+      apps: %*{"zoneApp": {"sources": {
+        "app.ts": "export function get(app) { return String(app.config.zone) }",
+        "config.json": $(%*{"name": "Zone", "category": "data",
+          "fields": [{"name": "zone", "type": "string", "value": "UTC"}],
+          "output": [{"name": "text", "type": "string"}]})}}}))
+    init(sceneId.SceneId, testConfig(16, 16), storeLogger(LogStore()), %*{})
+
+  proc zoneOf(scene: FrameScene): string =
+    let s = InterpretedFrameScene(scene)
+    var context = ExecutionContext(scene: scene, event: "render", payload: %*{}, hasImage: false,
+      loopIndex: 0, loopKey: ".", nextSleep: 0.0)
+    getDynamicJsApp(s.appsByNodeId[2.NodeId], context).asString()
+
+  test "a field the node neither sets nor wires is the scene's, live":
+    let scene = zoneScene("tests/scene-app/fields-own", %*{}, false)
+    check zoneOf(scene) == "Europe/Tallinn"
+    scene.state["zone"] = %"Asia/Tokyo"
+    check zoneOf(scene) == "Asia/Tokyo"
+
+  test "the node's own config wins":
+    check zoneOf(zoneScene("tests/scene-app/fields-config", %*{"zone": "America/Lima"}, false)) == "America/Lima"
+
+  test "a wired field is its producer's":
+    let scene = zoneScene("tests/scene-app/fields-wired", %*{}, true)
+    let s = InterpretedFrameScene(scene)
+    setDynamicJsAppField(s.appsByNodeId[2.NodeId], "zone", VString("from the edge"))
+    check zoneOf(scene) == "from the edge"
 
 # ---------------------------------------------------------------- the samples
 

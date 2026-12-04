@@ -102,3 +102,21 @@ sample of that shape both ways and compares them pixel for pixel.
 An app's `execNode` or `getDataNode` on such a scene (none of the shape's
 apps calls either) makes it run the program its graph compiles to from then
 on (`asProgram`).
+
+## Fields declared once
+
+A scene declares a field once. A field of a JavaScript app's `config.json`
+that the app's node neither sets in its config nor has wired takes the
+scene's field of the same name, read live before each run (`get`, `run`,
+`onEvent`) as a wired input is, in place of its `config.json` default
+(`sceneFieldsOf` / `takeSceneFields` in `js_runtime/app_runtime.nim`). The
+node's own config and a wired input still win. So a scene that is one app
+reads its fields as its own, and the state node and edge per field that
+forwarded a scene field into the app field of the same name ("Analog clock
+face": 15 state nodes, 18 edges) say nothing the runtime does not already
+do. Built-in Nim apps are not changed: they are leaving the image (decision
+3 of `docs/greenfield.md`).
+
+Of the samples, one app field met an unset, unwired scene field of the same
+name with another value before this rule (Weather's `hours`, on panels in
+current and daily mode, which draw no hours).
