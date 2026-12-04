@@ -846,11 +846,16 @@ export function normalizeSceneForComparison(
   if (!scene) {
     return scene
   }
-  // Values compare typed: the editor's "5" is the saved 5 (sceneValues.ts).
-  return typedSceneForSave({
-    ...scene,
-    apps: normalizeSceneApps(scene.apps),
-  })
+  // Compared as saved (normalizeFrameForSubmit): values typed, the editor's
+  // "5" being the saved 5 (sceneValues.ts), and a graph of one app drawn
+  // whole as that app (sceneApp.ts), so the graph the editor expands a
+  // stored one-app scene into is that scene.
+  return collapseSceneApp(
+    typedSceneForSave({
+      ...scene,
+      apps: normalizeSceneApps(scene.apps),
+    })
+  )
 }
 
 export function sceneEqualForComparison(
@@ -1261,6 +1266,12 @@ function normalizeFrameKeyValueForComparison(key: keyof FrameType, value: unknow
 
   if (key === 'flip') {
     return value || ''
+  }
+
+  // A save types a scene's values and writes a graph of one app as that app,
+  // so what was saved compares equal to the form it came from.
+  if (key === 'scenes' && Array.isArray(value)) {
+    return value.map((scene) => normalizeSceneForComparison(scene as Partial<FrameScene>))
   }
 
   if (key !== 'https_proxy' || !value || typeof value !== 'object') {
