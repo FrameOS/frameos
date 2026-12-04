@@ -7,7 +7,7 @@ import {
   listingIconOf,
   maxVersionMessageLength,
   normalizeVersionMessage,
-  compiledSceneNames,
+  nimSceneNames,
   validateSceneZip,
 } from "./store";
 
@@ -482,9 +482,9 @@ describe("normalizeVersionMessage", () => {
   });
 });
 
-describe("compiledSceneNames", () => {
+describe("nimSceneNames", () => {
   const renderEvent = { data: { keyword: "render" }, id: "e1", type: "event" };
-  it("names scenes on the legacy compiled path and nothing else", () => {
+  it("names the scenes that carry Nim and nothing else (an old compiled stamp alone is nothing)", () => {
     const scenes = [
       { id: "js", name: "Fine", nodes: [renderEvent], settings: { execution: "interpreted" } },
       { id: "explicit", name: "Old", nodes: [renderEvent], settings: { execution: "compiled" } },
@@ -494,7 +494,7 @@ describe("compiledSceneNames", () => {
       { id: "source", nodes: [renderEvent, { data: {}, id: "s1", type: "source" }] },
       "junk",
     ];
-    expect(compiledSceneNames(scenes)).toEqual(["Old", "Nim node", "nimapp", "source"]);
-    expect(compiledSceneNames("nope")).toEqual([]);
+    expect(nimSceneNames(scenes)).toEqual(["Nim node", "nimapp", "source"]);
+    expect(nimSceneNames("nope")).toEqual([]);
   });
 });

@@ -33,7 +33,6 @@ from app.tasks.buildroot_image import (
     buildroot_sd_image_config_fingerprint,
     ensure_buildroot_frame_defaults,
 )
-from app.codegen.drivers_nim import frame_compilation_mode
 from app.drivers.devices import (
     WAVESHARE_RPI_ZERO_PHOTOPAINTER_7IN3E_DEVICE,
     WAVESHARE_RPI_ZERO_PHOTOPAINTER_7IN3E_PINS,
@@ -43,7 +42,6 @@ from app.drivers.devices import (
 def set_buildroot_sd_image_config_fingerprint(frame: Frame) -> None:
     buildroot = dict(frame.buildroot or {})
     sd_image = dict(buildroot.get('sdImage') or {})
-    sd_image['compilationMode'] = frame_compilation_mode(frame)
     sd_image['configFingerprint'] = buildroot_sd_image_config_fingerprint(frame)
     buildroot['sdImage'] = sd_image
     frame.buildroot = buildroot
@@ -1449,7 +1447,7 @@ async def test_api_frame_update_buildroot_keeps_https_proxy(async_client, db, re
     # because the images shipped no Caddy.
     frame = await new_frame(db, redis, 'BuildrootFrame', 'frame.local', 'backend.local')
     frame.mode = 'buildroot'
-    frame.buildroot = {'platform': 'raspberry-pi-64', 'compilationMode': 'precompiled'}
+    frame.buildroot = {'platform': 'raspberry-pi-64'}
     frame.scenes = []
     ensure_buildroot_frame_defaults(frame)
     db.add(frame)
@@ -1482,7 +1480,7 @@ async def test_api_frame_update_keeps_server_side_sd_image_record(async_client, 
     # a rebuild must not revert sdImage to the stale copy the client holds.
     frame = await new_frame(db, redis, 'BuildrootFrame', 'frame.local', 'backend.local')
     frame.mode = 'buildroot'
-    frame.buildroot = {'platform': 'raspberry-pi-32', 'compilationMode': 'precompiled'}
+    frame.buildroot = {'platform': 'raspberry-pi-32'}
     frame.scenes = []
     ensure_buildroot_frame_defaults(frame)
     db.add(frame)
@@ -1493,14 +1491,12 @@ async def test_api_frame_update_keeps_server_side_sd_image_record(async_client, 
         'buildId': 'freshbuild',
         'frameosVersion': '2026.8.2',
         'customizationVersion': BUILDROOT_SD_IMAGE_CUSTOMIZATION_VERSION,
-        'compilationMode': 'precompiled',
     }
     stale_sd_image = {
         'status': 'ready',
         'buildId': 'stalebuild',
         'frameosVersion': '2026.8.0',
         'customizationVersion': BUILDROOT_SD_IMAGE_CUSTOMIZATION_VERSION,
-        'compilationMode': 'precompiled',
     }
     buildroot = dict(frame.buildroot)
     buildroot['sdImage'] = fresh_sd_image
@@ -1560,7 +1556,7 @@ async def test_api_frame_update_clears_sd_image_when_config_changes(async_client
     # record (the preserved server-side copy no longer matches the config).
     frame = await new_frame(db, redis, 'BuildrootFrame2', 'frame.local', 'backend.local')
     frame.mode = 'buildroot'
-    frame.buildroot = {'platform': 'raspberry-pi-32', 'compilationMode': 'precompiled'}
+    frame.buildroot = {'platform': 'raspberry-pi-32'}
     frame.scenes = []
     ensure_buildroot_frame_defaults(frame)
     db.add(frame)
@@ -1571,7 +1567,6 @@ async def test_api_frame_update_clears_sd_image_when_config_changes(async_client
         'status': 'ready',
         'buildId': 'freshbuild',
         'customizationVersion': BUILDROOT_SD_IMAGE_CUSTOMIZATION_VERSION,
-        'compilationMode': 'precompiled',
     }
     frame.buildroot = buildroot
     set_buildroot_sd_image_config_fingerprint(frame)
@@ -1867,16 +1862,25 @@ async def test_api_frame_update_stamps_execution_from_scene_content(async_client
         "apps": {"custom": {"sources": {"app.nim": "proc run*() = discard"}}},
         "nodes": [{"id": "n1", "type": "app", "data": {"keyword": "custom"}}],
     }
-    explicit_scene = {"id": "kept", "settings": {"execution": "compiled"}, "nodes": []}
-    resp = await async_client.post(f'/api/frames/{frame.id}', json={"scenes": [nim_scene, explicit_scene]})
+    compiled_scene = {
+        "id": "old",
+        "settings": {"execution": "compiled"},
+        "nodes": [{"id": "c", "type": "code", "data": {"code": "1 + 1"}}],
+    }
+    resp = await async_client.post(f'/api/frames/{frame.id}', json={"scenes": [nim_scene, compiled_scene]})
     assert resp.status_code == 200
     db.expire_all()
     updated = db.get(Frame, frame.id)
     # Absent means interpreted, even for a scene that carries Nim: nothing
-    # infers the legacy mode any more (the editor flags it instead).
+    # infers the legacy mode (the editor flags it instead).
     assert updated.scenes[0]["settings"] == {"execution": "interpreted"}
-    # An explicit choice is kept.
-    assert updated.scenes[1]["settings"] == {"execution": "compiled"}
+    # A scene from before 2026.12.0 stamped compiled is retired on the way in:
+    # interpreted, its Nim kept and flagged for the converter.
+    assert updated.scenes[1]["settings"] == {"execution": "interpreted"}
+    code = updated.scenes[1]["nodes"][0]["data"]
+    assert code["code"] == "1 + 1"
+    assert "2026.12.0" in code["needsConversion"]["reason"]
+    assert updated.to_dict()["nim_scene_count"] == 2
 
 
 @pytest.mark.asyncio
@@ -2193,7 +2197,7 @@ async def test_api_frame_sync_status_filters_runtime_and_deploy_noise(async_clie
         'deployWithAgent': False,
     }
     frame.buildroot = {'readonly': True}
-    frame.rpios = {'compilationMode': 'precompiled'}
+    frame.rpios = {}
     frame.scenes = []
     db.add(frame)
     db.commit()
@@ -2873,7 +2877,7 @@ async def test_api_frame_buildroot_sd_image_allows_precompiled_when_build_enviro
 
     frame = await new_frame(db, redis, 'BuildrootFrame', 'frame.local', 'backend.local')
     frame.mode = 'buildroot'
-    frame.buildroot = {'platform': 'raspberry-pi-64', 'compilationMode': 'precompiled'}
+    frame.buildroot = {'platform': 'raspberry-pi-64'}
     frame.scenes = [{'id': 'scene-1', 'settings': {'execution': 'interpreted'}}]
     db.add(Settings(project_id=frame.project_id, key='buildEnvironment', value={'provider': 'none'}))
     db.add(frame)
@@ -2893,49 +2897,12 @@ async def test_api_frame_buildroot_sd_image_allows_precompiled_when_build_enviro
 
 
 @pytest.mark.asyncio
-async def test_api_frame_buildroot_sd_image_rejects_source_build_when_build_environment_is_none(
-    async_client, db, redis
-):
-    frame = await new_frame(db, redis, 'BuildrootFrame', 'frame.local', 'backend.local')
-    frame.mode = 'buildroot'
-    frame.buildroot = {'platform': 'raspberry-pi-64', 'compilationMode': 'static'}
-    db.add(Settings(project_id=frame.project_id, key='buildEnvironment', value={'provider': 'none'}))
-    db.add(frame)
-    db.commit()
-
-    response = await async_client.post(f'/api/frames/{frame.id}/buildroot/sd_image')
-
-    assert response.status_code == 400
-    assert 'precompiled Buildroot SD image mode' in response.json()['detail']
-
-
-@pytest.mark.asyncio
-async def test_api_frame_buildroot_sd_image_hassio_rejects_source_build_with_container_message(
-    async_client, db, redis, monkeypatch
-):
-    monkeypatch.setenv("HASSIO_RUN_MODE", "ingress")
-    frame = await new_frame(db, redis, 'BuildrootFrame', 'frame.local', 'backend.local')
-    frame.mode = 'buildroot'
-    frame.buildroot = {'platform': 'raspberry-pi-64', 'compilationMode': 'static'}
-    db.add(frame)
-    db.commit()
-
-    response = await async_client.post(f'/api/frames/{frame.id}/buildroot/sd_image')
-
-    assert response.status_code == 400
-    detail = response.json()['detail']
-    assert 'Home Assistant add-on' in detail
-    assert 'existing add-on container' in detail
-    assert 'Docker' not in detail
-
-
-@pytest.mark.asyncio
 async def test_api_frame_buildroot_sd_image_status_allows_precompiled_when_base_manifest_is_unavailable(
     async_client, db, redis, monkeypatch
 ):
     frame = await new_frame(db, redis, 'BuildrootFrame', 'frame.local', 'backend.local')
     frame.mode = 'buildroot'
-    frame.buildroot = {'platform': 'raspberry-pi-64', 'compilationMode': 'precompiled'}
+    frame.buildroot = {'platform': 'raspberry-pi-64'}
     frame.scenes = []
     db.add(frame)
     db.commit()
@@ -3390,7 +3357,6 @@ async def test_api_frame_buildroot_sd_image_regenerates_stale_config_fingerprint
     }
     frame.buildroot = {
         'platform': 'raspberry-pi-64',
-        'compilationMode': 'precompiled',
         'sdImage': {
             'status': 'ready',
             'filename': 'frameos-test.img.gz',
@@ -3405,7 +3371,7 @@ async def test_api_frame_buildroot_sd_image_regenerates_stale_config_fingerprint
     set_buildroot_sd_image_config_fingerprint(frame)
     frame.buildroot = {
         **frame.buildroot,
-        'compilationMode': 'static',
+        'sdImage': {**frame.buildroot['sdImage'], 'customizationVersion': BUILDROOT_SD_IMAGE_CUSTOMIZATION_VERSION - 1},
     }
     db.add(frame)
     db.commit()
@@ -3424,7 +3390,7 @@ async def test_api_frame_buildroot_sd_image_regenerates_stale_config_fingerprint
     status_response = await async_client.get(f'/api/frames/{frame.id}/buildroot/sd_image')
     assert status_response.status_code == 200
     assert status_response.json()['sdImage']['status'] == 'stale'
-    assert status_response.json()['sdImage']['error'] == 'The generated image was built with a different compilation mode'
+    assert status_response.json()['sdImage']['error'] == 'The generated image was built with an older SD image customization version'
 
     response = await async_client.post(f'/api/frames/{frame.id}/buildroot/sd_image')
 
@@ -4443,7 +4409,7 @@ async def test_api_frame_bootstrap_command_for_an_adopted_card_keeps_the_admin_a
 @pytest.mark.asyncio
 async def test_api_frame_get_carries_the_pinned_host_key_fingerprint(async_client, db, redis):
     """FrameBase dropped ssh_host_key / ssh_host_key_fingerprint /
-    compiled_scene_count / project_id, so the TOFU fingerprint the frame page
+    nim_scene_count / project_id, so the TOFU fingerprint the frame page
     shows was absent on every fresh page load."""
     from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.primitives.asymmetric import ed25519
@@ -4464,7 +4430,7 @@ async def test_api_frame_get_carries_the_pinned_host_key_fingerprint(async_clien
     assert data['ssh_host_key_fingerprint'] == host_key_fingerprint(public)
     assert data['ssh_host_key_fingerprint'].startswith('SHA256:')
     assert data['project_id'] == async_client.project_id
-    assert data['compiled_scene_count'] == 0
+    assert data['nim_scene_count'] == 0
 
     listed = (await async_client.get('/api/frames')).json()['frames'][0]
     assert listed['ssh_host_key_fingerprint'] == host_key_fingerprint(public)

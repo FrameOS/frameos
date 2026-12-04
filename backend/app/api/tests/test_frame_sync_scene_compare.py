@@ -9,10 +9,12 @@ def test_stamped_and_unstamped_interpreted_scenes_compare_equal():
     assert _scene_sync_values_equal(backend_copy, device_copy)
 
 
-def test_compiled_is_still_a_real_difference():
+def test_the_execution_stamp_is_never_a_difference():
+    # Every scene is interpreted since 2026.12.0: a stamp (or an old one a
+    # device still holds) never makes a frame look out of sync.
     device_copy = {"id": "s1", "name": "Scene", "nodes": [], "edges": []}
     backend_copy = {"id": "s1", "name": "Scene", "nodes": [], "edges": [], "settings": {"execution": "compiled"}}
-    assert not _scene_sync_values_equal(device_copy, backend_copy)
+    assert _scene_sync_values_equal(device_copy, backend_copy)
     assert _scene_sync_values_equal(
         {"settings": {"execution": "compiled", "refreshInterval": 60}},
         {"settings": {"refreshInterval": 60, "execution": "compiled"}},

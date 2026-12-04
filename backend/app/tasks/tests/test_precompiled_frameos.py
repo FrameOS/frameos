@@ -9,7 +9,7 @@ import pytest
 
 from app.tasks import precompiled_frameos
 from app.tasks.prebuilt_deps import resolve_prebuilt_target
-from app.tasks.precompiled_frameos import download_precompiled_frameos_release, frame_compiled_scene_count
+from app.tasks.precompiled_frameos import download_precompiled_frameos_release
 
 
 
@@ -21,22 +21,6 @@ from app.tasks.tests.release_signing_helpers import (
     trust_test_key as _trust_test_key,
 )
 
-
-
-def test_frame_compiled_scene_count_treats_missing_execution_as_interpreted():
-    # Absent means interpreted since c3d5e7f9a1b2: an unstamped scene must not
-    # force a source build (that is what sent HA users into Docker errors).
-    frame = SimpleNamespace(
-        scenes=[
-            {"settings": {"execution": "interpreted"}},
-            {"settings": {"execution": "compiled"}},
-            {"settings": {}},
-            {},
-            "not a scene",
-        ]
-    )
-
-    assert frame_compiled_scene_count(frame) == 1
 
 
 @pytest.mark.asyncio

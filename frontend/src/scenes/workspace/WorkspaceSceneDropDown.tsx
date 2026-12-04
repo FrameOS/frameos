@@ -32,7 +32,7 @@ import { templatesLogic } from '../frame/panels/Templates/templatesLogic'
 import { appsModel } from '../../models/appsModel'
 import { isInFrameAdminMode } from '../../utils/frameAdmin'
 import { stripSecretFieldValues } from '../../utils/stripSecretFieldValues'
-import { sceneIsCompiledForFrame } from '../../utils/sceneExecution'
+import { sceneCarriesNim } from '../../utils/sceneApps'
 
 import { workspaceLogic } from './workspaceLogic'
 
@@ -144,12 +144,12 @@ export function WorkspaceSceneDropDown({
             onClick: () => copy(JSON.stringify(stripSecretFieldValues(currentScene, apps))),
             icon: <ClipboardDocumentIcon className="h-5 w-5" />,
           },
-          // Legacy compiled scenes only: the way off the source-build path —
-          // converts the scene in place, unsaved (frameLogic).
-          ...(sceneIsCompiledForFrame(currentScene, frame.mode)
+          // Only a scene that still carries Nim: converts it in place,
+          // unsaved (frameLogic).
+          ...(sceneCarriesNim(currentScene)
             ? [
                 {
-                  label: 'Convert to an interpreted scene',
+                  label: 'Convert Nim to JavaScript',
                   onClick: () => convertSceneToInterpreted(currentScene.id),
                   icon: <ArrowsRightLeftIcon className="h-5 w-5" />,
                 },

@@ -137,16 +137,13 @@ login is, so Claude Code or any MCP client can list frames, install and edit
 scenes, read logs and screenshots, and push settings. Mint a token under
 Settings → API tokens and MCP; `docs/mcp.md` has the details.
 
-**Compiled scenes are deprecated.** FrameOS ships as released binaries and a
-deploy never compiles anything. A scene still on the legacy _compiled_ path
-(Nim code nodes or Nim app sources) does not run on that binary: convert it to
-an interpreted scene at
-[scenes.frameos.net/nim-converter](https://scenes.frameos.net/nim-converter)
-(or in the editor, or with the CLI in `cloud/packages/scene-convert`; see
-`docs/nim-to-js-conversion.md`). Until then such a scene still forces the
-old whole-frame source build on every deploy — `docs/legacy-source-builds.md`
-— which stays until it is deleted: not before December 2026, and possibly
-much later or never (the gate is in `docs/convergence-todo.md`, item 1).
+**Compiled scenes are gone** (FrameOS 2026.12.0). FrameOS ships as released
+binaries, a deploy never compiles anything, and every scene runs in the
+interpreter. A scene that still carries Nim (a Nim code node, an app with only
+Nim sources) renders what the interpreter can and logs the rest: convert it in
+the editor (**Convert all** in a frame's Scenes panel, or **Convert scene**), at
+[scenes.frameos.net/nim-converter](https://scenes.frameos.net/nim-converter), or
+with the CLI in `cloud/packages/scene-convert` (`docs/nim-to-js-conversion.md`).
 
 ### Quick install
 
@@ -172,7 +169,7 @@ docker run -d -p 8989:8989 \
 # SD card image generation works in the default container without Docker privileges.
 # Deploys install released binaries and never compile, so the plain container above
 # is all a normal install needs. The variant below additionally hands the backend the
-# Docker socket for the deprecated per-frame source build (docs/legacy-source-builds.md).
+# Docker socket as a local build environment (Settings → Build environment).
 SECRET_KEY=$(openssl rand -base64 32)
 mkdir -p db
 mkdir -p /tmp/frameos-cross

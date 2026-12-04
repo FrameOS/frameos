@@ -194,7 +194,7 @@ function AppFileHeader({
   label: string
 }): JSX.Element {
   const logic = editAppLogic({ frameId, sceneId: scene.id, nodeId })
-  const { activeFile, hasChanges, requiresCompiledOnSave, sourcesLoading, filenames } = useValues(logic)
+  const { activeFile, hasChanges, nimOnly, sourcesLoading, filenames } = useValues(logic)
   const { saveChanges, discardChanges, setActiveFile } = useActions(logic)
   // A file asked for before the app had its files (sceneFileTreeLogic's
   // pendingAppFile, a host's initialAppFile): shown once they are in, over
@@ -235,9 +235,9 @@ function AppFileHeader({
           size="tiny"
           color={hasChanges ? 'primary' : 'secondary'}
           onClick={() => saveChanges()}
-          disabled={!hasChanges || requiresCompiledOnSave}
+          disabled={!hasChanges || nimOnly}
           className="!px-2 !text-xs"
-          title={requiresCompiledOnSave ? 'Compiled Nim apps are read only here' : 'Save changes'}
+          title={nimOnly ? 'Nim apps are read only here: convert the scene to edit it' : 'Save changes'}
         >
           Save
         </Button>

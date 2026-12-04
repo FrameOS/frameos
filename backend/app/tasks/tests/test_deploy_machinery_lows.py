@@ -9,7 +9,6 @@ import pytest
 from app.tasks import utils as task_utils
 from app.tasks.deploy_frame import deploy_frame
 from app.tasks.fast_deploy_frame import fast_deploy_frame
-from app.tasks.frame_deploy_helpers import DEFAULT_QUICKJS_SHA256, DEFAULT_QUICKJS_VERSION, ensure_quickjs
 from app.tasks.utils import JobAlreadyQueuedError, record_task_failure
 
 embedded_firmware = importlib.import_module("app.tasks.embedded_firmware")
@@ -121,55 +120,6 @@ async def test_stop_frame_task_failure_raises_after_resetting(monkeypatch: pytes
 
     assert statuses == ["stopping", "uninitialized"]
     assert logs == [("stderr", "connection lost")]
-
-
-class RecordingDeployer:
-    def __init__(self) -> None:
-        self.commands: list[str] = []
-        self.logs: list[tuple[str, str]] = []
-
-    async def exec_command(self, command: str, **_kwargs) -> int:
-        self.commands.append(command)
-        return 0
-
-    async def log(self, log_type: str, line: str) -> None:
-        self.logs.append((log_type, line))
-
-
-@pytest.mark.asyncio
-async def test_quickjs_source_fallback_checks_the_pinned_sha256_before_unpacking():
-    deployer = RecordingDeployer()
-
-    await ensure_quickjs(
-        deployer,  # type: ignore[arg-type]
-        prebuilt_entry=None,
-        build_id="b1",
-        cross_compiled=False,
-        quickjs_installed=False,
-        quickjs_dirname=f"quickjs-{DEFAULT_QUICKJS_VERSION}",
-    )
-
-    download = next(command for command in deployer.commands if "wget" in command)
-    assert f"{DEFAULT_QUICKJS_SHA256}  /tmp/quickjs-{DEFAULT_QUICKJS_VERSION}.tar.xz" in download
-    assert download.index("sha256sum -c -") < download.index("tar -xf")
-    assert "exit 1" in download
-
-
-@pytest.mark.asyncio
-async def test_quickjs_source_fallback_refuses_a_version_without_a_pin():
-    deployer = RecordingDeployer()
-
-    with pytest.raises(Exception, match="No pinned sha256 for the QuickJS 2099-01-01"):
-        await ensure_quickjs(
-            deployer,  # type: ignore[arg-type]
-            prebuilt_entry=None,
-            build_id="b1",
-            cross_compiled=False,
-            quickjs_installed=False,
-            quickjs_dirname="quickjs-2099-01-01",
-        )
-
-    assert not any("wget" in command for command in deployer.commands)
 
 
 @pytest.mark.asyncio

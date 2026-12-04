@@ -69,9 +69,7 @@ frameos/agent/nimble.paths
 frameos/state/
 e2e/state/scene.json
 e2e/state/*.json
-e2e/generated/interpreted.nim
 e2e/generated/scenes.json
-e2e/generated/scenes.nim
 
 gpt.txt
 .env

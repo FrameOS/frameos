@@ -1,10 +1,6 @@
 import ast
-import re
 import json
-import tempfile
-import os
 import asyncio
-import contextlib
 from fastapi import Depends, HTTPException
 from sqlalchemy.orm import Session
 
@@ -72,7 +68,7 @@ async def validate_python_frame_source(data: ValidateSourceRequest):
         # under a lock: off the event loop.
         errors = await asyncio.to_thread(validate_js_source, file, source)
     elif file.endswith('.nim'):
-        errors = await validate_nim(source)
+        errors = [{"line": 1, "column": 1, "error": NIM_NOT_RUN_ERROR}]
     elif file.endswith('.json'):
         errors = validate_json(source)
     else:
@@ -92,57 +88,12 @@ def validate_python(source: str):
         return [{"line": e.lineno, "column": e.offset, "error": str(e)}]
 
 
-# `nim check` of one app file; the first run also compiles the stdlib cache.
-NIM_CHECK_TIMEOUT_SECONDS = 120
-
-
-async def validate_nim(source: str):
-    temp_file_name = ''
-    try:
-        os.makedirs("../frameos/src/codegen", exist_ok=True)
-        temp_file = tempfile.NamedTemporaryFile(mode='w', suffix='.nim', dir="../frameos/src/codegen", delete=False)
-        temp_file_name = temp_file.name
-        temp_file_abs_name = os.path.realpath(temp_file_name)
-        temp_file.write(source)
-        temp_file.close()
-
-        proc = await asyncio.create_subprocess_exec(
-            'nim', 'check', temp_file_name,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
-
-        try:
-            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=NIM_CHECK_TIMEOUT_SECONDS)
-        except asyncio.TimeoutError:
-            with contextlib.suppress(ProcessLookupError):
-                proc.kill()
-            with contextlib.suppress(Exception):
-                await proc.wait()
-            return [{"line": 1, "column": 1, "error": f"nim check timed out after {NIM_CHECK_TIMEOUT_SECONDS} s"}]
-        stdout = stdout.decode('utf-8', errors='replace')
-        stderr = stderr.decode('utf-8', errors='replace')
-
-        errors = []
-        for line in stderr.split('\n'):
-            if line.startswith(temp_file_name) or line.startswith(temp_file_abs_name):
-                if line.startswith(temp_file_name):
-                    line = line[len(temp_file_name):]
-                elif line.startswith(temp_file_abs_name):
-                    line = line[len(temp_file_abs_name):]
-
-                if "Error:" in line:
-                    match = re.search(r'\((\d+), (\d+)\) (Error: .+)', line)
-                    if match:
-                        line_no, column, error_msg = int(match.group(1)), int(match.group(2)), match.group(3)
-                        errors.append({"line": line_no, "column": column, "error": error_msg})
-        return errors
-
-    except Exception as e:
-        return [{"line": 1, "column": 1, "error": str(e)}]
-    finally:
-        if temp_file_name and os.path.exists(temp_file_name):
-            os.remove(temp_file_name)
+# Nim is no longer checked: FrameOS 2026.12.0 removed compiled scenes, so a
+# .nim file is what the converter reads, never what a frame runs.
+NIM_NOT_RUN_ERROR = (
+    "FrameOS no longer runs Nim (compiled scenes were removed in 2026.12.0): "
+    "convert this scene in the editor (Convert scene) or at https://scenes.frameos.net/nim-converter"
+)
 
 
 def validate_json(source: str):

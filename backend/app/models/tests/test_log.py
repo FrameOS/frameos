@@ -3,7 +3,6 @@ from unittest.mock import patch, AsyncMock
 from datetime import datetime, timedelta, timezone
 from app.models.frame import new_frame, Frame
 from app.models.log import LOG_LIMIT_PER_FRAME, new_log, process_log, Log
-from app.codegen.drivers_nim import frame_compilation_mode
 from app.tasks.buildroot_image import (
     BUILDROOT_SD_IMAGE_CUSTOMIZATION_VERSION,
     SUPPORTED_BUILDROOT_PLATFORM,
@@ -340,7 +339,6 @@ async def test_process_log_bootup_marks_matching_buildroot_sd_image_deployed(moc
             "platform": SUPPORTED_BUILDROOT_PLATFORM,
             "frameosVersion": "2026.6.2",
             "customizationVersion": BUILDROOT_SD_IMAGE_CUSTOMIZATION_VERSION,
-            "compilationMode": frame_compilation_mode(frame),
         },
     }
     db.add(frame)

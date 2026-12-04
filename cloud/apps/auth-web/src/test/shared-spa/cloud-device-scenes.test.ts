@@ -119,8 +119,8 @@ describe("what the import banner says", () => {
     ).toEqual([
       "2 imported as private drafts, 1 already in your scenes. The frame takes them over when it next connects.",
       "“Tools” is not on the frame: it runs shell commands, which a cloud frame never receives — it is saved as a draft only.",
-      "“Old” was left out: it is a legacy compiled scene — convert it with the Nim converter first.",
-      "2 compiled scenes stayed on the frame: the cloud only runs interpreted scenes.",
+      "“Old” was left out: it carries Nim, which FrameOS no longer runs — convert it with the Nim converter first.",
+      "2 compiled scenes stayed on the frame: compiled scenes were removed in FrameOS 2026.12.0. Convert them with the Nim converter first.",
     ]);
     expect(
       deviceScenesImportSummary(

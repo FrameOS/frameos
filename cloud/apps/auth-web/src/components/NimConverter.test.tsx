@@ -143,7 +143,7 @@ describe("NimConverter", () => {
         model: { calls: 0, name: null, source: "none", usage: {} },
         ok: false,
         render: null,
-        reports: [{ ...report, executionAfter: "compiled", modelCalls: 0, needsModel: ["a1"] }],
+        reports: [{ ...report, modelCalls: 0, needsModel: ["a1"] }],
         scene,
       },
       status: 200,

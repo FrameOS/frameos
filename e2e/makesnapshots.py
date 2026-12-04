@@ -182,8 +182,7 @@ class UploadReceiver:
                 return upload
 
 def snapshot_reset_scene(scene_id):
-    base_scene_id = scene_id.removesuffix("_interpreted")
-    return "black" if base_scene_id == "blue" else "blue"
+    return "black" if scene_id == "blue" else "blue"
 
 def write_runtime_frame_config(upload_url, frame_size=None):
     frame_json = Path("./frame.json")
@@ -253,8 +252,7 @@ def scene_e2e_events(scene_id):
     """The `e2eEvents` of a scene fixture (e2e/scenes/<id>.json): events the
     harness sends after the first render, snapshotting the render they cause.
     That is how an input scene shows what it heard rather than its idle face."""
-    base_id = scene_id.removesuffix("_interpreted")
-    path = Path("./scenes") / f"{base_id}.json"
+    path = Path("./scenes") / f"{scene_id}.json"
     if not path.exists():
         return []
     return json.loads(path.read_text()).get("e2eEvents") or []
@@ -304,11 +302,12 @@ def wait_for_frameos_server(process, port, timeout=15):
 def start_frameos(upload_url, frame_size):
     runtime_config_path = write_runtime_frame_config(upload_url, frame_size)
     env = os.environ.copy()
-    # Each fixture is rendered compiled and interpreted and the two must match.
-    # Only the interpreter offers a consumer's bounds to a decoder
-    # (requestedBounds), and a bounded decode is equivalent, not byte-identical
-    # (docs/value-pipeline.md): off here, as in the pixel-exact Nim A/B
-    # (test_repo_scenes_differential.nim), which has its own classified test.
+    # The baselines were taken when each fixture also ran as a compiled scene
+    # (gone in 2026.12.0) and the two had to match, so the interpreter does not
+    # offer a consumer's bounds to a decoder here (requestedBounds): a bounded
+    # decode is equivalent, not byte-identical (docs/value-pipeline.md). The
+    # pixel-exact Nim A/B (test_repo_scenes_differential.nim) has its own
+    # classified test of it.
     env["FRAMEOS_DISABLE_BOUNDS"] = "1"
     env["FRAMEOS_SCENES_JSON"] = Path('./tmp/scenes.json').resolve().as_posix()
     env["FRAMEOS_CONFIG"] = runtime_config_path.resolve().as_posix()
@@ -350,84 +349,43 @@ def snapshot_scenes(files, process, port, receiver, snapshots_dir):
     failures."""
     failures = 0
     for scene_file in files:
-        base_id = scene_file.stem
-        # A fixture that says `execution: "interpreted"` has no compiled
-        # twin (makescenes.py): one render, kept under its own name below.
-        interpreted_only = (json.loads(scene_file.read_text()).get('settings') or {}).get('execution') == 'interpreted'
-        variants = [(base_id + '_interpreted', base_id + '_interpreted')] if interpreted_only else [
-            (base_id, base_id + '_compiled'),
-            (base_id + '_interpreted', base_id + '_interpreted'),
-        ]
-        for (scene_id, filename) in variants:
-            print(f"🍿 Processing scene: {scene_id}")
-            ensure_frameos_running(process)
+        scene_id = scene_file.stem
+        print(f"🍿 Processing scene: {scene_id}")
+        ensure_frameos_running(process)
 
-            reset_scene_id = snapshot_reset_scene(scene_id)
+        reset_scene_id = snapshot_reset_scene(scene_id)
+        try:
+            # The reset scene's render must be seen before the scene is set:
+            # one that arrives later would be taken for the scene's own (a
+            # plain blue snapshot). It always renders, so the ordinary timeout
+            # applies; a miss is only logged.
+            receiver.clear()
+            set_scene(port, reset_scene_id)
             try:
-                # The reset scene's render must be seen before the scene
-                # is set: one that arrives later would be taken for the
-                # scene's own (a plain blue snapshot). It always renders,
-                # so the ordinary timeout applies; a miss is only logged.
-                receiver.clear()
-                set_scene(port, reset_scene_id)
-                try:
-                    receiver.wait_for_upload()
-                except TimeoutError:
-                    print(f"No upload from the reset scene {reset_scene_id} before {scene_id}")
-                upload = set_scene_and_wait_for_upload(port, receiver, scene_id)
-            except (requests.RequestException, RuntimeError, TimeoutError) as error:
-                ensure_frameos_running(process)
-                print(f"Failed to capture snapshot for scene {scene_id}: {error}")
-                failures += 1
-                continue
-
-            snapshot_path = snapshots_dir / f"{filename}.png"
-            snapshot_path.write_bytes(upload["body"])
-            headers = upload["headers"]
-            image_hash = headers.get("X-FrameOS-Image-Hash", "unknown")
-            image_size = headers.get("X-FrameOS-Image-Bytes", str(len(upload["body"])))
-            print(f"Snapshot captured from HTTP upload: {snapshot_path} ({image_size} bytes, hash {image_hash})")
-        if interpreted_only:
-            # As for a pair below: the committed snapshot stays when the new
-            # render is within the threshold, so a runner's antialiasing
-            # (glyph and corner edges a level apart) is not committed again.
-            interpreted_path = snapshots_dir / f"{base_id}_interpreted.png"
-            final_path = snapshots_dir / f"{base_id}.png"
-            if interpreted_path.exists():
-                print(f"✅ Snapshot captured for interpreted-only scene {base_id}")
-                if final_path.exists() and is_similar_image(final_path, interpreted_path):
-                    interpreted_path.unlink()
-                else:
-                    interpreted_path.replace(final_path)
-            else:
-                print(f"❌ Missing snapshot for scene {base_id}")
-                failures += 1
-            continue
-        # compare files: base_id + '_compiled' and base_id + '_interpreted'
-        compiled_path = snapshots_dir / f"{base_id}_compiled.png"
-        interpreted_path = snapshots_dir / f"{base_id}_interpreted.png"
-        if compiled_path.exists() and interpreted_path.exists():
-            if is_similar_image(compiled_path, interpreted_path):
-                print(f"✅ Snapshots are similar for scene {base_id}")
-                # rename to base_id.png
-                final_path = snapshots_dir / f"{base_id}.png"
-                interpreted_path.unlink()
-                if final_path.exists():
-                    if is_similar_image(final_path, compiled_path):
-                        compiled_path.unlink()
-                    else:
-                        final_path.unlink()
-                        compiled_path.rename(final_path)
-                else:
-                    compiled_path.rename(final_path)
-            else:
-                print(f"❌ Snapshots differ for scene {base_id}")
-                failures += 1
-                final_path = snapshots_dir / f"{base_id}.png"
-                final_path.unlink(missing_ok=True)
-        else:
-            print(f"❌ Missing snapshots for scene {base_id}")
+                receiver.wait_for_upload()
+            except TimeoutError:
+                print(f"No upload from the reset scene {reset_scene_id} before {scene_id}")
+            upload = set_scene_and_wait_for_upload(port, receiver, scene_id)
+        except (requests.RequestException, RuntimeError, TimeoutError) as error:
+            ensure_frameos_running(process)
+            print(f"Failed to capture snapshot for scene {scene_id}: {error}")
             failures += 1
+            continue
+
+        headers = upload["headers"]
+        image_hash = headers.get("X-FrameOS-Image-Hash", "unknown")
+        image_size = headers.get("X-FrameOS-Image-Bytes", str(len(upload["body"])))
+        # The committed snapshot stays when the new render is within the
+        # threshold, so a runner's antialiasing (glyph and corner edges a
+        # level apart) is not committed again.
+        new_path = snapshots_dir / f"{scene_id}_new.png"
+        final_path = snapshots_dir / f"{scene_id}.png"
+        new_path.write_bytes(upload["body"])
+        print(f"Snapshot captured from HTTP upload: {final_path} ({image_size} bytes, hash {image_hash})")
+        if final_path.exists() and is_similar_image(final_path, new_path):
+            new_path.unlink()
+        else:
+            new_path.replace(final_path)
     return failures
 
 def main():

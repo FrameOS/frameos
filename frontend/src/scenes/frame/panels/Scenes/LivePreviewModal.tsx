@@ -24,8 +24,8 @@ import { locatedValues, locationFieldPair } from '../../../../utils/geolocation'
 import { templatesLogic } from '../Templates/templatesLogic'
 import { BrowserAssetsModal } from './BrowserAssetsModal'
 import { livePreviewLogic, type LivePreviewLogLine } from './livePreviewLogic'
-import { sceneRequiresCompilation } from '../../../../utils/sceneApps'
-import { previewSkipsNimMessage } from '../../../../utils/sceneExecution'
+import { sceneCarriesNim } from '../../../../utils/sceneApps'
+import { carriesNimMessage } from '../../../../utils/sceneExecution'
 import { scenesLogic } from './scenesLogic'
 import { StateFieldEdit } from './StateFieldEdit'
 import type { FrameId } from '../../../../types'
@@ -335,12 +335,12 @@ export function LivePreviewModal({ frameId }: { frameId: FrameId }): JSX.Element
             </div>
           ) : null}
 
-          {livePreviewScene && sceneRequiresCompilation(livePreviewScene) ? (
+          {livePreviewScene && sceneCarriesNim(livePreviewScene) ? (
             <div
               className="shrink-0 rounded-lg border border-amber-400/40 bg-amber-500/10 p-3 text-sm text-amber-700"
               data-testid="preview-skips-nim"
             >
-              {previewSkipsNimMessage}
+              {carriesNimMessage}
             </div>
           ) : null}
           {wasmUnsupportedApps.length > 0 ? (

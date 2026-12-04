@@ -37,14 +37,18 @@ async def test_create_template_stamps_scene_execution(async_client, db):
             {"id": "plain", "nodes": []},
             {"id": "nim", "nodes": [{"id": "n", "type": "source", "data": {}}]},
             {"id": "explicit", "settings": {"execution": "interpreted"}, "nodes": []},
+            {"id": "old", "settings": {"execution": "compiled"}, "nodes": [{"id": "n", "type": "source", "data": {}}]},
         ],
         "config": {},
     }
     response = await async_client.post("/api/templates", json=payload)
     assert response.status_code == 201
     template = db.get(Template, response.json()["id"])
-    # Absent means interpreted, Nim or not; an explicit value is kept.
-    assert [scene["settings"]["execution"] for scene in template.scenes] == ["interpreted", "interpreted", "interpreted"]
+    # Every scene is interpreted; one from before 2026.12.0 stamped compiled
+    # is retired on the way in, its Nim flagged for the converter.
+    assert [scene["settings"]["execution"] for scene in template.scenes] == ["interpreted"] * 4
+    assert "needsConversion" not in template.scenes[1]["nodes"][0]["data"]
+    assert "needsConversion" in template.scenes[3]["nodes"][0]["data"]
 
 
 @pytest.mark.asyncio

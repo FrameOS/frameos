@@ -11,7 +11,6 @@ import copy from 'copy-to-clipboard'
 import { frameEditorsLogic } from '../../frameEditorsLogic'
 import { H6 } from '../../../../components/H6'
 import { Tag } from '../../../../components/Tag'
-import { sceneExecutionForFrame } from '../../../../utils/sceneExecution'
 import { FieldDefinitionForm } from '../Fields/FieldDefinitionForm'
 
 function JavaScriptStateHelp({ codeClassName }: { codeClassName?: string }): JSX.Element {
@@ -32,7 +31,7 @@ export function SceneState({ sceneId: sceneIdOverride }: { sceneId?: string | nu
   const { frameId } = useValues(frameLogic)
   const { selectedSceneId } = useValues(frameEditorsLogic({ frameId }))
   const sceneId = sceneIdOverride ?? selectedSceneId
-  const { sceneIndex, scene, editingFields, fieldsWithErrors, frameForm } = useValues(
+  const { sceneIndex, scene, editingFields, fieldsWithErrors } = useValues(
     sceneStateLogic({ frameId, sceneId })
   )
   const { setFields, addField, editField, closeField, removeField } = useActions(sceneStateLogic({ frameId, sceneId }))
@@ -45,8 +44,6 @@ export function SceneState({ sceneId: sceneIdOverride }: { sceneId?: string | nu
   const stateFields = scene.fields ?? []
   const publicFieldCount = stateFields.filter((field) => field.access === 'public').length
   const persistedFieldCount = stateFields.filter((field) => field.persist === 'disk').length
-  const isInterpreted = sceneExecutionForFrame(scene, frameForm?.mode) === 'interpreted'
-
   const onDragStart = (event: ReactDragEvent, type: 'state', keyword: string, index: number) => {
     setDraggedField(index)
     event.dataTransfer.setData('application/reactflow', JSON.stringify({ type, keyword }))
@@ -86,18 +83,7 @@ export function SceneState({ sceneId: sceneIdOverride }: { sceneId?: string | nu
                           Fields defined here are accessible in your scene via the{' '}
                           <code className="text-xs">{'state'}</code> object.
                         </div>
-                        {isInterpreted ? (
-                          <JavaScriptStateHelp codeClassName="text-xs" />
-                        ) : (
-                          <div>
-                            The state is Nim's{' '}
-                            <a href="https://nim-lang.org/docs/json.html" target="_blank" rel="noreferrer">
-                              <code className="text-xs underline">JsonNode</code>
-                            </a>
-                            . Use <code className="text-xs">{'state{"field"}.getStr()'}</code> to read values and{' '}
-                            <pre className="text-xs">{'state{"field"} = %*("str")'}</pre> to store them.
-                          </div>
-                        )}
+                        <JavaScriptStateHelp codeClassName="text-xs" />
                       </div>
                     }
                   />
@@ -193,10 +179,10 @@ export function SceneState({ sceneId: sceneIdOverride }: { sceneId?: string | nu
                     <div className="flex items-center gap-1 max-w-full w-full overflow-hidden">
                       <ClipboardDocumentIcon
                         className="w-4 h-4 min-w-4 min-h-4 cursor-pointer inline-block"
-                        onClick={() => copy(stateFieldAccess(scene, field, 'state', frameForm?.mode))}
+                        onClick={() => copy(stateFieldAccess(field, 'state'))}
                       />
                       <code className="frame-tool-muted text-sm break-words truncate">
-                        {stateFieldAccess(scene, field, 'state', frameForm?.mode)}
+                        {stateFieldAccess(field, 'state')}
                       </code>
                     </div>
                   </div>
@@ -205,22 +191,7 @@ export function SceneState({ sceneId: sceneIdOverride }: { sceneId?: string | nu
             ))}
             {(scene.fields ?? []).length === 0 ? (
               <div className="frame-tool-card rounded-2xl p-4 frame-tool-muted">
-                {isInterpreted ? (
-                  <JavaScriptStateHelp />
-                ) : (
-                  <>
-                    Use the <code>state</code> object of type{' '}
-                    <a
-                      href="https://nim-lang.org/docs/json.html"
-                      className="underline"
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      <code>JsonNode</code>
-                    </a>{' '}
-                    to share data between nodes.
-                  </>
-                )}
+                <JavaScriptStateHelp />
               </div>
             ) : null}
           </div>

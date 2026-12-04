@@ -59,9 +59,9 @@ proc withScenesJson(content: string, body: proc(path: string)) =
       delEnv("FRAMEOS_SCENES_JSON")
 
 suite "system/index scene":
-  test "scene list includes compiled and interpreted scenes with stable ordering":
+  test "scene list includes the frame's scenes with stable ordering":
     withScenesJson("""[
-      {"id": "default", "name": "Should Not Replace Compiled Name"},
+      {"id": "default", "name": "Default Scene"},
       {"id": "interpreted/weather", "name": "Weather"},
       {"id": "interpreted/no-name"}
     ]""") do (_: string):
@@ -89,8 +89,7 @@ suite "system/index scene":
       check "Managed via: self-hosted backend (http://frameos.local:8989)" in text
       check "Frame: http://192.168.1.50:8787" in text
       check "Remote control: disabled" in text
-      check "Installed scenes" in text
-      check "1. Default Scene" in text
+      check "No scenes installed yet." in text
 
   test "the internet row follows the last connectivity check":
     withScenesJson("[]") do (_: string):

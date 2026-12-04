@@ -171,8 +171,10 @@ describe("frameFormKeysEqual", () => {
   // which HAS a comparison normalizer), and adoption writes `buildroot` as
   // `{adopted: true}` with no compilationMode — so the key read as an edit
   // forever, while computeChangeDetails hid it because `buildroot` is a
-  // shell-less backend-only key.
-  it("does not call an adopted card's materialised buildroot.compilationMode an edit", () => {
+  // shell-less backend-only key. compilationMode went with compiled scenes
+  // (FrameOS 2026.12.0) and nothing seeds it now, but a form or row from
+  // before still carries one, and it is still no edit.
+  it("does not call an adopted card's leftover buildroot.compilationMode an edit", () => {
     const row = frame({ name: "Kitchen", mode: "buildroot", buildroot: { adopted: true } });
     const seededForm = { ...row, buildroot: { adopted: true, compilationMode: "" } } as FrameType;
     expect(frameFormKeysEqual(row, seededForm)).toBe(true);

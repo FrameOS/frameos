@@ -21,8 +21,8 @@ import {
   sceneDisplayName,
 } from "../../../../../../src/lib/scene-title";
 import {
-  compiledSceneHint,
-  compiledSceneNames,
+  nimSceneHint,
+  nimSceneNames,
   maxSceneEditsPer15Minutes,
   maxSceneEditsPerHour,
   maxSceneZipBytes,
@@ -165,14 +165,14 @@ export async function POST(request: NextRequest, context: RouteContext) {
   if (!scenes || scenes.length === 0) {
     return jsonError("version_not_found", 404);
   }
-  // The same refusal publishing makes, at the same moment: a save that
-  // turned the scene into a compiled one used to succeed here and fail much
-  // later, at assign time, with the same code and no way back.
+  // The same refusal publishing makes, at the same moment: a save that put
+  // Nim into the scene used to succeed here and fail much later, at assign
+  // time, with the same code and no way back.
   if (body.scenes !== undefined) {
-    const compiled = compiledSceneNames(scenes);
+    const compiled = nimSceneNames(scenes);
     if (compiled.length > 0) {
       return jsonError("scene_requires_compilation", 400, {
-        hint: compiledSceneHint,
+        hint: nimSceneHint,
         scenes: compiled,
       });
     }

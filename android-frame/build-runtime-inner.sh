@@ -14,9 +14,9 @@ VERSION=$(python3 tools/frameos_version.py ../versions.json)
 echo "== deps ($VERSION)"
 nimble setup 2>&1 | tail -2
 echo "== registry (android.frame)"
-# static: the driver is one module of this binary, not a .so it dlopens.
+# linked: the driver is one module of this binary, not a .so it dlopens.
 python3 tools/generate_driver_sources.py --config "$APP/frame-android.json" \
-    --compilation-mode static
+    --linked
 echo "== app loaders"
 python3 tools/makeapploaders.py
 echo "== quickjs $ABI"

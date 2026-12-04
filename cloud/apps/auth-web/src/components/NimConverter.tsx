@@ -197,9 +197,10 @@ export function NimConverter({
   return (
     <div className="nim-converter stack-lg">
       <p className="section-description">
-        A scene with <code>execution: compiled</code> — Nim code nodes, a scene-local Nim app — needs a FrameOS
-        source build on every deploy. Drop its JSON here and get the same scene as an <strong>interpreted scene</strong>
-        (its Nim ported to JavaScript), which runs on the released binaries and previews in the browser. The Nim is
+        Compiled scenes were removed in FrameOS 2026.12.0: a scene that still carries Nim (Nim code nodes, a
+        scene-local Nim app, <code>execution: compiled</code>) runs without those parts until it is converted. Drop
+        its JSON here and get the same scene as an <strong>interpreted scene</strong> (its Nim ported to JavaScript),
+        which runs on every frame and previews in the browser; then install it on your frame in its place. The Nim is
         gone from the result; keep your original file if you want it back. Nothing is stored here.
         {sharedModelPass ? " The AI pass is on us, within a daily budget." : " Bring an OpenAI key for the AI pass; without one only the deterministic pass runs."}
       </p>

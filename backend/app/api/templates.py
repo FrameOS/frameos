@@ -39,7 +39,7 @@ from app.utils.upload_limits import (
     read_zip_member_limited,
     reject_oversized_content_length,
 )
-from app.utils.scene_execution import normalize_scenes_execution
+from app.utils.scene_execution import retire_compiled_scenes
 from app.utils.app_config import bad_app_configs_message
 from app.utils.scene_layouts import bad_layouts_message
 from app.utils.versions import current_frameos_version
@@ -398,7 +398,7 @@ async def create_template(
             raise HTTPException(status_code=400, detail=bad_app_configs)
         migrate_legacy_apps_in_scenes(create_req.scenes)
         retire_apps_in_scenes(create_req.scenes)
-        normalize_scenes_execution(create_req.scenes)
+        retire_compiled_scenes(create_req.scenes)
 
     new_template = Template(
         project_id=project_id,
@@ -491,7 +491,7 @@ async def update_template(template_id: str, data: UpdateTemplateRequest, db: Ses
         scenes = data.scenes
         migrate_legacy_apps_in_scenes(scenes)
         retire_apps_in_scenes(scenes)
-        normalize_scenes_execution(scenes)
+        retire_compiled_scenes(scenes)
     if data.isLayout is not None:
         scenes = with_main_scene_layout(scenes, data.isLayout)
     if data.scenes is not None or data.isLayout is not None:

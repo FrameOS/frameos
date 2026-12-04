@@ -57,13 +57,9 @@ import {
   normalizeSceneApps,
   sceneAppToAppConfig,
   sceneAppWithOrigin,
+  sceneCarriesNim,
   updateSceneAppsInScenes,
 } from '../../../../utils/sceneApps'
-import {
-  sceneExecutionForFrame,
-  sceneIsCompiledForFrame,
-  confirmSceneBecomesCompiled,
-} from '../../../../utils/sceneExecution'
 import { eventPayloadIsSceneState } from '../../../../utils/eventsContract'
 import { frameEventForScene } from '../../../../utils/frameEvents'
 import { logsLogic } from '../Logs/logsLogic'
@@ -700,6 +696,7 @@ export interface diagramLogicValues {
   logs: LogType[] // logsLogic
   canRedo: boolean
   canUndo: boolean
+  carriesNim: boolean
   cursorPosition: XYPosition | null
   edges: DiagramEdge[]
   edgesForNode: Record<string, DiagramEdge[]>
@@ -709,7 +706,6 @@ export interface diagramLogicValues {
   frameId: FrameId
   hasChanges: boolean
   history: DiagramHistoryState
-  isCompiledScene: boolean
   nodes: DiagramNode[]
   nodesById: Record<string, DiagramNode>
   nodesWithStyle: DiagramNode[]
@@ -837,12 +833,8 @@ export interface diagramLogicActions {
     edges: DiagramEdge[]
     nodes: DiagramNode[]
   }
-  setSceneApps: (
-    apps: Record<string, SceneApp>,
-    forceCompiled?: boolean
-  ) => {
+  setSceneApps: (apps: Record<string, SceneApp>) => {
     apps: Record<string, SceneApp>
-    forceCompiled: boolean
   }
   undo: () => {
     value: true
@@ -889,7 +881,7 @@ export interface diagramLogicMeta {
     editingFrame: (frameForm: Partial<FrameType>, originalFrame: FrameType) => Partial<FrameType>
     scene: (editingFrame: Partial<FrameType>, sceneId: string) => FrameScene | null
     sceneName: (scene: FrameScene | null) => string
-    isCompiledScene: (scene: FrameScene | null, editingFrame: Partial<FrameType>) => boolean
+    carriesNim: (scene: FrameScene | null) => boolean
     sceneApps: (scene: FrameScene | null) => Record<string, SceneApp>
     effectiveApps: (apps: Record<string, AppConfig>, scene: FrameScene | null) => Record<string, AppConfig>
     selectedNode: (nodes: DiagramNode[]) => Node | null
@@ -951,7 +943,7 @@ export const diagramLogic = kea<diagramLogicType>([
     fitDiagramView: true,
     panDiagramView: (dx: number, dy: number) => ({ dx, dy }),
     keywordDropped: (keyword: string, type: string, position: XYPosition) => ({ keyword, type, position }),
-    setSceneApps: (apps: Record<string, SceneApp>, forceCompiled: boolean = false) => ({ apps, forceCompiled }),
+    setSceneApps: (apps: Record<string, SceneApp>) => ({ apps }),
     forkSceneApp: (nodeId: string) => ({ nodeId }),
     updateNodeData: (id: string, data: Partial<NodeData>) => ({ id, data }),
     updateEdge: (edge: DiagramEdge) => ({ edge }),
@@ -1114,11 +1106,7 @@ export const diagramLogic = kea<diagramLogicType>([
       (s) => [s.scene],
       (scene: diagramLogicValues['scene']) => scene?.name || (scene?.id ? `Scene: ${scene.id}` : 'Untitled scene'),
     ],
-    isCompiledScene: [
-      (s) => [s.scene, s.editingFrame],
-      (scene: diagramLogicValues['scene'], editingFrame: diagramLogicValues['editingFrame']): boolean =>
-        sceneIsCompiledForFrame(scene, editingFrame?.mode),
-    ],
+    carriesNim: [(s) => [s.scene], (scene: diagramLogicValues['scene']): boolean => !!scene && sceneCarriesNim(scene)],
     sceneApps: [
       (s) => [s.scene],
       (scene: diagramLogicValues['scene']): Record<string, SceneApp> => normalizeSceneApps(scene?.apps),
@@ -1494,9 +1482,9 @@ export const diagramLogic = kea<diagramLogicType>([
       }
       recordHistorySnapshot(cache, actions, snapshotOf(values))
     },
-    setSceneApps: ({ apps, forceCompiled }) => {
+    setSceneApps: ({ apps }) => {
       actions.setFrameFormValues({
-        scenes: updateSceneAppsInScenes(values.editingFrame.scenes, props.sceneId, apps, forceCompiled),
+        scenes: updateSceneAppsInScenes(values.editingFrame.scenes, props.sceneId, apps),
       })
     },
     forkSceneApp: ({ nodeId }) => {
@@ -1533,13 +1521,7 @@ export const diagramLogic = kea<diagramLogicType>([
         node.id === nodeId ? { ...node, data: { ...node.data, keyword: newKeyword } } : node
       )
       actions.setFrameFormValues({
-        scenes: updateSceneAppsInScenes(
-          values.editingFrame.scenes,
-          props.sceneId,
-          newApps,
-          false,
-          deselectNodes(newNodes)
-        ),
+        scenes: updateSceneAppsInScenes(values.editingFrame.scenes, props.sceneId, newApps, deselectNodes(newNodes)),
       })
       actions.setNodes(newNodes)
     },
@@ -1619,7 +1601,7 @@ export const diagramLogic = kea<diagramLogicType>([
         const installed = await installSceneAppForKeyword(values.sceneApps, keyword, app)
         const sceneApps = installed.sceneApps
         if (sceneApps !== values.sceneApps) {
-          actions.setSceneApps(sceneApps, confirmSceneBecomesCompiled(values.scene, sceneApps))
+          actions.setSceneApps(sceneApps)
           app = installed.app ?? app
         }
         const newNode: DiagramNode = {
@@ -1767,12 +1749,7 @@ export const diagramLogic = kea<diagramLogicType>([
         withHistoryIgnored(cache, () => {
           if (!equal(nextSceneApps, values.sceneApps)) {
             actions.setFrameFormValues({
-              scenes: updateSceneAppsInScenes(
-                values.editingFrame.scenes,
-                props.sceneId,
-                nextSceneApps,
-                confirmSceneBecomesCompiled(values.scene, nextSceneApps)
-              ),
+              scenes: updateSceneAppsInScenes(values.editingFrame.scenes, props.sceneId, nextSceneApps),
             })
           }
           actions.setNodes(nextNodes)

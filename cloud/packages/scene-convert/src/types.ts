@@ -126,8 +126,10 @@ export type ConversionReport = {
   sceneName: string;
   /** What the scene was stamped with before the converter ran. */
   executionBefore: string;
-  /** What it is stamped with now. "compiled" means something is left over. */
-  executionAfter: "compiled" | "interpreted";
+  /** What it is stamped with now: always "interpreted" since compiled scenes
+   * were removed in FrameOS 2026.12.0 (kept for the API's shape). What is left
+   * over is `needsModel` / `needsManualPort`. */
+  executionAfter: "interpreted";
   items: ConversionItem[];
   /** Nodes the model still has to port; empty after a full run with a model. */
   needsModel: string[];

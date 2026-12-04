@@ -113,7 +113,7 @@ async def test_release_image_composes_with_executor_when_host_tools_are_missing(
     (artifact_root / "frameos").write_bytes(b"frameos")
     (artifact_root / "frameos_remote").write_bytes(b"agent")
     (artifact_root / "metadata.json").write_text(
-        json.dumps({"slug": target, "compilation_mode": "shared"}),
+        json.dumps({"slug": target}),
         encoding="utf-8",
     )
     base_image_path = tmp_path / "base.img"

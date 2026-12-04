@@ -529,7 +529,7 @@ describe("POST /api/frames/{id}/event/{event}", () => {
     expect((bare!.payload as Record<string, unknown>).scenes).toEqual(assigned);
   });
 
-  it("refuses shell and legacy compiled scenes on uploadScenes like an assignment would", async () => {
+  it("refuses shell scenes and scenes that carry Nim on uploadScenes like an assignment would", async () => {
     const { frame } = await activeFrame();
     const shell = await postFrameEvent(
       postJson(`/api/frames/${frame.id}/event/uploadScenes`, {
@@ -557,7 +557,7 @@ describe("POST /api/frames/{id}/event/{event}", () => {
             edges: [],
             id: "scene1",
             name: "Old Nim",
-            nodes: [],
+            nodes: [{ data: { code: 'state{"a"}.getStr' }, id: "c1", type: "code" }],
             settings: { execution: "compiled" },
           },
         ],

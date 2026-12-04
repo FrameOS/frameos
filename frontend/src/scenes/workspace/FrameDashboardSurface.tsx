@@ -40,7 +40,9 @@ import { DeployProgressBar } from '../../components/DeployProgressBar'
 import { frameLogic } from '../frame/frameLogic'
 import { onlyAwaitingDeviceAck } from '../frame/frameDeployUtils'
 import { HeaderMetrics } from '../frame/panels/Metrics/HeaderMetrics'
-import { CompiledSceneTag } from '../frame/panels/Scenes/CompiledSceneTag'
+import { NimSceneTag } from '../frame/panels/Scenes/NimSceneTag'
+import { NimScenesBanner } from '../frame/panels/Scenes/NimScenesBanner'
+import { sceneCarriesNim } from '../../utils/sceneApps'
 import { AiPromptBox } from './AiPromptBox'
 import { sceneUpdatesLogic } from '../frame/panels/Scenes/sceneUpdatesLogic'
 import { SceneUpdateBanner } from './SceneUpdateBanner'
@@ -74,7 +76,6 @@ import {
   workspaceLogic,
 } from './workspaceLogic'
 import { closeSplitGenerator } from './splitScreenLayoutLogic'
-import { sceneIsCompiledForFrame } from '../../utils/sceneExecution'
 import { isInFrameAdminMode } from '../../utils/frameAdmin'
 import { STATUS_SCREEN_SCENE_ID, STATUS_SCREEN_SCENE_NAME, sceneIdsRefer } from '../../utils/systemScenes'
 import {
@@ -154,10 +155,6 @@ function framePreviewSizing(frame: FrameType): { imageStyle: CSSProperties; card
 
 function sceneDisplayName(scene: FrameScene | null | undefined, fallback = 'Untitled scene'): string {
   return scene?.name || fallback
-}
-
-function sceneIsCompiled(scene: FrameScene, frameMode?: FrameType['mode'] | null): boolean {
-  return sceneIsCompiledForFrame(scene, frameMode)
 }
 
 function scheduleTimeLabel(event: ScheduledEvent): string {
@@ -403,8 +400,8 @@ function FrameDashboardHeader({ frame, archived }: { frame: FrameType; archived?
               </h2>
             </A>
             <FrameMetricAlertIndicator frame={frame} className="h-5 w-5" />
-            {(frame.compiled_scene_count ?? 0) > 0 ? (
-              <CompiledSceneTag count={frame.compiled_scene_count} className="!px-2 !py-0.5 !text-[11px] normal-case" />
+            {(frame.nim_scene_count ?? 0) > 0 ? (
+              <NimSceneTag count={frame.nim_scene_count} className="!px-2 !py-0.5 !text-[11px] normal-case" />
             ) : null}
             {archived ? (
               <span className="rounded-full bg-slate-200 px-2 py-0.5 text-xs font-semibold text-slate-500">
@@ -576,7 +573,7 @@ function FrameSceneTile({
   // sceneUpdatesLogic and not scenesLogic: these tiles render on the frames
   // home, and scenesLogic would mount controlLogic, which fetches frame state.
   const { sceneUpdateVersions, updatingSceneIds } = useValues(sceneUpdatesLogic({ frameId: frame.id }))
-  const compiled = sceneIsCompiled(scene, frame.mode)
+  const carriesNim = sceneCarriesNim(scene)
   // Also while the update runs: the banner is what spins until it has landed.
   const updateVersion = sceneUpdateVersions[scene.id] || updatingSceneIds[scene.id]
   const hasChildScenes = (childSceneCount ?? 0) > 0
@@ -655,15 +652,15 @@ function FrameSceneTile({
           </div>
         </div>
       ) : null}
-      {compiled || active || updateVersion || linked ? (
+      {carriesNim || active || updateVersion || linked ? (
         <div className="pointer-events-none absolute left-1 top-1 z-10 flex max-w-[calc(100%-2.75rem)] flex-col items-start gap-1">
           {/* First: the one flag here that asks for something. */}
           {updateVersion && !multiSelectEnabled ? (
             <SceneUpdateBanner frameId={frame.id} sceneId={scene.id} size="small" />
           ) : null}
-          {compiled ? (
+          {carriesNim ? (
             <div className="pointer-events-auto">
-              <CompiledSceneTag
+              <NimSceneTag
                 frameId={frame.id}
                 sceneId={scene.id}
                 className="!bg-white/95 !border-slate-500/45 !px-1.5 !py-0 !text-[9px] !font-semibold !leading-4 !text-slate-700 shadow-sm backdrop-blur-sm"
@@ -988,6 +985,7 @@ function FrameScenesBlock({
         ) : null}
       </div>
       <ScenePreviewRow frame={frame} />
+      {!archived ? <NimScenesBanner frameId={frame.id} /> : null}
       {sceneOverviewEntries.length > 0 ? (
         <div className="flex flex-wrap gap-4">
           {sceneOverviewEntries.map(({ scene, key, nested }) => {

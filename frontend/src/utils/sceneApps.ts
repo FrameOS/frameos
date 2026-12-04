@@ -43,22 +43,31 @@ export function hasJavaScriptAppSource(sources?: Record<string, string> | null):
   return !!sources && javascriptAppSourceFiles.some((file) => !!sources[file])
 }
 
-export function hasCompiledAppSource(sources?: Record<string, string> | null): boolean {
+/** Nim app sources, with or without a JavaScript sibling. */
+export function hasNimAppSource(sources?: Record<string, string> | null): boolean {
   return !!(sources?.['app.nim'] || sources?.['config.nim'])
 }
 
-export function hasCompiledNimAppSource(sources?: Record<string, string> | null): boolean {
-  return hasCompiledAppSource(sources) && !hasJavaScriptAppSource(sources)
+/** Nim app sources with no JavaScript sibling: nothing runs them since FrameOS 2026.12.0. */
+export function hasNimOnlyAppSource(sources?: Record<string, string> | null): boolean {
+  return hasNimAppSource(sources) && !hasJavaScriptAppSource(sources)
+}
+
+/** A code node written in Nim with no JavaScript twin. */
+export function codeNodeCarriesNim(data?: Partial<CodeNodeData> | null): boolean {
+  return !!data?.code?.trim() && !data?.codeJS?.trim()
 }
 
 /**
- * True when the scene holds content only the compiler can run: Nim-only app
- * sources (on the scene's apps or an app node), a Nim code node with no
- * JavaScript twin, or a source node. Mirrors `scene_requires_compilation`
- * in backend/app/utils/scene_execution.py.
+ * True when the scene carries Nim that nothing runs any more (compiled scenes
+ * were removed in FrameOS 2026.12.0): Nim-only app sources (on the scene's
+ * apps or an app node), a Nim code node with no JavaScript twin, or a source
+ * node. Such a scene renders what the interpreter can; the converter brings
+ * the rest across. Mirrors `scene_carries_nim` in
+ * backend/app/utils/scene_execution.py (docs/scene-nim-fixtures.json).
  */
-export function sceneRequiresCompilation(scene: Partial<FrameScene>): boolean {
-  if (Object.values(scene.apps ?? {}).some((app) => hasCompiledNimAppSource(app.sources))) {
+export function sceneCarriesNim(scene: Partial<FrameScene>): boolean {
+  if (Object.values(scene.apps ?? {}).some((app) => hasNimOnlyAppSource(app.sources))) {
     return true
   }
 
@@ -66,12 +75,11 @@ export function sceneRequiresCompilation(scene: Partial<FrameScene>): boolean {
     if (node.type === 'app') {
       const data = node.data as AppNodeData | undefined
       return (
-        hasCompiledNimAppSource(data?.sources) || hasCompiledNimAppSource(scene.apps?.[data?.keyword ?? '']?.sources)
+        hasNimOnlyAppSource(data?.sources) || hasNimOnlyAppSource(scene.apps?.[data?.keyword ?? '']?.sources)
       )
     }
     if (node.type === 'code') {
-      const data = node.data as CodeNodeData | undefined
-      return !!data?.code?.trim() && !data?.codeJS?.trim()
+      return codeNodeCarriesNim(node.data as CodeNodeData | undefined)
     }
     return node.type === 'source'
   })
@@ -296,22 +304,15 @@ export function updateSceneAppsInScenes(
   scenes: FrameScene[] | undefined,
   sceneId: string,
   apps: Record<string, SceneApp>,
-  forceCompiled = false,
   nodes?: FrameScene['nodes']
 ): FrameScene[] | undefined {
   const normalizedApps = normalizeSceneApps(apps)
-  const needsCompiled = forceCompiled && Object.values(normalizedApps).some((app) => hasCompiledAppSource(app.sources))
   return scenes?.map((scene) =>
     scene.id === sceneId
       ? {
           ...scene,
           apps: normalizedApps,
           ...(nodes ? { nodes } : {}),
-          // Absent means interpreted, so an unstamped scene gets flipped too.
-          settings:
-            needsCompiled && scene.settings?.execution !== 'compiled'
-              ? { ...scene.settings, execution: 'compiled' }
-              : scene.settings,
         }
       : scene
   )

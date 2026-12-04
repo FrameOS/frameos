@@ -14,7 +14,7 @@
 ##   Managed via FrameOS Cloud (cloud.frameos.net, connected)
 ##
 ##   Installed scenes                         ← `notes`
-##   1. Default Scene
+##   1. Clock
 ##
 ##   Last button: Next (GPIO 5) 14:32:05  v2026.8.33 ← `bar` (left) + `footer`
 ##

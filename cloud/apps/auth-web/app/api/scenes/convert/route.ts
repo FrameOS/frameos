@@ -227,7 +227,8 @@ export async function POST(request: NextRequest) {
   if (wantsRender && !dryRun && rendererAvailable() && converted.length <= maxScenesRendered) {
     render = [];
     for (const [index, scene] of converted.entries()) {
-      if (reports[index]?.executionAfter !== "interpreted") {
+      // A scene with Nim left over renders without it: no check worth its cost.
+      if (!reports[index] || hasLeftover(reports[index])) {
         continue;
       }
       const check = await renderCheck(scene, accountId);
@@ -242,7 +243,9 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  const ok = reports.every((report) => report.executionAfter === "interpreted");
+  // Every scene comes back interpreted (compiled scenes were removed in
+  // FrameOS 2026.12.0); `ok` is "no Nim left over" in any of them.
+  const ok = reports.every((report) => !hasLeftover(report));
   captureSceneConversion(
     telemetryRecord({
       distinctId,
@@ -333,6 +336,10 @@ export function GET() {
     },
     { headers: { "cache-control": "no-store" } },
   );
+}
+
+function hasLeftover(report: { needsModel: string[]; needsManualPort: string[] }): boolean {
+  return report.needsModel.length > 0 || report.needsManualPort.length > 0;
 }
 
 type RenderCheck = { sceneId: string; ok: boolean; renderMs: number | null; errors: string[]; logs: string[] };

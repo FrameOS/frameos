@@ -21,9 +21,6 @@ if str(BACKEND_ROOT) not in sys.path:
 
 from app.codegen.drivers_nim import (  # noqa: E402
     compiled_drivers,
-    compilation_mode_uses_shared_drivers,
-    frame_compilation_mode,
-    normalize_compilation_mode,
     write_driver_library_nim,
     write_drivers_nim,
 )
@@ -66,15 +63,30 @@ def generate_driver_sources(
     *,
     frameos_root: Path,
     config_path: Path,
-    compilation_mode: str | None,
-) -> str:
+    linked: bool = False,
+) -> None:
+    """The drivers a build of this frame.json loads: each a `.so` beside the
+    binary, as a release ships them; `linked` builds them into the binary
+    instead (the Android frame's runtime, android-frame/build-runtime-inner.sh).
+    No frame gets a build of its own since 2026.12.0."""
     frame = load_frame_stub(config_path)
-    mode = normalize_compilation_mode(compilation_mode or frame_compilation_mode(frame))
     drivers = drivers_for_frame(frame)
+    if linked:
+        from app.codegen.drivers_nim import write_linked_drivers_nim
+
+        drivers_dir = frameos_root / "src" / "drivers"
+        (drivers_dir / "drivers.nim").write_text(write_linked_drivers_nim(drivers), encoding="utf-8")
+        if drivers.get("waveshare"):
+            (drivers_dir / "waveshare" / "driver.nim").write_text(
+                write_waveshare_driver_nim(drivers),
+                encoding="utf-8",
+            )
+        shutil.rmtree(drivers_dir / "shared", ignore_errors=True)
+        return
 
     drivers_dir = frameos_root / "src" / "drivers"
     (drivers_dir / "drivers.nim").write_text(
-        write_drivers_nim(drivers, compilation_mode=mode),
+        write_drivers_nim(drivers),
         encoding="utf-8",
     )
 
@@ -86,15 +98,12 @@ def generate_driver_sources(
 
     shared_dir = drivers_dir / "shared"
     shutil.rmtree(shared_dir, ignore_errors=True)
-    if compilation_mode_uses_shared_drivers(mode):
-        shared_dir.mkdir(parents=True, exist_ok=True)
-        for driver in compiled_drivers(drivers):
-            (shared_dir / f"{driver.name}.nim").write_text(
-                write_driver_library_nim(driver),
-                encoding="utf-8",
-            )
-
-    return mode
+    shared_dir.mkdir(parents=True, exist_ok=True)
+    for driver in compiled_drivers(drivers):
+        (shared_dir / f"{driver.name}.nim").write_text(
+            write_driver_library_nim(driver),
+            encoding="utf-8",
+        )
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
@@ -102,22 +111,21 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--frameos-root", default=str(FRAMEOS_ROOT), help="Path to the frameos source tree")
     parser.add_argument("--config", default=str(FRAMEOS_ROOT / "frame.json"), help="Frame config JSON")
     parser.add_argument(
-        "--compilation-mode",
-        choices=("static", "precompiled"),
-        default=None,
-        help="Override frame.json rpios.compilationMode",
+        "--linked",
+        action="store_true",
+        help="Build the drivers into the binary instead of as .so libraries (the Android frame)",
     )
     return parser.parse_args(argv)
 
 
 def main(argv: list[str]) -> int:
     args = parse_args(argv)
-    mode = generate_driver_sources(
+    generate_driver_sources(
         frameos_root=Path(args.frameos_root).resolve(),
         config_path=Path(args.config).resolve(),
-        compilation_mode=args.compilation_mode,
+        linked=args.linked,
     )
-    print(f"Generated driver sources in {mode} mode")
+    print("Generated driver sources" + (" (linked)" if args.linked else ""))
     return 0
 
 

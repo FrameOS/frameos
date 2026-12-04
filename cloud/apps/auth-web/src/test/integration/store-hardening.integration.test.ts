@@ -527,8 +527,8 @@ describe("risk flags", () => {
 
     // A JavaScript code node cannot run processes (QuickJS has no process
     // API), so naming one flags nothing: a scene asks for what its apps ask
-    // for. (A Nim code node, data.code with no codeJS, is a legacy compiled
-    // scene and is refused before it could be flagged.)
+    // for. (A Nim code node, data.code with no codeJS, carries Nim nothing
+    // runs and is refused before it could be flagged.)
     const codeScenes = [
       {
         id: "scene-1",
@@ -555,7 +555,7 @@ describe("risk flags", () => {
     ).toEqual([]);
   });
 
-  it("refuses legacy compiled scenes and names the converter", async () => {
+  it("refuses scenes that carry Nim and names the converter", async () => {
     const { accessToken } = await linkClient(publishScopes);
     const nimScenes = [
       {

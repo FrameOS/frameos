@@ -26,11 +26,6 @@ import httpx
 from sqlalchemy.orm import Session
 
 from app.drivers.devices import drivers_for_frame
-from app.codegen.drivers_nim import (
-    COMPILATION_MODE_PRECOMPILED,
-    frame_compilation_mode,
-    normalize_compilation_mode,
-)
 from app.models.assets import Assets
 from app.models.frame import (
     Frame,
@@ -47,7 +42,6 @@ from app.tasks.frame_deploy_helpers import systemd_unit_user
 from app.tasks.precompiled_remote import download_precompiled_remote_release
 from app.tasks.precompiled_frameos import (
     download_release_file,
-    frame_compiled_scene_count,
     release_version,
 )
 from app.utils.release_signing import release_asset_name, verify_release_archive_signature
@@ -1312,19 +1306,6 @@ def latest_buildroot_sd_image(frame: Frame, current_base_entry: dict[str, Any] |
     if not isinstance(sd_image, dict):
         return None
     path = sd_image.get("path")
-    current_compilation_mode = frame_compilation_mode(frame)
-    # Normalize what was stored, not just what the frame asks for now: an image
-    # written while `shared`/`shared-scenes` existed recorded the raw value, and
-    # those now normalize to `static`. Comparing raw strings would declare every
-    # such image stale and force a pointless 1–2 GB rebuild for a mode change
-    # that did not happen.
-    image_compilation_mode = normalize_compilation_mode(sd_image.get("compilationMode"))
-    if sd_image.get("status") == "ready" and image_compilation_mode != current_compilation_mode:
-        return {
-            **sd_image,
-            "status": "stale",
-            "error": "The generated image was built with a different compilation mode",
-        }
     if sd_image.get("status") == "ready" and sd_image.get("customizationVersion") != BUILDROOT_SD_IMAGE_CUSTOMIZATION_VERSION:
         return {
             **sd_image,
@@ -1397,10 +1378,6 @@ async def refresh_buildroot_sd_image_status(
     return recovered
 
 
-def can_use_precompiled_buildroot_sd_image(frame: Frame) -> bool:
-    return frame_compilation_mode(frame) == COMPILATION_MODE_PRECOMPILED and frame_compiled_scene_count(frame) == 0
-
-
 def buildroot_sd_image_no_build_environment_message(requirement: str) -> str:
     if os.environ.get("HASSIO_RUN_MODE"):
         return (
@@ -1426,8 +1403,9 @@ async def start_buildroot_sd_image(
     try:
         current_base_entry = await resolve_buildroot_base_entry(platform.key)
     except Exception:
-        if not can_use_precompiled_buildroot_sd_image(frame):
-            raise
+        # The release image needs no base image entry; a build that falls
+        # back to composing one asks again.
+        pass
     sd_image = latest_buildroot_sd_image(frame, current_base_entry)
     if sd_image and sd_image.get("status") == "ready" and not force:
         return False, sd_image
@@ -1549,12 +1527,6 @@ class BuildrootImageBuilder:
         else:
             self.build_executor_config = self._selected_build_executor()
         self.build_environment_provider = provider
-        if provider == "none" and not self._can_use_precompiled_sd_image():
-            raise RuntimeError(
-                buildroot_sd_image_no_build_environment_message(
-                    "precompiled Buildroot SD image mode with no compiled scenes"
-                )
-            )
         ensure_build_executor_configured(provider, self.build_executor_config)
 
         executor = create_build_executor(
@@ -1626,7 +1598,6 @@ class BuildrootImageBuilder:
                     "frameosVersion": current_frameos_version(),
                     "filename": filename,
                     "rawFilename": raw_filename,
-                    "compilationMode": frame_compilation_mode(self.frame),
                     "configFingerprint": buildroot_sd_image_config_fingerprint(self.frame),
                     "startedAt": started_at,
                     "lastHeartbeatAt": started_at,
@@ -1638,33 +1609,32 @@ class BuildrootImageBuilder:
             compose_image = None
             precompiled_sd_image = None
             personalization_mode: str | None = None
-            if self._can_use_precompiled_sd_image():
-                # Cheapest first: pure in-place byte patching of the release
-                # image's frameos-setup.bin placeholder — the same mechanism
-                # the cloud's in-browser SD builder uses, needing no mtools,
-                # debugfs or docker anywhere. Falls through to the partition
-                # patching path for older release images without the
-                # placeholder or payloads too big for the region.
-                precompiled_sd_image = await self._try_patch_precompiled_sd_image(
+            # Cheapest first: pure in-place byte patching of the release
+            # image's frameos-setup.bin placeholder — the same mechanism
+            # the cloud's in-browser SD builder uses, needing no mtools,
+            # debugfs or docker anywhere. Falls through to the partition
+            # patching path for older release images without the
+            # placeholder or payloads too big for the region.
+            precompiled_sd_image = await self._try_patch_precompiled_sd_image(
+                temp_dir=temp_dir,
+                output_path=raw_output_path,
+                bootstrap_frame=bootstrap_frame,
+                setup_payload=setup_payload,
+            )
+            if precompiled_sd_image is not None:
+                personalization_mode = "placeholder"
+            else:
+                compose_image = await self._precompiled_sd_image_patch_image()
+                precompiled_sd_image = await self._try_compose_precompiled_sd_image(
                     temp_dir=temp_dir,
                     output_path=raw_output_path,
                     bootstrap_frame=bootstrap_frame,
                     setup_payload=setup_payload,
+                    image=compose_image,
+                    allow_fallback=self.build_environment_provider != "none",
                 )
                 if precompiled_sd_image is not None:
-                    personalization_mode = "placeholder"
-                else:
-                    compose_image = await self._precompiled_sd_image_patch_image()
-                    precompiled_sd_image = await self._try_compose_precompiled_sd_image(
-                        temp_dir=temp_dir,
-                        output_path=raw_output_path,
-                        bootstrap_frame=bootstrap_frame,
-                        setup_payload=setup_payload,
-                        image=compose_image,
-                        allow_fallback=self.build_environment_provider != "none",
-                    )
-                    if precompiled_sd_image is not None:
-                        personalization_mode = "partition-patch"
+                    personalization_mode = "partition-patch"
             if precompiled_sd_image is None and self.build_environment_provider == "none":
                 raise RuntimeError(
                     buildroot_sd_image_no_build_environment_message(
@@ -1760,7 +1730,6 @@ class BuildrootImageBuilder:
                 "path": str(output_path),
                 "compressed": True,
                 "customizationVersion": BUILDROOT_SD_IMAGE_CUSTOMIZATION_VERSION,
-                "compilationMode": frame_compilation_mode(self.frame),
                 "configFingerprint": buildroot_sd_image_config_fingerprint(self.frame),
                 "rawSize": raw_size,
                 "rawSha256": raw_sha256,
@@ -1774,11 +1743,8 @@ class BuildrootImageBuilder:
             await self._log("stdout", f"Buildroot SD image ready, starting download, please wait for {filename}")
             return metadata
 
-    def _can_use_precompiled_sd_image(self) -> bool:
-        return can_use_precompiled_buildroot_sd_image(self.frame)
-
     def _should_customize_precompiled_sd_image_locally(self, provider: BuildEnvironmentProvider) -> bool:
-        return bool(os.environ.get("HASSIO_RUN_MODE")) and provider != "none" and self._can_use_precompiled_sd_image()
+        return bool(os.environ.get("HASSIO_RUN_MODE")) and provider != "none"
 
     def _selected_build_executor(self) -> BuildHostConfig | ModalSandboxConfig | None:
         project_id = getattr(self.frame, "project_id", None)
@@ -1867,9 +1833,6 @@ class BuildrootImageBuilder:
         this path inapplicable — no release image, no placeholder in it
         (older release), payload too big — and the caller falls back.
         """
-        if not self._can_use_precompiled_sd_image():
-            return None
-
         precompiled_sd_image = await download_precompiled_buildroot_sd_image(
             platform=self.platform.key,
             logger=self._log,
@@ -1951,9 +1914,6 @@ class BuildrootImageBuilder:
         image: str | None,
         allow_fallback: bool = True,
     ) -> PrecompiledBuildrootSdImageResult | None:
-        if not self._can_use_precompiled_sd_image():
-            return None
-
         precompiled_sd_image = await download_precompiled_buildroot_sd_image(
             platform=self.platform.key,
             logger=self._log,
@@ -2000,12 +1960,7 @@ class BuildrootImageBuilder:
             deployer=deployer,
             temp_dir=temp_dir,
         )
-        plan = await builder.plan_build(
-            force_cross_compile=False,
-            allow_on_device_fallback=False,
-            target_override=self.platform.build_target_copy(),
-            compilation_mode=frame_compilation_mode(frame),
-        )
+        plan = await builder.plan_build(target_override=self.platform.build_target_copy())
         return await builder.build(plan, precompiled_install_all_drivers=True)
 
     async def _build_remote_binary(self, deployer: FrameDeployer, temp_dir: str, frame: Frame) -> str:
@@ -2095,7 +2050,7 @@ class BuildrootImageBuilder:
         stage_postboot_log(overlay_dir)
 
         if not frameos_build.binary_path:
-            raise RuntimeError("FrameOS cross compilation did not produce a binary")
+            raise RuntimeError("The FrameOS release has no binary")
         shutil.copy2(frameos_build.binary_path, release_dir / "frameos")
         os.chmod(release_dir / "frameos", 0o755)
         self._copy_libraries(frameos_build.driver_library_paths, release_dir / "drivers")

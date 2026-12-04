@@ -16,8 +16,8 @@
  *   as they come (the prelude puts the action in them), an answer is read by
  *   its keys (fos_store_scan.c), the draft is the answer's own buffer and
  *   its id, name and summary are the answer's own JSON values.
- * - What the app and the plane already check (an empty request, a scene id,
- *   a compiled scene) is not checked again here: flash is the budget. A frame
+ * - What the app and the plane already check (an empty request, a scene
+ *   id) is not checked again here: flash is the budget. A frame
  *   with no plane refuses a built-in scene's id, which only it would take.
  *
  * The app asks on the render task, and nothing here runs there but copying

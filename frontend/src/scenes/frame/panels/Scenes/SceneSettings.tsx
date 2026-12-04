@@ -9,7 +9,6 @@ import { ColorInput } from '../../../../components/ColorInput'
 import { Select } from '../../../../components/Select'
 import { TextArea } from '../../../../components/TextArea'
 import { TextInput } from '../../../../components/TextInput'
-import { AdvancedSection } from '../../../../components/AdvancedSection'
 import { Tooltip } from '../../../../components/Tooltip'
 import { SceneAccessTags } from './SceneAccessTags'
 import { Switch } from '../../../../components/Switch'
@@ -17,8 +16,8 @@ import { SceneLayoutPicker } from './SceneLayoutPicker'
 import { sceneLayoutLogic } from './sceneLayoutLogic'
 import type { FrameId } from '../../../../types'
 import clsx from 'clsx'
-import { sceneRequiresCompilation } from '../../../../utils/sceneApps'
-import { frameRunsScenesInterpreted, sceneExecutionForFrame } from '../../../../utils/sceneExecution'
+import { sceneCarriesNim } from '../../../../utils/sceneApps'
+import { carriesNimMessage } from '../../../../utils/sceneExecution'
 import {
   DEFAULT_REFRESH_INTERVAL_SECONDS,
   REFRESH_INTERVAL_FIELD_NAME,
@@ -76,7 +75,7 @@ function SceneSettingsLabel({ children }: { children: string }): JSX.Element {
 }
 
 export function SceneSettings({ sceneId, onClose, embedded = false }: SceneSettingsProps): JSX.Element {
-  const { frameId, frameForm, convertingSceneId } = useValues(frameLogic)
+  const { frameId, convertingSceneId } = useValues(frameLogic)
   const { convertSceneToInterpreted } = useActions(frameLogic)
   const { uploadIcon, setIcon } = useActions(sceneSettingsLogic({ frameId, sceneId }))
   const {
@@ -102,10 +101,7 @@ export function SceneSettings({ sceneId, onClose, embedded = false }: SceneSetti
   const fieldClassName = embedded ? sceneSettingsEmbeddedFieldClass : sceneSettingsFieldClass
   const refreshFieldIndex = refreshIntervalFieldIndex(scene.fields)
   const refreshFieldName = refreshFieldIndex >= 0 ? scene.fields?.[refreshFieldIndex]?.name : undefined
-  const frameRunsInterpreted = frameRunsScenesInterpreted(frameForm.mode)
-  const execution = sceneExecutionForFrame(scene, frameForm.mode)
-  const hasCompiledOnlyContent = sceneRequiresCompilation(scene)
-  const hasInterpretedCompiledOnlyContent = execution === 'interpreted' && hasCompiledOnlyContent
+  const carriesNim = sceneCarriesNim(scene)
 
   return (
     <Form
@@ -360,66 +356,21 @@ export function SceneSettings({ sceneId, onClose, embedded = false }: SceneSetti
                 </div>
               )}
             </Field>
-            {frameRunsInterpreted ? null : (
-              <AdvancedSection className={fieldClassName}>
-                <Field
-                  className={fieldClassName}
-                  name="execution"
-                  label={<SceneSettingsLabel>Execution</SceneSettingsLabel>}
-                  tooltip={
-                    <div className="space-y-2">
-                      <p>
-                        <strong>Interpreted</strong> is how scenes run: JavaScript code nodes and apps, fast deploys
-                        from the released FrameOS binaries, live preview in the browser.
-                      </p>
-                      <p>
-                        <strong>Compiled</strong> is the legacy mode for scenes that still carry Nim code nodes or Nim
-                        app sources. It needs a full FrameOS source build on every deploy. Convert it to an interpreted
-                        scene instead (scenes.frameos.net/nim-converter).
-                      </p>
-                    </div>
-                  }
-                >
-                  <Select
-                    name="execution"
-                    className="h-10"
-                    options={[
-                      { value: 'interpreted', label: 'Interpreted' },
-                      { value: 'compiled', label: 'Compiled (legacy — needs a source build on every deploy)' },
-                    ]}
-                  />
-                </Field>
-              </AdvancedSection>
-            )}
-            {hasCompiledOnlyContent || execution === 'compiled' ? (
+            {carriesNim ? (
               <div className="app-compiled-warning rounded-xl p-3 text-sm space-y-2">
-                <div className="font-semibold">
-                  {frameRunsInterpreted
-                    ? 'This scene carries Nim that ESP32 frames cannot run.'
-                    : hasInterpretedCompiledOnlyContent
-                      ? 'This scene carries Nim that interpreted mode will not run.'
-                      : 'Legacy compiled scene — needs a FrameOS source build on every deploy.'}
+                <div className="font-semibold">This scene carries Nim that FrameOS no longer runs.</div>
+                <div>{carriesNimMessage}</div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    size="small"
+                    color="primary"
+                    disabled={convertingSceneId === sceneId}
+                    onClick={() => convertSceneToInterpreted(sceneId)}
+                  >
+                    {convertingSceneId === sceneId ? 'Converting…' : 'Convert to JavaScript'}
+                  </Button>
+                  <span className="frameos-muted text-xs">Converts in place, unsaved: check the result, then save.</span>
                 </div>
-                <div>
-                  {hasCompiledOnlyContent
-                    ? 'It still contains Nim app sources, Nim code nodes, or source nodes. Convert it to an interpreted scene: the converter ports the code nodes and apps to JavaScript, and the scene deploys from the released binaries.'
-                    : 'Nothing in it needs the compiler any more — switch execution to Interpreted.'}
-                </div>
-                {hasCompiledOnlyContent ? (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Button
-                      size="small"
-                      color="primary"
-                      disabled={convertingSceneId === sceneId}
-                      onClick={() => convertSceneToInterpreted(sceneId)}
-                    >
-                      {convertingSceneId === sceneId ? 'Converting…' : 'Convert to an interpreted scene'}
-                    </Button>
-                    <span className="frameos-muted text-xs">
-                      Converts in place, unsaved — check the result, then save or deploy.
-                    </span>
-                  </div>
-                ) : null}
               </div>
             ) : null}
           </Group>

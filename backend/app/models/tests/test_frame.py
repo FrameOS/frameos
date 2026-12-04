@@ -681,17 +681,17 @@ def test_normalize_reboot_crontab_fixes_legacy_hour_minute_swap():
     assert normalize_reboot_crontab("*/15 * * * *") == "*/15 * * * *"
 
 
-def test_compiled_scene_count_counts_only_the_legacy_path():
-    from app.models.frame import compiled_scene_count
+def test_nim_scene_count_counts_the_scenes_that_carry_nim():
+    from app.models.frame import nim_scene_count
 
     scenes = [
-        {"id": "a", "settings": {"execution": "compiled"}},
-        {"id": "b", "settings": {"execution": "interpreted"}},
-        {"id": "c"},  # absent means interpreted
+        {"id": "a", "settings": {"execution": "compiled"}},  # an old stamp alone is no Nim
+        {"id": "b", "nodes": [{"type": "code", "data": {"code": "1 + 1"}}]},
+        {"id": "c", "nodes": [{"type": "code", "data": {"code": "1 + 1", "codeJS": "1 + 1"}}]},
         "junk",
     ]
-    assert compiled_scene_count(scenes) == 1
-    assert compiled_scene_count(None) == 0
+    assert nim_scene_count(scenes) == 1
+    assert nim_scene_count(None) == 0
 
 
 @pytest.mark.asyncio

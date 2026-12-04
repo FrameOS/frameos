@@ -311,8 +311,7 @@ def write_apps_nim(tmp_dir: Optional[str] = None) -> str:
             config = json.load(f)
             if config.get("program") is True:
                 # Run by the scene's program itself (frameos/scene_compiler.nim
-                # `ProgramApps`): no registry row, so no Nim code in an image.
-                # The module stays for compiled scenes, which import it.
+                # `ProgramApps`): no registry row and no Nim module.
                 continue
             all_apps[app_id] = config
             app_modules[app_id] = _module_from_app_dir(source_dir, app_dir)

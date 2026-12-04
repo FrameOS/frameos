@@ -502,10 +502,12 @@ proc resetInterpretedScenes*() =
   imageSpillDisabled = false
   lastInterpretedScenesLoadError = ""
   loadedScenes = initTable[SceneId, ExportedInterpretedScene]()
-var compiledSceneExports = initTable[SceneId, ExportedScene]()
+# The scenes written in Nim and built into the binary (system/*): a scene
+# node may name one.
+var nativeSceneExports = initTable[SceneId, ExportedScene]()
 
-proc registerCompiledScene*(sceneId: SceneId, exported: ExportedScene) =
-  compiledSceneExports[sceneId] = exported
+proc registerNativeScene*(sceneId: SceneId, exported: ExportedScene) =
+  nativeSceneExports[sceneId] = exported
 
 proc setUploadedInterpretedScenes*(scenes: Table[SceneId, ExportedInterpretedScene]) =
   forgetMissingLayouts()
@@ -684,7 +686,7 @@ proc resolveSceneExport(sceneId: SceneId): ExportedScene =
     result = loadedScenes.getOrDefault(sceneId, nil)
   when not defined(frameosEmbedded):
     if result.isNil:
-      result = compiledSceneExports.getOrDefault(sceneId, nil)
+      result = nativeSceneExports.getOrDefault(sceneId, nil)
   if result.isNil and not sceneLoader.isNil and sceneLoader(sceneId):
     result = loadedScenes.getOrDefault(sceneId, nil)
 
@@ -2071,7 +2073,7 @@ proc initScene(sceneId: SceneId, frameConfig: FrameConfig, logger: Logger,
         raise newException(Exception,
           "Scene node references unknown scene id: " & childSceneId.string)
       # Its config is the child's initial state; the child's own init fires
-      # its "init" event, interpreted or compiled.
+      # its "init" event.
       let config = node.data{"config"}
       let child = exportedChild.init(childSceneId, frameConfig, logger,
         if not config.isNil and config.kind == JObject: config else: %*{})
@@ -2082,7 +2084,7 @@ proc initScene(sceneId: SceneId, frameConfig: FrameConfig, logger: Logger,
         "parentSceneId": scene.id.string,
         "nodeId": node.id.int,
         "childSceneId": childSceneId.string,
-        "execution": if exportedChild of ExportedInterpretedScene: "interpreted" else: "compiled"
+        "execution": if exportedChild of ExportedInterpretedScene: "interpreted" else: "native"
       })
 
   # What each image edge may skip materializing, after the apps exist: a

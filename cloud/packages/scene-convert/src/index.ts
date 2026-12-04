@@ -6,7 +6,7 @@ export {
   hasNimOnlyAppSource,
   ModelBudgetExceededError,
   reservedCodeArgNames,
-  sceneRequiresCompilation,
+  sceneCarriesNim,
   type ConvertOptions,
 } from "./convert";
 export { lintConvertedApp, lintConvertedCodeNode } from "./lint";

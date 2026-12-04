@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from datetime import datetime
 import codecs
-import contextlib
 import hashlib
 import json
 import os
@@ -17,59 +16,24 @@ from gzip import compress
 from arq import ArqRedis as Redis
 from sqlalchemy.orm import Session
 
-from app.models.apps import get_scene_apps_from_scenes
 from app.models.frame import SERVICE_SETTING_GROUPS, Frame, get_frame_json, get_interpreted_scenes_json
 from app.utils.frame_secrets import SETTINGS_FINGERPRINTS_KEY
-from app.utils.scene_execution import scene_is_interpreted
 from app.models.log import new_log as log
 from app.utils.local_exec import exec_local_command
 from app.utils.remote_exec import RemoteTransport, rename_path, upload_file, run_command
 from app.drivers.drivers import Driver
 from app.drivers.waveshare import write_waveshare_driver_nim, get_variant_folder
 from app.drivers.devices import drivers_for_frame
-from app.models import get_apps_from_scenes
 from app.codegen.drivers_nim import (
-    DEFAULT_COMPILATION_MODE,
-    COMPILATION_MODE_STATIC,
     compiled_drivers,
-    compilation_mode_uses_shared_drivers,
     driver_library_filename,
-    normalize_compilation_mode,
     write_driver_library_nim,
     write_drivers_nim,
-)
-from app.codegen.scene_nim import (
-    scene_module_filename,
-    write_scene_nim,
-    write_scenes_nim,
 )
 from app.tasks.utils import find_nimbase_file
 from app.tasks.utils import find_nim_v2
 from app.codegen.apps_nim import write_apps_nim
 from app.codegen.app_loader_nim import write_app_loader_nim
-
-
-# Scene JSON is user-supplied (templates, store imports, cloud restores), and
-# the `sources` map keys become file names under the build tree. Anything but
-# a plain file name — "../x", "/etc/cron.d/x", a nested path — would let a
-# scene write anywhere the backend process can, so refuse it outright rather
-# than trying to normalise it.
-_SAFE_SOURCE_FILENAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
-_SAFE_NODE_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
-
-
-def _scene_source_path(app_dir: str, filename: str) -> str:
-    name = str(filename)
-    if (
-        not _SAFE_SOURCE_FILENAME.fullmatch(name)
-        or name in (".", "..")
-        or os.path.basename(name) != name
-    ):
-        raise ValueError(f"Refusing to build: scene source file name {name!r} is not a plain file name")
-    target = os.path.join(app_dir, name)
-    if os.path.dirname(os.path.realpath(target)) != os.path.realpath(app_dir):
-        raise ValueError(f"Refusing to build: scene source {name!r} resolves outside its app directory")
-    return target
 
 # useMalloc routes Nim's heap through glibc malloc so the mallopt/malloc_trim
 # tuning in setupRenderMemory()/reclaimRenderMemory() actually governs image
@@ -239,34 +203,14 @@ class FrameDeployer:
         return unique_flags
 
     @staticmethod
-    def _driver_linker_flags(drivers: dict[str, Driver]) -> list[str]:
-        flags: list[str] = []
-        for driver in drivers.values():
-            for flag in driver.link_flags:
-                if flag not in flags:
-                    flags.append(flag)
-        return flags
-
-    @staticmethod
-    def driver_library_paths(
-        build_dir: str,
-        drivers: dict[str, Driver],
-        compilation_mode: str,
-    ) -> list[str]:
-        if not compilation_mode_uses_shared_drivers(compilation_mode):
-            return []
+    def driver_library_paths(build_dir: str, drivers: dict[str, Driver]) -> list[str]:
         return [
             os.path.join(build_dir, "drivers", driver.name, driver_library_filename(driver))
             for driver in compiled_drivers(drivers)
         ]
 
     @staticmethod
-    def driver_library_names(
-        drivers: dict[str, Driver],
-        compilation_mode: str,
-    ) -> list[str]:
-        if not compilation_mode_uses_shared_drivers(compilation_mode):
-            return []
+    def driver_library_names(drivers: dict[str, Driver]) -> list[str]:
         return [driver_library_filename(driver) for driver in compiled_drivers(drivers)]
 
     async def _upload_frame_json(self, path: str) -> None:
@@ -425,87 +369,37 @@ class FrameDeployer:
     async def make_local_modifications(
         self,
         source_dir: str,
-        compilation_mode: str = DEFAULT_COMPILATION_MODE,
         drivers_override: dict[str, Driver] | None = None,
         drivers_nim_source: str | None = None,
     ):
+        """Generate what a release build compiles: the built-in apps' loaders
+        and registry, and the driver registry with a `.so` per driver. No
+        scene is ever compiled into FrameOS (removed in 2026.12.0)."""
         frame = self.frame
-        compilation_mode = normalize_compilation_mode(compilation_mode)
-        shutil.rmtree(os.path.join(source_dir, "src", "scenes"), ignore_errors=True)
-        os.makedirs(os.path.join(source_dir, "src", "scenes"), exist_ok=True)
 
-        # find all apps
         os.makedirs(os.path.join(source_dir, "src", "apps"), exist_ok=True)
         for app_dir in _iter_config_app_dirs(os.path.join(source_dir, "src", "apps")):
             config_path = os.path.join(app_dir, "config.json")
             if os.path.exists(config_path):
                 with open(config_path, "r") as f:
                     config = json.load(f)
-                    app_loader_nim = write_app_loader_nim(app_dir, config)
-                    with open(os.path.join(app_dir, "app_loader.nim"), "w") as lf:
-                        lf.write(app_loader_nim)
+                loader_path = os.path.join(app_dir, "app_loader.nim")
+                if config.get("program") is True:
+                    # Run by the scene's program as JavaScript (scene_compiler.nim
+                    # `ProgramApps`): no Nim module, so no loader
+                    # (frameos/tools/makeapploaders.py does the same).
+                    if os.path.exists(loader_path):
+                        os.unlink(loader_path)
+                    continue
+                with open(loader_path, "w") as lf:
+                    lf.write(write_app_loader_nim(app_dir, config))
 
-        scenes = list(frame.scenes)
-        for app_id, sources in get_scene_apps_from_scenes(scenes).items():
-            app_dir = os.path.join(source_dir, "src", "apps", app_id)
-            os.makedirs(app_dir, exist_ok=True)
-            for filename, code in sources.items():
-                with open(_scene_source_path(app_dir, filename), "w") as f:
-                    f.write(code)
-            config_json = sources["config.json"] if "config.json" in sources else '{}'
-            config = json.loads(config_json)
-            app_loader_nim = write_app_loader_nim(app_dir, config)
-            with open(os.path.join(app_dir, "app_loader.nim"), "w") as lf:
-                lf.write(app_loader_nim)
-
-        for node_id, sources in get_apps_from_scenes(scenes).items():
-            if not _SAFE_NODE_ID.fullmatch(str(node_id)):
-                raise ValueError(f"Refusing to build: scene node id {node_id!r} is not a plain identifier")
-            app_id = "nodeapp_" + node_id.replace('-', '_')
-            app_dir = os.path.join(source_dir, "src", "apps", app_id)
-            os.makedirs(app_dir, exist_ok=True)
-            for filename, code in sources.items():
-                with open(_scene_source_path(app_dir, filename), "w") as f:
-                    f.write(code)
-            config_json = sources["config.json"] if "config.json" in sources else '{}'
-            config = json.loads(config_json)
-            app_loader_nim = write_app_loader_nim(app_dir, config)
-            with open(os.path.join(app_dir, "app_loader.nim"), "w") as lf:
-                lf.write(app_loader_nim)
-
-        # write apps.nim
         with open(os.path.join(source_dir, "src", "apps", "apps.nim"), "w") as f:
             f.write(write_apps_nim(source_dir))
 
-        for scene in frame.scenes:
-            if scene_is_interpreted(scene):
-                # We're writing them to scenes.json post build
-                continue
-            try:
-                scene_source = write_scene_nim(frame, scene)
-                with open(os.path.join(source_dir, "src", "scenes", scene_module_filename(scene)), "w") as f:
-                    f.write(scene_source)
-            except Exception as e:
-                await self.log("stderr",
-                        f"Error writing scene \"{scene.get('name','')}\" "
-                        f"({scene.get('id','default')}): {e}")
-                raise
-
-        # Scenes never build as `.so`s any more; clear the wrappers a frame
-        # deployed under the retired `shared`/`shared-scenes` modes left behind
-        # so a reused source tree does not compile them.
-        shutil.rmtree(os.path.join(source_dir, "src", "scenes", "shared"), ignore_errors=True)
-        for stale in ("scenes_bundle.nim",):
-            with contextlib.suppress(FileNotFoundError):
-                os.remove(os.path.join(source_dir, "src", "scenes", stale))
-
-        with open(os.path.join(source_dir, "src", "scenes", "scenes.nim"), "w") as f:
-            source = write_scenes_nim(frame, compilation_mode=compilation_mode)
-            f.write(source)
-
         drivers = drivers_override or drivers_for_frame(frame)
         with open(os.path.join(source_dir, "src", "drivers", "drivers.nim"), "w") as f:
-            source = drivers_nim_source or write_drivers_nim(drivers, compilation_mode=compilation_mode)
+            source = drivers_nim_source or write_drivers_nim(drivers)
             f.write(source)
 
         if drivers.get("waveshare"):
@@ -515,11 +409,10 @@ class FrameDeployer:
 
         shared_driver_dir = os.path.join(source_dir, "src", "drivers", "shared")
         shutil.rmtree(shared_driver_dir, ignore_errors=True)
-        if compilation_mode_uses_shared_drivers(compilation_mode):
-            os.makedirs(shared_driver_dir, exist_ok=True)
-            for driver in compiled_drivers(drivers):
-                with open(os.path.join(shared_driver_dir, f"{driver.name}.nim"), "w") as sf:
-                    sf.write(write_driver_library_nim(driver))
+        os.makedirs(shared_driver_dir, exist_ok=True)
+        for driver in compiled_drivers(drivers):
+            with open(os.path.join(shared_driver_dir, f"{driver.name}.nim"), "w") as sf:
+                sf.write(write_driver_library_nim(driver))
 
     def create_local_source_folder(self, temp_dir: str, source_root: str | None = None) -> str:
         source_dir = os.path.join(temp_dir, "frameos")
@@ -763,15 +656,6 @@ $(OBJECTS): pre-build
 
         return variant_folder, list(dict.fromkeys(util_files + variant_files))
 
-    def _copy_waveshare_build_files(
-        self,
-        source_dir: str,
-        destination_dir: str,
-        drivers: dict[str, Driver],
-    ) -> None:
-        waveshare = drivers.get("waveshare")
-        self._copy_waveshare_driver_build_files(source_dir, destination_dir, waveshare)
-
     @staticmethod
     def _demangle_nimcache_name(name: str) -> str:
         """Decode a nimcache object name back to its source path, mirroring the
@@ -892,7 +776,6 @@ $(OBJECTS): pre-build
         build_dir: str,
         source_dir: str,
         arch: str,
-        compilation_mode: str = DEFAULT_COMPILATION_MODE,
         drivers_override: dict[str, Driver] | None = None,
     ) -> str:
         db = self.db
@@ -971,68 +854,50 @@ $(OBJECTS): pre-build
 
         shutil.copy(nimbase_path, os.path.join(build_dir, "nimbase.h"))
 
-        compilation_mode = normalize_compilation_mode(compilation_mode)
         driver_make_dirs: list[str] = []
-        # Whenever drivers are linked into the main binary (i.e. `static`), the
-        # Waveshare C support sources must sit next to the generated C, or the
-        # final link fails with undefined DEV_*/EPD_* symbols: nim --genScript
-        # does not copy {.compile.} files anywhere.
-        if not compilation_mode_uses_shared_drivers(compilation_mode):
-            self._copy_waveshare_build_files(source_dir, build_dir, drivers)
-
         script_path = self._find_compile_script(build_dir, "compile_frameos.sh")
         self._copy_external_compile_sources(build_dir, script_path, source_dir)
         linker_flags, compiler_flags = self._extract_compile_flags(script_path, "frameos")
-        main_driver_linker_flags = (
-            self._driver_linker_flags(drivers)
-            if compilation_mode == COMPILATION_MODE_STATIC
-            else []
-        )
-        linker_flags = self._dedupe_preserve_order(
-            linker_flags
-            + ["quickjs/libquickjs.a"]
-            + main_driver_linker_flags
-        )
+        linker_flags = self._dedupe_preserve_order(linker_flags + ["quickjs/libquickjs.a"])
 
-        if compilation_mode_uses_shared_drivers(compilation_mode):
-            for driver in compiled_drivers(drivers):
-                driver_dir = os.path.join(build_dir, "drivers", driver.name)
-                os.makedirs(driver_dir, exist_ok=True)
-                output_name = driver_library_filename(driver)
-                await self.log("stdout", f"🔥 Generating C sources for driver {driver.name}.")
-                driver_cmd = (
-                    f"cd {source_dir} && {nim_path} compile --app:lib --os:linux --cpu:{cpu} "
-                    f"{' '.join(DRIVER_LIBRARY_NIM_FLAGS)} "
-                    f"--compileOnly --genScript --nimcache:{driver_dir} --out:{output_name} "
-                    f"{debug_options} src/drivers/shared/{driver.name}.nim 2>&1"
+        for driver in compiled_drivers(drivers):
+            driver_dir = os.path.join(build_dir, "drivers", driver.name)
+            os.makedirs(driver_dir, exist_ok=True)
+            output_name = driver_library_filename(driver)
+            await self.log("stdout", f"🔥 Generating C sources for driver {driver.name}.")
+            driver_cmd = (
+                f"cd {source_dir} && {nim_path} compile --app:lib --os:linux --cpu:{cpu} "
+                f"{' '.join(DRIVER_LIBRARY_NIM_FLAGS)} "
+                f"--compileOnly --genScript --nimcache:{driver_dir} --out:{output_name} "
+                f"{debug_options} src/drivers/shared/{driver.name}.nim 2>&1"
+            )
+            driver_status, driver_out, driver_err = await exec_local_command(db, redis, frame, driver_cmd)
+            if driver_status != 0:
+                raise Exception(
+                    f"Failed to generate driver sources for {driver.name}: "
+                    f"{driver_err or driver_out or 'see logs'}"
                 )
-                driver_status, driver_out, driver_err = await exec_local_command(db, redis, frame, driver_cmd)
-                if driver_status != 0:
-                    raise Exception(
-                        f"Failed to generate driver sources for {driver.name}: "
-                        f"{driver_err or driver_out or 'see logs'}"
-                    )
-                shutil.copy(nimbase_path, os.path.join(driver_dir, "nimbase.h"))
-                if driver.name == "waveshare" or driver.name.startswith("waveshare_"):
-                    self._copy_waveshare_driver_build_files(source_dir, driver_dir, driver)
+            shutil.copy(nimbase_path, os.path.join(driver_dir, "nimbase.h"))
+            if driver.name == "waveshare" or driver.name.startswith("waveshare_"):
+                self._copy_waveshare_driver_build_files(source_dir, driver_dir, driver)
 
-                driver_script_path = self._find_compile_script(driver_dir)
-                self._copy_external_compile_sources(driver_dir, driver_script_path, source_dir)
-                driver_linker_flags, driver_compiler_flags = self._extract_compile_flags(
-                    driver_script_path, output_name
-                )
-                driver_linker_flags = self._dedupe_preserve_order(
-                    driver_linker_flags
-                    + ["../../quickjs/libquickjs.a"]
-                    + list(driver.link_flags)
-                )
-                self._write_driver_makefile(
-                    makefile_path=os.path.join(driver_dir, "Makefile"),
-                    output_name=output_name,
-                    linker_flags=driver_linker_flags,
-                    compiler_flags=driver_compiler_flags,
-                )
-                driver_make_dirs.append(os.path.join("drivers", driver.name))
+            driver_script_path = self._find_compile_script(driver_dir)
+            self._copy_external_compile_sources(driver_dir, driver_script_path, source_dir)
+            driver_linker_flags, driver_compiler_flags = self._extract_compile_flags(
+                driver_script_path, output_name
+            )
+            driver_linker_flags = self._dedupe_preserve_order(
+                driver_linker_flags
+                + ["../../quickjs/libquickjs.a"]
+                + list(driver.link_flags)
+            )
+            self._write_driver_makefile(
+                makefile_path=os.path.join(driver_dir, "Makefile"),
+                output_name=output_name,
+                linker_flags=driver_linker_flags,
+                compiler_flags=driver_compiler_flags,
+            )
+            driver_make_dirs.append(os.path.join("drivers", driver.name))
 
         self._write_c_makefile(
             makefile_path=os.path.join(build_dir, "Makefile"),

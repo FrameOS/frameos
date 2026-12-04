@@ -522,8 +522,8 @@ proc renderSceneImage*(self: RunnerThread, exportedScene: ExportedScene, scene: 
     self.logger.log(doneLine)
 
 proc noteSceneInit(self: RunnerThread, exportedScene: ExportedScene, sceneId: SceneId) =
-  ## A compiled scene's generated init fires "init" and then "open" itself; an
-  ## interpreted scene's init fires "init" only, and "open" is the runner's.
+  ## A native scene (system/*) is left to its own init; an interpreted
+  ## scene's init fires "init" only, and "open" is the runner's.
   if not (exportedScene of ExportedInterpretedScene) and sceneId notin self.openedByInit:
     self.openedByInit.add(sceneId)
 

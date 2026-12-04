@@ -4,8 +4,9 @@ One entry per `frameos-<version>-<slug>.tar.gz` on a GitHub release. This is
 the single source of truth for what gets built (`backend/bin/cross matrix`
 feeds it to the release workflow) and for what a deploy may download: a
 frame whose distro/arch resolves to a slug outside this set (Raspberry Pi
-OS bullseye, say) gets no release tarball and has to build from source,
-so the deploy planner checks here before promising a precompiled install.
+OS bullseye, say) gets no release tarball and, since FrameOS 2026.12.0,
+no full deploy (nothing builds FrameOS for one frame any more), so the
+deploy planner checks here before promising a precompiled install.
 
 A release binary only runs on the distro it was built for or newer — the
 bookworm build needs glibc 2.34+ symbols and refuses to load on bullseye

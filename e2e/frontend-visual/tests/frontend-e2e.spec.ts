@@ -54,7 +54,7 @@ const globalSettingsSections = [
   ['Home Assistant', 'settings-home-assistant'],
   ['GitHub', 'settings-github'],
   ['Unsplash API', 'settings-unsplash'],
-  ['Advanced: legacy source builds', 'settings-build-environment'],
+  ['Advanced: build environment', 'settings-build-environment'],
   ['FrameOS Cloud', 'settings-cloud'],
   ['System information', 'settings-system'],
   ['Custom fonts', 'settings-fonts'],

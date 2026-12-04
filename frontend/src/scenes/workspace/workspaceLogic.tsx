@@ -380,7 +380,6 @@ const sceneUtilityPanels = [
   'stateVariables',
   'apps',
   'events',
-  'source',
   'json',
   'info',
 ] as const satisfies readonly WorkspaceUtilityPanel[]
@@ -392,7 +391,6 @@ const sceneUtilityPanelHashValues: Record<SceneUtilityPanel, string> = {
   stateVariables: 'stateVariables',
   apps: 'apps',
   events: 'events',
-  source: 'source',
   json: 'json',
   info: 'info',
 }

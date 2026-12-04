@@ -111,10 +111,10 @@ export function systemAppGithubUrl(keyword: string): string {
 }
 
 /**
- * A compiled Nim app inside an interpreted scene is shown the way the system
- * apps page shows it: read only, with a link to the source. Editing it would
- * flip the whole scene to compiled mode (a full frame recompilation on every
- * later change), which is not something to stumble into from an editor tab.
+ * A Nim app is shown the way the system apps page shows it: read only. A
+ * built-in one from the catalog links to its source; one the scene carries
+ * itself runs nowhere since FrameOS 2026.12.0 removed compiled scenes, and
+ * offers the converter.
  */
 function ReadOnlyNimAppNotice({
   keyword,
@@ -132,12 +132,12 @@ function ReadOnlyNimAppNotice({
     return (
       <div className="app-compiled-warning flex flex-col gap-2 rounded-2xl p-3 text-sm @md:flex-row @md:items-center">
         <div className="min-w-0 flex-1">
-          <span className="font-semibold">Legacy Nim app — convert the scene to interpreted.</span> This scene carries
-          its own Nim app; running it needs a FrameOS source build on every deploy. The converter ports it to a
+          <span className="font-semibold">Nim app: convert the scene to run it.</span> This scene carries its own Nim
+          app, which nothing runs since FrameOS 2026.12.0 removed compiled scenes. The converter ports it to a
           JavaScript app.
         </div>
         <Button size="small" color="primary" disabled={converting} onClick={onConvert}>
-          {converting ? 'Converting…' : 'Convert to an interpreted scene'}
+          {converting ? 'Converting…' : 'Convert to JavaScript'}
         </Button>
       </div>
     )
@@ -170,7 +170,7 @@ export function EditAppFileList({ sceneId, nodeId, className, onSelectFile }: Ed
     nodeId,
   }
   const logic = editAppLogic(logicProps)
-  const { filenames, sourcesLoading, activeFile, changedFiles, modelMarkers, testRuns } = useValues(logic)
+  const { filenames, sourcesLoading, activeFile, changedFiles, testRuns } = useValues(logic)
   const { setActiveFile, addFile, deleteFile, runTests } = useActions(logic)
 
   if (sourcesLoading) {
@@ -199,19 +199,9 @@ export function EditAppFileList({ sceneId, nodeId, className, onSelectFile }: Ed
               }}
               className={clsx(
                 'app-file-row min-w-0 flex-1 truncate rounded-xl px-3 py-2 text-left text-sm font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400',
-                activeFile === file
-                  ? modelMarkers[file]?.length
-                    ? 'app-file-row-error-active'
-                    : 'app-file-row-active'
-                  : modelMarkers[file]?.length
-                    ? 'app-file-row-error'
-                    : null
+                activeFile === file ? 'app-file-row-active' : null
               )}
-              title={
-                modelMarkers[file]?.length
-                  ? `line ${modelMarkers[file][0].startLineNumber}, col ${modelMarkers[file][0].startColumn}: ${modelMarkers[file][0].message}`
-                  : file
-              }
+              title={file}
             >
               {changedFiles[file] ? '* ' : ''}
               {file}
@@ -290,8 +280,7 @@ export function EditApp({
     sources,
     sourcesLoading,
     activeFile,
-    modelMarkers,
-    requiresCompiledOnSave,
+    nimOnly,
     savedKeyword,
     sceneAppKey,
     appUsageCount,
@@ -323,15 +312,6 @@ export function EditApp({
       persistUntilClosed(editorKey, logic)
     }
   }, [editorKey])
-
-  useEffect(() => {
-    if (monaco && editor && activeFile) {
-      const model = editor.getModel()
-      if (model) {
-        monaco.editor.setModelMarkers(model, 'owner', modelMarkers[activeFile] || [])
-      }
-    }
-  }, [monaco, activeFile, modelMarkers])
 
   useEffect(() => {
     if (!monaco) {
@@ -421,7 +401,7 @@ export function EditApp({
       ) : null}
 
       <div className="overflow-y-auto overflow-x-auto w-full h-full max-h-full max-w-full gap-2 flex-1 flex flex-col">
-        {requiresCompiledOnSave && !compactWarnings ? (
+        {nimOnly && !compactWarnings ? (
           <ReadOnlyNimAppNotice
             keyword={savedKeyword}
             sceneLocal={Boolean(sceneAppKey)}
@@ -429,7 +409,7 @@ export function EditApp({
             onConvert={() => convertSceneToInterpreted(sceneId)}
           />
         ) : null}
-        {hasMultipleAppUsages && !requiresCompiledOnSave ? (
+        {hasMultipleAppUsages && !nimOnly ? (
           <div className="frame-tool-card flex flex-col gap-3 rounded-2xl p-3 text-sm @md:flex-row @md:items-center">
             <div className="min-w-0 font-medium">
               You are editing all {appUsageCount} uses of this app in this scene.
@@ -458,9 +438,9 @@ export function EditApp({
               size="tiny"
               color={hasChanges ? 'primary' : 'secondary'}
               onClick={() => saveChanges()}
-              disabled={!hasChanges || requiresCompiledOnSave}
+              disabled={!hasChanges || nimOnly}
               className="!px-2 !text-xs"
-              title={requiresCompiledOnSave ? 'Compiled Nim apps are read only here' : 'Save changes'}
+              title={nimOnly ? 'Nim apps are read only: convert the scene' : 'Save changes'}
             >
               Save
             </Button>
@@ -535,8 +515,8 @@ export function EditApp({
               onChange={(value) => updateFile(activeFile, value ?? '')}
               options={{
                 minimap: { enabled: false },
-                readOnly: requiresCompiledOnSave,
-                domReadOnly: requiresCompiledOnSave,
+                readOnly: nimOnly,
+                domReadOnly: nimOnly,
               }}
             />
           </div>

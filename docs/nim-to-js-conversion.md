@@ -1,23 +1,30 @@
 # Nim → JavaScript: converting compiled scenes
 
-*The converter for legacy compiled scenes. Stage 3 of `docs/convergence-todo.md`,
-in its no-frills form: one page, one public API, one CLI, one package. The two
+*The converter for scenes that still carry Nim. Compiled scenes were removed in
+FrameOS 2026.12.0; this is the way across, in its no-frills form: one page, one
+public API, one CLI, one package. The two
 mapping tables below are the model's instructions verbatim —
 `cloud/packages/scene-convert/src/prompt.ts` carries the same rows and its test
 fails when this file and the prompt disagree, so a mapping is corrected here and
 in the prompt together.*
 
-## What a compiled scene is
+## What a scene that carries Nim is
 
-A scene with `settings.execution = "compiled"` — or, before it was stamped, any
-scene holding content only the Nim compiler can run: a scene-local app with
-`app.nim`/`config.nim` and no `app.ts` sibling, a code node with Nim in
-`data.code` and nothing in `data.codeJS`, or a `source` node
-(`sceneRequiresCompilation` on all three planes: `frontend/src/utils/sceneApps.ts`,
-`backend/app/utils/scene_execution.py`, `cloud/packages/scene-convert/src/convert.ts`).
-Such a scene forces a per-frame source build on every deploy. Converting it
-makes it an interpreted scene: JavaScript in QuickJS on the frame, deployable
-from the released binaries, previewable in the browser.
+Until 2026.12.0 a scene could be *compiled*: Nim built into a per-frame
+FrameOS binary. Nothing builds one any more. A scene that still holds content
+only that compiler ran — a scene-local app with `app.nim`/`config.nim` and no
+`app.ts` sibling, a code node with Nim in `data.code` and nothing in
+`data.codeJS`, or a `source` node — *carries Nim*
+(`sceneCarriesNim` / `scene_carries_nim` on all three planes:
+`frontend/src/utils/sceneApps.ts`, `backend/app/utils/scene_execution.py`,
+`cloud/packages/scene-convert/src/convert.ts`; the corpus is
+`docs/scene-nim-fixtures.json`). It runs in the interpreter like every scene:
+what the interpreter can run renders, and each Nim part logs that it needs
+converting. The self-hosted backend's 2026.12.0 migration stamped every
+compiled scene `interpreted` and marked its Nim nodes with
+`data.needsConversion`; the Nim sources stay, because the converter reads them.
+Converting makes the scene whole: JavaScript in QuickJS on the frame,
+previewable in the browser.
 
 ## Where to run it
 
@@ -36,7 +43,9 @@ from the released binaries, previewable in the browser.
   login; rate limited per address, and the platform's key has a daily budget —
   `429` says when to retry. `GET` on the same URL returns the usage notes.
   The reply is `{ok, scene | scenes, reports, lint, render?, model}`.
-- **In the editor** (self-hosted and cloud): a legacy Nim code node or Nim
+- **In the editor** (self-hosted and cloud): a frame whose scenes carry Nim
+  shows a banner in its Scenes panel with **Convert all**, which converts
+  each such scene in turn and leaves Save to the user; a Nim code node or Nim
   app shows an amber chip with **Convert scene**; it converts the editor's
   unsaved copy of the whole scene in place (`frameLogic.convertSceneToInterpreted`,
   `utils/sceneConvert.ts`) and shows a summary. Cloud mode calls the cloud's
@@ -110,7 +119,8 @@ node) and feeds problems back for up to three attempts.
 
 For every "no equivalent" the model must say so through `unsupported` — never a
 stub. The node then carries `data.needsConversion = {reason, source, at}`, the
-report lists it under `needsManualPort`, and the scene stays `compiled`.
+report lists it under `needsManualPort`, and the scene stays `interpreted`,
+still carrying that Nim (the node renders nothing until it is ported).
 
 **The Nim does not survive.** `data.code` is removed the moment `data.codeJS`
 is written and `app.nim`/`config.nim` the moment `app.ts` is; a scene that

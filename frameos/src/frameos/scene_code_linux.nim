@@ -108,9 +108,6 @@ proc refusal*(scene: JsonNode): string =
     return "invalid_scene"
   if scene{"id"}.getStr().startsWith("system/"):
     return "invalid_scene"
-  let execution = scene{"settings", "execution"}.getStr("interpreted")
-  if execution != "interpreted":
-    return "scene_requires_compilation"
 
 # --------------------------------------------------------------- the network
 

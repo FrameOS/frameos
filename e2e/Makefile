@@ -1,7 +1,6 @@
 .PHONY: nim_scenes snapshots
 
 PYTHON ?= $(if $(wildcard ../env/bin/python3),../env/bin/python3,$(if $(wildcard ../.venv/bin/python3),../.venv/bin/python3,python3))
-COMPILATION_MODE ?= static
 E2E_FIXTURE_PORT ?= 54817
 # A nimcache outside ./tmp/frameos (which `snapshots` deletes before every
 # build), so CI can hand one in warm (pull-request-tests.yml, the renderer
@@ -11,7 +10,7 @@ E2E_NIMCACHE ?=
 all: nim_scenes snapshots
 
 nim_scenes:
-	PYTHONPATH="../backend:${PYTHONPATH}" DEBUG=1 SCENE_FILTER="$(SCENE_FILTER)" COMPILATION_MODE="$(COMPILATION_MODE)" FRAMEOS_E2E_FIXTURE_BASE_URL="http://127.0.0.1:$(E2E_FIXTURE_PORT)" $(PYTHON) ./makescenes.py
+	PYTHONPATH="../backend:${PYTHONPATH}" DEBUG=1 SCENE_FILTER="$(SCENE_FILTER)" FRAMEOS_E2E_FIXTURE_BASE_URL="http://127.0.0.1:$(E2E_FIXTURE_PORT)" $(PYTHON) ./makescenes.py
 
 snapshots:
 	mkdir -p ./tmp && \
@@ -37,10 +36,8 @@ snapshots:
 	cp ../versions.json ./tmp/versions.json && \
 	cp -r ../frameos/* "$$tmpdir" && \
 	cp ./frame.json "$$tmpdir/frame.json" && \
-	rm -rf "$$tmpdir/src/scenes" && \
-	cp -r ./generated "$$tmpdir/src/scenes" && \
 	cp -r ./generated/scenes.json "$$tmpdir/" && \
-	(cd "$$tmpdir" && make build COMPILATION_MODE="$(COMPILATION_MODE)" $(if $(E2E_NIMCACHE),NIMCACHE="$(E2E_NIMCACHE)")) && \
+	(cd "$$tmpdir" && make build $(if $(E2E_NIMCACHE),NIMCACHE="$(E2E_NIMCACHE)")) && \
 	cp "$$tmpdir/build/frameos" ./tmp/frameos-bin && \
 	rm -rf ./tmp/scenes && \
 	rm -rf ./tmp/drivers && \

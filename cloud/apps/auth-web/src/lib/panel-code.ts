@@ -27,7 +27,7 @@ import { panelSceneChangesAllowed, type PanelSceneOutcome } from "./panel-scenes
 import { hasPhotoShareLink } from "./photos/share-links-in-scenes";
 import { checkIdentityRateLimit } from "./rate-limit";
 import { extractScenesFromZip } from "./scene-title";
-import { compiledSceneNames, maxSceneEditsPerHour, maxSceneZipBytes, rebuildZip, validateSceneZip } from "./store";
+import { nimSceneNames, maxSceneEditsPerHour, maxSceneZipBytes, rebuildZip, validateSceneZip } from "./store";
 import { imageSetForVersion } from "./store-images";
 import { photoLinkErrorCode } from "./store-photo-links";
 import { alignZipCover, nextSceneVersion, writeSceneVersion } from "./store-version-write";
@@ -101,7 +101,7 @@ export function panelCodeSceneProblem(scene: unknown): PanelSceneOutcome | null 
     return refused("invalid_scene", 400, { detail: "a built-in scene" });
   }
   const execution = isObject(scene.settings) ? scene.settings.execution : undefined;
-  if ((execution !== undefined && execution !== "interpreted") || compiledSceneNames([scene]).length > 0) {
+  if ((execution !== undefined && execution !== "interpreted") || nimSceneNames([scene]).length > 0) {
     return refused("scene_requires_compilation", 400);
   }
   if (isBrokenLayout(scene)) {

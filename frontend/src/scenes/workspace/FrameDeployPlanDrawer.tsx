@@ -1,5 +1,4 @@
 import { useActions, useMountedLogic, useValues } from 'kea'
-import { AdvancedSection } from '../../components/AdvancedSection'
 import { DeployProgressSteps } from '../../components/DeployProgressBar'
 import { A as Link } from 'kea-router'
 import clsx from 'clsx'
@@ -101,7 +100,8 @@ import {
   embeddedFlashSize,
   embeddedOtaSupported,
 } from '../frame/frameDeployUtils'
-import { frameCompilationModeOptions } from '../../utils/frameBuildOptions'
+import { NimScenesBanner } from '../frame/panels/Scenes/NimScenesBanner'
+import { nimScenesLogic } from '../frame/panels/Scenes/nimScenesLogic'
 import { logsLogic } from '../frame/panels/Logs/logsLogic'
 import { settingsLogic } from '../settings/settingsLogic'
 import {
@@ -635,65 +635,28 @@ function SummaryRows({ items }: { items: SummaryItem[] }): JSX.Element | null {
   )
 }
 
-function DeployBuildOptionsSection({
-  frame,
-  frameForm,
-}: {
-  frame: FrameType
-  frameForm: Partial<FrameType>
-}): JSX.Element | null {
-  const { setFrameFormValues, touchFrameFormField } = useActions(frameLogic({ frameId: frame.id }))
-  const mode = frameForm.mode ?? frame.mode ?? 'rpios'
-  if (mode === 'embedded') {
+/**
+ * The scenes that still carry Nim (compiled scenes were removed in FrameOS
+ * 2026.12.0): the backend's plan names them (`nim_scenes`), the deploy goes
+ * ahead and they show what the interpreter can. "Convert all" is the frame's
+ * own (NimScenesBanner), on the unsaved scenes the deploy saves first.
+ */
+function DeployNimScenesSection({ frame }: { frame: FrameType }): JSX.Element | null {
+  const { deployPlan } = useValues(frameLogic({ frameId: frame.id }))
+  const { nimScenes, conversionOutcomes } = useValues(nimScenesLogic({ frameId: frame.id }))
+  const planned = deployPlan?.nim_scenes ?? []
+  if (planned.length === 0 && nimScenes.length === 0 && conversionOutcomes.length === 0) {
     return null
   }
-  const isBuildroot = mode === 'buildroot'
-  const rpios = {
-    ...(frame.rpios ?? {}),
-    ...(frameForm.rpios ?? {}),
-  }
-  const buildroot = {
-    ...(frame.buildroot ?? {}),
-    ...(frameForm.buildroot ?? {}),
-  }
-  const compilationMode = String((isBuildroot ? buildroot.compilationMode : rpios.compilationMode) ?? '')
-  const selectClassName =
-    'frameos-form-control h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none transition focus:border-blue-400 focus:ring-2 focus:ring-blue-400/30'
-
-  const updateRpios = (field: keyof NonNullable<FrameType['rpios']>, value: string): void => {
-    const nextRpios = { ...rpios, [field]: value }
-    delete nextRpios.crossCompilation
-    setFrameFormValues({ rpios: nextRpios })
-    touchFrameFormField(`rpios.${field}`)
-  }
-
-  const updateBuildroot = (field: keyof NonNullable<FrameType['buildroot']>, value: string): void => {
-    setFrameFormValues({ buildroot: { ...buildroot, [field]: value } })
-    touchFrameFormField(`buildroot.${field}`)
-  }
-
   return (
     <section className="space-y-2">
-      <AdvancedSection label="advanced: installation mode" open={compilationMode === 'static'}>
-        <DrawerHeading action={<FrameSettingsLink frameId={frame.id} />}>Installation mode</DrawerHeading>
-        <label className="block space-y-1">
-          <select
-            className={selectClassName}
-            value={compilationMode}
-            onChange={(event) =>
-              isBuildroot
-                ? updateBuildroot('compilationMode', event.target.value)
-                : updateRpios('compilationMode', event.target.value)
-            }
-          >
-            {frameCompilationModeOptions.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-        </label>
-      </AdvancedSection>
+      {planned.length > 0 ? (
+        <div className="frame-tool-muted text-sm">
+          Carries Nim that FrameOS no longer runs: {planned.map((scene) => scene.name || scene.id).join(', ')}. The
+          deploy goes ahead; convert {planned.length === 1 ? 'it' : 'them'} to run every node.
+        </div>
+      ) : null}
+      <NimScenesBanner frameId={frame.id} className="!mb-0" />
     </section>
   )
 }
@@ -1552,7 +1515,6 @@ function BuildrootSdCardSection({
   const deviceConfig = frameForm.device_config ?? frame.device_config ?? {}
   const timezone = normalizedTimezone(frameForm.timezone ?? frame.timezone, defaultTimezone)
   const platform = normalizeBuildrootPlatform(buildroot.platform)
-  const compilationMode = String(buildroot.compilationMode ?? '')
   const rootPassword = frameForm.ssh_pass ?? frame.ssh_pass ?? ''
   const selectedSshKeys = new Set(effectiveSshKeyIds(frame, frameForm, savedSettings))
   const updateFrameValue = <K extends keyof FrameType>(field: K, value: FrameType[K]): void => {
@@ -1748,22 +1710,6 @@ function BuildrootSdCardSection({
               ))}
             </select>
           </label>
-          <AdvancedSection label="advanced: installation mode" open={compilationMode === 'static'}>
-            <label className="block space-y-1">
-              <span className="frame-tool-muted text-xs font-semibold uppercase tracking-wide">Installation mode</span>
-              <select
-                className="frameos-form-control h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none transition focus:border-blue-400 focus:ring-2 focus:ring-blue-400/30"
-                value={compilationMode}
-                onChange={(event) => updateBuildroot('compilationMode', event.target.value)}
-              >
-                {frameCompilationModeOptions.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </AdvancedSection>
           <label className="block space-y-1">
             <span className="text-xs font-semibold uppercase tracking-wide">
               Root password
@@ -4090,9 +4036,6 @@ export function FrameDeployPlanDrawer({ frame }: { frame: FrameType }): JSX.Elem
     (!isVirtualFrame && activeDeployDrawerView !== 'main' && closeOnlyDrawerView) ||
     (!isVirtualFrame && activeDeployDrawerView === 'main' && !hasFrameSyncChanges && !cancelStuckDeployButton)
   const showMainDeployView = (): void => showDeployDrawerView('main')
-  const deploySummaryWithoutBuildOptions = fullDeployPlanSummary.filter(
-    (item) => item.label !== 'Build strategy' && item.label !== 'Compilation'
-  )
   const canApplyFrameSync =
     Object.values(frameSyncChoices.frame_json).some((choice) => choice !== 'ignore') ||
     Object.values(frameSyncChoices.scenes_json).some((choice) => choice !== 'ignore')
@@ -4360,12 +4303,12 @@ export function FrameDeployPlanDrawer({ frame }: { frame: FrameType }): JSX.Elem
                       }}
                     />
                   ) : null}
-                  {deploySummaryWithoutBuildOptions.length > 0 ? (
+                  {fullDeployPlanSummary.length > 0 ? (
                     <section>
-                      <SummaryRows items={deploySummaryWithoutBuildOptions} />
+                      <SummaryRows items={fullDeployPlanSummary} />
                     </section>
                   ) : null}
-                  <DeployBuildOptionsSection frame={frame} frameForm={frameForm} />
+                  <DeployNimScenesSection frame={frame} />
                   {!isEmbeddedFrame ? (
                     // The deploy buttons close the form, below everything
                     // they act on; the one the suggestion above named is

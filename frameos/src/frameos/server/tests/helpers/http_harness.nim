@@ -5,7 +5,6 @@ import mummy/routers
 import ../../[auth, routes, state]
 import ../../../[channels, scenes, types]
 import ../../../portal
-from scenes/scenes import sceneOptions
 
 type
   TestServer* = object
@@ -113,11 +112,11 @@ proc configureServerState*(config: FrameConfig, hotspotActive = false) =
       hotspotStartedAt: 0,
     ),
   )
-  if sceneOptions.len > 0:
-    try:
-      setLastPublicSceneId(sceneOptions[0][0])
-    except CatchableError:
-      discard
+  # A scene id no scene has: the harness's frame holds no scenes.
+  try:
+    setLastPublicSceneId("default".SceneId)
+  except CatchableError:
+    discard
 
 proc startRouterServer*(port: int): TestServer =
   let connectionsState = initConnectionsState()

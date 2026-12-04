@@ -369,9 +369,7 @@ async def test_create_local_build_archive_generates_shared_driver_makefiles(
     build_dir = temp_dir / f"build_{deployer.build_id}"
     build_dir.mkdir()
 
-    await deployer.create_local_build_archive(
-        str(build_dir), str(source_dir), "arm64", compilation_mode="precompiled"
-    )
+    await deployer.create_local_build_archive(str(build_dir), str(source_dir), "arm64")
 
     assert len(commands) == 2
     assert "-d:useMalloc" in commands[0]
@@ -411,3 +409,39 @@ def test_evdev_shared_driver_wrapper_avoids_image_runtime_imports():
     assert "import pixie" not in source
     assert "import frameos/types" not in source
     assert "proc frameos_driver_init*(driverContextPtr: pointer" in source
+
+
+@pytest.mark.asyncio
+async def test_make_local_modifications_writes_no_loader_for_program_apps(tmp_path: Path):
+    """The release build (`bin/cross release`) generates every built-in app's
+    loader. The program apps (`"program": true`) have no Nim module since
+    compiled scenes went (2026.12.0): a loader for one names a file that does
+    not exist and fails the build."""
+    import shutil
+    from typing import Any, cast
+
+    from app.drivers.drivers import DRIVERS as ALL_DRIVERS
+
+    repo_apps = Path(__file__).resolve().parents[4] / "frameos" / "src" / "apps"
+    source_dir = tmp_path / "frameos"
+    shutil.copytree(repo_apps, source_dir / "src" / "apps")
+    (source_dir / "src" / "drivers").mkdir(parents=True)
+    stale = source_dir / "src" / "apps" / "data" / "log" / "app_loader.nim"
+    stale.write_text("# left by an older build\n", encoding="utf-8")
+
+    deployer = FrameDeployer(
+        db=cast(Any, None),
+        redis=cast(Any, None),
+        frame=cast(Any, SimpleNamespace(id=1)),
+        nim_path="/usr/bin/nim",
+        temp_dir=str(tmp_path / "work"),
+    )
+    await deployer.make_local_modifications(
+        str(source_dir), drivers_override={"frameBuffer": ALL_DRIVERS["frameBuffer"]}
+    )
+
+    assert (source_dir / "src" / "apps" / "data" / "log" / "config.json").exists()
+    assert not stale.exists()
+    assert not (source_dir / "src" / "apps" / "logic" / "ifElse" / "app_loader.nim").exists()
+    assert (source_dir / "src" / "apps" / "render" / "text" / "app_loader.nim").exists()
+    assert "data/log" not in (source_dir / "src" / "apps" / "apps.nim").read_text(encoding="utf-8")

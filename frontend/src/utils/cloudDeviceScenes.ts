@@ -68,7 +68,7 @@ export function deviceScenesOffer(deviceScenes: CloudDeviceScenes): string {
 export function deviceSceneSkipReason(reason: string): string {
   switch (reason) {
     case 'scene_requires_compilation':
-      return 'it is a legacy compiled scene — convert it with the Nim converter first'
+      return 'it carries Nim, which FrameOS no longer runs — convert it with the Nim converter first'
     case 'daily_scene_limit_exceeded':
       return "today's limit for new scenes is reached — import the rest tomorrow"
     case 'scene_quota_exceeded':
@@ -140,7 +140,7 @@ export function deviceScenesImportSummary(result: CloudDeviceScenesImportResult)
     lines.push(
       `${
         result.skipped_compiled === 1 ? 'One compiled scene' : `${result.skipped_compiled} compiled scenes`
-      } stayed on the frame: the cloud only runs interpreted scenes.`
+      } stayed on the frame: compiled scenes were removed in FrameOS 2026.12.0. Convert them with the Nim converter first.`
     )
   }
   return lines

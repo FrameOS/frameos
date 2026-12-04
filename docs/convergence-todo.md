@@ -22,12 +22,12 @@ the work that makes the architecture smaller or decided.*
   way stay possible — SSH access as an opt-in in the cloud is the obvious
   candidate. Item 7 below is the staged work; "two products" is no longer
   the standing decision.
-- Compiled scenes are **deprecated** (2026-08-30): no editor action
-  produces Nim, every surface warns, the converter is live
-  (scenes.frameos.net/nim-converter, editor button, MCP `scene_convert`,
-  CLI), deploys install release binaries, and the legacy source-build
-  path keeps **working** until deleted — a shipped path is never
-  disabled-but-present. `docs/legacy-source-builds.md` is its one page.
+- Compiled scenes are **gone** (FrameOS 2026.12.0, after their
+  deprecation on 2026-08-30): one execution model, the interpreter. A deploy
+  installs a release binary and its driver libraries and nothing else; no job
+  compiles Nim on a user's behalf. A scene that still carries Nim renders
+  what the interpreter can, and every plane offers the converter
+  (`docs/nim-to-js-conversion.md`; the rule is `docs/scene-nim-fixtures.json`).
 - A scene `.so` mechanism is a settled **no** (built and deleted 2026-08:
   Nim refs across a `.so` under ORC crash the host).
 - An ESP32 verb layer in Nim is a settled **no** (+57 KB flash, measured);
@@ -35,62 +35,20 @@ the work that makes the architecture smaller or decided.*
 - "Both control planes" and "the cloud has no shell verbs, on purpose"
   (`docs/todo.md`) both stand.
 
-## 1. Delete the compiler (the dated debt)
+## 1. Close the converter's open window
 
-**Gate (restated 2026-10-18): not before December 2026, and possibly
-much later or never.** The source-build path is the deprecated,
-not-recommended way to run scenes, and it keeps working as long as it is
-there; nothing else on this list waits for its deletion, and its security
-findings (`docs/security-todo.md`, "deprecated path") are accepted rather
-than scheduled. Concretely: one full release cycle in which `build_kind`
-shows no source builds outside frames that chose `static`. The gate is
-blind (each backend's `last_successful_deploy` is private), so the
-observable signals are the
-calendar, the cloud's `scene_convert` telemetry, and issues — put the
-deprecation + converter link in **every** release note until this ships,
-so the deletion is not the first anyone hears of it.
+Compiled scenes were deleted in 2026.12.0; what is left of that item is the
+way out. `POST /api/scenes/convert` on scenes.frameos.net is public and
+unauthenticated, because a self-hosted backend's **Convert all** / **Convert
+scene** forwards to it with no cloud account.
 
-Ordered so `main` stays releasable at every step. Touches nothing about
-SSH, deploys, Remote, image builders, HA, virtual frames or thin clients.
-
-- [ ] Data first: scenes with `settings.convertedFrom` lose their Nim
-  siblings (`data.code`, `app.nim`, `config.nim`) in a backend migration;
-  scenes still `compiled` are stamped `interpreted` with
-  `data.needsConversion` notes on their Nim nodes — they render what the
-  interpreter can and log the rest.
-- [ ] Backend: `codegen/` (4,367 LOC — keep `release_drivers_nim.py` and
-  the driver half of `drivers_nim.py`, the release job uses them),
-  `binary_builder.py`'s source branch, `utils/cross_compile.py` (1,261),
-  `build_executor.py`, `build_host.py`, `modal_sandbox.py`,
-  `prebuilt_deps.py`, the compiled half of `utils/scene_execution.py`,
-  `frames.py` `/scene_source`, `apps.py` `validate_nim`, settings
-  `buildHost` / `modalSandbox` / `buildEnvironment` / toolchain digests,
-  `_frame_deployer.py`'s codegen-writes; the deployer copies a release
-  and its drivers, nothing else.
-- [ ] Runtime: `frameos/src/scenes/` (the codegen slot), `scenes.nim`'s
-  `compiledScenes` + `registerCompiledScene`, `js_app_runtime.nim`,
-  `src/system/index/scene.nim` repointed at dynamic scene options; the
-  per-frame `make cross-%`, `generate_driver_sources.py --config`,
-  `build_driver_libraries.py --only-if-shared`. **Keep** `bin/cross
-  release`, `nimc.Makefile`, the toolchain image, the release job.
-- [ ] Frontend: `SceneSource/` (209), the execution Select +
-  `sceneExecution.ts`, `CompiledSceneTag`, the Nim textarea in `CodeNode`,
-  `EditApp`'s Nim branches, `frameDeployUtils`' precompiled-skip logic,
-  Settings' legacy-builds section. `sceneRequiresCompilation` survives as
-  a lint ("this scene carries Nim that nothing runs") on all planes.
-- [ ] CI + docs: `frameos-cross.yml` goes entirely; the `deploy-e2e`
-  compile phases go with the path they test;
-  `docs/legacy-source-builds.md` is deleted with them.
-- [ ] The cloud: `/api/scenes/convert` stops being public/unauthenticated
-  once the window closes — CLI and signed-in only.
-- [ ] Exit: `grep -rn "write_scene_nim\|compilationMode\|nim check"
-  backend frontend frameos` returns nothing outside `docs/`; CI has no
-  job that compiles Nim on a user's behalf.
-
-Worth doing while waiting, none of it blocking: converter baseline image +
-judge loop, detached conversion jobs, zip input on the page, `via: "cli"`
-and server-side "Convert all" on the backend route, a `scenes:convert`
-link scope, nginx `proxy_read_timeout` checked against the route's 300 s.
+- [ ] Once the `scene_convert` telemetry shows conversions have died down
+  (a release cycle or two after 2026.12.0), make the route CLI and
+  signed-in only, and give a self-hosted backend a way to keep calling it
+  (a `scenes:convert` link scope).
+- [ ] Worth doing, none of it blocking: converter baseline image + judge
+  loop, detached conversion jobs, zip input on the page, `via: "cli"`,
+  nginx `proxy_read_timeout` checked against the route's 300 s.
 
 ## 2. The hardware-in-the-loop bench
 
@@ -170,8 +128,8 @@ still sent the Nim keyword, and the Nim app goes in the same change.
 
 The cloud-frames contract works (20 verbs on both device planes, one
 generated table, shared fixtures, three thin validators). The
-scene-execution rule is pinned the same way
-(`docs/scene-execution-fixtures.json`; new cases go in the JSON first), and
+rule for a scene that carries Nim is pinned the same way
+(`docs/scene-nim-fixtures.json`; new cases go in the JSON first), and
 so is the settings-key split: every single-plane key in
 `docs/cloud-frames-contract.json` carries `parity: {only, why}`, and the
 tests cap the count at 10 linux-only / 9 esp32-only — the cap can only go
@@ -219,9 +177,9 @@ on such a card.
   unprivileged unit; backend-personalized images stop shipping the
   Remote (`docs/buildroot-privileges.md` §4 "backend-personalized images
   stay root" ends here).
-- [ ] Stage 4: deprecate the Remote and the backend-only surfaces with the
-  legacy source-build path (item 1): unsigned custom builds over SSH, the
-  terminal, `shell`. Before each goes, decide whether the cloud wants it
+- [ ] Stage 4: deprecate the Remote and the backend-only surfaces the
+  per-frame source build left behind when it went (2026.12.0): the
+  build environments, the terminal, `shell`. Before each goes, decide whether the cloud wants it
   back as an opt-in (SSH access first; the HA add-on packaging and
   virtual frames are the other candidates).
 - [ ] Stage 5: `backend/` is replaced by a self-hostable build of the
@@ -234,7 +192,7 @@ on such a card.
 
 ## Parked — decided later, deliberately
 
-Roughly in the order they would come back, all after item 1:
+Roughly in the order they would come back:
 
 - **Canonical `/api/frames/:id/*` routes everywhere / settings parity** —
   the contract stays the seam; the four control planes (155 backend

@@ -1,7 +1,6 @@
 import json, pixie, times, options, strformat, strutils, locks, tables, sequtils, os
 import pixie/fileformats/png
 import checksums/md5
-import scenes/scenes
 import system/scenes as systemScenesRegistry
 import frameos/layout_choice
 import frameos/channels
@@ -42,7 +41,6 @@ type SceneImageSaveResult* = object
   path*: string
   size*: int
 
-# All scenes that are compiled into the FrameOS binary
 var sceneRegistryLock: Lock
 initLock(sceneRegistryLock)
 type RetiredExportedScenes = object
@@ -50,7 +48,6 @@ type RetiredExportedScenes = object
   scenes: Table[SceneId, ExportedScene]
 
 var systemScenes*: Table[SceneId, ExportedScene] = getSystemScenes()
-var compiledScenes*: Table[SceneId, ExportedScene] = getExportedScenes()
 var interpretedScenes*: Table[SceneId, ExportedInterpretedScene] = getInterpretedScenes()
 var uploadedScenes*: Table[SceneId, ExportedInterpretedScene] = initTable[SceneId, ExportedInterpretedScene]()
 var exportedScenesGeneration = 1
@@ -65,15 +62,11 @@ proc buildExportedScenesTable(
     result[sceneId] = scene
   for sceneId, scene in interpreted:
     result[sceneId] = scene.ExportedScene
-  for sceneId, scene in compiledScenes:
-    result[sceneId] = scene
   for sceneId, scene in uploaded:
     result[sceneId] = scene.ExportedScene
 
 for sceneId, scene in systemScenes:
-  registerCompiledScene(sceneId, scene)
-for sceneId, scene in compiledScenes:
-  registerCompiledScene(sceneId, scene)
+  registerNativeScene(sceneId, scene)
 
 var exportedScenes*: Table[SceneId, ExportedScene] = buildExportedScenesTable(interpretedScenes, uploadedScenes)
 
@@ -287,9 +280,6 @@ proc updateUploadedScenes*(newScenes: Table[SceneId, ExportedInterpretedScene]) 
 
 proc getSceneDisplayName*(sceneId: SceneId): Option[string] =
   withLock sceneRegistryLock:
-    for (candidateId, sceneName) in scenes.sceneOptions:
-      if candidateId == sceneId and sceneName.len > 0:
-        return some(sceneName)
     for (candidateId, sceneName) in systemScenesRegistry.sceneOptions:
       if candidateId == sceneId and sceneName.len > 0:
         return some(sceneName)
@@ -929,10 +919,7 @@ proc loadLastScene*(): Option[SceneId] =
 
 proc getFirstSceneId*(): SceneId =
   ## The scene to start with: the one the frame showed last, while it still
-  ## has it; else one of its own scenes; else the scene registry's default (a
-  ## source build's chosen scene, or a release binary's placeholder); else the
-  ## status screen. Until 2026.10.18 the registry's default came first, so a
-  ## release binary booted into its placeholder whatever the frame showed.
+  ## has it; else one of its own scenes; else the status screen.
   {.gcsafe.}:
     loadUploadedScenes()
     let lastSceneId = loadLastScene()
@@ -946,10 +933,6 @@ proc getFirstSceneId*(): SceneId =
       for key, scene in interpretedScenes.pairs:
         if not (scene of ExportedInterpretedScene and ExportedInterpretedScene(scene).isLayout):
           return key
-      if defaultSceneId.isSome() and exportedScenes.hasKey(defaultSceneId.get()):
-        return defaultSceneId.get()
-      for key in keys(compiledScenes):
-        return key
       let indexSceneId = "system/index".SceneId
       if systemScenes.hasKey(indexSceneId):
         return indexSceneId

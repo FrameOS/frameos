@@ -1,6 +1,5 @@
 import { Group } from 'kea-forms'
 import { A } from 'kea-router'
-import { AdvancedSection } from '../../../../../components/AdvancedSection'
 import { Button } from '../../../../../components/Button'
 import { Field } from '../../../../../components/Field'
 import { NumberTextInput } from '../../../../../components/NumberTextInput'
@@ -22,10 +21,6 @@ import {
   samsungEmdxDevices,
   virtualColorModes,
 } from '../../../../../devices'
-import {
-  frameCompilationModeOptions,
-  normalizeFrameCompilationModeOption,
-} from '../../../../../utils/frameBuildOptions'
 import type { FrameType } from '../../../../../types'
 import { SettingsHeaderActions } from '../SettingsHeaderActions'
 import { useFrameSettings } from '../frameSettingsContext'
@@ -413,56 +408,11 @@ export function DeviceSettingsSection(): JSX.Element {
                 />
               )}
             </Field>
-            <AdvancedSection
-              open={normalizeFrameCompilationModeOption(frameForm.buildroot?.compilationMode) === 'static'}
-            >
-              <Field
-                name="compilationMode"
-                label="Installation mode"
-                tooltip={
-                  <div className="space-y-2">
-                    <p>
-                      Choose whether the SD image uses a published FrameOS release or compiles this checkout for the
-                      image.
-                    </p>
-                    <p>
-                      Use a build mode when testing local development changes that are not in a published release yet.
-                    </p>
-                  </div>
-                }
-              >
-                <Select name="buildroot.compilationMode" options={frameCompilationModeOptions} />
-              </Field>
-            </AdvancedSection>
           </Group>
         ) : null}
         {isEmbeddedMode ? <Esp32HardwareFields /> : null}
         {/* The form's mode, not the saved one: switching the select to
             Raspberry Pi OS reveals it without a save. */}
-        {!inFrameAdminMode && (frameForm.mode === 'rpios' || !frameForm.mode) ? (
-          <Group name="rpios">
-            <AdvancedSection open={normalizeFrameCompilationModeOption(frameForm.rpios?.compilationMode) === 'static'}>
-              <Field
-                name="compilationMode"
-                label="Installation mode"
-                tooltip={
-                  <div className="space-y-2">
-                    <p>
-                      Choose how FrameOS is installed on this frame. Install binaries uses the published FrameOS release
-                      for the current version when the frame only uses interpreted scenes.
-                    </p>
-                    <p>
-                      Building from source is only needed for compiled scenes or for testing local changes that are not
-                      in a published release yet.
-                    </p>
-                  </div>
-                }
-              >
-                <Select name="rpios.compilationMode" options={frameCompilationModeOptions} />
-              </Field>
-            </AdvancedSection>
-          </Group>
-        ) : null}
         <Field name="debug" label="Debug mode (noisy)">
           <Select
             name="debug"

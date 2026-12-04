@@ -38,8 +38,9 @@ const
     ## native call per run. What they do is the kit's (`AP`, bytecode on the
     ## ESP32): the compiler emits their config and one call. Their config.json
     ## says `"program": true`, which keeps them out of the app registry
-    ## (src/apps/apps.nim, so out of every image); their Nim modules stay for
-    ## compiled scenes on a Pi. test_program_apps.nim checks the two lists.
+    ## (src/apps/apps.nim, so out of every image), and they have no Nim module
+    ## since compiled scenes went (2026.12.0). test_program_apps.nim checks the
+    ## two lists.
 
 
 proc isProgramApp*(keyword: string): bool = keyword in ProgramApps

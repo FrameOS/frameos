@@ -10,7 +10,6 @@ from starlette.websockets import WebSocketDisconnect
 from app import fastapi as fastapi_module
 from app.fastapi import app
 from app.database import SessionLocal
-from app.codegen.drivers_nim import frame_compilation_mode
 from app.models import new_frame
 from app.models.frame import Frame, frame_has_shell_access
 from app.models.user import User
@@ -629,7 +628,6 @@ def test_remote_ws_marks_matching_buildroot_sd_image_deployed_on_first_boot(clie
                 "platform": SUPPORTED_BUILDROOT_PLATFORM,
                 "frameosVersion": "2026.6.2",
                 "customizationVersion": BUILDROOT_SD_IMAGE_CUSTOMIZATION_VERSION,
-                "compilationMode": frame_compilation_mode(frame),
             },
         }
         db.add(frame)

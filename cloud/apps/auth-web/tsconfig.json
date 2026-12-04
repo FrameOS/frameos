@@ -62,11 +62,11 @@
     "src/test/shared-spa/embedded-release-flasher.test.tsx",
     // Same story: the USB board classifier type-imports embeddedUsbLogsModel
     // (noUncheckedIndexedAccess trips on its `connected[0]`), and the
-    // scene-execution corpus runner imports frameDeployUtils, whose graph
-    // reaches the legacy workspace. Vitest still runs both; only tsc leaves
-    // them out.
+    // scene-Nim corpus runner imports frontend/src/utils/sceneApps, whose
+    // SceneApp spreads predate exactOptionalPropertyTypes. Vitest still runs
+    // both; only tsc leaves them out.
     "src/test/shared-spa/usb-board-identity.test.ts",
-    "src/test/shared-spa/scene-execution-fixtures.test.ts",
+    "src/test/shared-spa/scene-nim-fixtures.test.ts",
     // Imports frontend/src/utils/sceneApps, whose SceneApp spreads predate
     // exactOptionalPropertyTypes. Vitest still runs it.
     "src/test/shared-spa/app-list-category.test.ts",

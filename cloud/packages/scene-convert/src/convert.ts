@@ -100,11 +100,13 @@ function sourcesOf(value: unknown): Record<string, string> | undefined {
 }
 
 /**
- * True when the scene holds content only the compiler can run. Mirrors
- * sceneRequiresCompilation (frontend/src/utils/sceneApps.ts) and
- * scene_requires_compilation (backend/app/utils/scene_execution.py).
+ * True when the scene carries Nim that nothing runs since FrameOS 2026.12.0
+ * removed compiled scenes. Mirrors sceneCarriesNim
+ * (frontend/src/utils/sceneApps.ts) and scene_carries_nim
+ * (backend/app/utils/scene_execution.py); docs/scene-nim-fixtures.json pins
+ * all three.
  */
-export function sceneRequiresCompilation(scene: Scene): boolean {
+export function sceneCarriesNim(scene: Scene): boolean {
   const apps = scene.apps && typeof scene.apps === "object" ? scene.apps : {};
   if (Object.values(apps).some((app) => hasNimOnlyAppSource(sourcesOf(app?.sources)))) {
     return true;
@@ -249,7 +251,7 @@ class SceneConverter {
     const settings = (this.scene.settings && typeof this.scene.settings === "object" ? this.scene.settings : {}) as JsonObject;
     this.scene.settings = settings;
     const explicit = settings.execution === "compiled" || settings.execution === "interpreted" ? settings.execution : undefined;
-    const requiredBefore = sceneRequiresCompilation(this.scene);
+    const requiredBefore = sceneCarriesNim(this.scene);
     const executionBefore = explicit ?? (requiredBefore ? "compiled" : "interpreted");
 
     this.refuseSourceNodes();
@@ -301,32 +303,19 @@ class SceneConverter {
     const needsModel = this.items.filter((item) => item.status === "needs_model").map(itemId);
     const needsManualPort = this.items.filter((item) => item.status === "needs_manual_port").map(itemId);
     const convertedSomething = this.items.some((item) => item.status === "converted");
-    const stillCompiled = needsModel.length > 0 || needsManualPort.length > 0 || sceneRequiresCompilation(this.scene);
-
-    let executionAfter: "compiled" | "interpreted";
-    if (stillCompiled) {
-      executionAfter = "compiled";
-      if (explicit !== "interpreted") {
-        settings.execution = "compiled";
-      } else {
-        // The scene claims to be interpreted while carrying Nim nothing runs;
-        // leave the claim alone (that is the user's setting) and let the
-        // report say what is wrong.
-        executionAfter = "interpreted";
-      }
-    } else {
-      executionAfter = "interpreted";
-      if (explicit !== "interpreted" || convertedSomething) {
-        settings.execution = "interpreted";
-      }
-      if (convertedSomething || explicit === "compiled") {
-        settings.convertedFrom = {
-          at: (this.options.now?.() ?? new Date()).toISOString(),
-          execution: executionBefore,
-          ...(this.modelName ? { model: this.modelName } : {}),
-          tool: this.options.tool ?? "scene-convert",
-        };
-      }
+    // Always interpreted: compiled scenes were removed in FrameOS 2026.12.0,
+    // so nothing would run a scene stamped "compiled". Nim the converter could
+    // not port stays on its nodes (with `data.needsConversion` where it was
+    // refused), the report lists it, and the rest of the scene runs.
+    const executionAfter = "interpreted" as const;
+    settings.execution = "interpreted";
+    if (convertedSomething || explicit === "compiled") {
+      settings.convertedFrom = {
+        at: (this.options.now?.() ?? new Date()).toISOString(),
+        execution: executionBefore,
+        ...(this.modelName ? { model: this.modelName } : {}),
+        tool: this.options.tool ?? "scene-convert",
+      };
     }
 
     return {

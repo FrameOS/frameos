@@ -38,7 +38,7 @@ import { CodeNodeEdge } from './CodeNodeEdge'
 import { AppNodeEdge } from './AppNodeEdge'
 import { NewNodePicker } from './NewNodePicker'
 import { CANVAS_NODE_ID, getNewFieldName, newNodePickerLogic } from './newNodePickerLogic'
-import { CompiledSceneTag } from '../Scenes/CompiledSceneTag'
+import { NimSceneTag } from '../Scenes/NimSceneTag'
 import { workspaceLogic } from '../../../workspace/workspaceLogic'
 
 const nodeTypes: Record<NodeType, (props: NodeProps) => JSX.Element> = {
@@ -98,7 +98,7 @@ function Diagram_({ sceneId }: DiagramProps) {
   const flowStore = useStoreApi()
   const nodesInitialized = useNodesInitialized()
   const diagramLogicProps: DiagramLogicProps = { frameId, sceneId, updateNodeInternals }
-  const { nodes, nodesWithStyle, edges, selectedNodeIds, fitViewCounter, panRequest, isCompiledScene } = useValues(
+  const { nodes, nodesWithStyle, edges, selectedNodeIds, fitViewCounter, panRequest, carriesNim } = useValues(
     diagramLogic(diagramLogicProps)
   )
   const { onEdgesChange, onNodesChange, setNodes, addEdge, keywordDropped, setCursorPosition } = useActions(
@@ -398,9 +398,9 @@ function Diagram_({ sceneId }: DiagramProps) {
             color={theme === 'dark' ? 'rgba(148, 163, 184, 0.18)' : 'rgba(100, 116, 139, 0.24)'}
             variant={BackgroundVariant.Dots}
           />
-          {isCompiledScene ? (
+          {carriesNim ? (
             <div className="absolute top-3 left-2 z-10">
-              <CompiledSceneTag frameId={frameId} sceneId={sceneId} />
+              <NimSceneTag frameId={frameId} sceneId={sceneId} />
             </div>
           ) : null}
         </ReactFlow>

@@ -5,7 +5,6 @@ from pathlib import Path
 
 import pytest
 
-from app.codegen.drivers_nim import COMPILATION_MODE_PRECOMPILED
 from app.models.frame import Frame
 from app.models.log import Log
 from app.tasks.buildroot_image import BuildrootImageBuilder, ensure_buildroot_frame_defaults
@@ -91,7 +90,6 @@ def _frame(db) -> Frame:
         },
         buildroot={
             "platform": "raspberry-pi-64",
-            "compilationMode": COMPILATION_MODE_PRECOMPILED,
         },
     )
     ensure_buildroot_frame_defaults(frame)
@@ -132,7 +130,7 @@ async def test_real_buildroot_sd_image_generation_from_precompiled_release(
 
     assert metadata["status"] == "ready"
     assert metadata["platform"] == "raspberry-pi-64"
-    assert metadata["compilationMode"] == COMPILATION_MODE_PRECOMPILED
+    assert "compilationMode" not in metadata
     assert metadata["compressed"] is True
     image_path = Path(metadata["path"])
     assert image_path.is_file()

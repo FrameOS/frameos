@@ -1,11 +1,8 @@
 .PHONY: run build drivers maybe-driver-libraries driver-libraries test test-shard debug cross-list release-% release-all
 
-CROSS_OUT ?= build/cross
 PREBUILT_OUT ?= build/prebuilt-cross
-COMPILATION_MODE ?=
 RELEASE_ARGS ?=
 SKIP_DRIVER_LIBRARIES ?= 0
-COMPILATION_MODE_ARG = $(if $(COMPILATION_MODE),--compilation-mode $(COMPILATION_MODE),)
 NIM ?= nim
 NIMCACHE ?= .nimcache
 FRAMEOS_VERSION ?= $(shell python3 tools/frameos_version.py ../versions.json)
@@ -33,13 +30,13 @@ build: apploaders drivers maybe-driver-libraries
 	$(NIM) c $(NIM_BUILD_FLAGS) src/frameos.nim
 
 drivers:
-	python3 tools/generate_driver_sources.py --config frame.json $(COMPILATION_MODE_ARG)
+	python3 tools/generate_driver_sources.py --config frame.json
 
 maybe-driver-libraries:
 	@if [ "$(SKIP_DRIVER_LIBRARIES)" = "1" ]; then \
 		echo "Skipping shared driver libraries"; \
 	else \
-		python3 tools/build_driver_libraries.py --config frame.json --out build/drivers --only-if-shared $(COMPILATION_MODE_ARG); \
+		python3 tools/build_driver_libraries.py --config frame.json --out build/drivers; \
 	fi
 
 driver-libraries: drivers
@@ -58,9 +55,6 @@ apploaders:
 
 cross-list:
 	python3 ../backend/bin/cross list
-
-cross-%: apploaders
-	python3 ../backend/bin/cross build --target $* --frameos-root $(CURDIR) --artifacts-dir $(CROSS_OUT)
 
 release-%: apploaders
 	python3 ../backend/bin/cross release --target $* --frameos-root $(CURDIR) --artifacts-dir $(PREBUILT_OUT) $(RELEASE_ARGS)

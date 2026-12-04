@@ -21,11 +21,7 @@ from sqlalchemy.orm import Session
 from app.models.frame import Frame
 from app.models.log import new_log as log
 from app.tasks._frame_deployer import FrameDeployer
-from app.tasks.prebuilt_deps import (
-    PrebuiltEntry,
-    fetch_prebuilt_manifest,
-    resolve_prebuilt_target,
-)
+from app.tasks.prebuilt_deps import PrebuiltEntry
 from app.utils.build_host import BuildHostConfig
 from app.utils.build_executor import (
     BuildExecutor,
@@ -203,7 +199,6 @@ class CrossCompiler:
         output_name: str = "frameos",
         compile_script_name: str = "compile_frameos.sh",
         needs_quickjs: bool = True,
-        compilation_mode: str | None = None,
     ) -> None:
         self.db = db
         self.redis = redis
@@ -231,7 +226,6 @@ class CrossCompiler:
         self.output_name = output_name
         self.compile_script_name = compile_script_name
         self.needs_quickjs = needs_quickjs
-        self.compilation_mode = compilation_mode
         self._sysroot_include_dirs: set[str] = set()
         self._sysroot_lib_dirs: set[str] = set()
         for rel in ("usr/include", "usr/local/include", "usr/lib", "usr/local/lib"):
@@ -493,14 +487,10 @@ class CrossCompiler:
     async def _generate_c_sources(self, source_dir: str) -> Path:
         build_dir = self.temp_dir / f"build_{self.deployer.build_id}"
         build_dir.mkdir(parents=True, exist_ok=True)
-        # compilation_mode must match the mode the source tree was modified
-        # for; falling back to the default here silently skips e.g. the
-        # waveshare C support files of a static build.
         await self.deployer.create_local_build_archive(
             str(build_dir),
             source_dir,
             self.target.arch,
-            compilation_mode=self.compilation_mode,
         )
         return build_dir
 
@@ -1158,106 +1148,3 @@ class CrossCompiler:
             return Path(tmpdir) / "frameos-cross-cache"
 
         return DEFAULT_CACHE
-
-
-async def build_binary_with_cross_toolchain(
-    *,
-    db: Session | None,
-    redis: Redis | None,
-    frame: Frame,
-    deployer: FrameDeployer,
-    source_dir: str,
-    temp_dir: str,
-    build_dir: str | None = None,
-    prebuilt_entry: PrebuiltEntry | None = None,
-    prebuilt_target: str | None = None,
-    target_override: TargetMetadata | None = None,
-    logger: LogFunc | None = None,
-    build_host: BuildHostConfig | ModalSandboxConfig | None = None,
-    compilation_mode: str | None = None,
-) -> str:
-    arch: str | None
-    distro: str | None
-    version: str | None
-    if target_override:
-        arch = target_override.arch
-        distro = target_override.distro
-        version = target_override.version
-    else:
-        arch = await deployer.get_cpu_architecture()
-        distro = await deployer.get_distro()
-        version = await deployer.get_distro_version()
-    target = TargetMetadata(arch=arch, distro=distro, version=version)
-    resolved_target = prebuilt_target or resolve_prebuilt_target(distro, version, arch)
-    if resolved_target and not prebuilt_entry:
-        try:
-            manifest = await fetch_prebuilt_manifest()
-        except Exception as exc:  # pragma: no cover - network failure
-            await _log_line(
-                logger,
-                db,
-                redis,
-                frame,
-                "stderr",
-                f"{icon} Failed to load prebuilt manifest for {resolved_target}: {exc}",
-            )
-        else:
-            prebuilt_entry = manifest.get(resolved_target)
-            if prebuilt_entry:
-                await _log_line(
-                    logger,
-                    db,
-                    redis,
-                    frame,
-                    "stdout",
-                    f"{icon} Using prebuilt dependencies for {resolved_target}",
-                )
-            else:
-                await _log_line(
-                    logger,
-                    db,
-                    redis,
-                    frame,
-                    "stdout",
-                    f"{icon} No prebuilt dependencies published for {resolved_target}",
-                )
-    elif not resolved_target:
-        await _log_line(
-            logger,
-            db,
-            redis,
-            frame,
-            "stdout",
-            f"{icon} No matching prebuilt target for this distro/version/arch combination",
-        )
-    compiler = CrossCompiler(
-        db=db,
-        redis=redis,
-        frame=frame,
-        deployer=deployer,
-        target=target,
-        temp_dir=temp_dir,
-        build_dir=build_dir,
-        prebuilt_entry=prebuilt_entry,
-        prebuilt_target=resolved_target,
-        logger=logger,
-        build_host=build_host,
-        compilation_mode=compilation_mode,
-    )
-    return await compiler.build(source_dir)
-
-
-async def _log_line(
-    logger: LogFunc | None,
-    db: Session | None,
-    redis: Redis | None,
-    frame: Frame,
-    level: str,
-    message: str,
-) -> None:
-    if logger:
-        await logger(level, message)
-    elif db and redis:
-        await log(db, redis, int(frame.id), level, message)
-    else:
-        print(f"[{level}] {message}")

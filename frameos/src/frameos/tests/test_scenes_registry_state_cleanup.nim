@@ -66,7 +66,7 @@ suite "scene registry and cleanup helpers":
     restoreFile(legacyOrphanPath, legacyOrphanBackup)
     restoreFile(keepPath, keepBackup)
 
-  test "getSceneDisplayName resolves compiled, system, interpreted and uploaded names":
+  test "getSceneDisplayName resolves system, interpreted and uploaded names":
     let interpretedId = "test/interpreted-name".SceneId
     interpretedScenes[interpretedId] = testInterpreted("Interpreted Name")
     refreshExportedScenes()
@@ -81,7 +81,8 @@ suite "scene registry and cleanup helpers":
     uploadedOnly[sharedId] = testInterpreted("Uploaded Copy")
     updateUploadedScenes(uploadedOnly)
 
-    check getSceneDisplayName("default".SceneId).get() == "Default Scene"
+    # No scene is compiled into the binary since 2026.12.0.
+    check getSceneDisplayName("default".SceneId).isNone()
     check getSceneDisplayName("system/index".SceneId).get() == "Index"
     check getSceneDisplayName(interpretedId).get() == "Interpreted Name"
     check getSceneDisplayName(uploadedId).get() == "Uploaded Name"

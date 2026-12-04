@@ -1,33 +1,11 @@
-import { AppConfigField, FrameScene, FrameType, StateField, StateFieldRole } from '../types'
-import { sceneExecutionForFrame } from './sceneExecution'
+import { AppConfigField, StateField, StateFieldRole } from '../types'
 
-export const fieldTypeToGetter: Record<string, string> = {
-  integer: '.getInt()',
-  string: '.getStr()',
-  text: '.getStr()',
-  boolean: '.getBool()',
-  float: '.getFloat()',
-  select: '.getStr()',
-  json: '',
-}
-
-export function stateFieldAccess(
-  scene: FrameScene | null,
-  field: StateField,
-  objectName = 'state',
-  frameMode?: FrameType['mode'] | null
-): string {
-  const isInterpreted = sceneExecutionForFrame(scene, frameMode) === 'interpreted'
-  if (isInterpreted) {
-    // if the field name is a simple stirng, do dot access
-    if (/^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(field.name)) {
-      return `${objectName}.${field.name}`
-    }
-    return `${objectName}[${JSON.stringify(field.name)}]`
+/** How scene code reads a field: `state.name`, or `state["odd name"]`. */
+export function stateFieldAccess(field: StateField, objectName = 'state'): string {
+  if (/^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(field.name)) {
+    return `${objectName}.${field.name}`
   }
-  return `${objectName}{${JSON.stringify(field.name)}}${
-    fieldTypeToGetter[String(field.type ?? 'string')] ?? '.getStr()'
-  }`
+  return `${objectName}[${JSON.stringify(field.name)}]`
 }
 
 /**

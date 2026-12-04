@@ -21,6 +21,7 @@ from app.models.frame import (
     frame_has_shell_access,
     get_frame_json,
     get_interpreted_scenes_json,
+    nim_scene_count,
     server_base_url,
     update_frame,
 )
@@ -29,7 +30,7 @@ from app.schemas.frames import FrameBootstrapResponse
 from app.tasks.deploy_remote import legacy_remote_cleanup_script
 from app.utils.release_signing import release_signing_public_key_spki_base64
 from app.utils.versions import current_frameos_version
-from app.tasks.precompiled_frameos import RELEASE_BASE_URL, frame_compiled_scene_count, release_version
+from app.tasks.precompiled_frameos import RELEASE_BASE_URL, release_version
 from app.utils.release_targets import release_distro_summary, release_versions
 from app.utils.token import secure_token
 
@@ -274,7 +275,7 @@ def _frame_bootstrap_script(db: Session, frame: Frame) -> str:
 
     config_json = _frame_bootstrap_config_json(db, frame)
     scenes_json = _frame_bootstrap_scenes_json(frame)
-    compiled_scene_count = frame_compiled_scene_count(frame)
+    nim_scenes = nim_scene_count(frame.scenes)
     frameos_service_after = "After=network.target"
     frameos_service_conflicts = ""
     frameos_service_tty = ""
@@ -299,7 +300,7 @@ FRAMEOS_RELEASE_BASE_URL={shlex.quote(RELEASE_BASE_URL)}
 FRAMEOS_RELEASE_SIGNING_KEY_SPKI={release_signing_public_key_spki_base64()}
 FRAMEOS_DIR=/srv/frameos
 FRAMEOS_REMOTE_DIR=/srv/frameos/remote
-FRAMEOS_COMPILED_SCENE_COUNT={compiled_scene_count}
+FRAMEOS_NIM_SCENE_COUNT={nim_scenes}
 
 need_cmd() {{
   if ! command -v "$1" >/dev/null 2>&1; then
@@ -585,8 +586,8 @@ ln -s "$frameos_release_dir" "$FRAMEOS_DIR/current"
 ln -s "$remote_release_dir" "$FRAMEOS_REMOTE_DIR/current"
 chown -R "$remote_user" "$FRAMEOS_DIR"
 
-if [ "$FRAMEOS_COMPILED_SCENE_COUNT" -gt 0 ]; then
-  echo "This script installed the precompiled FrameOS runtime. $FRAMEOS_COMPILED_SCENE_COUNT legacy compiled scene(s) will not run on it until a full deploy (source build) after FrameOS Remote connects — or convert them to JavaScript (docs/nim-to-js-conversion.md) and skip the build."
+if [ "$FRAMEOS_NIM_SCENE_COUNT" -gt 0 ]; then
+  echo "$FRAMEOS_NIM_SCENE_COUNT scene(s) on this frame carry Nim that FrameOS no longer runs (compiled scenes were removed in 2026.12.0): convert them in the editor (Convert scene) or at https://scenes.frameos.net/nim-converter."
 fi
 
 set +e

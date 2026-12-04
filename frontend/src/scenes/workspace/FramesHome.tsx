@@ -64,7 +64,8 @@ import { newFrameForm } from '../frames/newFrameForm'
 import { frameLogic } from '../frame/frameLogic'
 import { frameEditorsLogic } from '../frame/frameEditorsLogic'
 import { fleetUpdateLogic } from './fleetUpdateLogic'
-import { CompiledSceneTag } from '../frame/panels/Scenes/CompiledSceneTag'
+import { NimSceneTag } from '../frame/panels/Scenes/NimSceneTag'
+import { sceneCarriesNim } from '../../utils/sceneApps'
 import { SceneAccessTags } from '../frame/panels/Scenes/SceneAccessTags'
 import { controlLogic } from '../frame/panels/Scenes/controlLogic'
 import { settingsDetails } from '../frame/panels/secretSettings'
@@ -89,7 +90,6 @@ import { setFrameosSceneDragData } from './sceneDrag'
 import { SplitScreenLayoutDrawer } from './SplitScreenLayoutDrawer'
 import { closeSplitGenerator, splitScreenLayoutLogic } from './splitScreenLayoutLogic'
 import { WorkspaceSceneDropDown } from './WorkspaceSceneDropDown'
-import { sceneIsCompiledForFrame } from '../../utils/sceneExecution'
 import { normalizeSplitScreenSceneLayout } from '../../utils/splitScreenLayouts'
 import { STATUS_SCREEN_SCENE_ID, STATUS_SCREEN_SCENE_NAME, sceneIdsRefer } from '../../utils/systemScenes'
 import { sceneIsActivating } from '../../utils/sceneActivation'
@@ -336,14 +336,14 @@ function FrameTreeRow({
             <span className="flex min-w-0 items-center gap-1.5">
               <span className={clsx('block min-w-0 truncate', !archived && 'text-base font-medium')}>
                 {frameName}
-                {(frame.compiled_scene_count ?? 0) > 0 ? (
+                {(frame.nim_scene_count ?? 0) > 0 ? (
                   <span
                     className="ml-1.5 align-middle text-[10px] font-semibold text-amber-600"
-                    title={`${frame.compiled_scene_count} legacy compiled scene${
-                      frame.compiled_scene_count === 1 ? '' : 's'
-                    } — needs a source build on every deploy. Convert to JavaScript.`}
+                    title={`${frame.nim_scene_count} scene${
+                      frame.nim_scene_count === 1 ? ' carries' : 's carry'
+                    } Nim that FrameOS no longer runs. Convert to JavaScript.`}
                   >
-                    ⚠ {frame.compiled_scene_count}
+                    ⚠ {frame.nim_scene_count}
                   </span>
                 ) : null}
               </span>
@@ -1367,7 +1367,7 @@ function resolveSceneControlSelection(
   const savedScene = findScene(savedFrame.scenes)
   // The editing frame wins: it is the saved frame with the form's unsaved
   // edits on top, so the drawer shows what the editor shows — a scene just
-  // converted to interpreted stops claiming to be legacy compiled here too.
+  // converted stops claiming to carry Nim here too.
   // `saved` still means "this scene exists in the saved frame", which is what
   // the unsaved/undeployed chips below ask about.
   const scene = findScene(editingFrame.scenes) ?? savedScene
@@ -1651,9 +1651,9 @@ function SceneControlPanelContent({
                   wasmFallback={{ sceneId: scene.id }}
                 />
                 {selectedSceneIsActive ? <FrameImageOverlayControls frame={frame} sceneId={scene.id} /> : null}
-                {sceneIsCompiledForFrame(scene, frame.mode) ? (
+                {sceneCarriesNim(scene) ? (
                   <div className="absolute left-2 top-10 z-10">
-                    <CompiledSceneTag
+                    <NimSceneTag
                       frameId={frame.id}
                       sceneId={scene.id}
                       className="!bg-white/95 !border-slate-500/45 !text-slate-700 shadow-sm backdrop-blur-sm"

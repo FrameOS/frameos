@@ -625,12 +625,12 @@ function AppsTopBar({
   app: AppNodeOption | null
   unsavedChanges: boolean
 }): JSX.Element {
-  // A compiled Nim app in an interpreted scene is read only here, exactly
+  // A Nim app (nothing runs it since FrameOS 2026.12.0) is read only here, exactly
   // like the system apps page: the source is on GitHub, not in this editor.
-  const { requiresCompiledOnSave } = useValues(
+  const { nimOnly } = useValues(
     editAppLogic({ frameId: frame.id, sceneId: scene?.id ?? '', nodeId: app?.nodeId ?? '' })
   )
-  const readOnly = Boolean(scene && app && requiresCompiledOnSave)
+  const readOnly = Boolean(scene && app && nimOnly)
   return (
     <div className="mb-4 flex flex-col items-stretch justify-between gap-4 @md:flex-row @md:items-center">
       <div className="min-w-0">

@@ -27,16 +27,14 @@ pytest app/tasks/tests/test_real_ssh_deploy_e2e.py -s
 The target must be a throwaway Debian/Ubuntu-like host with non-interactive
 sudo. The test deploys over real SSH/SCP and covers:
 
-- full deploy with on-device compilation path
-- fast deploy
-- full deploy with backend cross-compiled binary path
-- full deploy with precompiled binary path
+- a full deploy refused for a distro no release is built for (bullseye)
+- a full deploy of a release built from this checkout
+- a fast deploy
 
-The test runs the real FrameOS binary builder from the local checkout. It
-generates Nim C sources, compiles a release over SSH on the target, builds a
-backend cross-compiled release through Docker, packages that compiled binary as
-a local precompiled release archive, downloads it through the precompiled release
-code path, and deploys it over SSH.
+It builds a release from the local checkout with `backend/bin/cross`'s release
+build (Docker), packages and signs it as a local release archive, serves it
+through the precompiled release code path, and deploys it over SSH. A deploy
+compiles nothing: per-frame source builds were removed in 2026.12.0.
 
 The runtime log E2E is separate because it starts a real backend HTTP server
 and launches a locally compiled `frameos` binary until the backend stores a

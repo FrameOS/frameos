@@ -1,7 +1,5 @@
 import type { FrameType } from '../../types'
 import versions from '../../../../versions.json'
-import { type FrameCompilationMode, normalizeFrameCompilationMode } from '../../utils/frameBuildOptions'
-import { sceneIsCompiledForFrame } from '../../utils/sceneExecution'
 import { isAdminApiOnlyFrame } from '../workspace/workspaceSurfaces'
 
 export interface ChangeDetail {
@@ -53,18 +51,16 @@ export interface FullDeployPlanResponse {
   }
   low_memory: boolean
   drivers: string[]
+  /** The FrameOS release a full deploy installs. Nothing is built for a
+   * frame since FrameOS 2026.12.0: with no release for its target (say Debian
+   * bullseye), `will_attempt_precompiled` is false, the full deploy refuses
+   * and `precompiled_skip_reason` says why. */
   binary: {
-    requested_compilation_mode?: FrameCompilationMode
-    compilation_mode?: FrameCompilationMode
-    will_attempt_cross_compile?: boolean
     will_attempt_precompiled?: boolean
-    cross_compile_supported?: boolean
-    build_host_configured?: boolean
-    build_executor?: string | null
     prebuilt_target?: string | null
-    has_prebuilt_entry?: boolean
     precompiled_release_url?: string | null
     precompiled_skip_reason?: string | null
+    build_kind?: string | null
   }
   packages: {
     name: string
@@ -78,11 +74,6 @@ export interface FullDeployPlanResponse {
     installed_package?: string | null
     satisfied: boolean
   }[]
-  quickjs: {
-    required_if_remote_build: boolean
-    dirname?: string | null
-    installed: boolean
-  }
   ssh_keys_need_install: boolean
   remote_upgrade?: {
     previous_version?: string | null
@@ -135,6 +126,9 @@ export interface DeployPlanResponse {
   notes: string[]
   fast_deploy?: FastDeployPlanResponse | null
   full_deploy?: FullDeployPlanResponse | null
+  /** The frame's scenes that still carry Nim (nothing runs it since FrameOS
+   * 2026.12.0): the deploy goes ahead and they show what the interpreter can. */
+  nim_scenes?: { id: string; name: string }[]
 }
 
 export interface DeployRecommendation {
@@ -230,20 +224,6 @@ function stringifyList(values: unknown[]): string {
   return values.map((value) => String(value)).join(', ')
 }
 
-function pluralize(count: number, singular: string): string {
-  return `${count} ${singular}${count === 1 ? '' : 's'}`
-}
-
-export function frameCompilationMode(frame?: Partial<FrameType> | null): FrameCompilationMode {
-  return normalizeFrameCompilationMode(
-    frame?.mode === 'buildroot' ? frame?.buildroot?.compilationMode : frame?.rpios?.compilationMode
-  )
-}
-
-function frameCompiledSceneCount(frame?: Partial<FrameType> | null): number {
-  return (frame?.scenes ?? []).filter((scene) => sceneIsCompiledForFrame(scene, frame?.mode)).length
-}
-
 function inferFrameDriverNames(frame?: Partial<FrameType> | null): string[] {
   const device = frame?.device
   if (!device) {
@@ -301,61 +281,13 @@ function inferFrameDriverNames(frame?: Partial<FrameType> | null): string[] {
   return [...drivers].sort()
 }
 
-function frameCompiledSceneNames(frame?: Partial<FrameType> | null): string[] {
-  return (frame?.scenes ?? [])
-    .filter((scene) => sceneIsCompiledForFrame(scene, frame?.mode))
-    .map((scene) => scene.name || scene.id || 'Unnamed scene')
-}
-
-function precompiledSkipReason(frame?: Partial<FrameType> | null): string | null {
-  const compiledSceneCount = frameCompiledSceneCount(frame)
-  return compiledSceneCount > 0
-    ? `${pluralize(compiledSceneCount, 'legacy compiled scene')} configured: ${frameCompiledSceneNames(frame).join(
-        ', '
-      )}`
-    : null
-}
-
-function canUsePrecompiledFrameos(frame?: Partial<FrameType> | null, plan?: DeployPlanResponse | null): boolean {
-  if (frameCompiledSceneCount(frame) > 0) {
-    return false
+/** Why a full deploy cannot install FrameOS on this frame, or null when it can. */
+export function fullDeployRefusalReason(plan?: DeployPlanResponse | null): string | null {
+  const binary = plan?.full_deploy?.binary
+  if (!binary || plan?.full_deploy?.embedded || binary.will_attempt_precompiled !== false) {
+    return null
   }
-  if (plan?.full_deploy?.binary?.will_attempt_precompiled !== undefined) {
-    return plan.full_deploy.binary.will_attempt_precompiled === true
-  }
-  const compilationMode = frameCompilationMode(frame)
-  if (frame?.mode === 'buildroot') {
-    return compilationMode === 'precompiled' && !precompiledSkipReason(frame)
-  }
-
-  return compilationMode === 'precompiled' && !precompiledSkipReason(frame)
-}
-
-function inferBuildStrategy(frame?: Partial<FrameType> | null): string {
-  const isBuildroot = frame?.mode === 'buildroot'
-  const compilationMode = frameCompilationMode(frame)
-  const skipReason = precompiledSkipReason(frame)
-  let crossCompileText = 'Use the global build environment'
-  if (isBuildroot) {
-    crossCompileText = 'Cross-compile for Buildroot'
-  }
-
-  if (compilationMode === 'precompiled') {
-    if (!skipReason) {
-      return 'Download and install the precompiled FrameOS release'
-    }
-    return `Legacy path — ${crossCompileText} as a single executable; precompiled release skipped (${skipReason}). Convert those scenes to interpreted scenes to install the release instead.`
-  }
-
-  return crossCompileText
-}
-
-function inferCompilationSummary(frame?: Partial<FrameType> | null): string {
-  const compilationMode = frameCompilationMode(frame)
-  if (compilationMode === 'precompiled' && !precompiledSkipReason(frame)) {
-    return 'Precompiled FrameOS binary and shared driver libraries'
-  }
-  return 'Single FrameOS executable'
+  return binary.precompiled_skip_reason || 'no FrameOS release is published for this frame'
 }
 
 function formatCronSchedule(crontab?: string | null): string {
@@ -523,19 +455,11 @@ export function buildFullDeployPlanSummary(
 
   const packagesToInstall = fullPlan.packages.filter((pkg) => pkg.needs_install).map((pkg) => pkg.name)
   const previousVersion = previousFrameosVersion(plan)
-  const buildStrategyItem: SummaryItem = {
-    label: 'Build strategy',
-    value: fullPlan.binary.will_attempt_precompiled
-      ? 'Download and install the precompiled FrameOS release'
-      : fullPlan.binary.will_attempt_cross_compile
-        ? fullPlan.binary.build_executor
-          ? `Cross-compile via ${fullPlan.binary.build_executor}`
-          : 'Cross-compile locally on this server'
-        : fullPlan.binary.cross_compile_supported
-          ? 'Build on device because the global build environment is disabled'
-          : 'Build on device because cross-compilation is unavailable for this target',
+  const refusal = fullDeployRefusalReason(plan)
+  const installItem: SummaryItem = {
+    label: 'FrameOS',
+    value: refusal ? `Cannot install: ${refusal}` : 'Download and install the FrameOS release',
   }
-  let compilationItem: SummaryItem | null = null
   const items: SummaryItem[] = [
     {
       label: 'FrameOS version',
@@ -555,34 +479,12 @@ export function buildFullDeployPlanSummary(
   if (fullPlan.drivers.length > 0) {
     items.push({ label: 'Drivers', value: stringifyList(fullPlan.drivers) })
   }
-  const requestedCompilationMode = fullPlan.binary.requested_compilation_mode ?? fullPlan.binary.compilation_mode
-  if (requestedCompilationMode === 'precompiled') {
-    compilationItem = {
-      label: 'Compilation',
-      value: fullPlan.binary.will_attempt_precompiled
-        ? 'Precompiled FrameOS binary and shared driver libraries'
-        : `Legacy path — single executable; precompiled release skipped${
-            fullPlan.binary.precompiled_skip_reason ? ` (${fullPlan.binary.precompiled_skip_reason})` : ''
-          }`,
-    }
-  }
   if (packagesToInstall.length > 0) {
     items.push({ label: 'Packages to install', value: stringifyList(packagesToInstall) })
   }
   const mounts = mountpointsSummary(frame)
   if (mounts) {
     items.push({ label: 'Mountpoints', value: mounts })
-  }
-  if (
-    !fullPlan.binary.will_attempt_precompiled &&
-    !fullPlan.binary.will_attempt_cross_compile &&
-    fullPlan.quickjs.required_if_remote_build &&
-    !fullPlan.quickjs.installed
-  ) {
-    items.push({
-      label: 'QuickJS',
-      value: `${fullPlan.quickjs.dirname || 'Required'} will be prepared for the on-device build`,
-    })
   }
   if (fullPlan.ssh_keys_need_install) {
     items.push({ label: 'SSH keys', value: 'Selected deploy keys will be installed on the frame' })
@@ -627,17 +529,11 @@ export function buildFullDeployPlanSummary(
       items.push({ label: 'Reboot schedule', value: schedule })
     }
   }
-  if (fullPlan.low_memory && !fullPlan.binary.will_attempt_precompiled && !fullPlan.binary.will_attempt_cross_compile) {
-    items.push({ label: 'Low memory', value: 'FrameOS will be stopped before the on-device build' })
-  }
   if (fullPlan.post_deploy?.final_action === 'reboot') {
     items.push({ label: 'After deploy', value: 'Device reboot required' })
   }
 
-  items.push(buildStrategyItem)
-  if (compilationItem) {
-    items.push(compilationItem)
-  }
+  items.push(installItem)
 
   return items
 }
@@ -669,8 +565,7 @@ export function buildInferredFullDeployPlanSummary(
   if (mounts) {
     items.push({ label: 'Mountpoints', value: mounts })
   }
-  items.push({ label: 'Build strategy', value: inferBuildStrategy(frame) })
-  items.push({ label: 'Compilation', value: inferCompilationSummary(frame) })
+  items.push({ label: 'FrameOS', value: 'Download and install the FrameOS release' })
 
   return items
 }
@@ -710,6 +605,20 @@ export function buildDeployRecommendation(
     }
   }
 
+  const refusal = fullDeployRefusalReason(plan)
+  if (refusal) {
+    // Nothing is built for a frame any more (FrameOS 2026.12.0): with no
+    // release for its target the full deploy refuses; scenes and settings
+    // still go.
+    return {
+      mode: 'fast',
+      title: 'FrameOS cannot be installed on this frame',
+      description: `${refusal[0].toUpperCase()}${refusal.slice(
+        1
+      )}. Scenes and settings still deploy to the FrameOS it runs.`,
+    }
+  }
+
   if (!hasPreviousDeploy) {
     return {
       mode: 'full',
@@ -720,31 +629,10 @@ export function buildDeployRecommendation(
   }
 
   if (fullDeployChanges.length > 0) {
-    const usesPrecompiledFrameos = canUsePrecompiledFrameos(frame, plan)
-    const compiledSceneCount = frameCompiledSceneCount(frame)
-    if (!usesPrecompiledFrameos && compiledSceneCount > 0) {
-      // The legacy path is the headline: the compiled scenes are why this
-      // deploy builds from source, and converting them is the recommended
-      // move ahead of the full deploy.
-      const names = frameCompiledSceneNames(frame).join(', ')
-      return {
-        mode: 'full',
-        title: 'Suggested: convert the legacy compiled scenes, then deploy',
-        description: `${pluralize(compiledSceneCount, 'legacy compiled scene')} (${names}) ${
-          compiledSceneCount === 1 ? 'forces' : 'force'
-        } a full FrameOS source build on every deploy. Convert ${
-          compiledSceneCount === 1 ? 'it' : 'them'
-        } to interpreted scenes at scenes.frameos.net/nim-converter and the precompiled release installs instead. Otherwise, deploying FrameOS rebuilds it from source (legacy path).`,
-        descriptionEmphasis: 'rebuilds',
-      }
-    }
     return {
       mode: 'full',
       title: 'Suggested: deploy FrameOS, scenes & settings',
-      description: usesPrecompiledFrameos
-        ? 'You have changes that require reinstalling FrameOS.'
-        : 'You have changes that require rebuilding FrameOS (legacy path).',
-      descriptionEmphasis: usesPrecompiledFrameos ? undefined : 'rebuilding',
+      description: 'You have changes that require reinstalling FrameOS.',
     }
   }
 

@@ -22,7 +22,6 @@ import frameos/render_stats
 import frameos/network_state
 import frameos/input_sources
 import frameos/version
-import scenes/scenes as compiledScenes
 import system/options as sceneOptions
 
 const DEBUG = true
@@ -141,11 +140,8 @@ proc interpretedScenesKey(): string =
 
 proc rebuildSceneList(): seq[(string, string)] =
   var entries = initOrderedTable[string, string]()
-  for (sceneId, sceneName) in compiledScenes.sceneOptions:
-    entries[sceneId.string] = sceneName
   for (sceneId, sceneName) in loadInterpretedSceneOptions():
-    if not entries.hasKey(sceneId.string):
-      entries[sceneId.string] = sceneName
+    entries[sceneId.string] = sceneName
   for (sceneId, sceneName) in sceneOptions.sceneOptions:
     if sceneId.string.startsWith("system/"):
       continue

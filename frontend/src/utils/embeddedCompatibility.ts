@@ -1,5 +1,5 @@
 import { AppConfig, AppNodeData, CodeNodeData, FrameScene, FrameType, SceneApp, TemplateType } from '../types'
-import { hasCompiledAppSource, hasJavaScriptAppSource, isJavaScriptCatalogApp, sceneAppToAppConfig } from './sceneApps'
+import { hasNimOnlyAppSource, isJavaScriptCatalogApp, sceneAppToAppConfig } from './sceneApps'
 import { isCloudMode } from './cloudMode'
 import { isEsp32Frame } from '../scenes/workspace/workspaceSurfaces'
 import { sceneNeeds } from './sceneNeeds'
@@ -27,7 +27,7 @@ function isEmbeddedMode(mode?: FrameType['mode'] | null): boolean {
 }
 
 // Cloud-managed frames run interpreted scenes only: the device's cloud
-// profile refuses shell-flagged apps and compiled payloads, and the cloud
+// profile refuses shell-flagged apps, and the cloud
 // never installs apt packages — so the UI filters them up front, the same
 // way it filters for embedded frames. See cloud/docs/cloud-frames.md.
 export function isCloudManagedFrame(frame?: Partial<FrameType> | null): boolean {
@@ -46,9 +46,9 @@ function cloudAppCompatibility(
     return unsupported('Runs shell commands, which cloud-managed frames refuse by design.')
   }
 
-  if (sources && hasCompiledAppSource(sources) && !hasJavaScriptAppSource(sources)) {
+  if (sources && hasNimOnlyAppSource(sources)) {
     return unsupported(
-      'Compiled (Nim-only) scene apps require a self-hosted backend deploy; cloud frames run interpreted JavaScript apps only.'
+      'A Nim-only scene app, which nothing runs since FrameOS 2026.12.0: convert the scene to JavaScript first.'
     )
   }
 
@@ -102,9 +102,9 @@ export function appCompatibilityForFrame(
     return unsupported(embeddedUnavailableApps[keyword])
   }
 
-  if (sources && hasCompiledAppSource(sources) && !hasJavaScriptAppSource(sources)) {
+  if (sources && hasNimOnlyAppSource(sources)) {
     return unsupported(
-      'Custom Nim scene apps must be compiled into firmware; ESP32 supports built-in apps and JavaScript scene apps here.'
+      'A Nim-only scene app, which nothing runs since FrameOS 2026.12.0: convert the scene to JavaScript first.'
     )
   }
 
@@ -195,11 +195,7 @@ export function templateCompatibilityForFrame(
     for (const node of scene.nodes ?? []) {
       if (node.type === 'source') {
         return unsupported(
-          embedded
-            ? `"${scene.name || 'Untitled scene'}" uses a source node, which ESP32 cannot interpret yet.`
-            : `"${
-                scene.name || 'Untitled scene'
-              }" uses a source node, which requires a compiled deploy from a self-hosted backend.`
+          `"${scene.name || 'Untitled scene'}" uses a source node, which nothing runs since FrameOS 2026.12.0.`
         )
       }
 
@@ -207,9 +203,9 @@ export function templateCompatibilityForFrame(
         const codeData = node.data as CodeNodeData | undefined
         if (codeData?.code?.trim() && !codeData?.codeJS?.trim()) {
           return unsupported(
-            embedded
-              ? `"${scene.name || 'Untitled scene'}" uses Nim inline code, which ESP32 cannot interpret.`
-              : `"${scene.name || 'Untitled scene'}" uses Nim inline code, which the interpreted runtime cannot run.`
+            `"${
+              scene.name || 'Untitled scene'
+            }" uses Nim inline code, which nothing runs since FrameOS 2026.12.0: convert the scene first.`
           )
         }
       }
