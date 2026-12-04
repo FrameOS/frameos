@@ -11,7 +11,7 @@ import ../js_runtime/runtime as jsRuntime
 import ../utils/http_client
 import ../utils/memory
 import pixie
-import system/sceneSwitcher/scene as sceneSwitcher
+import ../scene_listing
 import system/sceneSettings/scene as sceneSettings
 from ../layout_choice import layoutListing
 from ../ui/events import uiTarget
@@ -364,17 +364,17 @@ block scene_switcher_on_one_scene:
   doAssert switchHost.ensureScene()
   doAssert switchHost.send(eoEventMap, "sceneSwitcher", %*{})
   doAssert picked == @[SceneSwitcherId], $picked
-  doAssert switchHost.ensureScene() and switchHost.scene of SceneSwitcherScene
+  doAssert switchHost.ensureScene() and switchHost.scene.id.string == SceneSwitcherId
   doAssert switchHost.scene.state{"from"}.getStr() == order[0].string
   doAssert switchHost.sceneName == "Scene switcher"
   let canvas = newImageGray8(320, 240) # an ESP32 e-paper's luma canvas
   let drawn = switchHost.renderScene(ExecutionContext(scene: switchHost.scene, event: "render",
     payload: %*{}, image: canvas, hasImage: true, loopIndex: 0, loopKey: "."))
-  doAssert not drawn.isNil and SceneSwitcherScene(switchHost.scene).paper, "a luma canvas is e-paper"
+  doAssert not drawn.isNil and not canvas.isOneColor, "the switcher drew into the luma canvas"
   let sixteen = newImageGray4(320, 240) # the E1003's
   let drawnInFour = switchHost.renderScene(ExecutionContext(scene: switchHost.scene, event: "render",
     payload: %*{}, image: sixteen, hasImage: true, loopIndex: 0, loopKey: "."))
-  doAssert not drawnInFour.isNil and SceneSwitcherScene(switchHost.scene).paper, "a 4-bit canvas is e-paper"
+  doAssert not drawnInFour.isNil
   doAssert not sixteen.isOneColor, "the switcher drew nothing into the 4-bit canvas"
   # A key with the role `next`, then OK: the scene after the one it came from.
   doAssert switchHost.send(eoHttpWrite, "button", %*{"label": "RIGHT", "role": "next", "action": "press"})
@@ -387,9 +387,14 @@ block scene_switcher_on_one_scene:
   doAssert switchHost.ensureScene() and switchHost.scene.state{"from"}.getStr() == order[1].string
   discard switchHost.renderScene(ExecutionContext(scene: switchHost.scene, event: "render",
     payload: %*{}, image: newImage565(320, 240), hasImage: true, loopIndex: 0, loopKey: "."))
-  let grid = switcherGrid(320, 240, thumbnails = false)
-  let wireX = (grid.x0 + grid.tileW div 2) * 32767 div 320
-  let wireY = (grid.y0 + grid.tileH div 2) * 32767 div 240
+  var first: (float32, float32) = (-1, -1)
+  for r in uiTarget(SceneSwitcherId, mapSourceNodeId("switcher").int, create = false).regions:
+    if r.handlers[ueClick] > 0 and r.field == 0 and r.y > 26 and r.w > r.h: # under the header, a tile
+      first = (r.x + r.w / 2, r.y + r.h / 2)
+      break
+  doAssert first[0] >= 0, "the first tile takes a tap"
+  let wireX = int(first[0]) * 32767 div 320
+  let wireY = int(first[1]) * 32767 div 240
   let at = getMonoTime().ticks div 1_000_000
   discard switchHost.send(eoDriver, "pointerDown", %*{"x": wireX, "y": wireY, "pointerId": 1,
     "pointerType": "touch", "button": 0, "buttons": 1, "atMs": at - 120})
@@ -403,7 +408,7 @@ block scene_switcher_on_one_scene:
   # opened over, for its "Current scene" row (docs/scene-settings.md).
   doAssert switchHost.ensureScene()
   doAssert switchHost.send(eoEventMap, "sceneSwitcher", %*{})
-  doAssert switchHost.ensureScene() and switchHost.scene of SceneSwitcherScene
+  doAssert switchHost.ensureScene() and switchHost.scene.id.string == SceneSwitcherId
   doAssert switchHost.send(eoEventMap, "sceneSettings", %*{"page": "frame"})
   doAssert switchHost.ensureScene() and switchHost.scene.id.string == SceneSettingsId
   doAssert switchHost.scene.state{"opened"}.getStr() == "frame", $switchHost.scene.state
@@ -470,7 +475,7 @@ block switcher_opened_again_as_it_was_left:
   againHost.makeCurrent(SceneId(SceneSwitcherId))
   doAssert not againHost.reopenBuiltIn(%*[]), "a state that is not an object"
   doAssert againHost.reopenBuiltIn(kept)
-  doAssert againHost.scene of SceneSwitcherScene
+  doAssert againHost.scene.id.string == SceneSwitcherId
   doAssert againHost.scene.state{"from"}.getStr() == order[0].string
   doAssert againHost.scene.state{"highlight"}.getStr() == order[1].string, $againHost.scene.state
   doAssert not againHost.reopenBuiltIn(kept), "resident already"
@@ -1101,7 +1106,7 @@ block a_scene_that_fails_to_start_keeps_the_frame_map:
   # The held key is the frame's: the scene list opens over the broken scene.
   doAssert brokenHost.send(eoHttpWrite, "button", %*{"label": "OK", "role": "primary", "action": "longPress"})
   doAssert picked == @[SceneSwitcherId], $picked
-  doAssert brokenHost.ensureScene() and brokenHost.scene of SceneSwitcherScene
+  doAssert brokenHost.ensureScene() and brokenHost.scene.id.string == SceneSwitcherId
   # And from it, the way to a scene that works.
   doAssert brokenHost.send(eoHttpAdmin, "setCurrentScene", %*{"sceneId": fineId.string})
   doAssert brokenHost.ensureScene() and brokenHost.scene.id == fineId

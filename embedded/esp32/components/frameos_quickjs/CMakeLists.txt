@@ -52,10 +52,11 @@ endforeach()
 
 # JS_ReadObject reads one kind of input on a frame: the image's own bytecode
 # (tools/prelude_bytecode.nim: the two preludes and the programs' kit, global
-# scripts compiled and serialized at build time; nothing else calls it, and
-# JS_WriteObject is not in the image). A compiled script is a function's
-# bytecode and the constants the compiler pools: strings, numbers, BigInts,
-# template arrays, nested functions. An object, a module, a typed array, a
+# scripts compiled and serialized at build time, and the system apps' modules,
+# docs/system-apps.md; nothing else calls it, and JS_WriteObject is not in the
+# image). A compiled script or module is a function's bytecode and the
+# constants the compiler pools: strings, numbers, BigInts, template arrays,
+# nested functions. An object, a typed array, a
 # buffer, a Date, a boxed value or an object reference never is, so those
 # tags are refused as an unknown tag already is ("invalid tag") and their
 # readers leave the image (-1,824 B). The three blobs of 2026-11-24 hold
@@ -70,7 +71,7 @@ if(found EQUAL -1 OR NOT found EQUAL found_last)
 endif()
 string(REPLACE "${FOS_QJS_READ_SWITCH}"
     "    /* FrameOS: only the image's own bytecode is read (components/frameos_quickjs/CMakeLists.txt) */
-    if (tag == BC_TAG_OBJECT || tag == BC_TAG_MODULE ||
+    if (tag == BC_TAG_OBJECT ||
         tag == BC_TAG_TYPED_ARRAY || tag == BC_TAG_ARRAY_BUFFER ||
         tag == BC_TAG_SHARED_ARRAY_BUFFER || tag == BC_TAG_DATE ||
         tag == BC_TAG_OBJECT_VALUE || tag == BC_TAG_OBJECT_REFERENCE)

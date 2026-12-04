@@ -9,7 +9,8 @@ import ../layout_choice
 import ../scene_code_hooks
 import ../scene_store_hooks
 import ../types
-import system/sceneSwitcher/scene as sceneSwitcher
+import frameos/scene_listing
+from system/apps import systemSceneExport
 import system/sceneSettings/scene as sceneSettings
 
 # The runner of docs/event-fixtures.json's `dispatcher` section: the shared
@@ -64,7 +65,7 @@ proc sceneName(scene: FrameScene): string =
 proc builtIn(sceneId: string): ExportedInterpretedScene =
   ## The runtime's own scene at `sceneId`, as every host picks it.
   if isSceneSettings(sceneId): sceneSettings.exportedScene
-  else: sceneSwitcher.exportedScene
+  else: systemSceneExport(SceneSwitcherId)
 
 proc sceneInstance(host: RecordingHost, sceneId: SceneId): FrameScene =
   if not host.scenes.hasKey(sceneId):
@@ -222,7 +223,8 @@ block dispatcher:
         let state = host.sceneInstance(host.current).state
         for key, value in step["state"]:
           if value.kind == JNull:
-            doAssert not state.hasKey(key), where & ": state." & key & " is set: " & $state
+            # Unset: absent, or null as a JS app's `frameos.setState(key, null)` leaves it.
+            doAssert state{key}.isNil or state{key}.kind == JNull, where & ": state." & key & " is set: " & $state
           else:
             doAssert state{key} == value, where & ": state." & key & " = " & $state{key}
     # Leave nothing queued for the next case's loop to be blamed for.
