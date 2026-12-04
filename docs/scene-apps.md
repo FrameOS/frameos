@@ -121,6 +121,15 @@ Of the samples, one app field met an unset, unwired scene field of the same
 name with another value before this rule (Weather's `hours`, on panels in
 current and daily mode, which draw no hours).
 
+A runtime from before 2026.12.1 does not do this, so both planes' one path to
+a device (`scenes_for_runtime` / `scenesForRuntime`, after the `app`
+expansion) gives it the forwarding back: for each such field a state node
+`<node>-field-<name>` and an edge `<node>-field-<name>-edge` into
+`fieldInput/<name>` (`docs/scene-app-fixtures.json`, `fields`). The editor no
+longer needs to draw them, and `frameos/tools/convert_scene_fields.py` took
+the 206 that only forwarded a field out of the samples, every converted
+sample drawing as it did.
+
 ## Typed values
 
 A field's value is written as what it is: a `boolean` field's as `true` /
@@ -133,3 +142,9 @@ May 2026, `runtimeConfigFromNode`; Nim apps since September,
 `app_config.nim`; scene fields through `valueFromJsonByType`), and the planner
 reads `0` and `"0"` alike (`configFieldString`), so no plane lowers it for an
 older frame. A state node's `data.value` is not a field and stays as it is.
+The editor writes values typed when it saves (`typedSceneForSave` in
+`normalizeFrameForSubmit` and the embedded editor's `scenesOut`) and compares them typed (`normalizeSceneForComparison`),
+and the samples are written that way (`convert_scene_fields.py`, whose
+check the backend suite runs, `test_scene_value_fixtures.py`). The cloud's
+scene lint asks the scene AI for the typed form, and counts a required field
+of a JavaScript app as set when the scene declares one of its name.

@@ -796,7 +796,7 @@ Not the same path as the old 3.7 s / 6.3 s slideshow figures, which used `localI
 Independent of steps 2–4; the format changes are the planes' as much as the
 runtime's, on both planes.
 
-- [ ] **1.1 A scene that is one app.** A scene with an `apps` entry named as
+- [x] **1.1 A scene that is one app.** A scene with an `apps` entry named as
   its entry and no nodes runs that app as the scene: `get()` is the
   picture, `onEvent` hears the events, its fields are the scene's. The
   runtime treats it as today's three-node graph (a degenerate program, or
@@ -806,13 +806,43 @@ runtime's, on both planes.
   should enter no program and no node cache at all: the ~7 ms of
   interpreter around an app node (0.3) is this step's number, and it is
   where it gets located.
-- [ ] **1.2 Fields declared once.** An app's fields default to the scene's
+  - **Done (2026-12-04)**, `docs/scene-apps.md`: the runtime reads `"app":
+    "<key>"`, and a scene of that shape in either spelling renders with no
+    program (`scene_compiler.singleApp`, `interpreter.runSceneApp`); both
+    planes write it, lower it for a runtime before 2026.12.1 and read it
+    everywhere a scene's nodes are read (the SPA, the editors, both AIs, iOS);
+    103 repo scenes are written so. The runtime's half costs about 2.6 KB of
+    the image (the reader, `singleApp`, `runSceneApp`; the first version, its
+    graph built with `%*`, cost 6.8 KB). Pictures: `test_scene_app.nim` draws
+    every offline sample of the shape both ways pixel for pixel (89), the
+    converted samples draw as before (85 compared), and fork-run ux-bench
+    gave 2,301 first renders byte-identical, the rest clocks and dice.
+  - **On the board (SenseCAP, A/B in turn, `~/.frameos-bench/greenfield-baselines/ab-1.1/`):**
+    the program around the app node was 2.8 ms of a key (scene − app 9.6 →
+    6.8 ms, its `native` 4.5 ms gone) and 90 ms of a scene's start (1,682 →
+    1,592 ms, half of it the compile). A key's whole render moves 1 ms,
+    inside the spread: the "~7 ms not located" of 0.3 is mostly not the
+    program, it is the render around every scene (5.9 ms left), for step 2.
+- [x] **1.2 Fields declared once.** An app's fields default to the scene's
   fields of the same name; the editor stops making a state node and an edge
   per field, and a converter removes those that only forward a field
   ("Analog clock face": 15 state nodes, 18 edges).
-- [ ] **1.3 Typed config values.** Numbers and booleans as JSON numbers and
+  - **Done (2026-12-04)**, `docs/scene-apps.md` "Fields declared once": a JS
+    app's field its node neither sets nor wires reads the scene's field of
+    that name, live (`sceneFieldsOf` / `takeSceneFields`); both planes give
+    a runtime before 2026.12.1 the state node and edge back;
+    `convert_scene_fields.py` took the 206 forwarding state nodes out of the
+    samples (Analog clock face's 15 among them), and with them six more
+    scenes became one app. The editor makes no such node by itself (it never
+    did; the scene guide and the AIs now say to declare a field once).
+- [x] **1.3 Typed config values.** Numbers and booleans as JSON numbers and
   booleans in scenes.json; the runtime reads both forms while frames in the
   field get old scenes.
+  - **Done (2026-12-04)**, `docs/scene-apps.md` "Typed values",
+    `docs/scene-value-fixtures.json`: the editor saves and compares values
+    typed (`typedSceneForSave`), the cloud's lint asks the AI for them, the
+    repo's 320 string numbers and booleans are JSON; every supported runtime
+    already read both, so nothing is lowered and the image is unchanged.
 - [ ] **1.4 Shared packages.** A scene app can `import` from
   `@frameos/<package>`, resolved by the module loader from packages on the
   frame, content-addressed (a scene lists what it needs by name and hash);
