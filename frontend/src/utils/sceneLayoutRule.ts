@@ -1,5 +1,7 @@
-// What can be a layout (docs/scene-layouts.md). No imports at all: the cloud's
-// store and the frame hub, which compiles it, read this too.
+// What can be a layout (docs/scene-layouts.md). No imports but sceneApp.ts,
+// which has none: the cloud's store and the frame hub, which compiles it, read
+// this too.
+import { sceneEdges, sceneNodes } from './sceneApp'
 
 export type SceneLayoutProblem = 'render' | 'app' | 'yield'
 
@@ -11,9 +13,10 @@ export type SceneLayoutProblem = 'render' | 'app' | 'yield'
  * (app/utils/scene_layouts.py).
  */
 export function sceneLayoutProblem(scene: unknown): SceneLayoutProblem | null {
-  const { nodes, edges, apps } = (scene ?? {}) as { nodes?: any[]; edges?: any[]; apps?: Record<string, any> }
-  const allNodes = Array.isArray(nodes) ? nodes : []
-  const allEdges = Array.isArray(edges) ? edges : []
+  const { apps } = (scene ?? {}) as { apps?: Record<string, any> }
+  // A layout that is one app (docs/scene-apps.md) is checked as its graph.
+  const allNodes = sceneNodes(scene)
+  const allEdges = sceneEdges(scene)
   const flowFrom = (id: unknown): any[] =>
     allEdges.filter((edge) => edge?.source === id && edge?.sourceHandle === 'next')
   const renders = allNodes.filter((node) => node?.type === 'event' && node?.data?.keyword === 'render')
