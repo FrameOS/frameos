@@ -6,300 +6,300 @@
       "buildroot_version": "2025.02.13",
       "cache": {
         "cache_dir": "/mnt/cache/buildroot/raspberry-pi-32",
-        "output_cache_dir": "/home/runner/work/frameos/frameos/build/buildroot-images/output-cache/a1728668240357b716919d6c",
+        "output_cache_dir": "/home/runner/work/frameos/frameos/build/buildroot-images/output-cache/49eab6173d8898a35fe58a10",
         "output_cache_enabled": true,
-        "output_cache_key": "a1728668240357b716919d6ce990cdcb686a5f6a69feff2694ccde3c91568104",
+        "output_cache_key": "49eab6173d8898a35fe58a10ad4578050445b33c7af5e56e1e31778ab3b26662",
         "skip_apt_install": false,
         "source_cache_dir": "/home/runner/work/frameos/frameos/build/buildroot-images/source-cache/buildroot-2025.02.13-bootstrap-6"
       },
-      "created_at": "2026-11-24T15:30:58.104788+00:00",
+      "created_at": "2026-12-03T23:29:16.054803+00:00",
       "defconfig": "raspberrypi0w_defconfig",
       "docker_image": "debian:bookworm",
       "frameos_partition_size": "30M",
-      "frameos_version": "2026.11.15",
-      "object_key": "buildroot-images/raspberry-pi-32/2026.11.15/raspberry-pi-32-2026.11.15-bad12d287d8e7265.img.gz",
+      "frameos_version": "2026.12.0",
+      "object_key": "buildroot-images/raspberry-pi-32/2026.12.0/raspberry-pi-32-2026.12.0-c21341124ba6fdb2.img.gz",
       "package_timings": {
         "package_count": 118,
         "top_elapsed": [
           {
-            "build_seconds": 31.165,
-            "configure_seconds": 1761.025,
-            "elapsed_seconds": 1881.058,
-            "extract_seconds": 69.097,
+            "build_seconds": 29.328,
+            "configure_seconds": 1670.666,
+            "elapsed_seconds": 1786.115,
+            "extract_seconds": 63.882,
             "package": "busybox-1.37.0",
-            "patch_seconds": 12.89,
-            "target_install_seconds": 6.882
+            "patch_seconds": 12.379,
+            "target_install_seconds": 9.86
           },
           {
-            "build_seconds": 949.268,
-            "configure_seconds": 731.159,
-            "elapsed_seconds": 1826.712,
-            "extract_seconds": 84.005,
-            "images_install_seconds": 0.116,
-            "package": "linux-custom",
-            "patch_seconds": 16.657,
-            "target_install_seconds": 45.625
-          },
-          {
-            "build_seconds": 5.285,
-            "configure_seconds": 1730.926,
-            "elapsed_seconds": 1819.511,
-            "extract_seconds": 68.484,
+            "build_seconds": 4.425,
+            "configure_seconds": 1643.697,
+            "elapsed_seconds": 1726.041,
+            "extract_seconds": 63.571,
             "package": "e2fsprogs-1.47.2",
-            "patch_seconds": 13.245,
-            "staging_install_seconds": 0.793,
-            "target_install_seconds": 1.572
+            "patch_seconds": 12.421,
+            "staging_install_seconds": 0.905,
+            "target_install_seconds": 1.927
           },
           {
-            "build_seconds": 40.992,
-            "configure_seconds": 1658.928,
-            "elapsed_seconds": 1784.678,
-            "extract_seconds": 67.168,
+            "build_seconds": 18.993,
+            "configure_seconds": 1594.372,
+            "elapsed_seconds": 1690.351,
+            "extract_seconds": 63.415,
             "package": "util-linux-2.40.2",
-            "patch_seconds": 14.695,
-            "staging_install_seconds": 1.785,
-            "target_install_seconds": 2.895
+            "patch_seconds": 12.384,
+            "staging_install_seconds": 0.71,
+            "target_install_seconds": 1.187
           },
           {
-            "build_seconds": 3.748,
-            "configure_seconds": 1649.852,
-            "elapsed_seconds": 1737.479,
-            "extract_seconds": 75.593,
+            "build_seconds": 1.743,
+            "configure_seconds": 1581.338,
+            "elapsed_seconds": 1660.552,
+            "extract_seconds": 67.27,
             "package": "wpa_supplicant-2.11",
-            "patch_seconds": 7.04,
-            "staging_install_seconds": 0.816,
-            "target_install_seconds": 1.246
+            "patch_seconds": 9.727,
+            "staging_install_seconds": 0.336,
+            "target_install_seconds": 0.474
           },
           {
-            "build_seconds": 1.927,
-            "configure_seconds": 1647.752,
-            "elapsed_seconds": 1732.121,
-            "extract_seconds": 68.914,
+            "build_seconds": 0.86,
+            "configure_seconds": 1579.34,
+            "elapsed_seconds": 1656.747,
+            "extract_seconds": 63.91,
             "package": "dnsmasq-2.91",
-            "patch_seconds": 13.128,
-            "target_install_seconds": 0.4
+            "patch_seconds": 12.385,
+            "target_install_seconds": 0.252
           },
           {
-            "build_seconds": 14.524,
-            "configure_seconds": 1622.879,
-            "elapsed_seconds": 1722.944,
-            "extract_seconds": 68.92,
+            "build_seconds": 5.501,
+            "configure_seconds": 1565.125,
+            "elapsed_seconds": 1649.006,
+            "extract_seconds": 64.008,
             "package": "dbus-1.14.10",
-            "patch_seconds": 13.129,
-            "staging_install_seconds": 1.568,
-            "target_install_seconds": 3.492
+            "patch_seconds": 12.367,
+            "staging_install_seconds": 1.127,
+            "target_install_seconds": 2.005
           },
           {
-            "build_seconds": 1.133,
-            "configure_seconds": 1614.554,
-            "elapsed_seconds": 1698.216,
-            "extract_seconds": 65.483,
+            "build_seconds": 0.446,
+            "configure_seconds": 1551.37,
+            "elapsed_seconds": 1627.372,
+            "extract_seconds": 62.631,
             "package": "dosfstools-4.2",
-            "patch_seconds": 16.282,
-            "target_install_seconds": 0.764
+            "patch_seconds": 12.862,
+            "target_install_seconds": 0.063
           },
           {
-            "build_seconds": 2.954,
-            "configure_seconds": 1598.871,
-            "elapsed_seconds": 1684.591,
-            "extract_seconds": 65.383,
+            "build_seconds": 0.032,
+            "configure_seconds": 1540.305,
+            "elapsed_seconds": 1615.803,
+            "extract_seconds": 62.495,
             "package": "udev",
-            "patch_seconds": 16.396,
-            "target_install_seconds": 0.987
+            "patch_seconds": 12.93,
+            "target_install_seconds": 0.041
           },
           {
-            "build_seconds": 39.999,
-            "configure_seconds": 1544.079,
-            "elapsed_seconds": 1671.516,
-            "extract_seconds": 66.564,
+            "build_seconds": 10.279,
+            "configure_seconds": 1518.998,
+            "elapsed_seconds": 1606.825,
+            "extract_seconds": 63.033,
             "package": "systemd-256.17",
-            "patch_seconds": 15.06,
-            "staging_install_seconds": 4.545,
-            "target_install_seconds": 5.814
+            "patch_seconds": 12.514,
+            "staging_install_seconds": 1.122,
+            "target_install_seconds": 2.001
           },
           {
-            "build_seconds": 42.905,
-            "configure_seconds": 1524.129,
-            "elapsed_seconds": 1666.882,
-            "extract_seconds": 75.219,
-            "host_install_seconds": 17.174,
+            "build_seconds": 13.372,
+            "configure_seconds": 1499.274,
+            "elapsed_seconds": 1592.922,
+            "extract_seconds": 66.903,
+            "host_install_seconds": 3.27,
             "package": "host-systemd-256.17",
-            "patch_seconds": 7.456
+            "patch_seconds": 10.103
           },
           {
-            "build_seconds": 0.737,
-            "configure_seconds": 1509.561,
-            "elapsed_seconds": 1593.878,
-            "extract_seconds": 71.605,
+            "build_seconds": 471.393,
+            "configure_seconds": 984.691,
+            "elapsed_seconds": 1581.056,
+            "extract_seconds": 74.401,
+            "images_install_seconds": 0.341,
+            "package": "linux-custom",
+            "patch_seconds": 3.474,
+            "target_install_seconds": 47.097
+          },
+          {
+            "build_seconds": 0.629,
+            "configure_seconds": 1483.613,
+            "elapsed_seconds": 1561.897,
+            "extract_seconds": 65.152,
             "package": "libevdev-1.13.1",
-            "patch_seconds": 10.933,
-            "staging_install_seconds": 0.744,
-            "target_install_seconds": 1.043
+            "patch_seconds": 11.869,
+            "staging_install_seconds": 0.347,
+            "target_install_seconds": 0.634
           },
           {
-            "build_seconds": 0.617,
-            "configure_seconds": 1502.775,
-            "elapsed_seconds": 1585.128,
-            "extract_seconds": 63.802,
-            "host_install_seconds": 0.509,
+            "build_seconds": 0.405,
+            "configure_seconds": 1481.863,
+            "elapsed_seconds": 1556.571,
+            "extract_seconds": 61.248,
+            "host_install_seconds": 0.399,
             "package": "host-python-jinja2-3.1.6",
-            "patch_seconds": 17.426
+            "patch_seconds": 12.656
           },
           {
-            "build_seconds": 2.233,
-            "configure_seconds": 1495.157,
-            "elapsed_seconds": 1579.575,
-            "extract_seconds": 64.201,
-            "host_install_seconds": 0.71,
+            "build_seconds": 2.103,
+            "configure_seconds": 1474.675,
+            "elapsed_seconds": 1552.627,
+            "extract_seconds": 61.606,
+            "host_install_seconds": 0.43,
             "package": "host-meson-1.7.0",
-            "patch_seconds": 17.275
+            "patch_seconds": 13.813
           },
           {
-            "build_seconds": 1.248,
-            "configure_seconds": 1495.355,
-            "elapsed_seconds": 1579.133,
-            "extract_seconds": 63.751,
-            "host_install_seconds": 1.248,
+            "build_seconds": 1.049,
+            "configure_seconds": 1475.699,
+            "elapsed_seconds": 1550.977,
+            "extract_seconds": 61.083,
+            "host_install_seconds": 0.381,
             "package": "host-python-markupsafe-3.0.2",
-            "patch_seconds": 17.532
+            "patch_seconds": 12.765
           },
           {
-            "build_seconds": 1.748,
-            "configure_seconds": 1484.076,
-            "elapsed_seconds": 1568.63,
-            "extract_seconds": 63.602,
-            "host_install_seconds": 1.583,
+            "build_seconds": 1.749,
+            "configure_seconds": 1469.371,
+            "elapsed_seconds": 1545.435,
+            "extract_seconds": 61.0,
+            "host_install_seconds": 0.443,
             "package": "host-python-setuptools-80.9.0",
-            "patch_seconds": 17.622
+            "patch_seconds": 12.872
           },
           {
-            "build_seconds": 71.368,
-            "configure_seconds": 1407.411,
-            "elapsed_seconds": 1562.404,
-            "extract_seconds": 71.482,
+            "build_seconds": 49.988,
+            "configure_seconds": 1415.154,
+            "elapsed_seconds": 1543.676,
+            "extract_seconds": 64.908,
             "package": "ffmpeg-6.1.3",
-            "patch_seconds": 10.792,
-            "staging_install_seconds": 0.865,
-            "target_install_seconds": 1.352
+            "patch_seconds": 11.977,
+            "staging_install_seconds": 1.19,
+            "target_install_seconds": 1.649
           },
           {
-            "build_seconds": 0.404,
-            "configure_seconds": 1478.301,
-            "elapsed_seconds": 1560.374,
-            "extract_seconds": 63.607,
-            "host_install_seconds": 0.435,
+            "build_seconds": 0.45,
+            "configure_seconds": 1464.723,
+            "elapsed_seconds": 1539.253,
+            "extract_seconds": 60.979,
+            "host_install_seconds": 0.298,
             "package": "host-python-wheel-0.45.1",
-            "patch_seconds": 17.628
+            "patch_seconds": 12.803
           },
           {
-            "build_seconds": 0.563,
-            "configure_seconds": 1462.825,
-            "elapsed_seconds": 1555.625,
-            "extract_seconds": 63.542,
-            "host_install_seconds": 11.0,
+            "build_seconds": 0.202,
+            "configure_seconds": 1458.645,
+            "elapsed_seconds": 1532.952,
+            "extract_seconds": 60.896,
+            "host_install_seconds": 0.35,
             "package": "host-python-pypa-build-1.2.2",
-            "patch_seconds": 17.696
+            "patch_seconds": 12.859
           },
           {
-            "build_seconds": 46.325,
-            "configure_seconds": 1406.379,
-            "elapsed_seconds": 1539.035,
-            "extract_seconds": 73.175,
-            "package": "sudo-1.9.17p1",
-            "patch_seconds": 9.801,
-            "target_install_seconds": 3.356
-          },
-          {
-            "build_seconds": 27.858,
-            "configure_seconds": 1424.884,
-            "elapsed_seconds": 1538.4,
-            "extract_seconds": 63.351,
+            "build_seconds": 20.115,
+            "configure_seconds": 1429.334,
+            "elapsed_seconds": 1525.71,
+            "extract_seconds": 60.412,
             "package": "coreutils-9.5",
-            "patch_seconds": 17.93,
-            "target_install_seconds": 4.378
+            "patch_seconds": 12.896,
+            "target_install_seconds": 2.953
           },
           {
-            "build_seconds": 33.779,
-            "configure_seconds": 1418.602,
-            "elapsed_seconds": 1538.209,
-            "extract_seconds": 63.447,
-            "host_install_seconds": 4.571,
-            "package": "host-python-packaging-24.2",
-            "patch_seconds": 17.811
-          },
-          {
-            "build_seconds": 31.139,
-            "configure_seconds": 1421.387,
-            "elapsed_seconds": 1538.105,
-            "extract_seconds": 63.484,
-            "host_install_seconds": 4.418,
+            "build_seconds": 22.036,
+            "configure_seconds": 1425.186,
+            "elapsed_seconds": 1524.25,
+            "extract_seconds": 60.886,
+            "host_install_seconds": 3.33,
             "package": "host-python-pyproject-hooks-1.2.0",
-            "patch_seconds": 17.678
+            "patch_seconds": 12.812
           },
           {
-            "build_seconds": 50.68,
-            "configure_seconds": 1370.433,
-            "elapsed_seconds": 1537.975,
-            "extract_seconds": 64.839,
+            "build_seconds": 34.87,
+            "configure_seconds": 1388.678,
+            "elapsed_seconds": 1524.033,
+            "extract_seconds": 62.197,
             "package": "kmod-33",
-            "patch_seconds": 16.831,
-            "staging_install_seconds": 30.833,
-            "target_install_seconds": 35.193
+            "patch_seconds": 12.953,
+            "staging_install_seconds": 22.191,
+            "target_install_seconds": 25.336
           },
           {
-            "build_seconds": 37.676,
-            "configure_seconds": 1249.061,
-            "elapsed_seconds": 1395.11,
-            "extract_seconds": 63.316,
-            "host_install_seconds": 27.119,
-            "package": "host-python-installer-0.7.0",
-            "patch_seconds": 17.938
+            "build_seconds": 24.502,
+            "configure_seconds": 1422.685,
+            "elapsed_seconds": 1523.95,
+            "extract_seconds": 60.718,
+            "host_install_seconds": 3.173,
+            "package": "host-python-packaging-24.2",
+            "patch_seconds": 12.872
           },
           {
-            "build_seconds": 24.861,
-            "configure_seconds": 1278.592,
-            "elapsed_seconds": 1394.458,
-            "extract_seconds": 67.149,
+            "build_seconds": 24.579,
+            "configure_seconds": 1417.036,
+            "elapsed_seconds": 1521.727,
+            "extract_seconds": 65.691,
+            "package": "sudo-1.9.17p1",
+            "patch_seconds": 11.418,
+            "target_install_seconds": 3.003
+          },
+          {
+            "build_seconds": 10.726,
+            "configure_seconds": 1368.831,
+            "elapsed_seconds": 1498.387,
+            "extract_seconds": 63.242,
             "package": "iproute2-6.14.0",
-            "patch_seconds": 14.716,
-            "target_install_seconds": 9.14
+            "patch_seconds": 12.686,
+            "target_install_seconds": 42.902
           },
           {
-            "build_seconds": 53.763,
-            "configure_seconds": 1227.965,
-            "elapsed_seconds": 1376.264,
-            "extract_seconds": 70.605,
-            "package": "hostapd-2.11",
-            "patch_seconds": 11.792,
-            "target_install_seconds": 12.139
+            "build_seconds": 4.369,
+            "configure_seconds": 1365.009,
+            "elapsed_seconds": 1443.763,
+            "extract_seconds": 60.774,
+            "host_install_seconds": 0.807,
+            "package": "host-python-installer-0.7.0",
+            "patch_seconds": 12.804
           },
           {
-            "build_seconds": 16.29,
-            "configure_seconds": 1209.162,
-            "elapsed_seconds": 1366.702,
-            "extract_seconds": 62.79,
+            "build_seconds": 38.759,
+            "configure_seconds": 1319.67,
+            "elapsed_seconds": 1443.044,
+            "extract_seconds": 59.872,
             "package": "openssl",
-            "patch_seconds": 18.495,
-            "target_install_seconds": 59.965
+            "patch_seconds": 13.347,
+            "target_install_seconds": 11.396
           },
           {
-            "build_seconds": 17.193,
-            "configure_seconds": 868.723,
-            "elapsed_seconds": 1283.246,
-            "extract_seconds": 72.655,
+            "build_seconds": 12.749,
+            "configure_seconds": 1351.501,
+            "elapsed_seconds": 1441.571,
+            "extract_seconds": 64.615,
+            "package": "hostapd-2.11",
+            "patch_seconds": 12.331,
+            "target_install_seconds": 0.375
+          },
+          {
+            "build_seconds": 71.784,
+            "configure_seconds": 1064.31,
+            "elapsed_seconds": 1382.273,
+            "extract_seconds": 65.377,
             "package": "nftables-1.1.0",
-            "patch_seconds": 9.947,
-            "staging_install_seconds": 30.701,
-            "target_install_seconds": 314.729
+            "patch_seconds": 11.7,
+            "staging_install_seconds": 107.796,
+            "target_install_seconds": 169.103
           },
           {
-            "build_seconds": 14.668,
-            "configure_seconds": 885.761,
-            "elapsed_seconds": 1281.314,
-            "extract_seconds": 68.354,
+            "build_seconds": 112.389,
+            "configure_seconds": 1099.21,
+            "elapsed_seconds": 1381.962,
+            "extract_seconds": 63.669,
             "package": "ca-certificates-20250419",
-            "patch_seconds": 13.642,
-            "target_install_seconds": 298.89
+            "patch_seconds": 12.605,
+            "target_install_seconds": 94.088
           }
         ]
       },
@@ -309,60 +309,60 @@
           "start": 512
         },
         {
-          "size": 155783168,
+          "size": 155865088,
           "start": 33554944
         },
         {
           "size": 31457280,
-          "start": 189338112
+          "start": 189420032
         },
         {
           "size": 31457280,
-          "start": 220795392
+          "start": 220877312
         }
       ],
       "phase_timings": [
         {
           "phase": "apt_install",
-          "seconds": 98.894
+          "seconds": 23.817
         },
         {
           "phase": "prepare_buildroot_source",
-          "seconds": 1.717
+          "seconds": 0.893
         },
         {
           "phase": "patch_buildroot_source",
-          "seconds": 0.067
+          "seconds": 0.048
         },
         {
           "phase": "clean_output",
-          "seconds": 0.008
+          "seconds": 0.003
         },
         {
           "phase": "configure_buildroot",
-          "seconds": 3.477
+          "seconds": 1.787
         },
         {
           "phase": "verify_buildroot_config",
-          "seconds": 0.045
+          "seconds": 0.034
         },
         {
           "phase": "buildroot_make",
-          "seconds": 1966.185
+          "seconds": 1863.394
         },
         {
           "phase": "summarize_package_timings",
-          "seconds": 0.267
+          "seconds": 0.133
         },
         {
           "phase": "copy_artifact",
-          "seconds": 0.646
+          "seconds": 0.963
         }
       ],
       "platform": "raspberry-pi-32",
-      "sha256": "bad12d287d8e7265cb2a647c667ed25c8c62da948d08af14aab2b67dd4560d7b",
-      "size": 252252672,
-      "updated_at": "2026-11-24T15:40:29.998450+00:00"
+      "sha256": "c21341124ba6fdb298f833d186b1435abc93a50e7b7e3015831a60837fe9878f",
+      "size": 252334592,
+      "updated_at": "2026-12-03T23:35:52.016001+00:00"
     },
     {
       "assets_partition_size": "30M",
@@ -370,668 +370,301 @@
       "buildroot_version": "2025.02.13",
       "cache": {
         "cache_dir": "/mnt/cache/buildroot/raspberry-pi-5",
-        "output_cache_dir": "/home/runner/work/frameos/frameos/build/buildroot-images/output-cache/46c7177958eacf4c238aeb96",
+        "output_cache_dir": "/home/runner/work/frameos/frameos/build/buildroot-images/output-cache/5d472aba54aeb00474b43433",
         "output_cache_enabled": true,
-        "output_cache_key": "46c7177958eacf4c238aeb9651b67535ad2d5b0582acec06879b5838406b924a",
+        "output_cache_key": "5d472aba54aeb00474b43433dc992b9db5f4bdbea234adc36b1e90e50a07c777",
         "skip_apt_install": false,
         "source_cache_dir": "/home/runner/work/frameos/frameos/build/buildroot-images/source-cache/buildroot-2025.02.13-bootstrap-6"
       },
-      "created_at": "2026-11-24T15:29:24.206528+00:00",
+      "created_at": "2026-12-03T23:34:23.387531+00:00",
       "defconfig": "raspberrypi5_defconfig",
       "docker_image": "debian:bookworm",
       "frameos_partition_size": "30M",
-      "frameos_version": "2026.11.15",
-      "object_key": "buildroot-images/raspberry-pi-5/2026.11.15/raspberry-pi-5-2026.11.15-c345fd19403c94fd.img.gz",
+      "frameos_version": "2026.12.0",
+      "object_key": "buildroot-images/raspberry-pi-5/2026.12.0/raspberry-pi-5-2026.12.0-1657bc75e3697ab5.img.gz",
       "package_timings": {
         "package_count": 133,
         "top_elapsed": [
           {
-            "build_seconds": 29.701,
-            "configure_seconds": 1644.159,
-            "elapsed_seconds": 1769.636,
-            "extract_seconds": 71.463,
+            "build_seconds": 31.087,
+            "configure_seconds": 1964.366,
+            "elapsed_seconds": 2080.627,
+            "extract_seconds": 64.684,
             "package": "busybox-1.37.0",
-            "patch_seconds": 14.657,
-            "target_install_seconds": 9.656
+            "patch_seconds": 10.54,
+            "target_install_seconds": 9.951
           },
           {
-            "build_seconds": 11.079,
-            "configure_seconds": 1608.436,
-            "elapsed_seconds": 1707.613,
-            "extract_seconds": 70.418,
+            "build_seconds": 11.181,
+            "configure_seconds": 1928.703,
+            "elapsed_seconds": 2017.055,
+            "extract_seconds": 64.178,
             "package": "e2fsprogs-1.47.2",
-            "patch_seconds": 15.47,
-            "staging_install_seconds": 1.095,
-            "target_install_seconds": 2.21
+            "patch_seconds": 10.745,
+            "staging_install_seconds": 1.071,
+            "target_install_seconds": 2.248
           },
           {
-            "build_seconds": 7.556,
-            "configure_seconds": 1605.357,
-            "elapsed_seconds": 1700.208,
-            "extract_seconds": 75.043,
+            "build_seconds": 8.149,
+            "configure_seconds": 1924.593,
+            "elapsed_seconds": 2010.054,
+            "extract_seconds": 67.413,
             "package": "network-manager-1.50.2",
-            "patch_seconds": 10.928,
-            "staging_install_seconds": 0.846,
-            "target_install_seconds": 1.324
+            "patch_seconds": 8.6,
+            "staging_install_seconds": 0.829,
+            "target_install_seconds": 1.299
           },
           {
-            "build_seconds": 23.71,
-            "configure_seconds": 1552.906,
-            "elapsed_seconds": 1664.113,
-            "extract_seconds": 70.747,
+            "build_seconds": 25.744,
+            "configure_seconds": 1869.707,
+            "elapsed_seconds": 1971.848,
+            "extract_seconds": 64.112,
             "package": "util-linux-2.40.2",
-            "patch_seconds": 15.215,
-            "staging_install_seconds": 0.931,
-            "target_install_seconds": 1.535
+            "patch_seconds": 10.706,
+            "staging_install_seconds": 0.922,
+            "target_install_seconds": 1.579
           },
           {
-            "build_seconds": 2.083,
-            "configure_seconds": 1542.102,
-            "elapsed_seconds": 1630.644,
-            "extract_seconds": 78.868,
+            "build_seconds": 2.213,
+            "configure_seconds": 1857.11,
+            "elapsed_seconds": 1936.192,
+            "extract_seconds": 69.304,
             "package": "wpa_supplicant-2.11",
-            "patch_seconds": 7.047,
-            "staging_install_seconds": 0.42,
-            "target_install_seconds": 0.544
+            "patch_seconds": 7.002,
+            "staging_install_seconds": 0.429,
+            "target_install_seconds": 0.563
           },
           {
-            "build_seconds": 0.847,
-            "configure_seconds": 1540.475,
-            "elapsed_seconds": 1627.664,
-            "extract_seconds": 71.445,
+            "build_seconds": 1.045,
+            "configure_seconds": 1855.753,
+            "elapsed_seconds": 1932.391,
+            "extract_seconds": 64.637,
             "package": "dnsmasq-2.91",
-            "patch_seconds": 14.617,
-            "target_install_seconds": 0.28
+            "patch_seconds": 10.668,
+            "target_install_seconds": 0.288
           },
           {
-            "build_seconds": 6.799,
-            "configure_seconds": 1523.581,
-            "elapsed_seconds": 1619.031,
-            "extract_seconds": 71.487,
+            "build_seconds": 6.609,
+            "configure_seconds": 1838.952,
+            "elapsed_seconds": 1923.269,
+            "extract_seconds": 64.661,
             "package": "dbus-1.14.10",
-            "patch_seconds": 14.718,
-            "staging_install_seconds": 1.388,
-            "target_install_seconds": 2.446
+            "patch_seconds": 10.654,
+            "staging_install_seconds": 1.412,
+            "target_install_seconds": 2.393
           },
           {
-            "build_seconds": 0.464,
-            "configure_seconds": 1508.381,
-            "elapsed_seconds": 1594.804,
-            "extract_seconds": 69.048,
+            "build_seconds": 0.46,
+            "configure_seconds": 1824.47,
+            "elapsed_seconds": 1899.832,
+            "extract_seconds": 63.306,
             "package": "dosfstools-4.2",
-            "patch_seconds": 16.868,
-            "target_install_seconds": 0.043
+            "patch_seconds": 11.532,
+            "target_install_seconds": 0.064
           },
           {
             "build_seconds": 0.031,
-            "configure_seconds": 1495.656,
-            "elapsed_seconds": 1581.457,
-            "extract_seconds": 68.865,
+            "configure_seconds": 1812.117,
+            "elapsed_seconds": 1887.044,
+            "extract_seconds": 63.215,
             "package": "udev",
-            "patch_seconds": 16.86,
-            "target_install_seconds": 0.045
+            "patch_seconds": 11.631,
+            "target_install_seconds": 0.05
           },
           {
-            "build_seconds": 12.189,
-            "configure_seconds": 1471.116,
-            "elapsed_seconds": 1571.144,
-            "extract_seconds": 68.959,
+            "build_seconds": 12.66,
+            "configure_seconds": 1787.057,
+            "elapsed_seconds": 1876.659,
+            "extract_seconds": 63.421,
             "package": "systemd-256.17",
-            "patch_seconds": 16.755,
-            "staging_install_seconds": 1.238,
-            "target_install_seconds": 2.125
+            "patch_seconds": 11.332,
+            "staging_install_seconds": 1.332,
+            "target_install_seconds": 2.189
           },
           {
-            "build_seconds": 5.605,
-            "configure_seconds": 1419.106,
-            "elapsed_seconds": 1511.461,
-            "extract_seconds": 68.585,
+            "build_seconds": 5.603,
+            "configure_seconds": 1734.419,
+            "elapsed_seconds": 1815.893,
+            "extract_seconds": 63.003,
             "package": "libglib2-2.82.5",
-            "patch_seconds": 17.025,
-            "staging_install_seconds": 0.635,
-            "target_install_seconds": 1.14
+            "patch_seconds": 11.742,
+            "staging_install_seconds": 0.653,
+            "target_install_seconds": 1.126
           },
           {
-            "build_seconds": 29.222,
-            "configure_seconds": 1318.012,
-            "elapsed_seconds": 1458.262,
-            "extract_seconds": 67.357,
-            "host_install_seconds": 25.307,
-            "package": "host-libglib2-2.82.5",
-            "patch_seconds": 18.364
-          },
-          {
-            "build_seconds": 40.367,
-            "configure_seconds": 1326.319,
-            "elapsed_seconds": 1455.98,
-            "extract_seconds": 78.365,
-            "host_install_seconds": 3.374,
+            "build_seconds": 18.873,
+            "configure_seconds": 1664.709,
+            "elapsed_seconds": 1763.023,
+            "extract_seconds": 69.025,
+            "host_install_seconds": 3.217,
             "package": "host-systemd-256.17",
-            "patch_seconds": 7.555
+            "patch_seconds": 7.2
           },
           {
-            "build_seconds": 58.394,
-            "configure_seconds": 1284.621,
-            "elapsed_seconds": 1455.599,
-            "extract_seconds": 74.238,
-            "package": "ffmpeg-6.1.3",
-            "patch_seconds": 11.809,
-            "staging_install_seconds": 26.013,
-            "target_install_seconds": 26.537
-          },
-          {
-            "build_seconds": 483.448,
-            "configure_seconds": 733.775,
-            "elapsed_seconds": 1419.344,
-            "extract_seconds": 89.926,
-            "images_install_seconds": 0.377,
+            "build_seconds": 546.855,
+            "configure_seconds": 1069.064,
+            "elapsed_seconds": 1758.185,
+            "extract_seconds": 77.561,
+            "images_install_seconds": 0.14,
             "package": "linux-custom",
-            "patch_seconds": 57.702,
-            "target_install_seconds": 54.494
+            "patch_seconds": 12.075,
+            "target_install_seconds": 52.631
           },
           {
-            "build_seconds": 9.33,
-            "configure_seconds": 1297.447,
-            "elapsed_seconds": 1393.495,
-            "extract_seconds": 64.323,
-            "host_install_seconds": 1.105,
-            "package": "host-python-jinja2-3.1.6",
-            "patch_seconds": 21.29
+            "build_seconds": 6.611,
+            "configure_seconds": 1667.984,
+            "elapsed_seconds": 1751.459,
+            "extract_seconds": 62.424,
+            "host_install_seconds": 2.238,
+            "package": "host-libglib2-2.82.5",
+            "patch_seconds": 12.203
           },
           {
-            "build_seconds": 0.981,
-            "configure_seconds": 1303.629,
-            "elapsed_seconds": 1392.462,
-            "extract_seconds": 74.504,
+            "build_seconds": 0.654,
+            "configure_seconds": 1650.151,
+            "elapsed_seconds": 1727.403,
+            "extract_seconds": 66.534,
             "package": "libevdev-1.13.1",
-            "patch_seconds": 11.672,
-            "staging_install_seconds": 0.877,
-            "target_install_seconds": 1.676
+            "patch_seconds": 9.413,
+            "staging_install_seconds": 0.349,
+            "target_install_seconds": 0.652
           },
           {
-            "build_seconds": 2.272,
-            "configure_seconds": 1290.63,
-            "elapsed_seconds": 1379.117,
-            "extract_seconds": 65.089,
-            "host_install_seconds": 0.491,
+            "build_seconds": 0.409,
+            "configure_seconds": 1647.276,
+            "elapsed_seconds": 1722.369,
+            "extract_seconds": 61.044,
+            "host_install_seconds": 0.348,
+            "package": "host-python-jinja2-3.1.6",
+            "patch_seconds": 13.293
+          },
+          {
+            "build_seconds": 2.287,
+            "configure_seconds": 1641.323,
+            "elapsed_seconds": 1718.494,
+            "extract_seconds": 61.227,
+            "host_install_seconds": 0.471,
             "package": "host-meson-1.7.0",
-            "patch_seconds": 20.635
+            "patch_seconds": 13.187
           },
           {
-            "build_seconds": 1.466,
-            "configure_seconds": 1290.292,
-            "elapsed_seconds": 1377.759,
-            "extract_seconds": 64.205,
-            "host_install_seconds": 0.379,
+            "build_seconds": 1.009,
+            "configure_seconds": 1641.075,
+            "elapsed_seconds": 1716.798,
+            "extract_seconds": 60.87,
+            "host_install_seconds": 0.408,
             "package": "host-python-markupsafe-3.0.2",
-            "patch_seconds": 21.417
+            "patch_seconds": 13.437
           },
           {
-            "build_seconds": 1.773,
-            "configure_seconds": 1283.839,
-            "elapsed_seconds": 1371.582,
-            "extract_seconds": 63.996,
-            "host_install_seconds": 0.452,
+            "build_seconds": 1.697,
+            "configure_seconds": 1634.545,
+            "elapsed_seconds": 1710.999,
+            "extract_seconds": 60.702,
+            "host_install_seconds": 0.47,
             "package": "host-python-setuptools-80.9.0",
-            "patch_seconds": 21.522
+            "patch_seconds": 13.586
           },
           {
-            "build_seconds": 26.001,
-            "configure_seconds": 1254.809,
-            "elapsed_seconds": 1369.485,
-            "extract_seconds": 63.886,
-            "package": "coreutils-9.5",
-            "patch_seconds": 22.034,
-            "target_install_seconds": 2.756
-          },
-          {
-            "build_seconds": 1.826,
-            "configure_seconds": 1239.31,
-            "elapsed_seconds": 1359.177,
-            "extract_seconds": 64.124,
-            "host_install_seconds": 32.433,
+            "build_seconds": 0.4,
+            "configure_seconds": 1627.711,
+            "elapsed_seconds": 1704.685,
+            "extract_seconds": 60.659,
+            "host_install_seconds": 2.246,
             "package": "host-python-wheel-0.45.1",
-            "patch_seconds": 21.485
+            "patch_seconds": 13.669
           },
           {
-            "build_seconds": 32.322,
-            "configure_seconds": 1236.764,
-            "elapsed_seconds": 1358.805,
-            "extract_seconds": 75.428,
-            "package": "sudo-1.9.17p1",
-            "patch_seconds": 10.788,
-            "target_install_seconds": 3.504
+            "build_seconds": 22.463,
+            "configure_seconds": 1599.331,
+            "elapsed_seconds": 1698.248,
+            "extract_seconds": 60.063,
+            "package": "coreutils-9.5",
+            "patch_seconds": 14.06,
+            "target_install_seconds": 2.331
           },
           {
-            "build_seconds": 28.582,
-            "configure_seconds": 1202.169,
-            "elapsed_seconds": 1320.084,
-            "extract_seconds": 66.332,
-            "package": "kmod-33",
-            "patch_seconds": 19.411,
-            "staging_install_seconds": 2.103,
-            "target_install_seconds": 3.591
-          },
-          {
-            "build_seconds": 43.773,
-            "configure_seconds": 1184.394,
-            "elapsed_seconds": 1318.77,
-            "extract_seconds": 64.026,
-            "host_install_seconds": 4.987,
+            "build_seconds": 0.294,
+            "configure_seconds": 1622.955,
+            "elapsed_seconds": 1698.025,
+            "extract_seconds": 60.499,
+            "host_install_seconds": 0.505,
             "package": "host-python-pypa-build-1.2.2",
-            "patch_seconds": 21.591
+            "patch_seconds": 13.772
           },
           {
-            "build_seconds": 45.753,
-            "configure_seconds": 1179.857,
-            "elapsed_seconds": 1318.123,
-            "extract_seconds": 73.794,
-            "package": "gnutls-3.8.12",
-            "patch_seconds": 12.189,
-            "staging_install_seconds": 4.607,
-            "target_install_seconds": 6.531
+            "build_seconds": 60.015,
+            "configure_seconds": 1555.503,
+            "elapsed_seconds": 1696.071,
+            "extract_seconds": 66.221,
+            "package": "ffmpeg-6.1.3",
+            "patch_seconds": 9.365,
+            "staging_install_seconds": 1.895,
+            "target_install_seconds": 4.967
           },
           {
-            "build_seconds": 4.732,
-            "configure_seconds": 1176.188,
-            "elapsed_seconds": 1286.344,
-            "extract_seconds": 73.232,
-            "package": "hostapd-2.11",
-            "patch_seconds": 12.845,
-            "target_install_seconds": 19.347
+            "build_seconds": 30.872,
+            "configure_seconds": 1582.306,
+            "elapsed_seconds": 1694.332,
+            "extract_seconds": 67.625,
+            "package": "sudo-1.9.17p1",
+            "patch_seconds": 8.62,
+            "target_install_seconds": 4.909
           },
           {
-            "build_seconds": 6.588,
-            "configure_seconds": 1172.545,
-            "elapsed_seconds": 1265.851,
-            "extract_seconds": 63.246,
-            "package": "openssl",
-            "patch_seconds": 22.682,
-            "target_install_seconds": 0.79
+            "build_seconds": 10.432,
+            "configure_seconds": 1550.739,
+            "elapsed_seconds": 1692.39,
+            "extract_seconds": 61.929,
+            "package": "kmod-33",
+            "patch_seconds": 12.769,
+            "staging_install_seconds": 28.102,
+            "target_install_seconds": 56.521
           },
           {
-            "build_seconds": 5.433,
-            "configure_seconds": 1167.419,
-            "elapsed_seconds": 1264.763,
-            "extract_seconds": 64.1,
-            "host_install_seconds": 6.26,
+            "build_seconds": 0.3,
+            "configure_seconds": 1532.952,
+            "elapsed_seconds": 1633.15,
+            "extract_seconds": 60.489,
+            "host_install_seconds": 25.659,
             "package": "host-python-pyproject-hooks-1.2.0",
-            "patch_seconds": 21.551
+            "patch_seconds": 13.75
           },
           {
-            "build_seconds": 10.843,
-            "configure_seconds": 1163.807,
-            "elapsed_seconds": 1263.611,
-            "extract_seconds": 69.739,
-            "package": "iproute2-6.14.0",
-            "patch_seconds": 16.191,
-            "target_install_seconds": 3.031
-          }
-        ]
-      },
-      "partitions": [
-        {
-          "size": 67108864,
-          "start": 512
-        },
-        {
-          "size": 187621376,
-          "start": 67109376
-        },
-        {
-          "size": 31457280,
-          "start": 254730752
-        },
-        {
-          "size": 31457280,
-          "start": 286188032
-        }
-      ],
-      "phase_timings": [
-        {
-          "phase": "apt_install",
-          "seconds": 98.901
-        },
-        {
-          "phase": "prepare_buildroot_source",
-          "seconds": 2.349
-        },
-        {
-          "phase": "patch_buildroot_source",
-          "seconds": 0.041
-        },
-        {
-          "phase": "clean_output",
-          "seconds": 0.006
-        },
-        {
-          "phase": "configure_buildroot",
-          "seconds": 2.724
-        },
-        {
-          "phase": "verify_buildroot_config",
-          "seconds": 0.032
-        },
-        {
-          "phase": "buildroot_make",
-          "seconds": 1871.286
-        },
-        {
-          "phase": "summarize_package_timings",
-          "seconds": 0.166
-        },
-        {
-          "phase": "copy_artifact",
-          "seconds": 0.824
-        }
-      ],
-      "platform": "raspberry-pi-5",
-      "sha256": "c345fd19403c94fdf4f07f0feb956683c4e8ee01928ac1d121f08a5e5f7bca09",
-      "size": 317645312,
-      "updated_at": "2026-11-24T15:40:19.846783+00:00"
-    },
-    {
-      "assets_partition_size": "30M",
-      "buildroot_apt_deps": "bc bison build-essential ca-certificates cpio curl file flex g++ gfortran genimage git dosfstools e2fsprogs libncurses-dev libssl-dev make mtools perl python3 rsync unzip wget xdg-utils xz-utils",
-      "buildroot_version": "2025.02.13",
-      "cache": {
-        "cache_dir": "/mnt/cache/buildroot/raspberry-pi-64",
-        "output_cache_dir": "/home/runner/work/frameos/frameos/build/buildroot-images/output-cache/8ad1bcb89c6d4d5d47de4bc6",
-        "output_cache_enabled": true,
-        "output_cache_key": "8ad1bcb89c6d4d5d47de4bc636f2e83d80df969b1a211866dd5b08a447d65e6c",
-        "skip_apt_install": false,
-        "source_cache_dir": "/home/runner/work/frameos/frameos/build/buildroot-images/source-cache/buildroot-2025.02.13-bootstrap-6"
-      },
-      "created_at": "2026-11-24T15:39:17.593925+00:00",
-      "defconfig": "raspberrypizero2w_64_defconfig",
-      "docker_image": "debian:bookworm",
-      "frameos_partition_size": "30M",
-      "frameos_version": "2026.11.15",
-      "object_key": "buildroot-images/raspberry-pi-64/2026.11.15/raspberry-pi-64-2026.11.15-9ab25da9e16978ea.img.gz",
-      "package_timings": {
-        "package_count": 133,
-        "top_elapsed": [
-          {
-            "build_seconds": 32.116,
-            "configure_seconds": 2231.566,
-            "elapsed_seconds": 2360.103,
-            "extract_seconds": 70.506,
-            "package": "busybox-1.37.0",
-            "patch_seconds": 15.128,
-            "target_install_seconds": 10.788
-          },
-          {
-            "build_seconds": 11.139,
-            "configure_seconds": 2196.04,
-            "elapsed_seconds": 2294.756,
-            "extract_seconds": 69.926,
-            "package": "e2fsprogs-1.47.2",
-            "patch_seconds": 15.347,
-            "staging_install_seconds": 1.096,
-            "target_install_seconds": 2.305
-          },
-          {
-            "build_seconds": 8.839,
-            "configure_seconds": 2189.658,
-            "elapsed_seconds": 2285.04,
-            "extract_seconds": 73.371,
-            "package": "network-manager-1.50.2",
-            "patch_seconds": 11.791,
-            "staging_install_seconds": 0.904,
-            "target_install_seconds": 1.382
-          },
-          {
-            "build_seconds": 29.195,
-            "configure_seconds": 2132.738,
-            "elapsed_seconds": 2248.988,
-            "extract_seconds": 70.154,
-            "package": "util-linux-2.40.2",
-            "patch_seconds": 15.095,
-            "staging_install_seconds": 1.047,
-            "target_install_seconds": 1.807
-          },
-          {
-            "build_seconds": 2.298,
-            "configure_seconds": 2119.666,
-            "elapsed_seconds": 2207.991,
-            "extract_seconds": 75.79,
-            "package": "wpa_supplicant-2.11",
-            "patch_seconds": 9.709,
-            "staging_install_seconds": 0.403,
-            "target_install_seconds": 0.528
-          },
-          {
-            "build_seconds": 0.984,
-            "configure_seconds": 2119.513,
-            "elapsed_seconds": 2206.062,
-            "extract_seconds": 70.121,
-            "package": "dnsmasq-2.91",
-            "patch_seconds": 15.132,
-            "target_install_seconds": 0.312
-          },
-          {
-            "build_seconds": 8.006,
-            "configure_seconds": 2101.182,
-            "elapsed_seconds": 2197.3,
-            "extract_seconds": 70.367,
-            "package": "dbus-1.14.10",
-            "patch_seconds": 15.167,
-            "staging_install_seconds": 1.382,
-            "target_install_seconds": 2.578
-          },
-          {
-            "build_seconds": 0.502,
-            "configure_seconds": 2084.907,
-            "elapsed_seconds": 2170.729,
-            "extract_seconds": 69.287,
-            "package": "dosfstools-4.2",
-            "patch_seconds": 15.971,
-            "target_install_seconds": 0.062
-          },
-          {
-            "build_seconds": 0.039,
-            "configure_seconds": 2072.004,
-            "elapsed_seconds": 2157.303,
-            "extract_seconds": 69.256,
-            "package": "udev",
-            "patch_seconds": 15.956,
-            "target_install_seconds": 0.048
-          },
-          {
-            "build_seconds": 13.144,
-            "configure_seconds": 2046.508,
-            "elapsed_seconds": 2146.966,
-            "extract_seconds": 69.35,
-            "package": "systemd-256.17",
-            "patch_seconds": 15.749,
-            "staging_install_seconds": 1.312,
-            "target_install_seconds": 2.215
-          },
-          {
-            "build_seconds": 1166.153,
-            "configure_seconds": 772.67,
-            "elapsed_seconds": 2114.296,
-            "extract_seconds": 93.721,
-            "images_install_seconds": 0.151,
-            "package": "linux-custom",
-            "patch_seconds": 15.606,
-            "target_install_seconds": 66.147
-          },
-          {
-            "build_seconds": 8.136,
-            "configure_seconds": 1983.049,
-            "elapsed_seconds": 2077.436,
-            "extract_seconds": 69.01,
-            "package": "libglib2-2.82.5",
-            "patch_seconds": 15.995,
-            "staging_install_seconds": 0.762,
-            "target_install_seconds": 1.246
-          },
-          {
-            "build_seconds": 48.198,
-            "configure_seconds": 1882.041,
-            "elapsed_seconds": 2018.83,
-            "extract_seconds": 75.268,
-            "host_install_seconds": 3.281,
-            "package": "host-systemd-256.17",
-            "patch_seconds": 10.043
-          },
-          {
-            "build_seconds": 13.282,
-            "configure_seconds": 1883.991,
-            "elapsed_seconds": 1983.806,
-            "extract_seconds": 68.015,
-            "host_install_seconds": 1.943,
-            "package": "host-libglib2-2.82.5",
-            "patch_seconds": 16.576
-          },
-          {
-            "build_seconds": 1.302,
-            "configure_seconds": 1866.626,
-            "elapsed_seconds": 1958.278,
-            "extract_seconds": 72.508,
-            "package": "libevdev-1.13.1",
-            "patch_seconds": 12.778,
-            "staging_install_seconds": 3.41,
-            "target_install_seconds": 5.065
-          },
-          {
-            "build_seconds": 0.862,
-            "configure_seconds": 1864.41,
-            "elapsed_seconds": 1951.333,
-            "extract_seconds": 66.319,
-            "host_install_seconds": 1.48,
-            "package": "host-python-jinja2-3.1.6",
-            "patch_seconds": 18.262
-          },
-          {
-            "build_seconds": 3.301,
-            "configure_seconds": 1856.934,
-            "elapsed_seconds": 1946.547,
-            "extract_seconds": 66.644,
-            "host_install_seconds": 1.59,
-            "package": "host-meson-1.7.0",
-            "patch_seconds": 18.078
-          },
-          {
-            "build_seconds": 1.211,
-            "configure_seconds": 1856.962,
-            "elapsed_seconds": 1943.076,
-            "extract_seconds": 66.183,
-            "host_install_seconds": 0.337,
-            "package": "host-python-markupsafe-3.0.2",
-            "patch_seconds": 18.383
-          },
-          {
-            "build_seconds": 6.186,
-            "configure_seconds": 1803.589,
-            "elapsed_seconds": 1931.989,
-            "extract_seconds": 66.003,
-            "host_install_seconds": 37.819,
-            "package": "host-python-setuptools-80.9.0",
-            "patch_seconds": 18.392
-          },
-          {
-            "build_seconds": 37.492,
-            "configure_seconds": 1805.118,
-            "elapsed_seconds": 1931.357,
-            "extract_seconds": 73.22,
-            "package": "ffmpeg-6.1.3",
-            "patch_seconds": 12.072,
-            "staging_install_seconds": 1.803,
-            "target_install_seconds": 3.455
-          },
-          {
-            "build_seconds": 20.802,
-            "configure_seconds": 1784.431,
-            "elapsed_seconds": 1893.642,
-            "extract_seconds": 66.329,
-            "package": "coreutils-9.5",
-            "patch_seconds": 19.178,
-            "target_install_seconds": 2.902
-          },
-          {
-            "build_seconds": 25.945,
-            "configure_seconds": 1767.013,
-            "elapsed_seconds": 1884.956,
-            "extract_seconds": 73.655,
-            "package": "sudo-1.9.17p1",
-            "patch_seconds": 11.764,
-            "target_install_seconds": 6.579
-          },
-          {
-            "build_seconds": 2.652,
-            "configure_seconds": 1767.173,
-            "elapsed_seconds": 1855.399,
-            "extract_seconds": 65.904,
-            "host_install_seconds": 1.059,
-            "package": "host-python-wheel-0.45.1",
-            "patch_seconds": 18.611
-          },
-          {
-            "build_seconds": 22.438,
-            "configure_seconds": 1738.784,
-            "elapsed_seconds": 1853.726,
-            "extract_seconds": 67.569,
-            "package": "kmod-33",
-            "patch_seconds": 17.166,
-            "staging_install_seconds": 5.227,
-            "target_install_seconds": 7.769
-          },
-          {
-            "build_seconds": 36.873,
-            "configure_seconds": 1717.953,
-            "elapsed_seconds": 1849.379,
-            "extract_seconds": 72.687,
-            "package": "gnutls-3.8.12",
-            "patch_seconds": 12.575,
-            "staging_install_seconds": 4.065,
-            "target_install_seconds": 9.291
-          },
-          {
-            "build_seconds": 3.55,
-            "configure_seconds": 1715.204,
-            "elapsed_seconds": 1820.63,
-            "extract_seconds": 71.797,
-            "package": "hostapd-2.11",
-            "patch_seconds": 13.545,
-            "target_install_seconds": 16.534
-          },
-          {
-            "build_seconds": 0.943,
-            "configure_seconds": 1719.232,
-            "elapsed_seconds": 1807.378,
-            "extract_seconds": 66.071,
-            "host_install_seconds": 2.545,
-            "package": "host-python-pypa-build-1.2.2",
-            "patch_seconds": 18.587
-          },
-          {
-            "build_seconds": 1.157,
-            "configure_seconds": 1714.368,
-            "elapsed_seconds": 1801.551,
-            "extract_seconds": 64.5,
-            "package": "openssl",
-            "patch_seconds": 20.877,
-            "target_install_seconds": 0.649
-          },
-          {
-            "build_seconds": 3.715,
-            "configure_seconds": 1705.157,
-            "elapsed_seconds": 1798.718,
-            "extract_seconds": 65.975,
-            "host_install_seconds": 4.988,
+            "build_seconds": 2.437,
+            "configure_seconds": 1530.75,
+            "elapsed_seconds": 1632.827,
+            "extract_seconds": 60.41,
+            "host_install_seconds": 25.375,
             "package": "host-python-packaging-24.2",
-            "patch_seconds": 18.883
+            "patch_seconds": 13.855
           },
           {
-            "build_seconds": 1.789,
-            "configure_seconds": 1707.167,
-            "elapsed_seconds": 1798.589,
-            "extract_seconds": 65.932,
-            "host_install_seconds": 4.962,
-            "package": "host-python-pyproject-hooks-1.2.0",
-            "patch_seconds": 18.739
+            "build_seconds": 17.723,
+            "configure_seconds": 1510.893,
+            "elapsed_seconds": 1604.51,
+            "extract_seconds": 63.851,
+            "package": "iproute2-6.14.0",
+            "patch_seconds": 11.155,
+            "target_install_seconds": 0.888
+          },
+          {
+            "build_seconds": 11.085,
+            "configure_seconds": 1511.158,
+            "elapsed_seconds": 1602.217,
+            "extract_seconds": 59.432,
+            "package": "openssl",
+            "patch_seconds": 14.654,
+            "target_install_seconds": 5.888
+          },
+          {
+            "build_seconds": 4.81,
+            "configure_seconds": 1518.817,
+            "elapsed_seconds": 1600.549,
+            "extract_seconds": 65.855,
+            "package": "hostapd-2.11",
+            "patch_seconds": 9.752,
+            "target_install_seconds": 1.315
           }
         ]
       },
@@ -1041,38 +674,38 @@
           "start": 512
         },
         {
-          "size": 189739008,
+          "size": 187707392,
           "start": 67109376
         },
         {
           "size": 31457280,
-          "start": 256848384
+          "start": 254816768
         },
         {
           "size": 31457280,
-          "start": 288305664
+          "start": 286274048
         }
       ],
       "phase_timings": [
         {
           "phase": "apt_install",
-          "seconds": 102.697
+          "seconds": 23.745
         },
         {
           "phase": "prepare_buildroot_source",
-          "seconds": 2.128
+          "seconds": 0.985
         },
         {
           "phase": "patch_buildroot_source",
-          "seconds": 0.058
+          "seconds": 0.046
         },
         {
           "phase": "clean_output",
-          "seconds": 0.002
+          "seconds": 0.003
         },
         {
           "phase": "configure_buildroot",
-          "seconds": 2.695
+          "seconds": 1.749
         },
         {
           "phase": "verify_buildroot_config",
@@ -1080,21 +713,386 @@
         },
         {
           "phase": "buildroot_make",
-          "seconds": 2458.361
+          "seconds": 2170.663
         },
         {
           "phase": "summarize_package_timings",
-          "seconds": 0.167
+          "seconds": 0.169
         },
         {
           "phase": "copy_artifact",
-          "seconds": 0.841
+          "seconds": 0.798
+        }
+      ],
+      "platform": "raspberry-pi-5",
+      "sha256": "1657bc75e3697ab5b116ad81fa2c8a7d3c848bb3bd2c705a3459ce785e2a8f9e",
+      "size": 317731328,
+      "updated_at": "2026-12-04T00:03:44.481691+00:00"
+    },
+    {
+      "assets_partition_size": "30M",
+      "buildroot_apt_deps": "bc bison build-essential ca-certificates cpio curl file flex g++ gfortran genimage git dosfstools e2fsprogs libncurses-dev libssl-dev make mtools perl python3 rsync unzip wget xdg-utils xz-utils",
+      "buildroot_version": "2025.02.13",
+      "cache": {
+        "cache_dir": "/mnt/cache/buildroot/raspberry-pi-64",
+        "output_cache_dir": "/home/runner/work/frameos/frameos/build/buildroot-images/output-cache/90a9240184087d4870b23675",
+        "output_cache_enabled": true,
+        "output_cache_key": "90a9240184087d4870b23675b1db683197f27d4fae9d7f06815487caa28c7147",
+        "skip_apt_install": false,
+        "source_cache_dir": "/home/runner/work/frameos/frameos/build/buildroot-images/source-cache/buildroot-2025.02.13-bootstrap-6"
+      },
+      "created_at": "2026-12-03T23:34:48.095716+00:00",
+      "defconfig": "raspberrypizero2w_64_defconfig",
+      "docker_image": "debian:bookworm",
+      "frameos_partition_size": "30M",
+      "frameos_version": "2026.12.0",
+      "object_key": "buildroot-images/raspberry-pi-64/2026.12.0/raspberry-pi-64-2026.12.0-503c5f559c5b0a0b.img.gz",
+      "package_timings": {
+        "package_count": 133,
+        "top_elapsed": [
+          {
+            "build_seconds": 30.831,
+            "configure_seconds": 1983.661,
+            "elapsed_seconds": 2100.306,
+            "extract_seconds": 64.96,
+            "package": "busybox-1.37.0",
+            "patch_seconds": 10.51,
+            "target_install_seconds": 10.345
+          },
+          {
+            "build_seconds": 11.073,
+            "configure_seconds": 1948.178,
+            "elapsed_seconds": 2036.674,
+            "extract_seconds": 64.354,
+            "package": "e2fsprogs-1.47.2",
+            "patch_seconds": 10.843,
+            "staging_install_seconds": 1.016,
+            "target_install_seconds": 2.227
+          },
+          {
+            "build_seconds": 8.277,
+            "configure_seconds": 1943.408,
+            "elapsed_seconds": 2029.396,
+            "extract_seconds": 67.65,
+            "package": "network-manager-1.50.2",
+            "patch_seconds": 8.734,
+            "staging_install_seconds": 0.847,
+            "target_install_seconds": 1.328
+          },
+          {
+            "build_seconds": 26.06,
+            "configure_seconds": 1888.862,
+            "elapsed_seconds": 1991.776,
+            "extract_seconds": 64.44,
+            "package": "util-linux-2.40.2",
+            "patch_seconds": 10.706,
+            "staging_install_seconds": 1.022,
+            "target_install_seconds": 1.709
+          },
+          {
+            "build_seconds": 2.1,
+            "configure_seconds": 1876.244,
+            "elapsed_seconds": 1955.638,
+            "extract_seconds": 69.481,
+            "package": "wpa_supplicant-2.11",
+            "patch_seconds": 7.281,
+            "staging_install_seconds": 0.408,
+            "target_install_seconds": 0.533
+          },
+          {
+            "build_seconds": 0.945,
+            "configure_seconds": 1875.153,
+            "elapsed_seconds": 1951.863,
+            "extract_seconds": 64.91,
+            "package": "dnsmasq-2.91",
+            "patch_seconds": 10.552,
+            "target_install_seconds": 0.304
+          },
+          {
+            "build_seconds": 7.273,
+            "configure_seconds": 1857.754,
+            "elapsed_seconds": 1943.104,
+            "extract_seconds": 65.04,
+            "package": "dbus-1.14.10",
+            "patch_seconds": 10.519,
+            "staging_install_seconds": 1.4,
+            "target_install_seconds": 2.519
+          },
+          {
+            "build_seconds": 0.404,
+            "configure_seconds": 1842.352,
+            "elapsed_seconds": 1917.971,
+            "extract_seconds": 63.75,
+            "package": "dosfstools-4.2",
+            "patch_seconds": 11.407,
+            "target_install_seconds": 0.058
+          },
+          {
+            "build_seconds": 0.036,
+            "configure_seconds": 1829.816,
+            "elapsed_seconds": 1905.039,
+            "extract_seconds": 63.669,
+            "package": "udev",
+            "patch_seconds": 11.479,
+            "target_install_seconds": 0.039
+          },
+          {
+            "build_seconds": 12.301,
+            "configure_seconds": 1805.448,
+            "elapsed_seconds": 1894.881,
+            "extract_seconds": 63.797,
+            "package": "systemd-256.17",
+            "patch_seconds": 11.222,
+            "staging_install_seconds": 1.251,
+            "target_install_seconds": 2.113
+          },
+          {
+            "build_seconds": 5.613,
+            "configure_seconds": 1753.48,
+            "elapsed_seconds": 1835.255,
+            "extract_seconds": 63.435,
+            "package": "libglib2-2.82.5",
+            "patch_seconds": 11.59,
+            "staging_install_seconds": 0.658,
+            "target_install_seconds": 1.137
+          },
+          {
+            "build_seconds": 569.847,
+            "configure_seconds": 1085.301,
+            "elapsed_seconds": 1807.821,
+            "extract_seconds": 77.694,
+            "images_install_seconds": 0.179,
+            "package": "linux-custom",
+            "patch_seconds": 12.554,
+            "target_install_seconds": 62.426
+          },
+          {
+            "build_seconds": 19.175,
+            "configure_seconds": 1681.483,
+            "elapsed_seconds": 1780.485,
+            "extract_seconds": 69.218,
+            "host_install_seconds": 3.189,
+            "package": "host-systemd-256.17",
+            "patch_seconds": 7.42
+          },
+          {
+            "build_seconds": 7.02,
+            "configure_seconds": 1684.64,
+            "elapsed_seconds": 1768.963,
+            "extract_seconds": 62.934,
+            "host_install_seconds": 2.409,
+            "package": "host-libglib2-2.82.5",
+            "patch_seconds": 11.96
+          },
+          {
+            "build_seconds": 1.657,
+            "configure_seconds": 1667.117,
+            "elapsed_seconds": 1747.0,
+            "extract_seconds": 66.863,
+            "package": "libevdev-1.13.1",
+            "patch_seconds": 9.482,
+            "staging_install_seconds": 1.056,
+            "target_install_seconds": 1.881
+          },
+          {
+            "build_seconds": 0.386,
+            "configure_seconds": 1663.788,
+            "elapsed_seconds": 1739.188,
+            "extract_seconds": 61.51,
+            "host_install_seconds": 0.409,
+            "package": "host-python-jinja2-3.1.6",
+            "patch_seconds": 13.095
+          },
+          {
+            "build_seconds": 3.096,
+            "configure_seconds": 1656.46,
+            "elapsed_seconds": 1734.769,
+            "extract_seconds": 61.691,
+            "host_install_seconds": 0.512,
+            "package": "host-meson-1.7.0",
+            "patch_seconds": 13.01
+          },
+          {
+            "build_seconds": 1.249,
+            "configure_seconds": 1656.129,
+            "elapsed_seconds": 1732.577,
+            "extract_seconds": 61.322,
+            "host_install_seconds": 0.611,
+            "package": "host-python-markupsafe-3.0.2",
+            "patch_seconds": 13.266
+          },
+          {
+            "build_seconds": 1.682,
+            "configure_seconds": 1649.902,
+            "elapsed_seconds": 1726.645,
+            "extract_seconds": 61.206,
+            "host_install_seconds": 0.48,
+            "package": "host-python-setuptools-80.9.0",
+            "patch_seconds": 13.375
+          },
+          {
+            "build_seconds": 0.429,
+            "configure_seconds": 1644.926,
+            "elapsed_seconds": 1720.317,
+            "extract_seconds": 61.103,
+            "host_install_seconds": 0.387,
+            "package": "host-python-wheel-0.45.1",
+            "patch_seconds": 13.472
+          },
+          {
+            "build_seconds": 24.792,
+            "configure_seconds": 1613.532,
+            "elapsed_seconds": 1716.015,
+            "extract_seconds": 60.621,
+            "package": "coreutils-9.5",
+            "patch_seconds": 13.78,
+            "target_install_seconds": 3.291
+          },
+          {
+            "build_seconds": 64.038,
+            "configure_seconds": 1569.175,
+            "elapsed_seconds": 1712.091,
+            "extract_seconds": 66.646,
+            "package": "ffmpeg-6.1.3",
+            "patch_seconds": 9.185,
+            "staging_install_seconds": 1.885,
+            "target_install_seconds": 3.048
+          },
+          {
+            "build_seconds": 29.995,
+            "configure_seconds": 1601.813,
+            "elapsed_seconds": 1711.463,
+            "extract_seconds": 67.836,
+            "package": "sudo-1.9.17p1",
+            "patch_seconds": 8.821,
+            "target_install_seconds": 2.999
+          },
+          {
+            "build_seconds": 32.414,
+            "configure_seconds": 1576.444,
+            "elapsed_seconds": 1710.934,
+            "extract_seconds": 61.059,
+            "host_install_seconds": 27.486,
+            "package": "host-python-pypa-build-1.2.2",
+            "patch_seconds": 13.532
+          },
+          {
+            "build_seconds": 8.743,
+            "configure_seconds": 1570.263,
+            "elapsed_seconds": 1710.724,
+            "extract_seconds": 62.377,
+            "package": "kmod-33",
+            "patch_seconds": 12.584,
+            "staging_install_seconds": 29.557,
+            "target_install_seconds": 56.758
+          },
+          {
+            "build_seconds": 4.99,
+            "configure_seconds": 1538.795,
+            "elapsed_seconds": 1622.397,
+            "extract_seconds": 60.998,
+            "host_install_seconds": 4.091,
+            "package": "host-python-pyproject-hooks-1.2.0",
+            "patch_seconds": 13.523
+          },
+          {
+            "build_seconds": 7.324,
+            "configure_seconds": 1536.106,
+            "elapsed_seconds": 1622.289,
+            "extract_seconds": 60.918,
+            "host_install_seconds": 4.362,
+            "package": "host-python-packaging-24.2",
+            "patch_seconds": 13.579
+          },
+          {
+            "build_seconds": 13.465,
+            "configure_seconds": 1531.607,
+            "elapsed_seconds": 1621.802,
+            "extract_seconds": 64.178,
+            "package": "iproute2-6.14.0",
+            "patch_seconds": 11.088,
+            "target_install_seconds": 1.464
+          },
+          {
+            "build_seconds": 0.709,
+            "configure_seconds": 1533.155,
+            "elapsed_seconds": 1618.245,
+            "extract_seconds": 60.096,
+            "package": "openssl",
+            "patch_seconds": 14.279,
+            "target_install_seconds": 10.006
+          },
+          {
+            "build_seconds": 4.422,
+            "configure_seconds": 1535.787,
+            "elapsed_seconds": 1616.85,
+            "extract_seconds": 66.162,
+            "package": "hostapd-2.11",
+            "patch_seconds": 9.799,
+            "target_install_seconds": 0.68
+          }
+        ]
+      },
+      "partitions": [
+        {
+          "size": 67108864,
+          "start": 512
+        },
+        {
+          "size": 189825024,
+          "start": 67109376
+        },
+        {
+          "size": 31457280,
+          "start": 256934400
+        },
+        {
+          "size": 31457280,
+          "start": 288391680
+        }
+      ],
+      "phase_timings": [
+        {
+          "phase": "apt_install",
+          "seconds": 23.944
+        },
+        {
+          "phase": "prepare_buildroot_source",
+          "seconds": 0.896
+        },
+        {
+          "phase": "patch_buildroot_source",
+          "seconds": 0.049
+        },
+        {
+          "phase": "clean_output",
+          "seconds": 0.002
+        },
+        {
+          "phase": "configure_buildroot",
+          "seconds": 1.777
+        },
+        {
+          "phase": "verify_buildroot_config",
+          "seconds": 0.031
+        },
+        {
+          "phase": "buildroot_make",
+          "seconds": 2195.41
+        },
+        {
+          "phase": "summarize_package_timings",
+          "seconds": 0.133
+        },
+        {
+          "phase": "copy_artifact",
+          "seconds": 0.8
         }
       ],
       "platform": "raspberry-pi-64",
-      "sha256": "9ab25da9e16978ead2b1b0e29e1437ffbe595bb7b35c96e7ee5cb1b977607bdc",
-      "size": 319762944,
-      "updated_at": "2026-11-24T15:40:27.038616+00:00"
+      "sha256": "503c5f559c5b0a0b0f704e5839d479d12fc156181df4a8bb7313a9b633b8d1b0",
+      "size": 319848960,
+      "updated_at": "2026-12-03T23:35:59.654085+00:00"
     },
     {
       "assets_partition_size": "30M",
