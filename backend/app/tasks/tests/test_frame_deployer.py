@@ -418,6 +418,7 @@ async def test_make_local_modifications_writes_no_loader_for_program_apps(tmp_pa
     compiled scenes went (2026.12.0): a loader for one names a file that does
     not exist and fails the build."""
     import shutil
+    from typing import Any, cast
 
     from app.drivers.drivers import DRIVERS as ALL_DRIVERS
 
@@ -429,9 +430,9 @@ async def test_make_local_modifications_writes_no_loader_for_program_apps(tmp_pa
     stale.write_text("# left by an older build\n", encoding="utf-8")
 
     deployer = FrameDeployer(
-        db=None,
-        redis=None,
-        frame=SimpleNamespace(id=1),
+        db=cast(Any, None),
+        redis=cast(Any, None),
+        frame=cast(Any, SimpleNamespace(id=1)),
         nim_path="/usr/bin/nim",
         temp_dir=str(tmp_path / "work"),
     )
