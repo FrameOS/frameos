@@ -5,6 +5,7 @@ import { frameFormSceneErrors } from '../scenes/frame/frameFormSceneErrors'
 import { convertSceneWithFeedback, postSceneConversion, type SceneConversionResult } from '../utils/sceneConvert'
 import { DEFAULT_REFRESH_INTERVAL_SECONDS } from '../utils/refreshInterval'
 import { collapseSceneApps } from '../utils/sceneApp'
+import { typedSceneForSave } from '../utils/typedSceneForSave'
 import type { DeepPartial, DeepPartialMap, FieldName, ValidationErrorType } from 'kea-forms'
 
 // In-memory replacement for frameLogic's editor-facing slice, used by the
@@ -170,10 +171,11 @@ export type embedFrameLogicType = MakeLogicType<embedFrameLogicValues, embedFram
   embedFrameLogicMeta
 
 /** What the editor hands its host (a preview, the AI, a save): a graph of
- * one app drawn whole written as that app (docs/scene-apps.md). It came in
- * expanded (sanitizeIncomingScenes), so the editor itself works on graphs. */
+ * one app drawn whole written as that app, its values typed
+ * (docs/scene-apps.md). It came in expanded (sanitizeIncomingScenes), so the
+ * editor itself works on graphs. */
 function scenesOut(scenes: FrameScene[] | undefined): FrameScene[] {
-  return collapseSceneApps(scenes ?? [])
+  return collapseSceneApps((scenes ?? []).map((scene) => typedSceneForSave(scene)))
 }
 
 export const embedFrameLogic = kea<embedFrameLogicType>([
