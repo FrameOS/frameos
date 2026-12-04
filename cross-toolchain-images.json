@@ -2,61 +2,61 @@
   "images": {
     "frameos/frameos-cross-toolchain:debian_bookworm-linux_amd64-latest": {
       "base_image": "debian:bookworm",
-      "digest": "sha256:6c5970440a0c7c30ad9778afddabcc34ee928bd36c4ae8fbf048ffdd0863d1f1",
+      "digest": "sha256:cb15723568500001ac6dea83993081c0405c6e399fe02e10d930e5697864921b",
       "platform": "linux/amd64",
       "tag": "latest"
     },
     "frameos/frameos-cross-toolchain:debian_bookworm-linux_arm64-latest": {
       "base_image": "debian:bookworm",
-      "digest": "sha256:3b839a4feb3c2831851e3468f723cd9d187b2dd0ed075cdbf2e33d743c60c9a0",
+      "digest": "sha256:e0b52640fd0ea46fd1d616c1a94d41368ab65a0d71d40dbe4102847c622e5453",
       "platform": "linux/arm64",
       "tag": "latest"
     },
     "frameos/frameos-cross-toolchain:debian_bookworm-linux_arm_v7-latest": {
       "base_image": "debian:bookworm",
-      "digest": "sha256:0d3ca5a87c3627de61e9648f3f91f1117a90e7460d50076a4b71e10904c169a3",
+      "digest": "sha256:297449f160a451995c0779d6c23ed95725da712d972e88186bc8cf8bf3a228ff",
       "platform": "linux/arm/v7",
       "tag": "latest"
     },
     "frameos/frameos-cross-toolchain:debian_trixie-linux_amd64-latest": {
       "base_image": "debian:trixie",
-      "digest": "sha256:3941511face2b3ccc4ea6864c9142794e86fae27634459a739c0be7e3f9829c6",
+      "digest": "sha256:e243937259be4d914868c6e3ad7ad4a666decc83c6662f227103f71866feeb49",
       "platform": "linux/amd64",
       "tag": "latest"
     },
     "frameos/frameos-cross-toolchain:debian_trixie-linux_arm64-latest": {
       "base_image": "debian:trixie",
-      "digest": "sha256:6ffd4bd8cd53fac22e4b2c4f1edcfc74bb02d4008806aca476521f5564014cc8",
+      "digest": "sha256:67811150bd3b2451b30e27797bde61152cd03c5f9a630b1330c46f42cf608414",
       "platform": "linux/arm64",
       "tag": "latest"
     },
     "frameos/frameos-cross-toolchain:debian_trixie-linux_arm_v7-latest": {
       "base_image": "debian:trixie",
-      "digest": "sha256:7437ffd23b2cd826848f459de77fcfa3d8f856c72a5c4e29b427dc7c5fc2955c",
+      "digest": "sha256:eddb561d12b9b3ef6ec479e7423a74f2074f68e90d4cf2c4bb5cf9e1de3ce799",
       "platform": "linux/arm/v7",
       "tag": "latest"
     },
     "frameos/frameos-cross-toolchain:ubuntu_24.04-linux_amd64-latest": {
       "base_image": "ubuntu:24.04",
-      "digest": "sha256:76f61b131b1687047f5d4d54ec4df6010b135d15882b734939b2b6f74c5ccda8",
+      "digest": "sha256:b53a046824573052c000a3e0d02dba6cb818fe8c4670f8e544a3b1f02061fade",
       "platform": "linux/amd64",
       "tag": "latest"
     },
     "frameos/frameos-cross-toolchain:ubuntu_24.04-linux_arm64-latest": {
       "base_image": "ubuntu:24.04",
-      "digest": "sha256:e15f704995d708fca6125dde776e2d458f5d1c65dcd523c6750bed5f57fa8dea",
+      "digest": "sha256:8c80b1b506d26abcaaec2706a23c42eb2544b9591847daaf5693b2a3efcd803e",
       "platform": "linux/arm64",
       "tag": "latest"
     },
     "frameos/frameos-cross-toolchain:ubuntu_26.04-linux_amd64-latest": {
       "base_image": "ubuntu:26.04",
-      "digest": "sha256:23b5770313bc8f0123f2ddf8d2410b9c61dcb43832fcaaa7b41153bd1c74742c",
+      "digest": "sha256:67076e8eecd9d769d9ae2ecd57e68109de15d965da45e8f41f80239dfeb75c55",
       "platform": "linux/amd64",
       "tag": "latest"
     },
     "frameos/frameos-cross-toolchain:ubuntu_26.04-linux_arm64-latest": {
       "base_image": "ubuntu:26.04",
-      "digest": "sha256:366fc2d8e53946654c1a8113d784dc6c0d103a50a0546851dc828ec7b5410a35",
+      "digest": "sha256:f115b5f9116b7b72c5a1ea434f9f65e08318638f12597e236765e19405b2a714",
       "platform": "linux/arm64",
       "tag": "latest"
     }
