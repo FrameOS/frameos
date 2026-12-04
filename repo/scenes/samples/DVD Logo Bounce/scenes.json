@@ -17,7 +17,7 @@
         "type": "float",
         "label": "Speed (screen widths per half second)",
         "description": "How far the logo moves sideways in half a second, in screen widths: 0.18 moves it 0.36 screen widths a second. It moves up and down 0.73 times as fast. 0 holds it still in the middle of the screen. On e-paper panels it moves at half this speed.",
-        "value": "0.18",
+        "value": 0.18,
         "access": "public",
         "persist": "disk"
       },
@@ -80,104 +80,7 @@
         "origin": "dvdBounce"
       }
     },
-    "nodes": [
-      {
-        "id": "render-event",
-        "type": "event",
-        "position": {
-          "x": 0,
-          "y": 1
-        },
-        "data": {
-          "keyword": "render"
-        }
-      },
-      {
-        "id": "dvd-art",
-        "type": "app",
-        "position": {
-          "x": 355,
-          "y": -190
-        },
-        "data": {
-          "keyword": "dvdBounce",
-          "config": {}
-        }
-      },
-      {
-        "id": "speed-state",
-        "type": "state",
-        "position": {
-          "x": 323,
-          "y": -286
-        },
-        "data": {
-          "keyword": "speed",
-          "value": "0.18"
-        }
-      },
-      {
-        "id": "color-state",
-        "type": "state",
-        "position": {
-          "x": 299,
-          "y": -350
-        },
-        "data": {
-          "keyword": "logoColor",
-          "value": "auto"
-        }
-      },
-      {
-        "id": "render-logo",
-        "type": "app",
-        "position": {
-          "x": 390,
-          "y": 0
-        },
-        "data": {
-          "keyword": "render/image",
-          "config": {
-            "placement": "stretch",
-            "blendMode": "normal"
-          }
-        }
-      }
-    ],
-    "edges": [
-      {
-        "id": "render-to-image",
-        "type": "appNodeEdge",
-        "source": "render-event",
-        "target": "render-logo",
-        "sourceHandle": "next",
-        "targetHandle": "prev"
-      },
-      {
-        "id": "speed-to-art",
-        "type": "codeNodeEdge",
-        "source": "speed-state",
-        "target": "dvd-art",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/speed"
-      },
-      {
-        "id": "color-to-art",
-        "type": "codeNodeEdge",
-        "source": "color-state",
-        "target": "dvd-art",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/logoColor"
-      },
-      {
-        "id": "art-to-image",
-        "type": "codeNodeEdge",
-        "source": "dvd-art",
-        "target": "render-logo",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/image"
-      }
-    ],
+    "app": "dvdBounce",
     "customEvents": []
   }
 ]

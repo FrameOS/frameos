@@ -76,7 +76,7 @@
         "name": "pictures",
         "label": "Pictures",
         "type": "boolean",
-        "value": "true",
+        "value": true,
         "hint": "The event's picture from Wikipedia, where the screen has room and color.",
         "access": "public",
         "persist": "disk"

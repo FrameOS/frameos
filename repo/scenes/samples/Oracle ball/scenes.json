@@ -28,7 +28,7 @@
         "name": "asked",
         "label": "Questions asked",
         "type": "integer",
-        "value": "0",
+        "value": 0,
         "access": "private",
         "persist": "disk"
       }

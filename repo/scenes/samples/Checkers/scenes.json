@@ -81,7 +81,7 @@
         "name": "forcedJumps",
         "label": "Jumps are compulsory",
         "type": "boolean",
-        "value": "true",
+        "value": true,
         "access": "public",
         "persist": "disk"
       },
@@ -107,7 +107,7 @@
         "name": "hints",
         "label": "Show legal moves",
         "type": "boolean",
-        "value": "true",
+        "value": true,
         "access": "public",
         "persist": "disk"
       },

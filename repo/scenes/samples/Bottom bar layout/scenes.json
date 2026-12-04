@@ -31,7 +31,7 @@
         "name": "showSeconds",
         "type": "boolean",
         "label": "Show seconds",
-        "value": "false",
+        "value": false,
         "access": "public",
         "persist": "disk"
       }

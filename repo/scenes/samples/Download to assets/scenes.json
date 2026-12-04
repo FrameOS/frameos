@@ -109,7 +109,7 @@
         "name": "autoDownload",
         "label": "Download new addresses by themselves",
         "type": "boolean",
-        "value": "false",
+        "value": false,
         "hint": "Each address in the list is downloaded once, when the scene next renders. Change a line to download it again.",
         "access": "public",
         "persist": "disk"

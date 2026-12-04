@@ -55,7 +55,7 @@
         "name": "acceptAnyWord",
         "label": "Accept any word",
         "type": "boolean",
-        "value": "true",
+        "value": true,
         "access": "public",
         "persist": "disk",
         "hint": "Off: a guess must be one of the scene's words."

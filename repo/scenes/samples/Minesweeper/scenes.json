@@ -63,7 +63,7 @@
         "name": "customColumns",
         "label": "Custom columns",
         "type": "integer",
-        "value": "12",
+        "value": 12,
         "access": "public",
         "persist": "disk",
         "hint": "5 to 30, for a custom board."
@@ -72,7 +72,7 @@
         "name": "customRows",
         "label": "Custom rows",
         "type": "integer",
-        "value": "10",
+        "value": 10,
         "access": "public",
         "persist": "disk",
         "hint": "5 to 24, for a custom board."
@@ -81,7 +81,7 @@
         "name": "customMines",
         "label": "Custom mines",
         "type": "integer",
-        "value": "20",
+        "value": 20,
         "access": "public",
         "persist": "disk",
         "hint": "For a custom board; at most all but nine squares."

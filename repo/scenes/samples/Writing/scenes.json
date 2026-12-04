@@ -71,7 +71,7 @@
         "name": "typewriter",
         "label": "Typewriter mode",
         "type": "boolean",
-        "value": "false",
+        "value": false,
         "access": "public",
         "persist": "disk",
         "hint": "The line you type on stays in one place, a little above the middle, and the text scrolls past it."
@@ -80,7 +80,7 @@
         "name": "focusMode",
         "label": "Focus mode",
         "type": "boolean",
-        "value": "false",
+        "value": false,
         "access": "public",
         "persist": "disk",
         "hint": "Only the text: no status line under it. The frame's Back shows it again."
@@ -115,7 +115,7 @@
         "name": "fullScreen",
         "label": "Full screen",
         "type": "boolean",
-        "value": "true",
+        "value": true,
         "access": "public",
         "persist": "disk",
         "role": "fullScreen",

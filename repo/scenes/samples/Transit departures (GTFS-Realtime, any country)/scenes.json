@@ -60,7 +60,7 @@
         "name": "walk",
         "label": "Walk to the stop (minutes)",
         "type": "integer",
-        "value": "0",
+        "value": 0,
         "description": "Departures sooner than this are left out: you would not make them.",
         "access": "public",
         "persist": "disk"

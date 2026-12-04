@@ -25,7 +25,7 @@
         "role": "refreshInterval",
         "label": "Seconds between stills",
         "type": "float",
-        "value": "180",
+        "value": 180,
         "access": "public",
         "persist": "disk"
       },
@@ -33,7 +33,7 @@
         "name": "step",
         "label": "Seconds of film a still",
         "type": "float",
-        "value": "4",
+        "value": 4,
         "hint": "At 4 seconds every 3 minutes, a two-hour film takes about four days.",
         "access": "public",
         "persist": "disk"
@@ -42,7 +42,7 @@
         "name": "caption",
         "label": "Show the name and time",
         "type": "boolean",
-        "value": "true",
+        "value": true,
         "access": "public",
         "persist": "disk"
       },

@@ -58,7 +58,7 @@
         "name": "titles",
         "label": "Show the title at the start",
         "type": "boolean",
-        "value": "true",
+        "value": true,
         "access": "public",
         "persist": "disk"
       },

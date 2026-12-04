@@ -53,7 +53,7 @@
           "config": {
             "exportFrom": "last month",
             "exportUntil": "next month",
-            "exportCount": "500"
+            "exportCount": 500
           },
           "cache": {
             "enabled": true,
@@ -145,63 +145,6 @@
         "dragging": false
       },
       {
-        "id": "431b0a6c-a33d-40cd-b23d-20922efccae6",
-        "position": {
-          "x": -78.07355134708706,
-          "y": -1147.9975362594241
-        },
-        "data": {
-          "keyword": "scale"
-        },
-        "type": "state",
-        "width": 486,
-        "height": 48,
-        "selected": false,
-        "positionAbsolute": {
-          "x": -78.07355134708706,
-          "y": -1147.9975362594241
-        },
-        "dragging": false
-      },
-      {
-        "id": "3ca57817-2d32-443b-a4f2-0a983927eeeb",
-        "position": {
-          "x": 162.47296616211986,
-          "y": -1085.6640886767232
-        },
-        "data": {
-          "keyword": "theme"
-        },
-        "type": "state",
-        "width": 240,
-        "height": 48,
-        "selected": false,
-        "positionAbsolute": {
-          "x": 162.47296616211986,
-          "y": -1085.6640886767232
-        },
-        "dragging": false
-      },
-      {
-        "id": "a8380615-26aa-49b5-b300-c8522dbe7025",
-        "position": {
-          "x": 85.51891621784415,
-          "y": -1211.7570963274093
-        },
-        "data": {
-          "keyword": "startWeekOnMonday"
-        },
-        "type": "state",
-        "width": 323,
-        "height": 48,
-        "selected": false,
-        "positionAbsolute": {
-          "x": 85.51891621784415,
-          "y": -1211.7570963274093
-        },
-        "dragging": false
-      },
-      {
         "id": "80ecbe58-3dfd-4ae7-a720-fffe1ff5ceeb",
         "position": {
           "x": 1004.884056306661,
@@ -283,30 +226,6 @@
         "type": "codeNodeEdge"
       },
       {
-        "id": "a1ae439f-2b91-4f97-b573-48cb50521b9c",
-        "source": "431b0a6c-a33d-40cd-b23d-20922efccae6",
-        "sourceHandle": "fieldOutput",
-        "target": "b4819c14-ede2-42f3-b248-362e943c30db",
-        "targetHandle": "fieldInput/scale",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "1bac55e2-d7a2-4a55-8bc7-0b125ba0f04e",
-        "source": "3ca57817-2d32-443b-a4f2-0a983927eeeb",
-        "sourceHandle": "fieldOutput",
-        "target": "b4819c14-ede2-42f3-b248-362e943c30db",
-        "targetHandle": "fieldInput/theme",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "5f913e3e-6c03-4006-91ae-7f09f04209d6",
-        "source": "a8380615-26aa-49b5-b300-c8522dbe7025",
-        "sourceHandle": "fieldOutput",
-        "target": "b4819c14-ede2-42f3-b248-362e943c30db",
-        "targetHandle": "fieldInput/startWeekOnMonday",
-        "type": "codeNodeEdge"
-      },
-      {
         "id": "97a3f413-e52e-4577-84cf-e1f3d302bfa7",
         "target": "80ecbe58-3dfd-4ae7-a720-fffe1ff5ceeb",
         "targetHandle": "prev",
@@ -336,7 +255,7 @@
         "name": "startWeekOnMonday",
         "label": "Week starts on Monday",
         "type": "boolean",
-        "value": "true",
+        "value": true,
         "persist": "disk",
         "access": "public"
       },
@@ -344,7 +263,7 @@
         "name": "scale",
         "label": "Scale (%) — scales fonts, paddings, strokes",
         "type": "integer",
-        "value": "100",
+        "value": 100,
         "persist": "disk",
         "access": "public"
       },
@@ -389,7 +308,7 @@
         "type": "float",
         "persist": "disk",
         "access": "public",
-        "value": "900"
+        "value": 900
       }
     ],
     "settings": {

@@ -39,7 +39,7 @@
         "name": "showDate",
         "type": "boolean",
         "label": "Show the date",
-        "value": "true",
+        "value": true,
         "access": "public",
         "persist": "disk"
       }

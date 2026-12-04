@@ -30,7 +30,10 @@
         "access": "public",
         "label": "Clock type",
         "name": "clockType",
-        "options": ["12h", "24h"],
+        "options": [
+          "12h",
+          "24h"
+        ],
         "persist": "disk",
         "type": "select",
         "value": "24h"
@@ -284,7 +287,7 @@
       {
         "data": {
           "config": {
-            "fontSize": "90",
+            "fontSize": 90,
             "font": "ComicRelief.ttf"
           },
           "keyword": "render/text"
@@ -566,7 +569,9 @@
         "description": "Random AI generated art from OpenAI's image models",
         "category": "data",
         "version": "1.0.0",
-        "settings": ["openAI"],
+        "settings": [
+          "openAI"
+        ],
         "fields": [
           {
             "name": "prompt",
@@ -580,7 +585,13 @@
           {
             "name": "model",
             "type": "select",
-            "options": ["gpt-image-2", "gpt-image-1.5", "gpt-image-1", "dall-e-3", "dall-e-2"],
+            "options": [
+              "gpt-image-2",
+              "gpt-image-1.5",
+              "gpt-image-1",
+              "dall-e-3",
+              "dall-e-2"
+            ],
             "value": "gpt-image-2",
             "required": true,
             "label": "Model"
@@ -588,7 +599,14 @@
           {
             "name": "size",
             "type": "select",
-            "options": ["best for orientation", "1024x640", "640x1024", "1024x1024", "1536x1024", "1024x1536"],
+            "options": [
+              "best for orientation",
+              "1024x640",
+              "640x1024",
+              "1024x1024",
+              "1536x1024",
+              "1024x1536"
+            ],
             "value": "best for orientation",
             "label": "Size",
             "showIf": [
@@ -602,21 +620,34 @@
           {
             "name": "size",
             "type": "select",
-            "options": ["best for orientation", "1024x1024", "1536x1024", "1024x1536"],
+            "options": [
+              "best for orientation",
+              "1024x1024",
+              "1536x1024",
+              "1024x1536"
+            ],
             "value": "best for orientation",
             "label": "Size",
             "showIf": [
               {
                 "field": "model",
                 "operator": "in",
-                "value": ["gpt-image-1", "gpt-image-1.5"]
+                "value": [
+                  "gpt-image-1",
+                  "gpt-image-1.5"
+                ]
               }
             ]
           },
           {
             "name": "size",
             "type": "select",
-            "options": ["best for orientation", "1024x1024", "1792x1024", "1024x1792"],
+            "options": [
+              "best for orientation",
+              "1024x1024",
+              "1792x1024",
+              "1024x1792"
+            ],
             "value": "best for orientation",
             "label": "Size",
             "showIf": [
@@ -630,7 +661,12 @@
           {
             "name": "size",
             "type": "select",
-            "options": ["best for orientation", "1024x1024", "512x512", "256x256"],
+            "options": [
+              "best for orientation",
+              "1024x1024",
+              "512x512",
+              "256x256"
+            ],
             "value": "best for orientation",
             "label": "Size",
             "showIf": [
@@ -644,7 +680,11 @@
           {
             "name": "style",
             "type": "select",
-            "options": ["vivid", "natural", ""],
+            "options": [
+              "vivid",
+              "natural",
+              ""
+            ],
             "value": "vivid",
             "label": "Style",
             "showIf": [
@@ -658,7 +698,11 @@
           {
             "name": "quality",
             "type": "select",
-            "options": ["standard", "hd", ""],
+            "options": [
+              "standard",
+              "hd",
+              ""
+            ],
             "value": "standard",
             "label": "Quality",
             "showIf": [
@@ -672,28 +716,47 @@
           {
             "name": "quality",
             "type": "select",
-            "options": ["auto", "low", "medium", "high", ""],
+            "options": [
+              "auto",
+              "low",
+              "medium",
+              "high",
+              ""
+            ],
             "value": "auto",
             "label": "Quality",
             "showIf": [
               {
                 "field": "model",
                 "operator": "in",
-                "value": ["gpt-image-2", "gpt-image-1", "gpt-image-1.5"]
+                "value": [
+                  "gpt-image-2",
+                  "gpt-image-1",
+                  "gpt-image-1.5"
+                ]
               }
             ]
           },
           {
             "name": "outputFormat",
             "type": "select",
-            "options": ["auto", "png", "jpeg", "webp"],
+            "options": [
+              "auto",
+              "png",
+              "jpeg",
+              "webp"
+            ],
             "value": "auto",
             "label": "Output format",
             "showIf": [
               {
                 "field": "model",
                 "operator": "in",
-                "value": ["gpt-image-2", "gpt-image-1", "gpt-image-1.5"]
+                "value": [
+                  "gpt-image-2",
+                  "gpt-image-1",
+                  "gpt-image-1.5"
+                ]
               }
             ]
           },
@@ -714,7 +777,11 @@
                   {
                     "field": "model",
                     "operator": "in",
-                    "value": ["gpt-image-2", "gpt-image-1", "gpt-image-1.5"]
+                    "value": [
+                      "gpt-image-2",
+                      "gpt-image-1",
+                      "gpt-image-1.5"
+                    ]
                   }
                 ]
               }
@@ -732,7 +799,11 @@
             "name": "saveAssets",
             "type": "select",
             "value": "auto",
-            "options": ["auto", "always", "never"],
+            "options": [
+              "auto",
+              "always",
+              "never"
+            ],
             "label": "Save asset",
             "hint": "Keep each image in the frame's assets folder. auto follows the frame's save assets setting."
           }
@@ -760,7 +831,9 @@
         "description": "Text response from ChatGPT and friends",
         "category": "data",
         "version": "1.0.0",
-        "settings": ["openAI"],
+        "settings": [
+          "openAI"
+        ],
         "fields": [
           {
             "name": "system",

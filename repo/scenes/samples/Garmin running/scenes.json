@@ -38,7 +38,7 @@
         "name": "goal",
         "label": "Weekly goal",
         "type": "float",
-        "value": "30",
+        "value": 30,
         "hint": "How far you want to run each week, in kilometers or miles as Units says. 0: no goal.",
         "access": "public",
         "persist": "disk"

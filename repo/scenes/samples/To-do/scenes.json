@@ -37,7 +37,7 @@
         "name": "sound",
         "label": "Reminder sound",
         "type": "boolean",
-        "value": "true",
+        "value": true,
         "access": "public",
         "persist": "disk"
       },

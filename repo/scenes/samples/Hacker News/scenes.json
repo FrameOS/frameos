@@ -112,7 +112,7 @@
         "name": "returnAfter",
         "label": "Back to the first page after (minutes, 0 for never)",
         "type": "integer",
-        "value": "30",
+        "value": 30,
         "access": "public",
         "persist": "disk"
       }

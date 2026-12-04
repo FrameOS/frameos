@@ -58,7 +58,7 @@
         "name": "caption",
         "label": "Show when and where",
         "type": "boolean",
-        "value": "true",
+        "value": true,
         "access": "public",
         "persist": "disk"
       },
@@ -66,7 +66,7 @@
         "name": "longest",
         "label": "Longest play, in minutes",
         "type": "float",
-        "value": "0",
+        "value": 0,
         "hint": "0 plays every video to its end.",
         "access": "public",
         "persist": "disk"

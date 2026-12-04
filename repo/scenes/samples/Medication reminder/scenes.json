@@ -60,7 +60,7 @@
         "label": "Sound",
         "description": "Chime on the frame's buzzer at each dose, where it has one.",
         "type": "boolean",
-        "value": "true",
+        "value": true,
         "access": "public",
         "persist": "disk"
       },

@@ -20,7 +20,7 @@
         "type": "float",
         "persist": "disk",
         "access": "public",
-        "value": "3600"
+        "value": 3600
       }
     ],
     "nodes": [
@@ -179,7 +179,11 @@
           {
             "name": "format",
             "type": "select",
-            "options": ["jpg", "png", "original"],
+            "options": [
+              "jpg",
+              "png",
+              "original"
+            ],
             "value": "jpg",
             "required": false,
             "label": "Image format",
@@ -188,7 +192,11 @@
           {
             "name": "fit",
             "type": "select",
-            "options": ["auto", "cover", "contain"],
+            "options": [
+              "auto",
+              "cover",
+              "contain"
+            ],
             "value": "auto",
             "required": false,
             "label": "Scale to the target",
@@ -216,7 +224,14 @@
             "type": "image"
           }
         ],
-        "events": ["tap", "keyDown", "button", "swipe", "forward", "back"],
+        "events": [
+          "tap",
+          "keyDown",
+          "button",
+          "swipe",
+          "forward",
+          "back"
+        ],
         "cache": {
           "enabled": true,
           "inputEnabled": true,

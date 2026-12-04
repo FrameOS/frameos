@@ -60,7 +60,7 @@
         "name": "showDock",
         "type": "boolean",
         "label": "Show Dock",
-        "value": "true",
+        "value": true,
         "access": "public",
         "persist": "disk"
       },
@@ -68,7 +68,7 @@
         "name": "twentyFourHour",
         "type": "boolean",
         "label": "24-hour clock",
-        "value": "false",
+        "value": false,
         "access": "public",
         "persist": "disk"
       }
