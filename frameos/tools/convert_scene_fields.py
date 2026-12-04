@@ -29,6 +29,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 BUILTIN_APPS = os.path.join(ROOT, "frameos", "src", "apps")
 sys.path.insert(0, os.path.join(ROOT, "backend"))
 from app.utils.app_config import parse_app_config  # noqa: E402  (the one strict reader of a config.json)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from scenes_json_style import dumped  # noqa: E402
 
 # docs/scene-value-fixtures.json; frontend/src/utils/sceneValues.ts is the same rule.
 INTEGER = re.compile(r"^-?\d+$")
@@ -153,7 +155,7 @@ def convert(path, fields, types):
             counts[0] += drop_forwarding_state_nodes(scene)
         if types:
             counts[1] += type_values(scene)
-    out = json.dumps(scenes, indent=2, ensure_ascii=False) + "\n"
+    out = dumped(scenes, text, path)
     return out, counts, out != text
 
 

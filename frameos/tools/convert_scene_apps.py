@@ -27,6 +27,9 @@ sys.path.insert(0, str(REPO / "backend"))
 
 from app.utils.scene_app import collapsed_app  # noqa: E402
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from scenes_json_style import dumped  # noqa: E402
+
 
 def collapsed(scene: dict) -> dict | None:
     """`scene` written as its app, `app` where `nodes` stood; None when it
@@ -41,18 +44,6 @@ def collapsed(scene: dict) -> dict | None:
         elif key != "edges":
             result[key] = value
     return result
-
-
-def dumped(scenes: object, like: str) -> str:
-    """`scenes` written the way the file it came from was."""
-    for ensure_ascii in (False, True):
-        candidate = json.dumps(json.loads(like), indent=2, ensure_ascii=ensure_ascii)
-        if candidate.rstrip("\n") == like.rstrip("\n"):
-            break
-    else:
-        ensure_ascii = False
-    text = json.dumps(scenes, indent=2, ensure_ascii=ensure_ascii)
-    return text + "\n" if like.endswith("\n") else text
 
 
 def convert(path: Path) -> list[str]:
@@ -70,7 +61,7 @@ def convert(path: Path) -> list[str]:
             scenes[index] = result
             names.append(str(scene.get("name") or scene.get("id")))
     if names:
-        path.write_text(dumped(scenes, text), encoding="utf-8")
+        path.write_text(dumped(scenes, text, str(path)), encoding="utf-8")
     return names
 
 
