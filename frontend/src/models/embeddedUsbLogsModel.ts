@@ -1521,6 +1521,7 @@ export type EmbeddedUsbConfigKey =
   | 'usb_width'
   | 'usb_height'
   | 'cpu_mode'
+  | 'epaper_waveform'
   | 'brightness'
   | 'dim_after'
   | 'dim_brightness'

@@ -25,6 +25,10 @@ proc setPinOverrides*(pins: PinOverrides) =
   waveshareConfig.DEV_SetPinConfig(pins.rst.cint, pins.dc.cint, pins.cs.cint, (-1).cint,
     pins.busy.cint, pins.sclk.cint, pins.mosi.cint, pins.pwr.cint)
 
+proc setEpaperWaveform*(code: int) =
+  ## The experimental waveform the panel runs (docs/epaper-waveforms.md), before init.
+  waveshareConfig.EPD_SetWaveform(code.cint)
+
 proc init*() =
   waveshareConfig.installDriverDebugLog()
   let resp = waveshareConfig.DEV_Module_Init()

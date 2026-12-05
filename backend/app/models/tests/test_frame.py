@@ -555,6 +555,23 @@ async def test_get_frame_json_carries_the_processor_speed(_mock_publish, db, red
 
 @pytest.mark.asyncio
 @patch("app.models.frame.publish_message", new_callable=AsyncMock)
+async def test_get_frame_json_carries_the_epaper_waveform(_mock_publish, db, redis):
+    """The experimental e-paper waveform (docs/epaper-waveforms.md) lives in
+    device_config; a Pi's Waveshare driver takes deviceConfig.epaperWaveform
+    at init. Present-only: unset is stock."""
+    frame = await new_frame(db, redis, "FrameJson", "host", "server_host.com", "waveshare.EPD_4in26")
+    assert "epaperWaveform" not in get_frame_json(db, frame)["deviceConfig"]
+    frame.device_config = {"epaperWaveform": "fastwave"}
+    assert get_frame_json(db, frame)["deviceConfig"]["epaperWaveform"] == "fastwave"
+    assert "epaperWaveform" not in get_frame_json(db, frame)
+    frame.device_config = {"epaper_waveform": "stock"}
+    assert get_frame_json(db, frame)["deviceConfig"]["epaperWaveform"] == "stock"
+    frame.device_config = {"epaperWaveform": "turbo"}
+    assert "epaperWaveform" not in get_frame_json(db, frame)["deviceConfig"]
+
+
+@pytest.mark.asyncio
+@patch("app.models.frame.publish_message", new_callable=AsyncMock)
 async def test_get_frame_json_uses_known_device_dimensions_when_unset(_mock_publish, db, redis):
     frame = await new_frame(db, redis, "FrameJson", "host", "server_host.com", "pimoroni.inky_what_yellow")
     frame.width = None

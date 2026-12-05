@@ -25,6 +25,7 @@ from app.models.settings import get_settings_dict
 from app.utils.events_contract_gen import BUTTON_ROLES, DEFAULT_KEYBOARD_LAYOUT, KEYBOARD_LAYOUTS
 from app.utils.render_scale import normalize_render_scale
 from app.utils.cpu_mode import device_config_cpu_mode
+from app.utils.epaper_waveform import device_config_epaper_waveform
 from app.utils.timezone import frame_timezone, stored_timezone
 from app.utils.frame_secrets import (
     deploy_snapshot,
@@ -92,6 +93,9 @@ def serialize_device_config(cfg: Optional[dict]) -> dict:
         # The processor speed (app/utils/cpu_mode.py): a Linux frame sets its
         # CPU governor from it (cpu_governor.nim). Present-only: unset is auto.
         **({"cpuMode": cpu_mode} if (cpu_mode := device_config_cpu_mode(cfg)) else {}),
+        # The experimental e-paper waveform (app/utils/epaper_waveform.py): the
+        # Waveshare driver takes it at init. Present-only: unset is stock.
+        **({"epaperWaveform": wave} if (wave := device_config_epaper_waveform(cfg)) else {}),
         **({"uploadUrl": str(cfg.get('uploadUrl'))} if cfg.get('uploadUrl') else {}),
         # A Samsung EMDX display on the network (drivers/samsungEmdx).
         **({"emdxHost": str(cfg.get('emdxHost')).strip()} if cfg.get('emdxHost') else {}),

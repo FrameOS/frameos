@@ -34,6 +34,7 @@ import { ColorsSection } from '../fields/colorsSection'
 import { usbDiskInksOptions } from '../../../../../utils/usbDiskDevices'
 import {
   AutoRotateField,
+  EpaperWaveformField,
   ControlCodeFields,
   ErrorBehaviorFields,
   FlipField,
@@ -109,6 +110,7 @@ export function CloudBaseSettingsSection(): JSX.Element {
               )}
             </Field>
             <AutoRotateField />
+            <EpaperWaveformField />
             <Field
               name="scaling_mode"
               label="Scaling mode"

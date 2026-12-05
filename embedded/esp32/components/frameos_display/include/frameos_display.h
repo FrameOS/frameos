@@ -37,6 +37,10 @@ typedef struct {
     /* A panel whose size is the frame's (USB_DISK): its picture's, upright;
      * 0 the panel table's. */
     int16_t picture_width, picture_height;
+    /* The experimental waveform picked (an EPD_WAVEFORM_* code,
+     * docs/epaper-waveforms.md): the driver runs it when the panel offers it,
+     * its own otherwise. 0 = stock. */
+    uint8_t epaper_waveform;
 } fos_display_config_t;
 
 /* Select panel + pins. Does not touch hardware yet. A panel whose controller

@@ -4,6 +4,8 @@ import lib/lgpio
 {.compile: "DEV_Config.c".}
 {.compile: "DEV_Debug.c".}
 {.compile: "DEV_Sequence.c".}
+# The experimental waveforms a few panels can run (docs/epaper-waveforms.md).
+{.compile: "EPD_Waveform.c".}
 
 ## Nim binding for the Waveshare hardware layer (DEV_Config.c, lgpio backed).
 ## The panel drivers (EPD_*.c) are compiled through their own {.compile.}
@@ -46,6 +48,9 @@ proc DEV_SetPinConfig*(rst: cint; dc: cint; cs: cint; cs2: cint; busy: cint;
     sclk: cint; mosi: cint; pwr: cint) {.importc: "DEV_SetPinConfig".}
 proc DEV_Module_Init*(): UBYTE {.importc: "DEV_Module_Init".}
 proc DEV_Module_Exit*() {.importc: "DEV_Module_Exit".}
+## The experimental waveform the panel runs (EPD_Waveform.h,
+## docs/epaper-waveforms.md): an EPD_WAVEFORM_* code, before the init.
+proc EPD_SetWaveform*(code: cint) {.importc: "EPD_SetWaveform".}
 
 type
   DEV_DebugLogFn = proc (action: cstring; extraJson: cstring) {.cdecl.}
