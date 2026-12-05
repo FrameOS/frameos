@@ -263,10 +263,13 @@ static void test_board_axes(void)
     } boards[] = {
         /* Hanging in landscape at rotation 0, the bench's reading. */
         {"seeed_reterminal_sticky", {-1030, 9, -37}, 0},
-        /* Standing in its preset's portrait (270): the panel's right edge
-         * down, the chip's +y up. Auto-rotate was a quarter turn off on
+        /* The chip's +y up is the panel's left edge down, the picture upright
+         * at 90: under x=-y,y=x,z=-z it was 270, both portraits upside down
+         * on the glass (2026-12-05). Auto-rotate was a quarter turn off on
          * both while the map was x=x,y=y. */
-        {"seeed_reterminal_sticky", {9, 1030, -37}, 270},
+        {"seeed_reterminal_sticky", {9, 1030, -37}, 90},
+        /* Lying face up: +1 g on the chip's z, the chip facing the glass. */
+        {"seeed_reterminal_sticky", {117, -145, 997}, -1},
         {"waveshare_esp32_s3_touch_amoled_1_75", {1049, 0, -4}, 0},
     };
     for (size_t i = 0; i < sizeof(boards) / sizeof(boards[0]); i++) {
@@ -288,6 +291,10 @@ static void test_board_axes(void)
         }
         CHECK(fos_motion_upright_rotate(&r.m) == boards[i].upright, "%s stands upright at %d (%d)", boards[i].preset,
               boards[i].upright, fos_motion_upright_rotate(&r.m));
+        /* Lying flat, it lies face up. */
+        if (boards[i].upright < 0)
+            CHECK(r.m.position == FOS_POSITION_FACE_UP, "%s lies face up (%s)", boards[i].preset,
+                  fos_motion_position_name(r.m.position));
     }
 }
 
