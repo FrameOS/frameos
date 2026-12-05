@@ -5,18 +5,22 @@
  * takes UltraChip-style commands: one stream of two bits a pixel (DTM1,
  * 0x10) carries a full refresh's picture (00 black, 11 white) or a partial
  * update's old and new pixel (old in the high bit), and it refreshes on its
- * OTP waveforms, picked by a temperature forced into it (0xE6). BUSY is low
- * while it works. Its command sequences are Seeed's for this panel, as the
+ * OTP waveforms, picked by a temperature forced into it (0xE6). A partial
+ * update runs its waveform at a fixed 85 Hz (0x30), a full refresh at the
+ * factory's rate. BUSY is low while it works. Its command sequences are Seeed's for this panel, as the
  * Sticky's stock firmware, limengdu/reTerminal_Sticky_Bunny
  * (components/seeed_epaper/driver/ssd2677.c) and ESPHome's epaper_spi
  * SSD2677 model send them.
  *
  * EPD_3in97 asks the glass which it has: before the SPI bus starts,
  * fos_display_init powers the panel, resets it and reads its revision
- * (0x70) off the bidirectional data line; 0x07 is the SSD2677, and anything
- * else, a silent line included, stays EPD_3in97. The verdict is kept through
- * deep sleep. Where it is wrong, `set panel EPD_3in97_SSD2677` (or
- * `EPD_3in97`) names the controller.
+ * (0x70) off the bidirectional data line; 0x07 is the SSD2677. A register
+ * that says nothing (a silent line reads ff, the read pulls it up) leaves it
+ * to the level BUSY rests at after the reset, as ESPHome's and SolarOS's
+ * Sticky drivers tell them apart: high is the SSD2677, low or a line nobody
+ * drives stays EPD_3in97. The verdict is kept through deep sleep. Where it
+ * is wrong, `set panel EPD_3in97_SSD2677` (or `EPD_3in97`) names the
+ * controller.
  */
 #pragma once
 
@@ -30,9 +34,16 @@
 /* Pure (main/tests/test_fos_ssd2677.c). */
 /* What the revision register answered is the SSD2677. */
 bool fos_ssd2677_answered(const uint8_t *rev, int len);
+/* The probe's verdict: the SSD2677 if the revision register answered so,
+ * else if BUSY rests high after the reset (`busy_idle`: 1 high, 0 low, -1
+ * not driven or not steady). */
+bool fos_ssd2677_verdict(const uint8_t *rev, int len, int busy_idle);
 /* The OTP waveform for a refresh at `celsius`: Seeed's steps for this
  * panel, a full refresh's or a partial update's. */
 uint8_t fos_ssd2677_waveform(int celsius, bool partial);
+/* The frame rate the waveform runs at (0x30): a partial update's fixed
+ * 85 Hz, a full refresh's factory rate. */
+uint8_t fos_ssd2677_frame_rate(bool partial);
 /* One row of the two-bit stream from `bytes` bytes of the frame (1 bit a
  * pixel, 1 white, the leftmost pixel in the high bit) into 2 * `bytes`:
  * each pixel's `before` bit over its `now` bit, or `now` twice when
