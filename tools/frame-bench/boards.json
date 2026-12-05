@@ -30,6 +30,7 @@
     "LCD_GC9309_240x296": {"width": 240, "height": 296, "kind": "lcd", "colors": "rgb565"},
     "LCD_ST77961_360x360": {"width": 360, "height": 360, "kind": "lcd", "colors": "rgb565"},
     "EPD_3in97": {"width": 800, "height": 480, "kind": "epaper", "colors": "bw"},
+    "EPD_3in97_SSD2677": {"width": 800, "height": 480, "kind": "epaper", "colors": "bw"},
     "EPD_7in3e": {"width": 800, "height": 480, "kind": "epaper", "colors": "spectra6"},
     "EPD_10in3": {"width": 1872, "height": 1404, "kind": "epaper", "colors": "grey16"},
     "EPD_13in3e": {"width": 1200, "height": 1600, "kind": "epaper", "colors": "spectra6"},

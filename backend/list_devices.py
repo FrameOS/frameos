@@ -106,6 +106,14 @@ def build_groups():
                     "label": 'XTEINK X4 Pro 4.26" 800x480 Black/White (ESP32, UC8279)',
                 },
             ])
+        if v.key == "EPD_3in97":
+            # The reTerminal Sticky's glass on an SSD2677, the controller of
+            # the boards from November 2026. EPD_3in97 asks the glass which
+            # it has; this one names it.
+            waveshare_devices.append({
+                "value": "waveshare.EPD_3in97_SSD2677",
+                "label": 'Good Display 3.97" 800x480 Black/White (ESP32, SSD2677)',
+            })
         if v.key == "EPD_7in3e":
             waveshare_devices.append({
                 "value": WAVESHARE_RPI_ZERO_PHOTOPAINTER_7IN3E_DEVICE,
@@ -211,6 +219,8 @@ def build_esp32_panels():
             panels.append({"key": "EPD_5in79_BW", "label": 'Good Display 5.79" 792x272 Black/White (Elecrow CrowPanel)'})
         if v.key == "EPD_4in2":
             panels.append({"key": "EPD_4in2_BW", "label": 'Waveshare 4.2" 400x300 Black/White (Elecrow CrowPanel)'})
+        if v.key == "EPD_3in97":
+            panels.append({"key": "EPD_3in97_SSD2677", "label": 'Good Display 3.97" 800x480 Black/White (SSD2677)'})
         if v.key == "EPD_4in26":
             panels.append({"key": "EPD_4in26_X4PRO", "label": 'XTEINK X4 Pro 4.26" 800x480 Black/White (controller detected)'})
             panels.append({"key": "EPD_4in26_UC8179", "label": 'XTEINK X4 Pro 4.26" 800x480 Black/White (UC8179)'})

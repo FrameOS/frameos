@@ -1140,8 +1140,16 @@ minutes, past every render's own deadline, on both.
 A panel with a partial waveform (`PARTIAL_PANELS` in
 `components/frameos_display/generate_panel_table.py`; the reTerminal Sticky's
 SSD1677 is the first, the Elecrow CrowPanel 5.79"'s two
-SSD1683s, `EPD_5in79_BW`, the second, and the CrowPanel 4.2"'s UC8176,
-`EPD_4in2_BW`, the third) updates without the full-screen flash. Three layers make
+SSD1683s, `EPD_5in79_BW`, the second, the CrowPanel 4.2"'s UC8176,
+`EPD_4in2_BW`, the third, and among those since, the SSD2677 of the Stickies
+from November 2026, `EPD_3in97_SSD2677`) updates without the full-screen
+flash. The SSD2677 takes the picture on the glass and the new one as one
+stream, each pixel's old bit over its new one, and moves only the pixels that
+differ the same way. Measured on one (2026-12-05, 25 C waveforms, its BUSY
+timed): a partial update's waveform 409 ms, a full refresh's 879 ms, the
+analog supply on 85 ms and off 145 ms (after `FOS_PANEL_ANALOG_US` of quiet,
+so taps in a row pay the waveform alone), the waveform's load 9 ms; its 96 KB
+stream at 10 MHz, ESPHome's clock for it, is 77 ms. Three layers make
 a small change cost what it should:
 
 - **The glass.** `fos_display_update` (`frameos_display.c`) sends the picture
@@ -1274,13 +1282,13 @@ a small change cost what it should:
   scattered areas in 511 ms of waveform and 15 ms of upload; a tap in about a
   second from the finger to the picture.
 - **A refresh is started, not waited for.** The IT8951 runs its waveform and the
-  Sticky's SSD1677 its update on their own, 0.5-0.9 s; the driver returns once
-  it has started one, and waits for it only before the panel's next use (the
-  next upload, which overwrites what the waveform reads, a clean, a standby,
-  which would cut it short): `finish_waveforms` in `it8951.c`,
-  `EPD_3in97_WaitPending`. The render task handles the taps that came meanwhile
-  and draws the next frame while the glass changes. A new driver entry point
-  waits first. A full refresh goes the same way: on any other SPI panel
+  Sticky's SSD1677 (or SSD2677) its update on their own, 0.4-0.9 s; the driver
+  returns once it has started one, and waits for it only before the panel's
+  next use (the next upload, which overwrites what the waveform reads, a clean,
+  a standby, which would cut it short): `finish_waveforms` in `it8951.c`,
+  `EPD_3in97_WaitPending`, `ssd_finish` in `epd_3in97_ssd2677.c`. The render
+  task handles the taps that came meanwhile and draws the next frame while the
+  glass changes. A new driver entry point waits first. A full refresh goes the same way: on any other SPI panel
   `fos_display_blit` copies the picture and a task of the display's own
   (`refresh_task` in `frameos_display.c`) runs init, picture, refresh and
   sleep, so the E1002's 28.7 s color refresh and the Sticky's 2.2 s after a

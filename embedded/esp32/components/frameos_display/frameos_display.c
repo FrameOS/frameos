@@ -16,6 +16,7 @@
 #include "freertos/task.h"
 
 #include "DEV_Config.h"
+#include "epd_3in97_ssd2677.h"
 #include "fos_partial_refresh.h"
 #include "fos_refresh_queue.h"
 #include "frameos_panel_table.h"
@@ -78,8 +79,11 @@ static int64_t s_last_partial_us = 0;
  * (fos_client.c), and not 2.5 s after the last picture, the gap between two
  * taps of somebody reading (2026-11-24). */
 #define FOS_PANEL_SETTLE_US (4500 * 1000LL)
-/* A partial update sends two whole frames: the SSD1677's rated write clock. */
+/* A partial update sends two whole frames: the SSD1677's rated write clock.
+ * The Sticky's SSD2677 takes its 96 KB stream at ESPHome's 10 MHz (Seeed's
+ * own code runs the bus at 2): nobody runs it faster. */
 #define FOS_PARTIAL_SPI_HZ (20 * 1000 * 1000)
+#define FOS_SSD2677_SPI_HZ (10 * 1000 * 1000)
 
 /* The render's box for the next update (fos_display_hint_damage), and whether
  * the controller holds exactly what the canvas held after the last render's
@@ -153,6 +157,14 @@ static size_t panel_buffer_size(int width, int height, fos_pixel_format_t format
     }
 }
 
+static const fos_panel_entry_t *panel_named(const char *name)
+{
+    for (size_t i = 0; i < fos_panel_table_count; i++) {
+        if (strcmp(fos_panel_table[i].name, name) == 0) return &fos_panel_table[i];
+    }
+    return NULL;
+}
+
 esp_err_t fos_display_init(const fos_display_config_t *config)
 {
     s_panel = NULL;
@@ -164,26 +176,25 @@ esp_err_t fos_display_init(const fos_display_config_t *config)
         return ESP_OK;
     }
 
-    const fos_panel_entry_t *entry = NULL;
-    for (size_t i = 0; i < fos_panel_table_count; i++) {
-        if (strcmp(fos_panel_table[i].name, config->panel) == 0) {
-            entry = &fos_panel_table[i];
-            break;
-        }
-    }
+    const fos_panel_entry_t *entry = panel_named(config->panel);
     if (!entry) {
         ESP_LOGE(TAG, "panel %s is not supported by this firmware", config->panel);
         return ESP_ERR_NOT_FOUND;
     }
-    /* The XTEINK X4 Pro's glass is one of three controllers by batch: asked
-     * which, on its pins, before the SPI bus takes them (xteink_x4pro.h). */
+    /* The XTEINK X4 Pro's glass is one of three controllers by batch, the
+     * reTerminal Sticky's one of two: asked which, on its pins, before the
+     * SPI bus takes them (xteink_x4pro.h, epd_3in97_ssd2677.h). */
+    const char *asked = NULL;
     if (strcmp(entry->name, FOS_X4PRO_AUTO_PANEL) == 0) {
-        const char *name = fos_x4pro_panel_name(
+        asked = fos_x4pro_panel_name(
             fos_x4pro_detect(config->sck, config->mosi, config->cs, config->dc, config->rst, config->busy));
-        for (size_t i = 0; i < fos_panel_table_count; i++) {
-            if (strcmp(fos_panel_table[i].name, name) == 0) entry = &fos_panel_table[i];
-        }
+    } else if (strcmp(entry->name, "EPD_3in97") == 0 &&
+               fos_ssd2677_detect(config->sck, config->mosi, config->cs, config->dc, config->rst, config->busy,
+                                  config->pwr)) {
+        asked = FOS_SSD2677_PANEL;
     }
+    const fos_panel_entry_t *answered = asked ? panel_named(asked) : NULL;
+    if (answered) entry = answered;
     if (entry->requires_cs2 && config->cs2 < 0) {
         ESP_LOGE(TAG, "panel %s requires pins.cs2 for the second chip-select", entry->name);
         return ESP_ERR_INVALID_ARG;
@@ -234,7 +245,9 @@ esp_err_t fos_display_init(const fos_display_config_t *config)
         DEV_SetReadPin(config->dc);
         DEV_SetSpiClock(FOS_IT8951_SPI_HZ);
     } else {
-        DEV_SetSpiClock(s_partial ? FOS_PARTIAL_SPI_HZ : 0);
+        DEV_SetSpiClock(strcmp(entry->name, FOS_SSD2677_PANEL) == 0 ? FOS_SSD2677_SPI_HZ
+                        : s_partial                                  ? FOS_PARTIAL_SPI_HZ
+                                                                     : 0);
     }
     s_panel = entry;
     /* An RGB LCD comes up now, not at the first blit: its scan-out starts
@@ -272,6 +285,7 @@ esp_err_t fos_display_init(const fos_display_config_t *config)
 void fos_display_set_temperature_hook(bool (*read_celsius)(int *celsius))
 {
     fos_it8951_set_temperature_source(read_celsius);
+    fos_ssd2677_set_temperature_source(read_celsius);
 }
 
 void fos_display_set_i2c_lender(void *(*lend_bus)(int sda, int scl))

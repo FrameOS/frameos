@@ -115,6 +115,10 @@ export const devices: OptionGroup<Option>[] = [
       { value: 'waveshare.EPD_3in52', label: 'Waveshare 3.52" 360x240 Black/White' },
       { value: 'waveshare.EPD_3in52b', label: 'Waveshare 3.52" (B) 360x240 Black/White/Red' },
       { value: 'waveshare.EPD_3in97', label: 'Good Display 3.97" 800x480 Black/White' },
+      {
+        value: 'waveshare.EPD_3in97_SSD2677',
+        label: 'Good Display 3.97" 800x480 Black/White (ESP32, SSD2677)',
+      },
       { value: 'waveshare.EPD_3in7', label: 'Waveshare 3.7" 480x280 4 Grayscale' },
       { value: 'waveshare.EPD_4in0e', label: 'Waveshare 4.0" (E) 600x400 Spectra 6 Color' },
       { value: 'waveshare.EPD_4in01f', label: 'Waveshare 4.01" (F) 640x400 7 Color' },
