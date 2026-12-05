@@ -50,6 +50,52 @@ uint8_t fos_ssd2677_frame_rate(bool partial);
  * `before` is NULL (a full refresh). */
 void fos_ssd2677_pack_row(const uint8_t *now, const uint8_t *before, uint8_t *out, size_t bytes);
 
+/* ---- The pulse waveform (experimental: docs/epaper-waveforms.md "Pulse") --
+ *
+ * SolarOS's (nilseuropa/solar_os, after FreeInk's SDK): a waveform in the
+ * controller's RAM (0x20) that drives a pixel only part of the way, 4 frames
+ * at 85 Hz, about 60 ms. A pixel whose target turns gets 8 such pulses
+ * towards it, one per pulse the glass runs; a new picture retargets between
+ * pulses, so a moving thing shows at the pulse rate and settles behind. A
+ * pulse sends only the rectangle where pulses are left (0x83), each pixel
+ * there as 01 (towards white), 10 (towards black) or held. */
+#define FOS_SSD2677_PULSE_LUT_BYTES 535
+#define FOS_SSD2677_PULSE_FRAMES 4
+#define FOS_SSD2677_PULSE_DRIVES 8
+#define FOS_SSD2677_PULSE_PLANES 4
+#define FOS_SSD2677_PULSE_MAX_DRIVES ((1u << FOS_SSD2677_PULSE_PLANES) - 1u)
+#define FOS_SSD2677_PULSE_MAX_FRAMES 32
+
+/* The 535 bytes for 0x20, a pulse of `frames` (1 to 32) frames. */
+bool fos_ssd2677_pulse_lut(uint8_t *out, unsigned frames);
+
+/* Where each pixel is driven to and how many pulses it has left, in four bit
+ * planes of the frame's layout (a byte is eight pixels, the leftmost in the
+ * high bit). The box (byte columns x0..x1, rows y0..y1, ends excluded) holds
+ * every pixel with pulses left; empty when y0 >= y1. */
+typedef struct {
+    uint8_t *target;
+    uint8_t *left[FOS_SSD2677_PULSE_PLANES];
+    size_t row_bytes, rows;
+    size_t x0, x1, y0, y1;
+} fos_ssd2677_pulses_t;
+
+/* The glass shows `glass`, and nothing is owed. */
+void fos_ssd2677_pulses_reset(fos_ssd2677_pulses_t *p, const uint8_t *glass);
+/* A new picture: each pixel whose target turns gets `drives` pulses towards
+ * it. True when any target turned. */
+/* `white` pulses for a pixel turned white (a 1 in the picture), `black` for
+ * one turned black, each at most FOS_SSD2677_PULSE_MAX_DRIVES. */
+bool fos_ssd2677_pulses_retarget(fos_ssd2677_pulses_t *p, const uint8_t *image, unsigned white, unsigned black);
+/* A pulse ran to its end: every pixel that had pulses left has one fewer. */
+void fos_ssd2677_pulses_advance(fos_ssd2677_pulses_t *p);
+bool fos_ssd2677_pulses_owed(const fos_ssd2677_pulses_t *p);
+/* Pulses left for the pixel at (x, y). For the tests. */
+unsigned fos_ssd2677_pulses_left(const fos_ssd2677_pulses_t *p, size_t x, size_t y);
+/* The next pulse's stream for row `y`, byte columns x0..x1 (end excluded):
+ * 2 * (x1 - x0) bytes. */
+void fos_ssd2677_pulses_row(const fos_ssd2677_pulses_t *p, size_t y, size_t x0, size_t x1, uint8_t *out);
+
 #ifdef ESP_PLATFORM
 /* Power the panel (`pwr`, the Sticky's EP_PWR_EN), reset it and ask on
  * these pins (before the SPI bus owns them) whether it is an SSD2677; the
@@ -69,4 +115,20 @@ void fos_ssd2677_sleep(void);
 void fos_ssd2677_partial_init(void);
 void fos_ssd2677_partial_show(uint8_t *image, uint8_t *previous);
 void fos_ssd2677_rest(void);
+
+/* The pulse waveform, where the frame picked it (EPD_Waveform(), read at
+ * the partial init): whether partial updates pulse, whether pulses are owed
+ * (the glass has not reached the last picture), and the next one, with the
+ * bus held, started and not waited for unless one runs still. */
+bool fos_ssd2677_pulsing(void);
+/* The pulse profile, for the bench (the console's `pulse`): pulses a change
+ * gets towards white and towards black, and frames a pulse; 0 keeps one.
+ * Until the next boot; a new frame count loads the waveform at the next
+ * update. */
+void fos_ssd2677_pulse_tune(unsigned white, unsigned black, unsigned frames);
+void fos_ssd2677_pulse_profile(unsigned *white, unsigned *black, unsigned *frames);
+bool fos_ssd2677_pulses_due(void);
+void fos_ssd2677_pulse_step(void);
+/* Every pulse owed, waited for: before the panel is put away. */
+void fos_ssd2677_pulse_drain(void);
 #endif

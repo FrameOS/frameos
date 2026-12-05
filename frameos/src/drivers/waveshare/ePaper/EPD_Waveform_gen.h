@@ -7,7 +7,8 @@
 #define EPD_WAVEFORM_STOCK 0
 #define EPD_WAVEFORM_FASTWAVE 1
 #define EPD_WAVEFORM_SPECTRA6_FAST 2
-#define EPD_WAVEFORM_COUNT 3
+#define EPD_WAVEFORM_PULSE 3
+#define EPD_WAVEFORM_COUNT 4
 
 /* A stock refresh every this many (0: the waveform is the panel's own). */
 static inline int EPD_WaveformStockEvery(int code)
@@ -26,6 +27,7 @@ static inline const char *EPD_WaveformId(int code)
     case EPD_WAVEFORM_STOCK: return "stock";
     case EPD_WAVEFORM_FASTWAVE: return "fastwave";
     case EPD_WAVEFORM_SPECTRA6_FAST: return "spectra6-fast";
+    case EPD_WAVEFORM_PULSE: return "pulse";
     default: return NULL;
     }
 }
@@ -37,6 +39,7 @@ static inline int EPD_WaveformCode(const char *id)
     if (strcmp(id, "stock") == 0) return EPD_WAVEFORM_STOCK;
     if (strcmp(id, "fastwave") == 0) return EPD_WAVEFORM_FASTWAVE;
     if (strcmp(id, "spectra6-fast") == 0) return EPD_WAVEFORM_SPECTRA6_FAST;
+    if (strcmp(id, "pulse") == 0) return EPD_WAVEFORM_PULSE;
     return -1;
 }
 
@@ -47,6 +50,7 @@ static inline unsigned EPD_WaveformsForPanel(const char *panel)
     if (panel == NULL) return mask;
     if (strcmp(panel, "EPD_1in54_V2") == 0 || strcmp(panel, "EPD_4in26") == 0 || strcmp(panel, "EPD_4in26_X4PRO") == 0 || strcmp(panel, "EPD_5in79") == 0 || strcmp(panel, "EPD_5in79_BW") == 0) mask |= 1u << EPD_WAVEFORM_FASTWAVE;
     if (strcmp(panel, "EPD_7in3e") == 0) mask |= 1u << EPD_WAVEFORM_SPECTRA6_FAST;
+    if (strcmp(panel, "EPD_3in97_SSD2677") == 0) mask |= 1u << EPD_WAVEFORM_PULSE;
     return mask;
 }
 

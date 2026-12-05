@@ -55,12 +55,27 @@ const EpaperWaveforms*: seq[EpaperWaveform] = @[
       authorUrl: "https://github.com/jonasniesner",
       url: "https://github.com/jonasniesner/epaper-lut-research",
       license: "MIT and CC BY 4.0")),
+  EpaperWaveform(
+    id: "pulse",
+    code: 3,
+    title: "Pulse",
+    summary: "Black and white changes in short pulses of about 60 ms, each taking a pixel part of the way, so moving things show many times a second and settle a moment later. The panel counts as fast: scenes animate. A full refresh clears the ghosts when FrameOS counts enough of them.",
+    warning: "Experimental. A waveform tuned by its author on one reTerminal Sticky, not by the glass's maker, and not adjusted for temperature: it may leave ghosts or stains, and fast updates wear the glass.",
+    stockEvery: 0,
+    panels: @["EPD_3in97_SSD2677"],
+    credit: EpaperWaveformCredit(
+      work: "SolarOS",
+      author: "nilseuropa",
+      authorUrl: "https://github.com/nilseuropa",
+      url: "https://github.com/nilseuropa/solar_os",
+      license: "Apache-2.0")),
 ]
 
 ## The frame page's: each waveform's id, title and the note under the
 ## field (summary, warning, credit). An ESP32 carries this and not the above.
-const EpaperWaveformPages*: array[3, tuple[id, title, note: string]] = [
+const EpaperWaveformPages*: array[4, tuple[id, title, note: string]] = [
   ("stock", "Stock", "The panel's own waveforms, as its maker wrote them."),
   ("fastwave", "Fastwave", "Black and white updates in about a tenth of a second, without the flash. Every 10th update is a stock refresh, which clears the ghosts. Experimental. Drives the panel outside what it is sold for: fast updates wear the glass, and ghosts or stains may not come clean. From Fastwave e-ink driver by Bootdsc (Apache-2.0): github.com/bootdsc/Fastwave-Eink-Driver."),
   ("spectra6-fast", "Spectra 6 fast refresh", "A full color refresh about a quarter faster. Built at each refresh from the waveform the panel itself loaded, and checked first: when the panel cannot be read or its waveform is not one the recipe knows, the refresh is stock. Every 10th refresh is stock. Experimental. Tested by its authors on a few panels between 20 and 30 °C. A custom waveform can damage a panel for good. From E-paper LUT research by Jonas Niesner (MIT and CC BY 4.0): github.com/jonasniesner/epaper-lut-research."),
+  ("pulse", "Pulse", "Black and white changes in short pulses of about 60 ms, each taking a pixel part of the way, so moving things show many times a second and settle a moment later. The panel counts as fast: scenes animate. A full refresh clears the ghosts when FrameOS counts enough of them. Experimental. A waveform tuned by its author on one reTerminal Sticky, not by the glass's maker, and not adjusted for temperature: it may leave ghosts or stains, and fast updates wear the glass. From SolarOS by nilseuropa (Apache-2.0): github.com/nilseuropa/solar_os."),
 ]

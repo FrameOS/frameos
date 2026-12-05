@@ -1081,7 +1081,8 @@ export const cloudFramesContract = {
         "enum": [
           "stock",
           "fastwave",
-          "spectra6-fast"
+          "spectra6-fast",
+          "pulse"
         ]
       },
       "profiles": {

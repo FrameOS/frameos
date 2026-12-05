@@ -50,7 +50,8 @@ def test_every_waveform_but_stock_has_its_credit_warning_and_a_stock_refresh():
         assert credit["work"] and credit["author"] and credit["license"], wave["id"]
         assert credit["url"].startswith("https://"), wave["id"]
         assert wave["warning"].startswith("Experimental."), wave["id"]
-        assert wave["stockEvery"] > 0, wave["id"]
+        # What clears its ghosts: a stock refresh every so many, or the frame's count of the wear.
+        assert (wave.get("stockEvery", 0) > 0) != (wave.get("ghostRule") is True), wave["id"]
 
 
 def test_the_fastwave_licence_and_notice_ship_with_the_port():
