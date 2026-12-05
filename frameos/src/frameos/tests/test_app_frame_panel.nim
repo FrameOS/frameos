@@ -4,7 +4,8 @@
 ## on a board, the device on a Pi), never from the context's canvas, which
 ## only a render has: on an ESP32 an event read e-paper on the SenseCAP's LCD,
 ## and in get() a 13.3" color e-paper on 8 MB, whose canvas is RGB565, read
-## like an LCD. Today `fast` is `paper`'s opposite on every panel. A panel drawn into a picture of its own (a `<Scene>` that
+## like an LCD. `fast` is `paper`'s opposite on every panel but the Waveshare
+## ESP32-S3-RLCD-4.2's 1-bit reflective LCD, which is both (boardPanelFast). A panel drawn into a picture of its own (a `<Scene>` that
 ## cannot be a hole, a split's panel) hears the frame's panel too: its pixels
 ## end on the same glass.
 
@@ -144,6 +145,7 @@ proc onPi(device: string, canvas: Image): FrameScene =
 suite "app.frame.fast, paper and color, in every phase":
   teardown:
     boardPanelFormat = 0
+    boardPanelFast = false
 
   test "an ESP32 LCD (the SenseCAP Indicator): fast, color, in an event too":
     onBoard(PanelFormatRgb565, newImage565(W, H)).expectEverywhere(fast = true, paper = false, color = true)
@@ -153,6 +155,19 @@ suite "app.frame.fast, paper and color, in every phase":
 
   test "an ESP32 color e-paper (Spectra 6, the reTerminal E1002): slow, paper and color":
     onBoard(7, newImage(W, H)).expectEverywhere(fast = false, paper = true, color = true)
+
+  test "an ESP32 1-bit reflective LCD (the Waveshare RLCD 4.2): fast, and paper by its look":
+    # A picture shows as it is written (fos_display_fast at init), drawn in
+    # black and white as e-paper is.
+    boardPanelFast = true
+    onBoard(1, newImageGray8(W, H)).expectEverywhere(fast = true, paper = true, color = false)
+
+  test "a reflective LCD by name, as a plane's render names it":
+    check panelNameIsFast("rlcd.st7305_400x300")
+    check panelNameIsFast("RLCD_ST7305_400x300")
+    check not panelNameIsFast("waveshare.EPD_4in2")
+    check not panelNameIsFast("EPD_4in2_BW")
+    check not panelNameIsFast("lcd.st7789_320x240")
 
   test "a 13.3 inch color e-paper on 8 MB draws in RGB565 and is still e-paper":
     onBoard(7, newImage565(W, H)).expectEverywhere(fast = false, paper = true, color = true)

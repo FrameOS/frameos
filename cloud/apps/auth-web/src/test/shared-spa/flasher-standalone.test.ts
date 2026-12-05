@@ -61,12 +61,12 @@ describe("standalone boards", () => {
     expect(keys).toContain("seeed_xiao_ee04");
     // The X4 Pro is an S3 with PSRAM, unlike the X4: it runs on its own.
     expect(keys).toContain("xteink_x4_pro");
-    // The RLCD-4.2's reflective LCD is drawn as a 1-bit panel, not a fast one.
+    // The RLCD-4.2's reflective LCD is a 1-bit panel and a fast one: an LCD.
     expect(standaloneBoards.find((board) => board.key === "waveshare_esp32_s3_rlcd_4_2")).toMatchObject({
       platform: "esp32-s3",
       panelSelectable: false,
       touch: false,
-      fast: false,
+      fast: true,
       flashSize: "16MB",
     });
     // The ESP-Mosaico is an ESP32-S31, flashed with that chip's own image.

@@ -56,3 +56,29 @@ def test_the_driver_keeps_the_picture():
     sleep = source[source.index("void fos_rlcd_st7305_sleep(void)") :]
     sleep = sleep[: sleep.index("\n}\n")]
     assert "rlcd_send" not in sleep and "DEV_" not in sleep
+
+
+def test_the_panel_is_fast_everywhere_by_its_names():
+    # A reflective LCD shows a picture as it is written: the firmware knows it
+    # by its panel's name (fos_display_fast), the runtime by the board's say
+    # or the name a plane's render passes (panel_shape.panelNameIsFast: the
+    # backend's device, the panel a board reports to the cloud).
+    from app.tasks.embedded_firmware import EMBEDDED_DEVICE_PANELS
+
+    display = (COMPONENT / "frameos_display.c").read_text()
+    fast = display[display.index("bool fos_display_fast(void)") :]
+    fast = fast[: fast.index("\n}\n")]
+    assert 'strncmp(s_panel->name, "RLCD_", 5)' in fast and "fos_display_is_lcd()" in fast
+    assert EMBEDDED_DEVICE_PANELS["rlcd.st7305_400x300"].startswith("RLCD_")
+    shape = (REPO_ROOT / "frameos" / "src" / "frameos" / "panel_shape.nim").read_text()
+    assert 'name.startsWith("rlcd.") or name.startsWith("RLCD_")' in shape
+    assert "boardPanelFast or not panelIsPaper(device, rgb565Canvas)" in shape
+    embedded_main = (REPO_ROOT / "frameos" / "src" / "embedded" / "embedded_main.nim").read_text()
+    assert "boardPanelFast = displayPresent() and displayFast()" in embedded_main
+    # Its controller forgets the picture at a reset, as an LCD's does: no
+    # picture hash kept over a reboot, and it animates and answers keys as one.
+    client = (ESP32_DIR / "main" / "fos_client.c").read_text()
+    persists = client[client.index("static bool display_state_persists(void)") :]
+    assert persists[: persists.index("\n}\n")].strip().endswith("return !fos_display_fast();")
+    assert "fos_animation_wanted(scene_interval, fos_display_fast(), deep_sleep_now)" in client
+    assert "if (fos_display_fast() || fos_display_supports_partial()) return;" in client

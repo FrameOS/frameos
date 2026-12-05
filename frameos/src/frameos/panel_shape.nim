@@ -58,6 +58,19 @@ var boardPanelFormat* = 0
   ## canvas to ask, and an ESP32's RGB565 canvas is an LCD's or a 13.3"
   ## color e-paper's on 8 MB. 0: a Pi says by its device.
 
+var boardPanelFast* = false
+  ## A board whose panel is fast in a paper's format: the Waveshare
+  ## ESP32-S3-RLCD-4.2's 1-bit reflective LCD shows a picture as soon as it is
+  ## written, and draws it in black and white as e-paper does. An ESP32 says
+  ## so at init (`fos_display_fast`), a plane's render by the panel it names
+  ## (`frameos_wasm_set_frame`'s `panel`, `panelNameIsFast`).
+
+proc panelNameIsFast*(name: string): bool =
+  ## A panel named for a reflective LCD: the frame's device
+  ## ("rlcd.st7305_400x300", what a backend names) or the firmware's panel
+  ## ("RLCD_ST7305_400x300", what a board reports to the cloud).
+  name.startsWith("rlcd.") or name.startsWith("RLCD_")
+
 proc panelIsPaper*(device: string, rgb565Canvas = false): bool =
   ## Whether the panel draws in inks, as e-paper (and a monochrome OLED)
   ## does: few colors, greys dithered, nothing faint. How it looks: what a
@@ -77,8 +90,8 @@ proc panelIsPaper*(device: string, rgb565Canvas = false): bool =
 template panelIsFast*(device: string, rgb565Canvas = false): bool =
   ## Whether a change shows as soon as it is drawn: a press, a finger moving,
   ## an animation. False where each change costs a refresh, so a scene draws
-  ## less often and a press shows with what it did. Today every panel that is
-  ## not paper; a fast e-paper, once there is one, says true here and stays
-  ## paper. The one place the runtime decides it; a template, so it costs no
-  ## function of its own in the firmware.
-  not panelIsPaper(device, rgb565Canvas)
+  ## less often and a press shows with what it did. Every panel that is not
+  ## paper, and the one paper that is fast: the RLCD's 1-bit reflective LCD
+  ## (`boardPanelFast`), which stays paper. The one place the runtime decides
+  ## it; a template, so it costs no function of its own in the firmware.
+  boardPanelFast or not panelIsPaper(device, rgb565Canvas)

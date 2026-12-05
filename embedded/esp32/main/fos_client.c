@@ -717,10 +717,11 @@ static bool display_state_matches(const fos_display_state_t *a, const fos_displa
  * render is a flash write, which holds off the LCD's scan-out refill (the
  * cache is off) for a visibly jumped frame (the SenseCAP Indicator,
  * 2026-10-25). So on an LCD the hash lives in RAM only: an unchanged render
- * within one boot still skips its copy. */
+ * within one boot still skips its copy. The RLCD's controller is reset at
+ * every boot too (rlcd_st7305.c), so it is the LCDs' case: fos_display_fast. */
 static bool display_state_persists(void)
 {
-    return !fos_display_is_lcd();
+    return !fos_display_fast();
 }
 
 static void load_display_state(void)
@@ -1039,7 +1040,7 @@ static void glass_slot_wait(void)
  * partial-refresh panel, whose pictures are quick. */
 static void key_gather_wait(void)
 {
-    if (fos_display_is_lcd() || fos_display_supports_partial()) return;
+    if (fos_display_fast() || fos_display_supports_partial()) return;
     int64_t quiet_us = fos_key_gather_quiet_us(fos_display_refresh_ms());
     int64_t start = esp_timer_get_time();
     if (!fos_key_gather_goes_on(start, start, fos_buttons_last_edge_us(), quiet_us, fos_buttons_busy())) return;
@@ -4546,7 +4547,7 @@ static void client_task(void *arg)
          * in front of every isolated tap's render (docs/perf-todo.md). A
          * command that arrives with the tap lands one frame later. */
         bool pulls_after_render = housekeeping && force_render && s_scene_render &&
-                                  (fos_display_is_lcd() || fos_display_supports_partial());
+                                  (fos_display_fast() || fos_display_supports_partial());
         /* A boot that draws before the network does so on its first pass
          * too: the scenes, settings and commands pulls (three round trips,
          * and the join they wait on) went in front of the picture a tap
@@ -5003,12 +5004,13 @@ static void client_task(void *arg)
             interval = FOS_BATTERY_CRITICAL_SLEEP_SEC;
         }
 
-        /* A scene that asks for frames faster than once a second, on an LCD:
-         * paced in microseconds from here, the whole-second sleep below
-         * skipped (fos_animation.h). */
+        /* A scene that asks for frames faster than once a second, on an LCD
+         * (the RLCD's 1-bit glass too: fos_display_fast): paced in
+         * microseconds from here, the whole-second sleep below skipped
+         * (fos_animation.h). */
         bool animate = renders_locally(config) &&
                        !battery_critical && !s_render_paused_for_memory &&
-                       fos_animation_wanted(scene_interval, fos_display_is_lcd(), deep_sleep_now);
+                       fos_animation_wanted(scene_interval, fos_display_fast(), deep_sleep_now);
         if (fos_animation_update(&s_anim, animate, scene_interval, esp_timer_get_time())) {
             if (s_anim.active) {
                 log_animation("start", false);

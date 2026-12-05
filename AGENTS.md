@@ -1071,9 +1071,12 @@
   (`panel_shape.panelIsFast`, `UiInput.slow`) decides when and how often to
   draw: presses, a drag taken whole, animation, `<img>` in the render, a
   split's interval, the built-in scenes' taps. `paper` (`panelIsPaper`) and
-  `color` decide how it looks. Today fast is paper's opposite on every
-  panel; a fast e-paper changes `panelIsFast` alone, so never key a speed
-  decision on paper.
+  `color` decide how it looks. Fast is paper's opposite on every panel but
+  one: the Waveshare ESP32-S3-RLCD-4.2's 1-bit reflective LCD is fast and
+  paper (`boardPanelFast`, from the firmware's `fos_display_fast` or a
+  plane's `set_frame` panel name), so never key a speed decision on paper.
+  In the firmware, `fos_display_fast` is the speed (every LCD, that one
+  too) and `fos_display_is_lcd` the RGB/QSPI frame buffers.
 - Flash is the budget: the layer cost +37.3 KB on the ESP32-S3 image. A new
   class or element goes in `tailwind.nim` / `layout.nim`, `docs/jsx-ui.md`
   and the scene guide's JSX section, and the PR says what it cost (the

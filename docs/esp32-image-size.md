@@ -1986,7 +1986,9 @@ command tables (790). Its bring-up and window are byte tables walked by one
 loop, as the UltraChip drivers' are, and the picture goes out converted 300
 bytes at a time from the stack, so it holds no buffer of its own. Its codec,
 clock, bus and TF slot are rows in `fos_board.c`'s tables and its keys a row
-in the generated maps: no new code.
+in the generated maps: no new code. That it is fast, an LCD, is
+`fos_display_fast` (a name compare) and one more flag the runtime reads at
+init (`boardPanelFast`).
 
 ## The cuts that change nothing, and the ones declined
 
