@@ -137,8 +137,15 @@ import {
   getMaxConnections,
   isAllowedBrowserOrigin,
 } from "./env";
-import { raiseAlert } from "./alerts";
-import { errorField, logError, logInfo, logWarn } from "./log";
+import { alertDetail, raiseAlert } from "./alerts";
+import {
+  errorField,
+  errorReason,
+  isDatabaseUnavailable,
+  logError,
+  logInfo,
+  logWarn,
+} from "./log";
 import { createGuardedInterval } from "./periodic";
 import {
   browserEvent,
@@ -2958,7 +2965,11 @@ export async function startFrameHub(
     if (!msg) {
       return;
     }
-    await dispatchDeviceMessage(session, msg);
+    try {
+      await dispatchDeviceMessage(session, msg);
+    } catch (error: unknown) {
+      reportDeviceMessageFailure(session.frame.id, error, msg.type);
+    }
   }
 
   // One frame → provider message, already parsed: from a socket, or straight
@@ -3216,15 +3227,29 @@ export async function startFrameHub(
   // in the shutdown's list.
   const virtualAttaches = new Set<Promise<void>>();
 
-  // Both kinds of device, socket and virtual. Most often an asset the hub
-  // could not cache, which leaves the frame's preview stale.
-  function reportDeviceMessageFailure(frameId: string, error: unknown) {
+  // Both kinds of device, socket and virtual. The summary says which message
+  // and why, so the alert explains itself in Discord; the frame and the whole
+  // reason stay in PostHog. Postgres going away is its own alert: every frame's
+  // messages fail at once then, and the cause is the box, not a frame.
+  function reportDeviceMessageFailure(frameId: string, error: unknown, type?: unknown) {
+    const messageType =
+      typeof type === "string" && /^[a-z_]{1,32}$/.test(type) ? type : "unknown";
     const reason = errorField(error);
-    logError("device.message_failed", { error: reason, frameId });
-    raiseAlert("hub_device_message_failed", "The frame hub could not handle a message from a frame.", {
-      frameId,
-      reason,
-    });
+    logError("device.message_failed", { error: reason, frameId, type: messageType });
+    const said = alertDetail(errorReason(error));
+    if (isDatabaseUnavailable(error)) {
+      raiseAlert(
+        "hub_database_unavailable",
+        `The frame hub lost its database while handling a frame's ${messageType} message: ${said}`,
+        { frameId, messageType, reason },
+      );
+      return;
+    }
+    raiseAlert(
+      "hub_device_message_failed",
+      `The frame hub could not handle a frame's ${messageType} message: ${said}`,
+      { frameId, messageType, reason },
+    );
   }
 
   function attachVirtualDevice(frameId: string, options?: { render?: boolean }) {
@@ -3265,7 +3290,7 @@ export async function startFrameHub(
         deliver: (message) => {
           session.handling = session.handling.then(() =>
             dispatchDeviceMessage(session, message).catch((error: unknown) => {
-              reportDeviceMessageFailure(frameId, error);
+              reportDeviceMessageFailure(frameId, error, message.type);
             }),
           );
         },

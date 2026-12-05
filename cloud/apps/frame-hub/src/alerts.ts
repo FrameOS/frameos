@@ -36,6 +36,19 @@ export function raiseAlert(
   });
 }
 
+const uuidPattern = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
+const detailChars = 300;
+
+/**
+ * An error's words, made fit for a `summary`: every id in them (a frame's, an
+ * account's) taken out and the length held to a line. The whole text goes in
+ * `fields`.
+ */
+export function alertDetail(text: string) {
+  const plain = text.replace(uuidPattern, "<id>").replace(/\s+/g, " ").trim();
+  return plain.length > detailChars ? `${plain.slice(0, detailChars)}…` : plain;
+}
+
 export function resetAlertsForTests() {
   lastSentAt.clear();
 }

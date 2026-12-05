@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { alertEvent, raiseAlert, resetAlertsForTests } from "./alerts";
+import { alertDetail, alertEvent, raiseAlert, resetAlertsForTests } from "./alerts";
 
 const savedEnv = { ...process.env };
 let sent: { event: string; properties: Record<string, unknown> }[];
@@ -54,5 +54,15 @@ describe("raiseAlert", () => {
     raiseAlert("a", "first");
     await flush();
     expect(sent).toEqual([]);
+  });
+});
+
+describe("alertDetail", () => {
+  it("names no frame or account, and stays a line", () => {
+    const text = 'invalid input syntax for type uuid: "8692498a-e62d-45f3-ba0a-fe6cbee25273"\n  at frame 8692498A-E62D-45F3-BA0A-FE6CBEE25273';
+    expect(alertDetail(text)).toBe('invalid input syntax for type uuid: "<id>" at frame <id>');
+    const long = alertDetail("x".repeat(1000));
+    expect(long.length).toBeLessThanOrEqual(301);
+    expect(long.endsWith("…")).toBe(true);
   });
 });
