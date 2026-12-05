@@ -102,11 +102,13 @@ export const NO_MICROPHONE_PINS: MicrophonePins = { clk: -1, data: -1, pwr: -1 }
 /**
  * Boards whose preset carries a PDM microphone (docs/voice-chat.md "Boards"):
  * the reTerminal E1001, E1002 and E1003 (clock GPIO42, data GPIO41, power
- * GPIO38), the reTerminal Sticky (clock GPIO19, data GPIO20, power GPIO38) and
+ * GPIO38), the reTerminal Sticky (clock GPIO19, data GPIO20, power GPIO38),
  * the Elecrow CrowPanel 2.01" watch (clock GPIO12, data GPIO11, on the board's
- * own rail). Mirrors the backend's EMBEDDED_SEEED_RETERMINAL_MIC / _STICKY_MIC /
- * EMBEDDED_ELECROW_CROWPANEL_WATCH_2IN01_PERIPHERALS and fos_board.c's k_mics
- * table; the E1004 and every other preset have none.
+ * own rail) and the CrowPanel Advance 2.8" (clock GPIO9, data GPIO10, its
+ * switch on GPIO45). Mirrors the backend presets' `micClkPin` / `micDataPin` /
+ * `micPwrPin` and fos_board.c's k_mics table; the E1004 and every other
+ * preset have none. backend/app/tasks/tests/test_microphone_presets.py pins
+ * this table and the codec list below to the backend's presets.
  */
 export const EMBEDDED_PRESET_MICROPHONE_PINS: Partial<Record<FrameEmbeddedHardwarePreset, MicrophonePins>> = {
   seeed_reterminal_sticky: { clk: 19, data: 20, pwr: 38 },
@@ -120,15 +122,17 @@ export const EMBEDDED_PRESET_MICROPHONE_PINS: Partial<Record<FrameEmbeddedHardwa
 
 /**
  * Boards whose microphone is an I2S codec's, not PDM pins (fos_codec.c): the
- * Waveshare PhotoPainter, 13.3E6 and ESP32-S3-RLCD-4.2 carry an ES7210 ADC
- * (and an ES8311 DAC for a speaker), the ESP-Mosaico one ES8311, whose own ADC is its
- * microphone. Their pins are `codecPins` on the preset and nothing the owner
- * edits; a frame with one has a microphone whatever its mic pins say.
+ * Waveshare PhotoPainter, 13.3E6, ESP32-S3-RLCD-4.2 and Touch-AMOLED-1.75
+ * carry an ES7210 ADC (and an ES8311 DAC for a speaker), the ESP-Mosaico one
+ * ES8311, whose own ADC is its microphone. Their pins are `codecPins` on the
+ * preset and nothing the owner edits; a frame with one has a microphone
+ * whatever its mic pins say.
  */
 export const EMBEDDED_PRESETS_WITH_CODEC_MICROPHONE: readonly FrameEmbeddedHardwarePreset[] = [
   'waveshare_esp32_s3_photopainter',
   'waveshare_esp32_s3_epaper_13_3e6',
   'waveshare_esp32_s3_rlcd_4_2',
+  'waveshare_esp32_s3_touch_amoled_1_75',
   'espressif_esp_mosaico',
 ]
 
