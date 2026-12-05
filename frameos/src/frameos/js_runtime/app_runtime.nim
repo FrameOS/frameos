@@ -9,6 +9,8 @@ import frameos/apps as frameos_apps
 import frameos/js_runtime/runtime
 import frameos/js_runtime/run_budget
 import frameos/types
+import frameos/scene_listing
+from frameos/frame_keys import frameHasNoArrows
 import frameos/values
 import frameos/utils/http_client
 import frameos/utils/line_reader
@@ -2606,9 +2608,34 @@ proc jsGetAppFrame(ctx: ptr JSContext, key: JSValue): JSValue {.nimcall.} =
       else:
         undef = true
     of "scenes":
-      # The scenes a layout can open side by side: not on every host.
+      # The scenes a layout can open side by side: not on every host. A
+      # system app (the scene switcher) lists them wherever there are any.
       if not windowSceneListing.isNil:
         result = jsonToJS(ctx, windowSceneListing())
+      elif not e.owner.scene.isNil and e.owner.scene.systemApp:
+        result = jsonToJS(ctx, listing())
+      else:
+        undef = true
+    of "arrowless":
+      # Its keys are listed and none moves anything (frame_keys.frameHasNoArrows):
+      # a list there walks on a press and opens on the hold.
+      if frameHasNoArrows(e.owner.frameConfig):
+        result = nimBoolToJS(ctx, true)
+      else:
+        undef = true
+    of "framePage":
+      # The frame offers its own page here (frame_settings_hooks): not where
+      # no host has one, nor while its plane turned it off. The scene list's
+      # gear opens it.
+      if not frameSettingsRead.isNil and not frameSettingsRead().isNil:
+        result = nimBoolToJS(ctx, true)
+      else:
+        undef = true
+    of "inWindow":
+      # Drawn in a desktop's window (types.onDesktop): sized like the
+      # desktop's apps, not like the whole panel.
+      if not onDesktop.isNil and onDesktop():
+        result = nimBoolToJS(ctx, true)
       else:
         undef = true
     of "keptOpen":
@@ -2729,10 +2756,11 @@ proc jsGetAppKeys(ctx: ptr JSContext, scope: JSValue): JSValue {.nimcall.} =
   of "frame":
     keys = @["width", "height", "rotate", "assetsPath", "storages", "timeZone", "debug", "embedded", "scale", "fast",
       "paper", "color", "round", "sceneName", "systemScene", "typing", "fullScreen", "wentBack", "batteryPercent", "wifiRssi",
-      "accelerometer", "tone", "theme", "eventMap"]
+      "accelerometer", "tone", "theme", "eventMap", "arrowless", "inWindow", "framePage"]
     keys.add("sceneId")
-    if not windowSceneListing.isNil:
+    if not windowSceneListing.isNil or (not e.owner.scene.isNil and e.owner.scene.systemApp):
       keys.add("scenes")
+    if not windowSceneListing.isNil:
       keys.add("keptOpen")
       if windowLimit() > 0:
         keys.add("windows")
@@ -3591,7 +3619,7 @@ proc releaseJsAppRuntime*(app: AppRoot) =
   when not defined(frameosEmbedded):
     untrackDynamicJsApp(DynamicJsApp(app))
   if not app.scene.isNil:
-    forgetUiTarget(app.scene.id.string, app.nodeId.int, cast[pointer](app))
+    forgetUiTarget(app.scene.id.string, app.nodeId.int, cast[pointer](app), keepLayout = app.scene.systemApp)
   let runtime = DynamicJsApp(app).runtime
   if runtime.isNil:
     return
@@ -4112,6 +4140,10 @@ proc sceneContextFor(scene: FrameScene): InterpretedFrameScene =
   appContexts.add((host.js.runtime, ctx))
   host
 
+const SystemAppsBytecode* = defined(frameosPreludeBytecode)
+  ## Whether the system apps' main files are bytecode (an ESP32's image,
+  ## tools/prelude_bytecode.nim) or their source (system/apps.nim).
+
 proc ensureReady(runtime: JsAppRuntime, frameConfig: FrameConfig, scene: FrameScene) =
   ## The app's module evaluated where it runs: its scene's context, which the
   ## scene's program and other JS apps share (one QuickJS a scene, not one
@@ -4170,7 +4202,13 @@ proc ensureReady(runtime: JsAppRuntime, frameConfig: FrameConfig, scene: FrameSc
   var namespace: JSValue
   try:
     probe(phCompile):
-      namespace = runtime.js.evalModuleNamespace(runtime.source, filename, quicktsFlagsFor(runtime.sourceName))
+      if not host.isNil and host.systemApp and SystemAppsBytecode:
+        # A system app's main file is the image's own bytecode
+        # (tools/prelude_bytecode.nim): read, not compiled (docs/system-apps.md).
+        namespace = runtime.js.evalModuleNamespaceBytecode(
+          runtime.source.toOpenArrayByte(0, runtime.source.high), filename)
+      else:
+        namespace = runtime.js.evalModuleNamespace(runtime.source, filename, quicktsFlagsFor(runtime.sourceName))
   except CatchableError as error:
     let message = runtime.appText(mapJsErrorText(ctx, error.msg))
     if runtime.host.isNil:

@@ -16,7 +16,7 @@ import frameos/types
 from frameos/render_scale import panelInches
 import frameos/channels
 import frameos/single_scene_host
-import system/sceneSwitcher/scene as sceneSwitcher
+import frameos/scene_listing
 import system/sceneSettings/scene as sceneSettings
 import frameos/relayed_input
 from frameos/input_state import initInputState, CursorHideMs

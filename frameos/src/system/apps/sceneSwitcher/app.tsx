@@ -1,0 +1,902 @@
+// The scene switcher, `system/sceneSwitcher` (docs/scene-switcher.md): every
+// scene on the frame as an icon with its name, in the frame's scene list order
+// grouped by category, in one list that scrolls, to tap, or to walk with the
+// keys and pick. A system app (docs/system-apps.md): an ordinary JSX app whose
+// interpreter is in the system runtime, so it opens however much of the heap
+// the scene before it used.
+//
+// The dispatcher (event_loop.nim) opens it with `sceneSwitcher` and hands it
+// `state.from`, the scene it was opened from; the same command while it shows
+// goes back there, which is what its Close, a Back key and its idle timeout
+// send. A fast panel gets the icons on a dark page; e-paper black on white
+// with the highlighted tile inverted, so it reads on a one-bit panel and
+// follows the keys, and the list scrolls to the tile they are on. A gear in
+// the header opens the scene's settings, or the frame page where the frame
+// offers one: the way back to the layout's choice when the switcher is all a
+// layout left reachable. A search field beside the title (where the frame
+// takes taps and the panel is not round) keeps the scenes whose name or
+// category holds what is typed (`query`, cleared each time it opens).
+//
+// What it keeps is the scene's state (an ESP32 that sleeps lets its
+// interpreter go between renders): the highlight, the search, when it was last
+// touched, where the list is scrolled and the room it was laid out in.
+
+const GEAR =
+  'M20 9L21 3L27 3L28 9L32 11L36 7L41 12L37 16L39 20L45 21L45 27L39 28L37 32L41 36L36 41L32 37' +
+  'L28 39L27 45L21 45L20 39L16 37L12 41L7 36L11 32L9 28L3 27L3 21L9 20L11 16L7 12L12 7L16 11Z' +
+  'M17 24a7 7 0 1 0 14 0a7 7 0 1 0 -14 0Z'
+const GEAR_MARK = '\u0001' // the highlight on the gear: no scene's id is this
+// A category's color for its icons, by its place in the list: icons in a folder
+// are not all one color, and two categories side by side differ.
+const HUES = ['#2563eb', '#d97706', '#059669', '#dc2626', '#7c3aed', '#0891b2', '#db2777', '#65a30d']
+// The list is built in pieces of this many tiles, each a box at its own place
+// among the list's children whatever it holds: only the pieces near where the
+// list is scrolled to get their tiles, the rest are empty boxes as tall as
+// theirs would be, and a tile keeps its place in the tree while the list
+// scrolls. 256 tiles at once were twice the tree of 128.
+const PIECE = 8
+const ROUND_INSET = 12 // panel_shape.RoundInset: how far in from a round panel's rim it stays
+const IDLE_FAST = 60
+const IDLE_SLOW = 300
+const IDLE_HOME = 3600 // the frame's home never goes back: how often it draws again unwatched
+
+const div = (a, b) => Math.trunc(a / b)
+const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi)
+const permille = (v, p) => div(v * p + 500, 1000)
+const px = (name, v) => ` ${name}-[${v}px]`
+const at = (x, y, w, h) => `absolute${px('left', x)}${px('top', y)}${px('w', w)}${px('h', h)}`
+const square = (size) => `${px('w', size)}${px('h', size)}`
+
+// A list of scenes in groups by their category (`category` on each entry of
+// app.frame.scenes: the scene's settings.category, its name, "Photos"): one
+// group under each name, System first (the frame's own apps), the others by
+// name whatever the case, and the scenes with none (or "Other") last, as Other.
+// Where no scene has one, one group with no title: the list as it always was.
+// Every desktop with a list of scenes has this same function.
+function grouped(scenes) {
+  const nameOf = (scene) => {
+    const name = typeof scene.category === 'string' ? scene.category.trim() : ''
+    return name.toLowerCase() === 'other' ? '' : name
+  }
+  const names = []
+  for (const scene of scenes) {
+    const name = nameOf(scene)
+    if (name && !names.includes(name)) names.push(name)
+  }
+  if (!names.length) return [{ title: null, scenes }]
+  names.sort((a, b) => {
+    const x = a.toLowerCase()
+    const y = b.toLowerCase()
+    if ((x === 'system') !== (y === 'system')) return x === 'system' ? -1 : 1
+    return x < y ? -1 : x > y ? 1 : a < b ? -1 : a > b ? 1 : 0
+  })
+  const groups = names.map((title) => ({ title, scenes: scenes.filter((scene) => nameOf(scene) === title) }))
+  const rest = scenes.filter((scene) => !nameOf(scene))
+  if (rest.length) groups.push({ title: 'Other', scenes: rest })
+  return groups
+}
+
+// ------------------------------------------------------------------ the grid
+
+// Where the cells go on a `width` x `height` room: a folder's icon view, each
+// scene an icon with its name centred under it, the cells close together from
+// the left, as many across as fit; the rows that do not fit scroll, and `rows`
+// is how many show. A cell is one size whatever the room (84 px at a 400 px
+// unit, as a file manager's at 100%), so a bigger screen or window shows more
+// of them, never larger ones. On a round panel the list is the square inside
+// the circle that stays ROUND_INSET in from the rim, so no cell shows a corner
+// off the glass. `unit`: what the sizes are a share of (the panel's shorter
+// edge, 400 in a desktop's window).
+function grid(width, height, round, unit) {
+  unit = Math.min(unit > 0 ? unit : Math.min(width, height), 480)
+  const cu = Math.min(unit, 400)
+  const g = { round: false, lift: 0, beside: false, listX: 0, cx: 0, cy: 0, radius: 0, side: 0 }
+  g.pad = clamp(permille(unit, 35), 4, 24)
+  g.gap = clamp(permille(cu, 10), 2, 8)
+  g.headerH = clamp(permille(unit, 110), 18, 64)
+  g.headingH = clamp(permille(cu, 55), 14, 36)
+  g.x0 = g.pad
+  g.y0 = g.headerH + clamp(permille(unit, 25), 3, 16)
+  // Under the header to the bottom edge, the whole width, so a finger anywhere
+  // below the header scrolls it.
+  g.listY = g.headerH
+  g.listW = width
+  g.listH = Math.max(height - g.headerH, 1)
+  let gw = Math.max(width - 2 * g.pad, 1)
+  let gh = Math.max(height - g.y0, 1)
+  if (round) {
+    g.round = true
+    g.cx = div(width, 2)
+    g.cy = div(height, 2)
+    g.radius = Math.max(div(Math.min(width, height), 2) - ROUND_INSET, 8)
+    // Two pixels inside the circle at its corners, whatever the rounding.
+    g.side = Math.max(Math.floor(g.radius * Math.SQRT2) - 4, 8)
+    g.x0 = g.cx - div(g.side, 2)
+    g.y0 = g.cy - div(g.side, 2)
+    g.listX = g.x0
+    g.listY = g.y0
+    g.listW = g.side
+    g.listH = g.side
+    gw = g.side
+    gh = g.side
+  }
+  g.text = clamp(permille(cu, 30), 10, 24)
+  g.inner = clamp(permille(cu, 10), 2, 8)
+  g.icon = clamp(permille(cu, 100), 20, 64)
+  g.tileW = Math.min(clamp(permille(cu, 210), 56, 120), gw)
+  // The icon's tinted box, `inner` over and under it, the name's two lines,
+  // and `inner` under them: a row's names never touch the next row's headings.
+  g.tileH = 5 * g.inner + g.icon + 2 * div(g.text * 5, 4)
+  if (!round && width * 4 > height * 5) {
+    // Wider than 5:4 (a panel held sideways, the 5.79" strip, a landscape
+    // window): each name beside its icon, a row half as tall, as many across
+    // as a name of a dozen letters leaves room for, widened to fill the row.
+    g.beside = true
+    g.icon = clamp(permille(cu, 75), 18, 40)
+    g.tileH = Math.max(g.icon + 2 * g.inner, 2 * div(g.text * 5, 4)) + 2 * g.inner
+    const least = Math.min(clamp(permille(cu, 350), 104, 180), gw)
+    const across = clamp(div(gw + g.gap, least + g.gap), 1, 32)
+    g.tileW = div(gw + g.gap, across) - g.gap
+  }
+  g.cols = clamp(div(gw + g.gap, g.tileW + g.gap), 1, 32)
+  g.rows = Math.max(div(gh + g.gap, g.tileH + g.gap), 1)
+  // On a round panel, the columns in the middle of the square inside the circle.
+  if (round) g.x0 += div(Math.max(g.side - (g.cols * (g.tileW + g.gap) - g.gap), 0), 2)
+  return g
+}
+
+// A round panel's list is a lens: a tile is full size at the circle's middle
+// and smaller towards its rim, a watch's list, following the finger as the list
+// scrolls. `top`: the tile's top in the list. Only what is drawn shrinks: the
+// cell, and what a tap there does, stay.
+function lens(g, top, scroll) {
+  const dy = Math.abs(g.listY + top - scroll + div(g.tileH, 2) - g.cy)
+  const reach = Math.max(g.radius, 1)
+  const k = clamp(1000 - div(div(650 * dy * dy, reach), reach), 550, 1000)
+  if (k >= 1000) return g
+  const l = { ...g }
+  l.icon = Math.max(permille(g.icon, k), 8)
+  l.text = Math.max(permille(g.text, k), 8)
+  l.inner = Math.max(permille(g.inner, k), 1)
+  l.lift = Math.max(div(g.tileH - (5 * l.inner + l.icon + 2 * div(l.text * 5, 4)), 2), 0)
+  return l
+}
+
+const chordHalf = (radius, dy) => (Math.abs(dy) >= radius ? 0 : Math.floor(Math.sqrt(radius * radius - dy * dy)))
+
+// ------------------------------------------------------------------ the model
+
+// What it shows, read again at each run: the host's scenes in the order they
+// are drawn (by category), those the search holds, whether their categories
+// get headings (wherever a scene has one), the panel's look, whether there is
+// a gear, and the grid of the room the last render had.
+// The host's scenes in the order shown, each given its group's name as its
+// category: read and grouped when the list opens, as the frame's scene list
+// stands then, and kept (a cache: read again where the interpreter was let go
+// between renders). Every read of app.frame.scenes lists the host's scenes
+// anew, which with 256 scenes is most of a render on an ESP32.
+let listed = null
+
+function listedScenes(app) {
+  if (listed === null) {
+    listed = []
+    for (const group of grouped(Array.isArray(app.frame.scenes) ? app.frame.scenes : [])) {
+      const category = group.title === null || group.title === 'Other' ? '' : group.title
+      for (const scene of group.scenes) {
+        scene.category = category
+        if (!scene.name) scene.name = scene.id
+        listed.push(scene)
+      }
+    }
+  }
+  return listed
+}
+
+function model(app) {
+  const query = typeof app.state.query === 'string' ? app.state.query : ''
+  const needle = query.toLowerCase()
+  const holds = (text) => String(text || '').toLowerCase().includes(needle)
+  const all = listedScenes(app)
+  const entries = needle ? all.filter((s) => holds(s.name) || holds(s.category) || holds(s.id)) : all
+  const paper = !!app.frame.paper
+  const slow = !(app.frame.fast ?? !paper)
+  // Nothing on this frame takes a tap: e-paper whose event map binds its keys
+  // and nothing else (every touch preset binds its edge swipes too).
+  const map = app.frame.eventMap
+  const keysOnly = paper && Array.isArray(map) && map.length > 0 && map.every((rule) => rule && rule.event === 'button')
+  const home = !!app.state.home
+  const room = Array.isArray(app.state.room) ? app.state.room : null
+  const round = !!app.frame.round
+  let g
+  if (room) g = grid(room[0], room[1], round, room[2])
+  else g = grid(app.frame.width, app.frame.height, round, unitOf(app))
+  const m = {
+    app, query, entries, paper, slow, keysOnly, home, round, g,
+    headed: entries.length > 0 && entries[0].category !== '',
+    // Keys alone: no gear (its page wants a finger).
+    gear: !!app.frame.framePage && !keysOnly,
+    opener: typeof app.state.from === 'string' ? app.state.from : '',
+  }
+  spots(m)
+  return m
+}
+
+// What its sizes are a share of: the panel's shorter edge up to 480, and in a
+// window on a desktop a desktop's app's 400, so its letters keep their size
+// there and a bigger window shows more of it.
+function unitOf(app) {
+  const edge = Math.round(Math.min(app.frame.width, app.frame.height) * (app.frame.scale || 1))
+  return Math.min(edge, app.frame.inWindow ? 400 : 480)
+}
+
+const heads = (m, i) => m.headed && (i === 0 || m.entries[i].category !== m.entries[i - 1].category)
+const rowH = (m) => m.g.tileH + m.g.gap + (m.headed ? m.g.headingH : 0)
+
+// Every cell's place in the list, its column and its top (`m.cols`, `m.tops`:
+// two arrays of numbers, not one small array a cell), row after row. Where the
+// categories have headings each starts a row of its own, its heading in a strip
+// above it; without them the scenes flow on in one.
+function spots(m) {
+  const g = m.g
+  m.cols = []
+  m.tops = []
+  let col = 0
+  let top = g.y0 - g.listY + (m.headed ? g.headingH : 0)
+  for (let i = 0; i < m.entries.length; i++) {
+    if (i > 0) {
+      if (heads(m, i)) {
+        col = 0
+        top += g.tileH + g.gap + g.headingH
+      } else if (col + 1 >= g.cols) {
+        col = 0
+        top += g.tileH + g.gap
+      } else col++
+    }
+    m.cols.push(col)
+    m.tops.push(top)
+  }
+}
+
+// The highlighted tile, the first when the highlight names no scene on the
+// list; the tile count for the header's gear (after the last tile for the
+// keys); -1 with nothing to highlight.
+function highlighted(m) {
+  const id = m.app.state.highlight
+  if (m.gear && (id === GEAR_MARK || !m.entries.length)) return m.entries.length
+  if (!m.entries.length) return -1
+  return Math.max(
+    m.entries.findIndex((e) => e.id === id),
+    0,
+  )
+}
+
+// Somebody did something: the idle timeout starts over. Every touch moves the
+// stamp, two in one millisecond included, so the press changes the state and
+// the dispatcher draws after it (the contract's `if-state-changed`).
+let lastTouch = 0
+const touch = () => {
+  lastTouch = Math.max(Date.now(), lastTouch + 0.001)
+  frameos.setState('touchedAt', lastTouch)
+}
+
+const scrolled = (m) => (typeof m.app.state.scroll === 'number' ? m.app.state.scroll : 0)
+
+// The list scrolled to `y`. The box goes there when what is asked for changes
+// (docs/jsx-ui.md "scrollTop"), so the same place asked again is written
+// another way ("300.0"): a finger may have moved the box since.
+function scrollList(m, y) {
+  y = Math.max(Math.round(y), 0)
+  const last = m.app.state.want
+  frameos.setState('want', last === String(y) ? y.toFixed(1) : String(y))
+  frameos.setState('scroll', y)
+}
+
+// The list scrolled as little as it takes for the tile at `index` to show, with
+// its heading where it starts a category. `centred`: one out of sight comes to
+// the middle of the list instead, as the scene showing does when it opens.
+function reveal(m, index, centred) {
+  const g = m.g
+  const col = m.cols[index]
+  const tileTop = m.tops[index]
+  const margin = g.y0 - g.listY
+  let top = tileTop - margin
+  if (heads(m, index - col)) top -= g.headingH
+  const bottom = tileTop + g.tileH + margin
+  const y = scrolled(m)
+  if (centred && (top < y || bottom > y + g.listH)) {
+    // To the middle, then up to where a row starts, its heading's strip with
+    // it: the list's first row shows whole. Short of the end, which the list
+    // scrolls no further than.
+    const want = Math.min(top - div(Math.max(g.listH - (bottom - top), 0), 2), m.tops[m.tops.length - 1] + g.tileH + g.pad - g.listH)
+    let to = want
+    for (let i = 0; i < m.tops.length; i++) {
+      if (i === 0 || m.tops[i] !== m.tops[i - 1]) {
+        const rowTop = i === 0 ? 0 : m.tops[i] - g.gap - (heads(m, i) ? g.headingH : 0)
+        if (rowTop <= want && bottom - rowTop <= g.listH) to = rowTop
+      }
+    }
+    scrollList(m, Math.max(to, 0))
+  } else if (top < y) scrollList(m, top)
+  else if (bottom > y + g.listH) scrollList(m, bottom - g.listH)
+}
+
+// The tile at `index` (wrapping around, through the gear where there is one)
+// highlighted, and scrolled into sight. The gear is in the header: the list
+// stays.
+function highlight(m, index) {
+  const count = m.entries.length + (m.gear ? 1 : 0)
+  if (count <= 0) return
+  const i = ((index % count) + count) % count
+  if (i === m.entries.length) frameos.setState('highlight', GEAR_MARK)
+  else {
+    frameos.setState('highlight', m.entries[i].id)
+    reveal(m, i, false)
+  }
+}
+
+// The highlight a screenful of tiles on (1) or back (-1), and the list with it:
+// the frame's `forward` and `back`, and Page Down and Up. Past the last tile it
+// goes to the first, and back from the first to the last.
+function screenful(m, delta) {
+  const n = m.entries.length
+  if (!n) return
+  const g = m.g
+  const step = Math.max(g.cols * Math.max(div(g.rows * (g.tileH + g.gap), rowH(m)), 1), 1)
+  const lit = Math.min(highlighted(m), n)
+  if (delta > 0) highlight(m, lit >= n - 1 ? 0 : Math.min(lit + step, n - 1))
+  else highlight(m, lit === 0 ? n - 1 : Math.max(lit - step, 0))
+}
+
+// The tile a row below (or above) the highlighted one, in its column or the
+// last of a shorter row: a category starts a row of its own. Past the last row
+// the tile count (the gear, or around to the first), above the first -1.
+function row(m, down) {
+  const n = m.entries.length
+  const lit = highlighted(m)
+  if (lit < 0 || lit >= n) return down ? 0 : -1
+  const col = m.cols[lit]
+  const top = m.tops[lit]
+  let result = down ? n : -1
+  let rowTop = -1
+  let i = down ? lit + 1 : lit - 1
+  while (i >= 0 && i < n && (rowTop < 0 || m.tops[i] === rowTop || m.tops[i] === top)) {
+    if (m.tops[i] !== top) {
+      rowTop = m.tops[i]
+      if (m.cols[i] <= col && (down || result < 0)) result = i
+    }
+    i += down ? 1 : -1
+  }
+  return result
+}
+
+// Show the scene at `index`, or at the tile count the gear: the settings of the
+// scene it was opened from (read when it opened: `fields`), whose own gear is
+// the frame page; the frame page itself when there are none.
+function choose(m, index) {
+  if (index >= 0 && index < m.entries.length) {
+    if (m.home) frameos.setState('home', null)
+    // On a desktop it is a launcher: the scene picked opens beside it and the
+    // list stays open in its window until it is closed.
+    frameos.setState('wentBack', !Array.isArray(m.app.frame.keptOpen))
+    frameos.dispatch('setCurrentScene', { sceneId: m.entries[index].id })
+  } else if (index === m.entries.length && m.gear) {
+    const fields = m.app.state.fields
+    const scene = Array.isArray(fields) && fields.length > 0 && m.opener.length > 0
+    frameos.dispatch('sceneSettings', { page: scene ? 'scene' : 'frame' })
+  }
+}
+
+// Back to the scene it was opened from: the dispatcher knows which. The frame's
+// home has none, and stays.
+function leave(m) {
+  if (m.home) return
+  frameos.setState('wentBack', true)
+  frameos.dispatch('sceneSwitcher', {})
+}
+
+// Shown: the scene it was opened from is the highlighted one, the list's first
+// when there is none or it is gone (then Close goes to the first), and the list
+// scrolled to it at the first render, which knows the room (a layout's hole is
+// not the panel).
+function opened(app) {
+  // A search is for this time: opened again, every scene shows.
+  frameos.setState('query', '')
+  // Opened from a scene: the way back is there, home or not before.
+  if (typeof app.state.from === 'string' && app.state.from && app.state.home) frameos.setState('home', null)
+  const m = model(app)
+  const index = m.entries.findIndex((e) => e.id === m.opener)
+  if (index < 0) frameos.setState('from', '')
+  scrollList(m, 0)
+  highlight(m, Math.max(index, 0))
+  frameos.setState('revealing', true)
+  touch()
+}
+
+// ------------------------------------------------------------------- input
+
+// A key, by its role: next / down and prev / up walk the tiles, a press one
+// step (a double press two, a triple three), primary shows the highlighted
+// scene (opens the settings on the gear), back and menu go back. A long press
+// is the frame's where its event map binds it; one it leaves free goes back
+// from the key that opens or from back, so a board of keys alone has a way out.
+function pressed(m, payload) {
+  const action = payload.action
+  const steps = action === 'press' ? 1 : action === 'doublePress' ? 2 : action === 'triplePress' ? 3 : 0
+  let role = payload.role
+  if (steps > 0) {
+    // A board whose keys move nothing: its key walks the tiles, and its hold
+    // (the frame's Home again) opens the one it is on.
+    if ((role === 'primary' || role === 'refresh') && m.app.frame.arrowless) role = 'next'
+    if (role === 'next' || role === 'down') highlight(m, highlighted(m) + steps)
+    else if (role === 'prev' || role === 'up') highlight(m, highlighted(m) - steps)
+    else if (role === 'primary' || role === 'refresh') choose(m, highlighted(m))
+    else if (role === 'back' || role === 'menu') leave(m)
+    else return false
+    touch()
+    return true
+  }
+  if (action === 'longPress' && ['primary', 'refresh', 'menu', 'back'].includes(role)) {
+    leave(m)
+    return true
+  }
+  return false
+}
+
+// A keyboard: the arrows walk the grid, Tab the tiles one by one (Shift+Tab
+// back) through the gear, Page Down and Up a screenful, Enter shows, Escape
+// goes back. The highlight is its one focus.
+function keyed(m, payload) {
+  switch (payload.code) {
+    case 'Tab':
+      highlight(m, highlighted(m) + (payload.shift ? -1 : 1))
+      break
+    case 'ArrowRight':
+      highlight(m, highlighted(m) + 1)
+      break
+    case 'ArrowLeft':
+      highlight(m, highlighted(m) - 1)
+      break
+    case 'ArrowDown':
+      highlight(m, row(m, true))
+      break
+    case 'ArrowUp':
+      highlight(m, row(m, false))
+      break
+    case 'PageDown':
+      screenful(m, 1)
+      break
+    case 'PageUp':
+      screenful(m, -1)
+      break
+    case 'Enter':
+    case 'NumpadEnter':
+    case 'Space':
+      choose(m, highlighted(m))
+      break
+    case 'Escape':
+    case 'Backspace':
+      leave(m)
+      break
+    default:
+      return false
+  }
+  touch()
+  return true
+}
+
+let fieldKey = false // the search field heard this key first (its onKeyDown)
+
+// What it hears changes its state alone: the dispatcher draws again when the
+// state changed (the contract's `renderAfter`), so onEvent asks for nothing.
+export function onEvent(app, context) {
+  const payload = context.payload || {}
+  switch (context.event) {
+    case 'setCurrentScene': {
+      // What the dispatcher says it was opened from, and that scene's settings
+      // for the gear: none kept from an earlier opening.
+      const state = payload.state || {}
+      for (const key of ['fields', 'values']) if (!(key in state)) frameos.setState(key, null)
+      return false
+    }
+    case 'open':
+      listed = null // the frame's scenes as they are now
+      frameos.setState('wentBack', null)
+      if (app.state.away) {
+        // Brought forward from its window: where it was, scrolled and
+        // highlighted as it was left.
+        frameos.setState('away', null)
+        touch()
+      } else opened(app)
+      return false
+    case 'close': {
+      // Sent back by the dispatcher (its command again from anyone, a layout's
+      // close) is going back too.
+      const done = app.state.wentBack || app.state.goneBack || !Array.isArray(app.frame.keptOpen)
+      frameos.setState('goneBack', null)
+      frameos.setState('wentBack', null)
+      // Done: opened again by name, it knows no scene to go back to. Else the
+      // focus went to a window beside it: it stays open there.
+      if (done) frameos.setState('from', '')
+      frameos.setState('away', done ? null : true)
+      return false
+    }
+    case 'pointerDown':
+      touch()
+      return false
+    case 'button':
+      pressed(model(app), payload)
+      return false
+    case 'back':
+    case 'forward': {
+      // The frame's back leaves, as on a phone; forward and a scene direction
+      // while it shows (a held arrow, said with its `direction`) move a
+      // screenful of tiles on or back.
+      const m = model(app)
+      if (context.event === 'back' && !payload.direction) leave(m)
+      else screenful(m, context.event === 'forward' ? 1 : -1)
+      touch()
+      return false
+    }
+    case 'keyDown': {
+      const inField = fieldKey
+      fieldKey = false
+      const m = model(app)
+      if (!inField) keyed(m, payload)
+      else if ((payload.code === 'Enter' || payload.code === 'NumpadEnter') && m.entries.length) {
+        // Enter in the search shows the scene it found (the first, or the one lit).
+        choose(m, Math.max(highlighted(m), 0))
+        touch()
+      }
+      return false
+    }
+  }
+  return false
+}
+
+// ----------------------------------------------------------------- the picture
+
+const measured = new Map()
+
+// How large the name of a tile is set: a word wider than the room is set
+// smaller, down to 9 px, never broken inside. Its letters say which words
+// might be; only those are set in type to see whether they wrap.
+function nameSize(title, room, size, pad, paper) {
+  const perMille = paper ? 640 : 600
+  for (const word of title.split(/[ -]/)) {
+    const letters = [...word].length
+    while (letters * size * perMille > (room - 2 * pad) * 1000 && (size > 9 || pad > 0)) {
+      const classes = `leading-tight${px('text', size)}${paper ? ' font-bold' : ''}`
+      const key = `${word}\n${classes}\n${room - 2 * pad}`
+      let one = measured.get(key)
+      if (one === undefined) {
+        const h = frameos.measureText([word, 'x'], { className: classes, width: room - 2 * pad })
+        one = h[0] <= h[1] * 1.5
+        if (measured.size > 512) measured.clear()
+        measured.set(key, one)
+      }
+      if (one) break
+      if (size > 9) size--
+      else pad = 0
+    }
+  }
+  return [size, pad]
+}
+
+function iconSvg(path, side, box) {
+  return (
+    <svg viewBox={box || '0 0 24 24'} className={`shrink-0${square(side)}`}>
+      <path d={path} fill="currentColor" />
+    </svg>
+  )
+}
+
+// The frame page's gear, round; `wide`, the header's: wider than tall, its gear
+// larger. Lit while the keys are on it: inverted on e-paper, ringed on an LCD.
+function gearButton(m, size, lit, button, onClick, extra) {
+  let c = `shrink-0 flex items-center justify-center rounded-full${px('h', size)}`
+  const wide = !extra
+  c += px('w', wide ? div(size * 8, 5) : size)
+  if (m.paper && lit) c += ' bg-black text-white'
+  else c += button + (lit ? ' border-2 border-sky-400' : '')
+  return (
+    <div className={c + (extra || '')} look={lit ? 'selected' : 'button'} onClick={onClick}>
+      {iconSvg(GEAR, wide ? div(size * 4, 5) : div(size * 2, 3), '0 0 48 48')}
+    </div>
+  )
+}
+
+// The icon of a cell: the scene's own in its category's color, else its first
+// letter on a rounded square of that color; black on e-paper. Lit, a tint
+// behind it; a dot at its corner when it is the scene the list was opened from.
+function cellIcon(m, entry, g, hue, lit, showing) {
+  const side = g.icon + 2 * g.inner
+  const color = HUES[hue % HUES.length]
+  let mark
+  if (entry.icon) {
+    mark = (
+      <div className={`flex items-center justify-center${m.paper ? '' : ` text-[${color}]`}`}>{iconSvg(entry.icon, g.icon)}</div>
+    )
+  } else {
+    let b = `flex items-center justify-center font-bold${square(div(g.icon * 9, 10))}${px('rounded', div(g.icon, 5))}${px('text', div(g.icon, 2))}`
+    if (!m.paper) b += ` text-white bg-[${color}]`
+    else b += lit ? ' border-2 border-white' : ' border-2 border-black'
+    mark = <div className={b}>{[...entry.name][0] || ''}</div>
+  }
+  let dot = null
+  if (showing) {
+    const d = Math.max(6, div(g.text * 2, 3))
+    const fill = !m.paper ? ' bg-sky-400' : lit ? ' bg-white' : ' bg-black'
+    dot = <div className={`absolute rounded-full${px('top', 0)}${px('left', side - d)}${square(d)}${fill}`} look="accent" />
+  }
+  return (
+    <div
+      className={`relative shrink-0 flex items-center justify-center${square(side)}${px('rounded', g.inner * 2)}${lit && !m.paper ? ' bg-sky-400/25' : ''}`}
+    >
+      {mark}
+      {dot}
+    </div>
+  )
+}
+
+// The scene at `index`, at its spot: a folder's icon, its name centred under it
+// on two lines at most. Lit for the keys, the icon gets a tint and the name a
+// filled label in the theme's `picked`; on e-paper the cell is inverted.
+function tile(m, index, col, top, g, hue, lit, showing) {
+  const entry = m.entries[index]
+  let c = at(g.x0 - g.listX + col * (m.g.tileW + m.g.gap), top, m.g.tileW, m.g.tileH)
+  c += px('gap', g.inner) + px('rounded', g.inner * 2)
+  if (g.beside) c += px('px', g.inner) + ' flex flex-row items-center'
+  else c += px('pt', g.inner + g.lift) + ' flex flex-col items-center'
+  if (m.paper) c += lit ? ' bg-black text-white' : ''
+  else c += ' active:bg-sky-400/15'
+  // The room the name has: the cell, or beside the icon what the icon leaves.
+  const room = g.beside ? g.tileW - (g.icon + 2 * g.inner) - 3 * g.inner : g.tileW
+  const [size, pad] = nameSize(entry.name, room, g.text, g.beside ? Math.max(div(g.inner, 2), 1) : g.inner, m.paper)
+  let n = g.beside ? 'min-w-0 text-left line-clamp-2 leading-tight' : 'max-w-full text-center line-clamp-2 leading-tight'
+  n += px('text', size) + px('px', pad) + px('rounded', g.inner)
+  if (m.paper) n += ' font-bold'
+  else if (lit) n += ' bg-sky-600 text-white'
+  return (
+    <div className={c} onClick={() => tapped(m, index)}>
+      {cellIcon(m, entry, g, hue, lit, showing)}
+      <span className={n} look={lit && !m.paper ? 'picked' : undefined}>
+        {entry.name}
+      </span>
+    </div>
+  )
+}
+
+// A category's name over the row it starts, small, with a rule under it across
+// the row: a file manager's sections.
+function heading(m, col, top, title) {
+  const g = m.g
+  let c = at(g.x0 - g.listX + col * (g.tileW + g.gap), top - g.headingH, g.cols * (g.tileW + g.gap) - g.gap, g.headingH - g.gap)
+  c += ` flex items-end${px('px', g.inner)}${px('pb', div(g.inner, 2))}${px('text', Math.max(g.text - 1, 10))}`
+  c += m.paper ? ' border-b-2 border-black' : ' border-b border-zinc-500/40'
+  return (
+    <div className={c}>
+      <span className={`truncate font-bold${m.paper ? '' : ' text-zinc-400'}`} look="muted">
+        {title || 'Other'}
+      </span>
+    </div>
+  )
+}
+
+// A tile, Close or the gear: what it does is the next picture (a switch), so
+// the handler asks for none (false).
+function tapped(m, index) {
+  touch()
+  if (index < m.entries.length) choose(m, index)
+  else if (index === m.entries.length) leave(m)
+  else choose(m, m.entries.length)
+  return false
+}
+
+function searched(m, value) {
+  // Typed into the search: the list again, from its top, the first match lit.
+  frameos.setState('query', value)
+  const next = model(m.app)
+  scrollList(next, 0)
+  if (next.entries.length) highlight(next, 0)
+  touch()
+}
+
+// A rectangular panel's header: the title, the search, the gear, Close; on a
+// frame that takes no taps the title alone.
+function header(m, width, size, small, button, lit) {
+  const g = m.g
+  const count = m.entries.length
+  let search = null
+  if (!m.keysOnly) {
+    let c = `shrink min-w-0 rounded-full${px('w', clamp(div(width * 2, 5), 64, Math.max(small * 16, 64)))}`
+    c += px('h', clamp(div(g.headerH * 6, 10), 14, 40)) + px('px', Math.max(6, small)) + px('text', small)
+    c += m.paper ? ' border-2 border-black bg-white text-black' : ' bg-zinc-800 focus:bg-zinc-700 placeholder:text-zinc-500'
+    search = (
+      <input
+        className={c}
+        look="field"
+        value={m.query}
+        placeholder="Search"
+        onChange={(e) => searched(m, e.value ?? e.target?.value ?? '')}
+        onKeyDown={() => {
+          fieldKey = true
+          return false
+        }}
+      />
+    )
+  }
+  const gear = m.gear ? gearButton(m, clamp(div(g.headerH * 3, 4), 14, 48), lit === count, button, () => tapped(m, count + 1)) : null
+  let close = null
+  if (!m.keysOnly && !m.home) {
+    close = (
+      <div
+        className={`shrink-0 rounded-full${px('px', Math.max(6, small))}${px('py', Math.max(2, div(small, 4)))}${px('text', small)}${button}`}
+        look="button"
+        onClick={() => tapped(m, count)}
+      >
+        Close
+      </div>
+    )
+  }
+  return (
+    <div
+      className={`${at(0, 0, width, g.headerH)} flex items-center${m.paper ? ' border-b-2 border-black' : ''}${px('gap', g.gap)}${px('px', g.pad)}`}
+      look="bar"
+    >
+      <span className={`grow truncate font-bold${px('text', size)}`}>Scenes</span>
+      {search}
+      {gear}
+      {close}
+    </div>
+  )
+}
+
+// A round panel's: the list fills the square inside the circle, the title is in
+// the arc above it and Close in the one below. Every box is cut to the chord it
+// sits on, so no corner leaves the circle.
+function roundChrome(m, size, small, button, lit) {
+  const g = m.g
+  const count = m.entries.length
+  const gap = g.gap * 3
+  const arc = g.y0 - (g.cy - g.radius)
+  const h = Math.max(Math.min(clamp(div(g.headerH * 7, 10), 16, 44), arc - gap), 8)
+  const top = g.y0 - div(gap, 2) - h
+  const titleHalf = Math.max(chordHalf(g.radius, g.cy - top) - 2, 4)
+  const closeTop = g.y0 + g.side + div(gap, 2)
+  const closeHalf = Math.max(chordHalf(g.radius, closeTop + h - g.cy) - 2, 4)
+  // The gear left of Close, the two centred on the chord together.
+  const gearW = m.gear ? h + gap : 0
+  const closeW = Math.max(Math.min(2 * closeHalf - gearW, Math.max(small * 6, 72)), 8)
+  const left = g.cx - div(closeW + gearW, 2)
+  return [
+    <div className={`${at(g.cx - titleHalf, top, 2 * titleHalf, h)} flex items-center justify-center truncate font-bold${px('text', size)}`}>
+      Scenes
+    </div>,
+    m.home ? null : (
+      <div
+        className={`${at(left + gearW, closeTop, closeW, h)} flex items-center justify-center rounded-full${px('text', small)}${button}`}
+        look="button"
+        onClick={() => tapped(m, count)}
+      >
+        Close
+      </div>
+    ),
+    m.gear ? gearButton(m, h, lit === count, button, () => tapped(m, count + 1), ` absolute${px('left', left)}${px('top', closeTop)}`) : null,
+  ]
+}
+
+let built = '' // the pieces the last render built tiles in: a scroll that keeps them needs no render
+
+function shownPieces(m, y) {
+  const g = m.g
+  const count = m.entries.length
+  const ends = count > 0 ? m.tops[count - 1] + g.tileH : 0
+  y = clamp(y, 0, Math.max(ends + (g.round ? 0 : g.pad) - g.listH, 0))
+  const near = rowH(m)
+  const shown = []
+  for (let first = 0; first < count; first += PIECE) {
+    const last = Math.min(first + PIECE, count) - 1
+    const top = m.tops[first] - (heads(m, first) ? g.headingH : 0)
+    const bottom = m.tops[last] + g.tileH
+    shown.push(bottom >= y - near && top <= y + g.listH + near ? 1 : 0)
+  }
+  return shown.join('')
+}
+
+export function get(app, context) {
+  const width = context.targetWidth || context.imageWidth || app.frame.width
+  const height = context.targetHeight || context.imageHeight || app.frame.height
+  const unit = unitOf(app)
+  const room = app.state.room
+  if (!Array.isArray(room) || room[0] !== width || room[1] !== height || room[2] !== unit)
+    frameos.setState('room', [width, height, unit])
+  const m = model(app)
+  if (m.opener && !m.entries.some((e) => e.id === m.opener)) {
+    // Gone from the list since it opened: Close goes to the list's first.
+    frameos.setState('from', '')
+    m.opener = ''
+  }
+  if (app.state.revealing) {
+    // Just opened: the scene it was opened from in sight, in the middle of the
+    // list where it is further down, measured in the room this render has (a
+    // layout's hole, a window), which the open did not know.
+    frameos.setState('revealing', false)
+    scrollList(m, 0)
+    const lit = highlighted(m)
+    if (lit >= 0 && lit < m.entries.length) reveal(m, lit, true)
+  }
+  // Back by itself once nobody has touched it for a while, but for the frame's
+  // home; left open in a window, it waits for whoever brings it forward again.
+  const idle = m.home ? IDLE_HOME : m.slow ? IDLE_SLOW : IDLE_FAST
+  if (app.state.away) frameos.setNextSleep(idle)
+  else {
+    const now = Date.now()
+    const since = (now - (typeof app.state.touchedAt === 'number' ? app.state.touchedAt : now)) / 1000
+    if (since >= idle) {
+      leave(m)
+      frameos.setNextSleep(idle)
+    } else frameos.setNextSleep(Math.max(idle - since, 1))
+  }
+
+  const g = m.g
+  const lit = highlighted(m)
+  const size = clamp(div(g.headerH * 45, 100), 12, 32)
+  const small = Math.max(div(size * 3, 4), 10)
+  const button = m.paper ? ' border-2 border-black' : ' bg-zinc-800 active:bg-zinc-600'
+  const count = m.entries.length
+  const scroll = scrolled(m)
+  built = shownPieces(m, scroll)
+  // Only the tiles near what the list shows are built: those in it and a row
+  // more each way.
+  const pieces = []
+  let group = -1
+  for (let first = 0, p = 0; first < count; first += PIECE, p++) {
+    const last = Math.min(first + PIECE, count) - 1
+    const top = m.tops[first] - (heads(m, first) ? g.headingH : 0)
+    const bottom = m.tops[last] + g.tileH
+    const shows = built[p] === '1'
+    const children = []
+    for (let i = first; i <= last; i++) {
+      if (i === 0 || m.entries[i].category !== m.entries[i - 1].category) group++
+      if (!shows) continue
+      const col = m.cols[i]
+      const tileTop = m.tops[i]
+      if (heads(m, i)) children.push(heading(m, col, tileTop - top, m.entries[i].category))
+      children.push(tile(m, i, col, tileTop - top, g.round ? lens(g, tileTop, scroll) : g, group, i === lit, m.entries[i].id === m.opener))
+    }
+    pieces.push(<div className={at(0, top, g.listW, bottom - top)}>{children}</div>)
+  }
+  const onScroll = (e) => {
+    const y = e.scrollTop ?? e.target?.scrollTop ?? 0
+    frameos.setState('scroll', y)
+    touch()
+    // The pieces built still cover what shows: nothing to build again (a round
+    // panel's lens changes with every step).
+    if (!g.round && shownPieces(m, y) === built) return false
+  }
+  let empty = null
+  if (!count) {
+    const c = g.round ? at(g.listX, g.listY, g.side, g.side) : at(0, g.y0, width, Math.max(height - g.y0, 1))
+    empty = (
+      <div className={`${c} flex items-center justify-center text-center${px('text', size)}`}>
+        {m.query ? 'No scenes match.' : 'No scenes installed yet.'}
+      </div>
+    )
+  }
+  // E-paper's white and black; an LCD's dark page covers every pixel, so a press
+  // repaints only what it changed. The list first: its place in the tree is
+  // what its scroll is kept by.
+  return (
+    <div className={m.paper ? 'bg-white text-black' : 'bg-zinc-950 text-white'} look="page">
+      <div
+        className={`${at(g.listX, g.listY, g.listW, g.listH)} overflow-y-auto${g.round ? '' : px('pb', g.pad)}`}
+        scrollTop={typeof app.state.want === 'string' ? app.state.want : '0'}
+        onScroll={onScroll}
+      >
+        {pieces}
+      </div>
+      {g.round ? roundChrome(m, size, small, button, lit) : header(m, width, size, small, button, lit)}
+      {empty}
+    </div>
+  )
+}

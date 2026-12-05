@@ -1,5 +1,5 @@
 ## Every desktop's "all scenes" window: the built-in scene switcher
-## (system/sceneSwitcher, docs/scene-switcher.md "The tiles"), which each
+## (system/apps/sceneSwitcher, docs/scene-switcher.md "The tiles"), which each
 ## desktop of windows opens as its Programs, Launchpad or Scenes window, drawn
 ## in that desktop's theme: a folder's icon view, a cell one size whatever the
 ## panel or the window, so a bigger one shows more of them.
@@ -15,7 +15,9 @@ import ../scene_rhythm
 import ../types
 import ../js_runtime/app_runtime
 import ../layout_choice
-import system/sceneSwitcher/scene as switcher
+import frameos/scene_listing
+from system/apps import systemSceneExport
+from ../js_runtime/runtime import cleanupSceneJs
 
 const Samples = currentSourcePath().parentDir() / ".." / ".." / ".." / ".." / "repo" / "scenes" / "samples"
 
@@ -89,7 +91,7 @@ proc hostScene(id: string): FrameScene =
   result = hosted.getOrDefault(id, nil)
   if result.isNil:
     result =
-      if id == SceneSwitcherId: switcher.exportedScene.init(id.SceneId, config, logger(config), %*{})
+      if id == SceneSwitcherId: systemSceneExport(SceneSwitcherId).init(id.SceneId, config, logger(config), %*{})
       else: init(id.SceneId, config, logger(config), %*{})
     hosted[id] = result
 
@@ -141,6 +143,10 @@ suite "every desktop's window of every scene (the switcher)":
       for (folder, layoutId) in Desktops:
         checkpoint folder & " " & $width
         problems = @[]
+        # A host frees what a scene ran in when it lets the scene go: the
+        # switcher's context is in the one system runtime.
+        for scene in hosted.values:
+          if scene of InterpretedFrameScene: cleanupSceneJs(InterpretedFrameScene(scene))
         hosted.clear()
         parked = nil
         chooseLayout(layoutId)

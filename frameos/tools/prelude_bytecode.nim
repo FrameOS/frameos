@@ -17,6 +17,7 @@
 ## would be code the frame runs unchecked.
 
 import std/[os, strutils]
+import zippy
 import frameos/js_runtime/burrito
 import frameos/js_runtime/prelude_checksum
 import frameos/js_runtime/app_runtime
@@ -88,6 +89,19 @@ proc value(w: var BytecodeWalk) =
     for i in 0 ..< w.leb(): w.value()
     if tag == 11: w.value()
   of 10: w.skip(w.leb())             # BigInt, its two's complement bytes
+  of 13:                             # a module: a system app's (docs/system-apps.md)
+    discard w.leb()                  # its name
+    if w.leb() != 0:
+      w.fail("a module that imports: a system app is one file")
+    for i in 0 ..< w.leb():          # exports: a local's, or one of an import's
+      if w.u8() == 0: discard w.leb()
+      else: discard w.leb(); discard w.leb()
+      discard w.leb()
+    for i in 0 ..< w.leb(): discard w.leb() # star exports
+    for i in 0 ..< w.leb():          # imports
+      discard w.leb(); w.skip(1); discard w.leb(); discard w.leb()
+    w.skip(1)                        # top-level await
+    w.value()
   of 12:                             # function bytecode
     let flags = w.u8() or (w.u8() shl 8)
     discard w.u8()                   # js_mode
@@ -119,6 +133,29 @@ proc checkFirmwareReads(bytes, name: string) =
   for i in 0 ..< w.leb(): w.str()   # the atom table
   w.value()
   if w.pos != bytes.len: w.fail("bytes after the script")
+
+proc compileModule(js: QuickJS, code, filename: string): string =
+  ## A system app's main file as a module, TypeScript and JSX read, compiled
+  ## only, serialized with no debug info.
+  let flags = JS_EVAL_TYPE_MODULE or JS_EVAL_FLAG_COMPILE_ONLY or quicktsFlagsFor(filename)
+  let compiled = JS_Eval(js.context, code.cstring, code.len.csize_t, filename.cstring, flags.cint)
+  if JS_IsException(compiled) != 0:
+    let exception = JS_GetException(js.context)
+    defer: JS_FreeValue(js.context, exception)
+    raise newException(JSException, filename & ": " & toNimString(js.context, exception))
+  var size: csize_t
+  let buf = JS_WriteObject(js.context, addr size, compiled, JS_WRITE_OBJ_BYTECODE.cint)
+  JS_FreeValue(js.context, compiled)
+  if buf.isNil:
+    raise newException(JSException, filename & ": JS_WriteObject failed")
+  result = newString(size)
+  if size > 0:
+    copyMem(addr result[0], buf, size)
+  {.emit: """js_free(`js`->context, `buf`);""".}
+
+const SystemApps = [("sceneSwitcher", "src/system/apps/sceneSwitcher/app.tsx")]
+  ## The system apps (system/apps.nim): each one's name in the module, and its
+  ## main file.
 
 proc nimStringLiteral(bytes: string): string =
   ## A Nim string literal of raw bytes, one \xHH per byte: no escaping rules
@@ -156,11 +193,23 @@ const preludeBytecodeQuickjsVersion* = """ & "\"" & version & "\"" & "\n"
   text.add "const scenePreludeBytecode* = " & nimStringLiteral(sceneBytes) & "\n"
   text.add "const programKitSourceChecksum* = " & $preludeChecksum(ProgramKit) & "'u32\n"
   text.add "const programKitBytecode* = " & nimStringLiteral(kitBytes) & "\n"
+  var systemNote = ""
+  for (name, path) in SystemApps:
+    let source = readFile(FrameosDir / path)
+    let bytes = js.compileModule(source, path.extractFilename)
+    checkFirmwareReads(bytes, path)
+    # Deflated: the image's inflate is the ROM's (fos_inflate_image), and a
+    # system app's bytecode is half strings (its classes and words).
+    let deflated = compress(bytes, BestCompression, dfDeflate)
+    text.add "const " & name & "SourceChecksum* = " & $preludeChecksum(source) & "'u32\n"
+    text.add "const " & name & "BytecodeLength* = " & $bytes.len & "\n"
+    text.add "const " & name & "Bytecode* = " & nimStringLiteral(deflated) & "\n"
+    systemNote.add "; " & name & " " & $source.len & " B -> " & $bytes.len & " B, deflated " & $deflated.len & " B"
   createDir(OutPath.parentDir)
   writeFile(OutPath, text)
   echo "prelude bytecode: app ", appJsPrelude.len, " B of source -> ", appBytes.len,
     " B; scene ", sceneContextJsPrelude.len, " B -> ", sceneBytes.len, " B; program kit ",
     ProgramKit.len, " B -> ", kitBytes.len, " B; QuickJS ", version,
-    " -> ", OutPath
+    systemNote, " -> ", OutPath
 
 main()

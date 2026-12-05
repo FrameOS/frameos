@@ -1,7 +1,7 @@
 import ./wifiHotspot/scene as wifiHotspotScene
 import ./index/scene as indexScene
 import ./bootGuard/scene as bootGuardScene
-import ./sceneSwitcher/scene as sceneSwitcherScene
+import ./apps as systemApps
 import ./sceneSettings/scene as sceneSettingsScene
 from ./options import sceneOptions
 import frameos/types
@@ -15,5 +15,5 @@ proc getSystemScenes*(): Table[SceneId, ExportedScene] =
   result["system/index".SceneId] = indexScene.exportedScene
   result["system/wifiHotspot".SceneId] = wifiHotspotScene.exportedScene
   result["system/bootGuard".SceneId] = bootGuardScene.exportedScene
-  result[SceneSwitcherId.SceneId] = sceneSwitcherScene.exportedScene
+  result[SceneSwitcherId.SceneId] = systemSceneExport(SceneSwitcherId)
   result[SceneSettingsId.SceneId] = sceneSettingsScene.exportedScene

@@ -9,7 +9,8 @@ import frameos/ui/events
 import frameos/ui/keyboard
 import frameos/ui/layout
 import frameos/utils/font
-import system/sceneSwitcher/scene as switcher
+import frameos/scene_listing
+import system/builtInUi
 import system/sceneSettings/scene as settings
 import frameos/layout_choice
 import frameos/scene_store_hooks

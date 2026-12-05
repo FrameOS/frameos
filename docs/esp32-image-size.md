@@ -1442,6 +1442,32 @@ Measured and left out: `CONFIG_MBEDTLS_ECP_FIXED_POINT_OPTIM` takes 10 to
 1.6 s to the first byte) for +10,800 bytes; a resumed session is 0.2 to 1.1 s
 for 1,440, and that is what a second page of a site gets.
 
+## The scene switcher as a system app: −3,120 (2026-12-04)
+
+The switcher left Nim for a JSX app in the system runtime (docs/system-apps.md),
+shipped as deflated QuickJS bytecode. The first of four steps; the 80 KB the
+Nim UIs cost go as the scene settings and the status screen follow. Against
+main built at the same paths (3,419,472 → 3,416,352):
+
+| | bytes |
+|---|---:|
+| `system/sceneSwitcher/scene.nim`, gone | −21,102 |
+| `system/apps.nim`: the app's bytecode (37.9 KB of TSX → 19.0 KB → 10.0 KB deflated) and the scene's JSON | +11,870 |
+| `system/builtInUi.nim`: what the switcher and the settings shared, kept for the settings | +2,473 |
+| `frameos/js_runtime` (the system context, a module read from bytecode, `app.frame`'s new keys) | +1,463 |
+| `frameos/scene_listing.nim`: the host's scene list, out of the switcher | +900 |
+| `fos_qjs_glue.c`: the arena and its spill-over | +797 |
+| `frameos/interpreter.nim` (a system app's own keys, its away, its layout) | +584 |
+| QuickJS: reading a module, not only a script, from bytecode | +551 |
+| what moved around them | −656 |
+
+The bytecode deflates to 0.53 and is inflated by the ROM's tinfl at the
+scene's first run; as source it would have been 37.9 KB in the image and a
+parse on the board. The arena is 256 KB of PSRAM reserved at boot
+(`FOS_SYSTEM_HEAP_BYTES`), which is RAM, not flash: an E1002 with its own
+four scenes leaves 35 KB of it free with the list open, and 256 scenes spill
+141 KB past it while the list shows.
+
 ## Dead ends
 
 - **Jump tables** (`-fjump-tables -ftree-switch-conversion` on the Nim

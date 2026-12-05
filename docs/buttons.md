@@ -189,7 +189,7 @@ the swipes for Back and Home. That pair is never Back either (rule 1 of
 - **The runtime:** `input_state.nim` (a press at its up, two keys together,
   `facing`), `event_loop.nim` (a next or prev press no scene hears is its
   `forward` / `back`; the scene list's way back and its gear),
-  `system/sceneSwitcher/scene.nim`.
+  `system/apps/sceneSwitcher/app.tsx`.
 - **Frames that exist:** the backend's migration `d1b5e7a9c3f2` gives a frame
   whose stored map is still its preset's old one the new map. A map anyone
   changed is kept. An ESP32 does the same for itself, for the boards no
