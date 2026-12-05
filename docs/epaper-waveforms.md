@@ -103,17 +103,29 @@ every refresh is stock.
 ## Panels that stay stock
 
 - **The reTerminal Sticky's SSD2677** (`EPD_3in97_SSD2677`, the boards from
-  November 2026): it has no waveform RAM to load. It refreshes on its own OTP
-  waveforms, picked by a code written to TSSET (`0xE6`,
-  `fos_ssd2677_waveform`), so there is nothing for Fastwave to replace.
-  Fastwave has no port for it, and the LUT research tried this exact 3.97"
-  glass and recorded it as "stock only, abandoned" (its `docs/results.md`,
-  R-0058).
+  November 2026): FrameOS drives it on its OTP waveforms, picked by a code
+  written to TSSET (`0xE6`, `fos_ssd2677_waveform`), and has no waveform of
+  its own for it yet. The controller does take one: command `0x20` loads a
+  535-byte RAM waveform (seven parameter bytes, then six tables of eight
+  11-byte groups: VCOM and the pixel codes `00`, `01`, `10`, `11`), as
+  [FreeInk's SDK](https://github.com/Free-Ink/freeink-sdk) does, and
+  [SolarOS](https://github.com/nilseuropa/solar_os) by
+  [nilseuropa](https://github.com/nilseuropa) (Apache License 2.0) has a short
+  pulse waveform calibrated on this very glass (`doc/ssd2677-waveform.md`
+  there), which it runs by default. That is not Fastwave's shape: each pixel
+  gets a budget of short pulses (4 frames at 85 Hz, ~60 ms each) until it
+  settles, and the drive masks are not old and new pictures. A port is its own
+  waveform in the table, with SolarOS's and FreeInk's credit. (The LUT research
+  recorded this panel as "stock only, abandoned", R-0058 in its
+  `docs/results.md`, before that work.)
 - **The Sticky's SSD1677** (`EPD_3in97`, the boards before): Fastwave's Seeed
   4.26" port has the same controller, on other glass. Its porting guide
   (`docs/NEW-PANEL.md` upstream) says to measure each panel's frame period,
-  LUT size, byte order and polarity rather than copy another port's, so this
-  panel joins the list after a bench run on it, not before.
+  LUT size, byte order and polarity rather than copy another port's. SolarOS
+  adapts that port's phases to this glass (one group execution, the vendor's
+  voltages, `epd_ssd1677_waveform.c` there) and runs it by default on the
+  Sticky: the panel joins the list after a bench run here, with that work
+  credited, not before.
 
 ## Credits
 
