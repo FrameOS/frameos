@@ -294,14 +294,18 @@ describe("subscriptions a payment provider bills", () => {
     await applyProviderPayment(db, payment(accountId), { now: start });
     const soon = new Date(start.getTime() + day);
 
+    // Read at the test's own time: the wall clock passed nextMonth on
+    // 2026-12-05, and a plan whose cancel_at has passed reads as gone.
     await setProviderSubscriptionState(db, accountId, "psp", { kind: "scheduled" }, { now: soon });
-    let plan = await readAccountPlan(db, accountId);
+    let plan = await readAccountPlan(db, accountId, { now: soon });
     expect(plan.status).toBe("canceling");
     expect(plan.cancelAt?.toISOString()).toBe(nextMonth.toISOString());
     expect(plan.plan.code).toBe("maker");
+    // At the cancellation it has ended, before any nightly cycle tidies it.
+    expect((await readAccountPlan(db, accountId, { now: nextMonth })).plan.code).toBe("payg");
 
     await setProviderSubscriptionState(db, accountId, "psp", { kind: "active" }, { now: soon });
-    plan = await readAccountPlan(db, accountId);
+    plan = await readAccountPlan(db, accountId, { now: soon });
     expect(plan.status).toBe("active");
     expect(plan.cancelAt).toBeNull();
 
