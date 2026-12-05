@@ -405,7 +405,11 @@ export function EpaperWaveformField(): JSX.Element | null {
               <a className="frameos-link" href={picked.credit.url} target="_blank" rel="noopener noreferrer">
                 {picked.credit.work}
               </a>{' '}
-              by {picked.credit.author} ({picked.credit.license}). {appliedNote}
+              by{' '}
+              <a className="frameos-link" href={picked.credit.authorUrl} target="_blank" rel="noopener noreferrer">
+                {picked.credit.author}
+              </a>{' '}
+              ({picked.credit.license}). {appliedNote}
             </p>
           </>
         ) : null}

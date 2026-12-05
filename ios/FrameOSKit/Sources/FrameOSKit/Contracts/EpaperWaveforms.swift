@@ -8,6 +8,8 @@ public struct EpaperWaveform: Decodable, Sendable, Equatable, Identifiable {
     public struct Credit: Decodable, Sendable, Equatable {
         public var work: String
         public var author: String
+        /// The author's GitHub.
+        public var authorUrl: String
         public var url: String
         public var license: String
     }

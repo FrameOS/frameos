@@ -30,5 +30,6 @@ import Testing
         #expect(EpaperWaveforms.waveform(wave.id) == wave)
         #expect(wave.creditLine.contains(wave.credit.url))
         #expect(wave.creditLine.contains(wave.credit.license))
+        #expect(wave.credit.authorUrl.hasPrefix("https://github.com/"))
     }
 }

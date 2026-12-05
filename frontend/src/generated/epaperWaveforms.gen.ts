@@ -10,7 +10,7 @@ export interface EpaperWaveform {
   panels: string[]
   stockEvery: number
   warning: string
-  credit: { work: string; author: string; url: string; license: string }
+  credit: { work: string; author: string; authorUrl: string; url: string; license: string }
 }
 
 export const EPAPER_WAVEFORM_DEFAULT: EpaperWaveformId = "stock"
@@ -27,6 +27,7 @@ export const EPAPER_WAVEFORMS: EpaperWaveform[] = [
     "credit": {
       "work": "",
       "author": "",
+      "authorUrl": "",
       "url": "",
       "license": ""
     }
@@ -48,6 +49,7 @@ export const EPAPER_WAVEFORMS: EpaperWaveform[] = [
     "credit": {
       "work": "Fastwave e-ink driver",
       "author": "Bootdsc",
+      "authorUrl": "https://github.com/bootdsc",
       "url": "https://github.com/bootdsc/Fastwave-Eink-Driver",
       "license": "Apache-2.0"
     }
@@ -65,6 +67,7 @@ export const EPAPER_WAVEFORMS: EpaperWaveform[] = [
     "credit": {
       "work": "E-paper LUT research",
       "author": "Jonas Niesner",
+      "authorUrl": "https://github.com/jonasniesner",
       "url": "https://github.com/jonasniesner/epaper-lut-research",
       "license": "MIT and CC BY 4.0"
     }

@@ -2,7 +2,7 @@
 
 type
   EpaperWaveformCredit* = object
-    work*, author*, url*, license*: string
+    work*, author*, authorUrl*, url*, license*: string
 
   EpaperWaveform* = object
     id*, title*, summary*, warning*: string
@@ -24,6 +24,7 @@ const EpaperWaveforms*: seq[EpaperWaveform] = @[
     credit: EpaperWaveformCredit(
       work: "",
       author: "",
+      authorUrl: "",
       url: "",
       license: "")),
   EpaperWaveform(
@@ -37,6 +38,7 @@ const EpaperWaveforms*: seq[EpaperWaveform] = @[
     credit: EpaperWaveformCredit(
       work: "Fastwave e-ink driver",
       author: "Bootdsc",
+      authorUrl: "https://github.com/bootdsc",
       url: "https://github.com/bootdsc/Fastwave-Eink-Driver",
       license: "Apache-2.0")),
   EpaperWaveform(
@@ -50,6 +52,7 @@ const EpaperWaveforms*: seq[EpaperWaveform] = @[
     credit: EpaperWaveformCredit(
       work: "E-paper LUT research",
       author: "Jonas Niesner",
+      authorUrl: "https://github.com/jonasniesner",
       url: "https://github.com/jonasniesner/epaper-lut-research",
       license: "MIT and CC BY 4.0")),
 ]
