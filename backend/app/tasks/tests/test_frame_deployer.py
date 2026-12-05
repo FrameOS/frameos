@@ -1,3 +1,4 @@
+import re
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -140,7 +141,11 @@ def test_copy_waveshare_build_files_stages_lgpio_header(tmp_path: Path):
     lib_dir.mkdir(parents=True)
     destination_dir.mkdir()
 
-    for file_name in ("Debug.h", "DEV_Config.c", "DEV_Config.h", "DEV_Debug.c", "EPD_7in3e.nim", "EPD_7in3e.c", "EPD_7in3e.h"):
+    for file_name in (
+        "Debug.h", "DEV_Config.c", "DEV_Config.h", "DEV_Debug.c",
+        "EPD_Waveform.c", "EPD_Waveform.h", "EPD_Waveform_gen.h",
+        "EPD_7in3e.nim", "EPD_7in3e.c", "EPD_7in3e.h",
+    ):
         (waveshare_dir / file_name).write_text(f"{file_name}\n", encoding="utf-8")
     (lib_dir / "lgpio.h").write_text("native lgpio header\n", encoding="utf-8")
 
@@ -158,7 +163,33 @@ def test_copy_waveshare_build_files_stages_lgpio_header(tmp_path: Path):
     assert (destination_dir / "DEV_Config.h").read_text(encoding="utf-8") == "DEV_Config.h\n"
     assert (destination_dir / "EPD_7in3e.c").read_text(encoding="utf-8") == "EPD_7in3e.c\n"
     assert (destination_dir / "DEV_Debug.c").read_text(encoding="utf-8") == "DEV_Debug.c\n"
+    assert (destination_dir / "EPD_Waveform.c").read_text(encoding="utf-8") == "EPD_Waveform.c\n"
+    assert (destination_dir / "EPD_Waveform_gen.h").read_text(encoding="utf-8") == "EPD_Waveform_gen.h\n"
     assert (destination_dir / "lgpio.h").read_text(encoding="utf-8") == "native lgpio header\n"
+
+
+def test_waveshare_files_carry_what_the_driver_sources_name():
+    # A release cross build compiles each ePaper driver from the files this
+    # list copies and nothing else: a {.compile.} in DEV_Config.nim or a local
+    # #include that is not on it fails every Pi release (EPD_Waveform.h, PR
+    # #1248). Read the real sources, every ePaper variant.
+    epaper = Path(__file__).resolve().parents[4] / "frameos" / "src" / "drivers" / "waveshare" / "ePaper"
+    compiled = set(re.findall(r'\{\.compile:\s*"([^"]+)"', (epaper / "DEV_Config.nim").read_text(encoding="utf-8")))
+    assert "DEV_Config.c" in compiled
+    variants = sorted(path.stem for path in epaper.glob("EPD_*.nim"))
+    assert "EPD_7in3e" in variants
+    for variant in variants:
+        folder, files = FrameDeployer._waveshare_files(replace(DRIVERS["waveshare"], variant=variant))
+        if folder != "ePaper":
+            continue
+        assert compiled <= set(files), (variant, sorted(compiled - set(files)))
+        for name in files:
+            if not name.endswith((".c", ".h")) or not (epaper / name).exists():
+                continue
+            text = (epaper / name).read_text(encoding="utf-8", errors="ignore")
+            for included in re.findall(r'#\s*include\s+"([^"]+)"', text):
+                if (epaper / included).exists():
+                    assert included in files, (variant, name, included)
 
 
 def test_copy_waveshare_build_files_12in48_has_no_dev_debug(tmp_path: Path):
