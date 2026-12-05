@@ -168,12 +168,12 @@ static void test_the_pulses(void)
     fos_ssd2677_pulses_reset(&p, glass);
     CHECK(!fos_ssd2677_pulses_owed(&p));
     /* The same picture again owes nothing. */
-    CHECK(!fos_ssd2677_pulses_retarget(&p, glass, FOS_SSD2677_PULSE_DRIVES, FOS_SSD2677_PULSE_DRIVES));
+    CHECK(!fos_ssd2677_pulses_retarget(&p, glass, 8, 8, 0));
     CHECK(!fos_ssd2677_pulses_owed(&p));
 
     /* The fourth pixel of the second row turns black. */
     uint8_t black[4] = {0xFF, 0xFF, 0xEF, 0xFF};
-    CHECK(fos_ssd2677_pulses_retarget(&p, black, FOS_SSD2677_PULSE_DRIVES, FOS_SSD2677_PULSE_DRIVES));
+    CHECK(fos_ssd2677_pulses_retarget(&p, black, 8, 8, 0));
     CHECK(fos_ssd2677_pulses_owed(&p));
     CHECK(fos_ssd2677_pulses_left(&p, 3, 1) == 8);
     CHECK(fos_ssd2677_pulses_left(&p, 2, 1) == 0);
@@ -189,18 +189,18 @@ static void test_the_pulses(void)
     CHECK(fos_ssd2677_pulses_left(&p, 3, 1) == 5);
     CHECK(fos_ssd2677_pulses_owed(&p));
     /* The same picture keeps what is left. */
-    CHECK(!fos_ssd2677_pulses_retarget(&p, black, FOS_SSD2677_PULSE_DRIVES, FOS_SSD2677_PULSE_DRIVES));
+    CHECK(!fos_ssd2677_pulses_retarget(&p, black, 8, 8, 0));
     CHECK(fos_ssd2677_pulses_left(&p, 3, 1) == 5);
 
     /* Back to white before it got there: a whole budget the other way, 01. */
-    CHECK(fos_ssd2677_pulses_retarget(&p, glass, FOS_SSD2677_PULSE_DRIVES, FOS_SSD2677_PULSE_DRIVES));
+    CHECK(fos_ssd2677_pulses_retarget(&p, glass, 8, 8, 0));
     CHECK(fos_ssd2677_pulses_left(&p, 3, 1) == 8);
     fos_ssd2677_pulses_row(&p, 1, 0, 1, out);
     CHECK(out[0] == 0xFD && out[1] == 0xFF); /* 11 11 11 01 */
 
     /* A second pixel, the first row's last: the box takes both in. */
     uint8_t both[4] = {0xFF, 0xFE, 0xFF, 0xFF};
-    CHECK(fos_ssd2677_pulses_retarget(&p, both, FOS_SSD2677_PULSE_DRIVES, FOS_SSD2677_PULSE_DRIVES));
+    CHECK(fos_ssd2677_pulses_retarget(&p, both, 8, 8, 0));
     CHECK(p.x0 == 0 && p.x1 == 2 && p.y0 == 0 && p.y1 == 2);
     CHECK(fos_ssd2677_pulses_left(&p, 15, 0) == 8);
     CHECK(fos_ssd2677_pulses_left(&p, 3, 1) == 8); /* turned back to white: still owed */
@@ -217,28 +217,52 @@ static void test_the_pulses(void)
 
     /* The box shrinks as pixels finish. (15, 0) turns white and back to
      * black, so its 2 become 5; (3, 1) keeps its 2. */
-    fos_ssd2677_pulses_retarget(&p, black, 2, 2);
+    fos_ssd2677_pulses_retarget(&p, black, 2, 2, 0);
     uint8_t later[4] = {0x7F, 0xFE, 0xEF, 0xFF};
-    fos_ssd2677_pulses_retarget(&p, later, 5, 5);
+    fos_ssd2677_pulses_retarget(&p, later, 5, 5, 0);
     CHECK(fos_ssd2677_pulses_left(&p, 0, 0) == 5 && fos_ssd2677_pulses_left(&p, 3, 1) == 2);
     CHECK(fos_ssd2677_pulses_left(&p, 15, 0) == 5);
     fos_ssd2677_pulses_advance(&p);
     fos_ssd2677_pulses_advance(&p);
     CHECK(fos_ssd2677_pulses_left(&p, 3, 1) == 0);
     CHECK(p.x0 == 0 && p.x1 == 2 && p.y0 == 0 && p.y1 == 1);
-    /* Budgets are four bits: more is 15. */
-    fos_ssd2677_pulses_retarget(&p, glass, 40, 40);
-    CHECK(fos_ssd2677_pulses_left(&p, 0, 0) == 15);
+    /* Budgets are five bits: more is 31. */
+    fos_ssd2677_pulses_retarget(&p, glass, 40, 40, 0);
+    CHECK(fos_ssd2677_pulses_left(&p, 0, 0) == 31);
 
     /* White and black budgets apart: (0, 0) and (3, 1) turn black, 11
      * pulses, and back to white, 3. */
     fos_ssd2677_pulses_reset(&p, glass);
     uint8_t mixed[4] = {0x7F, 0xFF, 0xEF, 0xFF};
-    fos_ssd2677_pulses_retarget(&p, mixed, 3, 11);
+    fos_ssd2677_pulses_retarget(&p, mixed, 3, 11, 0);
     CHECK(fos_ssd2677_pulses_left(&p, 0, 0) == 11 && fos_ssd2677_pulses_left(&p, 3, 1) == 11);
     uint8_t back[4] = {0xFF, 0xFF, 0xFF, 0xFF};
-    fos_ssd2677_pulses_retarget(&p, back, 3, 11);
+    fos_ssd2677_pulses_retarget(&p, back, 3, 11, 0);
     CHECK(fos_ssd2677_pulses_left(&p, 0, 0) == 3 && fos_ssd2677_pulses_left(&p, 3, 1) == 3);
+
+    /* After a full refresh every pixel is deep: its first change gets the
+     * first count, either way, and is no longer deep; the next is usual.
+     * A pixel that stays keeps its deep bit. */
+    uint8_t deep[4];
+    memset(deep, 0xFF, sizeof(deep));
+    p.deep = deep;
+    fos_ssd2677_pulses_reset(&p, glass);
+    CHECK(fos_ssd2677_pulses_retarget(&p, mixed, 3, 11, 24));
+    CHECK(fos_ssd2677_pulses_left(&p, 0, 0) == 24 && fos_ssd2677_pulses_left(&p, 3, 1) == 24);
+    CHECK(fos_ssd2677_pulses_left(&p, 1, 0) == 0);
+    CHECK(deep[0] == 0x7F && deep[1] == 0xFF && deep[2] == 0xEF && deep[3] == 0xFF);
+    fos_ssd2677_pulses_retarget(&p, back, 3, 11, 24);
+    CHECK(fos_ssd2677_pulses_left(&p, 0, 0) == 3 && fos_ssd2677_pulses_left(&p, 3, 1) == 3);
+    /* (1, 0) turns black for the first time: deep still. */
+    uint8_t second[4] = {0xBF, 0xFF, 0xFF, 0xFF};
+    fos_ssd2677_pulses_retarget(&p, second, 3, 11, 24);
+    CHECK(fos_ssd2677_pulses_left(&p, 1, 0) == 24 && deep[0] == 0x3F);
+    /* A count over five bits is 31. */
+    deep[3] = 0xFF;
+    uint8_t last[4] = {0xBF, 0xFF, 0xFF, 0xFE};
+    fos_ssd2677_pulses_retarget(&p, last, 3, 11, 50);
+    CHECK(fos_ssd2677_pulses_left(&p, 15, 1) == 31);
+    p.deep = NULL;
 }
 
 int main(void)

@@ -581,6 +581,9 @@ static esp_err_t refresh_in_place(const uint8_t *buf)
         return ESP_FAIL;
     }
     s_panel->display((uint8_t *)buf);
+    /* The pulse waveform goes on from the full refresh's picture as it is,
+     * no sleep and no neutral mask between (epd_3in97_ssd2677.c). */
+    if (s_pulses && fos_ssd2677_pulsing()) keep_awake = true;
     if (!keep_awake) s_panel->sleep();
     DEV_SPI_Release();
     if (keep_awake) {
@@ -1328,16 +1331,6 @@ bool fos_display_settle_due(int64_t now_us)
 bool fos_display_pulsing(void)
 {
     return s_pulses;
-}
-
-void fos_display_pulse_tune(unsigned white, unsigned black, unsigned frames)
-{
-    fos_ssd2677_pulse_tune(white, black, frames);
-}
-
-void fos_display_pulse_profile(unsigned *white, unsigned *black, unsigned *frames)
-{
-    fos_ssd2677_pulse_profile(white, black, frames);
 }
 
 bool fos_display_pulses_due(void)

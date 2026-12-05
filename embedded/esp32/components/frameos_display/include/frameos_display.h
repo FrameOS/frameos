@@ -356,11 +356,8 @@ bool fos_display_settle_due(int64_t now_us);
  * waited for (nothing while the last one runs). The waits between renders
  * call it while it is due, a tick apart. */
 bool fos_display_pulses_due(void);
-/* The pulse waveform is picked, and its profile for the bench (the console's
- * `pulse`; epd_3in97_ssd2677.h fos_ssd2677_pulse_tune). */
+/* The pulse waveform is picked (its profile: epd_3in97_ssd2677.h). */
 bool fos_display_pulsing(void);
-void fos_display_pulse_tune(unsigned white, unsigned black, unsigned frames);
-void fos_display_pulse_profile(unsigned *white, unsigned *black, unsigned *frames);
 void fos_display_pulse_step(void);
 void fos_display_park(void);
 

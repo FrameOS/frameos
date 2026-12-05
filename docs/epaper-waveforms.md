@@ -10,7 +10,7 @@ waveform is.
 them for. Fast updates wear the glass, ghosts and stains may not come clean,
 and a custom waveform can damage a panel for good. FrameOS has run only Pulse
 on a panel of its own, one reTerminal Sticky (2026-12-05: about 9.5 pictures a
-second of the DVD logo, with visible ghosting on 8 pulses a change); Fastwave
+second of the DVD logo, ghosting on 8 pulses a change and less on 12); Fastwave
 and Spectra 6 fast refresh not yet: the tables and the checks are tested on
 the host, the drivers' sequences are the authors' own.
 
@@ -121,12 +121,14 @@ That waveform is a **pulse**: 4 frames at a fixed 85 Hz (`0x30 = 0x05`), about
 `10` part of the way to black, and holds `00` and `11` at VCOM.
 
 So a picture is not one update but a budget: a pixel whose target turns gets
-8 pulses towards it (four bit planes of counts, `fos_ssd2677_pulses_t`, 240 KB
-of PSRAM), a new picture retargets between pulses (a pixel that turns back
-gets a new budget the other way, one whose target stays keeps what it has
-left), and each pulse sends only the rectangle where pulses are left (`0x83`,
-with the last pulse's, whose finished pixels go back to held), each pixel in
-it towards its target or held. A partial update is one pulse, started and not
+12 pulses towards it (five bit planes of counts, `fos_ssd2677_pulses_t`, with
+the targets and the deep pixels 336 KB of PSRAM), a new picture retargets
+between pulses (a pixel that turns back gets a new budget the other way, one
+whose target stays keeps what it has left), and each pulse sends only the
+rectangle where pulses are left (`0x83`, with the last pulse's, whose finished
+pixels go back to held), each pixel in it towards its target or held.
+SolarOS gives a change 8 pulses; on the owner's Sticky they left the moving
+DVD logo's trail grey, 12 did not (2026-12-05). A partial update is one pulse, started and not
 waited for; the display layer runs the rest between renders
 (`fos_display_pulse_step`, from the idle wait and the wait between animation
 frames, a tick apart) and drains them before the panel is put away
@@ -134,13 +136,26 @@ frames, a tick apart) and drains them before the panel is put away
 scene below a second animates, and `app.frame.fast` is true. Full refreshes
 stay the factory's, by the frame's count of the glass's wear (`ghostRule`).
 
+A full refresh drives every pixel further than pulses go, so a pixel's first
+change after one gets 24 pulses (**deep** pixels, a bit each, cleared at the
+change): with 12 the logo's place at the refresh stayed on the glass as a
+grey ghost until the next. And pulses go on from a full refresh at once: the
+refresh streamed every pixel as itself twice (`00` or `11`, which a pulse
+holds) into the controller's RAM, and the reset that loads the pulse again
+(the panel's supply stays on, no deep sleep between) either keeps the RAM or
+clears it to a held code, so the first pulse sends only its own rectangle,
+not a held one over the whole glass (80 ms of the half second the DVD logo
+stood still after each refresh; the power off, the reset and the power on
+before the next pulse are the rest). Were that wrong, the glass outside the
+moving thing would drift with every pulse until the next full refresh.
+
 The controller and the pulse are SolarOS's measurements, not its maker's;
-the waveform is not adjusted for temperature. How far 8 pulses take a pixel
-depends on the glass and the room: the console's `pulse [white [black
-[frames]]]` sets the pulses a change gets towards white and towards black
-(1 to 15) and the frames a pulse (1 to 32, the waveform loaded again at the
-next update), until the next boot, so a profile can be tried on a frame
-before it is anyone's default. The plane's settings offer a
+the waveform is not adjusted for temperature. How far a pulse takes a pixel
+depends on the glass and the room: the console's `pulse [white [black [first
+[frames]]]]` sets the pulses a change gets towards white, towards black and
+as a deep pixel's first (1 to 31), and the frames a pulse (1 to 32, the
+waveform loaded again at the next update), until the next boot, so a profile
+can be tried on a frame before it is anyone's default. The plane's settings offer a
 waveform by the panel the board reports, and a Sticky reports `EPD_3in97`
 whichever glass it found: until it reports the glass, Pulse is picked on the
 frame's own page or with `set epaper_waveform pulse` on its console.
