@@ -34,7 +34,7 @@
         "name": "resetHour",
         "label": "New day starts at (hour, 0-23)",
         "type": "integer",
-        "value": "4",
+        "value": 4,
         "hint": "The ticks start again at this hour: 4 is 04:00, so a chore ticked at midnight counts for the day before.",
         "access": "public",
         "persist": "disk"
@@ -43,7 +43,7 @@
         "name": "groupByPerson",
         "label": "Group by person",
         "type": "boolean",
-        "value": "false",
+        "value": false,
         "hint": "A list for each person named with #, then the chores for anyone.",
         "access": "public",
         "persist": "disk"
@@ -52,7 +52,7 @@
         "name": "showTomorrow",
         "label": "Show tomorrow's chores when today's are done",
         "type": "boolean",
-        "value": "true",
+        "value": true,
         "access": "public",
         "persist": "disk"
       },
@@ -133,63 +133,7 @@
         }
       }
     },
-    "nodes": [
-      {
-        "id": "render",
-        "type": "event",
-        "position": {
-          "x": 0,
-          "y": 1
-        },
-        "data": {
-          "keyword": "render"
-        }
-      },
-      {
-        "id": "ui",
-        "type": "app",
-        "position": {
-          "x": 355,
-          "y": -126
-        },
-        "data": {
-          "keyword": "dailyChores",
-          "config": {}
-        }
-      },
-      {
-        "id": "image",
-        "type": "app",
-        "position": {
-          "x": 390,
-          "y": 0
-        },
-        "data": {
-          "keyword": "render/image",
-          "config": {
-            "placement": "stretch"
-          }
-        }
-      }
-    ],
-    "edges": [
-      {
-        "id": "render-image",
-        "type": "appNodeEdge",
-        "source": "render",
-        "target": "image",
-        "sourceHandle": "next",
-        "targetHandle": "prev"
-      },
-      {
-        "id": "ui-image",
-        "type": "codeNodeEdge",
-        "source": "ui",
-        "target": "image",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/image"
-      }
-    ],
+    "app": "dailyChores",
     "customEvents": []
   }
 ]

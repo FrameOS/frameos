@@ -443,7 +443,7 @@
         "data": {
           "config": {
             "borderColor": "#ffffff",
-            "borderWidth": "0",
+            "borderWidth": 0,
             "fontColor": "#8a0a0a",
             "richText": "basic-caret",
             "text": "^(64,#FFFF00)This is a great day\n^(48,#00FF00)\nBecause ^(ComicRelief-Bold.ttf, underline)reasons^(no-underline)!\nBecause ^(FiraGO-Medium.ttf, underline)reasons^(no-underline)!\n"
@@ -555,7 +555,7 @@
         "data": {
           "config": {
             "borderColor": "#ffffff",
-            "borderWidth": "0",
+            "borderWidth": 0,
             "fontColor": "#8a0a0a",
             "richText": "basic-caret",
             "text": "^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here "
@@ -612,8 +612,8 @@
         "data": {
           "keyword": "render/split",
           "config": {
-            "rows": "2",
-            "columns": "2",
+            "rows": 2,
+            "columns": 2,
             "gap": "10",
             "margin": "10"
           }

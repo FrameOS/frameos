@@ -2,123 +2,7 @@
   {
     "id": "nixie-clock",
     "name": "Nixie clock",
-    "nodes": [
-      {
-        "id": "render",
-        "type": "event",
-        "position": {
-          "x": 0,
-          "y": 0
-        },
-        "data": {
-          "keyword": "render"
-        }
-      },
-      {
-        "id": "draw",
-        "type": "app",
-        "position": {
-          "x": 320,
-          "y": 0
-        },
-        "data": {
-          "keyword": "render/image",
-          "config": {
-            "placement": "stretch"
-          }
-        }
-      },
-      {
-        "id": "picture",
-        "type": "app",
-        "position": {
-          "x": 320,
-          "y": -260
-        },
-        "data": {
-          "keyword": "nixieClock",
-          "config": {}
-        }
-      },
-      {
-        "id": "state-clock-picture",
-        "type": "state",
-        "position": {
-          "x": 40,
-          "y": -700
-        },
-        "data": {
-          "keyword": "clock",
-          "value": "24h"
-        }
-      },
-      {
-        "id": "state-glow-picture",
-        "type": "state",
-        "position": {
-          "x": 40,
-          "y": -630
-        },
-        "data": {
-          "keyword": "glow",
-          "value": "orange"
-        }
-      },
-      {
-        "id": "state-showDate-picture",
-        "type": "state",
-        "position": {
-          "x": 40,
-          "y": -560
-        },
-        "data": {
-          "keyword": "showDate",
-          "value": "true"
-        }
-      }
-    ],
-    "edges": [
-      {
-        "id": "render-draw",
-        "source": "render",
-        "target": "draw",
-        "sourceHandle": "next",
-        "targetHandle": "prev",
-        "type": "appNodeEdge"
-      },
-      {
-        "id": "picture-draw",
-        "source": "picture",
-        "target": "draw",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/image",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "state-clock-picture-edge",
-        "source": "state-clock-picture",
-        "target": "picture",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/clock",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "state-glow-picture-edge",
-        "source": "state-glow-picture",
-        "target": "picture",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/glow",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "state-showDate-picture-edge",
-        "source": "state-showDate-picture",
-        "target": "picture",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/showDate",
-        "type": "codeNodeEdge"
-      }
-    ],
+    "app": "nixieClock",
     "fields": [
       {
         "name": "clock",
@@ -164,7 +48,7 @@
         "name": "showDate",
         "label": "Show the date",
         "type": "boolean",
-        "value": "true",
+        "value": true,
         "access": "public",
         "persist": "disk"
       },

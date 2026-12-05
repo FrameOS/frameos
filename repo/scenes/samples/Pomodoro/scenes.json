@@ -25,7 +25,7 @@
         "name": "focusMinutes",
         "label": "Focus (minutes)",
         "type": "integer",
-        "value": "25",
+        "value": 25,
         "access": "public",
         "persist": "disk"
       },
@@ -33,7 +33,7 @@
         "name": "shortBreakMinutes",
         "label": "Short break (minutes)",
         "type": "integer",
-        "value": "5",
+        "value": 5,
         "access": "public",
         "persist": "disk"
       },
@@ -41,7 +41,7 @@
         "name": "longBreakMinutes",
         "label": "Long break (minutes)",
         "type": "integer",
-        "value": "15",
+        "value": 15,
         "access": "public",
         "persist": "disk"
       },
@@ -49,7 +49,7 @@
         "name": "rounds",
         "label": "Focus sessions before a long break",
         "type": "integer",
-        "value": "4",
+        "value": 4,
         "access": "public",
         "persist": "disk"
       },
@@ -57,7 +57,7 @@
         "name": "autoStart",
         "label": "Start the next phase by itself",
         "type": "boolean",
-        "value": "false",
+        "value": false,
         "hint": "Breaks and focus sessions follow each other until the long break ends; then the timer waits for a tap.",
         "access": "public",
         "persist": "disk"
@@ -66,7 +66,7 @@
         "name": "dailyGoal",
         "label": "Daily goal (focus sessions)",
         "type": "integer",
-        "value": "8",
+        "value": 8,
         "access": "public",
         "persist": "disk"
       },
@@ -126,63 +126,7 @@
         }
       }
     },
-    "nodes": [
-      {
-        "id": "render",
-        "type": "event",
-        "position": {
-          "x": 0,
-          "y": 1
-        },
-        "data": {
-          "keyword": "render"
-        }
-      },
-      {
-        "id": "ui",
-        "type": "app",
-        "position": {
-          "x": 355,
-          "y": -126
-        },
-        "data": {
-          "keyword": "pomodoro",
-          "config": {}
-        }
-      },
-      {
-        "id": "image",
-        "type": "app",
-        "position": {
-          "x": 390,
-          "y": 0
-        },
-        "data": {
-          "keyword": "render/image",
-          "config": {
-            "placement": "stretch"
-          }
-        }
-      }
-    ],
-    "edges": [
-      {
-        "id": "render-image",
-        "type": "appNodeEdge",
-        "source": "render",
-        "target": "image",
-        "sourceHandle": "next",
-        "targetHandle": "prev"
-      },
-      {
-        "id": "ui-image",
-        "type": "codeNodeEdge",
-        "source": "ui",
-        "target": "image",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/image"
-      }
-    ],
+    "app": "pomodoro",
     "customEvents": []
   }
 ]

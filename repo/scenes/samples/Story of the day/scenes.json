@@ -27,78 +27,6 @@
         }
       },
       {
-        "id": "state-genre",
-        "type": "state",
-        "position": {
-          "x": -320,
-          "y": -700
-        },
-        "data": {
-          "keyword": "genre",
-          "value": "a cozy mystery"
-        }
-      },
-      {
-        "id": "state-hero",
-        "type": "state",
-        "position": {
-          "x": -320,
-          "y": -630
-        },
-        "data": {
-          "keyword": "hero",
-          "value": ""
-        }
-      },
-      {
-        "id": "state-chapters",
-        "type": "state",
-        "position": {
-          "x": -320,
-          "y": -560
-        },
-        "data": {
-          "keyword": "chapters",
-          "value": "7"
-        }
-      },
-      {
-        "id": "state-illustration",
-        "type": "state",
-        "position": {
-          "x": -320,
-          "y": -490
-        },
-        "data": {
-          "keyword": "illustration",
-          "value": "storybook"
-        }
-      },
-      {
-        "id": "state-textModel",
-        "type": "state",
-        "position": {
-          "x": -320,
-          "y": -420
-        },
-        "data": {
-          "keyword": "textModel",
-          "value": "gpt-6.1-terra"
-        }
-      },
-      {
-        "id": "state-imageModel",
-        "type": "state",
-        "position": {
-          "x": -320,
-          "y": -350
-        },
-        "data": {
-          "keyword": "imageModel",
-          "value": "gpt-image-2"
-        }
-      },
-      {
         "id": "tall",
         "type": "code",
         "position": {
@@ -138,8 +66,8 @@
         "data": {
           "keyword": "render/split",
           "config": {
-            "rows": "2",
-            "columns": "1",
+            "rows": 2,
+            "columns": 1,
             "height_ratios": "1 1"
           }
         }
@@ -154,8 +82,8 @@
         "data": {
           "keyword": "render/split",
           "config": {
-            "rows": "1",
-            "columns": "2",
+            "rows": 1,
+            "columns": 2,
             "width_ratios": "1 1"
           }
         }
@@ -280,54 +208,6 @@
       }
     ],
     "edges": [
-      {
-        "id": "state-genre-edge",
-        "source": "state-genre",
-        "target": "paint",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/genre",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "state-hero-edge",
-        "source": "state-hero",
-        "target": "paint",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/hero",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "state-chapters-edge",
-        "source": "state-chapters",
-        "target": "paint",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/chapters",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "state-illustration-edge",
-        "source": "state-illustration",
-        "target": "paint",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/illustration",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "state-textModel-edge",
-        "source": "state-textModel",
-        "target": "paint",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/textModel",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "state-imageModel-edge",
-        "source": "state-imageModel",
-        "target": "paint",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/imageModel",
-        "type": "codeNodeEdge"
-      },
       {
         "id": "flow",
         "source": "render",
@@ -505,7 +385,7 @@
         "name": "chapters",
         "label": "Chapters a story",
         "type": "integer",
-        "value": "7",
+        "value": 7,
         "access": "public",
         "persist": "disk"
       },

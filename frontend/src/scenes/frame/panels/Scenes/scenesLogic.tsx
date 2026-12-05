@@ -52,6 +52,7 @@ import {
 import type { DeepPartial, DeepPartialMap, FieldName, ValidationErrorType } from 'kea-forms'
 import type { AppConfig, FrameType } from '../../../../types'
 import type { TemplateType } from '../../../../types'
+import { sceneNodes } from '../../../../utils/sceneApp'
 
 export interface ScenesLogicProps {
   frameId: FrameId
@@ -997,7 +998,7 @@ export const scenesLogic = kea<scenesLogicType>([
           scenes.map((scene) => [
             scene.id,
             new Set<string>(
-              scene.nodes
+              sceneNodes(scene)
                 .filter((node) => node.type === 'scene')
                 .map((node) => (node.data as SceneNodeData)?.keyword)
                 .filter(Boolean)

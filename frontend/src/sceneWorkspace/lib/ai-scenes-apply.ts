@@ -1,4 +1,5 @@
 import type { AiChatEvent } from "./ai-chat-client";
+import { sceneAppKey } from "../../utils/sceneApp";
 
 export type SceneJson = { id: string } & Record<string, unknown>;
 
@@ -24,6 +25,10 @@ function withId(scene: Record<string, unknown>, fallbackId: string): SceneJson {
 // scene out once the nodes have been measured; the autoArrangeOnLoad marker
 // is what the workspace chat sets for the same purpose.
 export function prepareForEditor(scene: SceneJson): SceneJson {
+  if (sceneAppKey(scene)) {
+    // One app (docs/scene-apps.md): the editor draws its graph, which is placed.
+    return scene;
+  }
   const nodes = Array.isArray(scene.nodes)
     ? scene.nodes.map((node) => {
         if (!node || typeof node !== "object" || Array.isArray(node)) {
@@ -48,7 +53,7 @@ export function prepareForEditor(scene: SceneJson): SceneJson {
 export function isBlankStarter(scene: SceneJson): boolean {
   const nodes = Array.isArray(scene.nodes) ? scene.nodes : [];
   const edges = Array.isArray(scene.edges) ? scene.edges : [];
-  return nodes.length <= 1 && edges.length === 0;
+  return !sceneAppKey(scene) && nodes.length <= 1 && edges.length === 0;
 }
 
 /**

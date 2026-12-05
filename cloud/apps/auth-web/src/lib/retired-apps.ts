@@ -20,6 +20,8 @@
 
 import { REPLACEMENT_APPS, RETIRED_APPS } from "./retired-apps.gen";
 import { frameosVersionKey, compareFrameosVersions } from "./store-versions";
+import { SCENE_APP_FIRST_RUNTIME, expandSceneApps } from "../../../../../frontend/src/utils/sceneApp";
+import { lowerSceneFields } from "./scene-fields";
 
 type JsonObject = Record<string, unknown>;
 
@@ -252,9 +254,25 @@ export function keywordsRuntimeLacks(runtimeVersion: string | null | undefined):
     .map(([keyword]) => keyword);
 }
 
+// Whether a runtime reads a scene's `app` (docs/scene-apps.md). Unknown
+// counts as yes, as above.
+export function runtimeReadsSceneApps(runtimeVersion: string | null | undefined): boolean {
+  const version = typeof runtimeVersion === "string" ? runtimeVersion.trim().replace(/^v/, "") : runtimeVersion;
+  if (!frameosVersionKey(version)) {
+    return true;
+  }
+  return compareFrameosVersions(version, SCENE_APP_FIRST_RUNTIME) >= 0;
+}
+
 // A copy of `scenes` as a runtime of `runtimeVersion` must receive them.
 export function scenesForRuntime<T>(scenes: T[], runtimeVersion: string | null | undefined): T[] {
-  const result = structuredClone(scenes);
+  // A scene that is one app goes to an older runtime as its graph, with the
+  // scene's fields wired into the app fields that runtime would not give
+  // them by itself, before the restore below walks the nodes
+  // (docs/scene-apps.md).
+  const result = runtimeReadsSceneApps(runtimeVersion)
+    ? structuredClone(scenes)
+    : expandSceneApps(structuredClone(scenes)).map((scene) => lowerSceneFields(scene));
   const lacking = keywordsRuntimeLacks(runtimeVersion);
   restoreAppsInScenes(result, lacking);
   retireAppsInScenes(

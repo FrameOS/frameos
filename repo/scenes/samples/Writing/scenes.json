@@ -71,7 +71,7 @@
         "name": "typewriter",
         "label": "Typewriter mode",
         "type": "boolean",
-        "value": "false",
+        "value": false,
         "access": "public",
         "persist": "disk",
         "hint": "The line you type on stays in one place, a little above the middle, and the text scrolls past it."
@@ -80,7 +80,7 @@
         "name": "focusMode",
         "label": "Focus mode",
         "type": "boolean",
-        "value": "false",
+        "value": false,
         "access": "public",
         "persist": "disk",
         "hint": "Only the text: no status line under it. The frame's Back shows it again."
@@ -115,7 +115,7 @@
         "name": "fullScreen",
         "label": "Full screen",
         "type": "boolean",
-        "value": "true",
+        "value": true,
         "access": "public",
         "persist": "disk",
         "role": "fullScreen",
@@ -140,51 +140,7 @@
         "persist": "disk"
       }
     ],
-    "nodes": [
-      {
-        "id": "render",
-        "type": "event",
-        "data": {
-          "keyword": "render"
-        }
-      },
-      {
-        "id": "page",
-        "type": "app",
-        "data": {
-          "keyword": "writing",
-          "config": {}
-        }
-      },
-      {
-        "id": "image",
-        "type": "app",
-        "data": {
-          "keyword": "render/image",
-          "config": {
-            "placement": "stretch"
-          }
-        }
-      }
-    ],
-    "edges": [
-      {
-        "id": "render-image",
-        "type": "appNodeEdge",
-        "source": "render",
-        "target": "image",
-        "sourceHandle": "next",
-        "targetHandle": "prev"
-      },
-      {
-        "id": "page-image",
-        "type": "codeNodeEdge",
-        "source": "page",
-        "target": "image",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/image"
-      }
-    ],
+    "app": "writing",
     "customEvents": [],
     "apps": {
       "writing": {

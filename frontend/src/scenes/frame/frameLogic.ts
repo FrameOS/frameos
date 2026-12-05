@@ -106,6 +106,8 @@ import { normalizeCustomEvent } from '../../utils/frameEvents'
 import { normalizeFieldOptions } from '../../utils/selectOptions'
 import { assetsPathError } from '../../utils/assetsPath'
 import { frameFormSceneErrors } from './frameFormSceneErrors'
+import { collapseSceneApp, expandSceneApp, sceneNodes } from '../../utils/sceneApp'
+import { typedSceneForSave } from '../../utils/typedSceneForSave'
 import { savedScenesWithPushed } from '../../utils/scenePush'
 import {
   cloneSplitScreenSceneLayout,
@@ -844,10 +846,16 @@ export function normalizeSceneForComparison(
   if (!scene) {
     return scene
   }
-  return {
-    ...scene,
-    apps: normalizeSceneApps(scene.apps),
-  }
+  // Compared as saved (normalizeFrameForSubmit): values typed, the editor's
+  // "5" being the saved 5 (sceneValues.ts), and a graph of one app drawn
+  // whole as that app (sceneApp.ts), so the graph the editor expands a
+  // stored one-app scene into is that scene.
+  return collapseSceneApp(
+    typedSceneForSave({
+      ...scene,
+      apps: normalizeSceneApps(scene.apps),
+    })
+  )
 }
 
 export function sceneEqualForComparison(
@@ -1260,6 +1268,12 @@ function normalizeFrameKeyValueForComparison(key: keyof FrameType, value: unknow
     return value || ''
   }
 
+  // A save types a scene's values and writes a graph of one app as that app,
+  // so what was saved compares equal to the form it came from.
+  if (key === 'scenes' && Array.isArray(value)) {
+    return value.map((scene) => normalizeSceneForComparison(scene as Partial<FrameScene>))
+  }
+
   if (key !== 'https_proxy' || !value || typeof value !== 'object') {
     return value
   }
@@ -1636,7 +1650,7 @@ function getScenesWithoutParents(scenes: FrameScene[]): FrameScene[] {
 
   const linkedSceneIds = new Set<string>()
   for (const scene of scenes) {
-    for (const node of scene.nodes) {
+    for (const node of sceneNodes(scene)) {
       if (node.type === 'scene') {
         const linkedSceneId = (node.data as SceneNodeData)?.keyword
         if (linkedSceneId) {
@@ -1781,7 +1795,9 @@ function normalizeFrameForSubmit(frame: Partial<FrameType>): Partial<FrameType> 
   const normalizedFrame = {
     ...frame,
     timezone_updater: compactTimezoneUpdaterForSubmit(frame.timezone_updater),
-    scenes: frame.scenes?.map((scene) => sanitizeScene(scene, frame)),
+    // A graph of one app drawn whole is saved as that app, its values typed
+    // (docs/scene-apps.md).
+    scenes: frame.scenes?.map((scene) => collapseSceneApp(typedSceneForSave(sanitizeScene(scene, frame)))),
   }
   for (const key of NUMERIC_FRAME_KEYS) {
     if (key in normalizedFrame && normalizedFrame[key] !== undefined) {
@@ -2198,7 +2214,10 @@ function trimFieldName<T extends { name?: string }>(field: T): T {
 /** The Cmd+S window listener of each mounted frameLogic, by logic path — see afterMount. */
 const saveKeydownHandlers = new Map<string, (event: KeyboardEvent) => void>()
 
-export function sanitizeScene(scene: Partial<FrameScene>, _frame: Partial<FrameType>): FrameScene {
+export function sanitizeScene(original: Partial<FrameScene>, _frame: Partial<FrameType>): FrameScene {
+  // A scene that is one app (docs/scene-apps.md) is edited as the graph it
+  // stands for; a save writes it as one app again (normalizeFrameForSubmit).
+  const scene = expandSceneApp(original)
   // AI-generated scenes used to carry the user's prompt here. It was never
   // needed to run the scene and could hold more than the user meant to share
   // in an exported scenes.json, so it is dropped on load and gone on save.

@@ -50,6 +50,7 @@ import std/atomics
 import std/math
 import std/random
 import std/asyncdispatch
+import frameos/scene_app
 import std/asyncnet
 import std/httpclient
 import std/net as std_net
@@ -712,7 +713,7 @@ proc validateInterpretedScenesPayload*(scenes: JsonNode): tuple[ok: bool, error:
       if scene == nil or scene.kind != JObject:
         return (false, "invalid_scenes")
       let apps = scene{"apps"}
-      let nodes = scene{"nodes"}
+      let nodes = sceneNodes(scene)
       if nodes == nil or nodes.kind != JArray:
         continue
       for node in nodes:

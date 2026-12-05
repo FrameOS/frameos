@@ -45,6 +45,8 @@
  * under its stricter tsconfig.
  */
 
+import { sceneNodes } from './sceneApp'
+
 export type SceneNeed = 'fast' | 'touch' | 'keys' | 'buttons' | 'accelerometer' | 'linux' | 'video' | 'round'
 export const SCENE_NEEDS: readonly SceneNeed[] = [
   'fast',
@@ -172,7 +174,7 @@ function isLayout(scene: Record<string, unknown>): boolean {
 }
 
 function nodesOf(scene: Record<string, unknown>): Record<string, unknown>[] {
-  return Array.isArray(scene.nodes) ? scene.nodes.filter(isRecord) : []
+  return sceneNodes(scene).filter(isRecord)
 }
 
 function dataOf(node: Record<string, unknown>): Record<string, unknown> {

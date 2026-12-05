@@ -48,7 +48,7 @@
         "name": "cycleSeconds",
         "label": "Seconds per image",
         "type": "float",
-        "value": "30",
+        "value": 30,
         "persist": "disk",
         "access": "public",
         "hint": "How long each image is shown; one full zoom cycle per image."
@@ -58,7 +58,7 @@
         "role": "refreshInterval",
         "label": "Seconds between renders",
         "type": "float",
-        "value": "0.0416",
+        "value": 0.0416,
         "persist": "disk",
         "access": "public",
         "hint": "How often to redraw. The default 0.0416 is 24 fps for smooth motion on HDMI/LCD frames; on e-ink set this well above the panel refresh time."
@@ -67,7 +67,7 @@
         "name": "counter",
         "label": "Counter",
         "type": "integer",
-        "value": "0",
+        "value": 0,
         "persist": "disk",
         "access": "private"
       },
@@ -104,7 +104,7 @@
         "data": {
           "keyword": "render/zoomPan",
           "config": {
-            "zoomEnd": "1.45"
+            "zoomEnd": 1.45
           }
         },
         "width": 300,

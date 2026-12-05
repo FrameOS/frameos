@@ -64,7 +64,7 @@
           "name": "showWindow",
           "type": "boolean",
           "label": "Show window",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         },
@@ -72,7 +72,7 @@
           "name": "showIcons",
           "type": "boolean",
           "label": "Show desktop icons",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         },
@@ -80,7 +80,7 @@
           "name": "twentyFourHour",
           "type": "boolean",
           "label": "24-hour clock",
-          "value": "false",
+          "value": false,
           "access": "public",
           "persist": "disk"
         },
@@ -115,64 +115,7 @@
           ]
         }
       },
-      "nodes": [
-        {
-          "id": "render-event",
-          "type": "event",
-          "position": {
-            "x": 0,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render"
-          }
-        },
-        {
-          "id": "chrome",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": -190
-          },
-          "data": {
-            "keyword": "beos",
-            "config": {}
-          }
-        },
-        {
-          "id": "draw",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render/image",
-            "config": {
-              "placement": "stretch",
-              "blendMode": "normal"
-            }
-          }
-        }
-      ],
-      "edges": [
-        {
-          "id": "render-to-draw",
-          "type": "appNodeEdge",
-          "source": "render-event",
-          "target": "draw",
-          "sourceHandle": "next",
-          "targetHandle": "prev"
-        },
-        {
-          "id": "chrome-to-draw",
-          "type": "codeNodeEdge",
-          "source": "chrome",
-          "target": "draw",
-          "sourceHandle": "fieldOutput",
-          "targetHandle": "fieldInput/image"
-        }
-      ]
+      "app": "beos"
     }
   },
   {
@@ -240,7 +183,7 @@
           "name": "twentyFourHour",
           "type": "boolean",
           "label": "24-hour clock",
-          "value": "false",
+          "value": false,
           "access": "public",
           "persist": "disk"
         },
@@ -275,64 +218,7 @@
           ]
         }
       },
-      "nodes": [
-        {
-          "id": "render-event",
-          "type": "event",
-          "position": {
-            "x": 0,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render"
-          }
-        },
-        {
-          "id": "chrome",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": -190
-          },
-          "data": {
-            "keyword": "classicMac",
-            "config": {}
-          }
-        },
-        {
-          "id": "draw",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render/image",
-            "config": {
-              "placement": "stretch",
-              "blendMode": "normal"
-            }
-          }
-        }
-      ],
-      "edges": [
-        {
-          "id": "render-to-draw",
-          "type": "appNodeEdge",
-          "source": "render-event",
-          "target": "draw",
-          "sourceHandle": "next",
-          "targetHandle": "prev"
-        },
-        {
-          "id": "chrome-to-draw",
-          "type": "codeNodeEdge",
-          "source": "chrome",
-          "target": "draw",
-          "sourceHandle": "fieldOutput",
-          "targetHandle": "fieldInput/image"
-        }
-      ]
+      "app": "classicMac"
     }
   },
   {
@@ -400,7 +286,7 @@
           "name": "showKeys",
           "type": "boolean",
           "label": "Function keys",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         }
@@ -427,64 +313,7 @@
           ]
         }
       },
-      "nodes": [
-        {
-          "id": "render-event",
-          "type": "event",
-          "position": {
-            "x": 0,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render"
-          }
-        },
-        {
-          "id": "chrome",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": -190
-          },
-          "data": {
-            "keyword": "commander",
-            "config": {}
-          }
-        },
-        {
-          "id": "draw",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render/image",
-            "config": {
-              "placement": "stretch",
-              "blendMode": "normal"
-            }
-          }
-        }
-      ],
-      "edges": [
-        {
-          "id": "render-to-draw",
-          "type": "appNodeEdge",
-          "source": "render-event",
-          "target": "draw",
-          "sourceHandle": "next",
-          "targetHandle": "prev"
-        },
-        {
-          "id": "chrome-to-draw",
-          "type": "codeNodeEdge",
-          "source": "chrome",
-          "target": "draw",
-          "sourceHandle": "fieldOutput",
-          "targetHandle": "fieldInput/image"
-        }
-      ]
+      "app": "commander"
     }
   },
   {
@@ -556,7 +385,7 @@
           "name": "showWindow",
           "type": "boolean",
           "label": "Show window",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         },
@@ -564,7 +393,7 @@
           "name": "showDock",
           "type": "boolean",
           "label": "Show Dock",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         },
@@ -572,7 +401,7 @@
           "name": "twentyFourHour",
           "type": "boolean",
           "label": "24-hour clock",
-          "value": "false",
+          "value": false,
           "access": "public",
           "persist": "disk"
         }
@@ -599,64 +428,7 @@
           ]
         }
       },
-      "nodes": [
-        {
-          "id": "render-event",
-          "type": "event",
-          "position": {
-            "x": 0,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render"
-          }
-        },
-        {
-          "id": "chrome",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": -190
-          },
-          "data": {
-            "keyword": "macos",
-            "config": {}
-          }
-        },
-        {
-          "id": "draw",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render/image",
-            "config": {
-              "placement": "stretch",
-              "blendMode": "normal"
-            }
-          }
-        }
-      ],
-      "edges": [
-        {
-          "id": "render-to-draw",
-          "type": "appNodeEdge",
-          "source": "render-event",
-          "target": "draw",
-          "sourceHandle": "next",
-          "targetHandle": "prev"
-        },
-        {
-          "id": "chrome-to-draw",
-          "type": "codeNodeEdge",
-          "source": "chrome",
-          "target": "draw",
-          "sourceHandle": "fieldOutput",
-          "targetHandle": "fieldInput/image"
-        }
-      ]
+      "app": "macos"
     }
   },
   {
@@ -724,7 +496,7 @@
           "name": "showDock",
           "type": "boolean",
           "label": "Show Dock",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         },
@@ -732,7 +504,7 @@
           "name": "twentyFourHour",
           "type": "boolean",
           "label": "24-hour clock",
-          "value": "false",
+          "value": false,
           "access": "public",
           "persist": "disk"
         }
@@ -759,64 +531,7 @@
           ]
         }
       },
-      "nodes": [
-        {
-          "id": "render-event",
-          "type": "event",
-          "position": {
-            "x": 0,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render"
-          }
-        },
-        {
-          "id": "chrome",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": -190
-          },
-          "data": {
-            "keyword": "nextstep",
-            "config": {}
-          }
-        },
-        {
-          "id": "draw",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render/image",
-            "config": {
-              "placement": "stretch",
-              "blendMode": "normal"
-            }
-          }
-        }
-      ],
-      "edges": [
-        {
-          "id": "render-to-draw",
-          "type": "appNodeEdge",
-          "source": "render-event",
-          "target": "draw",
-          "sourceHandle": "next",
-          "targetHandle": "prev"
-        },
-        {
-          "id": "chrome-to-draw",
-          "type": "codeNodeEdge",
-          "source": "chrome",
-          "target": "draw",
-          "sourceHandle": "fieldOutput",
-          "targetHandle": "fieldInput/image"
-        }
-      ]
+      "app": "nextstep"
     }
   },
   {
@@ -964,7 +679,7 @@
           "name": "twentyFourHour",
           "type": "boolean",
           "label": "24-hour clock",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         }
@@ -991,64 +706,7 @@
           ]
         }
       },
-      "nodes": [
-        {
-          "id": "render-event",
-          "type": "event",
-          "position": {
-            "x": 0,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render"
-          }
-        },
-        {
-          "id": "chrome",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": -190
-          },
-          "data": {
-            "keyword": "omarchy",
-            "config": {}
-          }
-        },
-        {
-          "id": "draw",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render/image",
-            "config": {
-              "placement": "stretch",
-              "blendMode": "normal"
-            }
-          }
-        }
-      ],
-      "edges": [
-        {
-          "id": "render-to-draw",
-          "type": "appNodeEdge",
-          "source": "render-event",
-          "target": "draw",
-          "sourceHandle": "next",
-          "targetHandle": "prev"
-        },
-        {
-          "id": "chrome-to-draw",
-          "type": "codeNodeEdge",
-          "source": "chrome",
-          "target": "draw",
-          "sourceHandle": "fieldOutput",
-          "targetHandle": "fieldInput/image"
-        }
-      ]
+      "app": "omarchy"
     }
   },
   {
@@ -1116,7 +774,7 @@
           "name": "showLaunchPad",
           "type": "boolean",
           "label": "Show LaunchPad",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         },
@@ -1124,7 +782,7 @@
           "name": "showWindow",
           "type": "boolean",
           "label": "Show window",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         },
@@ -1132,7 +790,7 @@
           "name": "twentyFourHour",
           "type": "boolean",
           "label": "24-hour clock",
-          "value": "false",
+          "value": false,
           "access": "public",
           "persist": "disk"
         },
@@ -1167,64 +825,7 @@
           ]
         }
       },
-      "nodes": [
-        {
-          "id": "render-event",
-          "type": "event",
-          "position": {
-            "x": 0,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render"
-          }
-        },
-        {
-          "id": "chrome",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": -190
-          },
-          "data": {
-            "keyword": "os2warp",
-            "config": {}
-          }
-        },
-        {
-          "id": "draw",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render/image",
-            "config": {
-              "placement": "stretch",
-              "blendMode": "normal"
-            }
-          }
-        }
-      ],
-      "edges": [
-        {
-          "id": "render-to-draw",
-          "type": "appNodeEdge",
-          "source": "render-event",
-          "target": "draw",
-          "sourceHandle": "next",
-          "targetHandle": "prev"
-        },
-        {
-          "id": "chrome-to-draw",
-          "type": "codeNodeEdge",
-          "source": "chrome",
-          "target": "draw",
-          "sourceHandle": "fieldOutput",
-          "targetHandle": "fieldInput/image"
-        }
-      ]
+      "app": "os2warp"
     }
   },
   {
@@ -1307,64 +908,7 @@
           "origin": "tiling"
         }
       },
-      "nodes": [
-        {
-          "id": "render-event",
-          "type": "event",
-          "position": {
-            "x": 0,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render"
-          }
-        },
-        {
-          "id": "chrome",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": -190
-          },
-          "data": {
-            "keyword": "tiling",
-            "config": {}
-          }
-        },
-        {
-          "id": "draw",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render/image",
-            "config": {
-              "placement": "stretch",
-              "blendMode": "normal"
-            }
-          }
-        }
-      ],
-      "edges": [
-        {
-          "id": "render-to-draw",
-          "type": "appNodeEdge",
-          "source": "render-event",
-          "target": "draw",
-          "sourceHandle": "next",
-          "targetHandle": "prev"
-        },
-        {
-          "id": "chrome-to-draw",
-          "type": "codeNodeEdge",
-          "source": "chrome",
-          "target": "draw",
-          "sourceHandle": "fieldOutput",
-          "targetHandle": "fieldInput/image"
-        }
-      ]
+      "app": "tiling"
     }
   },
   {
@@ -1432,7 +976,7 @@
           "name": "showWindowBar",
           "type": "boolean",
           "label": "Show window bar",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         },
@@ -1440,7 +984,7 @@
           "name": "twentyFourHour",
           "type": "boolean",
           "label": "24-hour clock",
-          "value": "false",
+          "value": false,
           "access": "public",
           "persist": "disk"
         },
@@ -1477,64 +1021,7 @@
           ]
         }
       },
-      "nodes": [
-        {
-          "id": "render-event",
-          "type": "event",
-          "position": {
-            "x": 0,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render"
-          }
-        },
-        {
-          "id": "chrome",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": -190
-          },
-          "data": {
-            "keyword": "windows98",
-            "config": {}
-          }
-        },
-        {
-          "id": "draw",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render/image",
-            "config": {
-              "placement": "stretch",
-              "blendMode": "normal"
-            }
-          }
-        }
-      ],
-      "edges": [
-        {
-          "id": "render-to-draw",
-          "type": "appNodeEdge",
-          "source": "render-event",
-          "target": "draw",
-          "sourceHandle": "next",
-          "targetHandle": "prev"
-        },
-        {
-          "id": "chrome-to-draw",
-          "type": "codeNodeEdge",
-          "source": "chrome",
-          "target": "draw",
-          "sourceHandle": "fieldOutput",
-          "targetHandle": "fieldInput/image"
-        }
-      ],
+      "app": "windows98",
       "description": null
     }
   },
@@ -1574,7 +1061,7 @@
           "name": "showSeconds",
           "type": "boolean",
           "label": "Show seconds",
-          "value": "false",
+          "value": false,
           "access": "public",
           "persist": "disk"
         }
@@ -1599,64 +1086,7 @@
           "origin": "bottomBar"
         }
       },
-      "nodes": [
-        {
-          "id": "render-event",
-          "type": "event",
-          "position": {
-            "x": 0,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render"
-          }
-        },
-        {
-          "id": "chrome",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": -190
-          },
-          "data": {
-            "keyword": "bottomBar",
-            "config": {}
-          }
-        },
-        {
-          "id": "draw",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render/image",
-            "config": {
-              "placement": "stretch",
-              "blendMode": "normal"
-            }
-          }
-        }
-      ],
-      "edges": [
-        {
-          "id": "render-to-draw",
-          "type": "appNodeEdge",
-          "source": "render-event",
-          "target": "draw",
-          "sourceHandle": "next",
-          "targetHandle": "prev"
-        },
-        {
-          "id": "chrome-to-draw",
-          "type": "codeNodeEdge",
-          "source": "chrome",
-          "target": "draw",
-          "sourceHandle": "fieldOutput",
-          "targetHandle": "fieldInput/image"
-        }
-      ]
+      "app": "bottomBar"
     }
   },
   {
@@ -1723,7 +1153,7 @@
           "name": "showClock",
           "type": "boolean",
           "label": "Show clock",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         },
@@ -1731,7 +1161,7 @@
           "name": "twentyFourHour",
           "type": "boolean",
           "label": "24-hour clock",
-          "value": "false",
+          "value": false,
           "access": "public",
           "persist": "disk"
         },
@@ -1739,7 +1169,7 @@
           "name": "showProgress",
           "type": "boolean",
           "label": "Day progress line",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         }
@@ -1763,64 +1193,7 @@
           }
         }
       },
-      "nodes": [
-        {
-          "id": "render-event",
-          "type": "event",
-          "position": {
-            "x": 0,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render"
-          }
-        },
-        {
-          "id": "chrome",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": -190
-          },
-          "data": {
-            "keyword": "eReader",
-            "config": {}
-          }
-        },
-        {
-          "id": "draw",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render/image",
-            "config": {
-              "placement": "stretch",
-              "blendMode": "normal"
-            }
-          }
-        }
-      ],
-      "edges": [
-        {
-          "id": "render-to-draw",
-          "type": "appNodeEdge",
-          "source": "render-event",
-          "target": "draw",
-          "sourceHandle": "next",
-          "targetHandle": "prev"
-        },
-        {
-          "id": "chrome-to-draw",
-          "type": "codeNodeEdge",
-          "source": "chrome",
-          "target": "draw",
-          "sourceHandle": "fieldOutput",
-          "targetHandle": "fieldInput/image"
-        }
-      ]
+      "app": "eReader"
     }
   },
   {
@@ -1884,64 +1257,7 @@
           "origin": "frontPage"
         }
       },
-      "nodes": [
-        {
-          "id": "render-event",
-          "type": "event",
-          "position": {
-            "x": 0,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render"
-          }
-        },
-        {
-          "id": "chrome",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": -190
-          },
-          "data": {
-            "keyword": "frontPage",
-            "config": {}
-          }
-        },
-        {
-          "id": "draw",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render/image",
-            "config": {
-              "placement": "stretch",
-              "blendMode": "normal"
-            }
-          }
-        }
-      ],
-      "edges": [
-        {
-          "id": "render-to-draw",
-          "type": "appNodeEdge",
-          "source": "render-event",
-          "target": "draw",
-          "sourceHandle": "next",
-          "targetHandle": "prev"
-        },
-        {
-          "id": "chrome-to-draw",
-          "type": "codeNodeEdge",
-          "source": "chrome",
-          "target": "draw",
-          "sourceHandle": "fieldOutput",
-          "targetHandle": "fieldInput/image"
-        }
-      ]
+      "app": "frontPage"
     }
   },
   {
@@ -2021,64 +1337,7 @@
           "origin": "galleryWall"
         }
       },
-      "nodes": [
-        {
-          "id": "render-event",
-          "type": "event",
-          "position": {
-            "x": 0,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render"
-          }
-        },
-        {
-          "id": "chrome",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": -190
-          },
-          "data": {
-            "keyword": "galleryWall",
-            "config": {}
-          }
-        },
-        {
-          "id": "draw",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render/image",
-            "config": {
-              "placement": "stretch",
-              "blendMode": "normal"
-            }
-          }
-        }
-      ],
-      "edges": [
-        {
-          "id": "render-to-draw",
-          "type": "appNodeEdge",
-          "source": "render-event",
-          "target": "draw",
-          "sourceHandle": "next",
-          "targetHandle": "prev"
-        },
-        {
-          "id": "chrome-to-draw",
-          "type": "codeNodeEdge",
-          "source": "chrome",
-          "target": "draw",
-          "sourceHandle": "fieldOutput",
-          "targetHandle": "fieldInput/image"
-        }
-      ]
+      "app": "galleryWall"
     }
   },
   {
@@ -2125,7 +1384,7 @@
           "name": "showDate",
           "type": "boolean",
           "label": "Show the date",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         }
@@ -2150,64 +1409,7 @@
           "origin": "polaroid"
         }
       },
-      "nodes": [
-        {
-          "id": "render-event",
-          "type": "event",
-          "position": {
-            "x": 0,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render"
-          }
-        },
-        {
-          "id": "chrome",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": -190
-          },
-          "data": {
-            "keyword": "polaroid",
-            "config": {}
-          }
-        },
-        {
-          "id": "draw",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render/image",
-            "config": {
-              "placement": "stretch",
-              "blendMode": "normal"
-            }
-          }
-        }
-      ],
-      "edges": [
-        {
-          "id": "render-to-draw",
-          "type": "appNodeEdge",
-          "source": "render-event",
-          "target": "draw",
-          "sourceHandle": "next",
-          "targetHandle": "prev"
-        },
-        {
-          "id": "chrome-to-draw",
-          "type": "codeNodeEdge",
-          "source": "chrome",
-          "target": "draw",
-          "sourceHandle": "fieldOutput",
-          "targetHandle": "fieldInput/image"
-        }
-      ]
+      "app": "polaroid"
     }
   },
   {
@@ -2326,7 +1528,7 @@
           "name": "holds",
           "type": "boolean",
           "label": "Under each key, smaller: what holding it does",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         },
@@ -2334,7 +1536,7 @@
           "name": "tip",
           "type": "boolean",
           "label": "Under the name: how to use the keys",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         },
@@ -2342,7 +1544,7 @@
           "name": "signal",
           "type": "boolean",
           "label": "Show the Wi-Fi signal",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         },
@@ -2350,7 +1552,7 @@
           "name": "battery",
           "type": "boolean",
           "label": "Show the battery",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         },
@@ -2380,7 +1582,7 @@
           "name": "refresh",
           "type": "boolean",
           "label": "Refresh key pressed: draw the picture again",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         },
@@ -2425,64 +1627,7 @@
           ]
         }
       ],
-      "nodes": [
-        {
-          "id": "render",
-          "type": "event",
-          "position": {
-            "x": 0,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render"
-          }
-        },
-        {
-          "id": "layout",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": -190
-          },
-          "data": {
-            "keyword": "reterminalLayout",
-            "config": {}
-          }
-        },
-        {
-          "id": "draw",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render/image",
-            "config": {
-              "placement": "stretch",
-              "blendMode": "normal"
-            }
-          }
-        }
-      ],
-      "edges": [
-        {
-          "id": "render-draw",
-          "type": "appNodeEdge",
-          "source": "render",
-          "target": "draw",
-          "sourceHandle": "next",
-          "targetHandle": "prev"
-        },
-        {
-          "id": "layout-draw",
-          "type": "codeNodeEdge",
-          "source": "layout",
-          "target": "draw",
-          "sourceHandle": "fieldOutput",
-          "targetHandle": "fieldInput/image"
-        }
-      ],
+      "app": "reterminalLayout",
       "apps": {
         "reterminalLayout": {
           "name": "reTerminal",
@@ -2546,7 +1691,7 @@
           "name": "home",
           "type": "boolean",
           "label": "Show the scene list as a home screen",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         },
@@ -2554,7 +1699,7 @@
           "name": "date",
           "type": "boolean",
           "label": "Show the date",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         },
@@ -2562,7 +1707,7 @@
           "name": "swipes",
           "type": "boolean",
           "label": "Home screen: how to get around (the keys and the swipes)",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         },
@@ -2570,7 +1715,7 @@
           "name": "signal",
           "type": "boolean",
           "label": "Show the Wi-Fi signal",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         },
@@ -2578,7 +1723,7 @@
           "name": "battery",
           "type": "boolean",
           "label": "Show the battery",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         },
@@ -2608,7 +1753,7 @@
           "name": "refresh",
           "type": "boolean",
           "label": "Action key once: also draw the picture again",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         },
@@ -2653,64 +1798,7 @@
           ]
         }
       ],
-      "nodes": [
-        {
-          "id": "render",
-          "type": "event",
-          "position": {
-            "x": 0,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render"
-          }
-        },
-        {
-          "id": "layout",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": -190
-          },
-          "data": {
-            "keyword": "stickyLayout",
-            "config": {}
-          }
-        },
-        {
-          "id": "draw",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render/image",
-            "config": {
-              "placement": "stretch",
-              "blendMode": "normal"
-            }
-          }
-        }
-      ],
-      "edges": [
-        {
-          "id": "render-draw",
-          "type": "appNodeEdge",
-          "source": "render",
-          "target": "draw",
-          "sourceHandle": "next",
-          "targetHandle": "prev"
-        },
-        {
-          "id": "layout-draw",
-          "type": "codeNodeEdge",
-          "source": "layout",
-          "target": "draw",
-          "sourceHandle": "fieldOutput",
-          "targetHandle": "fieldInput/image"
-        }
-      ],
+      "app": "stickyLayout",
       "apps": {
         "stickyLayout": {
           "name": "reTerminal Sticky",
@@ -2798,64 +1886,7 @@
           "origin": "sideRail"
         }
       },
-      "nodes": [
-        {
-          "id": "render-event",
-          "type": "event",
-          "position": {
-            "x": 0,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render"
-          }
-        },
-        {
-          "id": "chrome",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": -190
-          },
-          "data": {
-            "keyword": "sideRail",
-            "config": {}
-          }
-        },
-        {
-          "id": "draw",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render/image",
-            "config": {
-              "placement": "stretch",
-              "blendMode": "normal"
-            }
-          }
-        }
-      ],
-      "edges": [
-        {
-          "id": "render-to-draw",
-          "type": "appNodeEdge",
-          "source": "render-event",
-          "target": "draw",
-          "sourceHandle": "next",
-          "targetHandle": "prev"
-        },
-        {
-          "id": "chrome-to-draw",
-          "type": "codeNodeEdge",
-          "source": "chrome",
-          "target": "draw",
-          "sourceHandle": "fieldOutput",
-          "targetHandle": "fieldInput/image"
-        }
-      ]
+      "app": "sideRail"
     }
   },
   {
@@ -2920,7 +1951,7 @@
           "name": "showSeconds",
           "type": "boolean",
           "label": "Seconds on the clock",
-          "value": "false",
+          "value": false,
           "access": "public",
           "persist": "disk"
         }
@@ -2944,64 +1975,7 @@
           }
         }
       },
-      "nodes": [
-        {
-          "id": "render-event",
-          "type": "event",
-          "position": {
-            "x": 0,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render"
-          }
-        },
-        {
-          "id": "chrome",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": -190
-          },
-          "data": {
-            "keyword": "teletext",
-            "config": {}
-          }
-        },
-        {
-          "id": "draw",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render/image",
-            "config": {
-              "placement": "stretch",
-              "blendMode": "normal"
-            }
-          }
-        }
-      ],
-      "edges": [
-        {
-          "id": "render-to-draw",
-          "type": "appNodeEdge",
-          "source": "render-event",
-          "target": "draw",
-          "sourceHandle": "next",
-          "targetHandle": "prev"
-        },
-        {
-          "id": "chrome-to-draw",
-          "type": "codeNodeEdge",
-          "source": "chrome",
-          "target": "draw",
-          "sourceHandle": "fieldOutput",
-          "targetHandle": "fieldInput/image"
-        }
-      ]
+      "app": "teletext"
     }
   },
   {
@@ -3060,64 +2034,7 @@
           ]
         }
       },
-      "nodes": [
-        {
-          "id": "render-event",
-          "type": "event",
-          "position": {
-            "x": 0,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render"
-          }
-        },
-        {
-          "id": "chrome",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": -190
-          },
-          "data": {
-            "keyword": "terminal",
-            "config": {}
-          }
-        },
-        {
-          "id": "draw",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render/image",
-            "config": {
-              "placement": "stretch",
-              "blendMode": "normal"
-            }
-          }
-        }
-      ],
-      "edges": [
-        {
-          "id": "render-to-draw",
-          "type": "appNodeEdge",
-          "source": "render-event",
-          "target": "draw",
-          "sourceHandle": "next",
-          "targetHandle": "prev"
-        },
-        {
-          "id": "chrome-to-draw",
-          "type": "codeNodeEdge",
-          "source": "chrome",
-          "target": "draw",
-          "sourceHandle": "fieldOutput",
-          "targetHandle": "fieldInput/image"
-        }
-      ]
+      "app": "terminal"
     }
   },
   {
@@ -3164,7 +2081,7 @@
           "name": "showSeconds",
           "type": "boolean",
           "label": "Show seconds",
-          "value": "false",
+          "value": false,
           "access": "public",
           "persist": "disk"
         }
@@ -3189,64 +2106,7 @@
           "origin": "topBar"
         }
       },
-      "nodes": [
-        {
-          "id": "render-event",
-          "type": "event",
-          "position": {
-            "x": 0,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render"
-          }
-        },
-        {
-          "id": "chrome",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": -190
-          },
-          "data": {
-            "keyword": "topBar",
-            "config": {}
-          }
-        },
-        {
-          "id": "draw",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render/image",
-            "config": {
-              "placement": "stretch",
-              "blendMode": "normal"
-            }
-          }
-        }
-      ],
-      "edges": [
-        {
-          "id": "render-to-draw",
-          "type": "appNodeEdge",
-          "source": "render-event",
-          "target": "draw",
-          "sourceHandle": "next",
-          "targetHandle": "prev"
-        },
-        {
-          "id": "chrome-to-draw",
-          "type": "codeNodeEdge",
-          "source": "chrome",
-          "target": "draw",
-          "sourceHandle": "fieldOutput",
-          "targetHandle": "fieldInput/image"
-        }
-      ]
+      "app": "topBar"
     }
   }
 ]

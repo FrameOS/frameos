@@ -51,7 +51,7 @@
         "role": "refreshInterval",
         "persist": "disk",
         "type": "float",
-        "value": "900"
+        "value": 900
       },
       {
         "access": "public",
@@ -82,7 +82,7 @@
         "type": "boolean",
         "persist": "disk",
         "access": "public",
-        "value": "false"
+        "value": false
       },
       {
         "name": "localImageMetadata",
@@ -98,7 +98,7 @@
         "name": "counter",
         "persist": "disk",
         "type": "integer",
-        "value": "0"
+        "value": 0
       },
       {
         "name": "search",
@@ -400,11 +400,11 @@
           "keyword": "render/text",
           "config": {
             "borderColor": "#000000",
-            "borderWidth": "2",
+            "borderWidth": 2,
             "fontColor": "#ffffff",
-            "fontSize": "22",
+            "fontSize": 22,
             "overflow": "fit-bounds",
-            "padding": "12",
+            "padding": 12,
             "position": "left",
             "vAlign": "bottom"
           }

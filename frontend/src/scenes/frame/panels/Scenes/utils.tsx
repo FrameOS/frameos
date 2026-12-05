@@ -1,4 +1,5 @@
 import { FrameScene, SceneNodeData } from '../../../../types'
+import { sceneNodes } from '../../../../utils/sceneApp'
 
 export function findConnectedScenes(scenes: FrameScene[], sceneId: string): string[] {
   const scenesById = Object.fromEntries(scenes.map((s) => [s.id, s]))
@@ -11,7 +12,7 @@ export function findConnectedScenes(scenes: FrameScene[], sceneId: string): stri
       continue
     }
     connectedScenes.add(currentSceneId)
-    currentScene.nodes
+    sceneNodes(currentScene)
       .filter((node) => node.type === 'scene')
       .map((node) => (node.data as SceneNodeData)?.keyword)
       .filter(Boolean)

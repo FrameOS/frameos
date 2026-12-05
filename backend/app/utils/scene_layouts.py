@@ -9,6 +9,7 @@ copy is ``sceneLayoutProblem`` in ``frontend/src/utils/sceneLayoutRule.ts``, and
 from __future__ import annotations
 
 import re
+from app.utils.scene_app import scene_edges, scene_nodes
 from typing import Any
 
 _JSX_FILE = re.compile(r"\.[jt]sx$")
@@ -33,8 +34,8 @@ def _data(node: dict[str, Any] | None) -> dict[str, Any]:
 def scene_layout_problem(scene: Any) -> str | None:
     """What stops this scene being a layout (``render``, ``app``, ``yield``), None when nothing does."""
     scene = scene if isinstance(scene, dict) else {}
-    nodes = _items(scene.get("nodes"))
-    edges = _items(scene.get("edges"))
+    nodes = _items(scene_nodes(scene))
+    edges = _items(scene_edges(scene))
 
     def flow_from(node_id: Any) -> list[dict[str, Any]]:
         return [edge for edge in edges if edge.get("source") == node_id and edge.get("sourceHandle") == "next"]

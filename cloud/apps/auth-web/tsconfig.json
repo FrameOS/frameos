@@ -35,6 +35,8 @@
     // Mounts the real frameLogic and framesModel (the form after a
     // broadcast row): the same import graph as the one above.
     "src/test/shared-spa/frame-form-after-broadcast.test.ts",
+    // Imports frameLogic's scene comparison: the same import graph.
+    "src/test/shared-spa/scene-save-compares-equal.test.ts",
     // Same story: mounts the real framesModel, whose import graph reaches
     // the legacy workspace components (bare JSX namespace, pre-strict
     // typing). Vitest still runs it; only tsc leaves it out.
@@ -179,6 +181,9 @@
     "src/test/shared-spa/monaco-paths.test.ts",
     "src/test/shared-spa/app-node-logic.test.ts",
     "src/test/shared-spa/scene-json-logic.test.ts",
+    // Same story: opens every compact sample through frameLogic's
+    // sanitizeScene (docs/scene-apps.md). Vitest still runs it.
+    "src/test/shared-spa/scene-app-editor.test.ts",
     "src/test/shared-spa/select-options.test.ts",
     "src/test/shared-spa/select-missing-value.test.tsx",
     // The store error-code wording (2026-09 review §2), same reason.

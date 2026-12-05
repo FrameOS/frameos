@@ -8,6 +8,7 @@
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { expandSceneApps } from "../../../../frontend/src/utils/sceneApp.ts";
 
 const appDir = dirname(dirname(fileURLToPath(import.meta.url)));
 const repoRoot = dirname(dirname(dirname(appDir)));
@@ -121,7 +122,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   try {
     const scenes = playgroundScenes();
     mkdirSync(dirname(target), { recursive: true });
-    writeFileSync(target, JSON.stringify(scenes));
+    // The playground runs the release's runtime, which may predate `app`
+    // (docs/scene-apps.md): a scene that is one app goes as its graph, which
+    // every runtime draws the same.
+    writeFileSync(target, JSON.stringify(expandSceneApps(scenes)));
     console.log(`Wrote ${scenes.length} playground scenes into ${target}`);
   } catch (error) {
     console.error(`playground scenes: ${error.message}`);

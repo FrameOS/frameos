@@ -1,4 +1,5 @@
 import type { FrameScene } from '../types'
+import { sceneNodes } from './sceneApp'
 
 // What "Push" from the scene drawer sends (docs/ui-vocabulary.md): the scene
 // and the connected scenes it needs that have changes of their own. A
@@ -12,7 +13,7 @@ import type { FrameScene } from '../types'
 export function referencedSceneIds(scene: FrameScene): string[] {
   const sceneIds = new Set<string>()
 
-  for (const node of scene.nodes ?? []) {
+  for (const node of sceneNodes(scene)) {
     const data = node.data as any
     if (node.type === 'scene' && typeof data?.keyword === 'string' && data.keyword) {
       sceneIds.add(data.keyword)

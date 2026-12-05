@@ -1474,8 +1474,13 @@ export interface EventMapRule {
 export interface FrameScene {
   id: string
   name: string
-  nodes: DiagramNode[]
-  edges: DiagramEdge[]
+  /** Absent on a scene that is one app (`app`, docs/scene-apps.md): read
+   * them through `sceneNodes` / `sceneEdges` (utils/sceneApp.ts), or expand
+   * the scene first. The editor works on the expanded graph. */
+  nodes?: DiagramNode[]
+  edges?: DiagramEdge[]
+  /** The key in `apps` of the app this scene is, when it is one app. */
+  app?: string
   apps?: Record<string, SceneApp>
   fields?: StateField[]
   customEvents?: FrameEvent[]

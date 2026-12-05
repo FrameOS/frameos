@@ -75,7 +75,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "showWindow",
           "type": "boolean",
           "label": "Show window",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         },
@@ -83,7 +83,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "showIcons",
           "type": "boolean",
           "label": "Show desktop icons",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         },
@@ -91,7 +91,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "twentyFourHour",
           "type": "boolean",
           "label": "24-hour clock",
-          "value": "false",
+          "value": false,
           "access": "public",
           "persist": "disk"
         },
@@ -126,64 +126,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           ]
         }
       },
-      "nodes": [
-        {
-          "id": "render-event",
-          "type": "event",
-          "position": {
-            "x": 0,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render"
-          }
-        },
-        {
-          "id": "chrome",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": -190
-          },
-          "data": {
-            "keyword": "beos",
-            "config": {}
-          }
-        },
-        {
-          "id": "draw",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render/image",
-            "config": {
-              "placement": "stretch",
-              "blendMode": "normal"
-            }
-          }
-        }
-      ],
-      "edges": [
-        {
-          "id": "render-to-draw",
-          "type": "appNodeEdge",
-          "source": "render-event",
-          "target": "draw",
-          "sourceHandle": "next",
-          "targetHandle": "prev"
-        },
-        {
-          "id": "chrome-to-draw",
-          "type": "codeNodeEdge",
-          "source": "chrome",
-          "target": "draw",
-          "sourceHandle": "fieldOutput",
-          "targetHandle": "fieldInput/image"
-        }
-      ]
+      "app": "beos"
     }
   },
   {
@@ -251,7 +194,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "twentyFourHour",
           "type": "boolean",
           "label": "24-hour clock",
-          "value": "false",
+          "value": false,
           "access": "public",
           "persist": "disk"
         },
@@ -286,64 +229,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           ]
         }
       },
-      "nodes": [
-        {
-          "id": "render-event",
-          "type": "event",
-          "position": {
-            "x": 0,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render"
-          }
-        },
-        {
-          "id": "chrome",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": -190
-          },
-          "data": {
-            "keyword": "classicMac",
-            "config": {}
-          }
-        },
-        {
-          "id": "draw",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render/image",
-            "config": {
-              "placement": "stretch",
-              "blendMode": "normal"
-            }
-          }
-        }
-      ],
-      "edges": [
-        {
-          "id": "render-to-draw",
-          "type": "appNodeEdge",
-          "source": "render-event",
-          "target": "draw",
-          "sourceHandle": "next",
-          "targetHandle": "prev"
-        },
-        {
-          "id": "chrome-to-draw",
-          "type": "codeNodeEdge",
-          "source": "chrome",
-          "target": "draw",
-          "sourceHandle": "fieldOutput",
-          "targetHandle": "fieldInput/image"
-        }
-      ]
+      "app": "classicMac"
     }
   },
   {
@@ -411,7 +297,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "showKeys",
           "type": "boolean",
           "label": "Function keys",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         }
@@ -438,64 +324,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           ]
         }
       },
-      "nodes": [
-        {
-          "id": "render-event",
-          "type": "event",
-          "position": {
-            "x": 0,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render"
-          }
-        },
-        {
-          "id": "chrome",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": -190
-          },
-          "data": {
-            "keyword": "commander",
-            "config": {}
-          }
-        },
-        {
-          "id": "draw",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render/image",
-            "config": {
-              "placement": "stretch",
-              "blendMode": "normal"
-            }
-          }
-        }
-      ],
-      "edges": [
-        {
-          "id": "render-to-draw",
-          "type": "appNodeEdge",
-          "source": "render-event",
-          "target": "draw",
-          "sourceHandle": "next",
-          "targetHandle": "prev"
-        },
-        {
-          "id": "chrome-to-draw",
-          "type": "codeNodeEdge",
-          "source": "chrome",
-          "target": "draw",
-          "sourceHandle": "fieldOutput",
-          "targetHandle": "fieldInput/image"
-        }
-      ]
+      "app": "commander"
     }
   },
   {
@@ -567,7 +396,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "showWindow",
           "type": "boolean",
           "label": "Show window",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         },
@@ -575,7 +404,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "showDock",
           "type": "boolean",
           "label": "Show Dock",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         },
@@ -583,7 +412,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "twentyFourHour",
           "type": "boolean",
           "label": "24-hour clock",
-          "value": "false",
+          "value": false,
           "access": "public",
           "persist": "disk"
         }
@@ -610,64 +439,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           ]
         }
       },
-      "nodes": [
-        {
-          "id": "render-event",
-          "type": "event",
-          "position": {
-            "x": 0,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render"
-          }
-        },
-        {
-          "id": "chrome",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": -190
-          },
-          "data": {
-            "keyword": "macos",
-            "config": {}
-          }
-        },
-        {
-          "id": "draw",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render/image",
-            "config": {
-              "placement": "stretch",
-              "blendMode": "normal"
-            }
-          }
-        }
-      ],
-      "edges": [
-        {
-          "id": "render-to-draw",
-          "type": "appNodeEdge",
-          "source": "render-event",
-          "target": "draw",
-          "sourceHandle": "next",
-          "targetHandle": "prev"
-        },
-        {
-          "id": "chrome-to-draw",
-          "type": "codeNodeEdge",
-          "source": "chrome",
-          "target": "draw",
-          "sourceHandle": "fieldOutput",
-          "targetHandle": "fieldInput/image"
-        }
-      ]
+      "app": "macos"
     }
   },
   {
@@ -735,7 +507,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "showDock",
           "type": "boolean",
           "label": "Show Dock",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         },
@@ -743,7 +515,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "twentyFourHour",
           "type": "boolean",
           "label": "24-hour clock",
-          "value": "false",
+          "value": false,
           "access": "public",
           "persist": "disk"
         }
@@ -770,64 +542,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           ]
         }
       },
-      "nodes": [
-        {
-          "id": "render-event",
-          "type": "event",
-          "position": {
-            "x": 0,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render"
-          }
-        },
-        {
-          "id": "chrome",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": -190
-          },
-          "data": {
-            "keyword": "nextstep",
-            "config": {}
-          }
-        },
-        {
-          "id": "draw",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render/image",
-            "config": {
-              "placement": "stretch",
-              "blendMode": "normal"
-            }
-          }
-        }
-      ],
-      "edges": [
-        {
-          "id": "render-to-draw",
-          "type": "appNodeEdge",
-          "source": "render-event",
-          "target": "draw",
-          "sourceHandle": "next",
-          "targetHandle": "prev"
-        },
-        {
-          "id": "chrome-to-draw",
-          "type": "codeNodeEdge",
-          "source": "chrome",
-          "target": "draw",
-          "sourceHandle": "fieldOutput",
-          "targetHandle": "fieldInput/image"
-        }
-      ]
+      "app": "nextstep"
     }
   },
   {
@@ -975,7 +690,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "twentyFourHour",
           "type": "boolean",
           "label": "24-hour clock",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         }
@@ -1002,64 +717,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           ]
         }
       },
-      "nodes": [
-        {
-          "id": "render-event",
-          "type": "event",
-          "position": {
-            "x": 0,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render"
-          }
-        },
-        {
-          "id": "chrome",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": -190
-          },
-          "data": {
-            "keyword": "omarchy",
-            "config": {}
-          }
-        },
-        {
-          "id": "draw",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render/image",
-            "config": {
-              "placement": "stretch",
-              "blendMode": "normal"
-            }
-          }
-        }
-      ],
-      "edges": [
-        {
-          "id": "render-to-draw",
-          "type": "appNodeEdge",
-          "source": "render-event",
-          "target": "draw",
-          "sourceHandle": "next",
-          "targetHandle": "prev"
-        },
-        {
-          "id": "chrome-to-draw",
-          "type": "codeNodeEdge",
-          "source": "chrome",
-          "target": "draw",
-          "sourceHandle": "fieldOutput",
-          "targetHandle": "fieldInput/image"
-        }
-      ]
+      "app": "omarchy"
     }
   },
   {
@@ -1127,7 +785,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "showLaunchPad",
           "type": "boolean",
           "label": "Show LaunchPad",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         },
@@ -1135,7 +793,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "showWindow",
           "type": "boolean",
           "label": "Show window",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         },
@@ -1143,7 +801,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "twentyFourHour",
           "type": "boolean",
           "label": "24-hour clock",
-          "value": "false",
+          "value": false,
           "access": "public",
           "persist": "disk"
         },
@@ -1178,64 +836,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           ]
         }
       },
-      "nodes": [
-        {
-          "id": "render-event",
-          "type": "event",
-          "position": {
-            "x": 0,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render"
-          }
-        },
-        {
-          "id": "chrome",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": -190
-          },
-          "data": {
-            "keyword": "os2warp",
-            "config": {}
-          }
-        },
-        {
-          "id": "draw",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render/image",
-            "config": {
-              "placement": "stretch",
-              "blendMode": "normal"
-            }
-          }
-        }
-      ],
-      "edges": [
-        {
-          "id": "render-to-draw",
-          "type": "appNodeEdge",
-          "source": "render-event",
-          "target": "draw",
-          "sourceHandle": "next",
-          "targetHandle": "prev"
-        },
-        {
-          "id": "chrome-to-draw",
-          "type": "codeNodeEdge",
-          "source": "chrome",
-          "target": "draw",
-          "sourceHandle": "fieldOutput",
-          "targetHandle": "fieldInput/image"
-        }
-      ]
+      "app": "os2warp"
     }
   },
   {
@@ -1318,64 +919,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "origin": "tiling"
         }
       },
-      "nodes": [
-        {
-          "id": "render-event",
-          "type": "event",
-          "position": {
-            "x": 0,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render"
-          }
-        },
-        {
-          "id": "chrome",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": -190
-          },
-          "data": {
-            "keyword": "tiling",
-            "config": {}
-          }
-        },
-        {
-          "id": "draw",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render/image",
-            "config": {
-              "placement": "stretch",
-              "blendMode": "normal"
-            }
-          }
-        }
-      ],
-      "edges": [
-        {
-          "id": "render-to-draw",
-          "type": "appNodeEdge",
-          "source": "render-event",
-          "target": "draw",
-          "sourceHandle": "next",
-          "targetHandle": "prev"
-        },
-        {
-          "id": "chrome-to-draw",
-          "type": "codeNodeEdge",
-          "source": "chrome",
-          "target": "draw",
-          "sourceHandle": "fieldOutput",
-          "targetHandle": "fieldInput/image"
-        }
-      ]
+      "app": "tiling"
     }
   },
   {
@@ -1443,7 +987,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "showWindowBar",
           "type": "boolean",
           "label": "Show window bar",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         },
@@ -1451,7 +995,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "twentyFourHour",
           "type": "boolean",
           "label": "24-hour clock",
-          "value": "false",
+          "value": false,
           "access": "public",
           "persist": "disk"
         },
@@ -1488,64 +1032,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           ]
         }
       },
-      "nodes": [
-        {
-          "id": "render-event",
-          "type": "event",
-          "position": {
-            "x": 0,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render"
-          }
-        },
-        {
-          "id": "chrome",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": -190
-          },
-          "data": {
-            "keyword": "windows98",
-            "config": {}
-          }
-        },
-        {
-          "id": "draw",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render/image",
-            "config": {
-              "placement": "stretch",
-              "blendMode": "normal"
-            }
-          }
-        }
-      ],
-      "edges": [
-        {
-          "id": "render-to-draw",
-          "type": "appNodeEdge",
-          "source": "render-event",
-          "target": "draw",
-          "sourceHandle": "next",
-          "targetHandle": "prev"
-        },
-        {
-          "id": "chrome-to-draw",
-          "type": "codeNodeEdge",
-          "source": "chrome",
-          "target": "draw",
-          "sourceHandle": "fieldOutput",
-          "targetHandle": "fieldInput/image"
-        }
-      ],
+      "app": "windows98",
       "description": null
     }
   },
@@ -1585,7 +1072,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "showSeconds",
           "type": "boolean",
           "label": "Show seconds",
-          "value": "false",
+          "value": false,
           "access": "public",
           "persist": "disk"
         }
@@ -1610,64 +1097,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "origin": "bottomBar"
         }
       },
-      "nodes": [
-        {
-          "id": "render-event",
-          "type": "event",
-          "position": {
-            "x": 0,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render"
-          }
-        },
-        {
-          "id": "chrome",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": -190
-          },
-          "data": {
-            "keyword": "bottomBar",
-            "config": {}
-          }
-        },
-        {
-          "id": "draw",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render/image",
-            "config": {
-              "placement": "stretch",
-              "blendMode": "normal"
-            }
-          }
-        }
-      ],
-      "edges": [
-        {
-          "id": "render-to-draw",
-          "type": "appNodeEdge",
-          "source": "render-event",
-          "target": "draw",
-          "sourceHandle": "next",
-          "targetHandle": "prev"
-        },
-        {
-          "id": "chrome-to-draw",
-          "type": "codeNodeEdge",
-          "source": "chrome",
-          "target": "draw",
-          "sourceHandle": "fieldOutput",
-          "targetHandle": "fieldInput/image"
-        }
-      ]
+      "app": "bottomBar"
     }
   },
   {
@@ -1734,7 +1164,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "showClock",
           "type": "boolean",
           "label": "Show clock",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         },
@@ -1742,7 +1172,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "twentyFourHour",
           "type": "boolean",
           "label": "24-hour clock",
-          "value": "false",
+          "value": false,
           "access": "public",
           "persist": "disk"
         },
@@ -1750,7 +1180,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "showProgress",
           "type": "boolean",
           "label": "Day progress line",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         }
@@ -1774,64 +1204,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           }
         }
       },
-      "nodes": [
-        {
-          "id": "render-event",
-          "type": "event",
-          "position": {
-            "x": 0,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render"
-          }
-        },
-        {
-          "id": "chrome",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": -190
-          },
-          "data": {
-            "keyword": "eReader",
-            "config": {}
-          }
-        },
-        {
-          "id": "draw",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render/image",
-            "config": {
-              "placement": "stretch",
-              "blendMode": "normal"
-            }
-          }
-        }
-      ],
-      "edges": [
-        {
-          "id": "render-to-draw",
-          "type": "appNodeEdge",
-          "source": "render-event",
-          "target": "draw",
-          "sourceHandle": "next",
-          "targetHandle": "prev"
-        },
-        {
-          "id": "chrome-to-draw",
-          "type": "codeNodeEdge",
-          "source": "chrome",
-          "target": "draw",
-          "sourceHandle": "fieldOutput",
-          "targetHandle": "fieldInput/image"
-        }
-      ]
+      "app": "eReader"
     }
   },
   {
@@ -1895,64 +1268,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "origin": "frontPage"
         }
       },
-      "nodes": [
-        {
-          "id": "render-event",
-          "type": "event",
-          "position": {
-            "x": 0,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render"
-          }
-        },
-        {
-          "id": "chrome",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": -190
-          },
-          "data": {
-            "keyword": "frontPage",
-            "config": {}
-          }
-        },
-        {
-          "id": "draw",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render/image",
-            "config": {
-              "placement": "stretch",
-              "blendMode": "normal"
-            }
-          }
-        }
-      ],
-      "edges": [
-        {
-          "id": "render-to-draw",
-          "type": "appNodeEdge",
-          "source": "render-event",
-          "target": "draw",
-          "sourceHandle": "next",
-          "targetHandle": "prev"
-        },
-        {
-          "id": "chrome-to-draw",
-          "type": "codeNodeEdge",
-          "source": "chrome",
-          "target": "draw",
-          "sourceHandle": "fieldOutput",
-          "targetHandle": "fieldInput/image"
-        }
-      ]
+      "app": "frontPage"
     }
   },
   {
@@ -2032,64 +1348,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "origin": "galleryWall"
         }
       },
-      "nodes": [
-        {
-          "id": "render-event",
-          "type": "event",
-          "position": {
-            "x": 0,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render"
-          }
-        },
-        {
-          "id": "chrome",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": -190
-          },
-          "data": {
-            "keyword": "galleryWall",
-            "config": {}
-          }
-        },
-        {
-          "id": "draw",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render/image",
-            "config": {
-              "placement": "stretch",
-              "blendMode": "normal"
-            }
-          }
-        }
-      ],
-      "edges": [
-        {
-          "id": "render-to-draw",
-          "type": "appNodeEdge",
-          "source": "render-event",
-          "target": "draw",
-          "sourceHandle": "next",
-          "targetHandle": "prev"
-        },
-        {
-          "id": "chrome-to-draw",
-          "type": "codeNodeEdge",
-          "source": "chrome",
-          "target": "draw",
-          "sourceHandle": "fieldOutput",
-          "targetHandle": "fieldInput/image"
-        }
-      ]
+      "app": "galleryWall"
     }
   },
   {
@@ -2136,7 +1395,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "showDate",
           "type": "boolean",
           "label": "Show the date",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         }
@@ -2161,64 +1420,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "origin": "polaroid"
         }
       },
-      "nodes": [
-        {
-          "id": "render-event",
-          "type": "event",
-          "position": {
-            "x": 0,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render"
-          }
-        },
-        {
-          "id": "chrome",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": -190
-          },
-          "data": {
-            "keyword": "polaroid",
-            "config": {}
-          }
-        },
-        {
-          "id": "draw",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render/image",
-            "config": {
-              "placement": "stretch",
-              "blendMode": "normal"
-            }
-          }
-        }
-      ],
-      "edges": [
-        {
-          "id": "render-to-draw",
-          "type": "appNodeEdge",
-          "source": "render-event",
-          "target": "draw",
-          "sourceHandle": "next",
-          "targetHandle": "prev"
-        },
-        {
-          "id": "chrome-to-draw",
-          "type": "codeNodeEdge",
-          "source": "chrome",
-          "target": "draw",
-          "sourceHandle": "fieldOutput",
-          "targetHandle": "fieldInput/image"
-        }
-      ]
+      "app": "polaroid"
     }
   },
   {
@@ -2337,7 +1539,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "holds",
           "type": "boolean",
           "label": "Under each key, smaller: what holding it does",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         },
@@ -2345,7 +1547,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "tip",
           "type": "boolean",
           "label": "Under the name: how to use the keys",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         },
@@ -2353,7 +1555,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "signal",
           "type": "boolean",
           "label": "Show the Wi-Fi signal",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         },
@@ -2361,7 +1563,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "battery",
           "type": "boolean",
           "label": "Show the battery",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         },
@@ -2391,7 +1593,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "refresh",
           "type": "boolean",
           "label": "Refresh key pressed: draw the picture again",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         },
@@ -2436,64 +1638,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           ]
         }
       ],
-      "nodes": [
-        {
-          "id": "render",
-          "type": "event",
-          "position": {
-            "x": 0,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render"
-          }
-        },
-        {
-          "id": "layout",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": -190
-          },
-          "data": {
-            "keyword": "reterminalLayout",
-            "config": {}
-          }
-        },
-        {
-          "id": "draw",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render/image",
-            "config": {
-              "placement": "stretch",
-              "blendMode": "normal"
-            }
-          }
-        }
-      ],
-      "edges": [
-        {
-          "id": "render-draw",
-          "type": "appNodeEdge",
-          "source": "render",
-          "target": "draw",
-          "sourceHandle": "next",
-          "targetHandle": "prev"
-        },
-        {
-          "id": "layout-draw",
-          "type": "codeNodeEdge",
-          "source": "layout",
-          "target": "draw",
-          "sourceHandle": "fieldOutput",
-          "targetHandle": "fieldInput/image"
-        }
-      ],
+      "app": "reterminalLayout",
       "apps": {
         "reterminalLayout": {
           "name": "reTerminal",
@@ -2557,7 +1702,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "home",
           "type": "boolean",
           "label": "Show the scene list as a home screen",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         },
@@ -2565,7 +1710,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "date",
           "type": "boolean",
           "label": "Show the date",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         },
@@ -2573,7 +1718,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "swipes",
           "type": "boolean",
           "label": "Home screen: how to get around (the keys and the swipes)",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         },
@@ -2581,7 +1726,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "signal",
           "type": "boolean",
           "label": "Show the Wi-Fi signal",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         },
@@ -2589,7 +1734,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "battery",
           "type": "boolean",
           "label": "Show the battery",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         },
@@ -2619,7 +1764,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "refresh",
           "type": "boolean",
           "label": "Action key once: also draw the picture again",
-          "value": "true",
+          "value": true,
           "access": "public",
           "persist": "disk"
         },
@@ -2664,64 +1809,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           ]
         }
       ],
-      "nodes": [
-        {
-          "id": "render",
-          "type": "event",
-          "position": {
-            "x": 0,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render"
-          }
-        },
-        {
-          "id": "layout",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": -190
-          },
-          "data": {
-            "keyword": "stickyLayout",
-            "config": {}
-          }
-        },
-        {
-          "id": "draw",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render/image",
-            "config": {
-              "placement": "stretch",
-              "blendMode": "normal"
-            }
-          }
-        }
-      ],
-      "edges": [
-        {
-          "id": "render-draw",
-          "type": "appNodeEdge",
-          "source": "render",
-          "target": "draw",
-          "sourceHandle": "next",
-          "targetHandle": "prev"
-        },
-        {
-          "id": "layout-draw",
-          "type": "codeNodeEdge",
-          "source": "layout",
-          "target": "draw",
-          "sourceHandle": "fieldOutput",
-          "targetHandle": "fieldInput/image"
-        }
-      ],
+      "app": "stickyLayout",
       "apps": {
         "stickyLayout": {
           "name": "reTerminal Sticky",
@@ -2809,64 +1897,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "origin": "sideRail"
         }
       },
-      "nodes": [
-        {
-          "id": "render-event",
-          "type": "event",
-          "position": {
-            "x": 0,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render"
-          }
-        },
-        {
-          "id": "chrome",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": -190
-          },
-          "data": {
-            "keyword": "sideRail",
-            "config": {}
-          }
-        },
-        {
-          "id": "draw",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render/image",
-            "config": {
-              "placement": "stretch",
-              "blendMode": "normal"
-            }
-          }
-        }
-      ],
-      "edges": [
-        {
-          "id": "render-to-draw",
-          "type": "appNodeEdge",
-          "source": "render-event",
-          "target": "draw",
-          "sourceHandle": "next",
-          "targetHandle": "prev"
-        },
-        {
-          "id": "chrome-to-draw",
-          "type": "codeNodeEdge",
-          "source": "chrome",
-          "target": "draw",
-          "sourceHandle": "fieldOutput",
-          "targetHandle": "fieldInput/image"
-        }
-      ]
+      "app": "sideRail"
     }
   },
   {
@@ -2931,7 +1962,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "showSeconds",
           "type": "boolean",
           "label": "Seconds on the clock",
-          "value": "false",
+          "value": false,
           "access": "public",
           "persist": "disk"
         }
@@ -2955,64 +1986,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           }
         }
       },
-      "nodes": [
-        {
-          "id": "render-event",
-          "type": "event",
-          "position": {
-            "x": 0,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render"
-          }
-        },
-        {
-          "id": "chrome",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": -190
-          },
-          "data": {
-            "keyword": "teletext",
-            "config": {}
-          }
-        },
-        {
-          "id": "draw",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render/image",
-            "config": {
-              "placement": "stretch",
-              "blendMode": "normal"
-            }
-          }
-        }
-      ],
-      "edges": [
-        {
-          "id": "render-to-draw",
-          "type": "appNodeEdge",
-          "source": "render-event",
-          "target": "draw",
-          "sourceHandle": "next",
-          "targetHandle": "prev"
-        },
-        {
-          "id": "chrome-to-draw",
-          "type": "codeNodeEdge",
-          "source": "chrome",
-          "target": "draw",
-          "sourceHandle": "fieldOutput",
-          "targetHandle": "fieldInput/image"
-        }
-      ]
+      "app": "teletext"
     }
   },
   {
@@ -3071,64 +2045,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           ]
         }
       },
-      "nodes": [
-        {
-          "id": "render-event",
-          "type": "event",
-          "position": {
-            "x": 0,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render"
-          }
-        },
-        {
-          "id": "chrome",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": -190
-          },
-          "data": {
-            "keyword": "terminal",
-            "config": {}
-          }
-        },
-        {
-          "id": "draw",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render/image",
-            "config": {
-              "placement": "stretch",
-              "blendMode": "normal"
-            }
-          }
-        }
-      ],
-      "edges": [
-        {
-          "id": "render-to-draw",
-          "type": "appNodeEdge",
-          "source": "render-event",
-          "target": "draw",
-          "sourceHandle": "next",
-          "targetHandle": "prev"
-        },
-        {
-          "id": "chrome-to-draw",
-          "type": "codeNodeEdge",
-          "source": "chrome",
-          "target": "draw",
-          "sourceHandle": "fieldOutput",
-          "targetHandle": "fieldInput/image"
-        }
-      ]
+      "app": "terminal"
     }
   },
   {
@@ -3175,7 +2092,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "name": "showSeconds",
           "type": "boolean",
           "label": "Show seconds",
-          "value": "false",
+          "value": false,
           "access": "public",
           "persist": "disk"
         }
@@ -3200,64 +2117,7 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "origin": "topBar"
         }
       },
-      "nodes": [
-        {
-          "id": "render-event",
-          "type": "event",
-          "position": {
-            "x": 0,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render"
-          }
-        },
-        {
-          "id": "chrome",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": -190
-          },
-          "data": {
-            "keyword": "topBar",
-            "config": {}
-          }
-        },
-        {
-          "id": "draw",
-          "type": "app",
-          "position": {
-            "x": 300,
-            "y": 0
-          },
-          "data": {
-            "keyword": "render/image",
-            "config": {
-              "placement": "stretch",
-              "blendMode": "normal"
-            }
-          }
-        }
-      ],
-      "edges": [
-        {
-          "id": "render-to-draw",
-          "type": "appNodeEdge",
-          "source": "render-event",
-          "target": "draw",
-          "sourceHandle": "next",
-          "targetHandle": "prev"
-        },
-        {
-          "id": "chrome-to-draw",
-          "type": "codeNodeEdge",
-          "source": "chrome",
-          "target": "draw",
-          "sourceHandle": "fieldOutput",
-          "targetHandle": "fieldInput/image"
-        }
-      ]
+      "app": "topBar"
     }
   }
 ] as unknown as LayoutStarter[]
@@ -3326,63 +2186,7 @@ export const LAYOUT_PREVIEW_SCENES: FrameScene[] = [
         }
       }
     },
-    "nodes": [
-      {
-        "id": "render",
-        "type": "event",
-        "position": {
-          "x": 0,
-          "y": 0
-        },
-        "data": {
-          "keyword": "render"
-        }
-      },
-      {
-        "id": "ui",
-        "type": "app",
-        "position": {
-          "x": 0,
-          "y": 200
-        },
-        "data": {
-          "keyword": "jsxUi",
-          "config": {}
-        }
-      },
-      {
-        "id": "image",
-        "type": "app",
-        "position": {
-          "x": 300,
-          "y": 0
-        },
-        "data": {
-          "keyword": "render/image",
-          "config": {
-            "placement": "stretch"
-          }
-        }
-      }
-    ],
-    "edges": [
-      {
-        "id": "render-image",
-        "type": "appNodeEdge",
-        "source": "render",
-        "target": "image",
-        "sourceHandle": "next",
-        "targetHandle": "prev"
-      },
-      {
-        "id": "ui-image",
-        "type": "codeNodeEdge",
-        "source": "ui",
-        "target": "image",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/image"
-      }
-    ]
+    "app": "jsxUi"
   },
   {
     "id": "weather-demo",
@@ -3439,63 +2243,7 @@ export const LAYOUT_PREVIEW_SCENES: FrameScene[] = [
         }
       }
     },
-    "nodes": [
-      {
-        "id": "render",
-        "type": "event",
-        "position": {
-          "x": 0,
-          "y": 1
-        },
-        "data": {
-          "keyword": "render"
-        }
-      },
-      {
-        "id": "ui",
-        "type": "app",
-        "position": {
-          "x": 355,
-          "y": -126
-        },
-        "data": {
-          "keyword": "jsxUi",
-          "config": {}
-        }
-      },
-      {
-        "id": "image",
-        "type": "app",
-        "position": {
-          "x": 390,
-          "y": 0
-        },
-        "data": {
-          "keyword": "render/image",
-          "config": {
-            "placement": "stretch"
-          }
-        }
-      }
-    ],
-    "edges": [
-      {
-        "id": "render-image",
-        "type": "appNodeEdge",
-        "source": "render",
-        "target": "image",
-        "sourceHandle": "next",
-        "targetHandle": "prev"
-      },
-      {
-        "id": "ui-image",
-        "type": "codeNodeEdge",
-        "source": "ui",
-        "target": "image",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/image"
-      }
-    ],
+    "app": "jsxUi",
     "customEvents": []
   },
   {
@@ -3553,62 +2301,6 @@ export const LAYOUT_PREVIEW_SCENES: FrameScene[] = [
         }
       }
     },
-    "nodes": [
-      {
-        "id": "render",
-        "type": "event",
-        "position": {
-          "x": 0,
-          "y": 0
-        },
-        "data": {
-          "keyword": "render"
-        }
-      },
-      {
-        "id": "ui",
-        "type": "app",
-        "position": {
-          "x": 0,
-          "y": 200
-        },
-        "data": {
-          "keyword": "jsxUi",
-          "config": {}
-        }
-      },
-      {
-        "id": "image",
-        "type": "app",
-        "position": {
-          "x": 300,
-          "y": 0
-        },
-        "data": {
-          "keyword": "render/image",
-          "config": {
-            "placement": "stretch"
-          }
-        }
-      }
-    ],
-    "edges": [
-      {
-        "id": "render-image",
-        "type": "appNodeEdge",
-        "source": "render",
-        "target": "image",
-        "sourceHandle": "next",
-        "targetHandle": "prev"
-      },
-      {
-        "id": "ui-image",
-        "type": "codeNodeEdge",
-        "source": "ui",
-        "target": "image",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/image"
-      }
-    ]
+    "app": "jsxUi"
   }
 ] as unknown as FrameScene[]

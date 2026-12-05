@@ -27,54 +27,6 @@
         }
       },
       {
-        "id": "state-feedUrl",
-        "type": "state",
-        "position": {
-          "x": -320,
-          "y": -700
-        },
-        "data": {
-          "keyword": "feedUrl",
-          "value": "https://feeds.bbci.co.uk/news/world/rss.xml"
-        }
-      },
-      {
-        "id": "state-style",
-        "type": "state",
-        "position": {
-          "x": -320,
-          "y": -630
-        },
-        "data": {
-          "keyword": "style",
-          "value": "surprise"
-        }
-      },
-      {
-        "id": "state-textModel",
-        "type": "state",
-        "position": {
-          "x": -320,
-          "y": -560
-        },
-        "data": {
-          "keyword": "textModel",
-          "value": "gpt-6.1-terra"
-        }
-      },
-      {
-        "id": "state-imageModel",
-        "type": "state",
-        "position": {
-          "x": -320,
-          "y": -490
-        },
-        "data": {
-          "keyword": "imageModel",
-          "value": "gpt-image-2"
-        }
-      },
-      {
         "id": "picture",
         "type": "app",
         "position": {
@@ -116,38 +68,6 @@
       }
     ],
     "edges": [
-      {
-        "id": "state-feedUrl-edge",
-        "source": "state-feedUrl",
-        "target": "paint",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/feedUrl",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "state-style-edge",
-        "source": "state-style",
-        "target": "paint",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/style",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "state-textModel-edge",
-        "source": "state-textModel",
-        "target": "paint",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/textModel",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "state-imageModel-edge",
-        "source": "state-imageModel",
-        "target": "paint",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/imageModel",
-        "type": "codeNodeEdge"
-      },
       {
         "id": "flow-1",
         "source": "render",

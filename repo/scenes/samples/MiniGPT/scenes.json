@@ -20,7 +20,13 @@
         "type": "text",
         "value": "Generate ideas for a smart e-ink display around the house."
       },
-      { "access": "private", "label": "Reply", "name": "reply", "persist": "disk", "type": "text" },
+      {
+        "access": "private",
+        "label": "Reply",
+        "name": "reply",
+        "persist": "disk",
+        "type": "text"
+      },
       {
         "name": "model",
         "label": "Model",
@@ -36,7 +42,7 @@
         "type": "float",
         "persist": "disk",
         "access": "public",
-        "value": "3600"
+        "value": 3600
       }
     ],
     "nodes": [
@@ -44,19 +50,35 @@
         "data": {
           "codeJS": "(() => {\n  // 32 px, as on a 480 px panel, and the same share of a smaller one, so the\n  // prompt, the answer and the date under them fit a watch; a round panel's\n  // text keeps to the square inside its circle. A bigger panel gets bigger\n  // text from the frame's render scale (docs/jsx-ui.md \"Scale\").\n  const side = Math.min(context.imageWidth || 480, context.imageHeight || 480) * (context.round ? 0.7 : 1)\n  return Math.max(14, Math.min(32, Math.round(side / 15)))\n})()",
           "codeArgs": [],
-          "codeOutputs": [{ "name": "fontSize", "type": "float" }]
+          "codeOutputs": [
+            {
+              "name": "fontSize",
+              "type": "float"
+            }
+          ]
         },
         "id": "minigpt-font-size",
-        "position": { "x": 925.95, "y": -230 },
+        "position": {
+          "x": 925.95,
+          "y": -230
+        },
         "type": "code"
       },
       {
-        "data": { "keyword": "render" },
+        "data": {
+          "keyword": "render"
+        },
         "dragging": false,
         "height": 134,
         "id": "463556ab-e4fe-40c7-93f3-40bc723f454e",
-        "position": { "x": 609.7521646377853, "y": 91.39649711881316 },
-        "positionAbsolute": { "x": 609.7521646377853, "y": 91.39649711881316 },
+        "position": {
+          "x": 609.7521646377853,
+          "y": 91.39649711881316
+        },
+        "positionAbsolute": {
+          "x": 609.7521646377853,
+          "y": 91.39649711881316
+        },
         "selected": false,
         "type": "event",
         "width": 237
@@ -65,9 +87,9 @@
         "data": {
           "config": {
             "borderColor": "#ffffff",
-            "borderWidth": "0",
+            "borderWidth": 0,
             "fontColor": "#000000",
-            "fontSize": "32",
+            "fontSize": 32,
             "position": "left",
             "vAlign": "top"
           },
@@ -76,8 +98,14 @@
         "dragging": false,
         "height": 414,
         "id": "a825a9fc-175b-4ea6-b07b-f433e7e63b51",
-        "position": { "x": 963.7030255952195, "y": 92.84111016544779 },
-        "positionAbsolute": { "x": 963.7030255952195, "y": 92.84111016544779 },
+        "position": {
+          "x": 963.7030255952195,
+          "y": 92.84111016544779
+        },
+        "positionAbsolute": {
+          "x": 963.7030255952195,
+          "y": 92.84111016544779
+        },
         "selected": false,
         "type": "app",
         "width": 418
@@ -87,90 +115,140 @@
           "code": "\"> \" & prompt & \"\\n\\n\" & reply",
           "codeJS": "'> ' + prompt + '\\n\\n' + reply",
           "codeArgs": [
-            { "name": "prompt", "type": "string" },
-            { "name": "reply", "type": "string" }
+            {
+              "name": "prompt",
+              "type": "string"
+            },
+            {
+              "name": "reply",
+              "type": "string"
+            }
           ]
         },
         "dragging": false,
         "height": 119,
         "id": "578a95b3-83c8-4d32-9b71-e37f95472a99",
-        "position": { "x": 925.9537104668107, "y": -78.28446163478942 },
-        "positionAbsolute": { "x": 925.9537104668107, "y": -78.28446163478942 },
+        "position": {
+          "x": 925.9537104668107,
+          "y": -78.28446163478942
+        },
+        "positionAbsolute": {
+          "x": 925.9537104668107,
+          "y": -78.28446163478942
+        },
         "resizing": false,
         "selected": false,
-        "style": { "height": 119, "width": 357 },
+        "style": {
+          "height": 119,
+          "width": 357
+        },
         "type": "code",
         "width": 357
       },
       {
         "data": {
-          "cache": { "duration": "3600", "durationEnabled": true, "enabled": false, "inputEnabled": true },
+          "cache": {
+            "duration": "3600",
+            "durationEnabled": true,
+            "enabled": false,
+            "inputEnabled": true
+          },
           "config": {},
           "keyword": "openaiText"
         },
         "dragging": false,
         "height": 288,
         "id": "b1fd8c5b-c2ec-4c8d-8031-d9b90be0273d",
-        "position": { "x": 1054.510206309392, "y": -427.1008646987811 },
-        "positionAbsolute": { "x": 1054.510206309392, "y": -427.1008646987811 },
+        "position": {
+          "x": 1054.510206309392,
+          "y": -427.1008646987811
+        },
+        "positionAbsolute": {
+          "x": 1054.510206309392,
+          "y": -427.1008646987811
+        },
         "selected": false,
         "type": "app",
         "width": 380
       },
       {
         "data": {
-          "config": { "borderColor": "#ffffff", "fontColor": "#000000", "position": "right", "vAlign": "bottom" },
+          "config": {
+            "borderColor": "#ffffff",
+            "fontColor": "#000000",
+            "position": "right",
+            "vAlign": "bottom"
+          },
           "keyword": "render/text"
         },
         "height": 414,
         "id": "f2e326b1-a913-40a8-822b-9db4c3f621ca",
-        "position": { "x": 1526.2545148893385, "y": 82.84844173887186 },
+        "position": {
+          "x": 1526.2545148893385,
+          "y": 82.84844173887186
+        },
         "selected": false,
         "type": "app",
         "width": 418
       },
       {
-        "data": { "config": { "format": "{year/4}-{month/2}-{day/2}" }, "keyword": "clock" },
+        "data": {
+          "config": {
+            "format": "{year/4}-{month/2}-{day/2}"
+          },
+          "keyword": "clock"
+        },
         "dragging": false,
         "height": 140,
         "id": "ff68a0c8-7ca4-44ec-bf75-13a8d3769554",
-        "position": { "x": 1498.5605368441798, "y": -151.28498110254804 },
-        "positionAbsolute": { "x": 1498.5605368441798, "y": -151.28498110254804 },
+        "position": {
+          "x": 1498.5605368441798,
+          "y": -151.28498110254804
+        },
+        "positionAbsolute": {
+          "x": 1498.5605368441798,
+          "y": -151.28498110254804
+        },
         "selected": false,
         "type": "app",
         "width": 354
       },
       {
         "id": "0df3af8f-8ee5-4210-b870-02bfd5d88085",
-        "position": { "x": 1012.1940030907762, "y": -519.0210638340682 },
-        "data": { "keyword": "prompt" },
+        "position": {
+          "x": 1012.1940030907762,
+          "y": -519.0210638340682
+        },
+        "data": {
+          "keyword": "prompt"
+        },
         "type": "state",
         "width": 148,
         "height": 48,
         "selected": false,
-        "positionAbsolute": { "x": 1012.1940030907762, "y": -519.0210638340682 },
+        "positionAbsolute": {
+          "x": 1012.1940030907762,
+          "y": -519.0210638340682
+        },
         "dragging": false
       },
       {
         "id": "e7743cc7-060f-4d81-9b45-be911acbe649",
-        "position": { "x": 849.9461898685558, "y": -157.65093438457743 },
-        "data": { "keyword": "prompt" },
+        "position": {
+          "x": 849.9461898685558,
+          "y": -157.65093438457743
+        },
+        "data": {
+          "keyword": "prompt"
+        },
         "type": "state",
         "width": 148,
         "height": 48,
         "selected": false,
-        "positionAbsolute": { "x": 849.9461898685558, "y": -157.65093438457743 },
-        "dragging": false
-      },
-      {
-        "id": "87bef793-2b5c-49b3-94bd-7672d1fc0332",
-        "position": { "x": 832.1593532805099, "y": -272.17772777049606 },
-        "data": { "keyword": "model" },
-        "type": "state",
-        "width": 154,
-        "height": 48,
-        "selected": false,
-        "positionAbsolute": { "x": 832.1593532805099, "y": -272.17772777049606 },
+        "positionAbsolute": {
+          "x": 849.9461898685558,
+          "y": -157.65093438457743
+        },
         "dragging": false
       }
     ],
@@ -246,14 +324,6 @@
         "source": "e7743cc7-060f-4d81-9b45-be911acbe649",
         "sourceHandle": "fieldOutput",
         "type": "codeNodeEdge"
-      },
-      {
-        "id": "f44829e6-f718-4013-8cda-4d6aa4925e7c",
-        "source": "87bef793-2b5c-49b3-94bd-7672d1fc0332",
-        "sourceHandle": "fieldOutput",
-        "target": "b1fd8c5b-c2ec-4c8d-8031-d9b90be0273d",
-        "targetHandle": "fieldInput/model",
-        "type": "codeNodeEdge"
       }
     ],
     "apps": {
@@ -262,7 +332,9 @@
         "description": "Text response from ChatGPT and friends",
         "category": "data",
         "version": "1.0.0",
-        "settings": ["openAI"],
+        "settings": [
+          "openAI"
+        ],
         "fields": [
           {
             "name": "system",
@@ -281,10 +353,26 @@
             "label": "User Prompt",
             "placeholder": "Write your prompt here. Keep it short and clear."
           },
-          { "name": "model", "type": "string", "value": "gpt-6.1-terra", "required": true, "label": "Model" }
+          {
+            "name": "model",
+            "type": "string",
+            "value": "gpt-6.1-terra",
+            "required": true,
+            "label": "Model"
+          }
         ],
-        "output": [{ "name": "reply", "type": "string" }],
-        "cache": { "enabled": true, "inputEnabled": true, "durationEnabled": true, "duration": "600" },
+        "output": [
+          {
+            "name": "reply",
+            "type": "string"
+          }
+        ],
+        "cache": {
+          "enabled": true,
+          "inputEnabled": true,
+          "durationEnabled": true,
+          "duration": "600"
+        },
         "origin": "repo/apps/text/openaiText",
         "sources": {
           "app.ts": "// OpenAI text: one chat completion over frameos.httpRequest. An error is logged and\n// given as the reply, so the frame says what is wrong where the answer goes.\nconst bytes = (text) => {\n  let n = 0\n  for (const ch of text) {\n    const c = ch.codePointAt(0)\n    n += c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4\n  }\n  return n\n}\nconst fail = (message) => (frameos.error(message), message)\n\nexport function get(app) {\n  const { system, user, model } = app.config\n  if (!system && !user) return fail('No system or user prompt provided in app config.')\n  const apiKey = frameos.getSetting('openAI', 'apiKey')\n  if (!apiKey) return fail('Add an OpenAI API key in Settings.')\n\n  frameos.log({ model, systemPromptChars: bytes(system), userPromptChars: bytes(user) })\n  const r = frameos.httpRequest('https://api.openai.com/v1/chat/completions', {\n    method: 'POST',\n    headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },\n    body: JSON.stringify({\n      model,\n      messages: [\n        { role: 'system', content: system },\n        { role: 'user', content: user },\n      ],\n    }),\n    timeoutMs: 60000,\n  })\n  if (r.status && r.status !== 200) {\n    let detail = r.body\n    try {\n      const json = JSON.parse(r.body)\n      const e = json?.error\n      detail = typeof e?.message === 'string' ? e.message : typeof e === 'string' ? e : JSON.stringify(json)\n    } catch {}\n    return fail(`Error making request ${r.status}: ${detail}`)\n  }\n  try {\n    if (!r.status) throw new Error(r.error)\n    const reply = JSON.parse(r.body)?.choices?.[0]?.message?.content ?? ''\n    frameos.log({ replyChars: bytes(reply) })\n    return reply\n  } catch (e) {\n    return fail(`OpenAI API error: ${e.message}`)\n  }\n}\n",
@@ -323,10 +411,21 @@
             "required": false,
             "label": "Custom format",
             "placeholder": "{weekday/3} {day/2}.{month/2}",
-            "showIf": [{ "field": "format", "operator": "eq", "value": "custom" }]
+            "showIf": [
+              {
+                "field": "format",
+                "operator": "eq",
+                "value": "custom"
+              }
+            ]
           }
         ],
-        "output": [{ "name": "time", "type": "string" }],
+        "output": [
+          {
+            "name": "time",
+            "type": "string"
+          }
+        ],
         "origin": "repo/apps/text/clock",
         "sources": {
           "app.test.ts": "import { formatTime, get } from './app'\n\n// Tuesday 12 March 2024, 14:40:37 in the zone the test runs in.\nconst at = new Date(2024, 2, 12, 14, 40, 37)\n\nfunction clock(config: Record<string, unknown>, frame: Record<string, unknown> = {}) {\n  const real = Date.now\n  Date.now = () => at.getTime()\n  try {\n    return get(makeApp({ config, frame }))\n  } finally {\n    Date.now = real\n  }\n}\n\ndescribe('clock', () => {\n  it('shows its presets', () => {\n    expect(clock({ format: '{hour/2}:{minute/2}' })).toBe('14:40')\n    expect(clock({ format: '{hour/2}:{minute/2}:{second/2}' })).toBe('14:40:37')\n    expect(clock({ format: '{hour/ap}:{minute/2} {am/pm}' })).toBe('2:40 pm')\n    expect(clock({ format: '{year/4}-{month/2}-{day/2}' })).toBe('2024-03-12')\n    expect(clock({ format: '{weekday} {day} {month/n} {year/4}' })).toBe('Tuesday 12 March 2024')\n  })\n\n  it('takes a custom format, the frame\\'s zone by name, and leaves the rest as written', () => {\n    expect(clock({ format: 'custom', formatCustom: '{weekday/3} {day/2}.{month/2} {tzName} {nope}' },\n      { timeZone: 'Europe/Brussels' })).toBe('Tue 12.03 Europe/Brussels {nope}')\n  })\n\n  it('writes every chrono token', () => {\n    const early = new Date(2009, 0, 5, 0, 7, 3)\n    expect(formatTime(early, '{year} {year/2} {month} {month/n/3} {day} {weekday/2}')).toBe('2009 09 1 Jan 5 Mo')\n    expect(formatTime(early, '{hour} {hour/2/ap} {am/pm} {minute} {second}')).toBe('0 12 am 7 3')\n  })\n})\n",

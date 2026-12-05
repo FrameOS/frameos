@@ -38,7 +38,7 @@
         "type": "integer",
         "label": "Life expectancy in years",
         "description": "Total span for the life calendar.",
-        "value": "80",
+        "value": 80,
         "access": "public",
         "persist": "disk"
       },
@@ -522,138 +522,6 @@
         }
       },
       {
-        "id": "a28c2c61-8976-43ef-a05e-29eb79c7ef88",
-        "type": "state",
-        "position": {
-          "x": 323,
-          "y": -414
-        },
-        "data": {
-          "keyword": "mode",
-          "value": "year"
-        }
-      },
-      {
-        "id": "863982ab-050d-4d73-bbea-392d3c374518",
-        "type": "state",
-        "position": {
-          "x": 299,
-          "y": -480
-        },
-        "data": {
-          "keyword": "birthDate",
-          "value": "1990-01-01"
-        }
-      },
-      {
-        "id": "f8e071ac-182a-4d19-b92d-e532e657640a",
-        "type": "state",
-        "position": {
-          "x": 275,
-          "y": -546
-        },
-        "data": {
-          "keyword": "lifeExpectancyYears",
-          "value": "80"
-        }
-      },
-      {
-        "id": "47c0efea-0914-43a4-a9bb-d373054ef072",
-        "type": "state",
-        "position": {
-          "x": 251,
-          "y": -612
-        },
-        "data": {
-          "keyword": "title",
-          "value": "Memento mori"
-        }
-      },
-      {
-        "id": "52897cbf-c93a-4699-a249-d988ba34316c",
-        "type": "state",
-        "position": {
-          "x": 227,
-          "y": -678
-        },
-        "data": {
-          "keyword": "subtitle",
-          "value": "A quiet daily reminder to spend the year well."
-        }
-      },
-      {
-        "id": "931a6a20-0a9b-480d-9032-33659c715ab6",
-        "type": "state",
-        "position": {
-          "x": 179,
-          "y": -810
-        },
-        "data": {
-          "keyword": "accentColor",
-          "value": "#D69A5E"
-        }
-      },
-      {
-        "id": "9060ced4-0bdf-48cf-a612-fe2712320cf9",
-        "type": "state",
-        "position": {
-          "x": 155,
-          "y": -876
-        },
-        "data": {
-          "keyword": "startColor",
-          "value": "#102033"
-        }
-      },
-      {
-        "id": "6297405f-d429-41ea-b41a-494bd1413893",
-        "type": "state",
-        "position": {
-          "x": 131,
-          "y": -942
-        },
-        "data": {
-          "keyword": "endColor",
-          "value": "#214A4F"
-        }
-      },
-      {
-        "id": "501fe7e4-834a-4e32-9476-e0ef7012690f",
-        "type": "state",
-        "position": {
-          "x": 107,
-          "y": -1008
-        },
-        "data": {
-          "keyword": "textColor",
-          "value": "#F6EFE7"
-        }
-      },
-      {
-        "id": "93632ea9-dd98-41be-a4fa-68172be809ab",
-        "type": "state",
-        "position": {
-          "x": 83,
-          "y": -1074
-        },
-        "data": {
-          "keyword": "completedColor",
-          "value": "#D8C6AD"
-        }
-      },
-      {
-        "id": "512a7794-6c8f-4232-978e-210231c3e7f4",
-        "type": "state",
-        "position": {
-          "x": 59,
-          "y": -1140
-        },
-        "data": {
-          "keyword": "remainingColor",
-          "value": "#5C7478"
-        }
-      },
-      {
         "id": "4da6124a-b806-4609-a100-6af4640cc431",
         "type": "app",
         "position": {
@@ -663,19 +531,7 @@
         "data": {
           "keyword": "yearProgressPoster",
           "config": {
-            "currentDate": "2026-08-24",
-            "mode": "year",
-            "birthDate": "1990-01-01",
-            "lifeExpectancyYears": "80",
-            "title": "Memento mori",
-            "subtitle": "A quiet daily reminder to spend the year well.",
-            "theme": "ember",
-            "accentColor": "#D69A5E",
-            "startColor": "#102033",
-            "endColor": "#214A4F",
-            "textColor": "#F6EFE7",
-            "completedColor": "#D8C6AD",
-            "remainingColor": "#5C7478"
+            "currentDate": "2026-08-24"
           }
         }
       },
@@ -691,18 +547,6 @@
           "config": {
             "placement": "stretch"
           }
-        }
-      },
-      {
-        "id": "theme-state",
-        "type": "state",
-        "position": {
-          "x": 203,
-          "y": -744
-        },
-        "data": {
-          "keyword": "theme",
-          "value": "ember"
         }
       }
     ],
@@ -724,108 +568,12 @@
         "targetHandle": "fieldInput/currentDate"
       },
       {
-        "id": "edge-mode",
-        "type": "codeNodeEdge",
-        "source": "a28c2c61-8976-43ef-a05e-29eb79c7ef88",
-        "target": "4da6124a-b806-4609-a100-6af4640cc431",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/mode"
-      },
-      {
-        "id": "edge-birth-date",
-        "type": "codeNodeEdge",
-        "source": "863982ab-050d-4d73-bbea-392d3c374518",
-        "target": "4da6124a-b806-4609-a100-6af4640cc431",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/birthDate"
-      },
-      {
-        "id": "edge-life-years",
-        "type": "codeNodeEdge",
-        "source": "f8e071ac-182a-4d19-b92d-e532e657640a",
-        "target": "4da6124a-b806-4609-a100-6af4640cc431",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/lifeExpectancyYears"
-      },
-      {
-        "id": "edge-title",
-        "type": "codeNodeEdge",
-        "source": "47c0efea-0914-43a4-a9bb-d373054ef072",
-        "target": "4da6124a-b806-4609-a100-6af4640cc431",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/title"
-      },
-      {
-        "id": "edge-subtitle",
-        "type": "codeNodeEdge",
-        "source": "52897cbf-c93a-4699-a249-d988ba34316c",
-        "target": "4da6124a-b806-4609-a100-6af4640cc431",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/subtitle"
-      },
-      {
-        "id": "edge-accent",
-        "type": "codeNodeEdge",
-        "source": "931a6a20-0a9b-480d-9032-33659c715ab6",
-        "target": "4da6124a-b806-4609-a100-6af4640cc431",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/accentColor"
-      },
-      {
-        "id": "edge-start-color",
-        "type": "codeNodeEdge",
-        "source": "9060ced4-0bdf-48cf-a612-fe2712320cf9",
-        "target": "4da6124a-b806-4609-a100-6af4640cc431",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/startColor"
-      },
-      {
-        "id": "edge-end-color",
-        "type": "codeNodeEdge",
-        "source": "6297405f-d429-41ea-b41a-494bd1413893",
-        "target": "4da6124a-b806-4609-a100-6af4640cc431",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/endColor"
-      },
-      {
-        "id": "edge-text-color",
-        "type": "codeNodeEdge",
-        "source": "501fe7e4-834a-4e32-9476-e0ef7012690f",
-        "target": "4da6124a-b806-4609-a100-6af4640cc431",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/textColor"
-      },
-      {
-        "id": "edge-completed-color",
-        "type": "codeNodeEdge",
-        "source": "93632ea9-dd98-41be-a4fa-68172be809ab",
-        "target": "4da6124a-b806-4609-a100-6af4640cc431",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/completedColor"
-      },
-      {
-        "id": "edge-remaining-color",
-        "type": "codeNodeEdge",
-        "source": "512a7794-6c8f-4232-978e-210231c3e7f4",
-        "target": "4da6124a-b806-4609-a100-6af4640cc431",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/remainingColor"
-      },
-      {
         "id": "edge-poster-image",
         "type": "codeNodeEdge",
         "source": "4da6124a-b806-4609-a100-6af4640cc431",
         "target": "1dc50796-c332-41ef-bfe3-162048c93f29",
         "sourceHandle": "fieldOutput",
         "targetHandle": "fieldInput/image"
-      },
-      {
-        "id": "edge-theme",
-        "type": "codeNodeEdge",
-        "source": "theme-state",
-        "target": "4da6124a-b806-4609-a100-6af4640cc431",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/theme"
       }
     ],
     "customEvents": []

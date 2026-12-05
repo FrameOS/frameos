@@ -25,6 +25,7 @@ export const maxSceneZipBytes = 8 * 1024 * 1024;
 // The uncompressed-size and entry caps live with the bounded extractor
 // (zip-bounded.ts) that enforces them on the bytes actually inflated.
 export { maxSceneZipEntries, maxSceneZipUncompressedBytes } from "./zip-bounded";
+import { sceneNodes } from "../../../../../frontend/src/utils/sceneApp";
 export const maxPreviewImageBytes = 4 * 1024 * 1024;
 export const maxImagesPerScene = 10;
 export const maxScenesPerAccount = 200;
@@ -210,10 +211,7 @@ export function extractAppKeywords(scenes: unknown): string[] {
     return [];
   }
   for (const scene of scenes) {
-    const nodes = (scene as { nodes?: unknown } | null)?.nodes;
-    if (!Array.isArray(nodes)) {
-      continue;
-    }
+    const nodes = sceneNodes(scene);
     for (const node of nodes) {
       const data = (node as { data?: unknown } | null)?.data;
       const keyword = (data as { keyword?: unknown } | null)?.keyword;

@@ -18,6 +18,7 @@ from typing import Any, Callable
 from app.utils.ai_scene import validate_scene_payload
 from app.utils.repo_apps import bundle_repo_apps
 from app.utils.retired_apps import retire_apps_in_scenes
+from app.utils.scene_app import expand, scene_nodes
 
 JsonObject = dict[str, Any]
 
@@ -40,7 +41,7 @@ def coerce_delivered_scenes(raw: Any) -> list[Any]:
     if isinstance(raw, dict):
         if isinstance(raw.get("scenes"), list):
             return raw["scenes"]
-        if any(key in raw for key in ("nodes", "id", "name")):
+        if any(key in raw for key in ("nodes", "app", "id", "name")):
             return [raw]
     return []
 
@@ -51,7 +52,7 @@ def partial_scene_issue(current: JsonObject, delivered: JsonObject) -> str | Non
     rest": refuse when most of the current node ids vanish."""
 
     def ids(scene: JsonObject) -> set[str]:
-        nodes = _as_list(scene.get("nodes"))
+        nodes = _as_list(scene_nodes(scene))
         return {node["id"] for node in nodes if isinstance(node, dict) and isinstance(node.get("id"), str)}
 
     before = ids(current)
@@ -79,7 +80,7 @@ def validate_app_keywords(payload: JsonObject, known_keywords: set[str]) -> list
         if not isinstance(scene, dict):
             continue
         scene_apps = set(scene["apps"].keys()) if isinstance(scene.get("apps"), dict) else set()
-        for node in scene.get("nodes") or []:
+        for node in scene_nodes(scene):
             if not isinstance(node, dict) or node.get("type") != "app":
                 continue
             data = _as_dict(node.get("data"))
@@ -122,7 +123,9 @@ def apply_scene_patch(base: JsonObject, args: JsonObject) -> tuple[JsonObject, l
     """Merge a patch_scene payload onto a scene: (scene, changes, issues). The
     caller refuses the whole patch when there are issues, so a typo never
     half-applies."""
-    scene = copy.deepcopy(base)
+    # A scene that is one app is patched as the graph it stands for (the
+    # editor writes it as one app again when it saves).
+    scene = expand(copy.deepcopy(base))
     changes: list[str] = []
     issues: list[str] = []
     nodes = _object_list(scene.get("nodes"))

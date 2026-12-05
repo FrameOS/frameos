@@ -2,63 +2,7 @@
   {
     "id": "home-assistant-remote",
     "name": "Home Assistant remote",
-    "nodes": [
-      {
-        "id": "render",
-        "type": "event",
-        "position": {
-          "x": 0,
-          "y": 1
-        },
-        "data": {
-          "keyword": "render"
-        }
-      },
-      {
-        "id": "ui",
-        "type": "app",
-        "position": {
-          "x": 355,
-          "y": -126
-        },
-        "data": {
-          "keyword": "haRemote",
-          "config": {}
-        }
-      },
-      {
-        "id": "image",
-        "type": "app",
-        "position": {
-          "x": 390,
-          "y": 0
-        },
-        "data": {
-          "keyword": "render/image",
-          "config": {
-            "placement": "stretch"
-          }
-        }
-      }
-    ],
-    "edges": [
-      {
-        "id": "render-image",
-        "type": "appNodeEdge",
-        "source": "render",
-        "target": "image",
-        "sourceHandle": "next",
-        "targetHandle": "prev"
-      },
-      {
-        "id": "ui-image",
-        "type": "codeNodeEdge",
-        "source": "ui",
-        "target": "image",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/image"
-      }
-    ],
+    "app": "haRemote",
     "fields": [
       {
         "name": "cards",
@@ -130,7 +74,7 @@
         "name": "compact",
         "label": "Compact cards",
         "type": "boolean",
-        "value": "false",
+        "value": false,
         "hint": "Smaller cards with no sliders or buttons: a tap on a card still switches it. More cards fit.",
         "access": "public",
         "persist": "disk"
@@ -139,7 +83,7 @@
         "name": "showUpdated",
         "label": "Show when it was updated",
         "type": "boolean",
-        "value": "true",
+        "value": true,
         "hint": "The time of the last update at the top, and how long ago each sensor changed.",
         "access": "public",
         "persist": "disk"
@@ -148,7 +92,7 @@
         "name": "confirmLocks",
         "label": "Ask before locking and unlocking",
         "type": "boolean",
-        "value": "true",
+        "value": true,
         "access": "public",
         "persist": "disk"
       },

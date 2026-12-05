@@ -954,7 +954,9 @@ def scene_declared_setting_groups(scene: Any, app_configs: dict) -> set[str]:
     if not isinstance(scene, dict):
         return declared
     scene_apps = scene.get('apps', {}) if isinstance(scene.get('apps', {}), dict) else {}
-    for node in scene.get('nodes', []) or []:
+    from app.utils.scene_app import scene_nodes
+
+    for node in scene_nodes(scene):
         if not isinstance(node, dict) or node.get('type', None) != 'app':
             continue
         data = node.get('data', {}) or {}

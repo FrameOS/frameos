@@ -2783,6 +2783,7 @@ type
     runtime*: JsAppRuntime
     events*: JsonNode ## config.json `events`: what its onEvent hears ("*": all of it)
     byteIterFields: seq[string] ## config.json fields with the `byteIter` capability
+    sceneFields: seq[(string, string)] ## fields that are its scene's (name, type): `sceneFieldsOf`
 
 when not defined(frameosEmbedded):
   # What a control plane carries from one render process to the next
@@ -3529,6 +3530,38 @@ template frameGrantFromConfig*(config: JsonNode): bool = grantsFromConfig(config
 template codeGrantFromConfig*(config: JsonNode): bool = grantsFromConfig(config).code
 template storeGrantFromConfig*(config: JsonNode): bool = grantsFromConfig(config).store
 
+proc sceneFieldsOf(config, nodeConfig: JsonNode, scene: FrameScene, nodeId: NodeId): seq[(string, string)] =
+  ## The app's fields that are its scene's (docs/scene-apps.md, "Fields
+  ## declared once"): a field of its config.json that the node neither sets
+  ## in its config nor has wired, and that the scene declares a field of the
+  ## same name, reads that scene field, live, in place of its config.json
+  ## default. A scene declares a field once; no state node and edge forward it.
+  if not (scene of InterpretedFrameScene): return
+  let owner = InterpretedFrameScene(scene)
+  if owner.source.isNil or owner.graph.isNil: return
+  let inputs = owner.graph.appInputs.getOrDefault(nodeId.int)
+  for declared in owner.source.stateFields:
+    let name = declared.name
+    if not nodeConfig{name}.isNil: continue
+    block found:
+      for input in inputs:
+        if input.field == name: break found
+      for field in config{"fields"}.getElems():
+        if field{"name"}.getStr() == name:
+          result.add (name, field{"type"}.getStr())
+          break found
+
+proc takeSceneFields(app: DynamicJsApp) =
+  ## The scene's values of the fields that are its (`sceneFieldsOf`), before
+  ## the app runs, as a wired input's value is set before it runs.
+  let state = app.scene.state
+  if app.sceneFields.len == 0 or state.isNil or state.kind != JObject: return
+  for (name, fieldType) in app.sceneFields:
+    let value = state{name}
+    if not value.isNil:
+      app.configJson[name] =
+        if fieldType.len > 0: valueToJson(valueFromJsonByType(value, fieldType)) else: value
+
 proc initDynamicJsApp*(keyword: string, node: DiagramNode, scene: FrameScene, sources: JsonNode,
     reload: proc (): JsonNode = nil): AppRoot =
   ## `reload`: the app's files read again, so that its interpreter keeps none
@@ -3562,7 +3595,8 @@ proc initDynamicJsApp*(keyword: string, node: DiagramNode, scene: FrameScene, so
     configJson: runtimeConfigFromNode(config, node.data{"config"}),
     runtime: runtime,
     events: config{"events"},
-    byteIterFields: byteIterFields
+    byteIterFields: byteIterFields,
+    sceneFields: sceneFieldsOf(config, node.data{"config"}, scene, node.id)
   )
   if scene of InterpretedFrameScene:
     # Its scene's context is where it runs: one of the scene's own, whether
@@ -5347,15 +5381,18 @@ proc dynamicJsAppHears*(app: AppRoot, event: string): bool =
 
 proc onEventDynamicJsApp*(app: AppRoot, context: ExecutionContext): bool =
   let dynamicApp = DynamicJsApp(app)
+  dynamicApp.takeSceneFields()
   dynamicApp.runtime.run(dynamicApp, dynamicApp.configJson, context, isEvent = true)
 
 proc getDynamicJsApp*(app: AppRoot, context: ExecutionContext): Value =
   let dynamicApp = DynamicJsApp(app)
+  dynamicApp.takeSceneFields()
   probe(phApp):
     result = dynamicApp.runtime.get(dynamicApp, dynamicApp.configJson, context)
 
 proc runDynamicJsApp*(app: AppRoot, context: ExecutionContext) =
   let dynamicApp = DynamicJsApp(app)
+  dynamicApp.takeSceneFields()
   dynamicApp.runtime.run(dynamicApp, dynamicApp.configJson, context)
 
 proc getDynamicJsAppField*(app: AppRoot, field: string, fieldType: string): Value =

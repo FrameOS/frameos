@@ -6,29 +6,49 @@
       {
         "id": "463556ab-e4fe-40c7-93f3-40bc723f454e",
         "type": "event",
-        "position": { "x": 166, "y": 118 },
-        "data": { "keyword": "render" },
+        "position": {
+          "x": 166,
+          "y": 118
+        },
+        "data": {
+          "keyword": "render"
+        },
         "width": 237,
         "height": 134,
         "selected": false,
-        "positionAbsolute": { "x": 166, "y": 118 },
+        "positionAbsolute": {
+          "x": 166,
+          "y": 118
+        },
         "dragging": false
       },
       {
         "id": "27b8ec1c-db13-416c-bc09-ee07bcadda77",
-        "position": { "x": 529.5, "y": 125 },
-        "data": { "keyword": "render/image", "config": {} },
+        "position": {
+          "x": 529.5,
+          "y": 125
+        },
+        "data": {
+          "keyword": "render/image",
+          "config": {}
+        },
         "type": "app",
         "width": 325,
         "height": 134,
         "selected": false,
-        "positionAbsolute": { "x": 529.5, "y": 125 },
+        "positionAbsolute": {
+          "x": 529.5,
+          "y": 125
+        },
         "dragging": false
       },
       {
         "id": "46430b0e-8a20-420c-a735-6a8b8f7fef5b",
         "type": "app",
-        "position": { "x": 482.25, "y": -22.11100171274424 },
+        "position": {
+          "x": 482.25,
+          "y": -22.11100171274424
+        },
         "data": {
           "keyword": "data/rstpSnapshot",
           "config": {},
@@ -45,51 +65,87 @@
         "width": 230,
         "height": 112,
         "selected": false,
-        "positionAbsolute": { "x": 482.25, "y": -22.11100171274424 },
+        "positionAbsolute": {
+          "x": 482.25,
+          "y": -22.11100171274424
+        },
         "dragging": false
       },
       {
         "id": "8eb3fce0-90e7-4580-b59d-608d841570f2",
-        "position": { "x": 454.25, "y": -104.11100171274424 },
-        "data": { "keyword": "url" },
+        "position": {
+          "x": 454.25,
+          "y": -104.11100171274424
+        },
+        "data": {
+          "keyword": "url"
+        },
         "type": "state",
         "width": 203,
         "height": 48,
         "selected": false,
-        "positionAbsolute": { "x": 454.25, "y": -104.11100171274424 },
+        "positionAbsolute": {
+          "x": 454.25,
+          "y": -104.11100171274424
+        },
         "dragging": false
       },
       {
         "id": "78939a5c-cc6b-4c81-9fb1-60228a3f8cf1",
-        "position": { "x": 704.25, "y": -104.11100171274424 },
-        "data": { "keyword": "timeoutSeconds" },
+        "position": {
+          "x": 704.25,
+          "y": -104.11100171274424
+        },
+        "data": {
+          "keyword": "timeoutSeconds"
+        },
         "type": "state",
         "width": 260,
         "height": 48,
         "selected": false,
-        "positionAbsolute": { "x": 704.25, "y": -104.11100171274424 },
+        "positionAbsolute": {
+          "x": 704.25,
+          "y": -104.11100171274424
+        },
         "dragging": false
       },
       {
         "id": "d1fcef56-e22d-49c1-86f6-ee754cb1225e",
-        "position": { "x": 935.25, "y": 117.44449914362792 },
-        "data": { "keyword": "logic/nextSleepDuration", "config": {} },
+        "position": {
+          "x": 935.25,
+          "y": 117.44449914362792
+        },
+        "data": {
+          "keyword": "logic/nextSleepDuration",
+          "config": {}
+        },
         "type": "app",
         "width": 289,
         "height": 78,
         "selected": false,
-        "positionAbsolute": { "x": 935.25, "y": 117.44449914362792 },
+        "positionAbsolute": {
+          "x": 935.25,
+          "y": 117.44449914362792
+        },
         "dragging": false
       },
       {
         "id": "1eb617bf-69a1-45a2-944e-ee1996012599",
-        "position": { "x": 898.0690073385704, "y": 41.340381726500425 },
-        "data": { "keyword": "seconds" },
+        "position": {
+          "x": 898.0690073385704,
+          "y": 41.340381726500425
+        },
+        "data": {
+          "keyword": "seconds"
+        },
         "type": "state",
         "width": 328,
         "height": 48,
         "selected": false,
-        "positionAbsolute": { "x": 898.0690073385704, "y": 41.340381726500425 },
+        "positionAbsolute": {
+          "x": 898.0690073385704,
+          "y": 41.340381726500425
+        },
         "dragging": false
       }
     ],
@@ -144,14 +200,21 @@
       }
     ],
     "fields": [
-      { "name": "url", "label": "Webcam URL", "type": "text", "value": "", "persist": "disk", "access": "public" },
+      {
+        "name": "url",
+        "label": "Webcam URL",
+        "type": "text",
+        "value": "",
+        "persist": "disk",
+        "access": "public"
+      },
       {
         "name": "timeoutSeconds",
         "label": "FFmpeg timeout in seconds",
         "type": "integer",
         "persist": "disk",
         "access": "public",
-        "value": "15"
+        "value": 15
       },
       {
         "name": "seconds",
@@ -160,7 +223,7 @@
         "type": "float",
         "persist": "disk",
         "access": "public",
-        "value": "300"
+        "value": 300
       }
     ],
     "settings": {

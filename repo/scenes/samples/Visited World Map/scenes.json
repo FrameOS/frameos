@@ -43,7 +43,7 @@
         "type": "float",
         "label": "Map line weight",
         "description": "Multiplies country border thickness for e-ink dithering. Try 2-4 on Spectra 6; use 1 for the original fine lines.",
-        "value": "2",
+        "value": 2,
         "access": "public",
         "persist": "disk"
       },
@@ -52,7 +52,7 @@
         "type": "boolean",
         "label": "Show outer border",
         "description": "Draws the black frame border around the map panel.",
-        "value": "true",
+        "value": true,
         "access": "public",
         "persist": "disk"
       },
@@ -161,42 +161,6 @@
         }
       },
       {
-        "id": "visited-state",
-        "type": "state",
-        "data": {
-          "keyword": "visitedCountries",
-          "value": "JP, FR, US"
-        },
-        "position": {
-          "x": 323,
-          "y": -386
-        }
-      },
-      {
-        "id": "next-state",
-        "type": "state",
-        "data": {
-          "keyword": "nextDestination",
-          "value": "Next: Reykjavík, Iceland"
-        },
-        "position": {
-          "x": 299,
-          "y": -452
-        }
-      },
-      {
-        "id": "date-state",
-        "type": "state",
-        "data": {
-          "keyword": "tripStartDate",
-          "value": "2026-01-01"
-        },
-        "position": {
-          "x": 275,
-          "y": -518
-        }
-      },
-      {
         "id": "world-map-panel",
         "type": "app",
         "data": {
@@ -221,50 +185,14 @@
           "keyword": "render/image",
           "config": {
             "placement": "stretch",
-            "offsetX": "0",
-            "offsetY": "0",
+            "offsetX": 0,
+            "offsetY": 0,
             "blendMode": "normal"
           }
         },
         "position": {
           "x": 390,
           "y": 0
-        }
-      },
-      {
-        "id": "line-weight-state",
-        "type": "state",
-        "data": {
-          "keyword": "lineWeight",
-          "value": "2"
-        },
-        "position": {
-          "x": 251,
-          "y": -584
-        }
-      },
-      {
-        "id": "border-state",
-        "type": "state",
-        "data": {
-          "keyword": "showBorder",
-          "value": "true"
-        },
-        "position": {
-          "x": 227,
-          "y": -650
-        }
-      },
-      {
-        "id": "theme-state",
-        "type": "state",
-        "data": {
-          "keyword": "theme",
-          "value": "classic"
-        },
-        "position": {
-          "x": 203,
-          "y": -716
         }
       }
     ],
@@ -284,54 +212,6 @@
         "target": "render-map-image",
         "sourceHandle": "fieldOutput",
         "targetHandle": "fieldInput/image"
-      },
-      {
-        "id": "e-visited-to-panel",
-        "type": "codeNodeEdge",
-        "source": "visited-state",
-        "target": "world-map-panel",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/visitedCountries"
-      },
-      {
-        "id": "e-next-to-panel",
-        "type": "codeNodeEdge",
-        "source": "next-state",
-        "target": "world-map-panel",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/nextDestination"
-      },
-      {
-        "id": "e-date-to-panel",
-        "type": "codeNodeEdge",
-        "source": "date-state",
-        "target": "world-map-panel",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/tripStartDate"
-      },
-      {
-        "id": "e-line-weight-to-panel",
-        "type": "codeNodeEdge",
-        "source": "line-weight-state",
-        "target": "world-map-panel",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/lineWeight"
-      },
-      {
-        "id": "e-border-to-panel",
-        "type": "codeNodeEdge",
-        "source": "border-state",
-        "target": "world-map-panel",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/showBorder"
-      },
-      {
-        "id": "e-theme-to-panel",
-        "type": "codeNodeEdge",
-        "source": "theme-state",
-        "target": "world-map-panel",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/theme"
       }
     ],
     "customEvents": []

@@ -74,14 +74,6 @@
         "type": "codeNodeEdge"
       },
       {
-        "id": "809dfcd5-e196-48ad-973a-6005b88e4afd",
-        "source": "fd3331ec-6c0f-4799-8c0f-5bcd03c0510c",
-        "sourceHandle": "fieldOutput",
-        "target": "f354fc8e-9f82-42f9-9de1-c85fe7a3f0e6",
-        "targetHandle": "fieldInput/titleFontSize",
-        "type": "codeNodeEdge"
-      },
-      {
         "id": "67c42fc5-2e60-44f3-9186-035614264740",
         "source": "ccbf9c4c-4a6f-412b-9e2c-952edba32d6e",
         "sourceHandle": "next",
@@ -192,7 +184,7 @@
         "name": "fontSize",
         "persist": "disk",
         "type": "float",
-        "value": "32"
+        "value": 32
       },
       {
         "access": "public",
@@ -200,7 +192,7 @@
         "name": "titleFontSize",
         "persist": "disk",
         "type": "float",
-        "value": "48"
+        "value": 48
       },
       {
         "name": "seconds",
@@ -209,7 +201,7 @@
         "type": "float",
         "persist": "disk",
         "access": "public",
-        "value": "60"
+        "value": 60
       }
     ],
     "id": "b4006bf9-e24c-4bec-9835-80013a753192",
@@ -238,9 +230,9 @@
         "data": {
           "config": {
             "borderColor": "#ffffff",
-            "borderWidth": "0",
+            "borderWidth": 0,
             "fontColor": "#000000",
-            "fontSize": "20",
+            "fontSize": 20,
             "overflow": "visible",
             "position": "left",
             "richText": "basic-caret",
@@ -296,10 +288,10 @@
             "inputEnabled": true
           },
           "config": {
-            "addLocation": "false",
-            "addTimezone": "true",
-            "addUrl": "false",
-            "exportCount": "20"
+            "addLocation": false,
+            "addTimezone": true,
+            "addUrl": false,
+            "exportCount": 20
           },
           "keyword": "icalJson"
         },
@@ -321,7 +313,7 @@
       {
         "data": {
           "config": {
-            "columns": "2"
+            "columns": 2
           },
           "keyword": "render/split"
         },
@@ -448,25 +440,6 @@
         "selected": false,
         "type": "state",
         "width": 170
-      },
-      {
-        "data": {
-          "keyword": "titleFontSize"
-        },
-        "dragging": false,
-        "height": 48,
-        "id": "fd3331ec-6c0f-4799-8c0f-5bcd03c0510c",
-        "position": {
-          "x": 13.289202798026622,
-          "y": 341.8975786147469
-        },
-        "positionAbsolute": {
-          "x": 13.289202798026622,
-          "y": 341.8975786147469
-        },
-        "selected": false,
-        "type": "state",
-        "width": 209
       },
       {
         "id": "378c6086-257f-461d-9dec-b093abdad809",

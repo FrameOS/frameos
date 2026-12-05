@@ -11,6 +11,7 @@ import pixie
 import frameos/js_runtime/app_runtime
 import frameos/types
 import frameos/values
+import frameos/scene_app
 
 const
   Repo = currentSourcePath().parentDir() / ".." / ".." / ".." / ".." / ".."
@@ -58,7 +59,7 @@ type Run = object
   canvas: Image
 
 proc newRun(scene: JsonNode, id: string, width, height: int, device = "", state = %*{}): Run =
-  let keyword = scene["nodes"][1]["data"]["keyword"].getStr()
+  let keyword = sceneNodes(scene)[1]["data"]["keyword"].getStr()
   let app = scene["apps"][keyword]
   let config = FrameConfig(width: width, height: height, rotate: 0, scalingMode: "cover", debug: true,
     saveAssets: %*false, assetsPath: "/tmp", device: device)
