@@ -869,6 +869,16 @@ static int cmd_set(int argc, char **argv)
               "rst=-1,dc=-1,cs=-1,cs2=-1,busy=-1,sck=-1,mosi=-1,pwr=-1",
               "0:BOOT",
               -1, 2.0f, -1, 0, 0 },
+            /* Waveshare ESP32-S3-RLCD-4.2 (ESP32-S3-WROOM-1-N16R8, 16 MB
+             * flash, 8 MB PSRAM): the 4.2" 400x300 ST7305 reflective LCD on
+             * SCK11/MOSI12, CS40, D/C5, reset 41, its TE line GPIO6 in the
+             * busy slot (rlcd_st7305.c); BOOT on GPIO0 and KEY on GPIO18.
+             * The 18650 through a 1/3 divider on GPIO4 (ADC1_CH3). The codec,
+             * the clock, the bus and the TF slot come from fos_board.c. */
+            { "waveshare_esp32_s3_rlcd_4_2", "RLCD_ST7305_400x300",
+              "rst=41,dc=5,cs=40,cs2=-1,busy=6,sck=11,mosi=12,pwr=-1",
+              "0:BOOT\n18:KEY",
+              4, 3.0f, -1, 0, 0 },
             /* Espressif ESP-Mosaico V1.2 (ESP32-S31, 16 MB flash, 32 MB
              * PSRAM): the square 2.16" 480x480 CO5300 AMOLED on QSPI, its
              * wiring the driver's own board table (lcd_qspi_amoled.c), so no

@@ -442,6 +442,26 @@ const WAVESHARE_AMOLED_1_75_SD_CARD_ASSETS: NonNullable<
   pins: { cs: 41, sck: 2, miso: 3, mosi: 1, pwr: -1, det: -1 },
   maxFrequencyKHz: 20000,
 }
+// The Waveshare ESP32-S3-RLCD-4.2's ST7305 reflective LCD on the EPD SPI
+// pins (TE in the busy slot, not read), and its TF slot as a 1-bit SD bus
+// (CLK38/CMD21/D0 39, no chip select). Mirrors EMBEDDED_WAVESHARE_RLCD_4_2_PINS.
+const WAVESHARE_RLCD_4_2_PINS: NonNullable<NonNullable<NewFrameFormType['device_config']>['pins']> = {
+  rst: 41,
+  dc: 5,
+  cs: 40,
+  cs2: -1,
+  busy: 6,
+  sck: 11,
+  mosi: 12,
+  pwr: -1,
+}
+const WAVESHARE_RLCD_4_2_SD_CARD_ASSETS: NonNullable<NonNullable<NewFrameFormType['device_config']>['sdCardAssets']> = {
+  enabled: true,
+  preset: 'waveshare_esp32_s3_rlcd_4_2',
+  mountPath: '/srv/assets',
+  pins: { cs: -1, sck: 38, miso: 39, mosi: 21, pwr: -1, det: -1 },
+  maxFrequencyKHz: 20000,
+}
 // The Elecrow CrowPanel 2.01" watch's GC9309 is wired by the firmware's board
 // table too.
 const ELECROW_CROWPANEL_WATCH_2IN01_PINS: NonNullable<NonNullable<NewFrameFormType['device_config']>['pins']> = {
@@ -725,6 +745,17 @@ const EMBEDDED_HARDWARE_PRESET_CONFIGS: Partial<Record<FrameEmbeddedHardwarePres
     psramMB: 8,
     pins: WAVESHARE_AMOLED_1_75_PINS,
     sdCardAssets: WAVESHARE_AMOLED_1_75_SD_CARD_ASSETS,
+  },
+  // BOOT is the Action key (held, it talks to the codec's microphones) and
+  // KEY is Next; the two held together are Back.
+  waveshare_esp32_s3_rlcd_4_2: {
+    label: 'Waveshare ESP32-S3-RLCD-4.2 (4.2" reflective LCD)',
+    platform: EMBEDDED_ESP32_S3,
+    device: 'rlcd.st7305_400x300',
+    flashSize: '16MB',
+    psramMB: 8,
+    pins: WAVESHARE_RLCD_4_2_PINS,
+    sdCardAssets: WAVESHARE_RLCD_4_2_SD_CARD_ASSETS,
   },
   espressif_esp_mosaico: {
     label: 'Espressif ESP-Mosaico (2.16" AMOLED ESP32-S31)',

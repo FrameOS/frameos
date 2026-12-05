@@ -604,9 +604,9 @@
   binds to `voiceChat`: REFRESH on the reTerminal E1001/E1002/E1003 presets
   (PDM microphone; the E1004 has none), AI (the Action key) on the reTerminal Sticky (PDM
   microphone on the S3's USB pads), the crown (OK) on the Elecrow CrowPanel
-  2.01" watch (PDM microphone), KEY1 / BOOT on the Waveshare PhotoPainter
-  / 13.3E6 (an ES7210 codec microphone, `fos_codec.c`, whose ES8311 speaker
-  plays the buzzer's notes), AI on the ESP-Mosaico (its one ES8311's own ADC
+  2.01" watch (PDM microphone), KEY1 / BOOT / BOOT on the Waveshare PhotoPainter
+  / 13.3E6 / ESP32-S3-RLCD-4.2 (an ES7210 codec microphone, `fos_codec.c`,
+  whose ES8311 speaker plays the buzzer's notes), AI on the ESP-Mosaico (its one ES8311's own ADC
   is the microphone when no ES7210 answers) — streams speech to the frame's control
   plane and runs one turn of the AI chat with the frame in context and only
   the frame-scoped voice tools (`list_scenes`, `activate_scene`,
@@ -1071,9 +1071,12 @@
   (`panel_shape.panelIsFast`, `UiInput.slow`) decides when and how often to
   draw: presses, a drag taken whole, animation, `<img>` in the render, a
   split's interval, the built-in scenes' taps. `paper` (`panelIsPaper`) and
-  `color` decide how it looks. Today fast is paper's opposite on every
-  panel; a fast e-paper changes `panelIsFast` alone, so never key a speed
-  decision on paper.
+  `color` decide how it looks. Fast is paper's opposite on every panel but
+  one: the Waveshare ESP32-S3-RLCD-4.2's 1-bit reflective LCD is fast and
+  paper (`boardPanelFast`, from the firmware's `fos_display_fast` or a
+  plane's `set_frame` panel name), so never key a speed decision on paper.
+  In the firmware, `fos_display_fast` is the speed (every LCD, that one
+  too) and `fos_display_is_lcd` the RGB/QSPI frame buffers.
 - Flash is the budget: the layer cost +37.3 KB on the ESP32-S3 image. A new
   class or element goes in `tailwind.nim` / `layout.nim`, `docs/jsx-ui.md`
   and the scene guide's JSX section, and the PR says what it cost (the

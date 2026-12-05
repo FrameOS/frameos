@@ -303,6 +303,11 @@ bool fos_display_is_lcd(void)
     return s_panel && (s_panel->bus == FOS_PANEL_BUS_RGB || s_panel->bus == FOS_PANEL_BUS_QSPI);
 }
 
+bool fos_display_fast(void)
+{
+    return fos_display_is_lcd() || (s_panel && strncmp(s_panel->name, "RLCD_", 5) == 0);
+}
+
 /* The QSPI AMOLED's driver (lcd_qspi_amoled.c) rather than the RGB LCD's:
  * the same calls, a controller that keeps its own picture. */
 static bool is_qspi(void)

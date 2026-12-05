@@ -100,7 +100,12 @@ export function panelPaletteKindForDevice(device: string | null | undefined, lab
   if (text.includes('/yellow') || /_yellow$/.test(name) || /^waveshare\..*c$/.test(name)) {
     return 'blackWhiteYellow'
   }
-  if (name.startsWith('waveshare.') || name.startsWith('pimoroni.inky') || name.startsWith('oled.')) {
+  if (
+    name.startsWith('waveshare.') ||
+    name.startsWith('pimoroni.inky') ||
+    name.startsWith('oled.') ||
+    name.startsWith('rlcd.')
+  ) {
     return 'blackWhite'
   }
   return 'none'

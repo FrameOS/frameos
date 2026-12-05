@@ -59,9 +59,9 @@ export interface StandaloneBoard {
   flashSize: string
 }
 
-/** A panel that redraws fast: an LCD or an AMOLED. Every other ESP32 panel is e-paper. */
+/** A panel that redraws fast: an LCD (the reflective 1-bit one too) or an AMOLED. Every other ESP32 panel is e-paper. */
 function deviceIsFast(device: string): boolean {
-  return device.startsWith('lcd.') || device.startsWith('amoled.')
+  return device.startsWith('lcd.') || device.startsWith('rlcd.') || device.startsWith('amoled.')
 }
 
 /** The console's panel key for a device id ('waveshare.EPD_7in5_V2' → 'EPD_7in5_V2'). */

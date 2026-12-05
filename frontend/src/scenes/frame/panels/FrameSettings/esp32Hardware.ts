@@ -236,6 +236,28 @@ export const ESP32_WAVESHARE_AMOLED_1_75_PIN_LAYOUT: Esp32PinLayout = {
   mosi: -1,
   pwr: -1,
 }
+// The Waveshare ESP32-S3-RLCD-4.2's ST7305 reflective LCD on the EPD SPI pins,
+// its TE line in the busy slot (not read). Mirrors
+// EMBEDDED_WAVESHARE_RLCD_4_2_PINS.
+export const ESP32_WAVESHARE_RLCD_4_2_PIN_LAYOUT: Esp32PinLayout = {
+  rst: 41,
+  dc: 5,
+  cs: 40,
+  cs2: -1,
+  busy: 6,
+  sck: 11,
+  mosi: 12,
+  pwr: -1,
+}
+// Its TF slot as a 1-bit SD bus: CLK38, CMD21, D0 39, no chip select.
+export const ESP32_WAVESHARE_RLCD_4_2_SD_CARD_PIN_LAYOUT: Esp32SdCardPinLayout = {
+  cs: -1,
+  sck: 38,
+  miso: 39,
+  mosi: 21,
+  pwr: -1,
+  det: -1,
+}
 // The Espressif ESP-Mosaico's 2.16" square AMOLED (a CO5300 on QSPI) is wired
 // by the firmware's board table as well (lcd_qspi_amoled.c): no EPD pins.
 // Mirrors EMBEDDED_ESPRESSIF_ESP_MOSAICO_PINS.
@@ -696,6 +718,21 @@ export const ESP32_HARDWARE_PRESET_CONFIGS: Partial<Record<FrameEmbeddedHardware
       enabled: true,
       preset: 'waveshare_esp32_s3_touch_amoled_1_75',
       pins: ESP32_WAVESHARE_AMOLED_1_75_SD_CARD_PIN_LAYOUT,
+      maxFrequencyKHz: 20000,
+      mountPath: '/srv/assets',
+    },
+  },
+  waveshare_esp32_s3_rlcd_4_2: {
+    label: 'Waveshare ESP32-S3-RLCD-4.2 (4.2" reflective LCD)',
+    platform: EMBEDDED_ESP32_S3,
+    device: 'rlcd.st7305_400x300',
+    flashSize: '16MB',
+    psramMB: 8,
+    pins: ESP32_WAVESHARE_RLCD_4_2_PIN_LAYOUT,
+    sdCardAssets: {
+      enabled: true,
+      preset: 'waveshare_esp32_s3_rlcd_4_2',
+      pins: ESP32_WAVESHARE_RLCD_4_2_SD_CARD_PIN_LAYOUT,
       maxFrequencyKHz: 20000,
       mountPath: '/srv/assets',
     },

@@ -81,6 +81,7 @@ idf_component_register(
         "fos_refresh_queue.c"
         "photo_painter_pmic.c"
         "oled_ssd1306.c"
+        "rlcd_st7305.c"
         "it8951.c"
         "xteink_x4pro.c"
         "xteink_x4pro_detect.c"

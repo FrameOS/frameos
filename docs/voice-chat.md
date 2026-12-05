@@ -27,10 +27,10 @@ CH343 UART bridge leaves free — power enable GPIO38; its voice key is the
 **Action** key, label `AI`, GPIO4: hold Action to talk). The **E1004 has no microphone** (its schematic has none;
 GPIO41/42 are the J2 header's UART there), but a PDM microphone on J2 pins
 41/42 works with the same driver once `mic_pins` names it. The Waveshare
-**PhotoPainter and 13.3E6** have no PDM microphone but an **ES7210 codec
-ADC** on I2S (`codec_pins`, `fos_codec.c`), which the same session reads;
-their voice key is the one user key each has (KEY1, BOOT), and their ES8311
-speaker plays the cues a buzzer would. The Espressif **ESP-Mosaico** has one
+**PhotoPainter, 13.3E6 and ESP32-S3-RLCD-4.2** have no PDM microphone but an
+**ES7210 codec ADC** on I2S (`codec_pins`, `fos_codec.c`), which the same
+session reads; their voice key is KEY1 on the PhotoPainter and BOOT on the
+other two, and their ES8311 speaker plays the cues a buzzer would. The Espressif **ESP-Mosaico** has one
 ES8311 at 0x19 and an analog microphone on its own ADC: with no ES7210 on the
 bus, `fos_codec.c` sets the ES8311's ADC up too (esp-bsp's
 `es8311_microphone_config`) and the session reads it the same way; its voice

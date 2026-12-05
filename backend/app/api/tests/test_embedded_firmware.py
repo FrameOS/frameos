@@ -860,6 +860,48 @@ def test_embedded_hardware_preset_for_waveshare_esp32_s3_touch_amoled_1_75():
     assert "touch_pins" not in settings
 
 
+def test_embedded_hardware_preset_for_waveshare_esp32_s3_rlcd_4_2():
+    frame = Frame(id=18, embedded={"hardwarePreset": "waveshare_esp32_s3_rlcd_4_2"})
+    ensure_embedded_frame_defaults(frame)
+    # The 4.2" 400x300 reflective LCD in black and white, rendered on-device
+    # on the N16R8's 8 MB.
+    assert frame.device == "rlcd.st7305_400x300"
+    from app.drivers.devices import device_dimensions
+
+    assert device_dimensions(frame.device) == (400, 300)
+    assert embedded_panel_for_frame(frame) == "RLCD_ST7305_400x300"
+    assert embedded_pixel_format_for_panel("RLCD_ST7305_400x300") == FOS_PIXEL_1BPP
+    assert embedded_platform_for_frame(frame) == "esp32-s3"
+    assert embedded_flash_size_for_frame(frame) == "16MB"
+    assert embedded_module_psram_bytes(frame) == 8 * 1024 * 1024
+    assert embedded_render_mode_for_frame(frame) != EMBEDDED_RENDER_REMOTE
+    check_embedded_panel_fits_memory(frame)
+    assert embedded_gpio_buttons_for_frame(frame) == [(0, "BOOT"), (18, "KEY")]
+    assert frame.gpio_buttons == [
+        {"pin": 0, "label": "BOOT", "role": "primary"},
+        {"pin": 18, "label": "KEY", "role": "next"},
+    ]
+    # BOOT held talks (the ES7210's microphones); the two keys together are
+    # Back, held the scene list; no glass to swipe.
+    assert {"event": "button", "match": {"label": "BOOT", "action": "longPress"}, "emit": "voiceChat", "as": {}} in (
+        frame.event_map
+    )
+    assert {"event": "button", "match": {"role": "back", "action": "press"}, "emit": "back", "as": {}} in frame.event_map
+    assert all(rule["event"] == "button" for rule in frame.event_map)
+    assert frame.device_config["batteryPin"] == 4
+    assert frame.device_config["batteryDivider"] == 3.0
+    settings = _provisioned(embedded_provisioning_plan(frame))
+    assert settings["panel"] == "RLCD_ST7305_400x300"
+    assert settings["pins"] == "rst=41,dc=5,cs=40,cs2=-1,busy=6,sck=11,mosi=12,pwr=-1"
+    assert settings["gpio_buttons"] == "0:BOOT,18:KEY"
+    # The TF slot is a 1-bit SD bus (no chip select).
+    assert settings["assets_sd_pins"] == "cs=-1,sck=38,miso=39,mosi=21"
+    preset = embedded_firmware_module.EMBEDDED_HARDWARE_PRESETS["waveshare_esp32_s3_rlcd_4_2"]
+    assert preset["codecPins"] == "mclk=16,bclk=9,ws=45,din=10,dout=8,pa=46"
+    assert preset["i2cBuses"] == "sda=13,scl=14"
+    assert "touchPins" not in preset
+
+
 def test_embedded_hardware_preset_for_elecrow_crowpanel_watch_2in01():
     frame = Frame(id=19, embedded={"hardwarePreset": "elecrow_crowpanel_watch_2in01"})
     ensure_embedded_frame_defaults(frame)
