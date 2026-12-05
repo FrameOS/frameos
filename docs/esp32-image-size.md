@@ -1988,7 +1988,10 @@ bytes at a time from the stack, so it holds no buffer of its own. Its codec,
 clock, bus and TF slot are rows in `fos_board.c`'s tables and its keys a row
 in the generated maps: no new code. That it is fast, an LCD, is
 `fos_display_fast` (a name compare) and one more flag the runtime reads at
-init (`boardPanelFast`).
+init (`boardPanelFast`). The whole change on the S3 image, against
+v2026.12.0 (#1244's firmware-size comment): +1,104 bytes, of which the
+display drivers +700, the string pool +234, the firmware shell +90 and the
+Nim core +87; the S31 image +1,024.
 
 ## The cuts that change nothing, and the ones declined
 
