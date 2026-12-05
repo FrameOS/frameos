@@ -128,11 +128,15 @@ its -x up hanging in landscape with its picture upright at rotation 0, the
 AMOLED's its +x up standing upright at rotation 0. That fixes which chip axis
 is the panel's y. (The Sticky's reading was first taken for the portrait its
 preset draws, which turned every auto-rotate a quarter turn the wrong way
-until it was corrected.) The z rows assume each chip faces away from the
-glass, and the third axis follows from handedness (`test_fos_motion.c`
+until it was corrected.) The AMOLED's z row assumes its chip faces away from
+the glass, and the third axis follows from handedness (`test_fos_motion.c`
 `test_board_axes`). **Lying each board face up once and reading `z=-1000`
-confirms the rest**; tilts, flicks and shakes come regardless, but which side
-a tilt names, `orientation` and auto-rotate follow the map.
+confirms the rest**: the Sticky did not (2026-12-05, a board with the SSD2677
+glass): lying face up its chip read +1 g on z, so its chip faces the glass,
+and under the map that assumed otherwise (`x=-y,y=x,z=-z`) auto-rotate stood
+both portraits upside down while landscape was right. Its map is
+`x=y,y=x,z=z`. Tilts, flicks and shakes come regardless, but which side a
+tilt names, `orientation` and auto-rotate follow the map.
 
 ## The Android frame
 

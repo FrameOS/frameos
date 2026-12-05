@@ -28,17 +28,20 @@ void fos_imu_decode(const uint8_t raw[6], int *x_mg, int *y_mg, int *z_mg)
  * picture upright at 0, had its chip's +x up, which is the panel's y as the
  * chip's -x. (The Sticky's reading was first taken for its preset's portrait,
  * which made its map x=x,y=y and auto-rotate a quarter turn off everywhere.)
- * The z rows assume each chip sits behind the glass,
- * facing away from it, and the remaining axis follows from both frames'
- * handedness (the chip's is right-handed, the panel's x right, y down, z out
- * is not). Tilts, flicks and shakes come right whatever the map; which side a
- * tilt names, `orientation` and auto-rotate follow it. */
+ * The AMOLED's z row assumes its chip sits behind the glass, facing away
+ * from it, and the remaining axis follows from both frames' handedness (the
+ * chip's is right-handed, the panel's x right, y down, z out is not). The
+ * Sticky's chip faces the glass (2026-12-05, an SSD2677 board): lying face
+ * up it read +1 g on the chip's z, and under x=-y,y=x,z=-z auto-rotate stood
+ * both portraits upside down while landscape was right. Tilts, flicks and
+ * shakes come right whatever the map; which side a tilt names, `orientation`
+ * and auto-rotate follow it. */
 static const struct {
     const char *preset;
     const char *axes;
 } k_board_axes[] = {
     {"waveshare_esp32_s3_touch_amoled_1_75", "x=y,y=-x,z=-z"},
-    {"seeed_reterminal_sticky", "x=-y,y=x,z=-z"},
+    {"seeed_reterminal_sticky", "x=y,y=x,z=z"},
     /* Face up reads +1 g on the chip's z (the bench, 2026-12-03); x and y
      * are Espressif's bubble level's (esp-mosaico-claw
      * mosaic_imu_platform.c): chip x along the screen's width, y up it. */
