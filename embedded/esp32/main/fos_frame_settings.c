@@ -227,7 +227,7 @@ char *fos_frame_settings_json(void)
     if (fos_imu_present()) put(&out, config->auto_rotate ? ",\"autoRotate\":true" : ",\"autoRotate\":false");
     /* A panel with an experimental waveform (docs/epaper-waveforms.md)
      * offers the ones it has; the page has the words and the credits. */
-    unsigned waves = EPD_WaveformsForPanel(fos_display_selected_panel());
+    unsigned waves = fos_display_waveforms();
     if (waves != (1u << EPD_WAVEFORM_STOCK)) {
         put_pair(&out, "epaperWaveform", fos_config_epaper_waveform_name(config->epaper_waveform));
         put(&out, ",\"epaperWaveforms\":[");
@@ -462,7 +462,7 @@ void fos_frame_settings_apply(const char *json)
     bool wave = false;
     if (cJSON_IsString(epaper_waveform) &&
         fos_config_parse_epaper_waveform(epaper_waveform->valuestring, &wave_code) &&
-        (EPD_WaveformsForPanel(fos_display_selected_panel()) & (1u << wave_code)) &&
+        (fos_display_waveforms() & (1u << wave_code)) &&
         wave_code != config->epaper_waveform) {
         config->epaper_waveform = wave_code;
         restart = true;

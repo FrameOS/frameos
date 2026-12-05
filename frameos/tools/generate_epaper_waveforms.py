@@ -226,7 +226,33 @@ def gen_nim(default: str, waves: list[dict]) -> str:
             ]
         )
     lines.append("]")
+    # What the frame's page shows (system/sceneSettings): the words composed
+    # here, so a device carries them and nothing else of the table.
+    lines.extend(
+        [
+            "",
+            "## The frame page's: each waveform's id, title and the note under the",
+            "## field (summary, warning, credit). An ESP32 carries this and not the above.",
+            f"const EpaperWaveformPages*: array[{len(waves)}, tuple[id, title, note: string]] = [",
+        ]
+    )
+    for w in waves:
+        lines.append(f"  ({nim_string(w['id'])}, {nim_string(w['title'])}, {nim_string(page_note(w))}),")
+    lines.append("]")
     return "\n".join(lines) + "\n"
+
+
+def page_note(wave: dict) -> str:
+    """The frame page's words under the field: what it does, its warning and
+    whose work it is (the credit shows wherever a waveform is picked)."""
+    note = wave["summary"]
+    if wave["warning"]:
+        note += " " + wave["warning"]
+    credit = wave["credit"]
+    if credit["author"]:
+        url = credit["url"].removeprefix("https://")
+        note += f" From {credit['work']} by {credit['author']} ({credit['license']}): {url}."
+    return note
 
 
 def gen_python(default: str, waves: list[dict]) -> str:

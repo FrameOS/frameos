@@ -558,10 +558,11 @@ proc frameFields(self: SceneSettingsScene, info: JsonNode, autoScale: string): J
       # the host hands over the ids it has, the words are the table's.
       var wave = field("epaperWaveform", "Waveform", "string")
       options = newJArray()
-      for id in waves.elems:
-        let known = epaperWaveform(id.getStr())
-        if known.id == id.getStr():
-          options.elems.add option(known.id, known.title)
+      for k in 0 ..< waves.len:
+        let id = waves[k].getStr()
+        let page = EpaperWaveformPages[epaperWaveformPage(id)]
+        if page.id == id:
+          options.elems.add option(page.id, page.title)
       wave.put("options", options)
       result.elems.add wave
     var scale = field("renderScale", "Scale", "float")
@@ -1195,23 +1196,9 @@ proc note(list: SvgNode, look: Look, text: string) =
 proc waveformNote(id: string): string =
   ## Under the Waveform field: what the picked one does, its warning and
   ## whose work it is (docs/epaper-waveforms.md: the credit shows whenever it
-  ## is picked), and that a new one restarts the frame.
-  let wave = epaperWaveform(id)
-  result = wave.summary
-  if wave.warning.len > 0:
-    result.add ' '
-    result.add wave.warning
-  if wave.credit.author.len > 0:
-    result.add " From "
-    result.add wave.credit.work
-    result.add " by "
-    result.add wave.credit.author
-    result.add " ("
-    result.add wave.credit.license
-    result.add "): "
-    result.add wave.credit.url.replace("https://", "")
-    result.add '.'
-  result.add " A new waveform restarts the frame."
+  ## is picked; the generator writes them as one), and that a new one
+  ## restarts the frame.
+  EpaperWaveformPages[epaperWaveformPage(id)].note & " A new waveform restarts the frame."
 
 proc pageList(self: SceneSettingsScene, look: Look, padX, padY: int): SvgNode =
   ## The fields of the page showing, and on the service keys what they do.
@@ -1683,10 +1670,10 @@ proc frameList(self: SceneSettingsScene, look: Look, info, fields: JsonNode, aut
           s.add "Automatic ("
           s.add scaleLabel(autoScale)
           s.add ')'
-        let wave = epaperWaveform(info.str("epaperWaveform"))
-        if wave.code != 0:
+        let wave = epaperWaveformPage(info.str("epaperWaveform"))
+        if wave != 0:
           s.add " \xc2\xb7 "
-          s.add wave.title
+          s.add EpaperWaveformPages[wave].title
       of SLayout:
         s = self.layoutName()
         shown = s.len > 0

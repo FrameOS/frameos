@@ -42,6 +42,7 @@
 #include "fos_rotation.h"
 #include "fos_touch.h"
 #include "lcd_qspi_amoled.h"
+#include "fos_epaper_waveforms_gen.h"
 #include "fos_bt.h"
 #include "lcd_st7701s_rgb.h"
 #include "esp_private/esp_clk.h"
@@ -1275,11 +1276,13 @@ static int cmd_set(int argc, char **argv)
         /* docs/epaper-waveforms.md: experimental, at the panel's own risk. */
         uint8_t code;
         if (!fos_config_parse_epaper_waveform(value, &code)) {
-            printf("epaper_waveform must be stock, fastwave or spectra6-fast\n");
+            printf("epaper_waveform is one of:");
+            for (int c = 0; c < EPD_WAVEFORM_COUNT; c++) printf(" %s", EPD_WaveformId(c));
+            printf("\n");
             return 1;
         }
         config->epaper_waveform = code;
-        printf("epaper_waveform saved; takes effect at the next boot\n");
+        printf("%s saved; takes effect at the next boot\n", key);
     }
     else if (strcmp(key, "led_type") == 0) {
         uint8_t type;

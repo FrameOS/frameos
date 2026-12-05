@@ -44,6 +44,8 @@ static int8_t s_panel_pins[7] = {-1, -1, -1, -1, -1, -1, -1};
  * that reaches the glass goes through fos_display_blit or fos_display_update
  * and is copied here, whoever drew it (a status screen, an overlay). */
 static const fos_panel_partial_t *s_partial = NULL;
+/* The waveforms the panel offers, a bit per code (fos_display_waveforms). */
+static unsigned s_waveforms = 1u << EPD_WAVEFORM_STOCK;
 static void partial_shutdown(void);
 static uint8_t *s_glass = NULL;
 static bool s_glass_known = false;
@@ -220,8 +222,9 @@ esp_err_t fos_display_init(const fos_display_config_t *config)
     /* The experimental waveform (docs/epaper-waveforms.md), before the
      * panel's first init: the Spectra 6 one is made there. Only on a panel
      * that offers it; any other runs its own. */
+    s_waveforms = EPD_WaveformsForPanel(entry->name);
     int waveform = config->epaper_waveform;
-    if (waveform != EPD_WAVEFORM_STOCK && !(EPD_WaveformsForPanel(entry->name) & (1u << waveform))) {
+    if (waveform != EPD_WAVEFORM_STOCK && !(s_waveforms & (1u << waveform))) {
         ESP_LOGW(TAG, "waveform %s is not one panel %s offers; stock",
                  EPD_WaveformId(waveform) ? EPD_WaveformId(waveform) : "?", entry->name);
         waveform = EPD_WAVEFORM_STOCK;
@@ -309,6 +312,7 @@ void fos_display_set_i2c_lender(void *(*lend_bus)(int sda, int scl))
 
 bool fos_display_present(void) { return s_panel != NULL; }
 const char *fos_display_selected_panel(void) { return s_panel ? s_panel->name : "none"; }
+unsigned fos_display_waveforms(void) { return s_waveforms; }
 int fos_display_width(void) { return s_panel ? s_panel->width : 0; }
 int fos_display_height(void) { return s_panel ? s_panel->height : 0; }
 fos_pixel_format_t fos_display_format(void)

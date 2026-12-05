@@ -58,6 +58,9 @@ bool fos_display_present(void);  /* false for panel "none" */
  * whole panel table compiled in, fos_display_panel_name(0) is just the first
  * table entry — never use it to mean "the selected panel". */
 const char *fos_display_selected_panel(void);
+/* The experimental waveforms that panel offers, a bit per code, the panel's
+ * own always (docs/epaper-waveforms.md; EPD_WaveformsForPanel, once). */
+unsigned fos_display_waveforms(void);
 int fos_display_width(void);
 int fos_display_height(void);
 fos_pixel_format_t fos_display_format(void);

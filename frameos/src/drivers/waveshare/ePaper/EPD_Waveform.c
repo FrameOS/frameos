@@ -521,18 +521,22 @@ int EPD_S6_FastFromLive(const uint8_t *raw, size_t len, uint8_t *table, EPD_S6_I
 
 const char *EPD_S6_Problem(int problem)
 {
-    switch (problem) {
-    case EPD_S6_OK: return "ok";
-    case EPD_S6_NO_TABLE: return "no table read";
-    case EPD_S6_STRUCTURE: return "table unlike the sets the recipe was made from";
-    case EPD_S6_LUTC_SHORT: return "shared timeline shorter than a slot";
-    case EPD_S6_TOO_LONG: return "block over 20000 frames";
-    case EPD_S6_CHARGE: return "charge out of balance";
-    case EPD_S6_BORDER: return "border slot empty";
-    case EPD_S6_HANG: return "hang pattern";
-    case EPD_S6_VCOM_SWING: return "VCOM swing";
-    case EPD_S6_NOT_FASTER: return "not faster than stock";
-    case EPD_S6_BAD_RAILS: return "rails outside the stock range";
-    default: return "unknown";
-    }
+    /* One string, the names in the enum's order (a switch of returns is
+     * twice the flash). */
+    static const char names[] = "ok\0"
+                                "no table read\0"
+                                "table unlike the sets the recipe was made from\0"
+                                "shared timeline shorter than a slot\0"
+                                "block over 20000 frames\0"
+                                "charge out of balance\0"
+                                "border slot empty\0"
+                                "hang pattern\0"
+                                "VCOM swing\0"
+                                "not faster than stock\0"
+                                "rails outside the stock range\0"
+                                "unknown";
+    if (problem < EPD_S6_OK || problem > EPD_S6_BAD_RAILS) problem = EPD_S6_BAD_RAILS + 1;
+    const char *name = names;
+    while (problem-- > 0) name += strlen(name) + 1;
+    return name;
 }
