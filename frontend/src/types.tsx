@@ -189,7 +189,7 @@ export interface FrameType {
     imu?: boolean | null
     /** ESP32 only: auto-rotate, the picture turned upright as the frame is turned (`auto_rotate`, 2026.11.17+). */
     autoRotate?: boolean | null
-    /** The experimental e-paper waveform picked (`epaper_waveform`, docs/epaper-waveforms.md, 2026.12.1+). */
+    /** The experimental e-paper waveform picked (`epaper_waveform`, docs/epaper-waveforms.md, 2026.12.2+). */
     epaperWaveform?: string | null
     /**
      * The processor speed setting (`cpu_mode`) and the clock it gave, in MHz:

@@ -206,7 +206,7 @@ export function cloudFrameSupportsCpuMode(frameosVersion: string | null | undefi
 }
 
 /** Firmware from here on takes the experimental e-paper waveform. */
-export const epaperWaveformCloudFrameSettingsMinVersion = '2026.12.1'
+export const epaperWaveformCloudFrameSettingsMinVersion = '2026.12.2'
 
 /**
  * `epaper_waveform` (docs/epaper-waveforms.md; frame.json
@@ -499,7 +499,7 @@ export const allCloudFrameSettingKeys: readonly CloudFrameSettingKey[] = Array.f
     ...esp32FrameSettingsOnScreenCloudFrameSettingKeys,
     // Both profiles' since 2026.11.15, so no longer among the ESP32-only keys.
     ...cpuModeCloudFrameSettingKeys,
-    // Both profiles' since 2026.12.1.
+    // Both profiles' since 2026.12.2.
     ...epaperWaveformCloudFrameSettingKeys,
     ...esp32PowerSettingKeys,
   ])

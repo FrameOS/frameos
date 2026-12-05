@@ -45,7 +45,7 @@ It also holds the cloud contract (`docs/cloud-frames-contract.json`
 
 | where | how |
 |---|---|
-| FrameOS Cloud | the contract's `epaper_waveform` (`set_settings`, a restart; since 2026.12.1 on Linux and the ESP32); the frame reports `hardware.epaperWaveform` and the mirror follows it |
+| FrameOS Cloud | the contract's `epaper_waveform` (`set_settings`, a restart; since 2026.12.2 on Linux and the ESP32); the frame reports `hardware.epaperWaveform` and the mirror follows it |
 | a backend | `device_config.epaperWaveform` (a USB provisioning writes `epaper_waveform`); a Pi gets it in frame.json `deviceConfig.epaperWaveform` with its next deploy, an ESP32 on its settings pull (`epaperWaveform`) |
 | the frame's page | Display, "Waveform", only on a panel that offers more than stock (the host hands over `epaperWaveforms`, the ids its panel has, and `epaperWaveform`); the page has the words; a new one restarts the frame and the plane adopts it from the `settings:frame` line |
 | an ESP32's console | `set epaper_waveform fastwave` (or `stock`, `spectra6-fast`; NVS `epd_waveform`, the code; next boot) |

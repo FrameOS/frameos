@@ -226,7 +226,7 @@ export interface FrameSettingsContextValue extends FrameSettingsProps {
   /**
    * The experimental e-paper waveform (docs/epaper-waveforms.md), only for a
    * panel that offers more than its own (utils/epaperWaveform.ts), null
-   * elsewhere. The cloud pushes `epaper_waveform` (2026.12.1+); a backend
+   * elsewhere. The cloud pushes `epaper_waveform` (2026.12.2+); a backend
    * keeps `epaperWaveform` in device_config (a Pi's frame.json deviceConfig,
    * an ESP32's settings poll), as the frame's own admin page does. Also set
    * on the frame page, which both planes adopt. `picked` is the one the
@@ -900,8 +900,8 @@ export function FrameSettingsProvider({
               surface === 'frameAdmin'
                 ? 'Saving restarts the frame.'
                 : isEmbeddedMode
-                  ? 'The frame takes it at its next settings check (FrameOS 2026.12.1 or newer) and restarts.'
-                  : 'The frame takes it with the next deploy (FrameOS 2026.12.1 or newer).',
+                  ? 'The frame takes it at its next settings check (FrameOS 2026.12.2 or newer) and restarts.'
+                  : 'The frame takes it with the next deploy (FrameOS 2026.12.2 or newer).',
           }
   const setEpaperWaveform = (id: string): void => {
     if (cloudProfile) {
