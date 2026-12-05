@@ -327,6 +327,10 @@ static void test_s6_refusals(void)
     CHECK(EPD_S6_Check(e, pwr, 0x3F, NULL) == EPD_S6_TOO_LONG);
 
     CHECK(strcmp(EPD_S6_Problem(EPD_S6_CHARGE), "charge out of balance") == 0);
+    CHECK(strcmp(EPD_S6_Problem(EPD_S6_OK), "ok") == 0);
+    CHECK(strcmp(EPD_S6_Problem(EPD_S6_BAD_RAILS), "rails outside the stock range") == 0);
+    CHECK(strcmp(EPD_S6_Problem(EPD_S6_BAD_RAILS + 1), "unknown") == 0);
+    CHECK(strcmp(EPD_S6_Problem(-1), "unknown") == 0);
 }
 
 /* Every check; the number that failed (each printed). */

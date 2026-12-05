@@ -20,6 +20,14 @@ proc epaperWaveform*(id: string): EpaperWaveform =
       return wave
   EpaperWaveforms[0]
 
+proc epaperWaveformPage*(id: string): int =
+  ## The frame page's entry of that id (EpaperWaveformPages), or the panel's
+  ## own for one this build does not know.
+  for i, page in EpaperWaveformPages:
+    if page.id == id:
+      return i
+  0
+
 proc normalizeEpaperWaveform*(id: string): string =
   epaperWaveform(id).id
 
