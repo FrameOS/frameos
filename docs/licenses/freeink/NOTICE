@@ -1,0 +1,11 @@
+FreeInk SDK
+Copyright (c) 2026 FreeInk
+
+Licensed under the MIT License. See the LICENSE file.
+
+Source: https://github.com/Free-Ink/freeink-sdk (commit f1e1d2b)
+
+The SSD2677 RAM waveform's transport (its seven header bytes, the six tables
+of eight groups and the drive selectors) in FrameOS's "Pulse" waveform comes
+from libs/display/FreeInkDisplay/src/lut/Ssd2677Luts.h and
+driver/Ssd2677Driver.cpp, by way of SolarOS (docs/licenses/solar_os/).

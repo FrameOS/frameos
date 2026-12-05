@@ -43,6 +43,7 @@
 #include "fos_touch.h"
 #include "lcd_qspi_amoled.h"
 #include "fos_epaper_waveforms_gen.h"
+#include "epd_3in97_ssd2677.h"
 #include "fos_bt.h"
 #include "lcd_st7701s_rgb.h"
 #include "esp_private/esp_clk.h"
@@ -2645,6 +2646,25 @@ static int cmd_mic(int argc, char **argv)
     return total > 0 ? 0 : 1;
 }
 
+/* The pulse waveform's profile on the reTerminal Sticky's SSD2677 glass
+ * (docs/epaper-waveforms.md "Pulse"), for the bench: until the next boot. */
+static int cmd_pulse(int argc, char **argv)
+{
+    if (!fos_display_pulsing()) {
+        printf("pulse: not on the pulse waveform\n");
+        return 1;
+    }
+    volatile uint8_t *profile = fos_ssd2677_pulse_profile;
+    for (int i = 1; i < argc && i <= 4; i++) {
+        int value = atoi(argv[i]);
+        int most = i == 4 ? FOS_SSD2677_PULSE_MAX_FRAMES : FOS_SSD2677_PULSE_MAX_DRIVES;
+        if (value >= 1 && value <= most) profile[i - 1] = (uint8_t)value;
+    }
+    printf("pulse: %u to white, %u to black, %u first after a full refresh; %u frames\n", profile[0], profile[1],
+           profile[2], profile[3]);
+    return 0;
+}
+
 static int cmd_help(int argc, char **argv);
 
 /* The commands, found by name in this table. ESP-IDF's registry
@@ -2670,6 +2690,7 @@ static const fos_console_cmd_t s_commands[] = {
         {.command = "imu", .help = "imu — the accelerometer's reading, in thousandths of g", .func = cmd_imu},
         {.command = "i2c", .help = "i2c [sync] — probe the I2C buses again; the clock, the charger, the gauge; sync writes the clock", .func = cmd_i2c},
         {.command = "touch", .help = "touch [tap <x> <y> [ms] | drag <x0> <y0> <x1> <y1> [ms] [amp] [waves]] — the touch panel's controller and its last point; a finger made up", .func = cmd_touch},
+        {.command = "pulse", .help = "pulse [white [black [first [frames]]]] — the pulse waveform's profile, until the next boot", .func = cmd_pulse},
         {.command = "lcd", .help = "lcd [reset|pclk <MHz>] — an RGB LCD's scan-out (frames off schedule, the pixel clock), a QSPI AMOLED's pushes", .func = cmd_lcd},
         {.command = "mic", .help = "mic [seconds] — record from the microphone and print the level", .func = cmd_mic},
         {.command = "set", .help = "set <key> <value> — persist a config value", .func = cmd_set},

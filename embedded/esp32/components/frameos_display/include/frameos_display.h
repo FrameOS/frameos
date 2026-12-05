@@ -351,6 +351,14 @@ uint32_t fos_display_refresh_ms(void);
 /* Parts of the picture were drawn roughly while someone tapped and nobody has
  * for a while: pack the canvas and hand it to fos_display_update, not as input. */
 bool fos_display_settle_due(int64_t now_us);
+/* The pulse waveform (docs/epaper-waveforms.md "Pulse"): the glass has not
+ * reached the last picture, and the next pulse towards it, started and not
+ * waited for (nothing while the last one runs). The waits between renders
+ * call it while it is due, a tick apart. */
+bool fos_display_pulses_due(void);
+/* The pulse waveform is picked (its profile: epd_3in97_ssd2677.h). */
+bool fos_display_pulsing(void);
+void fos_display_pulse_step(void);
 void fos_display_park(void);
 
 /* Before a restart (main.c adds it to fos_on_restart): a refresh in flight

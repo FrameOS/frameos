@@ -1,0 +1,20 @@
+SolarOS
+Copyright 2026 nilseuropa
+
+Licensed under the Apache License, Version 2.0. See the LICENSE file.
+
+Source: https://github.com/nilseuropa/solar_os (commit 1276700)
+
+FrameOS's "Pulse" waveform for the reTerminal Sticky's SSD2677 glass
+(embedded/esp32/components/frameos_display/epd_3in97_ssd2677_pack.c and
+epd_3in97_ssd2677.c) ports SolarOS's src/drivers/epd_ssd2677_waveform.c, its
+pulse driving of src/drivers/epd_ssd2677.c and the pixel budget described in
+doc/developer/epd-pixel-budget.md and doc/ssd2677-waveform.md. What FrameOS
+changed: the pulse counts are four bit planes over FrameOS's frame buffer
+instead of SolarOS's tiles; the pulses run on FrameOS's render task between
+renders instead of a worker task; one profile (4 frames, 8 drives, 85 Hz) and
+no tuning; no inversion; the full refresh that clears the ghosts is FrameOS's
+own count of the glass's wear.
+
+SolarOS took the waveform's transport from FreeInk's SDK (MIT License); see
+docs/licenses/freeink/.
