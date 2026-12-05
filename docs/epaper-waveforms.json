@@ -1,5 +1,5 @@
 {
-  "$comment": "Experimental e-paper waveforms a frame can pick instead of its panel's own (docs/epaper-waveforms.md). One setting on both planes and on the frame's page: the cloud contract's `epaper_waveform` (its enum is these ids), a backend's device_config.epaperWaveform, frame.json deviceConfig.epaperWaveform, the ESP32's NVS `epd_waveform` (the code). After editing run python3 frameos/tools/generate_epaper_waveforms.py (the backend suite runs its --check). `panels` are driver names as a frame reports them (the Pi's device without `waveshare.`, the ESP32's panel); a waveform is offered only on them. `credit` is shown wherever the waveform is picked: every plane's settings and the frame's own page.",
+  "$comment": "Experimental e-paper waveforms a frame can pick instead of its panel's own (docs/epaper-waveforms.md). One setting on both planes and on the frame's page: the cloud contract's `epaper_waveform` (its enum is these ids), a backend's device_config.epaperWaveform, frame.json deviceConfig.epaperWaveform, the ESP32's NVS `epd_waveform` (the code). After editing run python3 frameos/tools/generate_epaper_waveforms.py (the backend suite runs its --check). `panels` are driver names as a frame reports them (the Pi's device without `waveshare.`, the ESP32's panel); a waveform is offered only on them. What clears the ghosts a waveform leaves: a stock refresh every `stockEvery`th, or `ghostRule` (true: the frame's own count of the glass's wear, fos_partial_refresh.h, decides the full refresh). `credit` is shown wherever the waveform is picked: every plane's settings and the frame's own page.",
   "default": "stock",
   "waveforms": [
     {
@@ -38,6 +38,22 @@
         "authorUrl": "https://github.com/jonasniesner",
         "url": "https://github.com/jonasniesner/epaper-lut-research",
         "license": "MIT and CC BY 4.0"
+      }
+    },
+    {
+      "id": "pulse",
+      "code": 3,
+      "title": "Pulse",
+      "summary": "Black and white changes in short pulses of about 60 ms, each taking a pixel part of the way, so moving things show many times a second and settle a moment later. The panel counts as fast: scenes animate. A full refresh clears the ghosts when FrameOS counts enough of them.",
+      "panels": ["EPD_3in97_SSD2677"],
+      "ghostRule": true,
+      "warning": "Experimental. A waveform tuned by its author on one reTerminal Sticky, not by the glass's maker, and not adjusted for temperature: it may leave ghosts or stains, and fast updates wear the glass.",
+      "credit": {
+        "work": "SolarOS",
+        "author": "nilseuropa",
+        "authorUrl": "https://github.com/nilseuropa",
+        "url": "https://github.com/nilseuropa/solar_os",
+        "license": "Apache-2.0"
       }
     }
   ]

@@ -8,9 +8,11 @@ waveform is.
 
 **Experimental.** These waveforms drive panels outside what their makers sell
 them for. Fast updates wear the glass, ghosts and stains may not come clean,
-and a custom waveform can damage a panel for good. FrameOS has not yet run
-either on a panel of its own (2026-12-05): the tables and the checks are
-tested on the host, the drivers' sequences are the authors' own.
+and a custom waveform can damage a panel for good. FrameOS has run only Pulse
+on a panel of its own, one reTerminal Sticky (2026-12-05: about 9.5 pictures a
+second of the DVD logo, with visible ghosting on 8 pulses a change); Fastwave
+and Spectra 6 fast refresh not yet: the tables and the checks are tested on
+the host, the drivers' sequences are the authors' own.
 
 ## The table: `docs/epaper-waveforms.json`
 
@@ -19,11 +21,13 @@ tested on the host, the drivers' sequences are the authors' own.
 | `stock` | the panel's own waveforms | every panel |
 | `fastwave` | black and white updates in about 0.1 s, no flash | `EPD_1in54_V2` (SSD1681), `EPD_4in26` and the X4 Pro's SSD1677 batches (`EPD_4in26_X4PRO`), `EPD_5in79` / `EPD_5in79_BW` (two SSD1683s) |
 | `spectra6-fast` | a full Spectra 6 color refresh about a quarter shorter | `EPD_7in3e` (SPD1657A) |
+| `pulse` | black and white in short pulses that settle a picture over several; the panel counts as fast | `EPD_3in97_SSD2677` (the reTerminal Sticky's SSD2677) |
 
 Each entry has a `title`, a `summary`, a `warning`, the `panels` it is offered
 on (driver names as a frame reports them: the Pi's `device` without
-`waveshare.`, the ESP32's panel), `stockEvery` and a `credit` (`work`,
-`author`, `url`, `license`). `python3 frameos/tools/generate_epaper_waveforms.py`
+`waveshare.`, the ESP32's panel), what clears the ghosts it leaves
+(`stockEvery`, or `ghostRule: true` for the frame's own count of the glass's
+wear) and a `credit` (`work`, `author`, `url`, `license`). `python3 frameos/tools/generate_epaper_waveforms.py`
 writes the copies:
 
 - `frameos/src/drivers/waveshare/ePaper/EPD_Waveform_gen.h` (the panel drivers,
@@ -67,7 +71,10 @@ and checks, and the rule every hook follows:
   `stockEvery`-th** (10): a full refresh clears what fast ones leave.
   `EPD_Waveform_Take(code)` says whether this refresh may be the experimental
   one and `EPD_Waveform_Note(custom)` counts what ran. The count survives an
-  ESP32's deep sleep (`RTC_NOINIT_ATTR`).
+  ESP32's deep sleep (`RTC_NOINIT_ATTR`). A waveform with `ghostRule` (Pulse)
+  runs only in a partial-update panel's updates, and the display layer's own
+  count of the glass's wear (`fos_partial_refresh.h`) decides its full
+  refreshes, which are stock.
 - **Anything that fails runs the panel's own.** No exception is a reason to
   leave a frame blank.
 
@@ -100,24 +107,46 @@ with both frame counts.
 A Raspberry Pi 5's SPI (RP1) has no 3-wire mode: there the read fails and
 every refresh is stock.
 
+### Pulse
+
+The reTerminal Sticky's SSD2677 glass (`EPD_3in97_SSD2677`, the boards from
+November 2026), on the ESP32: SolarOS's pulse waveform
+(`epd_3in97_ssd2677_pack.c`, `epd_3in97_ssd2677.c`). At the partial init the
+driver resets the controller (which lets the factory waveform go) and loads a
+535-byte waveform into its RAM (`0x20`: seven parameter bytes, then six tables
+of eight 11-byte groups for VCOM, the pixel codes `00`, `01`, `10`, `11` and
+the power mode), the panel setting left as it is so the OTP's voltages stay.
+That waveform is a **pulse**: 4 frames at a fixed 85 Hz (`0x30 = 0x05`), about
+60 ms, that moves a pixel coded `01` part of the way to white and one coded
+`10` part of the way to black, and holds `00` and `11` at VCOM.
+
+So a picture is not one update but a budget: a pixel whose target turns gets
+8 pulses towards it (four bit planes of counts, `fos_ssd2677_pulses_t`, 240 KB
+of PSRAM), a new picture retargets between pulses (a pixel that turns back
+gets a new budget the other way, one whose target stays keeps what it has
+left), and each pulse sends only the rectangle where pulses are left (`0x83`,
+with the last pulse's, whose finished pixels go back to held), each pixel in
+it towards its target or held. A partial update is one pulse, started and not
+waited for; the display layer runs the rest between renders
+(`fos_display_pulse_step`, from the idle wait and the wait between animation
+frames, a tick apart) and drains them before the panel is put away
+(`fos_display_park`). With it the panel is **fast** (`fos_display_fast`): a
+scene below a second animates, and `app.frame.fast` is true. Full refreshes
+stay the factory's, by the frame's count of the glass's wear (`ghostRule`).
+
+The controller and the pulse are SolarOS's measurements, not its maker's;
+the waveform is not adjusted for temperature. How far 8 pulses take a pixel
+depends on the glass and the room: the console's `pulse [white [black
+[frames]]]` sets the pulses a change gets towards white and towards black
+(1 to 15) and the frames a pulse (1 to 32, the waveform loaded again at the
+next update), until the next boot, so a profile can be tried on a frame
+before it is anyone's default. The plane's settings offer a
+waveform by the panel the board reports, and a Sticky reports `EPD_3in97`
+whichever glass it found: until it reports the glass, Pulse is picked on the
+frame's own page or with `set epaper_waveform pulse` on its console.
+
 ## Panels that stay stock
 
-- **The reTerminal Sticky's SSD2677** (`EPD_3in97_SSD2677`, the boards from
-  November 2026): FrameOS drives it on its OTP waveforms, picked by a code
-  written to TSSET (`0xE6`, `fos_ssd2677_waveform`), and has no waveform of
-  its own for it yet. The controller does take one: command `0x20` loads a
-  535-byte RAM waveform (seven parameter bytes, then six tables of eight
-  11-byte groups: VCOM and the pixel codes `00`, `01`, `10`, `11`), as
-  [FreeInk's SDK](https://github.com/Free-Ink/freeink-sdk) does, and
-  [SolarOS](https://github.com/nilseuropa/solar_os) by
-  [nilseuropa](https://github.com/nilseuropa) (Apache License 2.0) has a short
-  pulse waveform calibrated on this very glass (`doc/ssd2677-waveform.md`
-  there), which it runs by default. That is not Fastwave's shape: each pixel
-  gets a budget of short pulses (4 frames at 85 Hz, ~60 ms each) until it
-  settles, and the drive masks are not old and new pictures. A port is its own
-  waveform in the table, with SolarOS's and FreeInk's credit. (The LUT research
-  recorded this panel as "stock only, abandoned", R-0058 in its
-  `docs/results.md`, before that work.)
 - **The Sticky's SSD1677** (`EPD_3in97`, the boards before): Fastwave's Seeed
   4.26" port has the same controller, on other glass. Its porting guide
   (`docs/NEW-PANEL.md` upstream) says to measure each panel's frame period,
@@ -143,6 +172,12 @@ links to its repository and the author's name to their GitHub (`authorUrl`).
   for findings several of its results build on. It was discussed on r/eink:
   [the Spectra 6 reverse engineering](https://www.reddit.com/r/eink/comments/1y1vhpy/i_did_some_reverse_engineering_on_e_ink_spectra_6/)
   and [the color panels' waveforms](https://www.reddit.com/r/eink/comments/1y55488/i_reverseengineered_the_waveforms_of_colour/).
+- **Pulse**: [SolarOS](https://github.com/nilseuropa/solar_os) by
+  [nilseuropa](https://github.com/nilseuropa), Apache License 2.0
+  (`docs/licenses/solar_os/`: its LICENSE and FrameOS's NOTICE), which took
+  the waveform's transport from [FreeInk's SDK](https://github.com/Free-Ink/freeink-sdk),
+  MIT License (`docs/licenses/freeink/`). `epd_3in97_ssd2677_pack.c` names the
+  files it ports, the commits, and what FrameOS changed.
 
 Spectra is a trademark of E Ink Holdings. Neither FrameOS nor these projects
 are affiliated with or endorsed by E Ink or any controller or panel maker.
@@ -150,7 +185,8 @@ are affiliated with or endorsed by E Ink or any controller or panel maker.
 ## Adding a waveform
 
 1. An entry in `docs/epaper-waveforms.json` (a new `code`, its panels, its
-   credit with the author's GitHub, and its warning) and the id in the cloud contract's
+   credit with the author's GitHub, its warning and what clears its ghosts:
+   `stockEvery` or `ghostRule`) and the id in the cloud contract's
    `epaper_waveform` enum; run both generators.
 2. Its builder or recipe in `EPD_Waveform.c` with checks in
    `frameos/src/drivers/waveshare/tests/epd_waveform_checks.c`.

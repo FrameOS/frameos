@@ -2645,6 +2645,27 @@ static int cmd_mic(int argc, char **argv)
     return total > 0 ? 0 : 1;
 }
 
+/* The pulse waveform's profile on the reTerminal Sticky's SSD2677 glass
+ * (docs/epaper-waveforms.md "Pulse"), for the bench: until the next boot. */
+static int cmd_pulse(int argc, char **argv)
+{
+    if (!fos_display_pulsing()) {
+        printf("pulse: the panel is not on the pulse waveform (set epaper_waveform pulse, restart)\n");
+        return 1;
+    }
+    if (argc > 1) {
+        unsigned white = (unsigned)atoi(argv[1]);
+        unsigned black = argc > 2 ? (unsigned)atoi(argv[2]) : white;
+        unsigned frames = argc > 3 ? (unsigned)atoi(argv[3]) : 0;
+        fos_display_pulse_tune(white, black, frames);
+    }
+    unsigned white = 0, black = 0, frames = 0;
+    fos_display_pulse_profile(&white, &black, &frames);
+    printf("pulse: %u pulses to white, %u to black, %u frames each at 85 Hz (~%u ms a pulse)\n", white, black, frames,
+           (frames + 1) * 12);
+    return 0;
+}
+
 static int cmd_help(int argc, char **argv);
 
 /* The commands, found by name in this table. ESP-IDF's registry
@@ -2670,6 +2691,7 @@ static const fos_console_cmd_t s_commands[] = {
         {.command = "imu", .help = "imu — the accelerometer's reading, in thousandths of g", .func = cmd_imu},
         {.command = "i2c", .help = "i2c [sync] — probe the I2C buses again; the clock, the charger, the gauge; sync writes the clock", .func = cmd_i2c},
         {.command = "touch", .help = "touch [tap <x> <y> [ms] | drag <x0> <y0> <x1> <y1> [ms] [amp] [waves]] — the touch panel's controller and its last point; a finger made up", .func = cmd_touch},
+        {.command = "pulse", .help = "pulse [white [black [frames]]] — the pulse waveform's pulses a change towards white and black (1-15) and frames a pulse (1-32), until the next boot", .func = cmd_pulse},
         {.command = "lcd", .help = "lcd [reset|pclk <MHz>] — an RGB LCD's scan-out (frames off schedule, the pixel clock), a QSPI AMOLED's pushes", .func = cmd_lcd},
         {.command = "mic", .help = "mic [seconds] — record from the microphone and print the level", .func = cmd_mic},
         {.command = "set", .help = "set <key> <value> — persist a config value", .func = cmd_set},

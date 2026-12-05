@@ -44,6 +44,11 @@ static int8_t s_panel_pins[7] = {-1, -1, -1, -1, -1, -1, -1};
  * that reaches the glass goes through fos_display_blit or fos_display_update
  * and is copied here, whoever drew it (a status screen, an overlay). */
 static const fos_panel_partial_t *s_partial = NULL;
+/* The frame picked the pulse waveform (the SSD2677's, docs/epaper-waveforms.md
+ * "Pulse"): a partial update is a pulse of about 60 ms, the panel is fast
+ * (a scene below a second animates), and the pulses that settle a picture
+ * run between renders (fos_display_pulse_step). */
+static bool s_pulses = false;
 /* The waveforms the panel offers, a bit per code (fos_display_waveforms). */
 static unsigned s_waveforms = 1u << EPD_WAVEFORM_STOCK;
 static void partial_shutdown(void);
@@ -230,6 +235,7 @@ esp_err_t fos_display_init(const fos_display_config_t *config)
         waveform = EPD_WAVEFORM_STOCK;
     }
     EPD_SetWaveform(waveform);
+    s_pulses = waveform == EPD_WAVEFORM_PULSE;
     if (waveform != EPD_WAVEFORM_STOCK) {
         ESP_LOGI(TAG, "waveform %s (experimental)", EPD_WaveformId(waveform));
     }
@@ -337,7 +343,7 @@ bool fos_display_is_lcd(void)
 
 bool fos_display_fast(void)
 {
-    return fos_display_is_lcd() || (s_panel && strncmp(s_panel->name, "RLCD_", 5) == 0);
+    return fos_display_is_lcd() || (s_panel && strncmp(s_panel->name, "RLCD_", 5) == 0) || s_pulses;
 }
 
 /* The QSPI AMOLED's driver (lcd_qspi_amoled.c) rather than the RGB LCD's:
@@ -1159,6 +1165,8 @@ bool fos_display_keeps_picture(void)
 
 static void log_wear(const char *kind, size_t changed, const fos_ghost_wear_t *wear)
 {
+    /* A pulse a frame: a line each would cost frames on the 115200 console. */
+    if (s_pulses && kind == k_refresh_kind[FOS_REFRESH_PARTIAL]) return;
     printf("display: %s, %u bytes changed, ghosts %lu.%lu deep, %lu of %lu tiles worn\n", kind, (unsigned)changed,
            (unsigned long)wear->deepest / 10, (unsigned long)wear->deepest % 10, (unsigned long)wear->worn,
            (unsigned long)wear->tiles);
@@ -1317,6 +1325,37 @@ bool fos_display_settle_due(int64_t now_us)
     return true;
 }
 
+bool fos_display_pulsing(void)
+{
+    return s_pulses;
+}
+
+void fos_display_pulse_tune(unsigned white, unsigned black, unsigned frames)
+{
+    fos_ssd2677_pulse_tune(white, black, frames);
+}
+
+void fos_display_pulse_profile(unsigned *white, unsigned *black, unsigned *frames)
+{
+    fos_ssd2677_pulse_profile(white, black, frames);
+}
+
+bool fos_display_pulses_due(void)
+{
+    return s_pulses && s_panel_awake && fos_ssd2677_pulses_due();
+}
+
+void fos_display_pulse_step(void)
+{
+    if (!fos_display_pulses_due() || fos_display_refreshing()) return;
+    refresh_wait();
+    DEV_SPI_Acquire();
+    fos_ssd2677_pulse_step();
+    DEV_SPI_Release();
+    s_last_partial_us = esp_timer_get_time();
+    s_panel_rested = false;
+}
+
 void fos_display_park(void)
 {
     /* Before a deep sleep too: a refresh still running finishes first. */
@@ -1324,6 +1363,8 @@ void fos_display_park(void)
     refresh_wait();
     if (!s_panel || !s_panel_awake) return;
     DEV_SPI_Acquire();
+    /* The pulses a picture is still owed, or it sleeps half drawn. */
+    if (s_pulses) fos_ssd2677_pulse_drain();
     s_panel->sleep();
     DEV_SPI_Release();
     s_panel_awake = false;

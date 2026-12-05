@@ -4344,9 +4344,12 @@ static void animation_wait(fos_config_t *config, int64_t wait_us)
         armed = esp_timer_start_once(s_frame_timer, (uint64_t)wait_us) == ESP_OK;
     }
     while (true) {
+        /* The pulses that settle the last frame (the pulse waveform), while
+         * the next one is not due: a tick apart. */
+        fos_display_pulse_step();
+        TickType_t slice = fos_display_pulses_due() ? 1 : pdMS_TO_TICKS(armed ? 1000 : 100);
         EventBits_t bits = armed || render_held()
-            ? xEventGroupWaitBits(s_events, signals | FRAME_DUE_BIT, pdTRUE, pdFALSE,
-                                  pdMS_TO_TICKS(armed ? 1000 : 100))
+            ? xEventGroupWaitBits(s_events, signals | FRAME_DUE_BIT, pdTRUE, pdFALSE, slice)
             : xEventGroupClearBits(s_events, signals); /* the bits before the clear */
         if (bits & RESTART_NOTICE_BIT) serve_restart_notice();
         fos_client_apply_brightness();
@@ -5379,6 +5382,9 @@ static void client_task(void *arg)
              * 500 ms after it landed, and a second's slice delivered it up to
              * a second late (the reTerminal Sticky, 2026-11-23). */
             uint32_t max_slice = fos_buttons_busy() || fos_touch_finger_down() ? 50 : 1000;
+            /* The pulses that settle the last picture (the pulse waveform):
+             * the next as soon as the glass is free, a tick apart. */
+            if (fos_display_pulses_due()) max_slice = 1;
             /* A JS app's timer (docs/async-js.md) is run by the tick below,
              * on time: the slice ends when it is due. A request's answer
              * wakes the wait itself (fos_js_io.c). */
@@ -5412,6 +5418,7 @@ static void client_task(void *arg)
             /* The chrome a tap's frames left as it was (its clock came due while
              * someone tapped): drawn now that they stopped. */
             if (frameos_nim_available() && !input_hold_on() && frameos_nim_chrome_owed()) fos_client_render_now();
+            fos_display_pulse_step();
             if (!touching) fos_display_park_if_idle(esp_timer_get_time());
             fos_client_apply_brightness();
             EventBits_t bits = xEventGroupWaitBits(

@@ -72,8 +72,13 @@ def load() -> tuple[str, list[dict]]:
                 isinstance(p, str) and PANEL.fullmatch(p) for p in panels
             ):
                 raise SystemExit(f"{where}: panels must be driver names (EPD_...)")
-            if not isinstance(stock_every, int) or not 2 <= stock_every <= 100:
-                raise SystemExit(f"{where}: stockEvery must be a whole number from 2 to 100")
+            # What clears the ghosts: a stock refresh every so many, or the
+            # frame's own count of the glass's wear (a partial-update panel's).
+            if wave.get("ghostRule") is True:
+                if "stockEvery" in wave:
+                    raise SystemExit(f"{where}: ghostRule or stockEvery, not both")
+            elif not isinstance(stock_every, int) or not 2 <= stock_every <= 100:
+                raise SystemExit(f"{where}: stockEvery must be a whole number from 2 to 100 (or ghostRule: true)")
             if not isinstance(wave.get("warning"), str) or not wave["warning"].strip():
                 raise SystemExit(f"{where}: an experimental waveform says what it risks (warning)")
             credit = wave.get("credit")
