@@ -1,7 +1,8 @@
 /*
  * Host tests for the reTerminal Sticky's SSD2677 glass: which answer is the
- * SSD2677, the waveform a temperature picks, and the two-bit stream a row of
- * the frame becomes (components/frameos_display/epd_3in97_ssd2677_pack.c).
+ * SSD2677, the waveform a temperature picks and its frame rate, and the
+ * two-bit stream a row of the frame becomes
+ * (components/frameos_display/epd_3in97_ssd2677_pack.c).
  *
  * Build and run (from embedded/esp32/):
  *
@@ -44,6 +45,26 @@ static void test_the_revision(void)
     CHECK(!fos_ssd2677_answered(ssd2677, 0));
 }
 
+static void test_the_verdict(void)
+{
+    const uint8_t ssd2677[3] = {0x07, 0x01, 0x01};
+    const uint8_t silent[3] = {0xFF, 0xFF, 0xFF};
+    const uint8_t low[3] = {0x00, 0x00, 0x00};
+    /* The register's answer stands whatever BUSY does. */
+    CHECK(fos_ssd2677_verdict(ssd2677, 3, 1));
+    CHECK(fos_ssd2677_verdict(ssd2677, 3, 0));
+    CHECK(fos_ssd2677_verdict(ssd2677, 3, -1));
+    /* A register that says nothing: BUSY resting high is the SSD2677
+     * (busy low), low the SSD1677, a line nobody drives the board before. */
+    CHECK(fos_ssd2677_verdict(silent, 3, 1));
+    CHECK(fos_ssd2677_verdict(low, 3, 1));
+    CHECK(!fos_ssd2677_verdict(silent, 3, 0));
+    CHECK(!fos_ssd2677_verdict(low, 3, 0));
+    CHECK(!fos_ssd2677_verdict(silent, 3, -1));
+    CHECK(!fos_ssd2677_verdict(ssd2677, 0, -1));
+    CHECK(fos_ssd2677_verdict(ssd2677, 0, 1));
+}
+
 static void test_the_waveforms(void)
 {
     /* A full refresh's steps. */
@@ -61,6 +82,10 @@ static void test_the_waveforms(void)
     CHECK(fos_ssd2677_waveform(15, true) == 0x0F);
     CHECK(fos_ssd2677_waveform(25, true) == 0x19);
     CHECK(fos_ssd2677_waveform(45, true) == 0x23);
+    /* The frame rate they run at: 85 Hz for a partial update, the factory's
+     * own for a full refresh. */
+    CHECK(fos_ssd2677_frame_rate(true) == 0x05);
+    CHECK(fos_ssd2677_frame_rate(false) == 0x08);
 }
 
 static void test_a_full_row(void)
@@ -104,6 +129,7 @@ static void test_a_partial_row(void)
 int main(void)
 {
     test_the_revision();
+    test_the_verdict();
     test_the_waveforms();
     test_a_full_row();
     test_a_partial_row();

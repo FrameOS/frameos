@@ -23,6 +23,7 @@ static const char *TAG = "ssd2677";
 #define SSD2677_DSLP 0x07
 #define SSD2677_DTM1 0x10
 #define SSD2677_DRF 0x12
+#define SSD2677_PLL 0x30
 #define SSD2677_REV 0x70
 #define SSD2677_CCSET 0xE0
 #define SSD2677_TSSET 0xE6
@@ -32,6 +33,31 @@ static const char *TAG = "ssd2677";
 
 /* What the boot before a deep sleep found: -1 not probed. */
 RTC_DATA_ATTR static int8_t s_kept = -1;
+
+/* The level BUSY rests at once the reset is over: steady for 20 ms within
+ * 200 ms, and driven (a pull the other way does not move it). -1 otherwise.
+ * After the reset the SSD2677 raises it within ~6 ms, the SSD1677 lowers it
+ * within 2 (ESPHome's epaper_spi_sticky.cpp, after Seeed's Driver_Sticky_Auto);
+ * the pull test is SolarOS's (src/drivers/epd_sticky_identify.c), so a line
+ * nobody drives is never taken for an SSD1677. */
+static int busy_idle(int busy)
+{
+    if (busy < 0) return -1;
+    int level = gpio_get_level((gpio_num_t)busy);
+    int steady = 0;
+    for (int waited = 0; waited < 200 && steady < 20; waited += 2) {
+        fos_epd_probe_wait_ms(2);
+        int now = gpio_get_level((gpio_num_t)busy);
+        steady = now == level ? steady + 2 : 0;
+        level = now;
+    }
+    if (steady < 20) return -1;
+    gpio_set_pull_mode((gpio_num_t)busy, level ? GPIO_PULLDOWN_ONLY : GPIO_PULLUP_ONLY);
+    fos_epd_probe_wait_ms(1);
+    bool driven = gpio_get_level((gpio_num_t)busy) == level;
+    gpio_set_pull_mode((gpio_num_t)busy, GPIO_FLOATING);
+    return driven ? level : -1;
+}
 
 bool fos_ssd2677_detect(int sck, int mosi, int cs, int dc, int rst, int busy, int pwr)
 {
@@ -52,11 +78,16 @@ bool fos_ssd2677_detect(int sck, int mosi, int cs, int dc, int rst, int busy, in
     fos_epd_probe_wait_ms(10);
     uint8_t rev[3] = {0};
     fos_epd_probe_read(&pins, SSD2677_REV, rev, sizeof(rev));
+    int idle = busy_idle(busy);
     fos_epd_probe_release(&pins);
-    bool answered = fos_ssd2677_answered(rev, sizeof(rev));
-    ESP_LOGW(TAG, "glass: REV %02x %02x %02x: %s", rev[0], rev[1], rev[2], answered ? FOS_SSD2677_PANEL : "EPD_3in97");
-    s_kept = answered ? 1 : 0;
-    return answered;
+    bool ssd2677 = fos_ssd2677_verdict(rev, sizeof(rev), idle);
+    if (fos_ssd2677_answered(rev, sizeof(rev)) && idle == 0) {
+        ESP_LOGW(TAG, "glass: REV says SSD2677 but BUSY rests low as an SSD1677's: the register wins");
+    }
+    ESP_LOGW(TAG, "glass: REV %02x %02x %02x, BUSY rests %s: %s", rev[0], rev[1], rev[2],
+             idle == 1 ? "high" : idle == 0 ? "low" : "undriven", ssd2677 ? FOS_SSD2677_PANEL : "EPD_3in97");
+    s_kept = ssd2677 ? 1 : 0;
+    return ssd2677;
 }
 
 /* ---- The driver --------------------------------------------------------- */
@@ -132,7 +163,7 @@ static void ssd_power_off(void)
 static const UBYTE k_init[] = {
     0x06, 4, 0x0F, 0x8B, 0x93, 0xC1, /* booster soft start */
     0xE7, 1, 0xC1,
-    0x30, 1, 0x08,                   /* PLL */
+    SSD2677_PLL, 1, 0x08,            /* frame rate: the factory's */
     0x50, 1, 0x77,                   /* VCOM and data interval */
     0x62, 8, 0x76, 0x76, 0x76, 0x5A, 0x9D, 0x8A, 0x76, 0x62,
     0x61, 4, 0x03, 0x20, 0x02, 0xA8, /* resolution: 800 x 680 */
@@ -203,6 +234,7 @@ static void ssd_full(const uint8_t *image, uint8_t fill)
     ssd_load_waveform(false);
     ssd_stream(image, NULL, fill);
     ssd_power_on();
+    ssd_byte(SSD2677_PLL, fos_ssd2677_frame_rate(false));
     ssd_byte(SSD2677_DRF, 0x00);
     ssd_wait();
     ssd_power_off();
@@ -230,6 +262,7 @@ void fos_ssd2677_partial_show(uint8_t *image, uint8_t *previous)
     ssd_finish();
     ssd_stream(image, previous, 0xFF);
     ssd_power_on();
+    ssd_byte(SSD2677_PLL, fos_ssd2677_frame_rate(true));
     ssd_byte(SSD2677_DRF, 0x00);
     /* Under way once BUSY falls (a few ms): a command before that is lost. */
     for (int waited = 0; waited < 50 && DEV_Digital_Read(EPD_BUSY_PIN); waited += 10) DEV_Delay_ms(10);
