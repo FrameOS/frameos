@@ -1,7 +1,8 @@
 import json, os, strutils, sequtils, posix, sets
-import std/atomics
+import std/[atomics, options]
 import frameos/types
 import frameos/channels
+import frameos/driver_render_hint
 import frameos/runtime_diagnostics
 import frameos/release_space
 import frameos/utils/system
@@ -354,6 +355,13 @@ proc buildMetricsSample(self: MetricsLoggerThread): JsonNode =
   probe(result, errors, "cpuCount"): self.getCPUCount()
   probe(result, errors, "openFileDescriptors"): self.getOpenFileDescriptors()
   probe(result, errors, "runtime"): runtimeDiagnosticsSnapshot()
+  # The charge of a display with a battery of its own (a Samsung EMDX, read
+  # at each push: frameos/driver_render_hint), in the sample after it was
+  # read and in no other.
+  let battery = takeDisplayBattery()
+  if battery.isSome:
+    result["batteryPercent"] = %battery.get().percent
+    result["onBattery"] = %battery.get().onBattery
   try:
     let upgrade = upgradeStatusSummary()
     if upgrade != nil:

@@ -52,6 +52,29 @@ through logs `waitedSeconds`, how long it waited. A sleeping display is off the
 network, so the tries neither wake it nor keep it awake. The PIN is never
 logged.
 
+## The battery
+
+Each push also asks the display for its battery (MDC `0x1B 0x73`) on the
+connection it already has. The charge and whether the display is plugged in
+are on the push's log line (`battery`, `pluggedIn`), and go into the frame's
+next metrics sample as `batteryPercent` and `onBattery`: the battery then
+shows beside the frame in the control plane, as a battery-powered ESP32's
+does. A reading is as fresh as the last push. The frame never wakes the
+display just to ask, so a scene that changes once a day gets one reading a
+day.
+
+## What else the display answers
+
+Of the 66 read-only MDC queries in
+[samsung-mdc](https://github.com/vgavro/samsung-mdc), an EM32DX answers the
+serial number, software version, device name, model number, network standby,
+panel lock and a few picture settings that mean little on e-paper. It refuses
+power state, temperature and error status, the clock and panel-on time. The
+display also runs a DLNA media renderer on TCP 9197 ("Samsung AllShare
+Server"), which refuses every control request (UPnP error 402), and a TLS
+service on TCP 38485 with Samsung's own certificate, which does not speak
+HTTP.
+
 The display's certificate is its own self-signed one and is not verified: the
 TLS keeps the PIN off the wire for a passive listener, nothing more. The
 picture itself travels as plain HTTP on the LAN, under a path made for that
@@ -62,4 +85,5 @@ never drawn on an EMDX: it would leave the frame as an image.
 
 An EM32DX without the Wake-on-LAN radio (firmware S-RSEDWWC-1050.1), on
 2026-12-05: a 2560x1440 picture pushed in under a second, and a picture held
-while the display was off the network went out 35 s after it came back.
+while the display was off the network went out 35 s after it came back. The
+battery read 29 % on the charger, 95 % four hours later.
