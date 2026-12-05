@@ -220,11 +220,22 @@ describe("parseLogEntries", () => {
     const entries = parseLogEntries([
       { payload: { event: "render", line: "ok" }, timestamp: 1_754_000_000 },
       "junk",
-      { timestamp: "2026-08-01T12:00:00Z" },
     ]);
-    expect(entries).toHaveLength(2);
+    expect(entries).toHaveLength(1);
     expect(entries[0]?.payload).toEqual({ event: "render", line: "ok" });
-    expect(entries[1]?.payload).toBeNull();
+  });
+
+  // frame_logs.payload is NOT NULL: one entry without a payload used to fail
+  // the insert of the whole batch.
+  it("skips an entry without a payload and keeps the rest of the batch", () => {
+    const entries = parseLogEntries([
+      { timestamp: "2026-08-01T12:00:00Z" },
+      { payload: null, timestamp: 1_754_000_000 },
+      { payload: null, scene: "clock", timestamp: 1_754_000_000 },
+      { payload: "plain text", timestamp: 1_754_000_000 },
+      { payload: 0, timestamp: 1_754_000_000 },
+    ]);
+    expect(entries.map((entry) => entry.payload)).toEqual(["plain text", 0]);
   });
 
   it("returns [] for non-arrays", () => {

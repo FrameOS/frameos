@@ -129,7 +129,10 @@ export function parseLogEntries(
   }
   const entries: { timestamp: Date; payload: unknown }[] = [];
   for (const entry of value) {
-    if (!isRecord(entry)) {
+    // An entry with no payload is no log line, and frame_logs.payload is NOT
+    // NULL: one such entry failed the insert of its whole batch (2026-11-23,
+    // `null value in column "payload"`, every line of the batch lost).
+    if (!isRecord(entry) || entry.payload === undefined || entry.payload === null) {
       continue;
     }
     // The wire contract allows an optional per-entry `scene`
@@ -137,7 +140,7 @@ export function parseLogEntries(
     // it is folded into the stored jsonb payload instead of being dropped —
     // an explicit payload.scene from the device still wins, and a non-object
     // payload is wrapped rather than losing either half.
-    let payload = entry.payload ?? null;
+    let payload = entry.payload;
     if (typeof entry.scene === "string") {
       const scene = entry.scene.slice(0, maxSceneIdChars);
       payload = isRecord(payload) ? { scene, ...payload } : { payload, scene };

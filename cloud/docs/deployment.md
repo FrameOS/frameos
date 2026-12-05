@@ -293,8 +293,13 @@ work while R2 is down.
 A merge that `verify` refuses never reaches this job, so its own report cannot
 run; the separate `report-undeployed` job sends a `cloud ops alert` event to
 PostHog instead. The frame hub raises the same event when it cannot save a
-picture or handle a frame's message (at most once per kind per 15 minutes),
-and the PostHog workflow listening for it posts to Discord.
+picture or handle a frame's message (`hub_device_message_failed`, its summary
+naming the message type and the reason), or loses Postgres while handling one
+(`hub_database_unavailable`: a restart or a refused connection), at most once
+per kind per 15 minutes. The summary is what Discord shows and names no frame
+or account (`alertDetail`); the frame id and the whole reason are the event's
+other properties. The PostHog workflow listening for it ("Cloud ops alert")
+posts to the IT reports channel in Discord.
 
 Which merges count is the workflow's `paths:` filter, and it mirrors the
 input closure of `turbo run build --filter=@frameos-cloud/auth-web` — the
