@@ -863,6 +863,12 @@ export const piDeviceGroups: DeviceGroup[] = [
         "label": "ST7789 2.8\" IPS LCD 320x240 (ESP32 SPI, Elecrow CrowPanel Advance 2.8\")",
         "width": 320,
         "height": 240
+      },
+      {
+        "value": "rlcd.st7305_400x300",
+        "label": "ST7305 4.2\" reflective LCD 400x300 Black/White (ESP32 SPI, Waveshare ESP32-S3-RLCD-4.2)",
+        "width": 400,
+        "height": 300
       }
     ]
   }

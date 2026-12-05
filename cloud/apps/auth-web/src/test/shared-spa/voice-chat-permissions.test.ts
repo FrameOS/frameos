@@ -70,6 +70,7 @@ describe("which frames have a microphone", () => {
       "elecrow_crowpanel_advance_2in8",
       "waveshare_esp32_s3_photopainter",
       "waveshare_esp32_s3_epaper_13_3e6",
+      "waveshare_esp32_s3_rlcd_4_2",
       "espressif_esp_mosaico",
     ]);
     expect(boardMicrophonePins({ hardwarePreset: "seeed_reterminal_sticky" })).toEqual({ clk: 19, data: 20, pwr: 38 });
@@ -89,6 +90,9 @@ describe("which frames have a microphone", () => {
     expect(backendFrameHasMicrophone({}, "waveshare_esp32_s3_photopainter")).toBe(true);
     expect(backendFrameHasMicrophone({ micClkPin: -1 }, "waveshare_esp32_s3_epaper_13_3e6")).toBe(true);
     expect(cloudFrameHasMicrophone({ platform: "esp32-s3", hardwarePreset: "waveshare_esp32_s3_photopainter" }, {})).toBe(true);
+    // The RLCD-4.2's ES7210, which BOOT held talks to.
+    expect(backendFrameHasMicrophone({}, "waveshare_esp32_s3_rlcd_4_2")).toBe(true);
+    expect(cloudFrameHasMicrophone({ platform: "esp32-s3", hardwarePreset: "waveshare_esp32_s3_rlcd_4_2" }, {})).toBe(true);
     // The ESP-Mosaico's, its one ES8311's own ADC.
     expect(backendFrameHasMicrophone({}, "espressif_esp_mosaico")).toBe(true);
     expect(cloudFrameHasMicrophone({ platform: "esp32-s31", hardwarePreset: "espressif_esp_mosaico" }, {})).toBe(true);

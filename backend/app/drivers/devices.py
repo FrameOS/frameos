@@ -162,6 +162,9 @@ NATIVE_DEVICE_DIMENSIONS = {
     "waveshare.EPD_4in26_X4PRO": (800, 480),
     "waveshare.EPD_4in26_UC8179": (800, 480),
     "waveshare.EPD_4in26_UC8279": (800, 480),
+    # The Waveshare ESP32-S3-RLCD-4.2's reflective LCD, black and white
+    # (embedded/esp32 RLCD_ST7305_400x300); no Pi driver.
+    "rlcd.st7305_400x300": (400, 300),
     "pimoroni.inky_impression_7_3": (800, 480),
     "pimoroni.inky_impression_7_color": (800, 480),
     "pimoroni.inky_impression_5_7": (600, 448),

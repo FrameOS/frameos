@@ -196,6 +196,21 @@ EXTRA_PANELS = [
         "sleep": "fos_x4pro_uc_sleep",
     },
     {
+        # The Waveshare ESP32-S3-RLCD-4.2's 4.2" reflective LCD: an ST7305
+        # in black and white on the shared EPD pins, written whole for each
+        # picture and holding it while powered (rlcd_st7305.c).
+        "name": "RLCD_ST7305_400x300",
+        "width": 400,
+        "height": 300,
+        "format": 1,  # FOS_PIXEL_1BPP
+        "bus": 0,
+        "header": "rlcd_st7305.h",
+        "init": "fos_rlcd_st7305_init",
+        "clear": "fos_rlcd_st7305_clear",
+        "display": "fos_rlcd_st7305_display",
+        "sleep": "fos_rlcd_st7305_sleep",
+    },
+    {
         "name": "OLED_SSD1306_72x40",
         "width": 72,
         "height": 40,

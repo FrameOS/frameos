@@ -138,6 +138,7 @@ static void test_event_maps(void)
         "seeed_sensecap_indicator_d1", "sunton_esp32_8048s070", "guition_esp32_4848s040",
         "waveshare_esp32_s3_touch_amoled_1_75", "elecrow_crowpanel_watch_2in01", "elecrow_crowpanel_rotary_1in46",
         "elecrow_crowpanel_5in79", "waveshare_esp32_s3_photopainter", "trmnl_og", "seeed_xiao_ee04",
+        "waveshare_esp32_s3_rlcd_4_2",
     };
     for (size_t i = 0; i < sizeof(presets) / sizeof(presets[0]); i++) {
         const char *map = event_map(presets[i]);
@@ -479,6 +480,31 @@ static void test_amoled_1_75(void)
     CHECK(strstr(map, "\"edgeSwipe\"") != NULL, "the edges swipe");
 }
 
+/* The Waveshare ESP32-S3-RLCD-4.2: its bus, clock, codec and 1-bit TF slot,
+ * and its two keys' rules (BOOT the Action key and the voice key, KEY Next,
+ * the two together Back). */
+static void test_rlcd_4_2(void)
+{
+    const char *preset = "waveshare_esp32_s3_rlcd_4_2";
+    CHECK(strcmp(fos_board_i2c_buses(preset), "sda=13,scl=14") == 0, "one bus");
+    CHECK(strcmp(fos_board_rtc_chip(preset), "pcf85063") == 0, "a PCF85063");
+    CHECK(strcmp(fos_board_codec_pins(preset), "mclk=16,bclk=9,ws=45,din=10,dout=8,pa=46") == 0, "codec pins");
+    CHECK(strcmp(fos_board_sd_pins(preset), "cs=-1,sck=38,miso=39,mosi=21") == 0, "TF slot as a 1-bit SD bus");
+    CHECK(strcmp(fos_board_touch_pins(preset), "") == 0, "no touch");
+    CHECK(fos_board_buzzer_pin(preset) == -1, "no buzzer: the codec's speaker");
+    CHECK(fos_board_extras(preset) == NULL && fos_board_rails(preset) == NULL, "nothing else of its own");
+    char role[16];
+    CHECK(fos_board_key_role(preset, "BOOT", role, sizeof(role)) && strcmp(role, "primary") == 0, "BOOT is Action");
+    CHECK(fos_board_key_role(preset, "key", role, sizeof(role)) && strcmp(role, "next") == 0, "KEY is Next");
+    char map[1024];
+    fos_board_event_map(preset, map, sizeof(map));
+    CHECK(strstr(map, "\"label\":\"BOOT\",\"action\":\"longPress\"},\"emit\":\"voiceChat\"") != NULL,
+          "BOOT held talks");
+    CHECK(strstr(map, "\"role\":\"back\",\"action\":\"press\"},\"emit\":\"back\"") != NULL,
+          "the two keys together are Back");
+    CHECK(strstr(map, "\"edgeSwipe\"") == NULL, "no glass to swipe");
+}
+
 /* The Elecrow CrowPanel 2.01" watch: its rails, its crown, its bus and
  * glass, and its keys' rules; the CrowPanel 5.79"'s slot, LED and keys. */
 static void test_crowpanel_boards(void)
@@ -679,6 +705,7 @@ int main(void)
     test_crowpanel_boards();
     test_esp_mosaico();
     test_amoled_1_75();
+    test_rlcd_4_2();
     test_touch_pins();
     test_codec_pins();
     test_target_names();

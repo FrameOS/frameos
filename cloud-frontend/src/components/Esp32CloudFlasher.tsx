@@ -128,6 +128,11 @@ const boardChoices = [
     platform: genericPlatform,
   },
   {
+    label: 'Waveshare ESP32-S3-RLCD-4.2 (4.2" reflective LCD)',
+    value: 'hw:waveshare_esp32_s3_rlcd_4_2',
+    platform: genericPlatform,
+  },
+  {
     label: 'Elecrow CrowPanel 2.01" watch (ESP32-S3)',
     value: 'hw:elecrow_crowpanel_watch_2in01',
     platform: genericPlatform,

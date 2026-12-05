@@ -301,6 +301,17 @@ EMBEDDED_XTEINK_X4_PRO_SD_CARD_PINS = {
     "pwr": 5,
     "det": -1,
 }
+# The Waveshare ESP32-S3-RLCD-4.2's TF slot has no chip select either: a 1-bit
+# SD bus, CLK GPIO38, CMD GPIO21, D0 GPIO39, always powered (Waveshare's
+# 06_SD_Card example, sdcard_bsp.h). fos_board.c's k_sd_pins is the device copy.
+EMBEDDED_WAVESHARE_RLCD_4_2_SD_CARD_PINS = {
+    "cs": -1,
+    "sck": 38,
+    "miso": 39,
+    "mosi": 21,
+    "pwr": -1,
+    "det": -1,
+}
 EMBEDDED_SD_CARD_ASSETS_PRESET_PINS = {
     "waveshare_esp32_s3_photopainter": {
         "cs": 38,
@@ -328,6 +339,7 @@ EMBEDDED_SD_CARD_ASSETS_PRESET_PINS = {
     "elecrow_crowpanel_advance_2in8": EMBEDDED_ELECROW_CROWPANEL_ADVANCE_2IN8_SD_CARD_PINS,
     "elecrow_crowpanel_epd_4in2": EMBEDDED_ELECROW_CROWPANEL_EPD_4IN2_SD_CARD_PINS,
     "xteink_x4_pro": EMBEDDED_XTEINK_X4_PRO_SD_CARD_PINS,
+    "waveshare_esp32_s3_rlcd_4_2": EMBEDDED_WAVESHARE_RLCD_4_2_SD_CARD_PINS,
     # The Sticky's pins are defined further down; filled in after the table.
 }
 EMBEDDED_SD_CARD_ASSETS_DEFAULT_MAX_FREQUENCY_KHZ = 20_000
@@ -468,6 +480,37 @@ EMBEDDED_WAVESHARE_AMOLED_1_75_TOUCH = {"touchPins": "sda=15,scl=14,int=11,rst=4
 EMBEDDED_WAVESHARE_AMOLED_1_75_CODEC = {
     "codecPins": "mclk=42,bclk=9,ws=45,din=10,dout=8,pa=46",
     "i2cBuses": "sda=15,scl=14",
+}
+# Waveshare ESP32-S3-RLCD-4.2 (ESP32-S3-WROOM-1-N16R8: 16 MB flash, 8 MB octal
+# PSRAM): a 4.2" 400x300 reflective LCD, black and white with no backlight,
+# behind a Sitronix ST7305 on SPI: SCK11, MOSI12, CS40, D/C5, reset 41, its TE
+# line GPIO6 in the busy slot (not read). Driven as RLCD_ST7305_400x300
+# (components/frameos_display/rlcd_st7305.c). BOOT is GPIO0 and KEY GPIO18,
+# both active low. One I2C bus, SDA13/SCL14: the ES8311 speaker codec and the
+# ES7210 microphone codec with two microphones (I2S MCLK16, BCLK9, WS45, mic
+# data GPIO10, speaker data GPIO8, amplifier GPIO46), the PCF85063 clock
+# (0x51) and an SHTC3 sensor (0x70, not read). The TF slot is 1-bit SDMMC
+# (EMBEDDED_WAVESHARE_RLCD_4_2_SD_CARD_PINS) and the 18650's voltage reaches
+# GPIO4 (ADC1_CH3) through a 1/3 divider. From Waveshare's demo repository
+# (waveshareteam/ESP32-S3-RLCD-4.2: user_config.h, button_bsp.c, adc_bsp.cpp,
+# codec_board's S3_RLCD_4_2, the ESPHome configs) and the board's xiaozhi
+# config; hardware-unverified in FrameOS. fos_board.c and fos_console.c's
+# preset row are the device's copies: nothing provisions the codec and bus
+# strings.
+EMBEDDED_WAVESHARE_RLCD_4_2_PINS = {
+    "rst": 41,
+    "dc": 5,
+    "cs": 40,
+    "cs2": -1,
+    "busy": 6,
+    "sck": 11,
+    "mosi": 12,
+    "pwr": -1,
+}
+EMBEDDED_WAVESHARE_RLCD_4_2_GPIO_BUTTONS = [{"pin": 0, "label": "BOOT"}, {"pin": 18, "label": "KEY"}]
+EMBEDDED_WAVESHARE_RLCD_4_2_CODEC = {
+    "codecPins": "mclk=16,bclk=9,ws=45,din=10,dout=8,pa=46",
+    "i2cBuses": "sda=13,scl=14",
 }
 # Espressif ESP-Mosaico V1.2 (ESP32-S31NRV32, 16 MB flash, 32 MB PSRAM): the
 # square 2.16" 480x480 AMOLED, a CO5300 on QSPI (CS50, SCLK42, D0-D3
@@ -802,6 +845,7 @@ EMBEDDED_SOUND_PRESETS = frozenset({
     "seeed_reterminal_e1004",
     "waveshare_esp32_s3_photopainter",
     "waveshare_esp32_s3_epaper_13_3e6",
+    "waveshare_esp32_s3_rlcd_4_2",
     # Its vibration motor plays the notes: a click is a tick on the wrist.
     "elecrow_crowpanel_watch_2in01",
     "elecrow_crowpanel_advance_2in8",
@@ -1159,6 +1203,27 @@ EMBEDDED_HARDWARE_PRESETS: dict[str, dict[str, Any]] = {
             "preset": "waveshare_esp32_s3_touch_amoled_1_75",
             "mountPath": "/srv/assets",
             "pins": EMBEDDED_WAVESHARE_AMOLED_1_75_SD_CARD_PINS,
+            "maxFrequencyKHz": EMBEDDED_SD_CARD_ASSETS_DEFAULT_MAX_FREQUENCY_KHZ,
+        },
+    },
+    # Waveshare ESP32-S3-RLCD-4.2: the 4.2" 400x300 reflective LCD in black
+    # and white; see EMBEDDED_WAVESHARE_RLCD_4_2_PINS.
+    "waveshare_esp32_s3_rlcd_4_2": {
+        "device": "rlcd.st7305_400x300",
+        "flashSize": "16MB",
+        "psramMB": 8,
+        "pins": EMBEDDED_WAVESHARE_RLCD_4_2_PINS,
+        "gpioButtons": EMBEDDED_WAVESHARE_RLCD_4_2_GPIO_BUTTONS,
+        # The 18650 through a 1/3 divider on GPIO4 (Waveshare's 03_ADC_Test
+        # multiplies the calibrated pin voltage by 3).
+        "batteryPin": 4,
+        "batteryDivider": 3.0,
+        **EMBEDDED_WAVESHARE_RLCD_4_2_CODEC,
+        "sdCardAssets": {
+            "enabled": True,
+            "preset": "waveshare_esp32_s3_rlcd_4_2",
+            "mountPath": "/srv/assets",
+            "pins": EMBEDDED_WAVESHARE_RLCD_4_2_SD_CARD_PINS,
             "maxFrequencyKHz": EMBEDDED_SD_CARD_ASSETS_DEFAULT_MAX_FREQUENCY_KHZ,
         },
     },
@@ -1528,6 +1593,9 @@ EMBEDDED_BOARD_KEYS: dict[str, list[dict[str, Any]]] = {
     "sunton_esp32_8048s070": _ONE_SCREEN_KEY_BOOT,
     "guition_esp32_4848s040": [],
     "waveshare_esp32_s3_touch_amoled_1_75": [{"label": "PWR", "role": "screen"}, {"label": "BOOT", "role": "primary"}],
+    # BOOT is the Action key (held, it talks: the ES7210's microphones), as
+    # Waveshare's own xiaozhi firmware for the board has it; KEY is Next.
+    "waveshare_esp32_s3_rlcd_4_2": [{"label": "BOOT", "role": "primary"}, {"label": "KEY", "role": "next"}],
     # The Mosaico's AI key is its Action (held, it talks: the codec's
     # microphone) and BOOT its Screen; POWER is the power chip's.
     "espressif_esp_mosaico": [{"label": "AI", "role": "primary"}, {"label": "BOOT", "role": "screen"}],
@@ -1679,6 +1747,9 @@ EMBEDDED_EXTRA_PANELS = {
     "EPD_4in26_X4PRO": FOS_PIXEL_1BPP,
     "EPD_4in26_UC8179": FOS_PIXEL_1BPP,
     "EPD_4in26_UC8279": FOS_PIXEL_1BPP,
+    # The Waveshare ESP32-S3-RLCD-4.2's reflective LCD (components/
+    # frameos_display/rlcd_st7305.c): black and white, written whole.
+    "RLCD_ST7305_400x300": FOS_PIXEL_1BPP,
 }
 EMBEDDED_PANEL_FORMATS.update(EMBEDDED_EXTRA_PANELS)
 # Device keys for those panels (the `waveshare.<key>` convention does not fit).
@@ -1697,6 +1768,7 @@ EMBEDDED_DEVICE_PANELS = {
     "waveshare.EPD_4in26_X4PRO": "EPD_4in26_X4PRO",
     "waveshare.EPD_4in26_UC8179": "EPD_4in26_UC8179",
     "waveshare.EPD_4in26_UC8279": "EPD_4in26_UC8279",
+    "rlcd.st7305_400x300": "RLCD_ST7305_400x300",
 }
 EMBEDDED_SUPPORTED_PANELS = {"none", *EMBEDDED_PANEL_FORMATS.keys()}
 EMBEDDED_FLASH_OFFSET = "0x0"

@@ -516,6 +516,10 @@ static const struct {
      * PCF85063 clock (0x51), the CST9217 touch controller (0x5a) and the
      * QMI8658 IMU (0x6b). */
     {"waveshare_esp32_s3_touch_amoled_1_75", "sda=15,scl=14"},
+    /* The Waveshare ESP32-S3-RLCD-4.2's one bus, SDA13/SCL14 (Waveshare's
+     * examples): the ES8311 (0x18) and ES7210 (0x40), the PCF85063 clock
+     * (0x51) and an SHTC3 sensor (0x70, not read). */
+    {"waveshare_esp32_s3_rlcd_4_2", "sda=13,scl=14"},
     /* The reTerminal Sticky's MISC/BFG bus (Seeed's porting specification):
      * SDA GPIO1 / SCL GPIO0 with the PCF8563 clock, the SHT40 sensor, the
      * LSM6DS3TR-C IMU (0x6a) and the BQ27220 fuel gauge (0x55). GPIO0 is a
@@ -558,11 +562,12 @@ const char *fos_board_i2c_buses(const char *hardware_preset)
     return "";
 }
 
-/* The clock at 0x51: an NXP PCF85063 on the PhotoPainter (Waveshare's
- * docs), a PCF8563 everywhere else FrameOS knows one. */
+/* The clock at 0x51: an NXP PCF85063 on the Waveshare boards (Waveshare's
+ * docs and examples), a PCF8563 everywhere else FrameOS knows one. */
 static const char *const k_pcf85063_presets[] = {
     "waveshare_esp32_s3_photopainter",
     "waveshare_esp32_s3_touch_amoled_1_75",
+    "waveshare_esp32_s3_rlcd_4_2",
 };
 
 const char *fos_board_rtc_chip(const char *hardware_preset)
@@ -620,6 +625,10 @@ static const struct {
      * switched on by GPIO5 LOW (fos_board_extras' sd_power_low; FreeInk's
      * SdCardManager.cpp). */
     {"xteink_x4_pro", "cs=-1,sck=41,miso=40,mosi=42,pwr=5"},
+    /* The Waveshare ESP32-S3-RLCD-4.2's TF slot has no chip select either: a
+     * 1-bit SDMMC bus, CLK GPIO38, CMD GPIO21, D0 GPIO39, always powered
+     * (Waveshare's 06_SD_Card example). */
+    {"waveshare_esp32_s3_rlcd_4_2", "cs=-1,sck=38,miso=39,mosi=21"},
 };
 
 const char *fos_board_sd_pins(const char *hardware_preset)
@@ -751,6 +760,10 @@ static const struct {
      * ES7210's data on GPIO10, the ES8311's on GPIO8, the NS4150B amplifier
      * on GPIO46 (Waveshare's BSP). */
     {"waveshare_esp32_s3_touch_amoled_1_75", "mclk=42,bclk=9,ws=45,din=10,dout=8,pa=46"},
+    /* The Waveshare ESP32-S3-RLCD-4.2: the same chips and lines as the
+     * AMOLED's but MCLK on GPIO16 (Waveshare's codec_board table,
+     * S3_RLCD_4_2; its two microphones on the ES7210). */
+    {"waveshare_esp32_s3_rlcd_4_2", "mclk=16,bclk=9,ws=45,din=10,dout=8,pa=46"},
     /* The Espressif ESP-Mosaico: one ES8311 at 0x19, its own ADC the
      * microphone; MCLK54, BCLK37, WS49, the ES8311's ADC data on GPIO40,
      * its DAC's on GPIO52, the amplifier on GPIO45 (esp-mosaico-bsp). */

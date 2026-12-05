@@ -604,9 +604,9 @@
   binds to `voiceChat`: REFRESH on the reTerminal E1001/E1002/E1003 presets
   (PDM microphone; the E1004 has none), AI (the Action key) on the reTerminal Sticky (PDM
   microphone on the S3's USB pads), the crown (OK) on the Elecrow CrowPanel
-  2.01" watch (PDM microphone), KEY1 / BOOT on the Waveshare PhotoPainter
-  / 13.3E6 (an ES7210 codec microphone, `fos_codec.c`, whose ES8311 speaker
-  plays the buzzer's notes), AI on the ESP-Mosaico (its one ES8311's own ADC
+  2.01" watch (PDM microphone), KEY1 / BOOT / BOOT on the Waveshare PhotoPainter
+  / 13.3E6 / ESP32-S3-RLCD-4.2 (an ES7210 codec microphone, `fos_codec.c`,
+  whose ES8311 speaker plays the buzzer's notes), AI on the ESP-Mosaico (its one ES8311's own ADC
   is the microphone when no ES7210 answers) — streams speech to the frame's control
   plane and runs one turn of the AI chat with the frame in context and only
   the frame-scoped voice tools (`list_scenes`, `activate_scene`,

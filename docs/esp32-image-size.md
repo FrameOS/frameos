@@ -1976,6 +1976,18 @@ looked at side by side (ESP-IDF and the vendor libraries, the C shell and
 the drivers, the Nim runtime, rodata compressed into PSRAM) plus the Nim
 checks one kind at a time.*
 
+## The Waveshare ESP32-S3-RLCD-4.2 (2026-12-05)
+
+The preset: its ST7305 reflective LCD drawn as a 1-bit panel through the
+shared EPD SPI module (`rlcd_st7305.c`), and a row in the board tables and
+the console's `set hardware`. The driver alone, compiled at -Os with
+`xtensa-esp32s3-elf-gcc` 14.2: 533 bytes of code, 144 of literals and 113 of
+command tables (790). Its bring-up and window are byte tables walked by one
+loop, as the UltraChip drivers' are, and the picture goes out converted 300
+bytes at a time from the stack, so it holds no buffer of its own. Its codec,
+clock, bus and TF slot are rows in `fos_board.c`'s tables and its keys a row
+in the generated maps: no new code.
+
 ## The cuts that change nothing, and the ones declined
 
 Built side by side against main, each measured alone, each green on CI:

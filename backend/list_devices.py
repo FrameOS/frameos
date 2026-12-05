@@ -141,6 +141,10 @@ def build_groups():
             "value": "lcd.st7789_320x240",
             "label": 'ST7789 2.8" IPS LCD 320x240 (ESP32 SPI, Elecrow CrowPanel Advance 2.8")',
         },
+        {
+            "value": "rlcd.st7305_400x300",
+            "label": 'ST7305 4.2" reflective LCD 400x300 Black/White (ESP32 SPI, Waveshare ESP32-S3-RLCD-4.2)',
+        },
     ]
 
     # Displays on the network (drivers/samsungEmdx): the frame renders and
