@@ -100,6 +100,21 @@ with both frame counts.
 A Raspberry Pi 5's SPI (RP1) has no 3-wire mode: there the read fails and
 every refresh is stock.
 
+## Panels that stay stock
+
+- **The reTerminal Sticky's SSD2677** (`EPD_3in97_SSD2677`, the boards from
+  November 2026): it has no waveform RAM to load. It refreshes on its own OTP
+  waveforms, picked by a code written to TSSET (`0xE6`,
+  `fos_ssd2677_waveform`), so there is nothing for Fastwave to replace.
+  Fastwave has no port for it, and the LUT research tried this exact 3.97"
+  glass and recorded it as "stock only, abandoned" (its `docs/results.md`,
+  R-0058).
+- **The Sticky's SSD1677** (`EPD_3in97`, the boards before): Fastwave's Seeed
+  4.26" port has the same controller, on other glass. Its porting guide
+  (`docs/NEW-PANEL.md` upstream) says to measure each panel's frame period,
+  LUT size, byte order and polarity rather than copy another port's, so this
+  panel joins the list after a bench run on it, not before.
+
 ## Credits
 
 Whenever a waveform is picked its credit shows: in both planes' settings, the
