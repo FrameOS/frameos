@@ -297,7 +297,7 @@ export function DeviceSettingsSection(): JSX.Element {
             <Field
               name="emdxMac"
               label="Display MAC address"
-              tooltip="Optional. When set, the frame wakes the display with Wake-on-LAN before each new picture, for a display that sleeps between updates."
+              tooltip="Optional, for a display with the Wake-on-LAN radio: the frame wakes it before each new picture. Without one, a picture for a sleeping display waits, and the frame sends it within a minute of the display waking."
             >
               <TextInput name="emdxMac" placeholder="00:11:22:33:44:55" />
             </Field>

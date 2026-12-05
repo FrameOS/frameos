@@ -299,6 +299,36 @@ suite "samsungEmdx against a display":
     check "Could not reach the display" in sink.entries[0]["error"].getStr()
     discard takeEarlierRenderRequest()
 
+  test "a display asleep with no MAC to wake it is waited for every minute, said once":
+    let sink = LogSink()
+    let driver = Driver(name: "samsungEmdx", logger: makeLogger(sink), host: "127.0.0.1",
+      port: 1, pin: displayPin, serveWindowSeconds: 5.0)
+    driver.render(picture())
+    check takeEarlierRenderRequest().get() == 60.0
+    driver.render(picture())
+    check takeEarlierRenderRequest().get() == 60.0
+    check sink.entries.len == 1
+    check "may be asleep" in sink.entries[0]["error"].getStr()
+    check driver.failures == 0
+
+    # It wakes on its own: the picture goes, and the log says how long it took.
+    inc nextPort
+    var thread: Thread[DisplayArgs]
+    createThread(thread, fakeDisplay, DisplayArgs(port: nextPort, mode: ackFirst,
+      certFile: certFile, keyFile: keyFile))
+    discard ready.recv()
+    driver.port = nextPort
+    driver.asleepSince -= 120
+    driver.render(picture())
+    let report = reports.recv()
+    joinThread(thread)
+    check report.imageStatus.startsWith("200")
+    check sink.entries.len == 2
+    check sink.entries[1]["event"].getStr() == "driver:samsungEmdx"
+    check sink.entries[1]["waitedSeconds"].getInt() >= 120
+    check driver.asleepSince == 0
+    check takeEarlierRenderRequest().isNone
+
   test "no address or PIN logs once and does nothing":
     let sink = LogSink()
     let driver = Driver(name: "samsungEmdx", logger: makeLogger(sink))

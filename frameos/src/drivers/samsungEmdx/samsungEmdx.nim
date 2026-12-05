@@ -46,6 +46,14 @@ const
   ## picture (driver_render_hint): a minute, doubling, at most half an hour.
   RetryFirstSeconds = 60.0
   RetryMaxSeconds = 1800.0
+  ## A display with no MAC to wake it (an EM32DX without the Wake-on-LAN
+  ## radio) is off the network while it sleeps and comes back on its own:
+  ## at the wake-up times set on it, its ON button, Samsung's app. It then
+  ## stays awake for its sleep delay, three minutes at the least, so the
+  ## frame looks every minute (a connect, nothing more) while a picture
+  ## waits, and pushes it the moment the display is back. A backoff to half
+  ## an hour would sleep through most of those windows.
+  AsleepRetrySeconds = 60.0
   ## Where Samsung's app has the display keep a downloaded picture.
   ContentPathPrefix = "/home/owner/content/Downloads/vxtplayer/epaper/mobile/contents/"
 
@@ -62,7 +70,11 @@ type
     pendingHash*: string ## the picture `pendingPng` is
     pendingPng*: string
     failures*: int
+    asleepSince*: float ## when the display stopped answering, 0 while it does
     warnedUnconfigured*: bool
+
+  DisplayUnreachable* = object of IOError
+    ## Nothing listened on the MDC port: asleep, off or not on the network.
 
   MdcReply* = object
     ack*: bool
@@ -263,7 +275,7 @@ proc connectDisplay(self: Driver): Socket =
     if epochTime() >= deadline:
       break
     os.sleep(2000)
-  raise newException(IOError, "Could not reach the display at " & self.host & ":" &
+  raise newException(DisplayUnreachable, "Could not reach the display at " & self.host & ":" &
     $self.port & ": " & lastError)
 
 proc displayTlsContext(): SslContext =
@@ -450,6 +462,15 @@ proc logError(self: Driver, message: string) =
     "error": message,
   })
 
+proc retryLater(self: Driver, message: string) =
+  ## A display that answered and failed (a wrong PIN, a refused command, no
+  ## download), or one a wake did not bring back: back off, so a wrong PIN
+  ## does not keep it blocking connections.
+  inc self.failures
+  let retry = min(RetryMaxSeconds, RetryFirstSeconds * float(1 shl min(self.failures - 1, 5)))
+  self.logError(message & "; trying again in " & $int(retry) & " s")
+  requestEarlierRender(retry)
+
 proc render*(self: Driver, image: Image) =
   if self.host.len == 0 or self.pin.len == 0:
     if not self.warnedUnconfigured:
@@ -473,16 +494,28 @@ proc render*(self: Driver, image: Image) =
     self.pendingHash = ""
     self.pendingPng = ""
     self.failures = 0
-    self.logger.log(%*{
+    var entry = %*{
       "event": "driver:samsungEmdx",
       "host": self.host,
       "bytes": bytes,
       "served": pushed.localAddress & ":" & $pushed.servePort,
       "requests": pushed.requests,
       "seconds": round(epochTime() - started, 2),
-    })
+    }
+    if self.asleepSince > 0:
+      entry["waitedSeconds"] = %int(epochTime() - self.asleepSince)
+      self.asleepSince = 0
+    self.logger.log(entry)
+  except DisplayUnreachable as e:
+    if self.mac.len > 0:
+      self.retryLater(e.msg)
+    else:
+      # Asleep, most likely: wait for it to wake, and say so once.
+      if self.asleepSince == 0:
+        self.asleepSince = epochTime()
+        self.logError(e.msg & "; it may be asleep: trying again every " &
+          $int(AsleepRetrySeconds) & " s until it wakes")
+      requestEarlierRender(AsleepRetrySeconds)
   except CatchableError as e:
-    inc self.failures
-    let retry = min(RetryMaxSeconds, RetryFirstSeconds * float(1 shl min(self.failures - 1, 5)))
-    self.logError(e.msg & "; trying again in " & $int(retry) & " s")
-    requestEarlierRender(retry)
+    self.asleepSince = 0
+    self.retryLater(e.msg)
