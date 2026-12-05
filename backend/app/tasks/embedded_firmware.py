@@ -695,7 +695,10 @@ EMBEDDED_XIAO_EPAPER_DRIVER_BOARD_PINS = {
 # 4000 Hz). The rest of the board — the PDM microphone on 19/20/38, the GT911
 # touch panel, the sensor bus with the BQ27220 fuel gauge, the TF socket on the
 # panel bus — is in the tables below. No battery divider: the gauge reads the
-# 750 mAh cell (fos_gauge.c), so no batteryPin.
+# 750 mAh cell (fos_gauge.c), so no batteryPin. The glass's controller is an
+# SSD1677 or, on the boards from November 2026, an SSD2677: EPD_3in97 asks it
+# at boot and runs EPD_3in97_SSD2677 where it answers as one
+# (components/frameos_display/epd_3in97_ssd2677.h).
 EMBEDDED_SEEED_STICKY_PINS = {
     "rst": 17,
     "dc": 16,
@@ -1741,6 +1744,10 @@ EMBEDDED_EXTRA_PANELS = {
     # The Elecrow CrowPanel 4.2"'s glass in black and white on Elecrow's
     # waveforms, with partial updates (EPD_4in2.c, whose own entry is four greys).
     "EPD_4in2_BW": FOS_PIXEL_1BPP,
+    # The reTerminal Sticky's glass with an SSD2677 (components/
+    # frameos_display/epd_3in97_ssd2677.c), which EPD_3in97 runs where the
+    # glass answers as one.
+    "EPD_3in97_SSD2677": FOS_PIXEL_1BPP,
     # The XTEINK X4 Pro's 4.26" glass by batch (components/frameos_display/
     # xteink_x4pro.c): the panel that asks the controller which it is, and
     # the two UltraChip ones to name (the SSD1677 batches are EPD_4in26).
@@ -1765,6 +1772,7 @@ EMBEDDED_DEVICE_PANELS = {
     "lcd.st7789_320x240": "LCD_ST7789_320x240",
     "waveshare.EPD_5in79_BW": "EPD_5in79_BW",
     "waveshare.EPD_4in2_BW": "EPD_4in2_BW",
+    "waveshare.EPD_3in97_SSD2677": "EPD_3in97_SSD2677",
     "waveshare.EPD_4in26_X4PRO": "EPD_4in26_X4PRO",
     "waveshare.EPD_4in26_UC8179": "EPD_4in26_UC8179",
     "waveshare.EPD_4in26_UC8279": "EPD_4in26_UC8279",

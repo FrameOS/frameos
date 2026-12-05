@@ -489,6 +489,12 @@ export const piDeviceGroups: DeviceGroup[] = [
         "height": 480
       },
       {
+        "value": "waveshare.EPD_3in97_SSD2677",
+        "label": "Good Display 3.97\" 800x480 Black/White (ESP32, SSD2677)",
+        "width": 800,
+        "height": 480
+      },
+      {
         "value": "waveshare.EPD_4in0e",
         "label": "Waveshare 4.0\" (E) 600x400 Spectra 6 Color",
         "width": 400,
@@ -1105,6 +1111,11 @@ export const esp32Panels: { key: string; label: string; pictureBytes: number }[]
   {
     "key": "EPD_3in97",
     "label": "Good Display 3.97\" 800x480 Black/White",
+    "pictureBytes": 48000
+  },
+  {
+    "key": "EPD_3in97_SSD2677",
+    "label": "Good Display 3.97\" 800x480 Black/White (SSD2677)",
     "pictureBytes": 48000
   },
   {

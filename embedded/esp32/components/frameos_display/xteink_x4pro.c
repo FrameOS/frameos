@@ -7,15 +7,12 @@
 
 #include <string.h>
 
-#include "driver/gpio.h"
 #include "esp_attr.h"
 #include "esp_log.h"
-#include "esp_rom_sys.h"
-#include "freertos/FreeRTOS.h"
-#include "freertos/task.h"
 
 #include "DEV_Config.h"
 #include "EPD_4in26.h"
+#include "epd_probe.h"
 
 static const char *TAG = "x4pro";
 
@@ -58,92 +55,14 @@ static const char *TAG = "x4pro";
  * not change while the chip sleeps. */
 RTC_DATA_ATTR static int8_t s_kept_controller = -1;
 
-typedef struct {
-    int sck, mosi, cs, dc, rst, busy;
-} probe_pins_t;
-
-static void probe_tick(void)
-{
-    esp_rom_delay_us(1); /* ~500 kHz: the controller's read timing with room */
-}
-
-static void probe_output(int pin, int level)
-{
-    gpio_set_direction((gpio_num_t)pin, GPIO_MODE_OUTPUT);
-    gpio_set_level((gpio_num_t)pin, level);
-}
-
-/* A byte clocked out on the data line (`read` false) or in from it, most
- * significant bit first: the bit is set or sampled half a tick before SCK
- * rises. */
-static uint8_t probe_byte(const probe_pins_t *p, uint8_t value, bool read)
-{
-    for (int i = 0; i < 8; i++) {
-        if (!read) gpio_set_level((gpio_num_t)p->mosi, (value & 0x80) ? 1 : 0);
-        probe_tick();
-        value = (uint8_t)(value << 1);
-        if (read && gpio_get_level((gpio_num_t)p->mosi)) value |= 1;
-        gpio_set_level((gpio_num_t)p->sck, 1);
-        probe_tick();
-        gpio_set_level((gpio_num_t)p->sck, 0);
-    }
-    return value;
-}
-
-/* A command with D/C low, then its answer on the same data line, read with
- * D/C high and the line pulled up (the controller's three-wire read). */
-static void probe_command_read(const probe_pins_t *p, uint8_t command, uint8_t *out, int len)
-{
-    probe_output(p->mosi, 0);
-    gpio_set_level((gpio_num_t)p->dc, 0);
-    gpio_set_level((gpio_num_t)p->cs, 0);
-    probe_tick();
-    probe_byte(p, command, false);
-    gpio_set_level((gpio_num_t)p->dc, 1);
-    gpio_set_direction((gpio_num_t)p->mosi, GPIO_MODE_INPUT);
-    gpio_set_pull_mode((gpio_num_t)p->mosi, GPIO_PULLUP_ONLY);
-    probe_tick();
-    for (int i = 0; i < len; i++) out[i] = probe_byte(p, 0, true);
-    gpio_set_level((gpio_num_t)p->cs, 1);
-    probe_output(p->mosi, 0);
-}
-
-static void probe_wait_ms(int ms)
-{
-    if (ms <= 2) esp_rom_delay_us((uint32_t)ms * 1000u);
-    else vTaskDelay(pdMS_TO_TICKS(ms) ? pdMS_TO_TICKS(ms) : 1);
-}
-
 /* One pass: a reset holding RST low `rst_low_ms`, then FLG and VER. */
-static void probe_pass(const probe_pins_t *p, uint8_t ver[5], uint8_t *flg, int rst_low_ms)
+static void probe_pass(const fos_epd_probe_pins_t *p, uint8_t ver[5], uint8_t *flg, int rst_low_ms)
 {
-    probe_output(p->cs, 1);
-    probe_output(p->sck, 0);
-    probe_output(p->dc, 0);
-    probe_output(p->mosi, 0);
-    if (p->busy >= 0) gpio_set_direction((gpio_num_t)p->busy, GPIO_MODE_INPUT);
-    if (p->rst >= 0) {
-        gpio_hold_dis((gpio_num_t)p->rst);
-        probe_output(p->rst, 1);
-        probe_wait_ms(2);
-        gpio_set_level((gpio_num_t)p->rst, 0);
-        probe_wait_ms(rst_low_ms);
-        gpio_set_level((gpio_num_t)p->rst, 1);
-    }
-    probe_wait_ms(30);
-    probe_command_read(p, UC_FLG, flg, 1);
-    probe_command_read(p, UC_VER, ver, 5);
-}
-
-static void probe_release(const probe_pins_t *p)
-{
-    gpio_set_direction((gpio_num_t)p->sck, GPIO_MODE_INPUT);
-    gpio_set_direction((gpio_num_t)p->mosi, GPIO_MODE_INPUT);
-    gpio_set_direction((gpio_num_t)p->dc, GPIO_MODE_INPUT);
-    /* Pulled up: the panel stays deselected until the SPI bus has it. */
-    gpio_set_direction((gpio_num_t)p->cs, GPIO_MODE_INPUT);
-    gpio_set_pull_mode((gpio_num_t)p->cs, GPIO_PULLUP_ONLY);
-    if (p->rst >= 0) gpio_set_direction((gpio_num_t)p->rst, GPIO_MODE_INPUT);
+    fos_epd_probe_take(p);
+    if (p->rst >= 0) fos_epd_probe_reset(p, rst_low_ms);
+    fos_epd_probe_wait_ms(30);
+    fos_epd_probe_read(p, UC_FLG, flg, 1);
+    fos_epd_probe_read(p, UC_VER, ver, 5);
 }
 
 fos_x4pro_controller_t fos_x4pro_detect(int sck, int mosi, int cs, int dc, int rst, int busy)
@@ -152,12 +71,12 @@ fos_x4pro_controller_t fos_x4pro_detect(int sck, int mosi, int cs, int dc, int r
         return (fos_x4pro_controller_t)s_kept_controller;
     }
     if (sck < 0 || mosi < 0 || cs < 0 || dc < 0) return FOS_X4PRO_SSD1677;
-    const probe_pins_t pins = {sck, mosi, cs, dc, rst, busy};
+    const fos_epd_probe_pins_t pins = {sck, mosi, cs, dc, rst, busy};
     uint8_t ver1[5] = {0}, ver2[5] = {0}, flg1 = 0, flg2 = 0;
     probe_pass(&pins, ver1, &flg1, 1);
-    probe_wait_ms(2);
+    fos_epd_probe_wait_ms(2);
     probe_pass(&pins, ver2, &flg2, fos_x4pro_second_reset_ms(ver1, flg1));
-    probe_release(&pins);
+    fos_epd_probe_release(&pins);
     fos_x4pro_controller_t controller = fos_x4pro_verdict(ver1, flg1, ver2, flg2);
     ESP_LOGW(TAG, "glass: FLG %02x/%02x VER %02x %02x %02x %02x %02x / %02x %02x %02x %02x %02x: %s", flg1, flg2,
              ver1[0], ver1[1], ver1[2], ver1[3], ver1[4], ver2[0], ver2[1], ver2[2], ver2[3], ver2[4],

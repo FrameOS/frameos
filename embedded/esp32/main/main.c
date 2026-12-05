@@ -143,7 +143,8 @@ static bool heartbeat_pin_free(const fos_config_t *config)
 }
 
 /* The panel temperature for a controller that has no sensor of its own (the
- * reTerminal E1003's IT8951), from the board's SHT40. */
+ * reTerminal E1003's IT8951) or whose waveform is picked by one forced into
+ * it (the reTerminal Sticky's SSD2677), from the board's SHT40. */
 static bool panel_temperature(int *celsius)
 {
     int centi = 0;

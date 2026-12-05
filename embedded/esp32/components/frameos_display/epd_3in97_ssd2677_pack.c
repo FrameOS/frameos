@@ -1,0 +1,38 @@
+/* The SSD2677's verdict, waveforms and pixel stream (epd_3in97_ssd2677.h).
+ * Pure: the host tests build it as it is. */
+#include "epd_3in97_ssd2677.h"
+
+bool fos_ssd2677_answered(const uint8_t *rev, int len)
+{
+    return len > 0 && rev[0] == FOS_SSD2677_ID;
+}
+
+uint8_t fos_ssd2677_waveform(int celsius, bool partial)
+{
+    /* Seeed's sample code for this panel ("3D97 V2"): EPD_Slow_Display_1BIT
+     * and dis_partial_img. */
+    static const uint8_t full[4] = {0xE8, 0xEB, 0xEE, 0xF1};
+    static const uint8_t quick[4] = {0x08, 0x0F, 0x19, 0x23};
+    int step = celsius <= 10 ? 0 : celsius <= 20 ? 1 : celsius <= 30 ? 2 : 3;
+    return partial ? quick[step] : full[step];
+}
+
+/* Each bit of `b` on the even bit of its pair: bit 7 to bit 14, bit 0 to
+ * bit 0. */
+static uint16_t spread(uint8_t b)
+{
+    uint16_t x = b;
+    x = (uint16_t)((x | (x << 4)) & 0x0F0F);
+    x = (uint16_t)((x | (x << 2)) & 0x3333);
+    x = (uint16_t)((x | (x << 1)) & 0x5555);
+    return x;
+}
+
+void fos_ssd2677_pack_row(const uint8_t *now, const uint8_t *before, uint8_t *out, size_t bytes)
+{
+    for (size_t i = 0; i < bytes; i++) {
+        uint16_t pairs = (uint16_t)((spread(before ? before[i] : now[i]) << 1) | spread(now[i]));
+        out[2 * i] = (uint8_t)(pairs >> 8);
+        out[2 * i + 1] = (uint8_t)pairs;
+    }
+}

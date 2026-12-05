@@ -157,6 +157,10 @@ NATIVE_DEVICE_DIMENSIONS = {
     # The Elecrow CrowPanel 4.2"'s glass in black and white (embedded/esp32
     # EPD_4in2_BW); on a Pi the Waveshare 4.2" driver, four greys.
     "waveshare.EPD_4in2_BW": (400, 300),
+    # The reTerminal Sticky's glass with an SSD2677 (embedded/esp32
+    # EPD_3in97_SSD2677, which EPD_3in97 runs where the glass answers as
+    # one); no Pi driver.
+    "waveshare.EPD_3in97_SSD2677": (800, 480),
     # The XTEINK X4 Pro's glass by batch (embedded/esp32 EPD_4in26_X4PRO and
     # the UltraChip ones); no Pi driver.
     "waveshare.EPD_4in26_X4PRO": (800, 480),

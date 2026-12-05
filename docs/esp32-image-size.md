@@ -1962,6 +1962,17 @@ going through the SPI mount's own retry loop, probe and log lines
 (`mount_once`), not a copy of them, is 498 less of `fos_assets_sd.c`. A
 host driver of our own would be the next cut; not done.
 
+## The Sticky's SSD2677 (2026-12-05)
+
+The Stickies from November 2026 have an SSD2677 for glass (Seeed's
+PCN20261111-001), which `EPD_3in97` asks about at boot and drives as
+`EPD_3in97_SSD2677`, measured against main (12dba4287) by two local builds
+of the 32 MB S3 image: **+1,504 app bytes**. The driver's object is 1,571
+bytes and the stream's packing 200; the probe's clocking moved out of
+`xteink_x4pro.c` into `epd_probe.c` (665), which both boards share, so the
+Sticky's probe is its 0x70 read alone. Its init is one byte table walked by
+one loop, as the X4 Pro's UltraChip drivers are; the bus at 10 MHz was +32.
+
 ---
 
 # Back under 90 %? Bluetooth's +157 KB, and everything else (2026-12-02)

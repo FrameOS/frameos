@@ -54,6 +54,16 @@ UNSUPPORTED_PANELS = {
 # picture itself (the IT8951): the display layer then keeps no copy of it.
 PARTIAL_PANELS = {
     "EPD_3in97": ("EPD_3in97_Init_Partial", "EPD_3in97_Display_Partial", "EPD_3in97_Rest", "NULL", "NULL", "NULL"),
+    # The reTerminal Sticky's SSD2677 glass (EPD_3in97_SSD2677, below): its
+    # partial waveform from OTP, against the picture on the glass.
+    "EPD_3in97_SSD2677": (
+        "fos_ssd2677_partial_init",
+        "fos_ssd2677_partial_show",
+        "fos_ssd2677_rest",
+        "NULL",
+        "NULL",
+        "NULL",
+    ),
     # The Elecrow CrowPanel 5.79"'s two SSD1683s in black and white
     # (EPD_5in79_BW, below).
     "EPD_5in79_BW": (
@@ -115,6 +125,22 @@ PARTIAL_PANELS = {
 # rest of the firmware. Mirrored by
 # EMBEDDED_EXTRA_PANELS in backend/app/tasks/embedded_firmware.py.
 EXTRA_PANELS = [
+    {
+        # The reTerminal Sticky's 3.97" glass with an SSD2677, the boards
+        # from November 2026 (epd_3in97_ssd2677.c): EPD_3in97 asks the glass
+        # at boot and runs this one where it answers as an SSD2677. On the
+        # shared EPD pins; partial updates in PARTIAL_PANELS.
+        "name": "EPD_3in97_SSD2677",
+        "width": 800,
+        "height": 480,
+        "format": 1,  # FOS_PIXEL_1BPP
+        "bus": 0,
+        "header": "epd_3in97_ssd2677.h",
+        "init": "fos_ssd2677_init",
+        "clear": "fos_ssd2677_clear",
+        "display": "fos_ssd2677_display",
+        "sleep": "fos_ssd2677_sleep",
+    },
     {
         # The Elecrow CrowPanel 5.79"'s glass (GDEY0579T93, two SSD1683s) in
         # black and white on its own waveforms, as Elecrow drives it: the
