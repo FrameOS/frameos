@@ -169,10 +169,12 @@ export async function readPlan(
   return code === paygPlanCode ? fallbackPaygPlan : undefined;
 }
 
-/** The plan an account is actually on right now, with the PAYG fallback. */
+/** The plan an account is actually on right now (at `options.now`, as every
+ * ledger function takes the time), with the PAYG fallback. */
 export async function readAccountPlan(
   db: LedgerExecutor,
   accountId: string,
+  options: { now?: Date } = {},
 ): Promise<AccountPlan> {
   const [row] = await db
     .select({
@@ -191,10 +193,11 @@ export async function readAccountPlan(
   // cancel_at has passed without the nightly job having tidied it up yet: the
   // entitlement has to expire on time even if the job is late, or a downgrade
   // is silently free for however long the job is broken.
+  const now = options.now ?? new Date();
   const expired =
     !row ||
     row.status === "canceled" ||
-    (row.cancelAt !== null && row.cancelAt.getTime() <= Date.now());
+    (row.cancelAt !== null && row.cancelAt.getTime() <= now.getTime());
   if (expired) {
     return {
       cancelAt: null,
