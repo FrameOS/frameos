@@ -70,9 +70,10 @@ void fos_ssd2677_pack_row(const uint8_t *now, const uint8_t *before, uint8_t *ou
  * SDK, https://github.com/Free-Ink/freeink-sdk (Copyright (c) 2026 FreeInk,
  * MIT License: docs/licenses/freeink/), at commit f1e1d2b,
  * libs/display/FreeInkDisplay/src/lut/Ssd2677Luts.h.
- * What FrameOS changed: the budget is four bit planes over FrameOS's frame
+ * What FrameOS changed: the budget is five bit planes over FrameOS's frame
  * (1 bit a pixel, the top row first), eight pixels a byte per operation,
- * instead of SolarOS's tiles; no inversion; one profile and no tuning. */
+ * instead of SolarOS's tiles; a pixel's first change after a full refresh
+ * has a budget of its own; no inversion. */
 
 /* The table's frame count: the counter's bits 0..5 at transport bits 4, 7,
  * 6, 1, 0 and 3, inverted (SolarOS calibrated it against BUSY). */
@@ -142,25 +143,31 @@ static uint8_t pending(const fos_ssd2677_pulses_t *p, size_t i)
     return any;
 }
 
-bool fos_ssd2677_pulses_retarget(fos_ssd2677_pulses_t *p, const uint8_t *image, unsigned white, unsigned black)
+bool fos_ssd2677_pulses_retarget(fos_ssd2677_pulses_t *p, const uint8_t *image, unsigned white, unsigned black,
+                                 unsigned first)
 {
     if (white > FOS_SSD2677_PULSE_MAX_DRIVES) white = FOS_SSD2677_PULSE_MAX_DRIVES;
     if (black > FOS_SSD2677_PULSE_MAX_DRIVES) black = FOS_SSD2677_PULSE_MAX_DRIVES;
+    if (first > FOS_SSD2677_PULSE_MAX_DRIVES) first = FOS_SSD2677_PULSE_MAX_DRIVES;
     bool turned_any = false;
     for (size_t y = 0; y < p->rows; y++) {
         size_t row = y * p->row_bytes;
         for (size_t x = 0; x < p->row_bytes; x++) {
             size_t i = row + x;
             /* A pixel whose target turns gets a whole budget towards it (the
-             * white one or the black one); one whose target stays keeps what
-             * it had left. */
+             * white one, the black one, or the first after a full refresh);
+             * one whose target stays keeps what it had left. */
             uint8_t turned = (uint8_t)(image[i] ^ p->target[i]);
             if (!turned) continue;
             p->target[i] = image[i];
-            uint8_t to_white = (uint8_t)(turned & image[i]), to_black = (uint8_t)(turned & (uint8_t)~image[i]);
+            uint8_t deep = p->deep ? (uint8_t)(p->deep[i] & turned) : 0;
+            if (deep) p->deep[i] = (uint8_t)(p->deep[i] & (uint8_t)~deep);
+            uint8_t usual = (uint8_t)(turned & (uint8_t)~deep);
+            uint8_t to_white = (uint8_t)(usual & image[i]), to_black = (uint8_t)(usual & (uint8_t)~image[i]);
             for (int b = 0; b < FOS_SSD2677_PULSE_PLANES; b++) {
                 uint8_t keep = (uint8_t)(p->left[b][i] & (uint8_t)~turned);
-                uint8_t fresh = (uint8_t)((((white >> b) & 1u) ? to_white : 0) | (((black >> b) & 1u) ? to_black : 0));
+                uint8_t fresh = (uint8_t)((((white >> b) & 1u) ? to_white : 0) | (((black >> b) & 1u) ? to_black : 0) |
+                                          (((first >> b) & 1u) ? deep : 0));
                 p->left[b][i] = (uint8_t)(keep | fresh);
             }
             if (pending(p, i)) grow(p, x, y);

@@ -293,9 +293,24 @@ static void ssd_full(const uint8_t *image, uint8_t fill)
     ssd_power_off();
 }
 
+static bool pulses_ready(void);
+
 void fos_ssd2677_display(uint8_t *image)
 {
     ssd_full(image, 0xFF);
+    /* With the pulse waveform, pulses go on at once (frameos_display.c keeps
+     * the panel up). Every pixel is deep now; and the stream above left the
+     * controller's RAM holding each pixel as itself twice (00 or 11, which a
+     * pulse holds), which a reset with the supply on keeps or clears to a
+     * held code, so the first pulse sends only its own rectangle, not a held
+     * one over the whole glass (80 ms). */
+    if (EPD_Waveform() != EPD_WAVEFORM_PULSE || !pulses_ready()) return;
+    memset(s_pulses.deep, 0xFF, SSD2677_ROW_BYTES * SSD2677_HEIGHT);
+    fos_ssd2677_partial_init();
+    s_win_x0 = SSD2677_ROW_BYTES;
+    s_win_y0 = SSD2677_HEIGHT;
+    s_win_x1 = s_win_y1 = 0;
+    s_window_valid = true;
 }
 
 void fos_ssd2677_clear(void)
@@ -303,44 +318,34 @@ void fos_ssd2677_clear(void)
     ssd_full(NULL, 0xFF);
 }
 
-/* The pulses' targets and counts, in PSRAM: 240 KB, taken the first time
- * the frame pulses and kept. */
+/* The pulses' targets, counts and deep pixels, in PSRAM: 336 KB, taken the
+ * first time the frame pulses and kept. Every pixel deep: the first picture
+ * after a boot is a full refresh. */
 static bool pulses_ready(void)
 {
     if (s_pulses.target) return true;
     size_t n = (size_t)SSD2677_ROW_BYTES * SSD2677_HEIGHT;
-    uint8_t *mem = heap_caps_malloc(n * (1 + FOS_SSD2677_PULSE_PLANES), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    uint8_t *mem = heap_caps_malloc(n * (2 + FOS_SSD2677_PULSE_PLANES), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (!mem) {
-        ESP_LOGW(TAG, "pulse: no %u bytes for the pulse counts; stock partial updates",
-                 (unsigned)(n * (1 + FOS_SSD2677_PULSE_PLANES)));
+        ESP_LOGW(TAG, "pulse: no room for the pulse counts; stock partial updates");
         return false;
     }
     s_pulses.target = mem;
     for (int b = 0; b < FOS_SSD2677_PULSE_PLANES; b++) s_pulses.left[b] = mem + n * (size_t)(1 + b);
+    s_pulses.deep = mem + n * (1 + FOS_SSD2677_PULSE_PLANES);
+    memset(s_pulses.deep, 0xFF, n);
     s_pulses.row_bytes = SSD2677_ROW_BYTES;
     s_pulses.rows = SSD2677_HEIGHT;
     return true;
 }
 
-/* The pulse profile (SolarOS's: 8 pulses a change of 4 frames each), set
- * from the console until the next boot (fos_ssd2677_pulse_tune). */
-static volatile uint8_t s_white_drives = FOS_SSD2677_PULSE_DRIVES, s_black_drives = FOS_SSD2677_PULSE_DRIVES;
-static volatile uint8_t s_frames = FOS_SSD2677_PULSE_FRAMES;
+volatile uint8_t fos_ssd2677_pulse_profile[4] = {
+    [FOS_PULSE_WHITE] = FOS_SSD2677_PULSE_DRIVES,
+    [FOS_PULSE_BLACK] = FOS_SSD2677_PULSE_DRIVES,
+    [FOS_PULSE_FIRST] = FOS_SSD2677_PULSE_FIRST,
+    [FOS_PULSE_FRAMES] = FOS_SSD2677_PULSE_FRAMES,
+};
 static uint8_t s_lut_frames = 0; /* the frames of the waveform in the controller */
-
-void fos_ssd2677_pulse_tune(unsigned white, unsigned black, unsigned frames)
-{
-    if (white >= 1 && white <= FOS_SSD2677_PULSE_MAX_DRIVES) s_white_drives = (uint8_t)white;
-    if (black >= 1 && black <= FOS_SSD2677_PULSE_MAX_DRIVES) s_black_drives = (uint8_t)black;
-    if (frames >= 1 && frames <= FOS_SSD2677_PULSE_MAX_FRAMES) s_frames = (uint8_t)frames;
-}
-
-void fos_ssd2677_pulse_profile(unsigned *white, unsigned *black, unsigned *frames)
-{
-    *white = s_white_drives;
-    *black = s_black_drives;
-    *frames = s_frames;
-}
 
 void fos_ssd2677_partial_init(void)
 {
@@ -354,7 +359,7 @@ void fos_ssd2677_partial_init(void)
     /* The reset above let go of the factory waveform; the panel setting
      * keeps the OTP's voltages (SolarOS: PSR's LUT_EN stays 0). */
     uint8_t lut[FOS_SSD2677_PULSE_LUT_BYTES];
-    uint8_t frames = s_frames;
+    uint8_t frames = fos_ssd2677_pulse_profile[FOS_PULSE_FRAMES];
     fos_ssd2677_pulse_lut(lut, frames);
     s_lut_frames = frames;
     ssd_send(SSD2677_LUT, lut, sizeof(lut));
@@ -448,14 +453,16 @@ void fos_ssd2677_pulse_drain(void)
 void fos_ssd2677_partial_show(uint8_t *image, uint8_t *previous)
 {
     ssd_finish();
+    volatile uint8_t *profile = fos_ssd2677_pulse_profile;
     /* A new frame count from the console: the waveform again (a reset). */
-    if (s_pulse && s_lut_frames != s_frames) fos_ssd2677_partial_init();
+    if (s_pulse && s_lut_frames != profile[FOS_PULSE_FRAMES]) fos_ssd2677_partial_init();
     if (s_pulse) {
         if (!s_pulses_known) {
             fos_ssd2677_pulses_reset(&s_pulses, previous ? previous : image);
             s_pulses_known = true;
         }
-        fos_ssd2677_pulses_retarget(&s_pulses, image, s_white_drives, s_black_drives);
+        fos_ssd2677_pulses_retarget(&s_pulses, image, profile[FOS_PULSE_WHITE], profile[FOS_PULSE_BLACK],
+                                    profile[FOS_PULSE_FIRST]);
         pulse_start();
         return;
     }
