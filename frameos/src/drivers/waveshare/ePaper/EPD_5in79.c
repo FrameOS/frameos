@@ -28,7 +28,11 @@
 #
 ******************************************************************************/
 #include "EPD_5in79.h"
+#include "EPD_Waveform.h"
 #include "Debug.h"
+
+#include <stdlib.h>
+#include <string.h>
 
 /************4 Gray******************************************************/
 static unsigned char LUT_DATA_4Gray[] = 
@@ -208,6 +212,70 @@ static void EPD_5in79_Lut(void)
 	EPD_5in79_SendData(LUT_DATA_4Gray[232]); 
 }
 
+
+/* FrameOS divergence: Fastwave, the experimental black and white waveform
+ * (docs/epaper-waveforms.md; EPD_Waveform.c builds the table, after the
+ * Fastwave e-ink driver by Bootdsc, https://github.com/bootdsc/Fastwave-Eink-Driver,
+ * Apache-2.0, ports/ssd1683-crowpanel-579). Both SSD1683s get the table (the
+ * cascade's slave keeps its own copy: 0xB2, 0xAC) and VCOM at -0.2 V; the
+ * clock goes on first (the table registers are clocked), the rails come up,
+ * one update runs on the resident table (0x0C: no OTP load), and the rails go
+ * down as EPD_5in79_Rest takes them. Only the pixels that change are driven,
+ * so the RED planes hold what the glass shows. */
+static void EPD_5in79_FastwaveWait(void)
+{
+    DEV_Delay_ms(1);
+    for (UDOUBLE waited = 0; DEV_Digital_Read(EPD_BUSY_PIN) && waited < EPD_BUSY_TIMEOUT_MS; waited += 10) {
+        DEV_Delay_ms(10);
+    }
+}
+
+static void EPD_5in79_Fastwave(void)
+{
+    UBYTE lut[EPD_FASTWAVE_SSD1683_BYTES];
+    EPD_Fastwave_SSD1683(lut);
+    EPD_5in79_SendCommand(0x22);
+    EPD_5in79_SendData(0x80);
+    EPD_5in79_SendCommand(0x20);
+    DEV_Delay_ms(2);
+    for (int chip = 0; chip < 2; chip++) {
+        EPD_5in79_SendCommand(chip ? 0xB2 : 0x32);
+        for (UDOUBLE i = 0; i < EPD_FASTWAVE_SSD1683_BYTES; i++) EPD_5in79_SendData(lut[i]);
+        EPD_5in79_SendCommand(chip ? 0xAC : 0x2C);
+        EPD_5in79_SendData(EPD_FASTWAVE_VCOM_SSD1683);
+    }
+    EPD_5in79_SendCommand(0x22);
+    EPD_5in79_SendData(0xC0);
+    EPD_5in79_SendCommand(0x20);
+    EPD_5in79_FastwaveWait();
+    EPD_5in79_SendCommand(0x21);
+    EPD_5in79_SendData(0x00);
+    EPD_5in79_SendData(0x10); // cascade application
+    EPD_5in79_SendCommand(0x22);
+    EPD_5in79_SendData(0x0C);
+    EPD_5in79_SendCommand(0x20);
+    EPD_5in79_FastwaveWait();
+    EPD_5in79_SendCommand(0x22);
+    EPD_5in79_SendData(0x83);
+    EPD_5in79_SendCommand(0x20);
+    EPD_5in79_FastwaveWait();
+}
+
+/* The picture on the glass, for the Raspberry Pi's full path (the ESP32's
+ * partial path is handed it): kept while the frame runs Fastwave. */
+static UBYTE *s_glass = NULL;
+static int s_glass_known = 0;
+
+static void EPD_5in79_Remember(const UBYTE *Image)
+{
+    UDOUBLE bytes = (UDOUBLE)((EPD_5in79_WIDTH + 7) / 8) * EPD_5in79_HEIGHT;
+    s_glass_known = 0;
+    if (EPD_Waveform() != EPD_WAVEFORM_FASTWAVE) return;
+    if (s_glass == NULL) s_glass = (UBYTE *)malloc(bytes);
+    if (s_glass == NULL) return;
+    memcpy(s_glass, Image, bytes);
+    s_glass_known = 1;
+}
 
 /******************************************************************************
 function :	Initialize the e-Paper register
@@ -415,6 +483,7 @@ parameter:
 ******************************************************************************/
 void EPD_5in79_Clear(void)
 {
+    s_glass_known = 0; /* FrameOS divergence: Fastwave's next refresh is stock */
     UDOUBLE i;
     // M part 396*272
     EPD_5in79_SendCommand(0x24);
@@ -447,6 +516,7 @@ void EPD_5in79_Clear(void)
 
 void EPD_5in79_Clear_Black(void)
 {
+    s_glass_known = 0; /* FrameOS divergence: Fastwave's next refresh is stock */
     UDOUBLE i;
     // M part 396*272
     EPD_5in79_SendCommand(0x24);
@@ -488,6 +558,12 @@ void EPD_5in79_Display(const UBYTE *Image)
     Width1 =(EPD_5in79_WIDTH % 8 == 0)?(EPD_5in79_WIDTH / 8 ):(EPD_5in79_WIDTH / 8 + 1);
     Height = EPD_5in79_HEIGHT;
 
+    /* FrameOS divergence: Fastwave when the frame picked it (see above), the
+     * RED planes the picture on the glass instead of zeros. */
+    const UBYTE *Previous = NULL;
+    int fast = s_glass_known && EPD_Waveform_Take(EPD_WAVEFORM_FASTWAVE);
+    if (fast) Previous = s_glass;
+
     // M part 396*272
     EPD_5in79_SendCommand(0x24);
     for (UDOUBLE j = 0; j < Height; j++) {
@@ -499,7 +575,7 @@ void EPD_5in79_Display(const UBYTE *Image)
     EPD_5in79_SendCommand(0X26);
     for (UDOUBLE j = 0; j < Height; j++) {
         for (UDOUBLE i = 0; i < Width; i++) {
-            EPD_5in79_SendData(0x00);
+            EPD_5in79_SendData(Previous ? Previous[j * Width1 + i] : 0x00);
         }
     }
 
@@ -514,15 +590,22 @@ void EPD_5in79_Display(const UBYTE *Image)
     EPD_5in79_SendCommand(0XA6);
     for (UDOUBLE j = 0; j < Height; j++) {
         for (UDOUBLE i = 0; i < Width; i++) {
-            EPD_5in79_SendData(0x00);
+            EPD_5in79_SendData(Previous ? Previous[j * Width1 + i + Width - 1] : 0x00);
         }
     }
 
-    EPD_5in79_TurnOnDisplay();
+    if (fast) {
+        EPD_5in79_Fastwave();
+    } else {
+        EPD_5in79_TurnOnDisplay();
+    }
+    EPD_Waveform_Note(fast);
+    EPD_5in79_Remember(Image);
 }
 
 void EPD_5in79_Display_Base(const UBYTE *Image)
 {
+    s_glass_known = 0; /* FrameOS divergence: Fastwave's next refresh is stock */
     UDOUBLE Width, Width1, Height;
     Width =(EPD_5in79_WIDTH % 16 == 0)?(EPD_5in79_WIDTH / 16 ):(EPD_5in79_WIDTH / 16 + 1);
     Width1 =(EPD_5in79_WIDTH % 8 == 0)?(EPD_5in79_WIDTH / 8 ):(EPD_5in79_WIDTH / 8 + 1);
@@ -577,6 +660,7 @@ void EPD_5in79_Display_Base(const UBYTE *Image)
 
 void EPD_5in79_Display_Base_color(UBYTE color)
 {
+    s_glass_known = 0; /* FrameOS divergence: Fastwave's next refresh is stock */
     UDOUBLE Width, Height;
     Width =(EPD_5in79_WIDTH % 16 == 0)?(EPD_5in79_WIDTH / 16 ):(EPD_5in79_WIDTH / 16 + 1);
     Height = EPD_5in79_HEIGHT;
@@ -637,6 +721,7 @@ parameter:
 ******************************************************************************/
 void EPD_5in79_Display_Fast(const UBYTE *Image)
 {
+    s_glass_known = 0; /* FrameOS divergence: Fastwave's next refresh is stock */
     UDOUBLE Width, Width1, Height;
     Width =(EPD_5in79_WIDTH % 16 == 0)?(EPD_5in79_WIDTH / 16 ):(EPD_5in79_WIDTH / 16 + 1);
     Width1 =(EPD_5in79_WIDTH % 8 == 0)?(EPD_5in79_WIDTH / 8 ):(EPD_5in79_WIDTH / 8 + 1);
@@ -678,6 +763,7 @@ void EPD_5in79_Display_Fast(const UBYTE *Image)
 
 void EPD_5in79_Display_Partial(const UBYTE *Image, UWORD Xstart, UWORD Ystart, UWORD Xend, UWORD Yend)
 {
+    s_glass_known = 0; /* FrameOS divergence: Fastwave's next refresh is stock */
     UDOUBLE Width, Width1, Width2, Height;
     Width =((Xend - Xstart) % 8 == 0)?((Xend - Xstart) / 8 ):((Xend - Xstart) / 8 + 1);
     Height = Yend - Ystart;
@@ -805,6 +891,7 @@ void EPD_5in79_Display_Partial(const UBYTE *Image, UWORD Xstart, UWORD Ystart, U
 
 void EPD_5in79_4GrayDisplay(UBYTE *Image)
 {
+    s_glass_known = 0; /* FrameOS divergence: Fastwave's next refresh is stock */
     UDOUBLE i,j,k,o;
     UBYTE temp1,temp2,temp3;
     UDOUBLE Width, Width1, Height;
@@ -1038,6 +1125,7 @@ void EPD_5in79_Display_BW(UBYTE *Image)
     EPD_5in79_UpdateControl(0x40, 0xF7); // RED bypassed as 0, mode 1
     DEV_Delay_ms(1);
     EPD_5in79_WaitIdle();
+    EPD_Waveform_Note(0); /* FrameOS divergence: a full refresh clears Fastwave's ghosts */
 }
 
 /******************************************************************************
@@ -1054,9 +1142,17 @@ void EPD_5in79_Display_Partial_BW(UBYTE *Image, UBYTE *Previous)
     EPD_5in79_SendPlanes(Image, Previous);
     EPD_5in79_SendCommand(0x3C); // border: VCOM
     EPD_5in79_SendData(0x80);
-    EPD_5in79_UpdateControl(0x00, 0xFF); // RED is the old picture, mode 2
-    DEV_Delay_ms(1);
-    EPD_5in79_WaitIdle();
+    /* FrameOS divergence: Fastwave when the frame picked it (see above), the
+     * panel's own partial waveform every tenth update and otherwise. */
+    int fast = Previous != NULL && EPD_Waveform_Take(EPD_WAVEFORM_FASTWAVE);
+    if (fast) {
+        EPD_5in79_Fastwave();
+    } else {
+        EPD_5in79_UpdateControl(0x00, 0xFF); // RED is the old picture, mode 2
+        DEV_Delay_ms(1);
+        EPD_5in79_WaitIdle();
+    }
+    EPD_Waveform_Note(fast);
 }
 
 /******************************************************************************

@@ -39,6 +39,7 @@ from app.tasks.utils import get_fresh_frame
 from app.utils.frame_http import _fetch_frame_http_bytes
 from app.utils.render_scale import normalize_render_scale
 from app.utils.cpu_mode import CPU_MODES
+from app.utils.epaper_waveform import EPAPER_WAVEFORM_IDS
 from app.utils.token import secure_token
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -2851,6 +2852,10 @@ def embedded_provisioning_plan(frame: Frame, published_assets: Optional[set[str]
     cpu_mode = _embedded_device_config_value(frame, "cpuMode", "cpu_mode")
     if isinstance(cpu_mode, str) and cpu_mode in EMBEDDED_CPU_MODES:
         settings.append(_provisioning_setting("cpu_mode", cpu_mode))
+    # The experimental e-paper waveform (docs/epaper-waveforms.md), present-only.
+    epaper_waveform = _embedded_device_config_value(frame, "epaperWaveform", "epaper_waveform")
+    if isinstance(epaper_waveform, str) and epaper_waveform in EPAPER_WAVEFORM_IDS:
+        settings.append(_provisioning_setting("epaper_waveform", epaper_waveform))
     wake_check_seconds = _embedded_device_config_value(frame, "wakeCheckSeconds", "wake_check_seconds")
     if isinstance(wake_check_seconds, int) and not isinstance(wake_check_seconds, bool):
         settings.append(_provisioning_setting("wake_check", max(0, wake_check_seconds)))

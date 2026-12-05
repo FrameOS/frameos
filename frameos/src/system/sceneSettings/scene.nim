@@ -42,6 +42,7 @@ import frameos/layout_choice
 import frameos/ui/events
 import frameos/ui/keyboard
 import frameos/frame_settings_hooks
+import frameos/epaper_waveforms
 export frame_settings_hooks
 import frameos/frame_service_keys
 import frameos/scene_store_hooks
@@ -551,6 +552,18 @@ proc frameFields(self: SceneSettingsScene, info: JsonNode, autoScale: string): J
       # Only a frame with an accelerometer (docs/accelerometer.md): the host
       # says so by handing the setting over.
       result.elems.add field("autoRotate", "Auto-rotate", "boolean")
+    let waves = info{"epaperWaveforms"}
+    if not waves.isNil and waves.kind == JArray and waves.elems.len > 1:
+      # Only a panel with an experimental waveform (docs/epaper-waveforms.md):
+      # the host hands over the ids it has, the words are the table's.
+      var wave = field("epaperWaveform", "Waveform", "string")
+      options = newJArray()
+      for id in waves.elems:
+        let known = epaperWaveform(id.getStr())
+        if known.id == id.getStr():
+          options.elems.add option(known.id, known.title)
+      wave.put("options", options)
+      result.elems.add wave
     var scale = field("renderScale", "Scale", "float")
     options = newJArray()
     options.elems.add option("0", "Automatic (" & scaleLabel(autoScale) & ")")
@@ -684,9 +697,13 @@ proc saveFrame(self: SceneSettingsScene, fields: JsonNode) =
   # until then: a reTerminal Sticky going blank for ten seconds after Save
   # looked like a crash (2026-11-22).
   let rotate = changes{"rotate"}
+  let wave = changes{"epaperWaveform"}
   let before = frameInfo()
-  if not rotate.isNil and not before.isNil and rotate.getInt(-1) != before{"rotate"}.getInt(-1):
+  if not before.isNil and not rotate.isNil and rotate.getInt(-1) != before{"rotate"}.getInt(-1):
     self.state.put("restarting", newJBool(true))
+  elif not before.isNil and not wave.isNil and wave.getStr() != before.str("epaperWaveform"):
+    # A new waveform too: the panel's driver takes it as the frame starts.
+    self.state.put("restarting", newJString("waveform"))
   let layout = changes{"layout"}
   if not layout.isNil:
     # The frame's own to keep: no host setting.
@@ -1175,6 +1192,27 @@ proc note(list: SvgNode, look: Look, text: string) =
   c.px("text", look.size * 3 div 4)
   list.children.add el("div", move c, SvgNode(text: text)).role("muted")
 
+proc waveformNote(id: string): string =
+  ## Under the Waveform field: what the picked one does, its warning and
+  ## whose work it is (docs/epaper-waveforms.md: the credit shows whenever it
+  ## is picked), and that a new one restarts the frame.
+  let wave = epaperWaveform(id)
+  result = wave.summary
+  if wave.warning.len > 0:
+    result.add ' '
+    result.add wave.warning
+  if wave.credit.author.len > 0:
+    result.add " From "
+    result.add wave.credit.work
+    result.add " by "
+    result.add wave.credit.author
+    result.add " ("
+    result.add wave.credit.license
+    result.add "): "
+    result.add wave.credit.url.replace("https://", "")
+    result.add '.'
+  result.add " A new waveform restarts the frame."
+
 proc pageList(self: SceneSettingsScene, look: Look, padX, padY: int): SvgNode =
   ## The fields of the page showing, and on the service keys what they do.
   result = self.fieldList(look, padX, padY)
@@ -1562,8 +1600,11 @@ proc frameList(self: SceneSettingsScene, look: Look, info, fields: JsonNode, aut
   # do, a restart on its way, and what the section says.
   let card = el("div", cardClass(look))
   card.line(look, "Not saved", info.str("note"))
-  if self.state{"restarting"}.getBool():
+  let restarting = self.state{"restarting"}
+  if restarting.getBool():
     card.line(look, "Rotation", "Restarting to turn the screen")
+  elif restarting.getStr() == "waveform":
+    card.line(look, "Waveform", "Restarting to change the waveform")
   c = "flex flex-wrap"
   c.px("gap", look.gap div 2)
   let buttons = el("div", move c)
@@ -1642,6 +1683,10 @@ proc frameList(self: SceneSettingsScene, look: Look, info, fields: JsonNode, aut
           s.add "Automatic ("
           s.add scaleLabel(autoScale)
           s.add ')'
+        let wave = epaperWaveform(info.str("epaperWaveform"))
+        if wave.code != 0:
+          s.add " \xc2\xb7 "
+          s.add wave.title
       of SLayout:
         s = self.layoutName()
         shown = s.len > 0
@@ -1692,6 +1737,7 @@ proc frameList(self: SceneSettingsScene, look: Look, info, fields: JsonNode, aut
       if name == "rotate" and not look.paper: "A new rotation restarts the frame. Any rotation but 0\xc2\xb0 adds a noticeable delay to every frame of an animated scene."
       elif name == "rotate": "A new rotation restarts the frame."
       elif name == "autoRotate": "The picture turns to stand upright as the frame is turned. Rotation is how it stands when it lies flat."
+      elif name == "epaperWaveform": waveformNote(current(edits, info, name).getStr())
       elif name == "clock" and info{"wifi", "state"}.getStr() == "connected": "Online, the clock follows network time."
       else: ""
     if note.len > 0:

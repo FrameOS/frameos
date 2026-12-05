@@ -627,6 +627,16 @@ export const cpuModeFrameSettingsMinVersion = "2026.11.15";
 export const cpuModeFrameSettingKeys = new Set<string>(
   [...contractSettingKeysSince("linux", cpuModeFrameSettingsMinVersion)].filter((key) => key === "cpu_mode"),
 );
+// 2026.12.1: `epaper_waveform`, the experimental e-paper waveform
+// (docs/epaper-waveforms.md), on a Pi and an ESP32 in the same release. The
+// panel driver takes it at init: the frame restarts for it.
+export const epaperWaveformFrameSettingsMinVersion = "2026.12.1";
+export const epaperWaveformFrameSettingKeys = new Set<string>(
+  [...contractSettingKeysSince("linux", epaperWaveformFrameSettingsMinVersion)].filter((key) => key === "epaper_waveform"),
+);
+export const esp32EpaperWaveformFrameSettingKeys = new Set<string>(
+  [...contractSettingKeysSince("esp32", epaperWaveformFrameSettingsMinVersion)].filter((key) => key === "epaper_waveform"),
+);
 // 2026.11.7 too: `render_mode`, where the scenes run (docs/server-rendering.md).
 // Live: the next render pass pulls its picture from the cloud, or renders.
 export const esp32RenderModeFrameSettingsMinVersion = "2026.11.7";
@@ -771,6 +781,9 @@ const reportedFrameSettings: ReadonlyArray<readonly [string, string, unknown]> =
   ["brightness", "brightness", 100],
   // Auto-rotate (2026.11.17), set on the frame page too.
   ["autoRotate", "auto_rotate", false],
+  // The experimental e-paper waveform (2026.12.1, docs/epaper-waveforms.md),
+  // set on the frame page too.
+  ["epaperWaveform", "epaper_waveform", "stock"],
 ];
 
 // The stored settings with what the frame reports, or undefined when there is

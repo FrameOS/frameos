@@ -968,6 +968,26 @@ export const cloudFramesContract = {
         }
       }
     },
+    "epaper_waveform": {
+      "rule": {
+        "type": "string",
+        "enum": [
+          "stock",
+          "fastwave",
+          "spectra6-fast"
+        ]
+      },
+      "profiles": {
+        "linux": {
+          "since": "2026.12.1",
+          "restart": true
+        },
+        "esp32": {
+          "since": "2026.12.1",
+          "restart": true
+        }
+      }
+    },
     "render_mode": {
       "rule": {
         "type": "string",

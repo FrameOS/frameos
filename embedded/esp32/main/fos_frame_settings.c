@@ -43,6 +43,7 @@
 #include "fos_client.h"
 #include "fos_cloud.h"
 #include "fos_config.h"
+#include "fos_epaper_waveforms_gen.h"
 #include "fos_imu.h"
 #include "fos_rotation.h"
 #include "fos_cpu.h"
@@ -53,6 +54,7 @@
 #include "fos_scenes.h"
 #include "fos_settings.h"
 #include "fos_wifi.h"
+#include "frameos_display.h"
 #include "frameos_nim.h"
 
 static const char *TAG = "fos_frame_settings";
@@ -223,6 +225,20 @@ char *fos_frame_settings_json(void)
     put(&out, line);
     /* A frame with an accelerometer offers auto-rotate (docs/accelerometer.md). */
     if (fos_imu_present()) put(&out, config->auto_rotate ? ",\"autoRotate\":true" : ",\"autoRotate\":false");
+    /* A panel with an experimental waveform (docs/epaper-waveforms.md)
+     * offers the ones it has; the page has the words and the credits. */
+    unsigned waves = EPD_WaveformsForPanel(fos_display_selected_panel());
+    if (waves != (1u << EPD_WAVEFORM_STOCK)) {
+        put_pair(&out, "epaperWaveform", fos_config_epaper_waveform_name(config->epaper_waveform));
+        put(&out, ",\"epaperWaveforms\":[");
+        for (int code = 0; code < EPD_WAVEFORM_COUNT; code++) {
+            if (!(waves & (1u << code))) continue;
+            put_string(&out, EPD_WaveformId(code));
+            put(&out, ",");
+        }
+        trim_comma(&out);
+        put(&out, "]");
+    }
     /* A glass whose level the client sets (fos_client_brightness_now: never
      * on one that cannot dim) offers its brightness; the page has the words. */
     if (fos_client_brightness_now() >= 0) {
@@ -337,7 +353,7 @@ static void restart_task(void *arg)
  * plane adopts (a backend reads it from the log, app/models/log.py; the cloud
  * follows the hardware report instead). Never the network's name. */
 static void log_applied(const char *changes, bool rotate, bool scale, bool sounds, bool awake, bool bright,
-                        bool turns)
+                        bool turns, bool wave)
 {
     const fos_config_t *config = fos_config();
     char line[288];
@@ -362,6 +378,10 @@ static void log_applied(const char *changes, bool rotate, bool scale, bool sound
     }
     if (turns && n > 0 && n < (int)sizeof(line)) {
         n += snprintf(line + n, sizeof(line) - n, ",\"autoRotate\":%s", config->auto_rotate ? "true" : "false");
+    }
+    if (wave && n > 0 && n < (int)sizeof(line)) {
+        n += snprintf(line + n, sizeof(line) - n, ",\"epaperWaveform\":\"%s\"",
+                      fos_config_epaper_waveform_name(config->epaper_waveform));
     }
     if (n > 0 && n < (int)sizeof(line) - 1) strlcat(line, "}", sizeof(line));
     frameos_nim_log_hook(line);
@@ -433,6 +453,20 @@ void fos_frame_settings_apply(const char *json)
         config->auto_rotate = cJSON_IsTrue(auto_rotate);
         turns = true;
         if (config->auto_rotate && fos_rotation_canvas_bound()) restart = true;
+    }
+    /* The experimental e-paper waveform (docs/epaper-waveforms.md): one the
+     * panel offers, taken by its driver at the display's init, so a restart;
+     * adopted by the planes like the rotation. */
+    const cJSON *epaper_waveform = cJSON_GetObjectItem(root, "epaperWaveform");
+    uint8_t wave_code = 0;
+    bool wave = false;
+    if (cJSON_IsString(epaper_waveform) &&
+        fos_config_parse_epaper_waveform(epaper_waveform->valuestring, &wave_code) &&
+        (EPD_WaveformsForPanel(fos_display_selected_panel()) & (1u << wave_code)) &&
+        wave_code != config->epaper_waveform) {
+        config->epaper_waveform = wave_code;
+        restart = true;
+        wave = true;
     }
     /* Tap and click sounds: live (fos_buzzer.c reads it at every click); the
      * planes adopt it like the rotation (the settings:frame line, the
@@ -534,6 +568,7 @@ void fos_frame_settings_apply(const char *json)
     if (lamp) strlcat(changes, "frontlight,", sizeof(changes));
     if (wifi) strlcat(changes, "wifi,", sizeof(changes));
     if (turns) strlcat(changes, "autoRotate,", sizeof(changes));
+    if (wave) strlcat(changes, "epaperWaveform,", sizeof(changes));
     if (rotated) strlcat(changes, "rotate,", sizeof(changes));
     if (scale) strlcat(changes, "renderScale,", sizeof(changes));
     if (!changes[0]) return;
@@ -543,7 +578,7 @@ void fos_frame_settings_apply(const char *json)
         ESP_LOGW(TAG, "frame settings not saved: %s", esp_err_to_name(err));
     }
     ESP_LOGI(TAG, "frame settings from the panel: %s", changes);
-    log_applied(changes, rotated, scale, sounds, awake, bright, turns);
+    log_applied(changes, rotated, scale, sounds, awake, bright, turns, wave);
     if (restart || (wifi && fos_wifi_state() == FOS_WIFI_PORTAL)) {
         /* The runtime sizes its canvas at init (fos_settings.c does the same
          * for a rotation from a plane), and a frame on the setup hotspot

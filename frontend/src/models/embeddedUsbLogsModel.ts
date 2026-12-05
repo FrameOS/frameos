@@ -1462,6 +1462,7 @@ export type EmbeddedUsbConfigKey =
   | 'click_sounds'
   | 'auto_rotate'
   | 'cpu_mode'
+  | 'epaper_waveform'
   | 'brightness'
   | 'dim_after'
   | 'dim_brightness'

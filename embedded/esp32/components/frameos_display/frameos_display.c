@@ -16,6 +16,7 @@
 #include "freertos/task.h"
 
 #include "DEV_Config.h"
+#include "EPD_Waveform.h"
 #include "epd_3in97_ssd2677.h"
 #include "fos_partial_refresh.h"
 #include "fos_refresh_queue.h"
@@ -216,6 +217,19 @@ esp_err_t fos_display_init(const fos_display_config_t *config)
     }
     fos_it8951_set_variant(has_seeed_it8951_panel(config) ? FOS_IT8951_VARIANT_SEEED_E1003
                                                           : FOS_IT8951_VARIANT_WAVESHARE);
+    /* The experimental waveform (docs/epaper-waveforms.md), before the
+     * panel's first init: the Spectra 6 one is made there. Only on a panel
+     * that offers it; any other runs its own. */
+    int waveform = config->epaper_waveform;
+    if (waveform != EPD_WAVEFORM_STOCK && !(EPD_WaveformsForPanel(entry->name) & (1u << waveform))) {
+        ESP_LOGW(TAG, "waveform %s is not one panel %s offers; stock",
+                 EPD_WaveformId(waveform) ? EPD_WaveformId(waveform) : "?", entry->name);
+        waveform = EPD_WAVEFORM_STOCK;
+    }
+    EPD_SetWaveform(waveform);
+    if (waveform != EPD_WAVEFORM_STOCK) {
+        ESP_LOGI(TAG, "waveform %s (experimental)", EPD_WaveformId(waveform));
+    }
 
     /* The RGB LCD's control wiring (its IO expander, its 3-wire SPI, its
      * backlight) is the board's, not the panel's: the preset picks the

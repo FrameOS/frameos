@@ -32,6 +32,7 @@ import { useFrameSettings } from '../frameSettingsContext'
 import { ColorsSection } from '../fields/colorsSection'
 import {
   AutoRotateField,
+  EpaperWaveformField,
   ControlCodeFields,
   ErrorBehaviorFields,
   FlipField,
@@ -107,6 +108,7 @@ export function CloudBaseSettingsSection(): JSX.Element {
               )}
             </Field>
             <AutoRotateField />
+            <EpaperWaveformField />
             <Field
               name="scaling_mode"
               label="Scaling mode"

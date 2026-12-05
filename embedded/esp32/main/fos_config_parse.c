@@ -14,6 +14,7 @@
 #endif
 
 #include "fos_config.h"
+#include "fos_epaper_waveforms_gen.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -369,6 +370,20 @@ const char *fos_config_cpu_mode_name(uint8_t mode)
 {
     if (mode >= sizeof(k_cpu_mode_names) / sizeof(k_cpu_mode_names[0])) return k_cpu_mode_names[0];
     return k_cpu_mode_names[mode];
+}
+
+bool fos_config_parse_epaper_waveform(const char *name, uint8_t *code)
+{
+    int found = EPD_WaveformCode(name);
+    if (found < 0) return false;
+    *code = (uint8_t)found;
+    return true;
+}
+
+const char *fos_config_epaper_waveform_name(uint8_t code)
+{
+    const char *name = EPD_WaveformId(code);
+    return name ? name : EPD_WaveformId(EPD_WAVEFORM_STOCK);
 }
 
 int fos_config_cpu_mhz(uint8_t mode, bool lcd, bool touch)

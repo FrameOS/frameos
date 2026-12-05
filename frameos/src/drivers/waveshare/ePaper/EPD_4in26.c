@@ -29,7 +29,11 @@
 #
 ******************************************************************************/
 #include "EPD_4in26.h"
+#include "EPD_Waveform.h"
 #include "Debug.h"
+
+#include <stdlib.h>
+#include <string.h>
 
 static const unsigned char LUT_DATA_4Gray[112] =    //112bytes
 {											
@@ -218,6 +222,71 @@ static void EPD_4in26_SetCursor(UWORD Xstart, UWORD Ystart)
     EPD_4in26_SendData((Ystart>>8) & 0x03);
 }
 
+/* FrameOS divergence: Fastwave, the experimental black and white waveform
+ * (docs/epaper-waveforms.md; EPD_Waveform.c builds the table, after the
+ * Fastwave e-ink driver by Bootdsc, https://github.com/bootdsc/Fastwave-Eink-Driver,
+ * Apache-2.0, ports/ssd1677-seeed-426). Only the pixels that change are
+ * driven, so the controller's old plane (0x26) holds what the glass shows:
+ * the driver keeps that picture while the frame runs Fastwave, and the first
+ * refresh, every tenth after and any after an update it did not make itself
+ * (a partial one, a clear) are stock. */
+static UBYTE *s_glass = NULL;
+static int s_glass_known = 0;
+
+static void EPD_4in26_WritePlane(UBYTE Reg, UBYTE *Image)
+{
+	UWORD width = EPD_4in26_WIDTH/8;
+	EPD_4in26_SetCursor(0, 0);
+	EPD_4in26_SendCommand(Reg);
+	for (UWORD i = 0; i < EPD_4in26_HEIGHT; i++) {
+		EPD_4in26_SendData2((UBYTE *)(Image + i * width), width);
+	}
+}
+
+static void EPD_4in26_Remember(const UBYTE *Image)
+{
+	UDOUBLE bytes = (UDOUBLE)(EPD_4in26_WIDTH/8) * EPD_4in26_HEIGHT;
+	s_glass_known = 0;
+	if (EPD_Waveform() != EPD_WAVEFORM_FASTWAVE) return;
+	if (s_glass == NULL) s_glass = (UBYTE *)malloc(bytes);
+	if (s_glass == NULL) return;
+	memcpy(s_glass, Image, bytes);
+	s_glass_known = 1;
+}
+
+/* The table and the rails it runs at, rails up, one update on the resident
+ * table (0x0C: no OTP load, which would put the stock one back), rails down. */
+static void EPD_4in26_Fastwave(void)
+{
+	UBYTE lut[EPD_FASTWAVE_SSD1677_BYTES];
+	EPD_Fastwave_SSD1677(lut);
+	EPD_4in26_SendCommand(0x32);
+	EPD_4in26_SendData2(lut, EPD_FASTWAVE_SSD1677_BYTES);
+	EPD_4in26_SendCommand(0x03);
+	EPD_4in26_SendData(EPD_FASTWAVE_VGH_SSD1677);
+	EPD_4in26_SendCommand(0x04);
+	EPD_4in26_SendData(EPD_FASTWAVE_VSH1);
+	EPD_4in26_SendData(EPD_FASTWAVE_VSH2);
+	EPD_4in26_SendData(EPD_FASTWAVE_VSL);
+	EPD_4in26_SendCommand(0x2C);
+	EPD_4in26_SendData(EPD_FASTWAVE_VCOM_SSD1677);
+	EPD_4in26_SendCommand(0x21);
+	EPD_4in26_SendData(0x00);
+	EPD_4in26_SendData(0x00);
+	EPD_4in26_SendCommand(0x22);
+	EPD_4in26_SendData(0xC0);
+	EPD_4in26_SendCommand(0x20);
+	EPD_4in26_ReadBusy();
+	EPD_4in26_SendCommand(0x22);
+	EPD_4in26_SendData(0x0C);
+	EPD_4in26_SendCommand(0x20);
+	EPD_4in26_ReadBusy();
+	EPD_4in26_SendCommand(0x22);
+	EPD_4in26_SendData(0x03);
+	EPD_4in26_SendCommand(0x20);
+	EPD_4in26_ReadBusy();
+}
+
 /******************************************************************************
 function :	Initialize the e-Paper register
 parameter:
@@ -351,6 +420,7 @@ parameter:
 ******************************************************************************/
 void EPD_4in26_Clear(void)
 {
+	s_glass_known = 0; /* FrameOS divergence: Fastwave's next refresh is stock */
 	UWORD i;
 	UWORD height = EPD_4in26_HEIGHT;
 	UWORD width = EPD_4in26_WIDTH/8;	
@@ -382,6 +452,17 @@ void EPD_4in26_Display(UBYTE *Image)
 	UWORD i;
 	UWORD height = EPD_4in26_HEIGHT;
 	UWORD width = EPD_4in26_WIDTH/8;
+
+	/* FrameOS divergence: Fastwave when the frame picked it (see above). */
+	int fast = s_glass_known && EPD_Waveform_Take(EPD_WAVEFORM_FASTWAVE);
+	if (fast) {
+		EPD_4in26_WritePlane(0x26, s_glass);
+		EPD_4in26_WritePlane(0x24, Image);
+		EPD_4in26_Fastwave();
+		EPD_Waveform_Note(1);
+		EPD_4in26_Remember(Image);
+		return;
+	}
 	
 	EPD_4in26_SendCommand(0x24);   //write RAM for black(0)/white (1)
 	for(i=0; i<height; i++)
@@ -389,10 +470,13 @@ void EPD_4in26_Display(UBYTE *Image)
         EPD_4in26_SendData2((UBYTE *)(Image+i*width), width);
 	}
 	EPD_4in26_TurnOnDisplay();	
+	EPD_Waveform_Note(0);
+	EPD_4in26_Remember(Image);
 }
 
 void EPD_4in26_Display_Base(UBYTE *Image)
 {
+	s_glass_known = 0; /* FrameOS divergence: Fastwave's next refresh is stock */
 	UWORD i;
 	UWORD height = EPD_4in26_HEIGHT;
 	UWORD width = EPD_4in26_WIDTH/8;
@@ -413,6 +497,7 @@ void EPD_4in26_Display_Base(UBYTE *Image)
 
 void EPD_4in26_Display_Fast(UBYTE *Image)
 {
+	s_glass_known = 0; /* FrameOS divergence: Fastwave's next refresh is stock */
 	UWORD i;
 	UWORD height = EPD_4in26_HEIGHT;
 	UWORD width = EPD_4in26_WIDTH/8;
@@ -427,6 +512,7 @@ void EPD_4in26_Display_Fast(UBYTE *Image)
 
 void EPD_4in26_Display_Part(UBYTE *Image, UWORD x, UWORD y, UWORD w, UWORD l)
 {
+	s_glass_known = 0; /* FrameOS divergence: Fastwave's next refresh is stock */
 	UWORD i;
 	UWORD height = l;
 	UWORD width =  (w % 8 == 0)? (w / 8 ): (w / 8 + 1);
@@ -453,6 +539,7 @@ void EPD_4in26_Display_Part(UBYTE *Image, UWORD x, UWORD y, UWORD w, UWORD l)
 
 void EPD_4in26_4GrayDisplay(UBYTE *Image)
 {
+	s_glass_known = 0; /* FrameOS divergence: Fastwave's next refresh is stock */
     UDOUBLE i,j,k;
     UBYTE temp1,temp2,temp3;
 
