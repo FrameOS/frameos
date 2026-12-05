@@ -102,15 +102,16 @@ every refresh is stock.
 
 ## Credits
 
-Whenever a waveform is picked its credit shows: in both planes' settings and
-on the frame's page.
+Whenever a waveform is picked its credit shows: in both planes' settings, the
+iOS app and on the frame's page. Where the credit can be a link, the work
+links to its repository and the author's name to their GitHub (`authorUrl`).
 
 - **Fastwave**: the [Fastwave e-ink driver](https://github.com/bootdsc/Fastwave-Eink-Driver)
-  by Bootdsc, Apache License 2.0 (`docs/licenses/fastwave/`: its LICENSE and
+  by [Bootdsc](https://github.com/bootdsc), Apache License 2.0 (`docs/licenses/fastwave/`: its LICENSE and
   NOTICE). `EPD_Waveform.c` names the files it ports, the commit, and what
   FrameOS changed.
 - **Spectra 6 fast refresh**: [E-paper LUT research](https://github.com/jonasniesner/epaper-lut-research)
-  by Jonas Niesner, code MIT and documentation CC BY 4.0
+  by [Jonas Niesner](https://github.com/jonasniesner), code MIT and documentation CC BY 4.0
   (`docs/licenses/epaper-lut-research/`). That project credits Nic Limper
   for findings several of its results build on. It was discussed on r/eink:
   [the Spectra 6 reverse engineering](https://www.reddit.com/r/eink/comments/1y1vhpy/i_did_some_reverse_engineering_on_e_ink_spectra_6/)
@@ -122,7 +123,7 @@ are affiliated with or endorsed by E Ink or any controller or panel maker.
 ## Adding a waveform
 
 1. An entry in `docs/epaper-waveforms.json` (a new `code`, its panels, its
-   credit and warning) and the id in the cloud contract's
+   credit with the author's GitHub, and its warning) and the id in the cloud contract's
    `epaper_waveform` enum; run both generators.
 2. Its builder or recipe in `EPD_Waveform.c` with checks in
    `frameos/src/drivers/waveshare/tests/epd_waveform_checks.c`.

@@ -17,6 +17,7 @@ enum EpaperWaveformsSource {
       "credit": {
         "work": "",
         "author": "",
+        "authorUrl": "",
         "url": "",
         "license": ""
       }
@@ -38,6 +39,7 @@ enum EpaperWaveformsSource {
       "credit": {
         "work": "Fastwave e-ink driver",
         "author": "Bootdsc",
+        "authorUrl": "https://github.com/bootdsc",
         "url": "https://github.com/bootdsc/Fastwave-Eink-Driver",
         "license": "Apache-2.0"
       }
@@ -55,6 +57,7 @@ enum EpaperWaveformsSource {
       "credit": {
         "work": "E-paper LUT research",
         "author": "Jonas Niesner",
+        "authorUrl": "https://github.com/jonasniesner",
         "url": "https://github.com/jonasniesner/epaper-lut-research",
         "license": "MIT and CC BY 4.0"
       }

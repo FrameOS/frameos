@@ -154,8 +154,13 @@ struct FrameSettingsView: View {
                         }
                         .disabled(wave.disabledReason != nil)
                         let chosen = EpaperWaveforms.waveform(picked.wrappedValue)
-                        if !chosen.isStock, let url = URL(string: chosen.credit.url) {
-                            Link("\(chosen.credit.work) by \(chosen.credit.author)", destination: url)
+                        if !chosen.isStock {
+                            if let url = URL(string: chosen.credit.url) {
+                                Link(chosen.credit.work, destination: url)
+                            }
+                            if let author = URL(string: chosen.credit.authorUrl) {
+                                Link("by \(chosen.credit.author)", destination: author)
+                            }
                         }
                     } header: {
                         Text("E-paper")
