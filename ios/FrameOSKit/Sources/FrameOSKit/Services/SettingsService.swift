@@ -47,15 +47,24 @@ public struct VoicePermissions: Equatable, Sendable {
 }
 
 /// Whether a frame has a microphone at all (frontend/src/utils/voiceChat.ts):
-/// the voice controls are drawn only then.
+/// the voice controls are drawn only then. Both tables are pinned to the
+/// backend's presets by backend/app/tasks/tests/test_microphone_presets.py.
 public enum Microphone {
     static let presetPins: [String: (clk: Int, data: Int)] = [
         "seeed_reterminal_sticky": (19, 20),
         "seeed_reterminal_e1001": (42, 41),
         "seeed_reterminal_e1002": (42, 41),
         "seeed_reterminal_e1003": (42, 41),
+        "elecrow_crowpanel_watch_2in01": (12, 11),
+        "elecrow_crowpanel_advance_2in8": (9, 10),
     ]
-    static let codecPresets: Set<String> = ["waveshare_esp32_s3_photopainter", "waveshare_esp32_s3_epaper_13_3e6", "waveshare_esp32_s3_rlcd_4_2", "espressif_esp_mosaico"]
+    static let codecPresets: Set<String> = [
+        "waveshare_esp32_s3_photopainter",
+        "waveshare_esp32_s3_epaper_13_3e6",
+        "waveshare_esp32_s3_rlcd_4_2",
+        "waveshare_esp32_s3_touch_amoled_1_75",
+        "espressif_esp_mosaico",
+    ]
 
     public static func present(_ frame: Frame, plane: PlaneKind) -> Bool {
         switch plane {
