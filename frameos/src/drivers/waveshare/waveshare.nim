@@ -1,6 +1,7 @@
 import pixie, json, times, options, math, hashes
 
 import frameos/driver_context
+from frameos/epaper_waveforms import epaperWaveformForPanel, panelOfDevice, epaperWaveformCredit
 import frameos/device_setup
 import frameos/utils/dither
 import drivers/waveshare/driver as waveshareDriver
@@ -387,6 +388,16 @@ proc init*(frameOS: DriverContext): Driver =
     waveshareDriver.setPinOverrides(frameOS.frameConfig.deviceConfig.pins)
   else:
     waveshareDriver.setPinOverrides(PinOverrides(rst: -1, dc: -1, cs: -1, busy: -1, sclk: -1, mosi: -1, pwr: -1))
+  # The experimental waveform (docs/epaper-waveforms.md), where this panel
+  # offers the one picked; the panel's own otherwise. Its credit goes in the
+  # log with it.
+  let waveform = epaperWaveformForPanel(
+    if frameOS.frameConfig.deviceConfig.isNil: "" else: frameOS.frameConfig.deviceConfig.epaperWaveform,
+    panelOfDevice(frameOS.frameConfig.device))
+  waveshareDriver.setEpaperWaveform(waveform.code)
+  if waveform.code != 0:
+    logger.log(%*{"event": "driver:waveshare:waveform", "waveform": waveform.id,
+                  "stockEvery": waveform.stockEvery, "credit": epaperWaveformCredit(waveform)})
   waveshareDriver.init()
 
   try:

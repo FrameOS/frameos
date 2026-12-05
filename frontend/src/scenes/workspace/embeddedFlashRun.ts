@@ -138,6 +138,8 @@ const OPTIONAL_ON_OLDER_FIRMWARE: ReadonlySet<EmbeddedUsbConfigKey> = new Set<Em
   'click_sounds',
   // 2026.11.17: auto-rotate by the accelerometer, on the settings pull too.
   'auto_rotate',
+  // 2026.12.2: the experimental e-paper waveform, on the settings pull too.
+  'epaper_waveform',
   // 2026.11.7: the chip's clock, on the settings pull too (`cpuMode`).
   'cpu_mode',
   // 2026.11.16: the glass's brightness and its idle dim, on the settings pull too.

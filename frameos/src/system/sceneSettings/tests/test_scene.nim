@@ -1654,6 +1654,62 @@ block the_frame_page_offers_a_frontlight:
   frameSettingsApply = nil
   echo "frontlight ok"
 
+block the_frame_page_offers_an_experimental_waveform:
+  # A panel with an experimental waveform (docs/epaper-waveforms.md): the
+  # host hands over the ids it has, Display picks one by the table's title,
+  # and the one picked says what it is, its warning and whose work it is.
+  var
+    applied: seq[JsonNode]
+    waves = %*["stock", "fastwave"]
+  frameSettingsRead = proc (): JsonNode {.nimcall, gcsafe, raises: [].} =
+    {.cast(gcsafe).}:
+      result = %*{"wifi": {"state": "connected", "ssid": "Home", "rssi": -61, "ip": "192.168.1.20",
+        "networks": ["Home"], "scanning": false, "password": true},
+        "rotate": 0, "renderScale": 0, "version": "2026.12.3"}
+      if waves.len > 0:
+        result["epaperWaveform"] = %"stock"
+        result["epaperWaveforms"] = waves
+  frameSettingsApply = proc (values: JsonNode) {.nimcall, gcsafe, raises: [].} =
+    {.cast(gcsafe).}: applied.add values
+  let scene = settings.exportedScene.init(SceneSettingsId.SceneId, frameConfig, logger, %*{})
+  scene.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather", "opened": "frame"}})
+  proc boxes(): seq[UiRegion] = uiTarget(SceneSettingsId, 1, create = false).regions.filterIt(it.field == 4)
+  proc words(): string = texts(SceneSettingsScene(scene).tree(480, 480, false, "", info = frameSettingsRead()))
+  discard scene.draw()
+  doAssert "Fastwave" notin words(), words()
+  scene.openSection(SDisplay)
+  discard scene.draw()
+  doAssert "Waveform\nStock\n" in words(), words()
+  doAssert "The panel's own waveforms" in words() and "Bootdsc" notin words(), words()
+  # Rotation, Waveform, Scale: the second; Fastwave its second choice.
+  scene.tap(boxes()[1])
+  discard scene.draw()
+  scene.tap(regionWith(OptionBase + 1))
+  discard scene.draw()
+  if previews.len > 0: scene.draw().writeFile(previews / "frame-waveform-picked.png")
+  # Picked, not yet saved: the credit shows under it.
+  doAssert "From Fastwave e-ink driver by Bootdsc (Apache-2.0): github.com/bootdsc/Fastwave-Eink-Driver." in words(),
+    words()
+  doAssert "Experimental." in words() and "A new waveform restarts the frame." in words(), words()
+  scene.tap(regionWith(1))
+  doAssert applied.len == 1 and applied[0] == %*{"epaperWaveform": "fastwave"}, $applied
+  doAssert scene.state{"restarting"}.getStr() == "waveform"
+  doAssert "Restarting to change the waveform" in words(), words()
+  scene.send("close", %*{})
+  # A panel with only its own waveforms has no field.
+  for none in [newJArray(), %*["stock"]]:
+    waves = none
+    let plain = settings.exportedScene.init(SceneSettingsId.SceneId, frameConfig, logger, %*{})
+    plain.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather", "opened": "frame"}})
+    discard plain.draw()
+    plain.openSection(SDisplay)
+    discard plain.draw()
+    doAssert "Waveform" notin texts(SceneSettingsScene(plain).tree(480, 480, false, "", info = frameSettingsRead()))
+    plain.send("close", %*{})
+  frameSettingsRead = nil
+  frameSettingsApply = nil
+  echo "experimental waveform ok"
+
 block the_frame_page_offers_how_long_a_tap_keeps_it_awake:
   var
     applied: seq[JsonNode]

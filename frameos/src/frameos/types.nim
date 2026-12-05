@@ -316,6 +316,10 @@ type
       ## keeps it for every frame (an ESP32 reads its copy off the settings
       ## pull into NVS); a cloud push's `cpu_mode` lands here too (api.nim).
       cpuMode*: string
+      ## The experimental e-paper waveform (the contract's `epaper_waveform`,
+      ## docs/epaper-waveforms.md: "stock", "fastwave", "spectra6-fast"),
+      ## handed to the panel driver at init (driver_context.nim). "" = stock.
+      epaperWaveform*: string
 
   SerializedLog* = object
     timestamp*: float

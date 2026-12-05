@@ -581,11 +581,17 @@ def generate(repo_root: Path, out_dir: Path) -> None:
 
     variants = {}
     # Shared driver diagnostics (DEV_Debug.c) are built with the panels, on
-    # top of this component's DEV_Config_esp.c.
+    # top of this component's DEV_Config_esp.c, and so are the experimental
+    # waveforms some of them run (EPD_Waveform.c, docs/epaper-waveforms.md).
+    epaper_dir = repo_root / "frameos" / "src" / "drivers" / "waveshare" / "ePaper"
     sources: dict[Path, None] = {
-        repo_root / "frameos" / "src" / "drivers" / "waveshare" / "ePaper" / "DEV_Debug.c": None
+        epaper_dir / "DEV_Debug.c": None,
+        epaper_dir / "EPD_Waveform.c": None,
     }
-    headers: dict[Path, None] = {}
+    headers: dict[Path, None] = {
+        epaper_dir / "EPD_Waveform.h": None,
+        epaper_dir / "EPD_Waveform_gen.h": None,
+    }
     for key in keys:
         variant = convert_waveshare_source(key)
         if variant.color_option not in PIXEL_FORMAT_BY_COLOR:

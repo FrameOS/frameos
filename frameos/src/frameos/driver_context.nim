@@ -38,6 +38,10 @@ type
     emdxMac*: string
     emdxServePort*: int
     pins*: PinOverrides
+    ## The experimental waveform (docs/epaper-waveforms.md): "stock", or one
+    ## the panel offers ("fastwave", "spectra6-fast"). Last, so a driver built
+    ## before it reads the fields it knows where they were.
+    epaperWaveform*: string
 
   PaletteConfig* {.acyclic.} = ref object
     colors*: seq[(int, int, int)]

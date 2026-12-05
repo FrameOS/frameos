@@ -601,6 +601,9 @@ static void add_hardware_json(cJSON *parent)
     /* The clock setting and the clock it gave (main.c, at boot). */
     cJSON_AddStringToObject(hw, "cpuMode", fos_config_cpu_mode_name(config->cpu_mode));
     cJSON_AddNumberToObject(hw, "cpuMhz", (double)(esp_clk_cpu_freq() / 1000000));
+    /* The experimental e-paper waveform picked (docs/epaper-waveforms.md),
+     * set on the frame page too (frames.ts reportedFrameSettings). */
+    cJSON_AddStringToObject(hw, "epaperWaveform", fos_config_epaper_waveform_name(config->epaper_waveform));
     /* Where the scenes run (docs/server-rendering.md): this board's runtime,
      * when it has one that fits the panel, or the cloud's. */
     cJSON_AddBoolToObject(hw, "localRenderSupported", fos_client_local_render_capable());
@@ -3345,6 +3348,16 @@ static void ws_handle_set_settings(const cJSON *root, const cJSON *id)
         if (fos_config_parse_cpu_mode(cpu_mode->valuestring, &mode)) {
             restart_for_init = restart_for_init || config->cpu_mode != mode;
             config->cpu_mode = mode;
+        }
+    }
+    /* The experimental e-paper waveform: the panel driver takes it at the
+     * display's init (docs/epaper-waveforms.md). */
+    const cJSON *epaper_waveform = cJSON_GetObjectItem(settings, "epaper_waveform");
+    if (cJSON_IsString(epaper_waveform)) {
+        uint8_t code = config->epaper_waveform;
+        if (fos_config_parse_epaper_waveform(epaper_waveform->valuestring, &code)) {
+            restart_for_init = restart_for_init || config->epaper_waveform != code;
+            config->epaper_waveform = code;
         }
     }
     const cJSON *max_http = cJSON_GetObjectItem(settings, "max_http_response_bytes");

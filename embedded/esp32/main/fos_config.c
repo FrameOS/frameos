@@ -106,6 +106,7 @@ static void load_defaults(void)
     cfg->touch_beep = true;
     cfg->click_sounds = FOS_CLICK_SOUNDS_NORMAL;
     cfg->cpu_mode = FOS_CPU_AUTO;
+    cfg->epaper_waveform = 0; /* stock */
     cfg->brightness = 100;
     cfg->dim_brightness = 10;
     cfg->frontlight = 0;
@@ -368,6 +369,7 @@ esp_err_t fos_config_init(void)
     nvs_get_string(nvs, "imu_axes", cfg->imu_axes, sizeof(cfg->imu_axes));
     if (nvs_get_u8(nvs, "click_sounds", &u8) == ESP_OK && u8 <= FOS_CLICK_SOUNDS_LAST) cfg->click_sounds = u8;
     if (nvs_get_u8(nvs, "cpu_mode", &u8) == ESP_OK && u8 <= FOS_CPU_PERFORMANCE) cfg->cpu_mode = u8;
+    if (nvs_get_u8(nvs, "epd_waveform", &u8) == ESP_OK) cfg->epaper_waveform = u8; /* an unknown code runs stock */
     if (nvs_get_u8(nvs, "brightness", &u8) == ESP_OK && u8 >= 5 && u8 <= 100) cfg->brightness = u8;
     if (nvs_get_u8(nvs, "dim_bright", &u8) == ESP_OK && u8 <= 100) cfg->dim_brightness = u8;
     if (nvs_get_u32(nvs, "dim_after", &u32) == ESP_OK) cfg->dim_after_sec = u32;
@@ -532,6 +534,7 @@ esp_err_t fos_config_save(void)
     FOS_NVS_SET(nvs_set_str(nvs, "imu_axes", cfg->imu_axes), "imu_axes");
     FOS_NVS_SET(nvs_set_u8(nvs, "click_sounds", cfg->click_sounds), "click_sounds");
     FOS_NVS_SET(nvs_set_u8(nvs, "cpu_mode", cfg->cpu_mode), "cpu_mode");
+    FOS_NVS_SET(nvs_set_u8(nvs, "epd_waveform", cfg->epaper_waveform), "epd_waveform");
     FOS_NVS_SET(nvs_set_u8(nvs, "brightness", cfg->brightness), "brightness");
     FOS_NVS_SET(nvs_set_u8(nvs, "dim_bright", cfg->dim_brightness), "dim_bright");
     FOS_NVS_SET(nvs_set_u32(nvs, "dim_after", cfg->dim_after_sec), "dim_after");

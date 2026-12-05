@@ -413,6 +413,11 @@ proc frontendFramePayloadToRuntimeConfig*(payload: JsonNode, existing: JsonNode)
   # keep it (cpu_governor.nim).
   if payload.hasKey("cpu_mode"):
     result["deviceConfig"] = mergeDeviceConfig(result{"deviceConfig"}, %*{"cpuMode": payload["cpu_mode"]})
+  # The experimental e-paper waveform (docs/epaper-waveforms.md) likewise: the
+  # driver reads it from deviceConfig at init, so it restarts the runtime.
+  if payload.hasKey("epaper_waveform"):
+    result["deviceConfig"] = mergeDeviceConfig(result{"deviceConfig"},
+                                               %*{"epaperWaveform": payload["epaper_waveform"]})
 
   # A scheme or port typed into the host field ("https://backend:8443") goes
   # to serverScheme / serverPort and wins over the payload's own; the host

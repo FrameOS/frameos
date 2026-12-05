@@ -415,6 +415,11 @@ proc renderImagePartial*(image: seq[uint8], xStart: int, yStart: int, xEnd: int,
         )
         debug_hook_code = "  waveshareConfig.installDriverDebugLog()\n"
         raise_code = "\n  waveshareConfig.raiseIfDriverError()"
+        waveform_code = (
+            "proc setEpaperWaveform*(code: int) =\n"
+            "  ## The experimental waveform the panel runs (docs/epaper-waveforms.md), before init.\n"
+            "  waveshareConfig.EPD_SetWaveform(code.cint)"
+        )
     else:
         # GPIO remap layer only covers the ePaper DEV_Config family so far
         pin_overrides_code = (
@@ -423,6 +428,10 @@ proc renderImagePartial*(image: seq[uint8], xStart: int, yStart: int, xEnd: int,
         )
         debug_hook_code = ""
         raise_code = ""
+        waveform_code = (
+            "proc setEpaperWaveform*(code: int) =\n"
+            "  discard code"
+        )
 
     # Both C HALs (ePaper/, epd12in48/) bound all busy waits of one refresh
     # with a per-render budget the render arms and disarms; the IT8951 HAT
@@ -455,6 +464,8 @@ proc setup*(frameOS: DriverContext = nil): SetupResult =
   {waveshare_setup_body_nim(variant.key)}
 
 {pin_overrides_code}
+
+{waveform_code}
 
 proc init*() =
 {debug_hook_code}  let resp = waveshareConfig.DEV_Module_Init()

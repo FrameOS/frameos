@@ -682,6 +682,19 @@ static bool apply_frame_settings(const cJSON *frame)
             s_restart_after_apply = true;
         }
     }
+    /* The experimental e-paper waveform (docs/epaper-waveforms.md): the
+     * panel driver takes it at the display's init (main.c), hence the
+     * restart. A newer plane's name this firmware does not know is left. */
+    const cJSON *epaper_waveform = cJSON_GetObjectItem(frame, "epaperWaveform");
+    if (cJSON_IsString(epaper_waveform)) {
+        uint8_t code = config->epaper_waveform;
+        if (fos_config_parse_epaper_waveform(epaper_waveform->valuestring, &code) &&
+            code != config->epaper_waveform) {
+            config->epaper_waveform = code;
+            changed = true;
+            s_restart_after_apply = true;
+        }
+    }
     /* The PDM microphone's pins (docs/voice-chat.md): clock, data and the
      * power switch, -1 = none. Read at every voice session's start
      * (fos_voice.c), so live; a session already recording keeps its pins. */
@@ -1068,6 +1081,9 @@ void fos_settings_describe_changes(const fos_config_t *before, const fos_config_
     }
     if (before->cpu_mode != after->cpu_mode) {
         change_append(out, out_len, "cpu_mode", fos_config_cpu_mode_name(after->cpu_mode));
+    }
+    if (before->epaper_waveform != after->epaper_waveform) {
+        change_append(out, out_len, "epaper_waveform", fos_config_epaper_waveform_name(after->epaper_waveform));
     }
     if (before->voice_chat != after->voice_chat) {
         change_append(out, out_len, "voice_chat", after->voice_chat ? "true" : "false");

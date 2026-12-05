@@ -8,7 +8,8 @@ frame_settings_linux.nim), and on a board that has them the sounds of a tap
 and a press (`clickSounds`, the row's device_config) and, on one that deep-sleeps, how long a
 tap keeps it up (`awakeAfterInputSeconds`, device_config too) and, where the glass can dim, its
 `brightness` (device_config too) and, on a board with an accelerometer, auto-rotate
-(`autoRotate`, device_config too). The row takes them, so the next deploy keeps what
+(`autoRotate`, device_config too) and, on a panel with an experimental waveform
+(docs/epaper-waveforms.md), the one picked (`epaperWaveform`, device_config too). The row takes them, so the next deploy keeps what
 the person chose, and so does the deploy baseline, so the drawer does not offer
 to deploy what the frame already has. The cloud follows the hello's hardware
 report instead (frames.ts `settingsWithReported`).
@@ -21,6 +22,7 @@ import math
 from typing import Any
 
 from app.models.frame import Frame
+from app.utils.epaper_waveform import EPAPER_WAVEFORM_IDS, device_config_epaper_waveform
 from app.utils.render_scale import MAX_RENDER_SCALE, normalize_render_scale
 
 ROTATIONS = (0, 90, 180, 270)
@@ -83,6 +85,11 @@ def panel_settings_changes(frame: Frame, log: dict[str, Any]) -> dict[str, Any]:
     if isinstance(auto_rotate, bool) and auto_rotate != (held_auto is True):
         config.pop("auto_rotate", None)
         config["autoRotate"] = auto_rotate
+    wave = log.get("epaperWaveform")
+    if (isinstance(wave, str) and wave in EPAPER_WAVEFORM_IDS
+            and wave != (device_config_epaper_waveform(device_config) or "stock")):
+        config.pop("epaper_waveform", None)
+        config["epaperWaveform"] = wave
     if config != device_config:
         changes["device_config"] = config
     snapshot = frame.last_successful_deploy if isinstance(frame.last_successful_deploy, dict) else None

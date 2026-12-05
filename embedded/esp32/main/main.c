@@ -576,6 +576,7 @@ void app_main(void)
         .cs = config->pins.cs, .cs2 = config->pins.cs2,
         .busy = config->pins.busy, .sck = config->pins.sck,
         .mosi = config->pins.mosi, .pwr = config->pins.pwr,
+        .epaper_waveform = config->epaper_waveform,
     };
     BOOTMEM("after-config");
     /* An LCD's boot mark is drawn the way up the frame's pictures are. */

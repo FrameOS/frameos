@@ -34,6 +34,10 @@ typedef struct {
     const char *panel;  /* e.g. "EPD_7in5_V2", "none" */
     const char *hardware_preset; /* e.g. "waveshare_esp32_s3_photopainter" */
     int8_t rst, dc, cs, cs2, busy, sck, mosi, pwr;
+    /* The experimental waveform picked (an EPD_WAVEFORM_* code,
+     * docs/epaper-waveforms.md): the driver runs it when the panel offers it,
+     * its own otherwise. 0 = stock. */
+    uint8_t epaper_waveform;
 } fos_display_config_t;
 
 /* Select panel + pins. Does not touch hardware yet. A panel whose controller
@@ -54,6 +58,9 @@ bool fos_display_present(void);  /* false for panel "none" */
  * whole panel table compiled in, fos_display_panel_name(0) is just the first
  * table entry — never use it to mean "the selected panel". */
 const char *fos_display_selected_panel(void);
+/* The experimental waveforms that panel offers, a bit per code, the panel's
+ * own always (docs/epaper-waveforms.md; EPD_WaveformsForPanel, once). */
+unsigned fos_display_waveforms(void);
 int fos_display_width(void);
 int fos_display_height(void);
 fos_pixel_format_t fos_display_format(void);

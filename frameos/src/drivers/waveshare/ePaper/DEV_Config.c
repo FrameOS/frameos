@@ -32,6 +32,9 @@
 #include <stdarg.h>
 #include <stdlib.h>
 #include <time.h>
+#include <fcntl.h>
+#include <sys/ioctl.h>
+#include <linux/spi/spidev.h>
 
 int GPIO_Handle = -1;
 int SPI_Handle = -1;
@@ -390,6 +393,82 @@ UBYTE DEV_SPI_ReadData()
 	DEV_Digital_Write(EPD_SCLK_PIN, 0);
 	DEV_Digital_Write(EPD_CS_PIN, 1);
 	return j;
+}
+
+/* A register read on the panel's one data line (docs/epaper-waveforms.md):
+ * the controller answers on DIN, which the HAT wires to MOSI (3-wire SPI).
+ * With spidev open the kernel turns MOSI around (SPI_3WIRE, which the
+ * BCM2835's controller has; one that has not, such as the Pi 5's RP1,
+ * refuses the mode and the read fails), at 1 MHz, the mode put back after;
+ * with the software fallback it is clocked by hand. The bytes read, or -1:
+ * a caller treats -1 as "this panel cannot be read" and keeps its stock
+ * waveform. */
+#define DEV_SPI_READ_HZ 1000000
+
+int DEV_SPI_ReadRegister(UBYTE Reg, UBYTE *pData, UDOUBLE Len)
+{
+    if (pData == NULL || Len == 0 || GPIO_Handle < 0) return -1;
+    if (SPI_Handle < 0) {
+        DEV_Digital_Write(EPD_DC_PIN, 0);
+        DEV_Digital_Write(EPD_CS_PIN, 0);
+        DEV_SPI_BitBangByte(Reg);
+        DEV_Digital_Write(EPD_DC_PIN, 1);
+        DEV_GPIO_Mode(EPD_MOSI_PIN, 0);
+        for (UDOUBLE n = 0; n < Len; n++) {
+            UBYTE value = 0;
+            for (int i = 0; i < 8; i++) {
+                DEV_Digital_Write(EPD_SCLK_PIN, 0);
+                value = (UBYTE)((value << 1) | (DEV_Digital_Read(EPD_MOSI_PIN) & 0x01));
+                DEV_Digital_Write(EPD_SCLK_PIN, 1);
+            }
+            pData[n] = value;
+        }
+        DEV_Digital_Write(EPD_SCLK_PIN, 0);
+        DEV_Digital_Write(EPD_CS_PIN, 1);
+        DEV_GPIO_Mode(EPD_MOSI_PIN, 1);
+        return (int)Len;
+    }
+
+    int fd = open("/dev/spidev0.0", O_RDWR | O_CLOEXEC);
+    if (fd < 0) return -1;
+    int result = -1;
+    uint32_t mode = 0;
+    if (ioctl(fd, SPI_IOC_RD_MODE32, &mode) < 0) {
+        close(fd);
+        return -1;
+    }
+    uint32_t three_wire = mode | SPI_3WIRE;
+    if (ioctl(fd, SPI_IOC_WR_MODE32, &three_wire) < 0) {
+        close(fd);
+        return -1;
+    }
+    DEV_Digital_Write(EPD_DC_PIN, 0);
+    DEV_Digital_Write(EPD_CS_PIN, 0);
+    struct spi_ioc_transfer cmd;
+    memset(&cmd, 0, sizeof(cmd));
+    cmd.tx_buf = (unsigned long)&Reg;
+    cmd.len = 1;
+    cmd.speed_hz = DEV_SPI_READ_HZ;
+    cmd.bits_per_word = 8;
+    int ok = ioctl(fd, SPI_IOC_MESSAGE(1), &cmd) >= 0;
+    DEV_Digital_Write(EPD_DC_PIN, 1);
+    UDOUBLE got = 0;
+    while (ok && got < Len) {
+        UDOUBLE chunk = Len - got > DEV_SPI_CHUNK_BYTES ? DEV_SPI_CHUNK_BYTES : Len - got;
+        struct spi_ioc_transfer rx;
+        memset(&rx, 0, sizeof(rx));
+        rx.rx_buf = (unsigned long)(pData + got);
+        rx.len = chunk;
+        rx.speed_hz = DEV_SPI_READ_HZ;
+        rx.bits_per_word = 8;
+        ok = ioctl(fd, SPI_IOC_MESSAGE(1), &rx) >= 0;
+        if (ok) got += chunk;
+    }
+    DEV_Digital_Write(EPD_CS_PIN, 1);
+    if (ok) result = (int)Len;
+    ioctl(fd, SPI_IOC_WR_MODE32, &mode);
+    close(fd);
+    return result;
 }
 
 /******************************************************************************

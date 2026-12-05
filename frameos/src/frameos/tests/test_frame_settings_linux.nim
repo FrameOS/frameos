@@ -130,6 +130,26 @@ suite "the frame page on a Linux frame":
     check saved["rotate"].getInt() == 90
     check saved["renderScale"].getFloat() == 1.5
 
+  test "an experimental waveform: offered by a panel that has one, saved, and the frame restarts":
+    # docs/epaper-waveforms.md: the page has the words, the host the ids.
+    writeConfig(true)
+    check linuxFrameSettingsRead(){"epaperWaveforms"}.isNil
+    writeConfig(true, device = "waveshare.EPD_4in26")
+    let facts = linuxFrameSettingsRead()
+    check facts["epaperWaveform"].getStr() == "stock"
+    check facts["epaperWaveforms"] == %*["stock", "fastwave"]
+    discard logged("settings:frame")
+    sent.setLen(0)
+    # One the panel does not have changes nothing.
+    linuxFrameSettingsApply(%*{"epaperWaveform": "spectra6-fast"})
+    check sent.len == 0
+    check parseFile(configPath){"deviceConfig", "epaperWaveform"}.isNil
+    linuxFrameSettingsApply(%*{"epaperWaveform": "fastwave"})
+    check parseFile(configPath)["deviceConfig"]["epaperWaveform"].getStr() == "fastwave"
+    let lines = logged("settings:frame")
+    check lines.len == 1 and lines[0]["epaperWaveform"].getStr() == "fastwave"
+    check sent.len == 1 and sent[0][0] == evRestart
+
   test "a frame no plane holds offers both planes, with a panel to show the code on":
     writeConfig(true, device = "waveshare.EPD_7in5_V2")
     check actions() == %*["restart", "linkCloud", "adopt"]

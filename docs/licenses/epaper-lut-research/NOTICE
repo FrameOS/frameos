@@ -1,0 +1,23 @@
+FrameOS's Spectra 6 fast refresh (frameos/src/drivers/waveshare/ePaper/EPD_Waveform.c,
+docs/epaper-waveforms.md) follows "E-paper LUT research" by Jonas Niesner,
+https://github.com/jonasniesner/epaper-lut-research (commit af89926):
+
+  - its code (tools/, tests/), MIT, Copyright (c) 2026 Jonas Niesner: the
+    LICENSE file beside this one;
+  - its documentation and recipes (docs/, recipes/), CC BY 4.0,
+    https://creativecommons.org/licenses/by/4.0/.
+
+What FrameOS took: the SPD1657A table's byte format (tools/epdlut/s6.py), the
+"fast73" recipe (recipe.py: the row-1 shake removed and 4 of row 0's pairs
+dropped, in every block) and the checks a table must pass before it is
+uploaded (charge.py, lint.py: structure, block length, charge balance, the
+border, the hang patterns, VCOM). What it changed: they are rewritten in C for
+the panel drivers, which read the panel's own table back at every refresh and
+build the fast one from it in memory; no table from that repository, and none
+read from a panel, is stored or shipped.
+
+That project credits Nic Limper (https://github.com/nlimper) for findings
+several of its results build on.
+
+Spectra is a trademark of E Ink Holdings. Neither project is affiliated with or
+endorsed by E Ink or any controller or panel maker.

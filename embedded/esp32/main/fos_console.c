@@ -42,6 +42,7 @@
 #include "fos_rotation.h"
 #include "fos_touch.h"
 #include "lcd_qspi_amoled.h"
+#include "fos_epaper_waveforms_gen.h"
 #include "fos_bt.h"
 #include "lcd_st7701s_rgb.h"
 #include "esp_private/esp_clk.h"
@@ -630,7 +631,7 @@ static int cmd_set(int argc, char **argv)
                "deep_sleep|deep_sleep_on_battery|wake_check|awake_input|wake_schedule|"
                "battery_pin|battery_divider|battery_enable_pin|buzzer_pin|buzzer_tone_hz|touch_beep|click_sounds|bluetooth|mic_pins|voice_chat|"
                "auto_rotate|imu_axes|"
-               "cpu_mode|brightness|dim_after|dim_brightness|frontlight|frontlight_warmth|led_pin|led_type|i2c_buses|touch_pins|codec_pins|"
+               "cpu_mode|epaper_waveform|brightness|dim_after|dim_brightness|frontlight|frontlight_warmth|led_pin|led_type|i2c_buses|touch_pins|codec_pins|"
                "pins|gpio_buttons|ap_psk> "
                "<value...>\n");
         return 1;
@@ -1270,6 +1271,18 @@ static int cmd_set(int argc, char **argv)
         }
         config->cpu_mode = mode;
         printf("cpu_mode saved; takes effect at the next boot\n");
+    }
+    else if (strcmp(key, "epaper_waveform") == 0) {
+        /* docs/epaper-waveforms.md: experimental, at the panel's own risk. */
+        uint8_t code;
+        if (!fos_config_parse_epaper_waveform(value, &code)) {
+            printf("epaper_waveform is one of:");
+            for (int c = 0; c < EPD_WAVEFORM_COUNT; c++) printf(" %s", EPD_WaveformId(c));
+            printf("\n");
+            return 1;
+        }
+        config->epaper_waveform = code;
+        printf("%s saved; takes effect at the next boot\n", key);
     }
     else if (strcmp(key, "led_type") == 0) {
         uint8_t type;
