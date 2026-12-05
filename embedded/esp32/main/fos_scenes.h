@@ -64,9 +64,20 @@ void fos_scenes_first_render_done(void);
 bool fos_scenes_state_mounted(void);
 
 /* The most of a scene set held in memory at once: a producer's whole payload
- * (fos_scenes_set_json_from refuses more), what a usb_api `scenes-deflated`
- * inflates to. A bigger set goes in pieces. */
+ * (fos_scenes_set_json_from refuses more), what a usb_api `scenes-deflated
+ * put` inflates to. A bigger set is read into the store as it comes
+ * (fos_scenes_set_streamed). */
 #define FOS_SCENES_HELD_MAX_BYTES (512 * 1024)
+
+/* A whole local set too big to hold, `len` bytes of a JSON array that `read`
+ * hands over in pieces (as fos_http_body_io_t's: how many, 0 at the end, < 0
+ * on an error): each scene written to the store as it comes, the way a
+ * backend's big answer is, and made the set in one change. The usb_api
+ * `scenes-deflated set` past FOS_SCENES_HELD_MAX_BYTES, inflated as it is
+ * read. fos_scenes_room_for_set says first whether /state has room for it
+ * beside the set it holds. */
+esp_err_t fos_scenes_room_for_set(size_t len);
+esp_err_t fos_scenes_set_streamed(int (*read)(void *ctx, char *buf, int len), void *ctx, size_t len);
 
 /* Persist a scenes JSON payload (local push, e.g. POST /api/scenes) and mark
  * it pending. Safe from any task; trigger a render to apply.

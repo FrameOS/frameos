@@ -2178,8 +2178,10 @@ and 2.3 MB now, and a reTerminal E1002 17 scenes and 680 KB on its 1 MB
 
 What is **held in memory** is still bounded, at 512 KB
 (`SCENES_HELD_MAX_BYTES`): a whole payload a producer hands over in one
-block (a USB or HTTP upload, one cloud message: the per-scene routes below
-and `scenes_patch` take a bigger set a scene at a time) and a backend's
+block (an HTTP upload, a USB one up to that size, one cloud message: the
+per-scene routes below and `scenes_patch` take a bigger set a scene at a
+time, and a USB set past it is inflated into the store, "A set over USB")
+and a backend's
 answer read into blocks. **A backend's answer over that, or one there was no
 block for, is read straight into the store** (`fos_scenes_backend_fetch`,
 the `spool_*` sink):
@@ -2231,10 +2233,23 @@ each (`store_sweep_behind`): emptying is a flash write for every page, and
 
 **A set over USB** (`usb_api scenes-deflated <set|put> <inflated bytes>
 <bytes>`, then a zlib stream of a JSON array of scenes). The browser flasher
-and the backend's flasher (`uploadScenesOverUsbAfterFlash`) send a set in
-batches of up to 512 KB of JSON, the most the board holds at once, each
-deflated: the first (`set`) is what `upload-scenes` takes, the rest (`put`)
-are added to it as one change each, written the way a whole set is
+and the backend's flasher (`uploadScenesOverUsbAfterFlash`) send the whole
+set deflated, as one `set`. Up to 512 KB of JSON (`FOS_SCENES_HELD_MAX_BYTES`)
+the board inflates it into memory and takes it as `upload-scenes` would.
+Past that it holds only the deflated bytes (`FOS_USB_API_MAX_UPLOAD`: 512 KB
+on 8 MB of flash, 4 MB on 32 MB) and inflates them as the scene store reads
+them (`fos_scenes_set_streamed`): each scene goes into a slot file no index
+names, through the sink a backend's answer past memory is read into
+straight (the `spool_*` sink, above), and the set is switched in one change, so a set is as big as
+`/state` has room for beside the one it replaces (`fos_scenes_room_for_set`,
+asked before READY). The body is read whole before it is inflated: the
+console has no flow control, and a slot file made while bytes come (a
+second on a 24 MB `/state`) would overrun the UART's buffer. A board that
+cannot take a set whole answers before READY (`bad upload length`: firmware
+before 2026-12-05, which held 512 KB of JSON at most, or more deflated bytes
+than it holds; `no room on /state`), and the page sends it in batches of
+512 KB of JSON: the first (`set`) replaces the set, the rest (`put`) are
+added to it as one change each, written the way a whole set is
 (`fos_scene_store_add_set`: unnamed slots, the index once). The board
 inflates with the ROM's tinfl and the stream's Adler-32 checks what came
 over the cable; firmware before it answers `unknown subcommand` before

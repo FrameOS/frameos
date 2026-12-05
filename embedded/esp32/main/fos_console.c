@@ -1818,6 +1818,46 @@ static bool usb_api_read_exact(uint8_t *buf, size_t len, size_t *bytes_read)
     return ok;
 }
 
+/* A `scenes-deflated set` past what is held in memory, inflated as the
+ * scene store reads it (fos_scenes_set_streamed): the deflated body is held,
+ * a third of the JSON, and the rest goes through tinfl's 32 KB window. Held
+ * whole first because the console has no flow control: at 115200 baud a
+ * slot file made while the bytes come (a second on a 24 MB /state) would
+ * overrun the UART's buffer. */
+typedef struct {
+    tinfl_decompressor inflater;
+    const uint8_t *in;
+    size_t in_left;
+    size_t at;       /* where tinfl writes next in `window` */
+    size_t out_at;   /* inflated bytes not handed over yet: from here, */
+    size_t out_left; /* this many */
+    tinfl_status status;
+    uint8_t window[TINFL_LZ_DICT_SIZE];
+} usb_inflate_t;
+
+static int usb_inflate_read(void *ctx, char *buf, int len)
+{
+    usb_inflate_t *z = ctx;
+    while (z->out_left == 0) {
+        if (z->status == TINFL_STATUS_DONE) return 0;
+        /* All of the input is there: wanting more is a stream cut short. */
+        if (z->status < 0 || z->status == TINFL_STATUS_NEEDS_MORE_INPUT) return -1;
+        size_t in_size = z->in_left, out_size = TINFL_LZ_DICT_SIZE - z->at;
+        z->status = tinfl_decompress(&z->inflater, z->in, &in_size, z->window, z->window + z->at, &out_size,
+                                     TINFL_FLAG_PARSE_ZLIB_HEADER);
+        z->in += in_size;
+        z->in_left -= in_size;
+        z->out_at = z->at;
+        z->out_left = out_size;
+        z->at = (z->at + out_size) & (TINFL_LZ_DICT_SIZE - 1);
+    }
+    size_t n = z->out_left < (size_t)len ? z->out_left : (size_t)len;
+    memcpy(buf, z->window + z->out_at, n);
+    z->out_at += n;
+    z->out_left -= n;
+    return (int)n;
+}
+
 static void usb_api_payload_timeout_error(const char *name, size_t read, size_t expected)
 {
     char message[96];
@@ -2152,9 +2192,12 @@ static int cmd_usb_api(int argc, char **argv)
     }
 
     /* scenes-deflated <set|put> <inflated bytes> <bytes>: a JSON array of
-     * scenes in a zlib stream (its Adler-32 checks what came), at most
-     * FOS_SCENES_HELD_MAX_BYTES inflated. `set` is upload-scenes' whole set;
-     * `put` adds or replaces these scenes as one change and keeps the rest.
+     * scenes in a zlib stream (its Adler-32 checks what came). `set` is
+     * upload-scenes' whole set, of any size /state has room for: past
+     * FOS_SCENES_HELD_MAX_BYTES inflated it goes into the store as it is
+     * inflated (firmware before 2026-12-05 refuses it, "bad upload length",
+     * before READY). `put` adds or replaces these scenes as one change and
+     * keeps the rest, at most FOS_SCENES_HELD_MAX_BYTES inflated.
      * Scenes are text that deflates to about a third, and the console reads
      * 11.5 KB a second at 115200 baud: 105 scenes (4.2 MB) were six minutes
      * on the wire alone, and a put a scene wrote the index once a scene (the
@@ -2169,9 +2212,49 @@ static int cmd_usb_api(int argc, char **argv)
         }
         size_t inflated = (size_t)strtoul(argv[3], NULL, 10);
         size_t len = (size_t)strtoul(argv[4], NULL, 10);
-        if (inflated == 0 || inflated > FOS_SCENES_HELD_MAX_BYTES || len == 0 || len > FOS_USB_API_MAX_UPLOAD) {
+        bool stream = inflated > FOS_SCENES_HELD_MAX_BYTES;
+        if (inflated == 0 || (stream && !set) || len == 0 || len > FOS_USB_API_MAX_UPLOAD) {
             usb_api_error(subcommand, ESP_ERR_INVALID_SIZE, "bad upload length");
             return 1;
+        }
+        esp_err_t err = stream ? fos_scenes_room_for_set(inflated) : ESP_OK;
+        const char *detail = fos_scenes_last_error();
+        if (err != ESP_OK) {
+            usb_api_error(subcommand, err, detail[0] ? detail : "no room on /state");
+            return 1;
+        }
+        if (stream) {
+            uint8_t *body = fos_big_malloc(len);
+            usb_inflate_t *z = body ? fos_big_malloc(sizeof(*z)) : NULL;
+            if (!z) {
+                free(body);
+                usb_api_error(subcommand, ESP_ERR_NO_MEM, "upload allocation failed");
+                return 1;
+            }
+            usb_api_ready(subcommand);
+            size_t bytes_read = 0;
+            if (!usb_api_read_exact(body, len, &bytes_read)) {
+                free(z);
+                free(body);
+                usb_api_payload_timeout_error(subcommand, bytes_read, len);
+                return 1;
+            }
+            tinfl_init(&z->inflater);
+            z->in = body;
+            z->in_left = len;
+            z->at = z->out_at = z->out_left = 0;
+            z->status = TINFL_STATUS_HAS_MORE_OUTPUT;
+            err = fos_scenes_set_streamed(usb_inflate_read, z, inflated);
+            free(z);
+            free(body);
+            detail = fos_scenes_last_error();
+            if (err != ESP_OK) {
+                usb_api_error(subcommand, err, detail[0] ? detail : "scene upload failed");
+                return 1;
+            }
+            fos_client_render_now();
+            usb_api_ok(subcommand);
+            return 0;
         }
         uint8_t *body = fos_big_malloc(len);
         char *json = body ? fos_big_malloc(inflated + 1) : NULL;
@@ -2206,12 +2289,12 @@ static int cmd_usb_api(int argc, char **argv)
             return 1;
         }
         json[inflated] = '\0';
-        esp_err_t err = set ? fos_http_store_uploaded_scenes_payload(json, inflated)
-                            : fos_scenes_put_many(json, inflated, FOS_SCENES_SOURCE_LOCAL);
+        err = set ? fos_http_store_uploaded_scenes_payload(json, inflated)
+                  : fos_scenes_put_many(json, inflated, FOS_SCENES_SOURCE_LOCAL);
         free(json);
         if (err != ESP_OK) {
-            const char *detail = fos_scenes_last_error();
-            usb_api_error(subcommand, err, (detail && detail[0]) ? detail : "scene upload failed");
+            detail = fos_scenes_last_error();
+            usb_api_error(subcommand, err, detail[0] ? detail : "scene upload failed");
             return 1;
         }
         if (set) fos_client_render_now();
