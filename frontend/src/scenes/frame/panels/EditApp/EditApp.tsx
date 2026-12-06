@@ -4,7 +4,7 @@ import { Button } from '../../../../components/Button'
 import Editor from '@monaco-editor/react'
 import { frameLogic } from '../../frameLogic'
 import { frameEditorsLogic } from '../../frameEditorsLogic'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import schema from '../../../../../schema/config_json.json'
 import type { editor as importedEditor } from 'monaco-editor'
 import type { Monaco } from '@monaco-editor/react'
@@ -32,6 +32,9 @@ interface EditAppProps {
   // Renders a slim Save / Discard row above the code editor. Hosts with their
   // own save controls (the apps workspace top bar) leave this off.
   showToolbar?: boolean
+  // Sections the config.json form shows above the app's own: a scene that is
+  // one app keeps its scene settings and state there (docs/scene-apps.md).
+  configFormBefore?: ReactNode
 }
 
 interface EditAppFileListProps {
@@ -265,6 +268,7 @@ export function EditApp({
   showFileList = true,
   compactWarnings = false,
   showToolbar = false,
+  configFormBefore,
 }: EditAppProps) {
   const { frameId, convertingSceneId } = useValues(frameLogic)
   const { convertSceneToInterpreted } = useActions(frameLogic)
@@ -475,7 +479,11 @@ export function EditApp({
         {activeFile === 'config.json' ? (
           <div className="flex shrink-0 items-center gap-2 text-xs">
             <div className="frameos-muted min-w-0 flex-1 truncate">
-              {configForm ? "The app's name, fields, output and defaults." : 'config.json'}
+              {configForm
+                ? configFormBefore
+                  ? "The scene's settings and state, then the app's name, fields, output and defaults."
+                  : "The app's name, fields, output and defaults."
+                : 'config.json'}
             </div>
             <div className="frameos-inset flex rounded-lg border p-0.5" role="group" aria-label="Edit config.json as">
               {[
@@ -500,6 +508,7 @@ export function EditApp({
         ) : null}
         {configForm ? (
           <div className="min-h-0 w-full flex-1 overflow-y-auto">
+            {configFormBefore ? <div className="space-y-3 pb-3">{configFormBefore}</div> : null}
             <AppConfigForm logicProps={logicProps} />
           </div>
         ) : (

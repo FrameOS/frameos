@@ -34,6 +34,13 @@ import {
 import { sceneFileTreeLogic } from './sceneFileTreeLogic'
 import { TemplateFile, type TemplateCategoryOption, type TemplateField } from './TemplateFile'
 
+/** A scene that is one app has no drawers of these: its settings and state
+ * are the first sections of its config.json form, and the apps, events and
+ * JSON drawers are the diagram's, for a scene of more than one app
+ * (docs/scene-apps.md "In the editor"). */
+const ONE_APP_CONFIG_PANELS = ['info', 'stateVariables']
+const ONE_APP_HIDDEN_PANELS = [...ONE_APP_CONFIG_PANELS, 'apps', 'events', 'json']
+
 /** One of the diagram's side panels: a button in the column at the right
  * edge, and the drawer it opens. The host decides the set (the store's
  * editor runs scenes in the browser, a frame's editor next to the frame). */
@@ -119,14 +126,17 @@ export function SceneEditorInfoPanel({
         </button>
       </div>
       {description ? <div className="frameos-muted text-sm">{description}</div> : null}
-      <div className="grid grid-cols-3 gap-2">
-        {stats.map((stat) => (
-          <div key={stat.label} className="frame-tool-row rounded-xl px-3 py-2">
-            <div className="frame-tool-muted text-[11px] font-semibold uppercase tracking-wide">{stat.label}</div>
-            <div className="frameos-strong mt-0.5 truncate text-sm font-semibold">{stat.value}</div>
-          </div>
-        ))}
-      </div>
+      {/* A scene that is one app has no graph to count (docs/scene-apps.md). */}
+      {oneAppEntry(scene) ? null : (
+        <div className="grid grid-cols-3 gap-2">
+          {stats.map((stat) => (
+            <div key={stat.label} className="frame-tool-row rounded-xl px-3 py-2">
+              <div className="frame-tool-muted text-[11px] font-semibold uppercase tracking-wide">{stat.label}</div>
+              <div className="frameos-strong mt-0.5 truncate text-sm font-semibold">{stat.value}</div>
+            </div>
+          ))}
+        </div>
+      )}
       <SceneSettings sceneId={scene.id} embedded />
       <RenameSceneModal frameId={frameId} />
     </div>
@@ -336,6 +346,8 @@ export function SceneEditorBody({
   // path has no folder of the app's, and the scene's own panels (settings,
   // fields, …) sit beside the file, as they sit beside a diagram.
   const singleApp = appScene && appEntry && oneAppEntry(appScene)?.nodeId === appEntry.nodeId ? appScene : null
+  const headerPanels = singleApp ? panels.filter((panel) => !ONE_APP_HIDDEN_PANELS.includes(panel.panel)) : []
+  const configPanels = singleApp ? panels.filter((panel) => ONE_APP_CONFIG_PANELS.includes(panel.panel)) : []
 
   return (
     <div
@@ -383,7 +395,7 @@ export function SceneEditorBody({
                   label={singleApp ? null : appEntry.label}
                 />
                 {singleApp
-                  ? panels.map((definition) => (
+                  ? headerPanels.map((definition) => (
                       <button
                         key={definition.panel}
                         type="button"
@@ -426,8 +438,22 @@ export function SceneEditorBody({
               sceneId={appScene.id}
               nodeId={shownSelection.nodeId}
               showFileList={false}
+              configFormBefore={
+                singleApp && configPanels.length > 0
+                  ? configPanels.map((definition) => (
+                      <section
+                        key={definition.panel}
+                        className="frame-tool-card space-y-3 rounded-2xl p-4"
+                        data-testid={`scene-config-${definition.panel}`}
+                      >
+                        <h3 className="frameos-strong text-sm font-semibold">{definition.label}</h3>
+                        {definition.render(singleApp)}
+                      </section>
+                    ))
+                  : undefined
+              }
             />
-            {activePanel && singleApp ? (
+            {activePanel && singleApp && headerPanels.includes(activePanel) ? (
               <UtilityDrawer panel={activePanel} scene={singleApp} onClose={() => setActivePanelKey(null)} inPane />
             ) : null}
           </div>

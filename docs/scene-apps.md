@@ -112,9 +112,13 @@ one app is shown as what it is: its folder in the file tree holds
 `scene.json` (the diagram) and the app's files beside it, with no folder of
 the app's (`oneAppEntry` in `frontend/src/embed/sceneFiles.ts`). It opens on
 its entry file (`app.tsx`, `oneAppFile`; decided once, when the scene is in:
-`sceneFileTreeLogic`), and the scene's panels (settings, state, apps, events)
-sit in the file's header. Edit its diagram into more than the one app and the
-tree lists it as any other scene: `scene.json`, then a folder per app.
+`sceneFileTreeLogic`). It has no drawers of its own: its scene settings and
+state variables are the first sections of the config.json form, above the
+app's, and the apps, events and JSON drawers stay the diagram's
+(`ONE_APP_CONFIG_PANELS` / `ONE_APP_HIDDEN_PANELS` in `SceneEditorBody.tsx`;
+a host's other panels, the store's Preview, sit in the file's header). Edit
+its diagram into more than the one app and the tree lists it as any other
+scene: `scene.json`, then a folder per app.
 
 ## Fields declared once
 
