@@ -163,11 +163,14 @@ export type RenderPanelPack = {
  * optional). `pixelFormat` is the panel's `fos_pixel_format_t`, which the
  * automatic fit aims at; `rotate` the frame's, by which a relayed touch's
  * panel position becomes the scene's point; `panel` the panel's driver name
- * ("EPD_10in3"), whose size the automatic render scale goes by.
+ * ("EPD_10in3"), whose size the automatic render scale goes by; `inks`
+ * "spectra6" for a USB disk's picture that is dithered to a display of those
+ * inks, which the automatic fit then aims at (docs/usb-disk.md "Colors").
  */
 export type RenderFrameConfig = {
   colors?: unknown;
   eventMap?: unknown;
+  inks?: "spectra6";
   palette?: unknown;
   panel?: string;
   pixelFormat?: number;

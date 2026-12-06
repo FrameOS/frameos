@@ -338,6 +338,8 @@ describe("the render pull", () => {
     expect(first.headers.get("content-type")).toBe("image/png");
     expect(renders[0]).toMatchObject({ height: 480, width: 800 });
     expect(renders[0]?.pack).toBeUndefined();
+    // Any color: nothing for the automatic fit to aim at.
+    expect(renders[0]?.frame?.inks).toBeUndefined();
     const body = Buffer.from(await first.arrayBuffer());
     const { data, info } = await sharp(body).raw().toBuffer({ resolveWithObject: true });
     expect([info.width, info.height]).toEqual([480, 800]);
@@ -366,8 +368,10 @@ describe("the render pull", () => {
     const png = { "x-frameos-picture": "png", "x-frameos-picture-max": "2000000" };
     const response = await pull(frame.id, token, "width=48&height=64&format=9", png);
     expect(response.status).toBe(200);
-    // Dithered as a Spectra 6 panel's, in the render's worker.
+    // Dithered as a Spectra 6 panel's, in the render's worker, and fitted
+    // to the inks first as every Spectra 6 panel's picture is.
     expect(renders[0]?.pack).toMatchObject({ format: 7, height: 64, rotate: 0, width: 48 });
+    expect(renders[0]?.frame).toMatchObject({ inks: "spectra6", pixelFormat: 9 });
     const { data, info } = await sharp(Buffer.from(await response.arrayBuffer())).raw().toBuffer({ resolveWithObject: true });
     expect([info.width, info.height]).toEqual([48, 64]);
     for (let i = 0; i < data.length; i += info.channels) {

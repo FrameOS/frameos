@@ -994,6 +994,14 @@ def thin_client_frame_json(frame: Frame, pixel_format: int) -> dict:
     device = getattr(frame, "device", None)
     if isinstance(device, str) and device:
         frame_json["panel"] = device
+    # A USB disk's picture for a display of Spectra 6's inks is dithered to
+    # them (scene_png_for_board), so the render is fitted to them as every
+    # Spectra 6 panel's is (docs/usb-disk.md "Colors").
+    from app.tasks.embedded_firmware import embedded_usb_disk_settings
+
+    usb_disk = embedded_usb_disk_settings(frame)
+    if usb_disk is not None and usb_disk.get("inks") == "spectra6":
+        frame_json["inks"] = "spectra6"
     preset = _hardware_preset(frame)
     event_map = getattr(frame, "event_map", None)
     if not isinstance(event_map, list):

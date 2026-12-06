@@ -737,7 +737,9 @@ proc frameos_wasm_set_frame(frameJson: cstring): bool {.exportc, cdecl.} =
   ## What else of frame.json the frame's own runtime keeps, for a control
   ## plane rendering for a frame (docs/server-rendering.md):
   ## `{"eventMap": [rules] | null, "palette": ["#rrggbb", …] | {"colors":
-  ## […]}, "colors": {autoFit, global}, "pixelFormat": n, "gpioButtons":
+  ## […]}, "colors": {autoFit, global}, "pixelFormat": n, "inks":
+  ## "spectra6" (a USB disk's picture for a display of those inks, which the
+  ## plane dithers it to: docs/usb-disk.md "Colors"), "gpioButtons":
   ## [{pin, label, role?}], "rotate": 0 | 90 | 180 | 270, "round": bool}`, every key
   ## optional; call it before the scenes are loaded. The event map is the
   ## frame's (docs/events.md "Event map"), read by the dispatcher off this
@@ -849,7 +851,9 @@ proc frameos_wasm_set_frame(frameJson: cstring): bool {.exportc, cdecl.} =
       # `paper`, the switcher's and the settings' look (panel_shape.nim).
       namedPanelFormat = max(format.getInt(), 0)
       syncBoardPanel()
-      let stock = panelTable(format.getInt())
+      let stock =
+        if node{"inks"}.getStr("") == "spectra6": spectra6ColorPalette
+        else: panelTable(format.getInt())
       setAssetColorsPanelPalette(if stock.len == 0: stock
         else: fitPaletteOverride(frameConfig.palette.colors, stock))
     true
