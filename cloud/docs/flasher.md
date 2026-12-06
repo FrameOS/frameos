@@ -222,11 +222,14 @@ at about 11 KB a second deflated to about a third, and onto the board, where
 each scene's file costs a walk of `/state` (about 1.5 s on a 32 MB board).
 Every sample, 105 scenes and 4.2 MB, took 302 s onto a reTerminal Sticky.
 
-The set goes in batches of up to 512 KB of JSON (the most the board holds in
-memory at once, `FOS_SCENES_HELD_MAX_BYTES`), each deflated for
-`usb_api scenes-deflated`: the first replaces what the board held, the rest
-are added to it (`uploadScenesOverUsbAfterFlash`, which the backend's flasher
-runs too; embedded/esp32/README.md "A set over USB"). Firmware through
+The set goes deflated, whole, as one `usb_api scenes-deflated set`, which
+the board reads into its scene store as it inflates it and makes the set in
+one change (`uploadScenesOverUsbAfterFlash`, which the backend's flasher
+runs too; embedded/esp32/README.md "A set over USB"). A board that cannot
+take it whole answers before anything is sent (`bad upload length` from
+firmware before 2026-12-05, which held 512 KB of JSON at most,
+`FOS_SCENES_HELD_MAX_BYTES`), and gets the set in batches of 512 KB of JSON:
+the first replaces what the board held, the rest are added to it. Firmware through
 2026.11.14 does not know the command: it gets the scenes that fit one
 `upload-scenes`, then the rest a scene at a time with `scene-put`, and it
 holds that first set back until it restarts when it has no network yet (all

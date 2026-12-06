@@ -1,8 +1,10 @@
 // A set of scenes over the USB console after a flash
 // (frontend/src/scenes/workspace/embeddedFlashShared.tsx
-// uploadScenesOverUsbAfterFlash): in batches of what the board holds in
-// memory at once (512 KB of JSON, FOS_SCENES_HELD_MAX_BYTES), each deflated
-// for `usb_api scenes-deflated`, the first replacing the board's set and the
+// uploadScenesOverUsbAfterFlash): deflated for `usb_api scenes-deflated`,
+// whole, which the board reads into its store as it inflates it. A board that
+// cannot take it whole ("bad upload length" before READY: firmware before
+// 2026-12-05 holds 512 KB of JSON at most, FOS_SCENES_HELD_MAX_BYTES) gets it
+// in batches of what it holds, the first replacing the board's set and the
 // rest added to it. Firmware without that command gets the scenes that fit
 // one `upload-scenes`, then the rest a scene at a time with `scene-put`, and a
 // restart when it holds the first set back.
@@ -136,19 +138,58 @@ describe("uploadScenesOverUsbAfterFlash", () => {
     expect(statuses).toEqual(["Uploading 2 scene(s) over USB"]);
   });
 
-  it("uploads a big set as a deflated set, then deflated batches added to it", async () => {
+  it("uploads a set bigger than the board holds in memory in one deflated command too", async () => {
+    // The board reads it into its store as it inflates it: one change, so a
+    // cable pulled halfway leaves the set the board had.
     const statuses: string[] = [];
     const scenes = [scene("store", 64), scene("a", 300), scene("b", 300), scene("c", 300), scene("d", 1)];
     await uploadScenesOverUsbAfterFlash("flasher", scenes, {} as SerialPort, (message) => statuses.push(message));
-    expect(verbs()).toEqual(["scenes-deflated set", "scenes-deflated put", "scenes-deflated put"]);
-    const batches = sent.map(inflated);
+    expect(verbs()).toEqual(["scenes-deflated set"]);
+    expect(inflated(sent[0]!)).toEqual(scenes);
+    expect(statuses).toEqual(["Uploading 5 scene(s) over USB"]);
+  });
+
+  it("uploads a big set in deflated batches to a board that cannot take it whole", async () => {
+    // Firmware before 2026-12-05 refuses a set past 512 KB before READY.
+    answer = (command) => {
+      const [verb, mode, bytes] = command.split(" ");
+      if (verb === "scenes-deflated" && mode === "set" && Number(bytes) > EMBEDDED_USB_WHOLE_SET_MAX_BYTES) {
+        throw new Error("ERROR scenes-deflated ESP_ERR_INVALID_SIZE bad upload length");
+      }
+    };
+    const statuses: string[] = [];
+    const scenes = [scene("store", 64), scene("a", 300), scene("b", 300), scene("c", 300), scene("d", 1)];
+    await uploadScenesOverUsbAfterFlash("flasher", scenes, {} as SerialPort, (message) => statuses.push(message));
+    // The refused set is asked once, not three times.
+    expect(verbs()).toEqual([
+      "scenes-deflated set",
+      "scenes-deflated set",
+      "scenes-deflated put",
+      "scenes-deflated put",
+    ]);
+    const batches = sent.slice(1).map(inflated);
     expect(batches.map(ids)).toEqual([["store", "a"], ["b"], ["c", "d"]]);
     expect(batches.flat()).toEqual(scenes);
     expect(statuses).toEqual([
+      "Uploading 5 scene(s) over USB",
       "Uploading scenes 1 to 2 of 5 over USB",
       "Uploading scene 3 of 5 over USB",
       "Uploading scenes 4 to 5 of 5 over USB",
     ]);
+    expect(logLines.some((line) => line.includes("in 3 parts"))).toBe(true);
+  });
+
+  it("does not split a set the board refuses for another reason", async () => {
+    answer = (command) => {
+      if (command.startsWith("scenes-deflated")) {
+        throw new Error("ERROR scenes-deflated ESP_ERR_INVALID_ARG not one scene object with an id");
+      }
+    };
+    const scenes = [scene("store", 64), scene("a", 300), scene("b", 300)];
+    await expect(uploadScenesOverUsbAfterFlash("flasher", scenes, {} as SerialPort, () => undefined)).rejects.toThrow(
+      /not one scene object/,
+    );
+    expect(verbs().every((verb) => verb === "scenes-deflated set")).toBe(true);
   });
 
   it("tries a batch the board did not take again", async () => {
@@ -157,6 +198,10 @@ describe("uploadScenesOverUsbAfterFlash", () => {
     try {
       let failures = 1;
       answer = (command) => {
+        const [verb, mode, bytes] = command.split(" ");
+        if (verb === "scenes-deflated" && mode === "set" && Number(bytes) > EMBEDDED_USB_WHOLE_SET_MAX_BYTES) {
+          throw new Error("ERROR scenes-deflated ESP_ERR_INVALID_SIZE bad upload length");
+        }
         if (command.startsWith("scenes-deflated put") && failures-- > 0) {
           throw new Error("Timed out waiting for USB command response: scenes-deflated put");
         }
@@ -174,7 +219,12 @@ describe("uploadScenesOverUsbAfterFlash", () => {
         await vi.advanceTimersByTimeAsync(1000);
       }
       await expect(done).resolves.toBe(true);
-      expect(verbs()).toEqual(["scenes-deflated set", "scenes-deflated put", "scenes-deflated put"]);
+      expect(verbs()).toEqual([
+        "scenes-deflated set",
+        "scenes-deflated set",
+        "scenes-deflated put",
+        "scenes-deflated put",
+      ]);
       expect(statuses).toContain("Retrying scene 3 of 3 over USB (2/3)");
     } finally {
       vi.useRealTimers();

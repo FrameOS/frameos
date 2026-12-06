@@ -12,10 +12,11 @@ export function embeddedUsbUploadTimeoutMs(payloadBytes: number): number {
 }
 
 /** The most one `usb_api upload-scenes` may carry, and what one
- * `scenes-deflated` may inflate to: the board holds a whole set in memory to
- * store it, up to FOS_SCENES_HELD_MAX_BYTES (fos_scenes.h), and refuses more
- * ("invalid scenes payload length"). A bigger set goes in more than one
- * (embedded/esp32/README.md "How big a set may be"). */
+ * `scenes-deflated put` (and a `set` on firmware before 2026-12-05) may
+ * inflate to: the board holds it in memory to store it, up to
+ * FOS_SCENES_HELD_MAX_BYTES (fos_scenes.h), and refuses more. A set past it
+ * goes whole where the board reads it into its store as it inflates it, else
+ * in batches of this (embedded/esp32/README.md "A set over USB"). */
 export const EMBEDDED_USB_WHOLE_SET_MAX_BYTES = 512 * 1024
 
 /** How a set goes over the console: `whole`, the first scenes that fit one
