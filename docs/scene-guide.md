@@ -35,8 +35,8 @@ A scenes file is a JSON array of scenes. Each scene is
   ignored, and the lists keep their own placeholder.
 - `settings.category` (optional): the scene's category by its name, which a
   desktop layout groups its list of scenes by. Pick one of the store's:
-  `"Photos"` (the owner's photos or a photo service), `"Art & galleries"` (a
-  collection of artwork the scene carries), `"Video"` (films and video clips
+  `"Photos"` (the owner's photos or a photo service), `"AI sample images"` (the
+  FrameOS gallery's AI pictures, to try a frame with), `"Video"` (films and video clips
   it plays), `"Clocks & time"` (clocks, timers,
   the year at a glance), `"Calendars & agendas"`, `"Weather"` (real
   forecasts), `"Transit"` (departures from public transport stops),

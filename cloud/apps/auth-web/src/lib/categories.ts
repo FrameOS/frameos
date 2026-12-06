@@ -45,11 +45,12 @@ export const storeCategories: StoreCategory[] = [
   },
   {
     slug: "art",
-    title: "Art & galleries",
+    title: "AI sample images",
     description:
-      "Curated image collections that rotate on a schedule, no configuration needed.",
-    hint: "a bundled, curated collection of artwork or themed images that ships with the scene and rotates through them",
+      "AI-made pictures to try your frame with, a new one on a schedule and nothing to set up. Your own pictures are on Photos.",
+    hint: "a bundled set of AI-generated sample pictures (the FrameOS gallery's collections) that the scene rotates through, for trying a frame out; not the user's photos and not artwork from a museum or photo service",
     kind: "scene",
+    formerTitles: ["Art & galleries"],
   },
   {
     slug: "video",

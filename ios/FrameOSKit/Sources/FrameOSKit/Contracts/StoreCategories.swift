@@ -7,7 +7,7 @@ import Foundation
 public enum StoreCategories {
     public static let shelves: [(slug: String, title: String)] = [
         ("photos", "Photos"),
-        ("art", "Art & galleries"),
+        ("art", "AI sample images"),
         ("video", "Video"),
         ("clocks", "Clocks & time"),
         ("calendar", "Calendars & agendas"),

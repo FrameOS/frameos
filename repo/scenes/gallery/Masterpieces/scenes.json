@@ -5,7 +5,7 @@
     "settings": {
       "fullScreen": true,
       "round": true,
-      "category": "Art & galleries",
+      "category": "AI sample images",
       "backgroundColor": "#000000",
       "refreshInterval": 86400,
       "execution": "interpreted",

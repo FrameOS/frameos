@@ -20,7 +20,7 @@ export type StoreKind = 'scene' | 'layout'
 
 export const storeCategoryShelves: StoreCategoryShelf[] = [
   { slug: 'photos', title: 'Photos', kind: 'scene' },
-  { slug: 'art', title: 'Art & galleries', kind: 'scene' },
+  { slug: 'art', title: 'AI sample images', kind: 'scene' },
   { slug: 'video', title: 'Video', kind: 'scene' },
   { slug: 'clocks', title: 'Clocks & time', kind: 'scene' },
   { slug: 'calendar', title: 'Calendars & agendas', kind: 'scene' },
@@ -44,7 +44,7 @@ export const storeCategoryShelves: StoreCategoryShelf[] = [
  */
 export const storeShelfDescriptions: Record<string, string> = {
   photos: 'Your own pictures on the frame: albums, slideshows, and photo services like Google Photos or Immich.',
-  art: 'Curated image collections that rotate on a schedule, no configuration needed.',
+  art: 'AI-made pictures to try your frame with, a new one on a schedule and nothing to set up. Your own pictures are on Photos.',
   video:
     'Raspberry Pi only, no ESP32. Films and video clips on the frame: your own videos, Immich, old films from the Internet Archive and a film slowed down for e-paper.',
   clocks: 'Clocks of every kind, timers and the year at a glance.',

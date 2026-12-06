@@ -154,10 +154,12 @@ copy `frontend/src/utils/storeCategories.ts`, the iOS app's
 **Scenes | Layouts**: what a scene is (`settings.isLayout`, `settings.desktop`,
 `settings.devices`),
 never a category it states. The scenes' shelves say what a scene is about:
-Photos, Art & galleries, Video, Clocks & time, Calendars & agendas, Weather, Transit,
+Photos, AI sample images, Video, Clocks & time, Calendars & agendas, Weather, Transit,
 Home & dashboards, Games, Fun & animations, Notes & tools, AI & generative, Demos &
 examples, System (the frame's own apps, only for a scene that names it: the
-classifier never picks it). Video is films and clips played (migration 0086
+classifier never picks it). AI sample images (slug `art`, "Art & galleries"
+until 2026-12-07) is the FrameOS gallery's AI pictures, there to try a frame
+with; the store has no artwork shelf. Video is films and clips played (migration 0086
 moved the video scenes off Photos and Art & galleries; a live camera stays a
 tool), and a frame that plays no video (`without=video`, an ESP32) is not
 offered the shelf at all: a category's `needs` (`storeDeviceCategories`). Transit is
