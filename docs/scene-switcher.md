@@ -130,9 +130,10 @@ writes neither `last_scene` nor `pending_scene` for it). Its state (`from`,
 scrolled, which is kept with its UI's input like any scrolling box's
 (docs/jsx-ui.md "Scrolling and clipping").
 
-It is a system app (2026-12-04, [system-apps.md](system-apps.md)): a scene of
-three nodes (the render event, the app, `render/image`) whose one app is a
-JSX app, `app.tsx`, run in the system runtime, whose heap no scene can take.
+It is a system app (2026-12-04, [system-apps.md](system-apps.md)): a scene
+that is one app ([scene-apps.md](scene-apps.md), so its render runs no
+program), a JSX app, `app.tsx`, run in the system runtime, whose heap no
+scene can take.
 Its state is the scene's state, and what it remembers between renders goes
 there too, because an interpreter may be let go between renders. The Linux
 runner finds it with the system scenes (`system/scenes.nim`,

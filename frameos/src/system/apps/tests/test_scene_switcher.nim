@@ -57,7 +57,7 @@ logger.log = proc(payload: JsonNode) =
 logger.enable = proc() = logger.enabled = true
 logger.disable = proc() = logger.enabled = false
 
-let appNode = mapSourceNodeId("switcher").int
+let appNode = mapSourceNodeId("app").int
 proc target(): UiTarget = uiTarget(SceneSwitcherId, appNode)
 
 var current: FrameScene
@@ -296,6 +296,9 @@ block it_is_a_system_app:
   discard scene.draw(newImage(800, 480))
   doAssert scene.systemApp and InterpretedFrameScene(scene).jsKind == sjSystem
   doAssert systemContextsForTest() == 1
+  # One app (scene.json's `app`, docs/scene-apps.md): its render runs no
+  # program, so opening it compiles nothing but reads its app.
+  doAssert InterpretedFrameScene(scene).program.sceneApp == appNode.NodeId
   doAssert isBuiltInScene(SceneSwitcherId) and not isBuiltInScene("system/index")
   doAssert systemSceneExport(SceneSwitcherId).name == "Scene switcher"
 
