@@ -32,6 +32,7 @@ import {
   frameTelemetryLogsScope,
 } from "../../lib/frames";
 import { cloudRenderedMinIntervalSeconds } from "../../lib/cloud-rendered";
+import { panelFosb, panelPalette, type PanelPixelFormatCode } from "../../lib/panel-pack";
 import { resetRateLimitForTests } from "../../lib/rate-limit";
 import type { SceneRenderOptions, SceneRenderResult } from "../../lib/scene-render";
 import { hashSecret } from "../../lib/secrets";
@@ -372,6 +373,34 @@ describe("the render pull", () => {
     // to the inks first as every Spectra 6 panel's picture is.
     expect(renders[0]?.pack).toMatchObject({ format: 7, height: 64, rotate: 0, width: 48 });
     expect(renders[0]?.frame).toMatchObject({ inks: "spectra6", pixelFormat: 9 });
+    const { data, info } = await sharp(Buffer.from(await response.arrayBuffer())).raw().toBuffer({ resolveWithObject: true });
+    expect([info.width, info.height]).toEqual([48, 64]);
+    for (let i = 0; i < data.length; i += info.channels) {
+      expect([data[i], data[i + 1], data[i + 2]]).toEqual([255, 0, 0]);
+    }
+  });
+
+  it("hands a display of inks the picture the render's worker packed, which comes without the pixels", async () => {
+    const accountId = await signIn();
+    await subscribe(accountId, 1);
+    const { frame, token } = await createFrame(accountId, { render_mode: "remote", usb_inks: "spectra6" });
+    painted = [107, 17, 25];
+    // As the worker does (scene-render.ts): asked to pack, it hands back the
+    // packed picture and no pixels. Every render of an EM32DX failed with
+    // "The renderer handed over no pixels." until the picture took it.
+    setServerRendererForTests(async (options) => {
+      const { rgba, ...drawn } = await standIn(options);
+      const pack = options.pack!;
+      const format = pack.format as PanelPixelFormatCode;
+      return {
+        ...drawn,
+        fosb: panelFosb(rgba!, { height: options.height, width: options.width }, { ...pack, format }, panelPalette(format)),
+      };
+    });
+    const png = { "x-frameos-picture": "png", "x-frameos-picture-max": "2000000" };
+    const response = await pull(frame.id, token, "width=48&height=64&format=9", png);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("image/png");
     const { data, info } = await sharp(Buffer.from(await response.arrayBuffer())).raw().toBuffer({ resolveWithObject: true });
     expect([info.width, info.height]).toEqual([48, 64]);
     for (let i = 0; i < data.length; i += info.channels) {

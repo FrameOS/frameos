@@ -753,9 +753,9 @@ async function draw(
   }
   let body: Buffer;
   if (input.panel.picture) {
-    if (!result.rgba) {
-      return { failure: { code: "render_failed", message: "The renderer handed over no pixels." }, logs: result.logs };
-    }
+    // The pixels are needed where the picture is made from them: a display of
+    // inks gets the worker's packed picture, which comes without them.
+    const noPixels = { failure: { code: "render_failed", message: "The renderer handed over no pixels." }, logs: result.logs };
     const maxBytes = input.panel.pictureMaxBytes ?? pictureDefaultMaxBytes;
     try {
       if (input.panel.pictureInks === "spectra6") {
@@ -763,6 +763,9 @@ async function draw(
         // panel's; where it could not pack, here.
         let fosb = result.fosb;
         if (!fosb) {
+          if (!result.rgba) {
+            return noPixels;
+          }
           noteMainThreadPack(result.packError);
           fosb = panelFosb(
             result.rgba,
@@ -773,6 +776,9 @@ async function draw(
         }
         body = await inkedPngForBoard(fosb, maxBytes);
       } else {
+        if (!result.rgba) {
+          return noPixels;
+        }
         const turned = rotateRgbaClockwise(result.rgba, canvas.width, canvas.height, input.panel.rotate);
         body = await pngForBoard(Buffer.from(turned.rgba), turned.width, turned.height, maxBytes);
       }
