@@ -245,6 +245,12 @@ RTC_DATA_ATTR static uint32_t s_pull_refused_until;
 RTC_DATA_ATTR static bool s_sleep_mark_on_glass;
 /* Whether this board can run its scenes (main.c, at boot). */
 static bool s_local_render_capable = false;
+/* The render mode the board booted with. A USB disk has a canvas only where
+ * it renders, made at boot at a size by its memory (main.c): it renders the
+ * way it booted until the restart a change of mode takes. Rendered the other
+ * way, a thin client's 1440x2560 asked an 8 MB board for a 7.4 MB canvas (an
+ * OOM abort, 2026-12-06). */
+static fos_render_mode_t s_boot_render_mode = FOS_RENDER_REMOTE;
 /* Something other than a render drew the panel (fos_client_note_panel_drawn). */
 static bool s_panel_drawn_elsewhere = false;
 /* How long the last good pass took to produce its picture: the scene on
@@ -334,7 +340,11 @@ bool fos_client_last_refresh_skipped(void) { return s_last_refresh_skipped; }
 
 /* ------------------------------------------------- rendering on the server */
 
-void fos_client_set_local_render_capable(bool capable) { s_local_render_capable = capable; }
+void fos_client_set_local_render_capable(bool capable)
+{
+    s_local_render_capable = capable;
+    s_boot_render_mode = fos_config()->render_mode;
+}
 bool fos_client_local_render_capable(void) { return s_local_render_capable; }
 
 const char *fos_client_render_mode_name(void)
@@ -362,6 +372,9 @@ void fos_client_note_panel_drawn(void)
 static bool renders_locally(const fos_config_t *config)
 {
     if (!frameos_nim_available() || !s_local_render_capable) return false;
+    /* A USB disk renders the way it booted, its plane's refusal included:
+     * where it booted a thin client it has no canvas (s_boot_render_mode). */
+    if (fos_display_present() && fos_display_usb_disk()) return s_boot_render_mode == FOS_RENDER_LOCAL;
     if (config->render_mode == FOS_RENDER_LOCAL) return true;
     return fos_render_pull_refused_now((int64_t)__atomic_load_n(&s_pull_refused_until, __ATOMIC_RELAXED),
                                        (int64_t)time(NULL));

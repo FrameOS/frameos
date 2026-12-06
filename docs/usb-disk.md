@@ -133,7 +133,10 @@ file every time, which a display may take for a picture it already has.
 
 The folder, the file, the replug and the colors apply at once. The size and
 the render mode take a restart, which the board does by itself when a plane
-sends them. On the cloud they are contract settings
+sends them. Until then it renders the way it booted (`fos_client.c`
+`s_boot_render_mode`): a board that booted a thin client has no canvas, and
+one render of its own before the restart asked an 8 MB board for 7.4 MB. On
+the cloud they are contract settings
 (`docs/cloud-frames-contract.json`, esp32-only since 2026.12.2), which FrameOS
 Cloud's flasher seeds for the device picked; on a backend they are
 `device_config` (`usbFolder`, `usbFile`, `usbReplugMs`, `usbInks`) and the
