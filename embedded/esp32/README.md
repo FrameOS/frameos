@@ -160,11 +160,12 @@ Dockerfile's `esp32-s31-ci` stage, pinned by digest;
 and the S3 and C3 keep theirs; `ci_build_image.sh` refuses an older IDF for
 the S31.
 
-The registry components (`main/idf_component.yml`) are pinned by two locks:
-`dependencies.lock` (what the S3 solves on 5.5.4) and
-`dependencies.lock.esp32s31` (what the S31 solves on 6.1.1, its extras
-`espressif/esp_tinyusb` and `espressif/cjson` included; `CMakeLists.txt`
-names it). A change to the manifest refreshes both, each from a configure of
+The registry components (`main/idf_component.yml`, and
+`components/frameos_display/idf_component.yml`'s TinyUSB for the S3's USB
+disk) are pinned by two locks: `dependencies.lock` (what the S3 solves on
+5.5.4, `espressif/tinyusb` its own) and `dependencies.lock.esp32s31` (what
+the S31 solves on 6.1.1, its extras `espressif/esp_tinyusb` and
+`espressif/cjson` included; `CMakeLists.txt` names it). A change to the manifest refreshes both, each from a configure of
 its own target in its own toolchain image: a lock whose manifest hash is
 stale is solved again at every build, from whatever the registry serves that
 day (`test_esp32_component_lock.py` holds the two to one manifest).
@@ -2758,3 +2759,18 @@ drivers in the component (`EXTRA_PANELS` in the generator).
 set it from the frame's device) only chooses the boot-time default panel.
 Published release images remain per flash-size profile, but one generic image
 now covers all panels.
+
+### The USB disk
+
+`USB_DISK` is a panel with no glass: on an ESP32-S3 the board is a USB stick
+for a display that shows the pictures it finds on one (a Samsung EMDX), each
+picture a new stick of one file, put in by a replug in software
+(`components/frameos_display/usb_disk_panel.c` over TinyUSB's mass storage
+device, the volume `usb_disk_volume.c`, host-tested by
+`main/tests/test_fos_usb_disk.c`). Its size is the frame's (`set usb_width` /
+`usb_height`), halved on a board whose PSRAM it does not fit, and the canvas
+is its one buffer. Where it goes is `set usb_folder` / `usb_file` /
+`usb_replug`. In remote mode the board keeps no buffer: it pulls the plane's
+PNG and serves that. The chip's USB port is the display's, so the console is
+the UART's alone. `docs/usb-disk.md` is the whole story; it costs about 17 KB
+of flash and 3.7 KB of internal RAM (2026-12-06).

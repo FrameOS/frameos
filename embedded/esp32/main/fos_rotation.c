@@ -4,6 +4,7 @@
 
 #include "fos_client.h"
 #include "fos_config.h"
+#include "frameos_display.h"
 #include "frameos_nim.h"
 
 static const char *TAG = "fos_rotation";
@@ -13,8 +14,16 @@ static int s_upright = -1;     /* the accelerometer's, any task */
 static bool s_asked = false;   /* a render is asked for to apply a turn */
 static bool s_canvas_bound = false;
 
+/* A USB disk's display turns the picture itself: the panel has the
+ * canvas's shape, upright (main.c), and nothing here turns it. */
+static bool turns_itself(void)
+{
+    return fos_display_usb_disk();
+}
+
 uint16_t fos_rotation(void)
 {
+    if (turns_itself()) return 0;
     int applied = __atomic_load_n(&s_applied, __ATOMIC_RELAXED);
     return applied >= 0 ? (uint16_t)applied : fos_config()->rotate;
 }
@@ -22,6 +31,7 @@ uint16_t fos_rotation(void)
 uint16_t fos_rotation_wanted(void)
 {
     const fos_config_t *config = fos_config();
+    if (turns_itself()) return 0;
     int upright = __atomic_load_n(&s_upright, __ATOMIC_RELAXED);
     if (config->auto_rotate && !s_canvas_bound && upright >= 0) return (uint16_t)upright;
     return config->rotate;

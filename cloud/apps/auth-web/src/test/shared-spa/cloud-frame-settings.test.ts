@@ -55,6 +55,9 @@ import {
   cloudFrameSupportsEsp32Brightness,
   esp32AutoRotateCloudFrameSettingsMinVersion,
   cloudFrameSupportsEsp32AutoRotate,
+  esp32UsbDiskCloudFrameSettingKeys,
+  esp32UsbDiskCloudFrameSettingsMinVersion,
+  cloudFrameSupportsEsp32UsbDisk,
   esp32RenderModeCloudFrameSettingsMinVersion,
   cloudFrameSupportsEsp32RenderMode,
   cloudFrameSupportsEsp32Led,
@@ -96,6 +99,8 @@ import {
   esp32BrightnessFrameSettingsMinVersion,
   esp32AutoRotateFrameSettingKeys,
   esp32AutoRotateFrameSettingsMinVersion,
+  esp32UsbDiskFrameSettingKeys,
+  esp32UsbDiskFrameSettingsMinVersion,
   esp32CpuModeFrameSettingsMinVersion,
   cpuModeFrameSettingKeys,
   cpuModeFrameSettingsMinVersion,
@@ -208,7 +213,8 @@ describe("cloud settings push", () => {
         !esp32CpuModeFrameSettingKeys.has(key) &&
         !esp32ClickSoundsFrameSettingKeys.has(key) &&
         !esp32BrightnessFrameSettingKeys.has(key) &&
-        !esp32AutoRotateFrameSettingKeys.has(key),
+        !esp32AutoRotateFrameSettingKeys.has(key) &&
+        !esp32UsbDiskFrameSettingKeys.has(key),
     );
     expect(new Set(esp32CloudFrameSettingKeys)).toEqual(new Set(ungated));
     expect(new Set(esp32ExtendedCloudFrameSettingKeys)).toEqual(esp32ExtendedFrameSettingKeys);
@@ -398,6 +404,57 @@ describe("cloud settings push", () => {
     expect(esp32AutoRotateCloudFrameSettingsMinVersion).toBe(esp32AutoRotateFrameSettingsMinVersion);
     expect(cloudFrameSupportsEsp32AutoRotate("2026.11.16")).toBe(false);
     expect(cloudFrameSupportsEsp32AutoRotate("2026.11.17")).toBe(true);
+  });
+
+  it("gates the USB disk's stick on its floor, an ESP32-only batch", () => {
+    // 2026.12.2 (docs/usb-disk.md): a board that is a USB stick for a display.
+    const keys = ["usb_file", "usb_folder", "usb_height", "usb_inks", "usb_replug_ms", "usb_width"];
+    expect([...esp32UsbDiskFrameSettingKeys].sort()).toEqual(keys);
+    expect([...esp32UsbDiskCloudFrameSettingKeys].sort()).toEqual(keys);
+    expect(esp32UsbDiskCloudFrameSettingsMinVersion).toBe(esp32UsbDiskFrameSettingsMinVersion);
+    expect(cloudFrameSupportsEsp32UsbDisk("2026.12.1")).toBe(false);
+    expect(cloudFrameSupportsEsp32UsbDisk("2026.12.2")).toBe(true);
+    for (const key of keys) {
+      expect(esp32OnlySettableKeys.has(key)).toBe(true);
+      expect((esp32PowerSettingKeys as readonly string[]).includes(key)).toBe(true);
+      expect(esp32CloudFrameSettingKeysForVersion("2026.12.1")).not.toContain(key);
+      expect(esp32CloudFrameSettingKeysForVersion("2026.12.2")).toContain(key);
+      expect(cloudFrameSettingKeysForVersion("9999.0.0")).not.toContain(key);
+    }
+    // The form keeps numbers as typed. An empty folder is the stick's root
+    // and is sent; an empty file name is no name and is not.
+    const payload = cloudFrameSettingsPayload(
+      { usb_folder: "", usb_file: "", usb_replug_ms: "0", usb_width: "2560", usb_height: "1440" },
+      esp32UsbDiskCloudFrameSettingKeys,
+    );
+    expect(payload).toEqual({ usb_folder: "", usb_replug_ms: 0, usb_width: 2560, usb_height: 1440 });
+    for (const [key, value] of Object.entries(payload)) {
+      expect(allowedFrameSettings.get(key)?.(value), key).toBe(true);
+    }
+    expect(
+      cloudFrameSettingsPayload({ usb_folder: "SAMSUNG_E-Paper", usb_file: "frameos-{n}" }, esp32UsbDiskCloudFrameSettingKeys),
+    ).toEqual({ usb_folder: "SAMSUNG_E-Paper", usb_file: "frameos-{n}" });
+    const side = allowedFrameSettings.get("usb_width");
+    for (const value of [0, 64, 2560, 8192]) {
+      expect(side?.(value), String(value)).toBe(true);
+    }
+    for (const value of [1, 63, 8193, 1920.5, "1920", null]) {
+      expect(side?.(value), JSON.stringify(value)).toBe(false);
+    }
+    const replug = allowedFrameSettings.get("usb_replug_ms");
+    expect(replug?.(0)).toBe(true);
+    expect(replug?.(60000)).toBe(true);
+    expect(replug?.(60001)).toBe(false);
+    expect(allowedFrameSettings.get("usb_file")?.("")).toBe(false);
+    const esp32 = { frameosVersion: "2026.12.1", hardware: { platform: "esp32-s3", panel: "USB_DISK" } };
+    expect(frameSettingsRefusal(esp32, { usb_folder: "/" })).toEqual({
+      error: "settings_need_newer_firmware",
+      minFrameosVersion: "2026.12.2",
+    });
+    expect(frameSettingsRefusal({ ...esp32, frameosVersion: "2026.12.2" }, { usb_folder: "/" })).toBeNull();
+    expect(
+      frameSettingsRefusal({ frameosVersion: "2026.12.2", hardware: { platform: "buildroot" } }, { usb_folder: "/" }),
+    ).toEqual({ error: "settings_not_supported_by_device" });
   });
 
   it("gates the processor speed on its floor, a power key no older push carries", () => {

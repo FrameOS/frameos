@@ -20,19 +20,32 @@ import {
   carriedScenePreview,
   frameRenderScale,
   frameServiceSettingsScope,
+  frameImageAssetPath,
   frameTelemetryLogsScope,
   readFrameSettings,
   readServiceSettingGroups,
+  storeFrameAssetFile,
   storeFrameLogs,
 } from "./frames";
+import { defaultAssetStorage } from "./frame-asset-storages";
 import { pressMapOf, tonesOf } from "./fosb";
+import {
+  PictureTooLargeError,
+  inkedPngForBoard,
+  pictureDefaultMaxBytes,
+  pictureUpright,
+  pngForBoard,
+  type UsbDiskInks,
+} from "./usb-disk-picture";
 import { logError, logWarn } from "./log";
 import {
   fosbHeaderBytes,
   isPanelPixelFormat,
+  PanelPixelFormat,
   panelBufferBytes,
   panelFosb,
   panelPalette,
+  rotateRgbaClockwise,
   sceneCanvasSize,
   type PanelPixelFormatCode,
 } from "./panel-pack";
@@ -62,6 +75,15 @@ export type ServerRenderer = (options: SceneRenderOptions) => Promise<SceneRende
 export type ServerRenderPanel = {
   format: PanelPixelFormatCode;
   height: number;
+  /**
+   * A USB disk's (docs/usb-disk.md): the scene as a PNG of at most
+   * `pictureMaxBytes`, turned into the panel's size (the display's own shape)
+   * for the stick to serve, instead of the panel's bitmap; in `pictureInks`,
+   * the frame's `usb_inks`.
+   */
+  picture?: "png" | undefined;
+  pictureInks?: UsbDiskInks | undefined;
+  pictureMaxBytes?: number | undefined;
   rotate: 0 | 90 | 180 | 270;
   width: number;
 };
@@ -307,7 +329,9 @@ export function parseServerRenderPanel(params: URLSearchParams): ServerRenderPan
 }
 
 export function serverRenderPanelKey(panel: ServerRenderPanel): string {
-  return `${panel.width}x${panel.height}/${panel.format}/${panel.rotate}`;
+  // A PNG is no bitmap: never handed to a pull for the other.
+  const picture = panel.picture ? `/${panel.picture}${panel.pictureInks === "spectra6" ? "-spectra6" : ""}` : "";
+  return `${panel.width}x${panel.height}/${panel.format}/${panel.rotate}${picture}`;
 }
 
 /** The FOSB's ETag: the first 32 hex digits of its sha256. */
@@ -665,12 +689,39 @@ async function draw(
     result = await render({
       ...(input.deviceInput ? { deviceInput: input.deviceInput } : {}),
       events: input.withEvents ? heldEvents(row) : [],
-      frame: { ...renderFrameConfig(frame), pixelFormat: input.panel.format, rotate: input.panel.rotate },
+      frame: {
+        ...renderFrameConfig(frame),
+        ...(input.panel.picture && input.panel.pictureInks === "spectra6" ? { inks: "spectra6" as const } : {}),
+        pixelFormat: input.panel.format,
+        rotate: input.panel.rotate,
+      },
       height: canvas.height,
       ...(typeof input.nowMs === "number" ? { nowMs: input.nowMs } : {}),
       owner: frame.accountId,
-      // Packed in the render's worker, off the event loop (scene-render.ts).
-      pack: { ...input.panel, palette: renderFrameConfig(frame).palette },
+      // Packed in the render's worker, off the event loop (scene-render.ts);
+      // a USB disk's picture is the scene's pixels as they are, or, for a
+      // display of Spectra 6's inks, dithered as a Spectra 6 panel's.
+      ...(input.panel.picture
+        ? input.panel.pictureInks === "spectra6"
+          ? {
+              pack: {
+                format: PanelPixelFormat.fourBitSpectra6,
+                height: input.panel.height,
+                palette: renderFrameConfig(frame).palette,
+                rotate: input.panel.rotate,
+                width: input.panel.width,
+              },
+            }
+          : {}
+        : {
+            pack: {
+              format: input.panel.format,
+              height: input.panel.height,
+              palette: renderFrameConfig(frame).palette,
+              rotate: input.panel.rotate,
+              width: input.panel.width,
+            },
+          }),
       rawRgba: true,
       renderScale: frameRenderScale(frame),
       sceneId: active,
@@ -701,7 +752,37 @@ async function draw(
     };
   }
   let body: Buffer;
-  if (result.fosb) {
+  if (input.panel.picture) {
+    if (!result.rgba) {
+      return { failure: { code: "render_failed", message: "The renderer handed over no pixels." }, logs: result.logs };
+    }
+    const maxBytes = input.panel.pictureMaxBytes ?? pictureDefaultMaxBytes;
+    try {
+      if (input.panel.pictureInks === "spectra6") {
+        // Dithered to the frame's colors in the worker, as a Spectra 6
+        // panel's; where it could not pack, here.
+        let fosb = result.fosb;
+        if (!fosb) {
+          noteMainThreadPack(result.packError);
+          fosb = panelFosb(
+            result.rgba,
+            canvas,
+            { ...input.panel, format: PanelPixelFormat.fourBitSpectra6 },
+            panelPalette(PanelPixelFormat.fourBitSpectra6, { frame: renderFrameConfig(frame).palette, photo: result.palette }),
+          );
+        }
+        body = await inkedPngForBoard(fosb, maxBytes);
+      } else {
+        const turned = rotateRgbaClockwise(result.rgba, canvas.width, canvas.height, input.panel.rotate);
+        body = await pngForBoard(Buffer.from(turned.rgba), turned.width, turned.height, maxBytes);
+      }
+    } catch (error) {
+      if (error instanceof PictureTooLargeError) {
+        return { failure: { code: "picture_too_large", message: error.message }, logs: result.logs };
+      }
+      throw error;
+    }
+  } else if (result.fosb) {
     body = result.fosb;
   } else {
     // The worker handed the pixels over (it could not build its packer, or a
@@ -714,7 +795,10 @@ async function draw(
       panelPalette(input.panel.format, { frame: renderFrameConfig(frame).palette, photo: result.palette }),
     );
   }
-  if (body.length !== fosbHeaderBytes + panelBufferBytes(input.panel.width, input.panel.height, input.panel.format)) {
+  if (
+    !input.panel.picture &&
+    body.length !== fosbHeaderBytes + panelBufferBytes(input.panel.width, input.panel.height, input.panel.format)
+  ) {
     return {
       failure: { code: "render_failed", message: `The packed picture is ${body.length} bytes, not a ${serverRenderPanelKey(input.panel)} panel's.` },
       logs: result.logs,
@@ -844,7 +928,7 @@ export type ServerRenderPull =
        */
       tones: string | null;
     }
-  | { error: string; message: string; retryAfterSeconds?: number; status: 409 | 429 | 502 | 503 };
+  | { error: string; message: string; retryAfterSeconds?: number; status: 409 | 413 | 429 | 502 | 503 };
 
 /**
  * One pull: hand the device its picture, a 304 when it already shows it, or
@@ -999,6 +1083,9 @@ export async function pullServerRender(
     if (failure.code === "no_scenes") {
       return { error: "no_scenes", message: failure.message, status: 409 };
     }
+    if (failure.code === "picture_too_large") {
+      return { error: "picture_too_large", message: failure.message, status: 413 };
+    }
     if (failure.code === "renderer_unavailable" || failure.code === "renderer_busy" || failure.code === "render_concurrency_limit") {
       return {
         error: failure.code === "renderer_unavailable" ? "renderer_unavailable" : "renderer_busy",
@@ -1059,6 +1146,18 @@ export async function pullServerRender(
     drawn.scene,
     committed.length > 0 ? drawn.states : statesRecord((await loadRenderRow(db, frameId)).states),
   );
+  // A USB disk keeps no picture to answer image_get with: the PNG it was
+  // handed, upright again, is the frame's image, as the backend keeps it
+  // (docs/usb-disk.md).
+  if (input.panel.picture) {
+    await storeFrameAssetFile(db, frameId, {
+      content: await pictureUpright(drawn.body, input.panel.rotate),
+      contentType: "image/png",
+      path: frameImageAssetPath,
+      storage: defaultAssetStorage,
+      thumb: false,
+    }).catch((error: unknown) => logWarn("frames.usb_disk_picture_not_kept", { error: String(error), frameId }));
+  }
   await storeRenderLogs(db, input.frame, input.linkedClient, [
     {
       event: "render:server",
@@ -1206,12 +1305,13 @@ export async function prerenderFrame(
 }
 
 function panelFromKey(key: string | null): ServerRenderPanel | null {
-  const match = key ? /^(\d+)x(\d+)\/(\d+)\/(\d+)$/.exec(key) : null;
+  const match = key ? /^(\d+)x(\d+)\/(\d+)\/(\d+)(\/png)?$/.exec(key) : null;
   if (!match) {
     return null;
   }
   const params = new URLSearchParams({ format: match[3]!, height: match[2]!, rotate: match[4]!, width: match[1]! });
-  return parseServerRenderPanel(params);
+  const panel = parseServerRenderPanel(params);
+  return panel && match[5] ? { ...panel, picture: "png" } : panel;
 }
 
 /** The last render's time on the plane, for the pre-render's lead. */

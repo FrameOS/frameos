@@ -1,4 +1,5 @@
 import { Field } from '../../../../../components/Field'
+import { NumberTextInput } from '../../../../../components/NumberTextInput'
 import { PartialRefreshSettingsFields } from '../../../../../components/PartialRefreshSettingsFields'
 import { PowerSettingsFields } from '../../../../../components/PowerSettingsFields'
 import { Select } from '../../../../../components/Select'
@@ -30,6 +31,7 @@ import type { FrameType } from '../../../../../types'
 import { FrameActionsMenu } from '../FrameActionsMenu'
 import { useFrameSettings } from '../frameSettingsContext'
 import { ColorsSection } from '../fields/colorsSection'
+import { usbDiskInksOptions } from '../../../../../utils/usbDiskDevices'
 import {
   AutoRotateField,
   ControlCodeFields,
@@ -387,6 +389,9 @@ export function CloudEsp32Sections(): JSX.Element | null {
           footnote="Power settings need a FrameOS firmware from 2026.8.21 on — older firmware refuses the whole settings push. Update the frame first if saving fails."
         />
       </SectionBody>
+      <FrameSettingsSection sectionKey="cloud-esp32-usb-disk">
+        <CloudUsbDiskFields />
+      </FrameSettingsSection>
       {/* Firmware ≥ 2026.8.31 only (esp32ExtendedCloudFrameSettingKeys):
           older firmware refuses the whole push on any of these, so below the
           floor they render disabled with the reason. */}
@@ -464,5 +469,80 @@ export function CloudEsp32Sections(): JSX.Element | null {
         )}
       </FrameSettingsSection>
     </>
+  )
+}
+
+/**
+ * The USB disk (docs/usb-disk.md): a board that is a USB stick for a display
+ * that shows pictures from one. Only on a board that reports the USB_DISK
+ * panel. Where the picture goes and how it is put in apply from the next
+ * picture; a new size restarts the frame.
+ */
+function CloudUsbDiskFields(): JSX.Element | null {
+  const { cloudUsbDisk } = useFrameSettings()
+  if (!cloudUsbDisk) {
+    return null
+  }
+  return (
+    <fieldset disabled={cloudUsbDisk.disabledReason !== undefined} className="min-w-0 space-y-4">
+      <SectionHeading id="frame-settings-usb-disk" row className="mt-4">
+        USB stick
+      </SectionHeading>
+      <SectionBody>
+        <p className="frameos-muted text-sm">
+          {cloudUsbDisk.disabledReason ??
+            'The frame is a USB stick for your display. The folder, file name, unplug time and colors apply from the next picture. Saving a new picture size restarts the frame.'}
+        </p>
+        <Field
+          name="usb_folder"
+          label="Folder on the stick"
+          tooltip="Where the display looks for pictures: SAMSUNG_E-Paper for a Samsung EMDX. Empty or / is the stick's root."
+        >
+          <TextInput name="usb_folder" placeholder="/ (the stick's root)" />
+        </Field>
+        <Field
+          name="usb_file"
+          label="File name"
+          tooltip="The picture's name on the stick, without its extension. {n} is the picture's number, so each picture gets a new name."
+        >
+          <TextInput name="usb_file" placeholder="frameos-{n}" />
+        </Field>
+        <Field
+          name="usb_replug_ms"
+          label="Unplug between pictures (ms)"
+          tooltip="How long the stick is unplugged before a new picture, so the display reads it again. 0 means no replug: the display is told the stick changed instead."
+        >
+          <NumberTextInput name="usb_replug_ms" placeholder="1500" />
+        </Field>
+        <Field
+          name="usb_inks"
+          label="Display colors"
+          tooltip="What the display shows a picture in. Spectra 6 (a Samsung EMDX): FrameOS dithers the picture to your frame's colors and hands the display its six inks, so it dithers nothing again. Any color: the picture as it is."
+        >
+          {({ value, onChange }) => (
+            <Select
+              name="usb_inks"
+              value={typeof value === 'string' && value ? value : 'rgb'}
+              onChange={onChange}
+              options={usbDiskInksOptions}
+            />
+          )}
+        </Field>
+        <Field
+          name="usb_width"
+          label="Picture width"
+          tooltip="The display's own width in pixels, as it stands: 1440 for a Samsung EM32DX, whose screen is portrait. A frame hung the other way is turned with Rotation. 0 is the default, 1920."
+        >
+          <NumberTextInput name="usb_width" placeholder="1920" />
+        </Field>
+        <Field
+          name="usb_height"
+          label="Picture height"
+          tooltip="The display's own height in pixels, as it stands: 2560 for a Samsung EM32DX. 0 is the default, 1080."
+        >
+          <NumberTextInput name="usb_height" placeholder="1080" />
+        </Field>
+      </SectionBody>
+    </fieldset>
   )
 }

@@ -6,6 +6,7 @@ import {
   checkIdentityRateLimit,
   rateLimitResponse,
 } from "../../../../../../src/lib/rate-limit";
+import { readFrameSettings } from "../../../../../../src/lib/frames";
 import { reportError } from "../../../../../../src/lib/log";
 import {
   heldToPanelFloor,
@@ -15,6 +16,7 @@ import {
   readDeviceInput,
 } from "../../../../../../src/lib/server-render";
 import type { RelayedDeviceInput } from "../../../../../../src/lib/scene-render";
+import { pictureHeader, pictureMaxHeader, pictureWanted, usbDiskInks } from "../../../../../../src/lib/usb-disk-picture";
 import {
   accountLimits,
   countCloudRenderedFramesForAccount,
@@ -43,6 +45,10 @@ export const runtime = "nodejs";
 //   handed its scene, as JSON (docs/server-rendering.md "Keys, touch and the
 //   schedule"); delivered before the render, which never reuses a picture.
 //   -> 400 invalid_input, 413 input_too_large
+//
+//   X-FrameOS-Picture: png, X-FrameOS-Picture-Max: <bytes> (a USB disk,
+//   docs/usb-disk.md) -> 200 image/png, the scene upright, no FOSB;
+//   413 picture_too_large when even 256 colors are over the board's room
 //
 //   -> 400 invalid_panel, 403 not_server_rendered /
 //      cloud_rendered_frame_quota_exceeded, 409 no_scenes,
@@ -130,10 +136,21 @@ async function pull(
   if (!frameIsCloudRendered(auth.frame)) {
     return jsonError("not_server_rendered", 403);
   }
-  const panel = parseServerRenderPanel(request.nextUrl.searchParams);
-  if (!panel) {
+  const parsed = parseServerRenderPanel(request.nextUrl.searchParams);
+  if (!parsed) {
     return jsonError("invalid_panel", 400);
   }
+  // A USB disk asks for the scene as a PNG (docs/usb-disk.md), in the inks
+  // its display has.
+  const picture = pictureWanted(request.headers.get(pictureHeader), request.headers.get(pictureMaxHeader));
+  const panel = picture
+    ? {
+        ...parsed,
+        picture: "png" as const,
+        pictureInks: usbDiskInks(readFrameSettings(auth.frame.settings)),
+        pictureMaxBytes: picture.maxBytes,
+      }
+    : parsed;
   // An account over its plan (a downgrade) keeps its frames, and the cloud
   // stops drawing for them: the device keeps the picture it shows.
   const limits = await accountLimits(db, auth.frame.accountId);
@@ -197,14 +214,19 @@ async function pull(
       return new NextResponse(null, { headers: { ...headers, ...about }, status: 304 });
     }
     // A board that reads version 2 gets it deflated, and as what changed
-    // since the picture it shows when that is the one drawn last.
-    const body = fosbReadsV2(request.headers.get(fosbVersionHeader)) ? await fosbV2(pulled.body, pulled.base) : pulled.body;
+    // since the picture it shows when that is the one drawn last. A USB
+    // disk's PNG is the file as it is.
+    const body = panel.picture
+      ? pulled.body
+      : fosbReadsV2(request.headers.get(fosbVersionHeader))
+        ? await fosbV2(pulled.body, pulled.base)
+        : pulled.body;
     return new NextResponse(new Uint8Array(body), {
       headers: {
         ...headers,
         ...about,
         "Content-Length": String(body.length),
-        "Content-Type": "application/octet-stream",
+        "Content-Type": panel.picture ? "image/png" : "application/octet-stream",
       },
       status: 200,
     });

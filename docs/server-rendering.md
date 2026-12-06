@@ -483,6 +483,20 @@ written as. The render itself is told the frame's `palette` and `colors`
 the way the device's runtime is, so the automatic fit of drawn images aims
 at the same colours.
 
+### A USB disk's picture
+
+A board that is a USB stick for a display (the `USB_DISK` panel,
+`docs/usb-disk.md`) asks for a file instead of a bitmap:
+`X-FrameOS-Picture: png` and `X-FrameOS-Picture-Max: <bytes>` on its pull.
+The plane renders the scene upright at the frame's size (the display turns a
+portrait picture itself), packs and dithers nothing, and answers
+`image/png`: lossless, compressed harder and then cut to 256 colors only to
+fit the board's room, `413 picture_too_large` past that. No FOSB, no version
+2 delta, no picture drawn ahead of a wake; the ETag, the 304 and every header
+above stay. The plane keeps the PNG as the frame's image, since the board
+keeps none (backend `scene_png_for_board` and `_store_served_picture`, cloud
+`usb-disk-picture.ts` and the `.frame/image` slot).
+
 ## When the next picture is due
 
 A scene decides when it renders next, on the board as on a Pi: its

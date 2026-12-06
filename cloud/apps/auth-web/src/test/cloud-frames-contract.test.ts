@@ -115,8 +115,11 @@ describe("settings parity between the device planes", () => {
     // the glass's brightness lives in the ESP32 display drivers and the
     // Linux runtime has no backlight control yet. 23 with `auto_rotate`
     // (2026.11.17): the accelerometer is read by the ESP32 firmware, and no
-    // Pi preset has one.
-    expect(counts.esp32 ?? 0).toBeLessThanOrEqual(23);
+    // Pi preset has one. 29 with the USB disk's six (`usb_folder`,
+    // `usb_file`, `usb_replug_ms`, `usb_inks`, `usb_width`, `usb_height`,
+    // 2026.12.2): the board is a USB stick through the S3's own USB port; a
+    // Pi drives such a display over the network instead (drivers/samsungEmdx).
+    expect(counts.esp32 ?? 0).toBeLessThanOrEqual(29);
   });
 });
 

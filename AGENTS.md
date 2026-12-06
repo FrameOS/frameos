@@ -887,6 +887,40 @@
   `frame_command_wire`). A new way to put scene content on a board checks
   `planeKeepsSceneState` / `is_thin_client_frame` first.
 
+## The USB disk: `docs/usb-disk.md`
+
+- `USB_DISK` is a panel with no glass: an ESP32-S3 that is a USB stick for a
+  display that shows a stick's pictures (the Samsung EMDX), each picture a new
+  stick of one file put in by a replug in software
+  (`components/frameos_display/usb_disk_panel.c` on TinyUSB, the S3's alone;
+  the volume `usb_disk_volume.c` is pure, `main/tests/test_fos_usb_disk.c`,
+  run by `test_esp32_usb_disk.py`). Devices `usb.disk` (generic) and the
+  EM32DX's `samsung.em32dx_usb` (native) and `samsung.em32dx_usb_thin`
+  (always remote, `USB_DISK_THIN_DEVICES`) beside the over-LAN driver.
+- **One buffer**: the canvas is the panel buffer, served as a BMP computed a
+  sector at a time; never the LCD rule's copies. Its size is the frame's,
+  upright (`fos_rotation()` is 0: the display turns a portrait picture),
+  halved on a board it does not fit (`fos_usb_volume_fit`), and a USB disk has
+  no ESP32 memory model on any plane (`frame_render_device` and its ports
+  return none).
+- **A thin client gets the plane's PNG** (`X-FrameOS-Picture: png`, both
+  planes: backend `scene_png_for_board`, cloud `usb-disk-picture.ts`):
+  lossless, made smaller only to fit the board's `X-FrameOS-Picture-Max`, never
+  turned or dithered. The board holds no buffer and sends no snapshot, so each
+  plane keeps what it served as the frame's image.
+- Folder, file name and replug are settings on both planes and the console
+  (contract `usb_folder`, `usb_file`, `usb_replug_ms`, `usb_width`,
+  `usb_height`; a backend's `usbFolder` / `usbFile` / `usbReplugMs`, where
+  empty is the device's folder and `/` the root), checked by the same name
+  rules as the firmware's (`usb_disk_name_ok`, `usb_disk_pattern_ok`).
+- **The cloud offers the devices by name too**: its flasher tells the board
+  `usbDiskDeviceSettings` (`utils/usbDiskDevices.ts`, pinned to the backend's
+  tables) over the console and seeds the new frame with the same through the
+  claim token's `settings` (`claimTokenSeedSettings`: those keys alone,
+  checked at mint; a `render_mode` remote counts against the plan's
+  cloud-rendered frames at enrollment). A new USB disk device is a row in
+  both tables, never a cloud-only list.
+
 ## Scenes inside scenes: `docs/scene-rhythm.md`
 
 - A scene drawn through a scene node (a split's panel) renders on its own
@@ -1567,7 +1601,11 @@
   quota pool (`countFramesForAccount` leaves them out).
 - Deliberately one-sided: assets and a color mode exist on the backend's
   virtual frame and not on the cloud's (yet); the plan gate and the hub
-  device exist on the cloud alone.
+  device exist on the cloud alone. So does, by nature, a backend's virtual
+  frame shown on a Samsung EMDX on the LAN (its `device`; the worker's
+  `app/tasks/virtual_display.py` pushes each picture and tries again every
+  minute while the display sleeps; `samsung_mdc.py` is the Linux driver's
+  protocol, `drivers/samsungEmdx`: keep the two alike).
 
 ## The browser flasher: `cloud/docs/flasher.md`
 

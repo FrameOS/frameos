@@ -19,7 +19,7 @@ import embedded_scene
 import embedded_runtime
 import frameos/scene_rhythm
 from frameos/apps import applyServiceSettings
-from frameos/panel_shape import boardPanelFast, boardPanelFormat, boardPanelRound, PanelFormatRgb565
+from frameos/panel_shape import boardPanelFast, boardPanelFormat, boardPanelPaper, boardPanelRound, PanelFormatRgb565
 import frameos/utils/asset_colors
 import frameos/utils/dither
 from frameos/utils/http_client import releaseStrandedHttp
@@ -350,6 +350,11 @@ proc packImageRgb565(image: Image; buf: ptr UncheckedArray[uint8]; bufLen: int):
           b = (if bv < 0: 0 elif bv > 255: 255 else: bv) shr 3
         dst[index] = (r.uint16 shl 11) or (g.uint16 shl 5) or b.uint16
     return true
+  if image.format == pfRgb565 and frameRotate == 0 and width == frameWidth and
+      cast[pointer](image.bufferPointer) == cast[pointer](buf):
+    # The canvas is the panel buffer (a USB disk's, main.c
+    # frameos_nim_share_canvas): its words are the picture as they are.
+    return true
   if image.format == pfRgb565 and width * height == frameWidth * frameHeight:
     # A rotated LCD's canvas (the panel's buffer is the canvas only
     # unrotated, embedded_runtime.nim panelCanvas): its words are the panel's
@@ -426,15 +431,46 @@ proc framePalette(default: seq[(int, int, int)]): seq[(int, int, int)] =
     return default
   fitPaletteOverride(config.palette.colors, default)
 
+proc displayUsbDisk(): bool {.importc: "fos_display_usb_disk", cdecl.}
+proc usbDiskInks(): uint8 {.importc: "fos_usb_disk_inks", cdecl.}
+
+const
+  UsbInksSpectra6 = 1'u8 ## FOS_USB_INKS_SPECTRA6 (usb_disk_panel.h)
+
 proc panelPaletteForFormat(pixelFormat: int): seq[(int, int, int)] =
   ## The palette a display format dithers to: what the automatic fit of
   ## drawn images aims for (utils/asset_colors). Empty for the grey and
-  ## two-colour formats, where the fit stays off unless asked for.
+  ## two-colour formats, where the fit stays off unless asked for. A USB
+  ## disk's RGB565 picture goes to a display of Spectra 6's inks when its
+  ## `usb_inks` says so (inkUsbDiskCanvas): it is fitted to them as every
+  ## Spectra 6 panel's picture is.
   case pixelFormat:
   of 5: framePalette(saturated4ColorPalette)
   of 6: framePalette(saturated7ColorPalette)
   of 7: framePalette(spectra6ColorPalette)
+  of 9:
+    if displayUsbDisk() and usbDiskInks() == UsbInksSpectra6: framePalette(spectra6ColorPalette)
+    else: @[]
   else: @[]
+
+const
+  usbDiskInkWords = [0x0000'u16, 0xFFFF, 0xFFE0, 0xF800, 0x0000, 0x001F, 0x07E0]
+    ## Spectra 6's inks in their pure colors as RGB565 words, by the table's
+    ## index (spectra6ColorPalette: black, white, yellow, red, the hole,
+    ## blue, green): what a display of those inks takes as the ink itself
+    ## and dithers no further (seen on an EM32DX, docs/usb-disk.md "Colors").
+
+proc inkUsbDiskCanvas(image: Image) =
+  ## A USB disk's canvas (the panel buffer, RGB565, which the stick serves
+  ## as it is) dithered in place to the colors its display's inks look like
+  ## (the frame's palette, a photo's own, fitted onto Spectra 6's, as every
+  ## Spectra 6 panel's pack) and written in the inks' pure colors. The
+  ## canvas holds the inks after it, not the scene: what the renders keep of
+  ## it goes, and the next render draws whole.
+  let words = image.data16
+  image.forEachPaletteDithered(activePalette(framePalette(spectra6ColorPalette)), x, y, index):
+    words[image.dataIndex(x, y)] = usbDiskInkWords[min(index.int, usbDiskInkWords.high)]
+  rhythmForgetCanvases()
 
 proc renderFrameImage(): tuple[image: Image, source: string] =
   if portalScreenOn():
@@ -575,6 +611,9 @@ proc packImageForFormat(
   of 8:
     packImageGray16(image, buf, bufLen)
   of 9:
+    if image.format == pfRgb565 and cast[pointer](image.bufferPointer) == cast[pointer](buf) and
+        displayUsbDisk() and usbDiskInks() == UsbInksSpectra6:
+      inkUsbDiskCanvas(image)
     packImageRgb565(image, buf, bufLen)
   else:
     log(&"pack: unsupported pixel format {pixelFormat}")
@@ -619,6 +658,7 @@ proc displayPresent(): bool {.importc: "fos_display_present", cdecl.}
 proc displayFormat(): cint {.importc: "fos_display_format", cdecl.}
 proc displayRound(): bool {.importc: "fos_display_round", cdecl.}
 proc displayFast(): bool {.importc: "fos_display_fast", cdecl.}
+proc displayPaper(): bool {.importc: "fos_display_paper", cdecl.}
 proc displayName(): cstring {.importc: "fos_display_name", cdecl.}
 
 proc fos_nim_init_impl(width, height: cint; name: cstring; maxHttpResponseBytes: cint,
@@ -639,6 +679,8 @@ proc fos_nim_init_impl(width, height: cint; name: cstring; maxHttpResponseBytes:
   # A picture shows as it is written on every LCD, the RLCD's 1-bit
   # reflective glass among them, which is paper by its format.
   boardPanelFast = displayPresent() and displayFast()
+  # A USB stick for a display (USB_DISK): an RGB565 picture, shown on paper.
+  boardPanelPaper = displayPresent() and displayPaper()
   try:
     when defined(memProbe): memProbe("INIT start")
     armEmergencyReserve()
@@ -1040,7 +1082,11 @@ proc fos_nim_render_alloc_impl(
       image = nil
       GC_fullCollect()
       return 1
-    if drawsInPanel and not (lastPackedFromCanvas and canvas.format == pfGray4):
+    # A 565 canvas that is an RGB565 panel's buffer (a USB disk's) is its
+    # picture as it is, as a sixteen-grey one is.
+    let canvasIsPicture = lastPackedFromCanvas and
+      (canvas.format == pfGray4 or (canvas.format == pfRgb565 and pixelFormat.int == PanelFormatRgb565))
+    if drawsInPanel and not canvasIsPicture:
       # The picture is in the canvas's bytes now: another image packed over
       # them, or a colour canvas packed into itself (utils/palette_pack.nim,
       # main.c canvas_holds_panel_picture). What the scene drew there is
@@ -1051,7 +1097,7 @@ proc fos_nim_render_alloc_impl(
     # Where this picture can differ from the last one the canvas held: only
     # for a sixteen-grey canvas that is the panel buffer as it is (nothing
     # packed over it) and a render that knows (renderKeptFrameImage).
-    let paintKnown = drawsInPanel and lastPackedFromCanvas and canvas.format == pfGray4 and keptPaint.known
+    let paintKnown = drawsInPanel and canvasIsPicture and keptPaint.known
     noteRenderDamage(paintKnown.cint, keptPaint.x.cint, keptPaint.y.cint, keptPaint.w.cint, keptPaint.h.cint)
     image = nil
     GC_fullCollect()

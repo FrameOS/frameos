@@ -24,6 +24,7 @@
 #include "lcd_qspi_amoled.h"
 #include "lcd_st7701s_rgb.h"
 #include "photo_painter_pmic.h"
+#include "usb_disk_panel.h"
 #include "xteink_x4pro.h"
 
 static const char *TAG = "fos_display";
@@ -35,6 +36,8 @@ void EPD_13IN3E_SetVariant(int variant) __attribute__((weak));
 
 static const fos_panel_entry_t *s_panel = NULL;
 static bool s_module_ready = false;
+/* A panel whose size is the frame's (USB_DISK): its picture's, 0 the table's. */
+static int s_picture_width = 0, s_picture_height = 0;
 static void *(*s_lend_i2c_bus)(int sda, int scl) = NULL;
 static bool s_photo_painter = false;
 static int8_t s_panel_pins[7] = {-1, -1, -1, -1, -1, -1, -1};
@@ -250,6 +253,25 @@ esp_err_t fos_display_init(const fos_display_config_t *config)
                                                                      : 0);
     }
     s_panel = entry;
+    s_picture_width = s_picture_height = 0;
+    if (entry->bus == FOS_PANEL_BUS_USB) {
+        /* Its buffer is the canvas, the scene's shape (main.c hands the size
+         * over turned, fos_rotation is 0), which the stick serves turned
+         * into the display's. The stick starts now, with no medium until the
+         * first picture. */
+        if (config->picture_width > 0 && config->picture_height > 0) {
+            s_picture_width = config->picture_width;
+            s_picture_height = config->picture_height;
+        }
+        fos_usb_disk_set_picture(fos_display_width(), fos_display_height());
+        s_module_ready = true;
+        if (fos_panel_init(entry) != 0) {
+            ESP_LOGE(TAG, "panel %s failed to start", entry->name);
+            s_panel = NULL;
+            s_module_ready = false;
+            return ESP_FAIL;
+        }
+    }
     /* An RGB LCD comes up now, not at the first blit: its scan-out starts
      * (a lit white screen instead of a dark one until Wi-Fi), and its IO
      * expander's I2C bus exists before the touch controller next to it
@@ -295,8 +317,8 @@ void fos_display_set_i2c_lender(void *(*lend_bus)(int sda, int scl))
 
 bool fos_display_present(void) { return s_panel != NULL; }
 const char *fos_display_selected_panel(void) { return s_panel ? s_panel->name : "none"; }
-int fos_display_width(void) { return s_panel ? s_panel->width : 0; }
-int fos_display_height(void) { return s_panel ? s_panel->height : 0; }
+int fos_display_width(void) { return s_panel ? (s_picture_width ? s_picture_width : s_panel->width) : 0; }
+int fos_display_height(void) { return s_panel ? (s_picture_height ? s_picture_height : s_panel->height) : 0; }
 fos_pixel_format_t fos_display_format(void)
 {
     return s_panel ? (fos_pixel_format_t)s_panel->format : FOS_PIXEL_1BPP;
@@ -332,6 +354,16 @@ static bool is_qspi(void)
 bool fos_display_round(void)
 {
     return is_qspi() && fos_lcd_qspi_round();
+}
+
+bool fos_display_paper(void)
+{
+    return s_panel && s_panel->bus == FOS_PANEL_BUS_USB;
+}
+
+bool fos_display_usb_disk(void)
+{
+    return s_panel && s_panel->bus == FOS_PANEL_BUS_USB;
 }
 
 const char *fos_display_name(void)
@@ -488,6 +520,8 @@ size_t fos_display_render_psram_bytes(void)
     size_t lcd_fbs = s_panel->bus == FOS_PANEL_BUS_RGB    ? 3u * fos_display_buffer_size()
                      : s_panel->bus == FOS_PANEL_BUS_QSPI ? 2u * fos_display_buffer_size()
                                                           : 0u;
+    /* A USB disk's canvas is its panel buffer (main.c canvas_is_panel_picture). */
+    if (s_panel->bus == FOS_PANEL_BUS_USB) return fos_display_buffer_size() + FOS_RENDER_PSRAM_RESERVE;
     return fos_display_canvas_bytes() + fos_display_buffer_size() + lcd_fbs + FOS_RENDER_PSRAM_RESERVE;
 }
 
@@ -499,7 +533,7 @@ static esp_err_t ensure_module(void)
      * them away. An RGB LCD brings up its own peripheral and has no SPI pins
      * at all. */
     if (s_panel && (s_panel->bus == FOS_PANEL_BUS_I2C || s_panel->bus == FOS_PANEL_BUS_RGB ||
-                    s_panel->bus == FOS_PANEL_BUS_QSPI)) {
+                    s_panel->bus == FOS_PANEL_BUS_QSPI || s_panel->bus == FOS_PANEL_BUS_USB)) {
         s_module_ready = true;
         return ESP_OK;
     }
@@ -513,7 +547,7 @@ static esp_err_t ensure_module(void)
 esp_err_t fos_display_spi_bus_share(int miso_pin, int *host)
 {
     if (s_panel && (s_panel->bus == FOS_PANEL_BUS_I2C || s_panel->bus == FOS_PANEL_BUS_RGB ||
-                    s_panel->bus == FOS_PANEL_BUS_QSPI)) {
+                    s_panel->bus == FOS_PANEL_BUS_QSPI || s_panel->bus == FOS_PANEL_BUS_USB)) {
         return ESP_ERR_INVALID_STATE;
     }
     int shared = DEV_SPI_Bus_Share(miso_pin);
@@ -696,7 +730,10 @@ fail:
 /* The picture handed to the refresh task, or false: refresh in place. */
 static bool refresh_hand_over(const uint8_t *buf, size_t len)
 {
-    if (s_panel->bus != FOS_PANEL_BUS_SPI || (s_partial != NULL && s_partial->changed != NULL)) {
+    /* A USB disk's host reads a picture for seconds (8 s for a 1440x2560
+     * EM32DX's BMP): on the task too, its buffer lent (main.c). */
+    if ((s_panel->bus != FOS_PANEL_BUS_SPI && s_panel->bus != FOS_PANEL_BUS_USB) ||
+        (s_partial != NULL && s_partial->changed != NULL)) {
         return false;
     }
     if (!refresh_task_ready()) return false;

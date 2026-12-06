@@ -195,6 +195,11 @@ def frame_render_device(frame: Frame | None) -> RenderDevice | None:
         pixel_format = None if panel == "none" else embedded_pixel_format_for_panel(panel)
     except ValueError:
         return None
+    # A USB disk renders at a size by its memory (halved until its canvas,
+    # which is its panel buffer, fits: docs/usb-disk.md), not the frame's:
+    # no ceiling here models it, so its renders run unlimited.
+    if panel == "USB_DISK":
+        return None
     if psram_bytes <= 0:
         return None
     megabytes = round(psram_bytes / (1024 * 1024), 1)

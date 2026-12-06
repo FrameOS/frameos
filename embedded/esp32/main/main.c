@@ -55,6 +55,7 @@
 #include "fos_imu.h"
 #include "fos_touch.h"
 #include "fos_usb_pads.h"
+#include "usb_disk_panel.h"
 #include "fos_bt.h"
 #include "fos_voice.h"
 #include "fos_client.h"
@@ -370,9 +371,23 @@ static void log_bootup_event(bool online);
  * rotation restarts the firmware. */
 static bool canvas_is_panel_picture(const fos_config_t *config)
 {
+    /* A USB disk's buffer is the canvas in RGB565 at every rotation (the
+     * stick serves it turned): as an LCD's back buffer is. */
+    if (fos_display_usb_disk()) {
+        return fos_display_canvas_bytes() == fos_display_buffer_size() &&
+               fos_framebuffer_reserved_bytes() == fos_display_buffer_size();
+    }
     return fos_display_format() == FOS_PIXEL_4BPP_GRAY && fos_display_canvas_bits_per_pixel() == 4 &&
            config->rotate == 0 && !config->auto_rotate && fos_display_canvas_bytes() == fos_display_buffer_size() &&
            fos_framebuffer_reserved_bytes() == fos_display_buffer_size();
+}
+
+/* A USB disk whose plane draws its pictures (render_mode remote): no canvas
+ * and no panel buffer, the stick holds the plane's PNG (fos_client.c). Its
+ * render mode changes at a boot (fos_settings.c, fos_cloud.c). */
+static bool usb_disk_thin_client(const fos_config_t *config)
+{
+    return fos_display_usb_disk() && config->render_mode == FOS_RENDER_REMOTE;
 }
 
 /* A colour panel's packed picture (palette indices, 2 or 4 bits) is packed
@@ -577,6 +592,38 @@ void app_main(void)
         .busy = config->pins.busy, .sck = config->pins.sck,
         .mosi = config->pins.mosi, .pwr = config->pins.pwr,
     };
+    /* The USB disk (usb_disk_panel.h): its picture is the display's own
+     * shape (usb_width x usb_height). The canvas, which is the panel
+     * buffer, is the scene's: a frame hung the other way draws on the
+     * turned shape (fos_rotation is 0 on a USB disk) and the stick serves it
+     * turned back into the display's (fos_usb_disk_config_t.turn). Where the
+     * board renders, it is halved until it fits the PSRAM. A thin client's
+     * keeps the whole size: the plane draws it. The chip's USB pads are the
+     * stick's: the console offers no USB-Serial/JTAG channel. */
+    if (strcmp(config->panel, "USB_DISK") == 0) {
+        int width = config->usb_width ? config->usb_width : FOS_USB_DISK_WIDTH;
+        int height = config->usb_height ? config->usb_height : FOS_USB_DISK_HEIGHT;
+        if (config->rotate == 90 || config->rotate == 270) {
+            int side = width;
+            width = height;
+            height = side;
+        }
+        size_t psram = heap_caps_get_total_size(MALLOC_CAP_SPIRAM);
+        if (config->render_mode != FOS_RENDER_REMOTE && psram > 0) {
+            int full_width = width, full_height = height;
+            fos_usb_volume_fit(&width, &height, psram, FOS_USB_DISK_PSRAM_RESERVE);
+            if (width != full_width) {
+                ESP_LOGI(TAG, "usb disk: rendering %dx%d, not %dx%d, in %u KB of PSRAM; the display scales it",
+                         width, height, full_width, full_height, (unsigned)(psram / 1024));
+            }
+        }
+        display_config.picture_width = (int16_t)width;
+        display_config.picture_height = (int16_t)height;
+        fos_usb_disk_config_changed();
+        /* Its console is the UART's: what the stick does goes to the plane. */
+        fos_usb_disk_set_log(frameos_nim_log_hook);
+        if (fos_usb_disk_available()) fos_usb_pads_claim(19, 20);
+    }
     BOOTMEM("after-config");
     /* An LCD's boot mark is drawn the way up the frame's pictures are. */
     fos_lcd_splash_set_rotation(fos_rotation());
@@ -612,7 +659,11 @@ void app_main(void)
      * free but no block that size. No-op on PSRAM boards. */
     if (fos_display_present()) {
         /* Not where the picture is packed in the canvas, claimed below. */
-        if (!canvas_holds_panel_picture(config)) fos_framebuffer_reserve(fos_display_buffer_size());
+        /* Nor for a USB disk its plane draws: the stick holds the plane's
+         * PNG instead, and an 8 MB board needs the room for it. */
+        if (!canvas_holds_panel_picture(config) && !usb_disk_thin_client(config)) {
+            fos_framebuffer_reserve(fos_display_buffer_size());
+        }
         /* The Nim renderer packs into the same reservation (fos_framebuffer.h).
          * The hooks take/return the buffer through the acquire/release pair
          * that fos_client.c already uses to hand it back after the blit. */
@@ -673,7 +724,11 @@ void app_main(void)
                 config->render_mode = FOS_RENDER_REMOTE;
             }
             local_render_ok = false;
-        } else if (need > have) {
+        } else if (need > have && !fos_display_usb_disk()) {
+            /* Never a USB disk: where it renders, its picture was halved
+             * until it fits (fos_usb_volume_fit, above), and where its plane
+             * draws, it keeps no canvas. Its runtime starts either way: the
+             * logs go up through it, and a plane may set it to render. */
             ESP_LOGE(TAG, "panel %s needs ~%u KB PSRAM to render on-device but the module has "
                      "~%u KB; switching to thin-client mode", config->panel,
                      (unsigned)(need / 1024), (unsigned)(have / 1024));
@@ -695,9 +750,12 @@ void app_main(void)
      * switched on later waits for one. */
     fos_rotation_set_canvas_bound(fos_display_present() &&
                                   (canvas_is_panel_picture(config) || canvas_holds_panel_picture(config)));
-    if (local_render_ok && frameos_nim_available() && fos_display_present()) {
+    if (local_render_ok && frameos_nim_available() && fos_display_present() && !usb_disk_thin_client(config)) {
         if (canvas_is_panel_picture(config)) {
             frameos_nim_share_canvas(fos_framebuffer_reserved_buffer(), fos_framebuffer_reserved_bytes());
+            /* The host reads a USB disk's picture out of the canvas: the
+             * next render waits for it, nothing is copied (fos_display_lend). */
+            if (fos_display_usb_disk()) fos_display_lend(fos_framebuffer_reserved_buffer());
         } else if (canvas_holds_panel_picture(config) && frameos_nim_reserve_canvas(fos_display_canvas_bytes())) {
             uint8_t *canvas = frameos_nim_canvas_buffer(fos_display_canvas_bytes());
             fos_framebuffer_adopt(canvas, fos_display_buffer_size());
@@ -829,9 +887,11 @@ void app_main(void)
         int height = fos_display_present() ? fos_display_height() : 480;
         char frame_name[64];
         snprintf(frame_name, sizeof(frame_name), "frame %lu", (unsigned long)config->frame_id);
+        /* The picture's rotation: the frame's, or 0 where the display turns
+         * it (a USB disk's panel has the canvas's shape, fos_rotation.c). */
         if (frameos_nim_init(width, height, frame_name, config->max_http_response_bytes,
                              config->backend_url, config->api_key,
-                             config->server_send_logs, config->rotate)) {
+                             config->server_send_logs, fos_rotation())) {
             ESP_LOGI(TAG, "nim runtime up: %s", frameos_nim_info());
         } else {
             ESP_LOGE(TAG, "nim runtime failed to initialize");
@@ -843,7 +903,7 @@ void app_main(void)
         int height = fos_display_present() ? fos_display_height() : 480;
         frameos_nim_init(width, height, config->hostname, config->max_http_response_bytes,
                          config->backend_url, config->api_key,
-                         config->server_send_logs, config->rotate);
+                         config->server_send_logs, fos_rotation());
         ESP_LOGI(TAG, "nim runtime not compiled in (thin-client only)");
     }
 

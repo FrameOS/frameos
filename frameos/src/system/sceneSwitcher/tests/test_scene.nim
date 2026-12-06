@@ -914,6 +914,14 @@ block a_board_of_keys_alone_has_no_buttons_to_tap:
     {"event": "edgeSwipe", "match": {"edge": "bottom"}, "emit": "sceneSwitcher", "as": {}}]
   doAssert not takesNoTaps(touch, paper = true), "a map with swipes is a touch screen's"
   doAssert not takesNoTaps(config(800, 480, "embedded"), paper = true), "no map: maybe a finger"
+  # A display that is only handed pictures hands no tap back: a USB disk (the
+  # board says so; a plane names its device) and an EMDX over the network.
+  doAssert takesNoTaps(config(1440, 2560, "samsung.em32dx_usb"), paper = true)
+  doAssert takesNoTaps(config(2560, 1440, "usb.disk"), paper = true)
+  doAssert takesNoTaps(config(1440, 2560, "samsung.em32dx"), paper = true)
+  boardPanelPaper = true
+  doAssert takesNoTaps(config(1280, 720, "embedded"), paper = true), "a board that is a USB disk"
+  boardPanelPaper = false
   let scene = newSwitcher(keys, opener = "scene-1")
   discard scene.draw(newImageGray8(800, 480))
   doAssert scene.paper and scene.keysOnly and not scene.gear

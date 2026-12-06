@@ -20,6 +20,14 @@
 ## The PIN is never logged. The display's certificate is its own self-signed
 ## one, so the TLS is not verified (as Samsung's tools do not): it keeps the
 ## PIN off the wire for a passive listener, nothing more.
+##
+## The picture is dithered here, to the colors the display's six inks look
+## like (the frame's palette fitted onto Spectra 6's, as every Spectra 6
+## panel's), and each pixel written as its ink's pure color: the display
+## shows a pure color as its ink and dithers anything else again, over ours
+## (docs/usb-disk.md "Colors"). The EM32DX's glass is portrait, 1440x2560: a
+## picture of another shape is shrunk into its middle, so a frame hung in
+## landscape is a portrait frame turned 90 or 270 degrees.
 
 import pixie
 import pixie/fileformats/png
@@ -27,6 +35,7 @@ import std/[json, math, nativesockets, net, os, posix, strutils, sysrand, times]
 import checksums/md5
 import frameos/driver_context
 import frameos/driver_render_hint
+import frameos/utils/dither
 
 const
   MdcPort* = 1515
@@ -79,6 +88,7 @@ type
     failures*: int
     asleepSince*: float ## when the display stopped answering, 0 while it does
     warnedUnconfigured*: bool
+    palette*: seq[(int, int, int)] ## what the inks look like; empty: Spectra 6's stock table
 
   DisplayUnreachable* = object of IOError
     ## Nothing listened on the MDC port: asleep, off or not on the network.
@@ -110,6 +120,9 @@ proc init*(frameOS: DriverContext): Driver =
     mac: config.emdxMac.strip(),
     servePort: config.emdxServePort,
     serveWindowSeconds: ServeWindowSeconds,
+    palette: fitPaletteOverride(
+      if frameOS.frameConfig.palette.isNil: @[] else: frameOS.frameConfig.palette.colors,
+      spectra6ColorPalette),
   )
 
 # ---------------------------------------------------------------------------
@@ -257,17 +270,30 @@ proc parseByteRange*(header: string, total: int): tuple[ok: bool, first, last: i
   except ValueError:
     (false, 0, 0)
 
-proc pictureOverWhite*(image: Image): string =
-  ## The picture as packed RGB, anything transparent laid on white (the
-  ## pixels are premultiplied, so that is `c + 255 - a`). Read through a
-  ## copy of the pixels, never a copy of the ref (frameos/driver_abi).
-  let pixels = image.toContiguousSeq()
-  result = newString(pixels.len * 3)
-  for i, pixel in pixels:
-    let cover = 255 - pixel.a.int
-    result[i * 3] = chr(min(255, pixel.r.int + cover))
-    result[i * 3 + 1] = chr(min(255, pixel.g.int + cover))
-    result[i * 3 + 2] = chr(min(255, pixel.b.int + cover))
+const spectra6Inks* = [(0, 0, 0), (255, 255, 255), (255, 255, 0), (255, 0, 0), (0, 0, 0), (0, 0, 255), (0, 255, 0)]
+  ## Spectra 6's inks in their pure colors, by the table's index
+  ## (spectra6ColorPalette: black, white, yellow, red, the hole, blue,
+  ## green): what the display takes as the ink itself and dithers no further.
+
+proc inkedPicture*(image: Image, palette: seq[(int, int, int)] = @[]): string =
+  ## The picture as packed RGB in the display's inks: anything transparent
+  ## laid on white, dithered to the colors the inks look like (`palette`, the
+  ## stock table when empty; a photo's own sidecar palette wins, through
+  ## activePalette) and each pixel written as its ink's pure color.
+  var source = image
+  if not image.isOpaque():
+    source = newImage(image.width, image.height)
+    source.fill(rgba(255, 255, 255, 255))
+    source.draw(image)
+  let width = image.width
+  result = newString(width * image.height * 3)
+  source.forEachPaletteDithered(activePalette(if palette.len > 0: palette else: spectra6ColorPalette), x, y, index):
+    let
+      ink = spectra6Inks[min(index.int, spectra6Inks.high)]
+      at = (y * width + x) * 3
+    result[at] = chr(ink[0])
+    result[at + 1] = chr(ink[1])
+    result[at + 2] = chr(ink[2])
 
 # ---------------------------------------------------------------------------
 # Sockets.
@@ -520,7 +546,7 @@ proc render*(self: Driver, image: Image) =
       self.logError("No display address or PIN set for the Samsung EMDX")
     return
   try:
-    let rgb = pictureOverWhite(image)
+    let rgb = inkedPicture(image, self.palette)
     if rgb.len == 0:
       return
     let hash = $getMD5(rgb)

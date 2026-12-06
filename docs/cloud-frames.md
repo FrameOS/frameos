@@ -1476,6 +1476,14 @@ and a palette to quantize the picture to. The same entitlement covers the
 hardware the cloud renders for (below); the Pico still cannot link to a
 provider at all.
 
+A self-hosted backend's virtual frame can also show on a Samsung EMDX color
+e-paper display on the owner's network (the frame's `device`
+`samsung.em32dx` / `samsung.em13dx`; `backend/app/api/virtual_display.py`,
+the worker's `app/tasks/virtual_display.py`): each picture is handed to the
+display over MDC and tried every minute while it sleeps, for as long as the
+frame's wait. The cloud has no such display, by nature: it cannot reach the
+owner's network.
+
 ## Hardware the cloud renders for
 
 `docs/server-rendering.md` is the spec, shared with the self-hosted backend.

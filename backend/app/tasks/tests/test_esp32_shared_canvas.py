@@ -115,9 +115,13 @@ def test_only_an_unturned_colour_panel_with_a_565_canvas_packs_in_it():
         r"heap_caps_get_total_size\(MALLOC_CAP_SPIRAM\) / PACK_IN_CANVAS_PSRAM_SHARE_DIVISOR",
         rule,
     ), "main.c: canvas_holds_panel_picture packs in the canvas where a panel buffer of its own fits"
-    assert "if (!canvas_holds_panel_picture(config)) fos_framebuffer_reserve(fos_display_buffer_size());" in main, (
-        "main.c: a panel whose picture is packed in its canvas still reserves a panel buffer of its own"
-    )
+    # Nor a USB disk its plane draws (docs/usb-disk.md): it holds the plane's
+    # PNG and no panel buffer at all.
+    assert re.search(
+        r"if \(!canvas_holds_panel_picture\(config\) && !usb_disk_thin_client\(config\)\) \{\s*"
+        r"fos_framebuffer_reserve\(fos_display_buffer_size\(\)\);",
+        main,
+    ), "main.c: a panel whose picture is packed in its canvas still reserves a panel buffer of its own"
     adopt = re.search(
         r"else if \(canvas_holds_panel_picture\(config\) && frameos_nim_reserve_canvas\(fos_display_canvas_bytes\(\)\)\) \{"
         r"\s*uint8_t \*canvas = frameos_nim_canvas_buffer\(fos_display_canvas_bytes\(\)\);"
@@ -159,8 +163,16 @@ def test_a_colour_canvas_packed_into_itself_is_forgotten():
     nim = EMBEDDED_MAIN.read_text()
     impl = nim[nim.index("proc fos_nim_render_alloc_impl(") :]
     impl = impl[: impl.index("\nproc ", 10)]
+    # A sixteen-grey canvas is its picture as it is, and so is a 565 one that
+    # is an RGB565 panel's buffer (a USB disk's, docs/usb-disk.md): those keep
+    # what the scene drew. Every other pack into the canvas forgets it.
+    assert re.search(
+        r"let canvasIsPicture = lastPackedFromCanvas and\s*"
+        r"\(canvas\.format == pfGray4 or \(canvas\.format == pfRgb565 and pixelFormat\.int == PanelFormatRgb565\)\)",
+        impl,
+    ), "embedded_main.nim: which canvases are their picture as they are"
     forget = re.search(
-        r"if drawsInPanel and not \(lastPackedFromCanvas and canvas\.format == pfGray4\):"
+        r"if drawsInPanel and not canvasIsPicture:"
         r"(?:\s*#[^\n]*)*\s*rhythmForgetCanvases\(\)\s*lastPackedFromCanvas = false",
         impl,
     )

@@ -2021,6 +2021,24 @@ async def test_a_render_for_the_board_is_told_its_panel(async_client, db):
 
 
 @pytest.mark.asyncio
+async def test_a_usb_disk_render_is_told_its_displays_inks(async_client, db):
+    # A picture dithered to Spectra 6's inks is fitted to them, as every
+    # Spectra 6 panel's is (docs/usb-disk.md "Colors").
+    from app.api.embedded_device import thin_client_frame_json
+
+    frame = await device_frame(async_client, db)
+    frame.device = "samsung.em32dx_usb_thin"
+    assert thin_client_frame_json(frame, 9)["inks"] == "spectra6"
+    frame.device_config = {**(frame.device_config or {}), "usbInks": "rgb"}
+    assert "inks" not in thin_client_frame_json(frame, 9)
+    frame.device = "usb.disk"
+    frame.device_config = {}
+    assert "inks" not in thin_client_frame_json(frame, 9)
+    frame.device_config = {"usbInks": "spectra6"}
+    assert thin_client_frame_json(frame, 9)["inks"] == "spectra6"
+
+
+@pytest.mark.asyncio
 async def test_ota_manifest_offers_a_required_stop_first(async_client, no_auth_client, db):
     """docs/upgrade-stops.md: a board that last booted below a required stop
     of the `esp32` component is offered the stop, by its own tag, and the

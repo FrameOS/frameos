@@ -63,13 +63,17 @@ async def startup(ctx: Dict[str, Any]):
         # inventory heartbeat, automatic frame backups after deploys).
         from app.cloud.sync import cloud_sync_service
         ctx['cloud_sync_task'] = asyncio.create_task(cloud_sync_service.run())
+        # Virtual frames shown on a Samsung EMDX: each picture handed to the
+        # display, and tried again while it sleeps (app/tasks/virtual_display.py).
+        from app.tasks.virtual_display import virtual_display_service
+        ctx['virtual_display_task'] = asyncio.create_task(virtual_display_service.run())
     print("Worker startup: created shared HTTPX client and Redis")
 
 # Optional: on_shutdown logic
 async def shutdown(ctx: Dict[str, Any]):
     if 'client' in ctx:
         await ctx['client'].aclose()
-    for task_key in ('ha_sync_task', 'cloud_sync_task'):
+    for task_key in ('ha_sync_task', 'cloud_sync_task', 'virtual_display_task'):
         if task := ctx.pop(task_key, None):
             task.cancel()
             try:

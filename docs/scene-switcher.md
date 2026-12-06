@@ -100,7 +100,9 @@ first scene of the list (the Clock of a flasher's set), which nobody chose.
   makes the list's first scene resident, then queues the switcher, and the
   runtime opens it with `state.home` (`embedded_runtime.openHome`) unless
   nothing on the frame takes a tap (`takesNoTaps`: e-paper whose event map
-  binds keys alone), which shows that first scene as before.
+  binds keys alone, or a display the frame only hands pictures to, a USB
+  disk's or an EMDX's, `panelHandedPictures`), which shows that first scene
+  as before.
 - At home the switcher has nothing to go back to: no Close, no idle timeout
   (it draws again hourly), and a `back` key, Escape, or `sceneSwitcher`
   again leave it where it is (`backFrom` in `event_loop.nim` answers the

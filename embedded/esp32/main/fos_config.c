@@ -7,6 +7,7 @@
 
 #include "driver/gpio.h"
 #include "esp_log.h"
+#include "esp_random.h"
 #include "esp_private/esp_gpio_reserve.h"
 #include "nvs.h"
 #include "nvs_flash.h"
@@ -16,6 +17,7 @@
 #include "fos_board.h"
 #include "fos_defaults.h"
 #include "fos_mem.h"
+#include "usb_disk_panel.h"
 
 /* The pure parsers/normalisers (`set pins`, `set rotate`, GPIO buttons …)
  * live in fos_config_parse.c so they can be host-tested; this file keeps
@@ -104,6 +106,8 @@ static void load_defaults(void)
     memset(&cfg->codec_pins, -1, sizeof(cfg->codec_pins));
     cfg->voice_chat = true;
     cfg->touch_beep = true;
+    strlcpy(cfg->usb_file, FOS_USB_VOLUME_FILE_DEFAULT, sizeof(cfg->usb_file));
+    cfg->usb_replug_ms = FOS_USB_DISK_REPLUG_MS;
     cfg->click_sounds = FOS_CLICK_SOUNDS_NORMAL;
     cfg->cpu_mode = FOS_CPU_AUTO;
     cfg->brightness = 100;
@@ -366,6 +370,12 @@ esp_err_t fos_config_init(void)
     if (nvs_get_u8(nvs, "bt", &u8) == ESP_OK) cfg->bluetooth = u8 != 0;
     if (nvs_get_u8(nvs, "auto_rotate", &u8) == ESP_OK) cfg->auto_rotate = u8 != 0;
     nvs_get_string(nvs, "imu_axes", cfg->imu_axes, sizeof(cfg->imu_axes));
+    nvs_get_string(nvs, "usb_folder", cfg->usb_folder, sizeof(cfg->usb_folder));
+    nvs_get_string(nvs, "usb_file", cfg->usb_file, sizeof(cfg->usb_file));
+    if (nvs_get_u16(nvs, "usb_replug", &u16) == ESP_OK) cfg->usb_replug_ms = u16;
+    if (nvs_get_u16(nvs, "usb_w", &u16) == ESP_OK) cfg->usb_width = u16;
+    if (nvs_get_u16(nvs, "usb_h", &u16) == ESP_OK) cfg->usb_height = u16;
+    if (nvs_get_u8(nvs, "usb_inks", &u8) == ESP_OK && u8 <= FOS_USB_INKS_SPECTRA6) cfg->usb_inks = u8;
     if (nvs_get_u8(nvs, "click_sounds", &u8) == ESP_OK && u8 <= FOS_CLICK_SOUNDS_LAST) cfg->click_sounds = u8;
     if (nvs_get_u8(nvs, "cpu_mode", &u8) == ESP_OK && u8 <= FOS_CPU_PERFORMANCE) cfg->cpu_mode = u8;
     if (nvs_get_u8(nvs, "brightness", &u8) == ESP_OK && u8 >= 5 && u8 <= 100) cfg->brightness = u8;
@@ -530,6 +540,12 @@ esp_err_t fos_config_save(void)
     FOS_NVS_SET(nvs_set_u8(nvs, "bt", cfg->bluetooth ? 1 : 0), "bt");
     FOS_NVS_SET(nvs_set_u8(nvs, "auto_rotate", cfg->auto_rotate ? 1 : 0), "auto_rotate");
     FOS_NVS_SET(nvs_set_str(nvs, "imu_axes", cfg->imu_axes), "imu_axes");
+    FOS_NVS_SET(nvs_set_str(nvs, "usb_folder", cfg->usb_folder), "usb_folder");
+    FOS_NVS_SET(nvs_set_str(nvs, "usb_file", cfg->usb_file), "usb_file");
+    FOS_NVS_SET(nvs_set_u16(nvs, "usb_replug", cfg->usb_replug_ms), "usb_replug");
+    FOS_NVS_SET(nvs_set_u16(nvs, "usb_w", cfg->usb_width), "usb_w");
+    FOS_NVS_SET(nvs_set_u16(nvs, "usb_h", cfg->usb_height), "usb_h");
+    FOS_NVS_SET(nvs_set_u8(nvs, "usb_inks", cfg->usb_inks), "usb_inks");
     FOS_NVS_SET(nvs_set_u8(nvs, "click_sounds", cfg->click_sounds), "click_sounds");
     FOS_NVS_SET(nvs_set_u8(nvs, "cpu_mode", cfg->cpu_mode), "cpu_mode");
     FOS_NVS_SET(nvs_set_u8(nvs, "brightness", cfg->brightness), "brightness");
@@ -645,4 +661,62 @@ const char *fos_config_gpio_pin_reserved(int pin)
     if (gpio_pin_is_memory_pad(pin)) return "SPI flash / PSRAM pad";
     if (esp_gpio_is_reserved(BIT64(pin))) return "claimed by a driver";
     return NULL;
+}
+
+bool fos_config_parse_usb_inks(const char *value, uint8_t *out)
+{
+    if (!value || !out) return false;
+    if (strcmp(value, "rgb") == 0 || strcmp(value, "0") == 0) *out = FOS_USB_INKS_RGB;
+    else if (strcmp(value, "spectra6") == 0 || strcmp(value, "1") == 0) *out = FOS_USB_INKS_SPECTRA6;
+    else return false;
+    return true;
+}
+
+const char *fos_config_usb_inks_name(uint8_t inks)
+{
+    return inks == FOS_USB_INKS_SPECTRA6 ? "spectra6" : "rgb";
+}
+
+/* The USB disk's picture numbers (fos_usb_disk_config_t.next_number): never
+ * one the stick has used, across restarts too, because the EM32DX keeps a
+ * copy of every picture by its name and shows that copy for a name it has
+ * seen. Taken from NVS a thousand at a time, so a boot writes once and a
+ * picture never does; a restart skips the rest of its block. NVS that has
+ * none (a new board, an erased one) starts at a random block, so an erased
+ * board does not start over at names a display may have kept. */
+#define USB_NUMBER_BLOCK 1000u
+static uint32_t usb_next_number(void)
+{
+    static uint32_t next = 0, end = 0;
+    if (next == 0 || next >= end) {
+        uint32_t start = next;
+        nvs_handle_t nvs;
+        bool open = nvs_open(NVS_NS, NVS_READWRITE, &nvs) == ESP_OK;
+        if (open && (nvs_get_u32(nvs, "usb_num", &start) != ESP_OK || start == 0)) start = 0;
+        /* Ten digits at most, and room for a block. */
+        if (start == 0 || start > 4000000000u) start = (esp_random() % 1000000u) * USB_NUMBER_BLOCK + 1u;
+        next = start;
+        end = start + USB_NUMBER_BLOCK;
+        if (open) {
+            esp_err_t err = nvs_set_u32(nvs, "usb_num", end);
+            if (err == ESP_OK) err = nvs_commit(nvs);
+            if (err != ESP_OK) ESP_LOGW(TAG, "usb disk: picture numbers not kept: %s", esp_err_to_name(err));
+            nvs_close(nvs);
+        }
+    }
+    return next++;
+}
+
+void fos_usb_disk_config_changed(void)
+{
+    const fos_config_t *cfg = fos_config();
+    fos_usb_disk_config_t usb = {
+        .replug_ms = cfg->usb_replug_ms,
+        .turn = (uint16_t)(cfg->rotate == 90 || cfg->rotate == 180 || cfg->rotate == 270 ? cfg->rotate : 0),
+        .inks = cfg->usb_inks,
+        .next_number = usb_next_number,
+    };
+    strlcpy(usb.folder, cfg->usb_folder, sizeof(usb.folder));
+    strlcpy(usb.file, cfg->usb_file[0] ? cfg->usb_file : FOS_USB_VOLUME_FILE_DEFAULT, sizeof(usb.file));
+    fos_usb_disk_configure(&usb);
 }
