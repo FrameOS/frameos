@@ -204,8 +204,8 @@ function closeIfOverlay(event: MouseEvent<HTMLElement> | undefined, close: () =>
 // template as a folder — its diagram, then the apps it carries the source
 // of, each a folder of files. Built-in apps are not listed (the diagram's
 // "Edit app" shows them in a modal). A scene that is one app
-// (docs/scene-apps.md) is a folder of that app's files alone; the diagram
-// it stands for is a button on the folder's row.
+// (docs/scene-apps.md) is its diagram and that app's files side by side,
+// with no folder of the app's.
 export function SceneFileTree({
   frameId,
   scenes,
@@ -263,6 +263,21 @@ export function SceneFileTree({
           const sceneKey = sceneTreeKey(scene.id)
           const sceneExpanded = isExpanded(sceneKey)
           const diagramActive = shownSelection.kind === 'diagram' && selectedSceneId === scene.id
+          const diagramRow = (
+            <TreeRow
+              depth={1}
+              active={diagramActive}
+              icon={<RectangleGroupIcon className="h-4 w-4 text-violet-500" />}
+              label={SCENE_DIAGRAM_FILE}
+              title={`The diagram of "${scene.name || scene.id}"`}
+              onClick={(event) => {
+                onSelectScene(scene.id)
+                showDiagram(scene.id)
+                closeIfOverlay(event, () => setTreeOpen(false))
+              }}
+              testId="scene-file-diagram"
+            />
+          )
           return (
             <div key={scene.id}>
               <TreeRow
@@ -278,32 +293,14 @@ export function SceneFileTree({
                 title={`The scene "${scene.name || scene.id}"`}
                 expanded={sceneExpanded}
                 active={
-                  (single !== null && diagramActive) ||
-                  (!sceneExpanded &&
-                    (diagramActive || (shownSelection.kind === 'app' && shownSelection.sceneId === scene.id)))
+                  !sceneExpanded &&
+                  (diagramActive || (shownSelection.kind === 'app' && shownSelection.sceneId === scene.id))
                 }
                 onToggle={() => toggleExpanded(sceneKey)}
                 onClick={() => toggleExpanded(sceneKey)}
-                actions={
-                  single ? (
-                    <button
-                      type="button"
-                      title={`The diagram of "${scene.name || scene.id}"`}
-                      aria-label="Open the diagram"
-                      className="frameos-muted flex h-5 w-5 items-center justify-center rounded hover:text-violet-500"
-                      onClick={(event) => {
-                        onSelectScene(scene.id)
-                        showDiagram(scene.id)
-                        closeIfOverlay(event, () => setTreeOpen(false))
-                      }}
-                      data-testid="scene-file-diagram-button"
-                    >
-                      <RectangleGroupIcon className="h-3.5 w-3.5" />
-                    </button>
-                  ) : null
-                }
                 testId="scene-file-scene"
               />
+              {sceneExpanded ? diagramRow : null}
               {sceneExpanded && single ? (
                 <AppFolderFiles
                   frameId={frameId}
@@ -323,19 +320,6 @@ export function SceneFileTree({
                 />
               ) : sceneExpanded ? (
                 <>
-                  <TreeRow
-                    depth={1}
-                    active={diagramActive}
-                    icon={<RectangleGroupIcon className="h-4 w-4 text-violet-500" />}
-                    label={SCENE_DIAGRAM_FILE}
-                    title={`The diagram of "${scene.name || scene.id}"`}
-                    onClick={(event) => {
-                      onSelectScene(scene.id)
-                      showDiagram(scene.id)
-                      closeIfOverlay(event, () => setTreeOpen(false))
-                    }}
-                    testId="scene-file-diagram"
-                  />
                   {apps.map((entry) => {
                     const appKey = appTreeKey(scene.id, entry.nodeId)
                     const appExpanded = isExpanded(appKey)

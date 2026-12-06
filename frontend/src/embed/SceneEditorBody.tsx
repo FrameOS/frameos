@@ -402,13 +402,7 @@ export function SceneEditorBody({
                   : null}
               </>
             ) : (
-              <FilePath
-                parts={
-                  selectedScene
-                    ? [sceneFolderName(selectedScene), oneAppEntry(selectedScene) ? 'diagram' : SCENE_DIAGRAM_FILE]
-                    : []
-                }
-              />
+              <FilePath parts={selectedScene ? [sceneFolderName(selectedScene), SCENE_DIAGRAM_FILE] : []} />
             )}
           </div>
         </div>

@@ -186,8 +186,8 @@ export const sceneFileTreeLogic = kea<sceneFileTreeLogicType>([
     // The scene the editor shows (syncScene), and those whose first file is
     // decided: a scene that is one app opens on its app's file, once, when
     // it is in (a frame's page shows its scene before the frame has loaded);
-    // a diagram somebody opened (the tree's scene.json, a one-app scene's
-    // diagram button) is decided too, and stays.
+    // a diagram somebody opened (the tree's scene.json) is decided too, and
+    // stays.
     shownSceneId: [null as string | null, { syncScene: (_, { sceneId }) => sceneId }],
     decidedScenes: [
       {} as Record<string, boolean>,

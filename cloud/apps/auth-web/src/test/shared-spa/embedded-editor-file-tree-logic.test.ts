@@ -236,7 +236,7 @@ describe("sceneFileTreeLogic", () => {
     expect(logic.values.pendingAppFile).toEqual({ sceneId: "snake", nodeId: "app", file: "app.tsx" });
     expect(editors.values.activeEditor).toMatchObject({ kind: "editApp", sceneId: "snake", nodeId: "app" });
 
-    // The folder row's diagram button: the diagram, and it stays.
+    // Its scene.json: the diagram, and it stays.
     logic.actions.showDiagram("snake");
     expect(logic.values.shownSelection).toEqual({ kind: "diagram" });
     logic.actions.syncScene("snake");
