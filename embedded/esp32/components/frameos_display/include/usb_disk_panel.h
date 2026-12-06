@@ -61,8 +61,9 @@ bool fos_usb_disk_available(void);
 void fos_usb_disk_configure(const fos_usb_disk_config_t *config);
 /* The panel buffer's picture: RGB565, `width` x `height`, the canvas's shape
  * (frameos_display.c gives the panel the canvas's): the stick serves it
- * turned by the config's `turn`, in the display's own shape. */
-void fos_usb_disk_set_picture(int width, int height);
+ * turned by the config's `turn`, in the display's own shape, and `scale`
+ * times the size (each pixel a block), so it is the display's own size. */
+void fos_usb_disk_set_picture(int width, int height, int scale);
 /* The display's inks (FOS_USB_INKS_*): what the runtime dithers the canvas
  * to before the stick serves it (embedded_main.nim). */
 uint8_t fos_usb_disk_inks(void);

@@ -35,8 +35,10 @@ typedef struct {
     const char *hardware_preset; /* e.g. "waveshare_esp32_s3_photopainter" */
     int8_t rst, dc, cs, cs2, busy, sck, mosi, pwr;
     /* A panel whose size is the frame's (USB_DISK): its picture's, upright;
-     * 0 the panel table's. */
+     * 0 the panel table's. `picture_scale`: the display's own picture is
+     * this many times the size (a USB disk rendering at half on 8 MB), 0 is 1. */
     int16_t picture_width, picture_height;
+    uint8_t picture_scale;
 } fos_display_config_t;
 
 /* Select panel + pins. Does not touch hardware yet. A panel whose controller

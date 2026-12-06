@@ -257,13 +257,13 @@ esp_err_t fos_display_init(const fos_display_config_t *config)
     if (entry->bus == FOS_PANEL_BUS_USB) {
         /* Its buffer is the canvas, the scene's shape (main.c hands the size
          * over turned, fos_rotation is 0), which the stick serves turned
-         * into the display's. The stick starts now, with no medium until the
-         * first picture. */
+         * into the display's, at the display's size. The stick starts now,
+         * off the bus until the first picture. */
         if (config->picture_width > 0 && config->picture_height > 0) {
             s_picture_width = config->picture_width;
             s_picture_height = config->picture_height;
         }
-        fos_usb_disk_set_picture(fos_display_width(), fos_display_height());
+        fos_usb_disk_set_picture(fos_display_width(), fos_display_height(), config->picture_scale);
         s_module_ready = true;
         if (fos_panel_init(entry) != 0) {
             ESP_LOGE(TAG, "panel %s failed to start", entry->name);

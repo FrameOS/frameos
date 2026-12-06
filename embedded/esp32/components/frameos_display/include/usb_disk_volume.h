@@ -35,6 +35,12 @@ typedef struct {
     const uint8_t *pixels; /* RGB565, the panel's width x height */
     uint16_t width, height;
     uint16_t turn; /* the frame's rotation: 0, 90, 180 or 270 */
+    /* Served this many times its size, each pixel a block of this side (0
+     * is 1): a picture rendered at part of the display's size is served at
+     * the display's own, so the display scales nothing. Scaled, a picture
+     * dithered to the inks has colors between them, which an EMDX dithers
+     * again. */
+    uint8_t scale;
     /* Where it goes and what it is called: `folder` "" is the root, `name`
      * the file's name without its extension, "{n}" in it the picture's
      * number (fos_usb_volume_file_name). */
