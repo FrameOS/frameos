@@ -39,13 +39,14 @@ import type { AssetType, FrameId, FrameType } from '../../../../types'
 function panelOf(
   frameForm: Partial<FrameType>,
   frame: FrameType
-): Pick<FrameType, 'device' | 'palette' | 'device_config' | 'embedded' | 'hardware'> {
+): Pick<FrameType, 'device' | 'palette' | 'device_config' | 'embedded' | 'hardware' | 'usb_inks'> {
   return {
     device: frameForm.device ?? frame.device,
     palette: frameForm.palette ?? frame.palette,
     device_config: frameForm.device_config ?? frame.device_config,
     embedded: frame.embedded,
     hardware: frame.hardware,
+    usb_inks: frameForm.usb_inks ?? frame.usb_inks,
   }
 }
 

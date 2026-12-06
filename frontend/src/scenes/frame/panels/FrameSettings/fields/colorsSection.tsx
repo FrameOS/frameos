@@ -68,6 +68,7 @@ function FrameColorsPreview({
     device_config: frame.device_config,
     embedded: frame.embedded,
     hardware: frame.hardware,
+    usb_inks: frame.usb_inks,
   }
   const deviceLabel = deviceLabelFor(paletteDeviceOf(panel))
   const palette = visiblePalette(panelPaletteForFrame(panel, deviceLabel))
@@ -160,11 +161,13 @@ export function ColorsSection(): JSX.Element {
   const tunedSliders = Object.keys(globalOfProfile(global)).length
   // Whether the frame fits by default: the device decides by panel family
   // (color inks only), and a cloud frame's panel is in its hardware report.
+  // A USB disk's display says its inks itself (`usb_inks`, docs/usb-disk.md).
   const panel = {
     device: frameForm.device ?? frame.device,
     device_config: frameForm.device_config ?? frame.device_config,
     embedded: frame.embedded,
     hardware: frame.hardware,
+    usb_inks: frameForm.usb_inks ?? frame.usb_inks,
   }
   const fitsByDefault = panelAutoFitByDefault(panel, deviceLabelFor(paletteDeviceOf(panel)))
   const setColors = (next: FrameColors): void => setFrameFormValues({ colors: next })

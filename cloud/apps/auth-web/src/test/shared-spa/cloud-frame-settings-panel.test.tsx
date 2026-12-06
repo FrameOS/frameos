@@ -391,6 +391,25 @@ describe("the Settings panel on a cloud-managed ESP32", () => {
     expect(screen.queryByText("Default (on for this panel)")).toBeNull();
   });
 
+  it("knows a USB disk whose display has Spectra 6's inks fits by default, from its usb_inks", () => {
+    // The board reports the USB_DISK panel; what the display shows is the
+    // frame's `usb_inks` (docs/usb-disk.md "Colors"). Left out of the panel
+    // the section asked about, a Samsung EM32DX was told it was full color.
+    renderPanel({
+      ...cloudFrame("esp32-s3", "2026.12.2", "USB_DISK", { panel: "USB_DISK" }),
+      usb_inks: "spectra6",
+    } as FrameType);
+    expect(screen.getAllByText("Default (on for this panel)").length).toBeGreaterThan(0);
+    expect(screen.queryByText("Default (off for this display)")).toBeNull();
+    cleanup();
+
+    renderPanel({
+      ...cloudFrame("esp32-s3", "2026.12.2", "USB_DISK", { panel: "USB_DISK" }),
+      usb_inks: "rgb",
+    } as FrameType);
+    expect(screen.getAllByText("Default (off for this display)").length).toBeGreaterThan(0);
+  });
+
   // docs/voice-chat.md "What the voice chat may do": the switch and the four
   // permission switches are drawn only on a frame with a microphone. One test
   // per frame: the panel is rendered whole each time, and five of them in one
