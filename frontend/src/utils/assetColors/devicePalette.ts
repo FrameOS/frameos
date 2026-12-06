@@ -8,7 +8,6 @@
  * hardware): the editor then previews the adjustments alone.
  */
 import type { FrameType } from '../../types'
-import { usbDiskDeviceInks, usbDiskDevices } from '../usbDiskDevices'
 import { hexToTriplet, type RgbTriplet } from './profile'
 
 // The Spectra 6 panels, by device name — the same set `withCustomPalette`
@@ -16,7 +15,7 @@ import { hexToTriplet, type RgbTriplet } from './profile'
 // typechecks through the shared-SPA tests) does not pull a component module
 // in. Mirrors `panelPaletteForDevice` in utils/asset_colors.nim.
 const spectraDevicePattern =
-  /(13in3e|9in7e|7in3e|4in0e|photopainter_7in3e)$|inky_impression_(4|7|13)(_2025|_spectra6)?$|^samsung\.em/
+  /(13in3e|9in7e|7in3e|4in0e|photopainter_7in3e)$|inky_impression_(4|7|13)(_2025|_spectra6)?$/
 
 /** Measured on a Spectra panel. Index 4 is the placeholder the device skips. */
 export const SPECTRA6_PALETTE: RgbTriplet[] = [
@@ -199,38 +198,18 @@ function panelPaletteKindForColorMode(mode: unknown): PanelPaletteKind {
  * does not; the caller looks it up (devices.ts, by `paletteDeviceOf`) so
  * this module stays free of UI imports.
  */
-/**
- * A USB disk's display colors (docs/usb-disk.md "Colors"), null for any other
- * frame: a backend frame's USB disk device, or a cloud board that reports the
- * `USB_DISK` panel. `spectra6` is a display of Spectra 6's inks, which the
- * picture is dithered to; anything else shows the picture as it is.
- */
-export function usbDiskInksOf(
-  frame: Pick<FrameType, 'device' | 'device_config' | 'hardware' | 'usb_inks'>
-): string | null {
-  const device = frame.device || ''
-  if (!usbDiskDevices.has(device) && frame.hardware?.device !== 'USB_DISK') {
-    return null
-  }
-  return frame.usb_inks || frame.device_config?.usbInks || usbDiskDeviceInks[device] || 'rgb'
-}
-
 export function panelPaletteKindForFrame(
-  frame: Pick<FrameType, 'device' | 'device_config' | 'embedded' | 'hardware' | 'usb_inks'>,
+  frame: Pick<FrameType, 'device' | 'device_config' | 'embedded' | 'hardware'>,
   deviceLabel = ''
 ): PanelPaletteKind {
   if (frame.embedded?.platform === 'virtual') {
     return panelPaletteKindForColorMode(frame.device_config?.colorMode)
   }
-  const inks = usbDiskInksOf(frame)
-  if (inks !== null) {
-    return inks === 'spectra6' ? 'spectra6' : 'none'
-  }
   return panelPaletteKindForDevice(paletteDeviceOf(frame), deviceLabel)
 }
 
 export function panelPaletteForFrame(
-  frame: Pick<FrameType, 'device' | 'palette' | 'device_config' | 'embedded' | 'hardware' | 'usb_inks'>,
+  frame: Pick<FrameType, 'device' | 'palette' | 'device_config' | 'embedded' | 'hardware'>,
   deviceLabel = ''
 ): RgbTriplet[] | null {
   return paletteForKind(panelPaletteKindForFrame(frame, deviceLabel), customPaletteOf(frame))
@@ -249,7 +228,7 @@ export function autoFitByDefaultForKind(kind: PanelPaletteKind): boolean {
 }
 
 export function panelAutoFitByDefault(
-  frame: Pick<FrameType, 'device' | 'device_config' | 'embedded' | 'hardware' | 'usb_inks'>,
+  frame: Pick<FrameType, 'device' | 'device_config' | 'embedded' | 'hardware'>,
   deviceLabel = ''
 ): boolean {
   return autoFitByDefaultForKind(panelPaletteKindForFrame(frame, deviceLabel))

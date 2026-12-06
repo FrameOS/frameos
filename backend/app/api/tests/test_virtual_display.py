@@ -64,9 +64,9 @@ async def test_a_frame_on_a_display_draws_at_its_size_turned_and_holds_its_pictu
     assert vf.virtual_frame_dimensions(frame) == (2560, 1440)
     await vf.refresh_virtual_frame_image(db, redis, frame)
 
-    # The scene drawn turned, told the display's inks so it is fitted to them.
+    # The scene drawn turned, on the display's panel.
     assert (calls[0]["width"], calls[0]["height"]) == (2560, 1440)
-    assert calls[0]["frame_json"]["inks"] == "spectra6"
+    assert "inks" not in calls[0]["frame_json"]
     assert calls[0]["frame_json"]["pixelFormat"] == 9
     assert calls[0]["frame_json"]["panel"] == "samsung.em32dx"
     picture = await held_picture(redis, frame.id)

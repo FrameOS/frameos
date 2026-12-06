@@ -689,12 +689,7 @@ async function draw(
     result = await render({
       ...(input.deviceInput ? { deviceInput: input.deviceInput } : {}),
       events: input.withEvents ? heldEvents(row) : [],
-      frame: {
-        ...renderFrameConfig(frame),
-        ...(input.panel.picture && input.panel.pictureInks === "spectra6" ? { inks: "spectra6" as const } : {}),
-        pixelFormat: input.panel.format,
-        rotate: input.panel.rotate,
-      },
+      frame: { ...renderFrameConfig(frame), pixelFormat: input.panel.format, rotate: input.panel.rotate },
       height: canvas.height,
       ...(typeof input.nowMs === "number" ? { nowMs: input.nowMs } : {}),
       owner: frame.accountId,

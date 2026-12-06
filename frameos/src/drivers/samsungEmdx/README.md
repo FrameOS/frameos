@@ -127,8 +127,6 @@ the frame dithers every picture, to the colors the inks look like (the
 frame's palette under **Colors**, the measured Spectra 6 table until it is
 changed), and sends each pixel as its ink's pure color (`inkedPicture`): the
 display shows exactly the frame's dither, and the palette is yours to tune.
-The picture is fitted to the inks first, as every Spectra 6 frame's is
-(`colors.autoFit`, on by default: `panelPaletteForDevice` knows the EMDX).
 The same rule is the USB disk's (`docs/usb-disk.md` "Colors").
 
 ## Tested on

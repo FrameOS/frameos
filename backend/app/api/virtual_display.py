@@ -82,14 +82,13 @@ def virtual_display_scene_size(frame: Frame) -> tuple[int, int] | None:
 
 def virtual_display_frame_json(frame: Frame) -> dict:
     """What the render is told of the panel, as a Linux frame's runtime knows
-    it: paper, by the panel's name, and Spectra 6's inks, so the picture is
-    fitted to them (colors.autoFit) before they are dithered here."""
+    it: paper, by the panel's name. The picture is dithered to the inks
+    here, after the render."""
     colors = getattr(frame, "colors", None)
     return {
         "palette": [f"#{r:02x}{g:02x}{b:02x}" for r, g, b in palette_colors(getattr(frame, "palette", None))],
         "colors": colors if isinstance(colors, dict) else {},
         "pixelFormat": FOS_PIXEL_RGB565,
-        "inks": "spectra6",
         "rotate": int(frame.rotate or 0) % 360,
         "panel": virtual_display(frame) or "",
     }

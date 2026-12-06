@@ -431,29 +431,21 @@ proc framePalette(default: seq[(int, int, int)]): seq[(int, int, int)] =
     return default
   fitPaletteOverride(config.palette.colors, default)
 
+proc panelPaletteForFormat(pixelFormat: int): seq[(int, int, int)] =
+  ## The palette a display format dithers to: what the automatic fit of
+  ## drawn images aims for (utils/asset_colors). Empty for the grey and
+  ## two-colour formats, where the fit stays off unless asked for.
+  case pixelFormat:
+  of 5: framePalette(saturated4ColorPalette)
+  of 6: framePalette(saturated7ColorPalette)
+  of 7: framePalette(spectra6ColorPalette)
+  else: @[]
+
 proc displayUsbDisk(): bool {.importc: "fos_display_usb_disk", cdecl.}
 proc usbDiskInks(): uint8 {.importc: "fos_usb_disk_inks", cdecl.}
 
 const
   UsbInksSpectra6 = 1'u8 ## FOS_USB_INKS_SPECTRA6 (usb_disk_panel.h)
-
-proc panelPaletteForFormat(pixelFormat: int): seq[(int, int, int)] =
-  ## The palette a display format dithers to: what the automatic fit of
-  ## drawn images aims for (utils/asset_colors). Empty for the grey and
-  ## two-colour formats, where the fit stays off unless asked for. A USB
-  ## disk's RGB565 picture goes to a display of Spectra 6's inks when its
-  ## `usb_inks` says so (inkUsbDiskCanvas): it is fitted to them as every
-  ## Spectra 6 panel's picture is.
-  case pixelFormat:
-  of 5: framePalette(saturated4ColorPalette)
-  of 6: framePalette(saturated7ColorPalette)
-  of 7: framePalette(spectra6ColorPalette)
-  of 9:
-    if displayUsbDisk() and usbDiskInks() == UsbInksSpectra6: framePalette(spectra6ColorPalette)
-    else: @[]
-  else: @[]
-
-const
   usbDiskInkWords = [0x0000'u16, 0xFFFF, 0xFFE0, 0xF800, 0x0000, 0x001F, 0x07E0]
     ## Spectra 6's inks in their pure colors as RGB565 words, by the table's
     ## index (spectra6ColorPalette: black, white, yellow, red, the hole,

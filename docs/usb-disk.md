@@ -158,25 +158,10 @@ colors the inks look like (the frame's palette under **Colors**, a photo's
 own sidecar palette for that photo, fitted onto the measured Spectra 6 table,
 as on every Spectra 6 panel), and writes each pixel as its ink's pure color:
 the display shows exactly FrameOS's dither, and the palette is the owner's to
-tune. The network driver does the same (`inkedPicture`,
+tune. The table's colors are what the inks look like, so a scene's pure
+`#ff0000` (brighter than the red ink can be) is the red ink alone, as on any
+Spectra 6 panel. The network driver does the same (`inkedPicture`,
 `frameos/src/drivers/samsungEmdx`).
-
-Before the dither, the picture is fitted to the inks as every Spectra 6
-frame's is: the automatic fit (frame.json `colors.autoFit`, on by default
-for a panel with a palette, docs/asset-color-profiles.md) maps what a render
-app drew onto the inks' range, so `#ffffff` is the white ink and the colors
-come down with it. Each host has to be told the display's palette for that,
-because a USB disk's canvas is RGB565: the board's `panelPaletteForFormat`
-reads `usb_inks`, a plane passes `inks: "spectra6"` to the runtime's
-`set_frame` (the backend's `thin_client_frame_json`, the cloud's render
-input), a Pi knows the EMDX by its device (`panelPaletteForDevice`), and the
-SPA reads the same (`usbDiskInksOf` in `devicePalette.ts`). A color past what
-the inks can mix stays its nearest ink, as on any Spectra 6 frame: a scene's
-`#00ff00` is the green ink alone (the fit takes it to (22, 190, 22), still
-nearest green, and the error the green leaves is clipped into its
-neighbors), while `#ffff00` gets some white and `#ff0000` some yellow
-(measured on the test picture of 2026-12-06, the same on a Spectra 6 board's
-render and the USB disk's).
 
 | Where | Who dithers | The file |
 |---|---|---|
