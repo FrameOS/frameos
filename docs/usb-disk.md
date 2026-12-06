@@ -63,7 +63,9 @@ if the plan filled since.
 The board's own USB port is now the display's: the chip's USB controller
 takes it from the USB-Serial/JTAG console, so the console is the board's UART
 alone (a USB-to-UART adapter on its TX and RX pins, or a board with a second
-USB port wired to the UART).
+USB port wired to the UART). Release updates still come over the air; to
+flash the board over USB again, start it in the ROM's download mode by hand
+(hold BOOT while it powers up or resets), as no plane can change its panel.
 
 ## A picture, from scene to glass
 
@@ -80,13 +82,29 @@ When a render is done (`fos_usb_disk_display`, on the display's refresh task):
    `VXTStorage` folder) is kept in a 128 KB overlay so it reads back what it
    wrote, and is gone with the next stick.
 3. The refresh task waits until the file has been read to its end, no host
-   took the stick within five seconds of the plug, or 60 seconds passed. The
-   log says which (`usb_disk`: `picture <n> read whole in … ms`, `no host
-   took the stick`, `not read whole after … s`).
+   took the stick within five seconds of the plug, or 60 seconds passed.
 
-A **Replug** of 0 keeps the stick in and tells the host its medium changed
-(SCSI UNIT ATTENTION) instead. A computer reads the new file then; whether a
-display does is up to the display.
+The frame's log on its plane says each step, because the board's console is
+out of reach once its USB is the stick (`fos_usb_disk_report`, from the render
+task):
+
+| Event | Says |
+|---|---|
+| `usb_disk:start` | the stick is on the port: its folder, replug and picture size |
+| `usb_disk:error` | it did not start, and why |
+| `usb_disk:in` | picture `<n>` went in: its file, its size and `change`, how (`first`, `replug`, `swap`, or `swap-unseen` when the host never asked while the disk was out) |
+| `usb_disk:read` | the host read it whole, `ms` after the plug (`hostMs`: when it took the stick) |
+| `usb_disk:unread` | no host took the stick within 5 s, it stopped reading within 60 s, or the next picture went in first; a `read` still follows if it reads it later |
+
+A **Replug** of 0 keeps the stick in and swaps its disk, as a card reader
+does with its card: no disk (SCSI NOT READY, medium not present) until the
+host has asked and seen none (at least 1 s, at most 5 s), then the new one,
+said to have changed (UNIT ATTENTION). Only saying it changed is not enough:
+macOS kept the folder it had read and read the old file's name out of the new
+file's sectors, a truncated picture. A host has to ask to see the swap, and
+macOS does not ask a mounted stick within those 5 s (it kept the old folder
+through a swap too): on a computer, keep a replug. The EM32DX asks every 2 s.
+Whether a display copies a swapped disk's picture is up to the display.
 
 ## The settings
 
@@ -134,7 +152,12 @@ needs the whole size is the thin client's (or a 16 MB board's).
 ## Thin client: the plane renders
 
 A USB disk in remote mode (the thin Samsung device is always remote) keeps no
-panel buffer at all. Its pull (`GET …/embedded/render`) asks for a picture
+panel buffer at all. Its runtime starts all the same: its logs go up through
+it, and a plane may set it to render on the board (it then halves its picture
+until it fits, at the restart). The boot's memory check, which makes a board
+whose canvas cannot fit a thin client, never applies to a USB disk: on 8 MB it
+counted a 2560x1440 canvas the thin client never keeps, and left the board
+with no runtime and no logs. Its pull (`GET …/embedded/render`) asks for a picture
 file:
 
 ```

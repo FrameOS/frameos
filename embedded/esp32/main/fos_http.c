@@ -3263,6 +3263,20 @@ static void configure_httpd_defaults(httpd_config_t *config)
     config->uri_match_fn = httpd_uri_match_wildcard;
 }
 
+/* The frame's own API did not come up: said to the plane too, because a
+ * board's console may be out of reach (a USB disk's is the UART's alone) and
+ * nothing else on the plane would show it. */
+static void log_http_down(const char *step, esp_err_t err)
+{
+    char line[200];
+    snprintf(line, sizeof(line),
+             "{\"event\":\"http:down\",\"source\":\"esp32\",\"step\":\"%s\",\"error\":\"%s\","
+             "\"internalFree\":%u,\"internalLargest\":%u}",
+             step, esp_err_to_name(err), (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+             (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+    frameos_nim_log_hook(line);
+}
+
 esp_err_t fos_http_start(bool portal_mode)
 {
     if (s_http_server || s_https_server) return ESP_OK;
@@ -3274,12 +3288,14 @@ esp_err_t fos_http_start(bool portal_mode)
     esp_err_t err = httpd_start(&s_http_server, &config);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "httpd_start failed: %s", esp_err_to_name(err));
+        log_http_down("start", err);
         return err;
     }
 
     err = register_routes(s_http_server, portal_mode);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "http route registration failed: %s", esp_err_to_name(err));
+        log_http_down("routes", err);
         httpd_stop(s_http_server);
         s_http_server = NULL;
         return err;

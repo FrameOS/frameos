@@ -6,7 +6,8 @@
  * display reads it, or a file handed in whole (a thin client's PNG, drawn by
  * the control plane). Between pictures the stick is unplugged and plugged
  * back in software (the EMDX copies a stick's pictures only when one is put
- * in), or, with no replug, tells the host its medium changed.
+ * in), or, with no replug, its disk is swapped as a card reader's card is:
+ * none until the host has seen none, then the new one, said to have changed.
  *
  * The chip's USB port is the display's: the OTG controller takes the PHY from
  * USB-Serial/JTAG, so the console is the UART's alone (main.c claims the
@@ -64,6 +65,16 @@ void fos_usb_disk_sleep(void);
  * from memory meanwhile); false when the stick is not running (then `bytes`
  * is the caller's still). */
 bool fos_usb_disk_show_file(uint8_t *bytes, size_t len, const char *extension, void (*release)(void *));
+
+/* What a person at the plane sees of the stick, whose console is the UART's
+ * alone: `log` (frameos_nim_log_hook) takes one JSON line a picture as it
+ * goes in (`usb_disk:in`) and one when the host has read it whole
+ * (`usb_disk:read`) or has not (`usb_disk:unread`: no host took the stick,
+ * or it stopped reading), and the stick's start or why it did not. The
+ * stick records them where they happen; fos_usb_disk_report says them, on
+ * the render task, which calls it whenever it waits. */
+void fos_usb_disk_set_log(void (*log)(const char *line));
+void fos_usb_disk_report(void);
 
 typedef struct {
     bool running;      /* the stick is on the USB port */

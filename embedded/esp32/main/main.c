@@ -618,6 +618,8 @@ void app_main(void)
         display_config.picture_width = (int16_t)width;
         display_config.picture_height = (int16_t)height;
         fos_usb_disk_config_changed();
+        /* Its console is the UART's: what the stick does goes to the plane. */
+        fos_usb_disk_set_log(frameos_nim_log_hook);
         if (fos_usb_disk_available()) fos_usb_pads_claim(19, 20);
     }
     BOOTMEM("after-config");
@@ -720,7 +722,11 @@ void app_main(void)
                 config->render_mode = FOS_RENDER_REMOTE;
             }
             local_render_ok = false;
-        } else if (need > have) {
+        } else if (need > have && !fos_display_usb_disk()) {
+            /* Never a USB disk: where it renders, its picture was halved
+             * until it fits (fos_usb_volume_fit, above), and where its plane
+             * draws, it keeps no canvas. Its runtime starts either way: the
+             * logs go up through it, and a plane may set it to render. */
             ESP_LOGE(TAG, "panel %s needs ~%u KB PSRAM to render on-device but the module has "
                      "~%u KB; switching to thin-client mode", config->panel,
                      (unsigned)(need / 1024), (unsigned)(have / 1024));

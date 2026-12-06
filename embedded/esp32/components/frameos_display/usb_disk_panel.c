@@ -25,6 +25,12 @@ static fos_usb_disk_config_t s_config = {
     .read_wait_ms = FOS_USB_DISK_READ_WAIT_MS,
 };
 static int s_width = FOS_USB_DISK_WIDTH, s_height = FOS_USB_DISK_HEIGHT;
+static void (*s_log)(const char *line) = NULL;
+
+void fos_usb_disk_set_log(void (*log)(const char *line))
+{
+    s_log = log;
+}
 
 bool fos_usb_disk_available(void)
 {
@@ -70,12 +76,17 @@ void fos_usb_disk_sleep(void) {}
 /* How long a picture waits for a host to take the stick after it is put in. */
 #define HOST_WAIT_MS 5000u
 #define USB_TASK_STACK 4096
+/* A swap (no replug): no disk for at least this long once the host has
+ * asked and seen none, and at most the longer, whether it asked or not. */
+#define SWAP_MIN_MS 1000
+#define SWAP_MAX_MS 5000
 
 /* The stick the host reads: the USB task's alone (tud_task runs the SCSI
  * callbacks there), changed there between pictures. */
 static fos_usb_volume_t s_volume;
 static bool s_present = false;    /* a picture is in: the medium is ready */
 static bool s_attention = false;  /* the next TEST UNIT READY says the medium changed */
+static bool s_swap_seen = false;  /* during a swap: the host asked and heard there is no disk */
 static uint8_t *s_seen = NULL;
 static size_t s_seen_len = 0;
 static void *s_overlay = NULL;
@@ -97,7 +108,25 @@ static volatile uint32_t s_number = 0;     /* the picture the stick serves */
 static volatile uint32_t s_whole = 0;      /* the last picture read to its end */
 static volatile uint32_t s_read_ms = 0;
 static volatile uint32_t s_file_bytes = 0;
+/* Whether a host took the stick of the picture it serves (one that had it
+ * when the picture went in did), and when, from its plug-in: not whether one
+ * has it now, which a replug for the next picture says no to. */
+static volatile bool s_host_took = false;
+static volatile uint32_t s_host_ms = 0;
 static uint32_t s_next_number = 0;
+/* What fos_usb_disk_report says: the picture that went in last (its file and
+ * size, under s_lock: the USB task writes them), what was said already (the
+ * render task's), and why the stick did not start. */
+static char s_said_file[2 * FOS_USB_VOLUME_NAME_MAX + 24];
+static uint32_t s_said_number = 0, s_said_bytes = 0;
+static const char *s_said_change = "";
+/* A picture the next one replaced before the host read it whole: said as
+ * `unread` even when the render task did not look while it was in. */
+static uint32_t s_gone_number = 0, s_gone_after_ms = 0, s_gone_host_ms = 0;
+static bool s_gone_took = false;
+static uint32_t s_reported_in = 0, s_reported_out = 0, s_reported_unread = 0, s_reported_gone = 0;
+static bool s_reported_start = false;
+static const char *s_problem = NULL;
 static char s_folder[FOS_USB_VOLUME_NAME_MAX];
 static char s_file[FOS_USB_VOLUME_NAME_MAX];
 static char s_extension[8];
@@ -108,7 +137,9 @@ static int64_t now_us(void)
 }
 
 /* The pending picture, if any, becomes the stick's (the USB task). */
-static bool take_pending(void)
+/* `change`: how it goes in, for the log: "first", "replug", "swap", or
+ * "swap-unseen" (the host did not ask for the disk while it was out). */
+static bool take_pending(const char *change)
 {
     xSemaphoreTake(s_lock, portMAX_DELAY);
     bool have = s_pending_set;
@@ -137,49 +168,76 @@ static bool take_pending(void)
     if (s_owned && s_owned_release) s_owned_release(s_owned);
     s_owned = owned;
     s_owned_release = release;
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    if (s_number && s_whole != s_number) {
+        s_gone_number = s_number;
+        s_gone_after_ms = (uint32_t)((now_us() - s_plugged_us) / 1000);
+        s_gone_host_ms = s_host_ms;
+        s_gone_took = s_host_took;
+    }
+    xSemaphoreGive(s_lock);
     s_present = true;
     s_plugged_us = now_us();
     s_file_bytes = s_volume.file_bytes;
     s_read_ms = 0;
+    s_host_ms = 0;
+    s_host_took = s_mounted;
     s_number = pic.number;
-    ESP_LOGI(TAG, "picture %lu in: %s%s%s, %lu bytes", (unsigned long)pic.number, s_volume.folder,
-             s_volume.folder[0] ? "/" : "", s_volume.name, (unsigned long)s_volume.file_bytes);
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    snprintf(s_said_file, sizeof(s_said_file), "%s%s%s", s_volume.folder, s_volume.folder[0] ? "/" : "",
+             s_volume.name);
+    s_said_number = pic.number;
+    s_said_bytes = s_volume.file_bytes;
+    s_said_change = change;
+    xSemaphoreGive(s_lock);
     return true;
 }
 
 static void usb_task(void *arg)
 {
     (void)arg;
-    bool off = false;
-    int64_t off_at = 0;
+    bool off = false, swapping = false;
+    int64_t off_at = 0, swap_at = 0;
     for (;;) {
         tud_task_ext(5, false);
-        if (!off) {
+        if (!off && !swapping) {
             bool pending;
             xSemaphoreTake(s_lock, portMAX_DELAY);
             pending = s_pending_set;
             xSemaphoreGive(s_lock);
-            if (pending) {
-                if (s_config.replug_ms > 0 && s_present) {
-                    /* Out and in again: the EMDX copies a stick's pictures
-                     * when one is put in, and only then. */
-                    tud_disconnect();
-                    s_mounted = false;
-                    off = true;
-                    off_at = now_us();
-                } else {
-                    /* The first picture, or no replug: the host is told its
-                     * medium changed and reads it again. */
-                    bool first = !s_present;
-                    take_pending();
-                    if (!first) s_attention = true;
-                }
+            if (pending && !s_present) {
+                take_pending("first");
+            } else if (pending && s_config.replug_ms > 0) {
+                /* Out and in again: the EMDX copies a stick's pictures
+                 * when one is put in, and only then. */
+                tud_disconnect();
+                s_mounted = false;
+                off = true;
+                off_at = now_us();
+            } else if (pending) {
+                /* No replug: the disk is swapped in a stick that stays in,
+                 * as a card reader's card is. No disk until the host has
+                 * seen none, then the new one, which it is told changed.
+                 * Told only that, a host may keep the folder it read: macOS
+                 * did, and read the old name's sectors out of the new file. */
+                s_present = false;
+                s_swap_seen = false;
+                swapping = true;
+                swap_at = now_us();
             }
         }
         if (off && now_us() - off_at >= (int64_t)s_config.replug_ms * 1000) {
-            take_pending();
+            take_pending("replug");
             tud_connect();
             off = false;
+        }
+        if (swapping) {
+            int64_t gone_ms = (now_us() - swap_at) / 1000;
+            if ((s_swap_seen && gone_ms >= SWAP_MIN_MS) || gone_ms >= SWAP_MAX_MS) {
+                take_pending(s_swap_seen ? "swap" : "swap-unseen");
+                s_attention = true;
+                swapping = false;
+            }
         }
     }
 }
@@ -206,21 +264,99 @@ static bool start_stick(void)
     esp_err_t err = usb_new_phy(&config, &phy);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "the USB port would not start: %s", esp_err_to_name(err));
+        s_problem = "the USB port would not start";
         return false;
     }
     if (!tusb_init()) {
         ESP_LOGE(TAG, "the USB stack would not start");
+        s_problem = "the USB stack would not start";
         return false;
     }
     if (xTaskCreatePinnedToCore(usb_task, "fos_usb_disk", USB_TASK_STACK, NULL, 5, NULL, 0) != pdPASS) {
         ESP_LOGE(TAG, "no room for the USB task");
+        s_problem = "no room for the USB task";
         return false;
     }
+    s_problem = NULL;
     s_running = true;
-    ESP_LOGI(TAG, "a stick on the USB port: %s%s, %s", s_config.folder[0] ? s_config.folder : "the root",
-             s_config.folder[0] ? "/" : "",
-             s_config.replug_ms ? "replugged for each picture" : "a medium change for each picture");
     return true;
+}
+
+void fos_usb_disk_report(void)
+{
+    if (!s_log) return;
+    char line[320];
+    if (!s_reported_start && (s_running || s_problem)) {
+        s_reported_start = true;
+        if (s_running) {
+            snprintf(line, sizeof(line),
+                     "{\"event\":\"usb_disk:start\",\"source\":\"esp32\",\"folder\":\"%s\",\"replugMs\":%lu,"
+                     "\"width\":%d,\"height\":%d}",
+                     s_config.folder, (unsigned long)s_config.replug_ms, s_width, s_height);
+        } else {
+            snprintf(line, sizeof(line), "{\"event\":\"usb_disk:error\",\"source\":\"esp32\",\"error\":\"%s\"}",
+                     s_problem);
+        }
+        s_log(line);
+    }
+    if (!s_running || !s_lock) return;
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    uint32_t number = s_said_number, bytes = s_said_bytes;
+    const char *change = s_said_change;
+    char file[sizeof(s_said_file)];
+    memcpy(file, s_said_file, sizeof(file));
+    uint32_t gone = s_gone_number, gone_after = s_gone_after_ms, gone_host = s_gone_host_ms;
+    bool gone_took = s_gone_took;
+    xSemaphoreGive(s_lock);
+    if (!number) return;
+    /* Said once: here, or as the stick's own `unread` while it was in. */
+    if (gone > s_reported_gone && gone == s_reported_unread) s_reported_gone = gone;
+    if (gone > s_reported_gone) {
+        s_reported_gone = gone;
+        const char *why = gone_took                  ? "the next picture went in before the host read this one to its end"
+                          : gone_after > HOST_WAIT_MS ? "no host took the stick: is the display awake, and not registered "
+                                                        "in Samsung's app?"
+                                                      : "the next picture went in before a host took the stick";
+        snprintf(line, sizeof(line),
+                 "{\"event\":\"usb_disk:unread\",\"source\":\"esp32\",\"picture\":%lu,\"afterMs\":%lu,"
+                 "\"hostMs\":%lu,\"error\":\"%s\"}",
+                 (unsigned long)gone, (unsigned long)gone_after, (unsigned long)gone_host, why);
+        s_log(line);
+    }
+    if (number != s_reported_in) {
+        s_reported_in = number;
+        /* Names are FAT's (usb_disk_volume.h): no quote or backslash in them. */
+        snprintf(line, sizeof(line),
+                 "{\"event\":\"usb_disk:in\",\"source\":\"esp32\",\"picture\":%lu,\"file\":\"%s\","
+                 "\"bytes\":%lu,\"change\":\"%s\"}",
+                 (unsigned long)number, file, (unsigned long)bytes, change);
+        s_log(line);
+    }
+    /* What the host did with it, once that is known, while the stick serves
+     * it (a newer picture says its own). A host that reads it after an
+     * `unread` (a display that woke late) is said too. */
+    if (number == s_reported_out || s_number != number) return;
+    if (s_whole == number) {
+        snprintf(line, sizeof(line),
+                 "{\"event\":\"usb_disk:read\",\"source\":\"esp32\",\"picture\":%lu,\"ms\":%lu,\"hostMs\":%lu}",
+                 (unsigned long)number, (unsigned long)s_read_ms, (unsigned long)s_host_ms);
+        s_reported_out = number;
+        s_log(line);
+        return;
+    }
+    if (number == s_reported_unread) return;
+    int64_t since_ms = (now_us() - s_plugged_us) / 1000;
+    const char *unread = !s_host_took && since_ms > HOST_WAIT_MS
+        ? "no host took the stick: is the display awake, and not registered in Samsung's app?"
+        : since_ms > (int64_t)s_config.read_wait_ms ? "the host did not read the picture to its end" : NULL;
+    if (!unread) return;
+    ESP_LOGW(TAG, "picture %lu: %s", (unsigned long)number, unread);
+    snprintf(line, sizeof(line),
+             "{\"event\":\"usb_disk:unread\",\"source\":\"esp32\",\"picture\":%lu,\"afterMs\":%lld,"
+             "\"hostMs\":%lu,\"error\":\"%s\"}",
+             (unsigned long)number, (long long)since_ms, (unsigned long)s_host_ms, unread);
+    s_reported_unread = number;
+    s_log(line);
 }
 
 int fos_usb_disk_init(void)
@@ -253,25 +389,15 @@ static bool show(const fos_usb_picture_t *pic, uint8_t *owned, void (*release)(v
 
     int64_t start = now_us();
     int64_t wait_us = (int64_t)s_config.read_wait_ms * 1000;
-    int64_t host_wait_us = (int64_t)(s_config.replug_ms + HOST_WAIT_MS) * 1000;
+    /* The picture goes in after the replug, or a swap's at most. */
+    int64_t host_wait_us = (int64_t)((s_config.replug_ms ? s_config.replug_ms : SWAP_MAX_MS) + HOST_WAIT_MS) * 1000;
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(50));
         int64_t waited = now_us() - start;
-        if (s_number == number && s_whole == number) {
-            ESP_LOGI(TAG, "picture %lu read whole in %lu ms", (unsigned long)number, (unsigned long)s_read_ms);
-            return true;
-        }
-        if (!s_mounted && waited > host_wait_us) {
-            ESP_LOGW(TAG, "picture %lu in, but no host took the stick (is the display awake, and not "
-                          "registered in Samsung's app?)",
-                     (unsigned long)number);
-            return true;
-        }
-        if (waited > wait_us) {
-            ESP_LOGW(TAG, "picture %lu not read whole after %lu s", (unsigned long)number,
-                     (unsigned long)(s_config.read_wait_ms / 1000));
-            return true;
-        }
+        /* What came of it is said by fos_usb_disk_report. */
+        if (s_number == number && s_whole == number) return true;
+        if (waited > host_wait_us && !(s_number == number && s_host_took)) return true;
+        if (waited > wait_us) return true;
     }
 }
 
@@ -366,8 +492,10 @@ uint16_t const *tud_descriptor_string_cb(uint8_t index, uint16_t langid)
 void tud_mount_cb(void)
 {
     s_mounted = true;
-    ESP_LOGI(TAG, "a host took the stick, %lu ms after it was put in",
-             (unsigned long)((now_us() - s_plugged_us) / 1000));
+    if (!s_host_took) {
+        s_host_ms = (uint32_t)((now_us() - s_plugged_us) / 1000);
+        s_host_took = true;
+    }
 }
 
 void tud_umount_cb(void)
@@ -393,6 +521,7 @@ void tud_msc_inquiry_cb(uint8_t lun, uint8_t vendor_id[8], uint8_t product_id[16
 bool tud_msc_test_unit_ready_cb(uint8_t lun)
 {
     if (!s_present) {
+        s_swap_seen = true;
         tud_msc_set_sense(lun, SCSI_SENSE_NOT_READY, 0x3A, 0x00);
         return false;
     }
@@ -488,6 +617,14 @@ int fos_usb_disk_init(void)
 {
     ESP_LOGE(TAG, "this firmware has no USB disk (an ESP32-S3 has one)");
     return -1;
+}
+
+void fos_usb_disk_report(void)
+{
+    static bool said = false;
+    if (said || !s_log) return;
+    said = true;
+    s_log("{\"event\":\"usb_disk:error\",\"source\":\"esp32\",\"error\":\"this firmware has no USB disk\"}");
 }
 
 void fos_usb_disk_display(uint8_t *buf)

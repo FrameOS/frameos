@@ -719,10 +719,13 @@ static bool display_state_matches(const fos_display_state_t *a, const fos_displa
  * cache is off) for a visibly jumped frame (the SenseCAP Indicator,
  * 2026-10-25). So on an LCD the hash lives in RAM only: an unchanged render
  * within one boot still skips its copy. The RLCD's controller is reset at
- * every boot too (rlcd_st7305.c), so it is the LCDs' case: fos_display_fast. */
+ * every boot too (rlcd_st7305.c), so it is the LCDs' case: fos_display_fast.
+ * So is a USB disk: its stick holds no picture at a boot, and the board may
+ * have been moved to another display since (set up at a computer, then
+ * plugged into the EMDX), so its first render always goes in. */
 static bool display_state_persists(void)
 {
-    return !fos_display_fast();
+    return !fos_display_fast() && !fos_display_usb_disk();
 }
 
 static void load_display_state(void)
@@ -993,6 +996,8 @@ static void process_input_events(void)
     /* A Bluetooth keyboard's keys and a mouse's motion (fos_bt.c): after the
      * glass, before the tick, like it. */
     fos_bt_process_events();
+    /* What the stick did with the last picture, for the plane's log. */
+    if (fos_display_present() && fos_display_usb_disk()) fos_usb_disk_report();
     if (local && frameos_nim_tick()) {
         fos_client_wake_for_events();
     }

@@ -85,6 +85,13 @@ proc panelNameIsPaper*(name: string): bool =
   ## Samsung EMDX over the network.
   name == "usb.disk" or name == "USB_DISK" or name.startsWith("samsung.")
 
+proc panelHandedPictures*(device: string): bool =
+  ## A display the frame only hands pictures to, which hands nothing back: no
+  ## glass to touch and no keys of the frame's. The USB disk (a board says so,
+  ## `boardPanelPaper`; a plane by its device) and the Samsung EMDX over the
+  ## network.
+  boardPanelPaper or panelNameIsPaper(device)
+
 proc panelIsPaper*(device: string, rgb565Canvas = false): bool =
   ## Whether the panel draws in inks, as e-paper (and a monochrome OLED)
   ## does: few colors, greys dithered, nothing faint. How it looks: what a

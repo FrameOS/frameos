@@ -719,7 +719,11 @@ proc takesNoTaps*(frameConfig: FrameConfig, paper: bool): bool =
   ## its edges (fos_board.c's TOUCH_EDGE_SWIPES, device_event_map.nim, the
   ## SPA's table), so a map of keys alone is a board of keys alone: the
   ## reTerminal E1001, E1002 and E1004. A frame with no map, or any rule that
-  ## is not a key's, may have a finger or a mouse, and keeps the buttons.
+  ## is not a key's, may have a finger or a mouse, and keeps the buttons. A
+  ## display that is only handed pictures (`panelHandedPictures`: a USB disk,
+  ## an EMDX) takes no tap whatever its map, and never opens a list as home.
+  if panelHandedPictures(if frameConfig.isNil: "" else: frameConfig.device):
+    return true
   if not paper or frameConfig.isNil or frameConfig.eventMap.isNil or
       frameConfig.eventMap.kind != JArray or frameConfig.eventMap.len == 0:
     return false
