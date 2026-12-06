@@ -1,6 +1,6 @@
 {
-  "frameos": "2026.12.1+ca5f32c96a5d9dfed112461074cd5e0e7dbba500",
-  "editor": "2026.12.1+e70d0d7e1028a81a9364368c1a69caccb99a0589",
+  "frameos": "2026.12.2+0cd686f92949cfc1feda719fee8990824701f287",
+  "editor": "2026.12.2+eed7229bf05a22edf26d54250d7fcd5d9731e968",
   "remote": "2026.9.13+f8ceef0a9efd7da03511d84a9b8000fabf3f9949",
-  "docker": "2026.12.1+547aaaab50f98d5d33a7e4f8b4020bf173a3688c"
+  "docker": "2026.12.2+cff4b0c6b8a8b3df99f30d6ac7058fc757fc65e9"
 }
