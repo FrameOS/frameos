@@ -46,13 +46,19 @@ start from Samsung's folder and size.
    on a canvas of the turned shape (1440x2560) and the display turns a
    portrait picture itself.
 
-On FrameOS Cloud the Samsung devices are not offered by name: flash the
-board with the panel "USB disk" (an ESP32-S3), then in the frame's settings,
-under **USB stick**, set the folder to `SAMSUNG_E-Paper` and the picture size
-to the display's in landscape (2560x1440 for the EM32DX; a portrait one is
-the frame's rotation, as above).
-Set **Render scenes** to the cloud for the thin client, or keep it on the
-frame for the native one.
+FrameOS Cloud's **Add frame** flasher offers the same three, under "An
+ESP32-S3 as a USB stick, plugged into a display": the EM32DX drawn by the
+board, the EM32DX drawn by FrameOS Cloud (one of a paid plan's frames drawn by
+the cloud, asked before the flash), and any display. It tells the board its
+panel and what the display reads over the console (`usbDiskDeviceSettings` in
+`frontend/src/utils/usbDiskDevices.ts`), and the new frame starts with the
+same settings: the flasher's enrollment code carries them (the claim token's
+`settings`, checked at mint against the contract by `claimTokenSeedSettings`,
+those keys alone), so the frame's **USB stick** settings show what the board
+does from the start. A `render_mode` of `remote` there is counted against the
+plan at enrollment, as an ESP32-C3 is; a board re-enrolled onto an existing
+frame is asked for room when its code is made, and left drawing its own scenes
+if the plan filled since.
 
 The board's own USB port is now the display's: the chip's USB controller
 takes it from the USB-Serial/JTAG console, so the console is the board's UART

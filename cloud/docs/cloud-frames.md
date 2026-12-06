@@ -720,6 +720,14 @@ assets, logs, status, or the link's scopes. The previous link token is
 dropped with no grace window, and the hub kicks a socket whose session key no
 longer matches the frame row.
 
+The frame's settings take what the token carries, as a fresh enrollment's
+do: the minting browser's `timezone` (pushed), and the `settings` the picked
+hardware says (a USB disk device's folder, size and `render_mode`,
+`docs/usb-disk.md`; the board was told them over its console, so they are
+mirrored, not pushed). A `render_mode` of `remote` on a frame the cloud did
+not draw is asked for room at mint, and if the plan filled since, the frame
+keeps drawing its own scenes and the board is told `render_mode: local`.
+
 Not covered: moving a board to a DIFFERENT account. That is a delete plus a
 fresh enrollment, and deliberately so — a bound token is minted by the owner
 of the frame it names, so it can never hand a row to a third party.

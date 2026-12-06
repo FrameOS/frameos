@@ -11,6 +11,7 @@ import {
 import {
   isValidTimeZoneName,
   boundClaimTokenMaxTtlMs,
+  claimTokenSeedSettings,
   claimTokenExpiry,
   claimTokenPrefix,
   countActiveClaimTokens,
@@ -18,9 +19,11 @@ import {
   evictOldestUnusedClaimTokens,
   frameForAccount,
   maxClaimTokensPerAccount,
+  mergeFrameSettings,
   sweepExpiredClaimTokens,
 } from "../../../../src/lib/frames";
-import { accountLimits } from "../../../../src/lib/usage";
+import { frameIsCloudRendered } from "../../../../src/lib/cloud-rendered";
+import { accountLimits, countCloudRenderedFramesForAccount } from "../../../../src/lib/usage";
 import { rateLimitResponse } from "../../../../src/lib/rate-limit";
 import { createSecretToken, hashSecret } from "../../../../src/lib/secrets";
 import { readSession } from "../../../../src/lib/session";
@@ -76,6 +79,17 @@ export async function POST(request: NextRequest) {
       ? timezoneCandidate
       : null;
 
+  // What the hardware the owner picked says (the flasher's Samsung EM32DX
+  // behind a USB disk: its folder, its size, its scenes drawn here;
+  // docs/usb-disk.md), seeded into every frame the token enrolls. Unlike the
+  // zone a bad one is refused: only the flasher sends it, and the board was
+  // told the same over its console.
+  const seed = claimTokenSeedSettings(body.settings);
+  if (seed.error !== undefined) {
+    return jsonError(seed.error, 400);
+  }
+  const seedSettings = seed.settings;
+
   // Re-enrollment: bind the token to one of the account's own frames.
   // frameForAccount IS the ownership check (and screens the uuid shape), so
   // someone else's frame id is a 404 — invisible, not forbidden.
@@ -113,6 +127,25 @@ export async function POST(request: NextRequest) {
       (typeof body.ttl_days === "number" && body.ttl_days * 24 * 60 * 60 * 1000 > boundClaimTokenMaxTtlMs)
     ) {
       return jsonError("invalid_ttl_days", 400);
+    }
+  }
+
+  // A seed that makes the cloud draw an existing frame it did not draw
+  // takes one of the plan's cloud-rendered frames: asked here, where the
+  // owner reads the answer, because the enrollment has spent the token by
+  // the time it could ask (a fresh frame is counted at enrollment, and the
+  // flasher asked before it flashed).
+  if (
+    boundFrame &&
+    seedSettings &&
+    !frameIsCloudRendered(boundFrame) &&
+    frameIsCloudRendered({ hardware: boundFrame.hardware, settings: mergeFrameSettings(boundFrame.settings, seedSettings) })
+  ) {
+    const limits = await accountLimits(db, session.accountId);
+    if ((await countCloudRenderedFramesForAccount(db, session.accountId)) >= limits.cloudRenderedFrames) {
+      return jsonError("cloud_rendered_frame_quota_exceeded", 403, {
+        max_cloud_rendered_frames: limits.cloudRenderedFrames,
+      });
     }
   }
 
@@ -241,6 +274,7 @@ export async function POST(request: NextRequest) {
       mintedByApiToken: Boolean(session.apiToken),
       name: name ?? null,
       sceneSourceFrameId: sceneSourceFrame?.id ?? null,
+      settings: seedSettings,
       timezone,
       tokenHash: hashSecret(token),
     })

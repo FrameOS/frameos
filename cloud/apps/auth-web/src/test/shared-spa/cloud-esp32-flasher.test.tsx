@@ -696,6 +696,81 @@ describe("Esp32CloudFlasher", () => {
     ]);
   });
 
+  it("offers the Samsung EM32DX by name, as a USB stick the board draws for", async () => {
+    // docs/usb-disk.md: the board is the USB_DISK panel, told what the
+    // display reads, and the new frame starts with the same settings.
+    mockCloudApi();
+    const port = createHealthyPort();
+    stubSerial(port);
+    render(<Esp32CloudFlasher cloudOrigin={window.location.origin} />);
+
+    const picker = await screen.findByLabelText("Frame hardware");
+    const usbGroup = picker.querySelector('optgroup[label^="An ESP32-S3 as a USB stick"]');
+    expect(Array.from(usbGroup?.querySelectorAll("option") ?? []).map((option) => option.getAttribute("value"))).toEqual([
+      "usb:samsung.em32dx_usb",
+      "usb:samsung.em32dx_usb_thin",
+      "usb:usb.disk",
+    ]);
+    // The USB disk is no panel on a board's SPI pins.
+    expect(picker.querySelector('option[value="panel:USB_DISK"]')).toBeNull();
+
+    await fillRequiredFields("usb:samsung.em32dx_usb");
+    expect(screen.queryByLabelText("GPIO pins (optional)")).toBeNull();
+    expect(screen.getByText(/Samsung's E-Paper app/)).toBeTruthy();
+    expect(screen.queryByText(/FrameOS Cloud draws/)).toBeNull();
+    clickFlash();
+    await screen.findByTestId("esp32-flash-done", undefined, { timeout: 5000 });
+
+    expect(port.writes).toEqual([
+      `set cloud_url "${window.location.origin}"`,
+      'set claim_token "FRCT_minted"',
+      'set panel "USB_DISK"',
+      'set usb_folder "SAMSUNG_E-Paper"',
+      'set usb_width "2560"',
+      'set usb_height "1440"',
+      ...timeZoneWrites(),
+      "restart",
+    ]);
+    const mint = fetchMock.mock.calls.find(([input]) => String(input) === "/api/frames/claim-tokens");
+    expect(JSON.parse(String(mint?.[1]?.body)).settings).toEqual({
+      usb_folder: "SAMSUNG_E-Paper",
+      usb_width: 2560,
+      usb_height: 1440,
+    });
+    expect(fetchedUrls()).not.toContain("/api/account/usage");
+  });
+
+  it("has FrameOS Cloud draw the EM32DX thin client, when the plan has room for it", async () => {
+    mockCloudApi();
+    const port = createHealthyPort();
+    stubSerial(port);
+    render(<Esp32CloudFlasher cloudOrigin={window.location.origin} />);
+    await fillRequiredFields("usb:samsung.em32dx_usb_thin");
+    expect(screen.getByText(/FrameOS Cloud draws the scenes at the display's whole size/)).toBeTruthy();
+
+    clickFlash();
+    await screen.findByTestId("esp32-flash-done", undefined, { timeout: 5000 });
+
+    expect(fetchedUrls()).toContain("/api/account/usage");
+    expect(fetchedUrls()).toContain("/api/frames/firmware?platform=esp32-s3-generic");
+    expect(port.writes).toContain('set render_mode "remote"');
+    const mint = fetchMock.mock.calls.find(([input]) => String(input) === "/api/frames/claim-tokens");
+    expect(JSON.parse(String(mint?.[1]?.body)).settings).toMatchObject({ render_mode: "remote" });
+  });
+
+  it("refuses the EM32DX thin client before flashing when the plan has no room for it", async () => {
+    mockCloudApi(undefined, undefined, undefined, { count: 0, max_count: 0 });
+    stubSerial(createHealthyPort());
+    render(<Esp32CloudFlasher cloudOrigin={window.location.origin} />);
+    await fillRequiredFields("usb:samsung.em32dx_usb_thin");
+
+    clickFlash();
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toMatch(/needs a paid plan/);
+    expect(esptool.calls.main).not.toHaveBeenCalled();
+  });
+
   it("remembers WiFi credentials in localStorage only when asked to", async () => {
     mockCloudApi();
     stubSerial(createHealthyPort());

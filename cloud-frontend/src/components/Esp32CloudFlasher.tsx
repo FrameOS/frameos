@@ -25,6 +25,7 @@ import { loadEsptool } from '../lib/esptool'
 import { fetchReleaseListing, releaseLookupErrorFromResponse } from '../lib/release-lookup'
 import { clearRememberedWifi, loadRememberedWifi, storeRememberedWifi } from '../lib/remembered-wifi'
 import { classicEsp32MaxPictureBytes, esp32Panels } from '../lib/generated-devices'
+import { usbDiskDeviceSettings, usbDiskThinDevices } from '../../../frontend/src/utils/usbDiskDevices'
 import { cloudFrameUrl } from '../routes'
 import { fetchFrameList, useEnrollmentWatch } from './enrollmentWatch'
 import { browserTimeZone, claimTokenTimeZoneFields } from '../lib/browser-time-zone'
@@ -65,6 +66,30 @@ const cloudDrawnPlatforms: ReadonlySet<string> = new Set([genericC3Platform, gen
 // Wi-Fi: the 7.5" B's 96,000 bytes at most, never a 4-bit color one
 // (EMBEDDED_CLASSIC_ESP32_MAX_PICTURE_BYTES in embedded_firmware.py).
 const classicPanels = esp32Panels.filter((panel) => panel.pictureBytes <= classicEsp32MaxPictureBytes)
+// The panels wired to a board's SPI pins: every one but the USB disk, which
+// is the display behind the board's USB port and has a group of its own.
+const spiPanels = esp32Panels.filter((panel) => panel.key !== 'USB_DISK')
+
+// An ESP32-S3 as a USB stick for a display that shows the pictures on one
+// (docs/usb-disk.md), by the display, as a backend offers them: the board is
+// told its panel (USB_DISK) and what the display reads, and the new frame
+// starts with the same settings (the claim token's `settings`,
+// usbDiskDeviceSettings). The EM32DX twice: drawn by the board, or by
+// FrameOS Cloud at its whole size (one of the plan's frames drawn by FrameOS
+// Cloud).
+const usbDiskChoices = [
+  { label: 'Samsung EM32DX 32" color e-paper, drawn by the board', value: 'usb:samsung.em32dx_usb' },
+  {
+    label: 'Samsung EM32DX 32" color e-paper, drawn by FrameOS Cloud (paid plans)',
+    value: 'usb:samsung.em32dx_usb_thin',
+  },
+  { label: 'Any display that shows the pictures on a USB stick', value: 'usb:usb.disk' },
+]
+
+/** The USB disk device a hardware choice is, if it is one. */
+function usbDiskDeviceOf(choice: string): string | null {
+  return choice.startsWith('usb:') ? choice.slice('usb:'.length) : null
+}
 // The ESP32-S31's own image (the Espressif ESP-Mosaico): its 16 MB layout.
 const genericS31Platform = 'esp32-s31-generic'
 // The port question this flasher puts when an ESP32-S31 comes back as
@@ -261,6 +286,12 @@ function firmwarePlatformFor(choice: string): string {
     return board.platform
   }
   return choice.startsWith('classic:') ? genericClassicPlatform : genericPlatform
+}
+
+/** Whether FrameOS Cloud draws the picked hardware's scenes: a board with no
+ * runtime of its own, or a display the flasher sets to be drawn here. */
+function drawnByCloudFor(choice: string): boolean {
+  return cloudDrawnPlatforms.has(firmwarePlatformFor(choice)) || usbDiskThinDevices.has(usbDiskDeviceOf(choice) ?? '')
 }
 
 export function pinsSpecError(spec: string, maxGpio = 48): string | undefined {
@@ -897,13 +928,16 @@ export function Esp32CloudFlasher({
   }, [])
 
   // What to provision for the chosen hardware: a whole-board preset via
-  // `set hardware`, or a bare panel via `set panel`.
-  const provisionKey = panelChoice.replace(/^(hw|panel|classic):/, '')
+  // `set hardware`, or a bare panel via `set panel` (a USB disk's, then its
+  // settings).
+  const usbDiskDevice = usbDiskDeviceOf(panelChoice)
+  const usbDiskSettings = usbDiskDevice ? usbDiskDeviceSettings(usbDiskDevice) : null
+  const provisionKey = usbDiskDevice ? 'USB_DISK' : panelChoice.replace(/^(hw|panel|classic):/, '')
   const provisionCommand = panelChoice.startsWith('hw:') ? 'hardware' : 'panel'
   const chosenBoard = boardChoices.find((choice) => choice.value === panelChoice)
   const firmwarePlatform = firmwarePlatformFor(panelChoice)
   const needsCarrierPanel = Boolean(chosenBoard && 'takesAnyPanel' in chosenBoard)
-  const drawnByCloud = cloudDrawnPlatforms.has(firmwarePlatform)
+  const drawnByCloud = drawnByCloudFor(panelChoice)
   const onClassic = firmwarePlatform === genericClassicPlatform
 
   // The account's usage (GET /api/account/usage), asked once a board the cloud
@@ -920,7 +954,7 @@ export function Esp32CloudFlasher({
 
   function pickHardware(value: string): void {
     setPanelChoice(value)
-    if (!reenrollFrame && cloudDrawnPlatforms.has(firmwarePlatformFor(value))) {
+    if (!reenrollFrame && drawnByCloudFor(value)) {
       void readUsage()
     }
   }
@@ -968,9 +1002,12 @@ export function Esp32CloudFlasher({
     const response = await fetch('/api/frames/claim-tokens', {
       body: JSON.stringify(
         reenrollFrame
-          ? { frame_id: reenrollFrame.id }
+          ? { frame_id: reenrollFrame.id, ...(usbDiskSettings ? { settings: usbDiskSettings } : {}) }
           : {
               name: frameName.trim(),
+              // What the picked display reads, the frame's settings from the
+              // start: the board is told the same below.
+              ...(usbDiskSettings ? { settings: usbDiskSettings } : {}),
               ...(sceneSourceFrameId ? { scene_source_frame_id: sceneSourceFrameId } : {}),
               // Enrollment seeds the frame's time zone from this.
               ...claimTokenTimeZoneFields(),
@@ -988,6 +1025,8 @@ export function Esp32CloudFlasher({
       throw new Error(
         data.error === 'frame_quota_exceeded'
           ? "You've reached the frame limit for this account."
+          : data.error === 'cloud_rendered_frame_quota_exceeded'
+          ? 'Your plan has no room for another frame drawn by FrameOS Cloud.'
           : data.error === 'frame_revoked'
           ? 'This frame has been revoked — delete it and add the board as a new frame.'
           : data.error === 'invalid_frame'
@@ -1012,7 +1051,7 @@ export function Esp32CloudFlasher({
       setPhase('error')
       return
     }
-    const pinsError = panelSelectable ? pinsSpecError(pinsSpec, onClassic ? 39 : 48) : undefined
+    const pinsError = panelSelectable && !usbDiskDevice ? pinsSpecError(pinsSpec, onClassic ? 39 : 48) : undefined
     if (pinsError) {
       setError(pinsError)
       setPhase('error')
@@ -1274,6 +1313,19 @@ export function Esp32CloudFlasher({
           text: `set ${provisionCommand} ${quoteConsoleArgument(provisionKey)}`,
         })
       }
+      if (panelSelectable && usbDiskSettings) {
+        // After `set panel USB_DISK`: what the display reads, and for a
+        // display FrameOS Cloud draws, `render_mode remote`. The keys are the
+        // console's and the contract's alike (usbDiskDeviceSettings).
+        for (const [key, value] of Object.entries(usbDiskSettings)) {
+          commands.push({
+            display: `set ${key} ${value}`,
+            expect: consolePrompt,
+            required: true,
+            text: `set ${key} ${quoteConsoleArgument(String(value))}`,
+          })
+        }
+      }
       if (panelSelectable && needsCarrierPanel && carrierPanel) {
         // After `set hardware`, which sets the board's default panel.
         commands.push({
@@ -1283,7 +1335,7 @@ export function Esp32CloudFlasher({
           text: `set panel ${quoteConsoleArgument(carrierPanel)}`,
         })
       }
-      if (panelSelectable && pinsSpec.trim()) {
+      if (panelSelectable && pinsSpec.trim() && !usbDiskDevice) {
         // After the hardware/panel command on purpose: a preset applies its
         // own wiring, and an explicit override must win.
         commands.push({
@@ -1446,9 +1498,16 @@ export function Esp32CloudFlasher({
                   ))}
               </optgroup>
               <optgroup label="Seeed XIAO ESP32-S3 + Waveshare panel">
-                {esp32Panels.map((panel) => (
+                {spiPanels.map((panel) => (
                   <option key={panel.key} value={`panel:${panel.key}`}>
                     {panel.label}
+                  </option>
+                ))}
+              </optgroup>
+              <optgroup label="An ESP32-S3 as a USB stick, plugged into a display">
+                {usbDiskChoices.map((choice) => (
+                  <option key={choice.value} value={choice.value}>
+                    {choice.label}
                   </option>
                 ))}
               </optgroup>
@@ -1462,9 +1521,10 @@ export function Esp32CloudFlasher({
             </select>
             {drawnByCloud ? (
               <p className="frameos-muted text-xs">
-                {onClassic ? 'A classic ESP32' : 'An ESP32-C3'} has too little memory to draw scenes, so FrameOS Cloud
-                draws them and sends the board the picture. Each one counts as one of your plan&apos;s frames drawn by
-                FrameOS Cloud, which the paid plans include.
+                {usbDiskDevice
+                  ? "FrameOS Cloud draws the scenes at the display's whole size and the board hands it each picture."
+                  : `${onClassic ? 'A classic ESP32' : 'An ESP32-C3'} has too little memory to draw scenes, so FrameOS Cloud draws them and sends the board the picture.`}{' '}
+                Each one counts as one of your plan&apos;s frames drawn by FrameOS Cloud, which the paid plans include.
                 {onClassic
                   ? ' Wire the panel to the VSPI pins (RST 16, DC 19, CS 5, BUSY 17, SCK 18, MOSI 23), or enter its pins below.'
                   : null}
@@ -1481,22 +1541,32 @@ export function Esp32CloudFlasher({
                 <option disabled value="">
                   Choose the panel plugged into your board…
                 </option>
-                {esp32Panels.map((panel) => (
+                {spiPanels.map((panel) => (
                   <option key={panel.key} value={panel.key}>
                     {panel.label}
                   </option>
                 ))}
               </select>
             ) : null}
-            <input
-              aria-label="GPIO pins (optional)"
-              className={controlClassName}
-              disabled={busy}
-              maxLength={128}
-              onChange={(event) => setPinsSpec(event.target.value)}
-              placeholder={`GPIO pins (optional — e.g. ${onClassic ? classicPinsPlaceholder : defaultPinsPlaceholder})`}
-              value={pinsSpec}
-            />
+            {usbDiskDevice ? (
+              <p className="frameos-muted text-xs">
+                Once it is set up, its USB port is the display&apos;s: plug it into the display with a cable that
+                carries data.
+                {usbDiskDevice.startsWith('samsung.')
+                  ? " Remove the display from Samsung's E-Paper app first, or it never shows the pictures on a USB stick."
+                  : " Set the size and the folder your display reads in the frame's settings."}
+              </p>
+            ) : (
+              <input
+                aria-label="GPIO pins (optional)"
+                className={controlClassName}
+                disabled={busy}
+                maxLength={128}
+                onChange={(event) => setPinsSpec(event.target.value)}
+                placeholder={`GPIO pins (optional — e.g. ${onClassic ? classicPinsPlaceholder : defaultPinsPlaceholder})`}
+                value={pinsSpec}
+              />
+            )}
           </>
         ) : null}
         <input

@@ -543,6 +543,40 @@ export function validateFrameSettings(
   return { settings: Object.fromEntries(entries) };
 }
 
+// The settings a claim token may seed its frames with (the claim-tokens
+// route's `settings`): what the flasher's pick of a USB disk device says
+// (docs/usb-disk.md, `usbDiskDeviceSettings` in the SPA), every value as an
+// ESP32 takes it. Nothing else rides a token: a frame's other settings are
+// pushed by its owner, to a device that acks them.
+export const claimTokenSeedSettingKeys: ReadonlySet<string> = new Set([
+  "usb_folder",
+  "usb_file",
+  "usb_replug_ms",
+  "usb_width",
+  "usb_height",
+  "render_mode",
+]);
+
+export function claimTokenSeedSettings(
+  value: unknown,
+): { settings: Record<string, unknown> | null; error?: undefined } | { error: string } {
+  if (value === undefined || value === null) {
+    return { settings: null };
+  }
+  if (typeof value !== "object" || Array.isArray(value)) {
+    return { error: "invalid_settings" };
+  }
+  const settings = { ...(value as Record<string, unknown>) };
+  if (Object.keys(settings).length === 0) {
+    return { settings: null };
+  }
+  if (Object.keys(settings).some((key) => !claimTokenSeedSettingKeys.has(key))) {
+    return { error: "setting_not_allowed" };
+  }
+  const error = checkContractSettings(settings, "esp32");
+  return error ? { error } : { settings };
+}
+
 // The ESP32 firmware's profile of set_settings, from the contract: the keys
 // that map onto its NVS config and no other. Everything else has no
 // on-device consumer, so the firmware refuses the WHOLE verb on them and the

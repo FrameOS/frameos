@@ -913,6 +913,13 @@
   `usb_height`; a backend's `usbFolder` / `usbFile` / `usbReplugMs`, where
   empty is the device's folder and `/` the root), checked by the same name
   rules as the firmware's (`usb_disk_name_ok`, `usb_disk_pattern_ok`).
+- **The cloud offers the devices by name too**: its flasher tells the board
+  `usbDiskDeviceSettings` (`utils/usbDiskDevices.ts`, pinned to the backend's
+  tables) over the console and seeds the new frame with the same through the
+  claim token's `settings` (`claimTokenSeedSettings`: those keys alone,
+  checked at mint; a `render_mode` remote counts against the plan's
+  cloud-rendered frames at enrollment). A new USB disk device is a row in
+  both tables, never a cloud-only list.
 
 ## Scenes inside scenes: `docs/scene-rhythm.md`
 

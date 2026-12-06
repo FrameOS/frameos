@@ -95,6 +95,11 @@ def test_the_spa_knows_the_same_devices():
     assert strings("usbDiskDevices") == USB_DISK_DEVICES
     assert strings("usbDiskThinDevices") == USB_DISK_THIN_DEVICES
     assert strings("usbDiskDeviceFolders") == set(USB_DISK_DEVICE_FOLDERS) | set(USB_DISK_DEVICE_FOLDERS.values())
+    # The size the cloud's flasher tells a board, the backend's own.
+    sizes = re.search(r"export const usbDiskDeviceSizes[^=]*= \{([^}]*)\}", source)
+    assert sizes
+    told = {device: (int(w), int(h)) for device, w, h in re.findall(r"'([^']+)': \[(\d+), (\d+)\]", sizes.group(1))}
+    assert told == {device: device_dimensions(device) for device in USB_DISK_DEVICES}
 
 
 def test_the_names_a_stick_holds_are_the_firmwares():

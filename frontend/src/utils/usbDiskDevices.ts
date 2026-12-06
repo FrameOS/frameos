@@ -15,3 +15,28 @@ export const usbDiskDeviceFolders: Record<string, string> = {
   'samsung.em32dx_usb': 'SAMSUNG_E-Paper',
   'samsung.em32dx_usb_thin': 'SAMSUNG_E-Paper',
 }
+/** The picture each one is told, in landscape (the frame's rotation turns it). The backend's device_dimensions. */
+export const usbDiskDeviceSizes: Record<string, [number, number]> = {
+  'usb.disk': [1920, 1080],
+  'samsung.em32dx_usb': [2560, 1440],
+  'samsung.em32dx_usb_thin': [2560, 1440],
+}
+
+/**
+ * The settings a board of this device starts with where no backend device names
+ * it: what FrameOS Cloud's flasher sets on the board's console and seeds the new
+ * frame's settings with (the claim token's `settings`, docs/usb-disk.md). Each key
+ * is a cloud contract setting AND a console key of the same name.
+ */
+export function usbDiskDeviceSettings(device: string): Record<string, string | number> | null {
+  const size = usbDiskDeviceSizes[device]
+  if (!size) {
+    return null
+  }
+  return {
+    usb_folder: usbDiskDeviceFolders[device] ?? '/',
+    usb_width: size[0],
+    usb_height: size[1],
+    ...(usbDiskThinDevices.has(device) ? { render_mode: 'remote' } : {}),
+  }
+}
