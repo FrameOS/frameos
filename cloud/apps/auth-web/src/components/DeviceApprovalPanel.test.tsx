@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DeviceApprovalPanel } from "./DeviceApprovalPanel";
+import { DeviceApprovalPanel, deviceErrorMessage } from "./DeviceApprovalPanel";
 
 const fetchMock = vi.fn<typeof fetch>();
 
@@ -188,7 +188,12 @@ describe("DeviceApprovalPanel", () => {
 
     render(<DeviceApprovalPanel initialUserCode="QWBN-CLLX" />);
 
-    expect(await screen.findByText("invalid_user_code")).toBeDefined();
+    expect(
+      await screen.findByText(
+        "No backend or frame is waiting with that code. Check the code and try again.",
+      ),
+    ).toBeDefined();
+    expect(screen.queryByText("invalid_user_code")).toBeNull();
     const input = screen.getByLabelText<HTMLInputElement>(
       "Code from backend or frame",
     );
@@ -209,7 +214,12 @@ describe("DeviceApprovalPanel", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: /find device/i }));
 
-    expect(await screen.findByText("invalid_user_code")).toBeDefined();
+    expect(
+      await screen.findByText(
+        "No backend or frame is waiting with that code. Check the code and try again.",
+      ),
+    ).toBeDefined();
+    expect(screen.queryByText("invalid_user_code")).toBeNull();
   });
 
   it("asks the user to sign in before deciding", async () => {
@@ -242,6 +252,31 @@ describe("DeviceApprovalPanel", () => {
       headers: { "content-type": "application/json" },
       method: "POST",
     });
+  });
+
+  it("says in words when the code expired before it was approved", async () => {
+    fetchMock
+      .mockResolvedValueOnce(Response.json(deviceRequestPayload()))
+      .mockResolvedValueOnce(
+        Response.json({ error: "expired_token" }, { status: 400 }),
+      );
+
+    render(<DeviceApprovalPanel />);
+    await lookupCode();
+    fireEvent.click(screen.getByRole("button", { name: /connect backend/i }));
+
+    expect(
+      await screen.findByText(
+        "This code expired. Start a new connection from the backend to get a fresh code.",
+      ),
+    ).toBeDefined();
+  });
+
+  it("says something went wrong, not the code, for an error it does not know", () => {
+    expect(deviceErrorMessage("teapot_overflow")).toBe(
+      "Something went wrong. Try again.",
+    );
+    expect(deviceErrorMessage(undefined)).toBe("Something went wrong. Try again.");
   });
 
   it("denies a request and shows the canceled state", async () => {

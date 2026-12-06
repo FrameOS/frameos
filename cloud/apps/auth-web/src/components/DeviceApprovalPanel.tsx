@@ -36,6 +36,46 @@ function clientKindLabel(deviceRequest: DeviceRequest | undefined) {
   return deviceRequest?.client_kind === "frame" ? "frame" : "backend";
 }
 
+/**
+ * What an error of the device routes (app/api/device/*, `jsonError`) means, in
+ * words: the code itself is no message for a person.
+ */
+export function deviceErrorMessage(
+  error: string | undefined,
+  kindLabel = "backend or frame",
+) {
+  switch (error) {
+    case "invalid_user_code":
+      return `No ${kindLabel} is waiting with that code. Check the code and try again.`;
+    case "login_required":
+      return "Sign in again to continue.";
+    case "expired_token":
+    case "device_request_expired":
+      return `This code expired. Start a new connection from the ${kindLabel} to get a fresh code.`;
+    case "device_request_approved":
+      return `This code was already used: the ${kindLabel} is connected.`;
+    case "device_request_denied":
+      return `This request was canceled. Start a new connection from the ${kindLabel} to get a fresh code.`;
+    case "device_request_conflict":
+      return "This request changed while it was open here. Enter the code again.";
+    case "linked_client_required":
+      return `This ${kindLabel} is no longer linked to your account. Start a new connection from the ${kindLabel}.`;
+    case "encryption_not_configured":
+      return "FrameOS Cloud cannot connect devices right now. Try again later.";
+    default:
+      return "Something went wrong. Try again.";
+  }
+}
+
+/** A route's answer as JSON, or nothing when it sent none (a proxy's page). */
+async function responseJson<T>(response: Response): Promise<Partial<T>> {
+  try {
+    return (await response.json()) as Partial<T>;
+  } catch {
+    return {};
+  }
+}
+
 type ActionState =
   | { kind: "idle" }
   | { kind: "loading"; message: string }
@@ -75,9 +115,7 @@ export function DeviceApprovalPanel({
     const response = await fetch(
       `/api/device/request?user_code=${encodeURIComponent(normalized)}`,
     );
-    const payload = (await response.json()) as
-      | DeviceRequest
-      | { error?: string };
+    const payload = await responseJson<DeviceRequest & { error: string }>(response);
     if (seq !== lookupSeq.current) {
       return;
     }
@@ -85,7 +123,7 @@ export function DeviceApprovalPanel({
       setDeviceRequest(undefined);
       setState({
         kind: "error",
-        message: ("error" in payload ? payload.error : undefined) ?? "Invalid code",
+        message: deviceErrorMessage(payload.error),
       });
       return;
     }
@@ -112,10 +150,7 @@ export function DeviceApprovalPanel({
       headers: { "content-type": "application/json" },
       method: "POST",
     });
-    const payload = (await response.json()) as {
-      error?: string;
-      status?: string;
-    };
+    const payload = await responseJson<{ error: string; status: string }>(response);
     if (!response.ok) {
       // The page already routed a stale session through /login/reauth; this
       // catches the window expiring while the panel was open.
@@ -124,7 +159,7 @@ export function DeviceApprovalPanel({
       }
       setState({
         kind: "error",
-        message: payload.error ?? "Request failed",
+        message: deviceErrorMessage(payload.error, kindLabel),
       });
       return;
     }
