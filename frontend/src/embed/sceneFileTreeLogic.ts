@@ -47,6 +47,7 @@ export interface sceneFileTreeLogicValues {
     nodeId: string
     sceneId: string
   } | null
+  sceneJsonDiagram: boolean
   selection: SceneFileSelection
   shownSelection: SceneFileSelection
   templateSourceError: string | null
@@ -106,6 +107,9 @@ export interface sceneFileTreeLogicActions {
   }
   setTemplateSourceError: (error: string | null) => {
     error: string | null
+  }
+  setSceneJsonDiagram: (diagram: boolean) => {
+    diagram: boolean
   }
   setTemplateSourceView: (source: boolean) => {
     source: boolean
@@ -180,6 +184,8 @@ export const sceneFileTreeLogic = kea<sceneFileTreeLogicType>([
     toggleExpanded: (treeKey: string) => ({ treeKey }),
     setTreeOpen: (open: boolean) => ({ open }),
     setTemplateSourceView: (source: boolean) => ({ source }),
+    /** A scene that is one app: its scene.json as the form or the diagram. */
+    setSceneJsonDiagram: (diagram: boolean) => ({ diagram }),
     setTemplateSourceError: (error: string | null) => ({ error }),
   }),
   reducers(({ props }) => ({
@@ -248,6 +254,7 @@ export const sceneFileTreeLogic = kea<sceneFileTreeLogicType>([
     ],
     treeOpen: [props.initialTreeOpen ?? true, { setTreeOpen: (_, { open }) => open }],
     templateSourceView: [false, { setTemplateSourceView: (_, { source }) => source }],
+    sceneJsonDiagram: [false, { setSceneJsonDiagram: (_, { diagram }) => diagram }],
     templateSourceError: [
       null as string | null,
       { setTemplateSourceError: (_, { error }) => error, setTemplateSourceView: () => null },
