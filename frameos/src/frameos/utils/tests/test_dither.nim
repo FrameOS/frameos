@@ -1,4 +1,4 @@
-import std/unittest
+import std/[unittest, math]
 import pixie
 
 import ../dither
@@ -113,6 +113,15 @@ proc referencePaletteIndexed(image: Image, palette: seq[(int, int, int)]): seq[u
     divider = if palette.len <= 2: 8 elif palette.len <= 4: 4 elif palette.len <= 16: 2 else: 1
   proc clip8(value: int): uint8 =
     if value < 0: 0'u8 elif value > 255: 255'u8 else: value.uint8
+  # Every pixel within the inks' reach first, as the streamed walk pulls
+  # each row when it loads it, before any error reaches it.
+  let reach = inkReach(palette)
+  if reach.faces.len > 0:
+    for i in 0 ..< width * height:
+      let q = pulledIntoInks(reach, img.data[i].r.int, img.data[i].g.int, img.data[i].b.int)
+      img.data[i].r = q[0].uint8
+      img.data[i].g = q[1].uint8
+      img.data[i].b = q[2].uint8
   let rowWidth = ceil(width.float / divider.float).int
   var output = newSeq[uint8](height * rowWidth)
   for y in 0..<height:
@@ -333,3 +342,108 @@ suite "render palette override":
     clearRenderPaletteOverride()
     check activePalette(spectra6ColorPalette) == spectra6ColorPalette
 
+suite "the inks' reach":
+  let spectra = spectra6ColorPalette
+  let faces = inkFaces(spectra)
+  let reach = inkReach(spectra)
+
+  proc share(image: Image, palette: seq[(int, int, int)], index: int): float =
+    var hits = 0
+    image.forEachPaletteDithered(palette, x, y, picked):
+      if picked == index: inc hits
+    hits / (image.width * image.height)
+
+  proc swatch(r, g, b: uint8): Image =
+    result = newImage(64, 64)
+    result.fill(rgbx(r, g, b, 255))
+
+  proc lcg(s: var uint32): (int, int, int) =
+    s = s * 1664525'u32 + 1013904223'u32
+    (int(s shr 24), int((s shr 16) and 255), int((s shr 8) and 255))
+
+  test "the Spectra 6 hull has a face on every side":
+    check faces.len == 8
+
+  test "a color the inks can mix is left as it is":
+    for ink in spectra:
+      if ink[0] <= 255:
+        check nearestInkMix(faces, ink[0], ink[1], ink[2]) == ink
+        check pulledIntoInks(reach, ink[0], ink[1], ink[2]) == ink
+    for grey in [(100, 100, 100), (128, 128, 128)]:
+      check nearestInkMix(faces, grey[0], grey[1], grey[2]) == grey
+      check pulledIntoInks(reach, grey[0], grey[1], grey[2]) == grey
+
+  test "a color past them goes to the nearest one they can mix":
+    # Brighter than the white ink: the white ink. Darker than the black: the black.
+    for (color, nearest) in [((255, 255, 255), (178, 193, 192)), ((0, 0, 0), (25, 20, 38)),
+        ((255, 255, 0), (199, 187, 0)), ((0, 0, 255), (24, 83, 154)),
+        # Pure green: between the green ink and the yellow.
+        ((0, 255, 0), (97, 121, 32)), ((255, 0, 0), (134, 68, 18))]:
+      check nearestInkMix(faces, color[0], color[1], color[2]) == nearest
+      check pulledIntoInks(reach, color[0], color[1], color[2]) == nearest
+
+  test "the nearest, checked against mixes of the inks":
+    # Every three of the inks mixed in 1/24ths; the pull is never farther
+    # than the nearest of them (plus its own rounding).
+    var mixes: seq[(float, float, float)] = @[]
+    var inks: seq[(int, int, int)] = @[]
+    for ink in spectra:
+      if ink[0] <= 255: inks.add(ink)
+    for i in 0 ..< inks.len:
+      for j in i ..< inks.len:
+        for k in j ..< inks.len:
+          for wi in 0 .. 24:
+            for wj in 0 .. 24 - wi:
+              let wk = 24 - wi - wj
+              mixes.add(((inks[i][0] * wi + inks[j][0] * wj + inks[k][0] * wk) / 24,
+                (inks[i][1] * wi + inks[j][1] * wj + inks[k][1] * wk) / 24,
+                (inks[i][2] * wi + inks[j][2] * wj + inks[k][2] * wk) / 24))
+    var s = 7'u32
+    for _ in 0 ..< 200:
+      let (r, g, b) = lcg(s)
+      let q = nearestInkMix(faces, r, g, b)
+      let pulled = sqrt(float((q[0] - r) ^ 2 + (q[1] - g) ^ 2 + (q[2] - b) ^ 2))
+      var best = 1e9
+      for m in mixes:
+        best = min(best, sqrt((m[0] - r.float) ^ 2 + (m[1] - g.float) ^ 2 + (m[2] - b.float) ^ 2))
+      check pulled <= best + 1.0
+
+  test "neighbouring colors are pulled to neighbouring points":
+    # The nearest point moves no farther than the color does: across the
+    # seam of two faces too (their points compared before rounding).
+    var s = 11'u32
+    var worstExact, worstGrid = 0
+    for _ in 0 ..< 20000:
+      let (r, g, b) = lcg(s)
+      let (r1, g1, b1) = (min(r + 1, 255), g, b)
+      let a = nearestInkMix(faces, r, g, b)
+      let c = nearestInkMix(faces, r1, g1, b1)
+      worstExact = max(worstExact, max(abs(a[0] - c[0]), max(abs(a[1] - c[1]), abs(a[2] - c[2]))))
+      let q = pulledIntoInks(reach, r, g, b)
+      worstGrid = max(worstGrid, max(abs(q[0] - a[0]), max(abs(q[1] - a[1]), abs(q[2] - a[2]))))
+    check worstExact <= 1
+    # The grid is within a few units of the exact point.
+    check worstGrid <= 6
+
+  test "a palette on a line has no hull, and greys dither as before":
+    check inkFaces(@[(0, 0, 0), (255, 255, 255)]).len == 0
+    check inkFaces(@[(0, 0, 0), (85, 85, 85), (170, 170, 170), (255, 255, 255)]).len == 0
+    # Three colors in a plane: the triangle, from both sides.
+    check inkFaces(@[(0, 0, 0), (255, 0, 0), (255, 255, 255)]).len == 2
+
+  test "an ink is drawn solid, pure green is mixed with yellow":
+    # The measured green ink: every pixel that ink.
+    check swatch(42, 85, 49).share(spectra, 6) == 1.0
+    # Pure green was solid green ink; now about two thirds of it, the rest yellow.
+    let green = swatch(0, 255, 0)
+    check green.share(spectra, 6) in 0.55 .. 0.75
+    check green.share(spectra, 2) in 0.25 .. 0.45
+    # Pure white and black stay the white and black inks.
+    check swatch(255, 255, 255).share(spectra, 1) == 1.0
+    check swatch(0, 0, 0).share(spectra, 0) == 1.0
+
+  test "the reach is kept for the palette and made again for another":
+    let first = inkReachFor(spectra)
+    check first[].faces.len == 8
+    check inkReachFor(@[(0, 0, 0), (255, 255, 255)])[].faces.len == 0
+    check inkReachFor(spectra)[].faces.len == 8

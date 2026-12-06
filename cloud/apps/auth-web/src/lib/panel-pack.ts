@@ -238,10 +238,189 @@ export function createPanelPacker() {
     return value < 0 ? 0 : value > 255 ? 255 : value;
   }
 
+  // The inks' reach (the section of that name in utils/dither.nim; the SPA's
+  // port is frontend/src/utils/assetColors/inkReach.ts, which this repeats
+  // because this function imports nothing): a color the palette cannot mix,
+  // outside the convex hull of its colors, is dithered as the nearest color
+  // it can, read from an 18³ grid of exact nearest points between the four
+  // corners of the color's tetrahedron; a color inside is left as it is.
+  type InkFace = { nx: number; ny: number; nz: number; d: number; a: Rgb; b: Rgb; c: Rgb };
+  type InkReach = { faces: InkFace[]; grid: Uint8Array };
+  const inkGridStep = 15;
+  const inkGridSize = 18;
+  const inkReaches = new Map<string, InkReach>();
+
+  function inkFaces(palette: readonly (readonly number[])[]): InkFace[] {
+    const colors: Rgb[] = [];
+    for (const [r, g, b] of palette) {
+      if ([r, g, b].every((v) => v !== undefined && v >= 0 && v <= 255) &&
+          !colors.some((c) => c[0] === r && c[1] === g && c[2] === b)) {
+        colors.push([r!, g!, b!]);
+      }
+    }
+    const faces: InkFace[] = [];
+    if (colors.length < 3 || colors.length > 16) return faces;
+    for (let i = 0; i < colors.length; i += 1) {
+      for (let j = i + 1; j < colors.length; j += 1) {
+        for (let k = j + 1; k < colors.length; k += 1) {
+          const a = colors[i]!;
+          const b = colors[j]!;
+          const c = colors[k]!;
+          const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+          const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+          const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+          if (nx === 0 && ny === 0 && nz === 0) continue;
+          let above = false;
+          let below = false;
+          for (const m of colors) {
+            const side = nx * (m[0] - a[0]) + ny * (m[1] - a[1]) + nz * (m[2] - a[2]);
+            if (side > 0) above = true;
+            else if (side < 0) below = true;
+          }
+          if (above && below) continue;
+          const d = nx * a[0] + ny * a[1] + nz * a[2];
+          if (!above) faces.push({ nx, ny, nz, d, a, b, c });
+          if (!below) faces.push({ nx: -nx, ny: -ny, nz: -nz, d: -d, a, b, c });
+        }
+      }
+    }
+    return faces;
+  }
+
+  function inkPast(faces: InkFace[], r: number, g: number, b: number): boolean {
+    for (const f of faces) if (f.nx * r + f.ny * g + f.nz * b > f.d) return true;
+    return false;
+  }
+
+  // The nearest point of a face's triangle, as [x, y, z, den] (Ericson 5.1.5).
+  function inkClosest(f: InkFace, px: number, py: number, pz: number): [number, number, number, number] {
+    const [ax, ay, az] = f.a;
+    const [bx, by, bz] = f.b;
+    const [cx, cy, cz] = f.c;
+    const abx = bx - ax, aby = by - ay, abz = bz - az;
+    const acx = cx - ax, acy = cy - ay, acz = cz - az;
+    const d1 = abx * (px - ax) + aby * (py - ay) + abz * (pz - az);
+    const d2 = acx * (px - ax) + acy * (py - ay) + acz * (pz - az);
+    if (d1 <= 0 && d2 <= 0) return [ax, ay, az, 1];
+    const d3 = abx * (px - bx) + aby * (py - by) + abz * (pz - bz);
+    const d4 = acx * (px - bx) + acy * (py - by) + acz * (pz - bz);
+    if (d3 >= 0 && d4 <= d3) return [bx, by, bz, 1];
+    const vc = d1 * d4 - d3 * d2;
+    if (vc <= 0 && d1 >= 0 && d3 <= 0) {
+      const den = d1 - d3;
+      return [ax * den + abx * d1, ay * den + aby * d1, az * den + abz * d1, den];
+    }
+    const d5 = abx * (px - cx) + aby * (py - cy) + abz * (pz - cz);
+    const d6 = acx * (px - cx) + acy * (py - cy) + acz * (pz - cz);
+    if (d6 >= 0 && d5 <= d6) return [cx, cy, cz, 1];
+    const vb = d5 * d2 - d1 * d6;
+    if (vb <= 0 && d2 >= 0 && d6 <= 0) {
+      const den = d2 - d6;
+      return [ax * den + acx * d2, ay * den + acy * d2, az * den + acz * d2, den];
+    }
+    const va = d3 * d6 - d5 * d4;
+    if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) {
+      const den = d4 - d3 + (d5 - d6);
+      const w = d4 - d3;
+      return [bx * den + (cx - bx) * w, by * den + (cy - by) * w, bz * den + (cz - bz) * w, den];
+    }
+    const den = va + vb + vc;
+    return [ax * den + abx * vb + acx * vc, ay * den + aby * vb + acy * vc, az * den + abz * vb + acz * vc, den];
+  }
+
+  function nearestInkMix(faces: InkFace[], r: number, g: number, b: number): Rgb {
+    if (!inkPast(faces, r, g, b)) return [r, g, b];
+    let result: Rgb = [r, g, b];
+    let best = Infinity;
+    for (const f of faces) {
+      if (f.nx * r + f.ny * g + f.nz * b <= f.d) continue;
+      const [x, y, z, den] = inkClosest(f, r, g, b);
+      const ex = (x - r * den) / den, ey = (y - g * den) / den, ez = (z - b * den) / den;
+      const distance = ex * ex + ey * ey + ez * ez;
+      if (distance < best) {
+        best = distance;
+        const round = (num: number) => Math.floor((2 * num + den) / (2 * den));
+        result = [round(x), round(y), round(z)];
+      }
+    }
+    return result;
+  }
+
+  function inkReachOf(palette: readonly (readonly number[])[]): InkReach {
+    const key = palette.map((color) => color.join(",")).join(";");
+    let reach = inkReaches.get(key);
+    if (!reach) {
+      const faces = inkFaces(palette);
+      const grid = new Uint8Array(faces.length ? inkGridSize ** 3 * 3 : 0);
+      if (faces.length) {
+        let at = 0;
+        for (let i = 0; i < inkGridSize; i += 1) {
+          for (let j = 0; j < inkGridSize; j += 1) {
+            for (let k = 0; k < inkGridSize; k += 1) {
+              grid.set(nearestInkMix(faces, i * inkGridStep, j * inkGridStep, k * inkGridStep), at);
+              at += 3;
+            }
+          }
+        }
+      }
+      reach = { faces, grid };
+      inkReaches.set(key, reach);
+    }
+    return reach;
+  }
+
+  function pulledIntoInks(reach: InkReach, r: number, g: number, b: number): Rgb {
+    if (!inkPast(reach.faces, r, g, b)) return [r, g, b];
+    const n = inkGridSize;
+    const i = Math.min(Math.floor(r / inkGridStep), n - 2);
+    const j = Math.min(Math.floor(g / inkGridStep), n - 2);
+    const k = Math.min(Math.floor(b / inkGridStep), n - 2);
+    const fx = r - i * inkGridStep, fy = g - j * inkGridStep, fz = b - k * inkGridStep;
+    const corner = (di: number, dj: number, dk: number) => (((i + di) * n + j + dj) * n + k + dk) * 3;
+    let path: [number, number, number, number, number];
+    if (fx >= fy) {
+      if (fy >= fz) path = [corner(1, 0, 0), corner(1, 1, 0), fx, fy, fz];
+      else if (fx >= fz) path = [corner(1, 0, 0), corner(1, 0, 1), fx, fz, fy];
+      else path = [corner(0, 0, 1), corner(1, 0, 1), fz, fx, fy];
+    } else if (fz > fy) path = [corner(0, 0, 1), corner(0, 1, 1), fz, fy, fx];
+    else if (fz > fx) path = [corner(0, 1, 0), corner(0, 1, 1), fy, fz, fx];
+    else path = [corner(0, 1, 0), corner(1, 1, 0), fy, fx, fz];
+    const [c1, c2, w1, w2, w3] = path;
+    const c0 = corner(0, 0, 0);
+    const c3 = corner(1, 1, 1);
+    const grid = reach.grid;
+    const channel = (ch: number) => {
+      const g0 = grid[c0 + ch]!, g1 = grid[c1 + ch]!, g2 = grid[c2 + ch]!, g3 = grid[c3 + ch]!;
+      const acc = g0 * inkGridStep + w1 * (g1 - g0) + w2 * (g2 - g1) + w3 * (g3 - g2);
+      return Math.floor((2 * acc + inkGridStep) / (2 * inkGridStep));
+    };
+    return [channel(0), channel(1), channel(2)];
+  }
+
+  /** Every pixel of an RGB plane within the palette's reach, in place. */
+  function pullIntoInks(plane: Float32Array, palette: readonly (readonly number[])[]): void {
+    const reach = inkReachOf(palette);
+    if (!reach.faces.length) return;
+    let lastKey = -1;
+    let last: Rgb = [0, 0, 0];
+    for (let i = 0; i < plane.length; i += 3) {
+      const r = plane[i]!, g = plane[i + 1]!, b = plane[i + 2]!;
+      const key = (r << 16) | (g << 8) | b;
+      if (key !== lastKey) {
+        lastKey = key;
+        last = pulledIntoInks(reach, r, g, b);
+      }
+      plane[i] = last[0];
+      plane[i + 1] = last[1];
+      plane[i + 2] = last[2];
+    }
+  }
+
   /**
    * One palette index per pixel, Floyd-Steinberg dithered (7/16 right, 3/16
    * below left, 5/16 below, 1/16 below right), nearest colour by squared RGB
-   * distance. `channels` 1 reads the luma of each pixel against grey levels.
+   * distance. `channels` 1 reads the luma of each pixel against grey levels;
+   * with 3, each pixel is first pulled within the inks' reach, in place.
    */
   function ditherIndices(
     source: Float32Array,
@@ -251,6 +430,7 @@ export function createPanelPacker() {
     palette: readonly (readonly number[])[],
   ): Uint8Array {
     const out = new Uint8Array(width * height);
+    if (channels === 3) pullIntoInks(source, palette);
     // Two rows of carried error: this one and the next.
     let current = new Float32Array((width + 2) * channels);
     let next = new Float32Array((width + 2) * channels);

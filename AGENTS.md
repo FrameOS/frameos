@@ -1448,6 +1448,15 @@
   finished canvas. A new control-plane key goes through the cloud contract
   (`docs/cloud-frames-contract.json` + generator), the backend column, the SPA
   key lists AND the settings nav list in `FrameWorkspace.tsx`.
+- **A color the inks cannot mix is dithered as the nearest one they can**
+  (docs/asset-color-profiles.md "Colors the inks cannot mix"): every palette
+  dither first pulls a pixel outside the convex hull of the palette's colors
+  to the hull's nearest point, and leaves a color inside (every ink) exactly
+  as it is. The rule is `inkReach` in `utils/dither.nim`; its copies are the
+  SPA's `assetColors/inkReach.ts` (the parity vector), the preview package's
+  `frameos/wasm/src/inkReach.ts` (the `panel-dither.test.ts` digests, made by
+  the harness that test describes), the cloud's `panel-pack.ts` and the
+  backend's `app/utils/ink_reach.py`: change them together.
 
 ## Photos: `docs/photos.md` is the contract
 
