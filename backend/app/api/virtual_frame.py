@@ -43,6 +43,7 @@ from app.tasks.embedded_firmware import embedded_platform_spec_for_frame
 from app.utils import virtual_assets
 from app.utils.embedded_render import RenderQueueFull, render_scene_rgba_and_state
 from app.utils.events_contract_gen import BUILT_IN_SCENE_IDS
+from app.utils.ink_reach import pulled_into_inks
 from app.utils.refresh_interval import resolve_refresh_interval
 from app.utils.server_render import bump_render_revision
 
@@ -301,11 +302,12 @@ def _quantize(image, mode: str):
             "spectra6": [p for p in SPECTRA6_PALETTE if p[0] <= 255],
         }[mode]
     # Floyd-Steinberg dither against the panel palette — nearest-color alone
-    # looks terrible on photographic content.
+    # looks terrible on photographic content — each color the palette cannot
+    # mix first moved to the nearest one it can (app/utils/ink_reach.py).
     palette_image = Image.new("P", (1, 1))
     flat = [channel for color in palette for channel in color]
     palette_image.putpalette(flat + flat[:3] * (256 - len(palette)))
-    return image.convert("RGB").quantize(
+    return pulled_into_inks(image, palette).quantize(
         palette=palette_image, dither=Image.Dither.FLOYDSTEINBERG
     ).convert("RGB")
 

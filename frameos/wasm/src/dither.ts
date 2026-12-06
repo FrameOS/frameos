@@ -11,6 +11,8 @@
 // Display only. Nothing here changes what the scene renders — it re-colours
 // the finished frame the way the panel would.
 
+import { inkReachFor, pulledIntoInks } from './inkReach'
+
 /** A palette measured off a real display; the same tuples dither.nim holds. */
 type Rgb = readonly [number, number, number]
 
@@ -148,6 +150,13 @@ function ditherToPalette(
     palB[i] = palette[i]![2]
   }
 
+  // The inks' reach (inkReach.ts): a colour the palette cannot mix is moved
+  // to the nearest one it can as its row is loaded, before any error reaches
+  // it. A run of one colour is pulled once.
+  const reach = inkReachFor(palette)
+  let lastKey = -1
+  let last: [number, number, number] = [0, 0, 0]
+
   let curRow = new Uint8Array(width * 3)
   let nextRow = new Uint8Array(width * 3)
   const loadRow = (row: Uint8Array, y: number) => {
@@ -157,6 +166,21 @@ function ditherToPalette(
       row[x * 3 + 1] = data[source + 1]!
       row[x * 3 + 2] = data[source + 2]!
       source += 4
+    }
+    if (reach.faces.length > 0) {
+      for (let x = 0; x < width; x += 1) {
+        const r = row[x * 3 + 0]!
+        const g = row[x * 3 + 1]!
+        const b = row[x * 3 + 2]!
+        const key = (r << 16) | (g << 8) | b
+        if (key !== lastKey) {
+          lastKey = key
+          last = pulledIntoInks(reach, r, g, b)
+        }
+        row[x * 3 + 0] = last[0]
+        row[x * 3 + 1] = last[1]
+        row[x * 3 + 2] = last[2]
+      }
     }
   }
   const push = (row: Uint8Array, x: number, er: number, eg: number, eb: number, weight: number) => {

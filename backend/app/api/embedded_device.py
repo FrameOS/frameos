@@ -80,6 +80,7 @@ from app.utils.embedded_render import RenderQueueFull, render_scene_rgba_and_sta
 from app.utils.embedded_scene_import import scene_import_pending, start_scene_import
 from app.utils.events_contract_gen import BUILT_IN_SCENE_IDS
 from app.utils.frame_commands import pending_command_types, previewed_scenes
+from app.utils.ink_reach import pulled_into_inks
 from app.utils.server_render import (
     PRERENDER_MAX_SKEW_SECONDS,
     SERVER_RENDERED_BOARD_SCENE,
@@ -195,7 +196,9 @@ def _dithered_indices(image, palette: list[tuple[int, int, int]]) -> bytes:
         flat.extend(entry)
     reference = Image.new("P", (1, 1))
     reference.putpalette(flat)
-    return image.convert("RGB").quantize(
+    # A color the palette cannot mix is dithered as the nearest one it can
+    # (app/utils/ink_reach.py, as the runtime's dither does).
+    return pulled_into_inks(image, palette).quantize(
         palette=reference, dither=Image.Dither.FLOYDSTEINBERG).tobytes()
 
 

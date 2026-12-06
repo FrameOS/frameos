@@ -167,13 +167,15 @@ suite "asset colour profiles":
   test "dither parity vector for the frontend preview":
     # forEachPaletteDithered on the same gradient against the Spectra table
     # (hole included), jitter amplitude 8: the indices the TypeScript port
-    # (frontend/src/utils/assetColors/dither.ts) must reproduce exactly.
+    # (frontend/src/utils/assetColors/dither.ts) must reproduce exactly. Most
+    # of the gradient is past the inks, so this pins the inks' reach
+    # (inkReach.ts) too (made again 2026-12-06 when the reach came).
     let image = gradient(8, 4)
     var indices: seq[int] = @[]
     image.forEachPaletteDithered(spectra6ColorPalette, x, y, index):
       indices.add(index)
-    check indices == @[0, 0, 0, 3, 3, 3, 3, 3, 5, 5, 5, 5, 1, 3, 1, 3,
-      6, 6, 1, 2, 1, 1, 2, 1, 5, 6, 6, 1, 2, 1, 2, 1]
+    check indices == @[0, 6, 0, 3, 3, 3, 6, 3, 5, 6, 5, 5, 1, 6, 1, 2,
+      6, 5, 2, 1, 2, 1, 2, 1, 5, 1, 6, 1, 2, 1, 2, 2]
 
 suite "the frame's automatic fit":
   setup:

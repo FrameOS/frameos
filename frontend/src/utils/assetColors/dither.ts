@@ -4,9 +4,11 @@
  * photo will look like on the panel: Floyd–Steinberg with integer error
  * split by `div 16` (truncating), clipped into the neighbour at every step,
  * first-minimum Manhattan palette search, and a per-pixel threshold jitter
- * on the pick only (amplitude 8). The runtime's test pins the index vector
+ * on the pick only (amplitude 8), each pixel first pulled within the inks'
+ * reach (inkReach.ts). The runtime's test pins the index vector
  * this must reproduce (`test_asset_colors.nim`, "dither parity vector").
  */
+import { inkReachFor, pulledIntoInks } from './inkReach'
 import type { RgbTriplet } from './profile'
 
 export const DITHER_JITTER_DEFAULT_AMP = 8
@@ -53,12 +55,33 @@ export function ditherPaletteIndices(
   // the error already pushed into them.
   let curRow = new Int32Array(width * 3)
   let nextRow = new Int32Array(width * 3)
+  // The inks' reach (inkReach.ts): a color the palette cannot mix is moved
+  // to the nearest one it can as its row is loaded, before any error reaches
+  // it. A run of one color is pulled once.
+  const reach = inkReachFor(palette)
+  let lastKey = -1
+  let last: RgbTriplet = [0, 0, 0]
   const loadRow = (row: Int32Array, y: number): void => {
     const start = y * width * 4
     for (let x = 0; x < width; x++) {
       row[x * 3] = pixels[start + x * 4] ?? 0
       row[x * 3 + 1] = pixels[start + x * 4 + 1] ?? 0
       row[x * 3 + 2] = pixels[start + x * 4 + 2] ?? 0
+    }
+    if (reach.faces.length > 0) {
+      for (let x = 0; x < width; x++) {
+        const r = row[x * 3] ?? 0
+        const g = row[x * 3 + 1] ?? 0
+        const b = row[x * 3 + 2] ?? 0
+        const key = (r << 16) | (g << 8) | b
+        if (key !== lastKey) {
+          lastKey = key
+          last = pulledIntoInks(reach, r, g, b)
+        }
+        row[x * 3] = last[0]
+        row[x * 3 + 1] = last[1]
+        row[x * 3 + 2] = last[2]
+      }
     }
   }
   const push = (row: Int32Array, x: number, er: number, eg: number, eb: number, weight: number): void => {
