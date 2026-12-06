@@ -28,6 +28,8 @@ export default tseslint.config(
       "**/src/test/shared-spa/frame-secrets-mirror.test.ts",
       // Mounts the real frameLogic and framesModel, as above.
       "**/src/test/shared-spa/frame-form-after-broadcast.test.ts",
+      // Imports frameLogic's scene comparison: the same import graph.
+      "**/src/test/shared-spa/scene-save-compares-equal.test.ts",
       // Same exclusion, same reason: mounts the real framesModel, whose
       // import graph reaches the legacy workspace components.
       "**/src/test/shared-spa/cloud-scene-deploy.test.ts",
