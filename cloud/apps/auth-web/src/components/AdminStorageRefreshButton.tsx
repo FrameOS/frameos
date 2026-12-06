@@ -3,6 +3,7 @@
 import { RefreshCw } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { adminRequest } from "../lib/admin-request";
 
 // "Measure again" on /admin/storage. The request waits for the sweep — an
 // admin who asked for fresh numbers wants the fresh numbers, not a promise
@@ -17,13 +18,17 @@ export function AdminStorageRefreshButton({ running }: { running: boolean }) {
     setBusy(true);
     setError(undefined);
     try {
-      const response = await fetch("/api/admin/storage/refresh", {
-        headers: { "content-type": "application/json" },
+      const answer = await adminRequest({
+        label: "Measure storage again",
         method: "POST",
+        url: "/api/admin/storage/refresh",
       });
-      if (!response.ok) {
+      if (!answer) {
+        return;
+      }
+      if (!answer.response.ok) {
         setError(
-          response.status === 429
+          answer.response.status === 429
             ? "Too many refreshes. Wait a few minutes."
             : "Could not measure storage. Try again in a moment.",
         );

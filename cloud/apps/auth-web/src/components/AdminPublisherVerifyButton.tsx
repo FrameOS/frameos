@@ -3,6 +3,7 @@
 import { BadgeCheck, BadgeMinus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { adminRequest } from "../lib/admin-request";
 
 // Verified-publisher trust mark: surfaced as a badge in the store and as a
 // trust signal in the AI chat's store search.
@@ -28,12 +29,16 @@ export function AdminPublisherVerifyButton({
     }
     setBusy(true);
     setError(false);
-    const response = await fetch(`/api/admin/publishers/${accountId}`, {
-      body: JSON.stringify({ verified_publisher: !verified }),
-      headers: { "content-type": "application/json" },
+    const answer = await adminRequest({
+      body: { verified_publisher: !verified },
+      label: verified ? `Unverify ${ownerLabel}` : `Verify ${ownerLabel}`,
       method: "PATCH",
+      url: `/api/admin/publishers/${accountId}`,
     });
-    if (response.ok) {
+    if (!answer) {
+      return;
+    }
+    if (answer.response.ok) {
       router.refresh();
     } else {
       setError(true);

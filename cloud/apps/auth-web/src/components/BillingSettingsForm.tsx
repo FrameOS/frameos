@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { adminRefusalText, adminRequest } from "../lib/admin-request";
 import { previewMicrosInput } from "../lib/format";
 
 export type BillingSettingsValues = {
@@ -44,8 +45,8 @@ export function BillingSettingsForm({
     }
     setBusy(true);
     setMessage(null);
-    const response = await fetch("/api/admin/billing/settings", {
-      body: JSON.stringify({
+    const answer = await adminRequest({
+      body: {
         settings: {
           ai_margin_percent: margin,
           ai_metering_mode: mode,
@@ -53,17 +54,20 @@ export function BillingSettingsForm({
           payg_overdraft_micros: overdraft,
           shared_key_daily_cap_micros: sharedCap,
         },
-      }),
-      headers: { "content-type": "application/json" },
+      },
+      label: "Save the billing settings",
       method: "POST",
+      url: "/api/admin/billing/settings",
     });
-    const payload = await response.json().catch(() => ({}));
+    if (!answer) {
+      return;
+    }
     setBusy(false);
-    if (response.ok) {
+    if (answer.response.ok) {
       setMessage("Saved.");
       router.refresh();
     } else {
-      setMessage(payload.detail ?? `Failed: ${payload.error ?? response.status}`);
+      setMessage(adminRefusalText(answer));
     }
   }
 

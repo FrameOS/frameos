@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { adminRefusalText, adminRequest } from "../lib/admin-request";
 
 export type GroupOption = { id: string; name: string };
 
@@ -26,21 +27,20 @@ export function LedgerAccountGroupSelect({
   async function assign(next: string) {
     setBusy(true);
     setError(null);
-    const response = await fetch("/api/admin/billing/groups", {
-      body: JSON.stringify({
-        action: "assign",
-        groupId: next || null,
-        ledgerAccountId,
-      }),
-      headers: { "content-type": "application/json" },
+    const answer = await adminRequest({
+      body: { action: "assign", groupId: next || null, ledgerAccountId },
+      label: "Change the reporting group",
       method: "POST",
+      url: "/api/admin/billing/groups",
     });
-    const payload = await response.json().catch(() => ({}));
+    if (!answer) {
+      return;
+    }
     setBusy(false);
-    if (response.ok) {
+    if (answer.response.ok) {
       router.refresh();
     } else {
-      setError(payload.detail ?? `Failed: ${payload.error ?? response.status}`);
+      setError(adminRefusalText(answer));
     }
   }
 
@@ -76,20 +76,23 @@ export function CreateLedgerGroupForm() {
     event.preventDefault();
     setBusy(true);
     setMessage(null);
-    const response = await fetch("/api/admin/billing/groups", {
-      body: JSON.stringify({ action: "create", code, name }),
-      headers: { "content-type": "application/json" },
+    const answer = await adminRequest({
+      body: { action: "create", code, name },
+      label: `Add the group ${name || code}`,
       method: "POST",
+      url: "/api/admin/billing/groups",
     });
-    const payload = await response.json().catch(() => ({}));
+    if (!answer) {
+      return;
+    }
     setBusy(false);
-    if (response.ok) {
+    if (answer.response.ok) {
       setCode("");
       setName("");
       setMessage("Created.");
       router.refresh();
     } else {
-      setMessage(payload.detail ?? `Failed: ${payload.error ?? response.status}`);
+      setMessage(adminRefusalText(answer));
     }
   }
 

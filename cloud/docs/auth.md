@@ -301,8 +301,14 @@ standard sign-in holds the account to: sudo mode is "prove it again", not
   `POST /api/device/revoke` (revoking a linked backend or frame), for
   `DELETE /api/frames/{id}`, for second-factor enrolment, and for every
   `/api/admin/*` mutation (`getSuperadminContext({ mutation: true })` —
-  granting superadmin, deleting an account, posting a journal entry; the
-  admin tables follow the 403 to `/login/reauth` like any other button).
+  granting superadmin, deleting an account, posting a journal entry, giving
+  a plan). An admin control sends its change through `adminRequest`
+  (`src/lib/admin-request.ts`): on the 403 it keeps the request, goes to
+  `/login/reauth`, and `AdminReauthResume` (in `AdminNav`, so on every admin
+  page) sends it again on the way back and reloads the page, so the operator
+  neither fills the form in again nor sees "reauth_required". A control that
+  calls `fetch` on `/api/admin/` itself fails `AdminReauthResume.test.tsx`
+  unless it handles the 403 (`BillingPlanSyncButton`, `AdminUsersTable`).
   Every `/api/admin/*` route is cookie-only; the nightly accounting job
   does not go through `getSuperadminContext` at all but through its own
   job-token kind (`fc_apijob_…`, `authenticateJobToken`), which opens

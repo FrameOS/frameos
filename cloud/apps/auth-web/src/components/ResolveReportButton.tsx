@@ -3,6 +3,7 @@
 import { Check } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { adminRequest } from "../lib/admin-request";
 
 export function ResolveReportButton({ reportId }: { reportId: string }) {
   const router = useRouter();
@@ -12,12 +13,16 @@ export function ResolveReportButton({ reportId }: { reportId: string }) {
   async function resolve() {
     setBusy(true);
     setError(false);
-    const response = await fetch(`/api/admin/reports/${reportId}`, {
-      body: JSON.stringify({ status: "resolved" }),
-      headers: { "content-type": "application/json" },
+    const answer = await adminRequest({
+      body: { status: "resolved" },
+      label: "Resolve the report",
       method: "PATCH",
+      url: `/api/admin/reports/${reportId}`,
     });
-    if (response.ok) {
+    if (!answer) {
+      return;
+    }
+    if (answer.response.ok) {
       router.refresh();
     } else {
       setError(true);

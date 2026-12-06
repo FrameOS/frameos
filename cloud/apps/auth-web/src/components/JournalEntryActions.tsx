@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { adminRefusalText, adminRequest } from "../lib/admin-request";
 
 // Reversing an entry, from the row it is on. There is no "edit" and there
 // never will be: a wrong entry is mirrored leg for leg and, if something
@@ -39,22 +40,20 @@ export function JournalEntryActions({
     }
     setBusy(true);
     setError(null);
-    const response = await fetch("/api/admin/billing/journal", {
-      body: JSON.stringify({
-        accountId,
-        action: "reverse",
-        entryId,
-        reason: reason.trim(),
-      }),
-      headers: { "content-type": "application/json" },
+    const answer = await adminRequest({
+      body: { accountId, action: "reverse", entryId, reason: reason.trim() },
+      label: "Reverse the entry",
       method: "POST",
+      url: "/api/admin/billing/journal",
     });
-    const payload = await response.json().catch(() => ({}));
+    if (!answer) {
+      return;
+    }
     setBusy(false);
-    if (response.ok) {
+    if (answer.response.ok) {
       router.refresh();
     } else {
-      setError(payload.detail ?? `Failed: ${payload.error ?? response.status}`);
+      setError(adminRefusalText(answer));
     }
   }
 

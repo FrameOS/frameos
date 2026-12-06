@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { AdminReauthResume } from "./AdminReauthResume";
 
 const sections = [
   { href: "/admin", key: "overview", label: "Overview" },
@@ -19,30 +20,35 @@ export type AdminNavCounts = Partial<
   Record<(typeof sections)[number]["key"], number>
 >;
 
-// The stable tab bar every /admin page shows, mirroring AccountNav.
+// The stable tab bar every /admin page shows, mirroring AccountNav. Under it,
+// the change an operator asked for before /login/reauth, sent again on the way
+// back (AdminReauthResume, lib/admin-request.ts).
 export function AdminNav({ counts }: { counts?: AdminNavCounts }) {
   const pathname = usePathname();
   return (
-    <nav aria-label="Admin sections" className="subnav">
-      {sections.map((section) => {
-        const count = counts?.[section.key];
-        return (
-          <Link
-            className={
-              pathname === section.href
-                ? "subnav__link subnav__link--active"
-                : "subnav__link"
-            }
-            href={section.href}
-            key={section.href}
-          >
-            {section.label}
-            {count !== undefined ? (
-              <span className="subnav__count">{count}</span>
-            ) : null}
-          </Link>
-        );
-      })}
-    </nav>
+    <>
+      <nav aria-label="Admin sections" className="subnav">
+        {sections.map((section) => {
+          const count = counts?.[section.key];
+          return (
+            <Link
+              className={
+                pathname === section.href
+                  ? "subnav__link subnav__link--active"
+                  : "subnav__link"
+              }
+              href={section.href}
+              key={section.href}
+            >
+              {section.label}
+              {count !== undefined ? (
+                <span className="subnav__count">{count}</span>
+              ) : null}
+            </Link>
+          );
+        })}
+      </nav>
+      <AdminReauthResume />
+    </>
   );
 }
