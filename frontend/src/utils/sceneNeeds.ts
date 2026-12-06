@@ -17,7 +17,9 @@
  *   command), which an ESP32 and a cloud-managed frame refuse.
  * - `video`: it plays video or reads frames of one (`frameos.video`,
  *   `videoFrame`, `videoInfo`: docs/video.md), which takes a Raspberry Pi
- *   with ffmpeg. An ESP32 cannot; a cloud-managed Pi can.
+ *   with ffmpeg. An ESP32 cannot; a cloud-managed Pi can. A scene that plays
+ *   it where it can and does without elsewhere states its needs without it
+ *   (Files lists no videos on an ESP32).
  * - `accelerometer`: it is moved by tilting, flicking or shaking the frame
  *   (`frameos.accelerometer()`, or the `tilt`, `flick`, `shake` and
  *   `orientation` events: docs/accelerometer.md), which a frame with an
@@ -33,8 +35,9 @@
  *
  * A scene that knows better says so: `settings.needs`, a list of these, is
  * taken as it is for that scene (a game that turns into a slow puzzle on
- * e-paper redraws many times a second on an LCD but needs no fast screen).
- * `linux` is added from the risk flags whatever it says.
+ * e-paper redraws many times a second on an LCD but needs no fast screen), so
+ * a scene that states its needs and cannot do without video names `video`
+ * there. `linux` is added from the risk flags whatever it says.
  *
  * The cloud store works them out at publish time and keeps them on the
  * version (`needs`, cloud/apps/auth-web/src/lib/store.ts), beside the risk
@@ -239,9 +242,6 @@ export function sceneNeedsForScene(scene: unknown, riskFlags: readonly string[] 
     ) {
       needs.add('round')
     }
-    if (codeOf(entry).some((text) => VIDEO_CALL.test(text))) {
-      needs.add('video')
-    }
     const stated = settingsOf(entry).needs
     if (Array.isArray(stated)) {
       for (const need of stated) {
@@ -250,6 +250,9 @@ export function sceneNeedsForScene(scene: unknown, riskFlags: readonly string[] 
         }
       }
       continue
+    }
+    if (codeOf(entry).some((text) => VIDEO_CALL.test(text))) {
+      needs.add('video')
     }
     const interval = refreshIntervalOf(entry)
     if (!isLayout(entry) && interval !== null && interval < 1) {

@@ -1401,7 +1401,9 @@
   plays it. A new source of frames goes through the same guard.
 - Scenes that call these need `video` (`utils/sceneNeeds.ts` `VIDEO_CALL`,
   the backend's `_scenes_use_ffmpeg` installs `ffmpeg` on Raspberry Pi OS, an
-  ESP32's store asks `without=video`): keep the three alike. The samples are
+  ESP32's store asks `without=video`): keep the three alike. A scene that
+  states `settings.needs` is taken at its word, `video` included: Files plays
+  video on a Pi, lists none on an ESP32 and states its needs without it. The samples are
   Video player, Files (its viewer), Immich videos, Camera wall, Video from
   URL, Archive films and Slow movie, all out of the playground.
 

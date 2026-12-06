@@ -54,10 +54,12 @@ A scenes file is a JSON array of scenes. Each scene is
 - `settings.needs` (optional): what the scene needs of a frame, when the store
   would read it wrong from the scene: a list of `"fast"` (a fast screen),
   `"touch"` (taps or a mouse), `"keys"` (a keyboard), `"buttons"` (the frame's
-  buttons). Leave it out and the store works it out (a `refreshInterval`
-  under a second is `"fast"`). Set it when the scene adapts: a game that
-  animates on an LCD and turns into a slow puzzle on e-paper says
-  `["touch", "keys", "buttons"]`.
+  buttons), `"video"` (it plays video). Leave it out and the store works it
+  out (a `refreshInterval` under a second is `"fast"`, a `frameos.video` call
+  is `"video"`). Set it when the scene adapts: a game that animates on an LCD
+  and turns into a slow puzzle on e-paper says `["touch", "keys", "buttons"]`.
+  A list you set is the whole answer: a scene that plays video names
+  `"video"` in it.
 - `settings.round` (optional): `true` when the scene works on a round screen
   (see [Round panels](#round-panels)): the store shows it as "Round screen"
   and gives it first to round frames. Code that reads `context.round` or

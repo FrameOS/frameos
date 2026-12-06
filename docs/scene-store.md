@@ -201,7 +201,10 @@ out what it cannot run (`without=fast` on a slow panel, `linux,video` on an ESP3
 and puts what fits first: `prefer=fast` on a fast panel, `round` on a round
 one, `accelerometer` on a frame with one (`app.frame.accelerometer`; the
 Scene store asks `prefer=round,accelerometer,fast` as it applies, the first
-weighing most). Round and accelerometer rule nothing out: a scene that reads
+weighing most). A scene that states `settings.needs` is taken at its word,
+`video` included: Files plays video on a Pi and lists none on an ESP32, so it
+states its needs without it; `linux` comes from the risk flags whatever a scene
+says. Round and accelerometer rule nothing out: a scene that reads
 the accelerometer plays by touch or keys elsewhere. Touch and keys rule nothing out: the frame's buttons and
 its pages reach any scene. Versions from before the column are read by
 `pnpm --filter @frameos-cloud/auth-web scene:backfill-needs`.
