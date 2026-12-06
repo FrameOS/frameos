@@ -1954,28 +1954,75 @@ static void usb_disk_file_free(void *bytes)
     heap_caps_free(bytes);
 }
 
-/* The PNG of a 200 into PSRAM and onto the stick. */
+/* Why a USB disk's picture was not taken, in the frame's log: its console
+ * says it too, but a stick board's USB is the stick, so nobody reads that. */
+static void log_usb_disk_file_refused(const char *reason, long long bytes)
+{
+    char line[128];
+    snprintf(line, sizeof(line), "{\"event\":\"usb_disk:refused\",\"source\":\"esp32\",\"reason\":\"%s\",\"bytes\":%lld}",
+             reason, bytes);
+    frameos_nim_log_hook(line);
+}
+
+/* The PNG of a 200 into PSRAM and onto the stick. Its size as the answer
+ * states it, or, where it states none (sent in chunks: the cloud behind
+ * Cloudflare does), read to its end into room for the largest picture this
+ * board takes, and the rest of that room given back. */
 static bool usb_disk_take_file(esp_http_client_handle_t client, remote_pull_t *pull, size_t max)
 {
-    int64_t length = esp_http_client_get_content_length(client);
-    if (length <= 8 || (uint64_t)length > max) {
-        ESP_LOGE(TAG, "pull: a USB disk's picture of %lld bytes, %u at most", (long long)length, (unsigned)max);
+    int64_t stated = esp_http_client_get_content_length(client);
+    if (stated > 0 && (uint64_t)stated > max) {
+        ESP_LOGE(TAG, "pull: a USB disk's picture of %lld bytes, %u at most", (long long)stated, (unsigned)max);
+        log_usb_disk_file_refused("too-large", (long long)stated);
         return false;
     }
-    uint8_t *bytes = heap_caps_malloc((size_t)length, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    size_t room = stated > 0 ? (size_t)stated : max;
+    uint8_t *bytes = room > 0 ? heap_caps_malloc(room, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) : NULL;
     if (!bytes) {
-        ESP_LOGE(TAG, "pull: no room for a %lld byte picture", (long long)length);
+        ESP_LOGE(TAG, "pull: no room for a %u byte picture", (unsigned)room);
+        log_usb_disk_file_refused("no-room", (long long)room);
         return false;
     }
+    size_t got = 0;
+    bool whole;
+    if (stated > 0) {
+        whole = read_answer(client, bytes, room);
+        got = whole ? room : 0;
+    } else {
+        int r;
+        while (got < room && (r = esp_http_client_read(client, (char *)bytes + got, (int)(room - got))) > 0) {
+            got += (size_t)r;
+        }
+        /* In chunks, the last one says it is the last. An answer with neither
+         * a size nor chunks is read to its close but never complete: refused
+         * as ended-early. */
+        whole = esp_http_client_is_complete_data_received(client);
+        if (!whole && got == room) {
+            ESP_LOGE(TAG, "pull: a USB disk's picture over %u bytes", (unsigned)max);
+            log_usb_disk_file_refused("too-large", (long long)got);
+            heap_caps_free(bytes);
+            return false;
+        }
+        if (whole && got > 8 && got < room) {
+            uint8_t *fitted = heap_caps_realloc(bytes, got, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+            if (fitted) bytes = fitted;
+        }
+    }
+    /* A PNG starts with its signature and ends with its IEND chunk (its
+     * length, its name, its CRC): a picture cut short is never put on the
+     * stick, however the answer came. */
     static const uint8_t png[8] = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'};
-    if (!read_answer(client, bytes, (size_t)length) || memcmp(bytes, png, sizeof(png)) != 0) {
+    bool ended = whole && got >= 20 && memcmp(bytes + got - 8, "IEND", 4) == 0;
+    if (!ended || memcmp(bytes, png, sizeof(png)) != 0) {
         ESP_LOGE(TAG, "pull: the plane's picture is no PNG, or it ended early");
+        log_usb_disk_file_refused(ended ? "not-png" : "ended-early", (long long)got);
         heap_caps_free(bytes);
         return false;
     }
-    pull->wire_bytes = (size_t)length;
-    if (!fos_usb_disk_show_file(bytes, (size_t)length, "png", usb_disk_file_free)) {
+    pull->wire_bytes = got;
+    if (!fos_usb_disk_show_file(bytes, got, "png", usb_disk_file_free)) {
         ESP_LOGE(TAG, "pull: the USB disk is not running");
+        log_usb_disk_file_refused("stick-stopped", (long long)got);
         heap_caps_free(bytes);
         return false;
     }

@@ -238,6 +238,13 @@ The backend's `scene_png_for_board` (`backend/app/api/embedded_device.py`) and
 the cloud's `pngForBoard` (`src/lib/usb-disk-picture.ts`) are the same rule.
 There is no FOSB, no version 2 delta and no picture drawn ahead of a wake: the
 board serves the file as it came. The ETag and the 304 work as for every pull.
+The board needs no `Content-Length`: an answer that states none (the cloud's
+comes through Cloudflare in chunks) is read to its end into room for the
+largest picture it takes, the rest given back. A picture is put on the stick
+only whole, with the PNG signature at its start and its `IEND` at its end; one
+the board refuses says why in the frame's log (`usb_disk:refused`: `too-large`,
+`no-room`, `ended-early`, `not-png`, `stick-stopped`), since a stick board's
+USB is the stick and nobody reads its console.
 
 What a thin client does not do (yet):
 
