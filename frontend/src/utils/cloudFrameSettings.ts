@@ -205,6 +205,24 @@ export function cloudFrameSupportsCpuMode(frameosVersion: string | null | undefi
   return cloudFrameSupportsSettingsFrom(cpuModeCloudFrameSettingsMinVersion, frameosVersion)
 }
 
+/** Firmware from here on takes the experimental e-paper waveform. */
+export const epaperWaveformCloudFrameSettingsMinVersion = '2026.12.2'
+
+/**
+ * `epaper_waveform` (docs/epaper-waveforms.md; frame.json
+ * `deviceConfig.epaperWaveform`, an ESP32's NVS `epd_waveform`): the panel
+ * driver takes it at init, so the frame restarts. Both profiles learned it in
+ * the same release. Callers gate on cloudFrameSupportsEpaperWaveform; below
+ * the floor the field renders disabled with the reason.
+ */
+export const epaperWaveformCloudFrameSettingKeys: readonly LinuxKey[] = linuxKeysSince(
+  epaperWaveformCloudFrameSettingsMinVersion
+).filter((key) => key === 'epaper_waveform')
+
+export function cloudFrameSupportsEpaperWaveform(frameosVersion: string | null | undefined): boolean {
+  return cloudFrameSupportsSettingsFrom(epaperWaveformCloudFrameSettingsMinVersion, frameosVersion)
+}
+
 /**
  * The events a rule may `emit`: the contract's, those the `eventMap` origin
  * is allowed to say (docs/events-contract.json `origins`), the same list the
@@ -481,6 +499,8 @@ export const allCloudFrameSettingKeys: readonly CloudFrameSettingKey[] = Array.f
     ...esp32FrameSettingsOnScreenCloudFrameSettingKeys,
     // Both profiles' since 2026.11.15, so no longer among the ESP32-only keys.
     ...cpuModeCloudFrameSettingKeys,
+    // Both profiles' since 2026.12.2.
+    ...epaperWaveformCloudFrameSettingKeys,
     ...esp32PowerSettingKeys,
   ])
 )

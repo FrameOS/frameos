@@ -362,6 +362,63 @@ export function AutoRotateField(): JSX.Element | null {
 }
 
 /**
+ * "Waveform" (`epaper_waveform`, docs/epaper-waveforms.md): an experimental
+ * e-paper waveform in place of the panel's own, only on a panel that offers
+ * one. The one picked says what it does, its warning and whose work it is.
+ * Also set on the frame's own screen (its frame page), which this follows.
+ */
+export function EpaperWaveformField(): JSX.Element | null {
+  const { epaperWaveform, setEpaperWaveform } = useFrameSettings()
+  if (!epaperWaveform) {
+    return null
+  }
+  const { picked, options, disabledReason, appliedNote } = epaperWaveform
+  return (
+    <fieldset disabled={disabledReason !== undefined} className="min-w-0 space-y-1 @md:flex @md:gap-2">
+      <Label className="@md:w-1/3">
+        Waveform
+        <Tooltip
+          title={
+            disabledReason ??
+            'How the panel moves its ink. Stock is what its maker wrote; the others are experimental. Also set on the frame itself, on its settings page.'
+          }
+        />
+      </Label>
+      <div className="w-full space-y-2">
+        <Select
+          name="epaper_waveform"
+          value={picked.id}
+          onChange={setEpaperWaveform}
+          options={options.map((wave) => ({
+            value: wave.id,
+            label: wave.code === 0 ? `${wave.title} (the panel's own)` : `${wave.title} (experimental)`,
+          }))}
+        />
+        <p className="frameos-muted text-xs">{picked.summary}</p>
+        {picked.code !== 0 ? (
+          <>
+            <p className="text-xs font-semibold text-amber-600" role="alert">
+              {picked.warning}
+            </p>
+            <p className="frameos-muted text-xs" data-testid="epaper-waveform-credit">
+              From{' '}
+              <a className="frameos-link" href={picked.credit.url} target="_blank" rel="noopener noreferrer">
+                {picked.credit.work}
+              </a>{' '}
+              by{' '}
+              <a className="frameos-link" href={picked.credit.authorUrl} target="_blank" rel="noopener noreferrer">
+                {picked.credit.author}
+              </a>{' '}
+              ({picked.credit.license}). {appliedNote}
+            </p>
+          </>
+        ) : null}
+      </div>
+    </fieldset>
+  )
+}
+
+/**
  * The buzzer a press sounds, under the buttons it answers for (ESP32 only).
  * A GPIO like the battery pins next door: empty leaves the board's own (its
  * preset's), -1 turns the beep off. The pitch below it is in Hz; empty

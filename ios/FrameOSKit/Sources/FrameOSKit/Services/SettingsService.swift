@@ -202,6 +202,28 @@ public struct CpuModeChoice: Sendable, Equatable {
     }
 }
 
+/// "Waveform" for a frame whose panel offers an experimental one
+/// (docs/epaper-waveforms.md; the SPA's EpaperWaveformField). Stock is the
+/// panel's own; a picked one says what it does, its warning and whose work
+/// it is.
+public struct EpaperWaveformChoice: Sendable, Equatable {
+    public var options: [EpaperWaveform]
+    public var disabledReason: String?
+    /// When the frame takes a change.
+    public var appliedNote: String
+
+    public static let explanation = "How the panel moves its ink. Stock is what its maker wrote; the others are "
+        + "experimental. Also set on the frame itself, on its settings page."
+
+    /// The footer under the picker for the waveform `id`.
+    public func text(for id: String) -> String {
+        if let disabledReason { return disabledReason }
+        let wave = EpaperWaveforms.waveform(id)
+        if wave.isStock { return Self.explanation + " " + wave.summary }
+        return [wave.summary, wave.warning, wave.creditLine, appliedNote].joined(separator: " ")
+    }
+}
+
 extension FrameOSService {
     /// The settings the app edits for this frame, by wire name. On the cloud
     /// it is what the contract lets this frame's profile and firmware take;
@@ -267,7 +289,9 @@ extension FrameOSService {
     /// Settings the app edits by their cloud name that a backend keeps in an
     /// ESP32's device_config, under the camelCase name (`cpu_mode` a Pi's
     /// too: app/utils/cpu_mode.py).
-    static let deviceConfigSettings: [(String, String)] = [("render_mode", "renderMode"), ("cpu_mode", "cpuMode")]
+    static let deviceConfigSettings: [(String, String)] = [
+        ("render_mode", "renderMode"), ("cpu_mode", "cpuMode"), ("epaper_waveform", "epaperWaveform"),
+    ]
 
     // MARK: where the scenes run, and the processor speed (Settings, Power)
 
@@ -350,6 +374,46 @@ extension FrameOSService {
         }
         let mode = value?.stringValueIfString ?? "auto"
         return CpuModeChoice.options.contains { $0.value == mode } ? mode : "auto"
+    }
+
+    /// "Waveform" for this frame (the SPA's EpaperWaveformField), or nil: only
+    /// a panel the table lists (a Pi's `device`, an ESP32's reported `panel`)
+    /// offers more than its own. Cloud: gated on the firmware that takes
+    /// `epaper_waveform`.
+    public func epaperWaveformChoice(_ frame: Frame) -> EpaperWaveformChoice? {
+        let hardwareDevice = kind == .cloud ? frame.hardware["device"]?.stringValueIfString : nil
+        let options = EpaperWaveforms.offered(by: [frame.device, frame.hardware["panel"]?.stringValueIfString, hardwareDevice])
+        guard options.count > 1, frame.hardware["platform"]?.stringValue != "virtual" else { return nil }
+        switch kind {
+        case .cloud:
+            let contract = CloudSettingsContract.shared
+            let profile = CloudSettingsContract.profile(for: frame)
+            let since = contract.since("epaper_waveform", profile: profile) ?? ""
+            return EpaperWaveformChoice(
+                options: options,
+                disabledReason: contract.keys(for: frame).contains("epaper_waveform")
+                    ? nil : "Experimental waveforms need FrameOS \(since) or newer on the frame.",
+                appliedNote: "Saving restarts the frame."
+            )
+        case .backend:
+            return EpaperWaveformChoice(
+                options: options,
+                disabledReason: nil,
+                appliedNote: frame.isEmbedded
+                    ? "The frame takes it at its next settings check (FrameOS 2026.12.2 or newer) and restarts."
+                    : "The frame takes it with the next deploy (FrameOS 2026.12.2 or newer)."
+            )
+        }
+    }
+
+    /// The waveform the frame is set to (cloud: else what it reports), `stock` by default.
+    public func epaperWaveform(_ frame: Frame) -> String {
+        let value: JSONValue?
+        switch kind {
+        case .cloud: value = frame["epaper_waveform"].nonNull ?? frame.hardware["epaperWaveform"]
+        case .backend: value = frame.deviceConfig["epaperWaveform"].nonNull ?? frame.deviceConfig["epaper_waveform"]
+        }
+        return EpaperWaveforms.waveform(value?.stringValueIfString).id
     }
 
     func embeddedPlatform(_ frame: Frame) -> String? {

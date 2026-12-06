@@ -483,6 +483,10 @@ export const FRAME_KEYS: (keyof FrameType)[] = [
   // The processor speed: a cloud setting of both profiles since 2026.11.15
   // (a Pi's CPU governor), so no longer one of the ESP32-only keys above.
   'cpu_mode',
+  // The experimental e-paper waveform (docs/epaper-waveforms.md): a cloud
+  // setting of both profiles since 2026.12.2; a backend keeps it in
+  // device_config.
+  'epaper_waveform',
   'network',
   'agent',
   'mountpoints',
@@ -513,6 +517,7 @@ const FRAME_KEY_INTRODUCED_FRAMEOS_VERSION: Partial<Record<keyof FrameType, stri
   click_sounds: '2026.11.15',
   auto_rotate: '2026.11.17',
   cpu_mode: '2026.11.7',
+  epaper_waveform: '2026.12.2',
   render_mode: '2026.11.7',
   awake_after_input_seconds: '2026.11.6',
   brightness: '2026.11.16',
@@ -626,6 +631,7 @@ const FRAME_KEY_LABELS: Partial<Record<keyof FrameType, string>> = {
   click_sounds: 'Tap and click sounds',
   auto_rotate: 'Auto-rotate',
   cpu_mode: 'Processor speed',
+  epaper_waveform: 'Waveform',
   render_mode: 'Render scenes',
   mic_clk_pin: 'Microphone clock GPIO',
   mic_data_pin: 'Microphone data GPIO',

@@ -78,6 +78,10 @@ export const cloudFramesContractSettings = {
     },
     "cpu_mode": {
       "since": "2026.11.15"
+    },
+    "epaper_waveform": {
+      "since": "2026.12.2",
+      "restart": true
     }
   },
   "esp32": {
@@ -177,6 +181,10 @@ export const cloudFramesContractSettings = {
     },
     "cpu_mode": {
       "since": "2026.11.7",
+      "restart": true
+    },
+    "epaper_waveform": {
+      "since": "2026.12.2",
       "restart": true
     },
     "render_mode": {

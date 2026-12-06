@@ -1518,6 +1518,31 @@ async def test_settings_carry_the_cpu_mode_only_when_set(async_client, no_auth_c
 
 
 @pytest.mark.asyncio
+async def test_settings_carry_the_epaper_waveform_only_when_set(async_client, no_auth_client, db):
+    """The experimental e-paper waveform (docs/epaper-waveforms.md) is
+    present-only: unset, the panel runs its own, and a value travels only as
+    one of the table's ids."""
+    frame = await device_frame(async_client, db)
+    base_config = {
+        key: value for key, value in (frame.device_config or {}).items()
+        if key not in ('epaperWaveform', 'epaper_waveform')
+    }
+    for config, expected in (
+        (base_config, None),
+        ({**base_config, 'epaper_waveform': 'fastwave'}, 'fastwave'),
+        ({**base_config, 'epaperWaveform': 'spectra6-fast'}, 'spectra6-fast'),
+        ({**base_config, 'epaperWaveform': 'turbo'}, None),
+    ):
+        frame.device_config = config
+        db.add(frame)
+        db.commit()
+        response = await no_auth_client.get(
+            f'/api/frames/{frame.id}/embedded/settings', headers=auth(frame))
+        assert response.status_code == 200, response.text
+        assert response.json()['frame'].get('epaperWaveform') == expected
+
+
+@pytest.mark.asyncio
 async def test_settings_carry_what_a_console_line_cannot(async_client, no_auth_client, db):
     """The three settings a stock release image can only learn from this poll:
     the HTTP response cap (kilobyte-scale integer, but read once at boot), the

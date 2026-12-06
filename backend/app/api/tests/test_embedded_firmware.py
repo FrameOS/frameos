@@ -523,6 +523,12 @@ def test_embedded_hardware_preset_for_waveshare_13in3e6():
     assert _provisioned(embedded_provisioning_plan(frame))["cpu_mode"] == "performance"
     frame.device_config = {**frame.device_config, "cpuMode": "turbo"}
     assert "cpu_mode" not in _provisioned(embedded_provisioning_plan(frame))
+    # The experimental e-paper waveform: unset is the panel's own, not sent.
+    assert "epaper_waveform" not in settings
+    frame.device_config = {**frame.device_config, "epaperWaveform": "fastwave"}
+    assert _provisioned(embedded_provisioning_plan(frame))["epaper_waveform"] == "fastwave"
+    frame.device_config = {**frame.device_config, "epaperWaveform": "turbo"}
+    assert "epaper_waveform" not in _provisioned(embedded_provisioning_plan(frame))
 
 
 def test_embedded_hardware_preset_for_waveshare_photopainter():

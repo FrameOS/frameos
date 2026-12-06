@@ -357,6 +357,11 @@
       "rule": {"type": "string", "enum": ["auto", "battery", "performance"]},
       "profiles": {"linux": {"since": "2026.11.15"}, "esp32": {"since": "2026.11.7", "restart": true}}
     },
+    "epaper_waveform": {
+      "$comment": "An experimental e-paper waveform in place of the panel's own (docs/epaper-waveforms.md; the ids, panels and credits are docs/epaper-waveforms.json): `stock` (the default) is the panel's own, `fastwave` black and white updates in about a tenth of a second on the SSD1681 / SSD1677 / SSD1683 panels Fastwave measured, `spectra6-fast` a full refresh about a quarter faster on the 7.3\" Spectra 6, built from the table the panel loaded and checked before it is used. A panel that does not offer the waveform keeps its own. On a Linux frame it is frame.json `deviceConfig.epaperWaveform` (where a backend keeps it for every frame), on an ESP32 the NVS `epd_waveform`. The driver reads it at init: the runtime restarts (Linux) or the board reboots (ESP32) to take it. Set from the plane or on the frame page, where it is adopted back. Reported as hardware.epaperWaveform.",
+      "rule": {"type": "string", "enum": ["stock", "fastwave", "spectra6-fast"]},
+      "profiles": {"linux": {"since": "2026.12.2", "restart": true}, "esp32": {"since": "2026.12.2", "restart": true}}
+    },
     "render_mode": {
       "$comment": "Where the frame's scenes run: `local` on the frame's own runtime (the default wherever the board has one), `remote` on the frame's control plane, which renders the scene in the wasm runtime and hands the frame the finished picture in its panel's format at every render pull (`GET .../embedded/render`, docs/server-rendering.md). A battery frame then spends its wake on Wi-Fi, one download and the panel refresh instead of the scene's own work, and the plane draws a sleeping frame's next picture before it wakes. On the cloud a frame set to `remote` counts against the plan's cloud-rendered frames and the refresh floor that comes with them. Applied live: the next render pass pulls. A PSRAM-less board (ESP32-C3) is always remote whatever this says. Reported as hardware.renderMode.",
       "rule": {"type": "string", "enum": ["local", "remote"]},

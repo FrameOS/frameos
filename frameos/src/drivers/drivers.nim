@@ -63,6 +63,7 @@ proc buildDriverContext(frameOS: FrameOS): driverContext.DriverContext =
     deviceConfig.emdxPin = sourceDeviceConfig.emdxPin
     deviceConfig.emdxMac = sourceDeviceConfig.emdxMac
     deviceConfig.emdxServePort = sourceDeviceConfig.emdxServePort
+    deviceConfig.epaperWaveform = sourceDeviceConfig.epaperWaveform
     if not sourceDeviceConfig.pins.isNil:
       deviceConfig.pins = driverContext.PinOverrides(
         rst: sourceDeviceConfig.pins.rst,

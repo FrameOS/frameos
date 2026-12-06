@@ -55,6 +55,7 @@ import frameos/types
 import frameos/upgrade
 from frameos/config import getConfigFilename
 from frameos/cpu_mode_linux import cpuModeReport
+from frameos/epaper_waveforms import normalizeEpaperWaveform
 from frameos/local_access import lanAccessEnabled
 import frameos/utils/http_client
 import ./contract
@@ -202,6 +203,11 @@ proc hardwarePayload*(frameConfig: FrameConfig): JsonNode =
     if frameConfig != nil and frameConfig.deviceConfig != nil: frameConfig.deviceConfig.cpuMode else: ""
   for key, value in cpuModeReport(cpuMode).pairs:
     result[key] = value
+  # The experimental e-paper waveform picked (docs/epaper-waveforms.md), as an
+  # ESP32 reports it: the setting, which a panel that does not offer it runs
+  # as its own.
+  result["epaperWaveform"] = %normalizeEpaperWaveform(
+    if frameConfig != nil and frameConfig.deviceConfig != nil: frameConfig.deviceConfig.epaperWaveform else: "")
   # "color" only lives in raw frame.json (device color variant); include it
   # when present, drop it otherwise — providers must drop unknown/missing
   # optional fields anyway.

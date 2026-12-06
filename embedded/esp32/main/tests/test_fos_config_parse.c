@@ -193,6 +193,20 @@ static void test_cpu_mode(void)
     CHECK(fos_config_render_mhz(200, false, false) == 240, "a stray stored value renders as auto");
 }
 
+/* The contract's `epaper_waveform` (docs/epaper-waveforms.md): ids from the
+ * generated table, the code kept in NVS. */
+static void test_epaper_waveform(void)
+{
+    uint8_t code = 9;
+    CHECK(fos_config_parse_epaper_waveform("stock", &code) && code == 0, "stock");
+    CHECK(fos_config_parse_epaper_waveform("fastwave", &code) && code == 1, "fastwave");
+    CHECK(fos_config_parse_epaper_waveform("spectra6-fast", &code) && code == 2, "spectra6-fast");
+    CHECK(!fos_config_parse_epaper_waveform("turbo", &code) && code == 2, "unknown name refused, code kept");
+    CHECK(!fos_config_parse_epaper_waveform(NULL, &code), "NULL refused");
+    CHECK(strcmp(fos_config_epaper_waveform_name(1), "fastwave") == 0, "name of 1");
+    CHECK(strcmp(fos_config_epaper_waveform_name(200), "stock") == 0, "a stray stored value reads as stock");
+}
+
 static void test_click_sounds(void)
 {
     uint8_t m = 9;
@@ -533,6 +547,7 @@ int main(void)
     test_parse_touch_and_codec_pins();
     test_led_type_names();
     test_cpu_mode();
+    test_epaper_waveform();
     test_normalize_rotate();
     test_click_sounds();
     test_normalize_scaling_mode();

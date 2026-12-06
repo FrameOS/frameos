@@ -29,9 +29,11 @@
 #
 ******************************************************************************/
 #include "EPD_7in3e.h"
+#include "EPD_Waveform.h"
 #include "Debug.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 /* FrameOS divergence: the driver narrates what it does. Events go through the
@@ -138,6 +140,58 @@ static void EPD_7IN3E_SendDataBuffer(UBYTE *Data, uint32_t Len)
     DEV_Debug_DataBulk(Data, Len);
 }
 
+/* FrameOS divergence: the experimental Spectra 6 fast full refresh
+ * (docs/epaper-waveforms.md, EPD_Waveform.c; after "E-paper LUT research" by
+ * Jonas Niesner, https://github.com/jonasniesner/epaper-lut-research, MIT).
+ * After the reset the controller holds the waveform set it picked from OTP
+ * for the temperature; it is read back (0xA1), shortened and checked, and
+ * written to the waveform register (0x20) with the select bit of the panel
+ * setting on, at the rails and VCOM the set itself names. Anything that does
+ * not read or check right leaves this refresh on the panel's own waveform,
+ * and every tenth refresh is stock anyway. */
+static int s_fast_loaded = 0;
+
+static void EPD_7IN3E_LoadFastWaveform(void)
+{
+    s_fast_loaded = 0;
+    if (!EPD_Waveform_Take(EPD_WAVEFORM_SPECTRA6_FAST)) return;
+    UBYTE *raw = (UBYTE *)malloc(EPD_S6_TABLE_BYTES + 1);
+    UBYTE *table = (UBYTE *)malloc(EPD_S6_TABLE_BYTES);
+    if (raw == NULL || table == NULL) {
+        free(raw);
+        free(table);
+        log_debug_action_extra("waveform:stock", "\"reason\":\"no memory\"");
+        return;
+    }
+    int got = DEV_SPI_ReadRegister(0xA1, raw, EPD_S6_TABLE_BYTES + 1);
+    EPD_S6_Info info;
+    int problem = got < 0 ? EPD_S6_NO_TABLE : EPD_S6_FastFromLive(raw, (size_t)got, table, &info);
+    char extra[160];
+    if (problem != EPD_S6_OK) {
+        snprintf(extra, sizeof(extra), "\"reason\":\"%s\"", EPD_S6_Problem(problem));
+        log_debug_action_extra("waveform:stock", extra);
+        printf("EPD_7in3e: Spectra 6 fast refresh not used: %s\r\n", EPD_S6_Problem(problem));
+        free(raw);
+        free(table);
+        return;
+    }
+    EPD_7IN3E_SendCommand(0x01); /* PWR: the set's own weak rails */
+    for (int i = 0; i < 6; i++) EPD_7IN3E_SendData(info.pwr[i]);
+    EPD_7IN3E_SendCommand(0x82); /* VDCS: the set's own VCOM */
+    EPD_7IN3E_SendData(info.vcom);
+    EPD_7IN3E_SendCommand(0x00); /* PSR: the waveform from the register */
+    EPD_7IN3E_SendData(0x5F);
+    EPD_7IN3E_SendData(0xE9);
+    EPD_7IN3E_SendCommand(0x20);
+    EPD_7IN3E_SendDataBuffer(table, EPD_S6_TABLE_BYTES);
+    s_fast_loaded = 1;
+    snprintf(extra, sizeof(extra), "\"stockFrames\":%u,\"fastFrames\":%u,\"charge\":%.3f",
+             info.stock_frames, info.fast_frames, info.worst_charge);
+    log_debug_action_extra("waveform:spectra6-fast", extra);
+    free(raw);
+    free(table);
+}
+
 /******************************************************************************
 function :  Wait until the busy_pin goes LOW
 parameter:
@@ -194,6 +248,10 @@ static void EPD_7IN3E_TurnOnDisplay(void)
     EPD_7IN3E_SendCommand(0x02); // POWER_OFF
     EPD_7IN3E_SendData(0X00);
     EPD_7IN3E_ReadBusyH("turnOnDisplay:powerOff");
+
+    /* FrameOS divergence: which waveform ran (EPD_7IN3E_LoadFastWaveform). */
+    EPD_Waveform_Note(s_fast_loaded);
+    s_fast_loaded = 0;
 
     log_debug_action("turnOnDisplay:done");
 }
@@ -282,6 +340,8 @@ void EPD_7IN3E_Init(void)
     log_debug_action("init:pllControl");
     EPD_7IN3E_SendCommand(0xE3);
     EPD_7IN3E_SendData(0x2F);
+
+    EPD_7IN3E_LoadFastWaveform();
 
     log_debug_action("init:powerOn");
     EPD_7IN3E_SendCommand(0x04);     //PWR on
