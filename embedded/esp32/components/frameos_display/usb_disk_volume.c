@@ -1,6 +1,6 @@
-/* The disk a Samsung EMDX reads a picture from (usb_disk_volume.h): the layout
- * of embedded/emdx-stick's disk.c, which the EM32DX read and showed, less its
- * logging and its pictures on flash. */
+/* The disk a display reads a picture from (usb_disk_volume.h): the layout of
+ * embedded/emdx-stick's disk.c, which a Samsung EM32DX read and showed, less
+ * its logging and its pictures on flash. */
 #include "usb_disk_volume.h"
 
 #include <stdio.h>
@@ -72,9 +72,66 @@ size_t fos_usb_volume_overlay_bytes(uint32_t capacity)
     return (size_t)capacity * (SECTOR + 2u * sizeof(uint32_t) + 2u * sizeof(uint16_t));
 }
 
-void fos_usb_volume_file_name(uint32_t number, char *out, size_t len)
+bool fos_usb_volume_name_ok(const char *name)
 {
-    snprintf(out, len, "frameos-%lu.bmp", (unsigned long)number);
+    if (!name) return false;
+    size_t len = strlen(name);
+    if (len == 0 || len >= FOS_USB_VOLUME_NAME_MAX) return false;
+    if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0) return false;
+    if (name[0] == ' ' || name[0] == '.' || name[len - 1] == ' ' || name[len - 1] == '.') return false;
+    for (size_t i = 0; i < len; i++) {
+        unsigned char c = (unsigned char)name[i];
+        if (c < 0x20 || c > 0x7E || strchr("\"*/:<>?\\|", c)) return false;
+    }
+    return true;
+}
+
+void fos_usb_volume_file_name(const char *pattern, uint32_t number, const char *extension, char *out,
+                              size_t len)
+{
+    if (!len) return;
+    /* The pattern is checked as a name with its number in: "{n}" holds
+     * nothing FAT refuses, the number neither. */
+    char base[FOS_USB_VOLUME_NAME_MAX + 16];
+    const char *from = pattern && *pattern ? pattern : FOS_USB_VOLUME_FILE_DEFAULT;
+    for (int attempt = 0; attempt < 2; attempt++) {
+        size_t at = 0;
+        for (const char *p = from; *p && at + 1 < sizeof(base); p++) {
+            if (p[0] == '{' && p[1] == 'n' && p[2] == '}') {
+                at += (size_t)snprintf(base + at, sizeof(base) - at, "%lu", (unsigned long)number);
+                if (at >= sizeof(base)) at = sizeof(base) - 1;
+                p += 2;
+            } else {
+                base[at++] = *p;
+            }
+        }
+        base[at] = 0;
+        if (fos_usb_volume_name_ok(base) && at + 5 < FOS_USB_VOLUME_NAME_MAX) break;
+        from = FOS_USB_VOLUME_FILE_DEFAULT;
+    }
+    snprintf(out, len, "%s.%s", base, extension && *extension ? extension : "bmp");
+}
+
+/* An 8.3 name for a long one: its first letters and digits in capitals, then
+ * "~1" (the long name is what a host shows), and the extension's three. */
+static void short_name_for(const char *name, uint8_t out[11])
+{
+    memset(out, ' ', 11);
+    const char *dot = strrchr(name, '.');
+    size_t at = 0;
+    for (const char *p = name; *p && p != dot && at < 6; p++) {
+        unsigned char c = (unsigned char)*p;
+        if (c >= 'a' && c <= 'z') c = (unsigned char)(c - 32);
+        if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) out[at++] = c;
+    }
+    if (at == 0) out[at++] = 'F';
+    out[at++] = '~';
+    out[at++] = '1';
+    for (int k = 0; dot && dot[1 + k] && k < 3; k++) {
+        unsigned char c = (unsigned char)dot[1 + k];
+        if (c >= 'a' && c <= 'z') c = (unsigned char)(c - 32);
+        out[8 + k] = c;
+    }
 }
 
 /* ------------------------------------------------------------------ writes */
@@ -128,9 +185,16 @@ static uint16_t pixel(const fos_usb_volume_t *v, uint32_t x, uint32_t y)
     return (uint16_t)(at[0] | (at[1] << 8));
 }
 
-/* `n` bytes of the file from `off`, the pixels in BMP order (B, G, R). */
+/* `n` bytes of the file from `off`: the bytes handed in, or the BMP, its
+ * pixels in BMP order (B, G, R). */
 static void file_bytes(const fos_usb_volume_t *v, uint32_t off, uint8_t *out, uint32_t n)
 {
+    if (v->pic.file) {
+        uint32_t k = off < v->file_bytes ? umin(n, v->file_bytes - off) : 0;
+        if (k) memcpy(out, v->pic.file + off, k);
+        if (k < n) memset(out + k, 0, n - k);
+        return;
+    }
     while (n) {
         uint32_t k;
         if (off >= v->file_bytes) {
@@ -217,8 +281,15 @@ static int long_name(uint8_t *dst, const char *name, const uint8_t sn[11])
     return n;
 }
 
-static const uint8_t FOLDER_SHORT[11] = {'S', 'A', 'M', 'S', 'U', 'N', '~', '1', ' ', ' ', ' '};
 static const uint8_t LABEL[11] = {'F', 'R', 'A', 'M', 'E', 'O', 'S', ' ', ' ', ' ', ' '};
+
+/* The file's long name and entry: at most 64 + 5 bytes, six entries. */
+static uint8_t *file_entries(const fos_usb_volume_t *v, uint8_t *e)
+{
+    e += 32 * long_name(e, v->name, v->short_name);
+    dirent(v, e, v->short_name, 0x20, FILE_CLUSTER, v->file_bytes);
+    return e + 32;
+}
 
 static void root_sector(const fos_usb_volume_t *v, uint32_t index, uint8_t *out)
 {
@@ -226,22 +297,27 @@ static void root_sector(const fos_usb_volume_t *v, uint32_t index, uint8_t *out)
     uint8_t *e = out;
     dirent(v, e, LABEL, 0x08, 0, 0);
     e += 32;
-    e += 32 * long_name(e, FOS_USB_VOLUME_FOLDER, FOLDER_SHORT);
-    dirent(v, e, FOLDER_SHORT, 0x10, DIR_CLUSTER, 0);
+    if (!v->folder[0]) {
+        file_entries(v, e);
+        return;
+    }
+    uint8_t folder_short[11];
+    short_name_for(v->folder, folder_short);
+    memset(folder_short + 8, ' ', 3);
+    e += 32 * long_name(e, v->folder, folder_short);
+    dirent(v, e, folder_short, 0x10, DIR_CLUSTER, 0);
 }
 
 static void folder_sector(const fos_usb_volume_t *v, uint32_t index, uint8_t *out)
 {
-    if (index != 0) return;
+    if (index != 0 || !v->folder[0]) return;
     static const uint8_t DOT[11] = {'.', ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' '};
     static const uint8_t DOTDOT[11] = {'.', '.', ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' '};
     uint8_t *e = out;
     dirent(v, e, DOT, 0x10, DIR_CLUSTER, 0);
     e += 32;
     dirent(v, e, DOTDOT, 0x10, 0, 0);
-    e += 32;
-    e += 32 * long_name(e, v->name, v->short_name);
-    dirent(v, e, v->short_name, 0x20, FILE_CLUSTER, v->file_bytes);
+    file_entries(v, e + 32);
 }
 
 static void fat_sector(const fos_usb_volume_t *v, uint32_t index, uint8_t *out)
@@ -250,7 +326,7 @@ static void fat_sector(const fos_usb_volume_t *v, uint32_t index, uint8_t *out)
     for (uint32_t i = 0; i < SECTOR / 2u; i++) {
         uint32_t c = index * (SECTOR / 2u) + i, value = 0;
         if (c == 0) value = 0xFFF8;
-        else if (c == 1 || c == DIR_CLUSTER) value = 0xFFFF;
+        else if (c == 1 || (c == DIR_CLUSTER && v->folder[0])) value = 0xFFFF;
         else if (c >= FILE_CLUSTER && c <= last) value = c == last ? 0xFFFF : c + 1u;
         put16(out + 2u * i, value);
     }
@@ -308,18 +384,29 @@ void fos_usb_volume_begin(fos_usb_volume_t *v, const fos_usb_picture_t *pic, uin
 {
     memset(v, 0, sizeof(*v));
     v->pic = *pic;
-    bool sideways = pic->turn == 90 || pic->turn == 270;
-    v->bmp_width = sideways ? pic->height : pic->width;
-    v->bmp_height = sideways ? pic->width : pic->height;
-    v->row_bytes = (v->bmp_width * 3u + 3u) & ~3u;
-    v->file_bytes = BMP_HEADER + v->row_bytes * v->bmp_height;
+    geometry_t g = geometry();
+    /* What the disk has room for after the folder's cluster. */
+    uint32_t room = (g.clusters - (FILE_CLUSTER - 2u)) * CLUSTER_BYTES;
+    if (pic->file) {
+        v->file_bytes = umin(pic->file_len, room);
+    } else {
+        bool sideways = pic->turn == 90 || pic->turn == 270;
+        v->bmp_width = sideways ? pic->height : pic->width;
+        v->bmp_height = sideways ? pic->width : pic->height;
+        v->row_bytes = (v->bmp_width * 3u + 3u) & ~3u;
+        v->file_bytes = umin(BMP_HEADER + v->row_bytes * v->bmp_height, room);
+    }
     v->file_clusters = (v->file_bytes + CLUSTER_BYTES - 1u) / CLUSTER_BYTES;
     v->file_sectors = (v->file_bytes + SECTOR - 1u) / SECTOR;
-    fos_usb_volume_file_name(pic->number, v->name, sizeof(v->name));
-    char base[9];
-    snprintf(base, sizeof(base), "FOS%05lu", (unsigned long)(pic->number % 100000u));
-    memcpy(v->short_name, base, 8);
-    memcpy(v->short_name + 8, "BMP", 3);
+    if (pic->folder && fos_usb_volume_name_ok(pic->folder)) snprintf(v->folder, sizeof(v->folder), "%s", pic->folder);
+    fos_usb_volume_file_name(pic->name, pic->number, pic->file ? pic->extension : "bmp", v->name, sizeof(v->name));
+    short_name_for(v->name, v->short_name);
+    /* Its own short name per picture: a host that keys on it sees a new file. */
+    char digits[7];
+    snprintf(digits, sizeof(digits), "%06lu", (unsigned long)(pic->number % 1000000u));
+    memcpy(v->short_name, "F", 1);
+    memcpy(v->short_name + 1, digits, 6);
+    v->short_name[7] = '~';
     v->seen = seen;
     if (seen) memset(seen, 0, (v->file_sectors + 7u) / 8u);
     if (overlay && capacity >= 1u && (capacity & (capacity - 1u)) == 0 && capacity <= 32768u) {

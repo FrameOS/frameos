@@ -1,10 +1,12 @@
 /*
- * Host tests for the disk a Samsung EMDX reads its picture from
+ * Host tests for the disk a display reads its picture from
  * (components/frameos_display/usb_disk_volume.c). The disk is read back the
  * way a host would: the partition table, the boot sector's numbers, the root
- * folder, SAMSUNG_E-Paper by its long name, the picture by its long name, its
- * clusters along the FAT, and the BMP's pixels against the panel buffer,
- * unturned and turned. Then what the host writes and whether it read it all.
+ * folder, the folder by its long name (SAMSUNG_E-Paper, a Samsung EMDX's) or
+ * none, the picture by its long name, its clusters along the FAT, and the
+ * BMP's pixels against the panel buffer, unturned and turned, or a file
+ * handed in byte for byte. Then the names, what the host writes and whether
+ * it read it all.
  *
  * Build and run (from embedded/esp32/):
  *
@@ -139,8 +141,8 @@ static uint8_t *read_file(reader_t *r, uint32_t cluster, uint32_t size)
     return out;
 }
 
-/* The picture as a host finds it: the root, the folder, the file. */
-static uint8_t *picture(fos_usb_volume_t *v, uint32_t *size, char *name_out)
+/* The file `name` as a host finds it: the root, `folder` ("" none), the file. */
+static uint8_t *picture_named(fos_usb_volume_t *v, const char *folder_name, const char *name, uint32_t *size)
 {
     reader_t r;
     if (!mount(&r, v)) return NULL;
@@ -148,19 +150,30 @@ static uint8_t *picture(fos_usb_volume_t *v, uint32_t *size, char *name_out)
     for (uint32_t i = 0; i < r.root_sectors; i++) sector(&r, r.root + i, root + i * SECTOR);
     uint32_t cluster = 0, ignored = 0;
     uint8_t attr = 0;
-    bool found = find(root, r.root_sectors * SECTOR / 32, FOS_USB_VOLUME_FOLDER, &cluster, &ignored, &attr);
-    free(root);
-    if (!found || !(attr & 0x10)) return NULL;
-    uint8_t *folder = read_file(&r, cluster, r.spc * SECTOR);
-    if (!folder) return NULL;
-    char name[64];
-    fos_usb_volume_file_name(v->pic.number, name, sizeof(name));
-    if (name_out) strcpy(name_out, name);
+    uint8_t *folder = root;
+    size_t entries = r.root_sectors * SECTOR / 32;
+    if (folder_name[0]) {
+        bool found = find(root, entries, folder_name, &cluster, &ignored, &attr);
+        free(root);
+        if (!found || !(attr & 0x10)) return NULL;
+        folder = read_file(&r, cluster, r.spc * SECTOR);
+        if (!folder) return NULL;
+        entries = r.spc * SECTOR / 32;
+    }
     uint32_t file_cluster = 0;
-    found = find(folder, r.spc * SECTOR / 32, name, &file_cluster, size, &attr);
+    bool found = find(folder, entries, name, &file_cluster, size, &attr);
     free(folder);
     if (!found || (attr & 0x10)) return NULL;
     return read_file(&r, file_cluster, *size);
+}
+
+/* The picture as a Samsung EMDX finds it, in SAMSUNG_E-Paper. */
+static uint8_t *picture(fos_usb_volume_t *v, uint32_t *size, char *name_out)
+{
+    char name[96];
+    fos_usb_volume_file_name(v->pic.name, v->pic.number, "bmp", name, sizeof(name));
+    if (name_out) strcpy(name_out, name);
+    return picture_named(v, "SAMSUNG_E-Paper", name, size);
 }
 
 /* ------------------------------------------------------------------ pictures */
@@ -211,7 +224,7 @@ static void check_picture(int width, int height, int turn)
     uint8_t *pixels = panel(width, height);
     fos_usb_picture_t pic = {
         .pixels = pixels, .width = (uint16_t)width, .height = (uint16_t)height, .turn = (uint16_t)turn,
-        .number = 4242, .serial = 0x1234ABCD, .fat_date = (46u << 9) | (12u << 5) | 6u, .fat_time = 12u << 11,
+        .folder = "SAMSUNG_E-Paper", .number = 4242, .serial = 0x1234ABCD, .fat_date = (46u << 9) | (12u << 5) | 6u, .fat_time = 12u << 11,
     };
     uint8_t *seen = calloc(1, fos_usb_volume_seen_bytes(width, height));
     fos_usb_volume_t v;
@@ -220,7 +233,7 @@ static void check_picture(int width, int height, int turn)
     char name[64] = "";
     uint8_t *file = picture(&v, &size, name);
     CHECK(file != NULL, "%dx%d turned %d: the host finds %s in %s", width, height, turn, name,
-          FOS_USB_VOLUME_FOLDER);
+          "SAMSUNG_E-Paper");
     if (!file) {
         free(pixels);
         free(seen);
@@ -281,7 +294,8 @@ static void test_pictures(void)
 static void test_read_whole(void)
 {
     uint8_t *pixels = panel(64, 48);
-    fos_usb_picture_t pic = {.pixels = pixels, .width = 64, .height = 48, .number = 1, .serial = 1};
+    fos_usb_picture_t pic = {.pixels = pixels, .width = 64, .height = 48, .folder = "SAMSUNG_E-Paper", .number = 1,
+                             .serial = 1};
     uint8_t *seen = calloc(1, fos_usb_volume_seen_bytes(64, 48));
     fos_usb_volume_t v;
     fos_usb_volume_begin(&v, &pic, seen, NULL, 0);
@@ -304,10 +318,53 @@ static void test_read_whole(void)
     free(pixels);
 }
 
+static void test_root_and_files(void)
+{
+    /* No folder: the picture in the root. */
+    uint8_t *pixels = panel(9, 4);
+    fos_usb_picture_t pic = {.pixels = pixels, .width = 9, .height = 4, .folder = "", .name = "now {n}",
+                             .number = 77, .serial = 3};
+    fos_usb_volume_t v;
+    fos_usb_volume_begin(&v, &pic, NULL, NULL, 0);
+    uint32_t size = 0;
+    uint8_t *file = picture_named(&v, "", "now 77.bmp", &size);
+    CHECK(file != NULL && size == 54u + 28u * 4u, "a BMP in the root, %u bytes", size);
+    free(file);
+    /* A folder that is no name: the root too. */
+    pic.folder = "a/b";
+    fos_usb_volume_begin(&v, &pic, NULL, NULL, 0);
+    file = picture_named(&v, "", "now 77.bmp", &size);
+    CHECK(file != NULL, "a bad folder is the root");
+    free(file);
+    /* A file handed in, byte for byte, over several clusters. */
+    uint32_t len = 3u * 8192u + 777u;
+    uint8_t *png = malloc(len);
+    for (uint32_t i = 0; i < len; i++) png[i] = (uint8_t)(i * 7u + (i >> 9));
+    fos_usb_picture_t given = {.file = png, .file_len = len, .extension = "png", .folder = "Pictures",
+                               .number = 9, .serial = 4};
+    uint8_t *seen = calloc(1, (len / 512u + 8u) / 8u);
+    fos_usb_volume_begin(&v, &given, seen, NULL, 0);
+    file = picture_named(&v, "Pictures", "frameos-9.png", &size);
+    CHECK(file != NULL && size == len && memcmp(file, png, len) == 0, "the file as handed in, %u bytes", size);
+    CHECK(fos_usb_volume_read_whole(&v), "and read whole");
+    free(file);
+    /* Another picture, another short name: a host keying on it sees a new file. */
+    uint8_t first[11];
+    memcpy(first, v.short_name, 11);
+    given.number = 10;
+    fos_usb_volume_begin(&v, &given, seen, NULL, 0);
+    CHECK(memcmp(first, v.short_name, 11) != 0, "a new short name for a new picture");
+    CHECK(memcmp(v.short_name + 8, "PNG", 3) == 0, "with its extension");
+    free(seen);
+    free(png);
+    free(pixels);
+}
+
 static void test_writes(void)
 {
     uint8_t *pixels = panel(16, 16);
-    fos_usb_picture_t pic = {.pixels = pixels, .width = 16, .height = 16, .number = 7, .serial = 9};
+    fos_usb_picture_t pic = {.pixels = pixels, .width = 16, .height = 16, .folder = "SAMSUNG_E-Paper", .number = 7,
+                             .serial = 9};
     uint32_t capacity = 4;
     void *overlay = malloc(fos_usb_volume_overlay_bytes(capacity));
     fos_usb_volume_t v;
@@ -347,11 +404,35 @@ static void test_writes(void)
 
 static void test_names(void)
 {
-    char name[32];
-    fos_usb_volume_file_name(0, name, sizeof(name));
+    char name[96];
+    fos_usb_volume_file_name(NULL, 0, "bmp", name, sizeof(name));
     CHECK(strcmp(name, "frameos-0.bmp") == 0, "%s", name);
-    fos_usb_volume_file_name(4294967295u, name, sizeof(name));
+    fos_usb_volume_file_name("", 4294967295u, "bmp", name, sizeof(name));
     CHECK(strcmp(name, "frameos-4294967295.bmp") == 0, "%s", name);
+    fos_usb_volume_file_name("picture", 12, "png", name, sizeof(name));
+    CHECK(strcmp(name, "picture.png") == 0, "a name without {n} stays: %s", name);
+    fos_usb_volume_file_name("kitchen {n} of {n}", 3, "jpg", name, sizeof(name));
+    CHECK(strcmp(name, "kitchen 3 of 3.jpg") == 0, "every {n}: %s", name);
+    fos_usb_volume_file_name("a/b", 5, "bmp", name, sizeof(name));
+    CHECK(strcmp(name, "frameos-5.bmp") == 0, "a name FAT refuses is the default: %s", name);
+    fos_usb_volume_file_name("{n", 5, "bmp", name, sizeof(name));
+    CHECK(strcmp(name, "{n.bmp") == 0, "half a {n} is letters: %s", name);
+    char longest[80];
+    memset(longest, 'x', 70);
+    longest[70] = 0;
+    fos_usb_volume_file_name(longest, 5, "bmp", name, sizeof(name));
+    CHECK(strcmp(name, "frameos-5.bmp") == 0, "a name too long is the default: %s", name);
+    CHECK(fos_usb_volume_name_ok("SAMSUNG_E-Paper"), "the EMDX's folder");
+    CHECK(fos_usb_volume_name_ok("My pictures (2)"), "spaces and brackets");
+    CHECK(!fos_usb_volume_name_ok(""), "empty");
+    CHECK(!fos_usb_volume_name_ok(".") && !fos_usb_volume_name_ok(".."), "dots");
+    CHECK(!fos_usb_volume_name_ok(" x") && !fos_usb_volume_name_ok("x ") && !fos_usb_volume_name_ok("x."),
+          "a leading or trailing space or dot");
+    CHECK(!fos_usb_volume_name_ok("a/b") && !fos_usb_volume_name_ok("a\\b") && !fos_usb_volume_name_ok("a:b") &&
+              !fos_usb_volume_name_ok("a*b") && !fos_usb_volume_name_ok("a?b") && !fos_usb_volume_name_ok("a\"b") &&
+              !fos_usb_volume_name_ok("a<b") && !fos_usb_volume_name_ok("a>b") && !fos_usb_volume_name_ok("a|b"),
+          "what FAT refuses");
+    CHECK(!fos_usb_volume_name_ok("caf\xc3\xa9"), "ASCII only");
     /* The 32 MiB of a 1440x2560 picture's BMP fits the disk. */
     CHECK(fos_usb_volume_seen_bytes(1440, 2560) == ((54u + 4320u * 2560u + 511u) / 512u + 7u) / 8u,
           "the full-size map");
@@ -361,6 +442,7 @@ int main(void)
 {
     test_pictures();
     test_read_whole();
+    test_root_and_files();
     test_writes();
     test_names();
     printf("%d checks, %d failures\n", g_checks, g_failures);
