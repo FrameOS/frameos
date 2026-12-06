@@ -34,7 +34,14 @@ from app.tasks.embedded_firmware import FOS_PIXEL_4BPP_SPECTRA6, FOS_PIXEL_RGB56
 from app.utils.samsung_mdc import parse_byte_range
 
 from . import api_public
-from .embedded_device import SPECTRA6_PALETTE, palette_colors, panel_palette, rotate_for_panel, usb_disk_inked
+from .embedded_device import (
+    SPECTRA6_PALETTE,
+    palette_colors,
+    panel_palette,
+    rotate_for_panel,
+    usb_disk_inked,
+    usb_disk_inked_as_seen,
+)
 
 # How long a push's picture is served: the display fetches at once, and the
 # push gives up after samsung_mdc.SERVE_WINDOW_SECONDS.
@@ -101,30 +108,12 @@ def virtual_display_pictures(frame: Frame, image, photo_palette: list[str] | Non
     (usb_disk_inked, the dither every Spectra 6 frame makes), and as the
     workspace sees it: the same dither upright, in the colors the inks look
     like."""
-    from PIL import Image
-
     palette = panel_palette(FOS_PIXEL_4BPP_SPECTRA6, getattr(frame, "palette", None), photo_palette) or SPECTRA6_PALETTE
     inked = usb_disk_inked(rotate_for_panel(image, frame.rotate), palette)
     display = io.BytesIO()
     inked.save(display, format="PNG", optimize=True, bits=4)
 
-    glass = inked.copy()
-    flat: list[int] = []
-    for rgb in palette:
-        if max(rgb) <= 255:
-            flat.extend(rgb)
-    glass.putpalette(flat)
-    rotate = int(frame.rotate or 0) % 360
-    upright = glass.convert("RGB")
-    if rotate == 90:
-        upright = upright.transpose(Image.Transpose.ROTATE_90)
-    elif rotate == 180:
-        upright = upright.transpose(Image.Transpose.ROTATE_180)
-    elif rotate == 270:
-        upright = upright.transpose(Image.Transpose.ROTATE_270)
-    workspace = io.BytesIO()
-    upright.save(workspace, format="PNG")
-    return display.getvalue(), workspace.getvalue()
+    return display.getvalue(), usb_disk_inked_as_seen(inked, palette, int(frame.rotate or 0))
 
 
 # ------------------------------------------------------------------ the state

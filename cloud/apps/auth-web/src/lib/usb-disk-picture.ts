@@ -7,7 +7,7 @@
 // ("Colors"); any other the picture as it is. The backend's
 // `scene_png_for_board` (backend/app/api/embedded_device.py) is the same rule.
 
-import { fosbHeaderBytes } from "./panel-pack";
+import { fosbHeaderBytes, type PanelPalette } from "./panel-pack";
 
 /** The header a board asks for a picture file with, and its value. */
 export const pictureHeader = "x-frameos-picture";
@@ -60,13 +60,8 @@ export const spectra6Inks: readonly (readonly [number, number, number])[] = [
   [0, 255, 0],
 ];
 
-/**
- * A Spectra 6 FOSB (the panel packer's: dithered to the frame's colors, its
- * wire indices two a byte, in the display's shape) as a PNG of the inks' pure
- * colors, a palette of six. Throws PictureTooLargeError over `maxBytes`.
- */
-export async function inkedPngForBoard(fosb: Uint8Array, maxBytes: number): Promise<Buffer> {
-  const { default: sharp } = await import("sharp");
+/** A Spectra 6 FOSB's wire indices as RGB in `colors` (by wire index; the hole and anything past the table black). */
+function spectra6FosbRgb(fosb: Uint8Array, colors: PanelPalette): { height: number; rgb: Buffer; width: number } {
   const width = fosb[6]! | (fosb[7]! << 8);
   const height = fosb[8]! | (fosb[9]! << 8);
   const row = Math.ceil(width / 2);
@@ -74,13 +69,26 @@ export async function inkedPngForBoard(fosb: Uint8Array, maxBytes: number): Prom
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
       const byte = fosb[fosbHeaderBytes + y * row + (x >> 1)]!;
-      const ink = spectra6Inks[(x & 1) === 0 ? byte >> 4 : byte & 0x0f] ?? spectra6Inks[0]!;
-      const at = (y * width + x) * 3;
-      rgb[at] = ink[0];
-      rgb[at + 1] = ink[1];
-      rgb[at + 2] = ink[2];
+      const color = colors[(x & 1) === 0 ? byte >> 4 : byte & 0x0f] ?? null;
+      if (color) {
+        const at = (y * width + x) * 3;
+        rgb[at] = color[0];
+        rgb[at + 1] = color[1];
+        rgb[at + 2] = color[2];
+      }
     }
   }
+  return { height, rgb, width };
+}
+
+/**
+ * A Spectra 6 FOSB (the panel packer's: dithered to the frame's colors, its
+ * wire indices two a byte, in the display's shape) as a PNG of the inks' pure
+ * colors, a palette of six. Throws PictureTooLargeError over `maxBytes`.
+ */
+export async function inkedPngForBoard(fosb: Uint8Array, maxBytes: number): Promise<Buffer> {
+  const { default: sharp } = await import("sharp");
+  const { height, rgb, width } = spectra6FosbRgb(fosb, spectra6Inks);
   const body = await sharp(rgb, { raw: { channels: 3, height, width } })
     .png({ colours: 8, compressionLevel: 9, dither: 0, effort: 10, palette: true })
     .toBuffer();
@@ -88,6 +96,22 @@ export async function inkedPngForBoard(fosb: Uint8Array, maxBytes: number): Prom
     throw new PictureTooLargeError(body.length, maxBytes);
   }
   return body;
+}
+
+/**
+ * The same dither as the frame's image: in the colors the inks look like
+ * (`seen`, the table it was dithered to: panelPalette of the frame's and the
+ * photo's), turned back by the frame's `rotate`, as every Spectra 6 frame's
+ * image is. The pure inks the display takes would look oversaturated there.
+ */
+export async function inkedPictureAsSeen(fosb: Uint8Array, seen: PanelPalette, rotate: number): Promise<Buffer> {
+  const { default: sharp } = await import("sharp");
+  const { height, rgb, width } = spectra6FosbRgb(fosb, seen);
+  const turn = ((Math.round(rotate) % 360) + 360) % 360;
+  const image = sharp(rgb, { raw: { channels: 3, height, width } });
+  return (turn === 0 ? image : image.rotate(360 - turn))
+    .png({ colours: 8, dither: 0, palette: true })
+    .toBuffer();
 }
 
 /** A picture in the display's shape turned back by the frame's `rotate`: the scene upright, for the workspace. */

@@ -31,6 +31,7 @@ import { defaultAssetStorage } from "./frame-asset-storages";
 import { pressMapOf, tonesOf } from "./fosb";
 import {
   PictureTooLargeError,
+  inkedPictureAsSeen,
   inkedPngForBoard,
   pictureDefaultMaxBytes,
   pictureUpright,
@@ -47,6 +48,7 @@ import {
   panelPalette,
   rotateRgbaClockwise,
   sceneCanvasSize,
+  type PanelPalette,
   type PanelPixelFormatCode,
 } from "./panel-pack";
 import {
@@ -632,6 +634,12 @@ type Drawn = {
   states: Record<string, Record<string, unknown>>;
   /** storedKeptState of what the render reported: undefined leaves the stored one. */
   keptState: string | null | undefined;
+  /**
+   * A display of inks' picture before it went into the inks' pure colors:
+   * the dither and the colors it was dithered to, for the frame's image
+   * (inkedPictureAsSeen).
+   */
+  inked?: { fosb: Uint8Array; seen: PanelPalette };
 };
 
 type DrawFailure = { code: string; message: string; retryAfterSeconds?: number };
@@ -752,6 +760,7 @@ async function draw(
     };
   }
   let body: Buffer;
+  let inked: Drawn["inked"];
   if (input.panel.picture) {
     // The pixels are needed where the picture is made from them: a display of
     // inks gets the worker's packed picture, which comes without them.
@@ -760,21 +769,22 @@ async function draw(
     try {
       if (input.panel.pictureInks === "spectra6") {
         // Dithered to the frame's colors in the worker, as a Spectra 6
-        // panel's; where it could not pack, here.
+        // panel's (to this table: the worker's own); where it could not
+        // pack, here.
+        const seen = panelPalette(PanelPixelFormat.fourBitSpectra6, {
+          frame: renderFrameConfig(frame).palette,
+          photo: result.palette,
+        })!;
         let fosb = result.fosb;
         if (!fosb) {
           if (!result.rgba) {
             return noPixels;
           }
           noteMainThreadPack(result.packError);
-          fosb = panelFosb(
-            result.rgba,
-            canvas,
-            { ...input.panel, format: PanelPixelFormat.fourBitSpectra6 },
-            panelPalette(PanelPixelFormat.fourBitSpectra6, { frame: renderFrameConfig(frame).palette, photo: result.palette }),
-          );
+          fosb = panelFosb(result.rgba, canvas, { ...input.panel, format: PanelPixelFormat.fourBitSpectra6 }, seen);
         }
         body = await inkedPngForBoard(fosb, maxBytes);
+        inked = { fosb, seen };
       } else {
         if (!result.rgba) {
           return noPixels;
@@ -843,6 +853,7 @@ async function draw(
       scene: ended,
       states: after,
       keptState,
+      ...(inked ? { inked } : {}),
     },
     logs: result.logs,
   };
@@ -1154,10 +1165,13 @@ export async function pullServerRender(
   );
   // A USB disk keeps no picture to answer image_get with: the PNG it was
   // handed, upright again, is the frame's image, as the backend keeps it
-  // (docs/usb-disk.md).
+  // (docs/usb-disk.md); a display of inks' in the colors the inks look like,
+  // as every Spectra 6 frame's image is, not the pure ones the display takes.
   if (input.panel.picture) {
     await storeFrameAssetFile(db, frameId, {
-      content: await pictureUpright(drawn.body, input.panel.rotate),
+      content: drawn.inked
+        ? await inkedPictureAsSeen(drawn.inked.fosb, drawn.inked.seen, input.panel.rotate)
+        : await pictureUpright(drawn.body, input.panel.rotate),
       contentType: "image/png",
       path: frameImageAssetPath,
       storage: defaultAssetStorage,

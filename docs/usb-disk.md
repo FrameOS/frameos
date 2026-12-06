@@ -255,7 +255,11 @@ What a thin client does not do (yet):
   to answer `image_get` with. Each plane keeps the PNG it served, turned back
   upright, as the frame's image instead (the backend's
   `_store_served_usb_picture`, the cloud's `.frame/image` asset slot, up to its
-  8 MB cap), which is what the workspace shows.
+  8 MB cap), which is what the workspace shows. For a display of inks it
+  keeps the same dither in the colors the inks look like (the palette it was
+  dithered to), as every Spectra 6 frame's image is: the pure inks the
+  display takes look oversaturated on a screen (`usb_disk_inked_as_seen`,
+  `inkedPictureAsSeen`; a backend's virtual display does the same).
 
 ## Memory, on the planes
 

@@ -14,7 +14,9 @@ from app.api.embedded_device import (
     _ThinClientPlan,
     embedded_render_dimensions,
     picture_wanted,
+    scene_pictures_for_board,
     scene_png_for_board,
+    usb_disk_inked_as_seen,
     usb_disk_picture_upright,
 )
 from app.drivers.devices import (
@@ -288,3 +290,24 @@ def test_a_spectra6_display_gets_the_frames_dither_in_its_pure_inks():
     bright_red = bytes([200, 0, 0, 255]) * (width * height)
     assert picture(bright_red, measured).getcolors() == [(width * height, (255, 0, 0))]
     assert len(picture(bytes([170, 40, 40, 255]) * (width * height)).getcolors()) > 1
+
+
+def test_a_spectra6_displays_workspace_copy_is_the_same_dither_in_the_colors_the_inks_look_like():
+    from PIL import Image
+
+    # A display 48 wide and 32 tall hung on its side: the scene is 32x48.
+    plan = _plan(48, 32, 90)
+    measured = {"colors": ["#191426", "#f0f0f0", "#c7bb00", "#6b1119", "#18539a", "#2a5531"]}
+    rgba = bytearray(bytes([255, 255, 255, 255]) * (32 * 48))
+    rgba[0:4] = bytes([107, 17, 25, 255])
+    png, inked = scene_pictures_for_board(_PanelFrame(41, "frame", 90, measured), plan, bytes(rgba), None, "spectra6")
+    # The display gets the pure inks; the workspace the dither as the inks
+    # look, upright: the pure ones looked oversaturated on a screen.
+    assert (255, 0, 0) in {rgb for _, rgb in Image.open(io.BytesIO(png)).convert("RGB").getcolors()}
+    assert inked is not None
+    seen = Image.open(io.BytesIO(usb_disk_inked_as_seen(inked[0], inked[1], 90))).convert("RGB")
+    assert seen.size == (32, 48)
+    assert seen.getpixel((0, 0)) == (107, 17, 25)
+    assert seen.getpixel((1, 0)) == (240, 240, 240)
+    # Any color: no inks, nothing to keep beside the PNG.
+    assert scene_pictures_for_board(_PanelFrame(41, "frame", 90, None), plan, bytes(rgba), None)[1] is None

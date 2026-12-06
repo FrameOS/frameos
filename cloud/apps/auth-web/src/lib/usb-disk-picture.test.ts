@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { PanelPixelFormat, panelFosb, panelPalette } from "./panel-pack";
 import {
   PictureTooLargeError,
+  inkedPictureAsSeen,
   inkedPngForBoard,
   pictureDefaultMaxBytes,
   pictureUpright,
@@ -76,5 +77,26 @@ describe("a USB disk's picture for a display of Spectra 6's inks", () => {
     expect([upright.info.width, upright.info.height]).toEqual([4, 6]);
     expect([...upright.data.subarray(0, 3)]).toEqual([255, 0, 0]);
     await expect(inkedPngForBoard(fosb, 10)).rejects.toBeInstanceOf(PictureTooLargeError);
+  });
+
+  it("is the same dither upright in the colors the inks look like, for the frame's image", async () => {
+    const canvas = { height: 6, width: 4 };
+    const panel = { format: PanelPixelFormat.fourBitSpectra6, height: 4, rotate: 90, width: 6 };
+    const rgba = new Uint8Array(4 * 6 * 4).fill(255);
+    rgba.set([107, 17, 25, 255], 0);
+    // The frame's own six colors, a whiter white than the stock table's.
+    const frame = ["#191426", "#f0f0f0", "#c7bb00", "#6b1119", "#18539a", "#2a5531"];
+    const seen = panelPalette(PanelPixelFormat.fourBitSpectra6, { frame })!;
+    const fosb = panelFosb(rgba, canvas, panel, seen);
+    const { data, info } = await sharp(await inkedPictureAsSeen(fosb, seen, 90)).raw().toBuffer({ resolveWithObject: true });
+    // Upright, the scene's own shape: its top left is the red ink as it looks.
+    expect([info.width, info.height]).toEqual([4, 6]);
+    expect([...data.subarray(0, 3)]).toEqual([107, 17, 25]);
+    // White is the frame's own white, never the pure one the display takes.
+    expect([...data.subarray(info.channels, info.channels + 3)]).toEqual([240, 240, 240]);
+    const colors = new Set(seen.filter((color) => color !== null).map((color) => color.join(",")));
+    for (let i = 0; i < data.length; i += info.channels) {
+      expect(colors.has([data[i], data[i + 1], data[i + 2]].join(","))).toBe(true);
+    }
   });
 });

@@ -31,7 +31,9 @@ import {
   frameManagedScope,
   frameTelemetryLogsScope,
 } from "../../lib/frames";
+import { readBlob } from "../../lib/blobs";
 import { cloudRenderedMinIntervalSeconds } from "../../lib/cloud-rendered";
+import { cachedAssetFile } from "../../lib/frame-asset-cache";
 import { panelFosb, panelPalette, type PanelPixelFormatCode } from "../../lib/panel-pack";
 import { resetRateLimitForTests } from "../../lib/rate-limit";
 import type { SceneRenderOptions, SceneRenderResult } from "../../lib/scene-render";
@@ -377,6 +379,15 @@ describe("the render pull", () => {
     expect([info.width, info.height]).toEqual([48, 64]);
     for (let i = 0; i < data.length; i += info.channels) {
       expect([data[i], data[i + 1], data[i + 2]]).toEqual([255, 0, 0]);
+    }
+    // The frame's image is the same dither in the colors the inks look like,
+    // as every Spectra 6 frame's: the pure ones the display takes looked
+    // oversaturated in the workspace.
+    const kept = await readBlob(await cachedAssetFile(db, frame.id, ".frame/image", false));
+    const seen = await sharp(kept!).raw().toBuffer({ resolveWithObject: true });
+    expect([seen.info.width, seen.info.height]).toEqual([48, 64]);
+    for (let i = 0; i < seen.data.length; i += seen.info.channels) {
+      expect([seen.data[i], seen.data[i + 1], seen.data[i + 2]]).toEqual([107, 17, 25]);
     }
   });
 
