@@ -785,6 +785,39 @@ describe("scenes_patch", () => {
     device.ws.close();
   });
 
+  it("takes a board the cloud renders for at its ack: the set is live, and its hello's stale checksum is not", async () => {
+    // The board runs no scene work in remote mode, so it never loads a set
+    // and never sends a scene_ack: a Samsung EM32DX stick sat on "loading
+    // scenes" and "waiting to sync" after every push (2026-12-06).
+    const { frame, privateKey, token } = await createFrameFixture();
+    await db
+      .update(frames)
+      .set({ assignedChecksum: "set-1", settings: { render_mode: "remote" } })
+      .where(eq(frames.id, frame.id));
+    const device = await openDevice(token);
+    await handshake(device, privateKey, { ...esp32, scenes_checksum: "loaded-long-ago" });
+    const push = await enqueueFrameCommand(db, {
+      frameId: frame.id,
+      payload: { checksum: "set-1", scene_id: "a", scenes: [sceneA, sceneB] },
+      type: "set_scenes",
+    });
+    await device.next((msg) => msg.id === push?.id, "the push");
+    device.send({ id: push?.id, ok: true, type: "ack" });
+    await waitFor(async () => {
+      const [row] = await db.select().from(frames).where(eq(frames.id, frame.id));
+      return row?.scenesChecksum === "set-1" ? row : undefined;
+    }, "the set live at the ack");
+    device.ws.close();
+
+    // Back again, the board says the checksum of the last set it loaded: the
+    // one it took last stands.
+    const again = await openDevice(token);
+    await handshake(again, privateKey, { ...esp32, scenes_checksum: "loaded-long-ago" });
+    const [row] = await db.select().from(frames).where(eq(frames.id, frame.id));
+    expect(row?.scenesChecksum).toBe("set-1");
+    again.ws.close();
+  });
+
   it("sends a push that changes one scene as only that scene", async () => {
     const { frame, privateKey, token } = await createFrameFixture();
     const device = await openDevice(token);

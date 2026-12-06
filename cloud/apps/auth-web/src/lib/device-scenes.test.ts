@@ -30,6 +30,18 @@ describe("parseDeviceScenesDocument", () => {
     expect(parsed?.activeScene).toBe("clock");
   });
 
+  it("offers nothing of the empty scene a plane rendering for the board left on it", () => {
+    // A board a backend rendered for joined the cloud holding only this, and
+    // the import turned it into a private draft called "Rendered on the server".
+    const parsed = parseDeviceScenesDocument(
+      doc({
+        active_scene: "rendered-on-server",
+        scenes: [{ edges: [], fields: [], id: "rendered-on-server", name: "Rendered on the server", nodes: [] }],
+      }),
+    );
+    expect(parsed?.scenes).toEqual([]);
+  });
+
   it("refuses anything that is not the documented shape", () => {
     expect(parseDeviceScenesDocument(Buffer.alloc(0))).toBeUndefined();
     expect(parseDeviceScenesDocument(Buffer.from("{not json"))).toBeUndefined();

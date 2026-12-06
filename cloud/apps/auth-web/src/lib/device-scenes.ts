@@ -22,6 +22,7 @@ import {
   frameDeviceScenes,
   frameSceneAssignments,
 } from "@frameos-cloud/db";
+import { serverRenderedBoardScene } from "./cloud-rendered";
 
 type Database = ReturnType<typeof createDb>;
 export type FrameDeviceScenesRow = typeof frameDeviceScenes.$inferSelect;
@@ -116,6 +117,12 @@ export function parseDeviceScenesDocument(
     }
     const id = entry.id;
     if (id.length === 0 || id.length > maxSceneIdChars || seen.has(id)) {
+      continue;
+    }
+    // The empty scene a plane that renders for a board leaves on it in place
+    // of its scenes (docs/server-rendering.md "Nothing to keep on the
+    // board"): the plane's, never the owner's, and nothing to import.
+    if (id === serverRenderedBoardScene.id) {
       continue;
     }
     // The device filters these itself; a provider believes nobody.

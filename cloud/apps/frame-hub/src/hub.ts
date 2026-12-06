@@ -417,6 +417,11 @@ interface DeviceSession {
   // the device took it, and the row waits for its checksum. `retry`: a
   // refusal starts the row again without a base, instead of failing it.
   scenesParts: Map<string, { acked: boolean; checksum: string; commandId: string; retry: boolean }>;
+  // set_scenes rows sent to a board the cloud renders for, as the empty
+  // scene (messageForServerRenderedBoard), by id, with the checksum each
+  // carried. The board runs no scene work, so it never loads the set and
+  // never says it is live (no scene_ack): its taking the push is that.
+  planeHeldSets: Map<string, string>;
   draining: boolean;
   frame: FrameRow;
   hello: Record<string, unknown> | undefined;
@@ -1188,6 +1193,7 @@ export async function startFrameHub(
         .where(eq(frames.id, session.frame.id))
         .limit(1);
       if (frame && planeKeepsSceneState(frame)) {
+        const message = messageForServerRenderedBoard(commandMessage(command));
         if (command.type === "set_scenes") {
           // The board will hold the empty scene under this push's checksum:
           // the push is no base for a patch once it renders itself again.
@@ -1195,8 +1201,11 @@ export async function startFrameHub(
             .update(frameCommands)
             .set({ payload: sql`${frameCommands.payload} - 'scene_hashes'` })
             .where(eq(frameCommands.id, command.id));
+          if (typeof message.checksum === "string") {
+            session.planeHeldSets.set(command.id, message.checksum);
+          }
         }
-        return { message: messageForServerRenderedBoard(commandMessage(command)) };
+        return { message };
       }
     }
     if (command.type === "set_scenes" && isRecord(command.payload)) {
@@ -1489,7 +1498,10 @@ export async function startFrameHub(
         ...(confirmed && helloState && acceptState(frameId, helloState)
           ? { lastState: helloState }
           : {}),
-        ...(confirmed && isAcceptableChecksum(hello.scenes_checksum)
+        // A board the cloud renders for reports the set it last loaded, from
+        // before it stopped loading any: the set it took last is the one its
+        // ack recorded (planeHeldSets).
+        ...(confirmed && isAcceptableChecksum(hello.scenes_checksum) && (await deviceReportsItsScene(frameId, hello.hardware))
           ? {
               scenesChecksum: hello.scenes_checksum,
               deployedSceneState: promotedSceneState(hello.scenes_checksum),
@@ -1982,6 +1994,13 @@ export async function startFrameHub(
       return;
     }
     await settleCommand(session, commandId, ok, msg);
+    // A board the cloud renders for took a set: the set is live, here,
+    // where its scenes run (planeHeldSets).
+    const held = session.planeHeldSets.get(commandId);
+    session.planeHeldSets.delete(commandId);
+    if (ok && held !== undefined) {
+      await handleSceneAck(session, { checksum: held, type: "scene_ack" });
+    }
   }
 
   // The ack of a part of a set sent in parts that is not the last
@@ -3111,6 +3130,7 @@ export async function startFrameHub(
       patchedCommands: new Set(),
       unshownPatches: new Set(),
       scenesParts: new Map(),
+      planeHeldSets: new Map(),
       draining: false,
       frame,
       handling: Promise.resolve(),
@@ -3373,6 +3393,7 @@ export async function startFrameHub(
         patchedCommands: new Set(),
         unshownPatches: new Set(),
         scenesParts: new Map(),
+        planeHeldSets: new Map(),
         draining: false,
         frame: row.frame,
         handling: Promise.resolve(),
