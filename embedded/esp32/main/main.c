@@ -371,8 +371,8 @@ static void log_bootup_event(bool online);
  * rotation restarts the firmware. */
 static bool canvas_is_panel_picture(const fos_config_t *config)
 {
-    /* A USB disk's buffer is its picture in RGB565, upright at every
-     * rotation (the display turns it): the canvas, as an LCD's back buffer is. */
+    /* A USB disk's buffer is the canvas in RGB565 at every rotation (the
+     * stick serves it turned): as an LCD's back buffer is. */
     if (fos_display_usb_disk()) {
         return fos_display_canvas_bytes() == fos_display_buffer_size() &&
                fos_framebuffer_reserved_bytes() == fos_display_buffer_size();
@@ -592,12 +592,14 @@ void app_main(void)
         .busy = config->pins.busy, .sck = config->pins.sck,
         .mosi = config->pins.mosi, .pwr = config->pins.pwr,
     };
-    /* The USB disk (usb_disk_panel.h): its picture is the frame's size
-     * upright, a turned frame's turned here (the display turns it, and
-     * fos_rotation is 0), and where the board renders, halved until its
-     * canvas, which is the panel buffer, fits the PSRAM. A thin client's
-     * keeps the frame's size: the plane draws it whole. The chip's USB pads
-     * are the stick's: the console offers no USB-Serial/JTAG channel. */
+    /* The USB disk (usb_disk_panel.h): its picture is the display's own
+     * shape (usb_width x usb_height). The canvas, which is the panel
+     * buffer, is the scene's: a frame hung the other way draws on the
+     * turned shape (fos_rotation is 0 on a USB disk) and the stick serves it
+     * turned back into the display's (fos_usb_disk_config_t.turn). Where the
+     * board renders, it is halved until it fits the PSRAM. A thin client's
+     * keeps the whole size: the plane draws it. The chip's USB pads are the
+     * stick's: the console offers no USB-Serial/JTAG channel. */
     if (strcmp(config->panel, "USB_DISK") == 0) {
         int width = config->usb_width ? config->usb_width : FOS_USB_DISK_WIDTH;
         int height = config->usb_height ? config->usb_height : FOS_USB_DISK_HEIGHT;

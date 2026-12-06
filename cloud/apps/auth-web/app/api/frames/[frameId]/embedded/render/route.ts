@@ -6,6 +6,7 @@ import {
   checkIdentityRateLimit,
   rateLimitResponse,
 } from "../../../../../../src/lib/rate-limit";
+import { readFrameSettings } from "../../../../../../src/lib/frames";
 import { reportError } from "../../../../../../src/lib/log";
 import {
   heldToPanelFloor,
@@ -15,7 +16,7 @@ import {
   readDeviceInput,
 } from "../../../../../../src/lib/server-render";
 import type { RelayedDeviceInput } from "../../../../../../src/lib/scene-render";
-import { pictureHeader, pictureMaxHeader, pictureWanted } from "../../../../../../src/lib/usb-disk-picture";
+import { pictureHeader, pictureMaxHeader, pictureWanted, usbDiskInks } from "../../../../../../src/lib/usb-disk-picture";
 import {
   accountLimits,
   countCloudRenderedFramesForAccount,
@@ -139,9 +140,17 @@ async function pull(
   if (!parsed) {
     return jsonError("invalid_panel", 400);
   }
-  // A USB disk asks for the scene as a PNG (docs/usb-disk.md).
+  // A USB disk asks for the scene as a PNG (docs/usb-disk.md), in the inks
+  // its display has.
   const picture = pictureWanted(request.headers.get(pictureHeader), request.headers.get(pictureMaxHeader));
-  const panel = picture ? { ...parsed, picture: "png" as const, pictureMaxBytes: picture.maxBytes } : parsed;
+  const panel = picture
+    ? {
+        ...parsed,
+        picture: "png" as const,
+        pictureInks: usbDiskInks(readFrameSettings(auth.frame.settings)),
+        pictureMaxBytes: picture.maxBytes,
+      }
+    : parsed;
   // An account over its plan (a downgrade) keeps its frames, and the cloud
   // stops drawing for them: the device keeps the picture it shows.
   const limits = await accountLimits(db, auth.frame.accountId);

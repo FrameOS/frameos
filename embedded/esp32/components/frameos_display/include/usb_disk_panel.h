@@ -33,21 +33,39 @@
  * FOS_RENDER_PSRAM_RESERVE), for fos_usb_volume_fit. */
 #define FOS_USB_DISK_PSRAM_RESERVE (1536u * 1024u)
 
+/* What the display shows a picture in (usb_inks, docs/usb-disk.md "Colors"):
+ * any color, the picture as it is (a TV), or the six inks of E Ink's
+ * Spectra 6, which the board's runtime dithers its render to and writes in
+ * their pure colors (a Samsung EMDX shows a pure one as its ink, and
+ * dithers anything else again). */
+#define FOS_USB_INKS_RGB 0
+#define FOS_USB_INKS_SPECTRA6 1
+
 typedef struct {
     char folder[FOS_USB_VOLUME_NAME_MAX]; /* "" the root */
     char file[FOS_USB_VOLUME_NAME_MAX];   /* the file's name, "{n}" its number; "" the default */
     uint32_t replug_ms;                   /* 0: no replug, a medium change instead */
     uint32_t read_wait_ms;                /* 0: FOS_USB_DISK_READ_WAIT_MS */
+    uint16_t turn;                        /* the frame's rotation: the picture is the canvas
+                                           * turned clockwise by it, into the display's shape */
+    uint8_t inks;                         /* FOS_USB_INKS_* */
+    /* The next picture's number, never one the stick has used (the EM32DX
+     * keeps a copy of every picture by its name and shows that copy for a
+     * name it has seen); NULL counts from 1 at every start. */
+    uint32_t (*next_number)(void);
 } fos_usb_disk_config_t;
 
 /* Whether this firmware can be a USB disk (an ESP32-S3 build). */
 bool fos_usb_disk_available(void);
 /* Before the panel starts: where the picture goes and how it is put in. */
 void fos_usb_disk_configure(const fos_usb_disk_config_t *config);
-/* The panel buffer's picture: RGB565, `width` x `height`, upright (the
- * display turns it, not the frame: frameos_display.c gives the panel the
- * canvas's shape). */
+/* The panel buffer's picture: RGB565, `width` x `height`, the canvas's shape
+ * (frameos_display.c gives the panel the canvas's): the stick serves it
+ * turned by the config's `turn`, in the display's own shape. */
 void fos_usb_disk_set_picture(int width, int height);
+/* The display's inks (FOS_USB_INKS_*): what the runtime dithers the canvas
+ * to before the stick serves it (embedded_main.nim). */
+uint8_t fos_usb_disk_inks(void);
 
 /* The panel table's entry points. Init starts the stick (no medium until
  * the first picture) and is 0 when it runs; display shows the panel buffer

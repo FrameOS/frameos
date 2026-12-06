@@ -79,6 +79,9 @@ def test_the_panel_is_fast_everywhere_by_its_names():
     # picture hash kept over a reboot, and it animates and answers keys as one.
     client = (ESP32_DIR / "main" / "fos_client.c").read_text()
     persists = client[client.index("static bool display_state_persists(void)") :]
-    assert persists[: persists.index("\n}\n")].strip().endswith("return !fos_display_fast();")
+    # (A USB disk keeps none either: its stick is empty at a boot.)
+    assert persists[: persists.index("\n}\n")].strip().endswith(
+        "return !fos_display_fast() && !fos_display_usb_disk();"
+    )
     assert "fos_animation_wanted(scene_interval, fos_display_fast(), deep_sleep_now)" in client
     assert "if (fos_display_fast() || fos_display_supports_partial()) return;" in client

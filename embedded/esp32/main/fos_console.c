@@ -630,7 +630,7 @@ static int cmd_set(int argc, char **argv)
                "assets_sd_autoformat|"
                "deep_sleep|deep_sleep_on_battery|wake_check|awake_input|wake_schedule|"
                "battery_pin|battery_divider|battery_enable_pin|buzzer_pin|buzzer_tone_hz|touch_beep|click_sounds|bluetooth|mic_pins|voice_chat|"
-               "auto_rotate|imu_axes|usb_folder|usb_file|usb_replug|usb_width|usb_height|"
+               "auto_rotate|imu_axes|usb_folder|usb_file|usb_replug|usb_width|usb_height|usb_inks|"
                "cpu_mode|brightness|dim_after|dim_brightness|frontlight|frontlight_warmth|led_pin|led_type|i2c_buses|touch_pins|codec_pins|"
                "pins|gpio_buttons|ap_psk> "
                "<value...>\n");
@@ -1402,6 +1402,15 @@ static int cmd_set(int argc, char **argv)
         if (key[4] == 'w') config->usb_width = (uint16_t)px;
         else config->usb_height = (uint16_t)px;
     }
+    else if (strcmp(key, "usb_inks") == 0) {
+        /* The display's inks (docs/usb-disk.md "Colors"). Live: the next
+         * render is dithered to them, or not. */
+        if (!fos_config_parse_usb_inks(value, &config->usb_inks)) {
+            printf("usb_inks: rgb (any color, the picture as it is) or spectra6 (a Samsung EMDX)\n");
+            return 1;
+        }
+        fos_usb_disk_config_changed();
+    }
     else if (strcmp(key, "click_sounds") == 0) {
         /* Live: the next click reads it (fos_buzzer.c). */
         if (!fos_config_parse_click_sounds(value, &config->click_sounds)) {
@@ -1433,7 +1442,8 @@ static int cmd_set(int argc, char **argv)
         return 1;
     }
     bool live = strcmp(key, "auto_rotate") == 0 || strcmp(key, "imu_axes") == 0 ||
-                strcmp(key, "usb_folder") == 0 || strcmp(key, "usb_file") == 0 || strcmp(key, "usb_replug") == 0;
+                strcmp(key, "usb_folder") == 0 || strcmp(key, "usb_file") == 0 || strcmp(key, "usb_replug") == 0 ||
+                strcmp(key, "usb_inks") == 0;
     printf(live ? "ok: %s set (live)\n" : "ok: %s set (some settings need `restart`)\n", key);
     /* A frame that was never on the cloud runs no cloud task: provisioning
      * one (the flasher's `set cloud_url` + `set claim_token`) starts it. */

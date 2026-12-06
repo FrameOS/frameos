@@ -2022,6 +2022,14 @@ USB disk starts. Nothing was cut to make room: the S3 image has no other way
 to be a stick, and the S31 (whose USB is its console's) and the C3 (no OTG
 port) build none of it.
 
+The same day, a display of Spectra 6's inks (the EMDX) got FrameOS's own
+dither, written in the inks' pure colors (docs/usb-disk.md "Colors": the
+canvas dithered in place, `inkUsbDiskCanvas`, one more instantiation of
+`forEachPaletteDithered`), the file numbers kept in NVS (the display caches
+by name), the picture turned into the display's shape and the `usb_inks`
+setting: 4,256 bytes more on the S3 image, between the build before them
+and the one after (0x34b910 to 0x34c9b0, 4% of the slot still free).
+
 ## The cuts that change nothing, and the ones declined
 
 Built side by side against main, each measured alone, each green on CI:

@@ -58,10 +58,10 @@ void fos_settings_cloud_scope_granted(bool granted);
 bool fos_settings_palette_text(const cJSON *palette, char *out, size_t out_len);
 
 /* The USB disk panel's settings in `obj` (usb_disk_panel.h), spelled as
- * frame.json spells them (`camel`: usbFolder, usbFile, usbReplugMs, usbWidth,
- * usbHeight) or as the cloud contract does (usb_folder, usb_file,
- * usb_replug_ms, usb_width, usb_height): into `config`, true when one
- * changed. A value the stick cannot take is left out. Shared by the settings
+ * frame.json spells them (`camel`: usbFolder, usbFile, usbReplugMs, usbInks,
+ * usbWidth, usbHeight) or as the cloud contract does (usb_folder, usb_file,
+ * usb_replug_ms, usb_inks, usb_width, usb_height): into `config`, true when
+ * one changed. A value the stick cannot take is left out. Shared by the settings
  * poll and the cloud's set_settings. Where the picture goes and how it is put
  * in are live (fos_usb_disk_config_changed); its size takes a restart. */
 bool fos_settings_usb_disk(const cJSON *obj, fos_config_t *config, bool camel);

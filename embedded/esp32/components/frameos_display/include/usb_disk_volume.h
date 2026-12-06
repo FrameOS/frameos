@@ -10,10 +10,11 @@
  * usb_disk_panel.c puts it on the USB port, and main/tests/test_fos_usb_disk.c
  * checks it sector by sector.
  *
- * The panel buffer is RGB565, little-endian, the picture's rows, upright: a
- * frame turned 90 or 270 degrees draws on a canvas of the turned shape and is
- * never turned by the board (fos_rotation is 0 on a USB disk), because such a
- * display turns a portrait picture itself.
+ * The panel buffer is RGB565, little-endian, the canvas's rows: a frame
+ * turned 90 or 270 degrees draws on a canvas of the turned shape, and the BMP
+ * is that canvas turned clockwise by `turn` into the display's own shape, as
+ * every panel's picture is (a display such as the EM32DX only shrinks a
+ * picture of another shape into its middle).
  */
 #pragma once
 
@@ -85,7 +86,7 @@ void fos_usb_volume_file_name(const char *pattern, uint32_t number, const char *
  * frame's `width` x `height`, halved (each side, rounded down) until the
  * RGB565 canvas, which is the panel buffer, and `reserve` bytes beside it fit
  * `psram` bytes, and no smaller than 64 pixels a side. The display scales the
- * picture to its glass: half a 2560x1440 EM32DX's on an 8 MB board. Only the
+ * picture to its glass: half a 1440x2560 EM32DX's on an 8 MB board. Only the
  * board renders at this size: a plane draws a thin client's at the whole. */
 void fos_usb_volume_fit(int *width, int *height, size_t psram, size_t reserve);
 

@@ -1,10 +1,13 @@
 // A USB disk's picture (docs/usb-disk.md): the board is a USB stick for a
 // display that shows what it finds on one (Samsung's EMDX), and when the
-// cloud draws for it the stick serves the scene as a PNG, upright at the
-// scene's size, never turned (the display turns a portrait picture itself)
-// and never dithered (the display does that to its own colors). The
-// backend's `scene_png_for_board` (backend/app/api/embedded_device.py) is
-// the same rule.
+// cloud draws for it the stick serves the scene as a PNG in the display's
+// own shape (a frame hung the other way turned into it, as every panel's
+// picture). A display of Spectra 6's inks gets FrameOS's dither to the
+// frame's colors, in the inks' pure colors, which it shows as its inks
+// ("Colors"); any other the picture as it is. The backend's
+// `scene_png_for_board` (backend/app/api/embedded_device.py) is the same rule.
+
+import { fosbHeaderBytes } from "./panel-pack";
 
 /** The header a board asks for a picture file with, and its value. */
 export const pictureHeader = "x-frameos-picture";
@@ -32,10 +35,75 @@ export class PictureTooLargeError extends Error {
   }
 }
 
+/** What a USB disk's display shows a picture in: the frame's `usb_inks`. */
+export type UsbDiskInks = "rgb" | "spectra6";
+
+/** The frame's `usb_inks` (its settings, readFrameSettings): `spectra6`, else `rgb`. */
+export function usbDiskInks(settings: Record<string, unknown>): UsbDiskInks {
+  return settings.usb_inks === "spectra6" ? "spectra6" : "rgb";
+}
+
 /**
- * The scene's RGBA as a PNG of at most `maxBytes`: made smaller only to fit,
- * by harder compression first, then 256 colors, which a six-color panel's
- * own dither hardly shows. Throws PictureTooLargeError when even that is over.
+ * Spectra 6's inks in their pure colors, by the table's wire index
+ * (spectra6Palette: black, white, yellow, red, the hole, blue, green; the
+ * hole black, as the board writes it): what a display of those inks takes as
+ * the ink itself and dithers no further (seen on an EM32DX). The backend's
+ * SPECTRA6_INKS, the board's usbDiskInkWords (embedded_main.nim).
+ */
+export const spectra6Inks: readonly (readonly [number, number, number])[] = [
+  [0, 0, 0],
+  [255, 255, 255],
+  [255, 255, 0],
+  [255, 0, 0],
+  [0, 0, 0],
+  [0, 0, 255],
+  [0, 255, 0],
+];
+
+/**
+ * A Spectra 6 FOSB (the panel packer's: dithered to the frame's colors, its
+ * wire indices two a byte, in the display's shape) as a PNG of the inks' pure
+ * colors, a palette of six. Throws PictureTooLargeError over `maxBytes`.
+ */
+export async function inkedPngForBoard(fosb: Uint8Array, maxBytes: number): Promise<Buffer> {
+  const { default: sharp } = await import("sharp");
+  const width = fosb[6]! | (fosb[7]! << 8);
+  const height = fosb[8]! | (fosb[9]! << 8);
+  const row = Math.ceil(width / 2);
+  const rgb = Buffer.alloc(width * height * 3);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const byte = fosb[fosbHeaderBytes + y * row + (x >> 1)]!;
+      const ink = spectra6Inks[(x & 1) === 0 ? byte >> 4 : byte & 0x0f] ?? spectra6Inks[0]!;
+      const at = (y * width + x) * 3;
+      rgb[at] = ink[0];
+      rgb[at + 1] = ink[1];
+      rgb[at + 2] = ink[2];
+    }
+  }
+  const body = await sharp(rgb, { raw: { channels: 3, height, width } })
+    .png({ colours: 8, compressionLevel: 9, dither: 0, effort: 10, palette: true })
+    .toBuffer();
+  if (body.length > maxBytes) {
+    throw new PictureTooLargeError(body.length, maxBytes);
+  }
+  return body;
+}
+
+/** A picture in the display's shape turned back by the frame's `rotate`: the scene upright, for the workspace. */
+export async function pictureUpright(png: Buffer, rotate: number): Promise<Buffer> {
+  const turn = ((Math.round(rotate) % 360) + 360) % 360;
+  if (turn === 0) {
+    return png;
+  }
+  const { default: sharp } = await import("sharp");
+  return sharp(png).rotate(360 - turn).png().toBuffer();
+}
+
+/**
+ * The picture's RGBA (the scene turned into the display's shape) as a PNG of
+ * at most `maxBytes`: made smaller only to fit, by harder compression first,
+ * then 256 colors. Throws PictureTooLargeError when even that is over.
  */
 export async function pngForBoard(rgba: Buffer, width: number, height: number, maxBytes: number): Promise<Buffer> {
   const { default: sharp } = await import("sharp");

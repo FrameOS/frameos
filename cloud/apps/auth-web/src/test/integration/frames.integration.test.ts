@@ -465,10 +465,10 @@ describe("claim token settings", () => {
   // The flasher's pick of a USB disk device (docs/usb-disk.md): the board is
   // told the display's folder and size over its console, and the frame starts
   // with the same settings, so the workspace shows what the board does.
-  const em32dx = { usb_folder: "SAMSUNG_E-Paper", usb_height: 1440, usb_width: 2560 };
+  const em32dx = { usb_folder: "SAMSUNG_E-Paper", usb_height: 2560, usb_inks: "spectra6", usb_width: 1440 };
   const usbDisk = {
     frameos_version: "2026.12.2",
-    hardware: { height: 1440, panel: "USB_DISK", platform: "ESP32-S3", width: 2560 },
+    hardware: { height: 2560, panel: "USB_DISK", platform: "ESP32-S3", width: 1440 },
   };
 
   async function mintWith(body: Record<string, unknown>) {
@@ -2740,6 +2740,7 @@ describe("frame management API", () => {
         "usb_folder",
         "usb_file",
         "usb_replug_ms",
+        "usb_inks",
         "usb_width",
         "usb_height",
         "brightness",
@@ -2776,6 +2777,7 @@ describe("frame management API", () => {
         "usb_folder",
         "usb_file",
         "usb_replug_ms",
+        "usb_inks",
         "usb_width",
         "usb_height",
         "brightness",

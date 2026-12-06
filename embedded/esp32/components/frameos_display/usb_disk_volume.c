@@ -200,14 +200,17 @@ static void bmp_header(const fos_usb_volume_t *v, uint8_t *p)
     put32(p + 42, 2835);
 }
 
-/* The panel's pixel at (x, y) of the upright picture. */
+/* The panel's pixel at (x, y) of the picture, which is the canvas turned
+ * clockwise by `turn`, as every panel's picture is (the packers'
+ * panelCoords, the planes' rotate_for_panel): at 90 the canvas's top left is
+ * the picture's top right. */
 static uint16_t pixel(const fos_usb_volume_t *v, uint32_t x, uint32_t y)
 {
     uint32_t w = v->pic.width, h = v->pic.height, px, py;
     switch (v->pic.turn) {
-        case 90: px = w - 1u - y; py = x; break;
+        case 90: px = y; py = h - 1u - x; break;
         case 180: px = w - 1u - x; py = h - 1u - y; break;
-        case 270: px = y; py = h - 1u - x; break;
+        case 270: px = w - 1u - y; py = x; break;
         default: px = x; py = y; break;
     }
     const uint8_t *at = v->pic.pixels + ((size_t)py * w + px) * 2u;

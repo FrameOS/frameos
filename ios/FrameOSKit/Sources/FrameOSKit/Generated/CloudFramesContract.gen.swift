@@ -195,6 +195,9 @@ enum CloudFramesContractSource {
         "restart": true,
         "since": "2026.12.2"
       },
+      "usb_inks": {
+        "since": "2026.12.2"
+      },
       "usb_replug_ms": {
         "since": "2026.12.2"
       },
@@ -893,6 +896,13 @@ enum CloudFramesContractSource {
           "type": "int"
         }
       ]
+    },
+    "usb_inks": {
+      "enum": [
+        "rgb",
+        "spectra6"
+      ],
+      "type": "string"
     },
     "usb_replug_ms": {
       "max": 60000,

@@ -175,6 +175,9 @@ export const cloudFramesContractSettings = {
     "usb_replug_ms": {
       "since": "2026.12.2"
     },
+    "usb_inks": {
+      "since": "2026.12.2"
+    },
     "usb_width": {
       "since": "2026.12.2",
       "restart": true

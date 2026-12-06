@@ -308,6 +308,10 @@ const CloudContractSettings* = @[
     Rule(kind: rkInt, hasMin: true, min: 0.0, hasMax: true, max: 60000.0),
   profiles: @[
     ProfileSpec(profile: "esp32", since: "2026.12.2")]),
+  SettingSpec(key: "usb_inks", rule:
+    Rule(kind: rkString, strEnum: @["rgb", "spectra6"]),
+  profiles: @[
+    ProfileSpec(profile: "esp32", since: "2026.12.2")]),
   SettingSpec(key: "usb_width", rule:
     Rule(kind: rkAnyOf, children: @[
       Rule(kind: rkInt, intEnum: @[0]),

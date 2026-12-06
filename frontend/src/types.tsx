@@ -355,10 +355,13 @@ export interface FrameType {
      * folder on the stick (unset or "" = the device's own, "/" = the root), the file
      * name without its extension (`{n}` = the picture's number; unset = frameos-{n})
      * and how long the stick is unplugged between pictures (ms, 0 = no replug;
-     * unset = 1500). The picture's size is the frame's width and height. */
+     * unset = 1500), the display's inks (`rgb` or `spectra6`, unset = the
+     * device's: docs/usb-disk.md "Colors"). The picture's size is the frame's
+     * width and height, the display's own shape. */
     usbFolder?: string
     usbFile?: string
     usbReplugMs?: number
+    usbInks?: string
     psramMB?: number
     /** ESP32 power management, backend-managed frames.
      *
@@ -536,6 +539,8 @@ export interface FrameType {
   usb_folder?: string
   usb_file?: string
   usb_replug_ms?: number
+  /** The display's inks: `rgb` (any color) or `spectra6`, which the picture is dithered to. */
+  usb_inks?: string
   usb_width?: number
   usb_height?: number
   /** ESP32: the chip's clock, 160 MHz (battery) or 240 (performance); unset = auto. */

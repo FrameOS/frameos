@@ -726,16 +726,18 @@ describe("Esp32CloudFlasher", () => {
       'set claim_token "FRCT_minted"',
       'set panel "USB_DISK"',
       'set usb_folder "SAMSUNG_E-Paper"',
-      'set usb_width "2560"',
-      'set usb_height "1440"',
+      'set usb_width "1440"',
+      'set usb_height "2560"',
+      'set usb_inks "spectra6"',
       ...timeZoneWrites(),
       "restart",
     ]);
     const mint = fetchMock.mock.calls.find(([input]) => String(input) === "/api/frames/claim-tokens");
     expect(JSON.parse(String(mint?.[1]?.body)).settings).toEqual({
       usb_folder: "SAMSUNG_E-Paper",
-      usb_width: 2560,
-      usb_height: 1440,
+      usb_width: 1440,
+      usb_height: 2560,
+      usb_inks: "spectra6",
     });
     expect(fetchedUrls()).not.toContain("/api/account/usage");
   });

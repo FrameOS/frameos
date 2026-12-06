@@ -49,6 +49,11 @@ void fos_usb_disk_configure(const fos_usb_disk_config_t *config)
     }
 }
 
+uint8_t fos_usb_disk_inks(void)
+{
+    return s_config.inks;
+}
+
 void fos_usb_disk_set_picture(int width, int height)
 {
     if (width > 0 && height > 0) {
@@ -370,6 +375,8 @@ int fos_usb_disk_init(void)
 static bool show(const fos_usb_picture_t *pic, uint8_t *owned, void (*release)(void *), bool wait)
 {
     if (!s_running && !start_stick()) return false;
+    /* Before the lock: a new block of numbers is a write to NVS. */
+    uint32_t next = s_config.next_number ? s_config.next_number() : ++s_next_number;
     xSemaphoreTake(s_lock, portMAX_DELAY);
     /* A picture that never went in: this one goes in its place. */
     if (s_pending_set && s_pending_owned && s_pending_release) s_pending_release(s_pending_owned);
@@ -378,7 +385,7 @@ static bool show(const fos_usb_picture_t *pic, uint8_t *owned, void (*release)(v
     snprintf(s_file, sizeof(s_file), "%s", s_config.file);
     s_pending.folder = s_folder;
     s_pending.name = s_file;
-    s_pending.number = ++s_next_number;
+    s_pending.number = next;
     s_pending.serial = 0x46524D00u ^ s_pending.number;
     s_pending_owned = owned;
     s_pending_release = release;
@@ -407,7 +414,7 @@ void fos_usb_disk_display(uint8_t *buf)
         .pixels = buf,
         .width = (uint16_t)s_width,
         .height = (uint16_t)s_height,
-        .turn = 0,
+        .turn = s_config.turn,
     };
     show(&pic, NULL, NULL, true);
 }

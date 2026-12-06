@@ -612,6 +612,7 @@ export const numericCloudFrameSettingKeys: readonly CloudFrameSettingKey[] = [
   'max_http_response_bytes',
   'render_scale',
   'usb_replug_ms',
+  'usb_inks',
   'usb_width',
   'usb_height',
 ]

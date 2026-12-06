@@ -1,8 +1,8 @@
 # Samsung EMDX color e-paper
 
 The driver for Samsung's networked color e-paper displays: the 32" EM32DX
-(2560x1440) and the 13" EM13DX (1600x1200), devices `samsung.em32dx` and
-`samsung.em13dx`. The frame (a Raspberry Pi, or any Linux machine running
+(1440x2560: its glass is portrait) and the 13" EM13DX (1600x1200), devices
+`samsung.em32dx` and `samsung.em13dx`. The frame (a Raspberry Pi, or any Linux machine running
 FrameOS) renders the scene and the display downloads the picture from it over
 the local network. Nothing is wired to the frame.
 
@@ -19,7 +19,10 @@ app for that.
    in your router so it does not move.
 2. In the frame's settings, pick the display under **Samsung**, and fill in
    **Display address** and **Display PIN**. Width and height follow from the
-   model.
+   model. An EM32DX hung in landscape is the portrait 1440x2560 with
+   **Rotation** 90 or 270: the display shrinks a picture of any other shape
+   into its middle. A frame set up before 2026.12.2 says 2560x1440: set it to
+   1440x2560 and turn it.
 3. If the display has the Wake-on-LAN radio (not every EM32DX does), fill in
    its **Display MAC address**: the frame wakes it before each new picture.
    Without one, a picture for a sleeping display waits for it: the frame tries
@@ -82,6 +85,17 @@ service on TCP 38485 with Samsung's own certificate, which does not speak
 HTTP.
 
 The display's certificate is its own self-signed one and is not verified: the
+## Colors
+
+The display has six inks (Spectra 6). Given a pure color (`#ff0000`,
+`#ffff00`, `#000000`, …) it shows that ink as it is; given any other, it
+dithers to its inks itself, with an algorithm of its own that smears text. So
+the frame dithers every picture, to the colors the inks look like (the
+frame's palette under **Colors**, the measured Spectra 6 table until it is
+changed), and sends each pixel as its ink's pure color (`inkedPicture`): the
+display shows exactly the frame's dither, and the palette is yours to tune.
+The same rule is the USB disk's (`docs/usb-disk.md` "Colors").
+
 TLS keeps the PIN off the wire for a passive listener, nothing more. The
 picture itself travels as plain HTTP on the LAN, under a path made for that
 one push. That is also why a local network access code (docs/lan-access.md) is

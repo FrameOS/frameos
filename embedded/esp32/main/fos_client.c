@@ -1832,7 +1832,7 @@ static esp_err_t remote_pull_header(esp_http_client_event_t *evt)
  * backend set here, else the cloud this frame is enrolled with — the order
  * of the settings pull (fos_settings.c select_source). */
 static int remote_pull_target(char *url, size_t url_len, char *auth, size_t auth_len,
-                              int width, int height, int format)
+                              int width, int height, int format, int rotate)
 {
     const fos_config_t *config = fos_config();
     char base[FOS_URL_LEN];
@@ -1847,7 +1847,7 @@ static int remote_pull_target(char *url, size_t url_len, char *auth, size_t auth
     } else if (!fos_cloud_api_access(base, sizeof(base), frame, sizeof(frame), auth, auth_len)) {
         return FOS_RENDER_PULL_NONE;
     }
-    return fos_render_pull_url(url, url_len, from, frame, width, height, format, fos_rotation())
+    return fos_render_pull_url(url, url_len, from, frame, width, height, format, rotate)
                ? source : FOS_RENDER_PULL_NONE;
 }
 
@@ -1981,10 +1981,23 @@ static esp_err_t pull_remote_bitmap(uint8_t *buf, size_t buf_len, remote_pull_t 
     int width = fos_display_present() ? fos_display_width() : 800;
     int height = fos_display_present() ? fos_display_height() : 480;
     int want_format = fos_display_present() ? (int)fos_display_format() : FOS_PIXEL_1BPP;
+    int rotate = fos_rotation();
+    if (fos_display_usb_disk()) {
+        /* A USB disk's display is its own shape and the frame's rotation
+         * turns the scene, as on every panel: its buffer is the scene's
+         * shape (main.c), so the pull names the display's and the turn, and
+         * the plane hands over the picture turned into it (docs/usb-disk.md). */
+        rotate = fos_config()->rotate % 360;
+        if (rotate == 90 || rotate == 270) {
+            int side = width;
+            width = height;
+            height = side;
+        }
+    }
 
     char url[FOS_URL_LEN + 192];
     char auth[FOS_CLOUD_TOKEN_LEN + 16];
-    pull->source = remote_pull_target(url, sizeof(url), auth, sizeof(auth), width, height, want_format);
+    pull->source = remote_pull_target(url, sizeof(url), auth, sizeof(auth), width, height, want_format, rotate);
     if (pull->source == FOS_RENDER_PULL_NONE) {
         ESP_LOGW(TAG, "pull: no plane");
         return ESP_ERR_INVALID_STATE;

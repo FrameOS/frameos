@@ -161,14 +161,14 @@ def build_groups():
     # USB stick on its port (embedded/esp32 USB_DISK, docs/usb-disk.md),
     # drawn by the control plane (a thin client) or on the board (native).
     samsung_devices = [
-        {"value": 'samsung.em32dx', "label": 'Samsung EMDX 32" 2560x1440 Spectra 6 Color (EM32DX, over LAN)'},
+        {"value": 'samsung.em32dx', "label": 'Samsung EMDX 32" 1440x2560 Spectra 6 Color (EM32DX, over LAN)'},
         {
             "value": 'samsung.em32dx_usb_thin',
-            "label": 'Samsung EMDX 32" 2560x1440 Spectra 6 Color (EM32DX, via an ESP32-S3 thin client on its USB)',
+            "label": 'Samsung EMDX 32" 1440x2560 Spectra 6 Color (EM32DX, via an ESP32-S3 thin client on its USB)',
         },
         {
             "value": 'samsung.em32dx_usb',
-            "label": 'Samsung EMDX 32" 2560x1440 Spectra 6 Color (EM32DX, native on an ESP32-S3 on its USB)',
+            "label": 'Samsung EMDX 32" 1440x2560 Spectra 6 Color (EM32DX, native on an ESP32-S3 on its USB)',
         },
         {"value": 'samsung.em13dx', "label": 'Samsung EMDX 13" 1600x1200 Spectra 6 Color (EM13DX, over LAN)'},
     ]

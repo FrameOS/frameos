@@ -512,6 +512,12 @@ bool fos_settings_usb_disk(const cJSON *obj, fos_config_t *config, bool camel)
         config->usb_replug_ms = (uint16_t)replug->valuedouble;
         changed = true;
     }
+    const cJSON *inks = cJSON_GetObjectItem(obj, camel ? "usbInks" : "usb_inks");
+    uint8_t ink = 0;
+    if (cJSON_IsString(inks) && fos_config_parse_usb_inks(inks->valuestring, &ink) && config->usb_inks != ink) {
+        config->usb_inks = ink;
+        changed = true;
+    }
     return changed;
 }
 
@@ -1133,6 +1139,9 @@ void fos_settings_describe_changes(const fos_config_t *before, const fos_config_
     if (before->usb_width != after->usb_width) change_append_int(out, out_len, "usb_width", (long)after->usb_width);
     if (before->usb_height != after->usb_height) {
         change_append_int(out, out_len, "usb_height", (long)after->usb_height);
+    }
+    if (before->usb_inks != after->usb_inks) {
+        change_append(out, out_len, "usb_inks", fos_config_usb_inks_name(after->usb_inks));
     }
     if (before->click_sounds != after->click_sounds) {
         change_append(out, out_len, "click_sounds", fos_config_click_sounds_name(after->click_sounds));

@@ -25,7 +25,7 @@ from typing import Any, Optional
 from arq import ArqRedis as Redis
 from sqlalchemy.orm import Session
 
-from app.drivers.devices import USB_DISK_DEVICE_FOLDERS, USB_DISK_DEVICES, USB_DISK_THIN_DEVICES
+from app.drivers.devices import USB_DISK_DEVICE_FOLDERS, USB_DISK_DEVICE_INKS, USB_DISK_DEVICES, USB_DISK_THIN_DEVICES
 from app.drivers.waveshare import convert_waveshare_source, get_variant_folder, get_variant_keys
 from app.utils.button_standard import default_event_map
 from app.models.frame import (
@@ -2705,6 +2705,11 @@ def _embedded_device_config_value(frame: Frame, *keys: str) -> object:
 # The USB disk's file name pattern and replug time when nothing says
 # (embedded/esp32 usb_disk_panel.h), and the bounds the firmware keeps.
 USB_DISK_FILE_DEFAULT = "frameos-{n}"
+# What a USB disk's display shows a picture in (docs/usb-disk.md "Colors"):
+# "rgb" any color, the picture as it is (a TV); "spectra6" the six inks of
+# E Ink's Spectra 6, which FrameOS dithers it to.
+USB_DISK_INKS = ("rgb", "spectra6")
+USB_DISK_INKS_DEFAULT = "rgb"
 USB_DISK_REPLUG_MS_DEFAULT = 1500
 USB_DISK_NAME_FORBIDDEN = set('"*/:<>?\\|')
 
@@ -2732,8 +2737,10 @@ def usb_disk_pattern_ok(pattern: str) -> bool:
 def embedded_usb_disk_settings(frame: Frame) -> dict[str, Any] | None:
     """A USB disk frame's stick (docs/usb-disk.md): its folder ("" the root;
     the device's own, SAMSUNG_E-Paper for an EMDX, unless device_config's
-    usbFolder says), file name pattern, replug time, and the picture's size,
-    the frame's unturned. None for any other frame."""
+    usbFolder says), file name pattern, replug time, the picture's size (the
+    display's own: the frame's, unturned) and the display's inks (the
+    device's unless device_config's usbInks says). None for any other
+    frame."""
     if frame.device not in USB_DISK_DEVICES:
         return None
     # Unset or empty is the device's own folder; "/" is the stick's root.
@@ -2754,7 +2761,17 @@ def embedded_usb_disk_settings(frame: Frame) -> dict[str, Any] | None:
     dims = device_dimensions(frame.device) or (1920, 1080)
     width = frame.width if isinstance(frame.width, int) and 64 <= frame.width <= 8192 else dims[0]
     height = frame.height if isinstance(frame.height, int) and 64 <= frame.height <= 8192 else dims[1]
-    return {"folder": folder, "file": file.strip(), "replugMs": replug, "width": width, "height": height}
+    inks = _embedded_device_config_value(frame, "usbInks", "usb_inks")
+    if not isinstance(inks, str) or inks.strip() not in USB_DISK_INKS:
+        inks = USB_DISK_DEVICE_INKS.get(frame.device or "", USB_DISK_INKS_DEFAULT)
+    return {
+        "folder": folder,
+        "file": file.strip(),
+        "replugMs": replug,
+        "width": width,
+        "height": height,
+        "inks": inks.strip(),
+    }
 
 
 def _provisioning_setting(key: str, value: object, secret: bool = False) -> dict[str, Any]:
@@ -2927,6 +2944,7 @@ def embedded_provisioning_plan(frame: Frame, published_assets: Optional[set[str]
         settings.append(_provisioning_setting("usb_replug", usb_disk["replugMs"]))
         settings.append(_provisioning_setting("usb_width", usb_disk["width"]))
         settings.append(_provisioning_setting("usb_height", usb_disk["height"]))
+        settings.append(_provisioning_setting("usb_inks", usb_disk["inks"]))
     cpu_mode = _embedded_device_config_value(frame, "cpuMode", "cpu_mode")
     if isinstance(cpu_mode, str) and cpu_mode in EMBEDDED_CPU_MODES:
         settings.append(_provisioning_setting("cpu_mode", cpu_mode))

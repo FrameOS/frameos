@@ -948,6 +948,20 @@ export const cloudFramesContract = {
         }
       }
     },
+    "usb_inks": {
+      "rule": {
+        "type": "string",
+        "enum": [
+          "rgb",
+          "spectra6"
+        ]
+      },
+      "profiles": {
+        "esp32": {
+          "since": "2026.12.2"
+        }
+      }
+    },
     "usb_width": {
       "rule": {
         "anyOf": [

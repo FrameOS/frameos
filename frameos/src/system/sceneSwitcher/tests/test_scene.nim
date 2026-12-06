@@ -916,9 +916,9 @@ block a_board_of_keys_alone_has_no_buttons_to_tap:
   doAssert not takesNoTaps(config(800, 480, "embedded"), paper = true), "no map: maybe a finger"
   # A display that is only handed pictures hands no tap back: a USB disk (the
   # board says so; a plane names its device) and an EMDX over the network.
-  doAssert takesNoTaps(config(2560, 1440, "samsung.em32dx_usb"), paper = true)
+  doAssert takesNoTaps(config(1440, 2560, "samsung.em32dx_usb"), paper = true)
   doAssert takesNoTaps(config(2560, 1440, "usb.disk"), paper = true)
-  doAssert takesNoTaps(config(2560, 1440, "samsung.em32dx"), paper = true)
+  doAssert takesNoTaps(config(1440, 2560, "samsung.em32dx"), paper = true)
   boardPanelPaper = true
   doAssert takesNoTaps(config(1280, 720, "embedded"), paper = true), "a board that is a USB disk"
   boardPanelPaper = false

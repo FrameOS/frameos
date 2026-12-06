@@ -441,6 +441,29 @@ proc panelPaletteForFormat(pixelFormat: int): seq[(int, int, int)] =
   of 7: framePalette(spectra6ColorPalette)
   else: @[]
 
+proc displayUsbDisk(): bool {.importc: "fos_display_usb_disk", cdecl.}
+proc usbDiskInks(): uint8 {.importc: "fos_usb_disk_inks", cdecl.}
+
+const
+  UsbInksSpectra6 = 1'u8 ## FOS_USB_INKS_SPECTRA6 (usb_disk_panel.h)
+  usbDiskInkWords = [0x0000'u16, 0xFFFF, 0xFFE0, 0xF800, 0x0000, 0x001F, 0x07E0]
+    ## Spectra 6's inks in their pure colors as RGB565 words, by the table's
+    ## index (spectra6ColorPalette: black, white, yellow, red, the hole,
+    ## blue, green): what a display of those inks takes as the ink itself
+    ## and dithers no further (seen on an EM32DX, docs/usb-disk.md "Colors").
+
+proc inkUsbDiskCanvas(image: Image) =
+  ## A USB disk's canvas (the panel buffer, RGB565, which the stick serves
+  ## as it is) dithered in place to the colors its display's inks look like
+  ## (the frame's palette, a photo's own, fitted onto Spectra 6's, as every
+  ## Spectra 6 panel's pack) and written in the inks' pure colors. The
+  ## canvas holds the inks after it, not the scene: what the renders keep of
+  ## it goes, and the next render draws whole.
+  let words = image.data16
+  image.forEachPaletteDithered(activePalette(framePalette(spectra6ColorPalette)), x, y, index):
+    words[image.dataIndex(x, y)] = usbDiskInkWords[min(index.int, usbDiskInkWords.high)]
+  rhythmForgetCanvases()
+
 proc renderFrameImage(): tuple[image: Image, source: string] =
   if portalScreenOn():
     # The setup hotspot's screen, for the one render the portal asks for
@@ -580,6 +603,9 @@ proc packImageForFormat(
   of 8:
     packImageGray16(image, buf, bufLen)
   of 9:
+    if image.format == pfRgb565 and cast[pointer](image.bufferPointer) == cast[pointer](buf) and
+        displayUsbDisk() and usbDiskInks() == UsbInksSpectra6:
+      inkUsbDiskCanvas(image)
     packImageRgb565(image, buf, bufLen)
   else:
     log(&"pack: unsupported pixel format {pixelFormat}")

@@ -61,15 +61,15 @@ export const devices: OptionGroup<Option>[] = [
     options: [
       {
         value: 'samsung.em32dx',
-        label: 'Samsung EMDX 32" 2560x1440 Spectra 6 Color (EM32DX, over LAN)',
+        label: 'Samsung EMDX 32" 1440x2560 Spectra 6 Color (EM32DX, over LAN)',
       },
       {
         value: 'samsung.em32dx_usb_thin',
-        label: 'Samsung EMDX 32" 2560x1440 Spectra 6 Color (EM32DX, via an ESP32-S3 thin client on its USB)',
+        label: 'Samsung EMDX 32" 1440x2560 Spectra 6 Color (EM32DX, via an ESP32-S3 thin client on its USB)',
       },
       {
         value: 'samsung.em32dx_usb',
-        label: 'Samsung EMDX 32" 2560x1440 Spectra 6 Color (EM32DX, native on an ESP32-S3 on its USB)',
+        label: 'Samsung EMDX 32" 1440x2560 Spectra 6 Color (EM32DX, native on an ESP32-S3 on its USB)',
       },
       {
         value: 'samsung.em13dx',
@@ -272,7 +272,13 @@ export function cloudDisplayDriverOptions(current?: string | null): OptionGroup<
 /** Samsung's EMDX color e-paper, on the network (drivers/samsungEmdx). */
 export const samsungEmdxDevices = new Set(['samsung.em32dx', 'samsung.em13dx'])
 
-export { usbDiskDevices, usbDiskThinDevices, usbDiskDeviceFolders } from './utils/usbDiskDevices'
+export {
+  usbDiskDevices,
+  usbDiskThinDevices,
+  usbDiskDeviceFolders,
+  usbDiskDeviceInks,
+  usbDiskInksOptions,
+} from './utils/usbDiskDevices'
 
 export const partialRefreshDevices = new Set(['waveshare.EPD_7in5_V2', 'waveshare.EPD_13in3b'])
 

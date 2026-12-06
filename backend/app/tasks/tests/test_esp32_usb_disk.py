@@ -9,13 +9,21 @@ from pathlib import Path
 import pytest
 
 from app.api.embedded_device import (
+    SPECTRA6_INKS,
     _PanelFrame,
     _ThinClientPlan,
     embedded_render_dimensions,
     picture_wanted,
     scene_png_for_board,
+    usb_disk_picture_upright,
 )
-from app.drivers.devices import USB_DISK_DEVICE_FOLDERS, USB_DISK_DEVICES, USB_DISK_THIN_DEVICES, device_dimensions
+from app.drivers.devices import (
+    USB_DISK_DEVICE_FOLDERS,
+    USB_DISK_DEVICE_INKS,
+    USB_DISK_DEVICES,
+    USB_DISK_THIN_DEVICES,
+    device_dimensions,
+)
 from app.models.frame import Frame
 from app.tasks.embedded_firmware import (
     EMBEDDED_DEVICE_PANELS,
@@ -100,6 +108,10 @@ def test_the_spa_knows_the_same_devices():
     assert sizes
     told = {device: (int(w), int(h)) for device, w, h in re.findall(r"'([^']+)': \[(\d+), (\d+)\]", sizes.group(1))}
     assert told == {device: device_dimensions(device) for device in USB_DISK_DEVICES}
+    # And the inks.
+    inks = re.search(r"export const usbDiskDeviceInks[^=]*= \{([^}]*)\}", source)
+    assert inks
+    assert dict(re.findall(r"'([^']+)': '([^']+)'", inks.group(1))) == USB_DISK_DEVICE_INKS
 
 
 def test_the_names_a_stick_holds_are_the_firmwares():
@@ -131,10 +143,17 @@ def _frame(device: str, **config) -> Frame:
 
 
 def test_the_samsung_drivers_read_its_folder_and_the_generic_one_the_root():
+    # The EM32DX's glass is portrait, in Spectra 6's inks.
     assert embedded_usb_disk_settings(_frame("samsung.em32dx_usb")) == {
-        "folder": "SAMSUNG_E-Paper", "file": "frameos-{n}", "replugMs": 1500, "width": 2560, "height": 1440,
+        "folder": "SAMSUNG_E-Paper",
+        "file": "frameos-{n}",
+        "replugMs": 1500,
+        "width": 1440,
+        "height": 2560,
+        "inks": "spectra6",
     }
     assert embedded_usb_disk_settings(_frame("usb.disk"))["folder"] == ""
+    assert embedded_usb_disk_settings(_frame("usb.disk"))["inks"] == "rgb"
     assert embedded_usb_disk_settings(_frame("waveshare.EPD_7in3e")) is None
 
 
@@ -149,6 +168,10 @@ def test_the_frames_own_settings_win_and_a_bad_one_is_left_out():
         _frame("samsung.em32dx_usb", usbFolder="a/b", usbFile="x.", usbReplugMs=99999)
     )
     assert bad["folder"] == "SAMSUNG_E-Paper" and bad["file"] == "frameos-{n}" and bad["replugMs"] == 1500
+    # Inks: a display the frame says has Spectra 6's, or none it does not know.
+    assert embedded_usb_disk_settings(_frame("usb.disk", usbInks="spectra6"))["inks"] == "spectra6"
+    assert embedded_usb_disk_settings(_frame("samsung.em32dx_usb", usbInks="rgb"))["inks"] == "rgb"
+    assert embedded_usb_disk_settings(_frame("samsung.em32dx_usb", usbInks="cmyk"))["inks"] == "spectra6"
     assert embedded_usb_disk_settings(_frame("samsung.em32dx_usb", usbFolder=""))["folder"] == "SAMSUNG_E-Paper"
     # The picture is the frame's size, a TV's say.
     tv = _frame("usb.disk")
@@ -158,7 +181,7 @@ def test_the_frames_own_settings_win_and_a_bad_one_is_left_out():
 
 
 def test_a_native_one_fits_any_board_at_its_size_or_half_of_it():
-    # 2560x1440 RGB565 is 7 MB: an 8 MB board halves it (fos_usb_volume_fit),
+    # 1440x2560 RGB565 is 7 MB: an 8 MB board halves it (fos_usb_volume_fit),
     # never refused.
     eight = _frame("samsung.em32dx_usb", psramMB=8)
     check_embedded_panel_fits_memory(eight)
@@ -181,18 +204,23 @@ def test_the_provisioning_plan_tells_the_board_its_stick():
     assert settings["usb_folder"] == "SAMSUNG_E-Paper"
     assert settings["usb_file"] == "frameos-{n}"
     assert settings["usb_replug"] == "1500"
-    assert (settings["usb_width"], settings["usb_height"]) == ("2560", "1440")
+    assert (settings["usb_width"], settings["usb_height"]) == ("1440", "2560")
+    assert settings["usb_inks"] == "spectra6"
     # The root on the console is "/": a `set` takes no empty value.
     root = {s["key"]: s["value"] for s in embedded_provisioning_plan(_frame("usb.disk"))["settings"]}
     assert root["usb_folder"] == "/"
+    assert root["usb_inks"] == "rgb"
     # Every key is one the console's `set` takes.
     console = (ESP32_DIR / "main" / "fos_console.c").read_text()
-    for key in ["usb_folder", "usb_file", "usb_replug", "usb_width", "usb_height"]:
+    for key in ["usb_folder", "usb_file", "usb_replug", "usb_width", "usb_height", "usb_inks"]:
         assert f"|{key}|" in console or f"{key}|" in console
 
 
-def _plan(width: int, height: int) -> _ThinClientPlan:
-    return _ThinClientPlan(width, height, width, height, FOS_PIXEL_RGB565, None, None, {}, {}, {}, "x")
+def _plan(width: int, height: int, rotate: int = 0) -> _ThinClientPlan:
+    """A thin client's plan: the display's ``width`` x ``height``, the scene
+    turned by ``rotate``."""
+    scene = (height, width) if rotate % 180 == 90 else (width, height)
+    return _ThinClientPlan(width, height, *scene, FOS_PIXEL_RGB565, None, None, {}, {}, {}, "x")
 
 
 def test_a_pull_asks_for_a_png_by_its_header():
@@ -201,27 +229,62 @@ def test_a_pull_asks_for_a_png_by_its_header():
     assert picture_wanted(None, "1") is None and picture_wanted("fosb", None) is None
 
 
-def test_the_png_is_the_scene_upright_and_made_smaller_only_to_fit():
+def test_the_png_is_turned_to_the_display_and_made_smaller_only_to_fit():
     from fastapi import HTTPException
     from PIL import Image
 
-    width, height = 96, 64
+    # A display 64 wide and 96 tall, hung on its side: the scene is 96x64.
+    width, height = 64, 96
+    plan = _plan(width, height, 90)
     rgba = bytearray(b"\xff" * (width * height * 4))
     rgba[0:4] = bytes([200, 10, 20, 255])
     frame = _PanelFrame(41, "frame", 90, None)
-    png = scene_png_for_board(frame, _plan(width, height), bytes(rgba), None)
+    png = scene_png_for_board(frame, plan, bytes(rgba), None)
     image = Image.open(io.BytesIO(png))
-    # Never turned, though the frame is: the display turns a portrait picture.
+    # Turned clockwise into the display's shape, as every panel's picture
+    # (rotate_for_panel): the scene's top left is the picture's top right.
     assert image.size == (width, height)
-    assert image.convert("RGB").getpixel((0, 0)) == (200, 10, 20)
+    assert image.convert("RGB").getpixel((width - 1, 0)) == (200, 10, 20)
+    # The workspace's copy is the scene upright again.
+    upright = Image.open(io.BytesIO(usb_disk_picture_upright(png, 90))).convert("RGB")
+    assert upright.size == (height, width) and upright.getpixel((0, 0)) == (200, 10, 20)
 
     noise = bytes(range(256)) * (width * height * 4 // 256)
-    whole = scene_png_for_board(frame, _plan(width, height), noise, None)
-    fitted = scene_png_for_board(frame, _plan(width, height), noise, len(whole) - 1)
+    whole = scene_png_for_board(frame, plan, noise, None)
+    fitted = scene_png_for_board(frame, plan, noise, len(whole) - 1)
     assert len(fitted) < len(whole)
     with pytest.raises(HTTPException) as refused:
-        scene_png_for_board(frame, _plan(width, height), noise, 100)
+        scene_png_for_board(frame, plan, noise, 100)
     assert refused.value.status_code == 413
     # No render: the diagnostic card, as a PNG.
-    card = scene_png_for_board(frame, _plan(width, height), None, None)
+    card = scene_png_for_board(frame, plan, None, None)
     assert card.startswith(b"\x89PNG\r\n\x1a\n")
+
+
+def test_a_spectra6_display_gets_the_frames_dither_in_its_pure_inks():
+    from PIL import Image
+
+    width, height = 48, 32
+    plan = _plan(width, height)
+    inks = {rgb for rgb in SPECTRA6_INKS if max(rgb) <= 255}
+
+    def picture(rgba: bytes, palette=None) -> Image.Image:
+        png = scene_png_for_board(_PanelFrame(41, "frame", 0, palette), plan, rgba, None, "spectra6")
+        image = Image.open(io.BytesIO(png))
+        # A paletted PNG of the inks alone: the display dithers no further.
+        assert image.mode == "P"
+        return image.convert("RGB")
+
+    # A gradient is dithered: every pixel an ink, more than one of them.
+    gradient = bytes(v for i in range(width * height) for v in (i % 256, (i * 3) % 256, (i * 7) % 256, 255))
+    colors = {rgb for _, rgb in picture(gradient).getcolors()}
+    assert colors <= inks and len(colors) > 2
+    # The red ink as the stock table says it looks is the pure red ink.
+    stock_red = bytes([107, 17, 25, 255]) * (width * height)
+    assert picture(stock_red).getcolors() == [(width * height, (255, 0, 0))]
+    # The frame's own colors are what it is dithered to: say its red looks
+    # like (200, 0, 0), and (200, 0, 0) is the red ink alone.
+    measured = {"colors": ["#191426", "#b2c1c0", "#c7bb00", "#c80000", "#18539a", "#2a5531"]}
+    bright_red = bytes([200, 0, 0, 255]) * (width * height)
+    assert picture(bright_red, measured).getcolors() == [(width * height, (255, 0, 0))]
+    assert len(picture(bytes([170, 40, 40, 255]) * (width * height)).getcolors()) > 1

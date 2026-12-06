@@ -324,18 +324,19 @@ describe("the render pull", () => {
     expect(body.readUInt16LE(6)).toBe(800);
   });
 
-  it("hands a USB disk the scene as a PNG, upright and its own, never a bitmap's", async () => {
+  it("hands a USB disk the scene as a PNG in its display's shape, its own, never a bitmap's", async () => {
     const accountId = await signIn();
     await subscribe(accountId, 1);
     const { frame, token } = await createFrame(accountId);
     painted = [200, 10, 20];
-    // A turned frame's board asks for the upright picture, rotate 0 (docs/usb-disk.md).
-    const usbPanel = "width=480&height=800&format=9";
+    // A display 480 wide and 800 tall, hung on its side: the scene is drawn
+    // 800x480 and turned into the display's shape (docs/usb-disk.md).
+    const usbPanel = "width=480&height=800&format=9&rotate=90";
     const png = { "x-frameos-picture": "png", "x-frameos-picture-max": "2000000" };
     const first = await pull(frame.id, token, usbPanel, png);
     expect(first.status).toBe(200);
     expect(first.headers.get("content-type")).toBe("image/png");
-    expect(renders[0]).toMatchObject({ height: 800, width: 480 });
+    expect(renders[0]).toMatchObject({ height: 480, width: 800 });
     expect(renders[0]?.pack).toBeUndefined();
     const body = Buffer.from(await first.arrayBuffer());
     const { data, info } = await sharp(body).raw().toBuffer({ resolveWithObject: true });
@@ -354,6 +355,24 @@ describe("the render pull", () => {
     expect(bitmap.headers.get("content-type")).toBe("application/octet-stream");
     expect(Buffer.from(await bitmap.arrayBuffer()).subarray(0, 4).toString("latin1")).toBe("FOSB");
     expect(renders).toHaveLength(2);
+  });
+
+  it("dithers a USB disk's picture to Spectra 6's inks when its display has them", async () => {
+    const accountId = await signIn();
+    await subscribe(accountId, 1);
+    const { frame, token } = await createFrame(accountId, { render_mode: "remote", usb_inks: "spectra6" });
+    // The red ink as the stock table says it looks: the pure red ink.
+    painted = [107, 17, 25];
+    const png = { "x-frameos-picture": "png", "x-frameos-picture-max": "2000000" };
+    const response = await pull(frame.id, token, "width=48&height=64&format=9", png);
+    expect(response.status).toBe(200);
+    // Dithered as a Spectra 6 panel's, in the render's worker.
+    expect(renders[0]?.pack).toMatchObject({ format: 7, height: 64, rotate: 0, width: 48 });
+    const { data, info } = await sharp(Buffer.from(await response.arrayBuffer())).raw().toBuffer({ resolveWithObject: true });
+    expect([info.width, info.height]).toEqual([48, 64]);
+    for (let i = 0; i < data.length; i += info.channels) {
+      expect([data[i], data[i + 1], data[i + 2]]).toEqual([255, 0, 0]);
+    }
   });
 
   it("draws the scene the device is on, unless a switch it has not taken is waiting", async () => {

@@ -1305,8 +1305,14 @@ async def _render_thin_client_now(
             # Nor may a log line that could not be written.
             pass
     if picture is not None:
-        # A USB disk's: the scene as a PNG, upright (docs/usb-disk.md).
-        body = await asyncio.to_thread(scene_png_for_board, _PanelFrame.of(frame), plan, rgba, picture.max_bytes)
+        # A USB disk's: the scene as a PNG in the display's shape and inks
+        # (docs/usb-disk.md).
+        from app.tasks.embedded_firmware import embedded_usb_disk_settings
+
+        inks = (embedded_usb_disk_settings(frame) or {}).get("inks", "rgb")
+        body = await asyncio.to_thread(
+            scene_png_for_board, _PanelFrame.of(frame), plan, rgba, picture.max_bytes, inks, photo_palette
+        )
     else:
         body = await _fosb_off_the_loop(frame, plan, rgba, photo_palette)
     if rgba is None:
@@ -1390,11 +1396,12 @@ async def _embedded_render_response(
     if etag_matches(if_none_match, etag):
         return Response(status_code=HTTPStatus.NOT_MODIFIED, headers=headers)
     if picture is not None:
-        # The PNG is the workspace's copy of the picture as it is.
+        # The PNG is the workspace's copy of the picture as it is, turned
+        # back upright.
         keep_png = None
         if drawn.scene_id:
             keep_png = BackgroundTask(
-                _store_served_picture, int(frame.id), drawn.scene_id, plan, png=drawn.body, rgba=None
+                _store_served_usb_picture, int(frame.id), drawn.scene_id, plan, drawn.body, int(frame.rotate or 0)
             )
         return Response(content=drawn.body, media_type="image/png", headers=headers, background=keep_png)
     content = drawn.body
@@ -1464,22 +1471,57 @@ def picture_wanted(kind: str | None, max_bytes: str | None) -> _PictureWanted | 
 # A PNG a USB disk takes when it says nothing of its room.
 USB_DISK_PNG_MAX_BYTES = 16 * 1024 * 1024
 
+# The colors a Spectra 6 display takes as its inks, by SPECTRA6_PALETTE's
+# wire index: the pure primaries. A pixel in one is shown as that ink and
+# dithered no further; any other color the display dithers again, over
+# FrameOS's dither (seen on an EM32DX, docs/usb-disk.md "Colors").
+# Index 4 is the table's hole: no ink (black, as the board writes it).
+SPECTRA6_INKS = [(0, 0, 0), (255, 255, 255), (255, 255, 0), (255, 0, 0), (0, 0, 0), (0, 0, 255), (0, 255, 0)]
+
+
+def usb_disk_inked(image, palette: list[tuple[int, int, int]]):
+    """``image`` dithered to ``palette`` (the inks as they look on the glass:
+    panel_palette's, the frame's colors fitted onto the stock table) with
+    each pixel written as its ink's pure primary: a paletted image of
+    SPECTRA6_INKS, which the display shows as FrameOS dithered it."""
+    from PIL import Image
+
+    entries = [(index, rgb) for index, rgb in enumerate(palette) if max(rgb) <= 255]
+    indices = _dithered_indices(image, [rgb for _, rgb in entries])
+    # An index past the table (Pillow pads a short palette) is the first ink's.
+    table = bytes(value if value < len(entries) else 0 for value in range(256))
+    inked = Image.frombytes("P", image.size, indices.translate(table))
+    flat: list[int] = []
+    for index, _ in entries:
+        flat.extend(SPECTRA6_INKS[index])
+    inked.putpalette(flat)
+    return inked
+
 
 def scene_png_for_board(
-    frame: Frame | _PanelFrame, plan: _ThinClientPlan, rgba: bytes | None, max_bytes: int | None
+    frame: Frame | _PanelFrame,
+    plan: _ThinClientPlan,
+    rgba: bytes | None,
+    max_bytes: int | None,
+    inks: str = "rgb",
+    photo_palette: list[str] | None = None,
 ) -> bytes:
-    """The scene as a PNG for a USB disk (docs/usb-disk.md): upright at the
-    scene's size, never turned (its display turns a portrait picture itself)
-    and never dithered (the display does that to its own colors), the
-    diagnostic card without a render. Made smaller only to fit what the board
-    has room for: harder compression first, then 256 colors, which a
-    six-color panel's own dither hardly shows; 413 when even that is over."""
+    """The scene as a PNG for a USB disk (docs/usb-disk.md), the diagnostic
+    card without a render: turned to the display's own shape (the frame's
+    size; a frame hung the other way is turned, as for every panel, since
+    the display only shrinks a picture of another shape into its middle).
+    For a display of Spectra 6 inks it is dithered here, to the frame's
+    colors, and written in the pure inks (usb_disk_inked), a 4-bit PNG. Any
+    other is the picture as it is, made smaller only to fit what the board
+    has room for: harder compression first, then 256 colors. 413 when even
+    that is over."""
     from PIL import Image
 
     if rgba is not None:
         image = Image.frombytes("RGBA", (plan.scene_width, plan.scene_height), rgba).convert("RGB")
     else:
         image = embedded_diagnostic_image(frame, plan.scene_width, plan.scene_height)
+    image = rotate_for_panel(image, frame.rotate)
     limit = max_bytes or USB_DISK_PNG_MAX_BYTES
 
     def encode(picture, **options) -> bytes:
@@ -1487,6 +1529,17 @@ def scene_png_for_board(
         picture.save(out, format="PNG", **options)
         return out.getvalue()
 
+    if inks == "spectra6":
+        palette = panel_palette(
+            FOS_PIXEL_4BPP_SPECTRA6, getattr(frame, "palette", None), photo_palette if rgba is not None else None
+        )
+        body = encode(usb_disk_inked(image, palette or SPECTRA6_PALETTE), optimize=True, bits=4)
+        if len(body) > limit:
+            raise HTTPException(
+                status_code=HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
+                detail=f"the picture is {len(body)} bytes as a PNG and the board has room for {limit}",
+            )
+        return body
     body = encode(image, compress_level=6)
     if len(body) > limit:
         body = encode(image, optimize=True)
@@ -1499,6 +1552,26 @@ def scene_png_for_board(
             detail=f"the picture is {len(body)} bytes as a PNG and the board has room for {limit}",
         )
     return body
+
+
+def usb_disk_picture_upright(png: bytes, rotate: int) -> bytes:
+    """A USB disk's picture (in the display's shape) as the scene stands:
+    turned back by the frame's rotation, for the workspace."""
+    rotate = int(rotate or 0) % 360
+    if rotate == 0:
+        return png
+    from PIL import Image
+
+    picture = rotate_for_panel(Image.open(io.BytesIO(png)), (360 - rotate) % 360)
+    out = io.BytesIO()
+    picture.save(out, format="PNG", optimize=True)
+    return out.getvalue()
+
+
+async def _store_served_usb_picture(frame_id: int, scene_id: str, plan: _ThinClientPlan, png: bytes, rotate: int) -> None:
+    """_store_served_picture of a USB disk's PNG, upright."""
+    upright = await asyncio.to_thread(usb_disk_picture_upright, png, rotate)
+    await _store_served_picture(frame_id, scene_id, plan, png=upright, rgba=None)
 
 
 async def _store_served_picture(
@@ -2027,6 +2100,7 @@ def embedded_frame_settings(frame: Frame) -> dict:
             "usbReplugMs": usb_disk["replugMs"],
             "usbWidth": usb_disk["width"],
             "usbHeight": usb_disk["height"],
+            "usbInks": usb_disk["inks"],
         }
         if usb_disk is not None
         else {}

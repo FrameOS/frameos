@@ -18,7 +18,7 @@ The device list has the EM32DX three times, under **Samsung**:
   (`frameos/src/drivers/samsungEmdx/README.md`). Nothing is plugged in, but
   the display must be awake and reachable when a picture is sent.
 - **via an ESP32-S3 thin client on its USB** (`samsung.em32dx_usb_thin`): the
-  control plane renders the scene at the display's full 2560x1440 and the
+  control plane renders the scene at the display's full 1440x2560 and the
   board hands it to the display as a PNG. The board does no scene work.
 - **native on an ESP32-S3 on its USB** (`samsung.em32dx_usb`): the board
   renders the scene itself, as any ESP32 frame does, and the display reads the
@@ -41,10 +41,12 @@ start from Samsung's folder and size.
    display's USB port with a cable that carries data. The board needs power of
    its own if the display cuts its port's power while it sleeps (to be
    measured).
-3. Set the frame's rotation to how the display hangs: a portrait EM32DX is a
-   frame turned 90 or 270 degrees. The board never turns the picture: it draws
-   on a canvas of the turned shape (1440x2560) and the display turns a
-   portrait picture itself.
+3. Set the frame's rotation to how the display hangs. The EM32DX's glass is
+   portrait, 1440x2560, and it shrinks a picture of any other shape into its
+   middle (a 2560x1440 one is a band across the glass with white above and
+   below), so a display hung in landscape is a frame turned 90 or 270
+   degrees: the scene draws on the turned shape and the picture is turned
+   into the display's, as on every panel.
 
 FrameOS Cloud's **Add frame** flasher offers the same three, under "An
 ESP32-S3 as a USB stick, plugged into a display": the EM32DX drawn by the
@@ -76,9 +78,15 @@ When a render is done (`fos_usb_disk_display`, on the display's refresh task):
    64 MiB FAT16 volume with the folder and one file, `frameos-<n>.bmp` (or
    `.png`), `<n>` counting up with every picture. A display copies the
    pictures of a stick that is put in, so a new picture is a new stick.
+   `<n>` is never used twice, across restarts too: the EM32DX keeps a copy of
+   every picture by its name, and a name it has seen shows that copy, not the
+   file on the stick. The board takes its numbers from NVS a thousand at a
+   time (one write a boot, none a picture), so a restart skips ahead; a board
+   whose NVS has none starts at a random thousand.
 2. The display enumerates the stick (about half a second), looks at it
    (1.5 s), and reads the file whole: about 8 seconds for 11 MB on the
-   EM32DX. What it writes (the EMDX writes a test file and makes a
+   EM32DX, 2 to 4 for a thin client's PNG. It shows the picture about a
+   minute later, by itself (the EM32DX, powered by its own USB port). What it writes (the EMDX writes a test file and makes a
    `VXTStorage` folder) is kept in a 128 KB overlay so it reads back what it
    wrote, and is gone with the next stick.
 3. The refresh task waits until the file has been read to its end, no host
@@ -115,18 +123,47 @@ In the frame's settings (and on the console, `set <key> <value>`):
 | Folder | `usb_folder` | the device's: `SAMSUNG_E-Paper`, or the root | `/` is the root |
 | File name | `usb_file` | `frameos-{n}` | `{n}` is the picture's number; the extension is the format's |
 | Replug (ms) | `usb_replug` | 1500 | 0 to 60000; 0 is a medium change |
-| Width, height | `usb_width`, `usb_height` | the device's | 64 to 8192 |
+| Display colors | `usb_inks` | the device's: `spectra6` for an EMDX, else `rgb` | "Colors" below |
+| Width, height | `usb_width`, `usb_height` | the device's: 1440x2560 for an EM32DX | the display's own shape, 64 to 8192 |
 
 Folder and file names are what FAT takes: printable ASCII, none of
 `" * / : < > ? \ |`, no leading or trailing space or dot, 63 bytes at most. A
 name that breaks the rule is not applied. A name without `{n}` is the same
 file every time, which a display may take for a picture it already has.
 
-The folder, the file and the replug apply at once. The size and the render
-mode take a restart, which the board does by itself when a plane sends them.
-On the cloud they are contract settings (`docs/cloud-frames-contract.json`,
-esp32-only since 2026.12.2); on a backend they are `device_config`
-(`usbFolder`, `usbFile`, `usbReplugMs`) and the frame's width and height.
+The folder, the file, the replug and the colors apply at once. The size and
+the render mode take a restart, which the board does by itself when a plane
+sends them. On the cloud they are contract settings
+(`docs/cloud-frames-contract.json`, esp32-only since 2026.12.2), which FrameOS
+Cloud's flasher seeds for the device picked; on a backend they are
+`device_config` (`usbFolder`, `usbFile`, `usbReplugMs`, `usbInks`) and the
+frame's width and height.
+
+## Colors
+
+The EMDX has six inks (E Ink's Spectra 6). Given a pure color (`#000000`,
+`#ffffff`, `#ff0000`, `#ffff00`, `#0000ff`, `#00ff00`) it shows that ink as
+it is; given any other, it dithers to its inks itself, over whatever dither
+the picture already had (seen on an EM32DX, 2026-12-06: a patch of each pure
+color came out flat, the same colors a little off came out dithered). So
+with `usb_inks` `spectra6`, FrameOS dithers every picture itself, to the
+colors the inks look like (the frame's palette under **Colors**, a photo's
+own sidecar palette for that photo, fitted onto the measured Spectra 6 table,
+as on every Spectra 6 panel), and writes each pixel as its ink's pure color:
+the display shows exactly FrameOS's dither, and the palette is the owner's to
+tune. The table's colors are what the inks look like, so a scene's pure
+`#ff0000` (brighter than the red ink can be) is the red ink alone, as on any
+Spectra 6 panel. The network driver does the same (`inkedPicture`,
+`frameos/src/drivers/samsungEmdx`).
+
+| Where | Who dithers | The file |
+|---|---|---|
+| Native | the board's runtime, in the canvas, which is the panel buffer (`inkUsbDiskCanvas` in `embedded_main.nim`; the canvas holds the inks after it, so the next render draws whole) | a BMP of six colors |
+| Thin client, backend | `scene_png_for_board` (`usb_disk_inked`) | a 4-bit PNG |
+| Thin client, cloud | the render worker's Spectra 6 pack, then `inkedPngForBoard` | a PNG of a six-color palette |
+
+`rgb` (the default for `usb.disk`) hands over the picture as it is, for a
+display that shows any color (a TV).
 
 A scene hears its display as slow color e-paper (`app.frame.fast` false,
 `paper` and `color` true: `panel_shape.nim` by the panel's name, on the
@@ -143,8 +180,11 @@ packing, so a frame needs the picture once, plus what the renders keep.
 
 The picture is the frame's size when that fits the board's PSRAM with 1.5 MB
 beside it, else half of it on each side, again until it fits
-(`fos_usb_volume_fit`, logged at boot): 2560x1440 (7 MB) on a 16 MB board, and
-1280x720 on an 8 MB one, which the display scales up to its glass. The board
+(`fos_usb_volume_fit`, logged at boot): 1440x2560 (7 MB) on a 16 MB board, and
+720x1280 on an 8 MB one, which the display scales up to its glass. The canvas
+is the scene's shape (turned, for a frame hung the other way), and the BMP is
+computed from it turned clockwise by the frame's rotation
+(`fos_usb_picture_t.turn`), into the display's shape. The board
 renders at that size, so a scene is laid out on half the pixels: its text and
 its UI come out twice as large on the glass as on a 16 MB board. A scene that
 needs the whole size is the thin client's (or a 16 MB board's).
@@ -165,12 +205,13 @@ X-FrameOS-Picture: png
 X-FrameOS-Picture-Max: <the largest block of PSRAM the board has, less 256 KB>
 ```
 
-and the plane answers `200 image/png`: the scene at the frame's whole size,
-upright, never turned and never dithered (the display dithers to its own
-colors). The PNG is lossless. Only when it is over the board's room is it
-compressed harder, then cut to 256 colors (median cut with Floyd-Steinberg
-dither, which a six-color panel's own dither hardly shows); when even that is
-over, the answer is `413 picture_too_large` and the frame keeps its picture.
+and the plane answers `200 image/png`: the scene at the display's whole
+size, turned into its shape by the frame's rotation as every panel's picture
+is (the pull names the display's own size and the rotation, `fos_client.c`),
+and for a display of Spectra 6's inks dithered to them ("Colors"). Otherwise
+the PNG is lossless. Only when it is over the board's room is it compressed
+harder, then cut to 256 colors; when even that is over, the answer is `413
+picture_too_large` and the frame keeps its picture.
 The backend's `scene_png_for_board` (`backend/app/api/embedded_device.py`) and
 the cloud's `pngForBoard` (`src/lib/usb-disk-picture.ts`) are the same rule.
 There is no FOSB, no version 2 delta and no picture drawn ahead of a wake: the
@@ -182,10 +223,10 @@ What a thin client does not do (yet):
 - Nothing is drawn over the plane's picture: no Local network access code, no
   notice. A code meant for the panel cannot be shown on a USB disk.
 - No snapshot of what shows and no picture push: the board keeps no picture
-  to answer `image_get` with. Each plane keeps the PNG it served as the
-  frame's image instead (the backend's `_store_served_picture`, the cloud's
-  `.frame/image` asset slot, up to its 8 MB cap), which is what the workspace
-  shows.
+  to answer `image_get` with. Each plane keeps the PNG it served, turned back
+  upright, as the frame's image instead (the backend's
+  `_store_served_usb_picture`, the cloud's `.frame/image` asset slot, up to its
+  8 MB cap), which is what the workspace shows.
 
 ## Memory, on the planes
 

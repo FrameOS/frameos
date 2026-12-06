@@ -31,6 +31,7 @@ import type { FrameType } from '../../../../../types'
 import { FrameActionsMenu } from '../FrameActionsMenu'
 import { useFrameSettings } from '../frameSettingsContext'
 import { ColorsSection } from '../fields/colorsSection'
+import { usbDiskInksOptions } from '../../../../../utils/usbDiskDevices'
 import {
   AutoRotateField,
   ControlCodeFields,
@@ -490,7 +491,7 @@ function CloudUsbDiskFields(): JSX.Element | null {
       <SectionBody>
         <p className="frameos-muted text-sm">
           {cloudUsbDisk.disabledReason ??
-            'The frame is a USB stick for your display. The folder, file name and unplug time apply from the next picture. Saving a new picture size restarts the frame.'}
+            'The frame is a USB stick for your display. The folder, file name, unplug time and colors apply from the next picture. Saving a new picture size restarts the frame.'}
         </p>
         <Field
           name="usb_folder"
@@ -514,16 +515,30 @@ function CloudUsbDiskFields(): JSX.Element | null {
           <NumberTextInput name="usb_replug_ms" placeholder="1500" />
         </Field>
         <Field
+          name="usb_inks"
+          label="Display colors"
+          tooltip="What the display shows a picture in. Spectra 6 (a Samsung EMDX): FrameOS dithers the picture to your frame's colors and hands the display its six inks, so it dithers nothing again. Any color: the picture as it is."
+        >
+          {({ value, onChange }) => (
+            <Select
+              name="usb_inks"
+              value={typeof value === 'string' && value ? value : 'rgb'}
+              onChange={onChange}
+              options={usbDiskInksOptions}
+            />
+          )}
+        </Field>
+        <Field
           name="usb_width"
           label="Picture width"
-          tooltip="The display's own width in pixels, not turned: 2560 for a Samsung EM32DX. 0 is the default, 1920."
+          tooltip="The display's own width in pixels, as it stands: 1440 for a Samsung EM32DX, whose screen is portrait. A frame hung the other way is turned with Rotation. 0 is the default, 1920."
         >
           <NumberTextInput name="usb_width" placeholder="1920" />
         </Field>
         <Field
           name="usb_height"
           label="Picture height"
-          tooltip="The display's own height in pixels, not turned: 1440 for a Samsung EM32DX. 0 is the default, 1080."
+          tooltip="The display's own height in pixels, as it stands: 2560 for a Samsung EM32DX. 0 is the default, 1080."
         >
           <NumberTextInput name="usb_height" placeholder="1080" />
         </Field>

@@ -20,7 +20,9 @@ import {
   partialRefreshDevices,
   samsungEmdxDevices,
   usbDiskDeviceFolders,
+  usbDiskDeviceInks,
   usbDiskDevices,
+  usbDiskInksOptions,
   usbDiskThinDevices,
   virtualColorModes,
 } from '../../../../../devices'
@@ -351,6 +353,22 @@ export function DeviceSettingsSection(): JSX.Element {
               tooltip="How long the stick is unplugged before a new picture, so the display reads it again. 0 means no replug: the display is told the stick changed instead."
             >
               <NumberTextInput name="usbReplugMs" placeholder="1500" />
+            </Field>
+            <Field
+              name="usbInks"
+              label="Display colors"
+              tooltip="What the display shows a picture in. Spectra 6 (a Samsung EMDX): FrameOS dithers the picture to your frame's colors and hands the display its six inks, so it dithers nothing again. Any color: the picture as it is."
+            >
+              {({ value, onChange }) => (
+                <Select
+                  name="usbInks"
+                  value={
+                    typeof value === 'string' && value ? value : (usbDiskDeviceInks[frameForm.device ?? ''] ?? 'rgb')
+                  }
+                  onChange={onChange}
+                  options={usbDiskInksOptions}
+                />
+              )}
             </Field>
           </Group>
         ) : null}

@@ -91,6 +91,12 @@ USB_DISK_DEVICE_FOLDERS = {
     "samsung.em32dx_usb": "SAMSUNG_E-Paper",
     "samsung.em32dx_usb_thin": "SAMSUNG_E-Paper",
 }
+# The inks each one's display has (usb_inks), where it shows the picture in
+# inks FrameOS dithers for: the EMDX's six of Spectra 6.
+USB_DISK_DEVICE_INKS = {
+    "samsung.em32dx_usb": "spectra6",
+    "samsung.em32dx_usb_thin": "spectra6",
+}
 VIRTUAL_OUTPUT_DEVICES = {
     "http.upload",
     "web_only",
@@ -140,14 +146,16 @@ DEVICE_GPIO_BUTTON_DEFAULTS = {
 }
 
 NATIVE_DEVICE_DIMENSIONS = {
-    # Samsung EMDX color e-paper (Spectra 6), on the network.
-    "samsung.em32dx": (2560, 1440),
+    # Samsung EMDX color e-paper (Spectra 6), on the network. The EM32DX's
+    # glass is portrait: a picture of any other shape is shrunk into the
+    # middle of it, so a frame hung in landscape is turned 90 or 270.
+    "samsung.em32dx": (1440, 2560),
     "samsung.em13dx": (1600, 1200),
     # A USB disk (embedded/esp32 USB_DISK): a TV's 1920x1080 unless the frame
-    # says otherwise, and the EM32DX's own size.
+    # says otherwise, and the EM32DX's own size, portrait.
     "usb.disk": (1920, 1080),
-    "samsung.em32dx_usb": (2560, 1440),
-    "samsung.em32dx_usb_thin": (2560, 1440),
+    "samsung.em32dx_usb": (1440, 2560),
+    "samsung.em32dx_usb_thin": (1440, 2560),
     # ESP32 thin-client OLED (embedded/esp32 OLED_SSD1306_72x40); no Pi driver.
     "oled.ssd1306_72x40": (72, 40),
     # The Seeed SenseCAP Indicator's RGB LCD (embedded/esp32 LCD_ST7701S_480x480); no Pi driver.

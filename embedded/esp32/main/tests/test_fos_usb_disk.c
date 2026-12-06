@@ -212,9 +212,9 @@ static uint16_t panel_at(const uint8_t *p, int width, int x, int y)
 static void source(int turn, int width, int height, int x, int y, int *px, int *py)
 {
     switch (turn) {
-        case 90: *px = width - 1 - y; *py = x; break;
+        case 90: *px = y; *py = height - 1 - x; break;
         case 180: *px = width - 1 - x; *py = height - 1 - y; break;
-        case 270: *px = y; *py = height - 1 - x; break;
+        case 270: *px = width - 1 - y; *py = x; break;
         default: *px = x; *py = y; break;
     }
 }
@@ -272,6 +272,15 @@ static void check_picture(int width, int height, int turn)
         }
     }
     CHECK(wrong == 0, "%dx%d turned %d: every pixel the panel's", width, height, turn);
+    /* Clockwise, as every panel's picture: the canvas's top left is the
+     * picture's top right at 90, its bottom left at 270. */
+    if (turn == 90 || turn == 270) {
+        int cx = turn == 90 ? bw - 1 : 0, cy = turn == 90 ? 0 : bh - 1;
+        uint8_t want[3];
+        expand(panel_at(pixels, width, 0, 0), want);
+        CHECK(memcmp(file + 54 + (size_t)(bh - 1 - cy) * row + cx * 3, want, 3) == 0,
+              "%dx%d turned %d: the canvas's top left at %d,%d", width, height, turn, cx, cy);
+    }
     CHECK(fos_usb_volume_read_whole(&v), "%dx%d turned %d: read whole once the host has read it all", width,
           height, turn);
     free(file);

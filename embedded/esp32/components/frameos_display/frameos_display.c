@@ -255,9 +255,10 @@ esp_err_t fos_display_init(const fos_display_config_t *config)
     s_panel = entry;
     s_picture_width = s_picture_height = 0;
     if (entry->bus == FOS_PANEL_BUS_USB) {
-        /* Its picture is the frame's size, upright: the display turns it
-         * (main.c hands the size over turned, fos_rotation is 0). The stick
-         * starts now, with no medium until the first picture. */
+        /* Its buffer is the canvas, the scene's shape (main.c hands the size
+         * over turned, fos_rotation is 0), which the stick serves turned
+         * into the display's. The stick starts now, with no medium until the
+         * first picture. */
         if (config->picture_width > 0 && config->picture_height > 0) {
             s_picture_width = config->picture_width;
             s_picture_height = config->picture_height;
@@ -729,7 +730,7 @@ fail:
 /* The picture handed to the refresh task, or false: refresh in place. */
 static bool refresh_hand_over(const uint8_t *buf, size_t len)
 {
-    /* A USB disk's host reads a picture for seconds (8 s for a 2560x1440
+    /* A USB disk's host reads a picture for seconds (8 s for a 1440x2560
      * EM32DX's BMP): on the task too, its buffer lent (main.c). */
     if ((s_panel->bus != FOS_PANEL_BUS_SPI && s_panel->bus != FOS_PANEL_BUS_USB) ||
         (s_partial != NULL && s_partial->changed != NULL)) {

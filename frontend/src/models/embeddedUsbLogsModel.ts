@@ -1464,6 +1464,7 @@ export type EmbeddedUsbConfigKey =
   | 'usb_folder'
   | 'usb_file'
   | 'usb_replug'
+  | 'usb_inks'
   | 'usb_width'
   | 'usb_height'
   | 'cpu_mode'

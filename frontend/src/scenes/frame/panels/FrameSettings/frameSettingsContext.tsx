@@ -231,7 +231,7 @@ export interface FrameSettingsContextValue extends FrameSettingsProps {
    * A cloud ESP32 that reports the USB disk panel (`hardware.panel` USB_DISK,
    * docs/usb-disk.md), null elsewhere: the board is a USB stick for a display
    * that shows pictures from one. The form's `usb_folder`, `usb_file`,
-   * `usb_replug_ms`, `usb_width` and `usb_height`; `disabledReason` the cloud
+   * `usb_replug_ms`, `usb_inks`, `usb_width` and `usb_height`; `disabledReason` the cloud
    * firmware floor. A backend frame keeps its own in device_config, drawn by
    * the Device section for the USB disk display drivers.
    */

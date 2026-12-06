@@ -408,7 +408,7 @@ describe("cloud settings push", () => {
 
   it("gates the USB disk's stick on its floor, an ESP32-only batch", () => {
     // 2026.12.2 (docs/usb-disk.md): a board that is a USB stick for a display.
-    const keys = ["usb_file", "usb_folder", "usb_height", "usb_replug_ms", "usb_width"];
+    const keys = ["usb_file", "usb_folder", "usb_height", "usb_inks", "usb_replug_ms", "usb_width"];
     expect([...esp32UsbDiskFrameSettingKeys].sort()).toEqual(keys);
     expect([...esp32UsbDiskCloudFrameSettingKeys].sort()).toEqual(keys);
     expect(esp32UsbDiskCloudFrameSettingsMinVersion).toBe(esp32UsbDiskFrameSettingsMinVersion);

@@ -139,10 +139,11 @@ const OPTIONAL_ON_OLDER_FIRMWARE: ReadonlySet<EmbeddedUsbConfigKey> = new Set<Em
   // 2026.11.17: auto-rotate by the accelerometer, on the settings pull too.
   'auto_rotate',
   // 2026.12.2: the USB disk's stick (docs/usb-disk.md), on the settings pull
-  // too (`usbFolder`, `usbFile`, `usbReplugMs`, `usbWidth`, `usbHeight`).
+  // too (`usbFolder`, `usbFile`, `usbReplugMs`, `usbInks`, `usbWidth`, `usbHeight`).
   'usb_folder',
   'usb_file',
   'usb_replug',
+  'usb_inks',
   'usb_width',
   'usb_height',
   // 2026.11.7: the chip's clock, on the settings pull too (`cpuMode`).

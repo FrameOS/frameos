@@ -171,8 +171,9 @@ proc runAgainstDisplay(mode: DisplayMode, pin: string, image: Image,
   joinThread(thread)
 
 proc picture(): Image =
+  ## The red ink as Spectra 6's stock table says it looks.
   result = newImage(64, 36)
-  result.fill(rgba(200, 40, 30, 255))
+  result.fill(rgba(107, 17, 25, 255))
 
 suite "samsungEmdx protocol":
   test "the content download command is framed and summed as MDC":
@@ -253,10 +254,29 @@ suite "samsungEmdx protocol":
     check id[14] == '4'
     check id[19] in {'8', '9', 'A', 'B'}
 
-  test "a transparent picture is laid on white":
+  test "the picture is dithered to the inks and written in their pure colors":
+    # Transparent is white, the stock red the red ink.
     let image = newImage(2, 1)
-    image[0, 0] = rgba(255, 0, 0, 255)
-    check pictureOverWhite(image) == "\xFF\x00\x00\xFF\xFF\xFF"
+    image[0, 0] = rgba(107, 17, 25, 255)
+    check inkedPicture(image) == "\xFF\x00\x00\xFF\xFF\xFF"
+    # A gradient is dithered: only inks, more than two of them.
+    let gradient = newImage(48, 32)
+    for y in 0 ..< 32:
+      for x in 0 ..< 48:
+        gradient[x, y] = rgba(uint8(x * 5), uint8(y * 7), uint8((x + y) * 3), 255)
+    let rgb = inkedPicture(gradient)
+    var seen: seq[(int, int, int)]
+    for i in countup(0, rgb.len - 3, 3):
+      let color = (ord(rgb[i]), ord(rgb[i + 1]), ord(rgb[i + 2]))
+      check color in spectra6Inks
+      if color notin seen: seen.add color
+    check seen.len > 2
+    # The frame's palette is what it dithers to: a red that looks (200, 0, 0)
+    # makes (200, 0, 0) the red ink alone.
+    let bright = newImage(4, 4)
+    bright.fill(rgba(200, 0, 0, 255))
+    let measured = @[(25, 20, 38), (178, 193, 192), (199, 187, 0), (200, 0, 0), (999, 999, 999), (24, 83, 154), (42, 85, 49)]
+    check inkedPicture(bright, measured) == "\xFF\x00\x00".repeat(16)
 
 suite "samsungEmdx against a display":
   test "the display is told where, authenticates and downloads the picture":
@@ -270,7 +290,8 @@ suite "samsungEmdx against a display":
     check report.imageType == "image/png"
     let decoded = decodeImage(report.image)
     check decoded.width == 64 and decoded.height == 36
-    check decoded[3, 3] == rgba(200, 40, 30, 255)
+    # Dithered to the inks and written in their pure colors: the red ink.
+    check decoded[3, 3] == rgba(255, 0, 0, 255)
     check report.rangeStatus.startsWith("206")
     check report.rangeBody == report.image[0 .. 7]
     check sink.entries.len == 1
