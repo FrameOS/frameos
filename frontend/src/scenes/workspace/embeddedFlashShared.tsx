@@ -219,6 +219,12 @@ export function recordTransportTrace(frameId: FrameId, transport: EspTransport):
 /** Firmware from before `usb_api scenes-deflated` answers this, before READY:
  * nothing was sent, and the set goes the old way. */
 const USB_COMMAND_UNKNOWN = /unknown subcommand/i
+/** A board that cannot take the whole set in one `scenes-deflated set`
+ * answers this before READY, so nothing was sent: firmware before 2026-12-05
+ * holds the set it inflates in memory, 512 KB at most; an 8 MB board holds
+ * 512 KB of the deflated bytes; `/state` may have no room for the set beside
+ * the one it replaces. The set then goes in batches. */
+const USB_SET_IN_BATCHES = /bad upload length|no room on \/state/i
 /** Firmware through 2026.11.14 refuses a `scene-put` while a whole set it
  * stored waits for its render task's apply, and a board that has no network
  * yet holds that apply until it reboots: every scene after the first upload
@@ -230,10 +236,12 @@ const USB_SET_WAITS_FOR_APPLY = /waiting to be applied/i
  * workspace's list as it is). Retries: the board answers `status` before its
  * scene store is settled often enough that one attempt loses a first deploy.
  *
- * The set goes in batches of what the board holds in memory at once
- * (EMBEDDED_USB_WHOLE_SET_MAX_BYTES of JSON), deflated (`scenes-deflated`,
- * about a third of the bytes over a console that reads 11 KB a second): the
- * first replaces what the board held, the rest are added to it. Firmware
+ * The set goes deflated (`scenes-deflated`, about a third of the bytes over a
+ * console that reads 11 KB a second), whole: the board reads a set past what
+ * it holds in memory into its store as it inflates it, and makes it the set
+ * in one change. A board that cannot (USB_SET_IN_BATCHES) gets it in batches
+ * of what it holds (EMBEDDED_USB_WHOLE_SET_MAX_BYTES of JSON): the first
+ * replaces what the board held, the rest are added to it. Firmware
  * without that command gets the scenes that fit one `upload-scenes`, then the
  * rest a scene at a time (`scene-put`), and a restart in between if it holds
  * the first set back. Returns false when there are no scenes to send. */
@@ -271,7 +279,11 @@ export async function uploadScenesOverUsbAfterFlash(
         lastError = error
         const detail = error instanceof Error ? error.message : String(error)
         // The same bytes again would get the same answer.
-        if (USB_COMMAND_UNKNOWN.test(detail) || USB_SET_WAITS_FOR_APPLY.test(detail)) {
+        if (
+          USB_COMMAND_UNKNOWN.test(detail) ||
+          USB_SET_WAITS_FOR_APPLY.test(detail) ||
+          USB_SET_IN_BATCHES.test(detail)
+        ) {
           break
         }
         if (attempt < POST_FLASH_SCENE_UPLOAD_ATTEMPTS) {
@@ -283,9 +295,11 @@ export async function uploadScenesOverUsbAfterFlash(
   }
   const range = (from: number, to: number): string => (from === to ? `scene ${from}` : `scenes ${from} to ${to}`)
 
-  const batches = embeddedUsbScenesBatches(scenes)
+  // The whole set first; in batches if the board answers that it cannot take it.
+  let batches: unknown[][] = [scenes]
   let sent = 0
-  for (const [index, batch] of batches.entries()) {
+  for (let index = 0; index < batches.length; index += 1) {
+    const batch = batches[index]!
     const json = new TextEncoder().encode(JSON.stringify(batch))
     const body = await deflateForUsb(json)
     const from = sent + 1
@@ -307,6 +321,13 @@ export async function uploadScenesOverUsbAfterFlash(
       if (index === 0 && USB_COMMAND_UNKNOWN.test(detail)) {
         appendBrowserFlashLog(frameId, "The board's firmware takes scenes uncompressed: sending them as they are.")
         break
+      }
+      const parts = batches.length === 1 && USB_SET_IN_BATCHES.test(detail) ? embeddedUsbScenesBatches(scenes) : []
+      if (parts.length > 1) {
+        appendBrowserFlashLog(frameId, `The board takes these scenes in ${parts.length} parts (${detail}).`)
+        batches = parts
+        index = -1
+        continue
       }
       throw error
     }

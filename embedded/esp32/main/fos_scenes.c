@@ -2173,7 +2173,10 @@ static esp_err_t apply_store_change(fos_scene_store_change_t *change, fos_scenes
     }
     /* A local edit leaves the set whose it was: scenes the cloud pushed stay
      * fenced off the LAN (fos_cloud.c) however one of them was edited. */
-    int effective = source == FOS_SCENES_SOURCE_LOCAL ? (s_pending ? s_pending_source : s_source) : (int)source;
+    /* A whole set is its source's (fos_scenes_set_streamed). */
+    bool whole = change->staged != 0 && change->order == NULL;
+    int effective = source == FOS_SCENES_SOURCE_LOCAL && !whole ? (s_pending ? s_pending_source : s_source)
+                                                                 : (int)source;
     change->source = scene_source_str(effective);
     esp_err_t err = mount_state();
     if (err == ESP_OK) {
@@ -2496,6 +2499,7 @@ typedef struct {
     fos_scene_store_err_t err; /* why the store refused, when it did */
     bool busy;                 /* another payload is being stored or waits for its apply */
     bool updating;             /* "Updating" is on the glass */
+    bool urgent;               /* written as fast as flash goes (s_store_urgent) */
     int scenes;                /* written or found stored, for the `scenes:toStore` line */
 } spool_t;
 
@@ -2571,7 +2575,12 @@ static fos_http_body_err_t spool_bytes(void *ctx, const char *bytes, size_t len)
 {
     spool_t *spool = ctx;
     store_lock();
+    /* Put back as it was: a writer that lets go of the lock between scenes
+     * may hold its own urgency meanwhile. */
+    bool urgent = s_store_urgent;
+    s_store_urgent = urgent || spool->urgent;
     fos_scene_store_err_t err = fos_scene_store_stage_write(spool->id, bytes, len);
+    s_store_urgent = urgent;
     fos_http_body_err_t answer = spool_answer(spool, err);
     store_unlock();
     return answer;
@@ -2594,16 +2603,108 @@ static fos_http_body_err_t spool_end(void *ctx)
  * timers behind it, 400 bytes of flash for a number read once: a slot file
  * that does not exist yet is a second to make on a 24 MB /state, and the
  * rest is the bytes. */
-static void log_spool(const spool_t *spool, size_t bytes, int64_t took_us, bool ok)
+static void log_spool(const spool_t *spool, const char *origin, size_t bytes, int64_t took_us, bool ok)
 {
     char took[16];
     snprintf(took, sizeof(took), "%d ms", (int)(took_us / 1000));
-    log_scene_event("scenes:toStore", ok ? "ok" : "error", "backend", "", took, bytes, spool->scenes, 200, ESP_OK);
+    log_scene_event("scenes:toStore", ok ? "ok" : "error", origin, "", took, bytes, spool->scenes, 200, ESP_OK);
 }
 
 /* What /state takes beside what it holds, less the index written twice and
  * a margin, is the most a set read into the store may be. */
 #define SPOOL_ROOM_MARGIN (128 * 1024)
+
+/* ------------------------------------------- a local set, into the store
+ *
+ * A whole set from USB too big to hold (`usb_api scenes-deflated set` past
+ * SCENES_HELD_MAX_BYTES) goes the way a backend's does: each scene into a
+ * slot file no index names as it is inflated, through the same sink, and the
+ * set switched in one change. The browser flasher sent such a set in uploads
+ * of 512 KB before (2026-12-05), the first replacing the set and the rest
+ * added to it: a board that lost the cable between two kept a part of it. */
+esp_err_t fos_scenes_room_for_set(size_t len)
+{
+    esp_err_t err = mount_state();
+    if (err != ESP_OK) return err;
+    size_t total = 0, used = 0;
+    state_usage(&total, &used);
+    if (total > used + SPOOL_ROOM_MARGIN && len <= total - used - SPOOL_ROOM_MARGIN) return ESP_OK;
+    set_scene_simple_error(fos_scene_store_err_str(FOS_SCENE_STORE_ERR_NO_SPACE), len);
+    return ESP_ERR_NO_MEM;
+}
+
+static void *stream_alloc(void *ctx, size_t bytes)
+{
+    (void)ctx;
+    return fos_big_malloc(bytes);
+}
+
+static void *stream_realloc(void *ctx, void *ptr, size_t bytes)
+{
+    (void)ctx;
+    return fos_big_realloc(ptr, bytes);
+}
+
+static void stream_free(void *ctx, void *ptr)
+{
+    (void)ctx;
+    free(ptr);
+}
+
+esp_err_t fos_scenes_set_streamed(int (*read)(void *ctx, char *buf, int len), void *ctx, size_t len)
+{
+    s_last_error[0] = '\0';
+    fos_scene_set_t *pieces = fos_cold_calloc(1, sizeof(*pieces));
+    if (pieces == NULL) return ESP_ERR_NO_MEM;
+    fos_http_body_io_t io = {.read = read, .alloc = stream_alloc, .realloc = stream_realloc, .free = stream_free,
+                             .ctx = ctx};
+    /* Not paced around renders: the frame shows the set it had until this
+     * one is on flash, and somebody waits at the cable. Paced, a 1 MB set
+     * took 174 s beside the DVD logo's renders on the reTerminal Sticky
+     * (2026-12-05), as a backend's set the runtime did not take whole took
+     * minutes (s_store_job_urgent). */
+    spool_t spool = {.urgent = true};
+    fos_scene_sink_t sink = {.begin = spool_begin, .bytes = spool_bytes, .end = spool_end, .ctx = &spool};
+    int64_t started = esp_timer_get_time();
+    fos_http_body_err_t read_err = fos_scene_pieces_read_to((int64_t)len, len, &io, &sink, pieces);
+    if (spool.updating) fos_display_updating_end(false);
+    if (spool.id != 0) log_spool(&spool, "local", pieces->bytes, esp_timer_get_time() - started,
+                                 read_err == FOS_HTTP_BODY_OK);
+    /* An array: what is left of it once its scenes are lifted out is `[]`. */
+    bool array = read_err == FOS_HTTP_BODY_OK && pieces->rest != NULL && pieces->rest[0] == '[';
+    fos_scene_pieces_free(pieces, &io);
+    free(pieces);
+    esp_err_t err = ESP_OK;
+    if (!array || spool.id == 0) {
+        if (spool.id != 0) {
+            store_lock();
+            fos_scene_store_stage_drop(spool.id);
+            store_unlock();
+        }
+        const char *detail = "scenes payload is not a JSON array of scenes";
+        err = ESP_ERR_INVALID_ARG;
+        if (spool.busy) {
+            detail = "store-busy";
+            err = ESP_ERR_TIMEOUT;
+        } else if (spool.err != FOS_SCENE_STORE_OK) {
+            detail = fos_scene_store_err_str(spool.err);
+            err = STORE_ERR_TO_ESP[spool.err];
+        } else if (read_err == FOS_HTTP_BODY_READ_FAILED) {
+            detail = "payload does not inflate to its length";
+            err = ESP_ERR_INVALID_CRC;
+        } else if (read_err == FOS_HTTP_BODY_NO_MEMORY) {
+            detail = "no-memory";
+            err = ESP_ERR_NO_MEM;
+        }
+        set_scene_simple_error(detail, len);
+        log_scene_event("scenes:set", "error", "local", "", s_last_error, len, 0, 0, err);
+        return err;
+    }
+    /* The staged scenes are the set, in the order they came. */
+    fos_scene_store_change_t change = {.staged = spool.id};
+    fos_scene_store_result_t result;
+    return apply_store_change(&change, FOS_SCENES_SOURCE_LOCAL, NULL, "scenes:set", false, &result);
+}
 
 /* The ETag of an answer the store could not take (no room on /state, more
  * scenes than an index holds, a scene that is not one): said once, and not
@@ -3144,7 +3245,7 @@ fos_scene_set_t *fos_scenes_backend_fetch(bool force, char *etag_out, size_t eta
             err = pieces ? fos_http_fetch(&request, most, &response) : ESP_ERR_NO_MEM;
             if (spool.updating) fos_display_updating_end(false);
             if (err == ESP_OK && response.spooled && spool.id != 0) {
-                log_spool(&spool, pieces->bytes, esp_timer_get_time() - started,
+                log_spool(&spool, "backend", pieces->bytes, esp_timer_get_time() - started,
                           !response.too_large && response.body_err == ESP_OK);
             }
             declared = response.content_length > 0 ? (size_t)response.content_length : 0;
