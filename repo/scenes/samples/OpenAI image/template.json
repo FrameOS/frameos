@@ -1,6 +1,6 @@
 {
   "name": "OpenAI image",
-  "description": "Generates a new image with OpenAI on every refresh, from a prompt you set.",
+  "description": "A new picture from OpenAI on every refresh, from a prompt you set. Needs an OpenAI API key.",
   "config": null,
   "image": "./image.jpg",
   "imageWidth": 1280,

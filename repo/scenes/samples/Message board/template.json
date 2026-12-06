@@ -1,6 +1,6 @@
 {
   "name": "Message board",
-  "description": "A simple message board, background from Unsplash.",
+  "description": "Your message in big letters over a photo from Unsplash, with the time in the corner. Needs an Unsplash access key.",
   "config": null,
   "image": "./image.jpg",
   "image_width": 480,

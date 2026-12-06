@@ -1,6 +1,6 @@
 {
   "name": "MiniGPT",
-  "description": "Ask GPT a question and see the answer on the frame.",
+  "description": "Ask GPT a question and see its answer on the frame. Needs an OpenAI API key.",
   "config": null,
   "image": "./image.jpg",
   "imageWidth": 480,

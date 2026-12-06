@@ -1,6 +1,6 @@
 {
   "name": "Calendar",
-  "description": "A month of your calendar's events on one page, in six looks: light, dark, toy box, minimal, midnight and ink.\n\nWhat you need: your calendar's iCal (.ics) address. Google Calendar shows one under the calendar's settings as \"Secret address in iCal format\", and iCloud and Outlook calendars can share one too. Paste it into the scene's iCal URL field. The week can start on Monday or Sunday, and Scale makes everything bigger or smaller.\n\nIt runs on any FrameOS frame, a Raspberry Pi or an ESP32-S3, on e-paper, an LCD or a round screen, and checks the calendar every 15 minutes.\n\nInstall it from the FrameOS scene store: Install on a frame in FrameOS Cloud, Add scene, then Scene store, in a self-hosted backend, or the Scene store on the frame itself.",
+  "description": "A month of your calendar's events on one page, in six looks: light, dark, toy box, minimal, midnight and ink.\n\nWhat you need: your calendar's iCal (.ics) address. Google Calendar shows one under the calendar's settings as \"Secret address in iCal format\", and iCloud and Outlook calendars can share one too. Paste it into the scene's iCal URL field. The week can start on Monday or Sunday, and Scale makes everything bigger or smaller. It checks the calendar every 15 minutes.",
   "config": null,
   "image": "./image.jpg",
   "imageWidth": 800,

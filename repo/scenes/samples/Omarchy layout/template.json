@@ -1,6 +1,6 @@
 {
   "name": "Omarchy layout",
-  "description": "A thin top bar and the scene in a tile, after Omarchy. On a Pi or an ESP32 it is a tiling desktop with workspaces and eleven themes.",
+  "description": "A thin top bar and the scene in a tile, after Omarchy. On a frame, it is a tiling desktop with workspaces and eleven themes.",
   "config": null,
   "image": "./image.jpg",
   "imageWidth": 800,

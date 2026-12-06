@@ -1,5 +1,5 @@
 {
-  "name": "Home",
+  "name": "Smart home demo",
   "description": "A smart home panel to tap through. It controls no real devices.",
   "config": null,
   "image": "./image.jpg",

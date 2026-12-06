@@ -1,6 +1,6 @@
 {
   "name": "Immich",
-  "description": "Show photos from a self-hosted Immich server. Set the server URL and API key in settings.",
+  "description": "Photos from your self-hosted Immich server, at random or from an album. Needs its address and an API key.",
   "config": null,
   "image": "./image.jpg",
   "imageWidth": 800,

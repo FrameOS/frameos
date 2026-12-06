@@ -1,6 +1,6 @@
 {
   "name": "Gallery",
-  "description": "Full-screen pictures from the FrameOS gallery. Swipe for the next one or pick a category.",
+  "description": "Full-screen AI pictures from the FrameOS gallery. Swipe for the next one or pick a category.",
   "config": null,
   "image": "./image.jpg",
   "imageWidth": 800,

@@ -1,6 +1,6 @@
 {
   "name": "Wikimedia Commons",
-  "description": "Display Wikimedia Commons Picture of the Day or random Commons images.",
+  "description": "Wikimedia Commons' Picture of the Day, or a random picture from Commons, with its caption.",
   "config": null,
   "image": "./image.jpg",
   "imageWidth": 960,

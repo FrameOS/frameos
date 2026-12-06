@@ -1,6 +1,6 @@
 {
   "name": "SD card image",
-  "description": "Slideshow of images from the local SD card, by default from: /srv/assets",
+  "description": "A slideshow of the pictures in a folder on the frame's SD card, in order or at random.",
   "config": null,
   "image": "./image.jpg",
   "imageWidth": 1304,

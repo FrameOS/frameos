@@ -1,6 +1,6 @@
 {
   "name": "Classic Mac layout",
-  "description": "A black-and-white Macintosh of 1991 around each scene. On a Pi or an ESP32 every scene opens in a window of its own.",
+  "description": "A black-and-white Macintosh of 1991 around each scene. On a frame, every scene opens in a window of its own.",
   "config": null,
   "image": "./image.jpg",
   "imageWidth": 800,

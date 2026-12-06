@@ -1,6 +1,6 @@
 {
   "name": "iCal agenda",
-  "description": "Show the next events from a .ics file.",
+  "description": "Your next events from an iCal (.ics) link as a plain text list, built from nodes you can change. For a designed agenda, see Agenda or Day agenda.",
   "config": null,
   "image": "./image.jpg",
   "imageWidth": 480,

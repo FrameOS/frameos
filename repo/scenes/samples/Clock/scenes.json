@@ -1,7 +1,7 @@
 [
   {
     "id": "clock",
-    "name": "Clock",
+    "name": "Ticking clock",
     "settings": {
       "category": "Clocks & time",
       "execution": "interpreted",

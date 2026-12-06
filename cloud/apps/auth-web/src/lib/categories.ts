@@ -55,7 +55,7 @@ export const storeCategories: StoreCategory[] = [
     slug: "video",
     title: "Video",
     description:
-      "Films and video clips on the frame: your own videos, Immich, old films from the Internet Archive and a film slowed down for e-paper. Plays on a Raspberry Pi.",
+      "Raspberry Pi only, no ESP32. Films and video clips on the frame: your own videos, Immich, old films from the Internet Archive and a film slowed down for e-paper.",
     hint: "plays films or video clips, or shows a video's frames: a folder of videos, a photo service's videos (Immich), films from an archive, a film slowed down to a still every few minutes (a live camera feed is a tool)",
     kind: "scene",
     needs: "video",

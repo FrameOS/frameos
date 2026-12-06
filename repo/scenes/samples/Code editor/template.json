@@ -1,6 +1,6 @@
 {
   "name": "Code editor",
-  "description": "The code of the frame's scenes, and the files in its folders, on its screen: read and change them, and ask the control plane's AI for a new scene or a change.",
+  "description": "The code of the frame's scenes, and the files in its folders, on its screen: read and change them, and ask the AI of the frame's FrameOS Cloud or backend for a new scene or a change.",
   "config": null,
   "image": "./image.jpg",
   "imageWidth": 800,

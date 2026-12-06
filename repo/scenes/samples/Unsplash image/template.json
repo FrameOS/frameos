@@ -1,6 +1,6 @@
 {
   "name": "Unsplash image",
-  "description": "Display a random image from unsplash.com. Demo keys provide 50 images/hour.",
+  "description": "A random photo from Unsplash on a theme you pick, with its credit. Needs an Unsplash access key; a new Unsplash app gets 50 photos an hour.",
   "config": null,
   "image": "./image.jpg",
   "imageWidth": 480,

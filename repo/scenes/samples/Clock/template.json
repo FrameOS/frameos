@@ -1,5 +1,5 @@
 {
-  "name": "Clock",
+  "name": "Ticking clock",
   "description": "An analog clock with a ticking second hand and the date.",
   "config": null,
   "image": "./image.jpg",

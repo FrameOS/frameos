@@ -1,7 +1,7 @@
 [
   {
     "id": "home",
-    "name": "Home",
+    "name": "Smart home demo",
     "settings": {
       "category": "Demos & examples",
       "execution": "interpreted",
