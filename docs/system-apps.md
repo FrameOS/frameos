@@ -27,8 +27,11 @@ in Nim and the status screen drawn twice, and about 80 KB of flash.
 A folder under `frameos/src/system/apps/<name>/`:
 
 - `scene.json`: one scene, the shape of a scenes.json entry without its
-  apps' files. The switcher's is three nodes: the render event, its app, and
-  `render/image` with the app's picture. Its public fields are what the
+  apps' files, written as the one app it is (`"app": "<key>"` and no nodes,
+  docs/scene-apps.md): its render runs no scene program (no graph is
+  compiled to JavaScript and parsed when it opens), and the image holds no
+  graph. Its public
+  fields are what the
   dispatcher hands it (`from`, `home`, `layout`, `fields`, `values`: the
   built-in scene contract, docs/scene-switcher.md "Opening and closing it").
 - `config.json`: the app's, as any app's (strict JSON, docs/app-config-fixtures.json).

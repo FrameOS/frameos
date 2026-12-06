@@ -388,7 +388,7 @@ block scene_switcher_on_one_scene:
   discard switchHost.renderScene(ExecutionContext(scene: switchHost.scene, event: "render",
     payload: %*{}, image: newImage565(320, 240), hasImage: true, loopIndex: 0, loopKey: "."))
   var first: (float32, float32) = (-1, -1)
-  for r in uiTarget(SceneSwitcherId, mapSourceNodeId("switcher").int, create = false).regions:
+  for r in uiTarget(SceneSwitcherId, mapSourceNodeId("app").int, create = false).regions:
     if r.handlers[ueClick] > 0 and r.field == 0 and r.y > 26 and r.w > r.h: # under the header, a tile
       first = (r.x + r.w / 2, r.y + r.h / 2)
       break

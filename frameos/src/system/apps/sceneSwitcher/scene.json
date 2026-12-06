@@ -9,14 +9,6 @@
     {"name": "fields", "type": "json", "access": "public"},
     {"name": "values", "type": "json", "access": "public"}
   ],
-  "nodes": [
-    {"id": "render", "type": "event", "data": {"keyword": "render"}},
-    {"id": "switcher", "type": "app", "data": {"keyword": "sceneSwitcher", "config": {}}},
-    {"id": "draw", "type": "app", "data": {"keyword": "render/image", "config": {"placement": "stretch"}}}
-  ],
-  "edges": [
-    {"id": "e1", "type": "appNodeEdge", "source": "render", "target": "draw", "sourceHandle": "next", "targetHandle": "prev"},
-    {"id": "e2", "type": "codeNodeEdge", "source": "switcher", "target": "draw", "sourceHandle": "fieldOutput", "targetHandle": "fieldInput/image"}
-  ],
+  "app": "sceneSwitcher",
   "apps": {"sceneSwitcher": {}}
 }
