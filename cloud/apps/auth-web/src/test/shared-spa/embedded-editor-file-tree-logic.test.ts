@@ -23,6 +23,7 @@ import { embedFrameLogic } from "../../../../../../frontend/src/embed/embedFrame
 import { appTreeKey, sceneTreeKey } from "../../../../../../frontend/src/embed/sceneFiles";
 import { sceneFileTreeLogic } from "../../../../../../frontend/src/embed/sceneFileTreeLogic";
 import { frameEditorsLogic } from "../../../../../../frontend/src/scenes/frame/frameEditorsLogic";
+import { expandSceneApp } from "../../../../../../frontend/src/utils/sceneApp";
 
 const frameId = 1 as unknown as FrameType["id"];
 
@@ -57,6 +58,16 @@ const photos = {
   settings: { execution: "interpreted" },
 } as unknown as FrameScene;
 
+// A scene that is one app (docs/scene-apps.md), as the editor holds it: the
+// host expands it as it comes in (sanitizeIncomingScenes).
+const snake = expandSceneApp({
+  id: "snake",
+  name: "Snake",
+  app: "snake",
+  apps: { snake: { name: "Snake", sources: { "config.json": "{}", "app.tsx": "", "core.ts": "" } } },
+  settings: { execution: "interpreted" },
+}) as unknown as FrameScene;
+
 describe("sceneFileTreeLogic", () => {
   beforeEach(() => {
     (window as Window & { FRAMEOS_EMBEDDED_NO_BACKEND?: boolean }).FRAMEOS_EMBEDDED_NO_BACKEND =
@@ -70,7 +81,7 @@ describe("sceneFileTreeLogic", () => {
     embedFrameLogic({ frameId }).actions.initEmbedFrame({
       id: frameId,
       name: "Embedded",
-      scenes: [clock, photos],
+      scenes: [clock, photos, snake],
       width: 800,
       height: 480,
     } as Partial<FrameType>);
@@ -212,6 +223,57 @@ describe("sceneFileTreeLogic", () => {
     logic.actions.openAppFile("clock", "face", "app.tsx");
     logic.actions.showDiagram("clock");
     expect(logic.values.pendingAppFile).toBeNull();
+    unmount();
+  });
+
+  it("opens a scene that is one app on its entry file, and on the diagram only when asked", () => {
+    const logic = sceneFileTreeLogic({ frameId });
+    const unmount = logic.mount();
+    const editors = frameEditorsLogic({ frameId });
+    // The editor holds it as its graph; shown, it opens on app.tsx.
+    logic.actions.syncScene("snake");
+    expect(logic.values.shownSelection).toEqual({ kind: "app", sceneId: "snake", nodeId: "app" });
+    expect(logic.values.pendingAppFile).toEqual({ sceneId: "snake", nodeId: "app", file: "app.tsx" });
+    expect(editors.values.activeEditor).toMatchObject({ kind: "editApp", sceneId: "snake", nodeId: "app" });
+
+    // The folder row's diagram button: the diagram, and it stays.
+    logic.actions.showDiagram("snake");
+    expect(logic.values.shownSelection).toEqual({ kind: "diagram" });
+    logic.actions.syncScene("snake");
+    expect(logic.values.shownSelection).toEqual({ kind: "diagram" });
+    expect(editors.values.activeEditor).toMatchObject({ kind: "diagram", sceneId: "snake" });
+
+    // A scene of more than one app keeps opening on its diagram.
+    logic.actions.syncScene("clock");
+    expect(logic.values.shownSelection).toEqual({ kind: "diagram" });
+    unmount();
+  });
+
+  it("opens a scene that is one app on its file once the scenes are in", () => {
+    // A frame's scene page shows its scene before the frame has loaded.
+    embedFrameLogic({ frameId }).actions.initEmbedFrame({
+      id: frameId,
+      name: "Embedded",
+      scenes: [],
+      width: 800,
+      height: 480,
+    } as Partial<FrameType>);
+    const logic = sceneFileTreeLogic({ frameId });
+    const unmount = logic.mount();
+    logic.actions.syncScene("snake");
+    expect(logic.values.shownSelection).toEqual({ kind: "diagram" });
+    embedFrameLogic({ frameId }).actions.initEmbedFrame({
+      id: frameId,
+      name: "Embedded",
+      scenes: [clock, snake],
+      width: 800,
+      height: 480,
+    } as Partial<FrameType>);
+    expect(logic.values.shownSelection).toEqual({ kind: "app", sceneId: "snake", nodeId: "app" });
+    // Once: the diagram somebody opens afterwards stays, through any edit.
+    logic.actions.showDiagram("snake");
+    embedFrameLogic({ frameId }).actions.setFrameFormValues({ scenes: [clock, { ...snake, name: "Snake 2" }] } as never);
+    expect(logic.values.shownSelection).toEqual({ kind: "diagram" });
     unmount();
   });
 

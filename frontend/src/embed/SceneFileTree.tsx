@@ -20,6 +20,7 @@ import { javascriptAppSourceFiles } from '../utils/sceneApps'
 import {
   SCENE_DIAGRAM_FILE,
   appTreeKey,
+  oneAppEntry,
   sceneAppEntries,
   sceneFolderName,
   sceneTreeKey,
@@ -202,7 +203,9 @@ function closeIfOverlay(event: MouseEvent<HTMLElement> | undefined, close: () =>
 // The embedded editor's left column: template.json, then every scene of the
 // template as a folder — its diagram, then the apps it carries the source
 // of, each a folder of files. Built-in apps are not listed (the diagram's
-// "Edit app" shows them in a modal).
+// "Edit app" shows them in a modal). A scene that is one app
+// (docs/scene-apps.md) is a folder of that app's files alone; the diagram
+// it stands for is a button on the folder's row.
 export function SceneFileTree({
   frameId,
   scenes,
@@ -256,6 +259,7 @@ export function SceneFileTree({
         ) : null}
         {scenes.map((scene) => {
           const apps = sceneAppEntries(scene)
+          const single = oneAppEntry(scene)
           const sceneKey = sceneTreeKey(scene.id)
           const sceneExpanded = isExpanded(sceneKey)
           const diagramActive = shownSelection.kind === 'diagram' && selectedSceneId === scene.id
@@ -274,14 +278,50 @@ export function SceneFileTree({
                 title={`The scene "${scene.name || scene.id}"`}
                 expanded={sceneExpanded}
                 active={
-                  !sceneExpanded &&
-                  (diagramActive || (shownSelection.kind === 'app' && shownSelection.sceneId === scene.id))
+                  (single !== null && diagramActive) ||
+                  (!sceneExpanded &&
+                    (diagramActive || (shownSelection.kind === 'app' && shownSelection.sceneId === scene.id)))
                 }
                 onToggle={() => toggleExpanded(sceneKey)}
                 onClick={() => toggleExpanded(sceneKey)}
+                actions={
+                  single ? (
+                    <button
+                      type="button"
+                      title={`The diagram of "${scene.name || scene.id}"`}
+                      aria-label="Open the diagram"
+                      className="frameos-muted flex h-5 w-5 items-center justify-center rounded hover:text-violet-500"
+                      onClick={(event) => {
+                        onSelectScene(scene.id)
+                        showDiagram(scene.id)
+                        closeIfOverlay(event, () => setTreeOpen(false))
+                      }}
+                      data-testid="scene-file-diagram-button"
+                    >
+                      <RectangleGroupIcon className="h-3.5 w-3.5" />
+                    </button>
+                  ) : null
+                }
                 testId="scene-file-scene"
               />
-              {sceneExpanded ? (
+              {sceneExpanded && single ? (
+                <AppFolderFiles
+                  frameId={frameId}
+                  sceneId={scene.id}
+                  entry={single}
+                  depth={1}
+                  activeApp={
+                    shownSelection.kind === 'app' &&
+                    shownSelection.sceneId === scene.id &&
+                    shownSelection.nodeId === single.nodeId
+                  }
+                  onOpenFile={(file, event) => {
+                    onSelectScene(scene.id)
+                    openAppFile(scene.id, single.nodeId, file)
+                    closeIfOverlay(event, () => setTreeOpen(false))
+                  }}
+                />
+              ) : sceneExpanded ? (
                 <>
                   <TreeRow
                     depth={1}

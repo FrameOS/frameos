@@ -103,6 +103,20 @@ An app's `execNode` or `getDataNode` on such a scene (none of the shape's
 apps calls either) makes it run the program its graph compiles to from then
 on (`asProgram`).
 
+## In the editor
+
+The scene workspace (a frame's scene page, a saved scene, the store's page)
+holds a scene as its graph: it comes in expanded and goes out written as one
+app (`collapseSceneApps`) when its graph is still that shape. A scene that is
+one app is shown as what it is, the app's files: its folder in the file tree
+lists them with no `scene.json` and no folder of the app's (`oneAppEntry` in
+`frontend/src/embed/sceneFiles.ts`), it opens on its entry file (`app.tsx`,
+`oneAppFile`; decided once, when the scene is in: `sceneFileTreeLogic`), and
+the scene's panels (settings, state, apps, events) sit in the file's header.
+The diagram it stands for is the button on the folder's row: edit it into
+more than the one app and the scene is a graph again, with `scene.json` and
+its apps' folders.
+
 ## Fields declared once
 
 A scene declares a field once. A field of a JavaScript app's `config.json`
