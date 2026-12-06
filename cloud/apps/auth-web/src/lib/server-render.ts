@@ -699,8 +699,17 @@ async function draw(
       events: input.withEvents ? heldEvents(row) : [],
       frame: {
         ...renderFrameConfig(frame),
+        // A display of Spectra 6's inks is drawn for as a Spectra 6 panel
+        // (format 7): a table every runtime fits to and the look of slow
+        // color paper, the board's own. The cloud renders with the pinned
+        // release's runtime, and one before 2026.12.2 knows no `inks` and
+        // took format 9 for an LCD with nothing to fit to: the EM32DX's
+        // washed-out pictures (2026-12-06).
         ...(input.panel.picture && input.panel.pictureInks === "spectra6" ? { inks: "spectra6" as const } : {}),
-        pixelFormat: input.panel.format,
+        pixelFormat:
+          input.panel.picture && input.panel.pictureInks === "spectra6"
+            ? PanelPixelFormat.fourBitSpectra6
+            : input.panel.format,
         rotate: input.panel.rotate,
       },
       height: canvas.height,

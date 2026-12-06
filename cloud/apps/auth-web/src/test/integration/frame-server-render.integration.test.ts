@@ -374,7 +374,9 @@ describe("the render pull", () => {
     // Dithered as a Spectra 6 panel's, in the render's worker, and fitted
     // to the inks first as every Spectra 6 panel's picture is.
     expect(renders[0]?.pack).toMatchObject({ format: 7, height: 64, rotate: 0, width: 48 });
-    expect(renders[0]?.frame).toMatchObject({ inks: "spectra6", pixelFormat: 9 });
+    // Told as a Spectra 6 panel, which a runtime before 2026.12.2 (no
+    // `inks`) fits to as well: format 9 was an LCD with nothing to fit to.
+    expect(renders[0]?.frame).toMatchObject({ inks: "spectra6", pixelFormat: 7 });
     const { data, info } = await sharp(Buffer.from(await response.arrayBuffer())).raw().toBuffer({ resolveWithObject: true });
     expect([info.width, info.height]).toEqual([48, 64]);
     for (let i = 0; i < data.length; i += info.channels) {

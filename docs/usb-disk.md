@@ -169,7 +169,11 @@ come down with it. Each host has to be told the display's palette for that,
 because a USB disk's canvas is RGB565: the board's `panelPaletteForFormat`
 reads `usb_inks`, a plane passes `inks: "spectra6"` to the runtime's
 `set_frame` (the backend's `thin_client_frame_json`, the cloud's render
-input), a Pi knows the EMDX by its device (`panelPaletteForDevice`), and the
+input; the cloud also names the panel format 7, a Spectra 6 panel's, since
+it renders with the pinned release's runtime and one before 2026.12.2 knows
+no `inks` and takes format 9 for an LCD with nothing to fit to; a backend
+runs its own release's runtime), a Pi knows the EMDX by its device
+(`panelPaletteForDevice`), and the
 SPA reads the same (`usbDiskInksOf` in `devicePalette.ts`). A color past what
 the inks can mix stays its nearest ink, as on any Spectra 6 frame: a scene's
 `#00ff00` is the green ink alone (the fit takes it to (22, 190, 22), still
