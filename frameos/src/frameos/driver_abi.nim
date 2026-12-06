@@ -65,6 +65,11 @@ type
   ## as `count * 3` ints borrowed for the call, 0 to go back to the panel's
   ## own. A `.so` from before it keeps its built-in palette.
   DriverSetRenderPaletteProc* = proc(driver: pointer, colors: ptr cint, count: cint) {.cdecl.}
+  ## OPTIONAL symbol, driver → host: the charge of a display with a battery
+  ## of its own, read since the last call (frameos/driver_render_hint
+  ## `takePackedDisplayBattery`), 0 = none, which is also all a `.so` from
+  ## before it has to say.
+  DriverDisplayBatteryProc* = proc(driver: pointer): cint {.cdecl.}
   DriverToPngProc* = proc(driver: pointer, rotate: cint, flip: cstring, length: ptr int): pointer {.cdecl.}
   DriverActionProc* = proc(driver: pointer) {.cdecl.}
 

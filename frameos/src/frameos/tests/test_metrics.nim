@@ -1,6 +1,7 @@
-import std/[json, os, sequtils, strutils, unittest]
+import std/[json, options, os, sequtils, strutils, unittest]
 
 import ../channels
+import ../driver_render_hint
 import ../metrics
 import ../runtime_diagnostics
 import ../types
@@ -23,6 +24,36 @@ suite "metrics loop":
   teardown:
     resetMetricsHooksForTest()
     resetRuntimeDiagnosticsForTest()
+
+  test "a display's battery reading goes into the next sample, and only that one":
+    setMetricsHooksForTest(
+      readFileHook = proc(path: string): string {.gcsafe, nimcall.} = "0 0 0 1/1 1\n",
+      cpuUsageHook = proc(interval: float): float {.gcsafe, nimcall.} = 1.0,
+      sleepHook = proc(ms: int) {.gcsafe, nimcall.} = discard,
+      memoryUsageHook = proc(): tuple[total, used: int64, percentage: float] {.gcsafe, nimcall.} =
+        (2000'i64, 1000'i64, 50.0),
+      openFileDescriptorsHook = proc(): int {.gcsafe, nimcall.} = 3
+    )
+    reportDisplayBattery(29, onBattery = false)
+    logMetricsNow()
+    let (ok, payload) = logChannel.tryRecv()
+    check ok
+    let sample = logJson(payload)
+    check sample["batteryPercent"].getInt() == 29
+    check sample["onBattery"].getBool() == false
+
+    logMetricsNow()
+    let (okNext, nextPayload) = logChannel.tryRecv()
+    check okNext
+    check not logJson(nextPayload).hasKey("batteryPercent")
+
+    # A shared library's reading, as the host folds it in.
+    reportDisplayBattery(140, onBattery = true)
+    let packed = takePackedDisplayBattery()
+    check takeDisplayBattery().isNone
+    foldDisplayBattery(packed)
+    foldDisplayBattery(0)
+    check takeDisplayBattery() == some((percent: 100, onBattery: true))
 
   test "disabled interval logs disabled state and skips samples":
     # The disabled sampler dozes MetricsDisabledPollMs (a minute) between

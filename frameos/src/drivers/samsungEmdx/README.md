@@ -14,15 +14,18 @@ the local network. Nothing is wired to the frame.
 2. In the frame's settings, pick the display under **Samsung**, and fill in
    **Display address** and **Display PIN**. Width and height follow from the
    model.
-3. If the display sleeps between pictures, fill in its **Display MAC address**:
-   the frame wakes it with Wake-on-LAN before each new picture.
+3. If the display has the Wake-on-LAN radio (not every EM32DX does), fill in
+   its **Display MAC address**: the frame wakes it before each new picture.
+   Without one, a picture for a sleeping display waits for it: the frame tries
+   once a minute and sends the picture as soon as the display wakes (at a
+   wake-up time set on it, its ON button or Samsung's app).
 4. If a firewall sits between the frame and the display, set **Download port**
    and open it on the frame for the display.
 
 Deploy, and every new picture the scene renders goes to the display. A picture
 identical to the last one sent is not sent again, so set the scene's refresh
-interval to how often the picture really changes: every push wakes the display
-and refreshes the panel, which is slow and costs battery.
+interval to how often the picture really changes: every push refreshes the
+panel, which is slow and costs battery.
 
 ## How a picture gets there
 
@@ -40,12 +43,47 @@ The protocol is the one Samsung's E-Paper app speaks, as reverse engineered in
    2999) and the PNG it names, and shows it. The listener closes once the PNG
    has gone out whole, or after 90 seconds.
 
-A failed push (display unreachable, wrong PIN, no download) is logged as
-`driver:samsungEmdx:error` and tried again with the same picture after a
-minute, then two, four, up to half an hour. The PIN is never logged.
+A failed push (a wrong PIN, no download, a display Wake-on-LAN did not bring
+back) is logged as `driver:samsungEmdx:error` and tried again with the same
+picture after a minute, then two, four, up to half an hour. A display with no
+MAC set that does not answer at all is taken to be asleep: that is logged once,
+the frame tries every minute while the picture waits, and the push that gets
+through logs `waitedSeconds`, how long it waited. A sleeping display is off the
+network, so the tries neither wake it nor keep it awake. The PIN is never
+logged.
+
+## The battery
+
+Each push also asks the display for its battery (MDC `0x1B 0x73`) on the
+connection it already has. The charge and whether the display is plugged in
+are on the push's log line (`battery`, `pluggedIn`), and go into the frame's
+next metrics sample as `batteryPercent` and `onBattery`: the battery then
+shows beside the frame in the control plane, as a battery-powered ESP32's
+does. A reading is as fresh as the last push. The frame never wakes the
+display just to ask, so a scene that changes once a day gets one reading a
+day.
+
+## What else the display answers
+
+Of the 66 read-only MDC queries in
+[samsung-mdc](https://github.com/vgavro/samsung-mdc), an EM32DX answers the
+serial number, software version, device name, model number, network standby,
+panel lock and a few picture settings that mean little on e-paper. It refuses
+power state, temperature and error status, the clock and panel-on time. The
+display also runs a DLNA media renderer on TCP 9197 ("Samsung AllShare
+Server"), which refuses every control request (UPnP error 402), and a TLS
+service on TCP 38485 with Samsung's own certificate, which does not speak
+HTTP.
 
 The display's certificate is its own self-signed one and is not verified: the
 TLS keeps the PIN off the wire for a passive listener, nothing more. The
 picture itself travels as plain HTTP on the LAN, under a path made for that
 one push. That is also why a local network access code (docs/lan-access.md) is
 never drawn on an EMDX: it would leave the frame as an image.
+
+## Tested on
+
+An EM32DX without the Wake-on-LAN radio (firmware S-RSEDWWC-1050.1), on
+2026-12-05: a 2560x1440 picture pushed in under a second, and a picture held
+while the display was off the network went out 35 s after it came back. The
+battery read 29 % on the charger, 95 % four hours later.

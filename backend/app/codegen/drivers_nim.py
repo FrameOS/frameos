@@ -433,6 +433,7 @@ type
     earlierRender: DriverEarlierRenderProc
     detectedDisplaySize: DriverDetectedDisplaySizeProc
     panelCanvas: DriverPanelCanvasProc
+    displayBattery: DriverDisplayBatteryProc
     setRenderPalette: DriverSetRenderPaletteProc
     setRenderRotation: DriverSetRenderRotationProc
     toPng: DriverToPngProc
@@ -566,6 +567,10 @@ proc init*(frameOS: FrameOS) =
       # Optional: a `.so` from before it is handed an RGBA image, as before.
       loaded.panelCanvas = loadOptionalSymbol[DriverPanelCanvasProc](library,
           "frameos_driver_panel_canvas")
+      # The charge of a display with a battery of its own
+      # (frameos/driver_render_hint). Optional: a `.so` from before it has none.
+      loaded.displayBattery = loadOptionalSymbol[DriverDisplayBatteryProc](library,
+          "frameos_driver_display_battery")
       # A photo's own dither palette (frameos/utils/asset_colors). Optional:
       # a `.so` from before it keeps the panel's built-in palette.
       loaded.setRenderPalette = loadOptionalSymbol[DriverSetRenderPaletteProc](library,
@@ -626,6 +631,8 @@ proc render*(image: Image, rotation = 0) =
         foldDetectedDisplaySize(unpackDetectedDisplaySize(driver.detectedDisplaySize(driver.instance)))
       if not driver.panelCanvas.isNil:
         unpackPanelCanvas(driver.panelCanvas(driver.instance))
+      if not driver.displayBattery.isNil:
+        foldDisplayBattery(driver.displayBattery(driver.instance).int)
   # Statically linked drivers share this module's hint copy; shared
   # libraries answered through their exported symbol above.
   foldDetectedDisplaySize(takeDetectedDisplaySize())
@@ -744,6 +751,12 @@ proc frameos_driver_panel_canvas*(driver: pointer): uint64 {{.cdecl, exportc, dy
   ## from THIS library's copy of frameos/driver_render_hint. Standing state:
   ## not cleared on read.
   packPanelCanvas()
+
+proc frameos_driver_display_battery*(driver: pointer): cint {{.cdecl, exportc, dynlib.}} =
+  ## Driver -> host: the charge of a display with a battery of its own, read
+  ## since the last call (1 << 16 | onBattery << 8 | percent, 0 for none),
+  ## from THIS library's copy of frameos/driver_render_hint. Cleared on read.
+  takePackedDisplayBattery().cint
 
 proc frameos_driver_set_render_palette*(driver: pointer, colors: ptr cint, count: cint) {{.cdecl, exportc, dynlib.}} =
   ## Host -> driver: the palette the next render dithers against, `count`

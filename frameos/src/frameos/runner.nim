@@ -829,6 +829,9 @@ proc startRenderLoop*(self: RunnerThread, maxCycles = -1): Future[void] {.async.
         if driverRetryImage.isNil: none(MonoTime)
         else: some(getMonoTime() + initDuration(milliseconds = int(driverRetrySeconds * 1000)))
       var driverRetryFloor = DRIVER_RETRY_MIN_SECONDS
+      # A driver that keeps asking for the same wait (a display asleep,
+      # looked for every minute) is logged once, not at every look.
+      var driverRetryLoggedSeconds = -1.0
       # The system screens (system/index and friends) print the cloud link
       # status; a frame that just enrolled used to say "standalone" for the
       # rest of the 5-minute interval. Only those scenes wake on a link
@@ -881,9 +884,11 @@ proc startRenderLoop*(self: RunnerThread, maxCycles = -1): Future[void] {.async.
           if againRequest.isSome:
             let againSeconds = nextDriverRetrySeconds(againRequest.get(), driverRetryFloor)
             nextDriverRetryAt = some(getMonoTime() + initDuration(milliseconds = int(againSeconds * 1000)))
-            self.logger.log(%*{"event": "render:driver:retry",
-              "device": self.frameConfig.device,
-              "inSeconds": round(againSeconds, 3)})
+            if againSeconds != driverRetryLoggedSeconds:
+              driverRetryLoggedSeconds = againSeconds
+              self.logger.log(%*{"event": "render:driver:retry",
+                "device": self.frameConfig.device,
+                "inSeconds": round(againSeconds, 3)})
           else:
             # It drew. Stop holding the canvas and give the memory back.
             nextDriverRetryAt = none(MonoTime)

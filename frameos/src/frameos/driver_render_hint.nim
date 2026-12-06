@@ -32,7 +32,7 @@
 ## every backoff step forever. Ask for a callback; the pixels are already
 ## drawn.
 
-import std/options
+import std/[atomics, options]
 
 var
   hasNextRenderSeconds {.threadvar.}: bool
@@ -198,3 +198,40 @@ proc setRenderRotation*(degrees: int) =
 
 proc renderRotation*(): int =
   renderRotationValue
+
+# driver → host: the charge of a display with a battery of its own.
+#
+# A Samsung EMDX runs on its own battery and is driven over the network: the
+# frame (a Pi on mains) learns the display's charge each time it pushes a
+# picture. The reading goes into the frame's next metrics sample
+# (`batteryPercent`, `onBattery`) once, so a sample says what was read since
+# the one before and never repeats an old reading as new. A plain global and
+# not a threadvar like the hints above, because the metrics thread takes it;
+# one int, 1 << 16 | onBattery << 8 | percent, 0 for no new reading. A shared
+# library has its own copy: the host reads it through
+# `frameos_driver_display_battery` after each render and folds it into its own.
+
+type DisplayBattery* = tuple[percent: int, onBattery: bool]
+
+var displayBatteryReading: Atomic[int]
+
+proc reportDisplayBattery*(percent: int, onBattery: bool) =
+  displayBatteryReading.store((1 shl 16) or (if onBattery: 1 shl 8 else: 0) or
+    clamp(percent, 0, 100))
+
+proc takePackedDisplayBattery*(): int =
+  ## The newest reading as the one int that crosses a `.so` boundary, cleared
+  ## on read; 0 when there is none.
+  displayBatteryReading.exchange(0)
+
+proc foldDisplayBattery*(packed: int) =
+  ## A library's reading into this (the host's) copy.
+  if (packed and (1 shl 16)) != 0:
+    displayBatteryReading.store(packed)
+
+proc takeDisplayBattery*(): Option[DisplayBattery] =
+  ## The newest reading, cleared on read.
+  let packed = takePackedDisplayBattery()
+  if (packed and (1 shl 16)) == 0:
+    return none(DisplayBattery)
+  some((percent: packed and 0xFF, onBattery: (packed and (1 shl 8)) != 0))

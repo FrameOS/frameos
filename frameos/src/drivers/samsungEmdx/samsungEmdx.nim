@@ -7,7 +7,9 @@
 ## display's six-digit PIN, the display answers `MDCAUTH<<PASS>>`, and the
 ## content download command (0xC7, 0x53 0x80 <url>) hands it a URL. The
 ## display then GETs a `content.json` from that URL (the schedule Samsung's
-## own E-Paper app sends) and the picture it names.
+## own E-Paper app sends) and the picture it names. On the way the frame asks
+## the display for its battery (0x1B 0x73) and puts the charge in the frame's
+## metrics.
 ##
 ## The frame serves both from a listener of its own that lives for one push:
 ## `render` binds it on the address the frame reaches the display from, sends
@@ -34,8 +36,13 @@ const
   MdcHeader = 0xAA
   MdcResponse = 0xFF
   MdcContentDownload = 0xC7
+  MdcBattery = 0x1B
+  MdcBatteryQuery = 0x73
   ConnectTimeoutMs = 5000
   IoTimeoutMs = 10000
+  ## The battery is asked for on the way to the picture; a display that does
+  ## not answer gets the picture a few seconds later, no more.
+  BatteryTimeoutMs = 3000
   ## A display woken by Wake-on-LAN takes a while to listen on 1515.
   WakeWindowSeconds = 40.0
   ## From the command to the last byte of the picture. The display fetches at
@@ -46,6 +53,14 @@ const
   ## picture (driver_render_hint): a minute, doubling, at most half an hour.
   RetryFirstSeconds = 60.0
   RetryMaxSeconds = 1800.0
+  ## A display with no MAC to wake it (an EM32DX without the Wake-on-LAN
+  ## radio) is off the network while it sleeps and comes back on its own:
+  ## at the wake-up times set on it, its ON button, Samsung's app. It then
+  ## stays awake for its sleep delay, three minutes at the least, so the
+  ## frame looks every minute (a connect, nothing more) while a picture
+  ## waits, and pushes it the moment the display is back. A backoff to half
+  ## an hour would sleep through most of those windows.
+  AsleepRetrySeconds = 60.0
   ## Where Samsung's app has the display keep a downloaded picture.
   ContentPathPrefix = "/home/owner/content/Downloads/vxtplayer/epaper/mobile/contents/"
 
@@ -62,17 +77,27 @@ type
     pendingHash*: string ## the picture `pendingPng` is
     pendingPng*: string
     failures*: int
+    asleepSince*: float ## when the display stopped answering, 0 while it does
     warnedUnconfigured*: bool
+
+  DisplayUnreachable* = object of IOError
+    ## Nothing listened on the MDC port: asleep, off or not on the network.
 
   MdcReply* = object
     ack*: bool
     command*: int
     payload*: string
 
+  DisplayBattery* = object
+    known*: bool
+    percent*: int
+    pluggedIn*: bool
+
   PushResult* = object
     localAddress*: string
     servePort*: int
     requests*: int
+    battery*: DisplayBattery
 
 proc init*(frameOS: DriverContext): Driver =
   let config = frameOS.frameConfig.deviceConfig
@@ -96,16 +121,23 @@ proc mdcChecksum(bytes: string): char =
     sum += ord(c)
   chr(sum mod 256)
 
+proc mdcCommand*(command: int, data: string, displayId = 0): string =
+  ## `AA <command> <id> <len> <data> <checksum>`; the checksum is the byte sum
+  ## of everything after the header, mod 256.
+  let payload = chr(command) & chr(displayId and 0xFF) & chr(data.len) & data
+  chr(MdcHeader) & payload & mdcChecksum(payload)
+
 proc contentDownloadCommand*(url: string, displayId = 0): string =
-  ## `AA C7 <id> <len> 53 80 <url len> <url> <checksum>`; the checksum is the
-  ## byte sum of everything after the header, mod 256.
+  ## `AA C7 <id> <len> 53 80 <url len> <url> <checksum>`.
   if url.len == 0:
     raise newException(ValueError, "Empty content URL")
   if url.len > 252:
     raise newException(ValueError, "Content URL longer than 252 bytes")
-  let data = "\x53\x80" & chr(url.len) & url
-  let payload = chr(MdcContentDownload) & chr(displayId and 0xFF) & chr(data.len) & data
-  chr(MdcHeader) & payload & mdcChecksum(payload)
+  mdcCommand(MdcContentDownload, "\x53\x80" & chr(url.len) & url, displayId)
+
+proc batteryCommand*(displayId = 0): string =
+  ## `AA 1B <id> 01 73 <checksum>`: the battery, asked.
+  mdcCommand(MdcBattery, $chr(MdcBatteryQuery), displayId)
 
 proc parseMdcReply*(header, rest: string): MdcReply =
   ## `header` is `AA FF <id> <len>`, `rest` the `<len>` data bytes and the
@@ -125,6 +157,17 @@ proc parseMdcReply*(header, rest: string): MdcReply =
   of 'N': result.ack = false
   else:
     raise newException(IOError, "The display's MDC reply is neither ACK nor NAK")
+
+proc parseBattery*(reply: MdcReply): DisplayBattery =
+  ## The answer to `batteryCommand`: `73 ?? warning ?? percent ?? power`,
+  ## power 2 on the charger (node-samsung-mdc's reading of it). An EM32DX on
+  ## its charger answered `73 00 01 01 1D 02 02`: 29 %. Anything else is not
+  ## known, never an error: the battery rides along with a push.
+  let data = reply.payload
+  if not reply.ack or reply.command != MdcBattery or data.len < 7 or
+      ord(data[0]) != MdcBatteryQuery or ord(data[4]) > 100:
+    return
+  DisplayBattery(known: true, percent: ord(data[4]), pluggedIn: ord(data[6]) == 2)
 
 proc parseMac*(mac: string): string =
   ## Six bytes from `aa:bb:cc:dd:ee:ff` (or `-`, or none); "" when it is not one.
@@ -263,7 +306,7 @@ proc connectDisplay(self: Driver): Socket =
     if epochTime() >= deadline:
       break
     os.sleep(2000)
-  raise newException(IOError, "Could not reach the display at " & self.host & ":" &
+  raise newException(DisplayUnreachable, "Could not reach the display at " & self.host & ":" &
     $self.port & ": " & lastError)
 
 proc displayTlsContext(): SslContext =
@@ -298,11 +341,11 @@ proc authenticate(self: Driver, socket: Socket, ctx: SslContext) =
     raise newException(IOError, "The display refused the connection")
   raise newException(IOError, "The display answered the PIN with something unexpected")
 
-proc readReply(socket: Socket): MdcReply =
-  let header = socket.recv(4, timeout = IoTimeoutMs)
+proc readReply(socket: Socket, timeoutMs = IoTimeoutMs): MdcReply =
+  let header = socket.recv(4, timeout = timeoutMs)
   if header.len < 4:
     raise newException(IOError, "The display closed the MDC connection")
-  let rest = socket.recv(ord(header[3]) + 1, timeout = IoTimeoutMs)
+  let rest = socket.recv(ord(header[3]) + 1, timeout = timeoutMs)
   parseMdcReply(header, rest)
 
 proc respond(client: Socket, status: string, contentType: string, body: string,
@@ -379,6 +422,15 @@ proc push*(self: Driver, png: string): PushResult =
 
     self.authenticate(mdc, ctx)
 
+    # The battery, while the display is awake and listening anyway. Nothing
+    # rides on the answer: a display that does not know the question, or
+    # answers late, gets its picture all the same.
+    try:
+      mdc.send(batteryCommand())
+      result.battery = parseBattery(readReply(mdc, BatteryTimeoutMs))
+    except CatchableError:
+      discard
+
     let token = randomHex(16)
     let fileId = newFileId()
     let fileName = fileId & ".png"
@@ -416,6 +468,8 @@ proc push*(self: Driver, png: string): PushResult =
           replied = true
         except CatchableError:
           discard
+        if replied and reply.command != MdcContentDownload:
+          continue # the battery's answer, late: the command's is still to come
         mdc.close()
         mdcOpen = false
         if replied:
@@ -450,6 +504,15 @@ proc logError(self: Driver, message: string) =
     "error": message,
   })
 
+proc retryLater(self: Driver, message: string) =
+  ## A display that answered and failed (a wrong PIN, a refused command, no
+  ## download), or one a wake did not bring back: back off, so a wrong PIN
+  ## does not keep it blocking connections.
+  inc self.failures
+  let retry = min(RetryMaxSeconds, RetryFirstSeconds * float(1 shl min(self.failures - 1, 5)))
+  self.logError(message & "; trying again in " & $int(retry) & " s")
+  requestEarlierRender(retry)
+
 proc render*(self: Driver, image: Image) =
   if self.host.len == 0 or self.pin.len == 0:
     if not self.warnedUnconfigured:
@@ -473,16 +536,33 @@ proc render*(self: Driver, image: Image) =
     self.pendingHash = ""
     self.pendingPng = ""
     self.failures = 0
-    self.logger.log(%*{
+    var entry = %*{
       "event": "driver:samsungEmdx",
       "host": self.host,
       "bytes": bytes,
       "served": pushed.localAddress & ":" & $pushed.servePort,
       "requests": pushed.requests,
       "seconds": round(epochTime() - started, 2),
-    })
+    }
+    if self.asleepSince > 0:
+      entry["waitedSeconds"] = %int(epochTime() - self.asleepSince)
+      self.asleepSince = 0
+    if pushed.battery.known:
+      entry["battery"] = %pushed.battery.percent
+      entry["pluggedIn"] = %pushed.battery.pluggedIn
+      # Into the frame's next metrics sample (frameos/driver_render_hint).
+      reportDisplayBattery(pushed.battery.percent, onBattery = not pushed.battery.pluggedIn)
+    self.logger.log(entry)
+  except DisplayUnreachable as e:
+    if self.mac.len > 0:
+      self.retryLater(e.msg)
+    else:
+      # Asleep, most likely: wait for it to wake, and say so once.
+      if self.asleepSince == 0:
+        self.asleepSince = epochTime()
+        self.logError(e.msg & "; it may be asleep: trying again every " &
+          $int(AsleepRetrySeconds) & " s until it wakes")
+      requestEarlierRender(AsleepRetrySeconds)
   except CatchableError as e:
-    inc self.failures
-    let retry = min(RetryMaxSeconds, RetryFirstSeconds * float(1 shl min(self.failures - 1, 5)))
-    self.logError(e.msg & "; trying again in " & $int(retry) & " s")
-    requestEarlierRender(retry)
+    self.asleepSince = 0
+    self.retryLater(e.msg)
