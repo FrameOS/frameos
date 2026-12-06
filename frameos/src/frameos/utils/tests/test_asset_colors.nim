@@ -186,6 +186,8 @@ suite "the frame's automatic fit":
     check panelPaletteForDevice("waveshare.EPD_9in7e").len == 6
     check panelPaletteForDevice("pimoroni.inky_impression_7_2025").len == 6
     check panelPaletteForDevice("pimoroni.inky_impression_7").len == 6
+    check panelPaletteForDevice("samsung.em32dx").len == 6
+    check panelPaletteForDevice("samsung.em13dx").len == 6
     check panelPaletteForDevice("pimoroni.inky_impression_7_3") == saturated7ColorPalette
     check panelPaletteForDevice("waveshare.EPD_7in3f") == saturated7ColorPalette
     check panelPaletteForDevice("waveshare.EPD_2in13g") == saturated4ColorPalette
