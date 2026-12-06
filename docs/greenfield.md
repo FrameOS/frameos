@@ -809,7 +809,7 @@ runtime's, on both planes.
   - **Done (2026-12-04)**, `docs/scene-apps.md`: the runtime reads `"app":
     "<key>"`, and a scene of that shape in either spelling renders with no
     program (`scene_compiler.singleApp`, `interpreter.runSceneApp`); both
-    planes write it, lower it for a runtime before 2026.12.1 and read it
+    planes write it, lower it for a runtime before 2026.12.3 and read it
     everywhere a scene's nodes are read (the SPA, the editors, both AIs, iOS);
     103 repo scenes are written so. The runtime's half costs about 2.6 KB of
     the image (the reader, `singleApp`, `runSceneApp`; the first version, its
@@ -830,7 +830,7 @@ runtime's, on both planes.
   - **Done (2026-12-04)**, `docs/scene-apps.md` "Fields declared once": a JS
     app's field its node neither sets nor wires reads the scene's field of
     that name, live (`sceneFieldsOf` / `takeSceneFields`); both planes give
-    a runtime before 2026.12.1 the state node and edge back;
+    a runtime before 2026.12.3 the state node and edge back;
     `convert_scene_fields.py` took the 206 forwarding state nodes out of the
     samples (Analog clock face's 15 among them), and with them six more
     scenes became one app. The editor makes no such node by itself (it never

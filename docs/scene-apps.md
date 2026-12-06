@@ -79,7 +79,7 @@ positions).
 
 ## What each runtime is sent (`runtime`)
 
-The runtime reads `app` from **2026.12.1** (`firstRuntime`). Both planes'
+The runtime reads `app` from **2026.12.3** (`firstRuntime`). Both planes'
 one path to a device (`scenes_for_runtime` / `scenesForRuntime`, the same
 function the retired apps go through, `docs/retired-apps.md`) sends an
 older runtime the graph instead; a current one, and an unknown one (a fresh
@@ -121,7 +121,7 @@ Of the samples, one app field met an unset, unwired scene field of the same
 name with another value before this rule (Weather's `hours`, on panels in
 current and daily mode, which draw no hours).
 
-A runtime from before 2026.12.1 does not do this, so both planes' one path to
+A runtime from before 2026.12.3 does not do this, so both planes' one path to
 a device (`scenes_for_runtime` / `scenesForRuntime`, after the `app`
 expansion) gives it the forwarding back: for each such field a state node
 `<node>-field-<name>` and an edge `<node>-field-<name>-edge` into

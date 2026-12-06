@@ -12,7 +12,7 @@
 // the scene first), never `scene.nodes`: a scene that is one app has none.
 
 /** The first runtime that reads `app`; an older one is sent the graph. */
-export const SCENE_APP_FIRST_RUNTIME = '2026.12.1'
+export const SCENE_APP_FIRST_RUNTIME = '2026.12.3'
 
 type JsonObject = Record<string, any>
 

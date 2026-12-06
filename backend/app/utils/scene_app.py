@@ -17,7 +17,7 @@ from typing import Any
 
 from app.utils.versions import version_tuple
 
-FIRST_RUNTIME = "2026.12.1"
+FIRST_RUNTIME = "2026.12.3"
 
 
 def scene_app_nodes(app: str) -> list[dict]:
@@ -240,7 +240,7 @@ def _coordinate(position: Any, axis: str) -> float:
 
 def lower_scene_fields(scene: Any) -> Any:
     """`scene` with a state node and edge for every field a runtime from
-    before 2026.12.1 would not give its JS apps by itself ("Fields declared
+    before 2026.12.3 would not give its JS apps by itself ("Fields declared
     once", docs/scene-apps.md): a field of an app's config.json that the
     app's node neither sets in its config nor has wired, named like one of
     the scene's fields. A new dict when anything is added; the scene as it

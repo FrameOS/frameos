@@ -1,6 +1,6 @@
 {
   "$comment": "A scene that is one app (docs/scene-apps.md). `graph` is the graph a scene {app: <key>} stands for, with <key> written as \"$app\"; `key` pins which scenes are one app (sceneAppKey: an `app` naming an object entry of the scene's own `apps`, and no nodes); `collapse` pins which graphs are written as one app and what is written (every key of the scene but nodes and edges kept, `app` added), null for a graph that stays a graph; `runtime` pins what a runtime of a version receives (firstRuntime and later, and an unknown one, get the scene as it is; an older one the graph); `fields` pins the other lowering an older runtime gets after the graph (\"Fields declared once\": a state node and edge, ids `<node>-field-<name>` and `<node>-field-<name>-edge`, at the app node's position moved 250 left and 80 down per field before it, for each field of a JS app's config.json, first declaration of a name counting, that the node neither sets in its config nor has wired and that the scene declares). Runners: frameos/src/frameos/tests/test_scene_app.nim (graph, key), backend/app/utils/tests/test_scene_app.py and cloud/apps/auth-web/src/test/shared-spa/scene-app-fixtures.test.ts (all five).",
-  "firstRuntime": "2026.12.1",
+  "firstRuntime": "2026.12.3",
   "graph": {
     "nodes": [
       {
@@ -1984,8 +1984,8 @@
   ],
   "runtime": [
     {
-      "name": "a runtime from before 2026.12.1 gets the graph",
-      "runtimeVersion": "2026.12.0",
+      "name": "a runtime from before 2026.12.3 gets the graph",
+      "runtimeVersion": "2026.12.2",
       "scene": {
         "id": "clock",
         "name": "Clock",
@@ -2200,8 +2200,8 @@
       }
     },
     {
-      "name": "2026.12.1 reads app",
-      "runtimeVersion": "2026.12.1",
+      "name": "2026.12.3 reads app",
+      "runtimeVersion": "2026.12.3",
       "scene": {
         "id": "clock",
         "name": "Clock",
@@ -3725,7 +3725,7 @@
     },
     {
       "name": "a current runtime gets the scene as it is",
-      "runtimeVersion": "2026.12.1",
+      "runtimeVersion": "2026.12.3",
       "scene": {
         "id": "clock",
         "name": "Clock",

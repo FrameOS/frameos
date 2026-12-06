@@ -1,5 +1,5 @@
 // "Fields declared once" (docs/scene-apps.md) for a runtime from before
-// 2026.12.1, which does not give a JS app's config.json field the scene's
+// 2026.12.3, which does not give a JS app's config.json field the scene's
 // field of the same name by itself: a state node and an edge for each such
 // field. The backend's lower_scene_fields (app/utils/scene_app.py) is the
 // same rule; docs/scene-app-fixtures.json (`fields`) pins both.

@@ -3,7 +3,7 @@
 
 1.2, fields declared once (docs/scene-apps.md "Fields declared once"): a state
 node that only forwards a scene field into the app field of the same name is
-what the runtime does by itself since 2026.12.1, so it goes, with its edges,
+what the runtime does by itself since 2026.12.3, so it goes, with its edges,
 and the field's value in the app node's config (which the edge overrode).
 Only when the app is one of the scene's own JavaScript apps, its config.json
 declares the field, and the scene declares it.
