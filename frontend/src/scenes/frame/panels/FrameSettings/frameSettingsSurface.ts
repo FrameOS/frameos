@@ -152,6 +152,16 @@ export const frameSettingsSections: readonly FrameSettingsSectionSpec[] = [
       'The Pi runtime has no power keys in its allowlist, so pushing them at a Linux frame refuses the whole save.',
   },
   {
+    key: 'cloud-esp32-usb-disk',
+    title: 'USB stick',
+    anchor: 'frame-settings-usb-disk',
+    surfaces: ['cloudEsp32'],
+    nav: [],
+    navNote: 'Only a board that reports the USB_DISK panel draws it; every other ESP32 has no heading to link to.',
+    conditions:
+      'Only for `hardware.panel` USB_DISK (docs/usb-disk.md); disabled below esp32UsbDiskCloudFrameSettingsMinVersion (2026.12.2).',
+  },
+  {
     key: 'cloud-esp32-extended',
     title: 'Device',
     anchor: 'frame-settings-esp32-extended',

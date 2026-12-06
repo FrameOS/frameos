@@ -166,6 +166,26 @@ export const cloudFramesContractSettings = {
     "auto_rotate": {
       "since": "2026.11.17"
     },
+    "usb_folder": {
+      "since": "2026.12.2"
+    },
+    "usb_file": {
+      "since": "2026.12.2"
+    },
+    "usb_replug_ms": {
+      "since": "2026.12.2"
+    },
+    "usb_inks": {
+      "since": "2026.12.2"
+    },
+    "usb_width": {
+      "since": "2026.12.2",
+      "restart": true
+    },
+    "usb_height": {
+      "since": "2026.12.2",
+      "restart": true
+    },
     "brightness": {
       "since": "2026.11.16"
     },

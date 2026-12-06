@@ -39,7 +39,12 @@ export function frameRenderDevice(frame: {
   if (psramBytes <= 0) {
     return null;
   }
-  const panel = frame.hardware as { pixelFormat?: unknown; rotate?: unknown } | null;
+  const panel = frame.hardware as { pixelFormat?: unknown; rotate?: unknown; panel?: unknown } | null;
+  // A USB disk renders at a size by its memory (halved until its canvas, its
+  // panel buffer, fits: docs/usb-disk.md): no ceiling here models it.
+  if (panel?.panel === "USB_DISK") {
+    return null;
+  }
   const pixelFormat = typeof panel?.pixelFormat === "number" ? panel.pixelFormat : null;
   const rotate = esp32CanvasRotation(panel?.rotate, frame.frameosVersion, pixelFormat);
   const megabytes = Math.round((psramBytes / (1024 * 1024)) * 10) / 10;

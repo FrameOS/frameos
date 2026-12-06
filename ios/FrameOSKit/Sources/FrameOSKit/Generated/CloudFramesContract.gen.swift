@@ -185,6 +185,26 @@ enum CloudFramesContractSource {
       "touch_beep": {
         "since": "2026.11.6"
       },
+      "usb_file": {
+        "since": "2026.12.2"
+      },
+      "usb_folder": {
+        "since": "2026.12.2"
+      },
+      "usb_height": {
+        "restart": true,
+        "since": "2026.12.2"
+      },
+      "usb_inks": {
+        "since": "2026.12.2"
+      },
+      "usb_replug_ms": {
+        "since": "2026.12.2"
+      },
+      "usb_width": {
+        "restart": true,
+        "since": "2026.12.2"
+      },
       "voice_chat": {
         "since": "2026.10.20"
       },
@@ -852,6 +872,57 @@ enum CloudFramesContractSource {
     },
     "touch_beep": {
       "type": "bool"
+    },
+    "usb_file": {
+      "maxLen": 63,
+      "minLen": 1,
+      "type": "string"
+    },
+    "usb_folder": {
+      "maxLen": 63,
+      "type": "string"
+    },
+    "usb_height": {
+      "anyOf": [
+        {
+          "enum": [
+            0
+          ],
+          "type": "int"
+        },
+        {
+          "max": 8192,
+          "min": 64,
+          "type": "int"
+        }
+      ]
+    },
+    "usb_inks": {
+      "enum": [
+        "rgb",
+        "spectra6"
+      ],
+      "type": "string"
+    },
+    "usb_replug_ms": {
+      "max": 60000,
+      "min": 0,
+      "type": "int"
+    },
+    "usb_width": {
+      "anyOf": [
+        {
+          "enum": [
+            0
+          ],
+          "type": "int"
+        },
+        {
+          "max": 8192,
+          "min": 64,
+          "type": "int"
+        }
+      ]
     },
     "voice_chat": {
       "type": "bool"

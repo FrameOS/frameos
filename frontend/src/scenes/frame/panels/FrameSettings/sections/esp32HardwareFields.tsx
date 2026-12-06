@@ -4,6 +4,7 @@ import { NumberTextInput } from '../../../../../components/NumberTextInput'
 import { Select } from '../../../../../components/Select'
 import { Switch } from '../../../../../components/Switch'
 import { embeddedPlatforms } from '../../../../../devices'
+import { usbDiskDevices } from '../../../../../utils/usbDiskDevices'
 import type { FrameEmbeddedFlashSize } from '../../../../../types'
 import { useFrameSettings } from '../frameSettingsContext'
 import {
@@ -89,107 +90,110 @@ export function Esp32HardwareFields(): JSX.Element {
       </Group>
       {isVirtualPlatform ? null : (
         <Group name="device_config">
-          <Field
-            name="pins"
-            label="GPIO pin layout"
-            tooltip="GPIO numbers for the e-paper SPI wiring. Use -1 for optional pins that are not connected."
-          >
-            {({ value, onChange }) => {
-              const pins = normalizeEsp32PinLayout(
-                value as Esp32Pins | undefined,
-                frameForm.device,
-                embeddedHardwarePreset,
-                frameForm.embedded?.platform
-              )
-              const preset = esp32PinLayoutPresetValue(pins)
-              const recommended = esp32RecommendedPinLayout(
-                frameForm.device,
-                embeddedHardwarePreset,
-                frameForm.embedded?.platform
-              )
-              return (
-                <div className="space-y-3">
-                  <Select
-                    value={preset}
-                    options={esp32PinLayoutPresetOptions(frameForm.device)}
-                    onChange={(nextPreset) => {
-                      if (nextPreset === 'waveshare-photopainter') {
-                        setEsp32HardwarePreset(ESP32_WAVESHARE_PHOTOPAINTER_HARDWARE_PRESET)
-                        return
-                      }
-                      if (nextPreset === 'waveshare-13in3e6') {
-                        setEsp32HardwarePreset(ESP32_WAVESHARE_13IN3E6_HARDWARE_PRESET)
-                        return
-                      }
-                      const layout = esp32PinLayoutForPreset(
-                        nextPreset,
-                        frameForm.device,
-                        embeddedHardwarePreset,
-                        frameForm.embedded?.platform
-                      )
-                      if (layout) {
-                        if (embeddedHardwarePreset !== 'custom') {
-                          setEsp32HardwarePresetCustom({
-                            device_config: { ...(frameForm.device_config ?? {}), pins: layout },
-                          })
-                        } else {
-                          onChange(layout)
+          {/* A USB disk has no panel on SPI (docs/usb-disk.md): no pins to wire. */}
+          {usbDiskDevices.has(frameForm.device ?? '') ? null : (
+            <Field
+              name="pins"
+              label="GPIO pin layout"
+              tooltip="GPIO numbers for the e-paper SPI wiring. Use -1 for optional pins that are not connected."
+            >
+              {({ value, onChange }) => {
+                const pins = normalizeEsp32PinLayout(
+                  value as Esp32Pins | undefined,
+                  frameForm.device,
+                  embeddedHardwarePreset,
+                  frameForm.embedded?.platform
+                )
+                const preset = esp32PinLayoutPresetValue(pins)
+                const recommended = esp32RecommendedPinLayout(
+                  frameForm.device,
+                  embeddedHardwarePreset,
+                  frameForm.embedded?.platform
+                )
+                return (
+                  <div className="space-y-3">
+                    <Select
+                      value={preset}
+                      options={esp32PinLayoutPresetOptions(frameForm.device)}
+                      onChange={(nextPreset) => {
+                        if (nextPreset === 'waveshare-photopainter') {
+                          setEsp32HardwarePreset(ESP32_WAVESHARE_PHOTOPAINTER_HARDWARE_PRESET)
+                          return
                         }
-                      }
-                    }}
-                  />
-                  <div className="grid grid-cols-2 gap-2 @lg:grid-cols-4">
-                    {esp32PinFields(frameForm.device).map(({ key, label }) => (
-                      <label key={key} className="space-y-1">
-                        <span className="frame-tool-muted block text-xs font-semibold">{label}</span>
-                        <NumberTextInput
-                          value={pins[key]}
-                          placeholder={String(recommended[key])}
-                          onChange={(nextValue) => {
-                            const fallback = key === 'cs2' || key === 'pwr' ? -1 : pins[key]
-                            const nextPins = {
-                              ...pins,
-                              [key]: normalizeEsp32PinNumber(nextValue, fallback),
-                            }
-                            if (embeddedHardwarePreset !== 'custom') {
-                              setEsp32HardwarePresetCustom({
-                                device_config: { ...(frameForm.device_config ?? {}), pins: nextPins },
-                              })
-                            } else {
-                              onChange(nextPins)
-                            }
-                          }}
-                        />
-                      </label>
-                    ))}
-                  </div>
-                  {/* The Inky Frame's shift-register wiring: stored next to the
+                        if (nextPreset === 'waveshare-13in3e6') {
+                          setEsp32HardwarePreset(ESP32_WAVESHARE_13IN3E6_HARDWARE_PRESET)
+                          return
+                        }
+                        const layout = esp32PinLayoutForPreset(
+                          nextPreset,
+                          frameForm.device,
+                          embeddedHardwarePreset,
+                          frameForm.embedded?.platform
+                        )
+                        if (layout) {
+                          if (embeddedHardwarePreset !== 'custom') {
+                            setEsp32HardwarePresetCustom({
+                              device_config: { ...(frameForm.device_config ?? {}), pins: layout },
+                            })
+                          } else {
+                            onChange(layout)
+                          }
+                        }
+                      }}
+                    />
+                    <div className="grid grid-cols-2 gap-2 @lg:grid-cols-4">
+                      {esp32PinFields(frameForm.device).map(({ key, label }) => (
+                        <label key={key} className="space-y-1">
+                          <span className="frame-tool-muted block text-xs font-semibold">{label}</span>
+                          <NumberTextInput
+                            value={pins[key]}
+                            placeholder={String(recommended[key])}
+                            onChange={(nextValue) => {
+                              const fallback = key === 'cs2' || key === 'pwr' ? -1 : pins[key]
+                              const nextPins = {
+                                ...pins,
+                                [key]: normalizeEsp32PinNumber(nextValue, fallback),
+                              }
+                              if (embeddedHardwarePreset !== 'custom') {
+                                setEsp32HardwarePresetCustom({
+                                  device_config: { ...(frameForm.device_config ?? {}), pins: nextPins },
+                                })
+                              } else {
+                                onChange(nextPins)
+                              }
+                            }}
+                          />
+                        </label>
+                      ))}
+                    </div>
+                    {/* The Inky Frame's shift-register wiring: stored next to the
                       eight SPI pins and carried through every edit above
                       (normalizeEsp32PinLayout). Read-only: the board applies it
                       from its hardware preset — `set pins` sends the eight SPI
                       keys only — so an edit here would save and change nothing. */}
-                  {INKY_FRAME_EXTRA_PIN_FIELDS.some(({ key }) => pins[key] !== undefined) ? (
-                    <div className="space-y-1">
-                      <span className="frame-tool-muted block text-xs">
-                        Inky Frame carrier, fixed by the board: BUSY and the front buttons sit behind a shift register,
-                        and HOLD VSYS keeps the Pico powered while on battery.
-                      </span>
-                      <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
-                        {INKY_FRAME_EXTRA_PIN_FIELDS.filter(({ key }) => pins[key] !== undefined).map(
-                          ({ key, label }) => (
-                            <span key={key}>
-                              <span className="frame-tool-muted font-semibold">{label}</span>{' '}
-                              <span className="text-[color:var(--tool-strong)]">{pins[key]}</span>
-                            </span>
-                          )
-                        )}
+                    {INKY_FRAME_EXTRA_PIN_FIELDS.some(({ key }) => pins[key] !== undefined) ? (
+                      <div className="space-y-1">
+                        <span className="frame-tool-muted block text-xs">
+                          Inky Frame carrier, fixed by the board: BUSY and the front buttons sit behind a shift
+                          register, and HOLD VSYS keeps the Pico powered while on battery.
+                        </span>
+                        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
+                          {INKY_FRAME_EXTRA_PIN_FIELDS.filter(({ key }) => pins[key] !== undefined).map(
+                            ({ key, label }) => (
+                              <span key={key}>
+                                <span className="frame-tool-muted font-semibold">{label}</span>{' '}
+                                <span className="text-[color:var(--tool-strong)]">{pins[key]}</span>
+                              </span>
+                            )
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  ) : null}
-                </div>
-              )
-            }}
-          </Field>
+                    ) : null}
+                  </div>
+                )
+              }}
+            </Field>
+          )}
           <Field
             name="sdCardAssets"
             label="SD card assets"

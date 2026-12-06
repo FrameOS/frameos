@@ -3,6 +3,7 @@ import { asc, desc, eq, sql } from "drizzle-orm";
 import { zipSync } from "fflate";
 import { NextRequest } from "next/server";
 import {
+  billingPlans,
   createDb,
   frameCommands,
   frameEnrollmentTokens,
@@ -13,6 +14,7 @@ import {
   sessions,
   storeScenes,
   storeSceneVersions,
+  subscriptions,
   upsertAccountFromIdentity,
 } from "@frameos-cloud/db";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -456,6 +458,132 @@ describe("claim token time zone", () => {
     expect((push?.payload as { settings: Record<string, unknown> }).settings.timezone).toBe(
       "Europe/Brussels",
     );
+  });
+});
+
+describe("claim token settings", () => {
+  // The flasher's pick of a USB disk device (docs/usb-disk.md): the board is
+  // told the display's folder and size over its console, and the frame starts
+  // with the same settings, so the workspace shows what the board does.
+  const em32dx = { usb_folder: "SAMSUNG_E-Paper", usb_height: 2560, usb_inks: "spectra6", usb_width: 1440 };
+  const usbDisk = {
+    frameos_version: "2026.12.2",
+    hardware: { height: 2560, panel: "USB_DISK", platform: "ESP32-S3", width: 1440 },
+  };
+
+  async function mintWith(body: Record<string, unknown>) {
+    return mintClaimToken(postJson("/api/frames/claim-tokens", body, { origin: baseUrl }));
+  }
+
+  // A paid plan the way "Sync plans" writes one.
+  async function subscribe(accountId: string, cloudRendered: number) {
+    const code = `usb-disk-render-${cloudRendered}`;
+    await db
+      .insert(billingPlans)
+      .values({
+        code,
+        entitlements: { cloud_rendered_frames: cloudRendered, frames: 40 },
+        marginBasisPoints: 3000,
+        name: "USB disk",
+        priceMicros: BigInt(cloudRendered + 1) * 1_000_000n,
+      })
+      .onConflictDoNothing();
+    await db.insert(subscriptions).values({ accountId, planCode: code });
+  }
+
+  it("starts the frame with the display's settings, and pushes the board nothing", async () => {
+    await signIn();
+    const mint = await mintWith({ name: "EM32DX", settings: em32dx });
+    expect(mint.status).toBe(200);
+    const { claim_token } = (await mint.json()) as { claim_token: string };
+    const response = await enroll(claim_token, deviceKeypair().publicKeyBase64, usbDisk);
+    expect(response.status).toBe(200);
+    const { frame_id } = (await response.json()) as { frame_id: string };
+
+    const [frame] = await db.select().from(frames).where(eq(frames.id, frame_id));
+    expect(frame?.settings).toEqual(em32dx);
+    const commands = await db.select().from(frameCommands).where(eq(frameCommands.frameId, frame_id));
+    expect(commands.some((command) => command.type === "set_settings")).toBe(false);
+  });
+
+  it("refuses a seed that is no USB disk setting, or a value the board would refuse", async () => {
+    await signIn();
+    for (const settings of [
+      { wifi_ssid: "home" },
+      { ...em32dx, rotate: 90 },
+      { usb_width: 5 },
+      { render_mode: "cloud" },
+      ["usb_folder"],
+    ]) {
+      const mint = await mintWith({ settings });
+      expect(mint.status, JSON.stringify(settings)).toBe(400);
+    }
+  });
+
+  it("counts a seed the cloud draws for against the plan's frames drawn by the cloud", async () => {
+    const accountId = await signIn();
+    const mint = await mintWith({ settings: { ...em32dx, render_mode: "remote" } });
+    const { claim_token } = (await mint.json()) as { claim_token: string };
+
+    // The free plan has none: refused, and the token keeps its budget.
+    const refused = await enroll(claim_token, deviceKeypair().publicKeyBase64, usbDisk);
+    expect(refused.status).toBe(403);
+    expect(((await refused.json()) as { error: string }).error).toBe("cloud_rendered_frame_quota_exceeded");
+    expect(await claimTokenUseCount(claim_token)).toBe(0);
+
+    await subscribe(accountId, 1);
+    const accepted = await enroll(claim_token, deviceKeypair().publicKeyBase64, usbDisk);
+    expect(accepted.status).toBe(200);
+    const { frame_id } = (await accepted.json()) as { frame_id: string };
+    const [frame] = await db.select().from(frames).where(eq(frames.id, frame_id));
+    expect(frame?.settings).toEqual({ ...em32dx, render_mode: "remote" });
+  });
+
+  it("asks for room at mint when a re-enrollment would have the cloud draw the frame", async () => {
+    const accountId = await signIn();
+    const first = await mintWith({ name: "EM32DX" });
+    const { claim_token } = (await first.json()) as { claim_token: string };
+    const enrolled = await enroll(claim_token, deviceKeypair().publicKeyBase64, usbDisk);
+    const { frame_id } = (await enrolled.json()) as { frame_id: string };
+
+    const settings = { ...em32dx, render_mode: "remote" };
+    const refused = await mintWith({ frame_id, settings });
+    expect(refused.status).toBe(403);
+    expect(((await refused.json()) as { error: string }).error).toBe("cloud_rendered_frame_quota_exceeded");
+
+    await subscribe(accountId, 1);
+    const mint = await mintWith({ frame_id, settings });
+    expect(mint.status).toBe(200);
+    const bound = (await mint.json()) as { claim_token: string };
+    const response = await enroll(bound.claim_token, deviceKeypair().publicKeyBase64, usbDisk);
+    expect(response.status).toBe(200);
+    const [frame] = await db.select().from(frames).where(eq(frames.id, frame_id));
+    expect(frame?.settings).toEqual(settings);
+  });
+
+  it("leaves a re-enrolled frame drawing its own scenes when the plan filled since the mint", async () => {
+    const accountId = await signIn();
+    await subscribe(accountId, 1);
+    const first = await mintWith({ name: "EM32DX" });
+    const { claim_token } = (await first.json()) as { claim_token: string };
+    const enrolled = await enroll(claim_token, deviceKeypair().publicKeyBase64, usbDisk);
+    const { frame_id } = (await enrolled.json()) as { frame_id: string };
+    const mint = await mintWith({ frame_id, settings: { ...em32dx, render_mode: "remote" } });
+    const bound = (await mint.json()) as { claim_token: string };
+
+    // Another frame takes the plan's one place before the board enrolls.
+    const other = await mintWith({ name: "C3", settings: { render_mode: "remote" } });
+    const otherToken = (await other.json()) as { claim_token: string };
+    expect((await enroll(otherToken.claim_token, deviceKeypair().publicKeyBase64, usbDisk)).status).toBe(200);
+
+    const response = await enroll(bound.claim_token, deviceKeypair().publicKeyBase64, usbDisk);
+    expect(response.status).toBe(200);
+    const [frame] = await db.select().from(frames).where(eq(frames.id, frame_id));
+    expect(frame?.settings).toEqual({ ...em32dx, render_mode: "local" });
+    // The board was told remote over its console: it is told otherwise.
+    const commands = await db.select().from(frameCommands).where(eq(frameCommands.frameId, frame_id));
+    const push = commands.find((command) => command.type === "set_settings");
+    expect((push?.payload as { settings: Record<string, unknown> }).settings).toMatchObject({ render_mode: "local" });
   });
 });
 
@@ -2609,6 +2737,12 @@ describe("frame management API", () => {
         "touch_beep",
         "click_sounds",
         "auto_rotate",
+        "usb_folder",
+        "usb_file",
+        "usb_replug_ms",
+        "usb_inks",
+        "usb_width",
+        "usb_height",
         "brightness",
         "dim_after_seconds",
         "dim_brightness",
@@ -2640,6 +2774,12 @@ describe("frame management API", () => {
         "touch_beep",
         "click_sounds",
         "auto_rotate",
+        "usb_folder",
+        "usb_file",
+        "usb_replug_ms",
+        "usb_inks",
+        "usb_width",
+        "usb_height",
         "brightness",
         "dim_after_seconds",
         "dim_brightness",

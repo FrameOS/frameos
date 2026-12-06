@@ -5,7 +5,12 @@ import { frameAdminLoginIsOnlyAccess } from '../../frameDeployUtils'
 import { framesModel } from '../../../../models/framesModel'
 import { DEFAULT_FRAME_ERROR_BEHAVIOR, frameLogic, normalizeFrameErrorBehavior } from '../../frameLogic'
 import { frameAdminUrl, frameControlUrl, frameImageUrl, frameUrl } from '../../../../decorators/frame'
-import { EMBEDDED_VIRTUAL, isThinClientEmbeddedPlatform, withCustomPalette } from '../../../../devices'
+import {
+  EMBEDDED_VIRTUAL,
+  isThinClientEmbeddedPlatform,
+  usbDiskThinDevices,
+  withCustomPalette,
+} from '../../../../devices'
 import { paletteDeviceOf } from '../../../../utils/assetColors/devicePalette'
 import { publicBackendOrigin } from '../../../../utils/backendAddress'
 import {
@@ -38,8 +43,10 @@ import {
   esp32LedCloudFrameSettingsMinVersion,
 } from '../../../../utils/cloudFrameApi'
 import {
+  cloudFrameSupportsEsp32UsbDisk,
   cloudFrameSupportsFrameSettingsOnScreen,
   cloudFrameSupportsRenderScale,
+  esp32UsbDiskCloudFrameSettingsMinVersion,
   frameSettingsOnScreenCloudFrameSettingsMinVersion,
   renderScaleCloudFrameSettingsMinVersion,
 } from '../../../../utils/cloudFrameSettings'
@@ -220,6 +227,15 @@ export interface FrameSettingsContextValue extends FrameSettingsProps {
    */
   autoRotate: { value: boolean; disabledReason: string | undefined } | null
   setAutoRotate: (value: boolean) => void
+  /**
+   * A cloud ESP32 that reports the USB disk panel (`hardware.panel` USB_DISK,
+   * docs/usb-disk.md), null elsewhere: the board is a USB stick for a display
+   * that shows pictures from one. The form's `usb_folder`, `usb_file`,
+   * `usb_replug_ms`, `usb_inks`, `usb_width` and `usb_height`; `disabledReason` the cloud
+   * firmware floor. A backend frame keeps its own in device_config, drawn by
+   * the Device section for the USB disk display drivers.
+   */
+  cloudUsbDisk: { disabledReason: string | undefined } | null
   /**
    * ESP32 only, null elsewhere: the PDM microphone's clock, data and power
    * GPIO (docs/voice-chat.md; fos_mic.c), -1 = none, undefined = the board's
@@ -707,11 +723,21 @@ export function FrameSettingsProvider({
   // virtual frame has no device): device_config.renderMode, which the
   // settings poll hands the board as frame.renderMode.
   const embeddedPlatform = frameForm.embedded?.platform ?? frame.embedded?.platform
+  // A display driver the backend always renders for (the EM32DX's thin
+  // client, docs/usb-disk.md): the backend forces remote whatever
+  // device_config says, so the select shows it and cannot change it.
+  const embeddedThinDevice = usbDiskThinDevices.has(frameForm.device ?? frame.device ?? '')
   const embeddedRenderOnServer: RenderOnServerChoice | undefined =
     embeddedPowerProfile === 'esp32' && !isThinClientEmbeddedPlatform(embeddedPlatform)
       ? {
           serverName: 'the backend',
           reach: 'Scenes then fetch their data from the backend, so they reach what it reaches: your network, a VPN.',
+          ...(embeddedThinDevice
+            ? {
+                disabledReason:
+                  'The backend always renders the scenes for this display driver. To render them on the frame, pick the EM32DX driver marked native.',
+              }
+            : {}),
         }
       : undefined
 
@@ -852,6 +878,17 @@ export function FrameSettingsProvider({
           value: (powerDeviceConfig.autoRotate ?? powerDeviceConfig.auto_rotate) === true,
           disabledReason: undefined,
         }
+  // The USB disk on a cloud ESP32: only a board that reports the panel.
+  const cloudUsbDisk: FrameSettingsContextValue['cloudUsbDisk'] =
+    esp32CloudProfile && frame.hardware?.panel === 'USB_DISK'
+      ? {
+          disabledReason: cloudFrameSupportsEsp32UsbDisk(frame.frameos_version)
+            ? undefined
+            : frame.frameos_version
+              ? `The USB stick settings need FrameOS ${esp32UsbDiskCloudFrameSettingsMinVersion} or newer on the frame (this one reports ${frame.frameos_version}). Update the frame to set them here.`
+              : `The USB stick settings need FrameOS ${esp32UsbDiskCloudFrameSettingsMinVersion} or newer on the frame. They unlock once the frame connects and reports its version.`,
+        }
+      : null
   const setAutoRotate = (value: boolean): void => {
     if (esp32CloudProfile) {
       setFrameFormValues({ auto_rotate: value })
@@ -1195,6 +1232,7 @@ export function FrameSettingsProvider({
     setClickSounds,
     autoRotate,
     setAutoRotate,
+    cloudUsbDisk,
     microphone,
     setMicrophonePins,
     statusLed,
@@ -1262,10 +1300,12 @@ export function FrameSettingsProvider({
       dimAfterSeconds: powerDeviceConfig.dimAfterSeconds ?? powerDeviceConfig.dim_after_seconds,
       dimBrightness: powerDeviceConfig.dimBrightness ?? powerDeviceConfig.dim_brightness,
       cpuMode: powerDeviceConfig.cpuMode ?? powerDeviceConfig.cpu_mode,
-      renderMode: backendFrameRenderMode({
-        device_config: powerDeviceConfig,
-        embedded: (frameForm.embedded ?? frame.embedded) as FrameType['embedded'],
-      }),
+      renderMode: embeddedThinDevice
+        ? 'remote'
+        : backendFrameRenderMode({
+            device_config: powerDeviceConfig,
+            embedded: (frameForm.embedded ?? frame.embedded) as FrameType['embedded'],
+          }),
     },
     setEmbeddedPowerSettings,
     embeddedRenderOnServer,

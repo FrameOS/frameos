@@ -339,6 +339,20 @@ export function cloudFrameSupportsEsp32AutoRotate(frameosVersion: string | null 
   return cloudFrameSupportsSettingsFrom(esp32AutoRotateCloudFrameSettingsMinVersion, frameosVersion)
 }
 
+/**
+ * 2026.12.2: the USB disk (a board reporting the USB_DISK panel, docs/usb-disk.md):
+ * the folder on the stick, the file name and the time unplugged between pictures
+ * (live from the next picture), and the picture's size (a restart).
+ */
+export const esp32UsbDiskCloudFrameSettingsMinVersion = '2026.12.2'
+export const esp32UsbDiskCloudFrameSettingKeys: readonly Esp32Key[] = esp32KeysSince(
+  esp32UsbDiskCloudFrameSettingsMinVersion
+).filter((key) => key.startsWith('usb_'))
+
+export function cloudFrameSupportsEsp32UsbDisk(frameosVersion: string | null | undefined): boolean {
+  return cloudFrameSupportsSettingsFrom(esp32UsbDiskCloudFrameSettingsMinVersion, frameosVersion)
+}
+
 /** 2026.11.6: the click of a press on the glass (`touch_beep`). */
 export const esp32TouchBeepCloudFrameSettingsMinVersion = '2026.11.6'
 
@@ -597,11 +611,15 @@ export const numericCloudFrameSettingKeys: readonly CloudFrameSettingKey[] = [
   'metrics_interval',
   'max_http_response_bytes',
   'render_scale',
+  'usb_replug_ms',
+  'usb_inks',
+  'usb_width',
+  'usb_height',
 ]
 const numericSettingKeys = numericCloudFrameSettingKeys
 
-/** Keys where the empty string is itself a value ("no flip"), not "unset". */
-const emptyStringIsValue: readonly CloudFrameSettingKey[] = ['flip']
+/** Keys where the empty string is itself a value ("no flip", the USB stick's root), not "unset". */
+const emptyStringIsValue: readonly CloudFrameSettingKey[] = ['flip', 'usb_folder']
 
 const controlCodePositions = ['top-left', 'top-right', 'bottom-left', 'bottom-right', 'center']
 const htmlHexColor = /^#[0-9a-fA-F]{6}$/

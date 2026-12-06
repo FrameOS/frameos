@@ -19,7 +19,14 @@ import {
   partialRefreshDefaultsByDevice,
   partialRefreshDevices,
   samsungEmdxDevices,
+  usbDiskDeviceFolders,
+  usbDiskDeviceInks,
+  usbDiskDevices,
+  usbDiskInksOptions,
+  usbDiskThinDevices,
   virtualColorModes,
+  virtualDisplayOptions,
+  virtualDisplaySizes,
 } from '../../../../../devices'
 import type { FrameType } from '../../../../../types'
 import { SettingsHeaderActions } from '../SettingsHeaderActions'
@@ -244,6 +251,19 @@ export function DeviceSettingsSection(): JSX.Element {
                       nextDeviceConfig.hardwarePreset = 'custom'
                       shouldUpdateDeviceConfig = true
                     }
+                    // The EM32DX's thin client is always the backend's to render
+                    // (the backend forces it too) and its native driver renders on
+                    // the board: keep renderMode in step for the SPA's own readers.
+                    const nextRenderMode = usbDiskThinDevices.has(nextDevice)
+                      ? 'remote'
+                      : usbDiskThinDevices.has(previousDevice) && nextDevice === 'samsung.em32dx_usb'
+                        ? 'local'
+                        : undefined
+                    if (nextRenderMode) {
+                      delete nextDeviceConfig.render_mode
+                      nextDeviceConfig.renderMode = nextRenderMode
+                      shouldUpdateDeviceConfig = true
+                    }
                     if (shouldUpdateDeviceConfig) {
                       nextValues.device_config = nextDeviceConfig
                     }
@@ -278,7 +298,8 @@ export function DeviceSettingsSection(): JSX.Element {
             )}
           </Field>
         ) : null}
-        {samsungEmdxDevices.has(frameForm.device ?? '') ? (
+        {/* A virtual frame's display has fields of its own (VirtualFrameSection). */}
+        {samsungEmdxDevices.has(frameForm.device ?? '') && !isVirtualPlatform ? (
           <Group name="device_config">
             <Field
               name="emdxHost"
@@ -307,6 +328,50 @@ export function DeviceSettingsSection(): JSX.Element {
               tooltip="The port on the frame the display downloads the picture from, open only while a picture is sent. Leave empty for any free port; set one if a firewall sits between the two."
             >
               <NumberTextInput name="emdxServePort" placeholder="any" />
+            </Field>
+          </Group>
+        ) : null}
+        {usbDiskDevices.has(frameForm.device ?? '') ? (
+          <Group name="device_config">
+            <Field
+              name="usbFolder"
+              label="Folder on the stick"
+              tooltip="Where the display looks for pictures. Leave empty for the display's own folder; / is the stick's root."
+            >
+              <TextInput
+                name="usbFolder"
+                placeholder={usbDiskDeviceFolders[frameForm.device ?? ''] ?? "/ (the stick's root)"}
+              />
+            </Field>
+            <Field
+              name="usbFile"
+              label="File name"
+              tooltip="The picture's name on the stick, without its extension. {n} is the picture's number, so each picture gets a new name."
+            >
+              <TextInput name="usbFile" placeholder="frameos-{n}" />
+            </Field>
+            <Field
+              name="usbReplugMs"
+              label="Unplug between pictures (ms)"
+              tooltip="How long the stick is unplugged before a new picture, so the display reads it again. 0 means no replug: the display is told the stick changed instead."
+            >
+              <NumberTextInput name="usbReplugMs" placeholder="1500" />
+            </Field>
+            <Field
+              name="usbInks"
+              label="Display colors"
+              tooltip="What the display shows a picture in. Spectra 6 (a Samsung EMDX): FrameOS dithers the picture to your frame's colors and hands the display its six inks, so it dithers nothing again. Any color: the picture as it is."
+            >
+              {({ value, onChange }) => (
+                <Select
+                  name="usbInks"
+                  value={
+                    typeof value === 'string' && value ? value : (usbDiskDeviceInks[frameForm.device ?? ''] ?? 'rgb')
+                  }
+                  onChange={onChange}
+                  options={usbDiskInksOptions}
+                />
+              )}
             </Field>
           </Group>
         ) : null}
@@ -447,10 +512,12 @@ export function DeviceSettingsSection(): JSX.Element {
  * at the URLs below.
  */
 export function VirtualFrameSection(): JSX.Element | null {
-  const { isVirtualPlatform, virtualViewToken, virtualImageUrl, virtualPageUrl } = useFrameSettings()
+  const { isVirtualPlatform, virtualViewToken, virtualImageUrl, virtualPageUrl, frameForm, setFrameFormValues } =
+    useFrameSettings()
   if (!isVirtualPlatform) {
     return null
   }
+  const display = virtualDisplaySizes[frameForm.device ?? ''] ? (frameForm.device as string) : null
   return (
     <>
       <SectionHeading id="frame-settings-virtual" className="mt-2">
@@ -471,27 +538,84 @@ export function VirtualFrameSection(): JSX.Element | null {
           label="Kiosk page URL (shows a new picture when the scene renders again)"
           url={virtualPageUrl}
         />
-        <Field name="width" label="Width">
-          <TextInput name="width" placeholder="800" />
+        <Field
+          name="device"
+          label="Display"
+          tooltip="A display on your network the backend hands each new picture to, at the display's own size. Turn it with Rotation."
+        >
+          {({ value, onChange }) => (
+            <Select
+              name="device"
+              value={virtualDisplaySizes[(value as string) ?? ''] ? (value as string) : 'virtual'}
+              options={virtualDisplayOptions}
+              onChange={(next) => {
+                onChange(next)
+                const size = virtualDisplaySizes[next]
+                if (size) {
+                  setFrameFormValues({ width: size.width, height: size.height })
+                }
+              }}
+            />
+          )}
         </Field>
-        <Field name="height" label="Height">
-          <TextInput name="height" placeholder="480" />
-        </Field>
+        {display ? null : (
+          <>
+            <Field name="width" label="Width">
+              <TextInput name="width" placeholder="800" />
+            </Field>
+            <Field name="height" label="Height">
+              <TextInput name="height" placeholder="480" />
+            </Field>
+          </>
+        )}
         <Group name="device_config">
-          <Field
-            name="colorMode"
-            label="Color mode"
-            tooltip="How the backend quantizes the rendered image — pick an e-ink palette to preview how a scene would look on a physical panel."
-          >
-            {({ value, onChange }) => (
-              <Select
-                name="device_config.colorMode"
-                value={(value as string) || 'rgb'}
-                options={virtualColorModes}
-                onChange={onChange}
-              />
-            )}
-          </Field>
+          {display ? (
+            <>
+              <Field
+                name="emdxHost"
+                label="Display address"
+                tooltip="The Samsung display's IP address on your network. The backend connects to it on port 1515 (MDC), and the display downloads each picture from the backend, at its address under Backend access."
+              >
+                <TextInput name="emdxHost" placeholder="192.168.1.50" required />
+              </Field>
+              <Field
+                name="emdxPin"
+                label="Display PIN"
+                tooltip="The six-digit PIN set on the display for network control (MDC). 000000 until it is changed."
+              >
+                <TextInput name="emdxPin" type="password" placeholder="000000" autoComplete="off" required />
+              </Field>
+              <Field
+                name="emdxMac"
+                label="Display MAC address"
+                tooltip="Optional, for a display with the Wake-on-LAN radio: the backend wakes it before each new picture. Without one, a picture for a sleeping display is tried every minute until the display wakes."
+              >
+                <TextInput name="emdxMac" placeholder="00:11:22:33:44:55" />
+              </Field>
+              <Field
+                name="emdxWaitMinutes"
+                label="Wait for the display (minutes)"
+                tooltip="How long a picture is tried for when the display does not take it, asleep or failing. After that the scene's next picture tries again. Leave empty for a day."
+              >
+                <NumberTextInput name="emdxWaitMinutes" placeholder="1440" />
+              </Field>
+            </>
+          ) : (
+            <Field
+              name="colorMode"
+              label="Color mode"
+              tooltip="How the backend quantizes the rendered image — pick an e-ink palette to preview how a scene would look on a physical panel."
+            >
+              {({ value, onChange }) => (
+                <Select
+                  name="device_config.colorMode"
+                  value={(value as string) || 'rgb'}
+                  options={virtualColorModes}
+                  onChange={onChange}
+                />
+              )}
+            </Field>
+          )}
           <Field
             name="assetsQuotaMb"
             label="Assets quota (MB)"

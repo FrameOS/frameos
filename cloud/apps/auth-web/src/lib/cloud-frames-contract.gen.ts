@@ -913,6 +913,101 @@ export const cloudFramesContract = {
         }
       }
     },
+    "usb_folder": {
+      "rule": {
+        "type": "string",
+        "maxLen": 63
+      },
+      "profiles": {
+        "esp32": {
+          "since": "2026.12.2"
+        }
+      }
+    },
+    "usb_file": {
+      "rule": {
+        "type": "string",
+        "minLen": 1,
+        "maxLen": 63
+      },
+      "profiles": {
+        "esp32": {
+          "since": "2026.12.2"
+        }
+      }
+    },
+    "usb_replug_ms": {
+      "rule": {
+        "type": "int",
+        "min": 0,
+        "max": 60000
+      },
+      "profiles": {
+        "esp32": {
+          "since": "2026.12.2"
+        }
+      }
+    },
+    "usb_inks": {
+      "rule": {
+        "type": "string",
+        "enum": [
+          "rgb",
+          "spectra6"
+        ]
+      },
+      "profiles": {
+        "esp32": {
+          "since": "2026.12.2"
+        }
+      }
+    },
+    "usb_width": {
+      "rule": {
+        "anyOf": [
+          {
+            "type": "int",
+            "enum": [
+              0
+            ]
+          },
+          {
+            "type": "int",
+            "min": 64,
+            "max": 8192
+          }
+        ]
+      },
+      "profiles": {
+        "esp32": {
+          "since": "2026.12.2",
+          "restart": true
+        }
+      }
+    },
+    "usb_height": {
+      "rule": {
+        "anyOf": [
+          {
+            "type": "int",
+            "enum": [
+              0
+            ]
+          },
+          {
+            "type": "int",
+            "min": 64,
+            "max": 8192
+          }
+        ]
+      },
+      "profiles": {
+        "esp32": {
+          "since": "2026.12.2",
+          "restart": true
+        }
+      }
+    },
     "brightness": {
       "rule": {
         "type": "int",

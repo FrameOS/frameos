@@ -1,6 +1,7 @@
 import { esp32CanvasRotation, esp32DeviceLimits, type DeviceLimits } from './deviceLimits'
 import { isEsp32Frame } from '../scenes/workspace/workspaceSurfaces'
 import type { FrameType } from '../types'
+import { usbDiskDevices } from './usbDiskDevices'
 
 /** What the 8 MB boards report; the tightest FrameOS renders on. */
 const DEFAULT_ESP32_PSRAM_BYTES = 8 * 1024 * 1024
@@ -35,6 +36,11 @@ export function frameRenderDevice(frame: Partial<FrameType> | null | undefined):
   }
   const ram = frame.embedded?.layout?.ram
   if (ram?.renderMode === 'remote') {
+    return null
+  }
+  // A USB disk renders at a size by its memory (halved until its canvas, its
+  // panel buffer, fits: docs/usb-disk.md): no ceiling here models it.
+  if (usbDiskDevices.has(String(frame.device ?? '')) || frame.hardware?.panel === 'USB_DISK') {
     return null
   }
   const psramBytes = ram?.psramBytes ?? frame.hardware?.memory?.psramBytes ?? DEFAULT_ESP32_PSRAM_BYTES

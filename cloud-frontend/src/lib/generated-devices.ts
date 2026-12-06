@@ -1342,6 +1342,11 @@ export const esp32Panels: { key: string; label: string; pictureBytes: number }[]
     "key": "EPD_13in3e",
     "label": "Waveshare 13.3\" (E) 1600x1200 Spectra 6 Color",
     "pictureBytes": 960000
+  },
+  {
+    "key": "USB_DISK",
+    "label": "USB disk 1920x1080 for a display that shows a USB stick (ESP32-S3)",
+    "pictureBytes": 4147200
   }
 ]
 

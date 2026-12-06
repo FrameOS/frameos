@@ -9,13 +9,29 @@ dependencies:
       registry_url: https://components.espressif.com/
       type: service
     version: 1.8.0
+  espressif/tinyusb:
+    component_hash: 7fa5016d792d8e4025a8352b4fd4af7c124947647037e9d2449c9e0b47fdf663
+    dependencies:
+    - name: idf
+      require: private
+      version: '>=5.0'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    targets:
+    - esp32s2
+    - esp32s3
+    - esp32p4
+    - esp32h4
+    version: 0.18.0~6
   idf:
     source:
       type: idf
     version: 5.5.4
 direct_dependencies:
 - espressif/esp_websocket_client
+- espressif/tinyusb
 - idf
-manifest_hash: 154880478c8ce5c7a778a34c73b92bdae0686e0bd0c9a74c6907cd1b6ec5512a
+manifest_hash: fdcc71a580668c247eb2bb4c1570f1f5c59f8f5f0aaebb5901cd04acc5b5ae47
 target: esp32s3
 version: 2.0.0

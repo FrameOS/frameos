@@ -117,5 +117,9 @@ def test_single_plane_settings_carry_a_parity_reason():
     # glass's brightness lives in the ESP32 display drivers, and the Linux
     # runtime has no backlight control yet); 23 with `auto_rotate`
     # (2026.11.17: the accelerometer is read by the ESP32 firmware, and no Pi
-    # preset has one).
-    assert by_plane.get("esp32", 0) <= 23, by_plane
+    # preset has one); 29 with the USB disk's `usb_folder`, `usb_file`,
+    # `usb_replug_ms`, `usb_inks`, `usb_width`, `usb_height` (2026.12.2: the
+    # board as a USB stick for a display is an ESP32-S3 panel,
+    # docs/usb-disk.md; a Pi has a USB port of its own and no need to pose as
+    # a stick).
+    assert by_plane.get("esp32", 0) <= 29, by_plane

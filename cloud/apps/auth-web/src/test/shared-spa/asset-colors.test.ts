@@ -198,6 +198,22 @@ describe("panel palette for a frame", () => {
     expect(panelPaletteKindForDevice("waveshare.EPD_7in5_V2")).toBe("blackWhite");
     expect(panelPaletteKindForDevice("framebuffer")).toBe("none");
     expect(panelPaletteKindForDevice("web_only")).toBe("none");
+    // The Samsung EMDX over LAN (drivers/samsungEmdx).
+    expect(panelPaletteKindForDevice("samsung.em32dx")).toBe("spectra6");
+    expect(panelPaletteKindForDevice("samsung.em13dx")).toBe("spectra6");
+  });
+
+  it("gives a USB disk the palette of its display's inks (docs/usb-disk.md)", () => {
+    // A backend frame: the EMDX's devices are Spectra 6 unless usbInks says otherwise.
+    expect(panelAutoFitByDefault({ device: "samsung.em32dx_usb_thin" })).toBe(true);
+    expect(visiblePalette(panelPaletteForFrame({ device: "samsung.em32dx_usb" }))).toHaveLength(6);
+    expect(panelAutoFitByDefault({ device: "samsung.em32dx_usb", device_config: { usbInks: "rgb" } })).toBe(false);
+    expect(panelAutoFitByDefault({ device: "usb.disk" })).toBe(false);
+    expect(panelAutoFitByDefault({ device: "usb.disk", device_config: { usbInks: "spectra6" } })).toBe(true);
+    // A cloud board reports the panel USB_DISK, never a waveshare driver.
+    const board = { device: "", hardware: { platform: "esp32-s3", device: "USB_DISK" } };
+    expect(panelPaletteForFrame(board)).toBeNull();
+    expect(panelAutoFitByDefault({ ...board, usb_inks: "spectra6" })).toBe(true);
   });
 
   it("reads a cloud frame's panel from its hardware report, an ESP32's as the waveshare driver", () => {

@@ -100,16 +100,26 @@ static const fos_rule_t k_fos_rules[] = {
     {FOS_RULE_BOOL, 0, 0, 0, 0, 0, -1, -1, -1, -1, -1, 0, 0, 0, 0, 0, 0, 0.0f, 0.0f},
     {FOS_RULE_STRING, 0, 0, 0, 0, 0, -1, -1, -1, -1, -1, 19, 2, 0, 0, 0, 0, 0.0f, 0.0f},
     {FOS_RULE_BOOL, 0, 0, 0, 0, 0, -1, -1, -1, -1, -1, 0, 0, 0, 0, 0, 0, 0.0f, 0.0f},
+    {FOS_RULE_STRING, 0, 0, 0, 0, 0, -1, 63, -1, -1, -1, 0, 0, 0, 0, 0, 0, 0.0f, 0.0f},
+    {FOS_RULE_STRING, 0, 0, 0, 0, 0, 1, 63, -1, -1, -1, 0, 0, 0, 0, 0, 0, 0.0f, 0.0f},
+    {FOS_RULE_INT, 0, 1, 1, 0, 0, -1, -1, -1, -1, -1, 0, 0, 0, 0, 0, 0, 0.0f, 60000.0f},
+    {FOS_RULE_STRING, 0, 0, 0, 0, 0, -1, -1, -1, -1, -1, 21, 2, 0, 0, 0, 0, 0.0f, 0.0f},
+    {FOS_RULE_ANY_OF, 0, 0, 0, 0, 0, -1, -1, -1, -1, -1, 0, 0, 0, 0, 7, 2, 0.0f, 0.0f},
+    {FOS_RULE_INT, 0, 0, 0, 0, 0, -1, -1, -1, -1, -1, 4, 1, 0, 0, 0, 0, 0.0f, 0.0f},
+    {FOS_RULE_INT, 0, 1, 1, 0, 0, -1, -1, -1, -1, -1, 0, 0, 0, 0, 0, 0, 64.0f, 8192.0f},
+    {FOS_RULE_ANY_OF, 0, 0, 0, 0, 0, -1, -1, -1, -1, -1, 0, 0, 0, 0, 9, 2, 0.0f, 0.0f},
+    {FOS_RULE_INT, 0, 0, 0, 0, 0, -1, -1, -1, -1, -1, 5, 1, 0, 0, 0, 0, 0.0f, 0.0f},
+    {FOS_RULE_INT, 0, 1, 1, 0, 0, -1, -1, -1, -1, -1, 0, 0, 0, 0, 0, 0, 64.0f, 8192.0f},
     {FOS_RULE_INT, 0, 1, 1, 0, 0, -1, -1, -1, -1, -1, 0, 0, 0, 0, 0, 0, 5.0f, 100.0f},
     {FOS_RULE_INT, 0, 1, 1, 0, 0, -1, -1, -1, -1, -1, 0, 0, 0, 0, 0, 0, 0.0f, 86400.0f},
     {FOS_RULE_INT, 0, 1, 1, 0, 0, -1, -1, -1, -1, -1, 0, 0, 0, 0, 0, 0, 0.0f, 100.0f},
-    {FOS_RULE_STRING, 0, 0, 0, 0, 0, -1, -1, -1, -1, -1, 21, 3, 0, 0, 0, 0, 0.0f, 0.0f},
-    {FOS_RULE_STRING, 0, 0, 0, 0, 0, -1, -1, -1, -1, -1, 24, 2, 0, 0, 0, 0, 0.0f, 0.0f},
+    {FOS_RULE_STRING, 0, 0, 0, 0, 0, -1, -1, -1, -1, -1, 23, 3, 0, 0, 0, 0, 0.0f, 0.0f},
+    {FOS_RULE_STRING, 0, 0, 0, 0, 0, -1, -1, -1, -1, -1, 26, 2, 0, 0, 0, 0, 0.0f, 0.0f},
     {FOS_RULE_INT, 0, 1, 1, 0, 0, -1, -1, -1, -1, -1, 0, 0, 0, 0, 0, 0, -1.0f, 48.0f},
     {FOS_RULE_INT, 0, 1, 1, 0, 0, -1, -1, -1, -1, -1, 0, 0, 0, 0, 0, 0, -1.0f, 48.0f},
     {FOS_RULE_INT, 0, 1, 1, 0, 0, -1, -1, -1, -1, -1, 0, 0, 0, 0, 0, 0, -1.0f, 48.0f},
     {FOS_RULE_INT, 0, 1, 1, 0, 0, -1, -1, -1, -1, -1, 0, 0, 0, 0, 0, 0, -1.0f, 48.0f},
-    {FOS_RULE_STRING, 0, 0, 0, 0, 0, -1, -1, -1, -1, -1, 26, 3, 0, 0, 0, 0, 0.0f, 0.0f},
+    {FOS_RULE_STRING, 0, 0, 0, 0, 0, -1, -1, -1, -1, -1, 28, 3, 0, 0, 0, 0, 0.0f, 0.0f},
 };
 static const fos_rule_key_t k_fos_rule_keys[] = {
     {"name", 12, 0},
@@ -148,9 +158,9 @@ static const fos_rule_key_t k_fos_rule_keys[] = {
     {"as", 53, 0},
     {"emit", 54, 0},
 };
-static const int16_t k_fos_rule_children[] = {7, 8, 14, 16, 41, 46, 50, };
-static const int32_t k_fos_rule_int_enums[] = {0, 90, 180, 270, };
-static const char *const k_fos_rule_str_enums[] = {"contain", "cover", "stretch", "center", "default", "on", "off", "render", "setCurrentScene", "setSceneState", "turnOn", "turnOff", "toggleScreen", "screenLock", "sceneSwitcher", "sceneSettings", "back", "forward", "voiceChat", "silent", "normal", "auto", "battery", "performance", "local", "remote", "gpio", "gpio_inverted", "ws2812", };
+static const int16_t k_fos_rule_children[] = {7, 8, 14, 16, 41, 46, 50, 73, 74, 76, 77, };
+static const int32_t k_fos_rule_int_enums[] = {0, 90, 180, 270, 0, 0, };
+static const char *const k_fos_rule_str_enums[] = {"contain", "cover", "stretch", "center", "default", "on", "off", "render", "setCurrentScene", "setSceneState", "turnOn", "turnOff", "toggleScreen", "screenLock", "sceneSwitcher", "sceneSettings", "back", "forward", "voiceChat", "silent", "normal", "rgb", "spectra6", "auto", "battery", "performance", "local", "remote", "gpio", "gpio_inverted", "ws2812", };
 
 static const fos_contract_setting_t k_fos_contract_settings[] = {
     {"name", 0, 0, NULL},
@@ -179,18 +189,24 @@ static const fos_contract_setting_t k_fos_contract_settings[] = {
     {"touch_beep", 65, 0, NULL},
     {"click_sounds", 66, 0, NULL},
     {"auto_rotate", 67, 0, NULL},
-    {"brightness", 68, 0, NULL},
-    {"dim_after_seconds", 69, 0, NULL},
-    {"dim_brightness", 70, 0, NULL},
-    {"cpu_mode", 71, 1, NULL},
-    {"render_mode", 72, 0, NULL},
-    {"mic_clk_pin", 73, 0, NULL},
-    {"mic_data_pin", 74, 0, NULL},
-    {"mic_pwr_pin", 75, 0, NULL},
-    {"led_pin", 76, 0, NULL},
-    {"led_type", 77, 0, NULL},
+    {"usb_folder", 68, 0, NULL},
+    {"usb_file", 69, 0, NULL},
+    {"usb_replug_ms", 70, 0, NULL},
+    {"usb_inks", 71, 0, NULL},
+    {"usb_width", 72, 1, NULL},
+    {"usb_height", 75, 1, NULL},
+    {"brightness", 78, 0, NULL},
+    {"dim_after_seconds", 79, 0, NULL},
+    {"dim_brightness", 80, 0, NULL},
+    {"cpu_mode", 81, 1, NULL},
+    {"render_mode", 82, 0, NULL},
+    {"mic_clk_pin", 83, 0, NULL},
+    {"mic_data_pin", 84, 0, NULL},
+    {"mic_pwr_pin", 85, 0, NULL},
+    {"led_pin", 86, 0, NULL},
+    {"led_type", 87, 0, NULL},
 };
-#define FOS_CONTRACT_SETTINGS_COUNT 36
+#define FOS_CONTRACT_SETTINGS_COUNT 42
 
 /* Every verb in the contract, with the scope it requires (NULL = none) and
  * whether it is a content verb (refused `backend_managed` when a backend owns the frame). */

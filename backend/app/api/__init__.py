@@ -37,6 +37,7 @@ from .embedded_voice import *  # noqa: E402, F403
 from .panel_scenes import *  # noqa: E402, F403
 from .panel_code import *  # noqa: E402, F403
 from .virtual_frame import *  # noqa: E402, F403
+from . import virtual_display  # noqa: E402, F401  (its routes: a frame on a Samsung EMDX)
 from .firmware_release import *  # noqa: E402, F403
 from .frame_bootstrap import *  # noqa: E402, F403
 from .frames import *  # noqa: E402, F403

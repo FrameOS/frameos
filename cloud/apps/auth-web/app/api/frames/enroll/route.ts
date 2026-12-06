@@ -28,12 +28,13 @@ import {
   isValidEd25519PublicKey,
   redeemClaimToken,
   hardwareReport,
+  mergeFrameSettings,
 } from "../../../../src/lib/frames";
 import { notifyFrameAdded } from "../../../../src/lib/activity-notifications";
-import { accountLimits, countCloudRenderedFramesForAccount, hardwareIsCloudRendered } from "../../../../src/lib/usage";
+import { accountLimits, countCloudRenderedFramesForAccount, frameIsCloudRendered } from "../../../../src/lib/usage";
 import { rateLimitResponse } from "../../../../src/lib/rate-limit";
 import { createEncryptedSecretToken, hashSecret } from "../../../../src/lib/secrets";
-import { reportError } from "../../../../src/lib/log";
+import { logWarn, reportError } from "../../../../src/lib/log";
 
 export const runtime = "nodejs";
 
@@ -229,15 +230,28 @@ class CloudRenderedQuotaExceededError extends Error {
 async function assertCloudRenderedQuota(
   db: Parameters<typeof accountLimits>[0],
   accountId: string,
-  hardware: Record<string, unknown> | null,
+  frame: { hardware: unknown; settings: unknown },
   limits: Awaited<ReturnType<typeof accountLimits>>,
 ): Promise<void> {
-  if (!hardwareIsCloudRendered(hardware)) {
+  if (!frameIsCloudRendered(frame)) {
     return;
   }
   if ((await countCloudRenderedFramesForAccount(db, accountId)) >= limits.cloudRenderedFrames) {
     throw new CloudRenderedQuotaExceededError(limits.cloudRenderedFrames);
   }
+}
+
+// What a token's frame starts with: the settings the hardware picked in the
+// flasher says (a Samsung EM32DX behind a USB disk, docs/usb-disk.md; checked
+// at mint), and the zone the minting browser was in. The board was told the
+// first over its console by the same flasher, so they are the mirror, never
+// a push.
+function tokenSeededSettings(token: {
+  settings: Record<string, unknown> | null;
+  timezone: string | null;
+}): Record<string, unknown> | undefined {
+  const seeded = { ...(token.settings ?? {}), ...(token.timezone ? { timezone: token.timezone } : {}) };
+  return Object.keys(seeded).length > 0 ? seeded : undefined;
 }
 
 async function enrollWithClaimToken(
@@ -305,7 +319,10 @@ async function enrollWithClaimToken(
       if ((await countFramesForAccount(tx, token.accountId)) >= maxFrames) {
         throw new QuotaExceededError(maxFrames);
       }
-      await assertCloudRenderedQuota(tx, token.accountId, input.hardware, limits);
+      // A seed that has the cloud draw the frame (render_mode remote) counts
+      // as a C3's hardware does.
+      const seeded = tokenSeededSettings(token);
+      await assertCloudRenderedQuota(tx, token.accountId, { hardware: input.hardware, settings: seeded }, limits);
 
       // The claim token's name outranks the device's: the owner typed it at
       // mint time (the ESP32 flasher's "Frame name" field), while the
@@ -351,7 +368,8 @@ async function enrollWithClaimToken(
           publicKey: input.publicKey,
           // The zone the minting browser was in (claim-tokens route): the
           // workspace shows it, and the push below hands it to the device.
-          ...(token.timezone ? { settings: { timezone: token.timezone } } : {}),
+          // Beside it what the picked hardware says (tokenSeededSettings).
+          ...(seeded ? { settings: seeded } : {}),
           // Carried, not acted on: the owner's confirmation is what copies
           // these scenes over (app/api/frames/{id}/confirm). A multi-use SD
           // card enrolls many frames, and the token's own frame_id records
@@ -629,16 +647,29 @@ async function rebindEnrollment(
   // applies it on the device, and the workspace must not keep showing the
   // record's old (or empty) zone next to a frame that runs another one
   // (2026-09-04, Cloud-5 re-flashed with Europe/Brussels stayed `null` here).
-  const settings = token.timezone
-    ? { ...(row.frame.settings ?? {}), timezone: token.timezone }
-    : row.frame.settings;
+  // What the hardware picked in the flasher says comes with it
+  // (tokenSeededSettings), as the board was told over its console.
+  const seeded = tokenSeededSettings(token);
   const rebound = {
     ...row.frame,
     frameosVersion: input.frameosVersion ?? row.frame.frameosVersion,
     hardware: input.hardware ?? row.frame.hardware,
-    settings,
+    settings: seeded ? mergeFrameSettings(row.frame.settings, seeded) : row.frame.settings,
   };
+  // A seed that has the cloud draw a frame it did not takes one of the
+  // plan's cloud-rendered frames. The claim-tokens route asked for room at
+  // mint; a plan filled since leaves the frame drawing its own scenes, and
+  // the board, told otherwise over its console, is told so below.
+  let drawsItsOwn = false;
   await db.transaction(async (tx) => {
+    if (!frameIsCloudRendered(row.frame) && frameIsCloudRendered(rebound)) {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`virtual-frames:${row.frame.accountId}`}, 0))`);
+      const limits = await accountLimits(tx, row.frame.accountId);
+      if ((await countCloudRenderedFramesForAccount(tx, row.frame.accountId)) >= limits.cloudRenderedFrames) {
+        rebound.settings = mergeFrameSettings(rebound.settings, { render_mode: "local" });
+        drawsItsOwn = true;
+      }
+    }
     await tx
       .update(frames)
       .set({
@@ -670,9 +701,18 @@ async function rebindEnrollment(
       .where(eq(frameEnrollmentTokens.id, token.id));
   });
 
+  // One push: a second would supersede the first while it is undelivered.
+  const push: Record<string, unknown> = {};
   if (token.timezone && frameSupportsTimeZoneSetting(rebound)) {
     // Same push and firmware gate as the fresh-enrollment path above.
-    await enqueueFrameSettingsPush(db, rebound, { timezone: token.timezone });
+    push.timezone = token.timezone;
+  }
+  if (drawsItsOwn) {
+    push.render_mode = "local";
+    logWarn("frames.rebind_cloud_rendered_quota", { frameId: row.frame.id });
+  }
+  if (Object.keys(push).length > 0) {
+    await enqueueFrameSettingsPush(db, rebound, push);
   }
 
   // Wake the hub: a socket the OLD device still holds was authenticated with
@@ -789,7 +829,7 @@ async function enrollLinkedFrame(
     });
   }
   try {
-    await assertCloudRenderedQuota(db, linkedClient.accountId, input.hardware, limits);
+    await assertCloudRenderedQuota(db, linkedClient.accountId, { hardware: input.hardware, settings: null }, limits);
   } catch (error) {
     if (error instanceof CloudRenderedQuotaExceededError) {
       return jsonError("cloud_rendered_frame_quota_exceeded", 403, {

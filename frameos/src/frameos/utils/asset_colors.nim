@@ -452,7 +452,8 @@ proc panelPaletteForDevice*(device: string, custom: seq[(int, int, int)] = @[]):
       name.contains("4in0e") or name.contains("photopainter")) or
     name.contains("inky_impression_4_2025") or name.contains("inky_impression_4_spectra6") or
     name.contains("inky_impression_7_2025") or name.contains("inky_impression_13") or
-    name == "pimoroni.inky_impression_7" or name == "pimoroni.inky_impression_4"
+    name == "pimoroni.inky_impression_7" or name == "pimoroni.inky_impression_4" or
+    name.startsWith("samsung.em") # the EMDX's inks: drivers/samsungEmdx
   if spectra:
     if custom.len == 6:
       return custom

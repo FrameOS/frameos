@@ -1136,6 +1136,12 @@ export const frameEnrollmentTokens = pgTable(
     // person's): every enrollment of such a token is born `pending`, whatever
     // its max_uses, and waits for the owner's Confirm click (migration 0085).
     mintedByApiToken: boolean("minted_by_api_token").default(false).notNull(),
+    // Settings every frame this token enrolls starts with: the hardware the
+    // owner picked in the flasher says them (a Samsung EM32DX behind a USB
+    // disk: its folder, its size, where its scenes run; docs/usb-disk.md),
+    // and the flasher told the board the same over its console. Contract
+    // keys and values, checked at mint (claimTokenSeedSettings, migration 0087).
+    settings: jsonb("settings").$type<Record<string, unknown>>(),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),

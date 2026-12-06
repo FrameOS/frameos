@@ -125,6 +125,12 @@ static inline uint32_t fos_render_pull_next_render_seconds(const char *value)
 #define FOS_FOSB_DELTA 1u
 #define FOS_FOSB_DEFLATE 2u
 #define FOS_FOSB_VERSION_HEADER "X-FrameOS-Fosb"
+/* docs/server-rendering.md "A USB disk": a pull that says
+ * `X-FrameOS-Picture: png` is answered with the scene as a PNG (image/png),
+ * upright at the panel's size and never turned, of at most
+ * `X-FrameOS-Picture-Max` bytes; the other headers as for FOSB. */
+#define FOS_PICTURE_HEADER "X-FrameOS-Picture"
+#define FOS_PICTURE_MAX_HEADER "X-FrameOS-Picture-Max"
 
 typedef struct {
     uint8_t version; /* 1 or 2 */

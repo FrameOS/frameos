@@ -17,6 +17,7 @@ def build_groups():
         {"value": 'framebuffer', "label": 'HDMI / Framebuffer'},
         {"value": 'http.upload', "label": 'HTTP upload'},
         {"value": 'android.frame', "label": 'Android frame (app)'},
+        {"value": 'usb.disk', "label": 'USB disk for a display that shows a USB stick (ESP32-S3)'},
     ]
 
     # Pimoroni
@@ -155,11 +156,21 @@ def build_groups():
         },
     ]
 
-    # Displays on the network (drivers/samsungEmdx): the frame renders and
-    # the display downloads the picture from it.
+    # Samsung's EMDX: over LAN (drivers/samsungEmdx: the frame renders and the
+    # display downloads the picture from it), or behind an ESP32-S3 that is a
+    # USB stick on its port (embedded/esp32 USB_DISK, docs/usb-disk.md),
+    # drawn by the control plane (a thin client) or on the board (native).
     samsung_devices = [
-        {"value": 'samsung.em32dx', "label": 'Samsung EMDX 32" 2560x1440 Spectra 6 Color (EM32DX, over the network)'},
-        {"value": 'samsung.em13dx', "label": 'Samsung EMDX 13" 1600x1200 Spectra 6 Color (EM13DX, over the network)'},
+        {"value": 'samsung.em32dx', "label": 'Samsung EMDX 32" 1440x2560 Spectra 6 Color (EM32DX, over LAN)'},
+        {
+            "value": 'samsung.em32dx_usb_thin',
+            "label": 'Samsung EMDX 32" 1440x2560 Spectra 6 Color (EM32DX, via an ESP32-S3 thin client on its USB)',
+        },
+        {
+            "value": 'samsung.em32dx_usb',
+            "label": 'Samsung EMDX 32" 1440x2560 Spectra 6 Color (EM32DX, native on an ESP32-S3 on its USB)',
+        },
+        {"value": 'samsung.em13dx', "label": 'Samsung EMDX 13" 1600x1200 Spectra 6 Color (EM13DX, over LAN)'},
     ]
 
     return [
@@ -229,6 +240,9 @@ def build_esp32_panels():
             panels.append({"key": "EPD_4in26_X4PRO", "label": 'XTEINK X4 Pro 4.26" 800x480 Black/White (controller detected)'})
             panels.append({"key": "EPD_4in26_UC8179", "label": 'XTEINK X4 Pro 4.26" 800x480 Black/White (UC8179)'})
             panels.append({"key": "EPD_4in26_UC8279", "label": 'XTEINK X4 Pro 4.26" 800x480 Black/White (UC8279)'})
+    # No glass of its own: a USB stick for a display that shows one
+    # (docs/usb-disk.md), on an ESP32-S3's USB port.
+    panels.append({"key": "USB_DISK", "label": 'USB disk 1920x1080 for a display that shows a USB stick (ESP32-S3)'})
     return panels
 
 
@@ -243,7 +257,10 @@ def esp32_panels_with_picture_bytes():
     # The device each panel is, as the backend names it: the panels with no
     # Waveshare driver of their own (the CrowPanels' black-and-white glass,
     # the XTEINK X4 Pro's batches) by EMBEDDED_DEVICE_PANELS.
-    devices = {panel: device for device, panel in EMBEDDED_DEVICE_PANELS.items()}
+    # The first device of a panel several share (USB_DISK's generic one).
+    devices: dict[str, str] = {}
+    for device, panel in EMBEDDED_DEVICE_PANELS.items():
+        devices.setdefault(panel, device)
     panels = []
     for panel in build_esp32_panels():
         dims = device_dimensions(devices.get(panel["key"], f"waveshare.{panel['key']}"))
@@ -256,7 +273,7 @@ def esp32_panels_with_picture_bytes():
 
 
 def write_cloud_ts(path: str) -> None:
-    from app.drivers.devices import SAMSUNG_EMDX_DEVICES, device_dimensions
+    from app.drivers.devices import SAMSUNG_EMDX_DEVICES, USB_DISK_DEVICES, device_dimensions
     from app.tasks.embedded_firmware import EMBEDDED_CLASSIC_ESP32_MAX_PICTURE_BYTES
     groups = []
     for group in build_groups():
@@ -265,6 +282,10 @@ def write_cloud_ts(path: str) -> None:
             # A Samsung EMDX needs its address and PIN, which no cloud
             # setting carries (as http.upload's URL): a backend's frame.
             if option["value"] in SAMSUNG_EMDX_DEVICES:
+                continue
+            # A USB disk is an ESP32-S3's panel (docs/usb-disk.md): a cloud
+            # board becomes one at its flash (esp32Panels below), no Pi does.
+            if option["value"] in USB_DISK_DEVICES:
                 continue
             entry = dict(option)
             dims = device_dimensions(option["value"])

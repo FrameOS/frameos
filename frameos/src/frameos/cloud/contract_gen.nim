@@ -296,6 +296,34 @@ const CloudContractSettings* = @[
     Rule(kind: rkBool),
   profiles: @[
     ProfileSpec(profile: "esp32", since: "2026.11.17")]),
+  SettingSpec(key: "usb_folder", rule:
+    Rule(kind: rkString, maxLen: 63),
+  profiles: @[
+    ProfileSpec(profile: "esp32", since: "2026.12.2")]),
+  SettingSpec(key: "usb_file", rule:
+    Rule(kind: rkString, minLen: 1, maxLen: 63),
+  profiles: @[
+    ProfileSpec(profile: "esp32", since: "2026.12.2")]),
+  SettingSpec(key: "usb_replug_ms", rule:
+    Rule(kind: rkInt, hasMin: true, min: 0.0, hasMax: true, max: 60000.0),
+  profiles: @[
+    ProfileSpec(profile: "esp32", since: "2026.12.2")]),
+  SettingSpec(key: "usb_inks", rule:
+    Rule(kind: rkString, strEnum: @["rgb", "spectra6"]),
+  profiles: @[
+    ProfileSpec(profile: "esp32", since: "2026.12.2")]),
+  SettingSpec(key: "usb_width", rule:
+    Rule(kind: rkAnyOf, children: @[
+      Rule(kind: rkInt, intEnum: @[0]),
+      Rule(kind: rkInt, hasMin: true, min: 64.0, hasMax: true, max: 8192.0)]),
+  profiles: @[
+    ProfileSpec(profile: "esp32", since: "2026.12.2", restart: true)]),
+  SettingSpec(key: "usb_height", rule:
+    Rule(kind: rkAnyOf, children: @[
+      Rule(kind: rkInt, intEnum: @[0]),
+      Rule(kind: rkInt, hasMin: true, min: 64.0, hasMax: true, max: 8192.0)]),
+  profiles: @[
+    ProfileSpec(profile: "esp32", since: "2026.12.2", restart: true)]),
   SettingSpec(key: "brightness", rule:
     Rule(kind: rkInt, hasMin: true, min: 5.0, hasMax: true, max: 100.0),
   profiles: @[

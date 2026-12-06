@@ -50,6 +50,7 @@
 #include "fos_led.h"
 #include "fos_rtc.h"
 #include "fos_cloud.h"
+#include "usb_disk_panel.h"
 #include "fos_config.h"
 #include "fos_console_line.h"
 #include "fos_events.h"
@@ -629,7 +630,7 @@ static int cmd_set(int argc, char **argv)
                "assets_sd_autoformat|"
                "deep_sleep|deep_sleep_on_battery|wake_check|awake_input|wake_schedule|"
                "battery_pin|battery_divider|battery_enable_pin|buzzer_pin|buzzer_tone_hz|touch_beep|click_sounds|bluetooth|mic_pins|voice_chat|"
-               "auto_rotate|imu_axes|"
+               "auto_rotate|imu_axes|usb_folder|usb_file|usb_replug|usb_width|usb_height|usb_inks|"
                "cpu_mode|brightness|dim_after|dim_brightness|frontlight|frontlight_warmth|led_pin|led_type|i2c_buses|touch_pins|codec_pins|"
                "pins|gpio_buttons|ap_psk> "
                "<value...>\n");
@@ -1362,6 +1363,54 @@ static int cmd_set(int argc, char **argv)
         }
         fos_imu_axes_changed();
     }
+    else if (strcmp(key, "usb_folder") == 0) {
+        /* The USB disk's folder (usb_disk_panel.h): "/" is the root. Live:
+         * the next picture goes there. */
+        const char *folder = strcmp(value, "/") == 0 ? "" : value;
+        if (folder[0] && !fos_usb_volume_name_ok(folder)) {
+            printf("usb_folder: a folder name a stick can hold (1 to 63 letters, none of \" * / : < > ? \\ |), "
+                   "or / for the root\n");
+            return 1;
+        }
+        strlcpy(config->usb_folder, folder, sizeof(config->usb_folder));
+        fos_usb_disk_config_changed();
+    }
+    else if (strcmp(key, "usb_file") == 0) {
+        /* The picture's name without its extension, {n} its number. */
+        if (strlen(value) >= sizeof(config->usb_file) || !fos_usb_volume_pattern_ok(value)) {
+            printf("usb_file: a file name a stick can hold, without its extension; {n} is the picture's number\n");
+            return 1;
+        }
+        strlcpy(config->usb_file, value, sizeof(config->usb_file));
+        fos_usb_disk_config_changed();
+    }
+    else if (strcmp(key, "usb_replug") == 0) {
+        int ms = atoi(value);
+        if (ms < 0 || ms > 60000) {
+            printf("usb_replug: milliseconds unplugged between pictures, 0 to 60000 (0: no replug)\n");
+            return 1;
+        }
+        config->usb_replug_ms = (uint16_t)ms;
+        fos_usb_disk_config_changed();
+    }
+    else if (strcmp(key, "usb_width") == 0 || strcmp(key, "usb_height") == 0) {
+        int px = atoi(value);
+        if (px != 0 && (px < 64 || px > 8192)) {
+            printf("%s: 64 to 8192 pixels, or 0 for 1920x1080\n", key);
+            return 1;
+        }
+        if (key[4] == 'w') config->usb_width = (uint16_t)px;
+        else config->usb_height = (uint16_t)px;
+    }
+    else if (strcmp(key, "usb_inks") == 0) {
+        /* The display's inks (docs/usb-disk.md "Colors"). Live: the next
+         * render is dithered to them, or not. */
+        if (!fos_config_parse_usb_inks(value, &config->usb_inks)) {
+            printf("usb_inks: rgb (any color, the picture as it is) or spectra6 (a Samsung EMDX)\n");
+            return 1;
+        }
+        fos_usb_disk_config_changed();
+    }
     else if (strcmp(key, "click_sounds") == 0) {
         /* Live: the next click reads it (fos_buzzer.c). */
         if (!fos_config_parse_click_sounds(value, &config->click_sounds)) {
@@ -1392,7 +1441,9 @@ static int cmd_set(int argc, char **argv)
         printf("error: %s is set until the next restart but was NOT saved: %s\n", key, esp_err_to_name(err));
         return 1;
     }
-    bool live = strcmp(key, "auto_rotate") == 0 || strcmp(key, "imu_axes") == 0;
+    bool live = strcmp(key, "auto_rotate") == 0 || strcmp(key, "imu_axes") == 0 ||
+                strcmp(key, "usb_folder") == 0 || strcmp(key, "usb_file") == 0 || strcmp(key, "usb_replug") == 0 ||
+                strcmp(key, "usb_inks") == 0;
     printf(live ? "ok: %s set (live)\n" : "ok: %s set (some settings need `restart`)\n", key);
     /* A frame that was never on the cloud runs no cloud task: provisioning
      * one (the flasher's `set cloud_url` + `set claim_token`) starts it. */
