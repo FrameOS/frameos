@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { adminRequest } from "../lib/admin-request";
 import { storeCategories } from "../lib/categories";
 
 // Superadmin per-scene category override, saved through the admin scene
@@ -20,13 +21,17 @@ export function AdminSceneCategorySelect({
   async function save(next: string) {
     setBusy(true);
     setError(false);
-    const response = await fetch(`/api/admin/scenes/${sceneId}`, {
-      body: JSON.stringify({ category: next || null }),
-      headers: { "content-type": "application/json" },
+    const answer = await adminRequest({
+      body: { category: next || null },
+      label: "Change the category",
       method: "PATCH",
+      url: `/api/admin/scenes/${sceneId}`,
     });
+    if (!answer) {
+      return;
+    }
     setBusy(false);
-    if (response.ok) {
+    if (answer.response.ok) {
       router.refresh();
     } else {
       setError(true);

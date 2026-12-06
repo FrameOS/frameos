@@ -3,6 +3,7 @@
 import { ShieldAlert, ShieldCheck, Star, StarOff } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { adminRequest } from "../lib/admin-request";
 
 // Superadmin moderation controls for one scene: pull with a reason (the
 // kill switch), restore, feature/unfeature.
@@ -21,15 +22,19 @@ export function AdminSceneActions({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
 
-  async function patch(body: Record<string, unknown>) {
+  async function patch(body: Record<string, unknown>, label: string) {
     setBusy(true);
     setError(false);
-    const response = await fetch(`/api/admin/scenes/${sceneId}`, {
-      body: JSON.stringify(body),
-      headers: { "content-type": "application/json" },
+    const answer = await adminRequest({
+      body,
+      label,
       method: "PATCH",
+      url: `/api/admin/scenes/${sceneId}`,
     });
-    if (response.ok) {
+    if (!answer) {
+      return;
+    }
+    if (answer.response.ok) {
       router.refresh();
     } else {
       setError(true);
@@ -44,7 +49,7 @@ export function AdminSceneActions({
     if (reason === null) {
       return;
     }
-    await patch({ pulled_reason: reason, status: "pulled" });
+    await patch({ pulled_reason: reason, status: "pulled" }, `Pull "${name}"`);
   }
 
   return (
@@ -53,7 +58,7 @@ export function AdminSceneActions({
         <button
           className="button"
           disabled={busy}
-          onClick={() => void patch({ status: "active" })}
+          onClick={() => void patch({ status: "active" }, `Restore "${name}"`)}
           type="button"
         >
           <ShieldCheck aria-hidden size={16} />
@@ -64,7 +69,12 @@ export function AdminSceneActions({
           <button
             className="button"
             disabled={busy}
-            onClick={() => void patch({ featured: !featured })}
+            onClick={() =>
+              void patch(
+                { featured: !featured },
+                featured ? `Unfeature "${name}"` : `Feature "${name}"`,
+              )
+            }
             type="button"
           >
             {featured ? (

@@ -3,6 +3,7 @@
 import { Ban, Undo2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { adminRequest } from "../lib/admin-request";
 
 // Account-level store publish ban: existing scenes stay (pull those
 // separately), but every new publish from the account is rejected.
@@ -31,14 +32,16 @@ export function AdminPublisherBanButton({
     }
     setBusy(true);
     setError(false);
-    const response = await fetch(`/api/admin/publishers/${accountId}`, {
-      body: JSON.stringify(
-        banned ? { store_banned: false } : { reason, store_banned: true },
-      ),
-      headers: { "content-type": "application/json" },
+    const answer = await adminRequest({
+      body: banned ? { store_banned: false } : { reason, store_banned: true },
+      label: banned ? `Unban ${ownerLabel}` : `Ban ${ownerLabel}`,
       method: "PATCH",
+      url: `/api/admin/publishers/${accountId}`,
     });
-    if (response.ok) {
+    if (!answer) {
+      return;
+    }
+    if (answer.response.ok) {
       router.refresh();
     } else {
       setError(true);

@@ -681,6 +681,11 @@ html.theme-dark .button-primary {
   color: var(--danger);
 }
 
+/* Under the admin tabs: the change sent again after /login/reauth. */
+.admin-reauth-resume {
+  margin-bottom: 24px;
+}
+
 /* A notice with an × on its right (the live preview's transient messages). */
 .notice--dismissible {
   display: flex;

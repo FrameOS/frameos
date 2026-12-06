@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
+import { adminRefusalText, adminRequest } from "../lib/admin-request";
 import { formatMicrosUsd } from "../lib/format";
 
 type Leg = { accountCode: string; amount: string; direction: "credit" | "debit" };
@@ -97,21 +98,24 @@ export function JournalPostForm({ accountCodes }: { accountCodes: string[] }) {
               : {}),
           };
 
-    const response = await fetch("/api/admin/billing/journal", {
-      body: JSON.stringify(body),
-      headers: { "content-type": "application/json" },
+    const answer = await adminRequest<{ entries: unknown[] }>({
+      body,
+      label: mode === "manual" ? "Post the journal entry" : "Post the reclassification",
       method: "POST",
+      url: "/api/admin/billing/journal",
     });
-    const payload = await response.json().catch(() => ({}));
+    if (!answer) {
+      return;
+    }
     setBusy(false);
-    if (response.ok) {
-      setMessage(`Posted ${payload.entries?.length ?? 0} entr(y/ies).`);
+    if (answer.response.ok) {
+      setMessage(`Posted ${answer.payload.entries?.length ?? 0} entr(y/ies).`);
       setReason("");
       setLegs([{ ...emptyLeg }, { ...emptyLeg, direction: "credit" }]);
       setReclassify({ amount: "", creditAccountCode: "", debitAccountCode: "", entryId: "" });
       router.refresh();
     } else {
-      setMessage(payload.detail ?? `Failed: ${payload.error ?? response.status}`);
+      setMessage(adminRefusalText(answer));
     }
   }
 

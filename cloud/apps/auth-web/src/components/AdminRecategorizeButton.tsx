@@ -3,6 +3,7 @@
 import { Sparkles } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { adminRequest } from "../lib/admin-request";
 
 // Superadmin bulk action: run the publish-time classifier over the store.
 // "Categorize missing" fills gaps; "Redo all" reclassifies every active
@@ -23,12 +24,20 @@ export function AdminRecategorizeButton() {
     }
     setBusy(true);
     setResult(null);
-    const response = await fetch("/api/admin/scenes/recategorize", {
-      body: JSON.stringify({ mode }),
-      headers: { "content-type": "application/json" },
+    const answer = await adminRequest<{
+      failed: unknown[];
+      scanned: number;
+      updated: unknown[];
+    }>({
+      body: { mode },
+      label: mode === "all" ? "Reclassify every scene" : "Categorize the scenes missing one",
       method: "POST",
+      url: "/api/admin/scenes/recategorize",
     });
-    const payload = await response.json().catch(() => ({}));
+    if (!answer) {
+      return;
+    }
+    const { payload, response } = answer;
     setBusy(false);
     if (response.ok) {
       setResult(

@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { adminRefusalText, adminRequest } from "../lib/admin-request";
 
 // The operator's two hands on a customer's account, from the statement page
 // (cloud/docs/accounting-todo.md §5.1 "Superadmin side", §9.3): the AI
@@ -40,18 +41,21 @@ export function CustomerAiSwitch({
     }
     setBusy(true);
     setMessage(null);
-    const response = await fetch(`/api/admin/billing/customers/${accountId}/ai`, {
-      body: JSON.stringify({ enabled: !enabled, reason }),
-      headers: { "content-type": "application/json" },
+    const answer = await adminRequest({
+      body: { enabled: !enabled, reason },
+      label: enabled ? "Switch AI off" : "Switch AI back on",
       method: "PUT",
+      url: `/api/admin/billing/customers/${accountId}/ai`,
     });
-    const payload = await response.json().catch(() => ({}));
+    if (!answer) {
+      return;
+    }
     setBusy(false);
-    if (response.ok) {
+    if (answer.response.ok) {
       setReason("");
       router.refresh();
     } else {
-      setMessage(payload.detail ?? `Failed: ${payload.error ?? response.status}`);
+      setMessage(adminRefusalText(answer));
     }
   }
 
@@ -125,24 +129,30 @@ export function CustomerPlanForm({
     }
     setBusy(true);
     setMessage(null);
-    const response = await fetch(`/api/admin/billing/customers/${accountId}/plan`, {
-      body: JSON.stringify(
-        giving
-          ? { grant: true, plan: code, reason, until: until || null }
-          : { immediately: toFree && immediately, plan: code, reason },
-      ),
-      headers: { "content-type": "application/json" },
+    const name = target?.name ?? code;
+    const answer = await adminRequest({
+      body: giving
+        ? { grant: true, plan: code, reason, until: until || null }
+        : { immediately: toFree && immediately, plan: code, reason },
+      label: giving
+        ? `Give ${name} for free`
+        : toFree
+          ? `Move to ${name}`
+          : `Put on ${name}`,
       method: "PUT",
+      url: `/api/admin/billing/customers/${accountId}/plan`,
     });
-    const payload = await response.json().catch(() => ({}));
+    if (!answer) {
+      return;
+    }
     setBusy(false);
-    if (response.ok) {
+    if (answer.response.ok) {
       setReason("");
       setGrant(false);
       setUntil("");
       router.refresh();
     } else {
-      setMessage(payload.detail ?? `Failed: ${payload.error ?? response.status}`);
+      setMessage(adminRefusalText(answer));
     }
   }
 
