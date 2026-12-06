@@ -34,7 +34,8 @@ import frameos/utils/image as frameos_image
 import frameos/utils/memory
 import frameos/utils/dither
 import frameos/utils/asset_colors
-from frameos/panel_shape import boardPanelFast, boardPanelFormat, boardPanelRound, panelNameIsFast
+from frameos/panel_shape import boardPanelFast, boardPanelFormat, boardPanelPaper, boardPanelRound, panelNameIsFast,
+  panelNameIsPaper
 from frameos/scene_rhythm import rhythmForgetCanvases
 from frameos/utils/svg_frames import forgetPanelFrames
 import frameos/js_runtime/runtime as jsRuntime
@@ -399,6 +400,7 @@ proc frameos_wasm_init(width, height: cint, name: cstring,
     namedPanelFormat = 0
     boardPanelFormat = 0
     boardPanelFast = false
+    boardPanelPaper = false
     boardPanelRound = false
     boardRotate = 0
     app_runtime.boardRotation = -1
@@ -749,8 +751,9 @@ proc frameos_wasm_set_frame(frameJson: cstring): bool {.exportc, cdecl.} =
   ## only the circle inside it (panel_shape.boardPanelRound); `panel` the
   ## frame's panel by its driver's name ("waveshare.EPD_10in3", "EPD_10in3")
   ## or `panelInches` its diagonal, so the automatic render scale is the
-  ## board's (render_scale.nim: by the panel's density), and whether a paper
-  ## panel is fast (the RLCD: panel_shape.panelNameIsFast).
+  ## board's (render_scale.nim: by the panel's density), whether a paper
+  ## panel is fast (the RLCD: panel_shape.panelNameIsFast) and whether a
+  ## panel drawn in RGB565 is paper (a USB disk: panel_shape.panelNameIsPaper).
   try:
     if frameConfig.isNil:
       setLastError("setFrame: init not called")
@@ -790,6 +793,9 @@ proc frameos_wasm_set_frame(frameJson: cstring): bool {.exportc, cdecl.} =
       # A panel fast in a paper's format (the RLCD's 1-bit reflective LCD):
       # `app.frame.fast` and the built-in scenes' pace are the board's.
       boardPanelFast = panelNameIsFast(panelNode.getStr())
+      # A display behind a USB stick (USB_DISK, a Samsung EMDX): an RGB565
+      # picture shown on paper.
+      boardPanelPaper = panelNameIsPaper(panelNode.getStr())
     var rebuildInput = false
     if node.hasKey("gpioButtons") and node["gpioButtons"].kind == JArray:
       var buttons: seq[GPIOButton] = @[]

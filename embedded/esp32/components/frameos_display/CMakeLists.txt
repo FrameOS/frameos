@@ -73,6 +73,12 @@ foreach(panel_header IN LISTS FRAMEOS_PANEL_HEADERS)
                      SYMBOLIC COPY_ON_ERROR)
 endforeach()
 
+# The USB disk's stack, on the one chip that has it (idf_component.yml).
+set(FRAMEOS_USB_DISK_REQUIRES "")
+if(IDF_TARGET STREQUAL "esp32s3")
+    set(FRAMEOS_USB_DISK_REQUIRES espressif__tinyusb usb)
+endif()
+
 idf_component_register(
     SRCS
         "DEV_Config_esp.c"
@@ -94,6 +100,8 @@ idf_component_register(
         "lcd_splash.c"
         "lcd_loading.c"
         "lcd_press.c"
+        "usb_disk_panel.c"
+        "usb_disk_volume.c"
         "${FRAMEOS_GENERATED_DIR}/frameos_panel_table.c"
         ${vendor_srcs}
     INCLUDE_DIRS
@@ -101,7 +109,15 @@ idf_component_register(
         "${FRAMEOS_GENERATED_DIR}"
         "${FRAMEOS_VENDOR_DIR}"
     PRIV_REQUIRES driver esp_timer esp_lcd esp_driver_i2c esp_driver_gpio esp_driver_spi esp_driver_ledc
+                  ${FRAMEOS_USB_DISK_REQUIRES}
 )
+
+# The USB disk (usb_disk_panel.c) on the ESP32-S3's OTG port: TinyUSB reads
+# its configuration from our tusb/tusb_config.h.
+if(NOT CMAKE_SCRIPT_MODE_FILE AND IDF_TARGET STREQUAL "esp32s3")
+    idf_component_get_property(fos_tusb_lib espressif__tinyusb COMPONENT_LIB)
+    target_include_directories(${fos_tusb_lib} PUBLIC "${CMAKE_CURRENT_LIST_DIR}/tusb")
+endif()
 
 if(NOT CMAKE_SCRIPT_MODE_FILE AND vendor_srcs)
     set_source_files_properties(${vendor_srcs}

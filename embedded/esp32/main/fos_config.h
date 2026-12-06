@@ -43,6 +43,10 @@
  * well inside them. */
 #define FOS_BUZZER_TONE_HZ_MIN 100
 #define FOS_BUZZER_TONE_HZ_MAX 10000
+/* The USB disk panel's settings (usb_folder, usb_file, usb_replug) handed to
+ * it again: the next picture follows them. */
+void fos_usb_disk_config_changed(void);
+
 /* `render_scale`'s ceiling, the contract's rule (0..4), in the thousandths
  * the config keeps it in. */
 #define FOS_RENDER_SCALE_MILLI_MAX 4000
@@ -316,6 +320,16 @@ typedef struct {
     char imu_axes[16];             /* the accelerometer's axes on the panel,
                                     * "x=-y,y=x,z=z" (fos_motion_parse_axes);
                                     * "" = the board's (fos_imu.c). */
+    /* The USB disk panel (USB_DISK, usb_disk_panel.h): where its picture goes
+     * on the stick and how it is put in. Live; the size takes a restart. */
+    char usb_folder[64];           /* "" = the root (a Samsung EMDX reads
+                                    * SAMSUNG_E-Paper) */
+    char usb_file[64];             /* the file's name without its extension,
+                                    * "{n}" the picture's number */
+    uint16_t usb_replug_ms;        /* unplugged this long between pictures;
+                                    * 0 = a medium change instead */
+    uint16_t usb_width, usb_height; /* the picture's size, the frame's
+                                    * unturned; 0 = 1920x1080 */
     bool touch_beep;               /* e-paper: a click when something takes a
                                     * press on the glass, and when it lifts.
                                     * Default on. */

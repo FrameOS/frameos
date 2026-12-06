@@ -16,6 +16,7 @@
 #include "fos_board.h"
 #include "fos_defaults.h"
 #include "fos_mem.h"
+#include "usb_disk_panel.h"
 
 /* The pure parsers/normalisers (`set pins`, `set rotate`, GPIO buttons …)
  * live in fos_config_parse.c so they can be host-tested; this file keeps
@@ -104,6 +105,8 @@ static void load_defaults(void)
     memset(&cfg->codec_pins, -1, sizeof(cfg->codec_pins));
     cfg->voice_chat = true;
     cfg->touch_beep = true;
+    strlcpy(cfg->usb_file, FOS_USB_VOLUME_FILE_DEFAULT, sizeof(cfg->usb_file));
+    cfg->usb_replug_ms = FOS_USB_DISK_REPLUG_MS;
     cfg->click_sounds = FOS_CLICK_SOUNDS_NORMAL;
     cfg->cpu_mode = FOS_CPU_AUTO;
     cfg->brightness = 100;
@@ -366,6 +369,11 @@ esp_err_t fos_config_init(void)
     if (nvs_get_u8(nvs, "bt", &u8) == ESP_OK) cfg->bluetooth = u8 != 0;
     if (nvs_get_u8(nvs, "auto_rotate", &u8) == ESP_OK) cfg->auto_rotate = u8 != 0;
     nvs_get_string(nvs, "imu_axes", cfg->imu_axes, sizeof(cfg->imu_axes));
+    nvs_get_string(nvs, "usb_folder", cfg->usb_folder, sizeof(cfg->usb_folder));
+    nvs_get_string(nvs, "usb_file", cfg->usb_file, sizeof(cfg->usb_file));
+    if (nvs_get_u16(nvs, "usb_replug", &u16) == ESP_OK) cfg->usb_replug_ms = u16;
+    if (nvs_get_u16(nvs, "usb_w", &u16) == ESP_OK) cfg->usb_width = u16;
+    if (nvs_get_u16(nvs, "usb_h", &u16) == ESP_OK) cfg->usb_height = u16;
     if (nvs_get_u8(nvs, "click_sounds", &u8) == ESP_OK && u8 <= FOS_CLICK_SOUNDS_LAST) cfg->click_sounds = u8;
     if (nvs_get_u8(nvs, "cpu_mode", &u8) == ESP_OK && u8 <= FOS_CPU_PERFORMANCE) cfg->cpu_mode = u8;
     if (nvs_get_u8(nvs, "brightness", &u8) == ESP_OK && u8 >= 5 && u8 <= 100) cfg->brightness = u8;
@@ -530,6 +538,11 @@ esp_err_t fos_config_save(void)
     FOS_NVS_SET(nvs_set_u8(nvs, "bt", cfg->bluetooth ? 1 : 0), "bt");
     FOS_NVS_SET(nvs_set_u8(nvs, "auto_rotate", cfg->auto_rotate ? 1 : 0), "auto_rotate");
     FOS_NVS_SET(nvs_set_str(nvs, "imu_axes", cfg->imu_axes), "imu_axes");
+    FOS_NVS_SET(nvs_set_str(nvs, "usb_folder", cfg->usb_folder), "usb_folder");
+    FOS_NVS_SET(nvs_set_str(nvs, "usb_file", cfg->usb_file), "usb_file");
+    FOS_NVS_SET(nvs_set_u16(nvs, "usb_replug", cfg->usb_replug_ms), "usb_replug");
+    FOS_NVS_SET(nvs_set_u16(nvs, "usb_w", cfg->usb_width), "usb_w");
+    FOS_NVS_SET(nvs_set_u16(nvs, "usb_h", cfg->usb_height), "usb_h");
     FOS_NVS_SET(nvs_set_u8(nvs, "click_sounds", cfg->click_sounds), "click_sounds");
     FOS_NVS_SET(nvs_set_u8(nvs, "cpu_mode", cfg->cpu_mode), "cpu_mode");
     FOS_NVS_SET(nvs_set_u8(nvs, "brightness", cfg->brightness), "brightness");
@@ -645,4 +658,13 @@ const char *fos_config_gpio_pin_reserved(int pin)
     if (gpio_pin_is_memory_pad(pin)) return "SPI flash / PSRAM pad";
     if (esp_gpio_is_reserved(BIT64(pin))) return "claimed by a driver";
     return NULL;
+}
+
+void fos_usb_disk_config_changed(void)
+{
+    const fos_config_t *cfg = fos_config();
+    fos_usb_disk_config_t usb = {.replug_ms = cfg->usb_replug_ms};
+    strlcpy(usb.folder, cfg->usb_folder, sizeof(usb.folder));
+    strlcpy(usb.file, cfg->usb_file[0] ? cfg->usb_file : FOS_USB_VOLUME_FILE_DEFAULT, sizeof(usb.file));
+    fos_usb_disk_configure(&usb);
 }

@@ -146,6 +146,7 @@ suite "app.frame.fast, paper and color, in every phase":
   teardown:
     boardPanelFormat = 0
     boardPanelFast = false
+    boardPanelPaper = false
 
   test "an ESP32 LCD (the SenseCAP Indicator): fast, color, in an event too":
     onBoard(PanelFormatRgb565, newImage565(W, H)).expectEverywhere(fast = true, paper = false, color = true)
@@ -168,6 +169,22 @@ suite "app.frame.fast, paper and color, in every phase":
     check not panelNameIsFast("waveshare.EPD_4in2")
     check not panelNameIsFast("EPD_4in2_BW")
     check not panelNameIsFast("lcd.st7789_320x240")
+
+  test "a USB stick for a display (USB_DISK, a Samsung EMDX): RGB565, slow, paper and color":
+    # fos_display_paper at init: the picture is drawn in RGB565 and shown on
+    # the display's e-paper.
+    boardPanelPaper = true
+    onBoard(PanelFormatRgb565, newImage565(W, H)).expectEverywhere(fast = false, paper = true, color = true)
+
+  test "a USB disk's display by name, as a plane's render names it":
+    check panelNameIsPaper("usb.disk")
+    check panelNameIsPaper("USB_DISK")
+    check panelNameIsPaper("samsung.em32dx_usb")
+    check panelNameIsPaper("samsung.em32dx")
+    check not panelNameIsPaper("lcd.st7789_320x240")
+    check not panelNameIsPaper("LCD_ST7701S_480x480")
+    check panelIsPaper("samsung.em32dx")
+    check not panelIsPaper("framebuffer")
 
   test "a 13.3 inch color e-paper on 8 MB draws in RGB565 and is still e-paper":
     onBoard(7, newImage565(W, H)).expectEverywhere(fast = false, paper = true, color = true)

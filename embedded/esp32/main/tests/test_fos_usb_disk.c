@@ -318,6 +318,25 @@ static void test_read_whole(void)
     free(pixels);
 }
 
+static void test_fit(void)
+{
+    const size_t reserve = 1536u * 1024u, mb = 1024u * 1024u;
+    int w = 2560, h = 1440;
+    fos_usb_volume_fit(&w, &h, 16u * mb, reserve);
+    CHECK(w == 2560 && h == 1440, "an EM32DX on 16 MB at its own size: %dx%d", w, h);
+    fos_usb_volume_fit(&w, &h, 8u * mb, reserve);
+    CHECK(w == 1280 && h == 720, "and halved on 8 MB: %dx%d", w, h);
+    w = 1440, h = 2560;
+    fos_usb_volume_fit(&w, &h, 8u * mb, reserve);
+    CHECK(w == 720 && h == 1280, "upright too: %dx%d", w, h);
+    w = 1920, h = 1080;
+    fos_usb_volume_fit(&w, &h, 8u * mb, reserve);
+    CHECK(w == 1920 && h == 1080, "1920x1080 fits 8 MB: %dx%d", w, h);
+    w = 101, h = 4000;
+    fos_usb_volume_fit(&w, &h, 0, reserve);
+    CHECK(w == 101 && h == 4000, "never under 64 a side: %dx%d", w, h);
+}
+
 static void test_root_and_files(void)
 {
     /* No folder: the picture in the root. */
@@ -422,6 +441,11 @@ static void test_names(void)
     longest[70] = 0;
     fos_usb_volume_file_name(longest, 5, "bmp", name, sizeof(name));
     CHECK(strcmp(name, "frameos-5.bmp") == 0, "a name too long is the default: %s", name);
+    CHECK(fos_usb_volume_pattern_ok("frameos-{n}") && fos_usb_volume_pattern_ok("picture"), "patterns");
+    CHECK(!fos_usb_volume_pattern_ok("") && !fos_usb_volume_pattern_ok("a/{n}") && !fos_usb_volume_pattern_ok("x."),
+          "patterns FAT refuses");
+    CHECK(!fos_usb_volume_pattern_ok("{n}{n}{n}{n}{n}{n}"), "a pattern whose numbers make it too long");
+    CHECK(fos_usb_volume_pattern_ok("{n}{n}{n}{n}"), "one whose numbers fit");
     CHECK(fos_usb_volume_name_ok("SAMSUNG_E-Paper"), "the EMDX's folder");
     CHECK(fos_usb_volume_name_ok("My pictures (2)"), "spaces and brackets");
     CHECK(!fos_usb_volume_name_ok(""), "empty");
@@ -443,6 +467,7 @@ int main(void)
     test_pictures();
     test_read_whole();
     test_root_and_files();
+    test_fit();
     test_writes();
     test_names();
     printf("%d checks, %d failures\n", g_checks, g_failures);

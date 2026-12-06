@@ -4,12 +4,14 @@
 // solid colour and reports what it was asked.
 import { createHash, generateKeyPairSync, randomBytes, randomUUID } from "node:crypto";
 import { inflateRawSync } from "node:zlib";
-import { asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { zipSync } from "fflate";
+import sharp from "sharp";
 import { NextRequest } from "next/server";
 import {
   billingPlans,
   createDb,
+  frameAssetFiles,
   frameCommands,
   frameLogs,
   frames,
@@ -320,6 +322,38 @@ describe("the render pull", () => {
     expect(renders[0]).toMatchObject({ height: 800, width: 480 });
     const body = Buffer.from(await response.arrayBuffer());
     expect(body.readUInt16LE(6)).toBe(800);
+  });
+
+  it("hands a USB disk the scene as a PNG, upright and its own, never a bitmap's", async () => {
+    const accountId = await signIn();
+    await subscribe(accountId, 1);
+    const { frame, token } = await createFrame(accountId);
+    painted = [200, 10, 20];
+    // A turned frame's board asks for the upright picture, rotate 0 (docs/usb-disk.md).
+    const usbPanel = "width=480&height=800&format=9";
+    const png = { "x-frameos-picture": "png", "x-frameos-picture-max": "2000000" };
+    const first = await pull(frame.id, token, usbPanel, png);
+    expect(first.status).toBe(200);
+    expect(first.headers.get("content-type")).toBe("image/png");
+    expect(renders[0]).toMatchObject({ height: 800, width: 480 });
+    expect(renders[0]?.pack).toBeUndefined();
+    const body = Buffer.from(await first.arrayBuffer());
+    const { data, info } = await sharp(body).raw().toBuffer({ resolveWithObject: true });
+    expect([info.width, info.height]).toEqual([480, 800]);
+    expect([...data.subarray(0, 3)]).toEqual([200, 10, 20]);
+    // The frame's image in the workspace: the board keeps none to send.
+    const [kept] = await db
+      .select()
+      .from(frameAssetFiles)
+      .where(and(eq(frameAssetFiles.frameId, frame.id), eq(frameAssetFiles.path, ".frame/image")));
+    expect(kept?.contentType).toBe("image/png");
+    const etag = first.headers.get("etag")!;
+    expect((await pull(frame.id, token, usbPanel, { ...png, "if-none-match": etag })).status).toBe(304);
+    // The same panel asking for its bitmap is not handed the PNG.
+    const bitmap = await pull(frame.id, token, usbPanel);
+    expect(bitmap.headers.get("content-type")).toBe("application/octet-stream");
+    expect(Buffer.from(await bitmap.arrayBuffer()).subarray(0, 4).toString("latin1")).toBe("FOSB");
+    expect(renders).toHaveLength(2);
   });
 
   it("draws the scene the device is on, unless a switch it has not taken is waiting", async () => {

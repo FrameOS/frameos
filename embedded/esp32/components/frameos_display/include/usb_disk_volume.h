@@ -10,10 +10,10 @@
  * usb_disk_panel.c puts it on the USB port, and main/tests/test_fos_usb_disk.c
  * checks it sector by sector.
  *
- * The panel buffer is RGB565, little-endian, the panel's rows. A frame turned
- * 90 or 270 degrees has its picture turned back in the BMP: such a display
- * turns a picture itself (its own portrait or landscape setting), so the file
- * holds the scene upright, as it was drawn.
+ * The panel buffer is RGB565, little-endian, the picture's rows, upright: a
+ * frame turned 90 or 270 degrees draws on a canvas of the turned shape and is
+ * never turned by the board (fos_rotation is 0 on a USB disk), because such a
+ * display turns a portrait picture itself.
  */
 #pragma once
 
@@ -72,10 +72,22 @@ size_t fos_usb_volume_overlay_bytes(uint32_t capacity);
  * not "." or "..", no leading or trailing space or dot. "" is a valid folder
  * (the root) and no valid file name. */
 bool fos_usb_volume_name_ok(const char *name);
+/* Whether `pattern` names a file on the stick: with each "{n}" a picture's
+ * number of up to ten digits, a valid name of at most 58 bytes (an extension
+ * goes after it). */
+bool fos_usb_volume_pattern_ok(const char *pattern);
 /* The file's name: `pattern` (a bad or empty one is FOS_USB_VOLUME_FILE_DEFAULT)
  * with "{n}" replaced by `number`, then "." and `extension`. */
 void fos_usb_volume_file_name(const char *pattern, uint32_t number, const char *extension, char *out,
                               size_t len);
+
+/* The size a frame renders its USB disk's picture at on the device: the
+ * frame's `width` x `height`, halved (each side, rounded down) until the
+ * RGB565 canvas, which is the panel buffer, and `reserve` bytes beside it fit
+ * `psram` bytes, and no smaller than 64 pixels a side. The display scales the
+ * picture to its glass: half a 2560x1440 EM32DX's on an 8 MB board. Only the
+ * board renders at this size: a plane draws a thin client's at the whole. */
+void fos_usb_volume_fit(int *width, int *height, size_t psram, size_t reserve);
 
 /* A new stick for `pic`: `seen` takes fos_usb_volume_seen_bytes (for a file
  * handed in, (file_len / 512 + 8) / 8), `overlay`

@@ -72,6 +72,16 @@ size_t fos_usb_volume_overlay_bytes(uint32_t capacity)
     return (size_t)capacity * (SECTOR + 2u * sizeof(uint32_t) + 2u * sizeof(uint16_t));
 }
 
+void fos_usb_volume_fit(int *width, int *height, size_t psram, size_t reserve)
+{
+    if (!width || !height) return;
+    while (*width / 2 >= 64 && *height / 2 >= 64 &&
+           (size_t)*width * (size_t)*height * 2u + reserve > psram) {
+        *width /= 2;
+        *height /= 2;
+    }
+}
+
 bool fos_usb_volume_name_ok(const char *name)
 {
     if (!name) return false;
@@ -84,6 +94,25 @@ bool fos_usb_volume_name_ok(const char *name)
         if (c < 0x20 || c > 0x7E || strchr("\"*/:<>?\\|", c)) return false;
     }
     return true;
+}
+
+bool fos_usb_volume_pattern_ok(const char *pattern)
+{
+    if (!pattern || !*pattern) return false;
+    char name[FOS_USB_VOLUME_NAME_MAX + 16];
+    size_t at = 0;
+    for (const char *p = pattern; *p; p++) {
+        if (at + 11 >= sizeof(name)) return false;
+        if (p[0] == '{' && p[1] == 'n' && p[2] == '}') {
+            memcpy(name + at, "4294967295", 10);
+            at += 10;
+            p += 2;
+        } else {
+            name[at++] = *p;
+        }
+    }
+    name[at] = 0;
+    return at + 5 < FOS_USB_VOLUME_NAME_MAX && fos_usb_volume_name_ok(name);
 }
 
 void fos_usb_volume_file_name(const char *pattern, uint32_t number, const char *extension, char *out,

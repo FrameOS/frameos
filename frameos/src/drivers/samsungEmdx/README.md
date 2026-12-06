@@ -6,6 +6,12 @@ The driver for Samsung's networked color e-paper displays: the 32" EM32DX
 FrameOS) renders the scene and the display downloads the picture from it over
 the local network. Nothing is wired to the frame.
 
+An EM32DX can also be driven with no network at all, by an ESP32-S3 plugged
+into its USB port that poses as a USB stick: the devices "via an ESP32-S3
+thin client on its USB" and "native on an ESP32-S3 on its USB"
+(`docs/usb-disk.md`). The display must be removed from Samsung's E-Paper
+app for that.
+
 ## Setting it up
 
 1. On the display, turn on network control (MDC) and note its IP address and

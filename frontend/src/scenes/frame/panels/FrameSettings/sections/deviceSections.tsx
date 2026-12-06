@@ -19,6 +19,9 @@ import {
   partialRefreshDefaultsByDevice,
   partialRefreshDevices,
   samsungEmdxDevices,
+  usbDiskDeviceFolders,
+  usbDiskDevices,
+  usbDiskThinDevices,
   virtualColorModes,
 } from '../../../../../devices'
 import type { FrameType } from '../../../../../types'
@@ -244,6 +247,19 @@ export function DeviceSettingsSection(): JSX.Element {
                       nextDeviceConfig.hardwarePreset = 'custom'
                       shouldUpdateDeviceConfig = true
                     }
+                    // The EM32DX's thin client is always the backend's to render
+                    // (the backend forces it too) and its native driver renders on
+                    // the board: keep renderMode in step for the SPA's own readers.
+                    const nextRenderMode = usbDiskThinDevices.has(nextDevice)
+                      ? 'remote'
+                      : usbDiskThinDevices.has(previousDevice) && nextDevice === 'samsung.em32dx_usb'
+                        ? 'local'
+                        : undefined
+                    if (nextRenderMode) {
+                      delete nextDeviceConfig.render_mode
+                      nextDeviceConfig.renderMode = nextRenderMode
+                      shouldUpdateDeviceConfig = true
+                    }
                     if (shouldUpdateDeviceConfig) {
                       nextValues.device_config = nextDeviceConfig
                     }
@@ -307,6 +323,34 @@ export function DeviceSettingsSection(): JSX.Element {
               tooltip="The port on the frame the display downloads the picture from, open only while a picture is sent. Leave empty for any free port; set one if a firewall sits between the two."
             >
               <NumberTextInput name="emdxServePort" placeholder="any" />
+            </Field>
+          </Group>
+        ) : null}
+        {usbDiskDevices.has(frameForm.device ?? '') ? (
+          <Group name="device_config">
+            <Field
+              name="usbFolder"
+              label="Folder on the stick"
+              tooltip="Where the display looks for pictures. Leave empty for the display's own folder; / is the stick's root."
+            >
+              <TextInput
+                name="usbFolder"
+                placeholder={usbDiskDeviceFolders[frameForm.device ?? ''] ?? "/ (the stick's root)"}
+              />
+            </Field>
+            <Field
+              name="usbFile"
+              label="File name"
+              tooltip="The picture's name on the stick, without its extension. {n} is the picture's number, so each picture gets a new name."
+            >
+              <TextInput name="usbFile" placeholder="frameos-{n}" />
+            </Field>
+            <Field
+              name="usbReplugMs"
+              label="Unplug between pictures (ms)"
+              tooltip="How long the stick is unplugged before a new picture, so the display reads it again. 0 means no replug: the display is told the stick changed instead."
+            >
+              <NumberTextInput name="usbReplugMs" placeholder="1500" />
             </Field>
           </Group>
         ) : null}

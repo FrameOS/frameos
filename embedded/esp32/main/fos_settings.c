@@ -28,6 +28,8 @@
 #include "fos_voice.h"
 #include "fos_wifi.h"
 #include "frameos_nim.h"
+#include "frameos_display.h"
+#include "usb_disk_panel.h"
 
 static const char *TAG = "fos_settings";
 
@@ -486,6 +488,51 @@ static bool settings_pin_usable(const char *key, int pin)
 }
 
 /* Apply the `frame` object. Returns true when anything changed. */
+bool fos_settings_usb_disk(const cJSON *obj, fos_config_t *config, bool camel)
+{
+    bool changed = false;
+    const cJSON *folder = cJSON_GetObjectItem(obj, camel ? "usbFolder" : "usb_folder");
+    if (cJSON_IsString(folder)) {
+        /* "" and "/" are the root; a name a stick cannot hold is refused. */
+        const char *name = strcmp(folder->valuestring, "/") == 0 ? "" : folder->valuestring;
+        if ((!name[0] || fos_usb_volume_name_ok(name)) && strcmp(config->usb_folder, name) != 0) {
+            strlcpy(config->usb_folder, name, sizeof(config->usb_folder));
+            changed = true;
+        }
+    }
+    const cJSON *file = cJSON_GetObjectItem(obj, camel ? "usbFile" : "usb_file");
+    if (cJSON_IsString(file) && strlen(file->valuestring) < sizeof(config->usb_file) &&
+        fos_usb_volume_pattern_ok(file->valuestring) && strcmp(config->usb_file, file->valuestring) != 0) {
+        strlcpy(config->usb_file, file->valuestring, sizeof(config->usb_file));
+        changed = true;
+    }
+    const cJSON *replug = cJSON_GetObjectItem(obj, camel ? "usbReplugMs" : "usb_replug_ms");
+    if (cJSON_IsNumber(replug) && replug->valuedouble >= 0 && replug->valuedouble <= 60000 &&
+        config->usb_replug_ms != (uint16_t)replug->valuedouble) {
+        config->usb_replug_ms = (uint16_t)replug->valuedouble;
+        changed = true;
+    }
+    return changed;
+}
+
+bool fos_settings_usb_size(const cJSON *obj, fos_config_t *config, bool camel)
+{
+    bool changed = false;
+    const char *keys[2] = {camel ? "usbWidth" : "usb_width", camel ? "usbHeight" : "usb_height"};
+    uint16_t *sides[2] = {&config->usb_width, &config->usb_height};
+    for (int i = 0; i < 2; i++) {
+        const cJSON *side = cJSON_GetObjectItem(obj, keys[i]);
+        if (!cJSON_IsNumber(side)) continue;
+        double px = side->valuedouble;
+        if (px != 0 && (px < 64 || px > 8192)) continue;
+        if (*sides[i] != (uint16_t)px) {
+            *sides[i] = (uint16_t)px;
+            changed = true;
+        }
+    }
+    return changed;
+}
+
 static bool apply_frame_settings(const cJSON *frame)
 {
     fos_config_t *config = fos_config();
@@ -510,6 +557,9 @@ static bool apply_frame_settings(const cJSON *frame)
             /* The next pass renders the other way, now rather than an
              * interval from now (docs/server-rendering.md). */
             fos_client_render_mode_changed();
+            /* A USB disk keeps a canvas, at a size by its memory, only where
+             * it renders (main.c): the other way round takes a boot. */
+            if (fos_display_usb_disk()) s_restart_after_apply = true;
         }
     }
 
@@ -655,6 +705,16 @@ static bool apply_frame_settings(const cJSON *frame)
         changed = true;
         /* A canvas that is the panel buffer turns only at a boot (main.c). */
         if (fos_rotation_canvas_bound() && config->auto_rotate) s_restart_after_apply = true;
+    }
+    /* The USB disk (usb_disk_panel.h): where the picture goes on the stick
+     * and how it is put in, live from the next picture; its size at a boot. */
+    if (fos_settings_usb_disk(frame, config, true)) {
+        changed = true;
+        fos_usb_disk_config_changed();
+    }
+    if (fos_settings_usb_size(frame, config, true)) {
+        changed = true;
+        if (fos_display_usb_disk()) s_restart_after_apply = true;
     }
     /* The click of a press on the glass. Live: asked on every press. */
     const cJSON *touch_beep = cJSON_GetObjectItem(frame, "touchBeep");
@@ -1062,6 +1122,17 @@ void fos_settings_describe_changes(const fos_config_t *before, const fos_config_
     }
     if (before->auto_rotate != after->auto_rotate) {
         change_append(out, out_len, "auto_rotate", after->auto_rotate ? "true" : "false");
+    }
+    if (strcmp(before->usb_folder, after->usb_folder) != 0) {
+        change_append(out, out_len, "usb_folder", after->usb_folder[0] ? after->usb_folder : "/");
+    }
+    if (strcmp(before->usb_file, after->usb_file) != 0) change_append(out, out_len, "usb_file", after->usb_file);
+    if (before->usb_replug_ms != after->usb_replug_ms) {
+        change_append_int(out, out_len, "usb_replug", (long)after->usb_replug_ms);
+    }
+    if (before->usb_width != after->usb_width) change_append_int(out, out_len, "usb_width", (long)after->usb_width);
+    if (before->usb_height != after->usb_height) {
+        change_append_int(out, out_len, "usb_height", (long)after->usb_height);
     }
     if (before->click_sounds != after->click_sounds) {
         change_append(out, out_len, "click_sounds", fos_config_click_sounds_name(after->click_sounds));

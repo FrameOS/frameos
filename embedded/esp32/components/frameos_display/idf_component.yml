@@ -1,0 +1,9 @@
+dependencies:
+  # The USB disk panel (usb_disk_panel.c): TinyUSB's mass storage device on
+  # the ESP32-S3's OTG port, configured by tusb/tusb_config.h. The S31 image
+  # takes esp_tinyusb for its console instead (main/idf_component.yml) and has
+  # no USB disk; the C3 has no OTG port.
+  espressif/tinyusb:
+    version: "~0.18.0"
+    rules:
+      - if: "target == esp32s3"

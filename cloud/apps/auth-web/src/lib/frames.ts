@@ -653,6 +653,14 @@ export const esp32AutoRotateFrameSettingsMinVersion = "2026.11.17";
 export const esp32AutoRotateFrameSettingKeys = new Set<string>(
   contractSettingKeysSince("esp32", esp32AutoRotateFrameSettingsMinVersion),
 );
+// 2026.12.2: the USB disk (a board reporting the USB_DISK panel,
+// docs/usb-disk.md): `usb_folder`, `usb_file`, `usb_replug_ms` live from the
+// next picture, `usb_width`, `usb_height` at a restart. The device does not
+// report them back (no frame page of its own), so they are not adopted.
+export const esp32UsbDiskFrameSettingsMinVersion = "2026.12.2";
+export const esp32UsbDiskFrameSettingKeys = new Set<string>(
+  [...contractSettingKeysSince("esp32", esp32UsbDiskFrameSettingsMinVersion)].filter((key) => key.startsWith("usb_")),
+);
 
 // An IANA zone name as the device console and fos_tz accept it
 // ("Europe/Brussels", "UTC", "America/Argentina/Buenos_Aires"); the tzdata

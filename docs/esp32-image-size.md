@@ -2004,6 +2004,24 @@ v2026.12.0 (#1244's firmware-size comment): +1,104 bytes, of which the
 display drivers +700, the string pool +234, the firmware shell +90 and the
 Nim core +87; the S31 image +1,024.
 
+## The USB disk (2026-12-06)
+
+The `USB_DISK` panel (docs/usb-disk.md): the S3 as a USB stick for a display
+that shows one, on TinyUSB's mass storage device (`espressif/tinyusb` 0.18,
+the S3's alone: `components/frameos_display/idf_component.yml`). Measured by
+`esp_idf_size --files` on a local 8 MB S3 build: TinyUSB's device stack
+10,857 bytes of code and 48 of rodata (`usbd.c` 3,227, `dcd_dwc2.c` 3,182,
+`msc_device.c` 2,152, `tusb_fifo.c` 1,013 and the rest), the volume
+(`usb_disk_volume.c`, a FAT16 stick computed sector by sector, nothing of it
+kept) 3,169, the panel (`usb_disk_panel.c`) 2,428: about 16.5 KB, and the
+settings, console keys and the thin client's PNG pull in `fos_client.c` a few
+hundred bytes more. Internal RAM: 2.8 KB of TinyUSB's `.bss` (the 2 KB
+endpoint buffer most of it) and 0.7 KB of the panel's; the overlay that keeps
+what a host writes (128 KB) and the seen map are PSRAM, allocated only when a
+USB disk starts. Nothing was cut to make room: the S3 image has no other way
+to be a stick, and the S31 (whose USB is its console's) and the C3 (no OTG
+port) build none of it.
+
 ## The cuts that change nothing, and the ones declined
 
 Built side by side against main, each measured alone, each green on CI:

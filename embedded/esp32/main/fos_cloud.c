@@ -3292,6 +3292,10 @@ static void ws_handle_set_settings(const cJSON *root, const cJSON *id)
         if (cJSON_IsTrue(auto_rotate) && !config->auto_rotate && fos_rotation_canvas_bound()) auto_rotate_restart = true;
         config->auto_rotate = cJSON_IsTrue(auto_rotate);
     }
+    /* The USB disk (usb_disk_panel.h): where the picture goes and how it is
+     * put in, live from the next picture; its size at a boot. */
+    if (fos_settings_usb_disk(settings, config, false)) fos_usb_disk_config_changed();
+    if (fos_settings_usb_size(settings, config, false) && fos_display_usb_disk()) auto_rotate_restart = true;
     /* Tap and click sounds ("silent", "normal"; a newer mode is normal here).
      * Live: fos_buzzer.c reads it at every click. */
     const cJSON *click_sounds = cJSON_GetObjectItem(settings, "click_sounds");
@@ -3329,9 +3333,13 @@ static void ws_handle_set_settings(const cJSON *root, const cJSON *id)
     const cJSON *render_mode = cJSON_GetObjectItem(settings, "render_mode");
     bool render_mode_said = cJSON_IsString(render_mode);
     if (render_mode_said) {
+        fos_render_mode_t was = config->render_mode;
         config->render_mode = strcmp(render_mode->valuestring, "remote") == 0 || !fos_client_local_render_capable()
                                   ? FOS_RENDER_REMOTE
                                   : FOS_RENDER_LOCAL;
+        /* A USB disk keeps a canvas, at a size by its memory, only where it
+         * renders (main.c): the other way round takes a boot. */
+        if (was != config->render_mode && fos_display_usb_disk()) auto_rotate_restart = true;
     }
     /* Per-request HTTP body ceiling: handed to frameos_nim_init once at boot
      * (main.c), so a change takes the same deferred reboot as rotate. Same

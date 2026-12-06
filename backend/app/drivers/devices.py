@@ -76,6 +76,21 @@ SAMSUNG_EMDX_DEVICES = {
     "samsung.em32dx",
     "samsung.em13dx",
 }
+# A display that shows what it finds on a USB stick, behind an ESP32-S3 that is
+# the stick (embedded/esp32 USB_DISK, docs/usb-disk.md): any such display, and
+# Samsung's EMDX that way, its scenes rendered on the board (native) or by the
+# control plane (the thin client, always remote). No Pi driver.
+USB_DISK_DEVICES = {
+    "usb.disk",
+    "samsung.em32dx_usb",
+    "samsung.em32dx_usb_thin",
+}
+USB_DISK_THIN_DEVICES = {"samsung.em32dx_usb_thin"}
+# The folder each one's display reads (usb_folder), where it is not the root.
+USB_DISK_DEVICE_FOLDERS = {
+    "samsung.em32dx_usb": "SAMSUNG_E-Paper",
+    "samsung.em32dx_usb_thin": "SAMSUNG_E-Paper",
+}
 VIRTUAL_OUTPUT_DEVICES = {
     "http.upload",
     "web_only",
@@ -128,6 +143,11 @@ NATIVE_DEVICE_DIMENSIONS = {
     # Samsung EMDX color e-paper (Spectra 6), on the network.
     "samsung.em32dx": (2560, 1440),
     "samsung.em13dx": (1600, 1200),
+    # A USB disk (embedded/esp32 USB_DISK): a TV's 1920x1080 unless the frame
+    # says otherwise, and the EM32DX's own size.
+    "usb.disk": (1920, 1080),
+    "samsung.em32dx_usb": (2560, 1440),
+    "samsung.em32dx_usb_thin": (2560, 1440),
     # ESP32 thin-client OLED (embedded/esp32 OLED_SSD1306_72x40); no Pi driver.
     "oled.ssd1306_72x40": (72, 40),
     # The Seeed SenseCAP Indicator's RGB LCD (embedded/esp32 LCD_ST7701S_480x480); no Pi driver.

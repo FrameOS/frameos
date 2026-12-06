@@ -1,0 +1,76 @@
+/*
+ * The USB disk panel (USB_DISK): an ESP32-S3 that is a USB stick for a
+ * display that shows what it finds on one (a Samsung EMDX reads its
+ * SAMSUNG_E-Paper folder). Each picture is a new stick of one file
+ * (usb_disk_volume.h): a 24-bit BMP computed from the panel buffer as the
+ * display reads it, or a file handed in whole (a thin client's PNG, drawn by
+ * the control plane). Between pictures the stick is unplugged and plugged
+ * back in software (the EMDX copies a stick's pictures only when one is put
+ * in), or, with no replug, tells the host its medium changed.
+ *
+ * The chip's USB port is the display's: the OTG controller takes the PHY from
+ * USB-Serial/JTAG, so the console is the UART's alone (main.c claims the
+ * pads for it, fos_usb_pads_claim).
+ * Only on an ESP32-S3; elsewhere the panel does not start.
+ */
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "usb_disk_volume.h"
+
+/* How long a picture waits for the host to read it whole, by default. */
+#define FOS_USB_DISK_READ_WAIT_MS 60000u
+/* How long a replug stays unplugged, by default: what the EMDX took. */
+#define FOS_USB_DISK_REPLUG_MS 1500u
+/* The size a USB disk's picture is when nothing says otherwise. */
+#define FOS_USB_DISK_WIDTH 1920
+#define FOS_USB_DISK_HEIGHT 1080
+/* What the renders keep beside the canvas (frameos_display.c's
+ * FOS_RENDER_PSRAM_RESERVE), for fos_usb_volume_fit. */
+#define FOS_USB_DISK_PSRAM_RESERVE (1536u * 1024u)
+
+typedef struct {
+    char folder[FOS_USB_VOLUME_NAME_MAX]; /* "" the root */
+    char file[FOS_USB_VOLUME_NAME_MAX];   /* the file's name, "{n}" its number; "" the default */
+    uint32_t replug_ms;                   /* 0: no replug, a medium change instead */
+    uint32_t read_wait_ms;                /* 0: FOS_USB_DISK_READ_WAIT_MS */
+} fos_usb_disk_config_t;
+
+/* Whether this firmware can be a USB disk (an ESP32-S3 build). */
+bool fos_usb_disk_available(void);
+/* Before the panel starts: where the picture goes and how it is put in. */
+void fos_usb_disk_configure(const fos_usb_disk_config_t *config);
+/* The panel buffer's picture: RGB565, `width` x `height`, upright (the
+ * display turns it, not the frame: frameos_display.c gives the panel the
+ * canvas's shape). */
+void fos_usb_disk_set_picture(int width, int height);
+
+/* The panel table's entry points. Init starts the stick (no medium until
+ * the first picture) and is 0 when it runs; display shows the panel buffer
+ * and returns once the host has read it whole, none took the stick, or the
+ * read wait ran out. Clear and sleep do nothing: the display keeps what it
+ * showed. */
+int fos_usb_disk_init(void);
+void fos_usb_disk_clear(void);
+void fos_usb_disk_display(uint8_t *buf);
+void fos_usb_disk_sleep(void);
+
+/* A file the stick serves as it is, `len` bytes of `extension` ("png"): a
+ * thin client's picture. The stick holds `bytes` until the next picture is
+ * in and then calls `release(bytes)`. Returns at once (the host reads it
+ * from memory meanwhile); false when the stick is not running (then `bytes`
+ * is the caller's still). */
+bool fos_usb_disk_show_file(uint8_t *bytes, size_t len, const char *extension, void (*release)(void *));
+
+typedef struct {
+    bool running;      /* the stick is on the USB port */
+    bool host;         /* a host has it (configured) */
+    uint32_t number;   /* the picture it serves, 0 none yet */
+    bool read_whole;   /* the host has read that picture to its end */
+    uint32_t read_ms;  /* how long that took from its plug-in, 0 not yet */
+    uint32_t file_bytes;
+} fos_usb_disk_status_t;
+void fos_usb_disk_status(fos_usb_disk_status_t *out);

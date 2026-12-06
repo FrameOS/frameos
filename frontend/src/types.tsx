@@ -351,6 +351,14 @@ export interface FrameType {
     emdxPin?: string
     emdxMac?: string
     emdxServePort?: number
+    /** The USB disk (device `usb.disk`, `samsung.em32dx_usb*`; docs/usb-disk.md): the
+     * folder on the stick (unset or "" = the device's own, "/" = the root), the file
+     * name without its extension (`{n}` = the picture's number; unset = frameos-{n})
+     * and how long the stick is unplugged between pictures (ms, 0 = no replug;
+     * unset = 1500). The picture's size is the frame's width and height. */
+    usbFolder?: string
+    usbFile?: string
+    usbReplugMs?: number
     psramMB?: number
     /** ESP32 power management, backend-managed frames.
      *
@@ -521,6 +529,15 @@ export interface FrameType {
   click_sounds?: ClickSounds
   /** ESP32: auto-rotate by the accelerometer (`auto_rotate`); unset = off. */
   auto_rotate?: boolean
+  /** ESP32 USB disk (`hardware.panel` USB_DISK, docs/usb-disk.md, 2026.12.2+): the
+   * folder on the stick ("" or "/" = the root), the file name without its extension
+   * (`{n}` = the picture's number), how long the stick is unplugged between
+   * pictures (ms, 0 = no replug), and the picture's size (0 = 1920x1080; a restart). */
+  usb_folder?: string
+  usb_file?: string
+  usb_replug_ms?: number
+  usb_width?: number
+  usb_height?: number
   /** ESP32: the chip's clock, 160 MHz (battery) or 240 (performance); unset = auto. */
   cpu_mode?: CpuMode
   /** ESP32: where its scenes run (docs/server-rendering.md); unset = on the frame. */
