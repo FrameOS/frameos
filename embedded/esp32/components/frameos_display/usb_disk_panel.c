@@ -211,7 +211,9 @@ static void usb_task(void *arg)
             pending = s_pending_set;
             xSemaphoreGive(s_lock);
             if (pending && !s_present) {
+                /* Put in with its first picture: a stick, as any other. */
                 take_pending("first");
+                tud_connect();
             } else if (pending && s_config.replug_ms > 0) {
                 /* Out and in again: the EMDX copies a stick's pictures
                  * when one is put in, and only then. */
@@ -277,6 +279,13 @@ static bool start_stick(void)
         s_problem = "the USB stack would not start";
         return false;
     }
+    /* Off the bus until the first picture is in (usb_task): a host that
+     * takes an empty stick looks once and does not look again when a disk
+     * comes in. The EM32DX read a first picture that came within a few
+     * seconds of the board's boot and never one that came 20 s later (a
+     * render on the board, 2026-12-06). A host debounces a plug for 100 ms,
+     * so the moment tusb_init was on the bus is not seen. */
+    tud_disconnect();
     if (xTaskCreatePinnedToCore(usb_task, "fos_usb_disk", USB_TASK_STACK, NULL, 5, NULL, 0) != pdPASS) {
         ESP_LOGE(TAG, "no room for the USB task");
         s_problem = "no room for the USB task";

@@ -82,7 +82,11 @@ When a render is done (`fos_usb_disk_display`, on the display's refresh task):
    every picture by its name, and a name it has seen shows that copy, not the
    file on the stick. The board takes its numbers from NVS a thousand at a
    time (one write a boot, none a picture), so a restart skips ahead; a board
-   whose NVS has none starts at a random thousand.
+   whose NVS has none starts at a random thousand. The first picture after a
+   boot goes in the same way: the stick stays off the bus until it has one,
+   because a host that takes an empty stick does not look again when a disk
+   comes in (the EM32DX read a first picture that came a few seconds after
+   the board's boot, and never one that came 20 seconds later).
 2. The display enumerates the stick (about half a second), looks at it
    (1.5 s), and reads the file whole: about 8 seconds for 11 MB on the
    EM32DX, 2 to 4 for a thin client's PNG. It shows the picture about a
@@ -98,7 +102,7 @@ task):
 
 | Event | Says |
 |---|---|
-| `usb_disk:start` | the stick is on the port: its folder, replug and picture size |
+| `usb_disk:start` | the board has the port, and puts the stick in with the first picture: its folder, replug and picture size |
 | `usb_disk:error` | it did not start, and why |
 | `usb_disk:in` | picture `<n>` went in: its file, its size and `change`, how (`first`, `replug`, `swap`, or `swap-unseen` when the host never asked while the disk was out) |
 | `usb_disk:read` | the host read it whole, `ms` after the plug (`hostMs`: when it took the stick) |
