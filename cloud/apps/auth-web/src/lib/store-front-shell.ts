@@ -126,6 +126,20 @@ export function withStoreFront(html: string, storeUrl: string, search: URLSearch
   return out;
 }
 
+/**
+ * Where the store front sends a visitor who is signed in: the scenes library,
+ * on the account origin (the scenes host's root may be another host), with the
+ * same query, so a shelf stays that shelf. The routes answer with a redirect
+ * before any HTML. Left to the SPA (`CloudStoreFront`, still the fallback), a
+ * signed-in visitor saw the intro above until the whole bundle had loaded,
+ * and only then went.
+ */
+export function scenesLibraryUrl(accountBaseUrl: string, search: URLSearchParams): string {
+  const url = new URL("/scenes", accountBaseUrl);
+  url.search = search.toString();
+  return url.toString();
+}
+
 /** The store front's answer: the shell's own response, its HTML given the store's head and intro. */
 export async function storeFrontResponse(
   shell: Response,

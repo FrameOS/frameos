@@ -76,6 +76,15 @@ vi.mock("node:dgram", async (importOriginal) => {
   };
 });
 
+// The store front answers a visitor who is signed in with a redirect, so the
+// session is a fixture too (none unless a test sets one).
+const sessionFixture = vi.hoisted(() => ({ profile: undefined as object | undefined }));
+
+vi.mock("../../../src/lib/session", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../src/lib/session")>();
+  return { ...actual, readSession: async () => sessionFixture.profile };
+});
+
 const { GET } = await import("./route");
 
 function get(url: string) {
@@ -88,6 +97,7 @@ describe("frames SPA shell", () => {
     delete process.env.FRAMEOS_ACCOUNT_APP_URL;
     delete process.env.FRAMEOS_SCENES_APP_URL;
     delete process.env.FRAMEOS_CLOUD_APP_URL;
+    sessionFixture.profile = undefined;
     readFile.mockResolvedValue(shell);
     lanFixtures.defaultRouteAddress = "10.4.0.47";
     lanFixtures.interfaces = {
@@ -314,6 +324,33 @@ describe("frames SPA shell", () => {
     expect(storeBody).toContain("cloud_signed_in:");
     const framesBody = await (await get("http://localhost:3000/frames")).text();
     expect(framesBody).not.toContain("FrameOS scene store");
+  });
+
+  // Signed in, the store front is the scenes library: the server says so with
+  // a redirect before any HTML, so the visitor never sees the store's intro
+  // while the SPA loads only to send them on (CloudStoreFront).
+  it("sends a visitor who is signed in from the store front to the scenes library", async () => {
+    process.env.FRAMEOS_CLOUD_APP_URL = "https://cloud.frameos.net";
+    process.env.FRAMEOS_SCENES_APP_URL = "https://scenes.frameos.net";
+    sessionFixture.profile = { providerIssuer: "test", providerSubject: "someone", accountId: "a" };
+    const { GET: root } = await import("../../route");
+    const response = await root(new NextRequest("https://scenes.frameos.net/?category=clocks"));
+    expect(response.status).toBe(307);
+    expect(response.headers.get("location")).toBe("https://cloud.frameos.net/scenes?category=clocks");
+    expect(response.headers.get("cache-control")).toBe("no-store");
+
+    delete process.env.FRAMEOS_SCENES_APP_URL;
+    const { GET: store } = await import("../../store/route");
+    const atStore = await store(new NextRequest("https://cloud.frameos.net/store?kind=layouts"));
+    expect(atStore.status).toBe(307);
+    expect(atStore.headers.get("location")).toBe("https://cloud.frameos.net/scenes?kind=layouts");
+
+    // Signed out, the same addresses are the store front's page.
+    sessionFixture.profile = undefined;
+    process.env.FRAMEOS_SCENES_APP_URL = "https://scenes.frameos.net";
+    const signedOut = await root(new NextRequest("https://scenes.frameos.net/?category=clocks"));
+    expect(signedOut.status).toBe(200);
+    expect(await signedOut.text()).toContain("<title>Clocks &amp; time | FrameOS scene store</title>");
   });
 
   it("substitutes the machine's LAN address for a localhost enrollment origin", async () => {

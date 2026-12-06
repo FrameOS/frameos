@@ -2,7 +2,13 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { storeCategories } from "./categories";
-import { storeFrontResponse, storeFrontTitle, storePageFor, withStoreFront } from "./store-front-shell";
+import {
+  scenesLibraryUrl,
+  storeFrontResponse,
+  storeFrontTitle,
+  storePageFor,
+  withStoreFront,
+} from "./store-front-shell";
 
 const storeUrl = "https://scenes.frameos.net/";
 
@@ -70,5 +76,17 @@ describe("store front shell", () => {
     const response = await storeFrontResponse(shell, storeUrl, new URLSearchParams());
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(await response.text()).toContain(storeFrontTitle);
+  });
+
+  it("sends a visitor who is signed in to the scenes library on the account origin, query and all", () => {
+    expect(scenesLibraryUrl("https://cloud.frameos.net", new URLSearchParams())).toBe(
+      "https://cloud.frameos.net/scenes",
+    );
+    expect(
+      scenesLibraryUrl("https://cloud.frameos.net/", new URLSearchParams("category=clocks")),
+    ).toBe("https://cloud.frameos.net/scenes?category=clocks");
+    expect(scenesLibraryUrl("http://localhost:3000", new URLSearchParams("kind=layouts"))).toBe(
+      "http://localhost:3000/scenes?kind=layouts",
+    );
   });
 });
