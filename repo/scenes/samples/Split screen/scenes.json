@@ -91,7 +91,7 @@
       }
     ],
     "settings": {
-      "category": "Art & galleries",
+      "category": "AI sample images",
       "backgroundColor": "#000000",
       "refreshInterval": 3600,
       "execution": "interpreted",
@@ -285,7 +285,7 @@
       }
     ],
     "settings": {
-      "category": "Art & galleries",
+      "category": "AI sample images",
       "backgroundColor": "#000000",
       "refreshInterval": 3600,
       "execution": "interpreted",

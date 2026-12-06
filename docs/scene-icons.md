@@ -40,9 +40,9 @@ warns. The rule is written twice, `frameos/src/frameos/scene_icon.nim`
 ## Category
 
 `settings.category` is the scene's category by its name, as people read it:
-`"Photos"`, `"Art & galleries"`, `"Clocks & time"`. People pick it from the store's
+`"Photos"`, `"Video"`, `"Clocks & time"`. People pick it from the store's
 category titles (the Category select in the scene's settings, the store's
-`categories.ts` / the SPA's `storeCategories.ts`): Photos, Art & galleries,
+`categories.ts` / the SPA's `storeCategories.ts`): Photos, AI sample images,
 Video, Clocks & time, Calendars & agendas, Weather, Transit, Home & dashboards, Games, Fun &
 animations, Notes & tools, AI & generative, Demos & examples, System (the
 frame's own apps, listed first on a frame), and Multi app
@@ -74,8 +74,8 @@ select, and is a category like any other.
   another of the store's. A layout is always on its kind's shelf (Device
   layouts for one made for a device, `settings.devices`; Multi app layouts
   for `settings.desktop`; else Single app layouts), whatever it names, and a scene never on a layout's. A title the store had before
-  (`formerTitles` in `categories.ts`: "Data & dashboards", "Fun & comics",
-  "Tools & utilities", "Real time") still files a scene under the shelf that
+  (`formerTitles` in `categories.ts`: "Art & galleries", "Data & dashboards",
+  "Fun & comics", "Tools & utilities", "Real time") still files a scene under the shelf that
   took its place.
 - **Not a screen**: the Real time shelf went on 2026-11-18. Which screen a
   scene is for is what it needs (docs/scene-store.md "What a scene needs"),

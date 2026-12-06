@@ -97,7 +97,7 @@ describe('normalizeCategory', () => {
 
 describe('getStoreCategory', () => {
   it('resolves slugs to categories and everything else to undefined', () => {
-    expect(getStoreCategory('art')?.title).toBe('Art & galleries')
+    expect(getStoreCategory('art')?.title).toBe('AI sample images')
     expect(getStoreCategory('nope')).toBeUndefined()
     expect(getStoreCategory(null)).toBeUndefined()
     expect(getStoreCategory(undefined)).toBeUndefined()
@@ -106,6 +106,7 @@ describe('getStoreCategory', () => {
 
 describe('categorySlugForTitle', () => {
   it("is the store category a scene names by its title (settings.category)", () => {
+    expect(categorySlugForTitle('AI sample images')).toBe('art')
     expect(categorySlugForTitle('Art & galleries')).toBe('art')
     expect(categorySlugForTitle(' Real time ')).toBe('fun')
     expect(categorySlugForTitle('Data & dashboards')).toBe('dashboards')
