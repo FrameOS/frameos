@@ -12,6 +12,10 @@ thin client on its USB" and "native on an ESP32-S3 on its USB"
 (`docs/usb-disk.md`). The display must be removed from Samsung's E-Paper
 app for that.
 
+And a self-hosted backend can drive one with no frame at all: a virtual
+frame whose **Display** is the EMDX (below, "From a backend's virtual
+frame").
+
 ## Setting it up
 
 1. On the display, turn on network control (MDC) and note its IP address and
@@ -85,6 +89,35 @@ service on TCP 38485 with Samsung's own certificate, which does not speak
 HTTP.
 
 The display's certificate is its own self-signed one and is not verified: the
+TLS keeps the PIN off the wire for a passive listener, nothing more. The
+picture itself travels as plain HTTP on the LAN, under a path made for that
+one push. That is also why a local network access code (docs/lan-access.md) is
+never drawn on an EMDX: it would leave the frame as an image.
+
+## From a backend's virtual frame
+
+A self-hosted backend's virtual frame (platform "Virtual frame (backend
+renderer)") renders its scenes on the backend. Under **Virtual frame** in its
+settings, **Display** puts each picture on an EM32DX or EM13DX as well, at the
+display's own size, turned by **Rotation**. The fields are this driver's,
+and **Wait for the display** says how long a picture is tried for.
+
+The backend speaks the same protocol (`backend/app/utils/samsung_mdc.py`, a
+port of this driver: keep the two alike) from its worker
+(`backend/app/tasks/virtual_display.py`), dithers the same way, and the
+display downloads the picture from the backend, at the frame's address under
+**Backend access** (or, when that is `localhost`, at the address the backend
+reached the display from, on the backend's port): the backend must be
+reachable from the display on the network, which a Docker install's published
+port is. A display that does not answer is asleep: the picture is tried every
+minute until it wakes, and a newer picture of the scene takes its place in
+the meantime. One that answers and fails is tried after a minute, then two,
+four, up to half an hour. A picture not taken within the wait (a day unless
+set) is given up, and the scene's next picture tries again. The log lines and
+the battery in the metrics are this driver's.
+
+FrameOS Cloud cannot do this: it cannot reach a display on your network.
+
 ## Colors
 
 The display has six inks (Spectra 6). Given a pure color (`#ff0000`,
@@ -97,11 +130,6 @@ display shows exactly the frame's dither, and the palette is yours to tune.
 The picture is fitted to the inks first, as every Spectra 6 frame's is
 (`colors.autoFit`, on by default: `panelPaletteForDevice` knows the EMDX).
 The same rule is the USB disk's (`docs/usb-disk.md` "Colors").
-
-TLS keeps the PIN off the wire for a passive listener, nothing more. The
-picture itself travels as plain HTTP on the LAN, under a path made for that
-one push. That is also why a local network access code (docs/lan-access.md) is
-never drawn on an EMDX: it would leave the frame as an image.
 
 ## Tested on
 

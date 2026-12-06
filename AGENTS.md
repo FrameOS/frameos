@@ -1601,7 +1601,11 @@
   quota pool (`countFramesForAccount` leaves them out).
 - Deliberately one-sided: assets and a color mode exist on the backend's
   virtual frame and not on the cloud's (yet); the plan gate and the hub
-  device exist on the cloud alone.
+  device exist on the cloud alone. So does, by nature, a backend's virtual
+  frame shown on a Samsung EMDX on the LAN (its `device`; the worker's
+  `app/tasks/virtual_display.py` pushes each picture and tries again every
+  minute while the display sleeps; `samsung_mdc.py` is the Linux driver's
+  protocol, `drivers/samsungEmdx`: keep the two alike).
 
 ## The browser flasher: `cloud/docs/flasher.md`
 

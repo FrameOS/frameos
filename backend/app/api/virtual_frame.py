@@ -24,6 +24,7 @@ the server API key does not).
 
 from __future__ import annotations
 
+import asyncio
 import hmac
 import io
 import urllib.parse
@@ -260,6 +261,14 @@ async def virtual_frame_states_payload(redis, frame: Frame) -> dict:
 
 
 def virtual_frame_dimensions(frame: Frame) -> tuple[int, int]:
+    """What the scene is drawn at: the frame's size, or on a display
+    (virtual_display.py) the display's own, turned by the frame's rotation."""
+    from .virtual_display import virtual_display_scene_size
+
+    on_display = virtual_display_scene_size(frame)
+    if on_display is not None:
+        return on_display
+
     def clamp(value, fallback):
         if not isinstance(value, int) or isinstance(value, bool):
             return fallback
@@ -309,7 +318,7 @@ async def _virtual_frame_png(
     scenes_override: list | None = None,
     scene_id_override: str | None = None,
 ) -> bytes:
-    png, _next_render = await _virtual_frame_render(
+    png, _next_render, _display = await _virtual_frame_render(
         db, redis, frame, scenes_override=scenes_override, scene_id_override=scene_id_override
     )
     return png
@@ -322,13 +331,18 @@ async def _virtual_frame_render(
     *,
     scenes_override: list | None = None,
     scene_id_override: str | None = None,
-) -> tuple[bytes, int | None]:
-    """The picture, and when the scene it drew wants the next one
+) -> tuple[bytes, int | None, bytes | None]:
+    """The picture, when the scene it drew wants the next one
     (next_render_seconds: its nextSleep, else its refresh interval; None when
-    the render did not say)."""
+    the render did not say), and for a frame on a display (virtual_display.py)
+    the display's own picture, else None."""
     from PIL import Image
 
+    from .virtual_display import virtual_display, virtual_display_frame_json, virtual_display_pictures
+
     width, height = virtual_frame_dimensions(frame)
+    on_display = virtual_display(frame) is not None
+    photo_palette: list[str] = []
     scene_states = await get_virtual_scene_states(redis, frame)
     assets_dir = virtual_assets.frame_assets_dir(frame)
     rgba, rendered_state, saved_assets = await render_scene_rgba_and_state(
@@ -344,6 +358,8 @@ async def _virtual_frame_render(
         assets_write_budget=max(
             0, virtual_assets.quota_bytes(frame) - virtual_assets.usage_bytes(frame)
         ),
+        frame_json=virtual_display_frame_json(frame) if on_display else None,
+        render_palette=photo_palette if on_display else None,
     )
     if saved_assets is not None and saved_assets.get("files"):
         # Scene apps saved new assets (OpenAI images, downloaded photos):
@@ -368,10 +384,15 @@ async def _virtual_frame_render(
         image = Image.frombytes("RGBA", (width, height), rgba).convert("RGB")
     else:
         image = embedded_diagnostic_image(frame, width, height)
+    if on_display:
+        display_png, workspace_png = await asyncio.to_thread(
+            virtual_display_pictures, frame, image, photo_palette if rgba is not None else None
+        )
+        return workspace_png, next_render_seconds(rendered_state), display_png
     image = _quantize(image, virtual_color_mode(frame))
     buffer = io.BytesIO()
     image.save(buffer, format="PNG")
-    return buffer.getvalue(), next_render_seconds(rendered_state)
+    return buffer.getvalue(), next_render_seconds(rendered_state), None
 
 
 async def render_virtual_frame_png(db: Session, redis, frame: Frame) -> bytes:
@@ -436,12 +457,18 @@ async def refresh_virtual_frame_image(
         **({"preview": True} if scenes_override is not None else {}),
     }, separators=(",", ":")))
     started = time.monotonic()
-    png = await _virtual_frame_png(
+    png, next_render, display_png = await _virtual_frame_render(
         db, redis, frame, scenes_override=scenes_override, scene_id_override=scene_id
     )
     # Store under the scene that was actually shown so the per-scene
     # snapshot lands in the SceneImage table and survives restarts.
     await _store_frame_image(db, redis, frame, png, scene_id=shown_scene, publish_rendered=True)
+    if display_png is not None:
+        # A frame on a display: the picture goes to it now (the worker's
+        # VirtualDisplayService, which waits for a display that sleeps).
+        from .virtual_display import hold_display_picture
+
+        await hold_display_picture(redis, frame, display_png, next_render)
     await log(db, redis, int(frame.id), "webhook", json.dumps({
         "event": "render:done",
         "sceneId": shown_scene,
@@ -458,7 +485,7 @@ async def api_virtual_frame_image(
 ):
     frame = _virtual_frame(db, id, k)
     try:
-        png, next_render = await _virtual_frame_render(db, redis, frame)
+        png, next_render, _display = await _virtual_frame_render(db, redis, frame)
     except RenderQueueFull as exc:
         # The kiosk page keeps the image it has and retries after Retry-After;
         # a full queue must not park one coroutine per kiosk poll.

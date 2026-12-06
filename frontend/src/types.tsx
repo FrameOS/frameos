@@ -351,6 +351,9 @@ export interface FrameType {
     emdxPin?: string
     emdxMac?: string
     emdxServePort?: number
+    /** A virtual frame on an EMDX: how long a picture waits for a display that
+     * does not take it (minutes; unset = a day). */
+    emdxWaitMinutes?: number
     /** The USB disk (device `usb.disk`, `samsung.em32dx_usb*`; docs/usb-disk.md): the
      * folder on the stick (unset or "" = the device's own, "/" = the root), the file
      * name without its extension (`{n}` = the picture's number; unset = frameos-{n})

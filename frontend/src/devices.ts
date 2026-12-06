@@ -442,6 +442,20 @@ export const virtualColorModes: Option[] = [
   { value: 'spectra6', label: 'Spectra 6' },
 ]
 
+/** What a virtual frame shows on besides its links: a Samsung EMDX the backend
+ * hands each picture to over the network (backend app/api/virtual_display.py),
+ * at the display's own size. */
+export const virtualDisplayOptions: Option[] = [
+  { value: 'virtual', label: 'None: the links above' },
+  { value: 'samsung.em32dx', label: 'Samsung EMDX 32" (EM32DX) on the network' },
+  { value: 'samsung.em13dx', label: 'Samsung EMDX 13" (EM13DX) on the network' },
+]
+
+export const virtualDisplaySizes: Record<string, { width: number; height: number }> = {
+  'samsung.em32dx': { width: 1440, height: 2560 },
+  'samsung.em13dx': { width: 1600, height: 1200 },
+}
+
 export const rpiOSPlatforms: Option[] = [
   { value: '', label: 'Autodetect' },
   { value: 'pi.zerow', label: 'Raspberry Pi Zero W' },
