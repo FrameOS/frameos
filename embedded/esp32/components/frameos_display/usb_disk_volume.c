@@ -206,9 +206,7 @@ static void bmp_header(const fos_usb_volume_t *v, uint8_t *p)
  * the picture's top right. */
 static uint16_t pixel(const fos_usb_volume_t *v, uint32_t x, uint32_t y)
 {
-    uint32_t w = v->pic.width, h = v->pic.height, px, py, scale = v->pic.scale ? v->pic.scale : 1u;
-    x /= scale;
-    y /= scale;
+    uint32_t w = v->pic.width, h = v->pic.height, px, py;
     switch (v->pic.turn) {
         case 90: px = y; py = h - 1u - x; break;
         case 180: px = w - 1u - x; py = h - 1u - y; break;
@@ -425,9 +423,8 @@ void fos_usb_volume_begin(fos_usb_volume_t *v, const fos_usb_picture_t *pic, uin
         v->file_bytes = umin(pic->file_len, room);
     } else {
         bool sideways = pic->turn == 90 || pic->turn == 270;
-        uint32_t scale = pic->scale ? pic->scale : 1u;
-        v->bmp_width = (sideways ? pic->height : pic->width) * scale;
-        v->bmp_height = (sideways ? pic->width : pic->height) * scale;
+        v->bmp_width = sideways ? pic->height : pic->width;
+        v->bmp_height = sideways ? pic->width : pic->height;
         v->row_bytes = (v->bmp_width * 3u + 3u) & ~3u;
         v->file_bytes = umin(BMP_HEADER + v->row_bytes * v->bmp_height, room);
     }

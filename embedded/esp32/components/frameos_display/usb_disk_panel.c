@@ -24,7 +24,7 @@ static fos_usb_disk_config_t s_config = {
     .replug_ms = FOS_USB_DISK_REPLUG_MS,
     .read_wait_ms = FOS_USB_DISK_READ_WAIT_MS,
 };
-static int s_width = FOS_USB_DISK_WIDTH, s_height = FOS_USB_DISK_HEIGHT, s_scale = 1;
+static int s_width = FOS_USB_DISK_WIDTH, s_height = FOS_USB_DISK_HEIGHT;
 static void (*s_log)(const char *line) = NULL;
 
 void fos_usb_disk_set_log(void (*log)(const char *line))
@@ -54,13 +54,12 @@ uint8_t fos_usb_disk_inks(void)
     return s_config.inks;
 }
 
-void fos_usb_disk_set_picture(int width, int height, int scale)
+void fos_usb_disk_set_picture(int width, int height)
 {
     if (width > 0 && height > 0) {
         s_width = width;
         s_height = height;
     }
-    s_scale = scale >= 1 && scale <= 8 ? scale : 1;
 }
 
 void fos_usb_disk_clear(void) {}
@@ -159,8 +158,7 @@ static bool take_pending(const char *change)
     if (!have) return false;
 
     size_t seen = pic.file ? ((size_t)pic.file_len / FOS_USB_VOLUME_SECTOR + 8u) / 8u
-                           : fos_usb_volume_seen_bytes(pic.width * (pic.scale ? pic.scale : 1),
-                                                       pic.height * (pic.scale ? pic.scale : 1));
+                           : fos_usb_volume_seen_bytes(pic.width, pic.height);
     if (seen > s_seen_len) {
         uint8_t *grown = heap_caps_realloc(s_seen, seen, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
         if (grown) {
@@ -307,8 +305,8 @@ void fos_usb_disk_report(void)
         if (s_running) {
             snprintf(line, sizeof(line),
                      "{\"event\":\"usb_disk:start\",\"source\":\"esp32\",\"folder\":\"%s\",\"replugMs\":%lu,"
-                     "\"width\":%d,\"height\":%d,\"scale\":%d}",
-                     s_config.folder, (unsigned long)s_config.replug_ms, s_width, s_height, s_scale);
+                     "\"width\":%d,\"height\":%d}",
+                     s_config.folder, (unsigned long)s_config.replug_ms, s_width, s_height);
         } else {
             snprintf(line, sizeof(line), "{\"event\":\"usb_disk:error\",\"source\":\"esp32\",\"error\":\"%s\"}",
                      s_problem);
@@ -426,7 +424,6 @@ void fos_usb_disk_display(uint8_t *buf)
         .width = (uint16_t)s_width,
         .height = (uint16_t)s_height,
         .turn = s_config.turn,
-        .scale = (uint8_t)s_scale,
     };
     show(&pic, NULL, NULL, true);
 }

@@ -609,23 +609,16 @@ void app_main(void)
             height = side;
         }
         size_t psram = heap_caps_get_total_size(MALLOC_CAP_SPIRAM);
-        int scale = 1;
         if (config->render_mode != FOS_RENDER_REMOTE && psram > 0) {
             int full_width = width, full_height = height;
             fos_usb_volume_fit(&width, &height, psram, FOS_USB_DISK_PSRAM_RESERVE);
-            /* Served at the display's size all the same, each pixel a block
-             * (fos_usb_picture_t.scale): a display that scaled a picture
-             * dithered to its inks would make colors between them, which an
-             * EMDX dithers again. */
-            if (width != full_width && full_width % width == 0 && full_height == height * (full_width / width)) {
-                scale = full_width / width;
-                ESP_LOGI(TAG, "usb disk: rendering %dx%d, not %dx%d, in %u KB of PSRAM; served %d times the size",
-                         width, height, full_width, full_height, (unsigned)(psram / 1024), scale);
+            if (width != full_width) {
+                ESP_LOGI(TAG, "usb disk: rendering %dx%d, not %dx%d, in %u KB of PSRAM; the display scales it",
+                         width, height, full_width, full_height, (unsigned)(psram / 1024));
             }
         }
         display_config.picture_width = (int16_t)width;
         display_config.picture_height = (int16_t)height;
-        display_config.picture_scale = (uint8_t)scale;
         fos_usb_disk_config_changed();
         /* Its console is the UART's: what the stick does goes to the plane. */
         fos_usb_disk_set_log(frameos_nim_log_hook);

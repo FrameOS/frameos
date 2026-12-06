@@ -219,16 +219,14 @@ static void source(int turn, int width, int height, int x, int y, int *px, int *
     }
 }
 
-static void check_picture_at(int width, int height, int turn, int scale)
+static void check_picture(int width, int height, int turn)
 {
     uint8_t *pixels = panel(width, height);
     fos_usb_picture_t pic = {
         .pixels = pixels, .width = (uint16_t)width, .height = (uint16_t)height, .turn = (uint16_t)turn,
-        .scale = (uint8_t)scale,
         .folder = "SAMSUNG_E-Paper", .number = 4242, .serial = 0x1234ABCD, .fat_date = (46u << 9) | (12u << 5) | 6u, .fat_time = 12u << 11,
     };
-    int k = scale ? scale : 1;
-    uint8_t *seen = calloc(1, fos_usb_volume_seen_bytes(width * k, height * k));
+    uint8_t *seen = calloc(1, fos_usb_volume_seen_bytes(width, height));
     fos_usb_volume_t v;
     fos_usb_volume_begin(&v, &pic, seen, NULL, 0);
     uint32_t size = 0;
@@ -242,8 +240,7 @@ static void check_picture_at(int width, int height, int turn, int scale)
         return;
     }
     bool sideways = turn == 90 || turn == 270;
-    /* At `scale`, the display's own size: each pixel a block of that side. */
-    int bw = (sideways ? height : width) * k, bh = (sideways ? width : height) * k;
+    int bw = sideways ? height : width, bh = sideways ? width : height;
     uint32_t row = ((uint32_t)bw * 3u + 3u) & ~3u;
     CHECK(strcmp(name, "frameos-4242.bmp") == 0, "named %s", name);
     CHECK(size == 54u + row * (uint32_t)bh, "%dx%d turned %d: %u bytes", width, height, turn, size);
@@ -258,7 +255,7 @@ static void check_picture_at(int width, int height, int turn, int scale)
         const uint8_t *r = file + 54 + (size_t)(bh - 1 - y) * row;
         for (int x = 0; x < bw && wrong < 5; x++) {
             int px, py;
-            source(turn, width, height, x / k, y / k, &px, &py);
+            source(turn, width, height, x, y, &px, &py);
             uint8_t want[3];
             expand(panel_at(pixels, width, px, py), want);
             if (memcmp(r + x * 3, want, 3) != 0) {
@@ -278,7 +275,7 @@ static void check_picture_at(int width, int height, int turn, int scale)
     /* Clockwise, as every panel's picture: the canvas's top left is the
      * picture's top right at 90, its bottom left at 270. */
     if (turn == 90 || turn == 270) {
-        int cx = turn == 90 ? bw - k : 0, cy = turn == 90 ? 0 : bh - k;
+        int cx = turn == 90 ? bw - 1 : 0, cy = turn == 90 ? 0 : bh - 1;
         uint8_t want[3];
         expand(panel_at(pixels, width, 0, 0), want);
         CHECK(memcmp(file + 54 + (size_t)(bh - 1 - cy) * row + cx * 3, want, 3) == 0,
@@ -291,11 +288,6 @@ static void check_picture_at(int width, int height, int turn, int scale)
     free(seen);
 }
 
-static void check_picture(int width, int height, int turn)
-{
-    check_picture_at(width, height, turn, 1);
-}
-
 /* ------------------------------------------------------------------ the tests */
 
 static void test_pictures(void)
@@ -306,13 +298,6 @@ static void test_pictures(void)
     check_picture(7, 5, 270);
     check_picture(720, 1280, 0); /* the 8 MB boards' picture: a FAT chain over many FAT sectors */
     check_picture(720, 1280, 90);
-    /* Served at the display's size, each pixel a block: rows padded, turned,
-     * and the 8 MB boards' picture as an EM32DX's 1440x2560. */
-    check_picture_at(7, 5, 0, 2);
-    check_picture_at(7, 5, 90, 3);
-    check_picture_at(7, 5, 270, 2);
-    check_picture_at(720, 1280, 0, 2);
-    check_picture_at(720, 1280, 90, 2);
 }
 
 static void test_read_whole(void)

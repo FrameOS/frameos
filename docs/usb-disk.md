@@ -203,15 +203,10 @@ packing, so a frame needs the picture once, plus what the renders keep.
 The picture is the frame's size when that fits the board's PSRAM with 1.5 MB
 beside it, else half of it on each side, again until it fits
 (`fos_usb_volume_fit`, logged at boot): 1440x2560 (7 MB) on a 16 MB board, and
-720x1280 on an 8 MB one. The canvas is the scene's shape (turned, for a frame
-hung the other way), and the BMP is computed from it turned clockwise by the
-frame's rotation (`fos_usb_picture_t.turn`), into the display's shape, and at
-the display's size: a halved canvas is served twice the size, each pixel a
-2x2 block (`fos_usb_picture_t.scale`, the `scale` of `usb_disk:start`), an
-11 MB BMP the EM32DX reads in about 8 seconds. The display must never scale
-it: scaled, a picture dithered to the inks has colors between them, which the
-EMDX dithers again in its own vivid way (its half-size picture on the glass,
-2026-12-06). The board
+720x1280 on an 8 MB one, which the display scales up to its glass. The canvas
+is the scene's shape (turned, for a frame hung the other way), and the BMP is
+computed from it turned clockwise by the frame's rotation
+(`fos_usb_picture_t.turn`), into the display's shape. The board
 renders at that size, so a scene is laid out on half the pixels: its text and
 its UI come out twice as large on the glass as on a 16 MB board. A scene that
 needs the whole size is the thin client's (or a 16 MB board's).
