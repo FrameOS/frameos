@@ -169,8 +169,10 @@
   (`utils/sceneApp.ts`, the same corpus). In the editor its `scene.json` is a
   form, no diagram; the three nodes the editor holds for it
   (`utils/sceneAppConvert.ts`: the app editor is keyed by node) never leave
-  the editor, and a save, a preview and the AI get the scene as written. No
-  plane lowers the form for an older runtime yet (the doc's "What is not
+  the editor, and a save, a preview and the AI get the scene as written.
+  "Main app" in the scene settings (temporary) picks which of a scene's apps
+  is the scene, or none for a diagram; a diagram made one app loses its
+  nodes. No plane lowers the form for an older runtime yet (the doc's "What is not
   there yet" has the order): until one does, a runtime before the first that
   reads it must never be sent one.
 

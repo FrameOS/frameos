@@ -110,6 +110,15 @@ changed under it (the AI, the JSON panel), the scene is no longer its app:
 it is saved as the diagram it now is, without `app` (`graphIsSceneApp`).
 That check is only ever asked of a scene that says `app`.
 
+**Main app**, in the scene settings (a scene's and a template's alike), says
+which of the scene's own apps is the scene: its JavaScript apps that draw an
+image, or "None (a diagram)". Choosing an app on a diagram makes the scene
+that app, and the diagram, with its nodes and their settings, is lost;
+choosing another of its apps switches; None turns it back into a diagram, of
+the three nodes it stood for, which draws the same. The scene's `apps` stay
+through all of it (`sceneWithMainApp`, `sceneMainAppLogic`). It is a
+temporary control: while scenes move from diagrams to apps.
+
 Everywhere else the SPA reads a scene's nodes through `sceneNodes` /
 `sceneEdges` (`frontend/src/utils/sceneApp.ts`, which replays the same
 corpus as the runtime): what a scene needs, what it may do, its secrets, its
@@ -120,14 +129,14 @@ old to read `app` is the one case a graph is made from an app.
 ## What is not there yet
 
 No plane lowers a scene that is one app for a runtime that cannot read it
-yet, and nothing in the editor makes a scene one app yet. The first runtime
+yet. The first runtime
 that reads the form is the release after 2026.12.2; a runtime before it
 reads such a scene as one with no nodes and draws nothing. So, in this
 order:
 
 1. the runtime, in a release (done here);
-2. the SPA reads and edits such a scene (done here), and a way to say which
-   app of a scene is the scene;
+2. the SPA reads and edits such a scene, and its "Main app" says which app
+   of a scene is the scene (done here);
 3. both planes hold it as it is written (no nodes), the scene AIs write it,
    and a runtime from before step 1 is sent the graph it stands for: the
    one place a graph is made from an app, the store's `scenes.json` route
