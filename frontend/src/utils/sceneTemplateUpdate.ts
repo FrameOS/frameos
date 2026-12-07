@@ -8,7 +8,9 @@ import { mergeInstalledFieldValues } from './sceneUpdateFields'
  * so the copy loses it too.
  */
 export type SceneUpdatePatch = {
-  [K in 'nodes' | 'edges' | 'apps' | 'fields' | 'customEvents' | 'settings' | 'origin']: FrameScene[K] | undefined
+  [K in 'app' | 'nodes' | 'edges' | 'apps' | 'fields' | 'customEvents' | 'settings' | 'origin']:
+    | FrameScene[K]
+    | undefined
 }
 
 /**
@@ -48,6 +50,7 @@ export function templateUpdatePatches(
       }
       const copy = installed.find((scene) => scene.id === installedId)
       patches.set(installedId, {
+        app: next.app,
         nodes: next.nodes,
         edges: next.edges,
         apps: next.apps,

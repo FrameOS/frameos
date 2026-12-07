@@ -107,6 +107,8 @@ import { normalizeFieldOptions } from '../../utils/selectOptions'
 import { assetsPathError } from '../../utils/assetsPath'
 import { frameFormSceneErrors } from './frameFormSceneErrors'
 import { typedSceneForSave } from '../../utils/typedSceneForSave'
+import { sceneNodes } from '../../utils/sceneApp'
+import { sceneIntoEditor, sceneOutOfEditor } from '../../utils/sceneAppConvert'
 import { savedScenesWithPushed } from '../../utils/scenePush'
 import {
   cloneSplitScreenSceneLayout,
@@ -858,11 +860,15 @@ export function normalizeSceneForComparison(
     return scene
   }
   // Compared as saved (normalizeFrameForSubmit): values typed, the editor's
-  // "5" being the saved 5 (sceneValues.ts).
-  return typedSceneForSave({
-    ...scene,
-    apps: normalizeSceneApps(scene.apps),
-  })
+  // "5" being the saved 5 (sceneValues.ts), and a scene that is one app as
+  // written (sceneAppConvert.ts), so the three nodes the editor holds for a
+  // stored one-app scene are that scene.
+  return sceneOutOfEditor(
+    typedSceneForSave({
+      ...scene,
+      apps: normalizeSceneApps(scene.apps),
+    })
+  )
 }
 
 export function sceneEqualForComparison(
@@ -1657,7 +1663,7 @@ function getScenesWithoutParents(scenes: FrameScene[]): FrameScene[] {
 
   const linkedSceneIds = new Set<string>()
   for (const scene of scenes) {
-    for (const node of scene.nodes) {
+    for (const node of sceneNodes(scene)) {
       if (node.type === 'scene') {
         const linkedSceneId = (node.data as SceneNodeData)?.keyword
         if (linkedSceneId) {
@@ -1802,8 +1808,10 @@ function normalizeFrameForSubmit(frame: Partial<FrameType>): Partial<FrameType> 
   const normalizedFrame = {
     ...frame,
     timezone_updater: compactTimezoneUpdaterForSubmit(frame.timezone_updater),
-    // Values typed (sceneValues.ts): a number as a number, a boolean as a boolean.
-    scenes: frame.scenes?.map((scene) => typedSceneForSave(sanitizeScene(scene, frame))),
+    // Values typed (sceneValues.ts): a number as a number, a boolean as a
+    // boolean. A scene that is one app is saved as written, `app` and no
+    // nodes (docs/scene-apps.md "In the editor").
+    scenes: frame.scenes?.map((scene) => sceneOutOfEditor(typedSceneForSave(sanitizeScene(scene, frame)))),
   }
   for (const key of NUMERIC_FRAME_KEYS) {
     if (key in normalizedFrame && normalizedFrame[key] !== undefined) {
@@ -2220,7 +2228,11 @@ function trimFieldName<T extends { name?: string }>(field: T): T {
 /** The Cmd+S window listener of each mounted frameLogic, by logic path — see afterMount. */
 const saveKeydownHandlers = new Map<string, (event: KeyboardEvent) => void>()
 
-export function sanitizeScene(scene: Partial<FrameScene>, _frame: Partial<FrameType>): FrameScene {
+export function sanitizeScene(original: Partial<FrameScene>, _frame: Partial<FrameType>): FrameScene {
+  // A scene that is one app (docs/scene-apps.md) is edited with the three
+  // nodes it stands for, its `app` kept; a save writes it as one app again
+  // while they are still its app's (normalizeFrameForSubmit, sceneAppConvert.ts).
+  const scene = sceneIntoEditor(original)
   // AI-generated scenes used to carry the user's prompt here. It was never
   // needed to run the scene and could hold more than the user meant to share
   // in an exported scenes.json, so it is dropped on load and gone on save.

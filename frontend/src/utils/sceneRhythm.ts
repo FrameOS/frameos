@@ -1,5 +1,6 @@
 import { FrameScene, FrameType } from '../types'
 import { sceneRefreshSeconds } from './refreshInterval'
+import { sceneNodes } from './sceneApp'
 
 /** The RGB565 LCD format (deviceLimits.ts ESP32_PIXEL_RGB565; fos_pixel_format_t 9). */
 const ESP32_PIXEL_RGB565 = 9
@@ -83,7 +84,7 @@ export function sceneRhythm(
   if (sceneFollowsChildren(scene) && depth < 8) {
     const lookup = scenes instanceof Map ? scenes : new Map(scenes.map((candidate) => [candidate.id, candidate]))
     let soonest: number | null = null
-    for (const node of scene.nodes ?? []) {
+    for (const node of sceneNodes(scene)) {
       if (node.type !== 'scene') {
         continue
       }

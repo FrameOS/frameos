@@ -18,6 +18,7 @@ import type { FrameScene, FrameSchedule } from '../../../../types'
 import { sceneStateFields } from '../../../../utils/refreshInterval'
 import { visiblePublicStateFields } from '../../../../utils/showIf'
 import { type GeoLocation, locatedValues, locationFieldPair } from '../../../../utils/geolocation'
+import { sceneNodes } from '../../../../utils/sceneApp'
 
 export interface ScheduleLogicProps {
   frameId: FrameId
@@ -225,7 +226,7 @@ export const scheduleLogic = kea<scheduleLogicType>([
           return sortedScenes
         }
         return sortedScenes.filter((scene) =>
-          [scene.name, scene.id, ...(scene.nodes ?? []).map((node) => `${node.type} ${node.id}`)]
+          [scene.name, scene.id, ...sceneNodes(scene).map((node) => `${node.type} ${node.id}`)]
             .join(' ')
             .toLowerCase()
             .includes(normalizedSearch)
