@@ -1,6 +1,6 @@
 {
   "name": "XML to JSON",
-  "description": "Convert XML into a JSON tree using Nim's xmlparser",
+  "description": "Convert XML into a JSON tree: elements, attributes, text, CDATA, comments and entities",
   "category": "data",
   "version": "1.0.0",
   "fields": [

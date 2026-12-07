@@ -115,12 +115,11 @@ still sent the Nim keyword, and the Nim app goes in the same change.
 - [ ] Each primitive that clears a real cluster (the `scene_convert`
   event's `manual_port_primitives` counts them) gets a bridge call or a
   JS port of the built-ins it unblocks — demand-ordered, one at a time,
-  never a bulk port. Eleven built-ins have gone that way so far
+  never a bulk port. Sixteen built-ins have gone that way so far
   (`docs/retired-apps.json`). What stays Nim on purpose:
   `downloadImage` (the planner tests' decoder producer, no flash to save),
   `downloadUrl` (spooled bodies for `icalJson`), `localImage` (folders and
-  color sidecars), `xmlToJson` (pixie's SVG parser keeps `std/xmlparser`
-  anyway), the render/logic primitives and the big date apps.
+  color sidecars), the render/logic primitives and the big date apps.
 - [ ] Exit is directional, not total: the next ten scenes people actually
   convert or build need zero Nim changes.
 

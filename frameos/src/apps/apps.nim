@@ -8,7 +8,6 @@ import apps/data/newImage/app_loader as data_newImage_loader
 import apps/data/qr/app_loader as data_qr_loader
 import apps/data/resizeImage/app_loader as data_resizeImage_loader
 import apps/data/rotateImage/app_loader as data_rotateImage_loader
-import apps/data/xmlToJson/app_loader as data_xmlToJson_loader
 import apps/render/color/app_loader as render_color_loader
 import apps/render/gradient/app_loader as render_gradient_loader
 import apps/render/image/app_loader as render_image_loader
@@ -41,7 +40,6 @@ when defined(frameosEmbedded) or defined(frameosWasm):
     AppEntry(keyword: "data/qr", initProc: data_qr_loader.init, setFieldProc: data_qr_loader.setField, getProc: data_qr_loader.get, runProc: nil),
     AppEntry(keyword: "data/resizeImage", initProc: data_resizeImage_loader.init, setFieldProc: data_resizeImage_loader.setField, getProc: data_resizeImage_loader.get, runProc: nil),
     AppEntry(keyword: "data/rotateImage", initProc: data_rotateImage_loader.init, setFieldProc: data_rotateImage_loader.setField, getProc: data_rotateImage_loader.get, runProc: nil),
-    AppEntry(keyword: "data/xmlToJson", initProc: data_xmlToJson_loader.init, setFieldProc: data_xmlToJson_loader.setField, getProc: data_xmlToJson_loader.get, runProc: nil),
     AppEntry(keyword: "render/color", initProc: render_color_loader.init, setFieldProc: render_color_loader.setField, getProc: render_color_loader.get, runProc: render_color_loader.run),
     AppEntry(keyword: "render/gradient", initProc: render_gradient_loader.init, setFieldProc: render_gradient_loader.setField, getProc: render_gradient_loader.get, runProc: render_gradient_loader.run),
     AppEntry(keyword: "render/image", initProc: render_image_loader.init, setFieldProc: render_image_loader.setField, getProc: render_image_loader.get, runProc: render_image_loader.run),
@@ -62,7 +60,6 @@ else:
     AppEntry(keyword: "data/resizeImage", initProc: data_resizeImage_loader.init, setFieldProc: data_resizeImage_loader.setField, getProc: data_resizeImage_loader.get, runProc: nil),
     AppEntry(keyword: "data/rotateImage", initProc: data_rotateImage_loader.init, setFieldProc: data_rotateImage_loader.setField, getProc: data_rotateImage_loader.get, runProc: nil),
     AppEntry(keyword: "data/rstpSnapshot", initProc: data_rstpSnapshot_loader.init, setFieldProc: data_rstpSnapshot_loader.setField, getProc: data_rstpSnapshot_loader.get, runProc: nil),
-    AppEntry(keyword: "data/xmlToJson", initProc: data_xmlToJson_loader.init, setFieldProc: data_xmlToJson_loader.setField, getProc: data_xmlToJson_loader.get, runProc: nil),
     AppEntry(keyword: "render/color", initProc: render_color_loader.init, setFieldProc: render_color_loader.setField, getProc: render_color_loader.get, runProc: render_color_loader.run),
     AppEntry(keyword: "render/gradient", initProc: render_gradient_loader.init, setFieldProc: render_gradient_loader.setField, getProc: render_gradient_loader.get, runProc: render_gradient_loader.run),
     AppEntry(keyword: "render/image", initProc: render_image_loader.init, setFieldProc: render_image_loader.setField, getProc: render_image_loader.get, runProc: render_image_loader.run),

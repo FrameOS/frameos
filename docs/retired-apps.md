@@ -21,6 +21,7 @@ noticing. `docs/retired-apps.json` lists them:
 | `render/calendar` | `repo/apps/image/calendar` | 2026.11.5 | nothing new: an older frame keeps the built-in calendar it has |
 | `data/icalJson` | `repo/apps/json/icalJson` | 2026.11.6 | `frameos.openLines` and a spooled field reaching a JS app (`byteIter`) |
 | `data/clock` | `repo/apps/text/clockStdTimes` | 2026.11.11 | nothing new: an older frame keeps the built-in clock it has |
+| `data/xmlToJson` | `repo/apps/json/xmlToJson` | 2026.12.3 | nothing new: an older frame keeps the built-in XML to JSON it has |
 
 The clock's replacement keeps the std/times format its scenes were written in
 (`HH:mm`, a port of std/times' `format` in JavaScript); a new scene uses

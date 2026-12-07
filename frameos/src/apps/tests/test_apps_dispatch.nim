@@ -1,4 +1,4 @@
-import std/[json, strutils, unittest]
+import std/[json, unittest]
 import pixie
 import frameos/types
 import frameos/values
@@ -20,15 +20,16 @@ proc newTestScene(config: FrameConfig): FrameScene =
     backgroundColor: parseHtmlColor("#000000"),
   )
 
-proc newXmlNode(): DiagramNode =
-  # data/xmlToJson: a data app still in the registry (the program apps are run
+proc newDataNode(): DiagramNode =
+  # data/newImage: a data app still in the registry (the program apps are run
   # by the scene's program, docs/scene-compiler.md).
   DiagramNode(
     id: 1.NodeId,
     data: %*{
-      "name": "data/xmlToJson",
+      "name": "data/newImage",
       "config": {
-        "xml": "<a>1</a>"
+        "width": 4,
+        "height": 4
       }
     },
   )
@@ -49,12 +50,13 @@ suite "apps dispatch":
     let config = newTestConfig()
     let scene = newTestScene(config)
 
-    let xmlApp = initApp("data/xmlToJson", newXmlNode(), scene)
-    check xmlApp != nil
-    setAppField("data/xmlToJson", xmlApp, "xml", VString("<b>2</b>"))
-    let xmlValue = getApp("data/xmlToJson", xmlApp, ExecutionContext(hasImage: false))
-    check xmlValue.kind == fkJson
-    check "2" in $xmlValue.asJson()
+    let dataApp = initApp("data/newImage", newDataNode(), scene)
+    check dataApp != nil
+    setAppField("data/newImage", dataApp, "width", VInt(5))
+    let dataValue = getApp("data/newImage", dataApp, ExecutionContext(hasImage: false))
+    check dataValue.kind == fkImage
+    check dataValue.asImage().width == 5
+    check dataValue.asImage().height == 4
 
     let colorApp = initApp("render/color", newColorNode(), scene)
     check colorApp != nil
@@ -81,7 +83,7 @@ suite "apps dispatch":
     let context = ExecutionContext(hasImage: false)
 
     expect(ValueError):
-      discard initApp("not/a-real-app", newXmlNode(), scene)
+      discard initApp("not/a-real-app", newDataNode(), scene)
 
     expect(ValueError):
       setAppField("not/a-real-app", nil, "format", VString("HH:mm:ss"))
@@ -95,4 +97,4 @@ suite "apps dispatch":
   test "a program app has no registry row":
     let scene = newTestScene(newTestConfig())
     expect(ValueError):
-      discard initApp("logic/ifElse", newXmlNode(), scene)
+      discard initApp("logic/ifElse", newDataNode(), scene)
