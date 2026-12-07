@@ -4,7 +4,7 @@ import { FrameScene, FrameType, FrameId } from '../types'
 import { frameFormSceneErrors } from '../scenes/frame/frameFormSceneErrors'
 import { convertSceneWithFeedback, postSceneConversion, type SceneConversionResult } from '../utils/sceneConvert'
 import { DEFAULT_REFRESH_INTERVAL_SECONDS } from '../utils/refreshInterval'
-import { collapseSceneApps } from '../utils/sceneApp'
+import { sceneOutOfEditor } from '../utils/sceneAppConvert'
 import { typedSceneForSave } from '../utils/typedSceneForSave'
 import type { DeepPartial, DeepPartialMap, FieldName, ValidationErrorType } from 'kea-forms'
 
@@ -170,12 +170,12 @@ export interface embedFrameLogicMeta {
 export type embedFrameLogicType = MakeLogicType<embedFrameLogicValues, embedFrameLogicActions, EmbedFrameLogicProps> &
   embedFrameLogicMeta
 
-/** What the editor hands its host (a preview, the AI, a save): a graph of
- * one app drawn whole written as that app, its values typed
- * (docs/scene-apps.md). It came in expanded (sanitizeIncomingScenes), so the
- * editor itself works on graphs. */
+/** What the editor hands its host (a preview, the AI, a save): a scene that
+ * is one app as that app, its values typed (docs/scene-apps.md "In the
+ * editor"). It came in expanded (sanitizeIncomingScenes), so the editor
+ * itself works on graphs. */
 function scenesOut(scenes: FrameScene[] | undefined): FrameScene[] {
-  return collapseSceneApps((scenes ?? []).map((scene) => typedSceneForSave(scene)))
+  return (scenes ?? []).map((scene) => sceneOutOfEditor(typedSceneForSave(scene)))
 }
 
 export const embedFrameLogic = kea<embedFrameLogicType>([

@@ -106,7 +106,8 @@ import { normalizeCustomEvent } from '../../utils/frameEvents'
 import { normalizeFieldOptions } from '../../utils/selectOptions'
 import { assetsPathError } from '../../utils/assetsPath'
 import { frameFormSceneErrors } from './frameFormSceneErrors'
-import { collapseSceneApp, expandSceneApp, sceneNodes } from '../../utils/sceneApp'
+import { sceneNodes } from '../../utils/sceneApp'
+import { sceneIntoEditor, sceneOutOfEditor } from '../../utils/sceneAppConvert'
 import { typedSceneForSave } from '../../utils/typedSceneForSave'
 import { savedScenesWithPushed } from '../../utils/scenePush'
 import {
@@ -859,10 +860,10 @@ export function normalizeSceneForComparison(
     return scene
   }
   // Compared as saved (normalizeFrameForSubmit): values typed, the editor's
-  // "5" being the saved 5 (sceneValues.ts), and a graph of one app drawn
-  // whole as that app (sceneApp.ts), so the graph the editor expands a
-  // stored one-app scene into is that scene.
-  return collapseSceneApp(
+  // "5" being the saved 5 (sceneValues.ts), and a scene that is one app as
+  // that app (sceneAppConvert.ts), so the graph the editor expands a stored
+  // one-app scene into is that scene.
+  return sceneOutOfEditor(
     typedSceneForSave({
       ...scene,
       apps: normalizeSceneApps(scene.apps),
@@ -1156,7 +1157,12 @@ function normalizeRpiosForComparison(value: unknown): Record<string, unknown> {
   const source = value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
   // compilationMode went with compiled scenes (FrameOS 2026.12.0); a row
   // saved before may still carry it, and it is no edit of anyone's.
-  const { platform: _platform, compilationMode: _compilationMode, crossCompilation: _crossCompilation, ...rest } = source
+  const {
+    platform: _platform,
+    compilationMode: _compilationMode,
+    crossCompilation: _crossCompilation,
+    ...rest
+  } = source
   return rest
 }
 
@@ -1807,9 +1813,9 @@ function normalizeFrameForSubmit(frame: Partial<FrameType>): Partial<FrameType> 
   const normalizedFrame = {
     ...frame,
     timezone_updater: compactTimezoneUpdaterForSubmit(frame.timezone_updater),
-    // A graph of one app drawn whole is saved as that app, its values typed
-    // (docs/scene-apps.md).
-    scenes: frame.scenes?.map((scene) => collapseSceneApp(typedSceneForSave(sanitizeScene(scene, frame)))),
+    // A scene that is one app is saved as that app, a diagram as its graph,
+    // values typed (docs/scene-apps.md "In the editor").
+    scenes: frame.scenes?.map((scene) => sceneOutOfEditor(typedSceneForSave(sanitizeScene(scene, frame)))),
   }
   for (const key of NUMERIC_FRAME_KEYS) {
     if (key in normalizedFrame && normalizedFrame[key] !== undefined) {
@@ -2228,8 +2234,9 @@ const saveKeydownHandlers = new Map<string, (event: KeyboardEvent) => void>()
 
 export function sanitizeScene(original: Partial<FrameScene>, _frame: Partial<FrameType>): FrameScene {
   // A scene that is one app (docs/scene-apps.md) is edited as the graph it
-  // stands for; a save writes it as one app again (normalizeFrameForSubmit).
-  const scene = expandSceneApp(original)
+  // stands for, its `app` kept; a save writes it as one app again while it
+  // is still that shape (normalizeFrameForSubmit, sceneAppConvert.ts).
+  const scene = sceneIntoEditor(original)
   // AI-generated scenes used to carry the user's prompt here. It was never
   // needed to run the scene and could hold more than the user meant to share
   // in an exported scenes.json, so it is dropped on load and gone on save.

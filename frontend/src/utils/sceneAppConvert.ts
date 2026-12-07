@@ -1,11 +1,20 @@
-// Making a scene of nodes a scene that is one app (docs/scene-apps.md
-// "In the editor"): the scene.json view's "Make it one app". What is done is
-// worked out here, with every change a person should hear about before it
-// is done; the editor only asks and applies. A graph that is the shape
-// already needs nothing: a save writes it as one app (collapseSceneApp).
+// A scene that is one app in the editor (docs/scene-apps.md "In the
+// editor"). The editor works on graphs, so a scene that is one app comes in
+// as the graph it stands for with its `app` kept beside it, which says it is
+// one app (sceneIntoEditor), and goes out as the app while its graph is still
+// that app's shape (sceneOutOfEditor). scene.json converts between the two:
+// to a diagram drops `app`; to one app (oneAppPlan) works out the graph and
+// every change a person should hear about before it is done.
 
 import type { AppConfigField, FrameScene, MarkdownField, SceneApp } from '../types'
-import { collapsedSceneApp, sceneAppEdges, sceneAppNodes } from './sceneApp'
+import {
+  collapseSceneApp,
+  collapsedSceneApp,
+  expandSceneApp,
+  sceneAppEdges,
+  sceneAppKey,
+  sceneAppNodes,
+} from './sceneApp'
 
 const ENTRY_FILES = ['app.ts', 'app.tsx', 'app.js', 'app.jsx']
 
@@ -19,6 +28,7 @@ export interface OneAppChoice {
 export interface OneAppPlan {
   key: string
   scene: {
+    app: string
     nodes: NonNullable<FrameScene['nodes']>
     edges: NonNullable<FrameScene['edges']>
     apps: Record<string, SceneApp>
@@ -29,9 +39,39 @@ export interface OneAppPlan {
 type AnyNode = { id: string; type?: string; data?: Record<string, any> }
 type AnyEdge = { source?: string; target?: string; sourceHandle?: string | null; targetHandle?: string | null }
 
-/** Whether the scene's graph is one app already (written as one on save). */
-export function sceneIsOneApp(scene: Partial<FrameScene> | null | undefined): boolean {
-  return Boolean(collapsedSceneApp(scene))
+/** The app a scene the editor holds is: its `app`, while its graph is that
+ * app's shape; '' for a diagram. */
+export function editorSceneApp(scene: Partial<FrameScene> | null | undefined): string {
+  const app = scene?.app
+  return typeof app === 'string' && app && collapsedSceneApp(scene) === app ? app : ''
+}
+
+/** A scene as the editor holds it: one app as its graph, `app` kept. */
+export function sceneIntoEditor<T>(scene: T): T {
+  const app = sceneAppKey(scene)
+  return app ? ({ ...expandSceneApp(scene), app } as T) : scene
+}
+
+/** A scene as the editor hands it out (a save, a preview, the AI): one app
+ * as the app, a diagram as its graph with no `app`. */
+export function sceneOutOfEditor<T>(scene: T): T {
+  if (!scene || typeof scene !== 'object' || sceneAppKey(scene)) {
+    return scene
+  }
+  if (editorSceneApp(scene as Partial<FrameScene>)) {
+    return collapseSceneApp(scene)
+  }
+  if (!('app' in scene)) {
+    return scene
+  }
+  const { app: _app, ...rest } = scene as Record<string, unknown>
+  return rest as T
+}
+
+/** The scene as a diagram: its graph, no longer one app. */
+export function sceneAsDiagram<T extends Partial<FrameScene>>(scene: T): T {
+  const { app: _app, ...rest } = sceneIntoEditor(scene)
+  return rest as T
 }
 
 /** The scene's own JavaScript apps that draw an image: what it can be made of. */
@@ -259,6 +299,7 @@ export function oneAppPlan(scene: Partial<FrameScene>, key: string | null): OneA
   return {
     key: appKey,
     scene: {
+      app: appKey,
       nodes: sceneAppNodes(appKey) as NonNullable<FrameScene['nodes']>,
       edges: sceneAppEdges() as NonNullable<FrameScene['edges']>,
       apps: { [appKey]: app },

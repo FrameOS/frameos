@@ -106,24 +106,29 @@ on (`asProgram`).
 ## In the editor
 
 The scene workspace (a frame's scene page, a saved scene, the store's page)
-holds every scene as its graph: a scene that is one app comes in expanded
-(`sanitizeScene`, `sanitizeIncomingScenes`) and goes out written as one app
-again (`collapseSceneApps`) while its graph keeps that shape. Its file tree
-is any scene's: `scene.json` (the diagram, with its settings, state and the
-other drawers), then a folder of the app's files.
+lists every scene the same way: `scene.json`, then a folder per app. It
+holds a scene as its graph: a scene that is one app comes in expanded with
+its `app` kept beside the graph, which is what says it is one app
+(`sceneIntoEditor` in `frontend/src/utils/sceneAppConvert.ts`, from
+`sanitizeScene`), and goes out written as the app while its graph is still
+that app's shape (`sceneOutOfEditor`: a save, a preview, the AI). A diagram
+goes out as its graph whatever its shape: only a conversion makes a scene
+one app.
 
-`scene.json`'s header says which a scene is (`OneAppControl`,
-`frontend/src/embed/OneAppControl.tsx`). A scene that is one app is tagged
-"One app"; adding a node makes it a diagram again, nothing more is needed.
-Any other scene offers "Make it one app": pick one of the scene's own
+`scene.json` of a scene that is one app is no diagram: it is a form of the
+scene's settings, state variables and events (`OneAppSceneJson` in
+`frontend/src/embed/SceneEditorBody.tsx`; the host's other panels, the JSON
+and the store's Preview, are buttons in its header), with **Convert to
+diagram**, which drops `app` and shows the graph to add to. A diagram's
+`scene.json` has **Convert to one app** in its header
+(`frontend/src/embed/OneAppControl.tsx`): pick one of the scene's own
 JavaScript apps that outputs an image, or a new JSX app (`config.json` and
-`app.tsx`, the way to start a scene as one app from a blank one), and the
-graph becomes `render` → the app → `render/image` stretched, unsaved like
-any edit of the diagram. Before it does, the dialog lists everything that
-changes (`oneAppPlan` in `frontend/src/utils/sceneAppConvert.ts`): the other
+`app.tsx`, the way to start a scene as one app from a blank one). Before it
+converts, the dialog lists everything that changes (`oneAppPlan`): the other
 nodes and apps that go, inputs wired into the app, the picture's placement,
-and the app node's own values, which become the app's `config.json` defaults
-unless a scene field of the same name would take their place on the frame.
+and the app node's own values, which become the app's `config.json`
+defaults unless a scene field of the same name would take their place on the
+frame. Both are unsaved, like any edit.
 
 ## Fields declared once
 
@@ -148,9 +153,9 @@ a device (`scenes_for_runtime` / `scenesForRuntime`, after the `app`
 expansion) gives it the forwarding back: for each such field a state node
 `<node>-field-<name>` and an edge `<node>-field-<name>-edge` into
 `fieldInput/<name>` (`docs/scene-app-fixtures.json`, `fields`). The editor no
-longer needs to draw them, and `frameos/tools/convert_scene_fields.py` took
-the 206 that only forwarded a field out of the samples, every converted
-sample drawing as it did.
+longer needs to draw them. The samples that are diagrams keep theirs: only
+the six that became one app once theirs were gone lost them
+(`frameos/tools/convert_scene_fields.py` can take them out of a file).
 
 ## Typed values
 
@@ -166,7 +171,7 @@ reads `0` and `"0"` alike (`configFieldString`), so no plane lowers it for an
 older frame. A state node's `data.value` is not a field and stays as it is.
 The editor writes values typed when it saves (`typedSceneForSave` in
 `normalizeFrameForSubmit` and the embedded editor's `scenesOut`) and compares them typed (`normalizeSceneForComparison`),
-and the samples are written that way (`convert_scene_fields.py`, whose
-check the backend suite runs, `test_scene_value_fixtures.py`). The cloud's
+and the samples written as one app are typed (`convert_scene_fields.py`; the
+diagrams among the samples are as they were). The cloud's
 scene lint asks the scene AI for the typed form, and counts a required field
 of a JavaScript app as set when the scene declares one of its name.

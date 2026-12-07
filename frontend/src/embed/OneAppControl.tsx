@@ -8,25 +8,14 @@ import { NEW_ONE_APP, oneAppLogic } from './oneAppLogic'
 const buttonClassName =
   'frameos-secondary-button inline-flex shrink-0 items-center rounded-lg px-2.5 py-1 text-xs font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400'
 
-/** scene.json's header: whether the scene is one app (docs/scene-apps.md),
- * and when it is not, "Make it one app". */
-export function OneAppControl({ frameId, sceneId }: { frameId: FrameId; sceneId: string }): JSX.Element | null {
+/** A diagram's scene.json header: "Convert to one app" (docs/scene-apps.md
+ * "In the editor"), and its dialog. */
+export function ConvertToOneApp({ frameId, sceneId }: { frameId: FrameId; sceneId: string }): JSX.Element | null {
   const logic = oneAppLogic({ frameId, sceneId })
   const { scene, isOneApp, dialogOpen } = useValues(logic)
   const { openDialog } = useActions(logic)
-  if (!scene) {
+  if (!scene || isOneApp) {
     return null
-  }
-  if (isOneApp) {
-    return (
-      <span
-        className="frameos-tag shrink-0 rounded px-2 py-0.5 text-xs font-semibold"
-        title="This scene is one app: it is saved as the app, and the frame runs it with no program. Add a node to make it a diagram again."
-        data-testid="scene-one-app"
-      >
-        One app
-      </span>
-    )
   }
   return (
     <>
@@ -34,13 +23,29 @@ export function OneAppControl({ frameId, sceneId }: { frameId: FrameId; sceneId:
         type="button"
         className={buttonClassName}
         onClick={openDialog}
-        title="Make this scene one app: render, the app, its picture over the whole panel"
-        data-testid="scene-make-one-app"
+        title="Make this scene one app: its app drawn over the whole panel, no diagram"
+        data-testid="scene-convert-to-one-app"
       >
-        Make it one app
+        Convert to one app
       </button>
       {dialogOpen ? <OneAppDialog frameId={frameId} sceneId={sceneId} /> : null}
     </>
+  )
+}
+
+/** A scene that is one app's scene.json: "Convert to diagram". */
+export function ConvertToDiagram({ frameId, sceneId }: { frameId: FrameId; sceneId: string }): JSX.Element {
+  const { convertToDiagram } = useActions(oneAppLogic({ frameId, sceneId }))
+  return (
+    <button
+      type="button"
+      className={buttonClassName}
+      onClick={convertToDiagram}
+      title="Edit this scene as a diagram of nodes: render, the app and the image it draws, to add more to"
+      data-testid="scene-convert-to-diagram"
+    >
+      Convert to diagram
+    </button>
   )
 }
 
@@ -56,7 +61,7 @@ function OneAppDialog({ frameId, sceneId }: { frameId: FrameId; sceneId: string 
     <Modal
       open
       onClose={closeDialog}
-      title="Make it one app"
+      title="Convert to one app"
       footer={
         <div className="flex justify-end gap-2">
           <button type="button" onClick={closeDialog} className={clsx(buttonClassName, 'px-4 py-2 text-sm')}>
@@ -66,9 +71,9 @@ function OneAppDialog({ frameId, sceneId }: { frameId: FrameId; sceneId: string 
             type="button"
             onClick={convert}
             className="frameos-primary-action rounded-lg px-4 py-2 text-sm font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
-            data-testid="scene-make-one-app-confirm"
+            data-testid="scene-convert-to-one-app-confirm"
           >
-            Make it one app
+            Convert
           </button>
         </div>
       }
@@ -99,7 +104,7 @@ function OneAppDialog({ frameId, sceneId }: { frameId: FrameId; sceneId: string 
         {plan?.changes.length ? (
           <div>
             <div className="frameos-strong mb-1 font-semibold">What changes</div>
-            <ul className="list-disc space-y-1 pl-5" data-testid="scene-make-one-app-changes">
+            <ul className="list-disc space-y-1 pl-5" data-testid="scene-convert-to-one-app-changes">
               {plan.changes.map((change) => (
                 <li key={change}>{change}</li>
               ))}
