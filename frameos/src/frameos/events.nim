@@ -16,6 +16,10 @@ proc eventPolicy*(name: string): EventPolicy =
   let index = contractEventIndex(name)
   if index < 0: CustomEventPolicy else: ContractEventPolicies[index]
 
+proc eventPolicy*(id: EventId): EventPolicy =
+  ## The contract row of an event by its id (the dispatcher's envelope).
+  if id == eiCustom: CustomEventPolicy else: ContractEventPolicies[ord(id)]
+
 proc isContractEvent*(name: string): bool =
   contractEventIndex(name) >= 0
 
