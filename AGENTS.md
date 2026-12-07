@@ -24,13 +24,12 @@
   code; no new helper copied between samples. A new native subsystem
   without untrusted input is written in C and called through the boundary
   that exists.
-- **A scene is an app** (step 1): a scene of one app drawn whole renders
-  with no program (`scene_compiler.singleApp`, found by its shape). How such
-  a scene is WRITTEN (an `"app"` key, fields declared once) is not decided
-  (greenfield.md 1.1 and 1.2; #1241 built it and was closed): do not add
-  either without that decision. A new node kind is a cost the decision of
-  step 1.7 (the graph's runtime off the device, measured at 159 KB) has to
-  carry.
+- **A scene is an app** (step 1): how a scene of one app is written (an
+  `"app"` key, fields declared once) is not decided (greenfield.md 1.1 and
+  1.2; #1241 built it and was closed), and a scene is never run by a path of
+  its own chosen by its graph's shape (#1264, closed): a cost every scene pays
+  is fixed for every scene. A new node kind is a cost the decision of step
+  1.7 (the graph's runtime off the device, measured at 159 KB) has to carry.
 
 ## The iOS app: `docs/ios-app.md`
 

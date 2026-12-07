@@ -806,11 +806,14 @@ runtime's, on both planes.
   should enter no program and no node cache at all: the ~7 ms of
   interpreter around an app node (0.3) is this step's number, and it is
   where it gets located.
-  - **The render without a program: #1264** (2026-12-07). A scene of the
-    shape, found in its graph (nothing in scenes.json marks it), renders
-    with no program (`scene_compiler.singleApp`, `interpreter.runSceneApp`):
-    about 1.8 KB of the image. Pictures: `test_one_app_scene.nim` draws every
-    offline sample of the shape both ways, pixel for pixel (89).
+  - **A render without a program: not taken (2026-12-07, #1264 closed).**
+    Built as `scene_compiler.singleApp` (the shape found in any graph) and
+    `interpreter.runSceneApp` (the program's render listener written again
+    in Nim, about 1.8 KB of the image, held to the program by rendering
+    every sample both ways). Turned down as a second render path chosen by a
+    graph's shape. What it measured is paid by every scene and is fixed
+    there: the compile at a scene start (1.5, 1.6) and the natives' cost per
+    call around a node (step 2).
   - **The `"app"` key: not taken (2026-12-07, #1241 closed).** A scene
     written `"app": "<key>"` with no nodes was built on both planes, iOS, MCP,
     both AIs and the editor (a "Default app" setting, scene.json as a form),
@@ -818,9 +821,8 @@ runtime's, on both planes.
     go through `sceneNodes`; both planes lowered it by a runtime version that
     a release could overtake; a frame with no plane installing from the store
     (`/api/store/scenes/<id>/scenes.json`) got no lowering at all; and the
-    reader cost the image 0.8 KB. The runtime does not need it: the fast path
-    finds the shape. If it comes back, the planes lower it for every runtime
-    (the device never reads `app`), the store's routes included, and the
+    reader cost the image 0.8 KB. If it comes back, the planes lower it for
+    every runtime (the device never reads `app`), the store's routes included, and the
     editor's form for it is decided before it is built.
   - **On the board (SenseCAP, A/B in turn, `~/.frameos-bench/greenfield-baselines/ab-1.1/`):**
     the program around the app node was 2.8 ms of a key (scene − app 9.6 →
@@ -882,9 +884,8 @@ runtime's, on both planes.
   compiler can leave the image (−24 KB) only once a frame with no plane
   (store installs) and the Code editor on the frame have a compiler
   elsewhere; until then it stays, and 1.5 makes it cheap.
-  - **Measured (2026-12-04):** a scene that is one app, 98 of the 163
-    samples, already needs no program (1.1): `scene_compiler.compileScene`
-    writes none and the frame compiles nothing at its start. The compiler
+  - **Measured (2026-12-04):** the compiler at a scene start is about 45 ms
+    of the SenseCAP's 90 ms around a one-app scene (1.1). The compiler
     and what only it reaches are 24,694 B of the image
     (`embedded/esp32/tools/cut_reach.py`, #1265, over the linker map and the
     objects' relocations, cut at `compileScene`). The decision stays open:
