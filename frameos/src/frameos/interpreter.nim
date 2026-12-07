@@ -13,6 +13,7 @@ import frameos/js_runtime/app_runtime
 import frameos/js_runtime/runtime
 import frameos/js_runtime/burrito
 import frameos/scene_compiler
+import frameos/scene_app
 import frameos/cache_key
 import frameos/retired_apps
 import frameos/channels
@@ -3186,6 +3187,20 @@ proc readApps(s: string, i: var int, keyword: string): JsonNode =
     else:
       skipJson(s, i)
 
+proc sceneAppGraph(scene: FrameSceneInput) =
+  ## A scene that is one app (`"app": "<key>"`, no nodes; scene_app.nim) as
+  ## the graph it stands for. Everything after the reader sees that graph,
+  ## and runs it as it runs any graph. An `app` that names no entry of the
+  ## scene's `apps` is no app: a built-in's keyword never gets in this way.
+  if scene.apps.isNil or scene.apps.kind != JObject or not scene.apps.hasKey(scene.app) or
+      scene.apps[scene.app].kind != JObject:
+    scene.app = ""
+    return
+  var i = 0
+  scene.nodes = readList(sceneAppNodesText(scene.app), i, readNode)
+  i = 0
+  scene.edges = readList(SceneAppEdgesText, i, readEdge)
+
 proc readScene(s: string, i: var int, withFiles: bool): FrameSceneInput =
   ## `withFiles`: the apps' files stay in `apps` (sfResident).
   result = FrameSceneInput()
@@ -3202,7 +3217,12 @@ proc readScene(s: string, i: var int, withFiles: bool): FrameSceneInput =
     of "customEvents", "custom_events": result.customEvents = readJson(s, i)
     of "eventMap", "event_map": result.eventMap = readJson(s, i)
     of "layout": result.layout = readJson(s, i)
+    of "app": result.app = readText(s, i)
     else: skipJson(s, i)
+  if result.app.len > 0:
+    # A scene with nodes is its nodes, whatever its `app` says.
+    if result.nodes.len == 0: sceneAppGraph(result)
+    else: result.app = ""
 
 proc appSourcesInObject(s: string, i: var int, sceneId, keyword: string, found: var JsonNode): bool =
   ## Inside an object of a scene JSON (one scene, or an upload's

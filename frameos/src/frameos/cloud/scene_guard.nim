@@ -4,6 +4,7 @@
 # (frameos/scenes.nim, load time) consult it — scenes.nim cannot import
 # hub_client, which imports it back.
 import std/[json, strutils]
+import frameos/scene_app
 
 # Built-in apps a provider-pushed scene may not reference. Everything else on a
 # managed frame reaches the network through utils/http_client, where
@@ -36,7 +37,7 @@ proc refusedCloudAppKeyword*(scenes: JsonNode): string {.gcsafe.} =
   for scene in scenes:
     if scene == nil or scene.kind != JObject:
       continue
-    let nodes = scene{"nodes"}
+    let nodes = sceneNodes(scene)
     if nodes == nil or nodes.kind != JArray:
       continue
     for node in nodes:

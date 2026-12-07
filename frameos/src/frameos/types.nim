@@ -712,6 +712,10 @@ type
     eventMap*: JsonNode
     ## The installed copy's layout ({sceneId, state}), docs/scene-layouts.md.
     layout*: JsonNode
+    ## A scene that is one app: the key in `apps` of the app it is
+    ## (docs/scene-apps.md). It is read as the graph that draws that app
+    ## (`interpreter.sceneAppGraph`); "" for a scene of nodes.
+    app*: string
 
   # A scene's diagram as one JavaScript program (frameos/scene_compiler.nim),
   # made once per scene and shared by the scene's instances.

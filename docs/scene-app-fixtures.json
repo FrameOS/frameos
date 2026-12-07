@@ -1,0 +1,215 @@
+{
+  "$comment": "A scene that is one app (docs/scene-apps.md). `graph` is the graph `\"app\": \"$app\"` stands for; `key` says which scenes are one app (`app` is the key, \"\" for a scene of nodes or anything else). Replayed by the runtime's reader, frameos/src/frameos/scene_app.nim (frameos/src/frameos/tests/test_scene_app.nim), the only reader there is so far: an implementation added on a plane replays this corpus too.",
+  "graph": {
+    "nodes": [
+      {
+        "id": "render",
+        "type": "event",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "data": {
+          "keyword": "render"
+        }
+      },
+      {
+        "id": "app",
+        "type": "app",
+        "position": {
+          "x": 0,
+          "y": 200
+        },
+        "data": {
+          "keyword": "$app",
+          "config": {}
+        }
+      },
+      {
+        "id": "image",
+        "type": "app",
+        "position": {
+          "x": 300,
+          "y": 0
+        },
+        "data": {
+          "keyword": "render/image",
+          "config": {
+            "placement": "stretch"
+          }
+        }
+      }
+    ],
+    "edges": [
+      {
+        "id": "render-image",
+        "type": "appNodeEdge",
+        "source": "render",
+        "target": "image",
+        "sourceHandle": "next",
+        "targetHandle": "prev"
+      },
+      {
+        "id": "app-image",
+        "type": "codeNodeEdge",
+        "source": "app",
+        "target": "image",
+        "sourceHandle": "fieldOutput",
+        "targetHandle": "fieldInput/image"
+      }
+    ]
+  },
+  "key": [
+    {
+      "name": "names an entry of apps",
+      "scene": {
+        "id": "a",
+        "app": "clockFace",
+        "apps": {
+          "clockFace": {
+            "sources": {
+              "app.tsx": "export function get() { return <div class=\"w-full h-full\" /> }",
+              "config.json": "{\"name\": \"Clock\", \"category\": \"data\", \"output\": [{\"name\": \"image\", \"type\": \"image\"}]}"
+            }
+          }
+        }
+      },
+      "app": "clockFace"
+    },
+    {
+      "name": "empty nodes and edges",
+      "scene": {
+        "id": "a",
+        "app": "clockFace",
+        "apps": {
+          "clockFace": {
+            "sources": {
+              "app.tsx": "export function get() { return <div class=\"w-full h-full\" /> }",
+              "config.json": "{\"name\": \"Clock\", \"category\": \"data\", \"output\": [{\"name\": \"image\", \"type\": \"image\"}]}"
+            }
+          }
+        },
+        "nodes": [],
+        "edges": []
+      },
+      "app": "clockFace"
+    },
+    {
+      "name": "a scene of nodes is never one app",
+      "scene": {
+        "id": "a",
+        "app": "clockFace",
+        "apps": {
+          "clockFace": {
+            "sources": {
+              "app.tsx": "export function get() { return <div class=\"w-full h-full\" /> }",
+              "config.json": "{\"name\": \"Clock\", \"category\": \"data\", \"output\": [{\"name\": \"image\", \"type\": \"image\"}]}"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "app",
+            "type": "app",
+            "position": {
+              "x": 0,
+              "y": 200
+            },
+            "data": {
+              "keyword": "clockFace",
+              "config": {}
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "position": {
+              "x": 300,
+              "y": 0
+            },
+            "data": {
+              "keyword": "render/image",
+              "config": {
+                "placement": "stretch"
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render-image",
+            "type": "appNodeEdge",
+            "source": "render",
+            "target": "image",
+            "sourceHandle": "next",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "app-image",
+            "type": "codeNodeEdge",
+            "source": "app",
+            "target": "image",
+            "sourceHandle": "fieldOutput",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "app": ""
+    },
+    {
+      "name": "a built-in's keyword is no app",
+      "scene": {
+        "id": "a",
+        "app": "render/image"
+      },
+      "app": ""
+    },
+    {
+      "name": "an app the scene does not carry",
+      "scene": {
+        "id": "a",
+        "app": "clockFace",
+        "apps": {}
+      },
+      "app": ""
+    },
+    {
+      "name": "an entry that is not an object",
+      "scene": {
+        "id": "a",
+        "app": "clockFace",
+        "apps": {
+          "clockFace": "x"
+        }
+      },
+      "app": ""
+    },
+    {
+      "name": "not a string",
+      "scene": {
+        "id": "a",
+        "app": 3,
+        "apps": {
+          "3": {
+            "sources": {
+              "app.tsx": "export function get() { return <div class=\"w-full h-full\" /> }",
+              "config.json": "{\"name\": \"Clock\", \"category\": \"data\", \"output\": [{\"name\": \"image\", \"type\": \"image\"}]}"
+            }
+          }
+        }
+      },
+      "app": ""
+    }
+  ]
+}
