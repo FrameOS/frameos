@@ -1851,6 +1851,17 @@ bytecode), not built:
   link order misses QuickJS's objects and the image grows ~6 KB.
 - `drop_nim_dead_checks.py`, `fold_identical_code.py --report` and the
   map's cross-reference table answer "who calls this" without a disassembler.
+- `embedded/esp32/tools/cut_reach.py --build <build> --cut <regex>` says
+  what deleting the code behind a cut would save, before anyone deletes it:
+  the flash sections reachable from the C shell, ESP-IDF and the libraries
+  without the cut and not with it (the map's input sections, the objects'
+  relocations), by object. A table of function addresses counts as reached,
+  so the number is a lower bound. Measured 2026-12-04 on main 835feeb2b
+  (S3 generic): the scene compiler and what only it reaches, cut at
+  `compileScene`, 24,694 B; the graph's whole runtime (the compiler, the
+  interpreter's graph half 18.6 KB, the fifteen Nim apps and what only they
+  reach 76.6 KB, the planner 7.8 KB) 159,401 B, inside the −120 to −165 KB of
+  `docs/perf-todo.md`.
 
 ---
 
