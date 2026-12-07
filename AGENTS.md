@@ -1386,6 +1386,22 @@
   runs on a task the Nim runtime knows nothing about: plain values and
   pointers only, no ref, no allocation, no log, nothing that raises.
 
+## What a JS app reads: plain objects (`docs/greenfield.md` step 2)
+
+- `app.config`, `app.state` and `app.frame` are frozen plain objects that
+  `syncAppViews` (`js_runtime/app_runtime.nim`) makes again only when what
+  they show moved, and `context` is a plain object made per call; what moves
+  by itself (the battery, `nextSleep`, the payload, the canvas) is a getter.
+  The views compare the values they were built from by identity, so **a
+  scene's state and an app's config are changed by replacing a key's value
+  (`node[key] = value`), never by changing a value in place**, tests
+  included (copy, change, put back). An object an app reads from them is a
+  copy it may change and save with `setState`.
+- The natives take what the app hands over as JS values, read by
+  `jsPlainToJson` (`runtime.nim`) the way JSON.stringify reads them; JSON
+  text stays only where the far side is text (the host's `storeAction` and
+  frame / code ops, `remember`, an HTTP body). A new native takes objects.
+
 ## Big text in a JS app: `frameos.openLines`
 
 - A JS app's field with `"capabilities": { "byteIter": {} }` gets a spooled body

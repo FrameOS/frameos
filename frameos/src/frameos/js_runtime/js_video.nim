@@ -38,13 +38,9 @@ when defined(frameosEmbedded) or defined(frameosWasm):
   proc closeVideos(runtime: JsAppRuntime) {.raises: [].} = discard
 
 else:
-  proc videoArg(ctx: ptr JSContext, argJson: JSValue): JsonNode =
-    try:
-      result = parseJsonBounded(toNimString(ctx, argJson))
-    except CatchableError:
-      result = newJObject()
-    if result.kind != JObject:
-      result = newJObject()
+  proc videoArg(ctx: ptr JSContext, arg: JSValue): JsonNode =
+    ## The call's options, read off the object the prelude passes.
+    optionsArg(ctx, arg)
 
   proc videoHeaders(arg: JsonNode): seq[(string, string)] =
     let headers = arg{"headers"}

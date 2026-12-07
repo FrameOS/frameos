@@ -346,7 +346,8 @@ suite "the Windows 98 desktop":
     # Not due on its own: a ten-minute interval.
     check red.rhythm.scheduledPass == before
     proc setMax(on: bool) =
-      let wins = desk().state["wins"]
+      # Replaced, never changed in place, as the runtime writes state.
+      let wins = desk().state["wins"].copy()
       for w in wins:
         if w{"id"}.getStr() == "tests/red": w["max"] = %on
       desk().state["wins"] = wins
@@ -3962,7 +3963,7 @@ suite "windows by the frame's room, and windows hidden under others":
       let red = hosted["tests/red"]
       check isHole(red) # side by side: drawn straight into its window
       # Green made as big as the desktop, over red.
-      var ws = wins()
+      var ws = wins().copy() # replaced, never changed in place
       for w in ws:
         if w{"id"}.getStr() == "tests/green": w["max"] = %true
       desk().state["wins"] = ws
@@ -4070,7 +4071,7 @@ suite "a window behind another where only a few scenes run at once":
     discard focusOn("tests/red")
     discard pass()
     # Red in front, over half of Fast.
-    var ws = wins()
+    var ws = wins().copy() # replaced, never changed in place
     for w in ws:
       if w{"id"}.getStr() == "tests/fast":
         w["x"] = %0; w["y"] = %0; w["w"] = %300; w["h"] = %200; w["max"] = %false

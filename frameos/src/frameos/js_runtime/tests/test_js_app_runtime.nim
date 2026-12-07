@@ -536,6 +536,95 @@ suite "js app runtime":
     check payload["debug"].getBool() == true
     check payload["embedded"].getBool() == false
 
+  test "app.config, app.state and app.frame are frozen objects, made again only when what they show moves":
+    # docs/greenfield.md step 2.1: a read is a property read, not a call into
+    # the runtime, and the object stays the same until what it shows moves.
+    let config = testConfig()
+    let logger = testLogger(config)
+    let scene = FrameScene(id: "tests/js-app-views".SceneId, frameConfig: config, state: %*{"n": 1}, logger: logger)
+    let owner = AppRoot(nodeId: 13.NodeId, nodeName: "jsViews", scene: scene, frameConfig: config)
+    let context = ExecutionContext(scene: scene, event: "render", payload: %*{"x": 1}, hasImage: false,
+      loopIndex: 0, loopKey: ".", nextSleep: -1)
+    let runtime = newJsAppRuntime(
+      category = "data",
+      outputType = "json",
+      source = """let last = {}
+        export function get(app, context) {
+          const same = { config: last.config === app.config, state: last.state === app.state, frame: last.frame === app.frame }
+          let threw = false
+          try { app.state.other = 1 } catch (e) { threw = e instanceof TypeError }
+          const list = app.config.list
+          list.push(4)
+          if (app.state.seen !== app.state.n) frameos.setState("seen", app.state.n)
+          frameos.setNextSleep(3)
+          last = { config: app.config, state: app.state, frame: app.frame }
+          return {
+            same, threw, n: app.state.n, seen: app.state.seen, word: app.config.word,
+            frozen: Object.isFrozen(app.config) && Object.isFrozen(app.state) && Object.isFrozen(app.frame),
+            copies: list.length === 4 && app.config.list.length === 3 && app.config.list !== list,
+            width: app.frame.width, payloadCopies: context.payload !== context.payload, x: context.payload.x,
+            sleep: context.nextSleep, keys: Object.keys(context).join(","),
+          }
+        }"""
+    )
+    let configJson = %*{"word": "a", "list": [1, 2, 3]}
+    var payload = runtime.get(owner, configJson, context).asJson()
+    check payload["threw"].getBool()
+    check payload["frozen"].getBool()
+    check payload["copies"].getBool() # an object read is a copy the app may change
+    check payload["n"].getInt() == 1
+    check payload["seen"].getInt() == 1 # setState shows in the same call
+    check payload["word"].getStr() == "a"
+    check payload["width"].getInt() == 6
+    check payload["payloadCopies"].getBool()
+    check payload["x"].getInt() == 1
+    check payload["sleep"].getFloat() == 3.0 # setNextSleep shows in the same call
+    check payload["keys"].getStr() == "event,hasImage,payload,loopIndex,loopKey,nextSleep,round"
+    # Nothing moved (the state the last call set was shown in it): all stay.
+    payload = runtime.get(owner, configJson, context).asJson()
+    check payload["same"]["config"].getBool()
+    check payload["same"]["frame"].getBool()
+    check payload["same"]["state"].getBool()
+    # A value replaced is shown at the next call.
+    configJson["word"] = %"b"
+    scene.state["n"] = %2
+    config.width = 8
+    payload = runtime.get(owner, configJson, context).asJson()
+    check not payload["same"]["config"].getBool()
+    check not payload["same"]["state"].getBool()
+    check not payload["same"]["frame"].getBool()
+    check payload["word"].getStr() == "b"
+    check payload["n"].getInt() == 2
+    check payload["width"].getInt() == 8
+
+  test "what an app hands the runtime is read off its objects, as JSON.stringify would read it":
+    # docs/greenfield.md step 2.2: no JSON text between the prelude and the
+    # natives; a Date, a toJSON or a bigint read as stringify reads them.
+    let config = testConfig()
+    let logger = testLogger(config)
+    let scene = FrameScene(id: "tests/js-app-plain".SceneId, frameConfig: config, state: %*{}, logger: logger)
+    let owner = AppRoot(nodeId: 14.NodeId, nodeName: "jsPlain", scene: scene, frameConfig: config)
+    let context = ExecutionContext(scene: scene, event: "render", payload: %*{}, hasImage: false,
+      loopIndex: 0, loopKey: ".", nextSleep: -1)
+    let runtime = newJsAppRuntime(
+      category = "data",
+      outputType = "json",
+      source = """export function get() {
+          frameos.setState("plain", { a: 1, b: [true, null, undefined, () => 1], c: undefined, d: 1.5, e: "x\u0000y",
+            f: NaN, g: -0, h: 2 ** 53, nested: { deep: [{ k: "v" }] } })
+          frameos.setState("dated", { at: new Date(0), own: { toJSON: () => "mine" } })
+          frameos.setState("big", { n: 10n })
+          return { [String(1)]: 1, s: "t" }
+        }"""
+    )
+    let value = runtime.get(owner, %*{}, context).asJson()
+    check value == %*{"1": 1, "s": "t"}
+    check scene.state["plain"] == %*{"a": 1, "b": [true, nil, nil, nil], "d": 1.5, "e": "x\u0000y", "f": nil, "g": 0,
+      "h": 9007199254740992, "nested": {"deep": [{"k": "v"}]}}
+    check scene.state["plain"]["e"].getStr().len == 3
+    check scene.state["dated"] == %*{"at": "1970-01-01T00:00:00.000Z", "own": "mine"}
+    check scene.state["big"] == %*{"n": {"__bigint": "10"}}
+
   test "app.frame.eventMap is the frame's event map, undefined without one":
     # A layout labels the keys beside the glass by what the frame's map does
     # with them (the reTerminal layouts).

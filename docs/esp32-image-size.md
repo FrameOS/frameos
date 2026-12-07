@@ -1770,8 +1770,8 @@ WeakRef/FinalizationRegistry −1,504, `Math.sumPrecise` −1,440, Reflect −99
 `groupBy` −928, `RegExp.escape` −512, the SharedArrayBuffer constructor
 −320; all but Proxy and Reflect together −23,792. No repo app or scene uses
 them, and the owner keeps them: "they seem useful". Proxy is no longer only a
-scene's either: the programs' kit (`__S`, `__C`) and the app prelude
-(`__frameosProxy`) use it. Do not propose these again.
+scene's either: the programs' kit (`__S`, `__C`) uses it (the app prelude's
+`__frameosProxy` went in greenfield step 2.1). Do not propose these again.
 
 ## The Nim apps, by what would leave
 
