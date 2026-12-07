@@ -1,0 +1,1688 @@
+{
+  "$comment": [
+    "The JavaScript API a JS app sees, described once (docs/greenfield.md step 2.6). frameos/tools/generate_frameos_api.py",
+    "writes frontend/src/utils/frameosApi.gen.ts from it (the declarations the editor type-checks apps against, which",
+    "the scene guide's JS API reference copies), checks that sceneAccess.ts detects every permission listed here, and",
+    "frameos/src/frameos/js_runtime/tests/test_frameos_api_table.nim holds the runtime's own objects to it.",
+    "",
+    "frameos, app, frame (app.frame) and globals are lists of members. A member is a key ({name, kind, ts, optional?})",
+    "or a call ({name, signatures: [...]}, one signature an overload), or a namespace of calls ({name, members}).",
+    "A signature is {doc?, args: [{name, kind, ts | fields, optional?, rest?}], returns: {kind, ts | fields}, wrap?}:",
+    "ts is the TypeScript type as written, fields an object type written one field a line ({name, kind, ts, optional?,",
+    "doc? | comment?}), wrap writes the arguments one a line. doc is a JSDoc comment's lines (docStyle \"block\" opens",
+    "and closes it on lines of its own), comment // lines.",
+    "",
+    "kind is what a binding reads off the JavaScript value: string, number, boolean, json (any JSON value), object",
+    "(read field by field), array, image / canvas / video / stream (the runtime's references), typedArray, element",
+    "(JSX), promise, void, unknown, any.",
+    "hosts lists the runtimes where it does its work (linux: a Pi and every Linux frame, esp32, wasm: the browser",
+    "preview and the planes' renders); absent is all three. Elsewhere it answers as its doc says.",
+    "permission is what the app's config.json must list (settings: the namespaces getSetting reads).",
+    "published false keeps it out of the declarations and the scene guide (the async API, docs/async-js.md),",
+    "though the runtime has it. A global with declaredWith \"types\" is declared beside the JSX types in",
+    "appTypeDeclarations.ts. context is the events contract's (docs/events-contract.json `context`)."
+  ],
+  "version": 1,
+  "app": [
+    {"name": "nodeId", "kind": "number", "ts": "number"},
+    {"name": "nodeName", "kind": "string", "ts": "string"},
+    {"name": "category", "kind": "string", "ts": "string"},
+    {"name": "config", "kind": "object", "ts": "FrameOSAppConfig"},
+    {"name": "state", "kind": "object", "ts": "Record<string, any>"},
+    {"name": "frame", "kind": "object", "keys": "frame"},
+    {"name": "initialized", "kind": "boolean", "ts": "boolean", "optional": true},
+    {
+      "name": "log",
+      "signatures": [
+        {
+          "args": [{"name": "args", "kind": "any", "rest": true, "ts": "any[]"}],
+          "returns": {"kind": "void", "ts": "void"}
+        }
+      ]
+    },
+    {
+      "name": "logError",
+      "signatures": [
+        {
+          "args": [{"name": "args", "kind": "any", "rest": true, "ts": "any[]"}],
+          "returns": {"kind": "void", "ts": "void"}
+        }
+      ]
+    }
+  ],
+  "frame": [
+    {
+      "name": "width",
+      "kind": "number",
+      "ts": "number",
+      "doc": ["The panel's width; for a .tsx or .jsx app, divided by the render scale."]
+    },
+    {
+      "name": "height",
+      "kind": "number",
+      "ts": "number",
+      "doc": ["The panel's height; for a .tsx or .jsx app, divided by the render scale."]
+    },
+    {"name": "rotate", "kind": "number", "ts": "number"},
+    {"name": "assetsPath", "kind": "string", "ts": "string"},
+    {
+      "name": "storages",
+      "kind": "object",
+      "ts": "{ id: \"assets\" | \"internal\"; name: string }[]",
+      "optional": true,
+      "doc": [
+        "The places the asset calls reach, each with the name to show it by. The assets folder (\"assets\", the",
+        "default) and, on an ESP32 with a TF card in, its internal storage (\"internal\") beside it. Pass an id as",
+        "the storage option of the asset calls that read, and of makeAssetFolder and deleteAsset (FrameOS 2026.11.11+;",
+        "undefined before; writeAsset, appendAsset and streams reach the assets folder alone)."
+      ]
+    },
+    {"name": "timeZone", "kind": "string", "ts": "string"},
+    {
+      "name": "debug",
+      "kind": "boolean",
+      "ts": "boolean",
+      "optional": true,
+      "doc": ["The frame's debug setting (FrameOS 2026.10.13+; undefined before)."]
+    },
+    {
+      "name": "embedded",
+      "kind": "boolean",
+      "ts": "boolean",
+      "optional": true,
+      "doc": ["An ESP32-class runtime, or the preview running as one (FrameOS 2026.10.13+; undefined before)."]
+    },
+    {
+      "name": "scale",
+      "kind": "number",
+      "ts": "number",
+      "optional": true,
+      "doc": [
+        "The render scale that applies to the scene. A .tsx or .jsx app's sizes are the panel's",
+        "divided by it, and its JSX is drawn that many times larger (FrameOS 2026.10.22+; undefined before)."
+      ]
+    },
+    {
+      "name": "fast",
+      "kind": "boolean",
+      "ts": "boolean",
+      "optional": true,
+      "doc": [
+        "Whether a change shows as soon as it is drawn (an LCD, an HDMI screen). False where each change costs a",
+        "refresh, as on e-paper today. Follow a finger, animate and show presses only where it is true, and wait",
+        "for a finger to lift where it is false (FrameOS 2026.11.10+; undefined before, where paper is its",
+        "opposite, so read app.frame.fast ?? !app.frame.paper). The same in get(), init(), onEvent, a handler",
+        "and after an await."
+      ]
+    },
+    {
+      "name": "paper",
+      "kind": "boolean",
+      "ts": "boolean",
+      "optional": true,
+      "doc": [
+        "Whether the panel draws in inks, as e-paper (and a monochrome OLED) does, with few colors, greys",
+        "dithered and nothing faint, so draw solid colors there. It says how the panel looks. Whether a change",
+        "costs a refresh is fast, which a fast e-paper would say true with paper true (FrameOS 2026.11.5+;",
+        "undefined before; until 2026.11.10 it stood for both, and an ESP32 said true on an LCD outside get())."
+      ]
+    },
+    {
+      "name": "color",
+      "kind": "boolean",
+      "ts": "boolean",
+      "optional": true,
+      "doc": [
+        "Whether the panel shows colors (an LCD, an HDMI screen, a four-, six- or seven-ink e-paper). False on",
+        "a black-and-white or grey panel, where a scene reads better drawn in high contrast (FrameOS 2026.11.6+;",
+        "undefined before, so treat undefined as color). The same in every phase, as fast."
+      ]
+    },
+    {
+      "name": "round",
+      "kind": "boolean",
+      "ts": "boolean",
+      "optional": true,
+      "doc": [
+        "Whether only the circle inside the panel's square shows and takes touches, as on the HyperPixel 2.1 Round",
+        "and the Waveshare ESP32-S3-Touch-AMOLED-1.75. The corners are drawn but never seen, so an app that draws the",
+        "whole panel keeps its text and buttons inside the circle, or inside the square inside it (FrameOS",
+        "2026.11.15+; undefined before, so treat undefined as square)."
+      ]
+    },
+    {
+      "name": "sceneName",
+      "kind": "string",
+      "ts": "string",
+      "optional": true,
+      "doc": [
+        "The name of the scene showing. A layout's app gets the name of the scene it wraps (FrameOS 2026.11.5+;",
+        "undefined before)."
+      ]
+    },
+    {
+      "name": "systemScene",
+      "kind": "boolean",
+      "ts": "boolean",
+      "optional": true,
+      "doc": [
+        "True in a layout's app while it wraps a built-in scene (the scene list, the settings). Returning a bare <yield />",
+        "then gives that scene the whole panel (FrameOS 2026.11.5+; undefined before)."
+      ]
+    },
+    {
+      "name": "typing",
+      "kind": "boolean",
+      "ts": "boolean",
+      "optional": true,
+      "doc": [
+        "True in a layout's app while the scene it wraps has the keyboard on the screen up. The keyboard is the",
+        "frame's then, at the bottom of the panel with the layout laid out above it (on a desktop, a window over the",
+        "others); returning a bare <yield /> gives the scene all the room it leaves (FrameOS 2026.11.14+; undefined before)."
+      ]
+    },
+    {
+      "name": "fullScreen",
+      "kind": "boolean",
+      "ts": "boolean",
+      "optional": true,
+      "doc": [
+        "True in a layout's app while the scene it wraps asks for the whole panel, by its field with role \"fullScreen\"",
+        "(a boolean the person at the frame sets in the scene's settings), else by its settings.fullScreen. Return a",
+        "bare <yield /> then, as a reader or a photo wants no bar around it (FrameOS 2026.11.15+; undefined before, and",
+        "whenever it is false)."
+      ]
+    },
+    {
+      "name": "wentBack",
+      "kind": "boolean",
+      "ts": "boolean",
+      "optional": true,
+      "doc": [
+        "True in a layout's app while the scene it wraps shows only because a built-in scene (the scene list, the",
+        "settings) went back to it on its own, by its Close or Cancel or its timeout. A desktop then opens no window",
+        "again for a scene that was closed or put away; a scene picked in the list is not one (FrameOS 2026.11.14+;",
+        "undefined before, and whenever it is false)."
+      ]
+    },
+    {
+      "name": "batteryPercent",
+      "hosts": ["esp32"],
+      "kind": "number",
+      "ts": "number",
+      "optional": true,
+      "doc": [
+        "The battery's charge from 0 to 100, on an ESP32 frame with a battery. Undefined elsewhere, so check",
+        "before drawing it (FrameOS 2026.11.5+; undefined before)."
+      ]
+    },
+    {
+      "name": "wifiRssi",
+      "hosts": ["esp32"],
+      "kind": "number",
+      "ts": "number",
+      "optional": true,
+      "doc": [
+        "The Wi-Fi signal in dBm, about -50 strong and -85 weak, on an ESP32 frame that is connected. Undefined",
+        "elsewhere, so check before drawing it (FrameOS 2026.11.5+; undefined before)."
+      ]
+    },
+    {
+      "name": "accelerometer",
+      "hosts": ["esp32"],
+      "kind": "boolean",
+      "ts": "boolean",
+      "optional": true,
+      "doc": [
+        "True on a frame with an accelerometer (the reTerminal Sticky, the Waveshare 1.75\" AMOLED): frameos.accelerometer()",
+        "reads it, and tilt, flick, shake and orientation are heard. Undefined elsewhere (FrameOS 2026.11.17+)."
+      ]
+    },
+    {
+      "name": "tone",
+      "hosts": ["esp32", "wasm"],
+      "kind": "boolean",
+      "ts": "boolean",
+      "optional": true,
+      "doc": [
+        "True where something plays frameos.tone(): an ESP32 frame's buzzer, the speaker that stands in for one or the",
+        "status LED that lights with the notes (the reTerminal E-series and Sticky, the Waveshare PhotoPainter), the",
+        "browser preview, and a frame its control plane renders for (which plays it if it has a buzzer). Undefined where",
+        "nothing plays it, as on a Raspberry Pi (FrameOS 2026.11.17+)."
+      ]
+    },
+    {
+      "name": "sceneId",
+      "kind": "string",
+      "ts": "string",
+      "optional": true,
+      "doc": [
+        "The id of the scene showing; a layout's app gets the id of the scene it wraps, the one its <yield />",
+        "shows (FrameOS 2026.11.8+; undefined before)."
+      ]
+    },
+    {
+      "name": "scenes",
+      "kind": "object",
+      "ts": "{ id: string; name: string; windowSize?: string; icon?: string; category?: string; opens?: string }[]",
+      "optional": true,
+      "doc": [
+        "The frame's scenes, { id, name } in its scene list's order, layouts left out, on a frame that runs",
+        "scenes side by side (a Raspberry Pi, an ESP32). There a layout's <Scene id> is that scene itself,",
+        "running in its window while another has the focus, so a layout can be a desktop of windows. Undefined",
+        "where one scene runs at a time (the preview of one scene) (FrameOS 2026.11.8+; undefined before).",
+        "windowSize is a scene's own size for a new window, \"WxH\" (its settings.windowSize), where it says",
+        "one (FrameOS 2026.11.10+). icon is the scene's icon, where it has one (its settings.icon): one SVG",
+        "path in a 0 0 24 24 box, drawn as <svg viewBox=\"0 0 24 24\"><path d={icon} fill=\"currentColor\" /></svg>",
+        "(FrameOS 2026.11.10+). category is the scene's category by its name (\"Photos\", \"Clocks & time\"; its",
+        "settings.category), where it has one, to group a list of scenes by, those without one last as Other",
+        "(FrameOS 2026.11.10+). opens is the file types the scene opens, their extensions as the scene's",
+        "settings.opens has them (\"pdf\", \"txt md json\"), where it names some. Such a file goes to the scene with",
+        "setCurrentScene, its public field file set to \"<storage>:<path>\" (FrameOS 2026.11.15+)."
+      ]
+    },
+    {
+      "name": "keptOpen",
+      "kind": "array",
+      "ts": "string[]",
+      "optional": true,
+      "doc": [
+        "The built-in scenes (the scene list, a scene's settings, the frame's page) the focus left for another",
+        "window without their going back, so still open beside the scene showing, their page and edits as they were.",
+        "A desktop keeps such a one's window and closes it once it is gone from here, on a frame that runs scenes",
+        "side by side (FrameOS 2026.11.14+; undefined before, and where scenes run one at a time)."
+      ]
+    },
+    {
+      "name": "windows",
+      "kind": "number",
+      "ts": "number",
+      "optional": true,
+      "doc": [
+        "How many of those scenes may run at once, the one in front included, where that is limited (2 on an",
+        "ESP32 with 8 MB of PSRAM, 1 beside a 13.3-inch colour panel's canvas, 4 with more). A desktop opening",
+        "one more closes the one that had the focus longest ago. Undefined where there is no limit (a Raspberry",
+        "Pi) (FrameOS 2026.11.8+; undefined before)."
+      ]
+    },
+    {
+      "name": "theme",
+      "kind": "object",
+      "ts": "Record<string, string | string[]>",
+      "optional": true,
+      "doc": [
+        "The theme of the desktop around the scene, its roles' classes (a string, or a list of boxes one inside the",
+        "other), for what look cannot color, as an SVG's fill in the accent's color. Undefined with no desktop or one in",
+        "its own look (FrameOS 2026.11.10+; undefined before)."
+      ]
+    },
+    {
+      "name": "eventMap",
+      "kind": "object",
+      "ts": "{ event: string; match?: Record<string, any>; emit?: string; as?: Record<string, any> }[]",
+      "optional": true,
+      "doc": [
+        "The frame's event map, what its keys and swipes do whatever scene shows (docs/events.md \"Event map\"), each",
+        "rule { event, match, emit?, as? }: a button rule matches { label, action } (\"press\", \"doublePress\",",
+        "\"triplePress\", \"longPress\"), an edgeSwipe rule { edge }. For a layout that labels the keys beside the glass. Undefined where",
+        "the frame has none (the preview of a scene) (FrameOS 2026.11.14+; undefined before)."
+      ]
+    }
+  ],
+  "frameos": [
+    {
+      "name": "image",
+      "signatures": [
+        {
+          "args": [{"name": "spec", "kind": "object", "optional": true, "ts": "FrameOSImageSpec"}],
+          "returns": {"kind": "object", "ts": "FrameOSImageSpec & { __frameosType: \"image\" }"}
+        }
+      ]
+    },
+    {
+      "name": "svg",
+      "signatures": [
+        {
+          "doc": [
+            "SVG markup that came from elsewhere (a download, an asset) as an image. A drawing the app makes is JSX returned from a .tsx app's get(), never markup built as a string."
+          ],
+          "args": [
+            {"name": "svg", "kind": "string", "ts": "string"},
+            {"name": "spec", "kind": "object", "optional": true, "ts": "FrameOSImageSpec"}
+          ],
+          "returns": {"kind": "object", "ts": "FrameOSImageSpec & { __frameosType: \"image\"; svg: string }"}
+        }
+      ]
+    },
+    {
+      "name": "node",
+      "signatures": [
+        {
+          "args": [{"name": "nodeId", "kind": "number", "ts": "number"}],
+          "returns": {"kind": "object", "ts": "FrameOSNodeRef"}
+        }
+      ]
+    },
+    {
+      "name": "scene",
+      "signatures": [
+        {
+          "args": [{"name": "sceneId", "kind": "string", "ts": "string"}],
+          "returns": {"kind": "object", "ts": "FrameOSSceneRef"}
+        }
+      ]
+    },
+    {
+      "name": "color",
+      "signatures": [
+        {
+          "args": [{"name": "color", "kind": "string", "ts": "string"}],
+          "returns": {"kind": "object", "ts": "FrameOSColorRef"}
+        }
+      ]
+    },
+    {
+      "name": "log",
+      "signatures": [
+        {
+          "args": [{"name": "args", "kind": "any", "rest": true, "ts": "any[]"}],
+          "returns": {"kind": "void", "ts": "void"}
+        }
+      ]
+    },
+    {
+      "name": "error",
+      "signatures": [
+        {
+          "args": [{"name": "args", "kind": "any", "rest": true, "ts": "any[]"}],
+          "returns": {"kind": "void", "ts": "void"}
+        }
+      ]
+    },
+    {
+      "name": "setNextSleep",
+      "signatures": [{"args": [{"name": "seconds", "kind": "number", "ts": "number"}], "returns": {"kind": "void", "ts": "void"}}]
+    },
+    {
+      "name": "dispatch",
+      "signatures": [
+        {
+          "doc": [
+            "Sends an event as a dispatch node does: render, setCurrentScene, setSceneState, sceneSwitcher, sceneSettings or a",
+            "custom event of the scene's. An event a scene may not send is logged and dropped (FrameOS 2026.11.5+)."
+          ],
+          "args": [
+            {"name": "event", "kind": "string", "ts": "string"},
+            {"name": "payload", "kind": "object", "optional": true, "ts": "Record<string, any>"}
+          ],
+          "returns": {"kind": "void", "ts": "void"}
+        }
+      ]
+    },
+    {
+      "name": "store",
+      "signatures": [
+        {
+          "doc": [
+            "The scene store as this frame knows it (docs/scene-store.md): null where there is no store (the browser",
+            "preview, a frame rendered on its control plane, one whose owner turned the settings on its screen off) and",
+            "before FrameOS 2026.11.8. Read it every render: what an action did shows up here."
+          ],
+          "args": [],
+          "returns": {"kind": "object", "ts": "FrameOSStore | null"}
+        }
+      ]
+    },
+    {
+      "name": "accelerometer",
+      "hosts": ["esp32"],
+      "signatures": [
+        {
+          "doc": [
+            "Which way gravity pulls, in g along the picture's axes as the frame shows it now: x towards its right, y towards",
+            "its bottom, z out of the glass towards whoever looks at it. Held upright y is about 1, lying face up z is about -1,",
+            "and shaking adds to it. Read it every frame of an animation (it is 50 readings a second, the latest one). null",
+            "where the frame has no accelerometer (only the reTerminal Sticky and the Waveshare 1.75\" AMOLED have one; the",
+            "browser preview, a Raspberry Pi, a frame rendered on its control plane): fall back on touch or keys there. For a",
+            "gesture rather than a reading, listen for tilt, flick, shake and orientation (docs/accelerometer.md;",
+            "FrameOS 2026.11.17+)."
+          ],
+          "args": [],
+          "returns": {"kind": "object", "ts": "{ x: number; y: number; z: number } | null"}
+        }
+      ]
+    },
+    {
+      "name": "tone",
+      "hosts": ["esp32", "wasm"],
+      "signatures": [
+        {
+          "doc": [
+            "Sounds the frame's buzzer, or the speaker that stands in for one, for a reminder or an alarm: with no arguments",
+            "the frame's chime (two rising arpeggios, 1.6 s), tone(880, 300) one note of 880 Hz for 300 ms (200 ms when the",
+            "length is left out), tone([[2093, 120], [0, 60], [3136, 240]]) up to 16 notes in a row, 0 Hz a rest. Pitches",
+            "are held to 100 to 10000 Hz (a piezo is loudest around 2000 to 4000), a note to 10 to 5000 ms, and a call to 10 s",
+            "in all. A call while notes sound replaces them. It returns at once and answers true when something plays it (see",
+            "app.frame.tone), false where nothing plays it (a Raspberry Pi), and runtimes before FrameOS 2026.11.17, where it does",
+            "not exist, so check typeof frameos.tone === \"function\" first. Call it when something is due, from get() of the",
+            "render that wakes for it (frameos.setNextSleep), and remember that it rang (frameos.setState): a scene renders",
+            "again on a tap, and a sound at every render is noise (docs/tones.md)."
+          ],
+          "args": [
+            {"name": "notes", "kind": "any", "optional": true, "ts": "number | Array<[number, number]>"},
+            {"name": "ms", "kind": "number", "optional": true, "ts": "number"}
+          ],
+          "returns": {"kind": "boolean", "ts": "boolean"}
+        }
+      ]
+    },
+    {
+      "name": "storeAction",
+      "permission": "store",
+      "signatures": [
+        {
+          "doc": [
+            "Asks the frame's host: preview {store, name}, install {store, name, show?: false to stay on this scene}, update",
+            "{store}, updateAll (every one of store().updates the frame may take, in one push: FrameOS 2026.11.15+), remove",
+            "{store}, discard. It runs off the render and this scene renders again when it is done (see store().busy). False",
+            "where there is no host (FrameOS 2026.11.8+). For an app whose config.json permissions include \"store\" (saving",
+            "the scene adds it when the code calls this; installing the scene is the owner's yes), and only while the owner",
+            "allows the settings on the frame's screen: without either it does nothing and answers false (FrameOS 2026.11.15+)."
+          ],
+          "args": [
+            {
+              "name": "action",
+              "kind": "string",
+              "ts": "\"preview\" | \"install\" | \"update\" | \"updateAll\" | \"remove\" | \"discard\""
+            },
+            {"name": "args", "kind": "object", "optional": true, "ts": "Record<string, any>"}
+          ],
+          "returns": {"kind": "boolean", "ts": "boolean"}
+        }
+      ]
+    },
+    {
+      "name": "frame",
+      "permission": "frame",
+      "signatures": [
+        {
+          "doc": [
+            "The frame page's facts and powers (docs/terminal.md), for an app whose config.json permissions include \"frame\"",
+            "(saving the scene adds it when the code calls this; installing the scene is the owner's yes), and only while the",
+            "frame's settings are allowed on its screen: it throws otherwise. \"read\" is what the page shows, null where there is",
+            "none (FrameOS 2026.11.8+)."
+          ],
+          "args": [{"name": "op", "kind": "string", "ts": "\"read\""}],
+          "returns": {"kind": "object", "ts": "FrameOSFrameFacts | null"}
+        },
+        {
+          "doc": [
+            "What the page's Save sets: a network (wifiSsid, with wifiPassword or \"\" for an open one or the saved one), rotate",
+            "(0, 90, 180, 270), renderScale (0 automatic, up to 4), and on an ESP32 the clock (\"YYYY-MM-DD HH:MM\"). A refusal",
+            "shows as note in the next \"read\"."
+          ],
+          "wrap": true,
+          "args": [
+            {"name": "op", "kind": "string", "ts": "\"apply\""},
+            {
+              "name": "changes",
+              "kind": "object",
+              "ts": "{ wifiSsid?: string; wifiPassword?: string; rotate?: number; renderScale?: number; clock?: string }"
+            }
+          ],
+          "returns": {"kind": "boolean", "ts": "boolean"}
+        },
+        {
+          "doc": [
+            "What the page's buttons do: render (every panel drawn again), restart (FrameOS, where actions has it), reboot,",
+            "scan for the networks in range (in \"read\" once wifi.scanning is false), and on an ESP32 checkUpdate and",
+            "installUpdate."
+          ],
+          "args": [
+            {"name": "op", "kind": "string", "ts": "\"action\""},
+            {
+              "name": "action",
+              "kind": "string",
+              "ts": "\"render\" | \"restart\" | \"reboot\" | \"scan\" | \"checkUpdate\" | \"installUpdate\""
+            }
+          ],
+          "returns": {"kind": "boolean", "ts": "boolean"}
+        }
+      ]
+    },
+    {
+      "name": "code",
+      "permission": "code",
+      "signatures": [
+        {
+          "doc": [
+            "The frame's scenes as it holds them and its control plane's scene AI (docs/code-editor.md), for an app whose",
+            "config.json permissions include \"code\" (saving the scene adds it when the code calls this), and only while the",
+            "frame's settings are allowed on its screen: it throws otherwise. \"read\" is the host's facts, null without a host",
+            "(FrameOS 2026.11.11+)."
+          ],
+          "args": [{"name": "op", "kind": "string", "ts": "\"read\""}],
+          "returns": {"kind": "object", "ts": "FrameOSCodeFacts | null"}
+        },
+        {
+          "doc": ["A scene as the frame holds it (its scenes.json object), or null."],
+          "args": [
+            {"name": "op", "kind": "string", "ts": "\"source\""},
+            {"name": "sceneId", "kind": "string", "ts": "string"}
+          ],
+          "returns": {"kind": "object", "ts": "Record<string, any> | null"}
+        },
+        {
+          "doc": ["The AI's last scene, or null."],
+          "args": [{"name": "op", "kind": "string", "ts": "\"draft\""}],
+          "returns": {"kind": "object", "ts": "Record<string, any> | null"}
+        },
+        {
+          "doc": [
+            "Asks the plane's AI for a scene: a change to the scene given, else a new one. It runs off the render and this scene",
+            "renders again when it is done (read().busy, then read().draft). Nothing is saved."
+          ],
+          "args": [
+            {"name": "op", "kind": "string", "ts": "\"ask\""},
+            {"name": "args", "kind": "object", "ts": "{ prompt: string; scene?: Record<string, any> }"}
+          ],
+          "returns": {"kind": "boolean", "ts": "boolean"}
+        },
+        {
+          "doc": [
+            "Puts the scene on the frame (replacing one of its id), shown unless show is false. A save from the frame may not",
+            "ask for permissions or settings the saved scene did not have (error \"needs_owner\")."
+          ],
+          "args": [
+            {"name": "op", "kind": "string", "ts": "\"save\""},
+            {"name": "args", "kind": "object", "ts": "{ scene: Record<string, any>; show?: boolean }"}
+          ],
+          "returns": {"kind": "boolean", "ts": "boolean"}
+        },
+        {
+          "doc": ["Forgets the draft and the last error."],
+          "args": [{"name": "op", "kind": "string", "ts": "\"clear\""}],
+          "returns": {"kind": "boolean", "ts": "boolean"}
+        }
+      ]
+    },
+    {
+      "name": "transfer",
+      "hosts": ["wasm"],
+      "signatures": [
+        {
+          "doc": [
+            "Files between the assets and the computer the frame is shown on: the browser preview has it, a frame never (null",
+            "there, and before FrameOS 2026.11.14). \"read\" is what the host can do and the last answer."
+          ],
+          "args": [{"name": "op", "kind": "string", "ts": "\"read\""}],
+          "returns": {"kind": "object", "ts": "FrameOSTransferFacts | null"}
+        },
+        {
+          "doc": [
+            "Asks the person at the computer for files and puts them into dir (\"\" the top) of the assets, storage as in the",
+            "asset calls; a name that is there gets \" (2)\". It returns at once, and this scene renders again when the files",
+            "are in (read().done, read().count): list the folder again then. Needs \"assets-write\" for the frame's folder."
+          ],
+          "args": [
+            {"name": "op", "kind": "string", "ts": "\"upload\""},
+            {"name": "args", "kind": "object", "ts": "{ dir?: string; storage?: string }"}
+          ],
+          "returns": {"kind": "boolean", "ts": "boolean"}
+        },
+        {
+          "doc": ["Saves the asset at path to the computer; renders again when it is saved (read().done)."],
+          "args": [
+            {"name": "op", "kind": "string", "ts": "\"download\""},
+            {"name": "args", "kind": "object", "ts": "{ path: string; storage?: string }"}
+          ],
+          "returns": {"kind": "boolean", "ts": "boolean"}
+        }
+      ]
+    },
+    {
+      "name": "measureText",
+      "signatures": [
+        {
+          "doc": [
+            "How tall each text is, in pixels, set in className's text classes (font-*, text-*, leading-*) into width, as a",
+            "<textarea> sets its text: wrapped at spaces, spaces kept, an empty text one line. For a list whose rows are text",
+            "that wraps (a code editor's lines), measured before they are laid out (FrameOS 2026.11.12+)."
+          ],
+          "args": [
+            {"name": "texts", "kind": "array", "ts": "string[]"},
+            {"name": "options", "kind": "object", "ts": "{ className?: string; width: number }"}
+          ],
+          "returns": {"kind": "array", "ts": "number[]"}
+        }
+      ]
+    },
+    {
+      "name": "fetchText",
+      "signatures": [{"args": [{"name": "url", "kind": "string", "ts": "string"}], "returns": {"kind": "string", "ts": "string"}}]
+    },
+    {
+      "name": "fetchJson",
+      "signatures": [{"args": [{"name": "url", "kind": "string", "ts": "string"}], "returns": {"kind": "any", "ts": "any"}}]
+    },
+    {
+      "name": "httpRequest",
+      "signatures": [
+        {
+          "wrap": true,
+          "args": [
+            {"name": "url", "kind": "string", "ts": "string"},
+            {
+              "name": "options",
+              "kind": "object",
+              "optional": true,
+              "fields": [
+                {"name": "method", "kind": "string", "ts": "string", "optional": true},
+                {"name": "headers", "kind": "object", "ts": "Record<string, string>", "optional": true},
+                {"name": "body", "kind": "string", "ts": "string", "optional": true},
+                {"name": "bodyBase64", "kind": "string", "ts": "string", "optional": true},
+                {"name": "base64", "kind": "boolean", "ts": "boolean", "optional": true},
+                {"name": "timeoutMs", "kind": "number", "ts": "number", "optional": true},
+                {"name": "find", "kind": "string", "ts": "string", "optional": true},
+                {"name": "findLength", "kind": "number", "ts": "number", "optional": true},
+                {"name": "findLimit", "kind": "number", "ts": "number", "optional": true},
+                {
+                  "name": "saveBase64Field",
+                  "kind": "object",
+                  "ts": "{ field: string; path: string }",
+                  "optional": true,
+                  "doc": [
+                    "Writes a JSON reply's first string field of this name, base64, decoded into an asset (the app's \"assets-write\"",
+                    "rules) and leaves that field empty in body: a picture an API returns inline (OpenAI's image generation",
+                    "result) never becomes a JS string, which on an ESP32 it would not fit as. The reply says saved, or",
+                    "saveError; a runtime before FrameOS 2026.11.12 ignores the option and returns the body whole."
+                  ]
+                },
+                {
+                  "name": "bodyAsset",
+                  "kind": "object",
+                  "ts": "{ marker: string; path: string }",
+                  "optional": true,
+                  "doc": [
+                    "Puts an asset's bytes, base64, into the body where marker is (a picture uploaded from its file, the same",
+                    "way). With no such asset or marker the request is not sent (FrameOS 2026.11.12+; ignored before)."
+                  ]
+                }
+              ]
+            }
+          ],
+          "returns": {
+            "kind": "object",
+            "fields": [
+              {"name": "status", "kind": "number", "ts": "number"},
+              {
+                "name": "headers",
+                "kind": "object",
+                "ts": "Record<string, string>",
+                "optional": true,
+                "doc": [
+                  "The response's headers, names in lower case, a repeated one joined with \", \" (headers[\"content-range\"]:",
+                  "\"bytes 0-65535/8388608\"). As many as fit 2 KB on an ESP32 (FrameOS 2026.11.12+; undefined before)."
+                ]
+              },
+              {"name": "body", "kind": "string", "ts": "string", "optional": true},
+              {"name": "bodyBase64", "kind": "string", "ts": "string", "optional": true},
+              {"name": "found", "kind": "array", "ts": "string[]", "optional": true},
+              {"name": "error", "kind": "string", "ts": "string", "optional": true},
+              {"name": "saved", "kind": "object", "ts": "{ path: string; bytes: number }", "optional": true},
+              {"name": "saveError", "kind": "string", "ts": "string", "optional": true}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "fetchImage",
+      "signatures": [
+        {
+          "wrap": true,
+          "args": [
+            {"name": "url", "kind": "string", "ts": "string"},
+            {
+              "name": "options",
+              "kind": "object",
+              "optional": true,
+              "fields": [
+                {"name": "headers", "kind": "object", "ts": "Record<string, string>", "optional": true},
+                {
+                  "name": "saveAsset",
+                  "kind": "object",
+                  "ts": "{ name: string; extension?: string; mode?: \"auto\" | \"always\" }",
+                  "optional": true
+                },
+                {"name": "exif", "kind": "boolean", "ts": "boolean", "optional": true},
+                {
+                  "name": "colors",
+                  "kind": "object",
+                  "ts": "{ [key: string]: any } | null",
+                  "optional": true,
+                  "comment": [
+                    "The image's color profile (a .frameos.json sidecar's colors object); null = none, clears the last palette."
+                  ]
+                },
+                {
+                  "name": "keep",
+                  "kind": "boolean",
+                  "ts": "boolean",
+                  "optional": true,
+                  "comment": [
+                    "Keep the picture for later renders (a JSX gallery's photo, drawn again without a download) until",
+                    "frameos.releaseImage(ref) or the interpreter goes; 8 at most, or up to 48 small ones (a grid of",
+                    "thumbnails, no more pixels than eight 480x480 photos). Never the consumer's target."
+                  ]
+                },
+                {
+                  "name": "width",
+                  "kind": "number",
+                  "ts": "number",
+                  "optional": true,
+                  "comment": [
+                    "With keep: the size to decode it at, in the canvas's pixel format (a host decodes at the picture's own size)."
+                  ]
+                },
+                {"name": "height", "kind": "number", "ts": "number", "optional": true},
+                {"name": "fit", "kind": "string", "ts": "\"cover\" | \"contain\"", "optional": true}
+              ]
+            }
+          ],
+          "returns": {
+            "kind": "object",
+            "fields": [
+              {"name": "image", "kind": "image", "ts": "FrameOSImageRef | null"},
+              {"name": "width", "kind": "number", "ts": "number", "optional": true},
+              {"name": "height", "kind": "number", "ts": "number", "optional": true},
+              {"name": "error", "kind": "string", "ts": "string", "optional": true},
+              {"name": "savedAs", "kind": "string", "ts": "string", "optional": true},
+              {"name": "exif", "kind": "object", "ts": "Record<string, any>", "optional": true},
+              {"name": "exifSummary", "kind": "string", "ts": "string", "optional": true}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "releaseImage",
+      "signatures": [
+        {
+          "doc": ["Lets a picture fetchImage kept ({ keep: true }) go. False for one that was not kept, or is gone."],
+          "args": [{"name": "image", "kind": "image", "ts": "FrameOSImageRef | { image: FrameOSImageRef | null } | null"}],
+          "returns": {"kind": "boolean", "ts": "boolean"}
+        }
+      ]
+    },
+    {
+      "name": "canvas",
+      "signatures": [
+        {
+          "doc": [
+            "The app's canvas called key: a picture it draws into and shows as an img's src. Made and filled with",
+            "color (white) the first time, or when the size changes; the same picture every render while the interpreter",
+            "lives (4 at most). Its fresh is true the render it was made: draw your record into it again then."
+          ],
+          "docStyle": "block",
+          "args": [
+            {"name": "key", "kind": "string", "ts": "string"},
+            {"name": "width", "kind": "number", "ts": "number"},
+            {"name": "height", "kind": "number", "ts": "number"},
+            {"name": "color", "kind": "string", "optional": true, "ts": "string"}
+          ],
+          "returns": {"kind": "canvas", "ts": "FrameOSCanvasRef | null"}
+        }
+      ]
+    },
+    {
+      "name": "draw",
+      "signatures": [
+        {
+          "doc": [
+            "Draws SVG (JSX: <line>, <circle>, <path>, <polyline>, <g>, an <svg viewBox>; or markup) into a canvas, over what is there."
+          ],
+          "args": [
+            {"name": "canvas", "kind": "canvas", "ts": "FrameOSCanvasRef"},
+            {"name": "content", "kind": "element", "ts": "FrameOSElement | string"}
+          ],
+          "returns": {"kind": "boolean", "ts": "boolean"}
+        }
+      ]
+    },
+    {
+      "name": "clear",
+      "signatures": [
+        {
+          "doc": ["Fills a canvas with color (white by default)."],
+          "args": [
+            {"name": "canvas", "kind": "canvas", "ts": "FrameOSCanvasRef"},
+            {"name": "color", "kind": "string", "optional": true, "ts": "string"}
+          ],
+          "returns": {"kind": "boolean", "ts": "boolean"}
+        }
+      ]
+    },
+    {
+      "name": "video",
+      "hosts": ["linux"],
+      "signatures": [
+        {
+          "doc": [
+            "The app's video called key (FrameOS 2026.11.15+, docs/video.md): show it with <img src={video}> sized by its",
+            "classes, and the frame due now is drawn, decoded by ffmpeg at the img's size (object-contain by default,",
+            "object-cover, object-fill; or fit). The scene renders again when the next frame is due, and a frame repaints the",
+            "video alone. src is a file in the assets (as readAsset takes it, storage too) or an http(s), rtsp(s) URL. Call it",
+            "every render: options apply at once, a new src starts again from start, loop plays a file from its start again",
+            "(and opens a stream that ended or failed again, every 10 s while it fails). A Raspberry Pi with ffmpeg plays it (Buildroot images have it); an ESP32",
+            "and the preview (any wasm runtime) answer state \"error\". 4 at most; it stops with the interpreter or releaseVideo."
+          ],
+          "docStyle": "block",
+          "wrap": true,
+          "args": [
+            {"name": "key", "kind": "string", "ts": "string"},
+            {
+              "name": "options",
+              "kind": "object",
+              "fields": [
+                {"name": "src", "kind": "string", "ts": "string"},
+                {"name": "storage", "kind": "string", "ts": "string", "optional": true},
+                {"name": "loop", "kind": "boolean", "ts": "boolean", "optional": true},
+                {"name": "paused", "kind": "boolean", "ts": "boolean", "optional": true},
+                {
+                  "name": "start",
+                  "kind": "number",
+                  "ts": "number",
+                  "optional": true,
+                  "doc": ["Where a new src starts, in seconds."]
+                },
+                {
+                  "name": "fps",
+                  "kind": "number",
+                  "ts": "number",
+                  "optional": true,
+                  "doc": ["Frames a second at most (30 by default, 60 at most): less is less work for the Pi."]
+                },
+                {"name": "fit", "kind": "string", "ts": "\"contain\" | \"cover\" | \"fill\"", "optional": true},
+                {
+                  "name": "headers",
+                  "kind": "object",
+                  "ts": "Record<string, string>",
+                  "optional": true,
+                  "doc": ["http(s) request headers (an API key)."]
+                }
+              ]
+            }
+          ],
+          "returns": {"kind": "video", "ts": "FrameOSVideoRef"}
+        }
+      ]
+    },
+    {
+      "name": "seekVideo",
+      "hosts": ["linux"],
+      "signatures": [
+        {
+          "doc": ["Goes to a time in the video, in seconds. False when it is not playing."],
+          "args": [
+            {"name": "video", "kind": "video", "ts": "FrameOSVideoRef"},
+            {"name": "seconds", "kind": "number", "ts": "number"}
+          ],
+          "returns": {"kind": "boolean", "ts": "boolean"}
+        }
+      ]
+    },
+    {
+      "name": "releaseVideo",
+      "hosts": ["linux"],
+      "signatures": [
+        {
+          "doc": ["Stops the video now and lets its decoder go."],
+          "args": [{"name": "video", "kind": "video", "ts": "FrameOSVideoRef"}],
+          "returns": {"kind": "boolean", "ts": "boolean"}
+        }
+      ]
+    },
+    {
+      "name": "videoInfo",
+      "hosts": ["linux"],
+      "signatures": [
+        {
+          "doc": [
+            "What a video file or URL holds (ffprobe), without playing it; error when it is no video or cannot be read."
+          ],
+          "wrap": true,
+          "args": [
+            {"name": "src", "kind": "string", "ts": "string"},
+            {
+              "name": "options",
+              "kind": "object",
+              "optional": true,
+              "ts": "{ storage?: string; headers?: Record<string, string> }"
+            }
+          ],
+          "returns": {
+            "kind": "object",
+            "ts": "{ width?: number; height?: number; duration?: number | null; fps?: number; codec?: string; error?: string }"
+          }
+        }
+      ]
+    },
+    {
+      "name": "videoFrame",
+      "hosts": ["linux"],
+      "signatures": [
+        {
+          "doc": [
+            "One frame of a video as a picture, at seconds in (0 by default), decoded at width x height (the canvas's size",
+            "by default, cover by default): a thumbnail, or a very slow movie on e-paper. keep holds it for later renders as",
+            "fetchImage's keep does."
+          ],
+          "docStyle": "block",
+          "wrap": true,
+          "args": [
+            {"name": "src", "kind": "string", "ts": "string"},
+            {
+              "name": "options",
+              "kind": "object",
+              "optional": true,
+              "fields": [
+                {"name": "at", "kind": "number", "ts": "number", "optional": true},
+                {"name": "width", "kind": "number", "ts": "number", "optional": true},
+                {"name": "height", "kind": "number", "ts": "number", "optional": true},
+                {"name": "fit", "kind": "string", "ts": "\"contain\" | \"cover\" | \"fill\"", "optional": true},
+                {"name": "keep", "kind": "boolean", "ts": "boolean", "optional": true},
+                {"name": "storage", "kind": "string", "ts": "string", "optional": true},
+                {"name": "headers", "kind": "object", "ts": "Record<string, string>", "optional": true}
+              ]
+            }
+          ],
+          "returns": {
+            "kind": "object",
+            "ts": "{ image: FrameOSImageRef | null; width?: number; height?: number; error?: string }"
+          }
+        }
+      ]
+    },
+    {
+      "name": "pixels",
+      "signatures": [
+        {
+          "doc": [
+            "The 8-bit palette mode, to return from get() (FrameOS 2026.11.8+): width x height cells, a byte each, rows top to",
+            "bottom, each an index into palette (up to 256 0xRRGGBB colors; past its end, black) drawn as a pixelSize square.",
+            "Written straight into the panel's buffer with no canvas and no JSX, rewriting only the cells whose index or color",
+            "changed since the last frame: animate the cells, or only the palette (color cycling). width and height default to",
+            "the frame's size over pixelSize."
+          ],
+          "docStyle": "block",
+          "args": [
+            {"name": "cells", "kind": "typedArray", "ts": "FrameOSPixelCells"},
+            {"name": "palette", "kind": "object", "ts": "FrameOSPalette"},
+            {
+              "name": "options",
+              "kind": "object",
+              "optional": true,
+              "ts": "{ width?: number; height?: number; pixelSize?: number }"
+            }
+          ],
+          "returns": {"kind": "unknown", "ts": "unknown"}
+        }
+      ]
+    },
+    {
+      "name": "ops",
+      "doc": [
+        "Whole typed arrays at a time, at native speed (FrameOS 2026.11.8+): a per-cell pass in one call instead of a",
+        "loop of bytecodes. Each element is read and stored by its array's kind (Uint8Clamped clamps, other integers",
+        "wrap, Float32 is a float, a number b is a Float32 too); BigInt, Float16 and Float64 arrays are refused (false).",
+        "start and end are elements. Check for it (if (frameos.ops)) to run on older FrameOS too."
+      ],
+      "docStyle": "block",
+      "members": [
+        {
+          "name": "map",
+          "signatures": [
+            {
+              "doc": ["dst[i] = table[src[i]]: a fade, a palette remap. An index past the table leaves dst[i] as it is."],
+              "args": [
+                {"name": "dst", "kind": "typedArray", "ts": "FrameOSTypedArray"},
+                {"name": "src", "kind": "typedArray", "ts": "FrameOSTypedArray"},
+                {"name": "table", "kind": "typedArray", "ts": "FrameOSTypedArray"},
+                {"name": "start", "kind": "number", "optional": true, "ts": "number"},
+                {"name": "end", "kind": "number", "optional": true, "ts": "number"}
+              ],
+              "returns": {"kind": "boolean", "ts": "boolean"}
+            }
+          ]
+        },
+        {
+          "name": "add",
+          "signatures": [
+            {
+              "doc": ["dst[i] = a[i] + b[i], or + b when b is a number."],
+              "args": [
+                {"name": "dst", "kind": "typedArray", "ts": "FrameOSTypedArray"},
+                {"name": "a", "kind": "typedArray", "ts": "FrameOSTypedArray"},
+                {"name": "b", "kind": "typedArray", "ts": "FrameOSTypedArray | number"},
+                {"name": "start", "kind": "number", "optional": true, "ts": "number"},
+                {"name": "end", "kind": "number", "optional": true, "ts": "number"}
+              ],
+              "returns": {"kind": "boolean", "ts": "boolean"}
+            }
+          ]
+        },
+        {
+          "name": "sub",
+          "signatures": [
+            {
+              "args": [
+                {"name": "dst", "kind": "typedArray", "ts": "FrameOSTypedArray"},
+                {"name": "a", "kind": "typedArray", "ts": "FrameOSTypedArray"},
+                {"name": "b", "kind": "typedArray", "ts": "FrameOSTypedArray | number"},
+                {"name": "start", "kind": "number", "optional": true, "ts": "number"},
+                {"name": "end", "kind": "number", "optional": true, "ts": "number"}
+              ],
+              "returns": {"kind": "boolean", "ts": "boolean"}
+            }
+          ]
+        },
+        {
+          "name": "mul",
+          "signatures": [
+            {
+              "args": [
+                {"name": "dst", "kind": "typedArray", "ts": "FrameOSTypedArray"},
+                {"name": "a", "kind": "typedArray", "ts": "FrameOSTypedArray"},
+                {"name": "b", "kind": "typedArray", "ts": "FrameOSTypedArray | number"},
+                {"name": "start", "kind": "number", "optional": true, "ts": "number"},
+                {"name": "end", "kind": "number", "optional": true, "ts": "number"}
+              ],
+              "returns": {"kind": "boolean", "ts": "boolean"}
+            }
+          ]
+        },
+        {
+          "name": "convolve",
+          "signatures": [
+            {
+              "doc": [
+                "A 3x3 integer kernel (9 weights, row by row) over a grid width wide, shifted right by shift; the edges are left",
+                "as they are, so a dst whose edges must hold still holds nothing else (write other values to another array).",
+                "dst can be src only when the centre alone weighs: it reads cells it has written."
+              ],
+              "docStyle": "block",
+              "args": [
+                {"name": "dst", "kind": "typedArray", "ts": "FrameOSTypedArray"},
+                {"name": "src", "kind": "typedArray", "ts": "FrameOSTypedArray"},
+                {"name": "width", "kind": "number", "ts": "number"},
+                {"name": "kernel", "kind": "array", "ts": "number[]"},
+                {"name": "shift", "kind": "number", "optional": true, "ts": "number"}
+              ],
+              "returns": {"kind": "boolean", "ts": "boolean"}
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "listAssets",
+      "permission": "assets",
+      "signatures": [
+        {
+          "doc": [
+            "Every file below dir, as paths in the assets folder; with shallow, the folder's own entries, a folder's",
+            "ending in \"/\" (FrameOS 2026.11.8+). A storage that cannot be read lists nothing; with strict it is null instead,",
+            "which an app can tell from an empty folder: a TF card not mounted, a read that failed (FrameOS 2026.11.15+)."
+          ],
+          "wrap": true,
+          "args": [
+            {"name": "dir", "kind": "string", "ts": "string | undefined"},
+            {
+              "name": "options",
+              "kind": "object",
+              "ts": "{ shallow?: boolean; storage?: \"assets\" | \"internal\"; strict: true }"
+            }
+          ],
+          "returns": {"kind": "array", "ts": "string[] | null"}
+        },
+        {
+          "args": [
+            {"name": "dir", "kind": "string", "optional": true, "ts": "string"},
+            {
+              "name": "options",
+              "kind": "object",
+              "optional": true,
+              "ts": "{ shallow?: boolean; storage?: \"assets\" | \"internal\"; strict?: false }"
+            }
+          ],
+          "returns": {"kind": "array", "ts": "string[]"}
+        }
+      ]
+    },
+    {
+      "name": "assetExists",
+      "permission": "assets",
+      "signatures": [
+        {
+          "args": [
+            {"name": "path", "kind": "string", "ts": "string"},
+            {"name": "options", "kind": "object", "optional": true, "ts": "{ storage?: \"assets\" | \"internal\" }"}
+          ],
+          "returns": {"kind": "boolean", "ts": "boolean"}
+        }
+      ]
+    },
+    {
+      "name": "assetSize",
+      "permission": "assets",
+      "signatures": [
+        {
+          "args": [
+            {"name": "path", "kind": "string", "ts": "string"},
+            {"name": "options", "kind": "object", "optional": true, "ts": "{ storage?: \"assets\" | \"internal\" }"}
+          ],
+          "returns": {"kind": "number", "ts": "number"}
+        }
+      ]
+    },
+    {
+      "name": "readAsset",
+      "permission": "assets",
+      "signatures": [
+        {
+          "doc": [
+            "The file's bytes as base64, or with text as a string (UTF-8, without the halves of characters a slice cuts at its",
+            "ends). entry reads that member of a ZIP file instead (an EPUB's chapter, inflated by the frame a window at a",
+            "time): offset and length are then the member's, and a file that is not a ZIP, or has no such member, is null.",
+            "A slice over the frame's limit (2 MB on an ESP32) is null: read it in parts with offset and length",
+            "(entry and text: FrameOS 2026.11.11+). inflate reads the slice as a zlib (or raw deflate) stream and gives what",
+            "it holds (a PDF's FlateDecode stream; a damaged one is null), and bytes gives any",
+            "read as a Uint8Array (inflate and bytes: FrameOS 2026.11.14+)."
+          ],
+          "wrap": true,
+          "args": [
+            {"name": "path", "kind": "string", "ts": "string"},
+            {
+              "name": "options",
+              "kind": "object",
+              "ts": "{ offset?: number; length?: number; inflate?: boolean; bytes: true; entry?: string; storage?: \"assets\" | \"internal\" }"
+            }
+          ],
+          "returns": {"kind": "any", "ts": "Uint8Array | null"}
+        },
+        {
+          "wrap": true,
+          "args": [
+            {"name": "path", "kind": "string", "ts": "string"},
+            {
+              "name": "options",
+              "kind": "object",
+              "optional": true,
+              "ts": "{ offset?: number; length?: number; text?: boolean; inflate?: boolean; entry?: string; storage?: \"assets\" | \"internal\" }"
+            }
+          ],
+          "returns": {"kind": "string", "ts": "string | null"}
+        }
+      ]
+    },
+    {
+      "name": "writeAsset",
+      "permission": "assets-write",
+      "signatures": [
+        {
+          "doc": [
+            "Writes the file: data is base64, or with text the string itself, written as UTF-8 (text: FrameOS 2026.11.12+;",
+            "before, the string is read as base64)."
+          ],
+          "args": [
+            {"name": "path", "kind": "string", "ts": "string"},
+            {"name": "data", "kind": "string", "ts": "string"},
+            {"name": "options", "kind": "object", "optional": true, "ts": "{ text?: boolean }"}
+          ],
+          "returns": {"kind": "boolean", "ts": "boolean"}
+        }
+      ]
+    },
+    {
+      "name": "appendAsset",
+      "permission": "assets-write",
+      "signatures": [
+        {
+          "doc": ["Adds to the end of the file, as writeAsset writes it."],
+          "args": [
+            {"name": "path", "kind": "string", "ts": "string"},
+            {"name": "data", "kind": "string", "ts": "string"},
+            {"name": "options", "kind": "object", "optional": true, "ts": "{ text?: boolean }"}
+          ],
+          "returns": {"kind": "boolean", "ts": "boolean"}
+        }
+      ]
+    },
+    {
+      "name": "deleteAsset",
+      "permission": "assets-write",
+      "signatures": [
+        {
+          "doc": [
+            "Deletes a file, or a folder when it is empty: false for a folder with anything in it, and never the storage's",
+            "own folder (folders: FrameOS 2026.11.12+; false before)."
+          ],
+          "args": [
+            {"name": "path", "kind": "string", "ts": "string"},
+            {"name": "options", "kind": "object", "optional": true, "ts": "{ storage?: \"assets\" | \"internal\" }"}
+          ],
+          "returns": {"kind": "boolean", "ts": "boolean"}
+        }
+      ]
+    },
+    {
+      "name": "makeAssetFolder",
+      "permission": "assets-write",
+      "signatures": [
+        {
+          "doc": [
+            "One folder, inside a folder that is there: true when it was made, false when it was there already or refused",
+            "(a name starting with a dot, one the listing hides, an app without \"assets-write\") (FrameOS 2026.11.10+)."
+          ],
+          "args": [
+            {"name": "path", "kind": "string", "ts": "string"},
+            {"name": "options", "kind": "object", "optional": true, "ts": "{ storage?: \"assets\" | \"internal\" }"}
+          ],
+          "returns": {"kind": "boolean", "ts": "boolean"}
+        }
+      ]
+    },
+    {
+      "name": "loadAssetImage",
+      "permission": "assets",
+      "signatures": [
+        {
+          "doc": [
+            "An image file of the assets folder. With width and height it is decoded at that size (a JPEG scaled as it",
+            "decodes) and keep holds it for later renders, as fetchImage's options do (FrameOS 2026.11.8+). With neither,",
+            "the picture an app returns is decoded straight into the canvas it is drawn on where the runtime offers one,",
+            "as fetchImage's is: a full-screen photo never costs a second canvas (FrameOS 2026.11.12+)."
+          ],
+          "wrap": true,
+          "args": [
+            {"name": "path", "kind": "string", "ts": "string"},
+            {
+              "name": "options",
+              "kind": "object",
+              "optional": true,
+              "fields": [
+                {"name": "keep", "kind": "boolean", "ts": "boolean", "optional": true},
+                {"name": "width", "kind": "number", "ts": "number", "optional": true},
+                {"name": "height", "kind": "number", "ts": "number", "optional": true},
+                {"name": "fit", "kind": "string", "ts": "\"cover\" | \"contain\"", "optional": true},
+                {
+                  "name": "entry",
+                  "kind": "string",
+                  "ts": "string",
+                  "optional": true,
+                  "doc": [
+                    "A picture inside a ZIP file (an EPUB's illustration or cover), as readAsset's entry (FrameOS 2026.11.11+)."
+                  ]
+                },
+                {
+                  "name": "background",
+                  "kind": "string",
+                  "ts": "string",
+                  "optional": true,
+                  "doc": ["With entry and a size: the colour under the picture's transparent parts (FrameOS 2026.11.11+)."]
+                },
+                {
+                  "name": "offset",
+                  "kind": "number",
+                  "ts": "number",
+                  "optional": true,
+                  "doc": [
+                    "A picture at a slice of the file (a PDF's JPEG), decoded at the size asked; with inflate the slice is",
+                    "compressed (FrameOS 2026.11.14+)."
+                  ]
+                },
+                {"name": "length", "kind": "number", "ts": "number", "optional": true},
+                {"name": "inflate", "kind": "boolean", "ts": "boolean", "optional": true},
+                {
+                  "name": "pixels",
+                  "kind": "object",
+                  "ts": "{ width: number; height: number; colors?: 1 | 3 | 4; bits?: number; predictor?: number; palette?: string; invert?: boolean }",
+                  "optional": true,
+                  "doc": [
+                    "With a size: the slice is raw samples instead (a PDF image's), scaled as they come: colors 1 (grey, or",
+                    "indexed with a palette of hex RGB), 3 (RGB) or 4 (CMYK), 1 to 16 bits each, rows padded to a byte, predictor",
+                    "2 (TIFF) or 10 and up (PNG), invert to read each sample the other way (FrameOS 2026.11.14+)."
+                  ]
+                },
+                {
+                  "name": "mask",
+                  "kind": "object",
+                  "ts": "{ offset: number; length: number; inflate?: boolean; pixels: { width: number; height: number; bits?: number; predictor?: number; invert?: boolean } }",
+                  "optional": true,
+                  "doc": [
+                    "With pixels or offset: another slice of grey samples, the picture's opacity (a PDF's soft mask), put over",
+                    "background (FrameOS 2026.11.14+)."
+                  ]
+                },
+                {
+                  "name": "storage",
+                  "kind": "string",
+                  "ts": "\"assets\" | \"internal\"",
+                  "optional": true,
+                  "doc": ["Which of app.frame.storages the path is in (FrameOS 2026.11.11+)."]
+                }
+              ]
+            }
+          ],
+          "returns": {"kind": "image", "ts": "FrameOSImageRef | null"}
+        }
+      ]
+    },
+    {
+      "name": "openAssetStream",
+      "permission": "assets",
+      "signatures": [
+        {
+          "args": [
+            {"name": "path", "kind": "string", "ts": "string"},
+            {"name": "mode", "kind": "string", "optional": true, "ts": "\"r\" | \"w\" | \"a\""}
+          ],
+          "returns": {"kind": "stream", "ts": "FrameOSStreamRef | null"}
+        }
+      ]
+    },
+    {
+      "name": "createStream",
+      "signatures": [
+        {
+          "args": [{"name": "base64", "kind": "string", "ts": "string"}],
+          "returns": {"kind": "stream", "ts": "FrameOSStreamRef | null"}
+        }
+      ]
+    },
+    {
+      "name": "streamRead",
+      "signatures": [
+        {
+          "args": [
+            {"name": "stream", "kind": "stream", "ts": "FrameOSStreamRef | number"},
+            {"name": "length", "kind": "number", "ts": "number"}
+          ],
+          "returns": {"kind": "string", "ts": "string | null"}
+        }
+      ]
+    },
+    {
+      "name": "streamWrite",
+      "signatures": [
+        {
+          "args": [
+            {"name": "stream", "kind": "stream", "ts": "FrameOSStreamRef | number"},
+            {"name": "base64", "kind": "string", "ts": "string"}
+          ],
+          "returns": {"kind": "boolean", "ts": "boolean"}
+        }
+      ]
+    },
+    {
+      "name": "streamAtEnd",
+      "signatures": [
+        {
+          "args": [{"name": "stream", "kind": "stream", "ts": "FrameOSStreamRef | number"}],
+          "returns": {"kind": "boolean", "ts": "boolean"}
+        }
+      ]
+    },
+    {
+      "name": "streamRewind",
+      "signatures": [
+        {
+          "args": [{"name": "stream", "kind": "stream", "ts": "FrameOSStreamRef | number"}],
+          "returns": {"kind": "boolean", "ts": "boolean"}
+        }
+      ]
+    },
+    {
+      "name": "streamClose",
+      "signatures": [
+        {
+          "args": [{"name": "stream", "kind": "stream", "ts": "FrameOSStreamRef | number"}],
+          "returns": {"kind": "boolean", "ts": "boolean"}
+        }
+      ]
+    },
+    {
+      "name": "openLines",
+      "signatures": [
+        {
+          "doc": [
+            "Reads text a line at a time without ever holding it whole (FrameOS 2026.11.6+): a string, a stream, or a",
+            "field whose config.json entry has \"capabilities\": { \"byteIter\": {} }, which gets a downloaded body as a stream",
+            "however large it is. Lines not starting with one of `only` are read past natively and cost nothing. Closed when",
+            "the call that opened it returns."
+          ],
+          "docStyle": "block",
+          "wrap": true,
+          "args": [
+            {"name": "source", "kind": "stream", "ts": "FrameOSStreamRef | string"},
+            {
+              "name": "options",
+              "kind": "object",
+              "optional": true,
+              "fields": [
+                {
+                  "name": "unfold",
+                  "kind": "boolean",
+                  "ts": "boolean",
+                  "optional": true,
+                  "doc": ["A line starting with a space or tab continues the one before (iCal, vCard, mail headers)."]
+                },
+                {
+                  "name": "trim",
+                  "kind": "boolean",
+                  "ts": "boolean",
+                  "optional": true,
+                  "doc": ["Strip whitespace off both ends."]
+                },
+                {
+                  "name": "only",
+                  "kind": "array",
+                  "ts": "string[]",
+                  "optional": true,
+                  "doc": ["Keep only the lines starting with one of these."]
+                },
+                {
+                  "name": "maxLength",
+                  "kind": "number",
+                  "ts": "number",
+                  "optional": true,
+                  "doc": ["Bytes; a longer line is cut. 65536 by default."]
+                }
+              ]
+            }
+          ],
+          "returns": {"kind": "stream", "ts": "FrameOSStreamRef | null"}
+        }
+      ]
+    },
+    {
+      "name": "nextLine",
+      "signatures": [
+        {
+          "doc": ["The next line of an openLines reader, or null at the end."],
+          "args": [{"name": "stream", "kind": "stream", "ts": "FrameOSStreamRef | number"}],
+          "returns": {"kind": "string", "ts": "string | null"}
+        }
+      ]
+    },
+    {
+      "name": "nextBlock",
+      "signatures": [
+        {
+          "doc": [
+            "The lines up to the next one starting with stop (which only must keep), joined with newlines, stop left out;",
+            "null when the text ends first. One call for a whole record, the cheap way through a long feed."
+          ],
+          "args": [
+            {"name": "stream", "kind": "stream", "ts": "FrameOSStreamRef | number"},
+            {"name": "stop", "kind": "string", "ts": "string"}
+          ],
+          "returns": {"kind": "string", "ts": "string | null"}
+        }
+      ]
+    },
+    {
+      "name": "timeZone",
+      "signatures": [
+        {
+          "doc": [
+            "A time zone's canonical name and its UTC offsets: changes is [start, offset, start, offset, ...] in seconds,",
+            "empty on a frame without that zone's data (FrameOS 2026.11.6+)."
+          ],
+          "args": [{"name": "name", "kind": "string", "ts": "string"}],
+          "returns": {"kind": "object", "ts": "{ name: string; changes: number[] }"}
+        }
+      ]
+    },
+    {
+      "name": "getSetting",
+      "permission": "settings",
+      "signatures": [
+        {
+          "args": [{"name": "path", "kind": "any", "rest": true, "ts": "string[]"}],
+          "returns": {"kind": "any", "ts": "any"}
+        }
+      ]
+    },
+    {
+      "name": "setState",
+      "signatures": [
+        {
+          "args": [{"name": "key", "kind": "string", "ts": "string"}, {"name": "value", "kind": "json", "ts": "FrameOSJson"}],
+          "returns": {"kind": "void", "ts": "void"}
+        }
+      ]
+    },
+    {
+      "name": "remember",
+      "signatures": [
+        {
+          "doc": ["Keep a value for this node between renders (FrameOS 2026.10.13+). null forgets it."],
+          "args": [{"name": "key", "kind": "string", "ts": "string"}, {"name": "value", "kind": "json", "ts": "FrameOSJson"}],
+          "returns": {"kind": "boolean", "ts": "boolean"}
+        }
+      ]
+    },
+    {
+      "name": "recall",
+      "signatures": [
+        {
+          "args": [{"name": "key", "kind": "string", "ts": "string"}],
+          "returns": {"kind": "object", "ts": "FrameOSJson | undefined"}
+        }
+      ]
+    },
+    {
+      "name": "sleep",
+      "published": false,
+      "async": true,
+      "signatures": [
+        {
+          "args": [{"name": "seconds", "kind": "number", "ts": "number"}],
+          "returns": {"kind": "promise", "ts": "Promise<void>"}
+        }
+      ]
+    },
+    {
+      "name": "useFetch",
+      "published": false,
+      "async": true,
+      "signatures": [
+        {
+          "args": [
+            {"name": "url", "kind": "string", "ts": "string"},
+            {"name": "init", "kind": "object", "optional": true, "ts": "Record<string, any>"}
+          ],
+          "returns": {
+            "kind": "object",
+            "ts": "{ data: any; error: string | null; loading: boolean; status: number; ok: boolean }"
+          }
+        }
+      ]
+    }
+  ],
+  "globals": [
+    {
+      "name": "btoa",
+      "kind": "function",
+      "declaration": [
+        "/** A binary string (each char a byte, 0-255) as base64; throws for a char above 255 (FrameOS 2026.11.12+). */",
+        "declare function btoa(data: string): string;"
+      ]
+    },
+    {
+      "name": "atob",
+      "kind": "function",
+      "declaration": [
+        "/** base64 as a binary string, whitespace ignored, the padding optional; throws for anything else (FrameOS 2026.11.12+). */",
+        "declare function atob(data: string): string;"
+      ]
+    },
+    {
+      "name": "TextEncoder",
+      "kind": "class",
+      "declaration": [
+        "/** A string's UTF-8 bytes: new TextEncoder().encode(\"ü\") (FrameOS 2026.11.12+). */",
+        "interface TextEncoder {",
+        "  readonly encoding: string;",
+        "  encode(input?: string): Uint8Array;",
+        "}",
+        "declare var TextEncoder: { prototype: TextEncoder; new (): TextEncoder };"
+      ]
+    },
+    {
+      "name": "TextDecoder",
+      "kind": "class",
+      "declaration": [
+        "/** UTF-8 bytes as a string, U+FFFD for what is not UTF-8, a leading BOM dropped; UTF-8 only: another label",
+        " * (\"latin1\") throws a RangeError (FrameOS 2026.11.12+). */",
+        "interface TextDecoder {",
+        "  readonly encoding: string;",
+        "  decode(input?: ArrayBuffer | ArrayBufferView | null): string;",
+        "}",
+        "/** Ignored: a frame's TextDecoder is never fatal and always drops a BOM. */",
+        "interface TextDecoderOptions {",
+        "  fatal?: boolean;",
+        "  ignoreBOM?: boolean;",
+        "}",
+        "declare var TextDecoder: { prototype: TextDecoder; new (label?: string, options?: TextDecoderOptions): TextDecoder };"
+      ]
+    },
+    {
+      "name": "console",
+      "kind": "object",
+      "declaration": [
+        "",
+        "/** console.log and friends log like frameos.log; warn says so; error goes to the error log (FrameOS 2026.10.16+). */",
+        "declare const console: {",
+        "  log(...args: any[]): void;",
+        "  info(...args: any[]): void;",
+        "  debug(...args: any[]): void;",
+        "  warn(...args: any[]): void;",
+        "  error(...args: any[]): void;",
+        "};"
+      ]
+    },
+    {"name": "memo", "kind": "function", "declaredWith": "types"},
+    {"name": "signal", "kind": "function", "declaredWith": "types"},
+    {"name": "fetch", "kind": "function", "published": false, "async": true},
+    {"name": "setTimeout", "kind": "function", "published": false, "async": true},
+    {"name": "setInterval", "kind": "function", "published": false, "async": true},
+    {"name": "clearTimeout", "kind": "function", "published": false, "async": true},
+    {"name": "clearInterval", "kind": "function", "published": false, "async": true},
+    {"name": "queueMicrotask", "kind": "function", "published": false, "async": true},
+    {"name": "AbortController", "kind": "class", "published": false, "async": true},
+    {"name": "AbortSignal", "kind": "class", "published": false, "async": true}
+  ]
+}

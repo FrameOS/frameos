@@ -958,7 +958,7 @@ In Nim where the code is Nim today, written to carry over to C.
     are queued as text anyway); the palette, colours, keyboard layout and
     event map stay JSON documents read once when they change (they are
     stored as text, and parsing them in C would only move the parse).
-- [ ] **2.6 One description of the `frameos` API.** A table of every call
+- [x] **2.6 One description of the `frameos` API.** A table of every call
   (name, argument kinds, result, permission, the hosts that have it)
   generates `appTypeDeclarations.ts`, the scene guide's API section and the
   check `generate_scene_guide.py` runs today against the runtime's object.
@@ -966,6 +966,27 @@ In Nim where the code is Nim today, written to carry over to C.
   tables and argument decoding, so `app_runtime.nim`'s 148 KB is ported as
   the work each call does and not as 76 hand-written readers of arguments.
   Start it here: every native 2.2 touches gets its row.
+  - **Done (2026-12-07)**, `docs/frameos-api.json`: the 56 published members of
+    `frameos` (`ops` a namespace of five), `app`, the 28 `app.frame` keys and the
+    globals, each call's overloads with its arguments and result by kind (what
+    a binding reads off the value: string, number, object read field by field,
+    an image or stream reference, a typed array, ...) and by TypeScript type,
+    an options object written one field a line as `fields` of their own kinds,
+    the permission it takes and the hosts where it does its work; the async
+    API (`frameos.sleep`, `useFetch`, `fetch`, the timers, `AbortController`)
+    is in it as `published: false`. `generate_frameos_api.py` writes
+    `frameosApi.gen.ts` (the `app`, `frameos` and globals declarations,
+    byte for byte what was written by hand) and refuses when `sceneAccess.ts`
+    would not detect a permission the table gives; the scene guide adds a
+    table of what is not on every frame or takes a permission. The regex
+    check of the prelude in `generate_scene_guide.py` became
+    `test_frameos_api_table.nim`, which asks the runtime itself (its
+    `frameos` object and `ops`, `app`, `app.frame`, the context against the
+    events contract, the globals). A fourth copy, the cloud AI context's
+    hand-written declarations (stale: it had no `dispatch`, `canvas`, `frame`,
+    `store`, ...), now reads the guide's. 0 B of the image: nothing
+    in the runtime changed. What 5.5 adds: the natives' names beside each
+    row and binding tables generated from the kinds.
 
 ## Step 3: the system runtime and memory (decisions 2 and 6)
 

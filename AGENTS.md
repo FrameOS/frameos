@@ -892,11 +892,22 @@
   own (its tool names, its output format).
 - After editing it, run `python3 frameos/tools/generate_scene_guide.py`. It
   fills the events table from `docs/events-contract.json` and the JS API from
-  `frontend/src/utils/appTypeDeclarations.ts`, refuses when the runtime's
-  `frameos` object or `app.frame` keys disagree with those declarations, and
-  writes the backend and cloud copies (the backend suite runs `--check`). Then
-  run the AI evals above. Keep it free of Nim: the cloud prompt is tested for
-  that.
+  `frontend/src/utils/appTypeDeclarations.ts`, and writes the backend and
+  cloud copies (the backend suite runs `--check`); the cloud's AI context
+  (`generate-ai-context.mjs`) reads its declarations from the guide. Then run
+  the AI evals above. Keep it free of Nim: the cloud prompt is tested for that.
+- **The JS API is described once: `docs/frameos-api.json`** (every `frameos`
+  call, `app`, `app.frame` and the globals: arguments and result by kind and by
+  TypeScript type, the permission, the hosts that have it, and `published:
+  false` for the async API not public yet). A call added, changed or removed
+  is a row there: run `python3 frameos/tools/generate_frameos_api.py` (writes
+  `frontend/src/utils/frameosApi.gen.ts`, which `appTypeDeclarations.ts` puts
+  together with the types it names, and refuses when `sceneAccess.ts` would
+  not detect a permission a row gives; the backend suite runs `--check`), then
+  the scene guide's generator. `test_frameos_api_table.nim` holds the
+  runtime's own `frameos`, `app`, `app.frame`, context and globals to the
+  table, so neither side can grow a call alone. Never declare a call by hand
+  in a fourth place.
 
 ## Rendering on the server: `docs/server-rendering.md`
 
@@ -1364,8 +1375,8 @@
   The filters run natively on purpose: `only` drops a line before it is a JS
   string, because the JS heap and the 20 s interpreter budget are what limit a
   long feed on an ESP32. `repo/apps/json/icalJson` is the worked example; a
-  new reader option is a `LineOptions` field and the declarations in
-  `appTypeDeclarations.ts`. A reader lives for the call that opened it, and a
+  new reader option is a `LineOptions` field and `openLines`'s row in
+  `docs/frameos-api.json`. A reader lives for the call that opened it, and a
   temp file stays on the card while a reader holds its spool.
 
 ## Async JavaScript: `docs/async-js.md`
@@ -1392,8 +1403,9 @@
   everywhere. A slow scene is usually a render waiting on the network: move
   the wait into `<img src>`, `useFetch` or an async `init()`, never a
   `setNextSleep` loop around a synchronous `fetchImage` (what froze the Scene
-  store, 2026-11-15). Not in the scene guide or `appTypeDeclarations.ts` yet:
-  making it public is those two plus the AI evals.
+  store, 2026-11-15). Not in the scene guide or `appTypeDeclarations.ts` yet
+  (`published: false` in `docs/frameos-api.json`): making it public is its rows
+  there, the guide, plus the AI evals.
 - **A body bigger than memory is read in pieces**: `fetch(url, { onChunk })`
   (the doc's "A response in pieces"; `fetch.chunks` says a runtime has it).
   An ESP32's I/O task reads the body off the socket a piece at a time

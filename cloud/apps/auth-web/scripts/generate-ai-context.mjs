@@ -233,125 +233,21 @@ async function collectDocs() {
   return docs
 }
 
-// The ambient declarations JS code nodes and JS apps run against. Mirrors
+// The ambient declarations JS apps run against: the scene guide's JS API
+// reference, which frameos/tools/generate_scene_guide.py writes from
 // frontend/src/utils/appTypeDeclarations.ts (buildAppTypeDeclarations with a
-// generic config) — kept as text here because this script cannot import TS.
-const jsTypeDeclarations = `type FrameOSJson = null | boolean | number | string | FrameOSJson[] | { [key: string]: FrameOSJson };
-
-interface FrameOSAppConfig {
-  [key: string]: any;
+// generic config) and docs/frameos-api.json. Read from there because this
+// script cannot import TS; never a copy of its own.
+async function readJsTypeDeclarations() {
+  const guide = await fs.readFile(path.join(repoRoot, 'docs', 'scene-guide.md'), 'utf8')
+  const region = /<!-- BEGIN GENERATED: js-api -->\n```ts\n([\s\S]*?)\n```/.exec(guide)
+  if (!region) {
+    throw new Error('docs/scene-guide.md has no js-api declarations')
+  }
+  return `${region[1]}\n`
 }
 
-interface FrameOSImageSpec {
-  width?: number;
-  height?: number;
-  color?: string;
-  opacity?: number;
-  svg?: string;
-  dataUrl?: string;
-  base64?: string;
-  [key: string]: any;
-}
-
-interface FrameOSImageRef { __frameosType: "imageRef"; id: number; width: number; height: number; }
-interface FrameOSNodeRef { __frameosType: "node"; nodeId: number; }
-interface FrameOSSceneRef { __frameosType: "scene"; sceneId: string; }
-interface FrameOSColorRef { __frameosType: "color"; color: string; }
-interface FrameOSStreamRef { __frameosType: "streamRef"; id: number; }
-
-interface FrameOSApp {
-  nodeId: number;
-  nodeName: string;
-  category: string;
-  config: FrameOSAppConfig;
-  state: Record<string, any>;
-  frame: { width: number; height: number; rotate: number; assetsPath: string; timeZone: string; debug?: boolean; embedded?: boolean; };
-  initialized?: boolean;
-  log(...args: any[]): void;
-  logError(...args: any[]): void;
-  [key: string]: any;
-}
-
-interface FrameOSContext {
-  event: string;
-  hasImage: boolean;
-  payload: any;
-  loopIndex: number;
-  loopKey: string;
-  nextSleep: number;
-  image?: FrameOSImageRef;
-  imageWidth?: number;
-  imageHeight?: number;
-  [key: string]: any;
-}
-
-declare const frameos: {
-  image(spec?: FrameOSImageSpec): FrameOSImageSpec & { __frameosType: "image" };
-  svg(svg: string, spec?: FrameOSImageSpec): FrameOSImageSpec & { __frameosType: "image"; svg: string };
-  node(nodeId: number): FrameOSNodeRef;
-  scene(sceneId: string): FrameOSSceneRef;
-  color(color: string): FrameOSColorRef;
-  log(...args: any[]): void;
-  error(...args: any[]): void;
-  setNextSleep(seconds: number): void;
-  fetchText(url: string): string;
-  fetchJson(url: string): any;
-  httpRequest(
-    url: string,
-    options?: {
-      method?: string;
-      headers?: Record<string, string>;
-      body?: string;
-      bodyBase64?: string;
-      base64?: boolean;
-      timeoutMs?: number;
-      find?: string;
-      findLength?: number;
-      findLimit?: number;
-    }
-  ): { status: number; headers?: Record<string, string>; body?: string; bodyBase64?: string; found?: string[]; error?: string };
-  fetchImage(
-    url: string,
-    options?: {
-      headers?: Record<string, string>;
-      saveAsset?: { name: string; extension?: string; mode?: "auto" | "always" };
-      exif?: boolean;
-      // The image's color profile (a .frameos.json sidecar's colors object); null = none, clears the last palette.
-      colors?: { [key: string]: any } | null;
-    }
-  ): {
-    image: FrameOSImageRef | null;
-    width?: number;
-    height?: number;
-    error?: string;
-    savedAs?: string;
-    exif?: Record<string, any>;
-    exifSummary?: string;
-  };
-  listAssets(dir?: string): string[];
-  assetExists(path: string): boolean;
-  assetSize(path: string): number;
-  readAsset(path: string, options?: { offset?: number; length?: number }): string | null;
-  /** data is base64, or with text the string itself, written as UTF-8 (text: FrameOS 2026.11.12+). */
-  writeAsset(path: string, data: string, options?: { text?: boolean }): boolean;
-  appendAsset(path: string, data: string, options?: { text?: boolean }): boolean;
-  /** A file, or a folder once it is empty (folders: FrameOS 2026.11.12+). */
-  deleteAsset(path: string): boolean;
-  loadAssetImage(path: string): FrameOSImageRef | null;
-  openAssetStream(path: string, mode?: "r" | "w" | "a"): FrameOSStreamRef | null;
-  createStream(base64: string): FrameOSStreamRef | null;
-  streamRead(stream: FrameOSStreamRef | number, length: number): string | null;
-  streamWrite(stream: FrameOSStreamRef | number, base64: string): boolean;
-  streamAtEnd(stream: FrameOSStreamRef | number): boolean;
-  streamRewind(stream: FrameOSStreamRef | number): boolean;
-  streamClose(stream: FrameOSStreamRef | number): boolean;
-  getSetting(...path: string[]): any;
-  setState(key: string, value: FrameOSJson): void;
-  /** Keep a value for this node between renders (FrameOS 2026.10.13+). null forgets it. */
-  remember(key: string, value: FrameOSJson): boolean;
-  recall(key: string): FrameOSJson | undefined;
-};
-`
+const jsTypeDeclarations = await readJsTypeDeclarations()
 
 const builtinApps = await collectBuiltinApps()
 const repoApps = await collectRepoApps()

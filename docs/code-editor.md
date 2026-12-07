@@ -14,7 +14,7 @@ nothing of a plane: `previewOnly`).
 | Piece | Where |
 |---|---|
 | The app (its words, its looks, where it is) | the sample's `scenes.json` (`apps.codeEditor`, an `app.tsx`) |
-| What a JS app may ask: `frameos.code(op, arg)` | `frameos/src/frameos/scene_code_hooks.nim`, bridged in `js_runtime/app_runtime.nim` (`jsCode`), declared in `frontend/src/utils/appTypeDeclarations.ts` |
+| What a JS app may ask: `frameos.code(op, arg)` | `frameos/src/frameos/scene_code_hooks.nim`, bridged in `js_runtime/app_runtime.nim` (`jsCode`), described in `docs/frameos-api.json` |
 | The host on a Pi | `frameos/src/frameos/scene_code_linux.nim` (a worker thread) |
 | The host on an ESP32 | `embedded/esp32/main/fos_code.c`, through `frameos/src/embedded/embedded_runtime.nim` |
 | The host in the browser preview (reads only) | `frameos/src/frameos/scene_code_preview.nim`, through `frameos/src/wasm/wasm_main.nim` |

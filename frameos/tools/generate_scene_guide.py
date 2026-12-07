@@ -12,11 +12,14 @@ scene AI and the app AI on both control planes, and both MCP servers'
 The regions are
   events  what a scene may listen for or send, from docs/events-contract.json
   js-api  the declarations the editor type-checks JS apps against, from
-          frontend/src/utils/appTypeDeclarations.ts and eventsContract.gen.ts
+          frontend/src/utils/appTypeDeclarations.ts, frameosApi.gen.ts and
+          eventsContract.gen.ts, and where the calls that are not on every
+          frame work, from docs/frameos-api.json
 
-and it refuses when the runtime's `frameos` object or `app.frame` keys (the
-prelude in frameos/src/frameos/js_runtime/app_runtime.nim) disagree with
-those declarations, so a function added on one side reaches the guide.
+The API itself is described once, in docs/frameos-api.json:
+frameos/tools/generate_frameos_api.py writes frameosApi.gen.ts from it, and
+frameos/src/frameos/js_runtime/tests/test_frameos_api_table.nim holds the
+runtime's `frameos` object, `app`, `app.frame` and context to it.
 
   python3 frameos/tools/generate_scene_guide.py           write
   python3 frameos/tools/generate_scene_guide.py --check   exit 1 when anything is stale
@@ -34,7 +37,8 @@ GUIDE = REPO / "docs" / "scene-guide.md"
 CONTRACT = REPO / "docs" / "events-contract.json"
 DECLARATIONS = REPO / "frontend" / "src" / "utils" / "appTypeDeclarations.ts"
 EVENTS_GEN = REPO / "frontend" / "src" / "utils" / "eventsContract.gen.ts"
-RUNTIME = REPO / "frameos" / "src" / "frameos" / "js_runtime" / "app_runtime.nim"
+API_TABLE = REPO / "docs" / "frameos-api.json"
+API_GEN = REPO / "frontend" / "src" / "utils" / "frameosApi.gen.ts"
 PY_OUT = REPO / "backend" / "app" / "utils" / "scene_guide_gen.py"
 TS_OUT = REPO / "cloud" / "apps" / "auth-web" / "src" / "lib" / "ai" / "scene-guide.gen.ts"
 
@@ -70,49 +74,49 @@ def template_literal(source: str, start: str) -> str:
 def js_api() -> str:
     declarations = template_literal(DECLARATIONS.read_text(), "return `")
     events_gen = EVENTS_GEN.read_text()
+    api_gen = API_GEN.read_text()
     declarations = declarations.replace("${configFields}", "  [key: string]: any;")
     declarations = declarations.replace("${eventTypeDeclarations}", template_literal(events_gen, "export const eventTypeDeclarations = `"))
     declarations = declarations.replace("${appContextMembers}", template_literal(events_gen, "export const appContextMembers = `"))
+    for name in ("appInterfaceDeclarations", "frameosDeclarations", "globalDeclarations"):
+        declarations = declarations.replace("${" + name + "}", template_literal(api_gen, f"export const {name} = `"))
     if "${" in declarations:
         fail("appTypeDeclarations.ts interpolates something this script does not know: " + declarations[declarations.index("${"):][:40])
     return "```ts\n" + declarations.strip() + "\n```"
 
 
-def block(source: str, opener: str, closer: str) -> str:
-    at = source.find(opener)
-    if at < 0:
-        fail(f"cannot find {opener!r}")
-    end = source.find(closer, at)
-    if end < 0:
-        fail(f"cannot find the end of {opener!r}")
-    return source[at:end]
+def where_table() -> str:
+    """The calls and app.frame keys that are not on every frame, or that need a
+    permission, from docs/frameos-api.json."""
+    table = json.loads(API_TABLE.read_text())
+    rows = []
 
+    def where(member: dict) -> str:
+        hosts = member.get("hosts")
+        return "all" if not hosts else ", ".join(HOST_NAMES[host] for host in hosts)
 
-def check_runtime_matches(api: str) -> None:
-    """The runtime's bridge and the editor's declarations name the same things."""
-    runtime = RUNTIME.read_text()
-    prelude = set(re.findall(r"^    (\w+): ", block(runtime, "  const frameos = {", "\n  };"), re.M))
-    # A method, or an object of them (`ops: {`).
-    declared = set(re.findall(r"^  (\w+)(?:\(|: )", block(api, "declare const frameos: {", "\n};"), re.M))
-    if prelude != declared:
-        fail(
-            "the runtime's frameos object and appTypeDeclarations.ts disagree: "
-            f"only in the runtime {sorted(prelude - declared)}, only declared {sorted(declared - prelude)}"
-        )
-    frame_keys = re.search(r'of "frame":\s*\n\s*keys = @\[([^\]]*)\]((?:\n(?!  of )[^\n]*)*)', runtime)
-    if not frame_keys:
-        fail("cannot find the runtime's app.frame keys")
-    # The list, and what is added to it where only some hosts have a key.
-    runtime_frame = set(re.findall(r'"(\w+)"', frame_keys.group(1)))
-    runtime_frame |= set(re.findall(r'keys\.add\("(\w+)"\)', frame_keys.group(2)))
-    # A key's own type may be an object ({ id: string }): its members are not keys.
-    frame_block = re.sub(r"\{[^{}\n]*\}", "{}", block(api, "  frame: {", "\n  };").split("\n", 1)[1])
-    declared_frame = set(re.findall(r"(\w+)\??: ", frame_block))
-    if runtime_frame != declared_frame:
-        fail(
-            "the runtime's app.frame keys and appTypeDeclarations.ts disagree: "
-            f"only in the runtime {sorted(runtime_frame - declared_frame)}, only declared {sorted(declared_frame - runtime_frame)}"
-        )
+    for member in table["frameos"]:
+        if member.get("published") is False:
+            continue
+        for call in member.get("members", [member]):
+            if call.get("hosts") or call.get("permission"):
+                name = f"frameos.{call['name']}()" if member is call else f"frameos.{member['name']}.{call['name']}()"
+                needs = f"`{call['permission']}`" if call.get("permission") else ""
+                rows.append(f"| `{name}` | {where(call)} | {needs} |")
+    for key in table["frame"]:
+        if key.get("hosts"):
+            rows.append(f"| `app.frame.{key['name']}` | {where(key)} |  |")
+    return "\n".join(
+        [
+            "Where a call or key works when that is not every frame (elsewhere it answers as its comment above says), and",
+            "the permission it takes in config.json's `permissions` (saving the scene fills that list from the code: see",
+            "\"Assets and permissions\"); `settings` is the namespace in its `settings` list.",
+            "",
+            "| call or key | works on | permission |",
+            "|---|---|---|",
+            *rows,
+        ]
+    )
 
 
 def first_sentence(text: str) -> str:
@@ -198,10 +202,8 @@ def ts_module(intro: str, sections: list[dict[str, str]]) -> str:
 
 def main() -> None:
     check = "--check" in sys.argv[1:]
-    api = js_api()
-    check_runtime_matches(api)
     guide = fill(GUIDE.read_text(), "events", events_table())
-    guide = fill(guide, "js-api", api)
+    guide = fill(guide, "js-api", js_api() + "\n\n" + where_table())
     intro, sections = served(guide)
     outputs = {GUIDE: guide, PY_OUT: python_module(intro, sections), TS_OUT: ts_module(intro, sections)}
     stale = [path for path, content in outputs.items() if not path.exists() or path.read_text() != content]
