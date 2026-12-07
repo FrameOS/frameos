@@ -979,35 +979,43 @@ proc trackModifier(state: var InputState, code: string, down: bool) =
     if down: state.capsLock = not state.capsLock
   else: discard
 
-proc keyPayload(state: InputState, code, key: string, down, repeat: bool, linuxCode: int): JsonNode =
-  result = %*{"code": code, "key": key, "shift": state.shift, "ctrl": state.ctrl,
-    "alt": state.altLeft or state.altRight, "meta": state.meta}
-  if down:
-    result["repeat"] = %repeat
-  if linuxCode >= 0:
-    result["linuxCode"] = %linuxCode
-
-proc keyFromLinux(state: var InputState, linuxCode: int, down, repeat: bool,
-                  origin: EventOrigin, output: var seq[InputDelivery]) =
-  ## A key as the evdev driver reports it: a number, and whether it went down.
-  var code = linuxKeyCode(linuxCode)
-  if code.len == 0:
-    code = "Unidentified"
-  if not repeat:
+proc key(state: var InputState, down: bool, linuxCode: int, code, givenKey: string, flags: JsonNode,
+         repeat: bool, origin: EventOrigin, output: var seq[InputDelivery]) =
+  ## A key, whoever said it: a Linux or HID number (`linuxCode`, -1 for none)
+  ## and its W3C `code`, the `key` a sender gave ("" to map it through the
+  ## layout, and only then is a `textInput` made — a browser sends its own),
+  ## and the sender's own modifier flags (`flags`: a preview's shift / ctrl /
+  ## alt / meta; nil for a keyboard's, which the state keeps).
+  let code = if code.len == 0: "Unidentified" else: code
+  let repeat = down and repeat
+  let ownFlags = not flags.isNil and
+    (flags.hasKey("shift") or flags.hasKey("ctrl") or flags.hasKey("alt") or flags.hasKey("meta"))
+  if not repeat and (not ownFlags or code != "CapsLock"):
+    # A modifier key itself goes down and up whoever says so: a preview,
+    # which sends its own flags with every key, holds shift for the
+    # pointer's presses too (shift+click). Caps lock is its own word then.
     state.trackModifier(code, down)
-  let key = state.keyValue(code, state.shift, state.altRight)
-  output.add(InputDelivery(name: (if down: evKeyDown else: evKeyUp), origin: origin,
-    payload: state.keyPayload(code, key, down, repeat and down, linuxCode)))
-  if down and isPrintable(key) and not (state.ctrl or state.meta or state.altLeft):
+  let shift = if ownFlags and flags.hasKey("shift"): flags["shift"].getBool() else: state.shift
+  let ctrl = if ownFlags and flags.hasKey("ctrl"): flags["ctrl"].getBool() else: state.ctrl
+  let alt = if ownFlags and flags.hasKey("alt"): flags["alt"].getBool() else: state.altLeft or state.altRight
+  let meta = if ownFlags and flags.hasKey("meta"): flags["meta"].getBool() else: state.meta
+  let key = if givenKey.len > 0: givenKey else: state.keyValue(code, shift, state.altRight)
+  var delivered = %*{"code": code, "key": key, "shift": shift, "ctrl": ctrl, "alt": alt, "meta": meta}
+  if down:
+    delivered["repeat"] = %repeat
+  if linuxCode >= 0:
+    delivered["linuxCode"] = %linuxCode
+  output.add(InputDelivery(name: (if down: evKeyDown else: evKeyUp), origin: origin, payload: delivered))
+  # Left Alt is a shortcut, right Alt (AltGr) the layout's third level.
+  let altShortcut = if ownFlags: alt and not state.altRight else: state.altLeft
+  if down and givenKey.len == 0 and isPrintable(key) and not (ctrl or meta or altShortcut):
     output.add(InputDelivery(name: evTextInput, origin: origin, payload: %*{"text": key}))
 
 proc keyFromPayload(state: var InputState, name: string, payload: JsonNode,
                     origin: EventOrigin, output: var seq[InputDelivery]) =
   ## A key as a preview, an HTTP request or a scene says it: W3C `code` and
   ## `key` when it knows them, the flags it knows. What it leaves out is
-  ## filled in here; a `key` it did not give is mapped through the layout, and
-  ## only then is a `textInput` made — a browser sends its own.
-  let down = name == evKeyDown
+  ## filled in by `key`.
   var linuxCode = -1
   var code = payload{"code"}.getStr()
   if payload.isInt("code"):
@@ -1018,32 +1026,44 @@ proc keyFromPayload(state: var InputState, name: string, payload: JsonNode,
     linuxCode = payload["linuxCode"].getInt()
     if code.len == 0:
       code = linuxKeyCode(linuxCode)
-  if code.len == 0:
-    code = "Unidentified"
-  let repeat = down and payload{"repeat"}.getBool()
-  let ownFlags = payload.hasKey("shift") or payload.hasKey("ctrl") or payload.hasKey("alt") or payload.hasKey("meta")
-  if not repeat and (not ownFlags or code != "CapsLock"):
-    # A modifier key itself goes down and up whoever says so: a preview,
-    # which sends its own flags with every key, holds shift for the
-    # pointer's presses too (shift+click). Caps lock is its own word then.
-    state.trackModifier(code, down)
-  let shift = if payload.hasKey("shift"): payload["shift"].getBool() else: state.shift
-  let ctrl = if payload.hasKey("ctrl"): payload["ctrl"].getBool() else: state.ctrl
-  let alt = if payload.hasKey("alt"): payload["alt"].getBool() else: state.altLeft or state.altRight
-  let meta = if payload.hasKey("meta"): payload["meta"].getBool() else: state.meta
-  let gaveKey = payload.isStr("key") and payload["key"].getStr().len > 0 and
-    not payload["key"].getStr().startsWith("KEY_")
-  let key = if gaveKey: payload["key"].getStr() else: state.keyValue(code, shift, state.altRight)
-  var delivered = %*{"code": code, "key": key, "shift": shift, "ctrl": ctrl, "alt": alt, "meta": meta}
-  if down:
-    delivered["repeat"] = %repeat
-  if linuxCode >= 0:
-    delivered["linuxCode"] = %linuxCode
-  output.add(InputDelivery(name: name, origin: origin, payload: delivered))
-  if down and not gaveKey and isPrintable(key) and not (ctrl or meta or (alt and not state.altRight)):
-    output.add(InputDelivery(name: evTextInput, origin: origin, payload: %*{"text": key}))
+  let given = payload{"key"}.getStr()
+  state.key(name == evKeyDown, linuxCode, code, (if given.startsWith("KEY_"): "" else: given), payload,
+    payload{"repeat"}.getBool(), origin, output)
 
 # ------------------------------------------------------------------- entries
+
+proc pointerInput(state: var InputState, down: int, id: int, pointerType: string, position: bool,
+                  wireX, wireY: int, trail: openArray[int32], button: int, atMs: int64,
+                  origin: EventOrigin, now: MonoTime, output: var seq[InputDelivery]) =
+  ## A pointer's move (`down` 0), press (1) or release (2), from either door:
+  ## where it is on the wire when it says (`position`), the positions a queue
+  ## coalesced into a move (`trail`, wire, oldest first), when the device saw
+  ## it (`atMs`, -1 when it does not say: timed now).
+  let stamped = atMs >= 0
+  let at = if stamped: seenAt(atMs, now) else: now
+  let rec = state.pointer(id, pointerType, origin)
+  if down == 0:
+    if position:
+      let (x, y) = state.wireToScene(wireX, wireY)
+      var passed: seq[int]
+      for i in 0 ..< min(trail.len, 2 * MovePointsMax) div 2:
+        let (px, py) = state.wireToScene(trail[2 * i].int, trail[2 * i + 1].int)
+        passed.add px
+        passed.add py
+      state.pointerMoved(id, rec.pointerType, x, y, origin, at, output, passed, stamped = stamped)
+    else:
+      state.pointerMoved(id, rec.pointerType, rec.x, rec.y, origin, now, output)
+    return
+  if position:
+    let (x, y) = state.wireToScene(wireX, wireY)
+    state.place(rec, x, y)
+  if down == 1:
+    # Timed as a button edge is: an ESP32 delivers the glass's reports
+    # between renders, so a release waits out the render its press caused,
+    # and a 100 ms tap on a 1 s render was a long press timed from `now`.
+    state.pointerDown(id, rec.pointerType, button, origin, at, output, stamped = stamped)
+  else:
+    state.pointerUp(id, rec.pointerType, button, origin, at, output)
 
 proc applyInput*(state: var InputState, event: InputEvent, origin: EventOrigin,
                  now: MonoTime, output: var seq[InputDelivery]) =
@@ -1052,31 +1072,15 @@ proc applyInput*(state: var InputState, event: InputEvent, origin: EventOrigin,
   ## that says when it saw an edge (`ifStamped`) has it timed from there.
   let pointerType = pointerTypeName(event.pointerType.int)
   let stamped = ifStamped in event.flags
-  let at = if stamped: seenAt(event.atMs, now) else: now
   case event.id
-  of eiPointerMove:
+  of eiPointerMove, eiPointerDown, eiPointerUp:
     if ifRelative in event.flags:
       state.cursorMovedBy(event.x.int, event.y.int, origin, now, output)
-    elif ifPosition in event.flags:
-      let (x, y) = state.wireToScene(event.x.int, event.y.int)
-      var passed: seq[int]
-      for i in 0 ..< min(event.trail.len, 2 * MovePointsMax) div 2:
-        let (px, py) = state.wireToScene(event.trail[2 * i].int, event.trail[2 * i + 1].int)
-        passed.add px
-        passed.add py
-      state.pointerMoved(event.pointerId.int, pointerType, x, y, origin, at, output, passed, stamped = stamped)
     else:
-      let rec = state.pointer(event.pointerId.int, pointerType, origin)
-      state.pointerMoved(event.pointerId.int, pointerType, rec.x, rec.y, origin, now, output)
-  of eiPointerDown, eiPointerUp:
-    let rec = state.pointer(event.pointerId.int, pointerType, origin)
-    if ifPosition in event.flags:
-      let (x, y) = state.wireToScene(event.x.int, event.y.int)
-      state.place(rec, x, y)
-    if event.id == eiPointerDown:
-      state.pointerDown(event.pointerId.int, pointerType, event.button.int, origin, at, output, stamped = stamped)
-    else:
-      state.pointerUp(event.pointerId.int, pointerType, event.button.int, origin, at, output)
+      let down = if event.id == eiPointerMove: 0 elif event.id == eiPointerDown: 1 else: 2
+      state.pointerInput(down, event.pointerId.int, pointerType,
+        ifPosition in event.flags, event.x.int, event.y.int, event.trail, event.button.int,
+        (if stamped: event.atMs else: -1), origin, now, output)
   of eiPointerCancel:
     if event.pointerId < 0:
       state.cancelPointers(origin, output, deviceId = event.deviceId.int,
@@ -1088,7 +1092,8 @@ proc applyInput*(state: var InputState, event: InputEvent, origin: EventOrigin,
     # x, y are the notches here: a wheel is at the cursor.
     state.wheel(event.x.float, event.y.float, origin, output)
   of eiKeyDown, eiKeyUp:
-    state.keyFromLinux(event.code.int, event.id == eiKeyDown, ifRepeat in event.flags, origin, output)
+    state.key(event.id == eiKeyDown, event.code.int, linuxKeyCode(event.code.int), "", nil,
+      ifRepeat in event.flags, origin, output)
   of eiGpio, eiButton:
     let action =
       if event.id == eiGpio: (if event.action == 0: "down" elif event.action == 1: "up" else: "")
@@ -1121,43 +1126,30 @@ proc pointerFromPayload(state: var InputState, payload: JsonNode, origin: EventO
 proc applyNamedPointerOrKey(state: var InputState, name: string, payload: JsonNode, origin: EventOrigin,
                             now: MonoTime, output: var seq[InputDelivery]): bool =
   case name
-  of evPointerMove, evMouseMove:
+  of evPointerMove, evMouseMove, evPointerDown, evMouseDown, evPointerUp, evMouseUp:
     let id = payload{"pointerId"}.getInt(0)
-    let pointerType = payload{"pointerType"}.getStr()
-    if id == 0 and (payload.isInt("movementX") or payload.isInt("movementY")):
+    if name in [evPointerMove, evMouseMove] and id == 0 and
+        (payload.isInt("movementX") or payload.isInt("movementY")):
       # A relative mouse that says how far it went, not where it is (the
-      # ESP32's Bluetooth mouse, docs/events.md "Pointer"): the cursor's.
+      # ESP32's Bluetooth mouse relayed to a plane, docs/events.md "Pointer"):
+      # the cursor's.
       state.cursorMovedBy(payload{"movementX"}.getInt(0), payload{"movementY"}.getInt(0), origin, now, output)
-    elif payload.isInt("x") and payload.isInt("y"):
-      let (x, y) = state.wireToScene(payload["x"].getInt(), payload["y"].getInt())
-      # The positions of the moves a queue coalesced into this one, on the wire
-      # too (event_loop.enqueue, the ESP32's touch queue).
-      var passed: seq[int]
-      let points = payload{"points"}
-      if not points.isNil and points.kind == JArray:
-        for i in 0 ..< min(points.len, 2 * MovePointsMax) div 2:
-          if points[2 * i].kind == JInt and points[2 * i + 1].kind == JInt:
-            let (px, py) = state.wireToScene(points[2 * i].getInt(), points[2 * i + 1].getInt())
-            passed.add px
-            passed.add py
-      # Timed by the glass's stamp where the move has one, as a down is: an
-      # ESP32 delivers its touch queue between renders, and a quick swipe
-      # read at delivery would be a slow one (an edge swipe has a time limit).
-      state.pointerMoved(id, pointerType, x, y, origin, seenAt(payload, now), output, passed,
-        stamped = payload.isInt("atMs"))
-    else:
-      let rec = state.pointer(id, pointerType, origin)
-      state.pointerMoved(id, pointerType, rec.x, rec.y, origin, now, output)
-  of evPointerDown, evMouseDown:
-    # Timed as a button edge is: an ESP32 delivers the glass's reports
-    # between renders, so a release waits out the render its press caused,
-    # and a 100 ms tap on a 1 s render was a long press timed from `now`.
-    let (id, pointerType) = state.pointerFromPayload(payload, origin)
-    state.pointerDown(id, pointerType, payload{"button"}.getInt(0), origin, seenAt(payload, now), output,
-      stamped = payload.isInt("atMs"))
-  of evPointerUp, evMouseUp:
-    let (id, pointerType) = state.pointerFromPayload(payload, origin)
-    state.pointerUp(id, pointerType, payload{"button"}.getInt(0), origin, seenAt(payload, now), output)
+      return true
+    # The positions of the moves a queue coalesced into this one, on the wire
+    # too (event_loop.enqueue). Timed by the device's stamp where it has one
+    # (`atMs`): an ESP32 delivers its touch queue between renders, and a quick
+    # swipe read at delivery would be a slow one (an edge swipe has a time limit).
+    var trail: seq[int32]
+    let points = payload{"points"}
+    if not points.isNil and points.kind == JArray:
+      for i in 0 ..< min(points.len, 2 * MovePointsMax) div 2:
+        if points[2 * i].kind == JInt and points[2 * i + 1].kind == JInt:
+          trail.add points[2 * i].getInt().int32
+          trail.add points[2 * i + 1].getInt().int32
+    let down = if name in [evPointerMove, evMouseMove]: 0 elif name in [evPointerDown, evMouseDown]: 1 else: 2
+    state.pointerInput(down, id, payload{"pointerType"}.getStr(), payload.isInt("x") and payload.isInt("y"),
+      payload{"x"}.getInt(), payload{"y"}.getInt(), trail, payload{"button"}.getInt(0), stampOf(payload),
+      origin, now, output)
   of evPointerCancel:
     let id = payload{"pointerId"}.getInt(0)
     discard state.pointer(id, payload{"pointerType"}.getStr(), origin)

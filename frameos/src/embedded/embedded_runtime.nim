@@ -402,9 +402,9 @@ proc fos_nim_send_event_impl*(originMask: cuint, eventName: cstring, payloadJson
 
 proc fos_nim_send_input_impl*(originMask: cuint, input: ptr FosInput): bool {.exportc, cdecl.} =
   ## One input event from the firmware's own devices, as values (frameos_nim.h
-  ## `fos_input_t`): the touch panel, the keys, a Bluetooth keyboard or mouse,
-  ## the accelerometer. Queued and drained before this returns, as an event
-  ## is; its render is owed (`persistOwed`), as any input's is.
+  ## `fos_input_t`): the touch panel, the keys, a Bluetooth keyboard or
+  ## mouse. Queued and drained before this returns, as an event is; its
+  ## render is owed (`persistOwed`), as any input's is.
   try:
     let origin = originFromMask(originMask)
     if origin.isNone or input.isNil:
