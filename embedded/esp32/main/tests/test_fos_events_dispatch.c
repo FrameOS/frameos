@@ -8,7 +8,8 @@
  *
  *   cc -std=c11 -Wall -Wextra -Werror -O2 -Imain -Imain/tests/host_shim \
  *      -Icomponents/frameos_nim/include -Icomponents/frameos_display/include \
- *      main/fos_events.c main/fos_json_guard.c main/tests/test_fos_events_dispatch.c -o t && ./t
+ *      main/fos_events.c main/fos_events_gen.c main/fos_input.c main/fos_json_guard.c \
+ *      main/tests/test_fos_events_dispatch.c -o t && ./t
  *
  * Run by backend/app/tasks/tests/test_esp32_events_contract.py.
  */
@@ -43,6 +44,8 @@ static struct {
     bool nim_busy;
     bool nim_render_requested;
     int nim_sends;
+    int nim_inputs; /* frameos_nim_send_input calls */
+    fos_input_t nim_input;
     int nim_render_polls;
     uint32_t nim_origin;
     char nim_event[96];
@@ -154,6 +157,14 @@ bool frameos_nim_send_event_wait(uint32_t origin, const char *event, const char 
 bool frameos_nim_send_event(uint32_t origin, const char *event, const char *payload_json)
 {
     return frameos_nim_send_event_wait(origin, event, payload_json, -1, NULL);
+}
+
+bool frameos_nim_send_input(uint32_t origin, const fos_input_t *input)
+{
+    n.nim_inputs++;
+    n.nim_origin = origin;
+    n.nim_input = *input;
+    return n.nim_result;
 }
 
 bool frameos_nim_render_requested(void)
@@ -705,8 +716,54 @@ static void test_runtime_hook(void)
     CHECK(n.tasks == 1 && n.flushes == 0 && n.restarts == 0);
 }
 
+static void test_input(void)
+{
+    /* A device's own input on the render task: the struct goes to the Nim
+     * dispatcher as it is, no JSON written. */
+    reset();
+    fos_input_t touch = {.event = FOS_EVENT_ID_POINTER_DOWN, .flags = FOS_INPUT_POSITION | FOS_INPUT_STAMPED,
+                         .pointer_type = 1, .action = -1, .pointer_id = 1, .buttons = 1, .x = 100, .y = 200,
+                         .at_ms = 42};
+    n.nim_render_requested = true;
+    CHECK(fos_events_dispatch_input(FOS_ORIGIN_DRIVER, &touch) == FOS_EVENT_DONE);
+    CHECK(n.nim_inputs == 1 && n.nim_sends == 0 && n.nim_origin == FOS_ORIGIN_DRIVER);
+    CHECK(n.nim_input.event == FOS_EVENT_ID_POINTER_DOWN && n.nim_input.x == 100 && n.nim_input.at_ms == 42);
+    CHECK(n.scene_renders == 1);
+
+    /* The contract's allow-list, by the id: the cloud says no touch. */
+    reset();
+    CHECK(fos_events_dispatch_input(FOS_ORIGIN_CLOUD, &touch) == FOS_EVENT_REFUSED);
+    CHECK(n.nim_inputs == 0 && strstr(n.log, "event:refused") != NULL);
+
+    /* An id that is none of the contract's is nothing. */
+    reset();
+    fos_input_t nothing = {.event = 255};
+    CHECK(fos_events_dispatch_input(FOS_ORIGIN_DRIVER, &nothing) == FOS_EVENT_FAILED);
+    CHECK(n.nim_inputs == 0 && n.nim_sends == 0);
+
+    /* From another task it is queued for the render task, as JSON, and
+     * delivered by the JSON road. */
+    reset();
+    n.on_render_task = false;
+    fos_input_t key = {.event = FOS_EVENT_ID_KEY_DOWN, .action = -1, .code = 30};
+    CHECK(fos_events_dispatch_input(FOS_ORIGIN_DRIVER, &key) == FOS_EVENT_DONE);
+    CHECK(n.nim_inputs == 0 && n.nim_sends == 0 && n.wakes == 1);
+    n.on_render_task = true;
+    CHECK(fos_events_deliver_deferred());
+    CHECK(n.nim_sends == 1 && strcmp(n.nim_event, "keyDown") == 0 && strcmp(n.nim_payload, "{\"linuxCode\":30}") == 0);
+
+    /* Rendered on the server: relayed as the producers always wrote it. */
+    reset();
+    n.remote = true;
+    CHECK(fos_events_dispatch_input(FOS_ORIGIN_DRIVER, &touch) == FOS_EVENT_DONE);
+    CHECK(n.nim_inputs == 0 && n.relays == 1);
+    CHECK(strcmp(n.relayed, "driver pointerDown {\"x\":100,\"y\":200,\"pointerId\":1,\"pointerType\":\"touch\","
+                            "\"button\":0,\"buttons\":1,\"atMs\":42}\n") == 0);
+}
+
 int main(void)
 {
+    test_input();
     test_allow_list();
     test_refused_name_is_escaped();
     test_render();

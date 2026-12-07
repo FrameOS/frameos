@@ -138,10 +138,6 @@ typedef struct {
  * and the newest stays, so a long render keeps the stroke's shape. Pure. */
 void fos_touch_passed_add(fos_touch_passed_t *passed, uint16_t x, uint16_t y);
 
-/* The passed positions as `,"points":[x,y,...]` into `buf` (NUL-terminated):
- * its length, 0 when there are none or they do not fit. Pure. */
-int fos_touch_passed_json(const fos_touch_passed_t *passed, char *buf, size_t size);
-
 /* The queue slot a new move of finger `id` replaces: that finger's newest
  * event, when it is a move. -1 for none: its newest event is a press or a
  * release (a move must not jump over those), or it has none queued. Looks past
