@@ -20,6 +20,7 @@ import frameos/js_runtime/runtime
 from frameos/js_runtime/app_runtime import windowSceneListing
 import system/apps
 from system/builtInUi import takesNoTaps
+import frameos/utils/asset_colors
 
 var listed: seq[SwitcherEntry]
 proc testListing(): seq[SwitcherEntry] {.nimcall, gcsafe.} =
@@ -925,6 +926,31 @@ block a_board_of_keys_alone_has_no_buttons_to_tap:
   single.send("button", %*{"label": "KEY", "role": "primary", "action": "press"})
   doAssert single.highlightedId == "scene-2", single.highlightedId
   frameSettingsRead = nil
+
+lcdBoard = false
+block its_picture_is_not_fitted_into_the_panels_range:
+  # The frame's automatic fit (docs/asset-color-profiles.md) is for pictures
+  # drawn into a scene; the switcher is the frame's own UI in the panel's
+  # colours, as the Nim screen was (75 ms of an E1002's every render of it).
+  listed = entries(6)
+  setAssetColorsPanelPalette(spectra6ColorPalette)
+  setFrameColorSettings(parseFrameColorSettings(parseJson("""{"autoFit": "off"}""")))
+  let plain = newSwitcher(config(800, 480), opener = "scene-2").draw(newImage(800, 480))
+  setFrameColorSettings(parseFrameColorSettings(parseJson("""{"autoFit": "on"}""")))
+  let asked = newSwitcher(config(800, 480), opener = "scene-2").draw(newImage(800, 480))
+  proc samePixels(a, b: Image): bool =
+    if a.width != b.width or a.height != b.height: return false
+    for y in 0 ..< a.height:
+      for x in 0 ..< a.width:
+        if a[x, y] != b[x, y]: return false
+    true
+  doAssert samePixels(plain, asked), "the switcher's picture was fitted"
+  # What the fit does to a picture like it, where it is not a system app's.
+  let drawn = plain.copy()
+  applyAutoFitToDrawn(drawn, 0, 0, drawn.width, drawn.height)
+  doAssert not samePixels(drawn, plain), "a picture the fit leaves alone tests nothing"
+  setFrameColorSettings(parseFrameColorSettings(parseJson("""{}""")))
+  setAssetColorsPanelPalette(@[])
 
 lcdBoard = false
 block on_a_desktop_a_pick_keeps_the_list_open:
