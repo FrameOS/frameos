@@ -210,6 +210,8 @@ function registerResources(server: McpServer, ctx: ToolContext) {
       const payload = await ctx.client.json(
         "GET",
         `/api/store/scenes/${String(sceneId)}/scenes.json`,
+        // A scene that is one app as it is written (docs/scene-apps.md).
+        { query: { app: 1 } },
       );
       return {
         contents: [

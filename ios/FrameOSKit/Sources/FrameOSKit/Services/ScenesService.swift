@@ -40,7 +40,8 @@ public struct InstalledScene: Identifiable, Hashable, Sendable {
     public var isLayout: Bool { scene["settings"]?["isLayout"]?.boolValue == true }
     public var isDefault: Bool { scene["default"]?.boolValue == true }
     public var fields: [SceneField] { SceneForm.stateFields(scene) }
-    public var hasNodes: Bool { !(scene["nodes"]?.arrayValue ?? []).isEmpty }
+    /// A scene of its own, not the stub: nodes, or one app (docs/scene-apps.md).
+    public var hasNodes: Bool { !(scene["nodes"]?.arrayValue ?? []).isEmpty || !SceneApp.key(scene).isEmpty }
     public var refreshInterval: Double? { scene["settings"]?["refreshInterval"]?.doubleValue }
     public var missingSettingsGroups: [String] {
         declaredSettingsGroups.filter { !grantedSettingsGroups.contains($0) }

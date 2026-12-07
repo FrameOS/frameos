@@ -126,20 +126,45 @@ errors' nodes. The live preview's runtime can be a release's from before
 `app`, so the preview is handed the graph (`expandSceneApps`): a runtime too
 old to read `app` is the one case a graph is made from an app.
 
+## On the planes
+
+Both planes hold a scene that is one app as it is written, `app` and no
+nodes. Their readers of a scene's nodes ask `scene_nodes` / `scene_edges`
+(`backend/app/utils/scene_app.py`) and `sceneNodes` / `sceneEdges`
+(`frontend/src/utils/sceneApp.ts`, which the cloud imports): what a scene
+may be granted, which apps it uses, the layout rule, the AIs' checks, the
+MCP tools' summaries. The same corpus pins all of them.
+
+**A graph is made from an app in one case: for a runtime too old to read
+`app`.** The first that reads it is `firstRuntime` in the corpus (2026.12.3,
+the release with #1268). `runtime` in the corpus is what each is sent:
+
+- **A frame a plane manages**: the one function every path to a device
+  already goes through for retired apps, `scenes_for_runtime` (backend) and
+  `scenesForRuntime` (cloud), expands such scenes for a runtime from before
+  `firstRuntime`. A frame that never said its version counts as the current
+  release, as it does for retired apps. A new path to a device goes through
+  those functions and gets this for free.
+- **The cloud's own renderer** (virtual frames, boards rendered on the
+  server, the AI's render check) is a release's runtime: it gets the scenes
+  as a frame of its version would (`scene-render.ts`). So does the
+  playground, and the editor's live preview.
+- **A frame with no plane** installs from the store's
+  `GET /api/store/scenes/<id>/scenes.json` and says nothing of its runtime.
+  That route serves the graph unless the caller says it reads the form
+  (`?app=1`): the workspace, the editors, the MCP tools and a backend's own
+  store install ask for it as written; a frame, and an app from before this,
+  get what they have always got.
+
+What is stored is never changed by any of it.
+
 ## What is not there yet
 
-No plane lowers a scene that is one app for a runtime that cannot read it
-yet. The first runtime
-that reads the form is the release after 2026.12.2; a runtime before it
-reads such a scene as one with no nodes and draws nothing. So, in this
-order:
-
-1. the runtime, in a release (done here);
-2. the SPA reads and edits such a scene, and its "Main app" says which app
-   of a scene is the scene (done here);
-3. both planes hold it as it is written (no nodes), the scene AIs write it,
-   and a runtime from before step 1 is sent the graph it stands for: the
-   one place a graph is made from an app, the store's `scenes.json` route
-   for a frame with no plane included. Until this is in, a scene made one
-   app in the editor must not be pushed to a frame;
-4. the samples that could be one app are written as one.
+1. the scene AIs still write the graph (the scene guide does not teach
+   `app` yet: that change runs the AI evals);
+2. the samples that could be one app are still written as graphs;
+3. a frame with no plane whose runtime reads `app` still gets the graph
+   from the store (it does not ask `?app=1` yet): the same picture, through
+   the program;
+4. a store zip downloaded by hand is what was published: an older backend
+   that imports one holding a scene that is one app reads it as empty.

@@ -1,5 +1,6 @@
 {
-  "$comment": "A scene that is one app (docs/scene-apps.md). `graph` is the graph `\"app\": \"$app\"` stands for; `key` says which scenes are one app (`app` is the key, \"\" for a scene of nodes or anything else). Replayed by the runtime's reader, frameos/src/frameos/scene_app.nim (frameos/src/frameos/tests/test_scene_app.nim), the only reader there is so far: an implementation added on a plane replays this corpus too.",
+  "$comment": "A scene that is one app (docs/scene-apps.md). `graph` is the graph `\"app\": \"$app\"` stands for; `key` says which scenes are one app (`app` is the key, \"\" for a scene of nodes or anything else); `runtime` is what a plane sends a runtime of `runtimeVersion` (one from before `firstRuntime` gets the graph; null is a frame that never said its version). Replayed by the runtime's reader, frameos/src/frameos/scene_app.nim (test_scene_app.nim: graph, key), the SPA's and the cloud's frontend/src/utils/sceneApp.ts with the cloud's scenesForRuntime (scene-app-fixtures.test.ts), the backend's app/utils/scene_app.py with scenes_for_runtime (test_scene_app.py), and iOS (SceneAppTests: key).",
+  "firstRuntime": "2026.12.3",
   "graph": {
     "nodes": [
       {
@@ -210,6 +211,494 @@
         }
       },
       "app": ""
+    }
+  ],
+  "runtime": [
+    {
+      "name": "a runtime from before 2026.12.3 gets the graph",
+      "runtimeVersion": "2026.12.2",
+      "scene": {
+        "id": "clock",
+        "name": "Clock",
+        "settings": {
+          "refreshInterval": 60
+        },
+        "fields": [
+          {
+            "name": "zone",
+            "type": "string",
+            "value": "UTC",
+            "access": "public"
+          }
+        ],
+        "apps": {
+          "clockFace": {
+            "sources": {
+              "app.tsx": "export function get() { return <div class=\"w-full h-full\" /> }",
+              "config.json": "{\"name\": \"Clock\", \"category\": \"data\", \"output\": [{\"name\": \"image\", \"type\": \"image\"}]}"
+            }
+          }
+        },
+        "app": "clockFace"
+      },
+      "result": {
+        "id": "clock",
+        "name": "Clock",
+        "settings": {
+          "refreshInterval": 60
+        },
+        "fields": [
+          {
+            "name": "zone",
+            "type": "string",
+            "value": "UTC",
+            "access": "public"
+          }
+        ],
+        "apps": {
+          "clockFace": {
+            "sources": {
+              "app.tsx": "export function get() { return <div class=\"w-full h-full\" /> }",
+              "config.json": "{\"name\": \"Clock\", \"category\": \"data\", \"output\": [{\"name\": \"image\", \"type\": \"image\"}]}"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "app",
+            "type": "app",
+            "position": {
+              "x": 0,
+              "y": 200
+            },
+            "data": {
+              "keyword": "clockFace",
+              "config": {}
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "position": {
+              "x": 300,
+              "y": 0
+            },
+            "data": {
+              "keyword": "render/image",
+              "config": {
+                "placement": "stretch"
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render-image",
+            "type": "appNodeEdge",
+            "source": "render",
+            "target": "image",
+            "sourceHandle": "next",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "app-image",
+            "type": "codeNodeEdge",
+            "source": "app",
+            "target": "image",
+            "sourceHandle": "fieldOutput",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      }
+    },
+    {
+      "name": "an old firmware version string",
+      "runtimeVersion": "2026.11.17",
+      "scene": {
+        "id": "clock",
+        "name": "Clock",
+        "settings": {
+          "refreshInterval": 60
+        },
+        "fields": [
+          {
+            "name": "zone",
+            "type": "string",
+            "value": "UTC",
+            "access": "public"
+          }
+        ],
+        "apps": {
+          "clockFace": {
+            "sources": {
+              "app.tsx": "export function get() { return <div class=\"w-full h-full\" /> }",
+              "config.json": "{\"name\": \"Clock\", \"category\": \"data\", \"output\": [{\"name\": \"image\", \"type\": \"image\"}]}"
+            }
+          }
+        },
+        "app": "clockFace"
+      },
+      "result": {
+        "id": "clock",
+        "name": "Clock",
+        "settings": {
+          "refreshInterval": 60
+        },
+        "fields": [
+          {
+            "name": "zone",
+            "type": "string",
+            "value": "UTC",
+            "access": "public"
+          }
+        ],
+        "apps": {
+          "clockFace": {
+            "sources": {
+              "app.tsx": "export function get() { return <div class=\"w-full h-full\" /> }",
+              "config.json": "{\"name\": \"Clock\", \"category\": \"data\", \"output\": [{\"name\": \"image\", \"type\": \"image\"}]}"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "app",
+            "type": "app",
+            "position": {
+              "x": 0,
+              "y": 200
+            },
+            "data": {
+              "keyword": "clockFace",
+              "config": {}
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "position": {
+              "x": 300,
+              "y": 0
+            },
+            "data": {
+              "keyword": "render/image",
+              "config": {
+                "placement": "stretch"
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render-image",
+            "type": "appNodeEdge",
+            "source": "render",
+            "target": "image",
+            "sourceHandle": "next",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "app-image",
+            "type": "codeNodeEdge",
+            "source": "app",
+            "target": "image",
+            "sourceHandle": "fieldOutput",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      }
+    },
+    {
+      "name": "2026.12.3 reads app",
+      "runtimeVersion": "2026.12.3",
+      "scene": {
+        "id": "clock",
+        "name": "Clock",
+        "settings": {
+          "refreshInterval": 60
+        },
+        "fields": [
+          {
+            "name": "zone",
+            "type": "string",
+            "value": "UTC",
+            "access": "public"
+          }
+        ],
+        "apps": {
+          "clockFace": {
+            "sources": {
+              "app.tsx": "export function get() { return <div class=\"w-full h-full\" /> }",
+              "config.json": "{\"name\": \"Clock\", \"category\": \"data\", \"output\": [{\"name\": \"image\", \"type\": \"image\"}]}"
+            }
+          }
+        },
+        "app": "clockFace"
+      },
+      "result": {
+        "id": "clock",
+        "name": "Clock",
+        "settings": {
+          "refreshInterval": 60
+        },
+        "fields": [
+          {
+            "name": "zone",
+            "type": "string",
+            "value": "UTC",
+            "access": "public"
+          }
+        ],
+        "apps": {
+          "clockFace": {
+            "sources": {
+              "app.tsx": "export function get() { return <div class=\"w-full h-full\" /> }",
+              "config.json": "{\"name\": \"Clock\", \"category\": \"data\", \"output\": [{\"name\": \"image\", \"type\": \"image\"}]}"
+            }
+          }
+        },
+        "app": "clockFace"
+      }
+    },
+    {
+      "name": "an unknown runtime is the current release",
+      "runtimeVersion": null,
+      "scene": {
+        "id": "clock",
+        "name": "Clock",
+        "settings": {
+          "refreshInterval": 60
+        },
+        "fields": [
+          {
+            "name": "zone",
+            "type": "string",
+            "value": "UTC",
+            "access": "public"
+          }
+        ],
+        "apps": {
+          "clockFace": {
+            "sources": {
+              "app.tsx": "export function get() { return <div class=\"w-full h-full\" /> }",
+              "config.json": "{\"name\": \"Clock\", \"category\": \"data\", \"output\": [{\"name\": \"image\", \"type\": \"image\"}]}"
+            }
+          }
+        },
+        "app": "clockFace"
+      },
+      "result": {
+        "id": "clock",
+        "name": "Clock",
+        "settings": {
+          "refreshInterval": 60
+        },
+        "fields": [
+          {
+            "name": "zone",
+            "type": "string",
+            "value": "UTC",
+            "access": "public"
+          }
+        ],
+        "apps": {
+          "clockFace": {
+            "sources": {
+              "app.tsx": "export function get() { return <div class=\"w-full h-full\" /> }",
+              "config.json": "{\"name\": \"Clock\", \"category\": \"data\", \"output\": [{\"name\": \"image\", \"type\": \"image\"}]}"
+            }
+          }
+        },
+        "app": "clockFace"
+      }
+    },
+    {
+      "name": "a scene of nodes goes as it is",
+      "runtimeVersion": "2026.12.0",
+      "scene": {
+        "id": "clock",
+        "name": "Clock",
+        "settings": {
+          "refreshInterval": 60
+        },
+        "fields": [
+          {
+            "name": "zone",
+            "type": "string",
+            "value": "UTC",
+            "access": "public"
+          }
+        ],
+        "apps": {
+          "clockFace": {
+            "sources": {
+              "app.tsx": "export function get() { return <div class=\"w-full h-full\" /> }",
+              "config.json": "{\"name\": \"Clock\", \"category\": \"data\", \"output\": [{\"name\": \"image\", \"type\": \"image\"}]}"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "evt",
+            "type": "event",
+            "position": {
+              "x": 10,
+              "y": 10
+            },
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "face",
+            "type": "app",
+            "position": {
+              "x": 10,
+              "y": 300
+            },
+            "data": {
+              "keyword": "clockFace",
+              "config": {}
+            }
+          },
+          {
+            "id": "draw",
+            "type": "app",
+            "position": {
+              "x": 400,
+              "y": 10
+            },
+            "data": {
+              "keyword": "render/image",
+              "config": {
+                "placement": "stretch",
+                "blendMode": "normal"
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "e1",
+            "type": "appNodeEdge",
+            "source": "evt",
+            "target": "draw",
+            "sourceHandle": "next",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "e2",
+            "type": "codeNodeEdge",
+            "source": "face",
+            "target": "draw",
+            "sourceHandle": "fieldOutput",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "result": {
+        "id": "clock",
+        "name": "Clock",
+        "settings": {
+          "refreshInterval": 60
+        },
+        "fields": [
+          {
+            "name": "zone",
+            "type": "string",
+            "value": "UTC",
+            "access": "public"
+          }
+        ],
+        "apps": {
+          "clockFace": {
+            "sources": {
+              "app.tsx": "export function get() { return <div class=\"w-full h-full\" /> }",
+              "config.json": "{\"name\": \"Clock\", \"category\": \"data\", \"output\": [{\"name\": \"image\", \"type\": \"image\"}]}"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "evt",
+            "type": "event",
+            "position": {
+              "x": 10,
+              "y": 10
+            },
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "face",
+            "type": "app",
+            "position": {
+              "x": 10,
+              "y": 300
+            },
+            "data": {
+              "keyword": "clockFace",
+              "config": {}
+            }
+          },
+          {
+            "id": "draw",
+            "type": "app",
+            "position": {
+              "x": 400,
+              "y": 10
+            },
+            "data": {
+              "keyword": "render/image",
+              "config": {
+                "placement": "stretch",
+                "blendMode": "normal"
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "e1",
+            "type": "appNodeEdge",
+            "source": "evt",
+            "target": "draw",
+            "sourceHandle": "next",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "e2",
+            "type": "codeNodeEdge",
+            "source": "face",
+            "target": "draw",
+            "sourceHandle": "fieldOutput",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      }
     }
   ]
 }

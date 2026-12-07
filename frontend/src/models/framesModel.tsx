@@ -218,7 +218,8 @@ async function fetchCloudFrameScenes(frameId: FrameId): Promise<{
         // available" banner. Only a frame with no record of it falls back to
         // the latest.
         const held = cloudSceneHeldVersion(row)
-        const version = held ? `?version=${held}` : ''
+        // `app=1`: a scene that is one app as it is written (docs/scene-apps.md).
+        const version = held ? `?app=1&version=${held}` : '?app=1'
         const response = await apiFetch(`/api/store/scenes/${row.scene_id}/scenes.json${version}`)
         const parsed = response.ok ? scenesFromStoreSceneJson(await response.json()) : null
         if (parsed) {

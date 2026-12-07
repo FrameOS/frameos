@@ -4,6 +4,7 @@ import { confirmed } from "./confirm";
 import { CloudApiError } from "../client";
 import { failure, run, text, uuid, type ToolContext } from "../result";
 import { resolveStoreSceneId } from "./scene-source";
+import { sceneNodes } from "../../../../../frontend/src/utils/sceneApp";
 
 // The scene AI (the cloud's agentic chat that builds and edits scenes),
 // driven as tools. A turn runs detached on the server and streams NDJSON;
@@ -211,7 +212,7 @@ async function finalize(
             summary: last.scenes.map((scene) => ({
               id: scene.id,
               name: scene.name,
-              nodes: Array.isArray(scene.nodes) ? scene.nodes.length : 0,
+              nodes: sceneNodes(scene).length,
             })),
             title: last.title,
             tool: last.tool,
@@ -272,7 +273,7 @@ export function registerAiTools(server: McpServer, ctx: ToolContext) {
           const scenes = await api.json<Record<string, unknown>[]>(
             "GET",
             `/api/store/scenes/${storeId}/scenes.json`,
-            { query: { version } },
+            { query: { app: 1, version } },
           );
           const primary = scenes[0];
           if (!primary) {

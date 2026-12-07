@@ -19,6 +19,7 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { sceneEdges, sceneNodes } from '../../../../frontend/src/utils/sceneApp.ts'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const authWebRoot = path.resolve(__dirname, '..')
@@ -115,8 +116,9 @@ async function collectRepoApps() {
 
 // --- example scenes ---
 function condenseScene(scene) {
-  const nodes = Array.isArray(scene?.nodes) ? scene.nodes : []
-  const edges = Array.isArray(scene?.edges) ? scene.edges : []
+  // A scene that is one app (docs/scene-apps.md) is summed up as its graph.
+  const nodes = sceneNodes(scene)
+  const edges = sceneEdges(scene)
   const appKeywords = [
     ...new Set(
       nodes

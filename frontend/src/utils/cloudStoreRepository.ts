@@ -63,7 +63,7 @@ export function cloudStoreRepository(id: string, url: string, data: RepositoryJs
         image: resolveRepositoryUrl(url, typeof template.image === 'string' ? template.image : undefined),
         zip: resolveRepositoryUrl(url, typeof template.zip === 'string' ? template.zip : undefined),
         ...(sceneId && !template.scenesUrl && !template.scenes?.length
-          ? { scenesUrl: `/api/store/scenes/${sceneId}/scenes.json` }
+          ? { scenesUrl: `/api/store/scenes/${sceneId}/scenes.json?app=1` }
           : {}),
       } as CloudStoreTemplate
     }),

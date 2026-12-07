@@ -3,6 +3,7 @@ import {
   sceneAccess,
   withAppPermissions,
 } from "../../../../../frontend/src/utils/sceneAccess";
+import { sceneNodes } from "../../../../../frontend/src/utils/sceneApp";
 
 // What a scene asks to be allowed, for the code editor's save
 // (docs/code-editor.md "The plane"): the `permissions` and `settings` its
@@ -58,7 +59,7 @@ function appConfig(sources: unknown): Record<string, unknown> | null {
 // own inline sources.
 function appSourcesOf(scene: Record<string, unknown>): unknown[] {
   const found: unknown[] = Object.values(record(scene.apps) ?? {}).map((app) => record(app)?.sources);
-  for (const node of Array.isArray(scene.nodes) ? scene.nodes : []) {
+  for (const node of sceneNodes(scene)) {
     const nodeRecord = record(node);
     if (nodeRecord?.type === "app") {
       found.push(record(nodeRecord.data)?.sources);

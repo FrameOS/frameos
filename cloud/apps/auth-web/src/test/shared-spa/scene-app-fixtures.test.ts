@@ -1,10 +1,13 @@
 // A scene that is one app (docs/scene-apps.md): the SPA's and the cloud's
-// frontend/src/utils/sceneApp.ts replaying docs/scene-app-fixtures.json,
-// which the runtime replays too (test_scene_app.nim), and the editor's check
-// that a one-app scene's nodes are still its app's (graphIsSceneApp).
+// frontend/src/utils/sceneApp.ts and what the cloud sends a frame
+// (scenesForRuntime) replaying docs/scene-app-fixtures.json, which the
+// runtime (test_scene_app.nim) and the backend (test_scene_app.py) replay
+// too, and the editor's check that a one-app scene's nodes are still its
+// app's (graphIsSceneApp).
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
+  SCENE_APP_FIRST_RUNTIME,
   expandSceneApp,
   expandSceneApps,
   graphIsSceneApp,
@@ -14,12 +17,19 @@ import {
   sceneEdges,
   sceneNodes,
 } from "../../../../../../frontend/src/utils/sceneApp";
+import { runtimeReadsSceneApps, scenesForRuntime } from "../../lib/retired-apps";
 
 const fixtures = JSON.parse(
   readFileSync(new URL("../../../../../../docs/scene-app-fixtures.json", import.meta.url), "utf8"),
 );
 
 describe("docs/scene-app-fixtures.json", () => {
+  it("names the first runtime", () => {
+    expect(SCENE_APP_FIRST_RUNTIME).toBe(fixtures.firstRuntime);
+    expect(runtimeReadsSceneApps(fixtures.firstRuntime)).toBe(true);
+    expect(runtimeReadsSceneApps("2026.12.2")).toBe(false);
+  });
+
   it("pins the graph", () => {
     const graph = JSON.parse(JSON.stringify(fixtures.graph).replaceAll("$app", "clockFace"));
     expect(sceneAppNodes("clockFace")).toEqual(graph.nodes);
@@ -36,6 +46,16 @@ describe("docs/scene-app-fixtures.json", () => {
       } else {
         expect(expandSceneApp(testCase.scene)).toBe(testCase.scene);
       }
+    });
+  }
+
+  for (const testCase of fixtures.runtime) {
+    it(`runtime: ${testCase.name}`, () => {
+      // What the cloud sends a frame of that runtime (buildScenesPayloadForFrame)
+      // and hands its own release-pinned renderer; what is stored is left alone.
+      const stored = structuredClone(testCase.scene);
+      expect(scenesForRuntime([stored], testCase.runtimeVersion)).toEqual([testCase.result]);
+      expect(stored).toEqual(testCase.scene);
     });
   }
 

@@ -307,15 +307,15 @@ function imagesOfVersion(info: SceneInfoData | undefined, version: number | null
 
 /** The scenes.json URL for a version (null: the newest published one). */
 function scenesJsonUrl(sceneId: string, version: number | null, share: string | undefined): string {
-  const params = new URLSearchParams();
+  // `app=1`: a scene that is one app as it is written (docs/scene-apps.md).
+  const params = new URLSearchParams({ app: "1" });
   if (version !== null) {
     params.set("version", String(version));
   }
   if (share) {
     params.set("share", share);
   }
-  const query = params.toString();
-  return `/api/store/scenes/${sceneId}/scenes.json${query ? `?${query}` : ""}`;
+  return `/api/store/scenes/${sceneId}/scenes.json?${params.toString()}`;
 }
 
 /** A URL of ours with its `version` query set (or, for null, removed):

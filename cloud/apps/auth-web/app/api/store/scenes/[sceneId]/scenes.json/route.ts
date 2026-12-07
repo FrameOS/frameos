@@ -18,6 +18,7 @@ import {
   rateLimitResponse,
 } from "../../../../../../src/lib/rate-limit";
 import { withRetiredAppsReplaced } from "../../../../../../src/lib/retired-apps";
+import { expandSceneApps } from "../../../../../../../../../frontend/src/utils/sceneApp";
 import { readSession } from "../../../../../../src/lib/session";
 import { withStoreSceneOrigin } from "../../../../../../src/lib/scene-origin";
 import { storeRoute } from "../../../../../../src/lib/store-cache";
@@ -177,15 +178,21 @@ async function handleGet(request: NextRequest, context: RouteContext) {
   // record of what the frame is running. See scene-origin.ts. A version saved
   // before a built-in Nim app was retired names it (data/immich); it reads
   // as the JavaScript app that replaced it (retired-apps.ts).
-  const body = JSON.stringify(
-    withRetiredAppsReplaced(
-      withStoreSceneOrigin(scenes, {
-        id: scene.id,
-        slug: scene.slug,
-        version: version.version,
-      }),
-    ),
+  const served = withRetiredAppsReplaced(
+    withStoreSceneOrigin(scenes, {
+      id: scene.id,
+      slug: scene.slug,
+      version: version.version,
+    }),
   );
+  // A scene that is one app (docs/scene-apps.md) leaves as it is written
+  // only for a caller that says it reads the form (`?app=1`: the workspace,
+  // the editors, the MCP tools, a backend). Anyone else gets the graph it
+  // stands for, which every runtime draws the same: a frame with no plane
+  // installs from this route and says nothing of its runtime, which may be
+  // from before `app`, and so may an app in the field.
+  const readsSceneApps = request.nextUrl.searchParams.get("app") === "1";
+  const body = JSON.stringify(readsSceneApps ? served : expandSceneApps(served));
 
   return new NextResponse(body, {
     headers: {

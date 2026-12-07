@@ -65,6 +65,7 @@ from app.utils.versions import current_frameos_version, current_remote_version, 
 from app.utils.upgrade_stops import linux_deploy_upgrade_stop
 from app.utils.scene_execution import nim_scene_message, nim_scenes
 from app.utils.cross_compile import TargetMetadata
+from app.utils.scene_app import scene_nodes
 
 REMOTE_RUNTIME_APT_PACKAGES = ("hostapd",)
 # The last FrameOS release whose runtime ran Caddy as its HTTPS proxy. Newer
@@ -232,8 +233,8 @@ def _scenes_use_ffmpeg(frame: Frame) -> bool:
             for name, text in sources.items() if isinstance(sources, dict) else []:
                 if isinstance(text, str) and not str(name).endswith(".json") and _VIDEO_CALL.search(text):
                     return True
-        nodes = scene.get("nodes")
-        for node in nodes if isinstance(nodes, list) else []:
+        nodes = scene_nodes(scene)
+        for node in nodes:
             if not isinstance(node, dict):
                 continue
             data = node.get("data")
