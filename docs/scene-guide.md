@@ -189,7 +189,10 @@ part people can see and change:
 
 - Types: `string`, `text`, `float`, `integer`, `boolean`, `color`, `date`,
   `json`, `node`, `scene`, `image`, `font`, `select`, `path`.
-- `value` is the default, always a string (`"600"`, `"true"`, `"Brussels"`).
+- `value` is the default, written as what it is: a number for `integer` and
+  `float` (`600`), `true` / `false` for `boolean`, text for the rest
+  (`"Brussels"`). An app node's `config` is written the same way. Text
+  (`"600"`, `"true"`) is still read everywhere, but is not what to write.
 - `options` (select only) is a list of strings, `["dark", "light"]`, or of
   `{ "value": "dark", "label": "Dark mode" }` pairs. State and config always
   hold the value, never the label.

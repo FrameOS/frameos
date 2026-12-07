@@ -240,7 +240,7 @@ describe("lintScenes", () => {
   });
 
   it("accepts one refreshInterval role on a numeric field and rejects the rest", () => {
-    const seconds = { name: "seconds", role: "refreshInterval", type: "float", value: "600" };
+    const seconds = { name: "seconds", role: "refreshInterval", type: "float", value: 600 };
     expect(messages([scene({ fields: [seconds] })])).toEqual({ errors: [], warnings: [] });
 
     expect(
@@ -268,7 +268,7 @@ describe("lintScenes", () => {
   });
 
   it("accepts one fullScreen role on a boolean field and rejects the rest", () => {
-    const full = { name: "fullScreen", role: "fullScreen", type: "boolean", value: "true", access: "public" };
+    const full = { name: "fullScreen", role: "fullScreen", type: "boolean", value: true, access: "public" };
     expect(messages([scene({ fields: [full] })])).toEqual({ errors: [], warnings: [] });
     expect(messages([scene({ settings: { fullScreen: true } })])).toEqual({ errors: [], warnings: [] });
     expect(
@@ -280,8 +280,8 @@ describe("lintScenes", () => {
   });
 
   it("accepts one renderScale role and a settings.renderScale up to 4", () => {
-    const zoom = { name: "zoom", role: "renderScale", type: "float", value: "1.5" };
-    const seconds = { name: "seconds", role: "refreshInterval", type: "float", value: "600" };
+    const zoom = { name: "zoom", role: "renderScale", type: "float", value: 1.5 };
+    const seconds = { name: "seconds", role: "refreshInterval", type: "float", value: 600 };
     expect(messages([scene({ fields: [zoom, seconds] })])).toEqual({ errors: [], warnings: [] });
     expect(messages([scene({ settings: { renderScale: 2 } })])).toEqual({ errors: [], warnings: [] });
     expect(messages([scene({ settings: { renderScale: 0 } })])).toEqual({ errors: [], warnings: [] });
@@ -317,14 +317,14 @@ describe("lintScenes", () => {
       errors: [],
       warnings: [expect.stringContaining("is not used as the refresh interval")],
     });
-    expect(messages([scene({ fields: [{ ...named, type: "integer", value: "60" }] })])).toEqual({
+    expect(messages([scene({ fields: [{ ...named, type: "integer", value: 60 }] })])).toEqual({
       errors: [],
       warnings: [],
     });
     // Another field has the role: the name is free for whatever the scene wants
     expect(
       messages([
-        scene({ fields: [named, { name: "seconds", role: "refreshInterval", type: "float", value: "600" }] }),
+        scene({ fields: [named, { name: "seconds", role: "refreshInterval", type: "float", value: 600 }] }),
       ]),
     ).toEqual({ errors: [], warnings: [] });
   });
@@ -850,7 +850,11 @@ describe("lintScenes", () => {
     let totalWarnings = 0;
     for (const example of exampleScenes()) {
       const result = lintScenes(example.scenes);
-      totalWarnings += result.warnings.length;
+      // The samples keep their values as text (every runtime reads it); the
+      // typed form is what the lint asks of new scenes.
+      totalWarnings += formatLintIssues(result.warnings).filter(
+        (warning) => !warning.includes("default should be written"),
+      ).length;
       if (result.errors.length > 0) {
         unexpected.push(`${example.slug}: ${formatLintIssues(result.errors).join(" | ")}`);
       }

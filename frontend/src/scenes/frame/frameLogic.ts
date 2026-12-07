@@ -106,6 +106,7 @@ import { normalizeCustomEvent } from '../../utils/frameEvents'
 import { normalizeFieldOptions } from '../../utils/selectOptions'
 import { assetsPathError } from '../../utils/assetsPath'
 import { frameFormSceneErrors } from './frameFormSceneErrors'
+import { typedSceneForSave } from '../../utils/typedSceneForSave'
 import { savedScenesWithPushed } from '../../utils/scenePush'
 import {
   cloneSplitScreenSceneLayout,
@@ -856,10 +857,12 @@ export function normalizeSceneForComparison(
   if (!scene) {
     return scene
   }
-  return {
+  // Compared as saved (normalizeFrameForSubmit): values typed, the editor's
+  // "5" being the saved 5 (sceneValues.ts).
+  return typedSceneForSave({
     ...scene,
     apps: normalizeSceneApps(scene.apps),
-  }
+  })
 }
 
 export function sceneEqualForComparison(
@@ -1270,6 +1273,12 @@ function normalizeFrameKeyValueForComparison(key: keyof FrameType, value: unknow
 
   if (key === 'flip') {
     return value || ''
+  }
+
+  // A save types a scene's values, so what was saved compares equal to the
+  // form it came from.
+  if (key === 'scenes' && Array.isArray(value)) {
+    return value.map((scene) => normalizeSceneForComparison(scene as Partial<FrameScene>))
   }
 
   if (key !== 'https_proxy' || !value || typeof value !== 'object') {
@@ -1793,7 +1802,8 @@ function normalizeFrameForSubmit(frame: Partial<FrameType>): Partial<FrameType> 
   const normalizedFrame = {
     ...frame,
     timezone_updater: compactTimezoneUpdaterForSubmit(frame.timezone_updater),
-    scenes: frame.scenes?.map((scene) => sanitizeScene(scene, frame)),
+    // Values typed (sceneValues.ts): a number as a number, a boolean as a boolean.
+    scenes: frame.scenes?.map((scene) => typedSceneForSave(sanitizeScene(scene, frame))),
   }
   for (const key of NUMERIC_FRAME_KEYS) {
     if (key in normalizedFrame && normalizedFrame[key] !== undefined) {
