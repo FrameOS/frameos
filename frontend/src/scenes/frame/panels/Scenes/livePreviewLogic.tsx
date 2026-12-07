@@ -31,6 +31,7 @@ import { collectScenePreviewPayloadScenes, scenesLogic } from './scenesLogic'
 import { appsModel } from '../../../../models/appsModel'
 import { gatePreviewSettings } from './previewKeyConsentLogic'
 import type { FrameType } from '../../../../types'
+import { sceneNodes } from '../../../../utils/sceneApp'
 
 export interface LivePreviewLogicProps {
   frameId: FrameId
@@ -639,7 +640,7 @@ export const livePreviewLogic = kea<livePreviewLogicType>([
         }
         const found = new Map<string, string>()
         for (const scene of collectScenePreviewPayloadScenes(rootScene, sceneList, null)) {
-          for (const node of scene.nodes ?? []) {
+          for (const node of sceneNodes(scene)) {
             const keyword = String((node.data as Record<string, any>)?.keyword ?? '')
             if (WASM_UNAVAILABLE_APPS[keyword]) {
               found.set(keyword, WASM_UNAVAILABLE_APPS[keyword])
@@ -667,7 +668,7 @@ export const livePreviewLogic = kea<livePreviewLogicType>([
         }
         const events: LivePreviewSceneEvent[] = []
         const seen = new Set<string>()
-        for (const node of scene.nodes ?? []) {
+        for (const node of sceneNodes(scene)) {
           if (node.type !== 'event') {
             continue
           }

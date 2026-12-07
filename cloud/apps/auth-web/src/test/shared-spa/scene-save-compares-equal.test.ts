@@ -7,6 +7,8 @@
 import { describe, expect, it } from 'vitest'
 import { frameFormKeysEqual, sceneEqualForComparison } from '../../../../../../frontend/src/scenes/frame/frameLogic'
 import { typedSceneValues } from '../../../../../../frontend/src/utils/sceneValues'
+import { sceneAppEdges, sceneAppNodes } from '../../../../../../frontend/src/utils/sceneApp'
+import { sceneOutOfEditor } from '../../../../../../frontend/src/utils/sceneAppConvert'
 import type { FrameScene, FrameType } from '../../../../../../frontend/src/types'
 
 const config = JSON.stringify({ fields: [{ name: 'size', type: 'integer' }] })
@@ -54,6 +56,22 @@ describe('a saved scene compares equal to the form it came from', () => {
     expect(sceneEqualForComparison(edited(), saved)).toBe(true)
     expect(
       frameFormKeysEqual({ scenes: [edited()] } as Partial<FrameType>, { scenes: [saved] } as Partial<FrameType>)
+    ).toBe(true)
+  })
+
+  it('a scene that is one app: the three nodes the editor holds are the scene as written', () => {
+    const held = {
+      ...edited(),
+      app: 'draw',
+      nodes: sceneAppNodes('draw'),
+      edges: sceneAppEdges(),
+    } as unknown as FrameScene
+    const saved = sceneOutOfEditor(typedSceneValues(held))
+    expect((saved as { app?: string }).app).toBe('draw')
+    expect(saved.nodes).toBeUndefined()
+    expect(sceneEqualForComparison(held, saved)).toBe(true)
+    expect(
+      frameFormKeysEqual({ scenes: [held] } as Partial<FrameType>, { scenes: [saved] } as Partial<FrameType>)
     ).toBe(true)
   })
 

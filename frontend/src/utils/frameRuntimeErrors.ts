@@ -1,5 +1,6 @@
 import type { FrameScene, LogType } from '../types'
 import { publicSceneId, sceneIdsRefer } from './systemScenes'
+import { sceneNodes, sceneEdges } from './sceneApp'
 
 export interface RuntimeNodeError {
   event: string
@@ -116,13 +117,13 @@ function appendRuntimeNodeMaps(builder: RuntimeNodeMapBuilder, scenes: FrameScen
   for (const scene of scenes) {
     const nodeMap: Record<number, string> = {}
     builder.maps[scene.id] = nodeMap
-    for (const node of scene.nodes ?? []) {
+    for (const node of sceneNodes(scene)) {
       const runtimeNodeId = builder.runtimeNodeIdFor(node.id)
       if (runtimeNodeId !== null) {
         nodeMap[runtimeNodeId] = node.id
       }
     }
-    for (const edge of scene.edges ?? []) {
+    for (const edge of sceneEdges(scene)) {
       builder.runtimeNodeIdFor(edge.id)
       builder.runtimeNodeIdFor(edge.source)
       builder.runtimeNodeIdFor(edge.target)
@@ -149,7 +150,7 @@ export function runtimeNodeErrorsByNodeId(
     return {}
   }
 
-  const nodeIds = new Set((scene.nodes ?? []).map((node) => node.id))
+  const nodeIds = new Set(sceneNodes(scene).map((node) => node.id))
   const runtimeNodeMaps = buildRuntimeNodeMaps(scenes)
   const errors: Record<string, RuntimeNodeError> = {}
   const start = Math.max(0, logs.length - RECENT_RUNTIME_ERROR_LOG_LIMIT)

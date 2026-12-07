@@ -50,6 +50,7 @@ import { systemAppSourceLogic } from './systemAppSourceLogic'
 import { isInFrameAdminMode } from '../../utils/frameAdmin'
 import { isCloudMode } from '../../utils/cloudMode'
 import { inmemoryModelPath } from '../../utils/monacoPaths'
+import { sceneNodes } from '../../utils/sceneApp'
 
 interface AppsWorkspaceProps {
   frameId?: string
@@ -133,7 +134,7 @@ function decodeRouteKeyword(value?: string | null): string | null {
 
 function appNodeOptions(scene: FrameScene | null | undefined): AppNodeOption[] {
   const sceneApps = normalizeSceneApps(scene?.apps)
-  return (scene?.nodes ?? [])
+  return sceneNodes(scene)
     .filter((node): node is DiagramNode => node.type === 'app')
     .map((node) => {
       const nodeData = node.data as AppNodeData

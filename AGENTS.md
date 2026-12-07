@@ -165,9 +165,14 @@
   runtime too old to read it; a change to what the program's render
   listener does is a change to `runSceneApp` too. Its fields are the
   scene's, read as `app.state`. A reader of a scene's raw JSON on the frame
-  asks `sceneNodes` / `sceneEdges` (`scene_app.nim`). No plane writes or
-  sends the form yet (the doc's "What is not there yet" has the order): until
-  they do, a runtime before the first that reads it must never be sent one.
+  asks `sceneNodes` / `sceneEdges` (`scene_app.nim`), and so does the SPA
+  (`utils/sceneApp.ts`, the same corpus). In the editor its `scene.json` is a
+  form, no diagram; the three nodes the editor holds for it
+  (`utils/sceneAppConvert.ts`: the app editor is keyed by node) never leave
+  the editor, and a save, a preview and the AI get the scene as written. No
+  plane lowers the form for an older runtime yet (the doc's "What is not
+  there yet" has the order): until one does, a runtime before the first that
+  reads it must never be sent one.
 
 ## Scene events: the contract is `docs/events-contract.json`
 

@@ -2,6 +2,7 @@ import { AppConfig, FrameOSSettings, FrameScene } from '../../../types'
 import { sceneAppToAppConfig } from '../../../utils/sceneApps'
 // Titles shared with the scene tags ("uses OpenAI key"), so the two cannot drift.
 import { settingsKeyTitle } from '../../../utils/sceneAccess'
+import { sceneNodes } from '../../../utils/sceneApp'
 
 export const settingsDetails: Record<
   string,
@@ -90,7 +91,7 @@ export function collectSecretSettingsFromScenes(
 ): string[] {
   const settingsKeys = new Set<string>()
   for (const scene of scenes ?? []) {
-    for (const node of scene.nodes ?? []) {
+    for (const node of sceneNodes(scene)) {
       if (node.type === 'app') {
         const keyword = (node.data as { keyword?: string } | undefined)?.keyword
         const sceneApp = keyword ? scene.apps?.[keyword] : undefined

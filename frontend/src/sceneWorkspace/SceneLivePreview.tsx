@@ -109,6 +109,7 @@ import { useDragHeight } from "./useDragHeight";
 import { sceneWorkspaceHost } from "./lib/host";
 import { lanAccessOption } from "./lib/scene-render-check";
 import { previewWorkerUrl } from "./lib/preview-worker";
+import { expandSceneApps } from "../utils/sceneApp";
 
 type SceneLivePreviewPanelProps = {
   /** The store scene, or null for a scene that is not saved yet (then
@@ -983,7 +984,10 @@ export function SceneLivePreviewPanel({
         workerUrl: previewWorkerUrl(),
         width: viewport.width,
         height: viewport.height,
-        scenes,
+        // The preview's runtime may be a release's that predates `app`
+        // (docs/scene-apps.md): a scene that is one app goes as its graph,
+        // which every runtime draws the same.
+        scenes: expandSceneApps(scenes),
         ...(startScene === undefined ? {} : { sceneId: startScene }),
         // Given to the scene before its first render (an older bundle
         // ignores it, and gets them in onReady instead).

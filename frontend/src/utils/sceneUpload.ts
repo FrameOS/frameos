@@ -1,5 +1,6 @@
 import { unzipSync } from 'fflate'
 import type { FrameScene } from '../types'
+import { sceneAppKey } from './sceneApp'
 
 // "Upload scene" in the frame's Add scene drawer. Runs entirely in the
 // browser so it works on every control plane (backend, on-device admin,
@@ -123,7 +124,8 @@ function isSceneLike(value: unknown): value is Partial<FrameScene> {
     return false
   }
   const record = value as Record<string, unknown>
-  return Array.isArray(record.nodes) && Array.isArray(record.edges)
+  // A scene that is one app (docs/scene-apps.md) has no nodes of its own.
+  return (Array.isArray(record.nodes) && Array.isArray(record.edges)) || Boolean(sceneAppKey(record))
 }
 
 function scenesFromJson(value: unknown, what: string): Partial<FrameScene>[] {
