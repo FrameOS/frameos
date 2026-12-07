@@ -124,15 +124,10 @@ suite "Color cycling":
     for edge in sample["edges"]:
       if edge["type"].getStr() == "codeNodeEdge" and edge["target"].getStr() == "cycling":
         bound.add edge["source"].getStr() & " -> " & edge["targetHandle"].getStr()
-    # `scene` and `footer` are the app's fields of those names, declared once
-    # (docs/scene-apps.md "Fields declared once"); `quality` is wired, its
-    # name not the app's.
-    check bound == @["quality -> fieldInput/pixelSize"]
-    let appFields = parseJson(app["sources"]["config.json"].getStr())["fields"].mapIt(it["name"].getStr())
-    check "scene" in appFields and "footer" in appFields
+    check bound == @["scene -> fieldInput/scene", "quality -> fieldInput/pixelSize", "footer -> fieldInput/footer"]
     for field in sample["fields"]:
       check field["access"].getStr() == "public" and field["persist"].getStr() == "disk"
-    check sample["fields"].filterIt(it["name"].getStr() == "footer")[0]["value"].getBool() == true
+    check sample["fields"].filterIt(it["name"].getStr() == "footer")[0]["value"].getStr() == "true"
     check app["fields"].filterIt(it["name"].getStr() == "footer")[0]["value"].getStr() == "true"
     check sample["settings"]["refreshInterval"].getFloat() < 1 # it animates
     check parseJson(app["sources"]["config.json"].getStr())["events"] ==

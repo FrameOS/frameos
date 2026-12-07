@@ -102,20 +102,16 @@ suite "Pixel toys":
     check sample["fields"][0]["options"].mapIt(it["value"].getStr()) == options
     check sample["fields"][0]["value"].getStr() == "fire"
 
-  test "effect and the footer are the app's own fields, quality wired, the footer on":
+  test "effect, quality and the footer are state fields wired into the app, the footer on":
     var bound: seq[string]
     for edge in sample["edges"]:
       if edge["type"].getStr() == "codeNodeEdge" and edge["target"].getStr() == "toys":
         bound.add edge["source"].getStr() & " -> " & edge["targetHandle"].getStr()
-    # `effect` and `footer` are the app's fields of those names, declared once
-    # (docs/scene-apps.md "Fields declared once"); `quality` is wired, its
-    # name not the app's.
-    check bound == @["quality -> fieldInput/pixelSize"]
-    let appFields = parseJson(app["sources"]["config.json"].getStr())["fields"].mapIt(it["name"].getStr())
-    check "effect" in appFields and "footer" in appFields
+    check bound == @["effect -> fieldInput/effect", "quality -> fieldInput/pixelSize",
+      "footer -> fieldInput/footer"]
     for field in sample["fields"]:
       check field["access"].getStr() == "public" and field["persist"].getStr() == "disk"
-    check sample["fields"].filterIt(it["name"].getStr() == "footer")[0]["value"].getBool() == true
+    check sample["fields"].filterIt(it["name"].getStr() == "footer")[0]["value"].getStr() == "true"
     check app["fields"].filterIt(it["name"].getStr() == "footer")[0]["value"].getStr() == "true"
     check sample["settings"]["refreshInterval"].getFloat() < 1 # it animates
     let events = parseJson(app["sources"]["config.json"].getStr())["events"]
@@ -125,7 +121,7 @@ suite "Pixel toys":
     check fixture["apps"]["pixelToys"]["sources"] == app["sources"]
     check fixture["fields"] == sample["fields"]
     check fixture["fields"][0]["value"].getStr() == "fire"
-    check fixture["nodes"].filterIt(it["id"].getStr() == "toys")[0]["data"]["config"]["seed"].getInt() == 666
+    check fixture["nodes"].filterIt(it["id"].getStr() == "toys")[0]["data"]["config"]["seed"].getStr() == "666"
     check fixture["e2eFrame"] == %*{"width": 480, "height": 480}
 
   test "Hellfire: hot at the bottom, out at the top, chunky pixels":
