@@ -1,0 +1,337 @@
+{
+  "$comment": "Typed values in scenes.json (docs/scene-guide.md, \"Fields and state\"). `value` is how a field's value (a scene field's `value`, an app node's config key) is written when the field's type is `type`: booleans and numbers as JSON, everything else as it was. Every runtime reads both forms (values.valueFromJsonByType, runtimeConfigFromNode), so the rule changes what the editor and the scene AI write, never what a frame does. Replayed by frontend/src/utils/sceneValues.ts (cloud/apps/auth-web/src/test/shared-spa/scene-value-fixtures.test.ts), its one implementation.",
+  "value": [
+    {
+      "name": "a boolean true",
+      "type": "boolean",
+      "in": "true",
+      "out": true
+    },
+    {
+      "name": "a boolean false",
+      "type": "boolean",
+      "in": "false",
+      "out": false
+    },
+    {
+      "name": "a boolean in any case and space",
+      "type": "boolean",
+      "in": " True ",
+      "out": true
+    },
+    {
+      "name": "a boolean already typed",
+      "type": "boolean",
+      "in": false,
+      "out": false
+    },
+    {
+      "name": "a boolean that is no boolean",
+      "type": "boolean",
+      "in": "yes",
+      "out": "yes"
+    },
+    {
+      "name": "an empty boolean",
+      "type": "boolean",
+      "in": "",
+      "out": ""
+    },
+    {
+      "name": "an integer",
+      "type": "integer",
+      "in": "600",
+      "out": 600
+    },
+    {
+      "name": "a negative integer",
+      "type": "integer",
+      "in": "-3",
+      "out": -3
+    },
+    {
+      "name": "an integer with spaces",
+      "type": "integer",
+      "in": " 7 ",
+      "out": 7
+    },
+    {
+      "name": "an integer with a fraction stays text",
+      "type": "integer",
+      "in": "1.5",
+      "out": "1.5"
+    },
+    {
+      "name": "an empty integer",
+      "type": "integer",
+      "in": "",
+      "out": ""
+    },
+    {
+      "name": "an integer past 2^53 stays text",
+      "type": "integer",
+      "in": "9007199254740993",
+      "out": "9007199254740993"
+    },
+    {
+      "name": "a float",
+      "type": "float",
+      "in": "0.5",
+      "out": 0.5
+    },
+    {
+      "name": "a whole float",
+      "type": "float",
+      "in": "900",
+      "out": 900
+    },
+    {
+      "name": "a negative float",
+      "type": "float",
+      "in": "-0.1278",
+      "out": -0.1278
+    },
+    {
+      "name": "a float with an exponent",
+      "type": "float",
+      "in": "1e3",
+      "out": 1000
+    },
+    {
+      "name": "a float without a leading digit",
+      "type": "float",
+      "in": ".25",
+      "out": 0.25
+    },
+    {
+      "name": "a float with spaces stays text",
+      "type": "float",
+      "in": " 1.5",
+      "out": " 1.5"
+    },
+    {
+      "name": "a float that is no number",
+      "type": "float",
+      "in": "abc",
+      "out": "abc"
+    },
+    {
+      "name": "infinity stays text",
+      "type": "float",
+      "in": "Infinity",
+      "out": "Infinity"
+    },
+    {
+      "name": "a hexadecimal stays text",
+      "type": "float",
+      "in": "0x10",
+      "out": "0x10"
+    },
+    {
+      "name": "an empty float",
+      "type": "float",
+      "in": "",
+      "out": ""
+    },
+    {
+      "name": "a float already typed",
+      "type": "float",
+      "in": 2.5,
+      "out": 2.5
+    },
+    {
+      "name": "a string field keeps a number's text",
+      "type": "string",
+      "in": "600",
+      "out": "600"
+    },
+    {
+      "name": "a select keeps its text",
+      "type": "select",
+      "in": "true",
+      "out": "true"
+    },
+    {
+      "name": "a field of no type keeps its text",
+      "type": "",
+      "in": "1",
+      "out": "1"
+    }
+  ],
+  "scene": [
+    {
+      "name": "fields and app configs are typed by their declared types",
+      "in": {
+        "id": "s",
+        "fields": [
+          {
+            "name": "refreshInterval",
+            "type": "float",
+            "value": "900"
+          },
+          {
+            "name": "dark",
+            "type": "boolean",
+            "value": "true"
+          },
+          {
+            "name": "city",
+            "type": "string",
+            "value": "42"
+          }
+        ],
+        "apps": {
+          "panel": {
+            "sources": {
+              "config.json": "{\"name\":\"Panel\",\"fields\":[{\"name\":\"count\",\"type\":\"integer\",\"value\":\"3\"},{\"name\":\"show\",\"type\":\"boolean\",\"value\":\"true\"},{\"name\":\"label\",\"type\":\"string\",\"value\":\"\"}]}"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "a",
+            "type": "app",
+            "data": {
+              "keyword": "panel",
+              "config": {
+                "count": "5",
+                "show": "false",
+                "label": "7",
+                "unknown": "1"
+              }
+            }
+          },
+          {
+            "id": "b",
+            "type": "app",
+            "data": {
+              "keyword": "render/image",
+              "config": {
+                "placement": "stretch",
+                "offsetX": "10"
+              }
+            }
+          },
+          {
+            "id": "c",
+            "type": "state",
+            "data": {
+              "keyword": "dark",
+              "value": "true"
+            }
+          }
+        ],
+        "edges": []
+      },
+      "out": {
+        "id": "s",
+        "fields": [
+          {
+            "name": "refreshInterval",
+            "type": "float",
+            "value": 900
+          },
+          {
+            "name": "dark",
+            "type": "boolean",
+            "value": true
+          },
+          {
+            "name": "city",
+            "type": "string",
+            "value": "42"
+          }
+        ],
+        "apps": {
+          "panel": {
+            "sources": {
+              "config.json": "{\"name\":\"Panel\",\"fields\":[{\"name\":\"count\",\"type\":\"integer\",\"value\":\"3\"},{\"name\":\"show\",\"type\":\"boolean\",\"value\":\"true\"},{\"name\":\"label\",\"type\":\"string\",\"value\":\"\"}]}"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "a",
+            "type": "app",
+            "data": {
+              "keyword": "panel",
+              "config": {
+                "count": 5,
+                "show": false,
+                "label": "7",
+                "unknown": "1"
+              }
+            }
+          },
+          {
+            "id": "b",
+            "type": "app",
+            "data": {
+              "keyword": "render/image",
+              "config": {
+                "placement": "stretch",
+                "offsetX": 10
+              }
+            }
+          },
+          {
+            "id": "c",
+            "type": "state",
+            "data": {
+              "keyword": "dark",
+              "value": "true"
+            }
+          }
+        ],
+        "edges": []
+      }
+    },
+    {
+      "name": "an app whose config.json is not strict JSON keeps its config",
+      "in": {
+        "id": "s",
+        "apps": {
+          "x": {
+            "sources": {
+              "config.json": "{\"fields\":[{\"name\":\"n\",\"type\":\"integer\"}],}"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "a",
+            "type": "app",
+            "data": {
+              "keyword": "x",
+              "config": {
+                "n": "4"
+              }
+            }
+          }
+        ]
+      },
+      "out": {
+        "id": "s",
+        "apps": {
+          "x": {
+            "sources": {
+              "config.json": "{\"fields\":[{\"name\":\"n\",\"type\":\"integer\"}],}"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "a",
+            "type": "app",
+            "data": {
+              "keyword": "x",
+              "config": {
+                "n": "4"
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

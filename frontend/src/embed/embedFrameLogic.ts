@@ -4,6 +4,7 @@ import { FrameScene, FrameType, FrameId } from '../types'
 import { frameFormSceneErrors } from '../scenes/frame/frameFormSceneErrors'
 import { convertSceneWithFeedback, postSceneConversion, type SceneConversionResult } from '../utils/sceneConvert'
 import { DEFAULT_REFRESH_INTERVAL_SECONDS } from '../utils/refreshInterval'
+import { typedSceneForSave } from '../utils/typedSceneForSave'
 import type { DeepPartial, DeepPartialMap, FieldName, ValidationErrorType } from 'kea-forms'
 
 // In-memory replacement for frameLogic's editor-facing slice, used by the
@@ -168,6 +169,12 @@ export interface embedFrameLogicMeta {
 export type embedFrameLogicType = MakeLogicType<embedFrameLogicValues, embedFrameLogicActions, EmbedFrameLogicProps> &
   embedFrameLogicMeta
 
+/** What the editor hands its host (a preview, the AI, a save): its values
+ * typed, as the SPA saves them (sceneValues.ts). */
+function scenesOut(scenes: FrameScene[] | undefined): FrameScene[] {
+  return (scenes ?? []).map((scene) => typedSceneForSave(scene))
+}
+
 export const embedFrameLogic = kea<embedFrameLogicType>([
   path(['src', 'embed', 'embedFrameLogic']),
   props({} as EmbedFrameLogicProps),
@@ -254,13 +261,13 @@ export const embedFrameLogic = kea<embedFrameLogicType>([
   listeners(({ actions, values }: { actions: any; values: any }) => ({
     setFrameFormValues: async (_: any, breakpoint: any) => {
       await breakpoint(150)
-      embedBridge.onScenesChanged?.(values.frameForm?.scenes ?? [])
+      embedBridge.onScenesChanged?.(scenesOut(values.frameForm?.scenes))
     },
     // Individual form-field edits (kea-forms Field components dispatch
     // setFrameFormValue) must stream out the same way batched edits do.
     setFrameFormValue: async (_: any, breakpoint: any) => {
       await breakpoint(150)
-      embedBridge.onScenesChanged?.(values.frameForm?.scenes ?? [])
+      embedBridge.onScenesChanged?.(scenesOut(values.frameForm?.scenes))
     },
     sendEvent: () => {
       // No frame to send events to in the embed.

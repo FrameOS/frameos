@@ -22,6 +22,7 @@ import {
 } from "../../../../../../frontend/src/utils/sceneAccess";
 import { isBrokenLayout, sceneLayoutProblemText } from "../../../../../../frontend/src/utils/sceneLayoutRule";
 import { sceneIconProblem } from "../../../../../../frontend/src/utils/sceneIcon";
+import { typedFieldValue } from "../../../../../../frontend/src/utils/sceneValues";
 import { sceneCategoryTitles } from "../../../../../../frontend/src/utils/sceneCategory";
 
 export type LintLevel = "error" | "warning";
@@ -276,9 +277,7 @@ function valueLooksLike(type: string | undefined, value: unknown): string | unde
     case "float":
       return Number.isFinite(Number(text)) ? undefined : `expected a number, got ${JSON.stringify(value)}`;
     case "boolean":
-      return text === "true" || text === "false"
-        ? undefined
-        : `expected "true" or "false", got ${JSON.stringify(value)}`;
+      return text === "true" || text === "false" ? undefined : `expected true or false, got ${JSON.stringify(value)}`;
     case "color":
       return /^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/.test(text.trim())
         ? undefined
@@ -633,15 +632,18 @@ export function lintScene(
     if (optionIssue) {
       push("error", `Scene field "${name}": ${optionIssue}.`);
     }
+    // Values are written as what they are (docs/scene-guide.md "Fields and
+    // state", sceneValues.ts): a number for integer and float, true / false
+    // for boolean, text else.
+    const typed = typedFieldValue(field.value, type);
     if (field.value === undefined || field.value === null) {
       if (["integer", "float", "boolean", "select", "color"].includes(type ?? "")) {
-        push("warning", `Scene field "${name}" (${type}) has no default "value"; give it a string default.`);
+        push("warning", `Scene field "${name}" (${type}) has no default "value"; give it one.`);
       }
-    } else if (typeof field.value !== "string") {
-      push(
-        "warning",
-        `Scene field "${name}" default should be a string (got ${typeof field.value}); the editor stores all field values as strings.`,
-      );
+    } else if (typed !== field.value) {
+      push("warning", `Scene field "${name}" (${type}) default should be written ${JSON.stringify(typed)}, not ${JSON.stringify(field.value)}.`);
+    } else if (typeof field.value !== "string" && !["integer", "float", "boolean", "json"].includes(type ?? "")) {
+      push("warning", `Scene field "${name}" (${type}) default should be text (got ${typeof field.value}).`);
     }
     const mismatch = valueLooksLike(type, field.value);
     if (mismatch) {
@@ -1026,7 +1028,7 @@ export function lintScene(
         if (value !== null && typeof value === "object") {
           push(
             "warning",
-            `App ${keyword} config "${key}" should be a string (config values are strings; json fields take a JSON string).`,
+            `App ${keyword} config "${key}" should not be an object (config values are text, numbers or booleans; json fields take a JSON string).`,
             id,
           );
           continue;
