@@ -49,6 +49,16 @@ proc logged(store: LogStore, event: string): JsonNode =
       return entry
 
 suite "scene compiler":
+  test "a code node's arguments as identifiers":
+    let compiled = compileScene(@[
+      node(1, "code", code("1", @["alpha_1", "1 bad-name", "$ok", "é", "state"])),
+    ], @[])
+    check "const alpha_1=A[\"alpha_1\"];" in compiled.source
+    check "const ___bad_name=A[\"1 bad-name\"];" in compiled.source
+    check "const $ok=A[\"$ok\"];" in compiled.source
+    check "const __=A[\"é\"];" in compiled.source
+    check "A[\"state\"]" notin compiled.source
+
   test "the events listened for, and a render flow of one node":
     let compiled = compileScene(@[
       node(1, "event", %*{"keyword": "render"}),

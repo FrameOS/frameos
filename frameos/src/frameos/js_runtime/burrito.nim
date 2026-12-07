@@ -1628,11 +1628,16 @@ proc close*(js: var QuickJS) =
     dealloc(js.account)
     js.account = nil
 
+var contextsMadeIn*: int
+  ## How many `newContextIn` made, for tests that count what a scene start
+  ## costs.
+
 proc newContextIn*(js: QuickJS): QuickJS =
   ## Another context in `js`'s runtime: a realm with globals and built-ins of
   ## its own (what one scene's code changes there, another's never sees),
   ## sharing the runtime's heap, budget and interrupt guard. About a quarter
   ## of a runtime's memory. Closed with `closeContext`, never `close`.
+  inc contextsMadeIn
   let ctx = JS_NewContext(js.runtime)
   if ctx == nil:
     raise newException(JSException, "Failed to create QuickJS context")

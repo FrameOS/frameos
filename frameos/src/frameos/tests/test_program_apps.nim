@@ -7,6 +7,7 @@ import std/[algorithm, json, os, strutils, tables, unittest]
 import pixie
 import ../interpreter
 import ../scene_compiler
+import ../program_kit
 import ../types
 import ../values
 
@@ -77,6 +78,14 @@ suite "program apps":
           flagged.add category.extractFilename & "/" & appDir.extractFilename
     var compiled = @ProgramApps
     check flagged.sorted == compiled.sorted
+    # The JavaScript compiler's own list (scene_compiler.js) is the same.
+    let js = SceneCompilerJs
+    let start = js.find("const ProgramApps = [")
+    check start >= 0
+    var listed: seq[string]
+    for item in js[start ..< js.find("];", start)].split('"'):
+      if '/' in item: listed.add item
+    check listed.sorted == compiled.sorted
 
   test "no app instance for a program app":
     let scene = started(@[node(1, "app", app("data/parseJson", %*{"text": "1"}))], @[], LogStore())

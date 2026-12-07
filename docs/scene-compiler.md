@@ -1,11 +1,31 @@
 # Scenes as compiled programs
 
 A scene's diagram (the nodes and edges in scenes.json) runs as one
-JavaScript program. `frameos/src/frameos/scene_compiler.nim` writes it when
-the scene first starts; QuickJS compiles it once; the scene then runs it.
-Nothing changed in scenes.json or on either control plane: the program is
-made on the device, from the same JSON, on every host (Linux, the ESP32, the
-wasm preview).
+JavaScript program. The compiler writes it when the scene first starts;
+QuickJS compiles it once; the scene then runs it. Nothing changed in
+scenes.json or on either control plane: the program is made on the device,
+from the same JSON, on every host (Linux, the ESP32, the wasm preview).
+
+The compiler is JavaScript itself, `frameos/src/frameos/scene_compiler.js`
+(since 2026-12-07; it was Nim, 24.8 KB of the ESP32's flash, and its
+bytecode is 13.4 KB). `scene_compiler.nim` reads the edges (`sceneGraph`),
+decides whether a scene needs a program at all (`singleApp`, below) and
+hands the graph to it as JSON text (`compilerInput`: the nodes with what the
+compiler reads of their data, the `next` edges, the inputs, the field
+targets); `js_runtime/runtime.nim` `runSceneCompiler` runs it in a context of the
+shared programs runtime that is there anyway (the spare nobody took, else
+the glue), or makes the spare and keeps it for the scene to take: never a
+context for the compile alone, which cost a context and a full GC per scene
+start. Its bytecode is read for the call and let go after (the ESP32's image
+carries it, `tools/prelude_bytecode.nim`; elsewhere it is compiled once per
+process), and the answer is the program, the events listened for,
+`wholeFrame` and the snippet table. On the SenseCAP a compile is about
+0.1 s of a scene's start (docs/esp32-image-size.md "The scene compiler in
+JavaScript"), against a few ms for the Nim one: the flash it saves is paid
+there. The port wrote the same
+program, byte for byte, for every repo and e2e scene with the debug profile
+on and off (504 programs) before the Nim compiler was removed. A change to
+what a program says is a change to `scene_compiler.js` alone.
 
 What it replaced: `interpreter.runNode`, which walked the graph on every run
 (a table lookup per node and per edge, a `visited` table allocated per call,
@@ -50,7 +70,7 @@ return{ev(n){…},flow(i){…},data(i){…}}},[…where each snippet is…],[…
   plain names and dots skips the check; one that fails it is a
   `interpreter:jsCompileError` like any syntax error, and nothing of the
   program runs.
-- **The kit** (`ProgramKit` in `scene_compiler.nim`): what is the same in
+- **The kit** (`ProgramKit` in `program_kit.nim`): what is the same in
   every program is not in it. `console`, the `state` and `context` proxies
   and the glue's helpers (the log lines of a snippet's error, a failed
   input, a defaulted argument, a cycle, a filtered event; `MAP`, which puts
@@ -146,7 +166,7 @@ as itself (a `JsAppError` stays one).
 ## Program apps
 
 Seven built-in apps are no Nim app on a frame: the program runs them itself
-(`ProgramApps` in `scene_compiler.nim`; their `config.json` says
+(`ProgramApps` in `scene_compiler.nim` and `scene_compiler.js`; their `config.json` says
 `"program": true`, which keeps them out of the registry `src/apps/apps.nim`
 and so out of every image). They are `logic/ifElse`,
 `logic/breakIfRendering`, `logic/nextSleepDuration`, `logic/setAsState`,
