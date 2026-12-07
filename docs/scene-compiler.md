@@ -84,6 +84,33 @@ return{ev(n){…},flow(i){…},data(i){…}}},[…where each snippet is…],[…
   and the program's `C<id>` read it. A new edge kind is a case there, never
   a second walk of the edges.
 
+## A scene that is one app has no program
+
+A `render` event running `render/image` whose image is one app's value, and
+nothing else (`scene_compiler.singleApp`: no filter on the event, no cache,
+not a program app, no inline input) is most scenes: about 100 of the 163
+samples, found by its shape alone (nothing in scenes.json marks it). The
+compiler writes no program for it (`CompiledScene.sceneApp` / `sceneImage`,
+`listens` `render`, `wholeFrame`), and `interpreter.runSceneApp` does what
+the program's render listener did, natively and with the same log lines:
+`p`, the app's `g` into the image's `s` (`EI`'s log line and painted error
+when it throws), `q`, `r`, and `LE`'s line when the run fails; with the debug
+profile, the same two node lines. Such a scene compiles nothing at its
+start and evaluates no kit in its context. An app's `execNode` /
+`getDataNode` on it (none of the shape's apps calls them) gives it the
+program its graph compiles to from then on (`asProgram`).
+`test_one_app_scene.nim` renders every offline sample of the shape both ways,
+pixel for pixel.
+
+On a host the program around one app was ~45 µs of a 2.2 ms Calculator
+render (x86, `-d:release`, the debug profile's lines); on the S3 the
+perf-todo's split put "the scene program around the app node" at ~4 ms of a
+16 ms render of a tree that did not change. Measured on the SenseCAP
+Indicator (2026-12-06, the two builds alternating on one board): −2.8 ms
+around the app node on a Calculator key (its 4.5 ms of program natives
+gone), −90 ms on a scene start; a key's whole render moves about 1 ms, inside
+the spread.
+
 ## Values
 
 A node's value is the runtime's own `Value`, kept by the scene in

@@ -108,7 +108,14 @@
   its natives (`programOp`): node ids and handles to the scene's `Value`s in,
   so a value reaches an app exactly as an app made it. A new node type or edge
   kind is a case in the compiler and, if it needs Nim, a native; never a walk
-  of the graph at run time. A scene with code of its own runs in a QuickJS
+  of the graph at run time. The one exception is the commonest shape, a
+  `render` event running `render/image` on one app's value
+  (`scene_compiler.singleApp`, found by its shape: nothing in scenes.json
+  marks it): it gets no program, `interpreter.runSceneApp` renders it with
+  the program's log lines, and `test_one_app_scene.nim` holds every offline
+  sample of that shape pixel for pixel to its program (doc section "A scene
+  that is one app has no program"). A change to what the program's render
+  listener does is a change there too. A scene with code of its own runs in a QuickJS
   runtime of its own where there is room (a Pi, an ESP32 with more than 8 MB
   of PSRAM: one scene running out of memory takes no other with it), and in a
   realm of its own in one shared runtime on an 8 MB board

@@ -746,6 +746,10 @@ type
     ## Every snippet has been checked to stay inside the parentheses the
     ## program puts around it (interpreter.snippetStaysInside), once.
     confined*: bool
+    ## A scene that is one app drawn whole (scene_compiler.singleApp): its
+    ## app and its render/image node. Such a scene has no program (`source`
+    ## is empty): interpreter.runSceneApp does what the program would.
+    sceneApp*, sceneImage*: NodeId
 
   SceneInput* = object
     ## An edge into a node's field or code argument: from another node's
