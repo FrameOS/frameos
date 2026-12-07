@@ -1775,7 +1775,7 @@ the nimcache objects); `data/localImage` is retired by #979.
 | `render/image` | 4,229 | core |
 | `data/downloadUrl` | 3,882 | easy (`fetchText`) |
 | `render/svg` | 3,383 | easy (`frameos.svg`) |
-| `data/xmlToJson` | 2,764 | retired 2026-12-07 with std/xml (below) |
+| `data/xmlToJson` | 2,764 | retired 2026-12-07 with std/xml ("std/xml leaves", above) |
 | `render/gradient` | 2,763 | easy, pixels differ |
 | `data/qr` | 2,275 | kept on purpose (the access key) |
 | `data/rotateImage`, `resizeImage`, `newImage`, `downloadImage`, `render/color`, `opacity` | 1,878 / 1,179 / 1,101 / 1,740 / 1,053 / 1,037 | the image apps also feed the planner's zero-copy target fusions, which a JS app would lose |
