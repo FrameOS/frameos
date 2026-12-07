@@ -23,6 +23,7 @@ import { SceneSettings } from '../scenes/frame/panels/Scenes/SceneSettings'
 import { RenameSceneModal } from '../scenes/frame/panels/Scenes/RenameSceneModal'
 import { scenesLogic } from '../scenes/frame/panels/Scenes/scenesLogic'
 import type { FrameId, FrameScene } from '../types'
+import { OneAppControl } from './OneAppControl'
 import { SceneFileTree } from './SceneFileTree'
 import { SCENE_DIAGRAM_FILE, sceneAppEntries, sceneFolderName, type SceneTemplateMetadata } from './sceneFiles'
 import { sceneFileTreeLogic } from './sceneFileTreeLogic'
@@ -354,7 +355,10 @@ export function SceneEditorBody({
             ) : shownSelection.kind === 'app' && appScene && appEntry ? (
               <AppFileHeader frameId={frameId} scene={appScene} nodeId={appEntry.nodeId} label={appEntry.label} />
             ) : (
-              <FilePath parts={selectedScene ? [sceneFolderName(selectedScene), SCENE_DIAGRAM_FILE] : []} />
+              <>
+                <FilePath parts={selectedScene ? [sceneFolderName(selectedScene), SCENE_DIAGRAM_FILE] : []} />
+                {selectedScene ? <OneAppControl frameId={frameId} sceneId={selectedScene.id} /> : null}
+              </>
             )}
           </div>
         </div>

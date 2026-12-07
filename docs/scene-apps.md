@@ -112,6 +112,19 @@ again (`collapseSceneApps`) while its graph keeps that shape. Its file tree
 is any scene's: `scene.json` (the diagram, with its settings, state and the
 other drawers), then a folder of the app's files.
 
+`scene.json`'s header says which a scene is (`OneAppControl`,
+`frontend/src/embed/OneAppControl.tsx`). A scene that is one app is tagged
+"One app"; adding a node makes it a diagram again, nothing more is needed.
+Any other scene offers "Make it one app": pick one of the scene's own
+JavaScript apps that outputs an image, or a new JSX app (`config.json` and
+`app.tsx`, the way to start a scene as one app from a blank one), and the
+graph becomes `render` → the app → `render/image` stretched, unsaved like
+any edit of the diagram. Before it does, the dialog lists everything that
+changes (`oneAppPlan` in `frontend/src/utils/sceneAppConvert.ts`): the other
+nodes and apps that go, inputs wired into the app, the picture's placement,
+and the app node's own values, which become the app's `config.json` defaults
+unless a scene field of the same name would take their place on the frame.
+
 ## Fields declared once
 
 A scene declares a field once. A field of a JavaScript app's `config.json`
