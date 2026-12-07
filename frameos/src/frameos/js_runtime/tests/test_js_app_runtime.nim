@@ -550,20 +550,23 @@ suite "js app runtime":
       outputType = "json",
       source = """let last = {}
         export function get(app, context) {
-          const same = { config: last.config === app.config, state: last.state === app.state, frame: last.frame === app.frame }
+          const same = { config: last.config === app.config, state: last.state === app.state, frame: last.frame === app.frame,
+            context: last.context === context }
+          let wrote = false
+          try { context.event = "x" } catch (e) { wrote = e instanceof TypeError }
           let threw = false
           try { app.state.other = 1 } catch (e) { threw = e instanceof TypeError }
           const list = app.config.list
           list.push(4)
           if (app.state.seen !== app.state.n) frameos.setState("seen", app.state.n)
           frameos.setNextSleep(3)
-          last = { config: app.config, state: app.state, frame: app.frame }
+          last = { config: app.config, state: app.state, frame: app.frame, context }
           return {
             same, threw, n: app.state.n, seen: app.state.seen, word: app.config.word,
             frozen: Object.isFrozen(app.config) && Object.isFrozen(app.state) && Object.isFrozen(app.frame),
             copies: list.length === 4 && app.config.list.length === 3 && app.config.list !== list,
             width: app.frame.width, payloadCopies: context.payload !== context.payload, x: context.payload.x,
-            sleep: context.nextSleep, keys: Object.keys(context).join(","),
+            sleep: context.nextSleep, keys: Object.keys(context).join(","), event: context.event, wrote,
           }
         }"""
     )
@@ -585,6 +588,15 @@ suite "js app runtime":
     check payload["same"]["config"].getBool()
     check payload["same"]["frame"].getBool()
     check payload["same"]["state"].getBool()
+    # The context is one object the app keeps, its values the call's, which
+    # the app cannot change.
+    check payload["same"]["context"].getBool()
+    check payload["wrote"].getBool()
+    check payload["event"].getStr() == "render"
+    payload = runtime.get(owner, configJson, ExecutionContext(scene: scene, event: "button", payload: %*{"x": 1},
+      hasImage: false, loopIndex: 0, loopKey: ".", nextSleep: -1)).asJson()
+    check payload["same"]["context"].getBool()
+    check payload["event"].getStr() == "button"
     # A value replaced is shown at the next call.
     configJson["word"] = %"b"
     scene.state["n"] = %2

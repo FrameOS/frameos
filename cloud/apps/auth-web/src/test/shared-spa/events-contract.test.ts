@@ -163,15 +163,11 @@ describe("the JavaScript `context`", () => {
     const interpreter = repoFile("frameos/src/frameos/interpreter.nim");
     const codeGetter = interpreter.slice(interpreter.indexOf("proc contextValue"));
     expect(caseKeys(codeGetter.slice(0, codeGetter.indexOf("\nproc ", 10))).sort()).toEqual([...codeContextKeys].sort());
-    // An app's is a plain object the app prelude makes per call
-    // (`__frameosContextView`: a value, a getter, or a key set when present).
+    // An app's is one object the app keeps, its keys the app prelude's
+    // `__frameosContextKeys` (contextArgs hands each as the call has it).
     const appRuntime = repoFile("frameos/src/frameos/js_runtime/app_runtime.nim");
-    const builder = appRuntime.slice(appRuntime.indexOf("globalThis.__frameosContextView = "));
-    const appKeys = [
-      ...builder
-        .slice(0, builder.indexOf("\n  };"))
-        .matchAll(/\b(\w+): v\[\d+\]|get (\w+)\(\)|o\.(\w+) = v\[|defineProperty\(o, "(\w+)"/g),
-    ].map((m) => m[1] ?? m[2] ?? m[3] ?? m[4] ?? "");
+    const list = appRuntime.slice(appRuntime.indexOf("const __frameosContextKeys = ["));
+    const appKeys = [...list.slice(0, list.indexOf("];")).matchAll(/"(\w+)"/g)].map((m) => m[1] ?? "");
     expect(appKeys.sort()).toEqual([...appContextKeys].sort());
   });
 

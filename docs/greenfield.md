@@ -1010,8 +1010,11 @@ In Nim where the code is Nim today, written to carry over to C.
     getters. An object read from a view is a copy the app may change (the
     Files sample changes its `spot` and saves it). `setState` marks the
     state view and the next read of `app.state` makes it (once, not at every
-    write). `context` is a plain object per call, its payload, `nextSleep`
-    and canvas getters. The Proxy, `jsGetAppConfig`, `jsGetAppState` and
+    write). A view is made when the app first reads it (the app object's
+    getters), so a call that reads none costs nothing. `context` is one
+    object an app keeps, the prelude setting only the values a call
+    changed (`contextArgs` hands them in the call's arguments) (a tap's render sets none); its payload, `nextSleep` and canvas
+    are getters. The Proxy, `jsGetAppConfig`, `jsGetAppState` and
     `jsGetAppKeys` are gone.
   - **Host (x86, `-d:release`, per call into an app):** an empty call 0.5 →
     2.1 µs (the context object made per call is 1.6 of that), ten
@@ -1021,11 +1024,27 @@ In Nim where the code is Nim today, written to carry over to C.
   - **On the board (SenseCAP, A/B in turn against greenfield-step1
     7e51cc5, `~/.frameos-bench/greenfield-baselines/ab-2.1/`):** a
     Calculator key's `get()` 11.2 / 11.7 → 10.4 / 10.4 ms, its whole render
-    inside the spread (64.5 → 66 ms, ±5). The scene's start is 14 to 22 ms
+    inside the spread (64.5 → 66 ms, ±5). The scene's start was 14 to 22 ms
     slower in both rounds (1,616 / 1,625 → 1,638 / 1,638 ms), all of it in
-    `init` outside the compile (69 → 87 ms): not located yet, the next
-    thing to measure here. The image: +1,056 B (the views' builders and
-    the walker, 4.9 KB of Proxy natives and stringify paths gone).
+    `init` outside the compile (69 → 87 ms). The image: +1,056 B (the
+    views' builders and the walker, 4.9 KB of Proxy natives and stringify
+    paths gone).
+  - **The start, located (2026-12-07, timers around init's parts and
+    micro-benchmarks on the SenseCAP):** the first call into each app made
+    all three views, 5 to 8 ms an app (the frame view's builder alone
+    1.8 ms: 28 keys at ~15 µs a property, getters and a freeze), and every
+    call made its context, 0.65 ms. A native call from JS is ~0.12 ms on
+    the S3, `frameShown` 62 µs, a 7-key object literal ~0.1 ms. So the
+    views are made when first read and `context` is kept and changed in
+    place. On the board after it (A/B in turn, two rounds,
+    `ab-fix/`): a Calculator key's render is even with greenfield-step1,
+    and the scene's start is +35 ms of ~1.6 s where it was +44 (compile
+    +14, the same source parsed, so placement or GC; `init` +19; the first
+    `get` +17). The host's Calculator bench is 3% slower. Reduced, not
+    gone: the rest is in the prelude's getters and the views' first
+    reads, and the next lever is fewer natives per first read. The image:
+    +1,728 B against greenfield-step1 (+672 against this step before the
+    fix).
 - [x] **2.2 Options read straight off the JS object**, as `jsx.nim` reads a
   tree, retiring the `JSON.stringify` → `parseJsonBounded` natives one by
   one (27 sites in the app prelude).
