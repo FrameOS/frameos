@@ -616,6 +616,7 @@ type
     nodes*: seq[DiagramNode]
     edges*: seq[DiagramEdge]
     apps*: JsonNode ## its apps without their files, unless `files` is sfResident
+    oneApp*: bool ## the scene says it is one app (`"app"`, docs/scene-apps.md): `nodes` is that graph, it has no program
     files*: SceneFiles ## where its apps' files are
     stateFields*: seq[StateField] # all state fields, including private ones
     customEventOrigins*: Table[string, set[EventOrigin]] ## see FrameScene.customEventOrigins
@@ -712,6 +713,11 @@ type
     eventMap*: JsonNode
     ## The installed copy's layout ({sceneId, state}), docs/scene-layouts.md.
     layout*: JsonNode
+    ## A scene that is one app: the key in `apps` of the app it is
+    ## (docs/scene-apps.md). Its `nodes` are the app and what draws it
+    ## (`interpreter.sceneAppGraph`), run with no program; "" for a scene of
+    ## nodes.
+    app*: string
 
   # A scene's diagram as one JavaScript program (frameos/scene_compiler.nim),
   # made once per scene and shared by the scene's instances.
@@ -746,6 +752,10 @@ type
     ## Every snippet has been checked to stay inside the parentheses the
     ## program puts around it (interpreter.snippetStaysInside), once.
     confined*: bool
+    ## A scene that says it is one app (docs/scene-apps.md): its app and the
+    ## render/image that draws it. Such a scene has no program (`source` is
+    ## empty): interpreter.runSceneApp renders it.
+    sceneApp*, sceneImage*: NodeId
 
   SceneInput* = object
     ## An edge into a node's field or code argument: from another node's

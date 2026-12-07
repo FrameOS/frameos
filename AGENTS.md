@@ -24,12 +24,8 @@
   code; no new helper copied between samples. A new native subsystem
   without untrusted input is written in C and called through the boundary
   that exists.
-- **A scene is an app** (step 1, `docs/scene-apps.md`): a scene that is one
-  app says so, `"app": "<key>"` with no nodes, and the runtime runs it as
-  that app, with no program. The graph is for the scenes that need one: a
-  graph is never taken for one app by its shape (#1264, closed), and a
-  one-app scene is turned into a graph only for a runtime too old to read
-  it. Fields declared once (1.2) is not decided: a one-app scene's fields
+- **A scene is an app** (step 1): the rule is "A scene that is one app"
+  below. Fields declared once (1.2) is not decided: a one-app scene's fields
   are the scene's, read as `app.state`. A new node kind is a cost the
   decision of step 1.7 (the graph's runtime off the device, measured at
   159 KB) has to carry.
@@ -155,6 +151,23 @@
   JavaScript (`"program": true` in their config.json keeps them out of the
   registry; doc section "Program apps"). They have no Nim module: compiled
   scenes, their only importers, were removed in 2026.12.0.
+
+## A scene that is one app: `docs/scene-apps.md`
+
+- A scene written `"app": "<key>"` with no nodes (the key an entry of its own
+  `apps`) IS that app: the runtime gives it no program and renders it with
+  `interpreter.runSceneApp` (the app's `get()` drawn over the canvas by
+  render/image), and `test_scene_app.nim` holds that render to the program
+  of the graph it stands for, pixels and log lines. The app is the unit; the
+  graph is for the scenes that need one. So: the scene says it is one app,
+  and nothing ever takes a graph for one by its shape; a one-app scene is
+  never turned back into a graph to be held, edited or run, only for a
+  runtime too old to read it; a change to what the program's render
+  listener does is a change to `runSceneApp` too. Its fields are the
+  scene's, read as `app.state`. A reader of a scene's raw JSON on the frame
+  asks `sceneNodes` / `sceneEdges` (`scene_app.nim`). No plane writes or
+  sends the form yet (the doc's "What is not there yet" has the order): until
+  they do, a runtime before the first that reads it must never be sent one.
 
 ## Scene events: the contract is `docs/events-contract.json`
 

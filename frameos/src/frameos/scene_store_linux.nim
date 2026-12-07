@@ -38,6 +38,7 @@ import frameos/cloud/link_state
 import frameos/server/api
 from frameos/scenes import UPLOADED_SCENES_JSON_PATH, shownSceneId
 import frameos/scene_store_hooks
+import frameos/scene_app
 import frameos/utils/http_client
 import frameos/utils/strict_json
 from frameos/upgrade import installedFrameOSVersion
@@ -213,7 +214,7 @@ proc scenesAskForRed*(scenes: openArray[JsonNode]): bool =
       for app in apps.fields.values:
         if asksForRed(app{"sources"}):
           return true
-    for node in scene{"nodes"}.getElems():
+    for node in sceneNodes(scene).getElems():
       if node{"type"}.getStr() != "app":
         continue
       if asksForRed(node{"data", "sources"}):

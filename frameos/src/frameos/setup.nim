@@ -8,6 +8,7 @@ import frameos/privileged
 import frameos/release_space
 import frameos/samba_mounts
 import frameos/types
+import frameos/scene_app
 import frameos/cloud/contract
 import frameos/utils/system
 import frameos/utils/strict_json
@@ -82,7 +83,7 @@ proc appAptPackagesFromScenes*(scenesPayload: JsonNode, appsPayload: JsonNode): 
   for scene in scenesPayload.items:
     if scene == nil or scene.kind != JObject:
       continue
-    let nodes = scene{"nodes"}
+    let nodes = sceneNodes(scene)
     if nodes == nil or nodes.kind != JArray:
       continue
 
