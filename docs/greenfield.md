@@ -1,0 +1,1172 @@
+# FrameOS greenfield: the runtime we would build today, and the way there
+
+*Written 2026-12-03 at ee24e9486. The question, as asked: "looking at just
+the frameos application itself, if I were to greenfield it and expect to end
+up in a similar place (React Native for microcontrollers, loads of apps,
+layouts, fast real-time rendering everywhere where possible, highly
+optimized for binary file size), what different decisions would you take?"
+Read from the tree: `frameos/` and the ESP32 shell under `embedded/esp32`
+(the ESP32 runtime is the Nim core plus that shell). Image numbers are the
+v2026.11.17 release's `frameos-2026.11.17-esp32-s3-generic-size.json`;
+everything else is the code or the docs named beside it. Nothing was built
+or measured for this page. Part 1 is the diagnosis and the end state, part 2
+the plan. The owner's answer (2026-12-03): mostly agreed; no compressed
+binary, and what to do with the flash layout is not decided (decision 8).
+A second reading the same day added: where the Nim bytes are, which
+decision takes each and what C gives up in containment (decision 1), the
+graph's own runtime (decision 3, step 1.7), motion and a render that can be
+dropped (decision 4), one description of the API (decision 5), the frame
+arena (decision 6), the flash store (decision 10), and the notes under the
+steps. Its numbers are the same release JSON unless a source is named.*
+
+# Part 1: where we would start
+
+## The end state the runtime has already found
+
+Six months of measuring have taken the runtime to a destination it was not
+built for:
+
+- **The unit is a JSX app.** Of the 163 sample scenes, 111 are one TSX app
+  wired into `render/image`, and 100 of those are nothing else (an event
+  node, the app, `render/image`). The median sample has three nodes.
+- **Cold code is denser as QuickJS bytecode than as compiled Nim**, about
+  five times for small modules: the program apps went from 8,650 B of Nim
+  to 1,760 B of bytecode (`docs/esp32-image-size.md`). For a big UI app it
+  is much less than that (decision 2, "How big that bytecode is").
+- **One task owns all scene work**; everything else queues for it (the
+  ESP32's render task, learned from the HTTP-task crash of 2026-10-26).
+- **The panel buffer is the canvas**, in the panel's own format (RGB565,
+  `pfGray4`, dithered at the store).
+- **A small native mechanism with the policy in JS** (the web reader: a
+  4.3 KB slimmer in the image, the rules in the Browser's JavaScript).
+
+Most of what is hard today is the layers from the earlier stages still under
+that destination: Nim app pipelines on a Pi, the node graph as the scene,
+SVG as the language between layout and rasterizer, a C shell and a Nim
+runtime that each grew a device agent. A greenfield starts from the
+destination.
+
+## The decisions we would make differently
+
+### 1. The native side in C, one codebase for the Pi and the ESP32
+
+**Today.** Nim is about 1.5 MB of the 3,401,008-byte image (44 %: the core
+1,240,677 with pixie 348,189, the stdlib 119,409, the apps 56,111, the
+packages 18,293, the font 61,135). The size work is a fight with Nim's code
+generation:
+
+- eleven stdlib and package modules patched for the embedded build
+  (`frameos/src/embedded/patched_*`: seqs, tables, malloc, dragonbox, CRC,
+  MD5, chroma's names, …), because Nim writes a seq and a table
+  implementation per element type;
+- passes over the generated C (`drop_nim_dead_checks.py`,
+  `fold_nim_inlines.py`, `fold_nim_strings.py`, `fold_identical_code.py`)
+  and a hot-module list keyed by generated file names, ROT13'd by nixpkgs'
+  Nim, which silently shipped the -O2 modules at -Os until 2026-11-10;
+- what is left is Nim's way of doing things, not the work: 148 KB of error
+  propagation after calls that can raise a Defect, string literals at about
+  twice their text, 22 KB of byte-identical hooks
+  (`docs/esp32-image-size.md`, "Rethinking the fundamentals"). The passes
+  that would rewrite the generated C further were declined as too magic
+  (#1211), rightly, so those bytes cannot be reached from Nim;
+- per source line, crudely (comments and `when` branches counted, and a
+  line of Nim does more than a line of C): the C shell is 4.9 bytes of
+  flash a line, 5.9 with its 55 KB of the string pool; `app_runtime.nim` is
+  27.6, `interpreter.nim` 22.0, `event_loop.nim` 22.0, `ui/layout.nim` 18.0,
+  the scene settings 29.1. The size doc's 150–250 KB counts only the four
+  overheads it could measure, so it is the low end.
+
+Where those bytes are, and which decision takes them:
+
+| Nim in the image | Bytes | What becomes of it |
+|---|---:|---|
+| pixie: the rasterizer (`paths` 71.9 KB, `images` 37.1), the SVG reader 56.6, the codecs 97.5 (WebP 35.4, JPEG 31.6, PNG 17.6, BMP 7.4, GIF 5.5), fonts | 348,189 | ported (step 5.5) |
+| `js_runtime`, of it `app_runtime.nim` 148,215 | 192,750 | decision 5, then ported |
+| `utils` (`image` 35.7 KB, `asset_colors` 19.0, `status_screen` 15.2, `text` 12.5, `svg_frames` 8.8, …) | 166,298 | ported, but for the status screen (decision 2) and `svg_frames` (decision 4) |
+| `ui` (`layout` 58.7 KB, `events` 27.6, `tailwind` 10.4, `keyboard` 7.8) | 108,115 | replaced by decision 4's C |
+| The graph: `interpreter.nim` 76.2 KB, the compiler 24.2, the planner, `Value`, its spool and the app registry 23.8, and the Nim apps 56.1 | 180,383 | decision 3 |
+| The built-in scenes (settings 58.9 KB, switcher 21.1) | 80,035 | decision 2 |
+| The C↔Nim boundary (`embedded_main` 28.2 KB, `embedded_runtime` 22.9, the glue 15.6, `embedded_scene` 7.9) | 74,620 | gone with the boundary |
+| `event_loop` 25.2 KB, `input_state` 24.4, `single_scene_host` 13.7, `scene_rhythm` 7.3 | 70,625 | ported |
+| The stdlib and the packages | 137,702 | gone |
+
+So about 443 KB of today's Nim (the UI layer, the graph, the built-in
+scenes, the boundary) is replaced or removed by decisions 2 to 4 before
+anything is translated, and what a port translates is about 850 KB, 348 KB
+of it pixie (step 5).
+
+Beside it, the C shell is 56.6k lines (277,740 B of flash), and about 24k of
+them do jobs the Pi does again in about 23k lines of Nim: the cloud client
+(`fos_cloud.c` "the mirror of handleSceneEvent in hub_client.nim, token for
+token"), the HTTP API, config and settings, the Wi-Fi portal, the frame
+page's facts, the store and code hosts, LAN access, the schedule, OTA, the
+render loop. The boundary between the two: 49 Nim exports wrapped as 82
+`frameos_nim_*` functions, JSON text through 23 of the 48 entry points, one
+mutex around every call, eleven `setjmp` guards. On the Pi, Nim refs that
+crossed a thread or a `.so` boundary crashed frames four times (the crash
+loop of v2026.8.17–.23 in `driver_abi.nim`, the auth cache 2026-09-06,
+`getLastPublicState` 2026-09-19, `ExportedScene` 2026-11-24).
+
+**Greenfield.** C for everything native, and the same C on every host: the
+engine and the device agent (plane link, HTTP API, settings, scene store,
+OTA) written once against a small platform layer (ESP-IDF, POSIX, wasm).
+QuickJS, ESP-IDF and every panel vendor are C already, so the boundary goes
+away instead of getting thinner. Size work happens in the source, where the
+owner wants it. Allocation failure is a return value (decision 6). A host
+test compiles in about a second (a Nim test binary is ~6 s of compile, and
+there are 357). The size doc estimates a C runtime at 150–250 KB smaller and
+calls it "not recommended": as a rewrite. In a greenfield that cost is not
+there. The image codecs sit behind one interface (a byte source in, rows
+into a target out), so a platform can bring a decoder of its own where it
+has a faster one; the decode stays on the device and streaming.
+
+**What C gives up.** Today a Defect (an index out of range, a nil ref, an
+overflow) is caught at the C API's entry points and fails a node or a
+window, and the owner keeps that (2026-11-18: "not crashing everything is
+more important than ever with the windowed desktop modes"). It is paid for:
+the checks are 108,624 B (`-d:danger`, measured 2026-12-02) and their
+propagation 148 KB. C has no Defect. A fault in native code is a reboot or
+a silent overwrite, and no entry-point guard turns it into a failed window.
+What stands in for it has to be decided with this decision, not after it:
+
+- app code is JavaScript (decisions 2 and 3), where an exception or a spent
+  budget already stops one scene and nothing else;
+- every reader of bytes the frame did not make (images, fonts, zips, HTML,
+  JSON, a scene set, a plane's message) is written over one checked cursor
+  that cannot read past its end, and is fuzzed under AddressSanitizer as
+  pixie's decoders are (`make fuzz-pixie`); some of the 150–250 KB is spent
+  on those checks;
+- a scene's memory is a region (decision 6), so one scene's exhaustion is
+  its own;
+- the boot guard stays for what is left.
+
+That is less than Nim gives: a wrong index in the layout or the rasterizer
+is a crash where today it is a failed node. It is the real weight on the
+other side of this decision.
+
+**Why not Rust.** It would have made the thread crashes compile errors. It
+also brings the generic monomorphization the seq and table patches fight,
+`core::fmt`'s weight, and on the S3's Xtensa a toolchain from Espressif's
+fork. With one thread owning the engine (decision 7) and the policy in JS
+(decision 2), the native code is small enough for C with the ASan host tests
+this repo already runs.
+
+### 2. Native code is mechanism; policy and all UI are JS bytecode
+
+**Today.** The scene settings (58,925 B) and the switcher (21,110 B) are Nim
+building UI trees with class strings, so that they work after a scene has
+used up the JS heap (`docs/scene-switcher.md`). The price: UI in two
+languages, `ui/theme.nim` to restyle the Nim half, `grouped` written again
+in Nim beside the desktops' JavaScript, the status screen hand-drawn twice.
+
+**Greenfield.** A system JavaScript runtime with its own heap, set aside at
+boot and never shared with a scene. The switcher, the scene settings and the
+frame page, the status screen, the store, the terminal are ordinary apps of
+the same toolkit, shipped as bytecode in the image (the kit's pipeline,
+`tools/prelude_bytecode.nim`). A scene that exhausts its heap cannot reach
+it. What must work with no JavaScript at all (a corrupt image, a runtime
+that will not start) is a few lines of text drawn natively, nothing more.
+
+That bytecode can run where it lies in flash. QuickJS keeps a function's
+bytecode in the buffer it was read from when the read is given
+`JS_READ_OBJ_ROM_DATA` and its atoms land on the numbers they were written
+with (`JS_ReadObjectAtoms` in `quickjs.c` falls back to a copy when they do
+not): a runtime made at boot and loaded in one fixed order gives that.
+Today the kit and the preludes are read without the flag (`burrito.nim`,
+`runtime.nim` `readProgramKit`), so every context holds its own copy of
+their bytecode, about 14.6 KB of it. With the system UI as bytecode the
+difference is the system heap's size.
+
+**How big that bytecode is.** Measured 2026-12-04 with the firmware's
+QuickJS (`2026-06-04-quickts.2`): each sample's `app.tsx` compiled as a
+module with debug info stripped, as `tools/prelude_bytecode.nim` compiles
+the kit.
+
+| `app.tsx` of | Source | Without comments and indentation | Bytecode |
+|---|---:|---:|---:|
+| Calculator | 11,479 | 8,392 | 7,982 |
+| Terminal | 20,554 | 15,644 | 13,395 |
+| Files | 50,469 | 37,414 | 31,923 |
+| Scene store | 66,753 | 47,002 | 38,990 |
+| Code editor | 78,789 | 58,808 | 49,731 |
+
+A big UI app is about 0.85 bytes of bytecode for a byte of its source
+without comments and indentation (0.6 for a byte of the file). The Nim it
+would replace is about 1.0 byte of flash for a byte of source counted the
+same way (the scene settings 58,835 → 58,925 B, the status screen 12,867 →
+15,200 B). So the program apps' five times does not carry over to UI: they
+were small modules, where what Nim writes per module and per type was most
+of the bytes. For UI, bytecode saves what JSX saves in text over Nim calls
+that build a tree, and about 15 % more.
+
+Estimated from that, with the TSX at 60 to 80 % of the Nim's text:
+
+| In the image | Nim today | As bytecode |
+|---|---:|---:|
+| The scene settings and the frame page | 58,925 | 30–40 KB |
+| The switcher | 21,110 | 12–18 KB |
+| The status screen (its native fallback kept) | 15,200 | about 8 KB |
+| The kit and the preludes | bytecode already | about 15 KB |
+| Together | 95 KB of Nim | 65–80 KB of bytecode |
+
+That is 2 % of today's 3,401,008-byte image, and a saving of 15 to 45 KB,
+not a multiple. The reasons for this decision are one UI language and a
+system UI no scene can starve; the flash is a small bonus. Unless the read
+in place above works, the same 65–80 KB is also held in the system heap.
+
+The store and the terminal are scenes on `/state` today and cost the image
+nothing. As bytecode in the image they are 38,990 + 13,395 B, 52 KB more
+than today, which is more than the system UI gives back: they stay
+installed scenes, unless decision 8 ends on a resources partition, where
+bytecode is data like the font.
+
+The same rule for panel drivers: a controller's sequences (init, update,
+sleep, busy waits) are data in the driver's source, read by one interpreter,
+and a controller's quirks are small functions. #1209 measured −6,560 B for
+the long runs alone; it was declined because it rewrote the vendored files
+after copying them ("I'd rather update the drivers than hack them after").
+As the drivers' own source it is the design.
+
+### 3. The app is the unit; the graph is an editor feature
+
+**Today.**
+
+- A field is declared up to four times: the scene's `fields`, a state node,
+  the app's `config.json`, the node's `config`. "Analog clock face" uses 15
+  state nodes and 18 edges to feed scene fields into its apps.
+- Config values are strings in the JSON (`"showTitle": "true"`), and
+  `Value` has 13 kinds (`types.nim`).
+- The planner and image fusion (`planner.nim`, `docs/value-pipeline.md`)
+  exist to make graph edges cheap.
+- The program apps exist in Nim and in the kit's JavaScript, with a test
+  keeping `ProgramApps` and `"program": true` equal.
+- The scene compiler (24,246 B) runs on the device at every scene start, and
+  a deep sleeper parses its program at every wake.
+- A scene cannot share code with another: the desktop helpers (`freeSpot`,
+  `refit`, `grouped`, `ownIcon`, `Band`, …) are copied into six to eight
+  samples and held equal by text comparisons in
+  `test_windowed_desktops.nim`.
+- What is on the device for the graph is about 180 KB of the image (the
+  table under decision 1): the interpreter, though the hosting in it stays
+  (layouts, holes, rhythm, pointer routing, keys); the compiler; the
+  planner, `Value`, the spool and the registry; the fifteen Nim apps left.
+  Around a single app node it is ~7 ms of every render on the SenseCAP
+  (`docs/perf-todo.md`, "Still open": "not located").
+
+**Greenfield.** A scene is an ES module package with a manifest: its props
+declared once (type, default, persistence, access, role), its permissions,
+its needs; code that imports. A visual graph, where one is wanted, is the
+editor's, compiled to such a module before it reaches a frame. Packages are
+shared and content-addressed on the frame, so a desktop imports one
+`freeSpot`. The device keeps the bytecode it compiled itself on flash, keyed
+by the source's hash and the engine's version (the safe half of "no compiler
+on the device" in the size doc: no bytecode from a plane, nothing to
+verify).
+
+What the Nim apps do stays, as natives a module calls: decode into a
+target, resample, set text, draw into a rectangle. The planner's fusions
+become their arguments (the target is handed to the call by the code that
+draws), so nothing is negotiated per edge and `Value` has no reader left.
+`docs/perf-todo.md` ("Scene = app directory") put the interpreter out of
+the ESP32 image at −120 to −165 KB with the Nim apps behind a bridge, and
+called the format a yes and the removal a conditional one: the stored
+corpus has to be lowered first, by the planes, as the retired apps'
+scenes are (`docs/retired-apps.md`: a backend migration, the cloud at read
+time).
+
+### 4. A retained UI tree with React's semantics, reconciled natively
+
+**Today.** Every render runs the app's whole `get()`, and a frame passes
+through five representations: the JSX objects, pixie `SvgNode`s
+(`js_runtime/jsx.nim`), a `UiNode` tree that is laid out (`ui/layout.nim`),
+SVG nodes again with numbers and colours written as attribute strings, and
+pixie's element list, diffed for damage (`utils/svg_frames.nim`) and
+rasterized. A reconciler has grown in piece by piece (`memo` in C,
+`signal()` splices, `UiMemo`, held parses, keyed-style damage matching),
+while `docs/ui-todo.md` still records "No vdom, no hooks, no reconciler".
+Around it:
+
+- about eight change detectors (SVG damage and scroll moves, `PixelFrame`
+  cells, rhythm copies, the 1-bit run compare, the glass copy and ghost
+  tiles, IT8951 tile hashes, the Pi's row shadow, FOSB v2 blocks);
+- more than 25 rules of the form "a new writer into X calls Y" in AGENTS.md
+  (`rhythmForgetCanvases`, `paintPendingBackground`,
+  `notePanelCanvasWritten`, `fos_display_mark_written`,
+  `withLoadingMarkAway`, `putCursorAway`, …);
+- a 4x4 keypad press making 55 layout calls; the DVD logo's paths
+  rasterized again every frame (~20 ms, `docs/realtime-todo.md` item 3);
+  any scene with more than one render node off the damage repaint;
+- five places state can live: scene state, `remember` / `recall`, module
+  variables (one render on a memory-short ESP32, the scene's life on a Pi),
+  signals, and the kept state of a server-rendered board;
+- where a tap goes with the caches in (`docs/perf-todo.md`, the SenseCAP):
+  a home-panel toggle was 76 ms on 2026-11-07 (`get()` 11, the walk 3.5,
+  layout 8, emit 3, parse 4.5, damage 4.6, raster 24.6, the interpreter
+  around it ~7) and 45 ms on 2026-11-24 (raster 15); a Calculator key with
+  `signal()` is 20–24 ms. Emit, parse and the damage diff are there only
+  because SVG is the language between the stages, and each stage has its own
+  cache to know last time's work again (`JsxMemo`, `UiMemo` and its text
+  memo, pixie's kept parses, `scrollDamage`'s look at a scrolled box, which
+  costs about half of what its move saves on a drag);
+- nothing moves without `get()`. An animation is JavaScript every frame
+  (5–11 ms of a frame on the S3), and "refs with setters and a native
+  `frameos.animate`" is open in `docs/perf-todo.md`. The one motion the
+  runtime runs by itself, a flicked box's glide (`ui/glide.nim`), has the
+  shape the rest would take;
+- a render cannot be dropped. One under way when a finger lands runs to its
+  end: `get()` has moved the app's own state on, the canvas is half drawn
+  and the damage records describe a frame that is not there ("It would need
+  a render to be a transaction it is not", `docs/perf-todo.md`).
+
+The caches have bought most of the time already. What the tree buys beyond
+them is the three stages gone, their caches and rules with them, and the
+two things above that no cache gives: motion without JavaScript and a
+render that can be dropped.
+
+**Greenfield.** JSX creates native nodes. Tailwind stays the one way to
+style (the owner's decision of 2026-10-25), but a class string is parsed
+once, when a node is made, into a packed style struct. State is a
+component's own (`useState`-style hooks, or signals underneath them), so a
+change re-runs that component and not the app. Layout keeps dirty flags and
+relayout boundaries. Damage has one source: the bounds of the nodes that
+changed. A compositor keeps a layer for what moves (a window, a bouncing
+logo, a `<Scene>` hole that today falls back to a raster picture), and a
+move is a blit. SVG becomes a content type parsed into the same display
+list, not the format between layout and rasterizer, so "one rasterizer, one
+damage model, one background rule" (the reason for "A UI is an SVG") still
+holds. The display list is mostly rectangles, text and images: those get
+direct paths in the rasterizer, and general path filling stays for SVG
+content.
+
+Motion is the compositor's. A transition or an animation is declared on a
+node (Tailwind's `transition-*`, `duration-*` and `animate-*`, none of
+which `ui/tailwind.nim` reads today) and run natively on a layer's place
+and opacity at the panel's rate, with no `get()` per frame. A flick's glide
+is the first of them, not a case of its own.
+
+A render is a transaction. Components run and the tree is reconciled, the
+display list is built in the frame's arena (decision 6), and nothing on the
+panel or in the damage records changes until it is committed, so a tap can
+drop a render under way. React's own rule makes that possible: a render has
+no side effects, and state moves in handlers and effects. `get()` today
+advances a slideshow as it draws it.
+
+The models write the apps (the scene AI on both planes), and models write
+React and Tailwind fluently. Components, hooks and keys are less to teach in
+`docs/scene-guide.md` than `get(app, context)` with `frameos.remember`.
+
+### 5. A typed, batched bridge with no JSON inside the device
+
+**Today** (`docs/realtime-rendering.md`, `js_runtime/`):
+
+- a call from JS into the runtime is ~125 µs on the S3 (instruction-cache
+  misses), and an `app.config` read through its Proxy ~0.3 ms (a native
+  call and a `jsonToJS` every time);
+- an object from JS goes `JSON.stringify` → `parseJsonBounded`; the app
+  prelude has 27 `JSON.stringify` sites;
+- about 76 natives (41 for apps, 27 for programs, the JSX and chrono ones);
+- events carry `JsonNode` payloads inside the device; the C shell makes
+  1,255 cJSON calls;
+- the bridge is the largest object the Nim compiler writes into the image:
+  `app_runtime.nim` is 148,215 B, twice the path rasterizer (`paths.nim`,
+  71,941 B), a hand-written native per call with its own reading of its
+  arguments;
+- the `frameos` API is written down by hand in three places that a
+  generator holds equal: `appTypeDeclarations.ts`, the runtime's object and
+  `docs/scene-guide.md` (`generate_scene_guide.py` refuses when they
+  disagree);
+- three JSON implementations are linked: cJSON for the shell, `std/json`
+  for Nim, QuickJS's own.
+
+**Greenfield.** One description of the API generates its TypeScript
+declarations, the scene guide's table and the bindings: constant tables in
+flash (QuickJS's `JSCFunctionListEntry`) with each function's argument
+kinds beside it, read by one decoder. Config and state reach JS as plain
+frozen objects, rebuilt only when they change. State stays the host's (it
+outlives an interpreter, and other tasks read it), as a flat typed table
+and not a tree of `JsonNode` refs. Native resources (images, streams,
+videos) are QuickJS class objects holding a pointer, not
+`{__frameosType: "imageRef", id}`. Changes to the tree cross once per frame
+as a batch. Events are structs with interned names. JSON is the network's
+format, read and written at the network's edge, by one reader.
+
+### 6. Memory as budgets, before the first allocation
+
+**Today** (`docs/esp32-memory.md`, `frameos_nim_glue.c`). Nim's allocator
+cannot refuse: a failure spends a 1 MB reserve, then longjmps out of the
+guarded call, skipping every destructor and `finally` ("Skipped destructors
+leak some heap, which beats rebooting"), and the frame restarts once leaks
+pass half its baseline. On an 8 MB board a scene is a realm in a shared
+runtime, so one scene's out-of-memory abort resets every scene. A frame
+makes ~560 allocations and frees on the PSRAM heap, ~5 ms of it
+(`docs/realtime-todo.md` item 5), and the largest free block is a walk of
+the heap (0.5–2 ms, 5–7 ms when it is fragmented), which per-frame code may
+therefore not ask for.
+
+**Greenfield.** Each scene's runtime allocates from its own region, and
+closing the scene drops the region whole: nothing to leak. A scene's native
+resources (decoded images, streams, layers) are on the scene's own list, so
+a region dropped without running JavaScript's finalizers still frees them.
+What lives for one frame (layout scratch, the display list, text runs)
+comes from a frame arena, one block taken once and reset at each commit: no
+heap calls per frame, nothing to fragment, and resetting it is how a render
+is dropped (decision 4). Render buffers
+come from pools sized at boot from the panel. The system runtime's heap is
+set aside (decision 2). Native code sees allocation failure as a value and
+says so. A scene that runs out of memory stops alone, on every board.
+Contiguity, the lesson learned hardest, is handled by taking the big blocks
+first, as the canvas is taken before Wi-Fi today.
+
+### 7. One engine shape on every host; the Pi's system work in its own process
+
+**Today.**
+
+- Two Nim hosts that must keep the same rules: `runner.nim` (many scenes on
+  a thread of its own) and `single_scene_host.nim` (the ESP32 and wasm),
+  and about 200 `when defined(frameosEmbedded)` branches.
+- On a Pi the engine shares a process, and threads, with the HTTP server
+  (92 routes), the Wi-Fi portal and supplicant control, upgrades, mounts,
+  video and the cloud client: the setting in which refs crossed threads.
+- Of the cloud contract's 45 settings keys, 13 apply to both device kinds,
+  9 to Linux alone and 23 to the ESP32 alone; per key, the settings are
+  written by hand in six places (17.9 KB of the image).
+
+**Greenfield.** The engine is single-threaded on every host, as the ESP32's
+render task is, and its workers exchange plain messages. On Linux, network,
+upgrade and mount management are a separate agent process, or the OS's
+(NetworkManager, systemd, an A/B updater), so the engine is the same program
+as on the ESP32. Settings are one declarative table (key, type, rule, hosts,
+restart) that generates the readers and the validators.
+
+### 8. The flash layout: not decided
+
+**Today.** The wall is the 8 MB layout's two 3520 KB slots
+(`embedded/esp32/partitions.csv`: 64 KB of tables, the two slots, 1 MB of
+`/state`): 94.4 % used against the owner's 90 % line, 156,976 B over it,
+and Bluetooth alone (+184,848) is about the gap. The 16 and 32 MB layouts
+(4032 KB slots) are at 82 %. The 4 MB layout is one `factory` slot and no
+update over the air. A new image marks itself valid after it boots, and the
+bootloader goes back to the slot before when it does not
+(`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`).
+
+**Ruled out (owner).** A compressed binary (2026-12-03: "keeping code in
+memory can be wasteful"). Rodata inflated into PSRAM (#1208, 2026-12-02:
+"PSRAM is precious"). Features cut to reach the line, Bluetooth on the 8 MB
+image among them (2026-12-02: "we still do have 5% of the slot"). Whatever
+the layout, code is uncompressed and executed in place.
+
+**Open (owner, 2026-12-03: not sure yet).** Three layouts keep to that:
+
+| | Two full slots (today) | One app slot and a recovery image | Two slots and a resources partition |
+|---|---|---|---|
+| What it is | as it is | the update is written straight into the app slot by a small image that only joins Wi-Fi, fetches, checks the signature and writes; both executed in place | what is data and the same in both slots is stored once and mapped where it lies (`esp_partition_mmap`: no RAM, nothing inflated) |
+| Room on 8 MB | none: 3520 KB a slot | about 6 MB for the app beside a 1 MB recovery image and today's `/state` | about 130 KB out of each slot today (the font 61,135 B, QuickJS's Unicode tables 49,977 B, the CA bundle about 18 KB), and 65–80 KB more once the system UI is bytecode (decision 2), then drivers as data |
+| Where room comes from otherwise | the source alone | the source too | the source too |
+| Rollback | to the image before, with no network | none: an image that will not start is fetched again, which needs the network | as today for the code; the image must start with the resources from before its update and from after |
+| An update | never without a working image | no scene for the length of a download | two writes, in an order that always leaves a pair that works |
+| What is new | nothing | a second signed image with updates of its own, written by the running app. The C3 thin client's whole image (1,398,160 B, a render client and every panel driver in it) is an upper bound for it | a second signed artifact and its version; addresses not known at link time (QuickJS's tables through a pointer: a change in quickts); its room taken from `/state` |
+| Boards in the field | all | none over the air: a partition table changes at a USB flash only, and while the old layout gets the same image its ceiling is everyone's | none over the air as a partition. As files on `/state` read a page at a time (as the card's fonts are, `filefont.nim`) the font alone could move on every board: the size doc's lever 6, with a native fallback face for a wiped `/state` and 1 MB of `/state` to share on 8 MB |
+
+What would settle it:
+
+- **What the source gives back.** Two of the estimates above are each the
+  size of the gap or more: the graph's runtime off the device, 120–165 KB
+  (decision 3), and a C runtime, 150–250 KB (decision 1); they overlap,
+  since code that is gone is not made denser. The system UI as bytecode is
+  15–45 KB beside them (decision 2). None is measured. If they hold, two
+  full slots carry every feature of today with room, and the layout is a
+  question about the features after that. Steps 1.7 and 3 are the first to
+  put a measured number on it.
+- **What a feature costs from here.** Bluetooth was 185 KB in one change.
+  The slot has 203 KB left.
+- **Whether rollback has saved frames.** The firmware does not report that
+  it went back to its slot before (`fos_ota.c` only marks an image valid;
+  the reboot reason could carry it), so nobody knows how often it has. A
+  recovery image gives that up.
+- **How many boards a new layout cannot reach.** Every 8 MB board flashed
+  so far keeps its table until a USB flash.
+
+Nothing in part 2 waits for this. Every step makes the image smaller under
+any of the three, and none builds on one.
+
+### 9. A rule shared with the planes is implemented once
+
+**Today.** 21 fixture corpora (`docs/*-fixtures.json`) and 13 generators
+(`frameos/tools/generate_*.py`) keep rules equal across Nim, C, TypeScript,
+Python and Swift. The canvas-format rule alone has five or six copies
+(`frameos_display.h`). Data generated from one table is cheap and right;
+logic ported five times and pinned by a corpus is the expensive part.
+
+**Greenfield.** A rule that is logic (render scale, the canvas format, an
+event map's resolution, a scene icon's check, upgrade stops) is a function
+of the engine, and its wasm build, which both planes already run for
+previews and thin clients, exports it to them. Generated tables stay for
+data. A corpus becomes the tests of one implementation instead of the
+contract between five. Where a reader cannot run wasm (the iOS app), it
+keeps a generated or ported copy.
+
+### 10. A flash store made for scenes, not a file system adapted to them
+
+**Today.** `/state` is SPIFFS, and the scene store is a set of rules for
+living with it (AGENTS.md, "One scene at a time on the ESP32"): a lookup by
+name is ~0.5 s on the 32 MB boards' 24 MB `/state`, so the store lists the
+directory once and never stats per change (256 lookups were two minutes of
+a boot); finding what to erase must not walk the partition per block
+(`fos_spiffs_gc.c`); a flash write stalls both cores, so writes are paced
+around renders and taps by a task of their own. A filesystem bench of
+2026-11-29 that is not in the tree yet (`fsbench`: one board, medians of
+ten wakes from deep sleep, its columns `mount`, `fs@pic`, `picture@` and
+`sleep@`) puts numbers on the read side:
+
+| A wake | SPIFFS | LittleFS | LittleFS, its used size cached |
+|---|---:|---:|---:|
+| Mount | 1,092 ms | 21 ms | 21 ms |
+| Flash time before the picture | 2,568 ms | 600 ms | 182 ms |
+| The picture on the panel | 5.03 s | 2.96 s | 2.51 s |
+| Asleep again | 7.72 s | 5.68 s | 5.21 s |
+
+A second of every wake is the mount, on a board whose battery is counted in
+wakes. The bench's write side and its findings belong in the README's
+"Scene storage" when it lands; this page only takes the direction from it.
+
+**Greenfield.** The store's interface is the one `fos_scene_store.c`
+already has (one scene put, replaced or removed, a set staged and
+committed, the index switched), over storage chosen for it: a file system
+whose mount and lookups do not grow with the partition (LittleFS, by the
+bench), or a log of records (slots, state, the index) with no names at all.
+Either reformats `/state`, which for boards in the field is a migration
+behind a required upgrade stop (`docs/upgrade-stops.md`).
+
+## What we keep exactly as it is
+
+- **QuickJS, with TypeScript and JSX parsed in its parser** (quickts:
+  +13.2 KB on xtensa against the transpiler's 80–90 KB). Engines of the V8
+  or Hermes kind do not fit, and smaller ones do not run real TypeScript
+  apps.
+- **One engine everywhere**: the device, the browser preview, the planes'
+  renders for thin clients and virtual frames, `tools/ux-bench`.
+- **The panel buffer as the canvas** in the panel's format, dithered at the
+  store.
+- **E-paper partial refresh** with the glass's wear counted per tile, the
+  IT8951's tile hashes, DU while someone taps and GC16 once they stop.
+- **A press shown before the render** (`lcd_press.c`, the LED and the DU box
+  on e-paper) and the loading mark.
+- **The render task owns scene work**; everything else queues for it.
+- **The events contract** and its generated tables; input through one
+  module (`input_state.nim`).
+- **`fast` / `paper` / `color` as what a panel can do**, never its material.
+- **Streaming decode on the device**, no image proxies, fonts read where
+  they lie.
+- **One signed image** for every board, the panel a setting.
+- **Code uncompressed and executed in place.** The layout around it is open
+  (decision 8).
+- **One scene written at a time**, to a new slot, with the index switched
+  (the store's rules outlive SPIFFS, decision 10).
+- **The measuring habit**: the size comment on every PR, the hardware bench,
+  the UX bench.
+
+## What we would still not do
+
+- **LVGL or ThorVG.** Measured at +112 KB and about 170 KB, and neither is a
+  React-shaped retained tree.
+- **Bytecode from a plane.** `JS_ReadObject` trusts what it reads; the
+  device compiles its own (decision 3).
+- **An image per board.** The panel stays a setting.
+- **A compressed image, or code or rodata inflated into RAM** (decision 8).
+
+# Part 2: from here to there
+
+## Rules for the whole way
+
+- **Every step ships alone and keeps every behaviour**; main is releasable
+  between any two. Nothing is a long-lived branch.
+- **Every step reports its numbers**: the ESP32 image (the firmware-size
+  comment), and for anything that touches rendering the bench numbers below,
+  and `tools/ux-bench`'s contact sheets for the pictures.
+- **New native subsystems are written in C from the start** and called from
+  Nim through the boundary that exists. Nim shrinks by replacement, never by
+  translating it line by line.
+- **Nothing the end state removes gets a new user.** From step 0.2 on, no
+  new UI in Nim, no new JSON text across the C↔Nim boundary or into a new
+  native, no new copy of a rule in a second language, no new per-key
+  settings code, no new helper copied between samples.
+
+## Step 0: decisions and baselines
+
+- [ ] **0.1 Take the decisions this plan rests on** (owner): C as the native
+  language, together with what stands in for a caught Defect (decision 1,
+  "What C gives up": the standing decision of 2026-11-18 is the one it
+  touches); revise two standing decisions in `docs/ui-todo.md`, "A UI is an
+  SVG" and "Immediate-mode render … No vdom, no hooks, no reconciler"
+  (decision 4); the open decisions at the end of this page as their steps
+  come. The flash layout (decision 8) is not one of them: no step waits for
+  it.
+  - **Taken 2026-12-04** (owner): C is the native language, reached
+    **gradually**: Nim stays for now and shrinks by replacement, and may
+    stay where its checks are what keep code safe (memory safety: a reader of
+    bytes the frame did not make). **Binary size stays the first
+    objective.** So what stands in for a caught Defect is, for now, the
+    Defect: code that keeps Nim keeps it, and a part moved to C answers
+    the question when it moves.
+  - Still open: the two `docs/ui-todo.md` revisions (decision 4, needed by
+    step 4) and the open decisions below as their steps come.
+- [x] **0.2 The freeze** above, written into AGENTS.md beside the rules it
+  replaces, so a new subsystem does not add to what is being taken apart.
+  (2026-12-04: AGENTS.md "Where the runtime is going".)
+- [x] **0.3 Baselines**, recorded below ("0.3 Baselines") when taken, on the bench boards
+  (`.claude/skills/frame-bench`, booked):
+  - image bytes per subsystem: the v2026.11.17 JSON above;
+  - a tap on the SenseCAP home panel (76–83 ms of render, 85–90 ms to
+    `render:done`), a Calculator key with `signal()` (20 ms), the E1003's
+    lift to DU (37–50 ms) (`docs/perf-todo.md`);
+  - the JSX DVD Logo Bounce on the SenseCAP (29.5 fps), Hellfire in the
+    palette mode (about 25 fps);
+  - scene start on a deep sleeper's timer wake (E1002), and a first switcher
+    open (385 ms of it filling the glyph cache);
+  - PSRAM `min_ever_free` and internal RAM per board, allocations per frame
+    (~560);
+  - a tap's split by phase with `set debug 1` (`get()`, walk, layout, emit,
+    parse, damage, raster, and the interpreter around the app node: ~7 ms
+    "not located"), so each step is held to the phase it claims;
+  - `get()` alone in an animated scene (5–11 ms a frame): what step 4.6
+    takes out of a frame;
+  - a photo change in a slideshow on the Indicator (3.7 s for a 640x640
+    baseline JPEG, 6.3 s progressive, `docs/realtime-todo.md` item 9): what
+    step 5.5's codec port is measured against;
+  - a deep sleeper's wake by phase (mount, scene, picture, asleep: decision
+    10's table), for steps 1.5 and 6.2.
+- [x] **0.4 Delete compiled scenes** (done in 2026.12.0, #1239: every
+  scene runs in the interpreter, `docs/nim-to-js-conversion.md` is the way
+  across) when `docs/convergence-todo.md` item 1's
+  gate opens ("not before December 2026"): one execution model fewer
+  (`compiledScenes`, `registerCompiledScene`, `js_app_runtime.nim`, the
+  Python→Nim codegen) before the others move.
+
+
+#### 0.3 Baselines (main 835feeb2b, 2026.12.0, measured 2026-12-04)
+
+All board numbers are from the image `2026.12.0-main-835feeb`. It was built from origin/main 835feeb2b with `~/.frameos-bench/firmware/build.sh` and flashed to each board at 230400 baud: the generic image on the SenseCAP Indicator and the E1002, the 32mb image on the E1003. Boards hang off flasher-one (SenseCAP usb:10, E1002 usb:7, E1003 usb:8). Each was driven through `framebench.console.Console`, and the probe scripts (and their raw output) are kept on the bench host in `~/.frameos-bench/greenfield-baselines/`.
+
+"Isolated" means `set backend http://127.0.0.1:9` for the run, so no backend pull lands in a measured render. Each board's backend was restored afterwards. A median is written as m (min–max, n).
+
+##### Size (decision 1's table, ESP32-S3 generic, 8 MB layout)
+
+Source: the build's `firmware-size.json`, set against the v2026.11.17 release asset `frameos-2026.11.17-esp32-s3-generic-size.json`. The 11.17 column reproduces the doc's existing table.
+
+| What | v2026.11.17 | main 835feeb | Δ |
+|---|---:|---:|---:|
+| App image | 3,401,008 | **3,420,688** | +19,680 |
+| Share of the 3,604,480 B slot | 94.36 % | **94.90 %** | +0.54 pt |
+| Over the 90 % line (3,244,032) | 156,976 | **176,656** | +19,680 |
+| Free in the slot | 203,472 | 183,792 | −19,680 |
+| Nim, total (core + stdlib + apps + packages + font) | 1,495,625 | 1,497,408 | +1,783 |
+| · FrameOS core (Nim) | 1,240,677 | 1,244,479 | +3,802 |
+| · Nim stdlib | 119,409 | 118,926 | −483 |
+| · FrameOS apps (Nim) | 56,111 | 55,190 | −921 |
+| · Nim packages | 18,293 | 17,678 | −615 |
+| · Embedded font | 61,135 | 61,135 | 0 |
+| pixie | 348,189 | 354,885 | +6,696 |
+| · paths.nim | 71,941 | 72,191 | +250 |
+| · fileformats/svg.nim | 56,574 | 63,468 | +6,894 |
+| · images.nim | 37,110 | 36,712 | −398 |
+| · webp / jpeg / png / bmp / gif | 35,424 / 31,567 / 17,575 / 7,398 / 5,534 | 35,314 / 31,365 / 17,665 / 7,226 / 5,648 | −110 / −202 / +90 / −172 / +114 |
+| js_runtime | 192,750 | 192,457 | −293 |
+| · app_runtime.nim | 148,215 | 147,750 | −465 |
+| utils | 166,298 | 164,938 | −1,360 |
+| · image / asset_colors / status_screen / text / svg_frames | 35,731 / 19,008 / 15,226 / 12,506 / 8,830 | 35,359 / 17,853 / 14,392 / 12,321 / 9,803 | −372 / −1,155 / −834 / −185 / +973 |
+| ui | 108,115 | 106,978 | −1,137 |
+| · layout / events / tailwind / keyboard | 58,738 / 27,554 / 10,377 / 7,802 | 57,775 / 27,507 / 10,306 / 7,746 | −963 / −47 / −71 / −56 |
+| Graph, total | 180,383 | 179,191 | −1,192 |
+| · interpreter.nim | 76,231 | 76,042 | −189 |
+| · scene_compiler.nim | 24,246 | 24,091 | −155 |
+| · planner + values + spool + apps | 23,795 | 23,868 | +73 |
+| · Nim apps | 56,111 | 55,190 | −921 |
+| · (types.nim, not in the graph row) | 7,915 | 7,922 | +7 |
+| Built-in scenes | 80,035 | 80,058 | +23 |
+| · settings / switcher | 58,925 / 21,110 | 58,956 / 21,102 | +31 / −8 |
+| C↔Nim boundary | 74,620 | 75,358 | +738 |
+| event_loop + input_state + single_scene_host + scene_rhythm | 70,625 | 68,782 | −1,843 |
+| stdlib + packages | 137,702 | 136,604 | −1,098 |
+| QuickJS | 358,678 | 358,289 | −389 |
+| fos_* firmware shell (C) | 277,740 | 282,678 | +4,938 |
+| String pool | 148,296 | 150,045 | +1,749 |
+| Storage (SPIFFS / FatFS / SD / NVS) | 88,691 | 95,535 | +6,844 |
+| Display drivers (C) | 86,291 | 90,287 | +3,996 |
+| mbedTLS + certificates / Wi-Fi / lwIP / IDF misc | — | 121,162 / 292,428 / 120,104 / 306,074 | −16 / +25 / +72 / +322 |
+
+Since 11.17 the image grew 19,680 B. The growth is storage +6.8 KB, pixie's SVG reader +6.9 KB, the fos shell +4.9 KB, display drivers +4.0 KB and the string pool +1.7 KB. Deleting compiled scenes saved no flash on the ESP32, because they were never in its image.
+
+##### Memory (heapinfo over usb_api, and `status`.memory)
+
+| What | Board | Number | How |
+|---|---|---:|---|
+| PSRAM free / min_ever_free / largest block | SenseCAP Indicator (8 MB PSRAM, 480x480 RGB LCD) | 3,861,012 / **3,414,420** / 3,801,088 of 8,388,608 | `framebench.benchmarks.heapinfo`, fresh boot (`restart`) on Calculator, 30 s after the first render, isolated, n = 1 |
+| Internal free / min_ever_free / largest | SenseCAP | 76,995 / **56,763** / 38,912 | same |
+| Internal, malloc-able free / min_ever_free / largest | SenseCAP | 36,028 / 22,300 / 27,648 | same |
+| PSRAM free / min_ever_free / largest | reTerminal E1003 (10.3" IT8951, 32mb image) | 5,017,284 / **4,895,196** / 4,849,664 of 8,388,608 (framebuffer reserve 1,314,144) | heapinfo, fresh boot on Analog clock face, 30 s after boot, n = 1 |
+| Internal free / min_ever_free / largest | E1003 | 115,567 / **95,463** / 53,248 | same |
+| Internal, malloc-able free / min_ever_free / largest | E1003 | 62,104 / 42,000 / 31,744 | same |
+| PSRAM free / min_ever_free / largest | reTerminal E1002 (7.3" Spectra 6, EPD_7in3e, 8 MB) | 5,796,160 / **5,333,316** / 5,505,024 of 8,388,608 (framebuffer reserve 192,000) | heapinfo, awake on Big typographic clock 30 s after a `render`. The boot had begun at a timer wake and run several renders (no fresh `restart`), n = 1 |
+| Internal free / min_ever_free / largest | E1002 | 77,279 / **49,951** / 38,912 | same |
+| Internal, malloc-able free / min_ever_free / largest | E1002 | 37,072 / 20,732 / 21,504 | same |
+| Allocations per frame | — | **not measured** | The tree has no allocation-count probe. The ~560 a frame in docs/realtime-todo.md item 5 came from an instrumented build on 2026-10-25, and repeating it needs that instrumentation built again. |
+
+##### Taps and input (LCD: SenseCAP Indicator, ST7701S 480x480 RGB)
+
+All runs were isolated. `touch tap <x> <y>` goes through the touch task. A render line's "render N ms" is the render task's time for the scene, and "done in" runs to the present. Taps with `set debug 1` print the probe split, of which the table gives medians.
+
+| What | Board | Number | How |
+|---|---|---:|---|
+| Home panel card tap: first render after the tap | SenseCAP | **72.5 ms** (64–82, n = 16 over two runs; one outlier at 282) | Home scene, `touch tap 63 132`, debug 0, 8 taps per run |
+| Home card tap: render:done | SenseCAP | **76.5 ms** (68–86, n = 16; outlier 286) | same |
+| Home card tap: renders after the first | SenseCAP | two of ~25 ms, then one of ~3 ms | same |
+| Home card tap, split (debug 1, taps 2–8) | SenseCAP | scene 79.5 · app 69.5 · get 7.5 · walk 3.1 · layout 7.0 (first tap 10.2) · emit 3.1 · parse 4.2 · damage 24.0 (copy 20.9) · raster 14.0 (first tap 33.8) · native 4.7 · settle 0.3 · persist 0.6 · input 12.4 | probe split on the render line, n = 7 |
+| Home card tap, around the app node (scene − app) | SenseCAP | **9.6 ms** (8.7–10.0, n = 7): native 4.7 + settle 0.3 + persist 0.6 = 5.6 located, **~4 ms not located** | same lines, scene − app − native − settle − persist |
+| Home card tap, render:timeline | SenseCAP | waited 89.8–95.8 (the tap's hold included) · scene 82–88 · total 175–184 | `render:timeline` JSON, debug 1, n = 8 |
+| Calculator key `7` (keys set a signal()): first render | SenseCAP | **62.5 ms** (45–64 typical; 262 once; n = 8) | Calculator sample, `touch tap 69 212`, debug 0 |
+| Calculator `7`: render:done | SenseCAP | **67 ms** (50–68 typical; 266 once; n = 8) | same |
+| Calculator `7`: the burst that follows | SenseCAP | 2 frames, avg **62 ms** (55–67; 167 once; n = 8) | `render:burst` summary |
+| Calculator `7`, split (debug 1) | SenseCAP | scene 66.6 · app 57.2 · get 11.4 · walk 5.2 · layout 7.2 · emit 1.3 · parse 1.6 · damage 21.7 (copy 20.9) · raster 4.4 · native 4.5 · input 4.1 | probe split, n = 7 |
+| Calculator `7`, quiet frames in the burst | SenseCAP | app 48–52 · get 2–3 · damage 19–24 (copy 18–23) · raster 6–11 | same |
+| Calculator `7`, around the app node | SenseCAP | scene − app 9.1–10.5 (n = 5; two lines skewed by a burst) | same |
+| Calculator `7`, render:timeline | SenseCAP | waited 6–10 · scene 52–75 (120 and 293 once) · total 61–83 | debug 1, n = 8 |
+| Lift to DU start (render "done in", which ends when the DU waveform starts) | reTerminal E1003 (IT8951, 1872x1404 shown at its 2x render scale) | **80.5 ms** (68–93, n = 8) at debug 0; 80.5 ms (71–93, n = 8) at debug 1 | Calculator sample, `touch tap` at 8 keypad points, isolated. Each logs `it8951: partial fast, N rect(s) up in 5–16 ms (hash 19–21 ms), waveform started` |
+| E1003 tap: scene render | E1003 | 26 ms (19–32, n = 8) debug 0; with debug 1 scene 18.0–34.3 · app 12.4–28.3 · get 1.4–1.6 · layout 2.4–3.5 · raster 3.1–16.8 (grows with the display's digits) · native 3.0–3.7 | render line + probe |
+| E1003 tap, render:timeline | E1003 | waited 67–68 · scene 21.6–38.0 · update **45.6–58.0** (of which 19–21 ms is the tile hash before the upload) · total 141–162 | debug 1, n = 8 |
+
+##### Animation (SenseCAP Indicator, isolated)
+
+| What | Board | Number | How |
+|---|---|---:|---|
+| JSX DVD Logo Bounce | SenseCAP | **29.0 fps** (28.7–29.2, 4 windows of 10 s); avgMs 30–31, period 33 ms | `render:animation` lines, debug 0 |
+| DVD, get() alone | SenseCAP | **4.5 ms** (4.5–4.6) of app 21.8–22.1, scene 28.8–29.3 | debug 1 `quiet N:` medians, 4 windows of ~280–293 frames |
+| DVD, the rest of a quiet frame | SenseCAP | walk 1.6 · parse 3.3 · damage 2.5 · raster 7.6–7.7 · native 2.0; frames that get logged run 37–41 ms (native 8–9.3) | same |
+| Pixel toys, Hellfire (palette mode, `frameos.pixels`) | SenseCAP | **32.9 fps** (32.9–33.0, 4 windows of 10 s); avgMs 29–30, maxMs 41–75, period 20 ms | Pixel toys sample, `event setCurrentScene {"sceneId":…,"state":{"effect":"fire"}}`, debug 0 |
+| Hellfire, get() alone | SenseCAP | **13.0 ms** (12.9–13.0) of app 22.2, scene 28.5, native 2.3; 31.2–31.3 fps under debug 1 | debug 1 `quiet N:` medians, 4 windows of 311–313 frames |
+
+##### Scene start and the switcher
+
+| What | Board | Number | How |
+|---|---|---:|---|
+| First switcher open after boot | SenseCAP | **858 ms** first render (814–890, n = 3; the 890 at debug 1), then 174–189 and ~32 ms; wall clock to the last frame 1.0–1.2 s | `restart`, Calculator, then `event sceneSwitcher`. Isolated, n = 3 boots |
+| First open, split (debug 1) | SenseCAP | scene 878.7 · app 846.6 · raster 541.0 (glyph 290 × 312 ms) · layout 107.1 · text 65.1 · emit 57.7 · parse 60.2 · get 36.0 · build 37.8 · walk 10.0 | probe split, n = 1 |
+| Second open, same boot | SenseCAP | **317 ms** (288–330, n = 3), then 97–105 and ~32 ms | the same boot, back to Calculator, `event sceneSwitcher` again |
+| Second open, split (debug 1) | SenseCAP | scene 306.5 · raster 174.2 (glyph 290 × 14.4 ms) · layout 14.8 · text 0.3 · get 40.0 | n = 1 |
+
+##### A deep sleeper's timer wake (reTerminal E1002, Spectra 6, attached to its backend)
+
+The scene is Big typographic clock (refreshInterval 60). Deep sleep and `wakeCheckSeconds 0` were set on the backend's `device_config` and over the console (`set deep_sleep 1`, `set wake_check 0`), so the wake's settings sync keeps them. The board was watched for 9 minutes, and both settings were put back afterwards.
+
+Times are host stamps of the console lines, counted from the arrival of the ROM's `rst:0x5 (DSLEEP)` line, at 0.1 s granularity. The chip's own clock reads about 0.4 s more: `W (4242)` printed at host +3.8 s. The ESP log stamps are given where a line has one.
+
+| What | Board | Number | How |
+|---|---|---:|---|
+| ROM + bootloader → app loaded | E1002 | **0.74 s** (`I (739) boot: Loaded app`, every one of n = 11 wakes) | ESP stamp |
+| SD card mounted | E1002 | **1.50 s** on the chip clock (1.18 once, n = 11) | `W (1502) fos_assets_sd: SD assets mounted` |
+| Nim runtime initialized → `wake` event | E1002 | +1.1–1.3 s → +1.5–2.8 s | host stamps, n = 4 |
+| Cloud link's boot commands drained | E1002 | `waitedMs` 1,697–1,992 | `cloud:boot_commands` event. The frame has a cloud link and waits for its boot commands before the scene loads |
+| Scene loaded (`loadScene … resident`) | E1002 | **+3.7–4.2 s** | host stamps, n = 3 |
+| Render start | E1002 | +4.1–4.7 s | n = 3 |
+| Scene start on the wake: first render | E1002 | **2,185 ms** (2,120–2,253, n = 4) + dither+pack 484–495 ms; done in 2,912 ms (2,787–3,261) | render line, debug 0 |
+| The same scene's render while awake | E1002 | 226 ms + dither+pack 478 ms (n = 1). With debug 1 at the 60 s renders of a deep-sleep-mode frame kept awake by the console: 579–662 ms (n = 4) | render line |
+| Wake render, split (debug 1) | E1002 | scene 2,003.9 · app 1,852.7 · raster 1,684.5, of which **card 52 pages in 1,335.8 ms** (the SD card font, read page by page) and glyph 21 × 439.0 ms · prelude 12.5 · compile 109.4 · init 130.5 · native 120.6 · fit 77.7 · get 28.9; render:timeline pass 2,601 · scene 2,726 · before 408 · after 137 · total 5,879 | `set debug 1` kept across the sleep, n = 1 wake. The run was cut short by the restore |
+| Awake render split for comparison (debug 1) | E1002 | card 9 pages in 235.5 ms or 2 in 68.0 ms, or none · glyph 21 × 25–77 ms · compile 105–108 · init 160–237 | n = 4 |
+| `rst` → `sleep` event (asleep) | E1002 | **+7.1–8.35 s** (n = 3); metrics `uptimeSeconds` 6 | host stamps. Then `wakeInSeconds` 52–55 |
+| The same wake with the backend unreachable | E1002 | rst → sleep +10.0–11.3 s (n = 4); scene loaded +4.9–6.0 s, after the failed scenes / settings / commands connects | `set backend http://127.0.0.1:9`, the same scene |
+
+The Spectra waveform is not in these numbers. render:done reports `refresh: updated` 0.1 s after "refreshing display" (timeline `update` 7.5 ms), and the `sleep` event follows at once.
+
+##### Photo change (SenseCAP Indicator, 640x640 JPEG to a 480x480 panel)
+
+| What | Board | Number | How |
+|---|---|---:|---|
+| Baseline JPEG, 640x640, q85, 70,984 B | SenseCAP | **1,314 ms** render (1,305–1,319, n = 7); done in 1,309–1,323 | One-scene test (`usb_api scene-put`): `data/downloadImage` of a `data:` URL, cache off, into `render/image` (cover). The image comes from `tools/frame-bench/benchmarks/image/make_photo.py`. Renders from the `render` command, 5 at debug 0 and 2 at debug 1. Isolated |
+| Progressive JPEG, same picture, 68,523 B | SenseCAP | **1,565 ms** render (1,562–1,574, n = 7) | same |
+
+Not the same path as the old 3.7 s / 6.3 s slideshow figures, which used `localImage` → `zoomPan` from the SD card (Ken Burns). The SenseCAP holds no assets, and usb_api has no asset put, so this measures the decode into `render/image` from a data URL instead. The two are not comparable.
+
+##### Not measured
+
+- **Allocations per frame.** The tree has no allocation-count probe. The ~560 a frame in docs/realtime-todo.md item 5 came from an instrumented build on 2026-10-25.
+- **The slideshow's Ken Burns path (`localImage` → `zoomPan`) on the Indicator.** The SenseCAP has no SD card assets, and usb_api has no asset put. The photo rows above measure the JPEG decode into `render/image` instead.
+- **A first switcher open on the E1002 / E1003.** It was measured on the SenseCAP only.
+
+## Step 1: the app as the unit (decision 3)
+
+Independent of steps 2–4; the format changes are the planes' as much as the
+runtime's, on both planes.
+
+- [ ] **1.1 A scene that is one app.** A scene with an `apps` entry named as
+  its entry and no nodes runs that app as the scene: `get()` is the
+  picture, `onEvent` hears the events, its fields are the scene's. The
+  runtime treats it as today's three-node graph (a degenerate program, or
+  none). The editor and both scene AIs write new scenes that way; a script
+  converts the 100 samples that are exactly event → app → `render/image`.
+  Done when ux-bench's pictures are the same before and after. Such a scene
+  should enter no program and no node cache at all: the ~7 ms of
+  interpreter around an app node (0.3) is this step's number, and it is
+  where it gets located.
+  - **The render without a program: #1264** (2026-12-07). A scene of the
+    shape, found in its graph (nothing in scenes.json marks it), renders
+    with no program (`scene_compiler.singleApp`, `interpreter.runSceneApp`):
+    about 1.8 KB of the image. Pictures: `test_one_app_scene.nim` draws every
+    offline sample of the shape both ways, pixel for pixel (89).
+  - **The `"app"` key: not taken (2026-12-07, #1241 closed).** A scene
+    written `"app": "<key>"` with no nodes was built on both planes, iOS, MCP,
+    both AIs and the editor (a "Default app" setting, scene.json as a form),
+    and taken out: every reader of a scene's nodes, in five languages, had to
+    go through `sceneNodes`; both planes lowered it by a runtime version that
+    a release could overtake; a frame with no plane installing from the store
+    (`/api/store/scenes/<id>/scenes.json`) got no lowering at all; and the
+    reader cost the image 0.8 KB. The runtime does not need it: the fast path
+    finds the shape. If it comes back, the planes lower it for every runtime
+    (the device never reads `app`), the store's routes included, and the
+    editor's form for it is decided before it is built.
+  - **On the board (SenseCAP, A/B in turn, `~/.frameos-bench/greenfield-baselines/ab-1.1/`):**
+    the program around the app node was 2.8 ms of a key (scene − app 9.6 →
+    6.8 ms, its `native` 4.5 ms gone) and 90 ms of a scene's start (1,682 →
+    1,592 ms, half of it the compile). A key's whole render moves 1 ms,
+    inside the spread: the "~7 ms not located" of 0.3 is mostly not the
+    program, it is the render around every scene (5.9 ms left), for step 2.
+- [ ] **1.2 Fields declared once.** An app's fields default to the scene's
+  fields of the same name; the editor stops making a state node and an edge
+  per field, and a converter removes those that only forward a field
+  ("Analog clock face": 15 state nodes, 18 edges).
+  - **Not taken (2026-12-07, #1241 closed).** Built as: a JS app's field
+    its node neither sets nor wires reads the scene's field of that name,
+    live (~1 KB of the image), both planes giving a runtime from before it
+    the state node and edge back. It changes what a scene already on a frame
+    does by a name match (an app field left at its default starts reading an
+    unrelated scene field of the same name), and it is one rule in three
+    languages. Open: a binding the editor writes explicitly, or one the
+    planes lower to edges, so that the device keeps reading edges.
+- [ ] **1.3 Typed config values.** Numbers and booleans as JSON numbers and
+  booleans in scenes.json; the runtime reads both forms while frames in the
+  field get old scenes.
+  - **#1266** (2026-12-07): the editor saves and compares values typed
+    (`sceneValues.ts`, `typedSceneForSave`, `docs/scene-value-fixtures.json`),
+    and the cloud's scene lint asks the AI for the typed form. Every
+    supported runtime already read both, so nothing is lowered and the image
+    is unchanged. The samples keep their values as text.
+- [ ] **1.4 Shared packages.** A scene app can `import` from
+  `@frameos/<package>`, resolved by the module loader from packages on the
+  frame, content-addressed (a scene lists what it needs by name and hash);
+  a plane sends a package once per frame, as it sends assets. On an ESP32
+  they live on `/state` beside the scene slots and count in
+  `hardware.storage`. The first package is the desktops' helpers: delete the
+  six to eight copies and the copy checks in `test_windowed_desktops.nim`.
+  - **Not started (2026-12-04)**, sized: the thirteen functions the copy
+    checks pin are 15.3 KB of source once and 82.0 KB across the eight
+    desktops, 66.7 KB repeated. A frame holding one desktop gains nothing
+    from a package; one holding several gains about 15 KB of source and
+    its bytecode per extra desktop. The work is the scene store's (a package
+    beside the slots on `/state`, counted in `hardware.storage`), both
+    planes' pushes, the editor and the store, more than this step's PR.
+- [ ] **1.5 A bytecode cache on the device.** The bytecode the device
+  compiled for a scene's program, its apps and its packages is kept on
+  storage, keyed by the source's hash and the QuickJS, quickts and kit
+  versions, and read at the next start. Measure the deep sleeper's wake
+  from 0.3; on an ESP32 it is a cache, never part of the scene's set.
+  - **Measured, not built (2026-12-04).** On a host (x86, `-d:release`) the
+    246 JS modules of the samples compile in 167 ms and read from their
+    bytecode in 9.4 ms (18x), the largest (the Code editor's 79 KB
+    `app.tsx`) 8.2 ms against 0.24 ms; the bytecode is 83 % of the source
+    (2.58 MB against 3.11 MB). On an ESP32 the cache is a file read, and a
+    SPIFFS lookup by name is ~0.5 s on the 32 MB boards' `/state`: more than
+    a small scene's compile. So the win needs the S3's own compile time and
+    a store that finds the file without a lookup (the scene store's one
+    directory listing): wait for the deep sleeper's wake by phase (0.3).
+- [ ] **1.6 Decision: the program from the plane.** Port
+  `scene_compiler.nim` to the shared TypeScript, pinned to the Nim one by a
+  corpus of programs, and let scenes arrive with their program. The device
+  compiler can leave the image (−24 KB) only once a frame with no plane
+  (store installs) and the Code editor on the frame have a compiler
+  elsewhere; until then it stays, and 1.5 makes it cheap.
+  - **Measured (2026-12-04):** a scene that is one app, 98 of the 163
+    samples, already needs no program (1.1): `scene_compiler.compileScene`
+    writes none and the frame compiles nothing at its start. The compiler
+    and what only it reaches are 24,694 B of the image
+    (`embedded/esp32/tools/cut_reach.py`, #1265, over the linker map and the
+    objects' relocations, cut at `compileScene`). The decision stays open:
+    a frame with no plane and the Code editor still compile on the frame.
+- [ ] **1.7 Decision: the graph's runtime off the device.** The compiler is
+  24 KB; what runs the graph is the rest of the 180 KB (decision 1's
+  table). Once a graph arrives as a module (1.6), its nodes are calls: the
+  fifteen Nim apps become natives a module calls with the target to draw
+  into (decode, resample, text, split), and the planner, `Value`, the node
+  cache and the registry have no reader. `docs/perf-todo.md` put it at −120
+  to −165 KB. It waits for three things: the stored corpus lowered by both
+  planes (as retired apps are, `docs/retired-apps.md`), firmware in the
+  field still sent what it reads, and the samples' pictures unchanged
+  (the fusions the planner gave must come out of the calls: a decode into
+  the canvas, no second image). Take it before step 5.5: what leaves here
+  is never ported.
+  - **Measured (2026-12-04):** cutting the image's call graph at the
+    compiler, the graph's entry points (`sceneGraph`, `ensureProgram`,
+    `programNative`, `cacheLookup`, the planner) and the Nim apps'
+    (`initApp`, `getApp`, `runApp`, `setAppField`) leaves 159,401 B
+    unreachable: the compiler 24.8 KB, the interpreter's graph half
+    18.6 KB, the Nim apps and what only they reach 76.6 KB (the fifteen
+    apps, `utils/text`, the resampler's paths), the planner 7.8 KB. Inside
+    the −120 to −165 KB of `docs/perf-todo.md`. What the calls must keep
+    (decode, resample, text, split as natives) comes back out of that.
+
+## Step 2: the bridge (decision 5)
+
+In Nim where the code is Nim today, written to carry over to C.
+
+- [ ] **2.1 `app.config`, `app.state`, `app.frame` as frozen objects**, built
+  when they change (a generation number) instead of a native call per
+  property read. Measure the 0.3 ms read and a Weather frame.
+- [ ] **2.2 Options read straight off the JS object**, as `jsx.nim` reads a
+  tree, retiring the `JSON.stringify` → `parseJsonBounded` natives one by
+  one (27 sites in the app prelude).
+- [ ] **2.3 Images, streams and videos as QuickJS class objects** with a
+  finalizer, instead of tagged ids into `runtime.images`.
+- [ ] **2.4 Events typed inside the device.** An envelope carries a struct
+  (the name's index in the contract, a typed payload for input and every
+  contract event); a JS listener gets an object built as a JSValue; a
+  `JsonNode` remains for a custom event's free payload and at the network.
+- [ ] **2.5 The C↔Nim entry points without JSON** where C builds JSON for
+  Nim to parse (known events in `send_event`, the palette, colours,
+  keyboard layout, event map setters). The boundary is narrower before
+  step 5 removes it.
+- [ ] **2.6 One description of the `frameos` API.** A table of every call
+  (name, argument kinds, result, permission, the hosts that have it)
+  generates `appTypeDeclarations.ts`, the scene guide's API section and the
+  check `generate_scene_guide.py` runs today against the runtime's object.
+  When the natives move to C (5.5) the same table generates their binding
+  tables and argument decoding, so `app_runtime.nim`'s 148 KB is ported as
+  the work each call does and not as 76 hand-written readers of arguments.
+  Start it here: every native 2.2 touches gets its row.
+
+## Step 3: the system runtime and memory (decisions 2 and 6)
+
+- [ ] **3.1 Measure, then decide** (owner, "PSRAM is precious"): a QuickJS
+  runtime per scene with a hard budget on an 8 MB board (about 155 KB each,
+  two windows there) against today's realms (about 40 KB each); and the heap
+  a system runtime needs to draw the switcher and the frame page. One
+  candidate to measure: part of the 1 MB emergency reserve, which step 3.6
+  needs less of, becomes the system runtime's heap.
+- [ ] **3.2 The system runtime**: made at boot with its own heap, never
+  shared with a scene, running the built-in scenes. The status screen keeps
+  a native text-only fallback for a runtime that will not start. Try its
+  bytecode read with `JS_READ_OBJ_ROM_DATA` (decision 2): it is the first
+  thing loaded into a new runtime, so its atoms can land where they were
+  written, and its bytecode then takes none of the heap 3.1 sizes. The kit
+  and the preludes of every scene context are the same experiment, worth
+  up to 14.6 KB a context.
+- [ ] **3.3 The scene switcher as a JSX app** in it, shipped as bytecode:
+  the same pictures (ux-bench, every board), the same keys and taps
+  (`device_ux.py`). Delete `system/sceneSwitcher/scene.nim` and the Nim
+  `grouped`.
+- [ ] **3.4 The scene settings and the frame page** the same way; the frame
+  page's hooks (`frameSettingsRead` / `Apply` / `Action`) become natives of
+  the system runtime alone. Delete `system/sceneSettings/scene.nim` and
+  `ui/theme.nim`'s Nim half.
+- [ ] **3.5 The status screen** the same way, its fallback native.
+  Expected for 3.3–3.5: −15 to −45 KB of flash, from the bytecode measured
+  for the samples (decision 2, "How big that bytecode is"). The program
+  apps' ratio gave −35 to −60 KB, and the size doc −35 to −42 KB when the
+  two were 53 KB (they are 80 KB now); both took small modules' density for
+  a UI's. The switcher (3.3) is the first measured number: if its bytecode
+  is not under its 21,110 B of Nim, this step is for its other reasons
+  alone.
+- [ ] **3.6 Per-scene heaps**, if 3.1 says so: a scene's runtime allocates
+  from its own region, closing it frees the region, and running out stops
+  that scene alone while the system runtime says why. The longjmp is then
+  for native allocations alone. The region is one block taken from PSRAM at
+  the scene's start, with an allocator of its own behind `JS_NewRuntime2`,
+  and its size is the scene's budget (what `js.memoryLimitMb` counts
+  today). Two things to settle in the same change: a region dropped whole
+  runs no finalizers, so the scene's native resources (2.3's images, streams
+  and videos) are on a list of the scene's and freed from it; and a region
+  cannot grow, so a desktop's windows are sized when they open
+  (`windowLimit` already counts them by the PSRAM the panel leaves).
+- [ ] **3.7 Native allocations that can fail**: render buffers and layout
+  pools sized at a scene's start from the panel; `makeRoomForBlock`'s rule
+  for every allocation the size of an input; the emergency reserve shrinks
+  as paths stop needing it.
+- [ ] **3.8 A frame arena.** What lives for one frame (layout scratch, the
+  display list of step 4.4, text runs) comes from one block taken once and
+  reset at each commit, written in C with step 4's code. Measure the ~560
+  heap calls a frame (0.3) and the largest free block after a soak: per
+  frame code then neither allocates nor fragments.
+
+## Step 4: the retained tree (decision 4), in C
+
+The largest step. Each item is new code in C behind the existing JSX entry,
+switched on per scene until it carries every sample, then the old path goes.
+
+- [ ] **4.1 Typed style.** A class string is interned and parsed once into a
+  packed style struct (what `ui/tailwind.nim` reads today, read once); the
+  layout reads structs; what it emits carries numbers, not attribute
+  strings (`docs/ui-todo.md` item 6).
+- [ ] **4.2 Component state.** Hooks with React's rules (`useState`,
+  `useReducer`, `useMemo`, keys), kept natively per component instance, so
+  they outlive an interpreter torn down between renders; a change re-runs
+  that component alone. `signal()` becomes the implementation or stays the
+  fine-grained form. UI state stops living in `remember` / `recall` and in
+  module variables; the scene guide says so and the AI evals run
+  (AGENTS.md, "AI scene chat"). What "kept natively" can hold is the
+  decision inside this item: a value that outlives its interpreter is a
+  copy of it (JSON, as `remember` keeps one today), so a function, a class
+  instance or a native resource in state does not survive, and a deep
+  sleeper pays the copy at every render. Either state is limited to what
+  copies and the guide says so, or `useState` lives with the interpreter
+  and a second hook keeps what must survive. With 3.6 an awake frame no
+  longer tears a scene's interpreter down for memory, which leaves the deep
+  sleeper as the only case.
+- [ ] **4.3 The retained node tree**: components' output reconciled into it
+  by key and position (in C, where `memo` already is); dirty flags and
+  relayout boundaries; a keypad press lays out the key, not 55 nodes.
+- [ ] **4.4 A display list between layout and rasterizer**: rectangles,
+  rounded rectangles, borders, text runs and images drawn by direct paths;
+  `<svg>` content parsed into the same list and filled by pixie's path code
+  (or its successor). Damage is the old and new bounds of the nodes that
+  changed; `svg_frames.nim`'s list diff goes, and so does the SVG emitted by
+  `ui/layout.nim`. The list is built in the frame arena (3.8) and the panel
+  and the damage records change at one commit, so a render under way when a
+  finger lands is dropped and started again with the tap in it
+  (`docs/perf-todo.md` "A render that is already running is not stopped
+  for a tap"). It needs components that render without side effects: the
+  guide says so, and the samples whose `get()` moves state on as it draws
+  (a slideshow's index) move it in a handler or an effect.
+- [ ] **4.5 Layers**: what moves (windows, a `<Scene>` hole that would fall
+  back to a raster picture, a transform) keeps its pixels in a layer within
+  the panel copy budget (`SceneRhythm.embedImage`'s); a move is a blit. The
+  DVD logo is a sprite (`docs/realtime-todo.md` item 3).
+- [ ] **4.6 Motion without `get()`.** Transitions and animations declared
+  on a node (`transition-*`, `duration-*`, `ease-*`, `animate-*`, a
+  `style` transform and opacity) and run by the compositor on a layer at
+  the panel's rate; the flick's glide (`ui/glide.nim`) and the scroll move
+  become cases of it. On a panel that is not `fast` a transition is its
+  last picture, as a glide is its stop. New API: the scene guide, the
+  declarations and the AI evals. This is the open "refs with setters and a
+  native `frameos.animate`" of `docs/perf-todo.md`, with the classes as its
+  first form.
+- [ ] **4.7 Retire** the UI's path through `SvgNode`s in `jsx.nim`, the
+  change detectors the tree replaces, and the "a new writer calls Y" rules
+  that go with them. The panel's own detectors stay: the glass copy and the
+  ghost tiles, the IT8951 hashes, `PixelFrame`, FOSB v2.
+- Targets against 0.3: a tap's render on the SenseCAP toward the 15–35 ms a
+  native toolkit was estimated at; DVD Logo Bounce at the panel's rate; the
+  image no bigger than today's JSX layer (+37.3 KB when it came) for the
+  same features. By phase: emit, parse and the damage diff are gone (they
+  were 12 ms of the 76 ms toggle); layout is the changed node to its
+  boundary; `get()` is one component; raster is what it is today (15–25 ms
+  of that toggle), so the floor of a tap that repaints a card is the
+  raster of the card.
+- Tried and parked, not to be tried again without a new reason
+  (`docs/perf-todo.md` "Not on the ladder"): JSX lowered to templates with
+  holes ("Blocks", #682 and #684: a tap went 74.5 → 79.5 ms on the SenseCAP
+  for +15.4 KB, though it halved a laptop's walk) and a structural digest
+  per JSX node. Both sped up the walk, which is 3–5 ms. Everything in this
+  step is judged on the board.
+
+## Step 5: one engine shape, one native language (decisions 1, 7 and 9)
+
+What this step translates is what steps 1 to 4 left. Of today's Nim, the UI
+layer (108 KB), the built-in scenes (80 KB) and the C↔Nim boundary (75 KB)
+are replaced or gone by then, and the graph's runtime (180 KB) too if 1.7
+is taken: about 443 KB that is never ported. What is left is about 850 KB
+of Nim's output, 348 KB of it pixie (decision 1's table). The order below
+is by that table: the biggest pieces that stay are pixie, the bridge and
+`utils`.
+
+- [ ] **5.1 One host.** `runner.nim` takes `single_scene_host.nim`'s model
+  (one owner of scenes, windows and their lifetime), while both are still
+  Nim, so the port has one host to port.
+- [ ] **5.2 The Pi's system agent in its own process**: the portal,
+  supplicant control, upgrades, mounts and the privileged worker leave the
+  engine's process, which keeps one thread for scene work and I/O workers
+  that exchange plain values.
+- [ ] **5.3 Settings as one table.** The cloud contract's `settings` (type,
+  rule, profiles, restart: already there) generates the readers, the
+  validators and the appliers in C and Nim; delete the per-key code
+  (17.9 KB).
+- [ ] **5.4 The device agent in C on both.** The ESP32 shell's plane-facing
+  modules made portable behind a platform layer (HTTP serving, a WebSocket
+  client, TLS, storage): the cloud client first (`fos_cloud.c` replaces
+  `cloud/*.nim` on the Pi), then the scene store, then the HTTP API (the
+  Pi's 92 routes against the ESP32's 33 or so: what is the Pi's alone stays
+  there). Upgrades stay per platform behind one interface.
+- [ ] **5.5 The engine's remaining Nim in C, leaf first**, each port
+  replaying the tests and corpora that pin it today: the image codecs with
+  pixie's image tests and fuzzers as the oracle (keeping streaming decode);
+  one font reader for any byte source, in place of `opentype.nim`,
+  `filefont.nim` and `indexedfont.nim`; `input_state` and `event_loop`
+  against `docs/event-fixtures.json`; the program natives; what is left of
+  `app_runtime.nim`, from 2.6's table. Three rules for every port:
+  - a reader of bytes the frame did not make goes over the one checked
+    cursor and gets a fuzzer before it replaces the Nim one (decision 1,
+    "What C gives up"); the Nim version, with its checks on, is the oracle
+    the fuzzer compares with while both exist;
+  - the codecs go behind one interface (a byte source in, rows into a
+    target out, a budget), 97.5 KB of pixie today. Before porting the JPEG
+    decoder, measure it against a decoder the platform can bring (the
+    photo change of 0.3): the port is the fallback every host has, not
+    necessarily what the S3 runs;
+  - a module that is -O2 today because its loops are the frame rate
+    (`FRAMEOS_NIM_HOT_MODULES`) is benched on a board against its Nim
+    version before the Nim one goes, in turn on one board.
+- [ ] **5.6 The last Nim module out**: the Nim toolchain, the patched
+  stdlib modules, the passes over generated C, the hot-module list by file
+  name and `nimble.lock` go; the wasm build is emscripten over the C. The
+  size doc's estimate for this whole step is 150–250 KB less.
+- [ ] **5.7 Decision: shared rules from the wasm build** (decision 9). The
+  cloud calls the engine's exported functions; the backend through the
+  node-run wasm it already uses for renders, or a wasm runtime of its own;
+  iOS keeps its generated copies. Start with the canvas-format rule.
+
+## Step 6: drivers as data, and the store (decisions 2 and 10)
+
+Independent of steps 1 to 5; either can go first.
+
+- [ ] **6.1 One e-paper interpreter**: the vendored drivers rewritten at
+  their source, one by one, as sequence tables plus each controller's
+  quirks, each checked against its bus trace (the harness #1209 built). The
+  same for the LCD controllers' init tables.
+- [ ] **6.2 Decision: `/state` off SPIFFS.** Land the filesystem bench's
+  findings in `embedded/esp32/README.md` "Scene storage" first, its write
+  side included (a scene put under a tap, the erase stalls, wear), and its
+  flash cost on the size comment (SPIFFS is 19.7 KB of the image). Then
+  the store behind `fos_scene_store.c`'s interface moves; boards in the
+  field migrate `/state` at a required upgrade stop
+  (`docs/upgrade-stops.json`, component `esp32`), keeping their scenes and
+  scene state, or are told plainly what a reformat loses.
+  The rules that are about flash and not about SPIFFS stay: a changed scene
+  goes to a new slot, the index is switched, writes are paced around
+  renders.
+
+## Open decisions, in the order the steps need them
+
+| Decision | Step | What it weighs |
+|---|---|---|
+| C as the native language | 0.1 | 150–250 KB (the low end) and one codebase against a port that takes most of a year |
+| What stands in for a caught Defect | 0.1, with the one above | a wrong index in native code is a crash, not a failed window: app code in JS, checked readers and fuzzers, regions, against the containment the owner kept on 2026-11-18 |
+| Retained tree and hooks replace "A UI is an SVG" / "no reconciler" | 0.1 | the reasons for both (one rasterizer, one damage model) are kept by the display list |
+| How a scene of one app is written | 1.1, 1.2 | a smaller scenes.json and fields declared once against a reader in five languages, lowering on both planes and a changed meaning for scenes on frames (#1241, closed) |
+| The program compiled by the plane | 1.6 | −24 KB against frames with no plane and the Code editor on the frame |
+| The graph's runtime off the device | 1.7 | −120 to −165 KB (estimated) and ~7 ms a render against lowering the stored corpus on both planes and keeping every picture |
+| A runtime per scene on 8 MB boards | 3.1 | about 115 KB of PSRAM more per window against one scene's OOM resetting all |
+| The system runtime's heap | 3.1 | PSRAM held for good against UI in two languages and 15–45 KB of flash |
+| What state survives an interpreter | 4.2 | state limited to what copies, on every frame, against two hooks to teach |
+| Shared rules from wasm | 5.7 | a wasm dependency in the backend against five copies and their corpora |
+| `/state` off SPIFFS | 6.2 | a second of every deep sleeper's wake against a migration of every board's state |
+| The flash layout | none waits for it | decision 8's table: rollback and every board in the field against room |
+
+## How we know we are there
+
+- One native language on the device, and one engine host.
+- No JSON inside the device; JSON at the network alone.
+- The system UI is JavaScript bytecode in its own runtime.
+- A scene is a module with a manifest, sharing packages; the device keeps
+  the bytecode it compiled.
+- A tap re-runs the components whose state changed and repaints the nodes
+  that changed; a render under way is dropped for it.
+- What moves between two states moves without JavaScript.
+- A scene that runs out of memory stops alone, on every board.
+- The image back under the 90 % line with every feature it has today,
+  uncompressed and executed in place, in whichever layout decision 8 ends
+  on.
