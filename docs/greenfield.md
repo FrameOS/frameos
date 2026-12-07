@@ -428,8 +428,9 @@ first, as the canvas is taken before Wi-Fi today.
   (92 routes), the Wi-Fi portal and supplicant control, upgrades, mounts,
   video and the cloud client: the setting in which refs crossed threads.
 - Of the cloud contract's 45 settings keys, 13 apply to both device kinds,
-  9 to Linux alone and 23 to the ESP32 alone; per key, the settings are
-  written by hand in six places (17.9 KB of the image).
+  9 to Linux alone and 23 to the ESP32 alone; per key, the settings were
+  written by hand in six places (17.9 KB of the image; one table since
+  step 5.3).
 
 **Greenfield.** The engine is single-threaded on every host, as the ESP32's
 render task is, and its workers exchange plain messages. On Linux, network,
@@ -1108,10 +1109,34 @@ is by that table: the biggest pieces that stay are pixie, the bridge and
   supplicant control, upgrades, mounts and the privileged worker leave the
   engine's process, which keeps one thread for scene work and I/O workers
   that exchange plain values.
-- [ ] **5.3 Settings as one table.** The cloud contract's `settings` (type,
+- [x] **5.3 Settings as one table.** The cloud contract's `settings` (type,
   rule, profiles, restart: already there) generates the readers, the
   validators and the appliers in C and Nim; delete the per-key code
   (17.9 KB).
+  - **Done (2026-12-07)**: `embedded/esp32/settings-store.json` is 74 rows
+    (every scalar setting: field, type, NVS key, console name, contract key,
+    frame.json key, flags), the contract gives each its range, enum and
+    restart, and `generate_cloud_contract.py` writes them into
+    `fos_settings_store_gen.h` (a generator that refuses an esp32 contract
+    key no row and no `byHand` reason carries). `fos_settings_table.c`
+    (pure, host-tested: 5,705 checks) walks it in the places the per-key
+    code was: the defaults and NVS load / save (`fos_config.c`), the
+    console's `set` (`cmd_set`), the backend poll (`fos_settings_apply`),
+    the cloud's `set_settings` (`ws_handle_set_settings`, which now restores
+    RAM too when it refuses), the change log line
+    (`fos_settings_describe_changes`) and the hello's `hardware` report. What
+    is really per key stays by hand beside the walk: presets, rotate,
+    scaling, render scale, colours, palette, time zone, event map, buttons,
+    the USB disk's folder and file, admin login, TLS, pin lists. The ESP32
+    S3 image: 3,459,488 → 3,454,176 B (−5,312: the per-key code −11.0 KB,
+    its strings about −1.9 KB net, the table and its walker +7.6 KB). On the bench SenseCAP a
+    console `set`, a bench-backend push and a reboot all held, and the
+    previous image read the NVS it left unchanged. The Linux side was a
+    table already (`validateContractSetting`, `frameApiKeyMap`); the Nim
+    half of "C and Nim" is that. `fos_http_status_json` (the `usb_api
+    status` document, about eight settings among its facts) and the frame
+    page's apply (`fos_frame_settings.c`, per-key hardware conditions) are
+    left as they are.
 - [ ] **5.4 The device agent in C on both.** The ESP32 shell's plane-facing
   modules made portable behind a platform layer (HTTP serving, a WebSocket
   client, TLS, storage): the cloud client first (`fos_cloud.c` replaces

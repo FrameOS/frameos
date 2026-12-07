@@ -53,6 +53,10 @@ main/                     boot orchestration + platform modules
                           strtod, tzset's TZ formats by an integer scanner that reads as newlib's,
                           so no newlib scanf engine is linked (host-tested)
   fos_settings.c          backend/cloud settings pull (TLS pair, admin login, service keys, schedule)
+  fos_settings_table.c    every scalar setting as one row (settings-store.json, generated into
+                          fos_settings_store_gen.h with the contract's ranges): defaults, NVS, the
+                          console's `set`, both planes' pushes, the change log line, the hello's
+                          report, walked by one loop each (host-tested)
   fos_scenes.c            /state scene store: a whole set as changes, combined payload, per-scene split, OOM-restart mark, wipe
   fos_slot_cache.c        the scene files read last, kept in PSRAM so a switch skips the SPIFFS lookup (host-tested)
   fos_scene_state.c       scene state across deep sleep: one JSON file per scene under /state (host-tested)

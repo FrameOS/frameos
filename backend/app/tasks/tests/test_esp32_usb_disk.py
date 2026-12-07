@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import io
+import json
 import re
 import shutil
 import subprocess
@@ -212,10 +213,12 @@ def test_the_provisioning_plan_tells_the_board_its_stick():
     root = {s["key"]: s["value"] for s in embedded_provisioning_plan(_frame("usb.disk"))["settings"]}
     assert root["usb_folder"] == "/"
     assert root["usb_inks"] == "rgb"
-    # Every key is one the console's `set` takes.
+    # Every key is one the console's `set` takes: the settings table's
+    # console names, or a key cmd_set takes by hand.
     console = (ESP32_DIR / "main" / "fos_console.c").read_text()
+    table = {row.get("console") for row in json.loads((ESP32_DIR / "settings-store.json").read_text())["fields"]}
     for key in ["usb_folder", "usb_file", "usb_replug", "usb_width", "usb_height", "usb_inks"]:
-        assert f"|{key}|" in console or f"{key}|" in console
+        assert key in table or f'strcmp(key, "{key}") == 0' in console
 
 
 def _plan(width: int, height: int, rotate: int = 0) -> _ThinClientPlan:

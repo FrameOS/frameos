@@ -58,6 +58,7 @@
 #include "fos_tz.h"
 #include "fos_url_guard.h"
 #include "fos_settings.h"
+#include "fos_settings_table.h"
 #include "fos_wifi.h"
 #include "fos_netguard.h"
 #include "frameos_display.h"
@@ -570,45 +571,25 @@ static void add_hardware_json(cJSON *parent)
         event_map = cJSON_CreateArray();
     }
     if (event_map) cJSON_AddItemToObject(hw, "eventMap", event_map);
-    /* The buzzer a button press sounds (-1 = none) and its pitch: the
-     * preset's and the default when no push set them, which the Settings
-     * panel shows as "on the frame". */
-    cJSON_AddNumberToObject(hw, "buzzerPin", config->buzzer_pin);
-    cJSON_AddNumberToObject(hw, "buzzerToneHz", config->buzzer_tone_hz);
-    /* Whether this board has a microphone to talk into, its pins (the
-     * preset's when no push set them; -1 = none) and whether the owner lets
-     * it listen (docs/voice-chat.md). */
+    /* The table's reported settings under their frame.json names (the
+     * preset's when no push set them, which the Settings panel shows as "on
+     * the frame"; frames.ts reportedFrameSettings): the buzzer and its pitch,
+     * the microphone's pins, voice chat, touch beep, auto-rotate, tap and
+     * click sounds, how long a tap keeps a sleeper up, the brightness, the
+     * clock setting, the status LED and how it is lit. */
+    fos_settings_report(hw, config);
+    /* Whether this board has a microphone to talk into (docs/voice-chat.md). */
     cJSON_AddBoolToObject(hw, "microphone",
                           (config->mic_pins.clk >= 0 && config->mic_pins.data >= 0) || fos_codec_has_mic());
-    cJSON_AddNumberToObject(hw, "micClkPin", config->mic_pins.clk);
-    cJSON_AddNumberToObject(hw, "micDataPin", config->mic_pins.data);
-    cJSON_AddNumberToObject(hw, "micPwrPin", config->mic_pins.pwr);
-    cJSON_AddBoolToObject(hw, "voiceChat", config->voice_chat);
-    cJSON_AddBoolToObject(hw, "touchBeep", config->touch_beep);
-    /* Auto-rotate, set on its screen too: the cloud's mirror follows it. */
-    cJSON_AddBoolToObject(hw, "autoRotate", config->auto_rotate);
-    /* Tap and click sounds, and whether the board makes any sound at all (a
-     * buzzer, a codec's speaker, an LED that follows the notes): the planes
-     * offer the setting only then. */
+    /* Whether the board makes any sound at all (a buzzer, a codec's speaker,
+     * an LED that follows the notes): the planes offer the sounds only then. */
     cJSON_AddBoolToObject(hw, "sounds", fos_buzzer_sounds());
-    cJSON_AddStringToObject(hw, "clickSounds", fos_config_click_sounds_name(config->click_sounds));
-    /* How long a tap keeps a deep-sleeping frame up, set on its screen too:
-     * the cloud's mirror follows it (frames.ts reportedFrameSettings). */
-    cJSON_AddNumberToObject(hw, "awakeAfterInputSeconds", (double)config->awake_after_input_sec);
-    /* The glass's brightness, set on the frame page too (frames.ts
-     * reportedFrameSettings). */
-    cJSON_AddNumberToObject(hw, "brightness", config->brightness);
-    /* The clock setting and the clock it gave (main.c, at boot). */
-    cJSON_AddStringToObject(hw, "cpuMode", fos_config_cpu_mode_name(config->cpu_mode));
+    /* The clock the setting gave (main.c, at boot). */
     cJSON_AddNumberToObject(hw, "cpuMhz", (double)(esp_clk_cpu_freq() / 1000000));
     /* Where the scenes run (docs/server-rendering.md): this board's runtime,
      * when it has one that fits the panel, or the cloud's. */
     cJSON_AddBoolToObject(hw, "localRenderSupported", fos_client_local_render_capable());
     cJSON_AddStringToObject(hw, "renderMode", fos_client_render_mode_name());
-    /* The status LED the buzzer's notes light (fos_led.c; -1 = none) and how
-     * it is lit, the preset's when no push set them. */
-    cJSON_AddNumberToObject(hw, "ledPin", config->led_pin);
-    cJSON_AddStringToObject(hw, "ledType", fos_config_led_type_name(config->led_type));
     /* The I2C peripherals that answered at boot (fos_i2c.c): a clock that
      * keeps the time through a power cut, a charger that says whether USB is
      * in (metrics `usbPower`), a climate sensor. */
@@ -3016,24 +2997,10 @@ static bool ws_raw_message_id(const char *data, size_t len, char *out, size_t ou
  * verb stays atomic. Returns the offending pin, or -1 when all are fine. */
 static int set_settings_reserved_pin(const cJSON *settings, const char **key, const char **why)
 {
-    static const char *const pin_keys[] = {"battery_pin", "battery_enable_pin", "buzzer_pin",
-                                           "mic_clk_pin", "mic_data_pin", "mic_pwr_pin", "led_pin"};
-    /* What each key holds now is its own driver's claim, not a conflict. */
-    const fos_config_t *config = fos_config();
-    const int held[] = {config->battery_pin,   config->battery_enable_pin, config->buzzer_pin, config->mic_pins.clk,
-                        config->mic_pins.data, config->mic_pins.pwr,       config->led_pin};
-    for (size_t i = 0; i < sizeof(pin_keys) / sizeof(pin_keys[0]); i++) {
-        const cJSON *value = cJSON_GetObjectItem(settings, pin_keys[i]);
-        if (!cJSON_IsNumber(value)) continue;
-        int pin = (int)value->valuedouble;
-        if (pin < 0 || pin == held[i]) continue; /* -1: none */
-        const char *reason = fos_config_gpio_pin_reserved(pin);
-        if (reason != NULL) {
-            *key = pin_keys[i];
-            *why = reason;
-            return pin;
-        }
-    }
+    /* The table's pin rows (what each holds now is its own driver's claim,
+     * not a conflict), then the buttons. */
+    int bad = fos_settings_reserved_pin(settings, fos_config(), FOS_SN_SETTING, key, why);
+    if (bad >= 0) return bad;
     const cJSON *buttons = cJSON_GetObjectItem(settings, "gpio_buttons");
     const cJSON *button = NULL;
     cJSON_ArrayForEach(button, buttons) {
@@ -3066,7 +3033,6 @@ static void ws_handle_set_settings(const cJSON *root, const cJSON *id)
         ws_ack(id, false, contract_error);
         return;
     }
-    bool auto_rotate_restart = false;
     {
         const char *pin_key = NULL;
         const char *pin_why = NULL;
@@ -3093,25 +3059,28 @@ static void ws_handle_set_settings(const cJSON *root, const cJSON *id)
     static fos_config_t *before = NULL;
     if (!before) before = fos_big_malloc(sizeof(*before));
     if (before) memcpy(before, config, sizeof(*before));
-    const cJSON *name = cJSON_GetObjectItem(settings, "name");
-    if (name != NULL) {
-        if (strlen(name->valuestring) >= sizeof(config->hostname)) {
-            ws_ack(id, false, "invalid_settings"); /* the contract's 256 > this buffer */
-            return;
-        }
-        strlcpy(config->hostname, name->valuestring, sizeof(config->hostname));
+    /* Every row of the settings table under its contract key (ranges and
+     * names checked by the contract above); what follows is the keys that
+     * are not one value. A value its buffer cannot hold refuses the verb. */
+    const char *refused = NULL;
+    unsigned applied = fos_settings_apply_json(settings, config, FOS_SN_SETTING, &refused);
+    if (applied & FOS_APPLY_REFUSED) {
+        ESP_LOGW(TAG, "ws: set_settings refused: %s does not fit", refused);
+        goto invalid;
     }
-    /* Validate rotate before touching config, so an invalid one leaves the
-     * whole verb unapplied (the interval/name writes above are still in RAM
-     * — nothing is persisted until fos_config_save() below). */
+    /* The battery ADC, the clock, the HTTP cap: set up at boot. A canvas
+     * that is the panel buffer turns only at a boot too (main.c). */
+    bool restart = (applied & FOS_APPLY_RESTART) ||
+                   ((applied & FOS_APPLY_AUTO_ROTATE_ON) && fos_rotation_canvas_bound());
+    /* The Nim runtime sizes the scene canvas at init (main.c passes
+     * config->rotate into frameos_nim_init), and the panel packers read the
+     * config directly: a new rotation takes a restart, as on the backend
+     * settings poll. */
     bool rotate_changed = false;
     const cJSON *rotate = cJSON_GetObjectItem(settings, "rotate");
     if (rotate != NULL) {
         uint16_t normalized = 0;
-        if (!fos_config_normalize_rotate(rotate->valuedouble, &normalized)) {
-            ws_ack(id, false, "invalid_settings");
-            return;
-        }
+        if (!fos_config_normalize_rotate(rotate->valuedouble, &normalized)) goto invalid;
         rotate_changed = config->rotate != normalized;
         config->rotate = normalized;
     }
@@ -3120,8 +3089,7 @@ static void ws_handle_set_settings(const cJSON *root, const cJSON *id)
         char normalized[16];
         if (!fos_config_normalize_scaling_mode(scaling->valuestring, normalized,
                                                sizeof(normalized))) {
-            ws_ack(id, false, "invalid_settings");
-            return;
+            goto invalid;
         }
         /* No reboot: a per-decode fallback, pushed into the Nim runtime by
          * fos_client on the next pass. */
@@ -3134,18 +3102,9 @@ static void ws_handle_set_settings(const cJSON *root, const cJSON *id)
          * scale per render, and fos_client pushes it on the next pass. */
         uint16_t milli = 0;
         if (!fos_config_normalize_render_scale(render_scale->valuedouble, &milli)) {
-            ws_ack(id, false, "invalid_settings");
-            return;
+            goto invalid;
         }
         config->render_scale_milli = milli;
-    }
-    /* The frame page behind the gear of the settings on the screen
-     * (docs/scene-settings.md "The frame page"): read when the panel draws,
-     * live. The console's settings_unlock wins over false, and no plane
-     * sets that one. */
-    const cJSON *on_screen = cJSON_GetObjectItem(settings, "frame_settings_on_screen");
-    if (on_screen != NULL) {
-        config->frame_settings_on_screen = cJSON_IsTrue(on_screen);
     }
     const cJSON *colors = cJSON_GetObjectItem(settings, "colors");
     if (colors != NULL) {
@@ -3156,8 +3115,7 @@ static void ws_handle_set_settings(const cJSON *root, const cJSON *id)
         const char *next = printed != NULL ? printed : "";
         if (strlen(next) >= sizeof(config->colors)) {
             free(printed);
-            ws_ack(id, false, "invalid_settings");
-            return;
+            goto invalid;
         }
         strlcpy(config->colors, next, sizeof(config->colors));
         free(printed);
@@ -3168,8 +3126,7 @@ static void ws_handle_set_settings(const cJSON *root, const cJSON *id)
          * fos_client on the next pass like `colors` — no reboot. */
         char next[FOS_PALETTE_LEN];
         if (!fos_settings_palette_text(palette, next, sizeof(next))) {
-            ws_ack(id, false, "invalid_settings");
-            return;
+            goto invalid;
         }
         strlcpy(config->palette, next, sizeof(config->palette));
     }
@@ -3183,8 +3140,7 @@ static void ws_handle_set_settings(const cJSON *root, const cJSON *id)
         const char *next = printed != NULL ? printed : "";
         if (strlen(next) >= sizeof(config->event_map)) {
             free(printed);
-            ws_ack(id, false, "invalid_settings");
-            return;
+            goto invalid;
         }
         strlcpy(config->event_map, next, sizeof(config->event_map));
         free(printed);
@@ -3193,8 +3149,7 @@ static void ws_handle_set_settings(const cJSON *root, const cJSON *id)
     const cJSON *timezone_data = cJSON_GetObjectItem(settings, "timezone_data");
     if (timezone != NULL) {
         if (strlen(timezone->valuestring) >= sizeof(config->time_zone)) {
-            ws_ack(id, false, "invalid_settings"); /* the contract's 64 > this buffer */
-            return;
+            goto invalid; /* the contract's 64 > this buffer */
         }
         /* No reboot: TZ is read on every localtime() call. The provider
          * sends the zone's tzdata slice with the name; a name alone is
@@ -3207,125 +3162,12 @@ static void ws_handle_set_settings(const cJSON *root, const cJSON *id)
         fos_tz_install(slice);
         free(slice);
     }
-    const cJSON *deep_sleep = cJSON_GetObjectItem(settings, "deep_sleep");
-    if (deep_sleep != NULL) {
-        config->deep_sleep = cJSON_IsTrue(deep_sleep);
-    }
-    const cJSON *sleep_on_battery = cJSON_GetObjectItem(settings, "deep_sleep_on_battery");
-    if (sleep_on_battery != NULL) {
-        config->deep_sleep_on_battery = cJSON_IsTrue(sleep_on_battery);
-    }
-    const cJSON *awake_input = cJSON_GetObjectItem(settings, "awake_after_input_seconds");
-    if (awake_input != NULL) config->awake_after_input_sec = (uint32_t)awake_input->valuedouble;
-    /* The glass's brightness and its idle dim (fos_client.c applies them
-     * within a second); the contract checked the ranges. */
-    const cJSON *bright = cJSON_GetObjectItem(settings, "brightness");
-    if (bright != NULL) config->brightness = (uint8_t)bright->valueint;
-    const cJSON *dim_bright = cJSON_GetObjectItem(settings, "dim_brightness");
-    if (dim_bright != NULL) config->dim_brightness = (uint8_t)dim_bright->valueint;
-    const cJSON *dim_after = cJSON_GetObjectItem(settings, "dim_after_seconds");
-    if (dim_after != NULL) config->dim_after_sec = (uint32_t)dim_after->valuedouble;
-    const cJSON *wake_check = cJSON_GetObjectItem(settings, "wake_check_seconds");
-    if (wake_check != NULL) {
-        uint32_t seconds = (uint32_t)wake_check->valuedouble;
-        /* Sub-minute check-ins would drain a battery for nothing; 0 stays 0
-         * (only wake to render). Same floor as the backend settings poll. */
-        if (seconds > 0 && seconds < 60) seconds = 60;
-        config->wake_check_sec = seconds;
-    }
-    /* Battery sensing: the ADC is set up once at boot (main.c), so a changed
-     * pin or divider takes a deferred reboot, exactly like rotate. */
-    bool battery_changed = false;
-    const cJSON *battery_pin = cJSON_GetObjectItem(settings, "battery_pin");
-    if (battery_pin != NULL) {
-        int8_t pin = (int8_t)battery_pin->valuedouble;
-        battery_changed = battery_changed || config->battery_pin != pin;
-        config->battery_pin = pin;
-    }
-    const cJSON *battery_divider = cJSON_GetObjectItem(settings, "battery_divider");
-    if (battery_divider != NULL) {
-        float divider = (float)battery_divider->valuedouble;
-        battery_changed = battery_changed || config->battery_divider != divider;
-        config->battery_divider = divider;
-    }
-    /* The GPIO that switches the divider on around each read (Seeed
-     * reTerminal E10xx: 21); -1 = always-on divider. Same NVS key the
-     * console's `set battery_enable_pin` and the backend settings poll's
-     * batteryEnablePin write. */
-    const cJSON *battery_enable_pin = cJSON_GetObjectItem(settings, "battery_enable_pin");
-    if (battery_enable_pin != NULL) {
-        int8_t pin = (int8_t)battery_enable_pin->valuedouble;
-        battery_changed = battery_changed || config->battery_enable_pin != pin;
-        config->battery_enable_pin = pin;
-    }
-    /* The buzzer a button press sounds (-1 = silent) and its pitch. Live:
-     * fos_buzzer.c reads both on every tone. */
-    const cJSON *buzzer_pin = cJSON_GetObjectItem(settings, "buzzer_pin");
-    if (buzzer_pin != NULL) {
-        config->buzzer_pin = (int8_t)buzzer_pin->valuedouble;
-    }
-    const cJSON *buzzer_tone_hz = cJSON_GetObjectItem(settings, "buzzer_tone_hz");
-    if (buzzer_tone_hz != NULL) {
-        config->buzzer_tone_hz = (uint16_t)buzzer_tone_hz->valuedouble;
-    }
-    /* The status LED (-1 = none) and how it is lit: live, the next note
-     * reads both (fos_led.c). The contract pins `led_type` to its enum. */
-    const cJSON *led_pin = cJSON_GetObjectItem(settings, "led_pin");
-    if (led_pin != NULL) {
-        config->led_pin = (int8_t)led_pin->valuedouble;
-    }
-    const cJSON *led_type = cJSON_GetObjectItem(settings, "led_type");
-    if (cJSON_IsString(led_type)) {
-        uint8_t type = config->led_type;
-        if (fos_config_parse_led_type(led_type->valuestring, &type)) config->led_type = type;
-    }
-    /* Voice chat (docs/voice-chat.md): whether the voice key's hold opens
-     * the microphone. Live: the hold asks on every press. */
-    const cJSON *touch_beep = cJSON_GetObjectItem(settings, "touch_beep");
-    if (touch_beep != NULL) {
-        config->touch_beep = cJSON_IsTrue(touch_beep);
-    }
-    /* Auto-rotate (docs/accelerometer.md): live (fos_rotation.c). */
-    const cJSON *auto_rotate = cJSON_GetObjectItem(settings, "auto_rotate");
-    if (auto_rotate != NULL) {
-        /* A canvas that is the panel buffer turns only at a boot (main.c). */
-        if (cJSON_IsTrue(auto_rotate) && !config->auto_rotate && fos_rotation_canvas_bound()) auto_rotate_restart = true;
-        config->auto_rotate = cJSON_IsTrue(auto_rotate);
-    }
     /* The USB disk (usb_disk_panel.h): where the picture goes and how it is
      * put in, live from the next picture; its size at a boot. */
-    if (fos_settings_usb_disk(settings, config, false)) fos_usb_disk_config_changed();
-    if (fos_settings_usb_size(settings, config, false) && fos_display_usb_disk()) auto_rotate_restart = true;
-    /* Tap and click sounds ("silent", "normal"; a newer mode is normal here).
-     * Live: fos_buzzer.c reads it at every click. */
-    const cJSON *click_sounds = cJSON_GetObjectItem(settings, "click_sounds");
-    if (cJSON_IsString(click_sounds)) {
-        config->click_sounds = fos_config_click_sounds_or_normal(click_sounds->valuestring);
+    if (fos_settings_usb_disk(settings, config, false) || (applied & FOS_APPLY_USB_DISK)) {
+        fos_usb_disk_config_changed();
     }
-    const cJSON *voice_chat = cJSON_GetObjectItem(settings, "voice_chat");
-    if (voice_chat != NULL) {
-        config->voice_chat = cJSON_IsTrue(voice_chat);
-    }
-    /* The PDM microphone's pins (-1 = none): read at every voice session's
-     * start (fos_voice.c), so live. */
-    const cJSON *mic_clk_pin = cJSON_GetObjectItem(settings, "mic_clk_pin");
-    if (mic_clk_pin != NULL) {
-        config->mic_pins.clk = (int8_t)mic_clk_pin->valuedouble;
-    }
-    const cJSON *mic_data_pin = cJSON_GetObjectItem(settings, "mic_data_pin");
-    if (mic_data_pin != NULL) {
-        config->mic_pins.data = (int8_t)mic_data_pin->valuedouble;
-    }
-    const cJSON *mic_pwr_pin = cJSON_GetObjectItem(settings, "mic_pwr_pin");
-    if (mic_pwr_pin != NULL) {
-        config->mic_pins.pwr = (int8_t)mic_pwr_pin->valuedouble;
-    }
-    /* Debug logging: the render loop pushes config->debug_logging into the
-     * Nim runtime every pass (fos_client.c), so this applies live. */
-    const cJSON *debug = cJSON_GetObjectItem(settings, "debug");
-    if (debug != NULL) {
-        config->debug_logging = cJSON_IsTrue(debug);
-    }
+    if (fos_settings_usb_size(settings, config, false) && fos_display_usb_disk()) restart = true;
     /* Where the scenes run (docs/server-rendering.md): `remote` hands them to
      * the cloud, which answers this frame's render pulls. Live: the next
      * pass pulls, or renders, the other way. A board without a runtime
@@ -3339,27 +3181,7 @@ static void ws_handle_set_settings(const cJSON *root, const cJSON *id)
                                   : FOS_RENDER_LOCAL;
         /* A USB disk keeps a canvas, at a size by its memory, only where it
          * renders (main.c): the other way round takes a boot. */
-        if (was != config->render_mode && fos_display_usb_disk()) auto_rotate_restart = true;
-    }
-    /* Per-request HTTP body ceiling: handed to frameos_nim_init once at boot
-     * (main.c), so a change takes the same deferred reboot as rotate. Same
-     * floor as the local admin API; the ceiling is the Pi runtime's default
-     * (a provider can lower a device's bound, never raise it past that). */
-    bool restart_for_init = auto_rotate_restart;
-    /* The chip's clock is set once at boot (main.c). */
-    const cJSON *cpu_mode = cJSON_GetObjectItem(settings, "cpu_mode");
-    if (cJSON_IsString(cpu_mode)) {
-        uint8_t mode = config->cpu_mode;
-        if (fos_config_parse_cpu_mode(cpu_mode->valuestring, &mode)) {
-            restart_for_init = restart_for_init || config->cpu_mode != mode;
-            config->cpu_mode = mode;
-        }
-    }
-    const cJSON *max_http = cJSON_GetObjectItem(settings, "max_http_response_bytes");
-    if (max_http != NULL) {
-        uint32_t bytes = (uint32_t)max_http->valuedouble;
-        restart_for_init = restart_for_init || config->max_http_response_bytes != bytes;
-        config->max_http_response_bytes = bytes;
+        if (was != config->render_mode && fos_display_usb_disk()) restart = true;
     }
     /* GPIO buttons: [{pin, label}], the whole list replaced — the same
      * shape the Pi runtime takes, parsed through the console's spec parser
@@ -3374,26 +3196,23 @@ static void ws_handle_set_settings(const cJSON *root, const cJSON *id)
             const cJSON *pin = cJSON_IsObject(button) ? cJSON_GetObjectItem(button, "pin") : NULL;
             const cJSON *label = cJSON_IsObject(button) ? cJSON_GetObjectItem(button, "label") : NULL;
             if (strlen(label->valuestring) >= FOS_GPIO_BUTTON_LABEL_LEN) {
-                ws_ack(id, false, "invalid_settings"); /* the contract's 32 == this buffer */
-                return;
+                goto invalid; /* the contract's 32 == this buffer */
             }
             int written = snprintf(spec + used, sizeof(spec) - used, "%s%d:%s",
                                    used ? "\n" : "", (int)pin->valuedouble, label->valuestring);
             if (written < 0 || (size_t)written >= sizeof(spec) - used) {
-                ws_ack(id, false, "invalid_settings");
-                return;
+                goto invalid;
             }
             used += (size_t)written;
         }
-        char before[FOS_GPIO_BUTTONS_SPEC_LEN];
-        fos_config_format_gpio_buttons(config, before, sizeof(before));
+        char was[FOS_GPIO_BUTTONS_SPEC_LEN];
+        fos_config_format_gpio_buttons(config, was, sizeof(was));
         if (fos_config_parse_gpio_buttons(spec, config) != ESP_OK) {
-            ws_ack(id, false, "invalid_settings");
-            return;
+            goto invalid;
         }
         char after[FOS_GPIO_BUTTONS_SPEC_LEN];
         fos_config_format_gpio_buttons(config, after, sizeof(after));
-        restart_for_init = restart_for_init || strcmp(before, after) != 0;
+        restart = restart || strcmp(was, after) != 0;
     }
     if (fos_config_save() != ESP_OK) {
         ws_ack(id, false, "persist_failed");
@@ -3413,29 +3232,19 @@ static void ws_handle_set_settings(const cJSON *root, const cJSON *id)
     /* Said again or changed, a refusal the cloud gave before is forgotten:
      * it is the one that just answered for this frame. */
     if (render_mode_said) fos_client_render_mode_changed();
-    if (restart_for_init && !battery_changed && !rotate_changed) {
-        ESP_LOGW(TAG, "ws: boot-time setting changed (http ceiling %lu, %u buttons, cpu %s); restarting",
-                 (unsigned long)config->max_http_response_bytes, (unsigned)config->gpio_button_count,
-                 fos_config_cpu_mode_name(config->cpu_mode));
+    if (restart || rotate_changed) {
+        /* Ack first: the reboot task's delay is what lets it flush over the
+         * socket. */
+        ESP_LOGW(TAG, "ws: a setting read at boot changed (rotate %u, battery pin %d, cpu %s, %u buttons); "
+                 "restarting", (unsigned)config->rotate, (int)config->battery_pin,
+                 fos_config_cpu_mode_name(config->cpu_mode), (unsigned)config->gpio_button_count);
         ws_schedule_reboot();
     }
-    if (battery_changed && !rotate_changed) {
-        ESP_LOGW(TAG, "ws: battery sensing changed (pin %d, divider %.2f, enable pin %d); "
-                 "restarting to re-init the ADC",
-                 (int)config->battery_pin, (double)config->battery_divider,
-                 (int)config->battery_enable_pin);
-        ws_schedule_reboot();
-    }
-    if (rotate_changed) {
-        /* The Nim runtime sizes the scene canvas at init (main.c passes
-         * config->rotate into frameos_nim_init), and the panel packers read
-         * the config directly — a restart is what makes a new rotation take
-         * effect, exactly as on the backend settings poll. Ack first: the
-         * reboot task's delay is what lets it flush over the socket. */
-        ESP_LOGW(TAG, "ws: rotation changed to %u; restarting to re-init the renderer",
-                 (unsigned)config->rotate);
-        ws_schedule_reboot();
-    }
+    return;
+invalid:
+    /* Nothing of a refused verb stays, in RAM either. */
+    if (before) memcpy(config, before, sizeof(*config));
+    ws_ack(id, false, "invalid_settings");
 }
 
 /* Ack a message we could not parse, so the provider's durable queue moves on. */

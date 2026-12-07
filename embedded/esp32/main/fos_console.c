@@ -52,6 +52,7 @@
 #include "fos_cloud.h"
 #include "usb_disk_panel.h"
 #include "fos_config.h"
+#include "fos_settings_table.h"
 #include "fos_console_line.h"
 #include "fos_events.h"
 #include "fos_usb_pads.h"
@@ -621,19 +622,16 @@ static int set_layout_choice(const char *value)
 static int cmd_set(int argc, char **argv)
 {
     if (argc < 3) {
-        printf("usage: set <wifi_ssid|wifi_pass|backend|api_key|cloud_url|claim_token|frame_id|"
-               "hostname|cloud_wsurl|hardware|panel|render_mode|rotate|scaling_mode|render_scale|"
-               "frame_settings_on_screen|settings_unlock|layout|time_zone|"
-               "interval|max_http_response_bytes|spill_force|debug|fusion|server_send_logs|"
-               "allow_local_network|admin_auth|admin_user|admin_pass|tls_enable|tls_port|"
-               "assets_path|assets_sd|assets_sd_pins|assets_sd_freq|"
-               "assets_sd_autoformat|"
-               "deep_sleep|deep_sleep_on_battery|wake_check|awake_input|wake_schedule|"
-               "battery_pin|battery_divider|battery_enable_pin|buzzer_pin|buzzer_tone_hz|touch_beep|click_sounds|bluetooth|mic_pins|voice_chat|"
-               "auto_rotate|imu_axes|usb_folder|usb_file|usb_replug|usb_width|usb_height|usb_inks|"
-               "cpu_mode|brightness|dim_after|dim_brightness|frontlight|frontlight_warmth|led_pin|led_type|i2c_buses|touch_pins|codec_pins|"
-               "pins|gpio_buttons|ap_psk> "
-               "<value...>\n");
+        /* The table's keys, then the ones set by hand below. */
+        printf("usage: set <key> <value...>, key one of:");
+        for (size_t i = 0; i < k_fos_settings_count; i++) {
+            const char *name = fos_setting_name(&k_fos_settings[i], FOS_SN_CONSOLE);
+            if (name[0]) printf(" %s", name);
+        }
+        printf(" ap_psk cloud_url cloud_wsurl hostname max_http admin_auth hardware gpio_buttons panel "
+               "render_mode interval rotate scaling_mode render_scale time_zone layout assets_path "
+               "assets_sd_pins i2c_buses mic_pins touch_pins codec_pins imu_axes usb_folder usb_file "
+               "usb_width usb_height bluetooth pins\n");
         return 1;
     }
     fos_config_t *config = fos_config();
@@ -645,11 +643,19 @@ static int cmd_set(int argc, char **argv)
         strlcat(value, argv[i], sizeof(value));
     }
 
-    /* `-` forgets the network, as time_zone's does: a frame with none. */
-    if (strcmp(key, "wifi_ssid") == 0) strlcpy(config->wifi_ssid, strcmp(value, "-") == 0 ? "" : value, sizeof(config->wifi_ssid));
-    else if (strcmp(key, "wifi_pass") == 0) strlcpy(config->wifi_pass, value, sizeof(config->wifi_pass));
-    else if (strcmp(key, "backend") == 0) strlcpy(config->backend_url, value, sizeof(config->backend_url));
-    else if (strcmp(key, "api_key") == 0) strlcpy(config->api_key, value, sizeof(config->api_key));
+    /* Every setting of the table (settings-store.json): its range or names,
+     * a pin's reserved-pad check, then what a change sets going. */
+    if (strcmp(key, "max_http") == 0) key = "max_http_response_bytes";
+    const fos_setting_t *row = fos_setting_find(FOS_SN_CONSOLE, key);
+    if (row) {
+        char why[96];
+        if (fos_setting_set_text(row, config, value, why, sizeof(why)) != NULL) {
+            printf("refusing %s: %s\n", key, why);
+            return 1;
+        }
+        if (row->hook == FOS_SH_USB_DISK) fos_usb_disk_config_changed();
+        if (row->hook == FOS_SH_FRONTLIGHT) fos_frontlight_apply();
+    }
     else if (strcmp(key, "ap_psk") == 0) {
         size_t len = strlen(value);
         if (len != 0 && (len < 8 || len > 63)) {
@@ -688,8 +694,6 @@ static int cmd_set(int argc, char **argv)
         printf("cloud_wsurl cleared; dialing cloud_url + ws_path from now on\n");
         return 0;
     }
-    else if (strcmp(key, "claim_token") == 0) strlcpy(config->claim_token, value, sizeof(config->claim_token));
-    else if (strcmp(key, "frame_id") == 0) config->frame_id = strtoul(value, NULL, 10);
     /* DHCP hostname and the frame's display name; applied to the station
      * netif at the next Wi-Fi (re)connect. */
     else if (strcmp(key, "hostname") == 0) {
@@ -698,16 +702,6 @@ static int cmd_set(int argc, char **argv)
             return 1;
         }
         strlcpy(config->hostname, value, sizeof(config->hostname));
-    }
-    /* Cap on one HTTP response body the Nim runtime buffers for a scene;
-     * read once at boot (main.c), so `restart` after changing it. */
-    else if (strcmp(key, "max_http_response_bytes") == 0 || strcmp(key, "max_http") == 0) {
-        uint32_t bytes = strtoul(value, NULL, 10);
-        if (bytes < 1024) {
-            printf("max_http_response_bytes must be at least 1024\n");
-            return 1;
-        }
-        config->max_http_response_bytes = bytes;
     }
     /* Local admin auth for the frame's own HTTP API (setup/control routes
      * outside hotspot mode). Enabling needs a user and password; the
@@ -719,21 +713,6 @@ static int cmd_set(int argc, char **argv)
             return 1;
         }
         config->admin_auth_enabled = enable;
-    }
-    else if (strcmp(key, "admin_user") == 0) strlcpy(config->admin_user, value, sizeof(config->admin_user));
-    else if (strcmp(key, "admin_pass") == 0) strlcpy(config->admin_pass, value, sizeof(config->admin_pass));
-    /* HTTPS for the frame's own HTTP API. The certificate and key are PEMs
-     * far longer than a console line: they arrive through the backend's
-     * /embedded/settings pull (or the local frame POST route) and
-     * persist in NVS; these two only switch the listener and its port. */
-    else if (strcmp(key, "tls_enable") == 0) config->tls_enable = atoi(value) != 0;
-    else if (strcmp(key, "tls_port") == 0) {
-        uint32_t port = strtoul(value, NULL, 10);
-        if (port < 1 || port > 65535) {
-            printf("tls_port must be 1-65535\n");
-            return 1;
-        }
-        config->tls_port = (uint16_t)port;
     }
     else if (strcmp(key, "hardware") == 0 || strcmp(key, "hardware_preset") == 0) {
         /* Integrated boards are bundles, not just labels: the preset implies
@@ -1115,7 +1094,6 @@ static int cmd_set(int argc, char **argv)
         printf("ok: interval ignored (a frame renders on its scenes' refresh intervals)\n");
         return 0;
     }
-    else if (strcmp(key, "spill_force") == 0) config->http_spill_force_bytes = strtoul(value, NULL, 10);
     else if (strcmp(key, "rotate") == 0) {
         uint16_t rot = 0;
         if (!fos_config_normalize_rotate(strtod(value, NULL), &rot)) {
@@ -1160,26 +1138,6 @@ static int cmd_set(int argc, char **argv)
         else printf("time zone %s; tz data %s\n", zone,
                     fos_tz_slice_missing() ? "fetched from tz.frameos.net on the next online render" : "installed");
     }
-    else if (strcmp(key, "server_send_logs") == 0) config->server_send_logs = atoi(value) != 0;
-    else if (strcmp(key, "debug") == 0) config->debug_logging = atoi(value) != 0;
-    else if (strcmp(key, "fusion") == 0) config->image_fusion = atoi(value) != 0;
-    /* 0 (default): while this frame is enrolled with a cloud provider, scene
-     * HTTP to private/link-local addresses is denied — the provider installs
-     * the scenes and the frame sits inside the owner's LAN. 1 lifts that, for
-     * an owner who deliberately wants cloud scenes talking to a local API.
-     * Console-only by design: see fos_config.h. Takes effect within a second,
-     * no restart. */
-    else if (strcmp(key, "allow_local_network") == 0)
-        config->allow_local_network = atoi(value) != 0;
-    /* The frame page of the settings on the screen, as a control plane sets
-     * it; the next push from one sets it again. */
-    else if (strcmp(key, "frame_settings_on_screen") == 0)
-        config->frame_settings_on_screen = atoi(value) != 0;
-    /* 1: the frame page is offered whatever the control plane says, until
-     * set back to 0 here. The way back in for a frame whose page was turned
-     * off and whose Wi-Fi then broke (a Pi's is a file on its boot partition). */
-    else if (strcmp(key, "settings_unlock") == 0)
-        config->settings_unlock = atoi(value) != 0;
     /* Not config: kept beside the scenes, where the frame page keeps it. */
     else if (strcmp(key, "layout") == 0)
         return set_layout_choice(value);
@@ -1191,94 +1149,11 @@ static int cmd_set(int argc, char **argv)
         }
         strlcpy(config->assets_path, value, sizeof(config->assets_path));
     }
-    else if (strcmp(key, "assets_sd") == 0) config->assets_sd.enabled = atoi(value) != 0;
-    else if (strcmp(key, "assets_sd_freq") == 0) config->assets_sd.max_freq_khz = strtoul(value, NULL, 10);
-    /* 1 (default): format a card at boot when the raw sectors prove it empty.
-     * 0: never format without an explicit `sd format`. */
-    else if (strcmp(key, "assets_sd_autoformat") == 0) config->assets_sd.autoformat = atoi(value) != 0;
     else if (strcmp(key, "assets_sd_pins") == 0) {
         if (fos_config_parse_assets_sd_pins(value, &config->assets_sd) != ESP_OK) {
             printf("bad SD pin spec, want e.g. cs=38,sck=39,miso=40,mosi=41\n");
             return 1;
         }
-    }
-    else if (strcmp(key, "deep_sleep") == 0) config->deep_sleep = atoi(value) != 0;
-    /* Deep sleep between renders only while a battery is detected on
-     * battery_pin (voltage above ~2.5 V); on external power without a cell
-     * the frame stays connected. */
-    else if (strcmp(key, "deep_sleep_on_battery") == 0) config->deep_sleep_on_battery = atoi(value) != 0;
-    /* Seconds between command check-ins while deep sleeping (0 = only wake
-     * to render; anything else is floored to 60). */
-    else if (strcmp(key, "wake_check") == 0) {
-        uint32_t seconds = strtoul(value, NULL, 10);
-        if (seconds > 86400) seconds = 86400;
-        if (seconds > 0 && seconds < 60) seconds = 60;
-        config->wake_check_sec = seconds;
-    }
-    /* The glass's brightness, percent, and its idle dim (fos_client.c). */
-    else if (strcmp(key, "brightness") == 0) {
-        int pct = atoi(value);
-        config->brightness = (uint8_t)(pct < 5 ? 5 : pct > 100 ? 100 : pct);
-    }
-    else if (strcmp(key, "dim_brightness") == 0) {
-        int pct = atoi(value);
-        config->dim_brightness = (uint8_t)(pct < 0 ? 0 : pct > 100 ? 100 : pct);
-    }
-    /* A frontlit e-paper's lamp and its warmth, percent (fos_frontlight.c). */
-    else if (strcmp(key, "frontlight") == 0 || strcmp(key, "frontlight_warmth") == 0) {
-        int pct = atoi(value);
-        *(key[10] ? &config->frontlight_warmth : &config->frontlight) = (uint8_t)(pct < 0 ? 0 : pct > 100 ? 100 : pct);
-        fos_frontlight_apply();
-    }
-    else if (strcmp(key, "dim_after") == 0) {
-        uint32_t seconds = strtoul(value, NULL, 10);
-        config->dim_after_sec = seconds > 86400 ? 86400 : seconds;
-    }
-    /* Seconds a press or a tap keeps a deep-sleeping frame awake (0 = none). */
-    else if (strcmp(key, "awake_input") == 0) {
-        uint32_t seconds = strtoul(value, NULL, 10);
-        config->awake_after_input_sec = seconds > 3600 ? 3600 : seconds;
-    }
-    else if (strcmp(key, "wake_schedule") == 0) config->wake_schedule = atoi(value) != 0;
-    else if (strcmp(key, "battery_pin") == 0 || strcmp(key, "battery_enable_pin") == 0 ||
-             strcmp(key, "buzzer_pin") == 0 || strcmp(key, "led_pin") == 0) {
-        int pin = atoi(value);
-        int held = strcmp(key, "battery_pin") == 0          ? config->battery_pin
-                   : strcmp(key, "battery_enable_pin") == 0 ? config->battery_enable_pin
-                   : strcmp(key, "buzzer_pin") == 0         ? config->buzzer_pin
-                                                            : config->led_pin;
-        /* The pin this key already holds is claimed by its own driver: asking
-         * for it again is no conflict (a provisioning plan replayed on a
-         * running frame: GPIO45, the reTerminal's buzzer, was refused). */
-        const char *why = pin >= 0 && pin != held ? fos_config_gpio_pin_reserved(pin) : NULL;
-        if (why != NULL) {
-            printf("refusing %s GPIO %d: %s\n", key, pin, why);
-            return 1;
-        }
-        if (pin < -1) pin = -1;
-        if (strcmp(key, "battery_pin") == 0) config->battery_pin = (int8_t)pin;
-        else if (strcmp(key, "battery_enable_pin") == 0) config->battery_enable_pin = (int8_t)pin;
-        /* Live: the next tone drives the new pin (fos_buzzer.c), lights the
-         * new LED (fos_led.c). */
-        else if (strcmp(key, "buzzer_pin") == 0) config->buzzer_pin = (int8_t)pin;
-        else config->led_pin = (int8_t)pin;
-    }
-    else if (strcmp(key, "cpu_mode") == 0) {
-        uint8_t mode;
-        if (!fos_config_parse_cpu_mode(value, &mode)) {
-            printf("cpu_mode must be auto, battery or performance\n");
-            return 1;
-        }
-        config->cpu_mode = mode;
-        printf("cpu_mode saved; takes effect at the next boot\n");
-    }
-    else if (strcmp(key, "led_type") == 0) {
-        uint8_t type;
-        if (!fos_config_parse_led_type(value, &type)) {
-            printf("led_type must be gpio, gpio_inverted or ws2812\n");
-            return 1;
-        }
-        config->led_type = type;
     }
     /* The peripheral I2C buses, probed again at once (fos_i2c.c). */
     else if (strcmp(key, "i2c_buses") == 0) {
@@ -1287,14 +1162,6 @@ static int cmd_set(int argc, char **argv)
             return 1;
         }
         fos_i2c_init();
-    }
-    else if (strcmp(key, "buzzer_tone_hz") == 0) {
-        long hz = strtol(value, NULL, 10);
-        if (hz < FOS_BUZZER_TONE_HZ_MIN || hz > FOS_BUZZER_TONE_HZ_MAX) {
-            printf("buzzer_tone_hz must be %d-%d\n", FOS_BUZZER_TONE_HZ_MIN, FOS_BUZZER_TONE_HZ_MAX);
-            return 1;
-        }
-        config->buzzer_tone_hz = (uint16_t)hz;
     }
     /* The PDM microphone (docs/voice-chat.md): `clk=42,data=41,pwr=38`, or
      * `none`. The reserved-pad check as for a button: a PDM clock on a flash
@@ -1346,9 +1213,6 @@ static int cmd_set(int argc, char **argv)
         else config->codec_pins = codec_pins;
         printf("%s saved; takes effect at the next boot\n", key);
     }
-    else if (strcmp(key, "voice_chat") == 0) config->voice_chat = atoi(value) != 0;
-    else if (strcmp(key, "touch_beep") == 0) config->touch_beep = atoi(value) != 0;
-    else if (strcmp(key, "auto_rotate") == 0) config->auto_rotate = atoi(value) != 0;
     else if (strcmp(key, "imu_axes") == 0) {
         /* The accelerometer's axes on the panel (docs/accelerometer.md):
          * live, the next reading uses them; "default" for the board's. */
@@ -1384,15 +1248,6 @@ static int cmd_set(int argc, char **argv)
         strlcpy(config->usb_file, value, sizeof(config->usb_file));
         fos_usb_disk_config_changed();
     }
-    else if (strcmp(key, "usb_replug") == 0) {
-        int ms = atoi(value);
-        if (ms < 0 || ms > 60000) {
-            printf("usb_replug: milliseconds unplugged between pictures, 0 to 60000 (0: no replug)\n");
-            return 1;
-        }
-        config->usb_replug_ms = (uint16_t)ms;
-        fos_usb_disk_config_changed();
-    }
     else if (strcmp(key, "usb_width") == 0 || strcmp(key, "usb_height") == 0) {
         int px = atoi(value);
         if (px != 0 && (px < 64 || px > 8192)) {
@@ -1402,29 +1257,12 @@ static int cmd_set(int argc, char **argv)
         if (key[4] == 'w') config->usb_width = (uint16_t)px;
         else config->usb_height = (uint16_t)px;
     }
-    else if (strcmp(key, "usb_inks") == 0) {
-        /* The display's inks (docs/usb-disk.md "Colors"). Live: the next
-         * render is dithered to them, or not. */
-        if (!fos_config_parse_usb_inks(value, &config->usb_inks)) {
-            printf("usb_inks: rgb (any color, the picture as it is) or spectra6 (a Samsung EMDX)\n");
-            return 1;
-        }
-        fos_usb_disk_config_changed();
-    }
-    else if (strcmp(key, "click_sounds") == 0) {
-        /* Live: the next click reads it (fos_buzzer.c). */
-        if (!fos_config_parse_click_sounds(value, &config->click_sounds)) {
-            printf("click_sounds: silent or normal (0 or 1)\n");
-            return 1;
-        }
-    }
     else if (strcmp(key, "bluetooth") == 0) {
         config->bluetooth = atoi(value) != 0;
         esp_err_t bt_err = fos_bt_set_enabled(config->bluetooth);
         if (bt_err != ESP_OK) printf("bluetooth saved; could not start now (%s): it starts at the next boot\n",
                                      esp_err_to_name(bt_err));
     }
-    else if (strcmp(key, "battery_divider") == 0) config->battery_divider = (float)atof(value);
     else if (strcmp(key, "pins") == 0) {
         if (fos_config_parse_pins(value, &config->pins) != ESP_OK) {
             printf("bad pin spec, want e.g. rst=5,dc=4,cs=3,cs2=-1,busy=6,sck=7,mosi=9,pwr=-1\n");
@@ -1441,10 +1279,12 @@ static int cmd_set(int argc, char **argv)
         printf("error: %s is set until the next restart but was NOT saved: %s\n", key, esp_err_to_name(err));
         return 1;
     }
-    bool live = strcmp(key, "auto_rotate") == 0 || strcmp(key, "imu_axes") == 0 ||
-                strcmp(key, "usb_folder") == 0 || strcmp(key, "usb_file") == 0 || strcmp(key, "usb_replug") == 0 ||
-                strcmp(key, "usb_inks") == 0;
-    printf(live ? "ok: %s set (live)\n" : "ok: %s set (some settings need `restart`)\n", key);
+    bool live = (row && row->hook != FOS_SH_NONE) || strcmp(key, "imu_axes") == 0 ||
+                strcmp(key, "usb_folder") == 0 || strcmp(key, "usb_file") == 0;
+    printf(row && (row->flags & FOS_SF_RESTART) ? "ok: %s set (takes effect at the next boot)\n"
+           : live                                ? "ok: %s set (live)\n"
+                                                 : "ok: %s set (some settings need `restart`)\n",
+           key);
     /* A frame that was never on the cloud runs no cloud task: provisioning
      * one (the flasher's `set cloud_url` + `set claim_token`) starts it. */
     if (strcmp(key, "claim_token") == 0 || strcmp(key, "cloud_url") == 0) fos_cloud_start();

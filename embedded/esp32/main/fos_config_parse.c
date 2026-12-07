@@ -64,13 +64,6 @@ bool fos_config_parse_click_sounds(const char *text, uint8_t *out)
     return false;
 }
 
-uint8_t fos_config_click_sounds_or_normal(const char *text)
-{
-    uint8_t mode = FOS_CLICK_SOUNDS_NORMAL;
-    fos_config_parse_click_sounds(text, &mode);
-    return mode;
-}
-
 const char *fos_config_click_sounds_name(uint8_t mode)
 {
     return k_click_sounds[mode <= FOS_CLICK_SOUNDS_LAST ? mode : FOS_CLICK_SOUNDS_NORMAL];
@@ -333,18 +326,6 @@ void fos_config_format_i2c_buses(const fos_i2c_bus_t *buses, uint8_t count, char
 
 static const char *const k_led_type_names[] = {"gpio", "gpio_inverted", "ws2812"};
 
-bool fos_config_parse_led_type(const char *name, uint8_t *type)
-{
-    if (!name) return false;
-    for (size_t i = 0; i < sizeof(k_led_type_names) / sizeof(k_led_type_names[0]); i++) {
-        if (strcasecmp(name, k_led_type_names[i]) == 0) {
-            *type = (uint8_t)i;
-            return true;
-        }
-    }
-    return false;
-}
-
 const char *fos_config_led_type_name(uint8_t type)
 {
     if (type >= sizeof(k_led_type_names) / sizeof(k_led_type_names[0])) return k_led_type_names[0];
@@ -352,18 +333,6 @@ const char *fos_config_led_type_name(uint8_t type)
 }
 
 static const char *const k_cpu_mode_names[] = {"auto", "battery", "performance"};
-
-bool fos_config_parse_cpu_mode(const char *name, uint8_t *mode)
-{
-    if (!name) return false;
-    for (size_t i = 0; i < sizeof(k_cpu_mode_names) / sizeof(k_cpu_mode_names[0]); i++) {
-        if (strcasecmp(name, k_cpu_mode_names[i]) == 0) {
-            *mode = (uint8_t)i;
-            return true;
-        }
-    }
-    return false;
-}
 
 const char *fos_config_cpu_mode_name(uint8_t mode)
 {
