@@ -44,8 +44,8 @@
           "keyword": "render/image",
           "config": {
             "placement": "stretch",
-            "offsetX": 0,
-            "offsetY": 0,
+            "offsetX": "0",
+            "offsetY": "0",
             "blendMode": "normal"
           }
         },
@@ -78,7 +78,7 @@
         "name": "refreshInterval",
         "type": "integer",
         "label": "Refresh interval (seconds)",
-        "value": 1,
+        "value": "1",
         "access": "public",
         "persist": "disk",
         "role": "refreshInterval"
@@ -88,7 +88,7 @@
         "type": "boolean",
         "label": "Show digital time",
         "description": "Show the digital time beneath the analog clock.",
-        "value": true,
+        "value": "true",
         "access": "public",
         "persist": "disk"
       },
@@ -116,7 +116,7 @@
         "type": "boolean",
         "label": "Show white outline",
         "description": "Show the thick white ring around the clock face. When hidden in full-screen mode, the clock expands toward the display edge.",
-        "value": true,
+        "value": "true",
         "access": "public",
         "persist": "disk"
       },

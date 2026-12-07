@@ -73,7 +73,7 @@
         "name": "showCoordinates",
         "type": "boolean",
         "label": "Show board coordinates",
-        "value": true,
+        "value": "true",
         "access": "public",
         "persist": "disk"
       },
@@ -81,7 +81,7 @@
         "name": "autoOrient",
         "type": "boolean",
         "label": "Put side to move at bottom",
-        "value": true,
+        "value": "true",
         "access": "public",
         "persist": "disk"
       },
@@ -89,7 +89,7 @@
         "name": "showThemes",
         "type": "boolean",
         "label": "Show puzzle themes",
-        "value": true,
+        "value": "true",
         "access": "public",
         "persist": "disk"
       }
@@ -215,6 +215,126 @@
         }
       },
       {
+        "id": "field-puzzle-url",
+        "type": "state",
+        "data": {
+          "keyword": "puzzleUrl",
+          "value": "https://lichess.org/api/puzzle/daily"
+        },
+        "position": {
+          "x": 327,
+          "y": -494
+        }
+      },
+      {
+        "id": "field-title",
+        "type": "state",
+        "data": {
+          "keyword": "title",
+          "value": "Chess puzzle of the day"
+        },
+        "position": {
+          "x": 303,
+          "y": -558
+        }
+      },
+      {
+        "id": "field-accent",
+        "type": "state",
+        "data": {
+          "keyword": "accentColor",
+          "value": "#c08457"
+        },
+        "position": {
+          "x": 279,
+          "y": -622
+        }
+      },
+      {
+        "id": "field-bg-top",
+        "type": "state",
+        "data": {
+          "keyword": "backgroundTop",
+          "value": "#11243a"
+        },
+        "position": {
+          "x": 255,
+          "y": -686
+        }
+      },
+      {
+        "id": "field-bg-bottom",
+        "type": "state",
+        "data": {
+          "keyword": "backgroundBottom",
+          "value": "#213b45"
+        },
+        "position": {
+          "x": 231,
+          "y": -750
+        }
+      },
+      {
+        "id": "field-light",
+        "type": "state",
+        "data": {
+          "keyword": "lightSquare",
+          "value": "#f3ead7"
+        },
+        "position": {
+          "x": 207,
+          "y": -814
+        }
+      },
+      {
+        "id": "field-dark",
+        "type": "state",
+        "data": {
+          "keyword": "darkSquare",
+          "value": "#6e7f71"
+        },
+        "position": {
+          "x": 183,
+          "y": -878
+        }
+      },
+      {
+        "id": "field-coords",
+        "type": "state",
+        "data": {
+          "keyword": "showCoordinates",
+          "value": "true"
+        },
+        "position": {
+          "x": 159,
+          "y": -942
+        }
+      },
+      {
+        "id": "field-orient",
+        "type": "state",
+        "data": {
+          "keyword": "autoOrient",
+          "value": "true"
+        },
+        "position": {
+          "x": 135,
+          "y": -1006
+        }
+      },
+      {
+        "id": "field-themes",
+        "type": "state",
+        "data": {
+          "keyword": "showThemes",
+          "value": "true"
+        },
+        "position": {
+          "x": 111,
+          "y": -1070
+        }
+      },
+      {
         "id": "puzzle-panel",
         "type": "app",
         "data": {
@@ -281,6 +401,86 @@
         "target": "render-image",
         "sourceHandle": "fieldOutput",
         "targetHandle": "fieldInput/image"
+      },
+      {
+        "id": "edge-url",
+        "type": "codeNodeEdge",
+        "source": "field-puzzle-url",
+        "target": "puzzle-panel",
+        "sourceHandle": "fieldOutput",
+        "targetHandle": "fieldInput/puzzleUrl"
+      },
+      {
+        "id": "edge-title",
+        "type": "codeNodeEdge",
+        "source": "field-title",
+        "target": "puzzle-panel",
+        "sourceHandle": "fieldOutput",
+        "targetHandle": "fieldInput/title"
+      },
+      {
+        "id": "edge-accent",
+        "type": "codeNodeEdge",
+        "source": "field-accent",
+        "target": "puzzle-panel",
+        "sourceHandle": "fieldOutput",
+        "targetHandle": "fieldInput/accentColor"
+      },
+      {
+        "id": "edge-bg-top",
+        "type": "codeNodeEdge",
+        "source": "field-bg-top",
+        "target": "puzzle-panel",
+        "sourceHandle": "fieldOutput",
+        "targetHandle": "fieldInput/backgroundTop"
+      },
+      {
+        "id": "edge-bg-bottom",
+        "type": "codeNodeEdge",
+        "source": "field-bg-bottom",
+        "target": "puzzle-panel",
+        "sourceHandle": "fieldOutput",
+        "targetHandle": "fieldInput/backgroundBottom"
+      },
+      {
+        "id": "edge-light",
+        "type": "codeNodeEdge",
+        "source": "field-light",
+        "target": "puzzle-panel",
+        "sourceHandle": "fieldOutput",
+        "targetHandle": "fieldInput/lightSquare"
+      },
+      {
+        "id": "edge-dark",
+        "type": "codeNodeEdge",
+        "source": "field-dark",
+        "target": "puzzle-panel",
+        "sourceHandle": "fieldOutput",
+        "targetHandle": "fieldInput/darkSquare"
+      },
+      {
+        "id": "edge-coords",
+        "type": "codeNodeEdge",
+        "source": "field-coords",
+        "target": "puzzle-panel",
+        "sourceHandle": "fieldOutput",
+        "targetHandle": "fieldInput/showCoordinates"
+      },
+      {
+        "id": "edge-orient",
+        "type": "codeNodeEdge",
+        "source": "field-orient",
+        "target": "puzzle-panel",
+        "sourceHandle": "fieldOutput",
+        "targetHandle": "fieldInput/autoOrient"
+      },
+      {
+        "id": "edge-themes",
+        "type": "codeNodeEdge",
+        "source": "field-themes",
+        "target": "puzzle-panel",
+        "sourceHandle": "fieldOutput",
+        "targetHandle": "fieldInput/showThemes"
       },
       {
         "id": "edge-button-to-toggle",

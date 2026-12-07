@@ -27,6 +27,42 @@
         }
       },
       {
+        "id": "state-kind",
+        "type": "state",
+        "position": {
+          "x": -320,
+          "y": -700
+        },
+        "data": {
+          "keyword": "kind",
+          "value": "delightful"
+        }
+      },
+      {
+        "id": "state-textModel",
+        "type": "state",
+        "position": {
+          "x": -320,
+          "y": -630
+        },
+        "data": {
+          "keyword": "textModel",
+          "value": "gpt-6.1-terra"
+        }
+      },
+      {
+        "id": "state-imageModel",
+        "type": "state",
+        "position": {
+          "x": -320,
+          "y": -560
+        },
+        "data": {
+          "keyword": "imageModel",
+          "value": "gpt-image-2"
+        }
+      },
+      {
         "id": "tall",
         "type": "code",
         "position": {
@@ -66,8 +102,8 @@
         "data": {
           "keyword": "render/split",
           "config": {
-            "rows": 2,
-            "columns": 1,
+            "rows": "2",
+            "columns": "1",
             "height_ratios": "1 1"
           }
         }
@@ -82,8 +118,8 @@
         "data": {
           "keyword": "render/split",
           "config": {
-            "rows": 1,
-            "columns": 2,
+            "rows": "1",
+            "columns": "2",
             "width_ratios": "2 3"
           }
         }
@@ -208,6 +244,30 @@
       }
     ],
     "edges": [
+      {
+        "id": "state-kind-edge",
+        "source": "state-kind",
+        "target": "paint",
+        "sourceHandle": "fieldOutput",
+        "targetHandle": "fieldInput/kind",
+        "type": "codeNodeEdge"
+      },
+      {
+        "id": "state-textModel-edge",
+        "source": "state-textModel",
+        "target": "paint",
+        "sourceHandle": "fieldOutput",
+        "targetHandle": "fieldInput/textModel",
+        "type": "codeNodeEdge"
+      },
+      {
+        "id": "state-imageModel-edge",
+        "source": "state-imageModel",
+        "target": "paint",
+        "sourceHandle": "fieldOutput",
+        "targetHandle": "fieldInput/imageModel",
+        "type": "codeNodeEdge"
+      },
       {
         "id": "flow",
         "source": "render",

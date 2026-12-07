@@ -28,7 +28,7 @@
         "type": "float",
         "persist": "disk",
         "access": "public",
-        "value": 600
+        "value": "600"
       },
       {
         "name": "showMetadata",
@@ -36,7 +36,7 @@
         "type": "boolean",
         "persist": "disk",
         "access": "public",
-        "value": true
+        "value": "true"
       },
       {
         "name": "metadataPosition",
@@ -44,11 +44,7 @@
         "type": "select",
         "persist": "disk",
         "access": "public",
-        "options": [
-          "left",
-          "center",
-          "right"
-        ],
+        "options": ["left", "center", "right"],
         "value": "left"
       },
       {
@@ -57,11 +53,7 @@
         "type": "select",
         "persist": "disk",
         "access": "public",
-        "options": [
-          "top",
-          "middle",
-          "bottom"
-        ],
+        "options": ["top", "middle", "bottom"],
         "value": "bottom"
       },
       {
@@ -70,7 +62,7 @@
         "type": "float",
         "persist": "disk",
         "access": "public",
-        "value": 22
+        "value": "22"
       },
       {
         "name": "metadataFontColor",
@@ -94,7 +86,7 @@
         "type": "integer",
         "persist": "disk",
         "access": "public",
-        "value": 2
+        "value": "2"
       },
       {
         "name": "metadataPadding",
@@ -102,7 +94,7 @@
         "type": "float",
         "persist": "disk",
         "access": "public",
-        "value": 12
+        "value": "12"
       },
       {
         "name": "unsplashMetadata",
@@ -169,6 +161,19 @@
         "type": "app",
         "width": 400,
         "height": 196
+      },
+      {
+        "id": "69a6d642-cfe5-49ea-9286-f3e8be061264",
+        "position": {
+          "x": 772.7623049558456,
+          "y": -401.67336300274707
+        },
+        "data": {
+          "keyword": "search"
+        },
+        "type": "state",
+        "width": 236,
+        "height": 48
       },
       {
         "id": "b37c9037-74bc-4b31-ac50-b11a1ef9c7bb",
@@ -246,11 +251,11 @@
           "keyword": "render/text",
           "config": {
             "borderColor": "#000000",
-            "borderWidth": 2,
+            "borderWidth": "2",
             "fontColor": "#ffffff",
-            "fontSize": 22,
+            "fontSize": "22",
             "overflow": "fit-bounds",
-            "padding": 12,
+            "padding": "12",
             "position": "left",
             "vAlign": "bottom"
           }
@@ -483,6 +488,14 @@
         "type": "codeNodeEdge"
       },
       {
+        "id": "418f856f-20f8-4402-86f1-b6315a6544d4",
+        "target": "c03a1fe5-5806-45a4-8a61-16c9c0ce1bc8",
+        "targetHandle": "fieldInput/search",
+        "source": "69a6d642-cfe5-49ea-9286-f3e8be061264",
+        "sourceHandle": "fieldOutput",
+        "type": "codeNodeEdge"
+      },
+      {
         "id": "09e1a6bc-316f-4bbd-b3d2-e9452ae38f3d",
         "source": "2081c5a1-73bc-4b87-9787-0752f414cf68",
         "sourceHandle": "fieldOutput",
@@ -625,9 +638,7 @@
         "description": "Random Unsplash photo",
         "category": "data",
         "version": "1.0.0",
-        "settings": [
-          "unsplash"
-        ],
+        "settings": ["unsplash"],
         "fields": [
           {
             "name": "search",
@@ -640,13 +651,7 @@
             "name": "orientation",
             "type": "select",
             "value": "auto",
-            "options": [
-              "auto",
-              "any",
-              "landscape",
-              "portrait",
-              "squarish"
-            ],
+            "options": ["auto", "any", "landscape", "portrait", "squarish"],
             "label": "Orientation"
           },
           {
@@ -660,11 +665,7 @@
             "name": "saveAssets",
             "type": "select",
             "value": "auto",
-            "options": [
-              "auto",
-              "always",
-              "never"
-            ],
+            "options": ["auto", "always", "never"],
             "label": "Save asset",
             "hint": "Saves the image to the frame's assets folder. auto follows the frame's save-assets setting."
           }

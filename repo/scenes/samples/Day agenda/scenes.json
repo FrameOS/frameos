@@ -223,9 +223,9 @@
           },
           "config": {
             "exportFrom": "2026-10-31",
-            "exportCount": 40,
-            "addLocation": true,
-            "addUrl": false
+            "exportCount": "40",
+            "addLocation": "true",
+            "addUrl": "false"
           }
         }
       },

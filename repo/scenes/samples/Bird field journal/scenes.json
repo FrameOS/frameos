@@ -187,11 +187,51 @@
         "type": "codeNodeEdge"
       },
       {
+        "id": "edge-a1b2c3d4-fieldOutput-a1b2c3d4-fieldInput_latitude",
+        "source": "a1b2c3d4-4444-4aaa-8bbb-000000000004",
+        "sourceHandle": "fieldOutput",
+        "target": "a1b2c3d4-1111-4aaa-8bbb-000000000001",
+        "targetHandle": "fieldInput/latitude",
+        "type": "codeNodeEdge"
+      },
+      {
+        "id": "edge-a1b2c3d4-fieldOutput-a1b2c3d4-fieldInput_longitude",
+        "source": "a1b2c3d4-5555-4aaa-8bbb-000000000005",
+        "sourceHandle": "fieldOutput",
+        "target": "a1b2c3d4-1111-4aaa-8bbb-000000000001",
+        "targetHandle": "fieldInput/longitude",
+        "type": "codeNodeEdge"
+      },
+      {
+        "id": "edge-a1b2c3d4-fieldOutput-a1b2c3d4-fieldInput_radiusKm",
+        "source": "a1b2c3d4-6666-4aaa-8bbb-000000000006",
+        "sourceHandle": "fieldOutput",
+        "target": "a1b2c3d4-1111-4aaa-8bbb-000000000001",
+        "targetHandle": "fieldInput/radiusKm",
+        "type": "codeNodeEdge"
+      },
+      {
+        "id": "edge-a1b2c3d4-fieldOutput-a1b2c3d4-fieldInput_daysWindow",
+        "source": "a1b2c3d4-7777-4aaa-8bbb-000000000007",
+        "sourceHandle": "fieldOutput",
+        "target": "a1b2c3d4-1111-4aaa-8bbb-000000000001",
+        "targetHandle": "fieldInput/daysWindow",
+        "type": "codeNodeEdge"
+      },
+      {
         "id": "edge-a1b2c3d4-fieldOutput-a1b2c3d4-fieldInput_text",
         "source": "a1b2c3d4-8888-4aaa-8bbb-000000000008",
         "sourceHandle": "fieldOutput",
         "target": "a1b2c3d4-3333-4aaa-8bbb-000000000003",
         "targetHandle": "fieldInput/text",
+        "type": "codeNodeEdge"
+      },
+      {
+        "id": "edge-a1b2c3d4-fieldOutput-a1b2c3d4-fieldInput_platesPerDay",
+        "source": "a1b2c3d4-9999-4aaa-8bbb-000000000009",
+        "sourceHandle": "fieldOutput",
+        "target": "a1b2c3d4-1111-4aaa-8bbb-000000000001",
+        "targetHandle": "fieldInput/platesPerDay",
         "type": "codeNodeEdge"
       },
       {
@@ -268,7 +308,7 @@
         "name": "radiusKm",
         "persist": "disk",
         "type": "float",
-        "value": 25
+        "value": "25"
       },
       {
         "access": "public",
@@ -276,7 +316,7 @@
         "name": "daysWindow",
         "persist": "disk",
         "type": "integer",
-        "value": 7
+        "value": "7"
       },
       {
         "access": "public",
@@ -284,7 +324,7 @@
         "name": "platesPerDay",
         "persist": "disk",
         "type": "integer",
-        "value": 4,
+        "value": "4",
         "hint": "At most this many new plates a day, each an OpenAI image generation. 0 stops drawing."
       },
       {
@@ -348,8 +388,8 @@
             "borderColor": "#f5f1e6",
             "borderWidth": 2,
             "fontColor": "#1c1a15",
-            "fontSize": 20,
-            "padding": 14,
+            "fontSize": "20",
+            "padding": "14",
             "position": "center",
             "vAlign": "top"
           },
@@ -364,12 +404,67 @@
       },
       {
         "data": {
+          "keyword": "latitude"
+        },
+        "id": "a1b2c3d4-4444-4aaa-8bbb-000000000004",
+        "position": {
+          "x": 323,
+          "y": -666
+        },
+        "type": "state"
+      },
+      {
+        "data": {
+          "keyword": "longitude"
+        },
+        "id": "a1b2c3d4-5555-4aaa-8bbb-000000000005",
+        "position": {
+          "x": 299,
+          "y": -730
+        },
+        "type": "state"
+      },
+      {
+        "data": {
+          "keyword": "radiusKm"
+        },
+        "id": "a1b2c3d4-6666-4aaa-8bbb-000000000006",
+        "position": {
+          "x": 275,
+          "y": -794
+        },
+        "type": "state"
+      },
+      {
+        "data": {
+          "keyword": "daysWindow"
+        },
+        "id": "a1b2c3d4-7777-4aaa-8bbb-000000000007",
+        "position": {
+          "x": 251,
+          "y": -858
+        },
+        "type": "state"
+      },
+      {
+        "data": {
           "keyword": "birdCaption"
         },
         "id": "a1b2c3d4-8888-4aaa-8bbb-000000000008",
         "position": {
           "x": 831,
           "y": -80
+        },
+        "type": "state"
+      },
+      {
+        "data": {
+          "keyword": "platesPerDay"
+        },
+        "id": "a1b2c3d4-9999-4aaa-8bbb-000000000009",
+        "position": {
+          "x": 227,
+          "y": -922
         },
         "type": "state"
       },

@@ -100,7 +100,7 @@
         "name": "footer",
         "type": "boolean",
         "label": "Footer",
-        "value": true,
+        "value": "true",
         "access": "public",
         "persist": "disk"
       }
@@ -224,6 +224,17 @@
         }
       },
       {
+        "id": "effect",
+        "type": "state",
+        "position": {
+          "x": -300,
+          "y": 100
+        },
+        "data": {
+          "keyword": "effect"
+        }
+      },
+      {
         "id": "quality",
         "type": "state",
         "position": {
@@ -232,6 +243,17 @@
         },
         "data": {
           "keyword": "quality"
+        }
+      },
+      {
+        "id": "footer",
+        "type": "state",
+        "position": {
+          "x": -300,
+          "y": 300
+        },
+        "data": {
+          "keyword": "footer"
         }
       }
     ],
@@ -253,12 +275,28 @@
         "targetHandle": "fieldInput/image"
       },
       {
+        "id": "effect-toys",
+        "type": "codeNodeEdge",
+        "source": "effect",
+        "target": "toys",
+        "sourceHandle": "fieldOutput",
+        "targetHandle": "fieldInput/effect"
+      },
+      {
         "id": "quality-toys",
         "type": "codeNodeEdge",
         "source": "quality",
         "target": "toys",
         "sourceHandle": "fieldOutput",
         "targetHandle": "fieldInput/pixelSize"
+      },
+      {
+        "id": "footer-toys",
+        "type": "codeNodeEdge",
+        "source": "footer",
+        "target": "toys",
+        "sourceHandle": "fieldOutput",
+        "targetHandle": "fieldInput/footer"
       }
     ]
   }

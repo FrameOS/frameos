@@ -27,6 +27,54 @@
         }
       },
       {
+        "id": "state-location",
+        "type": "state",
+        "position": {
+          "x": -320,
+          "y": -700
+        },
+        "data": {
+          "keyword": "location",
+          "value": "Brussels"
+        }
+      },
+      {
+        "id": "state-every",
+        "type": "state",
+        "position": {
+          "x": -320,
+          "y": -630
+        },
+        "data": {
+          "keyword": "every",
+          "value": "6"
+        }
+      },
+      {
+        "id": "state-style",
+        "type": "state",
+        "position": {
+          "x": -320,
+          "y": -560
+        },
+        "data": {
+          "keyword": "style",
+          "value": "surprise"
+        }
+      },
+      {
+        "id": "state-imageModel",
+        "type": "state",
+        "position": {
+          "x": -320,
+          "y": -490
+        },
+        "data": {
+          "keyword": "imageModel",
+          "value": "gpt-image-2"
+        }
+      },
+      {
         "id": "picture",
         "type": "app",
         "position": {
@@ -68,6 +116,38 @@
       }
     ],
     "edges": [
+      {
+        "id": "state-location-edge",
+        "source": "state-location",
+        "target": "paint",
+        "sourceHandle": "fieldOutput",
+        "targetHandle": "fieldInput/location",
+        "type": "codeNodeEdge"
+      },
+      {
+        "id": "state-every-edge",
+        "source": "state-every",
+        "target": "paint",
+        "sourceHandle": "fieldOutput",
+        "targetHandle": "fieldInput/every",
+        "type": "codeNodeEdge"
+      },
+      {
+        "id": "state-style-edge",
+        "source": "state-style",
+        "target": "paint",
+        "sourceHandle": "fieldOutput",
+        "targetHandle": "fieldInput/style",
+        "type": "codeNodeEdge"
+      },
+      {
+        "id": "state-imageModel-edge",
+        "source": "state-imageModel",
+        "target": "paint",
+        "sourceHandle": "fieldOutput",
+        "targetHandle": "fieldInput/imageModel",
+        "type": "codeNodeEdge"
+      },
       {
         "id": "flow-1",
         "source": "render",

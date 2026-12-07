@@ -57,6 +57,30 @@
             "duration": 1800
           }
         }
+      },
+      {
+        "id": "state-location",
+        "type": "state",
+        "position": {
+          "x": -320,
+          "y": -700
+        },
+        "data": {
+          "keyword": "location",
+          "value": "Brussels"
+        }
+      },
+      {
+        "id": "state-temperatureUnit",
+        "type": "state",
+        "position": {
+          "x": -320,
+          "y": -630
+        },
+        "data": {
+          "keyword": "temperatureUnit",
+          "value": "celsius"
+        }
       }
     ],
     "edges": [
@@ -82,6 +106,22 @@
         "target": "picture",
         "sourceHandle": "fieldOutput",
         "targetHandle": "fieldInput/weather",
+        "type": "codeNodeEdge"
+      },
+      {
+        "id": "state-location-forecast",
+        "source": "state-location",
+        "target": "forecast",
+        "sourceHandle": "fieldOutput",
+        "targetHandle": "fieldInput/location",
+        "type": "codeNodeEdge"
+      },
+      {
+        "id": "state-temperatureUnit-forecast",
+        "source": "state-temperatureUnit",
+        "target": "forecast",
+        "sourceHandle": "fieldOutput",
+        "targetHandle": "fieldInput/temperatureUnit",
         "type": "codeNodeEdge"
       }
     ],

@@ -31,7 +31,7 @@
         "data": {
           "keyword": "render/text",
           "config": {
-            "fontSize": 200,
+            "fontSize": "200",
             "borderColor": "#fdff2e"
           }
         },

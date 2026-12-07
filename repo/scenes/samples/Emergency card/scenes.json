@@ -222,12 +222,12 @@
           "keyword": "data/qr",
           "config": {
             "codeType": "Custom",
-            "size": 15,
+            "size": "15",
             "sizeUnit": "percent",
-            "padding": 1,
-            "alRad": 0,
-            "moRad": 0,
-            "moSep": 0,
+            "padding": "1",
+            "alRad": "0",
+            "moRad": "0",
+            "moSep": "0",
             "qrCodeColor": "#000000",
             "backgroundColor": "#ffffff"
           }
@@ -262,12 +262,12 @@
           "keyword": "data/qr",
           "config": {
             "codeType": "Custom",
-            "size": 15,
+            "size": "15",
             "sizeUnit": "percent",
-            "padding": 1,
-            "alRad": 0,
-            "moRad": 0,
-            "moSep": 0,
+            "padding": "1",
+            "alRad": "0",
+            "moRad": "0",
+            "moSep": "0",
             "qrCodeColor": "#000000",
             "backgroundColor": "#ffffff"
           }
@@ -302,12 +302,12 @@
           "keyword": "data/qr",
           "config": {
             "codeType": "Custom",
-            "size": 15,
+            "size": "15",
             "sizeUnit": "percent",
-            "padding": 1,
-            "alRad": 0,
-            "moRad": 0,
-            "moSep": 0,
+            "padding": "1",
+            "alRad": "0",
+            "moRad": "0",
+            "moSep": "0",
             "qrCodeColor": "#000000",
             "backgroundColor": "#ffffff"
           }

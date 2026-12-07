@@ -19,12 +19,7 @@
         "value": "random",
         "persist": "disk",
         "access": "public",
-        "options": [
-          "random",
-          "album",
-          "favorites",
-          "memories"
-        ]
+        "options": ["random", "album", "favorites", "memories"]
       },
       {
         "name": "albumId",
@@ -47,7 +42,7 @@
         "role": "refreshInterval",
         "label": "Seconds per image",
         "type": "float",
-        "value": 300,
+        "value": "300",
         "persist": "disk",
         "access": "public"
       }
@@ -98,6 +93,32 @@
         "height": 130
       },
       {
+        "id": "2e731540-8684-5d32-928a-d356e16cc451",
+        "type": "state",
+        "position": {
+          "x": 120,
+          "y": -180
+        },
+        "data": {
+          "keyword": "mode"
+        },
+        "width": 220,
+        "height": 48
+      },
+      {
+        "id": "2bb40258-38b5-5159-90f0-625a7117f0d1",
+        "type": "state",
+        "position": {
+          "x": 120,
+          "y": -110
+        },
+        "data": {
+          "keyword": "albumId"
+        },
+        "width": 220,
+        "height": 48
+      },
+      {
         "id": "22697dfe-0c03-5d6d-a07b-23a38d1469e1",
         "type": "app",
         "position": {
@@ -141,6 +162,20 @@
         "targetHandle": "fieldInput/image"
       },
       {
+        "id": "1cba365e-b69b-55f5-943b-beb6d0526ed8",
+        "source": "2e731540-8684-5d32-928a-d356e16cc451",
+        "sourceHandle": "fieldOutput",
+        "target": "044dfc61-e7bd-53dd-a995-caee4614c817",
+        "targetHandle": "fieldInput/mode"
+      },
+      {
+        "id": "af33cb67-f7fc-5eaa-881b-3ef9b26eddb6",
+        "source": "2bb40258-38b5-5159-90f0-625a7117f0d1",
+        "sourceHandle": "fieldOutput",
+        "target": "044dfc61-e7bd-53dd-a995-caee4614c817",
+        "targetHandle": "fieldInput/albumId"
+      },
+      {
         "id": "ccc150da-ac66-5cf2-bd2a-482cdb7849c4",
         "source": "b7440734-9be1-5919-b5e5-112ba05ff349",
         "sourceHandle": "next",
@@ -161,20 +196,13 @@
         "description": "Photos from a self-hosted Immich server: random, from one album or person, favorites, or today's memories.",
         "category": "data",
         "version": "1.0.0",
-        "settings": [
-          "immich"
-        ],
+        "settings": ["immich"],
         "fields": [
           {
             "name": "mode",
             "type": "select",
             "value": "random",
-            "options": [
-              "random",
-              "album",
-              "favorites",
-              "memories"
-            ],
+            "options": ["random", "album", "favorites", "memories"],
             "label": "Mode",
             "hint": "random picks from the whole library."
           },
@@ -205,11 +233,7 @@
             "name": "saveAssets",
             "type": "select",
             "value": "auto",
-            "options": [
-              "auto",
-              "always",
-              "never"
-            ],
+            "options": ["auto", "always", "never"],
             "label": "Save asset",
             "hint": "Saves the photo to the frame's assets folder. auto follows the frame's setting. ESP32 frames never save."
           },
@@ -217,10 +241,7 @@
             "name": "previewSize",
             "type": "select",
             "value": "preview",
-            "options": [
-              "preview",
-              "fullsize"
-            ],
+            "options": ["preview", "fullsize"],
             "label": "Image size",
             "hint": "preview is resized by Immich and much lighter on memory; fullsize downloads the original."
           }

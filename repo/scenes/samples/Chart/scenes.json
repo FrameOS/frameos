@@ -46,7 +46,7 @@
         "role": "refreshInterval",
         "label": "Refresh interval in seconds",
         "type": "float",
-        "value": 900,
+        "value": "900",
         "persist": "disk",
         "access": "public"
       },
@@ -116,6 +116,45 @@
         }
       },
       {
+        "id": "1f9266f6-a68a-591c-b50a-c9c9f61d50bf",
+        "type": "state",
+        "position": {
+          "x": 120,
+          "y": -140
+        },
+        "data": {
+          "keyword": "data"
+        },
+        "width": 220,
+        "height": 48
+      },
+      {
+        "id": "9da2fbfc-bd06-5765-b916-b85131766045",
+        "type": "state",
+        "position": {
+          "x": 120,
+          "y": -70
+        },
+        "data": {
+          "keyword": "chartType"
+        },
+        "width": 220,
+        "height": 48
+      },
+      {
+        "id": "d291ba9f-76a6-5f1e-90df-7b5a3e392b44",
+        "type": "state",
+        "position": {
+          "x": 120,
+          "y": 0
+        },
+        "data": {
+          "keyword": "title"
+        },
+        "width": 220,
+        "height": 48
+      },
+      {
         "id": "1df2b991-1dd6-5e63-9d60-3d7028ffd917",
         "type": "app",
         "position": {
@@ -150,6 +189,27 @@
         "sourceHandle": "next",
         "target": "20206dfe-458d-59ae-9310-0ba29b157e57",
         "targetHandle": "prev"
+      },
+      {
+        "id": "808b8b6d-37f9-58f3-a7bf-42380ea0d281",
+        "source": "1f9266f6-a68a-591c-b50a-c9c9f61d50bf",
+        "sourceHandle": "fieldOutput",
+        "target": "20206dfe-458d-59ae-9310-0ba29b157e57-chart",
+        "targetHandle": "fieldInput/data"
+      },
+      {
+        "id": "9a23f80c-6fc9-5f62-9731-7b3b7a50f468",
+        "source": "9da2fbfc-bd06-5765-b916-b85131766045",
+        "sourceHandle": "fieldOutput",
+        "target": "20206dfe-458d-59ae-9310-0ba29b157e57-chart",
+        "targetHandle": "fieldInput/chartType"
+      },
+      {
+        "id": "614bef06-66ae-5eca-9955-fb6b57d41041",
+        "source": "d291ba9f-76a6-5f1e-90df-7b5a3e392b44",
+        "sourceHandle": "fieldOutput",
+        "target": "20206dfe-458d-59ae-9310-0ba29b157e57-chart",
+        "targetHandle": "fieldInput/title"
       },
       {
         "id": "1aa1e81a-58ff-5184-a080-301c2df47e3a",

@@ -27,6 +27,114 @@
         }
       },
       {
+        "id": "date-style-state",
+        "type": "state",
+        "data": {
+          "keyword": "dateStyle",
+          "value": "weekday-month-day"
+        },
+        "position": {
+          "x": 323,
+          "y": -606
+        }
+      },
+      {
+        "id": "subtitle-state",
+        "type": "state",
+        "data": {
+          "keyword": "subtitle",
+          "value": ""
+        },
+        "position": {
+          "x": 299,
+          "y": -670
+        }
+      },
+      {
+        "id": "text-color-state",
+        "type": "state",
+        "data": {
+          "keyword": "textColor",
+          "value": "#F7F1E3"
+        },
+        "position": {
+          "x": 203,
+          "y": -926
+        }
+      },
+      {
+        "id": "date-color-state",
+        "type": "state",
+        "data": {
+          "keyword": "dateColor",
+          "value": "#D8CBA8"
+        },
+        "position": {
+          "x": 179,
+          "y": -990
+        }
+      },
+      {
+        "id": "accent-color-state",
+        "type": "state",
+        "data": {
+          "keyword": "accentColor",
+          "value": "#D9A441"
+        },
+        "position": {
+          "x": 155,
+          "y": -1054
+        }
+      },
+      {
+        "id": "background-start-state",
+        "type": "state",
+        "data": {
+          "keyword": "backgroundStart",
+          "value": "#132238"
+        },
+        "position": {
+          "x": 131,
+          "y": -1118
+        }
+      },
+      {
+        "id": "background-end-state",
+        "type": "state",
+        "data": {
+          "keyword": "backgroundEnd",
+          "value": "#2A1E3F"
+        },
+        "position": {
+          "x": 107,
+          "y": -1182
+        }
+      },
+      {
+        "id": "background-style-state",
+        "type": "state",
+        "data": {
+          "keyword": "backgroundStyle",
+          "value": "poster-dither"
+        },
+        "position": {
+          "x": 83,
+          "y": -1246
+        }
+      },
+      {
+        "id": "font-family-state",
+        "type": "state",
+        "data": {
+          "keyword": "fontFamily",
+          "value": "PTSans-Bold.ttf"
+        },
+        "position": {
+          "x": 59,
+          "y": -1310
+        }
+      },
+      {
         "id": "clock-time",
         "type": "app",
         "data": {
@@ -61,7 +169,21 @@
           "keyword": "typographicClockPanel",
           "config": {
             "time": "--:--",
-            "dateRaw": "2026-08-24"
+            "dateRaw": "2026-08-24",
+            "dateStyle": "weekday-month-day",
+            "subtitle": "",
+            "theme": "midnight-gallery",
+            "backgroundGradient": "true",
+            "decorativeElements": "true",
+            "ornamentalDetails": "true",
+            "dateBox": "true",
+            "textColor": "#F7F1E3",
+            "dateColor": "#D8CBA8",
+            "accentColor": "#D9A441",
+            "backgroundStart": "#132238",
+            "backgroundEnd": "#2A1E3F",
+            "backgroundStyle": "poster-dither",
+            "fontFamily": "PTSans-Bold.ttf"
           }
         },
         "position": {
@@ -76,14 +198,50 @@
           "keyword": "render/image",
           "config": {
             "placement": "stretch",
-            "offsetX": 0,
-            "offsetY": 0,
+            "offsetX": "0",
+            "offsetY": "0",
             "blendMode": "normal"
           }
         },
         "position": {
           "x": 390,
           "y": 0
+        }
+      },
+      {
+        "id": "theme-state",
+        "type": "state",
+        "data": {
+          "keyword": "theme",
+          "value": "midnight-gallery"
+        },
+        "position": {
+          "x": 275,
+          "y": -734
+        }
+      },
+      {
+        "id": "background-gradient-state",
+        "type": "state",
+        "data": {
+          "keyword": "backgroundGradient",
+          "value": "true"
+        },
+        "position": {
+          "x": 251,
+          "y": -798
+        }
+      },
+      {
+        "id": "decorative-elements-state",
+        "type": "state",
+        "data": {
+          "keyword": "decorativeElements",
+          "value": "true"
+        },
+        "position": {
+          "x": 227,
+          "y": -862
         }
       },
       {
@@ -114,6 +272,30 @@
         },
         "width": 340,
         "height": 260
+      },
+      {
+        "id": "ornamental-details-state",
+        "type": "state",
+        "data": {
+          "keyword": "ornamentalDetails",
+          "value": "true"
+        },
+        "position": {
+          "x": 203,
+          "y": -900
+        }
+      },
+      {
+        "id": "date-box-state",
+        "type": "state",
+        "data": {
+          "keyword": "dateBox",
+          "value": "true"
+        },
+        "position": {
+          "x": 179,
+          "y": -450
+        }
       }
     ],
     "edges": [
@@ -142,12 +324,108 @@
         "targetHandle": "fieldInput/dateRaw"
       },
       {
+        "id": "date-style-to-panel",
+        "type": "codeNodeEdge",
+        "source": "date-style-state",
+        "target": "clock-panel",
+        "sourceHandle": "fieldOutput",
+        "targetHandle": "fieldInput/dateStyle"
+      },
+      {
+        "id": "subtitle-to-panel",
+        "type": "codeNodeEdge",
+        "source": "subtitle-state",
+        "target": "clock-panel",
+        "sourceHandle": "fieldOutput",
+        "targetHandle": "fieldInput/subtitle"
+      },
+      {
+        "id": "text-color-to-panel",
+        "type": "codeNodeEdge",
+        "source": "text-color-state",
+        "target": "clock-panel",
+        "sourceHandle": "fieldOutput",
+        "targetHandle": "fieldInput/textColor"
+      },
+      {
+        "id": "date-color-to-panel",
+        "type": "codeNodeEdge",
+        "source": "date-color-state",
+        "target": "clock-panel",
+        "sourceHandle": "fieldOutput",
+        "targetHandle": "fieldInput/dateColor"
+      },
+      {
+        "id": "accent-color-to-panel",
+        "type": "codeNodeEdge",
+        "source": "accent-color-state",
+        "target": "clock-panel",
+        "sourceHandle": "fieldOutput",
+        "targetHandle": "fieldInput/accentColor"
+      },
+      {
+        "id": "background-start-to-panel",
+        "type": "codeNodeEdge",
+        "source": "background-start-state",
+        "target": "clock-panel",
+        "sourceHandle": "fieldOutput",
+        "targetHandle": "fieldInput/backgroundStart"
+      },
+      {
+        "id": "background-end-to-panel",
+        "type": "codeNodeEdge",
+        "source": "background-end-state",
+        "target": "clock-panel",
+        "sourceHandle": "fieldOutput",
+        "targetHandle": "fieldInput/backgroundEnd"
+      },
+      {
+        "id": "background-style-to-panel",
+        "type": "codeNodeEdge",
+        "source": "background-style-state",
+        "target": "clock-panel",
+        "sourceHandle": "fieldOutput",
+        "targetHandle": "fieldInput/backgroundStyle"
+      },
+      {
+        "id": "font-family-to-panel",
+        "type": "codeNodeEdge",
+        "source": "font-family-state",
+        "target": "clock-panel",
+        "sourceHandle": "fieldOutput",
+        "targetHandle": "fieldInput/fontFamily"
+      },
+      {
         "id": "panel-to-paint",
         "type": "codeNodeEdge",
         "source": "clock-panel",
         "target": "paint-clock",
         "sourceHandle": "fieldOutput",
         "targetHandle": "fieldInput/image"
+      },
+      {
+        "id": "theme-to-panel",
+        "type": "codeNodeEdge",
+        "source": "theme-state",
+        "target": "clock-panel",
+        "sourceHandle": "fieldOutput",
+        "targetHandle": "fieldInput/theme"
+      },
+      {
+        "id": "background-gradient-to-panel",
+        "type": "codeNodeEdge",
+        "source": "background-gradient-state",
+        "target": "clock-panel",
+        "sourceHandle": "fieldOutput",
+        "targetHandle": "fieldInput/backgroundGradient"
+      },
+      {
+        "id": "decorative-elements-to-panel",
+        "type": "codeNodeEdge",
+        "source": "decorative-elements-state",
+        "target": "clock-panel",
+        "sourceHandle": "fieldOutput",
+        "targetHandle": "fieldInput/decorativeElements"
       },
       {
         "id": "time-format-to-format-code",
@@ -164,6 +442,22 @@
         "target": "clock-time",
         "sourceHandle": "fieldOutput",
         "targetHandle": "fieldInput/format"
+      },
+      {
+        "id": "ornamental-details-to-panel",
+        "type": "codeNodeEdge",
+        "source": "ornamental-details-state",
+        "target": "clock-panel",
+        "sourceHandle": "fieldOutput",
+        "targetHandle": "fieldInput/ornamentalDetails"
+      },
+      {
+        "id": "date-box-to-panel",
+        "type": "codeNodeEdge",
+        "source": "date-box-state",
+        "target": "clock-panel",
+        "sourceHandle": "fieldOutput",
+        "targetHandle": "fieldInput/dateBox"
       }
     ],
     "fields": [
@@ -327,7 +621,7 @@
         "name": "backgroundGradient",
         "type": "boolean",
         "label": "Background gradient",
-        "value": true,
+        "value": "true",
         "access": "public",
         "persist": "disk"
       },
@@ -335,7 +629,7 @@
         "name": "decorativeElements",
         "type": "boolean",
         "label": "Background texture",
-        "value": true,
+        "value": "true",
         "access": "public",
         "persist": "disk"
       },
@@ -344,7 +638,7 @@
         "type": "boolean",
         "label": "Ornamental frame details",
         "description": "Show the border, horizon shape, and side accent marks.",
-        "value": true,
+        "value": "true",
         "access": "public",
         "persist": "disk"
       },
@@ -353,7 +647,7 @@
         "type": "boolean",
         "label": "Date box and rule",
         "description": "Show the box around the date text and the line above it.",
-        "value": true,
+        "value": "true",
         "access": "public",
         "persist": "disk",
         "showIf": [

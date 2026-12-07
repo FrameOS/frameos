@@ -57,6 +57,42 @@
             "duration": 1800
           }
         }
+      },
+      {
+        "id": "state-cities-lookup",
+        "type": "state",
+        "position": {
+          "x": -320,
+          "y": -700
+        },
+        "data": {
+          "keyword": "cities",
+          "value": "San Francisco\nNew York\nLondon\nBrussels\nDubai\nTokyo\nSydney"
+        }
+      },
+      {
+        "id": "state-temperatureUnit-lookup",
+        "type": "state",
+        "position": {
+          "x": -320,
+          "y": -630
+        },
+        "data": {
+          "keyword": "temperatureUnit",
+          "value": "celsius"
+        }
+      },
+      {
+        "id": "state-clock-picture",
+        "type": "state",
+        "position": {
+          "x": 40,
+          "y": -560
+        },
+        "data": {
+          "keyword": "clock",
+          "value": "24h"
+        }
       }
     ],
     "edges": [
@@ -82,6 +118,30 @@
         "target": "picture",
         "sourceHandle": "fieldOutput",
         "targetHandle": "fieldInput/cities",
+        "type": "codeNodeEdge"
+      },
+      {
+        "id": "state-cities-lookup-edge",
+        "source": "state-cities-lookup",
+        "target": "lookup",
+        "sourceHandle": "fieldOutput",
+        "targetHandle": "fieldInput/cities",
+        "type": "codeNodeEdge"
+      },
+      {
+        "id": "state-temperatureUnit-lookup-edge",
+        "source": "state-temperatureUnit-lookup",
+        "target": "lookup",
+        "sourceHandle": "fieldOutput",
+        "targetHandle": "fieldInput/temperatureUnit",
+        "type": "codeNodeEdge"
+      },
+      {
+        "id": "state-clock-picture-edge",
+        "source": "state-clock-picture",
+        "target": "picture",
+        "sourceHandle": "fieldOutput",
+        "targetHandle": "fieldInput/clock",
         "type": "codeNodeEdge"
       }
     ],

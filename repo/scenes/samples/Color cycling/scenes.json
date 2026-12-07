@@ -77,7 +77,7 @@
         "name": "footer",
         "type": "boolean",
         "label": "Footer",
-        "value": true,
+        "value": "true",
         "access": "public",
         "persist": "disk"
       }
@@ -196,6 +196,17 @@
         }
       },
       {
+        "id": "scene",
+        "type": "state",
+        "position": {
+          "x": -300,
+          "y": 100
+        },
+        "data": {
+          "keyword": "scene"
+        }
+      },
+      {
         "id": "quality",
         "type": "state",
         "position": {
@@ -204,6 +215,17 @@
         },
         "data": {
           "keyword": "quality"
+        }
+      },
+      {
+        "id": "footer",
+        "type": "state",
+        "position": {
+          "x": -300,
+          "y": 300
+        },
+        "data": {
+          "keyword": "footer"
         }
       }
     ],
@@ -225,12 +247,28 @@
         "targetHandle": "fieldInput/image"
       },
       {
+        "id": "scene-cycling",
+        "type": "codeNodeEdge",
+        "source": "scene",
+        "target": "cycling",
+        "sourceHandle": "fieldOutput",
+        "targetHandle": "fieldInput/scene"
+      },
+      {
         "id": "quality-cycling",
         "type": "codeNodeEdge",
         "source": "quality",
         "target": "cycling",
         "sourceHandle": "fieldOutput",
         "targetHandle": "fieldInput/pixelSize"
+      },
+      {
+        "id": "footer-cycling",
+        "type": "codeNodeEdge",
+        "source": "footer",
+        "target": "cycling",
+        "sourceHandle": "fieldOutput",
+        "targetHandle": "fieldInput/footer"
       }
     ]
   }

@@ -831,9 +831,10 @@ runtime's, on both planes.
     app's field its node neither sets nor wires reads the scene's field of
     that name, live (`sceneFieldsOf` / `takeSceneFields`); both planes give
     a runtime before 2026.12.3 the state node and edge back;
-    `convert_scene_fields.py` took the 206 forwarding state nodes out of the
-    samples (Analog clock face's 15 among them), and with them six more
-    scenes became one app. The editor makes no such node by itself (it never
+    `convert_scene_fields.py` takes out the forwarding state nodes; it ran
+    over the samples, but only the six scenes that became one app without
+    theirs keep the change: the diagrams among the samples are as they were
+    (2026-12-07, the owner's call). The editor makes no such node by itself (it never
     did; the scene guide and the AIs now say to declare a field once).
 - [x] **1.3 Typed config values.** Numbers and booleans as JSON numbers and
   booleans in scenes.json; the runtime reads both forms while frames in the
@@ -841,7 +842,8 @@ runtime's, on both planes.
   - **Done (2026-12-04)**, `docs/scene-apps.md` "Typed values",
     `docs/scene-value-fixtures.json`: the editor saves and compares values
     typed (`typedSceneForSave`), the cloud's lint asks the AI for them, the
-    repo's 320 string numbers and booleans are JSON; every supported runtime
+    samples written as one app have theirs as JSON (the diagrams were put
+    back as they were, 2026-12-07); every supported runtime
     already read both, so nothing is lowered and the image is unchanged.
 - [ ] **1.4 Shared packages.** A scene app can `import` from
   `@frameos/<package>`, resolved by the module loader from packages on the

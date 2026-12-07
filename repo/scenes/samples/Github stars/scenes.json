@@ -156,21 +156,8 @@
         "type": "string",
         "value": "FrameOS/frameos"
       },
-      {
-        "access": "private",
-        "label": "Stars",
-        "name": "stars",
-        "persist": "disk",
-        "type": "integer",
-        "value": 0
-      },
-      {
-        "name": "response",
-        "label": "response",
-        "type": "json",
-        "persist": "disk",
-        "access": "private"
-      },
+      { "access": "private", "label": "Stars", "name": "stars", "persist": "disk", "type": "integer", "value": "0" },
+      { "name": "response", "label": "response", "type": "json", "persist": "disk", "access": "private" },
       {
         "name": "seconds",
         "role": "refreshInterval",
@@ -178,94 +165,52 @@
         "type": "float",
         "persist": "disk",
         "access": "public",
-        "value": 300
+        "value": "300"
       }
     ],
     "id": "11537a0c-0dc6-4753-9c24-ad944619fb0d",
     "name": "GitHub stars",
     "nodes": [
       {
-        "data": {
-          "keyword": "render"
-        },
+        "data": { "keyword": "render" },
         "dragging": false,
         "height": 134,
         "id": "463556ab-e4fe-40c7-93f3-40bc723f454e",
-        "position": {
-          "x": -240.2665292262411,
-          "y": -12.066144998763349
-        },
-        "positionAbsolute": {
-          "x": -240.2665292262411,
-          "y": -12.066144998763349
-        },
+        "position": { "x": -240.2665292262411, "y": -12.066144998763349 },
+        "positionAbsolute": { "x": -240.2665292262411, "y": -12.066144998763349 },
         "selected": false,
         "type": "event",
         "width": 237
       },
       {
-        "data": {
-          "config": {
-            "richText": "basic-caret"
-          },
-          "keyword": "render/text"
-        },
+        "data": { "config": { "richText": "basic-caret" }, "keyword": "render/text" },
         "dragging": false,
         "height": 414,
         "id": "7bae8fb3-f31c-4966-ab75-3b77fba06f79",
-        "position": {
-          "x": 1407.380619333796,
-          "y": 33.235136185818135
-        },
-        "positionAbsolute": {
-          "x": 1407.380619333796,
-          "y": 33.235136185818135
-        },
+        "position": { "x": 1407.380619333796, "y": 33.235136185818135 },
+        "positionAbsolute": { "x": 1407.380619333796, "y": 33.235136185818135 },
         "selected": false,
         "type": "app",
         "width": 418
       },
       {
-        "data": {
-          "config": {
-            "position": "right",
-            "vAlign": "bottom"
-          },
-          "keyword": "render/text"
-        },
+        "data": { "config": { "position": "right", "vAlign": "bottom" }, "keyword": "render/text" },
         "dragging": false,
         "height": 414,
         "id": "a5ec0784-99ef-45bc-b7fb-1350bcfed5fa",
-        "position": {
-          "x": 1942.2644031685622,
-          "y": 41.43591166035668
-        },
-        "positionAbsolute": {
-          "x": 1942.2644031685622,
-          "y": 41.43591166035668
-        },
+        "position": { "x": 1942.2644031685622, "y": 41.43591166035668 },
+        "positionAbsolute": { "x": 1942.2644031685622, "y": 41.43591166035668 },
         "selected": false,
         "type": "app",
         "width": 418
       },
       {
-        "data": {
-          "config": {
-            "format": "{year/4}-{month/2}-{day/2}"
-          },
-          "keyword": "clock"
-        },
+        "data": { "config": { "format": "{year/4}-{month/2}-{day/2}" }, "keyword": "clock" },
         "dragging": false,
         "height": 140,
         "id": "3a48f3b9-2c00-4547-95e4-64ac1429b05e",
-        "position": {
-          "x": 1888.4164476374804,
-          "y": -169.31892344351013
-        },
-        "positionAbsolute": {
-          "x": 1888.4164476374804,
-          "y": -169.31892344351013
-        },
+        "position": { "x": 1888.4164476374804, "y": -169.31892344351013 },
+        "positionAbsolute": { "x": 1888.4164476374804, "y": -169.31892344351013 },
         "selected": false,
         "type": "app",
         "width": 354
@@ -273,121 +218,61 @@
       {
         "data": {
           "codeArgs": [
-            {
-              "name": "stars",
-              "type": "integer"
-            },
-            {
-              "name": "repository",
-              "type": "string"
-            },
-            {
-              "name": "date",
-              "type": "string"
-            }
+            { "name": "stars", "type": "integer" },
+            { "name": "repository", "type": "string" },
+            { "name": "date", "type": "string" }
           ],
-          "codeOutputs": [
-            {
-              "name": "text",
-              "type": "string"
-            }
-          ],
+          "codeOutputs": [{ "name": "text", "type": "string" }],
           "codeJS": "(() => {\n  // The repository's name over its count, the count as big as the panel\n  // allows: each line's size from the room it has (the face's letters are\n  // about 0.6 of the size wide). On a round panel the date goes under them.\n  const W = context.imageWidth, H = context.imageHeight\n  const round = context.round === true\n  const name = String(repository || '')\n  const head = Math.max(12, Math.round(Math.min(H * 0.075, (W * 0.8) / (0.58 * Math.max(10, name.length)))))\n  const when = round && date ? `\\n^(${Math.max(14, Math.round(Math.min(W, H) / 28))})${date}` : ''\n  if (!(stars >= 0)) return `^(${head})${name}\\n^(${head})Could not fetch the stars${when}`\n  const count = String(stars).replace(/\\B(?=(\\d{3})+(?!\\d))/g, ',')\n  const big = Math.round(Math.min(H * (round ? 0.3 : 0.4), (W * 0.8) / (0.6 * Math.max(2, count.length))))\n  return `^(${head})${name}\\n^(${big})${count}\\n^(${head})${stars === 1 ? 'star' : 'stars'}${when}`\n})()"
         },
         "dragging": false,
         "height": 146,
         "id": "aafa48a0-4b6a-4023-9ed1-18e443a539fa",
-        "position": {
-          "x": 1349.1031999557708,
-          "y": -147.36992754157697
-        },
-        "positionAbsolute": {
-          "x": 1349.1031999557708,
-          "y": -147.36992754157697
-        },
+        "position": { "x": 1349.1031999557708, "y": -147.36992754157697 },
+        "positionAbsolute": { "x": 1349.1031999557708, "y": -147.36992754157697 },
         "resizing": false,
         "selected": false,
-        "style": {
-          "height": 146,
-          "width": 486
-        },
+        "style": { "height": 146, "width": 486 },
         "type": "code",
         "width": 486
       },
       {
-        "data": {
-          "keyword": "repository"
-        },
+        "data": { "keyword": "repository" },
         "dragging": false,
         "height": 48,
         "id": "e4740c02-cac4-4744-adc6-cbde64b81dc0",
-        "position": {
-          "x": -1.9547642767449531,
-          "y": -107.81168948374423
-        },
-        "positionAbsolute": {
-          "x": -1.9547642767449531,
-          "y": -107.81168948374423
-        },
+        "position": { "x": -1.9547642767449531, "y": -107.81168948374423 },
+        "positionAbsolute": { "x": -1.9547642767449531, "y": -107.81168948374423 },
         "selected": false,
         "type": "state",
         "width": 192
       },
       {
-        "data": {
-          "keyword": "stars"
-        },
+        "data": { "keyword": "stars" },
         "dragging": false,
         "height": 48,
         "id": "ae79d8ed-f602-4a40-9b23-b9797072725a",
-        "position": {
-          "x": 1345.540499473972,
-          "y": -236.50327220731674
-        },
-        "positionAbsolute": {
-          "x": 1345.540499473972,
-          "y": -236.50327220731674
-        },
+        "position": { "x": 1345.540499473972, "y": -236.50327220731674 },
+        "positionAbsolute": { "x": 1345.540499473972, "y": -236.50327220731674 },
         "selected": false,
         "type": "state",
         "width": 147
       },
       {
         "id": "d86b1289-1a9e-4121-84cb-221f8f69914a",
-        "position": {
-          "x": 908.7696242005394,
-          "y": 1.4379972373182568
-        },
-        "data": {
-          "keyword": "logic/setAsState",
-          "config": {
-            "stateKey": "stars",
-            "debugLog": true
-          }
-        },
+        "position": { "x": 908.7696242005394, "y": 1.4379972373182568 },
+        "data": { "keyword": "logic/setAsState", "config": { "stateKey": "stars", "debugLog": "true" } },
         "type": "app",
         "width": 354,
         "height": 162,
         "selected": false,
-        "positionAbsolute": {
-          "x": 908.7696242005394,
-          "y": 1.4379972373182568
-        },
+        "positionAbsolute": { "x": 908.7696242005394, "y": 1.4379972373182568 },
         "dragging": false
       },
       {
         "id": "ed5bcd16-4ad2-453c-8e1e-33ceb5ecb474",
-        "position": {
-          "x": 478.74683629875585,
-          "y": -2.783445113100804
-        },
-        "data": {
-          "keyword": "logic/setAsState",
-          "config": {
-            "stateKey": "response",
-            "debugLog": true
-          }
-        },
+        "position": { "x": 478.74683629875585, "y": -2.783445113100804 },
+        "data": { "keyword": "logic/setAsState", "config": { "stateKey": "response", "debugLog": "true" } },
         "type": "app",
         "width": 354,
         "height": 162,
@@ -395,30 +280,18 @@
       },
       {
         "id": "bea1c24b-2c81-44e7-99ae-7675f6183769",
-        "position": {
-          "x": 448.6032760678311,
-          "y": -135.34238227525793
-        },
-        "data": {
-          "keyword": "data/parseJson",
-          "config": {}
-        },
+        "position": { "x": 448.6032760678311, "y": -135.34238227525793 },
+        "data": { "keyword": "data/parseJson", "config": {} },
         "type": "app",
         "width": 204,
         "height": 112,
         "selected": false,
-        "positionAbsolute": {
-          "x": 448.6032760678311,
-          "y": -135.34238227525793
-        },
+        "positionAbsolute": { "x": 448.6032760678311, "y": -135.34238227525793 },
         "dragging": false
       },
       {
         "id": "42bbb7ef-cac9-4ee5-a773-a575df4a23f5",
-        "position": {
-          "x": 407.69887301982334,
-          "y": -274.30497720026017
-        },
+        "position": { "x": 407.69887301982334, "y": -274.30497720026017 },
         "data": {
           "keyword": "data/downloadUrl",
           "config": {},
@@ -436,189 +309,101 @@
         "width": 227,
         "height": 112,
         "selected": false,
-        "positionAbsolute": {
-          "x": 407.69887301982334,
-          "y": -274.30497720026017
-        },
+        "positionAbsolute": { "x": 407.69887301982334, "y": -274.30497720026017 },
         "dragging": false
       },
       {
         "id": "09bf70cb-a700-47b8-aa54-33ab8a1a974f",
-        "position": {
-          "x": 373.8644416455458,
-          "y": -413.8239976091653
-        },
+        "position": { "x": 373.8644416455458, "y": -413.8239976091653 },
         "data": {
           "code": "\"https://api.github.com/repos/\" & repository",
-          "codeArgs": [
-            {
-              "name": "repository",
-              "type": "string"
-            }
-          ],
-          "codeOutputs": [
-            {
-              "name": "url",
-              "type": "text"
-            }
-          ],
+          "codeArgs": [{ "name": "repository", "type": "string" }],
+          "codeOutputs": [{ "name": "url", "type": "text" }],
           "codeJS": "\"https://api.github.com/repos/\" + repository"
         },
         "type": "code",
-        "style": {
-          "width": 300,
-          "height": 119
-        },
+        "style": { "width": 300, "height": 119 },
         "width": 300,
         "height": 119,
         "selected": false,
-        "positionAbsolute": {
-          "x": 373.8644416455458,
-          "y": -413.8239976091653
-        },
+        "positionAbsolute": { "x": 373.8644416455458, "y": -413.8239976091653 },
         "dragging": false
       },
       {
         "id": "9cb6c5e7-2b6c-4ab8-9bb4-21ccfa601bfc",
-        "position": {
-          "x": 370.94040298154374,
-          "y": -482.3908512189293
-        },
-        "data": {
-          "keyword": "repository"
-        },
+        "position": { "x": 370.94040298154374, "y": -482.3908512189293 },
+        "data": { "keyword": "repository" },
         "type": "state",
         "width": 192,
         "height": 48,
         "selected": false,
-        "positionAbsolute": {
-          "x": 370.94040298154374,
-          "y": -482.3908512189293
-        },
+        "positionAbsolute": { "x": 370.94040298154374, "y": -482.3908512189293 },
         "dragging": false
       },
       {
         "id": "78f163a1-a745-44b8-9d17-4a30bc22d2ab",
-        "position": {
-          "x": 878.0620839771876,
-          "y": -145.12543465164183
-        },
+        "position": { "x": 878.0620839771876, "y": -145.12543465164183 },
         "data": {
           "code": "(if state{\"response\"}{\"stargazers_count\"}.isNil: %(-1) else: state{\"response\"}{\"stargazers_count\"})",
           "codeArgs": [],
-          "codeOutputs": [
-            {
-              "name": "valueJson",
-              "type": "json"
-            }
-          ],
+          "codeOutputs": [{ "name": "valueJson", "type": "json" }],
           "codeJS": "typeof state.response?.stargazers_count === 'number' ? state.response.stargazers_count : -1"
         },
         "type": "code",
-        "style": {
-          "width": 334,
-          "height": 119
-        },
+        "style": { "width": 334, "height": 119 },
         "width": 334,
         "height": 119,
         "selected": false,
-        "positionAbsolute": {
-          "x": 878.0620839771876,
-          "y": -145.12543465164183
-        },
+        "positionAbsolute": { "x": 878.0620839771876, "y": -145.12543465164183 },
         "dragging": false,
         "resizing": false
       },
       {
         "id": "1b4a231b-bb77-4070-8628-698e0f718d36",
-        "position": {
-          "x": 2454.505777309091,
-          "y": 38.689704882968755
-        },
-        "data": {
-          "keyword": "logic/nextSleepDuration",
-          "config": {}
-        },
+        "position": { "x": 2454.505777309091, "y": 38.689704882968755 },
+        "data": { "keyword": "logic/nextSleepDuration", "config": {} },
         "type": "app",
         "width": 289,
         "height": 78,
         "selected": false,
-        "positionAbsolute": {
-          "x": 2454.505777309091,
-          "y": 38.689704882968755
-        },
+        "positionAbsolute": { "x": 2454.505777309091, "y": 38.689704882968755 },
         "dragging": false
       },
       {
         "id": "b42f3fb0-ef8a-4e78-8475-3836d5b6d831",
-        "position": {
-          "x": 2401.890136191655,
-          "y": -38.308794313278554
-        },
-        "data": {
-          "keyword": "seconds"
-        },
+        "position": { "x": 2401.890136191655, "y": -38.308794313278554 },
+        "data": { "keyword": "seconds" },
         "type": "state",
         "width": 315,
         "height": 48,
         "selected": false,
-        "positionAbsolute": {
-          "x": 2401.890136191655,
-          "y": -38.308794313278554
-        },
+        "positionAbsolute": { "x": 2401.890136191655, "y": -38.308794313278554 },
         "dragging": false
       },
       {
         "id": "date-size",
         "type": "code",
-        "position": {
-          "x": 1942.26,
-          "y": -260
-        },
-        "style": {
-          "height": 119,
-          "width": 300
-        },
+        "position": { "x": 1942.26, "y": -260 },
+        "style": { "height": 119, "width": 300 },
         "width": 300,
         "height": 119,
         "data": {
           "codeJS": "Math.max(14, Math.round(Math.min(context.imageWidth, context.imageHeight) / 28))",
           "codeArgs": [],
-          "codeOutputs": [
-            {
-              "name": "fontSize",
-              "type": "float"
-            }
-          ]
+          "codeOutputs": [{ "name": "fontSize", "type": "float" }]
         }
       },
       {
         "id": "date-text",
         "type": "code",
-        "position": {
-          "x": 1942.26,
-          "y": -120
-        },
-        "style": {
-          "height": 119,
-          "width": 300
-        },
+        "position": { "x": 1942.26, "y": -120 },
+        "style": { "height": 119, "width": 300 },
         "width": 300,
         "height": 119,
         "data": {
           "codeJS": "context.round === true ? '' : date",
-          "codeArgs": [
-            {
-              "name": "date",
-              "type": "string"
-            }
-          ],
-          "codeOutputs": [
-            {
-              "name": "text",
-              "type": "string"
-            }
-          ]
+          "codeArgs": [{ "name": "date", "type": "string" }],
+          "codeOutputs": [{ "name": "text", "type": "string" }]
         }
       }
     ],
@@ -664,21 +449,10 @@
             "required": false,
             "label": "Custom format",
             "placeholder": "{weekday/3} {day/2}.{month/2}",
-            "showIf": [
-              {
-                "field": "format",
-                "operator": "eq",
-                "value": "custom"
-              }
-            ]
+            "showIf": [{ "field": "format", "operator": "eq", "value": "custom" }]
           }
         ],
-        "output": [
-          {
-            "name": "time",
-            "type": "string"
-          }
-        ],
+        "output": [{ "name": "time", "type": "string" }],
         "origin": "repo/apps/text/clock",
         "sources": {
           "app.test.ts": "import { formatTime, get } from './app'\n\n// Tuesday 12 March 2024, 14:40:37 in the zone the test runs in.\nconst at = new Date(2024, 2, 12, 14, 40, 37)\n\nfunction clock(config: Record<string, unknown>, frame: Record<string, unknown> = {}) {\n  const real = Date.now\n  Date.now = () => at.getTime()\n  try {\n    return get(makeApp({ config, frame }))\n  } finally {\n    Date.now = real\n  }\n}\n\ndescribe('clock', () => {\n  it('shows its presets', () => {\n    expect(clock({ format: '{hour/2}:{minute/2}' })).toBe('14:40')\n    expect(clock({ format: '{hour/2}:{minute/2}:{second/2}' })).toBe('14:40:37')\n    expect(clock({ format: '{hour/ap}:{minute/2} {am/pm}' })).toBe('2:40 pm')\n    expect(clock({ format: '{year/4}-{month/2}-{day/2}' })).toBe('2024-03-12')\n    expect(clock({ format: '{weekday} {day} {month/n} {year/4}' })).toBe('Tuesday 12 March 2024')\n  })\n\n  it('takes a custom format, the frame\\'s zone by name, and leaves the rest as written', () => {\n    expect(clock({ format: 'custom', formatCustom: '{weekday/3} {day/2}.{month/2} {tzName} {nope}' },\n      { timeZone: 'Europe/Brussels' })).toBe('Tue 12.03 Europe/Brussels {nope}')\n  })\n\n  it('writes every chrono token', () => {\n    const early = new Date(2009, 0, 5, 0, 7, 3)\n    expect(formatTime(early, '{year} {year/2} {month} {month/n/3} {day} {weekday/2}')).toBe('2009 09 1 Jan 5 Mo')\n    expect(formatTime(early, '{hour} {hour/2/ap} {am/pm} {minute} {second}')).toBe('0 12 am 7 3')\n  })\n})\n",

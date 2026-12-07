@@ -57,6 +57,54 @@
             "duration": 1800
           }
         }
+      },
+      {
+        "id": "state-location",
+        "type": "state",
+        "position": {
+          "x": -320,
+          "y": -700
+        },
+        "data": {
+          "keyword": "location",
+          "value": "Brussels"
+        }
+      },
+      {
+        "id": "state-temperatureUnit",
+        "type": "state",
+        "position": {
+          "x": -320,
+          "y": -630
+        },
+        "data": {
+          "keyword": "temperatureUnit",
+          "value": "celsius"
+        }
+      },
+      {
+        "id": "state-precipitationUnit",
+        "type": "state",
+        "position": {
+          "x": -320,
+          "y": -560
+        },
+        "data": {
+          "keyword": "precipitationUnit",
+          "value": "mm"
+        }
+      },
+      {
+        "id": "state-clock-picture",
+        "type": "state",
+        "position": {
+          "x": 40,
+          "y": -490
+        },
+        "data": {
+          "keyword": "clock",
+          "value": "24h"
+        }
       }
     ],
     "edges": [
@@ -82,6 +130,38 @@
         "target": "picture",
         "sourceHandle": "fieldOutput",
         "targetHandle": "fieldInput/weather",
+        "type": "codeNodeEdge"
+      },
+      {
+        "id": "state-location-forecast",
+        "source": "state-location",
+        "target": "forecast",
+        "sourceHandle": "fieldOutput",
+        "targetHandle": "fieldInput/location",
+        "type": "codeNodeEdge"
+      },
+      {
+        "id": "state-temperatureUnit-forecast",
+        "source": "state-temperatureUnit",
+        "target": "forecast",
+        "sourceHandle": "fieldOutput",
+        "targetHandle": "fieldInput/temperatureUnit",
+        "type": "codeNodeEdge"
+      },
+      {
+        "id": "state-precipitationUnit-forecast",
+        "source": "state-precipitationUnit",
+        "target": "forecast",
+        "sourceHandle": "fieldOutput",
+        "targetHandle": "fieldInput/precipitationUnit",
+        "type": "codeNodeEdge"
+      },
+      {
+        "id": "state-clock-picture-edge",
+        "source": "state-clock-picture",
+        "target": "picture",
+        "sourceHandle": "fieldOutput",
+        "targetHandle": "fieldInput/clock",
         "type": "codeNodeEdge"
       }
     ],

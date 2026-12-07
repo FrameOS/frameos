@@ -28,7 +28,7 @@
         "type": "float",
         "persist": "disk",
         "access": "public",
-        "value": 600
+        "value": "600"
       },
       {
         "name": "scalingMode",
@@ -58,7 +58,7 @@
         "type": "boolean",
         "persist": "disk",
         "access": "public",
-        "value": false
+        "value": "false"
       }
     ],
     "nodes": [
@@ -315,11 +315,11 @@
           "keyword": "render/text",
           "config": {
             "borderColor": "#000000",
-            "borderWidth": 2,
+            "borderWidth": "2",
             "fontColor": "#ffffff",
-            "fontSize": 22,
+            "fontSize": "22",
             "overflow": "fit-bounds",
-            "padding": 12,
+            "padding": "12",
             "position": "left",
             "vAlign": "bottom"
           }
@@ -356,24 +356,11 @@
       {
         "id": "has-url",
         "type": "code",
-        "position": {
-          "x": 300,
-          "y": 330
-        },
+        "position": { "x": 300, "y": 330 },
         "data": {
           "codeJS": "// No URL yet: ask for one instead of painting a download error.\nString(url || '').trim() !== ''",
-          "codeArgs": [
-            {
-              "name": "url",
-              "type": "string"
-            }
-          ],
-          "codeOutputs": [
-            {
-              "name": "hasUrl",
-              "type": "boolean"
-            }
-          ]
+          "codeArgs": [{ "name": "url", "type": "string" }],
+          "codeOutputs": [{ "name": "hasUrl", "type": "boolean" }]
         },
         "width": 420,
         "height": 140
@@ -381,34 +368,25 @@
       {
         "id": "url-given",
         "type": "app",
-        "position": {
-          "x": 300,
-          "y": 180
-        },
-        "data": {
-          "keyword": "logic/ifElse",
-          "config": {}
-        },
+        "position": { "x": 300, "y": 180 },
+        "data": { "keyword": "logic/ifElse", "config": {} },
         "width": 300,
         "height": 130
       },
       {
         "id": "ask-for-url",
         "type": "app",
-        "position": {
-          "x": 437,
-          "y": 420
-        },
+        "position": { "x": 437, "y": 420 },
         "data": {
           "keyword": "render/text",
           "config": {
             "text": "No image URL yet. Add one in this scene's settings.",
             "fontColor": "#000000",
             "borderColor": "#ffffff",
-            "borderWidth": 2,
-            "fontSize": 28,
+            "borderWidth": "2",
+            "fontSize": "28",
             "overflow": "fit-bounds",
-            "padding": 24,
+            "padding": "24",
             "position": "center",
             "vAlign": "middle"
           }
