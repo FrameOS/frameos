@@ -814,16 +814,19 @@ runtime's, on both planes.
     graph's shape. What it measured is paid by every scene and is fixed
     there: the compile at a scene start (1.5, 1.6) and the natives' cost per
     call around a node (step 2).
-  - **The `"app"` key: not taken (2026-12-07, #1241 closed).** A scene
-    written `"app": "<key>"` with no nodes was built on both planes, iOS, MCP,
-    both AIs and the editor (a "Default app" setting, scene.json as a form),
-    and taken out: every reader of a scene's nodes, in five languages, had to
-    go through `sceneNodes`; both planes lowered it by a runtime version that
-    a release could overtake; a frame with no plane installing from the store
-    (`/api/store/scenes/<id>/scenes.json`) got no lowering at all; and the
-    reader cost the image 0.8 KB. If it comes back, the planes lower it for
-    every runtime (the device never reads `app`), the store's routes included, and the
-    editor's form for it is decided before it is built.
+  - **The `"app"` key, in three steps** (`docs/scene-apps.md`), after
+    #1241 built it all at once and was closed (every reader of a scene's
+    nodes in five languages through `sceneNodes`, a lowering gated on a
+    runtime version a release could overtake, the store's `scenes.json`
+    route for a frame with no plane never lowered):
+    1. #1268, the runtime reads `"app": "<key>"` as the graph it stands for
+       (about 0.8 KB; one program, one render path, nothing found by shape).
+       Nothing sends the form yet.
+    2. Both planes, the editor, the scene AIs and the samples hold and
+       write scenes this way, and still send every frame the graph: no
+       version gate.
+    3. The planes send the short form to a frame whose runtime reads it,
+       when the release that has step 1 is a fact.
   - **On the board (SenseCAP, A/B in turn, `~/.frameos-bench/greenfield-baselines/ab-1.1/`):**
     the program around the app node was 2.8 ms of a key (scene − app 9.6 →
     6.8 ms, its `native` 4.5 ms gone) and 90 ms of a scene's start (1,682 →
@@ -1147,7 +1150,7 @@ Independent of steps 1 to 5; either can go first.
 | C as the native language | 0.1 | 150–250 KB (the low end) and one codebase against a port that takes most of a year |
 | What stands in for a caught Defect | 0.1, with the one above | a wrong index in native code is a crash, not a failed window: app code in JS, checked readers and fuzzers, regions, against the containment the owner kept on 2026-11-18 |
 | Retained tree and hooks replace "A UI is an SVG" / "no reconciler" | 0.1 | the reasons for both (one rasterizer, one damage model) are kept by the display list |
-| How a scene of one app is written | 1.1, 1.2 | a smaller scenes.json and fields declared once against a reader in five languages, lowering on both planes and a changed meaning for scenes on frames (#1241, closed) |
+| Fields declared once | 1.2 | one declaration a field against a rule in three languages, lowering on both planes and a changed meaning for scenes already on frames (#1241, closed) |
 | The program compiled by the plane | 1.6 | −24 KB against frames with no plane and the Code editor on the frame |
 | The graph's runtime off the device | 1.7 | −120 to −165 KB (estimated) and ~7 ms a render against lowering the stored corpus on both planes and keeping every picture |
 | A runtime per scene on 8 MB boards | 3.1 | about 115 KB of PSRAM more per window against one scene's OOM resetting all |
