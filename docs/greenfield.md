@@ -918,14 +918,43 @@ In Nim where the code is Nim today, written to carry over to C.
   one (27 sites in the app prelude).
 - [ ] **2.3 Images, streams and videos as QuickJS class objects** with a
   finalizer, instead of tagged ids into `runtime.images`.
-- [ ] **2.4 Events typed inside the device.** An envelope carries a struct
+- [x] **2.4 Events typed inside the device.** An envelope carries a struct
   (the name's index in the contract, a typed payload for input and every
   contract event); a JS listener gets an object built as a JSValue; a
   `JsonNode` remains for a custom event's free payload and at the network.
-- [ ] **2.5 The C↔Nim entry points without JSON** where C builds JSON for
+  - **Done in part (2026-12-07)**, `docs/events.md` "Input as values on
+    every host": every envelope carries its contract id (`EventId`,
+    generated, the firmware's `fos_event_id_t` the same numbers) and the
+    dispatcher's policy, allow-list, command case and lane rules read it;
+    input rides the lane as values (`InputEvent`, `input_event.nim`) on
+    every host, the ESP32 and the wasm preview included, and its JSON is
+    made at delivery only when a listener exists (`input_state.applyInput`).
+    The two doors (values, JSON) share their cores (`pointerInput`, `key`,
+    `button`), and `test_input_state.nim` pins them to the same deliveries.
+    **Not done:** a JS listener still gets its payload as a `JsonNode`
+    turned into a JSValue (waits for 2.1's objects); a non-input contract
+    event's payload is still a `JsonNode`.
+- [x] **2.5 The C↔Nim entry points without JSON** where C builds JSON for
   Nim to parse (known events in `send_event`, the palette, colours,
   keyboard layout, event map setters). The boundary is narrower before
   step 5 removes it.
+  - **Done in part (2026-12-07):** the ESP32's touch panel, keys (gpio
+    edges, the crown's and the toggle's presses) and Bluetooth keyboard and
+    mouse hand the dispatcher a `fos_input_t` (`fos_events_dispatch_input`,
+    `frameos_nim_send_input`): no payload written or parsed on the render
+    task. JSON is written only where an event leaves it (`fos_input.c`: the
+    relay to a plane that renders the frame, the queue from another task),
+    byte for byte the producers' old text (`tests/test_fos_input.c`). The
+    status screen's facts are a `fos_status_info_t`. Image: **+4,752 B**
+    against greenfield-step1 7e51cc502 (+6,528 before the two doors shared
+    their key and pointer cores): `enqueueInput` 0.9 KB (the lane's
+    coalescing, the Linux struct lane now on the ESP32 too), `applyInput` +
+    `pointerInput` 1.2 KB, `fos_input_json` 1.3 KB, `buttonFromPayload`
+    0.1 KB net, the envelope's larger hooks 0.6 KB. **Not done:** the
+    accelerometer stays JSON (its task is not the render task, so its events
+    are queued as text anyway); the palette, colours, keyboard layout and
+    event map stay JSON documents read once when they change (they are
+    stored as text, and parsing them in C would only move the parse).
 - [ ] **2.6 One description of the `frameos` API.** A table of every call
   (name, argument kinds, result, permission, the hosts that have it)
   generates `appTypeDeclarations.ts`, the scene guide's API section and the

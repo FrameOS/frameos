@@ -824,7 +824,7 @@ proc send*(host: SingleSceneHost, origin: EventOrigin, event: string, payload: J
 
 proc sendInput*(host: SingleSceneHost, origin: EventOrigin, event: sink InputEvent): bool =
   ## `send` for an input event a device made, as values (input_event.nim: the
-  ## ESP32's touch, keys, Bluetooth and accelerometer). No JSON on the way in.
+  ## ESP32's touch, keys and Bluetooth). No JSON on the way in.
   if host.events.isNil:
     host.say("input dropped: runtime not ready")
     return false

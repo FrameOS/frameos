@@ -65,7 +65,7 @@ type
     fromRender*: bool ## dispatched by a render (or an `init` / `open` / `close`), or by a handler of such an event
     preprocessed*: bool ## already through input_state (a tick's longPress): deliver as it is
     # What a device of the frame made, as values (input_event.nim): a Linux
-    # driver's struct, the ESP32's touch, keys, Bluetooth and accelerometer.
+    # driver's struct, the ESP32's touch, keys and Bluetooth.
     # No JSON until a listener wants it (input_state.applyInput). A lane holds
     # what is queued, not its capacity: a drag coalesces into one slot.
     hasInput*: bool   ## `input` is the message and `payload` nil
@@ -316,9 +316,18 @@ proc enqueueInput*(loop: EventLoop, origin: EventOrigin, event: sink InputEvent)
   ## position and the positions it carried going on in its `trail`, oldest
   ## first; a relative mouse's counts add up, so a drag the panel refresh held
   ## back lands where the hand is and not where it was a slot ago.
-  if event.id == eiCustom:
-    return
-  let name = ContractEventNames[ord(event.id)]
+  let name =
+    case event.id
+    of eiPointerMove: evPointerMove
+    of eiPointerDown: evPointerDown
+    of eiPointerUp: evPointerUp
+    of eiPointerCancel: evPointerCancel
+    of eiWheel: evWheel
+    of eiKeyDown: evKeyDown
+    of eiKeyUp: evKeyUp
+    of eiGpio: evGpio
+    of eiButton: evButton
+    else: return # no device makes it as values
   let isMove = event.id == eiPointerMove
   if isMove and loop.input.len > 0 and loop.input.peekLast.hasInput and loop.input.peekLast.origin == origin and
       loop.input.peekLast.input.id == eiPointerMove:
@@ -491,7 +500,7 @@ proc selectScene(loop: EventLoop, envelope: EventEnvelope): bool =
         # Said with its direction: a plain `back` there is the way out.
         var heard = envelope
         heard.id = if direction == "next": eiForward else: eiBack
-        heard.name = ContractEventNames[ord(heard.id)]
+        heard.name = if direction == "next": evForward else: evBack
         heard.payload = newJObject()
         heard.payload["direction"] = newJString(direction)
         return loop.deliver(heard, eventPolicy(heard.id))
@@ -768,7 +777,7 @@ proc setDisplay(loop: EventLoop, on: bool, envelope: EventEnvelope): bool =
   loop.host.displayPower(on)
   var heard = envelope
   heard.id = if on: eiTurnOn else: eiTurnOff
-  heard.name = ContractEventNames[ord(heard.id)]
+  heard.name = if on: evTurnOn else: evTurnOff
   discard loop.deliver(heard, eventPolicy(heard.id))
   true
 

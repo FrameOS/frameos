@@ -744,6 +744,29 @@ aliases. `drivers/evdev/translate.nim` is the pure translator (kernel
 and `tests/test_translate.nim` its evtest dumps; `tests/test_input_state.nim`
 is the dispatcher's half.
 
+**Input as values on every host** (docs/greenfield.md step 2.4–2.5). What a
+device of the frame made reaches the dispatcher as an `InputEvent`
+(`frameos/input_event.nim`): the contract's id (`EventId`, generated, the
+same numbers as the firmware's `fos_event_id_t`), flags, numbers, a label
+and a role, and a move's `trail` of the positions coalesced into it. A Linux
+driver's struct becomes one (`inputFromDriver`); the ESP32's touch panel,
+keys and Bluetooth keyboard and mouse hand over a `fos_input_t`
+(`frameos_nim.h`, pinned on both sides by its size) through
+`fos_events_dispatch_input` (`main/fos_events.c`), which asks the contract's
+allow-list by the id and, on the render task, passes the struct to the Nim
+dispatcher as it is (`frameos_nim_send_input`). It rides the input lane as
+values (`EventEnvelope.input`, every envelope carrying its `id`), is coalesced
+there (moves of one pointer, their trails joined; a relative mouse's counts
+added) and reaches `input_state.applyInput`, which makes the scene's JSON
+only when a listener exists. Its JSON is written in one place, `fos_input.c`
+(host-tested against the producers' old text, `tests/test_fos_input.c`), and
+only where the event leaves the render task: relayed to the plane that
+renders the frame, or queued for the render task from another one. What a
+request, a schedule, a scene or the preview says stays JSON and goes through
+`applyNamedInput`; `tests/test_input_state.nim` pins the two roads to the
+same deliveries. A new input device builds an `InputEvent` (or a
+`fos_input_t`), never a payload text.
+
 **Scenes to try it with:** `repo/scenes/samples/Touch test` and
 `Keyboard test` (also `e2e/scenes/inputTouch.json` and `inputKeyboard.json`,
 which the snapshot harness drives with their `e2eEvents`).

@@ -197,8 +197,11 @@
   through `frameos/src/frameos/input_state.nim` — the cursor, the modifiers,
   the keyboard layout, the gestures, the button holds — and reaches a scene only
   under the names it listens for, old names (`mouseMove`) included as contract
-  aliases; the driver side is a struct (`driver_abi.nim`), never JSON per motion
-  report. The ESP32 compiles the pointer and gesture half too (the reTerminal
+  aliases; the driver side is a struct, never JSON per motion report: an
+  `InputEvent` (`input_event.nim`, `applyInput`) from a Linux driver's
+  `DriverInputEvent` and from the ESP32's touch, keys and Bluetooth
+  (`fos_input_t`, `fos_events_dispatch_input`; JSON only where it leaves the
+  render task, `fos_input.c`). The ESP32 compiles the pointer and gesture half too (the reTerminal
   Sticky's and the E1003's GT911 glass, `embedded/esp32/main/fos_touch.c`, queues
   `pointerDown` / `pointerMove` / `pointerUp` on the wire and the render task
   delivers them) and the old-name aliases with them, and since the Bluetooth
