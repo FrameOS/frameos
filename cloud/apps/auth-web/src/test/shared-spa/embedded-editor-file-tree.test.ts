@@ -9,8 +9,6 @@ import type { FrameScene } from "../../../../../../frontend/src/types";
 import {
   SCENE_DIAGRAM_FILE,
   isSceneApp,
-  oneAppEntry,
-  oneAppFile,
   sceneAppEntries,
   sceneAppWithFile,
   sceneFolderName,
@@ -19,7 +17,6 @@ import {
   templateJsonText,
   type SceneTemplateMetadata,
 } from "../../../../../../frontend/src/embed/sceneFiles";
-import { expandSceneApp } from "../../../../../../frontend/src/utils/sceneApp";
 
 function appNode(id: string, data: Record<string, unknown>) {
   return { id, type: "app", position: { x: 0, y: 0 }, data: { config: {}, ...data } };
@@ -113,38 +110,6 @@ describe("what the tree lists", () => {
     // A built-in app's files are not the scene's, and a prototype key is no file.
     expect(sceneAppWithFile(clock, "toString")).toBeNull();
     expect(sceneAppWithFile(null, "app.tsx")).toBeNull();
-  });
-});
-
-describe("a scene that is one app", () => {
-  // As the editor holds it: the graph it stands for (docs/scene-apps.md).
-  const snake = expandSceneApp({
-    id: "snake",
-    name: "Snake",
-    app: "snake",
-    apps: { snake: { name: "Snake", sources: { "config.json": "{}", "app.tsx": "", "core.ts": "" } } },
-  }) as unknown as FrameScene;
-
-  it("is its app's files, with no diagram file or folder of the app's", () => {
-    expect(oneAppEntry(snake)).toEqual({ nodeId: "app", label: "Snake", keyword: "snake" });
-    expect(oneAppFile(snake, oneAppEntry(snake)!)).toBe("app.tsx");
-    // A scene of more than that, or one whose only app is built in, is a graph.
-    expect(oneAppEntry(clock)).toBeNull();
-    expect(oneAppEntry(photos)).toBeNull();
-    expect(oneAppEntry(null)).toBeNull();
-    const more = { ...snake, nodes: [...(snake.nodes ?? []), appNode("text", { keyword: "render/text" })] };
-    expect(oneAppEntry(more as FrameScene)).toBeNull();
-  });
-
-  it("opens on its first file when it has no entry file", () => {
-    const data = expandSceneApp({
-      id: "data",
-      app: "feed",
-      apps: { feed: { sources: { "config.json": "{}" } } },
-    }) as unknown as FrameScene;
-    expect(oneAppFile(data, oneAppEntry(data)!)).toBe("config.json");
-    const empty = expandSceneApp({ id: "e", app: "x", apps: { x: {} } }) as unknown as FrameScene;
-    expect(oneAppFile(empty, oneAppEntry(empty)!)).toBeNull();
   });
 });
 

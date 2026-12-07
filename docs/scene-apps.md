@@ -106,21 +106,11 @@ on (`asProgram`).
 ## In the editor
 
 The scene workspace (a frame's scene page, a saved scene, the store's page)
-holds a scene as its graph: it comes in expanded and goes out written as one
-app (`collapseSceneApps`) when its graph is still that shape. A scene that is
-one app is shown as what it is: its folder in the file tree holds
-`scene.json` (the scene) and the app's files beside it, with no folder of
-the app's (`oneAppEntry` in `frontend/src/embed/sceneFiles.ts`). It opens on
-its entry file (`app.tsx`, `oneAppFile`; decided once, when the scene is in:
-`sceneFileTreeLogic`). It has no drawers of its own. Its `scene.json` is a form of the scene's
-settings and state variables, with its diagram one click away (Form /
-Diagram, `OneAppSceneJson`), and its `config.json` stays the app's. The
-apps, events and JSON drawers are for a scene of more than one app
-(`ONE_APP_FORM_PANELS` / `ONE_APP_HIDDEN_PANELS` in `SceneEditorBody.tsx`;
-a host's other panels, the store's Preview, sit in the file's header). Once
-no scene is a diagram any more, the two files are to be one. Edit
-its diagram into more than the one app and the tree lists it as any other
-scene: `scene.json`, then a folder per app.
+holds every scene as its graph: a scene that is one app comes in expanded
+(`sanitizeScene`, `sanitizeIncomingScenes`) and goes out written as one app
+again (`collapseSceneApps`) while its graph keeps that shape. Its file tree
+is any scene's: `scene.json` (the diagram, with its settings, state and the
+other drawers), then a folder of the app's files.
 
 ## Fields declared once
 

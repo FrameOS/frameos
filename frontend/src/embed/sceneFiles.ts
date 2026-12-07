@@ -1,11 +1,8 @@
 import type { AppNodeData, FrameScene } from '../types'
-import { collapsedSceneApp } from '../utils/sceneApp'
 
 // The embedded editor's file tree: a template is a folder of files, the way
 // its zip is — template.json (the listing), then each scene as a folder
-// holding its diagram and the apps whose source it carries (a scene that is
-// one app, docs/scene-apps.md, holds that app's files and nothing else: no
-// scene.json, no folder of its own; oneAppEntry). Built-in apps
+// holding its diagram and the apps whose source it carries. Built-in apps
 // (the FrameOS catalog's) are not files of the template: the tree leaves
 // them out and the diagram's "Edit app" shows them in a modal. The pure half (what the tree lists)
 // lives here so the shared-spa tests can pin it without a DOM.
@@ -101,28 +98,6 @@ export function sceneAppEntries(scene: FrameScene | null | undefined): SceneAppE
   return entries.map((entry) =>
     (counts.get(entry.label) ?? 0) > 1 ? { ...entry, label: `${entry.label} (${entry.nodeId})` } : entry
   )
-}
-
-/** The app a scene that is one app is (docs/scene-apps.md), as the editor
- * holds it (its graph, expanded when it came in): the tree lists that app's
- * files as the scene's own, with no scene.json and no folder of the app's,
- * and opens the scene on them. Null for a scene of more than that. */
-export function oneAppEntry(scene: FrameScene | null | undefined): SceneAppEntry | null {
-  const keyword = collapsedSceneApp(scene)
-  if (!keyword) {
-    return null
-  }
-  return sceneAppEntries(scene).find((entry) => entry.keyword === keyword) ?? null
-}
-
-/** The file a scene that is one app opens on: its entry (`app.tsx`, …),
- * else its first file; null when it has none. */
-export function oneAppFile(scene: FrameScene | null | undefined, entry: SceneAppEntry): string | null {
-  const sources = scene?.apps?.[entry.keyword]?.sources ?? {}
-  const files = Object.keys(sources)
-  // utils/sceneApps' javascriptAppSourceFiles, whose module the cloud's
-  // strict build leaves out of what the editor's tree reaches.
-  return ['app.ts', 'app.js', 'app.tsx', 'app.jsx'].find((file) => files.includes(file)) ?? files[0] ?? null
 }
 
 /** The first of the scene's own apps, in diagram order, that has `file`

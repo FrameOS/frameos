@@ -1,6 +1,12 @@
 import { BindLogic, useActions, useMountedLogic, useValues } from 'kea'
 import { useEffect, type ComponentType } from 'react'
-import { BoltIcon, Cog6ToothIcon, PuzzlePieceIcon, ServerStackIcon, VariableIcon } from '@heroicons/react/24/outline'
+import {
+  BoltIcon,
+  Cog6ToothIcon,
+  PuzzlePieceIcon,
+  ServerStackIcon,
+  VariableIcon,
+} from '@heroicons/react/24/outline'
 
 import type { FrameId } from '../../types'
 import { withIsLayout } from '../../utils/sceneLayouts'
@@ -80,7 +86,7 @@ function SceneSelectedNodeSync({ frameId, sceneId }: { frameId: FrameId; sceneId
 
 function FrameSceneEditor({ frameId, ...props }: SceneWorkspaceEditorProps & { frameId: FrameId }): JSX.Element | null {
   const logicProps = { frameId }
-  useMountedLogic(sceneFileTreeLogic({ ...logicProps, initialSceneId: props.sceneId ?? null }))
+  useMountedLogic(sceneFileTreeLogic(logicProps))
   const { frame, scenes } = useValues(frameLogic(logicProps))
   const { updateScene } = useActions(frameLogic(logicProps))
   const { utilityPanel } = useValues(workspaceLogic)

@@ -24,91 +24,9 @@ import { RenameSceneModal } from '../scenes/frame/panels/Scenes/RenameSceneModal
 import { scenesLogic } from '../scenes/frame/panels/Scenes/scenesLogic'
 import type { FrameId, FrameScene } from '../types'
 import { SceneFileTree } from './SceneFileTree'
-import {
-  SCENE_DIAGRAM_FILE,
-  oneAppEntry,
-  sceneAppEntries,
-  sceneFolderName,
-  type SceneTemplateMetadata,
-} from './sceneFiles'
+import { SCENE_DIAGRAM_FILE, sceneAppEntries, sceneFolderName, type SceneTemplateMetadata } from './sceneFiles'
 import { sceneFileTreeLogic } from './sceneFileTreeLogic'
 import { TemplateFile, type TemplateCategoryOption, type TemplateField } from './TemplateFile'
-
-/** A scene that is one app has no drawers of these: its settings and state
- * are its scene.json's form (config.json is the app's), and the apps, events
- * and JSON drawers are for a scene of more than one app (docs/scene-apps.md
- * "In the editor"). */
-const ONE_APP_FORM_PANELS = ['info', 'stateVariables']
-const ONE_APP_HIDDEN_PANELS = [...ONE_APP_FORM_PANELS, 'apps', 'events', 'json']
-
-/** scene.json of a scene that is one app: the scene's settings and state as
- * a form, its diagram one click away. */
-function OneAppSceneJson({
-  frameId,
-  scene,
-  panels,
-}: {
-  frameId: FrameId
-  scene: FrameScene
-  panels: SceneEditorPanel[]
-}): JSX.Element {
-  const { sceneJsonDiagram } = useValues(sceneFileTreeLogic({ frameId }))
-  const { setSceneJsonDiagram } = useActions(sceneFileTreeLogic({ frameId }))
-  const formPanels = panels.filter((panel) => ONE_APP_FORM_PANELS.includes(panel.panel))
-  return (
-    <div className="flex h-full min-h-0 flex-col gap-3 p-3 @container">
-      <div className="flex shrink-0 items-center gap-2 text-xs">
-        <div className="frameos-muted min-w-0 flex-1 truncate">
-          {sceneJsonDiagram ? 'scene.json' : "The scene's settings and state."}
-        </div>
-        <div className="frameos-inset flex rounded-lg border p-0.5" role="group" aria-label="Edit scene.json as">
-          {[
-            { label: 'Form', diagram: false },
-            { label: 'Diagram', diagram: true },
-          ].map((option) => (
-            <button
-              key={option.label}
-              type="button"
-              aria-pressed={sceneJsonDiagram === option.diagram}
-              onClick={() => setSceneJsonDiagram(option.diagram)}
-              className={clsx(
-                'rounded-md px-2.5 py-1 font-semibold transition',
-                sceneJsonDiagram === option.diagram ? 'frameos-primary-action text-white' : 'frameos-muted'
-              )}
-            >
-              {option.label}
-            </button>
-          ))}
-        </div>
-      </div>
-      {sceneJsonDiagram ? (
-        <div className="scene-editor-canvas @container relative min-h-0 flex-1 overflow-hidden rounded-md border">
-          <Diagram sceneId={scene.id} />
-          <div className="scene-diagram-overlay pointer-events-none absolute inset-0 z-50">
-            <div className="scene-diagram-corner-toolbar pointer-events-none absolute flex min-w-0 items-start gap-2">
-              <div className="scene-diagram-utility-buttons scene-diagram-utility-toolbar pointer-events-none flex shrink-0 flex-col items-center gap-2">
-                <DiagramButtons frameId={frameId} sceneId={scene.id} />
-              </div>
-            </div>
-          </div>
-        </div>
-      ) : (
-        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pb-4">
-          {formPanels.map((definition) => (
-            <section
-              key={definition.panel}
-              className="frame-tool-card space-y-3 rounded-2xl p-4"
-              data-testid={`scene-json-${definition.panel}`}
-            >
-              <h3 className="frameos-strong text-sm font-semibold">{definition.label}</h3>
-              {definition.render(scene)}
-            </section>
-          ))}
-        </div>
-      )}
-    </div>
-  )
-}
 
 /** One of the diagram's side panels: a button in the column at the right
  * edge, and the drawer it opens. The host decides the set (the store's
@@ -195,17 +113,14 @@ export function SceneEditorInfoPanel({
         </button>
       </div>
       {description ? <div className="frameos-muted text-sm">{description}</div> : null}
-      {/* A scene that is one app has no graph to count (docs/scene-apps.md). */}
-      {oneAppEntry(scene) ? null : (
-        <div className="grid grid-cols-3 gap-2">
-          {stats.map((stat) => (
-            <div key={stat.label} className="frame-tool-row rounded-xl px-3 py-2">
-              <div className="frame-tool-muted text-[11px] font-semibold uppercase tracking-wide">{stat.label}</div>
-              <div className="frameos-strong mt-0.5 truncate text-sm font-semibold">{stat.value}</div>
-            </div>
-          ))}
-        </div>
-      )}
+      <div className="grid grid-cols-3 gap-2">
+        {stats.map((stat) => (
+          <div key={stat.label} className="frame-tool-row rounded-xl px-3 py-2">
+            <div className="frame-tool-muted text-[11px] font-semibold uppercase tracking-wide">{stat.label}</div>
+            <div className="frameos-strong mt-0.5 truncate text-sm font-semibold">{stat.value}</div>
+          </div>
+        ))}
+      </div>
       <SceneSettings sceneId={scene.id} embedded />
       <RenameSceneModal frameId={frameId} />
     </div>
@@ -216,25 +131,13 @@ function UtilityDrawer({
   panel,
   scene,
   onClose,
-  inPane = false,
 }: {
   panel: SceneEditorPanel
   scene: FrameScene
   onClose: () => void
-  /** Over an app's file (a scene that is one app): inside the pane, under
-   * its header, whose buttons open it; else beside the diagram's column. */
-  inPane?: boolean
 }): JSX.Element {
   return (
-    <div
-      className={clsx(
-        'frameos-drawer z-40 flex w-[430px] overflow-hidden',
-        inPane
-          ? 'absolute bottom-3 right-3 top-3 max-w-[calc(100%-1.5rem)]'
-          : 'workspace-drawer fixed bottom-5 right-[4.5rem] top-5 max-w-[calc(100vw-6rem)]',
-        'rounded-[24px] border border-white/80 bg-white/95 text-slate-900 shadow-2xl shadow-slate-500/30 backdrop-blur-xl'
-      )}
-    >
+    <div className="workspace-drawer frameos-drawer fixed bottom-5 right-[4.5rem] top-5 z-40 flex w-[430px] max-w-[calc(100vw-6rem)] overflow-hidden rounded-[24px] border border-white/80 bg-white/95 text-slate-900 shadow-2xl shadow-slate-500/30 backdrop-blur-xl">
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="frameos-divider flex items-center justify-between gap-3 border-b border-slate-200/80 px-5 py-4">
           <div className="min-w-0">
@@ -288,8 +191,7 @@ function AppFileHeader({
   frameId: FrameId
   scene: FrameScene
   nodeId: string
-  /** The app's folder; null for a scene that is one app, whose files are the scene's. */
-  label: string | null
+  label: string
 }): JSX.Element {
   const logic = editAppLogic({ frameId, sceneId: scene.id, nodeId })
   const { activeFile, hasChanges, nimOnly, sourcesLoading, filenames } = useValues(logic)
@@ -316,7 +218,7 @@ function AppFileHeader({
   return (
     <>
       <FilePath
-        parts={[sceneFolderName(scene), ...(label === null ? [] : [label]), ...(activeFile ? [activeFile] : [])]}
+        parts={[sceneFolderName(scene), label, ...(activeFile ? [activeFile] : [])]}
         suffix={hasChanges ? <span className="ml-1.5 shrink-0 font-sans text-xs font-semibold">(unsaved)</span> : null}
       />
       <div className="flex shrink-0 items-center gap-1.5">
@@ -411,31 +313,6 @@ export function SceneEditorBody({
       ? (sceneAppEntries(appScene).find((entry) => entry.nodeId === shownSelection.nodeId) ?? null)
       : null
   const showTemplate = template !== null && shownSelection.kind === 'template'
-  // A scene that is one app (docs/scene-apps.md) is that app's files: its
-  // path has no folder of the app's, and the scene's own panels (settings,
-  // fields, …) sit beside the file, as they sit beside a diagram.
-  const singleApp = appScene && appEntry && oneAppEntry(appScene)?.nodeId === appEntry.nodeId ? appScene : null
-  // The same scene with its scene.json open.
-  const oneAppScene =
-    shownSelection.kind === 'diagram' && selectedScene && oneAppEntry(selectedScene) ? selectedScene : null
-  const headerPanels =
-    singleApp || oneAppScene ? panels.filter((panel) => !ONE_APP_HIDDEN_PANELS.includes(panel.panel)) : []
-  const headerPanelButtons = headerPanels.map((definition) => (
-    <button
-      key={definition.panel}
-      type="button"
-      title={definition.label}
-      aria-label={definition.label}
-      aria-pressed={activePanelKey === definition.panel}
-      onClick={() => setActivePanelKey(activePanelKey === definition.panel ? null : definition.panel)}
-      className={clsx(
-        'frameos-icon-button flex h-7 w-7 shrink-0 items-center justify-center rounded-lg [&_svg]:h-4 [&_svg]:w-4',
-        activePanelKey === definition.panel ? 'frameos-primary-active text-white' : 'frameos-muted'
-      )}
-    >
-      {definition.icon}
-    </button>
-  ))
 
   return (
     <div
@@ -475,20 +352,9 @@ export function SceneEditorBody({
             {showTemplate ? (
               <FilePath parts={['template.json']} />
             ) : shownSelection.kind === 'app' && appScene && appEntry ? (
-              <>
-                <AppFileHeader
-                  frameId={frameId}
-                  scene={appScene}
-                  nodeId={appEntry.nodeId}
-                  label={singleApp ? null : appEntry.label}
-                />
-                {singleApp ? headerPanelButtons : null}
-              </>
+              <AppFileHeader frameId={frameId} scene={appScene} nodeId={appEntry.nodeId} label={appEntry.label} />
             ) : (
-              <>
-                <FilePath parts={selectedScene ? [sceneFolderName(selectedScene), SCENE_DIAGRAM_FILE] : []} />
-                {oneAppScene ? headerPanelButtons : null}
-              </>
+              <FilePath parts={selectedScene ? [sceneFolderName(selectedScene), SCENE_DIAGRAM_FILE] : []} />
             )}
           </div>
         </div>
@@ -505,7 +371,7 @@ export function SceneEditorBody({
             />
           </div>
         ) : shownSelection.kind === 'app' && appScene ? (
-          <div className="@container relative min-h-0 flex-1 p-3">
+          <div className="@container min-h-0 flex-1 p-3">
             <EditApp
               key={`${appScene.id}.${shownSelection.nodeId}`}
               editorKey={editAppEditorKey(appScene.id, shownSelection.nodeId)}
@@ -513,16 +379,6 @@ export function SceneEditorBody({
               nodeId={shownSelection.nodeId}
               showFileList={false}
             />
-            {activePanel && singleApp && headerPanels.includes(activePanel) ? (
-              <UtilityDrawer panel={activePanel} scene={singleApp} onClose={() => setActivePanelKey(null)} inPane />
-            ) : null}
-          </div>
-        ) : oneAppScene ? (
-          <div className="relative min-h-0 flex-1">
-            <OneAppSceneJson frameId={frameId} scene={oneAppScene} panels={panels} />
-            {activePanel && headerPanels.includes(activePanel) ? (
-              <UtilityDrawer panel={activePanel} scene={oneAppScene} onClose={() => setActivePanelKey(null)} inPane />
-            ) : null}
           </div>
         ) : (
           <div className="scene-editor-canvas @container relative min-h-0 flex-1 overflow-hidden">
