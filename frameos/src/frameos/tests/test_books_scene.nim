@@ -328,8 +328,9 @@ suite "the Books scene":
         result.add((r.x + r.w / 2 + ui.offsetX, r.y + r.h / 2 + ui.offsetY))
 
   proc json(scene: FrameScene, name: string): JsonNode =
+    # A copy: state is replaced, never changed in place.
     let s = scene.state{name}
-    if s != nil and s.kind == JString: parseJson(s.getStr()) else: s
+    if s != nil and s.kind == JString: parseJson(s.getStr()) elif s != nil: s.copy() else: s
 
   proc spot(scene: FrameScene): JsonNode = scene.json("spot")
 
