@@ -1,97 +1,112 @@
-import algorithm, os, parsexml, pixie/common, pixie/fileformats/svg, strutils, xmlparser
+import algorithm, os, pixie/common, pixie/fileformats/svg, random, strutils
 
-# parseSvgNodesFast must read exactly the elements std/xmlparser reads for
-# what it accepts (text and comments it drops: nothing in a document without
-# `<text>` reads them), and refuse (nil) what it does not reproduce, so that
-# the full parser reads that — and reports its errors.
+# parseSvgNodes reads markup itself, without std/xmlparser: it must read
+# exactly the nodes std/xmlparser reads (parseSvgXml, toSvgNode) and fail
+# where std fails, with std's first error and the same line and column. In a
+# document without `<text>` it keeps no text (nothing reads it), so there the
+# elements are compared; in one with text, every node.
 
-proc elements(node: SvgNode): string =
-  ## The elements and attributes of a tree, which is all parseSvg reads of a
-  ## document without text. Attributes sorted: std's table holds them in hash
-  ## order, and an element reads them by name.
+proc dump(node: SvgNode, text: bool): string =
+  ## A tree as text: its elements, their attributes sorted (std's table holds
+  ## them in hash order, and an element reads them by name), and its text
+  ## when `text`.
   if node.tag.len == 0 or node.tag == "&":
+    if text:
+      result = "[" & node.tag & ":" & node.text.escape & "]"
     return
   result = "<" & node.tag
   for (key, value) in node.attrs.sorted():
     result.add " " & key & "=" & value.escape
   result.add ">"
   for child in node.children:
-    result.add child.elements
+    result.add child.dump(text)
   result.add "</" & node.tag & ">"
 
-proc stdTree(data: string): string =
-  parseXml(data, {reportComments}).toSvgNode().elements
+proc read(data: string, std: bool): string =
+  let text = "<text" in data or "<tspan" in data
+  try:
+    if std:
+      result = parseSvgXml(data).toSvgNode().dump(text)
+    else:
+      result = parseSvgNodes(data).dump(text)
+  except PixieError as e:
+    result = "error: " & e.msg
+    if std:
+      # "unknown_xml_doc(1, 6) Error: </svg> expected"
+      let open = e.msg.rfind("unknown_xml_doc(") + 15
+      let comma = e.msg.find(", ", open)
+      let close = e.msg.find(") Error: ", comma)
+      if open >= 15 and comma > open and close > comma:
+        result = "error: Invalid SVG at line " & e.msg[open + 1 ..< comma] &
+          ", column " & e.msg[comma + 2 ..< close] & ": " & e.msg[close + 9 .. ^1]
 
-proc check(data: string, fast: bool) =
-  let tree = parseSvgNodesFast(data)
-  if fast:
-    doAssert tree != nil, "refused: " & data
-  if tree != nil:
-    doAssert tree.elements == stdTree(data), "differs: " & data & "\n" &
-      tree.elements & "\n" & stdTree(data)
+var checked = 0
+proc check(data: string) =
+  inc checked
+  let mine = read(data, false)
+  let theirs = read(data, true)
+  doAssert mine == theirs, "differs: " & data.escape & "\n  mine " & mine & "\n  std  " & theirs
 
-var corpus, accepted: int
+var corpus = 0
 for dir in ["tests/fileformats/svg", "tests/fonts"]:
   for path in walkFiles(dir / "*.svg"):
-    let data = readFile(path)
     inc corpus
-    if parseSvgNodesFast(data) != nil:
-      inc accepted
-    check(data, fast = false)
-doAssert accepted > 0
+    check(readFile(path))
+doAssert corpus > 0
 
 const svgOpen = """<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">"""
 
-# What an app writes.
-check(svgOpen & """<rect x="0" y="0" width="10" height="10" fill="#090b14"/><g transform="translate(1.50 2.25) scale(0.5)" opacity="0.32"><path d="M0 0L5 5Z"/></g></svg>""", true)
-# Whitespace between tags, a declaration-free prolog, a processing instruction.
-check("""<?xml version="1.0"?>""" & "\n" & svgOpen & "\n  <g>\n    <rect width='3' height=\"4\" />\n  </g>\n</svg>\n", true)
-# Attribute values: runs of whitespace are one space, a trailing run goes,
-# a leading one stays one space.
-check(svgOpen & "<path d=\"M0 0\n  L5\t5   Z  \"/><path d=\"  M1 1\"/><path d=\" M2 2 \"/></svg>", true)
-# Comments and text are read past.
-check(svgOpen & "<!-- a -- b --> \n <g><title>Logo  x </title><!--c--><rect/></g></svg>", true)
-check("<!-- before -->\n" & svgOpen & "<g/></svg>", true)
-# Names with namespaces and dots, single-quoted values holding the other quote.
-check("""<svg xmlns:xlink="x"><use xlink:href='#a"b' a.b-c="1"/></svg>""", true)
-# A repeated attribute: the last one wins, as in std's table.
-check(svgOpen & """<rect x="1" x="2"/></svg>""", true)
-check("<svg><g ></g><g/><g\n/></svg>", true)
-# Everything after the root element is ignored, as std ignores it.
-check(svgOpen & "</svg><junk", true)
-
-# Refused: the full parser reads these.
 for data in [
-  svgOpen & "<text>a &amp; b</text></svg>", # an entity
-  svgOpen & "<rect\r\n/></svg>",            # a CR
-  svgOpen & "<![CDATA[x]]></svg>",
-  "<!DOCTYPE svg>" & svgOpen & "</svg>",
-  svgOpen & "<rect x=1/></svg>",            # unquoted
-  svgOpen & "<rect x/></svg>",              # empty
-  svgOpen & "<g></h></svg>",                # mismatched
-  svgOpen & "<g>",                          # unclosed
-  "text" & svgOpen & "</svg>",              # text before the root
-  svgOpen & "<rect x=\"1\"",                # cut off
-  svgOpen & "< g/></svg>",                  # no name
+  # What an app writes.
+  svgOpen & """<rect x="0" y="0" width="10" height="10" fill="#090b14"/><g transform="translate(1.50 2.25) scale(0.5)" opacity="0.32"><path d="M0 0L5 5Z"/></g></svg>""",
+  """<?xml version="1.0"?>""" & "\n" & svgOpen & "\n  <g>\n    <rect width='3' height=\"4\" />\n  </g>\n</svg>\n",
+  # Attribute values: runs of whitespace are one space, a trailing run goes,
+  # a leading one stays one space; entities in them.
+  svgOpen & "<path d=\"M0 0\n  L5\t5   Z  \"/><path d=\"  M1 1\"/><path d=\" M2 2 \"/></svg>",
+  svgOpen & "<g id=\"a &amp; b\r\n &lt;&#x41;&#66;&quot;&apos; &nbsp; &x\"/></svg>",
+  svgOpen & "<!-- a -- b --> \n <g><title>Logo  x </title><!--c--><rect/></g></svg>",
+  "<!-- before -->\n" & svgOpen & "<g/></svg>",
+  """<svg xmlns:xlink="x"><use xlink:href='#a"b' a.b-c="1"/></svg>""",
+  svgOpen & """<rect x="1" x="2"/></svg>""",
+  "<svg><g ></g><g/><g\n/></svg>",
+  svgOpen & "</svg><junk",
+  # Text: its white space, entities, CDATA and line ends.
+  svgOpen & "<text><tspan>a</tspan> &amp; &nbsp;b</text></svg>",
+  svgOpen & "<text x=\"1\">\r\n  one\r  two\n<![CDATA[ <three> ]]>&mdash;&#8212;</text></svg>",
+  "<!DOCTYPE svg [<!ENTITY a 'b'>]>" & svgOpen & "<text>&a;</text></svg>",
+  # What std refuses, and where.
+  svgOpen & "<rect x=1/></svg>",
+  svgOpen & "<rect x/></svg>",
+  svgOpen & "<g></h></svg>",
+  svgOpen & "<g>",
+  "text" & svgOpen & "</svg>",
+  svgOpen & "<rect x=\"1\"",
+  svgOpen & "< g/></svg>",
+  svgOpen & "\n<g>\r\n<text>& b</text></g></svg>",
+  "<?xml version=\"1.0\"",
+  svgOpen & "<g/ ></svg>",
+  svgOpen & "<![CDATA[x",
+  svgOpen & "a\0b</svg>",
+  "",
 ]:
-  doAssert parseSvgNodesFast(data) == nil, data
+  check(data)
 
-# parseSvgNodes gives the same elements either way, and the same errors.
-doAssert parseSvgNodes(svgOpen & "<rect/></svg>").elements ==
-  stdTree(svgOpen & "<rect/></svg>")
-var raised = false
-try:
-  discard parseSvgNodes(svgOpen & "<g></h></svg>")
-except PixieError:
-  raised = true
-doAssert raised
+# Markup made of the pieces above in random order: every way the two could
+# part.
+const pieces = [
+  "<svg>", "</svg>", "<g>", "</g>", "<text>", "</text>", "<tspan>", "</tspan>",
+  "<rect x='1' y=\"2\"/>", "<path d=\"M0 0\n L1 1\"/>", "<g id=\"a&amp;b\">",
+  "<", ">", "/", "=", "'", "\"", " ", "\n", "\r", "\t", "&", ";", "amp", "lt",
+  "#", "x", "4", "a", "b", "!", "?", "--", "<!--", "-->", "<![CDATA[", "]]>",
+  "<?xml", "?>", "<!DOCTYPE", "&nbsp;", "&#10;", "é", "\0",
+]
+var rng = initRand(1)
+for i in 0 ..< 30_000:
+  var data = if rng.rand(1.0) < 0.6: "<svg>" else: ""
+  for j in 0 ..< rng.rand(1 .. 30):
+    data.add pieces[rng.rand(pieces.high)]
+  if data.startsWith("<svg>") and rng.rand(1.0) < 0.7:
+    data.add "</svg>"
+  check(data)
 
-# A text document goes through std, with its whitespace and its entities.
-block:
-  let root = parseSvgNodes(svgOpen & "<text><tspan>a</tspan> &amp; &nbsp;b</text></svg>")
-  var texts: seq[string]
-  for child in root.children[0].children:
-    texts.add child.tag & ":" & child.text
-  doAssert texts == @["tspan:", ": ", ":&", ": ", "&: ", ":b"], $texts
-
-echo "test_svg_xml: ", accepted, " of ", corpus, " corpus files read fast, ok"
+echo "test_svg_xml: ", checked, " documents (", corpus, " corpus files) read as std reads them"

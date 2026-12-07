@@ -554,10 +554,12 @@ translation is flattened once.
   off the JS object: the markup copied out once, the other properties one by
   one when they are plain values (`plainSpecRestFromJs`), the old JSON round
   trip only for anything else.
-- pixie reads the markup an app writes without std/parsexml's
-  character-at-a-time token building (`parseSvgXmlFast`, the same tree, a
-  differential test over pixie's SVG corpus), and refuses — to the full
-  parser — whatever it does not reproduce exactly.
+- pixie reads SVG markup without std/parsexml's character-at-a-time token
+  building: `parseSvgNodes` cuts each token out of the markup in place, the
+  same tree and the same errors as std/xmlparser (pixie's
+  `test_svg_xml.nim` compares the two over its SVG corpus and 30,000 fuzzed
+  documents). Since 2026-12-07 it reads all of XML, so std/xml is in no
+  frame's image.
 - An SVG drawn into the target the planner offered never computes the
   standalone raster bound (`boundedRequestedDimensions`): it is only needed
   when the SVG is rasterized on its own.

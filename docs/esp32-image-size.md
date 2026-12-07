@@ -1387,10 +1387,9 @@ unchanged except where the table says (a QOI on an ESP32, a Table's order).
 
 Looked at and kept: blend modes (a field of render/image and render/svg),
 chrono's `format` / `parseTs` (the JS chrono bindings), `zip_entry` (the JS
-assets API), GIF and BMP (decision 2026-11-21). Not done, needs work: std/xml
-(`parsexml`, `xmlparser`, `xmltree`, `strtabs`, about 10 KB) leaves only if
-the SVG reader's fast parser learns entities, text and CDATA and the Nim
-`xmlToJson` app is retired to JavaScript; kept for now (2026-11-21).
+assets API), GIF and BMP (decision 2026-11-21). std/xml (`parsexml`,
+`xmlparser`, `xmltree`, `strtabs`, about 10 KB) was kept here for its two
+users; both went on 2026-12-07 ("std/xml leaves" below).
 
 ## The web, slimmed by the runtime: +15,520 (2026-11-24)
 
@@ -1441,6 +1440,35 @@ Measured and left out: `CONFIG_MBEDTLS_ECP_FIXED_POINT_OPTIM` takes 10 to
 25 % off a full ECDSA handshake (Hacker News 3.0 → 2.7 s, Wikipedia 2.1 →
 1.6 s to the first byte) for +10,800 bytes; a resumed session is 0.2 to 1.1 s
 for 1,440, and that is what a second page of a site gets.
+
+## std/xml leaves: −10,320 (2026-12-07)
+
+std/xml had two users on a frame: the Nim `data/xmlToJson` app and pixie's
+SVG reader, which read markup an app writes with a fast parser of its own and
+anything else (text, entities, CDATA, a declaration, an error to report)
+through std/xmlparser. Both went in one change, measured against
+greenfield-step1 built at the same paths (3,459,488 → 3,449,168):
+
+| | bytes |
+|---|---:|
+| std/xml: `parsexml` 5,414, `xmlparser` 2,573, `strtabs` 1,212, `xmltree` 936, `hashes` and `lexbase` 261 | −10,396 |
+| `data/xmlToJson` and its loader, retired to `repo/apps/json/xmlToJson` (docs/retired-apps.md) | −2,664 |
+| pixie's `parseSvgNodes`: one reader of all of XML, in place of the fast parser and the way to std | +1,806 |
+| what moved around them (identical-code folding's representatives, `sceneSettings` +1,518 of it) | +934 |
+
+The reader is std/parsexml's tokenizer and std/xmlparser's tree builder
+ported to read the markup in place: a token's text is cut out of it a run at
+a time, where std adds it a character at a time. It reads what std reads,
+node for node, and fails where std fails with std's first error at the same
+line and column (`pixie/tests/test_svg_xml.nim` compares the two on pixie's
+SVG corpus and 30,000 fuzzed documents; 330,000 were compared while it was
+written). It is faster than both of the old paths on the host: Ghostscript's
+tiger 238 → 141 µs (it went the fast way), 2,000 rectangles an app wrote
+1,020 → 930 µs, 300 lines of `<text>` with entities 600 → 250 µs (it went
+through std). The XML to JSON app is the same tokenizer in TypeScript
+(60,000 fuzzed documents compared with the Nim app's output, errors and
+their positions included); its error text says `line 1, column 6:` where
+std said `unknown_xml_doc(1, 6) Error:`.
 
 ## Dead ends
 
@@ -1747,7 +1775,7 @@ the nimcache objects); `data/localImage` is retired by #979.
 | `render/image` | 4,229 | core |
 | `data/downloadUrl` | 3,882 | easy (`fetchText`) |
 | `render/svg` | 3,383 | easy (`frameos.svg`) |
-| `data/xmlToJson` | 2,764 | easy; with the SVG reader's std/xml path, 12,874 together (the fast parser must learn entities, text and CDATA first) |
+| `data/xmlToJson` | 2,764 | retired 2026-12-07 with std/xml ("std/xml leaves", above) |
 | `render/gradient` | 2,763 | easy, pixels differ |
 | `data/qr` | 2,275 | kept on purpose (the access key) |
 | `data/rotateImage`, `resizeImage`, `newImage`, `downloadImage`, `render/color`, `opacity` | 1,878 / 1,179 / 1,101 / 1,740 / 1,053 / 1,037 | the image apps also feed the planner's zero-copy target fusions, which a JS app would lose |
