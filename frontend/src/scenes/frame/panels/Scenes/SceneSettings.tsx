@@ -14,6 +14,7 @@ import { SceneAccessTags } from './SceneAccessTags'
 import { Switch } from '../../../../components/Switch'
 import { SceneLayoutPicker } from './SceneLayoutPicker'
 import { sceneLayoutLogic } from './sceneLayoutLogic'
+import { sceneMainAppLogic } from './sceneMainAppLogic'
 import type { FrameId } from '../../../../types'
 import clsx from 'clsx'
 import { sceneCarriesNim } from '../../../../utils/sceneApps'
@@ -47,6 +48,46 @@ function SceneLayoutField({ frameId, sceneId }: { frameId: FrameId; sceneId: str
     <div className="flex items-center justify-between gap-4">
       <SceneSettingsLabel>Layout</SceneSettingsLabel>
       <SceneLayoutPicker frameId={frameId} sceneId={sceneId} className="!h-10 @md:max-w-[12rem]" />
+    </div>
+  )
+}
+
+/** Which of the scene's own apps is the scene (its `app`, docs/scene-apps.md),
+ * or none for a diagram. */
+function SceneMainAppField({
+  frameId,
+  sceneId,
+  className,
+}: {
+  frameId: FrameId
+  sceneId: string
+  className: string
+}): JSX.Element | null {
+  const logic = sceneMainAppLogic({ frameId, sceneId })
+  const { mainApp, choices, visible } = useValues(logic)
+  const { setMainApp } = useActions(logic)
+  if (!visible) {
+    return null
+  }
+  return (
+    <div className={clsx(className, 'space-y-1')} data-scene-settings-main-app>
+      <div className="flex items-center justify-between gap-4">
+        <SceneSettingsLabel>Main app</SceneSettingsLabel>
+        <Select
+          className="!h-10 @md:max-w-[12rem]"
+          value={mainApp}
+          onChange={setMainApp}
+          options={[
+            { value: '', label: 'None (a diagram)' },
+            ...choices.map((choice) => ({ value: choice.key, label: choice.name })),
+          ]}
+        />
+      </div>
+      <div className={clsx('text-xs', mainApp ? 'frameos-muted' : 'text-amber-600')}>
+        {mainApp
+          ? 'The scene is this app, drawn over the whole panel. None turns it back into a diagram.'
+          : 'Choosing an app makes the scene that app, drawn over the whole panel. The diagram, with its nodes and their settings, is lost.'}
+      </div>
     </div>
   )
 }
@@ -413,6 +454,7 @@ export function SceneSettings({ sceneId, onClose, embedded = false }: SceneSetti
               </ul>
             ) : null}
           </div>
+          <SceneMainAppField frameId={frameId} sceneId={sceneId} className={fieldClassName} />
           {onClose ? (
             <div className="flex justify-end">
               <Button size="small" onClick={onClose}>
