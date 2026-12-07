@@ -190,14 +190,10 @@ static void test_glided(void)
 static void test_passed(void)
 {
     fos_touch_passed_t passed = {0};
-    char buf[16 + 12 * FOS_TOUCH_PASSED_MAX];
-    CHECK(fos_touch_passed_json(&passed, buf, sizeof(buf)) == 0, "none: nothing to say");
     fos_touch_passed_add(&passed, 10, 20);
     fos_touch_passed_add(&passed, 30, 40);
-    CHECK(fos_touch_passed_json(&passed, buf, sizeof(buf)) > 0, "two");
-    CHECK(strcmp(buf, ",\"points\":[10,20,30,40]") == 0, "oldest first");
-    char small[12];
-    CHECK(fos_touch_passed_json(&passed, small, sizeof(small)) == 0 && small[0] == '\0', "no room: none");
+    CHECK(passed.count == 2 && passed.xy[0] == 10 && passed.xy[1] == 20 && passed.xy[2] == 30 && passed.xy[3] == 40,
+          "oldest first");
 
     /* A long render: every other one goes, the first and the newest stay, in order. */
     passed.count = 0;
@@ -208,7 +204,6 @@ static void test_passed(void)
     bool ordered = true;
     for (uint8_t i = 1; i < passed.count; i++) ordered = ordered && passed.xy[2 * i] > passed.xy[2 * (i - 1)];
     CHECK(ordered, "in order");
-    CHECK(fos_touch_passed_json(&passed, buf, sizeof(buf)) > 0, "a full set fits the payload's room");
 }
 
 static void test_edge_swipe(void)

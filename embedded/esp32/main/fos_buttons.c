@@ -621,16 +621,20 @@ esp_err_t fos_buttons_start(void)
     return ESP_OK;
 }
 
-/* `,"role":"<role>"` for a key its board names a role of (fos_board_key_role:
- * the PhotoPainter's KEY1 is its Action key, an LCD's BOOT its Screen key,
- * a reTerminal's LEFT points left), "" for one it does not: the runtime then
- * takes the label's default (docs/buttons.md). */
-static void role_field(const char *label, char *out, size_t out_len)
+/* A key's event as values (fos_input_t): its pin, its label and the role
+ * its board gives it (fos_board_key_role: the PhotoPainter's KEY1 is its
+ * Action key, an LCD's BOOT its Screen key, a reTerminal's LEFT points left),
+ * none for a key it names none of: the runtime then takes the label's
+ * default (docs/buttons.md). */
+static void key_input(fos_input_t *input, uint8_t event, int pin, const char *label, int8_t action)
 {
-    char role[16];
-    out[0] = '\0';
-    if (fos_board_key_role(fos_config()->hardware_preset, label, role, sizeof(role))) {
-        snprintf(out, out_len, ",\"role\":\"%s\"", role);
+    memset(input, 0, sizeof(*input));
+    input->event = event;
+    input->action = action;
+    input->code = pin;
+    snprintf(input->label, sizeof(input->label), "%s", label);
+    if (!fos_board_key_role(fos_config()->hardware_preset, label, input->role, sizeof(input->role))) {
+        input->role[0] = '\0';
     }
 }
 
@@ -650,21 +654,14 @@ void fos_buttons_process_events(void)
     }
     /* The crown's detents, one press each (encoder_isr). */
     for (int n = __atomic_exchange_n(&s_enc_detents, 0, __ATOMIC_RELAXED); n != 0; n += n > 0 ? -1 : 1) {
-        char payload[96];
-        char role[32];
-        const char *label = n > 0 ? "NEXT" : "PREV";
-        role_field(label, role, sizeof(role));
-        snprintf(payload, sizeof(payload), "{\"pin\":%d,\"label\":\"%s\"%s,\"action\":\"press\"}",
-                 s_enc_pin[n > 0 ? 0 : 1], label, role);
-        fos_events_dispatch(FOS_ORIGIN_DRIVER, FOS_EVENT_BUTTON, payload);
+        fos_input_t input;
+        key_input(&input, FOS_EVENT_ID_BUTTON, s_enc_pin[n > 0 ? 0 : 1], n > 0 ? "NEXT" : "PREV", 0 /* press */);
+        fos_events_dispatch_input(FOS_ORIGIN_DRIVER, &input);
     }
     for (int n = __atomic_exchange_n(&s_toggle_presses, 0, __ATOMIC_RELAXED); n > 0; n--) {
-        char payload[96];
-        char role[32];
-        role_field("HOME", role, sizeof(role));
-        snprintf(payload, sizeof(payload), "{\"pin\":%d,\"label\":\"HOME\"%s,\"action\":\"press\"}", s_toggle_pin,
-                 role);
-        fos_events_dispatch(FOS_ORIGIN_DRIVER, FOS_EVENT_BUTTON, payload);
+        fos_input_t input;
+        key_input(&input, FOS_EVENT_ID_BUTTON, s_toggle_pin, "HOME", 0 /* press */);
+        fos_events_dispatch_input(FOS_ORIGIN_DRIVER, &input);
     }
 
     fos_button_event_t event;
@@ -673,32 +670,27 @@ void fos_buttons_process_events(void)
         const fos_gpio_button_t *button = &s_buttons[event.index];
         char label[FOS_GPIO_BUTTON_LABEL_LEN * 2];
         json_escape(button->label, label, sizeof(label));
-        char role[32];
-        role_field(button->label, role, sizeof(role));
         /* A `gpio` edge and when it was seen, nothing more: `action` is
-         * `down` or `up`, `wake` whether it booted the chip, `atMs` the button
-         * task's clock (esp_timer, the CLOCK_MONOTONIC the Nim side reads
-         * too), and the role the board gives the key. The `up`'s `durationMs`
-         * and the `button` the edges add up to (`press`, `longPress`, two keys
-         * held together) are the Nim dispatcher's (input_state.nim), timed
-         * from `atMs`. */
+         * `down` or `up` (the line's level), `wake` whether it booted the
+         * chip, `atMs` the button task's clock (esp_timer, the
+         * CLOCK_MONOTONIC the Nim side reads too), and the role the board
+         * gives the key. The `up`'s `durationMs` and the `button` the edges
+         * add up to (`press`, `longPress`, two keys held together) are the Nim
+         * dispatcher's (input_state.nim), timed from `atMs`. */
         int64_t at_ms = fos_wake_edge_at_ms(event.at_ms, now_ms());
         if (at_ms > s_last_edge_ms) s_last_edge_ms = at_ms;
-        char payload[272];
-        snprintf(payload, sizeof(payload),
-                 "{\"pin\":%d,\"label\":\"%s\"%s,\"level\":%d,\"action\":\"%s\"%s%s,\"atMs\":%lld}",
-                 button->pin, label, role, event.level,
-                 event.level == 0 ? FOS_GPIO_ACTION_DOWN : FOS_GPIO_ACTION_UP,
-                 event.wake ? ",\"wake\":true" : "",
-                 /* A voice hold took this press: the dispatcher makes no
-                  * `button` of it (docs/voice-chat.md). */
-                 event.claimed ? ",\"claimed\":true" : "",
-                 (long long)at_ms);
+        fos_input_t input;
+        key_input(&input, FOS_EVENT_ID_GPIO, button->pin, button->label, event.level == 0 ? 0 : 1);
+        input.flags = FOS_INPUT_LEVEL | FOS_INPUT_STAMPED | (event.wake ? FOS_INPUT_WAKE : 0) |
+                      /* A voice hold took this press: the dispatcher makes no
+                       * `button` of it (docs/voice-chat.md). */
+                      (event.claimed ? FOS_INPUT_CLAIMED : 0);
+        input.at_ms = at_ms;
         /* `driver`: a press is hardware talking, and the contract lets it say
          * input and nothing else. fos_events.c hands it to the scene and asks
          * for the render when a listener took it; this is the render task, so
          * the runtime lock is free. */
-        bool dispatched = fos_events_dispatch(FOS_ORIGIN_DRIVER, FOS_EVENT_GPIO, payload) == FOS_EVENT_DONE;
+        bool dispatched = fos_events_dispatch_input(FOS_ORIGIN_DRIVER, &input) == FOS_EVENT_DONE;
         /* A key takes the voice chat's notice off too, and still does
          * what it does (docs/voice-chat.md). */
         if (event.level == 0) fos_client_notice_dismiss();

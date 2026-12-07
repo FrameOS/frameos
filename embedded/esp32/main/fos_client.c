@@ -2854,34 +2854,23 @@ static bool serve_link(const fos_config_t *config)
 static void push_status_info(void)
 {
     fos_config_t *config = fos_config();
-    char name[2 * FOS_STR_LEN];
-    char panel[2 * FOS_STR_LEN];
-    char cloud_url[2 * FOS_URL_LEN];
-    char backend_url[2 * FOS_URL_LEN];
-    fos_json_escape(config->hostname, name, sizeof(name));
-    fos_json_escape(config->panel, panel, sizeof(panel));
-    /* The hotspot's facts are not here: while it is up the portal's own
-     * screen shows (show_portal_screen). */
-    bool portal = fos_wifi_state() == FOS_WIFI_PORTAL;
-    fos_json_escape(config->cloud_url, cloud_url, sizeof(cloud_url));
-    fos_json_escape(config->backend_url, backend_url, sizeof(backend_url));
     const esp_app_desc_t *app = esp_app_get_description();
-
-    /* Worst case of every %s below plus the fixed JSON: gcc's
-     * -Wformat-truncation wants the destination to hold it outright. */
-    char info[sizeof(name) + sizeof(panel) + sizeof(cloud_url) + sizeof(backend_url) +
-              4 * 64 + 256];
-    snprintf(info, sizeof(info),
-             "{\"name\":\"%s\",\"panel\":\"%s\",\"ip\":\"%s\","
-             "\"cloud_url\":\"%s\",\"cloud_state\":\"%s\",\"cloud_connected\":%s,"
-             "\"backend_url\":\"%s\",\"version\":\"%s\",\"setup_on_screen\":%s}",
-             name, panel, portal ? "" : fos_wifi_ip(),
-             cloud_url, fos_cloud_state_name(), fos_cloud_ws_connected() ? "true" : "false",
-             backend_url, app ? app->version : "",
-             /* main.c's touch_setup: no portal, the settings panel instead
-              * (fos_wake_wifi_plan), on every wake. */
-             fos_touch_present() ? "true" : "false");
-    frameos_nim_set_status_info(info);
+    fos_status_info_t info = {
+        .name = config->hostname,
+        .panel = config->panel,
+        /* The hotspot's facts are not here: while it is up the portal's own
+         * screen shows (show_portal_screen). */
+        .ip = fos_wifi_state() == FOS_WIFI_PORTAL ? "" : fos_wifi_ip(),
+        .cloud_url = config->cloud_url,
+        .cloud_state = fos_cloud_state_name(),
+        .backend_url = config->backend_url,
+        .version = app ? app->version : "",
+        .cloud_connected = fos_cloud_ws_connected(),
+        /* main.c's touch_setup: no portal, the settings panel instead
+         * (fos_wake_wifi_plan), on every wake. */
+        .setup_on_screen = fos_touch_present(),
+    };
+    frameos_nim_set_status_info(&info);
 }
 
 /* ------------------------------------------------- the local network access code */
