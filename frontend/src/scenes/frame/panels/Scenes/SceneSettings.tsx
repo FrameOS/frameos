@@ -204,9 +204,6 @@ export function SceneSettings({ sceneId, onClose, embedded = false }: SceneSetti
               </Field>
             </Group>
           )}
-          <div className={fieldClassName}>
-            <SceneDefaultAppField frameId={frameId} sceneId={sceneId} />
-          </div>
           <div className={clsx(fieldClassName, 'space-y-1')} data-scene-settings-layout>
             <SceneLayoutField frameId={frameId} sceneId={sceneId} />
           </div>
@@ -446,6 +443,9 @@ export function SceneSettings({ sceneId, onClose, embedded = false }: SceneSetti
                 ))}
               </ul>
             ) : null}
+          </div>
+          <div className={fieldClassName}>
+            <SceneDefaultAppField frameId={frameId} sceneId={sceneId} />
           </div>
           {onClose ? (
             <div className="flex justify-end">
