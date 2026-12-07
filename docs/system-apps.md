@@ -120,6 +120,10 @@ And from the interpreter, what a built-in scene had:
   keys first.
 - **Away on a desktop**: its state's `away`, set at `close`, is the
   dispatcher's `builtInAway` (`interpreter.runEvent`).
+- **No automatic fit** (docs/asset-color-profiles.md): its picture is the
+  frame's own UI, drawn in the panel's colours as the Nim screens were, so
+  `utils/place_image.nim` leaves it alone (75 ms of every switcher render on an
+  E1002).
 - **A scale it stays usable at**: the frame's render scale held to 3/4 and to
   no less than 320 px of room (`render_scale.effectiveRenderScale`), so the
   settings that set the scale can always set it back.
