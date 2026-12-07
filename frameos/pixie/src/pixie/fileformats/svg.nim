@@ -1576,123 +1576,442 @@ proc xmlAttrValue(data: string, start, stop: int): string =
         pendingSpace = false
       result.add c
 
-proc parseSvgNodesFast*(data: string): SvgNode {.raises: [].} =
-  ## The elements std/xmlparser reads (with `reportComments`, without
-  ## `reportWhitespace`) for markup made of elements, attributes, comments
-  ## and text, cut out of `data` a value at a time: Nim's parser appends
-  ## every character to its token one by one, which was half the parse of
-  ## an animated logo on an ESP32. For a document without `<text>`, where
-  ## nothing reads text or comments, so neither is kept. nil for anything
-  ## else — an entity, a CR, a NUL, CDATA, a declaration, unquoted or empty
-  ## attributes, a tag that does not close — which the full parser then
-  ## reads, and reports.
-  for c in data:
-    if c in {'&', '\c', '\0'}:
-      return nil
-  let n = data.len
-  var
-    pos = 0
-    stack: seq[SvgNode]
+type
+  XmlToken = enum
+    xtNone, xtText, xtSpace, xtEof, xtStart, xtOpen, xtEnd, xtClose, xtAttr,
+    xtCData, xtComment, xtSpecial, xtPi, xtEntity, xtError
+  XmlState = enum
+    xsStart, xsNormal, xsAttr, xsEmpty, xsError
+  XmlError = enum
+    xeNone = "no error", xeCData = "']]>' expected", xeName = "name expected",
+    xeSemicolon = "';' expected", xePi = "'?>' expected", xeGt = "'>' expected",
+    xeEq = "'=' expected", xeQuote = "'\"' or \"'\" expected",
+    xeComment = "'-->' expected"
+  SvgXmlReader = object
+    ## std/parsexml's tokenizer (with `reportComments`) over the markup in
+    ## place: a token's text is cut out of it a run at a time, where std adds
+    ## it a character at a time (half the parse of an animated logo on an
+    ## ESP32 was that). A NUL ends the markup, as it ends std's.
+    data: ptr string
+    buf: ptr UncheckedArray[char] # the data's characters, read unchecked
+    n, pos: int
+    state: XmlState
+    err: XmlError      # the last error, kept as std keeps it
+    spaces: bool       # every run of white space is a token (reportWhitespace)
+    keep: bool         # text is read (a document with `<text>`)
+    kind: XmlToken
+    a, b, saved: string # the token's name or text, an attribute's value
+    savedEmpty: bool
 
-  template skipSpace() =
-    while pos < n and data[pos] in xmlSpace:
-      inc pos
+template at(r: SvgXmlReader, i: int): char =
+  (if i < r.n: r.buf[i] else: '\0')
 
-  template skipName() =
-    if pos < n and data[pos] in xmlNameStart:
-      inc pos
-      while pos < n and data[pos] in xmlNameChar:
-        inc pos
+proc fail(r: var SvgXmlReader, err: XmlError) {.inline.} =
+  r.err = err
+  r.state = xsError
 
-  while pos < n:
-    let c = data[pos]
-    if c in xmlSpace:
-      skipSpace()
-      continue
-    if c != '<':
-      if stack.len == 0:
-        return nil # text outside the root element: an error to std
-      pos = data.find('<', pos)
-      if pos < 0:
-        pos = n
-      continue
-    if pos + 1 >= n:
-      return nil
-    case data[pos + 1]
-    of '/':
-      pos += 2
-      let start = pos
-      skipName()
-      let name = data[start ..< pos]
-      skipSpace()
-      if pos >= n or data[pos] != '>' or stack.len == 0 or stack[^1].tag != name:
-        return nil
-      inc pos
-      let closed = stack.pop()
-      if stack.len == 0:
-        return closed # std reads no further than the root element
-    of '!':
-      if not data.continuesWith("<!--", pos):
-        return nil # CDATA or a declaration
-      let stop = data.find("-->", pos + 4)
-      if stop < 0:
-        return nil
-      pos = stop + 3
-    of '?':
-      let stop = data.find("?>", pos + 2)
-      if stop < 0:
-        return nil
-      pos = stop + 2 # a processing instruction: std ignores it
-    else:
-      inc pos
-      let start = pos
-      skipName()
-      if pos == start:
-        return nil
-      let element = SvgNode(tag: data[start ..< pos])
-      skipSpace()
-      while pos < n and data[pos] in xmlNameStart:
-        let keyStart = pos
-        skipName()
-        let key = data[keyStart ..< pos]
-        skipSpace()
-        if pos >= n or data[pos] != '=':
-          return nil
-        inc pos
-        skipSpace()
-        if pos >= n or data[pos] notin {'"', '\''}:
-          return nil
-        let quote = data[pos]
-        inc pos
-        let stop = data.find(quote, pos)
-        if stop < 0:
-          return nil
-        # std keeps the last of a repeated attribute
-        element.setAttr(key, xmlAttrValue(data, pos, stop))
-        pos = stop + 1
-        skipSpace()
-      var empty = false
-      if pos < n and data[pos] == '/':
-        empty = true
-        inc pos
-      if pos >= n or data[pos] != '>':
-        return nil
-      inc pos
-      if stack.len > 0:
-        stack[^1].children.add element
-      if empty:
-        if stack.len == 0:
-          return element
+proc addRun(r: SvgXmlReader, dest: var string, start, stop: int) =
+  ## `data[start ..< stop]` with every CR LF and lone CR one LF, as std
+  ## reads them.
+  let at = dest.len
+  if stop <= start:
+    return
+  dest.setLen(at + stop - start)
+  copyMem(dest[at].addr, r.buf[start].addr, stop - start)
+  if '\c' in dest.toOpenArray(at, dest.high):
+    var j = at
+    var i = at
+    while i < dest.len:
+      if dest[i] == '\c':
+        dest[j] = '\L'
+        if i + 1 < dest.len and dest[i + 1] == '\L':
+          inc i
       else:
-        stack.add element
-  nil # the root element never closed
+        dest[j] = dest[i]
+      inc i
+      inc j
+    dest.setLen(j)
+
+proc skipSpace(r: var SvgXmlReader) =
+  while r.at(r.pos) in xmlSpace:
+    inc r.pos
+
+proc readName(r: var SvgXmlReader, dest: var string) =
+  let start = r.pos
+  if r.at(r.pos) notin xmlNameStart:
+    r.fail(xeName)
+    return
+  inc r.pos
+  while r.at(r.pos) in xmlNameChar:
+    inc r.pos
+  let at = dest.len # a name has no line end in it
+  dest.setLen(at + r.pos - start)
+  copyMem(dest[at].addr, r.buf[start].addr, r.pos - start)
+
+proc readUntil(r: var SvgXmlReader, stop: string, err: XmlError, dest: var string, keep: bool) =
+  ## Up to `stop`, which is read past; what came before it into `dest`.
+  var i = r.data[].find(stop, r.pos)
+  if i < 0 or i >= r.n:
+    i = r.n
+    r.fail(err)
+  if keep:
+    r.addRun(dest, r.pos, i)
+  r.pos = min(i + stop.len, r.n)
+
+proc readEntity(r: var SvgXmlReader, dest: var string) =
+  ## `&…;` at pos, what it stands for added to `dest`.
+  var pos = r.pos + 1
+  r.kind = xtText
+  template named(word: string, value: char): bool =
+    r.data[].continuesWith(word, pos) and pos + word.len <= r.n and
+      (dest.add value; pos += word.len - 1; true)
+  if r.at(pos) == '#':
+    var value = 0
+    inc pos
+    if r.at(pos) == 'x':
+      inc pos
+      while true:
+        let c = r.at(pos)
+        let digit = case c
+          of '0'..'9': ord(c) - ord('0')
+          of 'a'..'f': ord(c) - ord('a') + 10
+          of 'A'..'F': ord(c) - ord('A') + 10
+          else: -1
+        if digit < 0:
+          break
+        value = min((value shl 4) or digit, int32.high.int)
+        inc pos
+    else:
+      while r.at(pos) in {'0'..'9'}:
+        value = min(value * 10 + ord(r.at(pos)) - ord('0'), int32.high.int)
+        inc pos
+    dest.add Rune(value).toUTF8
+  elif named("lt;", '<') or named("gt;", '>') or named("amp;", '&') or
+      named("apos;", '\'') or named("quot;", '"'):
+    discard
+  else:
+    r.pos = pos
+    var name: string
+    r.readName(name)
+    pos = r.pos
+    if r.err != xeName and r.at(pos) == ';':
+      r.kind = xtEntity
+    else:
+      dest.add '&'
+    dest.add name
+  if r.at(pos) == ';':
+    inc pos
+  else:
+    r.err = xeSemicolon # benign: std goes on
+  r.pos = pos
+
+proc readToken(r: var SvgXmlReader) =
+  r.kind = xtError
+  r.a.setLen(0)
+  let c = r.at(r.pos)
+  case c
+  of '<':
+    case r.at(r.pos + 1)
+    of '/':
+      r.pos += 2
+      r.readName(r.a)
+      r.skipSpace()
+      if r.at(r.pos) == '>':
+        inc r.pos
+      else:
+        r.fail(xeGt)
+      r.kind = xtEnd
+    of '!':
+      if r.data[].continuesWith("<![CDATA[", r.pos) and r.pos + 9 <= r.n:
+        r.pos += 9
+        r.readUntil("]]>", xeCData, r.a, r.keep)
+        r.kind = xtCData
+      elif r.at(r.pos + 2) == '-' and r.at(r.pos + 3) == '-':
+        r.pos += 4
+        r.readUntil("-->", xeComment, r.a, false)
+        r.kind = xtComment
+      else:
+        # A declaration, the < and > inside it counted.
+        r.pos += 2
+        var open = 0
+        while true:
+          let d = r.at(r.pos)
+          if d == '\0':
+            r.fail(xeGt)
+            break
+          inc r.pos
+          if d == '<':
+            inc open
+          elif d == '>':
+            if open <= 0:
+              break
+            dec open
+        r.kind = xtSpecial
+    of '?':
+      r.pos += 2
+      r.readName(r.a)
+      var rest: string
+      r.readUntil("?>", xePi, rest, false)
+      r.kind = xtPi
+    else:
+      inc r.pos
+      r.readName(r.a)
+      if r.a.len == 0:
+        r.kind = xtText
+        r.a.add '<'
+        return
+      r.skipSpace()
+      if r.at(r.pos) in xmlNameStart:
+        r.kind = xtOpen
+        r.state = xsAttr
+        r.saved = r.a
+        r.savedEmpty = false
+      else:
+        r.kind = xtStart
+        let slash = r.at(r.pos) == '/'
+        if slash:
+          inc r.pos
+        if slash and r.at(r.pos) == '>':
+          inc r.pos
+          r.state = xsEmpty
+          r.saved.setLen(0)
+          r.savedEmpty = true
+        elif r.at(r.pos) == '>':
+          inc r.pos
+        else:
+          r.fail(xeGt)
+  of ' ', '\t', '\c', '\L':
+    let start = r.pos
+    r.skipSpace()
+    if r.keep:
+      r.addRun(r.a, start, r.pos)
+    r.kind = xtSpace
+  of '\0':
+    r.kind = xtEof
+  of '&':
+    r.readEntity(r.a)
+  else:
+    let start = r.pos
+    while r.at(r.pos) notin {'<', '&', '\0'}:
+      inc r.pos
+    if r.keep:
+      r.addRun(r.a, start, r.pos)
+    r.kind = xtText
+
+proc readAttribute(r: var SvgXmlReader) =
+  r.kind = xtAttr
+  r.a.setLen(0)
+  r.b.setLen(0)
+  r.readName(r.a)
+  if r.a.len == 0:
+    r.fail(xeGt)
+    return
+  r.skipSpace()
+  if r.at(r.pos) != '=':
+    r.fail(xeEq)
+    return
+  inc r.pos
+  r.skipSpace()
+  let quote = r.at(r.pos)
+  if quote in {'"', '\''}:
+    inc r.pos
+    var stop = r.data[].find(quote, r.pos)
+    if stop < 0 or stop >= r.n:
+      stop = r.n
+    # One look at the value: whether it has entities, and whether it is
+    # already what std makes of it (no white space to fold).
+    var
+      entities = false
+      plain = true
+    for i in r.pos ..< stop:
+      case r.buf[i]
+      of '&':
+        entities = true
+        break
+      of '\t', '\c', '\L':
+        plain = false
+      of ' ':
+        if i + 1 == stop or r.buf[i + 1] == ' ':
+          plain = false
+      else:
+        discard
+    if plain and not entities:
+      r.b.setLen(stop - r.pos)
+      if stop > r.pos:
+        copyMem(r.b[0].addr, r.buf[r.pos].addr, stop - r.pos)
+    elif not entities:
+      r.b = xmlAttrValue(r.data[], r.pos, stop)
+    else:
+      var space = false
+      while r.pos < stop:
+        let c = r.at(r.pos)
+        if c == '&':
+          if space:
+            r.b.add ' '
+            space = false
+          r.readEntity(r.b)
+        elif c in xmlSpace:
+          space = true
+          inc r.pos
+        else:
+          if space:
+            r.b.add ' '
+            space = false
+          r.b.add c
+          inc r.pos
+      r.kind = xtAttr # readEntity set it
+    r.pos = stop
+    if stop >= r.n:
+      r.fail(xeQuote)
+    else:
+      inc r.pos
+  else:
+    r.fail(xeQuote)
+    while r.at(r.pos) != '>' and r.at(r.pos) > ' ':
+      r.b.add r.at(r.pos)
+      inc r.pos
+  r.skipSpace()
+
+proc nextToken(r: var SvgXmlReader) =
+  ## The next token: one white space is only after text, a comment or an
+  ## entity, unless every run is one.
+  while true:
+    let last = r.kind
+    r.readToken()
+    if r.kind != xtSpace or r.spaces or last in {xtText, xtComment, xtEntity}:
+      break
+
+proc next(r: var SvgXmlReader) =
+  case r.state
+  of xsError:
+    r.kind = xtError
+    r.state = xsNormal
+  of xsAttr:
+    case r.at(r.pos)
+    of '>':
+      r.kind = xtClose
+      inc r.pos
+      r.state = xsNormal
+    of '/':
+      inc r.pos
+      if r.at(r.pos) == '>':
+        r.kind = xtClose
+        inc r.pos
+        r.state = xsEmpty
+      else:
+        r.fail(xeGt) # the token stays what it was, as std's does
+    else:
+      r.readAttribute()
+  of xsEmpty:
+    r.state = xsNormal
+    r.kind = xtEnd
+    if not r.savedEmpty:
+      r.a = r.saved
+  of xsStart, xsNormal:
+    let first = r.state == xsStart
+    r.state = xsNormal
+    r.nextToken()
+    if first and r.kind == xtPi and r.a == "xml":
+      r.nextToken() # the declaration, read past even when it failed
+
+proc raiseXml(r: SvgXmlReader, message: string) {.noreturn.} =
+  ## std's first error, and where the reader was.
+  var line = 1
+  var lineStart = 0
+  var i = 0
+  while i < r.pos:
+    let c = r.data[][i]
+    if c == '\c' or c == '\L':
+      if c == '\c' and i + 1 < r.pos and r.data[][i + 1] == '\L':
+        inc i
+      inc line
+      lineStart = i + 1
+    inc i
+  raise newException(PixieError, "Invalid SVG at line " & $line & ", column " &
+    $(r.pos - lineStart) & ": " & message)
+
+proc readNode(r: var SvgXmlReader): SvgNode =
+  ## What the token at hand starts, nil for what parseSvg has no use for.
+  case r.kind
+  of xtText, xtSpace, xtCData:
+    if r.keep:
+      result = SvgNode(text: move r.a)
+    r.next()
+  of xtEntity:
+    if r.keep:
+      result = SvgNode(tag: "&", text: svgEntityText(r.a))
+    r.next()
+  of xtComment, xtPi, xtSpecial:
+    r.next()
+  of xtStart, xtOpen:
+    result = SvgNode(tag: r.a)
+    let opened = r.kind == xtOpen
+    r.next()
+    if opened:
+      while r.kind == xtAttr:
+        result.setAttr(r.a, r.b) # the last of a repeated one, as std
+        r.next()
+      if r.kind == xtError:
+        r.raiseXml($r.err)
+      if r.kind != xtClose:
+        r.raiseXml("'>' expected")
+      r.next()
+    while true:
+      case r.kind
+      of xtEnd:
+        if r.a != result.tag:
+          break
+        r.next()
+        return
+      of xtEof:
+        break
+      else:
+        let child = r.readNode()
+        if child != nil:
+          result.children.add child
+    r.raiseXml("</" & result.tag & "> expected")
+  of xtEnd:
+    r.raiseXml("unexpected ending tag: " & r.a)
+  of xtError:
+    r.raiseXml($r.err)
+  of xtAttr, xtClose:
+    r.raiseXml("<some_tag> expected")
+  of xtNone, xtEof:
+    discard
+
+proc parseSvgNodes*(data: string): SvgNode {.raises: [PixieError].} =
+  ## Parses SVG markup into the node tree parseSvg reads: what std/xmlparser
+  ## reads (with `reportComments`), its first error raised with where it was.
+  ## The text and its white space are kept only in a document with `<text>`
+  ## (as `reportWhitespace`: inside `<text>` the space in `…</tspan> tail`
+  ## is content); nothing reads them in any other.
+  var r = SvgXmlReader(data: data.unsafeAddr, n: data.len)
+  if data.len > 0:
+    r.buf = cast[ptr UncheckedArray[char]](data[0].unsafeAddr)
+  let nul = data.find('\0')
+  if nul >= 0:
+    r.n = nul
+  r.keep = data.holdsText()
+  r.spaces = r.keep
+  while true:
+    r.next()
+    case r.kind
+    of xtStart, xtOpen:
+      return r.readNode()
+    of xtComment, xtSpace, xtSpecial, xtPi:
+      discard
+    of xtError:
+      r.raiseXml($r.err)
+    else:
+      r.raiseXml("<some_tag> expected")
 
 proc parseSvgXml*(data: string): XmlNode {.raises: [PixieError].} =
-  ## Parses SVG markup into XML the way `parseSvg` reads it: with the
-  ## whitespace that follows a closing tag when the document has text (Nim's
-  ## parser drops it otherwise, and inside `<text>` the space in
-  ## `…</tspan> tail` is content). parseSvgNodes is the faster way to the
-  ## same drawing.
+  ## Parses SVG markup into std/xmltree's XML the way `parseSvg` reads it:
+  ## with the whitespace that follows a closing tag when the document has
+  ## text (Nim's parser drops it otherwise, and inside `<text>` the space in
+  ## `…</tspan> tail` is content). parseSvgNodes reads the same markup into
+  ## the same nodes without std/xmlparser (nothing on a frame links it, 9 KB
+  ## of an ESP32 image); this is what its tests compare it with.
   try:
     var options = {reportComments}
     if data.holdsText():
@@ -1702,17 +2021,6 @@ proc parseSvgXml*(data: string): XmlNode {.raises: [PixieError].} =
     raise e
   except:
     raise currentExceptionAsPixieError()
-
-proc parseSvgNodes*(data: string): SvgNode {.raises: [PixieError].} =
-  ## Parses SVG markup into the node tree parseSvg reads. Markup without
-  ## text, entities or declarations — what an app writes — is read straight
-  ## into nodes (parseSvgNodesFast); anything else goes through std/xmlparser
-  ## (parseSvgXml), whose errors are the ones reported.
-  if not data.holdsText():
-    result = parseSvgNodesFast(data)
-    if result != nil:
-      return
-  result = parseSvgXml(data).toSvgNode()
 
 proc parseSvg*(data: string, width = 0, height = 0): Svg {.raises: [PixieError].} =
   ## Parse SVG data. Defaults to the SVG's view box size.

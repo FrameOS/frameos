@@ -124,6 +124,12 @@ RETIRED_APPS: dict[str, dict[str, str]] = {
         "runtime": "2026.11.11",
         "needs": "nothing new: an older frame keeps the built-in clock it has",
     },
+    "data/xmlToJson": {
+        "replacement": "repo/apps/json/xmlToJson",
+        "sceneAppKey": "xmlToJson",
+        "runtime": "2026.12.3",
+        "needs": "nothing new: an older frame keeps the built-in XML to JSON it has",
+    },
 }
 
 

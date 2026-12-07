@@ -212,7 +212,6 @@ libframeos_nim.a apps/data/rotateImage/app_loader.nim
 libframeos_nim.a pkgs/chrono/chrono.nim
 libframeos_nim.a frameos/js_runtime/burrito.nim
 libframeos_nim.a nim/lib/std/envvars.nim
-libframeos_nim.a apps/data/xmlToJson/app_loader.nim
 libframeos_nim.a nim/lib/pure/algorithm.nim
 libframeos_nim.a nim/lib/pure/options.nim
 libframeos_nim.a frameos/utils/http_client.nim
@@ -230,7 +229,6 @@ libframeos_nim.a embedded_scene.nim
 libframeos_nim.a pixie/src/pixie/fileformats/svg.nim
 libframeos_nim.a nim/lib/pure/times.nim
 libframeos_nim.a pixie/src/pixie/fontformats/svgfont.nim
-libframeos_nim.a apps/data/xmlToJson/app.nim
 libframeos_nim.a nim/lib/pure/collections/sets.nim
 libframeos_nim.a pixie/src/pixie/common.nim
 libframeos_nim.a apps/render/color/app.nim

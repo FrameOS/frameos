@@ -34,7 +34,7 @@ that name instead of the input, silently. Name the argument something else
 edges for you.
 
 There is **no `frameos` object, no `fetch`, no HTTP** in a code node. Fetch
-data with a data app (`data/downloadUrl`, `data/parseJson`, `data/xmlToJson`,
+data with a data app (`data/downloadUrl`, `data/parseJson`, XML to JSON,
 …) and wire its `fieldOutput` into a code node argument. Standard JavaScript
 (`Math`, `JSON`, `Date`) works, but `Date` has no time-zone data — derive
 local time from `format(now(), …)`.

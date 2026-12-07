@@ -645,7 +645,7 @@ down.
   decoders").
 - **Pico thin-client wire format** — behind phase 3; its row-stream protocol
   would be the natural wire format for host-rendered scanlines.
-- **`xmlToJson` / `parseJson` / `prettyJson` stay materialized on purpose**:
+- **XML to JSON / `parseJson` / `prettyJson` stay materialized on purpose**:
   their inputs measured at 2.5–20KB on real scenes, three orders of
   magnitude below the image side. Nothing to buy yet.
 - **The socket-fold** for byte inputs — trigger: a frame with no writable
