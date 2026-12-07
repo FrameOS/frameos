@@ -84,6 +84,17 @@ return{ev(n){…},flow(i){…},data(i){…}}},[…where each snippet is…],[…
   and the program's `C<id>` read it. A new edge kind is a case there, never
   a second walk of the edges.
 
+## A scene that is one app has no program
+
+A scene written `"app": "<key>"` with no nodes (`docs/scene-apps.md`) is not
+compiled: `programFor` gives it a `CompiledScene` with no source
+(`sceneApp` / `sceneImage`, `listens` `render`, `wholeFrame`), and
+`interpreter.runSceneApp` renders it: the image node's `p`, the app's `g`
+into the image's `s` (`EI`'s log line and painted error when it throws),
+`q`, `r`, and `LE`'s line when the run fails; with the debug profile, the
+same two node lines. Only a scene that says so: a scene written as those
+three nodes is compiled like any graph.
+
 ## Values
 
 A node's value is the runtime's own `Value`, kept by the scene in

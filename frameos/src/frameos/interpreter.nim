@@ -1753,7 +1753,15 @@ proc programFor(scene: InterpretedFrameScene): CompiledScene =
   if source.isNil:
     return scene.program
   if source.compiled.isNil or source.compiled.profile != profile:
-    source.compiled = compileScene(graphOf(source), profile)
+    source.compiled =
+      if source.oneApp:
+        # A scene that says it is one app has no program: runSceneApp renders
+        # it. Its nodes are the reader's (sceneAppGraph): the event, the app,
+        # the render/image that draws it.
+        CompiledScene(profile: profile, listens: @["render"], wholeFrame: true,
+          sceneApp: source.nodes[1].id, sceneImage: source.nodes[2].id)
+      else:
+        compileScene(graphOf(source), profile)
   source.compiled
 
 proc programFailure(scene: InterpretedFrameScene, message: string): ref Exception =
@@ -1940,20 +1948,31 @@ template programRun(scene: InterpretedFrameScene, context: ExecutionContext, ent
       if scene.programDepth == 0:
         scene.values.setLen(0)
 
+proc runSceneApp(scene: InterpretedFrameScene, context: ExecutionContext)
+  ## Below, beside the listeners' error line.
+
 proc programEvent(scene: InterpretedFrameScene, context: ExecutionContext): int =
   ## The event's listeners; how many ran.
+  if scene.program.sceneApp.int != 0:
+    # A scene that is one app: it listens for `render` alone.
+    scene.runSceneApp(context)
+    return 1
   programRun(scene, context, 0, nimStringToJS(scene.js.context, context.event)):
     var count: int32
     discard JS_ToInt32(ctx, addr count, value)
     result = count.int
 
 proc programFlow(scene: InterpretedFrameScene, nodeId: NodeId, context: ExecutionContext) =
-  ## The flow from a node: what an app's `execNode` runs.
+  ## The flow from a node: what an app's `execNode` runs. A scene that is one
+  ## app has no node to run from.
+  if scene.program.sceneApp.int != 0: return
   programRun(scene, context, 1, JS_NewInt32(scene.js.context, nodeId.int32)):
     discard
 
 proc programData(scene: InterpretedFrameScene, nodeId: NodeId, context: ExecutionContext): Value =
-  ## A node's value: what an app's `getDataNode` reads.
+  ## A node's value: what an app's `getDataNode` reads. A scene that is one
+  ## app has no node to read.
+  if scene.program.sceneApp.int != 0: return VNone()
   programRun(scene, context, 2, JS_NewInt32(scene.js.context, nodeId.int32)):
     result = scene.held(ctx, value)
 
@@ -2157,10 +2176,52 @@ proc applyPublicStateFromPayload(scene: InterpretedFrameScene, payload: JsonNode
 
 {.push boundChecks: off, overflowChecks: off, rangeChecks: off.}
 
+proc errorLine(scene: FrameScene, event: string, nodeId: NodeId, e: ref Exception): JsonNode =
+  ## An error's log line: `nodeId` is how the editor puts it on its node
+  ## (frameRuntimeErrors.ts).
+  %*{"event": event, "sceneId": scene.id, "nodeId": nodeId.int, "error": $e.msg,
+    "stacktrace": e.getStackTrace()}
+
 proc logListenerError(scene: FrameScene, event: string, nodeId: NodeId, e: ref Exception) =
-  ## `nodeId` is how the editor puts the error on its node (frameRuntimeErrors.ts).
-  scene.logger.log(%*{"event": "runEventInterpreted:error", "sceneId": scene.id,
-    "contextEvent": event, "nodeId": nodeId.int, "error": $e.msg, "stacktrace": e.getStackTrace()})
+  let line = scene.errorLine("runEventInterpreted:error", nodeId, e)
+  line["contextEvent"] = %event
+  scene.logger.log(line)
+
+proc runSceneApp(scene: InterpretedFrameScene, context: ExecutionContext) =
+  ## The render of a scene that says it is one app (docs/scene-apps.md),
+  ## with no program: the image node's hints are offered, the app's value
+  ## set as its image (an app that throws gets its error painted there), the
+  ## hints withdrawn and the image node run. The log lines and the debug
+  ## profile are those of the same scene written as its graph
+  ## (test_scene_app.nim holds the two together). No node cache.
+  let appId = scene.program.sceneApp
+  let imageId = scene.program.sceneImage
+  let profile = scene.program.profile
+  try:
+    let image = scene.appOf(imageId)
+    if profile: scene.profileStart(imageId, false, context)
+    let offered = scene.offerImageHints(imageId, image.appKeyword, context)
+    try:
+      let app = scene.appOf(appId)
+      if profile: scene.profileStart(appId, true, context)
+      let value = getInterpretedApp(app.appKeyword, app, context)
+      if profile: scene.profileEnd(appId, true, value, context)
+      setInterpretedAppField(image.appKeyword, image, "image", value)
+    except Exception as e:
+      if scene.profiles.len > 0 and scene.profiles[^1].nodeId == appId:
+        discard scene.profiles.pop()
+      let line = scene.errorLine("interpreter:setField:error", imageId, e)
+      line["input"] = %"image"
+      line["producer"] = %appId.int
+      scene.logger.log(line)
+      scene.paintInputError(image, "image", e.msg, context)
+    withdrawImageHints(image.appKeyword, offered, context)
+    runInterpretedApp(image.appKeyword, image, context)
+    if profile: scene.profileEnd(imageId, false, VNone(), context)
+  except Exception as e:
+    if scene.profiles.len > 0 and scene.profiles[^1].nodeId == imageId:
+      discard scene.profiles.pop()
+    scene.logListenerError(context.event, imageId, e)
 
 proc listensFor(scene: InterpretedFrameScene, event: string): bool {.inline.} =
   ## An event node of its own listens for `event`.
@@ -3189,9 +3250,11 @@ proc readApps(s: string, i: var int, keyword: string): JsonNode =
 
 proc sceneAppGraph(scene: FrameSceneInput) =
   ## A scene that is one app (`"app": "<key>"`, no nodes; scene_app.nim) as
-  ## the graph it stands for. Everything after the reader sees that graph,
-  ## and runs it as it runs any graph. An `app` that names no entry of the
-  ## scene's `apps` is no app: a built-in's keyword never gets in this way.
+  ## its three nodes, in this order: the `render` event, the app, and the
+  ## render/image that draws the app's picture over the canvas. The scene has
+  ## no program (`programFor`): `runSceneApp` renders it. An `app` that names
+  ## no entry of the scene's `apps` is no app: a built-in's keyword never
+  ## gets in this way.
   if scene.apps.isNil or scene.apps.kind != JObject or not scene.apps.hasKey(scene.app) or
       scene.apps[scene.app].kind != JObject:
     scene.app = ""
@@ -3278,6 +3341,7 @@ proc buildInterpretedSceneExport(scene: FrameSceneInput): ExportedInterpretedSce
     nodes: scene.nodes,
     edges: scene.edges,
     apps: if scene.apps.isNil: %*{} else: scene.apps,
+    oneApp: scene.app.len > 0,
     files: scene.files,
     stateFields: refresh.fields,
     customEventOrigins: declaredCustomEventOrigins(scene.customEvents),

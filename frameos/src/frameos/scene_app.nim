@@ -1,9 +1,10 @@
 ## A scene that is one app (docs/scene-apps.md): `"app": "<key>"` naming an
-## entry of the scene's own `apps`, and no nodes. It stands for one graph:
-## `render` runs `image` (render/image, stretched), whose image is `app`'s
-## value. The scene says so itself: no graph is ever taken for one app by its
-## shape. `docs/scene-app-fixtures.json` pins the graph and which scenes are
-## one app.
+## entry of the scene's own `apps`, and no nodes. The runtime gives it that
+## app and what draws it (`render` runs `image`, render/image stretched,
+## whose image is `app`'s value) and no program: interpreter.runSceneApp
+## renders it. The scene says so itself: no graph is ever taken for one app
+## by its shape. `docs/scene-app-fixtures.json` pins those nodes and which
+## scenes are one app.
 ##
 ## Readers of a scene's JSON ask `sceneNodes` / `sceneEdges`, never
 ## `scene{"nodes"}`: a scene that is one app has none.

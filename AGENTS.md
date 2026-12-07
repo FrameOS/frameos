@@ -159,15 +159,19 @@
 ## A scene that is one app: `docs/scene-apps.md`
 
 - A scene written `"app": "<key>"` with no nodes (the key an entry of its own
-  `apps`) is read by the runtime as the graph it stands for: `render` runs
-  `render/image`, stretched, on that app's value (`scene_app.nim`,
-  `interpreter.sceneAppGraph`; `docs/scene-app-fixtures.json` pins the graph
-  and which scenes are one app). The scene says so itself: never take a graph
-  for one app by its shape, and never give such a scene a render path of its
-  own. A reader of a scene's raw JSON on the frame asks `sceneNodes` /
-  `sceneEdges`. No plane writes or sends the form yet (the doc's "What is not
-  there yet" has the order): until they do, a runtime before the first that
-  reads it must never be sent one.
+  `apps`) IS that app: the runtime gives it no program and renders it with
+  `interpreter.runSceneApp` (the app's `get()` drawn over the canvas by
+  render/image), and `test_scene_app.nim` holds that render to the program
+  of the graph it stands for, pixels and log lines. The app is the unit; the
+  graph is for the scenes that need one. So: the scene says it is one app,
+  and nothing ever takes a graph for one by its shape; a one-app scene is
+  never turned back into a graph to be held, edited or run, only for a
+  runtime too old to read it; a change to what the program's render
+  listener does is a change to `runSceneApp` too. Its fields are the
+  scene's, read as `app.state`. A reader of a scene's raw JSON on the frame
+  asks `sceneNodes` / `sceneEdges` (`scene_app.nim`). No plane writes or
+  sends the form yet (the doc's "What is not there yet" has the order): until
+  they do, a runtime before the first that reads it must never be sent one.
 
 ## Scene events: the contract is `docs/events-contract.json`
 
