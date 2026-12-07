@@ -806,27 +806,21 @@ runtime's, on both planes.
   should enter no program and no node cache at all: the ~7 ms of
   interpreter around an app node (0.3) is this step's number, and it is
   where it gets located.
-  - **A render without a program: not taken (2026-12-07, #1264 closed).**
-    Built as `scene_compiler.singleApp` (the shape found in any graph) and
-    `interpreter.runSceneApp` (the program's render listener written again
-    in Nim, about 1.8 KB of the image, held to the program by rendering
-    every sample both ways). Turned down as a second render path chosen by a
-    graph's shape. What it measured is paid by every scene and is fixed
-    there: the compile at a scene start (1.5, 1.6) and the natives' cost per
-    call around a node (step 2).
-  - **The `"app"` key, in three steps** (`docs/scene-apps.md`), after
-    #1241 built it all at once and was closed (every reader of a scene's
-    nodes in five languages through `sceneNodes`, a lowering gated on a
-    runtime version a release could overtake, the store's `scenes.json`
-    route for a frame with no plane never lowered):
-    1. #1268, the runtime reads `"app": "<key>"` as the graph it stands for
-       (about 0.8 KB; one program, one render path, nothing found by shape).
-       Nothing sends the form yet.
-    2. Both planes, the editor, the scene AIs and the samples hold and
-       write scenes this way, and still send every frame the graph: no
-       version gate.
-    3. The planes send the short form to a frame whose runtime reads it,
-       when the release that has step 1 is a fact.
+  - **In three steps** (`docs/scene-apps.md`), after #1241 built it all at
+    once and was closed:
+    1. #1268, the runtime: a scene that says `"app": "<key>"` gets no
+       program and is rendered by `interpreter.runSceneApp`, held to the
+       program of the graph it stands for by rendering every sample that
+       could be one app both ways. Nothing sends the form yet.
+    2. Both planes hold such a scene as it is written (no nodes); the
+       editor and the scene AIs write it; a runtime from before step 1 is
+       sent the graph it stands for, the one place a graph is made from an
+       app, the store's `scenes.json` route for a frame with no plane
+       included (#1241 missed it).
+    3. The samples that could be one app are written as one.
+  - **Not taken: finding the shape in a graph** (#1264, closed).
+    `scene_compiler.singleApp` took any graph of the shape for one app:
+    code to detect what will not exist once such scenes say `app`.
   - **On the board (SenseCAP, A/B in turn, `~/.frameos-bench/greenfield-baselines/ab-1.1/`):**
     the program around the app node was 2.8 ms of a key (scene − app 9.6 →
     6.8 ms, its `native` 4.5 ms gone) and 90 ms of a scene's start (1,682 →

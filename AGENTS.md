@@ -25,13 +25,14 @@
   without untrusted input is written in C and called through the boundary
   that exists.
 - **A scene is an app** (step 1, `docs/scene-apps.md`): a scene that is one
-  app says so, `"app": "<key>"` with no nodes, and is read as the graph it
-  stands for. A scene is never taken for one app by its graph's shape, and
-  never run by a path of its own (#1264, closed): a cost every scene pays is
-  fixed for every scene. Fields declared once (1.2) is not decided: do not
-  add it without that decision. A new node kind is a cost the decision of
-  step 1.7 (the graph's runtime off the device, measured at 159 KB) has to
-  carry.
+  app says so, `"app": "<key>"` with no nodes, and the runtime runs it as
+  that app, with no program. The graph is for the scenes that need one: a
+  graph is never taken for one app by its shape (#1264, closed), and a
+  one-app scene is turned into a graph only for a runtime too old to read
+  it. Fields declared once (1.2) is not decided: a one-app scene's fields
+  are the scene's, read as `app.state`. A new node kind is a cost the
+  decision of step 1.7 (the graph's runtime off the device, measured at
+  159 KB) has to carry.
 
 ## The iOS app: `docs/ios-app.md`
 
