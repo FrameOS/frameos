@@ -14,6 +14,7 @@ import { SceneAccessTags } from './SceneAccessTags'
 import { Switch } from '../../../../components/Switch'
 import { SceneLayoutPicker } from './SceneLayoutPicker'
 import { sceneLayoutLogic } from './sceneLayoutLogic'
+import { sceneDefaultAppLogic } from './sceneDefaultAppLogic'
 import type { FrameId } from '../../../../types'
 import clsx from 'clsx'
 import { sceneCarriesNim } from '../../../../utils/sceneApps'
@@ -47,6 +48,34 @@ function SceneLayoutField({ frameId, sceneId }: { frameId: FrameId; sceneId: str
     <div className="flex items-center justify-between gap-4">
       <SceneSettingsLabel>Layout</SceneSettingsLabel>
       <SceneLayoutPicker frameId={frameId} sceneId={sceneId} className="!h-10 @md:max-w-[12rem]" />
+    </div>
+  )
+}
+
+/** The scene's `app` (docs/scene-apps.md): one of its own apps drawn over
+ * the whole panel, or none for a diagram. */
+function SceneDefaultAppField({ frameId, sceneId }: { frameId: FrameId; sceneId: string }): JSX.Element {
+  const logic = sceneDefaultAppLogic({ frameId, sceneId })
+  const { defaultApp, choices } = useValues(logic)
+  const { setDefaultApp } = useActions(logic)
+  return (
+    <div className="space-y-1" data-scene-settings-default-app>
+      <div className="flex items-center justify-between gap-4">
+        <SceneSettingsLabel>Default app</SceneSettingsLabel>
+        <Select
+          className="!h-10 @md:max-w-[12rem]"
+          value={defaultApp}
+          onChange={setDefaultApp}
+          options={[
+            { value: '', label: 'None (a diagram)' },
+            ...choices.map((choice) => ({ value: choice.key, label: choice.name })),
+          ]}
+        />
+      </div>
+      <div className="text-xs text-amber-600">
+        Setting a default app replaces the diagram with that app drawn over the whole panel: its other nodes and their
+        settings are lost.
+      </div>
     </div>
   )
 }
@@ -175,6 +204,9 @@ export function SceneSettings({ sceneId, onClose, embedded = false }: SceneSetti
               </Field>
             </Group>
           )}
+          <div className={fieldClassName}>
+            <SceneDefaultAppField frameId={frameId} sceneId={sceneId} />
+          </div>
           <div className={clsx(fieldClassName, 'space-y-1')} data-scene-settings-layout>
             <SceneLayoutField frameId={frameId} sceneId={sceneId} />
           </div>
@@ -369,7 +401,9 @@ export function SceneSettings({ sceneId, onClose, embedded = false }: SceneSetti
                   >
                     {convertingSceneId === sceneId ? 'Converting…' : 'Convert to JavaScript'}
                   </Button>
-                  <span className="frameos-muted text-xs">Converts in place, unsaved: check the result, then save.</span>
+                  <span className="frameos-muted text-xs">
+                    Converts in place, unsaved: check the result, then save.
+                  </span>
                 </div>
               </div>
             ) : null}

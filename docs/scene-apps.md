@@ -112,23 +112,17 @@ its `app` kept beside the graph, which is what says it is one app
 (`sceneIntoEditor` in `frontend/src/utils/sceneAppConvert.ts`, from
 `sanitizeScene`), and goes out written as the app while its graph is still
 that app's shape (`sceneOutOfEditor`: a save, a preview, the AI). A diagram
-goes out as its graph whatever its shape: only a conversion makes a scene
+goes out as its graph whatever its shape: only a default app makes a scene
 one app.
 
 `scene.json` of a scene that is one app is no diagram: it is a form of the
 scene's settings, state variables and events (`OneAppSceneJson` in
 `frontend/src/embed/SceneEditorBody.tsx`; the host's other panels, the JSON
-and the store's Preview, are buttons in its header), with **Convert to
-diagram**, which drops `app` and shows the graph to add to. A diagram's
-`scene.json` has **Convert to one app** in its header
-(`frontend/src/embed/OneAppControl.tsx`): pick one of the scene's own
-JavaScript apps that outputs an image, or a new JSX app (`config.json` and
-`app.tsx`, the way to start a scene as one app from a blank one). Before it
-converts, the dialog lists everything that changes (`oneAppPlan`): the other
-nodes and apps that go, inputs wired into the app, the picture's placement,
-and the app node's own values, which become the app's `config.json`
-defaults unless a scene field of the same name would take their place on the
-frame. Both are unsaved, like any edit.
+and the store's Preview, are buttons in its header). Which a scene is, is the
+scene settings' **Default app** (`sceneDefaultAppLogic`): the scene's `app`,
+one of its own JavaScript apps that outputs an image. Set, the scene is that
+app drawn over the whole panel and its other nodes are gone (the field says
+so); none, it is a diagram of the graph it has. Unsaved, like any edit.
 
 ## Fields declared once
 

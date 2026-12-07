@@ -23,7 +23,6 @@ import { SceneSettings } from '../scenes/frame/panels/Scenes/SceneSettings'
 import { RenameSceneModal } from '../scenes/frame/panels/Scenes/RenameSceneModal'
 import { scenesLogic } from '../scenes/frame/panels/Scenes/scenesLogic'
 import type { FrameId, FrameScene } from '../types'
-import { ConvertToDiagram, ConvertToOneApp } from './OneAppControl'
 import { editorSceneApp } from '../utils/sceneAppConvert'
 import { SceneFileTree } from './SceneFileTree'
 import { SCENE_DIAGRAM_FILE, sceneAppEntries, sceneFolderName, type SceneTemplateMetadata } from './sceneFiles'
@@ -151,12 +150,6 @@ function OneAppSceneJson({
 }): JSX.Element {
   return (
     <div className="h-full min-h-0 space-y-3 overflow-y-auto p-3 pb-6 @container" data-testid="scene-json-form">
-      <div className="frameos-muted flex items-center gap-2 text-xs">
-        <span className="min-w-0 flex-1">
-          This scene is one app, its files in the folder beside: its settings, state and events are here.
-        </span>
-        <ConvertToDiagram frameId={frameId} sceneId={scene.id} />
-      </div>
       {panels
         .filter((panel) => ONE_APP_FORM_PANELS.includes(panel.panel))
         .map((definition) => (
@@ -435,9 +428,6 @@ export function SceneEditorBody({
               <>
                 <FilePath parts={selectedScene ? [sceneFolderName(selectedScene), SCENE_DIAGRAM_FILE] : []} />
                 {oneAppScene ? headerPanelButtons : null}
-                {selectedScene && !oneAppScene ? (
-                  <ConvertToOneApp frameId={frameId} sceneId={selectedScene.id} />
-                ) : null}
               </>
             )}
           </div>
