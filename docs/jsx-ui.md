@@ -266,6 +266,13 @@ larger in every node of a UI.
 the layer already had, called without a picture, and the native that reads
 the JSX for it.
 
+A picture in a box of the canvas (`box` beside a `fit`) added +1.6 KB
+(2026-12-08: 3,457,488 against 3,455,872, +1.4 KB on the S31): 1.2 KB in
+the JS runtime, which is taking the canvas and offering a view of it
+(`offerBox`), reading the box off the options, and the branches in the two
+picture paths; the rest is calls elsewhere that the shift made long. No
+native, class or element is new.
+
 ## Elements
 
 | Element | What it is |
