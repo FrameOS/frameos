@@ -91,15 +91,55 @@ The scene's `fields` are the one declaration, and the app reads them from
 `config.json` fields, so they keep their defaults: an app written to be a
 scene reads `app.state`.
 
+## In the editor
+
+`scene.json` of a scene that is one app opens as a form: its settings, its
+state variables and its events, and no diagram. The file tree is the same
+for every scene (`scene.json`, then a folder per app); the host's other
+panels (the JSON, the store's Preview) are buttons in the form's header. A
+diagram's `scene.json` is the diagram, as before.
+
+The app editor and the file tree are keyed by node, so inside the editor
+such a scene carries the three nodes it stands for with its `app` kept
+beside them (`sceneIntoEditor`, at `frameLogic.sanitizeScene`, the way every
+scene enters the form). They never leave it: a save, a preview and what the
+AI is handed are the scene as written, `app` and no nodes
+(`sceneOutOfEditor`, `frontend/src/utils/sceneAppConvert.ts`), and the
+comparison that says "unsaved" compares scenes that way. If those nodes were
+changed under it (the AI, the JSON panel), the scene is no longer its app:
+it is saved as the diagram it now is, without `app` (`graphIsSceneApp`).
+That check is only ever asked of a scene that says `app`.
+
+**Main app**, in the scene settings (a scene's and a template's alike), says
+which of the scene's own apps is the scene: its JavaScript apps that draw an
+image, or "None (a diagram)". Choosing an app on a diagram makes the scene
+that app, and the diagram, with its nodes and their settings, is lost;
+choosing another of its apps switches; None turns it back into a diagram, of
+the three nodes it stood for, which draws the same. The scene's `apps` stay
+through all of it (`sceneWithMainApp`, `sceneMainAppLogic`). It is a
+temporary control: while scenes move from diagrams to apps.
+
+Everywhere else the SPA reads a scene's nodes through `sceneNodes` /
+`sceneEdges` (`frontend/src/utils/sceneApp.ts`, which replays the same
+corpus as the runtime): what a scene needs, what it may do, its secrets, its
+errors' nodes. The live preview's runtime can be a release's from before
+`app`, so the preview is handed the graph (`expandSceneApps`): a runtime too
+old to read `app` is the one case a graph is made from an app.
+
 ## What is not there yet
 
-Nothing writes or sends this form yet. The first runtime that reads it is
-the release after 2026.12.2; a runtime before it reads such a scene as one
-with no nodes and draws nothing. So, in this order:
+No plane lowers a scene that is one app for a runtime that cannot read it
+yet. The first runtime
+that reads the form is the release after 2026.12.2; a runtime before it
+reads such a scene as one with no nodes and draws nothing. So, in this
+order:
 
-1. this runtime, in a release;
-2. both planes hold a scene that is one app as it is written (no nodes),
-   the editor, the scene AIs and the samples write it, and a runtime from
-   before step 1 is sent the graph it stands for: the one place a graph is
-   made from an app;
-3. the samples that could be one app are written as one.
+1. the runtime, in a release (done here);
+2. the SPA reads and edits such a scene, and its "Main app" says which app
+   of a scene is the scene (done here);
+3. both planes hold it as it is written (no nodes), the scene AIs write it,
+   and a runtime from before step 1 is sent the graph it stands for: the
+   one place a graph is made from an app, the store's `scenes.json` route
+   for a frame with no plane included. Until this is in, a scene made one
+   app in the editor must not be pushed to a frame;
+4. the samples that could be one app are written as one.

@@ -5,6 +5,7 @@ import { frameFormSceneErrors } from '../scenes/frame/frameFormSceneErrors'
 import { convertSceneWithFeedback, postSceneConversion, type SceneConversionResult } from '../utils/sceneConvert'
 import { DEFAULT_REFRESH_INTERVAL_SECONDS } from '../utils/refreshInterval'
 import { typedSceneForSave } from '../utils/typedSceneForSave'
+import { sceneOutOfEditor } from '../utils/sceneAppConvert'
 import type { DeepPartial, DeepPartialMap, FieldName, ValidationErrorType } from 'kea-forms'
 
 // In-memory replacement for frameLogic's editor-facing slice, used by the
@@ -170,9 +171,11 @@ export type embedFrameLogicType = MakeLogicType<embedFrameLogicValues, embedFram
   embedFrameLogicMeta
 
 /** What the editor hands its host (a preview, the AI, a save): its values
- * typed, as the SPA saves them (sceneValues.ts). */
+ * typed, as the SPA saves them (sceneValues.ts), and a scene that is one app
+ * as written, `app` and no nodes (docs/scene-apps.md "In the editor"). It
+ * came in with its three nodes (sanitizeScene), which never leave the editor. */
 function scenesOut(scenes: FrameScene[] | undefined): FrameScene[] {
-  return (scenes ?? []).map((scene) => typedSceneForSave(scene))
+  return (scenes ?? []).map((scene) => sceneOutOfEditor(typedSceneForSave(scene)))
 }
 
 export const embedFrameLogic = kea<embedFrameLogicType>([

@@ -8,6 +8,7 @@ import { frameEditorsLogic } from '../../frameEditorsLogic'
 import { appListCategory, normalizeSceneApps, sceneAppsToAppConfigs } from '../../../../utils/sceneApps'
 import type { FrameScene } from '../../../../types'
 import type { FrameType } from '../../../../types'
+import { sceneNodes } from '../../../../utils/sceneApp'
 
 export const INLINE_CODE_NODE_KEYWORD = '__frameos_inline_code_node__'
 
@@ -150,7 +151,7 @@ export const appsLogic = kea<appsLogicType>([
       (selectedScene: appsLogicValues['selectedScene']): Record<string, number> => {
         const sceneAppKeys = Object.keys(selectedScene?.apps ?? {})
         const counts = Object.fromEntries(sceneAppKeys.map((keyword) => [keyword, 0]))
-        for (const node of selectedScene?.nodes ?? []) {
+        for (const node of sceneNodes(selectedScene)) {
           if (node.type === 'app') {
             const keyword = (node.data as AppNodeData | undefined)?.keyword
             if (keyword && keyword in counts) {

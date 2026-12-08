@@ -114,7 +114,7 @@ function sanitizedCopy(scene: FrameScene): FrameScene {
   // materialized. Byte-different from the stored copy, semantically the same.
   return {
     ...scene,
-    nodes: scene.nodes.map((node) => ({ ...node, position: { x: 0, y: 0 } })),
+    nodes: (scene.nodes ?? []).map((node) => ({ ...node, position: { x: 0, y: 0 } })),
     apps: {},
     fields: [],
     settings: { refreshInterval: 300, backgroundColor: "#000000", execution: "interpreted" },
@@ -126,7 +126,7 @@ function sanitizedCopy(scene: FrameScene): FrameScene {
 // point is that the CALLER decides, not a byte comparison.
 const workspaceEquality = (stored: FrameScene, form: FrameScene) =>
   stored.id === form.id &&
-  JSON.stringify(stored.nodes.map((n) => n.id)) === JSON.stringify(form.nodes.map((n) => n.id));
+  JSON.stringify((stored.nodes ?? []).map((n) => n.id)) === JSON.stringify((form.nodes ?? []).map((n) => n.id));
 
 beforeEach(() => {
   fetchMock.mockReset();
@@ -165,7 +165,7 @@ describe("cloud scene persistence", () => {
     // top of its newer version.
     const store = fakeStore();
     const v5 = storedScene("rt-1", "Abstract Architecture");
-    v5.nodes = [...v5.nodes, { id: "new-in-v5", type: "app", data: {} } as never];
+    v5.nodes = [...(v5.nodes ?? []), { id: "new-in-v5", type: "app", data: {} } as never];
     store.scenes.set("public-1", {
       history: { 3: [storedScene("rt-1", "Abstract Architecture")] },
       owned: false,
@@ -214,7 +214,7 @@ describe("cloud scene persistence", () => {
     installFetch(store);
 
     const editedForeign = sanitizedCopy(storedScene("rt-1", "Abstract Architecture"));
-    editedForeign.nodes = [...editedForeign.nodes, { id: "added", type: "app", data: {} } as never];
+    editedForeign.nodes = [...(editedForeign.nodes ?? []), { id: "added", type: "app", data: {} } as never];
     const editedMine = sanitizedCopy(storedScene("rt-2", "Clock"));
     editedMine.nodes = [];
     const outcome = await persistAndPushCloudFrameScenes(frameId, [editedForeign, editedMine], null, {

@@ -19,6 +19,7 @@ import { newFrameForm } from '../frames/newFrameForm'
 import { frameChangeDrawerKind, type WorkspaceUtilityPanel } from './workspaceSurfaces'
 import { settingsScrollContainer } from '../settings/settingsScroll'
 import { isFrameToolPanel, legacyToolQueryTarget } from './frameToolRoute'
+import { sceneNodes } from '../../utils/sceneApp'
 
 // Re-exported so the SPA's existing `from './workspaceLogic'` imports keep
 // working; the union itself lives with the allow-lists that gate it, and the
@@ -582,7 +583,7 @@ export function sceneMatchesSearch(scene: FrameScene, search: string): boolean {
   if (!search) {
     return true
   }
-  const text = [scene.name, scene.id, ...(scene.nodes ?? []).map((node) => `${node.type} ${node.id}`)]
+  const text = [scene.name, scene.id, ...sceneNodes(scene).map((node) => `${node.type} ${node.id}`)]
     .join(' ')
     .toLowerCase()
   return text.includes(search)
