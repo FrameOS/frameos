@@ -44,7 +44,7 @@ typedef struct {
   int32_t *dead;     /* the slots of fibers gone since the reader last looked */
   int32_t nblocks, freeBlock, handlers, ndead, deadCap, count;
   uint32_t serial;
-  JSAtom children;
+  JSAtom children, type, props, key, length; /* the names every element is read by */
   uint8_t busy;   /* being read: no second reading inside the first */
   uint8_t broken; /* a reading stopped half way: the next one starts over */
 } FosTree;
@@ -714,6 +714,10 @@ static void fos_tree_finalizer(JSRuntime *rt, JSValue val) {
   js_free_rt(rt, t->blocks);
   js_free_rt(rt, t->dead);
   JS_FreeAtomRT(rt, t->children);
+  JS_FreeAtomRT(rt, t->type);
+  JS_FreeAtomRT(rt, t->props);
+  JS_FreeAtomRT(rt, t->key);
+  JS_FreeAtomRT(rt, t->length);
   js_free_rt(rt, t);
 }
 
@@ -903,7 +907,7 @@ static int fos_children(JSContext *ctx, FosTree *t, FosFiber *parent, JSValueCon
   int32_t n = 1;
   int list = JS_IsArray(ctx, value);
   if (list) {
-    JSValue len = JS_GetPropertyStr(ctx, value, "length");
+    JSValue len = JS_GetProperty(ctx, value, t->length);
     JS_ToInt32(ctx, &n, len);
     JS_FreeValue(ctx, len);
   }
@@ -915,11 +919,12 @@ static int fos_children(JSContext *ctx, FosTree *t, FosFiber *parent, JSValueCon
     else if (JS_IsObject(item)) {
       if (JS_IsArray(ctx, item)) kind = FOS_LIST;
       else {
-        type = JS_GetPropertyStr(ctx, item, "type");
-        props = JS_GetPropertyStr(ctx, item, "props");
+        /* By atoms the tree keeps, not names looked up per element. */
+        type = JS_GetProperty(ctx, item, t->type);
+        props = JS_GetProperty(ctx, item, t->props);
         if (JS_IsObject(props) && (JS_IsString(type) || JS_IsFunction(ctx, type))) {
           kind = JS_IsString(type) ? FOS_HOST : FOS_COMP;
-          key = JS_GetPropertyStr(ctx, props, "key");
+          key = JS_GetProperty(ctx, props, t->key);
           if (JS_IsNull(key)) key = JS_UNDEFINED;
           if (!JS_IsUndefined(key) && JS_VALUE_GET_TAG(key) != JS_TAG_INT && !JS_IsString(key))
             fos_set(ctx, &key, JS_ToString(ctx, key));
@@ -1021,6 +1026,10 @@ static JSValue frameos_tree_value(JSContext *ctx, JSValueConst holder) {
   if (t) {
     t->serial = ++frameos_tree_serial;
     t->children = JS_NewAtom(ctx, "children");
+    t->type = JS_NewAtom(ctx, "type");
+    t->props = JS_NewAtom(ctx, "props");
+    t->key = JS_NewAtom(ctx, "key");
+    t->length = JS_NewAtom(ctx, "length");
     JS_SetOpaque(tree, t);
     t->root = fos_new(ctx, t, NULL, FOS_COMP, JS_UNDEFINED, JS_UNDEFINED);
   }

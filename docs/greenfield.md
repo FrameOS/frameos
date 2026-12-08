@@ -1302,26 +1302,30 @@ switched on per scene until it carries every sample, then the old path goes.
   `useEffect` and context, relayout boundaries (the layout still starts at
   the root and takes back what node identity tells it), and everything from
   4.4 on, so emit, parse, the damage diff and the raster are untouched.
-  - Flash: **+10,080 B** on the generic ESP32-S3 image (3,451,728 →
-    3,461,808, 95.76 % → 96.04 % of the slot). About 4.9 KB of today's
+  - Flash: **+10,176 B** on the generic ESP32-S3 image (3,451,728 →
+    3,461,904, 95.76 % → 96.04 % of the slot). About 4.9 KB of today's
     image is the classic `memo()` slots and splices this replaces, which go
     when the tree carries every sample: about +5.2 KB then.
-  - SenseCAP, in turn, one tap's render in ms (debug 0; n = 8), a 10 × 10
+  - SenseCAP, in turn, one tap's render in ms (debug 0; two rounds, n = 16), a 10 × 10
     grid of cells a tap toggles, written four ways:
 
     | The grid written as | ms | get | walk | layout | emit | parse | raster |
     |---|---|---|---|---|---|---|---|
-    | plain components, module state (a whole `get()`) | 114 (112–141) | 21.9 | 31.0 | 20.3 | 8.4 | 4.5 | 11.4 |
-    | `memo()` and a `signal()` per cell | 51 (48–74) | 2.3 | 1.8 | 10.1 | 8.6 | 4.8 | 11.0 |
-    | `useState` in each cell, the tree | **49.5** (48–72) | 2.2 | 1.7 | 10.1 | 8.4 | 4.6 | 11.4 |
-    | the plain one, the tree switched on | **85.5** (82–109) | 37.9 | 1.8 | 9.9 | 8.2 | 4.5 | 11.8 |
+    | plain components, module state (a whole `get()`) | 115.5 (111–140) | 20.4 | 31.3 | 20.2 | 8.4 | 4.5 | 11.4 |
+    | `memo()` and a `signal()` per cell | 50.5 (47–76) | 2.1 | 1.7 | 10.1 | 8.7 | 4.5 | 11.4 |
+    | `useState` in each cell, the tree | **50** (48–73) | 2.1 | 1.9 | 9.9 | 8.8 | 4.6 | 11.4 |
+    | the plain one, the tree switched on | **83** (79–108) | 35.3 | 1.8 | 9.7 | 7.7 | 4.6 | 11.1 |
 
     Component state reaches what `memo()` and signals reach, written as
     React is written; an app that changes nothing but the switch gets a
     quarter off, from a walk and a layout that see what stayed. **Its
-    `get()` got slower, 21.9 → 37.9 ms**: reading a hundred components into
-    the tree costs 16 ms more than running them where they are written
-    (about 40 µs a fiber on the S3), and that is the next thing to cut.
+    `get()` got slower, 20.4 → 35.3 ms**: reading a hundred components into
+    the tree costs 15 ms more than running them where they are written
+    (about 37 µs a fiber on the S3), and that is the next thing to cut.
+    The first cut is in: the tree keeps the atoms an element is read by
+    (`type`, `props`, `key`, `length`) instead of looking the names up per
+    element, 37.3 → 35.3 ms for +96 B (three rounds against two, in turn).
+    The other 15 ms are not in the names.
   - The standing samples under the Windows 98 desktop, two rounds each in
     turn (main, the branch, the branch with the tree forced on for every
     app, `-d:frameosJsxTreeAll`):
@@ -1343,9 +1347,9 @@ switched on per scene until it carries every sample, then the old path goes.
     is made again). The DVD logo is where it was: it is step 4.5's. With
     the tree kept for the desktop and three scenes, 22 to 36 KB less PSRAM
     was free.
-  - Next, in the order the numbers give: the tree's own reading (atoms kept
-    per tree, props compared without listing them); relayout boundaries
-    (layout 10 ms and emit + parse 13 ms of that 49.5 ms toggle are for one
+  - Next, in the order the numbers give: the tree's own reading (props
+    compared without listing them is the next try); relayout boundaries
+    (layout 10 ms and emit + parse 13 ms of that 50 ms toggle are for one
     cell of a hundred); `useEffect`; then the samples, a few at a time.
 
 ## Step 5: one engine shape, one native language (decisions 1, 7 and 9)

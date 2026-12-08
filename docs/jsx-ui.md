@@ -319,15 +319,15 @@ signals' records; `js_runtime/jsx.nim` `treeSync`):
   look at what it returns), an app without the switch.
 
 What it costs and what it gives (2026-12-08; the tables are in
-`docs/greenfield.md` step 4): **+10,080 B** on the generic ESP32-S3 image,
+`docs/greenfield.md` step 4): **+10,176 B** on the generic ESP32-S3 image,
 of which the tree in C is 5.6 KB, the reader's second way in 1.9 KB and the
 app runtime's share 2.4 KB; about 4.9 KB of the classic `memo()` slots and
 splices go when the tree carries every sample. On the SenseCAP a 10 × 10
-grid of cells a tap toggles renders in 49.5 ms with `useState` in each cell
-(51 ms as `memo()` and signals, 114 ms as plain components and a whole
-`get()`), and the plain one with only the switch in 85.5 ms: its walk and
-layout see what stayed (31 → 1.8 ms, 20.3 → 9.9 ms), and its `get()` is
-slower (21.9 → 37.9 ms), because reading a hundred components into the tree
+grid of cells a tap toggles renders in 50 ms with `useState` in each cell
+(50.5 ms as `memo()` and signals, 115.5 ms as plain components and a whole
+`get()`), and the plain one with only the switch in 83 ms: its walk and
+layout see what stayed (31 → 1.8 ms, 20.2 → 9.7 ms), and its `get()` is
+slower (20.4 → 35.3 ms), because reading a hundred components into the tree
 costs more than running them where they are written. The samples that are
 `memo()` and signals already gain nothing from it (Home, 72 → 74 ms). With
 the trees of a desktop and three scenes kept, 22 to 36 KB less PSRAM was
