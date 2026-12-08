@@ -254,6 +254,13 @@ closed select is laid out as a box with two children, and its list is an
 ordinary tree of classes built on the fly, as the keyboard is; a scene that
 shows no select pays only the code.
 
+Letters with a line around them (`stroke-2 stroke-black`) added +1.1 KB
+(2026-12-08: the esp32-s3 OTA image 3,453,792 to 3,454,928 bytes, +1.4 KB on
+the S31): two fields and a case in the class reader, one more node per
+outlined letter in the layout, and the loop in pixie's SVG renderer that
+fills such a node around its place. The inherited text style is 8 bytes
+larger in every node of a UI.
+
 ## Elements
 
 | Element | What it is |
