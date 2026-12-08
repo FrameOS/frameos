@@ -289,7 +289,10 @@ template withAppEnv(jsCtx: ptr JSContext, e: JsAppEvalEnv, body: untyped) =
       try: syncAppViews(previousEnv)
       except CatchableError: discard
 
-var treeForAll* = defined(frameosJsxTreeAll) or (defined(testing) and getEnv("FRAMEOS_JSX_TREE") == "1")
+var treeForAll* =
+  when defined(frameosJsxTreeAll): true
+  elif defined(testing): getEnv("FRAMEOS_JSX_TREE") == "1"
+  else: false
   ## Every app keeps a tree, whatever its config.json says: for the tests,
   ## which run the classic walker's cases through the tree with it
   ## (FRAMEOS_JSX_TREE=1), and for a bench build (-d:frameosJsxTreeAll).
@@ -5385,6 +5388,25 @@ proc raiseJsFailure(runtime: JsAppRuntime, owner: AppRoot, fnName: string) =
     })
   raise newException(JsAppError, message)
 
+proc readTree(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, context: ExecutionContext,
+    element: JSValueConst): int =
+  ## `element` read into the tree the app keeps (what get() returned;
+  ## undefined: only the components marked since), and the nodes of what
+  ## changed into `lastJsx`. 0 done, 1 get() is to run (its own state was
+  ## set), -1 a component threw, its exception pending.
+  let
+    ctx = runtime.js.context
+    entry = runtime.appEntry()
+    tree = treeValue(ctx, entry)
+  JS_FreeValue(ctx, entry)
+  withAppEnv(ctx, JsAppEvalEnv(runtime: runtime, owner: owner, configJson: configJson, context: context)):
+    probe(phGet):
+      result = treeRender(ctx, tree, element)
+  if result == 0:
+    probe(phWalk):
+      runtime.lastJsx = treeSync(ctx, tree, addr runtime.images, addr runtime.jsxMemo)
+  JS_FreeValue(ctx, tree)
+
 proc toValue(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionContext, payload: JSValueConst,
     expectedType: string, spent: ptr bool = nil): Value =
   ## `spent`: the caller owns `payload` and lets it go here once it has been
@@ -5406,19 +5428,8 @@ proc toValue(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionContext, p
       # it, each component run where it stands, and the nodes of what changed
       # are read again (jsx.nim treeSync). An `<svg>` is a drawing, read and
       # let go as ever.
-      let entry = runtime.appEntry()
-      let tree = treeValue(ctx, entry)
-      JS_FreeValue(ctx, entry)
-      var state: int
-      withAppEnv(ctx, JsAppEvalEnv(runtime: runtime, owner: owner, configJson: runtime.liveConfig, context: context)):
-        probe(phGet):
-          state = treeRender(ctx, tree, payload)
-      if state < 0:
-        JS_FreeValue(ctx, tree)
+      if runtime.readTree(owner, runtime.liveConfig, context, payload) < 0:
         runtime.raiseJsFailure(owner, "get")
-      probe(phWalk):
-        runtime.lastJsx = treeSync(ctx, tree, addr runtime.images, addr runtime.jsxMemo)
-      JS_FreeValue(ctx, tree)
       if not spent.isNil:
         JS_FreeValue(ctx, payload)
         spent[] = true
@@ -5580,27 +5591,16 @@ proc partialRender(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, 
   if runtime.jsxMemo.viaTree:
     # The tree's components a handler marked (their state, a signal they
     # read), where they stand; get() being one of them is a whole get().
-    root = nil
+    var state: int
     runtime.midCall:
-      let entry = runtime.appEntry()
-      let tree = treeValue(ctx, entry)
-      JS_FreeValue(ctx, entry)
-      var state: int
-      withAppEnv(ctx, JsAppEvalEnv(runtime: runtime, owner: owner, configJson: configJson, context: context)):
-        probe(phGet):
-          state = treeRender(ctx, tree, jsUndefined(ctx))
-      if state == 0:
-        probe(phWalk):
-          root = treeSync(ctx, tree, addr runtime.images, addr runtime.jsxMemo)
-      elif state < 0:
+      state = runtime.readTree(owner, configJson, context, jsUndefined(ctx))
+      if state < 0:
         # What threw throws again in the whole get() this falls back to,
         # which fails the node with it.
         JS_FreeValue(ctx, JS_GetException(ctx))
-      JS_FreeValue(ctx, tree)
-    if root.isNil:
+    if state != 0:
       return nil
-    runtime.lastJsx = root
-    return runtime.imageFromJsx(owner, context, root)
+    return runtime.imageFromJsx(owner, context, runtime.lastJsx)
   runtime.midCall:
     var pairs: JSValue
     withAppEnv(ctx, JsAppEvalEnv(runtime: runtime, owner: owner, configJson: configJson, context: context)):
