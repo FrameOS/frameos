@@ -183,11 +183,14 @@
   `scenes_for_runtime` / `scenesForRuntime`, where retired apps are lowered
   too: a new path to a device goes through them, and whatever
   posts scenes to the browser's preview worker (a release's runtime, pinned
-  on the cloud) goes through `scenesJsonForPreviewRuntime`. The store's `scenes.json`
-  route serves the graph unless asked `?app=1`, because a frame with no
-  plane installs from it and says nothing of its runtime: a new first-party
-  reader of that route asks `?app=1`. The browser flasher sends a standalone
-  board its samples by the release it writes (`scenesForRelease`).
+  on the cloud) goes through `scenesJsonForPreviewRuntime`. The store's
+  `scenes.json` route and its zip download serve the graph unless asked
+  `?app=1`, because a frame from before `app`, an older app and a zip saved
+  by hand say nothing of what reads them: a new first-party reader of either
+  asks `?app=1` (a frame whose runtime reads `app` does, in
+  `scene_store_linux.nim` and `fos_store.c`: keep the two alike). The scene
+  guide teaches the form to the scene AIs. The browser flasher sends a
+  standalone board its samples by the release it writes (`scenesForRelease`).
 
 ## Scene events: the contract is `docs/events-contract.json`
 

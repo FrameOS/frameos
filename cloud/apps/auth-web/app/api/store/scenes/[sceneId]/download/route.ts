@@ -143,11 +143,20 @@ async function handleGet(request: NextRequest, context: RouteContext) {
   // must say where it came from, so every scene in the served scenes.json
   // carries this scene's `origin` (see scene-origin.ts). The digest header
   // describes the bytes actually served.
-  const content = rebuildZipWithSceneOrigins(Buffer.from(stored), {
-    id: scene.id,
-    slug: scene.slug,
-    version: version.version,
-  });
+  // A scene that is one app (docs/scene-apps.md) leaves as it is written
+  // only for a caller that says it reads the form (`?app=1`, as on
+  // scenes.json: a backend that reads it asks). Anyone else gets the graph it
+  // stands for: a zip saved by hand is imported anywhere, an older backend
+  // included.
+  const content = rebuildZipWithSceneOrigins(
+    Buffer.from(stored),
+    {
+      id: scene.id,
+      slug: scene.slug,
+      version: version.version,
+    },
+    { sceneApps: request.nextUrl.searchParams.get("app") === "1" },
+  );
   if (!content) {
     return jsonError("invalid_scene_zip", 500);
   }

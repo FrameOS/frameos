@@ -17,7 +17,9 @@ them.
 ## A scene
 
 A scenes file is a JSON array of scenes. Each scene is
-`{ id, name, nodes, edges, fields, settings, apps?, customEvents? }`:
+`{ id, name, nodes, edges, fields, settings, apps?, customEvents? }`, or,
+when the scene is one JavaScript app drawn whole, `{ id, name, app, apps,
+fields, settings, customEvents? }` (see [A scene that is one app](#a-scene-that-is-one-app)):
 
 - `id`: a unique string, kept stable across edits. `name`: shown to people.
 - `settings.execution` is always `"interpreted"`.
@@ -82,6 +84,36 @@ A scenes file is a JSON array of scenes. Each scene is
 When you change an existing scene, keep its id, its node ids and everything
 you were not asked to touch exactly as it was, and keep its fields so the
 values people saved still apply. Change the minimum that does what was asked.
+
+### A scene that is one app
+
+Most scenes are one JS app whose `get()` returns the whole picture (usually
+JSX from an `app.tsx`). Write such a scene as that app: `"app": "<key>"`
+naming the entry of its own `apps` map, and no `nodes` or `edges`.
+
+```json
+{
+  "id": "calculator",
+  "name": "Calculator",
+  "app": "calculator",
+  "apps": { "calculator": { "sources": { "app.tsx": "…", "config.json": "…" } } },
+  "fields": [],
+  "settings": { "execution": "interpreted", "refreshInterval": 3600, "backgroundColor": "#000000" }
+}
+```
+
+The app is the scene: its `get()` is the picture, drawn over the whole
+canvas, its `onEvent` hears the events it subscribes to, and its handlers run
+on taps and keys. The scene's `fields` are its fields: declare them on the
+scene and read them from `app.state.<name>` (the app has no node, so nothing
+sets its own `config.json` fields: they keep their defaults).
+
+`app` must name an app of the scene's own `apps` (never a catalog keyword
+such as `render/text`), and a scene with nodes ignores `app`. When the scene
+needs more than that one app (a second app, a code node, an event flow, a
+cache, a value wired into the app), write the graph instead. When you change
+a scene that is one app, keep it one app unless what was asked needs a
+graph.
 
 ## Nodes
 
@@ -2026,7 +2058,8 @@ declare const console: {
 ## Checklist
 
 - `settings.execution` is `"interpreted"`, and one `render` event node starts
-  one straight render flow.
+  one straight render flow (or the scene is one app: `app` names an entry of
+  its `apps`, and it has no nodes).
 - Every app keyword exists, every `config` key is one of its fields, and
   every select value is one of its options.
 - `node` fields are edges from `field/<name>`, never config.

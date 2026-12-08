@@ -210,6 +210,24 @@ def test_frameos_zip_url_from_html():
     assert frameos_zip_url_from_html(b"<html><head></head></html>", page) is None
 
 
+def test_store_zip_url_as_written():
+    """A store's zip download is asked for with `app=1` (docs/scene-apps.md):
+    this backend reads a scene that is one app. Nothing else is touched."""
+    from app.api.templates import store_zip_url_as_written
+
+    store = "https://scenes.example.com/api/store/scenes/abc/download"
+    assert store_zip_url_as_written(store) == store + "?app=1"
+    assert store_zip_url_as_written(store + "?share=tok") == store + "?share=tok&app=1"
+    assert store_zip_url_as_written(store + "?app=1") == store + "?app=1"
+    for other in [
+        "https://repo.example.com/down.zip",
+        "https://scenes.example.com/s/sunrise",
+        "https://scenes.example.com/api/store/scenes/abc/scenes.json",
+        "https://scenes.example.com/api/store/scenes/abc/download/extra",
+    ]:
+        assert store_zip_url_as_written(other) == other
+
+
 def fake_http_client(
     routes: dict, chunk_size: int = 64 * 1024, content_length: bool = True, statuses: dict | None = None
 ):
@@ -291,7 +309,12 @@ async def test_create_template_from_private_store_url_is_a_readable_404(async_cl
 
     url = "https://scenes.example.com/api/store/scenes/c3638bc6-1d70-4c95-a5c3-94ab64878974/download?share=sekrit"
     _resolve_public(monkeypatch)
-    monkeypatch.setattr(templates_module.httpx, "AsyncClient", fake_http_client({url: b""}, statuses={url: 404}))
+    # What is fetched asks for a scene that is one app as it is written.
+    fetched = templates_module.store_zip_url_as_written(url)
+    assert fetched == url + "&app=1"
+    monkeypatch.setattr(
+        templates_module.httpx, "AsyncClient", fake_http_client({fetched: b""}, statuses={fetched: 404})
+    )
 
     response = await async_client.post("/api/templates", json={"url": url})
     assert response.status_code == 404, response.text
@@ -368,8 +391,11 @@ async def test_create_template_from_scene_page_url(async_client, db, monkeypatch
         return [__import__("ipaddress").ip_address("93.184.216.34")]
 
     monkeypatch.setattr(network, "resolve_target", resolve_public)
+    # The page's zip is a store download: it is asked for with `app=1`.
     monkeypatch.setattr(
-        templates_module.httpx, "AsyncClient", fake_http_client({page_url: page_html, zip_url: zip_bytes})
+        templates_module.httpx,
+        "AsyncClient",
+        fake_http_client({page_url: page_html, zip_url + "?app=1": zip_bytes}),
     )
 
     response = await async_client.post("/api/templates", json={"url": page_url})
