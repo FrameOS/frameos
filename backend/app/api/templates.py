@@ -76,6 +76,23 @@ def frameos_zip_url_from_html(content: bytes, page_url: str) -> str | None:
     return urllib.parse.urljoin(page_url, zip_url)
 
 
+_STORE_ZIP_PATH = re.compile(r"^/api/store/scenes/[^/]+/download$")
+
+
+def store_zip_url_as_written(url: str) -> str:
+    """A scene store's zip download URL, asking for a scene that is one app
+    as it is written (`app=1`, docs/scene-apps.md): this backend reads the
+    form, and the store hands anyone who does not ask the graph it stands
+    for. Any other URL comes back as it is."""
+    parts = urllib.parse.urlsplit(url)
+    if not _STORE_ZIP_PATH.match(parts.path):
+        return url
+    query = urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
+    if any(key == "app" for key, _ in query):
+        return url
+    return urllib.parse.urlunsplit(parts._replace(query=urllib.parse.urlencode([*query, ("app", "1")])))
+
+
 def strip_scene_prompts(scenes):
     """Older AI-generated scenes carry the user's prompt in settings.prompt. It
     was never needed to run the scene and can hold more than the user meant to
@@ -274,6 +291,7 @@ async def create_template(
         # token attached so private cloud scenes install.
         from app.utils.cloud_backup import cloud_headers_for_url
 
+        url = store_zip_url_as_written(url)
         await assert_url_target_allowed(url, what="Template URL")
         fetching = url
         try:
@@ -291,6 +309,7 @@ async def create_template(
                             status_code=422,
                             detail="URL is neither a template .zip nor a page with a frameos:zip meta tag",
                         )
+                    zip_url = store_zip_url_as_written(zip_url)
                     # The page chose this URL, not the user: same guard again.
                     await assert_url_target_allowed(zip_url, what="Template zip URL")
                     fetching = zip_url

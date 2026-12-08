@@ -192,24 +192,36 @@ the release with #1268). `runtime` in the corpus is what each is sent:
   the scene workspace's live preview. Without it a one-app scene draws
   blank there until the pinned release reads `app`.
 - **A frame with no plane** installs from the store's
-  `GET /api/store/scenes/<id>/scenes.json` and says nothing of its runtime.
-  That route serves the graph unless the caller says it reads the form
-  (`?app=1`): the workspace, the editors, the MCP tools and a backend's own
-  store install ask for it as written; a frame, and an app from before this,
-  get what they have always got.
+  `GET /api/store/scenes/<id>/scenes.json`. That route serves the graph
+  unless the caller says it reads the form (`?app=1`): the workspace, the
+  editors, the MCP tools, a backend's own store install, and a frame whose
+  runtime reads `app` (`scene_store_linux.storeScenesUrl`, the ESP32's
+  `fos_store.c`) ask for it as written; a frame from before, and an app from
+  before this, say nothing and get what they have always got.
+- **A store zip** (`GET /api/store/scenes/<id>/download`) is saved by hand
+  and imported anywhere, an older backend included, so it holds the graph
+  too unless asked `?app=1` (`rebuildZipWithSceneOrigins`). A backend that
+  reads the form asks: `store_zip_url_as_written` adds it to a store's
+  download URL when a template is installed from one.
 
 What is stored is never changed by any of it.
 
+## The scene AIs
+
+`docs/scene-guide.md` ("A scene that is one app") teaches the form to every
+scene author, the scene AIs on both planes among them: a scene that is one
+JS app drawn whole is written as that app, with its fields on the scene and
+read from `app.state`; anything that needs more is a graph. The lint reads
+such a scene as the app it is, `edit_app_source` edits its app by key, and
+the render check goes through the same lowering as a frame.
+
 ## What is not there yet
 
-1. the scene AIs still write the graph (the scene guide does not teach
-   `app` yet: that change runs the AI evals). Until then a sample that is
-   one app is shown to them as its graph (`get_example`'s
-   `exampleScenesForModel` on the cloud, `scene_nodes` in the backend's
-   catalog): what a model reads is what it is told to write;
-2. a frame with no plane whose runtime reads `app` still gets the graph
-   from the store (it does not ask `?app=1` yet): the same picture, through
-   the program;
-3. a store zip downloaded by hand is what was published: an older backend
-   that imports one holding a scene that is one app reads it as empty. Most
-   of the repo's own samples are such scenes now.
+1. the scene AIs are still shown a sample that is one app as its graph
+   (`get_example`'s `exampleScenesForModel` on the cloud, `scene_nodes` in
+   the backend's catalog), as from before the scene guide taught `app`:
+   what a model reads should be what it is told to write, and showing the
+   samples as written runs the AI evals;
+2. a backend's own zip export (a template, a frame's scenes) is as stored:
+   an older backend that imports one holding a scene that is one app reads
+   it as empty. Most of the repo's own samples are such scenes now.
