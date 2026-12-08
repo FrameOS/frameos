@@ -500,8 +500,9 @@ stream), `videoWidth`/`videoHeight` and `error`; on `ended` move to the next
 file. `frameos.seekVideo(video, seconds)` jumps, `frameos.releaseVideo(video)`
 stops it (it stops by itself with the interpreter). `frameos.videoInfo(src)`
 probes a file (its duration, size, codec) and `frameos.videoFrame(src, { at,
-width, height, keep })` is one frame as a picture: a thumbnail, or a very slow
-movie on e-paper. On an ESP32 and in the editor's preview nothing plays: the
+width, height, keep, timeout })` is one frame as a picture: a thumbnail, a
+camera's still (`timeout` seconds to wait for it, 15 unless given), or a very
+slow movie on e-paper. On an ESP32 and in the editor's preview nothing plays: the
 state is `error`, the `<img>` draws nothing, so show the `error` text there.
 
 **8-bit palette mode.** A picture the app works out cell by cell (a fire, a
@@ -1962,8 +1963,9 @@ declare const frameos: {
   ): { width?: number; height?: number; duration?: number | null; fps?: number; codec?: string; error?: string };
   /**
    * One frame of a video as a picture, at seconds in (0 by default), decoded at width x height (the canvas's size
-   * by default, cover by default): a thumbnail, or a very slow movie on e-paper. keep holds it for later renders as
-   * fetchImage's keep does.
+   * by default, cover by default): a thumbnail, a camera's still, or a very slow movie on e-paper. keep holds it for
+   * later renders as fetchImage's keep does. timeout is how many seconds it is waited for (1 to 120; 15 for a URL
+   * when not given, FrameOS 2026.12.3+): the render waits that long for a camera that does not answer.
    */
   videoFrame(
     src: string,
@@ -1973,6 +1975,7 @@ declare const frameos: {
       height?: number;
       fit?: "contain" | "cover" | "fill";
       keep?: boolean;
+      timeout?: number;
       storage?: string;
       headers?: Record<string, string>;
     }
