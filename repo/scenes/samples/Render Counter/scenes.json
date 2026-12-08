@@ -2,209 +2,6 @@
   {
     "id": "25cd3dfa-6fc2-4735-b9ab-ca429ba27dd9",
     "name": "Render counter",
-    "nodes": [
-      {
-        "id": "event-render",
-        "type": "event",
-        "data": {
-          "keyword": "render",
-          "config": {}
-        },
-        "position": {
-          "x": 0,
-          "y": 223
-        }
-      },
-      {
-        "id": "state-render-count",
-        "type": "state",
-        "data": {
-          "keyword": "renderCount",
-          "value": "0"
-        },
-        "position": {
-          "x": 347,
-          "y": -171
-        }
-      },
-      {
-        "id": "code-next-count",
-        "type": "code",
-        "data": {
-          "codeJS": "(() => {\n  const raw = renderCount ?? state.renderCount ?? \"0\";\n  const current = parseInt(String(raw), 10);\n  return String((isFinite(current) ? current : 0) + 1);\n})()",
-          "codeArgs": [
-            {
-              "name": "renderCount",
-              "type": "string"
-            }
-          ],
-          "codeOutputs": [
-            {
-              "name": "nextCount",
-              "type": "string"
-            }
-          ],
-          "logOutput": false
-        },
-        "position": {
-          "x": 355,
-          "y": -91
-        },
-        "style": {
-          "width": 340,
-          "height": 260
-        },
-        "width": 340,
-        "height": 260
-      },
-      {
-        "id": "app-save-count",
-        "type": "app",
-        "data": {
-          "keyword": "logic/setAsState",
-          "config": {
-            "stateKey": "renderCount",
-            "valueString": "",
-            "debugLog": false
-          }
-        },
-        "position": {
-          "x": 390,
-          "y": 208
-        }
-      },
-      {
-        "id": "app-background",
-        "type": "app",
-        "data": {
-          "keyword": "render/color",
-          "config": {
-            "color": "#000000"
-          }
-        },
-        "position": {
-          "x": 940,
-          "y": 252
-        }
-      },
-      {
-        "id": "app-counter-text",
-        "type": "app",
-        "data": {
-          "keyword": "render/text",
-          "config": {
-            "text": "",
-            "richText": "disabled",
-            "position": "center",
-            "vAlign": "middle",
-            "offsetX": "0",
-            "offsetY": "0",
-            "padding": "0",
-            "font": "Ubuntu-Bold.ttf",
-            "fontColor": "#FFFFFF",
-            "fontSize": "200",
-            "borderColor": "#000000",
-            "borderWidth": "0",
-            "overflow": "fit-bounds"
-          }
-        },
-        "position": {
-          "x": 1330,
-          "y": 0
-        }
-      },
-      {
-        "id": "app-next-sleep",
-        "type": "app",
-        "data": {
-          "keyword": "logic/nextSleepDuration",
-          "config": {
-            "duration": "1"
-          }
-        },
-        "position": {
-          "x": 1880,
-          "y": 251
-        }
-      },
-      {
-        "id": "f83e041a-5f92-499a-ab8a-1cb7311aba4e",
-        "position": {
-          "x": 1839.677239709443,
-          "y": 166.81150121065377
-        },
-        "data": {
-          "keyword": "sleep"
-        },
-        "type": "state"
-      }
-    ],
-    "edges": [
-      {
-        "id": "edge-render-to-save",
-        "type": "appNodeEdge",
-        "source": "event-render",
-        "target": "app-save-count",
-        "sourceHandle": "next",
-        "targetHandle": "prev"
-      },
-      {
-        "id": "edge-save-to-background",
-        "type": "appNodeEdge",
-        "source": "app-save-count",
-        "target": "app-background",
-        "sourceHandle": "next",
-        "targetHandle": "prev"
-      },
-      {
-        "id": "edge-background-to-text",
-        "type": "appNodeEdge",
-        "source": "app-background",
-        "target": "app-counter-text",
-        "sourceHandle": "next",
-        "targetHandle": "prev"
-      },
-      {
-        "id": "edge-text-to-sleep",
-        "type": "appNodeEdge",
-        "source": "app-counter-text",
-        "target": "app-next-sleep",
-        "sourceHandle": "next",
-        "targetHandle": "prev"
-      },
-      {
-        "id": "edge-state-to-code",
-        "type": "codeNodeEdge",
-        "source": "state-render-count",
-        "target": "code-next-count",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "codeField/renderCount"
-      },
-      {
-        "id": "edge-code-to-save",
-        "type": "codeNodeEdge",
-        "source": "code-next-count",
-        "target": "app-save-count",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/valueString"
-      },
-      {
-        "id": "edge-code-to-text",
-        "type": "codeNodeEdge",
-        "source": "code-next-count",
-        "target": "app-counter-text",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/text"
-      },
-      {
-        "id": "10a49b65-520e-48de-882e-ca942a876d04",
-        "source": "f83e041a-5f92-499a-ab8a-1cb7311aba4e",
-        "sourceHandle": "fieldOutput",
-        "target": "app-next-sleep",
-        "targetHandle": "fieldInput/duration",
-        "type": "codeNodeEdge"
-      }
-    ],
     "settings": {
       "category": "Demos & examples",
       "execution": "interpreted",
@@ -235,7 +32,27 @@
         "access": "public"
       }
     ],
-    "apps": {},
+    "app": "renderCounter",
+    "apps": {
+      "renderCounter": {
+        "name": "Render counter",
+        "category": "data",
+        "description": "A number that goes up by one at every render.",
+        "version": "1.0.0",
+        "fields": [],
+        "output": [
+          {
+            "name": "image",
+            "type": "image"
+          }
+        ],
+        "permissions": [],
+        "sources": {
+          "config.json": "{\n  \"name\": \"Render counter\",\n  \"category\": \"data\",\n  \"description\": \"A number that goes up by one at every render.\",\n  \"version\": \"1.0.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": []\n}\n",
+          "app.tsx": "// @name Render counter\n// A number that goes up by one at every render: how often the frame draws,\n// shown. The count is the scene's `renderCount` field, kept across restarts,\n// and the scene's \"Sleep between renders\" is how long until the next.\n\nexport function get(app: FrameOSApp, context: FrameOSContext) {\n  const W = context?.imageWidth ?? app.frame.width\n  const H = context?.imageHeight ?? app.frame.height\n  const before = parseInt(String(app.state.renderCount ?? '0'), 10)\n  const text = String((isFinite(before) ? before : 0) + 1)\n  frameos.setState('renderCount', text)\n  // 200 px where the panel has the room for its digits.\n  const size = Math.max(16, Math.floor(Math.min(200, H * 0.8, (W * 0.86) / Math.max(1, text.length * 0.62))))\n  return (\n    <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`}>\n      <rect x={0} y={0} width={W} height={H} fill=\"#000000\" />\n      <text x={W / 2} y={H / 2} fontSize={size} fontWeight=\"bold\" fill=\"#ffffff\"\n        textAnchor=\"middle\" dominantBaseline=\"middle\">{text}</text>\n    </svg>\n  )\n}\n"
+        }
+      }
+    },
     "customEvents": []
   }
 ]
