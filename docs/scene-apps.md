@@ -2,7 +2,7 @@
 
 Most scenes are one JSX or JavaScript app drawn whole: a `render` event, the
 app, and `render/image` stretching the app's picture over the canvas. Such a
-scene is written as the app it is, and of the repo's 169 sample scenes 159
+scene is written as the app it is, and of the repo's 169 sample scenes 164
 are ([The samples](#the-samples)):
 
 ```json
@@ -93,7 +93,7 @@ scene reads `app.state`.
 
 ## The samples
 
-A sample that is one app is written as one: 159 of the 169 scenes under
+A sample that is one app is written as one: 164 of the 169 scenes under
 `repo/scenes`, and the playground's Welcome. 100 of them were exactly the
 graph above. 11 were that graph with the scene's state wired into the app's
 own fields by state nodes (Color cycling, Countdown, DVD Logo Bounce,
@@ -169,6 +169,26 @@ and fonts"), and are one app that writes them itself:
 - its two texts (`render/text` with caret styling, shrunk to fit) are one
   app that reads the carets into spans and makes them smaller until
   `frameos.measure` says they fit (2026.12.3).
+
+5 were a `render/split` around a picture and what is said of it, and are one
+app that puts the picture in a box of the canvas (`box` beside a `fit`,
+2026.12.3, docs/jsx-ui.md "A photo that is the picture") and draws the rest
+on that canvas around it:
+
+- a comic over or beside its title text, the split's margins worked out by
+  an app of the scene's from the comic's size and the text's (XKCD): the
+  same arithmetic gives the comic's box and the text's place, the comic
+  asked of xkcd.com as JSON where two nodes read its feed, and the newest
+  one kept in the scene's state for a frame that cannot reach it;
+- a calendar's days as caret text beside a gallery photo (Split agenda): the
+  agenda's lines are the app's own JSX, on a round panel broken to follow
+  the circle as before, and the photo is an `<img>` held fifteen minutes on
+  a host (the node's cache) and a box of the canvas on an ESP32, a new one
+  each render there;
+- a painter and its page as two apps under two image nodes, behind a node
+  that asked for the key (Story, Word and Tarot of the day): the painter's
+  app with the page as a module, the day's picture decoded into its part of
+  the canvas, and why in its place when it cannot be made.
 
 What a node did for such an app, the app does:
 
@@ -252,27 +272,41 @@ What a node did for such an app, the app does:
   `frameos.loadAssetImage(path, { fit })`, the one before deleted, and
   `frameos.setNextSleep` for when the next is due. An ESP32 keeps no file of
   a picture it decodes as it arrives: there a render before the hour is out
-  makes another.
+  makes another;
+- an image node in one cell of a split, beside cells that are not pictures,
+  is the photo's `box`: `frameos.fetchImage(url, { fit, box: [x, y, w, h] })`
+  (`loadAssetImage` the same) answers the canvas with the photo in that
+  rectangle, the other cells are a UI drawn over it with `frameos.draw`
+  that leaves the rectangle bare, and the app returns the image. A split's
+  ratios are the app's arithmetic (`Math.round(W * 2 / 5)`), in the app's
+  pixels. A node's cache of such a photo is a kept picture drawn as an
+  `<img>` where one can be kept, and nothing on an ESP32, which decodes
+  each render's into its box;
+- an app that said whether there is a key, in front of a branch, is
+  `frameos.getSetting(...)` at the top of `get()`, and the app that drew a
+  page into an image node is a function that returns its JSX for the
+  rectangle it is given (`page(app, w, h)`).
 
 A sample that calls what a runtime before it does not have says so in its
-`template.json` (`frameosVersion`: these nineteen say 2026.12.3), and where it
+`template.json` (`frameosVersion`: these twenty-four say 2026.12.3), and where it
 can it still draws there: the Emergency card leaves its codes out without
 `frameos.qr`, and a photo whose `fit` an older runtime does not read is
 asked of its server at the canvas's size and shape (the galleries, Google
 Photos' cover), and text that cannot be measured is sized by the room its
-letters take, roughly (Split screen's rich text).
+letters take, roughly (Split screen's rich text), and a picture that cannot
+go in a `box` is kept beside the canvas and drawn as an `<img>` of the same
+page (the five above, which ask whether `frameos.measure` is there: the two
+came together).
 
 A field of the app's own that no scene sets stays in its `config.json` at
 its default: a test's knob (`seed`, `msPerRender`, a clock's `at`), set by a
 test or by the node of a scene written as a graph for it
 (`e2e/scenes/pixelToys.json`, `jsxSquareKitchenSink.json`).
 
-A new sample is written this way. The 10 that are still graphs need
+A new sample is written this way. The 5 that are still graphs need
 something an app cannot do yet, a decision, or only their rewrite:
-`render/split` around a picture and what is said of it (Split agenda, XKCD,
-Story, Tarot and Word of the day: a photo decoded straight into one box of a
-layout) or around six panels (Weather), a folder of pictures on the frame
-and a slow zoom over one (SD card image, Ken Burns slideshow:
+`render/split` around six panels (Weather), a folder of pictures on the
+frame and a slow zoom over one (SD card image, Ken Burns slideshow:
 `data/localImage`, `render/zoomPan`), a screenshot of a web page and a
 camera's snapshot.
 

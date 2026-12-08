@@ -426,10 +426,46 @@ export function get(app) {
   a UI, laid out over the whole picture at the app's scale and drawn once
   (its handlers and `hover:` classes do nothing: nothing of it is kept);
   anything else is SVG in the picture's pixels, as for a canvas.
+- **`box: [x, y, width, height]`** beside a `fit` puts the picture in that
+  rectangle of the canvas, in the app's pixels, instead of the whole of it:
+  a photo beside a page, a comic over its title text.
+
+  ```tsx
+  const photo = frameos.fetchImage(url, { fit: 'cover', box: [0, 0, W / 2, H] })
+  const page = (
+    <div className="w-full h-full flex justify-end">
+      <div className={`w-[${W / 2}px] bg-white p-4`}>{words}</div>
+    </div>
+  )
+  if (!photo.image) return page
+  frameos.draw(photo.image, page)
+  return photo.image
+  ```
+
+  The app takes the canvas (its background painted), the picture is decoded
+  into a view of it where a runtime decodes into a target, placed in it
+  otherwise, and the canvas is what comes back as `image`: so
+  `frameos.draw(image, <div>)` is laid out over all of it and the app
+  returns it, as with a photo that fills it. A second picture with a box of
+  its own in the same call of `get()` goes on the same canvas
+  (`JsAppRuntime.boxCanvas`, `offerBox`). A picture that does not come
+  leaves `image` null and the canvas the consumer's, so the app returns its
+  page as JSX. The box is as tall and wide as the picture should show: with
+  `contain` in a box of the picture's own shape nothing is left bare. On a
+  host a placed picture is blended into the canvas as an image node blends
+  it (`PlacedBlend`), so an edge that shares a pixel with the background is
+  a mix of the two; an ESP32 places by whole pixels. The frame's automatic
+  fit into its panel's range is the consumer's and takes the canvas as one,
+  the picture and what is drawn around it, as for any app that returns its
+  canvas; a color profile the app gave the picture (`colors`, an asset's
+  sidecar) stands, and the fit leaves that canvas alone. XKCD, Split agenda
+  and Story, Word and Tarot of the day are the samples.
 - **A photo held across renders** is the `<img>` of the section above
   instead, with `object-cover` or `object-contain`: the gallery scenes hold
   theirs for the scene's interval on a frame that stays awake and decode
-  each render's into the canvas on an ESP32 (`app.frame.embedded`).
+  each render's into the canvas on an ESP32 (`app.frame.embedded`). Split
+  agenda does both: its photo is an `<img>` held fifteen minutes on a host,
+  and a `box` of the canvas on an ESP32.
 
 A QR code is no picture: `frameos.qr(text)` is its modules as one SVG path
 (`{ size, path }`, null for a text too long), drawn in an `<svg>` whose

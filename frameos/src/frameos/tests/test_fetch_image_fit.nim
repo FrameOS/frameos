@@ -6,13 +6,15 @@
 ## seam twice: as a host answers (the photo at its own size, the target left
 ## alone) and as a device does (decoded into the target under the fit asked).
 ## Both must draw the same picture. `frameos.loadAssetImage(path, { fit })`
-## is the same for a file of the assets.
+## is the same for a file of the assets. With `box` the picture goes in one
+## rectangle of the canvas, and the canvas is what the app gets back.
 
 import std/[base64, json, os, tables, unittest]
 import pixie
 import ../interpreter
 import ../types
 import ../utils/app_images
+import ../utils/asset_colors
 import ../utils/image
 import ../js_runtime/app_runtime
 
@@ -20,6 +22,8 @@ var
   asDevice = false
   fitsAsked: seq[ScaledDecodeFit]
   intoTarget: seq[bool]
+  targets: seq[tuple[w, h: int, view: bool]]
+  canvas: Image ## What the last render drew on.
 
 proc photo(): Image =
   ## 100x100: red over green over blue, a third each.
@@ -33,6 +37,9 @@ proc stubDownload(url: string, maxBytes: int, target: Image, fit: ScaledDecodeFi
     boundWidth: int, boundHeight: int): tuple[image: Image, data: string] =
   fitsAsked.add fit
   intoTarget.add(not target.isNil)
+  if not target.isNil: targets.add (target.width, target.height, target.isView)
+  if url == "https://photos.test/missing.jpg":
+    return (nil, "")
   if target.isNil or not asDevice:
     return (photo(), "")
   let mode = case fit
@@ -81,6 +88,38 @@ export function get(app) {
 }
 """
 
+const BoxApp = """
+export function get(app) {
+  // The photo in a box on the right, a white page down the left.
+  const box = app.state.url === 'half' ? [50, 0, 50, 50] : [60, 5, 30, 40]
+  const options = { fit: app.state.fit, box }
+  if (app.state.url === 'graded') options.colors = { exposure: 0.3 }
+  const photo = app.state.url === 'asset' ? { image: frameos.loadAssetImage('one.png', options) }
+    : frameos.fetchImage(app.state.url === 'missing' ? 'https://photos.test/missing.jpg' : 'https://photos.test/one.jpg', options)
+  const page = <div className="w-full h-full flex"><div className="w-[50px] h-full bg-white" /></div>
+  if (!photo.image) return page
+  frameos.draw(photo.image, page)
+  return photo.image
+}
+"""
+
+const TwoBoxesApp = """
+export function get(app) {
+  const left = frameos.fetchImage('https://photos.test/one.jpg', { fit: 'stretch', box: [0, 0, 50, 100] })
+  const right = frameos.fetchImage('https://photos.test/two.jpg', { fit: 'contain', box: [150, 0, 50, 100] })
+  // One canvas, whichever it is asked of.
+  if (frameos.draw(left.image, '<rect x="90" y="40" width="20" height="20" fill="#ffffff" />') !== true) throw new Error('no draw')
+  return right.image
+}
+"""
+
+const EdgeApp = """
+export function get(app) {
+  // 100x100 contained in 45x100: 45x45, half a row of the canvas at each end.
+  return frameos.fetchImage('https://photos.test/one.jpg', { fit: 'contain', box: [10, 0, 45, 100] }).image
+}
+"""
+
 let assetsDir = getTempDir() / "frameos-test-fetch-image-fit"
 
 proc appEntry(source = PhotoApp, name = "app.ts"): JsonNode =
@@ -111,6 +150,18 @@ proc oneAppAsset(): string =
     "fields": [{"name": "fit", "type": "string", "value": ""}],
     "apps": {"photo": appEntry(AssetApp)}}])
 
+proc oneAppBox(source = BoxApp, name = "app.tsx"): string =
+  $(%*[{"id": "tests/fit/asset", "name": "a box", "app": "photo",
+    "settings": {"backgroundColor": "#000000"},
+    "fields": [{"name": "fit", "type": "string", "value": ""}, {"name": "url", "type": "string", "value": ""}],
+    "apps": {"photo": appEntry(source, name)}}])
+
+proc oneAppEdge(): string =
+  $(%*[{"id": "tests/fit/edge", "name": "an edge", "app": "photo",
+    "settings": {"backgroundColor": "#ffffff"},
+    "fields": [{"name": "fit", "type": "string", "value": ""}],
+    "apps": {"photo": appEntry(EdgeApp)}}])
+
 proc graph(placement: string): string =
   ## The same app under an image node with a placement of its own.
   $(%*[{"id": "tests/fit/graph", "name": "graph",
@@ -130,6 +181,7 @@ proc renderScene(scenes: string, fit: string, device: bool, url = "", renderScal
   asDevice = device
   fitsAsked = @[]
   intoTarget = @[]
+  targets = @[]
   let inputs = parseInterpretedSceneInputs(scenes, SceneFiles(kind: sfResident))
   var uploaded = initTable[SceneId, ExportedInterpretedScene]()
   for id, exported in buildInterpretedScenes(inputs):
@@ -142,7 +194,9 @@ proc renderScene(scenes: string, fit: string, device: bool, url = "", renderScal
   let scene = init(inputs[0].id, config, logger(config), %*{"fit": fit, "url": url})
   var context = ExecutionContext(scene: scene, event: "render", payload: %*{}, hasImage: false,
     loopIndex: 0, loopKey: ".", nextSleep: 0.0)
-  render(scene, context).copy()
+  clearGradedImages() # as a host does before each render
+  canvas = render(scene, context)
+  canvas.copy()
 
 proc isRed(c: ColorRGBX): bool = c.r > 200 and c.g < 60 and c.b < 60
 proc isGreen(c: ColorRGBX): bool = c.g > 170 and c.r < 60 and c.b < 60
@@ -260,6 +314,110 @@ suite "fetchImage's fit for a picture that is not kept":
       checkContain(renderScene(oneAppAsset(), "center", false))
     finally:
       removeDir(assetsDir)
+
+  test "a box: the picture in one rectangle of the canvas, the rest the app's to draw":
+    # A .tsx app at a render scale of 2: its box of 30x40 at (60, 5) is the
+    # canvas's 60x80 at (120, 10), its 50 px page the canvas's left half.
+    proc around(image: Image) =
+      check image[50, 50] == rgbx(255, 255, 255, 255) # the page
+      check image[110, 50].isBlack()                  # between the page and the box
+      check image[190, 50].isBlack()                  # past the box
+      check image[150, 4].isBlack()
+      check image[150, 95].isBlack()
+    for device in [false, true]:
+      checkpoint(if device: "decoded into the box" else: "decoded at its own size")
+      # Cover: 80x80 of the photo, its middle 60 columns, every row.
+      var image = renderScene(oneAppBox(), "cover", device, renderScale = 2.0)
+      around(image)
+      check image[121, 14].isRed()
+      check image[178, 50].isGreen()
+      check image[150, 86].isBlue()
+      check fitsAsked == @[fitCover]
+      # Offered to the download as a view of the canvas, the box's size.
+      check targets == @[(60, 80, true)]
+      # Contain: 60x60 in the middle of the box, the scene's black over and under it.
+      image = renderScene(oneAppBox(), "contain", device, renderScale = 2.0)
+      around(image)
+      check image[150, 14].isBlack()
+      check image[150, 25].isRed()
+      check image[150, 50].isGreen()
+      check image[150, 75].isBlue()
+      check image[150, 86].isBlack()
+      # Stretch: every row and column of the photo in the box.
+      image = renderScene(oneAppBox(), "stretch", device, renderScale = 2.0)
+      around(image)
+      check image[121, 12].isRed()
+      check image[178, 87].isBlue()
+
+  test "a box the picture's own size is still where the picture goes":
+    # 100x100 in a box of 100x100 (the right half): a host decodes it at that
+    # size by itself, and it is drawn into the box all the same.
+    for device in [false, true]:
+      let image = renderScene(oneAppBox(), "cover", device, url = "half", renderScale = 2.0)
+      check image[50, 50] == rgbx(255, 255, 255, 255)
+      check image[150, 10].isRed()
+      check image[150, 50].isGreen()
+      check image[150, 90].isBlue()
+
+  test "two boxes in one render are two rectangles of one canvas":
+    for device in [false, true]:
+      let image = renderScene(oneAppBox(TwoBoxesApp, "app.ts"), "", device)
+      check image[25, 10].isRed()
+      check image[25, 90].isBlue()
+      check image[60, 50].isBlack()
+      check image[100, 50] == rgbx(255, 255, 255, 255)
+      check image[175, 10].isBlack() # contain: 50x50 in the middle of 50x100
+      check image[175, 30].isRed()
+      check image[175, 70].isBlue()
+      check targets == @[(50, 100, true), (50, 100, true)]
+
+  test "a file of the assets goes in a box the same way":
+    let folder = assetsDir / "scenes" / "tests_fit_asset"
+    createDir(folder)
+    writeFile(folder / "one.png", photo().encodeImage(PngFormat))
+    try:
+      let image = renderScene(oneAppBox(), "contain", false, url = "asset", renderScale = 2.0)
+      check image[50, 50] == rgbx(255, 255, 255, 255)
+      check image[110, 50].isBlack()
+      check image[150, 14].isBlack()
+      check image[150, 25].isRed()
+      check image[150, 75].isBlue()
+      check image[150, 86].isBlack()
+      let stretched = renderScene(oneAppBox(), "stretch", false, url = "asset", renderScale = 2.0)
+      check stretched[121, 12].isRed()
+      check stretched[178, 87].isBlue()
+      check stretched[190, 50].isBlack()
+    finally:
+      removeDir(assetsDir)
+
+  test "a picture that does not come leaves the app its page":
+    for device in [false, true]:
+      let image = renderScene(oneAppBox(), "cover", device, url = "missing", renderScale = 2.0)
+      check image[50, 50] == rgbx(255, 255, 255, 255)
+      check image[150, 50].isBlack()
+
+  test "a color profile of the app's own on a boxed picture stands for the canvas":
+    # The canvas is what the consumer gets, so it is the canvas that says the
+    # picture was graded by hand: the frame's own fit leaves it alone.
+    for device in [false, true]:
+      discard renderScene(oneAppBox(), "cover", device, url = "graded", renderScale = 2.0)
+      check isImageGraded(canvas)
+      discard renderScene(oneAppBox(), "cover", device, renderScale = 2.0)
+      check not isImageGraded(canvas)
+
+  test "a contained picture's edge shares its pixel with the canvas":
+    # Placed on a host, where a picture is scaled smoothly: the row its top
+    # edge is half in is red over the scene's white, no hole in the canvas
+    # and no dark line.
+    let image = renderScene(oneAppEdge(), "", device = false)
+    let edge = image[30, 27]
+    check edge.a == 255
+    check edge.r > 200
+    check edge.g > 90 and edge.g < 190
+    check image[30, 26] == rgbx(255, 255, 255, 255)
+    check image[30, 29].isRed()
+    check image[30, 71].isBlue()
+    check image[30, 74] == rgbx(255, 255, 255, 255)
 
   test "a fit that is no placement of a picture is the consumer's affair":
     for device in [false, true]:

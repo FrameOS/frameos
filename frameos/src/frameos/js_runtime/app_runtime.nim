@@ -158,6 +158,9 @@ type
       ## reminder a tap came before would wait out the scene's interval.
     ownSleepAt: MonoTime
     transientImageIds: seq[int]
+    boxCanvas: Image
+      ## The canvas a picture with a `box` took this call (`offerBox`): the
+      ## next box of the call is a view of the same one.
     keptImageIds: seq[int]
     canvases: seq[tuple[key: string, id: int]]
       ## `frameos.canvas(key, ...)`: the pictures the app draws into, kept
@@ -970,6 +973,7 @@ proc jsFetchJson(ctx: ptr JSContext, url: JSValue): JSValue {.nimcall.} =
 
 proc storeTransientImageJson(runtime: JsAppRuntime, image: Image): JsonNode
 proc storeKeptImageJson(runtime: JsAppRuntime, owner: AppRoot, image: Image): JsonNode
+proc jsxScale(runtime: JsAppRuntime, owner: AppRoot): float
 
 const JsHttpMaxTimeoutMs = 600_000
 
@@ -1426,11 +1430,58 @@ proc jsFetchImage(ctx: ptr JSContext, url: JSValue, optionsJson: JSValue): JSVal
     return nimStringToJS(ctx, """{"image":null,"error":"no app context"}""")
   nimStringToJS(ctx, $fetchImageJson(e, toNimString(ctx, url), optionsArg(ctx, optionsJson)))
 
+# How a picture is drawn into its target by the app's own `fit`: as the image
+# node places one. Blended where a host scales smoothly: a contained picture's
+# edge shares a pixel with what is beside it, and overwritten that pixel was
+# the picture's share of itself and nothing of the background (a dark line
+# along a comic on a white page), as a picture's clear parts were holes in the
+# canvas. An ESP32 places a picture by whole pixels, and overwrites.
+const PlacedBlend = when defined(frameosEmbedded): OverwriteBlend else: NormalBlend
+
+type PictureBox = array[4, float32]
+  ## A picture's `box` option: x, y, width, height in the app's pixels; no
+  ## width, no box.
+
+proc boxOf(options: JsonNode): PictureBox {.noinline.} =
+  let box = options{"box"}
+  if not box.isNil and box.kind == JArray and box.len == 4:
+    for i in 0 .. 3:
+      result[i] = box[i].getFloat().float32
+
+proc offerBox(e: JsAppEvalEnv, box: PictureBox): Image {.noinline.} =
+  ## `box` on a picture with a `fit` (docs/jsx-ui.md "A picture in a box"):
+  ## the rectangle of the canvas it is placed in. The canvas is taken here,
+  ## which paints the background it is owed, and a view of it is offered in
+  ## its stead: what follows decodes into that as it would into the canvas,
+  ## on an ESP32 with no second picture. The canvas, which is what the app
+  ## gets back as its picture; nil with no box or no canvas offered, where
+  ## the picture is fitted as without one.
+  let context = e.context
+  if box[2] <= 0 or box[3] <= 0 or context.isNil:
+    return nil
+  result = e.runtime.boxCanvas
+  if result.isNil:
+    if e.owner.offeredDecodeTargetSize(context).width == 0:
+      return nil
+    result = e.owner.takeDecodeTarget(context).image
+    e.runtime.boxCanvas = result
+  # In the panel's pixels, and inside the canvas: a view of nothing is none.
+  let
+    scale = e.runtime.jsxScale(e.owner)
+    x = clamp(int(box[0] * scale + 0.5), 0, result.width - 1)
+    y = clamp(int(box[1] * scale + 0.5), 0, result.height - 1)
+    w = clamp(int(box[2] * scale + 0.5), 1, result.width - x)
+    h = clamp(int(box[3] * scale + 0.5), 1, result.height - y)
+  context.decodeTargetImage = result.view(x, y, w, h)
+  context.decodeTargetNodeId = e.owner.nodeId
+
 proc fetchImageJson(e: JsAppEvalEnv, urlStr: string, options: JsonNode, forceKeep = false): JsonNode =
   ## fetchImage's work (jsFetchImage above), also for an `<img src>` fetched
   ## in the render (js_async.nim urlImage): `keep` as the
   ## option (`forceKeep`). The answer as JSON.
   var response = %*{"image": newJNull()}
+  # The canvas, when the picture goes in a box of it (`offerBox`).
+  var boxed: Image
   try:
     var headers: seq[SimpleHttpHeader] = @[]
     let headersNode = options{"headers"}
@@ -1441,8 +1492,10 @@ proc fetchImageJson(e: JsAppEvalEnv, urlStr: string, options: JsonNode, forceKee
     let owner = e.owner
     let context = e.context
     let maxBytes = frameos_apps.maxImageResponseBytes(owner)
-    let (offeredWidth, offeredHeight) = owner.offeredDecodeTargetSize(context)
     let keep = forceKeep or options{"keep"}.getBool(false)
+    if not keep and options{"fit"}.getStr() in OwnFits:
+      boxed = e.offerBox(boxOf(options))
+    let (offeredWidth, offeredHeight) = owner.offeredDecodeTargetSize(context)
     # `fit` of a picture that is not kept: the app places it in what it is
     # drawn on (the target offered) itself, in the consumer's stead. A scene
     # that is one app has no image node to say cover or contain.
@@ -1499,6 +1552,7 @@ proc fetchImageJson(e: JsAppEvalEnv, urlStr: string, options: JsonNode, forceKee
       downloaded = owner.downloadImageWithDataForContext(context, urlStr,
         maxBytes = maxBytes, headers = headers)
     if downloaded.image.isNil:
+      if not boxed.isNil: context.decodeTargetImage = nil
       response["error"] = %*"the response was not an image this frame can decode"
       return response
 
@@ -1507,7 +1561,8 @@ proc fetchImageJson(e: JsAppEvalEnv, urlStr: string, options: JsonNode, forceKee
     unmarkImageGraded(downloaded.image)
     if adjustColors:
       applyAssetColors(downloaded.image, colorProfile.get())
-    if fitted and (downloaded.image.width != offeredWidth or downloaded.image.height != offeredHeight):
+    if fitted and (downloaded.image.width != offeredWidth or downloaded.image.height != offeredHeight or
+        (not boxed.isNil and downloaded.image != offeredCanvas)):
       # Not decoded into the target (a host decodes at the picture's own
       # size; center and a profile's contain are decoded apart): placed in
       # it here, as that decode would have. The target, taken now or by the
@@ -1519,8 +1574,11 @@ proc fetchImageJson(e: JsAppEvalEnv, urlStr: string, options: JsonNode, forceKee
       when not defined(frameosEmbedded):
         if placed.isNil: placed = newImage(offeredWidth, offeredHeight)
       if not placed.isNil:
-        scaleAndDrawImage(placed, downloaded.image, ownFit)
+        scaleAndDrawImage(placed, downloaded.image, ownFit, blendMode = PlacedBlend)
         downloaded.image = placed
+    if not boxed.isNil:
+      # In its box of the canvas: the canvas is the app's picture.
+      downloaded.image = boxed
     if adjustColors:
       # Explicit sliders stand; the consumer's automatic fit skips this one.
       markImageGraded(downloaded.image)
@@ -1554,6 +1612,7 @@ proc fetchImageJson(e: JsAppEvalEnv, urlStr: string, options: JsonNode, forceKee
     let message = redactedUrlsIn(err.msg)
     response["error"] = %*message
     frameos_apps.logError(e.owner, "JS app fetchImage failed: " & message)
+    if not boxed.isNil: e.context.decodeTargetImage = nil
   response
 
 proc attrFloat(node: SvgNode, name: string): float32 =
@@ -1753,6 +1812,7 @@ type AssetOptions = object
   storage, entry, background: string
   shallow, strict, text, keep, contain, cover, stretch, center, hasLength, inflate, bytes, hasPixels, hasMask, maskInflate: bool
   offset, length, width, height, maskOffset, maskLength: int
+  box: PictureBox
   pixels, mask: RawPixels
 
 proc rawPixelsOf(pixels: JsonNode): RawPixels =
@@ -1786,6 +1846,7 @@ proc assetOptions(ctx: ptr JSContext, data: JSValue): AssetOptions {.noinline.} 
     result.length = length.getInt()
   result.width = options{"width"}.getInt(0)
   result.height = options{"height"}.getInt(0)
+  result.box = boxOf(options)
   result.inflate = options{"inflate"}.getBool(false)
   result.bytes = options{"bytes"}.getBool(false)
   let pixels = options{"pixels"}
@@ -2008,6 +2069,7 @@ proc assetFileImage(e: JsAppEvalEnv, full: string, options: AssetOptions): Image
   let colorProfile = loadAssetColorProfile(full)
   var place: Image
   var placeMode = ""
+  var boxed: Image
   if result.isNil and not options.keep:
     # The picture the app returns, as data/localImage and fetchImage give
     # it: decoded straight into the consumer's target where the interpreter
@@ -2018,6 +2080,9 @@ proc assetFileImage(e: JsAppEvalEnv, full: string, options: AssetOptions): Image
     # `fit` without a size is the app's own placement in that target, as
     # fetchImage's is, in the consumer's stead.
     let context = e.context
+    # A box of the canvas for a picture with a fit of its own (`offerBox`).
+    if options.contain or options.cover or options.stretch or options.center:
+      boxed = e.offerBox(options.box)
     let (target, offered) =
       if context.isNil: (Image(nil), "") else: e.owner.takeDecodeTarget(context)
     let mode =
@@ -2033,7 +2098,7 @@ proc assetFileImage(e: JsAppEvalEnv, full: string, options: AssetOptions): Image
       result = readImageWithDisplayBounds(full, boundWidth = boundWidth, boundHeight = boundHeight)
       # Its own fit, and the decode did not go into the target: placed there
       # below, once the profile has had the photo alone.
-      if mode != offered:
+      if mode != offered or not boxed.isNil:
         place = target
         placeMode = mode
   elif result.isNil:
@@ -2051,8 +2116,11 @@ proc assetFileImage(e: JsAppEvalEnv, full: string, options: AssetOptions): Image
       applyAssetColors(result, colorProfile.get())
       graded = true
   if not place.isNil:
-    scaleAndDrawImage(place, result, placeMode)
+    scaleAndDrawImage(place, result, placeMode, blendMode = PlacedBlend)
     result = place
+  if not boxed.isNil:
+    # In its box of the canvas: the canvas is the app's picture.
+    result = boxed
   if graded:
     markImageGraded(result)
 
@@ -3502,6 +3570,7 @@ proc clearTransientImages(runtime: JsAppRuntime) =
     if runtime.images.hasKey(id):
       runtime.images.del(id)
   runtime.transientImageIds.setLen(0)
+  runtime.boxCanvas = nil
 
 proc imageRefId(node: JsonNode): Option[int] =
   if node.isNil or node.kind != JObject:
