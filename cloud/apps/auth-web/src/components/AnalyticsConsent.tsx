@@ -67,7 +67,6 @@ export function AnalyticsConsentBanner({
           We use PostHog in the EU to track the errors you
           run into, so we can fix them without waiting for a bug report, and
           which pages get used, to focus development on features that matter.
-          PostHog also gets your name and email.
           That is the entire list — no ad networks, no profile sold on. 
           Details in our <a href="/legal/privacy">Privacy Policy</a>.
         </span>

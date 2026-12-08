@@ -1758,12 +1758,11 @@
   account data" while R2 held every photo; the OpenAI row had no voice
   recordings; found 2026-12). A row that depends on a setting follows the
   setting (Microsoft with `PHOTODNA_SUBSCRIPTION_KEY`).
-- **A notice to the operator names nobody who declined analytics.** The
-  server-side PostHog events (`cloud/docs/deployment.md` "Operational
-  Notifications") reach Discord, which is no processor: a name or an email
-  address goes in only with the granted consent cookie
-  (`signup-notifications.ts`, the scene report route). A new property that
-  identifies a person is gated the same way or left out.
+- **A notice to the operator names nobody.** The server-side PostHog
+  events (`cloud/docs/deployment.md` "Operational Notifications") reach
+  Discord, which is no processor: no name and no email address goes into
+  one, whatever the cookie banner was answered (`signup-notifications.ts`,
+  the scene report route). `admin_url` is how an operator finds out who.
 - What a deleted account leaves behind is listed on the privacy page and
   nothing else may stay: a new table that keeps a person's address or IP
   past `ON DELETE SET NULL` gets a retention in `scripts/db-cleanup.sh` and

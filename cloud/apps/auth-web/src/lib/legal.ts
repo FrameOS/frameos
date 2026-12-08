@@ -128,7 +128,7 @@ export type Processor = {
 // Discord is where the operator reads the notices of
 // docs/deployment.md "Operational Notifications": PostHog workflows post
 // them, auth-web never talks to Discord. A notice holds what its event holds,
-// so an event must not name a person unless they accepted analytics
+// so no event names a person: no name, no email address
 // (signup-notifications.ts is the rule; the scene report follows it).
 export const processors: Processor[] = [
   {
@@ -155,7 +155,7 @@ export const processors: Processor[] = [
       "Product analytics and error tracking (how the service is used and what breaks), and passing on the notices we get about events in the service.",
   },
   {
-    data: "What a notice holds: an identifier for your account, the name of a frame or a scene, a plan and what was paid for it. Your name and email address only if you accepted analytics.",
+    data: "What a notice holds: an identifier for your account, the name of a frame or a scene, a plan and what was paid for it. Never your name or your email address.",
     location: "United States",
     name: "Discord",
     privacyUrl: "https://discord.com/privacy",

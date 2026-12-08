@@ -784,11 +784,11 @@ describe("scene reports", () => {
     expect(after?.resolvedByAccountId).toBe(adminId);
   });
 
-  it("names the reporter in the notice only when they accepted analytics", async () => {
+  it("never names the reporter in the notice", async () => {
     // The privacy policy's rule for every notice (signup-notifications.ts):
-    // it reaches PostHog and Discord under the account's id, and carries an
-    // address only for someone who said yes on the cookie banner. Until
-    // 2026-12 this one sent the reporter's email whatever they had answered.
+    // it reaches PostHog and Discord under the account's id and names
+    // nobody, whatever was answered on the cookie banner. Until 2026-12 this
+    // one sent the reporter's email address.
     const { accessToken } = await linkClient(publishScopes);
     const first = (
       await readJson(await publish(accessToken, { visibility: "public" }))
@@ -829,8 +829,10 @@ describe("scene reports", () => {
       (entry) => entry.event === "store scene reported",
     );
     expect(notices).toHaveLength(2);
-    expect(notices[0]!.properties.reporter_email).toBeUndefined();
-    expect(notices[1]!.properties.reporter_email).toBe("reporter@example.com");
+    for (const notice of notices) {
+      expect(JSON.stringify(notice.properties)).not.toContain("reporter@example.com");
+      expect(notice.properties.reports_url).toMatch(/\/admin\/reports$/);
+    }
   });
 
   it("tells the reporter what was decided when a report is closed", async () => {

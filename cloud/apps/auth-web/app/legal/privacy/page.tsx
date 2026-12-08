@@ -175,9 +175,8 @@ export default function PrivacyPage() {
         for your account, and PostHog posts it as a message in our private
         Discord channel. A record names a frame or a scene by the name you
         gave it and a plan by its price, and a report carries the reason you
-        typed. It does not carry your name or your email address, with one
-        exception: if you accepted analytics, the notice of your new account
-        and of a scene you report does. For each AI chat turn PostHog also
+        typed. It never carries your name or your email address. For each AI
+        chat turn PostHog also
         gets a count: how long it took, which model answered and whether it
         failed, never what was said. The legal basis is our{" "}
         <strong>legitimate interest</strong> (art. 6(1)(f)) in knowing what
@@ -192,9 +191,7 @@ export default function PrivacyPage() {
         your browser. The legal basis is your <strong>consent</strong> (art.
         6(1)(a)), which you can withdraw at any time from the cookie banner
         without giving a reason and without losing anything else. Decline and
-        the analytics code never loads. Accepting also lets the notice we get
-        of your new account, and of a scene you report, carry your name and
-        email address (see &ldquo;Notices to us&rdquo;).
+        the analytics code never loads.
       </p>
       <p className="copy">
         Even with consent, we deliberately strip the parts that would be
@@ -385,7 +382,7 @@ export default function PrivacyPage() {
         <li>
           <strong>Analytics and notices</strong> — retained by PostHog under
           their standard retention. A message in our Discord channel stays
-          until we remove it; one that names you is removed when you ask.
+          until we remove it, which we do for yours when you ask.
         </li>
       </ul>
       <p className="copy">

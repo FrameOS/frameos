@@ -7,10 +7,6 @@ import {
   passwordProviderIssuer,
 } from "@frameos-cloud/db";
 import { recordAuditEvent } from "../../../../src/lib/audit";
-import {
-  consentCookieName,
-  parseConsent,
-} from "../../../../src/lib/analytics-consent";
 import { NextRequest, NextResponse } from "next/server";
 import { safeAuthReturnPath } from "../../../../src/lib/auth-cookies";
 import { csrfResponse } from "../../../../src/lib/csrf";
@@ -132,13 +128,7 @@ export async function POST(request: NextRequest) {
   // Fire-and-forget: createPasswordAccount above only ever inserts a new
   // account (duplicates 409 out earlier), so this is always a fresh signup.
   // notifyNewCloudUser never throws and no-ops without its env vars.
-  void notifyNewCloudUser({
-    accountId: account.accountId,
-    analyticsConsent: parseConsent(request.cookies.get(consentCookieName)?.value),
-    displayName: name,
-    email,
-    provider: "password",
-  });
+  void notifyNewCloudUser({ accountId: account.accountId, provider: "password" });
 
   // The page the visitor was headed to rides the verification link, so the
   // sign-in after verifying lands there instead of on the default page.

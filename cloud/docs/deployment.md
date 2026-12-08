@@ -1023,15 +1023,17 @@ NEXT_PUBLIC_POSTHOG_HOST=…                   # optional; defaults to
 | `photo scan matched`   | the uploader account | a photo upload a scanner matched                  |
 | `cloud plan …`         | the paying account   | a paid plan's life (`src/lib/plan-notifications.ts`, `docs/billing.md`) |
 
-**A notice names nobody who did not accept analytics.** Every one of these
-travels under the account's id and reaches Discord, which is no processor of
-ours and keeps its messages. A name or an email address goes into an event
-only when the request carried the granted consent cookie
-(`signup-notifications.ts`; the scene report follows the same rule since
-2026-12, when it was found sending the reporter's address regardless). The
-privacy page's "Notices to us" and the Discord row of `src/lib/legal.ts`
-promise exactly that, so a new event property that identifies a person is
-gated the same way or left out; `admin_url` is how an operator finds out who.
+**A notice names nobody.** Every one of these travels under the account's id
+and reaches Discord, which is no processor of ours and keeps its messages, so
+no event carries a name or an email address, whatever the person answered on
+the cookie banner. Until 2026-12 the signup notice carried both for someone
+who had accepted analytics, and the scene report the reporter's address for
+everyone. The privacy page's "Notices to us" and the Discord row of
+`src/lib/legal.ts` promise exactly that, so a new event property that
+identifies a person is left out; `admin_url` (`reports_url` on a report) is
+how an operator finds out who, behind the admin sign-in. The Discord
+templates of the PostHog workflows have to follow: one that still prints
+`email` or `display_name` prints nothing.
 
 The thirteen plan events are `cloud plan subscribed`, `renewed`, `changed`,
 `payment received`, `downgrade scheduled`, `cancellation scheduled`,

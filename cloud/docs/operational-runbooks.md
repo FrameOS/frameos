@@ -345,11 +345,13 @@ front of it.
   hand the flag over first.
 - **What deletion does not reach by itself**: the notices of
   [deployment.md](deployment.md) "Operational Notifications". PostHog keeps
-  its events under the account's id (with the name and email of someone who
-  accepted analytics), and the Discord channel keeps the messages. The
-  policy promises that a message naming someone is removed when they ask:
-  on an erasure request, delete the person in PostHog (Persons → the account
-  id → Delete person and events) and the Discord messages that name them.
+  its events under the account's id, and the Discord channel keeps the
+  messages. Neither holds a name or an email address since 2026-12 (older
+  signup and report notices do), but a frame's or a scene's name can be as
+  personal. The policy promises that someone's messages are removed when
+  they ask: on an erasure request, delete the person in PostHog (Persons →
+  the account id → Delete person and events) and the Discord messages about
+  that account.
 - **What an operator still has to do**: rectification, restriction, objection,
   and anything the export does not cover. One month to respond (art. 12(3)).
 - **Backups**: deleted data persists in off-site backups for up to 30 days

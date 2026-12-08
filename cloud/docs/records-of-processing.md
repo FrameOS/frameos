@@ -34,7 +34,7 @@ appear in what they upload and visitors without an account.
 | Paid plans | Selling and billing a plan; contract. Books and VAT: legal obligation | At Stripe: email, name, billing address, VAT number, card. Here: the plan, amounts, VAT, country, an account identifier, invoices by reference; a withdrawal statement (name, email, plan, time) | Stripe (processor and controller in its own right) | Ledger and payment records up to ten years, without name or email; the rest with the account |
 | Scene Store | Publishing, moderating and listing scenes; contract. Moderation: legitimate interest and legal obligation (Digital Services Act) | Publisher's display name, scene content, reports and their reasons, moderation decisions | OpenAI (moderation and categories of what is submitted), Cloudflare (delivery); the public for a published scene; Postmark for the decision mail | Until unpublished or deleted; copies already downloaded are out of our hands |
 | Security and abuse prevention | Keeping accounts from being taken over and the service from being flooded; legitimate interest | Audit trail with IP address and browser, consent events of linked installations, rate-limit counters by IP, the signup challenge | Hetzner, Cloudflare (proxy, Turnstile) | With the account; what a deleted account leaves, two years |
-| Notices to the operator | Knowing what happens in the service (new accounts, frames, published and reported scenes, plans, photo matches, AI turn counts); legitimate interest | An account identifier, frame and scene names, plan and amounts, a report's reason; name and email only after analytics consent | PostHog, then Discord (the operator's private channel) | PostHog's retention; Discord until removed, on request for a message that names someone |
+| Notices to the operator | Knowing what happens in the service (new accounts, frames, published and reported scenes, plans, photo matches, AI turn counts); legitimate interest | An account identifier, frame and scene names, plan and amounts, a report's reason; never a name or an email address | PostHog, then Discord (the operator's private channel) | PostHog's retention; Discord until removed, on request for a message that names someone |
 | Analytics and error tracking | Finding what breaks and what is used; consent (6(1)(a)) in the browser, legitimate interest for server errors | Pages, clicks, browser errors (no token URLs, no element attributes); server errors with an account identifier at most | PostHog (EU) | PostHog's retention |
 | Flasher and documentation counts | Which boards are flashed and which pages are read; legitimate interest | An identifier that lasts a visit (the flasher) or a day (the documentation site, a salted hash made at PostHog); no IP address stored | PostHog (EU) | PostHog's retention |
 | Account email | Verification, password resets, security notices, moderation decisions, withdrawal confirmations; contract and legal obligation | Email address and the message | Postmark | Postmark's retention |
@@ -60,7 +60,7 @@ Privacy Framework where it is certified: check which when filling in the date.
 | Stripe Payments Europe | Processor for payments, controller for fraud prevention and its own duties | Ireland, United States | Stripe's DPA, part of its services agreement | |
 | Microsoft (PhotoDNA) | Processor, only when `PHOTODNA_SUBSCRIPTION_KEY` is set | United States | The PhotoDNA Cloud Service terms | not in use |
 | Google, Apple | Controllers in their own right for their sign-in buttons | United States | None needed: the person signs in with them directly | n/a |
-| Discord | A chat service the operator uses; receives the notices PostHog posts | United States | Discord's own terms, no processor contract: keep what a notice names to the rule in `signup-notifications.ts` | n/a |
+| Discord | A chat service the operator uses; receives the notices PostHog posts | United States | Discord's own terms, no processor contract, which is why a notice never carries a name or an email address (`signup-notifications.ts`) | n/a |
 
 Not recipients of personal data: healthchecks.io (job pings: counts and
 capacity), GitHub (releases fetched by the server, source and CI).
@@ -97,4 +97,4 @@ between a visitor and the origin.
 
 | Date | What changed |
 |---|---|
-| 2026-12-08 | First written. Corrected the Cloudflare and OpenAI rows of the privacy policy, added Discord, the photo library, voice chat and the notices; orphaned consent events now pruned with the audit trail. |
+| 2026-12-08 | First written. Corrected the Cloudflare and OpenAI rows of the privacy policy, added Discord, the photo library, voice chat and the notices; orphaned consent events now pruned with the audit trail; names and email addresses taken out of every notice. |

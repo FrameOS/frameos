@@ -114,10 +114,10 @@ describe("processor list", () => {
 
   it("lists Discord, where the notices are read, and what a notice may hold", () => {
     // PostHog workflows post the events of deployment.md "Operational
-    // Notifications" there; a name or address only for someone who accepted
-    // analytics (signup-notifications.ts, the scene report route).
+    // Notifications" there; never a name or an address
+    // (signup-notifications.ts, the scene report route).
     const discord = row("Discord");
-    expect(discord.data).toMatch(/only if you accepted analytics/i);
+    expect(discord.data).toMatch(/never your name or your email address/i);
     expect(row("PostHog").data).toMatch(/notices/i);
   });
 
