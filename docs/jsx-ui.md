@@ -280,6 +280,14 @@ the resampler Zoom & pan already had in the image, its line in the prelude,
 and the branch that decodes a kept picture whole. The `"files"` storage and
 the canvas a host makes when none is offered are not in the image.
 
+A call an ESP32 does not have still costs its line in the prelude, which is
+one text for every runtime: `frameos.screenshot` (a browser on a Linux
+frame) added +96 bytes (2026-12-08: 3,459,072 against 3,458,976, +112 on
+the S31), the entry that answers `null` where the native is not registered.
+Its options are read in the native for that reason: packed into an array by
+the prelude they would have been bytecode in every image. `frameos.videoFrame`'s
+`timeout` added none.
+
 ## Elements
 
 | Element | What it is |
