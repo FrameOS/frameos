@@ -2,7 +2,7 @@
 
 Most scenes are one JSX or JavaScript app drawn whole: a `render` event, the
 app, and `render/image` stretching the app's picture over the canvas. Such a
-scene is written as the app it is, and of the repo's 169 sample scenes 151
+scene is written as the app it is, and of the repo's 169 sample scenes 154
 are ([The samples](#the-samples)):
 
 ```json
@@ -93,7 +93,7 @@ scene reads `app.state`.
 
 ## The samples
 
-A sample that is one app is written as one: 151 of the 169 scenes under
+A sample that is one app is written as one: 154 of the 169 scenes under
 `repo/scenes`, and the playground's Welcome. 100 of them were exactly the
 graph above. 11 were that graph with the scene's state wired into the app's
 own fields by state nodes (Color cycling, Countdown, DVD Logo Bounce,
@@ -143,6 +143,21 @@ draws it there itself:
 - a painter and the card an image node stretched over its painting (The
   news, painted; Weather, painted): two functions of one app, the card drawn
   over the painting, and the page itself where there is no painting.
+
+3 wrote over their picture in letters with a line around them, which the UI
+layer draws since 2026.12.3 (`stroke-2 stroke-black`, docs/jsx-ui.md "Text
+and fonts"), and are one app that writes them itself:
+
+- a message and a clock over an Unsplash photo (Message board): the
+  catalog's app as a module, the sizes its code nodes worked out the app's
+  own arithmetic, and the plain page of its own Unsplash copy (no key) the
+  app's too, also when Unsplash does not answer;
+- OpenAI's text over OpenAI's picture, both made once an hour by two cached
+  nodes (Haiku of the hour): the catalog's two apps as modules, the text
+  kept in the scene's state and the picture in the frame's assets with the
+  hour they are for, and the frame's sleep the rest of the hour;
+- a caption over an app's picture (Bird field journal): the app draws it,
+  over its plate or in the middle of its bare page.
 
 What a node did for such an app, the app does:
 
@@ -202,13 +217,25 @@ What a node did for such an app, the app does:
   photo. Where the first node failed and the second said why (no key yet,
   a painting that failed), the app catches the error, logs it and returns
   the page that says it: nothing is drawn over the frame's error picture;
-- outlined letters over a photo (`render/text` with a border) are a band
-  with the letters in it, see-through where the panel is fast and solid on
-  e-paper (Unsplash image and OpenAI image, as Wikimedia Commons had been):
-  the UI layer draws no outline, and the field for its width is gone.
+- a caption `render/text` outlined over a photo is a band with the letters
+  in it, see-through where the panel is fast and solid on e-paper (Unsplash
+  image and OpenAI image, as Wikimedia Commons had been), and the field for
+  the outline's width is gone;
+- letters that are the picture's point, outlined over a photo, keep their
+  line: `stroke-N stroke-<color>` on the text, the width the node's
+  `borderWidth`. `overflow: fit-bounds` over a text of any length is a loop
+  over `frameos.measureText`, the rows measured one by one, from the size
+  asked for down until they fit;
+- a node's cache of something that costs (an hour's OpenAI picture) is a
+  record in the scene's state of what it is for and where it is, the
+  picture a file of the assets (`fetchImage`'s `savedAs`) loaded with
+  `frameos.loadAssetImage(path, { fit })`, the one before deleted, and
+  `frameos.setNextSleep` for when the next is due. An ESP32 keeps no file of
+  a picture it decodes as it arrives: there a render before the hour is out
+  makes another.
 
 A sample that calls what a runtime before it does not have says so in its
-`template.json` (`frameosVersion`: these fifteen say 2026.12.3), and where it
+`template.json` (`frameosVersion`: these eighteen say 2026.12.3), and where it
 can it still draws there: the Emergency card leaves its codes out without
 `frameos.qr`, and a photo whose `fit` an older runtime does not read is
 asked of its server at the canvas's size and shape (the galleries, Google
@@ -219,14 +246,13 @@ its default: a test's knob (`seed`, `msPerRender`, a clock's `at`), set by a
 test or by the node of a scene written as a graph for it
 (`e2e/scenes/pixelToys.json`, `jsxSquareKitchenSink.json`).
 
-A new sample is written this way. The 18 that are still graphs need
+A new sample is written this way. The 15 that are still graphs need
 something an app cannot do yet, a decision, or only their rewrite:
 `render/split` around pictures and scenes inside a scene (Split screen's
-five, Split agenda, Weather, XKCD, Story, Tarot and Word of the day),
-letters with an outline over a picture (Message board, Haiku of the hour,
-Bird field journal), a folder of pictures on the frame and a slow zoom over
-one (SD card image, Ken Burns slideshow: `data/localImage`,
-`render/zoomPan`), a screenshot of a web page and a camera's snapshot.
+five, Split agenda, Weather, XKCD, Story, Tarot and Word of the day), a
+folder of pictures on the frame and a slow zoom over one (SD card image,
+Ken Burns slideshow: `data/localImage`, `render/zoomPan`), a screenshot of
+a web page and a camera's snapshot.
 
 Where a sample goes straight to a device, it goes as that device's runtime
 reads it: a plane's install is lowered at the push like any scene, the

@@ -83,6 +83,8 @@ type
     textCase*: TextCase
     family*: int         ## fontFamilies index: 0 the default face
     lines*: int          ## line-clamp / truncate: 0 is no clamp
+    stroke*: float32     ## `stroke-N`: an outline around the letters, px
+    strokeColor*: ColorRGBA ## `stroke-<color>`: its color; none without one
 
   UiState* = enum
     ## What the pointer is doing to an element, for its `hover:`, `active:`
@@ -105,7 +107,7 @@ type
     hUppercase = "uppercase", hLowercase = "lowercase",
     hCapitalize = "capitalize", hNormal = "normal", hTruncate = "truncate",
     hWhitespace = "whitespace", hObject = "object", hAspect = "aspect",
-    hOverflow = "overflow", hCursor = "cursor"
+    hOverflow = "overflow", hCursor = "cursor", hStroke = "stroke"
 
 proc words(T: typedesc[enum]): string {.compileTime.} =
   for value in T:
@@ -560,6 +562,10 @@ proc applyClass(box: var Box, text: var Text, s: string, a, b: int, neg: bool) =
       else: text.lines = 0
     elif pick(s, r, b, "through ") == 0:
       text.strike = true
+  of hStroke:
+    if number(s, r, b, v): text.stroke = v
+    elif bracketed(s, r, b) and unitLength(s, r + 1, b - 1, l) and l.kind == lkPx: text.stroke = l.v
+    elif color(s, r, b, c): text.strokeColor = c
   of hItalic: text.italic = true
   of hNot: text.italic = false
   of hUnderline: text.underline = true
