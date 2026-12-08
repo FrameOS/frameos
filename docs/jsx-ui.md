@@ -1580,6 +1580,19 @@ element's, kept at the size drawn in pixie's colour glyph cache
 `frameos.measureText`. SVG `<text>` does the same. White space collapses as in
 HTML; lines wrap at spaces.
 
+**Content that has to fit**: nothing in the layout shrinks text to its box
+(`render/text`'s `overflow: fit-bounds`). An app measures and decides:
+`frameos.measure(<div className="text-[40px]">...</div>, { width })` is the
+size that block comes to when it is laid out that wide, `{ width, height }`,
+its own width where its classes say one and as tall as what is in it: text
+of several sizes that wraps, a card, a list. Nothing is drawn and nothing of
+it kept (its handlers are nothing, as in `frameos.draw`). The app makes it
+smaller until `height` fits, a loop of a few measures (the Split screen
+sample's rich text: down in steps, then back up between the last two). It
+is `measureUi` in `ui/layout.nim`, the layout's own build and layout of
+that tree and no more; `frameos.measureText` stays what a list of plain
+lines asks, many at once.
+
 **Letters with a line around them**: `stroke-2 stroke-black` on an element
 (or one above it: both are inherited, like the text's color) outlines its
 letters, 2 px wide and black, outside them: the line never eats into a

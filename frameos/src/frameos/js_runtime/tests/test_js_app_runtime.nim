@@ -166,6 +166,60 @@ suite "js app runtime":
     check imageValue.asImage().width == 3
     check imageValue.asImage().height == 2
 
+  test "frameos.measure is the size a JSX block comes to in a width, and draws nothing":
+    let config = testConfig()
+    let scene = FrameScene(id: "tests/js-measure".SceneId, frameConfig: config, state: %*{}, logger: testLogger(config))
+    let owner = AppRoot(nodeId: 7.NodeId, nodeName: "jsMeasure", scene: scene, frameConfig: config)
+    let context = ExecutionContext(scene: scene, event: "render", payload: %*{}, hasImage: false, loopIndex: 0, loopKey: ".", nextSleep: -1)
+    let runtime = newJsAppRuntime(
+      category = "data",
+      outputType = "text",
+      sourceName = "app.tsx",
+      source = """
+        const words = (size) => <div className={`text-[${size}px] leading-[1.25]`}>
+          <span className={`text-[${size * 2}px] text-[#ffff00]`}>Batman </span>is not here, and neither is anybody else
+        </div>
+        export const get = (app) => {
+          const sizes = (o) => o.width + "x" + o.height
+          const answers = [
+            // One line of 20 px letters in a wide box: its big word's line.
+            sizes(frameos.measure(words(20), { width: 2000 })),
+            // The same in a narrow box wraps, and is taller for it.
+            sizes(frameos.measure(words(20), { width: 200 })),
+            // Smaller letters, less tall.
+            sizes(frameos.measure(words(10), { width: 200 })),
+            // A width of its own, padding and a fixed height.
+            sizes(frameos.measure(<div className="w-[120px] h-[40px] p-[10px]">x</div>, { width: 500 })),
+            sizes(frameos.measure(<div className="p-[10px] text-[20px] leading-[30px]">x</div>, { width: 500 })),
+            // Made smaller until it fits, as an app does.
+            (() => {
+              let size = 40
+              while (size > 6 && frameos.measure(words(size), { width: 200 }).height > 100) size -= 1
+              return String(size)
+            })(),
+            // No JSX, no size.
+            sizes(frameos.measure(null, { width: 200 })),
+          ]
+          return answers.join("|")
+        }"""
+    )
+    let answers = runtime.get(owner, %*{}, context).asString().split('|')
+    proc size(i: int): (int, int) =
+      let parts = answers[i].split('x')
+      (parseInt(parts[0]), parseInt(parts[1]))
+    check answers.len == 7
+    check size(0)[0] == 2000
+    check size(0)[1] >= 40 and size(0)[1] <= 56 # one line, as tall as its 40 px word's
+    check size(1)[0] == 200
+    check size(1)[1] > size(0)[1] * 2
+    check size(2)[1] < size(1)[1] div 2 + 10 and size(2)[1] >= 25
+    check size(3) == (120, 40)
+    check size(4) == (500, 50)
+    # The largest size whose text is 100 px tall or less in 200 px.
+    let fitted = parseInt(answers[5])
+    check fitted > 6 and fitted < 40
+    check size(6) == (0, 0)
+
   test "frameos.qr is the text's QR code as one path, and null for a text too long":
     let config = testConfig()
     let logger = testLogger(config)

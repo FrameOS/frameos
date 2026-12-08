@@ -2,7 +2,7 @@
 
 Most scenes are one JSX or JavaScript app drawn whole: a `render` event, the
 app, and `render/image` stretching the app's picture over the canvas. Such a
-scene is written as the app it is, and of the repo's 169 sample scenes 154
+scene is written as the app it is, and of the repo's 169 sample scenes 159
 are ([The samples](#the-samples)):
 
 ```json
@@ -93,7 +93,7 @@ scene reads `app.state`.
 
 ## The samples
 
-A sample that is one app is written as one: 154 of the 169 scenes under
+A sample that is one app is written as one: 159 of the 169 scenes under
 `repo/scenes`, and the playground's Welcome. 100 of them were exactly the
 graph above. 11 were that graph with the scene's state wired into the app's
 own fields by state nodes (Color cycling, Countdown, DVD Logo Bounce,
@@ -158,6 +158,17 @@ and fonts"), and are one app that writes them itself:
   hour they are for, and the frame's sleep the rest of the hour;
 - a caption over an app's picture (Bird field journal): the app draws it,
   over its plate or in the middle of its bare page.
+
+5 are the Split screen sample, a grid of four scenes and the four:
+
+- the grid (`render/split` with a scene node in each cell) is an app whose
+  JSX is the grid, a `<Scene id>` in each cell: a hole in the canvas each
+  scene draws into, on its own interval, as a cell was. What a scene node's
+  config gave the scene is the `<Scene>`'s props;
+- its two pictures are the gallery's scenes of the same names, as they are;
+- its two texts (`render/text` with caret styling, shrunk to fit) are one
+  app that reads the carets into spans and makes them smaller until
+  `frameos.measure` says they fit (2026.12.3).
 
 What a node did for such an app, the app does:
 
@@ -226,6 +237,15 @@ What a node did for such an app, the app does:
   `borderWidth`. `overflow: fit-bounds` over a text of any length is a loop
   over `frameos.measureText`, the rows measured one by one, from the size
   asked for down until they fit;
+- `render/split` is the app's own layout: a flex row or column per split,
+  `gap-[..px]` and `p-[..px]` for its gap and margin (both in the app's
+  pixels, which the render scale multiplies, as it did the node's), and a
+  `<Scene id="..." field={value} />` where a cell held a scene node;
+- `render/text`'s `richText: "basic-caret"` is spans of the app's own, one
+  per run of a style (`text-[..px]`, `text-[#..]`, `font-[File.ttf]`,
+  `underline`), and its `overflow: fit-bounds` a loop over
+  `frameos.measure(<the block>, { width }).height` from the sizes as written
+  down until the block fits, with `leading-[1.15]`, the Text app's line;
 - a node's cache of something that costs (an hour's OpenAI picture) is a
   record in the scene's state of what it is for and where it is, the
   picture a file of the assets (`fetchImage`'s `savedAs`) loaded with
@@ -235,24 +255,26 @@ What a node did for such an app, the app does:
   makes another.
 
 A sample that calls what a runtime before it does not have says so in its
-`template.json` (`frameosVersion`: these eighteen say 2026.12.3), and where it
+`template.json` (`frameosVersion`: these nineteen say 2026.12.3), and where it
 can it still draws there: the Emergency card leaves its codes out without
 `frameos.qr`, and a photo whose `fit` an older runtime does not read is
 asked of its server at the canvas's size and shape (the galleries, Google
-Photos' cover).
+Photos' cover), and text that cannot be measured is sized by the room its
+letters take, roughly (Split screen's rich text).
 
 A field of the app's own that no scene sets stays in its `config.json` at
 its default: a test's knob (`seed`, `msPerRender`, a clock's `at`), set by a
 test or by the node of a scene written as a graph for it
 (`e2e/scenes/pixelToys.json`, `jsxSquareKitchenSink.json`).
 
-A new sample is written this way. The 15 that are still graphs need
+A new sample is written this way. The 10 that are still graphs need
 something an app cannot do yet, a decision, or only their rewrite:
-`render/split` around pictures and scenes inside a scene (Split screen's
-five, Split agenda, Weather, XKCD, Story, Tarot and Word of the day), a
-folder of pictures on the frame and a slow zoom over one (SD card image,
-Ken Burns slideshow: `data/localImage`, `render/zoomPan`), a screenshot of
-a web page and a camera's snapshot.
+`render/split` around a picture and what is said of it (Split agenda, XKCD,
+Story, Tarot and Word of the day: a photo decoded straight into one box of a
+layout) or around six panels (Weather), a folder of pictures on the frame
+and a slow zoom over one (SD card image, Ken Burns slideshow:
+`data/localImage`, `render/zoomPan`), a screenshot of a web page and a
+camera's snapshot.
 
 Where a sample goes straight to a device, it goes as that device's runtime
 reads it: a plane's install is lowered at the push like any scene, the

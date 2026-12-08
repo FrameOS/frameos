@@ -570,6 +570,10 @@ declare const frameos: {
    * <textarea> sets its text: wrapped at spaces, spaces kept, an empty text one line. For a list whose rows are text
    * that wraps (a code editor's lines), measured before they are laid out (FrameOS 2026.11.12+). */
   measureText(texts: string[], options: { className?: string; width: number }): number[];
+  /** The size a JSX block comes to when it is laid out width pixels wide (its own width, where its classes say
+   * one) and as tall as what is in it: text of several sizes that wraps, a card, a list. For content that has to fit
+   * a box: measure it, and make it smaller until it does (FrameOS 2026.12.3+). Nothing is drawn. */
+  measure(content: FrameOSElement, options: { width: number }): { width: number; height: number };
   fetchText(url: string): string;
   fetchJson(url: string): any;
   httpRequest(
@@ -1029,6 +1033,7 @@ declare const mock: {
   nextBlock(impl?: (typeof frameos)["nextBlock"]): FrameOSMockFn<(typeof frameos)["nextBlock"]>;
   timeZone(impl?: (typeof frameos)["timeZone"]): FrameOSMockFn<(typeof frameos)["timeZone"]>;
   measureText(impl?: (typeof frameos)["measureText"]): FrameOSMockFn<(typeof frameos)["measureText"]>;
+  measure(impl?: (typeof frameos)["measure"]): FrameOSMockFn<(typeof frameos)["measure"]>;
   log(impl?: (typeof frameos)["log"]): FrameOSMockFn<(typeof frameos)["log"]>;
   error(impl?: (typeof frameos)["error"]): FrameOSMockFn<(typeof frameos)["error"]>;
 };
