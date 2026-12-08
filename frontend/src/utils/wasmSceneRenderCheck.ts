@@ -5,6 +5,7 @@ import { wasmPreviewDimensions } from './wasmScenePreview'
 import { describeOutOfMemory } from './deviceLimits'
 import type { FrameRenderDevice } from './frameRenderDevice'
 import type { FrameId, FrameScene } from '../types'
+import { scenesJsonForPreviewRuntime } from './sceneApp'
 
 // Headless render check for AI-delivered scenes: run the scene once in the
 // frameos-wasm worker (the same runtime the device runs) and collect what it
@@ -217,7 +218,9 @@ export async function renderSceneCheck(
       height,
       name: frame.name || 'render check',
       timeZone: frame.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
-      scenesJson: JSON.stringify(payloadScenes),
+      // A scene that is one app goes as its graph: the preview's runtime
+      // may be from before `app` (docs/scene-apps.md).
+      scenesJson: scenesJsonForPreviewRuntime(payloadScenes),
       settingsJson,
       proxyUrl,
       proxyFirst,

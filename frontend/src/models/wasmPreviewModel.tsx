@@ -18,6 +18,7 @@ import {
 import { framesModel } from './framesModel'
 import { appsModel } from './appsModel'
 import { gatePreviewSettings } from '../scenes/frame/panels/Scenes/previewKeyConsentLogic'
+import { scenesJsonForPreviewRuntime } from '../utils/sceneApp'
 
 // Cloud and backend modes: renders a frame's assigned scene in the browser
 // via the frameos-wasm worker when a tile has no device-sourced image at
@@ -199,7 +200,9 @@ async function renderSceneToDataUrl(frame: FrameType, sceneId: string): Promise<
       height,
       name: frame.name || 'fleet preview',
       timeZone: frame.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
-      scenesJson: JSON.stringify(payloadScenes),
+      // A scene that is one app goes as its graph: the preview's runtime
+      // may be from before `app` (docs/scene-apps.md).
+      scenesJson: scenesJsonForPreviewRuntime(payloadScenes),
       settingsJson,
       proxyUrl,
       proxyFirst,

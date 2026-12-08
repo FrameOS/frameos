@@ -181,7 +181,9 @@
   `scene_nodes` (`app/utils/scene_app.py`) / `sceneNodes`. A runtime from
   before `firstRuntime` (2026.12.3, in the corpus) is sent the graph by
   `scenes_for_runtime` / `scenesForRuntime`, where retired apps are lowered
-  too: a new path to a device goes through them. The store's `scenes.json`
+  too: a new path to a device goes through them, and whatever
+  posts scenes to the browser's preview worker (a release's runtime, pinned
+  on the cloud) goes through `scenesJsonForPreviewRuntime`. The store's `scenes.json`
   route serves the graph unless asked `?app=1`, because a frame with no
   plane installs from it and says nothing of its runtime: a new first-party
   reader of that route asks `?app=1`. The browser flasher sends a standalone

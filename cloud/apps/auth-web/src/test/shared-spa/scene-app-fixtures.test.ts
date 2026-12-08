@@ -16,6 +16,7 @@ import {
   sceneAppNodes,
   sceneEdges,
   sceneNodes,
+  scenesJsonForPreviewRuntime,
 } from "../../../../../../frontend/src/utils/sceneApp";
 import { runtimeReadsSceneApps, scenesForRuntime } from "../../lib/retired-apps";
 
@@ -67,6 +68,21 @@ describe("docs/scene-app-fixtures.json", () => {
     expect(expanded[0]).toBe(graph);
     expect(expanded[1]?.nodes).toEqual(sceneAppNodes("x"));
     expect("app" in (expanded[1] ?? {})).toBe(false);
+  });
+});
+
+describe("scenesJsonForPreviewRuntime: what a browser preview runtime is handed", () => {
+  it("a scene that is one app goes as its graph, for a runtime from before `app`", () => {
+    const graph = { id: "g", nodes: [{ id: "n", type: "event", data: { keyword: "render" } }], edges: [] };
+    const app = { id: "a", app: "x", apps: { x: { sources: {} } }, fields: [] };
+    const sent = JSON.parse(scenesJsonForPreviewRuntime([graph, app])) as Record<string, unknown>[];
+    expect(sent[0]).toEqual(graph);
+    expect("app" in (sent[1] ?? {})).toBe(false);
+    expect(sent[1]?.nodes).toEqual(sceneAppNodes("x"));
+    expect(sent[1]?.edges).toEqual(sceneAppEdges());
+    expect(sent[1]?.apps).toEqual(app.apps);
+    // The scenes themselves are left as they are.
+    expect("nodes" in app).toBe(false);
   });
 });
 
