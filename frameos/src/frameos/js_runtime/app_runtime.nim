@@ -44,6 +44,7 @@ when not defined(frameosEmbedded) and not defined(frameosWasm):
   import frameos/video/player # docs/video.md: ffmpeg on a Linux frame
   import frameos/panel_canvas # isPanelCanvas: a video may be a display plane there
   import frameos/spawn_guard
+  import apps/data/chromiumScreenshot/app as browser_app # frameos.screenshot: the app's one capture
 import frameos/js_runtime/jsx
 import frameos/ui/layout
 import std/hashes
@@ -121,6 +122,12 @@ type
     assetGrant*: JsAssetGrant
     when not defined(frameosEmbedded):
       filesGrant*: bool      ## "files": lists and loads pictures of any folder (anyFolderPath)
+    when not defined(frameosEmbedded) and not defined(frameosWasm):
+      shellGrant*: bool
+        ## "shell": `frameos.screenshot`, a browser run on the frame (jsScreenshot).
+      browser: AppRoot
+        ## The Chromium screenshot app this one takes its screenshots with: it
+        ## keeps the hosts a page was let reach, pinned, between renders.
     frameGrant*: bool
       ## config.json `permissions` asks for "frame": `frameos.frame`, the frame
       ## page's facts and powers (docs/terminal.md). Installing the scene is
@@ -3434,6 +3441,78 @@ proc jsPlaceImage(ctx: ptr JSContext, id: JSValue, rects: JSValue): JSValue {.ni
     source, r[0].float, r[1].float, r[2].float, r[3].float)
   jsonToJS(ctx, e.runtime.storeTransientImageJson(canvas))
 
+when not defined(frameosEmbedded) and not defined(frameosWasm):
+  const NoShellGrant* = "This app may not take a screenshot: its permissions do not have \"shell\""
+
+  proc jsOptionInt(ctx: ptr JSContext, options: JSValueConst, name: cstring, default: int): int
+
+  proc jsOptionFlag(ctx: ptr JSContext, options: JSValueConst, name: cstring): bool =
+    ## Whether an options object says `name`, as JavaScript reads a condition.
+    let value = JS_GetPropertyStr(ctx, options, name)
+    if JS_IsException(value) != 0:
+      JS_FreeValue(ctx, JS_GetException(ctx))
+    else:
+      result = toNimBool(ctx, value)
+    JS_FreeValue(ctx, value)
+
+  proc jsScreenshot(ctx: ptr JSContext, url: JSValue, options: JSValue): JSValue {.nimcall.} =
+    ## `frameos.screenshot(url, {width, height, persistSession, lowMemory})`:
+    ## a web page as a picture, taken by the headless Chromium that the
+    ## Chromium screenshot app runs. It IS that app's capture
+    ## (apps/data/chromiumScreenshot `capture`): the browser's install, its
+    ## sandbox rule (never unsandboxed as root unless the panel's ceremony
+    ## said so), the guard on the URL and on every host the page asks for
+    ## are that code's, for a node and for this call alike. For an app whose
+    ## permissions have "shell", on a Linux frame; `{image: null, error}`
+    ## where there is no picture. The options are read here, off the object
+    ## the app wrote (a width or height of 0 or none is the canvas's): the
+    ## prelude is every runtime's, an ESP32's flash included, and hands them
+    ## over as they are. Blocking, as the node is: the first call installs
+    ## the browser.
+    let e = env(ctx)
+    if e == nil:
+      return jsNull(ctx)
+    var
+      asked: array[2, int]
+      persistSession, lowMemory = false
+    if jsIsObject(options):
+      asked[0] = clamp(jsOptionInt(ctx, options, "width", 0), 0, 8192)
+      asked[1] = clamp(jsOptionInt(ctx, options, "height", 0), 0, 8192)
+      persistSession = jsOptionFlag(ctx, options, "persistSession")
+      lowMemory = jsOptionFlag(ctx, options, "lowMemory")
+    var error = NoShellGrant
+    var image: Image
+    if e.runtime.shellGrant:
+      let
+        context = e.context
+        drawn = not context.isNil and context.hasImage and not context.image.isNil
+        width = if asked[0] > 0: asked[0] elif drawn: context.image.width
+          else: frameos_apps.renderWidth(e.owner.frameConfig)
+        height = if asked[1] > 0: asked[1] elif drawn: context.image.height
+          else: frameos_apps.renderHeight(e.owner.frameConfig)
+      try:
+        var browser = if e.runtime.browser.isNil: nil else: browser_app.App(e.runtime.browser)
+        # One browser app an interpreter, started once: what it learned of a
+        # page's hosts stays. The memory check is decided at its start.
+        if browser.isNil or browser.appConfig.disableLowMemoryCheck != lowMemory:
+          browser = browser_app.App(nodeId: e.owner.nodeId, nodeName: e.owner.nodeName, scene: e.owner.scene,
+            frameConfig: e.owner.frameConfig,
+            appConfig: browser_app.AppConfig(width: width, height: height, disableLowMemoryCheck: lowMemory))
+          browser_app.init(browser)
+          e.runtime.browser = browser
+        browser.appConfig.url = toNimString(ctx, url)
+        browser.appConfig.persistSession = persistSession
+        var soft = false
+        error = ""
+        image = browser_app.capture(browser, width, height, error, soft)
+      except CatchableError as failure:
+        error = failure.msg
+        image = nil
+    if image.isNil:
+      return jsonToJS(ctx, %*{"image": newJNull(), "error": error})
+    jsonToJS(ctx, %*{"image": e.runtime.storeTransientImageJson(image), "width": image.width,
+      "height": image.height})
+
 const MaxCanvases = 4
   ## Canvases an app may draw into at once; a fifth key lets the oldest go.
 
@@ -3854,6 +3933,16 @@ when not defined(frameosEmbedded):
       for item in declared.elems:
         if item.getStr() == "files":
           return true
+when not defined(frameosEmbedded) and not defined(frameosWasm):
+  proc shellGrantFromConfig*(config: JsonNode): bool =
+    ## config.json `permissions` has "shell": `frameos.screenshot`. The
+    ## frame's guard on what a cloud sends reads the same list of the same
+    ## file (cloud/scene_guard.nim): a scene that asks is not loaded from one.
+    let declared = config{"permissions"}
+    if not declared.isNil and declared.kind == JArray:
+      for item in declared.elems:
+        if item.getStr() == "shell":
+          return true
 template frameGrantFromConfig*(config: JsonNode): bool = grantsFromConfig(config).frame
 template codeGrantFromConfig*(config: JsonNode): bool = grantsFromConfig(config).code
 template storeGrantFromConfig*(config: JsonNode): bool = grantsFromConfig(config).store
@@ -3874,6 +3963,8 @@ proc initDynamicJsApp*(keyword: string, node: DiagramNode, scene: FrameScene, so
   runtime.frameGrant = grants.frame
   when not defined(frameosEmbedded):
     runtime.filesGrant = filesGrantFromConfig(config)
+  when not defined(frameosEmbedded) and not defined(frameosWasm):
+    runtime.shellGrant = shellGrantFromConfig(config)
   runtime.codeGrant = grants.code
   runtime.storeGrant = grants.store
   runtime.reload = reload
@@ -4064,6 +4155,7 @@ const appJsPrelude* = compactJs("""
     releaseVideo: (v) => __frameosVideo("release", { id: (v && v.id) || 0 }) === true,
     videoInfo: (src, o) => __frameosVideo("info", { ...o, src: String(src || "") }),
     videoFrame: (src, o) => __frameosVideo("frame", { ...o, src: String(src || "") }),
+    screenshot: (url, o) => typeof jsScreenshot == "function" ? jsScreenshot(String(url || ""), o) : null,
     pixels: (cells, palette, options) => ({ __frameosType: "pixels", cells, palette, options: options || {} }),
     ops: {
       map: (dst, src, table, start, end) => jsTypedOps(0, dst, src, table, start ?? 0, end ?? -1) === true,
@@ -4428,6 +4520,8 @@ proc registerAppNatives(js: var QuickJS) =
   js.registerFunction("jsMeasureText", jsMeasureText)
   when not defined(frameosEmbedded):
     js.registerFunction("jsTransfer", jsTransfer)
+  when not defined(frameosEmbedded) and not defined(frameosWasm):
+    js.registerFunction("jsScreenshot", jsScreenshot)
   probe(phPrelude):
     evalAppPrelude(js)
 

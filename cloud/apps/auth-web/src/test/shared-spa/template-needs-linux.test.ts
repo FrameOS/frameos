@@ -33,6 +33,38 @@ describe("a store scene that needs a Linux frame", () => {
     expect(templateCompatibilityForFrame("embedded", local, {}).supported).toBe(false);
   });
 
+  it("reads the same off the scenes a template carries: an app of the scene's own that runs a browser", () => {
+    const page = (permissions: string[]) =>
+      ({
+        id: "page",
+        name: "Page",
+        scenes: [
+          {
+            id: "p",
+            name: "P",
+            app: "shot",
+            apps: {
+              shot: {
+                sources: {
+                  "app.tsx": "export function get(app) { return frameos.screenshot(app.state.url).image }",
+                  "config.json": JSON.stringify({ name: "Shot", permissions }),
+                },
+              },
+            },
+          },
+        ],
+      }) as unknown as TemplateType;
+    const esp32 = templateCompatibilityForFrame("embedded", page(["shell"]), {});
+    expect(esp32.supported).toBe(false);
+    expect(esp32.reason).toContain("Raspberry Pi");
+    const cloud = templateCompatibilityForFrame("rpios", page(["shell"]), {}, { managed_by: "cloud" });
+    expect(cloud.supported).toBe(false);
+    expect(cloud.reason).toContain("cloud-managed frames refuse");
+    expect(templateCompatibilityForFrame("rpios", page(["shell"]), {}).supported).toBe(true);
+    // The list is what the frame grants from: an app that does not ask is given nothing, and runs nothing.
+    expect(templateCompatibilityForFrame("rpios", page([]), {}, { managed_by: "cloud" }).supported).toBe(true);
+  });
+
   it("stays installable on a self-hosted Pi, and other needs do not rule a scene out here", () => {
     expect(templateCompatibilityForFrame("rpios", chromium, {}).supported).toBe(true);
     expect(templateCompatibilityForFrame("embedded", clock, {}).supported).toBe(true);

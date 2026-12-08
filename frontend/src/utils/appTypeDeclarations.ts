@@ -741,6 +741,18 @@ declare const frameos: {
     }
   ): { image: FrameOSImageRef | null; width?: number; height?: number; error?: string };
   /**
+   * A web page as a picture (FrameOS 2026.12.3+): a headless Chromium on the frame opens url at width x height (the
+   * canvas's size by default) and its screenshot comes back as { image, width, height }, or { image: null, error }.
+   * persistSession keeps the browser's cookies between calls; lowMemory skips the check for 1 GB of RAM. For an app
+   * whose config.json permissions have "shell", on a Raspberry Pi: the first call installs the browser (minutes),
+   * every call takes seconds, and the render waits for it. null on an ESP32 and in the preview, where no browser
+   * runs. A frame managed by FrameOS Cloud loads no scene that asks for "shell".
+   */
+  screenshot(
+    url: string,
+    options?: { width?: number; height?: number; persistSession?: boolean; lowMemory?: boolean }
+  ): { image: FrameOSImageRef | null; width?: number; height?: number; error?: string } | null;
+  /**
    * The 8-bit palette mode, to return from get() (FrameOS 2026.11.8+): width x height cells, a byte each, rows top to
    * bottom, each an index into palette (up to 256 0xRRGGBB colors; past its end, black) drawn as a pixelSize square.
    * Written straight into the panel's buffer with no canvas and no JSX, rewriting only the cells whose index or color

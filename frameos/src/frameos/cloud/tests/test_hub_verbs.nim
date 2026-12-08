@@ -657,6 +657,34 @@ suite "cloud hub verb dispatcher":
       }],
     }).ack{"ok"}.getBool(false) == true
 
+  test "set_scenes refuses a scene whose own app asks for \"shell\"":
+    # frameos.screenshot is the Chromium screenshot app's capture, given to
+    # a JavaScript app whose config.json permissions have "shell": the same
+    # browser by another name, so the same refusal.
+    proc pushed(permissions: JsonNode, recorded: Recorded): CloudVerbReply =
+      handleCloudVerb(makeContext(recorded), %*{
+        "id": "sh", "type": "set_scenes", "checksum": "abc",
+        "scenes": [{
+          "id": "scene1", "name": "Page", "app": "shot",
+          "apps": {"shot": {"sources": {
+            "app.tsx": "export function get(app) { return frameos.screenshot(app.state.url).image }",
+            "config.json": $(%*{"name": "Shot", "permissions": permissions}),
+          }}},
+        }],
+      })
+    let recorded = Recorded()
+    let reply = pushed(%*["assets", "shell"], recorded)
+    check reply.ack{"ok"}.getBool(true) == false
+    check reply.ack{"error"}.getStr("") == "app_not_allowed"
+    check recorded.events.len == 0
+    check recorded.persistedChecksums.len == 0
+    check recorded.audits[^1]{"error"}.getStr("") == "app_not_allowed: shot"
+    # The same app without the permission is given nothing by the runtime
+    # (shellGrantFromConfig), so there is nothing to refuse.
+    let ok = Recorded()
+    check pushed(%*["assets"], ok).ack{"ok"}.getBool(false) == true
+    check ok.events.len == 1
+
   test "set_scenes reports a retryable error when the event queue is full":
     # A dropped uploadScenes means the deploy never happened; acking ok (and
     # persisting the checksum) would make the provider believe the frame is up

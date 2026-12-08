@@ -562,32 +562,29 @@ proc runCapture(self: App, venvPython, scriptFile, screenshotFile, blockedFile: 
   self.log "Running command: " & cmd
   runShellCapture(cmd, timeoutMs = PLAYWRIGHT_COMMAND_TIMEOUT_MS)
 
-proc get*(self: App, context: ExecutionContext): Image =
-  let width = if self.appConfig.width != 0:
-                self.appConfig.width
-              elif context.hasImage:
-                context.image.width
-              else:
-                self.frameConfig.renderWidth()
-  let height = if self.appConfig.height != 0:
-                  self.appConfig.height
-              elif context.hasImage:
-                context.image.height
-                else:
-                  self.frameConfig.renderHeight()
+proc capture*(self: App, width, height: int, error: var string, soft: var bool): Image =
+  ## The page as a picture of `width` x `height`, or nil and why in `error`.
+  ## `soft` says the browser or the capture failed, not the request: the node
+  ## keeps what its canvas holds then (get), and says `error` where there is
+  ## none. One capture for the node and for `frameos.screenshot`
+  ## (js_runtime/app_runtime.nim): every check below is both's.
+  template fail(message: string, kept = false) =
+    error = message
+    soft = kept
+    return nil
 
   if not self.hasEnoughRam:
-    return renderError(width, height, LOW_RAM_ERROR.replace("{memoryMb}", $(round(self.memoryKb / 1024).int)))
+    fail(LOW_RAM_ERROR.replace("{memoryMb}", $(round(self.memoryKb / 1024).int)))
 
   # The target check before anything is spawned (spawn_guard.nim): the URL
   # it opens must be http(s) to a host the LAN policy allows.
   let target = spawnTarget(self.appConfig.url, ["http", "https"])
   if target.refusal.len > 0:
     self.logError "chromiumScreenshot refused to open the configured URL: " & target.refusal
-    return renderError(width, height, target.refusal)
+    fail(target.refusal)
   if runningAsRoot() and not storedAllowShellApps():
     self.logError ROOT_SANDBOX_REFUSAL
-    return renderError(width, height, ROOT_SANDBOX_REFUSAL)
+    fail(ROOT_SANDBOX_REFUSAL)
   # While the private-network deny is on, Chromium must connect the checked
   # host to the checked address and nothing else (spawn_guard.nim) — and the
   # same for every sub-resource host, each resolved once by this runtime
@@ -626,10 +623,7 @@ proc get*(self: App, context: ExecutionContext): Image =
       else:
         chromiumEnsureBackgroundBrowserHook(self, width, height)
     if not browserReady:
-      if context.hasImage:
-        return context.image
-      else:
-        return renderError(width, height, "Chromium browser is not available")
+      fail("Chromium browser is not available", kept = true)
 
     self.log &"Waiting {CHROMIUM_STARTUP_SETTLE_MS}ms for Chromium to finish warming up"
     self.settleAfterBrowserStart()
@@ -668,7 +662,7 @@ page.wait_for_timeout(1500)
           else:
             chromiumEnsureBackgroundBrowserHook(self, width, height)
         if not browserReady:
-          return renderError(width, height, "Chromium browser is not available")
+          fail("Chromium browser is not available")
         self.settleAfterBrowserStart()
         completed = false
         blockedNavigation = false
@@ -697,7 +691,7 @@ page.wait_for_timeout(1500)
             else:
               chromiumEnsureBackgroundBrowserHook(self, width, height)
           if not browserReady:
-            return renderError(width, height, "Chromium browser is not available")
+            fail("Chromium browser is not available")
           self.settleAfterBrowserStart()
 
         try:
@@ -717,7 +711,7 @@ page.wait_for_timeout(1500)
           if output.contains("TimeoutError"):
             self.logError &"Playwright navigation timed out after {PLAYWRIGHT_NAVIGATION_TIMEOUT_MS}ms while loading {redactedUrl(self.appConfig.url)}. Chromium may still be warming up."
             self.logError &"Playwright timeout details: {output}"
-            return renderError(width, height, "Browser snapshot timed out while loading the page")
+            fail("Browser snapshot timed out while loading the page")
 
           if output.contains("TargetClosedError") and attempt == 0:
             self.logError &"Playwright target closed unexpectedly. Will restart Chromium and retry once. Details: {output}"
@@ -737,9 +731,7 @@ page.wait_for_timeout(1500)
 
     if not completed:
       self.logError &"Playwright command failed: {lastError}"
-      if context.hasImage:
-        return context.image
-      return renderError(width, height, "Playwright command failed")
+      fail("Playwright command failed", kept = true)
 
     if fileExists(screenshotFile):
       # The screenshot is captured at width x height; keep those bounds so
@@ -753,13 +745,28 @@ page.wait_for_timeout(1500)
       return screenshotImage
     else:
       self.logError "No screenshot file was found after running playwright script."
-      if context.hasImage:
-        return context.image
-      else:
-        return renderError(width, height, "Screenshot failed")
+      fail("Screenshot failed", kept = true)
   except:
     self.logError "An error occurred while capturing the screenshot."
-    if context.hasImage:
-      return context.image
-    else:
-      return renderError(width, height, "Error capturing screenshot")
+    fail("Error capturing screenshot", kept = true)
+
+proc get*(self: App, context: ExecutionContext): Image =
+  let width = if self.appConfig.width != 0:
+                self.appConfig.width
+              elif context.hasImage:
+                context.image.width
+              else:
+                self.frameConfig.renderWidth()
+  let height = if self.appConfig.height != 0:
+                  self.appConfig.height
+              elif context.hasImage:
+                context.image.height
+                else:
+                  self.frameConfig.renderHeight()
+  var error = ""
+  var soft = false
+  result = self.capture(width, height, error, soft)
+  if result.isNil:
+    # A browser that failed leaves the canvas as it is; a request that
+    # cannot be made, and a failure with no canvas, is said on the frame.
+    result = if soft and context.hasImage: context.image else: renderError(width, height, error)

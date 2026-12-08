@@ -54,7 +54,10 @@ let networkApps = toHashSet([
 ])
 # Apps that need host-only child processes; excluded from embedded builds
 let hostOnlyApps = toHashSet([
-  "chromiumScreenshot", "rstpSnapshot"
+  "chromiumScreenshot", "rstpSnapshot",
+  # the Chromium screenshot sample's own app: frameos.screenshot, a browser
+  # on a Linux frame (null on an ESP32)
+  "screenshot"
 ])
 
 # ESP32-S3-class headroom: ~4MB largest free PSRAM block for render work

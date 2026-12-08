@@ -517,8 +517,16 @@ config.json's `"permissions"` list:
   `path`) arrives whole: turn one inside `app.frame.assetsPath` into a
   path from there, which every frame reads, and ask the storage `"files"`
   only for the rest (the SD card image sample).
-- `"shell"` belongs to built-in apps: the screenshot and camera apps run
-  processes.
+- `"shell"`: `frameos.screenshot(url, { width, height, persistSession })`,
+  a web page as a picture, taken by a headless Chromium the frame installs
+  and runs (FrameOS 2026.12.3+, a Raspberry Pi with more than 1 GB of RAM;
+  the first call takes minutes, every one seconds, and the render waits).
+  It answers `{ image, width, height }` at the canvas's size unless told
+  one, `{ image: null, error }` when there is no picture, and `null` on an
+  ESP32 and in the preview, so call it as `frameos.screenshot?.(url)` and
+  say what is missing. The page is all it is for: data comes from `fetch`,
+  a camera's still from `frameos.videoFrame`. A frame managed by FrameOS
+  Cloud loads no scene that asks for it (the Chromium screenshot sample).
 - `"frame"`: `frameos.frame`, what the frame's own settings page reads and
   does (its Wi-Fi, rotation and scale, render, restart, reboot), and only
   while the owner allows the
@@ -1946,6 +1954,18 @@ declare const frameos: {
       headers?: Record<string, string>;
     }
   ): { image: FrameOSImageRef | null; width?: number; height?: number; error?: string };
+  /**
+   * A web page as a picture (FrameOS 2026.12.3+): a headless Chromium on the frame opens url at width x height (the
+   * canvas's size by default) and its screenshot comes back as { image, width, height }, or { image: null, error }.
+   * persistSession keeps the browser's cookies between calls; lowMemory skips the check for 1 GB of RAM. For an app
+   * whose config.json permissions have "shell", on a Raspberry Pi: the first call installs the browser (minutes),
+   * every call takes seconds, and the render waits for it. null on an ESP32 and in the preview, where no browser
+   * runs. A frame managed by FrameOS Cloud loads no scene that asks for "shell".
+   */
+  screenshot(
+    url: string,
+    options?: { width?: number; height?: number; persistSession?: boolean; lowMemory?: boolean }
+  ): { image: FrameOSImageRef | null; width?: number; height?: number; error?: string } | null;
   /**
    * The 8-bit palette mode, to return from get() (FrameOS 2026.11.8+): width x height cells, a byte each, rows top to
    * bottom, each an index into palette (up to 256 0xRRGGBB colors; past its end, black) drawn as a pixelSize square.

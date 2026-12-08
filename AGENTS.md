@@ -172,16 +172,20 @@
   the editor, and a save, a preview and the AI get the scene as written.
   "Main app" in the scene settings (temporary) picks which of a scene's apps
   is the scene, or none for a diagram; a diagram made one app loses its
-  nodes. The samples that are one app are written so (168 of 169, the doc's
+  nodes. Every sample is one app, written so (169 of 169, the doc's
   "The samples"), and so is a new one: `app` and no nodes, its fields the
   scene's, read from `app.state`, a feed or a clock that fed the picture a
   module of the app (its cache `frameos.remember`), an event node its
   `onEvent`, `render/text` the app's own text, a photo placed by the app
   (`fetchImage`'s `fit`, a caption `frameos.draw` over it, a QR code
-  `frameos.qr`: docs/jsx-ui.md "A photo that is the picture"); a sample is a
-  graph only while it needs what an app cannot do yet (a browser run on a
-  Pi for a screenshot: the doc has it; a camera's snapshot is
-  `frameos.videoFrame`, no shell command). A
+  `frameos.qr`: docs/jsx-ui.md "A photo that is the picture"), a camera's
+  snapshot `frameos.videoFrame` (no shell command), a web page's screenshot
+  `frameos.screenshot` (the Chromium screenshot app's own capture, for an
+  app whose permissions have `"shell"`: read off the call by both planes,
+  never pushed by the cloud, and refused by the frame's guard on what a
+  cloud sends, `cloud/scene_guard.nim`, which reads the list the runtime
+  grants from; a new process an app may start goes the same way: one
+  capture shared with a built-in app, a grant, the guard). A
   JavaScript app's `"files"` permission (pictures anywhere on a Pi) is read
   off its code like the others, `storage: "files"` on `listAssets` or
   `loadAssetImage`: a list written by hand does not outlive a save. Both
