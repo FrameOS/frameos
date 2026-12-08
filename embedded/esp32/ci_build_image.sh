@@ -278,9 +278,14 @@ require_line "^CONFIG_PARTITION_TABLE_CUSTOM_FILENAME=\"$PARTITION_TABLE\"\$" "$
 if [[ "$CHIP" == "esp32-s3" ]]; then
     python3 - "$BUILD_DIR/compile_commands.json" <<'PY'
 import json
+import os
 import sys
 
 commands = json.load(open(sys.argv[1]))
+# An apps-only build (FRAMEOS_EXTRA_NIM_FLAGS=-d:frameosNoGraph, the runtime
+# with no node graph: docs/greenfield.md step 1.7) has none of the Nim apps,
+# and the resampler is render/zoomPan's alone.
+graph_only = {"frameos/utils/resample"} if "-d:frameosNoGraph" in os.environ.get("FRAMEOS_EXTRA_NIM_FLAGS", "") else set()
 hot = {
     "pixie/paths": ("@spixie@spaths.nim.c", "@fcvkvr@fcnguf.nim.c"),
     "pixie/images": ("@spixie@simages.nim.c", "@fcvkvr@fvzntrf.nim.c"),
@@ -297,7 +302,8 @@ problems = []
 for module, names in hot.items():
     entries = [c for c in commands if c["file"].endswith(names)]
     if not entries:
-        problems.append(f"{module}: no generated C file in the build")
+        if module not in graph_only:
+            problems.append(f"{module}: no generated C file in the build")
         continue
     for entry in entries:
         command = entry.get("command") or " ".join(entry.get("arguments", []))

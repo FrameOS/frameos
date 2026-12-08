@@ -89,11 +89,14 @@ return{ev(n){…},flow(i){…},data(i){…}}},[…where each snippet is…],[…
 A scene written `"app": "<key>"` with no nodes (`docs/scene-apps.md`) is not
 compiled: `programFor` gives it a `CompiledScene` with no source
 (`sceneApp` / `sceneImage`, `listens` `render`, `wholeFrame`), and
-`interpreter.runSceneApp` renders it: the image node's `p`, the app's `g`
-into the image's `s` (`EI`'s log line and painted error when it throws),
-`q`, `r`, and `LE`'s line when the run fails; with the debug profile, the
-same two node lines. Only a scene that says so: a scene written as those
-three nodes is compiled like any graph.
+`interpreter.runSceneApp` renders it with none of the program's natives and
+none of its graph (no edge read, no plan, no `render/image` app): the canvas
+is offered to the app, its `get()` runs (`EI`'s log line and a painted error
+when it throws), and the picture is placed by `utils/place_image.nim`; `LE`'s
+line when the run fails; with the debug profile, the same two node lines.
+Only a scene that says so: a scene written as those three nodes is compiled
+like any graph. A build with `-d:frameosNoGraph` has only this: no compiler
+and no program (`docs/greenfield.md` step 1.7).
 
 ## Values
 
