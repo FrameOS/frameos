@@ -27,6 +27,7 @@ import frameos/utils/dither
 import frameos/utils/exif
 import frameos/utils/image
 import frameos/utils/svg_frames
+import frameos/utils/qr
 import frameos/utils/canvas_log
 import frameos/utils/paths
 import frameos/utils/system
@@ -895,6 +896,38 @@ proc jsMeasureText(ctx: ptr JSContext, texts: JSValue, classes: JSValue, width: 
     answer.addInt int(h + 0.5)
   nimStringToJS(ctx, answer)
 
+proc jsQr(ctx: ptr JSContext, text: JSValue): JSValue {.nimcall.} =
+  ## `frameos.qr(text)` (docs/scene-guide.md): a text's QR code as one SVG
+  ## path in a box of `size` modules a side, a run of dark modules a
+  ## rectangle, written "<size> <path>"; "" for a text too long for a code.
+  ## No picture and no JSON: the app draws the path with the rest of its SVG,
+  ## at whatever size, in its own colors.
+  var answer = ""
+  try:
+    let qr = qrEncode(toNimString(ctx, text))
+    answer.addInt qr.size
+    answer.add ' '
+    for y in 0 ..< qr.size:
+      var x = 0
+      while x < qr.size:
+        let start = x
+        while x < qr.size and qr[x, y]: inc x
+        if x > start:
+          answer.add 'M'
+          answer.addInt start
+          answer.add ' '
+          answer.addInt y
+          answer.add 'h'
+          answer.addInt x - start
+          answer.add "v1h-"
+          answer.addInt x - start
+          answer.add 'z'
+        else:
+          inc x
+  except ValueError:
+    answer = ""
+  nimStringToJS(ctx, answer)
+
 proc jsSetNextSleep(ctx: ptr JSContext, seconds: JSValue): JSValue {.nimcall.} =
   let e = env(ctx)
   if e != nil:
@@ -1279,6 +1312,11 @@ const DecoderFits = ["cover", "contain", "stretch"]
   ## (`NaturalFit`: a generator's output is target-sized whatever the
   ## placement says), and that promise does not hold for a photo.
 
+const OwnFits = ["cover", "contain", "stretch", "center"]
+  ## What an app may place a picture it does not keep by (`fit`). Center is
+  ## no decoder's fit for a download: decoded at the target's bounds and
+  ## drawn into it, as an image node centers one.
+
 proc sanitizedAssetExtension(extension: string): string =
   ## `saveAsset` appends the extension verbatim to a path under the assets
   ## folder, and here it comes from scene JS. Accept only a short alphanumeric
@@ -1473,6 +1511,16 @@ proc fetchImageJson(e: JsAppEvalEnv, urlStr: string, options: JsonNode, forceKee
     let context = e.context
     let maxBytes = frameos_apps.maxImageResponseBytes(owner)
     let (offeredWidth, offeredHeight) = owner.offeredDecodeTargetSize(context)
+    let keep = forceKeep or options{"keep"}.getBool(false)
+    # `fit` of a picture that is not kept: the app places it in what it is
+    # drawn on (the target offered) itself, in the consumer's stead. A scene
+    # that is one app has no image node to say cover or contain.
+    let ownFit = options{"fit"}.getStr()
+    let fitted = not keep and offeredWidth > 0 and ownFit in OwnFits
+    if fitted: context.decodeTargetScalingMode = ownFit
+    # The canvas offered, which the download takes whether it decodes into
+    # it or not.
+    let offeredCanvas = if fitted: context.decodeTargetImage else: nil
     let offeredFit = if context.isNil: "" else: context.decodeTargetScalingMode
     let colorsGiven = options.hasKey("colors")
     let colorProfile =
@@ -1486,7 +1534,6 @@ proc fetchImageJson(e: JsAppEvalEnv, urlStr: string, options: JsonNode, forceKee
         setRenderPaletteOverride(colorProfile.get().palette)
       else:
         clearRenderPaletteOverride()
-    let keep = forceKeep or options{"keep"}.getBool(false)
     var downloaded: tuple[image: Image, data: string]
     if keep:
       let
@@ -1505,7 +1552,14 @@ proc fetchImageJson(e: JsAppEvalEnv, urlStr: string, options: JsonNode, forceKee
           e.runtime.keptTargetFor(owner, like, keepWidth, keepHeight, fit), keepWidth, keepHeight,
           maxBytes = maxBytes, headers = headers, fit = fit)
       else:
-        downloaded = downloadImageWithData(urlStr, maxBytes = maxBytes, headers = headers)
+        block plain:
+          when defined(testing):
+            # The download seam (app_images.nim) for a kept picture too: it
+            # has no target.
+            if contextDownloadHook != nil and not urlStr.startsWith("data:"):
+              downloaded = contextDownloadHook(urlStr, maxBytes, nil, fitCover, 0, 0)
+              break plain
+          downloaded = downloadImageWithData(urlStr, maxBytes = maxBytes, headers = headers)
     elif offeredWidth > 0 and offeredHeight > 0 and
         (offeredFit notin DecoderFits or (adjustColors and offeredFit == "contain")):
       downloaded = downloadImageWithDataBounded(urlStr, offeredWidth, offeredHeight,
@@ -1522,6 +1576,21 @@ proc fetchImageJson(e: JsAppEvalEnv, urlStr: string, options: JsonNode, forceKee
     unmarkImageGraded(downloaded.image)
     if adjustColors:
       applyAssetColors(downloaded.image, colorProfile.get())
+    if fitted and (downloaded.image.width != offeredWidth or downloaded.image.height != offeredHeight):
+      # Not decoded into the target (a host decodes at the picture's own
+      # size; center and a profile's contain are decoded apart): placed in
+      # it here, as that decode would have. The target, taken now or by the
+      # download; with no canvas offered, on a host, a picture of its size
+      # (a device has no room for one: there the consumer places what it
+      # gets, as before).
+      var placed = owner.takeDecodeTarget(context).image
+      if placed.isNil: placed = offeredCanvas
+      when not defined(frameosEmbedded):
+        if placed.isNil: placed = newImage(offeredWidth, offeredHeight)
+      if not placed.isNil:
+        scaleAndDrawImage(placed, downloaded.image, ownFit)
+        downloaded.image = placed
+    if adjustColors:
       # Explicit sliders stand; the consumer's automatic fit skips this one.
       markImageGraded(downloaded.image)
 
@@ -1751,7 +1820,7 @@ type AssetOptions = object
   ## every exit of one proc, and every exit destroyed them all: 625 cleanup
   ## calls, 14.8 KB of the ESP32 image for this one bridge.
   storage, entry, background: string
-  shallow, strict, text, keep, contain, hasLength, inflate, bytes, hasPixels, hasMask, maskInflate: bool
+  shallow, strict, text, keep, contain, cover, stretch, center, hasLength, inflate, bytes, hasPixels, hasMask, maskInflate: bool
   offset, length, width, height, maskOffset, maskLength: int
   pixels, mask: RawPixels
 
@@ -1774,7 +1843,11 @@ proc assetOptions(ctx: ptr JSContext, data: JSValue): AssetOptions {.noinline.} 
   result.strict = options{"strict"}.getBool(false)
   result.text = options{"text"}.getBool(false)
   result.keep = options{"keep"}.getBool(false)
-  result.contain = options{"fit"}.getStr("cover") == "contain"
+  let fit = options{"fit"}.getStr()
+  result.contain = fit == "contain"
+  result.cover = fit == "cover"
+  result.stretch = fit == "stretch"
+  result.center = fit == "center"
   result.offset = options{"offset"}.getInt(0)
   let length = options{"length"}
   if not length.isNil and length.kind == JInt:
@@ -2002,6 +2075,8 @@ proc assetFileImage(e: JsAppEvalEnv, full: string, options: AssetOptions): Image
   # A kept picture shares its render with others (a grid of them), so it
   # never sets the frame's dither palette.
   let colorProfile = loadAssetColorProfile(full)
+  var place: Image
+  var placeMode = ""
   if result.isNil and not options.keep:
     # The picture the app returns, as data/localImage and fetchImage give
     # it: decoded straight into the consumer's target where the interpreter
@@ -2009,9 +2084,14 @@ proc assetFileImage(e: JsAppEvalEnv, full: string, options: AssetOptions): Image
     # bounds. A second picture of a 13.3" panel's size is 3.8 MB that an
     # 8 MB board beside its canvas does not have. A profile that adjusts
     # colors goes into the canvas only under a fit that covers it all.
+    # `fit` without a size is the app's own placement in that target, as
+    # fetchImage's is, in the consumer's stead.
     let context = e.context
-    let (target, mode) =
+    let (target, offered) =
       if context.isNil: (Image(nil), "") else: e.owner.takeDecodeTarget(context)
+    let mode =
+      if options.contain: "contain" elif options.cover: "cover" elif options.stretch: "stretch"
+      elif options.center: "center" else: offered
     let adjusts = colorProfile.isSome and colorProfile.get().hasAdjustments()
     if not target.isNil and not (adjusts and mode notin ["cover", "stretch"]) and
         readImageIntoTarget(full, target, mode):
@@ -2020,10 +2100,16 @@ proc assetFileImage(e: JsAppEvalEnv, full: string, options: AssetOptions): Image
       let (boundWidth, boundHeight) =
         if target.isNil and not context.isNil: e.owner.takeDecodeBounds(context) else: (0, 0)
       result = readImageWithDisplayBounds(full, boundWidth = boundWidth, boundHeight = boundHeight)
+      # Its own fit, and the decode did not go into the target: placed there
+      # below, once the profile has had the photo alone.
+      if mode != offered:
+        place = target
+        placeMode = mode
   elif result.isNil:
     result = readImageWithDisplayBounds(full)
   if result.isNil:
     return nil
+  var graded = false
   if colorProfile.isSome:
     if not options.keep:
       if colorProfile.get().hasPaletteOverride():
@@ -2032,7 +2118,12 @@ proc assetFileImage(e: JsAppEvalEnv, full: string, options: AssetOptions): Image
         clearRenderPaletteOverride()
     if colorProfile.get().hasAdjustments():
       applyAssetColors(result, colorProfile.get())
-      markImageGraded(result)
+      graded = true
+  if not place.isNil:
+    scaleAndDrawImage(place, result, placeMode)
+    result = place
+  if graded:
+    markImageGraded(result)
 
 proc assetsImage(ctx: ptr JSContext, e: JsAppEvalEnv, pathStr: string, data: JSValue): JSValue =
   let options = assetOptions(ctx, data)
@@ -3383,11 +3474,20 @@ proc jsCanvasDraw(ctx: ptr JSContext, id: JSValue, content: JSValue): JSValue {.
   ## over what is there. `content` is JSX (`<line .../>`, `<g>`, `<path>`,
   ## an `<svg viewBox>`) or SVG markup, in the canvas's pixels unless an
   ## `<svg>` says otherwise. Only the box it touches is drawn, and noted
-  ## for the frames that show the canvas.
+  ## for the frames that show the canvas. Also into a picture the app got
+  ## this render and has not kept (fetchImage's, loadAssetImage's): a
+  ## caption over the photo it returns, drawn where the photo is, which on
+  ## an ESP32 is the canvas itself. JSX in a `<div>` is a UI, laid out over
+  ## the whole picture (ui/layout.nim): what it draws and no more, its
+  ## handlers nothing.
   let e = env(ctx)
   if e == nil:
     return nimBoolToJS(ctx, false)
-  let image = e.runtime.canvasImage(toNimFloat(ctx, id).int)
+  let imageId = toNimFloat(ctx, id).int
+  var image = e.runtime.canvasImage(imageId)
+  let ownPicture = image.isNil and imageId in e.runtime.transientImageIds
+  if ownPicture:
+    image = e.runtime.images.getOrDefault(imageId, nil)
   if image.isNil:
     return nimBoolToJS(ctx, false)
   try:
@@ -3402,7 +3502,14 @@ proc jsCanvasDraw(ctx: ptr JSContext, id: JSValue, content: JSValue): JSValue {.
       let entry = e.runtime.appEntry()
       node = jsxNode(ctx, content, addr e.runtime.images, entry, drawing = true)
       JS_FreeValue(ctx, entry)
-      if node.tag != "svg":
+      if node.tag == "div":
+        # A UI (a photo's caption): laid out over the whole picture as the
+        # app's own UI is over the canvas, in the app's pixels (the render
+        # scale's share of a picture of its own, which is in the panel's),
+        # and drawn as the SVG that makes.
+        let scale = if ownPicture: e.runtime.jsxScale(e.owner) else: 1.0
+        node = layoutUi(node, scaledLength(image.width, scale), scaledLength(image.height, scale))
+      elif node.tag != "svg":
         node = SvgNode(tag: "svg", attrs: @size, children: @[node])
     if node.attr("viewBox").len == 0 and node.attr("width").len == 0:
       for (name, value) in size:
@@ -3417,8 +3524,9 @@ proc jsCanvasDraw(ctx: ptr JSContext, id: JSValue, content: JSValue): JSValue {.
       drawn.renderInto(image)
     else:
       drawn.renderInto(image.view(box.x, box.y, box.w, box.h), box.x, box.y)
-    let log = registerCanvas(image)
-    log.drew(rect(box.x.float32, box.y.float32, box.w.float32, box.h.float32))
+    if not ownPicture:
+      let log = registerCanvas(image)
+      log.drew(rect(box.x.float32, box.y.float32, box.w.float32, box.h.float32))
     return nimBoolToJS(ctx, true)
   except CatchableError as err:
     frameos_apps.logError(e.owner, "frameos.draw failed: " & err.msg)
@@ -3866,6 +3974,8 @@ const appJsPrelude* = compactJs("""
     measureText: (texts, o = {}) => texts.length
       ? jsMeasureText(texts.join("\n"), String(o.className || ""), Number(o.width || 0)).split(" ").map(Number)
       : [],
+    qr: (text, s = jsQr(String(text ?? "")), i = s.indexOf(" ")) =>
+      i < 0 ? null : { size: +s.slice(0, i), path: s.slice(i + 1) },
     fetchText: (url) => jsFetchText(String(url || "")),
     fetchJson: (url) => jsFetchJson(String(url || "")),
     httpRequest: (url, options) => __frameosAnswer(jsHttpRequest(String(url || ""), options || {})),
@@ -4234,7 +4344,7 @@ proc registerAppNatives(js: var QuickJS) =
       ("jsNextLine", jsNextLine),
       ("jsTimeZoneInfo", jsTimeZoneInfo), ("jsGetSetting", jsGetSetting), ("jsGetAppMeta", jsGetAppMeta),
       ("jsGetAppContext", jsGetAppContext), ("jsAsyncCancel", jsAsyncCancel),
-      ("jsTone", jsTone)]
+      ("jsTone", jsTone), ("jsQr", jsQr)]
     natives2 = [("jsAppLog", NimFunction2(jsAppLog)), ("jsDispatch", jsDispatch),
       ("jsStoreAction", jsStoreAction), ("jsFrame", jsFrame), ("jsCode", jsCode), ("jsSetState", jsSetState),
       ("jsRemember", jsRemember), ("jsHttpRequest", jsHttpRequest), ("jsText", jsText),

@@ -374,6 +374,60 @@ export function get(app) {
   - An interpreter without pictures needs 2 MB after a decode
     (`utils/memory.nim`).
 
+### A photo that is the picture
+
+An app whose picture is a photo returns the photo, not a UI around it: the
+download is decoded straight into the canvas where a runtime does that (an
+ESP32), and nothing the size of the panel is held beside it. What draws the
+picture places it (an image node's `placement`), unless the app says how:
+
+```tsx
+export function get(app) {
+  const photo = frameos.fetchImage(url, { fit: 'cover' })
+  if (!photo.image) throw new Error(photo.error)
+  if (app.state.showCaption) {
+    frameos.draw(photo.image,
+      <div className="w-full h-full flex flex-col justify-end">
+        <div className="bg-black/60 text-white p-3 truncate">{caption}</div>
+      </div>)
+  }
+  return photo.image
+}
+```
+
+- **`fit`** on a picture that is not kept (`fetchImage`, `loadAssetImage`)
+  is the app placing it in the canvas it is drawn on, in the consumer's
+  stead: `cover`, `contain` (the scene's background beside it), `stretch`,
+  or `center` (its own size, in the middle; a picture larger than the
+  canvas is decoded no larger than covers it, as every picture a JS app
+  fetches for a centered consumer is). A scene that is one app
+  (`docs/scene-apps.md`) has no image node to say it, and without a `fit`
+  its picture is stretched. Cover, contain and stretch are the decoder's
+  own fits: an ESP32 decodes into the canvas under them, and a host, which
+  decodes at the picture's size, draws it into the canvas the same way
+  (`fetchImageJson`, `assetFileImage` in `app_runtime.nim`). The picture the
+  app gets back is the canvas's size then.
+- **`frameos.draw(photo.image, content)`** draws over that picture before
+  the app returns it, as it draws into a canvas: where the photo is, which
+  on an ESP32 is the canvas itself, so a caption costs no second picture.
+  Only into a picture of this render that is not kept. JSX in a `<div>` is
+  a UI, laid out over the whole picture at the app's scale and drawn once
+  (its handlers and `hover:` classes do nothing: nothing of it is kept);
+  anything else is SVG in the picture's pixels, as for a canvas.
+- **A photo held across renders** is the `<img>` of the section above
+  instead, with `object-cover` or `object-contain`: the gallery scenes hold
+  theirs for the scene's interval on a frame that stays awake and decode
+  each render's into the canvas on an ESP32 (`app.frame.embedded`).
+
+A QR code is no picture: `frameos.qr(text)` is its modules as one SVG path
+(`{ size, path }`, null for a text too long), drawn in an `<svg>` whose
+viewBox leaves a quiet zone, `-2 -2 size+4 size+4`, on a light ground. The
+rasterizer is exact where a module is a whole number of the panel's pixels,
+and soft between: size the `<svg>` `n * (size + 4) / app.frame.scale` px a
+side (the Emergency card sample's `Qr` does, with one module of quiet zone
+inside a white square). The native hands the path over as text,
+`"<size> <path>"`, and the prelude splits it: no image, no JSON.
+
 ### A picture at another size
 
 An `<img>` drawn larger or smaller than its picture (any picture: a kept one,
