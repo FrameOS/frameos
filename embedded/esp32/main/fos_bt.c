@@ -169,46 +169,46 @@ bool fos_bt_process_events(void)
     /* What is queued now and no more (fos_touch_process_events's rule). */
     uint8_t budget = s_count;
     while (budget-- > 0 && dequeue(&e)) {
-        char payload[128];
-        const char *name = NULL;
+        /* As values (fos_input_t): pointer 0 is the one mouse cursor. */
+        fos_input_t input = {.pointer_type = 0, .action = -1, .pointer_id = 0, .buttons = e.buttons};
         switch (e.kind) {
         case BT_KEY_DOWN:
         case BT_KEY_REPEAT:
         case BT_KEY_UP: {
             uint16_t linux_code = fos_hid_usage_linux_key(e.code);
             if (linux_code == 0) continue;
-            name = e.kind == BT_KEY_UP ? FOS_EVENT_KEY_UP : FOS_EVENT_KEY_DOWN;
-            snprintf(payload, sizeof(payload), "{\"linuxCode\":%u%s}", linux_code,
-                     e.kind == BT_KEY_REPEAT ? ",\"repeat\":true" : "");
+            input.event = e.kind == BT_KEY_UP ? FOS_EVENT_ID_KEY_UP : FOS_EVENT_ID_KEY_DOWN;
+            input.code = linux_code;
+            if (e.kind == BT_KEY_REPEAT) input.flags = FOS_INPUT_REPEAT;
             break;
         }
         case BT_MOVE:
-            name = FOS_EVENT_POINTER_MOVE;
-            snprintf(payload, sizeof(payload),
-                     "{\"pointerId\":0,\"pointerType\":\"mouse\",\"movementX\":%d,\"movementY\":%d,\"buttons\":%u}",
-                     e.dx, e.dy, e.buttons);
+            input.event = FOS_EVENT_ID_POINTER_MOVE;
+            input.flags = FOS_INPUT_RELATIVE;
+            input.x = e.dx;
+            input.y = e.dy;
             break;
         case BT_BUTTON_DOWN:
         case BT_BUTTON_UP:
-            name = e.kind == BT_BUTTON_DOWN ? FOS_EVENT_POINTER_DOWN : FOS_EVENT_POINTER_UP;
-            snprintf(payload, sizeof(payload),
-                     "{\"pointerId\":0,\"pointerType\":\"mouse\",\"button\":%u,\"buttons\":%u,\"atMs\":%lld}", e.code,
-                     e.buttons, (long long)e.at_ms);
+            input.event = e.kind == BT_BUTTON_DOWN ? FOS_EVENT_ID_POINTER_DOWN : FOS_EVENT_ID_POINTER_UP;
+            input.flags = FOS_INPUT_STAMPED;
+            input.button = e.code;
+            input.at_ms = e.at_ms;
             break;
         case BT_WHEEL:
             /* HID's wheel is positive away from the user; the DOM's deltaY
              * is positive scrolling down, towards them. */
-            name = FOS_EVENT_WHEEL;
-            snprintf(payload, sizeof(payload), "{\"deltaX\":%d,\"deltaY\":%d}", e.dx, -e.dy);
+            input.event = FOS_EVENT_ID_WHEEL;
+            input.x = e.dx;
+            input.y = -e.dy;
             break;
         case BT_MOUSE_GONE:
-            name = FOS_EVENT_POINTER_CANCEL;
-            snprintf(payload, sizeof(payload), "{\"pointerId\":0,\"pointerType\":\"mouse\"}");
+            input.event = FOS_EVENT_ID_POINTER_CANCEL;
             break;
         default:
             continue;
         }
-        fos_events_dispatch(FOS_ORIGIN_DRIVER, name, payload);
+        fos_events_dispatch_input(FOS_ORIGIN_DRIVER, &input);
         any = true;
     }
     return any;

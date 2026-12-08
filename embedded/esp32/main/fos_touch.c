@@ -121,22 +121,6 @@ void fos_touch_passed_add(fos_touch_passed_t *passed, uint16_t x, uint16_t y)
     passed->count++;
 }
 
-int fos_touch_passed_json(const fos_touch_passed_t *passed, char *buf, size_t size)
-{
-    if (!passed || passed->count == 0 || size == 0) return 0;
-    int len = snprintf(buf, size, ",\"points\":[");
-    for (uint8_t i = 0; i < 2 * passed->count && len > 0 && (size_t)len < size; i++) {
-        len += snprintf(buf + len, size - (size_t)len, i ? ",%u" : "%u", passed->xy[i]);
-    }
-    if (len <= 0 || (size_t)len + 2 > size) {
-        buf[0] = '\0';
-        return 0;
-    }
-    buf[len++] = ']';
-    buf[len] = '\0';
-    return len;
-}
-
 bool fos_touch_axes_swapped(int touch_x_max, int touch_y_max, int panel_width, int panel_height)
 {
     if (touch_x_max <= 0 || touch_y_max <= 0 || panel_width <= 0 || panel_height <= 0) return false;
@@ -514,7 +498,7 @@ bool fos_touch_process_events(void)
 {
     fos_touch_event_t event;
     bool any = false;
-    static const char *const names[] = {FOS_EVENT_POINTER_DOWN, FOS_EVENT_POINTER_MOVE, FOS_EVENT_POINTER_UP};
+    static const uint8_t ids[] = {FOS_EVENT_ID_POINTER_DOWN, FOS_EVENT_ID_POINTER_MOVE, FOS_EVENT_ID_POINTER_UP};
     /* What is queued now and no more: what arrives while these run waits for
      * the next pass, after a frame. A JS handler takes ~14 ms on an ESP32-S3
      * and two fingers report every 10 ms, so draining until empty held the
@@ -522,29 +506,34 @@ bool fos_touch_process_events(void)
     uint8_t budget = s_count;
     fos_touch_passed_t passed;
     while (budget-- > 0 && dequeue(&event, &passed)) {
-        char payload[160 + 12 * FOS_TOUCH_PASSED_MAX];
         /* The wire position, the finger (pointer ids from 1: 0 is the one
          * mouse cursor), `touch`, when the glass said so (`atMs`, the clock
          * the Nim side reads), and for a down or an up the primary button
          * and what is held after it: the queue is drained between renders,
          * and a tap or an edge swipe is timed by its own reports, not by
-         * when they were delivered (docs/events.md "Pointer"). */
-        if (event.kind == FOS_TOUCH_MOVE) {
-            /* And where the finger passed since the last move delivered. */
-            char points[12 * FOS_TOUCH_PASSED_MAX + 16];
-            if (fos_touch_passed_json(&passed, points, sizeof(points)) == 0) points[0] = '\0';
-            snprintf(payload, sizeof(payload),
-                     "{\"x\":%u,\"y\":%u,\"pointerId\":%u,\"pointerType\":\"touch\",\"buttons\":1,\"atMs\":%lld%s}",
-                     event.x, event.y, event.id + 1, (long long)event.at_ms, points);
-        } else {
-            snprintf(payload, sizeof(payload),
-                     "{\"x\":%u,\"y\":%u,\"pointerId\":%u,\"pointerType\":\"touch\",\"button\":0,\"buttons\":%d,\"atMs\":%lld}",
-                     event.x, event.y, event.id + 1, event.kind == FOS_TOUCH_DOWN ? 1 : 0, (long long)event.at_ms);
+         * when they were delivered (docs/events.md "Pointer"). A move also
+         * carries where the finger passed since the last move delivered.
+         * Values, no JSON (fos_input_t). */
+        fos_input_t input = {
+            .event = ids[event.kind],
+            .flags = FOS_INPUT_POSITION | FOS_INPUT_STAMPED,
+            .pointer_type = 1,
+            .action = -1,
+            .pointer_id = event.id + 1,
+            .button = 0,
+            .buttons = event.kind == FOS_TOUCH_UP ? 0 : 1,
+            .x = event.x,
+            .y = event.y,
+            .at_ms = event.at_ms,
+        };
+        if (event.kind == FOS_TOUCH_MOVE && passed.count > 0) {
+            input.trail_len = passed.count < FOS_INPUT_TRAIL_MAX ? passed.count : FOS_INPUT_TRAIL_MAX;
+            memcpy(input.trail, passed.xy, 2 * input.trail_len * sizeof(input.trail[0]));
         }
         /* `driver`: the glass talking. This is the render task, so the
          * runtime lock is free; fos_events.c asks for the render when a
          * gesture changed state. Its click was the touch task's (click). */
-        fos_events_dispatch(FOS_ORIGIN_DRIVER, names[event.kind], payload);
+        fos_events_dispatch_input(FOS_ORIGIN_DRIVER, &input);
         any = true;
     }
     return any;

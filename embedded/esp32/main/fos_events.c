@@ -13,6 +13,7 @@
 
 #include "fos_client.h"
 #include "fos_http.h"
+#include "fos_input.h"
 #include "fos_json_guard.h"
 #include "fos_scenes.h"
 #include "frameos_nim.h"
@@ -555,6 +556,30 @@ static fos_event_result_t dispatch_event(fos_event_origin_t origin, const char *
         return defer_event(origin, name, payload, from_plane) ? FOS_EVENT_DONE : FOS_EVENT_BUSY;
     }
     bool delivered = frameos_nim_send_event(origin, name, payload);
+    if (frameos_nim_render_requested()) fos_client_render_for_scene();
+    return delivered ? FOS_EVENT_DONE : FOS_EVENT_FAILED;
+}
+
+fos_event_result_t fos_events_dispatch_input(fos_event_origin_t origin, const fos_input_t *input)
+{
+    const char *name = fos_input_name(input);
+    if (name == NULL) return FOS_EVENT_FAILED;
+    if ((FOS_EVENT_SPECS[input->event].origins & origin) == 0) {
+        log_event_line("event:refused", origin, name, "origin");
+        return FOS_EVENT_REFUSED;
+    }
+    if (!fos_client_renders_locally() || !fos_client_on_render_task()) {
+        /* Leaving the render task: the plane's pull or the render task's
+         * queue carries text, and the JSON road is the one that takes it. */
+        char payload[FOS_INPUT_JSON_MAX];
+        if (fos_input_json(input, payload, sizeof(payload)) < 0) {
+            log_event_line("event:dropped", origin, name, "too big");
+            return FOS_EVENT_FAILED;
+        }
+        return dispatch_event(origin, name, payload, false);
+    }
+    if (!frameos_nim_available()) return FOS_EVENT_FAILED;
+    bool delivered = frameos_nim_send_input(origin, input);
     if (frameos_nim_render_requested()) fos_client_render_for_scene();
     return delivered ? FOS_EVENT_DONE : FOS_EVENT_FAILED;
 }

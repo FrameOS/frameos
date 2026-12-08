@@ -404,13 +404,24 @@ proc packImageRgb565(image: Image; buf: ptr UncheckedArray[uint8]; bufLen: int):
 
 {.pop.}
 
-proc fos_nim_set_status_info_impl(infoJson: cstring) {.exportc, cdecl.} =
+type
+  FosStatusInfo {.bycopy.} = object
+    ## frameos_nim.h `fos_status_info_t`, field for field.
+    name, panel, ip, cloudUrl, cloudState, backendUrl, version: cstring
+    cloudConnected, setupOnScreen: bool
+
+proc text(value: cstring): string =
+  if value.isNil: "" else: $value
+
+proc fos_nim_set_status_info_impl(info: ptr FosStatusInfo) {.exportc, cdecl.} =
   ## The facts the built-in status screen prints when no interpreted scene is
   ## loaded (embedded_scene.nim): name, panel, ip, cloud state… — pushed by
-  ## fos_client.c before a pass that will draw it. Cheap to call; nothing is
-  ## rendered here.
-  if infoJson != nil and infoJson.len > 0:
-    setStatusInfo($infoJson)
+  ## fos_client.c before a pass that will draw it, as values. Cheap to call;
+  ## nothing is rendered here.
+  if not info.isNil:
+    setStatusInfo(StatusInfo(name: text(info.name), panel: text(info.panel), ip: text(info.ip),
+      cloudUrl: text(info.cloudUrl), cloudState: text(info.cloudState), backendUrl: text(info.backendUrl),
+      version: text(info.version), cloudConnected: info.cloudConnected, setupOnScreen: info.setupOnScreen))
 
 proc fos_nim_set_portal_screen_impl(ssid, pass, ip: cstring) {.exportc, cdecl.} =
   ## The next render is the setup hotspot's screen (embedded_scene.nim

@@ -15,6 +15,7 @@
 #pragma once
 
 #include "fos_events_gen.h"
+#include "frameos_nim.h"
 
 typedef enum {
     FOS_EVENT_DONE,    /* carried out, or handed to the scene */
@@ -66,6 +67,15 @@ fos_event_result_t fos_events_dispatch_from_plane(fos_event_origin_t origin, con
  * them at the start of a pass and in its idle wait
  * (fos_events_deliver_deferred, true when any were delivered) and holds the
  * deep sleep while any are waiting. */
+/* One input event the frame's own devices made, as values (fos_input_t: the
+ * touch panel, the keys, a Bluetooth keyboard or mouse): the contract's
+ * allow-list asked by its id, and on the render task handed to the Nim
+ * dispatcher as it is (frameos_nim_send_input), with no JSON written or
+ * parsed. Its JSON (fos_input.c) is written only where it leaves the render
+ * task: relayed to the plane on a frame it renders for, or queued for the
+ * render task from another one, exactly what fos_events_dispatch would. */
+fos_event_result_t fos_events_dispatch_input(fos_event_origin_t origin, const fos_input_t *input);
+
 bool fos_events_defer(fos_event_origin_t origin, const char *name, const char *payload_json);
 bool fos_events_deferred_pending(void);
 bool fos_events_deliver_deferred(void);

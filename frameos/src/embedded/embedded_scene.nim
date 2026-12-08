@@ -5,20 +5,27 @@
 # facts the C side pushes in through fos_nim_set_status_info_impl before each
 # render pass (fos_client.c).
 
-import std/[json, math, strformat, strutils]
+import std/[math, strformat, strutils]
 import pixie
 import pixie/fileformats/svg
 import frameos/panel_shape
-import frameos/utils/json_depth
 import frameos/ui/layout
 import frameos/ui/tree
 import frameos/utils/image
 import frameos/utils/qr
 import frameos/utils/status_screen
 
-# The last status pushed from C: name, panel, ip, portal ssid, cloud state…
-# nil until the first push; the screen then shows what Nim knows on its own.
-var statusInfo: JsonNode = nil
+type
+  StatusInfo* = object
+    ## The facts the C side pushes (frameos_nim.h `fos_status_info_t`), as
+    ## values: no JSON is written or parsed for them.
+    name*, panel*, ip*, cloudUrl*, cloudState*, backendUrl*, version*: string
+    cloudConnected*: bool
+    setupOnScreen*: bool ## a touch LCD, set up from the settings panel, no portal
+
+# The last status pushed from C: empty until the first push; the screen then
+# shows what Nim knows on its own.
+var statusInfo: StatusInfo
 
 proc initScene*() =
   ## Deliberately does nothing but exist.
@@ -37,37 +44,26 @@ proc initScene*() =
   ## readable, and so there is somewhere for this explanation to live.
   discard
 
-proc setStatusInfo*(infoJson: string) =
-  ## Replaces the status facts (a JSON object; see buildStatusScreen for the
-  ## keys). An unparseable payload keeps the previous one.
-  try:
-    let parsed = parseJsonBounded(infoJson)
-    if parsed.kind == JObject:
-      statusInfo = parsed
-  except CatchableError:
-    discard
-
-proc str(key: string): string =
-  if statusInfo.isNil: "" else: statusInfo{key}.getStr("")
-
-proc flag(key: string): bool =
-  if statusInfo.isNil: false else: statusInfo{key}.getBool(false)
+proc setStatusInfo*(info: StatusInfo) =
+  ## Replaces the status facts (see buildStatusScreen for what each is).
+  statusInfo = info
 
 proc buildStatusScreen*(canvas: Image; frameName: string): StatusScreen =
-  ## Keys read from the pushed status: name, panel, ip, cloud_url,
-  ## cloud_state (none|pending|enrolled|error), cloud_connected (bool),
-  ## backend_url, version, setup_on_screen (bool: a touch LCD, set up from
-  ## the settings panel, no portal). While the setup hotspot is up the
-  ## portal's screen shows instead (renderPortalInto).
-  let name = if str("name").len > 0: str("name") elif frameName.len > 0: frameName else: "Unnamed frame"
-  let panel = if str("panel").len > 0: str("panel") else: "unknown panel"
-  let ip = str("ip")
-  let cloudUrl = str("cloud_url")
-  let cloudState = str("cloud_state")
-  let cloudConnected = flag("cloud_connected")
-  let backendUrl = str("backend_url")
-  let version = str("version")
-  let onScreen = flag("setup_on_screen")
+  ## From the pushed status: name, panel, ip, cloud URL, cloud state
+  ## (none|pending|enrolled|error), whether the cloud is connected, backend
+  ## URL, version, setup on the screen (a touch LCD, set up from the
+  ## settings panel, no portal). While the setup hotspot is up the portal's
+  ## screen shows instead (renderPortalInto).
+  let info = statusInfo
+  let name = if info.name.len > 0: info.name elif frameName.len > 0: frameName else: "Unnamed frame"
+  let panel = if info.panel.len > 0: info.panel else: "unknown panel"
+  let ip = info.ip
+  let cloudUrl = info.cloudUrl
+  let cloudState = info.cloudState
+  let cloudConnected = info.cloudConnected
+  let backendUrl = info.backendUrl
+  let version = info.version
+  let onScreen = info.setupOnScreen
 
   var cloudHost = cloudUrl
   for prefix in ["https://", "http://"]:

@@ -34,6 +34,57 @@ type
     elFull = "full"
     elNameOnly = "name-only"
     elNone = "none"
+  EventId* = enum
+    ## An event as the dispatcher carries it (event_loop.nim's envelope): its
+    ## place in the contract, so ContractEventPolicies[ord(id)] is its row and
+    ## a comparison is one of integers; `eiCustom` for a scene's own event, whose
+    ## name the envelope keeps. The firmware's C has the same numbers
+    ## (`fos_event_id_t`, fos_events_gen.h), for what it hands over as values.
+    eiInit
+    eiRender
+    eiOpen
+    eiClose
+    eiKeyDown
+    eiKeyUp
+    eiTextInput
+    eiPointerMove
+    eiPointerDown
+    eiPointerUp
+    eiPointerCancel
+    eiUiTimer
+    eiMouseMove
+    eiMouseDown
+    eiMouseUp
+    eiTap
+    eiDoubleTap
+    eiLongPress
+    eiSwipe
+    eiPinch
+    eiEdgeSwipe
+    eiWheel
+    eiTilt
+    eiFlick
+    eiShake
+    eiOrientation
+    eiTurnOn
+    eiTurnOff
+    eiToggleScreen
+    eiGpio
+    eiButton
+    eiSetSceneState
+    eiSetCurrentScene
+    eiSceneSwitcher
+    eiSceneSettings
+    eiBack
+    eiForward
+    eiMetrics
+    eiReload
+    eiRestart
+    eiReboot
+    eiUploadScenes
+    eiVoiceChat
+    eiScreenLock
+    eiCustom
   RuntimeCommand* = enum
     ## The device commands: handled by the host before scene dispatch, never
     ## delivered to a scene (event_loop.nim).
@@ -529,6 +580,11 @@ proc contractEventIndex*(name: string): int {.raises: [].} =
     inc result
   {.pop.}
   -1
+
+proc eventIdOf*(name: string): EventId {.raises: [].} =
+  ## The id of `name`: its place in the contract, `eiCustom` for any other name.
+  let index = contractEventIndex(name)
+  if index < 0: eiCustom else: EventId(index)
 
 proc eventAliasCount*(name: string): int =
   ## How many old names a listener may know `name` by (eventAlias).

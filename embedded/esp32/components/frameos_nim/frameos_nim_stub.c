@@ -163,7 +163,7 @@ bool frameos_nim_set_keyboard_layout_json(const char *json)
     (void)json;
     return false;
 }
-void frameos_nim_set_status_info(const char *info_json) { (void)info_json; }
+void frameos_nim_set_status_info(const fos_status_info_t *info) { (void)info; }
 bool frameos_nim_set_portal_screen(const char *ssid, const char *pass, const char *ip)
 {
     (void)ssid;
@@ -207,6 +207,11 @@ bool fos_js_io_run(void (*job)(void *), void *arg)
 bool frameos_nim_send_event(uint32_t origin, const char *event, const char *payload_json)
 {
     (void)origin; (void)event; (void)payload_json;
+    return false;
+}
+bool frameos_nim_send_input(uint32_t origin, const fos_input_t *input)
+{
+    (void)origin; (void)input;
     return false;
 }
 bool frameos_nim_send_event_wait(uint32_t origin, const char *event, const char *payload_json,

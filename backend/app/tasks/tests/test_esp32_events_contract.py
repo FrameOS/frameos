@@ -48,10 +48,11 @@ def test_the_firmware_paths_read_the_contract():
 
 def test_every_producer_goes_through_the_one_dispatcher():
     """fos_events.c decides what an event means; nobody else hands one to the Nim runtime."""
-    for name in ("fos_http.c", "fos_schedule.c", "fos_cloud.c", "fos_console.c", "fos_buttons.c"):
+    for name in ("fos_http.c", "fos_schedule.c", "fos_cloud.c", "fos_console.c", "fos_buttons.c", "fos_touch.c", "fos_bt.c"):
         source = (MAIN_DIR / name).read_text()
         assert "fos_events_dispatch" in source, name
         assert "frameos_nim_send_event" not in source, f"{name} must call fos_events_dispatch instead"
+        assert "frameos_nim_send_input" not in source, f"{name} must call fos_events_dispatch_input instead"
 
 
 @pytest.mark.skipif(shutil.which("cc") is None, reason="no C compiler on PATH")
@@ -81,7 +82,8 @@ def test_fos_events_dispatch_routes_events(tmp_path: Path):
             "-I", str(MAIN_DIR / "tests" / "host_shim"),
             "-I", str(ESP32_DIR / "components" / "frameos_nim" / "include"),
             "-I", str(ESP32_DIR / "components" / "frameos_display" / "include"),
-            str(DISPATCH_SOURCE), str(TABLE), str(MAIN_DIR / "fos_json_guard.c"), str(DISPATCH_TEST_SOURCE), "-o", str(binary),
+            str(DISPATCH_SOURCE), str(TABLE), str(MAIN_DIR / "fos_input.c"), str(MAIN_DIR / "fos_json_guard.c"),
+            str(DISPATCH_TEST_SOURCE), "-o", str(binary),
         ],
         capture_output=True,
         text=True,
@@ -90,3 +92,24 @@ def test_fos_events_dispatch_routes_events(tmp_path: Path):
     run_result = subprocess.run([str(binary)], capture_output=True, text=True)
     assert run_result.returncode == 0, run_result.stdout + run_result.stderr
     assert "0 failures" in run_result.stdout
+
+
+@pytest.mark.skipif(shutil.which("cc") is None, reason="no C compiler on PATH")
+def test_fos_input_writes_what_the_producers_wrote(tmp_path: Path):
+    """An input struct's JSON (the relay to a plane, the queue from another task) is the producers' old text."""
+    binary = tmp_path / "test_fos_input"
+    compile_result = subprocess.run(
+        [
+            "cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-O2",
+            "-I", str(MAIN_DIR),
+            "-I", str(ESP32_DIR / "components" / "frameos_nim" / "include"),
+            str(MAIN_DIR / "fos_input.c"), str(TABLE), str(MAIN_DIR / "fos_json_guard.c"),
+            str(MAIN_DIR / "tests" / "test_fos_input.c"), "-o", str(binary),
+        ],
+        capture_output=True,
+        text=True,
+    )
+    assert compile_result.returncode == 0, compile_result.stderr
+    run_result = subprocess.run([str(binary)], capture_output=True, text=True)
+    assert run_result.returncode == 0, run_result.stdout + run_result.stderr
+    assert " 0 failures" in run_result.stdout
