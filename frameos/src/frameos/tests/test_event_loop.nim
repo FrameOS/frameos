@@ -356,22 +356,36 @@ block a_long_wait_keeps_the_drags_shape_in_bounded_points:
   discard host.loop.drain()
   localEventSink = nil
 
-when not defined(frameosEmbedded):
-  block a_drivers_coalesced_moves_carry_their_positions:
-    # The Linux evdev path: structs, no JSON until delivery.
-    let loop = newEventLoop(EventHost(), FrameConfig(width: 800, height: 480, rotate: 0, scalingMode: "cover",
-      saveAssets: %*false))
-    for i in 0 ..< 4:
-      loop.enqueueInput(eoDriver, DriverInputEvent(kind: ord(dikPointerAbs).cint, pointerId: 1,
-        pointerType: ord(dptTouch).cint, x: cint(PointerWireMax div 8 * (i + 1)), y: cint(PointerWireMax div 2)))
-    doAssert loop.pending == 1
-    let envelope = loop.inputLaneForTest()[0]
-    doAssert envelope.trail.len == 6
-    var output: seq[InputDelivery]
-    loop.inputState.applyDriverInput(envelope.input, eoDriver, getMonoTime(), output, envelope.trail)
-    doAssert output.len == 1 and output[0].name == "pointerMove"
-    doAssert output[0].payload["x"].getInt() == 399
-    doAssert output[0].payload["points"] == %*[99, 239, 199, 239, 299, 239], $output[0].payload
+block a_drivers_coalesced_moves_carry_their_positions:
+  # A driver's structs (the Linux evdev path, the ESP32's touch): no JSON
+  # until delivery, on every host.
+  let loop = newEventLoop(EventHost(), FrameConfig(width: 800, height: 480, rotate: 0, scalingMode: "cover",
+    saveAssets: %*false))
+  for i in 0 ..< 4:
+    loop.enqueueInput(eoDriver, DriverInputEvent(kind: ord(dikPointerAbs).cint, pointerId: 1,
+      pointerType: ord(dptTouch).cint, x: cint(PointerWireMax div 8 * (i + 1)), y: cint(PointerWireMax div 2)))
+  doAssert loop.pending == 1
+  let envelope = loop.inputLaneForTest()[0]
+  doAssert envelope.id == eiPointerMove and envelope.input.trail.len == 6
+  var output: seq[InputDelivery]
+  loop.inputState.applyInput(envelope.input, eoDriver, getMonoTime(), output)
+  doAssert output.len == 1 and output[0].name == "pointerMove"
+  doAssert output[0].payload["x"].getInt() == 399
+  doAssert output[0].payload["points"] == %*[99, 239, 199, 239, 299, 239], $output[0].payload
+
+block a_move_that_carries_a_trail_keeps_it_when_coalesced:
+  # The ESP32's touch queue coalesces moves into a trail of its own before the
+  # dispatcher does: both trails go on, oldest first, then the replaced move.
+  let loop = newEventLoop(EventHost(), FrameConfig(width: 800, height: 480, rotate: 0, scalingMode: "cover",
+    saveAssets: %*false))
+  let w = PointerWireMax div 8
+  loop.enqueueInput(eoDriver, InputEvent(id: eiPointerMove, flags: {ifPosition}, pointerType: 1, pointerId: 1,
+    x: int32(2 * w), y: int32(4 * w), trail: @[int32(w), int32(4 * w)], action: -1))
+  loop.enqueueInput(eoDriver, InputEvent(id: eiPointerMove, flags: {ifPosition}, pointerType: 1, pointerId: 1,
+    x: int32(4 * w), y: int32(4 * w), trail: @[int32(3 * w), int32(4 * w)], action: -1))
+  doAssert loop.pending == 1
+  doAssert loop.inputLaneForTest()[0].input.trail == @[int32(w), int32(4 * w), int32(2 * w), int32(4 * w),
+    int32(3 * w), int32(4 * w)]
 
 block a_pair_a_rule_names_is_one_key_without_a_back_rule:
   # The Sticky's map (docs/buttons.md "The screen lock"): UP and DOWN held

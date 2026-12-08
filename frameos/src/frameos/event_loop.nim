@@ -30,6 +30,7 @@ import ./events
 import ./event_log
 import ./types
 import ./driver_abi
+import ./input_event
 import ./input_state
 import ./event_map
 import ./layout_choice
@@ -39,7 +40,7 @@ import ./frame_settings_hooks
 import ./frame_keys
 from ./ui/events as uiEvents import uiTimerDue, uiTimersPending, uiGlideDue
 
-export events
+export events, input_event
 export input_state.InputState, input_state.cursorVisible, input_state.takeCursorDirty, input_state.cursorSpace,
   input_state.pointersDown, input_state.buttonsHeld, input_state.buttonsBusy
 export uiTimersPending, uiGlideDue
@@ -54,7 +55,8 @@ const
 
 type
   EventEnvelope* = object
-    name*: string
+    id*: EventId      ## the event's place in the contract, `eiCustom` for a scene's own
+    name*: string     ## its name, for a log line and a custom event
     payload*: JsonNode
     target*: Option[SceneId]
     origin*: EventOrigin
@@ -62,13 +64,12 @@ type
     tMono*: MonoTime  ## when it arrived
     fromRender*: bool ## dispatched by a render (or an `init` / `open` / `close`), or by a handler of such an event
     preprocessed*: bool ## already through input_state (a tick's longPress): deliver as it is
-    when not defined(frameosEmbedded):
-      # A driver's struct (the Linux evdev thread), no JSON until a listener
-      # wants it. The one-task hosts have no drivers, and 256 lane slots of it
-      # would be 10 KB of an ESP32's RAM.
-      hasInput*: bool   ## `input` is the message and `payload` nil
-      input*: DriverInputEvent
-      trail*: seq[int32] ## an absolute move's: the wire positions of the moves coalesced into it
+    # What a device of the frame made, as values (input_event.nim): a Linux
+    # driver's struct, the ESP32's touch, keys and Bluetooth.
+    # No JSON until a listener wants it (input_state.applyInput). A lane holds
+    # what is queued, not its capacity: a drag coalesces into one slot.
+    hasInput*: bool   ## `input` is the message and `payload` nil
+    input*: InputEvent
 
   EventHost* = object
     ## The four things a host does for the dispatcher…
@@ -225,18 +226,17 @@ proc log(loop: EventLoop, entry: JsonNode) =
 # ------------------------------------------------------------------ enqueue
 
 proc isStructInput(envelope: EventEnvelope): bool =
-  when defined(frameosEmbedded): false
-  else: envelope.hasInput
+  envelope.hasInput
 
 proc isPointerMoveEnvelope(envelope: EventEnvelope): bool =
-  envelope.name == evPointerMove or envelope.name == evMouseMove
+  envelope.id == eiPointerMove or envelope.id == eiMouseMove
 
 proc laneFull(loop: EventLoop, envelope: EventEnvelope, lane: var Deque[EventEnvelope], policy: EventPolicy) =
   ## A full lane drops the newest event and counts it — except the end of a
   ## pointer's life: a `pointerUp` or `pointerCancel` evicts the newest queued
   ## move to make room, and when there is none to evict, what is down gets a
   ## `pointerCancel` at the next drain, so a scene is never stuck "pressed".
-  if envelope.name == evPointerUp or envelope.name == evMouseUp or envelope.name == evPointerCancel:
+  if envelope.id in {eiPointerUp, eiMouseUp, eiPointerCancel}:
     var evicted = false
     var kept: seq[EventEnvelope]
     while lane.len > 0:
@@ -283,18 +283,20 @@ proc enqueue*(loop: EventLoop, origin: EventOrigin, name: string, payload: JsonN
   ## `mouseMove` replaces the `mouseMove` it would queue behind, so a drag that
   ## piles up while the panel refreshes costs one slot, and whatever else is
   ## queued keeps its place.
-  let policy = eventPolicy(name)
+  let id = eventIdOf(name)
+  let policy = eventPolicy(id)
   # A payload is a JSON object (docs/events.md). Whatever else an HTTP body or a
   # hub message held — nothing, a list, a number — reaches the hosts and the
   # scene as {}: `hasKey` on a list is not something to find out about in the
   # field.
-  let envelope = EventEnvelope(name: name,
+  let envelope = EventEnvelope(id: id, name: name,
     payload: (if payload.isNil or payload.kind != JObject: newJObject() else: payload),
     target: target, origin: origin, seq: loop.nextSeq, tMono: getMonoTime(),
     fromRender: loop.hostRunDepth > 0 or loop.handlingFromRender)
   inc loop.nextSeq
   let lane = if policy.class == ecInput: addr loop.input else: addr loop.main
-  if policy.coalesceLatest and lane[].len > 0 and lane[].peekLast.name == name and
+  if policy.coalesceLatest and lane[].len > 0 and lane[].peekLast.id == id and
+      (id != eiCustom or lane[].peekLast.name == name) and
       lane[].peekLast.target == target and lane[].peekLast.origin == origin and
       not lane[].peekLast.isStructInput and
       lane[].peekLast.payload{"pointerId"}.getInt(0) == envelope.payload{"pointerId"}.getInt(0):
@@ -308,48 +310,56 @@ proc enqueue*(loop: EventLoop, origin: EventOrigin, name: string, payload: JsonN
     return
   lane[].addLast(envelope)
 
-when not defined(frameosEmbedded):
-  proc inputEventName(event: DriverInputEvent): string =
-    case DriverInputKind(event.kind)
-    of dikPointerAbs, dikPointerRel: evPointerMove
-    of dikPointerDown: evPointerDown
-    of dikPointerUp: evPointerUp
-    of dikPointerCancel: evPointerCancel
-    of dikWheel: evWheel
-    of dikKeyDown: evKeyDown
-    of dikKeyUp: evKeyUp
-    of dikNone: ""
+proc enqueueInput*(loop: EventLoop, origin: EventOrigin, event: sink InputEvent) =
+  ## One input event a device made, as values: no JSON until a listener wants
+  ## it. A motion report replaces the queued one for the same pointer, its
+  ## position and the positions it carried going on in its `trail`, oldest
+  ## first; a relative mouse's counts add up, so a drag the panel refresh held
+  ## back lands where the hand is and not where it was a slot ago.
+  let name =
+    case event.id
+    of eiPointerMove: evPointerMove
+    of eiPointerDown: evPointerDown
+    of eiPointerUp: evPointerUp
+    of eiPointerCancel: evPointerCancel
+    of eiWheel: evWheel
+    of eiKeyDown: evKeyDown
+    of eiKeyUp: evKeyUp
+    of eiGpio: evGpio
+    of eiButton: evButton
+    else: return # no device makes it as values
+  let isMove = event.id == eiPointerMove
+  if isMove and loop.input.len > 0 and loop.input.peekLast.hasInput and loop.input.peekLast.origin == origin and
+      loop.input.peekLast.input.id == eiPointerMove:
+    let last = addr loop.input.peekLast
+    if ifRelative in event.flags and ifRelative in last.input.flags:
+      last.input.x += event.x
+      last.input.y += event.y
+      return
+    if ifPosition in event.flags and ifPosition in last.input.flags and
+        last.input.pointerId == event.pointerId:
+      var trail = move(last.input.trail)
+      trail.add last.input.x
+      trail.add last.input.y
+      trail.add event.trail
+      thinPoints(trail)
+      event.trail = move(trail)
+      last.input = event
+      last.seq = loop.nextSeq
+      last.tMono = getMonoTime()
+      inc loop.nextSeq
+      return
+  let envelope = EventEnvelope(id: event.id, name: name, hasInput: true, input: event, origin: origin,
+    seq: loop.nextSeq, tMono: getMonoTime(), fromRender: loop.hostRunDepth > 0 or loop.handlingFromRender)
+  inc loop.nextSeq
+  if loop.input.len >= loop.laneCapacity:
+    loop.laneFull(envelope, loop.input, eventPolicy(envelope.id))
+    return
+  loop.input.addLast(envelope)
 
-  proc enqueueInput*(loop: EventLoop, origin: EventOrigin, event: DriverInputEvent) =
-    ## One struct from an input driver: no JSON until a listener wants it. A
-    ## motion report replaces the queued one for the same pointer; a relative
-    ## mouse's counts add up, so a drag the panel refresh held back lands where
-    ## the hand is and not where it was a slot ago.
-    let name = inputEventName(event)
-    if name.len == 0:
-      return
-    let envelope = EventEnvelope(name: name, hasInput: true, input: event, origin: origin,
-      seq: loop.nextSeq, tMono: getMonoTime(), fromRender: loop.hostRunDepth > 0 or loop.handlingFromRender)
-    inc loop.nextSeq
-    if loop.input.len > 0 and loop.input.peekLast.hasInput and loop.input.peekLast.origin == origin:
-      let last = addr loop.input.peekLast
-      if last.input.kind == event.kind and event.kind == ord(dikPointerRel).cint:
-        last.input.x += event.x
-        last.input.y += event.y
-        return
-      if last.input.kind == event.kind and event.kind == ord(dikPointerAbs).cint and
-          last.input.pointerId == event.pointerId:
-        var trail = move(last.trail)
-        trail.add last.input.x.int32
-        trail.add last.input.y.int32
-        thinPoints(trail)
-        last[] = envelope
-        last.trail = move(trail)
-        return
-    if loop.input.len >= loop.laneCapacity:
-      loop.laneFull(envelope, loop.input, eventPolicy(name))
-      return
-    loop.input.addLast(envelope)
+proc enqueueInput*(loop: EventLoop, origin: EventOrigin, event: DriverInputEvent) =
+  ## A Linux driver's struct (driver_abi.nim).
+  loop.enqueueInput(origin, inputFromDriver(event))
 
 # ----------------------------------------------------------------- delivery
 
@@ -447,7 +457,8 @@ proc deliver(loop: EventLoop, envelope: EventEnvelope, policy: EventPolicy): boo
   let scene = loop.host.sceneFor(envelope.target)
   if scene.isNil:
     return false
-  if not originMayEmit(envelope.origin, envelope.name, scene.customEventOrigins.getOrDefault(envelope.name)):
+  if envelope.origin notin policy.origins and (policy.class != ecCustom or
+      envelope.origin notin scene.customEventOrigins.getOrDefault(envelope.name) * CustomEventDeclarableOrigins):
     return loop.refused(envelope, "undeclared", scene.id.string)
   if not loop.sceneMapped(envelope.origin, scene, envelope.name, payload):
     return true
@@ -488,10 +499,11 @@ proc selectScene(loop: EventLoop, envelope: EventEnvelope): bool =
       if not current.isNil and current.id.string == SceneSwitcherId:
         # Said with its direction: a plain `back` there is the way out.
         var heard = envelope
+        heard.id = if direction == "next": eiForward else: eiBack
         heard.name = if direction == "next": evForward else: evBack
         heard.payload = newJObject()
         heard.payload["direction"] = newJString(direction)
-        return loop.deliver(heard, eventPolicy(heard.name))
+        return loop.deliver(heard, eventPolicy(heard.id))
       let order = loop.sceneOrderOf()
       if order.len == 0:
         return loop.refused(envelope, "noSceneOrder")
@@ -764,14 +776,15 @@ proc setDisplay(loop: EventLoop, on: bool, envelope: EventEnvelope): bool =
   loop.displayOn = on
   loop.host.displayPower(on)
   var heard = envelope
+  heard.id = if on: eiTurnOn else: eiTurnOff
   heard.name = if on: evTurnOn else: evTurnOff
-  discard loop.deliver(heard, eventPolicy(heard.name))
+  discard loop.deliver(heard, eventPolicy(heard.id))
   true
 
 proc wake(loop: EventLoop, target: Option[SceneId]) =
   ## A key, an edge swipe or a touch on a dark screen: the screen turns on,
   ## and the scene hears `turnOn` from the frame itself.
-  discard loop.setDisplay(true, EventEnvelope(name: evTurnOn, payload: newJObject(), origin: eoSystem,
+  discard loop.setDisplay(true, EventEnvelope(id: eiTurnOn, name: evTurnOn, payload: newJObject(), origin: eoSystem,
     target: target))
 
 proc pointerIdOf(delivery: InputDelivery): int =
@@ -843,7 +856,7 @@ proc deliverInput(loop: EventLoop, target: Option[SceneId], delivery: InputDeliv
       # `result =`, not `return`: no alias follows a button, and an early
       # return is every live local's cleanup written out once more.
       let name = if role in ["next", "down"]: evForward else: evBack
-      result = loop.deliver(EventEnvelope(name: name, payload: newJObject(), origin: eoSystem, target: target,
+      result = loop.deliver(EventEnvelope(id: eventIdOf(name), name: name, payload: newJObject(), origin: eoSystem, target: target,
         fromRender: fromRender), eventPolicy(name))
   # The old names are pointer events' (docs/events-contract.json `aliasOf`),
   # on every host: store scenes are immutable, and a touch scene written for
@@ -894,11 +907,10 @@ proc processInput(loop: EventLoop, envelope: EventEnvelope): bool =
   if envelope.preprocessed:
     deliveries.add(InputDelivery(name: envelope.name, payload: envelope.payload, origin: envelope.origin))
   elif envelope.isStructInput:
-    when not defined(frameosEmbedded):
-      loop.inputState.applyDriverInput(envelope.input, envelope.origin, envelope.tMono, deliveries, envelope.trail)
+    loop.inputState.applyInput(envelope.input, envelope.origin, envelope.tMono, deliveries)
   elif not loop.inputState.applyNamedInput(envelope.name, envelope.payload, envelope.origin,
       envelope.tMono, deliveries):
-    return loop.deliver(envelope, eventPolicy(envelope.name))
+    return loop.deliver(envelope, eventPolicy(envelope.id))
   var
     lifted: seq[int]
     liftedKeys: seq[string]
@@ -961,23 +973,23 @@ proc processInput(loop: EventLoop, envelope: EventEnvelope): bool =
 
 proc process(loop: EventLoop, envelope: EventEnvelope): bool =
   ## False when the event came to nothing: refused, or no scene to take it.
-  let policy = eventPolicy(envelope.name)
+  let policy = eventPolicy(envelope.id)
   # A custom event's allow-list depends on the scene it reaches; `deliver` asks.
-  if policy.class != ecCustom and not originMayEmit(envelope.origin, envelope.name):
+  if policy.class != ecCustom and envelope.origin notin policy.origins:
     return loop.refused(envelope, "origin")
   if policy.class == ecInput:
     # Logged per delivered event, in deliverInput: a key is one line by name,
     # a motion report none.
     return loop.processInput(envelope)
-  if eventIsLogged(envelope.name):
+  if policy.log != elNone:
     loop.log(withEventPayload(%*{"event": "event:" & envelope.name, "origin": $envelope.origin},
       envelope.name, envelope.payload))
 
   if policy.class == ecDeviceCommand:
     loop.host.runtimeCommand(runtimeCommandOf(envelope.name).get(), envelope.payload)
     return true
-  case envelope.name
-  of evRender:
+  case envelope.id
+  of eiRender:
     # A request, not a delivery: the scene hears "render" from the render pass.
     # Somebody outside the scene asking (the API, the cloud, a schedule, a
     # button, the preview) gets every embedded scene drawn anew, due or not;
@@ -987,30 +999,30 @@ proc process(loop: EventLoop, envelope: EventEnvelope): bool =
       rhythmRequestFreshPass()
     loop.renderWanted = true
     result = true
-  of evSetCurrentScene:
+  of eiSetCurrentScene:
     sceneWentBackTo = ""
     result = loop.selectScene(envelope)
     if result:
       loop.renderWanted = true
-  of evSceneSwitcher, evSceneSettings:
+  of eiSceneSwitcher, eiSceneSettings:
     # Opening one is a choice; going back from one says so (`sceneWentBackTo`).
     sceneWentBackTo = ""
     # Where built-in scenes stay open as windows: one a scene, and the frame
     # page one of its own (`settingsWindows`). Safe mode's page as anywhere.
-    if envelope.name == evSceneSettings and builtInScenesStay and envelope.payload{"page"}.getStr() != "safe":
+    if envelope.id == eiSceneSettings and builtInScenesStay and envelope.payload{"page"}.getStr() != "safe":
       result = loop.settingsWindows(envelope)
       if result:
         loop.renderWanted = true
       return
     result = loop.builtInScene(envelope,
-      if envelope.name == evSceneSwitcher: SceneSwitcherId else: SceneSettingsId)
+      if envelope.id == eiSceneSwitcher: SceneSwitcherId else: SceneSettingsId)
     if result:
       loop.renderWanted = true
-  of evTurnOn, evTurnOff:
-    result = loop.setDisplay(envelope.name == evTurnOn, envelope)
-  of evToggleScreen:
+  of eiTurnOn, eiTurnOff:
+    result = loop.setDisplay(envelope.id == eiTurnOn, envelope)
+  of eiToggleScreen:
     result = loop.setDisplay(not loop.displayOn, envelope)
-  of evScreenLock:
+  of eiScreenLock:
     loop.locked = not loop.locked
     loop.lockKeys = if loop.locked: envelope.payload{"keys"} else: nil
     # Every panel draws again, faded or not.
@@ -1077,7 +1089,7 @@ proc tick*(loop: EventLoop, now = getMonoTime()): int =
     if not current.isNil and uiTimerDue(current.id.string, now):
       var queued = false
       for envelope in loop.input:
-        if envelope.name == evUiTimer:
+        if envelope.id == eiUiTimer:
           queued = true
           break
       if not queued:
@@ -1086,7 +1098,7 @@ proc tick*(loop: EventLoop, now = getMonoTime()): int =
     if loop.input.len >= loop.laneCapacity:
       inc loop.dropped
       continue
-    loop.input.addLast(EventEnvelope(name: delivery.name, payload: delivery.payload, origin: delivery.origin,
+    loop.input.addLast(EventEnvelope(id: eventIdOf(delivery.name), name: delivery.name, payload: delivery.payload, origin: delivery.origin,
       seq: loop.nextSeq, tMono: now, preprocessed: true))
     inc loop.nextSeq
     inc result
@@ -1125,6 +1137,18 @@ proc dispatchNow*(loop: EventLoop, origin: EventOrigin, name: string, payload: J
   loop.watchedOk = true
   let droppedBefore = loop.dropped
   loop.enqueue(origin, name, payload)
+  discard loop.drain(budget)
+  loop.watching = false
+  loop.watchedOk and loop.dropped == droppedBefore
+
+proc dispatchInputNow*(loop: EventLoop, origin: EventOrigin, event: sink InputEvent,
+                       budget = DefaultDrainBudget): bool =
+  ## `dispatchNow` for an input event a device made (input_event.nim).
+  loop.watching = true
+  loop.watchSeq = loop.nextSeq
+  loop.watchedOk = true
+  let droppedBefore = loop.dropped
+  loop.enqueueInput(origin, event)
   discard loop.drain(budget)
   loop.watching = false
   loop.watchedOk and loop.dropped == droppedBefore

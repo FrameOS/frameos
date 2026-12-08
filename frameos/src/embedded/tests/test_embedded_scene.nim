@@ -137,7 +137,7 @@ suite "the ESP32's portal screen":
 
 suite "the ESP32's status screen":
   test "on Wi-Fi there is no hotspot code":
-    setStatusInfo("""{"name": "Kitchen", "panel": "waveshare.EPD_10in3", "portal": false, "ip": "10.0.0.5"}""")
+    setStatusInfo(StatusInfo(name: "Kitchen", panel: "waveshare.EPD_10in3", ip: "10.0.0.5"))
     let screen = buildStatusScreen(newImage(800, 480), "")
     check screen.aside.title == "" and screen.aside.qr.isNil
     check "10.0.0.5" in statusScreenText(screen)

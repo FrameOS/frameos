@@ -17,16 +17,17 @@
 ## form (docs/events.md) is converted at the door. That makes the cursor of a
 ## relative mouse move along the picture's axes on a rotated frame.
 ##
-## The ESP32 has buttons, a touch panel (the reTerminal Sticky's GT911,
-## `embedded/esp32/main/fos_touch.c`) and, over Bluetooth LE, a keyboard and a
-## mouse (`embedded/esp32/main/fos_bt.c`): it compiles all of this but the
-## struct entry (`applyDriverInput`, Linux's input drivers).
-## Its mouse is relative and says so in JSON (`movementX` / `movementY` on a
-## `pointerMove` of pointer 0).
+## Two doors, one set of rules. What a device of the frame made comes as
+## values (`applyInput`, an `InputEvent`: a Linux driver's struct, the ESP32's
+## touch panel, keys, Bluetooth keyboard and mouse and accelerometer, handed
+## over by the firmware as `fos_input_t`); what an HTTP request, a schedule, a
+## scene or the preview says comes as JSON (`applyNamedInput`), read where it
+## lands. Both end in the same procs below.
 
 import std/[json, math, monotimes, strutils, tables, times]
 import ./driver_abi
 import ./events
+import ./input_event
 import ./types
 import ./panel_shape
 import ./utils/image
@@ -196,21 +197,28 @@ proc isInt(payload: JsonNode, key: string): bool =
   let node = payload{key}
   not node.isNil and node.kind == JInt
 
-proc seenAt(payload: JsonNode, now: MonoTime): MonoTime =
+proc seenAt(atMs: int64, now: MonoTime): MonoTime =
   ## When the driver saw this edge: its `atMs` (ms on the host's monotonic
   ## clock, the one `now` reads; CLOCK_MONOTONIC on Linux, esp_timer on the
   ## ESP32), or `now` for a producer that gives none. An ESP32 drains its
   ## button queue between renders, so an edge can be half a minute old by the
   ## time it is delivered; measuring the hold from `now` made a tap during a
   ## panel refresh a 30 s long press. A time in the future is a clock the
-  ## producer does not share: it reads as now.
-  let atMs = payload{"atMs"}
-  if not atMs.isNil and atMs.kind == JInt:
+  ## producer does not share: it reads as now. -1: none.
+  if atMs >= 0:
     let nowMs = now.ticks div 1_000_000
-    let ago = nowMs - atMs.getInt()
+    let ago = nowMs - atMs
     if ago > 0:
       return now - initDuration(milliseconds = ago)
   now
+
+proc stampOf(payload: JsonNode): int64 =
+  ## A JSON event's `atMs`, -1 without one.
+  let atMs = payload{"atMs"}
+  if not atMs.isNil and atMs.kind == JInt: atMs.getInt().int64 else: -1
+
+proc seenAt(payload: JsonNode, now: MonoTime): MonoTime =
+  seenAt(payload.stampOf, now)
 
 # ------------------------------------------------------------------- buttons
 
@@ -333,7 +341,8 @@ proc tickButtons(state: var InputState, now: MonoTime, output: var seq[InputDeli
     else:
       inc index
 
-proc button(state: var InputState, name: string, payload: JsonNode, origin: EventOrigin, now: MonoTime,
+proc button(state: var InputState, name: string, pin: int, label, givenRole, action: string, atMs: int,
+            given: int, wake, claimed, hasLevel: bool, level: int, origin: EventOrigin, now: MonoTime,
             output: var seq[InputDelivery]) =
   ## GPIO buttons, as two events (docs/events.md, "Buttons").
   ##
@@ -361,23 +370,17 @@ proc button(state: var InputState, name: string, payload: JsonNode, origin: Even
   ## (the ESP32's voice key held, docs/voice-chat.md): the edge is
   ## delivered as the line it is, and the button layer makes nothing of the
   ## press — no `press`, no `longPress`, and no double-press window opens.
-  let pin = payload{"pin"}.getInt(-1)
-  let label = payload{"label"}.getStr()
-  var role = payload{"role"}.getStr()
-  role = if role.len == 0: state.buttonRole(pin, label) else: state.facing(role)
-  let action = payload{"action"}.getStr()
-  let atMs = payload{"atMs"}.getInt(-1)
-  let given = payload{"durationMs"}.getInt(-1)
-  let wake = payload{"wake"}.getBool()
-  let claimed = payload{"claimed"}.getBool()
-  let hasLevel = payload.isInt("level")
+  ##
+  ## The edge's facts as values: a device's struct (`applyInput`) or a JSON
+  ## event read (`buttonFromPayload`). `givenRole` "" is the label's default.
+  let role = if givenRole.len == 0: state.buttonRole(pin, label) else: state.facing(givenRole)
   if not (hasLevel or action in ["down", "up"]):
     if name == evButton:
       output.addButton(evButton, origin, pin, label, role, if action.len == 0: "press" else: action, atMs, given,
         wake = wake)
     return
-  let down = if hasLevel: payload{"level"}.getInt() == 0 else: action == "down"
-  let at = payload.seenAt(now)
+  let down = if hasLevel: level == 0 else: action == "down"
+  let at = seenAt(atMs.int64, now)
   state.tickButtons(at, output) # a tap whose window closed before this edge is a press first
   let index = state.keyFor(pin, label)
   if down:
@@ -475,6 +478,14 @@ proc button(state: var InputState, name: string, payload: JsonNode, origin: Even
         # not): the long press now, with how long it was. (A double press is
         # that and nothing more.)
         output.addButton(evButton, key.origin, pin, label, role, "longPress", key.atMs, duration, wake = key.wake)
+
+proc buttonFromPayload(state: var InputState, name: string, payload: JsonNode, origin: EventOrigin,
+                       now: MonoTime, output: var seq[InputDelivery]) =
+  ## A `gpio` or `button` as JSON (HTTP, a schedule, a scene, the preview).
+  state.button(name, payload{"pin"}.getInt(-1), payload{"label"}.getStr(), payload{"role"}.getStr(),
+    payload{"action"}.getStr(), payload{"atMs"}.getInt(-1), payload{"durationMs"}.getInt(-1),
+    payload{"wake"}.getBool(), payload{"claimed"}.getBool(), payload.isInt("level"), payload{"level"}.getInt(),
+    origin, now, output)
 
 proc buttonsHeld*(state: InputState): int =
   for key in state.buttons:
@@ -968,35 +979,43 @@ proc trackModifier(state: var InputState, code: string, down: bool) =
     if down: state.capsLock = not state.capsLock
   else: discard
 
-proc keyPayload(state: InputState, code, key: string, down, repeat: bool, linuxCode: int): JsonNode =
-  result = %*{"code": code, "key": key, "shift": state.shift, "ctrl": state.ctrl,
-    "alt": state.altLeft or state.altRight, "meta": state.meta}
-  if down:
-    result["repeat"] = %repeat
-  if linuxCode >= 0:
-    result["linuxCode"] = %linuxCode
-
-proc keyFromLinux(state: var InputState, linuxCode: int, down, repeat: bool,
-                  origin: EventOrigin, output: var seq[InputDelivery]) =
-  ## A key as the evdev driver reports it: a number, and whether it went down.
-  var code = linuxKeyCode(linuxCode)
-  if code.len == 0:
-    code = "Unidentified"
-  if not repeat:
+proc key(state: var InputState, down: bool, linuxCode: int, code, givenKey: string, flags: JsonNode,
+         repeat: bool, origin: EventOrigin, output: var seq[InputDelivery]) =
+  ## A key, whoever said it: a Linux or HID number (`linuxCode`, -1 for none)
+  ## and its W3C `code`, the `key` a sender gave ("" to map it through the
+  ## layout, and only then is a `textInput` made — a browser sends its own),
+  ## and the sender's own modifier flags (`flags`: a preview's shift / ctrl /
+  ## alt / meta; nil for a keyboard's, which the state keeps).
+  let code = if code.len == 0: "Unidentified" else: code
+  let repeat = down and repeat
+  let ownFlags = not flags.isNil and
+    (flags.hasKey("shift") or flags.hasKey("ctrl") or flags.hasKey("alt") or flags.hasKey("meta"))
+  if not repeat and (not ownFlags or code != "CapsLock"):
+    # A modifier key itself goes down and up whoever says so: a preview,
+    # which sends its own flags with every key, holds shift for the
+    # pointer's presses too (shift+click). Caps lock is its own word then.
     state.trackModifier(code, down)
-  let key = state.keyValue(code, state.shift, state.altRight)
-  output.add(InputDelivery(name: (if down: evKeyDown else: evKeyUp), origin: origin,
-    payload: state.keyPayload(code, key, down, repeat and down, linuxCode)))
-  if down and isPrintable(key) and not (state.ctrl or state.meta or state.altLeft):
+  let shift = if ownFlags and flags.hasKey("shift"): flags["shift"].getBool() else: state.shift
+  let ctrl = if ownFlags and flags.hasKey("ctrl"): flags["ctrl"].getBool() else: state.ctrl
+  let alt = if ownFlags and flags.hasKey("alt"): flags["alt"].getBool() else: state.altLeft or state.altRight
+  let meta = if ownFlags and flags.hasKey("meta"): flags["meta"].getBool() else: state.meta
+  let key = if givenKey.len > 0: givenKey else: state.keyValue(code, shift, state.altRight)
+  var delivered = %*{"code": code, "key": key, "shift": shift, "ctrl": ctrl, "alt": alt, "meta": meta}
+  if down:
+    delivered["repeat"] = %repeat
+  if linuxCode >= 0:
+    delivered["linuxCode"] = %linuxCode
+  output.add(InputDelivery(name: (if down: evKeyDown else: evKeyUp), origin: origin, payload: delivered))
+  # Left Alt is a shortcut, right Alt (AltGr) the layout's third level.
+  let altShortcut = if ownFlags: alt and not state.altRight else: state.altLeft
+  if down and givenKey.len == 0 and isPrintable(key) and not (ctrl or meta or altShortcut):
     output.add(InputDelivery(name: evTextInput, origin: origin, payload: %*{"text": key}))
 
 proc keyFromPayload(state: var InputState, name: string, payload: JsonNode,
                     origin: EventOrigin, output: var seq[InputDelivery]) =
   ## A key as a preview, an HTTP request or a scene says it: W3C `code` and
   ## `key` when it knows them, the flags it knows. What it leaves out is
-  ## filled in here; a `key` it did not give is mapped through the layout, and
-  ## only then is a `textInput` made — a browser sends its own.
-  let down = name == evKeyDown
+  ## filled in by `key`.
   var linuxCode = -1
   var code = payload{"code"}.getStr()
   if payload.isInt("code"):
@@ -1007,73 +1026,92 @@ proc keyFromPayload(state: var InputState, name: string, payload: JsonNode,
     linuxCode = payload["linuxCode"].getInt()
     if code.len == 0:
       code = linuxKeyCode(linuxCode)
-  if code.len == 0:
-    code = "Unidentified"
-  let repeat = down and payload{"repeat"}.getBool()
-  let ownFlags = payload.hasKey("shift") or payload.hasKey("ctrl") or payload.hasKey("alt") or payload.hasKey("meta")
-  if not repeat and (not ownFlags or code != "CapsLock"):
-    # A modifier key itself goes down and up whoever says so: a preview,
-    # which sends its own flags with every key, holds shift for the
-    # pointer's presses too (shift+click). Caps lock is its own word then.
-    state.trackModifier(code, down)
-  let shift = if payload.hasKey("shift"): payload["shift"].getBool() else: state.shift
-  let ctrl = if payload.hasKey("ctrl"): payload["ctrl"].getBool() else: state.ctrl
-  let alt = if payload.hasKey("alt"): payload["alt"].getBool() else: state.altLeft or state.altRight
-  let meta = if payload.hasKey("meta"): payload["meta"].getBool() else: state.meta
-  let gaveKey = payload.isStr("key") and payload["key"].getStr().len > 0 and
-    not payload["key"].getStr().startsWith("KEY_")
-  let key = if gaveKey: payload["key"].getStr() else: state.keyValue(code, shift, state.altRight)
-  var delivered = %*{"code": code, "key": key, "shift": shift, "ctrl": ctrl, "alt": alt, "meta": meta}
-  if down:
-    delivered["repeat"] = %repeat
-  if linuxCode >= 0:
-    delivered["linuxCode"] = %linuxCode
-  output.add(InputDelivery(name: name, origin: origin, payload: delivered))
-  if down and not gaveKey and isPrintable(key) and not (ctrl or meta or (alt and not state.altRight)):
-    output.add(InputDelivery(name: evTextInput, origin: origin, payload: %*{"text": key}))
+  let given = payload{"key"}.getStr()
+  state.key(name == evKeyDown, linuxCode, code, (if given.startsWith("KEY_"): "" else: given), payload,
+    payload{"repeat"}.getBool(), origin, output)
 
 # ------------------------------------------------------------------- entries
 
-when not defined(frameosEmbedded):
-  proc applyDriverInput*(state: var InputState, event: DriverInputEvent, origin: EventOrigin,
-                         now: MonoTime, output: var seq[InputDelivery], trail: seq[int32] = @[]) =
-    ## One struct from an input driver (frameos/driver_abi) -> the events it means.
-    ## `trail`: the wire positions of the absolute moves coalesced into it.
-    let hasPosition = (event.flags.int and ord(difHasPosition)) != 0
-    let pointerType = pointerTypeName(event.pointerType.int)
-    case DriverInputKind(event.kind)
-    of dikPointerAbs:
-      let (x, y) = state.wireToScene(event.x.int, event.y.int)
+proc pointerInput(state: var InputState, down: int, id: int, pointerType: string, position: bool,
+                  wireX, wireY: int, trail: openArray[int32], button: int, atMs: int64,
+                  origin: EventOrigin, now: MonoTime, output: var seq[InputDelivery]) =
+  ## A pointer's move (`down` 0), press (1) or release (2), from either door:
+  ## where it is on the wire when it says (`position`), the positions a queue
+  ## coalesced into a move (`trail`, wire, oldest first), when the device saw
+  ## it (`atMs`, -1 when it does not say: timed now).
+  let stamped = atMs >= 0
+  let at = if stamped: seenAt(atMs, now) else: now
+  let rec = state.pointer(id, pointerType, origin)
+  if down == 0:
+    if position:
+      let (x, y) = state.wireToScene(wireX, wireY)
       var passed: seq[int]
-      for i in 0 ..< trail.len div 2:
+      for i in 0 ..< min(trail.len, 2 * MovePointsMax) div 2:
         let (px, py) = state.wireToScene(trail[2 * i].int, trail[2 * i + 1].int)
         passed.add px
         passed.add py
-      state.pointerMoved(event.pointerId.int, pointerType, x, y, origin, now, output, passed)
-    of dikPointerRel:
+      state.pointerMoved(id, rec.pointerType, x, y, origin, at, output, passed, stamped = stamped)
+    else:
+      state.pointerMoved(id, rec.pointerType, rec.x, rec.y, origin, now, output)
+    return
+  if position:
+    let (x, y) = state.wireToScene(wireX, wireY)
+    state.place(rec, x, y)
+  if down == 1:
+    # Timed as a button edge is: an ESP32 delivers the glass's reports
+    # between renders, so a release waits out the render its press caused,
+    # and a 100 ms tap on a 1 s render was a long press timed from `now`.
+    state.pointerDown(id, rec.pointerType, button, origin, at, output, stamped = stamped)
+  else:
+    state.pointerUp(id, rec.pointerType, button, origin, at, output)
+
+proc applyInput*(state: var InputState, event: InputEvent, origin: EventOrigin,
+                 now: MonoTime, output: var seq[InputDelivery]) =
+  ## One input event a device of the frame made (input_event.nim) -> the events
+  ## it means. The rules are the JSON door's (`applyNamedInput`): a device
+  ## that says when it saw an edge (`ifStamped`) has it timed from there.
+  let pointerType = pointerTypeName(event.pointerType.int)
+  let stamped = ifStamped in event.flags
+  case event.id
+  of eiPointerMove, eiPointerDown, eiPointerUp:
+    if ifRelative in event.flags:
       state.cursorMovedBy(event.x.int, event.y.int, origin, now, output)
-    of dikPointerDown, dikPointerUp:
-      if hasPosition:
-        let (x, y) = state.wireToScene(event.x.int, event.y.int)
-        state.place(state.pointer(event.pointerId.int, pointerType, origin), x, y)
-      if DriverInputKind(event.kind) == dikPointerDown:
-        state.pointerDown(event.pointerId.int, pointerType, event.code.int, origin, now, output)
-      else:
-        state.pointerUp(event.pointerId.int, pointerType, event.code.int, origin, now, output)
-    of dikPointerCancel:
-      if event.pointerId < 0:
-        state.cancelPointers(origin, output, deviceId = event.deviceId.int,
-          mouseToo = event.pointerType.int == ord(dptMouse))
-      else:
-        state.pointerCancel(event.pointerId.int, origin, output)
-    of dikWheel:
-      state.wheel(event.x.float, event.y.float, origin, output)
-    of dikKeyDown:
-      state.keyFromLinux(event.code.int, true, event.value == 2, origin, output)
-    of dikKeyUp:
-      state.keyFromLinux(event.code.int, false, false, origin, output)
-    of dikNone:
-      discard
+    else:
+      let down = if event.id == eiPointerMove: 0 elif event.id == eiPointerDown: 1 else: 2
+      state.pointerInput(down, event.pointerId.int, pointerType,
+        ifPosition in event.flags, event.x.int, event.y.int, event.trail, event.button.int,
+        (if stamped: event.atMs else: -1), origin, now, output)
+  of eiPointerCancel:
+    if event.pointerId < 0:
+      state.cancelPointers(origin, output, deviceId = event.deviceId.int,
+        mouseToo = event.pointerType.int == ord(dptMouse))
+    else:
+      discard state.pointer(event.pointerId.int, pointerType, origin)
+      state.pointerCancel(event.pointerId.int, origin, output)
+  of eiWheel:
+    # x, y are the notches here: a wheel is at the cursor.
+    state.wheel(event.x.float, event.y.float, origin, output)
+  of eiKeyDown, eiKeyUp:
+    state.key(event.id == eiKeyDown, event.code.int, linuxKeyCode(event.code.int), "", nil,
+      ifRepeat in event.flags, origin, output)
+  of eiGpio, eiButton:
+    let action =
+      if event.id == eiGpio: (if event.action == 0: "down" elif event.action == 1: "up" else: "")
+      elif event.action >= 0 and event.action.int < ButtonActions.len: ButtonActions[event.action]
+      else: ""
+    state.button(if event.id == eiGpio: evGpio else: evButton, event.code.int, event.label, event.role, action,
+      (if stamped: event.atMs.int else: -1), -1, ifWake in event.flags, ifClaimed in event.flags,
+      ifLevel in event.flags, event.action.int, origin, now, output)
+  else:
+    discard
+
+proc applyDriverInput*(state: var InputState, event: DriverInputEvent, origin: EventOrigin,
+                       now: MonoTime, output: var seq[InputDelivery], trail: seq[int32] = @[]) =
+  ## One struct from a Linux input driver (frameos/driver_abi). `trail`: the
+  ## wire positions of the absolute moves coalesced into it.
+  var input = inputFromDriver(event)
+  input.trail = trail
+  state.applyInput(input, origin, now, output)
 
 proc pointerFromPayload(state: var InputState, payload: JsonNode, origin: EventOrigin): (int, string) =
   ## The pointer a JSON pointer event is about, its position applied.
@@ -1088,43 +1126,30 @@ proc pointerFromPayload(state: var InputState, payload: JsonNode, origin: EventO
 proc applyNamedPointerOrKey(state: var InputState, name: string, payload: JsonNode, origin: EventOrigin,
                             now: MonoTime, output: var seq[InputDelivery]): bool =
   case name
-  of evPointerMove, evMouseMove:
+  of evPointerMove, evMouseMove, evPointerDown, evMouseDown, evPointerUp, evMouseUp:
     let id = payload{"pointerId"}.getInt(0)
-    let pointerType = payload{"pointerType"}.getStr()
-    if id == 0 and (payload.isInt("movementX") or payload.isInt("movementY")):
+    if name in [evPointerMove, evMouseMove] and id == 0 and
+        (payload.isInt("movementX") or payload.isInt("movementY")):
       # A relative mouse that says how far it went, not where it is (the
-      # ESP32's Bluetooth mouse, docs/events.md "Pointer"): the cursor's.
+      # ESP32's Bluetooth mouse relayed to a plane, docs/events.md "Pointer"):
+      # the cursor's.
       state.cursorMovedBy(payload{"movementX"}.getInt(0), payload{"movementY"}.getInt(0), origin, now, output)
-    elif payload.isInt("x") and payload.isInt("y"):
-      let (x, y) = state.wireToScene(payload["x"].getInt(), payload["y"].getInt())
-      # The positions of the moves a queue coalesced into this one, on the wire
-      # too (event_loop.enqueue, the ESP32's touch queue).
-      var passed: seq[int]
-      let points = payload{"points"}
-      if not points.isNil and points.kind == JArray:
-        for i in 0 ..< min(points.len, 2 * MovePointsMax) div 2:
-          if points[2 * i].kind == JInt and points[2 * i + 1].kind == JInt:
-            let (px, py) = state.wireToScene(points[2 * i].getInt(), points[2 * i + 1].getInt())
-            passed.add px
-            passed.add py
-      # Timed by the glass's stamp where the move has one, as a down is: an
-      # ESP32 delivers its touch queue between renders, and a quick swipe
-      # read at delivery would be a slow one (an edge swipe has a time limit).
-      state.pointerMoved(id, pointerType, x, y, origin, seenAt(payload, now), output, passed,
-        stamped = payload.isInt("atMs"))
-    else:
-      let rec = state.pointer(id, pointerType, origin)
-      state.pointerMoved(id, pointerType, rec.x, rec.y, origin, now, output)
-  of evPointerDown, evMouseDown:
-    # Timed as a button edge is: an ESP32 delivers the glass's reports
-    # between renders, so a release waits out the render its press caused,
-    # and a 100 ms tap on a 1 s render was a long press timed from `now`.
-    let (id, pointerType) = state.pointerFromPayload(payload, origin)
-    state.pointerDown(id, pointerType, payload{"button"}.getInt(0), origin, seenAt(payload, now), output,
-      stamped = payload.isInt("atMs"))
-  of evPointerUp, evMouseUp:
-    let (id, pointerType) = state.pointerFromPayload(payload, origin)
-    state.pointerUp(id, pointerType, payload{"button"}.getInt(0), origin, seenAt(payload, now), output)
+      return true
+    # The positions of the moves a queue coalesced into this one, on the wire
+    # too (event_loop.enqueue). Timed by the device's stamp where it has one
+    # (`atMs`): an ESP32 delivers its touch queue between renders, and a quick
+    # swipe read at delivery would be a slow one (an edge swipe has a time limit).
+    var trail: seq[int32]
+    let points = payload{"points"}
+    if not points.isNil and points.kind == JArray:
+      for i in 0 ..< min(points.len, 2 * MovePointsMax) div 2:
+        if points[2 * i].kind == JInt and points[2 * i + 1].kind == JInt:
+          trail.add points[2 * i].getInt().int32
+          trail.add points[2 * i + 1].getInt().int32
+    let down = if name in [evPointerMove, evMouseMove]: 0 elif name in [evPointerDown, evMouseDown]: 1 else: 2
+    state.pointerInput(down, id, payload{"pointerType"}.getStr(), payload.isInt("x") and payload.isInt("y"),
+      payload{"x"}.getInt(), payload{"y"}.getInt(), trail, payload{"button"}.getInt(0), stampOf(payload),
+      origin, now, output)
   of evPointerCancel:
     let id = payload{"pointerId"}.getInt(0)
     discard state.pointer(id, payload{"pointerType"}.getStr(), origin)
@@ -1192,7 +1217,7 @@ proc applyNamedInput*(state: var InputState, name: string, payload: JsonNode, or
   ## payload without one is at the pointer's last position. False when `name`
   ## is not an input event this module makes: the caller delivers it as it is.
   if name == evGpio or name == evButton:
-    state.button(name, payload, origin, now, output)
+    state.buttonFromPayload(name, payload, origin, now, output)
     return true
   if eventPolicy(name).device == edMotion:
     # The frame's accelerometer (docs/accelerometer.md): the firmware made

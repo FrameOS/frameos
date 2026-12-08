@@ -255,11 +255,16 @@ void frameos_nim_set_event_map(const char *json);
  * frameos/keyboard_tables.nim has the shape), "" for none: the firmware
  * knows `us` alone. False when it did not read (the log says why). */
 bool frameos_nim_set_keyboard_layout_json(const char *json);
-/* Facts for the built-in status screen (drawn when no scene is loaded):
- * a JSON object with name, panel, ip, cloud_url, cloud_state,
- * cloud_connected, backend_url, version, setup_on_screen. Push it
- * before a render pass that may draw that screen; stored, not rendered. */
-void frameos_nim_set_status_info(const char *info_json);
+/* Facts for the built-in status screen (drawn when no scene is loaded), as
+ * values: the strings are copied before this returns, NULL is "". Push them
+ * before a render pass that may draw that screen; stored, not rendered.
+ * Read field for field by embedded_main.nim's FosStatusInfo. */
+typedef struct {
+    const char *name, *panel, *ip, *cloud_url, *cloud_state, *backend_url, *version;
+    bool cloud_connected;
+    bool setup_on_screen; /* a touch LCD, set up from the settings panel, no portal */
+} fos_status_info_t;
+void frameos_nim_set_status_info(const fos_status_info_t *info);
 /* The next render draws the setup hotspot's screen (embedded_scene.nim
  * renderPortalInto: the code that joins it, in the runtime's font) instead of
  * the scene; a NULL `ssid` ends that. False when the runtime is not up. */
@@ -328,6 +333,44 @@ bool frameos_nim_send_event(uint32_t origin, const char *event, const char *payl
  * wakes the render task instead, which polls it (fos_client_wake_for_events). */
 bool frameos_nim_send_event_wait(uint32_t origin, const char *event, const char *payload_json,
                                  int timeout_ms, bool *busy);
+
+/* One input event a device of the frame made, as values (docs/greenfield.md
+ * step 2.5): the touch panel, the keys, a Bluetooth keyboard or mouse. No
+ * JSON is written for it and none is parsed on the render task: the Nim side
+ * (frameos/input_event.nim, `FosInput`) reads the struct, and the scene's
+ * payload is made at delivery, only when a listener exists. Pinned on both
+ * sides by its size (FOS_INPUT_SIZE). */
+#define FOS_INPUT_POSITION (1u << 0) /* x, y: a position, 0..FOS_POINTER_WIRE_MAX across the panel */
+#define FOS_INPUT_RELATIVE (1u << 1) /* x, y: a relative mouse's movement, in counts */
+#define FOS_INPUT_STAMPED (1u << 2)  /* at_ms: when the device saw it (esp_timer ms) */
+#define FOS_INPUT_REPEAT (1u << 3)   /* a key held, typing again */
+#define FOS_INPUT_WAKE (1u << 4)     /* the key's down woke the chip */
+#define FOS_INPUT_CLAIMED (1u << 5)  /* the frame took this press (a voice hold) */
+#define FOS_INPUT_LEVEL (1u << 6)    /* a gpio edge that says its line's level (action) */
+#define FOS_INPUT_TRAIL_MAX 32       /* positions a coalesced move carries (FOS_TOUCH_PASSED_MAX) */
+#define FOS_INPUT_SIZE 216
+typedef struct {
+    uint8_t event;       /* fos_event_id_t (main/fos_events_gen.h): its place in the contract */
+    uint8_t flags;       /* FOS_INPUT_* */
+    int8_t pointer_type; /* 0 mouse, 1 touch, 2 pen (the contract's pointer.types) */
+    int8_t action;       /* gpio: 0 down, 1 up; button: its place in the contract's
+                          * buttons.actions; -1 none */
+    uint16_t trail_len;  /* positions in `trail` */
+    int32_t pointer_id;  /* 0 the one mouse cursor, touch contacts from 1 */
+    int32_t button, buttons;
+    int32_t x, y;        /* a pointer's position or movement, a wheel's notches */
+    int32_t code;        /* a key's Linux KEY_* number, a gpio or button key's pin */
+    int64_t at_ms;
+    char label[32];      /* a gpio or button key's label */
+    char role[16];       /* the role the board gives a key, "" for its label's */
+    uint16_t trail[2 * FOS_INPUT_TRAIL_MAX]; /* x, y, oldest first, wire units */
+} fos_input_t;
+_Static_assert(sizeof(fos_input_t) == FOS_INPUT_SIZE, "fos_input_t is pinned by FosInput in frameos/input_event.nim");
+
+/* Hand one input event to the Nim dispatcher, as frameos_nim_send_event does
+ * with JSON (the same lock, the same drain): main/fos_events.c's
+ * fos_events_dispatch_input is the one caller. */
+bool frameos_nim_send_input(uint32_t origin, const fos_input_t *input);
 
 /* Provided by the firmware for the Nim side (logging hook). */
 void frameos_nim_log_hook(const char *msg);

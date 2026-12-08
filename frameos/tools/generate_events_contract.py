@@ -390,6 +390,15 @@ def gen_nim(doc):
     out.append("  EventLogPolicy* = enum")
     for value in LOG:
         out.append(f"    el{camel(value)} = {nim_str(value)}")
+    out.append("  EventId* = enum")
+    out.append("    ## An event as the dispatcher carries it (event_loop.nim's envelope): its")
+    out.append("    ## place in the contract, so ContractEventPolicies[ord(id)] is its row and")
+    out.append("    ## a comparison is one of integers; `eiCustom` for a scene's own event, whose")
+    out.append("    ## name the envelope keeps. The firmware's C has the same numbers")
+    out.append("    ## (`fos_event_id_t`, fos_events_gen.h), for what it hands over as values.")
+    for event in events:
+        out.append(f"    ei{camel(event['name'])}")
+    out.append("    eiCustom")
     out.append("  RuntimeCommand* = enum")
     out.append("    ## The device commands: handled by the host before scene dispatch, never")
     out.append("    ## delivered to a scene (event_loop.nim).")
@@ -519,6 +528,11 @@ def gen_nim(doc):
     out.append("    inc result")
     out.append("  {.pop.}")
     out.append("  -1")
+    out.append("")
+    out.append("proc eventIdOf*(name: string): EventId {.raises: [].} =")
+    out.append("  ## The id of `name`: its place in the contract, `eiCustom` for any other name.")
+    out.append("  let index = contractEventIndex(name)")
+    out.append("  if index < 0: eiCustom else: EventId(index)")
     out.append("")
     # Procs, not iterators: an inline iterator copies its loop body into every
     # call site once per `yield`, and with ~80 payload keys that was 20 KB of
@@ -787,7 +801,16 @@ def gen_c(doc):
     ]
     for event in doc["events"]:
         out.append(f"#define FOS_EVENT_{upper_snake(event['name'])} {c_str(event['name'])}")
-    out += ["", "typedef enum {"]
+    out += [
+        "",
+        "/* An event by its place in the contract, as the firmware hands one over as",
+        " * values (frameos_nim_send_input): the Nim runtime's `EventId` has the same",
+        " * numbers (events_gen.nim). */",
+        "typedef enum {",
+    ]
+    for event in doc["events"]:
+        out.append(f"    FOS_EVENT_ID_{upper_snake(event['name'])},")
+    out += ["    FOS_EVENT_ID_CUSTOM,", "} fos_event_id_t;", "", "typedef enum {"]
     for index, origin in enumerate(origins):
         out.append(f"    FOS_ORIGIN_{upper_snake(origin)} = 1u << {index},")
     out += ["} fos_event_origin_t;", "", "typedef enum {"]

@@ -822,6 +822,19 @@ proc send*(host: SingleSceneHost, origin: EventOrigin, event: string, payload: J
     inputNs += (getMonoTime() - started).inNanoseconds
     inc inputCount
 
+proc sendInput*(host: SingleSceneHost, origin: EventOrigin, event: sink InputEvent): bool =
+  ## `send` for an input event a device made, as values (input_event.nim: the
+  ## ESP32's touch, keys and Bluetooth). No JSON on the way in.
+  if host.events.isNil:
+    host.say("input dropped: runtime not ready")
+    return false
+  host.buildForInput()
+  let started = if probeOn: getMonoTime() else: MonoTime()
+  result = host.events.dispatchInputNow(origin, event)
+  if probeOn:
+    inputNs += (getMonoTime() - started).inNanoseconds
+    inc inputCount
+
 proc tick*(host: SingleSceneHost): bool =
   ## Time passing with nothing sent: a held pointer or button becomes a long
   ## press (frameos/input_state.nim). The platform calls this from its idle

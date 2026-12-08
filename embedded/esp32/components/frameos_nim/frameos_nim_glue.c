@@ -93,7 +93,7 @@ extern void fos_nim_set_colors_impl(const char *json);
 extern void fos_nim_set_palette_impl(const char *json);
 extern void fos_nim_set_event_map_impl(const char *json);
 extern bool fos_nim_set_keyboard_layout_json_impl(const char *json);
-extern void fos_nim_set_status_info_impl(const char *info_json);
+extern void fos_nim_set_status_info_impl(const fos_status_info_t *info);
 extern void fos_nim_set_portal_screen_impl(const char *ssid, const char *pass, const char *ip);
 extern void fos_nim_set_time_zone_impl(const char *time_zone);
 extern const char *fos_nim_load_tz_data_impl(const char *slice_json, const char *time_zone);
@@ -1374,11 +1374,11 @@ bool frameos_nim_load_tz_data(const char *slice_json, const char *time_zone, cha
     return ok;
 }
 
-void frameos_nim_set_status_info(const char *info_json)
+void frameos_nim_set_status_info(const fos_status_info_t *info)
 {
-    if (!s_nim_ready || info_json == NULL || info_json[0] == '\0') return;
+    if (!s_nim_ready || info == NULL) return;
     if (!nim_lock_take()) return;
-    fos_nim_set_status_info_impl(info_json);
+    fos_nim_set_status_info_impl(info);
     nim_lock_give();
 }
 
@@ -1479,6 +1479,26 @@ bool frameos_nim_send_event_wait(uint32_t origin, const char *event, const char 
 bool frameos_nim_send_event(uint32_t origin, const char *event, const char *payload_json)
 {
     return frameos_nim_send_event_wait(origin, event, payload_json, -1, NULL);
+}
+
+extern bool fos_nim_send_input_impl(unsigned int origin, const fos_input_t *input);
+
+bool frameos_nim_send_input(uint32_t origin, const fos_input_t *input)
+{
+    if (!s_nim_ready || input == NULL) return false;
+    if (!nim_lock_take()) return false;
+    bool ok;
+    nim_guard_note_free();
+    if (setjmp(s_nim_oom_jmp) == 0) {
+        s_nim_oom_jmp_armed = true;
+        ok = fos_nim_send_input_impl((unsigned int)origin, input);
+    } else {
+        nim_oom_abort_note("input dispatch");
+        ok = false;
+    }
+    s_nim_oom_jmp_armed = false;
+    nim_lock_give();
+    return ok;
 }
 
 static void note_log_drop(void)

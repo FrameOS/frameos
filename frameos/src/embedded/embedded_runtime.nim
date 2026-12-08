@@ -20,6 +20,7 @@ import lib/tz
 import std/[monotimes, times]
 import frameos/channels
 from frameos/input_state import initInputState
+from frameos/input_event import FosInput, inputFromFirmware
 from frameos/events_gen import contractEventIndex, ContractEventPolicies, ecInput, SceneSwitcherId
 import frameos/single_scene_host
 import frameos/scene_rhythm
@@ -397,6 +398,23 @@ proc fos_nim_send_event_impl*(originMask: cuint, eventName: cstring, payloadJson
     syncCursor()
   except Exception as e:
     log("event " & $eventName & " failed: " & e.msg)
+    result = false
+
+proc fos_nim_send_input_impl*(originMask: cuint, input: ptr FosInput): bool {.exportc, cdecl.} =
+  ## One input event from the firmware's own devices, as values (frameos_nim.h
+  ## `fos_input_t`): the touch panel, the keys, a Bluetooth keyboard or
+  ## mouse. Queued and drained before this returns, as an event is; its
+  ## render is owed (`persistOwed`), as any input's is.
+  try:
+    let origin = originFromMask(originMask)
+    if origin.isNone or input.isNil:
+      log("input dropped: unknown origin")
+      return false
+    result = host.sendInput(origin.get(), inputFromFirmware(input[]))
+    persistOwed = true
+    syncCursor()
+  except Exception as e:
+    log("input failed: " & e.msg)
     result = false
 
 # ------------------------------------------------------------------- setup

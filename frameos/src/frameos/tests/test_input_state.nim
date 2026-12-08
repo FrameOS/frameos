@@ -4,6 +4,7 @@
 
 import std/[json, monotimes, os, sequtils, strutils, times]
 import ../input_state
+import ../input_event
 import ../keyboard_tables
 import ../driver_abi
 import ../events
@@ -1114,3 +1115,65 @@ block test_the_corpus:
   doAssert ran >= 10
 
 echo "input state ok"
+
+block a_devices_values_mean_what_its_json_meant:
+  # The ESP32's touch, keys and Bluetooth hand the dispatcher values
+  # (input_event.nim, frameos_nim.h `fos_input_t`), no longer the JSON they
+  # wrote: every one means to a scene exactly what that JSON did. The JSON
+  # here is the producers' old text, which embedded/esp32/main/tests/
+  # test_fos_input.c pins the relay to.
+  let w = PointerWireMax
+  let nowMs = getMonoTime().ticks div 1_000_000
+  let cases: seq[(InputEvent, string, string)] = @[
+    (InputEvent(id: eiPointerDown, flags: {ifPosition, ifStamped}, pointerType: 1, action: -1, pointerId: 1,
+      buttons: 1, x: int32(w div 4), y: int32(w div 2), atMs: nowMs), "pointerDown",
+      """{"x":""" & $(w div 4) & ""","y":""" & $(w div 2) & ""","pointerId":1,"pointerType":"touch","button":0,"buttons":1,"atMs":""" & $nowMs & "}"),
+    (InputEvent(id: eiPointerMove, flags: {ifPosition, ifStamped}, pointerType: 1, action: -1, pointerId: 1,
+      buttons: 1, x: int32(w div 2), y: int32(w div 2), atMs: nowMs, trail: @[int32(w div 3), int32(w div 2)]),
+      "pointerMove", """{"x":""" & $(w div 2) & ""","y":""" & $(w div 2) & ""","pointerId":1,"pointerType":"touch","buttons":1,"atMs":""" & $nowMs &
+      ""","points":[""" & $(w div 3) & "," & $(w div 2) & "]}"),
+    (InputEvent(id: eiPointerUp, flags: {ifPosition, ifStamped}, pointerType: 1, action: -1, pointerId: 1,
+      x: int32(w div 2), y: int32(w div 2), atMs: nowMs), "pointerUp",
+      """{"x":""" & $(w div 2) & ""","y":""" & $(w div 2) & ""","pointerId":1,"pointerType":"touch","button":0,"buttons":0,"atMs":""" & $nowMs & "}"),
+    (InputEvent(id: eiPointerMove, flags: {ifRelative}, action: -1, buttons: 1, x: 3, y: -4), "pointerMove",
+      """{"pointerId":0,"pointerType":"mouse","movementX":3,"movementY":-4,"buttons":1}"""),
+    (InputEvent(id: eiPointerDown, flags: {ifStamped}, action: -1, button: 1, buttons: 2, atMs: nowMs), "pointerDown",
+      """{"pointerId":0,"pointerType":"mouse","button":1,"buttons":2,"atMs":""" & $nowMs & "}"),
+    (InputEvent(id: eiWheel, action: -1, x: 0, y: -1), "wheel", """{"deltaX":0,"deltaY":-1}"""),
+    (InputEvent(id: eiPointerCancel, action: -1), "pointerCancel", """{"pointerId":0,"pointerType":"mouse"}"""),
+    (InputEvent(id: eiKeyDown, action: -1, code: 42), "keyDown", """{"linuxCode":42}"""),
+    (InputEvent(id: eiKeyDown, action: -1, code: 30), "keyDown", """{"linuxCode":30}"""),
+    (InputEvent(id: eiKeyDown, flags: {ifRepeat}, action: -1, code: 30), "keyDown", """{"linuxCode":30,"repeat":true}"""),
+    (InputEvent(id: eiKeyUp, action: -1, code: 30), "keyUp", """{"linuxCode":30}"""),
+    (InputEvent(id: eiKeyUp, action: -1, code: 42), "keyUp", """{"linuxCode":42}"""),
+    (InputEvent(id: eiGpio, flags: {ifLevel, ifStamped, ifWake}, action: 0, code: 5, atMs: nowMs, label: "A"), "gpio",
+      """{"pin":5,"label":"A","level":0,"action":"down","wake":true,"atMs":""" & $nowMs & "}"),
+    (InputEvent(id: eiGpio, flags: {ifLevel, ifStamped}, action: 1, code: 5, atMs: nowMs, label: "A"), "gpio",
+      """{"pin":5,"label":"A","level":1,"action":"up","atMs":""" & $nowMs & "}"),
+    (InputEvent(id: eiGpio, flags: {ifLevel, ifStamped, ifClaimed}, action: 0, code: 6, atMs: nowMs, label: "B",
+      role: "primary"), "gpio",
+      """{"pin":6,"label":"B","role":"primary","level":0,"action":"down","claimed":true,"atMs":""" & $nowMs & "}"),
+    (InputEvent(id: eiGpio, flags: {ifLevel, ifStamped, ifClaimed}, action: 1, code: 6, atMs: nowMs, label: "B",
+      role: "primary"), "gpio",
+      """{"pin":6,"label":"B","role":"primary","level":1,"action":"up","claimed":true,"atMs":""" & $nowMs & "}"),
+    (InputEvent(id: eiButton, action: 0, code: 7, label: "NEXT", role: "next"), "button",
+      """{"pin":7,"label":"NEXT","role":"next","action":"press"}"""),
+  ]
+  var typed = initInputState(config(800, 480))
+  var made: seq[string]
+  var named = initInputState(config(800, 480))
+  let now = getMonoTime()
+  for (event, name, json) in cases:
+    var fromValues, fromJson: seq[InputDelivery]
+    typed.applyInput(event, eoDriver, now, fromValues)
+    discard named.applyNamedInput(name, parseJson(json), eoDriver, now, fromJson)
+    made.add fromValues.names
+    doAssert fromValues.len == fromJson.len, name & " " & json & ": " & $fromValues.names & " vs " & $fromJson.names
+    for i in 0 ..< fromValues.len:
+      doAssert fromValues[i].name == fromJson[i].name and fromValues[i].payload == fromJson[i].payload,
+        name & " " & json & ": " & fromValues[i].name & " " & $fromValues[i].payload & " vs " &
+        fromJson[i].name & " " & $fromJson[i].payload
+  # Not a run of nothings: a press, a swipe, keys and text, the keys' edges.
+  for wanted in ["pointerDown", "pointerMove", "pointerUp", "swipe", "wheel", "keyDown", "textInput", "keyUp",
+                 "gpio", "button"]:
+    doAssert wanted in made, wanted & " " & $made
