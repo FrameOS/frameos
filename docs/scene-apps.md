@@ -148,7 +148,14 @@ the release with #1268). `runtime` in the corpus is what each is sent:
 - **The cloud's own renderer** (virtual frames, boards rendered on the
   server, the AI's render check) is a release's runtime: it gets the scenes
   as a frame of its version would (`scene-render.ts`). So does the
-  playground, and the editor's live preview.
+  playground.
+- **A preview in the browser** runs in a release's runtime too (the cloud
+  pins one), so whatever posts scenes to the preview worker hands it the
+  graph: `scenesJsonForPreviewRuntime` (`utils/sceneApp.ts`) for the
+  editors' render check after an AI delivery, the frame's live preview, the
+  workspace's previews and the AI evals' renderer, and `expandSceneApps` for
+  the scene workspace's live preview. Without it a one-app scene draws
+  blank there until the pinned release reads `app`.
 - **A frame with no plane** installs from the store's
   `GET /api/store/scenes/<id>/scenes.json` and says nothing of its runtime.
   That route serves the graph unless the caller says it reads the form
