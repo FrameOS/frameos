@@ -38,7 +38,7 @@ let networkApps = toHashSet([
   "hackerNews",
   # the Weather, Bird field journal and Flights Above Me samples' own JS apps:
   # Open-Meteo, iNaturalist and OpenSky for the scenes' default places
-  "weatherOpenMeteoJS", "birdJournal", "flightRadar",
+  "weatherPanels", "birdJournal", "flightRadar",
   # the samples that draw an Open-Meteo forecast (Weather dial and its
   # siblings, each one app with the forecast as a module): Open-Meteo for the
   # default place; offline CI got "No weather yet"

@@ -2,7 +2,7 @@
 
 Most scenes are one JSX or JavaScript app drawn whole: a `render` event, the
 app, and `render/image` stretching the app's picture over the canvas. Such a
-scene is written as the app it is, and of the repo's 169 sample scenes 164
+scene is written as the app it is, and of the repo's 169 sample scenes 165
 are ([The samples](#the-samples)):
 
 ```json
@@ -93,7 +93,7 @@ scene reads `app.state`.
 
 ## The samples
 
-A sample that is one app is written as one: 164 of the 169 scenes under
+A sample that is one app is written as one: 165 of the 169 scenes under
 `repo/scenes`, and the playground's Welcome. 100 of them were exactly the
 graph above. 11 were that graph with the scene's state wired into the app's
 own fields by state nodes (Color cycling, Countdown, DVD Logo Bounce,
@@ -190,6 +190,14 @@ on that canvas around it:
   app with the page as a module, the day's picture decoded into its part of
   the canvas, and why in its place when it cannot be made.
 
+1 was a `render/split` with one app's picture under an image node in each
+row (Weather: the current conditions over the hours over the days, six
+panel nodes for its three layouts behind two branches): the forecast, the
+icon set and the panel are modules of one app, which calls the panel once
+a row with the config that row's node had and puts each answer, an SVG
+document, in its row of one document. Nothing new was needed: a nested
+`<svg x y width height>` is a viewport that clips, as a cell was.
+
 What a node did for such an app, the app does:
 
 - a state node into a field is `app.state.<name>`, under the scene field's
@@ -285,7 +293,16 @@ What a node did for such an app, the app does:
 - an app that said whether there is a key, in front of a branch, is
   `frameos.getSetting(...)` at the top of `get()`, and the app that drew a
   page into an image node is a function that returns its JSX for the
-  rectangle it is given (`page(app, w, h)`).
+  rectangle it is given (`page(app, w, h)`);
+- an app that answers SVG markup (`frameos.svg`), drawn by an image node in
+  each cell of a split, is called once a cell with the cell's size in its
+  config, and each answer's `svg` goes into one document inside a nested
+  `<svg x="0" y="..." width height viewBox>`: a viewport of its own, clipped
+  to the cell (FrameOS 2026.11.4). A name (`id="bg"`, `url(#bg)`) is the whole
+  document's, so each cell's gets its own. A split's cell is
+  `Math.round(H * share / total)` high, the last one what is left. The
+  panel's `width` and `height` are the panel's pixels: such an app is
+  `.ts`, which the render scale does not divide.
 
 A sample that calls what a runtime before it does not have says so in its
 `template.json` (`frameosVersion`: these twenty-four say 2026.12.3), and where it
@@ -303,9 +320,8 @@ its default: a test's knob (`seed`, `msPerRender`, a clock's `at`), set by a
 test or by the node of a scene written as a graph for it
 (`e2e/scenes/pixelToys.json`, `jsxSquareKitchenSink.json`).
 
-A new sample is written this way. The 5 that are still graphs need
-something an app cannot do yet, a decision, or only their rewrite:
-`render/split` around six panels (Weather), a folder of pictures on the
+A new sample is written this way. The 4 that are still graphs need
+something an app cannot do yet, or a decision: a folder of pictures on the
 frame and a slow zoom over one (SD card image, Ken Burns slideshow:
 `data/localImage`, `render/zoomPan`), a screenshot of a web page and a
 camera's snapshot.
