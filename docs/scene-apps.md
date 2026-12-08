@@ -1,9 +1,9 @@
 # A scene that is one app
 
-Most scenes are one JSX or JavaScript app drawn whole: of the 163 samples,
-about 100 are exactly a `render` event, the app, and `render/image`
-stretching the app's picture over the canvas. Such a scene can be written
-as the app it is:
+Most scenes are one JSX or JavaScript app drawn whole: a `render` event, the
+app, and `render/image` stretching the app's picture over the canvas. Such a
+scene is written as the app it is, and of the repo's 169 sample scenes 111
+are ([The samples](#the-samples)):
 
 ```json
 {
@@ -67,7 +67,7 @@ The log lines, the node ids in them and the debug profile's two node lines
 are those of the same scene written as its graph. `test_scene_app.nim` holds
 the two together: a scene's direct render against a second instance of it on
 the program of its graph (pixels, log lines, profile), and every offline
-sample that could be written as one app (87) against itself as it stands.
+sample that is one app (97) against the graph it stands for.
 
 Only a scene that says `app` is run this way. A scene written as those three
 nodes keeps its program like any graph: the runtime never looks at a graph's
@@ -90,6 +90,41 @@ The scene's `fields` are the one declaration, and the app reads them from
 `app.state.<name>`, live. There is no node to set or wire the app's own
 `config.json` fields, so they keep their defaults: an app written to be a
 scene reads `app.state`.
+
+## The samples
+
+A sample that is one app is written as one: 111 of the 169 scenes under
+`repo/scenes`, and the playground's Welcome. 100 of them were exactly the
+graph above. The other 11 were that graph with the scene's state wired into
+the app's own fields by state nodes (Color cycling, Countdown, DVD Logo
+Bounce, Flights Above Me, Flip clock, Marble maze, Nixie clock, Pixel toys,
+Sand, Visited World Map, Word clock): their apps read the scene's fields
+from `app.state` now and declare none of their own for them. What a node
+did for such an app, the app does:
+
+- a state node into a field is `app.state.<name>`, under the scene field's
+  name (Color cycling and Pixel toys read `quality`, which fed `pixelSize`);
+- a code node that handed the app the time is the app's own `Date` (Word
+  clock);
+- a node's cache is the app's `frameos.remember` where it saved a request
+  (Flights Above Me asks for the sky once in five minutes), and nothing
+  where it only saved a redraw (Visited World Map).
+
+A field of the app's own that no scene sets stays in its `config.json` at
+its default: a test's knob (`seed`, `msPerRender`, a clock's `at`), set by a
+test or by the node of a scene written as a graph for it
+(`e2e/scenes/pixelToys.json`, `jsxSquareKitchenSink.json`).
+
+A new sample that is one app is written this way. A sample is a graph when
+it needs one: several apps (a feed, then the panel that draws it), an app
+from `repo/apps` set up by its node's config, built-in apps and code nodes
+around a picture, event and dispatch nodes.
+
+Where a sample goes straight to a device, it goes as that device's runtime
+reads it: a plane's install is lowered at the push like any scene, the
+playground builds the graphs for its release's runtime, and the browser
+flasher sends a standalone board the graphs when the release it writes is
+from before `firstRuntime` (`scenesForRelease`, cloud/docs/flasher.md).
 
 ## In the editor
 
@@ -161,10 +196,13 @@ What is stored is never changed by any of it.
 ## What is not there yet
 
 1. the scene AIs still write the graph (the scene guide does not teach
-   `app` yet: that change runs the AI evals);
-2. the samples that could be one app are still written as graphs;
-3. a frame with no plane whose runtime reads `app` still gets the graph
+   `app` yet: that change runs the AI evals). Until then a sample that is
+   one app is shown to them as its graph (`get_example`'s
+   `exampleScenesForModel` on the cloud, `scene_nodes` in the backend's
+   catalog): what a model reads is what it is told to write;
+2. a frame with no plane whose runtime reads `app` still gets the graph
    from the store (it does not ask `?app=1` yet): the same picture, through
    the program;
-4. a store zip downloaded by hand is what was published: an older backend
-   that imports one holding a scene that is one app reads it as empty.
+3. a store zip downloaded by hand is what was published: an older backend
+   that imports one holding a scene that is one app reads it as empty. Most
+   of the repo's own samples are such scenes now.

@@ -202,11 +202,16 @@ suite "the sample":
   test "repo/scenes/samples/Kitchen sink is this scene, its clock not pinned":
     # The sample (on every frame's list, and in the playground) is the
     # snapshot's scene with the time left to the clock: one app, kept alike.
+    # The sample is written as that app (docs/scene-apps.md); the snapshot's
+    # is its graph, for the node whose config pins the clock.
     let sample = parseJson(readFile(root / "repo" / "scenes" / "samples" / "Kitchen sink" / "scenes.json"))[0]
     check sample["apps"] == kitchenSink["apps"]
     check sample["settings"] == kitchenSink["settings"]
-    check sample["edges"] == kitchenSink["edges"]
-    check sample["nodes"].len == kitchenSink["nodes"].len
-    for node in sample["nodes"]:
-      let config = node{"data", "config"}
-      check config.isNil or not config.hasKey("at")
+    check not sample.hasKey("nodes") and not sample.hasKey("edges")
+    var pinned = 0
+    for node in kitchenSink["nodes"]:
+      if node{"data", "keyword"}.getStr() == sample["app"].getStr():
+        check node{"data", "config"} == %*{"at": "2024-03-12T14:40:00"}
+        inc pinned
+    check pinned == 1
+    check kitchenSink["nodes"].len == 3 and kitchenSink["edges"].len == 2

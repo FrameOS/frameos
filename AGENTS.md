@@ -172,14 +172,20 @@
   the editor, and a save, a preview and the AI get the scene as written.
   "Main app" in the scene settings (temporary) picks which of a scene's apps
   is the scene, or none for a diagram; a diagram made one app loses its
-  nodes. Both planes hold such a scene as written and read its nodes through
+  nodes. The samples that are one app are written so (111 of 169, the doc's
+  "The samples"), and so is a new one: `app` and no nodes, its fields the
+  scene's, read from `app.state`; a sample is a graph only when it needs one
+  (several apps, a `repo/apps` app set up by its node, built-in apps and
+  code nodes around a picture). Both planes hold such a scene as written and
+  read its nodes through
   `scene_nodes` (`app/utils/scene_app.py`) / `sceneNodes`. A runtime from
   before `firstRuntime` (2026.12.3, in the corpus) is sent the graph by
   `scenes_for_runtime` / `scenesForRuntime`, where retired apps are lowered
   too: a new path to a device goes through them. The store's `scenes.json`
   route serves the graph unless asked `?app=1`, because a frame with no
   plane installs from it and says nothing of its runtime: a new first-party
-  reader of that route asks `?app=1`.
+  reader of that route asks `?app=1`. The browser flasher sends a standalone
+  board its samples by the release it writes (`scenesForRelease`).
 
 ## Scene events: the contract is `docs/events-contract.json`
 

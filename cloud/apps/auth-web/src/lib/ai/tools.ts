@@ -37,7 +37,7 @@ import {
 import type { ResponsesToolDefinition } from "./openai";
 import { retireAppsInScenes, withRetiredAppsReplaced } from "../retired-apps";
 import { formatLintIssues, lintScenes, type LintIssue } from "./scene-lint";
-import { sceneNodes } from "../../../../../../frontend/src/utils/sceneApp";
+import { sceneAppKey, sceneEdges, sceneNodes } from "../../../../../../frontend/src/utils/sceneApp";
 import { currentSceneAssignments, maxScenesPerFrame } from "../frame-scenes";
 import {
   declaredServiceSettingGroups,
@@ -790,6 +790,29 @@ function clampInt(value: unknown, fallback: number, max: number): number {
 
 function asString(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+// An example's scenes as the model is shown them. Most samples are one app
+// (`"app"`, no nodes: docs/scene-apps.md), and the scene guide teaches the
+// graph, not `app` yet ("What is not there yet"): until it does, such a scene
+// goes as the graph it stands for, its nodes where its `app` was. That is
+// before the apps' sources, which is where a long example is cut off.
+export function exampleScenesForModel(scenes: unknown[]): unknown[] {
+  return scenes.map((scene) => {
+    if (!sceneAppKey(scene)) {
+      return scene;
+    }
+    const graph: JsonObject = {};
+    for (const [key, value] of Object.entries(scene as JsonObject)) {
+      if (key === "app") {
+        graph.nodes = sceneNodes(scene);
+        graph.edges = sceneEdges(scene);
+      } else {
+        graph[key] = value;
+      }
+    }
+    return graph;
+  });
 }
 
 function truncateResult(serialized: string): string {
@@ -1951,7 +1974,11 @@ export async function executeTool(
         });
       }
       return truncateResult(
-        JSON.stringify({ description: example.description, name: example.name, scenes: example.scenes }),
+        JSON.stringify({
+          description: example.description,
+          name: example.name,
+          scenes: exampleScenesForModel(example.scenes),
+        }),
       );
     }
     case "search_docs": {

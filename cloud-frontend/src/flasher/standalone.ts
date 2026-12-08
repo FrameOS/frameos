@@ -2,6 +2,7 @@ import { EMBEDDED_ESP32_S3, EMBEDDED_ESP32_S31 } from '../../../frontend/src/dev
 import { ESP32_HARDWARE_PRESET_CONFIGS } from '../../../frontend/src/scenes/frame/panels/FrameSettings/esp32Hardware'
 import type { ProvisioningCommands } from '../../../frontend/src/scenes/workspace/embeddedFlashRun'
 import type { EmbeddedUsbConfigKey } from '../../../frontend/src/models/embeddedUsbLogsModel'
+import { SCENE_APP_FIRST_RUNTIME, expandSceneApps } from '../../../frontend/src/utils/sceneApp'
 import { SCENE_STORE_ID, type FlasherLayout, type FlasherSample } from './sampleCatalog'
 
 // A standalone ESP32 (cloud/docs/flasher.md "A standalone frame"): a board
@@ -252,22 +253,40 @@ export const STANDALONE_MAX_SCENES = 256
 export const STANDALONE_MAX_SCENES_BEFORE = 128
 export const STANDALONE_MAX_SCENES_SINCE = '2026.11.17'
 
-/** The most scenes a set holds on the release the listing names ("v2026.11.17"); the fewer when it names none. */
-export function standaloneMaxScenes(release: string | null | undefined): number {
+/** Whether the release the listing names ("v2026.11.17") is `since` or a later one; false when it names none. */
+function releaseIsSince(release: string | null | undefined, since: string): boolean {
   const numbers = (text: string | null | undefined) =>
     (/^v?(\d+(?:\.\d+)*)/.exec((text ?? '').trim())?.[1] ?? '').split('.').filter(Boolean).map(Number)
   const runs = numbers(release)
-  const since = numbers(STANDALONE_MAX_SCENES_SINCE)
+  const from = numbers(since)
   if (runs.length === 0) {
-    return STANDALONE_MAX_SCENES_BEFORE
+    return false
   }
-  for (let i = 0; i < Math.max(runs.length, since.length); i++) {
-    const difference = (runs[i] ?? 0) - (since[i] ?? 0)
+  for (let i = 0; i < Math.max(runs.length, from.length); i++) {
+    const difference = (runs[i] ?? 0) - (from[i] ?? 0)
     if (difference !== 0) {
-      return difference > 0 ? STANDALONE_MAX_SCENES : STANDALONE_MAX_SCENES_BEFORE
+      return difference > 0
     }
   }
-  return STANDALONE_MAX_SCENES
+  return true
+}
+
+/** The most scenes a set holds on the release the listing names ("v2026.11.17"); the fewer when it names none. */
+export function standaloneMaxScenes(release: string | null | undefined): number {
+  return releaseIsSince(release, STANDALONE_MAX_SCENES_SINCE) ? STANDALONE_MAX_SCENES : STANDALONE_MAX_SCENES_BEFORE
+}
+
+/**
+ * The scenes as the release the flasher writes reads them. Most samples are
+ * one app (`"app"`, no nodes: docs/scene-apps.md), which a firmware from
+ * before `SCENE_APP_FIRST_RUNTIME` reads as a scene with nothing in it: such a
+ * release, and one the listing does not name, is sent the graph each stands
+ * for, which every firmware draws the same. The same array when nothing
+ * changes. The picker's sizes are of the scenes as written: the graph is
+ * about half a KB a scene more, inside what `STATE_SHARE_FOR_SCENES` leaves.
+ */
+export function scenesForRelease<T>(scenes: T[], release: string | null | undefined): T[] {
+  return releaseIsSince(release, SCENE_APP_FIRST_RUNTIME) ? scenes : expandSceneApps(scenes)
 }
 
 /** The share of `/state` a set may take: SPIFFS keeps its own pages, and the

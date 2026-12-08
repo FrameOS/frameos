@@ -11,6 +11,7 @@
       "icon": "M20,19V7H4V19H20M20,3A2,2 0 0,1 22,5V19A2,2 0 0,1 20,21H4A2,2 0 0,1 2,19V5C2,3.89 2.9,3 4,3H20M13,17V15H18V17H13M9.58,13L5.57,9H8.4L11.7,12.3C12.09,12.69 12.09,13.33 11.7,13.72L8.42,17H5.59L9.58,13Z"
     },
     "fields": [],
+    "app": "terminal",
     "apps": {
       "terminal": {
         "name": "Terminal",
@@ -30,64 +31,6 @@
           "app.test.tsx": "import { get } from './app'\n\nconst FACTS = {\n  wifi: { state: 'connected', ssid: 'Home', ip: '10.0.0.5', rssi: -52, networks: [], scanning: false, password: true },\n  rotate: 0,\n  renderScale: 0,\n  actions: ['restart'],\n  version: '2026.11.8',\n}\n\n// Every string in the tree, in order: the lines and the prompt.\nfunction texts(node: any, into: string[] = []): string[] {\n  if (node === null || node === undefined || node === false) return into\n  if (typeof node === 'string' || typeof node === 'number') into.push(String(node))\n  else if (Array.isArray(node)) node.forEach((child) => texts(child, into))\n  else if (node.props) texts(node.props.children, into)\n  return into\n}\n\nfunction find(node: any, test: (n: any) => boolean): any {\n  if (!node || typeof node !== 'object') return null\n  if (Array.isArray(node)) {\n    for (const child of node) {\n      const hit = find(child, test)\n      if (hit) return hit\n    }\n    return null\n  }\n  if (test(node)) return node\n  return node.props ? find(node.props.children, test) : null\n}\n\nconst screen = (app: any) => texts(get(app, makeContext())).join(' ')\nconst field = (app: any) => find(get(app, makeContext()), (n) => n.type === 'textarea')\n\n// Types a line and Enter, as the keyboard on the screen does into the field.\nfunction type(app: any, line: string): string {\n  field(app).props.onChange({ value: line + '\\n', target: { value: line + '\\n' } })\n  return screen(app)\n}\n\ndescribe('the terminal', () => {\n  it('lists its commands', () => {\n    const app = makeApp()\n    mock.frame(() => FACTS)\n    const shown = type(app, 'help')\n    expect(shown).toContain('frameos>')\n    expect(shown).toContain('wifi-scan')\n    expect(shown).toContain('Reboot the device')\n  })\n\n  it('shows the facts the frame page shows', () => {\n    const app = makeApp({ frame: { batteryPercent: 80 } })\n    mock.frame((op: string) => (op === 'read' ? FACTS : true))\n    const shown = type(app, 'status')\n    expect(shown).toContain('ssid=\"Home\" state=connected ip=10.0.0.5 rssi=-52')\n    expect(shown).toContain('offered')\n    expect(shown).toContain('2026.11.8')\n  })\n\n  it('sets the rotation through the page and checks it first', () => {\n    const app = makeApp()\n    const frame = mock.frame((op: string) => (op === 'read' ? FACTS : true))\n    expect(type(app, 'set rotate 45')).toContain('bad rotate value')\n    expect(frame.calls.some((call: any[]) => call[0] === 'apply')).toBe(false)\n    expect(type(app, 'set rotate 90')).toContain('ok: rotate set')\n    expect(frame).toHaveBeenCalledWith('apply', { rotate: 90 })\n    expect(type(app, 'set api_key x')).toContain('not from this frame')\n  })\n\n  it('says why when the frame refuses', () => {\n    const app = makeApp()\n    mock.frame(() => {\n      throw new Error(\"frameos.frame: settings on the frame's screen are off\")\n    })\n    expect(type(app, 'reboot')).toContain(\"refused: settings on the frame's screen are off\")\n  })\n\n  it('restarts FrameOS where the host can, and reboots elsewhere', () => {\n    const app = makeApp()\n    const frame = mock.frame((op: string) => (op === 'read' ? { ...FACTS, actions: [] } : true))\n    expect(type(app, 'restart')).toContain('rebooting...')\n    expect(frame).toHaveBeenCalledWith('action', 'reboot')\n  })\n\n  it('walks back through the commands typed', () => {\n    const app = makeApp()\n    mock.frame(() => FACTS)\n    type(app, 'help')\n    type(app, 'render')\n    field(app).props.onKeyDown({ key: 'ArrowUp' })\n    expect(field(app).props.value).toBe('render')\n    field(app).props.onKeyDown({ key: 'ArrowUp' })\n    expect(field(app).props.value).toBe('help')\n    field(app).props.onKeyDown({ key: 'ArrowDown' })\n    expect(field(app).props.value).toBe('render')\n  })\n\n  it('switches scenes by id', () => {\n    const app = makeApp({ frame: { scenes: [{ id: 'clock', name: 'Clock' }], sceneId: 'terminal-app' } })\n    mock.frame(() => FACTS)\n    const dispatch = mock.dispatch()\n    expect(type(app, 'scenes')).toContain('Clock')\n    expect(type(app, 'scene nope')).toContain('no scene nope')\n    expect(type(app, 'scene clock')).toContain('scene queued: clock')\n    expect(dispatch).toHaveBeenCalledWith('setCurrentScene', { sceneId: 'clock' })\n  })\n\n  it('lists the networks once a scan is back', () => {\n    const app = makeApp()\n    let scanning = true\n    mock.frame((op: string) =>\n      op === 'read' ? { ...FACTS, wifi: { ...FACTS.wifi, scanning, networks: ['Home', 'Cafe'] } } : true\n    )\n    expect(type(app, 'wifi-scan')).toContain('scanning...')\n    expect(app.nextSleep).toBe(1)\n    scanning = false\n    expect(screen(app)).toContain('2 networks:')\n  })\n\n  it('says its version', () => {\n    const app = makeApp()\n    mock.frame(() => ({ ...FACTS, about: { build: '1a2b3c4d' } }))\n    const shown = type(app, 'version')\n    expect(shown).toContain('2026.11.8')\n    expect(shown).toContain('1a2b3c4d')\n  })\n\n  it('says what the frame is, as the About card does', () => {\n    const app = makeApp()\n    mock.frame(() => ({\n      ...FACTS,\n      about: {\n        chip: 'esp32-s3',\n        cores: 2,\n        mhz: 240,\n        board: 'reTerminal E1001',\n        psram: [8 * 1024 * 1024, 5452595],\n        uptime: 93900,\n        frameId: '42',\n      },\n    }))\n    const shown = type(app, 'about')\n    expect(shown).toContain('2026.11.8')\n    expect(shown).toContain('ESP32-S3 \u00b7 2 cores \u00b7 240 MHz')\n    expect(shown).toContain('reTerminal E1001')\n    expect(shown).toContain('5.2 MB free of 8 MB')\n    expect(shown).toContain('1 d 2:05')\n    expect(type(app, 'info')).toContain('reTerminal E1001')\n  })\n\n  it('says why there is no version when the frame page is off', () => {\n    const app = makeApp()\n    mock.frame(() => null)\n    expect(type(app, 'version')).toContain('turned settings on its screen off')\n  })\n\n  it('says which lines it does not know', () => {\n    const app = makeApp()\n    mock.frame(() => FACTS)\n    expect(type(app, 'heapinfo')).toContain('unknown command: heapinfo')\n  })\n})\n"
         }
       }
-    },
-    "nodes": [
-      {
-        "id": "render-event",
-        "type": "event",
-        "position": {
-          "x": 0,
-          "y": 0
-        },
-        "data": {
-          "keyword": "render"
-        }
-      },
-      {
-        "id": "app",
-        "type": "app",
-        "position": {
-          "x": 300,
-          "y": -190
-        },
-        "data": {
-          "keyword": "terminal",
-          "config": {}
-        }
-      },
-      {
-        "id": "draw",
-        "type": "app",
-        "position": {
-          "x": 300,
-          "y": 0
-        },
-        "data": {
-          "keyword": "render/image",
-          "config": {
-            "placement": "stretch",
-            "blendMode": "normal"
-          }
-        }
-      }
-    ],
-    "edges": [
-      {
-        "id": "render-to-draw",
-        "type": "appNodeEdge",
-        "source": "render-event",
-        "target": "draw",
-        "sourceHandle": "next",
-        "targetHandle": "prev"
-      },
-      {
-        "id": "app-to-draw",
-        "type": "codeNodeEdge",
-        "source": "app",
-        "target": "draw",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/image"
-      }
-    ]
+    }
   }
 ]

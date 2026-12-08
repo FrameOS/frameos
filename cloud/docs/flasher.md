@@ -214,7 +214,11 @@ than the firmware it writes holds, or more than 70% of the layout's `/state`
 preset for counts as 8 MB). It always writes the newest signed release, so
 the count follows the release its listing names (`standaloneMaxScenes`,
 `loadRelease`): 256 from 2026.11.17, 128 before, and 128 until the listing
-is in (embedded/esp32/README.md "How big a set may be"). A set from a
+is in (embedded/esp32/README.md "How big a set may be"). So does the form
+its scenes go in: most samples are one app (`"app"` and no nodes,
+docs/scene-apps.md), which firmware from before 2026.12.3 reads as a scene
+with nothing in it, so such a release, and one the listing has not named
+yet, is sent the graph each stands for (`scenesForRelease`). A set from a
 control plane (the bridge, a setup file) is the plane's to keep to the
 board's number; the board refuses more, whole, and keeps what it had.
 The page says how long the scenes take (`sceneUploadSeconds`): over the cable

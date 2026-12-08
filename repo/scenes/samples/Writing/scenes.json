@@ -140,52 +140,8 @@
         "persist": "disk"
       }
     ],
-    "nodes": [
-      {
-        "id": "render",
-        "type": "event",
-        "data": {
-          "keyword": "render"
-        }
-      },
-      {
-        "id": "page",
-        "type": "app",
-        "data": {
-          "keyword": "writing",
-          "config": {}
-        }
-      },
-      {
-        "id": "image",
-        "type": "app",
-        "data": {
-          "keyword": "render/image",
-          "config": {
-            "placement": "stretch"
-          }
-        }
-      }
-    ],
-    "edges": [
-      {
-        "id": "render-image",
-        "type": "appNodeEdge",
-        "source": "render",
-        "target": "image",
-        "sourceHandle": "next",
-        "targetHandle": "prev"
-      },
-      {
-        "id": "page-image",
-        "type": "codeNodeEdge",
-        "source": "page",
-        "target": "image",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/image"
-      }
-    ],
     "customEvents": [],
+    "app": "writing",
     "apps": {
       "writing": {
         "name": "Writing",

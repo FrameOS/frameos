@@ -2,7 +2,7 @@
 ## nodes. The runtime runs it with no program (interpreter.runSceneApp), and
 ## it must draw and log exactly what the same scene written as its graph
 ## does. docs/scene-app-fixtures.json pins the graph and which scenes are one
-## app; every offline sample that could be written so is rendered both ways.
+## app; every offline sample that is one is rendered both ways.
 
 import std/[json, os, sets, strutils, tables, unittest]
 import pixie
@@ -198,82 +198,42 @@ const SamplesDir = "../repo/scenes/samples"
 # What reaches the network or the host and so draws differently between two
 # renders (test_repo_scenes_differential.nim keeps the full list): a
 # bracketing render of the sample skips whatever still disagrees with itself.
-let skipTemplates = toHashSet(["Gallery", "Scene store", "Browser",
+let skipTemplates = toHashSet(["Gallery", "Scene store", "Browser", "Flights Above Me",
   "Transit departures (Boston, USA)", "Transit departures (GTFS-Realtime, any country)",
   "Transit departures (London, UK)", "Transit departures (Norway)"])
-
-proc couldBeOneApp(scene: JsonNode): string =
-  ## The app of a sample that is written as the graph of one app (a `render`
-  ## event, the app with no config of its node, render/image stretched),
-  ## "" for any other: the samples this test writes the short way. Only the
-  ## test asks; the runtime never looks at a graph's shape.
-  let nodes = scene{"nodes"}
-  let edges = scene{"edges"}
-  if nodes.isNil or nodes.len != 3 or edges.isNil or edges.len != 2: return ""
-  var event, image, app = ""
-  for node in nodes:
-    let data = node{"data"}
-    let keyword = data{"keyword"}.getStr()
-    let config = data{"config"}
-    let bare = config.isNil or (config.kind == JObject and config.len == 0)
-    if data.isNil or data.hasKey("cache") or data.hasKey("sources"): return ""
-    if node{"type"}.getStr() == "event":
-      if keyword != "render" or not bare: return ""
-      event = node{"id"}.getStr()
-    elif node{"type"}.getStr() != "app":
-      return ""
-    elif keyword == "render/image":
-      # Stretched, and at most the default blend mode spelled out.
-      if config.isNil or config.kind != JObject or config{"placement"}.getStr() != "stretch": return ""
-      for key, value in config:
-        if key != "placement" and not (key == "blendMode" and value.getStr() == "normal"): return ""
-      image = node{"id"}.getStr()
-    else:
-      if not bare or scene{"apps", keyword}.isNil or scene{"apps", keyword}.kind != JObject: return ""
-      app = node{"id"}.getStr()
-      result = keyword
-  if event.len == 0 or image.len == 0 or app.len == 0: return ""
-  var flow, value = false
-  for edge in edges:
-    if edge{"source"}.getStr() == event and edge{"target"}.getStr() == image and
-        edge{"sourceHandle"}.getStr() == "next" and edge{"targetHandle"}.getStr() == "prev":
-      flow = true
-    elif edge{"source"}.getStr() == app and edge{"target"}.getStr() == image and
-        edge{"sourceHandle"}.getStr() == "fieldOutput" and edge{"targetHandle"}.getStr() == "fieldInput/image":
-      value = true
-  if not (flow and value): return ""
 
 putEnv("FRAMEOS_E2E_FIXED_EPOCH", "1767225600")
 availableRenderBytesOverride = 8 * 1024 * 1024
 refreshDecodeBudget()
 
 suite "the samples":
-  test "every offline sample that could be one app draws the same written as one":
+  test "every offline sample that is one app draws what the graph it stands for draws":
     var compared, skipped: seq[string]
     for kind, templateDir in walkDir(SamplesDir):
       if kind != pcDir or not fileExists(templateDir / "scenes.json"): continue
       let templateName = templateDir.splitPath().tail
       if templateName in skipTemplates: continue
       let asWritten = parseJson(readFile(templateDir / "scenes.json"))
-      var short = asWritten.copy()
+      # The same scenes with the graph each one stands for in place of `app`.
+      var asGraphs = asWritten.copy()
       var ids: seq[string]
-      for scene in short:
-        let key = couldBeOneApp(scene)
+      for scene in asGraphs:
+        let key = sceneAppKey(scene)
         if key.len == 0: continue
-        scene.delete("nodes")
-        scene.delete("edges")
-        scene["app"] = %key
+        scene["nodes"] = sceneAppNodes(key)
+        scene["edges"] = sceneAppEdges()
+        scene.delete("app")
         ids.add scene["id"].getStr()
       if ids.len == 0: continue
-      let graphs = parseInterpretedSceneInputs($asWritten)
-      let apps = parseInterpretedSceneInputs($short)
+      let apps = parseInterpretedSceneInputs($asWritten)
+      let graphs = parseInterpretedSceneInputs($asGraphs)
       for id in ids:
         let label = templateName & " / " & id
         var images: array[3, Image]
         for k, inputs in [graphs, apps, graphs]:
           upload(inputs)
           let scene = init(id.SceneId, testConfig(), storeLogger(LogStore()), %*{})
-          # The sample as it stands has a program; written as one app, none.
+          # The sample as it is written has no program; as its graph, one.
           check (InterpretedFrameScene(scene).program.sceneApp != 0.NodeId) == (k == 1)
           images[k] = renderOnce(scene)
         if not samePixels(images[0], images[2]):
@@ -285,4 +245,4 @@ suite "the samples":
         compared.add label
     echo "test_scene_app: ", compared.len, " samples compared pixel-exact, ", skipped.len,
       " drew differently from themselves (", skipped.join(", "), ")"
-    check compared.len >= 80
+    check compared.len >= 95

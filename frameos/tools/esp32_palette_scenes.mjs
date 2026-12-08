@@ -63,8 +63,14 @@ call('frameos_wasm_set_canvas_bits_per_pixel', null, ['number'], [limits.canvasB
 const [toys] = await readJson('repo', 'scenes', 'samples', 'Pixel toys', 'scenes.json')
 const [cycling] = await readJson('repo', 'scenes', 'samples', 'Color cycling', 'scenes.json')
 // A tenth of a second of cycling a render, so every frame moves however fast
-// this host renders.
-cycling.nodes.find((node) => node.id === 'cycling').data.config.msPerRender = '100'
+// this host renders. `msPerRender` is the app's own knob, which only a node
+// sets, and the sample is one app (docs/scene-apps.md): it plays here as the
+// graph it stands for (docs/scene-app-fixtures.json), the knob on its node.
+if (!cycling.app) fail('Color cycling is not one app: set msPerRender on its own node')
+const { graph } = await readJson('docs', 'scene-app-fixtures.json')
+Object.assign(cycling, JSON.parse(JSON.stringify(graph).replaceAll('$app', cycling.app)))
+cycling.nodes.find((node) => node.id === 'app').data.config.msPerRender = '100'
+delete cycling.app
 if (call('frameos_wasm_load_scenes', 'number', ['string'], [JSON.stringify([toys, cycling])]) < 2) {
   fail(`load scenes: ${lastError()}`)
 }
