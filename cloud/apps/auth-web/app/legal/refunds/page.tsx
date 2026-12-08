@@ -2,7 +2,7 @@ import { getLegalEntity, getSupportEmail } from "../../../src/lib/legal";
 
 export const metadata = { title: "Refund policy" };
 
-const lastUpdated = "5 November 2026";
+const lastUpdated = "8 December 2026";
 
 // Short on purpose: someone reads this when they want their money back, and
 // the answer should be on the first screen.
@@ -20,12 +20,21 @@ export default function RefundsPage() {
 
       <h2>14 days, no questions</h2>
       <p className="copy">
-        If a paid plan is not for you, write to{" "}
-        <a href={`mailto:${supportEmail}`}>{supportEmail}</a> within 14 days of
-        your first payment for it and we refund that payment in full. You do
-        not have to give a reason. The same applies the first time you move to
-        a larger plan: the extra you paid for it is refunded if you ask within
+        If a paid plan is not for you, withdraw from it within 14 days of your
+        first payment for it and we refund that payment in full. You do not
+        have to give a reason. The same applies the first time you move to a
+        larger plan: the extra you paid for it is refunded if you ask within
         14 days.
+      </p>
+      <p className="copy">
+        The quickest way is the &ldquo;Withdraw from contract&rdquo; button on
+        the Usage page of your account, which is there for those 14 days. It
+        shows your name, the plan and the address our confirmation goes to,
+        and &ldquo;Confirm withdrawal&rdquo; sends it. We confirm by email at
+        once, with the time we got it, and the plan is not charged again. You
+        can also write to{" "}
+        <a href={`mailto:${supportEmail}`}>{supportEmail}</a> in your own
+        words, or with the form at the end of this page.
       </p>
 
       <h2>Renewals</h2>
@@ -54,7 +63,9 @@ export default function RefundsPage() {
       <p className="copy">
         The refund goes back to the card or account you paid with, through
         Stripe, which took the payment, with the VAT that was charged on it. It usually shows within 5 to
-        10 working days. We answer refund requests within three working days.
+        10 working days. We answer refund requests within three working days,
+        and a withdrawal is refunded no later than 14 days after we got it. A
+        refund costs you nothing.
       </p>
 
       <h2>Your legal rights</h2>
@@ -64,6 +75,28 @@ export default function RefundsPage() {
         buying it. The 14 days above are that right, and nothing on this page
         takes away any other right the law of your country gives you.
       </p>
+
+      <h2>Withdrawal form</h2>
+      <p className="copy">
+        You do not have to use it, but this is the form the law provides for
+        withdrawing by email or by letter. Fill it in and send it to{" "}
+        {entity.name}, {entity.address.join(", ")}, {entity.country}, or to{" "}
+        <a href={`mailto:${supportEmail}`}>{supportEmail}</a>.
+      </p>
+      <blockquote className="copy">
+        I hereby give notice that I withdraw from my contract for the
+        following service: FrameOS Cloud, the plan named below.
+        <br />
+        Plan:
+        <br />
+        Ordered on:
+        <br />
+        Name:
+        <br />
+        Email address of the account:
+        <br />
+        Date:
+      </blockquote>
 
       <h2>Contact</h2>
       <p className="copy">

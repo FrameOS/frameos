@@ -1,9 +1,10 @@
 import {
   getLegalEntity,
+  getProcessors,
   getSupervisoryAuthority,
   placeholder,
-  processors,
 } from "../../../src/lib/legal";
+import { activePhotoScanners } from "../../../src/lib/photos/scan";
 
 export const metadata = { title: "Privacy Policy" };
 
@@ -13,12 +14,14 @@ export const metadata = { title: "Privacy Policy" };
 // actually requires ("concise, transparent, intelligible... clear and plain
 // language", art. 12(1)) — the dense version is not the compliant one.
 
-const lastUpdated = "30 November 2026";
+const lastUpdated = "8 December 2026";
 
 export default function PrivacyPage() {
   const entity = getLegalEntity();
   const authority = getSupervisoryAuthority();
   const incomplete = entity.name === placeholder;
+  const processors = getProcessors();
+  const photoDna = activePhotoScanners().includes("photodna");
 
   return (
     <>
@@ -86,7 +89,10 @@ export default function PrivacyPage() {
         <a href="https://stripe.com/privacy" rel="noreferrer" target="_blank">
           its privacy policy
         </a>{" "}
-        explains. If you never buy a plan, Stripe never hears of you.
+        explains. If you never buy a plan, Stripe never hears of you. If you
+        withdraw from a plan with the button on the Usage page, we keep your
+        statement with your account (the name you confirmed, the plan and the
+        time) and email it to you and to ourselves.
       </p>
 
       <h3>Your frames, scenes and files</h3>
@@ -99,6 +105,55 @@ export default function PrivacyPage() {
         content is the service. Private scenes stay private; a scene becomes
         public only when you publish it.
       </p>
+      <p className="copy">
+        A scene can be drawn on our servers instead of on the frame: for a
+        virtual frame, for a frame set to render on the server, and for a
+        preview in the AI chat. The scene then asks the services it shows
+        (a weather service, a calendar, a photo source) from our servers, at
+        the addresses and with the keys you gave it. Those services hear from
+        us, not from your frame.
+      </p>
+
+      <h3>Your photos</h3>
+      <p className="copy">
+        The photo library keeps each photo exactly as you uploaded it, with a
+        small copy for the overview. We read what the camera wrote into it
+        (when and where it was taken, and with what) to show it to you in the
+        library, where you can also remove it from the photo. A frame gets
+        your photos through a share link you make: it works without your
+        password, and you can take it back at any time.
+      </p>
+      <p className="copy">
+        Before a photo is stored we compare its fingerprint with a list of
+        known child sexual abuse material
+        {photoDna
+          ? ", and send a small copy of it to Microsoft\u2019s PhotoDNA service, which checks it against a larger one"
+          : ""}
+        . A photo that matches is not stored. The account&rsquo;s uploads and
+        share links stop, and we keep a record of the match: the fingerprint,
+        the time, the account&rsquo;s email address and the IP address it came
+        from. The legal basis for the library is{" "}
+        <strong>performance of a contract</strong>; for the check and the
+        record it is our <strong>legitimate interest</strong> (art. 6(1)(f))
+        in not hosting such material, and the{" "}
+        <strong>legal obligations</strong> (art. 6(1)(c)) that follow when we
+        find it.
+      </p>
+
+      <h3>AI chat and voice chat</h3>
+      <p className="copy">
+        Neither runs unless you start it. When you ask the AI chat for
+        something, what you type goes to OpenAI with the scene you are working
+        on, pictures of how it renders, and the name, panel and scene list of
+        the frame it is for. When you hold the voice key of a frame that has a
+        microphone, the frame sends us the recording, we pass it to OpenAI to
+        be turned into text, and we keep the text: the recording is held in
+        memory for that one request and stored nowhere. Chats stay with your
+        account, so that you can read them again and a follow-up has what came
+        before. The voice chat can be switched off for each frame, and the AI
+        for the whole account. The legal basis is{" "}
+        <strong>performance of a contract</strong>.
+      </p>
 
       <h3>Security and abuse prevention</h3>
       <p className="copy">
@@ -109,6 +164,24 @@ export default function PrivacyPage() {
         basis is our <strong>legitimate interest</strong> (art. 6(1)(f)) in
         keeping accounts from being taken over and the service from being
         flooded — an interest you share.
+      </p>
+
+      <h3>Notices to us</h3>
+      <p className="copy">
+        Our servers tell us when certain things happen: an account is created,
+        a frame joins an account, a scene is published or reported, a photo
+        upload matches the abuse list, a paid plan starts, changes or ends.
+        Each is a short record sent to PostHog in the EU under an identifier
+        for your account, and PostHog posts it as a message in our private
+        Discord channel. A record names a frame or a scene by the name you
+        gave it and a plan by its price, and a report carries the reason you
+        typed. It never carries your name or your email address. For each AI
+        chat turn PostHog also
+        gets a count: how long it took, which model answered and whether it
+        failed, never what was said. The legal basis is our{" "}
+        <strong>legitimate interest</strong> (art. 6(1)(f)) in knowing what
+        happens in a service we are responsible for: moderating the store,
+        keeping the books, and noticing abuse and faults.
       </p>
 
       <h3>Analytics and error reports</h3>
@@ -129,10 +202,12 @@ export default function PrivacyPage() {
       </p>
       <p className="copy">
         Errors that happen on <em>our servers</em> are logged and reported
-        without your consent and without your identity attached, on the basis
-        of our <strong>legitimate interest</strong> in the service working at
-        all. Those reports contain the error and the operation that failed, not
-        your content.
+        without your consent, on the basis of our{" "}
+        <strong>legitimate interest</strong> in the service working at all.
+        Those reports contain the error and the operation that failed, not
+        your content. One that happened while serving you carries an
+        identifier for your account, so that we can find it when you write to
+        us; it never carries your name or email address.
       </p>
       <p className="copy">
         The documentation site at <strong>frameos.net</strong> is different,
@@ -186,9 +261,9 @@ export default function PrivacyPage() {
       <h2>Who else sees your data</h2>
       <p className="copy">
         We do not sell your data and we do not share it for anyone
-        else&rsquo;s advertising. We do use a small number of service providers
-        who process data on our behalf, under contract (art. 28 GDPR), and only
-        on our instructions:
+        else&rsquo;s advertising. We do use a small number of service
+        providers, and they see data only because we use them to run the
+        service:
       </p>
       <div className="table-scroll">
         <table className="table">
@@ -227,10 +302,22 @@ export default function PrivacyPage() {
         </table>
       </div>
       <p className="copy">
-        Your account and everything in it is stored in the EU. Where a provider
-        above is outside the EEA, the transfer is covered by the European
-        Commission&rsquo;s Standard Contractual Clauses and, for US providers,
-        by the EU-US Data Privacy Framework where they are certified.
+        Hetzner, Cloudflare, PostHog, Postmark and OpenAI
+        {photoDna ? ", and Microsoft for the photo check," : ""} process data
+        on our behalf, under contract (art. 28 GDPR) and only on our
+        instructions. Stripe, Google and Apple also use what they receive for
+        purposes of their own, as their policies explain. Discord is a chat
+        service we use ourselves: what is posted in our channel is held by
+        Discord under its own terms.
+      </p>
+      <p className="copy">
+        The database with your account, your frames and your scenes is in
+        Germany, and so are its backups. The files of the service (scene
+        files, pictures, frame snapshots, photos) are in Cloudflare&rsquo;s
+        object storage. Where a provider above is outside the EEA, the transfer
+        is covered by the European Commission&rsquo;s Standard Contractual
+        Clauses and, for US providers, by the EU-US Data Privacy Framework
+        where they are certified.
       </p>
       <p className="copy">
         We will also disclose data if a law or a valid court order requires it.
@@ -250,7 +337,15 @@ export default function PrivacyPage() {
       <ul className="copy">
         <li>
           <strong>Account data</strong> — until you delete your account. Then
-          it goes, along with your frames, scenes, files and backups.
+          it goes, along with your frames, scenes, files, photos, chats and
+          backups.
+        </li>
+        <li>
+          <strong>Frame logs and metrics</strong> — 30 days.
+        </li>
+        <li>
+          <strong>Voice recordings</strong> — not kept. The text of what was
+          said stays in the chat.
         </li>
         <li>
           <strong>Sessions</strong> — until they expire or you sign out.
@@ -259,11 +354,17 @@ export default function PrivacyPage() {
           <strong>Security audit trail</strong> — kept after account deletion.
           The rows lose their link to the deleted account, but the events that
           record who did what to it — sign-ins, refused sign-in attempts,
-          password resets, deletion itself — keep the email address, IP
-          address and browser that performed them, because a security log that
-          forgets who acted cannot show that an account was abused. We keep
-          these entries for up to two years, then remove them. Nothing else
-          about you survives deletion.
+          password resets, approvals of a linked installation, deletion
+          itself — keep the email address, IP address and browser that
+          performed them, because a security log that forgets who acted cannot
+          show that an account was abused. We keep these entries for up to two
+          years, then remove them.
+        </li>
+        <li>
+          <strong>A photo that matched the abuse list</strong> — the record of
+          the match (the fingerprint, the time, the email address and the IP
+          address) is kept after the account is deleted, for as long as we may
+          have to answer for it to the authorities or to you.
         </li>
         <li>
           <strong>Payment records</strong> — which plan an account bought,
@@ -279,10 +380,14 @@ export default function PrivacyPage() {
           deleted accounts.
         </li>
         <li>
-          <strong>Analytics</strong> — retained by PostHog under their standard
-          retention.
+          <strong>Analytics and notices</strong> — retained by PostHog under
+          their standard retention. A message in our Discord channel stays
+          until we remove it, which we do for yours when you ask.
         </li>
       </ul>
+      <p className="copy">
+        Nothing else about you survives the deletion of your account.
+      </p>
 
       <h2>Your rights</h2>
       <p className="copy">
@@ -321,7 +426,10 @@ export default function PrivacyPage() {
         We do not make decisions about you by automated means with legal or
         similarly significant effects. Scenes submitted to the Scene Store are
         screened automatically for illegal and abusive content, and a rejection
-        there can be appealed by writing to us — a human will look.
+        there can be appealed by writing to us — a human will look. The same
+        goes for a photo upload that matches the abuse list: the upload is
+        refused and the account&rsquo;s photo uploads and share links stop
+        without a person deciding it, and a person looks when you write.
       </p>
 
       <h2>Children</h2>
@@ -335,8 +443,8 @@ export default function PrivacyPage() {
       <p className="copy">
         Passwords are stored hashed, never in plain text. Traffic is encrypted
         in transit. Credentials for your linked FrameOS installations are
-        encrypted at rest. Backups are encrypted in transit and stored on
-        access-controlled infrastructure in the EU. No system is perfect; if we
+        encrypted at rest. Backups are encrypted before they leave our server
+        and stored in the EU. No system is perfect; if we
         ever suffer a breach that puts you at risk, we will notify you and the
         supervisory authority as arts. 33-34 require.
       </p>

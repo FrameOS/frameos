@@ -9,8 +9,9 @@ cd "$(dirname "$0")/.."
 # email-verification tokens. Audit and consent events are kept
 # while their account exists; the security trail of a DELETED account (its
 # account_id went NULL with the deletion) is kept for the period the privacy
-# policy promises and then removed. Run periodically (e.g. daily via cron);
-# see docs/operational-runbooks.md.
+# policy promises and then removed, consent events included: they hold the
+# IP address and browser that approved. Run periodically (e.g. daily via
+# cron); see docs/operational-runbooks.md.
 
 # The URL never goes on a command line (ps / /proc show argv to every local
 # account): it becomes libpq's PG* environment and psql runs bare.
@@ -54,6 +55,15 @@ psql -v ON_ERROR_STOP=1 -v retention_days="$retention_days" \
 -- ON DELETE SET NULL, so these rows are exactly the ones the privacy policy
 -- says outlive the account for up to two years.
 DELETE FROM audit_events
+WHERE account_id IS NULL
+  AND created_at < now() - make_interval(days => :'orphan_audit_retention_days'::int);
+
+-- The approvals a deleted account gave to its linked installations are the
+-- same trail in another table: consent_events.account_id is ON DELETE SET
+-- NULL too and each row keeps the IP address and the browser that approved.
+-- Until 2026-12 nothing pruned them, so they outlived the two years the
+-- privacy policy promises.
+DELETE FROM consent_events
 WHERE account_id IS NULL
   AND created_at < now() - make_interval(days => :'orphan_audit_retention_days'::int);
 

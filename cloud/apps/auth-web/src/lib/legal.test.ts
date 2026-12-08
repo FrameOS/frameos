@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  getContactLanguages,
   getLegalEntity,
+  getProcessors,
   isLegalEntityConfigured,
   placeholder,
   processors,
@@ -53,6 +55,14 @@ describe("legal entity", () => {
     expect(isLegalEntityConfigured()).toBe(true);
     expect(getLegalEntity().name).toBe("Example Frames BV");
   });
+
+  it("says which languages the point of contact answers in", () => {
+    // Digital Services Act arts. 11 and 12: printed on the imprint.
+    expect(getContactLanguages()).toBe("English");
+
+    process.env.FRAMEOS_LEGAL_CONTACT_LANGUAGES = "English and Dutch";
+    expect(getContactLanguages()).toBe("English and Dutch");
+  });
 });
 
 describe("processor list", () => {
@@ -75,5 +85,57 @@ describe("processor list", () => {
     expect(names.some((name) => name.includes("PostHog"))).toBe(true);
     expect(names.some((name) => name.includes("Postmark"))).toBe(true);
     expect(names.some((name) => name.includes("Hetzner"))).toBe(true);
+  });
+
+  const row = (name: string) => {
+    const found = processors.find((processor) => processor.name.includes(name));
+    expect(found, `${name} is not listed`).toBeDefined();
+    return found!;
+  };
+
+  // The rows the 2026-12 audit found wrong or missing. Each said less than
+  // the provider sees, which is the direction that matters.
+  it("says Cloudflare carries every request and stores the files", () => {
+    // Every hostname is a proxied Cloudflare record and the object store is
+    // its R2 (docs/deployment.md): "No account data" was never true.
+    const cloudflare = row("Cloudflare");
+    expect(cloudflare.data).not.toMatch(/no account data/i);
+    expect(cloudflare.data).toMatch(/everything you and your frames send/i);
+    expect(cloudflare.data).toMatch(/photos/i);
+    expect(cloudflare.purpose).toMatch(/stores the service's files/i);
+  });
+
+  it("says OpenAI gets a voice chat's recording", () => {
+    // ai/voice.ts posts the PCM to /v1/audio/transcriptions.
+    const openai = row("OpenAI");
+    expect(openai.data).toMatch(/recording of what you said/i);
+    expect(openai.purpose).toMatch(/voice chat/i);
+  });
+
+  it("lists Discord, where the notices are read, and what a notice may hold", () => {
+    // PostHog workflows post the events of deployment.md "Operational
+    // Notifications" there; never a name or an address
+    // (signup-notifications.ts, the scene report route).
+    const discord = row("Discord");
+    expect(discord.data).toMatch(/never your name or your email address/i);
+    expect(row("PostHog").data).toMatch(/notices/i);
+  });
+
+  it("lists Microsoft exactly when PhotoDNA scans the uploads", () => {
+    // The row follows the switch that turns the scanner on
+    // (photos/scan.ts), so setting the key cannot leave the policy behind.
+    const names = (env: Record<string, string | undefined>) =>
+      getProcessors(env).map((processor) => processor.name);
+
+    expect(names({}).some((name) => name.includes("Microsoft"))).toBe(false);
+    expect(names({ PHOTODNA_SUBSCRIPTION_KEY: "  " })).toEqual(names({}));
+    const scanning = getProcessors({ PHOTODNA_SUBSCRIPTION_KEY: "key" });
+    expect(scanning.map((processor) => processor.name)).toContain(
+      "Microsoft (PhotoDNA)",
+    );
+    expect(scanning).toHaveLength(processors.length + 1);
+    for (const processor of scanning) {
+      expect(processor.privacyUrl).toMatch(/^https:\/\//);
+    }
   });
 });

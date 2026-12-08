@@ -12,25 +12,24 @@ afterEach(() => {
   vi.unstubAllGlobals();
   delete process.env.NEXT_PUBLIC_POSTHOG_KEY;
   delete process.env.NEXT_PUBLIC_POSTHOG_HOST;
+  delete process.env.FRAMEOS_CLOUD_APP_URL;
 });
 
 describe("notifyNewCloudUser", () => {
-  const input = {
-    accountId: "acc-1",
-    analyticsConsent: "granted" as const,
-    displayName: "Ada",
-    email: "ada@example.com",
-    provider: "password",
-  };
+  const input = { accountId: "acc-1", provider: "password" };
 
   it("does nothing when PostHog is not configured", async () => {
     await notifyNewCloudUser(input);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("captures a signup event keyed on the account id", async () => {
+  // The whole event, so that a name or an address cannot come back as one
+  // more property: the notice reaches a Discord channel, and the privacy
+  // page says it names nobody. The admin link is how an operator sees who.
+  it("captures a signup event keyed on the account id, naming nobody", async () => {
     process.env.NEXT_PUBLIC_POSTHOG_KEY = "phc_test";
     process.env.NEXT_PUBLIC_POSTHOG_HOST = "https://ph.example";
+    process.env.FRAMEOS_CLOUD_APP_URL = "https://cloud.example";
     fetchMock.mockResolvedValue(new Response(null, { status: 200 }));
 
     await notifyNewCloudUser(input);
@@ -44,30 +43,11 @@ describe("notifyNewCloudUser", () => {
       event: "cloud user signed up",
       properties: {
         $lib: "frameos-cloud-auth-web",
-        display_name: "Ada",
-        email: "ada@example.com",
+        admin_url: "https://cloud.example/admin/billing/customers?account=acc-1",
         provider: "password",
       },
     });
   });
-
-  // The privacy page's processor list does not have PostHog seeing a
-  // signup address for someone who declined analytics, or never answered.
-  it.each([["denied" as const], [undefined]])(
-    "leaves the email and name out when consent is %s",
-    async (analyticsConsent) => {
-      process.env.NEXT_PUBLIC_POSTHOG_KEY = "phc_test";
-      fetchMock.mockResolvedValue(new Response(null, { status: 200 }));
-
-      await notifyNewCloudUser({ ...input, analyticsConsent });
-
-      const [, init] = fetchMock.mock.calls[0]!;
-      expect(JSON.parse(String(init?.body)).properties).toEqual({
-        $lib: "frameos-cloud-auth-web",
-        provider: "password",
-      });
-    },
-  );
 
   it("never throws", async () => {
     process.env.NEXT_PUBLIC_POSTHOG_KEY = "phc_test";

@@ -3,7 +3,7 @@ import { getLegalEntity, placeholder } from "../../../src/lib/legal";
 
 export const metadata = { title: "Terms of Service" };
 
-const lastUpdated = "5 November 2026";
+const lastUpdated = "8 December 2026";
 
 export default function TermsPage() {
   const entity = getLegalEntity();
@@ -104,10 +104,13 @@ export default function TermsPage() {
         the limit.
       </p>
       <p className="copy">
-        Within 14 days of your first payment for a plan you can ask for it back
-        in full, without giving a reason. If you are a consumer in the EU or
-        the UK this is also your statutory right of withdrawal. The full rules
-        are in the <a href="/legal/refunds">refund policy</a>.
+        Within 14 days of your first payment for a plan you can withdraw from
+        it and get that payment back in full, without giving a reason: with
+        the &ldquo;Withdraw from contract&rdquo; button on the Usage page of
+        your account, which is there for those 14 days, or by writing to us.
+        If you are a consumer in the EU or the UK this is also your statutory
+        right of withdrawal. The full rules are in the{" "}
+        <a href="/legal/refunds">refund policy</a>.
       </p>
       <p className="copy">
         If a payment fails, the card is tried again over the following days.
@@ -181,11 +184,17 @@ export default function TermsPage() {
         account&rsquo;s ability to publish, or the account itself.
       </p>
       <p className="copy">
-        We will tell you why, and you can appeal by replying to us — a human
-        will look at it. If content is removed because it is illegal rather
-        than merely against these terms, we may be required to keep a record of
-        it and to inform the authorities. Anyone can report a scene using the
-        report button on its page.
+        We will tell you why, by email, and you can appeal by replying to
+        us — a human will look at it. If content is removed because it is
+        illegal rather than merely against these terms, we may be required to
+        keep a record of it and to inform the authorities.
+      </p>
+      <p className="copy">
+        Anyone can report a scene: with the report button on its page when
+        signed in, or by writing to{" "}
+        <a href={`mailto:${entity.contactEmail}`}>{entity.contactEmail}</a>{" "}
+        with the scene&rsquo;s address and what is wrong with it. We tell you
+        what we decided, and you can reply if you think we got it wrong.
       </p>
 
       <h2>7. Availability</h2>

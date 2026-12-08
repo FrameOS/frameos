@@ -8,6 +8,8 @@
 // name is worse than one that says out loud it is incomplete: the missing
 // name is exactly the part the law requires.
 
+import { activePhotoScanners } from "./photos/scan";
+
 export const placeholder = "[TO BE COMPLETED]";
 
 function entityValue(name: string) {
@@ -88,6 +90,14 @@ export function getSupervisoryAuthority() {
   };
 }
 
+// The languages the contact address is answered in. The Digital Services
+// Act (arts. 11 and 12) has a hosting service name them beside its point of
+// contact, and one must be an official language of the country it is
+// established in: set this to what the operator can really answer in.
+export function getContactLanguages(): string {
+  return optionalEntityValue("FRAMEOS_LEGAL_CONTACT_LANGUAGES") ?? "English";
+}
+
 export type Processor = {
   /** What it does for us, in plain language. */
   purpose: string;
@@ -100,13 +110,26 @@ export type Processor = {
 };
 
 // Every third party that can see personal data, audited against the code:
-// grep for outbound hosts in apps/auth-web and apps/frame-hub. Keep this list
-// in step with that — it is the promise the privacy policy makes, and a
-// processor added in code but not here is a straightforward GDPR breach.
+// grep for outbound hosts in apps/auth-web and apps/frame-hub, and read what
+// stands between a visitor and the origin (docs/deployment.md, "DNS and
+// Reverse Proxy" and "Object Storage"). Keep this list in step with both — it
+// is the promise the privacy policy makes, and a processor added in code but
+// not here is a straightforward GDPR breach. So is new data sent to one that
+// is listed: the 2026-12 audit found Cloudflare described as seeing "no
+// account data" while every request went through its proxy and every stored
+// file sat in its R2, and OpenAI's row without the voice chat's recordings.
+// The record of processing (cloud/docs/records-of-processing.md) repeats
+// this list with what each contract is; change the two together.
 //
 // Stripe takes the payments for paid plans (docs/billing.md). It is listed
 // as optional: it only ever hears of someone who buys a plan, which the
 // privacy page's "Paying for a plan" says, with Stripe's own controller role.
+//
+// Discord is where the operator reads the notices of
+// docs/deployment.md "Operational Notifications": PostHog workflows post
+// them, auth-web never talks to Discord. A notice holds what its event holds,
+// so no event names a person: no name, no email address
+// (signup-notifications.ts is the rule; the scene report follows it).
 export const processors: Processor[] = [
   {
     data: "Everything you store: account, frames, scenes, uploaded files, backups.",
@@ -116,12 +139,28 @@ export const processors: Processor[] = [
     purpose: "Hosting of the servers and the encrypted off-site backups.",
   },
   {
-    data: "Pages visited, clicks, and error reports. Never page URLs that contain a token, and never element attributes.",
+    data: "In transit: your IP address and everything you and your frames send to the service and get back. At rest: scene files and pictures, snapshots of what your frames show, and your photos.",
+    location: "Global network",
+    name: "Cloudflare",
+    privacyUrl: "https://www.cloudflare.com/privacypolicy/",
+    purpose:
+      "The network in front of the service: every request reaches our servers through it, which keeps attacks off them. It also stores the service's files, delivers the public ones, and runs the anti-abuse check on the signup and password-reset forms.",
+  },
+  {
+    data: "If you accepted analytics: pages visited, clicks, and error reports from your browser. Never page URLs that contain a token, and never element attributes. Whatever you answered: error reports from our servers and the notices described under “Notices to us”, under an identifier for your account and without your name or email address.",
     location: "EU region (eu.i.posthog.com)",
     name: "PostHog",
     privacyUrl: "https://posthog.com/privacy",
     purpose:
-      "Product analytics and error tracking — how the service is used and what breaks.",
+      "Product analytics and error tracking (how the service is used and what breaks), and passing on the notices we get about events in the service.",
+  },
+  {
+    data: "What a notice holds: an identifier for your account, the name of a frame or a scene, a plan and what was paid for it. Never your name or your email address.",
+    location: "United States",
+    name: "Discord",
+    privacyUrl: "https://discord.com/privacy",
+    purpose:
+      "The private channel where we read the notices described under “Notices to us”.",
   },
   {
     data: "Your email address and the message body.",
@@ -129,7 +168,7 @@ export const processors: Processor[] = [
     name: "Postmark (ActiveCampaign)",
     privacyUrl: "https://postmarkapp.com/eu-privacy",
     purpose:
-      "Sending account email: address verification and password resets.",
+      "Sending account email: address verification, password resets, security notices, and the confirmation of a withdrawal from a paid plan.",
   },
   {
     data: "Your email address, name, billing address, VAT number and card, the plan you buy and an identifier for your account.",
@@ -140,21 +179,13 @@ export const processors: Processor[] = [
     purpose: "Taking payments for paid plans, the invoices and receipts, and working out the VAT. Only if you buy a plan.",
   },
   {
-    data: "Your IP address and a challenge token. No account data.",
-    location: "Global network",
-    name: "Cloudflare",
-    privacyUrl: "https://www.cloudflare.com/privacypolicy/",
-    purpose:
-      "Content delivery and the anti-abuse check on the signup and password-reset forms.",
-  },
-  {
-    data: "The text and images you submit for publication, and your prompts.",
+    data: "The text and images you submit for publication. In an AI chat: what you type, the scene you are working on, pictures of how it renders, and the name, panel and scene list of the frame it is for. In a voice chat: the recording of what you said.",
     location: "United States",
     name: "OpenAI",
     optional: true,
     privacyUrl: "https://openai.com/policies/privacy-policy",
     purpose:
-      "Moderating and categorising scenes published to the Scene Store, and answering AI chat requests you start.",
+      "Moderating and categorising scenes published to the Scene Store, answering AI chat requests you start, and turning what you say to a frame's voice chat into text.",
   },
   {
     data: "Your Google account identifier and email address.",
@@ -175,3 +206,26 @@ export const processors: Processor[] = [
       "Sign in with Apple, only if you choose that button instead of a password.",
   },
 ];
+
+// Microsoft sees a copy of every uploaded photo, but only on a deployment
+// that scans with PhotoDNA (photos/scan.ts). Listed by the same switch that
+// turns the scanner on, so setting the key cannot leave the policy behind.
+export const photoDnaProcessor: Processor = {
+  data: "A small copy of each photo you upload.",
+  location: "United States",
+  name: "Microsoft (PhotoDNA)",
+  optional: true,
+  privacyUrl: "https://privacy.microsoft.com/privacystatement",
+  purpose:
+    "Checking every uploaded photo against known child sexual abuse material before it is stored.",
+};
+
+/** The processors of this deployment: the list above, plus the ones a
+ * setting switches on. What the privacy policy prints. */
+export function getProcessors(
+  env: Record<string, string | undefined> = process.env,
+): Processor[] {
+  return activePhotoScanners(env).includes("photodna")
+    ? [...processors, photoDnaProcessor]
+    : processors;
+}

@@ -139,12 +139,15 @@ async function handlePost(request: NextRequest, context: RouteContext) {
   // Heads-up to the moderation channel; the report itself already succeeded.
   // The PostHog event is the only sink: the Discord message is a PostHog
   // webhook on it (docs/deployment.md, "PostHog").
+  //
+  // It names nobody, the rule of signup-notifications.ts (until 2026-12 it
+  // carried the reporter's email address): /admin/reports, behind
+  // `reports_url`, shows who it was.
   const sceneUrl = new URL(`/s/${scene.slug}`, getScenesBaseUrl()).toString();
   const reportsUrl = new URL("/admin/reports", getAccountBaseUrl()).toString();
   await capturePostHogEvent(storeSceneReportedEvent, session.accountId, {
     reason: reason.slice(0, 500),
     report_id: created.id,
-    reporter_email: session.email,
     reports_url: reportsUrl,
     scene_id: scene.id,
     scene_name: scene.name,

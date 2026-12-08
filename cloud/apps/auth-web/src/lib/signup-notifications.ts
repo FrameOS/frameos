@@ -2,20 +2,18 @@
 // (any provider): a server-side PostHog capture (posthog-capture.ts). The
 // "new user" Discord message is a PostHog webhook on this event.
 //
-// The email address and name go along only when the person accepted
-// analytics on the cookie banner (analytics-consent.ts). The privacy page
-// lists what PostHog sees, and a signup address is not on that list for
-// someone who declined, or who never answered.
+// It names nobody. The event travels under the account's id and ends up as
+// a message in a Discord channel, which is no processor of ours and keeps
+// what is posted, so neither the name nor the email address goes along,
+// whatever the person answered on the cookie banner (until 2026-12 both did
+// for someone who had accepted analytics). `admin_url` is how an operator
+// sees who it is: the customer statement, behind the admin sign-in.
 
-import type { ConsentChoice } from "./analytics-consent";
 import { capturePostHogEvent } from "./posthog-capture";
+import { customerStatementUrl } from "./plan-notifications";
 
 export type NewCloudUserInput = {
   accountId: string;
-  /** The analytics answer the signup request carried (its consent cookie). */
-  analyticsConsent: ConsentChoice | undefined;
-  displayName?: string | undefined;
-  email?: string | undefined;
   provider: string;
 };
 
@@ -23,10 +21,8 @@ export const newCloudUserEvent = "cloud user signed up";
 
 // Never throws; safe to call without awaiting.
 export async function notifyNewCloudUser(input: NewCloudUserInput) {
-  const identified = input.analyticsConsent === "granted";
   await capturePostHogEvent(newCloudUserEvent, input.accountId, {
-    display_name: identified ? input.displayName : undefined,
-    email: identified ? input.email : undefined,
+    admin_url: customerStatementUrl(input.accountId),
     provider: input.provider,
   });
 }

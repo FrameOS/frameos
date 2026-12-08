@@ -19,7 +19,7 @@
     "drizzle-orm": "^0.45.4",
     "jose": "^6.2.3",
     "postgres": "^3.4.9",
-    "ws": "^8.18.3"
+    "ws": "^8.23.0"
   },
   "devDependencies": {
     "@types/node": "^25.9.2",

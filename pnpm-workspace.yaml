@@ -28,7 +28,10 @@ overrides:
   qs@6: '^6.16.1'
   svgo@4: '^4.1.0'
   nanoid@3: '>=3.3.18 <4'
-  dompurify@3: '^3.4.17'
+  dompurify@3: '^3.5.0'
+  # The frame hub's WebSocket server: memory exhaustion through unbounded
+  # automatic pongs before 8.23.0.
+  ws@8: '^8.23.0'
   '@babel/core@7': '>=7.29.6 <8'
   '@babel/plugin-transform-modules-systemjs@7': '>=7.29.4 <8'
   browserslist@4: '^4.28.7'

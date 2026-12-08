@@ -194,8 +194,13 @@ Three windows, all in days, overridable in `/etc/frameos-cloud/cleanup.env`
 | `FRAMEOS_CLOUD_FRAME_LOG_RETENTION_DAYS` | 30 | `frame_logs` |
 | `FRAMEOS_CLOUD_FRAME_METRICS_RETENTION_DAYS` | 30 | `frame_metrics` |
 
-Audit and consent events are never deleted by this job, and neither are
-revoked frames (the owner's record of a device that existed). A manual run:
+Audit and consent events of a live account are never deleted by this job,
+and neither are revoked frames (the owner's record of a device that existed).
+What a DELETED account left in those two tables (`account_id` went NULL with
+the deletion; the rows keep the email, IP address and browser that acted) goes
+after `FRAMEOS_CLOUD_ORPHAN_AUDIT_RETENTION_DAYS` (default 730, the two years
+the privacy policy promises). Consent events joined that rule in 2026-12:
+until then nothing pruned them. A manual run:
 `systemctl start frameos-cloud-cleanup.service`; the log is in
 `journalctl -u frameos-cloud-cleanup`.
 
@@ -332,9 +337,21 @@ front of it.
   rows keep the email, IP and user agent that acted, which is what makes the
   trail useful after the fact. The privacy policy says so, promises up to
   two years, and `scripts/db-cleanup.sh` prunes orphaned rows after
-  `FRAMEOS_CLOUD_ORPHAN_AUDIT_RETENTION_DAYS` (default 730). Superadmins
-  cannot self-delete (the panel must keep a way in) — hand the flag over
-  first.
+  `FRAMEOS_CLOUD_ORPHAN_AUDIT_RETENTION_DAYS` (default 730), from
+  `consent_events` (the approvals of linked installations, with IP address
+  and browser) as well. A `photo_scan_hits` row outlives the account on
+  purpose, with the email and IP address: it is evidence, and the policy
+  says so. Superadmins cannot self-delete (the panel must keep a way in) —
+  hand the flag over first.
+- **What deletion does not reach by itself**: the notices of
+  [deployment.md](deployment.md) "Operational Notifications". PostHog keeps
+  its events under the account's id, and the Discord channel keeps the
+  messages. Neither holds a name or an email address since 2026-12 (older
+  signup and report notices do), but a frame's or a scene's name can be as
+  personal. The policy promises that someone's messages are removed when
+  they ask: on an erasure request, delete the person in PostHog (Persons →
+  the account id → Delete person and events) and the Discord messages about
+  that account.
 - **What an operator still has to do**: rectification, restriction, objection,
   and anything the export does not cover. One month to respond (art. 12(3)).
 - **Backups**: deleted data persists in off-site backups for up to 30 days
@@ -353,3 +370,102 @@ If a session cookie is suspected stolen:
 2. To force-logout an entire account:
    `UPDATE sessions SET revoked_at = now() WHERE account_id = $1 AND revoked_at IS NULL;`
 3. Review `audit_events` for actions taken during the compromise window.
+
+## Scene Store Moderation
+
+The Digital Services Act treats the Scene Store as a hosting service at any
+size, and two of its duties are mail the app sends by itself
+(`src/lib/moderation-notices.ts`):
+
+- **Pulling a scene** (`/admin/scenes`) mails its publisher a statement of
+  reasons (art. 17): what was done, the reason typed in the pull dialog, the
+  ground (section 5 of the terms), whether it had been reported, that a
+  person decided, and where to contest it. **Write the reason for the
+  publisher**: it is quoted as it is. A scene that is illegal rather than
+  against the terms gets the law it breaks named in the reason. Sent once per
+  pull; restoring sends nothing.
+- **Resolving a report** (`/admin/reports`) mails the reporter the decision
+  (art. 16(5)): removed if the scene is pulled by then, left in the store if
+  it is not. So pull first, resolve after.
+
+A failed send never undoes the decision; it is a
+`store.scene_pulled_notice_failed` or `store.report_decision_notice_failed`
+error to follow up by hand. A notice that arrives by email instead of the
+report button (the imprint's point of contact) gets the same two answers,
+written by hand: that it arrived, and what was decided.
+
+Content that points to a crime threatening someone's life or safety is
+reported to the police (art. 18). A photo upload that matches the abuse list
+is such a case: `/admin/photos` lists each match with its time, fingerprint,
+account and IP address.
+
+## A Withdrawal From a Paid Plan
+
+"Withdraw from contract" on the usage page ([billing.md](billing.md)
+"Withdrawing within 14 days") takes the customer's statement and moves no
+money. It mails support ("Withdrawal submitted: …", with the account id and
+the customer statement's link) and sends `cloud plan withdrawal submitted`.
+The rest is by hand, **within 14 days of the statement**:
+
+1. Open the customer statement from the mail, then the customer in Stripe.
+2. Refund the plan's first payment in full, tax included. A statement made
+   in the function's extra days (it stays open 21 days, so that it never
+   closes before the legal period does) is refunded like any other.
+3. Cancel the subscription in Stripe **immediately**, not at period end: the
+   contract is over. The function already set it to stop at the end of the
+   period; if the mail says it could not, this step is urgent.
+4. The webhooks book the refund and the end; `cloud plan refunded` and
+   `cloud plan ended` confirm both.
+
+A withdrawal that arrives by email or letter instead (the refund policy has
+the form) gets the same refund and the same cancellation, after an answer
+that it arrived, with the date it did.
+
+## Personal Data Breach
+
+A breach is any loss of control over personal data (GDPR art. 4(12)), not only
+an attack: a database dump or backup someone else could read, a lost laptop
+that holds production keys, a bug that shows one account another's frames or
+photos, an account taken over, mail sent to the wrong person, data destroyed
+with no copy.
+
+**The clock is 72 hours** from the moment we are reasonably sure it happened
+(art. 33) to tell the Belgian Data Protection Authority, unless the breach is
+unlikely to put anyone at risk. A late notice needs its reasons, and a first
+notice may be incomplete: send what is known and add to it.
+
+1. **Contain it, keep the evidence.** Revoke what was exposed with the
+   runbooks above (sessions, linked-client tokens, keys) and do not wipe the
+   journal, `audit_events` or the host: they are how the scope is established.
+2. **Open the register entry at once**, whatever the outcome: art. 33(5) has
+   every breach on record, notified or not. The register is in the private
+   ops notes ("FrameOS Cloud breach register"), never in this repository. One
+   entry holds: when it happened and when we knew, what happened, which data
+   and roughly how many people and records, the likely consequences, what was
+   done, and whether the authority and the people were told, with the reason
+   when they were not.
+3. **Assess the risk to the people**, not to us. What the service holds:
+   email addresses and password hashes, the audit trail's IP addresses, frame
+   snapshots and photos (people's homes and families), chats, and the keys
+   they saved for other services (OpenAI, Home Assistant, Immich), which give
+   access well beyond FrameOS. Card data is Stripe's and never here.
+   - No real risk (ciphertext without its key, data already public): the
+     register entry is all.
+   - A risk: notify the authority.
+   - A high risk (photos, saved keys, readable credentials): also tell the
+     people (art. 34).
+4. **Notify the authority** through the data breach form on
+   dataprotectionauthority.be, with what art. 33(3) lists: the nature of the
+   breach, the categories and approximate numbers of people and records, the
+   contact point (`FRAMEOS_LEGAL_CONTACT_EMAIL`), the likely consequences,
+   and the measures taken or planned.
+5. **Tell the people affected**, without undue delay, in plain words: what
+   happened, which of their data, what we did, and what they should do
+   (change the password, rotate the keys they saved here). By email to the
+   account's address; a banner in the app does not reach someone who never
+   signs in.
+6. **A processor's breach is ours to notify.** Hetzner, Cloudflare, PostHog,
+   Postmark and OpenAI must tell us of theirs ([records of
+   processing](records-of-processing.md)); the 72 hours start when they do.
+7. **Afterwards**: the fix, a regression test, and what stays open in
+   `docs/security-todo.md`.

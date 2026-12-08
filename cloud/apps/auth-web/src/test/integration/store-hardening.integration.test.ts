@@ -45,6 +45,34 @@ const cookieJar = vi.hoisted(() => new Map<string, string>());
 // there is no cookie; route handlers get the same header on the NextRequest.
 const requestHeaders = vi.hoisted(() => new Map<string, string>());
 
+// What reaches PostHog (and from there the moderation channel on Discord),
+// and what is mailed. Both do nothing in a test environment anyway (no key,
+// no Postmark token), so recording them changes no other test here.
+const captured = vi.hoisted(
+  () => [] as { event: string; properties: Record<string, unknown> }[],
+);
+const sent = vi.hoisted(
+  () => [] as { subject: string; textBody: string; to: string }[],
+);
+
+vi.mock("../../lib/posthog-capture", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  capturePostHogEvent: async (
+    event: string,
+    _distinctId: string,
+    properties: Record<string, unknown>,
+  ) => {
+    captured.push({ event, properties });
+  },
+}));
+
+vi.mock("../../lib/email", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  sendEmail: async (message: { subject: string; textBody: string; to: string }) => {
+    sent.push(message);
+  },
+}));
+
 vi.mock("next/headers", () => ({
   cookies: async () => ({
     get: (name: string) => {
@@ -68,6 +96,8 @@ beforeEach(async () => {
   resetRateLimitForTests();
   cookieJar.clear();
   requestHeaders.clear();
+  captured.length = 0;
+  sent.length = 0;
   const tables = await db.execute<{ tablename: string }>(
     sql`select tablename from pg_tables where schemaname = 'public'`,
   );
@@ -752,6 +782,105 @@ describe("scene reports", () => {
     const [after] = await db.select().from(storeSceneReports);
     expect(after?.status).toBe("resolved");
     expect(after?.resolvedByAccountId).toBe(adminId);
+  });
+
+  it("never names the reporter in the notice", async () => {
+    // The privacy policy's rule for every notice (signup-notifications.ts):
+    // it reaches PostHog and Discord under the account's id and names
+    // nobody, whatever was answered on the cookie banner. Until 2026-12 this
+    // one sent the reporter's email address.
+    const { accessToken } = await linkClient(publishScopes);
+    const first = (
+      await readJson(await publish(accessToken, { visibility: "public" }))
+    ).scene as { id: string };
+    const second = (
+      await readJson(
+        await publish(accessToken, { name: "Second", visibility: "public" }),
+      )
+    ).scene as { id: string };
+
+    // A real sign-in puts the address in the session, which is where the
+    // route reads it; this file's signIn() leaves it out.
+    const reporterId = await signIn();
+    cookieJar.set(
+      sessionCookieName,
+      await createSession(db, {
+        accountId: reporterId,
+        email: "reporter@example.com",
+        providerIssuer: issuer,
+        providerSubject: `hardening-user-${userCounter}`,
+      }),
+    );
+    for (const [sceneId, cookie] of [
+      [first.id, undefined],
+      [second.id, "frameos_analytics_consent=granted"],
+    ] as const) {
+      const response = await reportScene(
+        request(`/api/store/scenes/${sceneId}/report`, "POST", {
+          body: { reason: "Looks malicious" },
+          headers: { origin: baseUrl, ...(cookie ? { cookie } : {}) },
+        }),
+        ctx({ sceneId }),
+      );
+      expect((await readJson(response)).status).toBe("reported");
+    }
+
+    const notices = captured.filter(
+      (entry) => entry.event === "store scene reported",
+    );
+    expect(notices).toHaveLength(2);
+    for (const notice of notices) {
+      expect(JSON.stringify(notice.properties)).not.toContain("reporter@example.com");
+      expect(notice.properties.reports_url).toMatch(/\/admin\/reports$/);
+    }
+  });
+
+  it("tells the reporter what was decided when a report is closed", async () => {
+    // Digital Services Act art. 16(5). The decision is the scene's state as
+    // the report is closed: left in the store here.
+    const { accessToken } = await linkClient(publishScopes);
+    const scene = (
+      await readJson(await publish(accessToken, { visibility: "public" }))
+    ).scene as { id: string };
+
+    const reporterId = await signIn();
+    await reportScene(
+      request(`/api/store/scenes/${scene.id}/report`, "POST", {
+        body: { reason: "Looks malicious" },
+        headers: { origin: baseUrl },
+      }),
+      ctx({ sceneId: scene.id }),
+    );
+    const [reporter] = await db
+      .select({ email: accounts.primaryEmail })
+      .from(accounts)
+      .where(eq(accounts.id, reporterId));
+    const [report] = await db.select().from(storeSceneReports);
+
+    const adminId = await signIn();
+    await db
+      .update(accounts)
+      .set({ isSuperadmin: true })
+      .where(eq(accounts.id, adminId));
+    sent.length = 0;
+    const resolve = () =>
+      adminPatchReport(
+        request(`/api/admin/reports/${report!.id}`, "PATCH", {
+          body: { status: "resolved" },
+          headers: { origin: baseUrl },
+        }),
+        ctx({ reportId: report!.id }),
+      );
+    expect((await resolve()).status).toBe(200);
+
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.to).toBe(reporter!.email);
+    expect(sent[0]!.subject).toContain("Your report of");
+    expect(sent[0]!.textBody).toContain("We left the scene in the store");
+
+    // Closing a closed report writes to nobody again.
+    expect((await resolve()).status).toBe(200);
+    expect(sent).toHaveLength(1);
   });
 
   it("rejects reports on private scenes and from signed-out visitors", async () => {

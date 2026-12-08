@@ -59,6 +59,19 @@ vi.mock("undici", async (importOriginal) => ({
 
 const cookieJar = vi.hoisted(() => new Map<string, string>());
 
+// What is mailed. Nothing leaves a test anyway (no Postmark token); recorded
+// for the moderation notices.
+const sentEmails = vi.hoisted(
+  () => [] as { subject: string; textBody: string; to: string }[],
+);
+
+vi.mock("../../lib/email", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  sendEmail: async (message: { subject: string; textBody: string; to: string }) => {
+    sentEmails.push(message);
+  },
+}));
+
 // The "My scenes" page renders client components (zip upload, row
 // actions) that read the app router; renderToStaticMarkup has none mounted.
 vi.mock("next/navigation", async (importOriginal) => ({
@@ -1199,14 +1212,32 @@ describe("store publish and distribution", () => {
       .set({ isSuperadmin: true })
       .where(eq(accounts.id, accountId));
 
-    const pulled = await adminPatchScene(
-      request(`/api/admin/scenes/${sceneId}`, "PATCH", {
-        body: { pulled_reason: "malware report", status: "pulled" },
-        headers: { origin: baseUrl },
-      }),
-      ctx(sceneId),
-    );
+    const pull = () =>
+      adminPatchScene(
+        request(`/api/admin/scenes/${sceneId}`, "PATCH", {
+          body: { pulled_reason: "malware report", status: "pulled" },
+          headers: { origin: baseUrl },
+        }),
+        ctx(sceneId),
+      );
+    sentEmails.length = 0;
+    const pulled = await pull();
     expect(pulled.status).toBe(200);
+
+    // The publisher is told, with the reasons (Digital Services Act art. 17,
+    // moderation-notices.ts), once: a second pull of a pulled scene is not a
+    // second letter.
+    const [publisher] = await db
+      .select({ email: accounts.primaryEmail })
+      .from(accounts)
+      .where(eq(accounts.id, accountId));
+    expect(sentEmails).toHaveLength(1);
+    expect(sentEmails[0]!.to).toBe(publisher!.email);
+    expect(sentEmails[0]!.subject).toContain("was removed from the Scene Store");
+    expect(sentEmails[0]!.textBody).toContain("Why: malware report");
+    expect(sentEmails[0]!.textBody).toContain("We found it in our own review");
+    expect((await pull()).status).toBe(200);
+    expect(sentEmails).toHaveLength(1);
 
     const repo = await readJson(
       await getRepositoryJson(request("/api/store/repository.json", "GET")),

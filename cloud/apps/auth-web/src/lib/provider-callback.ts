@@ -10,7 +10,6 @@ import {
   type SocialProviderKey,
 } from "@frameos-cloud/db";
 import { NextRequest, NextResponse } from "next/server";
-import { consentCookieName, parseConsent } from "./analytics-consent";
 import { authCookieNames, cookieOptions } from "./auth-cookies";
 import { getBaseUrl } from "./env";
 import { resolveProviderSignIn, type ProviderClaims } from "./provider-account";
@@ -117,13 +116,7 @@ export async function finishProviderWebSignIn(
   // announces itself. Fire-and-forget: notifyNewCloudUser never throws and
   // no-ops without its env vars.
   if (resolution.created) {
-    void notifyNewCloudUser({
-      accountId,
-      analyticsConsent: parseConsent(request.cookies.get(consentCookieName)?.value),
-      displayName: claims.name,
-      email: claims.email,
-      provider: providerKey,
-    });
+    void notifyNewCloudUser({ accountId, provider: providerKey });
   }
 
   const outcome = await completeFirstFactor(db, {

@@ -184,13 +184,7 @@ export async function POST(request: NextRequest) {
     await setIdentityProviderToken(db, config.authUrl, claims.sub, providerToken);
   }
   if (resolution.created) {
-    void notifyNewCloudUser({
-      accountId,
-      analyticsConsent: undefined,
-      displayName: name,
-      email: claims.email,
-      provider: appleProviderKey,
-    });
+    void notifyNewCloudUser({ accountId, provider: appleProviderKey });
   }
 
   const outcome = await completeFirstFactor(db, {

@@ -2191,6 +2191,36 @@ export const providerPayments = pgTable(
   }),
 );
 
+// A consumer's withdrawal from the contract for a paid plan (migration 0088;
+// cloud/docs/billing.md "Withdrawing within 14 days"): the statement the
+// online withdrawal function took, one per subscription. Not a ledger table:
+// it holds a name and an address, moves no money, and goes with the account.
+export const planWithdrawals = pgTable(
+  "plan_withdrawals",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => accounts.id, { onDelete: "cascade" }),
+    // The payment provider's subscription the statement is about.
+    subscriptionRef: text("subscription_ref").notNull(),
+    planCode: text("plan_code").notNull(),
+    // What the consumer confirmed: their name, and the address the
+    // acknowledgement was sent to (null when the account has none).
+    name: text("name").notNull(),
+    email: text("email"),
+    submittedAt: timestamp("submitted_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => ({
+    accountIdx: index("plan_withdrawals_account_idx").on(table.accountId),
+    subscriptionUnique: uniqueIndex("plan_withdrawals_subscription_unique").on(
+      table.subscriptionRef,
+    ),
+  }),
+);
+
 // Photos (migration 0059, docs/photos.md): one library per account. Files and
 // folders are both rows (folders explicit, so an empty album exists); the
 // bytes are in the object store under random keys.

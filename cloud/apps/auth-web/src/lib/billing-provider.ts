@@ -381,7 +381,8 @@ export async function latestProviderSubscription(
   return row;
 }
 
-async function liveProviderSubscription(db: Database, mode: StripeMode, accountId: string) {
+/** That subscription while it still runs (a scheduled cancellation included). */
+export async function liveProviderSubscription(db: Database, mode: StripeMode, accountId: string) {
   const row = await latestProviderSubscription(db, mode, accountId);
   return row && liveStatuses.has(row.status) ? row : undefined;
 }

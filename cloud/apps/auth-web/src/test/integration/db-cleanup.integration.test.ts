@@ -2,9 +2,11 @@ import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import {
   accounts,
+  auditEvents,
+  consentEvents,
   createDb,
   emailVerificationTokens,
   frameDeviceScenes,
@@ -164,6 +166,55 @@ describe.skipIf(!hasPsql)("scripts/db-cleanup.sh", () => {
     expect(keptFrames.has(frameIds["fresh-ready"]!)).toBe(true);
     expect(keptFrames.has(frameIds["old-imported"]!)).toBe(true);
     expect(keptFrames.has(frameIds["old-dismissed"]!)).toBe(true);
+  });
+
+  it("drops what a deleted account left in the audit and consent trails after two years, and nothing else", async () => {
+    // Both tables are ON DELETE SET NULL, so a NULL account is a deleted one.
+    // The privacy policy promises "up to two years"; consent events keep the
+    // IP address and browser that approved, and until 2026-12 nothing ever
+    // removed them.
+    const owner = await account();
+    const marker = `cleanup-trail-${Date.now()}`;
+    for (const [label, accountId, ageDays] of [
+      ["gone-old", null, 800],
+      ["gone-recent", null, 100],
+      ["live-old", owner, 800],
+    ] as const) {
+      const createdAt = new Date(Date.now() - ageDays * day);
+      await db.insert(auditEvents).values({
+        accountId,
+        actor: { marker },
+        createdAt,
+        eventType: `test.${label}`,
+      });
+      await db.insert(consentEvents).values({
+        accountId,
+        createdAt,
+        decision: "approved",
+        ipAddress: "203.0.113.7",
+        scopes: [label],
+        userAgent: marker,
+      });
+    }
+
+    runCleanup();
+
+    const audits = await db
+      .select({ eventType: auditEvents.eventType })
+      .from(auditEvents)
+      .where(sql`${auditEvents.actor} ->> 'marker' = ${marker}`);
+    expect(audits.map((row) => row.eventType).sort()).toEqual([
+      "test.gone-recent",
+      "test.live-old",
+    ]);
+    const consents = await db
+      .select({ scopes: consentEvents.scopes })
+      .from(consentEvents)
+      .where(eq(consentEvents.userAgent, marker));
+    expect(consents.map((row) => row.scopes[0]).sort()).toEqual([
+      "gone-recent",
+      "live-old",
+    ]);
   });
 
   it("refuses a retention that would delete rows still in their window", async () => {
