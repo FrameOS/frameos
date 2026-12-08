@@ -32,9 +32,14 @@ canvas spec `frameos.image(...)` makes.
 
 ## How it works
 
-The prelude's JSX factory (`__frameosJsx`, `js_runtime/runtime.nim`) makes
+The JSX factory (`__frameosJsx`, in C: `js_runtime/jsx_native.nim`) makes
 plain `{type, props}` objects and calls a function component on the spot, so
-what `get()` returns is a tree of elements. The runtime reads that tree
+what `get()` returns is a tree of elements. (The prelude in
+`js_runtime/runtime.nim` has the same factory in JavaScript, for a context
+the C one could not be put in. It is a property of the global object and
+must stay one: as a global `const` it was found before the property the C
+factory is installed as, so from its first day to 2026-12-08 the C factory
+was never the one a scene's JSX called.) The runtime reads that tree
 straight off the JS objects (`js_runtime/jsx.nim`) into the node tree pixie
 draws from (`SvgNode`, FrameOS/pixie): no markup is built in JS and none is
 parsed in Nim. A UI goes through the layout (`ui/layout.nim`, with
@@ -224,6 +229,102 @@ a 28 ms `get()` and an 87 ms render; with a signal per cell the partial
 render's JavaScript is 3 to 12 ms (`docs/perf-todo.md`; how much depends
 on where the image's code landed in the 16 KB instruction cache,
 `docs/esp32-memory.md`).
+
+## The retained tree (experimental)
+
+*2026.12.3+. Switched on per app, off by default: not in the scene guide or
+`appTypeDeclarations.ts` until it carries every sample
+(`docs/greenfield.md` step 4.2 and 4.3).*
+
+An app whose `config.json` says `"jsx": "tree"` keeps the tree it rendered.
+Its components are React's:
+
+```tsx
+function Tile({ name }) {
+  const [on, setOn] = useState(false)      // this Tile's own, kept between renders
+  return <div className={on ? 'bg-amber-300' : 'bg-white/10'} onClick={() => setOn(!on)}>{name}</div>
+}
+export const get = () => <div className="grid grid-cols-2">{devices.map((d) => <Tile key={d} name={d} />)}</div>
+```
+
+- **A component is an element.** The factory leaves `<Tile />` as
+  `{type: Tile, props}` and the tree runs it where it stands, after `get()`
+  has returned, a parent before what it returns. `get()` is the tree's root
+  component: hooks work in it too.
+- **Hooks**, globals, with React's rules (the same ones in the same order at
+  every run): `useState` (a value or a function that makes it; the setter
+  takes a value or `(previous) => next`, and setting what it holds already
+  does nothing), `useReducer(reducer, initial, init?)`, `useMemo(make, deps)`,
+  `useCallback(fn, deps)`, `useRef(initial)`. No `useEffect` yet: what a
+  component starts (a timer, a fetch) it starts in a handler or in `init()`.
+- **What runs again.** A component whose state was set, or that read a
+  `signal()` that was set (any component, `memo()` or not), runs again
+  alone, with the props it has. A component its parent made a new element
+  for runs again with them, as in React, and `memo(Component)` is the
+  comparison: equal props, and it does not run. A handler that set states
+  and signals and nothing else gets a render of the marked components and no
+  `get()`; anything else is a whole `get()`, as in "Signals" above, with the
+  same rule for the app. A state set where no handler runs (a timer, a
+  fetch's answer, `onEvent`) asks for that render itself.
+- **Children are matched** by `key` among their siblings, else by their
+  place and type, so a row that moved keeps its state and its nodes, and
+  another component in the same place starts with none.
+- **State lives with the interpreter.** A frame that sleeps between renders
+  starts every interpreter again at each one, and an ESP32 short of memory
+  lets idle ones go: a component's state starts over then, as an app's
+  module variables do. What must last longer is `app.state` or
+  `frameos.remember`, as before.
+
+How it works (`js_runtime/jsx_native.nim`, in C, beside `memo()` and the
+signals' records; `js_runtime/jsx.nim` `treeSync`):
+
+- The tree is fibers, one per element, text, component and nested array,
+  owned by an object on the app's entry in its context, so it goes with the
+  interpreter. Reading what `get()` returned into it compares each element
+  with the one that stood there: **the same props object is the same
+  subtree** and nothing under it is looked at (a `memo()`'d component's
+  element, an element kept in a variable); else the props are compared one
+  by one, and two functions are always the same, because **a handler is
+  found through its element** when it is called (the node says which
+  element and which of its functions), so a new arrow function at every
+  render changes no node.
+- A component is run with the tree's record of it current: its hooks are
+  slots of that record, and a signal it reads subscribes the record, the one
+  the classic `memo()` makes for a call. A set marks the record and the way
+  up to it; the next render runs what is marked, top down, until nothing is
+  (eight rounds at most: a component that sets its own state at every run
+  is left as it is).
+- **Only what changed gets a new node.** Each element's `SvgNode` is kept by
+  its fiber; a fiber the reading marked, and the ones above it, are read
+  again, and one that says what its node said keeps the node. Every other
+  node is the same object, which the layout (`sameTree`), pixie's kept parse
+  and the damage take for unchanged without comparing. The layout, the SVG
+  it emits and the rasterizer are the ones every UI has: a UI is still an
+  SVG.
+- A node says what its element's props say. What it shows beyond them is
+  marked: an element that names a picture by its ref is read at every render
+  (the app's table of pictures can change under the same ref:
+  `FosVolatile`), and a theme's `look` reads every node again when the
+  layout's theme is another (`JsxMemo.themed`).
+- Scene code is untrusted, and props, keys and components run it where the
+  tree reads them: a tree being read is not read again from inside, a
+  reading that threw starts the tree over at the next whole render (the
+  node fails as a throwing `get()` does), a component that left has no
+  hooks before its signals are told, and a setter kept past its component
+  sets nothing. As many elements and as deep as the walker reads (20,000,
+  64).
+- **Where no tree keeps it**, a component runs where it is written and a
+  hook is its first state: an `<svg>` an app returns and `frameos.draw` (a
+  drawing is read and let go), an app's own tests (they call `get()` and
+  look at what it returns), an app without the switch.
+
+Not there yet: `useEffect`, context, refs to nodes; relayout boundaries (the
+layout still builds from the root and takes back what `sameTree` knows,
+"Repainting what changed"); no sample has the switch. The host tests are
+`js_runtime/tests/test_jsx_tree.nim`, and every test that draws JSX is run
+with the tree forced on for every app (`FRAMEOS_JSX_TREE=1`): they pass but
+for the four in `test_jsx_events.nim` that count when the classic `memo()`
+ran a component, which in a tree is after `get()` returned.
 
 ## What it costs
 

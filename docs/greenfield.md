@@ -283,7 +283,8 @@ SVG nodes again with numbers and colours written as attribute strings, and
 pixie's element list, diffed for damage (`utils/svg_frames.nim`) and
 rasterized. A reconciler has grown in piece by piece (`memo` in C,
 `signal()` splices, `UiMemo`, held parses, keyed-style damage matching),
-while `docs/ui-todo.md` still records "No vdom, no hooks, no reconciler".
+while `docs/ui-todo.md` recorded "No vdom, no hooks, no reconciler" (taken
+back 2026-12-08: step 4.2 and 4.3 have begun, behind a per-app switch).
 Around it:
 
 - about eight change detectors (SVG damage and scroll moves, `PixelFrame`
@@ -609,8 +610,13 @@ behind a required upgrade stop (`docs/upgrade-stops.md`).
     objective.** So what stands in for a caught Defect is, for now, the
     Defect: code that keeps Nim keeps it, and a part moved to C answers
     the question when it moves.
-  - Still open: the two `docs/ui-todo.md` revisions (decision 4, needed by
-    step 4) and the open decisions below as their steps come.
+  - **Taken 2026-12-08** (owner): "Immediate-mode render … No vdom, no
+    hooks, no reconciler" is taken back, and `docs/ui-todo.md` says what
+    stands in its place (a retained tree, components with state). "A UI is
+    an SVG" stands for now: the tree of step 4.2 and 4.3 changes what is
+    read from an app, not what is drawn, and 4.4 is where it is revised.
+  - Still open: "A UI is an SVG" at step 4.4, and the open decisions below
+    as their steps come.
 - [x] **0.2 The freeze** above, written into AGENTS.md beside the rules it
   replaces, so a new subsystem does not add to what is being taken apart.
   (2026-12-04: AGENTS.md "Where the runtime is going".)
@@ -1222,7 +1228,7 @@ switched on per scene until it carries every sample, then the old path goes.
   packed style struct (what `ui/tailwind.nim` reads today, read once); the
   layout reads structs; what it emits carries numbers, not attribute
   strings (`docs/ui-todo.md` item 6).
-- [ ] **4.2 Component state.** Hooks with React's rules (`useState`,
+- [ ] **4.2 Component state** (begun 2026-12-08, see below). Hooks with React's rules (`useState`,
   `useReducer`, `useMemo`, keys), kept natively per component instance, so
   they outlive an interpreter torn down between renders; a change re-runs
   that component alone. `signal()` becomes the implementation or stays the
@@ -1237,7 +1243,8 @@ switched on per scene until it carries every sample, then the old path goes.
   and a second hook keeps what must survive. With 3.6 an awake frame no
   longer tears a scene's interpreter down for memory, which leaves the deep
   sleeper as the only case.
-- [ ] **4.3 The retained node tree**: components' output reconciled into it
+- [ ] **4.3 The retained node tree** (begun 2026-12-08, see below):
+  components' output reconciled into it
   by key and position (in C, where `memo` already is); dirty flags and
   relayout boundaries; a keypad press lays out the key, not 55 nodes.
 - [ ] **4.4 A display list between layout and rasterizer**: rectangles,

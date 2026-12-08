@@ -1215,6 +1215,29 @@
   plane's `set_frame` panel name), so never key a speed decision on paper.
   In the firmware, `fos_display_fast` is the speed (every LCD, that one
   too) and `fos_display_is_lcd` the RGB/QSPI frame buffers.
+- **The retained tree** (`docs/jsx-ui.md` of that name; `docs/greenfield.md`
+  step 4.2 and 4.3; experimental, off by default): an app whose config.json
+  says `"jsx": "tree"` keeps the tree it rendered, in C
+  (`js_runtime/jsx_native.nim`: fibers matched by key, else place and type;
+  hooks `useState` / `useReducer` / `useMemo` / `useCallback` / `useRef`;
+  `get()` its root component), and `jsx.nim` `treeSync` reads only what
+  changed into nodes, every other node the object it was. Both readers read
+  an element through `jsx.nim` `element`: a new attribute goes there once.
+  A kept node says what its element's props say and nothing else, so what a
+  node takes from anywhere else (a picture by its ref, a theme's look) is
+  marked to be read again (`FosVolatile`, `JsxMemo.themed`): a new one of
+  those gets a mark, or a kept node shows the old one. A handler is found
+  through its element at the call (`treeHandler`), never kept by number.
+  Scene code runs wherever the tree reads props, keys and components: the C
+  holds what it walks, and `test_jsx_tree.nim` has the hostile cases, run
+  under ASan when the C changes (`-d:useMalloc
+  --passC:-fsanitize=address --passL:-fsanitize=address`). Every test that draws JSX
+  must also pass with `FRAMEOS_JSX_TREE=1`, which forces the tree on for
+  every app (but for the four in `test_jsx_events.nim` that count the
+  classic `memo()`'s calls), and `-d:frameosJsxTreeAll` does it for a bench
+  image. The prelude's `__frameosJsx` is a property of the global object,
+  never a `const`: a global lexical binding hides the C factory that is
+  installed as that property (it did until 2026-12-08).
 - Flash is the budget: the layer cost +37.3 KB on the ESP32-S3 image. A new
   class or element goes in `tailwind.nim` / `layout.nim`, `docs/jsx-ui.md`
   and the scene guide's JSX section, and the PR says what it cost (the
