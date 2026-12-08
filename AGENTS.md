@@ -172,15 +172,16 @@
   the editor, and a save, a preview and the AI get the scene as written.
   "Main app" in the scene settings (temporary) picks which of a scene's apps
   is the scene, or none for a diagram; a diagram made one app loses its
-  nodes. The samples that are one app are written so (167 of 169, the doc's
+  nodes. The samples that are one app are written so (168 of 169, the doc's
   "The samples"), and so is a new one: `app` and no nodes, its fields the
   scene's, read from `app.state`, a feed or a clock that fed the picture a
   module of the app (its cache `frameos.remember`), an event node its
   `onEvent`, `render/text` the app's own text, a photo placed by the app
   (`fetchImage`'s `fit`, a caption `frameos.draw` over it, a QR code
   `frameos.qr`: docs/jsx-ui.md "A photo that is the picture"); a sample is a
-  graph only while it needs what an app cannot do yet (a process run on a
-  Pi, for a screenshot or a camera's snapshot: the doc has the list). A
+  graph only while it needs what an app cannot do yet (a browser run on a
+  Pi for a screenshot: the doc has it; a camera's snapshot is
+  `frameos.videoFrame`, no shell command). A
   JavaScript app's `"files"` permission (pictures anywhere on a Pi) is read
   off its code like the others, `storage: "files"` on `listAssets` or
   `loadAssetImage`: a list written by hand does not outlive a save. Both
@@ -1473,7 +1474,7 @@
   states `settings.needs` is taken at its word, `video` included: Files plays
   video on a Pi, lists none on an ESP32 and states its needs without it. The samples are
   Video player, Files (its viewer), Immich videos, Camera wall, Video from
-  URL, Archive films and Slow movie, all out of the playground.
+  URL, Archive films, Slow movie and Webcam (RTSP), all out of the playground.
 
 ## ESP32 memory: `docs/esp32-memory.md`
 

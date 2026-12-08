@@ -224,8 +224,9 @@ else:
     runtime.videoJson(video)
 
   proc videoStillJson(e: JsAppEvalEnv, arg: JsonNode): JsonNode =
-    ## `frameos.videoFrame(src, {at, width, height, fit, keep})`: one frame as
-    ## an image ref, `at` seconds in (the start by default).
+    ## `frameos.videoFrame(src, {at, width, height, fit, keep, timeout})`: one
+    ## frame as an image ref, `at` seconds in (the start by default), waited
+    ## for `timeout` seconds at most.
     var error = ""
     let source = videoSourceFor(e, arg, error)
     if error.len > 0:
@@ -238,7 +239,8 @@ else:
         else: frameos_apps.renderHeight(e.owner.frameConfig))
       like = if arg{"keep"}.getBool(false): pictureFormatLike(context) else: nil
       image = videoStill(source, shownName(arg{"src"}.getStr()), max(arg{"at"}.getFloat(0), 0),
-        width, height, parseFit(arg{"fit"}.getStr(), vfCover), like, error)
+        width, height, parseFit(arg{"fit"}.getStr(), vfCover), like, error,
+        stillWaitMs(arg{"timeout"}.getFloat(0)))
     if image.isNil:
       return %*{"image": nil, "error": error}
     let reference =

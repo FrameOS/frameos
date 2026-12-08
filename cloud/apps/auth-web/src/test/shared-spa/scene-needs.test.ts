@@ -77,7 +77,8 @@ describe("scene needs", () => {
     expect(needsOf("Sudoku")).toContain("touch");
     // Weather keeps its place, date and hours inside a round panel's circle.
     expect(needsOf("Weather")).toEqual(["round"]);
-    expect(needsOf("Webcam RSTP")).toEqual(["linux"]);
+    // A camera's still is a video frame (frameos.videoFrame), no shell command: a Pi with ffmpeg, cloud-managed or not.
+    expect(needsOf("Webcam RSTP")).toEqual(["video"]);
     expect(needsOf("Windows 98 layout")).not.toContain("fast");
     // Round: the clocks lay out in the circle, a photo fills it, a layout says nothing.
     expect(needsOf("Analog clock face")).toContain("round");

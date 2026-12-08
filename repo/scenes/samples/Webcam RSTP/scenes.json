@@ -2,149 +2,15 @@
   {
     "id": "028c3146-c3af-4158-ba9b-3dd139f744bf",
     "name": "Webcam (RTSP)",
-    "nodes": [
-      {
-        "id": "463556ab-e4fe-40c7-93f3-40bc723f454e",
-        "type": "event",
-        "position": { "x": 166, "y": 118 },
-        "data": { "keyword": "render" },
-        "width": 237,
-        "height": 134,
-        "selected": false,
-        "positionAbsolute": { "x": 166, "y": 118 },
-        "dragging": false
-      },
-      {
-        "id": "27b8ec1c-db13-416c-bc09-ee07bcadda77",
-        "position": { "x": 529.5, "y": 125 },
-        "data": { "keyword": "render/image", "config": {} },
-        "type": "app",
-        "width": 325,
-        "height": 134,
-        "selected": false,
-        "positionAbsolute": { "x": 529.5, "y": 125 },
-        "dragging": false
-      },
-      {
-        "id": "46430b0e-8a20-420c-a735-6a8b8f7fef5b",
-        "type": "app",
-        "position": { "x": 482.25, "y": -22.11100171274424 },
-        "data": {
-          "keyword": "data/rstpSnapshot",
-          "config": {},
-          "cache": {
-            "enabled": false,
-            "inputEnabled": true,
-            "durationEnabled": true,
-            "duration": "900",
-            "expressionEnabled": false,
-            "expression": null,
-            "expressionType": null
-          }
-        },
-        "width": 230,
-        "height": 112,
-        "selected": false,
-        "positionAbsolute": { "x": 482.25, "y": -22.11100171274424 },
-        "dragging": false
-      },
-      {
-        "id": "8eb3fce0-90e7-4580-b59d-608d841570f2",
-        "position": { "x": 454.25, "y": -104.11100171274424 },
-        "data": { "keyword": "url" },
-        "type": "state",
-        "width": 203,
-        "height": 48,
-        "selected": false,
-        "positionAbsolute": { "x": 454.25, "y": -104.11100171274424 },
-        "dragging": false
-      },
-      {
-        "id": "78939a5c-cc6b-4c81-9fb1-60228a3f8cf1",
-        "position": { "x": 704.25, "y": -104.11100171274424 },
-        "data": { "keyword": "timeoutSeconds" },
-        "type": "state",
-        "width": 260,
-        "height": 48,
-        "selected": false,
-        "positionAbsolute": { "x": 704.25, "y": -104.11100171274424 },
-        "dragging": false
-      },
-      {
-        "id": "d1fcef56-e22d-49c1-86f6-ee754cb1225e",
-        "position": { "x": 935.25, "y": 117.44449914362792 },
-        "data": { "keyword": "logic/nextSleepDuration", "config": {} },
-        "type": "app",
-        "width": 289,
-        "height": 78,
-        "selected": false,
-        "positionAbsolute": { "x": 935.25, "y": 117.44449914362792 },
-        "dragging": false
-      },
-      {
-        "id": "1eb617bf-69a1-45a2-944e-ee1996012599",
-        "position": { "x": 898.0690073385704, "y": 41.340381726500425 },
-        "data": { "keyword": "seconds" },
-        "type": "state",
-        "width": 328,
-        "height": 48,
-        "selected": false,
-        "positionAbsolute": { "x": 898.0690073385704, "y": 41.340381726500425 },
-        "dragging": false
-      }
-    ],
-    "edges": [
-      {
-        "id": "c4ab3737-5f73-41b4-ad03-b2d1088b8134",
-        "target": "27b8ec1c-db13-416c-bc09-ee07bcadda77",
-        "targetHandle": "prev",
-        "source": "463556ab-e4fe-40c7-93f3-40bc723f454e",
-        "sourceHandle": "next",
-        "type": "appNodeEdge"
-      },
-      {
-        "id": "a07b0634-0976-453e-a75a-42df68692069",
-        "source": "46430b0e-8a20-420c-a735-6a8b8f7fef5b",
-        "sourceHandle": "fieldOutput",
-        "target": "27b8ec1c-db13-416c-bc09-ee07bcadda77",
-        "targetHandle": "fieldInput/image",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "fbe8df35-cfc3-4745-8b85-4ea487d8d0a6",
-        "source": "8eb3fce0-90e7-4580-b59d-608d841570f2",
-        "sourceHandle": "fieldOutput",
-        "target": "46430b0e-8a20-420c-a735-6a8b8f7fef5b",
-        "targetHandle": "fieldInput/url",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "7ac2d612-4d1d-4519-b380-3db2487a605a",
-        "source": "78939a5c-cc6b-4c81-9fb1-60228a3f8cf1",
-        "sourceHandle": "fieldOutput",
-        "target": "46430b0e-8a20-420c-a735-6a8b8f7fef5b",
-        "targetHandle": "fieldInput/timeoutSeconds",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "f5af825f-acde-49ba-b5d9-5de82d78ab42",
-        "target": "d1fcef56-e22d-49c1-86f6-ee754cb1225e",
-        "targetHandle": "prev",
-        "source": "27b8ec1c-db13-416c-bc09-ee07bcadda77",
-        "sourceHandle": "next",
-        "type": "appNodeEdge"
-      },
-      {
-        "id": "9a304d9c-48e4-4eec-aa47-741e96ea6e2f",
-        "source": "1eb617bf-69a1-45a2-944e-ee1996012599",
-        "sourceHandle": "fieldOutput",
-        "target": "d1fcef56-e22d-49c1-86f6-ee754cb1225e",
-        "targetHandle": "fieldInput/duration",
-        "type": "codeNodeEdge"
-      }
-    ],
     "fields": [
-      { "name": "url", "label": "Webcam URL", "type": "text", "value": "", "persist": "disk", "access": "public" },
+      {
+        "name": "url",
+        "label": "Webcam URL",
+        "type": "text",
+        "value": "",
+        "persist": "disk",
+        "access": "public"
+      },
       {
         "name": "timeoutSeconds",
         "label": "FFmpeg timeout in seconds",
@@ -170,6 +36,27 @@
       "execution": "interpreted",
       "windowSize": "800x480",
       "icon": "M6.03 12.03L8.03 15.5L5.5 18.68L2 12.62L6.03 12.03M17 18V15.29C17.88 14.9 18.5 14.03 18.5 13C18.5 12.43 18.3 11.9 17.97 11.5L19.94 10.35C20.95 9.76 21.3 8.47 20.71 7.46L19.33 5.06C18.74 4.05 17.45 3.7 16.44 4.28L8.31 9C7.36 9.53 7.03 10.75 7.58 11.71L9.08 14.31C9.63 15.26 10.86 15.59 11.81 15.04L13.69 13.96C13.94 14.55 14.41 15.03 15 15.29V18C15 19.1 15.9 20 17 20H22V18H17Z"
+    },
+    "app": "webcam",
+    "apps": {
+      "webcam": {
+        "name": "Webcam",
+        "category": "data",
+        "description": "A still from a camera's stream, taken by FFmpeg on the frame.",
+        "version": "1.0.0",
+        "fields": [],
+        "output": [
+          {
+            "name": "image",
+            "type": "image"
+          }
+        ],
+        "permissions": [],
+        "sources": {
+          "config.json": "{\n  \"name\": \"Webcam\",\n  \"category\": \"data\",\n  \"description\": \"A still from a camera's stream, taken by FFmpeg on the frame.\",\n  \"version\": \"1.0.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": []\n}\n",
+          "app.tsx": "// @name Webcam\n// A still from a camera: one frame of its stream (rtsp://, or a camera's\n// http:// one), taken by FFmpeg on the frame at the scene's interval and\n// drawn over the whole canvas. Needs a Raspberry Pi (docs/video.md).\n\nexport function get(app: FrameOSApp) {\n  const url = String(app.state.url ?? '').trim()\n  if (!url) throw new Error(\"Please provide the camera's address as the Webcam URL in the scene's settings (rtsp://camera/stream)\")\n  // The frame comes at the canvas's size, filling it; FFmpeg is waited for as\n  // long as the settings say, 15 seconds unless they say otherwise.\n  const still = frameos.videoFrame(url, { fit: 'cover', timeout: Number(app.state.timeoutSeconds) || 15 })\n  if (!still.image) throw new Error(`No picture from the camera: ${still.error ?? 'no frame came'}`)\n  return still.image\n}\n"
+        }
+      }
     }
   }
 ]

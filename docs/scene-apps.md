@@ -315,6 +315,14 @@ What a node did for such an app, the app does:
   other, and a Raspberry Pi's alone). What an app does not hear is
   `repainting`: a panel of a split repainted with no copy kept shows the
   next picture;
+- `data/rstpSnapshot` (a camera's still, by FFmpeg) is
+  `frameos.videoFrame(url, { fit, timeout })` (docs/video.md): the same
+  FFmpeg behind the same guard on the URL, asked for one frame at the
+  canvas's size, waited for as long as the scene's settings say. A still is
+  no shell command, so Webcam (RTSP) asks no permission, a cloud-managed Pi
+  shows it and its need is `video`, not `linux`. What differs: RTSP goes
+  over TCP (the app let FFmpeg try UDP first), and a failure is the app's
+  throw, painted like any;
 - `render/zoomPan` over a picture is `frameos.placeImage(picture, { part })`
   each render: the picture kept whole, a little larger than the canvas
   (`loadAssetImage(file, { keep: true, whole: true, width, height })`), and
@@ -340,9 +348,9 @@ its default: a test's knob (`seed`, `msPerRender`, a clock's `at`), set by a
 test or by the node of a scene written as a graph for it
 (`e2e/scenes/pixelToys.json`, `jsxSquareKitchenSink.json`).
 
-A new sample is written this way. The 2 that are still graphs run a
-process on a Raspberry Pi, which no app can do yet: a screenshot of a web
-page (Chromium Screenshot) and a camera's snapshot (Webcam RSTP).
+A new sample is written this way. The one that is still a graph runs a
+browser on a Raspberry Pi, which no app can do yet: a screenshot of a web
+page (Chromium Screenshot).
 
 Where a sample goes straight to a device, it goes as that device's runtime
 reads it: a plane's install is lowered at the push like any scene, the

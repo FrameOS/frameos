@@ -723,8 +723,9 @@ declare const frameos: {
   ): { width?: number; height?: number; duration?: number | null; fps?: number; codec?: string; error?: string };
   /**
    * One frame of a video as a picture, at seconds in (0 by default), decoded at width x height (the canvas's size
-   * by default, cover by default): a thumbnail, or a very slow movie on e-paper. keep holds it for later renders as
-   * fetchImage's keep does.
+   * by default, cover by default): a thumbnail, a camera's still, or a very slow movie on e-paper. keep holds it for
+   * later renders as fetchImage's keep does. timeout is how many seconds it is waited for (1 to 120; 15 for a URL
+   * when not given, FrameOS 2026.12.3+): the render waits that long for a camera that does not answer.
    */
   videoFrame(
     src: string,
@@ -734,6 +735,7 @@ declare const frameos: {
       height?: number;
       fit?: "contain" | "cover" | "fill";
       keep?: boolean;
+      timeout?: number;
       storage?: string;
       headers?: Record<string, string>;
     }

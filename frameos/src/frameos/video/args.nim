@@ -74,6 +74,11 @@ const
     ## VideoCore decodes as fast (44 frames a second). Fewer capture buffers
     ## than 8 had ffmpeg warn that all of them were in use.
   NetworkTimeoutMicros = 15_000_000
+  MaxStillWaitSeconds* = 120
+    ## The longest an app may have a still waited for (`videoFrame`'s
+    ## `timeout`): the render thread is what waits, and the service's watchdog
+    ## restarts the frame after 900 s without a heartbeat. Two minutes is a
+    ## slow camera's handshake many times over.
   PlaylistFreeFormats = "mov,matroska,webm,avi,flv,mpegts,mpjpeg,mjpeg,rtsp,rtp,sdp,ogg,h264,hevc,m4v," &
     "mpegvideo,mpeg,asf,mxf,dv,ivf,gif"
     ## The demuxers a file, and a URL while the private-network deny holds
@@ -162,18 +167,26 @@ proc protocolWhitelist*(scheme: string): string =
 proc isLiveScheme*(scheme: string): bool =
   scheme in ["rtsp", "rtsps"]
 
-proc inputArgs*(source: VideoSource): seq[string] =
-  ## The options before `-i`: what may be opened, the headers, the timeouts.
+proc stillWaitMs*(seconds: float): int =
+  ## `videoFrame`'s `timeout` in milliseconds, a second to two minutes; 0,
+  ## which stands for the wait of a call that states none, for anything else.
+  if seconds.classify in {fcNan, fcInf, fcNegInf} or seconds <= 0: 0
+  else: int(clamp(seconds, 1.0, MaxStillWaitSeconds.float) * 1000)
+
+proc inputArgs*(source: VideoSource, waitMs = 0): seq[string] =
+  ## The options before `-i`: what may be opened, the headers, the timeouts
+  ## (`waitMs` of silence when the caller states a wait, else 15 s).
+  let silence = if waitMs > 0: waitMs * 1000 else: NetworkTimeoutMicros
   result = @["-protocol_whitelist", protocolWhitelist(source.scheme)]
   case source.scheme
   of "http", "https":
     let headers = source.headerBlock()
     if headers.len > 0:
       result.add @["-headers", headers]
-    result.add @["-rw_timeout", $NetworkTimeoutMicros,
+    result.add @["-rw_timeout", $silence,
       "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5"]
   of "rtsp", "rtsps":
-    result.add @["-rtsp_transport", "tcp", "-timeout", $NetworkTimeoutMicros]
+    result.add @["-rtsp_transport", "tcp", "-timeout", $silence]
   else:
     discard
   if source.denyActive or source.scheme.len == 0:
@@ -341,10 +354,10 @@ proc decodeArgs*(source: VideoSource, width, height: int, fit: VideoFit, pixels:
     "-f", "rawvideo", "-pix_fmt", pixels.pixFmt, "pipe:1"]
 
 proc stillArgs*(source: VideoSource, at: float, width, height: int, fit: VideoFit,
-    pixels: VideoPixels): seq[string] =
+    pixels: VideoPixels, waitMs = 0): seq[string] =
   ## One frame `at` seconds in, as raw pixels on stdout.
   result = @["-hide_banner", "-loglevel", "error", "-nostdin", "-nostats"]
-  result.add source.inputArgs()
+  result.add source.inputArgs(waitMs)
   if at > 0.001:
     result.add @["-ss", formatFloat(at, ffDecimal, 3)]
   result.add @["-i", source.input, "-an", "-sn", "-dn", "-frames:v", "1",
