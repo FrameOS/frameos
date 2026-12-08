@@ -2285,13 +2285,10 @@ proc runSceneApp(scene: InterpretedFrameScene, context: ExecutionContext) =
       context.decodeTargetScalingMode = ""
       context.decodeTargetNodeId = 0.NodeId
     paintPendingBackground(context)
-    try:
-      placeImage(canvas, picture, scene, SceneAppFit)
-    except Exception as e:
-      # As render/image says it, under the image node's name.
-      let message = "Error rendering image: " & e.msg
-      scene.logger.log(%*{"event": "error:" & $imageId.int, "error": message})
-      renderErrorInto(canvas, canvas.width, canvas.height, message)
+    # A picture that cannot be placed is the listener's error line below (the
+    # graph's render/image painted it too: 520 B of the ESP32 image for a
+    # draw that fails only when memory does).
+    placeImage(canvas, picture, scene, SceneAppFit)
     if profile: scene.profileEnd(imageId, false, VNone(), context)
   except Exception as e:
     if scene.profiles.len > 0 and scene.profiles[^1].nodeId == imageId:
