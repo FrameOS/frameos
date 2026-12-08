@@ -229,6 +229,9 @@ const frameCallPattern = /\bframeos\s*\.\s*frame\s*\(/
 const codeCallPattern = /\bframeos\s*\.\s*code\s*\(/
 // `frameos.storeAction(...)`: the scenes on the frame and its layout.
 const storeCallPattern = /\bframeos\s*\.\s*storeAction\s*\(/
+// `storage: "files"` on listAssets or loadAssetImage: a folder anywhere on the frame, by its whole path. The frame
+// gives it only to a call that says so, so the code is where it is read from, like every other permission.
+const filesStoragePattern = /\bstorage\s*:\s*(["'`])files\1/
 const literalStreamModePattern = /^\\?(["'`])([rwa])\\?\1$/
 
 /**
@@ -383,6 +386,7 @@ function detectSources(sources: Record<string, string>, cacheKey: object | null)
   let frame = false
   let codeCall = false
   let storeCall = false
+  let anyFile = false
   for (const [name, text] of Object.entries(sources)) {
     if (name.endsWith('.nim')) {
       shell = shell || nimShellPattern.test(text)
@@ -394,6 +398,7 @@ function detectSources(sources: Record<string, string>, cacheKey: object | null)
     frame = frame || frameCallPattern.test(text)
     codeCall = codeCall || codeCallPattern.test(text)
     storeCall = storeCall || storeCallPattern.test(text)
+    anyFile = anyFile || filesStoragePattern.test(text)
     readCall = readCall ?? assetReadCallPattern.exec(text)?.[1] ?? null
     writeCall = writeCall ?? assetWriteCallPattern.exec(text)?.[1] ?? null
     for (const stream of text.matchAll(assetStreamPattern)) {
@@ -409,6 +414,10 @@ function detectSources(sources: Record<string, string>, cacheKey: object | null)
   if (shell) {
     found.push('shell')
     reasons.push('its Nim code runs processes')
+  }
+  if (anyFile) {
+    found.push('files')
+    reasons.push('reads the storage "files"')
   }
   if (readCall || writeCall) {
     found.push('assets')

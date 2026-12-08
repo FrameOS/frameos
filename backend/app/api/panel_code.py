@@ -72,6 +72,8 @@ _CODE_CALLS = (
     (re.compile(r"\bframeos\s*\.\s*storeAction\s*\("), "store"),
     (re.compile(r"\b(writeAsset|appendAsset|deleteAsset|makeAssetFolder)\b"), "assets-write"),
     (re.compile(r"\b(listAssets|assetExists|assetSize|readAsset|loadAssetImage)\b"), "assets"),
+    # `storage: "files"`: a folder anywhere on the frame, by its whole path.
+    (re.compile(r"""\bstorage\s*:\s*(["'`])files\1"""), "files"),
 )
 _STREAM_CALL = re.compile(r"\bopenAssetStream\s*\(([^)]*)\)")
 _READ_STREAM = re.compile(r"^[^,]*,\s*([\"'`])r\1\s*(,|$)")

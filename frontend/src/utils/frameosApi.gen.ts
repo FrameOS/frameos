@@ -307,6 +307,18 @@ export const frameosDeclarations = `declare const frameos: {
   /** Lets a picture fetchImage kept ({ keep: true }) go. False for one that was not kept, or is gone. */
   releaseImage(image: FrameOSImageRef | { image: FrameOSImageRef | null } | null): boolean;
   /**
+   * Draws a picture the app holds ({ keep: true }) into the canvas of this render: its rectangle part ([x, y, width,
+   * height] in the picture's pixels; the whole picture without one) stretched over the rectangle box of the canvas
+   * (in the app's pixels; the whole canvas without one). Nothing is decoded and no second picture is made, so it is
+   * what a view that moves over a photo is drawn with, frame after frame (the Slideshow with motion sample). What
+   * comes back is the canvas with the picture there, to return or to draw on, as a boxed fetchImage gives it; null
+   * where there is no canvas (an event, init()) or no such picture (FrameOS 2026.12.3+).
+   */
+  placeImage(
+    image: FrameOSImageRef | { image: FrameOSImageRef | null } | null,
+    options?: { part?: [number, number, number, number]; box?: [number, number, number, number] }
+  ): FrameOSImageRef | null;
+  /**
    * The app's canvas called key: a picture it draws into and shows as an img's src. Made and filled with
    * color (white) the first time, or when the size changes; the same picture every render while the interpreter
    * lives (4 at most). Its fresh is true the render it was made: draw your record into it again then.
@@ -403,12 +415,16 @@ export const frameosDeclarations = `declare const frameos: {
   };
   /** Every file below dir, as paths in the assets folder; with shallow, the folder's own entries, a folder's
    * ending in "/" (FrameOS 2026.11.8+). A storage that cannot be read lists nothing; with strict it is null instead,
-   * which an app can tell from an empty folder: a TF card not mounted, a read that failed (FrameOS 2026.11.15+). */
+   * which an app can tell from an empty folder: a TF card not mounted, a read that failed (FrameOS 2026.11.15+).
+   * With storage "files", dir is a folder anywhere on a Raspberry Pi, written whole ("/media/usb/photos"), for an
+   * app whose permissions have "files": its files are listed as whole paths, which loadAssetImage takes under the
+   * same storage and no other call (FrameOS 2026.12.3+; an ESP32's files are all in its storages, and it lists
+   * nothing there). */
   listAssets(
     dir: string | undefined,
-    options: { shallow?: boolean; storage?: "assets" | "internal"; strict: true }
+    options: { shallow?: boolean; storage?: "assets" | "internal" | "files"; strict: true }
   ): string[] | null;
-  listAssets(dir?: string, options?: { shallow?: boolean; storage?: "assets" | "internal"; strict?: false }): string[];
+  listAssets(dir?: string, options?: { shallow?: boolean; storage?: "assets" | "internal" | "files"; strict?: false }): string[];
   assetExists(path: string, options?: { storage?: "assets" | "internal" }): boolean;
   assetSize(path: string, options?: { storage?: "assets" | "internal" }): number;
   /** The file's bytes as base64, or with text as a string (UTF-8, without the halves of characters a slice cuts at its
@@ -448,6 +464,10 @@ export const frameosDeclarations = `declare const frameos: {
       keep?: boolean;
       width?: number;
       height?: number;
+      /** With a size: the picture whole, in its own shape, as small as still covers the size (a JPEG scaled as it
+       * decodes, never enlarged), where a size alone crops it to the size. What placeImage cuts a moving view
+       * from (FrameOS 2026.12.3+). */
+      whole?: boolean;
       fit?: "cover" | "contain" | "stretch" | "center";
       /** With a fit, without keep: the rectangle of the canvas the picture goes in, as fetchImage's box. What comes
        * back is the canvas with the picture there (FrameOS 2026.12.3+). */
@@ -468,8 +488,9 @@ export const frameosDeclarations = `declare const frameos: {
       /** With pixels or offset: another slice of grey samples, the picture's opacity (a PDF's soft mask), put over
        * background (FrameOS 2026.11.14+). */
       mask?: { offset: number; length: number; inflate?: boolean; pixels: { width: number; height: number; bits?: number; predictor?: number; invert?: boolean } };
-      /** Which of app.frame.storages the path is in (FrameOS 2026.11.11+). */
-      storage?: "assets" | "internal";
+      /** Which of app.frame.storages the path is in (FrameOS 2026.11.11+), or "files": a whole path anywhere on a
+       * Raspberry Pi, as listAssets lists them there (FrameOS 2026.12.3+). */
+      storage?: "assets" | "internal" | "files";
     }
   ): FrameOSImageRef | null;
   openAssetStream(path: string, mode?: "r" | "w" | "a"): FrameOSStreamRef | null;

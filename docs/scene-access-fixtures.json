@@ -157,6 +157,26 @@
       "flags": []
     },
     {
+      "name": "an app that reads the storage \"files\" reads all files: a folder anywhere on the frame",
+      "scene": {"id": "s", "nodes": [{"id": "a", "type": "app", "data": {"keyword": "myApp"}}], "edges": [], "apps": {"myApp": {"sources": {"app.ts": "export function get(app) { const all = frameos.listAssets(app.state.folder, { storage: 'files' }); return frameos.loadAssetImage(all[0], { storage : \"files\", fit: 'cover' }) }"}}}},
+      "flags": ["files"]
+    },
+    {
+      "name": "a scene that is one app asks for what its app does",
+      "scene": {"id": "s", "app": "myApp", "apps": {"myApp": {"sources": {"app.ts": "export function get(app) { return frameos.loadAssetImage(app.state.file, { storage: 'files' }) }", "config.json": "{\"name\": \"Photo\", \"permissions\": [\"files\", \"assets\"]}"}}}},
+      "flags": ["files"]
+    },
+    {
+      "name": "a whole path alone is no other storage: the assets folder, where it is refused",
+      "scene": {"id": "s", "nodes": [{"id": "a", "type": "app", "data": {"keyword": "myApp"}}], "edges": [], "apps": {"myApp": {"sources": {"app.ts": "export function get() { return frameos.loadAssetImage('/media/usb/files/one.jpg', { storage: 'internal' }) }"}}}},
+      "flags": ["assets"]
+    },
+    {
+      "name": "a list without \"files\" does not give it, whatever the code says (a save refills it)",
+      "scene": {"id": "s", "nodes": [{"id": "a", "type": "app", "data": {"keyword": "myApp"}}], "edges": [], "apps": {"myApp": {"sources": {"app.ts": "export function get() { return frameos.listAssets('/media', { storage: 'files' }) }", "config.json": "{\"name\": \"Photo\", \"permissions\": [\"assets\"]}"}}}},
+      "flags": ["assets"]
+    },
+    {
       "name": "a config.json with a comment is not one: it shows as asking for everything a JavaScript app can be given",
       "scene": {"id": "s", "nodes": [{"id": "a", "type": "app", "data": {"keyword": "myApp"}}], "edges": [], "apps": {"myApp": {"sources": {"app.ts": "export function get() { return globalThis['jsFrame']('read', '') }", "config.json": "{\n  // only a lenient parser reads this\n  \"permissions\": [\"frame\"]\n}\n"}}}},
       "flags": ["assets", "assets-write", "frame", "code", "store"]
@@ -348,6 +368,20 @@
       "code": "const facts = frameos.store()",
       "config": null,
       "expect": "{\n  \"permissions\": []\n}\n"
+    },
+    {
+      "name": "the storage \"files\" is asked for before the assets",
+      "afterMigration": true,
+      "code": "frameos.listAssets(folder, { strict: true, storage: `files` })",
+      "config": "{\n  \"name\": \"Photos\",\n  \"permissions\": [\n    \"assets\"\n  ]\n}\n",
+      "expect": "{\n  \"name\": \"Photos\",\n  \"permissions\": [\n    \"files\",\n    \"assets\"\n  ]\n}\n"
+    },
+    {
+      "name": "\"files\" in a list whose code names no such storage goes at a save: no call would use it",
+      "afterMigration": true,
+      "code": "frameos.loadAssetImage('/media/usb/one.jpg')",
+      "config": "{\n  \"name\": \"Photos\",\n  \"permissions\": [\n    \"files\"\n  ]\n}\n",
+      "expect": "{\n  \"name\": \"Photos\",\n  \"permissions\": [\n    \"assets\"\n  ]\n}\n"
     }
   ]
 }

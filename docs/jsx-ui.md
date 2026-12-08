@@ -585,12 +585,52 @@ export function get(app) {
   canvas; a color profile the app gave the picture (`colors`, an asset's
   sidecar) stands, and the fit leaves that canvas alone. XKCD, Split agenda
   and Story, Word and Tarot of the day are the samples.
+- **With no canvas offered** (the planner off, which is how
+  `test_repo_scenes_differential.nim` holds every sample to the same pixels
+  either way: docs/value-pipeline.md, principle 4) a host places the app's
+  picture in one of the canvas's size, clear around it, and the consumer
+  draws that over the canvas (`unofferedCanvas`): a `fit`, a `box`,
+  `placeImage` and what `frameos.draw` puts over them come out the same. A
+  device has no room for a second picture of its panel's size: there the
+  offer is all there is, and without one the consumer places what it gets.
 - **A photo held across renders** is the `<img>` of the section above
   instead, with `object-cover` or `object-contain`: the gallery scenes hold
   theirs for the scene's interval on a frame that stays awake and decode
   each render's into the canvas on an ESP32 (`app.frame.embedded`). Split
   agenda does both: its photo is an `<img>` held fifteen minutes on a host,
   and a `box` of the canvas on an ESP32.
+
+- **A view that moves over a photo** (a slow zoom, a pan) is
+  `frameos.placeImage(photo, { part, box })`: the rectangle `part` of a
+  picture the app holds, in the picture's pixels, resampled over the canvas
+  or a `box` of it, and the canvas back as with a boxed fetch.
+
+  ```tsx
+  let photo = null // goes with the interpreter: loaded again when it is null
+
+  export function get(app, context) {
+    const W = context.imageWidth, H = context.imageHeight, scale = app.frame.scale || 1
+    // Whole, in its own shape, as small as still covers the canvas at the closest zoom.
+    photo ??= frameos.loadAssetImage('photos/one.jpg', { keep: true, whole: true, width: W * scale * 1.5, height: H * scale * 1.5 })
+    const zoom = 1 + 0.5 * ((Date.now() / 60000) % 1)
+    const w = Math.min(photo.width, (photo.height * W) / H) / zoom
+    const h = (w * H) / W
+    return frameos.placeImage(photo, { part: [(photo.width - w) / 2, (photo.height - h) / 2, w, h] })
+  }
+  ```
+
+  It is `drawRectBilinear` (`utils/resample.nim`), what the Zoom & pan app
+  draws with: bilinear in fixed point straight into the canvas, any format
+  to any format (an RGB565 panel buffer included), the rows on both cores of
+  an ESP32, nothing allocated but two rows of scratch. An `<img>` given a
+  new place every frame draws the same picture through `drawResampled`
+  (below), which is exact where a picture is drawn smaller and three times
+  the time: right for a UI, wrong for a frame rate. `whole` on a kept
+  picture with a size is the picture in its own shape, the smallest that
+  still covers the size (a JPEG scaled as it decodes, never enlarged), where
+  a size alone crops it to the size: what a view is cut from, as Zoom & pan
+  asked Local Image for. The numbers are read where they lie (no JSON), and
+  ones that are no numbers are 0. The Slideshow with motion sample.
 
 A QR code is no picture: `frameos.qr(text)` is its modules as one SVG path
 (`{ size, path }`, null for a text too long), drawn in an `<svg>` whose

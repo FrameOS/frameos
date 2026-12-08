@@ -258,8 +258,8 @@ describe("what an update changes", () => {
 });
 
 describe("repo sample scenes", () => {
-  // The two SD-card samples run the built-in Local Image app, which reads
-  // any folder on the frame.
+  // The two SD-card samples, each one app, list a folder anywhere on the
+  // frame: the storage "files", Local Image's own reach.
   it.each([
     ["repo/scenes/samples/SD card image/scenes.json", ["files"]],
     ["repo/scenes/samples/Ken Burns slideshow/scenes.json", ["files"]],

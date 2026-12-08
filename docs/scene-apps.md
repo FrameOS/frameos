@@ -333,10 +333,30 @@ What a node did for such an app, the app does:
   document's, so each cell's gets its own. A split's cell is
   `Math.round(H * share / total)` high, the last one what is left. The
   panel's `width` and `height` are the panel's pixels: such an app is
-  `.ts`, which the render scale does not divide.
+  `.ts`, which the render scale does not divide;
+- `data/localImage` is the app listing its folder and loading one picture
+  (`frameos.listAssets`, `frameos.loadAssetImage(file, { fit })`): the
+  filter, the search, the order by name and the round dealt at random are
+  the app's JavaScript, its place in the folder the scene's `counter` and a
+  `frameos.remember`. The folder a `path` field holds is a whole path: one
+  inside `app.frame.assetsPath` becomes a path from there, which every
+  frame reads, and any other is asked of the storage `"files"`
+  (`{ storage: "files" }` on those two calls, an app's `"files"`
+  permission: Local Image's own, read off the code by a save like every
+  other, and a Raspberry Pi's alone). What an app does not hear is
+  `repainting`: a panel of a split repainted with no copy kept shows the
+  next picture;
+- `render/zoomPan` over a picture is `frameos.placeImage(picture, { part })`
+  each render: the picture kept whole, a little larger than the canvas
+  (`loadAssetImage(file, { keep: true, whole: true, width, height })`), and
+  the view the app's arithmetic from the clock (the zoom, the pan, the
+  corner a Ken Burns move starts from). It is Zoom & pan's resampler, at
+  its speed; an `<img>` moved about each frame was three times the time.
+  The picture goes with the interpreter, so which file a cycle shows is a
+  `frameos.remember` and the picture is read again when it is gone.
 
 A sample that calls what a runtime before it does not have says so in its
-`template.json` (`frameosVersion`: these twenty-four say 2026.12.3), and where it
+`template.json` (`frameosVersion`: these twenty-six say 2026.12.3), and where it
 can it still draws there: the Emergency card leaves its codes out without
 `frameos.qr`, and a photo whose `fit` an older runtime does not read is
 asked of its server at the canvas's size and shape (the galleries, Google
@@ -351,11 +371,9 @@ its default: a test's knob (`seed`, `msPerRender`, a clock's `at`), set by a
 test or by the node of a scene written as a graph for it
 (`e2e/scenes/pixelToys.json`, `jsxSquareKitchenSink.json`).
 
-A new sample is written this way. The 4 that are still graphs need
-something an app cannot do yet, or a decision: a folder of pictures on the
-frame and a slow zoom over one (SD card image, Ken Burns slideshow:
-`data/localImage`, `render/zoomPan`), a screenshot of a web page and a
-camera's snapshot.
+A new sample is written this way. The 2 that are still graphs run a
+process on a Raspberry Pi, which no app can do yet: a screenshot of a web
+page (Chromium Screenshot) and a camera's snapshot (Webcam RSTP).
 
 Where a sample goes straight to a device, it goes as that device's runtime
 reads it: a plane's install is lowered at the push like any scene, the
