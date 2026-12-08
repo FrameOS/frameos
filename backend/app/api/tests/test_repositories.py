@@ -101,7 +101,8 @@ async def test_get_system_repository_template_scenes(async_client):
     scenes = response.json()
     assert isinstance(scenes, list)
     assert len(scenes) > 0
-    assert scenes[0].get("nodes")
+    # The sample as it is written: one app (docs/scene-apps.md), or a graph.
+    assert scenes[0].get("app") or scenes[0].get("nodes")
 
 
 @pytest.mark.asyncio

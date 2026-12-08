@@ -20,7 +20,6 @@
         "type": "text",
         "value": "Generate ideas for a smart e-ink display around the house."
       },
-      { "access": "private", "label": "Reply", "name": "reply", "persist": "disk", "type": "text" },
       {
         "name": "model",
         "label": "Model",
@@ -39,299 +38,28 @@
         "value": "3600"
       }
     ],
-    "nodes": [
-      {
-        "data": {
-          "codeJS": "(() => {\n  // 32 px, as on a 480 px panel, and the same share of a smaller one, so the\n  // prompt, the answer and the date under them fit a watch; a round panel's\n  // text keeps to the square inside its circle. A bigger panel gets bigger\n  // text from the frame's render scale (docs/jsx-ui.md \"Scale\").\n  const side = Math.min(context.imageWidth || 480, context.imageHeight || 480) * (context.round ? 0.7 : 1)\n  return Math.max(14, Math.min(32, Math.round(side / 15)))\n})()",
-          "codeArgs": [],
-          "codeOutputs": [{ "name": "fontSize", "type": "float" }]
-        },
-        "id": "minigpt-font-size",
-        "position": { "x": 925.95, "y": -230 },
-        "type": "code"
-      },
-      {
-        "data": { "keyword": "render" },
-        "dragging": false,
-        "height": 134,
-        "id": "463556ab-e4fe-40c7-93f3-40bc723f454e",
-        "position": { "x": 609.7521646377853, "y": 91.39649711881316 },
-        "positionAbsolute": { "x": 609.7521646377853, "y": 91.39649711881316 },
-        "selected": false,
-        "type": "event",
-        "width": 237
-      },
-      {
-        "data": {
-          "config": {
-            "borderColor": "#ffffff",
-            "borderWidth": "0",
-            "fontColor": "#000000",
-            "fontSize": "32",
-            "position": "left",
-            "vAlign": "top"
-          },
-          "keyword": "render/text"
-        },
-        "dragging": false,
-        "height": 414,
-        "id": "a825a9fc-175b-4ea6-b07b-f433e7e63b51",
-        "position": { "x": 963.7030255952195, "y": 92.84111016544779 },
-        "positionAbsolute": { "x": 963.7030255952195, "y": 92.84111016544779 },
-        "selected": false,
-        "type": "app",
-        "width": 418
-      },
-      {
-        "data": {
-          "code": "\"> \" & prompt & \"\\n\\n\" & reply",
-          "codeJS": "'> ' + prompt + '\\n\\n' + reply",
-          "codeArgs": [
-            { "name": "prompt", "type": "string" },
-            { "name": "reply", "type": "string" }
-          ]
-        },
-        "dragging": false,
-        "height": 119,
-        "id": "578a95b3-83c8-4d32-9b71-e37f95472a99",
-        "position": { "x": 925.9537104668107, "y": -78.28446163478942 },
-        "positionAbsolute": { "x": 925.9537104668107, "y": -78.28446163478942 },
-        "resizing": false,
-        "selected": false,
-        "style": { "height": 119, "width": 357 },
-        "type": "code",
-        "width": 357
-      },
-      {
-        "data": {
-          "cache": { "duration": "3600", "durationEnabled": true, "enabled": false, "inputEnabled": true },
-          "config": {},
-          "keyword": "openaiText"
-        },
-        "dragging": false,
-        "height": 288,
-        "id": "b1fd8c5b-c2ec-4c8d-8031-d9b90be0273d",
-        "position": { "x": 1054.510206309392, "y": -427.1008646987811 },
-        "positionAbsolute": { "x": 1054.510206309392, "y": -427.1008646987811 },
-        "selected": false,
-        "type": "app",
-        "width": 380
-      },
-      {
-        "data": {
-          "config": { "borderColor": "#ffffff", "fontColor": "#000000", "position": "right", "vAlign": "bottom" },
-          "keyword": "render/text"
-        },
-        "height": 414,
-        "id": "f2e326b1-a913-40a8-822b-9db4c3f621ca",
-        "position": { "x": 1526.2545148893385, "y": 82.84844173887186 },
-        "selected": false,
-        "type": "app",
-        "width": 418
-      },
-      {
-        "data": { "config": { "format": "{year/4}-{month/2}-{day/2}" }, "keyword": "clock" },
-        "dragging": false,
-        "height": 140,
-        "id": "ff68a0c8-7ca4-44ec-bf75-13a8d3769554",
-        "position": { "x": 1498.5605368441798, "y": -151.28498110254804 },
-        "positionAbsolute": { "x": 1498.5605368441798, "y": -151.28498110254804 },
-        "selected": false,
-        "type": "app",
-        "width": 354
-      },
-      {
-        "id": "0df3af8f-8ee5-4210-b870-02bfd5d88085",
-        "position": { "x": 1012.1940030907762, "y": -519.0210638340682 },
-        "data": { "keyword": "prompt" },
-        "type": "state",
-        "width": 148,
-        "height": 48,
-        "selected": false,
-        "positionAbsolute": { "x": 1012.1940030907762, "y": -519.0210638340682 },
-        "dragging": false
-      },
-      {
-        "id": "e7743cc7-060f-4d81-9b45-be911acbe649",
-        "position": { "x": 849.9461898685558, "y": -157.65093438457743 },
-        "data": { "keyword": "prompt" },
-        "type": "state",
-        "width": 148,
-        "height": 48,
-        "selected": false,
-        "positionAbsolute": { "x": 849.9461898685558, "y": -157.65093438457743 },
-        "dragging": false
-      },
-      {
-        "id": "87bef793-2b5c-49b3-94bd-7672d1fc0332",
-        "position": { "x": 832.1593532805099, "y": -272.17772777049606 },
-        "data": { "keyword": "model" },
-        "type": "state",
-        "width": 154,
-        "height": 48,
-        "selected": false,
-        "positionAbsolute": { "x": 832.1593532805099, "y": -272.17772777049606 },
-        "dragging": false
-      }
-    ],
-    "edges": [
-      {
-        "id": "minigpt-font-size-to-date",
-        "source": "minigpt-font-size",
-        "sourceHandle": "fieldOutput",
-        "target": "f2e326b1-a913-40a8-822b-9db4c3f621ca",
-        "targetHandle": "fieldInput/fontSize",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "minigpt-font-size-to-text",
-        "source": "minigpt-font-size",
-        "sourceHandle": "fieldOutput",
-        "target": "a825a9fc-175b-4ea6-b07b-f433e7e63b51",
-        "targetHandle": "fieldInput/fontSize",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "578a95b3-83c8-4d32-9b71-e37f95472a99",
-        "source": "578a95b3-83c8-4d32-9b71-e37f95472a99",
-        "sourceHandle": "fieldOutput",
-        "target": "a825a9fc-175b-4ea6-b07b-f433e7e63b51",
-        "targetHandle": "fieldInput/text",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "c814aed6-a55d-4499-ad22-5397e4ff437d",
-        "source": "b1fd8c5b-c2ec-4c8d-8031-d9b90be0273d",
-        "sourceHandle": "fieldOutput",
-        "target": "578a95b3-83c8-4d32-9b71-e37f95472a99",
-        "targetHandle": "codeField/reply",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "3c6f9fdd-6bac-42a5-a280-09d7f320ac94",
-        "source": "463556ab-e4fe-40c7-93f3-40bc723f454e",
-        "sourceHandle": "next",
-        "target": "a825a9fc-175b-4ea6-b07b-f433e7e63b51",
-        "targetHandle": "prev",
-        "type": "appNodeEdge"
-      },
-      {
-        "id": "da42bf41-5378-4ea8-9513-a7e29314b9c9",
-        "source": "a825a9fc-175b-4ea6-b07b-f433e7e63b51",
-        "sourceHandle": "next",
-        "target": "f2e326b1-a913-40a8-822b-9db4c3f621ca",
-        "targetHandle": "prev",
-        "type": "appNodeEdge"
-      },
-      {
-        "id": "e00c1983-4311-4fd6-8995-ab31b62b5173",
-        "source": "ff68a0c8-7ca4-44ec-bf75-13a8d3769554",
-        "sourceHandle": "fieldOutput",
-        "target": "f2e326b1-a913-40a8-822b-9db4c3f621ca",
-        "targetHandle": "fieldInput/text",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "ea55e759-e8b0-40a0-a74a-f43c79181892",
-        "target": "b1fd8c5b-c2ec-4c8d-8031-d9b90be0273d",
-        "targetHandle": "fieldInput/user",
-        "source": "0df3af8f-8ee5-4210-b870-02bfd5d88085",
-        "sourceHandle": "fieldOutput",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "2f9d08e6-44de-4fb0-93d1-0c312112e903",
-        "target": "578a95b3-83c8-4d32-9b71-e37f95472a99",
-        "targetHandle": "codeField/prompt",
-        "source": "e7743cc7-060f-4d81-9b45-be911acbe649",
-        "sourceHandle": "fieldOutput",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "f44829e6-f718-4013-8cda-4d6aa4925e7c",
-        "source": "87bef793-2b5c-49b3-94bd-7672d1fc0332",
-        "sourceHandle": "fieldOutput",
-        "target": "b1fd8c5b-c2ec-4c8d-8031-d9b90be0273d",
-        "targetHandle": "fieldInput/model",
-        "type": "codeNodeEdge"
-      }
-    ],
+    "app": "miniGpt",
     "apps": {
-      "openaiText": {
-        "name": "OpenAI Text",
-        "description": "Text response from ChatGPT and friends",
+      "miniGpt": {
+        "name": "MiniGPT",
         "category": "data",
+        "description": "Asks OpenAI the scene's prompt and shows the answer as text.",
         "version": "1.0.0",
-        "settings": ["openAI"],
-        "fields": [
-          {
-            "name": "system",
-            "type": "text",
-            "rows": 6,
-            "value": "You're a smart e-ink frame running FrameOS. Reply with plain text only. Space is very limited.",
-            "required": true,
-            "label": "System Prompt"
-          },
-          {
-            "name": "user",
-            "type": "text",
-            "rows": 6,
-            "value": "",
-            "required": true,
-            "label": "User Prompt",
-            "placeholder": "Write your prompt here. Keep it short and clear."
-          },
-          { "name": "model", "type": "string", "value": "gpt-6.1-terra", "required": true, "label": "Model" }
+        "settings": [
+          "openAI"
         ],
-        "output": [{ "name": "reply", "type": "string" }],
-        "cache": { "enabled": true, "inputEnabled": true, "durationEnabled": true, "duration": "600" },
-        "origin": "repo/apps/text/openaiText",
-        "sources": {
-          "app.ts": "// OpenAI text: one chat completion over frameos.httpRequest. An error is logged and\n// given as the reply, so the frame says what is wrong where the answer goes.\nconst bytes = (text) => {\n  let n = 0\n  for (const ch of text) {\n    const c = ch.codePointAt(0)\n    n += c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4\n  }\n  return n\n}\nconst fail = (message) => (frameos.error(message), message)\n\nexport function get(app) {\n  const { system, user, model } = app.config\n  if (!system && !user) return fail('No system or user prompt provided in app config.')\n  const apiKey = frameos.getSetting('openAI', 'apiKey')\n  if (!apiKey) return fail('Add an OpenAI API key in Settings.')\n\n  frameos.log({ model, systemPromptChars: bytes(system), userPromptChars: bytes(user) })\n  const r = frameos.httpRequest('https://api.openai.com/v1/chat/completions', {\n    method: 'POST',\n    headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },\n    body: JSON.stringify({\n      model,\n      messages: [\n        { role: 'system', content: system },\n        { role: 'user', content: user },\n      ],\n    }),\n    timeoutMs: 60000,\n  })\n  if (r.status && r.status !== 200) {\n    let detail = r.body\n    try {\n      const json = JSON.parse(r.body)\n      const e = json?.error\n      detail = typeof e?.message === 'string' ? e.message : typeof e === 'string' ? e : JSON.stringify(json)\n    } catch {}\n    return fail(`Error making request ${r.status}: ${detail}`)\n  }\n  try {\n    if (!r.status) throw new Error(r.error)\n    const reply = JSON.parse(r.body)?.choices?.[0]?.message?.content ?? ''\n    frameos.log({ replyChars: bytes(reply) })\n    return reply\n  } catch (e) {\n    return fail(`OpenAI API error: ${e.message}`)\n  }\n}\n",
-          "config.json": "{\n  \"name\": \"OpenAI Text\",\n  \"description\": \"Text response from ChatGPT and friends\",\n  \"category\": \"data\",\n  \"version\": \"1.0.0\",\n  \"settings\": [\"openAI\"],\n  \"fields\": [\n    {\n      \"name\": \"system\",\n      \"type\": \"text\",\n      \"rows\": 6,\n      \"value\": \"You're a smart e-ink frame running FrameOS. Reply with plain text only. Space is very limited.\",\n      \"required\": true,\n      \"label\": \"System Prompt\"\n    },\n    {\n      \"name\": \"user\",\n      \"type\": \"text\",\n      \"rows\": 6,\n      \"value\": \"\",\n      \"required\": true,\n      \"label\": \"User Prompt\",\n      \"placeholder\": \"Write your prompt here. Keep it short and clear.\"\n    },\n    { \"name\": \"model\", \"type\": \"string\", \"value\": \"gpt-6.1-terra\", \"required\": true, \"label\": \"Model\" }\n  ],\n  \"output\": [{ \"name\": \"reply\", \"type\": \"string\" }],\n  \"cache\": { \"enabled\": true, \"inputEnabled\": true, \"durationEnabled\": true, \"duration\": \"600\" }\n}\n"
-        }
-      },
-      "clock": {
-        "name": "Clock",
-        "description": "The current time as text, in the frame's time zone",
-        "category": "data",
-        "version": "1.0.0",
-        "fields": [
+        "fields": [],
+        "output": [
           {
-            "markdown": "Tokens in braces: `{year/4}` `{year/2}` `{month}` `{month/2}` `{month/n}` `{month/n/3}` `{day}` `{day/2}` `{weekday}` `{weekday/3}` `{weekday/2}` `{hour}` `{hour/2}` `{hour/ap}` `{hour/2/ap}` `{am/pm}` `{minute}` `{minute/2}` `{second}` `{second/2}` `{tzName}`; anything else is written as it is."
-          },
-          {
-            "name": "format",
-            "type": "select",
-            "options": [
-              "{hour/2}:{minute/2}",
-              "{hour/2}:{minute/2}:{second/2}",
-              "{hour/ap}:{minute/2} {am/pm}",
-              "{year/4}-{month/2}-{day/2}",
-              "{year/4}-{month/2}-{day/2} {hour/2}:{minute/2}",
-              "{weekday} {day} {month/n} {year/4}",
-              "custom"
-            ],
-            "value": "{hour/2}:{minute/2}",
-            "required": true,
-            "label": "Format"
-          },
-          {
-            "name": "formatCustom",
-            "type": "string",
-            "value": "",
-            "required": false,
-            "label": "Custom format",
-            "placeholder": "{weekday/3} {day/2}.{month/2}",
-            "showIf": [{ "field": "format", "operator": "eq", "value": "custom" }]
+            "name": "image",
+            "type": "image"
           }
         ],
-        "output": [{ "name": "time", "type": "string" }],
-        "origin": "repo/apps/text/clock",
+        "permissions": [],
         "sources": {
-          "app.test.ts": "import { formatTime, get } from './app'\n\n// Tuesday 12 March 2024, 14:40:37 in the zone the test runs in.\nconst at = new Date(2024, 2, 12, 14, 40, 37)\n\nfunction clock(config: Record<string, unknown>, frame: Record<string, unknown> = {}) {\n  const real = Date.now\n  Date.now = () => at.getTime()\n  try {\n    return get(makeApp({ config, frame }))\n  } finally {\n    Date.now = real\n  }\n}\n\ndescribe('clock', () => {\n  it('shows its presets', () => {\n    expect(clock({ format: '{hour/2}:{minute/2}' })).toBe('14:40')\n    expect(clock({ format: '{hour/2}:{minute/2}:{second/2}' })).toBe('14:40:37')\n    expect(clock({ format: '{hour/ap}:{minute/2} {am/pm}' })).toBe('2:40 pm')\n    expect(clock({ format: '{year/4}-{month/2}-{day/2}' })).toBe('2024-03-12')\n    expect(clock({ format: '{weekday} {day} {month/n} {year/4}' })).toBe('Tuesday 12 March 2024')\n  })\n\n  it('takes a custom format, the frame\\'s zone by name, and leaves the rest as written', () => {\n    expect(clock({ format: 'custom', formatCustom: '{weekday/3} {day/2}.{month/2} {tzName} {nope}' },\n      { timeZone: 'Europe/Brussels' })).toBe('Tue 12.03 Europe/Brussels {nope}')\n  })\n\n  it('writes every chrono token', () => {\n    const early = new Date(2009, 0, 5, 0, 7, 3)\n    expect(formatTime(early, '{year} {year/2} {month} {month/n/3} {day} {weekday/2}')).toBe('2009 09 1 Jan 5 Mo')\n    expect(formatTime(early, '{hour} {hour/2/ap} {am/pm} {minute} {second}')).toBe('0 12 am 7 3')\n  })\n})\n",
-          "app.ts": "// Clock: the frame's time as text, in chrono's format: \"{hour/2}:{minute/2}\",\n// the tokens a code node's format helper takes. A JavaScript app's Date is\n// in the frame's zone. A scene made with the built-in clock of FrameOS\n// 2026.11.10 and earlier runs Clock (std/times format) instead\n// (repo/apps/text/clockStdTimes).\n\nconst WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']\nconst MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September',\n  'October', 'November', 'December']\n\nconst pad = (value: number, width = 2) => String(value).padStart(width, '0')\n\n/** `date` in a chrono format; a token it does not know is left as written. */\nexport function formatTime(date: Date, format: string, timeZone = ''): string {\n  return format.replace(/\\{([^{}]+)\\}/g, (written, token: string) => {\n    const hour = date.getHours()\n    switch (token) {\n      case 'year': return String(date.getFullYear())\n      case 'year/2': return pad(date.getFullYear() % 100)\n      case 'year/4': return pad(date.getFullYear(), 4)\n      case 'month': return String(date.getMonth() + 1)\n      case 'month/2': return pad(date.getMonth() + 1)\n      case 'month/n': return MONTHS[date.getMonth()]\n      case 'month/n/3': return MONTHS[date.getMonth()].slice(0, 3)\n      case 'day': return String(date.getDate())\n      case 'day/2': return pad(date.getDate())\n      case 'weekday': return WEEKDAYS[date.getDay()]\n      case 'weekday/3': return WEEKDAYS[date.getDay()].slice(0, 3)\n      case 'weekday/2': return WEEKDAYS[date.getDay()].slice(0, 2)\n      case 'hour': return String(hour)\n      case 'hour/2': return pad(hour)\n      case 'hour/ap': return String(hour % 12 || 12)\n      case 'hour/2/ap': return pad(hour % 12 || 12)\n      case 'am/pm': return hour < 12 ? 'am' : 'pm'\n      case 'minute': return String(date.getMinutes())\n      case 'minute/2': return pad(date.getMinutes())\n      case 'second': return String(date.getSeconds())\n      case 'second/2': return pad(date.getSeconds())\n      case 'tzName': return timeZone\n      default: return written\n    }\n  })\n}\n\nexport function get(app) {\n  const c = app.config\n  const format = c.format === 'custom' ? c.formatCustom : c.format\n  return formatTime(new Date(Date.now()), typeof format === 'string' ? format : '', app.frame?.timeZone ?? '')\n}\n",
-          "config.json": "{\n  \"name\": \"Clock\",\n  \"description\": \"The current time as text, in the frame's time zone\",\n  \"category\": \"data\",\n  \"version\": \"1.0.0\",\n  \"fields\": [\n    {\n      \"markdown\": \"Tokens in braces: `{year/4}` `{year/2}` `{month}` `{month/2}` `{month/n}` `{month/n/3}` `{day}` `{day/2}` `{weekday}` `{weekday/3}` `{weekday/2}` `{hour}` `{hour/2}` `{hour/ap}` `{hour/2/ap}` `{am/pm}` `{minute}` `{minute/2}` `{second}` `{second/2}` `{tzName}`; anything else is written as it is.\"\n    },\n    {\n      \"name\": \"format\",\n      \"type\": \"select\",\n      \"options\": [\n        \"{hour/2}:{minute/2}\",\n        \"{hour/2}:{minute/2}:{second/2}\",\n        \"{hour/ap}:{minute/2} {am/pm}\",\n        \"{year/4}-{month/2}-{day/2}\",\n        \"{year/4}-{month/2}-{day/2} {hour/2}:{minute/2}\",\n        \"{weekday} {day} {month/n} {year/4}\",\n        \"custom\"\n      ],\n      \"value\": \"{hour/2}:{minute/2}\",\n      \"required\": true,\n      \"label\": \"Format\"\n    },\n    {\n      \"name\": \"formatCustom\",\n      \"type\": \"string\",\n      \"value\": \"\",\n      \"required\": false,\n      \"label\": \"Custom format\",\n      \"placeholder\": \"{weekday/3} {day/2}.{month/2}\",\n      \"showIf\": [\n        {\n          \"field\": \"format\",\n          \"operator\": \"eq\",\n          \"value\": \"custom\"\n        }\n      ]\n    }\n  ],\n  \"output\": [\n    {\n      \"name\": \"time\",\n      \"type\": \"string\"\n    }\n  ]\n}\n"
+          "config.json": "{\n  \"name\": \"MiniGPT\",\n  \"category\": \"data\",\n  \"description\": \"Asks OpenAI the scene's prompt and shows the answer as text.\",\n  \"version\": \"1.0.0\",\n  \"settings\": [\n    \"openAI\"\n  ],\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": []\n}\n",
+          "app.tsx": "// @name MiniGPT\n// The scene's prompt, asked of OpenAI at every render, and the answer under\n// it as plain text; the date in the corner says when it was asked.\nimport { get as ask } from './openaiText'\n\nconst SYSTEM = \"You're a smart e-ink frame running FrameOS. Reply with plain text only. Space is very limited.\"\nconst pad = (n: number) => String(n).padStart(2, '0')\n\nexport function get(app: FrameOSApp, context: FrameOSContext) {\n  const W = context?.imageWidth ?? app.frame.width\n  const H = context?.imageHeight ?? app.frame.height\n  const prompt = String(app.state.prompt || '')\n  // An error is the reply: the frame says what is wrong where the answer goes.\n  const reply = ask({ config: { system: SYSTEM, user: prompt, model: String(app.state.model || 'gpt-6.1-terra') } })\n  // 32 px, as on a 480 px panel, and the same share of a smaller one, so the\n  // prompt, the answer and the date under them fit a watch; a round panel's\n  // text keeps to the square inside its circle. A bigger panel gets bigger\n  // text from the frame's render scale.\n  const side = Math.min(W, H) * (context?.round ? 0.7 : 1)\n  const size = Math.max(14, Math.min(32, Math.round(side / 15)))\n  const line = Math.round(size * 1.2)\n  const now = new Date(Date.now())\n  const lines = `> ${prompt}\\n\\n${reply}`.split('\\n')\n  return (\n    <div className={`relative w-full h-full flex flex-col bg-white text-black p-[10px] text-[${size}px] leading-[${line}px] overflow-hidden`}>\n      {lines.map((text) => (text ? <span className=\"break-words\">{text}</span> : <div className={`h-[${line}px] shrink-0`} />))}\n      <span className=\"absolute right-[10px] bottom-[10px] px-[4px] bg-white\">\n        {`${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`}\n      </span>\n    </div>\n  )\n}\n",
+          "openaiText.ts": "// OpenAI text: one chat completion over frameos.httpRequest. An error is logged and\n// given as the reply, so the frame says what is wrong where the answer goes.\nconst bytes = (text) => {\n  let n = 0\n  for (const ch of text) {\n    const c = ch.codePointAt(0)\n    n += c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4\n  }\n  return n\n}\nconst fail = (message) => (frameos.error(message), message)\n\nexport function get(app) {\n  const { system, user, model } = app.config\n  if (!system && !user) return fail('No system or user prompt provided in app config.')\n  const apiKey = frameos.getSetting('openAI', 'apiKey')\n  if (!apiKey) return fail('Add an OpenAI API key in Settings.')\n\n  frameos.log({ model, systemPromptChars: bytes(system), userPromptChars: bytes(user) })\n  const r = frameos.httpRequest('https://api.openai.com/v1/chat/completions', {\n    method: 'POST',\n    headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },\n    body: JSON.stringify({\n      model,\n      messages: [\n        { role: 'system', content: system },\n        { role: 'user', content: user },\n      ],\n    }),\n    timeoutMs: 60000,\n  })\n  if (r.status && r.status !== 200) {\n    let detail = r.body\n    try {\n      const json = JSON.parse(r.body)\n      const e = json?.error\n      detail = typeof e?.message === 'string' ? e.message : typeof e === 'string' ? e : JSON.stringify(json)\n    } catch {}\n    return fail(`Error making request ${r.status}: ${detail}`)\n  }\n  try {\n    if (!r.status) throw new Error(r.error)\n    const reply = JSON.parse(r.body)?.choices?.[0]?.message?.content ?? ''\n    frameos.log({ replyChars: bytes(reply) })\n    return reply\n  } catch (e) {\n    return fail(`OpenAI API error: ${e.message}`)\n  }\n}\n"
         }
       }
     }

@@ -40,7 +40,9 @@ let networkApps = toHashSet([
   # when the call fails (CI got "No history for Brussels", 2026-11-30)
   "weatherYearChart", "sunAndMoon", "worldClock",
   # the Archive films sample's own JS app: archive.org's search
-  "archiveFilms"
+  "archiveFilms",
+  # the Github stars sample's own JS app: GitHub's API for the default repository
+  "githubStars"
 ])
 # Apps that need host-only child processes; excluded from embedded builds
 let hostOnlyApps = toHashSet([
