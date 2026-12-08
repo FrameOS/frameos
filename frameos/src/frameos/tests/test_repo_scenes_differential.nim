@@ -21,8 +21,8 @@ import ../utils/memory
 
 const SamplesDir = "../repo/scenes/samples"
 
-# downloadUrl is deliberately NOT here: every sample but XKCD (excluded via
-# downloadImage) leaves its url empty, which fails fast and deterministically
+# downloadUrl is deliberately NOT here: every sample that has one leaves its
+# url empty, which fails fast and deterministically
 # — and that keeps the Calendar-family scenes, whose calendar -> render/image
 # edge (a JS app's SVG into the canvas) is exactly the fused generator this comparison wants to exercise.
 let networkApps = toHashSet([
@@ -38,6 +38,9 @@ let networkApps = toHashSet([
   # the Split screen sample's grid: its cells are <Scene>s, two of them the
   # gallery's (a scene node named its scene; a <Scene> is the app's own JSX)
   "splitScreen",
+  # XKCD (xkcd.com's newest comic) and Split agenda (the gallery's photo
+  # beside the calendar), each one app
+  "xkcd", "splitAgenda",
   # the Chess puzzle sample's own JS app: Lichess's daily puzzle by default
   "lichessPuzzlePanel",
   # the Scene store sample's own JS app: the store's listing, with no host
