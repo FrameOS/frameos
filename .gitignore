@@ -47,6 +47,7 @@ e2e/tmp/
 e2e/frameos/
 frameos/**/tests/test_*
 !frameos/**/tests/*.nim
+!frameos/**/tests/*.nims
 frameos/src/codegen/
 frameos/build/
 frameos/quickjs/

@@ -46,13 +46,6 @@ proc renderOnce(scene: FrameScene): Image =
     loopIndex: 0, loopKey: ".", nextSleep: 0.0)
   render(scene, context).copy()
 
-proc viaProgram(scene: FrameScene) =
-  ## The same instance on the program its three nodes compile to: what a
-  ## scene written as that graph runs.
-  let s = InterpretedFrameScene(scene)
-  s.program = compileScene(s.graph, s.program.profile)
-  s.programReady = false
-
 proc appSources(source: string, entry = "app.tsx"): JsonNode =
   %*{"sources": {entry: source,
     "config.json": $(%*{"name": "App", "category": "data", "output": [{"name": "image", "type": "image"}]})}}
@@ -130,18 +123,32 @@ proc comparable(entries: seq[JsonNode]): seq[JsonNode] =
       copy["stack"] = %kept.join("\n")
     result.add copy
 
-proc renderBoth(sceneId: string, config: FrameConfig):
+proc asGraph(compactScenes: string): string =
+  ## The same scenes written as the graph each stands for (scene_app.nim):
+  ## what a runtime from before `app` is sent, and what the program runs.
+  let scenes = parseJson(compactScenes)
+  for scene in scenes:
+    scene["nodes"] = sceneAppNodes(scene["app"].getStr())
+    scene["edges"] = sceneAppEdges()
+    scene.delete("app")
+  $scenes
+
+proc renderBoth(sceneId, compactScenes: string, config: FrameConfig):
     tuple[direct, program: Image, directLog, programLog: seq[JsonNode]] =
-  ## The scene rendered as it is (no program), and a second instance of it on
-  ## the program of its graph.
+  ## The scene rendered as it is written (no program, no graph), and the same
+  ## scene written as the graph it stands for, on that graph's program.
   for program in [false, true]:
+    upload(parseInterpretedSceneInputs(if program: asGraph(compactScenes) else: compactScenes,
+      SceneFiles(kind: sfResident)))
     let store = LogStore()
     let scene = init(sceneId.SceneId, config, storeLogger(store), %*{})
-    check InterpretedFrameScene(scene).program.sceneApp != 0.NodeId
-    check InterpretedFrameScene(scene).program.source.len == 0
-    if program:
-      scene.viaProgram()
-      check InterpretedFrameScene(scene).program.source.len > 0
+    let s = InterpretedFrameScene(scene)
+    check (s.program.sceneApp != 0.NodeId) == (not program)
+    check (s.program.source.len > 0) == program
+    # A scene that is one app stands on that app alone: none of its graph is
+    # set up (no edges read, no render/image app made to draw it).
+    check s.graph.isNil == (not program)
+    check s.appsByNodeId.len == (if program: 2 else: 1)
     store.entries.setLen(0)
     let image = renderOnce(scene)
     if program:
@@ -153,8 +160,7 @@ proc renderBoth(sceneId: string, config: FrameConfig):
 
 suite "a scene that is one app runs with no program":
   test "it has none, and draws what its graph draws":
-    upload(parseInterpretedSceneInputs(compact("tests/scene-app/blue", BlueBox), SceneFiles(kind: sfResident)))
-    let both = renderBoth("tests/scene-app/blue", testConfig(32, 24))
+    let both = renderBoth("tests/scene-app/blue", compact("tests/scene-app/blue", BlueBox), testConfig(32, 24))
     check samePixels(both.direct, both.program)
     check both.direct[5, 5].b > 200
 
@@ -171,19 +177,25 @@ suite "a scene that is one app runs with no program":
     check renderOnce(scene)[5, 5].b > 200
 
   test "an app that throws: the same painted error and the same log lines":
-    upload(parseInterpretedSceneInputs(compact("tests/scene-app/throws",
-      "export function get() { throw new Error('feed returned HTTP 403') }", "app.ts"),
-      SceneFiles(kind: sfResident)))
-    let both = renderBoth("tests/scene-app/throws", testConfig(64, 48))
+    let both = renderBoth("tests/scene-app/throws", compact("tests/scene-app/throws",
+      "export function get() { throw new Error('feed returned HTTP 403') }", "app.ts"), testConfig(64, 48))
     check samePixels(both.direct, both.program)
     check comparable(both.directLog) == comparable(both.programLog)
     check "feed returned HTTP 403" in $both.directLog
 
+  test "an app that returns no picture: the same error, painted and logged":
+    for k, source in ["export function get() { return 'no picture' }",
+                      "export function get() { return null }"]:
+      let id = "tests/scene-app/nothing" & $k
+      let both = renderBoth(id, compact(id, source, "app.ts"), testConfig(64, 48))
+      check samePixels(both.direct, both.program)
+      check comparable(both.directLog) == comparable(both.programLog)
+      check both.directLog.len > 0
+
   test "the debug profile names the same nodes":
-    upload(parseInterpretedSceneInputs(compact("tests/scene-app/profile",
+    let both = renderBoth("tests/scene-app/profile", compact("tests/scene-app/profile",
       "export function get() { return <div class=\"bg-red-500 w-full h-full\" /> }"),
-      SceneFiles(kind: sfResident)))
-    let both = renderBoth("tests/scene-app/profile", testConfig(64, 48, debug = true))
+      testConfig(64, 48, debug = true))
     check samePixels(both.direct, both.program)
     proc profiled(entries: seq[JsonNode]): seq[(int, bool)] =
       for entry in entries:
@@ -191,6 +203,9 @@ suite "a scene that is one app runs with no program":
           result.add (entry["nodeId"].getInt(), entry["dataNode"].getBool())
     check profiled(both.directLog).len == 2
     check profiled(both.directLog) == profiled(both.programLog)
+    # And says the same of them: the app was offered the canvas, and took it.
+    check comparable(both.directLog) == comparable(both.programLog)
+    check "\"claimed\":true" in $both.directLog
 
 # ---------------------------------------------------------------- the samples
 
