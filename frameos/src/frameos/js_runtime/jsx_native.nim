@@ -501,7 +501,7 @@ static JSValue frameos_signal_op(JSContext *ctx, JSValueConst this_val, int argc
   FosMemoRec *r = argc > 1 ? frameos_rec(argv[1]) : NULL;
   switch (op) {
   case 0:
-    if (frameos_cur && frameos_tree_hook && frameos_tree_hook()) return JS_DupValue(ctx, frameos_cur->u.rec);
+    if (frameos_cur) return JS_DupValue(ctx, frameos_cur->u.rec);
     if (!frameos_top) return JS_NULL;
     return JS_DupValue(ctx, frameos_frame_rec(ctx, frameos_top));
   case 1: {
@@ -1053,6 +1053,14 @@ static void frameos_tree_leave(FosFiber *up) {
   frameos_cur = up;
 }
 
+/* No component of a tree is running for a while (the walker runs one of a
+   drawing where it reads it): what was, for frameos_tree_leave. */
+static FosFiber *frameos_tree_pause(void) {
+  FosFiber *up = frameos_cur;
+  frameos_cur = NULL;
+  return up;
+}
+
 /* What get() returned, read into the tree; `element` undefined: only the
    components marked since (a handler set their state or a signal they
    read). 0 done, 1 the root is marked (get() is to run), -1 thrown. */
@@ -1183,9 +1191,19 @@ static int fos_same_deps(JSContext *ctx, JSValueConst was, JSValueConst now) {
 
 static JSValue frameos_hook(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv, int magic) {
   (void)this_val;
-  if (!frameos_cur || !(frameos_tree_hook && frameos_tree_hook()))
-    return JS_ThrowTypeError(ctx, "a hook is for a component of an app whose config.json says \"jsx\": \"tree\"");
-  JSValue rec = frameos_cur->u.rec; /* held by its fiber, which no reading frees under a call */
+  /* Its record is held by its fiber, which no reading frees under a call.
+     With no component of a tree running (a drawing's component, an app's own
+     tests calling get(), an app that keeps no tree) a hook is its first
+     state, kept nowhere: a record of this call's own, whose setter sets
+     nothing. */
+  JSValue own = JS_UNDEFINED, rec;
+  if (frameos_cur) {
+    rec = frameos_cur->u.rec;
+  } else {
+    own = frameos_rec_new(ctx, JS_UNDEFINED);
+    if (JS_IsException(own)) return own;
+    rec = own;
+  }
   FosMemoRec *r = frameos_rec(rec);
   JSValueConst a0 = argc > 0 ? argv[0] : JS_UNDEFINED, a1 = argc > 1 ? argv[1] : JS_UNDEFINED;
   /* Its slots: 0 useState [value, set], 1 useReducer [value, dispatch, reducer],
@@ -1247,6 +1265,7 @@ static JSValue frameos_hook(JSContext *ctx, JSValueConst this_val, int argc, JSV
     for (int32_t i = at; i < r->nhooks; i++) JS_FreeValue(ctx, r->hooks[i]);
     r->nhooks = at;
   }
+  JS_FreeValue(ctx, own);
   return made;
 }
 
@@ -1315,7 +1334,7 @@ proc signalRecords*(): uint32 =
 
 type
   FosFiber* {.importc: "FosFiber", nodecl.} = object
-    child*, sibling*: ptr FosFiber
+    parent*, child*, sibling*: ptr FosFiber
     `type`*, props*: JSValue
     slot*: int32
     kind*, flags*: uint8
@@ -1332,11 +1351,16 @@ const
   FosChanged* = 1'u8
   FosBelow* = 2'u8
   FosWrapped* = 16'u8 ## the reader's: a node that is boxes around its element (a theme's look)
+  FosVolatile* = 32'u8
+    ## the reader's: a node that says more than its props do (the picture an
+    ## image ref names, which can go between two renders): read every time
+  FosVolatileBelow* = 64'u8 ## the reader's: one of those is under it
 
 proc frameosTreeValue(ctx: ptr JSContext, holder: JSValueConst): JSValue {.importc: "frameos_tree_value", nodecl.}
 proc frameosTreeOf(tree: JSValueConst): ptr FosTree {.importc: "fos_tree", nodecl.}
 proc frameosTreeEnter(ctx: ptr JSContext, tree: JSValueConst): pointer {.importc: "frameos_tree_enter", nodecl.}
 proc frameosTreeLeave(up: pointer) {.importc: "frameos_tree_leave", nodecl.}
+proc frameosTreePause(): pointer {.importc: "frameos_tree_pause", nodecl.}
 proc frameosTreeRender(ctx: ptr JSContext, tree, element: JSValueConst): cint {.importc: "frameos_tree_render", nodecl.}
 proc frameosTreeHandler(ctx: ptr JSContext, tree: JSValueConst, id: int32): JSValue {.importc: "frameos_tree_handler", nodecl.}
 proc frameosTreeElement(ctx: ptr JSContext, v: JSValueConst): cint {.importc: "frameos_tree_element", nodecl.}
@@ -1360,6 +1384,12 @@ proc treeEnter*(ctx: ptr JSContext, tree: JSValueConst): pointer =
 
 proc treeLeave*(up: pointer) =
   frameosTreeLeave(cast[pointer](up))
+
+proc treePause*(): pointer =
+  ## No component of a tree is running until `treeLeave`, which takes what
+  ## this returned: the walker runs a drawing's component where it reads it,
+  ## and that one's hooks are no hooks of get().
+  frameosTreePause()
 
 proc treeRender*(ctx: ptr JSContext, tree, element: JSValueConst): int =
   ## What get() returned, read into the tree, its components run where they

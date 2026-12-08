@@ -67,6 +67,7 @@ type
     curPath: seq[int32] # the path of the node whose children are being read
     topIndex: int32     # the top node's index in its parent (-1: it is the root)
     track: bool         # paths kept: an app with a signal() record (signalRecords), else nobody splices
+    volatile: bool      # the element read last names a picture by an image ref (FosVolatile)
     fiber: ptr FosFiber # the tree's element being read: its children are its fibers', its handlers its own
     all: bool           # the tree's nodes are all read again (another theme)
 
@@ -202,6 +203,7 @@ proc element(r: var JsxReader, node: var SvgNode, props: JSValueConst, depth: in
       let isFunction = JS_IsFunction(ctx, value) != 0
       if name in ["src", "href"] and jsIsObject(value) and not isFunction:
         node.image = r.imageOf(value)
+        r.volatile = true
       elif name == "src" and node.tag == "img" and jsIsString(value):
         # A URL: fetched by the runtime at the size the layout gives it.
         if not r.memo.isNil:
@@ -311,7 +313,9 @@ proc addNodes(r: var JsxReader, v: JSValueConst, into: var seq[SvgNode], depth: 
     let fn = ctx.prop(v, "type")
     if JS_IsFunction(ctx, fn) != 0:
       var props = ctx.prop(v, "props")
+      let up = treePause()
       let made = JS_Call(ctx, fn, jsUndefined(ctx), 1, addr props)
+      treeLeave(up)
       JS_FreeValue(ctx, props)
       if JS_IsException(made) != 0:
         JS_FreeValue(ctx, JS_GetException(ctx))
@@ -397,20 +401,31 @@ proc treeNode(r: var JsxReader, f: ptr FosFiber, depth: int): SvgNode =
     flags = f.flags
     old = if f.slot >= 0: r.memo.nodes[f.slot] else: nil
   f.flags = flags and not (FosChanged or FosBelow)
-  if not old.isNil and (flags and (FosChanged or FosBelow)) == 0 and not r.all:
+  if not old.isNil and (flags and (FosChanged or FosBelow or FosVolatile or FosVolatileBelow)) == 0 and not r.all:
     return old
   var node: SvgNode
   if f.kind == FosText:
     node = SvgNode(text: toNimString(ctx, f.props))
-  elif not old.isNil and (flags and (FosChanged or FosWrapped)) == 0 and not r.all:
+  elif not old.isNil and (flags and (FosChanged or FosWrapped or FosVolatile)) == 0 and not r.all:
     # Only what is in it changed: what it says is what its node said.
     node = SvgNode(tag: old.tag, attrs: old.attrs, image: old.image)
     r.treeChildren(f, node.children, depth + 1)
   else:
     node = SvgNode(tag: toNimString(ctx, f.`type`))
     r.fiber = f
+    r.volatile = false
     let look = r.element(node, f.props, depth, 0)
     r.fiber = nil
+    if r.volatile:
+      # The picture an image ref names is the app's table's, not the props':
+      # this element is read at every render, and so the way down to it.
+      f.flags = f.flags or FosVolatile
+      var up = f.parent
+      while not up.isNil and (up.flags and FosVolatileBelow) == 0:
+        up.flags = up.flags or FosVolatileBelow
+        up = up.parent
+    else:
+      f.flags = f.flags and not FosVolatile
     if node.tag != "Scene":
       r.treeChildren(f, node.children, depth + 1)
       let inner = node

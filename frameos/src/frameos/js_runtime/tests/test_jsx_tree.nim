@@ -1,4 +1,4 @@
-import std/[json, strutils, unittest]
+import std/[base64, json, strutils, unittest]
 import pixie
 import pixie/fileformats/svg
 
@@ -667,3 +667,57 @@ suite "the retained tree":
         after.add ui.runtime.js.heapBytes()
     # The heap with no cell in it is the size it was the first time it had none.
     check after[^1] - after[2] < 2048
+
+  test "a picture an element names by its ref is looked up at every render":
+    # What the node shows is the app's table of pictures, which no prop says:
+    # a photo fetched without `keep` is gone after its render, and the element
+    # that still names it, the same props as before, draws nothing.
+    let picture = newImage(8, 8)
+    picture.fill(rgbx(255, 0, 0, 255))
+    let url = "data:image/png;base64," & base64.encode(encodeImage(picture, PngFormat))
+    proc gallery(keep: bool): string =
+      """
+      let photo = null
+      const Photo = memo(({ src }) => <img className="w-full h-full" src={src} />)
+      export function get(app) {
+        if (!photo) photo = frameos.fetchImage('URL', { keep: KEEP }).image
+        return <div className="w-full h-full bg-white"><div className="w-full h-full"><Photo src={photo} /></div></div>
+      }
+      """.replace("URL", url).replace("KEEP", $keep)
+    let kept = newUi(gallery(true), "tests/tree-photo-kept", width = 40, height = 20)
+    check kept.render()[20, 10] == rgbx(255, 0, 0, 255)
+    let first = kept.runtime.lastJsxForTests()
+    check kept.render()[20, 10] == rgbx(255, 0, 0, 255)
+    check kept.runtime.lastJsxForTests() == first # the same picture: the same nodes
+    let transient = newUi(gallery(false), "tests/tree-photo", width = 40, height = 20)
+    check transient.render()[20, 10] == rgbx(255, 0, 0, 255)
+    check transient.render()[20, 10] == rgbx(255, 255, 255, 255)
+
+  test "a hook where no tree keeps it is its first state":
+    # A drawing's component (an <svg> is read and let go), and an app that
+    # keeps no tree: useState is what it starts as, and its setter sets nothing.
+    let drawing = newUi("""
+      const Dot = () => {
+        const [fill, setFill] = useState('#22c55e')
+        const r = useMemo(() => 20, [])
+        const ref = useRef(7)
+        setFill('#000000')
+        return <circle cx="100" cy="50" r={r + ref.current - 7} fill={fill} />
+      }
+      export function get(app) {
+        return <svg width="200" height="100" viewBox="0 0 200 100"><rect width="200" height="100" fill="#ef4444" /><Dot /></svg>
+      }
+    """, "tests/tree-static-svg")
+    check drawing.render()[100, 50] == green
+    check drawing.render()[100, 50] == green
+    let classic = newUi("""
+      const Box = () => {
+        const [on, setOn] = useState(false)
+        const [n, add] = useReducer((s, a) => s + a, 1)
+        return <div className={`w-10 h-10 ${on || n !== 1 ? 'bg-green-500' : 'bg-red-500'}`} onClick={() => { setOn(true); add(1) }} />
+      }
+      export function get(app) { return <div className="flex bg-white"><Box /></div> }
+    """, "tests/tree-static-classic", tree = false)
+    check classic.render()[20, 5] == red
+    check classic.tap(20, 5)
+    check classic.render()[20, 5] == red

@@ -298,7 +298,10 @@ var handlerRunning = false
 
 proc treeKept(): cint {.cdecl.} =
   ## For the JSX factory and the hooks (jsx_native.nim frameos_tree_hook).
-  if not currentEnv.isNil and currentEnv.runtime.tree: 1 else: 0
+  ## Not under an app's own tests (app_tests.nim), which call get() and look
+  ## at what it returns: there a component runs where it is written, with its
+  ## first state.
+  if not currentEnv.isNil and currentEnv.runtime.tree and currentEnv.runtime.extraPrelude.len == 0: 1 else: 0
 
 proc treeWake() {.cdecl.}
 
