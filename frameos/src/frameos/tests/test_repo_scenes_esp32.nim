@@ -31,13 +31,14 @@ let networkApps = toHashSet([
   # the Weather, Bird field journal and Flights Above Me samples' own JS apps:
   # Open-Meteo, iNaturalist and OpenSky for the scenes' default places
   "weatherOpenMeteoJS", "birdJournal", "flightRadar",
-  # the weather samples' shared forecast app (Weather dial and its siblings):
-  # Open-Meteo for the default place; offline CI got "No weather yet"
-  "openMeteo",
+  # the samples that draw an Open-Meteo forecast (Weather dial and its
+  # siblings, each one app with the forecast as a module): Open-Meteo for the
+  # default place; offline CI got "No weather yet"
+  "weatherDial", "weatherHorizon", "weatherWords", "weatherWindow",
   # Weather year's, Sun and moon's and World clock's own JS apps: Open-Meteo's
   # history, geocoding and forecast for their default places, each a throw
   # when the call fails (CI got "No history for Brussels", 2026-11-30)
-  "weatherYear", "placeLookup", "worldTimes",
+  "weatherYearChart", "sunAndMoon", "worldClock",
   # the Archive films sample's own JS app: archive.org's search
   "archiveFilms"
 ])

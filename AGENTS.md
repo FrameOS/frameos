@@ -172,11 +172,13 @@
   the editor, and a save, a preview and the AI get the scene as written.
   "Main app" in the scene settings (temporary) picks which of a scene's apps
   is the scene, or none for a diagram; a diagram made one app loses its
-  nodes. The samples that are one app are written so (111 of 169, the doc's
+  nodes. The samples that are one app are written so (128 of 169, the doc's
   "The samples"), and so is a new one: `app` and no nodes, its fields the
-  scene's, read from `app.state`; a sample is a graph only when it needs one
-  (several apps, a `repo/apps` app set up by its node, built-in apps and
-  code nodes around a picture). Both planes hold such a scene as written and
+  scene's, read from `app.state`, a feed or a clock that fed the picture a
+  module of the app (its cache `frameos.remember`), an event node its
+  `onEvent`; a sample is a graph only while it is built from built-in apps
+  and code nodes, a `repo/apps` app set up by its node, or scenes in a
+  scene. Both planes hold such a scene as written and
   read its nodes through
   `scene_nodes` (`app/utils/scene_app.py`) / `sceneNodes`. A runtime from
   before `firstRuntime` (2026.12.3, in the corpus) is sent the graph by
