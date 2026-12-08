@@ -21,6 +21,7 @@
 #include "fos_client.h"
 #include "fos_cloud.h"
 #include "fos_config.h"
+#include "fos_settings_table.h"
 #include "fos_rotation.h"
 #include "fos_mem.h"
 #include "fos_schedule.h"
@@ -506,18 +507,6 @@ bool fos_settings_usb_disk(const cJSON *obj, fos_config_t *config, bool camel)
         strlcpy(config->usb_file, file->valuestring, sizeof(config->usb_file));
         changed = true;
     }
-    const cJSON *replug = cJSON_GetObjectItem(obj, camel ? "usbReplugMs" : "usb_replug_ms");
-    if (cJSON_IsNumber(replug) && replug->valuedouble >= 0 && replug->valuedouble <= 60000 &&
-        config->usb_replug_ms != (uint16_t)replug->valuedouble) {
-        config->usb_replug_ms = (uint16_t)replug->valuedouble;
-        changed = true;
-    }
-    const cJSON *inks = cJSON_GetObjectItem(obj, camel ? "usbInks" : "usb_inks");
-    uint8_t ink = 0;
-    if (cJSON_IsString(inks) && fos_config_parse_usb_inks(inks->valuestring, &ink) && config->usb_inks != ink) {
-        config->usb_inks = ink;
-        changed = true;
-    }
     return changed;
 }
 
@@ -544,13 +533,16 @@ static bool apply_frame_settings(const cJSON *frame)
     fos_config_t *config = fos_config();
     bool changed = false;
 
-    const cJSON *name = cJSON_GetObjectItem(frame, "name");
-    if (cJSON_IsString(name) && name->valuestring[0] &&
-        strcmp(config->hostname, name->valuestring) != 0 &&
-        strlen(name->valuestring) < sizeof(config->hostname)) {
-        strlcpy(config->hostname, name->valuestring, sizeof(config->hostname));
-        changed = true;
-    }
+    /* Every row of the settings table under its frame.json name: a value
+     * out of its range, or a pin the chip cannot spare, is left as it was. */
+    const char *refused = NULL;
+    unsigned applied = fos_settings_apply_json(frame, config, FOS_SN_FRAME, &refused);
+    if (refused) ESP_LOGW(TAG, "settings: %s ignored (out of range, or a reserved GPIO)", refused);
+    changed = applied & FOS_APPLY_CHANGED;
+    /* The battery ADC, the clock and the HTTP cap are set up at boot. */
+    if (applied & FOS_APPLY_RESTART) s_restart_after_apply = true;
+    /* A canvas that is the panel buffer turns only at a boot (main.c). */
+    if ((applied & FOS_APPLY_AUTO_ROTATE_ON) && fos_rotation_canvas_bound()) s_restart_after_apply = true;
 
     const cJSON *render_mode = cJSON_GetObjectItem(frame, "renderMode");
     if (cJSON_IsString(render_mode)) {
@@ -569,152 +561,9 @@ static bool apply_frame_settings(const cJSON *frame)
         }
     }
 
-    const cJSON *deep_sleep = cJSON_GetObjectItem(frame, "deepSleep");
-    if (cJSON_IsBool(deep_sleep) &&
-        config->deep_sleep != (bool)cJSON_IsTrue(deep_sleep)) {
-        config->deep_sleep = cJSON_IsTrue(deep_sleep);
-        changed = true;
-    }
-
-    const cJSON *wake_schedule = cJSON_GetObjectItem(frame, "wakeSchedule");
-    if (cJSON_IsBool(wake_schedule) &&
-        config->wake_schedule != (bool)cJSON_IsTrue(wake_schedule)) {
-        config->wake_schedule = cJSON_IsTrue(wake_schedule);
-        changed = true;
-    }
-
-    const cJSON *sleep_on_battery = cJSON_GetObjectItem(frame, "deepSleepOnBattery");
-    if (cJSON_IsBool(sleep_on_battery) &&
-        config->deep_sleep_on_battery != (bool)cJSON_IsTrue(sleep_on_battery)) {
-        config->deep_sleep_on_battery = cJSON_IsTrue(sleep_on_battery);
-        changed = true;
-    }
-
-    const cJSON *awake_input = cJSON_GetObjectItem(frame, "awakeAfterInputSeconds");
-    if (cJSON_IsNumber(awake_input) && awake_input->valuedouble >= 0 && awake_input->valuedouble <= 3600) {
-        uint32_t seconds = (uint32_t)awake_input->valuedouble;
-        if (config->awake_after_input_sec != seconds) {
-            config->awake_after_input_sec = seconds;
-            changed = true;
-        }
-    }
-
-    /* The glass's brightness and its idle dim (fos_client.c), live. */
-    const cJSON *bright = cJSON_GetObjectItem(frame, "brightness");
-    if (cJSON_IsNumber(bright) && bright->valueint >= 5 && bright->valueint <= 100 &&
-        config->brightness != (uint8_t)bright->valueint) {
-        config->brightness = (uint8_t)bright->valueint;
-        changed = true;
-    }
-    const cJSON *dim_bright = cJSON_GetObjectItem(frame, "dimBrightness");
-    if (cJSON_IsNumber(dim_bright) && dim_bright->valueint >= 0 && dim_bright->valueint <= 100 &&
-        config->dim_brightness != (uint8_t)dim_bright->valueint) {
-        config->dim_brightness = (uint8_t)dim_bright->valueint;
-        changed = true;
-    }
-    const cJSON *dim_after = cJSON_GetObjectItem(frame, "dimAfterSeconds");
-    if (cJSON_IsNumber(dim_after) && dim_after->valuedouble >= 0 && dim_after->valuedouble <= 86400 &&
-        config->dim_after_sec != (uint32_t)dim_after->valuedouble) {
-        config->dim_after_sec = (uint32_t)dim_after->valuedouble;
-        changed = true;
-    }
-
-    const cJSON *wake_check = cJSON_GetObjectItem(frame, "wakeCheckSeconds");
-    if (cJSON_IsNumber(wake_check) && wake_check->valuedouble >= 0 &&
-        wake_check->valuedouble <= 86400) {
-        uint32_t seconds = (uint32_t)wake_check->valuedouble;
-        /* Floor mirrors the cloud validator: sub-minute check-ins would
-         * drain a battery for nothing. 0 stays 0 (only wake to render). */
-        if (seconds > 0 && seconds < 60) seconds = 60;
-        if (config->wake_check_sec != seconds) {
-            config->wake_check_sec = seconds;
-            changed = true;
-        }
-    }
-
-    const cJSON *battery_pin = cJSON_GetObjectItem(frame, "batteryPin");
-    if (cJSON_IsNumber(battery_pin) && battery_pin->valuedouble >= -1 &&
-        battery_pin->valuedouble <= FOS_GPIO_PIN_MAX &&
-        config->battery_pin != (int8_t)battery_pin->valuedouble &&
-        settings_pin_usable("batteryPin", (int)battery_pin->valuedouble)) {
-        config->battery_pin = (int8_t)battery_pin->valuedouble;
-        /* The ADC is set up once at boot (main.c) — re-init via restart. */
-        s_restart_after_apply = true;
-        changed = true;
-    }
-
-    const cJSON *battery_divider = cJSON_GetObjectItem(frame, "batteryDivider");
-    if (cJSON_IsNumber(battery_divider) && battery_divider->valuedouble >= 0.5 &&
-        battery_divider->valuedouble <= 20.0 &&
-        config->battery_divider != (float)battery_divider->valuedouble) {
-        config->battery_divider = (float)battery_divider->valuedouble;
-        s_restart_after_apply = true;
-        changed = true;
-    }
-
-    const cJSON *battery_enable_pin = cJSON_GetObjectItem(frame, "batteryEnablePin");
-    if (cJSON_IsNumber(battery_enable_pin) && battery_enable_pin->valuedouble >= -1 &&
-        battery_enable_pin->valuedouble <= FOS_GPIO_PIN_MAX &&
-        config->battery_enable_pin != (int8_t)battery_enable_pin->valuedouble &&
-        settings_pin_usable("batteryEnablePin", (int)battery_enable_pin->valuedouble)) {
-        config->battery_enable_pin = (int8_t)battery_enable_pin->valuedouble;
-        s_restart_after_apply = true;
-        changed = true;
-    }
-
-    /* The board buzzer a button press sounds, and its pitch; -1 = silent.
-     * Live: the next tone reads both (fos_buzzer.c), no restart. */
-    const cJSON *buzzer_pin = cJSON_GetObjectItem(frame, "buzzerPin");
-    if (cJSON_IsNumber(buzzer_pin) && buzzer_pin->valuedouble >= -1 &&
-        buzzer_pin->valuedouble <= FOS_GPIO_PIN_MAX &&
-        config->buzzer_pin != (int8_t)buzzer_pin->valuedouble &&
-        settings_pin_usable("buzzerPin", (int)buzzer_pin->valuedouble)) {
-        config->buzzer_pin = (int8_t)buzzer_pin->valuedouble;
-        changed = true;
-    }
-    const cJSON *buzzer_tone_hz = cJSON_GetObjectItem(frame, "buzzerToneHz");
-    if (cJSON_IsNumber(buzzer_tone_hz) && buzzer_tone_hz->valuedouble >= FOS_BUZZER_TONE_HZ_MIN &&
-        buzzer_tone_hz->valuedouble <= FOS_BUZZER_TONE_HZ_MAX &&
-        config->buzzer_tone_hz != (uint16_t)buzzer_tone_hz->valuedouble) {
-        config->buzzer_tone_hz = (uint16_t)buzzer_tone_hz->valuedouble;
-        changed = true;
-    }
-    /* The status LED the notes light (fos_led.c) and how it is lit; -1 =
-     * none. Live: the next note reads both. */
-    const cJSON *led_pin = cJSON_GetObjectItem(frame, "ledPin");
-    if (cJSON_IsNumber(led_pin) && led_pin->valuedouble >= -1 && led_pin->valuedouble <= FOS_GPIO_PIN_MAX &&
-        config->led_pin != (int8_t)led_pin->valuedouble &&
-        settings_pin_usable("ledPin", (int)led_pin->valuedouble)) {
-        config->led_pin = (int8_t)led_pin->valuedouble;
-        changed = true;
-    }
-    const cJSON *led_type = cJSON_GetObjectItem(frame, "ledType");
-    if (cJSON_IsString(led_type)) {
-        uint8_t type = config->led_type;
-        if (fos_config_parse_led_type(led_type->valuestring, &type) && type != config->led_type) {
-            config->led_type = type;
-            changed = true;
-        }
-    }
-    /* Voice chat (docs/voice-chat.md): whether the voice key's hold opens
-     * the microphone. Live: the hold asks on every press. */
-    const cJSON *voice_chat = cJSON_GetObjectItem(frame, "voiceChat");
-    if (cJSON_IsBool(voice_chat) && config->voice_chat != cJSON_IsTrue(voice_chat)) {
-        config->voice_chat = cJSON_IsTrue(voice_chat);
-        changed = true;
-    }
-    /* Auto-rotate (docs/accelerometer.md): live, the render task turns the
-     * picture on its next pass (fos_rotation.c). */
-    const cJSON *auto_rotate = cJSON_GetObjectItem(frame, "autoRotate");
-    if (cJSON_IsBool(auto_rotate) && config->auto_rotate != cJSON_IsTrue(auto_rotate)) {
-        config->auto_rotate = cJSON_IsTrue(auto_rotate);
-        changed = true;
-        /* A canvas that is the panel buffer turns only at a boot (main.c). */
-        if (fos_rotation_canvas_bound() && config->auto_rotate) s_restart_after_apply = true;
-    }
     /* The USB disk (usb_disk_panel.h): where the picture goes on the stick
      * and how it is put in, live from the next picture; its size at a boot. */
-    if (fos_settings_usb_disk(frame, config, true)) {
+    if (fos_settings_usb_disk(frame, config, true) || (applied & FOS_APPLY_USB_DISK)) {
         changed = true;
         fos_usb_disk_config_changed();
     }
@@ -722,56 +571,6 @@ static bool apply_frame_settings(const cJSON *frame)
         changed = true;
         if (fos_display_usb_disk()) s_restart_after_apply = true;
     }
-    /* The click of a press on the glass. Live: asked on every press. */
-    const cJSON *touch_beep = cJSON_GetObjectItem(frame, "touchBeep");
-    if (cJSON_IsBool(touch_beep) && config->touch_beep != cJSON_IsTrue(touch_beep)) {
-        config->touch_beep = cJSON_IsTrue(touch_beep);
-        changed = true;
-    }
-    /* Tap and click sounds ("silent", "normal"; a newer mode is normal here).
-     * Live: asked on every click (fos_buzzer.c). */
-    const cJSON *click_sounds = cJSON_GetObjectItem(frame, "clickSounds");
-    if (cJSON_IsString(click_sounds)) {
-        uint8_t mode = fos_config_click_sounds_or_normal(click_sounds->valuestring);
-        if (mode != config->click_sounds) {
-            config->click_sounds = mode;
-            changed = true;
-        }
-    }
-    /* The chip's clock: set once at boot (main.c), hence the restart. */
-    const cJSON *cpu_mode = cJSON_GetObjectItem(frame, "cpuMode");
-    if (cJSON_IsString(cpu_mode)) {
-        uint8_t mode = config->cpu_mode;
-        if (fos_config_parse_cpu_mode(cpu_mode->valuestring, &mode) && mode != config->cpu_mode) {
-            config->cpu_mode = mode;
-            changed = true;
-            s_restart_after_apply = true;
-        }
-    }
-    /* The PDM microphone's pins (docs/voice-chat.md): clock, data and the
-     * power switch, -1 = none. Read at every voice session's start
-     * (fos_voice.c), so live; a session already recording keeps its pins. */
-    {
-        static const struct {
-            const char *key;
-            size_t offset;
-        } mic_keys[] = {
-            {"micClkPin", offsetof(fos_mic_pins_t, clk)},
-            {"micDataPin", offsetof(fos_mic_pins_t, data)},
-            {"micPwrPin", offsetof(fos_mic_pins_t, pwr)},
-        };
-        for (size_t i = 0; i < sizeof(mic_keys) / sizeof(mic_keys[0]); i++) {
-            const cJSON *value = cJSON_GetObjectItem(frame, mic_keys[i].key);
-            int8_t *slot = (int8_t *)((char *)&config->mic_pins + mic_keys[i].offset);
-            if (cJSON_IsNumber(value) && value->valuedouble >= -1 && value->valuedouble <= FOS_GPIO_PIN_MAX &&
-                *slot != (int8_t)value->valuedouble &&
-                settings_pin_usable(mic_keys[i].key, (int)value->valuedouble)) {
-                *slot = (int8_t)value->valuedouble;
-                changed = true;
-            }
-        }
-    }
-
     /* GPIO buttons: [{pin, label}], the whole list replaced — the cloud's
      * set_settings shape (fos_cloud.c), through the console's spec parser so
      * the limits live in one place. Present only when the backend holds a
@@ -880,15 +679,6 @@ static bool apply_frame_settings(const cJSON *frame)
         changed = true;
     }
 
-    /* `frameSettingsOnScreen` (docs/scene-settings.md "The frame page"): the
-     * frame page behind the gear of the settings on the screen, read when the
-     * panel draws, so no restart. Absent leaves it as it is. */
-    const cJSON *on_screen = cJSON_GetObjectItem(frame, "frameSettingsOnScreen");
-    if (cJSON_IsBool(on_screen) && config->frame_settings_on_screen != cJSON_IsTrue(on_screen)) {
-        config->frame_settings_on_screen = cJSON_IsTrue(on_screen);
-        changed = true;
-    }
-
     /* `colors` (docs/asset-color-profiles.md): kept as compact JSON and
      * pushed into the Nim runtime every pass like scalingMode, so it applies
      * live. An empty object is the defaults; a block too big for the slot is
@@ -933,16 +723,6 @@ static bool apply_frame_settings(const cJSON *frame)
                      (unsigned)strlen(next), (unsigned)sizeof(config->event_map));
         }
         free(printed);
-    }
-
-    const cJSON *max_http = cJSON_GetObjectItem(frame, "maxHttpResponseBytes");
-    if (cJSON_IsNumber(max_http) && max_http->valuedouble >= 1024 &&
-        max_http->valuedouble <= 512.0 * 1024 * 1024 &&
-        config->max_http_response_bytes != (uint32_t)max_http->valuedouble) {
-        config->max_http_response_bytes = (uint32_t)max_http->valuedouble;
-        /* Handed to the Nim runtime once at init (main.c). */
-        s_restart_after_apply = true;
-        changed = true;
     }
 
     /* Local admin auth for the frame's own HTTP API. The backend is the
@@ -1029,167 +809,50 @@ static void log_settings_exit(const char *why)
     if (why) log_settings_event("skipped", why);
 }
 
-/* Append "key=value" to a comma-separated list. */
-static void change_append(char *out, size_t out_len, const char *key, const char *value)
-{
-    size_t used = strlen(out);
-    if (used >= out_len) return;
-    snprintf(out + used, out_len - used, "%s%s=%s", used ? "," : "", key, value);
-}
-
-static void change_append_int(char *out, size_t out_len, const char *key, long value)
-{
-    char buf[24];
-    snprintf(buf, sizeof(buf), "%ld", value);
-    change_append(out, out_len, key, buf);
-}
-
 void fos_settings_describe_changes(const fos_config_t *before, const fos_config_t *after,
                                    char *out, size_t out_len)
 {
     if (!out || out_len == 0) return;
     out[0] = '\0';
     if (!before || !after) return;
-    if (strcmp(before->hostname, after->hostname) != 0) {
-        change_append(out, out_len, "name", after->hostname);
-    }
-    if (before->render_mode != after->render_mode) {
-        change_append(out, out_len, "render_mode",
-                      after->render_mode == FOS_RENDER_REMOTE ? "remote" : "local");
-    }
-    if (before->rotate != after->rotate) {
-        change_append_int(out, out_len, "rotate", (long)after->rotate);
-    }
-    if (strcmp(before->scaling_mode, after->scaling_mode) != 0) {
-        change_append(out, out_len, "scaling_mode", after->scaling_mode);
-    }
+    /* Every row of the table that says so, by its contract name; then what
+     * is not one value. */
+    fos_settings_describe_rows(before, after, out, out_len);
     if (before->render_scale_milli != after->render_scale_milli) {
         char buf[24];
         snprintf(buf, sizeof(buf), "%g", after->render_scale_milli / 1000.0);
-        change_append(out, out_len, "render_scale", buf);
-    }
-    if (before->frame_settings_on_screen != after->frame_settings_on_screen) {
-        change_append(out, out_len, "frame_settings_on_screen", after->frame_settings_on_screen ? "on" : "off");
+        fos_settings_change_append(out, out_len, "render_scale", buf);
     }
     if (strcmp(before->colors, after->colors) != 0) {
-        change_append(out, out_len, "colors", after->colors[0] ? "set" : "default");
+        fos_settings_change_append(out, out_len, "colors", after->colors[0] ? "set" : "default");
     }
     if (strcmp(before->palette, after->palette) != 0) {
-        change_append(out, out_len, "palette", after->palette[0] ? "set" : "default");
+        fos_settings_change_append(out, out_len, "palette", after->palette[0] ? "set" : "default");
     }
     if (strcmp(before->event_map, after->event_map) != 0) {
-        change_append(out, out_len, "event_map", after->event_map[0] ? "set" : "none");
-    }
-    if (strcmp(before->time_zone, after->time_zone) != 0) {
-        change_append(out, out_len, "timezone", after->time_zone);
-    }
-    if (before->deep_sleep != after->deep_sleep) {
-        change_append(out, out_len, "deep_sleep", after->deep_sleep ? "true" : "false");
-    }
-    if (before->deep_sleep_on_battery != after->deep_sleep_on_battery) {
-        change_append(out, out_len, "deep_sleep_on_battery",
-                      after->deep_sleep_on_battery ? "true" : "false");
-    }
-    if (before->wake_schedule != after->wake_schedule) {
-        change_append(out, out_len, "wake_schedule", after->wake_schedule ? "true" : "false");
-    }
-    if (before->wake_check_sec != after->wake_check_sec) {
-        change_append_int(out, out_len, "wake_check_seconds", (long)after->wake_check_sec);
-    }
-    if (before->awake_after_input_sec != after->awake_after_input_sec) {
-        change_append_int(out, out_len, "awake_after_input_seconds", (long)after->awake_after_input_sec);
-    }
-    if (before->brightness != after->brightness) change_append_int(out, out_len, "brightness", after->brightness);
-    if (before->dim_brightness != after->dim_brightness) {
-        change_append_int(out, out_len, "dim_brightness", after->dim_brightness);
-    }
-    if (before->dim_after_sec != after->dim_after_sec) {
-        change_append_int(out, out_len, "dim_after_seconds", (long)after->dim_after_sec);
-    }
-    if (before->battery_pin != after->battery_pin) {
-        change_append_int(out, out_len, "battery_pin", (long)after->battery_pin);
-    }
-    if (before->battery_divider != after->battery_divider) {
-        char buf[24];
-        snprintf(buf, sizeof(buf), "%.2f", (double)after->battery_divider);
-        change_append(out, out_len, "battery_divider", buf);
-    }
-    if (before->battery_enable_pin != after->battery_enable_pin) {
-        change_append_int(out, out_len, "battery_enable_pin", (long)after->battery_enable_pin);
-    }
-    if (before->buzzer_pin != after->buzzer_pin) {
-        change_append_int(out, out_len, "buzzer_pin", (long)after->buzzer_pin);
-    }
-    if (before->buzzer_tone_hz != after->buzzer_tone_hz) {
-        change_append_int(out, out_len, "buzzer_tone_hz", (long)after->buzzer_tone_hz);
-    }
-    if (before->touch_beep != after->touch_beep) {
-        change_append(out, out_len, "touch_beep", after->touch_beep ? "true" : "false");
-    }
-    if (before->auto_rotate != after->auto_rotate) {
-        change_append(out, out_len, "auto_rotate", after->auto_rotate ? "true" : "false");
+        fos_settings_change_append(out, out_len, "event_map", after->event_map[0] ? "set" : "none");
     }
     if (strcmp(before->usb_folder, after->usb_folder) != 0) {
-        change_append(out, out_len, "usb_folder", after->usb_folder[0] ? after->usb_folder : "/");
-    }
-    if (strcmp(before->usb_file, after->usb_file) != 0) change_append(out, out_len, "usb_file", after->usb_file);
-    if (before->usb_replug_ms != after->usb_replug_ms) {
-        change_append_int(out, out_len, "usb_replug", (long)after->usb_replug_ms);
-    }
-    if (before->usb_width != after->usb_width) change_append_int(out, out_len, "usb_width", (long)after->usb_width);
-    if (before->usb_height != after->usb_height) {
-        change_append_int(out, out_len, "usb_height", (long)after->usb_height);
-    }
-    if (before->usb_inks != after->usb_inks) {
-        change_append(out, out_len, "usb_inks", fos_config_usb_inks_name(after->usb_inks));
-    }
-    if (before->click_sounds != after->click_sounds) {
-        change_append(out, out_len, "click_sounds", fos_config_click_sounds_name(after->click_sounds));
-    }
-    if (before->cpu_mode != after->cpu_mode) {
-        change_append(out, out_len, "cpu_mode", fos_config_cpu_mode_name(after->cpu_mode));
-    }
-    if (before->voice_chat != after->voice_chat) {
-        change_append(out, out_len, "voice_chat", after->voice_chat ? "true" : "false");
-    }
-    if (before->mic_pins.clk != after->mic_pins.clk) {
-        change_append_int(out, out_len, "mic_clk_pin", (long)after->mic_pins.clk);
-    }
-    if (before->mic_pins.data != after->mic_pins.data) {
-        change_append_int(out, out_len, "mic_data_pin", (long)after->mic_pins.data);
-    }
-    if (before->mic_pins.pwr != after->mic_pins.pwr) {
-        change_append_int(out, out_len, "mic_pwr_pin", (long)after->mic_pins.pwr);
-    }
-    if (before->led_pin != after->led_pin) {
-        change_append_int(out, out_len, "led_pin", (long)after->led_pin);
-    }
-    if (before->led_type != after->led_type) {
-        change_append(out, out_len, "led_type", fos_config_led_type_name(after->led_type));
-    }
-    if (before->debug_logging != after->debug_logging) {
-        change_append(out, out_len, "debug", after->debug_logging ? "true" : "false");
-    }
-    if (before->max_http_response_bytes != after->max_http_response_bytes) {
-        change_append_int(out, out_len, "max_http_response_bytes",
-                          (long)after->max_http_response_bytes);
+        fos_settings_change_append(out, out_len, "usb_folder", after->usb_folder[0] ? after->usb_folder : "/");
     }
     if (before->admin_auth_enabled != after->admin_auth_enabled ||
         strcmp(before->admin_user, after->admin_user) != 0 ||
         strcmp(before->admin_pass, after->admin_pass) != 0) {
-        change_append(out, out_len, "admin_auth", after->admin_auth_enabled ? "true" : "false");
+        fos_settings_change_append(out, out_len, "admin_auth", after->admin_auth_enabled ? "true" : "false");
     }
     if (before->tls_enable != after->tls_enable || before->tls_port != after->tls_port ||
         strcmp(before->tls_server_cert, after->tls_server_cert) != 0 ||
         strcmp(before->tls_server_key, after->tls_server_key) != 0) {
-        change_append(out, out_len, "tls", after->tls_enable ? "true" : "false");
+        fos_settings_change_append(out, out_len, "tls", after->tls_enable ? "true" : "false");
     }
     char buttons_before[FOS_GPIO_BUTTONS_SPEC_LEN];
     char buttons_after[FOS_GPIO_BUTTONS_SPEC_LEN];
     fos_config_format_gpio_buttons(before, buttons_before, sizeof(buttons_before));
     fos_config_format_gpio_buttons(after, buttons_after, sizeof(buttons_after));
     if (strcmp(buttons_before, buttons_after) != 0) {
-        change_append_int(out, out_len, "gpio_buttons", (long)after->gpio_button_count);
+        char count[8];
+        snprintf(count, sizeof(count), "%u", (unsigned)after->gpio_button_count);
+        fos_settings_change_append(out, out_len, "gpio_buttons", count);
     }
 }
 

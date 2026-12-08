@@ -17,6 +17,7 @@
 #include "fos_board.h"
 #include "fos_defaults.h"
 #include "fos_mem.h"
+#include "fos_settings_table.h"
 #include "usb_disk_panel.h"
 
 /* The pure parsers/normalisers (`set pins`, `set rotate`, GPIO buttons …)
@@ -48,75 +49,13 @@ static void load_defaults(void)
 {
     fos_config_t *const cfg = s_config_storage;
     memset(cfg, 0, sizeof(*cfg));
-    strlcpy(cfg->wifi_ssid, FRAMEOS_DEFAULT_WIFI_SSID, sizeof(cfg->wifi_ssid));
-    strlcpy(cfg->wifi_pass, FRAMEOS_DEFAULT_WIFI_PASS, sizeof(cfg->wifi_pass));
-    strlcpy(cfg->backend_url, FRAMEOS_DEFAULT_BACKEND_URL, sizeof(cfg->backend_url));
-    strlcpy(cfg->api_key, FRAMEOS_DEFAULT_API_KEY, sizeof(cfg->api_key));
-    cfg->frame_id = FRAMEOS_DEFAULT_FRAME_ID;
-    strlcpy(cfg->hostname, FRAMEOS_DEFAULT_HOSTNAME, sizeof(cfg->hostname));
-    strlcpy(cfg->hardware_preset, FRAMEOS_DEFAULT_HARDWARE_PRESET, sizeof(cfg->hardware_preset));
-    strlcpy(cfg->panel, FRAMEOS_DEFAULT_PANEL, sizeof(cfg->panel));
-    cfg->render_mode = (fos_render_mode_t)FRAMEOS_DEFAULT_RENDER_MODE;
-    cfg->rotate = FRAMEOS_DEFAULT_ROTATE;
-    strlcpy(cfg->scaling_mode, FRAMEOS_DEFAULT_SCALING_MODE, sizeof(cfg->scaling_mode));
-    cfg->render_scale_milli = FRAMEOS_DEFAULT_RENDER_SCALE_MILLI;
-    cfg->colors[0] = '\0';
-    cfg->palette[0] = '\0';
-    cfg->event_map[0] = '\0';
-    strlcpy(cfg->time_zone, FRAMEOS_DEFAULT_TIME_ZONE, sizeof(cfg->time_zone));
-    cfg->max_http_response_bytes = FRAMEOS_DEFAULT_MAX_HTTP_RESPONSE_BYTES;
-    cfg->server_send_logs = FRAMEOS_DEFAULT_SERVER_SEND_LOGS;
-    /* Fusion is the normal path; the flag exists so a render can be repeated
-     * with every image edge materialized and the two panels compared. */
-    cfg->image_fusion = true;
-    cfg->allow_local_network = FRAMEOS_DEFAULT_ALLOW_LOCAL_NETWORK;
-    cfg->frame_settings_on_screen = true;
-    cfg->settings_unlock = false;
-    cfg->tls_enable = FRAMEOS_DEFAULT_TLS_ENABLE;
-    cfg->tls_port = FRAMEOS_DEFAULT_TLS_PORT;
+    /* Every setting of the table (settings-store.json); what follows is
+     * what is not one value: pin sets, buses, the buttons and the board. */
+    fos_settings_defaults(cfg);
     strlcpy(cfg->tls_server_cert, FRAMEOS_DEFAULT_TLS_SERVER_CERT, sizeof(cfg->tls_server_cert));
     strlcpy(cfg->tls_server_key, FRAMEOS_DEFAULT_TLS_SERVER_KEY, sizeof(cfg->tls_server_key));
-    cfg->admin_auth_enabled = FRAMEOS_DEFAULT_ADMIN_AUTH_ENABLE;
-    strlcpy(cfg->admin_user, FRAMEOS_DEFAULT_ADMIN_AUTH_USER, sizeof(cfg->admin_user));
-    strlcpy(cfg->admin_pass, FRAMEOS_DEFAULT_ADMIN_AUTH_PASS, sizeof(cfg->admin_pass));
-    strlcpy(cfg->assets_path, FRAMEOS_DEFAULT_ASSETS_PATH, sizeof(cfg->assets_path));
-    cfg->assets_sd.enabled = FRAMEOS_DEFAULT_ASSETS_SD_ENABLE;
-    cfg->assets_sd.autoformat = FRAMEOS_DEFAULT_ASSETS_SD_AUTOFORMAT;
-    cfg->assets_sd.cs = FRAMEOS_DEFAULT_ASSETS_SD_PIN_CS;
-    cfg->assets_sd.sck = FRAMEOS_DEFAULT_ASSETS_SD_PIN_SCK;
-    cfg->assets_sd.miso = FRAMEOS_DEFAULT_ASSETS_SD_PIN_MISO;
-    cfg->assets_sd.mosi = FRAMEOS_DEFAULT_ASSETS_SD_PIN_MOSI;
-    cfg->assets_sd.pwr = -1;
-    cfg->assets_sd.det = -1;
-    cfg->assets_sd.max_freq_khz = FRAMEOS_DEFAULT_ASSETS_SD_MAX_FREQ_KHZ;
-    cfg->deep_sleep = FRAMEOS_DEFAULT_DEEP_SLEEP;
-    cfg->deep_sleep_on_battery = FRAMEOS_DEFAULT_DEEP_SLEEP_ON_BATTERY;
-    cfg->wake_schedule = FRAMEOS_DEFAULT_WAKE_SCHEDULE;
-    cfg->wake_check_sec = FRAMEOS_DEFAULT_WAKE_CHECK_SEC;
-    cfg->awake_after_input_sec = FRAMEOS_DEFAULT_AWAKE_AFTER_INPUT_SEC;
-    cfg->battery_pin = FRAMEOS_DEFAULT_BATTERY_PIN;
-    cfg->battery_divider = FRAMEOS_DEFAULT_BATTERY_DIVIDER;
-    cfg->battery_enable_pin = FRAMEOS_DEFAULT_BATTERY_ENABLE_PIN;
-    cfg->buzzer_pin = FRAMEOS_DEFAULT_BUZZER_PIN;
-    cfg->buzzer_tone_hz = FRAMEOS_DEFAULT_BUZZER_TONE_HZ;
-    cfg->mic_pins.clk = -1;
-    cfg->mic_pins.data = -1;
-    cfg->mic_pins.pwr = -1;
     memset(&cfg->touch_pins, -1, sizeof(cfg->touch_pins));
     memset(&cfg->codec_pins, -1, sizeof(cfg->codec_pins));
-    cfg->voice_chat = true;
-    cfg->touch_beep = true;
-    strlcpy(cfg->usb_file, FOS_USB_VOLUME_FILE_DEFAULT, sizeof(cfg->usb_file));
-    cfg->usb_replug_ms = FOS_USB_DISK_REPLUG_MS;
-    cfg->click_sounds = FOS_CLICK_SOUNDS_NORMAL;
-    cfg->cpu_mode = FOS_CPU_AUTO;
-    cfg->brightness = 100;
-    cfg->dim_brightness = 10;
-    cfg->frontlight = 0;
-    cfg->frontlight_warmth = 50;
-    cfg->led_pin = -1;
-    cfg->led_type = FOS_LED_GPIO;
-    cfg->i2c_bus_count = 0;
     fos_config_parse_gpio_buttons(FRAMEOS_DEFAULT_GPIO_BUTTONS, cfg);
     cfg->pins.rst = FRAMEOS_DEFAULT_PIN_RST;
     cfg->pins.dc = FRAMEOS_DEFAULT_PIN_DC;
@@ -192,6 +131,44 @@ static esp_err_t nvs_set_pem(nvs_handle_t nvs, const char *key, const char *pem)
     return err == ESP_ERR_NVS_NOT_FOUND ? ESP_OK : err;
 }
 
+/* Every row of the settings table with an NVS key, read as it is stored
+ * (fos_settings_store_gen.h); absent keeps the default, and so does a value
+ * out of a FOS_SF_READ_CHECK row's range (a corrupt or older one). */
+static void load_rows(nvs_handle_t nvs, fos_config_t *cfg)
+{
+    for (size_t i = 0; i < k_fos_settings_count; i++) {
+        const fos_setting_t *row = &k_fos_settings[i];
+        const char *key = fos_setting_name(row, FOS_SN_NVS);
+        if (!key[0] || (row->flags & FOS_SF_CUSTOM_LOAD)) continue;
+        esp_err_t err;
+        int32_t value;
+        if (row->type == FOS_ST_STR) {
+            size_t len = row->size;
+            nvs_get_str(nvs, key, fos_setting_str(row, cfg), &len);
+            continue;
+        } else if (row->type == FOS_ST_I8) {
+            int8_t v = 0;
+            err = nvs_get_i8(nvs, key, &v);
+            value = v;
+        } else if (row->type == FOS_ST_U16 && !(row->flags & FOS_SF_NVS32)) {
+            uint16_t v = 0;
+            err = nvs_get_u16(nvs, key, &v);
+            value = v;
+        } else if (row->type == FOS_ST_U16 || row->type == FOS_ST_U32 || row->type == FOS_ST_MILLI) {
+            uint32_t v = 0;
+            err = nvs_get_u32(nvs, key, &v);
+            value = (int32_t)v;
+        } else {
+            uint8_t v = 0;
+            err = nvs_get_u8(nvs, key, &v);
+            value = v;
+        }
+        if (err != ESP_OK) continue;
+        if ((row->flags & FOS_SF_READ_CHECK) && (value < row->min || value > row->max)) continue;
+        fos_setting_put(row, cfg, value);
+    }
+}
+
 esp_err_t fos_config_init(void)
 {
     fos_config_t *const cfg = s_config_storage;
@@ -217,19 +194,7 @@ esp_err_t fos_config_init(void)
         return err;
     }
 
-    nvs_get_string(nvs, "wifi_ssid", cfg->wifi_ssid, sizeof(cfg->wifi_ssid));
-    nvs_get_string(nvs, "wifi_pass", cfg->wifi_pass, sizeof(cfg->wifi_pass));
-    nvs_get_string(nvs, "backend_url", cfg->backend_url, sizeof(cfg->backend_url));
-    nvs_get_string(nvs, "api_key", cfg->api_key, sizeof(cfg->api_key));
-    nvs_get_string(nvs, "cloud_url", cfg->cloud_url, sizeof(cfg->cloud_url));
-    nvs_get_string(nvs, "claim_token", cfg->claim_token, sizeof(cfg->claim_token));
-    nvs_get_string(nvs, "hostname", cfg->hostname, sizeof(cfg->hostname));
-    nvs_get_string(nvs, "hardware", cfg->hardware_preset, sizeof(cfg->hardware_preset));
-    nvs_get_string(nvs, "panel", cfg->panel, sizeof(cfg->panel));
-    nvs_get_string(nvs, "assets_path", cfg->assets_path, sizeof(cfg->assets_path));
-    nvs_get_string(nvs, "admin_user", cfg->admin_user, sizeof(cfg->admin_user));
-    nvs_get_string(nvs, "admin_pass", cfg->admin_pass, sizeof(cfg->admin_pass));
-    nvs_get_string(nvs, "ap_psk", cfg->ap_psk, sizeof(cfg->ap_psk));
+    load_rows(nvs, cfg);
     char gpio_buttons[FOS_GPIO_BUTTONS_SPEC_LEN] = "";
     size_t gpio_buttons_len = sizeof(gpio_buttons);
     esp_err_t buttons_err = nvs_get_str(nvs, "gpio_buttons", gpio_buttons, &gpio_buttons_len);
@@ -239,9 +204,6 @@ esp_err_t fos_config_init(void)
             ESP_LOGW(TAG, "stored GPIO button config invalid: %s", esp_err_to_name(buttons_err));
         }
     }
-    uint32_t u32;
-    if (nvs_get_u32(nvs, "frame_id", &u32) == ESP_OK) cfg->frame_id = u32;
-    if (nvs_get_u32(nvs, "spill_force", &u32) == ESP_OK) cfg->http_spill_force_bytes = u32;
     uint16_t rotate_u16 = 0;
     if (nvs_get_u16(nvs, "rotate", &rotate_u16) == ESP_OK &&
         (rotate_u16 == 0 || rotate_u16 == 90 || rotate_u16 == 180 || rotate_u16 == 270)) {
@@ -256,25 +218,6 @@ esp_err_t fos_config_init(void)
         if (fos_config_normalize_scaling_mode(scaling_raw, normalized, sizeof(normalized))) {
             strlcpy(cfg->scaling_mode, normalized, sizeof(cfg->scaling_mode));
         }
-    }
-    /* Thousandths; validated on read the same way (absent or out of range =
-     * the default, automatic). */
-    uint16_t render_scale_milli = 0;
-    if (nvs_get_u16(nvs, "render_scale_m", &render_scale_milli) == ESP_OK &&
-        render_scale_milli <= FOS_RENDER_SCALE_MILLI_MAX) {
-        cfg->render_scale_milli = render_scale_milli;
-    }
-    size_t tz_len = sizeof(cfg->time_zone);
-    if (nvs_get_str(nvs, "time_zone", cfg->time_zone, &tz_len) != ESP_OK) {
-        cfg->time_zone[0] = '\0';
-    }
-    size_t colors_len = sizeof(cfg->colors);
-    if (nvs_get_str(nvs, "colors", cfg->colors, &colors_len) != ESP_OK) {
-        cfg->colors[0] = '\0';
-    }
-    size_t palette_len = sizeof(cfg->palette);
-    if (nvs_get_str(nvs, "palette", cfg->palette, &palette_len) != ESP_OK) {
-        cfg->palette[0] = '\0';
     }
     /* No stored value: the board's own map (a reTerminal's arrows held are
      * the previous and the next scene). A frame provisioned with its preset
@@ -291,28 +234,10 @@ esp_err_t fos_config_init(void)
         fos_board_event_map_is_default(cfg->hardware_preset, cfg->event_map)) {
         fos_board_event_map(cfg->hardware_preset, cfg->event_map, sizeof(cfg->event_map));
     }
-    if (nvs_get_u32(nvs, "max_http", &u32) == ESP_OK) cfg->max_http_response_bytes = u32;
-    uint8_t u8;
-    if (nvs_get_u8(nvs, "render_mode", &u8) == ESP_OK) cfg->render_mode = (fos_render_mode_t)u8;
-    if (nvs_get_u8(nvs, "send_logs", &u8) == ESP_OK) cfg->server_send_logs = u8 != 0;
-    if (nvs_get_u8(nvs, "debug", &u8) == ESP_OK) cfg->debug_logging = u8 != 0;
-    if (nvs_get_u8(nvs, "fusion", &u8) == ESP_OK) cfg->image_fusion = u8 != 0;
-    if (nvs_get_u8(nvs, "allow_lan", &u8) == ESP_OK) cfg->allow_local_network = u8 != 0;
-    if (nvs_get_u8(nvs, "fs_on_screen", &u8) == ESP_OK) cfg->frame_settings_on_screen = u8 != 0;
-    if (nvs_get_u8(nvs, "settings_unlock", &u8) == ESP_OK) cfg->settings_unlock = u8 != 0;
-    if (nvs_get_u8(nvs, "tls_enable", &u8) == ESP_OK) cfg->tls_enable = u8 != 0;
-    if (nvs_get_u8(nvs, "admin_auth", &u8) == ESP_OK) cfg->admin_auth_enabled = u8 != 0;
-    if (nvs_get_u32(nvs, "tls_port", &u32) == ESP_OK) cfg->tls_port = (uint16_t)u32;
     nvs_get_pem(nvs, "tls_cert", cfg->tls_server_cert, sizeof(cfg->tls_server_cert));
     nvs_get_pem(nvs, "tls_key", cfg->tls_server_key, sizeof(cfg->tls_server_key));
     int8_t i8;
-    if (nvs_get_u8(nvs, "assets_sd", &u8) == ESP_OK) cfg->assets_sd.enabled = u8 != 0;
-    if (nvs_get_u8(nvs, "sd_autofmt", &u8) == ESP_OK) cfg->assets_sd.autoformat = u8 != 0;
-    if (nvs_get_i8(nvs, "sd_cs", &i8) == ESP_OK) cfg->assets_sd.cs = i8;
-    if (nvs_get_i8(nvs, "sd_sck", &i8) == ESP_OK) cfg->assets_sd.sck = i8;
-    if (nvs_get_i8(nvs, "sd_miso", &i8) == ESP_OK) cfg->assets_sd.miso = i8;
-    if (nvs_get_i8(nvs, "sd_mosi", &i8) == ESP_OK) cfg->assets_sd.mosi = i8;
-    if (nvs_get_u32(nvs, "sd_freq", &u32) == ESP_OK) cfg->assets_sd.max_freq_khz = u32;
+    uint8_t u8;
     /* The slot's power and detect pins arrived with the reTerminal E-series
      * slots (2026.10.20). No `sd_pwr` key means this firmware's first boot on
      * a board provisioned before then: if nobody ever named an SD pin on it
@@ -328,14 +253,6 @@ esp_err_t fos_config_init(void)
         fos_config_parse_assets_sd_pins(fos_board_sd_pins(cfg->hardware_preset), &cfg->assets_sd);
         cfg->assets_sd.enabled = true;
     }
-    if (nvs_get_u8(nvs, "deep_sleep", &u8) == ESP_OK) cfg->deep_sleep = u8 != 0;
-    if (nvs_get_u8(nvs, "sleep_batt", &u8) == ESP_OK) cfg->deep_sleep_on_battery = u8 != 0;
-    if (nvs_get_u8(nvs, "wake_sched", &u8) == ESP_OK) cfg->wake_schedule = u8 != 0;
-    if (nvs_get_u32(nvs, "wake_check", &u32) == ESP_OK) cfg->wake_check_sec = u32;
-    if (nvs_get_u32(nvs, "awake_input", &u32) == ESP_OK) cfg->awake_after_input_sec = u32;
-    if (nvs_get_i8(nvs, "batt_pin", &i8) == ESP_OK) cfg->battery_pin = i8;
-    if (nvs_get_u32(nvs, "batt_div_m", &u32) == ESP_OK) cfg->battery_divider = (float)u32 / 1000.0f;
-    if (nvs_get_i8(nvs, "batt_en", &i8) == ESP_OK) cfg->battery_enable_pin = i8;
     /* No stored value: the board's own buzzer. A frame provisioned with its
      * preset before this key existed chirps after the update, and every
      * save from then on stores what it runs with. */
@@ -365,24 +282,6 @@ esp_err_t fos_config_init(void)
         cfg->mic_pins.data = (int8_t)data;
         cfg->mic_pins.pwr = (int8_t)pwr;
     }
-    if (nvs_get_u8(nvs, "voice", &u8) == ESP_OK) cfg->voice_chat = u8 != 0;
-    if (nvs_get_u8(nvs, "touch_beep", &u8) == ESP_OK) cfg->touch_beep = u8 != 0;
-    if (nvs_get_u8(nvs, "bt", &u8) == ESP_OK) cfg->bluetooth = u8 != 0;
-    if (nvs_get_u8(nvs, "auto_rotate", &u8) == ESP_OK) cfg->auto_rotate = u8 != 0;
-    nvs_get_string(nvs, "imu_axes", cfg->imu_axes, sizeof(cfg->imu_axes));
-    nvs_get_string(nvs, "usb_folder", cfg->usb_folder, sizeof(cfg->usb_folder));
-    nvs_get_string(nvs, "usb_file", cfg->usb_file, sizeof(cfg->usb_file));
-    if (nvs_get_u16(nvs, "usb_replug", &u16) == ESP_OK) cfg->usb_replug_ms = u16;
-    if (nvs_get_u16(nvs, "usb_w", &u16) == ESP_OK) cfg->usb_width = u16;
-    if (nvs_get_u16(nvs, "usb_h", &u16) == ESP_OK) cfg->usb_height = u16;
-    if (nvs_get_u8(nvs, "usb_inks", &u8) == ESP_OK && u8 <= FOS_USB_INKS_SPECTRA6) cfg->usb_inks = u8;
-    if (nvs_get_u8(nvs, "click_sounds", &u8) == ESP_OK && u8 <= FOS_CLICK_SOUNDS_LAST) cfg->click_sounds = u8;
-    if (nvs_get_u8(nvs, "cpu_mode", &u8) == ESP_OK && u8 <= FOS_CPU_PERFORMANCE) cfg->cpu_mode = u8;
-    if (nvs_get_u8(nvs, "brightness", &u8) == ESP_OK && u8 >= 5 && u8 <= 100) cfg->brightness = u8;
-    if (nvs_get_u8(nvs, "dim_bright", &u8) == ESP_OK && u8 <= 100) cfg->dim_brightness = u8;
-    if (nvs_get_u32(nvs, "dim_after", &u32) == ESP_OK) cfg->dim_after_sec = u32;
-    if (nvs_get_u8(nvs, "frontlight", &u8) == ESP_OK && u8 <= 100) cfg->frontlight = u8;
-    if (nvs_get_u8(nvs, "fl_warmth", &u8) == ESP_OK && u8 <= 100) cfg->frontlight_warmth = u8;
     /* The touch panel and the audio codec the same way: stored, else the
      * board's own (fos_board_touch_pins / fos_board_codec_pins, stored_pins),
      * so a board provisioned before its row existed gets them with the
@@ -465,31 +364,30 @@ esp_err_t fos_config_save(void)
             first_key = (key_name);                                           \
         }                                                                     \
     } while (0)
-    FOS_NVS_SET(nvs_set_str(nvs, "wifi_ssid", cfg->wifi_ssid), "wifi_ssid");
-    FOS_NVS_SET(nvs_set_str(nvs, "wifi_pass", cfg->wifi_pass), "wifi_pass");
-    FOS_NVS_SET(nvs_set_str(nvs, "backend_url", cfg->backend_url), "backend_url");
-    FOS_NVS_SET(nvs_set_str(nvs, "api_key", cfg->api_key), "api_key");
-    FOS_NVS_SET(nvs_set_str(nvs, "cloud_url", cfg->cloud_url), "cloud_url");
-    /* The claim token is single use: once enrollment consumes it the struct
-     * field is cleared and the NVS key must disappear, not persist as "". */
-    if (cfg->claim_token[0]) {
-        FOS_NVS_SET(nvs_set_str(nvs, "claim_token", cfg->claim_token), "claim_token");
-    } else {
-        nvs_erase_key(nvs, "claim_token");
+    for (size_t i = 0; i < k_fos_settings_count; i++) {
+        const fos_setting_t *row = &k_fos_settings[i];
+        const char *key = fos_setting_name(row, FOS_SN_NVS);
+        if (!key[0] || (row->flags & FOS_SF_CUSTOM_SAVE)) continue;
+        int32_t value = fos_setting_get(row, cfg);
+        if (row->type == FOS_ST_STR) {
+            const char *text = fos_setting_str(row, cfg);
+            /* The claim token is single use: once enrollment consumes it the
+             * field is cleared and the key must disappear, not stay as "". */
+            if ((row->flags & FOS_SF_ERASE_EMPTY) && !text[0]) {
+                nvs_erase_key(nvs, key);
+                continue;
+            }
+            FOS_NVS_SET(nvs_set_str(nvs, key, text), key);
+        } else if (row->type == FOS_ST_I8) {
+            FOS_NVS_SET(nvs_set_i8(nvs, key, (int8_t)value), key);
+        } else if (row->type == FOS_ST_U16 && !(row->flags & FOS_SF_NVS32)) {
+            FOS_NVS_SET(nvs_set_u16(nvs, key, (uint16_t)value), key);
+        } else if (row->type == FOS_ST_U16 || row->type == FOS_ST_U32 || row->type == FOS_ST_MILLI) {
+            FOS_NVS_SET(nvs_set_u32(nvs, key, (uint32_t)value), key);
+        } else {
+            FOS_NVS_SET(nvs_set_u8(nvs, key, (uint8_t)value), key);
+        }
     }
-    FOS_NVS_SET(nvs_set_str(nvs, "hostname", cfg->hostname), "hostname");
-    FOS_NVS_SET(nvs_set_str(nvs, "hardware", cfg->hardware_preset), "hardware");
-    FOS_NVS_SET(nvs_set_str(nvs, "panel", cfg->panel), "panel");
-    FOS_NVS_SET(nvs_set_str(nvs, "assets_path", cfg->assets_path), "assets_path");
-    FOS_NVS_SET(nvs_set_str(nvs, "admin_user", cfg->admin_user), "admin_user");
-    FOS_NVS_SET(nvs_set_str(nvs, "admin_pass", cfg->admin_pass), "admin_pass");
-    FOS_NVS_SET(nvs_set_str(nvs, "ap_psk", cfg->ap_psk), "ap_psk");
-    FOS_NVS_SET(nvs_set_u32(nvs, "frame_id", cfg->frame_id), "frame_id");
-    FOS_NVS_SET(nvs_set_u16(nvs, "rotate", cfg->rotate), "rotate");
-    FOS_NVS_SET(nvs_set_str(nvs, "scaling", cfg->scaling_mode), "scaling");
-    FOS_NVS_SET(nvs_set_u16(nvs, "render_scale_m", cfg->render_scale_milli), "render_scale_m");
-    FOS_NVS_SET(nvs_set_str(nvs, "colors", cfg->colors), "colors");
-    FOS_NVS_SET(nvs_set_str(nvs, "palette", cfg->palette), "palette");
     /* The board's own map is not stored: the firmware has it, and an update
      * brings its new one. Stored, it outlived the standard it came with. */
     if (fos_board_event_map_is_default(cfg->hardware_preset, cfg->event_map)) {
@@ -498,61 +396,11 @@ esp_err_t fos_config_save(void)
     } else {
         FOS_NVS_SET(nvs_set_str(nvs, "event_map", cfg->event_map), "event_map");
     }
-    FOS_NVS_SET(nvs_set_str(nvs, "time_zone", cfg->time_zone), "time_zone");
-    FOS_NVS_SET(nvs_set_u32(nvs, "max_http", cfg->max_http_response_bytes), "max_http");
-    FOS_NVS_SET(nvs_set_u32(nvs, "spill_force", cfg->http_spill_force_bytes), "spill_force");
-    FOS_NVS_SET(nvs_set_u8(nvs, "render_mode", (uint8_t)cfg->render_mode), "render_mode");
-    FOS_NVS_SET(nvs_set_u8(nvs, "send_logs", cfg->server_send_logs ? 1 : 0), "send_logs");
-    FOS_NVS_SET(nvs_set_u8(nvs, "debug", cfg->debug_logging ? 1 : 0), "debug");
-    FOS_NVS_SET(nvs_set_u8(nvs, "fusion", cfg->image_fusion ? 1 : 0), "fusion");
-    FOS_NVS_SET(nvs_set_u8(nvs, "allow_lan", cfg->allow_local_network ? 1 : 0), "allow_lan");
-    FOS_NVS_SET(nvs_set_u8(nvs, "fs_on_screen", cfg->frame_settings_on_screen ? 1 : 0), "fs_on_screen");
-    FOS_NVS_SET(nvs_set_u8(nvs, "settings_unlock", cfg->settings_unlock ? 1 : 0), "settings_unlock");
-    FOS_NVS_SET(nvs_set_u8(nvs, "tls_enable", cfg->tls_enable ? 1 : 0), "tls_enable");
-    FOS_NVS_SET(nvs_set_u8(nvs, "admin_auth", cfg->admin_auth_enabled ? 1 : 0), "admin_auth");
-    FOS_NVS_SET(nvs_set_u32(nvs, "tls_port", cfg->tls_port), "tls_port");
     FOS_NVS_SET(nvs_set_pem(nvs, "tls_cert", cfg->tls_server_cert), "tls_cert");
     FOS_NVS_SET(nvs_set_pem(nvs, "tls_key", cfg->tls_server_key), "tls_key");
-    FOS_NVS_SET(nvs_set_u8(nvs, "assets_sd", cfg->assets_sd.enabled ? 1 : 0), "assets_sd");
-    FOS_NVS_SET(nvs_set_u8(nvs, "sd_autofmt", cfg->assets_sd.autoformat ? 1 : 0), "sd_autofmt");
-    FOS_NVS_SET(nvs_set_i8(nvs, "sd_cs", cfg->assets_sd.cs), "sd_cs");
-    FOS_NVS_SET(nvs_set_i8(nvs, "sd_sck", cfg->assets_sd.sck), "sd_sck");
-    FOS_NVS_SET(nvs_set_i8(nvs, "sd_miso", cfg->assets_sd.miso), "sd_miso");
-    FOS_NVS_SET(nvs_set_i8(nvs, "sd_mosi", cfg->assets_sd.mosi), "sd_mosi");
-    FOS_NVS_SET(nvs_set_u32(nvs, "sd_freq", cfg->assets_sd.max_freq_khz), "sd_freq");
-    FOS_NVS_SET(nvs_set_i8(nvs, "sd_pwr", cfg->assets_sd.pwr), "sd_pwr");
-    FOS_NVS_SET(nvs_set_i8(nvs, "sd_det", cfg->assets_sd.det), "sd_det");
-    FOS_NVS_SET(nvs_set_u8(nvs, "deep_sleep", cfg->deep_sleep ? 1 : 0), "deep_sleep");
-    FOS_NVS_SET(nvs_set_u8(nvs, "sleep_batt", cfg->deep_sleep_on_battery ? 1 : 0), "sleep_batt");
-    FOS_NVS_SET(nvs_set_u8(nvs, "wake_sched", cfg->wake_schedule ? 1 : 0), "wake_sched");
-    FOS_NVS_SET(nvs_set_u32(nvs, "wake_check", cfg->wake_check_sec), "wake_check");
-    FOS_NVS_SET(nvs_set_u32(nvs, "awake_input", cfg->awake_after_input_sec), "awake_input");
-    FOS_NVS_SET(nvs_set_i8(nvs, "batt_pin", cfg->battery_pin), "batt_pin");
-    FOS_NVS_SET(nvs_set_u32(nvs, "batt_div_m", (uint32_t)(cfg->battery_divider * 1000.0f)), "batt_div_m");
-    FOS_NVS_SET(nvs_set_i8(nvs, "batt_en", cfg->battery_enable_pin), "batt_en");
-    FOS_NVS_SET(nvs_set_i8(nvs, "buzzer", cfg->buzzer_pin), "buzzer");
-    FOS_NVS_SET(nvs_set_u16(nvs, "buzzer_hz", cfg->buzzer_tone_hz), "buzzer_hz");
     char mic_pins[FOS_STR_LEN];
     fos_config_format_mic_pins(&cfg->mic_pins, mic_pins, sizeof(mic_pins));
     FOS_NVS_SET(nvs_set_str(nvs, "mic_pins", mic_pins), "mic_pins");
-    FOS_NVS_SET(nvs_set_u8(nvs, "voice", cfg->voice_chat ? 1 : 0), "voice");
-    FOS_NVS_SET(nvs_set_u8(nvs, "touch_beep", cfg->touch_beep ? 1 : 0), "touch_beep");
-    FOS_NVS_SET(nvs_set_u8(nvs, "bt", cfg->bluetooth ? 1 : 0), "bt");
-    FOS_NVS_SET(nvs_set_u8(nvs, "auto_rotate", cfg->auto_rotate ? 1 : 0), "auto_rotate");
-    FOS_NVS_SET(nvs_set_str(nvs, "imu_axes", cfg->imu_axes), "imu_axes");
-    FOS_NVS_SET(nvs_set_str(nvs, "usb_folder", cfg->usb_folder), "usb_folder");
-    FOS_NVS_SET(nvs_set_str(nvs, "usb_file", cfg->usb_file), "usb_file");
-    FOS_NVS_SET(nvs_set_u16(nvs, "usb_replug", cfg->usb_replug_ms), "usb_replug");
-    FOS_NVS_SET(nvs_set_u16(nvs, "usb_w", cfg->usb_width), "usb_w");
-    FOS_NVS_SET(nvs_set_u16(nvs, "usb_h", cfg->usb_height), "usb_h");
-    FOS_NVS_SET(nvs_set_u8(nvs, "usb_inks", cfg->usb_inks), "usb_inks");
-    FOS_NVS_SET(nvs_set_u8(nvs, "click_sounds", cfg->click_sounds), "click_sounds");
-    FOS_NVS_SET(nvs_set_u8(nvs, "cpu_mode", cfg->cpu_mode), "cpu_mode");
-    FOS_NVS_SET(nvs_set_u8(nvs, "brightness", cfg->brightness), "brightness");
-    FOS_NVS_SET(nvs_set_u8(nvs, "dim_bright", cfg->dim_brightness), "dim_bright");
-    FOS_NVS_SET(nvs_set_u32(nvs, "dim_after", cfg->dim_after_sec), "dim_after");
-    FOS_NVS_SET(nvs_set_u8(nvs, "frontlight", cfg->frontlight), "frontlight");
-    FOS_NVS_SET(nvs_set_u8(nvs, "fl_warmth", cfg->frontlight_warmth), "fl_warmth");
     /* A set naming no pin is `none` only where the board has pins of its
      * own to turn off; elsewhere the board's row decides (stored_pins). */
     char touch_pins[FOS_STR_LEN];
@@ -563,8 +411,6 @@ esp_err_t fos_config_save(void)
     fos_config_format_codec_pins(&cfg->codec_pins, codec_pins, sizeof(codec_pins));
     bool codec_off = !names_a_pin(codec_pins) && fos_board_codec_pins(cfg->hardware_preset)[0];
     FOS_NVS_SET(nvs_set_str(nvs, "codec_pins", codec_off ? "none" : codec_pins), "codec_pins");
-    FOS_NVS_SET(nvs_set_i8(nvs, "led", cfg->led_pin), "led");
-    FOS_NVS_SET(nvs_set_u8(nvs, "led_type", cfg->led_type), "led_type");
     char i2c_buses[FOS_STR_LEN];
     fos_config_format_i2c_buses(cfg->i2c_buses, cfg->i2c_bus_count, i2c_buses, sizeof(i2c_buses));
     FOS_NVS_SET(nvs_set_str(nvs, "i2c_buses", i2c_buses), "i2c_buses");
@@ -661,20 +507,6 @@ const char *fos_config_gpio_pin_reserved(int pin)
     if (gpio_pin_is_memory_pad(pin)) return "SPI flash / PSRAM pad";
     if (esp_gpio_is_reserved(BIT64(pin))) return "claimed by a driver";
     return NULL;
-}
-
-bool fos_config_parse_usb_inks(const char *value, uint8_t *out)
-{
-    if (!value || !out) return false;
-    if (strcmp(value, "rgb") == 0 || strcmp(value, "0") == 0) *out = FOS_USB_INKS_RGB;
-    else if (strcmp(value, "spectra6") == 0 || strcmp(value, "1") == 0) *out = FOS_USB_INKS_SPECTRA6;
-    else return false;
-    return true;
-}
-
-const char *fos_config_usb_inks_name(uint8_t inks)
-{
-    return inks == FOS_USB_INKS_SPECTRA6 ? "spectra6" : "rgb";
 }
 
 /* The USB disk's picture numbers (fos_usb_disk_config_t.next_number): never

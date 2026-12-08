@@ -24,6 +24,19 @@
   code; no new helper copied between samples. A new native subsystem
   without untrusted input is written in C and called through the boundary
   that exists.
+- **An ESP32 setting is a row** (step 5.3): `embedded/esp32/settings-store.json`
+  says where each one lives (its `fos_config_t` field, NVS key, console name,
+  contract key, frame.json key) and the cloud contract gives its range, enum
+  and restart; `generate_cloud_contract.py` writes `fos_settings_store_gen.h`
+  and `fos_settings_table.c` walks it for the defaults, NVS, the console's
+  `set`, both planes' pushes, the change log line and the hello report. A new
+  setting is a row there and in the contract, never a branch in `cmd_set`,
+  `fos_settings_apply`, `ws_handle_set_settings` or `fos_config_save`; a key
+  that needs code of its own is a row with `customApply` (or in `byHand`, with
+  the reason). The generator refuses an esp32 contract key that is neither,
+  and `test_esp32_settings_table.py` refuses a table key named by hand in the
+  walks. The Linux side was a table already (`validateContractSetting`,
+  `frameApiKeyMap`).
 - **A scene is an app** (step 1): the rule is "A scene that is one app"
   below. Fields declared once (1.2) is not decided: a one-app scene's fields
   are the scene's, read as `app.state`. A new node kind is a cost the

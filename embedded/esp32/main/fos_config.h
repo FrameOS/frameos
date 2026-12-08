@@ -46,10 +46,6 @@
 /* The USB disk panel's settings (usb_folder, usb_file, usb_replug, usb_inks)
  * handed to it again: the next picture follows them. */
 void fos_usb_disk_config_changed(void);
-/* `usb_inks` as the console and the planes spell it: "rgb" or "spectra6"
- * (or 0 / 1) into FOS_USB_INKS_*; false for anything else. */
-bool fos_config_parse_usb_inks(const char *value, uint8_t *out);
-const char *fos_config_usb_inks_name(uint8_t inks);
 
 /* `render_scale`'s ceiling, the contract's rule (0..4), in the thousandths
  * the config keeps it in. */
@@ -407,9 +403,6 @@ bool fos_config_normalize_render_scale(double value, uint16_t *out_milli);
  * report and the frame page. The console also takes its number. Strict:
  * anything else is refused with `out` untouched. */
 bool fos_config_parse_click_sounds(const char *text, uint8_t *out);
-/* A plane's value, as the frame takes it: a name it does not know (a mode
- * from a newer plane) is normal. */
-uint8_t fos_config_click_sounds_or_normal(const char *text);
 const char *fos_config_click_sounds_name(uint8_t mode);
 /* Whether a press is heard (and seen on the LED) in `mode`. The one gate:
  * the click family and the loading chirp in fos_buzzer.c. */
@@ -439,11 +432,9 @@ void fos_config_format_codec_pins(const fos_codec_pins_t *codec_pins, char *out,
  * each with both pins; "" = none. Replaces the list. */
 esp_err_t fos_config_parse_i2c_buses(const char *spec, fos_i2c_bus_t *buses, uint8_t *count);
 void fos_config_format_i2c_buses(const fos_i2c_bus_t *buses, uint8_t count, char *out, size_t out_len);
-/* `gpio` | `gpio_inverted` | `ws2812` (the contract's `led_type` enum). */
-bool fos_config_parse_led_type(const char *name, uint8_t *type);
+/* The names of `led_type` and `cpu_mode` (the contract's enums; parsed by
+ * the settings table, fos_settings_table.h). */
 const char *fos_config_led_type_name(uint8_t type);
-/* `auto` | `battery` | `performance` (the contract's `cpu_mode` enum). */
-bool fos_config_parse_cpu_mode(const char *name, uint8_t *mode);
 const char *fos_config_cpu_mode_name(uint8_t mode);
 /* The clock `mode` runs the chip at, in MHz: auto picks 240 for a board
  * whose screen is watched (an RGB LCD, a touch panel) and 160 otherwise. */
