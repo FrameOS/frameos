@@ -2178,28 +2178,30 @@ runtime builds with `-d:frameosNoGraph`
 does not start. Against main 6d2a6aab9 (3,451,728 B) on the ESP32-S3 generic
 image:
 
-- the default build: **+1,216** (the one-app render no longer borrows the
-  graph's helpers: `runSceneApp` +728, the scene's start +417, `placeImage`
-  +461 against −454 in `render/image`);
-- the apps-only build: **−175,072** (3,276,656 B, 90.9 % of the slot).
+- the default build: **+768** (the one-app scene's own start +417;
+  `runSceneApp` +233, which no longer borrows the graph's helpers;
+  `placeImage` +461 against −454 in `render/image`). Not kept: painting
+  "Error rendering image" when the picture cannot be placed, 520 B for a
+  draw that fails only when memory does (it is the listener's error line);
+- the apps-only build: **−175,632** (3,276,096 B, 90.9 % of the slot).
 
 By the linker map, the branch's default build against its apps-only build
-(176,702 listed, 176,288 by the image):
+(176,797 listed, 176,400 by the image):
 
 | What leaves | Bytes |
 |---|---:|
-| the Nim apps and their loaders (`localImage` 9.1 KB, `split` 7.9, `zoomPan` 5.3, `text` 5.1, `svg` 3.2, `image` 2.6, `gradient` 2.4, …) | 47,347 |
-| `interpreter.nim`: the program, its natives, the node cache, the hints | 26,415 |
+| the Nim apps and their loaders (`localImage` 9.1 KB, `split` 7.9, `zoomPan` 5.3, `text` 5.1, `svg` 3.2, `image` 2.6, `gradient` 2.4, …) | 47,355 |
+| `interpreter.nim`: the program, its natives, the node cache, the hints | 26,444 |
 | `scene_compiler.nim` | 24,267 |
-| `utils/text.nim` (render/text's alone) | 12,411 |
-| `app_config`, `cache_key`, `app_capabilities`, `node_config`, `utils/url` | 10,962 |
+| `utils/text.nim` (render/text's alone) | 12,407 |
+| `app_config`, `cache_key`, `app_capabilities`, `node_config`, `utils/url` | 10,954 |
 | `Table` and set instances | 8,436 |
-| `planner.nim` | 7,727 |
+| `planner.nim` | 7,743 |
 | `js_runtime/runtime.nim`: the kit's bytecode and its loader | 7,165 |
 | spool, `Value`'s readers, types | 6,062 |
 | `apps/apps.nim` (the registry) | 5,420 |
 | `utils/resample.nim` (render/zoomPan's alone, an -O2 module) | 4,299 |
-| the rest (stdlib 5.0 KB, strings, small pieces of twenty modules) | 16,191 |
+| the rest (stdlib 5.0 KB, strings, small pieces of twenty modules) | 16,245 |
 
 It is the ceiling of step 1.7, not its result: what a lowered graph still
 calls (a picture placed, text, a view of the canvas, another app of the

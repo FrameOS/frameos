@@ -73,7 +73,10 @@ its order:
 3. the offer is withdrawn, the background still owed is painted, and the
    picture is placed over the canvas by `utils/place_image.nim`
    (`placeImage`), the one call `render/image` draws with too: the frame's
-   automatic color fit on the rectangle it covers included.
+   automatic color fit on the rectangle it covers included. A picture that
+   cannot be placed (a draw that fails when memory does) is the listener's
+   error line; the graph's `render/image` painted it as well, which was
+   520 B of the ESP32 image.
 
 The log lines, the node ids in them and the debug profile's two node lines
 are those of the same scene written as its graph. `test_scene_app.nim` holds

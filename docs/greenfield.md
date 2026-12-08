@@ -941,16 +941,17 @@ runtime's, on both planes.
     `test_scene_app_only.nim` is compiled so, so that a one-app scene never
     grows a way back into the graph.
     - **Image (ESP32-S3 generic, 8 MB layout, main 6d2a6aab9 at
-      3,451,728 B):** the default build **+1,216 B** (`runSceneApp` +728: it
-      no longer borrows the graph's hint and field helpers; the scene's
-      start +417; `placeImage` +461 against −454 in `render/image`). The
-      apps-only build **3,276,656 B: −175,072 B**, 90.9 % of the slot
-      against 95.8 %, 32.6 KB above the 90 % line. The call graph's cut
-      gave 159 KB; the build drops 16 KB more. Where it went: the Nim apps and their loaders 47.3 KB, the
-      interpreter's graph half 26.4, the compiler 24.3, `utils/text` 12.4,
-      `app_config` / `cache_key` / `app_capabilities` / `node_config` 11.0,
-      table instances 8.4, the planner 7.7, the kit's bytecode 7.2, spool
-      and `Value`'s readers 6.1, the registry 5.4, the resampler 4.3.
+      3,451,728 B):** the default build **+768 B** (the scene's own start
+      +417; `runSceneApp` +233, which no longer borrows the graph's hint and
+      field helpers; `placeImage` +461 against −454 in `render/image`). The
+      apps-only build **3,276,096 B: −175,632 B**, 90.9 % of the slot
+      against 95.8 %, 32.1 KB above the 90 % line. The call graph's cut gave
+      159 KB; the build drops 16 KB more. Where it went: the Nim apps and
+      their loaders 47.4 KB, the interpreter's graph half 26.4, the compiler
+      24.3, `utils/text` 12.4, `app_config` / `cache_key` /
+      `app_capabilities` / `node_config` 11.0, table instances 8.4, the
+      planner 7.7, the kit's bytecode 7.2, spool and `Value`'s readers 6.1,
+      the registry 5.4, the resampler 4.3.
     - **On a board (reTerminal E1002, the apps-only image in ota_0, then
       2026.12.2 back):** the graph scene it held does not start (`Scene
       big-typographic-clock is a node graph: this FrameOS runs only scenes
