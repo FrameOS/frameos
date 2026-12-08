@@ -190,7 +190,7 @@
   the editor, and a save, a preview and the AI get the scene as written.
   "Main app" in the scene settings (temporary) picks which of a scene's apps
   is the scene, or none for a diagram; a diagram made one app loses its
-  nodes. The samples that are one app are written so (146 of 169, the doc's
+  nodes. The samples that are one app are written so (151 of 169, the doc's
   "The samples"), and so is a new one: `app` and no nodes, its fields the
   scene's, read from `app.state`, a feed or a clock that fed the picture a
   module of the app (its cache `frameos.remember`), an event node its

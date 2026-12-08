@@ -2,7 +2,7 @@
 
 Most scenes are one JSX or JavaScript app drawn whole: a `render` event, the
 app, and `render/image` stretching the app's picture over the canvas. Such a
-scene is written as the app it is, and of the repo's 169 sample scenes 146
+scene is written as the app it is, and of the repo's 169 sample scenes 151
 are ([The samples](#the-samples)):
 
 ```json
@@ -124,7 +124,7 @@ scene reads `app.state`.
 
 ## The samples
 
-A sample that is one app is written as one: 146 of the 169 scenes under
+A sample that is one app is written as one: 151 of the 169 scenes under
 `repo/scenes`, and the playground's Welcome. 100 of them were exactly the
 graph above. 11 were that graph with the scene's state wired into the app's
 own fields by state nodes (Color cycling, Countdown, DVD Logo Bounce,
@@ -163,6 +163,17 @@ app since an app can place its own photo, draw over it and make a QR code
   scene's copy of the app, saying `fit` to `frameos.fetchImage`;
 - pictures of `data/qr` handed to a panel (Emergency card): the panel draws
   `frameos.qr`'s path.
+
+5 drew something over a photo with a second node, and are one app that
+draws it there itself:
+
+- `render/text` with what the service said of the photo (Unsplash image,
+  OpenAI image), or a caption app's picture under a second image node
+  (Wikimedia Commons): the catalog's app as a module, called with the
+  scene's fields, and the caption a band over the photo;
+- a painter and the card an image node stretched over its painting (The
+  news, painted; Weather, painted): two functions of one app, the card drawn
+  over the painting, and the page itself where there is no painting.
 
 What a node did for such an app, the app does:
 
@@ -216,10 +227,19 @@ What a node did for such an app, the app does:
   before the app returns the photo: a band with the text in it (Image from
   URL's address), no outline around the letters;
 - a `data/qr` picture is `frameos.qr(text)`'s path in an `<svg>`, a module
-  a whole number of the panel's pixels.
+  a whole number of the panel's pixels;
+- a second image node that stretched an app's picture over the first (a
+  caption, a card) is that app's JSX handed to `frameos.draw` over the
+  photo. Where the first node failed and the second said why (no key yet,
+  a painting that failed), the app catches the error, logs it and returns
+  the page that says it: nothing is drawn over the frame's error picture;
+- outlined letters over a photo (`render/text` with a border) are a band
+  with the letters in it, see-through where the panel is fast and solid on
+  e-paper (Unsplash image and OpenAI image, as Wikimedia Commons had been):
+  the UI layer draws no outline, and the field for its width is gone.
 
 A sample that calls what a runtime before it does not have says so in its
-`template.json` (`frameosVersion`: these ten say 2026.12.3), and where it
+`template.json` (`frameosVersion`: these fifteen say 2026.12.3), and where it
 can it still draws there: the Emergency card leaves its codes out without
 `frameos.qr`, and a photo whose `fit` an older runtime does not read is
 asked of its server at the canvas's size and shape (the galleries, Google
@@ -230,14 +250,14 @@ its default: a test's knob (`seed`, `msPerRender`, a clock's `at`), set by a
 test or by the node of a scene written as a graph for it
 (`e2e/scenes/pixelToys.json`, `jsxSquareKitchenSink.json`).
 
-A new sample is written this way. The 23 that are still graphs need
+A new sample is written this way. The 18 that are still graphs need
 something an app cannot do yet, a decision, or only their rewrite:
 `render/split` around pictures and scenes inside a scene (Split screen's
-five, Split agenda, Weather, XKCD, Story, Tarot and Word of the day), a
-folder of pictures on the frame (SD card image: `data/localImage`), a
-screenshot of a web page, a camera's snapshot, and the photos with a caption
-or generated text that an app can draw now (Unsplash image, Wikimedia
-Commons, OpenAI image, the painted and AI samples).
+five, Split agenda, Weather, XKCD, Story, Tarot and Word of the day),
+letters with an outline over a picture (Message board, Haiku of the hour,
+Bird field journal), a folder of pictures on the frame and a slow zoom over
+one (SD card image, Ken Burns slideshow: `data/localImage`,
+`render/zoomPan`), a screenshot of a web page and a camera's snapshot.
 
 Where a sample goes straight to a device, it goes as that device's runtime
 reads it: a plane's install is lowered at the push like any scene, the
