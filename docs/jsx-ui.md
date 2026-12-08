@@ -261,6 +261,11 @@ outlined letter in the layout, and the loop in pixie's SVG renderer that
 fills such a node around its place. The inherited text style is 8 bytes
 larger in every node of a UI.
 
+`frameos.measure` (the size a block of JSX comes to in a width) added
++0.9 KB (2026-12-08: 3,455,872 against 3,454,928): a build and a layout
+the layer already had, called without a picture, and the native that reads
+the JSX for it.
+
 ## Elements
 
 | Element | What it is |
