@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   UNTRUSTED_DATA_NOTICE,
+  exampleScenesForModel,
   executeTool,
   toolDefinitions,
   toolLabels,
@@ -40,6 +41,30 @@ describe("tool registration", () => {
   it("rejects an unknown tool name instead of throwing", async () => {
     const output = await executeTool("no_such_tool", {}, {} as ToolContext);
     expect(JSON.parse(output)).toEqual({ error: "Unknown tool: no_such_tool" });
+  });
+});
+
+describe("get_example", () => {
+  // Most samples are one app (docs/scene-apps.md). The scene guide teaches
+  // the graph, so that is what the model reads until it teaches `app`.
+  it("hands the model a one-app sample as the graph it stands for", async () => {
+    const output = JSON.parse(
+      await executeTool("get_example", { slug: "samples/Calculator" }, {} as ToolContext),
+    ) as { scenes: Record<string, unknown>[] };
+    const [scene] = output.scenes;
+    expect(scene && "app" in scene).toBe(false);
+    const keywords = (scene!.nodes as { data: { keyword: string } }[]).map((node) => node.data.keyword);
+    expect(keywords).toEqual(["render", "jsxUi", "render/image"]);
+    expect((scene!.edges as unknown[]).length).toBe(2);
+    // Before the apps' sources: a long example is cut off inside them.
+    const keys = Object.keys(scene!);
+    expect(keys.indexOf("nodes")).toBeLessThan(keys.indexOf("apps"));
+    expect(Object.keys(scene!.apps as object)).toEqual(["jsxUi"]);
+  });
+
+  it("leaves a diagram as it is written", () => {
+    const diagram = { id: "d", nodes: [{ id: "n" }], edges: [], apps: {} };
+    expect(exampleScenesForModel([diagram])[0]).toBe(diagram);
   });
 });
 

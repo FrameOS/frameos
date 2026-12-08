@@ -127,26 +127,15 @@ proc drag(t: Touch): int =
       inc result
 
 suite "Touch test":
-  test "one render node, its picture from the app, which hears the pointer":
+  test "the scene is one app, which hears the pointer":
     check sample["id"].getStr() == "touch-test"
     check sample["fields"].len == 0
     check sample["settings"]["refreshInterval"].getFloat() == 3600 # it renders when touched
-    let byId = sample["nodes"].mapIt((it["id"].getStr(), it["data"]["keyword"].getStr()))
-    check byId.len == 3
-    proc keyword(id: string): string =
-      for (nodeId, keyword) in byId:
-        if nodeId == id: return keyword
-    var flows, fields: seq[string]
-    for edge in sample["edges"]:
-      let link = keyword(edge["source"].getStr()) & " -> " & keyword(edge["target"].getStr())
-      if edge["sourceHandle"].getStr() == "next":
-        flows.add link
-      else:
-        fields.add link & " " & edge["targetHandle"].getStr()
-    # The render flow is one node, so on an LCD the app's SVG is the whole
-    # frame and a move repaints only what it changed (utils/svg_frames.nim).
-    check flows == @["render -> render/image"]
-    check fields == @["touchCursor -> render/image fieldInput/image"]
+    # The scene is the app and nothing else, so on an LCD the app's SVG is
+    # the whole frame and a move repaints only what it changed
+    # (utils/svg_frames.nim).
+    check sample["app"].getStr() == "touchCursor"
+    check not sample.hasKey("nodes") and not sample.hasKey("edges")
     let config = parseJson(app["sources"]["config.json"].getStr())
     check config["events"] == %*["pointerDown", "pointerMove", "pointerUp", "pointerCancel", "tap", "doubleTap",
       "longPress", "swipe", "button"]

@@ -23,6 +23,12 @@ import sys
 
 FRAMEOS_DIR = pathlib.Path(__file__).resolve().parent.parent
 REPO_ROOT = FRAMEOS_DIR.parent
+
+# A scene that is one app has no nodes (docs/scene-apps.md): its nodes are
+# asked of the backend's reader.
+sys.path.insert(0, str(REPO_ROOT / "backend"))
+from app.utils.scene_app import scene_nodes  # noqa: E402
+
 SAMPLES = REPO_ROOT / "repo" / "scenes" / "samples"
 RENDER_MJS = REPO_ROOT / "backend" / "tools" / "embedded_wasm_render.mjs"
 
@@ -44,7 +50,7 @@ def scene_apps(scene, scenes_by_id, visited=None):
         return set()
     visited.add(scene.get("id"))
     apps = set()
-    for node in scene.get("nodes", []):
+    for node in scene_nodes(scene):
         keyword = (node.get("data") or {}).get("keyword") or ""
         if not keyword:
             continue

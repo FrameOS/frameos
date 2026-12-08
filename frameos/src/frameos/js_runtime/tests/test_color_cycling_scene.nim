@@ -5,7 +5,8 @@
 ## that its cells stay put while its colors move (what lets a panel rewrite
 ## only the cells whose color changed), that a seed is the same picture on
 ## every frame type, the automatic cell size, a swipe, the footer and its
-## buttons, and the scene's wiring.
+## buttons, and that the scene is this one app, reading its fields from the
+## scene's state.
 
 import std/[json, monotimes, os, sequtils, strutils, times, unittest]
 import pixie
@@ -46,19 +47,30 @@ proc newCycling(id: string, width, height: int): Cycling =
   result.runtime = newJsAppRuntime(category = "data", outputType = "image",
     source = app["sources"]["app.tsx"].getStr(), sourceName = "app.tsx", sources = app["sources"])
 
-proc bare(config: JsonNode): JsonNode =
-  ## The scene alone unless a test asks for the footer: it has tests of its
-  ## own, and its frame rate makes two runs differ once a second has passed.
-  result = config.copy()
-  if not result.hasKey("footer"):
-    result["footer"] = %"false"
+const AppFields = ["msPerRender", "seed"]
+
+proc given(c: Cycling, settings: JsonNode): JsonNode =
+  ## The scene's own fields (`scene`, `quality`, `footer`) go into its state,
+  ## where the app reads them; what is left is the app's config, which a
+  ## scene never sets. The scene alone unless a test asks for the footer: it
+  ## has tests of its own, and its frame rate makes two runs differ once a
+  ## second has passed.
+  result = %*{}
+  for key, value in settings:
+    if key in AppFields: result[key] = value
+    else: c.scene.state[key] = value
+  if not settings.hasKey("footer"):
+    c.scene.state["footer"] = %"false"
 
 proc render(c: Cycling, config: JsonNode): Image =
   let context = ExecutionContext(scene: c.scene, event: "render", payload: %*{},
     hasImage: false, loopIndex: 0, loopKey: ".", nextSleep: -1,
     decodeTargetImage: nil, decodeTargetNodeId: 1.NodeId, decodeTargetScalingMode: "stretch",
     wholeFrame: false)
-  c.runtime.get(c.owner, bare(config), context).asImage()
+  c.runtime.get(c.owner, config, context).asImage()
+
+proc renderWith(c: Cycling, settings: JsonNode): Image =
+  render(c, c.given(settings))
 
 proc intoPanel(c: Cycling, target: Image, config: JsonNode) =
   ## One render of an LCD's buffer, the way the ESP32's render does it.
@@ -67,18 +79,23 @@ proc intoPanel(c: Cycling, target: Image, config: JsonNode) =
     decodeTargetImage: target, decodeTargetNodeId: 1.NodeId, decodeTargetScalingMode: "stretch",
     wholeFrame: true, backgroundPending: true, backgroundColor: rgba(0, 0, 0, 255).color)
   beginPanelFrame(target.bufferPointer, 1)
-  discard c.runtime.get(c.owner, bare(config), context).asImage()
+  discard c.runtime.get(c.owner, c.given(config), context).asImage()
   endPanelFrame()
 
 proc swipe(c: Cycling, config: JsonNode, direction: string, event = "swipe") =
   let context = ExecutionContext(scene: c.scene, event: event, payload: %*{"direction": direction},
     hasImage: false, loopIndex: 0, loopKey: ".", nextSleep: -1)
-  discard c.runtime.run(c.owner, bare(config), context, isEvent = true)
+  discard c.runtime.run(c.owner, c.given(config), context, isEvent = true)
 
-proc send(c: Cycling, config: JsonNode, event: string, payload: JsonNode) =
+proc send(c: Cycling, event: string, payload: JsonNode) =
+  ## An event on the state as it stands.
   let context = ExecutionContext(scene: c.scene, event: event, payload: payload,
     hasImage: false, loopIndex: 0, loopKey: ".", nextSleep: -1)
-  discard c.runtime.run(c.owner, bare(config), context, isEvent = true)
+  discard c.runtime.run(c.owner, %*{}, context, isEvent = true)
+
+proc send(c: Cycling, config: JsonNode, event: string, payload: JsonNode) =
+  discard c.given(config)
+  c.send(event, payload)
 
 proc key(code: string, repeat = false): JsonNode =
   %*{"code": code, "key": code, "repeat": repeat, "shift": false, "ctrl": false, "alt": false, "meta": false}
@@ -116,19 +133,17 @@ proc drift(a, b: Image, x0, y0, x1, y1, step: int): int =
       if b[x, y - step] == a[x, y]: dec result
 
 suite "Color cycling":
-  test "the scenes the app offers are the scenes the scene offers, wired to its state":
-    let options = app["fields"][0]["options"].mapIt(it.getStr())
-    check options == @Scenes
-    check sample["fields"][0]["options"].mapIt(it["value"].getStr()) == options
-    var bound: seq[string]
-    for edge in sample["edges"]:
-      if edge["type"].getStr() == "codeNodeEdge" and edge["target"].getStr() == "cycling":
-        bound.add edge["source"].getStr() & " -> " & edge["targetHandle"].getStr()
-    check bound == @["scene -> fieldInput/scene", "quality -> fieldInput/pixelSize", "footer -> fieldInput/footer"]
+  test "the scene is the app, and the scenes it offers are the ones the app draws":
+    check sample["app"].getStr() == "colorCycling"
+    check not sample.hasKey("nodes") and not sample.hasKey("edges")
+    check sample["fields"].mapIt(it["name"].getStr()) == @["scene", "quality", "footer"]
+    check sample["fields"][0]["options"].mapIt(it["value"].getStr()) == @Scenes
     for field in sample["fields"]:
       check field["access"].getStr() == "public" and field["persist"].getStr() == "disk"
     check sample["fields"].filterIt(it["name"].getStr() == "footer")[0]["value"].getStr() == "true"
-    check app["fields"].filterIt(it["name"].getStr() == "footer")[0]["value"].getStr() == "true"
+    # The app's own fields are the two no scene sets: a test's, or a fixed picture's.
+    check app["fields"].mapIt(it["name"].getStr()) == @AppFields
+    check parseJson(app["sources"]["config.json"].getStr())["fields"] == app["fields"]
     check sample["settings"]["refreshInterval"].getFloat() < 1 # it animates
     check parseJson(app["sources"]["config.json"].getStr())["events"] ==
       %*["tap", "swipe", "back", "forward", "keyDown"]
@@ -136,9 +151,9 @@ suite "Color cycling":
   test "every scene is a picture, and its colors move":
     for scene in Scenes:
       let c = newCycling("tests/cycling-" & scene, 240, 180)
-      let config = %*{"scene": scene, "pixelSize": "2", "seed": "3", "msPerRender": "300"}
-      let first = c.render(config)
-      let second = c.render(config)
+      let config = %*{"scene": scene, "quality": "2", "seed": "3", "msPerRender": "300"}
+      let first = c.renderWith(config)
+      let second = c.renderWith(config)
       checkpoint scene & ": " & $colors(first) & " colors, " & $changed(first, second) & " pixels moved"
       check first.width == 240 and first.height == 180
       check colors(first) > 12
@@ -152,9 +167,9 @@ suite "Color cycling":
         ("snow", "143", 0, 0, 240, 120, true), ("falls", "50", 100, 110, 140, 170, true),
         ("campfire", "72", 90, 140, 150, 200, false)]:
       let c = newCycling("tests/cycling-way-" & scene, 240, 240)
-      let config = %*{"scene": scene, "pixelSize": "2", "seed": "3", "msPerRender": ms}
-      let first = c.render(config)
-      let second = c.render(config)
+      let config = %*{"scene": scene, "quality": "2", "seed": "3", "msPerRender": ms}
+      let first = c.renderWith(config)
+      let second = c.renderWith(config)
       let moved = drift(first, second, x0, y0, x1, y1, 2)
       checkpoint scene & ": " & $moved & " more pixels went down than up"
       check (if down: moved > 20 else: moved < -20)
@@ -165,7 +180,7 @@ suite "Color cycling":
     # would write it if a cell there had changed.
     forgetPanelFrames()
     let c = newCycling("tests/cycling-cells", 240, 240)
-    let config = %*{"scene": "falls", "pixelSize": "2", "seed": "3", "msPerRender": "300"}
+    let config = %*{"scene": "falls", "quality": "2", "seed": "3", "msPerRender": "300"}
     let target = newImage565(240, 240)
     c.intoPanel(target, config)
     let before = copy(target)
@@ -180,14 +195,14 @@ suite "Color cycling":
     let
       plain = newCycling("tests/cycling-plain", 480, 480)
       footed = newCycling("tests/cycling-footed", 480, 480)
-      base = %*{"scene": "falls", "pixelSize": "2", "seed": "3", "msPerRender": "300"}
-      shown = %*{"scene": "falls", "pixelSize": "2", "seed": "3", "msPerRender": "300", "footer": "true"}
+      base = %*{"scene": "falls", "quality": "2", "seed": "3", "msPerRender": "300"}
+      shown = %*{"scene": "falls", "quality": "2", "seed": "3", "msPerRender": "300", "footer": "true"}
       bar = rgbx(0x14, 0x12, 0x1c, 255)
       ink = rgbx(0xf4, 0xef, 0xe4, 255)
     for i in 0 .. 3:
       let
-        a = plain.render(base)
-        b = footed.render(shown)
+        a = plain.renderWith(base)
+        b = footed.renderWith(shown)
       var differ, other, inked = 0
       for y in 0 ..< 480 - 36:
         for x in 0 ..< 480:
@@ -200,26 +215,22 @@ suite "Color cycling":
       check differ == 0
       check other == 0
       check inked > 3000
-    check same(plain.render(base), footed.render(base))
+    check same(plain.renderWith(base), footed.renderWith(base))
 
   test "the footer's buttons: previous, next and hide; hidden, the bottom edge brings it back":
     let c = newCycling("tests/cycling-footer", 480, 480)
-    var config = %*{"scene": "falls", "pixelSize": "2", "seed": "1", "footer": "true"}
-    discard c.render(config)
+    discard c.renderWith(%*{"scene": "falls", "quality": "2", "seed": "1", "footer": "true"})
     proc tap(x, y: int) =
-      c.send(config, "tap", %*{"x": x, "y": y, "pointerId": 0, "pointerType": "touch"})
-      # The scene's state nodes hand the app its new state, and it renders.
-      for key in ["scene", "footer"]:
-        if c.scene.state.hasKey(key):
-          config[key] = c.scene.state[key]
-      discard c.render(config)
+      # The app reads the state its tap changed, and the scene renders.
+      c.send("tap", %*{"x": x, "y": y, "pointerId": 0, "pointerType": "touch"})
+      discard c.render(%*{"seed": "1"})
     tap(20, 460)
     check c.scene.state{"scene"}.getStr() == "campfire" # Previous, round the end
     tap(56, 460)
     check c.scene.state{"scene"}.getStr() == "falls" # Next
     tap(240, 460)
     check c.scene.state{"scene"}.getStr() == "falls" # the bar between does nothing
-    check not c.scene.state.hasKey("footer")
+    check c.scene.state{"footer"} == %"true"
     tap(460, 460)
     check c.scene.state{"footer"} == %false # Hide
     tap(240, 200)
@@ -231,7 +242,7 @@ suite "Color cycling":
   test "into an LCD's buffer the footer's cells are written once, not every frame":
     forgetPanelFrames()
     let c = newCycling("tests/cycling-panel", 480, 480)
-    let config = %*{"scene": "falls", "pixelSize": "2", "seed": "3", "msPerRender": "300", "footer": "true"}
+    let config = %*{"scene": "falls", "quality": "2", "seed": "3", "msPerRender": "300", "footer": "true"}
     let target = newImage565(480, 480)
     c.intoPanel(target, config)
     let before = copy(target)
@@ -246,26 +257,26 @@ suite "Color cycling":
   test "a seed is the same picture, and a fixed step the same frames":
     for scene in Scenes:
       let
-        a = newCycling("tests/cycling-a-" & scene, 160, 160).render(%*{"scene": scene, "pixelSize": "2", "seed": "21", "msPerRender": "500"})
-        b = newCycling("tests/cycling-b-" & scene, 160, 160).render(%*{"scene": scene, "pixelSize": "2", "seed": "21", "msPerRender": "500"})
-        c = newCycling("tests/cycling-c-" & scene, 160, 160).render(%*{"scene": scene, "pixelSize": "2", "seed": "22", "msPerRender": "500"})
+        a = newCycling("tests/cycling-a-" & scene, 160, 160).renderWith(%*{"scene": scene, "quality": "2", "seed": "21", "msPerRender": "500"})
+        b = newCycling("tests/cycling-b-" & scene, 160, 160).renderWith(%*{"scene": scene, "quality": "2", "seed": "21", "msPerRender": "500"})
+        c = newCycling("tests/cycling-c-" & scene, 160, 160).renderWith(%*{"scene": scene, "quality": "2", "seed": "22", "msPerRender": "500"})
       checkpoint scene
       check same(a, b)
       check not same(a, c)
 
   test "the automatic cell size: 240 cells across, 160 on an ESP32":
-    let config = %*{"scene": "snow", "pixelSize": "0", "seed": "4", "msPerRender": "1"}
-    let host = newCycling("tests/cycling-auto-host", 480, 480).render(config)
-    check same(host, newCycling("tests/cycling-two", 480, 480).render(%*{"scene": "snow", "pixelSize": "2", "seed": "4", "msPerRender": "1"}))
+    let config = %*{"scene": "snow", "quality": "0", "seed": "4", "msPerRender": "1"}
+    let host = newCycling("tests/cycling-auto-host", 480, 480).renderWith(config)
+    check same(host, newCycling("tests/cycling-two", 480, 480).renderWith(%*{"scene": "snow", "quality": "2", "seed": "4", "msPerRender": "1"}))
     setSimulatedEmbedded(true)
     defer: setSimulatedEmbedded(false)
-    let device = newCycling("tests/cycling-auto-device", 480, 480).render(config)
-    check same(device, newCycling("tests/cycling-three", 480, 480).render(%*{"scene": "snow", "pixelSize": "3", "seed": "4", "msPerRender": "1"}))
+    let device = newCycling("tests/cycling-auto-device", 480, 480).renderWith(config)
+    check same(device, newCycling("tests/cycling-three", 480, 480).renderWith(%*{"scene": "snow", "quality": "3", "seed": "4", "msPerRender": "1"}))
 
   test "a swipe is the next or previous scene, round the end":
     let c = newCycling("tests/cycling-swipe", 120, 120)
-    let config = %*{"scene": "falls", "pixelSize": "4", "seed": "1"}
-    discard c.render(config)
+    let config = %*{"scene": "falls", "quality": "4", "seed": "1"}
+    discard c.renderWith(config)
     c.swipe(config, "left")
     check c.scene.state{"scene"}.getStr() == "harbor"
     c.swipe(config, "right")
@@ -278,15 +289,15 @@ suite "Color cycling":
 
   test "a tap, Enter, Space or the right arrow is the next scene, the left arrow the previous":
     let c = newCycling("tests/cycling-keys", 120, 120)
-    let config = %*{"scene": "falls", "pixelSize": "4", "seed": "1"}
-    discard c.render(config)
+    let config = %*{"scene": "falls", "quality": "4", "seed": "1"}
+    discard c.renderWith(config)
     c.scene.state["scene"] = %"unmoved"
-    c.send(config, "tap", %*{"x": 60, "y": 60, "pointerId": 0, "pointerType": "mouse"})
+    c.send("tap", %*{"x": 60, "y": 60, "pointerId": 0, "pointerType": "mouse"})
     check c.scene.state{"scene"}.getStr() == "harbor"
     for (code, scene) in [("Enter", "harbor"), ("NumpadEnter", "harbor"), ("Space", "harbor"),
         ("ArrowRight", "harbor"), ("ArrowLeft", "campfire")]:
       c.scene.state["scene"] = %"unmoved"
-      c.send(config, "keyDown", key(code))
+      c.send("keyDown", key(code))
       checkpoint code
       check c.scene.state{"scene"}.getStr() == scene
     # A key held down, another key, or a chord does not move it.
@@ -294,19 +305,19 @@ suite "Color cycling":
     chord["ctrl"] = %true
     c.scene.state["scene"] = %"unmoved"
     for payload in [key("ArrowRight", repeat = true), key("KeyA"), chord]:
-      c.send(config, "keyDown", payload)
+      c.send("keyDown", payload)
     check c.scene.state{"scene"}.getStr() == "unmoved"
 
   test "a 480x480 scene, drawn and then cycled":
     for scene in Scenes:
       let c = newCycling("tests/cycling-time-" & scene, 480, 480)
-      let config = %*{"scene": scene, "pixelSize": "0", "seed": "1"}
+      let config = %*{"scene": scene, "quality": "0", "seed": "1"}
       var start = getMonoTime()
-      discard c.render(config)
+      discard c.renderWith(config)
       let drawn = (getMonoTime() - start).inMicroseconds.float / 1000
       start = getMonoTime()
       for i in 0 ..< 10:
-        discard c.render(config)
+        discard c.renderWith(config)
       let perFrame = (getMonoTime() - start).inMicroseconds.float / 10_000
       echo "color cycling ", scene, " 480x480: drawn in ", formatFloat(drawn, ffDecimal, 1), " ms, then ",
         formatFloat(perFrame, ffDecimal, 2), " ms a frame"

@@ -8,6 +8,7 @@ import chroma
 import jsony
 
 import ../interpreter
+import ../scene_app
 import ../utils/json_depth
 import ../types
 
@@ -78,7 +79,15 @@ proc parseHook(s: string, i: var int, v: var Color) =
   v = parseHtmlColor(tmp)
 
 proc jsonyRead(data: string): seq[FrameSceneInput] =
-  data.fromJson(seq[FrameSceneInput])
+  result = data.fromJson(seq[FrameSceneInput])
+  # A scene that is one app (scene_app.nim; most samples are) is read as the
+  # graph it stands for: the one thing the reader does that jsony never did.
+  let raw = parseJson(data)
+  for i in 0 ..< result.len:
+    let key = sceneAppKey(raw[i])
+    if key.len > 0:
+      result[i].nodes = sceneAppNodesText(key).fromJson(seq[DiagramNode])
+      result[i].edges = SceneAppEdgesText.fromJson(seq[DiagramEdge])
 
 # ---- the comparison ----
 

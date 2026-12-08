@@ -89,6 +89,7 @@
         "persist": "disk"
       }
     ],
+    "app": "os2warp",
     "apps": {
       "os2warp": {
         "name": "OS/2 Warp",
@@ -110,64 +111,6 @@
           "keyDown"
         ]
       }
-    },
-    "nodes": [
-      {
-        "id": "render-event",
-        "type": "event",
-        "position": {
-          "x": 0,
-          "y": 0
-        },
-        "data": {
-          "keyword": "render"
-        }
-      },
-      {
-        "id": "chrome",
-        "type": "app",
-        "position": {
-          "x": 300,
-          "y": -190
-        },
-        "data": {
-          "keyword": "os2warp",
-          "config": {}
-        }
-      },
-      {
-        "id": "draw",
-        "type": "app",
-        "position": {
-          "x": 300,
-          "y": 0
-        },
-        "data": {
-          "keyword": "render/image",
-          "config": {
-            "placement": "stretch",
-            "blendMode": "normal"
-          }
-        }
-      }
-    ],
-    "edges": [
-      {
-        "id": "render-to-draw",
-        "type": "appNodeEdge",
-        "source": "render-event",
-        "target": "draw",
-        "sourceHandle": "next",
-        "targetHandle": "prev"
-      },
-      {
-        "id": "chrome-to-draw",
-        "type": "codeNodeEdge",
-        "source": "chrome",
-        "target": "draw",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/image"
-      }
-    ]
+    }
   }
 ]

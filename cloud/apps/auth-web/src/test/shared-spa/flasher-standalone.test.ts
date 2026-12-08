@@ -11,6 +11,11 @@ import {
   type FlasherSample,
 } from "../../../../../../cloud-frontend/src/flasher/sampleCatalog";
 import { BOARD_KEYS } from "../../../../../../frontend/src/generated/boardKeys.gen";
+import {
+  SCENE_APP_FIRST_RUNTIME,
+  sceneAppEdges,
+  sceneAppNodes,
+} from "../../../../../../frontend/src/utils/sceneApp";
 import { esp32SceneStoreScenes, esp32SceneStoreScenesFor } from "../../lib/scenes-patch";
 import {
   CUSTOM_BOARD,
@@ -31,6 +36,7 @@ import {
   sceneUploadSeconds,
   standaloneBoardKind,
   standaloneBoards,
+  scenesForRelease,
   standaloneHostname,
   standaloneMaxScenes,
   standaloneProblem,
@@ -223,6 +229,35 @@ describe("starterSceneSet", () => {
     expect(scenes.filter((scene) => scene.default).map((scene) => scene.id)).toEqual(["clock"]);
     expect(clock[0]).toEqual({ id: "clock" });
     expect(starterSceneSet([clock, store], { touch: false }, null).some((scene) => "layout" in scene)).toBe(false);
+  });
+});
+
+describe("scenesForRelease", () => {
+  // Most samples are one app (docs/scene-apps.md): the firmware the flasher
+  // writes reads that from SCENE_APP_FIRST_RUNTIME on, and an older one would
+  // show a scene with nothing in it.
+  const clock = { id: "clock", app: "face", apps: { face: { sources: { "app.tsx": "" } } }, fields: [] };
+  const graph = { id: "chart", nodes: [{ id: "n", type: "event", data: { keyword: "render" } }], edges: [] };
+
+  it("sends a release from before `app` the graph a one-app scene stands for", () => {
+    for (const release of ["v2026.12.2", "2026.11.17", "", null, undefined]) {
+      const [sent, kept] = scenesForRelease([clock, graph], release) as Record<string, unknown>[];
+      expect("app" in sent!, String(release)).toBe(false);
+      expect(sent!.nodes, String(release)).toEqual(sceneAppNodes("face"));
+      expect(sent!.edges, String(release)).toEqual(sceneAppEdges());
+      expect(sent!.apps, String(release)).toEqual(clock.apps);
+      expect(kept, String(release)).toEqual(graph);
+    }
+    // What was fetched is left as it was.
+    expect(clock).toEqual({ id: "clock", app: "face", apps: { face: { sources: { "app.tsx": "" } } }, fields: [] });
+  });
+
+  it("sends a release that reads `app` the scenes as they are written", () => {
+    expect(SCENE_APP_FIRST_RUNTIME).toBe("2026.12.3");
+    for (const release of ["v2026.12.3", "2026.12.10", "v2027.1.0"]) {
+      const scenes = [clock, graph];
+      expect(scenesForRelease(scenes, release), release).toBe(scenes);
+    }
   });
 });
 

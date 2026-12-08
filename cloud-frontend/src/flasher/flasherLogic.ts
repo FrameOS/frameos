@@ -68,6 +68,7 @@ import {
   pickedScenesProblem,
   presetPicks,
   sceneUploadSeconds,
+  scenesForRelease,
   standaloneBoard,
   standaloneBoardKind,
   standaloneMaxScenes,
@@ -630,7 +631,11 @@ export const flasherLogic = kea<flasherLogicType>([
           fetched.catch(() => undefined)
           const layoutFetched = layout ? sampleScenes(layout) : Promise.resolve([])
           layoutFetched.catch(() => undefined)
-          scenes = async () => starterSceneSet(await fetched, kind, (await layoutFetched)[0] ?? null)
+          // As the release being written reads them (a scene that is one app
+          // is its graph to a firmware from before `app`).
+          const release = values.release
+          scenes = async () =>
+            scenesForRelease(starterSceneSet(await fetched, kind, (await layoutFetched)[0] ?? null), release)
         }
         started('setup')
         const connection = state.connection

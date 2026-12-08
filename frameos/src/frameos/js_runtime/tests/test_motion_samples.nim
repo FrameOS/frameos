@@ -58,7 +58,7 @@ type Run = object
   canvas: Image
 
 proc newRun(scene: JsonNode, id: string, width, height: int, device = "", state = %*{}): Run =
-  let keyword = scene["nodes"][1]["data"]["keyword"].getStr()
+  let keyword = scene["app"].getStr() # each of these samples is one app
   let app = scene["apps"][keyword]
   let config = FrameConfig(width: width, height: height, rotate: 0, scalingMode: "cover", debug: true,
     saveAssets: %*false, assetsPath: "/tmp", device: device)
