@@ -2,6 +2,7 @@
 // CheckResult with a one-line detail so a failing eval explains itself in
 // the report without opening the JSON.
 import { moduleExports, type LintResult } from "../../src/lib/ai/scene-lint";
+import { sceneEdges, sceneNodes } from "../../../../../frontend/src/utils/sceneApp";
 import type { Check, CheckResult, JudgeVerdict, RenderSummary } from "./types";
 
 type JsonObject = Record<string, unknown>;
@@ -24,11 +25,14 @@ function obj(value: unknown): JsonObject | undefined {
     : undefined;
 }
 
+// A scene that is one app (docs/scene-apps.md) is checked as the graph it
+// stands for: its app is a scene-local JS app like any other.
 function nodesOf(scenes: unknown[]): JsonObject[] {
-  return scenes.flatMap((scene) => {
-    const nodes = obj(scene)?.nodes;
-    return Array.isArray(nodes) ? nodes.map(obj).filter((node): node is JsonObject => Boolean(node)) : [];
-  });
+  return scenes.flatMap((scene) =>
+    sceneNodes(scene)
+      .map(obj)
+      .filter((node): node is JsonObject => Boolean(node)),
+  );
 }
 
 function fieldsOf(scenes: unknown[]): JsonObject[] {
@@ -124,7 +128,9 @@ function flowStateWriters(scenes: unknown[], event: string): { found: boolean; w
     const entry = obj(scene);
     const apps = obj(entry?.apps) ?? {};
     const nodes = new Map(nodesOf([scene]).map((node) => [String(node.id), node]));
-    const edges = Array.isArray(entry?.edges) ? entry.edges.map(obj).filter((edge): edge is JsonObject => Boolean(edge)) : [];
+    const edges = sceneEdges(scene)
+      .map(obj)
+      .filter((edge): edge is JsonObject => Boolean(edge));
     const next = new Map<string, string[]>();
     for (const edge of edges) {
       if (edge.targetHandle === "prev") {
