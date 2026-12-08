@@ -3,7 +3,6 @@ import pixie
 
 import frameos/js_runtime/runtime
 import frameos/interpreter
-import frameos/scene_compiler
 import frameos/types
 import frameos/values
 import lib/tz
@@ -51,12 +50,6 @@ proc codeValue(code: string, outputType = ""): Value =
   cleanupSceneJs(scene)
 
 suite "js runtime helper seams":
-  test "toJsIdent sanitizes invalid identifiers":
-    check toJsIdent("") == "_"
-    check toJsIdent("alpha_1") == "alpha_1"
-    check toJsIdent("1 bad-name") == "___bad_name"
-    check toJsIdent("$ok") == "$ok"
-
   test "a code node's undefined is nothing, or its declared type's zero":
     check codeValue("undefined").kind == fkNone
     let undefinedAsInt = codeValue("undefined", "integer")

@@ -126,13 +126,19 @@
 
 ## A scene runs as a compiled program: `docs/scene-compiler.md`
 
-- `frameos/src/frameos/scene_compiler.nim` turns a scene's nodes and edges
-  into one JavaScript program when the scene first starts (on the device,
-  every host; scenes.json is unchanged). `interpreter.nim` keeps the hosting
+- The scene compiler turns a scene's nodes and edges into one JavaScript
+  program when the scene first starts (on the device, every host;
+  scenes.json is unchanged). It is JavaScript itself,
+  `frameos/src/frameos/scene_compiler.js` (bytecode in the ESP32 image,
+  loaded only while a scene compiles: 13.4 KB where the Nim one was
+  24.8 KB); `scene_compiler.nim` reads the edges (`sceneGraph`), skips a
+  scene that is one app (`singleApp`) and hands it the graph as JSON
+  (`compilerInput`, `runtime.runSceneCompiler`). `interpreter.nim` keeps the hosting
   (layouts, holes, rhythm, pointer routing, press maps) and gives the program
   its natives (`programOp`): node ids and handles to the scene's `Value`s in,
   so a value reaches an app exactly as an app made it. A new node type or edge
-  kind is a case in the compiler and, if it needs Nim, a native; never a walk
+  kind is a case in `scene_compiler.js` (an edge kind also in `sceneGraph`)
+  and, if it needs Nim, a native; never a walk
   of the graph at run time. A scene with code of its own runs in a QuickJS
   runtime of its own where there is room (a Pi, an ESP32 with more than 8 MB
   of PSRAM: one scene running out of memory takes no other with it), and in a
@@ -145,7 +151,7 @@
   the app prelude's `__frameosApps` (`app_runtime.ensureReady`), and its
   interpreter going is its scene's context going. What every
   program has in common is not in the program: it is the kit
-  (`ProgramKit`), evaluated once per context (`programKit`; bytecode in the
+  (`program_kit.nim` `ProgramKit`), evaluated once per context (`programKit`; bytecode in the
   ESP32 image via `tools/prelude_bytecode.nim`) and handed to each program.
   A helper the glue needs goes there, not into each program's text, which
   the device parses at every scene start.

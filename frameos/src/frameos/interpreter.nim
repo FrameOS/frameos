@@ -1753,7 +1753,7 @@ proc programFor(scene: InterpretedFrameScene): CompiledScene =
   if source.isNil:
     return scene.program
   if source.compiled.isNil or source.compiled.profile != profile:
-    source.compiled = compileScene(graphOf(source), profile)
+    source.compiled = compileScene(graphOf(source), profile, frameConfig = scene.frameConfig)
   source.compiled
 
 proc programFailure(scene: InterpretedFrameScene, message: string): ref Exception =
@@ -1768,7 +1768,7 @@ proc snippetFailure(scene: InterpretedFrameScene, k: int, message: string, line:
     if scene.source.isNil:
       return scene.programFailure(message)
     let program = compileScene(graphOf(scene.source), scene.program.profile,
-      scene.program.brokenCache & @[(snippet.nodeId, error)])
+      scene.program.brokenCache & @[(snippet.nodeId, error)], frameConfig = scene.frameConfig)
     scene.program = program
     scene.source.compiled = program
     return nil
@@ -1948,7 +1948,8 @@ proc asProgram(scene: InterpretedFrameScene) =
   ## `getDataNode`, which none of that shape's apps does): from now on it
   ## runs the program its graph compiles to.
   if scene.program.sceneApp.int != 0 and not scene.source.isNil:
-    scene.source.compiled = compileScene(graphOf(scene.source), scene.programProfile, asProgram = true)
+    scene.source.compiled = compileScene(graphOf(scene.source), scene.programProfile, asProgram = true,
+      frameConfig = scene.frameConfig)
     scene.program = scene.source.compiled
     scene.programReady = false
 

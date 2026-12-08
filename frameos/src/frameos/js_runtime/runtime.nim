@@ -10,7 +10,7 @@ import frameos/js_runtime/burrito
 import frameos/js_runtime/jsx_native
 import frameos/utils/json_depth
 from frameos/utils/memory import deviceMemoryBytes
-from frameos/scene_compiler import ProgramKit
+import frameos/program_kit
 import lib/tz
 import tables, json, strutils, locks
 import chrono, times
@@ -725,11 +725,13 @@ when defined(frameosPreludeBytecode):
     doAssert scenePreludeSourceChecksum == preludeChecksum(sceneContextJsPrelude),
       "src/assets/prelude_bytecode.nim is stale (sceneContextJsPrelude changed): rerun tools/prelude_bytecode.nim"
     doAssert programKitSourceChecksum == preludeChecksum(ProgramKit),
-      "src/assets/prelude_bytecode.nim is stale (scene_compiler.ProgramKit changed): rerun tools/prelude_bytecode.nim"
+      "src/assets/prelude_bytecode.nim is stale (program_kit.ProgramKit changed): rerun tools/prelude_bytecode.nim"
+    doAssert sceneCompilerSourceChecksum == preludeChecksum(SceneCompilerJs),
+      "src/assets/prelude_bytecode.nim is stale (scene_compiler.js changed): rerun tools/prelude_bytecode.nim"
 else:
-  var programKitCompiled: string
-    ## The kit as bytecode, compiled by the first context that needs one and
-    ## read into each after: a read is about a tenth of a parse.
+  var programKitCompiled, sceneCompilerCompiled: string
+    ## The kit and the compiler as bytecode, compiled by the first context
+    ## that needs them and read after: a read is about a tenth of a parse.
 
 proc evalScenePrelude(js: QuickJS) =
   ## The prelude into a fresh context: the bytecode built into the image when
@@ -745,38 +747,42 @@ const ProgramKitFile = "<frameos:kit>"
 
 proc js_free(ctx: ptr JSContext, p: pointer) {.importc: "js_free", header: "quickjs/quickjs.h".}
 
-proc readProgramKit(ctx: ptr JSContext, bytecode: string): JSValue =
-  ## The kit's bytecode run in `ctx`: the function every program there is
-  ## called with.
+proc readScript(ctx: ptr JSContext, bytecode: string, what: string): JSValue =
+  ## A script's bytecode run in `ctx`: the function it evaluates to.
   let compiled = JS_ReadObject(ctx, cast[ptr uint8](unsafeAddr bytecode[0]), bytecode.len.csize_t,
     JS_READ_OBJ_BYTECODE.cint)
   if JS_IsException(compiled) == 0:
     result = JS_EvalFunction(ctx, compiled) # takes `compiled`
     if JS_IsException(result) == 0:
       return
-  raise newException(JSException, "The scene programs' kit did not load: " & jsExceptionDetails(ctx).message)
+  raise newException(JSException, what & " did not load: " & jsExceptionDetails(ctx).message)
+
+when not defined(frameosPreludeBytecode):
+  proc compiledScript(ctx: ptr JSContext, source, file, what: string): string =
+    ## `source` compiled once in this process, as bytecode.
+    let compiled = JS_Eval(ctx, source.cstring, source.len.csize_t, file.cstring,
+      (JS_EVAL_TYPE_GLOBAL or JS_EVAL_FLAG_COMPILE_ONLY).cint)
+    if JS_IsException(compiled) != 0:
+      raise newException(JSException, what & " did not compile: " & jsExceptionDetails(ctx).message)
+    var size: csize_t
+    let buf = JS_WriteObject(ctx, addr size, compiled, JS_WRITE_OBJ_BYTECODE.cint)
+    JS_FreeValue(ctx, compiled)
+    if buf.isNil:
+      raise newException(JSException, what & " did not serialize")
+    result = newString(size.int)
+    copyMem(addr result[0], buf, size.int)
+    js_free(ctx, buf)
 
 proc loadProgramKit(ctx: ptr JSContext): JSValue =
   ## The bytecode built into the image when there is one, else the source,
   ## compiled once in this process.
+  const what = "The scene programs' kit"
   when defined(frameosPreludeBytecode):
-    readProgramKit(ctx, programKitBytecode)
+    readScript(ctx, programKitBytecode, what)
   else:
     if programKitCompiled.len == 0:
-      let compiled = JS_Eval(ctx, ProgramKit.cstring, ProgramKit.len.csize_t, ProgramKitFile,
-        (JS_EVAL_TYPE_GLOBAL or JS_EVAL_FLAG_COMPILE_ONLY).cint)
-      if JS_IsException(compiled) != 0:
-        raise newException(JSException, "The scene programs' kit did not compile: " & jsExceptionDetails(ctx).message)
-      var size: csize_t
-      let buf = JS_WriteObject(ctx, addr size, compiled, JS_WRITE_OBJ_BYTECODE.cint)
-      JS_FreeValue(ctx, compiled)
-      if buf.isNil:
-        raise newException(JSException, "The scene programs' kit did not serialize")
-      var bytes = newString(size.int)
-      copyMem(addr bytes[0], buf, size.int)
-      js_free(ctx, buf)
-      programKitCompiled = move bytes
-    readProgramKit(ctx, programKitCompiled)
+      programKitCompiled = compiledScript(ctx, ProgramKit, ProgramKitFile, what)
+    readScript(ctx, programKitCompiled, what)
 
 proc programKit*(js: QuickJS): JSValue =
   ## The kit (scene_compiler.ProgramKit) in the context a scene's program
@@ -814,6 +820,77 @@ proc takeProgramContext(): QuickJS =
   inc programContexts
 
 proc programContextsForTest*(): int = programContexts
+proc programSpareForTest*(): bool = programJsReady and programJs.context != nil
+  ## The shared runtime holds a context nobody has taken.
+
+proc ensureProgramsRuntime(frameConfig: FrameConfig) =
+  ## The runtime the programs share (see above); under sceneJsLock.
+  if not programJsReady:
+    programJs = newQuickJS(sceneJsConfig(frameConfig, ProgramsBudgetId))
+    setUpSceneContext(programJs)
+    programJsReady = true
+    glueReady = false
+    programContexts = 0
+
+proc ensureGlue(frameConfig: FrameConfig) =
+  ## Its first context, where the scenes without code of their own run;
+  ## under sceneJsLock.
+  ensureProgramsRuntime(frameConfig)
+  if not glueReady:
+    glueJs = takeProgramContext()
+    glueReady = true
+
+proc runSceneCompiler*(input: string, frameConfig: FrameConfig = nil): string =
+  ## scene_compiler.js run on a scene's graph (scene_compiler.nim
+  ## `compilerInput`): the JSON text of its program, its bytecode read for
+  ## the call and let go after: what a scene that is one app (most of them)
+  ## never loads. It runs in a context the shared runtime already has: its
+  ## spare (the one nobody took yet), else the glue, where the scenes
+  ## without code run. With neither, the spare is made now, set up as
+  ## `takeProgramContext` would, and kept: the scene being compiled takes it
+  ## next (its program's realm, or the glue), so the compile costs no
+  ## context of its own. A context made for the call and freed, as the
+  ## first version did, was a context more per scene start and a full GC of
+  ## the runtime behind it: 100 to 160 ms of a SenseCAP's scene start with
+  ## the desktop's windows open (2026-12-07). Where scenes with code get
+  ## runtimes of their own and the shared one is not there, it runs in a
+  ## runtime made for the call: a frame that shows one scene with code pays
+  ## for one runtime, as before.
+  const what = "The scene compiler"
+  withLock sceneJsLock:
+    var own = QuickJS()
+    var alone = false
+    if not programJsReady and isolatedSceneRuntimes():
+      own = newQuickJS(sceneJsConfig(frameConfig))
+      alone = true
+    else:
+      ensureProgramsRuntime(frameConfig)
+      if programJs.context == nil and not glueReady:
+        var spare = newContextIn(programJs)
+        setUpSceneContext(spare)
+        programJs.context = spare.context
+        programJs.contextData = spare.contextData
+        programJs.nextFunctionId = spare.nextFunctionId
+    let ctx = if alone: own.context
+      elif programJs.context != nil: programJs.context
+      else: glueJs.context
+    defer:
+      if alone:
+        own.close()
+    when defined(frameosPreludeBytecode):
+      let compiler = readScript(ctx, sceneCompilerBytecode, what)
+    else:
+      if sceneCompilerCompiled.len == 0:
+        sceneCompilerCompiled = compiledScript(ctx, SceneCompilerJs, "<frameos:compiler>", what)
+      let compiler = readScript(ctx, sceneCompilerCompiled, what)
+    var argument = nimStringToJS(ctx, input)
+    let answer = JS_Call(ctx, compiler, jsUndefined(ctx), 1, addr argument)
+    JS_FreeValue(ctx, argument)
+    JS_FreeValue(ctx, compiler)
+    if JS_IsException(answer) != 0:
+      raise newException(JSException, what & " failed: " & jsExceptionDetails(ctx).message)
+    result = toNimString(ctx, answer)
+    JS_FreeValue(ctx, answer)
 
 proc ensureSceneJs*(scene: InterpretedFrameScene) =
   ## Where the scene's program runs (see above), set up on first use, its
@@ -834,19 +911,12 @@ proc ensureSceneJs*(scene: InterpretedFrameScene) =
       setUpSceneContext(scene.js)
       scene.jsKind = sjRuntime
     else:
-      if not programJsReady:
-        programJs = newQuickJS(sceneJsConfig(scene.frameConfig, ProgramsBudgetId))
-        setUpSceneContext(programJs)
-        programJsReady = true
-        glueReady = false
-        programContexts = 0
       if hasCode:
+        ensureProgramsRuntime(scene.frameConfig)
         scene.js = takeProgramContext()
         scene.jsKind = sjRealm
       else:
-        if not glueReady:
-          glueJs = takeProgramContext()
-          glueReady = true
+        ensureGlue(scene.frameConfig)
         scene.js = glueJs
         scene.jsKind = sjShared
       scene.jsGeneration = programJsGeneration

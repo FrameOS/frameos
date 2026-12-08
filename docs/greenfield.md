@@ -886,6 +886,19 @@ runtime's, on both planes.
     (`embedded/esp32/tools/cut_reach.py` over the linker map and the
     objects' relocations, cut at `compileScene`). The decision stays open:
     a frame with no plane and the Code editor still compile on the frame.
+  - **The compiler in JavaScript (2026-12-07):** `scene_compiler.js`, run
+    from bytecode on the frame (`runtime.runSceneCompiler`), wrote the same
+    program, byte for byte, as the Nim compiler for all 504 repo and e2e
+    programs (debug profile on and off) before the Nim one was removed.
+    The image: −7,152 (the compiler 25,114 → 6,785 of Nim that reads the
+    graph, +13,175 of bytecode; docs/esp32-image-size.md "The scene compiler
+    in JavaScript"). It is the port this decision asked for: a plane can run
+    the same file, so the program from the plane is now a question of where
+    it runs, and the rest of the 24 KB (the bytecode and the graph reader)
+    is what leaving the device would still save. It costs a scene start
+    with a graph 94 to 115 ms on the SenseCAP (the bytecode read and run;
+    a scene that is one app compiles nothing), which a program from the
+    plane would take away again.
 - [ ] **1.7 Decision: the graph's runtime off the device.** The compiler is
   24 KB; what runs the graph is the rest of the 180 KB (decision 1's
   table). Once a graph arrives as a module (1.6), its nodes are calls: the

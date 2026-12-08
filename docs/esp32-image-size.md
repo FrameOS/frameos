@@ -2058,6 +2058,40 @@ by name), the picture turned into the display's shape and the `usb_inks`
 setting: 4,256 bytes more on the S3 image, between the build before them
 and the one after (0x34b910 to 0x34c9b0, 4% of the slot still free).
 
+## The scene compiler in JavaScript: −7,152 (2026-12-07)
+
+`scene_compiler.nim` (docs/scene-compiler.md) was 25,114 bytes of the S3
+image: string building, a table per node, the graph's walks. It is
+JavaScript now, `scene_compiler.js`, and the image carries its bytecode
+(`sceneCompilerBytecode`, 13,175 bytes, stripped like the preludes: 2.6 KB of
+it is the atoms, mostly the program's own text) instead of the code. What
+stays in Nim is what reads the scene (`sceneGraph`, `singleApp`,
+`compilerInput`: 6,785). Measured against greenfield-step1 built at the
+same paths (3,459,488 → 3,452,336):
+
+| | bytes |
+|---|---:|
+| `scene_compiler.nim` 25,114 → 6,785 | −18,329 |
+| `js_runtime/runtime.nim` (the bytecode, `runSceneCompiler`) 16,101 → 30,032 | +13,931 |
+| `tables` (the compiler's `Table`s of nodes) | −1,216 |
+| the rest (`embedded_main`, `system`, `file_slice`, `png`: what moved) | −1,538 |
+
+It costs time once per scene start, and only for a scene that is not one
+app (a scene that is one app needs no program, 98 of the 163 samples): on
+the host the JS compiler takes 212 µs for a median repo scene where the Nim
+one took 3.7 (252 scenes, 65 ms against 1.8 for all of them). On the
+SenseCAP (A/B in turn, four switches into each scene a round, two rounds,
+the desktop's windows open): a scene start with a graph is 94 ms slower
+(Year progress, 4 nodes and two JS apps: 1,464 → 1,558 ms to its first
+picture) to 115 ms (the Ken Burns slideshow, 13 nodes with code: 796 →
+911); a scene that is one app is even (the Calculator 574 → 580). The first
+version made a context for the compile and freed it, which also ran a full
+GC of the shared runtime: +108 and +159 ms. Now it compiles in the context
+the scene then takes (`runSceneCompiler`). What is left is reading the
+bytecode and running it, about 0.1 s of QuickJS on the S3 against a few ms
+of Nim: the price of these 7 KB, once per scene start, for the scenes that
+have a graph.
+
 ## The cuts that change nothing, and the ones declined
 
 Built side by side against main, each measured alone, each green on CI:

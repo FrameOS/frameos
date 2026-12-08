@@ -6,6 +6,7 @@
 import std/[json, tables, unittest]
 import pixie
 import ../interpreter
+import ../js_runtime/burrito
 import ../js_runtime/runtime
 import ../types
 import ../values
@@ -51,6 +52,20 @@ suite "scene programs on an 8 MB board":
     let a = withCode("tests/rt/a", "(globalThis.mine = 'a', 'a')")
     check a.getDataNode(1.NodeId, ctx(a)).asString() == "a"
     check a.jsKind == sjRealm
+    check programContextsForTest() == 1
+
+    # Another scene with code, compiled where no context is free and no glue
+    # is made: the compiler runs in the context the scene then takes, never
+    # one made for the compile and freed (a context more and a full GC per
+    # scene start, 2026-12-07).
+    check not programSpareForTest()
+    let made = contextsMadeIn
+    let e = withCode("tests/rt/e", "'e'")
+    check e.getDataNode(1.NodeId, ctx(e)).asString() == "e"
+    check contextsMadeIn == made + 1
+    check programContextsForTest() == 2
+    check not programSpareForTest()
+    cleanupSceneJs(e)
     check programContextsForTest() == 1
 
     # A scene of Nim apps alone then needs a context for the scenes like it.
