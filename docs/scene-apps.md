@@ -2,7 +2,7 @@
 
 Most scenes are one JSX or JavaScript app drawn whole: a `render` event, the
 app, and `render/image` stretching the app's picture over the canvas. Such a
-scene is written as the app it is, and of the repo's 169 sample scenes 136
+scene is written as the app it is, and of the repo's 169 sample scenes 146
 are ([The samples](#the-samples)):
 
 ```json
