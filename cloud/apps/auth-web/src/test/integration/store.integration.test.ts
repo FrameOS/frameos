@@ -1693,7 +1693,14 @@ describe("store publish and distribution", () => {
       ctx(sceneId),
     );
     expect(written.status).toBe(200);
-    expect(await written.json()).toEqual(stamped(scenes, sceneId, 1));
+    // As written: `app` and no nodes, stamped with where it came from (the
+    // store also writes the app's permissions list into its config.json).
+    const [asWritten] = (await written.json()) as Record<string, unknown>[];
+    expect(asWritten?.app).toBe("clock");
+    expect("nodes" in (asWritten ?? {})).toBe(false);
+    expect("edges" in (asWritten ?? {})).toBe(false);
+    expect(Object.keys((asWritten?.apps ?? {}) as object)).toEqual(["clock"]);
+    expect((asWritten?.origin as { storeSceneId: string }).storeSceneId).toBe(sceneId);
   });
 
   it("serves scenes.json for the live preview with download access rules", async () => {
