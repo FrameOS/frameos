@@ -2634,6 +2634,27 @@ proc measureText*(texts: openArray[string], classes: string, width: float32): se
     result.add n.arrange(width, style.align).layoutBounds().y
   memo = kept
 
+proc measureUi*(root: SvgNode, width: float32): Vec2 =
+  ## `frameos.measure`: the size a UI's outermost element comes to when it is
+  ## given `width` (its own, where its classes say one) and is as tall as
+  ## what is in it. For content that has to fit a box: the app measures, and
+  ## makes it smaller.
+  let
+    kept = memo
+    asked = ui
+  memo = nil # no layout's type cache: this is no layout
+  var input: UiInput
+  ui = addr input
+  let top = root.build(initText(), width, 0, 0, 0, input, false, nil)
+  var w = top.box.w.resolve(width)
+  if w < 0: w = width
+  # A height of its own in pixels stands; a share of a room there is not
+  # (`h-full`) is as tall as what is in it.
+  let own = top.box.h.kind == lkPx
+  result = top.layout(w, if own: top.box.h.v else: 0, true, own)
+  ui = asked
+  memo = kept
+
 proc fieldText*(memo: UiMemo, key: int): string =
   ## The text the last layout gave the field at `key` ("" for none).
   if not memo.isNil:

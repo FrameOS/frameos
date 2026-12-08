@@ -658,6 +658,23 @@
       ]
     },
     {
+      "name": "measure",
+      "signatures": [
+        {
+          "doc": [
+            "The size a JSX block comes to when it is laid out width pixels wide (its own width, where its classes say",
+            "one) and as tall as what is in it: text of several sizes that wraps, a card, a list. For content that has to fit",
+            "a box: measure it, and make it smaller until it does (FrameOS 2026.12.3+). Nothing is drawn."
+          ],
+          "args": [
+            {"name": "content", "kind": "element", "ts": "FrameOSElement"},
+            {"name": "options", "kind": "object", "ts": "{ width: number }"}
+          ],
+          "returns": {"kind": "object", "ts": "{ width: number; height: number }"}
+        }
+      ]
+    },
+    {
       "name": "fetchText",
       "signatures": [{"args": [{"name": "url", "kind": "string", "ts": "string"}], "returns": {"kind": "string", "ts": "string"}}]
     },
