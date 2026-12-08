@@ -50,24 +50,52 @@ empty list counts as none). Anything else is no app:
 ## What the runtime does
 
 The scene reader (`interpreter.readScene`, every host) sees `app` with no
-nodes and gives the scene its app and what draws it (`sceneAppGraph`: the
-`render` event, the app, `render/image` stretched; one constant text in
-`frameos/src/frameos/scene_app.nim`). The scene is marked as one app
-(`ExportedInterpretedScene.oneApp`) and **has no program**: nothing is
-compiled at its start, no kit is evaluated in its context, and its render is
-`interpreter.runSceneApp`:
+nodes and gives the scene the three nodes it stands for (`sceneAppGraph`:
+the `render` event, the app, `render/image` stretched; one constant text in
+`frameos/src/frameos/scene_app.nim`). They are names: what a log line and the
+editor call the app and its picture. The scene is marked as one app
+(`ExportedInterpretedScene.oneApp`) and **stands on that app alone**:
 
-1. the image node's hints are offered (the size the picture is wanted at);
-2. the app's `get()` runs and its value is set as the image (an app that
-   throws gets its error painted there, with the `interpreter:setField:error`
-   line);
-3. the hints are withdrawn and the image node draws.
+- it **has no program**: nothing is compiled at its start and no kit is
+  evaluated in its context;
+- **none of its graph is set up**: no edge is read, nothing is planned, and
+  no `render/image` app is made to draw it. Its start makes the one app.
+
+Its render is `interpreter.runSceneApp`, which does what that graph did, in
+its order:
+
+1. the canvas is offered to the app as the place to draw (what the planner
+   gives the graph's one edge: a stretched picture is made in the live
+   canvas, no second image);
+2. the app's `get()` runs. An app that throws, or returns no picture, gets
+   its error painted over the canvas, with the `interpreter:setField:error`
+   line;
+3. the offer is withdrawn, the background still owed is painted, and the
+   picture is placed over the canvas by `utils/place_image.nim`
+   (`placeImage`), the one call `render/image` draws with too: the frame's
+   automatic color fit on the rectangle it covers included.
 
 The log lines, the node ids in them and the debug profile's two node lines
 are those of the same scene written as its graph. `test_scene_app.nim` holds
-the two together: a scene's direct render against a second instance of it on
-the program of its graph (pixels, log lines, profile), and every offline
+the two together: the scene as written against the same scene written as
+its graph, on that graph's program (pixels, log lines, the profile's lines
+whole; the error cases as a Pi and as an ESP32 run them), and every offline
 sample that is one app (97) against the graph it stands for.
+
+### The apps-only build
+
+Since nothing on that path reaches the graph, the runtime builds without
+one: `-d:frameosNoGraph` (`interpreter.GraphRuntime`). In that build a scene
+is an app or it does not start (`... is a node graph: this FrameOS runs only
+scenes that are one app`), and the compiler, the program and its natives,
+the node cache, the image planner and every built-in Nim app are not in it,
+because nothing calls them: the switch is a `when` at each call into the
+graph and fences no definition. No release is built so. It is the measure
+of `docs/greenfield.md` step 1.7 (the ESP32 image without the graph's
+runtime) and its guard: `test_scene_app_only.nim` is compiled so and renders
+every offline sample that is one app, so a change that makes a one-app scene
+reach into the graph again stops compiling there. An image:
+`FRAMEOS_EXTRA_NIM_FLAGS=-d:frameosNoGraph` to `ci_build_image.sh`.
 
 Only a scene that says `app` is run this way. A scene written as those three
 nodes keeps its program like any graph: the runtime never looks at a graph's

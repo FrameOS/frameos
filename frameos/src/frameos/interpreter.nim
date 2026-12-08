@@ -47,7 +47,8 @@ from frameos/utils/app_images import paintPendingBackground
 from frameos/utils/place_image import placeImage
 import tables, json, os, zippy, chroma, pixie, jsony, sequtils, options, strutils, times, math
 import frameos/utils/json_depth
-import apps/apps
+when not defined(frameosNoGraph):
+  import apps/apps # the built-in Nim apps: a graph's alone (GraphRuntime, below)
 
 # What a scene's dispatch node may not reach is the contract's: every event
 # whose `origins` (docs/events-contract.json) does not list "scene".

@@ -2168,3 +2168,39 @@ every image draw, OverwriteBlend included: hot. `blends` is the modes above.
   8.9 KB, `=sink` 8.4 KB, `[]=` 7.9 KB, `[]` 7.1 KB, `delete` 6.0 KB,
   `setLen` 5.3 KB; a shared raiser for `delete`'s IndexDefect message 1–2 KB.
 - The settings as one field table: −1.5 to −2 KB, a rewrite of six places.
+
+## Without the graph's runtime (2026-12-08)
+
+Not a cut that is taken: a measure (`docs/greenfield.md` step 1.7). A scene
+that is one app no longer stands on its graph (`docs/scene-apps.md`), so the
+runtime builds with `-d:frameosNoGraph`
+(`FRAMEOS_EXTRA_NIM_FLAGS=-d:frameosNoGraph`), in which a scene is an app or
+does not start. Against main 6d2a6aab9 (3,451,728 B) on the ESP32-S3 generic
+image:
+
+- the default build: **+1,216** (the one-app render no longer borrows the
+  graph's helpers: `runSceneApp` +728, the scene's start +417, `placeImage`
+  +461 against −454 in `render/image`);
+- the apps-only build: **−175,072** (3,276,656 B, 90.9 % of the slot).
+
+By the linker map, the branch's default build against its apps-only build
+(176,702 listed, 176,288 by the image):
+
+| What leaves | Bytes |
+|---|---:|
+| the Nim apps and their loaders (`localImage` 9.1 KB, `split` 7.9, `zoomPan` 5.3, `text` 5.1, `svg` 3.2, `image` 2.6, `gradient` 2.4, …) | 47,347 |
+| `interpreter.nim`: the program, its natives, the node cache, the hints | 26,415 |
+| `scene_compiler.nim` | 24,267 |
+| `utils/text.nim` (render/text's alone) | 12,411 |
+| `app_config`, `cache_key`, `app_capabilities`, `node_config`, `utils/url` | 10,962 |
+| `Table` and set instances | 8,436 |
+| `planner.nim` | 7,727 |
+| `js_runtime/runtime.nim`: the kit's bytecode and its loader | 7,165 |
+| spool, `Value`'s readers, types | 6,062 |
+| `apps/apps.nim` (the registry) | 5,420 |
+| `utils/resample.nim` (render/zoomPan's alone, an -O2 module) | 4,299 |
+| the rest (stdlib 5.0 KB, strings, small pieces of twenty modules) | 16,191 |
+
+It is the ceiling of step 1.7, not its result: what a lowered graph still
+calls (a picture placed, text, a view of the canvas, another app of the
+scene) comes back out of it.

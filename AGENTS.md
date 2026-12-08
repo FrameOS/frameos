@@ -27,8 +27,12 @@
 - **A scene is an app** (step 1): the rule is "A scene that is one app"
   below. Fields declared once (1.2) is not decided: a one-app scene's fields
   are the scene's, read as `app.state`. A new node kind is a cost the
-  decision of step 1.7 (the graph's runtime off the device, measured at
-  159 KB) has to carry.
+  decision of step 1.7 (the graph's runtime off the device) has to carry:
+  the apps-only build (`-d:frameosNoGraph`, `interpreter.GraphRuntime`) is
+  the image without it, 175 KB smaller, and `test_scene_app_only.nim` is
+  compiled so. What a scene that is one app runs through must compile
+  there: it never calls into the compiler, the program, the planner or a
+  Nim app.
 
 ## The iOS app: `docs/ios-app.md`
 
@@ -155,10 +159,11 @@
 ## A scene that is one app: `docs/scene-apps.md`
 
 - A scene written `"app": "<key>"` with no nodes (the key an entry of its own
-  `apps`) IS that app: the runtime gives it no program and renders it with
-  `interpreter.runSceneApp` (the app's `get()` drawn over the canvas by
-  render/image), and `test_scene_app.nim` holds that render to the program
-  of the graph it stands for, pixels and log lines. The app is the unit; the
+  `apps`) IS that app: the runtime gives it no program and sets up none of
+  its graph, and renders it with `interpreter.runSceneApp` (the app's
+  `get()` placed over the canvas by `utils/place_image.nim`, the call
+  render/image draws with too), and `test_scene_app.nim` holds that render
+  to the program of the graph it stands for, pixels and log lines. The app is the unit; the
   graph is for the scenes that need one. So: the scene says it is one app,
   and nothing ever takes a graph for one by its shape; a one-app scene is
   never turned back into a graph to be held, edited or run, only for a

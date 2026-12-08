@@ -887,6 +887,24 @@ runtime's, on both planes.
     (`embedded/esp32/tools/cut_reach.py`, #1265, over the linker map and the
     objects' relocations, cut at `compileScene`). The decision stays open:
     a frame with no plane and the Code editor still compile on the frame.
+  - **Proposed in its place (2026-12-08, with 1.7's first step): lower a
+    graph to an app, on the public API.** A program from the plane is
+    today's kit program. Its natives (`g r s ei …`) and the kit are the
+    firmware's own, so a plane that ships programs makes them a contract
+    between every plane and every firmware in the field, for a format 1.7
+    then removes. The other target is the one decision 3 names: the graph
+    compiled to a scene that is one app (1.1), whose module does what the
+    program's glue did by calling `frameos` as any app does. That contract
+    exists and is versioned already (the scene guide, the declarations), a
+    runtime from before a call keeps getting the graph (1.1 lowers the other
+    way for the same reason), and it is 1.7's "its nodes are calls" done
+    once instead of twice. The compiler for it is written once, in
+    JavaScript: it then runs wherever a scene is saved (the editor, the
+    cloud, a backend through the node it already renders with) and, for a
+    frame with no plane and the Code editor, in the frame's own QuickJS
+    (the compiler was ported to JavaScript once, kept as bytecode in the
+    image: −7,152 B and +0.1 s a graph scene's start on the S3; never
+    merged). The owner's to take.
 - [ ] **1.7 Decision: the graph's runtime off the device.** The compiler is
   24 KB; what runs the graph is the rest of the 180 KB (decision 1's
   table). Once a graph arrives as a module (1.6), its nodes are calls: the
@@ -908,6 +926,72 @@ runtime's, on both planes.
     apps, `utils/text`, the resampler's paths), the planner 7.8 KB. Inside
     the −120 to −165 KB of `docs/perf-todo.md`. What the calls must keep
     (decode, resample, text, split as natives) comes back out of that.
+  - **Started (2026-12-08): a scene that is one app stands on that app
+    alone, and the apps-only build.** After 1.1 such a scene had no program
+    but still stood on its graph: three nodes, a `render/image` Nim app to
+    draw it, the planner's plan for its one edge. Now its start makes the
+    one app and `runSceneApp` does the rest (`docs/scene-apps.md`: the
+    canvas offered, `get()`, an error painted, the picture placed by
+    `utils/place_image.nim`, which `render/image` draws with too), held to
+    the scene's graph as before. Nothing on that path reaches the graph, so
+    the runtime builds without one: `-d:frameosNoGraph`
+    (`interpreter.GraphRuntime`, a `when` at each of the ten calls into the
+    graph, no definition fenced), in which a scene is an app or does not
+    start. No release is built so: it is this step's measure, and
+    `test_scene_app_only.nim` is compiled so, so that a one-app scene never
+    grows a way back into the graph.
+    - **Image (ESP32-S3 generic, 8 MB layout, main 6d2a6aab9 at
+      3,451,728 B):** the default build **+1,216 B** (`runSceneApp` +728: it
+      no longer borrows the graph's hint and field helpers; the scene's
+      start +417; `placeImage` +461 against −454 in `render/image`). The
+      apps-only build **3,276,656 B: −175,072 B**, 90.9 % of the slot
+      against 95.8 %, 32.6 KB above the 90 % line. The call graph's cut
+      gave 159 KB; the build drops 16 KB more. Where it went: the Nim apps and their loaders 47.3 KB, the
+      interpreter's graph half 26.4, the compiler 24.3, `utils/text` 12.4,
+      `app_config` / `cache_key` / `app_capabilities` / `node_config` 11.0,
+      table instances 8.4, the planner 7.7, the kit's bytecode 7.2, spool
+      and `Value`'s readers 6.1, the registry 5.4, the resampler 4.3.
+    - **On a board (reTerminal E1002, the apps-only image in ota_0, then
+      2026.12.2 back):** the graph scene it held does not start (`Scene
+      big-typographic-clock is a node graph: this FrameOS runs only scenes
+      that are one app`); Clock and Calculator written as one app start and
+      draw (first render 720 and 1,266 ms, Calculator's next 173 ms).
+  - **What the graphs left are made of** (the samples at 6d2a6aab9: 163
+    scenes, 98 one app or written as its three nodes, 65 graphs; nodes, and
+    in how many of the 65):
+
+    | Node | Nodes (scenes) | As a call from an app |
+    |---|---|---|
+    | state | 300 (57) | `app.state.<field>`: there |
+    | an app of the scene's own | 107 (54) | another of the scene's apps run with a config: **not there** |
+    | `render/image` | 76 (56) | a picture over the canvas at a placement: the native is `placeImage`, **no call yet** (`<img>` is the JSX way) |
+    | code | 65 (29) | the snippet, as it is |
+    | `render/text` | 21 (17) | **the open one**: `utils/text` and its app are 17.5 KB as a native; as JSX text the typesetting, and so the picture, changes |
+    | `logic/nextSleepDuration`, `setAsState`, `ifElse`, `breakIfRendering`, `data/parseJson` | 52 | `setNextSleep`, `setState`, `if`, a check, `JSON.parse`: there |
+    | `render/split` | 12 (7) | a loop over rectangles of the canvas: needs a target that is a view of it, **not there** as a call (`<Scene>` and holes have it natively) |
+    | dispatch, the other events (button 10, keyDown, textInput, wheel) | 23 | `frameos.dispatch`, `onEvent`: there |
+    | `data/downloadUrl`, `downloadImage`, `localImage` | 9 | `fetchText`, `fetchImage`, `loadAssetImage`: there |
+    | `render/color`, scene, `data/qr`, `render/zoomPan` | 12 | a fill and `<Scene>` are there; a QR code and the resampler (4.3 KB) are **not** |
+    | `data/chromiumScreenshot`, `rstpSnapshot` | 2 | a Pi's alone, never in this image |
+    | a node's cache | 35 nodes | a value the module keeps (`remember`, or its own variable while the interpreter lives) |
+
+    `render/gradient`, `svg`, `opacity`, `data/newImage`, `resizeImage` and
+    `rotateImage` are in no sample.
+  - **The route from here**, each step its own PR with its image delta:
+    1. *(done above)* the one-app scene on its app alone; the apps-only
+       build as the measure.
+    2. The calls the table lacks, as `frameos` API (a new native is C, per
+       the freeze): another app of the scene, a picture placed, a view of
+       the canvas, text. Each comes back out of the 175 KB, so each says
+       what it cost, and `render/text` is decided there: the native, or
+       the pictures.
+    3. The lowering (1.6's proposal), held by rendering every sample both
+       ways as 1.1 was, the other way round: the graph on its program
+       against its lowered app, pixels and log lines.
+    4. The image drops the graph: both planes send every runtime that reads
+       the calls the lowered scene, the store serves it, and a frame's own
+       stored scenes are lowered at a required upgrade stop
+       (`docs/upgrade-stops.json`) before the reader goes.
 
 ## Step 2: the bridge (decision 5)
 
@@ -1174,8 +1258,8 @@ Independent of steps 1 to 5; either can go first.
 | What stands in for a caught Defect | 0.1, with the one above | a wrong index in native code is a crash, not a failed window: app code in JS, checked readers and fuzzers, regions, against the containment the owner kept on 2026-11-18 |
 | Retained tree and hooks replace "A UI is an SVG" / "no reconciler" | 0.1 | the reasons for both (one rasterizer, one damage model) are kept by the display list |
 | Fields declared once | 1.2 | one declaration a field against a rule in three languages, lowering on both planes and a changed meaning for scenes already on frames (#1241, closed) |
-| The program compiled by the plane | 1.6 | −24 KB against frames with no plane and the Code editor on the frame |
-| The graph's runtime off the device | 1.7 | −120 to −165 KB (estimated) and ~7 ms a render against lowering the stored corpus on both planes and keeping every picture |
+| The program compiled by the plane, or a graph lowered to an app on the public API (proposed 2026-12-08) | 1.6 | −24 KB against frames with no plane and the Code editor on the frame; lowered, the compiler is JavaScript and runs on the frame too |
+| The graph's runtime off the device | 1.7 | −175 KB measured (the apps-only build, 2026-12-08), less the calls a lowered graph needs, against lowering the stored corpus on both planes and keeping every picture (`render/text` the hard one) |
 | A runtime per scene on 8 MB boards | 3.1 | about 115 KB of PSRAM more per window against one scene's OOM resetting all |
 | The system runtime's heap | 3.1 | PSRAM held for good against UI in two languages and 15–45 KB of flash |
 | What state survives an interpreter | 4.2 | state limited to what copies, on every frame, against two hooks to teach |
