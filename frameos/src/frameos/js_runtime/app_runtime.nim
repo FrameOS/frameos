@@ -162,6 +162,11 @@ type
     nextImageId*: int
     images*: Table[int, Image]
     jsxMemo*: JsxMemo ## the nodes of memo()'s elements (js_runtime/jsx.nim)
+    tree*: bool
+      ## config.json says `"jsx": "tree"`: the app keeps the tree it rendered
+      ## (jsx_native.nim "The retained tree", docs/jsx-ui.md): its components
+      ## run where they stand, keep state (the hooks) and run again alone.
+      ## A switch for as long as the tree does not carry every app.
     sceneId: string ## the scene it draws for, to say so when it is discarded
     appKey: int ## its entry in the prelude's `__frameosApps`
     modulePrefix: string
@@ -283,6 +288,21 @@ template withAppEnv(jsCtx: ptr JSContext, e: JsAppEvalEnv, body: untyped) =
       # The call this one ran inside may read what this one changed.
       try: syncAppViews(previousEnv)
       except CatchableError: discard
+
+var treeForAll* = defined(frameosJsxTreeAll) or (defined(testing) and getEnv("FRAMEOS_JSX_TREE") == "1")
+  ## Every app keeps a tree, whatever its config.json says: for the tests,
+  ## which run the classic walker's cases through the tree with it
+  ## (FRAMEOS_JSX_TREE=1), and for a bench build (-d:frameosJsxTreeAll).
+var handlerRunning = false
+  ## A UI's handler is running: the render that follows it comes anyway.
+
+proc treeKept(): cint {.cdecl.} =
+  ## For the JSX factory and the hooks (jsx_native.nim frameos_tree_hook).
+  if not currentEnv.isNil and currentEnv.runtime.tree: 1 else: 0
+
+proc treeWake() {.cdecl.}
+
+setTreeHooks(treeKept, treeWake)
 
 proc appEntry(runtime: JsAppRuntime): JSValue =
   ## The app's entry in the prelude's `__frameosApps` (undefined when gone).
@@ -729,6 +749,26 @@ proc dispatchFromScene*(scene: FrameScene, eventName: string, payload: JsonNode,
   if reason.len > 0:
     scene.logger.log(%*{"event": "interpreter:dispatch:ignored", "sceneId": scene.id.string, "nodeId": nodeId,
       "eventName": eventName, "reason": reason, "budget": dispatchBudgetTotalNow()})
+
+proc treeWake() {.cdecl.} =
+  ## A component's state, or a signal it read, was set outside a render
+  ## (jsx_native.nim fos_mark). In a UI's handler the render that follows
+  ## comes anyway. Anywhere else (a timer, a fetch's answer, onEvent) the app
+  ## asks for one here, as `setState` does in React, and that render runs the
+  ## marked components alone.
+  let e = currentEnv
+  if handlerRunning or e.isNil or e.owner.scene.isNil:
+    return
+  let target = uiTarget(e.owner.scene.id.string, e.owner.nodeId.int, create = false)
+  if target.isNil or target.partial:
+    return # never drawn, or asked already: one render for all that was set
+  target.partial = true
+  if e.context.event == "render":
+    return # the door below takes no render asked for by a render
+  try:
+    dispatchFromScene(e.owner.scene, "render", newJObject(), e.owner.nodeId.int, e.context.event)
+  except CatchableError:
+    discard
 
 proc jsDispatch(ctx: ptr JSContext, event: JSValue, payload: JSValue): JSValue {.nimcall.} =
   let e = env(ctx)
@@ -3042,7 +3082,8 @@ proc newJsAppRuntime*(category: string, outputType: string, source: string,
     nextImageId: 0,
     images: initTable[int, Image](),
     transientImageIds: @[],
-    ownSleep: -1
+    ownSleep: -1,
+    tree: treeForAll
   )
 
 type
@@ -3825,6 +3866,8 @@ proc initDynamicJsApp*(keyword: string, node: DiagramNode, scene: FrameScene, so
   runtime.frameGrant = grants.frame
   runtime.codeGrant = grants.code
   runtime.storeGrant = grants.store
+  if config{"jsx"}.getStr() == "tree":
+    runtime.tree = true
   runtime.reload = reload
   var byteIterFields: seq[string] = @[]
   let fields = config{"fields"}
@@ -4754,9 +4797,14 @@ proc callJsxHandler(runtime: JsAppRuntime, owner: AppRoot, handler: int, name: s
     # edit and a box's scroll. The way through the prelude's __frameosHandle
     # (the payload as JSON text, parsed, spread twice) was 1.5 to 2 ms of a
     # tap on the SenseCAP Indicator, for a handler that ran in 0.1.
+    # In a tree the node names its element, whose handler is the function it
+    # has now (jsx_native.nim frameos_tree_handler).
     let entry = runtime.appEntry()
-    let handlers = if jsIsObject(entry): JS_GetPropertyStr(ctx, entry, "handlers") else: jsUndefined(ctx)
-    let fn = if jsIsObject(handlers): JS_GetPropertyUint32(ctx, handlers, handler.uint32) else: jsUndefined(ctx)
+    let handlers = if jsIsObject(entry): JS_GetPropertyStr(ctx, entry, if runtime.jsxMemo.viaTree: "tree" else: "handlers")
+      else: jsUndefined(ctx)
+    let fn = if runtime.jsxMemo.viaTree: treeHandler(ctx, handlers, handler)
+      elif jsIsObject(handlers): JS_GetPropertyUint32(ctx, handlers, handler.uint32)
+      else: jsUndefined(ctx)
     JS_FreeValue(ctx, handlers)
     JS_FreeValue(ctx, entry)
     if JS_IsFunction(ctx, fn) == 0:
@@ -4775,7 +4823,9 @@ proc callJsxHandler(runtime: JsAppRuntime, owner: AppRoot, handler: int, name: s
     let marks = signalMarks()
     withAppEnv(ctx, JsAppEvalEnv(runtime: runtime, owner: owner, configJson: configJson,
         context: ExecutionContext(scene: owner.scene, event: name, payload: event, loopKey: ".", nextSleep: -1))):
+      handlerRunning = true
       returned = JS_Call(ctx, fn, jsUndefined(ctx), 1, addr e)
+      handlerRunning = false
     JS_FreeValue(ctx, e)
     JS_FreeValue(ctx, fn)
     if not owner.scene.isNil:
@@ -5313,6 +5363,25 @@ proc imageFromPixels(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionCo
     frame.margin = margin
     keepPanelPixelFrame(move frame)
 
+type JsAppError* = object of CatchableError
+  ## A JS app's get() threw. The message is the JS error's; the mapped stack
+  ## is already logged.
+
+proc raiseJsFailure(runtime: JsAppRuntime, owner: AppRoot, fnName: string) =
+  ## The exception pending in the app's context, logged as its `fnName`
+  ## failing and raised as a JsAppError.
+  let details = mappedJsExceptionDetails(runtime.js.context)
+  let message = runtime.appText(details.message)
+  frameos_apps.logError(owner, &"JS app {fnName} failed: " & message)
+  if details.stack.len > 0:
+    frameos_apps.log(owner, %*{
+      "event": "jsApp:error",
+      "nodeId": owner.nodeId.int,
+      "nodeName": owner.nodeName,
+      "stack": runtime.appText(details.stack)
+    })
+  raise newException(JsAppError, message)
+
 proc toValue(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionContext, payload: JSValueConst,
     expectedType: string, spent: ptr bool = nil): Value =
   ## `spent`: the caller owns `payload` and lets it go here once it has been
@@ -5329,6 +5398,28 @@ proc toValue(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionContext, p
     # the prelude's __frameosJsx made. `<image>` is the plain canvas spec it
     # has always been.
     let tag = jsxTag(ctx, payload)
+    if runtime.tree and tag != "svg" and tag != "image" and treeElement(ctx, payload):
+      # A UI of an app that keeps its tree: what get() returned is read into
+      # it, each component run where it stands, and the nodes of what changed
+      # are read again (jsx.nim treeSync). An `<svg>` is a drawing, read and
+      # let go as ever.
+      let entry = runtime.appEntry()
+      let tree = treeValue(ctx, entry)
+      JS_FreeValue(ctx, entry)
+      var state: int
+      withAppEnv(ctx, JsAppEvalEnv(runtime: runtime, owner: owner, configJson: runtime.liveConfig, context: context)):
+        probe(phGet):
+          state = treeRender(ctx, tree, payload)
+      if state < 0:
+        JS_FreeValue(ctx, tree)
+        runtime.raiseJsFailure(owner, "get")
+      probe(phWalk):
+        runtime.lastJsx = treeSync(ctx, tree, addr runtime.images, addr runtime.jsxMemo)
+      JS_FreeValue(ctx, tree)
+      if not spent.isNil:
+        JS_FreeValue(ctx, payload)
+        spent[] = true
+      return VImage(runtime.imageFromJsx(owner, context, runtime.lastJsx))
     if tag.len > 0 and tag != "image":
       when defined(memProbe): memProbe("    jsx walk BEFORE")
       probe(phWalk):
@@ -5382,10 +5473,6 @@ proc toValue(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionContext, p
 
   runtime.toValue(owner, context, appValueToJson(ctx, payload), expectedType)
 
-type JsAppError* = object of CatchableError
-  ## A JS app's get() threw. The message is the JS error's; the mapped stack
-  ## is already logged.
-
 proc invoke(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, context: ExecutionContext, fnName: string,
     raiseOnError = false): JSValue =
   ensureReady(runtime, owner.frameConfig, owner.scene)
@@ -5401,11 +5488,30 @@ proc invoke(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, context
   # Callers hold the runtime on jsRuntimeStack (midCall) for as long as they
   # hold the value this returns.
   when defined(memProbe): memProbe("    js invoke " & fnName & " BEFORE")
+  # In an app that keeps a tree get() is its root component: its hooks and
+  # signal reads are the root's.
+  var
+    tree = jsUndefined(ctx)
+    above: pointer
+  let asRoot = runtime.tree and fnName == "get"
+  if asRoot:
+    let entry = runtime.appEntry()
+    tree = treeValue(ctx, entry)
+    JS_FreeValue(ctx, entry)
+  defer:
+    if asRoot:
+      JS_FreeValue(ctx, tree)
   withAppEnv(ctx, JsAppEvalEnv(runtime: runtime, owner: owner, configJson: configJson, context: context)):
     try:
       contextArgs(ctx, currentEnv, args)
       probe(phGet):
-        result = callGlobalFunction(ctx, "__frameosInvoke", args)
+        if asRoot:
+          above = treeEnter(ctx, tree)
+        try:
+          result = callGlobalFunction(ctx, "__frameosInvoke", args)
+        finally:
+          if asRoot:
+            treeLeave(above)
         # The microtask checkpoint at the end of a call, as a browser has at
         # the end of a task: the callbacks of promises the call settled run
         # now, while the bridge still knows whose call it is (a `fetch` that
@@ -5416,19 +5522,12 @@ proc invoke(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, context
       when defined(memProbe): memProbe("    js invoke " & fnName & " AFTER")
 
   if JS_IsException(result) != 0:
-    let details = mappedJsExceptionDetails(ctx)
-    let message = runtime.appText(details.message)
-    frameos_apps.logError(owner, &"JS app {fnName} failed: " & message)
-    if details.stack.len > 0:
-      frameos_apps.log(owner, %*{
-        "event": "jsApp:error",
-        "nodeId": owner.nodeId.int,
-        "nodeName": owner.nodeName,
-        "stack": runtime.appText(details.stack)
-      })
     JS_FreeValue(ctx, result)
-    if raiseOnError:
-      raise newException(JsAppError, message)
+    try:
+      runtime.raiseJsFailure(owner, fnName)
+    except JsAppError:
+      if raiseOnError:
+        raise
     return jsNull(ctx)
 
 proc callAppGlobalForText*(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode,
@@ -5475,6 +5574,30 @@ proc partialRender(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, 
   ## get(), no walk of what did not change. nil when a whole get() is needed.
   let ctx = runtime.js.context
   var root = runtime.lastJsx
+  if runtime.jsxMemo.viaTree:
+    # The tree's components a handler marked (their state, a signal they
+    # read), where they stand; get() being one of them is a whole get().
+    root = nil
+    runtime.midCall:
+      let entry = runtime.appEntry()
+      let tree = treeValue(ctx, entry)
+      JS_FreeValue(ctx, entry)
+      var state: int
+      withAppEnv(ctx, JsAppEvalEnv(runtime: runtime, owner: owner, configJson: configJson, context: context)):
+        probe(phGet):
+          state = treeRender(ctx, tree, jsUndefined(ctx))
+      if state == 0:
+        probe(phWalk):
+          root = treeSync(ctx, tree, addr runtime.images, addr runtime.jsxMemo)
+      elif state < 0:
+        # What threw throws again in the whole get() this falls back to,
+        # which fails the node with it.
+        JS_FreeValue(ctx, JS_GetException(ctx))
+      JS_FreeValue(ctx, tree)
+    if root.isNil:
+      return nil
+    runtime.lastJsx = root
+    return runtime.imageFromJsx(owner, context, root)
   runtime.midCall:
     var pairs: JSValue
     withAppEnv(ctx, JsAppEvalEnv(runtime: runtime, owner: owner, configJson: configJson, context: context)):
@@ -5489,6 +5612,10 @@ proc partialRender(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, 
     return nil
   runtime.lastJsx = root
   result = runtime.imageFromJsx(owner, context, root)
+
+when defined(testing):
+  proc lastJsxForTests*(runtime: JsAppRuntime): SvgNode = runtime.lastJsx
+    ## The node tree the last render read: the tests look at which nodes stayed.
 
 proc ownSleepLeft(runtime: JsAppRuntime): float =
   ## What is left of the sleep the last whole get() asked for, in seconds; -1
