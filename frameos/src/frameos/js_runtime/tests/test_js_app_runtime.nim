@@ -10,6 +10,7 @@ import frameos/utils/asset_colors
 import frameos/utils/dither
 import frameos/utils/http_client
 import frameos/utils/memory
+import frameos/utils/qr
 import frameos/values
 
 proc testConfig(): FrameConfig =
@@ -164,6 +165,48 @@ suite "js app runtime":
     check imageValue.kind == fkImage
     check imageValue.asImage().width == 3
     check imageValue.asImage().height == 2
+
+  test "frameos.qr is the text's QR code as one path, and null for a text too long":
+    let config = testConfig()
+    let logger = testLogger(config)
+    let scene = FrameScene(id: "tests/js-qr".SceneId, frameConfig: config, state: %*{}, logger: logger)
+    let owner = AppRoot(nodeId: 8.NodeId, nodeName: "jsQr", scene: scene, frameConfig: config)
+    let context = ExecutionContext(scene: scene, event: "render", payload: %*{}, hasImage: false, loopIndex: 0, loopKey: ".", nextSleep: -1)
+    let runtime = newJsAppRuntime(
+      category = "data",
+      outputType = "text",
+      source = """export const get = (app) => {
+          const code = frameos.qr(app.config.text)
+          return code ? code.size + "|" + code.path : "null"
+        }"""
+    )
+    for text in ["tel:+3212345678", "https://frameos.net/", "12345", ""]:
+      let answer = runtime.get(owner, %*{"text": text}, context).asString().split('|')
+      let qr = qrEncode(text)
+      check answer.len == 2
+      check answer[0] == $qr.size
+      # Every rectangle of the path is a run of dark modules in one row, and
+      # together they are every dark module.
+      var dark = newSeq[bool](qr.size * qr.size)
+      for run in answer[1].split('z'):
+        if run.len == 0: continue
+        check run[0] == 'M'
+        let
+          head = run[1 .. ^1].split('h')
+          at = head[0].split(' ')
+          x = parseInt(at[0])
+          y = parseInt(at[1])
+          width = parseInt(head[1].split('v')[0])
+        check head[2] == "-" & $width
+        for i in x ..< x + width:
+          check not dark[y * qr.size + i]
+          dark[y * qr.size + i] = true
+      for y in 0 ..< qr.size:
+        for x in 0 ..< qr.size:
+          if dark[y * qr.size + x] != qr[x, y]:
+            checkpoint(text & " at " & $x & "," & $y)
+            check dark[y * qr.size + x] == qr[x, y]
+    check runtime.get(owner, %*{"text": repeat("x", 4000)}, context).asString() == "null"
 
   test "the snapshot harness's pinned clock is a JS app's Date.now()":
     # e2e/makesnapshots.py pins it so a clock renders the same picture on

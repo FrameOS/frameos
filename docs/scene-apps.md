@@ -93,7 +93,7 @@ scene reads `app.state`.
 
 ## The samples
 
-A sample that is one app is written as one: 136 of the 169 scenes under
+A sample that is one app is written as one: 146 of the 169 scenes under
 `repo/scenes`, and the playground's Welcome. 100 of them were exactly the
 graph above. 11 were that graph with the scene's state wired into the app's
 own fields by state nodes (Color cycling, Countdown, DVD Logo Bounce,
@@ -122,6 +122,16 @@ apps of the scene's own in a row, rebuilt as the one that draws:
 - a `repo/apps` picture app with the scene's state wired into its fields
   (Chart, Calendar): the scene's copy of that app, taking those fields from
   the scene.
+
+10 were a photo placed by `render/image`, or needed a QR code, and are one
+app since an app can place its own photo, draw over it and make a QR code
+(2026.12.3):
+
+- a photo app under an image node with a placement (Google Photos, Immich,
+  Image from URL, and the six gallery scenes of `repo/scenes/gallery`): the
+  scene's copy of the app, saying `fit` to `frameos.fetchImage`;
+- pictures of `data/qr` handed to a panel (Emergency card): the panel draws
+  `frameos.qr`'s path.
 
 What a node did for such an app, the app does:
 
@@ -156,21 +166,47 @@ What a node did for such an app, the app does:
 - `logic/nextSleepDuration` fed by the scene's refresh-interval field is
   nothing: that field is the interval already (refresh_interval.nim);
 - a `repo/apps` app set up by its node keeps its `config.json`: what the
-  node's config set is the default there (Chart's axis color), and a field a
-  state node fed is taken from `app.state` over `app.config`, where the
-  scene has it, so the app's own tests, which set `config`, still hold.
+  node's config set is the default there (Chart's axis color, a gallery's
+  category), and a field a state node fed is taken from `app.state` over
+  `app.config`, where the scene has it, so the app's own tests, which set
+  `config`, still hold;
+- `render/image`'s placement is the photo's `fit`:
+  `frameos.fetchImage(url, { fit })`, still decoded straight into the canvas
+  on an ESP32 (docs/jsx-ui.md "A photo that is the picture"). A scene field
+  that fed the placement (Google Photos' Fit, Image from URL's Scaling mode)
+  is read from `app.state`, and one that fed the image node's background
+  has the role `backgroundColor`;
+- a picture the app holds between renders (the gallery scenes, on a frame
+  that stays awake) is an `<img className="w-full h-full object-cover">` of
+  the kept picture, placed at every render in the canvas as it is by then;
+  such an app is `.tsx`, is told its canvas in the render scale's pixels,
+  and asks its server for the panel's (times `app.frame.scale`);
+- `render/text` over a photo is `frameos.draw(photo.image, <div>...</div>)`
+  before the app returns the photo: a band with the text in it (Image from
+  URL's address), no outline around the letters;
+- a `data/qr` picture is `frameos.qr(text)`'s path in an `<svg>`, a module
+  a whole number of the panel's pixels.
+
+A sample that calls what a runtime before it does not have says so in its
+`template.json` (`frameosVersion`: these ten say 2026.12.3), and where it
+can it still draws there: the Emergency card leaves its codes out without
+`frameos.qr`, and a photo whose `fit` an older runtime does not read is
+asked of its server at the canvas's size and shape (the galleries, Google
+Photos' cover).
 
 A field of the app's own that no scene sets stays in its `config.json` at
 its default: a test's knob (`seed`, `msPerRender`, a clock's `at`), set by a
 test or by the node of a scene written as a graph for it
 (`e2e/scenes/pixelToys.json`, `jsxSquareKitchenSink.json`).
 
-A new sample is written this way. The 33 that are still graphs need
-something an app cannot do yet, or a decision: a photo placed by
-`render/image` (cover, contain: an app's picture is stretched, and a photo an
-app keeps for an `<img>` is a second picture in memory), text or a caption
-drawn over such a photo, `render/split` around pictures, a QR code, a
-screenshot of a web page, a camera's snapshot, and scenes inside a scene.
+A new sample is written this way. The 23 that are still graphs need
+something an app cannot do yet, a decision, or only their rewrite:
+`render/split` around pictures and scenes inside a scene (Split screen's
+five, Split agenda, Weather, XKCD, Story, Tarot and Word of the day), a
+folder of pictures on the frame (SD card image: `data/localImage`), a
+screenshot of a web page, a camera's snapshot, and the photos with a caption
+or generated text that an app can draw now (Unsplash image, Wikimedia
+Commons, OpenAI image, the painted and AI samples).
 
 Where a sample goes straight to a device, it goes as that device's runtime
 reads it: a plane's install is lowered at the push like any scene, the
