@@ -12,9 +12,18 @@ REPO_ROOT = Path(__file__).resolve().parents[4]
 
 def test_generated_copies_are_current():
     """docs/scene-guide.md is copied into the backend and the cloud, with the
-    events and the JS API filled in; the generator also refuses when the
-    runtime's frameos object and the editor's declarations disagree."""
+    events and the JS API filled in."""
     generator = REPO_ROOT / "frameos" / "tools" / "generate_scene_guide.py"
+    result = subprocess.run(["python3", str(generator), "--check"], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+
+
+def test_frameos_api_declarations_are_current():
+    """The JS API is described once, in docs/frameos-api.json: the editor's
+    declarations are generated from it, and the generator refuses when the SPA
+    would not detect a permission the table gives a call. The runtime's own
+    objects are held to it by test_frameos_api_table.nim."""
+    generator = REPO_ROOT / "frameos" / "tools" / "generate_frameos_api.py"
     result = subprocess.run(["python3", str(generator), "--check"], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
 

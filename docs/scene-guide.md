@@ -2053,6 +2053,39 @@ declare const console: {
   error(...args: any[]): void;
 };
 ```
+
+Where a call or key works when that is not every frame (elsewhere it answers as its comment above says), and
+the permission it takes in config.json's `permissions` (saving the scene fills that list from the code: see
+"Assets and permissions"); `settings` is the namespace in its `settings` list.
+
+| call or key | works on | permission |
+|---|---|---|
+| `frameos.accelerometer()` | ESP32 |  |
+| `frameos.tone()` | ESP32, preview |  |
+| `frameos.storeAction()` | all | `store` |
+| `frameos.frame()` | all | `frame` |
+| `frameos.code()` | all | `code` |
+| `frameos.transfer()` | preview |  |
+| `frameos.video()` | Pi |  |
+| `frameos.seekVideo()` | Pi |  |
+| `frameos.releaseVideo()` | Pi |  |
+| `frameos.videoInfo()` | Pi |  |
+| `frameos.videoFrame()` | Pi |  |
+| `frameos.listAssets()` | all | `assets` |
+| `frameos.assetExists()` | all | `assets` |
+| `frameos.assetSize()` | all | `assets` |
+| `frameos.readAsset()` | all | `assets` |
+| `frameos.writeAsset()` | all | `assets-write` |
+| `frameos.appendAsset()` | all | `assets-write` |
+| `frameos.deleteAsset()` | all | `assets-write` |
+| `frameos.makeAssetFolder()` | all | `assets-write` |
+| `frameos.loadAssetImage()` | all | `assets` |
+| `frameos.openAssetStream()` | all | `assets` |
+| `frameos.getSetting()` | all | `settings` |
+| `app.frame.batteryPercent` | ESP32 |  |
+| `app.frame.wifiRssi` | ESP32 |  |
+| `app.frame.accelerometer` | ESP32 |  |
+| `app.frame.tone` | ESP32, preview |  |
 <!-- END GENERATED: js-api -->
 
 ## Checklist
