@@ -1036,7 +1036,8 @@
   never a prop that makes a copy.
   A rectangle of the panel keeps its own damage record in `svg_frames.nim`
   (`takePanelRegion`): a new way to write a rectangle's pixels without a render
-  of it takes that record too.
+  of it takes that record too, or hands the rectangle the record of the buffer
+  it copied from (`restorePanelRegion`, a window that is not due).
 - **Windows** (`docs/scene-layouts.md` "Windows"; the `Windows 98`, `Tiling`,
   `macOS`, `BeOS`, `Classic Mac`, `NeXTSTEP`, `OS/2 Warp`, `Omarchy` and `Commander` samples): on a Pi, an ESP32 and in the browser when the
   page turns it on (`frameos_wasm_set_windowed`; the windowed

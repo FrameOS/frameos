@@ -513,6 +513,38 @@ no scene measured here has one in a box that scrolls (the switcher's
 tiles are kept masks, the Browser has none); the Scene store's cards are
 the place to measure it.
 
+## A window that is not due comes back by its records (2026-12-08)
+
+On a desktop of windows (the SenseCAP Indicator, Windows 98, three LCD
+buffers) a tap was four renders: the press, the handler's change, and the
+desktop's next two passes, a second apart. The scene in the window was not
+due in those two, so the rhythm put it back into the buffer being drawn
+from the buffer that held it (`rdRestore`): the whole window copied, 25 ms
+a pass, and the buffer left without a damage record of that rectangle
+(`takePanelRegion`). So the next tap's render into that buffer found no
+record either and copied the window whole again before repainting its
+damage: 21 to 28 ms of `copy` in every tap.
+
+`restorePanelRegion` (`utils/svg_frames.nim`) restores by the two buffers'
+records of the rectangle instead: only what differs between their frames
+is copied, and the buffer's record becomes the source's, so the scene's next
+render there repaints its damage. No record of the source (a scene that is
+no JSX, a buffer written since): the whole copy, as before.
+
+In turn on one board (`set debug 1` for the phases, `debug 0` for the
+totals; base 15e15db98):
+
+| | before | after |
+| --- | --- | --- |
+| Home, a card's tap: the handler's render | 75 ms (68-81) | 54 ms (51-66) |
+| of it `copy` | 21.7 | 0 |
+| Calculator, a key: the handler's render | 63.5 ms (59-69) | 43.5 ms (39-47) |
+| each of the two passes after a tap | 25-27 ms | 9-10 ms (Home), 5-7 ms (Calculator) |
+| render time a tap, all four | 131.5 / 125 ms | 75.5 / 58 ms |
+| DVD Logo Bounce | 29.2 fps | 29.2 fps |
+
++1,008 B of the ESP32-S3 image.
+
 ## Still open
 
 - **A render that is already running is not stopped for a tap** (2026-11-24).
