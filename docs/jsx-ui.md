@@ -273,6 +273,13 @@ the JS runtime, which is taking the canvas and offering a view of it
 picture paths; the rest is calls elsewhere that the shift made long. No
 native, class or element is new.
 
+A view that moves over a photo (`frameos.placeImage`, and `whole` on a kept
+asset picture) added +1.5 KB (2026-12-08: 3,458,976 against 3,457,488,
++1.6 KB on the S31): the native that reads the eight numbers and draws with
+the resampler Zoom & pan already had in the image, its line in the prelude,
+and the branch that decodes a kept picture whole. The `"files"` storage and
+the canvas a host makes when none is offered are not in the image.
+
 ## Elements
 
 | Element | What it is |
