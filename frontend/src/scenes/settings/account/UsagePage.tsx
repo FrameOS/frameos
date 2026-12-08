@@ -1,11 +1,14 @@
 import { CheckIcon } from '@heroicons/react/24/outline'
 import clsx from 'clsx'
 import { useActions, useValues } from 'kea'
+import type { JSX } from 'react'
 
 import { Box } from '../../../components/Box'
 import { Button, buttonColor, buttonSize } from '../../../components/Button'
+import { Modal } from '../../../components/Modal'
 import { Spinner } from '../../../components/Spinner'
 import { Tag } from '../../../components/Tag'
+import { TextInput } from '../../../components/TextInput'
 import { AccountNotice, AccountPageHeader, AccountSection, AccountTable } from './AccountPageHeader'
 import { dollars, formatBytes, formatDate, formatDateTime, surfaceLabel } from './format'
 import { plansLogic, wholeDollars, type AccountInvoice, type PlanCard, type PlanStopLimits } from './plansLogic'
@@ -315,20 +318,79 @@ function PlanCardBox({ card, plannedLimits }: { card: PlanCard; plannedLimits: s
   )
 }
 
+// The online withdrawal function's statement (the cloud's docs/billing.md
+// "Withdrawing within 14 days"): the name, the plan and where the
+// confirmation goes, and the button that submits it. What is said here is
+// the consumer's statement, so it shows everything that is sent.
+function WithdrawalDialog(): JSX.Element | null {
+  const { withdrawalOpen, withdrawal, withdrawalName, withdrawalLastDay, currentPlan, busy, taxSuffix } =
+    useValues(plansLogic)
+  const { closeWithdrawal, setWithdrawalName, confirmWithdrawal } = useActions(plansLogic)
+  if (!withdrawalOpen || !withdrawal || !currentPlan) {
+    return null
+  }
+  const working = busy !== null
+  return (
+    <Modal open title="Withdraw from contract" onClose={closeWithdrawal} panelClassName="max-w-[34rem]">
+      <form
+        className="space-y-4 p-5 text-sm leading-relaxed"
+        data-plan-withdrawal
+        onSubmit={(event) => {
+          event.preventDefault()
+          confirmWithdrawal()
+        }}
+      >
+        <p>
+          You can withdraw from the contract for this plan{withdrawalLastDay ? ` until ${withdrawalLastDay}` : ''},
+          without giving a reason. Your payment is refunded within 14 days, to the payment method you paid with, and the
+          plan is not charged again.
+        </p>
+        <label className="block space-y-1.5">
+          <span className="frameos-form-label text-sm font-medium">Your name</span>
+          <TextInput value={withdrawalName} maxLength={200} required onChange={setWithdrawalName} />
+        </label>
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5">
+          <dt className="frameos-muted">Plan</dt>
+          <dd className="frameos-strong">
+            {currentPlan.name}, {wholeDollars(currentPlan.priceMicros)}/month{taxSuffix}
+          </dd>
+          <dt className="frameos-muted">Confirmation goes to</dt>
+          <dd className="frameos-strong break-all">
+            {withdrawal.email ?? 'This account has no email address, so no confirmation can be sent.'}
+          </dd>
+        </dl>
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button type="button" color="secondary" disabled={working} onClick={() => closeWithdrawal()}>
+            Not now
+          </Button>
+          <Button type="submit" color="primary" disabled={working || !withdrawalName.trim()}>
+            {busy === 'withdrawal' ? 'Working…' : 'Confirm withdrawal'}
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  )
+}
+
 // The top of the page: the plan the account is on, what happens to it next,
 // and what a paying customer comes here for: their card and billing details
 // at Stripe, and cancelling. Cancelling asks once, says that the time left
 // is not refunded, and runs the plan to the end of the month paid for.
-function PlanSummary(): JSX.Element | null {
-  const { currentPlan, nextPlan, billing, busy, checkoutOutcome, taxSuffix, catalogLoading, grant } =
+// In a paid plan's first 14 days it also offers the withdrawal function,
+// and once that was used it says so in place of what happens next.
+export function PlanSummary(): JSX.Element | null {
+  const { currentPlan, nextPlan, billing, busy, checkoutOutcome, taxSuffix, catalogLoading, grant, withdrawal } =
     useValues(plansLogic)
-  const { openBilling, cancelPlan, keepPlan, showPlans } = useActions(plansLogic)
+  const { openBilling, cancelPlan, keepPlan, showPlans, openWithdrawal } = useActions(plansLogic)
   if (!currentPlan) {
     return catalogLoading ? <Spinner /> : null
   }
   const subscription = billing?.subscription ?? null
   const paid = BigInt(currentPlan.priceMicros || '0') > 0n
   const working = busy !== null
+  // A statement was made: the contract is ending, so the card offers neither
+  // to cancel nor to keep the plan.
+  const withdrawn = withdrawal?.submitted_at ?? null
   const notices: { text: string; tone: 'error' | 'info' | 'success' }[] = []
   if (checkoutOutcome === 'active') {
     notices.push({ text: 'Thank you. Your plan is active.', tone: 'success' })
@@ -377,7 +439,11 @@ function PlanSummary(): JSX.Element | null {
               {wholeDollars(currentPlan.priceMicros)}/month{paid ? taxSuffix : ''}
             </span>
           </div>
-          <p className="text-sm leading-relaxed">{status}</p>
+          <p className="text-sm leading-relaxed">
+            {withdrawn
+              ? `Withdrawal submitted on ${formatDate(withdrawn)}. Your payment is refunded within 14 days.`
+              : status}
+          </p>
         </div>
         <div className="flex flex-wrap gap-2">
           {billing?.manage ? (
@@ -385,7 +451,7 @@ function PlanSummary(): JSX.Element | null {
               {busy === 'billing' ? 'Opening…' : 'Card and billing details'}
             </Button>
           ) : null}
-          {subscription && paid ? (
+          {subscription && paid && !withdrawn ? (
             subscription.cancel_at ? (
               <Button color="primary" disabled={working} onClick={() => keepPlan(currentPlan.code)}>
                 {busy === currentPlan.code ? 'Working…' : 'Keep my plan'}
@@ -395,6 +461,12 @@ function PlanSummary(): JSX.Element | null {
                 {busy === 'cancel' ? 'Working…' : 'Cancel plan'}
               </Button>
             )
+          ) : null}
+          {withdrawal && !withdrawn ? (
+            // The withdrawal function: there for as long as the right to withdraw runs.
+            <Button color="secondary" disabled={working} onClick={() => openWithdrawal()} data-plan-withdraw>
+              Withdraw from contract
+            </Button>
           ) : null}
           {!paid ? (
             <Button color="primary" onClick={() => showPlans()}>
@@ -408,6 +480,7 @@ function PlanSummary(): JSX.Element | null {
           {text}
         </AccountNotice>
       ))}
+      <WithdrawalDialog />
     </Box>
   )
 }

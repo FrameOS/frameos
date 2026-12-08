@@ -2,6 +2,10 @@ import { and, eq } from "drizzle-orm";
 import { storeSceneReports, storeScenes } from "@frameos-cloud/db";
 import { recordAuditEvent } from "../../../../../../src/lib/audit";
 import { NextRequest, NextResponse } from "next/server";
+import {
+  consentCookieName,
+  parseConsent,
+} from "../../../../../../src/lib/analytics-consent";
 import { csrfResponse } from "../../../../../../src/lib/csrf";
 import {
   jsonError,
@@ -139,12 +143,19 @@ async function handlePost(request: NextRequest, context: RouteContext) {
   // Heads-up to the moderation channel; the report itself already succeeded.
   // The PostHog event is the only sink: the Discord message is a PostHog
   // webhook on it (docs/deployment.md, "PostHog").
+  //
+  // The reporter's address goes along only when they accepted analytics on
+  // the cookie banner, the rule of signup-notifications.ts: the privacy page
+  // says a notice names nobody who declined. /admin/reports shows who it was
+  // either way.
+  const identified =
+    parseConsent(request.cookies.get(consentCookieName)?.value) === "granted";
   const sceneUrl = new URL(`/s/${scene.slug}`, getScenesBaseUrl()).toString();
   const reportsUrl = new URL("/admin/reports", getAccountBaseUrl()).toString();
   await capturePostHogEvent(storeSceneReportedEvent, session.accountId, {
     reason: reason.slice(0, 500),
     report_id: created.id,
-    reporter_email: session.email,
+    reporter_email: identified ? session.email : undefined,
     reports_url: reportsUrl,
     scene_id: scene.id,
     scene_name: scene.name,

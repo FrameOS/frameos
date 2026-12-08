@@ -1,4 +1,5 @@
 import {
+  getContactLanguages,
   getLegalEntity,
   getSupervisoryAuthority,
   placeholder,
@@ -13,6 +14,7 @@ export const metadata = { title: "Imprint" };
 export default function ImprintPage() {
   const entity = getLegalEntity();
   const authority = getSupervisoryAuthority();
+  const languages = getContactLanguages();
   const incomplete = entity.name === placeholder;
 
   return (
@@ -93,6 +95,19 @@ export default function ImprintPage() {
           {authority.name}
         </a>
         .
+      </p>
+
+      {/* Digital Services Act arts. 11 and 12: a hosting service names one
+          point of contact for authorities and one for the people who use it,
+          and the languages it can be written to in. One address is both. */}
+      <h2>Point of contact</h2>
+      <p className="copy">
+        Authorities and anyone who uses the service reach us at{" "}
+        <a href={`mailto:${entity.contactEmail}`}>{entity.contactEmail}</a>,
+        in {languages}. This is our single point of contact under the Digital
+        Services Act (arts. 11 and 12). A notice about illegal content in the
+        Scene Store goes to the same address, or through the report button on
+        the scene&rsquo;s page when you are signed in.
       </p>
 
       <h2>Dispute resolution</h2>

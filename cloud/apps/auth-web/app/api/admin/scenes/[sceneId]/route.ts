@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { storeScenes } from "@frameos-cloud/db";
+import { accounts, storeSceneReports, storeScenes } from "@frameos-cloud/db";
 import { recordAuditEvent } from "../../../../../src/lib/audit";
 import { NextRequest, NextResponse } from "next/server";
 import { getSuperadminContext, superadminRefusal } from "../../../../../src/lib/admin";
@@ -11,6 +11,7 @@ import {
   readJsonObject,
   requireDatabase,
 } from "../../../../../src/lib/device-flow";
+import { sendScenePulledNotice } from "../../../../../src/lib/moderation-notices";
 import { rateLimitResponse } from "../../../../../src/lib/rate-limit";
 import { sceneSummary } from "../../../../../src/lib/store";
 
@@ -20,7 +21,9 @@ type RouteContext = { params: Promise<{ sceneId: string }> };
 
 // Superadmin moderation: pull (kill switch, with a reason) / restore, and
 // feature / unfeature. Every change is written to the audit log against the
-// scene owner's account so it shows in their activity feed too.
+// scene owner's account so it shows in their activity feed too, and a pull
+// is also mailed to the publisher with its reasons (moderation-notices.ts:
+// the Digital Services Act's statement of reasons).
 export async function PATCH(request: NextRequest, context: RouteContext) {
   const csrf = csrfResponse(request);
   if (csrf) {
@@ -145,6 +148,32 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       metadata: event.metadata,
       target: { sceneId: scene.id },
     });
+  }
+
+  // Once per pull: pulling a scene that is already pulled (a new reason)
+  // does not write to its publisher again.
+  if (changes.status === "pulled" && scene.status !== "pulled") {
+    const [[owner], [reported]] = await Promise.all([
+      db
+        .select({ email: accounts.primaryEmail })
+        .from(accounts)
+        .where(eq(accounts.id, scene.accountId))
+        .limit(1),
+      db
+        .select({ id: storeSceneReports.id })
+        .from(storeSceneReports)
+        .where(eq(storeSceneReports.sceneId, scene.id))
+        .limit(1),
+    ]);
+    await sendScenePulledNotice(
+      owner?.email,
+      {
+        reason: changes.pulledReason ?? null,
+        reported: Boolean(reported),
+        sceneName: scene.name,
+      },
+      scene.accountId,
+    );
   }
 
   return NextResponse.json({ scene: sceneSummary(updated), status: "updated" });

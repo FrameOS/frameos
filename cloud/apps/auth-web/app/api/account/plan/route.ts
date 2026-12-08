@@ -23,6 +23,7 @@ import {
 import { getCloudBaseUrl, getPricingUrl } from "../../../../src/lib/env";
 import { reportError } from "../../../../src/lib/log";
 import { planCatalog } from "../../../../src/lib/plan-catalog";
+import { planWithdrawalView } from "../../../../src/lib/plan-withdrawal";
 import { rateLimitResponse } from "../../../../src/lib/rate-limit";
 import { readSession } from "../../../../src/lib/session";
 import { StripeApiError, stripeSetup } from "../../../../src/lib/stripe";
@@ -59,13 +60,14 @@ export async function GET(request: NextRequest) {
   }
   const setup = stripeSetup();
   const superadmin = await accountIsSuperadmin(session.accountId);
-  const [current, plans, purchasable, billing] = await Promise.all([
+  const [current, plans, purchasable, billing, withdrawal] = await Promise.all([
     readAccountPlan(db, session.accountId),
     listPlans(db),
     purchasablePlanCodes(db, setup, superadmin),
     // Cloudflare's guess at the visitor's country, for "+ VAT" or "+ tax"
     // after a price. Checkout charges by the billing address.
     billingSummary(db, setup, session.accountId, superadmin, request.headers.get("cf-ipcountry")),
+    planWithdrawalView(db, setup.config, session.accountId),
   ]);
   const free = plans.find((plan) => plan.code === paygPlanCode) ?? fallbackPaygPlan;
   return NextResponse.json(
@@ -107,6 +109,10 @@ export async function GET(request: NextRequest) {
       self_serve: billing.checkout,
       status: current.status,
       subscribed: current.subscribed,
+      // The right to withdraw from the contract, while its 14 days run or
+      // once a statement was made (POST /api/account/plan/withdrawal); null
+      // otherwise. The usage page offers "Withdraw from contract" off this.
+      withdrawal,
     },
     { headers: { "cache-control": "no-store" } },
   );

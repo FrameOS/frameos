@@ -1018,14 +1018,27 @@ NEXT_PUBLIC_POSTHOG_HOST=…                   # optional; defaults to
 | Event                  | `distinct_id`        | Fired by                                          |
 | ---------------------- | -------------------- | ------------------------------------------------- |
 | `cloud user signed up` | the new account id   | password signup, first Google sign-in             |
+| `cloud frame added`, `cloud scene published` | the account | `src/lib/activity-notifications.ts` |
 | `store scene reported` | the reporter account | `POST /api/store/scenes/<id>/report` (new report) |
 | `photo scan matched`   | the uploader account | a photo upload a scanner matched                  |
 | `cloud plan …`         | the paying account   | a paid plan's life (`src/lib/plan-notifications.ts`, `docs/billing.md`) |
 
-The twelve plan events are `cloud plan subscribed`, `renewed`, `changed`,
+**A notice names nobody who did not accept analytics.** Every one of these
+travels under the account's id and reaches Discord, which is no processor of
+ours and keeps its messages. A name or an email address goes into an event
+only when the request carried the granted consent cookie
+(`signup-notifications.ts`; the scene report follows the same rule since
+2026-12, when it was found sending the reporter's address regardless). The
+privacy page's "Notices to us" and the Discord row of `src/lib/legal.ts`
+promise exactly that, so a new event property that identifies a person is
+gated the same way or left out; `admin_url` is how an operator finds out who.
+
+The thirteen plan events are `cloud plan subscribed`, `renewed`, `changed`,
 `payment received`, `downgrade scheduled`, `cancellation scheduled`,
 `cancellation withdrawn`, `ended`, `payment failed`, `refunded`,
-`dispute opened` and `dispute closed`, each sent once per change.
+`dispute opened`, `dispute closed` and `withdrawal submitted` (the
+withdrawal function, `docs/billing.md` "Withdrawing within 14 days"), each
+sent once per change.
 
 All go to the `/capture` endpoint using the same public project key as the
 browser SDK (no extra secret required). The Discord messages for these
@@ -1085,7 +1098,22 @@ The privacy policy's processor table is generated from the `processors` list
 in `src/lib/legal.ts`. That list is the promise the policy makes, so a new
 outbound integration that touches personal data has to be added there in the
 same change — `grep -rhoE 'https://[a-zA-Z0-9.-]+' apps/*/src apps/*/app` is
-the audit that produced the current list.
+the audit that produced the current list. The grep is half of it: the other
+half is what the deployment puts between a visitor and the origin and under
+the object store, which no source file names. The 2026-12 audit found the
+Cloudflare row saying "no account data" while every hostname was a proxied
+Cloudflare record and every stored file was in R2, and the OpenAI row without
+the voice chat's recordings: **new data to a provider that is already listed
+is a change to its row too.** A row that depends on a setting follows the
+setting (`getProcessors`: Microsoft appears when `PHOTODNA_SUBSCRIPTION_KEY`
+is set). The same list, with each contract, is the art. 30 record in
+[records-of-processing.md](records-of-processing.md); change both, and the
+policy's `lastUpdated`.
+
+The imprint also names the Digital Services Act's point of contact (the
+legal contact address) and the languages it is answered in:
+`FRAMEOS_LEGAL_CONTACT_LANGUAGES`, "English" unless set. One of them has to
+be an official language of the country the operator is established in.
 
 Browser analytics is gated behind the consent banner and captures nothing
 before the visitor accepts; server-side error reports carry no user identity

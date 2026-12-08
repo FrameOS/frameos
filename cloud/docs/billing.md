@@ -104,6 +104,57 @@ that gives its VAT number is invoiced under the reverse charge.
   before-and-after read: the checkout return and three webhooks arrive
   together, and each would see the change.
 
+## Withdrawing within 14 days
+
+A consumer may withdraw from the contract for a plan for 14 days, and a
+contract concluded on a website must be withdrawable on that website: the
+online withdrawal function of the Consumer Rights Directive (art. 11a,
+added by Directive (EU) 2023/2673, in force since 19 June 2026).
+`src/lib/plan-withdrawal.ts` is that function.
+
+- **It takes a statement and moves no money.** The usage page's plan card
+  has "Withdraw from contract" while the right runs. Its dialog shows what
+  is sent (the name, prefilled from the account and editable; the plan;
+  the address the confirmation goes to) and "Confirm withdrawal" posts it
+  to `POST /api/account/plan/withdrawal` (`{"name"}`, a browser session,
+  never an API token). An operator then refunds the payment and ends the
+  subscription in Stripe's dashboard, and the webhooks book both as they
+  do any refund and any ended subscription.
+- **The contract is the subscription, concluded at its first payment**: the
+  earliest `provider_payments` row of kind `payment` under the account's
+  live `provider_subscriptions` row, by `occurred_at` (Stripe's
+  `paid_at`). Test and live mode alike. A plan given by an operator has no
+  payment and no withdrawal (`no_paid_plan`).
+- **The function is open for 21 days from the start of that payment's UTC
+  day** (`withdrawalDeadline`), not 14: the period ends with the last hour
+  of the fourteenth day after the contract's, a last day on a weekend or a
+  public holiday moves to the next working day, and the days are the
+  buyer's own calendar, none of which is known here. It never closes
+  before the period does; a statement made in the days over is taken and
+  refunded like any other. After that the route answers 409
+  `withdrawal_window_closed`.
+- **One statement per subscription** (`plan_withdrawals`, unique on the
+  subscription): a second submit answers with the first and sends nothing.
+- **What a statement sets off, in this order**, each step unable to lose
+  the row before it: the `plan_withdrawals` row; the audit event
+  `plan.withdrawal_submitted`; `cancelAtPeriodEnd`, the path of "Cancel
+  plan", so nothing renews while the refund is on its way; the
+  acknowledgement to the account's address (what was submitted, the date
+  and time in UTC, the payment back within 14 days: the durable medium the
+  directive asks for); a notice to `FRAMEOS_SUPPORT_EMAIL` with the
+  account id, the plan and the customer statement's URL, and nobody's
+  name; the plan event `cloud plan withdrawal submitted`. A failed
+  cancellation or email is reported (`billing.withdrawal_…`) and the
+  statement stands; the operator's notice and the event then say that the
+  plan still renews.
+- `GET /api/account/plan` carries `withdrawal`: `{until, submitted_at,
+  name, email}` while the function is open or once a statement was made,
+  else null. After a statement the card says "Withdrawal submitted on
+  <date>. Your payment is refunded within 14 days." and offers neither to
+  cancel nor to keep the plan.
+- **The refund is a person's job**, within 14 days of the statement: the
+  event's `refund_by` is that day. Nothing here checks that it was made.
+
 ## What the books get
 
 Micro-dollars. Rules in `packages/ledger/src/rules/payment.ts` (v3) and
@@ -143,6 +194,12 @@ names, emails, addresses and card details stripped), `provider_payments`
 (invoice number, settlement currency). No foreign key leaves the
 accounting module; every row names its mode.
 
+Migration 0088: `plan_withdrawals`, the statements of the withdrawal
+function (the subscription, the plan, the name and address confirmed,
+when). Not an accounting table: it belongs to the account, goes with it
+when the account is deleted, and is in the account's export
+(`billing.withdrawals`).
+
 ## The code
 
 - `src/lib/stripe.ts`: configuration, the SDK client (`stripe` 23.0.1,
@@ -153,8 +210,13 @@ accounting module; every row names its mode.
   `changePaidPlan`, `cancelAtPeriodEnd`, `portalLink`, `applyRefund`,
   `applyDisputeClosed`, `completePaymentDetails` (charge and fee),
   `reconcileSubscriptions`, `cancelForErasure`.
+- `src/lib/plan-withdrawal.ts`: the withdrawal function ("Withdrawing
+  within 14 days" above): `readPlanWithdrawal`, `submitPlanWithdrawal`,
+  `withdrawalDeadline`. Its two emails are in `src/lib/email.ts`.
 - Routes: `POST /api/account/plan/checkout`, `GET .../checkout/return`
   (`?session_id=`), `PUT /api/account/plan` (switch, keep, cancel),
+  `POST /api/account/plan/withdrawal` (the withdrawal statement; not for
+  API tokens),
   `POST /api/account/plan/portal`, `GET /api/account/plan/invoices` (Stripe's
   list with page and PDF links, refunds from `provider_payments`; not for API
   tokens), `POST /api/webhooks/stripe` (raw body,
@@ -166,6 +228,7 @@ accounting module; every row names its mode.
   page (`frontend/src/scenes/settings/account/UsagePage.tsx` and
   `plansLogic.ts`): the plan with "Card and billing details" (the portal)
   and "Cancel plan" (at period end, nothing refunded, one confirmation),
+  "Withdraw from contract" while the right to withdraw runs,
   the invoices table, the account statement, the plan cards (prices
   followed by "+ VAT" or "+ tax" from Cloudflare's `CF-IPCountry`, a guess
   for a word only: checkout charges by the billing address); the legal
@@ -190,10 +253,14 @@ accounting module; every row names its mode.
   status gives `cancellation scheduled`, `cancellation withdrawn`,
   `payment failed` and `ended` (`statusNoticeFor`), the rest come from
   their own step: `downgrade scheduled`, `refunded`, `dispute opened`,
-  `dispute closed`, and `ended` for an account deleted with its plan.
+  `dispute closed`, `withdrawal submitted` (the withdrawal function, with
+  `refund_by`, `submitted_at` and `renewal_stopped`), and `ended` for an
+  account deleted with its plan.
   Each carries `summary` (the Discord line, `[test]` first in test mode),
   `admin_url` (the customer statement) and the money as numbers; nothing
-  names the person.
+  names the person. The "Cloud plans" workflow in PostHog lists the event
+  names it forwards: a new one, `cloud plan withdrawal submitted` included,
+  reaches Discord only once it is added to that trigger.
 
 ## Environment
 
@@ -311,6 +378,13 @@ giving up after its last retry, a live payment.
 
 ## Not built
 
+- The withdrawal function for the first payment of a larger plan. The
+  function covers the contract (the subscription's first payment); a
+  withdrawal from an upgrade inside its own 14 days goes back to the plan
+  before, which is another effect than ending the plan, and is asked for
+  by email.
+- The refund after a withdrawal: an operator makes it in Stripe's
+  dashboard, and nothing reminds them but the email and the plan event.
 - The payout reconciliation (what Stripe paid out against
   `asset:psp:main`: conversion, Stripe's own monthly fees).
 - Charging for metered AI (an arrears invoice needs the stored card, which

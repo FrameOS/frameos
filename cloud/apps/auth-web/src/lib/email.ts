@@ -229,6 +229,98 @@ export async function sendSecurityNotificationEmail(
   await sendEmail(securityNotificationEmail(to, notification));
 }
 
+// ---- A withdrawal within 14 days (plan-withdrawal.ts, docs/billing.md) ----
+
+function utcStamp(when: Date) {
+  return when.toISOString().replace("T", " ").replace(/\.\d{3}Z$/, " UTC");
+}
+
+export type PlanWithdrawalStatement = {
+  /** The address on the account, where this acknowledgement goes. */
+  email: string;
+  /** The name the consumer gave or confirmed. */
+  name: string;
+  /** The plan as the usage page names it with its price: "Private $5/month". */
+  plan: string;
+  submittedAt: Date;
+};
+
+// The acknowledgement of receipt the Consumer Rights Directive asks for (art.
+// 11a(4)): on a durable medium, with what was submitted and the date and time
+// it was. Separate from the send so the wording can be unit-tested.
+export function planWithdrawalAcknowledgementEmail(statement: PlanWithdrawalStatement) {
+  const when = utcStamp(statement.submittedAt);
+  const intro = `We received your withdrawal from the contract for the FrameOS Cloud ${statement.plan} plan.`;
+  const next =
+    "Your payment goes back to the payment method you paid with, within 14 days of the time above. The plan is not charged again. Keep this email as your record.";
+  const reply = "If you did not submit this, reply to this email.";
+  const submitted: [string, string][] = [
+    ["Name", statement.name],
+    ["Plan", statement.plan],
+    ["Account", statement.email],
+    ["Submitted", when],
+  ];
+  return {
+    htmlBody: [
+      `<p>${escapeHtml(intro)}</p>`,
+      "<p>What you submitted:</p>",
+      `<p>${submitted.map(([label, value]) => `${label}: ${escapeHtml(value)}`).join("<br>")}</p>`,
+      `<p>${next}</p>`,
+      `<p>${reply}</p>`,
+    ].join("\n"),
+    subject: "We received your withdrawal from FrameOS Cloud",
+    textBody: [
+      intro,
+      "",
+      "What you submitted:",
+      ...submitted.map(([label, value]) => `${label}: ${value}`),
+      "",
+      next,
+      "",
+      reply,
+    ].join("\n"),
+    to: statement.email,
+  };
+}
+
+export type PlanWithdrawalNotice = {
+  accountId: string;
+  /** The customer statement in the admin panel: who it is, and what was paid. */
+  adminUrl: string;
+  mode: "live" | "test";
+  plan: string;
+  /** The plan was set to stop at the end of the period paid for. */
+  renewalStopped: boolean;
+  submittedAt: Date;
+};
+
+// What the operator is told: enough to find the account and hand the payment
+// back, and nothing that names the person (the customer statement does).
+export function planWithdrawalOperatorEmail(to: string, notice: PlanWithdrawalNotice) {
+  const lines = [
+    "An account withdrew from its contract with the withdrawal function on the usage page, inside the 14 days.",
+    "",
+    `Account: ${notice.accountId}`,
+    `Plan: ${notice.plan}`,
+    `Submitted: ${utcStamp(notice.submittedAt)}`,
+    `Customer statement: ${notice.adminUrl}`,
+    "",
+    "Refund the payment in Stripe within 14 days of the time above, and end the subscription there.",
+    notice.renewalStopped
+      ? "The plan is set to stop at the end of the period paid for, so it cannot renew meanwhile."
+      : "The plan could NOT be set to stop renewing: cancel it in Stripe now.",
+  ];
+  return {
+    htmlBody: lines
+      .filter((line) => line)
+      .map((line) => `<p>${escapeHtml(line)}</p>`)
+      .join("\n"),
+    subject: `${notice.mode === "test" ? "[test] " : ""}Withdrawal submitted: ${notice.plan}`,
+    textBody: lines.join("\n"),
+    to,
+  };
+}
+
 function escapeHtml(value: string) {
   return value
     .replace(/&/g, "&amp;")

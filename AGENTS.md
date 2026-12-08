@@ -1747,6 +1747,34 @@
   `STRIPE_CHECKOUT_OPEN=1` (`checkoutOpenTo`): a real payment is made and
   refunded first.
 
+## The cloud's legal pages are promises: `cloud/docs/records-of-processing.md`
+
+- Cloud-only by nature. The privacy page's provider table is
+  `getProcessors()` in `cloud/apps/auth-web/src/lib/legal.ts`, and
+  `records-of-processing.md` is the same list as the GDPR art. 30 record. A
+  change to what the cloud collects, who receives it or how long it is kept
+  changes all three, with the page's `lastUpdated`: **new data to a provider
+  already listed is a change to its row** (the Cloudflare row said "no
+  account data" while R2 held every photo; the OpenAI row had no voice
+  recordings; found 2026-12). A row that depends on a setting follows the
+  setting (Microsoft with `PHOTODNA_SUBSCRIPTION_KEY`).
+- **A notice to the operator names nobody who declined analytics.** The
+  server-side PostHog events (`cloud/docs/deployment.md` "Operational
+  Notifications") reach Discord, which is no processor: a name or an email
+  address goes in only with the granted consent cookie
+  (`signup-notifications.ts`, the scene report route). A new property that
+  identifies a person is gated the same way or left out.
+- What a deleted account leaves behind is listed on the privacy page and
+  nothing else may stay: a new table that keeps a person's address or IP
+  past `ON DELETE SET NULL` gets a retention in `scripts/db-cleanup.sh` and
+  a line there.
+- The store's moderation mail (`moderation-notices.ts`: the statement of
+  reasons on a pull, the decision to a reporter) and the plan's withdrawal
+  function (`plan-withdrawal.ts`, the "Withdraw from contract" button) are
+  legal duties, not conveniences: the Digital Services Act and the Consumer
+  Rights Directive fix what they say and how they are labelled, so change
+  their words with `cloud/docs/operational-runbooks.md` and the terms.
+
 ## Top-level layout
 - `backend/` – Python FastAPI application that exposes REST/WS APIs, schedules background jobs, and manages persistence via SQLAlchemy. Includes Alembic migrations, ARQ worker tasks, and pytest suites. 【F:backend/app/fastapi.py†L1-L101】【F:backend/app/tasks/worker.py†L1-L64】【F:backend/app/models/user.py†L1-L16】
 - `frontend/` – React + TypeScript single-page application built with esbuild, Tailwind, and kea state management. Compiled assets live in `frontend/dist` and are served by the backend when present. 【F:frontend/package.json†L1-L66】【F:backend/app/fastapi.py†L38-L86】

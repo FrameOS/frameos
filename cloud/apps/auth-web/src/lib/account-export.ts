@@ -12,6 +12,7 @@ import {
   linkedClients,
   photoEntries,
   photoShares,
+  planWithdrawals,
   providerPayments,
   providerSubscriptions,
   sessions,
@@ -300,7 +301,7 @@ export async function buildAccountExport(
   // What the payment provider told us about this account's paid plans: the
   // subscriptions and what was paid, net of tax. The card and the invoices
   // are with the provider, not here.
-  const [billingSubscriptions, billingPayments] = await Promise.all([
+  const [billingSubscriptions, billingPayments, billingWithdrawals] = await Promise.all([
     db
       .select({
         canceledAt: providerSubscriptions.canceledAt,
@@ -327,6 +328,17 @@ export async function buildAccountExport(
       })
       .from(providerPayments)
       .where(eq(providerPayments.accountId, accountId)),
+    // A withdrawal from a plan's contract inside its 14 days: the statement
+    // the usage page took (plan-withdrawal.ts).
+    db
+      .select({
+        email: planWithdrawals.email,
+        name: planWithdrawals.name,
+        planCode: planWithdrawals.planCode,
+        submittedAt: planWithdrawals.submittedAt,
+      })
+      .from(planWithdrawals)
+      .where(eq(planWithdrawals.accountId, accountId)),
   ]);
 
   return {
@@ -339,6 +351,7 @@ export async function buildAccountExport(
         taxMicros: payment.taxMicros.toString(),
       })),
       subscriptions: billingSubscriptions,
+      withdrawals: billingWithdrawals,
     },
     aiChats: chats.map((chat) => ({
       ...chat,

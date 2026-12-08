@@ -75,6 +75,7 @@ export const eventLabels: Record<string, string> = {
   "photos.folder_deleted": "Photo folder deleted",
   "photos.share_created": "Photo album share link created",
   "photos.share_deleted": "Photo album share link deleted",
+  "plan.withdrawal_submitted": "Withdrawal from the paid plan's contract submitted",
   "linked_client.revoked": "Linked device revoked",
   "linked_client.scopes_reduced": "Enabled features reduced",
   "linked_client.scopes_updated": "Enabled features updated",

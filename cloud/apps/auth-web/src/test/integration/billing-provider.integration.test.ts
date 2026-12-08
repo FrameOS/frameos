@@ -3,13 +3,15 @@
 // a stand-in for Stripe's API served over HTTP (../stripe-fake.ts), so the
 // SDK's real requests are what it answers. The ledger package proves the
 // accounting of a payment; this proves that what Stripe says ends up as the
-// right plan and the right books, once, in any order.
-import { eq, sql } from "drizzle-orm";
+// right plan and the right books, once, in any order. And the online
+// withdrawal function (lib/plan-withdrawal.ts), which stands on a purchase.
+import { and, eq, sql } from "drizzle-orm";
 import { NextRequest } from "next/server";
 import {
   accounts,
   auditEvents,
   createDb,
+  planWithdrawals,
   providerEvents,
   providerPayments,
   providerProducts,
@@ -34,6 +36,7 @@ import { GET as getCheckoutReturn } from "../../../app/api/account/plan/checkout
 import { GET as getInvoices } from "../../../app/api/account/plan/invoices/route";
 import { POST as postPortal } from "../../../app/api/account/plan/portal/route";
 import { GET as getPlan, PUT as putPlan } from "../../../app/api/account/plan/route";
+import { POST as postWithdrawal } from "../../../app/api/account/plan/withdrawal/route";
 import { POST as postWebhook } from "../../../app/api/webhooks/stripe/route";
 import { GET as getPricing } from "../../../app/pricing/route";
 import {
@@ -44,8 +47,10 @@ import {
   reconcileSubscriptions,
   syncPlans,
 } from "../../lib/billing-provider";
+import { buildAccountExport } from "../../lib/account-export";
 import { listAccountsForAdmin } from "../../lib/admin";
 import { planEvents } from "../../lib/plan-notifications";
+import { withdrawalDeadline } from "../../lib/plan-withdrawal";
 import { resetRateLimitForTests } from "../../lib/rate-limit";
 import { createSession, sessionCookieName } from "../../lib/session";
 import { retrieveSubscription, signWebhookForTests, stripeSetup, webhookEvents } from "../../lib/stripe";
@@ -61,6 +66,20 @@ vi.mock("../../lib/posthog-capture", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   capturePostHogEvent: async (event: string, distinctId: string, properties: Record<string, unknown>) => {
     captured.push({ distinctId, event, properties });
+  },
+}));
+
+// Every email sent, and a switch that makes the provider refuse them.
+const sent = vi.hoisted(() => [] as { htmlBody: string; subject: string; textBody: string; to: string }[]);
+const mail = vi.hoisted(() => ({ fails: false }));
+
+vi.mock("../../lib/email", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  sendEmail: async (message: { htmlBody: string; subject: string; textBody: string; to: string }) => {
+    if (mail.fails) {
+      throw new Error("Postmark send failed: 500");
+    }
+    sent.push(message);
   },
 }));
 
@@ -146,6 +165,8 @@ beforeEach(async () => {
   resetRateLimitForTests();
   cookieJar.clear();
   captured.length = 0;
+  sent.length = 0;
+  mail.fails = false;
   const tables = await db.execute<{ tablename: string }>(
     sql`select tablename from pg_tables where schemaname = 'public'`,
   );
@@ -293,6 +314,7 @@ async function plan() {
     catalog: { groups: { available: boolean; key: string; stops: { code: string; current: boolean; purchasable: boolean }[] }[] };
     next_plan_code: string | null;
     plan: { code: string };
+    withdrawal: { email: string | null; name: string; submitted_at: string | null; until: string } | null;
   };
 }
 
@@ -1631,5 +1653,233 @@ describe("deleting an account with a paid plan", () => {
     );
     expect(response.status).toBe(502);
     expect(await db.select().from(accounts).where(eq(accounts.id, accountId))).toHaveLength(1);
+  });
+});
+
+// The online withdrawal function (cloud/docs/billing.md "Withdrawing within
+// 14 days"): a statement, taken once per subscription, that refunds nothing
+// itself.
+describe("withdrawing within 14 days", () => {
+  const dayMs = 24 * 60 * 60 * 1000;
+
+  async function withdraw(body: Record<string, unknown> = { name: "Ada Lovelace" }) {
+    const response = await postWithdrawal(jsonRequest("POST", "/api/account/plan/withdrawal", body));
+    return {
+      body: (await response.json()) as {
+        already_submitted?: boolean;
+        error?: string;
+        withdrawal?: { email: string | null; name: string; submitted_at: string | null; until: string };
+      },
+      status: response.status,
+    };
+  }
+
+  async function contactOf(accountId: string) {
+    const [account] = await db
+      .select({ email: accounts.primaryEmail, name: accounts.displayName })
+      .from(accounts)
+      .where(eq(accounts.id, accountId));
+    return { email: account!.email!, name: account!.name! };
+  }
+
+  const statements = (accountId: string) =>
+    db.select().from(planWithdrawals).where(eq(planWithdrawals.accountId, accountId));
+
+  it("is offered from the first payment of a plan bought here, and for nothing else", async () => {
+    // A visitor has no contract here.
+    expect((await withdraw()).status).toBe(401);
+
+    const accountId = await signIn();
+    expect((await plan()).withdrawal).toBeNull();
+    const free = await withdraw();
+    expect(free.status).toBe(409);
+    expect(free.body.error).toBe("no_paid_plan");
+
+    await buy("private-5", accountId);
+    const [payment] = await db
+      .select()
+      .from(providerPayments)
+      .where(and(eq(providerPayments.accountId, accountId), eq(providerPayments.kind, "payment")));
+    const contact = await contactOf(accountId);
+    expect((await plan()).withdrawal).toEqual({
+      email: contact.email,
+      name: contact.name,
+      submitted_at: null,
+      until: withdrawalDeadline(payment!.occurredAt).toISOString(),
+    });
+    expect(await statements(accountId)).toHaveLength(0);
+    expect(sent).toHaveLength(0);
+  });
+
+  it("has none for a plan an operator gave without a payment", async () => {
+    const accountId = await signIn();
+    const mine = cookieJar.get(sessionCookieName)!;
+    await syncPlans(db, config(), portalUrls);
+    await signIn({ superadmin: true });
+    const granted = await putCustomerPlan(
+      jsonRequest("PUT", `/api/admin/billing/customers/${accountId}/plan`, {
+        plan: "business-49",
+        reason: "invoiced by hand",
+      }),
+      { params: Promise.resolve({ accountId }) },
+    );
+    expect(granted.status).toBe(200);
+    cookieJar.set(sessionCookieName, mine);
+    const view = await plan();
+    expect(view.plan.code).toBe("business-49");
+    expect(view.withdrawal).toBeNull();
+    const answer = await withdraw();
+    expect(answer.status).toBe(409);
+    expect(answer.body.error).toBe("no_paid_plan");
+    expect(await statements(accountId)).toHaveLength(0);
+  });
+
+  it("takes the statement once: the row, the audit event, no renewal, both emails, the plan event", async () => {
+    vi.stubEnv("FRAMEOS_SUPPORT_EMAIL", "support@example.com");
+    const accountId = await signIn();
+    const subscriptionId = await buy("private-5", accountId);
+    const contact = await contactOf(accountId);
+    captured.length = 0;
+
+    const first = await withdraw({ name: "  Ada Lovelace  " });
+    expect(first.status).toBe(200);
+    expect(first.body.already_submitted).toBe(false);
+    const submittedAt = first.body.withdrawal?.submitted_at ?? "";
+    expect(Number.isNaN(Date.parse(submittedAt))).toBe(false);
+    expect(first.body.withdrawal).toMatchObject({ email: contact.email, name: "Ada Lovelace" });
+
+    // The statement.
+    const rows = await statements(accountId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      email: contact.email,
+      name: "Ada Lovelace",
+      planCode: "private-5",
+      subscriptionRef: subscriptionId,
+    });
+    expect(rows[0]!.submittedAt.toISOString()).toBe(submittedAt);
+    const audit = await db.select().from(auditEvents).where(eq(auditEvents.accountId, accountId));
+    expect(audit.filter((event) => event.eventType === "plan.withdrawal_submitted")).toHaveLength(1);
+
+    // The plan does not renew while the refund is on its way, and nothing was refunded here.
+    expect(fake.subscriptions.get(subscriptionId)?.cancel_at_period_end).toBe(true);
+    expect(fake.subscriptions.get(subscriptionId)?.status).toBe("active");
+    const view = await plan();
+    expect(view.plan.code).toBe("private-5");
+    expect(view.billing.subscription?.status).toBe("scheduled_cancel");
+    expect(view.withdrawal?.submitted_at).toBe(submittedAt);
+    expect(
+      await db
+        .select()
+        .from(providerPayments)
+        .where(and(eq(providerPayments.accountId, accountId), eq(providerPayments.kind, "refund"))),
+    ).toHaveLength(0);
+
+    // The acknowledgement, then the operator's notice.
+    expect(sent.map((message) => message.to)).toEqual([contact.email, "support@example.com"]);
+    const [acknowledgement, notice] = sent;
+    for (const line of [
+      "Name: Ada Lovelace",
+      "Plan: Private $5/month",
+      `Account: ${contact.email}`,
+      `Submitted: ${submittedAt.replace("T", " ").replace(/\.\d{3}Z$/, " UTC")}`,
+      "within 14 days",
+    ]) {
+      expect(acknowledgement!.textBody, line).toContain(line);
+    }
+    expect(notice!.textBody).toContain(`Account: ${accountId}`);
+    expect(notice!.textBody).toContain("Plan: Private $5/month");
+    expect(notice!.textBody).toContain(`/admin/billing/customers?account=${accountId}`);
+    expect(notice!.textBody).toContain("so it cannot renew meanwhile");
+    for (const personal of [contact.email, "Ada Lovelace", contact.name]) {
+      expect(notice!.textBody).not.toContain(personal);
+      expect(notice!.subject).not.toContain(personal);
+    }
+
+    // The plan event names the account by its id alone.
+    const events = captured.filter((entry) => entry.event === planEvents.withdrawalSubmitted);
+    expect(events).toHaveLength(1);
+    expect(events[0]!.distinctId).toBe(accountId);
+    expect(events[0]!.properties).toMatchObject({
+      mode: "test",
+      plan_code: "private-5",
+      renewal_stopped: true,
+      submitted_at: submittedAt,
+      subscription_id: subscriptionId,
+    });
+    expect(String(events[0]!.properties["admin_url"])).toContain(`account=${accountId}`);
+    const told = JSON.stringify(events[0]!.properties);
+    expect(told).not.toContain(contact.email);
+    expect(told).not.toContain("Ada Lovelace");
+
+    // It is in the account's own export.
+    const exported = await buildAccountExport(db, accountId);
+    expect(exported?.billing.withdrawals).toEqual([
+      { email: contact.email, name: "Ada Lovelace", planCode: "private-5", submittedAt: rows[0]!.submittedAt },
+    ]);
+
+    // Submitting again is the same statement: nothing new is kept or sent.
+    const again = await withdraw({ name: "Somebody Else" });
+    expect(again.status).toBe(200);
+    expect(again.body.already_submitted).toBe(true);
+    expect(again.body.withdrawal).toMatchObject({ name: "Ada Lovelace", submitted_at: submittedAt });
+    expect(await statements(accountId)).toHaveLength(1);
+    expect(sent).toHaveLength(2);
+    expect(captured.filter((entry) => entry.event === planEvents.withdrawalSubmitted)).toHaveLength(1);
+  });
+
+  it("wants a name, and closes when the period is over", async () => {
+    const accountId = await signIn();
+    await buy("private-5", accountId);
+    for (const body of [{}, { name: "   " }, { name: 7 }, { name: "x".repeat(201) }]) {
+      const answer = await withdraw(body);
+      expect(answer.status, JSON.stringify(body).slice(0, 40)).toBe(400);
+      expect(answer.body.error).toBe("invalid_request");
+    }
+
+    // The first payment was twenty-two days ago.
+    await db
+      .update(providerPayments)
+      .set({ occurredAt: new Date(Date.now() - 22 * dayMs) })
+      .where(and(eq(providerPayments.accountId, accountId), eq(providerPayments.kind, "payment")));
+    expect((await plan()).withdrawal).toBeNull();
+    const late = await withdraw();
+    expect(late.status).toBe(409);
+    expect(late.body.error).toBe("withdrawal_window_closed");
+    expect(await statements(accountId)).toHaveLength(0);
+    expect(sent).toHaveLength(0);
+  });
+
+  it("keeps the statement when Stripe is down, and tells the operator the plan still renews", async () => {
+    vi.stubEnv("FRAMEOS_SUPPORT_EMAIL", "support@example.com");
+    const accountId = await signIn();
+    const subscriptionId = await buy("private-5", accountId);
+    captured.length = 0;
+    fake.down = true;
+    const answer = await withdraw();
+    fake.down = false;
+    expect(answer.status).toBe(200);
+    expect(await statements(accountId)).toHaveLength(1);
+    expect(fake.subscriptions.get(subscriptionId)?.cancel_at_period_end).toBe(false);
+    expect(sent).toHaveLength(2);
+    expect(sent[1]!.textBody).toContain("The plan could NOT be set to stop renewing: cancel it in Stripe now.");
+    const [event] = captured.filter((entry) => entry.event === planEvents.withdrawalSubmitted);
+    expect(event?.properties["renewal_stopped"]).toBe(false);
+    expect(String(event?.properties["summary"])).toContain("it could not be stopped from renewing");
+  });
+
+  it("keeps the statement when no email can be sent", async () => {
+    const accountId = await signIn();
+    const subscriptionId = await buy("private-5", accountId);
+    captured.length = 0;
+    mail.fails = true;
+    const answer = await withdraw();
+    expect(answer.status).toBe(200);
+    expect(answer.body.already_submitted).toBe(false);
+    expect(await statements(accountId)).toHaveLength(1);
+    expect(sent).toHaveLength(0);
+    expect(fake.subscriptions.get(subscriptionId)?.cancel_at_period_end).toBe(true);
+    expect(captured.filter((entry) => entry.event === planEvents.withdrawalSubmitted)).toHaveLength(1);
+    expect((await plan()).withdrawal?.submitted_at).toBe(answer.body.withdrawal?.submitted_at);
   });
 });

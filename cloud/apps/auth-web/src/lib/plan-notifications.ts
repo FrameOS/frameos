@@ -1,5 +1,6 @@
 // Server-side PostHog events for a paid plan's life: a purchase, a renewal, a
-// change, a cancellation and its end, a failed payment, a refund, a dispute.
+// change, a cancellation and its end, a failed payment, a refund, a dispute,
+// and a withdrawal within the 14 days (plan-withdrawal.ts).
 // The "Cloud plans" PostHog workflow posts each one's `summary` to the
 // Discord reports channel (docs/deployment.md, "Operational
 // Notifications"); nothing here talks to Discord.
@@ -31,11 +32,12 @@ export const planEvents = {
   refunded: "cloud plan refunded",
   renewed: "cloud plan renewed",
   subscribed: "cloud plan subscribed",
+  withdrawalSubmitted: "cloud plan withdrawal submitted",
 } as const;
 
 export type PlanEventName = (typeof planEvents)[keyof typeof planEvents];
 
-type PlanRef = Pick<BillingPlan, "code" | "currency" | "name" | "period" | "priceMicros">;
+export type PlanRef = Pick<BillingPlan, "code" | "currency" | "name" | "period" | "priceMicros">;
 
 interface Money {
   /** Collected or handed back, tax included, in cents of `currency`. */
@@ -80,6 +82,16 @@ export type PlanNotice = {
   | ({ kind: "refunded"; plan: PlanRef | null; refundId: string } & Money)
   | ({ kind: "dispute_opened"; disputeId: string; plan: PlanRef | null; reason: string | null } & Money)
   | ({ kind: "dispute_closed"; disputeId: string; plan: PlanRef | null; status: string | null } & Money)
+  | {
+      /** The online withdrawal function took a statement (plan-withdrawal.ts). */
+      kind: "withdrawal_submitted";
+      plan: PlanRef | null;
+      /** The refund is due by here: 14 days from the statement. */
+      refundBy: Date;
+      /** The plan was set to stop at the end of the period paid for. */
+      renewalStopped: boolean;
+      submittedAt: Date;
+    }
 );
 
 function money(cents: number, currency: string) {
@@ -95,7 +107,8 @@ function money(cents: number, currency: string) {
   }
 }
 
-function planLabel(plan: PlanRef | null) {
+/** "Private $5/month": a plan as an operator reads it. */
+export function planLabel(plan: PlanRef | null) {
   if (!plan) {
     return "a plan";
   }
@@ -118,6 +131,13 @@ const endReasons = {
   payment_failed: "Stripe gave up on the card",
   scheduled: "the cancellation ran out",
 } as const;
+
+/** The customer statement in the admin panel: where an operator sees who an account is. */
+export function customerStatementUrl(accountId: string): string {
+  const url = new URL("/admin/billing/customers", getAccountBaseUrl());
+  url.searchParams.set("account", accountId);
+  return url.toString();
+}
 
 /** The event and the properties it carries. Pure, for the tests. */
 export function planEventCapture(notice: PlanNotice): {
@@ -213,14 +233,23 @@ export function planEventCapture(notice: PlanNotice): {
         status: notice.status,
       });
       break;
+    case "withdrawal_submitted":
+      event = planEvents.withdrawalSubmitted;
+      summary = `↩️ Withdrawal within 14 days: ${planLabel(notice.plan)}. Refund the payment in Stripe by ${day(notice.refundBy)}${
+        notice.renewalStopped ? "" : ", and cancel the plan there: it could not be stopped from renewing"
+      }.`;
+      Object.assign(extra, {
+        refund_by: notice.refundBy.toISOString(),
+        renewal_stopped: notice.renewalStopped,
+        submitted_at: notice.submittedAt.toISOString(),
+      });
+      break;
   }
-  const adminUrl = new URL("/admin/billing/customers", getAccountBaseUrl());
-  adminUrl.searchParams.set("account", notice.accountId);
   return {
     event,
     properties: {
       ...extra,
-      admin_url: adminUrl.toString(),
+      admin_url: customerStatementUrl(notice.accountId),
       mode: notice.mode,
       plan_code: notice.plan?.code,
       plan_name: notice.plan?.name,
