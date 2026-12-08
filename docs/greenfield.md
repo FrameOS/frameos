@@ -956,16 +956,15 @@ runtime's, on both planes.
       big-typographic-clock is a node graph: this FrameOS runs only scenes
       that are one app`); Clock and Calculator written as one app start and
       draw (first render 720 and 1,266 ms, Calculator's next 173 ms).
-  - **What the graphs left are made of** (the samples at 6d2a6aab9: 163
-    scenes, 98 one app or written as its three nodes, 65 graphs; nodes, and
-    in how many of the 65):
+  - **What the graphs left are made of** (the samples at 6446514f5: 163
+    scenes, 111 one app, 52 graphs; nodes, and in how many of the 52):
 
     | Node | Nodes (scenes) | As a call from an app |
     |---|---|---|
-    | state | 300 (57) | `app.state.<field>`: there |
-    | an app of the scene's own | 107 (54) | another of the scene's apps run with a config: **not there** |
-    | `render/image` | 76 (56) | a picture over the canvas at a placement: the native is `placeImage`, **no call yet** (`<img>` is the JSX way) |
-    | code | 65 (29) | the snippet, as it is |
+    | state | 258 (46) | `app.state.<field>`: there |
+    | an app of the scene's own | 94 (41) | another of the scene's apps run with a config: **not there** |
+    | `render/image` | 63 (43) | a picture over the canvas at a placement: the native is `placeImage`, **no call yet** (`<img>` is the JSX way) |
+    | code | 64 (28) | the snippet, as it is |
     | `render/text` | 21 (17) | **the open one**: `utils/text` and its app are 17.5 KB as a native; as JSX text the typesetting, and so the picture, changes |
     | `logic/nextSleepDuration`, `setAsState`, `ifElse`, `breakIfRendering`, `data/parseJson` | 52 | `setNextSleep`, `setState`, `if`, a check, `JSON.parse`: there |
     | `render/split` | 12 (7) | a loop over rectangles of the canvas: needs a target that is a view of it, **not there** as a call (`<Scene>` and holes have it natively) |
@@ -973,7 +972,7 @@ runtime's, on both planes.
     | `data/downloadUrl`, `downloadImage`, `localImage` | 9 | `fetchText`, `fetchImage`, `loadAssetImage`: there |
     | `render/color`, scene, `data/qr`, `render/zoomPan` | 12 | a fill and `<Scene>` are there; a QR code and the resampler (4.3 KB) are **not** |
     | `data/chromiumScreenshot`, `rstpSnapshot` | 2 | a Pi's alone, never in this image |
-    | a node's cache | 35 nodes | a value the module keeps (`remember`, or its own variable while the interpreter lives) |
+    | a node's cache | 33 nodes | a value the module keeps (`remember`, or its own variable while the interpreter lives) |
 
     `render/gradient`, `svg`, `opacity`, `data/newImage`, `resizeImage` and
     `rotateImage` are in no sample.

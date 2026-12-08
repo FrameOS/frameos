@@ -97,46 +97,6 @@ let skipTemplates = toHashSet(["Gallery", "Scene store", "Browser",
   "Transit departures (Boston, USA)", "Transit departures (GTFS-Realtime, any country)",
   "Transit departures (London, UK)", "Transit departures (Norway)"])
 
-proc couldBeOneApp(scene: JsonNode): string =
-  ## The app of a sample written as the graph of one app, "" for any other
-  ## (test_scene_app.nim's rule: only a test asks, the runtime never looks at
-  ## a graph's shape), so this test renders such a sample the short way until
-  ## the sample is written so itself.
-  let nodes = scene{"nodes"}
-  let edges = scene{"edges"}
-  if nodes.isNil or nodes.len != 3 or edges.isNil or edges.len != 2: return ""
-  var event, image, app = ""
-  for node in nodes:
-    let data = node{"data"}
-    let keyword = data{"keyword"}.getStr()
-    let config = data{"config"}
-    let bare = config.isNil or (config.kind == JObject and config.len == 0)
-    if data.isNil or data.hasKey("cache") or data.hasKey("sources"): return ""
-    if node{"type"}.getStr() == "event":
-      if keyword != "render" or not bare: return ""
-      event = node{"id"}.getStr()
-    elif node{"type"}.getStr() != "app":
-      return ""
-    elif keyword == "render/image":
-      if config.isNil or config.kind != JObject or config{"placement"}.getStr() != "stretch": return ""
-      for key, value in config:
-        if key != "placement" and not (key == "blendMode" and value.getStr() == "normal"): return ""
-      image = node{"id"}.getStr()
-    else:
-      if not bare or scene{"apps", keyword}.isNil or scene{"apps", keyword}.kind != JObject: return ""
-      app = node{"id"}.getStr()
-      result = keyword
-  if event.len == 0 or image.len == 0 or app.len == 0: return ""
-  var flow, value = false
-  for edge in edges:
-    if edge{"source"}.getStr() == event and edge{"target"}.getStr() == image and
-        edge{"sourceHandle"}.getStr() == "next" and edge{"targetHandle"}.getStr() == "prev":
-      flow = true
-    elif edge{"source"}.getStr() == app and edge{"target"}.getStr() == image and
-        edge{"sourceHandle"}.getStr() == "fieldOutput" and edge{"targetHandle"}.getStr() == "fieldInput/image":
-      value = true
-  if not (flow and value): return ""
-
 putEnv("FRAMEOS_E2E_FIXED_EPOCH", "1767225600")
 availableRenderBytesOverride = 8 * 1024 * 1024
 refreshDecodeBudget()
@@ -153,13 +113,6 @@ suite "the samples in the apps-only build":
       for scene in scenes:
         if sceneAppKey(scene).len > 0:
           ids.add scene["id"].getStr()
-          continue
-        let key = couldBeOneApp(scene)
-        if key.len == 0: continue
-        scene.delete("nodes")
-        scene.delete("edges")
-        scene["app"] = %key
-        ids.add scene["id"].getStr()
       if ids.len == 0: continue
       upload(parseInterpretedSceneInputs($scenes))
       for id in ids:
@@ -177,4 +130,4 @@ suite "the samples in the apps-only build":
     for line in failed: echo "  failed: ", line
     echo "test_scene_app_only: ", drew.len, " samples drew in the apps-only build"
     check failed.len == 0
-    check drew.len >= 80
+    check drew.len >= 95
