@@ -21,7 +21,7 @@ the next, a slideshow, and New folder.
 | Piece | Where |
 |---|---|
 | The app (its words, its looks, where it is) | the sample's `scenes.json` (`apps.sceneStore`, an `app.tsx`) |
-| What a JS app may ask: `frameos.store()`, `frameos.storeAction()` | `frameos/src/frameos/scene_store_hooks.nim`, bridged in `js_runtime/app_runtime.nim`, declared in `frontend/src/utils/appTypeDeclarations.ts` |
+| What a JS app may ask: `frameos.store()`, `frameos.storeAction()` | `frameos/src/frameos/scene_store_hooks.nim`, bridged in `js_runtime/app_runtime.nim`, described in `docs/frameos-api.json` |
 | The host on a Pi | `frameos/src/frameos/scene_store_linux.nim` (a worker thread) |
 | The host on an ESP32 | `embedded/esp32/main/fos_store.c` (a task of its own), through `frameos/src/embedded/embedded_runtime.nim` |
 | The host in the browser preview (previews only) | `frameos/src/frameos/scene_store_preview.nim`, through `frameos/src/wasm/wasm_main.nim` |

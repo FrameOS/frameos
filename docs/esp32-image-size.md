@@ -1210,14 +1210,25 @@ limit while the old layout gets the same image.
   43 string literals (`contractEventIndex`, 1.2 KB): one text read in place
   (`generate_events_contract.py`). The Bluetooth card's paired and found rows
   are one function.
-- **The next table, not built:** the firmware's settings are code per key in
-  six places (`fos_config_init` / `fos_config_save`, `cmd_set`,
-  `fos_settings_apply`, `fos_http_status_json`,
-  `fos_settings_describe_changes`): 17.9 KB of code on main, and `cmd_set`'s
-  4 KB of strings. Most of each key's code is its NVS call and its name; a
-  table of key, NVS type, offset and size read by one loop per place (what
-  the app loaders got in #429, −60 KB) would leave the validations that are
-  really per key.
+- **The next table, built (greenfield step 5.3, 2026-12-07): −5,312.** The
+  firmware's settings were code per key in six places (`fos_config_init` /
+  `fos_config_save`, `cmd_set`, `fos_settings_apply`, `fos_http_status_json`,
+  `fos_settings_describe_changes`; and the cloud's `ws_handle_set_settings`
+  and hello report beside them). Now one generated table of 74 rows
+  (`settings-store.json` → `fos_settings_store_gen.h`, 28 B a row: 2,072 B,
+  and 3,073 B of names) read by one loop per place in `fos_settings_table.c`
+  (1.9 KB of code). Per function against greenfield-step1: `fos_config_save`
+  −2,355, `fos_settings_apply` −2,133 (and −184 of strings), `cmd_set`
+  −1,723 and −1,446 of strings, `fos_config_init` −1,464 and −612,
+  `fos_settings_describe_changes` −1,106 and −492, `ws_handle_set_settings`
+  −956 and −452, `load_defaults` −386, `add_hardware_json` −309 and −143,
+  three parsers no caller needs any more −245; the table +7,583. The
+  `.bin` is −5,312: about −11.0 KB of code, −1.9 KB of strings net (the
+  map counts a merged string twice, in its object and in the pool it went
+  to, here the −1,447 "attributed to efuse"), +7.6 KB for the table. Left: `fos_http_status_json`
+  (a status document whose key order is read by the planes and the bench)
+  and the frame page's apply. The row could be 24 B (an enum's names by
+  index): −300 B, not done.
 - Static internal RAM: +19 KB, almost all of it controller code that runs
   from IRAM and is there whether Bluetooth is on or not. The controller's own
   `.data` / `.bss` is 1.1 KB (`_bt_*` / `_bt_controller_*` symbols), all that
@@ -2167,7 +2178,8 @@ every image draw, OverwriteBlend included: hot. `blends` is the modes above.
 - Generic instances: `=destroy` 131 / 24.7 KB, `get` 53 / 13.4 KB, `=copy`
   8.9 KB, `=sink` 8.4 KB, `[]=` 7.9 KB, `[]` 7.1 KB, `delete` 6.0 KB,
   `setLen` 5.3 KB; a shared raiser for `delete`'s IndexDefect message 1–2 KB.
-- The settings as one field table: −1.5 to −2 KB, a rewrite of six places.
+- (Built in greenfield step 5.3, −5,312.) The settings as one field table:
+  estimated here at −1.5 to −2 KB, a rewrite of six places.
 
 ## Without the graph's runtime (2026-12-08)
 

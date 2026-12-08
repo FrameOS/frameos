@@ -95,7 +95,10 @@ const SamplesDir = "../repo/scenes/samples"
 # What reaches the network or the host (test_scene_app.nim's list).
 let skipTemplates = toHashSet(["Gallery", "Scene store", "Browser",
   "Transit departures (Boston, USA)", "Transit departures (GTFS-Realtime, any country)",
-  "Transit departures (London, UK)", "Transit departures (Norway)"])
+  "Transit departures (London, UK)", "Transit departures (Norway)",
+  # Open-Meteo, Lichess and the map tiles answer with no key
+  "Weather dial", "Weather horizon", "Weather in words", "Weather window", "Weather year",
+  "World clock", "Sun and moon", "Chess puzzle of the day", "Map"])
 
 putEnv("FRAMEOS_E2E_FIXED_EPOCH", "1767225600")
 availableRenderBytesOverride = 8 * 1024 * 1024

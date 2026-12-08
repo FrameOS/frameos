@@ -1930,14 +1930,16 @@ def _provisioned(plan) -> dict:
 
 
 def _console_set_keys() -> set[str]:
-    """Every key `usb_api set` accepts, parsed from the usage line of cmd_set
-    in fos_console.c. The provisioning plan speaks to that parser and nothing
-    else: a key the console does not know is a line the board rejects."""
+    """Every key `usb_api set` accepts: the settings table's console names
+    (embedded/esp32/settings-store.json, one generic branch of cmd_set) and
+    the keys cmd_set in fos_console.c takes by hand. The provisioning plan
+    speaks to that parser and nothing else: a key the console does not know
+    is a line the board rejects."""
+    store = json.loads((_FOS_CONSOLE_C.parents[1] / "settings-store.json").read_text(encoding="utf-8"))
+    keys = {row["console"] for row in store["fields"] if row.get("console")}
     source = _FOS_CONSOLE_C.read_text(encoding="utf-8")
-    usage = re.search(r'printf\("usage: set <(.*?)> <value\.\.\.>', source, re.DOTALL)
-    assert usage, "`usage: set <...>` not found in fos_console.c"
-    body = re.sub(r'"\s*\n\s*"', "", usage.group(1))
-    keys = {key.strip() for key in body.split("|")}
+    cmd_set = source[source.index("static int cmd_set(") : source.index("static int cmd_wifi(")]
+    keys |= set(re.findall(r'strcmp\(key, "([a-z_]+)"\) == 0', cmd_set))
     assert "panel" in keys and "api_key" in keys, keys
     return keys
 

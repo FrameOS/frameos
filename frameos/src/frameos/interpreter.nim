@@ -40,7 +40,7 @@ import frameos/cursor_shape
 export cursor_shape
 from frameos/ui/theme import themeSource
 import frameos/utils/canvas_log
-from frameos/utils/svg_frames import takePanelRegion, forgetPanelRegions
+from frameos/utils/svg_frames import takePanelRegion, restorePanelRegion, forgetPanelRegions
 import frameos/events_gen
 import std/hashes
 from frameos/utils/app_images import paintPendingBackground
@@ -674,10 +674,16 @@ proc runSceneNodeRender(parent: FrameScene, child: FrameScene,
   let decision = rhythmVisit(child, given)
   if decision == rdKeep:
     return
-  takePanelRegion(given) # a rectangle restored from elsewhere has no record to go by either
   if decision == rdRestore:
-    rhythmRestore(child, given)
+    # Out of the frame buffer that holds it: by the two buffers' records only
+    # what differs between them, and the record comes along. Else the whole
+    # rectangle, which then has no record to go by.
+    let other = rhythmRestoreSource(child, given)
+    if other.isNil or not restorePanelRegion(given, other.bufferPointer):
+      takePanelRegion(given)
+      rhythmRestore(child, given)
     return
+  takePanelRegion(given)
   let parentSleep = context.nextSleep
   context.nextSleep = -1
   child.repainting = decision == rdRepaint

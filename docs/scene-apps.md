@@ -2,7 +2,7 @@
 
 Most scenes are one JSX or JavaScript app drawn whole: a `render` event, the
 app, and `render/image` stretching the app's picture over the canvas. Such a
-scene is written as the app it is, and of the repo's 169 sample scenes 111
+scene is written as the app it is, and of the repo's 169 sample scenes 128
 are ([The samples](#the-samples)):
 
 ```json
@@ -124,32 +124,58 @@ scene reads `app.state`.
 
 ## The samples
 
-A sample that is one app is written as one: 111 of the 169 scenes under
+A sample that is one app is written as one: 128 of the 169 scenes under
 `repo/scenes`, and the playground's Welcome. 100 of them were exactly the
-graph above. The other 11 were that graph with the scene's state wired into
-the app's own fields by state nodes (Color cycling, Countdown, DVD Logo
-Bounce, Flights Above Me, Flip clock, Marble maze, Nixie clock, Pixel toys,
-Sand, Visited World Map, Word clock): their apps read the scene's fields
-from `app.state` now and declare none of their own for them. What a node
-did for such an app, the app does:
+graph above. 11 were that graph with the scene's state wired into the app's
+own fields by state nodes (Color cycling, Countdown, DVD Logo Bounce,
+Flights Above Me, Flip clock, Marble maze, Nixie clock, Pixel toys, Sand,
+Visited World Map, Word clock): their apps read the scene's fields from
+`app.state` now and declare none of their own for them. 17 were several
+apps of the scene's own in a row, rebuilt as the one that draws:
+
+- a feed and the panel that draws it (Weather dial, Weather horizon, Weather
+  in words, Weather window, Weather year, World clock, Sun and moon, and the
+  calendars: Agenda, Up next, Week planner, Year at a glance, Day agenda);
+- a clock app in front of a panel (Analog clock face, Year progress, Big
+  typographic clock);
+- an event node, a small logic app and a `dispatch` of `render` beside the
+  picture (Map's mouse wheel, Chess puzzle of the day's button).
+
+What a node did for such an app, the app does:
 
 - a state node into a field is `app.state.<name>`, under the scene field's
   name (Color cycling and Pixel toys read `quality`, which fed `pixelSize`);
-- a code node that handed the app the time is the app's own `Date` (Word
-  clock);
-- a node's cache is the app's `frameos.remember` where it saved a request
-  (Flights Above Me asks for the sky once in five minutes), and nothing
-  where it only saved a redraw (Visited World Map).
+- a code node or a clock app that handed the app the time is the app's own
+  `Date` (Word clock, the three clocks above), written
+  `new Date(Date.now())`: `Date.now` is what the snapshot harness pins;
+- an app that fed the panel is a module of the panel's app, called from
+  `get()` (`openMeteo.ts`, `worldTimes.ts`, `calendarFeed.ts`). An app from
+  `repo/apps` in that place is a module as it is, called through its own
+  `get` with the config its node had (`icalJson.ts`, the catalog's file byte
+  for byte);
+- a node's cache is the app's `frameos.remember` where it saved a request:
+  what was asked, when, and the answer, asked again when either is out of
+  date (Flights Above Me asks for the sky once in five minutes, the weather
+  once in half an hour, a calendar once in a quarter). A request that failed
+  is not kept, and its error is the picture's (the panel no longer draws
+  "No weather yet" over the reason). Where a cache only saved a redraw, there
+  is none (Visited World Map);
+- an event node is the event's name under `events` in the app's
+  `config.json` and a case in its `onEvent`; the node's filter is a test of
+  `context.payload` (the button's `action`), the logic app its body, and the
+  `dispatch` of `render` its `return true`;
+- what one app set in the scene's state for the next to read is read after
+  it is set: the calendars call their feed before they read `sampleEvents`.
 
 A field of the app's own that no scene sets stays in its `config.json` at
 its default: a test's knob (`seed`, `msPerRender`, a clock's `at`), set by a
 test or by the node of a scene written as a graph for it
 (`e2e/scenes/pixelToys.json`, `jsxSquareKitchenSink.json`).
 
-A new sample that is one app is written this way. A sample is a graph when
-it needs one: several apps (a feed, then the panel that draws it), an app
-from `repo/apps` set up by its node's config, built-in apps and code nodes
-around a picture, event and dispatch nodes.
+A new sample that is one app is written this way, and so is one that is a
+few apps of its own in a row. The samples that are still graphs are the ones
+built from built-in apps and code nodes (text, split, download, QR), an app
+from `repo/apps` set up by its node's config, or scenes inside a scene.
 
 Where a sample goes straight to a device, it goes as that device's runtime
 reads it: a plane's install is lowered at the push like any scene, the
@@ -214,26 +240,45 @@ the release with #1268). `runtime` in the corpus is what each is sent:
 - **The cloud's own renderer** (virtual frames, boards rendered on the
   server, the AI's render check) is a release's runtime: it gets the scenes
   as a frame of its version would (`scene-render.ts`). So does the
-  playground, and the editor's live preview.
+  playground.
+- **A preview in the browser** runs in a release's runtime too (the cloud
+  pins one), so whatever posts scenes to the preview worker hands it the
+  graph: `scenesJsonForPreviewRuntime` (`utils/sceneApp.ts`) for the
+  editors' render check after an AI delivery, the frame's live preview, the
+  workspace's previews and the AI evals' renderer, and `expandSceneApps` for
+  the scene workspace's live preview. Without it a one-app scene draws
+  blank there until the pinned release reads `app`.
 - **A frame with no plane** installs from the store's
-  `GET /api/store/scenes/<id>/scenes.json` and says nothing of its runtime.
-  That route serves the graph unless the caller says it reads the form
-  (`?app=1`): the workspace, the editors, the MCP tools and a backend's own
-  store install ask for it as written; a frame, and an app from before this,
-  get what they have always got.
+  `GET /api/store/scenes/<id>/scenes.json`. That route serves the graph
+  unless the caller says it reads the form (`?app=1`): the workspace, the
+  editors, the MCP tools, a backend's own store install, and a frame whose
+  runtime reads `app` (`scene_store_linux.storeScenesUrl`, the ESP32's
+  `fos_store.c`) ask for it as written; a frame from before, and an app from
+  before this, say nothing and get what they have always got.
+- **A store zip** (`GET /api/store/scenes/<id>/download`) is saved by hand
+  and imported anywhere, an older backend included, so it holds the graph
+  too unless asked `?app=1` (`rebuildZipWithSceneOrigins`). A backend that
+  reads the form asks: `store_zip_url_as_written` adds it to a store's
+  download URL when a template is installed from one.
 
 What is stored is never changed by any of it.
 
+## The scene AIs
+
+`docs/scene-guide.md` ("A scene that is one app") teaches the form to every
+scene author, the scene AIs on both planes among them: a scene that is one
+JS app drawn whole is written as that app, with its fields on the scene and
+read from `app.state`; anything that needs more is a graph. The lint reads
+such a scene as the app it is, `edit_app_source` edits its app by key, and
+the render check goes through the same lowering as a frame.
+
 ## What is not there yet
 
-1. the scene AIs still write the graph (the scene guide does not teach
-   `app` yet: that change runs the AI evals). Until then a sample that is
-   one app is shown to them as its graph (`get_example`'s
-   `exampleScenesForModel` on the cloud, `scene_nodes` in the backend's
-   catalog): what a model reads is what it is told to write;
-2. a frame with no plane whose runtime reads `app` still gets the graph
-   from the store (it does not ask `?app=1` yet): the same picture, through
-   the program;
-3. a store zip downloaded by hand is what was published: an older backend
-   that imports one holding a scene that is one app reads it as empty. Most
-   of the repo's own samples are such scenes now.
+1. the scene AIs are still shown a sample that is one app as its graph
+   (`get_example`'s `exampleScenesForModel` on the cloud, `scene_nodes` in
+   the backend's catalog), as from before the scene guide taught `app`:
+   what a model reads should be what it is told to write, and showing the
+   samples as written runs the AI evals;
+2. a backend's own zip export (a template, a frame's scenes) is as stored:
+   an older backend that imports one holding a scene that is one app reads
+   it as empty. Most of the repo's own samples are such scenes now.

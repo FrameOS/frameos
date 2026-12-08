@@ -754,6 +754,23 @@ describe("lintScenes", () => {
     expect(messages([markup]).errors).toEqual([expect.stringContaining("SVG root needs a viewBox attribute")]);
   });
 
+  it("lints a scene that is one app as the app it is", () => {
+    const jsx =
+      "export function get(app, context) {\n  const w = context.imageWidth\n  return <svg viewBox={`0 0 ${w} ${w}`} width={w} height={w} />\n}";
+    const { apps } = withDrawingApp({ "app.tsx": jsx });
+    const oneApp = { app: "dial", apps, fields: [], id: "scene-1", name: "Dial", settings: { execution: "interpreted" } };
+    expect(messages([oneApp])).toEqual({ errors: [], warnings: [] });
+    // Its app's code is still read: markup built as a string is still steered to JSX.
+    const { apps: markupApps } = withDrawingApp({
+      "app.ts": "export function get() { return frameos.svg('<svg><rect/></svg>') }",
+    });
+    expect(messages([{ ...oneApp, apps: markupApps }]).errors).toEqual([
+      expect.stringContaining("SVG root needs a viewBox attribute"),
+    ]);
+    // `app` must name one of the scene's own apps: anything else is a scene with nothing to render.
+    expect(messages([{ ...oneApp, app: "render/text" }]).errors.length).toBeGreaterThan(0);
+  });
+
   it("reads no app test file: its fixtures never reach a frame", () => {
     const tested = withDrawingApp({
       "app.tsx":

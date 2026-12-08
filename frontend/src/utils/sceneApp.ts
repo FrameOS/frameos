@@ -111,6 +111,18 @@ export function expandSceneApps<T>(scenes: T[]): T[] {
   return scenes.map((scene) => expandSceneApp(scene))
 }
 
+/**
+ * The scenes a browser preview runtime is handed, as JSON. That runtime is a
+ * release's (the cloud pins one) and may be from before `app`, which it
+ * would read as a scene with no nodes and draw blank: a scene that is one
+ * app goes as the graph it stands for, which every runtime draws the same.
+ * Every caller that posts `scenesJson` to the preview worker goes through
+ * this (the render check, the frame's live preview, the AI evals).
+ */
+export function scenesJsonForPreviewRuntime(scenes: unknown[]): string {
+  return JSON.stringify(expandSceneApps(scenes))
+}
+
 function noKeys(value: unknown): boolean {
   return value === undefined || value === null || (isObject(value) && Object.keys(value).length === 0)
 }

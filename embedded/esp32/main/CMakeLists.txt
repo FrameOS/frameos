@@ -87,6 +87,7 @@ idf_component_register(
         "fos_events_gen.c"
         "fos_schedule.c"
         "fos_settings.c"
+        "fos_settings_table.c"
         "fos_tz.c"
         "fos_battery.c"
         "fos_battery_filter.c"

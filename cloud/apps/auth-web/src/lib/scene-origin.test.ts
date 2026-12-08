@@ -138,6 +138,42 @@ describe("scene origin stamps", () => {
     ]);
   });
 
+  it("hands a scene that is one app out as its graph, and as written to a reader that says so", () => {
+    const oneApp = {
+      app: "clock",
+      apps: { clock: { sources: { "app.tsx": "export function get() { return <div /> }" } } },
+      id: "clock",
+      name: "Clock",
+    };
+    const zip = Buffer.from(
+      zipSync({
+        "Clock/scenes.json": strToU8(JSON.stringify([oneApp])),
+        "Clock/template.json": strToU8(JSON.stringify({ name: "Clock", scenes: "./scenes.json" })),
+      }),
+    );
+    const scenesOf = (rebuilt: Buffer | undefined): Record<string, unknown>[] => {
+      expect(rebuilt).toBeDefined();
+      const files = unzipSync(new Uint8Array(rebuilt!));
+      return JSON.parse(Buffer.from(files["Clock/scenes.json"]!).toString("utf8"));
+    };
+
+    // A zip saved by hand is imported anywhere, an older backend included.
+    const [asGraph] = scenesOf(rebuildZipWithSceneOrigins(zip, source));
+    expect("app" in (asGraph ?? {})).toBe(false);
+    expect((asGraph?.nodes as { data: { keyword: string } }[]).map((node) => node.data.keyword)).toEqual([
+      "render",
+      "clock",
+      "render/image",
+    ]);
+    expect((asGraph?.edges as unknown[]).length).toBe(2);
+    expect((asGraph?.origin as { storeSceneId: string }).storeSceneId).toBe(source.id);
+
+    const [written] = scenesOf(rebuildZipWithSceneOrigins(zip, source, { sceneApps: true }));
+    expect(written?.app).toBe("clock");
+    expect("nodes" in (written ?? {})).toBe(false);
+    expect((written?.origin as { storeSceneId: string }).storeSceneId).toBe(source.id);
+  });
+
   it("refuses zips without a manifest or scenes.json", () => {
     const noScenes = Buffer.from(zipSync({ "x/template.json": strToU8("{}") }));
     expect(rebuildZipWithSceneOrigins(noScenes, source)).toBeUndefined();

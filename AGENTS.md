@@ -24,6 +24,19 @@
   code; no new helper copied between samples. A new native subsystem
   without untrusted input is written in C and called through the boundary
   that exists.
+- **An ESP32 setting is a row** (step 5.3): `embedded/esp32/settings-store.json`
+  says where each one lives (its `fos_config_t` field, NVS key, console name,
+  contract key, frame.json key) and the cloud contract gives its range, enum
+  and restart; `generate_cloud_contract.py` writes `fos_settings_store_gen.h`
+  and `fos_settings_table.c` walks it for the defaults, NVS, the console's
+  `set`, both planes' pushes, the change log line and the hello report. A new
+  setting is a row there and in the contract, never a branch in `cmd_set`,
+  `fos_settings_apply`, `ws_handle_set_settings` or `fos_config_save`; a key
+  that needs code of its own is a row with `customApply` (or in `byHand`, with
+  the reason). The generator refuses an esp32 contract key that is neither,
+  and `test_esp32_settings_table.py` refuses a table key named by hand in the
+  walks. The Linux side was a table already (`validateContractSetting`,
+  `frameApiKeyMap`).
 - **A scene is an app** (step 1): the rule is "A scene that is one app"
   below. Fields declared once (1.2) is not decided: a one-app scene's fields
   are the scene's, read as `app.state`. A new node kind is a cost the
@@ -177,20 +190,27 @@
   the editor, and a save, a preview and the AI get the scene as written.
   "Main app" in the scene settings (temporary) picks which of a scene's apps
   is the scene, or none for a diagram; a diagram made one app loses its
-  nodes. The samples that are one app are written so (111 of 169, the doc's
+  nodes. The samples that are one app are written so (128 of 169, the doc's
   "The samples"), and so is a new one: `app` and no nodes, its fields the
-  scene's, read from `app.state`; a sample is a graph only when it needs one
-  (several apps, a `repo/apps` app set up by its node, built-in apps and
-  code nodes around a picture). Both planes hold such a scene as written and
+  scene's, read from `app.state`, a feed or a clock that fed the picture a
+  module of the app (its cache `frameos.remember`), an event node its
+  `onEvent`; a sample is a graph only while it is built from built-in apps
+  and code nodes, a `repo/apps` app set up by its node, or scenes in a
+  scene. Both planes hold such a scene as written and
   read its nodes through
   `scene_nodes` (`app/utils/scene_app.py`) / `sceneNodes`. A runtime from
   before `firstRuntime` (2026.12.3, in the corpus) is sent the graph by
   `scenes_for_runtime` / `scenesForRuntime`, where retired apps are lowered
-  too: a new path to a device goes through them. The store's `scenes.json`
-  route serves the graph unless asked `?app=1`, because a frame with no
-  plane installs from it and says nothing of its runtime: a new first-party
-  reader of that route asks `?app=1`. The browser flasher sends a standalone
-  board its samples by the release it writes (`scenesForRelease`).
+  too: a new path to a device goes through them, and whatever
+  posts scenes to the browser's preview worker (a release's runtime, pinned
+  on the cloud) goes through `scenesJsonForPreviewRuntime`. The store's
+  `scenes.json` route and its zip download serve the graph unless asked
+  `?app=1`, because a frame from before `app`, an older app and a zip saved
+  by hand say nothing of what reads them: a new first-party reader of either
+  asks `?app=1` (a frame whose runtime reads `app` does, in
+  `scene_store_linux.nim` and `fos_store.c`: keep the two alike). The scene
+  guide teaches the form to the scene AIs. The browser flasher sends a
+  standalone board its samples by the release it writes (`scenesForRelease`).
 
 ## Scene events: the contract is `docs/events-contract.json`
 
@@ -892,11 +912,22 @@
   own (its tool names, its output format).
 - After editing it, run `python3 frameos/tools/generate_scene_guide.py`. It
   fills the events table from `docs/events-contract.json` and the JS API from
-  `frontend/src/utils/appTypeDeclarations.ts`, refuses when the runtime's
-  `frameos` object or `app.frame` keys disagree with those declarations, and
-  writes the backend and cloud copies (the backend suite runs `--check`). Then
-  run the AI evals above. Keep it free of Nim: the cloud prompt is tested for
-  that.
+  `frontend/src/utils/appTypeDeclarations.ts`, and writes the backend and
+  cloud copies (the backend suite runs `--check`); the cloud's AI context
+  (`generate-ai-context.mjs`) reads its declarations from the guide. Then run
+  the AI evals above. Keep it free of Nim: the cloud prompt is tested for that.
+- **The JS API is described once: `docs/frameos-api.json`** (every `frameos`
+  call, `app`, `app.frame` and the globals: arguments and result by kind and by
+  TypeScript type, the permission, the hosts that have it, and `published:
+  false` for the async API not public yet). A call added, changed or removed
+  is a row there: run `python3 frameos/tools/generate_frameos_api.py` (writes
+  `frontend/src/utils/frameosApi.gen.ts`, which `appTypeDeclarations.ts` puts
+  together with the types it names, and refuses when `sceneAccess.ts` would
+  not detect a permission a row gives; the backend suite runs `--check`), then
+  the scene guide's generator. `test_frameos_api_table.nim` holds the
+  runtime's own `frameos`, `app`, `app.frame`, context and globals to the
+  table, so neither side can grow a call alone. Never declare a call by hand
+  in a fourth place.
 
 ## Rendering on the server: `docs/server-rendering.md`
 
@@ -1041,7 +1072,8 @@
   never a prop that makes a copy.
   A rectangle of the panel keeps its own damage record in `svg_frames.nim`
   (`takePanelRegion`): a new way to write a rectangle's pixels without a render
-  of it takes that record too.
+  of it takes that record too, or hands the rectangle the record of the buffer
+  it copied from (`restorePanelRegion`, a window that is not due).
 - **Windows** (`docs/scene-layouts.md` "Windows"; the `Windows 98`, `Tiling`,
   `macOS`, `BeOS`, `Classic Mac`, `NeXTSTEP`, `OS/2 Warp`, `Omarchy` and `Commander` samples): on a Pi, an ESP32 and in the browser when the
   page turns it on (`frameos_wasm_set_windowed`; the windowed
@@ -1363,8 +1395,8 @@
   The filters run natively on purpose: `only` drops a line before it is a JS
   string, because the JS heap and the 20 s interpreter budget are what limit a
   long feed on an ESP32. `repo/apps/json/icalJson` is the worked example; a
-  new reader option is a `LineOptions` field and the declarations in
-  `appTypeDeclarations.ts`. A reader lives for the call that opened it, and a
+  new reader option is a `LineOptions` field and `openLines`'s row in
+  `docs/frameos-api.json`. A reader lives for the call that opened it, and a
   temp file stays on the card while a reader holds its spool.
 
 ## Async JavaScript: `docs/async-js.md`
@@ -1391,8 +1423,9 @@
   everywhere. A slow scene is usually a render waiting on the network: move
   the wait into `<img src>`, `useFetch` or an async `init()`, never a
   `setNextSleep` loop around a synchronous `fetchImage` (what froze the Scene
-  store, 2026-11-15). Not in the scene guide or `appTypeDeclarations.ts` yet:
-  making it public is those two plus the AI evals.
+  store, 2026-11-15). Not in the scene guide or `appTypeDeclarations.ts` yet
+  (`published: false` in `docs/frameos-api.json`): making it public is its rows
+  there, the guide, plus the AI evals.
 - **A body bigger than memory is read in pieces**: `fetch(url, { onChunk })`
   (the doc's "A response in pieces"; `fetch.chunks` says a runtime has it).
   An ESP32's I/O task reads the body off the socket a piece at a time

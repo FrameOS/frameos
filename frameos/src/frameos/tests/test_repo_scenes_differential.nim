@@ -54,7 +54,8 @@ let networkApps = toHashSet([
   # places they look up (Weather year, then World clock, slipped past the
   # self-determinism bracket on CI, PR #1206, 2026-12-02); the Map sample's
   # tiles (maps.frameos.net) and The news, painted's BBC feed the same way
-  "openMeteo", "weatherYear", "worldTimes", "placeLookup", "weatherPainter",
+  "weatherDial", "weatherHorizon", "weatherWords", "weatherWindow",
+  "weatherYearChart", "worldClock", "sunAndMoon", "weatherPainter",
   "map", "newsPainter"
 ])
 let hostOnlyApps = toHashSet(["chromiumScreenshot", "rstpSnapshot"])

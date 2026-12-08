@@ -29,8 +29,10 @@
 ## A scene drawn into a rectangle of the panel's buffer (a layout's hole, a
 ## split's panel) keeps a record of its own, for that rectangle. Taken off the
 ## shelf when the scene is about to draw there (`takePanelRegion`); a rectangle
-## whose pixels came from elsewhere takes its record off the same way, and
-## every record goes when the buffers stop showing what they were showing
+## whose pixels came from elsewhere takes its record off the same way, unless
+## they came from another of the panel's buffers by that buffer's record
+## (`restorePanelRegion`: the record comes with the pixels), and every record
+## goes when the buffers stop showing what they were showing
 ## (`forgetPanelFrames`, called on a scene switch and when something draws over
 ## the canvas).
 ##
@@ -353,6 +355,61 @@ proc canvasRects(base: HeldFrame, parsed: Svg, target: Image): seq[tuple[x, y, w
       let r = pictureArea(p, area, target)
       if r.w > 0 and r.h > 0:
         result.add r
+
+proc restorePanelRegion*(view: Image, source: pointer): bool =
+  ## `view`, a rectangle of the buffer this render began on, is to show what
+  ## the panel's buffer `source` holds there: a scene that is not due this
+  ## pass, in a buffer that is a frame or two behind on it (scene_rhythm's
+  ## restore). By the two buffers' records of that rectangle only what differs
+  ## between their frames is copied, and this buffer's record becomes the
+  ## source's, so the scene's next render here repaints its damage.
+  ##
+  ## Before, the whole rectangle was copied and left without a record: a window
+  ## of the SenseCAP Indicator's desktop was 21 to 28 ms of copy in the render
+  ## of every tap (its buffer had no record, so the frame came in whole from
+  ## another one first) and 24 ms in each of the two passes after it, which
+  ## brought the other buffers up to date (2026-12-08).
+  ##
+  ## False, and nothing done: no record of `source` to go by. The caller copies
+  ## the rectangle, and it has no record.
+  if panelBuffer.isNil or view.isNil or not view.isView or view.bufferPointer != panelBuffer or
+      source.isNil or source == panelBuffer or panelBufferGeneration.isNil:
+    return false
+  var at = -1
+  for i in countdown(heldFrames.high, 0):
+    template frame: untyped = heldFrames[i] # not a copy: it holds a seq
+    if frame.buffer == source and frame.isRegion and frame.origin == view.origin and
+        frame.width == view.width and frame.height == view.height:
+      at = i
+      break
+  if at < 0 or panelBufferGeneration(source) != heldFrames[at].generation.int64:
+    return false
+  let
+    theirs = heldFrames[at].svg
+    shown = heldFrames[at].canvases
+    generation = heldFrames[at].generation
+    own = view.regionRecord
+  var rects = @[(x: 0, y: 0, w: view.width, h: view.height)]
+  if own >= 0:
+    if heldFrames[own].generation == panelGeneration:
+      let found = damageRects(heldFrames[own].svg, theirs, view.width, view.height, MaxRepaints)
+      if not found.full:
+        rects = found.rects
+        rects.add canvasRects(heldFrames[own], theirs, view)
+    heldFrames.delete(own)
+  for r in rects:
+    if r.w > 0 and r.h > 0:
+      view.copyRectIn(source, r)
+  if panelBufferGeneration(source) != generation.int64:
+    # Written while it was copied (a press lit at once, the loading mark): the
+    # copies may hold it, so the rectangle has no record and the scene's next
+    # render here starts from another buffer's frame.
+    return true
+  if heldFrames.len >= MaxHeldFrames:
+    heldFrames.delete(0)
+  heldFrames.add(HeldFrame(buffer: panelBuffer, generation: panelGeneration, isRegion: true,
+    origin: view.origin, width: view.width, height: view.height, svg: theirs, canvases: shown))
+  true
 
 proc forgetPanelFrames*() =
   ## Nothing a buffer held is known any more (a panel or size change).

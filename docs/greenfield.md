@@ -428,8 +428,9 @@ first, as the canvas is taken before Wi-Fi today.
   (92 routes), the Wi-Fi portal and supplicant control, upgrades, mounts,
   video and the cloud client: the setting in which refs crossed threads.
 - Of the cloud contract's 45 settings keys, 13 apply to both device kinds,
-  9 to Linux alone and 23 to the ESP32 alone; per key, the settings are
-  written by hand in six places (17.9 KB of the image).
+  9 to Linux alone and 23 to the ESP32 alone; per key, the settings were
+  written by hand in six places (17.9 KB of the image; one table since
+  step 5.3).
 
 **Greenfield.** The engine is single-threaded on every host, as the ESP32's
 render task is, and its workers exchange plain messages. On Linux, network,
@@ -1042,7 +1043,7 @@ In Nim where the code is Nim today, written to carry over to C.
     are queued as text anyway); the palette, colours, keyboard layout and
     event map stay JSON documents read once when they change (they are
     stored as text, and parsing them in C would only move the parse).
-- [ ] **2.6 One description of the `frameos` API.** A table of every call
+- [x] **2.6 One description of the `frameos` API.** A table of every call
   (name, argument kinds, result, permission, the hosts that have it)
   generates `appTypeDeclarations.ts`, the scene guide's API section and the
   check `generate_scene_guide.py` runs today against the runtime's object.
@@ -1050,6 +1051,27 @@ In Nim where the code is Nim today, written to carry over to C.
   tables and argument decoding, so `app_runtime.nim`'s 148 KB is ported as
   the work each call does and not as 76 hand-written readers of arguments.
   Start it here: every native 2.2 touches gets its row.
+  - **Done (2026-12-07)**, `docs/frameos-api.json`: the 56 published members of
+    `frameos` (`ops` a namespace of five), `app`, the 28 `app.frame` keys and the
+    globals, each call's overloads with its arguments and result by kind (what
+    a binding reads off the value: string, number, object read field by field,
+    an image or stream reference, a typed array, ...) and by TypeScript type,
+    an options object written one field a line as `fields` of their own kinds,
+    the permission it takes and the hosts where it does its work; the async
+    API (`frameos.sleep`, `useFetch`, `fetch`, the timers, `AbortController`)
+    is in it as `published: false`. `generate_frameos_api.py` writes
+    `frameosApi.gen.ts` (the `app`, `frameos` and globals declarations,
+    byte for byte what was written by hand) and refuses when `sceneAccess.ts`
+    would not detect a permission the table gives; the scene guide adds a
+    table of what is not on every frame or takes a permission. The regex
+    check of the prelude in `generate_scene_guide.py` became
+    `test_frameos_api_table.nim`, which asks the runtime itself (its
+    `frameos` object and `ops`, `app`, `app.frame`, the context against the
+    events contract, the globals). A fourth copy, the cloud AI context's
+    hand-written declarations (stale: it had no `dispatch`, `canvas`, `frame`,
+    `store`, ...), now reads the guide's. 0 B of the image: nothing
+    in the runtime changed. What 5.5 adds: the natives' names beside each
+    row and binding tables generated from the kinds.
 
 ## Step 3: the system runtime and memory (decisions 2 and 6)
 
@@ -1192,10 +1214,34 @@ is by that table: the biggest pieces that stay are pixie, the bridge and
   supplicant control, upgrades, mounts and the privileged worker leave the
   engine's process, which keeps one thread for scene work and I/O workers
   that exchange plain values.
-- [ ] **5.3 Settings as one table.** The cloud contract's `settings` (type,
+- [x] **5.3 Settings as one table.** The cloud contract's `settings` (type,
   rule, profiles, restart: already there) generates the readers, the
   validators and the appliers in C and Nim; delete the per-key code
   (17.9 KB).
+  - **Done (2026-12-07)**: `embedded/esp32/settings-store.json` is 74 rows
+    (every scalar setting: field, type, NVS key, console name, contract key,
+    frame.json key, flags), the contract gives each its range, enum and
+    restart, and `generate_cloud_contract.py` writes them into
+    `fos_settings_store_gen.h` (a generator that refuses an esp32 contract
+    key no row and no `byHand` reason carries). `fos_settings_table.c`
+    (pure, host-tested: 5,705 checks) walks it in the places the per-key
+    code was: the defaults and NVS load / save (`fos_config.c`), the
+    console's `set` (`cmd_set`), the backend poll (`fos_settings_apply`),
+    the cloud's `set_settings` (`ws_handle_set_settings`, which now restores
+    RAM too when it refuses), the change log line
+    (`fos_settings_describe_changes`) and the hello's `hardware` report. What
+    is really per key stays by hand beside the walk: presets, rotate,
+    scaling, render scale, colours, palette, time zone, event map, buttons,
+    the USB disk's folder and file, admin login, TLS, pin lists. The ESP32
+    S3 image: 3,459,488 → 3,454,176 B (−5,312: the per-key code −11.0 KB,
+    its strings about −1.9 KB net, the table and its walker +7.6 KB). On the bench SenseCAP a
+    console `set`, a bench-backend push and a reboot all held, and the
+    previous image read the NVS it left unchanged. The Linux side was a
+    table already (`validateContractSetting`, `frameApiKeyMap`); the Nim
+    half of "C and Nim" is that. `fos_http_status_json` (the `usb_api
+    status` document, about eight settings among its facts) and the frame
+    page's apply (`fos_frame_settings.c`, per-key hardware conditions) are
+    left as they are.
 - [ ] **5.4 The device agent in C on both.** The ESP32 shell's plane-facing
   modules made portable behind a platform layer (HTTP serving, a WebSocket
   client, TLS, storage): the cloud client first (`fos_cloud.c` replaces
