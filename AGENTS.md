@@ -172,9 +172,14 @@
   the editor, and a save, a preview and the AI get the scene as written.
   "Main app" in the scene settings (temporary) picks which of a scene's apps
   is the scene, or none for a diagram; a diagram made one app loses its
-  nodes. No plane lowers the form for an older runtime yet (the doc's "What is not
-  there yet" has the order): until one does, a runtime before the first that
-  reads it must never be sent one.
+  nodes. Both planes hold such a scene as written and read its nodes through
+  `scene_nodes` (`app/utils/scene_app.py`) / `sceneNodes`. A runtime from
+  before `firstRuntime` (2026.12.3, in the corpus) is sent the graph by
+  `scenes_for_runtime` / `scenesForRuntime`, where retired apps are lowered
+  too: a new path to a device goes through them. The store's `scenes.json`
+  route serves the graph unless asked `?app=1`, because a frame with no
+  plane installs from it and says nothing of its runtime: a new first-party
+  reader of that route asks `?app=1`.
 
 ## Scene events: the contract is `docs/events-contract.json`
 

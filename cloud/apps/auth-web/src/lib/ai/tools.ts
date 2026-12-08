@@ -37,6 +37,7 @@ import {
 import type { ResponsesToolDefinition } from "./openai";
 import { retireAppsInScenes, withRetiredAppsReplaced } from "../retired-apps";
 import { formatLintIssues, lintScenes, type LintIssue } from "./scene-lint";
+import { sceneNodes } from "../../../../../../frontend/src/utils/sceneApp";
 import { currentSceneAssignments, maxScenesPerFrame } from "../frame-scenes";
 import {
   declaredServiceSettingGroups,
@@ -871,7 +872,7 @@ function newIssues(issues: LintIssue[], baseline: LintIssue[]): LintIssue[] {
 function partialSceneIssue(current: JsonObject, delivered: JsonObject): string | undefined {
   const ids = (scene: JsonObject) =>
     new Set(
-      (Array.isArray(scene.nodes) ? scene.nodes : [])
+      sceneNodes(scene)
         .map((node) => (node as JsonObject)?.id)
         .filter((id): id is string => typeof id === "string"),
     );
@@ -919,7 +920,7 @@ function coerceDeliveredScenes(rawScenes: unknown): unknown[] {
       return entry.scenes;
     }
     // A single scene object, unwrapped.
-    if (entry.nodes !== undefined || entry.id !== undefined || entry.name !== undefined) {
+    if (entry.nodes !== undefined || entry.app !== undefined || entry.id !== undefined || entry.name !== undefined) {
       return [entry];
     }
   }

@@ -25,7 +25,7 @@ export function ForkSceneButton({
     setState("busy");
     try {
       const scenesResponse = await fetch(
-        `/api/store/scenes/${sceneId}/scenes.json`,
+        `/api/store/scenes/${sceneId}/scenes.json?app=1`,
       );
       if (!scenesResponse.ok) {
         setState("error");

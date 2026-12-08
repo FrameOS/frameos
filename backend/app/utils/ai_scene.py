@@ -10,6 +10,7 @@ from app.config import config
 from app.utils.ai_catalog import AiCatalogItem
 from app.utils.scene_guide_gen import SCENE_GUIDE
 from app.utils.posthog import get_posthog_client, llm_analytics_enabled
+from app.utils.scene_app import scene_app_key, scene_edges, scene_nodes
 
 # The cloud's default too (cloud/apps/auth-web/src/lib/ai/openai.ts): the chat
 # loop is one on both planes, and gpt-6.1-terra beat gpt-5.5 and gpt-5.6-terra
@@ -90,8 +91,8 @@ def format_frame_scene_summary(scenes: list[dict[str, Any]] | None) -> str:
             continue
         scene_id = scene.get("id")
         scene_name = scene.get("name") or scene_id or "Untitled scene"
-        nodes = scene.get("nodes") or []
-        edges = scene.get("edges") or []
+        nodes = scene_nodes(scene)
+        edges = scene_edges(scene)
         app_keywords: list[str] = []
         if isinstance(nodes, list):
             for node in nodes:
@@ -687,8 +688,9 @@ def validate_scene_payload(payload: dict[str, Any]) -> list[str]:
             continue
         scene_id = scene.get("id")
         scene_name = scene.get("name")
-        nodes = scene.get("nodes")
-        edges = scene.get("edges")
+        # A scene that is one app is checked as the graph it stands for.
+        nodes = scene_nodes(scene) if scene_app_key(scene) else scene.get("nodes")
+        edges = scene_edges(scene) if scene_app_key(scene) else scene.get("edges")
         settings = scene.get("settings") or {}
         if not scene_id or not scene_name:
             issues.append(f"Scene {index} is missing id or name.")

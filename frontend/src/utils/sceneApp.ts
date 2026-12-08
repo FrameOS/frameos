@@ -5,12 +5,16 @@
 // nodes. The runtime runs it as that app; what it stands for, for a reader
 // that asks about nodes and for a runtime too old to read `app`, is the
 // graph `render` -> `image` (render/image, stretched) <- `app`.
-// docs/scene-app-fixtures.json pins that graph and which scenes are one
-// app; the runtime (frameos/src/frameos/scene_app.nim) replays it too.
+// docs/scene-app-fixtures.json pins that graph, which scenes are one app
+// and what each runtime is sent; the runtime (frameos/src/frameos/scene_app.nim)
+// and the backend (backend/app/utils/scene_app.py) replay it too.
 //
 // A reader of a scene's nodes asks `sceneNodes` / `sceneEdges`, never
 // `scene.nodes`: a scene that is one app has none. The scene says it is one
 // app; nothing here takes a graph for one by its shape.
+
+/** The first runtime that reads `app` (#1268); an older one is sent the graph. */
+export const SCENE_APP_FIRST_RUNTIME = '2026.12.3'
 
 type JsonObject = Record<string, any>
 

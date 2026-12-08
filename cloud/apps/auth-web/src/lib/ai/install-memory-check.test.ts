@@ -89,7 +89,7 @@ describe("installing on a frame that renders in a few megabytes", () => {
       },
     ]);
     // The version it would install was read, and nothing else was asked of the API.
-    expect(seen).toEqual([`GET /api/store/scenes/${storeSceneId}/scenes.json?version=3`]);
+    expect(seen).toEqual([`GET /api/store/scenes/${storeSceneId}/scenes.json?app=1&version=3`]);
     await tools.close();
   });
 

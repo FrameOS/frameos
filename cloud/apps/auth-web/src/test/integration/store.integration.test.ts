@@ -1654,6 +1654,55 @@ describe("store publish and distribution", () => {
     expect((await readJson(forked)).error).toBe("scene_requires_compilation");
   });
 
+  it("serves a scene that is one app as its graph, and as written to a caller that reads it", async () => {
+    const { accessToken } = await linkClient(publishScopes);
+    const config = JSON.stringify({ name: "Clock", output: [{ name: "image", type: "image" }] });
+    const scenes = [
+      {
+        app: "clock",
+        apps: { clock: { sources: { "app.tsx": "export function get() { return <div /> }", "config.json": config } } },
+        fields: [],
+        id: "scene-1",
+      },
+    ];
+    const published = await readJson(
+      await publish(accessToken, {
+        content_base64: templateZip({ scenes }).toString("base64"),
+        visibility: "public",
+      }),
+    );
+    const sceneId = (published.scene as Record<string, unknown>).id as string;
+    cookieJar.clear();
+
+    // A frame with no plane installs from here and says nothing of its
+    // runtime, which may be from before `app` (docs/scene-apps.md): the graph.
+    const plain = await getScenesJson(request(`/api/store/scenes/${sceneId}/scenes.json`, "GET"), ctx(sceneId));
+    expect(plain.status).toBe(200);
+    const [asGraph] = (await plain.json()) as Record<string, unknown>[];
+    expect("app" in (asGraph ?? {})).toBe(false);
+    expect((asGraph?.nodes as { data: { keyword: string } }[]).map((node) => node.data.keyword)).toEqual([
+      "render",
+      "clock",
+      "render/image",
+    ]);
+    expect((asGraph?.edges as unknown[]).length).toBe(2);
+
+    // A caller that reads the form asks for it as it is written.
+    const written = await getScenesJson(
+      request(`/api/store/scenes/${sceneId}/scenes.json?app=1`, "GET"),
+      ctx(sceneId),
+    );
+    expect(written.status).toBe(200);
+    // As written: `app` and no nodes, stamped with where it came from (the
+    // store also writes the app's permissions list into its config.json).
+    const [asWritten] = (await written.json()) as Record<string, unknown>[];
+    expect(asWritten?.app).toBe("clock");
+    expect("nodes" in (asWritten ?? {})).toBe(false);
+    expect("edges" in (asWritten ?? {})).toBe(false);
+    expect(Object.keys((asWritten?.apps ?? {}) as object)).toEqual(["clock"]);
+    expect((asWritten?.origin as { storeSceneId: string }).storeSceneId).toBe(sceneId);
+  });
+
   it("serves scenes.json for the live preview with download access rules", async () => {
     const { accessToken } = await linkClient(publishScopes);
     const scenes = [

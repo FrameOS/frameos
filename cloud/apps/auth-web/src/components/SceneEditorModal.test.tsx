@@ -770,7 +770,7 @@ describe("SceneEditorModal versions", () => {
     ]);
     expect(versionOptions()).toEqual(["v2 (latest) — Warmer palette", "v1", "──────", "Manage versions…"]);
     expect(versionSelect().value).toBe("2");
-    expect(scenesJsonUrls()).toEqual(["/api/store/scenes/scene-1/scenes.json"]);
+    expect(scenesJsonUrls()).toEqual(["/api/store/scenes/scene-1/scenes.json?app=1"]);
     expect(screen.getByRole("link", { name: /Download \.zip/ }).getAttribute("href")).toBe(
       "/api/store/scenes/scene-1/download",
     );
@@ -781,8 +781,8 @@ describe("SceneEditorModal versions", () => {
     expect(versionSelect().value).toBe("1");
     await waitFor(() => expect(screen.getByTestId("editor").dataset.scenes).toBe(JSON.stringify(v1Scenes)));
     expect(scenesJsonUrls()).toEqual([
-      "/api/store/scenes/scene-1/scenes.json",
-      "/api/store/scenes/scene-1/scenes.json?version=1",
+      "/api/store/scenes/scene-1/scenes.json?app=1",
+      "/api/store/scenes/scene-1/scenes.json?app=1&version=1",
     ]);
     // The newest version's URL is the same before and after a save, so it
     // never comes from the browser's cache (a page opened just after a save
@@ -843,7 +843,7 @@ describe("SceneEditorModal versions", () => {
     window.history.replaceState(null, "", "/s/clock?version=1");
     render(<SceneEditorModal info={info} pinnedVersion={1} sceneId="scene-1" versions={versions} />);
     await screen.findByTestId("editor");
-    expect(scenesJsonUrls()).toEqual(["/api/store/scenes/scene-1/scenes.json?version=1"]);
+    expect(scenesJsonUrls()).toEqual(["/api/store/scenes/scene-1/scenes.json?app=1&version=1"]);
     expect(versionSelect().value).toBe("1");
     await waitFor(() => expect(screen.getByTestId("editor").dataset.scenes).toBe(JSON.stringify(v1Scenes)));
     fireEvent.click(screen.getByRole("button", { name: "Install" }));

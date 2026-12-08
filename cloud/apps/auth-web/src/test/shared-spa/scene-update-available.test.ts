@@ -120,7 +120,7 @@ describe("cloud: a store scene the frame holds an older version of", () => {
           ],
         });
       }
-      const scenesJson = url.match(/\/scenes\.json(?:\?version=(\d+))?$/);
+      const scenesJson = url.match(/\/scenes\.json\?app=1(?:&version=(\d+))?$/);
       if (scenesJson) {
         return Response.json(sceneJson(scenesJson[1] ? Number(scenesJson[1]) : 5));
       }
@@ -137,7 +137,7 @@ describe("cloud: a store scene the frame holds an older version of", () => {
 
     await waitFor(() => expect(logic.values.sceneUpdateVersions).toEqual({ "rt-1": "5" }));
     // v3 is what the frame runs: that is what the workspace fetched…
-    expect(calls(/scenes\.json/)).toEqual([`GET /api/store/scenes/${storeSceneId}/scenes.json?version=3`]);
+    expect(calls(/scenes\.json/)).toEqual([`GET /api/store/scenes/${storeSceneId}/scenes.json?app=1&version=3`]);
     // …and what its origin line says.
     expect(logic.values.installedScenes[0]?.origin?.version).toBe("3");
     expect(logic.values.installedScenes[0]?.nodes.map((node) => node.id)).toEqual(["render"]);
@@ -245,7 +245,7 @@ describe("cloud: several scenes with an update", () => {
           })),
         });
       }
-      const scenesJson = url.match(/\/scenes\/([^/]+)\/scenes\.json(?:\?version=(\d+))?$/);
+      const scenesJson = url.match(/\/scenes\/([^/]+)\/scenes\.json\?app=1(?:&version=(\d+))?$/);
       if (scenesJson) {
         const [scene] = sceneJson(scenesJson[2] ? Number(scenesJson[2]) : 5) as Record<string, unknown>[];
         const other = scenesJson[1] === otherStoreSceneId;
@@ -290,7 +290,7 @@ describe("cloud: several scenes with an update", () => {
     const store = apiFetchMock.getMockImplementation()!;
     apiFetchMock.mockImplementation(async (input, init) => {
       const url = String(input);
-      if (url.includes(`/scenes/${otherStoreSceneId}/scenes.json`) && !url.endsWith("?version=3")) {
+      if (url.includes(`/scenes/${otherStoreSceneId}/scenes.json`) && !url.endsWith("&version=3")) {
         const [scene] = sceneJson(5) as Record<string, unknown>[];
         return Response.json([
           {

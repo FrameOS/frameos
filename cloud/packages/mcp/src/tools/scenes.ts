@@ -9,6 +9,7 @@ import {
   sceneSourceSchema,
   storeRepository,
 } from "./scene-source";
+import { sceneEdges, sceneNodes } from "../../../../../frontend/src/utils/sceneApp";
 
 // Scenes: the account's own (private or published) and the public store.
 // One id space — a store scene id names both — so scene_get_content,
@@ -54,11 +55,11 @@ const storeCategoryList = storeCategories.join("|");
 
 function sceneStats(scenes: Record<string, unknown>[]) {
   return scenes.map((scene) => ({
-    edges: Array.isArray(scene.edges) ? scene.edges.length : 0,
+    edges: sceneEdges(scene).length,
     fields: Array.isArray(scene.fields) ? scene.fields.length : 0,
     id: scene.id,
     name: scene.name,
-    nodes: Array.isArray(scene.nodes) ? scene.nodes.length : 0,
+    nodes: sceneNodes(scene).length,
   }));
 }
 
@@ -67,7 +68,8 @@ export function registerSceneTools(server: McpServer, ctx: ToolContext) {
 
   const fetchContent = (id: string, version?: number) =>
     api.json<Record<string, unknown>[]>("GET", `/api/store/scenes/${id}/scenes.json`, {
-      query: { version },
+      // `app`: a scene that is one app as it is written (docs/scene-apps.md).
+      query: { app: 1, version },
     });
 
   server.registerTool(

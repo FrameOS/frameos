@@ -53,6 +53,7 @@ from app.models.log import new_log
 from app.redis import get_redis
 from app.utils.network import guarded_transport
 from app.utils.rate_limit import hit_rate_limit
+from app.utils.scene_app import scene_app_key
 from . import api_public
 
 __all__ = ["api_frame_panel_scenes", "api_panel_scenes"]
@@ -103,7 +104,9 @@ def store_provider_url(db: Session) -> str | None:
 async def fetch_store_scenes(provider_url: str, store_scene_id: str) -> list[dict[str, Any]]:
     """A public store scene's newest scenes.json, each scene stamped by the
     store with its `origin`. Raises HTTPException with the reason."""
-    url = f"{provider_url}/api/store/scenes/{store_scene_id}/scenes.json"
+    # `app=1`: a scene that is one app as it is written (docs/scene-apps.md);
+    # what the frame is sent is decided by its runtime (scenes_for_runtime).
+    url = f"{provider_url}/api/store/scenes/{store_scene_id}/scenes.json?app=1"
     try:
         async with httpx.AsyncClient(timeout=30, transport=guarded_transport()) as client:
             async with client.stream("GET", url) as response:
@@ -279,7 +282,7 @@ def _remap_scene_ids(scene: dict[str, Any], ids: dict[str, str]) -> dict[str, An
     has them under: scene nodes (a split's panels), and the `sceneId` a
     dispatch or event node names (frontend utils/duplicateScenes.ts
     remapSceneIds, for the shapes a store scene uses)."""
-    if not ids or not isinstance(scene.get("nodes"), list):
+    if not ids or not isinstance(scene.get("nodes"), list) or scene_app_key(scene):
         return scene
     nodes = []
     for node in scene["nodes"]:
@@ -299,8 +302,9 @@ def _remap_scene_ids(scene: dict[str, Any], ids: dict[str, str]) -> dict[str, An
 
 def _carried(old: dict[str, Any], new: dict[str, Any]) -> dict[str, Any]:
     """`new` in place of `old`: the frame's name for it, its default flag,
-    button map, layout and the values set on it stay."""
-    return {
+    button map, layout and the values set on it stay. A new version that is
+    one app (docs/scene-apps.md) carries its `app` and no graph."""
+    carried = {
         **old,
         "nodes": new.get("nodes"),
         "edges": new.get("edges"),
@@ -310,6 +314,12 @@ def _carried(old: dict[str, Any], new: dict[str, Any]) -> dict[str, Any]:
         "settings": new.get("settings"),
         "origin": new.get("origin"),
     }
+    carried.pop("app", None)
+    if scene_app_key(new):
+        carried.pop("nodes", None)
+        carried.pop("edges", None)
+        carried["app"] = new["app"]
+    return carried
 
 
 def updated_scenes(saved: list[Any], store_scene_id: str, new_scenes: list[dict[str, Any]]) -> list[Any]:

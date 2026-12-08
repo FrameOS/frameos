@@ -210,6 +210,7 @@ from app.drivers.devices import apply_device_config_defaults, apply_device_gpio_
 from app.api.project_scope import project_get_or_404
 from app.api.firmware_release import latest_published_provisioning_assets
 from app.tenancy import current_project_id, get_user_project
+from app.utils.scene_app import scene_app_key, scene_nodes
 from . import api_project, api_open, api_public
 
 REMOTE_TASK_TRANSPORTS = {"auto", "remote", "agent", "ssh"}
@@ -924,7 +925,7 @@ def _validate_upload_scenes_payload(
         _bad_request(bad_app_configs)
 
     for scene in scenes:
-        nodes = scene.get("nodes") or []
+        nodes = scene_nodes(scene) if scene_app_key(scene) else (scene.get("nodes") or [])
         if not isinstance(nodes, list):
             _bad_request(f"Scene '{scene.get('id')}' has invalid nodes list")
         for node in nodes:

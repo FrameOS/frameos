@@ -208,7 +208,7 @@ describe("cloud: a deploy from the drawer moves the ticked store scenes in its p
       if (url === `/api/frames/${frameId}/scenes` && method === "POST") {
         return Response.json({ ok: true });
       }
-      const scenesJson = url.match(/\/scenes\.json(?:\?version=(\d+))?$/);
+      const scenesJson = url.match(/\/scenes\.json\?app=1(?:&version=(\d+))?$/);
       if (scenesJson) {
         const version = scenesJson[1] ? Number(scenesJson[1]) : 5;
         return Response.json([

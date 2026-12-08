@@ -43,6 +43,7 @@ from app.models.log import new_log
 from app.redis import get_redis
 from app.utils.rate_limit import hit_rate_limit
 from app.utils.scene_layouts import scene_layout_problem
+from app.utils.scene_app import scene_nodes
 from . import api_public
 
 __all__ = ["api_frame_panel_code", "api_panel_code", "declared_grants", "grants_widened_by"]
@@ -123,7 +124,7 @@ def declared_grants(scene: Any) -> tuple[set[str], set[str]]:
     all_sources = [_object(app).get("sources") for app in _object(scene.get("apps")).values()]
     configs = [_config_of(sources) for sources in all_sources]
     builtins: dict[str, dict] | None = None
-    for node in scene.get("nodes") if isinstance(scene.get("nodes"), list) else []:
+    for node in scene_nodes(scene):
         node = _object(node)
         if node.get("type") != "app":
             continue

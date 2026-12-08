@@ -604,7 +604,8 @@ export async function fetchStoreSceneScenesJson(
   version?: number | null
 ): Promise<FrameScene[] | null> {
   try {
-    const query = version ? `?version=${version}` : ''
+    // `app=1`: a scene that is one app as it is written (docs/scene-apps.md).
+    const query = version ? `?app=1&version=${version}` : '?app=1'
     const response = await apiFetch(`/api/store/scenes/${storeSceneId}/scenes.json${query}`)
     if (!response.ok) {
       return null

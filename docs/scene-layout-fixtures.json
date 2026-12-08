@@ -870,6 +870,40 @@
         }
       },
       "problem": "yield"
+    },
+    {
+      "name": "written as one app (docs/scene-apps.md), with a yield",
+      "scene": {
+        "id": "s",
+        "name": "S",
+        "app": "ui",
+        "apps": {
+          "ui": {
+            "sources": {
+              "app.tsx": "export function get(app) { return <div><yield /></div> }",
+              "config.json": "{}"
+            }
+          }
+        }
+      },
+      "problem": null
+    },
+    {
+      "name": "written as one app, with no yield",
+      "scene": {
+        "id": "s",
+        "name": "S",
+        "app": "ui",
+        "apps": {
+          "ui": {
+            "sources": {
+              "app.tsx": "export function get(app) { return <div /> }",
+              "config.json": "{}"
+            }
+          }
+        }
+      },
+      "problem": "yield"
     }
   ]
 }
