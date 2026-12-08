@@ -177,20 +177,28 @@ suite "a scene that is one app runs with no program":
     check renderOnce(scene)[5, 5].b > 200
 
   test "an app that throws: the same painted error and the same log lines":
-    let both = renderBoth("tests/scene-app/throws", compact("tests/scene-app/throws",
-      "export function get() { throw new Error('feed returned HTTP 403') }", "app.ts"), testConfig(64, 48))
-    check samePixels(both.direct, both.program)
-    check comparable(both.directLog) == comparable(both.programLog)
-    check "feed returned HTTP 403" in $both.directLog
-
-  test "an app that returns no picture: the same error, painted and logged":
-    for k, source in ["export function get() { return 'no picture' }",
-                      "export function get() { return null }"]:
-      let id = "tests/scene-app/nothing" & $k
-      let both = renderBoth(id, compact(id, source, "app.ts"), testConfig(64, 48))
+    # As a Pi runs it, and as an ESP32 does (the error painted into the live
+    # canvas there, by the graph too).
+    for embedded in [false, true]:
+      setSimulatedEmbedded(embedded)
+      let both = renderBoth("tests/scene-app/throws", compact("tests/scene-app/throws",
+        "export function get() { throw new Error('feed returned HTTP 403') }", "app.ts"), testConfig(64, 48))
       check samePixels(both.direct, both.program)
       check comparable(both.directLog) == comparable(both.programLog)
-      check both.directLog.len > 0
+      check "feed returned HTTP 403" in $both.directLog
+    setSimulatedEmbedded(false)
+
+  test "an app that returns no picture: the same error, painted and logged":
+    for embedded in [false, true]:
+      setSimulatedEmbedded(embedded)
+      for k, source in ["export function get() { return 'no picture' }",
+                        "export function get() { return null }"]:
+        let id = "tests/scene-app/nothing" & $k
+        let both = renderBoth(id, compact(id, source, "app.ts"), testConfig(64, 48))
+        check samePixels(both.direct, both.program)
+        check comparable(both.directLog) == comparable(both.programLog)
+        check both.directLog.len > 0
+    setSimulatedEmbedded(false)
 
   test "the debug profile names the same nodes":
     let both = renderBoth("tests/scene-app/profile", compact("tests/scene-app/profile",
