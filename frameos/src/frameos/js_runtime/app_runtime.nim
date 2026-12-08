@@ -26,6 +26,7 @@ import frameos/utils/asset_colors
 import frameos/utils/dither
 import frameos/utils/exif
 import frameos/utils/image
+import frameos/utils/resample
 import frameos/utils/svg_frames
 import frameos/utils/qr
 import frameos/utils/canvas_log
@@ -118,6 +119,8 @@ type
     reload*: proc (): JsonNode
     settingsKeys*: seq[string]
     assetGrant*: JsAssetGrant
+    when not defined(frameosEmbedded):
+      filesGrant*: bool      ## "files": lists and loads pictures of any folder (anyFolderPath)
     frameGrant*: bool
       ## config.json `permissions` asks for "frame": `frameos.frame`, the frame
       ## page's facts and powers (docs/terminal.md). Installing the scene is
@@ -1448,6 +1451,46 @@ proc boxOf(options: JsonNode): PictureBox {.noinline.} =
     for i in 0 .. 3:
       result[i] = box[i].getFloat().float32
 
+when defined(frameosEmbedded):
+  template unofferedCanvas(e: JsAppEvalEnv): Image = Image(nil)
+else:
+  proc unofferedCanvas(e: JsAppEvalEnv): Image =
+    ## What an app's picture is placed in when the planner offered no canvas
+    ## (it is off, or the edge cannot fuse): on a host a picture of the size
+    ## the app's is drawn at, clear, which the consumer draws over the
+    ## canvas. The materialized floor of docs/value-pipeline.md (principles 3
+    ## and 4): the app's placement stands either way. A device has no room
+    ## for a second picture of its panel's size, and there the offer is all
+    ## there is: nil, and no code for it in the image.
+    if not e.context.isNil and e.context.event == "render":
+      result = newImage(e.owner.contextImageWidth(e.context), e.owner.contextImageHeight(e.context))
+
+proc appCanvas(e: JsAppEvalEnv): Image {.noinline.} =
+  ## The canvas of this render, taken for the app to put pictures in (which
+  ## paints the background it is owed) and kept for the next one that asks
+  ## this render; nil where there is none (an event, init(); on a device, a
+  ## render that offers none).
+  let context = e.context
+  if context.isNil:
+    return nil
+  result = e.runtime.boxCanvas
+  if result.isNil:
+    result =
+      if e.owner.offeredDecodeTargetSize(context).width == 0: e.unofferedCanvas()
+      else: e.owner.takeDecodeTarget(context).image
+    e.runtime.boxCanvas = result
+
+proc boxView(e: JsAppEvalEnv, canvas: Image, box: PictureBox): Image {.noinline.} =
+  ## The rectangle `box` of the canvas, given in the app's pixels: in the
+  ## panel's, and inside the canvas (a view of nothing is none).
+  let
+    scale = e.runtime.jsxScale(e.owner)
+    x = clamp(int(box[0] * scale + 0.5), 0, canvas.width - 1)
+    y = clamp(int(box[1] * scale + 0.5), 0, canvas.height - 1)
+    w = clamp(int(box[2] * scale + 0.5), 1, canvas.width - x)
+    h = clamp(int(box[3] * scale + 0.5), 1, canvas.height - y)
+  canvas.view(x, y, w, h)
+
 proc offerBox(e: JsAppEvalEnv, box: PictureBox): Image {.noinline.} =
   ## `box` on a picture with a `fit` (docs/jsx-ui.md "A picture in a box"):
   ## the rectangle of the canvas it is placed in. The canvas is taken here,
@@ -1459,20 +1502,10 @@ proc offerBox(e: JsAppEvalEnv, box: PictureBox): Image {.noinline.} =
   let context = e.context
   if box[2] <= 0 or box[3] <= 0 or context.isNil:
     return nil
-  result = e.runtime.boxCanvas
+  result = e.appCanvas()
   if result.isNil:
-    if e.owner.offeredDecodeTargetSize(context).width == 0:
-      return nil
-    result = e.owner.takeDecodeTarget(context).image
-    e.runtime.boxCanvas = result
-  # In the panel's pixels, and inside the canvas: a view of nothing is none.
-  let
-    scale = e.runtime.jsxScale(e.owner)
-    x = clamp(int(box[0] * scale + 0.5), 0, result.width - 1)
-    y = clamp(int(box[1] * scale + 0.5), 0, result.height - 1)
-    w = clamp(int(box[2] * scale + 0.5), 1, result.width - x)
-    h = clamp(int(box[3] * scale + 0.5), 1, result.height - y)
-  context.decodeTargetImage = result.view(x, y, w, h)
+    return nil
+  context.decodeTargetImage = e.boxView(result, box)
   context.decodeTargetNodeId = e.owner.nodeId
 
 proc fetchImageJson(e: JsAppEvalEnv, urlStr: string, options: JsonNode, forceKeep = false): JsonNode =
@@ -1576,6 +1609,14 @@ proc fetchImageJson(e: JsAppEvalEnv, urlStr: string, options: JsonNode, forceKee
       if not placed.isNil:
         scaleAndDrawImage(placed, downloaded.image, ownFit, blendMode = PlacedBlend)
         downloaded.image = placed
+    when not defined(frameosEmbedded):
+      if not keep and offeredWidth == 0 and ownFit in OwnFits:
+        # Its own fit, and no canvas was offered at all: placed in a picture
+        # of the canvas's size (unofferedCanvas).
+        let placed = e.unofferedCanvas()
+        if not placed.isNil:
+          scaleAndDrawImage(placed, downloaded.image, ownFit, blendMode = PlacedBlend)
+          downloaded.image = placed
     if not boxed.isNil:
       # In its box of the canvas: the canvas is the app's picture.
       downloaded.image = boxed
@@ -1724,6 +1765,25 @@ proc resolveAssetPath(e: JsAppEvalEnv, relPath: string, write = false, storage =
 
   return full
 
+when not defined(frameosEmbedded):
+  proc anyFolderPath(e: JsAppEvalEnv, path, storage: string): string =
+    ## `path` as it is, for the two calls that were Local Image's reach:
+    ## listing a folder and loading a picture, anywhere on the frame (a disk
+    ## mounted beside the assets folder, a share). The call says so with
+    ## `storage: "files"`, which is what a plane reads the permission off
+    ## (utils/sceneAccess.ts: an app's list follows its code). Only an
+    ## absolute path, from an app whose permissions have "files", on a frame
+    ## that does not hold every app to its scene's folder; "" for any other,
+    ## which then goes through resolveAssetPath as before (where "files" is
+    ## no storage: nothing). No other call takes one: an app still reads no
+    ## file's bytes outside the assets folder. Not on an ESP32, where every
+    ## file is in one of the frame's storages.
+    if storage == "files" and e.runtime.filesGrant and path.len > 1 and path[0] == '/' and
+        not containsPathTraversal(path):
+      let frameConfig = e.owner.frameConfig
+      if frameConfig == nil or frameConfig.js == nil or frameConfig.js.assetSandbox != "scene":
+        return normalizedPath(path)
+
 const
   EmbeddedAssetReadMaxBytes = 2 * 1024 * 1024
   AssetPathRefused = ": invalid asset path, or a write the app's permissions do not include: "
@@ -1810,7 +1870,7 @@ type AssetOptions = object
   ## every exit of one proc, and every exit destroyed them all: 625 cleanup
   ## calls, 14.8 KB of the ESP32 image for this one bridge.
   storage, entry, background: string
-  shallow, strict, text, keep, contain, cover, stretch, center, hasLength, inflate, bytes, hasPixels, hasMask, maskInflate: bool
+  shallow, strict, text, keep, whole, contain, cover, stretch, center, hasLength, inflate, bytes, hasPixels, hasMask, maskInflate: bool
   offset, length, width, height, maskOffset, maskLength: int
   box: PictureBox
   pixels, mask: RawPixels
@@ -1834,6 +1894,7 @@ proc assetOptions(ctx: ptr JSContext, data: JSValue): AssetOptions {.noinline.} 
   result.strict = options{"strict"}.getBool(false)
   result.text = options{"text"}.getBool(false)
   result.keep = options{"keep"}.getBool(false)
+  result.whole = options{"whole"}.getBool(false)
   let fit = options{"fit"}.getStr()
   result.contain = fit == "contain"
   result.cover = fit == "cover"
@@ -1890,7 +1951,18 @@ proc unreadable(path: string): bool =
 proc assetsList(ctx: ptr JSContext, e: JsAppEvalEnv, pathStr: string, data: JSValue): JSValue =
   let options = assetOptions(ctx, data)
   let root = assetsRoot(e, options.storage)
-  let dir = if root.len == 0: "" elif pathStr.len == 0: root else: resolveAssetPath(e, pathStr, storage = options.storage)
+  when defined(frameosEmbedded):
+    let dir = if root.len == 0: "" elif pathStr.len == 0: root else: resolveAssetPath(e, pathStr, storage = options.storage)
+    template cut: int = root.len + 1
+  else:
+    # A folder anywhere on the frame (`storage: "files"`) lists whole paths,
+    # which loadAssetImage takes back.
+    let
+      anywhere = anyFolderPath(e, pathStr, options.storage)
+      dir =
+        if anywhere.len > 0: anywhere elif root.len == 0: "" elif pathStr.len == 0: root
+        else: resolveAssetPath(e, pathStr, storage = options.storage)
+      cut = if anywhere.len > 0: 0 else: root.len + 1
   var files: seq[string] = @[]
   # `strict`: null when the storage cannot be read (a card that is not
   # mounted, a read that failed), which an app can tell from an empty
@@ -1908,12 +1980,12 @@ proc assetsList(ctx: ptr JSContext, e: JsAppEvalEnv, pathStr: string, data: JSVa
       for kind, entry in walkDir(dir, relative = false, checkDir = options.strict):
         let name = entry.extractFilename
         if kind in {pcDir, pcLinkToDir} and not isJunkDirName(name):
-          files.add(entry[(root.len + 1)..^1] & "/")
+          files.add(entry[cut..^1] & "/")
         elif kind in {pcFile, pcLinkToFile} and not isHiddenOrJunkFile(name):
-          files.add(entry[(root.len + 1)..^1])
+          files.add(entry[cut..^1])
     else:
       for filePath in walkDirRecNoJunk(dir, relative = false):
-        files.add(filePath[(root.len + 1)..^1])
+        files.add(filePath[cut..^1])
   files.sort()
   let arr = newJArray()
   for file in files:
@@ -2053,7 +2125,12 @@ proc assetPartImage(e: JsAppEvalEnv, full: string, options: AssetOptions): Image
     result.draw(decoded, blendMode = OverwriteBlend)
 
 proc assetFileImage(e: JsAppEvalEnv, full: string, options: AssetOptions): Image =
-  if options.width > 0 and options.height > 0:
+  if options.whole and options.width > 0 and options.height > 0:
+    # The picture whole, in its own shape, as small as still covers the size
+    # (a JPEG scaled as it decodes, never enlarged): what a view that moves
+    # over a photo is cut from, as render/zoomPan asked data/localImage for.
+    result = readImageWithDisplayBounds(full, boundWidth = options.width, boundHeight = options.height)
+  elif options.width > 0 and options.height > 0:
     # At the size asked, in the canvas's format: a browser's thumbnail of
     # a 12-megapixel photo is a scaled JPEG decode, never the photo.
     let fit = if options.contain: "contain" else: "cover"
@@ -2097,9 +2174,10 @@ proc assetFileImage(e: JsAppEvalEnv, full: string, options: AssetOptions): Image
         if target.isNil and not context.isNil: e.owner.takeDecodeBounds(context) else: (0, 0)
       result = readImageWithDisplayBounds(full, boundWidth = boundWidth, boundHeight = boundHeight)
       # Its own fit, and the decode did not go into the target: placed there
-      # below, once the profile has had the photo alone.
+      # below, once the profile has had the photo alone. With no target
+      # offered at all, in a picture of the canvas's size (unofferedCanvas).
       if mode != offered or not boxed.isNil:
-        place = target
+        place = if target.isNil: e.unofferedCanvas() else: target
         placeMode = mode
   elif result.isNil:
     result = readImageWithDisplayBounds(full)
@@ -2126,7 +2204,12 @@ proc assetFileImage(e: JsAppEvalEnv, full: string, options: AssetOptions): Image
 
 proc assetsImage(ctx: ptr JSContext, e: JsAppEvalEnv, pathStr: string, data: JSValue): JSValue =
   let options = assetOptions(ctx, data)
-  let full = resolveAssetPath(e, pathStr, storage = options.storage)
+  when defined(frameosEmbedded):
+    let full = resolveAssetPath(e, pathStr, storage = options.storage)
+  else:
+    let
+      anywhere = anyFolderPath(e, pathStr, options.storage)
+      full = if anywhere.len > 0: anywhere else: resolveAssetPath(e, pathStr, storage = options.storage)
   if full.len == 0 or not fileExists(full):
     return jsNull(ctx)
   let image =
@@ -3312,6 +3395,45 @@ proc jsReleaseImage(ctx: ptr JSContext, id: JSValue): JSValue {.nimcall.} =
     return nimBoolToJS(ctx, false)
   nimBoolToJS(ctx, e.runtime.releaseKeptImage(toNimFloat(ctx, id).int))
 
+proc jsPlaceImage(ctx: ptr JSContext, id: JSValue, rects: JSValue): JSValue {.nimcall.} =
+  ## `frameos.placeImage(picture, {part, box})`: a picture the app holds drawn
+  ## into the canvas of this render, its rectangle `part` (the picture's
+  ## pixels; the whole picture without one) stretched over the rectangle
+  ## `box` of the canvas (the app's pixels; all of it without one). What
+  ## render/zoomPan did with a picture a node kept: a view that moves over a
+  ## photo frame after frame, nothing decoded, no second picture, the rows
+  ## resampled on both cores of an ESP32 (utils/resample.nim). `rects` is the
+  ## eight numbers, part then box, read where they lie. The canvas comes
+  ## back as the app's picture, as a boxed fetch gives it; null with no such
+  ## picture, no canvas, or the canvas itself for a picture.
+  let e = env(ctx)
+  if e == nil:
+    return jsNull(ctx)
+  let source = e.runtime.images.getOrDefault(toNimFloat(ctx, id).int, nil)
+  # Numbers an app worked out: what is no number is 0, and none is so far
+  # off that a pixel's index would not hold it.
+  var r: array[8, float32]
+  for i in 0 .. 7:
+    let item = JS_GetPropertyUint32(ctx, rects, i.uint32)
+    let value = toNimFloat(ctx, item)
+    JS_FreeValue(ctx, item)
+    if value == value:
+      r[i] = clamp(value, -1e6, 1e6).float32
+  if source.isNil:
+    return jsNull(ctx)
+  let canvas = e.appCanvas()
+  if canvas.isNil or canvas.bufferPointer == source.bufferPointer:
+    return jsNull(ctx)
+  if r[2] <= 0 or r[3] <= 0:
+    r[0] = 0
+    r[1] = 0
+    r[2] = source.width.float32
+    r[3] = source.height.float32
+  drawRectBilinear(
+    if r[6] > 0 and r[7] > 0: e.boxView(canvas, [r[4], r[5], r[6], r[7]]) else: canvas,
+    source, r[0].float, r[1].float, r[2].float, r[3].float)
+  jsonToJS(ctx, e.runtime.storeTransientImageJson(canvas))
+
 const MaxCanvases = 4
   ## Canvases an app may draw into at once; a fifth key lets the oldest go.
 
@@ -3723,6 +3845,15 @@ proc grantsFromConfig*(config: JsonNode): tuple[assets: JsAssetGrant, frame, cod
       else: discard
 
 template assetGrantFromConfig*(config: JsonNode): JsAssetGrant = grantsFromConfig(config).assets
+when not defined(frameosEmbedded):
+  proc filesGrantFromConfig*(config: JsonNode): bool =
+    ## config.json `permissions` has "files": a folder anywhere on the frame
+    ## listed, its pictures loaded (anyFolderPath). Never read on an ESP32.
+    let declared = config{"permissions"}
+    if not declared.isNil and declared.kind == JArray:
+      for item in declared.elems:
+        if item.getStr() == "files":
+          return true
 template frameGrantFromConfig*(config: JsonNode): bool = grantsFromConfig(config).frame
 template codeGrantFromConfig*(config: JsonNode): bool = grantsFromConfig(config).code
 template storeGrantFromConfig*(config: JsonNode): bool = grantsFromConfig(config).store
@@ -3741,6 +3872,8 @@ proc initDynamicJsApp*(keyword: string, node: DiagramNode, scene: FrameScene, so
   let runtime = newJsAppRuntime(category, outputType, source, settingsKeysFromConfig(config),
                                 jsAppSourceNameFromSources(sources), sources, grants.assets)
   runtime.frameGrant = grants.frame
+  when not defined(frameosEmbedded):
+    runtime.filesGrant = filesGrantFromConfig(config)
   runtime.codeGrant = grants.code
   runtime.storeGrant = grants.store
   runtime.reload = reload
@@ -3917,6 +4050,10 @@ const appJsPrelude* = compactJs("""
       jsFetchImage(String(url || ""), JSON.stringify(options || {}, __appReplacer)) || '{"image":null}'
     ),
     releaseImage: (ref) => jsReleaseImage(Number(((ref && ref.image) || ref || {}).id || 0)) === true,
+    placeImage: (ref, o) => {
+      const p = (o && o.part) || [], b = (o && o.box) || [];
+      return jsPlaceImage(Number(((ref && ref.image) || ref || {}).id || 0), [p[0], p[1], p[2], p[3], b[0], b[1], b[2], b[3]]);
+    },
     canvas: (key, width, height, color) => JSON.parse(jsCanvas(String(key || "canvas"),
       JSON.stringify({ width: Number(width || 0), height: Number(height || 0), color: String(color || "") }))),
     draw: (canvas, content) => jsCanvasDraw(Number((canvas && canvas.id) || 0),
@@ -4273,7 +4410,7 @@ proc registerAppNatives(js: var QuickJS) =
     natives2 = [("jsAppLog", NimFunction2(jsAppLog)), ("jsDispatch", jsDispatch), ("jsMeasure", jsMeasure),
       ("jsStoreAction", jsStoreAction), ("jsFrame", jsFrame), ("jsCode", jsCode), ("jsSetState", jsSetState),
       ("jsRemember", jsRemember), ("jsHttpRequest", jsHttpRequest), ("jsText", jsText),
-      ("jsFetchImage", jsFetchImage),
+      ("jsFetchImage", jsFetchImage), ("jsPlaceImage", jsPlaceImage),
       ("jsCanvas", jsCanvas), ("jsCanvasDraw", jsCanvasDraw), ("jsCanvasClear", jsCanvasClear),
       ("jsVideo", jsVideo), ("jsStreams", jsStreams), ("jsOpenLines", jsOpenLines), ("jsNextBlock", jsNextBlock)]
   js.setModuleLoader(jsAppModuleLoader, jsAppModuleNormalize)

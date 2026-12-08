@@ -134,6 +134,12 @@ async def test_save_never_widens_what_a_scene_may_do(async_client, no_auth_clien
     writes["sources"]["app.ts"] = "frameos.openAssetStream('log.txt', 'a')"
     response = await post(no_auth_client, frame, {"action": "save", "scene": scene(thing=writes)})
     assert response.json()["needs"] == ["assets-write"]
+    # The storage "files" is a folder anywhere on the frame: red, and read
+    # off the call that names it.
+    anywhere = js_app(["assets"], ["openAI"])
+    anywhere["sources"]["app.ts"] = "frameos.listAssets('/media/usb', { strict: true, storage: 'files' })"
+    response = await post(no_auth_client, frame, {"action": "save", "scene": scene(thing=anywhere)})
+    assert response.json()["needs"] == ["files"]
     reads = js_app(["assets"], ["openAI"])
     reads["sources"]["app.ts"] = "frameos.openAssetStream('log.txt', 'r'); frameos.readAsset('x')"
     assert (await post(no_auth_client, frame, {"action": "save", "scene": scene(thing=reads)})).status_code == 200
