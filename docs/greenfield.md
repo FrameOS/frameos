@@ -1290,6 +1290,63 @@ switched on per scene until it carries every sample, then the old path goes.
   for +15.4 KB, though it halved a laptop's walk) and a structural digest
   per JSX node. Both sped up the walk, which is 3–5 ms. Everything in this
   step is judged on the board.
+- **Begun 2026-12-08: 4.2 and the first half of 4.3**, behind an app's
+  `"jsx": "tree"` (off by default, no sample switched; `docs/jsx-ui.md`
+  "The retained tree"). What is there: the tree in C (fibers matched by key,
+  else place and type, `get()` its root component), `useState`,
+  `useReducer`, `useMemo`, `useCallback`, `useRef`, signals subscribing any
+  component, and only the nodes of what changed read again, every other
+  node the object it was. The decision inside 4.2 is taken the second way:
+  **hook state lives with the interpreter**, and `app.state` /
+  `frameos.remember` keep what must outlive one, as before. What is not:
+  `useEffect` and context, relayout boundaries (the layout still starts at
+  the root and takes back what node identity tells it), and everything from
+  4.4 on, so emit, parse, the damage diff and the raster are untouched.
+  - Flash: **+10,080 B** on the generic ESP32-S3 image (3,451,728 →
+    3,461,808, 95.76 % → 96.04 % of the slot). About 4.9 KB of today's
+    image is the classic `memo()` slots and splices this replaces, which go
+    when the tree carries every sample: about +5.2 KB then.
+  - SenseCAP, in turn, one tap's render in ms (debug 0; n = 8), a 10 × 10
+    grid of cells a tap toggles, written four ways:
+
+    | The grid written as | ms | get | walk | layout | emit | parse | raster |
+    |---|---|---|---|---|---|---|---|
+    | plain components, module state (a whole `get()`) | 114 (112–141) | 21.9 | 31.0 | 20.3 | 8.4 | 4.5 | 11.4 |
+    | `memo()` and a `signal()` per cell | 51 (48–74) | 2.3 | 1.8 | 10.1 | 8.6 | 4.8 | 11.0 |
+    | `useState` in each cell, the tree | **49.5** (48–72) | 2.2 | 1.7 | 10.1 | 8.4 | 4.6 | 11.4 |
+    | the plain one, the tree switched on | **85.5** (82–109) | 37.9 | 1.8 | 9.9 | 8.2 | 4.5 | 11.8 |
+
+    Component state reaches what `memo()` and signals reach, written as
+    React is written; an app that changes nothing but the switch gets a
+    quarter off, from a walk and a layout that see what stayed. **Its
+    `get()` got slower, 21.9 → 37.9 ms**: reading a hundred components into
+    the tree costs 16 ms more than running them where they are written
+    (about 40 µs a fiber on the S3), and that is the next thing to cut.
+  - The standing samples under the Windows 98 desktop, two rounds each in
+    turn (main, the branch, the branch with the tree forced on for every
+    app, `-d:frameosJsxTreeAll`):
+
+    | ms a tap's render (debug 0) | main | branch, tree off | tree on for every app |
+    |---|---|---|---|
+    | Calculator key | 62, 63.5 | 62, 62 | **56.5, 57.5** |
+    | Home card | 72.5, 72 | 74, 74 | 73.5, 74 |
+    | DVD Logo Bounce, fps | 29.2, 29.2 | 29.2, 28.6 | 29.2, 28.6 |
+
+    The Calculator, plain components and a whole `get()` a key, gains from
+    the walk and the layout (5.1 → 0.2 ms, 7.1 → 4.4 ms) and pays in `get()`
+    (11.9 → 12.8 ms). **Home did not improve**: it is `memo()` and signals
+    already, and under the tree its `get()` is 2.5 ms more and its walk 2 ms
+    less. It also reads 1.5–2 ms slower on
+    the branch with the tree off; the split puts that in the raster (17–18
+    ms against 14.5–16.7), which nothing here touches, so the likeliest
+    reading is code that moved (125 more long calls until `link_order.txt`
+    is made again). The DVD logo is where it was: it is step 4.5's. With
+    the tree kept for the desktop and three scenes, 22 to 36 KB less PSRAM
+    was free.
+  - Next, in the order the numbers give: the tree's own reading (atoms kept
+    per tree, props compared without listing them); relayout boundaries
+    (layout 10 ms and emit + parse 13 ms of that 49.5 ms toggle are for one
+    cell of a hundred); `useEffect`; then the samples, a few at a time.
 
 ## Step 5: one engine shape, one native language (decisions 1, 7 and 9)
 
