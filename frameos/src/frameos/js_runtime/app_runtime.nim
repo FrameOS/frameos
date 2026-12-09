@@ -1572,9 +1572,15 @@ proc fetchImageJson(e: JsAppEvalEnv, urlStr: string, options: JsonNode, forceKee
             if not context.isNil and not context.decodeTargetImage.isNil: context.decodeTargetImage
             else: context.contextImage()
           fit = scaledDecodeFit(options{"fit"}.getStr("cover"))
-        downloaded = downloadImageWithDataSizedBy(urlStr,
-          e.runtime.keptTargetFor(owner, like, keepWidth, keepHeight, fit), keepWidth, keepHeight,
-          maxBytes = maxBytes, headers = headers, fit = fit)
+        block sized:
+          when defined(testing):
+            # The download seam for a picture kept at a size, as below.
+            if contextDownloadHook != nil and not urlStr.startsWith("data:"):
+              downloaded = contextDownloadHook(urlStr, maxBytes, nil, fit, keepWidth, keepHeight)
+              break sized
+          downloaded = downloadImageWithDataSizedBy(urlStr,
+            e.runtime.keptTargetFor(owner, like, keepWidth, keepHeight, fit), keepWidth, keepHeight,
+            maxBytes = maxBytes, headers = headers, fit = fit)
       else:
         block plain:
           when defined(testing):

@@ -1,0 +1,2675 @@
+{
+  "comment": "A scene's node graph written as one app (docs/graph-to-app.md). `written`: graphs with the events each is sent in turn; the graph and the app made from it must draw the same pixels at every render (unless `pixels` is false: the graph paints a picture's error under what follows, the app logs it) and hold the same state after every step, with no error logged unless `fails` (`photo`: its fetchImage is answered with a 100x100 picture, as a host and as a device). `refused`: graphs with a node that has no way to be written yet, and the kinds its problems name. Runners: frameos/src/frameos/tests/test_graph_to_app.nim (the converter in the frame's QuickJS, both renders) and cloud/apps/auth-web/src/test/shared-spa/graph-to-app-fixtures.test.ts (the converter as the SPA runs it).",
+  "written": [
+    {
+      "name": "a state field and a code node into an app's fields",
+      "frame": {
+        "width": 64,
+        "height": 48
+      },
+      "scene": {
+        "id": "tests/graph-to-app/fields",
+        "name": "Fields",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [
+          {
+            "name": "count",
+            "label": "count",
+            "type": "integer",
+            "value": "7"
+          },
+          {
+            "name": "tint",
+            "label": "tint",
+            "type": "color",
+            "value": "#33aa55"
+          }
+        ],
+        "apps": {
+          "bar": {
+            "sources": {
+              "app.ts": "export function get(app, context) {\n  const W = context.imageWidth\n  const H = context.imageHeight\n  const n = Number(app.config.width) || 0\n  return frameos.svg(\n    `<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${W}\" height=\"${H}\" viewBox=\"0 0 ${W} ${H}\">` +\n      `<rect width=\"${W}\" height=\"${H}\" fill=\"${app.config.back}\"/>` +\n      `<rect x=\"0\" y=\"4\" width=\"${n}\" height=\"${H - 8}\" fill=\"${app.config.color}\"/></svg>`\n  )\n}\n",
+              "config.json": "{\"name\": \"Bar\", \"category\": \"data\", \"version\": \"1.0.0\", \"fields\": [{\"name\": \"width\", \"type\": \"integer\", \"value\": \"10\"}, {\"name\": \"color\", \"type\": \"color\", \"value\": \"#ffcc00\"}, {\"name\": \"back\", \"type\": \"color\", \"value\": \"#102030\"}], \"output\": [{\"name\": \"value\", \"type\": \"image\"}]}"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "stretch"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "bar",
+            "type": "app",
+            "data": {
+              "config": {
+                "back": "#202020"
+              },
+              "name": "The bar",
+              "keyword": "bar"
+            }
+          },
+          {
+            "id": "count",
+            "type": "state",
+            "data": {
+              "keyword": "count"
+            }
+          },
+          {
+            "id": "tint",
+            "type": "state",
+            "data": {
+              "keyword": "tint"
+            }
+          },
+          {
+            "id": "double",
+            "type": "code",
+            "data": {
+              "code": "",
+              "codeJS": "n * 2 + (state.count > 5 ? 1 : 0)",
+              "codeArgs": [
+                {
+                  "name": "n",
+                  "type": "integer"
+                }
+              ],
+              "codeOutputs": [
+                {
+                  "name": "value",
+                  "type": "integer"
+                }
+              ]
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>image",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "bar>image.image",
+            "source": "bar",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "count>double:n",
+            "source": "count",
+            "sourceHandle": "fieldOutput",
+            "target": "double",
+            "targetHandle": "codeField/n",
+            "type": "codeNodeEdge"
+          },
+          {
+            "id": "double>bar.width",
+            "source": "double",
+            "sourceHandle": "fieldOutput",
+            "target": "bar",
+            "targetHandle": "fieldInput/width"
+          },
+          {
+            "id": "tint>bar.color",
+            "source": "tint",
+            "sourceHandle": "fieldOutput",
+            "target": "bar",
+            "targetHandle": "fieldInput/color"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a snippet written on an edge",
+      "frame": {
+        "width": 64,
+        "height": 48
+      },
+      "scene": {
+        "id": "tests/graph-to-app/inline",
+        "name": "Inline",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [
+          {
+            "name": "count",
+            "label": "count",
+            "type": "integer",
+            "value": "9"
+          }
+        ],
+        "apps": {
+          "bar": {
+            "sources": {
+              "app.ts": "export function get(app, context) {\n  const W = context.imageWidth\n  const H = context.imageHeight\n  const n = Number(app.config.width) || 0\n  return frameos.svg(\n    `<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${W}\" height=\"${H}\" viewBox=\"0 0 ${W} ${H}\">` +\n      `<rect width=\"${W}\" height=\"${H}\" fill=\"${app.config.back}\"/>` +\n      `<rect x=\"0\" y=\"4\" width=\"${n}\" height=\"${H - 8}\" fill=\"${app.config.color}\"/></svg>`\n  )\n}\n",
+              "config.json": "{\"name\": \"Bar\", \"category\": \"data\", \"version\": \"1.0.0\", \"fields\": [{\"name\": \"width\", \"type\": \"integer\", \"value\": \"10\"}, {\"name\": \"color\", \"type\": \"color\", \"value\": \"#ffcc00\"}, {\"name\": \"back\", \"type\": \"color\", \"value\": \"#102030\"}], \"output\": [{\"name\": \"value\", \"type\": \"image\"}]}"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "stretch"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "bar",
+            "type": "app",
+            "data": {
+              "config": {},
+              "keyword": "bar"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>image",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "bar>image.image",
+            "source": "bar",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "state.count * 3>bar.width",
+            "source": "bar",
+            "sourceHandle": "code/state.count * 3",
+            "target": "bar",
+            "targetHandle": "fieldInput/width"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a branch that sets state before the picture",
+      "frame": {
+        "width": 64,
+        "height": 48
+      },
+      "scene": {
+        "id": "tests/graph-to-app/branch",
+        "name": "Branch",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [
+          {
+            "name": "count",
+            "label": "count",
+            "type": "integer",
+            "value": "3"
+          },
+          {
+            "name": "size",
+            "label": "size",
+            "type": "string",
+            "value": ""
+          },
+          {
+            "name": "wide",
+            "label": "wide",
+            "type": "integer",
+            "value": "0"
+          }
+        ],
+        "apps": {
+          "bar": {
+            "sources": {
+              "app.ts": "export function get(app, context) {\n  const W = context.imageWidth\n  const H = context.imageHeight\n  const n = Number(app.config.width) || 0\n  return frameos.svg(\n    `<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${W}\" height=\"${H}\" viewBox=\"0 0 ${W} ${H}\">` +\n      `<rect width=\"${W}\" height=\"${H}\" fill=\"${app.config.back}\"/>` +\n      `<rect x=\"0\" y=\"4\" width=\"${n}\" height=\"${H - 8}\" fill=\"${app.config.color}\"/></svg>`\n  )\n}\n",
+              "config.json": "{\"name\": \"Bar\", \"category\": \"data\", \"version\": \"1.0.0\", \"fields\": [{\"name\": \"width\", \"type\": \"integer\", \"value\": \"10\"}, {\"name\": \"color\", \"type\": \"color\", \"value\": \"#ffcc00\"}, {\"name\": \"back\", \"type\": \"color\", \"value\": \"#102030\"}], \"output\": [{\"name\": \"value\", \"type\": \"image\"}]}"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "if",
+            "type": "app",
+            "data": {
+              "config": {},
+              "keyword": "logic/ifElse"
+            }
+          },
+          {
+            "id": "many",
+            "type": "code",
+            "data": {
+              "code": "",
+              "codeJS": "state.count > 2",
+              "codeArgs": [],
+              "codeOutputs": [
+                {
+                  "name": "value",
+                  "type": "boolean"
+                }
+              ]
+            }
+          },
+          {
+            "id": "big",
+            "type": "app",
+            "data": {
+              "config": {
+                "stateKey": "size",
+                "valueString": "big"
+              },
+              "keyword": "logic/setAsState"
+            }
+          },
+          {
+            "id": "small",
+            "type": "app",
+            "data": {
+              "config": {
+                "stateKey": "size",
+                "valueString": "small"
+              },
+              "keyword": "logic/setAsState"
+            }
+          },
+          {
+            "id": "wide",
+            "type": "app",
+            "data": {
+              "config": {
+                "stateKey": "wide"
+              },
+              "keyword": "logic/setAsState"
+            }
+          },
+          {
+            "id": "width",
+            "type": "code",
+            "data": {
+              "code": "",
+              "codeJS": "state.size === 'big' ? 40 : 12",
+              "codeArgs": [],
+              "codeOutputs": [
+                {
+                  "name": "value",
+                  "type": "integer"
+                }
+              ]
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "stretch"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "bar",
+            "type": "app",
+            "data": {
+              "config": {},
+              "keyword": "bar"
+            }
+          },
+          {
+            "id": "w",
+            "type": "state",
+            "data": {
+              "keyword": "wide"
+            }
+          },
+          {
+            "id": "sleep",
+            "type": "app",
+            "data": {
+              "config": {
+                "duration": "42"
+              },
+              "keyword": "logic/nextSleepDuration"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>if",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "if",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "many>if.condition",
+            "source": "many",
+            "sourceHandle": "fieldOutput",
+            "target": "if",
+            "targetHandle": "fieldInput/condition"
+          },
+          {
+            "id": "if?big",
+            "source": "if",
+            "sourceHandle": "field/thenNode",
+            "target": "big",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "if?small",
+            "source": "if",
+            "sourceHandle": "field/elseNode",
+            "target": "small",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "if>wide",
+            "source": "if",
+            "sourceHandle": "next",
+            "target": "wide",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "width>wide.valueJson",
+            "source": "width",
+            "sourceHandle": "fieldOutput",
+            "target": "wide",
+            "targetHandle": "fieldInput/valueJson"
+          },
+          {
+            "id": "wide>image",
+            "source": "wide",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "bar>image.image",
+            "source": "bar",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "w>bar.width",
+            "source": "w",
+            "sourceHandle": "fieldOutput",
+            "target": "bar",
+            "targetHandle": "fieldInput/width"
+          },
+          {
+            "id": "image>sleep",
+            "source": "image",
+            "sourceHandle": "next",
+            "target": "sleep",
+            "targetHandle": "prev"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        },
+        {
+          "event": "setSceneState",
+          "payload": {
+            "state": {
+              "count": 1
+            }
+          }
+        },
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a key with a filter, a state write and a render asked for",
+      "frame": {
+        "width": 64,
+        "height": 48
+      },
+      "scene": {
+        "id": "tests/graph-to-app/button",
+        "name": "Button",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [
+          {
+            "name": "number",
+            "label": "number",
+            "type": "integer",
+            "value": "2"
+          }
+        ],
+        "apps": {
+          "bar": {
+            "sources": {
+              "app.ts": "export function get(app, context) {\n  const W = context.imageWidth\n  const H = context.imageHeight\n  const n = Number(app.config.width) || 0\n  return frameos.svg(\n    `<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${W}\" height=\"${H}\" viewBox=\"0 0 ${W} ${H}\">` +\n      `<rect width=\"${W}\" height=\"${H}\" fill=\"${app.config.back}\"/>` +\n      `<rect x=\"0\" y=\"4\" width=\"${n}\" height=\"${H - 8}\" fill=\"${app.config.color}\"/></svg>`\n  )\n}\n",
+              "config.json": "{\"name\": \"Bar\", \"category\": \"data\", \"version\": \"1.0.0\", \"fields\": [{\"name\": \"width\", \"type\": \"integer\", \"value\": \"10\"}, {\"name\": \"color\", \"type\": \"color\", \"value\": \"#ffcc00\"}, {\"name\": \"back\", \"type\": \"color\", \"value\": \"#102030\"}], \"output\": [{\"name\": \"value\", \"type\": \"image\"}]}"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "stretch"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "bar",
+            "type": "app",
+            "data": {
+              "config": {},
+              "keyword": "bar"
+            }
+          },
+          {
+            "id": "ten",
+            "type": "code",
+            "data": {
+              "code": "",
+              "codeJS": "state.number * 10",
+              "codeArgs": [],
+              "codeOutputs": [
+                {
+                  "name": "value",
+                  "type": "integer"
+                }
+              ]
+            }
+          },
+          {
+            "id": "next",
+            "type": "event",
+            "data": {
+              "config": {
+                "role": "next",
+                "action": "press"
+              },
+              "keyword": "button"
+            }
+          },
+          {
+            "id": "prev",
+            "type": "event",
+            "data": {
+              "config": {
+                "role": "prev"
+              },
+              "keyword": "button"
+            }
+          },
+          {
+            "id": "guard",
+            "type": "app",
+            "data": {
+              "config": {},
+              "keyword": "logic/breakIfRendering"
+            }
+          },
+          {
+            "id": "up",
+            "type": "app",
+            "data": {
+              "config": {
+                "stateKey": "number"
+              },
+              "keyword": "logic/setAsState"
+            }
+          },
+          {
+            "id": "more",
+            "type": "code",
+            "data": {
+              "code": "",
+              "codeJS": "state.number + 1",
+              "codeArgs": [],
+              "codeOutputs": [
+                {
+                  "name": "value",
+                  "type": "integer"
+                }
+              ]
+            }
+          },
+          {
+            "id": "down",
+            "type": "app",
+            "data": {
+              "config": {
+                "stateKey": "number",
+                "valueJson": 0,
+                "debugLog": true
+              },
+              "keyword": "logic/setAsState"
+            }
+          },
+          {
+            "id": "again",
+            "type": "dispatch",
+            "data": {
+              "config": {},
+              "keyword": "render"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>image",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "bar>image.image",
+            "source": "bar",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "ten>bar.width",
+            "source": "ten",
+            "sourceHandle": "fieldOutput",
+            "target": "bar",
+            "targetHandle": "fieldInput/width"
+          },
+          {
+            "id": "next>guard",
+            "source": "next",
+            "sourceHandle": "next",
+            "target": "guard",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "guard>up",
+            "source": "guard",
+            "sourceHandle": "next",
+            "target": "up",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "more>up.valueJson",
+            "source": "more",
+            "sourceHandle": "fieldOutput",
+            "target": "up",
+            "targetHandle": "fieldInput/valueJson"
+          },
+          {
+            "id": "up>again",
+            "source": "up",
+            "sourceHandle": "next",
+            "target": "again",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "prev>down",
+            "source": "prev",
+            "sourceHandle": "next",
+            "target": "down",
+            "targetHandle": "prev"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        },
+        {
+          "event": "button",
+          "payload": {
+            "role": "next",
+            "action": "press"
+          }
+        },
+        {
+          "event": "button",
+          "payload": {
+            "role": "next",
+            "action": "press"
+          }
+        },
+        {
+          "event": "button",
+          "payload": {
+            "role": "next",
+            "action": "hold"
+          }
+        },
+        {
+          "event": "render"
+        },
+        {
+          "event": "button",
+          "payload": {
+            "role": "prev",
+            "action": "press"
+          }
+        },
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "JSON parsed, read by code and written back out",
+      "frame": {
+        "width": 64,
+        "height": 48
+      },
+      "scene": {
+        "id": "tests/graph-to-app/json",
+        "name": "JSON",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [
+          {
+            "name": "text",
+            "label": "text",
+            "type": "text",
+            "value": "{\"wide\": 31, \"deep\": {\"a\": [1, 2]}}"
+          },
+          {
+            "name": "pretty",
+            "label": "pretty",
+            "type": "text",
+            "value": ""
+          }
+        ],
+        "apps": {
+          "bar": {
+            "sources": {
+              "app.ts": "export function get(app, context) {\n  const W = context.imageWidth\n  const H = context.imageHeight\n  const n = Number(app.config.width) || 0\n  return frameos.svg(\n    `<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${W}\" height=\"${H}\" viewBox=\"0 0 ${W} ${H}\">` +\n      `<rect width=\"${W}\" height=\"${H}\" fill=\"${app.config.back}\"/>` +\n      `<rect x=\"0\" y=\"4\" width=\"${n}\" height=\"${H - 8}\" fill=\"${app.config.color}\"/></svg>`\n  )\n}\n",
+              "config.json": "{\"name\": \"Bar\", \"category\": \"data\", \"version\": \"1.0.0\", \"fields\": [{\"name\": \"width\", \"type\": \"integer\", \"value\": \"10\"}, {\"name\": \"color\", \"type\": \"color\", \"value\": \"#ffcc00\"}, {\"name\": \"back\", \"type\": \"color\", \"value\": \"#102030\"}], \"output\": [{\"name\": \"value\", \"type\": \"image\"}]}"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "parse",
+            "type": "app",
+            "data": {
+              "config": {},
+              "keyword": "data/parseJson"
+            }
+          },
+          {
+            "id": "text",
+            "type": "state",
+            "data": {
+              "keyword": "text"
+            }
+          },
+          {
+            "id": "wide",
+            "type": "code",
+            "data": {
+              "code": "",
+              "codeJS": "j.wide",
+              "codeArgs": [
+                {
+                  "name": "j",
+                  "type": "json"
+                }
+              ],
+              "codeOutputs": [
+                {
+                  "name": "value",
+                  "type": "integer"
+                }
+              ]
+            }
+          },
+          {
+            "id": "pretty",
+            "type": "app",
+            "data": {
+              "config": {
+                "ident": "1"
+              },
+              "keyword": "data/prettyJson"
+            }
+          },
+          {
+            "id": "log",
+            "type": "app",
+            "data": {
+              "config": {},
+              "keyword": "data/log"
+            }
+          },
+          {
+            "id": "keep",
+            "type": "app",
+            "data": {
+              "config": {
+                "stateKey": "pretty"
+              },
+              "keyword": "logic/setAsState"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "stretch"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "bar",
+            "type": "app",
+            "data": {
+              "config": {},
+              "keyword": "bar"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "text>parse.text",
+            "source": "text",
+            "sourceHandle": "fieldOutput",
+            "target": "parse",
+            "targetHandle": "fieldInput/text"
+          },
+          {
+            "id": "parse>wide:j",
+            "source": "parse",
+            "sourceHandle": "fieldOutput",
+            "target": "wide",
+            "targetHandle": "codeField/j",
+            "type": "codeNodeEdge"
+          },
+          {
+            "id": "wide>bar.width",
+            "source": "wide",
+            "sourceHandle": "fieldOutput",
+            "target": "bar",
+            "targetHandle": "fieldInput/width"
+          },
+          {
+            "id": "parse>log.inputJson",
+            "source": "parse",
+            "sourceHandle": "fieldOutput",
+            "target": "log",
+            "targetHandle": "fieldInput/inputJson"
+          },
+          {
+            "id": "log>pretty.json",
+            "source": "log",
+            "sourceHandle": "fieldOutput",
+            "target": "pretty",
+            "targetHandle": "fieldInput/json"
+          },
+          {
+            "id": "pretty>keep.valueString",
+            "source": "pretty",
+            "sourceHandle": "fieldOutput",
+            "target": "keep",
+            "targetHandle": "fieldInput/valueString"
+          },
+          {
+            "id": "render>keep",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "keep",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "keep>image",
+            "source": "keep",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "bar>image.image",
+            "source": "bar",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a node's cache holds what it made",
+      "frame": {
+        "width": 64,
+        "height": 48
+      },
+      "scene": {
+        "id": "tests/graph-to-app/cache",
+        "name": "Cache",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [
+          {
+            "name": "count",
+            "label": "count",
+            "type": "integer",
+            "value": "1"
+          }
+        ],
+        "apps": {
+          "counting": {
+            "sources": {
+              "app.ts": "let made = 0\nexport function get(app, context) {\n  made += 1\n  const W = context.imageWidth\n  const H = context.imageHeight\n  return frameos.svg(\n    `<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${W}\" height=\"${H}\" viewBox=\"0 0 ${W} ${H}\">` +\n      `<rect width=\"${W}\" height=\"${H}\" fill=\"#000000\"/><rect width=\"${made * 10}\" height=\"${H}\" fill=\"#00ff00\"/></svg>`\n  )\n}\n",
+              "config.json": "{\"name\": \"Counting\", \"category\": \"data\", \"version\": \"1.0.0\", \"fields\": [], \"output\": [{\"name\": \"value\", \"type\": \"image\"}]}"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "stretch"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "counting",
+            "type": "app",
+            "data": {
+              "config": {},
+              "cache": {
+                "enabled": true,
+                "durationEnabled": true,
+                "duration": "3600"
+              },
+              "keyword": "counting"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>image",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "counting>image.image",
+            "source": "counting",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        },
+        {
+          "event": "render"
+        },
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a cache that keys on its inputs makes again when they change",
+      "frame": {
+        "width": 64,
+        "height": 48
+      },
+      "scene": {
+        "id": "tests/graph-to-app/cacheInputs",
+        "name": "Cache inputs",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [
+          {
+            "name": "count",
+            "label": "count",
+            "type": "integer",
+            "value": "1"
+          }
+        ],
+        "apps": {
+          "bar": {
+            "sources": {
+              "app.ts": "export function get(app, context) {\n  const W = context.imageWidth\n  const H = context.imageHeight\n  const n = Number(app.config.width) || 0\n  return frameos.svg(\n    `<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${W}\" height=\"${H}\" viewBox=\"0 0 ${W} ${H}\">` +\n      `<rect width=\"${W}\" height=\"${H}\" fill=\"${app.config.back}\"/>` +\n      `<rect x=\"0\" y=\"4\" width=\"${n}\" height=\"${H - 8}\" fill=\"${app.config.color}\"/></svg>`\n  )\n}\n",
+              "config.json": "{\"name\": \"Bar\", \"category\": \"data\", \"version\": \"1.0.0\", \"fields\": [{\"name\": \"width\", \"type\": \"integer\", \"value\": \"10\"}, {\"name\": \"color\", \"type\": \"color\", \"value\": \"#ffcc00\"}, {\"name\": \"back\", \"type\": \"color\", \"value\": \"#102030\"}], \"output\": [{\"name\": \"value\", \"type\": \"image\"}]}"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "stretch"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "bar",
+            "type": "app",
+            "data": {
+              "config": {},
+              "cache": {
+                "enabled": true,
+                "inputEnabled": true
+              },
+              "keyword": "bar"
+            }
+          },
+          {
+            "id": "count",
+            "type": "state",
+            "data": {
+              "keyword": "count"
+            }
+          },
+          {
+            "id": "ten",
+            "type": "code",
+            "data": {
+              "code": "",
+              "codeJS": "n * 10",
+              "codeArgs": [
+                {
+                  "name": "n",
+                  "type": "integer"
+                }
+              ],
+              "codeOutputs": [
+                {
+                  "name": "value",
+                  "type": "integer"
+                }
+              ],
+              "cache": {
+                "enabled": true,
+                "expressionEnabled": true,
+                "expression": "state.count"
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>image",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "bar>image.image",
+            "source": "bar",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "count>ten:n",
+            "source": "count",
+            "sourceHandle": "fieldOutput",
+            "target": "ten",
+            "targetHandle": "codeField/n",
+            "type": "codeNodeEdge"
+          },
+          {
+            "id": "ten>bar.width",
+            "source": "ten",
+            "sourceHandle": "fieldOutput",
+            "target": "bar",
+            "targetHandle": "fieldInput/width"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        },
+        {
+          "event": "render"
+        },
+        {
+          "event": "setSceneState",
+          "payload": {
+            "state": {
+              "count": 4
+            }
+          }
+        },
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "two nodes of one app remember apart",
+      "frame": {
+        "width": 64,
+        "height": 48
+      },
+      "scene": {
+        "id": "tests/graph-to-app/tally",
+        "name": "Tally",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {
+          "bar": {
+            "sources": {
+              "app.ts": "export function get(app, context) {\n  const W = context.imageWidth\n  const H = context.imageHeight\n  const n = Number(app.config.width) || 0\n  return frameos.svg(\n    `<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${W}\" height=\"${H}\" viewBox=\"0 0 ${W} ${H}\">` +\n      `<rect width=\"${W}\" height=\"${H}\" fill=\"${app.config.back}\"/>` +\n      `<rect x=\"0\" y=\"4\" width=\"${n}\" height=\"${H - 8}\" fill=\"${app.config.color}\"/></svg>`\n  )\n}\n",
+              "config.json": "{\"name\": \"Bar\", \"category\": \"data\", \"version\": \"1.0.0\", \"fields\": [{\"name\": \"width\", \"type\": \"integer\", \"value\": \"10\"}, {\"name\": \"color\", \"type\": \"color\", \"value\": \"#ffcc00\"}, {\"name\": \"back\", \"type\": \"color\", \"value\": \"#102030\"}], \"output\": [{\"name\": \"value\", \"type\": \"image\"}]}"
+            }
+          },
+          "tally": {
+            "sources": {
+              "app.ts": "export function get(app) {\n  const n = (frameos.recall('n') || 0) + 1\n  frameos.remember('n', n)\n  return n * Number(app.config.step)\n}\n",
+              "config.json": "{\"name\": \"Tally\", \"category\": \"data\", \"version\": \"1.0.0\", \"fields\": [{\"name\": \"step\", \"type\": \"integer\", \"value\": \"1\"}], \"output\": [{\"name\": \"value\", \"type\": \"integer\"}]}"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "stretch"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "bar",
+            "type": "app",
+            "data": {
+              "config": {},
+              "keyword": "bar"
+            }
+          },
+          {
+            "id": "ones",
+            "type": "app",
+            "data": {
+              "config": {
+                "step": "1"
+              },
+              "keyword": "tally"
+            }
+          },
+          {
+            "id": "tens",
+            "type": "app",
+            "data": {
+              "config": {
+                "step": "10"
+              },
+              "keyword": "tally"
+            }
+          },
+          {
+            "id": "sum",
+            "type": "code",
+            "data": {
+              "code": "",
+              "codeJS": "a + b",
+              "codeArgs": [
+                {
+                  "name": "a",
+                  "type": "integer"
+                },
+                {
+                  "name": "b",
+                  "type": "integer"
+                }
+              ],
+              "codeOutputs": [
+                {
+                  "name": "value",
+                  "type": "integer"
+                }
+              ]
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>image",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "bar>image.image",
+            "source": "bar",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "ones>sum:a",
+            "source": "ones",
+            "sourceHandle": "fieldOutput",
+            "target": "sum",
+            "targetHandle": "codeField/a",
+            "type": "codeNodeEdge"
+          },
+          {
+            "id": "tens>sum:b",
+            "source": "tens",
+            "sourceHandle": "fieldOutput",
+            "target": "sum",
+            "targetHandle": "codeField/b",
+            "type": "codeNodeEdge"
+          },
+          {
+            "id": "sum>bar.width",
+            "source": "sum",
+            "sourceHandle": "fieldOutput",
+            "target": "bar",
+            "targetHandle": "fieldInput/width"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        },
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "an app that listens hears its events",
+      "frame": {
+        "width": 64,
+        "height": 48
+      },
+      "scene": {
+        "id": "tests/graph-to-app/hears",
+        "name": "Hears",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [
+          {
+            "name": "lastKey",
+            "label": "lastKey",
+            "type": "string",
+            "value": ""
+          }
+        ],
+        "apps": {
+          "hears": {
+            "sources": {
+              "app.ts": "export function get(app, context) {\n  const W = context.imageWidth\n  const H = context.imageHeight\n  return frameos.svg(\n    `<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${W}\" height=\"${H}\" viewBox=\"0 0 ${W} ${H}\">` +\n      `<rect width=\"${W}\" height=\"${H}\" fill=\"${app.state.lastKey === 'b' ? '#ff0000' : '#0000ff'}\"/></svg>`\n  )\n}\nexport function onEvent(app, context) {\n  frameos.setState('lastKey', context.payload.key)\n}\n",
+              "config.json": "{\"name\": \"Hears\", \"category\": \"data\", \"version\": \"1.0.0\", \"fields\": [], \"output\": [{\"name\": \"value\", \"type\": \"image\"}], \"events\": [\"keyDown\"]}"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "stretch"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "hears",
+            "type": "app",
+            "data": {
+              "config": {},
+              "keyword": "hears"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>image",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "hears>image.image",
+            "source": "hears",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        },
+        {
+          "event": "keyDown",
+          "payload": {
+            "key": "b"
+          }
+        },
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a photo placed by its image node: cover",
+      "frame": {
+        "width": 200,
+        "height": 120
+      },
+      "photo": true,
+      "scene": {
+        "id": "tests/graph-to-app/photo-cover",
+        "name": "Photo",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#101010"
+        },
+        "fields": [],
+        "apps": {
+          "photo": {
+            "sources": {
+              "app.ts": "export function get(app) {\n  return frameos.fetchImage(app.config.url).image\n}\n",
+              "config.json": "{\"name\": \"Photo\", \"category\": \"data\", \"version\": \"1.0.0\", \"fields\": [{\"name\": \"url\", \"type\": \"string\", \"value\": \"https://photos.test/one.jpg\"}], \"output\": [{\"name\": \"value\", \"type\": \"image\"}]}"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "cover"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "photo",
+            "type": "app",
+            "data": {
+              "config": {},
+              "keyword": "photo"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>image",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "photo>image.image",
+            "source": "photo",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a photo placed by its image node: contain",
+      "frame": {
+        "width": 200,
+        "height": 120
+      },
+      "photo": true,
+      "scene": {
+        "id": "tests/graph-to-app/photo-contain",
+        "name": "Photo",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#101010"
+        },
+        "fields": [],
+        "apps": {
+          "photo": {
+            "sources": {
+              "app.ts": "export function get(app) {\n  return frameos.fetchImage(app.config.url).image\n}\n",
+              "config.json": "{\"name\": \"Photo\", \"category\": \"data\", \"version\": \"1.0.0\", \"fields\": [{\"name\": \"url\", \"type\": \"string\", \"value\": \"https://photos.test/one.jpg\"}], \"output\": [{\"name\": \"value\", \"type\": \"image\"}]}"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "contain"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "photo",
+            "type": "app",
+            "data": {
+              "config": {},
+              "keyword": "photo"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>image",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "photo>image.image",
+            "source": "photo",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a photo placed by its image node: center",
+      "frame": {
+        "width": 200,
+        "height": 120
+      },
+      "photo": true,
+      "scene": {
+        "id": "tests/graph-to-app/photo-center",
+        "name": "Photo",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#101010"
+        },
+        "fields": [],
+        "apps": {
+          "photo": {
+            "sources": {
+              "app.ts": "export function get(app) {\n  return frameos.fetchImage(app.config.url).image\n}\n",
+              "config.json": "{\"name\": \"Photo\", \"category\": \"data\", \"version\": \"1.0.0\", \"fields\": [{\"name\": \"url\", \"type\": \"string\", \"value\": \"https://photos.test/one.jpg\"}], \"output\": [{\"name\": \"value\", \"type\": \"image\"}]}"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "photo",
+            "type": "app",
+            "data": {
+              "config": {
+                "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGQAAABkCAIAAAD/gAIDAAAApklEQVR42u3aMQ0AMBDEsAdx/PEUSXGUwi0vdbAUBJ4zN1HZIIAFCxYsWLAQwIIFCxYsWAhgwYIFCxYsBLBgwYIFCxYCWLBgwYIFCwGsHaycqAwWLFiwYMESLFiwYMGCJViwYMGCBUuwYMGCBQuWYMGCBQsWLMGCBesDLPtjHSxYsGDBgiVYsGDBggVLsGDBggULlmDBggULFizBggULFixYggVrpwcsAqa6qV5uMgAAAABJRU5ErkJggg=="
+              },
+              "keyword": "photo"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>image",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "photo>image.image",
+            "source": "photo",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a photo placed by its image node: stretch",
+      "frame": {
+        "width": 200,
+        "height": 120
+      },
+      "photo": true,
+      "scene": {
+        "id": "tests/graph-to-app/photo-stretch",
+        "name": "Photo",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#101010"
+        },
+        "fields": [],
+        "apps": {
+          "photo": {
+            "sources": {
+              "app.ts": "export function get(app) {\n  return frameos.fetchImage(app.config.url).image\n}\n",
+              "config.json": "{\"name\": \"Photo\", \"category\": \"data\", \"version\": \"1.0.0\", \"fields\": [{\"name\": \"url\", \"type\": \"string\", \"value\": \"https://photos.test/one.jpg\"}], \"output\": [{\"name\": \"value\", \"type\": \"image\"}]}"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "stretch"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "photo",
+            "type": "app",
+            "data": {
+              "config": {},
+              "keyword": "photo"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>image",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "photo>image.image",
+            "source": "photo",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a photo placed by a field, and a caption drawn over it",
+      "frame": {
+        "width": 200,
+        "height": 120
+      },
+      "photo": true,
+      "scene": {
+        "id": "tests/graph-to-app/caption",
+        "name": "Caption",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#101010"
+        },
+        "fields": [
+          {
+            "name": "placement",
+            "label": "placement",
+            "type": "select",
+            "value": "contain",
+            "options": [
+              "cover",
+              "contain"
+            ]
+          },
+          {
+            "name": "show",
+            "label": "show",
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "apps": {
+          "photo": {
+            "sources": {
+              "app.ts": "export function get(app) {\n  return frameos.fetchImage(app.config.url).image\n}\n",
+              "config.json": "{\"name\": \"Photo\", \"category\": \"data\", \"version\": \"1.0.0\", \"fields\": [{\"name\": \"url\", \"type\": \"string\", \"value\": \"https://photos.test/one.jpg\"}], \"output\": [{\"name\": \"value\", \"type\": \"image\"}]}"
+            }
+          },
+          "band": {
+            "sources": {
+              "app.tsx": "export function get() {\n  return (\n    <div className=\"w-full h-full flex flex-col justify-end\">\n      <div className=\"h-[20px] bg-white\" />\n    </div>\n  )\n}\n",
+              "config.json": "{\"name\": \"Band\", \"category\": \"data\", \"version\": \"1.0.0\", \"fields\": [], \"output\": [{\"name\": \"value\", \"type\": \"image\"}]}"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "picture",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "stretch"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "photo",
+            "type": "app",
+            "data": {
+              "config": {},
+              "keyword": "photo"
+            }
+          },
+          {
+            "id": "placement",
+            "type": "state",
+            "data": {
+              "keyword": "placement"
+            }
+          },
+          {
+            "id": "if",
+            "type": "app",
+            "data": {
+              "config": {},
+              "keyword": "logic/ifElse"
+            }
+          },
+          {
+            "id": "show",
+            "type": "state",
+            "data": {
+              "keyword": "show"
+            }
+          },
+          {
+            "id": "over",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "stretch"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "band",
+            "type": "app",
+            "data": {
+              "config": {},
+              "keyword": "band"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>picture",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "picture",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "photo>picture.image",
+            "source": "photo",
+            "sourceHandle": "fieldOutput",
+            "target": "picture",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "placement>picture.placement",
+            "source": "placement",
+            "sourceHandle": "fieldOutput",
+            "target": "picture",
+            "targetHandle": "fieldInput/placement"
+          },
+          {
+            "id": "picture>if",
+            "source": "picture",
+            "sourceHandle": "next",
+            "target": "if",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "show>if.condition",
+            "source": "show",
+            "sourceHandle": "fieldOutput",
+            "target": "if",
+            "targetHandle": "fieldInput/condition"
+          },
+          {
+            "id": "if?over",
+            "source": "if",
+            "sourceHandle": "field/thenNode",
+            "target": "over",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "band>over.image",
+            "source": "band",
+            "sourceHandle": "fieldOutput",
+            "target": "over",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        },
+        {
+          "event": "setSceneState",
+          "payload": {
+            "state": {
+              "placement": "cover",
+              "show": false
+            }
+          }
+        },
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a photo an app draws inside a UI of its own",
+      "frame": {
+        "width": 200,
+        "height": 120
+      },
+      "photo": true,
+      "scene": {
+        "id": "tests/graph-to-app/framed",
+        "name": "Framed",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {
+          "framed": {
+            "sources": {
+              "app.tsx": "export function get(app) {\n  const photo = frameos.fetchImage(app.config.url)\n  return (\n    <div className=\"relative bg-black\">\n      <img className=\"absolute inset-0 w-full h-full object-cover\" src={photo} />\n      <div className=\"absolute inset-x-0 bottom-0 h-[20px] bg-white\" />\n    </div>\n  )\n}\n",
+              "config.json": "{\"name\": \"Framed\", \"category\": \"data\", \"version\": \"1.0.0\", \"fields\": [{\"name\": \"url\", \"type\": \"string\", \"value\": \"https://photos.test/one.jpg\"}], \"output\": [{\"name\": \"value\", \"type\": \"image\"}]}"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "stretch"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "framed",
+            "type": "app",
+            "data": {
+              "config": {},
+              "keyword": "framed"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>image",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "framed>image.image",
+            "source": "framed",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a UI, and a second one drawn over it",
+      "frame": {
+        "width": 200,
+        "height": 120
+      },
+      "scene": {
+        "id": "tests/graph-to-app/layers",
+        "name": "Layers",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {
+          "page": {
+            "sources": {
+              "app.tsx": "export function get(app) {\n  return (\n    <div className=\"w-full h-full bg-blue-500 flex flex-col\">\n      <div className=\"h-[10px] bg-red-500\" />\n    </div>\n  )\n}\n",
+              "config.json": "{\"name\": \"Page\", \"category\": \"data\", \"version\": \"1.0.0\", \"fields\": [], \"output\": [{\"name\": \"value\", \"type\": \"image\"}]}"
+            }
+          },
+          "band": {
+            "sources": {
+              "app.tsx": "export function get() {\n  return (\n    <div className=\"w-full h-full flex flex-col justify-end\">\n      <div className=\"h-[20px] bg-white\" />\n    </div>\n  )\n}\n",
+              "config.json": "{\"name\": \"Band\", \"category\": \"data\", \"version\": \"1.0.0\", \"fields\": [], \"output\": [{\"name\": \"value\", \"type\": \"image\"}]}"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "under",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "stretch"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "page",
+            "type": "app",
+            "data": {
+              "config": {},
+              "keyword": "page"
+            }
+          },
+          {
+            "id": "over",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "stretch"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "band",
+            "type": "app",
+            "data": {
+              "config": {},
+              "keyword": "band"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>under",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "under",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "page>under.image",
+            "source": "page",
+            "sourceHandle": "fieldOutput",
+            "target": "under",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "under>over",
+            "source": "under",
+            "sourceHandle": "next",
+            "target": "over",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "band>over.image",
+            "source": "band",
+            "sourceHandle": "fieldOutput",
+            "target": "over",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a picture that could not be made leaves the rest of the flow running",
+      "frame": {
+        "width": 200,
+        "height": 120
+      },
+      "fails": true,
+      "pixels": false,
+      "scene": {
+        "id": "tests/graph-to-app/failed",
+        "name": "Failed",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [
+          {
+            "name": "after",
+            "label": "after",
+            "type": "string",
+            "value": ""
+          }
+        ],
+        "apps": {
+          "fails": {
+            "sources": {
+              "app.ts": "export function get() {\n  throw new Error('no key yet')\n}\n",
+              "config.json": "{\"name\": \"Fails\", \"category\": \"data\", \"version\": \"1.0.0\", \"fields\": [], \"output\": [{\"name\": \"value\", \"type\": \"image\"}]}"
+            }
+          },
+          "band": {
+            "sources": {
+              "app.tsx": "export function get() {\n  return (\n    <div className=\"w-full h-full flex flex-col justify-end\">\n      <div className=\"h-[20px] bg-white\" />\n    </div>\n  )\n}\n",
+              "config.json": "{\"name\": \"Band\", \"category\": \"data\", \"version\": \"1.0.0\", \"fields\": [], \"output\": [{\"name\": \"value\", \"type\": \"image\"}]}"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "under",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "stretch"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "fails",
+            "type": "app",
+            "data": {
+              "config": {},
+              "keyword": "fails"
+            }
+          },
+          {
+            "id": "over",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "stretch"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "band",
+            "type": "app",
+            "data": {
+              "config": {},
+              "keyword": "band"
+            }
+          },
+          {
+            "id": "mark",
+            "type": "app",
+            "data": {
+              "config": {
+                "stateKey": "after",
+                "valueString": "ran"
+              },
+              "keyword": "logic/setAsState"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>under",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "under",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "fails>under.image",
+            "source": "fails",
+            "sourceHandle": "fieldOutput",
+            "target": "under",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "under>over",
+            "source": "under",
+            "sourceHandle": "next",
+            "target": "over",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "band>over.image",
+            "source": "band",
+            "sourceHandle": "fieldOutput",
+            "target": "over",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "over>mark",
+            "source": "over",
+            "sourceHandle": "next",
+            "target": "mark",
+            "targetHandle": "prev"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a scene that draws nothing keeps its background",
+      "frame": {
+        "width": 64,
+        "height": 48
+      },
+      "scene": {
+        "id": "tests/graph-to-app/nothing",
+        "name": "Nothing",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#224466"
+        },
+        "fields": [],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          }
+        ],
+        "edges": []
+      },
+      "steps": [
+        {
+          "event": "render"
+        }
+      ]
+    }
+  ],
+  "refused": [
+    {
+      "name": "text drawn by the built-in Text app",
+      "scene": {
+        "id": "tests/graph-to-app/text",
+        "name": "Text",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "text",
+            "type": "app",
+            "data": {
+              "config": {
+                "text": "Hello"
+              },
+              "keyword": "render/text"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>text",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "text",
+            "targetHandle": "prev"
+          }
+        ]
+      },
+      "kinds": [
+        "render/text"
+      ]
+    },
+    {
+      "name": "a split and a color fill",
+      "scene": {
+        "id": "tests/graph-to-app/split",
+        "name": "Split",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "split",
+            "type": "app",
+            "data": {
+              "config": {
+                "rows": "2"
+              },
+              "keyword": "render/split"
+            }
+          },
+          {
+            "id": "fill",
+            "type": "app",
+            "data": {
+              "config": {
+                "color": "#ff0000"
+              },
+              "keyword": "render/color"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>split",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "split",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "s>f",
+            "source": "split",
+            "sourceHandle": "field/render_functions[0][0]",
+            "target": "fill",
+            "targetHandle": "prev"
+          }
+        ]
+      },
+      "kinds": [
+        "render/split"
+      ]
+    },
+    {
+      "name": "a picture placed at a corner",
+      "scene": {
+        "id": "tests/graph-to-app/corner",
+        "name": "Corner",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {
+          "bar": {
+            "sources": {
+              "app.ts": "export function get(app, context) {\n  const W = context.imageWidth\n  const H = context.imageHeight\n  const n = Number(app.config.width) || 0\n  return frameos.svg(\n    `<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${W}\" height=\"${H}\" viewBox=\"0 0 ${W} ${H}\">` +\n      `<rect width=\"${W}\" height=\"${H}\" fill=\"${app.config.back}\"/>` +\n      `<rect x=\"0\" y=\"4\" width=\"${n}\" height=\"${H - 8}\" fill=\"${app.config.color}\"/></svg>`\n  )\n}\n",
+              "config.json": "{\"name\": \"Bar\", \"category\": \"data\", \"version\": \"1.0.0\", \"fields\": [{\"name\": \"width\", \"type\": \"integer\", \"value\": \"10\"}, {\"name\": \"color\", \"type\": \"color\", \"value\": \"#ffcc00\"}, {\"name\": \"back\", \"type\": \"color\", \"value\": \"#102030\"}], \"output\": [{\"name\": \"value\", \"type\": \"image\"}]}"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "top-left"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "bar",
+            "type": "app",
+            "data": {
+              "config": {},
+              "keyword": "bar"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>image",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "bar>image.image",
+            "source": "bar",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "kinds": [
+        "render/image"
+      ]
+    },
+    {
+      "name": "a blend mode",
+      "scene": {
+        "id": "tests/graph-to-app/blend",
+        "name": "Blend",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {
+          "bar": {
+            "sources": {
+              "app.ts": "export function get(app, context) {\n  const W = context.imageWidth\n  const H = context.imageHeight\n  const n = Number(app.config.width) || 0\n  return frameos.svg(\n    `<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${W}\" height=\"${H}\" viewBox=\"0 0 ${W} ${H}\">` +\n      `<rect width=\"${W}\" height=\"${H}\" fill=\"${app.config.back}\"/>` +\n      `<rect x=\"0\" y=\"4\" width=\"${n}\" height=\"${H - 8}\" fill=\"${app.config.color}\"/></svg>`\n  )\n}\n",
+              "config.json": "{\"name\": \"Bar\", \"category\": \"data\", \"version\": \"1.0.0\", \"fields\": [{\"name\": \"width\", \"type\": \"integer\", \"value\": \"10\"}, {\"name\": \"color\", \"type\": \"color\", \"value\": \"#ffcc00\"}, {\"name\": \"back\", \"type\": \"color\", \"value\": \"#102030\"}], \"output\": [{\"name\": \"value\", \"type\": \"image\"}]}"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "cover",
+                "blendMode": "multiply"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "bar",
+            "type": "app",
+            "data": {
+              "config": {},
+              "keyword": "bar"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>image",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "bar>image.image",
+            "source": "bar",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "kinds": [
+        "render/image"
+      ]
+    },
+    {
+      "name": "a scene inside the scene",
+      "scene": {
+        "id": "tests/graph-to-app/child",
+        "name": "Child",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "child",
+            "type": "scene",
+            "data": {
+              "config": {},
+              "keyword": "other-scene"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>child",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "child",
+            "targetHandle": "prev"
+          }
+        ]
+      },
+      "kinds": [
+        "scene"
+      ]
+    },
+    {
+      "name": "a node that feeds itself",
+      "scene": {
+        "id": "tests/graph-to-app/loop",
+        "name": "Loop",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {
+          "bar": {
+            "sources": {
+              "app.ts": "export function get(app, context) {\n  const W = context.imageWidth\n  const H = context.imageHeight\n  const n = Number(app.config.width) || 0\n  return frameos.svg(\n    `<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${W}\" height=\"${H}\" viewBox=\"0 0 ${W} ${H}\">` +\n      `<rect width=\"${W}\" height=\"${H}\" fill=\"${app.config.back}\"/>` +\n      `<rect x=\"0\" y=\"4\" width=\"${n}\" height=\"${H - 8}\" fill=\"${app.config.color}\"/></svg>`\n  )\n}\n",
+              "config.json": "{\"name\": \"Bar\", \"category\": \"data\", \"version\": \"1.0.0\", \"fields\": [{\"name\": \"width\", \"type\": \"integer\", \"value\": \"10\"}, {\"name\": \"color\", \"type\": \"color\", \"value\": \"#ffcc00\"}, {\"name\": \"back\", \"type\": \"color\", \"value\": \"#102030\"}], \"output\": [{\"name\": \"value\", \"type\": \"image\"}]}"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "stretch"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "bar",
+            "type": "app",
+            "data": {
+              "config": {},
+              "keyword": "bar"
+            }
+          },
+          {
+            "id": "a",
+            "type": "code",
+            "data": {
+              "code": "",
+              "codeJS": "b + 1",
+              "codeArgs": [
+                {
+                  "name": "b",
+                  "type": "integer"
+                }
+              ],
+              "codeOutputs": [
+                {
+                  "name": "value",
+                  "type": "integer"
+                }
+              ]
+            }
+          },
+          {
+            "id": "b",
+            "type": "code",
+            "data": {
+              "code": "",
+              "codeJS": "a + 1",
+              "codeArgs": [
+                {
+                  "name": "a",
+                  "type": "integer"
+                }
+              ],
+              "codeOutputs": [
+                {
+                  "name": "value",
+                  "type": "integer"
+                }
+              ]
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>image",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "bar>image.image",
+            "source": "bar",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "a>bar.width",
+            "source": "a",
+            "sourceHandle": "fieldOutput",
+            "target": "bar",
+            "targetHandle": "fieldInput/width"
+          },
+          {
+            "id": "b>a:b",
+            "source": "b",
+            "sourceHandle": "fieldOutput",
+            "target": "a",
+            "targetHandle": "codeField/b",
+            "type": "codeNodeEdge"
+          },
+          {
+            "id": "a>b:a",
+            "source": "a",
+            "sourceHandle": "fieldOutput",
+            "target": "b",
+            "targetHandle": "codeField/a",
+            "type": "codeNodeEdge"
+          }
+        ]
+      },
+      "kinds": [
+        "code"
+      ]
+    },
+    {
+      "name": "no graph at all",
+      "scene": {
+        "id": "tests/graph-to-app/none",
+        "name": "None",
+        "app": "bar",
+        "apps": {
+          "bar": {
+            "sources": {
+              "app.ts": "export function get(app, context) {\n  const W = context.imageWidth\n  const H = context.imageHeight\n  const n = Number(app.config.width) || 0\n  return frameos.svg(\n    `<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${W}\" height=\"${H}\" viewBox=\"0 0 ${W} ${H}\">` +\n      `<rect width=\"${W}\" height=\"${H}\" fill=\"${app.config.back}\"/>` +\n      `<rect x=\"0\" y=\"4\" width=\"${n}\" height=\"${H - 8}\" fill=\"${app.config.color}\"/></svg>`\n  )\n}\n",
+              "config.json": "{\"name\": \"Bar\", \"category\": \"data\", \"version\": \"1.0.0\", \"fields\": [{\"name\": \"width\", \"type\": \"integer\", \"value\": \"10\"}, {\"name\": \"color\", \"type\": \"color\", \"value\": \"#ffcc00\"}, {\"name\": \"back\", \"type\": \"color\", \"value\": \"#102030\"}], \"output\": [{\"name\": \"value\", \"type\": \"image\"}]}"
+            }
+          }
+        }
+      },
+      "kinds": [
+        "graph"
+      ]
+    }
+  ]
+}

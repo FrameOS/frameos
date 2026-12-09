@@ -26,6 +26,11 @@ handlers run on taps and keys, and the scene's fields are what it reads from
 The scene says it is one app. Nothing takes a graph for one app by its
 shape: a scene with nodes is its nodes.
 
+A graph is written as such a scene only when asked to be, by
+`graphToApp` ([graph-to-app.md](graph-to-app.md): the graph's nodes and edges
+as one app on the public API, held to the graph's own picture). Nothing
+calls it yet.
+
 ## The graph it stands for
 
 `docs/scene-app-fixtures.json` (`graph`) pins it; with `<key>` the app:

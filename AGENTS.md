@@ -200,6 +200,30 @@
   reader of that route asks `?app=1`. The browser flasher sends a standalone
   board its samples by the release it writes (`scenesForRelease`).
 
+## A graph written as an app: `docs/graph-to-app.md`
+
+- `graphToApp(scene)` (`frontend/src/utils/sceneGraphToApp.ts`) writes a
+  scene's node graph as a scene that is one app, on the public `frameos`
+  API: greenfield's "lowering" (steps 1.6 and 1.7), the way the graph's
+  runtime leaves a frame. ("Lowered" in scene-apps.md is the other way, an
+  app as three nodes for an old runtime.) Nothing calls it yet: no plane,
+  no editor, no frame. **One file for every place a scene is**: it imports
+  nothing and uses only syntax the frame's QuickJS parses, because
+  `test_graph_to_app.nim` runs that file on the runtime; never a second
+  copy, never an import. What an edge is and what a built-in node does are
+  `scene_compiler.nim`'s rules: change one, change both, and the test that
+  renders every graph both ways (`docs/graph-to-app-fixtures.json`, every
+  graph of `e2e/scenes`: pixels, state, the sleep asked for) says so.
+- It writes a graph whole or refuses it by node (`problems`), never an
+  approximation: a node gets written when its app-side form draws the same,
+  with a fixture, and what cannot be the same (text, an error's picture) is
+  listed in the doc's "What differs". A graph's JS apps become modules
+  under `apps/`, untouched but for one line that hands a module the image
+  node's placement for a picture it fetches (`frameosFor`): no parsing or
+  rewriting of an app's code. A helper the generated app needs goes in
+  `HELPERS` and into a scene only when used: a device parses that text at
+  every scene start.
+
 ## Scene events: the contract is `docs/events-contract.json`
 
 - Event names, payloads, who may emit what (`origins`, an allow-list), the log

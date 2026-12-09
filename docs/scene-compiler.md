@@ -7,6 +7,13 @@ Nothing changed in scenes.json or on either control plane: the program is
 made on the device, from the same JSON, on every host (Linux, the ESP32, the
 wasm preview).
 
+The same reading of a graph (what an edge is, the order inputs are set in, a
+code node's arguments, what the small built-in apps do) is written a second
+time in `frontend/src/utils/sceneGraphToApp.ts`, which writes a graph as one
+app instead of a program ([graph-to-app.md](graph-to-app.md)): a change to a
+rule here is a change there, and `test_graph_to_app.nim` renders every graph
+both ways.
+
 What it replaced: `interpreter.runNode`, which walked the graph on every run
 (a table lookup per node and per edge, a `visited` table allocated per call,
 each node's cache configuration read out of its JSON on every pass) and

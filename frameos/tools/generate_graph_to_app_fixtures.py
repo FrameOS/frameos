@@ -1,0 +1,311 @@
+#!/usr/bin/env python3
+"""Writes docs/graph-to-app-fixtures.json (docs/graph-to-app.md): small graphs,
+each with the events it is sent, and graphs that are refused.
+
+The JSON is what the two runners replay (test_graph_to_app.nim, the cloud's
+graph-to-app-fixtures.test.ts); this only writes it, because a case's apps
+are JavaScript and read better here than as strings in JSON. Add a case
+here, run it, and commit both:
+
+    python3 frameos/tools/generate_graph_to_app_fixtures.py
+"""
+import json
+import os
+
+def cfg(name, fields=None, events=None, output="image"):
+    c = {"name": name, "category": "data", "version": "1.0.0", "fields": fields or [],
+         "output": [{"name": "value", "type": output}]}
+    if events: c["events"] = events
+    return json.dumps(c)
+
+BAR = """export function get(app, context) {
+  const W = context.imageWidth
+  const H = context.imageHeight
+  const n = Number(app.config.width) || 0
+  return frameos.svg(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">` +
+      `<rect width="${W}" height="${H}" fill="${app.config.back}"/>` +
+      `<rect x="0" y="4" width="${n}" height="${H - 8}" fill="${app.config.color}"/></svg>`
+  )
+}
+"""
+BAR_FIELDS = [{"name": "width", "type": "integer", "value": "10"},
+              {"name": "color", "type": "color", "value": "#ffcc00"},
+              {"name": "back", "type": "color", "value": "#102030"}]
+bar = {"sources": {"app.ts": BAR, "config.json": cfg("Bar", BAR_FIELDS)}}
+
+COUNTING = """let made = 0
+export function get(app, context) {
+  made += 1
+  const W = context.imageWidth
+  const H = context.imageHeight
+  return frameos.svg(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">` +
+      `<rect width="${W}" height="${H}" fill="#000000"/><rect width="${made * 10}" height="${H}" fill="#00ff00"/></svg>`
+  )
+}
+"""
+counting = {"sources": {"app.ts": COUNTING, "config.json": cfg("Counting")}}
+
+TALLY = """export function get(app) {
+  const n = (frameos.recall('n') || 0) + 1
+  frameos.remember('n', n)
+  return n * Number(app.config.step)
+}
+"""
+tally = {"sources": {"app.ts": TALLY, "config.json": cfg("Tally", [{"name": "step", "type": "integer", "value": "1"}], output="integer")}}
+
+HEARS = """export function get(app, context) {
+  const W = context.imageWidth
+  const H = context.imageHeight
+  return frameos.svg(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">` +
+      `<rect width="${W}" height="${H}" fill="${app.state.lastKey === 'b' ? '#ff0000' : '#0000ff'}"/></svg>`
+  )
+}
+export function onEvent(app, context) {
+  frameos.setState('lastKey', context.payload.key)
+}
+"""
+hears = {"sources": {"app.ts": HEARS, "config.json": cfg("Hears", events=["keyDown"])}}
+
+PHOTO = """export function get(app) {
+  return frameos.fetchImage(app.config.url).image
+}
+"""
+photo = {"sources": {"app.ts": PHOTO, "config.json": cfg("Photo", [{"name": "url", "type": "string", "value": "https://photos.test/one.jpg"}])}}
+
+def png_data_url():
+    """The test's photo as a PNG: 100x100, red over green over blue, a third each."""
+    import zlib, struct, base64
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xffffffff)
+    rows = b""
+    for y in range(100):
+        color = (230, 20, 20) if y < 33 else (20, 200, 20) if y < 67 else (20, 20, 230)
+        rows += b"\x00" + bytes(color) * 100
+    png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 100, 100, 8, 2, 0, 0, 0)) + \
+        chunk(b"IDAT", zlib.compress(rows, 9)) + chunk(b"IEND", b"")
+    return "data:image/png;base64," + base64.b64encode(png).decode()
+
+BAND = """export function get() {
+  return (
+    <div className="w-full h-full flex flex-col justify-end">
+      <div className="h-[20px] bg-white" />
+    </div>
+  )
+}
+"""
+band = {"sources": {"app.tsx": BAND, "config.json": cfg("Band")}}
+
+def node(id, type, keyword=None, **data):
+    d = dict(data)
+    if keyword is not None: d["keyword"] = keyword
+    return {"id": id, "type": type, "data": d}
+def app(id, keyword, config=None, **data): return node(id, "app", keyword, config=config or {}, **data)
+def state(id, name): return node(id, "state", name)
+def code(id, js, args=(), out="string", **data):
+    return node(id, "code", None, code="", codeJS=js, codeArgs=[{"name": a, "type": t} for a, t in args],
+                codeOutputs=[{"name": "value", "type": out}], **data)
+def flow(a, b): return {"id": f"{a}>{b}", "source": a, "sourceHandle": "next", "target": b, "targetHandle": "prev"}
+def wire(a, b, field): return {"id": f"{a}>{b}.{field}", "source": a, "sourceHandle": "fieldOutput", "target": b, "targetHandle": f"fieldInput/{field}"}
+def arg(a, b, name): return {"id": f"{a}>{b}:{name}", "source": a, "sourceHandle": "fieldOutput", "target": b, "targetHandle": f"codeField/{name}", "type": "codeNodeEdge"}
+def branch(a, b, which): return {"id": f"{a}?{b}", "source": a, "sourceHandle": f"field/{which}", "target": b, "targetHandle": "prev"}
+def inline(js, b, field): return {"id": f"{js}>{b}.{field}", "source": b, "sourceHandle": f"code/{js}", "target": b, "targetHandle": f"fieldInput/{field}"}
+def field(name, type, value, **more): return {"name": name, "label": name, "type": type, "value": value, **more}
+def scene(id, name, fields, apps, nodes, edges, background="#000000"):
+    return {"id": f"tests/graph-to-app/{id}", "name": name,
+            "settings": {"execution": "interpreted", "refreshInterval": 3600, "backgroundColor": background},
+            "fields": fields, "apps": apps, "nodes": nodes, "edges": edges}
+RENDER = node("render", "event", "render")
+def image(id="image", placement="stretch"): return app(id, "render/image", {"placement": placement})
+
+written = []
+def case(name, s, steps=None, frame=(64, 48), **more):
+    written.append({"name": name, "frame": {"width": frame[0], "height": frame[1]}, **more, "scene": s,
+                    "steps": steps or [{"event": "render"}]})
+
+case("a state field and a code node into an app's fields",
+     scene("fields", "Fields", [field("count", "integer", "7"), field("tint", "color", "#33aa55")], {"bar": bar},
+           [RENDER, image(), app("bar", "bar", {"back": "#202020"}, name="The bar"), state("count", "count"), state("tint", "tint"),
+            code("double", "n * 2 + (state.count > 5 ? 1 : 0)", [("n", "integer")], "integer")],
+           [flow("render", "image"), wire("bar", "image", "image"), arg("count", "double", "n"),
+            wire("double", "bar", "width"), wire("tint", "bar", "color")]))
+
+case("a snippet written on an edge",
+     scene("inline", "Inline", [field("count", "integer", "9")], {"bar": bar},
+           [RENDER, image(), app("bar", "bar")],
+           [flow("render", "image"), wire("bar", "image", "image"), inline("state.count * 3", "bar", "width")]))
+
+case("a branch that sets state before the picture",
+     scene("branch", "Branch", [field("count", "integer", "3"), field("size", "string", ""), field("wide", "integer", "0")], {"bar": bar},
+           [RENDER, app("if", "logic/ifElse"), code("many", "state.count > 2", out="boolean"),
+            app("big", "logic/setAsState", {"stateKey": "size", "valueString": "big"}),
+            app("small", "logic/setAsState", {"stateKey": "size", "valueString": "small"}),
+            app("wide", "logic/setAsState", {"stateKey": "wide"}), code("width", "state.size === 'big' ? 40 : 12", out="integer"),
+            image(), app("bar", "bar"), state("w", "wide"), app("sleep", "logic/nextSleepDuration", {"duration": "42"})],
+           [flow("render", "if"), wire("many", "if", "condition"), branch("if", "big", "thenNode"), branch("if", "small", "elseNode"),
+            flow("if", "wide"), wire("width", "wide", "valueJson"), flow("wide", "image"), wire("bar", "image", "image"),
+            wire("w", "bar", "width"), flow("image", "sleep")]),
+     steps=[{"event": "render"}, {"event": "setSceneState", "payload": {"state": {"count": 1}}}, {"event": "render"}])
+
+case("a key with a filter, a state write and a render asked for",
+     scene("button", "Button", [field("number", "integer", "2")], {"bar": bar},
+           [RENDER, image(), app("bar", "bar"), code("ten", "state.number * 10", out="integer"),
+            node("next", "event", "button", config={"role": "next", "action": "press"}),
+            node("prev", "event", "button", config={"role": "prev"}),
+            app("guard", "logic/breakIfRendering"),
+            app("up", "logic/setAsState", {"stateKey": "number"}), code("more", "state.number + 1", out="integer"),
+            app("down", "logic/setAsState", {"stateKey": "number", "valueJson": 0, "debugLog": True}),
+            node("again", "dispatch", "render", config={})],
+           [flow("render", "image"), wire("bar", "image", "image"), wire("ten", "bar", "width"),
+            flow("next", "guard"), flow("guard", "up"), wire("more", "up", "valueJson"), flow("up", "again"),
+            flow("prev", "down")]),
+     steps=[{"event": "render"},
+            {"event": "button", "payload": {"role": "next", "action": "press"}},
+            {"event": "button", "payload": {"role": "next", "action": "press"}},
+            {"event": "button", "payload": {"role": "next", "action": "hold"}},
+            {"event": "render"},
+            {"event": "button", "payload": {"role": "prev", "action": "press"}},
+            {"event": "render"}])
+
+case("JSON parsed, read by code and written back out",
+     scene("json", "JSON", [field("text", "text", "{\"wide\": 31, \"deep\": {\"a\": [1, 2]}}"), field("pretty", "text", "")], {"bar": bar},
+           [RENDER, app("parse", "data/parseJson"), state("text", "text"), code("wide", "j.wide", [("j", "json")], "integer"),
+            app("pretty", "data/prettyJson", {"ident": "1"}), app("log", "data/log"),
+            app("keep", "logic/setAsState", {"stateKey": "pretty"}), image(), app("bar", "bar")],
+           [wire("text", "parse", "text"), arg("parse", "wide", "j"), wire("wide", "bar", "width"),
+            wire("parse", "log", "inputJson"), wire("log", "pretty", "json"), wire("pretty", "keep", "valueString"),
+            flow("render", "keep"), flow("keep", "image"), wire("bar", "image", "image")]))
+
+case("a node's cache holds what it made",
+     scene("cache", "Cache", [field("count", "integer", "1")], {"counting": counting},
+           [RENDER, image(), app("counting", "counting", cache={"enabled": True, "durationEnabled": True, "duration": "3600"})],
+           [flow("render", "image"), wire("counting", "image", "image")]),
+     steps=[{"event": "render"}, {"event": "render"}, {"event": "render"}])
+
+case("a cache that keys on its inputs makes again when they change",
+     scene("cacheInputs", "Cache inputs", [field("count", "integer", "1")], {"bar": bar},
+           [RENDER, image(), app("bar", "bar", cache={"enabled": True, "inputEnabled": True}), state("count", "count"),
+            code("ten", "n * 10", [("n", "integer")], "integer", cache={"enabled": True, "expressionEnabled": True, "expression": "state.count"})],
+           [flow("render", "image"), wire("bar", "image", "image"), arg("count", "ten", "n"), wire("ten", "bar", "width")]),
+     steps=[{"event": "render"}, {"event": "render"}, {"event": "setSceneState", "payload": {"state": {"count": 4}}}, {"event": "render"}])
+
+case("two nodes of one app remember apart",
+     scene("tally", "Tally", [], {"bar": bar, "tally": tally},
+           [RENDER, image(), app("bar", "bar"), app("ones", "tally", {"step": "1"}), app("tens", "tally", {"step": "10"}),
+            code("sum", "a + b", [("a", "integer"), ("b", "integer")], "integer")],
+           [flow("render", "image"), wire("bar", "image", "image"), arg("ones", "sum", "a"), arg("tens", "sum", "b"),
+            wire("sum", "bar", "width")]),
+     steps=[{"event": "render"}, {"event": "render"}])
+
+case("an app that listens hears its events",
+     scene("hears", "Hears", [field("lastKey", "string", "")], {"hears": hears},
+           [RENDER, image(), app("hears", "hears")],
+           [flow("render", "image"), wire("hears", "image", "image")]),
+     steps=[{"event": "render"}, {"event": "keyDown", "payload": {"key": "b"}}, {"event": "render"}])
+
+for placement in ["cover", "contain", "center", "stretch"]:
+    case(f"a photo placed by its image node: {placement}",
+         scene(f"photo-{placement}", "Photo", [], {"photo": photo},
+               # Centered, a picture is decoded apart at the canvas's bounds: a data URL, which needs no network.
+               [RENDER, image(placement=placement), app("photo", "photo", {"url": png_data_url()} if placement == "center" else {})],
+               [flow("render", "image"), wire("photo", "image", "image")], background="#101010"),
+         frame=(200, 120), photo=True)
+
+case("a photo placed by a field, and a caption drawn over it",
+     scene("caption", "Caption", [field("placement", "select", "contain", options=["cover", "contain"]), field("show", "boolean", "true")],
+           {"photo": photo, "band": band},
+           [RENDER, image("picture"), app("photo", "photo"), state("placement", "placement"),
+            app("if", "logic/ifElse"), state("show", "show"), image("over"), app("band", "band")],
+           [flow("render", "picture"), wire("photo", "picture", "image"), wire("placement", "picture", "placement"),
+            flow("picture", "if"), wire("show", "if", "condition"), branch("if", "over", "thenNode"), wire("band", "over", "image")],
+           background="#101010"),
+     frame=(200, 120), photo=True,
+     steps=[{"event": "render"}, {"event": "setSceneState", "payload": {"state": {"placement": "cover", "show": False}}}, {"event": "render"}])
+
+FRAMED = """export function get(app) {
+  const photo = frameos.fetchImage(app.config.url)
+  return (
+    <div className="relative bg-black">
+      <img className="absolute inset-0 w-full h-full object-cover" src={photo} />
+      <div className="absolute inset-x-0 bottom-0 h-[20px] bg-white" />
+    </div>
+  )
+}
+"""
+framed = {"sources": {"app.tsx": FRAMED, "config.json": cfg("Framed", [{"name": "url", "type": "string", "value": "https://photos.test/one.jpg"}])}}
+case("a photo an app draws inside a UI of its own",
+     scene("framed", "Framed", [], {"framed": framed},
+           [RENDER, image("image"), app("framed", "framed")],
+           [flow("render", "image"), wire("framed", "image", "image")]),
+     frame=(200, 120), photo=True)
+
+PAGE = """export function get(app) {
+  return (
+    <div className="w-full h-full bg-blue-500 flex flex-col">
+      <div className="h-[10px] bg-red-500" />
+    </div>
+  )
+}
+"""
+page = {"sources": {"app.tsx": PAGE, "config.json": cfg("Page")}}
+case("a UI, and a second one drawn over it",
+     scene("layers", "Layers", [], {"page": page, "band": band},
+           [RENDER, image("under"), app("page", "page"), image("over"), app("band", "band")],
+           [flow("render", "under"), wire("page", "under", "image"), flow("under", "over"), wire("band", "over", "image")]),
+     frame=(200, 120))
+
+FAILS = """export function get() {
+  throw new Error('no key yet')
+}
+"""
+fails = {"sources": {"app.ts": FAILS, "config.json": cfg("Fails")}}
+case("a picture that could not be made leaves the rest of the flow running",
+     scene("failed", "Failed", [field("after", "string", "")], {"fails": fails, "band": band},
+           [RENDER, image("under"), app("fails", "fails"), image("over"), app("band", "band"),
+            app("mark", "logic/setAsState", {"stateKey": "after", "valueString": "ran"})],
+           [flow("render", "under"), wire("fails", "under", "image"), flow("under", "over"), wire("band", "over", "image"),
+            flow("over", "mark")]),
+     frame=(200, 120), fails=True, pixels=False)
+
+case("a scene that draws nothing keeps its background",
+     scene("nothing", "Nothing", [], {}, [RENDER], [], background="#224466"))
+
+refused = []
+def refuse(name, s, kinds): refused.append({"name": name, "scene": s, "kinds": kinds})
+refuse("text drawn by the built-in Text app",
+       scene("text", "Text", [], {}, [RENDER, app("text", "render/text", {"text": "Hello"})], [flow("render", "text")]),
+       ["render/text"])
+refuse("a split and a color fill",
+       scene("split", "Split", [], {}, [RENDER, app("split", "render/split", {"rows": "2"}), app("fill", "render/color", {"color": "#ff0000"})],
+             [flow("render", "split"), {"id": "s>f", "source": "split", "sourceHandle": "field/render_functions[0][0]", "target": "fill", "targetHandle": "prev"}]),
+       ["render/split"])
+refuse("a picture placed at a corner",
+       scene("corner", "Corner", [], {"bar": bar}, [RENDER, image(placement="top-left"), app("bar", "bar")],
+             [flow("render", "image"), wire("bar", "image", "image")]),
+       ["render/image"])
+refuse("a blend mode",
+       scene("blend", "Blend", [], {"bar": bar}, [RENDER, app("image", "render/image", {"placement": "cover", "blendMode": "multiply"}), app("bar", "bar")],
+             [flow("render", "image"), wire("bar", "image", "image")]),
+       ["render/image"])
+refuse("a scene inside the scene",
+       scene("child", "Child", [], {}, [RENDER, node("child", "scene", "other-scene", config={})], [flow("render", "child")]),
+       ["scene"])
+refuse("a node that feeds itself",
+       scene("loop", "Loop", [], {"bar": bar}, [RENDER, image(), app("bar", "bar"), code("a", "b + 1", [("b", "integer")], "integer"), code("b", "a + 1", [("a", "integer")], "integer")],
+             [flow("render", "image"), wire("bar", "image", "image"), wire("a", "bar", "width"), arg("b", "a", "b"), arg("a", "b", "a")]),
+       ["code"])
+refuse("no graph at all",
+       {"id": "tests/graph-to-app/none", "name": "None", "app": "bar", "apps": {"bar": bar}},
+       ["graph"])
+
+doc = {
+    "comment": "A scene's node graph written as one app (docs/graph-to-app.md). `written`: graphs with the events each is sent in turn; the graph and the app made from it must draw the same pixels at every render (unless `pixels` is false: the graph paints a picture's error under what follows, the app logs it) and hold the same state after every step, with no error logged unless `fails` (`photo`: its fetchImage is answered with a 100x100 picture, as a host and as a device). `refused`: graphs with a node that has no way to be written yet, and the kinds its problems name. Runners: frameos/src/frameos/tests/test_graph_to_app.nim (the converter in the frame's QuickJS, both renders) and cloud/apps/auth-web/src/test/shared-spa/graph-to-app-fixtures.test.ts (the converter as the SPA runs it).",
+    "written": written,
+    "refused": refused,
+}
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "docs", "graph-to-app-fixtures.json")
+with open(OUT, "w") as out:
+    out.write(json.dumps(doc, indent=2) + "\n")
+print(len(written), "written,", len(refused), "refused")
