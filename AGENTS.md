@@ -214,6 +214,12 @@
   `scene_compiler.nim`'s rules: change one, change both, and the test that
   renders every graph both ways (`docs/graph-to-app-fixtures.json`, every
   graph of `e2e/scenes`: pixels, state, the sleep asked for) says so.
+  A graph that draws more than one picture (a split, text, a fill, a scene
+  node, a second image node) draws through the painter in its helpers, a
+  room each on the public API and no canvas of its own; `render/text` is the
+  text set again by the UI layer, so the test holds a graph with text to its
+  program's picture by tiles (the doc's "Tests" has the three rules) and
+  every other graph to its pixels.
 - It writes a graph whole or refuses it by node (`problems`), never an
   approximation: a node gets written when its app-side form draws the same,
   with a fixture, and what cannot be the same (text, an error's picture) is

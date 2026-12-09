@@ -1213,10 +1213,23 @@ else:
       proc(chunk: string) = accumulated.add(chunk))
     accumulated
 
+  when defined(testing):
+    var httpRequestSeam*: proc(url: string): tuple[code: int, body: string] {.nimcall, gcsafe.} = nil
+      ## The request seam: a test answers every request of a host's client in
+      ## the network's stead (a body a sink takes goes to it, as off a socket).
+      ## A plain proc pointer, so the workers that request stay GC-safe.
+
   proc singleBoundedRequest(url: string, httpMethod: HttpMethod, body: string,
                             headers: HttpHeaders, timeoutMs: int, maxBytes: int,
                             deadline: float,
                             bodySink: HttpBodySink = nil): BoundedHttpResponse =
+    when defined(testing):
+      if httpRequestSeam != nil:
+        let answer = httpRequestSeam(url)
+        result = BoundedHttpResponse(code: answer.code, status: $answer.code, headers: newHttpHeaders())
+        if bodySink != nil and answer.code div 100 == 2: bodySink(answer.body)
+        else: result.body = answer.body
+        return
     let parsed = parseUri(url)
     let isSsl = parsed.scheme.toLowerAscii() == "https"
     let port =

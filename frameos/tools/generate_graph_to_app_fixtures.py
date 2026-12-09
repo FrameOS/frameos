@@ -272,15 +272,174 @@ case("a picture that could not be made leaves the rest of the flow running",
 case("a scene that draws nothing keeps its background",
      scene("nothing", "Nothing", [], {}, [RENDER], [], background="#224466"))
 
+# ---------------------------------------------------------------- the built-in apps that draw
+
+def cell(a, b, row, column):
+    return {"id": f"{a}[{row}][{column}]>{b}", "source": a, "sourceHandle": f"field/render_functions[{row}][{column}]",
+            "target": b, "targetHandle": "prev"}
+def rest(a, b): return {"id": f"{a}[]>{b}", "source": a, "sourceHandle": "field/render_function", "target": b, "targetHandle": "prev"}
+def text(id, text=None, **config): return app(id, "render/text", {**({} if text is None else {"text": text}), **config})
+def fill(id, color): return app(id, "render/color", {"color": color})
+STAR = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><defs><linearGradient id="a" gradientUnits="userSpaceOnUse" x1="10" y1="0" x2="90" y2="0"><stop offset="0" stop-color="#ff0000"/>'
+        '<stop offset="1" stop-color="#0000ff"/></linearGradient></defs><rect x="10" y="10" width="80" height="30" fill="url(#a)"/>'
+        '<circle cx="50" cy="25" r="12" fill="#ffffff"/></svg>')
+
+case("a split: rows, columns, a gap, a margin and ratios, and what comes after it",
+     scene("split", "Split", [field("after", "string", "")], {"bar": bar},
+           [RENDER, app("split", "render/split", {"rows": "2", "columns": "2", "gap": "4", "margin": "6 8",
+                                                  "width_ratios": "1 2", "height_ratios": "2 1"}),
+            fill("red", "#ff0000"), app("fade", "render/gradient", {"startColor": "#102030", "endColor": "#f0e0d0", "angle": "30"}),
+            image("image"), app("bar", "bar", {"width": "20"}), fill("blue", "#0000ff"),
+            app("mark", "logic/setAsState", {"stateKey": "after", "valueString": "ran"})],
+           [flow("render", "split"), cell("split", "red", 1, 1), cell("split", "fade", 1, 2), cell("split", "image", 2, 1),
+            wire("bar", "image", "image"), rest("split", "blue"), flow("split", "mark")]),
+     frame=(200, 120))
+
+case("a split's one flow for every cell, told which by the loop index",
+     scene("loop", "Loop", [], {"bar": bar},
+           [RENDER, app("split", "render/split", {"columns": "3", "gap": "2"}), image("image"), app("bar", "bar"),
+            code("wide", "context.loopIndex * 20 + 5", out="integer")],
+           [flow("render", "split"), rest("split", "image"), wire("bar", "image", "image"), wire("wide", "bar", "width")]),
+     frame=(200, 120))
+
+case("a gradient, and SVG markup drawn over it",
+     scene("svg", "SVG", [], {},
+           [RENDER, app("fade", "render/gradient", {}), app("star", "render/svg", {"svg": STAR})],
+           [flow("render", "fade"), flow("fade", "star")]),
+     frame=(200, 120))
+
+case("the same SVG in two cells keeps its names apart",
+     scene("svgs", "SVGs", [], {},
+           [RENDER, app("split", "render/split", {"rows": "2"}), app("star", "render/svg", {"svg": STAR})],
+           [flow("render", "split"), rest("split", "star")]),
+     frame=(200, 120))
+
+case("a photo in a cell, between a color and a gradient",
+     scene("photoCell", "Photo cell", [], {"photo": photo},
+           [RENDER, app("split", "render/split", {"columns": "3", "gap": "4"}), fill("red", "#ff0000"),
+            image("image", "contain"), app("photo", "photo"), app("fade", "render/gradient", {})],
+           [flow("render", "split"), cell("split", "red", 1, 1), cell("split", "image", 1, 2), wire("photo", "image", "image"),
+            cell("split", "fade", 1, 3)], background="#101010"),
+     frame=(200, 120), photo=True)
+
+case("a UI app in one cell and an SVG app in the other",
+     scene("mixed", "Mixed", [], {"bar": bar, "band": band},
+           [RENDER, app("split", "render/split", {"columns": "2"}), image("left"), app("band", "band"),
+            image("right"), app("bar", "bar", {"width": "30"})],
+           [flow("render", "split"), cell("split", "left", 1, 1), wire("band", "left", "image"),
+            cell("split", "right", 1, 2), wire("bar", "right", "image")]),
+     frame=(200, 120))
+
+case("text drawn by the built-in Text app",
+     scene("text", "Text", [], {}, [RENDER, text("text", "Hello")], [flow("render", "text")]),
+     frame=(200, 120), text=True)
+
+case("text from a state field, at a corner, with a line around it",
+     scene("corner", "Corner", [field("name", "string", "Ada")], {},
+           [RENDER, fill("back", "#204060"), text("text", position="left", vAlign="bottom", fontSize="20", fontColor="#ffee00",
+                                                  borderColor="#000000", borderWidth="3", padding="6"),
+            code("hello", "'Hello ' + state.name")],
+           [flow("render", "back"), flow("back", "text"), wire("hello", "text", "text")]),
+     frame=(200, 120), text=True,
+     steps=[{"event": "render"}, {"event": "setSceneState", "payload": {"state": {"name": "Grace"}}}, {"event": "render"}])
+
+case("text too long for its box is made smaller, and its sizes and colors are its carets'",
+     scene("fit", "Fit", [], {},
+           [RENDER, app("split", "render/split", {"rows": "2"}),
+            text("long", "the quick brown fox jumps over the lazy dog " * 6, borderWidth="0"),
+            text("rich", "^(28,#ffcc00)Big\n^(12,#00ff00)small and ^(underline)lined^(no-underline) and ^(#ff0000)red",
+                 richText="basic-caret", position="left", vAlign="top", borderWidth="0")],
+           [flow("render", "split"), cell("split", "long", 1, 1), cell("split", "rich", 2, 1)]),
+     frame=(200, 160), text=True)
+
+case("text over a photo",
+     scene("caption2", "Caption", [], {"photo": photo},
+           [RENDER, image("image", "cover"), app("photo", "photo"), text("text", "Sunday", vAlign="bottom", fontSize="24")],
+           [flow("render", "image"), wire("photo", "image", "image"), flow("image", "text")], background="#101010"),
+     frame=(200, 120), photo=True, text=True)
+
+case("a line after one of another size stands as the Text app stood it",
+     scene("sizes", "Sizes", [], {},
+           [RENDER, text("text", "^(12)small\n^(64)BIG\n^(12)small again", richText="basic-caret", position="left",
+                         vAlign="top", borderWidth="0", overflow="visible")],
+           [flow("render", "text")]),
+     frame=(200, 160), text=True)
+
+case("a space at the end of one style and one at the start of the next are one space",
+     scene("spaces", "Spaces", [], {},
+           [RENDER, text("text", "^(64,#ffff00)This is a great day ^(48,#00ff00) Because of reasons", richText="basic-caret",
+                         borderWidth="0", overflow="visible")],
+           [flow("render", "text")]),
+     frame=(320, 400), text=True)
+
+case("an SVG and text in one picture",
+     scene("svgText", "SVG and text", [], {},
+           [RENDER, app("star", "render/svg", {"svg": STAR}), text("text", "Star", vAlign="top", fontSize="18", borderWidth="0")],
+           [flow("render", "star"), flow("star", "text")]),
+     frame=(200, 120), text=True)
+
+case("a picture downloaded, and one that is not there drawn as its error",
+     scene("download", "Download", [], {},
+           [RENDER, app("split", "render/split", {"columns": "2"}), image("left", "contain"),
+            app("there", "data/downloadImage", {"url": "https://photos.test/one.png"}), image("right", "cover"),
+            app("gone", "data/downloadImage", {"url": "https://photos.test/gone"})],
+           [flow("render", "split"), cell("split", "left", 1, 1), wire("there", "left", "image"),
+            cell("split", "right", 1, 2), wire("gone", "right", "image")], background="#101010"),
+     frame=(360, 200), text=True, fails=True)
+
+case("text downloaded, and a URL that answers 404 drawn as its error's words",
+     scene("downloadUrl", "Download URL", [], {},
+           [RENDER, app("split", "render/split", {"rows": "2"}), text("top", fontSize="16"),
+            app("there", "data/downloadUrl", {"url": "https://files.test/words.txt"}), text("bottom", fontSize="16"),
+            app("gone", "data/downloadUrl", {"url": "https://files.test/gone"})],
+           [flow("render", "split"), cell("split", "top", 1, 1), wire("there", "top", "text"),
+            cell("split", "bottom", 2, 1), wire("gone", "bottom", "text")]),
+     frame=(200, 120), text=True, fails=True)
+
+case("JSON that could not be had leaves its node out and the flow running",
+     scene("noJson", "No JSON", [field("answer", "json", {"wide": 10}), field("after", "string", "")], {"bar": bar},
+           [RENDER, app("keep", "logic/setAsState", {"stateKey": "answer"}), app("parse", "data/parseJson"),
+            app("gone", "data/downloadUrl", {"url": "https://files.test/gone"}),
+            app("mark", "logic/setAsState", {"stateKey": "after", "valueString": "ran"}),
+            image(), app("bar", "bar"), code("wide", "state.answer.wide", out="integer")],
+           [flow("render", "keep"), wire("parse", "keep", "valueJson"), wire("gone", "parse", "text"),
+            flow("keep", "mark"), flow("mark", "image"), wire("bar", "image", "image"), wire("wide", "bar", "width")]),
+     fails=True)
+
+inner = scene("inner", "Inner", [field("wide", "integer", "10", access="public")], {"bar": bar},
+              [RENDER, image(), app("bar", "bar", {"color": "#00ffaa"}), state("wide", "wide")],
+              [flow("render", "image"), wire("bar", "image", "image"), wire("wide", "bar", "width")])
+case("a scene inside the scene",
+     scene("child", "Child", [], {}, [RENDER, node("child", "scene", inner["id"], config={})], [flow("render", "child")]),
+     frame=(200, 120), **{"with": [inner]})
+
+case("a scene in a cell, given a value of its own",
+     scene("children", "Children", [], {},
+           [RENDER, app("split", "render/split", {"columns": "2", "gap": "4"}), node("child", "scene", inner["id"], config={"wide": 40}),
+            fill("red", "#ff0000")],
+           [flow("render", "split"), cell("split", "child", 1, 1), cell("split", "red", 1, 2)]),
+     frame=(200, 120), **{"with": [inner]})
+
 refused = []
 def refuse(name, s, kinds): refused.append({"name": name, "scene": s, "kinds": kinds})
-refuse("text drawn by the built-in Text app",
-       scene("text", "Text", [], {}, [RENDER, app("text", "render/text", {"text": "Hello"})], [flow("render", "text")]),
+refuse("text drawn into a picture that is handed on",
+       scene("textValue", "Text value", [], {}, [RENDER, image(), text("text", "Hello")],
+             [flow("render", "image"), wire("text", "image", "image")]),
        ["render/text"])
-refuse("a split and a color fill",
-       scene("split", "Split", [], {}, [RENDER, app("split", "render/split", {"rows": "2"}), app("fill", "render/color", {"color": "#ff0000"})],
-             [flow("render", "split"), {"id": "s>f", "source": "split", "sourceHandle": "field/render_functions[0][0]", "target": "fill", "targetHandle": "prev"}]),
+refuse("a split of a picture handed in",
+       scene("splitInput", "Split input", [], {"bar": bar},
+             [RENDER, app("split", "render/split", {"rows": "2"}), app("bar", "bar"), fill("fill", "#ff0000")],
+             [flow("render", "split"), wire("bar", "split", "inputImage"), rest("split", "fill")]),
        ["render/split"])
+refuse("an SVG drawn off its place",
+       scene("svgOffset", "SVG offset", [], {}, [RENDER, app("star", "render/svg", {"svg": STAR, "offsetX": "10"})],
+             [flow("render", "star")]),
+       ["render/svg"])
+refuse("a download that keeps what it learned of its picture",
+       scene("metadata", "Metadata", [], {},
+             [RENDER, image(), app("there", "data/downloadImage", {"url": "https://photos.test/one.png", "metadataStateKey": "meta"})],
+             [flow("render", "image"), wire("there", "image", "image")]),
+       ["data/downloadImage"])
 refuse("a picture placed at a corner",
        scene("corner", "Corner", [], {"bar": bar}, [RENDER, image(placement="top-left"), app("bar", "bar")],
              [flow("render", "image"), wire("bar", "image", "image")]),
@@ -289,8 +448,9 @@ refuse("a blend mode",
        scene("blend", "Blend", [], {"bar": bar}, [RENDER, app("image", "render/image", {"placement": "cover", "blendMode": "multiply"}), app("bar", "bar")],
              [flow("render", "image"), wire("bar", "image", "image")]),
        ["render/image"])
-refuse("a scene inside the scene",
-       scene("child", "Child", [], {}, [RENDER, node("child", "scene", "other-scene", config={})], [flow("render", "child")]),
+refuse("a scene inside the scene, handed on as a picture",
+       scene("childValue", "Child value", [], {}, [RENDER, image(), node("child", "scene", "other-scene", config={})],
+             [flow("render", "image"), wire("child", "image", "image")]),
        ["scene"])
 refuse("a node that feeds itself",
        scene("loop", "Loop", [], {"bar": bar}, [RENDER, image(), app("bar", "bar"), code("a", "b + 1", [("b", "integer")], "integer"), code("b", "a + 1", [("a", "integer")], "integer")],
@@ -301,7 +461,7 @@ refuse("no graph at all",
        ["graph"])
 
 doc = {
-    "comment": "A scene's node graph written as one app (docs/graph-to-app.md). `written`: graphs with the events each is sent in turn; the graph and the app made from it must draw the same pixels at every render (unless `pixels` is false: the graph paints a picture's error under what follows, the app logs it) and hold the same state after every step, with no error logged unless `fails` (`photo`: its fetchImage is answered with a 100x100 picture, as a host and as a device). `refused`: graphs with a node that has no way to be written yet, and the kinds its problems name. Runners: frameos/src/frameos/tests/test_graph_to_app.nim (the converter in the frame's QuickJS, both renders) and cloud/apps/auth-web/src/test/shared-spa/graph-to-app-fixtures.test.ts (the converter as the SPA runs it).",
+    "comment": "A scene's node graph written as one app (docs/graph-to-app.md). `written`: graphs with the events each is sent in turn; the graph and the app made from it must draw the same pixels at every render (unless `pixels` is false: the graph paints a picture's error under what follows, the app logs it; with `text`, the app sets text itself and the picture is held, every 32-pixel tile's mean color within 20 levels) and hold the same state after every step, with no error logged unless `fails` (`photo`: its fetchImage is answered with a 100x100 picture, as a host and as a device; any other request is answered by the test: that picture as a PNG for a path ending in an image's extension, a line of text for .txt, 404 for the rest; `with`: the scenes its scene nodes name). `refused`: graphs with a node that has no way to be written yet, and the kinds its problems name. Runners: frameos/src/frameos/tests/test_graph_to_app.nim (the converter in the frame's QuickJS, both renders) and cloud/apps/auth-web/src/test/shared-spa/graph-to-app-fixtures.test.ts (the converter as the SPA runs it).",
     "written": written,
     "refused": refused,
 }

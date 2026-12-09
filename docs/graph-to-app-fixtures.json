@@ -1,5 +1,5 @@
 {
-  "comment": "A scene's node graph written as one app (docs/graph-to-app.md). `written`: graphs with the events each is sent in turn; the graph and the app made from it must draw the same pixels at every render (unless `pixels` is false: the graph paints a picture's error under what follows, the app logs it) and hold the same state after every step, with no error logged unless `fails` (`photo`: its fetchImage is answered with a 100x100 picture, as a host and as a device). `refused`: graphs with a node that has no way to be written yet, and the kinds its problems name. Runners: frameos/src/frameos/tests/test_graph_to_app.nim (the converter in the frame's QuickJS, both renders) and cloud/apps/auth-web/src/test/shared-spa/graph-to-app-fixtures.test.ts (the converter as the SPA runs it).",
+  "comment": "A scene's node graph written as one app (docs/graph-to-app.md). `written`: graphs with the events each is sent in turn; the graph and the app made from it must draw the same pixels at every render (unless `pixels` is false: the graph paints a picture's error under what follows, the app logs it; with `text`, the app sets text itself and the picture is held, every 32-pixel tile's mean color within 20 levels) and hold the same state after every step, with no error logged unless `fails` (`photo`: its fetchImage is answered with a 100x100 picture, as a host and as a device; any other request is answered by the test: that picture as a PNG for a path ending in an image's extension, a line of text for .txt, 404 for the rest; `with`: the scenes its scene nodes name). `refused`: graphs with a node that has no way to be written yet, and the kinds its problems name. Runners: frameos/src/frameos/tests/test_graph_to_app.nim (the converter in the frame's QuickJS, both renders) and cloud/apps/auth-web/src/test/shared-spa/graph-to-app-fixtures.test.ts (the converter as the SPA runs it).",
   "written": [
     {
       "name": "a state field and a code node into an app's fields",
@@ -2234,11 +2234,690 @@
           "event": "render"
         }
       ]
-    }
-  ],
-  "refused": [
+    },
+    {
+      "name": "a split: rows, columns, a gap, a margin and ratios, and what comes after it",
+      "frame": {
+        "width": 200,
+        "height": 120
+      },
+      "scene": {
+        "id": "tests/graph-to-app/split",
+        "name": "Split",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [
+          {
+            "name": "after",
+            "label": "after",
+            "type": "string",
+            "value": ""
+          }
+        ],
+        "apps": {
+          "bar": {
+            "sources": {
+              "app.ts": "export function get(app, context) {\n  const W = context.imageWidth\n  const H = context.imageHeight\n  const n = Number(app.config.width) || 0\n  return frameos.svg(\n    `<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${W}\" height=\"${H}\" viewBox=\"0 0 ${W} ${H}\">` +\n      `<rect width=\"${W}\" height=\"${H}\" fill=\"${app.config.back}\"/>` +\n      `<rect x=\"0\" y=\"4\" width=\"${n}\" height=\"${H - 8}\" fill=\"${app.config.color}\"/></svg>`\n  )\n}\n",
+              "config.json": "{\"name\": \"Bar\", \"category\": \"data\", \"version\": \"1.0.0\", \"fields\": [{\"name\": \"width\", \"type\": \"integer\", \"value\": \"10\"}, {\"name\": \"color\", \"type\": \"color\", \"value\": \"#ffcc00\"}, {\"name\": \"back\", \"type\": \"color\", \"value\": \"#102030\"}], \"output\": [{\"name\": \"value\", \"type\": \"image\"}]}"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "split",
+            "type": "app",
+            "data": {
+              "config": {
+                "rows": "2",
+                "columns": "2",
+                "gap": "4",
+                "margin": "6 8",
+                "width_ratios": "1 2",
+                "height_ratios": "2 1"
+              },
+              "keyword": "render/split"
+            }
+          },
+          {
+            "id": "red",
+            "type": "app",
+            "data": {
+              "config": {
+                "color": "#ff0000"
+              },
+              "keyword": "render/color"
+            }
+          },
+          {
+            "id": "fade",
+            "type": "app",
+            "data": {
+              "config": {
+                "startColor": "#102030",
+                "endColor": "#f0e0d0",
+                "angle": "30"
+              },
+              "keyword": "render/gradient"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "stretch"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "bar",
+            "type": "app",
+            "data": {
+              "config": {
+                "width": "20"
+              },
+              "keyword": "bar"
+            }
+          },
+          {
+            "id": "blue",
+            "type": "app",
+            "data": {
+              "config": {
+                "color": "#0000ff"
+              },
+              "keyword": "render/color"
+            }
+          },
+          {
+            "id": "mark",
+            "type": "app",
+            "data": {
+              "config": {
+                "stateKey": "after",
+                "valueString": "ran"
+              },
+              "keyword": "logic/setAsState"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>split",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "split",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[1][1]>red",
+            "source": "split",
+            "sourceHandle": "field/render_functions[1][1]",
+            "target": "red",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[1][2]>fade",
+            "source": "split",
+            "sourceHandle": "field/render_functions[1][2]",
+            "target": "fade",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[2][1]>image",
+            "source": "split",
+            "sourceHandle": "field/render_functions[2][1]",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "bar>image.image",
+            "source": "bar",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "split[]>blue",
+            "source": "split",
+            "sourceHandle": "field/render_function",
+            "target": "blue",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split>mark",
+            "source": "split",
+            "sourceHandle": "next",
+            "target": "mark",
+            "targetHandle": "prev"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a split's one flow for every cell, told which by the loop index",
+      "frame": {
+        "width": 200,
+        "height": 120
+      },
+      "scene": {
+        "id": "tests/graph-to-app/loop",
+        "name": "Loop",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {
+          "bar": {
+            "sources": {
+              "app.ts": "export function get(app, context) {\n  const W = context.imageWidth\n  const H = context.imageHeight\n  const n = Number(app.config.width) || 0\n  return frameos.svg(\n    `<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${W}\" height=\"${H}\" viewBox=\"0 0 ${W} ${H}\">` +\n      `<rect width=\"${W}\" height=\"${H}\" fill=\"${app.config.back}\"/>` +\n      `<rect x=\"0\" y=\"4\" width=\"${n}\" height=\"${H - 8}\" fill=\"${app.config.color}\"/></svg>`\n  )\n}\n",
+              "config.json": "{\"name\": \"Bar\", \"category\": \"data\", \"version\": \"1.0.0\", \"fields\": [{\"name\": \"width\", \"type\": \"integer\", \"value\": \"10\"}, {\"name\": \"color\", \"type\": \"color\", \"value\": \"#ffcc00\"}, {\"name\": \"back\", \"type\": \"color\", \"value\": \"#102030\"}], \"output\": [{\"name\": \"value\", \"type\": \"image\"}]}"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "split",
+            "type": "app",
+            "data": {
+              "config": {
+                "columns": "3",
+                "gap": "2"
+              },
+              "keyword": "render/split"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "stretch"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "bar",
+            "type": "app",
+            "data": {
+              "config": {},
+              "keyword": "bar"
+            }
+          },
+          {
+            "id": "wide",
+            "type": "code",
+            "data": {
+              "code": "",
+              "codeJS": "context.loopIndex * 20 + 5",
+              "codeArgs": [],
+              "codeOutputs": [
+                {
+                  "name": "value",
+                  "type": "integer"
+                }
+              ]
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>split",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "split",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[]>image",
+            "source": "split",
+            "sourceHandle": "field/render_function",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "bar>image.image",
+            "source": "bar",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "wide>bar.width",
+            "source": "wide",
+            "sourceHandle": "fieldOutput",
+            "target": "bar",
+            "targetHandle": "fieldInput/width"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a gradient, and SVG markup drawn over it",
+      "frame": {
+        "width": 200,
+        "height": 120
+      },
+      "scene": {
+        "id": "tests/graph-to-app/svg",
+        "name": "SVG",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "fade",
+            "type": "app",
+            "data": {
+              "config": {},
+              "keyword": "render/gradient"
+            }
+          },
+          {
+            "id": "star",
+            "type": "app",
+            "data": {
+              "config": {
+                "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 100 50\"><defs><linearGradient id=\"a\" gradientUnits=\"userSpaceOnUse\" x1=\"10\" y1=\"0\" x2=\"90\" y2=\"0\"><stop offset=\"0\" stop-color=\"#ff0000\"/><stop offset=\"1\" stop-color=\"#0000ff\"/></linearGradient></defs><rect x=\"10\" y=\"10\" width=\"80\" height=\"30\" fill=\"url(#a)\"/><circle cx=\"50\" cy=\"25\" r=\"12\" fill=\"#ffffff\"/></svg>"
+              },
+              "keyword": "render/svg"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>fade",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "fade",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "fade>star",
+            "source": "fade",
+            "sourceHandle": "next",
+            "target": "star",
+            "targetHandle": "prev"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "the same SVG in two cells keeps its names apart",
+      "frame": {
+        "width": 200,
+        "height": 120
+      },
+      "scene": {
+        "id": "tests/graph-to-app/svgs",
+        "name": "SVGs",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "split",
+            "type": "app",
+            "data": {
+              "config": {
+                "rows": "2"
+              },
+              "keyword": "render/split"
+            }
+          },
+          {
+            "id": "star",
+            "type": "app",
+            "data": {
+              "config": {
+                "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 100 50\"><defs><linearGradient id=\"a\" gradientUnits=\"userSpaceOnUse\" x1=\"10\" y1=\"0\" x2=\"90\" y2=\"0\"><stop offset=\"0\" stop-color=\"#ff0000\"/><stop offset=\"1\" stop-color=\"#0000ff\"/></linearGradient></defs><rect x=\"10\" y=\"10\" width=\"80\" height=\"30\" fill=\"url(#a)\"/><circle cx=\"50\" cy=\"25\" r=\"12\" fill=\"#ffffff\"/></svg>"
+              },
+              "keyword": "render/svg"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>split",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "split",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[]>star",
+            "source": "split",
+            "sourceHandle": "field/render_function",
+            "target": "star",
+            "targetHandle": "prev"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a photo in a cell, between a color and a gradient",
+      "frame": {
+        "width": 200,
+        "height": 120
+      },
+      "photo": true,
+      "scene": {
+        "id": "tests/graph-to-app/photoCell",
+        "name": "Photo cell",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#101010"
+        },
+        "fields": [],
+        "apps": {
+          "photo": {
+            "sources": {
+              "app.ts": "export function get(app) {\n  return frameos.fetchImage(app.config.url).image\n}\n",
+              "config.json": "{\"name\": \"Photo\", \"category\": \"data\", \"version\": \"1.0.0\", \"fields\": [{\"name\": \"url\", \"type\": \"string\", \"value\": \"https://photos.test/one.jpg\"}], \"output\": [{\"name\": \"value\", \"type\": \"image\"}]}"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "split",
+            "type": "app",
+            "data": {
+              "config": {
+                "columns": "3",
+                "gap": "4"
+              },
+              "keyword": "render/split"
+            }
+          },
+          {
+            "id": "red",
+            "type": "app",
+            "data": {
+              "config": {
+                "color": "#ff0000"
+              },
+              "keyword": "render/color"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "contain"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "photo",
+            "type": "app",
+            "data": {
+              "config": {},
+              "keyword": "photo"
+            }
+          },
+          {
+            "id": "fade",
+            "type": "app",
+            "data": {
+              "config": {},
+              "keyword": "render/gradient"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>split",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "split",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[1][1]>red",
+            "source": "split",
+            "sourceHandle": "field/render_functions[1][1]",
+            "target": "red",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[1][2]>image",
+            "source": "split",
+            "sourceHandle": "field/render_functions[1][2]",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "photo>image.image",
+            "source": "photo",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "split[1][3]>fade",
+            "source": "split",
+            "sourceHandle": "field/render_functions[1][3]",
+            "target": "fade",
+            "targetHandle": "prev"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a UI app in one cell and an SVG app in the other",
+      "frame": {
+        "width": 200,
+        "height": 120
+      },
+      "scene": {
+        "id": "tests/graph-to-app/mixed",
+        "name": "Mixed",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {
+          "bar": {
+            "sources": {
+              "app.ts": "export function get(app, context) {\n  const W = context.imageWidth\n  const H = context.imageHeight\n  const n = Number(app.config.width) || 0\n  return frameos.svg(\n    `<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${W}\" height=\"${H}\" viewBox=\"0 0 ${W} ${H}\">` +\n      `<rect width=\"${W}\" height=\"${H}\" fill=\"${app.config.back}\"/>` +\n      `<rect x=\"0\" y=\"4\" width=\"${n}\" height=\"${H - 8}\" fill=\"${app.config.color}\"/></svg>`\n  )\n}\n",
+              "config.json": "{\"name\": \"Bar\", \"category\": \"data\", \"version\": \"1.0.0\", \"fields\": [{\"name\": \"width\", \"type\": \"integer\", \"value\": \"10\"}, {\"name\": \"color\", \"type\": \"color\", \"value\": \"#ffcc00\"}, {\"name\": \"back\", \"type\": \"color\", \"value\": \"#102030\"}], \"output\": [{\"name\": \"value\", \"type\": \"image\"}]}"
+            }
+          },
+          "band": {
+            "sources": {
+              "app.tsx": "export function get() {\n  return (\n    <div className=\"w-full h-full flex flex-col justify-end\">\n      <div className=\"h-[20px] bg-white\" />\n    </div>\n  )\n}\n",
+              "config.json": "{\"name\": \"Band\", \"category\": \"data\", \"version\": \"1.0.0\", \"fields\": [], \"output\": [{\"name\": \"value\", \"type\": \"image\"}]}"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "split",
+            "type": "app",
+            "data": {
+              "config": {
+                "columns": "2"
+              },
+              "keyword": "render/split"
+            }
+          },
+          {
+            "id": "left",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "stretch"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "band",
+            "type": "app",
+            "data": {
+              "config": {},
+              "keyword": "band"
+            }
+          },
+          {
+            "id": "right",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "stretch"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "bar",
+            "type": "app",
+            "data": {
+              "config": {
+                "width": "30"
+              },
+              "keyword": "bar"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>split",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "split",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[1][1]>left",
+            "source": "split",
+            "sourceHandle": "field/render_functions[1][1]",
+            "target": "left",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "band>left.image",
+            "source": "band",
+            "sourceHandle": "fieldOutput",
+            "target": "left",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "split[1][2]>right",
+            "source": "split",
+            "sourceHandle": "field/render_functions[1][2]",
+            "target": "right",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "bar>right.image",
+            "source": "bar",
+            "sourceHandle": "fieldOutput",
+            "target": "right",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        }
+      ]
+    },
     {
       "name": "text drawn by the built-in Text app",
+      "frame": {
+        "width": 200,
+        "height": 120
+      },
+      "text": true,
       "scene": {
         "id": "tests/graph-to-app/text",
         "name": "Text",
@@ -2278,15 +2957,137 @@
           }
         ]
       },
-      "kinds": [
-        "render/text"
+      "steps": [
+        {
+          "event": "render"
+        }
       ]
     },
     {
-      "name": "a split and a color fill",
+      "name": "text from a state field, at a corner, with a line around it",
+      "frame": {
+        "width": 200,
+        "height": 120
+      },
+      "text": true,
       "scene": {
-        "id": "tests/graph-to-app/split",
-        "name": "Split",
+        "id": "tests/graph-to-app/corner",
+        "name": "Corner",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [
+          {
+            "name": "name",
+            "label": "name",
+            "type": "string",
+            "value": "Ada"
+          }
+        ],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "back",
+            "type": "app",
+            "data": {
+              "config": {
+                "color": "#204060"
+              },
+              "keyword": "render/color"
+            }
+          },
+          {
+            "id": "text",
+            "type": "app",
+            "data": {
+              "config": {
+                "position": "left",
+                "vAlign": "bottom",
+                "fontSize": "20",
+                "fontColor": "#ffee00",
+                "borderColor": "#000000",
+                "borderWidth": "3",
+                "padding": "6"
+              },
+              "keyword": "render/text"
+            }
+          },
+          {
+            "id": "hello",
+            "type": "code",
+            "data": {
+              "code": "",
+              "codeJS": "'Hello ' + state.name",
+              "codeArgs": [],
+              "codeOutputs": [
+                {
+                  "name": "value",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>back",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "back",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "back>text",
+            "source": "back",
+            "sourceHandle": "next",
+            "target": "text",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "hello>text.text",
+            "source": "hello",
+            "sourceHandle": "fieldOutput",
+            "target": "text",
+            "targetHandle": "fieldInput/text"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        },
+        {
+          "event": "setSceneState",
+          "payload": {
+            "state": {
+              "name": "Grace"
+            }
+          }
+        },
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "text too long for its box is made smaller, and its sizes and colors are its carets'",
+      "frame": {
+        "width": 200,
+        "height": 160
+      },
+      "text": true,
+      "scene": {
+        "id": "tests/graph-to-app/fit",
+        "name": "Fit",
         "settings": {
           "execution": "interpreted",
           "refreshInterval": 3600,
@@ -2313,6 +3114,1178 @@
             }
           },
           {
+            "id": "long",
+            "type": "app",
+            "data": {
+              "config": {
+                "text": "the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog ",
+                "borderWidth": "0"
+              },
+              "keyword": "render/text"
+            }
+          },
+          {
+            "id": "rich",
+            "type": "app",
+            "data": {
+              "config": {
+                "text": "^(28,#ffcc00)Big\n^(12,#00ff00)small and ^(underline)lined^(no-underline) and ^(#ff0000)red",
+                "richText": "basic-caret",
+                "position": "left",
+                "vAlign": "top",
+                "borderWidth": "0"
+              },
+              "keyword": "render/text"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>split",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "split",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[1][1]>long",
+            "source": "split",
+            "sourceHandle": "field/render_functions[1][1]",
+            "target": "long",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[2][1]>rich",
+            "source": "split",
+            "sourceHandle": "field/render_functions[2][1]",
+            "target": "rich",
+            "targetHandle": "prev"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "text over a photo",
+      "frame": {
+        "width": 200,
+        "height": 120
+      },
+      "photo": true,
+      "text": true,
+      "scene": {
+        "id": "tests/graph-to-app/caption2",
+        "name": "Caption",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#101010"
+        },
+        "fields": [],
+        "apps": {
+          "photo": {
+            "sources": {
+              "app.ts": "export function get(app) {\n  return frameos.fetchImage(app.config.url).image\n}\n",
+              "config.json": "{\"name\": \"Photo\", \"category\": \"data\", \"version\": \"1.0.0\", \"fields\": [{\"name\": \"url\", \"type\": \"string\", \"value\": \"https://photos.test/one.jpg\"}], \"output\": [{\"name\": \"value\", \"type\": \"image\"}]}"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "cover"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "photo",
+            "type": "app",
+            "data": {
+              "config": {},
+              "keyword": "photo"
+            }
+          },
+          {
+            "id": "text",
+            "type": "app",
+            "data": {
+              "config": {
+                "text": "Sunday",
+                "vAlign": "bottom",
+                "fontSize": "24"
+              },
+              "keyword": "render/text"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>image",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "photo>image.image",
+            "source": "photo",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "image>text",
+            "source": "image",
+            "sourceHandle": "next",
+            "target": "text",
+            "targetHandle": "prev"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a line after one of another size stands as the Text app stood it",
+      "frame": {
+        "width": 200,
+        "height": 160
+      },
+      "text": true,
+      "scene": {
+        "id": "tests/graph-to-app/sizes",
+        "name": "Sizes",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "text",
+            "type": "app",
+            "data": {
+              "config": {
+                "text": "^(12)small\n^(64)BIG\n^(12)small again",
+                "richText": "basic-caret",
+                "position": "left",
+                "vAlign": "top",
+                "borderWidth": "0",
+                "overflow": "visible"
+              },
+              "keyword": "render/text"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>text",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "text",
+            "targetHandle": "prev"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a space at the end of one style and one at the start of the next are one space",
+      "frame": {
+        "width": 320,
+        "height": 400
+      },
+      "text": true,
+      "scene": {
+        "id": "tests/graph-to-app/spaces",
+        "name": "Spaces",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "text",
+            "type": "app",
+            "data": {
+              "config": {
+                "text": "^(64,#ffff00)This is a great day ^(48,#00ff00) Because of reasons",
+                "richText": "basic-caret",
+                "borderWidth": "0",
+                "overflow": "visible"
+              },
+              "keyword": "render/text"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>text",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "text",
+            "targetHandle": "prev"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "an SVG and text in one picture",
+      "frame": {
+        "width": 200,
+        "height": 120
+      },
+      "text": true,
+      "scene": {
+        "id": "tests/graph-to-app/svgText",
+        "name": "SVG and text",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "star",
+            "type": "app",
+            "data": {
+              "config": {
+                "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 100 50\"><defs><linearGradient id=\"a\" gradientUnits=\"userSpaceOnUse\" x1=\"10\" y1=\"0\" x2=\"90\" y2=\"0\"><stop offset=\"0\" stop-color=\"#ff0000\"/><stop offset=\"1\" stop-color=\"#0000ff\"/></linearGradient></defs><rect x=\"10\" y=\"10\" width=\"80\" height=\"30\" fill=\"url(#a)\"/><circle cx=\"50\" cy=\"25\" r=\"12\" fill=\"#ffffff\"/></svg>"
+              },
+              "keyword": "render/svg"
+            }
+          },
+          {
+            "id": "text",
+            "type": "app",
+            "data": {
+              "config": {
+                "text": "Star",
+                "vAlign": "top",
+                "fontSize": "18",
+                "borderWidth": "0"
+              },
+              "keyword": "render/text"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>star",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "star",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "star>text",
+            "source": "star",
+            "sourceHandle": "next",
+            "target": "text",
+            "targetHandle": "prev"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a picture downloaded, and one that is not there drawn as its error",
+      "frame": {
+        "width": 360,
+        "height": 200
+      },
+      "text": true,
+      "fails": true,
+      "scene": {
+        "id": "tests/graph-to-app/download",
+        "name": "Download",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#101010"
+        },
+        "fields": [],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "split",
+            "type": "app",
+            "data": {
+              "config": {
+                "columns": "2"
+              },
+              "keyword": "render/split"
+            }
+          },
+          {
+            "id": "left",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "contain"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "there",
+            "type": "app",
+            "data": {
+              "config": {
+                "url": "https://photos.test/one.png"
+              },
+              "keyword": "data/downloadImage"
+            }
+          },
+          {
+            "id": "right",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "cover"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "gone",
+            "type": "app",
+            "data": {
+              "config": {
+                "url": "https://photos.test/gone"
+              },
+              "keyword": "data/downloadImage"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>split",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "split",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[1][1]>left",
+            "source": "split",
+            "sourceHandle": "field/render_functions[1][1]",
+            "target": "left",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "there>left.image",
+            "source": "there",
+            "sourceHandle": "fieldOutput",
+            "target": "left",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "split[1][2]>right",
+            "source": "split",
+            "sourceHandle": "field/render_functions[1][2]",
+            "target": "right",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "gone>right.image",
+            "source": "gone",
+            "sourceHandle": "fieldOutput",
+            "target": "right",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "text downloaded, and a URL that answers 404 drawn as its error's words",
+      "frame": {
+        "width": 200,
+        "height": 120
+      },
+      "text": true,
+      "fails": true,
+      "scene": {
+        "id": "tests/graph-to-app/downloadUrl",
+        "name": "Download URL",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "split",
+            "type": "app",
+            "data": {
+              "config": {
+                "rows": "2"
+              },
+              "keyword": "render/split"
+            }
+          },
+          {
+            "id": "top",
+            "type": "app",
+            "data": {
+              "config": {
+                "fontSize": "16"
+              },
+              "keyword": "render/text"
+            }
+          },
+          {
+            "id": "there",
+            "type": "app",
+            "data": {
+              "config": {
+                "url": "https://files.test/words.txt"
+              },
+              "keyword": "data/downloadUrl"
+            }
+          },
+          {
+            "id": "bottom",
+            "type": "app",
+            "data": {
+              "config": {
+                "fontSize": "16"
+              },
+              "keyword": "render/text"
+            }
+          },
+          {
+            "id": "gone",
+            "type": "app",
+            "data": {
+              "config": {
+                "url": "https://files.test/gone"
+              },
+              "keyword": "data/downloadUrl"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>split",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "split",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[1][1]>top",
+            "source": "split",
+            "sourceHandle": "field/render_functions[1][1]",
+            "target": "top",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "there>top.text",
+            "source": "there",
+            "sourceHandle": "fieldOutput",
+            "target": "top",
+            "targetHandle": "fieldInput/text"
+          },
+          {
+            "id": "split[2][1]>bottom",
+            "source": "split",
+            "sourceHandle": "field/render_functions[2][1]",
+            "target": "bottom",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "gone>bottom.text",
+            "source": "gone",
+            "sourceHandle": "fieldOutput",
+            "target": "bottom",
+            "targetHandle": "fieldInput/text"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "JSON that could not be had leaves its node out and the flow running",
+      "frame": {
+        "width": 64,
+        "height": 48
+      },
+      "fails": true,
+      "scene": {
+        "id": "tests/graph-to-app/noJson",
+        "name": "No JSON",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [
+          {
+            "name": "answer",
+            "label": "answer",
+            "type": "json",
+            "value": {
+              "wide": 10
+            }
+          },
+          {
+            "name": "after",
+            "label": "after",
+            "type": "string",
+            "value": ""
+          }
+        ],
+        "apps": {
+          "bar": {
+            "sources": {
+              "app.ts": "export function get(app, context) {\n  const W = context.imageWidth\n  const H = context.imageHeight\n  const n = Number(app.config.width) || 0\n  return frameos.svg(\n    `<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${W}\" height=\"${H}\" viewBox=\"0 0 ${W} ${H}\">` +\n      `<rect width=\"${W}\" height=\"${H}\" fill=\"${app.config.back}\"/>` +\n      `<rect x=\"0\" y=\"4\" width=\"${n}\" height=\"${H - 8}\" fill=\"${app.config.color}\"/></svg>`\n  )\n}\n",
+              "config.json": "{\"name\": \"Bar\", \"category\": \"data\", \"version\": \"1.0.0\", \"fields\": [{\"name\": \"width\", \"type\": \"integer\", \"value\": \"10\"}, {\"name\": \"color\", \"type\": \"color\", \"value\": \"#ffcc00\"}, {\"name\": \"back\", \"type\": \"color\", \"value\": \"#102030\"}], \"output\": [{\"name\": \"value\", \"type\": \"image\"}]}"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "keep",
+            "type": "app",
+            "data": {
+              "config": {
+                "stateKey": "answer"
+              },
+              "keyword": "logic/setAsState"
+            }
+          },
+          {
+            "id": "parse",
+            "type": "app",
+            "data": {
+              "config": {},
+              "keyword": "data/parseJson"
+            }
+          },
+          {
+            "id": "gone",
+            "type": "app",
+            "data": {
+              "config": {
+                "url": "https://files.test/gone"
+              },
+              "keyword": "data/downloadUrl"
+            }
+          },
+          {
+            "id": "mark",
+            "type": "app",
+            "data": {
+              "config": {
+                "stateKey": "after",
+                "valueString": "ran"
+              },
+              "keyword": "logic/setAsState"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "stretch"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "bar",
+            "type": "app",
+            "data": {
+              "config": {},
+              "keyword": "bar"
+            }
+          },
+          {
+            "id": "wide",
+            "type": "code",
+            "data": {
+              "code": "",
+              "codeJS": "state.answer.wide",
+              "codeArgs": [],
+              "codeOutputs": [
+                {
+                  "name": "value",
+                  "type": "integer"
+                }
+              ]
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>keep",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "keep",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "parse>keep.valueJson",
+            "source": "parse",
+            "sourceHandle": "fieldOutput",
+            "target": "keep",
+            "targetHandle": "fieldInput/valueJson"
+          },
+          {
+            "id": "gone>parse.text",
+            "source": "gone",
+            "sourceHandle": "fieldOutput",
+            "target": "parse",
+            "targetHandle": "fieldInput/text"
+          },
+          {
+            "id": "keep>mark",
+            "source": "keep",
+            "sourceHandle": "next",
+            "target": "mark",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "mark>image",
+            "source": "mark",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "bar>image.image",
+            "source": "bar",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "wide>bar.width",
+            "source": "wide",
+            "sourceHandle": "fieldOutput",
+            "target": "bar",
+            "targetHandle": "fieldInput/width"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a scene inside the scene",
+      "frame": {
+        "width": 200,
+        "height": 120
+      },
+      "with": [
+        {
+          "id": "tests/graph-to-app/inner",
+          "name": "Inner",
+          "settings": {
+            "execution": "interpreted",
+            "refreshInterval": 3600,
+            "backgroundColor": "#000000"
+          },
+          "fields": [
+            {
+              "name": "wide",
+              "label": "wide",
+              "type": "integer",
+              "value": "10",
+              "access": "public"
+            }
+          ],
+          "apps": {
+            "bar": {
+              "sources": {
+                "app.ts": "export function get(app, context) {\n  const W = context.imageWidth\n  const H = context.imageHeight\n  const n = Number(app.config.width) || 0\n  return frameos.svg(\n    `<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${W}\" height=\"${H}\" viewBox=\"0 0 ${W} ${H}\">` +\n      `<rect width=\"${W}\" height=\"${H}\" fill=\"${app.config.back}\"/>` +\n      `<rect x=\"0\" y=\"4\" width=\"${n}\" height=\"${H - 8}\" fill=\"${app.config.color}\"/></svg>`\n  )\n}\n",
+                "config.json": "{\"name\": \"Bar\", \"category\": \"data\", \"version\": \"1.0.0\", \"fields\": [{\"name\": \"width\", \"type\": \"integer\", \"value\": \"10\"}, {\"name\": \"color\", \"type\": \"color\", \"value\": \"#ffcc00\"}, {\"name\": \"back\", \"type\": \"color\", \"value\": \"#102030\"}], \"output\": [{\"name\": \"value\", \"type\": \"image\"}]}"
+              }
+            }
+          },
+          "nodes": [
+            {
+              "id": "render",
+              "type": "event",
+              "data": {
+                "keyword": "render"
+              }
+            },
+            {
+              "id": "image",
+              "type": "app",
+              "data": {
+                "config": {
+                  "placement": "stretch"
+                },
+                "keyword": "render/image"
+              }
+            },
+            {
+              "id": "bar",
+              "type": "app",
+              "data": {
+                "config": {
+                  "color": "#00ffaa"
+                },
+                "keyword": "bar"
+              }
+            },
+            {
+              "id": "wide",
+              "type": "state",
+              "data": {
+                "keyword": "wide"
+              }
+            }
+          ],
+          "edges": [
+            {
+              "id": "render>image",
+              "source": "render",
+              "sourceHandle": "next",
+              "target": "image",
+              "targetHandle": "prev"
+            },
+            {
+              "id": "bar>image.image",
+              "source": "bar",
+              "sourceHandle": "fieldOutput",
+              "target": "image",
+              "targetHandle": "fieldInput/image"
+            },
+            {
+              "id": "wide>bar.width",
+              "source": "wide",
+              "sourceHandle": "fieldOutput",
+              "target": "bar",
+              "targetHandle": "fieldInput/width"
+            }
+          ]
+        }
+      ],
+      "scene": {
+        "id": "tests/graph-to-app/child",
+        "name": "Child",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "child",
+            "type": "scene",
+            "data": {
+              "config": {},
+              "keyword": "tests/graph-to-app/inner"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>child",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "child",
+            "targetHandle": "prev"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a scene in a cell, given a value of its own",
+      "frame": {
+        "width": 200,
+        "height": 120
+      },
+      "with": [
+        {
+          "id": "tests/graph-to-app/inner",
+          "name": "Inner",
+          "settings": {
+            "execution": "interpreted",
+            "refreshInterval": 3600,
+            "backgroundColor": "#000000"
+          },
+          "fields": [
+            {
+              "name": "wide",
+              "label": "wide",
+              "type": "integer",
+              "value": "10",
+              "access": "public"
+            }
+          ],
+          "apps": {
+            "bar": {
+              "sources": {
+                "app.ts": "export function get(app, context) {\n  const W = context.imageWidth\n  const H = context.imageHeight\n  const n = Number(app.config.width) || 0\n  return frameos.svg(\n    `<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${W}\" height=\"${H}\" viewBox=\"0 0 ${W} ${H}\">` +\n      `<rect width=\"${W}\" height=\"${H}\" fill=\"${app.config.back}\"/>` +\n      `<rect x=\"0\" y=\"4\" width=\"${n}\" height=\"${H - 8}\" fill=\"${app.config.color}\"/></svg>`\n  )\n}\n",
+                "config.json": "{\"name\": \"Bar\", \"category\": \"data\", \"version\": \"1.0.0\", \"fields\": [{\"name\": \"width\", \"type\": \"integer\", \"value\": \"10\"}, {\"name\": \"color\", \"type\": \"color\", \"value\": \"#ffcc00\"}, {\"name\": \"back\", \"type\": \"color\", \"value\": \"#102030\"}], \"output\": [{\"name\": \"value\", \"type\": \"image\"}]}"
+              }
+            }
+          },
+          "nodes": [
+            {
+              "id": "render",
+              "type": "event",
+              "data": {
+                "keyword": "render"
+              }
+            },
+            {
+              "id": "image",
+              "type": "app",
+              "data": {
+                "config": {
+                  "placement": "stretch"
+                },
+                "keyword": "render/image"
+              }
+            },
+            {
+              "id": "bar",
+              "type": "app",
+              "data": {
+                "config": {
+                  "color": "#00ffaa"
+                },
+                "keyword": "bar"
+              }
+            },
+            {
+              "id": "wide",
+              "type": "state",
+              "data": {
+                "keyword": "wide"
+              }
+            }
+          ],
+          "edges": [
+            {
+              "id": "render>image",
+              "source": "render",
+              "sourceHandle": "next",
+              "target": "image",
+              "targetHandle": "prev"
+            },
+            {
+              "id": "bar>image.image",
+              "source": "bar",
+              "sourceHandle": "fieldOutput",
+              "target": "image",
+              "targetHandle": "fieldInput/image"
+            },
+            {
+              "id": "wide>bar.width",
+              "source": "wide",
+              "sourceHandle": "fieldOutput",
+              "target": "bar",
+              "targetHandle": "fieldInput/width"
+            }
+          ]
+        }
+      ],
+      "scene": {
+        "id": "tests/graph-to-app/children",
+        "name": "Children",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "split",
+            "type": "app",
+            "data": {
+              "config": {
+                "columns": "2",
+                "gap": "4"
+              },
+              "keyword": "render/split"
+            }
+          },
+          {
+            "id": "child",
+            "type": "scene",
+            "data": {
+              "config": {
+                "wide": 40
+              },
+              "keyword": "tests/graph-to-app/inner"
+            }
+          },
+          {
+            "id": "red",
+            "type": "app",
+            "data": {
+              "config": {
+                "color": "#ff0000"
+              },
+              "keyword": "render/color"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>split",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "split",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[1][1]>child",
+            "source": "split",
+            "sourceHandle": "field/render_functions[1][1]",
+            "target": "child",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[1][2]>red",
+            "source": "split",
+            "sourceHandle": "field/render_functions[1][2]",
+            "target": "red",
+            "targetHandle": "prev"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        }
+      ]
+    }
+  ],
+  "refused": [
+    {
+      "name": "text drawn into a picture that is handed on",
+      "scene": {
+        "id": "tests/graph-to-app/textValue",
+        "name": "Text value",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "stretch"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "text",
+            "type": "app",
+            "data": {
+              "config": {
+                "text": "Hello"
+              },
+              "keyword": "render/text"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>image",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "text>image.image",
+            "source": "text",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "kinds": [
+        "render/text"
+      ]
+    },
+    {
+      "name": "a split of a picture handed in",
+      "scene": {
+        "id": "tests/graph-to-app/splitInput",
+        "name": "Split input",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {
+          "bar": {
+            "sources": {
+              "app.ts": "export function get(app, context) {\n  const W = context.imageWidth\n  const H = context.imageHeight\n  const n = Number(app.config.width) || 0\n  return frameos.svg(\n    `<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${W}\" height=\"${H}\" viewBox=\"0 0 ${W} ${H}\">` +\n      `<rect width=\"${W}\" height=\"${H}\" fill=\"${app.config.back}\"/>` +\n      `<rect x=\"0\" y=\"4\" width=\"${n}\" height=\"${H - 8}\" fill=\"${app.config.color}\"/></svg>`\n  )\n}\n",
+              "config.json": "{\"name\": \"Bar\", \"category\": \"data\", \"version\": \"1.0.0\", \"fields\": [{\"name\": \"width\", \"type\": \"integer\", \"value\": \"10\"}, {\"name\": \"color\", \"type\": \"color\", \"value\": \"#ffcc00\"}, {\"name\": \"back\", \"type\": \"color\", \"value\": \"#102030\"}], \"output\": [{\"name\": \"value\", \"type\": \"image\"}]}"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "split",
+            "type": "app",
+            "data": {
+              "config": {
+                "rows": "2"
+              },
+              "keyword": "render/split"
+            }
+          },
+          {
+            "id": "bar",
+            "type": "app",
+            "data": {
+              "config": {},
+              "keyword": "bar"
+            }
+          },
+          {
             "id": "fill",
             "type": "app",
             "data": {
@@ -2332,9 +4305,16 @@
             "targetHandle": "prev"
           },
           {
-            "id": "s>f",
+            "id": "bar>split.inputImage",
+            "source": "bar",
+            "sourceHandle": "fieldOutput",
+            "target": "split",
+            "targetHandle": "fieldInput/inputImage"
+          },
+          {
+            "id": "split[]>fill",
             "source": "split",
-            "sourceHandle": "field/render_functions[0][0]",
+            "sourceHandle": "field/render_function",
             "target": "fill",
             "targetHandle": "prev"
           }
@@ -2342,6 +4322,115 @@
       },
       "kinds": [
         "render/split"
+      ]
+    },
+    {
+      "name": "an SVG drawn off its place",
+      "scene": {
+        "id": "tests/graph-to-app/svgOffset",
+        "name": "SVG offset",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "star",
+            "type": "app",
+            "data": {
+              "config": {
+                "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 100 50\"><defs><linearGradient id=\"a\" gradientUnits=\"userSpaceOnUse\" x1=\"10\" y1=\"0\" x2=\"90\" y2=\"0\"><stop offset=\"0\" stop-color=\"#ff0000\"/><stop offset=\"1\" stop-color=\"#0000ff\"/></linearGradient></defs><rect x=\"10\" y=\"10\" width=\"80\" height=\"30\" fill=\"url(#a)\"/><circle cx=\"50\" cy=\"25\" r=\"12\" fill=\"#ffffff\"/></svg>",
+                "offsetX": "10"
+              },
+              "keyword": "render/svg"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>star",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "star",
+            "targetHandle": "prev"
+          }
+        ]
+      },
+      "kinds": [
+        "render/svg"
+      ]
+    },
+    {
+      "name": "a download that keeps what it learned of its picture",
+      "scene": {
+        "id": "tests/graph-to-app/metadata",
+        "name": "Metadata",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "stretch"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "there",
+            "type": "app",
+            "data": {
+              "config": {
+                "url": "https://photos.test/one.png",
+                "metadataStateKey": "meta"
+              },
+              "keyword": "data/downloadImage"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>image",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "there>image.image",
+            "source": "there",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "kinds": [
+        "data/downloadImage"
       ]
     },
     {
@@ -2480,10 +4569,10 @@
       ]
     },
     {
-      "name": "a scene inside the scene",
+      "name": "a scene inside the scene, handed on as a picture",
       "scene": {
-        "id": "tests/graph-to-app/child",
-        "name": "Child",
+        "id": "tests/graph-to-app/childValue",
+        "name": "Child value",
         "settings": {
           "execution": "interpreted",
           "refreshInterval": 3600,
@@ -2500,6 +4589,16 @@
             }
           },
           {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "stretch"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
             "id": "child",
             "type": "scene",
             "data": {
@@ -2510,11 +4609,18 @@
         ],
         "edges": [
           {
-            "id": "render>child",
+            "id": "render>image",
             "source": "render",
             "sourceHandle": "next",
-            "target": "child",
+            "target": "image",
             "targetHandle": "prev"
+          },
+          {
+            "id": "child>image.image",
+            "source": "child",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
           }
         ]
       },

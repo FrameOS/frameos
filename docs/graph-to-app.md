@@ -88,13 +88,21 @@ canvas in the panel's pixels, as it was (`G.panel`).
 | an app of the scene's own feeding a field | its module's `get`, called with its node's config: the config.json defaults under what the node set, each in its field's type, the wired inputs over them |
 | the same app after an event | its `run` |
 | an app with `events` of its own, or an `init()` | forwarded from the scene's `onEvent` and `init()` |
-| `render/image` | its picture is the scene's (returned from `get()`, so a UI keeps its handlers); a UI or an SVG after a photo is drawn over it (`frameos.draw`), a UI after a UI is a layer above it |
+| `render/image`, the one node of a scene that draws | its picture is the scene's (returned from `get()`, so a UI keeps its handlers) |
 | its `placement` (`cover`, `contain`, `stretch`, `center`; set or wired) | handed to the app that makes the picture, see below |
+| more than one node that draws | each draws in its room, in order: "More than one picture" below |
+| `render/split`, its cells and its one flow for every other cell | each cell's flow run in a room of the canvas, by the Split app's own arithmetic (margins, gaps and ratios, a cell a whole number of the panel's pixels and the last one what is left); the app in a cell is told the cell's size and its `loopIndex` |
+| `render/color`, `render/gradient`, `render/svg` | a fill, an `<svg>` of one `linearGradient`, the markup as it is (`frameos.svg`), each the size of its room |
+| `render/text` | the text as the app's own UI: "Text" below |
+| a scene node | `<Scene id>`, the node's config and wired inputs its props |
+| `data/downloadImage` | `frameos.fetchImage(url, { fit })` with the image node's placement; one that fails is its error drawn as a picture, as the app answered |
+| `data/downloadUrl` | `frameos.httpRequest`; one that fails is the error's words as the text, as the app answered |
 | `logic/ifElse`, its `thenNode` / `elseNode` | `if` / `else` around their flows |
 | `logic/setAsState`, `logic/nextSleepDuration`, `logic/breakIfRendering` | `frameos.setState`, `frameos.setNextSleep`, a throw while `get()` runs |
 | `data/parseJson`, `data/prettyJson`, `data/log` | `JSON.parse`, `JSON.stringify`, `frameos.log` |
 | a dispatch node | `frameos.dispatch(event, payload)` |
 | a node's cache (seconds, an expression, its inputs) | `G.cached`: the value kept in the module while those say it is good |
+| a node of a flow whose wired inputs could not be made | `G.step`: a log line, the node left out, the flow goes on |
 | a node nothing reaches | left out (a note says how many) |
 
 ### A picture's placement
@@ -126,36 +134,120 @@ shadows a name. A file that declares `frameos` itself is refused. A picture
 that comes back at another size than the canvas (one the app kept) is
 placed with `frameos.placeImage`.
 
+### More than one picture
+
+A scene that is one app returns one picture. A graph draws as many as it has
+nodes that draw, each over what is there, each in its place: the whole
+canvas, or a split's cell. The app does the same with the public API and no
+canvas of its own (`paint` in the helpers):
+
+- a node draws in a **room**, `[x, y, width, height]` in the panel's pixels:
+  the canvas, a split's cell, a cell of a split inside a cell. An app run in
+  a room is told its size as its canvas (`context.imageWidth` /
+  `imageHeight`), as the Split app told it;
+- what is drawn waits in a list, in the order it was drawn, and at the end
+  of the render the list is the scene's picture. One picture over the whole
+  canvas is returned as it is. SVG markup and fills alone are one SVG
+  document, each a nested `<svg>`, a viewport that clips, at its room.
+  Anything else is one UI, each picture a box placed at its room that clips
+  (markup beside a UI is read into elements, `G.xml`, the one place SVG text
+  is parsed);
+- once a photo is in the canvas nothing waits. A fetch is given its room as
+  the `box` it decodes into (a picture the app holds goes through
+  `frameos.placeImage`), what was drawn before it is drawn around its room,
+  and what comes after is drawn over the canvas (`frameos.draw`).
+
+The painter is 5 KB of text a device parses at every scene start, so only a
+graph that needs it gets it (`painted` in the converter): one whose only
+node that draws is a single `render/image` fed by an app of its own gets the
+few lines that return that picture.
+
+### Text
+
+`render/text` is not the Text app's pixels. The node's text is a UI the app
+builds and the UI layer sets (docs/jsx-ui.md), held to the Text app's
+picture and not to its pixels (Tests). What is carried over:
+
+- padding, position, vertical alignment and offsets: a flex column around
+  one block of text;
+- size, color and font, and the caret styling
+  (`^(64,#ff0000,underline,Font.ttf,reset)`): a `<span>` for each run of one
+  style;
+- the lines: `leading-[1.149]` is the built-in face's line, and a line after
+  one of another size is moved by what a line has under its letters (0.203
+  of the size), because the Text app stood a line its own height under the
+  one before and CSS gives each line a box of its height;
+- the line around the letters, `stroke-[Npx]` in whole pixels outside them:
+  half the width on a host, where the Text app stroked the outlines, and the
+  whole width, rounded up, on a device, where it grew them;
+- `overflow: fit-bounds`: the Text app's search for the size, by
+  `frameos.measure`: words whole where they can be at 40 % of the size, the
+  text's end held against the box as the Text app held it. What it came to
+  is kept for the next render of the same text in the same room;
+- spaces as written, and an empty line as tall as the style it is in.
+
 ## What is not written yet
 
-`graphToApp` refuses these, naming the node. Counted over the 83 graphs of
+`graphToApp` refuses these, naming the node. Of the 83 graphs of
 `e2e/scenes` and the 41 sample graphs as they were before every sample
-became one app (main at 762d3d34e):
+became one app (main at 762d3d34e), 102 are written and 22 are not:
 
-| Node | Graphs it is in | What it is as an app |
+| Node | Graphs it holds back | What it is as an app |
 |---|---|---|
-| `render/split` | 34 | a flex grid of `<Scene>` for scenes, a `box` for a photo, a nested `<svg>` for an SVG app (scene-apps.md) |
-| `render/text` | 19 | the app's own text: a new drawing, not the Text app's pixels |
-| `render/color`, `render/gradient`, `render/svg`, `data/newImage` | 9 | an `<svg>` |
-| `data/downloadUrl` (and `data/downloadImage`, in none of them) | 4 | `frameos.fetchText`, `fetchImage` |
-| `data/localImage` | 3 | `listAssets` and `loadAssetImage` |
-| `data/qr`, `render/zoomPan`, `data/rstpSnapshot`, `data/chromiumScreenshot` | 4 | `frameos.qr`, `placeImage`, `videoFrame`, `screenshot` |
-| a scene node (only under a split, in these) | | `<Scene id>` |
+| `render/image` with a placement other than the four (a corner, a side, `tiled`), an offset, a blend mode, a picture of its own to draw into (`inputImage`), or used for its value | 7 | `frameos.placeImage` for the placements and offsets; a picture handed on needs a canvas an app can draw into |
+| `data/newImage` | 7 | the same: it is the picture others draw into |
+| `data/localImage` | 6 | `listAssets` and `loadAssetImage` |
+| `render/split`, `render/gradient`, `render/color`, `render/text` used for their value or drawing into a picture of their own | 5 | as `render/image` |
+| `data/resizeImage`, `data/rotateImage`, `render/opacity` | 4 | `placeImage`, an `<svg>` around the picture |
+| `data/qr`, `render/zoomPan` | 2 each | `frameos.qr`, `placeImage` |
+| `data/rstpSnapshot`, `data/chromiumScreenshot` | 1 each | `videoFrame`, `screenshot` |
 
-Also refused: `render/image` with an offset, a blend mode, a picture of its
-own to draw into, or used for its value; a placement other than the four
-(one a field sets at run time throws at the render); an app of the
-category `render` run from a flow; data that feeds itself and a flow that
-returns to a node it ran (the program guards both at run time).
+A graph can be in more than one row. Also refused: Render SVG with an offset
+or a blend mode; Download Image with a state key for its metadata; a scene
+node used for its value; a placement a field sets at run time to other than
+the four (it throws at the render); an app of the category `render` run from
+a flow; data that feeds itself and a flow that returns to a node it ran (the
+program guards both at run time).
 
 ## What differs
 
+- **Text is set again**, by the UI layer where the Text app called pixie's
+  typesetter. Its letters are the same glyphs, a pixel or two from where
+  they were. What can differ: a wrap by a word at the margin; a fitted size
+  by a step of the search (renderTextOverflow's long text is a line
+  shorter); the line around the letters (whole pixels of the one color,
+  where a host's was a stroke with soft edges: it reads heavier); a line of
+  another face than the built-in by a pixel or two (0.203 is the
+  built-in's); a round panel's inset, which the Text app took and a UI does
+  not.
+- **SVG in a split's cells is one document.** The program rendered each
+  cell's SVG into its part of the canvas; here they are viewports of one
+  SVG. An edge pixel can differ by one level (weatherStacked: 2 or 3
+  pixels a render).
 - **A picture that could not be made.** The graph paints the error as the
   picture and goes on; the app goes on without it, logs it, and the scene
   paints the error only when nothing else was drawn. What follows in the
-  flow (a caption, the next sleep) runs either way.
-- **A render's flow that throws** anywhere else is the scene's painted
-  error; the program logged it and showed what was drawn so far.
+  flow (a caption, the next sleep) runs either way. Download Image answers
+  its error as a picture in both: here the same words at the same size, set
+  by the UI layer.
+- **An input that could not be made.** The program logged it, left the
+  field as it was and ran the node; the app logs it and leaves the node out
+  (`G.step`). The flow goes on in both. A node's own work that throws in a
+  render is the scene's painted error; the program logged it and showed
+  what was drawn so far.
+- **A downloaded text is a string.** Download URL handed an app whose field
+  takes a stream (`byteIter`: the iCal app) the body as a file it read a
+  line at a time, however long. `frameos.httpRequest` answers a string held
+  to the JS fetch limit, so a feed over it fails and one under it is in the
+  JS heap whole. No public call downloads to a stream; until one does, a
+  long feed on an ESP32 is the reason not to send that frame the converted
+  scene (below). Its error reads `HTTP 404: <body>`, without the reason
+  phrase.
+- **A code node that leaves its value undefined** gives null (the text
+  "null" as text), as the program's did.
+- **A scene beside a photo** in one render throws: a `<Scene>` is an element
+  of a UI, and a UI drawn over a photo is drawn into it. A UI drawn over a
+  photo loses its handlers for the same reason.
 - **Log lines** are the app's (`frameos.log`, `frameos.error`): the
   program's own events (`interpreter:setField:error`,
   `runEvent:noListenerMatched`, a node id on a code node's console) are not
@@ -174,31 +266,65 @@ returns to a node it ran (the program guards both at run time).
 - **A UI drawn over a photo** is drawn into the photo, where the image node
   blended a picture of it over: an edge pixel can differ by one level
   (Wikimedia Commons: 5 pixels of 153,600).
-- **Text.** 4.4 KB of generated code a scene at the median (1.2 to 6.6 over
-  the graphs of `e2e/scenes`), parsed at every scene start where the
-  program's kit is bytecode in the image. Not measured on a board.
+- **What was drawn before a photo**, inside the photo's room, is gone under
+  `contain` and `center`, where the graph's photo left it showing around
+  the picture.
+- **The size of the text.** The generated code (`app.ts` and `graph.ts`,
+  without the graph's own apps) is parsed at every scene start, where the
+  program's kit is bytecode in the image. Over the graphs of `e2e/scenes`:
+  4.2 KB at the median (1.0 to 6.4) for the 43 that return one picture, 15
+  KB at the median (6.8 to 25) for the 23 that paint, of which the painter
+  is 5.0 KB and the text another 5.0. Not measured on a board, and not made
+  smaller yet (the helpers are written to be read).
 
 ## Tests
 
-- `docs/graph-to-app-fixtures.json`: 18 graphs, one or more for every row of
-  the table above, each with the events it is sent, and 7 graphs that are
-  refused with the kinds their problems name. Written by
-  `frameos/tools/generate_graph_to_app_fixtures.py`, where a case's apps
-  read as code.
+- `docs/graph-to-app-fixtures.json`: 36 graphs, one or more for every row of
+  the table above, each with the events it is sent (and the scenes its scene
+  nodes name), and 9 graphs that are refused with the kinds their problems
+  name. Written by `frameos/tools/generate_graph_to_app_fixtures.py`, where
+  a case's apps read as code.
 - `frameos/src/frameos/tests/test_graph_to_app.nim` runs the converter in
   QuickJS and each written graph both ways, on its program and as its app:
-  the same pixels at every render, the same state after every step, the
+  the same picture at every render, the same state after every step, the
   same sleep asked for. Photos are answered at the download seam as a host
-  decodes and as a device does (into the canvas, under the fit asked for).
-  Then every graph of `e2e/scenes`, with no network (a picture one fetches
-  is the test's): **43 of 83 are written, and every one draws the picture
-  its program draws, to the pixel.** A graph that logs an error fails the
-  test: two failures alike compare nothing.
+  decodes and as a device does (into the canvas, under the fit asked for),
+  and every other request by the test's own web (`httpRequestSeam`, a seam
+  of the HTTP client that exists in a test build alone): a text, a picture,
+  a 404.
+  "The same picture" is one of three rules, and the test says which a graph
+  was held to:
+  - **the same pixels**, for every graph but the two below;
+  - a graph with `render/text`, or one that draws an error in words: **every
+    32-pixel tile's mean color within 20 levels**, and the picture not
+    blank. Text set again never matches to the pixel, so this is a guard
+    against what is wrong, not a measure of what is the same: the fixtures
+    and all but two scenes of the tree are 8 levels apart at most
+    (renderTextPosition 10, for the line around its letters;
+    renderTextOverflow 15, a long text fitted a step apart), a missing line
+    was 28, a line of 64 pixels 13 to the side 36, a line 10 too high 36.
+    It does not see a line of 40 pixels 8 to the side, or small text a
+    tenth smaller on a small canvas (4 to 16; the same on the scenes of the
+    tree is up to 76). What a fixture is for, it was broken to check: the
+    fit, the alignment, the padding, the carets' colors, the line around
+    the letters, a line after one of another size and the spaces between
+    two styles each have one that fails without them;
+  - a graph with `render/split` and no text: **no pixel more than one level
+    off**.
+  Then every graph of `e2e/scenes`, with no network: **66 of 83 are
+  written: 51 draw the picture their program draws to the pixel, 13 have
+  text and draw the same picture by the second rule, 2 are a split's SVG
+  cells by the third.** A graph and its app must fail alike: the one logs an
+  error when the other does.
   `FRAMEOS_GRAPH_TO_APP_SCENES=<dir>` adds a folder as a report, on the
-  network as it is. Of the 41 former sample graphs 14 are written: 2 the
-  same picture, 8 that fetch a random photo (no two renders of the graph
-  alike), 3 that fail as their graph fails (no key), Wikimedia Commons as
-  above.
+  network as it is, and `FRAMEOS_GRAPH_TO_APP_SHOTS=<dir>` keeps both
+  pictures of every render that differs. Of the 41 former sample graphs 36
+  are written: 6 the same pixels, 9 the same picture with text, 10 that
+  fetch a random photo (no two renders of the graph alike; a small gallery
+  now and then picks one picture three times running, and is the same
+  pixels then), 10 that fail as their graph fails (no key, a refused
+  request), and Wikimedia Commons, 5 pixels of 153,600 one level off (a UI
+  drawn into a photo where the image node blended a picture of it over).
 - `cloud/apps/auth-web/src/test/shared-spa/graph-to-app-fixtures.test.ts`
   runs it as the SPA does: what it makes is a one-app scene by
   `sceneAppKey`, passes `sceneAppConfigProblem`, keeps every file of every
@@ -208,8 +334,9 @@ returns to a node it ran (the program guards both at run time).
 
 In the order `docs/greenfield.md` step 1.7 gives:
 
-1. the nodes in the table above, most of the 67 graphs held back being
-   `render/split` and `render/text`;
+1. the nodes in the table above: 22 graphs of 124, most of them for a
+   picture handed from one node to the next, which needs a canvas an app can
+   draw into; and a download to a stream, for a feed longer than memory;
 2. both planes and the store send a runtime that reads these calls the
    converted scene (as retired apps are converted,
    [retired-apps.md](retired-apps.md)), an older one the graph;

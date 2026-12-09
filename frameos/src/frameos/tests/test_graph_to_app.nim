@@ -6,6 +6,9 @@
 ## docs/graph-to-app-fixtures.json (a graph for every kind of node the
 ## converter writes, with the events it is sent), and every graph of
 ## e2e/scenes it can write. What it cannot write yet it refuses, by node.
+## Two kinds of graph are held to their picture and not to its pixels
+## (`alike`): one with text, which the app sets itself, by its tiles, and one
+## with a split, whose SVG cells are one document, to a level a pixel.
 ##
 ## `FRAMEOS_GRAPH_TO_APP_SCENES=<dir>` adds a folder of scenes.json files to
 ## the second half (the sample graphs of an older checkout, say).
@@ -54,9 +57,57 @@ proc differing(a, b: Image): tuple[pixels, levels: int] =
         for (u, v) in [(p.r, q.r), (p.g, q.g), (p.b, q.b), (p.a, q.a)]:
           result.levels = max(result.levels, abs(u.int - v.int))
 
-proc upload(scene: JsonNode) =
+const TextApart = 20
+  ## Text the app draws is the UI layer's, set anew, where the graph's was the
+  ## Text app's (docs/graph-to-app.md "Text"): no pixel of it is held, the
+  ## picture is. Every 32-pixel tile's mean color within this many levels of
+  ## the graph's: the most the tree's text scenes are apart is 15 (a long text
+  ## fitted to a size 3 % off), and a line that is missing was 28.
+
+proc apart(a, b: Image, tile = 32): int =
+  ## How far apart two pictures are where their pixels are not the same: the
+  ## most a tile's mean color differs, in levels. Text set again by another
+  ## typesetter moves a pixel or two and is antialiased anew, which a tile's
+  ## mean hardly sees; a line that is gone, or half the size, it does.
+  if a.width != b.width or a.height != b.height: return 255
+  for ty in countup(0, a.height - 1, tile):
+    for tx in countup(0, a.width - 1, tile):
+      var sum: array[3, int]
+      var count = 0
+      for y in ty ..< min(ty + tile, a.height):
+        for x in tx ..< min(tx + tile, a.width):
+          let p = a.data[a.dataIndex(x, y)]
+          let q = b.data[b.dataIndex(x, y)]
+          sum[0] += p.r.int - q.r.int
+          sum[1] += p.g.int - q.g.int
+          sum[2] += p.b.int - q.b.int
+          inc count
+      for channel in sum: result = max(result, abs(channel) div max(count, 1))
+
+proc alike(asGraph, asApp: Image, text: bool, near = false): bool =
+  ## The same pixels; with text the app sets itself, the same picture. `near`:
+  ## a split's cells of SVG are one document's viewports in the app, where the
+  ## Split app drew each into its own part of the canvas: a shape's edge is
+  ## placed with one more addition, and a pixel here and there rounds a level
+  ## away (3 of the 153,600 of weatherStackedLow).
+  if text: apart(asGraph, asApp) <= TextApart
+  elif near: differing(asGraph, asApp).levels <= 1
+  else: samePixels(asGraph, asApp)
+
+proc shots(label: string, index: int, asGraph, asApp: Image) =
+  ## `FRAMEOS_GRAPH_TO_APP_SHOTS=<dir>`: both pictures of a render that differ, for the eye.
+  let dir = getEnv("FRAMEOS_GRAPH_TO_APP_SHOTS")
+  if dir.len == 0: return
+  createDir(dir)
+  var name = ""
+  for ch in label: name.add(if ch in {'a' .. 'z', 'A' .. 'Z', '0' .. '9'}: ch else: '_')
+  asGraph.writeFile(dir / name & "-" & $index & "-graph.png")
+  asApp.writeFile(dir / name & "-" & $index & "-app.png")
+
+proc upload(scene: JsonNode, others: seq[JsonNode]) =
+  ## The scene, and the scenes its scene nodes name.
   var uploaded = initTable[SceneId, ExportedInterpretedScene]()
-  for id, exported in buildInterpretedScenes(parseInterpretedSceneInputs($(%[scene]), SceneFiles(kind: sfResident))):
+  for id, exported in buildInterpretedScenes(parseInterpretedSceneInputs($(%(@[scene] & others)), SceneFiles(kind: sfResident))):
     uploaded[id] = exported
   setUploadedInterpretedScenes(uploaded)
   resetInterpretedScenes()
@@ -111,10 +162,10 @@ type Run = object
   sleeps: seq[float]   ## what each render asked to sleep
   log: seq[JsonNode]
 
-proc run(scene: JsonNode, config: FrameConfig, steps: JsonNode): Run =
+proc run(scene: JsonNode, config: FrameConfig, steps: JsonNode, others: seq[JsonNode] = @[]): Run =
   ## A scene from its start through the steps: each an event, a render's
-  ## picture kept.
-  upload(scene)
+  ## picture kept. `others`: the scenes it draws inside itself.
+  upload(scene, others)
   let store = LogStore()
   let instance = init(scene["id"].getStr().SceneId, config, storeLogger(store), %*{})
   for step in steps:
@@ -164,11 +215,21 @@ proc stubDownload(url: string, maxBytes: int, target: Image, fit: ScaledDecodeFi
   scaleAndDrawImage(target, photo(), mode)
   (target, "")
 
-proc offline(url, httpMethod, body: string, headers: seq[SimpleHttpHeader]): tuple[code: int, body: string] =
-  ## No request of a scene of the tree leaves the test.
-  (503, "")
+# No request of a scene of the tree leaves the test: the web is this (the
+# host client's seam, http_client.httpRequestSeam), for the graph's apps and
+# the app's calls alike. A picture is the photo, as a PNG a host decodes.
+var photoPng: string
+
+proc web(url: string): tuple[code: int, body: string] {.nimcall, gcsafe.} =
+  {.cast(gcsafe).}:
+    let path = url.split('?')[0].toLowerAscii()
+    if path.endsWith(".ci_text_file") or path.endsWith(".txt"): return (200, "bananas are pineapple with a b")
+    for kind in [".png", ".jpg", ".jpeg", ".webp", ".gif"]:
+      if path.endsWith(kind): return (200, photoPng)
+    (404, "nothing here")
 
 putEnv("FRAMEOS_E2E_FIXED_EPOCH", "1767225600")
+photoPng = encodeImage(photo(), PngFormat)
 availableRenderBytesOverride = 8 * 1024 * 1024
 refreshDecodeBudget()
 
@@ -194,12 +255,16 @@ suite "docs/graph-to-app-fixtures.json":
       check app{"settings"} == graph{"settings"}
       let config = testConfig(item["frame"]["width"].getInt(), item["frame"]["height"].getInt())
       let modes = if item{"photo"}.getBool(): @[false, true] else: @[false]
+      let text = item{"text"}.getBool()
+      let others = item{"with"}.getElems()
       for device in modes:
         asDevice = device
         if item{"photo"}.getBool(): contextDownloadHook = stubDownload
-        let asGraph = run(graph, config, item["steps"])
-        let asApp = run(app, config, item["steps"])
+        httpRequestSeam = web
+        let asGraph = run(graph, config, item["steps"], others)
+        let asApp = run(app, config, item["steps"], others)
         contextDownloadHook = nil
+        httpRequestSeam = nil
         checkpoint (if device: "as a device decodes" else: "as a host decodes")
         if item{"fails"}.getBool():
           check errors(asGraph.log).len > 0
@@ -209,8 +274,12 @@ suite "docs/graph-to-app-fixtures.json":
           check errors(asApp.log) == newSeq[string]()
         check asGraph.images.len == asApp.images.len
         for i in 0 ..< min(asGraph.images.len, asApp.images.len):
-          checkpoint "render " & $(i + 1) & ": " & $differing(asGraph.images[i], asApp.images[i]).pixels & " pixels differ"
-          if item{"pixels"}.getBool(true): check samePixels(asGraph.images[i], asApp.images[i])
+          checkpoint "render " & $(i + 1) & ": " & $differing(asGraph.images[i], asApp.images[i]).pixels &
+            " pixels differ, tiles " & $apart(asGraph.images[i], asApp.images[i]) & " levels apart"
+          if not samePixels(asGraph.images[i], asApp.images[i]): shots(name, i + 1, asGraph.images[i], asApp.images[i])
+          if item{"pixels"}.getBool(true): check alike(asGraph.images[i], asApp.images[i], text)
+          # Text is held as a picture, and it must be there to hold.
+          if text: check not samePixels(asGraph.images[i], newImage(asGraph.images[i].width, asGraph.images[i].height))
         check asGraph.states == asApp.states
         check asGraph.sleeps == asApp.sleeps
 
@@ -234,15 +303,45 @@ proc sceneFiles(dir: string): seq[string] =
     if path.endsWith(".json") and not path.endsWith("template.json"): result.add path
   result.sort()
 
+proc scenesOf(dir: string): Table[string, JsonNode] =
+  ## Every scene of a folder under the names a scene node may call it: its
+  ## id, and its file's name, which is how the e2e harness names its scenes.
+  for path in sceneFiles(dir):
+    let parsed = parseJson(readFile(path))
+    for scene in (if parsed.kind == JArray: parsed.elems else: @[parsed]):
+      if scene.kind != JObject: continue
+      if scene{"id"}.getStr().len > 0: result[scene["id"].getStr()] = scene
+      if parsed.kind == JObject: result[path.splitFile().name] = scene
+
+proc family(scenes: Table[string, JsonNode], scene: JsonNode, into: var seq[JsonNode]) =
+  ## The scenes a scene's scene nodes name, and theirs.
+  for node in scene{"nodes"}.getElems():
+    if node{"type"}.getStr() != "scene": continue
+    let id = node{"data", "keyword"}.getStr()
+    var have = not scenes.hasKey(id)
+    for other in into:
+      if other{"id"}.getStr() == id: have = true
+    if have: continue
+    var child = scenes[id].copy()
+    child["id"] = %id
+    into.add child
+    family(scenes, child, into)
+
+proc draws(scene: JsonNode, keyword: string): bool =
+  for node in scene{"nodes"}.getElems():
+    if node{"data", "keyword"}.getStr() == keyword: return true
+
 suite "the graphs of e2e/scenes":
   test "every graph the converter writes draws what its program draws":
     var dirs = @["../e2e/scenes"]
     let more = getEnv("FRAMEOS_GRAPH_TO_APP_SCENES")
     if more.len > 0: dirs.add more
-    var compared, unsettled, refused, differs, failing: seq[string]
+    var compared, asText, asNear, unsettled, refused, differs, failing: seq[string]
+    var furthest = 0
     var graphs = 0
     var why = initCountTable[string]()
     for dir in dirs:
+      let scenes = scenesOf(dir)
       for path in sceneFiles(dir):
         let parsed = parseJson(readFile(path))
         for graph in (if parsed.kind == JArray: parsed.elems else: @[parsed]):
@@ -270,13 +369,14 @@ suite "the graphs of e2e/scenes":
           # as it is.
           let ours = dir == dirs[0]
           asDevice = false
-          contextDownloadHook = if ours: stubDownload else: nil
-          jsHttpRequestHook = if ours: offline else: nil
+          httpRequestSeam = if ours: web else: nil
+          var others: seq[JsonNode]
+          family(scenes, graph, others)
           # The graph twice around the app: one that draws differently from
           # itself (the network, a clock no test pins) settles nothing.
-          let first = run(graph, config, steps)
-          let asApp = run(answer["scene"], config, steps)
-          let second = run(graph, config, steps)
+          let first = run(graph, config, steps, others)
+          let asApp = run(answer["scene"], config, steps, others)
+          let second = run(graph, config, steps, others)
           var settled = first.images.len == second.images.len
           for i in 0 ..< min(first.images.len, second.images.len):
             if not samePixels(first.images[i], second.images[i]): settled = false
@@ -286,28 +386,42 @@ suite "the graphs of e2e/scenes":
             if ours: check settled
             continue
           checkpoint label
-          # A graph that fails draws its error both ways: that compares nothing.
-          if ours: check errors(first.log) == newSeq[string]()
+          # One of the tree's that fails does so for its picture (a download
+          # of nothing, drawn as its error): its app fails as it does.
+          if ours: check (errors(asApp.log).len > 0) == (errors(first.log).len > 0)
+          # Text the app sets itself: the Text app's, and an error drawn in words.
+          let text = draws(graph, "render/text") or errors(first.log).len > 0
+          let near = draws(graph, "render/split")
           var same = asApp.images.len == first.images.len and asApp.states == first.states
+          var exact = true
           for i in 0 ..< min(asApp.images.len, first.images.len):
-            if not samePixels(asApp.images[i], first.images[i]):
-              same = false
-              let d = differing(asApp.images[i], first.images[i])
-              echo "  differs: ", label, ", render ", i + 1, ": ", d.pixels, " pixels, by ", d.levels, " levels at most"
-              for line in errors(asApp.log): echo "    ", line[0 ..< min(line.len, 300)]
+            if samePixels(asApp.images[i], first.images[i]): continue
+            exact = false
+            shots(label, i + 1, first.images[i], asApp.images[i])
+            if text: furthest = max(furthest, apart(asApp.images[i], first.images[i]))
+            if alike(asApp.images[i], first.images[i], text, near): continue
+            same = false
+            let d = differing(asApp.images[i], first.images[i])
+            echo "  differs: ", label, ", render ", i + 1, ": ", d.pixels, " pixels, by ", d.levels,
+              " levels at most, tiles ", apart(asApp.images[i], first.images[i]), " levels apart"
+            for line in errors(asApp.log): echo "    ", line[0 ..< min(line.len, 300)]
           # In a folder handed in, a graph that fails (a key it has not got, a
           # server that is away) and its app that fails alike are no comparison.
           if not same: differs.add label
-          elif errors(first.log).len > 0: failing.add label
-          else: compared.add label
+          elif errors(first.log).len > 0 and not ours: failing.add label
+          elif exact: compared.add label
+          elif text: asText.add label
+          else: asNear.add label
           # The scenes of the tree are held exactly; a folder handed in is a report.
           if ours: check same
-    contextDownloadHook = nil
-    jsHttpRequestHook = nil
+    httpRequestSeam = nil
     why.sort()
     var reasons: seq[string]
     for kind, count in why: reasons.add kind & " " & $count
-    echo "test_graph_to_app: ", graphs, " graphs: ", compared.len, " written as an app and the same picture, ",
+    echo "test_graph_to_app: ", graphs, " graphs: ", compared.len, " written as an app and the same pixels, ",
+      asText.len, " written with text of the app's own and the same picture (", asText.join(", "),
+      "; tiles ", furthest, " levels apart at most, ", TextApart, " allowed), ",
+      asNear.len, " written with a split's SVG cells and no pixel more than a level off (", asNear.join(", "), "), ",
       unsettled.len, " written and drew differently from themselves (", unsettled.join(", "), "), ",
       differs.len, " written and a different picture (", differs.join(", "), "), ",
       failing.len, " written and failing as their graph fails (", failing.join(", "), "), ",
