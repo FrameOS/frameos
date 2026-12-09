@@ -50,11 +50,16 @@ export function get(app) {
 - **`frameos.videoInfo(src, { storage, headers })`**: ffprobe's word on it,
   `{ width, height, duration, fps, codec }` or `{ error }`, without playing.
   Blocking: a file answers in tens of milliseconds, a URL may take seconds.
-- **`frameos.videoFrame(src, { at, width, height, fit, keep, storage, headers })`**:
+- **`frameos.videoFrame(src, { at, width, height, fit, keep, timeout, storage, headers })`**:
   one frame `at` seconds in (0 by default) as a picture `{ image, width,
   height }` or `{ image: null, error }`, decoded at that size (the canvas's
   by default, `cover` by default). `keep` holds it for later renders as
-  `fetchImage`'s `keep` does (a thumbnail). Blocking, one ffmpeg per call.
+  `fetchImage`'s `keep` does (a thumbnail). Blocking, one ffmpeg per call:
+  `timeout` is how many seconds it is waited for, and how long a source
+  that says nothing is given (a second to two minutes, `stillWaitMs`; 15 s
+  for a URL and 8 s for a file when the call states none). The render
+  thread is what waits, so two minutes is the most: the service's watchdog
+  restarts a frame after 900 s without a heartbeat.
 
 A JSX UI draws a video; a root `<svg>`'s `<image href>` of one does not. The
 `<img>` needs a size from its classes (`w-full h-full`, `flex-1`), as a URL's
@@ -617,12 +622,18 @@ Pi plays one. Its scenes say `video` among their needs, never `linux`.
   most watched, the title and year at the start.
 - **Slow movie**: a still every few minutes, each a few seconds of film
   further on (`videoFrame`): made for e-paper.
+- **Webcam (RTSP)**: a still of a camera's stream at the scene's interval
+  (`videoFrame` with the settings' `timeout`). It was a graph around the
+  RTSP snapshot app, a shell command; as a still it asks no permission and
+  a cloud-managed Pi shows it.
 
 `frameos/src/frameos/tests/test_video_scenes.nim` plays them over clips made
 with lavfi (Video from URL over a local HTTP server); the player has its own
 tests (`video/tests/test_video_player.nim`), and so does the bridge
 (`js_runtime/tests/test_video_js.nim`, a frame repainting only the video's
-box). All three skip without ffmpeg.
+box). All three skip without ffmpeg. `test_webcam_scene.nim` gives the
+webcam an ffmpeg of its own (`FRAMEOS_FFMPEG`): a camera that answers, one
+that refuses and one that says nothing.
 
 ## Next
 

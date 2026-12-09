@@ -2553,17 +2553,21 @@ proc probeVideo*(source: VideoSource, shownSource: string): ProbeResult =
   probeSource(ReaderArg(source: source, shownSource: shownSource))
 
 proc videoStill*(source: VideoSource, shownSource: string, at: float, width, height: int,
-    fit: VideoFit, like: Image, error: var string): Image =
+    fit: VideoFit, like: Image, error: var string, waitMs = 0): Image =
   ## One frame `at` seconds in, at `width` x `height`, in `like`'s format;
-  ## nil and `error` when there is none.
+  ## nil and `error` when there is none. `waitMs` is how long the caller
+  ## waits for it (stillWaitMs), 0 for the wait a probe gets.
   let
     w = clamp(width, 1, MaxFrameEdge)
     h = clamp(height, 1, MaxFrameEdge)
     pixels = pixelsFor(like)
     bytes = frameBytes(w, h, pixels)
-    timeout = if source.scheme.len == 0: FileProbeTimeoutMs else: ProbeTimeoutMs
+    timeout =
+      if waitMs > 0: waitMs
+      elif source.scheme.len == 0: FileProbeTimeoutMs
+      else: ProbeTimeoutMs
   try:
-    let run = runProcessPiped(ffmpegCommand(), stillArgs(source, at, w, h, fit, pixels),
+    let run = runProcessPiped(ffmpegCommand(), stillArgs(source, at, w, h, fit, pixels, waitMs),
       timeoutMs = timeout, maxOutputBytes = bytes, maxErrorBytes = 4096)
     if run.timedOut:
       error = "the video did not answer in time"
