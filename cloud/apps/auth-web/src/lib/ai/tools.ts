@@ -793,10 +793,11 @@ function asString(value: unknown): string | undefined {
 }
 
 // An example's scenes as the model is shown them. Most samples are one app
-// (`"app"`, no nodes: docs/scene-apps.md), and the scene guide teaches the
-// graph, not `app` yet ("What is not there yet"): until it does, such a scene
-// goes as the graph it stands for, its nodes where its `app` was. That is
-// before the apps' sources, which is where a long example is cut off.
+// (`"app"`, no nodes: docs/scene-apps.md). The scene guide teaches `app`, but
+// the examples are still shown as from before it did ("What is not there
+// yet": showing them as written runs the AI evals): such a scene goes as the
+// graph it stands for, its nodes where its `app` was. That is before the
+// apps' sources, which is where a long example is cut off.
 export function exampleScenesForModel(scenes: unknown[]): unknown[] {
   return scenes.map((scene) => {
     if (!sceneAppKey(scene)) {

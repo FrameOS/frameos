@@ -45,9 +45,11 @@ What is left at 8 px (with `set debug 1`): ~13 ms of spread, ~10 ms of blit
 and ~13 ms of the scene around them; the panel scans out at ~42 Hz (PCLK
 12 MHz), which no scene passes. A call from JS into the runtime costs
 ~125 µs on this board (instruction-cache misses: 45 µs with a 32 KB cache,
-which bought Hellfire 8% and cost 16 KB of internal RAM, so no), and an
-`app.config` read through its Proxy ~0.3 ms: an app reads its config once a
-render, never in a loop.
+which bought Hellfire 8% and cost 16 KB of internal RAM, so no). An
+`app.config` read was ~0.3 ms through the Proxy it was until 2026.12; since
+then `app.config`, `app.state` and `app.frame` are plain objects the runtime
+makes when what they show moves (`syncAppViews`, docs/greenfield.md step
+2.1), and a read is a property read.
 
 Two things the first version got wrong on the way: the pass ran from the
 bottom up, so each row read what the row below had just written and heat

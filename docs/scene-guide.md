@@ -17,7 +17,9 @@ them.
 ## A scene
 
 A scenes file is a JSON array of scenes. Each scene is
-`{ id, name, nodes, edges, fields, settings, apps?, customEvents? }`:
+`{ id, name, nodes, edges, fields, settings, apps?, customEvents? }`, or,
+when the scene is one JavaScript app drawn whole, `{ id, name, app, apps,
+fields, settings, customEvents? }` (see [A scene that is one app](#a-scene-that-is-one-app)):
 
 - `id`: a unique string, kept stable across edits. `name`: shown to people.
 - `settings.execution` is always `"interpreted"`.
@@ -82,6 +84,36 @@ A scenes file is a JSON array of scenes. Each scene is
 When you change an existing scene, keep its id, its node ids and everything
 you were not asked to touch exactly as it was, and keep its fields so the
 values people saved still apply. Change the minimum that does what was asked.
+
+### A scene that is one app
+
+Most scenes are one JS app whose `get()` returns the whole picture (usually
+JSX from an `app.tsx`). Write such a scene as that app: `"app": "<key>"`
+naming the entry of its own `apps` map, and no `nodes` or `edges`.
+
+```json
+{
+  "id": "calculator",
+  "name": "Calculator",
+  "app": "calculator",
+  "apps": { "calculator": { "sources": { "app.tsx": "…", "config.json": "…" } } },
+  "fields": [],
+  "settings": { "execution": "interpreted", "refreshInterval": 3600, "backgroundColor": "#000000" }
+}
+```
+
+The app is the scene: its `get()` is the picture, drawn over the whole
+canvas, its `onEvent` hears the events it subscribes to, and its handlers run
+on taps and keys. The scene's `fields` are its fields: declare them on the
+scene and read them from `app.state.<name>` (the app has no node, so nothing
+sets its own `config.json` fields: they keep their defaults).
+
+`app` must name an app of the scene's own `apps` (never a catalog keyword
+such as `render/text`), and a scene with nodes ignores `app`. When the scene
+needs more than that one app (a second app, a code node, an event flow, a
+cache, a value wired into the app), write the graph instead. When you change
+a scene that is one app, keep it one app unless what was asked needs a
+graph.
 
 ## Nodes
 
@@ -343,7 +375,9 @@ calls, and it calls no other:
 
 - `app.config`: its fields, with what the node's config and edges set.
 - `app.state`: the scene's state, read by key. Write it with
-  `frameos.setState(key, value)`.
+  `frameos.setState(key, value)`. `app.config`, `app.state` and `app.frame`
+  are read only; an object or a list read from them is a copy of the app's
+  own, to change and save with `setState`.
 - `app.frame`: the frame, read only: `width`, `height` (always set, also in
   the preview), `rotate`, `timeZone`, `assetsPath`, `debug`, `embedded`
   (true on an ESP32, and in a preview running as one), `fast` (false where
@@ -2241,8 +2275,7 @@ declare const frameos: {
       /** With a size, "contain" keeps the picture whole in it where "cover" (the default) crops it. Without one,
        * where the picture goes in the canvas: at its own size in the middle ("center") or at an edge or a corner
        * (FrameOS 2026.12.3+), only the part that shows is decoded. */
-      fit?: "cover" | "contain" | "stretch" | "center" | "top-left" | "top-center" | "top-right" | "center-left"
-        | "center-right" | "bottom-left" | "bottom-center" | "bottom-right";
+      fit?: "cover" | "contain" | "stretch" | "center" | "top-left" | "top-center" | "top-right" | "center-left" | "center-right" | "bottom-left" | "bottom-center" | "bottom-right";
       /** The photo's EXIF with the picture (FrameOS 2026.12.3+). */
       exif?: boolean;
       /** With a fit, without keep: the rectangle of the canvas the picture goes in, as fetchImage's box. What comes
@@ -2349,12 +2382,47 @@ declare const console: {
   error(...args: any[]): void;
 };
 ```
+
+Where a call or key works when that is not every frame (elsewhere it answers as its comment above says), and
+the permission it takes in config.json's `permissions` (saving the scene fills that list from the code: see
+"Assets and permissions"); `settings` is the namespace in its `settings` list.
+
+| call or key | works on | permission |
+|---|---|---|
+| `frameos.accelerometer()` | ESP32 |  |
+| `frameos.tone()` | ESP32, preview |  |
+| `frameos.storeAction()` | all | `store` |
+| `frameos.frame()` | all | `frame` |
+| `frameos.code()` | all | `code` |
+| `frameos.transfer()` | preview |  |
+| `frameos.video()` | Pi |  |
+| `frameos.seekVideo()` | Pi |  |
+| `frameos.releaseVideo()` | Pi |  |
+| `frameos.videoInfo()` | Pi |  |
+| `frameos.videoFrame()` | Pi |  |
+| `frameos.screenshot()` | Pi | `shell` |
+| `frameos.listAssets()` | all | `assets` |
+| `frameos.assetExists()` | all | `assets` |
+| `frameos.assetSize()` | all | `assets` |
+| `frameos.readAsset()` | all | `assets` |
+| `frameos.writeAsset()` | all | `assets-write` |
+| `frameos.appendAsset()` | all | `assets-write` |
+| `frameos.deleteAsset()` | all | `assets-write` |
+| `frameos.makeAssetFolder()` | all | `assets-write` |
+| `frameos.loadAssetImage()` | all | `assets` |
+| `frameos.openAssetStream()` | all | `assets` |
+| `frameos.getSetting()` | all | `settings` |
+| `app.frame.batteryPercent` | ESP32 |  |
+| `app.frame.wifiRssi` | ESP32 |  |
+| `app.frame.accelerometer` | ESP32 |  |
+| `app.frame.tone` | ESP32, preview |  |
 <!-- END GENERATED: js-api -->
 
 ## Checklist
 
 - `settings.execution` is `"interpreted"`, and one `render` event node starts
-  one straight render flow.
+  one straight render flow (or the scene is one app: `app` names an entry of
+  its `apps`, and it has no nodes).
 - Every app keyword exists, every `config` key is one of its fields, and
   every select value is one of its options.
 - `node` fields are edges from `field/<name>`, never config.

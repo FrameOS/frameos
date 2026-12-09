@@ -1,5 +1,6 @@
 import { Buffer } from "node:buffer";
 import { chromium, type Browser, type BrowserContext } from "playwright";
+import { scenesJsonForPreviewRuntime } from "../../../../../../../frontend/src/utils/sceneApp";
 
 // Node-side headless render check for FrameOS scenes, used by the AI evals.
 //
@@ -373,7 +374,9 @@ export class HeadlessRenderer {
         width: opts.width,
         height: opts.height,
         timeZone,
-        scenesJson: JSON.stringify(opts.scenes),
+        // As the editor's render check hands them over: a scene that is one
+        // app as its graph, for a runtime that may be from before `app`.
+        scenesJson: scenesJsonForPreviewRuntime(opts.scenes),
         settingsJson: JSON.stringify(opts.settings ?? {}),
         sceneId: opts.sceneId ?? "",
         timeoutMs,

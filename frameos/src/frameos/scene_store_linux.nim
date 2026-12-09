@@ -177,13 +177,17 @@ proc readOrigins(): seq[Origin] =
       if origin.store.len > 0:
         result.add origin
 
+proc storeScenesUrl*(base, store, runtime: string): string =
+  ## Where a store scene's scenes.json is. `runtime`: the store answers the
+  ## scenes as this runtime reads them (a scene that is one app as it is
+  ## written, a graph as the app written from it: docs/graph-to-app.md "Sent
+  ## to a frame"). A caller that does not say is taken for any runtime there
+  ## ever was, and gets graphs. The ESP32 asks the same (main/fos_store.c
+  ## `install_here`).
+  base & "/api/store/scenes/" & encodeUrl(store) & "/scenes.json?runtime=" & encodeUrl(runtime)
+
 proc storeScenes(store: string): tuple[scenes: seq[JsonNode], error: string] =
-  # `runtime`: the store answers the scenes as this runtime reads them (a
-  # scene that is one app as it is written, a graph as the app written from
-  # it: docs/graph-to-app.md "Sent to a frame"). A caller that does not say
-  # is taken for any runtime there ever was, and gets graphs.
-  let (body, error) = get(storeBase() & "/api/store/scenes/" & encodeUrl(store) & "/scenes.json?runtime=" &
-    encodeUrl(installedFrameOSVersion()), ScenesMaxBytes)
+  let (body, error) = get(storeScenesUrl(storeBase(), store, installedFrameOSVersion()), ScenesMaxBytes)
   if error.len > 0:
     return (@[], error)
   for scene in parseJson(body).getElems():

@@ -55,24 +55,55 @@ empty list counts as none). Anything else is no app:
 ## What the runtime does
 
 The scene reader (`interpreter.readScene`, every host) sees `app` with no
-nodes and gives the scene its app and what draws it (`sceneAppGraph`: the
-`render` event, the app, `render/image` stretched; one constant text in
-`frameos/src/frameos/scene_app.nim`). The scene is marked as one app
-(`ExportedInterpretedScene.oneApp`) and **has no program**: nothing is
-compiled at its start, no kit is evaluated in its context, and its render is
-`interpreter.runSceneApp`:
+nodes and gives the scene the three nodes it stands for (`sceneAppGraph`:
+the `render` event, the app, `render/image` stretched; one constant text in
+`frameos/src/frameos/scene_app.nim`). They are names: what a log line and the
+editor call the app and its picture. The scene is marked as one app
+(`ExportedInterpretedScene.oneApp`) and **stands on that app alone**:
 
-1. the image node's hints are offered (the size the picture is wanted at);
-2. the app's `get()` runs and its value is set as the image (an app that
-   throws gets its error painted there, with the `interpreter:setField:error`
-   line);
-3. the hints are withdrawn and the image node draws.
+- it **has no program**: nothing is compiled at its start and no kit is
+  evaluated in its context;
+- **none of its graph is set up**: no edge is read, nothing is planned, and
+  no `render/image` app is made to draw it. Its start makes the one app.
+
+Its render is `interpreter.runSceneApp`, which does what that graph did, in
+its order:
+
+1. the canvas is offered to the app as the place to draw (what the planner
+   gives the graph's one edge: a stretched picture is made in the live
+   canvas, no second image);
+2. the app's `get()` runs. An app that throws, or returns no picture, gets
+   its error painted over the canvas, with the `interpreter:setField:error`
+   line;
+3. the offer is withdrawn, the background still owed is painted, and the
+   picture is placed over the canvas by `utils/place_image.nim`
+   (`placeImage`), the one call `render/image` draws with too: the frame's
+   automatic color fit on the rectangle it covers included. A picture that
+   cannot be placed (a draw that fails when memory does) is the listener's
+   error line; the graph's `render/image` painted it as well, which was
+   520 B of the ESP32 image.
 
 The log lines, the node ids in them and the debug profile's two node lines
 are those of the same scene written as its graph. `test_scene_app.nim` holds
-the two together: a scene's direct render against a second instance of it on
-the program of its graph (pixels, log lines, profile), and every offline
+the two together: the scene as written against the same scene written as
+its graph, on that graph's program (pixels, log lines, the profile's lines
+whole; the error cases as a Pi and as an ESP32 run them), and every offline
 sample that is one app (97) against the graph it stands for.
+
+### The apps-only build
+
+Since nothing on that path reaches the graph, the runtime builds without
+one: `-d:frameosNoGraph` (`interpreter.GraphRuntime`). In that build a scene
+is an app or it does not start (`... is a node graph: this FrameOS runs only
+scenes that are one app`), and the compiler, the program and its natives,
+the node cache, the image planner and every built-in Nim app are not in it,
+because nothing calls them: the switch is a `when` at each call into the
+graph and fences no definition. No release is built so. It is the measure
+of `docs/greenfield.md` step 1.7 (the ESP32 image without the graph's
+runtime) and its guard: `test_scene_app_only.nim` is compiled so and renders
+every offline sample that is one app, so a change that makes a one-app scene
+reach into the graph again stops compiling there. An image:
+`FRAMEOS_EXTRA_NIM_FLAGS=-d:frameosNoGraph` to `ci_build_image.sh`.
 
 Only a scene that says `app` is run this way. A scene written as those three
 nodes keeps its program like any graph: the runtime never looks at a graph's
@@ -434,7 +465,14 @@ the release with #1268). `runtime` in the corpus is what each is sent:
 - **The cloud's own renderer** (virtual frames, boards rendered on the
   server, the AI's render check) is a release's runtime: it gets the scenes
   as a frame of its version would (`scene-render.ts`). So does the
-  playground, and the editor's live preview.
+  playground.
+- **A preview in the browser** runs in a release's runtime too (the cloud
+  pins one), so whatever posts scenes to the preview worker hands it the
+  graph: `scenesJsonForPreviewRuntime` (`utils/sceneApp.ts`) for the
+  editors' render check after an AI delivery, the frame's live preview, the
+  workspace's previews and the AI evals' renderer, and `expandSceneApps` for
+  the scene workspace's live preview. Without it a one-app scene draws
+  blank there until the pinned release reads `app`.
 - **A frame with no plane** installs from the store's
   `GET /api/store/scenes/<id>/scenes.json`. A runtime before 2026.12.3 says
   nothing of itself there, and the route serves the graph unless the caller
@@ -445,19 +483,30 @@ the release with #1268). `runtime` in the corpus is what each is sent:
   answered as a plane would send it (`scenesForFrame`): a scene that is one
   app as it is written, and a graph as the app written from it
   ([graph-to-app.md](graph-to-app.md) "Sent to a frame").
+- **A store zip** (`GET /api/store/scenes/<id>/download`) is saved by hand
+  and imported anywhere, an older backend included, so it holds the graph
+  too unless asked `?app=1` (`rebuildZipWithSceneOrigins`). A backend that
+  reads the form asks: `store_zip_url_as_written` adds it to a store's
+  download URL when a template is installed from one.
 
 What is stored is never changed by any of it.
 
+## The scene AIs
+
+`docs/scene-guide.md` ("A scene that is one app") teaches the form to every
+scene author, the scene AIs on both planes among them: a scene that is one
+JS app drawn whole is written as that app, with its fields on the scene and
+read from `app.state`; anything that needs more is a graph. The lint reads
+such a scene as the app it is, `edit_app_source` edits its app by key, and
+the render check goes through the same lowering as a frame.
+
 ## What is not there yet
 
-1. the scene AIs still write the graph (the scene guide does not teach
-   `app` yet: that change runs the AI evals). Until then a sample that is
-   one app is shown to them as its graph (`get_example`'s
-   `exampleScenesForModel` on the cloud, `scene_nodes` in the backend's
-   catalog): what a model reads is what it is told to write;
-2. a frame with no plane whose runtime reads `app` still gets the graph
-   from the store (it does not ask `?app=1` yet): the same picture, through
-   the program;
-3. a store zip downloaded by hand is what was published: an older backend
-   that imports one holding a scene that is one app reads it as empty. All
-   of the repo's own samples are such scenes now.
+1. the scene AIs are still shown a sample that is one app as its graph
+   (`get_example`'s `exampleScenesForModel` on the cloud, `scene_nodes` in
+   the backend's catalog), as from before the scene guide taught `app`:
+   what a model reads should be what it is told to write, and showing the
+   samples as written runs the AI evals;
+2. a backend's own zip export (a template, a frame's scenes) is as stored:
+   an older backend that imports one holding a scene that is one app reads
+   it as empty. All of the repo's own samples are such scenes now.

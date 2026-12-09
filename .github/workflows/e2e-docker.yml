@@ -431,6 +431,17 @@ jobs:
             embedded/esp32/main/fos_cloud_contract.c embedded/esp32/main/tests/test_fos_cloud_contract.c \
             -lm -o /tmp/test_fos_cloud_contract
           /tmp/test_fos_cloud_contract docs/cloud-frames-fixtures.json
+          # The firmware's one table of settings (settings-store.json,
+          # fos_settings_store_gen.h): defaults, console `set`, both planes'
+          # pushes, the change log line and the hello report. Pure cJSON.
+          for pin_max in "" "-DFOS_GPIO_PIN_MAX=61"; do
+            cc -std=c11 -Wall -Wextra -Werror -O2 $pin_max -Iembedded/esp32/main \
+              -Iembedded/esp32/main/tests/host_shim -Iembedded/esp32/components/frameos_display/include \
+              -I"$IDF_PATH/components/json/cJSON" "$IDF_PATH/components/json/cJSON/cJSON.c" \
+              embedded/esp32/main/fos_settings_table.c embedded/esp32/main/fos_config_parse.c \
+              embedded/esp32/main/tests/test_fos_settings_table.c -lm -o /tmp/test_fos_settings_table
+            /tmp/test_fos_settings_table
+          done
           # Which keys the event map of a frame makes voice keys
           # (docs/voice-chat.md): pure cJSON as well.
           cc -std=c11 -Wall -Wextra -Werror -O2 -Iembedded/esp32/main \

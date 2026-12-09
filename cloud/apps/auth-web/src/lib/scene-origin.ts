@@ -1,5 +1,6 @@
 import { strToU8, zipSync } from "fflate";
 import { withAppPermissions } from "../../../../../frontend/src/utils/sceneAccess";
+import { expandSceneApps } from "../../../../../frontend/src/utils/sceneApp";
 import { getScenesBaseUrl } from "./env";
 import { readSceneZip } from "./scene-zip";
 
@@ -90,9 +91,15 @@ export function withStoreSceneOrigin<T>(
 // The template interchange zip with every scene in scenes.json stamped. Only
 // the three files frameos reads survive (same as the other rebuildZip*
 // helpers in store.ts); the manifest and image bytes are copied through.
+//
+// A scene that is one app (docs/scene-apps.md) leaves as the graph it stands
+// for unless `sceneApps` says the reader takes it as it is written: a zip is
+// downloaded by hand and imported anywhere, an older backend included, which
+// would read such a scene as empty.
 export function rebuildZipWithSceneOrigins(
   zipBytes: Buffer,
   source: StoreSceneOriginSource,
+  options: { sceneApps?: boolean } = {},
 ): Buffer | undefined {
   try {
     const files = readSceneZip(zipBytes);
@@ -109,7 +116,11 @@ export function rebuildZipWithSceneOrigins(
     const next: Record<string, Uint8Array> = {
       [manifestPath]: manifestBytes,
       [`${folder}scenes.json`]: strToU8(
-        JSON.stringify(withStoreSceneOrigin(scenes, source), null, 2),
+        JSON.stringify(
+          withStoreSceneOrigin(options.sceneApps ? scenes : expandSceneApps(scenes), source),
+          null,
+          2,
+        ),
       ),
     };
     if (files.image) {

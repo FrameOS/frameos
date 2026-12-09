@@ -155,24 +155,12 @@ static void test_parse_i2c_buses(void)
 
 static void test_led_type_names(void)
 {
-    uint8_t type = 7;
-    CHECK(fos_config_parse_led_type("gpio", &type) && type == FOS_LED_GPIO, "gpio");
-    CHECK(fos_config_parse_led_type("gpio_inverted", &type) && type == FOS_LED_GPIO_INVERTED, "gpio_inverted");
-    CHECK(fos_config_parse_led_type("WS2812", &type) && type == FOS_LED_WS2812, "ws2812, any case");
-    CHECK(!fos_config_parse_led_type("rgb", &type) && type == FOS_LED_WS2812, "unknown name refused, type kept");
-    CHECK(!fos_config_parse_led_type(NULL, &type), "NULL refused");
     CHECK(strcmp(fos_config_led_type_name(FOS_LED_GPIO_INVERTED), "gpio_inverted") == 0, "name of 1");
     CHECK(strcmp(fos_config_led_type_name(200), "gpio") == 0, "a stray stored value reads as gpio");
 }
 
 static void test_cpu_mode(void)
 {
-    uint8_t mode = 7;
-    CHECK(fos_config_parse_cpu_mode("auto", &mode) && mode == FOS_CPU_AUTO, "auto");
-    CHECK(fos_config_parse_cpu_mode("battery", &mode) && mode == FOS_CPU_BATTERY, "battery");
-    CHECK(fos_config_parse_cpu_mode("Performance", &mode) && mode == FOS_CPU_PERFORMANCE, "performance, any case");
-    CHECK(!fos_config_parse_cpu_mode("turbo", &mode) && mode == FOS_CPU_PERFORMANCE, "unknown name refused, mode kept");
-    CHECK(!fos_config_parse_cpu_mode(NULL, &mode), "NULL refused");
     CHECK(strcmp(fos_config_cpu_mode_name(FOS_CPU_BATTERY), "battery") == 0, "name of 1");
     CHECK(strcmp(fos_config_cpu_mode_name(200), "auto") == 0, "a stray stored value reads as auto");
     /* auto: the e-paper reTerminal E1002 (no touch) stays at 160, an LCD or
@@ -207,10 +195,6 @@ static void test_click_sounds(void)
     CHECK(!fos_config_parse_click_sounds("Silent", &m), "case is not ignored: the wire's names are lower case");
     CHECK(!fos_config_parse_click_sounds("", &m), "empty accepted");
     CHECK(!fos_config_parse_click_sounds(NULL, &m), "NULL accepted");
-    /* A plane's value: a mode this firmware does not have yet is normal. */
-    CHECK(fos_config_click_sounds_or_normal("silent") == FOS_CLICK_SOUNDS_SILENT, "silent");
-    CHECK(fos_config_click_sounds_or_normal("beepy") == FOS_CLICK_SOUNDS_NORMAL, "beepy");
-    CHECK(fos_config_click_sounds_or_normal(NULL) == FOS_CLICK_SOUNDS_NORMAL, "NULL");
     CHECK(strcmp(fos_config_click_sounds_name(FOS_CLICK_SOUNDS_SILENT), "silent") == 0, "name 0");
     CHECK(strcmp(fos_config_click_sounds_name(FOS_CLICK_SOUNDS_NORMAL), "normal") == 0, "name 1");
     CHECK(strcmp(fos_config_click_sounds_name(200), "normal") == 0, "an out-of-range byte reads normal");

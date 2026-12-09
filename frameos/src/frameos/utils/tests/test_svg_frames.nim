@@ -490,6 +490,40 @@ block a_rectangle_of_the_panel:
   # Gone with the scene that drew them; a whole frame's record is another matter.
   forgetPanelRegions()
   doAssert into(0, scene(6)) == region
+
+  # A scene that is not due, in a buffer that is behind on it: the rectangle
+  # comes out of the buffer that holds it, with that buffer's record
+  # (restorePanelRegion), so the scene's next render here is its damage with
+  # nothing copied in first.
+  proc restore(b, source: int): bool =
+    beginPanelFrame(bufs[b].bufferPointer, gens[b])
+    result = restorePanelRegion(bufs[b].view(0, TopH, W, RegionH), bufs[source].bufferPointer)
+    endPanelFrame()
+  forgetPanelRegions()
+  for b in 0 .. 1:
+    bufs[b].fill(rgba(255, 0, 255, 255))
+  doAssert into(0, scene(7)) == region
+  doAssert restore(1, 0) # no record of its own yet: the whole rectangle
+  doAssert sameAsWhole(bufs[1].view(0, TopH, W, RegionH), scene(7))
+  doAssert bufs[1][5, 5] == rgbx(255, 0, 255, 255), "the restore reached outside its rectangle"
+  gens[0] += 1 # nothing to copy from now: the record that came along is all there is
+  doAssert into(1, scene(8)) < region div 4
+  # The other way, with a record on both sides: only what differs is copied. A
+  # pixel far from it, changed behind the record's back, stays as it is.
+  doAssert into(1, scene(9)) < region div 4
+  gens[0] -= 1 # buffer 0 still holds scene(7), and its record of it
+  let far = bufs[0].view(0, TopH, W, RegionH)
+  far[W - 3, RegionH - 3] = rgbx(255, 0, 255, 255)
+  doAssert restore(0, 1)
+  doAssert far[W - 3, RegionH - 3] == rgbx(255, 0, 255, 255), "the restore copied more than the damage"
+  far[W - 3, RegionH - 3] = bufs[1].view(0, TopH, W, RegionH)[W - 3, RegionH - 3]
+  doAssert sameAsWhole(far, scene(9))
+  gens[1] += 1
+  doAssert into(0, scene(10)) < region div 4
+  # A source written into since its record was made is no source.
+  discard into(1, scene(11))
+  gens[1] += 1
+  doAssert not restore(0, 1)
   panelBufferGeneration = nil
 
 block around_several_holes:

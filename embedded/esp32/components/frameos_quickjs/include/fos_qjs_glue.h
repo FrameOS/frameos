@@ -43,6 +43,11 @@ int fos_js_take_refusal(size_t *bytes);
 /* fos_js_new_runtime, with that account (NULL for none). */
 struct JSRuntime *fos_js_new_runtime_accounted(fos_js_runtime_account_t *account);
 
+/* The heap size past which a runtime's next object allocation collects
+ * (QuickJS has JS_SetGCThreshold alone; the component's CMakeLists.txt puts
+ * this reader into its copy of quickjs.c). */
+size_t fos_js_gc_threshold(struct JSRuntime *rt);
+
 // Create a JSRuntime whose allocations go to PSRAM (8-bit capable SPIRAM,
 // falling back to internal RAM when PSRAM is absent), with a memory limit
 // and an interpreter stack limit sized for the render task. Must be called

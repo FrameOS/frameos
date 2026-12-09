@@ -31,7 +31,7 @@ import { collectScenePreviewPayloadScenes, scenesLogic } from './scenesLogic'
 import { appsModel } from '../../../../models/appsModel'
 import { gatePreviewSettings } from './previewKeyConsentLogic'
 import type { FrameType } from '../../../../types'
-import { sceneNodes } from '../../../../utils/sceneApp'
+import { sceneNodes, scenesJsonForPreviewRuntime } from '../../../../utils/sceneApp'
 
 export interface LivePreviewLogicProps {
   frameId: FrameId
@@ -974,7 +974,7 @@ export const livePreviewLogic = kea<livePreviewLogicType>([
           values.frame?.timezone ||
           Intl.DateTimeFormat().resolvedOptions().timeZone ||
           'UTC',
-        scenesJson: JSON.stringify(payloadScenes),
+        scenesJson: scenesJsonForPreviewRuntime(payloadScenes),
         settingsJson,
         proxyUrl,
         proxyFirst,

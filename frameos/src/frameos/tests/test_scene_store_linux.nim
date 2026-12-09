@@ -223,5 +223,15 @@ block what_asks_for_a_red_permission:
   doAssert scenesAskForRed([%*{"id": "s", "nodes": [{"id": "1", "type": "app", "data": {"keyword": "chromiumScreenshot"}}]}])
   doAssert not scenesAskForRed([%*{"id": "s", "nodes": [{"id": "1", "type": "app", "data": {"keyword": "render/text"}}]}])
 
+  # A scene that is one app (docs/scene-apps.md) asks for what its app asks.
+  doAssert not scenesAskForRed([%*{"id": "s", "app": "ui", "apps": {"ui": {"sources": {"app.tsx": "export function get() { return null }"}}}}])
+  doAssert scenesAskForRed([%*{"id": "s", "app": "ui", "apps": {"ui": {"sources": {
+    "app.tsx": "export function get() { return null }", "config.json": $(%*{"permissions": ["frame"]})}}}}])
+
+# The store is told which runtime asks, and answers the scenes as that runtime
+# reads them; one that does not say gets graphs.
+doAssert storeScenesUrl("https://scenes.example", "0f3d1c2a-1111-4222-8333-444455556666", "2026.12.3") ==
+  "https://scenes.example/api/store/scenes/0f3d1c2a-1111-4222-8333-444455556666/scenes.json?runtime=2026.12.3"
+
 removeDir(dir)
 echo "scene store (linux): ok"

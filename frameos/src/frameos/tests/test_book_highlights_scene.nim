@@ -92,7 +92,7 @@ suite "the Book highlights scene":
 
   # Makes the quote showing an hour old: its time is up.
   proc age(scene: FrameScene) =
-    var s = scene.spot
+    var s = scene.spot.copy() # replaced, never changed in place
     s["t"] = %((epochTime() - 3601) * 1000)
     scene.state["spot"] = s
 

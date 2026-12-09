@@ -597,6 +597,15 @@ proc rhythmVisit*(scene: FrameScene, image: Image): RhythmDecision =
   inc passRepainted
   rdRepaint
 
+proc rhythmRestoreSource*(scene: FrameScene, image: Image): Image =
+  ## The frame buffer rhythmRestore would copy `image`'s pixels out of, nil
+  ## when they come from a copy of the scene's own: whoever keeps a record of
+  ## what the buffers hold there can bring less across (svg_frames'
+  ## restorePanelRegion).
+  let c = scene.rhythm.cellOf(image)
+  if not c.isNil:
+    result = c.cellHolder
+
 proc rhythmRestore*(scene: FrameScene, image: Image) =
   let
     c = scene.rhythm.cellOf(image)

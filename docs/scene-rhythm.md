@@ -17,6 +17,14 @@ runtime side; this is what it does.
 - **Every pass still starts at the top scene.** When it reaches a scene node
   whose scene is not due, the node puts back the pixels that scene drew last
   time and the scene does not run: no fetch, no decode, no JS.
+- **A scene in a hole comes back by its damage records where it has them.**
+  A window on a desktop of three LCD buffers is drawn into whichever buffer
+  is the back one, and what puts it back there is the buffer that holds its
+  last picture: by the two buffers' records of that rectangle only what
+  differs between them is copied, and the buffer written keeps a record, so
+  the scene's next render there repaints its damage
+  (`restorePanelRegion` in `utils/svg_frames.nim`, `runSceneNodeRender`).
+  Without records (a scene that is no JSX) the whole rectangle is copied.
 - **The next wake is worked out.** At the end of every pass the frame's
   `refreshInterval` becomes the time until the first thing on it is due
   (`refreshFollowsChildren` / `followInterval`, `syncRefreshInterval`), on the

@@ -365,7 +365,11 @@ suite "Marble maze":
         moved = true
     check moved
     check run.mazeGame(){"moves"}.getInt() >= 1
-    run.scene.state["game"]["solved"] = %true
+    # State is replaced key by key, never changed in place (app.state is
+    # made again when a value is replaced: docs/greenfield.md step 2.1).
+    let game = run.scene.state["game"].copy()
+    game["solved"] = %true
+    run.scene.state["game"] = game
     check run.event("tap", %*{"x": 10, "y": 10, "pointerId": 0, "pointerType": "mouse"})
     check run.mazeGame(){"level"}.getInt() == 2
     check run.mazeGame(){"solved"}.getBool() == false

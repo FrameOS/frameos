@@ -12,7 +12,7 @@ import { previewWorkerUrl } from "./preview-worker";
 // store's preview proxy.
 
 import { SCENE_YIELD_ID as sceneYieldId } from "../../utils/eventsContract.gen";
-import { sceneNodes } from "../../utils/sceneApp";
+import { sceneNodes, scenesJsonForPreviewRuntime } from "../../utils/sceneApp";
 
 export const RENDER_CHECK_SETTLE_MS = 2000;
 export const RENDER_CHECK_TIMEOUT_MS = 30_000;
@@ -370,7 +370,9 @@ export async function renderSceneCheck({
       name: "render check",
       timeZone:
         timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
-      scenesJson: JSON.stringify(payloadScenes),
+      // What the AI delivers is a scene as written: one app has no nodes,
+      // and the preview's runtime may be from before `app`.
+      scenesJson: scenesJsonForPreviewRuntime(payloadScenes),
       settingsJson,
       proxyUrl: renderCheckProxyUrl(),
       proxyFirst: renderCheckProxyUrl() !== undefined && sceneWorkspaceHost().previewProxyFirst,

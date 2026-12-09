@@ -1,7 +1,8 @@
 # Async JavaScript
 
 **Status: experimental, on a Pi and on an ESP32 that stays awake.** It is not
-in the scene guide or `appTypeDeclarations.ts` yet, so no AI writes it and the
+in the scene guide or `appTypeDeclarations.ts` yet (its rows in
+`docs/frameos-api.json` say `published: false`), so no AI writes it and the
 editor does not type it; putting it there (and running the AI evals) is what
 makes it public. The Scene store sample is its first user (`<img src>` and
 `fetch`).
@@ -409,7 +410,8 @@ frame, and a bigger change to the runner.
 
 ## Next
 
-1. Make it public: the declarations in `appTypeDeclarations.ts` (`fetch`,
+1. Make it public: its rows in `docs/frameos-api.json` lose `published: false`
+   and gain their declarations (`fetch`,
    the timers, `frameos.sleep` / `useFetch`, `<img src>` in the JSX
    section), a section in `docs/scene-guide.md` and
    `docs/js-apps-and-code-nodes.md`, the AI evals.
