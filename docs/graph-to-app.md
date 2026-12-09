@@ -276,32 +276,50 @@ program guards both at run time).
   graph of built-in apps alone ran no JavaScript: as an app it is a scene
   with code, with an interpreter of its own.
 
-  On a host (x86, `-O3`, the median of 15 starts, a scene from nothing
-  through its first render, and a render after it; microseconds):
+  **On a board** (a reTerminal E1002: ESP32-S3, 8 MB of PSRAM, Spectra 6,
+  800x480; an image of this branch with the graph's runtime in; each scene
+  put over the console in both forms, switched to from a scene with no
+  JavaScript, six times each in turn; the render line's scene time in ms,
+  medians, without the 475 ms of dither and pack every render has in both):
 
-  | Scene | Graph, start | App, start | Graph, again | App, again | Generated |
+  | Scene | Graph, start | App, start | Graph, again | App, again | PSRAM the app takes |
   |---|---|---|---|---|---|
-  | black (one fill, no JavaScript) | 99 | 1,435 | 39 | 43 | 1.0 KB |
-  | jsxDvd (one JSX app) | 1,747 | 1,765 | 165 | 157 | 4.1 KB |
-  | renderTextRich (one text) | 553 | 2,605 | 377 | 473 | 11.6 KB |
-  | renderTextPosition (a split, nine texts) | 2,082 | 5,950 | 1,690 | 2,852 | 16.9 KB |
-  | dataClock | 3,348 | 4,275 | 525 | 768 | 17.4 KB |
-  | logicSetAsState | 1,957 | 3,764 | 1,480 | 1,933 | 14.7 KB |
-  | weatherStacked (a split of SVG apps) | 9,847 | 11,500 | 4,663 | 4,955 | 16.5 KB |
-  | inputTouch | 2,263 | 3,386 | 401 | 614 | 24.6 KB |
+  | black (one fill, no JavaScript) | 38 | 118 | 25 | 67 | 103 KB |
+  | jsxDvd (one JSX app: the control) | 201 | 202 | 142 | 143 | 2 KB |
+  | renderTextRich (one text) | 104 | 385 | 78 | 161 | 208 KB |
+  | renderTextPosition (a split, nine texts) | 724 | 1,150 | 570 | 733 | 243 KB |
+  | dataClock | 506 | 738 | 120 | 304 | 62 KB |
+  | logicSetAsState | 320 | 505 | 164 | 262 | 97 KB |
+  | weatherStacked (a split of SVG apps) | 2,210 | 2,394 | 1,608 | 1,630 | none |
 
-  A graph that already ran an app of its own starts as it did. One that
-  did not pays for the interpreter (1.3 ms here) and about 0.1 ms for each
-  KB of helpers, and text set by the UI layer is a tenth to two thirds
-  more a render than the Text app's. **Not measured on a board.** The one
-  ratio there is for work of this kind (a context, a parse, a first call)
-  is the program's compile in JavaScript (#1263): 212 µs on this host, 94
-  to 159 ms on a SenseCAP, about 500 times. By it, 1 to 4 ms more here is
-  half a second to two seconds more a scene start on an ESP32-S3. That is
-  to be measured before a frame is sent a converted scene, and it is what
-  would make the helpers a kit in the image, as the program's is (bytecode,
-  parsed once a context), or text and the split natives a module calls, as
-  `docs/greenfield.md` step 1.7 has them.
+  A graph that already ran an app of its own costs what it did. One of
+  built-in apps alone starts 80 to 430 ms later and takes 100 to 240 KB of
+  PSRAM for its interpreter, and a render with text is 40 to 180 ms more.
+  Nothing crashed, ran out of memory or lost an interpreter. The phases of
+  renderTextRich's start (385 ms; they nest and do not add up): the app
+  prelude 13, the compile 72, `init` 99, `get()` 61, raster 95, the panel's
+  automatic fit 77 (below). Of its next render (161): `get()` 23, raster
+  46, the fit 78. The graph's 104 and 78 are nearly all the Text app. A
+  frame on battery that sleeps deeply starts its scene at every render, so
+  there the start is the render.
+
+  The same starts on a host (x86, `-O3`, microseconds): black 99 and
+  1,435, renderTextRich 553 and 2,605, renderTextPosition 2,082 and 5,950,
+  jsxDvd 1,747 and 1,765. About 0.1 ms a KB of helpers there, and 56 to
+  250 times that on the board.
+
+  What would take most of it back: the helpers as a kit in the image
+  (bytecode, read once a context, as the program's kit is) for the compile
+  and `init`, and text and the split as natives a module calls, as
+  `docs/greenfield.md` step 1.7 has them, for the rest and for the Text
+  app's own pixels.
+- **The panel's automatic fit** (`colors.autoFit`) is applied to a picture
+  a scene's app returns, and so to the whole of a converted scene's, where
+  the graph's text, fills and gradients were drawn without it. On a
+  palette panel that is 77 ms a render on the E1002, and a few stray
+  palette colors at the edges of letters (renderTextRich: 3,528 of 384,000
+  pixels on the Spectra 6). A host test has no palette and does not see
+  it.
 
 ## Tests
 
