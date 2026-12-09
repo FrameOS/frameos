@@ -21,9 +21,9 @@ editor has no button for it and a frame converts nothing yet.
 
 `frontend/src/utils/sceneGraphToApp.ts` imports nothing and uses no syntax
 the frame's QuickJS does not parse, so it is one copy for the editor, the
-cloud, a backend (through the node it already renders with) and a frame:
-`test_graph_to_app.nim` runs that file as a JS app on the runtime under
-test.
+cloud, a backend (through the node it already renders with) and a frame,
+whose runtime carries it ("Written on a frame"): `test_graph_to_app.nim`
+runs that file as a JS app on the runtime under test.
 
 ```ts
 const { scene, problems, notes } = graphToApp(graph)
@@ -88,7 +88,7 @@ canvas in the panel's pixels, as it was (`G.panel`).
 | a snippet written on an edge (`code/…`) | the snippet, `null` when it throws |
 | an app of the scene's own feeding a field | its module's `get`, called with its node's config: the config.json defaults under what the node set, each in its field's type, the wired inputs over them |
 | the same app after an event | its `run` |
-| an app with `events` of its own, or an `init()` | forwarded from the scene's `onEvent` and `init()` |
+| an app with `events` of its own, or an `init()` | forwarded from the scene's `onEvent` and `init()`: an event by name to the apps that name it, every event to an app that lists `"*"`, whose names stay beside the `"*"` in config.json (motion and the old names are heard by name alone). A module without the function its node calls (`get`, `run`, `onEvent`) says so once, as the runtime says it of an app |
 | `render/image`, the one node of a scene that draws | its picture is the scene's (returned from `get()`, so a UI keeps its handlers) |
 | its `placement` (`cover`, `contain`, `stretch`, `center`; set or wired) | handed to the app that makes the picture, see below |
 | its other placements (a corner, a side, `tiled`), its `offsetX` / `offsetY` and its `blendMode` (set or wired) | `frameos.placeImage(picture, { placement, offsetX, offsetY, blend })`: the Render Image app's own code, "Pictures handed on" below |
@@ -429,7 +429,10 @@ sample graphs as they were before every sample became one app (main at
 or a blend mode; Download Image with a state key for its metadata; a scene
 node used for its value; an app of the category `render` run from
 a flow; data that feeds itself and a flow that returns to a node it ran (the
-program guards both at run time).
+program guards both at run time); an app that lists `"*"` in a scene where
+another node hears an event by a name that app does not list (what `"*"`
+hears is the events contract's, which the converter does not read: handed
+such an event, nothing in the app could tell whether `"*"` had brought it).
 
 ## What differs
 
@@ -715,10 +718,10 @@ program guards both at run time).
 
 ## Tests
 
-- `docs/graph-to-app-fixtures.json`: 131 graphs, one or more for every row of
+- `docs/graph-to-app-fixtures.json`: 133 graphs, one or more for every row of
   the table above (every placement and every blend mode of Render Image a
   cell each), each with the events it is sent (and the scenes its scene
-  nodes name), and 5 graphs that are refused with the kinds their problems
+  nodes name), and 6 graphs that are refused with the kinds their problems
   name. Written by `frameos/tools/generate_graph_to_app_fixtures.py`, where
   a case's apps read as code. A case's `files` (Local Image's folders: PNGs,
   a JPEG with EXIF, a color profile, a file with nothing in it, one that is
@@ -944,13 +947,100 @@ cannot answer, what a written app says of itself) and
 `test_frame_sync_scene_compare.py` (the form sent, a graph edited since the
 deploy, another converter's app, an app changed on the frame).
 
+## Written on a frame
+
+A plane writes a graph's app before it sends it. A frame also holds graphs
+no plane wrote for it: deployed before its plane converted, installed from
+the store by an older runtime, saved on its own admin page. It writes those
+itself, with the same file.
+
+**The converter in the runtime.** `prepare_assets.py` puts
+`sceneGraphToApp.ts` into the runtime deflated (29 KB of its 100,
+`src/assets/graph_to_app.nim`), and `frameos/graph_to_app.nim` runs it as a
+JS app in a QuickJS of its own, which goes when the caller is done:
+`asApp(sceneJson)` is the scene `graphToApp` writes, or "" where it writes
+none. On the machine the tests run on, the first scene is 5 ms (inflate,
+compile, convert) and each one after 1.1 ms. The firmware and the wasm
+runtime do not carry it: nothing there imports it yet.
+
+**What a frame writes is what a plane writes.** The corpus has `sums`: the
+`written` of each of its 131 graphs' apps, folded in order into one number
+for the graphs given and one for the files written. The corpus's generator
+writes them from node; the planes' runner folds its own in node
+(`graph-to-app-fixtures.test.ts`) and `test_stored_graphs.nim` folds what
+the frame's QuickJS writes of each scene's text as Nim writes it. Both get
+the corpus's, so it is one app wherever it is written, and the runtime's
+tests, which convert in QuickJS, run the app a plane sends. The sums go
+stale with any change to the converter: run
+`python3 frameos/tools/generate_graph_to_app_fixtures.py` (one line
+changes).
+
+**A Linux frame keeps the graph and runs the app.** Its own admin page is
+the scene editor, and `scenes.json` is what that editor, the frame's API,
+the Code editor and a backend's sync read. So that file is never changed: a
+diagram stays a diagram for whoever edits it there, and a backend reads
+back exactly what it sent. What runs is a copy beside it:
+
+- `state/scenes_as_apps.json` is the same list with each graph the
+  converter writes replaced by its app (a graph it refuses stays the graph,
+  and runs as one); `state/scenes_as_apps.meta.json` says which scenes it
+  was made from (a digest of their text), by which converter (a digest of
+  the file in the runtime) and each graph's own digest;
+- the loader (`loadInterpretedScenesFromDisk`) takes the copy when it is of
+  the scenes on disk and of this runtime's converter, and the scenes
+  themselves otherwise, also when the copy cannot be read. The deployed
+  set's fingerprint is the scenes', as before;
+- `stored_graphs.nim` writes it: when the frame starts, before the runner
+  (a start that finds the copy loads it at once, and converts nothing), and
+  at every reload (a deploy, a save on the frame, an install from the
+  store), on the thread that runs the scenes' JavaScript. Only the graphs
+  that changed are written again;
+- a frame with no graph starts no converter and keeps no copy; one whose
+  scenes are gone loses it.
+
+The frame logs `graphs:asApps` with the ids written, kept and left. What
+this does not touch yet: the uploaded set (`state/uploaded.json`: a cloud
+push, an upload), which runs as it was sent; the cloud writes the apps of
+what it sends.
+
+What holds it: `test_stored_graphs.nim` (the sums; what the converter does
+not write; the scenes file byte for byte as it was; the copy run, kept,
+rewritten for the graphs that changed, refused when another converter
+wrote it or it is cut short; and one graph rendered through the loader
+both ways, the same pixels). And three suites that were written for graphs
+run a second time with every scene written as its app first
+(`tests/graphs_as_apps.nim`; `test_scene_layouts_as_apps.nim`,
+`test_windowed_layouts_as_apps.nim`, `test_windowed_desktops_as_apps.nim`:
+layouts, `<yield />`, `<Scene>`, taps and keys through a layout, apps that
+subscribe to events, the windows, the eight desktop samples). A suite whose
+scenes are graphs gets its second run the same way: a `when
+declared(GraphsAsApps)` where it parses them, and a file that sets it and
+includes the suite. The first such run is how the two rows about `events`
+above came to be right.
+
+The scene renderer's snapshots (`e2e/run`) are of the apps too: the harness
+starts the real runtime on the graphs of `e2e/scenes`, which writes them as
+apps like any frame. Its Local Image fixtures name their pictures from the
+folder the runtime is started in, so `makescenes.py` writes those paths
+whole (see "What differs"); one snapshot is the app's words where it was
+the node's, `dataDownloadUrl`'s failed download (`HTTP 404`, without the
+reason phrase).
+
 ## What comes after
 
 In the order `docs/greenfield.md` step 1.7 gives:
 
-1. a frame's own stored graphs are converted at a required upgrade stop
-   ([upgrade-stops.md](upgrade-stops.md)), by this file in its QuickJS;
-2. the graph's runtime leaves the image.
+1. an ESP32's stored graphs. A board keeps one scene a file and has no
+   editor of diagrams, so there the app replaces the graph in its slot,
+   through the one-scene put, when a scene that is a graph is first read.
+   The converter is 29 KB more of an image whose 8 MB slot has 133 KB free;
+2. a Linux frame's uploaded set, written the same way as its scenes;
+3. the graph's runtime leaves the image (159 KB of an ESP32's, measured).
+   With the converter on the frame nothing has to be sent an app: a plane
+   that still sends graphs (an older backend, one with no node) goes on
+   working, and no required upgrade stop ([upgrade-stops.md](upgrade-stops.md))
+   is needed. One is needed only if the converter is to leave the image
+   too, which would give back those 29 KB and make every sender convert.
 
 What is still refused (above) is in no graph of the tree or of the former
 samples; a stored graph that has one stays a graph until it is written.

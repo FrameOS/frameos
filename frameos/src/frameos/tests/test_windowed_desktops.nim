@@ -169,7 +169,11 @@ var allScenes = %*[layout, tiling, macos, beos, classicMac, nextstep, os2, omarc
   countingPanel("tests/fast", "Fast", 0.05)]
 # Enough BeOS scenes for a Deskbar longer than the panel.
 for i in 0 ..< 16: allScenes.add panel("tests/be-" & $i, "Scene " & $i, "#808080", BeOS)
-setUploadedInterpretedScenes(parseInterpretedScenes($allScenes))
+# (graphs_as_apps.nim: the suite over again with its graphs written as apps.)
+when declared(GraphsAsApps):
+  setUploadedInterpretedScenes(parseInterpretedScenes(graphsAsApps($allScenes)))
+else:
+  setUploadedInterpretedScenes(parseInterpretedScenes($allScenes))
 resetInterpretedScenes()
 
 let config = FrameConfig(name: "desktop", mode: "rpios", device: "framebuffer", width: W, height: H, rotate: 0,

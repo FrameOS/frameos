@@ -170,7 +170,11 @@ let scenesJson = "[" & [
     """{"open": ["tests/scroller"], "pressCover": true}"""),
 ].join(",") & "]"
 
-let parsed = parseInterpretedScenes(scenesJson)
+# (graphs_as_apps.nim: the suite over again with its graphs written as apps.)
+when declared(GraphsAsApps):
+  let parsed = parseInterpretedScenes(graphsAsApps(scenesJson))
+else:
+  let parsed = parseInterpretedScenes(scenesJson)
 setUploadedInterpretedScenes(parsed)
 setUploadedSceneOrder(@["tests/blue".SceneId, "tests/yellow".SceneId])
 resetInterpretedScenes()

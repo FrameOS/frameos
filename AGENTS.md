@@ -221,8 +221,27 @@
   frame holds reads it the same way; and what a plane reads off a scene to
   decide something (the service keys it asks for) it reads off the scene
   before this step, never off the written app, which leaves out a node no
-  flow reaches. The editor and a frame convert
-  nothing yet. **One file for every place a scene is**: it imports
+  flow reaches. The editor converts nothing yet. **A Linux frame runs the
+  graphs it holds itself as apps, and keeps them graphs** (doc section
+  "Written on a frame"): the converter is in the runtime, deflated by
+  `prepare_assets.py` (`frameos/graph_to_app.nim`, a QuickJS of its own),
+  `stored_graphs.nim` writes the apps into a copy beside the scenes
+  (`state/scenes_as_apps.json`) at the start and at every reload, and the
+  loader runs the copy when it is of the scenes on disk
+  (`graph_apps_file.nim`). scenes.json is the owner's: the frame's own
+  admin page is the scene editor, and its API, the Code editor and a
+  backend's sync read that file, so nothing ever writes an app made from a
+  graph into it. The corpus's `sums` hold what the frame's QuickJS writes
+  to what node writes (`test_stored_graphs.nim`, the cloud's runner): after
+  a change to the converter run
+  `python3 frameos/tools/generate_graph_to_app_fixtures.py`. A copy of
+  `frameos/` that runs `nimble assets` needs the converter beside it
+  (`tools/build_driver_libraries.py` copies it, as it does `repo/scenes`).
+  Since a frame runs them as apps, the suites written for graphs run a
+  second time with their scenes written as apps
+  (`tests/graphs_as_apps.nim`, the three `*_as_apps.nim`): a new suite whose
+  scenes are graphs gets one the same way. **One file for
+  every place a scene is**: it imports
   nothing and uses only syntax the frame's QuickJS parses, because
   `test_graph_to_app.nim` runs that file on the runtime; never a second
   copy, never an import. What an edge is and what a built-in node does are

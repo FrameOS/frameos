@@ -149,11 +149,20 @@ const nodes = {}
 export const node = (id, name, category, config) =>
   (nodes[id] = { nodeId: id, nodeName: name, category, config, state: app.state, frame: app.frame, log: app.log, logError: app.logError })
 export const sameNode = (id, name, category, config) => nodes[id] || node(id, name, category, config)
-// One of its functions, when it has it. \`fit\` is how the image node it feeds
-// places its picture: what a fetch in it that says no fit gets (frameosFor).
+// One of its functions, when it has it: a module without the one its node
+// calls does nothing and says so once, as the runtime says it of an app.
+// \`fit\` is how the image node it feeds places its picture: what a fetch in
+// it that says no fit gets (frameosFor).
+const missing = {}
 export const call = (module, name, a, fit, c) => {
   const m = (module && module.default) || module
-  if (typeof m[name] != 'function') return undefined
+  if (typeof m[name] != 'function') {
+    if (name != 'init' && !missing[a.nodeId + name]) {
+      missing[a.nodeId + name] = 1
+      api.error('This app has no ' + name + '(), which its node in the scene calls.')
+    }
+    return undefined
+  }
   const was = fitNow
   fitNow = fit || ''
   const cx = c || context
@@ -2223,13 +2232,24 @@ export function graphToApp(scene: any): GraphToAppResult {
     cases.push(`    case ${lit(event)}:\n      ${flows.join('\n      ')}\n      break`)
   }
   const forwards: string[] = []
+  const listening: { node: GraphNode; names: string[]; all: boolean }[] = []
   for (const node of moduleNodes) {
     const events = mod(node.id).config.events
     if (!Array.isArray(events) || events.length === 0) continue
-    const names = events.filter((name: any) => typeof name === 'string')
-    if (names.indexOf('*') >= 0) hearsAll = true
-    for (const name of names) if (heard.indexOf(name) < 0 && name !== '*') heard.push(name)
-    const test = names.indexOf('*') >= 0 ? '' : `if (${lit(names)}.includes(context.event)) `
+    const names = events.filter((name: any) => typeof name === 'string' && name !== '*')
+    const all = events.indexOf('*') >= 0
+    if (all) hearsAll = true
+    for (const name of names) if (heard.indexOf(name) < 0) heard.push(name)
+    listening.push({ node, names, all })
+  }
+  for (const { node, names, all } of listening) {
+    // What "*" hears is the events contract's, which nothing here reads. An
+    // event that reaches this app is one of that module's names or came
+    // through "*", so the module hears it, unless another node named it:
+    // then nothing here can tell whether "*" would have brought it.
+    if (all && heard.some((name) => names.indexOf(name) < 0))
+      fail(node, 'An app that hears "*" beside an event another node hears by name: not written as an app yet.')
+    const test = all ? '' : `if (${lit(names)}.includes(context.event)) `
     forwards.push(
       `${test}kept = G.call(${mod(node.id).name}, 'onEvent', ${moduleApp(node, `config_${node.n}`, true)}, ''${moduleContext(node)}) === true || kept`
     )
@@ -2303,7 +2323,8 @@ export function graphToApp(scene: any): GraphToAppResult {
     permissions,
   }
   if (settings.length > 0) config.settings = settings
-  if (hearsAll) config.events = ['*']
+  // A name beside "*" is heard by its name: "*" leaves out motion and the old names.
+  if (hearsAll) config.events = ['*'].concat(heard)
   else if (heard.length > 0) config.events = heard
   // What this app is, for whoever holds the graph (`writtenFrom` below): the
   // last key, so the config without it reads as it did when it was summed.

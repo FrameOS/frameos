@@ -1398,6 +1398,211 @@
       ]
     },
     {
+      "name": "an app that hears everything, and motion by its name",
+      "frame": {
+        "width": 64,
+        "height": 48
+      },
+      "scene": {
+        "id": "tests/graph-to-app/hearsAll",
+        "name": "Hears all",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [
+          {
+            "name": "last",
+            "label": "last",
+            "type": "string",
+            "value": ""
+          },
+          {
+            "name": "count",
+            "label": "count",
+            "type": "integer",
+            "value": "0"
+          }
+        ],
+        "apps": {
+          "hearsAll": {
+            "sources": {
+              "app.ts": "export function get(app, context) {\n  const W = context.imageWidth\n  const H = context.imageHeight\n  const fill = { pointerMove: '#ff0000', keyDown: '#00ff00', mouseMove: '#ffff00' }[app.state.last] || '#0000ff'\n  return frameos.svg(\n    `<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${W}\" height=\"${H}\" viewBox=\"0 0 ${W} ${H}\">` +\n      `<rect width=\"${W}\" height=\"${H}\" fill=\"${fill}\"/></svg>`\n  )\n}\nexport function onEvent(app, context) {\n  frameos.setState('last', context.event)\n  frameos.setState('count', (app.state.count || 0) + 1)\n}\n",
+              "config.json": "{\"name\": \"Hears all\", \"category\": \"data\", \"version\": \"1.0.0\", \"fields\": [], \"output\": [{\"name\": \"value\", \"type\": \"image\"}], \"events\": [\"*\", \"pointerMove\"]}"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "stretch"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "hears",
+            "type": "app",
+            "data": {
+              "config": {},
+              "keyword": "hearsAll"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>image",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "hears>image.image",
+            "source": "hears",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        },
+        {
+          "event": "pointerMove",
+          "payload": {
+            "x": 3,
+            "y": 4
+          }
+        },
+        {
+          "event": "render"
+        },
+        {
+          "event": "keyDown",
+          "payload": {
+            "key": "b"
+          }
+        },
+        {
+          "event": "render"
+        },
+        {
+          "event": "mouseMove",
+          "payload": {
+            "x": 3,
+            "y": 4
+          }
+        },
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "an app that lists events and has no onEvent says so",
+      "frame": {
+        "width": 64,
+        "height": 48
+      },
+      "fails": true,
+      "scene": {
+        "id": "tests/graph-to-app/deaf",
+        "name": "Deaf",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [
+          {
+            "name": "lastKey",
+            "label": "lastKey",
+            "type": "string",
+            "value": ""
+          }
+        ],
+        "apps": {
+          "deaf": {
+            "sources": {
+              "app.ts": "export function get(app, context) {\n  const W = context.imageWidth\n  const H = context.imageHeight\n  return frameos.svg(\n    `<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${W}\" height=\"${H}\" viewBox=\"0 0 ${W} ${H}\">` +\n      `<rect width=\"${W}\" height=\"${H}\" fill=\"${app.state.lastKey === 'b' ? '#ff0000' : '#0000ff'}\"/></svg>`\n  )\n}\n",
+              "config.json": "{\"name\": \"Deaf\", \"category\": \"data\", \"version\": \"1.0.0\", \"fields\": [], \"output\": [{\"name\": \"value\", \"type\": \"image\"}], \"events\": [\"keyDown\"]}"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "stretch"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "deaf",
+            "type": "app",
+            "data": {
+              "config": {},
+              "keyword": "deaf"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>image",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "deaf>image.image",
+            "source": "deaf",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        },
+        {
+          "event": "keyDown",
+          "payload": {
+            "key": "b"
+          }
+        },
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
       "name": "a photo placed by its image node: cover",
       "frame": {
         "width": 200,
@@ -17230,6 +17435,111 @@
       ]
     },
     {
+      "name": "an app that hears everything beside an event another node names",
+      "scene": {
+        "id": "tests/graph-to-app/hearsBeside",
+        "name": "Hears beside",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [
+          {
+            "name": "last",
+            "label": "last",
+            "type": "string",
+            "value": ""
+          },
+          {
+            "name": "count",
+            "label": "count",
+            "type": "integer",
+            "value": "0"
+          }
+        ],
+        "apps": {
+          "hearsAll": {
+            "sources": {
+              "app.ts": "export function get(app, context) {\n  const W = context.imageWidth\n  const H = context.imageHeight\n  const fill = { pointerMove: '#ff0000', keyDown: '#00ff00', mouseMove: '#ffff00' }[app.state.last] || '#0000ff'\n  return frameos.svg(\n    `<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${W}\" height=\"${H}\" viewBox=\"0 0 ${W} ${H}\">` +\n      `<rect width=\"${W}\" height=\"${H}\" fill=\"${fill}\"/></svg>`\n  )\n}\nexport function onEvent(app, context) {\n  frameos.setState('last', context.event)\n  frameos.setState('count', (app.state.count || 0) + 1)\n}\n",
+              "config.json": "{\"name\": \"Hears all\", \"category\": \"data\", \"version\": \"1.0.0\", \"fields\": [], \"output\": [{\"name\": \"value\", \"type\": \"image\"}], \"events\": [\"*\", \"pointerMove\"]}"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "stretch"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "hears",
+            "type": "app",
+            "data": {
+              "config": {},
+              "keyword": "hearsAll"
+            }
+          },
+          {
+            "id": "wheel",
+            "type": "event",
+            "data": {
+              "keyword": "wheel"
+            }
+          },
+          {
+            "id": "set",
+            "type": "app",
+            "data": {
+              "config": {
+                "stateKey": "last",
+                "valueString": "wheel"
+              },
+              "keyword": "logic/setAsState"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>image",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "hears>image.image",
+            "source": "hears",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "wheel>set",
+            "source": "wheel",
+            "sourceHandle": "next",
+            "target": "set",
+            "targetHandle": "prev"
+          }
+        ]
+      },
+      "kinds": [
+        "hearsAll"
+      ]
+    },
+    {
       "name": "no graph at all",
       "scene": {
         "id": "tests/graph-to-app/none",
@@ -17248,5 +17558,9 @@
         "graph"
       ]
     }
-  ]
+  ],
+  "sums": {
+    "from": "065e4620",
+    "as": "5be54ac2"
+  }
 }

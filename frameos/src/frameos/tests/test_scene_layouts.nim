@@ -384,7 +384,11 @@ let scenesJson = "[" & [
   panel("tests/wearsHoleListener", "#0000ff", 600.0).withLayout("tests/holeHears"),
 ].join(",") & "]"
 
-let parsed = parseInterpretedScenes(scenesJson)
+# (graphs_as_apps.nim: the suite over again with its graphs written as apps.)
+when declared(GraphsAsApps):
+  let parsed = parseInterpretedScenes(graphsAsApps(scenesJson))
+else:
+  let parsed = parseInterpretedScenes(scenesJson)
 setUploadedInterpretedScenes(parsed)
 setUploadedSceneOrder(@["tests/layout".SceneId, "tests/content".SceneId])
 resetInterpretedScenes()

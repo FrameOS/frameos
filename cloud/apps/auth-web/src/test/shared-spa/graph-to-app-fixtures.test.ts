@@ -79,6 +79,28 @@ describe('docs/graph-to-app-fixtures.json', () => {
     })
   }
 
+  // `sums`: what the converter says of every written graph (each app's `written`), folded. The frame's own QuickJS
+  // folds what it writes of the same graphs (test_stored_graphs.nim) and must get the same: one app, wherever it
+  // is written, and the runtime's tests run the app a plane sends.
+  it('writes of the corpus what its sums say', () => {
+    const fold = (stamps: string[]): string => {
+      let h = 0
+      for (const stamp of stamps) {
+        for (const half of [stamp.slice(0, 8), stamp.slice(8)]) h = (Math.imul(h, 31) + parseInt(half, 16)) >>> 0
+      }
+      return ('0000000' + h.toString(16)).slice(-8)
+    }
+    const stamps: { from: string; as: string }[] = fixtures.written.map(
+      (testCase: { scene: unknown }) =>
+        JSON.parse(graphToApp(testCase.scene).scene.apps[GRAPH_APP_KEY].sources['config.json']).written
+    )
+    // Stale after a change to the converter: python3 frameos/tools/generate_graph_to_app_fixtures.py
+    expect({
+      from: fold(stamps.map((stamp) => stamp.from)),
+      as: fold(stamps.map((stamp) => stamp.as)),
+    }).toEqual(fixtures.sums)
+  })
+
   for (const testCase of fixtures.refused) {
     it(`refused: ${testCase.name}`, () => {
       const { scene, problems } = graphToApp(testCase.scene)

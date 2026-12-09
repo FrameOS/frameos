@@ -16,6 +16,8 @@ import frameos/scene_compiler
 import frameos/scene_app
 import frameos/cache_key
 import frameos/retired_apps
+when not defined(frameosEmbedded) and not defined(frameosWasm):
+  import frameos/graph_apps_file
 import frameos/channels
 import frameos/js_runtime/run_budget
 import frameos/node_config
@@ -3489,7 +3491,20 @@ proc loadInterpretedScenesFromDisk*(): Table[SceneId, ExportedInterpretedScene] 
   try:
     # Each app's files are read again from this file when its interpreter
     # starts (appSourcesFromFiles): the parsed scenes keep none of them.
-    result = parseInterpretedScenes(decoded, SceneFiles(kind: sfJson, path: sourcePath))
+    var read = false
+    when not defined(frameosEmbedded) and not defined(frameosWasm):
+      # The graphs among them run as the apps written from them, where the
+      # frame has written those for these scenes (graph_apps_file.nim). A
+      # copy that cannot be read is no copy: the scenes as they are.
+      let apps = freshGraphApps(scenesDigest(decoded))
+      if apps.len > 0:
+        try:
+          result = parseInterpretedScenes(readFile(apps), SceneFiles(kind: sfJson, path: apps))
+          read = true
+        except CatchableError:
+          read = false
+    if not read:
+      result = parseInterpretedScenes(decoded, SceneFiles(kind: sfJson, path: sourcePath))
   except CatchableError as e:
     raise newException(InterpretedScenesLoadError,
       "The scenes on this frame are corrupt: " & sourcePath & " could not be parsed: " &

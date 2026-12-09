@@ -11,6 +11,9 @@ here, run it, and commit both:
 """
 import json
 import os
+import shutil
+import subprocess
+import sys
 
 def cfg(name, fields=None, events=None, output="image"):
     c = {"name": name, "category": "data", "version": "1.0.0", "fields": fields or [],
@@ -68,6 +71,24 @@ export function onEvent(app, context) {
 }
 """
 hears = {"sources": {"app.ts": HEARS, "config.json": cfg("Hears", events=["keyDown"])}}
+
+# What it heard last, as a color: "*" takes a key, and motion only by its name.
+HEARS_ALL = """export function get(app, context) {
+  const W = context.imageWidth
+  const H = context.imageHeight
+  const fill = { pointerMove: '#ff0000', keyDown: '#00ff00', mouseMove: '#ffff00' }[app.state.last] || '#0000ff'
+  return frameos.svg(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">` +
+      `<rect width="${W}" height="${H}" fill="${fill}"/></svg>`
+  )
+}
+export function onEvent(app, context) {
+  frameos.setState('last', context.event)
+  frameos.setState('count', (app.state.count || 0) + 1)
+}
+"""
+hears_all = {"sources": {"app.ts": HEARS_ALL, "config.json": cfg("Hears all", events=["*", "pointerMove"])}}
+deaf = {"sources": {"app.ts": HEARS.split("export function onEvent")[0], "config.json": cfg("Deaf", events=["keyDown"])}}
 
 PHOTO = """export function get(app) {
   return frameos.fetchImage(app.config.url).image
@@ -234,6 +255,22 @@ case("an app that listens hears its events",
      scene("hears", "Hears", [field("lastKey", "string", "")], {"hears": hears},
            [RENDER, image(), app("hears", "hears")],
            [flow("render", "image"), wire("hears", "image", "image")]),
+     steps=[{"event": "render"}, {"event": "keyDown", "payload": {"key": "b"}}, {"event": "render"}])
+
+case("an app that hears everything, and motion by its name",
+     scene("hearsAll", "Hears all", [field("last", "string", ""), field("count", "integer", "0")], {"hearsAll": hears_all},
+           [RENDER, image(), app("hears", "hearsAll")],
+           [flow("render", "image"), wire("hears", "image", "image")]),
+     # "*" is not motion and not an old name (docs/events.md): the first is heard by its name, the second not at all.
+     steps=[{"event": "render"}, {"event": "pointerMove", "payload": {"x": 3, "y": 4}}, {"event": "render"},
+            {"event": "keyDown", "payload": {"key": "b"}}, {"event": "render"},
+            {"event": "mouseMove", "payload": {"x": 3, "y": 4}}, {"event": "render"}])
+
+case("an app that lists events and has no onEvent says so",
+     scene("deaf", "Deaf", [field("lastKey", "string", "")], {"deaf": deaf},
+           [RENDER, image(), app("deaf", "deaf")],
+           [flow("render", "image"), wire("deaf", "image", "image")]),
+     fails=True,
      steps=[{"event": "render"}, {"event": "keyDown", "payload": {"key": "b"}}, {"event": "render"}])
 
 for placement in ["cover", "contain", "center", "stretch"]:
@@ -1409,6 +1446,12 @@ refuse("a node that feeds itself",
        scene("loop", "Loop", [], {"bar": bar}, [RENDER, image(), app("bar", "bar"), code("a", "b + 1", [("b", "integer")], "integer"), code("b", "a + 1", [("a", "integer")], "integer")],
              [flow("render", "image"), wire("bar", "image", "image"), wire("a", "bar", "width"), arg("b", "a", "b"), arg("a", "b", "a")]),
        ["code"])
+refuse("an app that hears everything beside an event another node names",
+       scene("hearsBeside", "Hears beside", [field("last", "string", ""), field("count", "integer", "0")], {"hearsAll": hears_all},
+             [RENDER, image(), app("hears", "hearsAll"), node("wheel", "event", "wheel"),
+              app("set", "logic/setAsState", {"stateKey": "last", "valueString": "wheel"})],
+             [flow("render", "image"), wire("hears", "image", "image"), flow("wheel", "set")]),
+       ["hearsAll"])
 refuse("no graph at all",
        {"id": "tests/graph-to-app/none", "name": "None", "app": "bar", "apps": {"bar": bar}},
        ["graph"])
@@ -1418,7 +1461,48 @@ doc = {
     "written": written,
     "refused": refused,
 }
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "docs", "graph-to-app-fixtures.json")
+
+# `sums`: what the converter says of every `written` graph in turn (the
+# `written` of each app's config.json), folded into one number for the
+# graphs it was given and one for the files it wrote. The planes run the
+# converter in node and a frame in its QuickJS (frameos/graph_to_app.nim):
+# each runner folds its own and must get these, so the two write the same
+# app, and the runtime's tests run the app a plane sends. Stale after any
+# change to the converter: run this again.
+HERE = os.path.dirname(os.path.abspath(__file__))
+CONVERTER = os.path.join(HERE, "..", "..", "frontend", "src", "utils", "sceneGraphToApp.ts")
+SUMS = """
+import { readFileSync } from 'node:fs'
+import { pathToFileURL } from 'node:url'
+const { graphToApp, GRAPH_APP_KEY } = await import(pathToFileURL(process.argv[1]).href)
+const fold = (stamps) => {
+  let h = 0
+  for (const stamp of stamps)
+    for (const half of [stamp.slice(0, 8), stamp.slice(8)]) h = (Math.imul(h, 31) + parseInt(half, 16)) >>> 0
+  return ('0000000' + h.toString(16)).slice(-8)
+}
+const stamps = JSON.parse(readFileSync(0, 'utf8')).map(
+  (scene) => JSON.parse(graphToApp(scene).scene.apps[GRAPH_APP_KEY].sources['config.json']).written
+)
+process.stdout.write(JSON.stringify({ from: fold(stamps.map((s) => s.from)), as: fold(stamps.map((s) => s.as)) }))
+"""
+
+def sums():
+    node = shutil.which("node")
+    if node is None:
+        sys.exit("node is needed for the corpus's sums (the converter is run on every written graph)")
+    scenes = json.dumps([case["scene"] for case in written])
+    failure = ""
+    for flags in (["--experimental-strip-types"], []):
+        ran = subprocess.run([node, *flags, "--no-warnings", "--input-type=module", "-e", SUMS, CONVERTER],
+                             input=scenes, capture_output=True, text=True)
+        if ran.returncode == 0:
+            return json.loads(ran.stdout)
+        failure = ran.stderr
+    sys.exit("the converter did not run on the corpus:\n" + failure)
+
+doc["sums"] = sums()
+OUT = os.path.join(HERE, "..", "..", "docs", "graph-to-app-fixtures.json")
 with open(OUT, "w") as out:
     out.write(json.dumps(doc, indent=2) + "\n")
-print(len(written), "written,", len(refused), "refused")
+print(len(written), "written,", len(refused), "refused, sums", doc["sums"])

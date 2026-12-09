@@ -84,6 +84,7 @@ def test_prepare_assets_uses_manifest_to_skip_or_regenerate_work(tmp_path, monke
         write(project_root / "src" / "assets" / "fonts.nim", f"# fonts {version}\n")
         write(project_root / "src" / "assets" / "repo_scenes.nim", f"# repo scenes {version}\n")
         write(project_root / "src" / "assets" / "tz_aliases.nim", f"# tz aliases {version}\n")
+        write(project_root / "src" / "assets" / "graph_to_app.nim", f"# graph to app {version}\n")
 
     monkeypatch.setattr(prepare_assets, "build_frontend", fake_build_frontend)
     monkeypatch.setattr(prepare_assets, "generate_asset_modules", fake_generate_asset_modules)
@@ -261,6 +262,7 @@ def test_prepare_assets_uses_packaged_frontend_when_shared_sources_are_missing(t
     write(frameos_root / "src" / "assets" / "fonts.nim", "# fonts\n")
     write(frameos_root / "src" / "assets" / "repo_scenes.nim", "# repo scenes\n")
     write(frameos_root / "src" / "assets" / "tz_aliases.nim", "# tz aliases\n")
+    write(frameos_root / "src" / "assets" / "graph_to_app.nim", "# graph to app\n")
     shutil.rmtree(frameos_root.parent / "frontend" / "src")
 
     build_calls: list[int] = []
