@@ -10,29 +10,24 @@ import frameos/types
 import frameos/utils/asset_colors
 import frameos/utils/image
 
+const BlendNames = "normal\0darken\0multiply\0color-burn\0lighten\0screen\0color-dodge\0overlay\0" &
+  "soft-light\0hard-light\0difference\0exclusion\0hue\0saturation\0color\0luminosity\0" &
+  "mask\0overwrite\0inverse-mask\0exclude-mask\0"
+  ## Render Image's names for pixie's blend modes, in the order of BlendMode:
+  ## one text walked, where a `case` of twenty strings was 658 bytes of an
+  ## ESP32's image.
+
 proc blendOf*(name: string): BlendMode =
   ## Render Image's blend modes by name; what is none of them is normal.
-  case name
-  of "overwrite": OverwriteBlend
-  of "darken": DarkenBlend
-  of "multiply": MultiplyBlend
-  of "color-burn": ColorBurnBlend
-  of "lighten": LightenBlend
-  of "screen": ScreenBlend
-  of "color-dodge": ColorDodgeBlend
-  of "overlay": OverlayBlend
-  of "soft-light": SoftLightBlend
-  of "hard-light": HardLightBlend
-  of "difference": DifferenceBlend
-  of "exclusion": ExclusionBlend
-  of "hue": HueBlend
-  of "saturation": SaturationBlend
-  of "color": ColorBlend
-  of "luminosity": LuminosityBlend
-  of "mask": MaskBlend
-  of "inverse-mask": SubtractMaskBlend
-  of "exclude-mask": ExcludeMaskBlend
-  else: NormalBlend
+  var at = 0
+  for mode in BlendMode:
+    var i = 0
+    while i < name.len and BlendNames[at + i] != '\0' and BlendNames[at + i] == name[i]: inc i
+    if i == name.len and BlendNames[at + i] == '\0':
+      return mode
+    while BlendNames[at] != '\0': inc at
+    inc at
+  NormalBlend
 
 proc placeImage*(target, source: Image, scene: FrameScene, placement: string,
     offsetX = 0, offsetY = 0, blend = NormalBlend, fitted = false) =

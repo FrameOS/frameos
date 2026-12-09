@@ -1490,6 +1490,17 @@ else:
     if not e.context.isNil and e.context.event == "render":
       result = newImage(e.owner.contextImageWidth(e.context), e.owner.contextImageHeight(e.context))
 
+proc drawingFailed(e: JsAppEvalEnv, call: string, err: ref CatchableError) {.noinline.} =
+  ## What a drawing call of `frameos` could not do, in the log: one proc for
+  ## them all (each site was the same two concatenations and a call).
+  frameos_apps.logError(e.owner, "frameos." & call & " failed: " & err.msg)
+
+proc roomSize(e: JsAppEvalEnv, width, height: float32): tuple[w, h: int] {.noinline.} =
+  ## A size an app asked for, in the panel's pixels; what it left out is the
+  ## canvas of this render's (the frame's where there is none).
+  result.w = if width >= 1: width.int else: e.owner.contextImageWidth(e.context)
+  result.h = if height >= 1: height.int else: e.owner.contextImageHeight(e.context)
+
 proc appCanvas(e: JsAppEvalEnv): Image {.noinline.} =
   ## The canvas of this render, taken for the app to put pictures in (which
   ## paints the background it is owed) and kept for the next one that asks
@@ -1521,14 +1532,32 @@ proc boxView(e: JsAppEvalEnv, canvas: Image, box: PictureBox): Image {.noinline.
   ## panel's.
   viewAt(canvas, box, e.runtime.jsxScale(e.owner)).image
 
-proc fitPlaced(e: JsAppEvalEnv, placed: Image) =
+type DrawnRect = tuple[x, y, width, height: int]
+
+proc fitPlaced(e: JsAppEvalEnv, placed: Image, drawn: DrawnRect = (0, 0, 0, 0)) =
   ## A picture is in `placed`, a rectangle of the canvas an app paints itself
   ## (`frameos.canvas()`, ExecutionContext.fitByApp): the frame's automatic
   ## fit into the panel's range, on that rectangle and now, as the image node
   ## of a graph fitted what it drew. What the app draws beside it or over it
-  ## (text, a fill) is left as drawn.
+  ## (text, a fill) is left as drawn. `drawn`: where in `placed` a picture
+  ## decoded apart was put (drawnImageRect: under contain, center, a host's
+  ## every photo), which is the rectangle the image node fitted; without
+  ## one, all of `placed` (a decode straight into it covers it).
   if not e.context.isNil and e.context.fitByApp and not placed.isNil:
-    applyAutoFitToDrawn(placed, 0, 0, placed.width, placed.height)
+    if drawn.width > 0: applyAutoFitToDrawn(placed, drawn.x, drawn.y, drawn.width, drawn.height)
+    else: applyAutoFitToDrawn(placed, 0, 0, placed.width, placed.height)
+
+proc fitInOffer(e: JsAppEvalEnv, placed: Image, drawn: DrawnRect) {.noinline.} =
+  ## A picture decoded apart was put in the canvas the consumer offered,
+  ## under a fit of the app's own (center, contain, a host's every photo):
+  ## fitted now, on the rectangle it landed on, as the image node of a graph
+  ## fitted what it placed. The consumer, handed its own canvas back, then
+  ## leaves it as it is (ExecutionContext.fitByApp): fitting the whole of it
+  ## took the ground around a centered photo into the photo's histogram and
+  ## changed the ground.
+  if not e.context.isNil and drawn.width > 0:
+    applyAutoFitToDrawn(placed, drawn.x, drawn.y, drawn.width, drawn.height)
+    e.context.fitByApp = true
 
 proc offerBox(e: JsAppEvalEnv, box: PictureBox): Image {.noinline.} =
   ## `box` on a picture with a `fit` (docs/jsx-ui.md "A picture in a box"):
@@ -1587,6 +1616,7 @@ proc fetchImageJson(e: JsAppEvalEnv, urlStr: string, options: JsonNode, forceKee
       else:
         clearRenderPaletteOverride()
     var downloaded: tuple[image: Image, data: string]
+    var drawn: DrawnRect # where a picture decoded apart was put in its box
     if keep:
       let
         keepWidth = options{"width"}.getInt(0)
@@ -1649,6 +1679,8 @@ proc fetchImageJson(e: JsAppEvalEnv, urlStr: string, options: JsonNode, forceKee
         if placed.isNil: placed = newImage(offeredWidth, offeredHeight)
       if not placed.isNil:
         scaleAndDrawImage(placed, downloaded.image, ownFit, blendMode = PlacedBlend)
+        drawn = drawnImageRect(placed.width, placed.height, downloaded.image.width, downloaded.image.height, ownFit)
+        if boxed.isNil and not adjustColors and placed == offeredCanvas: e.fitInOffer(placed, drawn)
         downloaded.image = placed
     when not defined(frameosEmbedded):
       if not keep and offeredWidth == 0 and ownFit in OwnFits:
@@ -1660,7 +1692,7 @@ proc fetchImageJson(e: JsAppEvalEnv, urlStr: string, options: JsonNode, forceKee
           downloaded.image = placed
     if not boxed.isNil:
       # In its box of the canvas: the canvas is the app's picture.
-      if not adjustColors: e.fitPlaced(e.boxView(boxed, boxOf(options)))
+      if not adjustColors: e.fitPlaced(e.boxView(boxed, boxOf(options)), drawn)
       downloaded.image = boxed
     if adjustColors:
       # Explicit sliders stand; the consumer's automatic fit skips this one.
@@ -2188,6 +2220,7 @@ proc assetFileImage(e: JsAppEvalEnv, full: string, options: AssetOptions): Image
   let colorProfile = loadAssetColorProfile(full)
   var place: Image
   var placeMode = ""
+  var offeredHere = false # `place` is the canvas the consumer offered
   var boxed: Image
   if result.isNil and not options.keep:
     # The picture the app returns, as data/localImage and fetchImage give
@@ -2220,6 +2253,7 @@ proc assetFileImage(e: JsAppEvalEnv, full: string, options: AssetOptions): Image
       # offered at all, in a picture of the canvas's size (unofferedCanvas).
       if mode != offered or not boxed.isNil:
         place = if target.isNil: e.unofferedCanvas() else: target
+        offeredHere = not target.isNil
         placeMode = mode
   elif result.isNil:
     result = readImageWithDisplayBounds(full)
@@ -2235,12 +2269,15 @@ proc assetFileImage(e: JsAppEvalEnv, full: string, options: AssetOptions): Image
     if colorProfile.get().hasAdjustments():
       applyAssetColors(result, colorProfile.get())
       graded = true
+  var drawn: DrawnRect # where a picture decoded apart was put in its box
   if not place.isNil:
     scaleAndDrawImage(place, result, placeMode, blendMode = PlacedBlend)
+    drawn = drawnImageRect(place.width, place.height, result.width, result.height, placeMode)
+    if boxed.isNil and not graded and offeredHere: e.fitInOffer(place, drawn)
     result = place
   if not boxed.isNil:
     # In its box of the canvas: the canvas is the app's picture.
-    if not graded: e.fitPlaced(e.boxView(boxed, options.box))
+    if not graded: e.fitPlaced(e.boxView(boxed, options.box), drawn)
     result = boxed
   if graded:
     markImageGraded(result)
@@ -3666,7 +3703,7 @@ proc jsCanvas(ctx: ptr JSContext, key: JSValue, optionsJson: JSValue): JSValue {
         discard registerCanvas(image)
         fresh = true
     except CatchableError as err:
-      frameos_apps.logError(e.owner, "frameos.canvas failed: " & err.msg)
+      e.drawingFailed("canvas", err)
       id = 0
     # No room, or the canvas failed: one way out for both (every return is
     # every live local's cleanup written out again).
@@ -3763,7 +3800,7 @@ proc jsCanvasDraw(ctx: ptr JSContext, id: JSValue, content: JSValue, rect: JSVal
       e.fitPlaced(image)
     return nimBoolToJS(ctx, true)
   except CatchableError as err:
-    frameos_apps.logError(e.owner, "frameos.draw failed: " & err.msg)
+    e.drawingFailed("draw", err)
     return nimBoolToJS(ctx, false)
 
 proc jsCanvasClear(ctx: ptr JSContext, id: JSValue, color: JSValue, rect: JSValue): JSValue {.nimcall.} =
@@ -3789,7 +3826,7 @@ proc jsCanvasClear(ctx: ptr JSContext, id: JSValue, color: JSValue, rect: JSValu
     target.drewIn(0, 0, target.image.width, target.image.height)
     return nimBoolToJS(ctx, true)
   except CatchableError as err:
-    frameos_apps.logError(e.owner, "frameos.clear failed: " & err.msg)
+    e.drawingFailed("clear", err)
     return nimBoolToJS(ctx, false)
 
 const MaxTextLayouts = 16
@@ -3853,7 +3890,7 @@ proc jsPlaceImage(ctx: ptr JSContext, id: JSValue, rects: JSValue, words: JSValu
       if r[11] != 0: scaleAndDrawImage(into, source, placement, r[9].int, r[10].int, blend)
       else: placeImage(into, source, e.owner.scene, placement, r[9].int, r[10].int, blend)
     except CatchableError as err:
-      frameos_apps.logError(e.owner, "frameos.placeImage failed: " & err.msg)
+      e.drawingFailed("placeImage", err)
       return jsNull(ctx)
   else:
     if r[2] <= 0 or r[3] <= 0:
@@ -3894,14 +3931,12 @@ proc jsPicture(ctx: ptr JSContext, numbers: JSValue, color: JSValue): JSValue {.
       if n[2] != 1:
         applyOpacity(image, n[2])
     else:
-      let name = toNimString(ctx, color)
-      image = filledImage(
-        if n[0] >= 1: n[0].int else: e.owner.contextImageWidth(e.context),
-        if n[1] >= 1: n[1].int else: e.owner.contextImageHeight(e.context),
-        (if name.len > 0: parseHtmlColor(name) else: color(0, 0, 0, 0)), (if name.len > 0: n[2].float else: 0.0))
+      # No color is one at no opacity (the prelude says so): a clear picture.
+      let size = e.roomSize(n[0], n[1])
+      image = filledImage(size.w, size.h, parseHtmlColor(toNimString(ctx, color)), n[2])
     return jsonToJS(ctx, e.runtime.storeTransientImageJson(image))
   except CatchableError as err:
-    frameos_apps.logError(e.owner, "frameos.picture failed: " & err.msg)
+    e.drawingFailed("picture", err)
     return jsNull(ctx)
 
 proc jsDrawText(ctx: ptr JSContext, id: JSValue, words: JSValue, numbers: JSValue): JSValue {.nimcall.} =
@@ -3952,10 +3987,9 @@ proc jsDrawText(ctx: ptr JSContext, id: JSValue, words: JSValue, numbers: JSValu
       scale: if target.own: nodeRenderScale(e.owner.scene, config) else: 1.0)
     if image.isNil:
       let scale = e.runtime.jsxScale(e.owner)
+      let size = e.roomSize(n[7] * scale + 0.5, n[8] * scale + 0.5)
       return jsonToJS(ctx, e.runtime.storeTransientImageJson(e.runtime.textLayouts.textPicture(opts,
-        (if n[7] > 0: int(n[7] * scale + 0.5) else: e.owner.contextImageWidth(e.context)),
-        (if n[8] > 0: int(n[8] * scale + 0.5) else: e.owner.contextImageHeight(e.context)),
-        n[0], n[1], MaxTextLayouts)))
+        size.w, size.h, n[0], n[1], MaxTextLayouts)))
     # A round panel's whole canvas: the text keeps inside the circle, as the
     # Text app's does (not in a box, which is a room of its own).
     let round = target.own and panelIsRound(config.device) and
@@ -3964,7 +3998,7 @@ proc jsDrawText(ctx: ptr JSContext, id: JSValue, words: JSValue, numbers: JSValu
       target.drewIn(0, 0, image.width, image.height)
     return nimBoolToJS(ctx, true)
   except CatchableError as err:
-    frameos_apps.logError(e.owner, "frameos.text failed: " & err.msg)
+    e.drawingFailed("text", err)
     return nimBoolToJS(ctx, false)
 
 proc jsSplit(ctx: ptr JSContext, numbers: JSValue, words: JSValue): JSValue {.nimcall.} =
@@ -3997,7 +4031,7 @@ proc jsSplit(ctx: ptr JSContext, numbers: JSValue, words: JSValue): JSValue {.ni
         cell.h.float / scale]
     return jsonToJS(ctx, cells)
   except CatchableError as err:
-    frameos_apps.logError(e.owner, "frameos.split failed: " & err.msg)
+    e.drawingFailed("split", err)
     return jsNull(ctx)
 
 include frameos/js_runtime/js_video
@@ -4476,7 +4510,7 @@ const appJsPrelude* = compactJs("""
     },
     picture: (a, b, color, opacity) => a && a.id
       ? jsPicture([0, 0, (b && b.opacity) ?? 1, a.id, b && b.rotate], "")
-      : jsPicture([a, b, opacity ?? 1], String(color || "")),
+      : jsPicture([a, b, color ? opacity ?? 1 : 0], String(color || "#000")),
     canvas: (key, width, height, color) => JSON.parse(jsCanvas(key == null && !width ? "" : String(key || "canvas"),
       JSON.stringify({ width: Number(width || 0), height: Number(height || 0), color: String(color || "") }))),
     draw: (canvas, content, o, b = (o && o.box) || []) => jsCanvasDraw(Number((canvas && canvas.id) || 0),

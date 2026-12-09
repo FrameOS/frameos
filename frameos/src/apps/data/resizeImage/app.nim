@@ -13,7 +13,7 @@ type
     appConfig*: AppConfig
 
 proc get*(self: App, context: ExecutionContext): Image =
-  let (width, height) = boundedRequestedDimensions(self.appConfig.width, self.appConfig.height)
+  let (width, height) = boundedRequestedDimensions(self.appConfig.width, self.appConfig.height, plain = true)
   let image = newImage(width, height)
   var scalingMode = self.appConfig.scalingMode
   if scalingMode == "contain" and

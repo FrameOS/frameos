@@ -10,17 +10,21 @@
 ## (`frameos.text`, `frameos.split`, the canvas of the render), so their
 ## pixels are held too. One kind of picture is held as a picture and not by
 ## its pixels (`alike`): an error drawn in words, which the app writes as a
-## UI where the built-in app painted it.
+## UI where the built-in app painted it. The graphs of e2e/scenes run twice,
+## as a host and as a board with a color e-paper panel (`asBoard`): the
+## panel's automatic fit, memory and decodes into a target are where a graph
+## and its app differed on a frame and nowhere else.
 ##
 ## `FRAMEOS_GRAPH_TO_APP_SCENES=<dir>` adds a folder of scenes.json files to
 ## the second half (the sample graphs of an older checkout, say).
 
-import std/[algorithm, json, os, strutils, tables, unittest]
+import std/[algorithm, json, math, os, strutils, tables, unittest]
 import pixie
 import ../interpreter
 import ../types
 import ../values
 import ../utils/app_images
+import ../utils/asset_colors
 import ../utils/http_client
 import ../utils/image
 import ../utils/memory
@@ -208,17 +212,35 @@ proc photo(): Image =
     for x in 0 ..< 100:
       result[x, y] = color
 
+proc web(url: string): tuple[code: int, body: string] {.nimcall, gcsafe.}
+
 proc stubDownload(url: string, maxBytes: int, target: Image, fit: ScaledDecodeFit,
     boundWidth: int, boundHeight: int): tuple[image: Image, data: string] =
   ## As a host answers (the photo at its own size) or as a device does
-  ## (decoded into the target it was offered, under the fit asked for).
+  ## (decoded into the target it was offered, under the fit asked for). What
+  ## the test's web has no picture for fails here too: a download's error is
+  ## a picture of words, and it is fitted like one.
+  let answer = web(url)
+  if answer.code != 200:
+    raise newException(IOError, "HTTP " & $answer.code & ": " & answer.body)
   if target.isNil or not asDevice:
     return (photo(), "")
-  let mode = case fit
-    of fitContain: "contain"
-    of fitStretch: "stretch"
-    else: "cover"
-  scaleAndDrawImage(target, photo(), mode)
+  # Every pixel the picture covers is written, whole, as a decoder writes
+  # its rows: nothing of what the target held shows through at an edge (a
+  # scaled draw would blend its edge pixels with it).
+  let p = photo()
+  let (sx, sy) = (target.width / p.width, target.height / p.height)
+  let (kx, ky) = case fit
+    of fitStretch: (sx, sy)
+    of fitContain: (min(sx, sy), min(sx, sy))
+    else: (max(sx, sy), max(sx, sy))
+  let (ox, oy) = ((p.width.float * kx - target.width.float) / 2, (p.height.float * ky - target.height.float) / 2)
+  for y in 0 ..< target.height:
+    let v = int(floor((y.float + 0.5 + oy) / ky))
+    if v < 0 or v >= p.height: continue
+    for x in 0 ..< target.width:
+      let u = int(floor((x.float + 0.5 + ox) / kx))
+      if u >= 0 and u < p.width: target[x, y] = p[u, v]
   (target, "")
 
 # No request of a scene of the tree leaves the test: the web is this (the
@@ -241,6 +263,38 @@ photoPng = encodeImage(photo(), PngFormat)
 availableRenderBytesOverride = 8 * 1024 * 1024
 refreshDecodeBudget()
 
+type Tally = object
+  ## What a pass over the graphs found, by graph.
+  compared, asText, unsettled, differs, failing: seq[string]
+  furthest: int
+
+proc asBoard(on: bool, config: FrameConfig = nil) =
+  ## The frame the graphs run on: a host with all the memory it asks for, or
+  ## what a board with a color e-paper panel is and no host test was. The
+  ## automatic fit on with a panel's palette (a picture is then changed where
+  ## it is placed, so one placed twice, or over a rectangle that is not the
+  ## graph's, shows), render memory for two pictures of the canvas, where a
+  ## decode's budget is a third of what there is (a picture as large as the
+  ## canvas, held to that, came out smaller and was stretched), and a photo
+  ## decoded into the target it is offered
+  ## (one that took a canvas nobody offered it showed as the wrong picture).
+  ## A reTerminal E1002 showed all three where every host comparison was the
+  ## same pixels (2026-12-09).
+  asDevice = on
+  contextDownloadHook = if on: stubDownload else: nil
+  if on:
+    setFrameColorSettings(FrameColorSettings(autoFit: "on"))
+    setAssetColorsPanelPalette(@[(25, 30, 33), (232, 232, 232), (239, 222, 68), (178, 19, 24), (33, 87, 186),
+      (18, 95, 32)])
+    # (No less than a megabyte: a small canvas is under every budget's floor,
+    # and what is fetched for it has to fit beside it.)
+    availableRenderBytesOverride = max(config.width * config.height * 8, 1024 * 1024)
+  else:
+    setFrameColorSettings(parseFrameColorSettings(nil))
+    setAssetColorsPanelPalette(@[])
+    availableRenderBytesOverride = 8 * 1024 * 1024
+  refreshDecodeBudget()
+
 let fixtures = parseJson(readFile("../docs/graph-to-app-fixtures.json"))
 
 suite "docs/graph-to-app-fixtures.json":
@@ -262,18 +316,23 @@ suite "docs/graph-to-app-fixtures.json":
       check app{"fields"} == graph{"fields"}
       check app{"settings"} == graph{"settings"}
       let config = testConfig(item["frame"]["width"].getInt(), item["frame"]["height"].getInt())
-      let modes = if item{"photo"}.getBool(): @[false, true] else: @[false]
+      # As a host, with a photo as a device decodes it too, and as a board
+      # (asBoard: the fit, memory and a device's decodes together).
+      let modes = if item{"photo"}.getBool(): @[0, 1, 2] else: @[0, 2]
       let text = item{"text"}.getBool()
       let others = item{"with"}.getElems()
-      for device in modes:
-        asDevice = device
-        if item{"photo"}.getBool(): contextDownloadHook = stubDownload
+      for mode in modes:
+        let device = mode == 1
+        if mode == 2: asBoard(true, config)
+        else:
+          asDevice = device
+          if item{"photo"}.getBool(): contextDownloadHook = stubDownload
         httpRequestSeam = web
         let asGraph = run(graph, config, item["steps"], others)
         let asApp = run(app, config, item["steps"], others)
-        contextDownloadHook = nil
+        asBoard(false)
         httpRequestSeam = nil
-        checkpoint (if device: "as a device decodes" else: "as a host decodes")
+        checkpoint ["as a host decodes", "as a device decodes", "as a board"][mode]
         if item{"fails"}.getBool():
           check errors(asGraph.log).len > 0
           check errors(asApp.log).len > 0
@@ -285,7 +344,10 @@ suite "docs/graph-to-app-fixtures.json":
           checkpoint "render " & $(i + 1) & ": " & $differing(asGraph.images[i], asApp.images[i]).pixels &
             " pixels differ, tiles " & $apart(asGraph.images[i], asApp.images[i]) & " levels apart"
           if not samePixels(asGraph.images[i], asApp.images[i]): shots(name, i + 1, asGraph.images[i], asApp.images[i])
-          if item{"pixels"}.getBool(true): check alike(asGraph.images[i], asApp.images[i], text)
+          # As a board, but for the cases that say why not (`board`: the fit
+          # of a UI that waits, docs/graph-to-app.md "What differs").
+          if item{"pixels"}.getBool(true) and not (mode == 2 and item.hasKey("board")):
+            check alike(asGraph.images[i], asApp.images[i], text)
           # Text is held as a picture, and it must be there to hold.
           if text: check not samePixels(asGraph.images[i], newImage(asGraph.images[i].width, asGraph.images[i].height))
         check asGraph.states == asApp.states
@@ -351,106 +413,124 @@ proc withDownloads(graph: JsonNode): JsonNode =
       node["data"]["config"] = %*{"url": "https://files.test/photo.png"}
 
 suite "the graphs of e2e/scenes":
-  test "every graph the converter writes draws what its program draws":
+  test "every graph the converter writes draws what its program draws, on a host and as a board":
     var dirs = @["../e2e/scenes"]
     let more = getEnv("FRAMEOS_GRAPH_TO_APP_SCENES")
     if more.len > 0: dirs.add more
-    var compared, asText, unsettled, refused, differs, failing, swaps: seq[string]
-    var furthest = 0
+    var refused, swaps: seq[string]
+    var tallies: array[2, Tally]
     var graphs = 0
     var why = initCountTable[string]()
-    for dir in dirs:
-      let scenes = scenesOf(dir)
-      for path in sceneFiles(dir):
-        let parsed = parseJson(readFile(path))
-        for given in (if parsed.kind == JArray: parsed.elems else: @[parsed]):
-          if given.kind != JObject or given{"nodes"}.isNil or given["nodes"].len == 0: continue
-          inc graphs
-          var graph = given
-          var label = path.splitFile().name & (if parsed.kind == JArray: " / " & graph{"name"}.getStr() else: "")
-          var answer = graphToApp(graph)
-          if answer["scene"].kind != JObject and dir == dirs[0]:
-            # One of the tree's refused for its local image: with a download in its place.
-            let swapped = withDownloads(graph)
-            if not swapped.isNil:
-              let again = graphToApp(swapped)
-              if again["scene"].kind == JObject:
-                graph = swapped
-                answer = again
-                label &= " (a download where it loads a local image)"
-                swaps.add label
-          if answer["scene"].kind != JObject:
-            refused.add label
-            var kinds: seq[string]
-            for problem in answer["problems"]:
-              if problem["kind"].getStr() notin kinds: kinds.add problem["kind"].getStr()
-            for kind in kinds: why.inc kind
-            continue
-          let frame = graph{"e2eFrame"}
-          let config = if frame.isNil: testConfig(320, 480)
-            else: testConfig(frame["width"].getInt(), frame["height"].getInt())
-          var steps = %*[{"event": "render"}]
-          for event in graph{"e2eEvents"}.getElems():
-            if event.kind == JObject and event.hasKey("event"):
-              steps.add %*{"event": event["event"], "payload": event{"payload"}}
-              steps.add %*{"event": "render"}
-          # The scenes of the tree run with no network: a picture one fetches
-          # is the test's photo, as a host answers. A folder handed in runs
-          # as it is.
-          let ours = dir == dirs[0]
-          asDevice = false
-          httpRequestSeam = if ours: web else: nil
-          var others: seq[JsonNode]
-          family(scenes, graph, others)
-          # The graph twice around the app: one that draws differently from
-          # itself (the network, a clock no test pins) settles nothing.
-          let first = run(graph, config, steps, others)
-          let asApp = run(answer["scene"], config, steps, others)
-          let second = run(graph, config, steps, others)
-          var settled = first.images.len == second.images.len
-          for i in 0 ..< min(first.images.len, second.images.len):
-            if not samePixels(first.images[i], second.images[i]): settled = false
-          if not settled:
-            unsettled.add label
-            # One of the tree's that no longer settles has left the comparison: say so.
-            if ours: check settled
-            continue
-          checkpoint label
-          # One of the tree's that fails does so for its picture (a download
-          # of nothing, drawn as its error): its app fails as it does.
-          if ours: check (errors(asApp.log).len > 0) == (errors(first.log).len > 0)
-          # An error drawn in words is the one picture not held by its pixels.
-          let text = errors(first.log).len > 0
-          var same = asApp.images.len == first.images.len and asApp.states == first.states
-          var exact = true
-          for i in 0 ..< min(asApp.images.len, first.images.len):
-            if samePixels(asApp.images[i], first.images[i]): continue
-            exact = false
-            shots(label, i + 1, first.images[i], asApp.images[i])
-            if text: furthest = max(furthest, apart(asApp.images[i], first.images[i]))
-            if alike(asApp.images[i], first.images[i], text): continue
-            same = false
-            let d = differing(asApp.images[i], first.images[i])
-            echo "  differs: ", label, ", render ", i + 1, ": ", d.pixels, " pixels, by ", d.levels,
-              " levels at most, tiles ", apart(asApp.images[i], first.images[i]), " levels apart"
-            for line in errors(asApp.log): echo "    ", line[0 ..< min(line.len, 300)]
-          # In a folder handed in, a graph that fails (a key it has not got, a
-          # server that is away) and its app that fails alike are no comparison.
-          if not same: differs.add label
-          elif errors(first.log).len > 0 and not ours: failing.add label
-          elif exact: compared.add label
-          else: asText.add label
-          # The scenes of the tree are held exactly; a folder handed in is a report.
-          if ours: check same
+    # The scenes of the tree twice: as a host runs them, then as a board
+    # (asBoard). A folder handed in is a report of the first alone.
+    for pass in 0 .. 1:
+      let board = pass == 1
+      template tally: untyped = tallies[pass]
+      for dir in (if board: dirs[0 .. 0] else: dirs):
+        let scenes = scenesOf(dir)
+        for path in sceneFiles(dir):
+          let parsed = parseJson(readFile(path))
+          for given in (if parsed.kind == JArray: parsed.elems else: @[parsed]):
+            if given.kind != JObject or given{"nodes"}.isNil or given["nodes"].len == 0: continue
+            if not board: inc graphs
+            var graph = given
+            var label = path.splitFile().name & (if parsed.kind == JArray: " / " & graph{"name"}.getStr() else: "")
+            var answer = graphToApp(graph)
+            if answer["scene"].kind != JObject and dir == dirs[0]:
+              # One of the tree's refused for its local image: with a download in its place.
+              let swapped = withDownloads(graph)
+              if not swapped.isNil:
+                let again = graphToApp(swapped)
+                if again["scene"].kind == JObject:
+                  graph = swapped
+                  answer = again
+                  label &= " (a download where it loads a local image)"
+                  if not board: swaps.add label
+            if answer["scene"].kind != JObject:
+              if board: continue
+              refused.add label
+              var kinds: seq[string]
+              for problem in answer["problems"]:
+                if problem["kind"].getStr() notin kinds: kinds.add problem["kind"].getStr()
+              for kind in kinds: why.inc kind
+              continue
+            if board: label &= ", as a board"
+            let frame = graph{"e2eFrame"}
+            let config = if frame.isNil: testConfig(320, 480)
+              else: testConfig(frame["width"].getInt(), frame["height"].getInt())
+            var steps = %*[{"event": "render"}]
+            for event in graph{"e2eEvents"}.getElems():
+              if event.kind == JObject and event.hasKey("event"):
+                steps.add %*{"event": event["event"], "payload": event{"payload"}}
+                steps.add %*{"event": "render"}
+            # The scenes of the tree run with no network: a picture one fetches
+            # is the test's photo. A folder handed in runs as it is.
+            let ours = dir == dirs[0]
+            asBoard(board, config)
+            httpRequestSeam = if ours: web else: nil
+            var others: seq[JsonNode]
+            family(scenes, graph, others)
+            # The graph twice around the app: one that draws differently from
+            # itself (the network, a clock no test pins) settles nothing.
+            let first = run(graph, config, steps, others)
+            let asApp = run(answer["scene"], config, steps, others)
+            let second = run(graph, config, steps, others)
+            var settled = first.images.len == second.images.len
+            for i in 0 ..< min(first.images.len, second.images.len):
+              if not samePixels(first.images[i], second.images[i]): settled = false
+            if not settled:
+              tally.unsettled.add label
+              # One of the tree's that no longer settles has left the comparison: say so.
+              if ours: check settled
+              continue
+            checkpoint label
+            # One of the tree's that fails does so for its picture (a download
+            # of nothing, drawn as its error): its app fails as it does.
+            if ours: check (errors(asApp.log).len > 0) == (errors(first.log).len > 0)
+            # An error drawn in words is the one picture not held by its pixels.
+            let text = errors(first.log).len > 0
+            var same = asApp.images.len == first.images.len and asApp.states == first.states
+            var exact = true
+            for i in 0 ..< min(asApp.images.len, first.images.len):
+              if samePixels(asApp.images[i], first.images[i]): continue
+              exact = false
+              shots(label, i + 1, first.images[i], asApp.images[i])
+              if text: tally.furthest = max(tally.furthest, apart(asApp.images[i], first.images[i]))
+              if alike(asApp.images[i], first.images[i], text): continue
+              same = false
+              let d = differing(asApp.images[i], first.images[i])
+              echo "  differs: ", label, ", render ", i + 1, ": ", d.pixels, " pixels, by ", d.levels,
+                " levels at most, tiles ", apart(asApp.images[i], first.images[i]), " levels apart"
+              for line in errors(asApp.log): echo "    ", line[0 ..< min(line.len, 300)]
+            # In a folder handed in, a graph that fails (a key it has not got, a
+            # server that is away) and its app that fails alike are no comparison.
+            if not same: tally.differs.add label
+            elif errors(first.log).len > 0 and not ours: tally.failing.add label
+            elif exact: tally.compared.add label
+            else: tally.asText.add label
+            # The scenes of the tree are held exactly; a folder handed in is a report.
+            if ours: check same
+    asBoard(false)
     httpRequestSeam = nil
     why.sort()
     var reasons: seq[string]
     for kind, count in why: reasons.add kind & " " & $count
-    echo "test_graph_to_app: ", graphs, " graphs: ", compared.len, " written as an app and the same pixels, ",
-      asText.len, " written with an error drawn in words and the same picture (", asText.join(", "),
-      "; tiles ", furthest, " levels apart at most, ", TextApart, " allowed), ",
-      unsettled.len, " written and drew differently from themselves (", unsettled.join(", "), "), ",
-      differs.len, " written and a different picture (", differs.join(", "), "), ",
-      failing.len, " written and failing as their graph fails (", failing.join(", "), "), ",
+    let host = tallies[0]
+    let board = tallies[1]
+    echo "test_graph_to_app: ", graphs, " graphs: ", host.compared.len, " written as an app and the same pixels, ",
+      host.asText.len, " written with an error drawn in words and the same picture (", host.asText.join(", "),
+      "; tiles ", host.furthest, " levels apart at most, ", TextApart, " allowed), ",
+      host.unsettled.len, " written and drew differently from themselves (", host.unsettled.join(", "), "), ",
+      host.differs.len, " written and a different picture (", host.differs.join(", "), "), ",
+      host.failing.len, " written and failing as their graph fails (", host.failing.join(", "), "), ",
       refused.len, " not written yet (by node: ", reasons.join(", "), ")"
-    check compared.len >= 30
+    echo "test_graph_to_app: the tree's again as a board (the fit on, short of memory, photos decoded into their ",
+      "targets): ", board.compared.len, " the same pixels, ", board.asText.len, " an error in words and the same ",
+      "picture (tiles ", board.furthest, " levels apart at most), ", board.unsettled.len, " unsettled, ",
+      board.differs.len, " different (", board.differs.join(", "), ")"
+    check host.compared.len >= 30
+    # What a host holds a board does too.
+    if more.len == 0:
+      check board.compared.len == host.compared.len
+      check board.asText.len == host.asText.len
+    check board.differs.len == 0

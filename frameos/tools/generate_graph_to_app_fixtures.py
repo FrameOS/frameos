@@ -146,6 +146,11 @@ def scene(id, name, fields, apps, nodes, edges, background="#000000"):
 RENDER = node("render", "event", "render")
 def image(id="image", placement="stretch"): return app(id, "render/image", {"placement": placement})
 
+# A case runs as a host and again as a board with a color e-paper panel (the
+# automatic fit on, memory for two pictures of the canvas, a device's decodes:
+# test_graph_to_app.nim asBoard). `board` names why one is not held to its
+# pixels there: what docs/graph-to-app.md "What differs" says of the fit.
+UI_UNFITTED = "a UI that waits is drawn after the app's painting, with no fit; the graph's image node fitted it"
 written = []
 def case(name, s, steps=None, frame=(64, 48), **more):
     written.append({"name": name, "frame": {"width": frame[0], "height": frame[1]}, **more, "scene": s,
@@ -247,7 +252,7 @@ case("a photo placed by a field, and a caption drawn over it",
            [flow("render", "picture"), wire("photo", "picture", "image"), wire("placement", "picture", "placement"),
             flow("picture", "if"), wire("show", "if", "condition"), branch("if", "over", "thenNode"), wire("band", "over", "image")],
            background="#101010"),
-     frame=(200, 120), photo=True,
+     frame=(200, 120), photo=True, board=UI_UNFITTED,
      steps=[{"event": "render"}, {"event": "setSceneState", "payload": {"state": {"placement": "cover", "show": False}}}, {"event": "render"}])
 
 FRAMED = """export function get(app) {
@@ -280,7 +285,7 @@ case("a UI, and a second one drawn over it",
      scene("layers", "Layers", [], {"page": page, "band": band},
            [RENDER, image("under"), app("page", "page"), image("over"), app("band", "band")],
            [flow("render", "under"), wire("page", "under", "image"), flow("under", "over"), wire("band", "over", "image")]),
-     frame=(200, 120))
+     frame=(200, 120), board=UI_UNFITTED)
 
 FAILS = """export function get() {
   throw new Error('no key yet')
@@ -354,7 +359,7 @@ case("a UI app in one cell and an SVG app in the other",
             image("right"), app("bar", "bar", {"width": "30"})],
            [flow("render", "split"), cell("split", "left", 1, 1), wire("band", "left", "image"),
             cell("split", "right", 1, 2), wire("bar", "right", "image")]),
-     frame=(200, 120))
+     frame=(200, 120), board=UI_UNFITTED)
 
 case("text drawn by the built-in Text app",
      scene("text", "Text", [], {}, [RENDER, text("text", "Hello")], [flow("render", "text")]),
@@ -452,7 +457,9 @@ case("a scene in one cell and a photo in the other",
             image("image", "cover"), app("photo", "photo")],
            [flow("render", "split"), cell("split", "child", 1, 1), cell("split", "image", 1, 2), wire("photo", "image", "image")],
            background="#101010"),
-     frame=(200, 120), photo=True, **{"with": [inner]})
+     frame=(200, 120), photo=True, **{"with": [inner]},
+     board="the graph left a photo a device decoded into its cell unfitted beside a scene (the scene's rectangle, "
+           "in the canvas's pixels, was taken out of the cell's); the app fits it")
 
 case("a UI beside text keeps its handlers: a tap on it is its tap",
      scene("tapped", "Tapped", [field("taps", "integer", 0)], {"taps": taps},

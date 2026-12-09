@@ -250,7 +250,7 @@ became one app (main at 762d3d34e), 110 are written and 14 are not:
 | `render/zoomPan` | 2 | `frameos.placeImage` with a `part` |
 | `data/rstpSnapshot`, `data/chromiumScreenshot` | 1 each | `videoFrame`, `screenshot` (a Raspberry Pi's alone) |
 
-Six of the nine that load a local image are in `e2e/scenes` and are what
+Seven of the nine that load a local image are in `e2e/scenes` and are what
 holds Render Image's blend modes and masks, resize, rotate and opacity to
 their pixels there. The test compares them with a download of its photo in
 the local image's place (`withDownloads` in `test_graph_to_app.nim`), so
@@ -292,7 +292,15 @@ program guards both at run time).
   panel's automatic fit to the rectangle it drew, a UI's too; a UI that
   waits is drawn over the canvas after the app's painting, by the runtime,
   with no fit. On a palette panel its colors are the UI's own, where the
-  graph's were stretched to the panel's range.
+  graph's were stretched to the panel's range. Everything else is fitted
+  as the graph fitted it, rectangle for rectangle: a picture placed, a
+  photo decoded into its room (under `center` and `contain` on the part of
+  the room it landed on, never the ground around it), SVG, an error's
+  words, and a UI that something is drawn over.
+- **A photo beside a scene, on a device.** The graph left a photo decoded
+  straight into its cell unfitted when the scene also held a scene node:
+  the scene's rectangle, in the canvas's pixels, was taken out of the
+  cell's own. The app fits it like every other photo.
 - **Log lines** are the app's (`frameos.log`, `frameos.error`): the
   program's own events (`interpreter:setField:error`,
   `runEvent:noListenerMatched`, a node id on a code node's console) are not
@@ -301,12 +309,14 @@ program guards both at run time).
   sleeps deeply starts each render without it, as it started without the
   program's), and holds a picture for the render it was made in alone: at
   the next render such a node is made again, where the graph kept the
-  picture for the cache's seconds while memory allowed.
-- **A picture a node is asked for where a fetch could go straight into the
-  canvas.** A graph's color or gradient asked for its picture by an image
-  node that covers the canvas painted the canvas itself; the app paints a
-  clear picture of the room's size and places it: the same pixels, one more
-  picture in memory while it is placed.
+  picture for the cache's seconds while memory allowed. What that costs is
+  the making (the second table of "On a board" below).
+- **A color or gradient asked for its picture.** A graph's color or
+  gradient wired into an image node painted the image node's room itself;
+  the app paints a clear picture of the room's size and places it: the
+  same pixels, one more picture in memory while it is placed, and the
+  placing's time (below). No sample wires one so; a color or gradient in
+  the flow is drawn straight into its room in both.
 - **`init`** runs when the interpreter starts, which on a frame short of
   memory can be more than once a scene.
 - **A photo an app draws inside a UI of its own**, under an image node set
@@ -321,7 +331,7 @@ program guards both at run time).
   (`app.ts` and `graph.ts`, without the graph's own apps) is parsed at every
   scene start, where the program's kit is bytecode in the image. Over the
   graphs of `e2e/scenes`: 3.3 KB at the median (0.9 to 5.4) for the 43 that
-  return one picture, 6.8 KB at the median (2.4 to 14.9) for the 31 that
+  return one picture, 6.9 KB at the median (2.4 to 14.9) for the 31 that
   paint (15 KB, 6.8 to 25, while text and the painter were JavaScript of
   the app's own). And a graph of built-in apps alone ran no JavaScript: as
   an app it is a scene with code, with an interpreter of its own.
@@ -362,11 +372,47 @@ program guards both at run time).
   (bytecode, read once a context, as the program's kit is), for the compile
   and `init`.
 
+  **Pictures handed from node to node**, the same board (2026-12-09, three
+  times each in turn, this branch's image):
+
+  | Scene | Graph, start | App, start | Graph, again | App, again |
+  |---|---|---|---|---|
+  | renderSplitData (a split drawn into a picture, placed over a gradient) | 844 | 872 | 754 | 721 |
+  | renderTextSplit (text as pictures, placed in a split) | 932 | 997 | 495 | 515 |
+  | dataNewImage (three cached New images placed in a split) | 707 | 794 | 564 | 631 |
+  | dataNewImageNext (a cached New image a split draws into, over the canvas) | 553 | 634 | 339 | 540 |
+  | renderGradientSplit (two of three gradients asked for as pictures) | 389 | 467 | 318 | 384 |
+  | renderColorImage (a color asked for as a picture the size of the canvas) | 107 | 486 | 83 | 415 |
+
+  All six pairs put the same packed picture on the panel. The start is the
+  interpreter's again (40 to 90 ms). The renders after it differ by the two
+  bullets above: a cached New image is made again (dataNewImage: three small
+  ones, 70 ms; dataNewImageNext: one the size of the canvas with a split
+  drawn into it, 200 ms), and a color or gradient asked for its picture is a
+  picture placed (placing one the size of the canvas is 260 ms on this
+  board, in a graph too: it is most of dataNewImageNext's 339). A photo an
+  app fetches, placed under cover, contain, center and stretch, in a cell
+  and with text over it, costs what it did (cover 1,023 and 1,028 ms at the
+  start, contain 700 and 700, in a cell 446 and 440) and is the same packed
+  picture.
+
+  The first measurement of these scenes is why the test below runs
+  everything again as a board. A picture as large as the canvas was held to
+  what a decode may take, a third of the render's memory, came out smaller
+  and was drawn stretched: the New image app's own graph took 1,456 ms a
+  render here (339 now) and renderSplitData as an app 1,938 (721). A
+  picture nothing is decoded into is held to the memory there is
+  (`utils/image.nim` `boundedRequestedDimensions(plain = true)`: New image,
+  Resize, `frameos.picture`). And four pictures were fitted over another
+  rectangle than the graph's image node fitted, which no host test saw
+  with the fit off.
+
 ## Tests
 
-- `docs/graph-to-app-fixtures.json`: 39 graphs, one or more for every row of
-  the table above, each with the events it is sent (and the scenes its scene
-  nodes name), and 9 graphs that are refused with the kinds their problems
+- `docs/graph-to-app-fixtures.json`: 51 graphs, one or more for every row of
+  the table above (every placement and every blend mode of Render Image a
+  cell each), each with the events it is sent (and the scenes its scene
+  nodes name), and 8 graphs that are refused with the kinds their problems
   name. Written by `frameos/tools/generate_graph_to_app_fixtures.py`, where
   a case's apps read as code.
 - `frameos/src/frameos/tests/test_graph_to_app.nim` runs the converter in
@@ -377,15 +423,28 @@ program guards both at run time).
   canvas, under the fit asked for), and every other request by the test's
   own web (`httpRequestSeam`, a seam of the HTTP client that exists in a
   test build alone): a text, a feed of lines, a picture, a 404.
+  Every graph then runs **again as a board** (`asBoard`): the panel's
+  automatic fit on with a color e-paper's palette, render memory for two
+  pictures of the canvas where a decode may take a third of it, and photos
+  decoded into the target they are offered. A host with the fit off and
+  memory to spare shows none of what a board does with a picture's size or
+  its colors. Four fixtures say why they are not held to their pixels there
+  (`board`: the UI and the photo beside a scene of "What differs").
   "The same picture" is **the same pixels**, text, splits, fills and SVG
   included: they are drawn by the code the built-in apps are. One kind of
   picture is not: an error a built-in app drew in words (a download that
   failed), which the app writes as a UI. There every 32-pixel tile's mean
   color is within 20 levels, a guard against what is wrong (a missing line
   was 28) and not a measure of what is the same.
-  Then every graph of `e2e/scenes`, with no network: **66 of 83 are
-  written, and 65 draw the picture their program draws to the pixel**; the
-  other is Download Image's error, 2 levels apart by its tiles. A graph and
+  Then every graph of `e2e/scenes`, with no network: **74 of 83 are
+  written, and 72 draw the picture their program draws to the pixel**; the
+  other two are errors drawn in words (Download Image's, and an image node
+  with nothing wired), 2 levels apart by their tiles at most. Seven more
+  are refused for their Local image alone and are compared with a download
+  of the test's photo in its place, all seven to the pixel: the scenes of
+  blend modes, masks, resize, rotate and opacity. As a board all 81 are
+  held the same way (the download that fails on a host fails there too, its
+  words fitted as the graph's image node fitted them). A graph and
   its app must fail alike: the one logs an error when the other does.
   `FRAMEOS_GRAPH_TO_APP_SCENES=<dir>` adds a folder as a report, on the
   network as it is, and `FRAMEOS_GRAPH_TO_APP_SHOTS=<dir>` keeps both
@@ -399,7 +458,13 @@ program guards both at run time).
   pixels (its defaults, every option, a box, a render scale, a round panel,
   a canvas of the app's own), `frameos.split` to the Split app's cells, SVG
   in a box, a UI returned over a painted canvas and its tap, the fit of a
-  picture placed beside a fill, a stream fetched and read again.
+  picture placed beside a fill, a stream fetched and read again;
+  `frameos.picture` and `frameos.placeImage` with a placement to the New
+  image and Render Image apps (placements, offsets, blend modes, into a
+  picture and into a box), `frameos.text(options)` to the Text app's
+  value, a picture turned and made clearer and a fade in place to the
+  Rotate image and Opacity apps, and the twenty blend modes' names one by
+  one.
 - `cloud/apps/auth-web/src/test/shared-spa/graph-to-app-fixtures.test.ts`
   runs it as the SPA does: what it makes is a one-app scene by
   `sceneAppKey`, passes `sceneAppConfigProblem`, keeps every file of every

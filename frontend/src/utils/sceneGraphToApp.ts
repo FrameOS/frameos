@@ -210,8 +210,15 @@ export const frameosFor = (id) => ({
 // stretched where the graph handed it the picture as it came (one it draws
 // inside a UI of its own). Beside other pictures the photo goes in the box
 // of the canvas that is its node's room, and a box the module says is in it.
+// One no image node asked for (a picture to resize, to turn, to draw into)
+// is decoded apart, as the graph's node was: the canvas is taken first, or
+// the fetch would decode into it (a scene that is one app is offered its
+// canvas, and the first fetch with no fit of its own takes the offer).
 const fetching = (call, what, o) => {
-  if (!fitNow || (o && o.keep) || apart) return call(what, o)
+  if (!fitNow || (o && o.keep) || apart) {
+    if (!(o && o.keep)) api.canvas()
+    return call(what, o)
+  }
   if (lone) return call(what, fitNow == 'stretch' || (o && o.fit) ? o : { ...o, fit: fitNow })
   onto()
   const [x, y, w, h] = here()
@@ -329,7 +336,7 @@ export const onto = () => {
     if (!meets(r, room)) return true
     if (v.type == 'Scene')
       throw new Error('A scene with something drawn over it: not written as an app yet (docs/graph-to-app.md)')
-    api.draw(canvas, v, { box: r || undefined, fit: true })
+    api.draw(canvas, v, { box: r || undefined, fit: !apart })
   })
   return canvas
 }
@@ -337,12 +344,16 @@ export const onto = () => {
   },
   put: {
     needs: ['paint'],
-    code: `// A picture an app made, in the room: a UI waits, an <svg> or SVG markup is drawn.
+    code: `// A picture an app made, in the room: a UI waits, an <svg> or SVG markup is
+// drawn, and so are an error's words (errorPicture: nothing to tap), fitted
+// to the panel's colors as the image node fitted the picture it drew. Not in
+// a picture that is placed later: that is fitted where it lands.
 export const put = (v, sole) => {
-  if (sole || (typeof v.type == 'string' && v.type != 'svg' && v.props != null)) return ui.push([room, v])
+  const isUi = typeof v.type == 'string' && v.type != 'svg' && v.props != null
+  if (sole || (isUi && !v.words)) return ui.push([room, v])
   const svg = typeof v.svg == 'string' ? v.svg : v
-  if (svg == v && v.type != 'svg') throw new Error('A picture of this kind beside others: not written as an app yet (docs/graph-to-app.md)')
-  api.draw(onto(), svg, { box: room || undefined, fit: true })
+  if (svg == v && v.type != 'svg' && !isUi) throw new Error('A picture of this kind beside others: not written as an app yet (docs/graph-to-app.md)')
+  api.draw(onto(), svg, { box: room || undefined, fit: !apart })
 }
 // What waited, as the render's picture: one over the whole canvas is the
 // scene's as it is, others a UI of boxes over the canvas.
@@ -713,17 +724,22 @@ export const errorPicture = (message) => {
   const [, , W, H] = here()
   const s = SCALED ? app.frame.scale || 1 : 1
   const m = Math.min(W, H) * s
-  return el(
-    'w-full h-full bg-white text-black text-center flex flex-col justify-center leading-[1.149] p-[' +
-      +(Math.max(16, m / 20) / s).toFixed(2) + 'px] text-[' + +(Math.max(16, Math.min(44, m / 24)) / s).toFixed(2) + 'px]',
-    message.split('\\n').map((line) => el('', line))
-  )
+  return {
+    ...el(
+      'w-full h-full bg-white text-black text-center flex flex-col justify-center leading-[1.149] p-[' +
+        +(Math.max(16, m / 20) / s).toFixed(2) + 'px] text-[' + +(Math.max(16, Math.min(44, m / 24)) / s).toFixed(2) + 'px]',
+      message.split('\\n').map((line) => el('', line))
+    ),
+    words: true,
+  }
 }
 // Render Image with no picture wired: its error in words where the picture
-// would be, as the app drew it, and in the log.
+// would be, as the app drew it, and in the log. Not fitted: the node drew
+// its own error, where a picture that is another node's error was placed
+// and fitted like any (put).
 export const noImage = () => {
   api.error('Error rendering image: No image provided.')
-  put(errorPicture('Error rendering image: No image provided.'))
+  api.draw(onto(), errorPicture('Error rendering image: No image provided.'), box())
 }
 `,
   },

@@ -13,6 +13,9 @@ import frameos/ui/events
 import frameos/utils/asset_colors
 import frameos/utils/font # the typeface resolver the layout's text uses
 import frameos/utils/http_client
+import frameos/utils/image
+import frameos/utils/memory
+import frameos/utils/place_image
 import frameos/utils/split_cells
 
 # What a get() that paints its own picture draws with (docs/jsx-ui.md "The
@@ -21,6 +24,7 @@ import frameos/utils/split_cells
 # built-in app it stands for, called: the pixels are held to that app's.
 
 var logged: seq[string]
+var fitPhotoPng: string
 
 proc testLogger(config: FrameConfig): Logger =
   var logger = Logger(frameConfig: config, enabled: true)
@@ -370,6 +374,75 @@ suite "the canvas of the render":
     check canvas[150, 60].r > 0xa0 # the picture's light half: lighter
     check canvas[210, 60].r < 0x50 # its dark half: darker
 
+  test "a picture as large as the canvas is that large where a decode of its size is held smaller":
+    # An 8 MB board beside its canvas: memory for two pictures of the canvas,
+    # where a decode's budget is a third of it. Held to that, the picture
+    # came out smaller and placing it was a stretch of every pixel (1.4 s of
+    # a render on a reTerminal E1002). A picture nothing is decoded into may
+    # be as large as the block there is, and no larger: the New image app's
+    # rule, called. (A canvas over the 65,536 pixels no budget goes under.)
+    const (wide, high) = (400, 300)
+    availableRenderBytesOverride = wide * high * 4 * 2
+    refreshDecodeBudget()
+    defer:
+      availableRenderBytesOverride = 0
+      refreshDecodeBudget()
+    var ui = newUi("""
+      export function get() {
+        const whole = frameos.picture()
+        const big = frameos.picture(4000, 3000, '#ffffff')
+        frameos.setState('whole', [whole.width, whole.height])
+        frameos.setState('big', [big.width, big.height])
+        return whole
+      }
+    """, "tests/natives-short", width = wide, height = high)
+    discard ui.render(newImage(wide, high))
+    check ui.scene.state["whole"] == %*[wide, high]
+    check boundedRequestedDimensions(wide, high).width < wide # what a decode of the canvas's size is held to here
+    let big = ui.scene.state["big"]
+    check big[0].getInt() < 4000 and big[0].getInt() * big[1].getInt() <= wide * high * 2
+    check big[0].getInt() * big[1].getInt() > wide * high
+    let made = new_image_app.get(new_image_app.App(nodeId: 2.NodeId, scene: ui.scene,
+      frameConfig: ui.owner.frameConfig, appConfig: new_image_app.AppConfig(width: 4000, height: 3000,
+      color: parseHtmlColor("#ffffff"), opacity: 1.0)), ExecutionContext(scene: ui.scene))
+    check big == %*[made.width, made.height]
+
+  test "a photo fetched into a box under center is fitted where it landed, as the image node fitted it":
+    # The fit over the photo's own rectangle: over its whole box, the ground
+    # around it would be in the histogram and the photo fitted otherwise (on
+    # a palette panel a graph and its app then differed).
+    setFrameColorSettings(FrameColorSettings(autoFit: "on"))
+    setAssetColorsPanelPalette(@[(0, 0, 0), (255, 255, 255)])
+    let photo = newImage(40, 40)
+    photo.fill(rgbx(0x60, 0x60, 0x60, 255))
+    for y in 0 ..< 20:
+      for x in 0 ..< 40: photo[x, y] = rgbx(0x90, 0x90, 0x90, 255)
+    # No request leaves the test: the web is the photo (http_client.httpRequestSeam).
+    fitPhotoPng = encodeImage(photo, PngFormat)
+    httpRequestSeam = proc(url: string): tuple[code: int, body: string] {.nimcall, gcsafe.} =
+      {.cast(gcsafe).}: (200, fitPhotoPng)
+    defer:
+      httpRequestSeam = nil
+      setFrameColorSettings(parseFrameColorSettings(nil))
+      setAssetColorsPanelPalette(@[])
+    var ui = newUi("""
+      export function get() {
+        const canvas = frameos.canvas()
+        frameos.clear(canvas, '#ffffff')
+        frameos.fetchImage('https://files.test/photo.png', { fit: 'center', box: [100, 10, 100, 100] })
+        return canvas
+      }
+    """, "tests/natives-fit-center")
+    let canvas = newImage(W, H)
+    discard ui.render(canvas)
+    let expected = newImage(W, H)
+    expected.fill(rgbx(255, 255, 255, 255))
+    image_app.run(image_app.App(nodeId: 3.NodeId, scene: ui.scene, frameConfig: ui.owner.frameConfig,
+      appConfig: image_app.AppConfig(image: photo, placement: "center", blendMode: "normal")),
+      ExecutionContext(scene: ui.scene, image: expected.view(100, 10, 100, 100), hasImage: true))
+    check same(canvas, expected)
+    check canvas[150, 40].r > 0x90 and canvas[150, 70].r < 0x60 # and fitted it was
+
   test "frameos.picture is the New image app's picture, and placeImage with a placement is Render Image":
     # A picture the size the app asks for, in a color at an opacity, placed
     # in the canvas at a corner with offsets and under a blend mode: the two
@@ -403,6 +476,22 @@ suite "the canvas of the render":
         blendMode: blend)), ExecutionContext(scene: ui.scene, image: expected, hasImage: true))
       checkpoint placement & " " & blend
       check same(canvas, expected)
+
+  test "the blend modes by name are the Render Image app's":
+    # Written out: the app and frameos.placeImage both ask blendOf, so the
+    # comparisons above would not see a name that went to another mode.
+    for (name, mode) in [("normal", NormalBlend), ("overwrite", OverwriteBlend), ("darken", DarkenBlend),
+        ("multiply", MultiplyBlend), ("color-burn", ColorBurnBlend), ("lighten", LightenBlend),
+        ("screen", ScreenBlend), ("color-dodge", ColorDodgeBlend), ("overlay", OverlayBlend),
+        ("soft-light", SoftLightBlend), ("hard-light", HardLightBlend), ("difference", DifferenceBlend),
+        ("exclusion", ExclusionBlend), ("hue", HueBlend), ("saturation", SaturationBlend), ("color", ColorBlend),
+        ("luminosity", LuminosityBlend), ("mask", MaskBlend), ("inverse-mask", SubtractMaskBlend),
+        ("exclude-mask", ExcludeMaskBlend)]:
+      checkpoint name
+      check blendOf(name) == mode
+    for name in ["", "nope", "mas", "masks", "color-", "exclude-mask ", "Normal", "hue\0saturation"]:
+      checkpoint name
+      check blendOf(name) == NormalBlend
 
   test "a picture placed into a picture, and a picture without a size or a color":
     var ui = newUi("""

@@ -226,7 +226,16 @@
   and a `<Scene>` are returned over the painted canvas, so they keep their
   handlers and rhythm. An app that takes the canvas places the panel's
   automatic fit itself (`ExecutionContext.fitByApp`: a picture where it is
-  placed, text and fills left as drawn).
+  placed, text and fills left as drawn). Pictures handed from node to node
+  are the apps' code the same way: `frameos.picture` is New image's
+  `filledImage`, `frameos.placeImage` Render Image's `utils/place_image.nim`
+  (placements, offsets, blend modes, the fit on the rectangle drawn).
+  **The test runs every graph again as a board** (`asBoard`: the fit on
+  with a palette, memory for two pictures of the canvas, a device's
+  decodes): what a picture's size is held to and which rectangle is fitted
+  show there alone, never on a host with the fit off and memory to spare
+  (a canvas-sized picture held to a decode's third of memory was 1.9 s a
+  render on an E1002 and no host test moved).
 - It writes a graph whole or refuses it by node (`problems`), never an
   approximation: a node gets written when its app-side form draws the same,
   with a fixture, and what cannot be the same (an error's picture, a UI's

@@ -63,10 +63,16 @@ when defined(frameosEmbedded):
 proc scaleAndDrawImage*(targetImage: Image, srcImage: Image, scalingMode: string, offsetX: int = 0,
     offsetY: int = 0, blendMode: BlendMode = OverwriteBlend) {.raises: [PixieError].}
 
-proc decodeOutputMaxPixels*(): int =
+proc decodeOutputMaxPixels*(plain = false): int =
   ## Largest decoded-output pixel count the current memory headroom allows;
   ## 0 = unknown/unlimited. The output takes 4 bytes per pixel and shares
-  ## the headroom with decode intermediates and the canvas.
+  ## the headroom with decode intermediates and the canvas. `plain`: a
+  ## picture nothing is decoded into (New image, Resize image's,
+  ## frameos.picture), which has no intermediates and may be as large as
+  ## the block there is. Held to a decode's third, a picture the size of an
+  ## 800x480 canvas came out smaller on an 8 MB board, and placing it was a
+  ## stretch of every pixel: 1.4 s of a render that takes 0.1 (the reTerminal
+  ## E1002, 2026-12-09).
   ## On an ESP32-class runtime a 0 from availableRenderBytes is nothing left
   ## under the reserve, not "unknown": the floor then. Read as unlimited, it
   ## let a JS app's 800x480 SVG ask for 1.5 MB with 1.1 MB free on the
@@ -75,16 +81,16 @@ proc decodeOutputMaxPixels*(): int =
   let available = availableRenderBytes()
   if available <= 0:
     return if runsAsEmbedded(): FloorPixels else: 0
-  max(FloorPixels, (available div 3) div 4)
+  max(FloorPixels, (if plain: available else: available div 3) div 4)
 
 proc displayDecodeDimensions*(sourceWidth, sourceHeight: int,
     maxEdge = DisplayDecodeMaxEdge,
-    maxPixels = DisplayDecodeMaxPixels): tuple[width: int, height: int] =
+    maxPixels = DisplayDecodeMaxPixels, plain = false): tuple[width: int, height: int] =
   if sourceWidth <= 0 or sourceHeight <= 0:
     raise newException(PixieError, "Invalid image dimensions")
 
   var effectiveMaxPixels = maxPixels
-  let budgetPixels = decodeOutputMaxPixels()
+  let budgetPixels = decodeOutputMaxPixels(plain)
   if budgetPixels > 0 and (effectiveMaxPixels <= 0 or budgetPixels < effectiveMaxPixels):
     effectiveMaxPixels = budgetPixels
 
@@ -125,19 +131,22 @@ proc scaledFitPlacement*(fit: ScaledDecodeFit): string =
   of fitBottomCenter: "bottom-center"
   of fitBottomRight: "bottom-right"
 
-proc boundedRequestedDimensions*(width, height: int): tuple[width: int, height: int] =
+proc boundedRequestedDimensions*(width, height: int, plain = false): tuple[width: int, height: int] =
   ## A scene-requested raster size (an SVG's `width`/`height`, a plain
   ## canvas) held to the same ceiling as a decoded image: DisplayDecodeMaxEdge
   ## and the live decode budget. A JS app asking for a 20000x20000 canvas
   ## used to be an allocation failure — on the ESP32 an abort, not an error.
-  displayDecodeDimensions(max(1, width), max(1, height))
+  ## `plain`: a picture nothing is decoded or rasterized into
+  ## (decodeOutputMaxPixels).
+  displayDecodeDimensions(max(1, width), max(1, height), plain = plain)
 
 proc filledImage*(width, height: int, color: Color, opacity: float): Image =
   ## The New image app's picture, for the app and for `frameos.picture`:
-  ## `width` x `height`, a size asked for and so held to what a decoded
-  ## picture may be (a failed allocation is the whole frame), filled with
-  ## `color`, at `opacity` when that is not 1; clear at none.
-  let (boundedWidth, boundedHeight) = boundedRequestedDimensions(width, height)
+  ## `width` x `height`, a size asked for and so held to the edge a decoded
+  ## picture may have and to the memory there is (a failed allocation is the
+  ## whole frame), filled with `color`, at `opacity` when that is not 1;
+  ## clear at none.
+  let (boundedWidth, boundedHeight) = boundedRequestedDimensions(width, height, plain = true)
   result = newImage(boundedWidth, boundedHeight)
   var fill = color
   if opacity != 1.0:

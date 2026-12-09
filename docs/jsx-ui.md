@@ -691,7 +691,11 @@ export function get(app) {
 - **`frameos.picture(width, height, color, opacity)`** is a picture of this
   render of the app's own, as the New image app makes one
   (`utils/image.nim` `filledImage`): the panel's pixels, the canvas's size
-  without one, clear without a color. Every call above draws into it (a
+  without one, clear without a color. One that render memory has no room
+  for is made smaller, in its proportions (a decode is held to a third of
+  that memory, a picture nothing is decoded into to all of it: held to the
+  third, one the size of the canvas came out smaller on an 8 MB board and
+  was drawn stretched, 1.4 s a render). Every call above draws into it (a
   `box` there in the app's pixels, text at the render scale, as in the
   canvas), and it is placed with `placeImage` or returned. It is gone with
   the render: what stays between renders is a canvas with a key.

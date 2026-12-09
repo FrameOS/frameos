@@ -1702,6 +1702,7 @@
         "height": 120
       },
       "photo": true,
+      "board": "a UI that waits is drawn after the app's painting, with no fit; the graph's image node fitted it",
       "scene": {
         "id": "tests/graph-to-app/caption",
         "name": "Caption",
@@ -1959,6 +1960,7 @@
         "width": 200,
         "height": 120
       },
+      "board": "a UI that waits is drawn after the app's painting, with no fit; the graph's image node fitted it",
       "scene": {
         "id": "tests/graph-to-app/layers",
         "name": "Layers",
@@ -2787,6 +2789,7 @@
         "width": 200,
         "height": 120
       },
+      "board": "a UI that waits is drawn after the app's painting, with no fit; the graph's image node fitted it",
       "scene": {
         "id": "tests/graph-to-app/mixed",
         "name": "Mixed",
@@ -4262,6 +4265,7 @@
           ]
         }
       ],
+      "board": "the graph left a photo a device decoded into its cell unfitted beside a scene (the scene's rectangle, in the canvas's pixels, was taken out of the cell's); the app fits it",
       "scene": {
         "id": "tests/graph-to-app/beside",
         "name": "Beside",
