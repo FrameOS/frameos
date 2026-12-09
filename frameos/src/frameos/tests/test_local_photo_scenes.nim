@@ -21,6 +21,7 @@ import std/[json, os, sets, strutils, tables, unittest]
 import pixie
 import ../interpreter
 import ../planner
+import ../scene_app
 import ../types
 import ../utils/resample
 import ../js_runtime/app_runtime
@@ -147,13 +148,20 @@ export function get(app) {
 """
 
 proc probe(permissions: seq[string]): string =
-  $(%*[{"id": "tests/photos/probe", "name": "probe", "app": "probe",
+  ## With the planner off, the graph the scene stands for: a scene that is one
+  ## app is offered its canvas whatever the planner says (runSceneApp).
+  let scenes = %*[{"id": "tests/photos/probe", "name": "probe", "app": "probe",
     "settings": {"backgroundColor": "#000000"},
     "fields": [{"name": "ask", "type": "string", "value": ""}, {"name": "path", "type": "string", "value": ""},
       {"name": "answer", "type": "json", "value": ""}],
     "apps": {"probe": {"sources": {"app.tsx": ProbeApp,
       "config.json": $(%*{"name": "Probe", "category": "data", "permissions": permissions,
-        "output": [{"name": "image", "type": "image"}]})}}}}])
+        "output": [{"name": "image", "type": "image"}]})}}}}]
+  if not imageFusionEnabled:
+    scenes[0]["nodes"] = sceneAppNodes("probe")
+    scenes[0]["edges"] = sceneAppEdges()
+    scenes[0].delete("app")
+  $scenes
 
 proc ask(permissions: seq[string], state: JsonNode, sandbox = "", renderScale = 0.0): tuple[answer: JsonNode, image: Image] =
   let scene = start(probe(permissions), state, sandbox = sandbox, renderScale = renderScale)

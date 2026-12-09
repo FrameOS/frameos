@@ -10,12 +10,15 @@
 ## rectangle of the canvas, and the canvas is what the app gets back.
 ## With the planner off no canvas is offered: on a host the app's picture is
 ## placed in one of the canvas's size, and the scene draws the same
-## (docs/value-pipeline.md, principle 4).
+## (docs/value-pipeline.md, principle 4). A scene that is one app is offered
+## its canvas whatever the planner says (interpreter.runSceneApp), so with
+## the planner off it is rendered as the graph it stands for.
 
 import std/[base64, json, os, strutils, tables, unittest]
 import pixie
 import ../interpreter
 import ../planner
+import ../scene_app
 import ../types
 import ../utils/app_images
 import ../utils/asset_colors
@@ -183,12 +186,25 @@ proc graph(placement: string): string =
       {"id": "e2", "source": "photo", "sourceHandle": "fieldOutput", "target": "image",
         "targetHandle": "fieldInput/image"}]}])
 
+proc asGraph(compactScenes: string): string =
+  ## The scenes that are one app written as the graph each stands for
+  ## (scene_app.nim), which the planner offers a canvas or not.
+  let scenes = parseJson(compactScenes)
+  for scene in scenes:
+    let app = sceneAppKey(scene)
+    if app.len > 0:
+      scene["nodes"] = sceneAppNodes(app)
+      scene["edges"] = sceneAppEdges()
+      scene.delete("app")
+  $scenes
+
 proc renderScene(scenes: string, fit: string, device: bool, url = "", renderScale = 0.0): Image =
   asDevice = device
   fitsAsked = @[]
   intoTarget = @[]
   targets = @[]
-  let inputs = parseInterpretedSceneInputs(scenes, SceneFiles(kind: sfResident))
+  let inputs = parseInterpretedSceneInputs(if imageFusionEnabled: scenes else: asGraph(scenes),
+    SceneFiles(kind: sfResident))
   var uploaded = initTable[SceneId, ExportedInterpretedScene]()
   for id, exported in buildInterpretedScenes(inputs):
     uploaded[id] = exported
