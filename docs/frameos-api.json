@@ -786,7 +786,20 @@
                   ]
                 },
                 {"name": "height", "kind": "number", "ts": "number", "optional": true},
-                {"name": "fit", "kind": "string", "ts": "\"cover\" | \"contain\"", "optional": true}
+                {
+                  "name": "fit",
+                  "kind": "string",
+                  "ts": "\"cover\" | \"contain\" | \"stretch\" | \"center\"",
+                  "optional": true,
+                  "comment": [
+                    "With keep and a size: how the picture fills that size (\"cover\" by default). Without keep (FrameOS 2026.12.3+):",
+                    "how the picture the app returns is placed in the canvas or box it is drawn on, by the app instead of what",
+                    "draws it: cover fills it and crops, contain shows the whole picture with the scene's background beside it,",
+                    "stretch fills it out of shape, center puts it in the middle at its own size (one larger than the canvas is",
+                    "made smaller until it covers it). Cover, contain and stretch are still decoded straight into the canvas,",
+                    "never a second one. A scene that is one app says this; without it such a scene's picture is stretched."
+                  ]
+                }
               ]
             }
           ],
@@ -801,6 +814,26 @@
               {"name": "exif", "kind": "object", "ts": "Record<string, any>", "optional": true},
               {"name": "exifSummary", "kind": "string", "ts": "string", "optional": true}
             ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "qr",
+      "signatures": [
+        {
+          "doc": [
+            "A text's QR code (a URL, \"tel:+3212345678\") as one SVG path in a box of size modules a side (FrameOS 2026.12.3+):",
+            "draw <path d={path} fill=\"#000\" /> in an svg whose viewBox is -2 -2 (size + 4) (size + 4), on a light ground,",
+            "which that viewBox leaves two modules of around the code. Its edges are sharp where a module is a whole number",
+            "of the panel's pixels: a side of n * (size + 4) / app.frame.scale px. null for a text too long for a code",
+            "(about 2900 bytes)."
+          ],
+          "docStyle": "block",
+          "args": [{"name": "text", "kind": "string", "ts": "string"}],
+          "returns": {
+            "kind": "object",
+            "ts": "{ size: number; path: string } | null"
           }
         }
       ]
@@ -840,10 +873,15 @@
       "signatures": [
         {
           "doc": [
-            "Draws SVG (JSX: <line>, <circle>, <path>, <polyline>, <g>, an <svg viewBox>; or markup) into a canvas, over what is there."
+            "Draws SVG (JSX: <line>, <circle>, <path>, <polyline>, <g>, an <svg viewBox>; or markup) into a canvas, over what",
+            "is there. Also into a picture fetchImage or loadAssetImage returned this render and did not keep, before the app",
+            "returns it (FrameOS 2026.12.3+): a caption over a photo, drawn where the photo is, with no second canvas. There",
+            "JSX in a <div> is a UI, laid out over the whole picture by its classes (a band along the bottom, the caption in",
+            "it); its handlers do nothing."
           ],
+          "docStyle": "block",
           "args": [
-            {"name": "canvas", "kind": "canvas", "ts": "FrameOSCanvasRef"},
+            {"name": "canvas", "kind": "canvas", "ts": "FrameOSCanvasRef | FrameOSImageRef"},
             {"name": "content", "kind": "element", "ts": "FrameOSElement | string"}
           ],
           "returns": {"kind": "boolean", "ts": "boolean"}
@@ -1302,7 +1340,8 @@
             "An image file of the assets folder. With width and height it is decoded at that size (a JPEG scaled as it",
             "decodes) and keep holds it for later renders, as fetchImage's options do (FrameOS 2026.11.8+). With neither,",
             "the picture an app returns is decoded straight into the canvas it is drawn on where the runtime offers one,",
-            "as fetchImage's is: a full-screen photo never costs a second canvas (FrameOS 2026.11.12+)."
+            "as fetchImage's is: a full-screen photo never costs a second canvas (FrameOS 2026.11.12+), and fit places it",
+            "there as fetchImage's fit does (FrameOS 2026.12.3+)."
           ],
           "wrap": true,
           "args": [
@@ -1315,7 +1354,7 @@
                 {"name": "keep", "kind": "boolean", "ts": "boolean", "optional": true},
                 {"name": "width", "kind": "number", "ts": "number", "optional": true},
                 {"name": "height", "kind": "number", "ts": "number", "optional": true},
-                {"name": "fit", "kind": "string", "ts": "\"cover\" | \"contain\"", "optional": true},
+                {"name": "fit", "kind": "string", "ts": "\"cover\" | \"contain\" | \"stretch\" | \"center\"", "optional": true},
                 {
                   "name": "entry",
                   "kind": "string",

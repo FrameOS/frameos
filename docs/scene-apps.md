@@ -2,7 +2,7 @@
 
 Most scenes are one JSX or JavaScript app drawn whole: a `render` event, the
 app, and `render/image` stretching the app's picture over the canvas. Such a
-scene is written as the app it is, and of the repo's 169 sample scenes 128
+scene is written as the app it is, and of the repo's 169 sample scenes 146
 are ([The samples](#the-samples)):
 
 ```json
@@ -124,7 +124,7 @@ scene reads `app.state`.
 
 ## The samples
 
-A sample that is one app is written as one: 128 of the 169 scenes under
+A sample that is one app is written as one: 146 of the 169 scenes under
 `repo/scenes`, and the playground's Welcome. 100 of them were exactly the
 graph above. 11 were that graph with the scene's state wired into the app's
 own fields by state nodes (Color cycling, Countdown, DVD Logo Bounce,
@@ -140,6 +140,29 @@ apps of the scene's own in a row, rebuilt as the one that draws:
   typographic clock);
 - an event node, a small logic app and a `dispatch` of `render` beside the
   picture (Map's mouse wheel, Chess puzzle of the day's button).
+
+8 were built from built-in apps and code nodes, or from an app of
+`repo/apps` set up by its node, and are written again as one app:
+
+- text drawn by `render/text` from code nodes, with state set by
+  `logic/setAsState` on a key or a render (Counter, Render Counter, Keyboard
+  test), or from a download (Github stars: `data/downloadUrl`,
+  `data/parseJson`) or an app's reply (MiniGPT), or a calendar's events as
+  caret text (iCal agenda): the app draws its own text, as an `<svg>` or a
+  JSX block;
+- a `repo/apps` picture app with the scene's state wired into its fields
+  (Chart, Calendar): the scene's copy of that app, taking those fields from
+  the scene.
+
+10 were a photo placed by `render/image`, or needed a QR code, and are one
+app since an app can place its own photo, draw over it and make a QR code
+(2026.12.3):
+
+- a photo app under an image node with a placement (Google Photos, Immich,
+  Image from URL, and the six gallery scenes of `repo/scenes/gallery`): the
+  scene's copy of the app, saying `fit` to `frameos.fetchImage`;
+- pictures of `data/qr` handed to a panel (Emergency card): the panel draws
+  `frameos.qr`'s path.
 
 What a node did for such an app, the app does:
 
@@ -165,17 +188,56 @@ What a node did for such an app, the app does:
   `context.payload` (the button's `action`), the logic app its body, and the
   `dispatch` of `render` its `return true`;
 - what one app set in the scene's state for the next to read is read after
-  it is set: the calendars call their feed before they read `sampleEvents`.
+  it is set: the calendars call their feed before they read `sampleEvents`;
+- `render/text` is the app's own text, sized from the room it has
+  (`context.imageWidth`, the panel over the render scale), where
+  `overflow: fit-bounds` shrank a size that did not fit; `logic/setAsState`
+  is `frameos.setState`, and a private field only the nodes wrote and read
+  is gone with them (Github stars' `response`, iCal agenda's `events`);
+- `logic/nextSleepDuration` fed by the scene's refresh-interval field is
+  nothing: that field is the interval already (refresh_interval.nim);
+- a `repo/apps` app set up by its node keeps its `config.json`: what the
+  node's config set is the default there (Chart's axis color, a gallery's
+  category), and a field a state node fed is taken from `app.state` over
+  `app.config`, where the scene has it, so the app's own tests, which set
+  `config`, still hold;
+- `render/image`'s placement is the photo's `fit`:
+  `frameos.fetchImage(url, { fit })`, still decoded straight into the canvas
+  on an ESP32 (docs/jsx-ui.md "A photo that is the picture"). A scene field
+  that fed the placement (Google Photos' Fit, Image from URL's Scaling mode)
+  is read from `app.state`, and one that fed the image node's background
+  has the role `backgroundColor`;
+- a picture the app holds between renders (the gallery scenes, on a frame
+  that stays awake) is an `<img className="w-full h-full object-cover">` of
+  the kept picture, placed at every render in the canvas as it is by then;
+  such an app is `.tsx`, is told its canvas in the render scale's pixels,
+  and asks its server for the panel's (times `app.frame.scale`);
+- `render/text` over a photo is `frameos.draw(photo.image, <div>...</div>)`
+  before the app returns the photo: a band with the text in it (Image from
+  URL's address), no outline around the letters;
+- a `data/qr` picture is `frameos.qr(text)`'s path in an `<svg>`, a module
+  a whole number of the panel's pixels.
+
+A sample that calls what a runtime before it does not have says so in its
+`template.json` (`frameosVersion`: these ten say 2026.12.3), and where it
+can it still draws there: the Emergency card leaves its codes out without
+`frameos.qr`, and a photo whose `fit` an older runtime does not read is
+asked of its server at the canvas's size and shape (the galleries, Google
+Photos' cover).
 
 A field of the app's own that no scene sets stays in its `config.json` at
 its default: a test's knob (`seed`, `msPerRender`, a clock's `at`), set by a
 test or by the node of a scene written as a graph for it
 (`e2e/scenes/pixelToys.json`, `jsxSquareKitchenSink.json`).
 
-A new sample that is one app is written this way, and so is one that is a
-few apps of its own in a row. The samples that are still graphs are the ones
-built from built-in apps and code nodes (text, split, download, QR), an app
-from `repo/apps` set up by its node's config, or scenes inside a scene.
+A new sample is written this way. The 23 that are still graphs need
+something an app cannot do yet, a decision, or only their rewrite:
+`render/split` around pictures and scenes inside a scene (Split screen's
+five, Split agenda, Weather, XKCD, Story, Tarot and Word of the day), a
+folder of pictures on the frame (SD card image: `data/localImage`), a
+screenshot of a web page, a camera's snapshot, and the photos with a caption
+or generated text that an app can draw now (Unsplash image, Wikimedia
+Commons, OpenAI image, the painted and AI samples).
 
 Where a sample goes straight to a device, it goes as that device's runtime
 reads it: a plane's install is lowered at the push like any scene, the

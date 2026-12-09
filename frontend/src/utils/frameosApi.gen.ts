@@ -267,7 +267,13 @@ export const frameosDeclarations = `declare const frameos: {
       // With keep: the size to decode it at, in the canvas's pixel format (a host decodes at the picture's own size).
       width?: number;
       height?: number;
-      fit?: "cover" | "contain";
+      // With keep and a size: how the picture fills that size ("cover" by default). Without keep (FrameOS 2026.12.3+):
+      // how the picture the app returns is placed in the canvas or box it is drawn on, by the app instead of what
+      // draws it: cover fills it and crops, contain shows the whole picture with the scene's background beside it,
+      // stretch fills it out of shape, center puts it in the middle at its own size (one larger than the canvas is
+      // made smaller until it covers it). Cover, contain and stretch are still decoded straight into the canvas,
+      // never a second one. A scene that is one app says this; without it such a scene's picture is stretched.
+      fit?: "cover" | "contain" | "stretch" | "center";
     }
   ): {
     image: FrameOSImageRef | null;
@@ -278,6 +284,14 @@ export const frameosDeclarations = `declare const frameos: {
     exif?: Record<string, any>;
     exifSummary?: string;
   };
+  /**
+   * A text's QR code (a URL, "tel:+3212345678") as one SVG path in a box of size modules a side (FrameOS 2026.12.3+):
+   * draw <path d={path} fill="#000" /> in an svg whose viewBox is -2 -2 (size + 4) (size + 4), on a light ground,
+   * which that viewBox leaves two modules of around the code. Its edges are sharp where a module is a whole number
+   * of the panel's pixels: a side of n * (size + 4) / app.frame.scale px. null for a text too long for a code
+   * (about 2900 bytes).
+   */
+  qr(text: string): { size: number; path: string } | null;
   /** Lets a picture fetchImage kept ({ keep: true }) go. False for one that was not kept, or is gone. */
   releaseImage(image: FrameOSImageRef | { image: FrameOSImageRef | null } | null): boolean;
   /**
@@ -286,8 +300,14 @@ export const frameosDeclarations = `declare const frameos: {
    * lives (4 at most). Its fresh is true the render it was made: draw your record into it again then.
    */
   canvas(key: string, width: number, height: number, color?: string): FrameOSCanvasRef | null;
-  /** Draws SVG (JSX: <line>, <circle>, <path>, <polyline>, <g>, an <svg viewBox>; or markup) into a canvas, over what is there. */
-  draw(canvas: FrameOSCanvasRef, content: FrameOSElement | string): boolean;
+  /**
+   * Draws SVG (JSX: <line>, <circle>, <path>, <polyline>, <g>, an <svg viewBox>; or markup) into a canvas, over what
+   * is there. Also into a picture fetchImage or loadAssetImage returned this render and did not keep, before the app
+   * returns it (FrameOS 2026.12.3+): a caption over a photo, drawn where the photo is, with no second canvas. There
+   * JSX in a <div> is a UI, laid out over the whole picture by its classes (a band along the bottom, the caption in
+   * it); its handlers do nothing.
+   */
+  draw(canvas: FrameOSCanvasRef | FrameOSImageRef, content: FrameOSElement | string): boolean;
   /** Fills a canvas with color (white by default). */
   clear(canvas: FrameOSCanvasRef, color?: string): boolean;
   /**
@@ -408,14 +428,15 @@ export const frameosDeclarations = `declare const frameos: {
   /** An image file of the assets folder. With width and height it is decoded at that size (a JPEG scaled as it
    * decodes) and keep holds it for later renders, as fetchImage's options do (FrameOS 2026.11.8+). With neither,
    * the picture an app returns is decoded straight into the canvas it is drawn on where the runtime offers one,
-   * as fetchImage's is: a full-screen photo never costs a second canvas (FrameOS 2026.11.12+). */
+   * as fetchImage's is: a full-screen photo never costs a second canvas (FrameOS 2026.11.12+), and fit places it
+   * there as fetchImage's fit does (FrameOS 2026.12.3+). */
   loadAssetImage(
     path: string,
     options?: {
       keep?: boolean;
       width?: number;
       height?: number;
-      fit?: "cover" | "contain";
+      fit?: "cover" | "contain" | "stretch" | "center";
       /** A picture inside a ZIP file (an EPUB's illustration or cover), as readAsset's entry (FrameOS 2026.11.11+). */
       entry?: string;
       /** With entry and a size: the colour under the picture's transparent parts (FrameOS 2026.11.11+). */

@@ -56,7 +56,9 @@ let networkApps = toHashSet([
   # tiles (maps.frameos.net) and The news, painted's BBC feed the same way
   "weatherDial", "weatherHorizon", "weatherWords", "weatherWindow",
   "weatherYearChart", "worldClock", "sunAndMoon", "weatherPainter",
-  "map", "newsPainter"
+  "map", "newsPainter",
+  # the Github stars sample's own JS app: GitHub's API for the default repository
+  "githubStars"
 ])
 let hostOnlyApps = toHashSet(["chromiumScreenshot", "rstpSnapshot"])
 # Samples on the network whose app has a generic keyword, so networkApps

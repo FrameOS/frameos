@@ -224,9 +224,9 @@ const SamplesDir = "../repo/scenes/samples"
 let skipTemplates = toHashSet(["Gallery", "Scene store", "Browser", "Flights Above Me",
   "Transit departures (Boston, USA)", "Transit departures (GTFS-Realtime, any country)",
   "Transit departures (London, UK)", "Transit departures (Norway)",
-  # Open-Meteo, Lichess and the map tiles answer with no key
+  # Open-Meteo, Lichess, the map tiles and GitHub answer with no key
   "Weather dial", "Weather horizon", "Weather in words", "Weather window", "Weather year",
-  "World clock", "Sun and moon", "Chess puzzle of the day", "Map"])
+  "World clock", "Sun and moon", "Chess puzzle of the day", "Map", "Github stars"])
 
 putEnv("FRAMEOS_E2E_FIXED_EPOCH", "1767225600")
 availableRenderBytesOverride = 8 * 1024 * 1024
