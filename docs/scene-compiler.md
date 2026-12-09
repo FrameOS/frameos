@@ -211,6 +211,27 @@ A scene's runtime or context closes with the scene, and the garbage
 collector runs right after, so the next scene gets the memory.
 frame.json's `js` ceilings are applied to a live runtime in place.
 
+While an app's module compiles on an ESP32 its runtime runs no collection
+(`holdCollections` / `releaseCollections` in `burrito.nim`, around the
+compile in `app_runtime.ensureReady`). What a compile allocates stays, so a
+pass in the middle of it walks the whole heap and frees nothing, and the
+first scene after a boot got two: QuickJS collects when the heap passes a
+threshold that starts at 256 KB and is half again the heap after each pass,
+and a start takes the heap through both. On a SenseCAP opening the
+Calculator in the Windows 98 desktop (2026-12-09, a collection counter on
+the debug render line, three starts a build, builds in turn) the passes
+came at 291 and 437 KB, 10.8 and 28.8 ms, and freed nothing; held, that
+first render is 1,716 → 1,662 ms and its compile 689 → 647 ms (builds
+without the counter: 1,710 → 1,664 ms). The threshold afterwards is what a
+pass would have left (half again the heap: 647 KB, 656 before) and never
+lower than the compile found it, so the hold takes passes away and adds
+none: QuickJS has no reader for its threshold, and the firmware's copy of
+quickjs.c gets one (`fos_js_gc_threshold`, the component's CMakeLists.txt).
+A switch to another scene later ran no pass before or after: the threshold
+is past its heap by then. Held only with 2 MB of render memory free and a
+heap under 1 MB: short of memory, or with a megabyte that may be garbage, a
+pass is worth what it frees. The image: +240 B.
+
 ## JS apps run in the scene's context
 
 A scene's JS apps run in the context its program runs in, all of them
