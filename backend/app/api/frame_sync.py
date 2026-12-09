@@ -919,6 +919,50 @@ def _restore_write_only_secrets(remote_frame: dict[str, Any], backend_frame: Fra
     return restore(remote_frame, backend_view, top=True)
 
 
+def _scenes_as_stored(remote_scenes: list[Any], frame: Frame) -> None:
+    """A frame holds each scene in the form its runtime is sent
+    (`scenes_for_frame`: a graph written as an app for a runtime that reads
+    the calls, docs/graph-to-app.md; a scene that is one app as its graph for
+    an older one). A scene it holds exactly as this backend sends it is the
+    backend's scene: the stored one takes its place here, in place, so the
+    form is no change to sync and no merge stores a written app over the
+    graph its owner draws."""
+    stored = {
+        scene.get("id"): scene for scene in (frame.scenes or []) if isinstance(scene, dict) and scene.get("id")
+    }
+    if not stored:
+        return
+    # As the runtime the backend knows of is sent it, and as the current one
+    # is: the frame may have been updated since it last said its version.
+    versions: list[str | None] = [frame_runtime_version(frame)]
+    if versions[0] is not None:
+        versions.append(None)
+    differing: list[tuple[int, dict[str, Any]]] = []
+    for index, remote in enumerate(remote_scenes):
+        mine = stored.get(remote.get("id")) if isinstance(remote, dict) else None
+        if mine is not None and not _scene_sync_values_equal(mine, remote):
+            differing.append((index, mine))
+    for version in versions:
+        if not differing:
+            break
+        # All of them at once: a graph not converted yet is a node process.
+        sent = scenes_for_frame([mine for _, mine in differing], version)
+        if not isinstance(sent, list) or len(sent) != len(differing):
+            continue
+        left = []
+        for (index, mine), as_sent in zip(differing, sent):
+            remote = remote_scenes[index]
+            if (
+                isinstance(as_sent, dict)
+                and as_sent.get("app") == remote.get("app")
+                and _scene_sync_values_equal(as_sent, remote)
+            ):
+                remote_scenes[index] = copy.deepcopy(mine)
+            else:
+                left.append((index, mine))
+        differing = left
+
+
 async def _load_live_frame_api_payload(
     frame: Frame, redis: Redis, fetch_frame_http_bytes: FrameFetch
 ) -> dict[str, Any]:
@@ -939,6 +983,7 @@ async def _load_live_frame_api_payload(
         # in the form the backend stores, so that is not a change to sync.
         if isinstance(remote_frame, dict) and isinstance(remote_frame.get("scenes"), list):
             retire_apps_in_scenes(remote_frame["scenes"])
+            _scenes_as_stored(remote_frame["scenes"], frame)
         return _restore_write_only_secrets(remote_frame, frame)
     # Whatever answered on that address does not get its body relayed to the
     # browser; a structured `detail`/`error` from a FrameOS runtime does.

@@ -178,7 +178,12 @@ proc readOrigins(): seq[Origin] =
         result.add origin
 
 proc storeScenes(store: string): tuple[scenes: seq[JsonNode], error: string] =
-  let (body, error) = get(storeBase() & "/api/store/scenes/" & encodeUrl(store) & "/scenes.json", ScenesMaxBytes)
+  # `runtime`: the store answers the scenes as this runtime reads them (a
+  # scene that is one app as it is written, a graph as the app written from
+  # it: docs/graph-to-app.md "Sent to a frame"). A caller that does not say
+  # is taken for any runtime there ever was, and gets graphs.
+  let (body, error) = get(storeBase() & "/api/store/scenes/" & encodeUrl(store) & "/scenes.json?runtime=" &
+    encodeUrl(installedFrameOSVersion()), ScenesMaxBytes)
   if error.len > 0:
     return (@[], error)
   for scene in parseJson(body).getElems():

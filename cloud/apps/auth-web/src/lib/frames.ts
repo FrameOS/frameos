@@ -36,7 +36,7 @@ import { readVoicePermissions } from "./voice-permissions";
 import { commandTtlForFrame } from "./frame-sleep";
 import { deployProgressKindForCommand, startDeployProgress } from "./deploy-progress";
 import { requiredSettingsForScenes } from "../../../../../frontend/src/sceneWorkspace/lib/preview-settings";
-import { scenesForFrame } from "./retired-apps";
+import { runtimeScenesForFrame, scenesForFrame, scenesForRuntime } from "./retired-apps";
 import { withStoreSceneOrigin } from "./scene-origin";
 import { sceneEventMapsOf, withSceneEventMaps } from "./scene-event-map";
 import { sceneLayoutsOf, versionIsLayout, withSceneLayouts } from "./scene-layouts";
@@ -2245,7 +2245,13 @@ export async function buildScenesPayloadForFrame(
     // assignment row across versions, never part of the published bytes.
     // ...and the layout that install wears, written on as `layout` the same
     // way (scene-layouts.ts).
-    const stamped = scenesForFrame(
+    // ...and, for a runtime that reads the calls, each graph as the app
+    // written from it (docs/graph-to-app.md "Sent to a frame"). The service
+    // keys a scene asks for are read before that, off the scene with the apps
+    // this runtime has: every app node of a graph, whether a flow reaches it
+    // or not, which is what the owner was told and granted against. The
+    // written app declares the nodes that run.
+    const forRuntime = scenesForRuntime(
       withSceneLayouts(
         withSceneEventMaps(
           withStoreSceneOrigin(
@@ -2266,10 +2272,12 @@ export async function buildScenesPayloadForFrame(
       ),
       targetVersion,
     );
+    const declaredSettingsGroups = declaredServiceSettingGroups(forRuntime);
+    const stamped = runtimeScenesForFrame(forRuntime, targetVersion);
     scenes.push(...stamped);
     sceneNames.push(assignment.sceneName);
     assignmentGroups.push({
-      declaredSettingsGroups: declaredServiceSettingGroups(stamped),
+      declaredSettingsGroups,
       grantedSettingsGroups: assignment.grantedSettingsGroups,
       id: assignment.id,
       isLayout: versionIsLayout(stamped),

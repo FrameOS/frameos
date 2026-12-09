@@ -27,6 +27,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Iterable
 
+from app.utils.graph_to_app import scenes_for_graph_app_runtime
 from app.utils.scene_app import scenes_for_scene_app_runtime
 from app.utils.versions import version_tuple
 
@@ -406,7 +407,10 @@ def strip_app_test_files(scenes: list) -> list:
 
 
 def scenes_for_runtime(scenes: Any, runtime_version: str | None) -> list:
-    """A copy of `scenes` as a runtime of `runtime_version` must receive them."""
+    """A copy of `scenes` with the apps and the form (`app`, or its graph) a
+    runtime of `runtime_version` reads. What a runtime is sent is
+    `scenes_for_frame`, which also writes each graph as an app for one that
+    reads the calls."""
     result = copy.deepcopy(scenes) if isinstance(scenes, list) else []
     # A scene that is one app goes to an older runtime as its graph, before
     # the restore below walks the nodes (docs/scene-apps.md).
@@ -418,10 +422,16 @@ def scenes_for_runtime(scenes: Any, runtime_version: str | None) -> list:
 
 
 def scenes_for_frame(scenes: Any, runtime_version: str | None) -> list:
-    """What any frame is sent: scenes_for_runtime without the apps' test
-    files, which run in the editor and never on a frame (a frame's code
-    editor saving a scene back keeps the plane's, keep_app_test_files)."""
-    return strip_app_test_files(scenes_for_runtime(scenes, runtime_version))
+    """What any frame is sent, and what this backend's own renderer runs:
+    scenes_for_runtime, each graph as the app the shared converter writes
+    from it for a runtime that reads the calls (last: the apps it reads are
+    the ones that runtime has; docs/graph-to-app.md "Sent to a frame"), and
+    without the apps' test files, which run in the editor and never on a
+    frame (a frame's code editor saving a scene back keeps the plane's,
+    keep_app_test_files)."""
+    return strip_app_test_files(
+        scenes_for_graph_app_runtime(scenes_for_runtime(scenes, runtime_version), runtime_version)
+    )
 
 
 scenes_for_embedded_runtime = scenes_for_frame

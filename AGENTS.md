@@ -206,8 +206,19 @@
   scene's node graph as a scene that is one app, on the public `frameos`
   API: greenfield's "lowering" (steps 1.6 and 1.7), the way the graph's
   runtime leaves a frame. ("Lowered" in scene-apps.md is the other way, an
-  app as three nodes for an old runtime.) Nothing calls it yet: no plane,
-  no editor, no frame. **One file for every place a scene is**: it imports
+  app as three nodes for an old runtime.) **Both planes send a runtime that
+  reads the calls (2026.12.3 on) each graph as its app**, and keep the graph
+  (doc section "Sent to a frame"): the last step of `scenesForFrame` /
+  `scenes_for_frame`, after the apps that runtime has are settled; a
+  backend runs the one file by node (`app/utils/graph_to_app.py`, never a
+  port), the store answers a frame that says `?runtime=`, and a frame's sync
+  reads the sent form as the stored scene (`_scenes_as_stored`). A new way
+  to send scenes goes through those two functions; a new reader of what a
+  frame holds reads it the same way; and what a plane reads off a scene to
+  decide something (the service keys it asks for) it reads off the scene
+  before this step, never off the written app, which leaves out a node no
+  flow reaches. The editor and a frame convert
+  nothing yet. **One file for every place a scene is**: it imports
   nothing and uses only syntax the frame's QuickJS parses, because
   `test_graph_to_app.nim` runs that file on the runtime; never a second
   copy, never an import. What an edge is and what a built-in node does are

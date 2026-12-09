@@ -12,10 +12,10 @@ ESP32 image) can leave a frame without the graphs people have going with it.
 "Lowered" in scene-apps.md is the other direction: a one-app scene as the
 three nodes a runtime before 2026.12.3 reads.
 
-**Nothing calls it yet.** No plane converts a scene at a save or a push, the
-editor has no button for it and a frame converts nothing. This is the
-converter and the proof that what it makes draws the same; sending frames
-converted scenes is the step after (below).
+**Both planes call it for what they send** ("Sent to a frame" below): a
+runtime that reads the calls receives a graph as its app. What is stored
+stays the graph its owner draws: no plane converts a scene at a save, the
+editor has no button for it and a frame converts nothing yet.
 
 ## One file, run anywhere a scene is
 
@@ -835,16 +835,99 @@ program guards both at run time).
   `sceneAppKey`, passes `sceneAppConfigProblem`, keeps every file of every
   app and leaves the graph it was handed alone.
 
+## Sent to a frame
+
+A plane keeps a scene as its owner wrote it: a graph stays a graph in the
+backend's rows and in the store's zips, and the editor draws it. What is
+converted is **the copy a runtime is sent**, as a retired app's keyword is
+decided per runtime ([retired-apps.md](retired-apps.md)):
+
+- a runtime from `GRAPH_TO_APP_FIRST_RUNTIME` on (2026.12.3, the first that
+  reads every call a converted scene makes), and one that never said its
+  version, receives each graph as the app `graphToApp` writes from it;
+- an older runtime receives the graph;
+- a graph the converter refuses goes as the graph to both. The runtime
+  still reads one.
+
+Where:
+
+- **The cloud**: `scenesForFrame` (`cloud/apps/auth-web/src/lib/retired-apps.ts`),
+  which every push to a frame goes through, ends in `graphsForRuntime`:
+  after the apps a runtime has are settled (`scenesForRuntime`, whose corpus
+  is unchanged), since those are the apps the converter then reads. Its own
+  renderer (`scene-render.ts`: thin clients, virtual frames, boards rendered
+  on the server, the AI's render check) runs the scenes the same way, by
+  the version of the runtime it carries. **The service keys a scene asks
+  for are read before the conversion** (`buildScenesPayloadForFrame`, off
+  `scenesForRuntime`'s scenes): every app node of the graph, whether a flow
+  reaches it or not, which is the list the owner was shown and granted
+  against. The written app's own `config.json` names the keys of the nodes
+  that run, and those are the ones the runtime lets its code read. A
+  backend reads the same list off the scene it stores.
+- **A backend**: `scenes_for_frame` (`backend/app/utils/retired_apps.py`),
+  the same order, through `backend/app/utils/graph_to_app.py`. The backend
+  is Python and the converter is not ported: it runs the one file by the
+  node it renders with (`backend/tools/graph_to_app.mjs`; node reads the
+  `.ts` as it is, its types stripped), all the graphs of a list in one
+  process. A conversion is about 65 ms, so what the converter answered is
+  kept by the scene's bytes and the converter's: a scene is converted once
+  however many frames pull it. The Docker image copies that one file beside
+  `frontend/dist`. **Where node or the file is missing, or node cannot
+  answer, a graph goes as the graph** and the log says so once (a node that
+  failed is not asked again for five minutes: the callers are requests);
+  that is no way to run once the graph's runtime has left a frame, and the
+  step that takes it out has to say what such a backend does.
+- **The store, for a frame with no plane**: such a frame installs a scene
+  from `GET /api/store/scenes/<id>/scenes.json` itself. From 2026.12.3 it
+  says which runtime it is (`?runtime=<version>`: `scene_store_linux.nim`,
+  the ESP32's `fos_store.c`) and gets what a plane would send it, a scene
+  that is one app as it is written and a graph as its app. A caller that
+  does not say is any runtime there ever was, and gets graphs as before.
+- **The browser flasher** writes the repo's samples, which are apps
+  already, and converts nothing.
+
+**A frame's sync reads the sent form as the stored scene.** A Linux frame
+answers its scenes as it holds them, so a graph comes back as the app it was
+sent. `frame_sync.py` `_scenes_as_stored` puts the backend's scene in its
+place wherever the frame holds exactly what this backend sends that runtime
+(the same reading covers a one-app scene held as its graph by an older
+runtime): the form is no change to sync, and no merge stores a written app
+over the graph. A scene changed on the frame is a change as before, and
+taking the frame's side then stores an app: on a frame, a converted scene is
+one app, in its settings, its Code editor and its own admin page.
+
+What it costs a frame, beside "What differs" above:
+
+- **Its size.** A converted scene carries the helpers it uses. The 131
+  graphs of the corpus are 201 KB as graphs and 1,392 KB as apps: a median
+  of 1.3 KB becomes 10.1 KB (1.6 to 20.6 KB). The QR code measured on the
+  board above is 953 bytes as a graph and 9,833 as its app. An ESP32 keeps
+  one file a scene on `/state` (512 KB on the 4 MB layout, 1 MB on 8 MB,
+  8 MB on 16 MB): sixty small graphs that took 80 KB take 600. Nothing new
+  checks that a set still fits once it is converted: a board refuses what
+  it has no room for, as it does any set. What takes this back is the
+  helpers as a kit in the image, once, as the program's kit is ("On a
+  board").
+- **The start**: the interpreter a graph of built-in apps alone never had,
+  40 to 90 ms and about 100 KB of PSRAM ("On a board"). A frame on battery
+  starts its scene at every wake.
+- **One push.** The first set sent after a plane starts converting differs
+  from the one the frame holds in every graph, and is sent whole.
+
+What holds it: the cloud's `retired-apps.test.ts` ("graphs sent as apps":
+which runtimes, every graph of the corpus, the keys declared) and the
+store route's two cases in `store.integration.test.ts`; the backend's
+`test_graph_to_app.py` (the same corpus through node, the first runtime
+equal to the converter's, one conversion a scene, no node, a node that
+cannot answer) and `test_frame_sync_scene_compare.py`.
+
 ## What comes after
 
 In the order `docs/greenfield.md` step 1.7 gives:
 
-1. both planes and the store send a runtime that reads these calls the
-   converted scene (as retired apps are converted,
-   [retired-apps.md](retired-apps.md)), an older one the graph;
-2. a frame's own stored graphs are converted at a required upgrade stop
+1. a frame's own stored graphs are converted at a required upgrade stop
    ([upgrade-stops.md](upgrade-stops.md)), by this file in its QuickJS;
-3. the graph's runtime leaves the image.
+2. the graph's runtime leaves the image.
 
 What is still refused (above) is in no graph of the tree or of the former
 samples; a stored graph that has one stays a graph until it is written.

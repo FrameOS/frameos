@@ -436,11 +436,15 @@ the release with #1268). `runtime` in the corpus is what each is sent:
   as a frame of its version would (`scene-render.ts`). So does the
   playground, and the editor's live preview.
 - **A frame with no plane** installs from the store's
-  `GET /api/store/scenes/<id>/scenes.json` and says nothing of its runtime.
-  That route serves the graph unless the caller says it reads the form
-  (`?app=1`): the workspace, the editors, the MCP tools and a backend's own
-  store install ask for it as written; a frame, and an app from before this,
-  get what they have always got.
+  `GET /api/store/scenes/<id>/scenes.json`. A runtime before 2026.12.3 says
+  nothing of itself there, and the route serves the graph unless the caller
+  says it reads the form (`?app=1`): the workspace, the editors, the MCP
+  tools and a backend's own store install ask for it as written; such a
+  frame, and an app from before this, get what they have always got. From
+  2026.12.3 a frame says which runtime it is (`?runtime=<version>`) and is
+  answered as a plane would send it (`scenesForFrame`): a scene that is one
+  app as it is written, and a graph as the app written from it
+  ([graph-to-app.md](graph-to-app.md) "Sent to a frame").
 
 What is stored is never changed by any of it.
 
