@@ -8,11 +8,12 @@
 ## the planes' runner folds in node), that the scenes on disk are never
 ## changed, and when the copy is run.
 
-import std/[json, os, strutils, tables, unittest]
+import std/[json, options, os, strutils, tables, unittest]
 import pixie
 import ../graph_to_app
 import ../graph_apps_file
 import ../stored_graphs
+import ../scenes
 import ../types
 import ../server/api
 import ../interpreter
@@ -273,5 +274,109 @@ suite "a Linux frame's stored graphs":
     check not storedGraphsAsApps(storeLogger(LogStore()))
     check not fileExists(GraphAppsPath)
     check loadInterpretedScenesFromDisk().len == 0
+
+suite "a Linux frame's uploaded set":
+  # A cloud push or an upload, sent as graphs (state/uploaded.json): kept as
+  # it was sent, and run from a copy of its own.
+  let bar = scene("a state field and a code node into an app's fields")
+  let barId = SceneId(bar["id"].getStr())
+  let left = refused("a node that feeds itself")
+  let leftId = SceneId(left["id"].getStr())
+  let other = scene("a node's cache holds what it made")
+  let otherId = SceneId(other["id"].getStr())
+  let third = scene("JSON that could not be had leaves its node out and the flow running")
+  let thirdId = SceneId(third["id"].getStr())
+  let writer = newGraphConverter()
+  let barApp = parseJson(writer.asApp($bar))
+  let otherApp = parseJson(writer.asApp($other))
+  let thirdApp = parseJson(writer.asApp($third))
+  writer.close()
+  let counting = newGraphConverter()
+  uploadedGraphsWriter = counting
+
+  proc sent(): JsonNode = parseJson(readFile(UPLOADED_SCENES_JSON_PATH))["scenes"]
+  proc copy(): JsonNode = parseJson(readFile(UploadedGraphApps.path))
+
+  test "the set stays as it was sent, and its graphs run as apps from a copy beside it":
+    let (main, ids) = updateUploadedScenesFromPayload(%*{"scenes": [bar, left, otherApp], "source": "cloud"})
+    check main.isSome
+    check ids == @[barId, leftId, otherId]
+    # What the frame's API hands back, and what a start reads again, is what was sent.
+    check sent() == %*[bar, left, otherApp]
+    check getUploadedScenePayload() == %*[bar, left, otherApp]
+    check cloudUploadedScenesResident()
+    # The copy: each graph the converter writes as the app a plane writes of it.
+    check copy() == %*[barApp, left, otherApp]
+    check counting.asked == 2
+    let held = getUploadedInterpretedScenes()
+    check held[barId].oneApp
+    check held[barId].files.path == UploadedGraphApps.path
+    check not held[leftId].oneApp
+    check held[otherId].oneApp
+    # The deployed scenes' copy is another file.
+    check not fileExists(GraphAppsPath)
+
+  test "the copy draws what the set as sent draws":
+    problems.setLen(0)
+    let fromCopy = drawn(getUploadedInterpretedScenes(), barId)
+    # The same set with nobody to write its apps: the graph, on its program.
+    let hook = uploadedGraphsAsAppsHook
+    uploadedGraphsAsAppsHook = nil
+    discard updateUploadedScenesFromPayload(%*{"scenes": [bar, left, otherApp], "source": "cloud"}, persistPayload = false)
+    uploadedGraphsAsAppsHook = hook
+    check not getUploadedInterpretedScenes()[barId].oneApp
+    let fromGraph = drawn(getUploadedInterpretedScenes(), barId)
+    check problems.len == 0
+    var differ, colors = 0
+    for y in 0 ..< fromCopy.height:
+      for x in 0 ..< fromCopy.width:
+        if fromCopy[x, y] != fromGraph[x, y]: inc differ
+        if fromCopy[x, y] != fromCopy[0, 0]: inc colors
+    check differ == 0
+    check colors > 0
+
+  test "read again at a start, nothing is written again":
+    let before = readFile(UploadedGraphApps.path)
+    let asked = counting.asked
+    setUploadedScenesLoadedForTest(false)
+    loadUploadedScenes()
+    check counting.asked == asked
+    check readFile(UploadedGraphApps.path) == before
+    check getUploadedInterpretedScenes()[barId].oneApp
+    check sent() == %*[bar, left, otherApp]
+
+  test "a set that changed is written again, and only what changed in it":
+    let asked = counting.asked
+    discard updateUploadedScenesFromPayload(%*{"scenes": [bar, left, other, third]})
+    # `bar` is the graph it was; `left` is asked again, it may be written by now.
+    check counting.asked == asked + 3
+    check copy() == %*[barApp, left, otherApp, thirdApp]
+    check sent() == %*[bar, left, other, third]
+    check getUploadedInterpretedScenes()[thirdId].oneApp
+    check not cloudUploadedScenesResident()
+
+  test "a set with no graph in it has no copy, and the copy goes with the set":
+    discard updateUploadedScenesFromPayload(%*{"scenes": [barApp, otherApp]})
+    check not fileExists(UploadedGraphApps.path)
+    check not fileExists(UploadedGraphApps.meta)
+    check getUploadedInterpretedScenes()[barId].oneApp
+    check getUploadedInterpretedScenes()[barId].files.path == UPLOADED_SCENES_JSON_PATH
+
+    # An upload made over a deployed set...
+    persistScenesPayload(%*[otherApp])
+    reloadInterpretedScenes()
+    discard updateUploadedScenesFromPayload(%*{"scenes": [bar]})
+    check fileExists(UploadedGraphApps.path)
+    # ... that a deploy of a scene of its id replaces (dropUploadsTheDeployReplaced):
+    # the set is empty, and gone.
+    persistScenesPayload(%*[barApp])
+    reloadInterpretedScenes()
+    applyDeployToUploads()
+    check not fileExists(UPLOADED_SCENES_JSON_PATH)
+    check not fileExists(UploadedGraphApps.path)
+    check not fileExists(UploadedGraphApps.meta)
+
+  uploadedGraphsWriter = nil
+  counting.close()
 
 removeDir(dir)

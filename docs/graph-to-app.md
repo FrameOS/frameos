@@ -950,9 +950,9 @@ deploy, another converter's app, an app changed on the frame).
 ## Written on a frame
 
 A plane writes a graph's app before it sends it. A frame also holds graphs
-no plane wrote for it: deployed before its plane converted, installed from
-the store by an older runtime, saved on its own admin page. It writes those
-itself, with the same file.
+no plane wrote for it: deployed before its plane converted, pushed by a
+plane that does not convert, installed from the store by an older runtime,
+saved on its own admin page. It writes those itself, with the same file.
 
 **The converter in the runtime.** `prepare_assets.py` puts
 `sceneGraphToApp.ts` into the runtime deflated (29 KB of its 100,
@@ -998,16 +998,29 @@ back exactly what it sent. What runs is a copy beside it:
 - a frame with no graph starts no converter and keeps no copy; one whose
   scenes are gone loses it.
 
-The frame logs `graphs:asApps` with the ids written, kept and left. What
-this does not touch yet: the uploaded set (`state/uploaded.json`: a cloud
-push, an upload), which runs as it was sent; the cloud writes the apps of
-what it sends.
+**An uploaded set the same way.** A set a plane pushes or someone uploads
+(`state/uploaded.json`) that holds graphs, because its sender does not
+convert, stays as it was sent: that file is what the frame hands back
+(`getUploadedScenePayload`) and what a start reads again. Its graphs run
+from a copy of their own, `state/uploaded_as_apps.json` with its
+`.meta.json`, written when the set comes (on the runner, which runs the
+scenes' JavaScript) and found again at a start; only what changed in a set
+is written again, a set with no graph has no copy, and the copy goes when
+the set does. `scenes.nim` asks through a hook that `stored_graphs.nim`
+sets (`uploadedGraphsAsAppsHook`): the one place an uploaded set is parsed,
+`updateUploadedScenesFromPayload`, for an upload, a start and a deploy that
+took scenes out of the set alike.
+
+The frame logs `graphs:asApps` with the set (`scenes` or `uploaded`) and
+the ids written, kept and left.
 
 What holds it: `test_stored_graphs.nim` (the sums; what the converter does
 not write; the scenes file byte for byte as it was; the copy run, kept,
 rewritten for the graphs that changed, refused when another converter
 wrote it or it is cut short; and one graph rendered through the loader
-both ways, the same pixels). And three suites that were written for graphs
+both ways, the same pixels; and of an uploaded set the same: the file as
+sent, the copy run, a start that writes nothing, a changed set, a set that
+went). And three suites that were written for graphs
 run a second time with every scene written as its app first
 (`tests/graphs_as_apps.nim`; `test_scene_layouts_as_apps.nim`,
 `test_windowed_layouts_as_apps.nim`, `test_windowed_desktops_as_apps.nim`:
@@ -1034,8 +1047,7 @@ In the order `docs/greenfield.md` step 1.7 gives:
    editor of diagrams, so there the app replaces the graph in its slot,
    through the one-scene put, when a scene that is a graph is first read.
    The converter is 29 KB more of an image whose 8 MB slot has 133 KB free;
-2. a Linux frame's uploaded set, written the same way as its scenes;
-3. the graph's runtime leaves the image (159 KB of an ESP32's, measured).
+2. the graph's runtime leaves the image (159 KB of an ESP32's, measured).
    With the converter on the frame nothing has to be sent an app: a plane
    that still sends graphs (an older backend, one with no node) goes on
    working, and no required upgrade stop ([upgrade-stops.md](upgrade-stops.md))

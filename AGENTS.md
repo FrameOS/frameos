@@ -231,7 +231,10 @@
   (`graph_apps_file.nim`). scenes.json is the owner's: the frame's own
   admin page is the scene editor, and its API, the Code editor and a
   backend's sync read that file, so nothing ever writes an app made from a
-  graph into it. The corpus's `sums` hold what the frame's QuickJS writes
+  graph into it. An uploaded set (`state/uploaded.json`) is kept as sent the
+  same way and run from `state/uploaded_as_apps.json`
+  (`uploadedGraphsAsAppsHook`, asked where the set is parsed): a new place
+  that parses a set of scenes a frame holds asks for its copy too. The corpus's `sums` hold what the frame's QuickJS writes
   to what node writes (`test_stored_graphs.nim`, the cloud's runner): after
   a change to the converter run
   `python3 frameos/tools/generate_graph_to_app_fixtures.py`. A copy of
