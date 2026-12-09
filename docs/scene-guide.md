@@ -464,6 +464,14 @@ than eight 480x480 photos). Hold the ref in a module variable and fetch
 again when it is gone: an ESP32 short of memory drops the interpreter, and
 the picture with it. `frameos.loadAssetImage(path, { keep: true, width,
 height })` does the same for a file in the assets folder.
+A view that moves over a photo (a slow zoom, a pan) is no `<img>` moved
+about: keep the photo whole, a little larger than the canvas,
+`frameos.loadAssetImage(path, { keep: true, whole: true, width, height })`,
+and each render return
+`frameos.placeImage(photo, { part: [x, y, width, height] })`, the part of
+the photo (in its pixels) that fills the canvas, or a `box` of it. Nothing
+is decoded again, and it is the frame's fast resampler: an LCD keeps its
+frame rate. The Slideshow with motion sample is the worked example.
 A picture the app draws into itself is a canvas:
 `frameos.canvas(key, width, height, color)`, drawn into with
 `frameos.draw(canvas, <line .../>)` (any SVG, as JSX or markup) and shown with
@@ -533,8 +541,17 @@ config.json's `"permissions"` list:
 - `"assets-write"`: also write and delete in it (`writeAsset`,
   `appendAsset`, `deleteAsset`, `makeAssetFolder`, a stream opened with
   `"w"` or `"a"`).
-- `"files"` and `"shell"` belong to built-in apps: Local Image reads any
-  folder, the screenshot and camera apps run processes.
+- `"files"`: pictures anywhere on a Raspberry Pi, a disk mounted beside
+  the assets folder or a share. `frameos.listAssets("/media/usb/photos",
+  { storage: "files" })` lists a folder by its whole path and answers whole
+  paths, and `frameos.loadAssetImage(path, { storage: "files" })` loads
+  one. No other call reads there, and an ESP32, whose files are all in its
+  storages, lists nothing. A folder the owner picks (a field of type
+  `path`) arrives whole: turn one inside `app.frame.assetsPath` into a
+  path from there, which every frame reads, and ask the storage `"files"`
+  only for the rest (the SD card image sample).
+- `"shell"` belongs to built-in apps: the screenshot and camera apps run
+  processes.
 - `"frame"`: `frameos.frame`, what the frame's own settings page reads and
   does (its Wi-Fi, rotation and scale, render, restart, reboot), and only
   while the owner allows the
@@ -1882,6 +1899,18 @@ declare const frameos: {
   /** Lets a picture fetchImage kept ({ keep: true }) go. False for one that was not kept, or is gone. */
   releaseImage(image: FrameOSImageRef | { image: FrameOSImageRef | null } | null): boolean;
   /**
+   * Draws a picture the app holds ({ keep: true }) into the canvas of this render: its rectangle part ([x, y, width,
+   * height] in the picture's pixels; the whole picture without one) stretched over the rectangle box of the canvas
+   * (in the app's pixels; the whole canvas without one). Nothing is decoded and no second picture is made, so it is
+   * what a view that moves over a photo is drawn with, frame after frame (the Slideshow with motion sample). What
+   * comes back is the canvas with the picture there, to return or to draw on, as a boxed fetchImage gives it; null
+   * where there is no canvas (an event, init()) or no such picture (FrameOS 2026.12.3+).
+   */
+  placeImage(
+    image: FrameOSImageRef | { image: FrameOSImageRef | null } | null,
+    options?: { part?: [number, number, number, number]; box?: [number, number, number, number] }
+  ): FrameOSImageRef | null;
+  /**
    * The app's canvas called key: a picture it draws into and shows as an img's src. Made and filled with
    * color (white) the first time, or when the size changes; the same picture every render while the interpreter
    * lives (4 at most). Its fresh is true the render it was made: draw your record into it again then.
@@ -1978,12 +2007,16 @@ declare const frameos: {
   };
   /** Every file below dir, as paths in the assets folder; with shallow, the folder's own entries, a folder's
    * ending in "/" (FrameOS 2026.11.8+). A storage that cannot be read lists nothing; with strict it is null instead,
-   * which an app can tell from an empty folder: a TF card not mounted, a read that failed (FrameOS 2026.11.15+). */
+   * which an app can tell from an empty folder: a TF card not mounted, a read that failed (FrameOS 2026.11.15+).
+   * With storage "files", dir is a folder anywhere on a Raspberry Pi, written whole ("/media/usb/photos"), for an
+   * app whose permissions have "files": its files are listed as whole paths, which loadAssetImage takes under the
+   * same storage and no other call (FrameOS 2026.12.3+; an ESP32's files are all in its storages, and it lists
+   * nothing there). */
   listAssets(
     dir: string | undefined,
-    options: { shallow?: boolean; storage?: "assets" | "internal"; strict: true }
+    options: { shallow?: boolean; storage?: "assets" | "internal" | "files"; strict: true }
   ): string[] | null;
-  listAssets(dir?: string, options?: { shallow?: boolean; storage?: "assets" | "internal"; strict?: false }): string[];
+  listAssets(dir?: string, options?: { shallow?: boolean; storage?: "assets" | "internal" | "files"; strict?: false }): string[];
   assetExists(path: string, options?: { storage?: "assets" | "internal" }): boolean;
   assetSize(path: string, options?: { storage?: "assets" | "internal" }): number;
   /** The file's bytes as base64, or with text as a string (UTF-8, without the halves of characters a slice cuts at its
@@ -2023,6 +2056,10 @@ declare const frameos: {
       keep?: boolean;
       width?: number;
       height?: number;
+      /** With a size: the picture whole, in its own shape, as small as still covers the size (a JPEG scaled as it
+       * decodes, never enlarged), where a size alone crops it to the size. What placeImage cuts a moving view
+       * from (FrameOS 2026.12.3+). */
+      whole?: boolean;
       fit?: "cover" | "contain" | "stretch" | "center";
       /** With a fit, without keep: the rectangle of the canvas the picture goes in, as fetchImage's box. What comes
        * back is the canvas with the picture there (FrameOS 2026.12.3+). */
@@ -2043,8 +2080,9 @@ declare const frameos: {
       /** With pixels or offset: another slice of grey samples, the picture's opacity (a PDF's soft mask), put over
        * background (FrameOS 2026.11.14+). */
       mask?: { offset: number; length: number; inflate?: boolean; pixels: { width: number; height: number; bits?: number; predictor?: number; invert?: boolean } };
-      /** Which of app.frame.storages the path is in (FrameOS 2026.11.11+). */
-      storage?: "assets" | "internal";
+      /** Which of app.frame.storages the path is in (FrameOS 2026.11.11+), or "files": a whole path anywhere on a
+       * Raspberry Pi, as listAssets lists them there (FrameOS 2026.12.3+). */
+      storage?: "assets" | "internal" | "files";
     }
   ): FrameOSImageRef | null;
   openAssetStream(path: string, mode?: "r" | "w" | "a"): FrameOSStreamRef | null;

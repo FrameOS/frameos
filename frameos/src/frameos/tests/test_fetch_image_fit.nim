@@ -8,10 +8,17 @@
 ## Both must draw the same picture. `frameos.loadAssetImage(path, { fit })`
 ## is the same for a file of the assets. With `box` the picture goes in one
 ## rectangle of the canvas, and the canvas is what the app gets back.
+## With the planner off no canvas is offered: on a host the app's picture is
+## placed in one of the canvas's size, and the scene draws the same
+## (docs/value-pipeline.md, principle 4). A scene that is one app is offered
+## its canvas whatever the planner says (interpreter.runSceneApp), so with
+## the planner off it is rendered as the graph it stands for.
 
-import std/[base64, json, os, tables, unittest]
+import std/[base64, json, os, strutils, tables, unittest]
 import pixie
 import ../interpreter
+import ../planner
+import ../scene_app
 import ../types
 import ../utils/app_images
 import ../utils/asset_colors
@@ -24,6 +31,7 @@ var
   intoTarget: seq[bool]
   targets: seq[tuple[w, h: int, view: bool]]
   canvas: Image ## What the last render drew on.
+  renderErrors: seq[string] ## What the scenes logged as errors, since a test emptied it.
 
 proc photo(): Image =
   ## 100x100: red over green over blue, a third each.
@@ -51,7 +59,8 @@ proc stubDownload(url: string, maxBytes: int, target: Image, fit: ScaledDecodeFi
 
 proc logger(config: FrameConfig): Logger =
   var logger = Logger(frameConfig: config, enabled: false)
-  logger.log = proc(payload: JsonNode) = discard payload
+  logger.log = proc(payload: JsonNode) =
+    if payload{"event"}.getStr().contains("error"): renderErrors.add $payload
   logger.enable = proc() = logger.enabled = true
   logger.disable = proc() = logger.enabled = false
   logger
@@ -177,12 +186,25 @@ proc graph(placement: string): string =
       {"id": "e2", "source": "photo", "sourceHandle": "fieldOutput", "target": "image",
         "targetHandle": "fieldInput/image"}]}])
 
+proc asGraph(compactScenes: string): string =
+  ## The scenes that are one app written as the graph each stands for
+  ## (scene_app.nim), which the planner offers a canvas or not.
+  let scenes = parseJson(compactScenes)
+  for scene in scenes:
+    let app = sceneAppKey(scene)
+    if app.len > 0:
+      scene["nodes"] = sceneAppNodes(app)
+      scene["edges"] = sceneAppEdges()
+      scene.delete("app")
+  $scenes
+
 proc renderScene(scenes: string, fit: string, device: bool, url = "", renderScale = 0.0): Image =
   asDevice = device
   fitsAsked = @[]
   intoTarget = @[]
   targets = @[]
-  let inputs = parseInterpretedSceneInputs(scenes, SceneFiles(kind: sfResident))
+  let inputs = parseInterpretedSceneInputs(if imageFusionEnabled: scenes else: asGraph(scenes),
+    SceneFiles(kind: sfResident))
   var uploaded = initTable[SceneId, ExportedInterpretedScene]()
   for id, exported in buildInterpretedScenes(inputs):
     uploaded[id] = exported
@@ -422,3 +444,74 @@ suite "fetchImage's fit for a picture that is not kept":
   test "a fit that is no placement of a picture is the consumer's affair":
     for device in [false, true]:
       checkStretch(renderScene(oneApp(), "tiled", device))
+
+proc eitherWay(scenes: string, fit: string, url = "", renderScale = 0.0): int =
+  ## How far apart a scene's two renders are, a canvas offered and none: the
+  ## largest difference in any channel of any pixel.
+  imageFusionEnabled = true
+  renderErrors = @[]
+  let offered = renderScene(scenes, fit, false, url, renderScale)
+  imageFusionEnabled = false
+  try:
+    let unoffered = renderScene(scenes, fit, false, url, renderScale)
+    doAssert offered.width == unoffered.width and offered.height == unoffered.height
+    doAssert renderErrors.len == 0, renderErrors.join("\n")
+    for y in 0 ..< offered.height:
+      for x in 0 ..< offered.width:
+        let (a, b) = (offered[x, y], unoffered[x, y])
+        result = max(result, max(abs(a.r.int - b.r.int), max(abs(a.g.int - b.g.int),
+          max(abs(a.b.int - b.b.int), abs(a.a.int - b.a.int)))))
+  finally:
+    imageFusionEnabled = true
+
+suite "with no canvas offered (the planner off), a host places the picture in one of the canvas's size":
+  setup:
+    contextDownloadHook = stubDownload
+    let folder = assetsDir / "scenes" / "tests_fit_asset"
+    createDir(folder)
+    writeFile(folder / "one.png", photo().encodeImage(PngFormat))
+  teardown:
+    contextDownloadHook = nil
+    setUploadedInterpretedScenes(initTable[SceneId, ExportedInterpretedScene]())
+    removeDir(assetsDir)
+
+  test "the planner off offers nothing, and the app's fit still stands":
+    imageFusionEnabled = false
+    try:
+      checkCover(renderScene(oneApp(), "cover", false))
+      check intoTarget == @[false]
+      checkContain(renderScene(oneApp(), "contain", false))
+      checkStretch(renderScene(oneApp(), "stretch", false))
+      checkCover(renderScene(oneAppAsset(), "cover", false))
+      checkContain(renderScene(oneAppAsset(), "contain", false))
+      # No fit of the app's: the consumer's, as ever.
+      checkStretch(renderScene(oneApp(), "", false))
+      checkStretch(renderScene(oneAppAsset(), "", false))
+    finally:
+      imageFusionEnabled = true
+
+  test "a fetched photo and a file under each fit draw the same either way":
+    for fit in ["cover", "contain", "stretch", ""]:
+      check eitherWay(oneApp(), fit) == 0
+      check eitherWay(oneAppAsset(), fit) == 0
+    check eitherWay(oneAppAsset(), "center") == 0
+    # Under an image node with a placement of its own.
+    check eitherWay(graph("contain"), "cover") == 0
+
+  test "what the app draws over its photo":
+    check eitherWay(oneAppCaption(), "cover") == 0
+    check eitherWay(oneAppBand(), "cover") == 0
+    check eitherWay(oneAppBand(), "cover", renderScale = 2.0) == 0
+
+  test "a picture in a box, two of them, a file, one that does not come, one graded by hand":
+    for fit in ["cover", "contain", "stretch"]:
+      check eitherWay(oneAppBox(), fit, renderScale = 2.0) == 0
+      check eitherWay(oneAppBox(), fit, url = "asset", renderScale = 2.0) == 0
+    check eitherWay(oneAppBox(), "cover", url = "half", renderScale = 2.0) == 0
+    check eitherWay(oneAppBox(), "cover", url = "missing", renderScale = 2.0) == 0
+    check eitherWay(oneAppBox(), "cover", url = "graded", renderScale = 2.0) == 0
+    check eitherWay(oneAppBox(TwoBoxesApp, "app.ts"), "") == 0
+
+  test "an edge that shares its pixel with the canvas is within a level":
+    check eitherWay(oneAppEdge(), "") <= 1
+

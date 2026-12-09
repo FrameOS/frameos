@@ -102,8 +102,10 @@ let skipTemplates = toHashSet(["Gallery", "Scene store", "Browser", "Flights Abo
   "Weather dial", "Weather horizon", "Weather in words", "Weather window", "Weather year",
   "World clock", "Sun and moon", "Chess puzzle of the day", "Map", "Github stars",
   "Wikimedia Commons", "Split screen",
-  # A share link, a server, an Unsplash key and an OpenAI key
-  "Google Photos", "Immich", "Unsplash image", "MiniGPT", "OpenAI image", "Haiku of the hour"])
+  # A share link, a server, an Unsplash key, an OpenAI key and a folder of
+  # pictures
+  "Google Photos", "Immich", "Unsplash image", "MiniGPT", "OpenAI image", "Haiku of the hour",
+  "SD card image", "Ken Burns slideshow"])
 
 putEnv("FRAMEOS_E2E_FIXED_EPOCH", "1767225600")
 availableRenderBytesOverride = 8 * 1024 * 1024

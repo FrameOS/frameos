@@ -42,6 +42,17 @@ describe("declaredSceneGrants", () => {
     expect(declaredSceneGrants(scene).permissions).toEqual(["files"]);
   });
 
+  it("an app with no list that names the storage \"files\" asks for it: red, and more than the assets folder", () => {
+    const scene = appScene({ photos: { "app.ts": "frameos.listAssets('/media/usb', { storage: 'files' })" } }, [
+      { data: { keyword: "photos" }, id: "n", type: "app" },
+    ]);
+    const grants = declaredSceneGrants(scene);
+    expect(grants.permissions).toEqual(["assets", "files"]);
+    expect(redPermissionsAsked(grants)).toEqual(["files"]);
+    expect(grantsWidenedBy({ permissions: ["assets"], settings: [] }, grants)).toEqual(["files"]);
+    expect(grantsWidenedBy({ permissions: ["files"], settings: [] }, grants)).toEqual([]);
+  });
+
   it("skips junk in a list, and an app no node runs asks for nothing whatever its file says", () => {
     const scene = appScene({
       broken: { "app.ts": "", "config.json": "{ not json" },
