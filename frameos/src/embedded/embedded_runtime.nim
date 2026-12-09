@@ -980,10 +980,11 @@ proc loadScene*(payload: string, alongside = false): bool =
     let began = getMonoTime()
     let app = slotGraphAsApp(inputs[0], payload, boardSlots)
     if not app.isNil:
-      # The store said so in the frame's log (scenes:rewrite); this is the time.
       inputs[0] = app
       log("loadScene: \"" & app.id.string & "\" was a graph, its app written in " &
-        $(getMonoTime() - began).inMilliseconds & " ms")
+        $(getMonoTime() - began).inMilliseconds & " ms (" & $slotGraphStoreMs & " in the store)")
+    elif slotGraphNote.len > 0:
+      log("loadScene: \"" & inputs[0].id.string & "\" stays a graph: " & slotGraphNote)
   if alongside:
     addInterpretedSceneToCache(inputs[0])
     inc scenesLoadedCount

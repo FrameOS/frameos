@@ -30,6 +30,7 @@
 #include "fos_events_gen.h"
 #include "fos_json_guard.h"
 #include "fos_mem.h"
+#include "fos_ota.h"
 #include "fos_scene_state.h"
 #include "fos_scene_store.h"
 #include "fos_store_scan.h"
@@ -2255,8 +2256,8 @@ esp_err_t fos_scenes_put(const char *json, size_t len, fos_scenes_source_t sourc
 
 /* The graphs the converter does not write, by the runtime's key of their
  * text, so they are not asked again at every load. In RTC memory: a board
- * that sleeps would start the converter at every wake. Gone with the power,
- * and then asked once more. */
+ * that sleeps would start the converter at every wake. Gone at any reset
+ * that is not a wake from deep sleep, and then asked once more. */
 #define GRAPH_STAYS_MAX 8
 RTC_DATA_ATTR static uint32_t s_graph_stays[GRAPH_STAYS_MAX];
 RTC_DATA_ATTR static uint8_t s_graph_stays_next;
@@ -2267,8 +2268,11 @@ bool fos_scenes_graph_stays(uint32_t key)
         if (s_graph_stays[i] == key) return true;
     }
     /* A rewrite goes on top of the index s_slots was read from: not while a
-     * change waits for its apply, and not beside the store task's writes. */
-    return s_slot_count <= 0 || s_store_changing || s_pending || fos_scenes_store_busy();
+     * change waits for its apply, and not beside the store task's writes.
+     * And not on an image the next reset may take back: the one from before
+     * the update may not read the app. */
+    return s_slot_count <= 0 || s_store_changing || s_pending || fos_scenes_store_busy() ||
+           fos_ota_boot_unconfirmed();
 }
 
 void fos_scenes_graph_refused(uint32_t key)

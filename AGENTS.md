@@ -241,9 +241,13 @@
   through `fos_scenes_rewrite`, which leaves the set's etag, source and
   cloud checksum as they were (a sync after it is still a 304) and moves
   the render task's own row to the new slot; a graph that cannot be written
-  now runs as it did, and one that never can is remembered in RTC memory so
-  a sleeping board does not start the converter at every wake. A new way a
-  board loads a scene asks `slotGraphAsApp` too. The frame carries the
+  now runs as it did and the log says why, one that never can is remembered
+  in RTC memory so a sleeping board does not start the converter at every
+  wake, and nothing is written on an image an update has not confirmed
+  (`fos_ota_boot_unconfirmed`: a rollback's firmware may not read the app).
+  An app is written once per node that runs it, which is what the room
+  asked for it counts (`roomToWrite`). A new way a board loads a scene asks
+  `slotGraphAsApp` too. The frame carries the
   converter without its comment lines (`--code` in
   `generate_compressed_asset_nim.py`: only whole lines outside its template
   literals, which are the helpers' text). The corpus's `sums` hold what the frame's QuickJS writes

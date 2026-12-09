@@ -2074,12 +2074,21 @@ and the one after (0x34b910 to 0x34c9b0, 4% of the slot still free).
 A board writes the graphs it holds as apps itself (docs/graph-to-app.md "A
 board writes the app over the graph"), so its image carries the converter
 the planes run. Two local 8 MB S3 builds, the commit before and this one:
-3,471,488 to 3,503,568, **+32,080 bytes**, 100,912 of the slot left. By
+3,471,488 to 3,505,376, **+33,888 bytes**, 99,104 of the slot left. By
 function (`mapsyms.py diff`): the converter's text, deflated, 27,119 of
 rodata; `graph_to_app.nim` 2,150 (its start 811, its strings 500, `asApp`
-414, the logger's closure 230); `slot_graphs.nim` 470; `loadScene` +364;
-`fos_scenes_rewrite` 387, `fos_scenes_graph_stays` 87, `load_scene_slot`
-+83.
+414, the logger's closure 230); `slot_graphs.nim` 1,734 (`slotGraphAsApp`
+703, `copies` 517, `roomToWrite` 262, its strings 252); `loadScene` +562
+and its strings +128; `fos_scenes_rewrite` 391, `fos_scenes_graph_stays`
+95, `load_scene_slot` +83.
+
+1,808 of those came after the first run on a board (+32,080 before it):
+the room asked by the nodes that share an app (`copies`: the Weather
+scene's six panels, which 1.7 MB were asked for and 3.3 MB taken), a line
+in the log for a graph that stays and why (five short texts: without them
+a board that keeps running graphs says nothing), and no rewrite on an
+unconfirmed update. `copies` is the one to take back: it goes when the
+converter writes an app's text once however many nodes run it.
 
 What was cut on the way, of a first build at +36,816:
 
@@ -2097,7 +2106,7 @@ made, and the Nim shards have none on a cache hit); its helpers' own
 comments, which are the planes' to decide, since a frame must write what a
 plane writes, byte for byte. The graph's runtime leaving the image gives
 back 159 KB (measured, greenfield step 1.7), and the converter leaving with
-it, behind a required upgrade stop, these 32 too.
+it, behind a required upgrade stop, these 34 too.
 
 ## The cuts that change nothing, and the ones declined
 

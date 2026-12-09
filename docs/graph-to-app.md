@@ -1037,33 +1037,80 @@ a scene, not at every wake.
   it written again the next time it is read; one that sends the app sends
   what the board wrote.
 - Nothing costs a scene. The graph stays, and runs as it did: while there
-  is no room for the converter (a megabyte and six times the scene's text
-  are asked for first); where the converter does not write it, or the store
-  has no place for its app (`/state` full, an app too big for a file): both
-  remembered by a hash of the graph's text, eight of them in RTC memory, so
-  a sleeping board does not start the converter at every wake, and asked
-  once more after the power was off or an update; and while a change waits
-  for its apply or the store task writes, which is asked again at the next
-  read.
+  is no room for the converter (a megabyte and six times the app's text are
+  asked for first, the app taken for the graph's text times the nodes that
+  share one of its apps: `roomToWrite`, the numbers below); where the
+  converter does not write it, or the store has no place for its app
+  (`/state` full, an app too big for a file): both remembered by a hash of
+  the graph's text, eight of them in RTC memory, so a sleeping board does
+  not start the converter at every wake, and asked once more after any
+  restart that is not a wake from deep sleep; and while a change waits for
+  its apply or the store task writes, which is asked again at the next read.
+  The log says why whenever the converter was asked (`loadScene: "<id>"
+  stays a graph: ...`), and nothing where it was not.
+- Nothing is written on an image an update has not confirmed
+  (`fos_ota_boot_unconfirmed`: the first boot after an update, until its
+  first render): a reset before that goes back to the image from before,
+  which may not read the app. The scene that opens that boot runs as the
+  graph and is written the next time it is read. A board taken back to an
+  older firmware by hand keeps the apps it wrote, and the set's etag still
+  says the plane's: a firmware that does not read them shows their error
+  until the plane sends the whole set again (a backend does after a scene
+  is put on the board or taken off it by hand: the set is the board's own
+  then).
 - The slot the graph had is emptied by the sweep after the scene's load is
   done, never from the rewrite: an apply that is loading the scene still
   goes back to the file from before when the runtime refuses the new one.
 - Not yet: a set a board takes whole into the runtime before it is on flash
-  (`loadScenes`: a backend's set that fits in memory) runs as it came, and
-  each graph of it is written when it is first read off its slot (the next
-  switch, or the next boot).
+  (`loadScenes`: a backend's set that fits in memory) runs as it came, every
+  scene of it from memory, and no slot is read until the next boot: its
+  graphs are written then, each when it is first read off its slot.
 
-The firmware is 32 KB bigger for it (32,080 bytes on the 8 MB S3 image:
-the converter's 27 KB and 5 KB of code around it, `docs/esp32-image-size.md`
-"The graph converter on a board"; the slot has 101 KB free), until the
-graph's runtime goes. On a board it is not timed yet: an S3 runs such
-JavaScript 60 to 500 times slower than the machine above, which puts the
-converter's start at a second or two and the biggest scenes at a few more,
-once a scene. `test_slot_graphs.nim` holds the module (a graph written once
-and read as its app after, what stays and why, a changed scene asked
-again) against a store that is a table; `test_fos_scene_store.c` holds what
-the firmware's call relies on (a change says which slot its scene is in
-now).
+**On a board** (a reTerminal E1002: ESP32-S3, 8 MB of PSRAM, a 956 KB
+`/state`; the four graphs its backend had given it and three of the corpus's,
+2026-12-09). What the board wrote of every one is what the planes' converter
+writes of the same text, byte for byte.
+
+| graph | its app | written in | of that, the store |
+| --- | --- | --- | --- |
+| Counter, 6.7 KB, 12 nodes | 9.0 KB | 1.4 s | 0.5 s |
+| Big typographic clock, 42 KB, 21 nodes | 39 KB | 3.4 s | 1.2 s |
+| Analog clock face, 58 KB, 19 nodes | 51 KB | 4.3 s | 1.6 s |
+| Weather, 116 KB, 56 nodes | 412 KB | 21.9 s | not timed |
+
+- The converter's own start is half a second (a graph it refuses: its load
+  0.6 to 0.8 s the first time, 0.1 s after), a slot is written at about
+  31 KB a second, and the rest is the converter's work and the app read back.
+  An app's scene after that loads in 0.1 to 0.6 s with no converter.
+- **An app is written once for each node that runs it**, because a module
+  keeps its own values: Weather's six panels are six copies of one 60 KB
+  file, 412 KB where the graph was 116. That one fact is its 22 seconds, its
+  memory (of the 5.5 MB of PSRAM free before it, the least ever free went to
+  2.1 MB while it was written; 4.8 to 5.0 MB for the three others, and
+  4.9 MB for the Weather app's own start once written), and a set that went
+  from 232 KB to 523 KB of a 956 KB `/state`. Under the room rule above,
+  which asks 5.1 MB for it, the board's 4.1 MB at boot leave Weather a
+  graph; the 22 seconds were measured before that rule, when 1.7 MB were
+  asked and a board with less to spare would have started what it could not
+  finish. One text for an app, however many nodes run it, is the next step.
+- A restart reads the app straight off its slot. A scene inside a scene is
+  written when its parent first draws it (the two of the corpus: 1.0 s and
+  0.9 s). A refused graph is asked once a boot and not at a wake from deep
+  sleep (three timer wakes, no converter). Booted as an update that is not
+  confirmed yet, the board wrote nothing until its first render.
+- A backend's forced sync after the four rewrites was a 304, and a scene
+  changed on the backend after them came as a patch the board took (not
+  `base_mismatch`). A cloud's patch was not run.
+
+The firmware is 34 KB bigger for it (33,888 bytes on the 8 MB S3 image:
+the converter's 27 KB and 7 KB of code around it, `docs/esp32-image-size.md`
+"The graph converter on a board"; the slot has 99 KB free), until the
+graph's runtime goes. `test_slot_graphs.nim` holds the module (a graph
+written once and read as its app after, what stays and why and what the log
+says of it, the room asked for an app several nodes run, a changed scene
+asked again) against a store that is a table; `test_fos_scene_store.c`
+holds what the firmware's call relies on (a change says which slot its
+scene is in now).
 
 What holds it: `test_stored_graphs.nim` (the sums; what the converter does
 not write; the scenes file byte for byte as it was; the copy run, kept,
@@ -1094,10 +1141,11 @@ reason phrase).
 
 In the order `docs/greenfield.md` step 1.7 gives:
 
-1. the graphs a board still runs as graphs: a set taken whole into the
-   runtime, a graph there was no room to convert, one the store had no
-   place for. Each is the app written in memory and run from there, which
-   the graph's runtime leaving the image needs anyway;
+1. one text for an app, however many nodes of the graph run it (above:
+   what a board measured). Then the graphs a board still runs as graphs: a
+   set taken whole into the runtime, a graph there was no room to convert,
+   one the store had no place for. Each is the app written in memory and
+   run from there, which the graph's runtime leaving the image needs anyway;
 2. the graph's runtime leaves the image (159 KB of an ESP32's, measured).
    With the converter on the frame nothing has to be sent an app: a plane
    that still sends graphs (an older backend, one with no node) goes on

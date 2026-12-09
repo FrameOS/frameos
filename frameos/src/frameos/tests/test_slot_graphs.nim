@@ -120,8 +120,46 @@ suite "a board's stored graphs":
     check load(id).app.len == 0
     check slotGraphsConverted == 0
     check stayed.len == 0
+    check slotGraphNote == "no room to write its app now (600 KB free, " & $((1024 * 1024 + 6 * len($graph)) div 1024) & " asked)"
     availableRenderBytesOverride = 0
     check load(id).app.len > 0
+    check slotGraphNote == ""
+
+  test "an app that several nodes run is asked room for once a node":
+    # The converter writes an app's files once for each node that runs it
+    # (measured on a board: a weather scene of six panels, 116 KB, is a
+    # 412 KB app and took 3.3 MB to write).
+    var own = ""
+    for node in graph["nodes"]:
+      if node["type"].getStr() == "app" and graph["apps"].hasKey(node["data"]["keyword"].getStr()):
+        own = node["data"]["keyword"].getStr()
+    check own.len > 0
+    let many = copy(graph)
+    for n in 2 .. 3:
+      many["nodes"].add %*{"id": "again" & $n, "type": "app", "data": {"keyword": own, "config": {}}}
+    slots[id] = $many
+    let once = 1024 * 1024 + 6 * len($many)
+    availableRenderBytesOverride = once + 1024
+    check load(id).app.len == 0
+    check slotGraphsConverted == 0
+    check slotGraphNote == "no room to write its app now (" & $((once + 1024) div 1024) & " KB free, " &
+      $((1024 * 1024 + 18 * len($many)) div 1024) & " asked)"
+    # The same room is enough for the graph whose app one node runs.
+    slots[id] = $graph
+    check load(id).app.len > 0
+
+  test "why a graph stays is said once, and nothing where nothing was asked":
+    check load(leftId).app.len == 0
+    check slotGraphNote == "the converter does not write it"
+    check load(leftId).app.len == 0
+    check slotGraphNote == "" # remembered: the converter was not started
+    busy = true
+    check load(id).app.len == 0
+    check slotGraphNote == ""
+    busy = false
+    full = true
+    check load(id).app.len == 0
+    check slotGraphNote == "the store did not take its app (" & $(app.len div 1024) & " KB)"
 
   test "a changed scene is another graph":
     check load(leftId).app.len == 0
