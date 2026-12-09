@@ -100,6 +100,33 @@ type
       playbackLogged: float ## when its last `video:playback` line was (js_video.nim logPlayback)
       spotAt: tuple[x, y, w, h: int] ## where its <img> was on the panel the last render (a plane's)
 
+  JsonView = object
+    ## What a plain object an app reads (`app.config`, `app.state`) was built
+    ## from: the object and each of its values by identity. A scene's state
+    ## and an app's config change by a value replaced (`node[key] = value`,
+    ## every value a node of its own), never in place, so a view is stale
+    ## exactly when one of them is not the one it was built from. The values
+    ## are held, so no new value can be given the address of one replaced
+    ## since. `built`: the app's hidden slot holds the view made from them.
+    node: JsonNode
+    values: seq[JsonNode]
+    built: bool
+
+
+  FrameView = object
+    ## What `app.frame`'s plain values were (its live ones are getters):
+    ## rebuilt when one of them moves. `flags` are the booleans in
+    ## FrameViewFlags' order, `present` those of them that are not undefined.
+    width, height, rotate, windows: int
+    scale: float
+    assetsPath, timeZone, sceneName, sceneId: string
+    flags, present: set[FrameViewFlag]
+    built: bool
+
+  FrameViewFlag = enum
+    fvDebug, fvEmbedded, fvFast, fvPaper, fvRound, fvColor, fvSystemScene, fvTyping, fvFullScreen,
+    fvWentBack, fvTone, fvListing
+
   JsAppRuntime* = ref object
     category*: string
     outputType*: string
@@ -189,6 +216,12 @@ type
     ## state included): what `app.config` reads in async code, which runs
     ## after the call that started it (js_async.nim asyncEnv).
     liveConfig: JsonNode
+    ## What its `app.config`, `app.state` and `app.frame` were built from
+    ## (syncAppViews): plain objects set on its app before each call into it,
+    ## rebuilt only when what they show moved (docs/greenfield.md step 2.1).
+    configView: JsonView
+    stateView: JsonView
+    frameView: FrameView
 
   JsAppEvalEnv = ref object
     ctx: ptr JSContext ## where the call runs
@@ -197,6 +230,10 @@ type
     configJson: JsonNode
     context: ExecutionContext
     contextImageJson: JsonNode
+
+const AppStringify: cstring = "__frameosAppStringify"
+  ## What an app's values are read through (runtime.jsValueToJson): the
+  ## scene's own keeps no undefined.
 
 var currentEnv: JsAppEvalEnv
   ## The app call in progress, the innermost: whose bridge the natives are.
@@ -217,16 +254,34 @@ var boardRotation* = -1
 var appContexts: seq[tuple[runtime: ptr JSRuntime, context: ptr JSContext]]
   ## The scenes' contexts the app prelude and natives are in.
 
+const
+  ViewConfig = 0'i32
+  ViewState = 1'i32
+  ViewFrame = 2'i32
+    ## Which of an app's views a getter reads (jsGetAppView).
+
+proc syncAppViews(e: JsAppEvalEnv)
+proc buildValuesView(e: JsAppEvalEnv, view: var JsonView, node: JsonNode, slot: cstring, which: int32)
+proc buildFrameView(e: JsAppEvalEnv)
+proc setAppView(runtime: JsAppRuntime, ctx: ptr JSContext, name: cstring, view: JSValue): bool
+
 template withAppEnv(jsCtx: ptr JSContext, e: JsAppEvalEnv, body: untyped) =
   ## The bridge's env for one entry into an app. One app can run another
   ## (a node's get() runs a node), so the caller's env comes back after.
+  ## The app's `app.config`, `app.state` and `app.frame` are brought up to
+  ## date on the way in (syncAppViews).
   let previousEnv = currentEnv
   currentEnv = e
   currentEnv.ctx = jsCtx
   try:
+    syncAppViews(currentEnv)
     body
   finally:
     currentEnv = previousEnv
+    if not previousEnv.isNil:
+      # The call this one ran inside may read what this one changed.
+      try: syncAppViews(previousEnv)
+      except CatchableError: discard
 
 proc appEntry(runtime: JsAppRuntime): JSValue =
   ## The app's entry in the prelude's `__frameosApps` (undefined when gone).
@@ -556,6 +611,47 @@ proc env(ctx: ptr JSContext): JsAppEvalEnv =
   ## scene's realm, run at this call's checkpoint, gets nothing).
   if not currentEnv.isNil and currentEnv.ctx == ctx: currentEnv else: nil
 
+proc appValueToJson(ctx: ptr JSContext, v: JSValueConst): JsonNode =
+  ## A value an app hands over, as the runtime keeps it: read off its
+  ## objects (runtime.jsPlainToJson), or through the apps' stringify where it
+  ## holds something stringify treats in a way of its own (a Date's toJSON).
+  result = jsPlainToJson(ctx, v)
+  if result.isNil:
+    result = jsValueToJson(ctx, v, AppStringify)
+
+proc optionsArg(ctx: ptr JSContext, options: JSValue): JsonNode =
+  ## A bridge call's options: the object the app passed, read off it
+  ## (appValueToJson), or an empty one when it passed none.
+  try:
+    if jsIsObject(options):
+      result = appValueToJson(ctx, options)
+    elif jsIsString(options):
+      result = parseJsonBounded(toNimString(ctx, options))
+  except CatchableError:
+    discard
+  if result.isNil or result.kind != JObject:
+    result = newJObject()
+
+proc jsOptionInt(ctx: ptr JSContext, options: JSValueConst, name: cstring, default: int): int =
+  ## A whole number off an options object; `default` for anything else.
+  let value = JS_GetPropertyStr(ctx, options, name)
+  defer: JS_FreeValue(ctx, value)
+  if JS_IsException(value) != 0:
+    JS_FreeValue(ctx, JS_GetException(ctx))
+    return default
+  if not jsIsNumber(value):
+    return default
+  let number = toNimFloat(ctx, value)
+  if number != number or abs(number) > 1e9: default else: number.int
+
+proc jsOptionString(ctx: ptr JSContext, options: JSValueConst, name: cstring): string =
+  ## A string off an options object; "" for anything else.
+  if jsIsObject(options):
+    let value = JS_GetPropertyStr(ctx, options, name)
+    if jsIsString(value):
+      result = toNimString(ctx, value)
+    JS_FreeValue(ctx, value)
+
 proc jsUndefSentinel(ctx: ptr JSContext): JSValue {.inline.} =
   let obj = JS_NewObject(ctx)
   discard JS_SetPropertyStr(ctx, obj, "__frameosUndef", nimBoolToJS(ctx, true))
@@ -573,15 +669,15 @@ proc jsAppLogMessage(payload: JsonNode): string =
     parts.add(if arg.kind == JString: arg.getStr() else: $arg)
   parts.join(" ")
 
-proc jsAppLog(ctx: ptr JSContext, level: JSValue, payloadJson: JSValue): JSValue {.nimcall.} =
+proc jsAppLog(ctx: ptr JSContext, level: JSValue, args: JSValue): JSValue {.nimcall.} =
+  ## `frameos.log(...args)` and friends: the arguments, as an array.
   let e = env(ctx)
   if e == nil:
     return jsUndefSentinel(ctx)
 
   let lvl = toNimString(ctx, level)
-  let payloadStr = toNimString(ctx, payloadJson)
   try:
-    let payload = parseJsonBounded(payloadStr)
+    let payload = appValueToJson(ctx, args)
     if payload.kind == JObject:
       var logPayload = payload
       logPayload["event"] = %*("jsApp:" & lvl)
@@ -599,9 +695,9 @@ proc jsAppLog(ctx: ptr JSContext, level: JSValue, payloadJson: JSValue): JSValue
         frameos_apps.log(e.owner, prefix & jsAppLogMessage(payload))
   except CatchableError:
     if lvl == "error":
-      frameos_apps.logError(e.owner, payloadStr)
+      frameos_apps.logError(e.owner, toNimString(ctx, args))
     else:
-      frameos_apps.log(e.owner, payloadStr)
+      frameos_apps.log(e.owner, toNimString(ctx, args))
   return jsUndefSentinel(ctx)
 
 proc dispatchFromScene*(scene: FrameScene, eventName: string, payload: JsonNode, nodeId: int, during: string) =
@@ -633,11 +729,11 @@ proc dispatchFromScene*(scene: FrameScene, eventName: string, payload: JsonNode,
     scene.logger.log(%*{"event": "interpreter:dispatch:ignored", "sceneId": scene.id.string, "nodeId": nodeId,
       "eventName": eventName, "reason": reason, "budget": dispatchBudgetTotalNow()})
 
-proc jsDispatch(ctx: ptr JSContext, event: JSValue, payloadJson: JSValue): JSValue {.nimcall.} =
+proc jsDispatch(ctx: ptr JSContext, event: JSValue, payload: JSValue): JSValue {.nimcall.} =
   let e = env(ctx)
   if e != nil and not e.owner.scene.isNil:
     try:
-      dispatchFromScene(e.owner.scene, toNimString(ctx, event), parseJsonBounded(toNimString(ctx, payloadJson)),
+      dispatchFromScene(e.owner.scene, toNimString(ctx, event), appValueToJson(ctx, payload),
         e.owner.nodeId.int, e.context.event)
     except CatchableError as error:
       frameos_apps.logError(e.owner, "frameos.dispatch failed: " & error.msg)
@@ -805,7 +901,7 @@ proc jsSetNextSleep(ctx: ptr JSContext, seconds: JSValue): JSValue {.nimcall.} =
     e.context.nextSleep = toNimFloat(ctx, seconds)
   return jsUndefSentinel(ctx)
 
-proc jsSetState(ctx: ptr JSContext, key: JSValue, valueJson: JSValue): JSValue {.nimcall.} =
+proc jsSetState(ctx: ptr JSContext, key: JSValue, value: JSValue): JSValue {.nimcall.} =
   let e = env(ctx)
   if e == nil:
     return jsUndefSentinel(ctx)
@@ -814,13 +910,17 @@ proc jsSetState(ctx: ptr JSContext, key: JSValue, valueJson: JSValue): JSValue {
   if stateKey.len == 0:
     return jsUndefSentinel(ctx)
 
-  let valueStr = toNimString(ctx, valueJson)
+  if e.owner.scene.state.isNil:
+    e.owner.scene.state = %*{}
   try:
-    if e.owner.scene.state.isNil:
-      e.owner.scene.state = %*{}
-    e.owner.scene.state[stateKey] = parseJsonBounded(valueStr)
+    e.owner.scene.state[stateKey] = appValueToJson(ctx, value)
   except CatchableError:
-    e.owner.scene.state[stateKey] = %*valueStr
+    e.owner.scene.state[stateKey] = %*toNimString(ctx, value)
+  # app.state is made again when it is next read (the prelude's getter),
+  # not at every write.
+  if e.runtime.stateView.built:
+    e.runtime.stateView.built = false
+    discard e.runtime.setAppView(ctx, "__s", jsUndefined(ctx))
 
   return jsUndefSentinel(ctx)
 
@@ -975,16 +1075,6 @@ proc findSnippets*(body, needle: string, length, limit: int): JsonNode =
   while i >= 0 and result.len < limit:
     result.add(%*body[i ..< utf8Boundary(body, i + max(length, needle.len))])
     i = body.find(needle, i + needle.len)
-
-proc optionsArg(ctx: ptr JSContext, optionsJson: JSValue): JsonNode =
-  ## A bridge call's options, handed over from JS as a JSON string: that
-  ## object, or an empty one when the string is not one.
-  try:
-    result = parseJsonBounded(toNimString(ctx, optionsJson))
-  except CatchableError:
-    discard
-  if result.isNil or result.kind != JObject:
-    result = newJObject()
 
 {.push boundChecks: off, overflowChecks: off, rangeChecks: off.}
 proc jsText(ctx: ptr JSContext, op: JSValue, value: JSValue): JSValue {.nimcall.} =
@@ -1365,7 +1455,7 @@ proc jsFetchImage(ctx: ptr JSContext, url: JSValue, optionsJson: JSValue): JSVal
   let e = env(ctx)
   if e == nil:
     return nimStringToJS(ctx, """{"image":null,"error":"no app context"}""")
-  nimStringToJS(ctx, $fetchImageJson(e, toNimString(ctx, url), optionsArg(ctx, optionsJson)))
+  jsonToJS(ctx, fetchImageJson(e, toNimString(ctx, url), optionsArg(ctx, optionsJson)))
 
 proc fetchImageJson(e: JsAppEvalEnv, urlStr: string, options: JsonNode, forceKeep = false): JsonNode =
   ## fetchImage's work (jsFetchImage above), also for an `<img src>` fetched
@@ -1708,7 +1798,7 @@ proc assetOptions(ctx: ptr JSContext, data: JSValue): AssetOptions {.noinline.} 
     result.mask = rawPixelsOf(mask{"pixels"})
 
 proc assetStorage(ctx: ptr JSContext, data: JSValue): string {.noinline.} =
-  optionsArg(ctx, data){"storage"}.getStr()
+  jsOptionString(ctx, data, "storage")
 
 proc logAssetSliceTooBig(e: JsAppEvalEnv, what: string, size: int64, readMax: int) {.noinline.} =
   frameos_apps.logError(e.owner,
@@ -2338,7 +2428,7 @@ proc jsStreams(ctx: ptr JSContext, op: JSValue, optionsJson: JSValue): JSValue {
       return nimBoolToJS(ctx, false)
     return jsNull(ctx)
 
-proc jsGetSetting(ctx: ptr JSContext, pathJson: JSValue): JSValue {.nimcall.} =
+proc jsGetSetting(ctx: ptr JSContext, pathArg: JSValue): JSValue {.nimcall.} =
   ## Read a value from frameConfig.settings, e.g. getSetting("openAI", "apiKey"),
   ## with the keys typed on the frame over it.
   ## Only namespaces the app declares in its config.json "settings" list are
@@ -2349,7 +2439,7 @@ proc jsGetSetting(ctx: ptr JSContext, pathJson: JSValue): JSValue {.nimcall.} =
 
   var path: JsonNode
   try:
-    path = parseJson(toNimString(ctx, pathJson))
+    path = appValueToJson(ctx, pathArg)
   except CatchableError:
     return jsUndefSentinel(ctx)
   if path.isNil or path.kind != JArray or path.len == 0:
@@ -2384,35 +2474,18 @@ proc jsGetAppMeta(ctx: ptr JSContext, key: JSValue): JSValue {.nimcall.} =
     return nimStringToJS(ctx, e.owner.nodeName)
   of "category":
     return nimStringToJS(ctx, e.runtime.category)
+  of "config":
+    # The prelude's getters: a view made as it is first read.
+    buildValuesView(e, e.runtime.configView, e.configJson, "__c", ViewConfig)
+    return jsUndefSentinel(ctx)
+  of "state":
+    buildValuesView(e, e.runtime.stateView, if e.owner.scene.isNil: nil else: e.owner.scene.state, "__s", ViewState)
+    return jsUndefSentinel(ctx)
+  of "frame":
+    buildFrameView(e)
+    return jsUndefSentinel(ctx)
   else:
     return jsUndefSentinel(ctx)
-
-proc jsGetAppConfig(ctx: ptr JSContext, key: JSValue): JSValue {.nimcall.} =
-  let e = env(ctx)
-  if e == nil:
-    return jsUndefSentinel(ctx)
-  let configJson = if e.configJson.isNil: %*{} else: e.configJson
-  let keyStr = toNimString(ctx, key)
-  if configJson.kind == JObject and configJson.hasKey(keyStr):
-    when defined(memProbe):
-      let approx = ($configJson[keyStr]).len
-      if approx > 8192:
-        memProbe("      cfg." & keyStr & " ->JS src=" & $approx & "B BEFORE")
-        let converted = jsonToJS(ctx, configJson[keyStr])
-        memProbe("      cfg." & keyStr & " ->JS AFTER")
-        return converted
-    return jsonToJS(ctx, configJson[keyStr])
-  return jsUndefSentinel(ctx)
-
-proc jsGetAppState(ctx: ptr JSContext, key: JSValue): JSValue {.nimcall.} =
-  let e = env(ctx)
-  if e == nil:
-    return jsUndefSentinel(ctx)
-  let state = e.owner.scene.state
-  let keyStr = toNimString(ctx, key)
-  if not state.isNil and state.kind == JObject and state.hasKey(keyStr):
-    return jsonToJS(ctx, state[keyStr])
-  return jsUndefSentinel(ctx)
 
 proc jsxScale(runtime: JsAppRuntime, owner: AppRoot): float =
   ## The render scale a .tsx or .jsx app lays out for: the scene's or the
@@ -2471,90 +2544,29 @@ proc windowLimit*(): int =
   elif memory >= 4 * 1024 * 1024: 2
   else: 1
 
-proc jsGetAppFrame(ctx: ptr JSContext, key: JSValue): JSValue {.nimcall.} =
-  ## One way out: a `return` per key repeated the clean-up of the key's
-  ## text and the inlined sentinel (docs/esp32-image-size.md). `undef`: the
-  ## key has no value here.
+proc jsGetAppView(ctx: ptr JSContext, which: JSValue, key: JSValue): JSValue {.nimcall.} =
+  ## What the getters of an app's views read (`show` binds them to a view
+  ## and a key). Of `app.config` and `app.state`, the object or array under
+  ## `key` as the runtime holds it now, a new copy each read: an app may
+  ## change what it read and save it (the Files sample's spot). Of
+  ## `app.frame`, the values that move by themselves. One way out: a
+  ## `return` per key repeated the clean-up of the key's text
+  ## (docs/esp32-image-size.md). `undef`: the key has no value here.
   let e = env(ctx)
   var undef = e == nil
-  if not undef:
+  var view: int32
+  if not undef and JS_ToInt32(ctx, addr view, which) == 0 and view != ViewFrame:
+    let node = if view == ViewConfig: e.configJson elif e.owner.isNil or e.owner.scene.isNil: nil
+      else: e.owner.scene.state
+    let value = if node.isNil: nil else: node{toNimString(ctx, key)}
+    if value.isNil:
+      undef = true
+    else:
+      result = jsonToJS(ctx, value)
+  elif not undef:
     case toNimString(ctx, key)
-    of "width":
-      # A .tsx app at render scale 2 is on a panel half the size (render_scale.nim).
-      result = appLength(ctx, e, e.owner.frameConfig.width)
-    of "height":
-      result = appLength(ctx, e, e.owner.frameConfig.height)
-    of "scale":
-      # The render scale in effect for the scene, whatever kind of app asks.
-      result = nimFloatToJS(ctx, effectiveRenderScale(e.owner.scene, e.owner.frameConfig))
-    of "rotate":
-      # A board rendered on its plane is turned by the board: the runtime draws
-      # its canvas already turned and keeps 0 itself, and says the board's.
-      let rotate = if boardRotation >= 0: boardRotation else: e.owner.frameConfig.rotate
-      result = nimIntToJS(ctx, rotate.int32)
-    of "assetsPath":
-      result = nimStringToJS(ctx, e.owner.frameConfig.assetsPath)
     of "storages":
       result = jsonToJS(ctx, frameStorages())
-    of "timeZone":
-      result = nimStringToJS(ctx, e.owner.frameConfig.timeZone)
-    of "debug":
-      result = nimBoolToJS(ctx, e.owner.frameConfig.debug)
-    of "embedded":
-      # An ESP32-class runtime, or the preview running as one: no storage for
-      # assets, a few MB of PSRAM. The OpenAI image app asks for a lighter
-      # picture there.
-      result = nimBoolToJS(ctx, runsAsEmbedded())
-    of "fast":
-      # Whether a change shows as soon as it is drawn (panel_shape.panelIsFast):
-      # an app that follows a finger waits for it to lift where it does not.
-      # The frame's panel, never the context's canvas, which onEvent, init()
-      # and an async continuation do not have: on an ESP32 they read e-paper
-      # on an LCD.
-      result = nimBoolToJS(ctx, panelIsFast(e.owner.frameConfig.device))
-    of "paper":
-      # Whether the panel draws in inks (panel_shape.panelIsPaper): how a scene
-      # looks there. Until 2026.11.10 it also said what `fast` says now, and
-      # today the two are opposites on every panel. The panel's, as above.
-      result = nimBoolToJS(ctx, panelIsPaper(e.owner.frameConfig.device))
-    of "round":
-      # Only the circle inside the panel's square shows and takes touches
-      # (panel_shape.panelIsRound: the HyperPixel 2.1 Round, the Waveshare
-      # 1.75" AMOLED). An app that draws the whole panel keeps what matters
-      # inside it; the frame's own scenes do.
-      result = nimBoolToJS(ctx, panelIsRound(e.owner.frameConfig.device))
-    of "color":
-      # Whether the panel shows colors (utils/asset_colors.panelShowsColor):
-      # a scene draws in high contrast where it does not. The panel's, as above.
-      result = nimBoolToJS(ctx, panelShowsColor(e.owner.frameConfig.device))
-    of "sceneName":
-      # A layout's is the name of the scene it wraps (interpreter.ensureLayoutScene).
-      if not e.owner.scene.isNil and e.owner.scene.shownName.len > 0:
-        result = nimStringToJS(ctx, e.owner.scene.shownName)
-      else:
-        undef = true
-    of "systemScene":
-      # A layout around the scene list or the settings: it may give them the
-      # whole panel by returning a bare <yield />.
-      if not e.owner.scene.isNil and e.owner.scene.systemScene:
-        result = nimBoolToJS(ctx, true)
-      else:
-        undef = true
-    of "typing":
-      # A layout around a scene that has the keyboard on the screen up: it may
-      # give the scene the whole panel by returning a bare <yield />.
-      if not e.owner.scene.isNil and e.owner.scene.typing:
-        result = nimBoolToJS(ctx, true)
-      else:
-        undef = true
-    of "fullScreen":
-      # A layout around a scene that asks for the whole panel (full_screen.nim:
-      # its role field, else settings.fullScreen): the layout gives it by
-      # returning a bare <yield />.
-      if not e.owner.scene.isNil and e.owner.scene.wrapsFullScreen:
-        result = nimBoolToJS(ctx, true)
-      else:
-        undef = true
     of "batteryPercent":
       # An ESP32 with a battery. A Pi and the preview have nothing to say.
       when defined(freertos):
@@ -2573,14 +2585,6 @@ proc jsGetAppFrame(ctx: ptr JSContext, key: JSValue): JSValue {.nimcall.} =
         result = nimBoolToJS(ctx, true)
       else:
         undef = true
-    of "tone":
-      # Something plays frameos.tone() (docs/tones.md): a buzzer, a speaker or
-      # the status LED, the browser preview, a board rendered on its plane.
-      # Undefined where nothing does (a Raspberry Pi).
-      if canPlayTones():
-        result = nimBoolToJS(ctx, true)
-      else:
-        undef = true
     of "wifiRssi":
       when defined(freertos):
         let rssi = fos_client_wifi_rssi()
@@ -2588,21 +2592,6 @@ proc jsGetAppFrame(ctx: ptr JSContext, key: JSValue): JSValue {.nimcall.} =
           result = nimIntToJS(ctx, rssi.int32)
         else:
           undef = true
-      else:
-        undef = true
-    of "sceneId":
-      # A layout's is the id of the scene it wraps, the one its <yield /> shows.
-      if not e.owner.scene.isNil and not layoutWrappedSceneId.isNil:
-        result = nimStringToJS(ctx, layoutWrappedSceneId(e.owner.scene))
-      else:
-        undef = true
-    of "wentBack":
-      # True while the scene a layout wraps is showing because a built-in scene
-      # went back to it by itself (its Close, its Cancel, its timeout), not
-      # because anyone picked it: a desktop opens no window again for it.
-      if not e.owner.scene.isNil and not layoutWrappedSceneId.isNil and sceneWentBackTo.len > 0 and
-          layoutWrappedSceneId(e.owner.scene) == sceneWentBackTo:
-        result = nimBoolToJS(ctx, true)
       else:
         undef = true
     of "scenes":
@@ -2615,13 +2604,6 @@ proc jsGetAppFrame(ctx: ptr JSContext, key: JSValue): JSValue {.nimcall.} =
       # The built-in scenes open beside the scene showing (`builtInsAway`).
       if not windowSceneListing.isNil:
         result = jsonToJS(ctx, %builtInsAway)
-      else:
-        undef = true
-    of "windows":
-      # How many of them may run at once, where there is a limit (windowLimit).
-      let limit = windowLimit()
-      if not windowSceneListing.isNil and limit > 0:
-        result = nimIntToJS(ctx, limit.int32)
       else:
         undef = true
     of "eventMap":
@@ -2647,27 +2629,258 @@ proc jsGetAppFrame(ctx: ptr JSContext, key: JSValue): JSValue {.nimcall.} =
       undef = true
 
   if undef:
-    result = jsUndefSentinel(ctx)
+    result = jsUndefined(ctx)
+
+proc frameShown(e: JsAppEvalEnv): FrameView =
+  ## `app.frame`'s plain values for the app in `e` (FrameView).
+  let config = e.owner.frameConfig
+  let scene = e.owner.scene
+  result.built = true
+  # A .tsx app at render scale 2 is on a panel half the size (render_scale.nim).
+  let scale = e.runtime.jsxScale(e.owner)
+  result.width = scaledLength(config.width, scale)
+  result.height = scaledLength(config.height, scale)
+  # The render scale in effect for the scene, whatever kind of app asks.
+  result.scale = effectiveRenderScale(scene, config)
+  # A board rendered on its plane is turned by the board: the runtime draws
+  # its canvas already turned and keeps 0 itself, and says the board's.
+  result.rotate = if boardRotation >= 0: boardRotation else: config.rotate
+  result.assetsPath = config.assetsPath
+  result.timeZone = config.timeZone
+  template flag(f: FrameViewFlag, on: bool, always = true) =
+    if on: result.flags.incl f
+    if on or always: result.present.incl f
+  flag(fvDebug, config.debug)
+  # An ESP32-class runtime, or the preview running as one: no storage for
+  # assets, a few MB of PSRAM. The OpenAI image app asks for a lighter
+  # picture there.
+  flag(fvEmbedded, runsAsEmbedded())
+  # Whether a change shows as soon as it is drawn (panel_shape.panelIsFast):
+  # an app that follows a finger waits for it to lift where it does not.
+  # `paper`: whether the panel draws in inks (panel_shape.panelIsPaper), how a
+  # scene looks there. `round`: only the circle inside the panel's square
+  # shows and takes touches (panel_shape.panelIsRound). `color`: whether it
+  # shows colors (utils/asset_colors.panelShowsColor). The frame's panel,
+  # never the context's canvas, which onEvent, init() and an async
+  # continuation do not have: on an ESP32 they read e-paper on an LCD.
+  flag(fvFast, panelIsFast(config.device))
+  flag(fvPaper, panelIsPaper(config.device))
+  flag(fvRound, panelIsRound(config.device))
+  flag(fvColor, panelShowsColor(config.device))
+  if not scene.isNil:
+    # A layout's name is the name of the scene it wraps
+    # (interpreter.ensureLayoutScene). `systemScene`: a layout around the
+    # scene list or the settings, which it may give the whole panel by
+    # returning a bare <yield />; `typing`: around a scene with the
+    # keyboard on the screen up; `fullScreen`: around a scene that asks for
+    # the whole panel (full_screen.nim).
+    if scene.shownName.len > 0:
+      result.sceneName = scene.shownName
+    flag(fvSystemScene, scene.systemScene, false)
+    flag(fvTyping, scene.typing, false)
+    flag(fvFullScreen, scene.wrapsFullScreen, false)
+    if not layoutWrappedSceneId.isNil:
+      # A layout's id is the id of the scene it wraps, the one its <yield />
+      # shows. `wentBack`: true while that scene is showing because a
+      # built-in scene went back to it by itself (its Close, its Cancel, its
+      # timeout), not because anyone picked it: a desktop opens no window
+      # again for it.
+      result.sceneId = layoutWrappedSceneId(scene)
+      flag(fvWentBack, sceneWentBackTo.len > 0 and result.sceneId == sceneWentBackTo, false)
+  # Something plays frameos.tone() (docs/tones.md): a buzzer, a speaker or
+  # the status LED, the browser preview, a board rendered on its plane.
+  flag(fvTone, canPlayTones(), false)
+  # The scenes a layout can open side by side, and how many of them may run
+  # at once where there is a limit (windowLimit): not on every host.
+  flag(fvListing, not windowSceneListing.isNil, false)
+  if fvListing in result.flags:
+    result.windows = windowLimit()
+
+const
+  FrameKeys = "width height rotate assetsPath storages timeZone debug embedded scale fast paper color round " &
+    "sceneName systemScene typing fullScreen wentBack batteryPercent wifiRssi accelerometer tone theme eventMap " &
+    "sceneId scenes keptOpen windows"
+    ## Every key `app.frame` can have, in its order, as one text: a string
+    ## each was 0.4 KB more of an ESP32's image. test_frameos_api_table.nim
+    ## holds docs/frameos-api.json's `frame` to what a view made of it has.
+  FrameKeyCount = 28
+
+static: doAssert FrameKeys.count(' ') + 1 == FrameKeyCount
+
+type FrameSlots = set[0 .. FrameKeyCount - 1]
+
+const
+  FrameAlways = 25
+    ## The keys before this one are on every frame, undefined where it has
+    ## no value for them; the rest only where they have one.
+  FrameFlagSlots: array[FrameViewFlag, int] = [6, 7, 9, 10, 12, 11, 14, 15, 16, 17, 21, 25]
+    ## Each flag's place in FrameKeys (fvListing: `scenes`).
+  FrameLiveSlots: FrameSlots = {4, 18, 19, 20, 22, 23}
+    ## storages, batteryPercent, wifiRssi, accelerometer, theme, eventMap:
+    ## read when read (jsGetAppView), and so are `scenes` and `keptOpen`
+    ## where the frame lists its scenes.
+
+proc `==`(a, b: FrameView): bool =
+  a.built == b.built and a.width == b.width and a.height == b.height and a.rotate == b.rotate and
+    a.windows == b.windows and a.scale == b.scale and a.flags == b.flags and a.present == b.present and
+    a.assetsPath == b.assetsPath and a.timeZone == b.timeZone and a.sceneName == b.sceneName and
+    a.sceneId == b.sceneId
+
+proc same(a, b: JsonNode): bool {.inline.} =
+  ## The same node, not an equal one (json's `==` compares contents).
+  cast[pointer](a) == cast[pointer](b)
+
+proc moved(view: JsonView, node: JsonNode): bool =
+  ## Whether `node` is not what `view` was built from.
+  if same(view.node, node):
+    if node.isNil or node.kind != JObject:
+      return false
+    if node.len == view.values.len:
+      var i = 0
+      for _, value in node.fields:
+        if not same(value, view.values[i]):
+          break
+        inc i
+      if i == view.values.len:
+        return false
+  true
+
+proc show(ctx: ptr JSContext, view: JSValue, key: openArray[char], value: JSValue, live = -1'i32) =
+  ## `key` of a view being made is `value` (taken), which no app can
+  ## change. With `live` (a View*), it is read when read instead: a getter
+  ## that is jsGetAppView(live, key), a function of the runtime's and no
+  ## closure of the prelude's.
+  let atom = JS_NewAtomLen(ctx, (if key.len > 0: cast[cstring](unsafeAddr key[0]) else: ""), key.len.csize_t)
+  if live < 0:
+    discard JS_DefinePropertyValue(ctx, view, atom, value, JS_PROP_ENUMERABLE)
+  else:
+    let name = JS_AtomToString(ctx, atom)
+    discard JS_DefinePropertyGetSet(ctx, view, atom, newBoundFunction(ctx, nimIntToJS(ctx, live), name),
+      jsUndefined(ctx), JS_PROP_ENUMERABLE)
+    JS_FreeValue(ctx, name)
+  JS_FreeAtom(ctx, atom)
+
+proc setAppView(runtime: JsAppRuntime, ctx: ptr JSContext, name: cstring, view: JSValue): bool =
+  ## `app.<name>` of the app's entry in the prelude's `__frameosApps` set to
+  ## `view` (taken). False when the app has no entry (yet), or the view
+  ## could not be made (out of memory: the next call tries again).
+  if JS_IsException(view) != 0:
+    JS_FreeValue(ctx, JS_GetException(ctx))
+    return false
+  let entry = runtime.appEntry()
+  let app = if jsIsObject(entry): JS_GetPropertyStr(ctx, entry, "app") else: jsUndefined(ctx)
+  JS_FreeValue(ctx, entry)
+  if jsIsObject(app):
+    result = JS_SetPropertyStr(ctx, app, name, view) >= 0
+  else:
+    JS_FreeValue(ctx, view)
+  JS_FreeValue(ctx, app)
+
+proc syncAppViews(e: JsAppEvalEnv) =
+  ## Before a call into the app in `e`: its `app.config`, `app.state` and
+  ## `app.frame` are plain frozen objects (docs/greenfield.md step 2.1), made
+  ## when first read (the prelude's getters, jsGetAppMeta) and kept while
+  ## what they show stays, so a read in the app is a property read and not
+  ## a call into the runtime (~0.12 ms on an ESP32-S3, 0.3 through the Proxy
+  ## they were). Here a view made from what moved is let go; one nobody read
+  ## costs nothing, which an app's first call (its scene's start) is.
+  let runtime = e.runtime
+  if runtime.isNil or not runtime.ready or e.owner.isNil or e.ctx.isNil:
+    return
+  let ctx = e.ctx
+  if runtime.configView.built and runtime.configView.moved(e.configJson):
+    runtime.configView.built = false
+    discard runtime.setAppView(ctx, "__c", jsUndefined(ctx))
+  if runtime.stateView.built and runtime.stateView.moved(if e.owner.scene.isNil: nil else: e.owner.scene.state):
+    runtime.stateView.built = false
+    discard runtime.setAppView(ctx, "__s", jsUndefined(ctx))
+  if runtime.frameView.built and not e.owner.frameConfig.isNil and frameShown(e) != runtime.frameView:
+    runtime.frameView.built = false
+    discard runtime.setAppView(ctx, "__f", jsUndefined(ctx))
+
+proc setBuiltView(e: JsAppEvalEnv, slot: cstring, view: JSValue): bool =
+  ## The view just made (taken) is frozen and goes into the app's hidden
+  ## `slot`. False when it could not be made whole (out of memory: the next
+  ## read tries again).
+  let ctx = e.ctx
+  if JS_HasException(ctx) != 0 or JS_PreventExtensions(ctx, view) <= 0:
+    JS_FreeValue(ctx, view)
+    JS_FreeValue(ctx, JS_GetException(ctx))
+    return false
+  e.runtime.setAppView(ctx, slot, view)
+
+proc buildValuesView(e: JsAppEvalEnv, view: var JsonView, node: JsonNode, slot: cstring, which: int32) =
+  ## `app.config` or `app.state` made from `node` into the app's hidden
+  ## `slot`, as it is read: a plain value is the property, an object or an
+  ## array is converted when it is read and not before (a desktop's windows
+  ## and icons were converted, and walked again for the getters, at every
+  ## change of its state: 3.5 ms a time on an ESP32-S3).
+  let ctx = e.ctx
+  let made = JS_NewObject(ctx)
+  # What it is made from is kept as it is made (`moved` asks a built view).
+  view.node = node
+  view.values.setLen(0)
+  if not node.isNil and node.kind == JObject:
+    for key, value in node.fields:
+      view.values.add value
+      let whole = value.isNil or value.kind notin {JObject, JArray}
+      show(ctx, made, key, (if whole: jsonToJS(ctx, value) else: jsUndefined(ctx)), if whole: -1'i32 else: which)
+  view.built = setBuiltView(e, slot, made)
+
+proc buildFrameView(e: JsAppEvalEnv) =
+  ## `app.frame` made into the app's hidden `__f`, as it is read.
+  let ctx = e.ctx
+  if e.owner.frameConfig.isNil:
+    return
+  let shown = frameShown(e)
+  # Each key's value by its place in FrameKeys: `has` the keys that are
+  # there, `live` those read when read.
+  var values: array[FrameKeyCount, JSValue]
+  var has: FrameSlots = {0 .. FrameAlways - 1}
+  var live = FrameLiveSlots
+  for value in values.mitems:
+    value = jsUndefined(ctx)
+  template put(i: int, value: JSValue) =
+    values[i] = value
+    has.incl i
+  put(0, nimIntToJS(ctx, shown.width.int32))
+  put(1, nimIntToJS(ctx, shown.height.int32))
+  put(2, nimIntToJS(ctx, shown.rotate.int32))
+  put(3, nimStringToJS(ctx, shown.assetsPath))
+  put(5, nimStringToJS(ctx, shown.timeZone))
+  put(8, nimFloatToJS(ctx, shown.scale))
+  if shown.sceneName.len > 0: put(13, nimStringToJS(ctx, shown.sceneName))
+  if shown.sceneId.len > 0: put(24, nimStringToJS(ctx, shown.sceneId))
+  for f in FrameViewFlag:
+    if f in shown.present and f != fvListing:
+      put(FrameFlagSlots[f], nimBoolToJS(ctx, f in shown.flags))
+  if fvListing in shown.flags:
+    live.incl {25, 26}
+    if shown.windows > 0: put(27, nimIntToJS(ctx, shown.windows.int32))
+  let made = JS_NewObject(ctx)
+  var at = 0
+  for i in 0 ..< FrameKeyCount:
+    var stop = at
+    while stop < FrameKeys.len and FrameKeys[stop] != ' ':
+      inc stop
+    if i in live or i in has:
+      show(ctx, made, FrameKeys.toOpenArray(at, stop - 1), values[i], if i in live: ViewFrame else: -1)
+    at = stop + 1
+  if setBuiltView(e, "__f", made):
+    e.runtime.frameView = shown
 
 proc jsGetAppContext(ctx: ptr JSContext, key: JSValue): JSValue {.nimcall.} =
+  ## The context values read when read (the prelude's context getters):
+  ## its payload (a new copy at each read), `nextSleep` (frameos.setNextSleep moves
+  ## it) and the canvas as an image (made only for an app that asks).
   let e = env(ctx)
   if e == nil:
     return jsUndefSentinel(ctx)
-
-  let keyStr = toNimString(ctx, key)
-  case keyStr
-  of "event":
-    return nimStringToJS(ctx, e.context.event)
-  of "hasImage":
-    return nimBoolToJS(ctx, e.context.hasImage)
+  case toNimString(ctx, key)
   of "payload":
     if e.context.payload.isNil:
       return jsNull(ctx)
     return jsonToJS(ctx, e.context.payload)
-  of "loopIndex":
-    return nimIntToJS(ctx, e.context.loopIndex.int32)
-  of "loopKey":
-    return nimStringToJS(ctx, e.context.loopKey)
   of "nextSleep":
     return nimFloatToJS(ctx, e.context.nextSleep)
   of "image":
@@ -2678,83 +2891,40 @@ proc jsGetAppContext(ctx: ptr JSContext, key: JSValue): JSValue {.nimcall.} =
         e.contextImageJson = e.runtime.storeTransientImageJson(e.context.image)
       return jsonToJS(ctx, e.contextImageJson)
     return jsUndefSentinel(ctx)
-  of "imageWidth":
-    if e.context.hasImage and not e.context.image.isNil:
-      return appLength(ctx, e, e.context.image.width)
-    return jsUndefSentinel(ctx)
-  of "imageHeight":
-    if e.context.hasImage and not e.context.image.isNil:
-      return appLength(ctx, e, e.context.image.height)
-    return jsUndefSentinel(ctx)
-  of "round":
-    # This app draws a round panel's whole canvas: only the circle inside it
-    # shows, so the app keeps what matters there (docs/scene-guide.md "Round
-    # panels"). False in a window, a split's panel or a layout's hole, which
-    # are rooms of their own, and on every other panel.
-    let config = e.owner.frameConfig
-    return nimBoolToJS(ctx, not config.isNil and panelIsRound(config.device) and
-      e.context.hasImage and not e.context.image.isNil and
-      e.context.image.width == frameos_apps.renderWidth(config) and
-      e.context.image.height == frameos_apps.renderHeight(config))
-  of "targetWidth", "targetHeight", "targetFit":
-    let target = e.owner.addressedTarget(e.context)
-    if target.width > 0:
-      case keyStr
-      of "targetWidth": return appLength(ctx, e, target.width)
-      of "targetHeight": return appLength(ctx, e, target.height)
-      else:
-        if target.fit.len > 0:
-          return nimStringToJS(ctx, target.fit)
-    return jsUndefSentinel(ctx)
   else:
     return jsUndefSentinel(ctx)
 
-proc jsGetAppKeys(ctx: ptr JSContext, scope: JSValue): JSValue {.nimcall.} =
-  let e = env(ctx)
-  if e == nil:
-    return jsonToJS(ctx, %*[])
-
-  var keys: seq[string] = @[]
-  case toNimString(ctx, scope)
-  of "config":
-    let configJson = if e.configJson.isNil: %*{} else: e.configJson
-    if configJson.kind == JObject:
-      for key in configJson.keys:
-        keys.add(key)
-  of "state":
-    let state = e.owner.scene.state
-    if not state.isNil and state.kind == JObject:
-      for key in state.keys:
-        keys.add(key)
-  of "frame":
-    keys = @["width", "height", "rotate", "assetsPath", "storages", "timeZone", "debug", "embedded", "scale", "fast",
-      "paper", "color", "round", "sceneName", "systemScene", "typing", "fullScreen", "wentBack", "batteryPercent", "wifiRssi",
-      "accelerometer", "tone", "theme", "eventMap"]
-    keys.add("sceneId")
-    if not windowSceneListing.isNil:
-      keys.add("scenes")
-      keys.add("keptOpen")
-      if windowLimit() > 0:
-        keys.add("windows")
-  of "context":
-    keys = @["event", "hasImage", "payload", "loopIndex", "loopKey", "nextSleep", "round"]
-    if e.context.hasImage and not e.context.image.isNil:
-      keys.add("image")
-      keys.add("imageWidth")
-      keys.add("imageHeight")
-    let target = e.owner.addressedTarget(e.context)
-    if target.width > 0:
-      keys.add("targetWidth")
-      keys.add("targetHeight")
-      if target.fit.len > 0:
-        keys.add("targetFit")
-  else:
-    discard
-
-  let arr = newJArray()
-  for key in keys:
-    arr.add(%*key)
-  return jsonToJS(ctx, arr)
+proc contextArgs(ctx: ptr JSContext, e: JsAppEvalEnv, args: var array[15, JSValue]) =
+  ## The values of the call in progress for the `context` an app's init /
+  ## get / run / onEvent is handed, in the prelude's __frameosContextKeys
+  ## order after the key and the name (the payload and nextSleep are its
+  ## getters: undefined here). The context is one object the app keeps, and
+  ## the prelude sets only what changed: a new object a call was 0.65 ms on
+  ## an ESP32-S3.
+  let context = e.context
+  let hasCanvas = context.hasImage and not context.image.isNil
+  # This app draws a round panel's whole canvas: only the circle inside it
+  # shows, so the app keeps what matters there (docs/scene-guide.md "Round
+  # panels"). False in a window, a split's panel or a layout's hole, which
+  # are rooms of their own, and on every other panel.
+  let config = e.owner.frameConfig
+  let round = not config.isNil and panelIsRound(config.device) and hasCanvas and
+    context.image.width == frameos_apps.renderWidth(config) and
+    context.image.height == frameos_apps.renderHeight(config)
+  let target = e.owner.addressedTarget(context)
+  let scale = e.runtime.jsxScale(e.owner)
+  let aimed = target.width > 0
+  args[2] = nimStringToJS(ctx, context.event)
+  args[3] = nimBoolToJS(ctx, context.hasImage)
+  args[5] = nimIntToJS(ctx, context.loopIndex.int32)
+  args[6] = nimStringToJS(ctx, context.loopKey)
+  args[8] = nimBoolToJS(ctx, round)
+  args[9] = nimBoolToJS(ctx, hasCanvas)
+  args[10] = nimIntToJS(ctx, (if hasCanvas: scaledLength(context.image.width, scale) else: 0).int32)
+  args[11] = nimIntToJS(ctx, (if hasCanvas: scaledLength(context.image.height, scale) else: 0).int32)
+  args[12] = nimIntToJS(ctx, (if aimed: scaledLength(target.width, scale) else: 0).int32)
+  args[13] = nimIntToJS(ctx, (if aimed: scaledLength(target.height, scale) else: 0).int32)
+  args[14] = nimStringToJS(ctx, if aimed: target.fit else: "")
 
 proc newJsAppRuntime*(category: string, outputType: string, source: string,
     settingsKeys: seq[string] = @[], sourceName: string = "",
@@ -3148,19 +3318,14 @@ proc jsCanvas(ctx: ptr JSContext, key: JSValue, optionsJson: JSValue): JSValue {
   ## its record into it again.
   let e = env(ctx)
   if e == nil:
-    return nimStringToJS(ctx, "null")
+    return jsNull(ctx)
   let name = toNimString(ctx, key)
-  var options = newJObject()
-  try:
-    options = parseJsonBounded(toNimString(ctx, optionsJson))
-  except CatchableError:
-    discard
   let
-    width = options{"width"}.getInt(0)
-    height = options{"height"}.getInt(0)
+    width = jsOptionInt(ctx, optionsJson, "width", 0)
+    height = jsOptionInt(ctx, optionsJson, "height", 0)
   if width <= 0 or height <= 0 or width * height > 4096 * 4096:
     frameos_apps.logError(e.owner, "frameos.canvas needs a width and a height")
-    return nimStringToJS(ctx, "null")
+    return jsNull(ctx)
   let runtime = e.runtime
   var
     id = 0
@@ -3194,7 +3359,7 @@ proc jsCanvas(ctx: ptr JSContext, key: JSValue, optionsJson: JSValue): JSValue {
         let image = if like.isNil: newImage(width, height) else: newImageLike(like, width, height)
         if not like.isNil:
           image.ditherStores = like.ditherStores
-        let color = options{"color"}.getStr("")
+        let color = jsOptionString(ctx, optionsJson, "color")
         image.fill(parseHtmlColor(if color.len > 0: color else: "#ffffff").rgbx)
         inc runtime.nextImageId
         id = runtime.nextImageId
@@ -3208,10 +3373,10 @@ proc jsCanvas(ctx: ptr JSContext, key: JSValue, optionsJson: JSValue): JSValue {
     # No room, or the canvas failed: one way out for both (every return is
     # every live local's cleanup written out again).
     if id == 0:
-      return nimStringToJS(ctx, "null")
+      return jsNull(ctx)
   let log = canvasLogOf(runtime.images[id])
-  nimStringToJS(ctx, $(%*{"__frameosType": "imageRef", "id": id, "width": width, "height": height,
-    "canvas": name, "version": (if log.isNil: 0 else: log.version), "fresh": fresh}))
+  jsonToJS(ctx, %*{"__frameosType": "imageRef", "id": id, "width": width, "height": height,
+    "canvas": name, "version": (if log.isNil: 0 else: log.version), "fresh": fresh})
 
 proc jsCanvasDraw(ctx: ptr JSContext, id: JSValue, content: JSValue): JSValue {.nimcall.} =
   ## `frameos.draw(canvas, content)`: SVG drawn into the canvas's pixels,
@@ -3629,9 +3794,6 @@ proc setDynamicJsAppField*(app: AppRoot, field: string, value: Value) =
 # on the device (~102 ms of a SenseCAP frame for 6.4 KB of both preludes,
 # docs/realtime-rendering.md), or loaded as the bytecode
 # tools/prelude_bytecode.nim wrote into the firmware image (evalAppPrelude).
-const AppStringify: cstring = "__frameosAppStringify"
-  ## What an app's values are read through (runtime.jsValueToJson): the
-  ## scene's own keeps no undefined.
 
 const appJsPrelude* = compactJs("""
   "use strict";
@@ -3640,20 +3802,18 @@ const appJsPrelude* = compactJs("""
   globalThis.__frameosAppStringify = (v) => JSON.stringify(v, __appReplacer);
   globalThis.__frameosSpecRest = (s) => { const r = { ...s }; delete r.svg; return r; };
   const __frameosUnwrap = (v) => (v && v.__frameosUndef === true) ? undefined : v;
-  const __frameosProxy = (scope, getter) => new Proxy({}, {
-    get(_, k) { return (typeof k === "string") ? __frameosUnwrap(getter(k)) : undefined; },
-    has(_, k) { return typeof k === "string" && jsGetAppKeys(scope).includes(k); },
-    ownKeys() { return jsGetAppKeys(scope); },
-    getOwnPropertyDescriptor(_, k) {
-      return (typeof k === "string" && jsGetAppKeys(scope).includes(k))
-        ? { enumerable: true, configurable: true }
-        : undefined;
-    },
-  });
-  const __frameosAppConfig = __frameosProxy("config", jsGetAppConfig);
-  const __frameosAppState = __frameosProxy("state", jsGetAppState);
-  const __frameosAppFrame = __frameosProxy("frame", jsGetAppFrame);
-  globalThis.__frameosContext = __frameosProxy("context", jsGetAppContext);
+  // app.config, app.state and app.frame are plain frozen objects the
+  // runtime makes when they are first read and again when what they show
+  // moved (app_runtime.nim buildValuesView, buildFrameView); a value that
+  // moves by itself is a getter of the runtime's, and so is one that is an
+  // object or an array, handing out a copy each read.
+  // context: one object an app keeps, its values the call's (the arguments
+  // of __frameosInvoke after the key and the name, contextArgs), set where
+  // they changed; the payload, nextSleep and the canvas are read when read.
+  const __frameosContextKeys = ["event", "hasImage", "payload", "loopIndex", "loopKey", "nextSleep", "round",
+    "image", "imageWidth", "imageHeight", "targetWidth", "targetHeight", "targetFit"];
+  const __frameosImage = { enumerable: true, configurable: true,
+    get: () => __frameosUnwrap(jsGetAppContext("image")) };
   // httpRequest's answer (an object, its body a string of its own), its
   // "name: value" header lines as an object: names in lower case, a repeated
   // one joined with ", " as the web's Headers does.
@@ -3669,9 +3829,9 @@ const appJsPrelude* = compactJs("""
   };
   // What every asset and stream call below shares.
   const __frameosAsset = (op, path, data = "") => __frameosUnwrap(jsAssets(op, String(path || ""), data));
-  const __frameosStream = (op, options) => __frameosUnwrap(jsStreams(op, JSON.stringify(options)));
+  const __frameosStream = (op, options) => __frameosUnwrap(jsStreams(op, options));
   const __frameosStreamId = (ref) => (ref && ref.id) || ref;
-  const __frameosVideo = (op, o) => JSON.parse(jsVideo(op, JSON.stringify(o, __appReplacer)) || "null");
+  const __frameosVideo = (op, o) => JSON.parse(jsVideo(op, o) || "null");
   // frameos.frame and frameos.code: arg as JSON text when json is true, else the
   // plain string; JSON text back, "" is null and "!" a reason to throw.
   const __frameosOp = (fn, name, op, arg, json) => {
@@ -3685,10 +3845,10 @@ const appJsPrelude* = compactJs("""
     node: (nodeId) => ({ __frameosType: "node", nodeId }),
     scene: (sceneId) => ({ __frameosType: "scene", sceneId }),
     color: (color) => ({ __frameosType: "color", color }),
-    log: (...args) => jsAppLog("log", JSON.stringify(args, __appReplacer)),
-    error: (...args) => jsAppLog("error", JSON.stringify(args, __appReplacer)),
+    log: (...args) => jsAppLog("log", args),
+    error: (...args) => jsAppLog("error", args),
     setNextSleep: (seconds) => jsSetNextSleep(Number(seconds || 0)),
-    dispatch: (event, payload) => jsDispatch(String(event || ""), JSON.stringify(payload || {}, __appReplacer)),
+    dispatch: (event, payload) => jsDispatch(String(event || ""), payload || {}),
     store: () => JSON.parse(jsStore() || "null"),
     accelerometer: () => {
       const r = jsAccelerometer();
@@ -3708,15 +3868,11 @@ const appJsPrelude* = compactJs("""
       : [],
     fetchText: (url) => jsFetchText(String(url || "")),
     fetchJson: (url) => jsFetchJson(String(url || "")),
-    httpRequest: (url, options) => __frameosAnswer(
-      jsHttpRequest(String(url || ""), JSON.stringify(options || {}, __appReplacer))
-    ),
-    fetchImage: (url, options) => JSON.parse(
-      jsFetchImage(String(url || ""), JSON.stringify(options || {}, __appReplacer)) || '{"image":null}'
-    ),
+    httpRequest: (url, options) => __frameosAnswer(jsHttpRequest(String(url || ""), options || {})),
+    fetchImage: (url, options) => jsFetchImage(String(url || ""), options || {}) || { image: null },
     releaseImage: (ref) => jsReleaseImage(Number(((ref && ref.image) || ref || {}).id || 0)) === true,
-    canvas: (key, width, height, color) => JSON.parse(jsCanvas(String(key || "canvas"),
-      JSON.stringify({ width: Number(width || 0), height: Number(height || 0), color: String(color || "") }))),
+    canvas: (key, width, height, color) => jsCanvas(String(key || "canvas"),
+      { width: Number(width || 0), height: Number(height || 0), color: String(color || "") }),
     draw: (canvas, content) => jsCanvasDraw(Number((canvas && canvas.id) || 0),
       (content && typeof content === "object") ? content : String(content || "")) === true,
     clear: (canvas, color) => jsCanvasClear(Number((canvas && canvas.id) || 0), String(color || "")) === true,
@@ -3734,16 +3890,16 @@ const appJsPrelude* = compactJs("""
       convolve: (dst, src, width, kernel, shift) => jsTypedOps(4, dst, src, width, kernel, shift ?? 0) === true,
     },
     listAssets: (dir, options) =>
-      __frameosAsset("list", dir, options ? JSON.stringify(options) : "") || (options && options.strict ? null : []),
-    assetExists: (path, options) => __frameosAsset("exists", path, options ? JSON.stringify(options) : "") === true,
-    assetSize: (path, options) => __frameosAsset("size", path, options ? JSON.stringify(options) : "") ?? -1,
-    readAsset: (path, options) => __frameosAsset("read", path, options ? JSON.stringify(options) : "") ?? null,
+      __frameosAsset("list", dir, options || "") || (options && options.strict ? null : []),
+    assetExists: (path, options) => __frameosAsset("exists", path, options || "") === true,
+    assetSize: (path, options) => __frameosAsset("size", path, options || "") ?? -1,
+    readAsset: (path, options) => __frameosAsset("read", path, options || "") ?? null,
     writeAsset: (path, data, o) => __frameosAsset(o && o.text ? "writeText" : "write", path, String(data ?? "")) === true,
     appendAsset: (path, data, o) => __frameosAsset(o && o.text ? "appendText" : "append", path, String(data ?? "")) === true,
-    deleteAsset: (path, options) => __frameosAsset("delete", path, options ? JSON.stringify(options) : "") === true,
+    deleteAsset: (path, options) => __frameosAsset("delete", path, options || "") === true,
     makeAssetFolder: (path, options) =>
-      __frameosAsset("mkdir", String(path || ""), options ? JSON.stringify(options) : "") === true,
-    loadAssetImage: (path, options) => __frameosAsset("image", path, options ? JSON.stringify(options) : "") ?? null,
+      __frameosAsset("mkdir", String(path || ""), options || "") === true,
+    loadAssetImage: (path, options) => __frameosAsset("image", path, options || "") ?? null,
     openAssetStream: (path, mode) => __frameosStream("openAsset", { path: String(path || ""), mode: String(mode || "r") }) ?? null,
     createStream: (base64) => __frameosStream("create", { base64: String(base64 || "") }) ?? null,
     streamRead: (ref, length) => __frameosStream("read", { id: __frameosStreamId(ref), length }) ?? null,
@@ -3753,18 +3909,13 @@ const appJsPrelude* = compactJs("""
     streamClose: (ref) => __frameosStream("close", { id: __frameosStreamId(ref) }) === true,
     openLines: (source, options) => __frameosUnwrap(jsOpenLines(
       typeof source === "string" ? source : "",
-      JSON.stringify({ ...options, source: typeof source === "string" ? null : source })
+      { ...options, source: typeof source === "string" ? null : source }
     )) ?? null,
     nextLine: (ref) => jsNextLine(__frameosStreamId(ref)),
     nextBlock: (ref, stop) => jsNextBlock(__frameosStreamId(ref), String(stop || "")),
     timeZone: (name) => __frameosUnwrap(jsTimeZoneInfo(String(name || ""))),
-    getSetting: (...path) => __frameosUnwrap(jsGetSetting(
-      JSON.stringify(path.flat().map((p) => String(p)))
-    )),
-    setState: (key, value) => jsSetState(
-      String(key || ""),
-      JSON.stringify(value === undefined ? null : value, __appReplacer)
-    ),
+    getSetting: (...path) => __frameosUnwrap(jsGetSetting(path.flat().map((p) => String(p)))),
+    setState: (key, value) => jsSetState(String(key || ""), value === undefined ? null : value),
     remember: (key, value) => jsRemember(
       String(key || ""),
       JSON.stringify(value === undefined ? null : value, __appReplacer)
@@ -3779,7 +3930,7 @@ const appJsPrelude* = compactJs("""
   // per call. warn is a log line that says so; error goes to the error log.
   const console = {
     log: frameos.log, info: frameos.log, debug: frameos.log, error: frameos.error,
-    warn: (...args) => jsAppLog("warn", JSON.stringify(args, __appReplacer)),
+    warn: (...args) => jsAppLog("warn", args),
   };
   // btoa / atob and UTF-8's TextEncoder / TextDecoder, as the web has them (jsText).
   globalThis.btoa = (s) => jsText(0, String(s));
@@ -3811,9 +3962,9 @@ const appJsPrelude* = compactJs("""
     if (failed) return w[1](new Error(text));
     try { w[0](typeof text !== "string" ? text : text ? JSON.parse(text) : undefined); } catch (e) { w[1](e); }
   };
-  const __fetchInit = (init) => JSON.stringify({ method: init.method, headers: init.headers, timeoutMs: init.timeoutMs,
+  const __fetchInit = (init) => ({ method: init.method, headers: init.headers, timeoutMs: init.timeoutMs,
     chunkBytes: init.chunkBytes, slim: init.slim,
-    body: init.body == null || typeof init.body === "string" ? init.body : JSON.stringify(init.body) }, __appReplacer);
+    body: init.body == null || typeof init.body === "string" ? init.body : JSON.stringify(init.body) });
   const __response = (url, a) => {
     if (!a.status) throw new TypeError("fetch failed: " + (a.error || url));
     const body = a.body ?? "", h = a.headers || {};
@@ -3983,19 +4134,36 @@ const appJsPrelude* = compactJs("""
       get nodeId() { return __frameosUnwrap(jsGetAppMeta("nodeId")); },
       get nodeName() { return __frameosUnwrap(jsGetAppMeta("nodeName")); },
       get category() { return __frameosUnwrap(jsGetAppMeta("category")); },
-      config: __frameosAppConfig,
-      state: __frameosAppState,
-      frame: __frameosAppFrame,
+      // The views (app_runtime.nim syncAppViews), made when first read and
+      // kept in the hidden slots below until what they show moves.
+      get config() { return this.__c ?? (jsGetAppMeta("config"), this.__c) ?? {}; },
+      get state() { return this.__s ?? (jsGetAppMeta("state"), this.__s) ?? {}; },
+      get frame() { return this.__f ?? (jsGetAppMeta("frame"), this.__f) ?? {}; },
       log: frameos.log,
       logError: frameos.error,
-    } };
+    }, context: {
+      event: undefined, hasImage: undefined,
+      get payload() { return __frameosUnwrap(jsGetAppContext("payload")); },
+      loopIndex: undefined, loopKey: undefined,
+      get nextSleep() { return __frameosUnwrap(jsGetAppContext("nextSleep")); },
+    }, shown: [] };
+    const hidden = { writable: true, value: undefined };
+    Object.defineProperties(__frameosApps[key].app, { __c: hidden, __s: hidden, __f: hidden });
   };
   globalThis.__frameosDropApp = (key) => { delete __frameosApps[key]; };
   // A node in a flow calls run(), a node feeding a field calls get(). An app
   // without the one its node needs does nothing, so say so, once.
-  globalThis.__frameosInvoke = (key, name) => {
+  globalThis.__frameosInvoke = (key, name, ...v) => {
     const a = __frameosApps[key];
     if (!a) return undefined;
+    const o = a.context, was = a.shown;
+    v.forEach((x, i) => {
+      if (i == 2 || i == 5 || x === was[i]) return;
+      was[i] = x;
+      const k = __frameosContextKeys[i];
+      if (i > 6 && !x) delete o[k];
+      else Object.defineProperty(o, k, i == 7 ? __frameosImage : { enumerable: true, configurable: true, writable: false, value: x });
+    });
     const mod = (a.module && a.module.default) || a.module || {};
     const fn = mod[name];
     if (name === "get") {
@@ -4005,7 +4173,7 @@ const appJsPrelude* = compactJs("""
       globalThis.__frameosDirty = [];
     }
     if (typeof fn === "function") {
-      const r = fn(a.app, globalThis.__frameosContext);
+      const r = fn(a.app, a.context);
       // An async init() goes on between renders (docs/async-js.md): a throw
       // in it, or a rejection nobody caught, is the app's log line.
       if (name === "init" && r && typeof r.then === "function")
@@ -4014,11 +4182,11 @@ const appJsPrelude* = compactJs("""
     }
     if (name !== "init" && !a.missing[name]) {
       a.missing[name] = true;
-      jsAppLog("error", JSON.stringify([name === "run"
+      jsAppLog("error", [name === "run"
         ? "This app has no run(), so it does nothing in a flow: a node after an event calls run(app, context), and get() only when its output feeds a field."
         : name === "onEvent"
         ? "This app lists events in its config.json and has no onEvent()."
-        : "This app has no get(), so its output is empty: a node feeding a field calls get(app, context), and run() only in a flow."]));
+        : "This app has no get(), so its output is empty: a node feeding a field calls get(app, context), and run() only in a flow."]);
     }
     return undefined;
   };
@@ -4065,8 +4233,7 @@ proc registerAppNatives(js: var QuickJS) =
       ("jsFetchText", jsFetchText), ("jsFetchJson", jsFetchJson), ("jsReleaseImage", jsReleaseImage),
       ("jsNextLine", jsNextLine),
       ("jsTimeZoneInfo", jsTimeZoneInfo), ("jsGetSetting", jsGetSetting), ("jsGetAppMeta", jsGetAppMeta),
-      ("jsGetAppConfig", jsGetAppConfig), ("jsGetAppState", jsGetAppState), ("jsGetAppFrame", jsGetAppFrame),
-      ("jsGetAppContext", jsGetAppContext), ("jsGetAppKeys", jsGetAppKeys), ("jsAsyncCancel", jsAsyncCancel),
+      ("jsGetAppContext", jsGetAppContext), ("jsAsyncCancel", jsAsyncCancel),
       ("jsTone", jsTone)]
     natives2 = [("jsAppLog", NimFunction2(jsAppLog)), ("jsDispatch", jsDispatch),
       ("jsStoreAction", jsStoreAction), ("jsFrame", jsFrame), ("jsCode", jsCode), ("jsSetState", jsSetState),
@@ -4075,6 +4242,7 @@ proc registerAppNatives(js: var QuickJS) =
       ("jsCanvas", jsCanvas), ("jsCanvasDraw", jsCanvasDraw), ("jsCanvasClear", jsCanvasClear),
       ("jsVideo", jsVideo), ("jsStreams", jsStreams), ("jsOpenLines", jsOpenLines), ("jsNextBlock", jsNextBlock)]
   js.setModuleLoader(jsAppModuleLoader, jsAppModuleNormalize)
+  js.registerBound(jsGetAppView)
   for (name, fn) in natives1:
     js.registerFunction(name, fn)
   for (name, fn) in natives2:
@@ -4187,6 +4355,11 @@ proc ensureReady(runtime: JsAppRuntime, frameConfig: FrameConfig, scene: FrameSc
     raise newException(JSException, "Could not install the app module: " & runtime.sourceName)
   JS_FreeValue(ctx, added)
   when defined(memProbe): memProbe("      module eval AFTER")
+  # A new app object: its app.config, app.state and app.frame are made at
+  # its first call, whatever an interpreter before it was shown.
+  runtime.configView = JsonView()
+  runtime.stateView = JsonView()
+  runtime.frameView = FrameView()
   runtime.ready = true
 
 proc defaultImageWidth(owner: AppRoot, context: ExecutionContext, spec: JsonNode): int =
@@ -4818,47 +4991,6 @@ proc toValue(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionContext, p
   else:
     return VNone()
 
-proc plainSpecRestFromJs(ctx: ptr JSContext, payload: JSValueConst): JsonNode =
-  ## The spec's own enumerable properties but `svg`, read one at a time when
-  ## each is a string, a number, a boolean, null or undefined — what
-  ## `frameos.svg(markup, {width, height})` makes — exactly as the JSON
-  ## round trip below reads them (undefined dropped, NaN and infinities
-  ## null). nil when one is anything else, which then takes that round
-  ## trip: a call into JS, a stringify and a parse, 3 ms of an animated
-  ## frame on an ESP32.
-  var
-    tab: ptr UncheckedArray[JSPropertyEnum]
-    count: uint32
-  if JS_GetOwnPropertyNames(ctx, addr tab, addr count, payload,
-      (JS_GPN_STRING_MASK or JS_GPN_ENUM_ONLY).cint) != 0:
-    JS_FreeValue(ctx, JS_GetException(ctx))
-    return nil
-  defer: JS_FreePropertyEnum(ctx, tab, count)
-  result = newJObject()
-  for i in 0 ..< count.int:
-    let name = JS_AtomToString(ctx, tab[i].atom)
-    let key = toNimString(ctx, name)
-    JS_FreeValue(ctx, name)
-    if key == "svg":
-      continue
-    let value = JS_GetProperty(ctx, payload, tab[i].atom)
-    try:
-      if jsIsString(value):
-        result[key] = %toNimString(ctx, value)
-      elif jsIsBool(value):
-        result[key] = %toNimBool(ctx, value)
-      elif jsIsNull(value):
-        result[key] = newJNull()
-      elif jsIsUndefined(value):
-        discard
-      elif jsIsNumber(value):
-        let f = toNimFloat(ctx, value)
-        result[key] = if f.isNaN or f == Inf or f == NegInf: newJNull() else: jsValueToJson(ctx, value, AppStringify)
-      else:
-        return nil
-    finally:
-      JS_FreeValue(ctx, value)
-
 proc svgImageSpecFromJs(ctx: ptr JSContext, payload: JSValueConst): JsonNode =
   ## A `frameos.svg(...)` spec read straight off the object: the markup is
   ## copied out as a string and only the small rest of the spec goes through
@@ -4874,9 +5006,12 @@ proc svgImageSpecFromJs(ctx: ptr JSContext, payload: JSValueConst): JsonNode =
   defer: JS_FreeValue(ctx, svg)
   if not jsIsString(svg):
     return nil
-  result = plainSpecRestFromJs(ctx, payload)
-  if not result.isNil:
-    result["svg"] = %toNimString(ctx, svg)
+  # Read off the object, the markup with it (one copy, runtime.jsPlainToJson):
+  # stringifying a 4 KB SVG and parsing it back cost a 480x480 frame 12 ms
+  # on an ESP32. A spec holding something stringify has a way of its own
+  # with goes through it without the markup.
+  result = jsPlainToJson(ctx, payload)
+  if not result.isNil and result.kind == JObject:
     return
   let rest = callGlobalFunction(ctx, "__frameosSpecRest", [payload])
   defer: JS_FreeValue(ctx, rest)
@@ -4886,19 +5021,7 @@ proc svgImageSpecFromJs(ctx: ptr JSContext, payload: JSValueConst): JsonNode =
   result = jsValueToJson(ctx, rest, AppStringify)
   if result.kind != JObject:
     return nil
-  result["svg"] = %toNimString(ctx, svg)
-
-proc jsOptionInt(ctx: ptr JSContext, options: JSValueConst, name: cstring, default: int): int =
-  ## A whole number off an options object; `default` for anything else.
-  let value = JS_GetPropertyStr(ctx, options, name)
-  defer: JS_FreeValue(ctx, value)
-  if JS_IsException(value) != 0:
-    JS_FreeValue(ctx, JS_GetException(ctx))
-    return default
-  if not jsIsNumber(value):
-    return default
-  let number = toNimFloat(ctx, value)
-  if number != number or abs(number) > 1e9: default else: number.int
+  result["svg"] = %toNimStringLen(ctx, svg)
 
 proc readPalette(ctx: ptr JSContext, value: JSValueConst, palette: var PixelPalette): int =
   ## A palette of 0xRRGGBB numbers, an Array or a Uint32Array, into all 256
@@ -5097,12 +5220,12 @@ proc toValue(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionContext, p
     let svgSpec = svgImageSpecFromJs(ctx, payload)
     if not svgSpec.isNil:
       return runtime.toValue(owner, context, svgSpec, expectedType)
-    return runtime.toValue(owner, context, jsValueToJson(ctx, payload, AppStringify), expectedType)
+    return runtime.toValue(owner, context, appValueToJson(ctx, payload), expectedType)
 
   if expectedType.len > 0:
     if expectedType in ["string", "text"]:
       return VString(toNimString(ctx, payload))
-    return valueFromJsonByType(jsValueToJson(ctx, payload, AppStringify), expectedType)
+    return valueFromJsonByType(appValueToJson(ctx, payload), expectedType)
 
   if jsIsString(payload):
     return VString(toNimString(ctx, payload))
@@ -5121,7 +5244,7 @@ proc toValue(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionContext, p
     except CatchableError:
       return VString(toNimString(ctx, payload))
 
-  runtime.toValue(owner, context, jsValueToJson(ctx, payload, AppStringify), expectedType)
+  runtime.toValue(owner, context, appValueToJson(ctx, payload), expectedType)
 
 type JsAppError* = object of CatchableError
   ## A JS app's get() threw. The message is the JS error's; the mapped stack
@@ -5131,10 +5254,12 @@ proc invoke(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, context
     raiseOnError = false): JSValue =
   ensureReady(runtime, owner.frameConfig, owner.scene)
   let ctx = runtime.js.context
-  var args {.noinit.}: array[2, JSValue]
+  var args: array[15, JSValue]
+  for value in args.mitems: value = jsUndefined(ctx)
   args[0] = JS_NewInt32(ctx, runtime.appKey.int32)
   args[1] = nimStringToJS(ctx, fnName)
-  defer: JS_FreeValue(ctx, args[1])
+  defer:
+    for value in args: JS_FreeValue(ctx, value)
 
   runtime.liveConfig = configJson
   # Callers hold the runtime on jsRuntimeStack (midCall) for as long as they
@@ -5142,6 +5267,7 @@ proc invoke(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, context
   when defined(memProbe): memProbe("    js invoke " & fnName & " BEFORE")
   withAppEnv(ctx, JsAppEvalEnv(runtime: runtime, owner: owner, configJson: configJson, context: context)):
     try:
+      contextArgs(ctx, currentEnv, args)
       probe(phGet):
         result = callGlobalFunction(ctx, "__frameosInvoke", args)
         # The microtask checkpoint at the end of a call, as a browser has at

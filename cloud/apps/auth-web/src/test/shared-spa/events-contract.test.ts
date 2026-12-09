@@ -163,9 +163,12 @@ describe("the JavaScript `context`", () => {
     const interpreter = repoFile("frameos/src/frameos/interpreter.nim");
     const codeGetter = interpreter.slice(interpreter.indexOf("proc contextValue"));
     expect(caseKeys(codeGetter.slice(0, codeGetter.indexOf("\nproc ", 10))).sort()).toEqual([...codeContextKeys].sort());
+    // An app's is one object the app keeps, its keys the app prelude's
+    // `__frameosContextKeys` (contextArgs hands each as the call has it).
     const appRuntime = repoFile("frameos/src/frameos/js_runtime/app_runtime.nim");
-    const appGetter = appRuntime.slice(appRuntime.indexOf("proc jsGetAppContext"));
-    expect(caseKeys(appGetter.slice(0, appGetter.indexOf("\nproc ", 10))).sort()).toEqual([...appContextKeys].sort());
+    const list = appRuntime.slice(appRuntime.indexOf("const __frameosContextKeys = ["));
+    const appKeys = [...list.slice(0, list.indexOf("];")).matchAll(/"(\w+)"/g)].map((m) => m[1] ?? "");
+    expect(appKeys.sort()).toEqual([...appContextKeys].sort());
   });
 
   it("is spelled with at least the code-node keys wherever prose repeats it", () => {

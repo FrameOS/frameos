@@ -405,32 +405,110 @@ proc stringifyJsValue*(ctx: ptr JSContext, val: JSValueConst,
     return toNimString(ctx, fallback)
   return "null"
 
+const
+  JsClassObject = 1'u32 ## QuickJS's JS_CLASS_OBJECT: `{}`, and an instance of a class of the app's
+  JsClassArray = 2'u32  ## JS_CLASS_ARRAY
+  PlainDepth = 32       ## as deep as strict_json reads
+
+proc plainJson(ctx: ptr JSContext, v: JSValueConst, depth: int, inArray: bool, plain: var bool): JsonNode =
+  ## `v` as JSON.stringify with the apps' replacer and a parse would make
+  ## it; nil for a value it leaves out of an object (undefined, a function, a
+  ## symbol). `plain` goes false on anything it would treat in a way of its
+  ## own (a `toJSON`, a Date, a Map, a Proxy, a typed array, too deep).
+  if jsIsString(v):
+    return %toNimStringLen(ctx, v)
+  if jsIsNumber(v):
+    let f = toNimFloat(ctx, v)
+    if f != f or f == Inf or f == NegInf:
+      return newJNull()
+    if f > -9.2e18 and f < 9.2e18 and f == f.int64.float:
+      return newJInt(f.int64)
+    return %f
+  if jsIsBool(v):
+    return %toNimBool(ctx, v)
+  if jsIsNull(v):
+    return newJNull()
+  if jsIsBigInt(ctx, v):
+    # The replacer's {__bigint: "..."}.
+    return %*{"__bigint": toNimString(ctx, v)}
+  if not jsIsObject(v) or JS_IsFunction(ctx, v) != 0:
+    # undefined, a function, a symbol: null in an array, left out of an object.
+    return if inArray: newJNull() else: nil
+  if depth >= PlainDepth:
+    plain = false
+    return nil
+  let kind = JS_GetClassID(v)
+  if kind == JsClassArray:
+    let lengthValue = JS_GetPropertyStr(ctx, v, "length")
+    let length = toNimFloat(ctx, lengthValue).int
+    JS_FreeValue(ctx, lengthValue)
+    result = newJArray()
+    for i in 0 ..< length:
+      let item = JS_GetPropertyUint32(ctx, v, i.uint32)
+      let node = plainJson(ctx, item, depth + 1, true, plain)
+      JS_FreeValue(ctx, item)
+      if not plain:
+        return nil
+      result.add node
+    return
+  if kind != JsClassObject:
+    plain = false
+    return nil
+  let toJson = JS_GetPropertyStr(ctx, v, "toJSON")
+  let own = jsIsUndefined(toJson)
+  JS_FreeValue(ctx, toJson)
+  var
+    tab: ptr UncheckedArray[JSPropertyEnum]
+    count: uint32
+  if not own or JS_GetOwnPropertyNames(ctx, addr tab, addr count, v, (JS_GPN_STRING_MASK or JS_GPN_ENUM_ONLY).cint) != 0:
+    if own:
+      JS_FreeValue(ctx, JS_GetException(ctx))
+    plain = false
+    return nil
+  result = newJObject()
+  for i in 0 ..< count.int:
+    let item = JS_GetProperty(ctx, v, tab[i].atom)
+    let node = plainJson(ctx, item, depth + 1, false, plain)
+    JS_FreeValue(ctx, item)
+    if not plain:
+      result = nil
+      break
+    if not node.isNil:
+      let name = JS_AtomToString(ctx, tab[i].atom)
+      result[toNimString(ctx, name)] = node
+      JS_FreeValue(ctx, name)
+  JS_FreePropertyEnum(ctx, tab, count)
+
 proc jsValueToJson*(ctx: ptr JSContext, val: JSValueConst,
     stringify: cstring = "__frameosStringify"): JsonNode =
-  if jsIsUndefined(val) or jsIsNull(val):
-    return newJNull()
-  if jsIsBool(val):
-    return %*toNimBool(ctx, val)
-  if jsIsNumber(val):
-    let f = toNimFloat(ctx, val)
-    if f >= low(int64).float64 and f <= high(int64).float64:
-      let i = f.int64
-      if i.float64 == f:
-        return %*i
-    return %*f
   if jsIsBigInt(ctx, val):
     try:
       return %*toNimInt64Ext(ctx, val)
     except CatchableError:
       return %*toNimString(ctx, val)
-  if jsIsString(val):
-    return %*toNimString(ctx, val)
+  if not jsIsObject(val):
+    # A number, a string, a boolean, null or undefined: read as plainJson
+    # reads them (undefined is null here).
+    var plain = true
+    return plainJson(ctx, val, 0, true, plain)
 
   let jsonText = stringifyJsValue(ctx, val, stringify)
   try:
     return parseJsonBounded(jsonText)
   except CatchableError:
     return %*jsonText
+
+proc jsPlainToJson*(ctx: ptr JSContext, v: JSValueConst): JsonNode =
+  ## A value an app hands the runtime (a call's options, a log line's
+  ## arguments, a state value, what get() returned) read straight off its
+  ## objects, as the JSX walker reads a tree (docs/greenfield.md step 2.2):
+  ## what `JSON.stringify(v, replacer)` and a parse made, without the text.
+  ## nil when `v` holds something stringify treats in a way of its own (a
+  ## Date, a `toJSON`, a Map, a Proxy): the caller stringifies that one.
+  var plain = true
+  result = plainJson(ctx, v, 0, true, plain)
+  if not plain:
+    result = nil
 
 proc jsValueToValue*(ctx: ptr JSContext, val: JSValueConst, expectedType: string = ""): Value =
   if expectedType.len > 0:

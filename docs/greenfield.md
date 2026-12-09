@@ -998,14 +998,101 @@ runtime's, on both planes.
 
 In Nim where the code is Nim today, written to carry over to C.
 
-- [ ] **2.1 `app.config`, `app.state`, `app.frame` as frozen objects**, built
+- [x] **2.1 `app.config`, `app.state`, `app.frame` as frozen objects**, built
   when they change (a generation number) instead of a native call per
   property read. Measure the 0.3 ms read and a Weather frame.
-- [ ] **2.2 Options read straight off the JS object**, as `jsx.nim` reads a
+  - **Done (2026-12-07):** no generation number: a scene's state and an
+    app's config already change only by a value replaced, so
+    `syncAppViews` keeps the values each view was built from and makes the
+    view again when one of them is not the same node (`JsonView.moved`);
+    `app.frame` keeps its plain values (`FrameView`) and makes them again
+    when one moves, its live ones (battery, storages, the scene list) stay
+    getters. An object read from a view is a copy the app may change (the
+    Files sample changes its `spot` and saves it). `setState` marks the
+    state view and the next read of `app.state` makes it (once, not at every
+    write). A view is made when the app first reads it (the app object's
+    getters), so a call that reads none costs nothing. `context` is one
+    object an app keeps, the prelude setting only the values a call
+    changed (`contextArgs` hands them in the call's arguments) (a tap's render sets none); its payload, `nextSleep` and canvas
+    are getters. The Proxy, `jsGetAppConfig`, `jsGetAppState` and
+    `jsGetAppKeys` are gone.
+  - **Host (x86, `-d:release`, per call into an app):** an empty call 0.5 →
+    2.1 µs (the context object made per call is 1.6 of that), ten
+    `app.config` reads 2.3 µs → nothing, ten `setState`s of an object
+    25 → 15 µs. A call that reads eight values is even on the host; on the
+    S3 a native call is the expensive part (0.3 ms a read).
+  - **On the board (SenseCAP, A/B in turn against greenfield-step1
+    7e51cc5, `~/.frameos-bench/greenfield-baselines/ab-2.1/`):** a
+    Calculator key's `get()` 11.2 / 11.7 → 10.4 / 10.4 ms, its whole render
+    inside the spread (64.5 → 66 ms, ±5). The scene's start was 14 to 22 ms
+    slower in both rounds (1,616 / 1,625 → 1,638 / 1,638 ms), all of it in
+    `init` outside the compile (69 → 87 ms). The image: +1,056 B (the
+    views' builders and the walker, 4.9 KB of Proxy natives and stringify
+    paths gone).
+  - **The start, located (2026-12-07, timers around init's parts and
+    micro-benchmarks on the SenseCAP):** the first call into each app made
+    all three views, 5 to 8 ms an app (the frame view's builder alone
+    1.8 ms: 28 keys at ~15 µs a property, getters and a freeze), and every
+    call made its context, 0.65 ms. A native call from JS is ~0.12 ms on
+    the S3, `frameShown` 62 µs, a 7-key object literal ~0.1 ms. So the
+    views are made when first read and `context` is kept and changed in
+    place. On the board after it (A/B in turn, two rounds,
+    `ab-fix/`): a Calculator key's render is even with greenfield-step1,
+    and the scene's start is +35 ms of ~1.6 s where it was +44 (compile
+    +14, the same source parsed, so placement or GC; `init` +19; the first
+    `get` +17). The host's Calculator bench is 3% slower. Reduced, not
+    gone: the rest is in the prelude's getters and the views' first
+    reads, and the next lever is fewer natives per first read. The image:
+    +1,728 B against greenfield-step1 (+672 against this step before the
+    fix).
+  - **The first reads, located (2026-12-09, on main 6d2a6aab9: a
+    collection counter and a timer per call and per view on the debug
+    render line, the SenseCAP, three starts a build in turn,
+    `~/.frameos-bench/greenfield-baselines/ab-gc/`):** against main the
+    whole start was even (1,732 → 1,725 ms) and the compile is placement
+    (691 → 682 ms for the same source, and 691 again in the next build);
+    both builds run the same two collections in it. What was slower is the
+    first `get`, 62 → 81 ms: the prelude made `app.state` four times in a
+    start (a desktop sets its state as it reads it), 3.5 ms a time, and
+    `app.frame` twice, 5 ms a time, 24 ms where main's reads of the same
+    values were 3.3. Each build of the state converted every window and
+    icon the desktop holds and walked the result again for its getters,
+    and a read of one copied it again in JavaScript. So the runtime makes
+    the views with QuickJS's own calls (`buildValuesView`,
+    `buildFrameView`, `show`: a property defined, no loop of the
+    prelude's), and an object or an array is a getter bound to its view
+    and key (`burrito.newBoundFunction`, `jsGetAppView`) that converts it
+    when it is read, once. The same six views: 3.6 to 4.2 ms and 2.7 to
+    3.3 ms in all, the first `get` 64 ms, the start 1,720 ms; a
+    Calculator key's render 70 ms as before, its `get` 12.5 → 11.5. What
+    is left of the start is the context's first fill, ~1.5 ms an app
+    (`init` outside the compile 38 → 42 ms). A view an app kept past a
+    change reads its objects and arrays as the runtime holds them now,
+    its plain values as they were. Builds without the timers, in turn
+    (main, this step before, now): the first `get` 58.9 → 81.8 → 59.0 ms,
+    the start 1,716 → 1,732 → 1,699 ms. The image: −32 B against this
+    step before it (the prelude's builders gone, 880 B of text, for the
+    native ones), +1,536 B against main before the step.
+- [x] **2.2 Options read straight off the JS object**, as `jsx.nim` reads a
   tree, retiring the `JSON.stringify` → `parseJsonBounded` natives one by
   one (27 sites in the app prelude).
+  - **Done (2026-12-07):** `jsPlainToJson` (`runtime.nim`) reads a plain
+    object, an array and the scalars as `JSON.stringify` with the apps'
+    replacer would, and hands anything stringify treats its own way (a
+    Date, a `toJSON`, a Map) to stringify. The log arguments, `dispatch`,
+    `setState`, `getSetting`, `httpRequest`, `fetchImage`, `fetch`'s init,
+    `canvas`, the streams, the asset calls, `openLines` and `video` take
+    objects; `fetchImage` answers an object. Text stays where the far side
+    is text: `storeAction` and the frame / code / transfer ops (the host
+    hooks take JSON), `remember` (kept as text), an HTTP body.
 - [ ] **2.3 Images, streams and videos as QuickJS class objects** with a
   finalizer, instead of tagged ids into `runtime.images`.
+  - **Not taken (2026-12-07):** the ids are how a render's images are
+    capped (`MaxKeptImages`, the thumbnails' 48) and let go at the end of a
+    call; a finalizer frees an image when QuickJS collects it, which on an
+    ESP32 is later than the render that made it, and a scene's images then
+    count against the next. It goes with step 3.6's per-scene list of what
+    a scene holds, which can free a class object at the scene's end.
 - [x] **2.4 Events typed inside the device.** An envelope carries a struct
   (the name's index in the contract, a typed payload for input and every
   contract event); a JS listener gets an object built as a JSValue; a

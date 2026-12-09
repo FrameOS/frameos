@@ -575,8 +575,10 @@ totals; base 15e15db98):
 - **The wasm preview has no kept canvas**: the editor never runs the damage
   path (`src/wasm/wasm_main.nim` renders a fresh image every call).
 - **`JS_NewContextRaw` without Proxy / normalize / WeakRef** (−25 KB on the
-  ESP32): needs the prelude's Proxy views of `app.config` / `state` /
-  `frame` / `context` replaced first.
+  ESP32): the app prelude's Proxy views of `app.config` / `state` /
+  `frame` / `context` are plain objects since greenfield step 2.1; the
+  programs' kit (`__S`, `__C`) still uses Proxy, and the owner keeps the
+  built-ins (docs/esp32-image-size.md "Kept: QuickJS's built-ins").
 - **Dirty flags and relayout boundaries** on the `UiNode` tree, an in-place
   reconcile: what is left of layout and emit. With four answers kept, a
   press of a 4x4 keypad still makes 55 layout calls: the pressed key's row,

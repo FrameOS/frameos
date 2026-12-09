@@ -375,7 +375,9 @@ calls, and it calls no other:
 
 - `app.config`: its fields, with what the node's config and edges set.
 - `app.state`: the scene's state, read by key. Write it with
-  `frameos.setState(key, value)`.
+  `frameos.setState(key, value)`. `app.config`, `app.state` and `app.frame`
+  are read only; an object or a list read from them is a copy of the app's
+  own, to change and save with `setState`.
 - `app.frame`: the frame, read only: `width`, `height` (always set, also in
   the preview), `rotate`, `timeZone`, `assetsPath`, `debug`, `embedded`
   (true on an ESP32, and in a preview running as one), `fast` (false where
