@@ -101,7 +101,7 @@ let skipTemplates = toHashSet(["Gallery", "Scene store", "Browser", "Flights Abo
   # Open-Meteo, Lichess, the map tiles, GitHub and Wikimedia answer with no key
   "Weather dial", "Weather horizon", "Weather in words", "Weather window", "Weather year",
   "World clock", "Sun and moon", "Chess puzzle of the day", "Map", "Github stars",
-  "Wikimedia Commons",
+  "Wikimedia Commons", "Split screen",
   # A share link, a server, an Unsplash key and an OpenAI key
   "Google Photos", "Immich", "Unsplash image", "MiniGPT", "OpenAI image", "Haiku of the hour"])
 

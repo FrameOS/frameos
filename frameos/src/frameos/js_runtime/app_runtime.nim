@@ -942,6 +942,20 @@ proc jsMeasureText(ctx: ptr JSContext, texts: JSValue, classes: JSValue, width: 
     answer.addInt int(h + 0.5)
   nimStringToJS(ctx, answer)
 
+proc jsMeasure(ctx: ptr JSContext, content: JSValue, width: JSValue): JSValue {.nimcall.} =
+  ## `frameos.measure(<div>...</div>, { width })` (docs/jsx-ui.md): the size
+  ## the block comes to in that width, as "w h" in whole pixels. Read as
+  ## `frameos.draw` reads its JSX: its handlers nothing, nothing of it kept.
+  let e = env(ctx)
+  var answer = "0 0"
+  if e != nil and jsIsObject(content):
+    let entry = e.runtime.appEntry()
+    let size = measureUi(jsxNode(ctx, content, addr e.runtime.images, entry, drawing = true),
+      toNimFloat(ctx, width).float32)
+    JS_FreeValue(ctx, entry)
+    answer = $int(size.x + 0.5) & " " & $int(size.y + 0.5)
+  nimStringToJS(ctx, answer)
+
 proc jsQr(ctx: ptr JSContext, text: JSValue): JSValue {.nimcall.} =
   ## `frameos.qr(text)` (docs/scene-guide.md): a text's QR code as one SVG
   ## path in a box of `size` modules a side, a run of dark modules a
@@ -4030,6 +4044,8 @@ const appJsPrelude* = compactJs("""
     measureText: (texts, o = {}) => texts.length
       ? jsMeasureText(texts.join("\n"), String(o.className || ""), Number(o.width || 0)).split(" ").map(Number)
       : [],
+    measure: (content, o = {}, s = jsMeasure(content, Number(o.width || 0)), i = s.indexOf(" ")) =>
+      ({ width: +s.slice(0, i), height: +s.slice(i + 1) }),
     qr: (text, s = jsQr(String(text ?? "")), i = s.indexOf(" ")) =>
       i < 0 ? null : { size: +s.slice(0, i), path: s.slice(i + 1) },
     fetchText: (url) => jsFetchText(String(url || "")),
@@ -4401,7 +4417,7 @@ proc registerAppNatives(js: var QuickJS) =
       ("jsTimeZoneInfo", jsTimeZoneInfo), ("jsGetSetting", jsGetSetting), ("jsGetAppMeta", jsGetAppMeta),
       ("jsGetAppContext", jsGetAppContext), ("jsAsyncCancel", jsAsyncCancel),
       ("jsTone", jsTone), ("jsQr", jsQr)]
-    natives2 = [("jsAppLog", NimFunction2(jsAppLog)), ("jsDispatch", jsDispatch),
+    natives2 = [("jsAppLog", NimFunction2(jsAppLog)), ("jsDispatch", jsDispatch), ("jsMeasure", jsMeasure),
       ("jsStoreAction", jsStoreAction), ("jsFrame", jsFrame), ("jsCode", jsCode), ("jsSetState", jsSetState),
       ("jsRemember", jsRemember), ("jsHttpRequest", jsHttpRequest), ("jsText", jsText),
       ("jsFetchImage", jsFetchImage),

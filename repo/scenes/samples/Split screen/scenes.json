@@ -1,95 +1,18 @@
 [
   {
-    "edges": [
+    "fields": [
       {
-        "id": "f9671947-579c-4b67-be4d-c346b2757c82",
-        "source": "9eb12a2c-9606-4663-80c5-b8a61fd23fa7",
-        "sourceHandle": "next",
-        "target": "fde55dc0-5e96-4048-a899-3510ebf42e63",
-        "targetHandle": "prev",
-        "type": "appNodeEdge"
-      },
-      {
-        "id": "6c1d6b53-d37e-49ed-847d-7cfaef52f573",
-        "source": "9f106977-5929-4c9a-884e-35b0bc7b51d4",
-        "sourceHandle": "fieldOutput",
-        "target": "fde55dc0-5e96-4048-a899-3510ebf42e63",
-        "targetHandle": "fieldInput/image",
-        "type": "codeNodeEdge"
+        "name": "seconds",
+        "role": "refreshInterval",
+        "label": "Seconds to show one image",
+        "type": "float",
+        "persist": "disk",
+        "access": "public",
+        "value": "3600"
       }
     ],
-    "fields": [],
     "id": "2521d06a-5eee-46fd-a41c-05a31a3e5f78",
     "name": "Cuteness Overload",
-    "nodes": [
-      {
-        "data": {
-          "keyword": "render"
-        },
-        "dragging": false,
-        "height": 161,
-        "id": "9eb12a2c-9606-4663-80c5-b8a61fd23fa7",
-        "position": {
-          "x": 210,
-          "y": 211
-        },
-        "positionAbsolute": {
-          "x": 210,
-          "y": 211
-        },
-        "selected": false,
-        "type": "event",
-        "width": 212
-      },
-      {
-        "data": {
-          "config": {},
-          "keyword": "render/image"
-        },
-        "dragging": false,
-        "height": 134,
-        "id": "fde55dc0-5e96-4048-a899-3510ebf42e63",
-        "position": {
-          "x": 521,
-          "y": 227
-        },
-        "positionAbsolute": {
-          "x": 521,
-          "y": 227
-        },
-        "selected": false,
-        "type": "app",
-        "width": 324
-      },
-      {
-        "data": {
-          "cache": {
-            "duration": "60",
-            "durationEnabled": true,
-            "enabled": true,
-            "inputEnabled": true
-          },
-          "config": {
-            "category": "cute"
-          },
-          "keyword": "frameOSGallery"
-        },
-        "dragging": false,
-        "height": 140,
-        "id": "9f106977-5929-4c9a-884e-35b0bc7b51d4",
-        "position": {
-          "x": 487,
-          "y": 16
-        },
-        "positionAbsolute": {
-          "x": 487,
-          "y": 16
-        },
-        "selected": false,
-        "type": "app",
-        "width": 330
-      }
-    ],
     "settings": {
       "category": "AI sample images",
       "backgroundColor": "#000000",
@@ -98,12 +21,13 @@
       "windowSize": "800x480",
       "icon": "M12,8L10.67,8.09C9.81,7.07 7.4,4.5 5,4.5C5,4.5 3.03,7.46 4.96,11.41C4.41,12.24 4.07,12.67 4,13.66L2.07,13.95L2.28,14.93L4.04,14.67L4.18,15.38L2.61,16.32L3.08,17.21L4.53,16.32C5.68,18.76 8.59,20 12,20C15.41,20 18.32,18.76 19.47,16.32L20.92,17.21L21.39,16.32L19.82,15.38L19.96,14.67L21.72,14.93L21.93,13.95L20,13.66C19.93,12.67 19.59,12.24 19.04,11.41C20.97,7.46 19,4.5 19,4.5C16.6,4.5 14.19,7.07 13.33,8.09L12,8M9,11A1,1 0 0,1 10,12A1,1 0 0,1 9,13A1,1 0 0,1 8,12A1,1 0 0,1 9,11M15,11A1,1 0 0,1 16,12A1,1 0 0,1 15,13A1,1 0 0,1 14,12A1,1 0 0,1 15,11M11,14H13L12.3,15.39C12.5,16.03 13.06,16.5 13.75,16.5A1.5,1.5 0 0,0 15.25,15H15.75A2,2 0 0,1 13.75,17C13,17 12.35,16.59 12,16V16H12C11.65,16.59 11,17 10.25,17A2,2 0 0,1 8.25,15H8.75A1.5,1.5 0 0,0 10.25,16.5C10.94,16.5 11.5,16.03 11.7,15.39L11,14Z"
     },
+    "app": "frameOSGallery",
     "apps": {
       "frameOSGallery": {
         "name": "FrameOS Gallery",
         "description": "Random image from the FrameOS gallery",
         "category": "data",
-        "version": "1.1.0",
+        "version": "1.3.0",
         "fields": [
           {
             "markdown": "[Click here](https://gallery.frameos.net/) to see all the galleries."
@@ -113,10 +37,12 @@
             "type": "select",
             "options": [
               "building-art-styles",
+              "claude-monet-5-5",
               "cute",
               "cyberpunk-europe",
               "low-poly-animals",
               "masterpieces",
+              "noble-beasts",
               "space-gallery",
               "space-odyssey",
               "other"
@@ -151,26 +77,6 @@
             "required": false,
             "label": "Image format",
             "hint": "jpg: the gallery scales the image to the area it is drawn in and sends a JPEG, a fraction of the bytes and the decoding of the original (recommended, every color kept). png: the same, lossless, about five times the bytes. original: the file as uploaded, scaled on the frame."
-          },
-          {
-            "name": "fit",
-            "type": "select",
-            "options": [
-              "auto",
-              "cover",
-              "contain"
-            ],
-            "value": "auto",
-            "required": false,
-            "label": "Scale to the target",
-            "hint": "The gallery scales the image to the area it will be drawn in (the frame, or a split cell). auto follows the image node's placement; cover fills the area and crops the rest, contain keeps the whole image inside it. Neither upscales a small image.",
-            "showIf": [
-              {
-                "field": "format",
-                "operator": "ne",
-                "value": "original"
-              }
-            ]
           }
         ],
         "output": [
@@ -179,111 +85,42 @@
             "type": "image"
           }
         ],
+        "events": [
+          "tap",
+          "keyDown",
+          "button",
+          "swipe",
+          "forward",
+          "back"
+        ],
         "cache": {
           "enabled": true,
           "inputEnabled": true,
           "durationEnabled": true,
           "duration": "900"
         },
-        "origin": "repo/apps/image/frameOSGallery",
         "sources": {
-          "app.ts": "// A random image from a FrameOS gallery, scaled on the gallery server to the\n// size it will be drawn at: the frame then downloads and decodes only the\n// pixels it shows (an 800x480 JPEG is ~125 KB where the original PNG is 1.5 to\n// 4.7 MB), which on a battery-powered ESP32 is most of what a render costs.\nexport function get(app: FrameOSApp, context: FrameOSContext) {\n  const { category, categoryOther, format, fit } = app.config\n  const name = category === 'other' ? categoryOther.trim() : category\n  if (!name) throw new Error('Please enter the name of a gallery under \"Category (if other)\".')\n  let url = `https://gallery.frameos.net/image?category=${encodeURIComponent(name)}`\n  if (format !== 'original') {\n    // The size the image will be drawn at: the target the interpreter\n    // addressed to this node (an image node's box, a split cell), else the\n    // canvas this run draws on. Both are in scene pixels, already turned with\n    // the frame; the app never looks at the panel itself.\n    const width = context.targetWidth || context.imageWidth || 0\n    const height = context.targetHeight || context.imageHeight || 0\n    if (width > 0 && height > 0) {\n      // \"auto\" follows the consumer's placement: only contain keeps the\n      // whole picture; cover, stretch, center and the rest want it filled.\n      const placement = fit === 'auto' || !fit ? context.targetFit : fit\n      const encoding = format === 'png' ? 'png' : 'jpg'\n      url += `&width=${width}&height=${height}&fit=${placement === 'contain' ? 'contain' : 'cover'}&format=${encoding}`\n    }\n  }\n  frameos.log(`FrameOS Gallery category: ${name}`)\n  const photo = frameos.fetchImage(url)\n  if (!photo.image)\n    throw new Error(`An error occurred while downloading the gallery image. ${photo.error ?? 'unknown error'}`)\n  return photo.image\n}\n",
-          "config.json": "{\n  \"name\": \"FrameOS Gallery\",\n  \"description\": \"Random image from the FrameOS gallery\",\n  \"category\": \"data\",\n  \"version\": \"1.1.0\",\n  \"fields\": [\n    { \"markdown\": \"[Click here](https://gallery.frameos.net/) to see all the galleries.\" },\n    {\n      \"name\": \"category\",\n      \"type\": \"select\",\n      \"options\": [\n        \"building-art-styles\",\n        \"cute\",\n        \"cyberpunk-europe\",\n        \"low-poly-animals\",\n        \"masterpieces\",\n        \"space-gallery\",\n        \"space-odyssey\",\n        \"other\"\n      ],\n      \"value\": \"cute\",\n      \"required\": false,\n      \"label\": \"Category\"\n    },\n    {\n      \"name\": \"categoryOther\",\n      \"type\": \"string\",\n      \"value\": \"\",\n      \"required\": false,\n      \"label\": \"Category (if other)\",\n      \"showIf\": [{ \"field\": \"category\", \"operator\": \"eq\", \"value\": \"other\" }]\n    },\n    {\n      \"name\": \"format\",\n      \"type\": \"select\",\n      \"options\": [\"jpg\", \"png\", \"original\"],\n      \"value\": \"jpg\",\n      \"required\": false,\n      \"label\": \"Image format\",\n      \"hint\": \"jpg: the gallery scales the image to the area it is drawn in and sends a JPEG, a fraction of the bytes and the decoding of the original (recommended, every color kept). png: the same, lossless, about five times the bytes. original: the file as uploaded, scaled on the frame.\"\n    },\n    {\n      \"name\": \"fit\",\n      \"type\": \"select\",\n      \"options\": [\"auto\", \"cover\", \"contain\"],\n      \"value\": \"auto\",\n      \"required\": false,\n      \"label\": \"Scale to the target\",\n      \"hint\": \"The gallery scales the image to the area it will be drawn in (the frame, or a split cell). auto follows the image node's placement; cover fills the area and crops the rest, contain keeps the whole image inside it. Neither upscales a small image.\",\n      \"showIf\": [{ \"field\": \"format\", \"operator\": \"ne\", \"value\": \"original\" }]\n    }\n  ],\n  \"output\": [{ \"name\": \"image\", \"type\": \"image\" }],\n  \"cache\": { \"enabled\": true, \"inputEnabled\": true, \"durationEnabled\": true, \"duration\": \"900\" }\n}\n"
-        }
+          "config.json": "{\n  \"name\": \"FrameOS Gallery\",\n  \"description\": \"Random image from the FrameOS gallery\",\n  \"category\": \"data\",\n  \"version\": \"1.3.0\",\n  \"fields\": [\n    { \"markdown\": \"[Click here](https://gallery.frameos.net/) to see all the galleries.\" },\n    {\n      \"name\": \"category\",\n      \"type\": \"select\",\n      \"options\": [\n        \"building-art-styles\",\n        \"claude-monet-5-5\",\n        \"cute\",\n        \"cyberpunk-europe\",\n        \"low-poly-animals\",\n        \"masterpieces\",\n        \"noble-beasts\",\n        \"space-gallery\",\n        \"space-odyssey\",\n        \"other\"\n      ],\n      \"value\": \"cute\",\n      \"required\": false,\n      \"label\": \"Category\"\n    },\n    {\n      \"name\": \"categoryOther\",\n      \"type\": \"string\",\n      \"value\": \"\",\n      \"required\": false,\n      \"label\": \"Category (if other)\",\n      \"showIf\": [{ \"field\": \"category\", \"operator\": \"eq\", \"value\": \"other\" }]\n    },\n    {\n      \"name\": \"format\",\n      \"type\": \"select\",\n      \"options\": [\"jpg\", \"png\", \"original\"],\n      \"value\": \"jpg\",\n      \"required\": false,\n      \"label\": \"Image format\",\n      \"hint\": \"jpg: the gallery scales the image to the area it is drawn in and sends a JPEG, a fraction of the bytes and the decoding of the original (recommended, every color kept). png: the same, lossless, about five times the bytes. original: the file as uploaded, scaled on the frame.\"\n    }\n  ],\n  \"output\": [{ \"name\": \"image\", \"type\": \"image\" }],\n  \"events\": [\"tap\", \"keyDown\", \"button\", \"swipe\", \"forward\", \"back\"],\n  \"cache\": { \"enabled\": true, \"inputEnabled\": true, \"durationEnabled\": true, \"duration\": \"900\" }\n}\n",
+          "app.tsx": "// A random image from a FrameOS gallery, scaled on the gallery server to the\n// size it will be drawn at: the frame then downloads and decodes only the\n// pixels it shows (an 800x480 JPEG is ~125 KB where the original PNG is 1.5 to\n// 4.7 MB), which on a battery-powered ESP32 is most of what a render costs.\n//\n// The scene is this app. A picture is kept for the scene's interval (its\n// Seconds per image): a render in between draws the same one again, whatever\n// asked for it and at whatever size it is drawn at by then: a window moved,\n// resized or uncovered on a desktop, another window changing. A tap, a key\n// that turns a page, a frame's button or a finger's swipe asks for the next\n// one at once. The gallery picks at random every time, so a picture is kept\n// here, never asked for again. Not on an ESP32: a picture kept is one more the\n// size of the panel beside its canvas (a 13.3\" e-paper's would not fit), and\n// one that sleeps starts afresh at every wake anyway. There each render\n// decodes its picture straight into the canvas, and the keys and taps still\n// turn it.\n\ntype Held = { key: string; image: FrameOSImageRef; at: number; asks: number }\n\n// The pictures held, by node (a scene may show two galleries), and how many\n// times the next one was asked for: every gallery in the scene turns.\nconst held = new Map<number, Held>()\nlet asks = 0\n\n// A render this close to the hold's end is the scene's own interval come\n// round: the next picture.\nconst SLACK_MS = 2000\n\n// The keys that turn a page. One with Alt, Ctrl or Cmd is the desktop's\n// (Alt+Tab), and a held key repeats nothing.\nconst NEXT_KEYS = ['ArrowRight', 'ArrowDown', 'PageDown', ' ', 'Enter', 'n', 'N']\nconst NEXT_CODES = ['ArrowRight', 'ArrowDown', 'PageDown', 'Space', 'Enter', 'NumpadEnter', 'KeyN']\n\nexport function onEvent(app: FrameOSApp, context: FrameOSContext): boolean {\n  const payload = (context.payload || {}) as Record<string, any>\n  if (context.event === 'keyDown') {\n    if (payload.alt || payload.ctrl || payload.meta || payload.repeat) return false\n    if (!NEXT_KEYS.includes(payload.key) && !NEXT_CODES.includes(payload.code)) return false\n  } else if (context.event === 'button') {\n    // A long press is the frame's own (its event map: the scene switcher, voice).\n    if (payload.action && payload.action !== 'press' && payload.action !== 'doublePress') return false\n  } else if (context.event === 'swipe') {\n    // A finger's swipe turns the page; a mouse dragged over a window's picture\n    // on a desktop is no ask for another.\n    if (payload.pointerType === 'mouse') return false\n  } else if (!['tap', 'forward', 'back'].includes(context.event)) {\n    return false\n  }\n  asks += 1\n  return true\n}\n\nexport function get(app: FrameOSApp, context: FrameOSContext) {\n  const { category, categoryOther, format } = app.config\n  const name = category === 'other' ? categoryOther.trim() : category\n  if (!name) throw new Error('Please enter the name of a gallery under \"Category (if other)\".')\n  const hold = app.frame.embedded === true ? 0 : Math.max(0, Number(app.state.seconds) || 0)\n  // A picture kept fills the canvas as it is by now, cropped to its shape.\n  const shown = (image: FrameOSImageRef) => <img className=\"w-full h-full object-cover\" src={image} />\n  const key = `${name}|${format}`\n  const kept = held.get(app.nodeId)\n  if (hold > 0 && kept && kept.key === key && kept.asks === asks && Date.now() - kept.at < hold * 1000 - SLACK_MS) {\n    return shown(kept.image)\n  }\n  let url = `https://gallery.frameos.net/image?category=${encodeURIComponent(name)}`\n  if (format !== 'original') {\n    // The size the image will be drawn at: the canvas this run draws on, in\n    // scene pixels, already turned with the frame; the app never looks at the\n    // panel itself.\n    let width = context.targetWidth || context.imageWidth || 0\n    let height = context.targetHeight || context.imageHeight || 0\n    if (width > 0 && height > 0) {\n      // A picture held in a desktop's window may be drawn bigger before the\n      // next one: asked for as big as the desktop's longer side, its window's\n      // shape kept, so a window made bigger shows it sharp.\n      const desktop = Math.max(app.frame.width || 0, app.frame.height || 0)\n      const longer = Math.max(width, height)\n      if (hold > 0 && Array.isArray(app.frame.scenes) && desktop > longer) {\n        width = Math.round((width * desktop) / longer)\n        height = Math.round((height * desktop) / longer)\n      }\n      // In the panel's pixels: the render scale's share of ours each.\n      const scale = app.frame.scale || 1\n      const encoding = format === 'png' ? 'png' : 'jpg'\n      url += `&width=${Math.round(width * scale)}&height=${Math.round(height * scale)}&fit=cover&format=${encoding}`\n    }\n  }\n  frameos.log(`FrameOS Gallery category: ${name}`)\n  // Held, the picture is kept for later renders; otherwise each render's own,\n  // decoded straight into the canvas, which it fills.\n  const photo = hold > 0 ? frameos.fetchImage(url, { keep: true }) : frameos.fetchImage(url, { fit: 'cover' })\n  if (!photo.image) {\n    const error = `An error occurred while downloading the gallery image. ${photo.error ?? 'unknown error'}`\n    // The picture held stays up, and the next render asks again.\n    if (hold > 0 && kept) {\n      frameos.log(error)\n      return shown(kept.image)\n    }\n    throw new Error(error)\n  }\n  if (kept && typeof frameos.releaseImage === 'function') frameos.releaseImage(kept.image)\n  if (hold > 0) held.set(app.nodeId, { key, image: photo.image, at: Date.now(), asks })\n  else held.delete(app.nodeId)\n  return hold > 0 ? shown(photo.image) : photo.image\n}\n"
+        },
+        "origin": "repo/apps/image/frameOSGallery"
       }
     }
   },
   {
-    "edges": [
+    "fields": [
       {
-        "id": "f9671947-579c-4b67-be4d-c346b2757c82",
-        "source": "9eb12a2c-9606-4663-80c5-b8a61fd23fa7",
-        "sourceHandle": "next",
-        "target": "fde55dc0-5e96-4048-a899-3510ebf42e63",
-        "targetHandle": "prev",
-        "type": "appNodeEdge"
-      },
-      {
-        "id": "6c1d6b53-d37e-49ed-847d-7cfaef52f573",
-        "source": "9f106977-5929-4c9a-884e-35b0bc7b51d4",
-        "sourceHandle": "fieldOutput",
-        "target": "fde55dc0-5e96-4048-a899-3510ebf42e63",
-        "targetHandle": "fieldInput/image",
-        "type": "codeNodeEdge"
+        "name": "seconds",
+        "role": "refreshInterval",
+        "label": "Seconds to show one image",
+        "type": "float",
+        "persist": "disk",
+        "access": "public",
+        "value": "3600"
       }
     ],
-    "fields": [],
     "id": "d7476571-7cd0-4da3-a398-462b95fe9e91",
     "name": "Masterpieces",
-    "nodes": [
-      {
-        "data": {
-          "keyword": "render"
-        },
-        "dragging": false,
-        "height": 161,
-        "id": "9eb12a2c-9606-4663-80c5-b8a61fd23fa7",
-        "position": {
-          "x": 210,
-          "y": 211
-        },
-        "positionAbsolute": {
-          "x": 210,
-          "y": 211
-        },
-        "selected": false,
-        "type": "event",
-        "width": 212
-      },
-      {
-        "data": {
-          "config": {},
-          "keyword": "render/image"
-        },
-        "dragging": false,
-        "height": 134,
-        "id": "fde55dc0-5e96-4048-a899-3510ebf42e63",
-        "position": {
-          "x": 521,
-          "y": 227
-        },
-        "positionAbsolute": {
-          "x": 521,
-          "y": 227
-        },
-        "selected": false,
-        "type": "app",
-        "width": 324
-      },
-      {
-        "data": {
-          "cache": {
-            "duration": "60",
-            "durationEnabled": true,
-            "enabled": true,
-            "inputEnabled": true
-          },
-          "config": {
-            "category": "masterpieces"
-          },
-          "keyword": "frameOSGallery"
-        },
-        "dragging": false,
-        "height": 140,
-        "id": "9f106977-5929-4c9a-884e-35b0bc7b51d4",
-        "position": {
-          "x": 487,
-          "y": 16
-        },
-        "positionAbsolute": {
-          "x": 487,
-          "y": 16
-        },
-        "selected": false,
-        "type": "app",
-        "width": 333
-      }
-    ],
     "settings": {
       "category": "AI sample images",
       "backgroundColor": "#000000",
@@ -291,12 +128,13 @@
       "execution": "interpreted",
       "icon": "M11.5,1L2,6V8H21V6M16,10V17H19V10M2,22H21V19H2M10,10V17H13V10M4,10V17H7V10H4Z"
     },
+    "app": "frameOSGallery",
     "apps": {
       "frameOSGallery": {
         "name": "FrameOS Gallery",
         "description": "Random image from the FrameOS gallery",
         "category": "data",
-        "version": "1.1.0",
+        "version": "1.3.0",
         "fields": [
           {
             "markdown": "[Click here](https://gallery.frameos.net/) to see all the galleries."
@@ -306,15 +144,17 @@
             "type": "select",
             "options": [
               "building-art-styles",
+              "claude-monet-5-5",
               "cute",
               "cyberpunk-europe",
               "low-poly-animals",
               "masterpieces",
+              "noble-beasts",
               "space-gallery",
               "space-odyssey",
               "other"
             ],
-            "value": "cute",
+            "value": "masterpieces",
             "required": false,
             "label": "Category"
           },
@@ -344,26 +184,6 @@
             "required": false,
             "label": "Image format",
             "hint": "jpg: the gallery scales the image to the area it is drawn in and sends a JPEG, a fraction of the bytes and the decoding of the original (recommended, every color kept). png: the same, lossless, about five times the bytes. original: the file as uploaded, scaled on the frame."
-          },
-          {
-            "name": "fit",
-            "type": "select",
-            "options": [
-              "auto",
-              "cover",
-              "contain"
-            ],
-            "value": "auto",
-            "required": false,
-            "label": "Scale to the target",
-            "hint": "The gallery scales the image to the area it will be drawn in (the frame, or a split cell). auto follows the image node's placement; cover fills the area and crops the rest, contain keeps the whole image inside it. Neither upscales a small image.",
-            "showIf": [
-              {
-                "field": "format",
-                "operator": "ne",
-                "value": "original"
-              }
-            ]
           }
         ],
         "output": [
@@ -372,47 +192,29 @@
             "type": "image"
           }
         ],
+        "events": [
+          "tap",
+          "keyDown",
+          "button",
+          "swipe",
+          "forward",
+          "back"
+        ],
         "cache": {
           "enabled": true,
           "inputEnabled": true,
           "durationEnabled": true,
           "duration": "900"
         },
-        "origin": "repo/apps/image/frameOSGallery",
         "sources": {
-          "app.ts": "// A random image from a FrameOS gallery, scaled on the gallery server to the\n// size it will be drawn at: the frame then downloads and decodes only the\n// pixels it shows (an 800x480 JPEG is ~125 KB where the original PNG is 1.5 to\n// 4.7 MB), which on a battery-powered ESP32 is most of what a render costs.\nexport function get(app: FrameOSApp, context: FrameOSContext) {\n  const { category, categoryOther, format, fit } = app.config\n  const name = category === 'other' ? categoryOther.trim() : category\n  if (!name) throw new Error('Please enter the name of a gallery under \"Category (if other)\".')\n  let url = `https://gallery.frameos.net/image?category=${encodeURIComponent(name)}`\n  if (format !== 'original') {\n    // The size the image will be drawn at: the target the interpreter\n    // addressed to this node (an image node's box, a split cell), else the\n    // canvas this run draws on. Both are in scene pixels, already turned with\n    // the frame; the app never looks at the panel itself.\n    const width = context.targetWidth || context.imageWidth || 0\n    const height = context.targetHeight || context.imageHeight || 0\n    if (width > 0 && height > 0) {\n      // \"auto\" follows the consumer's placement: only contain keeps the\n      // whole picture; cover, stretch, center and the rest want it filled.\n      const placement = fit === 'auto' || !fit ? context.targetFit : fit\n      const encoding = format === 'png' ? 'png' : 'jpg'\n      url += `&width=${width}&height=${height}&fit=${placement === 'contain' ? 'contain' : 'cover'}&format=${encoding}`\n    }\n  }\n  frameos.log(`FrameOS Gallery category: ${name}`)\n  const photo = frameos.fetchImage(url)\n  if (!photo.image)\n    throw new Error(`An error occurred while downloading the gallery image. ${photo.error ?? 'unknown error'}`)\n  return photo.image\n}\n",
-          "config.json": "{\n  \"name\": \"FrameOS Gallery\",\n  \"description\": \"Random image from the FrameOS gallery\",\n  \"category\": \"data\",\n  \"version\": \"1.1.0\",\n  \"fields\": [\n    { \"markdown\": \"[Click here](https://gallery.frameos.net/) to see all the galleries.\" },\n    {\n      \"name\": \"category\",\n      \"type\": \"select\",\n      \"options\": [\n        \"building-art-styles\",\n        \"cute\",\n        \"cyberpunk-europe\",\n        \"low-poly-animals\",\n        \"masterpieces\",\n        \"space-gallery\",\n        \"space-odyssey\",\n        \"other\"\n      ],\n      \"value\": \"cute\",\n      \"required\": false,\n      \"label\": \"Category\"\n    },\n    {\n      \"name\": \"categoryOther\",\n      \"type\": \"string\",\n      \"value\": \"\",\n      \"required\": false,\n      \"label\": \"Category (if other)\",\n      \"showIf\": [{ \"field\": \"category\", \"operator\": \"eq\", \"value\": \"other\" }]\n    },\n    {\n      \"name\": \"format\",\n      \"type\": \"select\",\n      \"options\": [\"jpg\", \"png\", \"original\"],\n      \"value\": \"jpg\",\n      \"required\": false,\n      \"label\": \"Image format\",\n      \"hint\": \"jpg: the gallery scales the image to the area it is drawn in and sends a JPEG, a fraction of the bytes and the decoding of the original (recommended, every color kept). png: the same, lossless, about five times the bytes. original: the file as uploaded, scaled on the frame.\"\n    },\n    {\n      \"name\": \"fit\",\n      \"type\": \"select\",\n      \"options\": [\"auto\", \"cover\", \"contain\"],\n      \"value\": \"auto\",\n      \"required\": false,\n      \"label\": \"Scale to the target\",\n      \"hint\": \"The gallery scales the image to the area it will be drawn in (the frame, or a split cell). auto follows the image node's placement; cover fills the area and crops the rest, contain keeps the whole image inside it. Neither upscales a small image.\",\n      \"showIf\": [{ \"field\": \"format\", \"operator\": \"ne\", \"value\": \"original\" }]\n    }\n  ],\n  \"output\": [{ \"name\": \"image\", \"type\": \"image\" }],\n  \"cache\": { \"enabled\": true, \"inputEnabled\": true, \"durationEnabled\": true, \"duration\": \"900\" }\n}\n"
-        }
+          "config.json": "{\n  \"name\": \"FrameOS Gallery\",\n  \"description\": \"Random image from the FrameOS gallery\",\n  \"category\": \"data\",\n  \"version\": \"1.3.0\",\n  \"fields\": [\n    { \"markdown\": \"[Click here](https://gallery.frameos.net/) to see all the galleries.\" },\n    {\n      \"name\": \"category\",\n      \"type\": \"select\",\n      \"options\": [\n        \"building-art-styles\",\n        \"claude-monet-5-5\",\n        \"cute\",\n        \"cyberpunk-europe\",\n        \"low-poly-animals\",\n        \"masterpieces\",\n        \"noble-beasts\",\n        \"space-gallery\",\n        \"space-odyssey\",\n        \"other\"\n      ],\n      \"value\": \"masterpieces\",\n      \"required\": false,\n      \"label\": \"Category\"\n    },\n    {\n      \"name\": \"categoryOther\",\n      \"type\": \"string\",\n      \"value\": \"\",\n      \"required\": false,\n      \"label\": \"Category (if other)\",\n      \"showIf\": [{ \"field\": \"category\", \"operator\": \"eq\", \"value\": \"other\" }]\n    },\n    {\n      \"name\": \"format\",\n      \"type\": \"select\",\n      \"options\": [\"jpg\", \"png\", \"original\"],\n      \"value\": \"jpg\",\n      \"required\": false,\n      \"label\": \"Image format\",\n      \"hint\": \"jpg: the gallery scales the image to the area it is drawn in and sends a JPEG, a fraction of the bytes and the decoding of the original (recommended, every color kept). png: the same, lossless, about five times the bytes. original: the file as uploaded, scaled on the frame.\"\n    }\n  ],\n  \"output\": [{ \"name\": \"image\", \"type\": \"image\" }],\n  \"events\": [\"tap\", \"keyDown\", \"button\", \"swipe\", \"forward\", \"back\"],\n  \"cache\": { \"enabled\": true, \"inputEnabled\": true, \"durationEnabled\": true, \"duration\": \"900\" }\n}\n",
+          "app.tsx": "// A random image from a FrameOS gallery, scaled on the gallery server to the\n// size it will be drawn at: the frame then downloads and decodes only the\n// pixels it shows (an 800x480 JPEG is ~125 KB where the original PNG is 1.5 to\n// 4.7 MB), which on a battery-powered ESP32 is most of what a render costs.\n//\n// The scene is this app. A picture is kept for the scene's interval (its\n// Seconds per image): a render in between draws the same one again, whatever\n// asked for it and at whatever size it is drawn at by then: a window moved,\n// resized or uncovered on a desktop, another window changing. A tap, a key\n// that turns a page, a frame's button or a finger's swipe asks for the next\n// one at once. The gallery picks at random every time, so a picture is kept\n// here, never asked for again. Not on an ESP32: a picture kept is one more the\n// size of the panel beside its canvas (a 13.3\" e-paper's would not fit), and\n// one that sleeps starts afresh at every wake anyway. There each render\n// decodes its picture straight into the canvas, and the keys and taps still\n// turn it.\n\ntype Held = { key: string; image: FrameOSImageRef; at: number; asks: number }\n\n// The pictures held, by node (a scene may show two galleries), and how many\n// times the next one was asked for: every gallery in the scene turns.\nconst held = new Map<number, Held>()\nlet asks = 0\n\n// A render this close to the hold's end is the scene's own interval come\n// round: the next picture.\nconst SLACK_MS = 2000\n\n// The keys that turn a page. One with Alt, Ctrl or Cmd is the desktop's\n// (Alt+Tab), and a held key repeats nothing.\nconst NEXT_KEYS = ['ArrowRight', 'ArrowDown', 'PageDown', ' ', 'Enter', 'n', 'N']\nconst NEXT_CODES = ['ArrowRight', 'ArrowDown', 'PageDown', 'Space', 'Enter', 'NumpadEnter', 'KeyN']\n\nexport function onEvent(app: FrameOSApp, context: FrameOSContext): boolean {\n  const payload = (context.payload || {}) as Record<string, any>\n  if (context.event === 'keyDown') {\n    if (payload.alt || payload.ctrl || payload.meta || payload.repeat) return false\n    if (!NEXT_KEYS.includes(payload.key) && !NEXT_CODES.includes(payload.code)) return false\n  } else if (context.event === 'button') {\n    // A long press is the frame's own (its event map: the scene switcher, voice).\n    if (payload.action && payload.action !== 'press' && payload.action !== 'doublePress') return false\n  } else if (context.event === 'swipe') {\n    // A finger's swipe turns the page; a mouse dragged over a window's picture\n    // on a desktop is no ask for another.\n    if (payload.pointerType === 'mouse') return false\n  } else if (!['tap', 'forward', 'back'].includes(context.event)) {\n    return false\n  }\n  asks += 1\n  return true\n}\n\nexport function get(app: FrameOSApp, context: FrameOSContext) {\n  const { category, categoryOther, format } = app.config\n  const name = category === 'other' ? categoryOther.trim() : category\n  if (!name) throw new Error('Please enter the name of a gallery under \"Category (if other)\".')\n  const hold = app.frame.embedded === true ? 0 : Math.max(0, Number(app.state.seconds) || 0)\n  // A picture kept fills the canvas as it is by now, cropped to its shape.\n  const shown = (image: FrameOSImageRef) => <img className=\"w-full h-full object-cover\" src={image} />\n  const key = `${name}|${format}`\n  const kept = held.get(app.nodeId)\n  if (hold > 0 && kept && kept.key === key && kept.asks === asks && Date.now() - kept.at < hold * 1000 - SLACK_MS) {\n    return shown(kept.image)\n  }\n  let url = `https://gallery.frameos.net/image?category=${encodeURIComponent(name)}`\n  if (format !== 'original') {\n    // The size the image will be drawn at: the canvas this run draws on, in\n    // scene pixels, already turned with the frame; the app never looks at the\n    // panel itself.\n    let width = context.targetWidth || context.imageWidth || 0\n    let height = context.targetHeight || context.imageHeight || 0\n    if (width > 0 && height > 0) {\n      // A picture held in a desktop's window may be drawn bigger before the\n      // next one: asked for as big as the desktop's longer side, its window's\n      // shape kept, so a window made bigger shows it sharp.\n      const desktop = Math.max(app.frame.width || 0, app.frame.height || 0)\n      const longer = Math.max(width, height)\n      if (hold > 0 && Array.isArray(app.frame.scenes) && desktop > longer) {\n        width = Math.round((width * desktop) / longer)\n        height = Math.round((height * desktop) / longer)\n      }\n      // In the panel's pixels: the render scale's share of ours each.\n      const scale = app.frame.scale || 1\n      const encoding = format === 'png' ? 'png' : 'jpg'\n      url += `&width=${Math.round(width * scale)}&height=${Math.round(height * scale)}&fit=cover&format=${encoding}`\n    }\n  }\n  frameos.log(`FrameOS Gallery category: ${name}`)\n  // Held, the picture is kept for later renders; otherwise each render's own,\n  // decoded straight into the canvas, which it fills.\n  const photo = hold > 0 ? frameos.fetchImage(url, { keep: true }) : frameos.fetchImage(url, { fit: 'cover' })\n  if (!photo.image) {\n    const error = `An error occurred while downloading the gallery image. ${photo.error ?? 'unknown error'}`\n    // The picture held stays up, and the next render asks again.\n    if (hold > 0 && kept) {\n      frameos.log(error)\n      return shown(kept.image)\n    }\n    throw new Error(error)\n  }\n  if (kept && typeof frameos.releaseImage === 'function') frameos.releaseImage(kept.image)\n  if (hold > 0) held.set(app.nodeId, { key, image: photo.image, at: Date.now(), asks })\n  else held.delete(app.nodeId)\n  return hold > 0 ? shown(photo.image) : photo.image\n}\n"
+        },
+        "origin": "repo/apps/image/frameOSGallery"
       }
     }
   },
   {
-    "edges": [
-      {
-        "id": "aaab3d8f-7943-4df1-96ff-5553710e2ce6",
-        "source": "463556ab-e4fe-40c7-93f3-40bc723f454e",
-        "sourceHandle": "next",
-        "target": "c3bbaf66-f11d-45d2-9bed-5395ac0c01b2",
-        "targetHandle": "prev",
-        "type": "appNodeEdge"
-      },
-      {
-        "id": "rich-text-state-to-fit",
-        "type": "codeNodeEdge",
-        "source": "cf8d78de-d9ec-45de-a093-e615d46de7fa",
-        "sourceHandle": "fieldOutput",
-        "target": "rich-text-fit",
-        "targetHandle": "codeField/text"
-      },
-      {
-        "id": "rich-text-fit-to-text",
-        "type": "codeNodeEdge",
-        "source": "rich-text-fit",
-        "sourceHandle": "fieldOutput",
-        "target": "c3bbaf66-f11d-45d2-9bed-5395ac0c01b2",
-        "targetHandle": "fieldInput/text"
-      }
-    ],
     "fields": [
       {
         "name": "text",
@@ -425,379 +227,77 @@
     ],
     "id": "f7ab833a-ac42-4d28-a978-2333612ba5f6",
     "name": "Rich text",
-    "nodes": [
-      {
-        "data": {
-          "keyword": "render"
-        },
-        "height": 161,
-        "id": "463556ab-e4fe-40c7-93f3-40bc723f454e",
-        "position": {
-          "x": 121,
-          "y": 113
-        },
-        "type": "event",
-        "width": 212
-      },
-      {
-        "data": {
-          "config": {
-            "borderColor": "#ffffff",
-            "borderWidth": "0",
-            "fontColor": "#8a0a0a",
-            "richText": "basic-caret",
-            "text": "^(64,#FFFF00)This is a great day\n^(48,#00FF00)\nBecause ^(ComicRelief-Bold.ttf, underline)reasons^(no-underline)!\nBecause ^(FiraGO-Medium.ttf, underline)reasons^(no-underline)!\n"
-          },
-          "keyword": "render/text"
-        },
-        "height": 516,
-        "id": "c3bbaf66-f11d-45d2-9bed-5395ac0c01b2",
-        "position": {
-          "x": 457,
-          "y": 108.5
-        },
-        "resizing": false,
-        "selected": false,
-        "style": {
-          "height": 516,
-          "width": 597
-        },
-        "type": "app",
-        "width": 597
-      },
-      {
-        "id": "cf8d78de-d9ec-45de-a093-e615d46de7fa",
-        "position": {
-          "x": 430.5596774193548,
-          "y": 9.717096774193521
-        },
-        "data": {
-          "keyword": "text"
-        },
-        "type": "state",
-        "width": 117,
-        "height": 48,
-        "selected": false,
-        "positionAbsolute": {
-          "x": 430.5596774193548,
-          "y": 9.717096774193521
-        },
-        "dragging": false
-      },
-      {
-        "id": "rich-text-fit",
-        "type": "code",
-        "data": {
-          "codeJS": "(() => {\n  // Every word on one line: the rich text's sizes made smaller (never\n  // larger) until its longest word fits the canvas (a cell's, in a split),\n  // as the text's fit only shrinks it to the height and breaks a word that\n  // is wider than the box.\n  const raw = String(text || '')\n  const room = Math.max(1, (context.imageWidth || 800) - 20)\n  let size = 32\n  let word = 0\n  let widest = 0\n  const isSize = (arg) => arg.trim() !== '' && Number.isFinite(Number(arg.trim()))\n  for (const part of raw.split(/(\\^\\([^)]*\\))/)) {\n    const marker = /^\\^\\(([^)]*)\\)$/.exec(part)\n    if (marker) {\n      for (const arg of marker[1].split(',')) if (isSize(arg)) size = Number(arg.trim())\n      continue\n    }\n    part.split(/\\s/).forEach((piece, i) => {\n      if (i > 0) word = 0\n      word += piece.length * size * 0.62\n      widest = Math.max(widest, word)\n    })\n  }\n  const k = Math.min(1, room / Math.max(1, widest))\n  if (k >= 1) return raw\n  const fit = (n) => String(Math.max(1, Math.floor(n * k)))\n  return '^(' + fit(32) + ')' + raw.replace(/\\^\\(([^)]*)\\)/g, (_, args) =>\n    '^(' + args.split(',').map((arg) => (isSize(arg) ? fit(Number(arg.trim())) : arg)).join(',') + ')')\n})()",
-          "codeArgs": [
-            {
-              "name": "text",
-              "type": "string"
-            }
-          ],
-          "codeOutputs": [
-            {
-              "name": "text",
-              "type": "string"
-            }
-          ]
-        },
-        "position": {
-          "x": 640,
-          "y": -260
-        },
-        "style": {
-          "width": 420,
-          "height": 240
-        },
-        "width": 420,
-        "height": 240
-      }
-    ],
     "settings": {
       "category": "Demos & examples",
       "backgroundColor": "#000000",
       "refreshInterval": 3600,
       "execution": "interpreted",
       "icon": "M18.5,4L19.66,8.35L18.7,8.61C18.25,7.74 17.79,6.87 17.26,6.43C16.73,6 16.11,6 15.5,6H13V16.5C13,17 13,17.5 13.33,17.75C13.67,18 14.33,18 15,18V19H9V18C9.67,18 10.33,18 10.67,17.75C11,17.5 11,17 11,16.5V6H8.5C7.89,6 7.27,6 6.74,6.43C6.21,6.87 5.75,7.74 5.3,8.61L4.34,8.35L5.5,4H18.5Z"
+    },
+    "app": "richText",
+    "apps": {
+      "richText": {
+        "name": "Rich text",
+        "category": "data",
+        "description": "Text with caret styling (sizes, colors, fonts, underlines), made smaller until it fits its canvas.",
+        "version": "1.0.0",
+        "fields": [],
+        "output": [
+          {
+            "name": "image",
+            "type": "image"
+          }
+        ],
+        "sources": {
+          "config.json": "{\n  \"name\": \"Rich text\",\n  \"category\": \"data\",\n  \"description\": \"Text with caret styling (sizes, colors, fonts, underlines), made smaller until it fits its canvas.\",\n  \"version\": \"1.0.0\",\n  \"fields\": [],\n  \"output\": [{ \"name\": \"image\", \"type\": \"image\" }]\n}\n",
+          "app.tsx": "// Text with caret styling, as big as it is written and no bigger than its\n// canvas (a cell's, in a split): ^(64) is a size, ^(#FFFF00) a color,\n// ^(ComicRelief-Bold.ttf) a font, ^(underline) / ^(no-underline) and\n// ^(strikethrough) / ^(no-strikethrough) lines, ^(reset) the start again,\n// and several go in one: ^(64,#FFFF00).\n\nconst SIZE = 32\nconst COLOR = '#8a0a0a'\nconst PAD = 10\n\ntype Run = { text: string; size: number; color: string; font: string; underline: boolean; strike: boolean }\n\n// The text as runs of one style each, a line of the text a row of them.\nfunction rows(raw: string): Run[][] {\n  const out: Run[][] = [[]]\n  let style = { size: SIZE, color: COLOR, font: '', underline: false, strike: false }\n  for (const part of raw.split(/(\\^\\([^)]*\\))/)) {\n    const marker = /^\\^\\(([^)]*)\\)$/.exec(part)\n    if (marker) {\n      for (const word of marker[1].split(',').map((w) => w.trim())) {\n        if (/^#[0-9a-fA-F]{3,8}$/.test(word)) style = { ...style, color: word }\n        else if (word !== '' && Number.isFinite(Number(word))) style = { ...style, size: Number(word) }\n        else if (word === 'underline' || word === 'no-underline') style = { ...style, underline: word === 'underline' }\n        else if (word === 'strikethrough' || word === 'no-strikethrough') style = { ...style, strike: word === 'strikethrough' }\n        else if (word === 'reset') style = { ...style, size: SIZE, color: COLOR, underline: false, strike: false }\n        else if (/^[\\w .-]+\\.ttf$/.test(word)) style = { ...style, font: word }\n      }\n      continue\n    }\n    part.split('\\n').forEach((line, i) => {\n      if (i > 0) out.push([])\n      if (line) out[out.length - 1].push({ ...style, text: line })\n    })\n  }\n  return out\n}\n\n// The rows at `k` of their sizes, centered.\nfunction Words({ lines, k }: { lines: Run[][]; k: number }) {\n  const px = (size: number) => Math.max(1, Math.floor(size * k))\n  return (\n    <div className={`text-center text-[${px(SIZE)}px] leading-[1.15] text-[${COLOR}]`}>\n      {lines.map((line) => (\n        <div>\n          {line.length === 0\n            ? '\\xa0'\n            : line.map((run) => (\n                <span\n                  className={`text-[${px(run.size)}px] text-[${run.color}] ${run.font ? `font-[${run.font}]` : ''} ${\n                    run.underline ? 'underline' : ''\n                  } ${run.strike ? 'line-through' : ''}`}\n                >\n                  {run.text}\n                </span>\n              ))}\n        </div>\n      ))}\n    </div>\n  )\n}\n\nexport function get(app: FrameOSApp, context: FrameOSContext) {\n  // Its own text (a scene that says one thing), else the scene's.\n  const raw = String(app.config.text || app.state.text || '')\n  const lines = rows(raw)\n  const width = Math.max(1, (context.imageWidth || 800) - 2 * PAD)\n  const height = Math.max(1, (context.imageHeight || 480) - 2 * PAD)\n\n  // Every word on one line: sizes made smaller (never larger) until the\n  // longest word fits the width, a letter taken for 0.62 of its size.\n  let widest = 0\n  for (const line of lines) {\n    let word = 0\n    for (const run of line) {\n      run.text.split(/\\s/).forEach((piece, i) => {\n        if (i > 0) word = 0\n        word += piece.length * run.size * 0.62\n        widest = Math.max(widest, word)\n      })\n    }\n  }\n  let k = Math.min(1, width / Math.max(1, widest))\n  // And until all of it fits the height, measured as it will be set: down in\n  // steps to a size that fits, then back up between that and the step before.\n  if (typeof frameos.measure === 'function') {\n    // What it came to is kept: the same text in the same room is not\n    // measured again at the next render.\n    const room = `${width}x${height}:${raw}`\n    const kept = frameos.recall('fit') as { room: string; k: number } | undefined\n    const fits = (at: number) => frameos.measure(<Words lines={lines} k={at} />, { width }).height <= height\n    if (kept && kept.room === room) k = kept.k\n    else {\n      if (!fits(k)) {\n        let over = k\n        while (k > 0.05 && !fits(k)) {\n          over = k\n          k *= 0.9\n        }\n        for (let i = 0; i < 4; i++) {\n          const mid = (k + over) / 2\n          if (fits(mid)) k = mid\n          else over = mid\n        }\n      }\n      frameos.remember('fit', { room, k })\n    }\n  } else {\n    // A runtime before 2026.12.3 cannot measure: by the room the letters\n    // take, roughly, with a good third of the canvas left for the lines' ends.\n    let area = 0\n    for (const line of lines) {\n      for (const run of line) area += run.text.length * run.size * 0.55 * run.size * 1.15\n      if (line.length === 0) area += width * SIZE * 1.15\n    }\n    k = Math.min(k, Math.sqrt((width * height * 0.62) / Math.max(1, area)))\n  }\n  return (\n    <div className={`w-full h-full flex flex-col justify-center p-[${PAD}px] overflow-hidden`}>\n      <Words lines={lines} k={k} />\n    </div>\n  )\n}\n"
+        }
+      }
     }
   },
   {
     "default": false,
-    "edges": [
-      {
-        "id": "aaab3d8f-7943-4df1-96ff-5553710e2ce6",
-        "source": "463556ab-e4fe-40c7-93f3-40bc723f454e",
-        "sourceHandle": "next",
-        "target": "c3bbaf66-f11d-45d2-9bed-5395ac0c01b2",
-        "targetHandle": "prev",
-        "type": "appNodeEdge"
-      }
-    ],
     "fields": [],
     "id": "61d75907-f1d7-43da-9bf3-b59027c8262a",
     "name": "Rich text overflow",
-    "nodes": [
-      {
-        "data": {
-          "keyword": "render"
-        },
-        "height": 161,
-        "id": "463556ab-e4fe-40c7-93f3-40bc723f454e",
-        "position": {
-          "x": 121,
-          "y": 113
-        },
-        "type": "event",
-        "width": 212
-      },
-      {
-        "data": {
-          "config": {
-            "borderColor": "#ffffff",
-            "borderWidth": "0",
-            "fontColor": "#8a0a0a",
-            "richText": "basic-caret",
-            "text": "^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here "
-          },
-          "keyword": "render/text"
-        },
-        "height": 516,
-        "id": "c3bbaf66-f11d-45d2-9bed-5395ac0c01b2",
-        "position": {
-          "x": 457,
-          "y": 108.5
-        },
-        "resizing": false,
-        "selected": true,
-        "style": {
-          "height": 516,
-          "width": 597
-        },
-        "type": "app",
-        "width": 597
-      }
-    ],
     "settings": {
       "category": "Demos & examples",
       "backgroundColor": "#000000",
       "refreshInterval": 3600,
       "execution": "interpreted",
       "icon": "M7,21H5V3H7V21M14,3H12V9H14V3M14,15H12V21H14V15M19,12L16,9V11H9V13H16V15L19,12Z"
+    },
+    "app": "richText",
+    "apps": {
+      "richText": {
+        "name": "Rich text overflow",
+        "category": "data",
+        "description": "Text with caret styling (sizes, colors, fonts, underlines), made smaller until it fits its canvas.",
+        "version": "1.0.0",
+        "fields": [
+          {
+            "name": "text",
+            "label": "Text",
+            "type": "text",
+            "value": "^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here "
+          }
+        ],
+        "output": [
+          {
+            "name": "image",
+            "type": "image"
+          }
+        ],
+        "sources": {
+          "config.json": "{\n  \"name\": \"Rich text overflow\",\n  \"category\": \"data\",\n  \"description\": \"Text with caret styling (sizes, colors, fonts, underlines), made smaller until it fits its canvas.\",\n  \"version\": \"1.0.0\",\n  \"fields\": [\n    {\n      \"name\": \"text\",\n      \"label\": \"Text\",\n      \"type\": \"text\",\n      \"value\": \"^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here \"\n    }\n  ],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ]\n}\n",
+          "app.tsx": "// Text with caret styling, as big as it is written and no bigger than its\n// canvas (a cell's, in a split): ^(64) is a size, ^(#FFFF00) a color,\n// ^(ComicRelief-Bold.ttf) a font, ^(underline) / ^(no-underline) and\n// ^(strikethrough) / ^(no-strikethrough) lines, ^(reset) the start again,\n// and several go in one: ^(64,#FFFF00).\n\nconst SIZE = 32\nconst COLOR = '#8a0a0a'\nconst PAD = 10\n\ntype Run = { text: string; size: number; color: string; font: string; underline: boolean; strike: boolean }\n\n// The text as runs of one style each, a line of the text a row of them.\nfunction rows(raw: string): Run[][] {\n  const out: Run[][] = [[]]\n  let style = { size: SIZE, color: COLOR, font: '', underline: false, strike: false }\n  for (const part of raw.split(/(\\^\\([^)]*\\))/)) {\n    const marker = /^\\^\\(([^)]*)\\)$/.exec(part)\n    if (marker) {\n      for (const word of marker[1].split(',').map((w) => w.trim())) {\n        if (/^#[0-9a-fA-F]{3,8}$/.test(word)) style = { ...style, color: word }\n        else if (word !== '' && Number.isFinite(Number(word))) style = { ...style, size: Number(word) }\n        else if (word === 'underline' || word === 'no-underline') style = { ...style, underline: word === 'underline' }\n        else if (word === 'strikethrough' || word === 'no-strikethrough') style = { ...style, strike: word === 'strikethrough' }\n        else if (word === 'reset') style = { ...style, size: SIZE, color: COLOR, underline: false, strike: false }\n        else if (/^[\\w .-]+\\.ttf$/.test(word)) style = { ...style, font: word }\n      }\n      continue\n    }\n    part.split('\\n').forEach((line, i) => {\n      if (i > 0) out.push([])\n      if (line) out[out.length - 1].push({ ...style, text: line })\n    })\n  }\n  return out\n}\n\n// The rows at `k` of their sizes, centered.\nfunction Words({ lines, k }: { lines: Run[][]; k: number }) {\n  const px = (size: number) => Math.max(1, Math.floor(size * k))\n  return (\n    <div className={`text-center text-[${px(SIZE)}px] leading-[1.15] text-[${COLOR}]`}>\n      {lines.map((line) => (\n        <div>\n          {line.length === 0\n            ? '\\xa0'\n            : line.map((run) => (\n                <span\n                  className={`text-[${px(run.size)}px] text-[${run.color}] ${run.font ? `font-[${run.font}]` : ''} ${\n                    run.underline ? 'underline' : ''\n                  } ${run.strike ? 'line-through' : ''}`}\n                >\n                  {run.text}\n                </span>\n              ))}\n        </div>\n      ))}\n    </div>\n  )\n}\n\nexport function get(app: FrameOSApp, context: FrameOSContext) {\n  // Its own text (a scene that says one thing), else the scene's.\n  const raw = String(app.config.text || app.state.text || '')\n  const lines = rows(raw)\n  const width = Math.max(1, (context.imageWidth || 800) - 2 * PAD)\n  const height = Math.max(1, (context.imageHeight || 480) - 2 * PAD)\n\n  // Every word on one line: sizes made smaller (never larger) until the\n  // longest word fits the width, a letter taken for 0.62 of its size.\n  let widest = 0\n  for (const line of lines) {\n    let word = 0\n    for (const run of line) {\n      run.text.split(/\\s/).forEach((piece, i) => {\n        if (i > 0) word = 0\n        word += piece.length * run.size * 0.62\n        widest = Math.max(widest, word)\n      })\n    }\n  }\n  let k = Math.min(1, width / Math.max(1, widest))\n  // And until all of it fits the height, measured as it will be set: down in\n  // steps to a size that fits, then back up between that and the step before.\n  if (typeof frameos.measure === 'function') {\n    // What it came to is kept: the same text in the same room is not\n    // measured again at the next render.\n    const room = `${width}x${height}:${raw}`\n    const kept = frameos.recall('fit') as { room: string; k: number } | undefined\n    const fits = (at: number) => frameos.measure(<Words lines={lines} k={at} />, { width }).height <= height\n    if (kept && kept.room === room) k = kept.k\n    else {\n      if (!fits(k)) {\n        let over = k\n        while (k > 0.05 && !fits(k)) {\n          over = k\n          k *= 0.9\n        }\n        for (let i = 0; i < 4; i++) {\n          const mid = (k + over) / 2\n          if (fits(mid)) k = mid\n          else over = mid\n        }\n      }\n      frameos.remember('fit', { room, k })\n    }\n  } else {\n    // A runtime before 2026.12.3 cannot measure: by the room the letters\n    // take, roughly, with a good third of the canvas left for the lines' ends.\n    let area = 0\n    for (const line of lines) {\n      for (const run of line) area += run.text.length * run.size * 0.55 * run.size * 1.15\n      if (line.length === 0) area += width * SIZE * 1.15\n    }\n    k = Math.min(k, Math.sqrt((width * height * 0.62) / Math.max(1, area)))\n  }\n  return (\n    <div className={`w-full h-full flex flex-col justify-center p-[${PAD}px] overflow-hidden`}>\n      <Words lines={lines} k={k} />\n    </div>\n  )\n}\n"
+        }
+      }
     }
   },
   {
     "id": "386d1313-bae0-4bdf-837d-adb8dfc2c422",
     "name": "Split screen",
-    "nodes": [
-      {
-        "id": "463556ab-e4fe-40c7-93f3-40bc723f454e",
-        "type": "event",
-        "position": {
-          "x": 121,
-          "y": 113
-        },
-        "data": {
-          "keyword": "render"
-        },
-        "width": 212,
-        "height": 161
-      },
-      {
-        "id": "7c4aabb9-7add-40ef-a676-db8d96de52e4",
-        "position": {
-          "x": 399.50099492126617,
-          "y": 104.239323453539
-        },
-        "data": {
-          "keyword": "render/split",
-          "config": {
-            "rows": "2",
-            "columns": "2",
-            "gap": "10",
-            "margin": "10"
-          }
-        },
-        "type": "app",
-        "width": 308,
-        "height": 415,
-        "selected": false
-      },
-      {
-        "id": "77af75c5-c844-40a9-82a3-b77b73ee1caf",
-        "position": {
-          "x": 766.6361439237193,
-          "y": 177.0675264174773
-        },
-        "data": {
-          "keyword": "2521d06a-5eee-46fd-a41c-05a31a3e5f78",
-          "config": {}
-        },
-        "type": "scene",
-        "width": 283,
-        "height": 40,
-        "selected": false,
-        "positionAbsolute": {
-          "x": 766.6361439237193,
-          "y": 177.0675264174773
-        },
-        "dragging": false
-      },
-      {
-        "id": "ac04661a-1f96-4ae3-b462-af934951a8af",
-        "position": {
-          "x": 818.2788484048018,
-          "y": 260.8512015291597
-        },
-        "data": {
-          "keyword": "61d75907-f1d7-43da-9bf3-b59027c8262a",
-          "config": {
-            "text": "this is cool"
-          }
-        },
-        "type": "scene",
-        "width": 513,
-        "height": 134,
-        "selected": false,
-        "positionAbsolute": {
-          "x": 818.2788484048018,
-          "y": 260.8512015291597
-        },
-        "dragging": false
-      },
-      {
-        "id": "9d992856-9b0b-4c69-a483-950d35b6b61d",
-        "position": {
-          "x": 775.9630978383374,
-          "y": 460.72933603944745
-        },
-        "data": {
-          "keyword": "f7ab833a-ac42-4d28-a978-2333612ba5f6",
-          "config": {
-            "text": "^(64,#FFFF00)bananas"
-          }
-        },
-        "type": "scene",
-        "width": 296,
-        "height": 126,
-        "selected": false
-      },
-      {
-        "id": "9edc8ab1-9e59-4a96-a834-a7253c478d52",
-        "position": {
-          "x": 772.5026410231573,
-          "y": 683.3520578160318
-        },
-        "data": {
-          "keyword": "d7476571-7cd0-4da3-a398-462b95fe9e91",
-          "config": {}
-        },
-        "type": "scene",
-        "width": 231,
-        "height": 40
-      },
-      {
-        "id": "1aa72782-60ad-4257-a04b-3d22924ccb9a",
-        "position": {
-          "x": 786.1137974450091,
-          "y": 101.62264705512399
-        },
-        "data": {
-          "keyword": "text"
-        },
-        "type": "state",
-        "width": 117,
-        "height": 48,
-        "selected": false,
-        "positionAbsolute": {
-          "x": 786.1137974450091,
-          "y": 101.62264705512399
-        },
-        "dragging": false
-      },
-      {
-        "id": "split-round-margin",
-        "type": "code",
-        "data": {
-          "codeJS": "(() => {\n  // On a round panel the grid fills the circle's square, all but a thin\n  // margin: each cell a quarter of the disc, its outer corner the glass's\n  // (a cell inside the square inside the circle is half the size).\n  if (context.round !== true || !context.imageWidth) return '10'\n  const side = Math.min(context.imageWidth, context.imageHeight || context.imageWidth)\n  return String(Math.round(side * 0.04))\n})()",
-          "codeArgs": [],
-          "codeOutputs": [
-            {
-              "name": "margin",
-              "type": "string"
-            }
-          ]
-        },
-        "position": {
-          "x": 360,
-          "y": -200
-        },
-        "style": {
-          "width": 380,
-          "height": 200
-        },
-        "width": 380,
-        "height": 200
-      }
-    ],
-    "edges": [
-      {
-        "id": "e80940c0-4f04-48f2-9091-3b2008c294d2",
-        "target": "7c4aabb9-7add-40ef-a676-db8d96de52e4",
-        "targetHandle": "prev",
-        "source": "463556ab-e4fe-40c7-93f3-40bc723f454e",
-        "sourceHandle": "next",
-        "type": "appNodeEdge"
-      },
-      {
-        "id": "95556eca-77fa-43b4-871c-449de3eea2ce",
-        "target": "77af75c5-c844-40a9-82a3-b77b73ee1caf",
-        "targetHandle": "prev",
-        "source": "7c4aabb9-7add-40ef-a676-db8d96de52e4",
-        "sourceHandle": "field/render_functions[1][1]",
-        "type": "appNodeEdge"
-      },
-      {
-        "id": "fbcfb67a-bb13-401f-bd69-dc792a3fe146",
-        "target": "ac04661a-1f96-4ae3-b462-af934951a8af",
-        "targetHandle": "prev",
-        "source": "7c4aabb9-7add-40ef-a676-db8d96de52e4",
-        "sourceHandle": "field/render_functions[1][2]",
-        "type": "appNodeEdge"
-      },
-      {
-        "id": "2708a413-0ebd-4797-89c0-6a677f34c9e4",
-        "target": "9d992856-9b0b-4c69-a483-950d35b6b61d",
-        "targetHandle": "prev",
-        "source": "7c4aabb9-7add-40ef-a676-db8d96de52e4",
-        "sourceHandle": "field/render_functions[2][1]",
-        "type": "appNodeEdge"
-      },
-      {
-        "id": "0f88839e-aff2-4916-b170-bf0d0eb6ea5d",
-        "target": "9edc8ab1-9e59-4a96-a834-a7253c478d52",
-        "targetHandle": "prev",
-        "source": "7c4aabb9-7add-40ef-a676-db8d96de52e4",
-        "sourceHandle": "field/render_functions[2][2]",
-        "type": "appNodeEdge"
-      },
-      {
-        "id": "2285bf8a-0f3f-4762-9ee9-8c0930b02c3c",
-        "source": "1aa72782-60ad-4257-a04b-3d22924ccb9a",
-        "sourceHandle": "fieldOutput",
-        "target": "ac04661a-1f96-4ae3-b462-af934951a8af",
-        "targetHandle": "fieldInput/text",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "split-round-margin-to-split",
-        "type": "codeNodeEdge",
-        "source": "split-round-margin",
-        "sourceHandle": "fieldOutput",
-        "target": "7c4aabb9-7add-40ef-a676-db8d96de52e4",
-        "targetHandle": "fieldInput/margin"
-      }
-    ],
     "fields": [
       {
         "name": "text",
@@ -814,6 +314,26 @@
       "backgroundColor": "#000000",
       "execution": "interpreted",
       "icon": "M13,5H21V19H13V5M3,5H11V7H3V5M3,11V9H11V11H3M3,19V17H11V19H3M3,15V13H11V15H3Z"
+    },
+    "app": "splitScreen",
+    "apps": {
+      "splitScreen": {
+        "name": "Split screen",
+        "category": "data",
+        "description": "Four scenes side by side, two by two.",
+        "version": "1.0.0",
+        "fields": [],
+        "output": [
+          {
+            "name": "image",
+            "type": "image"
+          }
+        ],
+        "sources": {
+          "config.json": "{\n  \"name\": \"Split screen\",\n  \"category\": \"data\",\n  \"description\": \"Four scenes side by side, two by two.\",\n  \"version\": \"1.0.0\",\n  \"fields\": [],\n  \"output\": [{ \"name\": \"image\", \"type\": \"image\" }]\n}\n",
+          "app.tsx": "// Four scenes of the frame in a grid of two by two, each drawn in its cell\n// and on its own interval. The scene's text goes to the cell top right.\n\nconst GAP = 10\n\nexport function get(app: FrameOSApp, context: FrameOSContext) {\n  // On a round panel the margin is a share of the glass: the grid fills the\n  // circle's square, each cell's outer corner the glass's.\n  const side = Math.min(context.imageWidth || 0, context.imageHeight || context.imageWidth || 0)\n  const margin = context.round === true && side > 0 ? Math.round(side * 0.04) : 10\n  return (\n    <div className={`w-full h-full flex flex-col gap-[${GAP}px] p-[${margin}px]`}>\n      <div className={`flex-1 flex gap-[${GAP}px]`}>\n        <Scene id=\"2521d06a-5eee-46fd-a41c-05a31a3e5f78\" />\n        <Scene id=\"61d75907-f1d7-43da-9bf3-b59027c8262a\" text={String(app.state.text ?? '')} />\n      </div>\n      <div className={`flex-1 flex gap-[${GAP}px]`}>\n        <Scene id=\"f7ab833a-ac42-4d28-a978-2333612ba5f6\" text=\"^(64,#FFFF00)bananas\" />\n        <Scene id=\"d7476571-7cd0-4da3-a398-462b95fe9e91\" />\n      </div>\n    </div>\n  )\n}\n"
+        }
+      }
     }
   }
 ]

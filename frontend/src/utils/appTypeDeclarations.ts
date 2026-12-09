@@ -519,6 +519,7 @@ declare const mock: {
   nextBlock(impl?: (typeof frameos)["nextBlock"]): FrameOSMockFn<(typeof frameos)["nextBlock"]>;
   timeZone(impl?: (typeof frameos)["timeZone"]): FrameOSMockFn<(typeof frameos)["timeZone"]>;
   measureText(impl?: (typeof frameos)["measureText"]): FrameOSMockFn<(typeof frameos)["measureText"]>;
+  measure(impl?: (typeof frameos)["measure"]): FrameOSMockFn<(typeof frameos)["measure"]>;
   log(impl?: (typeof frameos)["log"]): FrameOSMockFn<(typeof frameos)["log"]>;
   error(impl?: (typeof frameos)["error"]): FrameOSMockFn<(typeof frameos)["error"]>;
 };

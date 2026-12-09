@@ -22,6 +22,9 @@ let networkApps = toHashSet([
   # the Wikimedia Commons sample's own app, the catalog's app as a module
   "wikimediaCommons",
   "frameOSGallery", "weather", "beRecycle",
+  # the Split screen sample's grid: its cells are <Scene>s, two of them the
+  # gallery's (a scene node named its scene; a <Scene> is the app's own JSX)
+  "splitScreen",
   # the Chess puzzle sample's own JS app: Lichess's daily puzzle by default
   "lichessPuzzlePanel",
   # the Scene store sample's own JS app: the store's listing, with no host
