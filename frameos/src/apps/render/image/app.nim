@@ -33,7 +33,10 @@ proc render*(self: App, context: ExecutionContext, image: Image) =
       # covers the whole of it (a fitted decode is cover or stretch; contain
       # with a profile takes the other path, see data/localImage), but for
       # the scenes it holds (a layout's `<yield />`, a `<Scene>`), whose own
-      # consumers fitted them already.
+      # consumers fitted them already. An app that took the canvas to paint
+      # it itself fitted its pictures as it placed them (frameos.canvas()).
+      if context.fitByApp:
+        return
       var around: seq[array[4, int]]
       if not self.scene.isNil:
         for slot in self.scene.slots:

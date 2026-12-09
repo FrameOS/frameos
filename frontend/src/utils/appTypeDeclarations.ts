@@ -678,15 +678,77 @@ declare const frameos: {
    */
   canvas(key: string, width: number, height: number, color?: string): FrameOSCanvasRef | null;
   /**
-   * Draws SVG (JSX: <line>, <circle>, <path>, <polyline>, <g>, an <svg viewBox>; or markup) into a canvas, over what
-   * is there. Also into a picture fetchImage or loadAssetImage returned this render and did not keep, before the app
-   * returns it (FrameOS 2026.12.3+): a caption over a photo, drawn where the photo is, with no second canvas. There
-   * JSX in a <div> is a UI, laid out over the whole picture by its classes (a band along the bottom, the caption in
-   * it); its handlers do nothing.
+   * With no key: the canvas of this render, for a get() that paints its picture itself (FrameOS 2026.12.3+), with the
+   * scene's background in it. Draw into it with frameos.draw, clear, text, placeImage and a fetchImage or
+   * loadAssetImage with a box, each in a box of it ([x, y, width, height] in the app's pixels) or over all of it, and
+   * return it; or return JSX, which is then drawn over what was painted. A picture placed in it is fitted into the
+   * panel's colors where it is placed, and what is drawn beside it (text, a fill) is left as drawn. null where there
+   * is no canvas (an event, init()).
    */
-  draw(canvas: FrameOSCanvasRef | FrameOSImageRef, content: FrameOSElement | string): boolean;
-  /** Fills a canvas with color (white by default). */
-  clear(canvas: FrameOSCanvasRef, color?: string): boolean;
+  canvas(): FrameOSImageRef | null;
+  /**
+   * Draws SVG (JSX: <line>, <circle>, <path>, <polyline>, <g>, an <svg viewBox>; or markup) into a canvas, over what
+   * is there. Also into a picture fetchImage or loadAssetImage returned this render and did not keep, and into the
+   * canvas of this render (frameos.canvas()), before the app returns it (FrameOS 2026.12.3+): a caption over a photo,
+   * drawn where the photo is, with no second canvas. There JSX in a <div> is a UI, laid out over the whole picture by
+   * its classes (a band along the bottom, the caption in it); its handlers do nothing. With a box the content is drawn
+   * in that rectangle as it would be in a picture of its size; fit there is the frame's automatic fit of a picture
+   * into the panel's colors, over what was drawn.
+   */
+  draw(
+    canvas: FrameOSCanvasRef | FrameOSImageRef,
+    content: FrameOSElement | string,
+    options?: { box?: [number, number, number, number]; fit?: boolean }
+  ): boolean;
+  /** Fills a canvas with color (white by default), or the rectangle box of it (FrameOS 2026.12.3+). */
+  clear(canvas: FrameOSCanvasRef | FrameOSImageRef, color?: string, box?: [number, number, number, number]): boolean;
+  /**
+   * Draws text into a canvas (the canvas of this render, one the app made), or into a box of it, as the Text app
+   * does (FrameOS 2026.12.3+): set by its position and vAlign inside its padding, made smaller until it fits
+   * (overflow "fit-bounds", the default; "visible" keeps its size), with a line around its letters (borderWidth, 0
+   * for none). Its sizes are multiplied by the frame's render scale (the app's pixels in a .tsx app), a canvas of
+   * the app's own excepted. richText "basic-caret" reads ^(32,#ff0000,underline) marks in the text.
+   * No UI is laid out for it: a label or a caption costs a fraction of what JSX does on an ESP32. For anything a
+   * finger presses, or laid out with other things, write JSX.
+   */
+  text(
+    canvas: FrameOSCanvasRef | FrameOSImageRef,
+    options: {
+      text: string;
+      box?: [number, number, number, number];
+      /** "center" (the default), "left" or "right". */
+      position?: string;
+      /** "middle" (the default), "top" or "bottom". */
+      vAlign?: string;
+      fontSize?: number;
+      fontColor?: string;
+      /** A font file's name in the frame's assets; the frame's own font without one. */
+      font?: string;
+      padding?: number;
+      borderColor?: string;
+      borderWidth?: number;
+      offsetX?: number;
+      offsetY?: number;
+      overflow?: "fit-bounds" | "visible";
+      richText?: "disabled" | "basic-caret";
+    }
+  ): boolean;
+  /**
+   * The cells of a grid over the canvas of this render, or over a box of it, as the Split app cuts them (FrameOS
+   * 2026.12.3+): [x, y, width, height] each, row by row, in the app's pixels and each a whole number of the panel's.
+   * gap ("10" or "10 20": between columns, between rows) and margin ("10", "10 20" or all four, top first) are
+   * multiplied by the frame's render scale; widthRatios and heightRatios ("2 1 1") share the room out. A cell is the box of what is drawn in
+   * it. null for a grid that is none.
+   */
+  split(options: {
+    rows?: number;
+    columns?: number;
+    gap?: string | number;
+    margin?: string | number;
+    widthRatios?: string;
+    heightRatios?: string;
+    box?: [number, number, number, number];
+  }): [number, number, number, number][] | null;
   /**
    * The app's video called key (FrameOS 2026.11.15+, docs/video.md): show it with <img src={video}> sized by its
    * classes, and the frame due now is drawn, decoded by ffmpeg at the img's size (object-contain by default,
@@ -862,6 +924,13 @@ declare const frameos: {
   ): FrameOSImageRef | null;
   openAssetStream(path: string, mode?: "r" | "w" | "a"): FrameOSStreamRef | null;
   createStream(base64: string): FrameOSStreamRef | null;
+  /**
+   * A GET whose answer is never a string of the app's (FrameOS 2026.12.3+): the body goes into memory or, when it is
+   * big, into a file on the frame's card, and the app reads it through the stream: openLines for a feed longer than
+   * memory (a calendar of some years), streamRead for its bytes. The stream is the scene's until streamClose: read it
+   * again the next render after streamRewind. null for a request that failed, which is logged.
+   */
+  fetchStream(url: string, options?: { headers?: Record<string, string> }): FrameOSStreamRef | null;
   streamRead(stream: FrameOSStreamRef | number, length: number): string | null;
   streamWrite(stream: FrameOSStreamRef | number, base64: string): boolean;
   streamAtEnd(stream: FrameOSStreamRef | number): boolean;
@@ -1069,6 +1138,7 @@ declare const mock: {
   loadAssetImage(impl?: (typeof frameos)["loadAssetImage"]): FrameOSMockFn<(typeof frameos)["loadAssetImage"]>;
   openAssetStream(impl?: (typeof frameos)["openAssetStream"]): FrameOSMockFn<(typeof frameos)["openAssetStream"]>;
   createStream(impl?: (typeof frameos)["createStream"]): FrameOSMockFn<(typeof frameos)["createStream"]>;
+  fetchStream(impl?: (typeof frameos)["fetchStream"]): FrameOSMockFn<(typeof frameos)["fetchStream"]>;
   streamRead(impl?: (typeof frameos)["streamRead"]): FrameOSMockFn<(typeof frameos)["streamRead"]>;
   streamWrite(impl?: (typeof frameos)["streamWrite"]): FrameOSMockFn<(typeof frameos)["streamWrite"]>;
   streamAtEnd(impl?: (typeof frameos)["streamAtEnd"]): FrameOSMockFn<(typeof frameos)["streamAtEnd"]>;

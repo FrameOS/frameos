@@ -6,9 +6,11 @@
 ## docs/graph-to-app-fixtures.json (a graph for every kind of node the
 ## converter writes, with the events it is sent), and every graph of
 ## e2e/scenes it can write. What it cannot write yet it refuses, by node.
-## Two kinds of graph are held to their picture and not to its pixels
-## (`alike`): one with text, which the app sets itself, by its tiles, and one
-## with a split, whose SVG cells are one document, to a level a pixel.
+## Text, splits, fills and SVG are drawn by the calls the built-in apps are
+## (`frameos.text`, `frameos.split`, the canvas of the render), so their
+## pixels are held too. One kind of picture is held as a picture and not by
+## its pixels (`alike`): an error drawn in words, which the app writes as a
+## UI where the built-in app painted it.
 ##
 ## `FRAMEOS_GRAPH_TO_APP_SCENES=<dir>` adds a folder of scenes.json files to
 ## the second half (the sample graphs of an older checkout, say).
@@ -58,11 +60,10 @@ proc differing(a, b: Image): tuple[pixels, levels: int] =
           result.levels = max(result.levels, abs(u.int - v.int))
 
 const TextApart = 20
-  ## Text the app draws is the UI layer's, set anew, where the graph's was the
-  ## Text app's (docs/graph-to-app.md "Text"): no pixel of it is held, the
+  ## An error a built-in app drew as words (a download that failed) is the
+  ## UI layer's text in the app, set anew: no pixel of it is held, the
   ## picture is. Every 32-pixel tile's mean color within this many levels of
-  ## the graph's: the most the tree's text scenes are apart is 15 (a long text
-  ## fitted to a size 3 % off), and a line that is missing was 28.
+  ## the graph's; a line that is missing was 28.
 
 proc apart(a, b: Image, tile = 32): int =
   ## How far apart two pictures are where their pixels are not the same: the
@@ -84,14 +85,9 @@ proc apart(a, b: Image, tile = 32): int =
           inc count
       for channel in sum: result = max(result, abs(channel) div max(count, 1))
 
-proc alike(asGraph, asApp: Image, text: bool, near = false): bool =
-  ## The same pixels; with text the app sets itself, the same picture. `near`:
-  ## a split's cells of SVG are one document's viewports in the app, where the
-  ## Split app drew each into its own part of the canvas: a shape's edge is
-  ## placed with one more addition, and a pixel here and there rounds a level
-  ## away (3 of the 153,600 of weatherStackedLow).
-  if text: apart(asGraph, asApp) <= TextApart
-  elif near: differing(asGraph, asApp).levels <= 1
+proc alike(asGraph, asApp: Image, words: bool): bool =
+  ## The same pixels; with an error drawn in words, the same picture.
+  if words: apart(asGraph, asApp) <= TextApart
   else: samePixels(asGraph, asApp)
 
 proc shots(label: string, index: int, asGraph, asApp: Image) =
@@ -162,6 +158,15 @@ type Run = object
   sleeps: seq[float]   ## what each render asked to sleep
   log: seq[JsonNode]
 
+proc letGo(scene: FrameScene) =
+  ## As a host lets a scene go (single_scene_host.nim cleanupScene), its
+  ## scenes first: the next run is the same scene id written the other way,
+  ## and a UI this one drew would keep that one's taps.
+  if scene.isNil or not (scene of InterpretedFrameScene): return
+  let interpreted = InterpretedFrameScene(scene)
+  for _, child in interpreted.sceneNodes: letGo(child)
+  forgetSceneGraph(interpreted)
+
 proc run(scene: JsonNode, config: FrameConfig, steps: JsonNode, others: seq[JsonNode] = @[]): Run =
   ## A scene from its start through the steps: each an event, a render's
   ## picture kept. `others`: the scenes it draws inside itself.
@@ -182,6 +187,7 @@ proc run(scene: JsonNode, config: FrameConfig, steps: JsonNode, others: seq[Json
     else:
       runEvent(instance, context)
     result.states.add instance.state.copy()
+  letGo(instance)
   result.log = store.entries
 
 proc errors(log: seq[JsonNode]): seq[string] =
@@ -224,6 +230,8 @@ proc web(url: string): tuple[code: int, body: string] {.nimcall, gcsafe.} =
   {.cast(gcsafe).}:
     let path = url.split('?')[0].toLowerAscii()
     if path.endsWith(".ci_text_file") or path.endsWith(".txt"): return (200, "bananas are pineapple with a b")
+    # A feed of lines, three of them items.
+    if path.endsWith(".feed"): return (200, "list\nitem one\nnote\nitem two\nitem three\n")
     for kind in [".png", ".jpg", ".jpeg", ".webp", ".gif"]:
       if path.endsWith(kind): return (200, photoPng)
     (404, "nothing here")
@@ -327,16 +335,12 @@ proc family(scenes: Table[string, JsonNode], scene: JsonNode, into: var seq[Json
     into.add child
     family(scenes, child, into)
 
-proc draws(scene: JsonNode, keyword: string): bool =
-  for node in scene{"nodes"}.getElems():
-    if node{"data", "keyword"}.getStr() == keyword: return true
-
 suite "the graphs of e2e/scenes":
   test "every graph the converter writes draws what its program draws":
     var dirs = @["../e2e/scenes"]
     let more = getEnv("FRAMEOS_GRAPH_TO_APP_SCENES")
     if more.len > 0: dirs.add more
-    var compared, asText, asNear, unsettled, refused, differs, failing: seq[string]
+    var compared, asText, unsettled, refused, differs, failing: seq[string]
     var furthest = 0
     var graphs = 0
     var why = initCountTable[string]()
@@ -389,9 +393,8 @@ suite "the graphs of e2e/scenes":
           # One of the tree's that fails does so for its picture (a download
           # of nothing, drawn as its error): its app fails as it does.
           if ours: check (errors(asApp.log).len > 0) == (errors(first.log).len > 0)
-          # Text the app sets itself: the Text app's, and an error drawn in words.
-          let text = draws(graph, "render/text") or errors(first.log).len > 0
-          let near = draws(graph, "render/split")
+          # An error drawn in words is the one picture not held by its pixels.
+          let text = errors(first.log).len > 0
           var same = asApp.images.len == first.images.len and asApp.states == first.states
           var exact = true
           for i in 0 ..< min(asApp.images.len, first.images.len):
@@ -399,7 +402,7 @@ suite "the graphs of e2e/scenes":
             exact = false
             shots(label, i + 1, first.images[i], asApp.images[i])
             if text: furthest = max(furthest, apart(asApp.images[i], first.images[i]))
-            if alike(asApp.images[i], first.images[i], text, near): continue
+            if alike(asApp.images[i], first.images[i], text): continue
             same = false
             let d = differing(asApp.images[i], first.images[i])
             echo "  differs: ", label, ", render ", i + 1, ": ", d.pixels, " pixels, by ", d.levels,
@@ -410,8 +413,7 @@ suite "the graphs of e2e/scenes":
           if not same: differs.add label
           elif errors(first.log).len > 0 and not ours: failing.add label
           elif exact: compared.add label
-          elif text: asText.add label
-          else: asNear.add label
+          else: asText.add label
           # The scenes of the tree are held exactly; a folder handed in is a report.
           if ours: check same
     httpRequestSeam = nil
@@ -419,9 +421,8 @@ suite "the graphs of e2e/scenes":
     var reasons: seq[string]
     for kind, count in why: reasons.add kind & " " & $count
     echo "test_graph_to_app: ", graphs, " graphs: ", compared.len, " written as an app and the same pixels, ",
-      asText.len, " written with text of the app's own and the same picture (", asText.join(", "),
+      asText.len, " written with an error drawn in words and the same picture (", asText.join(", "),
       "; tiles ", furthest, " levels apart at most, ", TextApart, " allowed), ",
-      asNear.len, " written with a split's SVG cells and no pixel more than a level off (", asNear.join(", "), "), ",
       unsettled.len, " written and drew differently from themselves (", unsettled.join(", "), "), ",
       differs.len, " written and a different picture (", differs.join(", "), "), ",
       failing.len, " written and failing as their graph fails (", failing.join(", "), "), ",

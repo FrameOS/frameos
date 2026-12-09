@@ -98,6 +98,32 @@ BAND = """export function get() {
 """
 band = {"sources": {"app.tsx": BAND, "config.json": cfg("Band")}}
 
+TAPS = """let taps = 0
+export function get() {
+  return (
+    <div className={`w-full h-full ${taps % 2 ? 'bg-green-500' : 'bg-red-500'}`}
+      onClick={() => { taps += 1; frameos.setState('taps', taps) }} />
+  )
+}
+"""
+taps = {"sources": {"app.tsx": TAPS, "config.json": cfg("Taps")}}
+
+LINES = """export function get(app, context) {
+  const W = context.imageWidth
+  const H = context.imageHeight
+  const reader = frameos.openLines(app.config.feed, { only: ['item'] })
+  let items = 0
+  while (frameos.nextLine(reader) !== null) items += 1
+  frameos.setState('items', items)
+  return frameos.svg(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">` +
+      `<rect width="${W}" height="${H}" fill="#000000"/><rect width="${items * 10}" height="${H}" fill="#00aaff"/></svg>`
+  )
+}
+"""
+lines = {"sources": {"app.ts": LINES, "config.json": cfg("Lines", [
+    {"name": "feed", "type": "string", "value": "", "capabilities": {"byteIter": {}}}])}}
+
 def node(id, type, keyword=None, **data):
     d = dict(data)
     if keyword is not None: d["keyword"] = keyword
@@ -332,7 +358,7 @@ case("a UI app in one cell and an SVG app in the other",
 
 case("text drawn by the built-in Text app",
      scene("text", "Text", [], {}, [RENDER, text("text", "Hello")], [flow("render", "text")]),
-     frame=(200, 120), text=True)
+     frame=(200, 120))
 
 case("text from a state field, at a corner, with a line around it",
      scene("corner", "Corner", [field("name", "string", "Ada")], {},
@@ -340,7 +366,7 @@ case("text from a state field, at a corner, with a line around it",
                                                   borderColor="#000000", borderWidth="3", padding="6"),
             code("hello", "'Hello ' + state.name")],
            [flow("render", "back"), flow("back", "text"), wire("hello", "text", "text")]),
-     frame=(200, 120), text=True,
+     frame=(200, 120),
      steps=[{"event": "render"}, {"event": "setSceneState", "payload": {"state": {"name": "Grace"}}}, {"event": "render"}])
 
 case("text too long for its box is made smaller, and its sizes and colors are its carets'",
@@ -350,33 +376,33 @@ case("text too long for its box is made smaller, and its sizes and colors are it
             text("rich", "^(28,#ffcc00)Big\n^(12,#00ff00)small and ^(underline)lined^(no-underline) and ^(#ff0000)red",
                  richText="basic-caret", position="left", vAlign="top", borderWidth="0")],
            [flow("render", "split"), cell("split", "long", 1, 1), cell("split", "rich", 2, 1)]),
-     frame=(200, 160), text=True)
+     frame=(200, 160))
 
 case("text over a photo",
      scene("caption2", "Caption", [], {"photo": photo},
            [RENDER, image("image", "cover"), app("photo", "photo"), text("text", "Sunday", vAlign="bottom", fontSize="24")],
            [flow("render", "image"), wire("photo", "image", "image"), flow("image", "text")], background="#101010"),
-     frame=(200, 120), photo=True, text=True)
+     frame=(200, 120), photo=True)
 
 case("a line after one of another size stands as the Text app stood it",
      scene("sizes", "Sizes", [], {},
            [RENDER, text("text", "^(12)small\n^(64)BIG\n^(12)small again", richText="basic-caret", position="left",
                          vAlign="top", borderWidth="0", overflow="visible")],
            [flow("render", "text")]),
-     frame=(200, 160), text=True)
+     frame=(200, 160))
 
 case("a space at the end of one style and one at the start of the next are one space",
      scene("spaces", "Spaces", [], {},
            [RENDER, text("text", "^(64,#ffff00)This is a great day ^(48,#00ff00) Because of reasons", richText="basic-caret",
                          borderWidth="0", overflow="visible")],
            [flow("render", "text")]),
-     frame=(320, 400), text=True)
+     frame=(320, 400))
 
 case("an SVG and text in one picture",
      scene("svgText", "SVG and text", [], {},
            [RENDER, app("star", "render/svg", {"svg": STAR}), text("text", "Star", vAlign="top", fontSize="18", borderWidth="0")],
            [flow("render", "star"), flow("star", "text")]),
-     frame=(200, 120), text=True)
+     frame=(200, 120))
 
 case("a picture downloaded, and one that is not there drawn as its error",
      scene("download", "Download", [], {},
@@ -394,7 +420,7 @@ case("text downloaded, and a URL that answers 404 drawn as its error's words",
             app("gone", "data/downloadUrl", {"url": "https://files.test/gone"})],
            [flow("render", "split"), cell("split", "top", 1, 1), wire("there", "top", "text"),
             cell("split", "bottom", 2, 1), wire("gone", "bottom", "text")]),
-     frame=(200, 120), text=True, fails=True)
+     frame=(200, 120), fails=True)
 
 case("JSON that could not be had leaves its node out and the flow running",
      scene("noJson", "No JSON", [field("answer", "json", {"wide": 10}), field("after", "string", "")], {"bar": bar},
@@ -419,6 +445,32 @@ case("a scene in a cell, given a value of its own",
             fill("red", "#ff0000")],
            [flow("render", "split"), cell("split", "child", 1, 1), cell("split", "red", 1, 2)]),
      frame=(200, 120), **{"with": [inner]})
+
+case("a scene in one cell and a photo in the other",
+     scene("beside", "Beside", [], {"photo": photo},
+           [RENDER, app("split", "render/split", {"columns": "2", "gap": "4"}), node("child", "scene", inner["id"], config={"wide": 40}),
+            image("image", "cover"), app("photo", "photo")],
+           [flow("render", "split"), cell("split", "child", 1, 1), cell("split", "image", 1, 2), wire("photo", "image", "image")],
+           background="#101010"),
+     frame=(200, 120), photo=True, **{"with": [inner]})
+
+case("a UI beside text keeps its handlers: a tap on it is its tap",
+     scene("tapped", "Tapped", [field("taps", "integer", 0)], {"taps": taps},
+           [RENDER, app("split", "render/split", {"columns": "2"}), image("left"), app("taps", "taps"),
+            text("right", "Tap", fontSize="20")],
+           [flow("render", "split"), cell("split", "left", 1, 1), wire("taps", "left", "image"), cell("split", "right", 1, 2)]),
+     frame=(200, 120),
+     steps=[{"event": "render"}, {"event": "tap", "payload": {"x": 40, "y": 60, "pointerId": 0, "pointerType": "touch"}},
+            {"event": "render"}, {"event": "tap", "payload": {"x": 150, "y": 60, "pointerId": 0, "pointerType": "touch"}},
+            {"event": "render"}])
+
+case("a feed an app reads a line at a time is a stream, read again while its node's cache holds",
+     scene("feed", "Feed", [field("items", "integer", 0)], {"lines": lines},
+           [RENDER, image(), app("lines", "lines"),
+            app("there", "data/downloadUrl", {"url": "https://files.test/list.feed"},
+                cache={"enabled": True, "durationEnabled": True, "duration": "3600"})],
+           [flow("render", "image"), wire("lines", "image", "image"), wire("there", "lines", "feed")]),
+     steps=[{"event": "render"}, {"event": "render"}])
 
 refused = []
 def refuse(name, s, kinds): refused.append({"name": name, "scene": s, "kinds": kinds})

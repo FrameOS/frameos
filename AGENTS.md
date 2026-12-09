@@ -215,15 +215,22 @@
   renders every graph both ways (`docs/graph-to-app-fixtures.json`, every
   graph of `e2e/scenes`: pixels, state, the sleep asked for) says so.
   A graph that draws more than one picture (a split, text, a fill, a scene
-  node, a second image node) draws through the painter in its helpers, a
-  room each on the public API and no canvas of its own; `render/text` is the
-  text set again by the UI layer, so the test holds a graph with text to its
-  program's picture by tiles (the doc's "Tests" has the three rules) and
-  every other graph to its pixels.
+  node, a second image node) paints the canvas of the render
+  (`frameos.canvas()`, docs/jsx-ui.md "The canvas of the render"), a room
+  each, with the calls the built-in apps are: `frameos.text` is the Text
+  app's `run` (`utils/text.nim` `drawTextIn`) and `frameos.split` the Split
+  app's cells (`utils/split_cells.nim`), each one piece of code for the app
+  and the call, so the test holds every graph to its program's pixels. A
+  rule of text or of a grid changes there, never in the converter or in a
+  second copy; `test_canvas_natives.nim` holds the calls to the apps. A UI
+  and a `<Scene>` are returned over the painted canvas, so they keep their
+  handlers and rhythm. An app that takes the canvas places the panel's
+  automatic fit itself (`ExecutionContext.fitByApp`: a picture where it is
+  placed, text and fills left as drawn).
 - It writes a graph whole or refuses it by node (`problems`), never an
   approximation: a node gets written when its app-side form draws the same,
-  with a fixture, and what cannot be the same (text, an error's picture) is
-  listed in the doc's "What differs". A graph's JS apps become modules
+  with a fixture, and what cannot be the same (an error's picture, a UI's
+  fit) is listed in the doc's "What differs". A graph's JS apps become modules
   under `apps/`, untouched but for one line that hands a module the image
   node's placement for a picture it fetches (`frameosFor`): no parsing or
   rewriting of an app's code. A helper the generated app needs goes in
