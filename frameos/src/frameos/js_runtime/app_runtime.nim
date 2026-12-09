@@ -994,6 +994,17 @@ proc jsRecall(ctx: ptr JSContext, key: JSValue): JSValue {.nimcall.} =
     return nimStringToJS(ctx, "")
   nimStringToJS(ctx, e.runtime.memory.getOrDefault(toNimString(ctx, key), ""))
 
+when defined(testing):
+  type JsHttpRequestHook* = proc(url, httpMethod, body: string,
+    headers: seq[SimpleHttpHeader]): tuple[code: int, body: string]
+  var jsHttpRequestHook*: JsHttpRequestHook = nil
+    ## Test seam for `frameos.httpRequest`, `frameos.fetchJson` and
+    ## `frameos.fetchText`: when set, every request a JS app makes through
+    ## them is answered here instead of on the network, so an app whose API
+    ## host is fixed (OpenAI, Unsplash, Commons, …) runs against canned
+    ## replies. Images have their own seam (app_images.contextDownloadHook).
+    ## Compiled out of real builds.
+
 proc jsFetchText(ctx: ptr JSContext, url: JSValue): JSValue {.nimcall.} =
   let e = env(ctx)
   let urlStr = toNimString(ctx, url)
@@ -1001,21 +1012,17 @@ proc jsFetchText(ctx: ptr JSContext, url: JSValue): JSValue {.nimcall.} =
     return nimStringToJS(ctx, "")
 
   try:
+    when defined(testing):
+      if jsHttpRequestHook != nil:
+        let (code, body) = jsHttpRequestHook(urlStr, "GET", "", @[])
+        if code >= 400:
+          raise newException(IOError, "HTTP " & $code)
+        return nimStringToJS(ctx, body)
     return nimStringToJS(ctx, boundedGetContent(urlStr, maxBytes = jsFetchMaxBytes(e)))
   except CatchableError as err:
     if e != nil:
       frameos_apps.logError(e.owner, "JS app fetchText failed: " & redactedUrlsIn(err.msg))
     return nimStringToJS(ctx, "")
-
-when defined(testing):
-  type JsHttpRequestHook* = proc(url, httpMethod, body: string,
-    headers: seq[SimpleHttpHeader]): tuple[code: int, body: string]
-  var jsHttpRequestHook*: JsHttpRequestHook = nil
-    ## Test seam for `frameos.httpRequest` and `frameos.fetchJson`: when set,
-    ## every request a JS app makes through them is answered here instead of
-    ## on the network, so an app whose API host is fixed (OpenAI, Unsplash,
-    ## Commons, …) runs against canned replies. Images have their own seam
-    ## (app_images.contextDownloadHook). Compiled out of real builds.
 
 proc jsFetchJson(ctx: ptr JSContext, url: JSValue): JSValue {.nimcall.} =
   ## `frameos.fetchJson`: the answer parsed straight from the bytes that came

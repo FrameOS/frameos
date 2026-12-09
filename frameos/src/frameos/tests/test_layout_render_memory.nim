@@ -7,8 +7,9 @@
 ##
 ## The real samples and the real layout, drawn into a 565 canvas the way the
 ## board draws. The photo is stubbed (its decode has a budget of its own); what
-## comes after it is what this pins: the sample's own caption (a JSX band since
-## 2026-11-27) and the outlined render/text caption it had then.
+## comes after it is what this pins: the sample's own caption (a band its one
+## app draws over the photo) and the outlined render/text caption its graph
+## had until 2026-11-27.
 
 import std/[json, os, strutils, unittest]
 import pixie
@@ -102,26 +103,32 @@ proc renderInLayout(scene: JsonNode): Captioned =
   result.problems = problems
 
 proc withOutlinedCaption(scene: JsonNode): JsonNode =
-  ## The sample as it drew its caption until 2026-11-27: render/text, white
-  ## with a black outline, the whole description in one block. Its outline is
-  ## what ran the board out of memory. (The sample's caption is a band of its
-  ## own now, drawn as JSX by its `caption` app.)
-  result = scene.copy()
-  var drawer = ""
-  let edges = newJArray()
-  for edge in result["edges"]:
-    if edge["source"].getStr() == "caption-app" and edge["targetHandle"].getStr() == "fieldInput/image":
-      drawer = edge["target"].getStr()
-    else:
-      edges.add(edge)
-  result["edges"] = edges
-  doAssert drawer.len > 0, "the sample's caption is no longer drawn by caption-app"
-  for node in result["nodes"]:
-    if node["id"].getStr() == drawer:
-      node["data"] = %*{"keyword": "render/text", "config": {
+  ## The sample as it drew its caption until 2026-11-27: the catalog's
+  ## Wikimedia Commons app under an image node, then render/text, white with a
+  ## black outline, the whole description in one block. Its outline is what
+  ## ran the board out of memory. (The sample is one app now, which draws its
+  ## caption as a band over the photo.)
+  let app = Samples / ".." / ".." / "apps" / "image" / "wikicommons"
+  var photoApp = parseFile(app / "config.json")
+  photoApp["sources"] = %*{"app.ts": readFile(app / "app.ts"), "config.json": readFile(app / "config.json")}
+  %*{
+    "id": scene["id"], "name": scene["name"], "settings": scene["settings"], "fields": scene["fields"],
+    "apps": {"wikicommons": photoApp},
+    "nodes": [
+      {"id": "render", "type": "event", "data": {"keyword": "render"}},
+      {"id": "photo", "type": "app", "data": {"keyword": "wikicommons", "config": {}}},
+      {"id": "picture", "type": "app", "data": {"keyword": "render/image", "config": {}}},
+      {"id": "caption", "type": "app", "data": {"keyword": "render/text", "config": {
         "text": Description & "\nBy A photographer\nCC BY-SA 4.0", "borderColor": "#000000",
         "borderWidth": "2", "fontColor": "#ffffff", "fontSize": "22", "overflow": "fit-bounds",
-        "padding": "12", "position": "left", "vAlign": "bottom"}}
+        "padding": "12", "position": "left", "vAlign": "bottom"}}}],
+    "edges": [
+      {"id": "e1", "source": "render", "sourceHandle": "next", "target": "picture", "targetHandle": "prev",
+        "type": "appNodeEdge"},
+      {"id": "e2", "source": "photo", "sourceHandle": "fieldOutput", "target": "picture",
+        "targetHandle": "fieldInput/image", "type": "codeNodeEdge"},
+      {"id": "e3", "source": "picture", "sourceHandle": "next", "target": "caption", "targetHandle": "prev",
+        "type": "appNodeEdge"}]}
 
 proc checkDrawn(r: Captioned) =
   check r.problems.len == 0

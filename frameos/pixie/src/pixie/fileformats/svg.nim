@@ -50,6 +50,13 @@ type
                   ## parse to read back.
     fill*: ColorRGBA ## with `filled`: the colour, its alpha the fill-opacity
     opacity*: float32 ## with `filled`: the node's opacity
+    stamp*: float32 ## the fill is drawn this far around the node's place
+                    ## (in its own units), and not at it: the line around a
+                    ## letter that another node fills over it
+                    ## (frameos/ui/layout.nim emitOutline). Rings of eight
+                    ## copies, two of the target's pixels apart, at whole
+                    ## pixels: nothing is stroked, and a glyph's copies are
+                    ## the one mask the glyph cache has of it.
     # What parseSvg made of this node as a child of the document, and under
     # which inherited properties: a caller that hands the same node over
     # again (a UI's unchanged card) gets the same elements back unparsed.
@@ -85,6 +92,7 @@ type
     # glyph and box was a parseHtmlColor per element per draw.
     fillColor: Color
     fillSolid: bool
+    stamp: float32 # SvgNode.stamp: the node's own, never inherited
     stroke: ColorRGBX
     strokeWidth: float32
     strokeLineCap: LineCap
@@ -660,6 +668,7 @@ proc parseSvgProperties(node: SvgNode, inherited: SvgProperties): SvgProperties 
     result.transform = result.transform * parseSvgTransform(transform)
   if node.offset.x != 0 or node.offset.y != 0:
     result.transform = result.transform * translate(node.offset)
+  result.stamp = node.stamp
 
 type
   SvgTextPosition = object
@@ -2189,7 +2198,7 @@ proc paintBounds(path: Path, props: SvgProperties): Rect {.raises: [PixieError].
     scale = sqrt(max(m[0, 0] * m[0, 0] + m[0, 1] * m[0, 1],
       m[1, 0] * m[1, 0] + m[1, 1] * m[1, 1]))
   result = transformedBounds(localBounds(path), m)
-  var margin = 1.0'f32 + 0.5'f32 * scale
+  var margin = 1.0'f32 + (0.5'f32 + props.stamp) * scale
   if props.stroke.a > 0 and props.strokeWidth > 0:
     # How far the stroke reaches past the path, in half widths: a miter join
     # as far as the miter limit lets it, a square cap to its corners, and
@@ -2383,7 +2392,22 @@ proc renderSvg(
           paint.opacity = props.fillOpacity * props.opacity
           paint.blendMode = blendMode
 
-          if late and paint.kind == SolidPaint:
+          if props.stamp > 0:
+            # Around its place and not at it (SvgNode.stamp), in the target's
+            # pixels: rings of eight, two pixels apart out to the width, the
+            # slanted ones 0.7 as far for a round corner.
+            if late and path.isNil:
+              path = element.pathOf()
+            var reach = round(props.stamp * sqrt(transform[0, 0] * transform[0, 0] + transform[0, 1] * transform[0, 1]))
+            while reach >= 1:
+              let slant = max(1, round(reach * 0.7071'f32))
+              for step in [[1'i8, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]:
+                let by = if step[0] != 0 and step[1] != 0: slant else: reach
+                target.fillPath(path, paint,
+                  translate(vec2(step[0].float32 * by, step[1].float32 * by)) * transform, props.fillRule)
+                paint.blendMode = NormalBlend # the copies lie over each other
+              reach -= 2
+          elif late and paint.kind == SolidPaint:
             target.fillPathText(element.lateData, paint, transform, props.fillRule)
           else:
             if late and path.isNil:
@@ -2738,9 +2762,10 @@ proc movedAs(a, b: SvgElement, d: Vec2, clip: Rect, width, height: int): bool =
       pb.transform[2, 1].float64 - pa.transform[2, 1].float64 != d.y.float64:
     return false
   if not pa.image.isNil or pa.fill.startsWith("url(") or
-      (pa.strokeWidth > 0 and pa.stroke.a > 0):
+      (pa.strokeWidth > 0 and pa.stroke.a > 0) or pa.stamp > 0:
     # A picture or a gradient: a dithered canvas stores them by their place.
     # A stroke: its outline is made where it is drawn, its rounding with it.
+    # Copies around a place (`stamp`): not shown to move exactly yet.
     return false
   if a.path.isGlyph:
     # The glyph cache blits a kept mask at a whole pixel: the same pixels

@@ -43,6 +43,85 @@ block: # A <path> can carry its outline instead of `d`
   doAssert image[4, 3] == rgbx(255, 0, 0, 255)
   doAssert image[1, 1] == rgbx(0, 0, 0, 0)
 
+block: # A fill drawn around its place and not at it (`stamp`): a line around a shape
+  proc drawn(stamp: float32, ground: bool, at = vec2(0, 0)): Image =
+    let outline = newPath()
+    outline.rect(20, 20, 10, 6)
+    let
+      line = SvgNode(tag: "path", path: outline, filled: true, fill: rgba(255, 0, 0, 255), opacity: 1,
+        stamp: stamp, offset: at)
+      shape = SvgNode(tag: "path", path: outline, filled: true, fill: rgba(0, 0, 255, 255), opacity: 1, offset: at)
+      root = el("svg", {"width": "50", "height": "46"})
+    if ground:
+      root.children.add el("rect", {"width": "50", "height": "46", "fill": "#ffffff"})
+    root.children.add line
+    root.children.add shape
+    newImage(parseSvg(root, 50, 46))
+
+  proc reach(image: Image): array[4, int] =
+    ## How far red goes past the shape, left, right, up and down.
+    let red = rgbx(255, 0, 0, 255)
+    for x in 0 ..< 50:
+      for y in 0 ..< 46:
+        if image[x, y] == red:
+          result[0] = max(result[0], 20 - x)
+          result[1] = max(result[1], x - 29)
+          result[2] = max(result[2], 20 - y)
+          result[3] = max(result[3], y - 25)
+
+  for width in [1, 2, 3, 4, 8]:
+    let image = drawn(width.float32, true)
+    doAssert image.reach == [width, width, width, width], $width
+    # The shape is whole over its line, and the line has no hole in it.
+    doAssert image[20, 20] == rgbx(0, 0, 255, 255) and image[29, 25] == rgbx(0, 0, 255, 255)
+    for x in 20 - width .. 29 + width:
+      for y in 20 - width .. 25 + width:
+        if abs(x - 24) + abs(y - 22) < width + 6: # not the rounded corners
+          doAssert image[x, y] != rgbx(255, 255, 255, 255), $width & " " & $x & " " & $y
+    doAssert image[20 - width - 1, 22] == rgbx(255, 255, 255, 255)
+    # A corner is rounded: the slanted copies go 0.7 as far.
+    if width >= 4:
+      doAssert image[20 - width, 20 - width] == rgbx(255, 255, 255, 255)
+
+  # First in a fresh picture, where the first fill overwrites: the copies
+  # that lie over each other still add up to one line.
+  let alone = drawn(4, false)
+  doAssert alone[17, 22] == rgbx(255, 0, 0, 255) and alone[24, 17] == rgbx(255, 0, 0, 255)
+  doAssert alone[10, 10] == rgbx(0, 0, 0, 0)
+
+  # No stamp, no line.
+  doAssert drawn(0, true).reach == [0, 0, 0, 0]
+
+  # Drawn at twice the size, the line is twice as wide and as whole: its
+  # rings are two of the target's pixels apart, not two of the drawing's.
+  block:
+    let outline = newPath()
+    outline.rect(20, 20, 10, 1) # a hairline: two pixels thick at 2x
+    let root = el("svg", {"width": "50", "height": "46", "viewBox": "0 0 50 46"},
+      el("rect", {"width": "50", "height": "46", "fill": "#ffffff"}))
+    root.children.add SvgNode(tag: "path", path: outline, filled: true, fill: rgba(255, 0, 0, 255), opacity: 1, stamp: 3)
+    root.children.add SvgNode(tag: "path", path: outline, filled: true, fill: rgba(0, 0, 255, 255), opacity: 1)
+    let image = newImage(parseSvg(root, 100, 92))
+    for y in 34 .. 47: # 6 px above the hairline's 40..41 and 6 below
+      doAssert image[50, y] == (if y in 40 .. 41: rgbx(0, 0, 255, 255) else: rgbx(255, 0, 0, 255)), $y
+    doAssert image[50, 33] == rgbx(255, 255, 255, 255) and image[50, 48] == rgbx(255, 255, 255, 255)
+    doAssert image[34, 40] == rgbx(255, 0, 0, 255) and image[33, 40] == rgbx(255, 255, 255, 255)
+
+  # A repaint of a window around the line draws what the whole picture drew:
+  # the line's bounds have its width in them.
+  block:
+    let outline = newPath()
+    outline.rect(20, 20, 10, 6)
+    proc tree(fill: ColorRGBA): SvgNode =
+      result = el("svg", {"width": "50", "height": "46"},
+        el("rect", {"width": "50", "height": "46", "fill": "#ffffff"}))
+      result.children.add SvgNode(tag: "path", path: outline, filled: true, fill: fill, opacity: 1, stamp: 4)
+    let
+      before = parseSvg(tree(rgba(255, 0, 0, 255)), 50, 46)
+      after = parseSvg(tree(rgba(0, 128, 0, 255)), 50, 46)
+      box = damage(before, after, 50, 46)
+    doAssert box.x <= 16 and box.y <= 16 and box.x + box.w >= 34 and box.y + box.h >= 30, $box
+
 proc picture(): Image =
   ## 4x2: red on the left half, blue on the right.
   result = newImage(4, 2)

@@ -18,7 +18,12 @@
         "type": "select",
         "persist": "disk",
         "access": "public",
-        "options": ["pictureOfTheDay", "onThisDay", "randomPictureOfTheDay", "randomImage"],
+        "options": [
+          "pictureOfTheDay",
+          "onThisDay",
+          "randomPictureOfTheDay",
+          "randomImage"
+        ],
         "value": "pictureOfTheDay"
       },
       {
@@ -36,7 +41,12 @@
         "type": "select",
         "persist": "disk",
         "access": "public",
-        "options": ["cover", "contain", "stretch", "center"],
+        "options": [
+          "cover",
+          "contain",
+          "stretch",
+          "center"
+        ],
         "value": "cover"
       },
       {
@@ -54,7 +64,11 @@
         "persist": "disk",
         "access": "public",
         "value": "left",
-        "options": ["left", "center", "right"]
+        "options": [
+          "left",
+          "center",
+          "right"
+        ]
       },
       {
         "name": "metadataVAlign",
@@ -63,7 +77,11 @@
         "persist": "disk",
         "access": "public",
         "value": "bottom",
-        "options": ["top", "middle", "bottom"]
+        "options": [
+          "top",
+          "middle",
+          "bottom"
+        ]
       },
       {
         "name": "metadataFontSize",
@@ -106,566 +124,25 @@
         "access": "private"
       }
     ],
-    "nodes": [
-      {
-        "id": "82ec99e1-20e1-475e-9560-01f47bcf9d85",
-        "type": "event",
-        "position": {
-          "x": 78.74986072423394,
-          "y": 182.50696378830082
-        },
-        "data": {
-          "keyword": "render"
-        },
-        "width": 237,
-        "height": 134,
-        "selected": false,
-        "dragging": false,
-        "positionAbsolute": {
-          "x": 78.74986072423394,
-          "y": 182.50696378830082
-        }
-      },
-      {
-        "id": "aef22d4c-7257-4d35-87c8-a0367dcbce8a",
-        "type": "app",
-        "position": {
-          "x": 406.24735376044566,
-          "y": -61.25125348189414
-        },
-        "data": {
-          "keyword": "wikicommons",
-          "config": {
-            "saveAssets": "auto",
-            "metadataStateKey": "wikimediaMetadata"
-          },
-          "cache": {
-            "enabled": false,
-            "inputEnabled": true,
-            "durationEnabled": true,
-            "duration": "3600"
-          }
-        },
-        "width": 380,
-        "height": 168,
-        "selected": false,
-        "dragging": false,
-        "positionAbsolute": {
-          "x": 406.24735376044566,
-          "y": -61.25125348189414
-        }
-      },
-      {
-        "id": "04a2abe4-aa72-47c3-8868-543ecab1cd7c",
-        "type": "state",
-        "position": {
-          "x": 366.7703514489353,
-          "y": -157.43568126624126
-        },
-        "data": {
-          "keyword": "mode"
-        },
-        "width": 182,
-        "height": 48,
-        "selected": false,
-        "dragging": false,
-        "positionAbsolute": {
-          "x": 366.7703514489353,
-          "y": -157.43568126624126
-        }
-      },
-      {
-        "id": "dbf7d3bd-9c7f-45bc-adb7-dd5a2bcaf768",
-        "type": "app",
-        "position": {
-          "x": 439.99832869080785,
-          "y": 183.75431754874649
-        },
-        "data": {
-          "keyword": "render/image",
-          "config": {}
-        },
-        "width": 319,
-        "height": 134,
-        "selected": false,
-        "dragging": false,
-        "positionAbsolute": {
-          "x": 439.99832869080785,
-          "y": 183.75431754874649
-        }
-      },
-      {
-        "id": "ab3f83e7-8b9f-4742-adbd-7dbd7929a787",
-        "type": "state",
-        "position": {
-          "x": 333.54293131012685,
-          "y": -235.7210401237126
-        },
-        "data": {
-          "keyword": "placement"
-        },
-        "width": 284,
-        "height": 48,
-        "selected": false,
-        "dragging": false,
-        "positionAbsolute": {
-          "x": 333.54293131012685,
-          "y": -235.7210401237126
-        }
-      },
-      {
-        "id": "11479647-0bc3-4bc3-9e8e-84ead1d378e4",
-        "type": "app",
-        "position": {
-          "x": 955.008913649025,
-          "y": 210.00668523676882
-        },
-        "data": {
-          "keyword": "logic/nextSleepDuration",
-          "config": {}
-        },
-        "width": 289,
-        "height": 78,
-        "selected": false,
-        "dragging": false,
-        "positionAbsolute": {
-          "x": 955.008913649025,
-          "y": 210.00668523676882
-        }
-      },
-      {
-        "id": "fc90ee5d-889b-41eb-a914-e74f93f21b72",
-        "type": "state",
-        "position": {
-          "x": 918.7576601671309,
-          "y": 100.00334261838438
-        },
-        "data": {
-          "keyword": "secondsBetweenImages"
-        },
-        "width": 352,
-        "height": 48,
-        "selected": false,
-        "dragging": false,
-        "positionAbsolute": {
-          "x": 918.7576601671309,
-          "y": 100.00334261838438
-        }
-      },
-      {
-        "id": "f91321b6-674f-4a38-949b-c85827f8dc54",
-        "type": "event",
-        "position": {
-          "x": 73.15692763511564,
-          "y": -349.62991939854413
-        },
-        "data": {
-          "keyword": "button"
-        },
-        "width": 209,
-        "height": 98,
-        "selected": false,
-        "dragging": false,
-        "positionAbsolute": {
-          "x": 73.15692763511564,
-          "y": -349.62991939854413
-        }
-      },
-      {
-        "id": "6f173db6-e47f-451e-8207-ec90b3fd5294",
-        "position": {
-          "x": 330.9343459949327,
-          "y": -368.0584881176743
-        },
-        "data": {
-          "keyword": "logic/breakIfRendering",
-          "config": {}
-        },
-        "type": "app",
-        "width": 271,
-        "height": 40,
-        "selected": false,
-        "positionAbsolute": {
-          "x": 330.9343459949327,
-          "y": -368.0584881176743
-        },
-        "dragging": false
-      },
-      {
-        "id": "5e941a2a-077a-4fab-8c4b-a3b4c6b6d84e",
-        "position": {
-          "x": 663.471393348693,
-          "y": -344.43726486095784
-        },
-        "data": {
-          "keyword": "render",
-          "config": {}
-        },
-        "type": "dispatch",
-        "width": 260,
-        "height": 40,
-        "selected": false,
-        "positionAbsolute": {
-          "x": 663.471393348693,
-          "y": -344.43726486095784
-        },
-        "dragging": false
-      },
-      {
-        "id": "a0cc0f15-9d58-49a8-9cc7-11950d16f569",
-        "position": {
-          "x": 1980,
-          "y": 165
-        },
-        "data": {
-          "keyword": "logic/ifElse",
-          "config": {}
-        },
-        "type": "app",
-        "width": 166,
-        "height": 134,
-        "selected": false,
-        "positionAbsolute": {
-          "x": 1980,
-          "y": 165
-        },
-        "dragging": false
-      },
-      {
-        "id": "3be7c4b7-4f8f-46c7-a0e7-ec5e47f9372b",
-        "position": {
-          "x": 2470,
-          "y": 410
-        },
-        "data": { "keyword": "render/image", "config": {} },
-        "type": "app",
-        "width": 418,
-        "height": 414,
-        "selected": false,
-        "positionAbsolute": {
-          "x": 2470,
-          "y": 410
-        },
-        "dragging": false
-      },
-      {
-        "id": "f2b1438d-2317-4a90-88a4-6a8d24280719",
-        "position": {
-          "x": 1850,
-          "y": 50
-        },
-        "data": {
-          "keyword": "showMetadata"
-        },
-        "type": "state",
-        "width": 283,
-        "height": 48,
-        "selected": false,
-        "positionAbsolute": {
-          "x": 1850,
-          "y": 50
-        },
-        "dragging": false
-      },
-      {
-        "id": "83b3b4e5-ff17-47cd-982b-09c6b84e823d",
-        "position": {
-          "x": 2190,
-          "y": -260
-        },
-        "data": {
-          "keyword": "metadataPosition"
-        },
-        "type": "state",
-        "width": 356,
-        "height": 48,
-        "selected": false,
-        "positionAbsolute": {
-          "x": 2190,
-          "y": -260
-        },
-        "dragging": false
-      },
-      {
-        "id": "6c5ab4ce-0eee-4b8b-b1ff-7c42ab214861",
-        "position": {
-          "x": 2220,
-          "y": -180
-        },
-        "data": {
-          "keyword": "metadataVAlign"
-        },
-        "type": "state",
-        "width": 332,
-        "height": 48,
-        "selected": false,
-        "positionAbsolute": {
-          "x": 2220,
-          "y": -180
-        },
-        "dragging": false
-      },
-      {
-        "id": "b734bb0b-8e81-4e69-9923-b51459fdf1e5",
-        "position": {
-          "x": 2250,
-          "y": -100
-        },
-        "data": {
-          "keyword": "metadataFontSize"
-        },
-        "type": "state",
-        "width": 288,
-        "height": 48,
-        "selected": false,
-        "positionAbsolute": {
-          "x": 2250,
-          "y": -100
-        },
-        "dragging": false
-      },
-      {
-        "id": "4a732b1a-d8fb-45c7-80f7-6936fd33e9aa",
-        "position": {
-          "x": 2280,
-          "y": -20
-        },
-        "data": {
-          "keyword": "metadataFontColor"
-        },
-        "type": "state",
-        "width": 305,
-        "height": 48,
-        "selected": false,
-        "positionAbsolute": {
-          "x": 2280,
-          "y": -20
-        },
-        "dragging": false
-      },
-      {
-        "id": "158ef5a9-a437-43e6-bd40-b5b1157b21ef",
-        "position": {
-          "x": 2310,
-          "y": 60
-        },
-        "data": {
-          "keyword": "metadataBorderColor"
-        },
-        "type": "state",
-        "width": 329,
-        "height": 48,
-        "selected": false,
-        "positionAbsolute": {
-          "x": 2310,
-          "y": 60
-        },
-        "dragging": false
-      },
-      {
-        "id": "a203c83d-2868-4e3d-af53-8f6a6a6fa025",
-        "position": {
-          "x": 2370,
-          "y": 220
-        },
-        "data": {
-          "keyword": "metadataPadding"
-        },
-        "type": "state",
-        "width": 289,
-        "height": 48,
-        "selected": false,
-        "positionAbsolute": {
-          "x": 2370,
-          "y": 220
-        },
-        "dragging": false
-      },
-      {
-        "id": "caption-app",
-        "type": "app",
-        "position": { "x": 2470, "y": 60 },
-        "data": { "keyword": "caption", "config": {} },
-        "width": 300,
-        "height": 280
-      }
-    ],
-    "edges": [
-      {
-        "id": "94c832b8-b4bd-4907-9036-a7ce4f9c142f",
-        "source": "82ec99e1-20e1-475e-9560-01f47bcf9d85",
-        "sourceHandle": "next",
-        "target": "dbf7d3bd-9c7f-45bc-adb7-dd5a2bcaf768",
-        "targetHandle": "prev",
-        "type": "appNodeEdge"
-      },
-      {
-        "id": "6e0ed936-3c3d-42cf-bf08-045c02db5f43",
-        "source": "aef22d4c-7257-4d35-87c8-a0367dcbce8a",
-        "sourceHandle": "fieldOutput",
-        "target": "dbf7d3bd-9c7f-45bc-adb7-dd5a2bcaf768",
-        "targetHandle": "fieldInput/image",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "9524c0af-b83a-420b-9b4d-d3c3eed7ce10",
-        "source": "04a2abe4-aa72-47c3-8868-543ecab1cd7c",
-        "sourceHandle": "fieldOutput",
-        "target": "aef22d4c-7257-4d35-87c8-a0367dcbce8a",
-        "targetHandle": "fieldInput/mode",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "d793bd19-73a8-4a85-9bb8-7b613572dce4",
-        "source": "ab3f83e7-8b9f-4742-adbd-7dbd7929a787",
-        "sourceHandle": "fieldOutput",
-        "target": "dbf7d3bd-9c7f-45bc-adb7-dd5a2bcaf768",
-        "targetHandle": "fieldInput/placement",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "aab9bb3c-b488-419c-b06a-c587a421db0b",
-        "source": "dbf7d3bd-9c7f-45bc-adb7-dd5a2bcaf768",
-        "sourceHandle": "next",
-        "target": "a0cc0f15-9d58-49a8-9cc7-11950d16f569",
-        "targetHandle": "prev",
-        "type": "appNodeEdge"
-      },
-      {
-        "id": "45ec9886-b04d-466c-ad5e-daa3188816ec",
-        "source": "fc90ee5d-889b-41eb-a914-e74f93f21b72",
-        "sourceHandle": "fieldOutput",
-        "target": "11479647-0bc3-4bc3-9e8e-84ead1d378e4",
-        "targetHandle": "fieldInput/duration",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "b76605bb-cc2f-4beb-b9b2-3a01b906dec3",
-        "target": "6f173db6-e47f-451e-8207-ec90b3fd5294",
-        "targetHandle": "prev",
-        "source": "f91321b6-674f-4a38-949b-c85827f8dc54",
-        "sourceHandle": "next",
-        "type": "appNodeEdge"
-      },
-      {
-        "id": "36d8231a-46c1-4336-9d69-d17ec56fecd8",
-        "target": "5e941a2a-077a-4fab-8c4b-a3b4c6b6d84e",
-        "targetHandle": "prev",
-        "source": "6f173db6-e47f-451e-8207-ec90b3fd5294",
-        "sourceHandle": "next",
-        "type": "appNodeEdge"
-      },
-      {
-        "id": "ed98900b-d836-4d7a-aa7c-3a95bd6ac51c",
-        "source": "f2b1438d-2317-4a90-88a4-6a8d24280719",
-        "sourceHandle": "fieldOutput",
-        "target": "a0cc0f15-9d58-49a8-9cc7-11950d16f569",
-        "targetHandle": "fieldInput/condition",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "7e578477-6b79-4aa0-a97f-8f32151a770d",
-        "source": "a0cc0f15-9d58-49a8-9cc7-11950d16f569",
-        "sourceHandle": "field/thenNode",
-        "target": "3be7c4b7-4f8f-46c7-a0e7-ec5e47f9372b",
-        "targetHandle": "prev",
-        "type": "appNodeEdge"
-      },
-      {
-        "id": "951f20c3-0e68-42c0-a29e-ae87a8f846a7",
-        "source": "a0cc0f15-9d58-49a8-9cc7-11950d16f569",
-        "sourceHandle": "next",
-        "target": "11479647-0bc3-4bc3-9e8e-84ead1d378e4",
-        "targetHandle": "prev",
-        "type": "appNodeEdge"
-      },
-      {
-        "id": "327b95fd-b2ff-4a62-b615-db2c7ab48de6",
-        "source": "83b3b4e5-ff17-47cd-982b-09c6b84e823d",
-        "sourceHandle": "fieldOutput",
-        "target": "caption-app",
-        "targetHandle": "fieldInput/position",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "e75cbf15-eb85-48db-912f-86d79b90d7db",
-        "source": "6c5ab4ce-0eee-4b8b-b1ff-7c42ab214861",
-        "sourceHandle": "fieldOutput",
-        "target": "caption-app",
-        "targetHandle": "fieldInput/vAlign",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "a30230f3-076b-4301-9135-4a4c48a8b6d8",
-        "source": "b734bb0b-8e81-4e69-9923-b51459fdf1e5",
-        "sourceHandle": "fieldOutput",
-        "target": "caption-app",
-        "targetHandle": "fieldInput/fontSize",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "1f8f264d-8c5b-4670-af7c-a33b8b8a3d1f",
-        "source": "4a732b1a-d8fb-45c7-80f7-6936fd33e9aa",
-        "sourceHandle": "fieldOutput",
-        "target": "caption-app",
-        "targetHandle": "fieldInput/fontColor",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "7aee3a5d-29cb-4922-91e5-e36f544a2f0d",
-        "source": "158ef5a9-a437-43e6-bd40-b5b1157b21ef",
-        "sourceHandle": "fieldOutput",
-        "target": "caption-app",
-        "targetHandle": "fieldInput/bandColor",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "f5e475f4-5a43-4119-a8dc-cc36ee2e72f6",
-        "source": "a203c83d-2868-4e3d-af53-8f6a6a6fa025",
-        "sourceHandle": "fieldOutput",
-        "target": "caption-app",
-        "targetHandle": "fieldInput/padding",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "caption-to-image",
-        "source": "caption-app",
-        "sourceHandle": "fieldOutput",
-        "target": "3be7c4b7-4f8f-46c7-a0e7-ec5e47f9372b",
-        "targetHandle": "fieldInput/image",
-        "type": "codeNodeEdge"
-      }
-    ],
+    "app": "wikimediaCommons",
     "apps": {
-      "wikicommons": {
+      "wikimediaCommons": {
         "name": "Wikimedia Commons",
-        "description": "Images from Wikimedia Commons",
+        "description": "A picture from Wikimedia Commons on the whole screen, with its description, author and licence in a band along one edge.",
         "category": "data",
         "version": "1.0.0",
         "fields": [
           {
-            "name": "mode",
-            "type": "select",
-            "value": "pictureOfTheDay",
-            "options": ["pictureOfTheDay", "onThisDay", "randomPictureOfTheDay", "randomImage"],
-            "label": "Mode",
-            "hint": "Today's Picture of the Day, this date's in an earlier year, a random earlier one, or a random Commons image."
-          },
-          {
             "name": "saveAssets",
             "type": "select",
             "value": "auto",
-            "options": ["auto", "always", "never"],
+            "options": [
+              "auto",
+              "always",
+              "never"
+            ],
             "label": "Save asset",
             "hint": "Saves the image to the frame's assets folder. auto follows the frame's save-assets setting."
-          },
-          {
-            "name": "metadataStateKey",
-            "type": "string",
-            "value": "",
-            "label": "Metadata state key",
-            "placeholder": "e.g. wikimediaMetadata",
-            "hint": "Stores {title, description, author, license, pageUrl, imageUrl, mime} under this key."
           }
         ],
         "output": [
@@ -674,53 +151,13 @@
             "type": "image"
           }
         ],
-        "cache": {
-          "enabled": true,
-          "inputEnabled": true,
-          "durationEnabled": true,
-          "duration": "3600"
-        },
-        "origin": "repo/apps/image/wikicommons",
-        "sources": {
-          "app.ts": "// Wikimedia Commons pictures of the day or random files; frameos.fetchImage decodes them natively.\nconst UA = 'FrameOS Wikimedia Commons app (https://github.com/FrameOS/frameos)'\nconst str = (v, d = '') => (typeof v === 'string' ? v : d)\nconst rand = (lo, hi) => lo + Math.floor(Math.random() * (hi - lo + 1))\nconst pad = (n) => String(n).padStart(2, '0')\nconst days = (y, m) =>\n  m === 2 ? ((y % 4 === 0 && y % 100 !== 0) || y % 400 === 0 ? 29 : 28) : [4, 6, 9, 11].includes(m) ? 30 : 31\nconst text = (v) =>\n  str(v)\n    .replace(/<[^>]*>?|>/g, '')\n    .replace(/&quot;/g, '\"')\n    .replace(/&amp;/g, '&')\n    .replace(/&#039;|&apos;/g, \"'\")\n    .replace(/&lt;/g, '<')\n    .replace(/&gt;/g, '>')\n    .trim()\n\nfunction find(query, width) {\n  const r = frameos.httpRequest(\n    `https://commons.wikimedia.org/w/api.php?format=json&formatversion=2&action=query&${query}&prop=imageinfo` +\n      `&iiprop=url%7Cmime%7Cextmetadata&iiextmetadatafilter=ImageDescription%7CObjectName%7CArtist%7CLicenseShortName&iiurlwidth=${width}`,\n    { headers: { Accept: 'application/json', 'User-Agent': UA }, timeoutMs: 60000 }\n  )\n  if (!r.status) throw new Error(r.error)\n  if (r.status >= 400) throw new Error(`Wikimedia Commons API HTTP ${r.status}`)\n  const j = JSON.parse(r.body)\n  if (j?.error !== undefined) {\n    throw new Error(`Wikimedia Commons API error: ${str(j.error?.info, JSON.stringify(j.error))}`)\n  }\n  for (const page of j?.query?.pages ?? []) {\n    const i = page.imageinfo?.[0]\n    const mime = str(i?.mime)\n    const imageUrl = str(i?.thumburl, str(i?.url))\n    if (!mime.startsWith('image/') || !imageUrl) continue\n    const md = (key) => text(i.extmetadata?.[key]?.value)\n    return {\n      title: str(page.title),\n      description: md('ImageDescription') || md('ObjectName'),\n      author: md('Artist'),\n      license: md('LicenseShortName'),\n      pageUrl: str(i.descriptionurl),\n      imageUrl,\n      mime,\n    }\n  }\n  throw new Error('No supported image returned from Wikimedia Commons.')\n}\n\nfunction retry(what, attempt) {\n  let last = ''\n  for (let i = 0; i < 10; i++) {\n    try {\n      return attempt()\n    } catch (e) {\n      last = e.message\n    }\n  }\n  throw new Error(`Could not find a random Wikimedia Commons ${what}: ${last}`)\n}\n\nexport function get(app, context) {\n  const { config: c, frame: f } = app\n  // The size the picture is drawn at: the box it feeds, else the canvas. Both\n  // are in scene pixels, already turned with the frame.\n  const w = context.targetWidth || context.imageWidth || 0\n  const h = context.targetHeight || context.imageHeight || 0\n  if (!(w > 0 && h > 0)) throw new Error('No canvas to draw on: this app runs on render.')\n  const mode = c.mode.trim()\n  const sub = (c.submode ?? '').trim()\n  const stateKey = c.metadataStateKey.trim()\n  const save = c.saveAssets\n  const norm = ['', 'potd', 'pictureOfTheDay'].includes(mode)\n    ? ['', 'day'].includes(sub)\n      ? 'pictureOfTheDay'\n      : ['onthisday', 'onThisDay'].includes(sub)\n      ? 'onThisDay'\n      : ['month', 'random', 'randomPotd', 'randomPictureOfTheDay'].includes(sub)\n      ? 'randomPictureOfTheDay'\n      : mode\n    : mode === 'random'\n    ? 'randomImage'\n    : mode\n  const width = Math.max(w, h, 1)\n  const now = new Date()\n  const [Y, M, D] = [now.getFullYear(), now.getMonth() + 1, now.getDate()]\n  const potd = (y, m, d) =>\n    find(`generator=images&titles=Template%3APotd%2F${y}-${pad(m)}-${pad(d)}&gimlimit=20`, width)\n\n  let img\n  try {\n    if (norm === 'pictureOfTheDay') img = potd(Y, M, D)\n    else if (norm === 'onThisDay') {\n      let y = 0\n      for (let i = 0; i < 100 && !y; i++) {\n        const t = rand(2008, Math.max(2008, Y - 1))\n        if (D <= days(t, M)) y = t\n      }\n      if (!y) throw new Error('No previous Wikimedia Commons picture of the day exists for this date.')\n      img = potd(y, M, D)\n    } else if (norm === 'randomPictureOfTheDay') {\n      img = retry('picture of the day', () => {\n        const y = rand(2008, Y)\n        const m = rand(1, y === Y ? M : 12)\n        return potd(y, m, rand(1, y === Y && m === M ? Math.min(days(y, m), D) : days(y, m)))\n      })\n    } else if (norm === 'randomImage') {\n      img = retry('image', () => find('generator=random&grnnamespace=6&grnlimit=20', width))\n    } else throw new Error(`Invalid Wikimedia Commons mode: ${mode}`)\n  } catch (e) {\n    throw new Error(`Error fetching image from Wikimedia Commons: ${e.message}`)\n  }\n\n  if (f.debug) frameos.log(`Downloading Wikimedia Commons image: ${img.imageUrl}`)\n  const path = img.imageUrl.split('?')[0].toLowerCase()\n  const extension =\n    /\\.(jpe?g|png|gif|webp|svg)$/.exec(path)?.[1].replace('jpeg', 'jpg') ??\n    { jpeg: 'jpg', png: 'png', gif: 'gif', webp: 'webp', 'svg+xml': 'svg' }[img.mime.slice(6)] ??\n    'img'\n  const photo = frameos.fetchImage(img.imageUrl, {\n    headers: { 'User-Agent': UA },\n    saveAsset:\n      save === 'auto' || save === 'always'\n        ? { name: img.title.replace(/File:/g, ''), extension, mode: save }\n        : undefined,\n  })\n  if (!photo.image) throw new Error(`Error fetching image from Wikimedia Commons: ${photo.error}`)\n  if (stateKey) frameos.setState(stateKey, { source: 'wikimedia-commons', mode: norm, ...img })\n  return photo.image\n}\n",
-          "config.json": "{\n  \"name\": \"Wikimedia Commons\",\n  \"description\": \"Images from Wikimedia Commons\",\n  \"category\": \"data\",\n  \"version\": \"1.0.0\",\n  \"fields\": [\n    {\n      \"name\": \"mode\",\n      \"type\": \"select\",\n      \"value\": \"pictureOfTheDay\",\n      \"options\": [\"pictureOfTheDay\", \"onThisDay\", \"randomPictureOfTheDay\", \"randomImage\"],\n      \"label\": \"Mode\",\n      \"hint\": \"Today's Picture of the Day, this date's in an earlier year, a random earlier one, or a random Commons image.\"\n    },\n    {\n      \"name\": \"saveAssets\",\n      \"type\": \"select\",\n      \"value\": \"auto\",\n      \"options\": [\"auto\", \"always\", \"never\"],\n      \"label\": \"Save asset\",\n      \"hint\": \"Saves the image to the frame's assets folder. auto follows the frame's save-assets setting.\"\n    },\n    {\n      \"name\": \"metadataStateKey\",\n      \"type\": \"string\",\n      \"value\": \"\",\n      \"label\": \"Metadata state key\",\n      \"placeholder\": \"e.g. wikimediaMetadata\",\n      \"hint\": \"Stores {title, description, author, license, pageUrl, imageUrl, mime} under this key.\"\n    }\n  ],\n  \"output\": [{ \"name\": \"image\", \"type\": \"image\" }],\n  \"cache\": { \"enabled\": true, \"inputEnabled\": true, \"durationEnabled\": true, \"duration\": \"3600\" }\n}\n"
-        }
-      },
-      "caption": {
-        "name": "Picture caption",
-        "description": "The picture's description, author and licence in a band along one edge",
-        "category": "data",
-        "version": "1.0.0",
-        "fields": [
-          {
-            "name": "position",
-            "type": "select",
-            "options": ["left", "center", "right"],
-            "value": "left",
-            "label": "Align"
-          },
-          {
-            "name": "vAlign",
-            "type": "select",
-            "options": ["top", "middle", "bottom"],
-            "value": "bottom",
-            "label": "Align V"
-          },
-          {
-            "name": "fontSize",
-            "type": "float",
-            "value": "22",
-            "label": "Font size",
-            "hint": "On a panel 480 px or more on its shorter side; smaller ones get less."
-          },
-          { "name": "fontColor", "type": "color", "value": "#ffffff", "label": "Font color" },
-          { "name": "bandColor", "type": "color", "value": "#000000", "label": "Band color" },
-          { "name": "padding", "type": "float", "value": "12", "label": "Padding" }
+        "events": [
+          "button"
         ],
-        "output": [{ "name": "image", "type": "image" }],
         "sources": {
-          "config.json": "{\n  \"name\": \"Picture caption\",\n  \"description\": \"The picture's description, author and licence in a band along one edge\",\n  \"category\": \"data\",\n  \"version\": \"1.0.0\",\n  \"fields\": [\n    { \"name\": \"position\", \"type\": \"select\", \"options\": [\"left\", \"center\", \"right\"], \"value\": \"left\", \"label\": \"Align\" },\n    { \"name\": \"vAlign\", \"type\": \"select\", \"options\": [\"top\", \"middle\", \"bottom\"], \"value\": \"bottom\", \"label\": \"Align V\" },\n    { \"name\": \"fontSize\", \"type\": \"float\", \"value\": \"22\", \"label\": \"Font size\", \"hint\": \"On a panel 480 px or more on its shorter side; smaller ones get less.\" },\n    { \"name\": \"fontColor\", \"type\": \"color\", \"value\": \"#ffffff\", \"label\": \"Font color\" },\n    { \"name\": \"bandColor\", \"type\": \"color\", \"value\": \"#000000\", \"label\": \"Band color\" },\n    { \"name\": \"padding\", \"type\": \"float\", \"value\": \"12\", \"label\": \"Padding\" }\n  ],\n  \"output\": [{ \"name\": \"image\", \"type\": \"image\" }]\n}\n",
-          "app.tsx": "// The picture's caption: what it shows, then who made it and its licence, in\n// a band along one edge. The description is cut to a few lines so the photo\n// stays the picture, the type is sized for the panel (a .tsx app is told the\n// canvas over the render scale), and on a round panel the words stay inside\n// the circle. The band is see-through where the panel is fast and solid on\n// e-paper, where a dithered shade would eat the letters.\nconst words = (value) => (typeof value === 'string' ? value.replace(/\\s+/g, ' ').trim() : '')\n\n// At most `max` characters, cut at a word, with an ellipsis.\nfunction cut(text, max) {\n  if (text.length <= max) return text\n  const head = text.slice(0, max)\n  const space = head.lastIndexOf(' ')\n  return (space > max * 0.6 ? head.slice(0, space) : head).replace(/[\\s,.;:]+$/, '') + '…'\n}\n\nexport function get(app, context) {\n  const W = context.imageWidth ?? app.frame.width\n  const H = context.imageHeight ?? app.frame.height\n  const c = app.config\n  const meta = app.state.wikimediaMetadata || {}\n  const description = words(meta.description) || words(meta.title).replace(/^File:/, '').replace(/\\.\\w+$/, '')\n  const credit = [words(meta.author) && `By ${words(meta.author)}`, words(meta.license)].filter(Boolean).join(' · ')\n  if (!description && !credit) return <div className={`w-[${W}px] h-[${H}px]`} />\n\n  // The size asked for on a panel of 480 px or more; a smaller one gets less.\n  const short = Math.min(W, H)\n  const size = Math.max(11, Math.round((Number(c.fontSize) || 22) * Math.min(1, short / 480)))\n  const small = Math.max(10, Math.round(size * 0.8))\n  const pad = Math.max(4, Math.round((Number(c.padding) || 12) * Math.min(1, short / 480)))\n\n  // On a round panel the words go in the square inside the circle.\n  const round = context.round === true\n  const side = round ? Math.floor((short / 2 - 12) * Math.SQRT2) : 0\n  const insetX = round ? Math.round((W - side) / 2) : pad\n  const insetY = round ? Math.round((H - side) / 2) : pad\n  const textW = round ? side : W - pad * 2\n\n  // A band of at most about a quarter of the panel: one to three lines of\n  // description and one of credit.\n  const lineH = size * 1.3\n  const lines = Math.max(1, Math.min(3, Math.floor((H * 0.28) / lineH) - (credit ? 1 : 0)))\n  const perLine = Math.max(8, Math.floor(textW / (size * 0.5)))\n  const shown = cut(description, lines * perLine)\n\n  const v = c.vAlign === 'top' ? 'justify-start' : c.vAlign === 'middle' ? 'justify-center' : 'justify-end'\n  const align = c.position === 'center' ? 'text-center' : c.position === 'right' ? 'text-right' : 'text-left'\n  const band = app.frame.paper ? `bg-[${c.bandColor || '#000000'}]` : `bg-[${c.bandColor || '#000000'}]/60`\n  const top = c.vAlign === 'top' ? insetY : pad\n  const bottom = c.vAlign === 'top' || c.vAlign === 'middle' ? pad : insetY\n  return (\n    <div className={`flex flex-col ${v} w-[${W}px] h-[${H}px]`}>\n      <div className={`flex flex-col ${band} text-[${c.fontColor || '#ffffff'}] ${align} pt-[${top}px] pb-[${bottom}px] px-[${insetX}px]`}>\n        {shown ? <div className={`text-[${size}px] leading-snug line-clamp-${lines}`}>{shown}</div> : null}\n        {credit ? <div className={`text-[${small}px] leading-snug truncate opacity-90`}>{credit}</div> : null}\n      </div>\n    </div>\n  )\n}\n"
+          "config.json": "{\n  \"name\": \"Wikimedia Commons\",\n  \"description\": \"A picture from Wikimedia Commons on the whole screen, with its description, author and licence in a band along one edge.\",\n  \"category\": \"data\",\n  \"version\": \"1.0.0\",\n  \"fields\": [\n    {\n      \"name\": \"saveAssets\",\n      \"type\": \"select\",\n      \"value\": \"auto\",\n      \"options\": [\n        \"auto\",\n        \"always\",\n        \"never\"\n      ],\n      \"label\": \"Save asset\",\n      \"hint\": \"Saves the image to the frame's assets folder. auto follows the frame's save-assets setting.\"\n    }\n  ],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"events\": [\n    \"button\"\n  ]\n}\n",
+          "app.tsx": "// @name Wikimedia Commons\n// A picture from Wikimedia Commons on the whole screen (today's Picture of\n// the Day, this date's in an earlier year, or a random one), a new one at\n// every render: the scene's interval, or a press of one of the frame's keys.\n// Its caption is drawn over it: what it shows, then who made it and its\n// licence, in a band along one edge.\nimport { get as pictureOf } from './wikicommons'\n\nconst FITS = ['cover', 'contain', 'stretch', 'center'] as const\nconst words = (value) => (typeof value === 'string' ? value.replace(/\\s+/g, ' ').trim() : '')\nconst color = (value, fallback: string) => (/^#[0-9a-f]{6}$/i.test(String(value)) ? String(value) : fallback)\n\n// At most `max` characters, cut at a word, with an ellipsis.\nfunction cut(text: string, max: number) {\n  if (text.length <= max) return text\n  const head = text.slice(0, max)\n  const space = head.lastIndexOf(' ')\n  return (space > max * 0.6 ? head.slice(0, space) : head).replace(/[\\s,.;:]+$/, '') + '…'\n}\n\n// The caption over a picture of W x H. The description is cut to a few lines\n// so the photo stays the picture, the type is sized for the panel, and on a\n// round panel the words stay inside the circle. The band is see-through where\n// the panel is fast and solid on e-paper, where a dithered shade would eat\n// the letters.\nfunction Caption({ meta, s, W, H, round, paper }) {\n  const description = words(meta.description) || words(meta.title).replace(/^File:/, '').replace(/\\.\\w+$/, '')\n  const credit = [words(meta.author) && `By ${words(meta.author)}`, words(meta.license)].filter(Boolean).join(' · ')\n  if (!description && !credit) return null\n\n  // The size asked for on a panel of 480 px or more; a smaller one gets less.\n  const short = Math.min(W, H)\n  const size = Math.max(11, Math.round((Number(s.metadataFontSize) || 22) * Math.min(1, short / 480)))\n  const small = Math.max(10, Math.round(size * 0.8))\n  const pad = Math.max(4, Math.round((Number(s.metadataPadding) || 12) * Math.min(1, short / 480)))\n\n  // On a round panel the words go in the square inside the circle.\n  const side = round ? Math.floor((short / 2 - 12) * Math.SQRT2) : 0\n  const insetX = round ? Math.round((W - side) / 2) : pad\n  const insetY = round ? Math.round((H - side) / 2) : pad\n  const textW = round ? side : W - pad * 2\n\n  // A band of at most about a quarter of the panel: one to three lines of\n  // description and one of credit.\n  const lineH = size * 1.3\n  const lines = Math.max(1, Math.min(3, Math.floor((H * 0.28) / lineH) - (credit ? 1 : 0)))\n  const perLine = Math.max(8, Math.floor(textW / (size * 0.5)))\n  const shown = cut(description, lines * perLine)\n\n  const vAlign = s.metadataVAlign\n  const v = vAlign === 'top' ? 'justify-start' : vAlign === 'middle' ? 'justify-center' : 'justify-end'\n  const align = s.metadataPosition === 'center' ? 'text-center' : s.metadataPosition === 'right' ? 'text-right' : 'text-left'\n  const band = `bg-[${color(s.metadataBorderColor, '#000000')}]${paper ? '' : '/60'}`\n  const top = vAlign === 'top' ? insetY : pad\n  const bottom = vAlign === 'top' || vAlign === 'middle' ? pad : insetY\n  return (\n    <div className={`flex flex-col ${v} w-full h-full`}>\n      <div className={`flex flex-col ${band} text-[${color(s.metadataFontColor, '#ffffff')}] ${align} pt-[${top}px] pb-[${bottom}px] px-[${insetX}px]`}>\n        {shown ? <div className={`text-[${size}px] leading-snug line-clamp-${lines}`}>{shown}</div> : null}\n        {credit ? <div className={`text-[${small}px] leading-snug truncate opacity-90`}>{credit}</div> : null}\n      </div>\n    </div>\n  )\n}\n\nexport function get(app: FrameOSApp, context: FrameOSContext) {\n  const W = context.imageWidth ?? app.frame.width\n  const H = context.imageHeight ?? app.frame.height\n  const s = app.state\n  // The catalog's Wikimedia Commons app in the scene's mode. It asks for the\n  // panel's pixels (this app is told its canvas over the render scale), places\n  // the picture as the scene's Image placement says and leaves what it knows\n  // of it in the scene's state.\n  const scale = app.frame.scale || 1\n  const fit = FITS.find((name) => name === s.placement) ?? 'cover'\n  const image = pictureOf(\n    { config: { ...app.config, mode: String(s.mode ?? ''), metadataStateKey: 'wikimediaMetadata', fit }, frame: app.frame },\n    { imageWidth: Math.round(W * scale), imageHeight: Math.round(H * scale) }\n  )\n  if (s.showMetadata === true || s.showMetadata === 'true') {\n    const caption = Caption({ meta: app.state.wikimediaMetadata || {}, s, W, H, round: context.round === true, paper: app.frame.paper === true })\n    if (caption) frameos.draw(image, caption)\n  }\n  return image\n}\n\n// Any key asks for another picture.\nexport function onEvent(app: FrameOSApp, context: FrameOSContext) {\n  return context.event === 'button'\n}\n",
+          "wikicommons.ts": "// Wikimedia Commons pictures of the day or random files; frameos.fetchImage decodes them natively.\nconst UA = 'FrameOS Wikimedia Commons app (https://github.com/FrameOS/frameos)'\nconst str = (v, d = '') => (typeof v === 'string' ? v : d)\nconst rand = (lo, hi) => lo + Math.floor(Math.random() * (hi - lo + 1))\nconst pad = (n) => String(n).padStart(2, '0')\nconst days = (y, m) =>\n  m === 2 ? ((y % 4 === 0 && y % 100 !== 0) || y % 400 === 0 ? 29 : 28) : [4, 6, 9, 11].includes(m) ? 30 : 31\nconst text = (v) =>\n  str(v)\n    .replace(/<[^>]*>?|>/g, '')\n    .replace(/&quot;/g, '\"')\n    .replace(/&amp;/g, '&')\n    .replace(/&#039;|&apos;/g, \"'\")\n    .replace(/&lt;/g, '<')\n    .replace(/&gt;/g, '>')\n    .trim()\n\nfunction find(query, width) {\n  const r = frameos.httpRequest(\n    `https://commons.wikimedia.org/w/api.php?format=json&formatversion=2&action=query&${query}&prop=imageinfo` +\n      `&iiprop=url%7Cmime%7Cextmetadata&iiextmetadatafilter=ImageDescription%7CObjectName%7CArtist%7CLicenseShortName&iiurlwidth=${width}`,\n    { headers: { Accept: 'application/json', 'User-Agent': UA }, timeoutMs: 60000 }\n  )\n  if (!r.status) throw new Error(r.error)\n  if (r.status >= 400) throw new Error(`Wikimedia Commons API HTTP ${r.status}`)\n  const j = JSON.parse(r.body)\n  if (j?.error !== undefined) {\n    throw new Error(`Wikimedia Commons API error: ${str(j.error?.info, JSON.stringify(j.error))}`)\n  }\n  for (const page of j?.query?.pages ?? []) {\n    const i = page.imageinfo?.[0]\n    const mime = str(i?.mime)\n    const imageUrl = str(i?.thumburl, str(i?.url))\n    if (!mime.startsWith('image/') || !imageUrl) continue\n    const md = (key) => text(i.extmetadata?.[key]?.value)\n    return {\n      title: str(page.title),\n      description: md('ImageDescription') || md('ObjectName'),\n      author: md('Artist'),\n      license: md('LicenseShortName'),\n      pageUrl: str(i.descriptionurl),\n      imageUrl,\n      mime,\n    }\n  }\n  throw new Error('No supported image returned from Wikimedia Commons.')\n}\n\nfunction retry(what, attempt) {\n  let last = ''\n  for (let i = 0; i < 10; i++) {\n    try {\n      return attempt()\n    } catch (e) {\n      last = e.message\n    }\n  }\n  throw new Error(`Could not find a random Wikimedia Commons ${what}: ${last}`)\n}\n\nexport function get(app, context) {\n  const { config: c, frame: f } = app\n  // The size the picture is drawn at: the box it feeds, else the canvas. Both\n  // are in scene pixels, already turned with the frame.\n  const w = context.targetWidth || context.imageWidth || 0\n  const h = context.targetHeight || context.imageHeight || 0\n  if (!(w > 0 && h > 0)) throw new Error('No canvas to draw on: this app runs on render.')\n  const mode = c.mode.trim()\n  const sub = (c.submode ?? '').trim()\n  const stateKey = c.metadataStateKey.trim()\n  const save = c.saveAssets\n  const norm = ['', 'potd', 'pictureOfTheDay'].includes(mode)\n    ? ['', 'day'].includes(sub)\n      ? 'pictureOfTheDay'\n      : ['onthisday', 'onThisDay'].includes(sub)\n      ? 'onThisDay'\n      : ['month', 'random', 'randomPotd', 'randomPictureOfTheDay'].includes(sub)\n      ? 'randomPictureOfTheDay'\n      : mode\n    : mode === 'random'\n    ? 'randomImage'\n    : mode\n  const width = Math.max(w, h, 1)\n  const now = new Date()\n  const [Y, M, D] = [now.getFullYear(), now.getMonth() + 1, now.getDate()]\n  const potd = (y, m, d) =>\n    find(`generator=images&titles=Template%3APotd%2F${y}-${pad(m)}-${pad(d)}&gimlimit=20`, width)\n\n  let img\n  try {\n    if (norm === 'pictureOfTheDay') img = potd(Y, M, D)\n    else if (norm === 'onThisDay') {\n      let y = 0\n      for (let i = 0; i < 100 && !y; i++) {\n        const t = rand(2008, Math.max(2008, Y - 1))\n        if (D <= days(t, M)) y = t\n      }\n      if (!y) throw new Error('No previous Wikimedia Commons picture of the day exists for this date.')\n      img = potd(y, M, D)\n    } else if (norm === 'randomPictureOfTheDay') {\n      img = retry('picture of the day', () => {\n        const y = rand(2008, Y)\n        const m = rand(1, y === Y ? M : 12)\n        return potd(y, m, rand(1, y === Y && m === M ? Math.min(days(y, m), D) : days(y, m)))\n      })\n    } else if (norm === 'randomImage') {\n      img = retry('image', () => find('generator=random&grnnamespace=6&grnlimit=20', width))\n    } else throw new Error(`Invalid Wikimedia Commons mode: ${mode}`)\n  } catch (e) {\n    throw new Error(`Error fetching image from Wikimedia Commons: ${e.message}`)\n  }\n\n  if (f.debug) frameos.log(`Downloading Wikimedia Commons image: ${img.imageUrl}`)\n  const path = img.imageUrl.split('?')[0].toLowerCase()\n  const extension =\n    /\\.(jpe?g|png|gif|webp|svg)$/.exec(path)?.[1].replace('jpeg', 'jpg') ??\n    { jpeg: 'jpg', png: 'png', gif: 'gif', webp: 'webp', 'svg+xml': 'svg' }[img.mime.slice(6)] ??\n    'img'\n  const photo = frameos.fetchImage(img.imageUrl, {\n    fit: c.fit,\n    headers: { 'User-Agent': UA },\n    saveAsset:\n      save === 'auto' || save === 'always'\n        ? { name: img.title.replace(/File:/g, ''), extension, mode: save }\n        : undefined,\n  })\n  if (!photo.image) throw new Error(`Error fetching image from Wikimedia Commons: ${photo.error}`)\n  if (stateKey) frameos.setState(stateKey, { source: 'wikimedia-commons', mode: norm, ...img })\n  return photo.image\n}\n"
         }
       }
     }

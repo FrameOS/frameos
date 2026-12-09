@@ -30,7 +30,10 @@
         "access": "public",
         "label": "Clock type",
         "name": "clockType",
-        "options": ["12h", "24h"],
+        "options": [
+          "12h",
+          "24h"
+        ],
         "persist": "disk",
         "type": "select",
         "value": "24h"
@@ -43,552 +46,69 @@
         "placeholder": "",
         "type": "string",
         "value": "the northern hemisphere"
+      },
+      {
+        "access": "private",
+        "label": "This hour's haiku",
+        "name": "haiku",
+        "persist": "disk",
+        "type": "json"
+      },
+      {
+        "access": "private",
+        "label": "Its picture",
+        "name": "haikuPicture",
+        "persist": "memory",
+        "type": "json"
       }
     ],
-    "nodes": [
-      {
-        "data": {
-          "keyword": "render"
-        },
-        "dragging": false,
-        "height": 161,
-        "id": "463556ab-e4fe-40c7-93f3-40bc723f454e",
-        "position": {
-          "x": -144.10871172903896,
-          "y": 108.13787466396982
-        },
-        "positionAbsolute": {
-          "x": -144.10871172903896,
-          "y": 108.13787466396982
-        },
-        "selected": false,
-        "type": "event",
-        "width": 212
-      },
-      {
-        "data": {
-          "config": {},
-          "keyword": "render/image"
-        },
-        "dragging": false,
-        "height": 134,
-        "id": "d9f36ed0-30e4-406b-9f58-e7e0c954223e",
-        "position": {
-          "x": 773.2632299199217,
-          "y": 161.06641145752388
-        },
-        "positionAbsolute": {
-          "x": 773.2632299199217,
-          "y": 161.06641145752388
-        },
-        "selected": false,
-        "type": "app",
-        "width": 325
-      },
-      {
-        "data": {
-          "cache": {
-            "duration": "3600",
-            "durationEnabled": true,
-            "enabled": true,
-            "inputEnabled": true
-          },
-          "config": {},
-          "keyword": "openaiImage"
-        },
-        "dragging": false,
-        "height": 252,
-        "id": "21fb03cb-a86e-4f9c-a3b6-0a7df144d05c",
-        "position": {
-          "x": 737.0588986162081,
-          "y": -139.80005621923516
-        },
-        "positionAbsolute": {
-          "x": 737.0588986162081,
-          "y": -139.80005621923516
-        },
-        "selected": false,
-        "type": "app",
-        "width": 364
-      },
-      {
-        "data": {
-          "code": "\"Generate an abstract full screen background image best suited for the current hour of the current day (24h format): \" & now().format(\"dddd, yyyy-MM-dd HH\") & \"\\nWe're located in: \" & location & \"\\nAlso take inspiration from this \" & textType & \":\\n\\n\" & reply",
-          "codeJS": "`Generate an abstract full screen background image best suited for the current hour of the current day (24h format): ${format(now(), '{weekday}, {year/4}-{month/2}-{day/2} {hour/2}')}\nWe're located in: ${location}\nAlso take inspiration from this ${textType}:\n\n${reply}`,",
-          "codeArgs": [
-            {
-              "name": "reply",
-              "type": "string"
-            },
-            {
-              "name": "location",
-              "type": "string"
-            },
-            {
-              "name": "textType",
-              "type": "string"
-            }
-          ],
-          "codeOutputs": [
-            {
-              "name": "prompt",
-              "type": "string"
-            }
-          ]
-        },
-        "dragging": false,
-        "height": 280,
-        "id": "b64e55b6-5516-458b-9d50-861af448277a",
-        "position": {
-          "x": 701.6545999549674,
-          "y": -487.4902217044924
-        },
-        "positionAbsolute": {
-          "x": 701.6545999549674,
-          "y": -487.4902217044924
-        },
-        "resizing": false,
-        "selected": false,
-        "style": {
-          "height": 280,
-          "width": 456
-        },
-        "type": "code",
-        "width": 456
-      },
-      {
-        "data": {
-          "config": {
-            "stateKey": "reply"
-          },
-          "keyword": "logic/setAsState"
-        },
-        "height": 134,
-        "id": "0dbd1558-6ead-49ae-b1bc-d4b65ab905e4",
-        "position": {
-          "x": 287.1423214616442,
-          "y": 164.1442134886737
-        },
-        "selected": false,
-        "type": "app",
-        "width": 333,
-        "positionAbsolute": {
-          "x": 287.1423214616442,
-          "y": 164.1442134886737
-        },
-        "dragging": false
-      },
-      {
-        "data": {
-          "cache": {
-            "duration": "3600",
-            "durationEnabled": true,
-            "enabled": true,
-            "inputEnabled": true
-          },
-          "config": {},
-          "keyword": "openaiText"
-        },
-        "dragging": false,
-        "height": 168,
-        "id": "ae956e18-ba45-445c-a9e6-272125ecfff2",
-        "position": {
-          "x": 202.092553788727,
-          "y": -52.127254486393156
-        },
-        "positionAbsolute": {
-          "x": 202.092553788727,
-          "y": -52.127254486393156
-        },
-        "selected": false,
-        "type": "app",
-        "width": 285
-      },
-      {
-        "data": {
-          "code": "\"Generate: \" & textType",
-          "codeJS": "`Generate: ${textType}`",
-          "codeArgs": [
-            {
-              "name": "textType",
-              "type": "string"
-            }
-          ],
-          "codeOutputs": [
-            {
-              "name": "user",
-              "type": "string"
-            }
-          ]
-        },
-        "dragging": false,
-        "height": 119,
-        "id": "666daaf6-eaa4-4d25-9c3c-5bcaa747e8f3",
-        "position": {
-          "x": 104.74908610367049,
-          "y": -198.46856723526753
-        },
-        "positionAbsolute": {
-          "x": 104.74908610367049,
-          "y": -198.46856723526753
-        },
-        "selected": false,
-        "style": {
-          "height": 119,
-          "width": 300
-        },
-        "type": "code",
-        "width": 300
-      },
-      {
-        "data": {
-          "code": "\"Generate the following plain text (no quotes) based on the current hour of the current day (given in 24h format): \" & now().format(\"dddd, yyyy-MM-dd HH\") & \":00. Include at least the hour as a word in the reply. \" & (if clockType == \"12h\": \"Use the \" & now().format(\"tt\") & \" format of the hour as a word in the text: \" & now().format(\"hh\") else: \"Use the 24h format of the hour as a word in the text: \" & now().format(\"HH\")) & \"\\n. Use calendar seasonality for: \" & location",
-          "codeJS": "`Generate the following plain text (no quotes) based on the current hour of the current day (given in 24h format): ${format(now(), '{weekday}, {year/4}-{month/2}-{day/2} {hour}/2')}:00. Include at least the hour as a word in the reply. ${clockType == '12h' ? 'Use the ' + format(now(), '{am/pm}') + ' format of the hour as a word in the text: ' : 'Use the 24h format of the hour as a word in the text: ' + format(now(), '{hour/2}')}\n. Use calendar seasonality for: ${location}`",
-          "codeArgs": [
-            {
-              "name": "clockType",
-              "type": "string"
-            },
-            {
-              "name": "location",
-              "type": "string"
-            }
-          ],
-          "codeOutputs": [
-            {
-              "name": "system",
-              "type": "string"
-            }
-          ]
-        },
-        "dragging": false,
-        "height": 323,
-        "id": "7db2055a-2846-44e1-9194-2fa7b2a2396b",
-        "position": {
-          "x": 30.73061201263249,
-          "y": -629.6812773165286
-        },
-        "positionAbsolute": {
-          "x": 30.73061201263249,
-          "y": -629.6812773165286
-        },
-        "resizing": false,
-        "selected": false,
-        "style": {
-          "height": 323,
-          "width": 589
-        },
-        "type": "code",
-        "width": 589
-      },
-      {
-        "data": {
-          "config": {
-            "fontSize": "90",
-            "font": "ComicRelief.ttf"
-          },
-          "keyword": "render/text"
-        },
-        "dragging": false,
-        "height": 492,
-        "id": "da24b58c-5b42-4e92-a294-21ec11c9acf7",
-        "position": {
-          "x": 1221.32705710028,
-          "y": 113.42254541621432
-        },
-        "positionAbsolute": {
-          "x": 1221.32705710028,
-          "y": 113.42254541621432
-        },
-        "selected": false,
-        "type": "app",
-        "width": 419
-      },
-      {
-        "id": "a91590ee-e1fc-4e11-9c12-df2ea2efd0b8",
-        "position": {
-          "x": 698.8651321596811,
-          "y": -569.9551867853149
-        },
-        "data": {
-          "keyword": "reply"
-        },
-        "type": "state",
-        "width": 141,
-        "height": 48,
-        "selected": false,
-        "positionAbsolute": {
-          "x": 698.8651321596811,
-          "y": -569.9551867853149
-        },
-        "dragging": false
-      },
-      {
-        "id": "a949d089-b700-42bc-8f47-32ad407076fe",
-        "position": {
-          "x": 1188.0478513666908,
-          "y": 31.898922286325046
-        },
-        "data": {
-          "keyword": "reply"
-        },
-        "type": "state",
-        "width": 141,
-        "height": 48,
-        "selected": false,
-        "positionAbsolute": {
-          "x": 1188.0478513666908,
-          "y": 31.898922286325046
-        },
-        "dragging": false
-      },
-      {
-        "id": "0022e63d-42ca-4d82-ac17-d424941a2ef4",
-        "position": {
-          "x": 100.95180832337297,
-          "y": -277.85080930835665
-        },
-        "data": {
-          "keyword": "textType"
-        },
-        "type": "state",
-        "width": 164,
-        "height": 48,
-        "selected": false,
-        "positionAbsolute": {
-          "x": 100.95180832337297,
-          "y": -277.85080930835665
-        },
-        "dragging": false
-      },
-      {
-        "id": "bc1f29c0-6933-47b8-8fa1-943b1fb0f7d4",
-        "position": {
-          "x": -16.723931515134723,
-          "y": -727.3003808702683
-        },
-        "data": {
-          "keyword": "clockType"
-        },
-        "type": "state",
-        "width": 192,
-        "height": 48,
-        "selected": false,
-        "positionAbsolute": {
-          "x": -16.723931515134723,
-          "y": -727.3003808702683
-        },
-        "dragging": false
-      },
-      {
-        "id": "fc069b8e-8f1c-4ab6-8db2-53ab7a1fa0b2",
-        "position": {
-          "x": 223.12143446180795,
-          "y": -722.1478636768488
-        },
-        "data": {
-          "keyword": "location"
-        },
-        "type": "state",
-        "width": 394,
-        "height": 48,
-        "selected": false,
-        "positionAbsolute": {
-          "x": 223.12143446180795,
-          "y": -722.1478636768488
-        },
-        "dragging": false
-      },
-      {
-        "id": "2e153f48-e6ee-46e9-9711-c310909eba10",
-        "position": {
-          "x": 809.2627636105715,
-          "y": -657.6690631794239
-        },
-        "data": {
-          "keyword": "location"
-        },
-        "type": "state",
-        "width": 394,
-        "height": 48,
-        "selected": false,
-        "positionAbsolute": {
-          "x": 809.2627636105715,
-          "y": -657.6690631794239
-        },
-        "dragging": false
-      },
-      {
-        "id": "b33ec86c-7ee9-4791-a7f5-1bce8edd12fd",
-        "position": {
-          "x": 947.014332575227,
-          "y": -575.0014100883734
-        },
-        "data": {
-          "keyword": "textType"
-        },
-        "type": "state",
-        "width": 164,
-        "height": 48,
-        "selected": false,
-        "positionAbsolute": {
-          "x": 947.014332575227,
-          "y": -575.0014100883734
-        },
-        "dragging": false
-      }
-    ],
-    "edges": [
-      {
-        "id": "eb7c87bd-ebd1-4547-916e-d10952195a8d",
-        "source": "21fb03cb-a86e-4f9c-a3b6-0a7df144d05c",
-        "sourceHandle": "fieldOutput",
-        "target": "d9f36ed0-30e4-406b-9f58-e7e0c954223e",
-        "targetHandle": "fieldInput/image",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "6134c379-6ac0-4d4a-ba98-8d8621913734",
-        "source": "b64e55b6-5516-458b-9d50-861af448277a",
-        "sourceHandle": "fieldOutput",
-        "target": "21fb03cb-a86e-4f9c-a3b6-0a7df144d05c",
-        "targetHandle": "fieldInput/prompt",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "e415f1e1-577b-46a6-bcdf-e71a8c7bb89a",
-        "source": "0dbd1558-6ead-49ae-b1bc-d4b65ab905e4",
-        "sourceHandle": "next",
-        "target": "d9f36ed0-30e4-406b-9f58-e7e0c954223e",
-        "targetHandle": "prev",
-        "type": "appNodeEdge"
-      },
-      {
-        "id": "6be29c13-56b2-4c39-b8d2-0da2a272e0d1",
-        "source": "ae956e18-ba45-445c-a9e6-272125ecfff2",
-        "sourceHandle": "fieldOutput",
-        "target": "0dbd1558-6ead-49ae-b1bc-d4b65ab905e4",
-        "targetHandle": "fieldInput/valueString",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "c4eb450d-a530-4829-bf0b-01aed8d6903d",
-        "source": "666daaf6-eaa4-4d25-9c3c-5bcaa747e8f3",
-        "sourceHandle": "fieldOutput",
-        "target": "ae956e18-ba45-445c-a9e6-272125ecfff2",
-        "targetHandle": "fieldInput/user",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "1fb8e389-7e86-48c6-b491-85bc9617c804",
-        "source": "7db2055a-2846-44e1-9194-2fa7b2a2396b",
-        "sourceHandle": "fieldOutput",
-        "target": "ae956e18-ba45-445c-a9e6-272125ecfff2",
-        "targetHandle": "fieldInput/system",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "679b6f8f-7635-47cd-bf57-a738ad894fb4",
-        "source": "463556ab-e4fe-40c7-93f3-40bc723f454e",
-        "sourceHandle": "next",
-        "target": "0dbd1558-6ead-49ae-b1bc-d4b65ab905e4",
-        "targetHandle": "prev",
-        "type": "appNodeEdge"
-      },
-      {
-        "id": "8575a0ce-7b40-4e5e-bae0-6d9fefa5368a",
-        "source": "d9f36ed0-30e4-406b-9f58-e7e0c954223e",
-        "sourceHandle": "next",
-        "target": "da24b58c-5b42-4e92-a294-21ec11c9acf7",
-        "targetHandle": "prev",
-        "type": "appNodeEdge"
-      },
-      {
-        "id": "468c39ff-82df-4e0d-a3a6-736082383012",
-        "target": "b64e55b6-5516-458b-9d50-861af448277a",
-        "targetHandle": "codeField/reply",
-        "source": "a91590ee-e1fc-4e11-9c12-df2ea2efd0b8",
-        "sourceHandle": "fieldOutput",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "b296206a-1db5-4a1c-97b6-bddec3db5a8f",
-        "target": "da24b58c-5b42-4e92-a294-21ec11c9acf7",
-        "targetHandle": "fieldInput/text",
-        "source": "a949d089-b700-42bc-8f47-32ad407076fe",
-        "sourceHandle": "fieldOutput",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "f931087d-3271-438d-a640-999e7cee1a2a",
-        "target": "666daaf6-eaa4-4d25-9c3c-5bcaa747e8f3",
-        "targetHandle": "codeField/textType",
-        "source": "0022e63d-42ca-4d82-ac17-d424941a2ef4",
-        "sourceHandle": "fieldOutput",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "84e72b9a-c118-4852-867f-e1bbfabc0cf1",
-        "target": "7db2055a-2846-44e1-9194-2fa7b2a2396b",
-        "targetHandle": "codeField/clockType",
-        "source": "bc1f29c0-6933-47b8-8fa1-943b1fb0f7d4",
-        "sourceHandle": "fieldOutput",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "9f68d95f-577e-4ac5-b975-1dd871586f09",
-        "target": "7db2055a-2846-44e1-9194-2fa7b2a2396b",
-        "targetHandle": "codeField/location",
-        "source": "fc069b8e-8f1c-4ab6-8db2-53ab7a1fa0b2",
-        "sourceHandle": "fieldOutput",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "6460553f-3ac5-4425-89d3-d33dda017fc1",
-        "target": "b64e55b6-5516-458b-9d50-861af448277a",
-        "targetHandle": "codeField/location",
-        "source": "2e153f48-e6ee-46e9-9711-c310909eba10",
-        "sourceHandle": "fieldOutput",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "d0af7ec4-1116-4608-aa80-1463a8475aa4",
-        "target": "b64e55b6-5516-458b-9d50-861af448277a",
-        "targetHandle": "codeField/textType",
-        "source": "b33ec86c-7ee9-4791-a7f5-1bce8edd12fd",
-        "sourceHandle": "fieldOutput",
-        "type": "codeNodeEdge"
-      }
-    ],
+    "app": "haiku",
     "apps": {
-      "openaiImage": {
-        "name": "OpenAI Image",
-        "description": "Random AI generated art from OpenAI's image models",
+      "haiku": {
+        "name": "Haiku of the hour",
+        "description": "A text OpenAI writes about the current hour, in big letters over a picture it paints to match. Both are made once an hour.",
         "category": "data",
         "version": "1.0.0",
-        "settings": ["openAI"],
+        "settings": [
+          "openAI"
+        ],
+        "permissions": [
+          "assets",
+          "assets-write"
+        ],
         "fields": [
           {
-            "name": "prompt",
-            "type": "text",
-            "rows": 4,
-            "value": "",
+            "name": "textModel",
+            "type": "string",
+            "value": "gpt-6.1-terra",
             "required": true,
-            "label": "Prompt",
-            "placeholder": "e.g. pumpkin pyjama party, digital art"
+            "label": "Text model"
           },
           {
             "name": "model",
             "type": "select",
-            "options": ["gpt-image-2", "gpt-image-1.5", "gpt-image-1", "dall-e-3", "dall-e-2"],
+            "options": [
+              "gpt-image-2",
+              "gpt-image-1.5",
+              "gpt-image-1",
+              "dall-e-3",
+              "dall-e-2"
+            ],
             "value": "gpt-image-2",
             "required": true,
-            "label": "Model"
+            "label": "Image model"
           },
           {
             "name": "size",
             "type": "select",
-            "options": ["best for orientation", "1024x640", "640x1024", "1024x1024", "1536x1024", "1024x1536"],
+            "options": [
+              "best for orientation",
+              "1024x640",
+              "640x1024",
+              "1024x1024",
+              "1536x1024",
+              "1024x1536"
+            ],
             "value": "best for orientation",
             "label": "Size",
             "showIf": [
@@ -602,21 +122,34 @@
           {
             "name": "size",
             "type": "select",
-            "options": ["best for orientation", "1024x1024", "1536x1024", "1024x1536"],
+            "options": [
+              "best for orientation",
+              "1024x1024",
+              "1536x1024",
+              "1024x1536"
+            ],
             "value": "best for orientation",
             "label": "Size",
             "showIf": [
               {
                 "field": "model",
                 "operator": "in",
-                "value": ["gpt-image-1", "gpt-image-1.5"]
+                "value": [
+                  "gpt-image-1",
+                  "gpt-image-1.5"
+                ]
               }
             ]
           },
           {
             "name": "size",
             "type": "select",
-            "options": ["best for orientation", "1024x1024", "1792x1024", "1024x1792"],
+            "options": [
+              "best for orientation",
+              "1024x1024",
+              "1792x1024",
+              "1024x1792"
+            ],
             "value": "best for orientation",
             "label": "Size",
             "showIf": [
@@ -630,7 +163,12 @@
           {
             "name": "size",
             "type": "select",
-            "options": ["best for orientation", "1024x1024", "512x512", "256x256"],
+            "options": [
+              "best for orientation",
+              "1024x1024",
+              "512x512",
+              "256x256"
+            ],
             "value": "best for orientation",
             "label": "Size",
             "showIf": [
@@ -644,7 +182,11 @@
           {
             "name": "style",
             "type": "select",
-            "options": ["vivid", "natural", ""],
+            "options": [
+              "vivid",
+              "natural",
+              ""
+            ],
             "value": "vivid",
             "label": "Style",
             "showIf": [
@@ -658,7 +200,11 @@
           {
             "name": "quality",
             "type": "select",
-            "options": ["standard", "hd", ""],
+            "options": [
+              "standard",
+              "hd",
+              ""
+            ],
             "value": "standard",
             "label": "Quality",
             "showIf": [
@@ -672,28 +218,47 @@
           {
             "name": "quality",
             "type": "select",
-            "options": ["auto", "low", "medium", "high", ""],
+            "options": [
+              "auto",
+              "low",
+              "medium",
+              "high",
+              ""
+            ],
             "value": "auto",
             "label": "Quality",
             "showIf": [
               {
                 "field": "model",
                 "operator": "in",
-                "value": ["gpt-image-2", "gpt-image-1", "gpt-image-1.5"]
+                "value": [
+                  "gpt-image-2",
+                  "gpt-image-1",
+                  "gpt-image-1.5"
+                ]
               }
             ]
           },
           {
             "name": "outputFormat",
             "type": "select",
-            "options": ["auto", "png", "jpeg", "webp"],
+            "options": [
+              "auto",
+              "png",
+              "jpeg",
+              "webp"
+            ],
             "value": "auto",
             "label": "Output format",
             "showIf": [
               {
                 "field": "model",
                 "operator": "in",
-                "value": ["gpt-image-2", "gpt-image-1", "gpt-image-1.5"]
+                "value": [
+                  "gpt-image-2",
+                  "gpt-image-1",
+                  "gpt-image-1.5"
+                ]
               }
             ]
           },
@@ -714,27 +279,15 @@
                   {
                     "field": "model",
                     "operator": "in",
-                    "value": ["gpt-image-2", "gpt-image-1", "gpt-image-1.5"]
+                    "value": [
+                      "gpt-image-2",
+                      "gpt-image-1",
+                      "gpt-image-1.5"
+                    ]
                   }
                 ]
               }
             ]
-          },
-          {
-            "name": "metadataStateKey",
-            "type": "string",
-            "value": "",
-            "required": false,
-            "label": "Metadata state key",
-            "hint": "State key that receives {prompt, generatedPrompt, model, size}."
-          },
-          {
-            "name": "saveAssets",
-            "type": "select",
-            "value": "auto",
-            "options": ["auto", "always", "never"],
-            "label": "Save asset",
-            "hint": "Keep each image in the frame's assets folder. auto follows the frame's save assets setting."
           }
         ],
         "output": [
@@ -743,66 +296,11 @@
             "type": "image"
           }
         ],
-        "cache": {
-          "enabled": true,
-          "inputEnabled": true,
-          "durationEnabled": true,
-          "duration": "3600"
-        },
-        "origin": "repo/apps/image/openaiImage",
         "sources": {
-          "app.ts": "// OpenAI image: one generation over frameos.httpRequest, its base64 or URL image through frameos.fetchImage.\nconst D = '1024x1024'\nconst GPT = [D, '1536x1024', '1024x1536']\nconst SIZES = {\n  'dall-e-3': [D, '1792x1024', '1024x1792'],\n  'dall-e-2': ['256x256', '512x512', D],\n  'gpt-image-2': [...GPT, '1024x640', '640x1024'],\n  'gpt-image-1': GPT,\n  'gpt-image-1.5': GPT,\n}\n\nexport function get(app, context) {\n  const { prompt, model, size: wanted, style, quality, metadataStateKey, saveAssets } = app.config\n  if (!prompt) throw new Error('No prompt provided in app config.')\n  const apiKey = frameos.getSetting('openAI', 'apiKey')\n  if (!apiKey) throw new Error('Please provide an OpenAI API key in the settings.')\n\n  const { embedded } = app.frame\n  // The orientation of the box the image feeds, else of the canvas: both are\n  // in scene pixels, already turned with the frame. Neither means the default size.\n  const wide = (context.targetWidth || context.imageWidth || 0) - (context.targetHeight || context.imageHeight || 0)\n  const sizes = SIZES[model] ?? []\n  const i = model === 'gpt-image-2' && embedded ? 3 : 1\n  let size = D\n  if (wanted !== 'best for orientation') size = sizes.includes(wanted) ? wanted : D\n  else if (wide && model !== 'dall-e-2') size = sizes[wide > 0 ? i : i + 1] ?? D\n\n  const body = { prompt, n: 1, size, model }\n  if (model === 'dall-e-3') {\n    if (style) body.style = style\n    if (quality) body.quality = quality\n  } else if (model.startsWith('gpt-image-')) {\n    let { outputFormat: format, outputCompression: compression } = app.config\n    if (['low', 'medium', 'high', 'auto'].includes(quality)) body.quality = quality\n    if (embedded) {\n      body.quality = 'low'\n      if (!format || format === 'auto') format = 'jpeg'\n      if (!(compression > 0)) compression = 50\n    }\n    if (['jpeg', 'png', 'webp'].includes(format)) body.output_format = format\n    if (['jpeg', 'webp'].includes(format) && compression > 0) body.output_compression = Math.min(compression, 100)\n  }\n\n  let r = frameos.httpRequest('https://api.openai.com/v1/images/generations', {\n    method: 'POST',\n    headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },\n    body: JSON.stringify(body),\n    timeoutMs: 300000,\n  })\n  const fail = (message) => {\n    throw new Error(`Error fetching image from OpenAI: ${message}`)\n  }\n  if (!r.status) fail(r.error)\n  if (r.status !== 200) {\n    let detail = r.body\n    try {\n      const json = JSON.parse(r.body)\n      const e = json?.error\n      detail = typeof e?.message === 'string' ? e.message : typeof e === 'string' ? e : JSON.stringify(json)\n    } catch {}\n    throw new Error(`Error making request ${r.status}: ${detail}`)\n  }\n  let image\n  try {\n    image = JSON.parse(r.body)?.data?.[0] ?? {}\n  } catch (e) {\n    fail(e.message)\n  }\n  r = null\n  const revisedPrompt = image.revised_prompt || undefined\n  let source = image.b64_json ? `data:image/${body.output_format ?? 'png'};base64,${image.b64_json}` : image.url\n  image = null\n  if (!source) throw new Error('No image data returned from OpenAI.')\n  const photo = frameos.fetchImage(source, { saveAsset: { name: prompt, extension: 'jpg', mode: saveAssets } })\n  source = null\n  if (!photo.image) fail(photo.error)\n  const meta = { source: 'openai', prompt, generatedPrompt: revisedPrompt || prompt, model, size, revisedPrompt }\n  if (metadataStateKey) frameos.setState(metadataStateKey, meta)\n  return photo.image\n}\n",
-          "config.json": "{\n  \"name\": \"OpenAI Image\",\n  \"description\": \"Random AI generated art from OpenAI's image models\",\n  \"category\": \"data\",\n  \"version\": \"1.0.0\",\n  \"settings\": [\"openAI\"],\n  \"fields\": [\n    {\n      \"name\": \"prompt\",\n      \"type\": \"text\",\n      \"rows\": 4,\n      \"value\": \"\",\n      \"required\": true,\n      \"label\": \"Prompt\",\n      \"placeholder\": \"e.g. pumpkin pyjama party, digital art\"\n    },\n    {\n      \"name\": \"model\",\n      \"type\": \"select\",\n      \"options\": [\"gpt-image-2\", \"gpt-image-1.5\", \"gpt-image-1\", \"dall-e-3\", \"dall-e-2\"],\n      \"value\": \"gpt-image-2\",\n      \"required\": true,\n      \"label\": \"Model\"\n    },\n    {\n      \"name\": \"size\",\n      \"type\": \"select\",\n      \"options\": [\"best for orientation\", \"1024x640\", \"640x1024\", \"1024x1024\", \"1536x1024\", \"1024x1536\"],\n      \"value\": \"best for orientation\",\n      \"label\": \"Size\",\n      \"showIf\": [{ \"field\": \"model\", \"operator\": \"eq\", \"value\": \"gpt-image-2\" }]\n    },\n    {\n      \"name\": \"size\",\n      \"type\": \"select\",\n      \"options\": [\"best for orientation\", \"1024x1024\", \"1536x1024\", \"1024x1536\"],\n      \"value\": \"best for orientation\",\n      \"label\": \"Size\",\n      \"showIf\": [{ \"field\": \"model\", \"operator\": \"in\", \"value\": [\"gpt-image-1\", \"gpt-image-1.5\"] }]\n    },\n    {\n      \"name\": \"size\",\n      \"type\": \"select\",\n      \"options\": [\"best for orientation\", \"1024x1024\", \"1792x1024\", \"1024x1792\"],\n      \"value\": \"best for orientation\",\n      \"label\": \"Size\",\n      \"showIf\": [{ \"field\": \"model\", \"operator\": \"eq\", \"value\": \"dall-e-3\" }]\n    },\n    {\n      \"name\": \"size\",\n      \"type\": \"select\",\n      \"options\": [\"best for orientation\", \"1024x1024\", \"512x512\", \"256x256\"],\n      \"value\": \"best for orientation\",\n      \"label\": \"Size\",\n      \"showIf\": [{ \"field\": \"model\", \"operator\": \"eq\", \"value\": \"dall-e-2\" }]\n    },\n    {\n      \"name\": \"style\",\n      \"type\": \"select\",\n      \"options\": [\"vivid\", \"natural\", \"\"],\n      \"value\": \"vivid\",\n      \"label\": \"Style\",\n      \"showIf\": [{ \"field\": \"model\", \"operator\": \"eq\", \"value\": \"dall-e-3\" }]\n    },\n    {\n      \"name\": \"quality\",\n      \"type\": \"select\",\n      \"options\": [\"standard\", \"hd\", \"\"],\n      \"value\": \"standard\",\n      \"label\": \"Quality\",\n      \"showIf\": [{ \"field\": \"model\", \"operator\": \"eq\", \"value\": \"dall-e-3\" }]\n    },\n    {\n      \"name\": \"quality\",\n      \"type\": \"select\",\n      \"options\": [\"auto\", \"low\", \"medium\", \"high\", \"\"],\n      \"value\": \"auto\",\n      \"label\": \"Quality\",\n      \"showIf\": [{ \"field\": \"model\", \"operator\": \"in\", \"value\": [\"gpt-image-2\", \"gpt-image-1\", \"gpt-image-1.5\"] }]\n    },\n    {\n      \"name\": \"outputFormat\",\n      \"type\": \"select\",\n      \"options\": [\"auto\", \"png\", \"jpeg\", \"webp\"],\n      \"value\": \"auto\",\n      \"label\": \"Output format\",\n      \"showIf\": [{ \"field\": \"model\", \"operator\": \"in\", \"value\": [\"gpt-image-2\", \"gpt-image-1\", \"gpt-image-1.5\"] }]\n    },\n    {\n      \"name\": \"outputCompression\",\n      \"type\": \"integer\",\n      \"value\": 0,\n      \"label\": \"Output compression\",\n      \"hint\": \"JPEG/WebP compression, 0-100. 0 uses the default.\",\n      \"showIf\": [\n        {\n          \"and\": [\n            { \"field\": \"outputFormat\", \"operator\": \"ne\", \"value\": \"png\" },\n            { \"field\": \"model\", \"operator\": \"in\", \"value\": [\"gpt-image-2\", \"gpt-image-1\", \"gpt-image-1.5\"] }\n          ]\n        }\n      ]\n    },\n    {\n      \"name\": \"metadataStateKey\",\n      \"type\": \"string\",\n      \"value\": \"\",\n      \"required\": false,\n      \"label\": \"Metadata state key\",\n      \"hint\": \"State key that receives {prompt, generatedPrompt, model, size}.\"\n    },\n    {\n      \"name\": \"saveAssets\",\n      \"type\": \"select\",\n      \"value\": \"auto\",\n      \"options\": [\"auto\", \"always\", \"never\"],\n      \"label\": \"Save asset\",\n      \"hint\": \"Keep each image in the frame's assets folder. auto follows the frame's save assets setting.\"\n    }\n  ],\n  \"output\": [{ \"name\": \"image\", \"type\": \"image\" }],\n  \"cache\": { \"enabled\": true, \"inputEnabled\": true, \"durationEnabled\": true, \"duration\": \"3600\" }\n}\n"
-        }
-      },
-      "openaiText": {
-        "name": "OpenAI Text",
-        "description": "Text response from ChatGPT and friends",
-        "category": "data",
-        "version": "1.0.0",
-        "settings": ["openAI"],
-        "fields": [
-          {
-            "name": "system",
-            "type": "text",
-            "rows": 6,
-            "value": "You're a smart e-ink frame running FrameOS. Reply with plain text only. Space is very limited.",
-            "required": true,
-            "label": "System Prompt"
-          },
-          {
-            "name": "user",
-            "type": "text",
-            "rows": 6,
-            "value": "",
-            "required": true,
-            "label": "User Prompt",
-            "placeholder": "Write your prompt here. Keep it short and clear."
-          },
-          {
-            "name": "model",
-            "type": "string",
-            "value": "gpt-6.1-terra",
-            "required": true,
-            "label": "Model"
-          }
-        ],
-        "output": [
-          {
-            "name": "reply",
-            "type": "string"
-          }
-        ],
-        "cache": {
-          "enabled": true,
-          "inputEnabled": true,
-          "durationEnabled": true,
-          "duration": "600"
-        },
-        "origin": "repo/apps/text/openaiText",
-        "sources": {
-          "app.ts": "// OpenAI text: one chat completion over frameos.httpRequest; most errors are logged and give \"\".\nconst bytes = (text) => {\n  let n = 0\n  for (const ch of text) {\n    const c = ch.codePointAt(0)\n    n += c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4\n  }\n  return n\n}\nconst fail = (message) => (frameos.error(message), '')\n\nexport function get(app) {\n  const { system, user, model } = app.config\n  if (!system && !user) return fail('No system or user prompt provided in app config.')\n  const apiKey = frameos.getSetting('openAI', 'apiKey')\n  if (!apiKey) return fail('Please provide an OpenAI API key in the settings.')\n\n  frameos.log({ model, systemPromptChars: bytes(system), userPromptChars: bytes(user) })\n  const r = frameos.httpRequest('https://api.openai.com/v1/chat/completions', {\n    method: 'POST',\n    headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },\n    body: JSON.stringify({\n      model,\n      messages: [\n        { role: 'system', content: system },\n        { role: 'user', content: user },\n      ],\n    }),\n    timeoutMs: 60000,\n  })\n  if (r.status && r.status !== 200) {\n    let detail = r.body\n    try {\n      const json = JSON.parse(r.body)\n      const e = json?.error\n      detail = typeof e?.message === 'string' ? e.message : typeof e === 'string' ? e : JSON.stringify(json)\n    } catch {}\n    return fail(`Error making request ${r.status}: ${detail}`)\n  }\n  try {\n    if (!r.status) throw new Error(r.error)\n    const reply = JSON.parse(r.body)?.choices?.[0]?.message?.content ?? ''\n    frameos.log({ replyChars: bytes(reply) })\n    return reply\n  } catch (e) {\n    fail(`OpenAI API error: ${e.message}`)\n    return `OpenAI API error: ${e.message}`\n  }\n}\n",
-          "config.json": "{\n  \"name\": \"OpenAI Text\",\n  \"description\": \"Text response from ChatGPT and friends\",\n  \"category\": \"data\",\n  \"version\": \"1.0.0\",\n  \"settings\": [\"openAI\"],\n  \"fields\": [\n    {\n      \"name\": \"system\",\n      \"type\": \"text\",\n      \"rows\": 6,\n      \"value\": \"You're a smart e-ink frame running FrameOS. Reply with plain text only. Space is very limited.\",\n      \"required\": true,\n      \"label\": \"System Prompt\"\n    },\n    {\n      \"name\": \"user\",\n      \"type\": \"text\",\n      \"rows\": 6,\n      \"value\": \"\",\n      \"required\": true,\n      \"label\": \"User Prompt\",\n      \"placeholder\": \"Write your prompt here. Keep it short and clear.\"\n    },\n    { \"name\": \"model\", \"type\": \"string\", \"value\": \"gpt-6.1-terra\", \"required\": true, \"label\": \"Model\" }\n  ],\n  \"output\": [{ \"name\": \"reply\", \"type\": \"string\" }],\n  \"cache\": { \"enabled\": true, \"inputEnabled\": true, \"durationEnabled\": true, \"duration\": \"600\" }\n}\n"
+          "config.json": "{\n  \"name\": \"Haiku of the hour\",\n  \"description\": \"A text OpenAI writes about the current hour, in big letters over a picture it paints to match. Both are made once an hour.\",\n  \"category\": \"data\",\n  \"version\": \"1.0.0\",\n  \"settings\": [\n    \"openAI\"\n  ],\n  \"permissions\": [\n    \"assets\",\n    \"assets-write\"\n  ],\n  \"fields\": [\n    {\n      \"name\": \"textModel\",\n      \"type\": \"string\",\n      \"value\": \"gpt-6.1-terra\",\n      \"required\": true,\n      \"label\": \"Text model\"\n    },\n    {\n      \"name\": \"model\",\n      \"type\": \"select\",\n      \"options\": [\n        \"gpt-image-2\",\n        \"gpt-image-1.5\",\n        \"gpt-image-1\",\n        \"dall-e-3\",\n        \"dall-e-2\"\n      ],\n      \"value\": \"gpt-image-2\",\n      \"required\": true,\n      \"label\": \"Image model\"\n    },\n    {\n      \"name\": \"size\",\n      \"type\": \"select\",\n      \"options\": [\n        \"best for orientation\",\n        \"1024x640\",\n        \"640x1024\",\n        \"1024x1024\",\n        \"1536x1024\",\n        \"1024x1536\"\n      ],\n      \"value\": \"best for orientation\",\n      \"label\": \"Size\",\n      \"showIf\": [\n        {\n          \"field\": \"model\",\n          \"operator\": \"eq\",\n          \"value\": \"gpt-image-2\"\n        }\n      ]\n    },\n    {\n      \"name\": \"size\",\n      \"type\": \"select\",\n      \"options\": [\n        \"best for orientation\",\n        \"1024x1024\",\n        \"1536x1024\",\n        \"1024x1536\"\n      ],\n      \"value\": \"best for orientation\",\n      \"label\": \"Size\",\n      \"showIf\": [\n        {\n          \"field\": \"model\",\n          \"operator\": \"in\",\n          \"value\": [\n            \"gpt-image-1\",\n            \"gpt-image-1.5\"\n          ]\n        }\n      ]\n    },\n    {\n      \"name\": \"size\",\n      \"type\": \"select\",\n      \"options\": [\n        \"best for orientation\",\n        \"1024x1024\",\n        \"1792x1024\",\n        \"1024x1792\"\n      ],\n      \"value\": \"best for orientation\",\n      \"label\": \"Size\",\n      \"showIf\": [\n        {\n          \"field\": \"model\",\n          \"operator\": \"eq\",\n          \"value\": \"dall-e-3\"\n        }\n      ]\n    },\n    {\n      \"name\": \"size\",\n      \"type\": \"select\",\n      \"options\": [\n        \"best for orientation\",\n        \"1024x1024\",\n        \"512x512\",\n        \"256x256\"\n      ],\n      \"value\": \"best for orientation\",\n      \"label\": \"Size\",\n      \"showIf\": [\n        {\n          \"field\": \"model\",\n          \"operator\": \"eq\",\n          \"value\": \"dall-e-2\"\n        }\n      ]\n    },\n    {\n      \"name\": \"style\",\n      \"type\": \"select\",\n      \"options\": [\n        \"vivid\",\n        \"natural\",\n        \"\"\n      ],\n      \"value\": \"vivid\",\n      \"label\": \"Style\",\n      \"showIf\": [\n        {\n          \"field\": \"model\",\n          \"operator\": \"eq\",\n          \"value\": \"dall-e-3\"\n        }\n      ]\n    },\n    {\n      \"name\": \"quality\",\n      \"type\": \"select\",\n      \"options\": [\n        \"standard\",\n        \"hd\",\n        \"\"\n      ],\n      \"value\": \"standard\",\n      \"label\": \"Quality\",\n      \"showIf\": [\n        {\n          \"field\": \"model\",\n          \"operator\": \"eq\",\n          \"value\": \"dall-e-3\"\n        }\n      ]\n    },\n    {\n      \"name\": \"quality\",\n      \"type\": \"select\",\n      \"options\": [\n        \"auto\",\n        \"low\",\n        \"medium\",\n        \"high\",\n        \"\"\n      ],\n      \"value\": \"auto\",\n      \"label\": \"Quality\",\n      \"showIf\": [\n        {\n          \"field\": \"model\",\n          \"operator\": \"in\",\n          \"value\": [\n            \"gpt-image-2\",\n            \"gpt-image-1\",\n            \"gpt-image-1.5\"\n          ]\n        }\n      ]\n    },\n    {\n      \"name\": \"outputFormat\",\n      \"type\": \"select\",\n      \"options\": [\n        \"auto\",\n        \"png\",\n        \"jpeg\",\n        \"webp\"\n      ],\n      \"value\": \"auto\",\n      \"label\": \"Output format\",\n      \"showIf\": [\n        {\n          \"field\": \"model\",\n          \"operator\": \"in\",\n          \"value\": [\n            \"gpt-image-2\",\n            \"gpt-image-1\",\n            \"gpt-image-1.5\"\n          ]\n        }\n      ]\n    },\n    {\n      \"name\": \"outputCompression\",\n      \"type\": \"integer\",\n      \"value\": 0,\n      \"label\": \"Output compression\",\n      \"hint\": \"JPEG/WebP compression, 0-100. 0 uses the default.\",\n      \"showIf\": [\n        {\n          \"and\": [\n            {\n              \"field\": \"outputFormat\",\n              \"operator\": \"ne\",\n              \"value\": \"png\"\n            },\n            {\n              \"field\": \"model\",\n              \"operator\": \"in\",\n              \"value\": [\n                \"gpt-image-2\",\n                \"gpt-image-1\",\n                \"gpt-image-1.5\"\n              ]\n            }\n          ]\n        }\n      ]\n    }\n  ],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ]\n}\n",
+          "app.tsx": "// @name Haiku of the hour\n// A text OpenAI writes about the current hour (a haiku, or whatever the scene\n// asks for) in big letters over a picture it paints to match. Both are made\n// once an hour: the text is kept in the scene's state and the picture in the\n// frame's assets, so a render in between asks OpenAI nothing, and the frame\n// wakes when the hour turns.\nimport { get as textOf } from './openaiText'\nimport { get as imageOf } from './openaiImage'\n\nconst WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']\nconst two = (n: number) => String(n).padStart(2, '0')\n\nexport function get(app: FrameOSApp, context: FrameOSContext) {\n  const W = context.imageWidth ?? app.frame.width\n  const H = context.imageHeight ?? app.frame.height\n  const s = app.state\n  const now = new Date()\n  const hour = now.getHours()\n  const stamp = `${WEEKDAYS[now.getDay()]}, ${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())} ${two(hour)}`\n  const made = s.haiku && s.haiku.hour === stamp ? s.haiku : null\n  const location = String(s.location ?? '')\n  const textType = String(s.textType ?? '')\n\n  // The text: this hour's from the scene's state, else a new one.\n  let reply = made ? String(s.reply ?? '') : ''\n  if (!reply) {\n    const word =\n      s.clockType === '12h'\n        ? `Use the ${hour < 12 ? 'AM' : 'PM'} format of the hour as a word in the text: ${two(hour % 12 || 12)}`\n        : `Use the 24h format of the hour as a word in the text: ${two(hour)}`\n    reply = textOf({\n      config: {\n        system: `Generate the following plain text (no quotes) based on the current hour of the current day (given in 24h format): ${stamp}:00. Include at least the hour as a word in the reply. ${word}\\n. Use calendar seasonality for: ${location}`,\n        user: `Generate: ${textType}`,\n        model: app.config.textModel,\n      },\n    })\n    frameos.setState('reply', reply)\n  }\n\n  // The picture: this hour's from the assets, placed to fill the canvas, else\n  // a new one, which the catalog's OpenAI image app saves there. One is kept:\n  // the hour before's goes. (An ESP32 decodes the picture as it comes and has\n  // no file to keep: there a render inside the hour paints again.)\n  let image = made && made.picture ? frameos.loadAssetImage(made.picture, { fit: 'cover' }) : null\n  if (!image) {\n    image = imageOf(\n      {\n        config: {\n          ...app.config,\n          prompt: `Generate an abstract full screen background image best suited for the current hour of the current day (24h format): ${stamp}\\nWe're located in: ${location}\\nAlso take inspiration from this ${textType}:\\n\\n${reply}`,\n          metadataStateKey: 'haikuPicture',\n          saveAssets: 'always',\n          fit: 'cover',\n        },\n        frame: app.frame,\n      },\n      { imageWidth: W, imageHeight: H }\n    )\n    // Where it was saved, as the asset calls name it: under the assets folder.\n    const folder = `${app.frame.assetsPath || '/srv/assets'}/`\n    // Read again: s is the state as it was before the image app wrote it.\n    const saved = String((app.state.haikuPicture || {}).savedAs || '')\n    const picture = saved.startsWith(folder) ? saved.slice(folder.length) : ''\n    const before = s.haiku && s.haiku.picture\n    if (before && before !== picture) frameos.deleteAsset(before)\n    frameos.setState('haiku', { hour: stamp, picture })\n  }\n  // The next render is the next hour's.\n  frameos.setNextSleep((60 - now.getMinutes()) * 60 - now.getSeconds() + 1)\n\n  // White letters with a black line around them, in the middle, as big as\n  // fits: from 90 px (on a panel 480 px high) down until every line is in.\n  const pad = Math.max(6, Math.round(Math.min(W, H) / 40))\n  const font = 'font-[ComicRelief.ttf]'\n  const rows = reply.split('\\n')\n  let size = Math.round(90 * Math.min(1, Math.min(W / 640, H / 480)))\n  for (let tries = 0; tries < 20 && size > 12; tries++) {\n    const tall = frameos.measureText(rows, { className: `${font} text-[${size}px] leading-[1.2]`, width: W - 2 * pad })\n    if (tall.reduce((sum, row) => sum + row, 0) <= H - 2 * pad) break\n    size = Math.floor(size * 0.9)\n  }\n  frameos.draw(\n    image,\n    <div className={`w-full h-full flex flex-col justify-center p-[${pad}px]`}>\n      <div className={`${font} text-center text-white text-[${size}px] leading-[1.2] stroke-2 stroke-black`}>\n        {rows.map((row) => (\n          <div>{row || '\\xa0'}</div>\n        ))}\n      </div>\n    </div>\n  )\n  return image\n}\n",
+          "openaiImage.ts": "// OpenAI image: one generation over frameos.httpRequest, its base64 or URL image through frameos.fetchImage.\nconst D = '1024x1024'\nconst GPT = [D, '1536x1024', '1024x1536']\nconst SIZES = {\n  'dall-e-3': [D, '1792x1024', '1024x1792'],\n  'dall-e-2': ['256x256', '512x512', D],\n  'gpt-image-2': [...GPT, '1024x640', '640x1024'],\n  'gpt-image-1': GPT,\n  'gpt-image-1.5': GPT,\n}\n\nexport function get(app, context) {\n  const { prompt, model, size: wanted, style, quality, metadataStateKey, saveAssets } = app.config\n  if (!prompt) throw new Error('No prompt provided in app config.')\n  const apiKey = frameos.getSetting('openAI', 'apiKey')\n  if (!apiKey) throw new Error('Please provide an OpenAI API key in the settings.')\n\n  const { embedded } = app.frame\n  // The orientation of the box the image feeds, else of the canvas: both are\n  // in scene pixels, already turned with the frame. Neither means the default size.\n  const wide = (context.targetWidth || context.imageWidth || 0) - (context.targetHeight || context.imageHeight || 0)\n  const sizes = SIZES[model] ?? []\n  const i = model === 'gpt-image-2' && embedded ? 3 : 1\n  let size = D\n  if (wanted !== 'best for orientation') size = sizes.includes(wanted) ? wanted : D\n  else if (wide && model !== 'dall-e-2') size = sizes[wide > 0 ? i : i + 1] ?? D\n\n  const body = { prompt, n: 1, size, model }\n  if (model === 'dall-e-3') {\n    if (style) body.style = style\n    if (quality) body.quality = quality\n  } else if (model.startsWith('gpt-image-')) {\n    let { outputFormat: format, outputCompression: compression } = app.config\n    if (['low', 'medium', 'high', 'auto'].includes(quality)) body.quality = quality\n    if (embedded) {\n      body.quality = 'low'\n      if (!format || format === 'auto') format = 'jpeg'\n      if (!(compression > 0)) compression = 50\n    }\n    if (['jpeg', 'png', 'webp'].includes(format)) body.output_format = format\n    if (['jpeg', 'webp'].includes(format) && compression > 0) body.output_compression = Math.min(compression, 100)\n  }\n\n  let r = frameos.httpRequest('https://api.openai.com/v1/images/generations', {\n    method: 'POST',\n    headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },\n    body: JSON.stringify(body),\n    timeoutMs: 300000,\n  })\n  const fail = (message) => {\n    throw new Error(`Error fetching image from OpenAI: ${message}`)\n  }\n  if (!r.status) fail(r.error)\n  if (r.status !== 200) {\n    let detail = r.body\n    try {\n      const json = JSON.parse(r.body)\n      const e = json?.error\n      detail = typeof e?.message === 'string' ? e.message : typeof e === 'string' ? e : JSON.stringify(json)\n    } catch {}\n    throw new Error(`Error making request ${r.status}: ${detail}`)\n  }\n  let image\n  try {\n    image = JSON.parse(r.body)?.data?.[0] ?? {}\n  } catch (e) {\n    fail(e.message)\n  }\n  r = null\n  const revisedPrompt = image.revised_prompt || undefined\n  let source = image.b64_json ? `data:image/${body.output_format ?? 'png'};base64,${image.b64_json}` : image.url\n  image = null\n  if (!source) throw new Error('No image data returned from OpenAI.')\n  const photo = frameos.fetchImage(source, {\n    fit: app.config.fit,\n    saveAsset: { name: prompt, extension: 'jpg', mode: saveAssets },\n  })\n  source = null\n  if (!photo.image) fail(photo.error)\n  const meta = { source: 'openai', prompt, generatedPrompt: revisedPrompt || prompt, model, size, revisedPrompt, savedAs: photo.savedAs }\n  if (metadataStateKey) frameos.setState(metadataStateKey, meta)\n  return photo.image\n}\n",
+          "openaiText.ts": "// OpenAI text: one chat completion over frameos.httpRequest; most errors are logged and give \"\".\nconst bytes = (text) => {\n  let n = 0\n  for (const ch of text) {\n    const c = ch.codePointAt(0)\n    n += c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4\n  }\n  return n\n}\nconst fail = (message) => (frameos.error(message), '')\n\nexport function get(app) {\n  const { system, user, model } = app.config\n  if (!system && !user) return fail('No system or user prompt provided in app config.')\n  const apiKey = frameos.getSetting('openAI', 'apiKey')\n  if (!apiKey) return fail('Please provide an OpenAI API key in the settings.')\n\n  frameos.log({ model, systemPromptChars: bytes(system), userPromptChars: bytes(user) })\n  const r = frameos.httpRequest('https://api.openai.com/v1/chat/completions', {\n    method: 'POST',\n    headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },\n    body: JSON.stringify({\n      model,\n      messages: [\n        { role: 'system', content: system },\n        { role: 'user', content: user },\n      ],\n    }),\n    timeoutMs: 60000,\n  })\n  if (r.status && r.status !== 200) {\n    let detail = r.body\n    try {\n      const json = JSON.parse(r.body)\n      const e = json?.error\n      detail = typeof e?.message === 'string' ? e.message : typeof e === 'string' ? e : JSON.stringify(json)\n    } catch {}\n    return fail(`Error making request ${r.status}: ${detail}`)\n  }\n  try {\n    if (!r.status) throw new Error(r.error)\n    const reply = JSON.parse(r.body)?.choices?.[0]?.message?.content ?? ''\n    frameos.log({ replyChars: bytes(reply) })\n    return reply\n  } catch (e) {\n    fail(`OpenAI API error: ${e.message}`)\n    return `OpenAI API error: ${e.message}`\n  }\n}\n"
         }
       }
     }

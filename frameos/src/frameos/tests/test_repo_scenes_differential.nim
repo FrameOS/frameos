@@ -29,6 +29,12 @@ let networkApps = toHashSet([
   "downloadImage", "wikicommons",
   "frameOSGallery", "weather", "beRecycle", "unsplash", "immich",
   "googlePhotos", "openaiImage", "haSensor",
+  # the Unsplash image, Wikimedia Commons and OpenAI image samples' own apps,
+  # each the catalog's app as a module
+  "unsplashImage", "wikimediaCommons", "generatedImage",
+  # Message board (Unsplash, and a clock that moves) and Haiku of the hour
+  # (OpenAI's text and picture), the catalog's apps as modules of their own
+  "messageBoard", "haiku",
   # the Chess puzzle sample's own JS app: Lichess's daily puzzle by default
   "lichessPuzzlePanel",
   # the Scene store sample's own JS app: the store's listing, with no host
@@ -55,8 +61,8 @@ let networkApps = toHashSet([
   # self-determinism bracket on CI, PR #1206, 2026-12-02); the Map sample's
   # tiles (maps.frameos.net) and The news, painted's BBC feed the same way
   "weatherDial", "weatherHorizon", "weatherWords", "weatherWindow",
-  "weatherYearChart", "worldClock", "sunAndMoon", "weatherPainter",
-  "map", "newsPainter",
+  "weatherYearChart", "worldClock", "sunAndMoon", "weatherPainted",
+  "map", "newsPainted",
   # the Github stars sample's own JS app: GitHub's API for the default repository
   "githubStars"
 ])
