@@ -448,7 +448,7 @@ lasts as long as the interpreter: when `canvas.fresh` is true, draw the
 record you keep in `frameos.remember` into it again.
 A scene that only draws (a photo with a caption, a clock, a grid of
 pictures, a few lines of text: nothing to press) can paint its picture
-instead of laying out a UI, which on an ESP32 is several times quicker
+instead of laying out a UI, which an ESP32 draws in about half the time
 (FrameOS 2026.12.3+): `const canvas = frameos.canvas()` (no key) is the
 canvas of this render with the scene's background in it, and each call draws
 in a `box` of it, `[x, y, width, height]` in the app's pixels, or over all

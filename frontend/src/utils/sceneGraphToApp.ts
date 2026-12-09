@@ -364,7 +364,7 @@ export const render = (a, c, flows) => {
   }
   if (failed && picture == null) throw failed
   if (failed) api.error(said(failed))
-  return picture ?? api.svg('<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>')
+  return picture ?? api.canvas()
 }
 `,
   },
@@ -393,7 +393,7 @@ export const render = (a, c, flows) => {
   ui = []
   // What waited is the render's picture, over the canvas where something was drawn there.
   if (all.length) return laid(all)
-  return canvas || api.svg('<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>')
+  return canvas || api.canvas()
 }
 `,
   },

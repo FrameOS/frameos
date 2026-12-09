@@ -136,9 +136,11 @@ placed with `frameos.placeImage`.
 
 ### More than one picture
 
-A scene that is one app returns one picture. A graph draws as many as it has
-nodes that draw, each over what is there, each in its place: the whole
-canvas, or a split's cell. The app does the same into the canvas of the
+A scene that is one app returns one picture; one whose render draws nothing
+returns the canvas of the render as it is given, the scene's background
+(`frameos.canvas()`: nothing is rasterized or fitted for it). A graph draws
+as many as it has nodes that draw, each over what is there, each in its
+place: the whole canvas, or a split's cell. The app does the same into the canvas of the
 render, `frameos.canvas()`, with the calls the built-in apps are made of
 (docs/jsx-ui.md "The canvas of the render"; `paint` in the helpers):
 
@@ -265,8 +267,8 @@ program guards both at run time).
 - **The size of the text, and a QuickJS of its own.** The generated code
   (`app.ts` and `graph.ts`, without the graph's own apps) is parsed at every
   scene start, where the program's kit is bytecode in the image. Over the
-  graphs of `e2e/scenes`: 4.1 KB at the median (1.0 to 6.2) for the 43 that
-  return one picture, 6.7 KB at the median (2.4 to 14.9) for the 23 that
+  graphs of `e2e/scenes`: 4.0 KB at the median (0.9 to 6.1) for the 43 that
+  return one picture, 6.6 KB at the median (2.3 to 14.9) for the 23 that
   paint (15 KB, 6.8 to 25, while text and the painter were JavaScript of
   the app's own). And a graph of built-in apps alone ran no JavaScript: as
   an app it is a scene with code, with an interpreter of its own.
@@ -274,40 +276,38 @@ program guards both at run time).
   **On a board** (a reTerminal E1002: ESP32-S3, 8 MB of PSRAM, Spectra 6,
   800x480; an image of this branch with the graph's runtime in; each scene
   put over the console in both forms, switched to from a scene with no
-  JavaScript, six times each in turn; the render line's scene time in ms,
-  medians, without the 475 ms of dither and pack every render has in both):
+  JavaScript, four times each in turn; the render line's scene time in ms,
+  medians, without the 475 ms of dither and pack every render has in both;
+  in brackets the app while text, the split and the painter were JavaScript
+  of its own, measured the same way the day before):
 
   | Scene | Graph, start | App, start | Graph, again | App, again | PSRAM the app takes |
   |---|---|---|---|---|---|
-  | black (one fill, no JavaScript) | 38 | 118 | 25 | 67 | 103 KB |
-  | jsxDvd (one JSX app: the control) | 201 | 202 | 142 | 143 | 2 KB |
-  | renderTextRich (one text) | 104 | 385 | 78 | 161 | 208 KB |
-  | renderTextPosition (a split, nine texts) | 724 | 1,150 | 570 | 733 | 243 KB |
-  | dataClock | 506 | 738 | 120 | 304 | 62 KB |
-  | logicSetAsState | 320 | 505 | 164 | 262 | 97 KB |
-  | weatherStacked (a split of SVG apps) | 2,210 | 2,394 | 1,608 | 1,630 | none |
+  | black (a background, nothing drawn) | 40 | 78 (118) | 24 | 28 (67) | 105 KB |
+  | jsxDvd (one JSX app: the control) | 202 | 203 (202) | 146 | 144 (143) | 4 KB |
+  | renderTextRich (one text) | 102 | 158 (385) | 76 | 88 (161) | 110 KB (208) |
+  | renderTextPosition (a split, nine texts) | 692 | 650 (1,150) | 576 | 520 (733) | 92 KB (243) |
+  | dataClock | 480 | 434 (738) | 124 | 108 (304) | none (62 KB) |
+  | logicSetAsState | 298 | 285 (505) | 164 | 144 (262) | 35 KB (97) |
+  | weatherStacked (a split of SVG apps) | 2,264 | 2,278 (2,394) | 1,641 | 1,529 (1,630) | none |
 
-  A graph that already ran an app of its own costs what it did. One of
-  built-in apps alone starts 80 to 430 ms later and takes 100 to 240 KB of
-  PSRAM for its interpreter, and a render with text is 40 to 180 ms more.
-  Nothing crashed, ran out of memory or lost an interpreter. The phases of
-  renderTextRich's start (385 ms; they nest and do not add up): the app
-  prelude 13, the compile 72, `init` 99, `get()` 61, raster 95, the panel's
-  automatic fit 77 (below). Of its next render (161): `get()` 23, raster
-  46, the fit 78. The graph's 104 and 78 are nearly all the Text app. A
-  frame on battery that sleeps deeply starts its scene at every render, so
-  there the start is the render.
+  A converted scene costs what its graph did, and a little less where the
+  graph ran a program beside its apps. What is left is the interpreter a
+  graph of built-in apps alone never had: 40 to 60 ms at the start and about
+  100 KB of PSRAM, and some 10 ms a render. The phases of renderTextRich's
+  start (158 ms; they nest and do not add up): the app prelude 17, the
+  compile 20, `init` 53, `get()` 87; of its next render (88): `get()` 80.
+  The graph's 102 and 76 are nearly all the Text app (81 and 72), which is
+  what `frameos.text` is. Six of the seven pairs put the same packed picture
+  on the panel (the firmware skips the write of a picture that did not
+  change, and did, from graph to app and back; four differed before); the
+  seventh is a clock whose seconds moved. Nothing crashed, ran out of
+  memory or lost an interpreter. A frame on battery that sleeps deeply
+  starts its scene at every render, so there the start is the render.
 
-  The same starts on a host (x86, `-O3`, microseconds): black 99 and
-  1,435, renderTextRich 553 and 2,605, renderTextPosition 2,082 and 5,950,
-  jsxDvd 1,747 and 1,765. About 0.1 ms a KB of helpers there, and 56 to
-  250 times that on the board.
-
-  What would take most of it back: the helpers as a kit in the image
-  (bytecode, read once a context, as the program's kit is) for the compile
-  and `init`, and text and the split as natives a module calls, as
-  `docs/greenfield.md` step 1.7 has them, for the rest and for the Text
-  app's own pixels.
+  What would take the start back: the helpers as a kit in the image
+  (bytecode, read once a context, as the program's kit is), for the compile
+  and `init`.
 
 ## Tests
 

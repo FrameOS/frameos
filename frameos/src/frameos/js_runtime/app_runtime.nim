@@ -1153,6 +1153,15 @@ proc answerToJS(ctx: ptr JSContext, head: string, body: var string, hasBody: boo
   else:
     discard JS_SetPropertyStr(ctx, result, "body", text)
 
+proc requestHeaders(options: JsonNode): seq[SimpleHttpHeader] {.noinline.} =
+  ## The `headers` of an app's request options, each value as text: one
+  ## reader for every call that takes them (the request, a picture, a stream,
+  ## the async fetch of js_async.nim).
+  let given = options{"headers"}
+  if not given.isNil and given.kind == JObject:
+    for name, value in given.pairs:
+      result.add((name, value.getStr($value)))
+
 proc jsHttpRequest(ctx: ptr JSContext, url: JSValue, optionsJson: JSValue): JSValue {.nimcall.} =
   ## Bounded HTTP request with method/headers/body. Options JSON:
   ## {method, headers: {name: value}, body, bodyBase64, base64 (return body
@@ -1187,11 +1196,7 @@ proc jsHttpRequest(ctx: ptr JSContext, url: JSValue, optionsJson: JSValue): JSVa
         raise newException(ValueError, "bodyAsset: no such asset, or no marker in the body")
       body.delete(at ..< at + marker.len)
       body.insert(encode(readFile(full)), at)
-    var headers: seq[SimpleHttpHeader] = @[]
-    let headersNode = options{"headers"}
-    if not headersNode.isNil and headersNode.kind == JObject:
-      for name, value in headersNode.pairs:
-        headers.add((name, value.getStr($value)))
+    let headers = requestHeaders(options)
     # The scene's own ceiling for this request, then the run's wall-clock
     # deadline (run_budget.nim): a 600 s tarpit used to hold the render
     # thread until the systemd watchdog fired.
@@ -1549,11 +1554,7 @@ proc fetchImageJson(e: JsAppEvalEnv, urlStr: string, options: JsonNode, forceKee
   # The canvas, when the picture goes in a box of it (`offerBox`).
   var boxed: Image
   try:
-    var headers: seq[SimpleHttpHeader] = @[]
-    let headersNode = options{"headers"}
-    if not headersNode.isNil and headersNode.kind == JObject:
-      for name, value in headersNode.pairs:
-        headers.add((name, value.getStr($value)))
+    let headers = requestHeaders(options)
 
     let owner = e.owner
     let context = e.context
@@ -2608,11 +2609,7 @@ proc streamFetch(ctx: ptr JSContext, e: JsAppEvalEnv, options: JsonNode): JSValu
   let url = options{"url"}.getStr("")
   if url.len == 0:
     return jsNull(ctx)
-  var headers: seq[SimpleHttpHeader] = @[]
-  let given = options{"headers"}
-  if not given.isNil and given.kind == JObject:
-    for name, value in given.pairs:
-      headers.add((name, value.getStr($value)))
+  let headers = requestHeaders(options)
   try:
     var body: Spool
     when defined(testing):

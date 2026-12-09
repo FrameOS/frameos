@@ -572,32 +572,41 @@ proc measureTightImage*(layout: TextLayoutResult): (int, int) =
 # ---------- The Text app's text, for the app and for `frameos.text`
 
 type
-  KeptTextLayout = object
-    opts: TextRenderOptions
-    width, height: int
-    layout: TextLayoutResult
-
   TextLayouts* = object
     ## Text as it was set last time: setting it is most of what a text costs
     ## (the fit into its bounds sets it a dozen times), and a clock's label or
     ## a caption says the same thing render after render.
-    kept: seq[KeptTextLayout]
+    kept: seq[TextLayoutResult]
+    letters: int ## of the texts kept
+
+const MaxKeptLetters = 4096
+  ## The letters of the texts kept set, the newest aside: a set text is some
+  ## tens of bytes a letter, and a long one that changes every render must
+  ## not leave sixteen of itself behind on a board with 8 MB.
 
 proc layoutIn*(layouts: var TextLayouts, opts: TextRenderOptions, width, height: int,
     most = 1): TextLayoutResult =
   ## `opts.text` set into `width` x `height`: as it was set the last time
   ## these same options were, else set now and kept, `most` of them.
+  # A set text keeps the options it was set with, its padding as it is inset
+  # by (typesetIntoBounds).
+  var asSet = opts
+  asSet.padding = opts.padding * (if opts.scale > 0: opts.scale else: 1.0)
   for i in 0 ..< layouts.kept.len:
-    if layouts.kept[i].width == width and layouts.kept[i].height == height and layouts.kept[i].opts == opts:
+    result = layouts.kept[i]
+    if result.width == width and result.height == height and result.opts == asSet:
       if i < layouts.kept.high:
-        let found = layouts.kept[i]
         layouts.kept.delete(i)
-        layouts.kept.add(found)
-      return layouts.kept[^1].layout
+        layouts.kept.add(result)
+      return
   result = typesetIntoBounds(opts, width, height)
-  while layouts.kept.len >= max(1, most):
+  # The one set longest ago goes while there are too many, or too many
+  # letters in those that stay beside this one.
+  while layouts.kept.len > 0 and (layouts.kept.len >= most or layouts.letters > MaxKeptLetters):
+    layouts.letters -= layouts.kept[0].opts.text.len
     layouts.kept.delete(0)
-  layouts.kept.add KeptTextLayout(opts: opts, width: width, height: height, layout: result)
+  layouts.kept.add(result)
+  layouts.letters += opts.text.len
 
 proc roundTextBox*(layouts: var TextLayouts, opts: TextRenderOptions, width, height: int,
     most = 1): tuple[x, y, w, h: int] =
