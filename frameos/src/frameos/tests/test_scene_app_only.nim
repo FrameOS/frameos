@@ -98,11 +98,12 @@ const SamplesDir = "../repo/scenes/samples"
 let skipTemplates = toHashSet(["Gallery", "Scene store", "Browser", "Flights Above Me",
   "Transit departures (Boston, USA)", "Transit departures (GTFS-Realtime, any country)",
   "Transit departures (London, UK)", "Transit departures (Norway)",
-  # Open-Meteo, Lichess, the map tiles and GitHub answer with no key
+  # Open-Meteo, Lichess, the map tiles, GitHub and Wikimedia answer with no key
   "Weather dial", "Weather horizon", "Weather in words", "Weather window", "Weather year",
   "World clock", "Sun and moon", "Chess puzzle of the day", "Map", "Github stars",
-  # A share link, a server and an OpenAI key
-  "Google Photos", "Immich", "MiniGPT"])
+  "Wikimedia Commons",
+  # A share link, a server, an Unsplash key and an OpenAI key
+  "Google Photos", "Immich", "Unsplash image", "MiniGPT", "OpenAI image", "Haiku of the hour"])
 
 putEnv("FRAMEOS_E2E_FIXED_EPOCH", "1767225600")
 availableRenderBytesOverride = 8 * 1024 * 1024
