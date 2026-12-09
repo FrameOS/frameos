@@ -449,6 +449,12 @@ before the app returns `photo.image`: a UI laid out over the photo and drawn
 where the photo is, no second canvas. Big letters straight on the photo get
 a line around them instead of a band:
 `<div className="text-white text-6xl text-center stroke-2 stroke-black">`.
+A photo beside other content (a page, a list, a caption under it) is the
+same with a `box`, the rectangle of the canvas the photo goes in, in the
+app's pixels: `frameos.fetchImage(url, { fit: "cover", box: [x, y, width, height] })`
+answers the canvas with the photo there, the UI drawn over it with
+`frameos.draw` leaves that rectangle bare, and the app returns the image;
+when `image` is null the app returns the UI alone.
 Its image lasts one render. A JSX UI that shows a photo across renders
 (a tap, a hover, its interval) keeps it instead:
 `frameos.fetchImage(url, { keep: true, width, height })` decodes it at that
@@ -1847,6 +1853,14 @@ declare const frameos: {
       // made smaller until it covers it). Cover, contain and stretch are still decoded straight into the canvas,
       // never a second one. A scene that is one app says this; without it such a scene's picture is stretched.
       fit?: "cover" | "contain" | "stretch" | "center";
+      // With a fit, without keep: the rectangle of the canvas the picture goes in, [x, y, width, height] in the
+      // app's pixels, instead of the whole of it: a photo beside a page, a comic over its caption. The picture is
+      // decoded straight into that part of the canvas, and what comes back as image is the canvas itself with the
+      // picture there (and the scene's background everywhere else): draw the rest over it with frameos.draw(image,
+      // <div className="w-full h-full ...">), which is laid out over the whole canvas, and return image. A second
+      // picture with a box of its own goes on the same canvas. A picture that does not come leaves image null and
+      // the canvas alone: return the page as JSX then (FrameOS 2026.12.3+; ignored before).
+      box?: [number, number, number, number];
     }
   ): {
     image: FrameOSImageRef | null;
@@ -2002,7 +2016,7 @@ declare const frameos: {
    * decodes) and keep holds it for later renders, as fetchImage's options do (FrameOS 2026.11.8+). With neither,
    * the picture an app returns is decoded straight into the canvas it is drawn on where the runtime offers one,
    * as fetchImage's is: a full-screen photo never costs a second canvas (FrameOS 2026.11.12+), and fit places it
-   * there as fetchImage's fit does (FrameOS 2026.12.3+). */
+   * there as fetchImage's fit does, in a box of the canvas with box (FrameOS 2026.12.3+). */
   loadAssetImage(
     path: string,
     options?: {
@@ -2010,6 +2024,9 @@ declare const frameos: {
       width?: number;
       height?: number;
       fit?: "cover" | "contain" | "stretch" | "center";
+      /** With a fit, without keep: the rectangle of the canvas the picture goes in, as fetchImage's box. What comes
+       * back is the canvas with the picture there (FrameOS 2026.12.3+). */
+      box?: [number, number, number, number];
       /** A picture inside a ZIP file (an EPUB's illustration or cover), as readAsset's entry (FrameOS 2026.11.11+). */
       entry?: string;
       /** With entry and a size: the colour under the picture's transparent parts (FrameOS 2026.11.11+). */
