@@ -1617,10 +1617,15 @@ proc fetchImageJson(e: JsAppEvalEnv, urlStr: string, options: JsonNode, forceKee
         clearRenderPaletteOverride()
     var downloaded: tuple[image: Image, data: string]
     var drawn: DrawnRect # where a picture decoded apart was put in its box
-    if keep:
-      let
-        keepWidth = options{"width"}.getInt(0)
-        keepHeight = options{"height"}.getInt(0)
+    let
+      keepWidth = options{"width"}.getInt(0)
+      keepHeight = options{"height"}.getInt(0)
+    # `whole` with a size: the picture in its own shape, decoded no larger
+    # than still covers that size, as loadAssetImage's: what a view that
+    # moves over a photo is cut from (the bounds render/zoomPan asked its
+    # producer for), kept or not. It is the bounded download below.
+    let whole = options{"whole"}.getBool(false) and keepWidth > 0 and keepHeight > 0
+    if keep and not whole:
       if keepWidth > 0 and keepHeight > 0:
         # The canvas's format where one is about (RGB565 on an LCD), so
         # drawing the picture later is a copy; only when there is room, and
@@ -1632,9 +1637,16 @@ proc fetchImageJson(e: JsAppEvalEnv, urlStr: string, options: JsonNode, forceKee
           fit = scaledDecodeFit(options{"fit"}.getStr("cover"))
         block sized:
           when defined(testing):
-            # The download seam for a picture kept at a size, as below.
+            # The download seam for a picture kept at a size, as below. As a
+            # device it is decoded into the kept picture, and with no room
+            # for one the app is told, as downloadImageWithDataSizedBy tells it.
             if contextDownloadHook != nil and not urlStr.startsWith("data:"):
-              downloaded = contextDownloadHook(urlStr, maxBytes, nil, fit, keepWidth, keepHeight)
+              var into: Image
+              if contextDownloadIntoKept:
+                into = e.runtime.keptTargetFor(owner, like, keepWidth, keepHeight, fit)(0, 0)
+                if into.isNil:
+                  raise newException(PixieError, NoRoomForPicture)
+              downloaded = contextDownloadHook(urlStr, maxBytes, into, fit, keepWidth, keepHeight)
               break sized
           downloaded = downloadImageWithDataSizedBy(urlStr,
             e.runtime.keptTargetFor(owner, like, keepWidth, keepHeight, fit), keepWidth, keepHeight,
@@ -1648,10 +1660,17 @@ proc fetchImageJson(e: JsAppEvalEnv, urlStr: string, options: JsonNode, forceKee
               downloaded = contextDownloadHook(urlStr, maxBytes, nil, fitCover, 0, 0)
               break plain
           downloaded = downloadImageWithData(urlStr, maxBytes = maxBytes, headers = headers)
-    elif offeredWidth > 0 and offeredHeight > 0 and
-        (offeredFit notin DecoderFits or (adjustColors and offeredFit == "contain")):
-      downloaded = downloadImageWithDataBounded(urlStr, offeredWidth, offeredHeight,
-        maxBytes = maxBytes, headers = headers)
+    elif whole or (offeredWidth > 0 and offeredHeight > 0 and
+        (offeredFit notin DecoderFits or (adjustColors and offeredFit == "contain"))):
+      let (boundWidth, boundHeight) =
+        if whole: (keepWidth, keepHeight) else: (offeredWidth, offeredHeight)
+      block bounded:
+        when defined(testing):
+          if whole and contextDownloadHook != nil and not urlStr.startsWith("data:"):
+            downloaded = contextDownloadHook(urlStr, maxBytes, nil, fitCover, boundWidth, boundHeight)
+            break bounded
+        downloaded = downloadImageWithDataBounded(urlStr, boundWidth, boundHeight,
+          maxBytes = maxBytes, headers = headers)
     else:
       downloaded = owner.downloadImageWithDataForContext(context, urlStr,
         maxBytes = maxBytes, headers = headers)
@@ -1726,7 +1745,11 @@ proc fetchImageJson(e: JsAppEvalEnv, urlStr: string, options: JsonNode, forceKee
     # As in httpRequest: no URL past its origin in the text an app may draw.
     let message = redactedUrlsIn(err.msg)
     response["error"] = %*message
-    frameos_apps.logError(e.owner, "JS app fetchImage failed: " & message)
+    # No room for a picture to keep is no error of the fetch: the app asked
+    # whether there was, is told, and goes on without (the refusal is logged
+    # where it was made, js:keptImages).
+    if err.msg != NoRoomForPicture:
+      frameos_apps.logError(e.owner, "JS app fetchImage failed: " & message)
     if not boxed.isNil: e.context.decodeTargetImage = nil
   response
 
@@ -3549,10 +3572,16 @@ proc releaseKeptImage(runtime: JsAppRuntime, id: int): bool =
 
 proc jsReleaseImage(ctx: ptr JSContext, id: JSValue): JSValue {.nimcall.} =
   ## `frameos.releaseImage(ref)`: a kept picture goes; false for any other.
+  ## And `frameos.hasImage(ref)`, which asks with the id negative: whether
+  ## that picture is still kept (the oldest go when an app keeps many or
+  ## memory is short, keptPictureTarget), and nothing goes.
   let e = env(ctx)
   if e == nil:
     return nimBoolToJS(ctx, false)
-  nimBoolToJS(ctx, e.runtime.releaseKeptImage(toNimFloat(ctx, id).int))
+  let n = toNimFloat(ctx, id).int
+  if n < 0:
+    return nimBoolToJS(ctx, -n in e.runtime.keptImageIds)
+  nimBoolToJS(ctx, e.runtime.releaseKeptImage(n))
 
 proc readNumbers(ctx: ptr JSContext, list: JSValueConst, into: var openArray[float32]) {.noinline.} =
   ## Numbers an app worked out, read where they lie in an array: what is no
@@ -3867,9 +3896,10 @@ proc jsPlaceImage(ctx: ptr JSContext, id: JSValue, rects: JSValue, words: JSValu
   ## is placed in the box as the Render Image app places it
   ## (utils/place_image.nim, which is the app's): cover, contain, stretch,
   ## center, a corner or a side, tiled, moved by the offsets, under a blend
-  ## mode, and fitted into the panel's range where it landed (`fit: false`
-  ## leaves it as drawn: a picture made to be placed again, which is fitted
-  ## there). `rects` is part, box, the target's id, the offsets and whether
+  ## mode. Either way it is fitted into the panel's range where it landed
+  ## (`fit: false` leaves it as drawn: a picture made to be placed again,
+  ## which is fitted there, and the view the Zoom & Pan app drew). `rects`
+  ## is part, box, the target's id, the offsets and whether
   ## it is left unfitted, `words` the placement and the blend, read where
   ## they lie. The canvas comes back as the app's
   ## picture, as a boxed fetch gives it (true for `into`, which the prelude
@@ -3913,7 +3943,7 @@ proc jsPlaceImage(ctx: ptr JSContext, id: JSValue, rects: JSValue, words: JSValu
       r[2] = source.width.float32
       r[3] = source.height.float32
     drawRectBilinear(into, source, r[0].float, r[1].float, r[2].float, r[3].float)
-    if not given and not isImageGraded(source): e.fitPlaced(into)
+    if not given and r[11] == 0 and not isImageGraded(source): e.fitPlaced(into)
   if given:
     target.drewIn(0, 0, into.width, into.height)
     return nimBoolToJS(ctx, true)
@@ -4515,6 +4545,7 @@ const appJsPrelude* = compactJs("""
       jsFetchImage(String(url || ""), JSON.stringify(options || {}, __appReplacer)) || '{"image":null}'
     ),
     releaseImage: (ref) => jsReleaseImage(Number(((ref && ref.image) || ref || {}).id || 0)) === true,
+    hasImage: (ref) => jsReleaseImage(-Number(((ref && ref.image) || ref || {}).id || 0)) === true,
     placeImage: (ref, o = {}) => {
       const p = o.part || [], b = o.box || [], t = o.into;
       const r = jsPlaceImage(Number(((ref && ref.image) || ref || {}).id || 0),

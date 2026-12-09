@@ -639,11 +639,17 @@ declare const frameos: {
       colors?: { [key: string]: any } | null;
       // Keep the picture for later renders (a JSX gallery's photo, drawn again without a download) until
       // frameos.releaseImage(ref) or the interpreter goes; 8 at most, or up to 48 small ones (a grid of
-      // thumbnails, no more pixels than eight 480x480 photos). Never the consumer's target.
+      // thumbnails, no more pixels than eight 480x480 photos). Never the consumer's target. With a size and no room
+      // to keep it on the frame, { image: null, error: "no room for the picture within the memory budget" } (no
+      // error in the log from FrameOS 2026.12.3): fetch it without keep.
       keep?: boolean;
       // With keep: the size to decode it at, in the canvas's pixel format (a host decodes at the picture's own size).
       width?: number;
       height?: number;
+      // With a size, kept or not (FrameOS 2026.12.3+): the picture whole, in its own shape, as small as still covers
+      // the size and never enlarged, where keep and a size alone crop it to the size. What frameos.placeImage cuts
+      // a moving view from.
+      whole?: boolean;
       // With keep and a size: how the picture fills that size ("cover" by default). Without keep (FrameOS 2026.12.3+):
       // how the picture the app returns is placed in the canvas or box it is drawn on, by the app instead of what
       // draws it: cover fills it and crops, contain shows the whole picture with the scene's background beside it,
@@ -679,6 +685,9 @@ declare const frameos: {
   qr(text: string): { size: number; path: string } | null;
   /** Lets a picture fetchImage kept ({ keep: true }) go. False for one that was not kept, or is gone. */
   releaseImage(image: FrameOSImageRef | { image: FrameOSImageRef | null } | null): boolean;
+  /** Whether a picture fetchImage or loadAssetImage kept ({ keep: true }) is still kept: the runtime lets an app's
+   * older kept pictures go when a new one needs their room, and one that is gone draws nothing (FrameOS 2026.12.3+). */
+  hasImage(image: FrameOSImageRef | { image: FrameOSImageRef | null } | null): boolean;
   /**
    * Draws a picture the app holds ({ keep: true }) into the canvas of this render: its rectangle part ([x, y, width,
    * height] in the picture's pixels; the whole picture without one) stretched over the rectangle box of the canvas

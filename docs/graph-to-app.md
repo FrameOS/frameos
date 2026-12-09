@@ -106,7 +106,8 @@ canvas in the panel's pixels, as it was (`G.panel`).
 | `logic/setAsState`, `logic/nextSleepDuration`, `logic/breakIfRendering` | `frameos.setState`, `frameos.setNextSleep`, a throw while `get()` runs |
 | `data/parseJson`, `data/prettyJson`, `data/log` | `JSON.parse`, `JSON.stringify`, `frameos.log` |
 | a dispatch node | `frameos.dispatch(event, payload)` |
-| a node's cache (seconds, an expression, its inputs) | `G.cached`: the value kept in the module while those say it is good; a picture for the render it was made in |
+| `render/zoomPan` | `G.zoomPan`: where the view is, by the app's own arithmetic, drawn with `frameos.placeImage` and a `part`: "A view that moves over a picture" below |
+| a node's cache (seconds, an expression, its inputs) | `G.cached`: the value kept in the module while those say it is good; a photo the runtime keeps for the app for as long (`keep`: "A cached photo" below), any other picture for the render it was made in |
 | a node of a flow whose wired inputs could not be made | `G.step`: a log line, the node left out, the flow goes on |
 | a node nothing reaches | left out (a note says how many) |
 
@@ -274,16 +275,98 @@ smaller by what they share, −239), and the helper is 4 KB of a converted
 scene's text. The node's Nim app, 8.6 KB of that image, leaves it with the
 graph's runtime.
 
+### A view that moves over a picture
+
+Zoom & Pan is `G.zoomPan`: JavaScript in the helpers, and one call a frame.
+
+- **Where the view is** at an instant is the app's own arithmetic, number
+  for number: the phase from the time and the cycle's length, there and
+  back (`pong`), the three easings, the FNV-1a hash that picks a random
+  anchor and the corner Ken Burns drifts to (from the picture's size and
+  the cycle's number: `Math.imul` is its 32-bit multiply), and the largest
+  part of the picture in the room's shape over the zoom. A scene moves as
+  it did.
+- **It is drawn** by `frameos.placeImage(picture, { part, box, fit: false })`:
+  the part stretched over the node's room by the bilinear draw the app
+  used, nothing decoded and no second picture. Not fitted to the panel's
+  colors, as the app left its view (`fit: false` is now read without a
+  placement too).
+- **The size it asks** its photo for is the room's times the largest zoom
+  the node states: "The size a photo is asked for", next.
+- **The phase a scene keeps in its state** (`phaseStateKey`) is read once
+  an interpreter and written at every frame, as the app did.
+- **No picture** is the node's error in words in its room, and in the log.
+
+### The size a photo is asked for
+
+A photo that is not decoded straight into the room it is shown in was asked
+for at a size: the program's planner (`planImageBounds`) handed the size of
+the node that shows it up the chain of nodes between, and the photo node
+decoded no more than that (a JPEG is scaled as it is read: a 12-megapixel
+photo behind a resize to 200x100 never was 12 megapixels in memory). The
+converter walks the same chain and writes the size into the app (`asks`),
+and the helpers hand it to the photo node it is for (`G.asking`):
+
+| From | The size |
+|---|---|
+| an image node | its room's |
+| a view (Zoom & Pan) | its room's times the largest zoom the node states (the app's own 1.4 where it states none) |
+| through a resize | the resize's own width and height |
+| through a turn | the other way round for a quarter turn (90, 270), as it is for none or a half |
+| through a view | times its largest zoom |
+
+The photo node (Local Image, Download Image) answers with
+`loadAssetImage` / `fetchImage` and `whole: true` at that size (FrameOS
+2026.12.3): the picture whole, in its own shape, as small as still covers
+it and never enlarged, which is the bounded decode the graph's node made.
+No size is asked, and the photo comes as it is, where the program asked for
+none: a photo wired straight into an image node (it is placed there by the
+fetch itself, decoded into the room where the program decoded it there), a
+size that is not the scene's as written (a wired width or zoom, a turn by
+any other angle), a view that draws into a picture it is handed, and a
+picture that is no photo node's own (a module sizes its own).
+
+### A cached photo
+
+A photo node's cache is on unless the scene turns it off (900 seconds), and
+the graph's cache held the photo itself between renders while memory
+allowed. An app's picture lasts one render, so `G.cached` has the runtime
+keep the photo (`fetchImage` / `loadAssetImage` with `keep`):
+
+- **Under `cover`**, at the room's size and in the canvas's format: what
+  the graph's cache held (a picture of its own of the canvas's size), drawn
+  at each render as a copy. Rooms of one size share theirs (a split's
+  cells: one fetch, the one photo in each).
+- **Asked for at a size** (above: under a view, a resize, a turn), whole at
+  that size: one picture for every node that asks so, the one the first
+  asked for, as the graph's cache kept it.
+- A kept photo is the node's while its cache is good, and let go when it
+  is not (`releaseImage`) before the next is made. The runtime lets an
+  app's older kept pictures go when a new one needs the room:
+  `frameos.hasImage(ref)` (FrameOS 2026.12.3) says whether one is still
+  there, and one that is gone is made again.
+- **With no room to keep it** (a kept picture is one more picture of the
+  room's size in render memory) the fetch says so, and the photo is made at
+  every render as without a cache, decoded straight into its room. The
+  graph's cache did the same when memory did not allow. (A refused keep is
+  no error line in the frame's log any more: the app asked, and is told.)
+- **Not kept**: a photo under any other placement (contained, centered,
+  at a corner: a kept picture of the room's size has no way to say where
+  its photo is, and a canvas without alpha would paint the rest black); a
+  photo with a color profile of its own (the runtime sets no render's
+  palette for a kept picture); a fetch of a module's with a `fit`, a `box`
+  or `colors` of its own. Those are made again at every render ("What
+  differs").
+
 ## What is not written yet
 
 `graphToApp` refuses these, naming the node. Of the 83 graphs of
 `e2e/scenes` and the 41 sample graphs as they were before every sample
-became one app (main at 762d3d34e), 118 are written and 6 are not:
+became one app (main at 762d3d34e), 120 are written and 4 are not:
 
 | Node | Graphs it holds back | What it is as an app |
 |---|---|---|
 | `data/qr` | 2 | `frameos.qr` gives the modules; the app's rounded modules and alignment marks are its own drawing |
-| `render/zoomPan` | 2 | `frameos.placeImage` with a `part` |
 | `data/rstpSnapshot`, `data/chromiumScreenshot` | 1 each | `videoFrame`, `screenshot` (a Raspberry Pi's alone) |
 
 Also refused: Render SVG with an offset
@@ -354,10 +437,28 @@ program guards both at run time).
   made.
 - **A node's cache** goes when the scene's interpreter goes (a frame that
   sleeps deeply starts each render without it, as it started without the
-  program's), and holds a picture for the render it was made in alone: at
-  the next render such a node is made again, where the graph kept the
-  picture for the cache's seconds while memory allowed. What that costs is
-  the making (the second table of "On a board" below).
+  program's). A photo under `cover`, and one asked for at a size (under a
+  view, a resize or a turn), is kept
+  for the cache's seconds as the graph kept it ("A cached photo"). Any
+  other picture is held for the render it was made in alone and made again
+  at the next, where the graph kept it while memory allowed: a picture a
+  built-in app drew (what that costs is the making: the second table of "On
+  a board" below), and a photo under any other placement, which is decoded
+  again at every render, and from an address that answers another photo
+  each time is another photo at every render, not every 900 seconds.
+- **A view over a picture, to a level or two.** The view's rectangle
+  reaches the draw as four numbers of single precision from an app
+  (`frameos.placeImage`'s `part`) and of double from the graph's node:
+  where a row or a column's weight fell on a step it is one 256th off, a
+  level or two in a channel of some pixels. Most views are the same pixels.
+- **One cached photo in rooms of two sizes, or placed two ways.** The
+  graph's cache held the picture its first node took (on a device, and for
+  a local picture anywhere, the one decoded into that node's room) and
+  placed that same picture in every other room: enlarged and cropped again
+  in a larger one, a covering crop where another node contained it. The app
+  makes each room's own: the right picture in each, and one fetch a room's
+  size and placement where the graph made one (from an address that
+  answers another photo each time, another photo in each).
 - **A color or gradient asked for its picture.** A graph's color or
   gradient wired into an image node painted the image node's room itself;
   the app paints a clear picture of the room's size and places it: the
@@ -486,23 +587,63 @@ program guards both at run time).
   next render drew it in 405 ms, where the app decodes the same photo again
   (1,662). A photo node's cache is on unless the scene turns it off, so
   this is every converted photo scene that renders more often than its
-  cache lasts (a clock over a photo). What closes it is the runtime keeping
-  the photo for the app (`keep`, at the room's size), which a view moving
-  over a photo (`render/zoomPan`) needs in any case: with that node, next.
+  cache lasts (a clock over a photo): the next table.
+
+  **A cached photo, a view and a resize**, the same board (2026-12-09,
+  three times each in turn, this branch's image), B.jpg (1200x800) from
+  the card: the render a scene starts with and the one after it, in ms,
+  medians, and the PSRAM free after the two:
+
+  | Scene | Render | Graph | App | PSRAM free, graph | app |
+  |---|---|---|---|---|---|
+  | keptAlone (the photo alone, covering, the node's cache of 900 s) | the start | 2,493 | 2,452 | | |
+  | | again | 374 | 138 | 4,046 K | 4,672 K |
+  | keptCover (the same over a color) | the start | 2,480 | 2,500 | | |
+  | | again | 394 | 156 | 4,046 K | 4,682 K |
+  | keptContain (over a color, contained) | the start | 2,401 | 2,353 | | |
+  | | again | 370 | 2,217 | 4,037 K | 5,447 K |
+  | zoomKept (a view, the app's defaults, over the cached photo) | the start | 2,084 | 2,201 | | |
+  | | again | 139 | 144 | 4,224 K | 4,118 K |
+  | zoomPlain (the same, no cache) | the start | 2,062 | 2,240 | | |
+  | | again | 2,042 | 2,075 | 5,575 K | 5,424 K |
+  | resized (the photo behind a resize to 400x240, no cache) | the start | 1,687 | 1,831 | | |
+  | | again | 1,655 | 1,709 | 5,140 K | 5,436 K |
+
+  A photo that covers its room is kept now, and drawn again sooner than
+  the graph drew its own: the app's is one picture in the canvas's format
+  copied onto the canvas (0.77 MB here), the graph's a picture of four
+  bytes a pixel (1.5 MB) placed by the image node. A view over a kept
+  photo is the graph's time, and holds the picture the graph held. Without
+  a cache a view and a resize decode the photo at the size the graph asked
+  (the same decode: the times follow each other), and a scene starts 0.1 to
+  0.2 s later as an app: its interpreter and the helpers' compile. Nothing
+  crashed, ran out of memory or lost an interpreter.
+  **A contained photo is still decoded at every render** (2,217 ms where
+  the graph's cache answered in 370): a kept picture is the room's size
+  and says nothing of where in it the photo is. What closes it is the
+  kept picture placed by its photo's own rectangle (`placeImage` with the
+  `part` the contained photo takes), which is one more fixture of pixels
+  to hold to the graph's and is not written.
 
 ## Tests
 
-- `docs/graph-to-app-fixtures.json`: 75 graphs, one or more for every row of
+- `docs/graph-to-app-fixtures.json`: 106 graphs, one or more for every row of
   the table above (every placement and every blend mode of Render Image a
   cell each), each with the events it is sent (and the scenes its scene
-  nodes name), and 7 graphs that are refused with the kinds their problems
+  nodes name), and 6 graphs that are refused with the kinds their problems
   name. Written by `frameos/tools/generate_graph_to_app_fixtures.py`, where
   a case's apps read as code. A case's `files` (Local Image's folders: PNGs,
   a JPEG with EXIF, a color profile, a file with nothing in it, one that is
-  no picture) are written to disk by the test, under the frame's assets
-  folder or beside it; `repaint` among its steps is a render of a scene
+  no picture; a 512x384 JPEG that a decoder makes smaller by the size it is
+  asked for, so a wrong size shows) are written to disk by the test, under
+  the frame's assets folder or beside it, and a `write` among its steps
+  writes one again; `repaint` among its steps is a render of a scene
   that is not due; `round` holds pictures dealt at random to showing each
-  once a round, in both forms.
+  once a round, in both forms. A download from an address with `another` in
+  it answers another photo each time, so a photo that is kept shows as the
+  one it was. A view is held still by a phase its scene's state keeps and
+  a cycle too long for any clock to move (the app read the frame's clock,
+  which no test pins for it).
 - `frameos/src/frameos/tests/test_graph_to_app.nim` runs the converter in
   QuickJS and each written graph both ways, on its program and as its app:
   the same picture at every render, the same state after every step (a tap
@@ -517,30 +658,44 @@ program guards both at run time).
   decoded into the target they are offered. A host with the fit off and
   memory to spare shows none of what a board does with a picture's size or
   its colors. Four fixtures say why they are not held to their pixels there
-  (`board`: the UI and the photo beside a scene of "What differs").
+  (`board`: the UI and the photo beside a scene of "What differs"), and two
+  why not where a device decodes (`device`: one cached photo placed two
+  ways, and in rooms of two sizes); those two are held there to the app's
+  own picture as a host, which is its graph's (every 32-pixel tile within
+  20 levels: the same photo in each room, decoded at another size, where
+  the graph's first room's photo in the others is 22 apart or more). A
+  fixture's `memory` is the render
+  memory of its board: too little to keep a photo, which is then fetched at
+  every render in both forms.
   "The same picture" is **the same pixels**, text, splits, fills and SVG
   included: they are drawn by the code the built-in apps are. One kind of
   picture is not: an error a built-in app drew in words (a download that
   failed), which the app writes as a UI. There every 32-pixel tile's mean
   color is within 20 levels, a guard against what is wrong (a missing line
-  was 28) and not a measure of what is the same.
-  Then every graph of `e2e/scenes`, with no network: **81 of 83 are
-  written, and 79 draw the picture their program draws to the pixel**; the
-  other two are errors drawn in words (Download Image's, and an image node
-  with nothing wired), 2 levels apart by their tiles at most. Seven of them
+  was 28) and not a measure of what is the same. An error whose words are
+  not the same words (`unlike`: the decoder's own line under the graph's)
+  is held to being no picture its side shows in another render. And a view
+  over a picture is held to 2 levels a channel where a fixture says so
+  (`near`: the single precision of "What differs"; most views are the same
+  pixels and say nothing).
+  Then every graph of `e2e/scenes`, with no network: **82 of 83 are
+  written, and 79 draw the picture their program draws to the pixel**; two
+  are errors drawn in words (Download Image's, and an image node with
+  nothing wired), 2 levels apart by their tiles at most, and one is the
+  view of `renderZoomPan`, within 2 levels a channel. Seven of them
   load a local image (the scenes of blend modes, masks, resize, rotate and
   opacity), the pictures of `e2e/assets` named whole for both forms
-  (`withWholePaths`). As a board all 81 are held the same way (the download that fails on a host fails there too, its
+  (`withWholePaths`). As a board all 82 are held the same way (the download that fails on a host fails there too, its
   words fitted as the graph's image node fitted them). A graph and
   its app must fail alike: the one logs an error when the other does.
   `FRAMEOS_GRAPH_TO_APP_SCENES=<dir>` adds a folder as a report, on the
   network as it is, and `FRAMEOS_GRAPH_TO_APP_SHOTS=<dir>` keeps both
-  pictures of every render that differs. Of the 41 former sample graphs 37
+  pictures of every render that differs. Of the 41 former sample graphs 38
   are written: 16 the same pixels, 10 that fetch a random photo (no two
   renders of the graph alike; a small gallery now and then picks one
-  picture three times running, and is the same pixels then) and 11 that
+  picture three times running, and is the same pixels then) and 12 that
   fail as their graph fails (no key, a refused request, a folder of
-  pictures this machine has not got).
+  pictures this machine has not got: the Ken Burns slideshow's, with this).
 - `frameos/src/frameos/js_runtime/tests/test_canvas_natives.nim` holds the
   calls themselves to the built-in apps: `frameos.text` to the Text app's
   pixels (its defaults, every option, a box, a render scale, a round panel,
@@ -568,9 +723,7 @@ program guards both at run time).
 
 In the order `docs/greenfield.md` step 1.7 gives:
 
-1. the nodes in the table above: 6 graphs of 124, and with
-   `render/zoomPan` a cached photo node's picture kept between renders
-   ("On a board", the last table);
+1. the nodes in the table above: 4 graphs of 124;
 2. both planes and the store send a runtime that reads these calls the
    converted scene (as retired apps are converted,
    [retired-apps.md](retired-apps.md)), an older one the graph;

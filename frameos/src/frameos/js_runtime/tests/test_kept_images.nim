@@ -164,6 +164,8 @@ suite "kept images":
       }
     """.replace("REDURL", red), "tests/kept-room")
     discard ui.render()
+    var lines: seq[JsonNode]
+    ui.scene.logger.log = proc(payload: JsonNode) = lines.add(payload)
     availableRenderBytesOverride = 100
     try:
       discard ui.render()
@@ -171,6 +173,14 @@ suite "kept images":
       availableRenderBytesOverride = 0
     check ui.scene.state{"second"}.getStr().contains("no room for the picture")
     check ui.scene.state{"firstKept"}.getBool() == false
+    # The app asked whether there was room and is told: the refusal is a line
+    # of the log (js:keptImages), and no error of the fetch.
+    var refused, errors = 0
+    for line in lines:
+      if line{"event"}.getStr().endsWith("js:keptImages") and line{"refused"}.getStr() == "no room": inc refused
+      if line{"event"}.getStr().startsWith("error") or line{"error"}.getStr().len > 0: inc errors
+    check refused == 1
+    check errors == 0
 
   test "eight large pictures are kept; the oldest goes for a ninth":
     let ui = newUi("""
@@ -185,6 +195,56 @@ suite "kept images":
     discard ui.render()
     check ui.scene.state{"first"}.getBool() == false
     check ui.scene.state{"second"}.getBool() == true
+
+  test "hasImage says whether a picture is still kept, and lets nothing go":
+    let ui = newUi("""
+      const refs = []
+      export function get() {
+        const t = frameos.fetchImage('REDURL').image
+        const k = frameos.fetchImage('REDURL', { keep: true })
+        frameos.setState('transient', frameos.hasImage(t))
+        frameos.setState('kept', frameos.hasImage(k))
+        frameos.setState('again', frameos.hasImage(k.image))
+        frameos.setState('none', frameos.hasImage(null))
+        frameos.setState('released', frameos.releaseImage(k))
+        frameos.setState('after', frameos.hasImage(k))
+        // The oldest of nine large ones went for the ninth.
+        for (let i = 0; i < 9; i++) refs.push(frameos.fetchImage('BIGURL', { keep: true, width: 700, height: 700 }))
+        frameos.setState('first', frameos.hasImage(refs[0]))
+        frameos.setState('last', frameos.hasImage(refs[8]))
+        return <div className="bg-white" />
+      }
+    """.replace("REDURL", red).replace("BIGURL", bigRed), "tests/has-image")
+    discard ui.render()
+    check ui.scene.state{"transient"}.getBool() == false
+    check ui.scene.state{"kept"}.getBool() == true
+    check ui.scene.state{"again"}.getBool() == true
+    check ui.scene.state{"none"}.getBool() == false
+    # Asked twice, it was still there to let go.
+    check ui.scene.state{"released"}.getBool() == true
+    check ui.scene.state{"after"}.getBool() == false
+    check ui.scene.state{"first"}.getBool() == false
+    check ui.scene.state{"last"}.getBool() == true
+
+  test "a fetched picture whole at a size is in its own shape, kept or not":
+    # (As small as still covers the size where a decoder scales as it reads:
+    # a device's download, a JPEG. A host decodes a data URL at its own size.)
+    let wide = block:
+      let image = newImage(300, 100)
+      image.fill(rgbx(255, 0, 0, 255))
+      "data:image/png;base64," & base64.encode(encodeImage(image, PngFormat))
+    let ui = newUi("""
+      export function get() {
+        const a = frameos.fetchImage('WIDEURL', { whole: true, width: 40, height: 40 })
+        const b = frameos.fetchImage('WIDEURL', { whole: true, width: 40, height: 40, keep: true })
+        frameos.setState('shapes', [a.width / a.height, b.width / b.height, a.width >= 40 && a.height >= 40])
+        frameos.setState('kept', [frameos.hasImage(a), frameos.hasImage(b)])
+        return <div className="bg-white" />
+      }
+    """.replace("WIDEURL", wide), "tests/whole")
+    discard ui.render()
+    check ui.scene.state["shapes"] == %*[3, 3, true]
+    check ui.scene.state["kept"] == %*[false, true]
 
   test "small ones are kept past eight, up to 48 (a grid of covers)":
     let ui = newUi("""

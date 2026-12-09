@@ -655,6 +655,76 @@ def jpeg_with_exif():
 SUN = png(40, 20, "#e03020", "#f0d020")
 RED, GREEN, BLUE, GOLD = png(12, 8, "#d02020"), png(12, 8, "#20b040"), png(12, 8, "#2040d0"), png(12, 8, "#e0c020")
 KEPT = {"enabled": True, "inputEnabled": True, "durationEnabled": True, "duration": "900"}
+# A 512x384 JPEG, smooth and nowhere the same: one a decoder makes smaller as it reads, by the size it is asked for.
+WAVE = ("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")
 def local(id, cache=None, **config):
     return app(id, "data/localImage", config, **({"cache": cache} if cache else {}))
 def album(order="alphabetical", **config):
@@ -668,6 +738,300 @@ def over_ground(there, placement="stretch", fields=None, name="local"):
                  [RENDER, fill("back", "#203040"), image("image", placement), there],
                  [flow("render", "back"), flow("back", "image"), wire("there", "image", "image")])
 RENDERS = lambda n: [{"event": "render"}] * n
+
+# A photo node's cache keeps its picture for the renders it holds (the runtime keeps it for the app, `keep`):
+# an address that answers another picture each time is the one picture, and a file that changes on disk the
+# one the cache has.
+ANOTHER = "https://photos.test/another.jpg"
+case("a download kept by its node's cache: the picture it had, from an address that answers another each time",
+     scene("keptDownload", "Kept", [], {},
+           [RENDER, image("image", "cover"), app("there", "data/downloadImage", {"url": ANOTHER}, cache=KEPT)],
+           [flow("render", "image"), wire("there", "image", "image")]),
+     frame=(200, 120), photo=True, steps=RENDERS(3))
+
+case("a download kept by its node's cache, over a color and beside another",
+     scene("keptDownloads", "Kept", [], {},
+           [RENDER, fill("back", "#203040"), app("split", "render/split", {"columns": "2"}),
+            image("left", "cover"), app("one", "data/downloadImage", {"url": ANOTHER}, cache=KEPT),
+            image("right", "cover"), app("two", "data/downloadImage", {"url": "https://photos.test/one.jpg"}, cache=KEPT)],
+           [flow("render", "back"), flow("back", "split"), cell("split", "left", 1, 1), cell("split", "right", 1, 2),
+            wire("one", "left", "image"), wire("two", "right", "image")]),
+     frame=(200, 120), photo=True, steps=RENDERS(3))
+
+# (On a board the fit is the whole room's where the photo was decoded into it, the color beside it included: the
+# graph's node did the same.)
+case("a download over a color, contained",
+     scene("groundDownload", "Ground", [], {},
+           [RENDER, fill("back", "#203040"), image("image", "contain"), app("there", "data/downloadImage", {"url": "https://photos.test/one.jpg"})],
+           [flow("render", "back"), flow("back", "image"), wire("there", "image", "image")]),
+     frame=(200, 120), photo=True)
+case("a download over a color, contained by a field",
+     scene("groundDownloadWired", "Ground", [field("how", "string", "contain")], {},
+           [RENDER, fill("back", "#203040"), image("image"), state("how", "how"),
+            app("there", "data/downloadImage", {"url": "https://photos.test/one.jpg"})],
+           [flow("render", "back"), flow("back", "image"), wire("there", "image", "image"), wire("how", "image", "placement")]),
+     frame=(200, 120), photo=True)
+
+# (Kept as it covers its room, it is no picture to contain there: under any other placement the picture is made
+# again, which an address that answers another each time would show. docs/graph-to-app.md "What differs".)
+case("a download kept by its node's cache, covering its room and then contained in it",
+     scene("keptPlacements", "Kept", [field("how", "string", "cover")], {},
+           [RENDER, fill("back", "#203040"), image("image"), state("how", "how"),
+            app("there", "data/downloadImage", {"url": "https://photos.test/one.jpg"}, cache=KEPT)],
+           [flow("render", "back"), flow("back", "image"), wire("there", "image", "image"), wire("how", "image", "placement")]),
+     frame=(200, 120), photo=True,
+     device="the picture is made again to be contained, and a device decodes it into its room: the graph placed the one its cache held",
+     steps=[{"event": "render"}, {"event": "setSceneState", "payload": {"state": {"how": "contain"}}}, {"event": "render"},
+            {"event": "setSceneState", "payload": {"state": {"how": "cover"}}}, {"event": "render"}])
+
+# One kept picture a room's size: cells of one size show the one photo, from an address that answers another each time.
+case("a download kept by its node's cache, covering two cells of one size: the one photo in both",
+     scene("keptCells", "Kept", [], {},
+           [RENDER, app("split", "render/split", {"columns": "2"}), image("left", "cover"), image("right", "cover"),
+            app("there", "data/downloadImage", {"url": ANOTHER}, cache=KEPT)],
+           [flow("render", "split"), cell("split", "left", 1, 1), cell("split", "right", 1, 2),
+            wire("there", "left", "image"), wire("there", "right", "image")]),
+     frame=(200, 120), photo=True, steps=RENDERS(3))
+
+# In rooms of two sizes each has its own, made for it (the graph placed the first room's in the second too).
+case("a download kept by its node's cache, covering two cells of different sizes",
+     scene("keptRooms", "Kept", [], {},
+           [RENDER, app("split", "render/split", {"columns": "2", "width_ratios": "1 2"}), image("left", "cover"), image("right", "cover"),
+            app("there", "data/downloadImage", {"url": "https://photos.test/one.jpg"}, cache=KEPT)],
+           [flow("render", "split"), cell("split", "left", 1, 1), cell("split", "right", 1, 2),
+            wire("there", "left", "image"), wire("there", "right", "image")]),
+     frame=(150, 60), photo=True,
+     device="each room's picture is decoded for it: the graph's cache held the one decoded into the first room, and placed that in the second",
+     steps=RENDERS(2))
+
+# A board with no room to keep the picture (`memory`: its render memory as a board) fetches it at every render.
+case("a download with no room to keep it: fetched at every render, as without a cache",
+     scene("keptNoRoom", "Kept", [], {},
+           [RENDER, fill("back", "#203040"), image("image", "cover"),
+            app("there", "data/downloadImage", {"url": "https://photos.test/one.jpg"}, cache=KEPT)],
+           [flow("render", "back"), flow("back", "image"), wire("there", "image", "image")]),
+     frame=(600, 400), photo=True, memory=600 * 1024, steps=RENDERS(2))
+
+case("a local picture with no room to keep it: read at every render, as without a cache",
+     over_ground(local("there", cache=KEPT, path="$ASSETS/wave.jpg"), "cover", name="localNoRoom"),
+     frame=(600, 400), files={"$ASSETS/wave.jpg": WAVE}, memory=600 * 1024, steps=RENDERS(2))
+
+case("a module's photo kept by its node's cache",
+     scene("keptModule", "Kept", [], {"photo": photo},
+           [RENDER, image("image", "cover"), app("photo", "photo", {"url": ANOTHER}, cache=KEPT)],
+           [flow("render", "image"), wire("photo", "image", "image")]),
+     frame=(200, 120), photo=True, steps=RENDERS(3))
+
+case("a local picture kept by its node's cache while the file changes",
+     over_ground(local("there", cache=KEPT, path="$ASSETS/sun.png", order="alphabetical"), "cover", name="keptLocal"),
+     frame=(120, 80), files={"$ASSETS/sun.png": SUN},
+     steps=[{"event": "render"}, {"event": "write", "files": {"$ASSETS/sun.png": png(40, 20, "#2040d0", "#20b040")}},
+            {"event": "render"}, {"event": "render"}])
+
+# ---------------------------------------------------------------- a view that moves over a picture
+
+def chart(width, height):
+    """A PNG no two parts of which look alike: red grows to the right, green downwards, over a blue checker of 10 px."""
+    import zlib, struct
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xffffffff)
+    rows = b""
+    for y in range(height):
+        rows += b"\x00"
+        for x in range(width):
+            rows += bytes((x * 255 // (width - 1), y * 255 // (height - 1), 200 if (x // 10 + y // 10) % 2 else 40))
+    return b64(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)) +
+               chunk(b"IDAT", zlib.compress(rows, 9)) + chunk(b"IEND", b""))
+CHART = {"$ASSETS/chart.png": chart(300, 200)}
+def zoom(id, **config): return app(id, "render/zoomPan", config)
+def four(name, there, zooms, fields=None):
+    return scene(name, "Zoom", fields or [], {},
+                 [RENDER, app("split", "render/split", {"rows": "2", "columns": "2", "gap": "2"}), there, *zooms],
+                 [flow("render", "split"), *[cell("split", z["id"], i // 2 + 1, i % 2 + 1) for i, z in enumerate(zooms)],
+                  *[wire("there", z["id"], "image") for z in zooms]])
+# Where the view is depends on the time. A zoom that does not change at an anchor is the same view at any time
+# (e2e/scenes/renderZoomPan.json); any other is held still by a phase the state keeps and a cycle so long that
+# no time moves it.
+STILL = {"durationSeconds": 1e30, "phaseStateKey": "phase"}
+PHASE = lambda value: [field("phase", "float", value)]
+# The view's rectangle is four numbers of single precision from an app (frameos.placeImage's `part`) and of
+# double from the graph's node: where a row or a column's weight fell on a step it is one 256th off, a level
+# or two a channel. Said by the cases where it shows; the others are held to the same pixels.
+NEAR = 2
+
+case("a view over a picture a node's cache keeps: four zooms at four anchors",
+     four("zooms", local("there", cache=KEPT, path="$ASSETS/chart.png"),
+          # (A zoom under one is one: the picture is never shown smaller than its room.)
+          [zoom("a", motion="zoomIn", zoomStart="0.5", zoomEnd="0.5", anchor="center", durationSeconds="60"),
+           zoom("b", motion="zoomIn", zoomStart="1.5", zoomEnd="1.5", anchor="top", durationSeconds="60"),
+           zoom("c", motion="zoomIn", zoomStart="2.0", zoomEnd="2.0", anchor="bottom", easing="linear", durationSeconds="60"),
+           zoom("d", motion="zoomIn", zoomStart="3.0", zoomEnd="3.0", anchor="left", easing="sine", durationSeconds="60")]),
+     frame=(240, 160), files=CHART, steps=RENDERS(3))
+
+for phase in ["0.3", "0.85", "2.6"]:
+    case(f"two pans, a drift and a zoom at a spot of its own, held at the phase {phase} the state keeps",
+         four(f"phase{phase}", local("there", path="$ASSETS/chart.png"),
+              [zoom("a", motion="panLeftRight", zoomEnd="1.8", anchor="top", easing="sine", **STILL),
+               zoom("b", motion="panTopBottom", zoomEnd="2.2", anchor="right", easing="linear", **STILL),
+               zoom("c", motion="kenBurns", zoomStart="1.1", zoomEnd="1.6", **STILL),
+               zoom("d", motion="zoomInOut", zoomStart="1.2", zoomEnd="2.4", anchor="random", **STILL)], PHASE(phase)),
+         frame=(240, 160), files=CHART, steps=RENDERS(2))
+
+# Each view asks the photo node for its picture whole, as large as its room times the largest zoom it states
+# (the app's own where it states none): in rooms this small the JPEG comes at another size for each, and where
+# Ken Burns drifts to is picked by the picture's size.
+case("four views in small rooms, each asking for its picture at its own size",
+     four("zoomSizes", local("there", path="$ASSETS/wave.jpg"),
+          [zoom("a", **STILL), zoom("b", motion="zoomIn", zoomStart="3", zoomEnd="3"),
+           zoom("c", motion="panLeftRight", zoomEnd="2", **STILL), zoom("d", motion="zoomInOut", zoomStart="", zoomEnd="1", **STILL)],
+          PHASE("0.6")),
+     frame=(122, 82), files={"$ASSETS/wave.jpg": WAVE}, near=NEAR)
+
+# From a cached node the picture is the one its first view asked for, for every view: the graph's cache kept it.
+case("four views over one cached photo: the picture the first asked for, for all four",
+     four("zoomShared", local("there", cache=KEPT, path="$ASSETS/wave.jpg"),
+          [zoom("a", **STILL), zoom("b", motion="zoomIn", zoomStart="3", zoomEnd="3"),
+           zoom("c", motion="panLeftRight", zoomEnd="2", **STILL), zoom("d", motion="zoomInOut", zoomStart="", zoomEnd="1", **STILL)],
+          PHASE("0.6")),
+     frame=(122, 82), files={"$ASSETS/wave.jpg": WAVE}, near=NEAR, steps=RENDERS(2))
+
+# The size a photo node is asked for comes through the nodes between it and the node that shows it, as the
+# program's planner handed it on: a resize's own size, a quarter turn's the other way round, a view's times its
+# zoom. A JPEG is decoded smaller by it, so each cell shows whether the size was the graph's.
+case("a photo behind a resize, a quarter turn, a half turn and a view, each placed by an image node",
+     scene("asked", "Asked", PHASE("0.7"), {},
+           [RENDER, app("split", "render/split", {"rows": "2", "columns": "2", "gap": "2"}),
+            image("a", "cover"), image("b", "contain"), image("c", "cover"), image("d", "center"),
+            app("small", "data/resizeImage", {"width": "90", "height": "70", "scalingMode": "cover"}),
+            app("quarter", "data/rotateImage", {"rotationDegree": "270"}),
+            app("half", "data/rotateImage", {"rotationDegree": "180"}),
+            zoom("view", motion="zoomIn", zoomStart="1.2", zoomEnd="2.6", anchor="bottom", **STILL),
+            app("turned", "data/rotateImage", {"rotationDegree": 90}),
+            local("one", path="$ASSETS/wave.jpg"), local("two", path="$ASSETS/wave.jpg"),
+            local("three", path="$ASSETS/wave.jpg"), local("four", path="$ASSETS/wave.jpg")],
+           [flow("render", "split"), cell("split", "a", 1, 1), cell("split", "b", 1, 2), cell("split", "c", 2, 1), cell("split", "d", 2, 2),
+            wire("one", "small", "image"), wire("small", "a", "image"),
+            wire("two", "quarter", "image"), wire("quarter", "b", "image"),
+            wire("three", "half", "image"), wire("half", "c", "image"),
+            wire("four", "turned", "image"), wire("turned", "view", "image"), wire("view", "d", "image")]),
+     frame=(162, 122), files={"$ASSETS/wave.jpg": WAVE}, near=NEAR)
+
+# A size that is not the scene's as written is no size: the photo as it comes.
+case("a photo behind a resize whose width is wired and a turn by any other angle",
+     scene("askedNot", "Asked", [field("wide", "integer", "90")], {},
+           [RENDER, app("split", "render/split", {"columns": "2", "gap": "2"}), image("a", "cover"), image("b", "cover"),
+            app("small", "data/resizeImage", {"height": "70", "scalingMode": "cover"}), state("wide", "wide"),
+            app("tilt", "data/rotateImage", {"rotationDegree": "30"}),
+            local("one", path="$ASSETS/wave.jpg"), local("two", path="$ASSETS/wave.jpg")],
+           [flow("render", "split"), cell("split", "a", 1, 1), cell("split", "b", 1, 2),
+            wire("one", "small", "image"), wire("wide", "small", "width"), wire("small", "a", "image"),
+            wire("two", "tilt", "image"), wire("tilt", "b", "image")]),
+     frame=(162, 60), files={"$ASSETS/wave.jpg": WAVE})
+
+case("a view over a resized photo",
+     scene("zoomResized", "Zoom", [], {},
+           [RENDER, zoom("zoom", motion="zoomIn", zoomStart="2", zoomEnd="2", anchor="top"),
+            app("small", "data/resizeImage", {"width": "200", "height": "100", "scalingMode": "cover"}),
+            local("there", path="$ASSETS/wave.jpg")],
+           [flow("render", "zoom"), wire("small", "zoom", "image"), wire("there", "small", "image")]),
+     frame=(60, 40), files={"$ASSETS/wave.jpg": WAVE})
+
+case("a view over a turned photo",
+     scene("zoomTurned", "Zoom", [], {},
+           [RENDER, zoom("zoom", motion="zoomIn", zoomStart="2", zoomEnd="2", anchor="top"),
+            app("turn", "data/rotateImage", {"rotationDegree": "90"}),
+            local("there", path="$ASSETS/wave.jpg")],
+           [flow("render", "zoom"), wire("turn", "zoom", "image"), wire("there", "turn", "image")]),
+     frame=(60, 40), files={"$ASSETS/wave.jpg": WAVE})
+
+case("a view over a view that draws into another photo: the size asked of the one photo, never of the other",
+     scene("zoomOther", "Zoom", [], {},
+           [RENDER, zoom("zoom", motion="zoomIn", zoomStart="2", zoomEnd="2", anchor="top"),
+            zoom("inner", motion="zoomIn", zoomStart="1.5", zoomEnd="1.5", anchor="left"),
+            local("there", path="$ASSETS/wave.jpg"), local("other", path="$ASSETS/other.jpg")],
+           [flow("render", "zoom"), wire("inner", "zoom", "image"), wire("there", "inner", "image"),
+            wire("other", "inner", "inputImage")]),
+     frame=(60, 40), files={"$ASSETS/wave.jpg": WAVE, "$ASSETS/other.jpg": WAVE}, near=NEAR)
+
+case("a view over a view over a photo: the size the outer view asks stands",
+     scene("zoomTwice", "Zoom", [], {},
+           [RENDER, zoom("zoom", motion="zoomIn", zoomStart="2", zoomEnd="2", anchor="top"),
+            zoom("inner", motion="zoomIn", zoomStart="1.5", zoomEnd="1.5", anchor="left"),
+            local("there", path="$ASSETS/wave.jpg")],
+           [flow("render", "zoom"), wire("inner", "zoom", "image"), wire("there", "inner", "image")]),
+     frame=(60, 40), files={"$ASSETS/wave.jpg": WAVE}, near=NEAR)
+
+case("a view over a resized photo turned a quarter: the resize's own size, not turned",
+     scene("zoomTurnedResized", "Zoom", [], {},
+           [RENDER, zoom("zoom", motion="zoomIn", zoomStart="1", zoomEnd="1", anchor="top"),
+            app("turn", "data/rotateImage", {"rotationDegree": "90"}),
+            app("small", "data/resizeImage", {"width": "200", "height": "100", "scalingMode": "cover"}),
+            local("there", path="$ASSETS/wave.jpg")],
+           [flow("render", "zoom"), wire("turn", "zoom", "image"), wire("small", "turn", "image"),
+            wire("there", "small", "image")]),
+     frame=(60, 40), files={"$ASSETS/wave.jpg": WAVE}, near=NEAR)
+
+# (As a render node the view draws on the canvas whatever it is handed, and asks no size with a picture wired in.)
+case("a view with a picture wired in, over a photo: the photo as it comes, no size asked",
+     scene("zoomHanded", "Zoom", [], {},
+           [RENDER, zoom("zoom", motion="zoomIn", zoomStart="2", zoomEnd="2", anchor="top"),
+            app("card", "data/newImage", {"width": "50", "height": "30", "color": "#204060"}),
+            local("there", path="$ASSETS/wave.jpg", cache={"enabled": False})],
+           [flow("render", "zoom"), wire("card", "zoom", "inputImage"), wire("there", "zoom", "image")]),
+     frame=(60, 40), files={"$ASSETS/wave.jpg": WAVE}, near=NEAR)
+
+case("a view over a download, the one picture of its scene",
+     scene("zoomDownload", "Zoom", PHASE("0.4"), {},
+           [RENDER, zoom("zoom", motion="zoomIn", zoomStart="1.0", zoomEnd="2.0", anchor="bottom", **STILL),
+            app("there", "data/downloadImage", {"url": "https://photos.test/one.jpg"}, cache=KEPT)],
+           [flow("render", "zoom"), wire("there", "zoom", "image")]),
+     frame=(200, 120), photo=True, steps=RENDERS(2))
+
+case("a view asked for its picture: placed by an image node, and drawn into a picture it is handed",
+     scene("zoomValue", "Zoom", PHASE("0.25"), {},
+           [RENDER, app("split", "render/split", {"columns": "2"}), image("left", "center"), image("right", "contain"),
+            zoom("a", motion="panLeftRight", zoomEnd="1.5", **STILL), zoom("b", motion="zoomIn", zoomStart="2", zoomEnd="2", anchor="top"),
+            app("card", "data/newImage", {"width": "90", "height": "50", "color": "#204060"}),
+            local("there", path="$ASSETS/wave.jpg")],
+           [flow("render", "split"), cell("split", "left", 1, 1), cell("split", "right", 1, 2),
+            wire("a", "left", "image"), wire("b", "right", "image"), wire("card", "b", "inputImage"),
+            wire("there", "a", "image"), wire("there", "b", "image")]),
+     frame=(240, 120), files={"$ASSETS/wave.jpg": WAVE}, near=NEAR)
+
+case("a view over what an app drew",
+     scene("zoomApp", "Zoom", PHASE("0.5"), {"bar": bar},
+           # (No end zoom is the start's: half way there, the view is where it started.)
+           [RENDER, zoom("zoom", motion="zoomIn", zoomStart="2", zoomEnd="0", anchor="left", **STILL), app("bar", "bar", {"width": 30})],
+           [flow("render", "zoom"), wire("bar", "zoom", "image")]))
+
+case("a view with no picture wired: the node's error in words",
+     scene("zoomNone", "Zoom", [], {}, [RENDER, zoom("zoom")], [flow("render", "zoom")]),
+     frame=(480, 320), text=True, fails=True)
+
+case("a zoom wired from the state: the picture as it comes, and a text over the view",
+     scene("zoomWired", "Zoom", [field("far", "float", "2.5")], {},
+           [RENDER, zoom("zoom", motion="zoomIn", zoomStart="2.5", anchor="right"), state("far", "far"),
+            local("there", path="$ASSETS/chart.png"), text("words", "Over the view", fontSize="18")],
+           [flow("render", "zoom"), flow("zoom", "words"), wire("there", "zoom", "image"), wire("far", "zoom", "zoomEnd")]),
+     frame=(240, 160), files=CHART)
+
+# The slideshow's shape (the sample "Slideshow with motion"): one photo node, cached by an expression, into a view
+# that moves or into a still picture, by a field.
+case("a photo in motion or still by a field, from the one cached node",
+     scene("zoomOrStill", "Zoom", [field("motion", "select", "kenBurns", options=["kenBurns", "panLeftRight", "none"]),
+                                  field("seconds", "float", "1e30"), field("n", "integer", "0")], {},
+           [RENDER, app("if", "logic/ifElse"), code("moves", "state.motion !== 'none'", out="boolean"),
+            zoom("zoom", zoomEnd="1.45"), image("still", "cover"), state("motion", "motion"), state("seconds", "seconds"),
+            local("there", cache={"enabled": True, "inputEnabled": True, "durationEnabled": False, "duration": "",
+                                  "expressionEnabled": True, "expression": "state.n"},
+                  path="$ASSETS/chart.png", order="alphabetical")],
+           [flow("render", "if"), wire("moves", "if", "condition"), branch("if", "zoom", "thenNode"), branch("if", "still", "elseNode"),
+            wire("there", "zoom", "image"), wire("there", "still", "image"), wire("motion", "zoom", "motion"),
+            wire("seconds", "zoom", "durationSeconds")]),
+     frame=(240, 160), files=CHART,
+     steps=[{"event": "render"}, {"event": "render"}, {"event": "setSceneState", "payload": {"state": {"motion": "none"}}},
+            {"event": "render"}, {"event": "setSceneState", "payload": {"state": {"motion": "panLeftRight", "n": 1}}},
+            {"event": "render"}, {"event": "render"}])
 
 case("a picture of the assets folder, named",
      over_ground(local("there", path="$ASSETS/sun.png", order="alphabetical")),
@@ -807,10 +1171,6 @@ refuse("a QR code",
        scene("qr", "QR", [], {}, [RENDER, image(placement="center"), app("code", "data/qr", {"code": "https://frameos.net"})],
              [flow("render", "image"), wire("code", "image", "image")]),
        ["data/qr"])
-refuse("a picture zoomed and panned",
-       scene("zoom", "Zoom", [], {"bar": bar}, [RENDER, app("zoom", "render/zoomPan", {}), app("bar", "bar")],
-             [flow("render", "zoom"), wire("bar", "zoom", "image")]),
-       ["render/zoomPan"])
 refuse("a scene inside the scene, handed on as a picture",
        scene("childValue", "Child value", [], {}, [RENDER, image(), node("child", "scene", "other-scene", config={})],
              [flow("render", "image"), wire("child", "image", "image")]),

@@ -51,6 +51,11 @@ proc testConfig(width = 800, height = 480, assetsPath = ""): FrameConfig =
 # those folders wherever it said the two.
 let filesRoot = getTempDir() / ("frameos-graph-to-app-" & $getCurrentProcessId())
 
+proc putFiles(files: JsonNode) =
+  for path, bytes in files:
+    createDir(path.parentDir)
+    writeFile(path, decode(bytes.getStr()))
+
 proc withFiles(item: JsonNode): JsonNode =
   ## The case with its files on disk and their folders named; the case as it
   ## is when it has none.
@@ -61,9 +66,11 @@ proc withFiles(item: JsonNode): JsonNode =
   var text = $item
   for (name, folder) in folders: text = text.replace(name, folder)
   result = parseJson(text)
-  for path, bytes in result["files"]:
-    createDir(path.parentDir)
-    writeFile(path, decode(bytes.getStr()))
+  putFiles(result["files"])
+
+# How many pictures a URL with "another" in it answered this run: each time
+# another picture, as a random photo's address does.
+var another = 0
 
 proc samePixels(a, b: Image): bool =
   if a.width != b.width or a.height != b.height: return false
@@ -85,6 +92,9 @@ proc differing(a, b: Image): tuple[pixels, levels: int] =
           result.levels = max(result.levels, abs(u.int - v.int))
 
 const TextApart = 20
+const ViewApart = 2
+  ## Levels a channel may be apart under a view that moves over a picture
+  ## (Zoom & Pan): the fixtures' `near`, which says why.
   ## An error a built-in app drew as words (a download that failed) is the
   ## UI layer's text in the app, set anew: no pixel of it is held, the
   ## picture is. Every 32-pixel tile's mean color within this many levels of
@@ -110,9 +120,23 @@ proc apart(a, b: Image, tile = 32): int =
           inc count
       for channel in sum: result = max(result, abs(channel) div max(count, 1))
 
-proc alike(asGraph, asApp: Image, words: bool): bool =
-  ## The same pixels; with an error drawn in words, the same picture.
+proc within(a, b: Image, levels: int): bool =
+  ## No channel of any pixel further apart than `levels`.
+  if a.width != b.width or a.height != b.height: return false
+  for y in 0 ..< a.height:
+    for x in 0 ..< a.width:
+      let p = a.data[a.dataIndex(x, y)]
+      let q = b.data[b.dataIndex(x, y)]
+      if abs(p.r.int - q.r.int) > levels or abs(p.g.int - q.g.int) > levels or
+          abs(p.b.int - q.b.int) > levels or abs(p.a.int - q.a.int) > levels:
+        return false
+  true
+
+proc alike(asGraph, asApp: Image, words: bool, near = 0): bool =
+  ## The same pixels; with an error drawn in words, the same picture; with
+  ## `near`, no channel further apart than that many levels.
   if words: apart(asGraph, asApp) <= TextApart
+  elif near > 0: within(asGraph, asApp, near)
   else: samePixels(asGraph, asApp)
 
 proc shots(label: string, index: int, asGraph, asApp: Image) =
@@ -200,6 +224,7 @@ proc run(scene: JsonNode, config: FrameConfig, steps: JsonNode, others: seq[Json
   # the marks of the pictures a color profile graded are the scene before's.
   clearRenderPaletteOverride()
   clearGradedImages()
+  another = 0
   let store = LogStore()
   let instance = init(scene["id"].getStr().SceneId, config, storeLogger(store), %*{})
   for step in steps:
@@ -218,6 +243,10 @@ proc run(scene: JsonNode, config: FrameConfig, steps: JsonNode, others: seq[Json
     elif event == "setSceneState":
       # What the dispatcher does with it (event_loop.nim): the state changes.
       for key, value in step["payload"]["state"]: instance.state[key] = value
+    elif event == "write":
+      # Files change under the scene: a picture a node's cache holds is then
+      # not the one on disk.
+      putFiles(step["files"])
     else:
       runEvent(instance, context)
     result.states.add instance.state.copy()
@@ -235,12 +264,15 @@ proc errors(log: seq[JsonNode]): seq[string] =
 # The photo a `photo` case fetches: 100x100, red over green over blue.
 var asDevice = false
 
-proc photo(): Image =
+proc photo(nth = 0): Image =
+  ## `nth`: the picture a URL that answers another each time gave that time,
+  ## its bands in another order with a white square that grows.
   result = newImage(100, 100)
+  let bands = [rgba(230, 20, 20, 255), rgba(20, 200, 20, 255), rgba(20, 20, 230, 255)]
   for y in 0 ..< 100:
-    let color = if y < 33: rgba(230, 20, 20, 255) elif y < 67: rgba(20, 200, 20, 255) else: rgba(20, 20, 230, 255)
+    let color = bands[((if y < 33: 0 elif y < 67: 1 else: 2) + nth) mod 3]
     for x in 0 ..< 100:
-      result[x, y] = color
+      result[x, y] = if x < nth * 12 and y < nth * 12: rgba(255, 255, 255, 255) else: color
 
 proc web(url: string): tuple[code: int, body: string] {.nimcall, gcsafe.}
 
@@ -253,12 +285,16 @@ proc stubDownload(url: string, maxBytes: int, target: Image, fit: ScaledDecodeFi
   let answer = web(url)
   if answer.code != 200:
     raise newException(IOError, "HTTP " & $answer.code & ": " & answer.body)
+  var nth = 0
+  if "another" in url:
+    inc another
+    nth = another
   if target.isNil or not asDevice:
-    return (photo(), "")
+    return (photo(nth), "")
   # Every pixel the picture covers is written, whole, as a decoder writes
   # its rows: nothing of what the target held shows through at an edge (a
   # scaled draw would blend its edge pixels with it).
-  let p = photo()
+  let p = photo(nth)
   let (sx, sy) = (target.width / p.width, target.height / p.height)
   let (kx, ky) = case fit
     of fitStretch: (sx, sy)
@@ -295,10 +331,10 @@ refreshDecodeBudget()
 
 type Tally = object
   ## What a pass over the graphs found, by graph.
-  compared, asText, unsettled, differs, failing: seq[string]
+  compared, asText, asView, unsettled, differs, failing: seq[string]
   furthest: int
 
-proc asBoard(on: bool, config: FrameConfig = nil) =
+proc asBoard(on: bool, config: FrameConfig = nil, memory = 0) =
   ## The frame the graphs run on: a host with all the memory it asks for, or
   ## what a board with a color e-paper panel is and no host test was. The
   ## automatic fit on with a panel's palette (a picture is then changed where
@@ -311,6 +347,7 @@ proc asBoard(on: bool, config: FrameConfig = nil) =
   ## A reTerminal E1002 showed all three where every host comparison was the
   ## same pixels (2026-12-09).
   asDevice = on
+  contextDownloadIntoKept = on
   contextDownloadHook = if on: stubDownload else: nil
   if on:
     setFrameColorSettings(FrameColorSettings(autoFit: "on"))
@@ -318,7 +355,9 @@ proc asBoard(on: bool, config: FrameConfig = nil) =
       (18, 95, 32)])
     # (No less than a megabyte: a small canvas is under every budget's floor,
     # and what is fetched for it has to fit beside it.)
-    availableRenderBytesOverride = max(config.width * config.height * 8, 1024 * 1024)
+    # (`memory`: a fixture's own, a board with no room to keep a picture.)
+    availableRenderBytesOverride =
+      if memory > 0: memory else: max(config.width * config.height * 8, 1024 * 1024)
   else:
     setFrameColorSettings(parseFrameColorSettings(nil))
     setAssetColorsPanelPalette(@[])
@@ -360,15 +399,21 @@ suite "docs/graph-to-app-fixtures.json":
       var unlike: seq[int]
       for n in item{"unlike"}.getElems(): unlike.add n.getInt()
       let others = item{"with"}.getElems()
+      var onHost: seq[Image]
       for mode in modes:
         let device = mode == 1
-        if mode == 2: asBoard(true, config)
+        if mode == 2: asBoard(true, config, item{"memory"}.getInt())
         else:
           asDevice = device
+          contextDownloadIntoKept = device
           if item{"photo"}.getBool(): contextDownloadHook = stubDownload
         httpRequestSeam = web
         let asGraph = run(graph, config, item["steps"], others)
+        # (A `write` step changed them.)
+        if item.hasKey("files"): putFiles(item["files"])
         let asApp = run(app, config, item["steps"], others)
+        if item.hasKey("files"): putFiles(item["files"])
+        if mode == 0: onHost = asApp.images
         asBoard(false)
         httpRequestSeam = nil
         checkpoint ["as a host decodes", "as a device decodes", "as a board"][mode]
@@ -382,16 +427,32 @@ suite "docs/graph-to-app-fixtures.json":
         for i in 0 ..< min(asGraph.images.len, asApp.images.len):
           checkpoint "render " & $(i + 1) & ": " & $differing(asGraph.images[i], asApp.images[i]).pixels &
             " pixels differ, tiles " & $apart(asGraph.images[i], asApp.images[i]) & " levels apart"
-          if not samePixels(asGraph.images[i], asApp.images[i]): shots(name, i + 1, asGraph.images[i], asApp.images[i])
+          # (`FRAMEOS_GRAPH_TO_APP_SHOTS_ALL=1`: those that are the same too.)
+          if not samePixels(asGraph.images[i], asApp.images[i]) or getEnv("FRAMEOS_GRAPH_TO_APP_SHOTS_ALL").len > 0:
+            shots(name & ["", " as a device", " as a board"][mode], i + 1, asGraph.images[i], asApp.images[i])
           # As a board, but for the cases that say why not (`board`: the fit
-          # of a UI that waits, docs/graph-to-app.md "What differs").
+          # of a UI that waits, docs/graph-to-app.md "What differs"), and as a
+          # device decodes but for those that say that (`device`).
           if i + 1 in unlike:
             # Each says it in words of its own: no picture it shows in another render.
             for run in [asGraph, asApp]:
               for j in 0 ..< run.images.len:
                 if j + 1 notin unlike: check not samePixels(run.images[i], run.images[j])
-          elif item{"pixels"}.getBool(true) and not (mode == 2 and item.hasKey("board")):
-            check alike(asGraph.images[i], asApp.images[i], text)
+          elif item{"pixels"}.getBool(true) and not (mode == 2 and item.hasKey("board")) and
+              not (mode >= 1 and item.hasKey("device")):
+            # `near`: a view over a picture reaches the draw as four numbers
+            # of single precision from an app (frameos.placeImage's `part`),
+            # of double from the graph's node: a row or a column's weight is
+            # one 256th off where it fell on a step, a level a channel each way.
+            check alike(asGraph.images[i], asApp.images[i], text, item{"near"}.getInt())
+          elif mode == 1 and item.hasKey("device") and i < onHost.len:
+            # Not its graph's picture there, on purpose ("What differs": each
+            # room its own photo, where the graph placed the first room's in
+            # the others). Held to its own as a host, which is its graph's: the
+            # same picture, decoded at another size. (Not as a board, whose
+            # fit moves every color.)
+            checkpoint "its own picture as a host: tiles " & $apart(onHost[i], asApp.images[i]) & " levels apart"
+            check apart(onHost[i], asApp.images[i]) <= TextApart
           # Text is held as a picture, and it must be there to hold.
           if text: check not samePixels(asGraph.images[i], newImage(asGraph.images[i].width, asGraph.images[i].height))
         # `round`: pictures dealt at random, so the two are not compared: each
@@ -533,6 +594,9 @@ suite "the graphs of e2e/scenes":
             if ours: check (errors(asApp.log).len > 0) == (errors(first.log).len > 0)
             # An error drawn in words is the one picture not held by its pixels.
             let text = errors(first.log).len > 0
+            var near = 0
+            for node in graph{"nodes"}.getElems():
+              if node{"data", "keyword"}.getStr() == "render/zoomPan": near = ViewApart
             var same = asApp.images.len == first.images.len and asApp.states == first.states
             var exact = true
             for i in 0 ..< min(asApp.images.len, first.images.len):
@@ -540,7 +604,7 @@ suite "the graphs of e2e/scenes":
               exact = false
               shots(label, i + 1, first.images[i], asApp.images[i])
               if text: tally.furthest = max(tally.furthest, apart(asApp.images[i], first.images[i]))
-              if alike(asApp.images[i], first.images[i], text): continue
+              if alike(asApp.images[i], first.images[i], text, near): continue
               same = false
               let d = differing(asApp.images[i], first.images[i])
               echo "  differs: ", label, ", render ", i + 1, ": ", d.pixels, " pixels, by ", d.levels,
@@ -551,7 +615,8 @@ suite "the graphs of e2e/scenes":
             if not same: tally.differs.add label
             elif errors(first.log).len > 0 and not ours: tally.failing.add label
             elif exact: tally.compared.add label
-            else: tally.asText.add label
+            elif text: tally.asText.add label
+            else: tally.asView.add label
             # The scenes of the tree are held exactly; a folder handed in is a report.
             if ours: check same
     asBoard(false)
@@ -564,17 +629,21 @@ suite "the graphs of e2e/scenes":
     echo "test_graph_to_app: ", graphs, " graphs: ", host.compared.len, " written as an app and the same pixels, ",
       host.asText.len, " written with an error drawn in words and the same picture (", host.asText.join(", "),
       "; tiles ", host.furthest, " levels apart at most, ", TextApart, " allowed), ",
+      host.asView.len, " written with a view that moves over a picture and no channel more than ", ViewApart,
+      " levels apart (", host.asView.join(", "), "), ",
       host.unsettled.len, " written and drew differently from themselves (", host.unsettled.join(", "), "), ",
       host.differs.len, " written and a different picture (", host.differs.join(", "), "), ",
       host.failing.len, " written and failing as their graph fails (", host.failing.join(", "), "), ",
       refused.len, " not written yet (by node: ", reasons.join(", "), ")"
     echo "test_graph_to_app: the tree's again as a board (the fit on, short of memory, photos decoded into their ",
       "targets): ", board.compared.len, " the same pixels, ", board.asText.len, " an error in words and the same ",
-      "picture (tiles ", board.furthest, " levels apart at most), ", board.unsettled.len, " unsettled, ",
+      "picture (tiles ", board.furthest, " levels apart at most), ", board.asView.len, " a view over a picture, ",
+      board.unsettled.len, " unsettled, ",
       board.differs.len, " different (", board.differs.join(", "), ")"
     check host.compared.len >= 30
     # What a host holds a board does too.
     if more.len == 0:
       check board.compared.len == host.compared.len
       check board.asText.len == host.asText.len
+      check board.asView.len == host.asView.len
     check board.differs.len == 0

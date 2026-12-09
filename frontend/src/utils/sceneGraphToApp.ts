@@ -52,6 +52,7 @@ const DRAWING = [
   'render/gradient',
   'render/svg',
   'render/opacity',
+  'render/zoomPan',
 ]
 // The built-in apps whose value is a picture made of what they are given.
 const PICTURES = ['data/newImage', 'data/resizeImage', 'data/rotateImage']
@@ -81,6 +82,10 @@ let failed = null
 let fitNow = ''
 let pass = 0
 let placed = 0
+let room = null
+let keeping = false
+let keptNow = 0
+let bounds = null
 export const enter = (a, c) => {
   app = a
   context = c
@@ -179,8 +184,28 @@ export const init = (module, a) => {
 }
 `,
   },
-  frameosFor: {
+  keep: {
     needs: ['base'],
+    code: `// A photo fetched while a node's cache makes its value (cached: \`keeping\`)
+// is one the runtime keeps for the app (keep: true), so the renders the
+// cache holds draw it with nothing decoded, as the graph's cache held the
+// picture its node made: under cover a picture of the room's size, and for
+// a view that moves over a photo (\`bounds\`: zoomPan) the photo whole at
+// the size the view is cut from. \`keptNow\` is that picture, or -1 when
+// there was no room to keep one: the photo is fetched as without a cache
+// then, and the node does not ask again. A fetch that failed is not made
+// twice.
+const keepFor = (call, what, o, w, h, more) => {
+  const r = call(what, { ...o, ...more, keep: true, width: w, height: h })
+  const p = r && (r.image || (r.id ? r : null))
+  keptNow = p ? p.id : -1
+  return p || (r && r.error && r.error.indexOf('no room') != 0) ? r : undefined
+}
+const keeps = (o) => keeping && !keptNow && !(o && (o.keep || o.fit || o.box || o.whole || o.colors))
+`,
+  },
+  frameosFor: {
+    needs: ['base', 'keep'],
     code: `// \`frameos\` as one module of the graph sees it. A picture it fetches without
 // a fit is placed as the image node it feeds says (in the graph the node
 // offered its canvas and placement to the app), and what it remembers is its
@@ -190,17 +215,25 @@ export const init = (module, a) => {
 // handed it the picture as it came (one it draws inside a UI of its own).
 const withFit = (o) =>
   !fitNow || fitNow == 'stretch' || (o && (o.fit || o.keep)) ? o : { ...o, fit: fitNow }
+const fetching = (call, what, o) => {
+  if (fitNow == 'cover' && keeps(o)) {
+    const s = SCALED ? app.frame.scale || 1 : 1
+    const r = keepFor(call, what, o, Math.round(context.imageWidth * s), Math.round(context.imageHeight * s), { fit: 'cover' })
+    if (r !== undefined) return r
+  }
+  return call(what, withFit(o))
+}
 export const frameosFor = (id) => ({
   __proto__: api,
-  fetchImage: (url, o) => api.fetchImage(url, withFit(o)),
-  loadAssetImage: (path, o) => api.loadAssetImage(path, withFit(o)),
+  fetchImage: (url, o) => fetching(api.fetchImage, url, o),
+  loadAssetImage: (path, o) => fetching(api.loadAssetImage, path, o),
   remember: (key, value) => api.remember(id + ':' + key, value),
   recall: (key) => api.recall(id + ':' + key),
 })
 `,
   },
   frameosForP: {
-    needs: ['paint'],
+    needs: ['paint', 'keep'],
     code: `// \`frameos\` as one module of the graph sees it. A picture it fetches without
 // a fit is placed as the image node it feeds says (in the graph the node
 // offered its canvas and placement to the app), and what it remembers is its
@@ -214,10 +247,23 @@ export const frameosFor = (id) => ({
 // is decoded apart, as the graph's node was: the canvas is taken first, or
 // the fetch would decode into it (a scene that is one app is offered its
 // canvas, and the first fetch with no fit of its own takes the offer).
-const fetching = (call, what, o) => {
+const fetching = (call, what, o, id) => {
+  if (bounds && bounds[2] === id && !(o && (o.keep || o.fit || o.box || o.whole))) {
+    // Asked for at a size (a view that moves over it, a resize, a turn): whole, at that size.
+    api.canvas()
+    const sized = { ...o, whole: true, width: bounds[0], height: bounds[1] }
+    const r = keeps(o) ? keepFor(call, what, sized, bounds[0], bounds[1]) : undefined
+    return r !== undefined ? r : call(what, sized)
+  }
   if (!fitNow || (o && o.keep) || apart) {
     if (!(o && o.keep)) api.canvas()
     return call(what, o)
+  }
+  if (fitNow == 'cover' && keeps(o)) {
+    const [, , w, h] = here()
+    const s = SCALED ? app.frame.scale || 1 : 1
+    const r = keepFor(call, what, o, Math.round(w * s), Math.round(h * s), { fit: 'cover' })
+    if (r !== undefined) return r
   }
   if (lone) return call(what, fitNow == 'stretch' || (o && o.fit) ? o : { ...o, fit: fitNow })
   onto()
@@ -318,7 +364,6 @@ export const nextSleep = (c) => {
 // \`top\` the render's own context, and \`laid\` what makes the waiting ones the
 // render's picture (put). \`apart\`: what is drawn now goes into a picture of
 // the app's own, not the canvas (pictures).
-let room = null
 let top = null
 let lone = true
 let ui = []
@@ -327,6 +372,20 @@ let laid = null
 let apart = false
 const isRef = (v) => v != null && v.__frameosType == 'imageRef'
 const here = () => room || [0, 0, top.imageWidth, top.imageHeight]
+// The size a photo node is asked for its picture at, whole, by the node that
+// shows it through the nodes between (the program's planImageBounds): \`a\` is
+// [width, height (0: the room's), turned, times, the photo node]: a resize's
+// own size, a quarter turn's the other way round, times a view's largest
+// zoom. One already asked of that node stands: the outer node's.
+const asking = (a) => {
+  if (bounds && bounds[2] === a[4]) return bounds
+  const s = SCALED ? app.frame.scale || 1 : 1
+  const [, , W, H] = here()
+  let w = a[0] || Math.round(W * s)
+  let h = a[1] || Math.round(H * s)
+  if (a[2]) [w, h] = [h, w]
+  return a[3] > 1 ? [Math.ceil(w * a[3]), Math.ceil(h * a[3]), a[4]] : [w, h, a[4]]
+}
 const box = () => ({ box: room || undefined })
 const el = (className, children) => ({ type: 'div', props: { className, children } })
 const meets = (a, b) => !a || !b || (a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3])
@@ -480,12 +539,15 @@ export const image = (fit, make) => {
 // UI waits.
 const place = (v, fit, o) =>
   api.placeImage(v, { placement: fit, ...o, box: room || undefined, into: apart ? canvas : undefined })
-export const image = (fit, make, sole, o) => {
+export const image = (fit, make, sole, o, a) => {
   let v
   const was = lone
+  const before = bounds
   sole = sole && !apart
   lone = !!sole
   placed = 0
+  // (\`a\`: the size a photo node behind a resize, a turn or a view is asked for: helpers \`asking\`.)
+  if (a) bounds = asking(a)
   try {
     // Under an offset or a blend mode the picture is made as it is, not
     // decoded into its room: it is placed there by the call below.
@@ -497,6 +559,7 @@ export const image = (fit, make, sole, o) => {
     return
   } finally {
     lone = was
+    bounds = before
   }
   // Offsets and a blend mode are a picture's: SVG and a UI are drawn into one first.
   if (o && !isRef(v)) v = pictureOf(v)
@@ -598,6 +661,117 @@ export const resize = (c) => {
     needs: ['pictures', 'read'],
     code: `// Rotate image: the picture turned about its middle (frameos.picture: the app's own code).
 export const rotate = (c) => api.picture(pictureOf(c.image), { rotate: read(c.rotationDegree, 'f', 0) })
+`,
+  },
+  zoomPan: {
+    needs: ['paint', 'put', 'pictures', 'errorPicture', 'read'],
+    code: `// Zoom & Pan: a view that moves over a picture, stretched over the room the
+// node is in (frameos.placeImage with a part: nothing decoded, no second
+// picture). Where the view is at an instant is the Zoom & Pan app's own
+// arithmetic (apps/render/zoomPan), so a scene moves as it did. \`a\`: the size
+// its picture is asked for, whole, of the photo node it comes from (helpers
+// \`asking\`: the room's times the largest zoom the node states; 0 when a zoom
+// is wired or the picture is no photo node's, and it comes as it is).
+const turns = {}
+const unit = (t) => (t < 0 ? 0 : t > 1 ? 1 : t)
+const eased = (t, e) => ((t = unit(t)), e == 'easeInOut' ? t * t * (3 - 2 * t) : e == 'sine' ? (1 - Math.cos(t * Math.PI)) / 2 : t)
+const pong = (t) => ((t = unit(t)), t < 0.5 ? t * 2 : 2 - t * 2)
+// FNV-1a over each number's eight bytes, the low one first, into [0, 1).
+const hash01 = (...values) => {
+  let h = 2166136261
+  for (const v of values)
+    for (let i = 0; i < 8; i++)
+      h = Math.imul(h ^ ((i < 4 ? v >>> (8 * i) : Math.floor(v / 4294967296) >>> (8 * (i - 4))) & 255), 16777619) >>> 0
+  return (h & 0xffffff) / 0x1000000
+}
+const anchored = (a, seed) =>
+  a == 'top' ? [0.5, 0] : a == 'bottom' ? [0.5, 1] : a == 'left' ? [0, 0.5] : a == 'right' ? [1, 0.5]
+    : a == 'random' ? [hash01(seed, 11), hash01(seed, 23)] : [0.5, 0.5]
+// Ken Burns: from near one corner towards the one across, picked by the picture's size and the cycle.
+const drift = (w, h, seed, t) => {
+  const corner = Math.trunc(hash01(w, h, seed, 101) * 4) % 4
+  const cx = corner % 2
+  const cy = corner < 2 ? 0 : 1
+  const jx = (hash01(w, h, seed, 7) - 0.5) * 0.3
+  const jy = (hash01(w, h, seed, 13) - 0.5) * 0.3
+  const x = unit(1 - cx + jx)
+  const y = unit(1 - cy + jy)
+  return [x + (unit(cx + jx) - x) * t, y + (unit(cy + jy) - y) * t]
+}
+export const zoomPan = (id, c, make, a) => {
+  const s = SCALED ? app.frame.scale || 1 : 1
+  const [, , W, H] = here()
+  const cw = Math.round(W * s)
+  const ch = Math.round(H * s)
+  const wrong = (message) => {
+    message = 'Error rendering zoom & pan: ' + message
+    api.error(message)
+    api.draw(onto(), errorPicture(message), box())
+  }
+  let v
+  const was = bounds
+  if (a) bounds = asking(a)
+  try {
+    v = make('')
+  } catch (e) {
+    // What made the picture failed: the flow goes on without it (render).
+    failed = failed || e
+    return
+  } finally {
+    bounds = was
+  }
+  if (v == null) return wrong('No image provided.')
+  v = pictureOf(v)
+  if (!(v.width > 0 && v.height > 0)) return wrong('Invalid crop rect.')
+  let d = read(c.durationSeconds, 'f', 60)
+  if (!(d > 0)) d = 60
+  const now = Date.now() / 1000
+  const key = read(c.phaseStateKey, 's', '')
+  // Where a scene that keeps its phase in the state left off: read once.
+  if (turns[id] === undefined) {
+    const p = key ? app.state[key] : undefined
+    turns[id] = p === undefined ? 0 : (typeof p == 'number' ? p : 0) * d - now
+  }
+  const cycles = (now + turns[id]) / d
+  const seed = Math.floor(cycles)
+  const t = cycles - seed
+  const motion = read(c.motion, 's', 'kenBurns')
+  const easing = read(c.easing, 's', 'easeInOut')
+  const anchor = read(c.anchor, 's', 'center')
+  let from = read(c.zoomStart, 'f', 1)
+  if (!(from > 0)) from = 1
+  let to = read(c.zoomEnd, 'f', 1.4)
+  if (!(to > 0)) to = from
+  const pans = motion == 'panLeftRight' || motion == 'panTopBottom'
+  const zoom = pans ? to : from + (to - from) * eased(motion == 'zoomIn' || motion == 'kenBurns' ? t : pong(t), easing)
+  // The largest part of the picture in the room's shape, over the zoom.
+  const shape = cw / ch
+  let w = v.width
+  let h = v.width / shape
+  if (h > v.height) {
+    h = v.height
+    w = v.height * shape
+  }
+  w /= zoom > 1 ? zoom : 1
+  h /= zoom > 1 ? zoom : 1
+  const f =
+    motion == 'panLeftRight' ? [eased(pong(t), easing), anchored(anchor, seed)[1]]
+      : motion == 'panTopBottom' ? [anchored(anchor, seed)[0], eased(pong(t), easing)]
+        : motion == 'kenBurns' ? drift(v.width, v.height, seed, eased(t, easing))
+          : anchored(anchor, seed)
+  onto()
+  // (Not fitted to the panel's colors: the app drew its view as it came.)
+  const r = api.placeImage(v, {
+    part: [(v.width - w) * unit(f[0]), (v.height - h) * unit(f[1]), w, h],
+    box: room || undefined,
+    into: apart ? canvas : undefined,
+    fit: false,
+  })
+  // (Nothing is drawn of a picture that is the canvas itself.)
+  if (!r) return
+  canvas = r
+  if (key) api.setState(key, cycles)
+}
 `,
   },
   opacity: {
@@ -748,11 +922,11 @@ export const noImage = () => {
   download: {
     needs: ['frameosForP', 'read', 'errorPicture'],
     code: `// Download Image: the picture at a URL, placed as the image node it feeds says.
-export const download = (fit, c) => {
+export const download = (id, fit, c) => {
   const was = fitNow
   fitNow = fit || ''
   try {
-    const r = fetching(api.fetchImage, read(c.url, 's', ''))
+    const r = fetching(api.fetchImage, read(c.url, 's', ''), undefined, id)
     if (r && r.image) return r.image
     // What could not be downloaded is its error as a picture, as the app answered.
     const detail = (r && r.error) || 'unknown error'
@@ -874,12 +1048,17 @@ export const localImage = (id, fit, c, again) => {
   m.file = file
   api.remember('/local/' + id, m)
   const was = fitNow
+  const keepsNow = keeping
   fitNow = INTO.indexOf(' ' + fit + ' ') >= 0 ? fit : ''
+  // A photo with a color profile of its own is not kept for the node's
+  // cache: the runtime sets no render's palette for a picture an app keeps.
+  if (keeping && api.assetSize(file + '.frameos.json', where) > 0) keeping = false
   let v
   try {
-    v = fetching(api.loadAssetImage, file, metaKey ? { ...where, exif: true } : where)
+    v = fetching(api.loadAssetImage, file, metaKey ? { ...where, exif: true } : where, id)
   } finally {
     fitNow = was
+    keeping = keepsNow
   }
   if (!v) return wrong('An error occurred while loading the image: ' + whole(file))
   if (metaKey && !same) {
@@ -981,21 +1160,62 @@ export const match = (...want) => {
 // that render (\`pass\`): one picture for every node that takes it, as the
 // graph handed them the one it kept, and made again at the next. One a fetch
 // put straight into its node's room of the canvas (\`placed\`) is no picture
-// to hand on. A cache that is still good while its picture was the last
-// render's has the node make the same value again (\`again\`: Local Image
-// then loads the photo it showed and does not step on), and keeps the time
-// the first was made: the program's remakingCachedValue.
+// to hand on. A photo the runtime keeps for the app (keep) is good for the
+// renders the cache is, for the node that took it (its fit and room: \`own\`),
+// while it is still there: the runtime lets the oldest go when an app keeps
+// many, or memory is short. It goes before the next is made. A cache that is
+// still good while its picture is not held has the node make the same value
+// again (\`again\`: Local Image then loads the photo it showed and does not
+// step on), and keeps the time the first was made: the program's
+// remakingCachedValue. A node whose kept photo was not its value (a module
+// that draws it in a UI of its own) is not asked to keep one again.
 const kept = {}
-export const cached = (id, seconds, expr, key, make) => {
-  const k = kept[id]
+export const cached = (id, seconds, expr, key, make, fit) => {
+  let k = kept[id]
   const now = Date.now()
-  const same = k && (expr === undefined || k.expr === expr) && (key === undefined || k.key === key)
-  const inTime = k && (seconds == null || now <= k.at + seconds * 1000)
-  if (same && (k.pass ? k.pass == pass : inTime)) return k.value
-  const again = !!(same && k.pass && inTime)
-  const value = make(again)
-  const held = value != null && value.__frameosType == 'imageRef'
-  kept[id] = { at: again ? k.at : now, expr, key, value, pass: held ? (value.id === placed ? -1 : pass) : 0 }
+  const good =
+    k &&
+    (expr === undefined || k.expr === expr) &&
+    (key === undefined || k.key === key) &&
+    (seconds == null || now <= k.at + seconds * 1000)
+  // Who takes it: a placement in a room of a size (rooms of one size share
+  // their picture), or any node that asks for it whole at a size (the graph
+  // kept the one its first such node asked for).
+  const taker = bounds && bounds[2] === id ? 'whole' : fit + '/' + (room ? room[2] + 'x' + room[3] : '')
+  if (k) {
+    // (A kept photo that was not the node's value was drawn in the render it was made in.)
+    if (k.loose && k.loose[0] != pass) {
+      api.releaseImage({ id: k.loose[1] })
+      k.loose = 0
+    }
+    if (!good) for (const t in k.own) api.releaseImage(k.own[t])
+    else if (k.own[taker] && api.hasImage(k.own[taker])) return k.own[taker]
+    if (good && (k.pass ? k.pass == pass : !k.held)) return k.value
+  }
+  const again = !!good
+  if (!again) k = kept[id] = { at: now, expr, key, own: {}, loose: 0, plain: !!k && k.plain }
+  const was = keeping
+  const before = keptNow
+  keeping = !k.plain
+  keptNow = 0
+  let value
+  let mine
+  try {
+    value = make(again)
+  } finally {
+    mine = keptNow
+    keeping = was
+    keptNow = before
+  }
+  const ref = value != null && value.__frameosType == 'imageRef'
+  k.held = ref && value.id === mine
+  if (k.held) k.own[taker] = value
+  else if (mine) {
+    k.plain = true
+    if (mine > 0) k.loose = [pass, mine]
+  }
+  k.value = value
+  k.pass = ref && !k.held ? (value.id === placed ? -1 : pass) : 0
   return value
 }
 `,
@@ -1169,6 +1389,66 @@ export function graphToApp(scene: any): GraphToAppResult {
     [appInputs, codeInputs].some((table) =>
       Object.keys(table).some((target) => (table[target] || []).some((i) => !i.inline && i.source === id))
     )
+  /** A field as the scene states it: its text, the app's own (`otherwise`) when the node says nothing; null when wired. */
+  const stated = (node: GraphNode, field: string, otherwise: string): string | null =>
+    (appInputs[node.id] || []).some((i) => i.field === field)
+      ? null
+      : node.config[field] === undefined || node.config[field] === null
+        ? otherwise
+        : String(node.config[field])
+  /** The largest zoom a Zoom & Pan node states, at least 1 (the app's own where it states none); 0 when one is wired or no number. */
+  const zoomOf = (node: GraphNode): number => {
+    let k = 1
+    for (const key of ['zoomStart', 'zoomEnd']) {
+      const value = stated(node, key, key === 'zoomStart' ? '1.0' : '1.4')
+      if (value === null || (value !== '' && isNaN(Number(value)))) return 0
+      if (value !== '' && Number(value) > k) k = Number(value)
+    }
+    return k
+  }
+  /**
+   * The size a photo node is asked for its picture at, whole, by the image node or the view (`times`: its
+   * largest zoom, 0 when not known) the picture is for, as the program asked (planner.nim's planImageBounds):
+   * through the nodes between that hand a size on (a resize: its own; a quarter turn: the other way round; a
+   * view: times its zoom) to a Local Image or a Download Image node. `'0'`: no size, the photo as it comes.
+   * That is when the chain ends anywhere else (a module sizes its own picture), when a size on the way is not
+   * the scene's as written (a wired field, any other angle), and when the photo is wired straight into an
+   * image node (`direct` false), which places it itself.
+   */
+  const QUARTER = ['90', '90.0', '270', '270.0', '-90', '-90.0', '-270', '-270.0', '450', '450.0']
+  const STRAIGHT = ['0', '0.0', '180', '180.0', '-180', '-180.0', '360', '360.0', '540', '540.0']
+  const asks = (consumer: GraphNode, times: number, direct: boolean): string => {
+    if (!times) return '0'
+    let size = [0, 0]
+    let turned = false
+    let at = consumer
+    for (let hop = 0; hop < 9; hop++) {
+      const input = (appInputs[at.id] || []).filter((i) => i.field === 'image').pop()
+      if (!input || input.inline || !byId[input.source]) return '0'
+      const next = nodeOf(input.source)
+      if (next.type !== 'app' || modules[next.id]) return '0'
+      if (next.keyword === 'data/localImage' || next.keyword === 'data/downloadImage')
+        return hop > 0 || direct ? `[${size[0]}, ${size[1]}, ${turned ? 1 : 0}, ${times}, ${next.n}]` : '0'
+      if (next.keyword === 'data/resizeImage') {
+        const w = stated(next, 'width', '')
+        const h = stated(next, 'height', '')
+        if (!w || !h || !(Math.trunc(Number(w)) > 0 && Math.trunc(Number(h)) > 0)) return '0'
+        size = [Math.trunc(Number(w)), Math.trunc(Number(h))]
+        turned = false
+        times = 1
+      } else if (next.keyword === 'data/rotateImage') {
+        const by = stated(next, 'rotationDegree', '0') || ''
+        if (QUARTER.indexOf(by) >= 0) turned = !turned
+        else if (STRAIGHT.indexOf(by) < 0) return '0'
+      } else if (next.keyword === 'render/zoomPan') {
+        const k = zoomOf(next)
+        if (!k) return '0'
+        times *= k
+      } else return '0'
+      at = next
+    }
+    return '0'
+  }
   /** What an image node places its picture under beside a placement: an offset, a blend mode, set or wired. */
   const placedUnder = (node: GraphNode): boolean =>
     ['offsetX', 'offsetY'].some((key) => node.config[key] !== undefined && Number(node.config[key]) !== 0) ||
@@ -1324,10 +1604,10 @@ export function graphToApp(scene: any): GraphToAppResult {
     if (cache.inputEnabled === true && inputs) {
       return (
         `const value_${node.n} = (${params}) => {\n  const inputs = ${inputs}\n` +
-        `  return ${use('cached')}(${node.n}, ${seconds}, ${expr}, JSON.stringify(inputs), ${made('inputs')})\n}`
+        `  return ${use('cached')}(${node.n}, ${seconds}, ${expr}, JSON.stringify(inputs), ${made('inputs')}${params ? `, ${params}` : ''})\n}`
       )
     }
-    return `const value_${node.n} = (${params}) => ${use('cached')}(${node.n}, ${seconds}, ${expr}, undefined, ${made(inputs)})`
+    return `const value_${node.n} = (${params}) => ${use('cached')}(${node.n}, ${seconds}, ${expr}, undefined, ${made(inputs)}${params ? `, ${params}` : ''})`
   }
 
   /** A module's static config: its config.json defaults under what the node set (app_runtime.nim runtimeConfigFromNode). */
@@ -1494,12 +1774,16 @@ export function graphToApp(scene: any): GraphToAppResult {
       const o = keys.length > 0 ? `{ ${keys.map((key) => `${key}: ${under[key]}`).join(', ')} }` : ''
       // SVG and a UI under an offset or a blend mode are drawn into a picture first (helpers `pictureOf`).
       if (o) use('pictures')
+      // The size a photo node behind a resize, a turn or a view is asked for (`asks`).
+      const a = painted && node.config.inputImage == null ? asks(node, 1, false) : '0'
       const place = (alone: boolean): string =>
         !painted
           ? `${use('image')}(${fit}, ${picture})`
           : picture === '() => null'
             ? `${use('errorPicture', 'noImage')}()`
-            : `${use('imageP', 'image')}(${fit}, ${picture}${o ? `, ${alone}, ${o}` : alone ? ', true' : ''})`
+            : `${use('imageP', 'image')}(${fit}, ${picture}${
+                a !== '0' ? `, ${alone}, ${o || 'undefined'}, ${a}` : o ? `, ${alone}, ${o}` : alone ? ', true' : ''
+              })`
       // Asked for its picture: placed in the one wired into `inputImage`, or in a clear one (drawnValue).
       if (isValue) lines.push(drawnValue(node, place(false)))
       if (isFlow) lines.push(fn(`flow_${node.n}`, [stepped(place(sole), wired ? 'wired' : ''), after()]))
@@ -1597,6 +1881,29 @@ export function graphToApp(scene: any): GraphToAppResult {
             after(),
           ])
         )
+    } else if (node.type === 'app' && node.keyword === 'render/zoomPan') {
+      let picture = '() => null'
+      const rest: GraphInput[] = []
+      for (const input of ordered(appInputs[node.id])) {
+        if (input.field === 'image' && input.inline) picture = `() => ${producer(input)}`
+        else if (input.field === 'image') {
+          valueNodes[input.source] = true
+          picture = `value_${nodeOf(input.source).n}`
+        } else if (input.field !== 'inputImage') rest.push(input)
+      }
+      // How large it asks a photo node for its picture (`asks`): not when it
+      // draws into a picture it is handed.
+      const a =
+        node.config.inputImage == null && !(appInputs[node.id] || []).some((i) => i.field === 'inputImage')
+          ? asks(node, zoomOf(node), true)
+          : '0'
+      const config: Record<string, any> = { ...node.config }
+      delete config.image
+      delete config.inputImage
+      const inputs = inputsOf(rest)
+      const draw = `${use('zoomPan')}(${node.n}, ${over(lit(config), inputs)}, ${picture}, ${a})`
+      if (isValue) lines.push(drawnValue(node, draw))
+      if (isFlow) lines.push(fn(`flow_${node.n}`, [stepped(draw, inputs), after()]))
     } else if (node.type === 'app' && PICTURES.indexOf(node.keyword) >= 0) {
       const inputs = inputsOf(appInputs[node.id])
       const config: Record<string, any> = { ...node.config }
@@ -1620,7 +1927,9 @@ export function graphToApp(scene: any): GraphToAppResult {
       )
         fail(node, 'Download Image with a state key for its metadata: not written as an app yet.')
       const inputs = inputsOf(appInputs[node.id])
-      lines.push(valueOf(node, 'fit', inputs, (given) => `${use('download')}(fit, ${over(lit(node.config), given)})`))
+      lines.push(
+        valueOf(node, 'fit', inputs, (given) => `${use('download')}(${node.n}, fit, ${over(lit(node.config), given)})`)
+      )
       if (isFlow) lines.push(fn(`flow_${node.n}`, [after()]))
     } else if (node.type === 'app' && node.keyword === 'data/localImage') {
       const inputs = inputsOf(appInputs[node.id])
@@ -1836,7 +2145,7 @@ export function graphToApp(scene: any): GraphToAppResult {
 
   // ---- the files
   let helpers = "// What this scene's graph needed around its nodes (docs/graph-to-app.md).\n"
-  if (used.paint || used.image) helpers += `const SCALED = ${scaled ? 'true' : 'false'}\n`
+  if (used.paint || used.image || used.keep) helpers += `const SCALED = ${scaled ? 'true' : 'false'}\n`
   // Without their comments (they are in this file, and docs/graph-to-app.md
   // says what each does): a device parses the helpers at every scene start.
   for (const name of Object.keys(HELPERS)) {
