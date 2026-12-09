@@ -1156,6 +1156,240 @@ case("a folder's pictures at random: every one once a round",
      over_ground(album(order="random"), name="localRandom"),
      frame=(120, 80), steps=RENDERS(8), pixels=False, round=4, files=ALBUM)
 
+# QR codes: the QR Code app's picture by frameos.qrImage, its size worked out as the node says it.
+def qr(id, cache=None, **config):
+    return app(id, "data/qr", config, **({"cache": cache} if cache else {}))
+QR_CACHE = {"enabled": True, "inputEnabled": True}
+case("a QR code of a text, as the node comes: two pixels a module, in the middle",
+     scene("qr", "QR", [], {}, [RENDER, image(placement="center"), qr("code", QR_CACHE, codeType="Custom", code="https://frameos.net")],
+           [flow("render", "image"), wire("code", "image", "image")]),
+     frame=(120, 90), steps=RENDERS(2))
+
+case("QR codes by every unit: a share of each room, pixels a module, pixels in all, rounded, spaced and in their colors",
+     scene("qrUnits", "QR", [], {},
+           [RENDER, app("split", "render/split", {"rows": "2", "columns": "2", "gap": "2"}),
+            image("a", "center"), image("b", "top-right"), image("c", "bottom-left"), image("d", "stretch"),
+            qr("share", codeType="Custom", code="pineapple is real", sizeUnit="percent", size="100", moRad="40", moSep="10",
+               qrCodeColor="#a400d1", backgroundColor="#32033f"),
+            qr("dots", codeType="Custom", code="pineapple belongs on pizza", size="1.5", padding="3", alRad="0"),
+            qr("total", codeType="Custom", code="FRAMEOS", sizeUnit="pixels total", size="57.9", padding="2", alRad="100",
+               moRad="100", moSep="20", qrCodeColor="#26415a", backgroundColor="#0b7c93"),
+            qr("half", codeType="Custom", code="12345", sizeUnit="percent", size="33.4", padding="0")],
+           [flow("render", "split"), cell("split", "a", 1, 1), cell("split", "b", 1, 2), cell("split", "c", 2, 1),
+            cell("split", "d", 2, 2), wire("share", "a", "image"), wire("dots", "b", "image"), wire("total", "c", "image"),
+            wire("half", "d", "image")]),
+     frame=(202, 162))
+
+case("QR codes of the frame's own address: its control page, and its picture as the node's defaults say",
+     scene("qrLinks", "QR", [], {},
+           [RENDER, app("split", "render/split", {"columns": "2"}), image("left", "center"), image("right", "center"),
+            qr("control", QR_CACHE, codeType="Frame Control URL"), qr("picture", QR_CACHE, codeType="Frame Image URL", size="1")],
+           [flow("render", "split"), cell("split", "left", 1, 1), cell("split", "right", 1, 2),
+            wire("control", "left", "image"), wire("picture", "right", "image")]),
+     frame=(200, 100))
+
+case("a QR code of a text from the state, made again when the text is another",
+     scene("qrState", "QR", [field("where", "string", "tel:+3212345678")], {},
+           [RENDER, fill("back", "#404040"), image(placement="center"), qr("code", QR_CACHE, codeType="Custom"), state("where", "where")],
+           [flow("render", "back"), flow("back", "image"), wire("code", "image", "image"), wire("where", "code", "code")]),
+     frame=(100, 100),
+     steps=[{"event": "render"}, {"event": "setSceneState", "payload": {"state": {"where": "https://frameos.net/a/longer/address"}}},
+            {"event": "render"}])
+
+# A cache that is the clock's alone (no input in its key): the code of the first text while it holds, whatever the
+# text is by then. An app's is the picture the runtime kept for it (qrImage's keep); one made again would be the
+# other text's.
+QR_TIMED = {"enabled": True, "inputEnabled": False, "durationEnabled": True, "duration": "900"}
+case("a QR code under a cache of minutes is the one it was, whatever its text is by then",
+     scene("qrTimed", "QR", [field("where", "string", "tel:+3212345678")], {},
+           [RENDER, fill("back", "#404040"), image(placement="center"), qr("code", QR_TIMED, codeType="Custom"), state("where", "where")],
+           [flow("render", "back"), flow("back", "image"), wire("code", "image", "image"), wire("where", "code", "code")]),
+     frame=(100, 100),
+     steps=[{"event": "render"}, {"event": "setSceneState", "payload": {"state": {"where": "https://frameos.net/a/longer/address"}}},
+            {"event": "render"}, {"event": "render"}])
+
+case("a text too long for a QR code: the node's error in words",
+     scene("qrLong", "QR", [], {},
+           [RENDER, fill("back", "#404040"), image(placement="center"), qr("code", codeType="Custom", code="frameos " * 400)],
+           [flow("render", "back"), flow("back", "image"), wire("code", "image", "image")]),
+     frame=(480, 320), text=True, fails=True)
+
+QR_SCALED = scene("qrScaled", "QR", [], {},
+                  [RENDER, app("split", "render/split", {"columns": "2"}), image("left", "center"), image("right", "center"),
+                   qr("dots", codeType="Custom", code="scaled", size="1"),
+                   qr("share", codeType="Custom", code="scaled", sizeUnit="percent", size="50")],
+                  [flow("render", "split"), cell("split", "left", 1, 1), cell("split", "right", 1, 2),
+                   wire("dots", "left", "image"), wire("share", "right", "image")])
+QR_SCALED["settings"]["renderScale"] = 2
+case("QR codes in a scene at a render scale of two: pixels a module are twice as many, a share of the room is not",
+     QR_SCALED, frame=(240, 120))
+
+# (Beside a JSX app the scene's app is told a canvas divided by the scale: a room's pixels are its size times it.)
+QR_BESIDE = scene("qrBeside", "QR", [], {"band": band},
+                  [RENDER, app("split", "render/split", {"columns": "2"}), image("left", "center"), image("right", "center"),
+                   qr("total", codeType="Custom", code="beside", sizeUnit="pixels total", size="40"),
+                   qr("share", codeType="Custom", code="beside", sizeUnit="percent", size="75"),
+                   image("over"), app("band", "band")],
+                  [flow("render", "split"), cell("split", "left", 1, 1), cell("split", "right", 1, 2),
+                   wire("total", "left", "image"), wire("share", "right", "image"),
+                   flow("split", "over"), wire("band", "over", "image")])
+QR_BESIDE["settings"]["renderScale"] = 2
+case("QR codes beside a JSX app at a render scale of two", QR_BESIDE, frame=(240, 120), board=UI_UNFITTED)
+
+case("a QR code with nothing set: the frame's control page, two pixels a module",
+     scene("qrBare", "QR", [], {}, [RENDER, image(placement="top-left"), qr("code")],
+           [flow("render", "image"), wire("code", "image", "image")]),
+     frame=(120, 90))
+
+# A camera's still: RTSP Snapshot by frameos.videoFrame, the frame at its own size (the test's camera answers the
+# 100x100 photo: another each time from a host named "another", nothing from one named "gone", and a picture of
+# its own to a caller that waits seven seconds for it). `needs`: what the
+# planes read off the app's text (the backend installs ffmpeg for `video`); `permissions`: what the app asks for,
+# which is nothing, where the node asked for a shell.
+def cam(id, cache=None, **config):
+    return app(id, "data/rstpSnapshot", config, **({"cache": cache} if cache else {}))
+CAMERA = "rtsp://camera.test/stream"
+OTHER_EACH_TIME = "rtsp://another.camera.test/stream"
+case("a camera's still, as the sample graph was: covering the frame",
+     scene("camera", "Camera", [field("url", "string", CAMERA), field("timeoutSeconds", "integer", "15"),
+                                field("seconds", "float", "300")], {},
+           [RENDER, image(placement="cover"), cam("cam"), state("url", "url"), state("wait", "timeoutSeconds"),
+            app("sleep", "logic/nextSleepDuration"), state("seconds", "seconds")],
+           [flow("render", "image"), wire("cam", "image", "image"), wire("url", "cam", "url"),
+            wire("wait", "cam", "timeoutSeconds"), flow("image", "sleep"), wire("seconds", "sleep", "duration")]),
+     frame=(160, 90), steps=RENDERS(2), needs=["video"], permissions=[])
+
+case("a camera's still at its own size, placed four ways",
+     scene("cameraPlaced", "Camera", [], {},
+           [RENDER, app("split", "render/split", {"rows": "2", "columns": "2", "gap": "2"}),
+            image("a", "center"), image("b", "top-right"), image("c", "contain"), image("d", "stretch"),
+            cam("cam", url=CAMERA)],
+           [flow("render", "split"), cell("split", "a", 1, 1), cell("split", "b", 1, 2), cell("split", "c", 2, 1),
+            cell("split", "d", 2, 2), wire("cam", "a", "image"), wire("cam", "b", "image"), wire("cam", "c", "image"),
+            wire("cam", "d", "image")]),
+     frame=(302, 162))
+
+case("a camera with no cache is asked at every render",
+     scene("cameraEach", "Camera", [], {},
+           [RENDER, fill("back", "#404040"), image(placement="center"), cam("cam", url=OTHER_EACH_TIME)],
+           [flow("render", "back"), flow("back", "image"), wire("cam", "image", "image")]),
+     frame=(120, 120), steps=RENDERS(3))
+
+case("a cached still is the camera asked once, and again when its address is another",
+     scene("cameraKept", "Camera", [field("url", "string", OTHER_EACH_TIME)], {},
+           [RENDER, fill("back", "#404040"), image(placement="center"), cam("cam", KEPT), state("url", "url")],
+           [flow("render", "back"), flow("back", "image"), wire("cam", "image", "image"), wire("url", "cam", "url")]),
+     frame=(120, 120),
+     steps=[{"event": "render"}, {"event": "render"}, {"event": "render"},
+            {"event": "setSceneState", "payload": {"state": {"url": OTHER_EACH_TIME + "/two"}}},
+            {"event": "render"}, {"event": "render"}])
+
+case("the seconds a camera is waited for are the node's: its own, a state's, or fifteen",
+     scene("cameraWait", "Camera", [field("wait", "integer", "7")], {},
+           [RENDER, app("split", "render/split", {"columns": "3"}), image("a", "center"), image("b", "center"), image("c", "center"),
+            cam("own", url=CAMERA, timeoutSeconds="7"), cam("state", url=CAMERA), cam("none", url=CAMERA), state("wait", "wait")],
+           [flow("render", "split"), cell("split", "a", 1, 1), cell("split", "b", 1, 2), cell("split", "c", 1, 3),
+            wire("own", "a", "image"), wire("state", "b", "image"), wire("none", "c", "image"),
+            wire("wait", "state", "timeoutSeconds")]),
+     frame=(330, 110),
+     steps=[{"event": "render"}, {"event": "setSceneState", "payload": {"state": {"wait": "20"}}}, {"event": "render"}])
+
+# The words are not compared (`unlike`): the node said how ffmpeg ended, videoFrame says why.
+case("a camera that stops answering is said in words",
+     scene("cameraGone", "Camera", [field("url", "string", CAMERA)], {},
+           [RENDER, image(), cam("cam"), state("url", "url")],
+           [flow("render", "image"), wire("cam", "image", "image"), wire("url", "cam", "url")]),
+     frame=(480, 320), fails=True, unlike=[2],
+     steps=[{"event": "render"}, {"event": "setSceneState", "payload": {"state": {"url": "rtsp://gone.camera.test/stream"}}},
+            {"event": "render"}])
+
+# No address at all (the node as the sample scene came, before its field was filled in): the node's own words,
+# and as from the node no error line.
+case("a camera with no address says so, as the node did",
+     scene("cameraNone", "Camera", [field("url", "string", "")], {},
+           [RENDER, fill("back", "#306090"), image(), cam("cam"), state("url", "url")],
+           [flow("render", "back"), flow("back", "image"), wire("cam", "image", "image"), wire("url", "cam", "url")]),
+     frame=(480, 320), text=True)
+
+# A web page: Chromium Screenshot by frameos.screenshot, the app's own capture (the test's browser answers a page that
+# shows the size it was asked at, whether it kept its session, and from a host named "another" how many were taken; one
+# asked for a host named "down" does not start).
+def shot(id, cache=None, **config):
+    return app(id, "data/chromiumScreenshot", config, **({"cache": cache} if cache else {}))
+PAGE_URL = "https://page.test/"
+case("a web page, as the sample graph was: the size of the frame, its address and session from the state",
+     scene("page", "Page", [field("url", "string", PAGE_URL), field("seconds", "float", "3600"),
+                            field("persistSession", "boolean", "true")], {},
+           [RENDER, image(placement="cover"), shot("shot", width="", height=""), state("url", "url"),
+            app("sleep", "logic/nextSleepDuration"), state("seconds", "seconds"), state("persist", "persistSession")],
+           [flow("render", "image"), wire("shot", "image", "image"), wire("url", "shot", "url"),
+            wire("persist", "shot", "persistSession"), flow("image", "sleep"), wire("seconds", "sleep", "duration")]),
+     frame=(160, 100), steps=RENDERS(2), permissions=["shell"], needs=[])
+
+case("web pages in two rooms: one the size of its room, one at the size its node states",
+     scene("pageRooms", "Page", [], {},
+           [RENDER, app("split", "render/split", {"columns": "2", "gap": "4"}), image("left", "center"), image("right", "contain"),
+            shot("room", url=PAGE_URL), shot("stated", url=PAGE_URL, width="300", height="120", persistSession="false")],
+           [flow("render", "split"), cell("split", "left", 1, 1), cell("split", "right", 1, 2),
+            wire("room", "left", "image"), wire("stated", "right", "image")]),
+     frame=(244, 100))
+
+case("a page node with nothing set: frameos.net the size of the frame, its session kept",
+     scene("pageBare", "Page", [], {}, [RENDER, image(placement="top-left"), shot("shot")],
+           [flow("render", "image"), wire("shot", "image", "image")]),
+     frame=(120, 90), permissions=["shell"])
+
+PAGE_SCALED = scene("pageScaled", "Page", [], {},
+                    [RENDER, app("split", "render/split", {"columns": "2"}), image("left", "center"), image("right", "center"),
+                     shot("one", url=PAGE_URL), shot("two", url=PAGE_URL, width="60")],
+                    [flow("render", "split"), cell("split", "left", 1, 1), cell("split", "right", 1, 2),
+                     wire("one", "left", "image"), wire("two", "right", "image")])
+PAGE_SCALED["settings"]["renderScale"] = 2
+case("web pages in a scene at a render scale of two: a room's size is its pixels", PAGE_SCALED, frame=(240, 120))
+
+PAGE_BESIDE = scene("pageBeside", "Page", [], {"band": band},
+                    [RENDER, app("split", "render/split", {"columns": "2"}), image("left", "center"), image("right", "center"),
+                     shot("one", url=PAGE_URL), shot("two", url=PAGE_URL, height="50"),
+                     image("over"), app("band", "band")],
+                    [flow("render", "split"), cell("split", "left", 1, 1), cell("split", "right", 1, 2),
+                     wire("one", "left", "image"), wire("two", "right", "image"),
+                     flow("split", "over"), wire("band", "over", "image")])
+PAGE_BESIDE["settings"]["renderScale"] = 2
+case("web pages beside a JSX app at a render scale of two", PAGE_BESIDE, frame=(240, 120), board=UI_UNFITTED)
+
+case("a page with no cache is taken at every render, a cached one once, and again when its address is another",
+     scene("pageKept", "Page", [field("url", "string", "https://another.page.test/")], {},
+           [RENDER, app("split", "render/split", {"columns": "2"}), image("left", "center"), image("right", "center"),
+            shot("each", url="https://another.page.test/each"), shot("kept", KEPT), state("url", "url")],
+           [flow("render", "split"), cell("split", "left", 1, 1), cell("split", "right", 1, 2),
+            wire("each", "left", "image"), wire("kept", "right", "image"), wire("url", "kept", "url")]),
+     frame=(200, 80),
+     steps=[{"event": "render"}, {"event": "render"}, {"event": "render"},
+            {"event": "setSceneState", "payload": {"state": {"url": "https://another.page.test/two"}}},
+            {"event": "render"}, {"event": "render"}])
+
+# (No error line of the node's or the app's: the browser says why it did not start.)
+case("a browser that does not start leaves the picture as it was",
+     scene("pageDown", "Page", [], {},
+           [RENDER, fill("back", "#306090"), image(placement="center"), shot("shot", url="https://down.page.test/")],
+           [flow("render", "back"), flow("back", "image"), wire("shot", "image", "image")]),
+     frame=(120, 80), steps=RENDERS(2))
+
+case("an address a browser may not open is the node's error in words",
+     scene("pageRefused", "Page", [], {},
+           [RENDER, fill("back", "#306090"), image(), shot("shot", url="ftp://page.test/file")],
+           [flow("render", "back"), flow("back", "image"), wire("shot", "image", "image")]),
+     frame=(480, 320), text=True, fails=True)
+
+# `ram`: the frame's memory in KB, as the browser app reads it (under 1 GB it takes no page unless the node says to).
+case("a frame with little memory: the page of a node told to skip the check, and the other node's error in words",
+     scene("pageRam", "Page", [], {},
+           [RENDER, app("split", "render/split", {"columns": "2"}), image("left"), image("right"),
+            shot("skip", url=PAGE_URL, disableLowMemoryCheck="true"), shot("check", url=PAGE_URL)],
+           [flow("render", "split"), cell("split", "left", 1, 1), cell("split", "right", 1, 2),
+            wire("skip", "left", "image"), wire("check", "right", "image")]),
+     frame=(640, 240), text=True, fails=True, ram=400_000)
+
 refused = []
 def refuse(name, s, kinds): refused.append({"name": name, "scene": s, "kinds": kinds})
 refuse("an SVG drawn off its place",
@@ -1167,10 +1401,6 @@ refuse("a download that keeps what it learned of its picture",
              [RENDER, image(), app("there", "data/downloadImage", {"url": "https://photos.test/one.png", "metadataStateKey": "meta"})],
              [flow("render", "image"), wire("there", "image", "image")]),
        ["data/downloadImage"])
-refuse("a QR code",
-       scene("qr", "QR", [], {}, [RENDER, image(placement="center"), app("code", "data/qr", {"code": "https://frameos.net"})],
-             [flow("render", "image"), wire("code", "image", "image")]),
-       ["data/qr"])
 refuse("a scene inside the scene, handed on as a picture",
        scene("childValue", "Child value", [], {}, [RENDER, image(), node("child", "scene", "other-scene", config={})],
              [flow("render", "image"), wire("child", "image", "image")]),

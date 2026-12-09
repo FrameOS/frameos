@@ -93,6 +93,29 @@ proc probe(permissions: JsonNode, config = ""): string =
     "fields": [{"name": "url", "type": "string", "value": ""}, {"name": "answer", "type": "json", "value": ""}],
     "apps": {"probe": {"sources": {"app.tsx": ProbeApp, "config.json": file}}}}])
 
+# An app that takes its page once and keeps it (`keep`), and says what a
+# failure was (`soft`).
+const KeeperApp = """
+let kept = null
+export function get(app) {
+  if (!kept) {
+    const shot = frameos.screenshot(app.state.url, { keep: true })
+    frameos.setState('answer', { soft: shot.soft ?? null, error: shot.error ?? null, image: !!shot.image })
+    kept = shot.image
+  }
+  frameos.setState('held', kept ? frameos.hasImage(kept) : false)
+  return kept || <div className="w-full h-full bg-black" />
+}
+"""
+
+proc keeper(): string =
+  $(%*[{"id": "tests/screenshot/keeper", "name": "keeper", "app": "keeper",
+    "settings": {"backgroundColor": "#000000"},
+    "fields": [{"name": "url", "type": "string", "value": ""}, {"name": "answer", "type": "json", "value": ""},
+      {"name": "held", "type": "boolean", "value": "false"}],
+    "apps": {"keeper": {"sources": {"app.tsx": KeeperApp, "config.json": $(%*{"name": "Keeper", "category": "data",
+      "permissions": ["shell"], "output": [{"name": "image", "type": "image"}]})}}}}])
+
 proc start(scenes: string, state: JsonNode, width = 200, height = 100): FrameScene =
   logged = @[]
   let inputs = parseInterpretedSceneInputs(scenes, SceneFiles(kind: sfResident))
@@ -214,6 +237,37 @@ suite "frameos.screenshot: the Chromium screenshot app's capture, for an app wit
     discard scene.draw()
     check scene.state{"answer"} == %*{"width": nil, "height": nil, "error": "Chromium browser is not available",
       "image": false}
+
+  test "keep holds the page for later renders: the browser is asked once":
+    let scene = start(keeper(), %*{"url": "https://203.0.113.7/board"})
+    var image = scene.draw()
+    check scene.state{"answer"} == %*{"soft": nil, "error": nil, "image": true}
+    check scene.state{"held"}.getBool()
+    check blue(image[3, 3]) and blue(image[196, 96])
+    for _ in 0 ..< 3:
+      image = scene.draw()
+      check scene.state{"held"}.getBool()
+      check blue(image[3, 3]) and blue(image[196, 96])
+    check scripts.len == 1
+    check errors().len == 0
+
+  test "soft says the browser failed and not the request":
+    # A browser that does not come up: what was drawn before may stay.
+    browserUp = false
+    var scene = start(keeper(), %*{"url": "https://203.0.113.7/"})
+    discard scene.draw()
+    check scene.state{"answer"} == %*{"soft": true, "error": "Chromium browser is not available", "image": false}
+    # An address that is no page's, and a frame with too little memory: worth saying.
+    browserUp = true
+    scene = start(keeper(), %*{"url": "ftp://203.0.113.7/"})
+    discard scene.draw()
+    check scene.state{"answer"}{"soft"} == %false
+    check scene.state{"answer"}{"error"}.getStr().len > 0
+    ramKb = 400_000
+    scene = start(keeper(), %*{"url": "https://203.0.113.7/"})
+    discard scene.draw()
+    check scene.state{"answer"}{"soft"} == %false
+    check "at least 1GB of RAM" in scene.state{"answer"}{"error"}.getStr()
 
 suite "the frame's guard on what a cloud sends":
   test "a scene with an app that asks for \"shell\" is not loaded from a cloud":

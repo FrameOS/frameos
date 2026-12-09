@@ -30,6 +30,7 @@ import frameos/utils/place_image
 import frameos/utils/resample
 import frameos/utils/svg_frames
 import frameos/utils/qr
+import frameos/utils/url
 import frameos/utils/text
 import frameos/utils/split_cells
 import frameos/utils/canvas_log
@@ -3608,7 +3609,7 @@ when not defined(frameosEmbedded) and not defined(frameosWasm):
     JS_FreeValue(ctx, value)
 
   proc jsScreenshot(ctx: ptr JSContext, url: JSValue, options: JSValue): JSValue {.nimcall.} =
-    ## `frameos.screenshot(url, {width, height, persistSession, lowMemory})`:
+    ## `frameos.screenshot(url, {width, height, persistSession, lowMemory, keep})`:
     ## a web page as a picture, taken by the headless Chromium that the
     ## Chromium screenshot app runs. It IS that app's capture
     ## (apps/data/chromiumScreenshot `capture`): the browser's install, its
@@ -3626,14 +3627,18 @@ when not defined(frameosEmbedded) and not defined(frameosWasm):
       return jsNull(ctx)
     var
       asked: array[2, int]
-      persistSession, lowMemory = false
+      persistSession, lowMemory, keep = false
     if jsIsObject(options):
       asked[0] = clamp(jsOptionInt(ctx, options, "width", 0), 0, 8192)
       asked[1] = clamp(jsOptionInt(ctx, options, "height", 0), 0, 8192)
       persistSession = jsOptionFlag(ctx, options, "persistSession")
       lowMemory = jsOptionFlag(ctx, options, "lowMemory")
+      keep = jsOptionFlag(ctx, options, "keep")
     var error = NoShellGrant
     var image: Image
+    # `soft`: the browser or the capture failed, not the request (the app's
+    # `capture`): the node kept what its canvas held then, and an app may.
+    var soft = false
     if e.runtime.shellGrant:
       let
         context = e.context
@@ -3654,16 +3659,17 @@ when not defined(frameosEmbedded) and not defined(frameosWasm):
           e.runtime.browser = browser
         browser.appConfig.url = toNimString(ctx, url)
         browser.appConfig.persistSession = persistSession
-        var soft = false
         error = ""
         image = browser_app.capture(browser, width, height, error, soft)
       except CatchableError as failure:
         error = failure.msg
         image = nil
     if image.isNil:
-      return jsonToJS(ctx, %*{"image": newJNull(), "error": error})
-    jsonToJS(ctx, %*{"image": e.runtime.storeTransientImageJson(image), "width": image.width,
-      "height": image.height})
+      return jsonToJS(ctx, %*{"image": newJNull(), "error": error, "soft": soft})
+    # `keep`: held for later renders, as fetchImage's keep holds a photo.
+    let reference =
+      if keep: e.runtime.storeKeptImageJson(e.owner, image) else: e.runtime.storeTransientImageJson(image)
+    jsonToJS(ctx, %*{"image": reference, "width": image.width, "height": image.height})
 
 const MaxCanvases = 4
   ## Canvases an app may draw into at once; a fifth key lets the oldest go.
@@ -3981,6 +3987,35 @@ proc jsPicture(ctx: ptr JSContext, numbers: JSValue, color: JSValue): JSValue {.
     return jsonToJS(ctx, e.runtime.storeTransientImageJson(image))
   except CatchableError as err:
     e.drawingFailed("picture", err)
+    return jsNull(ctx)
+
+proc jsQrImage(ctx: ptr JSContext, size: JSValue, words: JSValue, numbers: JSValue): JSValue {.nimcall.} =
+  ## `frameos.qrImage(text, options)`: a QR code as a picture of this render,
+  ## as the QR Code app makes it (utils/image.nim qrPicture, which is the
+  ## app's): whole pixels a module, a quiet zone, two colors, the finder
+  ## patterns and the modules rounded and spaced. `size` is its side in the
+  ## panel's pixels as the app worked it out (truncated here, as the app
+  ## truncated its own); `words` the text and the two colors; `numbers`
+  ## whether the size is one module's, the padding, the three percentages
+  ## and the link: 1 the frame's control page, 2 its picture, in place of
+  ## the text. That is the frame's own address with the access key it takes
+  ## (utils/url.nim frameLink): drawn, and never handed to the app as text.
+  ## The last of `numbers`: kept for later renders (`keep`), as a photo is.
+  let e = env(ctx)
+  if e == nil:
+    return jsNull(ctx)
+  var n: array[7, float32]
+  readNumbers(ctx, numbers, n)
+  try:
+    let code =
+      if n[5] != 0: frameLink(e.owner.frameConfig, n[5] == 1, primaryIpAddress())
+      else: wordAt(ctx, words, 0)
+    let image = qrPicture(code, toNimFloat(ctx, size), n[0] != 0, n[1].int,
+      parseHtmlColor(wordAt(ctx, words, 1)), parseHtmlColor(wordAt(ctx, words, 2)), n[2], n[3], n[4])
+    return jsonToJS(ctx,
+      if n[6] != 0: e.runtime.storeKeptImageJson(e.owner, image) else: e.runtime.storeTransientImageJson(image))
+  except CatchableError as err:
+    e.drawingFailed("qrImage", err)
     return jsNull(ctx)
 
 proc jsDrawText(ctx: ptr JSContext, id: JSValue, words: JSValue, numbers: JSValue): JSValue {.nimcall.} =
@@ -4536,6 +4571,10 @@ const appJsPrelude* = compactJs("""
       ({ width: +s.slice(0, i), height: +s.slice(i + 1) }),
     qr: (text, s = jsQr(String(text ?? "")), i = s.indexOf(" ")) =>
       i < 0 ? null : { size: +s.slice(0, i), path: s.slice(i + 1) },
+    qrImage: (text, o = {}) => jsQrImage(Number(o.size || o.module || 4),
+      [String(text ?? ""), o.color || "#000000", o.background || "#ffffff"],
+      [o.size ? 0 : 1, o.padding ?? 1, o.finderRadius || 0, o.moduleRadius || 0, o.moduleGap || 0,
+        o.link == "control" ? 1 : o.link == "image" ? 2 : 0, o.keep ? 1 : 0]),
     fetchText: (url) => jsFetchText(String(url || "")),
     fetchJson: (url) => jsFetchJson(String(url || "")),
     httpRequest: (url, options) => __frameosAnswer(
@@ -4943,6 +4982,7 @@ proc registerAppNatives(js: var QuickJS) =
   js.registerFunction("jsCanvasClear", jsCanvasClear)
   js.registerFunction("jsDrawText", jsDrawText)
   js.registerFunction("jsPlaceImage", jsPlaceImage)
+  js.registerFunction("jsQrImage", jsQrImage)
   when not defined(frameosEmbedded):
     js.registerFunction("jsTransfer", jsTransfer)
   when not defined(frameosEmbedded) and not defined(frameosWasm):

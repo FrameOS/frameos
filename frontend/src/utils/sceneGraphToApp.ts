@@ -55,7 +55,22 @@ const DRAWING = [
   'render/zoomPan',
 ]
 // The built-in apps whose value is a picture made of what they are given.
-const PICTURES = ['data/newImage', 'data/resizeImage', 'data/rotateImage']
+const PICTURES = [
+  'data/newImage',
+  'data/resizeImage',
+  'data/rotateImage',
+  'data/qr',
+  'data/rstpSnapshot',
+  'data/chromiumScreenshot',
+]
+const MAKES: Record<string, string> = {
+  'data/newImage': 'newImage',
+  'data/resizeImage': 'resize',
+  'data/rotateImage': 'rotate',
+  'data/qr': 'qr',
+  'data/rstpSnapshot': 'snapshot',
+  'data/chromiumScreenshot': 'screenshot',
+}
 const CELL = /^render_functions\[(\d+)\]\[(\d+)\]$/
 
 // ---------------------------------------------------------------- helpers
@@ -657,6 +672,102 @@ export const resize = (c) => {
 }
 `,
   },
+  qr: {
+    needs: ['pictures', 'read', 'errorPicture'],
+    code: `// QR Code: the code as a picture (frameos.qrImage: the app's own code), as
+// large as the node says: a share of the smaller side of its room, or pixels
+// a module or in all, those two larger by the render scale. The frame's own
+// address is the runtime's to write: the app names which, and gets a picture.
+// Under the node's cache the runtime keeps it for the app (cached).
+export const qr = (c) => {
+  const s = SCALED ? app.frame.scale || 1 : 1
+  const kind = read(c.codeType, 's', 'Frame Control URL')
+  const unit = read(c.sizeUnit, 's', 'pixels per dot')
+  const [, , W, H] = here()
+  const size = read(c.size, 'f', 2)
+  const side =
+    unit == 'percent' ? (size / 100) * Math.min(Math.round(W * s), Math.round(H * s)) : size * (app.frame.scale || 1)
+  const text = read(c.code, 's', '')
+  const hold = keeping && !keptNow
+  const v = api.qrImage(text, {
+    [unit == 'pixels per dot' ? 'module' : 'size']: side,
+    padding: read(c.padding, 'i', 1),
+    color: read(c.qrCodeColor, 's', '#000000'),
+    background: read(c.backgroundColor, 's', '#ffffff'),
+    finderRadius: read(c.alRad, 'f', 30),
+    moduleRadius: read(c.moRad, 'f', 0),
+    moduleGap: read(c.moSep, 'f', 0),
+    link: kind == 'Frame Control URL' ? 'control' : kind == 'Frame Image URL' ? 'image' : '',
+    keep: hold,
+  })
+  if (v && hold) keptNow = v.id
+  // No picture is a text too long for a code (frameos.qrImage said so in the
+  // log): the node's error in words, its length in bytes as the app counted.
+  return (
+    v ||
+    errorPicture(
+      'Too much text for a QR code: ' + encodeURIComponent(text).replace(/%../g, '.').length + ' characters'
+    )
+  )
+}
+`,
+  },
+  snapshot: {
+    needs: ['pictures', 'read', 'errorPicture', 'keep'],
+    code: `// RTSP Snapshot: one frame of a camera's stream at the stream's own size, as
+// the node's ffmpeg gave it (videoFrame's \`whole\`), for the image node it
+// feeds to place. Under the node's cache the runtime keeps it for the app
+// (cached). Written frameos.videoFrame: the planes read a scene's text for
+// that call to know the scene needs ffmpeg.
+export const snapshot = (c) => {
+  const url = read(c.url, 's', '')
+  if (!url) return errorPicture('no URL configured')
+  const hold = keeping && !keptNow
+  const v = frameos.videoFrame(url, {
+    whole: true,
+    timeout: read(c.timeoutSeconds, 'i', 15),
+    keep: hold,
+  })
+  if (v.image) {
+    if (hold) keptNow = v.image.id
+    return v.image
+  }
+  api.error('No picture from the camera: ' + v.error)
+  return errorPicture('No picture from the camera.\\n' + v.error)
+}
+`,
+  },
+  screenshot: {
+    needs: ['pictures', 'read', 'errorPicture', 'keep'],
+    code: `// Chromium Screenshot: a web page as a picture, by the browser the node ran
+// (frameos.screenshot: the app's own capture), the size of the node's room
+// unless the node states one. Under the node's cache the runtime keeps it
+// for the app (cached). A browser that failed (\`soft\`: it said why in the
+// log) leaves the picture as it was: a picture of nothing, where the node
+// handed on its canvas. A page that may not be opened is the error in
+// words, as the node drew it.
+// Written frameos.screenshot: the planes read a scene's text for that call
+// (the "shell" permission the app asks for).
+export const screenshot = (c) => {
+  const s = SCALED ? app.frame.scale || 1 : 1
+  const [, , W, H] = here()
+  const hold = keeping && !keptNow
+  const v = frameos.screenshot(read(c.url, 's', 'https://frameos.net/'), {
+    width: read(c.width, 'i', 0) || Math.round(W * s),
+    height: read(c.height, 'i', 0) || Math.round(H * s),
+    persistSession: read(c.persistSession, 'b', true),
+    lowMemory: read(c.disableLowMemoryCheck, 'b', false),
+    keep: hold,
+  })
+  if (v && v.image) {
+    if (hold) keptNow = v.image.id
+    return v.image
+  }
+  if (v && v.soft) return api.picture(1, 1, '#000000', 0)
+  return errorPicture(v ? v.error : 'No browser runs on this frame: a web page is a picture on a Raspberry Pi')
+}
+`,
+  },
   rotate: {
     needs: ['pictures', 'read'],
     code: `// Rotate image: the picture turned about its middle (frameos.picture: the app's own code).
@@ -904,7 +1015,7 @@ export const errorPicture = (message) => {
     ...el(
       'w-full h-full bg-white text-black text-center flex flex-col justify-center leading-[1.149] p-[' +
         +(Math.max(16, m / 20) / s).toFixed(2) + 'px] text-[' + +(Math.max(16, Math.min(44, m / 24)) / s).toFixed(2) + 'px]',
-      message.split('\\n').map((line) => el('', line))
+      message.split('\\n').map((line) => el('', line || '\\u00a0'))
     ),
     words: true,
   }
@@ -1907,10 +2018,9 @@ export function graphToApp(scene: any): GraphToAppResult {
     } else if (node.type === 'app' && PICTURES.indexOf(node.keyword) >= 0) {
       const inputs = inputsOf(appInputs[node.id])
       const config: Record<string, any> = { ...node.config }
-      let make = node.keyword === 'data/resizeImage' ? 'resize' : 'rotate'
+      const make = MAKES[node.keyword] as string
       let flow = ''
       if (node.keyword === 'data/newImage') {
-        make = 'newImage'
         // What its flow draws is drawn into the picture (helpers `into`).
         if (typeof config.renderNext === 'string') flow = flowCall(config.renderNext).slice(0, -2)
         delete config.renderNext
@@ -2181,6 +2291,8 @@ export function graphToApp(scene: any): GraphToAppResult {
   }
   // Local Image's reach: a folder anywhere on the frame.
   if (used.localImage && permissions.indexOf('files') < 0) permissions.push('files')
+  // Chromium Screenshot's: a browser run on the frame.
+  if (used.screenshot && permissions.indexOf('shell') < 0) permissions.push('shell')
   const config: Record<string, any> = {
     name: String(scene.name || 'Scene'),
     category: 'data',

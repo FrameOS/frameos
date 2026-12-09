@@ -795,6 +795,12 @@ export function get(app, context) {
   module is a whole number of the panel's pixels: give the svg a side of
   `n * (size + 4) / app.frame.scale` px, `n` the largest whole number that
   fits.
+- The frame's own address as a code is
+  `frameos.qrImage(null, { link: "control" })` (its control page; `"image"`
+  is its picture): a picture for `<img src>`, holding the access key the
+  frame takes, which the app never gets as text. `frameos.qrImage(text,
+  { module, color, background })` is any text as such a picture, `module`
+  panel pixels a module.
 - White space works as in React: `{count} items` draws "42 items", and
   indenting children adds nothing.
 - Handlers: `onClick` (a tap, by finger or mouse), `onDoubleClick`,
@@ -1936,6 +1942,31 @@ declare const frameos: {
    * (about 2900 bytes).
    */
   qr(text: string): { size: number; path: string } | null;
+  /**
+   * A QR code as a picture of this render (FrameOS 2026.12.3+), as the QR Code app made it: whole pixels a module,
+   * module of them (4 without a size) or as many as fit a side of size, both in the panel's pixels
+   * (app.frame.scale times a .tsx app's); padding modules of quiet zone around it (1); color on background;
+   * the three finder patterns rounded by finderRadius, the modules rounded by moduleRadius and spaced by
+   * moduleGap, each a percentage. With link the code is the frame's own address in place of the text, with the
+   * access key it takes: its control page ("control") or its picture ("image"). The app gets the picture, never
+   * that address. keep holds the picture for later renders as fetchImage's keep does. null for a text too long
+   * for a code (about 2900 bytes).
+   */
+  qrImage(
+    text: string | null,
+    options?: {
+      size?: number;
+      module?: number;
+      padding?: number;
+      color?: string;
+      background?: string;
+      finderRadius?: number;
+      moduleRadius?: number;
+      moduleGap?: number;
+      link?: "control" | "image";
+      keep?: boolean;
+    }
+  ): FrameOSImageRef | null;
   /** Lets a picture fetchImage kept ({ keep: true }) go. False for one that was not kept, or is gone. */
   releaseImage(image: FrameOSImageRef | { image: FrameOSImageRef | null } | null): boolean;
   /** Whether a picture fetchImage or loadAssetImage kept ({ keep: true }) is still kept: the runtime lets an app's
@@ -2088,7 +2119,9 @@ declare const frameos: {
    * One frame of a video as a picture, at seconds in (0 by default), decoded at width x height (the canvas's size
    * by default, cover by default): a thumbnail, a camera's still, or a very slow movie on e-paper. keep holds it for
    * later renders as fetchImage's keep does. timeout is how many seconds it is waited for (1 to 120; 15 for a URL
-   * when not given, FrameOS 2026.12.3+): the render waits that long for a camera that does not answer.
+   * when not given, FrameOS 2026.12.3+): the render waits that long for a camera that does not answer. whole
+   * (FrameOS 2026.12.3+) is the frame at the video's own size, not scaled or cut to a box: a camera's still to place
+   * with placeImage (width and height then only bound the decode of a frame far bigger than them).
    */
   videoFrame(
     src: string,
@@ -2099,6 +2132,7 @@ declare const frameos: {
       fit?: "contain" | "cover" | "fill";
       keep?: boolean;
       timeout?: number;
+      whole?: boolean;
       storage?: string;
       headers?: Record<string, string>;
     }
@@ -2106,15 +2140,18 @@ declare const frameos: {
   /**
    * A web page as a picture (FrameOS 2026.12.3+): a headless Chromium on the frame opens url at width x height (the
    * canvas's size by default) and its screenshot comes back as { image, width, height }, or { image: null, error }.
-   * persistSession keeps the browser's cookies between calls; lowMemory skips the check for 1 GB of RAM. For an app
+   * persistSession keeps the browser's cookies between calls; lowMemory skips the check for 1 GB of RAM; keep holds
+   * the picture for later renders as fetchImage's keep does. For an app
    * whose config.json permissions have "shell", on a Raspberry Pi: the first call installs the browser (minutes),
    * every call takes seconds, and the render waits for it. null on an ESP32 and in the preview, where no browser
-   * runs. A frame managed by FrameOS Cloud loads no scene that asks for "shell".
+   * runs. A frame managed by FrameOS Cloud loads no scene that asks for "shell". soft says the browser or the
+   * capture failed and not the request (a browser that did not start, a capture that left no picture): keep what was
+   * drawn before, where an address that may not be opened or a page that timed out is worth saying.
    */
   screenshot(
     url: string,
-    options?: { width?: number; height?: number; persistSession?: boolean; lowMemory?: boolean }
-  ): { image: FrameOSImageRef | null; width?: number; height?: number; error?: string } | null;
+    options?: { width?: number; height?: number; persistSession?: boolean; lowMemory?: boolean; keep?: boolean }
+  ): { image: FrameOSImageRef | null; width?: number; height?: number; error?: string; soft?: boolean } | null;
   /**
    * The 8-bit palette mode, to return from get() (FrameOS 2026.11.8+): width x height cells, a byte each, rows top to
    * bottom, each an index into palette (up to 256 0xRRGGBB colors; past its end, black) drawn as a pixelSize square.

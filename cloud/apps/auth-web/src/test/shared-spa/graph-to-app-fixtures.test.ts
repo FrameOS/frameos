@@ -13,6 +13,7 @@ import {
 } from '../../../../../../frontend/src/utils/sceneGraphToApp'
 import { SCENE_APP_FIRST_RUNTIME, sceneAppKey, sceneNodes } from '../../../../../../frontend/src/utils/sceneApp'
 import { sceneAppConfigProblem, withAppPermissions } from '../../../../../../frontend/src/utils/sceneAccess'
+import { sceneNeedsForScene } from '../../../../../../frontend/src/utils/sceneNeeds'
 
 const fixtures = JSON.parse(
   readFileSync(new URL('../../../../../../docs/graph-to-app-fixtures.json', import.meta.url), 'utf8')
@@ -60,7 +61,19 @@ describe('docs/graph-to-app-fixtures.json', () => {
         }
       }
       // What a save writes (the permissions read off the code) parses still.
-      expect(sceneAppConfigProblem(withAppPermissions(scene))).toBeNull()
+      const saved = withAppPermissions(scene)
+      expect(sceneAppConfigProblem(saved)).toBeNull()
+      // `permissions`: what the app asks for, as the converter states it and as a save reads it off the code (a web
+      // page is a browser run on the frame: "shell"; a camera's still asks for nothing, where its node asked for a
+      // shell). `needs`: what the planes read off the app's text (`video`: the backend installs ffmpeg for it).
+      if (testCase.permissions) {
+        for (const written of [scene, saved]) {
+          expect(JSON.parse(written.apps[GRAPH_APP_KEY].sources['config.json']).permissions).toEqual(
+            testCase.permissions
+          )
+        }
+      }
+      if (testCase.needs) expect(sceneNeedsForScene(scene).filter((need) => need === 'video')).toEqual(testCase.needs)
       // The same graph, the same app.
       expect(graphToApp(JSON.parse(before)).scene).toEqual(scene)
     })

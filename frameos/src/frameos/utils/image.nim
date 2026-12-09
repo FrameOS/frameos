@@ -20,6 +20,7 @@ import frameos/utils/memory
 import frameos/utils/font
 import frameos/utils/decode_progress
 import frameos/utils/exif
+import frameos/utils/qr
 import frameos/js_runtime/run_budget
 import std/monotimes
 # pixie.nim imports the fileformat modules without re-exporting them, so every
@@ -140,6 +141,17 @@ proc boundedRequestedDimensions*(width, height: int, plain = false): tuple[width
   ## `plain`: a picture nothing is decoded or rasterized into
   ## (decodeOutputMaxPixels).
   displayDecodeDimensions(max(1, width), max(1, height), plain = plain)
+
+proc qrPicture*(code: string, size: float, perModule: bool, padding: int, dark, light: Color,
+    alRad, moRad, moSep: float): Image =
+  ## The QR Code app's picture (apps/data/qr, and frameos.qrImage): `code`
+  ## at most `size` pixels a side, or `size` pixels a module with its quiet
+  ## zone (`perModule`). Raises ValueError for a text too long for a code.
+  let qr = qrEncode(code)
+  let width = if perModule: size * (qr.size + padding * 2).float else: size
+  # A scene-supplied size is bounded like any other requested raster.
+  qr.qrImage(boundedRequestedDimensions(width.int, width.int).width, padding, dark = dark, light = light,
+    alRad = alRad, moRad = moRad, moSep = moSep)
 
 proc filledImage*(width, height: int, color: Color, opacity: float): Image =
   ## The New image app's picture, for the app and for `frameos.picture`:

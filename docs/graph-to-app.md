@@ -94,6 +94,9 @@ canvas in the panel's pixels, as it was (`G.panel`).
 | `data/newImage`, and the flow it draws into its picture (`renderNext`) | `frameos.picture(width, height, color, opacity)`, the flow run with that picture as its canvas |
 | a node that draws (`render/image`, `split`, `color`, `gradient`, `svg`, `text`) asked for its picture, or handed one to draw into (`inputImage`) | the same call into that picture, or into a clear one as large as the room that asks; Text handed none answers `frameos.text(options)`, its letters cropped |
 | `data/resizeImage`, `data/rotateImage` | `frameos.placeImage` into a `frameos.picture` of the size asked for; `frameos.picture(picture, { rotate })` |
+| `data/qr` | `frameos.qrImage(text, { module or size, padding, colors, radii, link, keep })`: the QR Code app's own picture; the frame's own address is the runtime's to write (`link`): "A QR code, a camera, a web page" below |
+| `data/rstpSnapshot` | `frameos.videoFrame(url, { whole: true, timeout })`: one frame at the stream's own size, for the image node to place; the app asks for no permission |
+| `data/chromiumScreenshot` | `frameos.screenshot(url, { width, height, persistSession, lowMemory })`: the app's own capture, the size of the node's room; the app asks for `"shell"` |
 | `render/opacity` | from a flow `frameos.fade` over its room; asked for its picture `frameos.picture(picture, { opacity })` |
 | more than one node that draws | each draws in its room, in order: "More than one picture" below |
 | `render/split`, its cells and its one flow for every other cell | each cell's flow run in a room of the canvas, the rooms `frameos.split`'s: the Split app's own arithmetic (margins, gaps and ratios, a cell a whole number of the panel's pixels and the last one what is left); the app in a cell is told the cell's size and its `loopIndex` |
@@ -358,18 +361,70 @@ keep the photo (`fetchImage` / `loadAssetImage` with `keep`):
   or `colors` of its own. Those are made again at every render ("What
   differs").
 
+### A QR code, a camera, a web page
+
+Three nodes that make a picture and are natives, each the built-in app's
+own code behind a call (`G.qr`, `G.snapshot`, `G.screenshot`).
+
+**QR Code** is `frameos.qrImage(text, options)`: the app's picture
+(`utils/image.nim` `qrPicture`, which the app calls too), its rounded
+modules and alignment marks included, so the call draws what the node drew.
+The helper works out the size as the node did: a share of the smaller side
+of its room in the panel's pixels, or pixels a module or in all, those two
+multiplied by the render scale. **The frame's own address is the runtime's
+to write**: a node set to "Frame Control URL" or "Frame Image URL" is
+`link: "control"` or `"image"`, and the runtime encodes the address
+(`utils/url.nim` `frameLink`, the app's) with the frame's access key in it.
+The scene's JavaScript names which and gets a picture; the address and the
+key are never a string it holds, where the node's app read them in Nim. A
+text too long for a code is `null` and one line in the log, and the helper
+draws the node's error in words.
+
+**RTSP Snapshot** is `frameos.videoFrame(url, { whole: true, timeout })`.
+`whole` is new with this: the frame at the stream's own size (ffmpeg writes
+one BMP, decoded within the bounds any picture is), where `videoFrame` cut
+a frame to a box. The image node places it as it placed the node's
+picture: any placement, the same pixels. The node ran ffmpeg as a shell
+command and asked for `"shell"`; a still asks for nothing and goes through
+the video guard (`spawn_guard.nim`: the address checked and pinned), so
+the converted scene carries no `shell` tag: a video is no shell command,
+and a cloud-managed Pi plays it (docs/video.md). The helper writes the
+call as `frameos.videoFrame(`: the planes read a scene's text for it
+(`sceneNeeds.ts` `VIDEO_CALL`, the backend's `_scenes_use_ffmpeg`, which
+installs ffmpeg at a deploy as it did for the node).
+
+**Chromium Screenshot** is `frameos.screenshot(url, options)`, which is the
+app's `capture` already (the browser's install, its sandbox rule, the guard
+on the address and on every host the page asks for). The page is the size
+of the node's room in the panel's pixels unless the node states one, as
+the node took its canvas's. The converter states `"shell"` in the app's
+config.json, and the helper writes the call as `frameos.screenshot(`, so a
+save that reads permissions off the code finds the same. A browser that
+failed (it did not start, its capture left no picture: the answer's `soft`,
+new with this) leaves the picture as it was, where the node handed on its
+canvas; an address that may not be opened, a page that timed out and a
+frame with too little memory are the node's error in words.
+
+Under the node's cache a code, a still and a page are kept by the runtime
+for the cache's seconds (`keep: true`, on `qrImage` and new on
+`screenshot` and with `whole`), as a photo is ("A cached photo"): the
+camera or the browser is asked once, and a code is drawn once (on a board
+a large one with rounded modules is 0.4 s of drawing: "On a board").
+
+`frameos.qrImage` is 1.6 KB of an ESP32's image (3,471,504 bytes: the call
++1,047, its line of the prelude and its words +392, `qrPicture` and
+`frameLink`, shared with the node's app, +342, the app smaller by 231).
+`whole`, `keep` and `soft` are a Pi's alone: an ESP32 plays no video and
+runs no browser, and its image has none of them. The QR Code app's own
+0.4 KB and its loader leave the image with the graph's runtime.
+
 ## What is not written yet
 
-`graphToApp` refuses these, naming the node. Of the 83 graphs of
-`e2e/scenes` and the 41 sample graphs as they were before every sample
-became one app (main at 762d3d34e), 120 are written and 4 are not:
+Every built-in node is written. Of the 83 graphs of `e2e/scenes` and the 41
+sample graphs as they were before every sample became one app (main at
+762d3d34e), all 124 are.
 
-| Node | Graphs it holds back | What it is as an app |
-|---|---|---|
-| `data/qr` | 2 | `frameos.qr` gives the modules; the app's rounded modules and alignment marks are its own drawing |
-| `data/rstpSnapshot`, `data/chromiumScreenshot` | 1 each | `videoFrame`, `screenshot` (a Raspberry Pi's alone) |
-
-Also refused: Render SVG with an offset
+`graphToApp` still refuses, naming the node: Render SVG with an offset
 or a blend mode; Download Image with a state key for its metadata; a scene
 node used for its value; an app of the category `render` run from
 a flow; data that feeds itself and a flow that returns to a node it ran (the
@@ -439,19 +494,34 @@ program guards both at run time).
   sleeps deeply starts each render without it, as it started without the
   program's). A photo under `cover`, and one asked for at a size (under a
   view, a resize or a turn), is kept
-  for the cache's seconds as the graph kept it ("A cached photo"). Any
+  for the cache's seconds as the graph kept it ("A cached photo"), and so
+  are a QR code, a camera's still and a web page. Any
   other picture is held for the render it was made in alone and made again
   at the next, where the graph kept it while memory allowed: a picture a
   built-in app drew (what that costs is the making: the second table of "On
-  a board" below), and a photo under any other placement, which is decoded
+  a board" below),
+  and a photo under any other placement, which is decoded
   again at every render, and from an address that answers another photo
   each time is another photo at every render, not every 900 seconds.
+- **A camera that gives no picture** is said in `videoFrame`'s words, which
+  are why (ffmpeg's own last line, "the video did not answer in time", the
+  guard's refusal), under "No picture from the camera."; the node said how
+  ffmpeg ended ("ffmpeg failed to run (exit code 1)"). A node with no
+  address at all says "no URL configured", the node's words, and logs
+  nothing, as the node did not.
+- **A browser that failed.** The node handed on its canvas, and its cache
+  then held that for its seconds: no page was asked for again until they
+  were over. The app leaves the picture as it was and asks the browser
+  again at the next render. A page's error in words is drawn the size of
+  the room; a node that stated a size drew it that size and the image node
+  placed it.
 - **A view over a picture, to a level or two.** The view's rectangle
   reaches the draw as four numbers of single precision from an app
   (`frameos.placeImage`'s `part`) and of double from the graph's node:
   where a row or a column's weight fell on a step it is one 256th off, a
   level or two in a channel of some pixels. Most views are the same pixels.
-- **One cached photo in rooms of two sizes, or placed two ways.** The
+- **One cached photo in rooms of two sizes, or placed two ways** (and a
+  cached still or page the same: one a room's size and placement). The
   graph's cache held the picture its first node took (on a device, and for
   a local picture anywhere, the one decoded into that node's room) and
   placed that same picture in every other room: enlarged and cropped again
@@ -625,12 +695,29 @@ program guards both at run time).
   `part` the contained photo takes), which is one more fixture of pixels
   to hold to the graph's and is not written.
 
+  **A QR code**, the same board (2026-12-09, three times each in turn,
+  this branch's image), over a color, in the middle; the render line's
+  scene time in ms, medians:
+
+  | Scene | Graph, start | App, start | Graph, again | App, again |
+  |---|---|---|---|---|
+  | qrLink (the node as it comes: the frame's control page, two pixels a module, its cache) | 87 | 168 | 56 | 67 |
+  | qrLinkPlain (the same, no cache) | 91 | 157 | 75 | 86 |
+  | qrText (a text, 80 % of the panel's smaller side, rounded and spaced modules, its cache) | 527 | 586 | 143 | 153 |
+
+  All three pairs put the same packed picture on the panel. The start is
+  the interpreter's again (60 to 80 ms), and a render after it the graph's
+  and some 10 ms. A code under its node's cache is kept: before `keep` on
+  `qrImage` the large one was drawn again at every render, 523 ms where
+  the graph's cache answered in 143. Nothing crashed, ran out of memory or
+  lost an interpreter.
+
 ## Tests
 
-- `docs/graph-to-app-fixtures.json`: 106 graphs, one or more for every row of
+- `docs/graph-to-app-fixtures.json`: 131 graphs, one or more for every row of
   the table above (every placement and every blend mode of Render Image a
   cell each), each with the events it is sent (and the scenes its scene
-  nodes name), and 6 graphs that are refused with the kinds their problems
+  nodes name), and 5 graphs that are refused with the kinds their problems
   name. Written by `frameos/tools/generate_graph_to_app_fixtures.py`, where
   a case's apps read as code. A case's `files` (Local Image's folders: PNGs,
   a JPEG with EXIF, a color profile, a file with nothing in it, one that is
@@ -643,7 +730,11 @@ program guards both at run time).
   it answers another photo each time, so a photo that is kept shows as the
   one it was. A view is held still by a phase its scene's state keeps and
   a cycle too long for any clock to move (the app read the frame's clock,
-  which no test pins for it).
+  which no test pins for it). A case's `permissions` are what its app's
+  config.json asks for (`"shell"` for a web page, nothing for a camera's
+  still) and its `needs` what the planes read off its text (`video`), both
+  held by the SPA's runner too; its `ram` is the frame's memory as the
+  browser app reads it.
 - `frameos/src/frameos/tests/test_graph_to_app.nim` runs the converter in
   QuickJS and each written graph both ways, on its program and as its app:
   the same picture at every render, the same state after every step (a tap
@@ -652,6 +743,16 @@ program guards both at run time).
   canvas, under the fit asked for), and every other request by the test's
   own web (`httpRequestSeam`, a seam of the HTTP client that exists in a
   test build alone): a text, a feed of lines, a picture, a 404.
+  The test's frame has an address and an access key, so a QR code of the
+  frame's own link is a code of something. No ffmpeg and no browser runs:
+  a snapshot node's camera is the app's own seam for the graph and, for
+  `frameos.videoFrame`, an ffmpeg that is a script (`FRAMEOS_FFMPEG`), both
+  answering one BMP (another each time from a camera named so, none from
+  one that is gone, one of its own to a caller that waits seven seconds, so
+  the seconds asked for show); a screenshot node's browser is the browser
+  app's seams, for the node and the call alike, answering a page that shows
+  the size it was asked at, whether it kept its session and how many were
+  taken.
   Every graph then runs **again as a board** (`asBoard`): the panel's
   automatic fit on with a color e-paper's palette, render memory for two
   pictures of the canvas where a decode may take a third of it, and photos
@@ -678,24 +779,29 @@ program guards both at run time).
   over a picture is held to 2 levels a channel where a fixture says so
   (`near`: the single precision of "What differs"; most views are the same
   pixels and say nothing).
-  Then every graph of `e2e/scenes`, with no network: **82 of 83 are
-  written, and 79 draw the picture their program draws to the pixel**; two
+  Then every graph of `e2e/scenes`, with no network: **all 83 are
+  written, and 80 draw the picture their program draws to the pixel**; two
   are errors drawn in words (Download Image's, and an image node with
   nothing wired), 2 levels apart by their tiles at most, and one is the
   view of `renderZoomPan`, within 2 levels a channel. Seven of them
   load a local image (the scenes of blend modes, masks, resize, rotate and
   opacity), the pictures of `e2e/assets` named whole for both forms
-  (`withWholePaths`). As a board all 82 are held the same way (the download that fails on a host fails there too, its
+  (`withWholePaths`). As a board all 83 are held the same way (the download that fails on a host fails there too, its
   words fitted as the graph's image node fitted them). A graph and
   its app must fail alike: the one logs an error when the other does.
   `FRAMEOS_GRAPH_TO_APP_SCENES=<dir>` adds a folder as a report, on the
   network as it is, and `FRAMEOS_GRAPH_TO_APP_SHOTS=<dir>` keeps both
-  pictures of every render that differs. Of the 41 former sample graphs 38
-  are written: 16 the same pixels, 10 that fetch a random photo (no two
+  pictures of every render that differs. Of the 41 former sample graphs
+  all 41 are written: 18 the same pixels (the browser sample's page among
+  them, from the test's browser), 10 that fetch a random photo (no two
   renders of the graph alike; a small gallery now and then picks one
-  picture three times running, and is the same pixels then) and 12 that
+  picture three times running, and is the same pixels then), 12 that
   fail as their graph fails (no key, a refused request, a folder of
-  pictures this machine has not got: the Ken Burns slideshow's, with this).
+  pictures this machine has not got: the Ken Burns slideshow's, with this)
+  and the webcam sample, whose address is not filled in: "no URL
+  configured" in both, on the same ground, the letters 575 pixels apart at
+  their edges (the report names it a different picture: no error line says
+  its picture is words; the fixture of a camera with no address holds it).
 - `frameos/src/frameos/js_runtime/tests/test_canvas_natives.nim` holds the
   calls themselves to the built-in apps: `frameos.text` to the Text app's
   pixels (its defaults, every option, a box, a render scale, a round panel,
@@ -707,7 +813,17 @@ program guards both at run time).
   picture and into a box), `frameos.text(options)` to the Text app's
   value, a picture turned and made clearer and a fade in place to the
   Rotate image and Opacity apps, and the twenty blend modes' names one by
-  one.
+  one; `frameos.qrImage` to the QR Code app's picture (by the module and by
+  the side, its padding, colors and radii, its defaults, the frame's two
+  links: the app's answer holds a picture's id and size, and neither it nor
+  the log the address or the key; a text too long is `null` and one log
+  line; a code kept is there at the next render, one not kept is not).
+- `js_runtime/tests/test_video_js.nim` holds `videoFrame`'s `whole` with a
+  real ffmpeg (the clip's own 160x90 whatever size is said, kept across
+  renders), `video/tests/test_video_args.nim` its command line, and
+  `tests/test_screenshot_scene.nim` `screenshot`'s `keep` (the browser asked
+  once in four renders) and `soft` (true for a browser that does not come
+  up, false for an address refused and for too little memory).
 - `frameos/src/frameos/tests/test_local_photo_scenes.nim` holds what Local
   Image's helper asks of the asset calls: a file's size in the assets
   folder and anywhere an app with `"files"` lists, and nowhere else (no
@@ -723,10 +839,12 @@ program guards both at run time).
 
 In the order `docs/greenfield.md` step 1.7 gives:
 
-1. the nodes in the table above: 4 graphs of 124;
-2. both planes and the store send a runtime that reads these calls the
+1. both planes and the store send a runtime that reads these calls the
    converted scene (as retired apps are converted,
    [retired-apps.md](retired-apps.md)), an older one the graph;
-3. a frame's own stored graphs are converted at a required upgrade stop
+2. a frame's own stored graphs are converted at a required upgrade stop
    ([upgrade-stops.md](upgrade-stops.md)), by this file in its QuickJS;
-4. the graph's runtime leaves the image.
+3. the graph's runtime leaves the image.
+
+What is still refused (above) is in no graph of the tree or of the former
+samples; a stored graph that has one stays a graph until it is written.

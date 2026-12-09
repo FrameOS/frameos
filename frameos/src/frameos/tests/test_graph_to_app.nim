@@ -18,8 +18,11 @@
 ## `FRAMEOS_GRAPH_TO_APP_SCENES=<dir>` adds a folder of scenes.json files to
 ## the second half (the sample graphs of an older checkout, say).
 
-import std/[algorithm, base64, json, math, os, strutils, tables, unittest]
+import std/[algorithm, base64, json, math, os, posix, strutils, tables, unittest]
 import pixie
+import apps/data/rstpSnapshot/app as camera_app
+import apps/data/chromiumScreenshot/app as browser_app
+import ../local_access
 import ../interpreter
 import ../types
 import ../values
@@ -44,7 +47,10 @@ proc storeLogger(store: LogStore): Logger =
 proc testConfig(width = 800, height = 480, assetsPath = ""): FrameConfig =
   FrameConfig(name: "graph-to-app", mode: "embedded", width: width, height: height, rotate: 0,
     scalingMode: "cover", debug: false, settings: %*{}, saveAssets: %*false, timeZone: "UTC",
-    assetsPath: assetsPath)
+    assetsPath: assetsPath,
+    # What a QR code of the frame's own address reads: its host, port and key.
+    frameHost: "frame.test", framePort: 8787, frameAccess: "private", frameAccessKey: "a-key-of-the-frame",
+    httpsProxy: HttpsProxyConfig())
 
 # The files a case reads (Local Image): written under the frame's assets
 # folder ($ASSETS) or a folder beside it ($FILES), and the case then names
@@ -71,6 +77,11 @@ proc withFiles(item: JsonNode): JsonNode =
 # How many pictures a URL with "another" in it answered this run: each time
 # another picture, as a random photo's address does.
 var another = 0
+# The same of a camera and of a browser whose host is named "another".
+var filmed, pagesTaken = 0
+# The frame's memory as the browser app reads it (a fixture's `ram`).
+var ramKb = 4_000_000
+let cameraDir = getTempDir() / ("frameos-graph-to-app-camera-" & $getCurrentProcessId())
 
 proc samePixels(a, b: Image): bool =
   if a.width != b.width or a.height != b.height: return false
@@ -225,6 +236,9 @@ proc run(scene: JsonNode, config: FrameConfig, steps: JsonNode, others: seq[Json
   clearRenderPaletteOverride()
   clearGradedImages()
   another = 0
+  filmed = 0
+  pagesTaken = 0
+  removeFile(cameraDir / "count")
   let store = LogStore()
   let instance = init(scene["id"].getStr().SceneId, config, storeLogger(store), %*{})
   for step in steps:
@@ -324,6 +338,80 @@ proc web(url: string): tuple[code: int, body: string] {.nimcall, gcsafe.} =
       if path.endsWith(kind): return (200, photoPng)
     (404, "nothing here")
 
+# A snapshot node's camera: no ffmpeg runs and no network is asked. The
+# graph's node gets its frame through the app's own seam, the app's
+# frameos.videoFrame from an ffmpeg that is a script (FRAMEOS_FFMPEG), and
+# both the same BMP: the photo, another each time from a camera whose host is
+# named "another", none from one named "gone" (a node's command names its
+# camera by its origin alone), and a picture of its own to a caller that
+# waits seven seconds for it (so the seconds asked for show).
+proc camera() =
+  createDir(cameraDir)
+  for nth in 0 .. 6:
+    writeFile(cameraDir / ("frame-" & $nth & ".bmp"), encodeImage(photo(nth), BmpFormat))
+  let script = cameraDir / "ffmpeg"
+  writeFile(script, "#!/bin/sh\ndir='" & cameraDir & "'\ncase \"$*\" in\n" &
+    "  *gone.camera.test*) echo 'Connection refused' >&2; exit 1 ;;\n" &
+    "  *another.camera.test*) n=$(($(cat \"$dir/count\" 2>/dev/null || echo 0) + 1)); echo $n > \"$dir/count\"\n" &
+    "    cat \"$dir/frame-$n.bmp\" ;;\n" &
+    "  *'-timeout 7000000 '*) cat \"$dir/frame-5.bmp\" ;;\n" &
+    "  *) cat \"$dir/frame-0.bmp\" ;;\nesac\n")
+  setFilePermissions(script, {fpUserRead, fpUserWrite, fpUserExec})
+  putEnv("FRAMEOS_FFMPEG", script)
+  rtspSnapshotFfmpegRunHook = proc(command: string, timeoutMs: int): tuple[data: string, exitCode: int] =
+    if "gone.camera.test" in command: return ("", 1)
+    var nth = if timeoutMs == 7000: 5 else: 0
+    if "another.camera.test" in command:
+      inc filmed
+      nth = filmed
+    (readFile(cameraDir / ("frame-" & $nth & ".bmp")), 0)
+
+# A screenshot node's browser: none runs. The browser app's own seams answer,
+# for the node and for frameos.screenshot alike (which is that app's
+# capture), with a page that shows what it was asked: as large as the
+# capture's script says, a corner lit when the script keeps its session, and
+# from a host named "another" a square that grows with every page taken. A
+# browser asked for a host named "down" does not start.
+proc browser() =
+  chromiumRamProbeHook = proc(): int = ramKb
+  chromiumEnsureSystemDependenciesHook = proc(self: browser_app.App) = discard
+  chromiumEnsureVenvExistsHook = proc(self: browser_app.App): string = "/tmp/frameos-test-venv"
+  chromiumEnsureBackgroundBrowserHook = proc(self: browser_app.App, width, height: int): bool =
+    "down.page.test" notin self.appConfig.url
+  chromiumCaptureHook = proc(self: browser_app.App, scriptFile, screenshotFile, blockedFile: string):
+      tuple[output: string, exitCode: int] =
+    let script = readFile(scriptFile)
+    var width, height = 0
+    for line in script.splitLines():
+      if line.startsWith("page.set_viewport_size("):
+        let size = parseJson(line[line.find('{') .. line.rfind('}')])
+        width = size["width"].getInt()
+        height = size["height"].getInt()
+    var grown = 0
+    if "another.page.test" in self.appConfig.url:
+      inc pagesTaken
+      grown = pagesTaken * 8
+    let page = newImage(width, height)
+    for y in 0 ..< height:
+      for x in 0 ..< width:
+        page[x, y] =
+          if x < grown and y < grown: rgba(255, 255, 255, 255)
+          elif x < 3 or y < 3 or x >= width - 3 or y >= height - 3: rgba(240, 200, 40, 255)
+          else: rgba(uint8(40 + 200 * x div width), uint8(40 + 200 * y div height), 120, 255)
+    if "context = browser.contexts[0] if browser.contexts" in script:
+      for y in max(height - 12, 0) ..< height:
+        for x in max(width - 12, 0) ..< width: page[x, y] = rgba(230, 30, 200, 255)
+    page.writeFile(screenshotFile)
+    writeFile(blockedFile, "")
+    ("", 0)
+  # As root the browser is refused until the panel's ceremony said yes (the
+  # app's own test covers the refusal).
+  if geteuid() == 0:
+    persistAllowShellApps(true)
+
+camera()
+browser()
+
 putEnv("FRAMEOS_E2E_FIXED_EPOCH", "1767225600")
 photoPng = encodeImage(photo(), PngFormat)
 availableRenderBytesOverride = 8 * 1024 * 1024
@@ -386,6 +474,11 @@ suite "docs/graph-to-app-fixtures.json":
       check app["id"] == graph["id"]
       check app{"fields"} == graph{"fields"}
       check app{"settings"} == graph{"settings"}
+      # `permissions`: what the app asks for (a page is a browser run on the
+      # frame: "shell"; a camera's still asks for nothing).
+      if item.hasKey("permissions"):
+        check parseJson(app["apps"]["scene"]["sources"]["config.json"].getStr()){"permissions"} == item["permissions"]
+      ramKb = item{"ram"}.getInt(4_000_000)
       let config = testConfig(item["frame"]["width"].getInt(), item["frame"]["height"].getInt(),
         if item.hasKey("files"): filesRoot / "assets" else: "")
       # As a host, with a photo as a device decodes it too, and as a board
@@ -434,10 +527,17 @@ suite "docs/graph-to-app-fixtures.json":
           # of a UI that waits, docs/graph-to-app.md "What differs"), and as a
           # device decodes but for those that say that (`device`).
           if i + 1 in unlike:
-            # Each says it in words of its own: no picture it shows in another render.
+            # Each says it in words of its own: no picture it shows in another
+            # render, and words on the same ground (an error that is not
+            # drawn at all is the scene's background, or the picture before;
+            # a board's fit moves the two grounds a few levels apart).
             for run in [asGraph, asApp]:
               for j in 0 ..< run.images.len:
                 if j + 1 notin unlike: check not samePixels(run.images[i], run.images[j])
+            let (ground, ours) = (asGraph.images[i][1, 1], asApp.images[i][1, 1])
+            checkpoint "the ground under the words: " & $ground & " and " & $ours
+            check abs(ground.r.int - ours.r.int) <= 16 and abs(ground.g.int - ours.g.int) <= 16 and
+              abs(ground.b.int - ours.b.int) <= 16
           elif item{"pixels"}.getBool(true) and not (mode == 2 and item.hasKey("board")) and
               not (mode >= 1 and item.hasKey("device")):
             # `near`: a view over a picture reaches the draw as four numbers
@@ -529,6 +629,7 @@ proc withWholePaths(graph: JsonNode, folder: string): JsonNode =
 suite "the graphs of e2e/scenes":
   test "every graph the converter writes draws what its program draws, on a host and as a board":
     var dirs = @["../e2e/scenes"]
+    ramKb = 4_000_000 # the last case's may have been a frame with little memory
     let more = getEnv("FRAMEOS_GRAPH_TO_APP_SCENES")
     if more.len > 0: dirs.add more
     var refused: seq[string]

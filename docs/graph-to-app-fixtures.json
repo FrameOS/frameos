@@ -13808,6 +13808,3125 @@
           "event": "render"
         }
       ]
+    },
+    {
+      "name": "a QR code of a text, as the node comes: two pixels a module, in the middle",
+      "frame": {
+        "width": 120,
+        "height": 90
+      },
+      "scene": {
+        "id": "tests/graph-to-app/qr",
+        "name": "QR",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "code",
+            "type": "app",
+            "data": {
+              "config": {
+                "codeType": "Custom",
+                "code": "https://frameos.net"
+              },
+              "cache": {
+                "enabled": true,
+                "inputEnabled": true
+              },
+              "keyword": "data/qr"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>image",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "code>image.image",
+            "source": "code",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        },
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "QR codes by every unit: a share of each room, pixels a module, pixels in all, rounded, spaced and in their colors",
+      "frame": {
+        "width": 202,
+        "height": 162
+      },
+      "scene": {
+        "id": "tests/graph-to-app/qrUnits",
+        "name": "QR",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "split",
+            "type": "app",
+            "data": {
+              "config": {
+                "rows": "2",
+                "columns": "2",
+                "gap": "2"
+              },
+              "keyword": "render/split"
+            }
+          },
+          {
+            "id": "a",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "b",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "top-right"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "c",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "bottom-left"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "d",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "stretch"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "share",
+            "type": "app",
+            "data": {
+              "config": {
+                "codeType": "Custom",
+                "code": "pineapple is real",
+                "sizeUnit": "percent",
+                "size": "100",
+                "moRad": "40",
+                "moSep": "10",
+                "qrCodeColor": "#a400d1",
+                "backgroundColor": "#32033f"
+              },
+              "keyword": "data/qr"
+            }
+          },
+          {
+            "id": "dots",
+            "type": "app",
+            "data": {
+              "config": {
+                "codeType": "Custom",
+                "code": "pineapple belongs on pizza",
+                "size": "1.5",
+                "padding": "3",
+                "alRad": "0"
+              },
+              "keyword": "data/qr"
+            }
+          },
+          {
+            "id": "total",
+            "type": "app",
+            "data": {
+              "config": {
+                "codeType": "Custom",
+                "code": "FRAMEOS",
+                "sizeUnit": "pixels total",
+                "size": "57.9",
+                "padding": "2",
+                "alRad": "100",
+                "moRad": "100",
+                "moSep": "20",
+                "qrCodeColor": "#26415a",
+                "backgroundColor": "#0b7c93"
+              },
+              "keyword": "data/qr"
+            }
+          },
+          {
+            "id": "half",
+            "type": "app",
+            "data": {
+              "config": {
+                "codeType": "Custom",
+                "code": "12345",
+                "sizeUnit": "percent",
+                "size": "33.4",
+                "padding": "0"
+              },
+              "keyword": "data/qr"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>split",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "split",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[1][1]>a",
+            "source": "split",
+            "sourceHandle": "field/render_functions[1][1]",
+            "target": "a",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[1][2]>b",
+            "source": "split",
+            "sourceHandle": "field/render_functions[1][2]",
+            "target": "b",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[2][1]>c",
+            "source": "split",
+            "sourceHandle": "field/render_functions[2][1]",
+            "target": "c",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[2][2]>d",
+            "source": "split",
+            "sourceHandle": "field/render_functions[2][2]",
+            "target": "d",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "share>a.image",
+            "source": "share",
+            "sourceHandle": "fieldOutput",
+            "target": "a",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "dots>b.image",
+            "source": "dots",
+            "sourceHandle": "fieldOutput",
+            "target": "b",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "total>c.image",
+            "source": "total",
+            "sourceHandle": "fieldOutput",
+            "target": "c",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "half>d.image",
+            "source": "half",
+            "sourceHandle": "fieldOutput",
+            "target": "d",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "QR codes of the frame's own address: its control page, and its picture as the node's defaults say",
+      "frame": {
+        "width": 200,
+        "height": 100
+      },
+      "scene": {
+        "id": "tests/graph-to-app/qrLinks",
+        "name": "QR",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "split",
+            "type": "app",
+            "data": {
+              "config": {
+                "columns": "2"
+              },
+              "keyword": "render/split"
+            }
+          },
+          {
+            "id": "left",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "right",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "control",
+            "type": "app",
+            "data": {
+              "config": {
+                "codeType": "Frame Control URL"
+              },
+              "cache": {
+                "enabled": true,
+                "inputEnabled": true
+              },
+              "keyword": "data/qr"
+            }
+          },
+          {
+            "id": "picture",
+            "type": "app",
+            "data": {
+              "config": {
+                "codeType": "Frame Image URL",
+                "size": "1"
+              },
+              "cache": {
+                "enabled": true,
+                "inputEnabled": true
+              },
+              "keyword": "data/qr"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>split",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "split",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[1][1]>left",
+            "source": "split",
+            "sourceHandle": "field/render_functions[1][1]",
+            "target": "left",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[1][2]>right",
+            "source": "split",
+            "sourceHandle": "field/render_functions[1][2]",
+            "target": "right",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "control>left.image",
+            "source": "control",
+            "sourceHandle": "fieldOutput",
+            "target": "left",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "picture>right.image",
+            "source": "picture",
+            "sourceHandle": "fieldOutput",
+            "target": "right",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a QR code of a text from the state, made again when the text is another",
+      "frame": {
+        "width": 100,
+        "height": 100
+      },
+      "scene": {
+        "id": "tests/graph-to-app/qrState",
+        "name": "QR",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [
+          {
+            "name": "where",
+            "label": "where",
+            "type": "string",
+            "value": "tel:+3212345678"
+          }
+        ],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "back",
+            "type": "app",
+            "data": {
+              "config": {
+                "color": "#404040"
+              },
+              "keyword": "render/color"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "code",
+            "type": "app",
+            "data": {
+              "config": {
+                "codeType": "Custom"
+              },
+              "cache": {
+                "enabled": true,
+                "inputEnabled": true
+              },
+              "keyword": "data/qr"
+            }
+          },
+          {
+            "id": "where",
+            "type": "state",
+            "data": {
+              "keyword": "where"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>back",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "back",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "back>image",
+            "source": "back",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "code>image.image",
+            "source": "code",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "where>code.code",
+            "source": "where",
+            "sourceHandle": "fieldOutput",
+            "target": "code",
+            "targetHandle": "fieldInput/code"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        },
+        {
+          "event": "setSceneState",
+          "payload": {
+            "state": {
+              "where": "https://frameos.net/a/longer/address"
+            }
+          }
+        },
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a QR code under a cache of minutes is the one it was, whatever its text is by then",
+      "frame": {
+        "width": 100,
+        "height": 100
+      },
+      "scene": {
+        "id": "tests/graph-to-app/qrTimed",
+        "name": "QR",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [
+          {
+            "name": "where",
+            "label": "where",
+            "type": "string",
+            "value": "tel:+3212345678"
+          }
+        ],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "back",
+            "type": "app",
+            "data": {
+              "config": {
+                "color": "#404040"
+              },
+              "keyword": "render/color"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "code",
+            "type": "app",
+            "data": {
+              "config": {
+                "codeType": "Custom"
+              },
+              "cache": {
+                "enabled": true,
+                "inputEnabled": false,
+                "durationEnabled": true,
+                "duration": "900"
+              },
+              "keyword": "data/qr"
+            }
+          },
+          {
+            "id": "where",
+            "type": "state",
+            "data": {
+              "keyword": "where"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>back",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "back",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "back>image",
+            "source": "back",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "code>image.image",
+            "source": "code",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "where>code.code",
+            "source": "where",
+            "sourceHandle": "fieldOutput",
+            "target": "code",
+            "targetHandle": "fieldInput/code"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        },
+        {
+          "event": "setSceneState",
+          "payload": {
+            "state": {
+              "where": "https://frameos.net/a/longer/address"
+            }
+          }
+        },
+        {
+          "event": "render"
+        },
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a text too long for a QR code: the node's error in words",
+      "frame": {
+        "width": 480,
+        "height": 320
+      },
+      "text": true,
+      "fails": true,
+      "scene": {
+        "id": "tests/graph-to-app/qrLong",
+        "name": "QR",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "back",
+            "type": "app",
+            "data": {
+              "config": {
+                "color": "#404040"
+              },
+              "keyword": "render/color"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "code",
+            "type": "app",
+            "data": {
+              "config": {
+                "codeType": "Custom",
+                "code": "frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos frameos "
+              },
+              "keyword": "data/qr"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>back",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "back",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "back>image",
+            "source": "back",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "code>image.image",
+            "source": "code",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "QR codes in a scene at a render scale of two: pixels a module are twice as many, a share of the room is not",
+      "frame": {
+        "width": 240,
+        "height": 120
+      },
+      "scene": {
+        "id": "tests/graph-to-app/qrScaled",
+        "name": "QR",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000",
+          "renderScale": 2
+        },
+        "fields": [],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "split",
+            "type": "app",
+            "data": {
+              "config": {
+                "columns": "2"
+              },
+              "keyword": "render/split"
+            }
+          },
+          {
+            "id": "left",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "right",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "dots",
+            "type": "app",
+            "data": {
+              "config": {
+                "codeType": "Custom",
+                "code": "scaled",
+                "size": "1"
+              },
+              "keyword": "data/qr"
+            }
+          },
+          {
+            "id": "share",
+            "type": "app",
+            "data": {
+              "config": {
+                "codeType": "Custom",
+                "code": "scaled",
+                "sizeUnit": "percent",
+                "size": "50"
+              },
+              "keyword": "data/qr"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>split",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "split",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[1][1]>left",
+            "source": "split",
+            "sourceHandle": "field/render_functions[1][1]",
+            "target": "left",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[1][2]>right",
+            "source": "split",
+            "sourceHandle": "field/render_functions[1][2]",
+            "target": "right",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "dots>left.image",
+            "source": "dots",
+            "sourceHandle": "fieldOutput",
+            "target": "left",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "share>right.image",
+            "source": "share",
+            "sourceHandle": "fieldOutput",
+            "target": "right",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "QR codes beside a JSX app at a render scale of two",
+      "frame": {
+        "width": 240,
+        "height": 120
+      },
+      "board": "a UI that waits is drawn after the app's painting, with no fit; the graph's image node fitted it",
+      "scene": {
+        "id": "tests/graph-to-app/qrBeside",
+        "name": "QR",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000",
+          "renderScale": 2
+        },
+        "fields": [],
+        "apps": {
+          "band": {
+            "sources": {
+              "app.tsx": "export function get() {\n  return (\n    <div className=\"w-full h-full flex flex-col justify-end\">\n      <div className=\"h-[20px] bg-white\" />\n    </div>\n  )\n}\n",
+              "config.json": "{\"name\": \"Band\", \"category\": \"data\", \"version\": \"1.0.0\", \"fields\": [], \"output\": [{\"name\": \"value\", \"type\": \"image\"}]}"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "split",
+            "type": "app",
+            "data": {
+              "config": {
+                "columns": "2"
+              },
+              "keyword": "render/split"
+            }
+          },
+          {
+            "id": "left",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "right",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "total",
+            "type": "app",
+            "data": {
+              "config": {
+                "codeType": "Custom",
+                "code": "beside",
+                "sizeUnit": "pixels total",
+                "size": "40"
+              },
+              "keyword": "data/qr"
+            }
+          },
+          {
+            "id": "share",
+            "type": "app",
+            "data": {
+              "config": {
+                "codeType": "Custom",
+                "code": "beside",
+                "sizeUnit": "percent",
+                "size": "75"
+              },
+              "keyword": "data/qr"
+            }
+          },
+          {
+            "id": "over",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "stretch"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "band",
+            "type": "app",
+            "data": {
+              "config": {},
+              "keyword": "band"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>split",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "split",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[1][1]>left",
+            "source": "split",
+            "sourceHandle": "field/render_functions[1][1]",
+            "target": "left",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[1][2]>right",
+            "source": "split",
+            "sourceHandle": "field/render_functions[1][2]",
+            "target": "right",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "total>left.image",
+            "source": "total",
+            "sourceHandle": "fieldOutput",
+            "target": "left",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "share>right.image",
+            "source": "share",
+            "sourceHandle": "fieldOutput",
+            "target": "right",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "split>over",
+            "source": "split",
+            "sourceHandle": "next",
+            "target": "over",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "band>over.image",
+            "source": "band",
+            "sourceHandle": "fieldOutput",
+            "target": "over",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a QR code with nothing set: the frame's control page, two pixels a module",
+      "frame": {
+        "width": 120,
+        "height": 90
+      },
+      "scene": {
+        "id": "tests/graph-to-app/qrBare",
+        "name": "QR",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "top-left"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "code",
+            "type": "app",
+            "data": {
+              "config": {},
+              "keyword": "data/qr"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>image",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "code>image.image",
+            "source": "code",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a camera's still, as the sample graph was: covering the frame",
+      "frame": {
+        "width": 160,
+        "height": 90
+      },
+      "needs": [
+        "video"
+      ],
+      "permissions": [],
+      "scene": {
+        "id": "tests/graph-to-app/camera",
+        "name": "Camera",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [
+          {
+            "name": "url",
+            "label": "url",
+            "type": "string",
+            "value": "rtsp://camera.test/stream"
+          },
+          {
+            "name": "timeoutSeconds",
+            "label": "timeoutSeconds",
+            "type": "integer",
+            "value": "15"
+          },
+          {
+            "name": "seconds",
+            "label": "seconds",
+            "type": "float",
+            "value": "300"
+          }
+        ],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "cover"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "cam",
+            "type": "app",
+            "data": {
+              "config": {},
+              "keyword": "data/rstpSnapshot"
+            }
+          },
+          {
+            "id": "url",
+            "type": "state",
+            "data": {
+              "keyword": "url"
+            }
+          },
+          {
+            "id": "wait",
+            "type": "state",
+            "data": {
+              "keyword": "timeoutSeconds"
+            }
+          },
+          {
+            "id": "sleep",
+            "type": "app",
+            "data": {
+              "config": {},
+              "keyword": "logic/nextSleepDuration"
+            }
+          },
+          {
+            "id": "seconds",
+            "type": "state",
+            "data": {
+              "keyword": "seconds"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>image",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "cam>image.image",
+            "source": "cam",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "url>cam.url",
+            "source": "url",
+            "sourceHandle": "fieldOutput",
+            "target": "cam",
+            "targetHandle": "fieldInput/url"
+          },
+          {
+            "id": "wait>cam.timeoutSeconds",
+            "source": "wait",
+            "sourceHandle": "fieldOutput",
+            "target": "cam",
+            "targetHandle": "fieldInput/timeoutSeconds"
+          },
+          {
+            "id": "image>sleep",
+            "source": "image",
+            "sourceHandle": "next",
+            "target": "sleep",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "seconds>sleep.duration",
+            "source": "seconds",
+            "sourceHandle": "fieldOutput",
+            "target": "sleep",
+            "targetHandle": "fieldInput/duration"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        },
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a camera's still at its own size, placed four ways",
+      "frame": {
+        "width": 302,
+        "height": 162
+      },
+      "scene": {
+        "id": "tests/graph-to-app/cameraPlaced",
+        "name": "Camera",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "split",
+            "type": "app",
+            "data": {
+              "config": {
+                "rows": "2",
+                "columns": "2",
+                "gap": "2"
+              },
+              "keyword": "render/split"
+            }
+          },
+          {
+            "id": "a",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "b",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "top-right"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "c",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "contain"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "d",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "stretch"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "cam",
+            "type": "app",
+            "data": {
+              "config": {
+                "url": "rtsp://camera.test/stream"
+              },
+              "keyword": "data/rstpSnapshot"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>split",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "split",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[1][1]>a",
+            "source": "split",
+            "sourceHandle": "field/render_functions[1][1]",
+            "target": "a",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[1][2]>b",
+            "source": "split",
+            "sourceHandle": "field/render_functions[1][2]",
+            "target": "b",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[2][1]>c",
+            "source": "split",
+            "sourceHandle": "field/render_functions[2][1]",
+            "target": "c",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[2][2]>d",
+            "source": "split",
+            "sourceHandle": "field/render_functions[2][2]",
+            "target": "d",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "cam>a.image",
+            "source": "cam",
+            "sourceHandle": "fieldOutput",
+            "target": "a",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "cam>b.image",
+            "source": "cam",
+            "sourceHandle": "fieldOutput",
+            "target": "b",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "cam>c.image",
+            "source": "cam",
+            "sourceHandle": "fieldOutput",
+            "target": "c",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "cam>d.image",
+            "source": "cam",
+            "sourceHandle": "fieldOutput",
+            "target": "d",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a camera with no cache is asked at every render",
+      "frame": {
+        "width": 120,
+        "height": 120
+      },
+      "scene": {
+        "id": "tests/graph-to-app/cameraEach",
+        "name": "Camera",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "back",
+            "type": "app",
+            "data": {
+              "config": {
+                "color": "#404040"
+              },
+              "keyword": "render/color"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "cam",
+            "type": "app",
+            "data": {
+              "config": {
+                "url": "rtsp://another.camera.test/stream"
+              },
+              "keyword": "data/rstpSnapshot"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>back",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "back",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "back>image",
+            "source": "back",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "cam>image.image",
+            "source": "cam",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        },
+        {
+          "event": "render"
+        },
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a cached still is the camera asked once, and again when its address is another",
+      "frame": {
+        "width": 120,
+        "height": 120
+      },
+      "scene": {
+        "id": "tests/graph-to-app/cameraKept",
+        "name": "Camera",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [
+          {
+            "name": "url",
+            "label": "url",
+            "type": "string",
+            "value": "rtsp://another.camera.test/stream"
+          }
+        ],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "back",
+            "type": "app",
+            "data": {
+              "config": {
+                "color": "#404040"
+              },
+              "keyword": "render/color"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "cam",
+            "type": "app",
+            "data": {
+              "config": {},
+              "cache": {
+                "enabled": true,
+                "inputEnabled": true,
+                "durationEnabled": true,
+                "duration": "900"
+              },
+              "keyword": "data/rstpSnapshot"
+            }
+          },
+          {
+            "id": "url",
+            "type": "state",
+            "data": {
+              "keyword": "url"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>back",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "back",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "back>image",
+            "source": "back",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "cam>image.image",
+            "source": "cam",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "url>cam.url",
+            "source": "url",
+            "sourceHandle": "fieldOutput",
+            "target": "cam",
+            "targetHandle": "fieldInput/url"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        },
+        {
+          "event": "render"
+        },
+        {
+          "event": "render"
+        },
+        {
+          "event": "setSceneState",
+          "payload": {
+            "state": {
+              "url": "rtsp://another.camera.test/stream/two"
+            }
+          }
+        },
+        {
+          "event": "render"
+        },
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "the seconds a camera is waited for are the node's: its own, a state's, or fifteen",
+      "frame": {
+        "width": 330,
+        "height": 110
+      },
+      "scene": {
+        "id": "tests/graph-to-app/cameraWait",
+        "name": "Camera",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [
+          {
+            "name": "wait",
+            "label": "wait",
+            "type": "integer",
+            "value": "7"
+          }
+        ],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "split",
+            "type": "app",
+            "data": {
+              "config": {
+                "columns": "3"
+              },
+              "keyword": "render/split"
+            }
+          },
+          {
+            "id": "a",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "b",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "c",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "own",
+            "type": "app",
+            "data": {
+              "config": {
+                "url": "rtsp://camera.test/stream",
+                "timeoutSeconds": "7"
+              },
+              "keyword": "data/rstpSnapshot"
+            }
+          },
+          {
+            "id": "state",
+            "type": "app",
+            "data": {
+              "config": {
+                "url": "rtsp://camera.test/stream"
+              },
+              "keyword": "data/rstpSnapshot"
+            }
+          },
+          {
+            "id": "none",
+            "type": "app",
+            "data": {
+              "config": {
+                "url": "rtsp://camera.test/stream"
+              },
+              "keyword": "data/rstpSnapshot"
+            }
+          },
+          {
+            "id": "wait",
+            "type": "state",
+            "data": {
+              "keyword": "wait"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>split",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "split",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[1][1]>a",
+            "source": "split",
+            "sourceHandle": "field/render_functions[1][1]",
+            "target": "a",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[1][2]>b",
+            "source": "split",
+            "sourceHandle": "field/render_functions[1][2]",
+            "target": "b",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[1][3]>c",
+            "source": "split",
+            "sourceHandle": "field/render_functions[1][3]",
+            "target": "c",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "own>a.image",
+            "source": "own",
+            "sourceHandle": "fieldOutput",
+            "target": "a",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "state>b.image",
+            "source": "state",
+            "sourceHandle": "fieldOutput",
+            "target": "b",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "none>c.image",
+            "source": "none",
+            "sourceHandle": "fieldOutput",
+            "target": "c",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "wait>state.timeoutSeconds",
+            "source": "wait",
+            "sourceHandle": "fieldOutput",
+            "target": "state",
+            "targetHandle": "fieldInput/timeoutSeconds"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        },
+        {
+          "event": "setSceneState",
+          "payload": {
+            "state": {
+              "wait": "20"
+            }
+          }
+        },
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a camera that stops answering is said in words",
+      "frame": {
+        "width": 480,
+        "height": 320
+      },
+      "fails": true,
+      "unlike": [
+        2
+      ],
+      "scene": {
+        "id": "tests/graph-to-app/cameraGone",
+        "name": "Camera",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [
+          {
+            "name": "url",
+            "label": "url",
+            "type": "string",
+            "value": "rtsp://camera.test/stream"
+          }
+        ],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "stretch"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "cam",
+            "type": "app",
+            "data": {
+              "config": {},
+              "keyword": "data/rstpSnapshot"
+            }
+          },
+          {
+            "id": "url",
+            "type": "state",
+            "data": {
+              "keyword": "url"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>image",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "cam>image.image",
+            "source": "cam",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "url>cam.url",
+            "source": "url",
+            "sourceHandle": "fieldOutput",
+            "target": "cam",
+            "targetHandle": "fieldInput/url"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        },
+        {
+          "event": "setSceneState",
+          "payload": {
+            "state": {
+              "url": "rtsp://gone.camera.test/stream"
+            }
+          }
+        },
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a camera with no address says so, as the node did",
+      "frame": {
+        "width": 480,
+        "height": 320
+      },
+      "text": true,
+      "scene": {
+        "id": "tests/graph-to-app/cameraNone",
+        "name": "Camera",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [
+          {
+            "name": "url",
+            "label": "url",
+            "type": "string",
+            "value": ""
+          }
+        ],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "back",
+            "type": "app",
+            "data": {
+              "config": {
+                "color": "#306090"
+              },
+              "keyword": "render/color"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "stretch"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "cam",
+            "type": "app",
+            "data": {
+              "config": {},
+              "keyword": "data/rstpSnapshot"
+            }
+          },
+          {
+            "id": "url",
+            "type": "state",
+            "data": {
+              "keyword": "url"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>back",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "back",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "back>image",
+            "source": "back",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "cam>image.image",
+            "source": "cam",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "url>cam.url",
+            "source": "url",
+            "sourceHandle": "fieldOutput",
+            "target": "cam",
+            "targetHandle": "fieldInput/url"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a web page, as the sample graph was: the size of the frame, its address and session from the state",
+      "frame": {
+        "width": 160,
+        "height": 100
+      },
+      "permissions": [
+        "shell"
+      ],
+      "needs": [],
+      "scene": {
+        "id": "tests/graph-to-app/page",
+        "name": "Page",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [
+          {
+            "name": "url",
+            "label": "url",
+            "type": "string",
+            "value": "https://page.test/"
+          },
+          {
+            "name": "seconds",
+            "label": "seconds",
+            "type": "float",
+            "value": "3600"
+          },
+          {
+            "name": "persistSession",
+            "label": "persistSession",
+            "type": "boolean",
+            "value": "true"
+          }
+        ],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "cover"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "shot",
+            "type": "app",
+            "data": {
+              "config": {
+                "width": "",
+                "height": ""
+              },
+              "keyword": "data/chromiumScreenshot"
+            }
+          },
+          {
+            "id": "url",
+            "type": "state",
+            "data": {
+              "keyword": "url"
+            }
+          },
+          {
+            "id": "sleep",
+            "type": "app",
+            "data": {
+              "config": {},
+              "keyword": "logic/nextSleepDuration"
+            }
+          },
+          {
+            "id": "seconds",
+            "type": "state",
+            "data": {
+              "keyword": "seconds"
+            }
+          },
+          {
+            "id": "persist",
+            "type": "state",
+            "data": {
+              "keyword": "persistSession"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>image",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "shot>image.image",
+            "source": "shot",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "url>shot.url",
+            "source": "url",
+            "sourceHandle": "fieldOutput",
+            "target": "shot",
+            "targetHandle": "fieldInput/url"
+          },
+          {
+            "id": "persist>shot.persistSession",
+            "source": "persist",
+            "sourceHandle": "fieldOutput",
+            "target": "shot",
+            "targetHandle": "fieldInput/persistSession"
+          },
+          {
+            "id": "image>sleep",
+            "source": "image",
+            "sourceHandle": "next",
+            "target": "sleep",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "seconds>sleep.duration",
+            "source": "seconds",
+            "sourceHandle": "fieldOutput",
+            "target": "sleep",
+            "targetHandle": "fieldInput/duration"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        },
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "web pages in two rooms: one the size of its room, one at the size its node states",
+      "frame": {
+        "width": 244,
+        "height": 100
+      },
+      "scene": {
+        "id": "tests/graph-to-app/pageRooms",
+        "name": "Page",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "split",
+            "type": "app",
+            "data": {
+              "config": {
+                "columns": "2",
+                "gap": "4"
+              },
+              "keyword": "render/split"
+            }
+          },
+          {
+            "id": "left",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "right",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "contain"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "room",
+            "type": "app",
+            "data": {
+              "config": {
+                "url": "https://page.test/"
+              },
+              "keyword": "data/chromiumScreenshot"
+            }
+          },
+          {
+            "id": "stated",
+            "type": "app",
+            "data": {
+              "config": {
+                "url": "https://page.test/",
+                "width": "300",
+                "height": "120",
+                "persistSession": "false"
+              },
+              "keyword": "data/chromiumScreenshot"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>split",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "split",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[1][1]>left",
+            "source": "split",
+            "sourceHandle": "field/render_functions[1][1]",
+            "target": "left",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[1][2]>right",
+            "source": "split",
+            "sourceHandle": "field/render_functions[1][2]",
+            "target": "right",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "room>left.image",
+            "source": "room",
+            "sourceHandle": "fieldOutput",
+            "target": "left",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "stated>right.image",
+            "source": "stated",
+            "sourceHandle": "fieldOutput",
+            "target": "right",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a page node with nothing set: frameos.net the size of the frame, its session kept",
+      "frame": {
+        "width": 120,
+        "height": 90
+      },
+      "permissions": [
+        "shell"
+      ],
+      "scene": {
+        "id": "tests/graph-to-app/pageBare",
+        "name": "Page",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "top-left"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "shot",
+            "type": "app",
+            "data": {
+              "config": {},
+              "keyword": "data/chromiumScreenshot"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>image",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "shot>image.image",
+            "source": "shot",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "web pages in a scene at a render scale of two: a room's size is its pixels",
+      "frame": {
+        "width": 240,
+        "height": 120
+      },
+      "scene": {
+        "id": "tests/graph-to-app/pageScaled",
+        "name": "Page",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000",
+          "renderScale": 2
+        },
+        "fields": [],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "split",
+            "type": "app",
+            "data": {
+              "config": {
+                "columns": "2"
+              },
+              "keyword": "render/split"
+            }
+          },
+          {
+            "id": "left",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "right",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "one",
+            "type": "app",
+            "data": {
+              "config": {
+                "url": "https://page.test/"
+              },
+              "keyword": "data/chromiumScreenshot"
+            }
+          },
+          {
+            "id": "two",
+            "type": "app",
+            "data": {
+              "config": {
+                "url": "https://page.test/",
+                "width": "60"
+              },
+              "keyword": "data/chromiumScreenshot"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>split",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "split",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[1][1]>left",
+            "source": "split",
+            "sourceHandle": "field/render_functions[1][1]",
+            "target": "left",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[1][2]>right",
+            "source": "split",
+            "sourceHandle": "field/render_functions[1][2]",
+            "target": "right",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "one>left.image",
+            "source": "one",
+            "sourceHandle": "fieldOutput",
+            "target": "left",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "two>right.image",
+            "source": "two",
+            "sourceHandle": "fieldOutput",
+            "target": "right",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "web pages beside a JSX app at a render scale of two",
+      "frame": {
+        "width": 240,
+        "height": 120
+      },
+      "board": "a UI that waits is drawn after the app's painting, with no fit; the graph's image node fitted it",
+      "scene": {
+        "id": "tests/graph-to-app/pageBeside",
+        "name": "Page",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000",
+          "renderScale": 2
+        },
+        "fields": [],
+        "apps": {
+          "band": {
+            "sources": {
+              "app.tsx": "export function get() {\n  return (\n    <div className=\"w-full h-full flex flex-col justify-end\">\n      <div className=\"h-[20px] bg-white\" />\n    </div>\n  )\n}\n",
+              "config.json": "{\"name\": \"Band\", \"category\": \"data\", \"version\": \"1.0.0\", \"fields\": [], \"output\": [{\"name\": \"value\", \"type\": \"image\"}]}"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "split",
+            "type": "app",
+            "data": {
+              "config": {
+                "columns": "2"
+              },
+              "keyword": "render/split"
+            }
+          },
+          {
+            "id": "left",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "right",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "one",
+            "type": "app",
+            "data": {
+              "config": {
+                "url": "https://page.test/"
+              },
+              "keyword": "data/chromiumScreenshot"
+            }
+          },
+          {
+            "id": "two",
+            "type": "app",
+            "data": {
+              "config": {
+                "url": "https://page.test/",
+                "height": "50"
+              },
+              "keyword": "data/chromiumScreenshot"
+            }
+          },
+          {
+            "id": "over",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "stretch"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "band",
+            "type": "app",
+            "data": {
+              "config": {},
+              "keyword": "band"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>split",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "split",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[1][1]>left",
+            "source": "split",
+            "sourceHandle": "field/render_functions[1][1]",
+            "target": "left",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[1][2]>right",
+            "source": "split",
+            "sourceHandle": "field/render_functions[1][2]",
+            "target": "right",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "one>left.image",
+            "source": "one",
+            "sourceHandle": "fieldOutput",
+            "target": "left",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "two>right.image",
+            "source": "two",
+            "sourceHandle": "fieldOutput",
+            "target": "right",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "split>over",
+            "source": "split",
+            "sourceHandle": "next",
+            "target": "over",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "band>over.image",
+            "source": "band",
+            "sourceHandle": "fieldOutput",
+            "target": "over",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a page with no cache is taken at every render, a cached one once, and again when its address is another",
+      "frame": {
+        "width": 200,
+        "height": 80
+      },
+      "scene": {
+        "id": "tests/graph-to-app/pageKept",
+        "name": "Page",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [
+          {
+            "name": "url",
+            "label": "url",
+            "type": "string",
+            "value": "https://another.page.test/"
+          }
+        ],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "split",
+            "type": "app",
+            "data": {
+              "config": {
+                "columns": "2"
+              },
+              "keyword": "render/split"
+            }
+          },
+          {
+            "id": "left",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "right",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "each",
+            "type": "app",
+            "data": {
+              "config": {
+                "url": "https://another.page.test/each"
+              },
+              "keyword": "data/chromiumScreenshot"
+            }
+          },
+          {
+            "id": "kept",
+            "type": "app",
+            "data": {
+              "config": {},
+              "cache": {
+                "enabled": true,
+                "inputEnabled": true,
+                "durationEnabled": true,
+                "duration": "900"
+              },
+              "keyword": "data/chromiumScreenshot"
+            }
+          },
+          {
+            "id": "url",
+            "type": "state",
+            "data": {
+              "keyword": "url"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>split",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "split",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[1][1]>left",
+            "source": "split",
+            "sourceHandle": "field/render_functions[1][1]",
+            "target": "left",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[1][2]>right",
+            "source": "split",
+            "sourceHandle": "field/render_functions[1][2]",
+            "target": "right",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "each>left.image",
+            "source": "each",
+            "sourceHandle": "fieldOutput",
+            "target": "left",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "kept>right.image",
+            "source": "kept",
+            "sourceHandle": "fieldOutput",
+            "target": "right",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "url>kept.url",
+            "source": "url",
+            "sourceHandle": "fieldOutput",
+            "target": "kept",
+            "targetHandle": "fieldInput/url"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        },
+        {
+          "event": "render"
+        },
+        {
+          "event": "render"
+        },
+        {
+          "event": "setSceneState",
+          "payload": {
+            "state": {
+              "url": "https://another.page.test/two"
+            }
+          }
+        },
+        {
+          "event": "render"
+        },
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a browser that does not start leaves the picture as it was",
+      "frame": {
+        "width": 120,
+        "height": 80
+      },
+      "scene": {
+        "id": "tests/graph-to-app/pageDown",
+        "name": "Page",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "back",
+            "type": "app",
+            "data": {
+              "config": {
+                "color": "#306090"
+              },
+              "keyword": "render/color"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "shot",
+            "type": "app",
+            "data": {
+              "config": {
+                "url": "https://down.page.test/"
+              },
+              "keyword": "data/chromiumScreenshot"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>back",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "back",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "back>image",
+            "source": "back",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "shot>image.image",
+            "source": "shot",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        },
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "an address a browser may not open is the node's error in words",
+      "frame": {
+        "width": 480,
+        "height": 320
+      },
+      "text": true,
+      "fails": true,
+      "scene": {
+        "id": "tests/graph-to-app/pageRefused",
+        "name": "Page",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "back",
+            "type": "app",
+            "data": {
+              "config": {
+                "color": "#306090"
+              },
+              "keyword": "render/color"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "stretch"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "shot",
+            "type": "app",
+            "data": {
+              "config": {
+                "url": "ftp://page.test/file"
+              },
+              "keyword": "data/chromiumScreenshot"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>back",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "back",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "back>image",
+            "source": "back",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "shot>image.image",
+            "source": "shot",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a frame with little memory: the page of a node told to skip the check, and the other node's error in words",
+      "frame": {
+        "width": 640,
+        "height": 240
+      },
+      "text": true,
+      "fails": true,
+      "ram": 400000,
+      "scene": {
+        "id": "tests/graph-to-app/pageRam",
+        "name": "Page",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "split",
+            "type": "app",
+            "data": {
+              "config": {
+                "columns": "2"
+              },
+              "keyword": "render/split"
+            }
+          },
+          {
+            "id": "left",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "stretch"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "right",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "stretch"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "skip",
+            "type": "app",
+            "data": {
+              "config": {
+                "url": "https://page.test/",
+                "disableLowMemoryCheck": "true"
+              },
+              "keyword": "data/chromiumScreenshot"
+            }
+          },
+          {
+            "id": "check",
+            "type": "app",
+            "data": {
+              "config": {
+                "url": "https://page.test/"
+              },
+              "keyword": "data/chromiumScreenshot"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>split",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "split",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[1][1]>left",
+            "source": "split",
+            "sourceHandle": "field/render_functions[1][1]",
+            "target": "left",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[1][2]>right",
+            "source": "split",
+            "sourceHandle": "field/render_functions[1][2]",
+            "target": "right",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "skip>left.image",
+            "source": "skip",
+            "sourceHandle": "fieldOutput",
+            "target": "left",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "check>right.image",
+            "source": "check",
+            "sourceHandle": "fieldOutput",
+            "target": "right",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        }
+      ]
     }
   ],
   "refused": [
@@ -13918,68 +17037,6 @@
       },
       "kinds": [
         "data/downloadImage"
-      ]
-    },
-    {
-      "name": "a QR code",
-      "scene": {
-        "id": "tests/graph-to-app/qr",
-        "name": "QR",
-        "settings": {
-          "execution": "interpreted",
-          "refreshInterval": 3600,
-          "backgroundColor": "#000000"
-        },
-        "fields": [],
-        "apps": {},
-        "nodes": [
-          {
-            "id": "render",
-            "type": "event",
-            "data": {
-              "keyword": "render"
-            }
-          },
-          {
-            "id": "image",
-            "type": "app",
-            "data": {
-              "config": {
-                "placement": "center"
-              },
-              "keyword": "render/image"
-            }
-          },
-          {
-            "id": "code",
-            "type": "app",
-            "data": {
-              "config": {
-                "code": "https://frameos.net"
-              },
-              "keyword": "data/qr"
-            }
-          }
-        ],
-        "edges": [
-          {
-            "id": "render>image",
-            "source": "render",
-            "sourceHandle": "next",
-            "target": "image",
-            "targetHandle": "prev"
-          },
-          {
-            "id": "code>image.image",
-            "source": "code",
-            "sourceHandle": "fieldOutput",
-            "target": "image",
-            "targetHandle": "fieldInput/image"
-          }
-        ]
-      },
-      "kinds": [
-        "data/qr"
       ]
     },
     {

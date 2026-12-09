@@ -233,7 +233,14 @@
   Local Image is the one node written as JavaScript over calls there were
   (`G.localImage` on `listAssets` and `loadAssetImage`, as the SD card
   image sample is: no native for it, so its Nim app can leave the image),
-  and its fixtures read files the test writes (`files`).
+  and its fixtures read files the test writes (`files`). A QR code is the
+  QR Code app's picture (`frameos.qrImage`, `utils/image.nim` `qrPicture`),
+  and **the frame's own address in one is the runtime's to write** (`link`,
+  `utils/url.nim` `frameLink`): it holds the frame's access key, so no call
+  hands it to a scene's JavaScript as text. A camera's still is
+  `frameos.videoFrame`'s `whole` and a web page `frameos.screenshot`, the
+  helpers written with those names because the planes read a scene's text
+  for the calls (ffmpeg at a deploy, the `shell` tag).
   **The test runs every graph again as a board** (`asBoard`: the fit on
   with a palette, memory for two pictures of the canvas, a device's
   decodes): what a picture's size is held to and which rectangle is fitted

@@ -2,6 +2,7 @@ import std/[json, options, strutils, tables, unittest]
 import pixie
 
 import apps/data/newImage/app as new_image_app
+import apps/data/qr/app as qr_app
 import apps/data/rotateImage/app as rotate_app
 import apps/render/image/app as image_app
 import apps/render/opacity/app as opacity_app
@@ -583,6 +584,128 @@ suite "the canvas of the render":
     check same(canvas, expected)
     # The picture copied is as it was.
     check p[25, 10] == rgbx(255, 0, 0, 255)
+
+  test "frameos.qrImage is the QR Code app's picture, by the module and by the side":
+    for (unit, option, size) in [("pixels per dot", "module", 3.0), ("pixels total", "size", 77.9)]:
+      var ui = newUi("""
+        export function get(app) {
+          const c = app.config
+          const p = frameos.qrImage('https://frameos.net/qr', { [c.option]: c.size, padding: 2, color: '#26415a',
+            background: '#0b7c93', finderRadius: 100, moduleRadius: 60, moduleGap: 20 })
+          frameos.setState('made', [p.width, p.height])
+          return frameos.placeImage(p, { placement: 'top-left' })
+        }
+      """, "tests/natives-qr")
+      let canvas = newImage(W, H)
+      ui.context = ExecutionContext(scene: ui.scene, event: "render", payload: %*{},
+        hasImage: true, image: canvas, loopIndex: 0, loopKey: ".", nextSleep: -1,
+        decodeTargetImage: canvas, decodeTargetNodeId: 1.NodeId, decodeTargetScalingMode: "stretch",
+        backgroundPending: true, backgroundColor: parseHtmlColor(Ground))
+      check ui.runtime.get(ui.owner, %*{"option": option, "size": size}, ui.context).asImage() == canvas
+      let made = qr_app.get(qr_app.App(nodeId: 2.NodeId, scene: ui.scene, frameConfig: ui.owner.frameConfig,
+        appConfig: qr_app.AppConfig(codeType: "Custom", code: "https://frameos.net/qr", size: size, sizeUnit: unit,
+        alRad: 100, moRad: 60, moSep: 20, padding: 2, qrCodeColor: parseHtmlColor("#26415a"),
+        backgroundColor: parseHtmlColor("#0b7c93"))), ExecutionContext(scene: ui.scene))
+      check ui.scene.state["made"] == %*[made.width, made.height]
+      let expected = ground()
+      image_app.run(image_app.App(nodeId: 3.NodeId, scene: ui.scene, frameConfig: ui.owner.frameConfig,
+        appConfig: image_app.AppConfig(image: made, placement: "top-left", blendMode: "normal")),
+        ExecutionContext(scene: ui.scene, image: expected, hasImage: true))
+      checkpoint unit
+      check same(canvas, expected)
+
+  test "frameos.qrImage with a text alone: four pixels a module, one of quiet zone, black on white, square":
+    var ui = newUi("""
+      export function get() {
+        return frameos.placeImage(frameos.qrImage('FRAMEOS'), { placement: 'center' })
+      }
+    """, "tests/natives-qr-plain")
+    let canvas = newImage(W, H)
+    discard ui.render(canvas)
+    let made = qr_app.get(qr_app.App(nodeId: 2.NodeId, scene: ui.scene, frameConfig: ui.owner.frameConfig,
+      appConfig: qr_app.AppConfig(codeType: "Custom", code: "FRAMEOS", size: 4, sizeUnit: "pixels per dot",
+      padding: 1, qrCodeColor: parseHtmlColor("#000000"), backgroundColor: parseHtmlColor("#ffffff"))),
+      ExecutionContext(scene: ui.scene))
+    check (made.width, made.height) == (92, 92) # 21 modules and two of quiet zone
+    let expected = ground()
+    image_app.run(image_app.App(nodeId: 3.NodeId, scene: ui.scene, frameConfig: ui.owner.frameConfig,
+      appConfig: image_app.AppConfig(image: made, placement: "center", blendMode: "normal")),
+      ExecutionContext(scene: ui.scene, image: expected, hasImage: true))
+    check same(canvas, expected)
+
+  test "a code kept is there at the next render, one not kept is that render's":
+    var ui = newUi("""
+      let kept = null
+      let plain = null
+      export function get() {
+        frameos.setState('held', [kept ? frameos.hasImage(kept) : null, plain ? frameos.hasImage(plain) : null])
+        if (!kept) kept = frameos.qrImage('FRAMEOS', { keep: true })
+        if (!plain) plain = frameos.qrImage('FRAMEOS')
+        return frameos.placeImage(kept, { placement: 'center' })
+      }
+    """, "tests/natives-qr-kept")
+    let first = newImage(W, H)
+    discard ui.render(first)
+    check ui.scene.state["held"] == %*[nil, nil]
+    let second = newImage(W, H)
+    discard ui.render(second)
+    check ui.scene.state["held"] == %*[true, false]
+    check same(first, second)
+    check first[W div 2, H div 2 - 40] != ground()[0, 0] # the code's quiet zone, over the ground
+
+  test "the frame's own address is a code the app gets as a picture, never as text":
+    var ui = newUi("""
+      export function get() {
+        const control = frameos.qrImage(null, { link: 'control', module: 2 })
+        const picture = frameos.qrImage('not this text', { link: 'image', module: 2 })
+        frameos.setState('answers', JSON.stringify([control, picture]))
+        frameos.placeImage(control, { placement: 'top-left' })
+        return frameos.placeImage(picture, { placement: 'top-right' })
+      }
+    """, "tests/natives-qr-link")
+    let config = ui.owner.frameConfig
+    config.frameHost = "frame.test"
+    config.framePort = 8787
+    config.frameAccess = "private"
+    config.frameAccessKey = "a-key-of-the-frame"
+    config.httpsProxy = HttpsProxyConfig()
+    let canvas = newImage(W, H)
+    logged.setLen(0)
+    discard ui.render(canvas)
+    let expected = ground()
+    for (kind, placement) in [("Frame Control URL", "top-left"), ("Frame Image URL", "top-right")]:
+      let made = qr_app.get(qr_app.App(nodeId: 2.NodeId, scene: ui.scene, frameConfig: config,
+        appConfig: qr_app.AppConfig(codeType: kind, code: "not this text", size: 2, sizeUnit: "pixels per dot",
+        padding: 1, qrCodeColor: parseHtmlColor("#000000"), backgroundColor: parseHtmlColor("#ffffff"))),
+        ExecutionContext(scene: ui.scene))
+      image_app.run(image_app.App(nodeId: 3.NodeId, scene: ui.scene, frameConfig: config,
+        appConfig: image_app.AppConfig(image: made, placement: placement, blendMode: "normal")),
+        ExecutionContext(scene: ui.scene, image: expected, hasImage: true))
+    check same(canvas, expected)
+    # The two codes are not one code, and neither is the text's.
+    check not same(canvas.view(0, 0, 60, 60).copy(), canvas.view(W - 60, 0, 60, 60).copy())
+    # What the app holds is a picture's id and size: no address and no key,
+    # there or in the log.
+    let answers = ui.scene.state["answers"].getStr()
+    check answers.startsWith("[{")
+    for secret in ["a-key-of-the-frame", "frame.test", "8787", "k="]:
+      check secret notin answers
+      for line in logged: check secret notin line
+
+  test "a text too long for a code is null, and said in the log":
+    var ui = newUi("""
+      export function get() {
+        frameos.setState('made', frameos.qrImage('frameos '.repeat(400)) === null)
+        return frameos.canvas()
+      }
+    """, "tests/natives-qr-long")
+    logged.setLen(0)
+    discard ui.render(newImage(W, H))
+    check ui.scene.state["made"].getBool()
+    var said = 0
+    for line in logged:
+      if "frameos.qrImage failed: Too much text for a QR code: 3200 characters" in line: inc said
+    check said == 1
 
   test "frameos.fetchStream: a body read as lines, and again after a rewind":
     jsHttpRequestHook = proc(url, httpMethod, body: string, headers: seq[SimpleHttpHeader]): tuple[code: int, body: string] =
