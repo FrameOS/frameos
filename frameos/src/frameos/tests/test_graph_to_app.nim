@@ -353,6 +353,12 @@ suite "docs/graph-to-app-fixtures.json":
       # (asBoard: the fit, memory and a device's decodes together).
       let modes = if item{"photo"}.getBool(): @[0, 1, 2] else: @[0, 2]
       let text = item{"text"}.getBool()
+      # `unlike`: the renders (from 1) whose two pictures are an error in
+      # words that are not the same words (the graph's node had the decoder's
+      # own line under its own), so how alike they look is how the lines
+      # happen to wrap: a path in them is as long as the temp folder's name.
+      var unlike: seq[int]
+      for n in item{"unlike"}.getElems(): unlike.add n.getInt()
       let others = item{"with"}.getElems()
       for mode in modes:
         let device = mode == 1
@@ -379,7 +385,12 @@ suite "docs/graph-to-app-fixtures.json":
           if not samePixels(asGraph.images[i], asApp.images[i]): shots(name, i + 1, asGraph.images[i], asApp.images[i])
           # As a board, but for the cases that say why not (`board`: the fit
           # of a UI that waits, docs/graph-to-app.md "What differs").
-          if item{"pixels"}.getBool(true) and not (mode == 2 and item.hasKey("board")):
+          if i + 1 in unlike:
+            # Each says it in words of its own: no picture it shows in another render.
+            for run in [asGraph, asApp]:
+              for j in 0 ..< run.images.len:
+                if j + 1 notin unlike: check not samePixels(run.images[i], run.images[j])
+          elif item{"pixels"}.getBool(true) and not (mode == 2 and item.hasKey("board")):
             check alike(asGraph.images[i], asApp.images[i], text)
           # Text is held as a picture, and it must be there to hold.
           if text: check not samePixels(asGraph.images[i], newImage(asGraph.images[i].width, asGraph.images[i].height))

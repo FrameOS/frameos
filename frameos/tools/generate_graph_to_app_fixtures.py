@@ -780,10 +780,10 @@ case("a scene drawn again before it is due shows the picture it showed",
      frame=(120, 80), files=ALBUM,
      steps=[{"event": "render"}, {"event": "repaint"}, {"event": "repaint"}, {"event": "render"}, {"event": "repaint"}])
 
-# The words are not compared: the node's had the decoder's own line under them.
+# The words are not compared (`unlike`): the node's had the decoder's own line under them.
 case("a picture that cannot be read is said, and the next render shows the next",
      over_ground(album(counterStateKey="n"), fields=[field("n", "integer", "0")], name="localUnreadable"),
-     frame=(480, 320), steps=RENDERS(2), fails=True, text=True,
+     frame=(480, 320), steps=RENDERS(2), fails=True, unlike=[1],
      files={"$ASSETS/album/a.png": b64(b"no picture at all"), "$ASSETS/album/b.png": GREEN})
 
 # At random the two are dealt differently, so no picture is compared: each

@@ -9451,7 +9451,9 @@
         "height": 320
       },
       "fails": true,
-      "text": true,
+      "unlike": [
+        1
+      ],
       "files": {
         "$ASSETS/album/a.png": "bm8gcGljdHVyZSBhdCBhbGw=",
         "$ASSETS/album/b.png": "iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAAEUlEQVR42mNQ2OBAEDGMKgIA8I5mAZ9pISYAAAAASUVORK5CYII="
