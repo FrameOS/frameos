@@ -1,5 +1,6 @@
 ## Where a Linux frame keeps the apps written from its stored graphs
-## (docs/graph-to-app.md "On the frame"): beside its scenes, never in them.
+## (docs/graph-to-app.md "Written on a frame"): beside its scenes, never in
+## them.
 ## scenes.json stays what the owner or the plane wrote, a diagram a diagram
 ## still, for the frame's own editor, its API and a backend's sync. What
 ## runs is state/scenes_as_apps.json: the same list, each graph the

@@ -964,7 +964,7 @@ compile, convert) and each one after 1.1 ms. The firmware and the wasm
 runtime do not carry it: nothing there imports it yet.
 
 **What a frame writes is what a plane writes.** The corpus has `sums`: the
-`written` of each of its 131 graphs' apps, folded in order into one number
+`written` of each of its 133 graphs' apps, folded in order into one number
 for the graphs given and one for the files written. The corpus's generator
 writes them from node; the planes' runner folds its own in node
 (`graph-to-app-fixtures.test.ts`) and `test_stored_graphs.nim` folds what

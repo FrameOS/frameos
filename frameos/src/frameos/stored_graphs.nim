@@ -1,5 +1,5 @@
 ## A Linux frame runs its own stored graphs as apps (docs/graph-to-app.md
-## "On the frame"). A plane sends a runtime that reads the calls each graph
+## "Written on a frame"). A plane sends a runtime that reads the calls each graph
 ## as its app already; this is for the graphs a frame holds itself: deployed
 ## before, installed from the store, saved on its own admin page.
 ##

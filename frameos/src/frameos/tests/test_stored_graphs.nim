@@ -1,5 +1,5 @@
-## A frame runs its own stored graphs as apps (docs/graph-to-app.md "On
-## the frame"): the converter the planes run, in the frame's QuickJS
+## A frame runs its own stored graphs as apps (docs/graph-to-app.md "Written
+## on a frame"): the converter the planes run, in the frame's QuickJS
 ## (graph_to_app.nim), and on a Linux frame the copy of its scenes it runs
 ## (stored_graphs.nim writes it, the loader takes it, graph_apps_file.nim).
 ##

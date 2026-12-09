@@ -1,4 +1,4 @@
-## The converter on a frame (docs/graph-to-app.md "On the frame"): a scene's
+## The converter on a frame (docs/graph-to-app.md "Written on a frame"): a scene's
 ## node graph written as the one app it is, by the file the planes run,
 ## frontend/src/utils/sceneGraphToApp.ts. That file imports nothing and is
 ## written for the frame's own QuickJS; prepare_assets.py puts it in the
