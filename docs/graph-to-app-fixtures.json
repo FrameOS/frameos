@@ -7121,6 +7121,2548 @@
           "event": "render"
         }
       ]
+    },
+    {
+      "name": "a picture of the assets folder, named",
+      "frame": {
+        "width": 120,
+        "height": 80
+      },
+      "files": {
+        "$ASSETS/sun.png": "iVBORw0KGgoAAAANSUhEUgAAACgAAAAUCAIAAABwJOjsAAAAK0lEQVR42mN4YKAwIIhh1OKRbvGHC+SjUYtHLR61eNTigbF4tJIYtZh8BAC+TT+9nuNP5gAAAABJRU5ErkJggg=="
+      },
+      "scene": {
+        "id": "tests/graph-to-app/local",
+        "name": "Local",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "back",
+            "type": "app",
+            "data": {
+              "config": {
+                "color": "#203040"
+              },
+              "keyword": "render/color"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "stretch"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "there",
+            "type": "app",
+            "data": {
+              "config": {
+                "path": "$ASSETS/sun.png",
+                "order": "alphabetical"
+              },
+              "keyword": "data/localImage"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>back",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "back",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "back>image",
+            "source": "back",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "there>image.image",
+            "source": "there",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a local picture placed by its image node: cover",
+      "frame": {
+        "width": 120,
+        "height": 80
+      },
+      "files": {
+        "$ASSETS/sun.png": "iVBORw0KGgoAAAANSUhEUgAAACgAAAAUCAIAAABwJOjsAAAAK0lEQVR42mN4YKAwIIhh1OKRbvGHC+SjUYtHLR61eNTigbF4tJIYtZh8BAC+TT+9nuNP5gAAAABJRU5ErkJggg=="
+      },
+      "scene": {
+        "id": "tests/graph-to-app/local-cover",
+        "name": "Local",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "back",
+            "type": "app",
+            "data": {
+              "config": {
+                "color": "#203040"
+              },
+              "keyword": "render/color"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "cover"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "there",
+            "type": "app",
+            "data": {
+              "config": {
+                "path": "$ASSETS/sun.png",
+                "order": "alphabetical"
+              },
+              "keyword": "data/localImage"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>back",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "back",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "back>image",
+            "source": "back",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "there>image.image",
+            "source": "there",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a local picture placed by its image node: contain",
+      "frame": {
+        "width": 120,
+        "height": 80
+      },
+      "files": {
+        "$ASSETS/sun.png": "iVBORw0KGgoAAAANSUhEUgAAACgAAAAUCAIAAABwJOjsAAAAK0lEQVR42mN4YKAwIIhh1OKRbvGHC+SjUYtHLR61eNTigbF4tJIYtZh8BAC+TT+9nuNP5gAAAABJRU5ErkJggg=="
+      },
+      "scene": {
+        "id": "tests/graph-to-app/local-contain",
+        "name": "Local",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "back",
+            "type": "app",
+            "data": {
+              "config": {
+                "color": "#203040"
+              },
+              "keyword": "render/color"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "contain"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "there",
+            "type": "app",
+            "data": {
+              "config": {
+                "path": "$ASSETS/sun.png",
+                "order": "alphabetical"
+              },
+              "keyword": "data/localImage"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>back",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "back",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "back>image",
+            "source": "back",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "there>image.image",
+            "source": "there",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a local picture placed by its image node: center",
+      "frame": {
+        "width": 120,
+        "height": 80
+      },
+      "files": {
+        "$ASSETS/sun.png": "iVBORw0KGgoAAAANSUhEUgAAACgAAAAUCAIAAABwJOjsAAAAK0lEQVR42mN4YKAwIIhh1OKRbvGHC+SjUYtHLR61eNTigbF4tJIYtZh8BAC+TT+9nuNP5gAAAABJRU5ErkJggg=="
+      },
+      "scene": {
+        "id": "tests/graph-to-app/local-center",
+        "name": "Local",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "back",
+            "type": "app",
+            "data": {
+              "config": {
+                "color": "#203040"
+              },
+              "keyword": "render/color"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "there",
+            "type": "app",
+            "data": {
+              "config": {
+                "path": "$ASSETS/sun.png",
+                "order": "alphabetical"
+              },
+              "keyword": "data/localImage"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>back",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "back",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "back>image",
+            "source": "back",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "there>image.image",
+            "source": "there",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a local picture placed by its image node: top-left",
+      "frame": {
+        "width": 120,
+        "height": 80
+      },
+      "files": {
+        "$ASSETS/sun.png": "iVBORw0KGgoAAAANSUhEUgAAACgAAAAUCAIAAABwJOjsAAAAK0lEQVR42mN4YKAwIIhh1OKRbvGHC+SjUYtHLR61eNTigbF4tJIYtZh8BAC+TT+9nuNP5gAAAABJRU5ErkJggg=="
+      },
+      "scene": {
+        "id": "tests/graph-to-app/local-top-left",
+        "name": "Local",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "back",
+            "type": "app",
+            "data": {
+              "config": {
+                "color": "#203040"
+              },
+              "keyword": "render/color"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "top-left"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "there",
+            "type": "app",
+            "data": {
+              "config": {
+                "path": "$ASSETS/sun.png",
+                "order": "alphabetical"
+              },
+              "keyword": "data/localImage"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>back",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "back",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "back>image",
+            "source": "back",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "there>image.image",
+            "source": "there",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a local picture placed by its image node: bottom-right",
+      "frame": {
+        "width": 120,
+        "height": 80
+      },
+      "files": {
+        "$ASSETS/sun.png": "iVBORw0KGgoAAAANSUhEUgAAACgAAAAUCAIAAABwJOjsAAAAK0lEQVR42mN4YKAwIIhh1OKRbvGHC+SjUYtHLR61eNTigbF4tJIYtZh8BAC+TT+9nuNP5gAAAABJRU5ErkJggg=="
+      },
+      "scene": {
+        "id": "tests/graph-to-app/local-bottom-right",
+        "name": "Local",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "back",
+            "type": "app",
+            "data": {
+              "config": {
+                "color": "#203040"
+              },
+              "keyword": "render/color"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "bottom-right"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "there",
+            "type": "app",
+            "data": {
+              "config": {
+                "path": "$ASSETS/sun.png",
+                "order": "alphabetical"
+              },
+              "keyword": "data/localImage"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>back",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "back",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "back>image",
+            "source": "back",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "there>image.image",
+            "source": "there",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a local picture larger than the canvas, its middle shown",
+      "frame": {
+        "width": 120,
+        "height": 80
+      },
+      "files": {
+        "$ASSETS/wide.png": "iVBORw0KGgoAAAANSUhEUgAAAMgAAACWCAIAAAAUvlBOAAABgklEQVR42u3SUQkAIAxAwUUxgv1TLIIRjGAFP2TgOHgJHhdrDul5YYHAElgCSwJLYAksCSyBJbAksASWwJLAElgCSwJLYAksCSyBJbAksASWwJLAElgCSwJLYAksCSyBJbAksASWwKpvp24DCyywwAILLLDAAgsssMACCyywwAILLLDAAgsssMACCyywwAILLLDAAgsssMACCyywwAILLLDAAgsssMACCyywwAILLLDAAgsssMACCyywwAILLLDAAgsssMACCyywwAILLLDAAgsssMACCyywwAILLLDAAgsssMACCyywcAELLLDAAgssgQUWWGCBBZbAAgsssMACS2CBBRZYYIElsMACCyywwBJYYIEFFlhgCSywwAILLLAEFlhggQUWWAILLLDAAgssgQUWWGCBBZbAAgsssMDqD0u/B5bAElgCywWBJbAElgSWwBJYElgCS2BJYAksgSWBJbAElgSWwBJYElgCS2BJYAksgSWBJbAElgSWwBJYElgCS707njWbUsPkH3QAAAAASUVORK5CYII="
+      },
+      "scene": {
+        "id": "tests/graph-to-app/localWide",
+        "name": "Local",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "back",
+            "type": "app",
+            "data": {
+              "config": {
+                "color": "#203040"
+              },
+              "keyword": "render/color"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "there",
+            "type": "app",
+            "data": {
+              "config": {
+                "path": "$ASSETS/wide.png",
+                "order": "alphabetical"
+              },
+              "keyword": "data/localImage"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>back",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "back",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "back>image",
+            "source": "back",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "there>image.image",
+            "source": "there",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a folder's pictures by name, the node's counter in the state",
+      "frame": {
+        "width": 120,
+        "height": 80
+      },
+      "files": {
+        "$ASSETS/album/B.png": "iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAAEUlEQVR42mNQ2OBAEDGMKgIA8I5mAZ9pISYAAAAASUVORK5CYII=",
+        "$ASSETS/album/a.png": "iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAAEUlEQVR42mO4oKBAEDGMKgIAPp1mAfv4w94AAAAASUVORK5CYII=",
+        "$ASSETS/album/c.PNG": "iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAAEUlEQVR42mNQcLhAEDGMKgIAqvdyAT032xcAAAAASUVORK5CYII=",
+        "$ASSETS/album/sub/d.png": "iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAAEUlEQVR42mN4cECBIGIYVQQAbteoAR+GwtgAAAAASUVORK5CYII=",
+        "$ASSETS/album/notes.txt": "bm8gcGljdHVyZQ==",
+        "$ASSETS/album/.hidden.png": "iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAAD0lEQVR42mP4TwRgGFUEAORTHvB7zRo3AAAAAElFTkSuQmCC"
+      },
+      "scene": {
+        "id": "tests/graph-to-app/localByName",
+        "name": "Local",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [
+          {
+            "name": "n",
+            "label": "n",
+            "type": "integer",
+            "value": "1"
+          }
+        ],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "back",
+            "type": "app",
+            "data": {
+              "config": {
+                "color": "#203040"
+              },
+              "keyword": "render/color"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "stretch"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "there",
+            "type": "app",
+            "data": {
+              "config": {
+                "path": "$ASSETS/album",
+                "order": "alphabetical",
+                "counterStateKey": "n"
+              },
+              "keyword": "data/localImage"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>back",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "back",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "back>image",
+            "source": "back",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "there>image.image",
+            "source": "there",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        },
+        {
+          "event": "render"
+        },
+        {
+          "event": "render"
+        },
+        {
+          "event": "render"
+        },
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "the assets folder searched",
+      "frame": {
+        "width": 120,
+        "height": 80
+      },
+      "files": {
+        "$ASSETS/sunrise.png": "iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAAEUlEQVR42mO4oKBAEDGMKgIAPp1mAfv4w94AAAAASUVORK5CYII=",
+        "$ASSETS/moon.png": "iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAAEUlEQVR42mNQ2OBAEDGMKgIA8I5mAZ9pISYAAAAASUVORK5CYII=",
+        "$ASSETS/deep/Sunset.png": "iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAAEUlEQVR42mNQcLhAEDGMKgIAqvdyAT032xcAAAAASUVORK5CYII="
+      },
+      "scene": {
+        "id": "tests/graph-to-app/localSearch",
+        "name": "Local",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "back",
+            "type": "app",
+            "data": {
+              "config": {
+                "color": "#203040"
+              },
+              "keyword": "render/color"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "stretch"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "there",
+            "type": "app",
+            "data": {
+              "config": {
+                "path": "",
+                "order": "alphabetical",
+                "search": "SUN"
+              },
+              "keyword": "data/localImage"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>back",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "back",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "back>image",
+            "source": "back",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "there>image.image",
+            "source": "there",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        },
+        {
+          "event": "render"
+        },
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a folder with no picture in it: the node's error in words",
+      "frame": {
+        "width": 480,
+        "height": 320
+      },
+      "text": true,
+      "fails": true,
+      "files": {
+        "$ASSETS/album/notes.txt": "bm8gcGljdHVyZQ=="
+      },
+      "scene": {
+        "id": "tests/graph-to-app/localNone",
+        "name": "Local",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "back",
+            "type": "app",
+            "data": {
+              "config": {
+                "color": "#203040"
+              },
+              "keyword": "render/color"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "stretch"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "there",
+            "type": "app",
+            "data": {
+              "config": {
+                "path": "$ASSETS/album",
+                "order": "alphabetical"
+              },
+              "keyword": "data/localImage"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>back",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "back",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "back>image",
+            "source": "back",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "there>image.image",
+            "source": "there",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a search that finds nothing: the node's error in words",
+      "frame": {
+        "width": 480,
+        "height": 320
+      },
+      "text": true,
+      "fails": true,
+      "files": {
+        "$ASSETS/album/B.png": "iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAAEUlEQVR42mNQ2OBAEDGMKgIA8I5mAZ9pISYAAAAASUVORK5CYII=",
+        "$ASSETS/album/a.png": "iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAAEUlEQVR42mO4oKBAEDGMKgIAPp1mAfv4w94AAAAASUVORK5CYII=",
+        "$ASSETS/album/c.PNG": "iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAAEUlEQVR42mNQcLhAEDGMKgIAqvdyAT032xcAAAAASUVORK5CYII=",
+        "$ASSETS/album/sub/d.png": "iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAAEUlEQVR42mN4cECBIGIYVQQAbteoAR+GwtgAAAAASUVORK5CYII=",
+        "$ASSETS/album/notes.txt": "bm8gcGljdHVyZQ==",
+        "$ASSETS/album/.hidden.png": "iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAAD0lEQVR42mP4TwRgGFUEAORTHvB7zRo3AAAAAElFTkSuQmCC"
+      },
+      "scene": {
+        "id": "tests/graph-to-app/localNoMatch",
+        "name": "Local",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "back",
+            "type": "app",
+            "data": {
+              "config": {
+                "color": "#203040"
+              },
+              "keyword": "render/color"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "stretch"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "there",
+            "type": "app",
+            "data": {
+              "config": {
+                "path": "$ASSETS/album",
+                "order": "alphabetical",
+                "search": "alb"
+              },
+              "keyword": "data/localImage"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>back",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "back",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "back>image",
+            "source": "back",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "there>image.image",
+            "source": "there",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a cached local picture is the same one until its time is up",
+      "frame": {
+        "width": 120,
+        "height": 80
+      },
+      "files": {
+        "$ASSETS/album/B.png": "iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAAEUlEQVR42mNQ2OBAEDGMKgIA8I5mAZ9pISYAAAAASUVORK5CYII=",
+        "$ASSETS/album/a.png": "iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAAEUlEQVR42mO4oKBAEDGMKgIAPp1mAfv4w94AAAAASUVORK5CYII=",
+        "$ASSETS/album/c.PNG": "iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAAEUlEQVR42mNQcLhAEDGMKgIAqvdyAT032xcAAAAASUVORK5CYII=",
+        "$ASSETS/album/sub/d.png": "iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAAEUlEQVR42mN4cECBIGIYVQQAbteoAR+GwtgAAAAASUVORK5CYII=",
+        "$ASSETS/album/notes.txt": "bm8gcGljdHVyZQ==",
+        "$ASSETS/album/.hidden.png": "iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAAD0lEQVR42mP4TwRgGFUEAORTHvB7zRo3AAAAAElFTkSuQmCC"
+      },
+      "scene": {
+        "id": "tests/graph-to-app/localKept",
+        "name": "Local",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [
+          {
+            "name": "n",
+            "label": "n",
+            "type": "integer",
+            "value": "0"
+          }
+        ],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "back",
+            "type": "app",
+            "data": {
+              "config": {
+                "color": "#203040"
+              },
+              "keyword": "render/color"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "stretch"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "there",
+            "type": "app",
+            "data": {
+              "config": {
+                "path": "$ASSETS/album",
+                "order": "alphabetical",
+                "counterStateKey": "n"
+              },
+              "cache": {
+                "enabled": true,
+                "inputEnabled": true,
+                "durationEnabled": true,
+                "duration": "900"
+              },
+              "keyword": "data/localImage"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>back",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "back",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "back>image",
+            "source": "back",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "there>image.image",
+            "source": "there",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        },
+        {
+          "event": "render"
+        },
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a cached local picture in two cells: one picture a render",
+      "frame": {
+        "width": 124,
+        "height": 60
+      },
+      "files": {
+        "$ASSETS/album/B.png": "iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAAEUlEQVR42mNQ2OBAEDGMKgIA8I5mAZ9pISYAAAAASUVORK5CYII=",
+        "$ASSETS/album/a.png": "iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAAEUlEQVR42mO4oKBAEDGMKgIAPp1mAfv4w94AAAAASUVORK5CYII=",
+        "$ASSETS/album/c.PNG": "iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAAEUlEQVR42mNQcLhAEDGMKgIAqvdyAT032xcAAAAASUVORK5CYII=",
+        "$ASSETS/album/sub/d.png": "iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAAEUlEQVR42mN4cECBIGIYVQQAbteoAR+GwtgAAAAASUVORK5CYII=",
+        "$ASSETS/album/notes.txt": "bm8gcGljdHVyZQ==",
+        "$ASSETS/album/.hidden.png": "iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAAD0lEQVR42mP4TwRgGFUEAORTHvB7zRo3AAAAAElFTkSuQmCC"
+      },
+      "scene": {
+        "id": "tests/graph-to-app/localShared",
+        "name": "Local shared",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [
+          {
+            "name": "n",
+            "label": "n",
+            "type": "integer",
+            "value": "0"
+          }
+        ],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "split",
+            "type": "app",
+            "data": {
+              "config": {
+                "columns": "2",
+                "gap": "4"
+              },
+              "keyword": "render/split"
+            }
+          },
+          {
+            "id": "left",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "contain"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "right",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "stretch"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "there",
+            "type": "app",
+            "data": {
+              "config": {
+                "path": "$ASSETS/album",
+                "order": "alphabetical",
+                "counterStateKey": "n"
+              },
+              "cache": {
+                "enabled": true,
+                "inputEnabled": true,
+                "durationEnabled": true,
+                "duration": "900"
+              },
+              "keyword": "data/localImage"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>split",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "split",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[1][1]>left",
+            "source": "split",
+            "sourceHandle": "field/render_functions[1][1]",
+            "target": "left",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[1][2]>right",
+            "source": "split",
+            "sourceHandle": "field/render_functions[1][2]",
+            "target": "right",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "there>left.image",
+            "source": "there",
+            "sourceHandle": "fieldOutput",
+            "target": "left",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "there>right.image",
+            "source": "there",
+            "sourceHandle": "fieldOutput",
+            "target": "right",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        },
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a local picture with no cache, in two cells: the next one in each",
+      "frame": {
+        "width": 124,
+        "height": 60
+      },
+      "files": {
+        "$ASSETS/album/B.png": "iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAAEUlEQVR42mNQ2OBAEDGMKgIA8I5mAZ9pISYAAAAASUVORK5CYII=",
+        "$ASSETS/album/a.png": "iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAAEUlEQVR42mO4oKBAEDGMKgIAPp1mAfv4w94AAAAASUVORK5CYII=",
+        "$ASSETS/album/c.PNG": "iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAAEUlEQVR42mNQcLhAEDGMKgIAqvdyAT032xcAAAAASUVORK5CYII=",
+        "$ASSETS/album/sub/d.png": "iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAAEUlEQVR42mN4cECBIGIYVQQAbteoAR+GwtgAAAAASUVORK5CYII=",
+        "$ASSETS/album/notes.txt": "bm8gcGljdHVyZQ==",
+        "$ASSETS/album/.hidden.png": "iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAAD0lEQVR42mP4TwRgGFUEAORTHvB7zRo3AAAAAElFTkSuQmCC"
+      },
+      "scene": {
+        "id": "tests/graph-to-app/localTwice",
+        "name": "Local twice",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "split",
+            "type": "app",
+            "data": {
+              "config": {
+                "columns": "2",
+                "gap": "4"
+              },
+              "keyword": "render/split"
+            }
+          },
+          {
+            "id": "left",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "stretch"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "right",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "stretch"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "there",
+            "type": "app",
+            "data": {
+              "config": {
+                "path": "$ASSETS/album",
+                "order": "alphabetical"
+              },
+              "keyword": "data/localImage"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>split",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "split",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[1][1]>left",
+            "source": "split",
+            "sourceHandle": "field/render_functions[1][1]",
+            "target": "left",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[1][2]>right",
+            "source": "split",
+            "sourceHandle": "field/render_functions[1][2]",
+            "target": "right",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "there>left.image",
+            "source": "there",
+            "sourceHandle": "fieldOutput",
+            "target": "left",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "there>right.image",
+            "source": "there",
+            "sourceHandle": "fieldOutput",
+            "target": "right",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        },
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "what the node learned of its picture, in the state",
+      "frame": {
+        "width": 120,
+        "height": 80
+      },
+      "files": {
+        "$ASSETS/camera/a.jpg": "/9j/4QA0RXhpZgAASUkqAAgAAAACAA8BAgAGAAAAJgAAABABAgAEAAAARU9TAAAAAABDYW5vbgD/4AAQSkZJRgABAQAAAQABAAD/2wBDAA0JCgsKCA0LCgsODg0PEyAVExISEyccHhcgLikxMC4pLSwzOko+MzZGNywtQFdBRkxOUlNSMj5aYVpQYEpRUk//2wBDAQ4ODhMREyYVFSZPNS01T09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT0//wAARCAAQABgDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDKkfy4y2M47VB9r/6Z/rU8ieZGVzjPeoPsn/TT9KnA/UfZv6x8V/Pb5HsYz65zr2G1vLf5k8b+ZGGxjPaiiNPLjC5zjvRXn1uT2kuT4bu3p0O6lzckefe2vqf/2Q==",
+        "$ASSETS/camera/b.jpeg": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA0JCgsKCA0LCgsODg0PEyAVExISEyccHhcgLikxMC4pLSwzOko+MzZGNywtQFdBRkxOUlNSMj5aYVpQYEpRUk//2wBDAQ4ODhMREyYVFSZPNS01T09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT0//wAARCAAQABgDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDKkfy4y2M47VB9r/6Z/rU8ieZGVzjPeoPsn/TT9KnA/UfZv6x8V/Pb5HsYz65zr2G1vLf5k8b+ZGGxjPaiiNPLjC5zjvRXn1uT2kuT4bu3p0O6lzckefe2vqf/2Q=="
+      },
+      "scene": {
+        "id": "tests/graph-to-app/localMetadata",
+        "name": "Local",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "back",
+            "type": "app",
+            "data": {
+              "config": {
+                "color": "#203040"
+              },
+              "keyword": "render/color"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "contain"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "there",
+            "type": "app",
+            "data": {
+              "config": {
+                "path": "$ASSETS/camera",
+                "order": "alphabetical",
+                "metadataStateKey": "meta"
+              },
+              "keyword": "data/localImage"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>back",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "back",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "back>image",
+            "source": "back",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "there>image.image",
+            "source": "there",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        },
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a photo as it is in a corner of the canvas, and what the node learned of it",
+      "frame": {
+        "width": 120,
+        "height": 80
+      },
+      "files": {
+        "$ASSETS/camera/a.jpg": "/9j/4QA0RXhpZgAASUkqAAgAAAACAA8BAgAGAAAAJgAAABABAgAEAAAARU9TAAAAAABDYW5vbgD/4AAQSkZJRgABAQAAAQABAAD/2wBDAA0JCgsKCA0LCgsODg0PEyAVExISEyccHhcgLikxMC4pLSwzOko+MzZGNywtQFdBRkxOUlNSMj5aYVpQYEpRUk//2wBDAQ4ODhMREyYVFSZPNS01T09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT0//wAARCAAQABgDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDKkfy4y2M47VB9r/6Z/rU8ieZGVzjPeoPsn/TT9KnA/UfZv6x8V/Pb5HsYz65zr2G1vLf5k8b+ZGGxjPaiiNPLjC5zjvRXn1uT2kuT4bu3p0O6lzckefe2vqf/2Q=="
+      },
+      "scene": {
+        "id": "tests/graph-to-app/localCorner",
+        "name": "Local",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "back",
+            "type": "app",
+            "data": {
+              "config": {
+                "color": "#203040"
+              },
+              "keyword": "render/color"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "bottom-right"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "there",
+            "type": "app",
+            "data": {
+              "config": {
+                "path": "$ASSETS/camera/a.jpg",
+                "order": "alphabetical",
+                "metadataStateKey": "meta"
+              },
+              "keyword": "data/localImage"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>back",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "back",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "back>image",
+            "source": "back",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "there>image.image",
+            "source": "there",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a local picture resized and turned, its own size in the state",
+      "frame": {
+        "width": 160,
+        "height": 80
+      },
+      "files": {
+        "$ASSETS/sun.png": "iVBORw0KGgoAAAANSUhEUgAAACgAAAAUCAIAAABwJOjsAAAAK0lEQVR42mN4YKAwIIhh1OKRbvGHC+SjUYtHLR61eNTigbF4tJIYtZh8BAC+TT+9nuNP5gAAAABJRU5ErkJggg=="
+      },
+      "scene": {
+        "id": "tests/graph-to-app/localResized",
+        "name": "Local resized",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "back",
+            "type": "app",
+            "data": {
+              "config": {
+                "color": "#203040"
+              },
+              "keyword": "render/color"
+            }
+          },
+          {
+            "id": "split",
+            "type": "app",
+            "data": {
+              "config": {
+                "columns": "2"
+              },
+              "keyword": "render/split"
+            }
+          },
+          {
+            "id": "a",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "b",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "there",
+            "type": "app",
+            "data": {
+              "config": {
+                "path": "$ASSETS/sun.png",
+                "order": "alphabetical",
+                "metadataStateKey": "meta"
+              },
+              "cache": {
+                "enabled": true,
+                "inputEnabled": true,
+                "durationEnabled": true,
+                "duration": "900"
+              },
+              "keyword": "data/localImage"
+            }
+          },
+          {
+            "id": "small",
+            "type": "app",
+            "data": {
+              "config": {
+                "width": "30",
+                "height": "30",
+                "scalingMode": "cover"
+              },
+              "keyword": "data/resizeImage"
+            }
+          },
+          {
+            "id": "turn",
+            "type": "app",
+            "data": {
+              "config": {
+                "rotationDegree": "90"
+              },
+              "keyword": "data/rotateImage"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>back",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "back",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "back>split",
+            "source": "back",
+            "sourceHandle": "next",
+            "target": "split",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[1][1]>a",
+            "source": "split",
+            "sourceHandle": "field/render_functions[1][1]",
+            "target": "a",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[1][2]>b",
+            "source": "split",
+            "sourceHandle": "field/render_functions[1][2]",
+            "target": "b",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "there>small.image",
+            "source": "there",
+            "sourceHandle": "fieldOutput",
+            "target": "small",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "small>a.image",
+            "source": "small",
+            "sourceHandle": "fieldOutput",
+            "target": "a",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "there>turn.image",
+            "source": "there",
+            "sourceHandle": "fieldOutput",
+            "target": "turn",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "turn>b.image",
+            "source": "turn",
+            "sourceHandle": "fieldOutput",
+            "target": "b",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a folder outside the assets folder",
+      "frame": {
+        "width": 120,
+        "height": 80
+      },
+      "files": {
+        "$FILES/more/one.png": "iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAAEUlEQVR42mO4oKBAEDGMKgIAPp1mAfv4w94AAAAASUVORK5CYII=",
+        "$FILES/more/two.png": "iVBORw0KGgoAAAANSUhEUgAAACgAAAAUCAIAAABwJOjsAAAAK0lEQVR42mN4YKAwIIhh1OKRbvGHC+SjUYtHLR61eNTigbF4tJIYtZh8BAC+TT+9nuNP5gAAAABJRU5ErkJggg=="
+      },
+      "scene": {
+        "id": "tests/graph-to-app/localElsewhere",
+        "name": "Local",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "back",
+            "type": "app",
+            "data": {
+              "config": {
+                "color": "#203040"
+              },
+              "keyword": "render/color"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "contain"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "there",
+            "type": "app",
+            "data": {
+              "config": {
+                "path": "$FILES/more",
+                "order": "alphabetical"
+              },
+              "keyword": "data/localImage"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>back",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "back",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "back>image",
+            "source": "back",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "there>image.image",
+            "source": "there",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        },
+        {
+          "event": "render"
+        },
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a file with nothing in it is no picture",
+      "frame": {
+        "width": 120,
+        "height": 80
+      },
+      "files": {
+        "$ASSETS/album/a.png": "iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAAEUlEQVR42mO4oKBAEDGMKgIAPp1mAfv4w94AAAAASUVORK5CYII=",
+        "$ASSETS/album/b.png": "",
+        "$ASSETS/album/c.png": "iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAAEUlEQVR42mNQcLhAEDGMKgIAqvdyAT032xcAAAAASUVORK5CYII="
+      },
+      "scene": {
+        "id": "tests/graph-to-app/localEmptyFile",
+        "name": "Local",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "back",
+            "type": "app",
+            "data": {
+              "config": {
+                "color": "#203040"
+              },
+              "keyword": "render/color"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "stretch"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "there",
+            "type": "app",
+            "data": {
+              "config": {
+                "path": "$ASSETS/album",
+                "order": "alphabetical"
+              },
+              "keyword": "data/localImage"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>back",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "back",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "back>image",
+            "source": "back",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "there>image.image",
+            "source": "there",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        },
+        {
+          "event": "render"
+        },
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a local picture with a color profile of its own, stretched and contained",
+      "frame": {
+        "width": 124,
+        "height": 60
+      },
+      "files": {
+        "$ASSETS/sun.png": "iVBORw0KGgoAAAANSUhEUgAAACgAAAAUCAIAAABwJOjsAAAAK0lEQVR42mN4YKAwIIhh1OKRbvGHC+SjUYtHLR61eNTigbF4tJIYtZh8BAC+TT+9nuNP5gAAAABJRU5ErkJggg==",
+        "$ASSETS/sun.png.frameos.json": "eyJ2ZXJzaW9uIjogMSwgImNvbG9ycyI6IHsiZXhwb3N1cmUiOiAtMS41fX0="
+      },
+      "scene": {
+        "id": "tests/graph-to-app/localProfile",
+        "name": "Local profile",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "back",
+            "type": "app",
+            "data": {
+              "config": {
+                "color": "#203040"
+              },
+              "keyword": "render/color"
+            }
+          },
+          {
+            "id": "split",
+            "type": "app",
+            "data": {
+              "config": {
+                "columns": "2",
+                "gap": "4"
+              },
+              "keyword": "render/split"
+            }
+          },
+          {
+            "id": "left",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "stretch"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "right",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "contain"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "there",
+            "type": "app",
+            "data": {
+              "config": {
+                "path": "$ASSETS/sun.png",
+                "order": "alphabetical"
+              },
+              "keyword": "data/localImage"
+            }
+          },
+          {
+            "id": "again",
+            "type": "app",
+            "data": {
+              "config": {
+                "path": "$ASSETS/sun.png",
+                "order": "alphabetical"
+              },
+              "keyword": "data/localImage"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>back",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "back",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "back>split",
+            "source": "back",
+            "sourceHandle": "next",
+            "target": "split",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[1][1]>left",
+            "source": "split",
+            "sourceHandle": "field/render_functions[1][1]",
+            "target": "left",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[1][2]>right",
+            "source": "split",
+            "sourceHandle": "field/render_functions[1][2]",
+            "target": "right",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "there>left.image",
+            "source": "there",
+            "sourceHandle": "fieldOutput",
+            "target": "left",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "again>right.image",
+            "source": "again",
+            "sourceHandle": "fieldOutput",
+            "target": "right",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "the folder a state field names",
+      "frame": {
+        "width": 120,
+        "height": 80
+      },
+      "files": {
+        "$ASSETS/album/B.png": "iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAAEUlEQVR42mNQ2OBAEDGMKgIA8I5mAZ9pISYAAAAASUVORK5CYII=",
+        "$ASSETS/album/a.png": "iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAAEUlEQVR42mO4oKBAEDGMKgIAPp1mAfv4w94AAAAASUVORK5CYII=",
+        "$ASSETS/album/c.PNG": "iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAAEUlEQVR42mNQcLhAEDGMKgIAqvdyAT032xcAAAAASUVORK5CYII=",
+        "$ASSETS/album/sub/d.png": "iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAAEUlEQVR42mN4cECBIGIYVQQAbteoAR+GwtgAAAAASUVORK5CYII=",
+        "$ASSETS/album/notes.txt": "bm8gcGljdHVyZQ==",
+        "$ASSETS/album/.hidden.png": "iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAAD0lEQVR42mP4TwRgGFUEAORTHvB7zRo3AAAAAElFTkSuQmCC",
+        "$ASSETS/other/y.png": "iVBORw0KGgoAAAANSUhEUgAAACgAAAAUCAIAAABwJOjsAAAAK0lEQVR42mN4YKAwIIhh1OKRbvGHC+SjUYtHLR61eNTigbF4tJIYtZh8BAC+TT+9nuNP5gAAAABJRU5ErkJggg==",
+        "$ASSETS/other/z.png": "iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAAEUlEQVR42mN4cECBIGIYVQQAbteoAR+GwtgAAAAASUVORK5CYII="
+      },
+      "scene": {
+        "id": "tests/graph-to-app/localWired",
+        "name": "Local wired",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [
+          {
+            "name": "folder",
+            "label": "folder",
+            "type": "string",
+            "value": "$ASSETS/album"
+          }
+        ],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "stretch"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "there",
+            "type": "app",
+            "data": {
+              "config": {
+                "path": "$ASSETS/album",
+                "order": "alphabetical"
+              },
+              "cache": {
+                "enabled": true,
+                "inputEnabled": true,
+                "durationEnabled": true,
+                "duration": "900"
+              },
+              "keyword": "data/localImage"
+            }
+          },
+          {
+            "id": "folder",
+            "type": "state",
+            "data": {
+              "keyword": "folder"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>image",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "there>image.image",
+            "source": "there",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "folder>there.path",
+            "source": "folder",
+            "sourceHandle": "fieldOutput",
+            "target": "there",
+            "targetHandle": "fieldInput/path"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        },
+        {
+          "event": "render"
+        },
+        {
+          "event": "setSceneState",
+          "payload": {
+            "state": {
+              "folder": "$ASSETS/other"
+            }
+          }
+        },
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a scene drawn again before it is due shows the picture it showed",
+      "frame": {
+        "width": 120,
+        "height": 80
+      },
+      "files": {
+        "$ASSETS/album/B.png": "iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAAEUlEQVR42mNQ2OBAEDGMKgIA8I5mAZ9pISYAAAAASUVORK5CYII=",
+        "$ASSETS/album/a.png": "iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAAEUlEQVR42mO4oKBAEDGMKgIAPp1mAfv4w94AAAAASUVORK5CYII=",
+        "$ASSETS/album/c.PNG": "iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAAEUlEQVR42mNQcLhAEDGMKgIAqvdyAT032xcAAAAASUVORK5CYII=",
+        "$ASSETS/album/sub/d.png": "iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAAEUlEQVR42mN4cECBIGIYVQQAbteoAR+GwtgAAAAASUVORK5CYII=",
+        "$ASSETS/album/notes.txt": "bm8gcGljdHVyZQ==",
+        "$ASSETS/album/.hidden.png": "iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAAD0lEQVR42mP4TwRgGFUEAORTHvB7zRo3AAAAAElFTkSuQmCC"
+      },
+      "scene": {
+        "id": "tests/graph-to-app/localRepaint",
+        "name": "Local",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [
+          {
+            "name": "n",
+            "label": "n",
+            "type": "integer",
+            "value": "0"
+          }
+        ],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "back",
+            "type": "app",
+            "data": {
+              "config": {
+                "color": "#203040"
+              },
+              "keyword": "render/color"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "stretch"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "there",
+            "type": "app",
+            "data": {
+              "config": {
+                "path": "$ASSETS/album",
+                "order": "alphabetical",
+                "counterStateKey": "n"
+              },
+              "keyword": "data/localImage"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>back",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "back",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "back>image",
+            "source": "back",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "there>image.image",
+            "source": "there",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        },
+        {
+          "event": "repaint"
+        },
+        {
+          "event": "repaint"
+        },
+        {
+          "event": "render"
+        },
+        {
+          "event": "repaint"
+        }
+      ]
+    },
+    {
+      "name": "a picture that cannot be read is said, and the next render shows the next",
+      "frame": {
+        "width": 480,
+        "height": 320
+      },
+      "fails": true,
+      "text": true,
+      "files": {
+        "$ASSETS/album/a.png": "bm8gcGljdHVyZSBhdCBhbGw=",
+        "$ASSETS/album/b.png": "iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAAEUlEQVR42mNQ2OBAEDGMKgIA8I5mAZ9pISYAAAAASUVORK5CYII="
+      },
+      "scene": {
+        "id": "tests/graph-to-app/localUnreadable",
+        "name": "Local",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [
+          {
+            "name": "n",
+            "label": "n",
+            "type": "integer",
+            "value": "0"
+          }
+        ],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "back",
+            "type": "app",
+            "data": {
+              "config": {
+                "color": "#203040"
+              },
+              "keyword": "render/color"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "stretch"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "there",
+            "type": "app",
+            "data": {
+              "config": {
+                "path": "$ASSETS/album",
+                "order": "alphabetical",
+                "counterStateKey": "n"
+              },
+              "keyword": "data/localImage"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>back",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "back",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "back>image",
+            "source": "back",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "there>image.image",
+            "source": "there",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        },
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a folder's pictures at random: every one once a round",
+      "frame": {
+        "width": 120,
+        "height": 80
+      },
+      "pixels": false,
+      "round": 4,
+      "files": {
+        "$ASSETS/album/B.png": "iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAAEUlEQVR42mNQ2OBAEDGMKgIA8I5mAZ9pISYAAAAASUVORK5CYII=",
+        "$ASSETS/album/a.png": "iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAAEUlEQVR42mO4oKBAEDGMKgIAPp1mAfv4w94AAAAASUVORK5CYII=",
+        "$ASSETS/album/c.PNG": "iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAAEUlEQVR42mNQcLhAEDGMKgIAqvdyAT032xcAAAAASUVORK5CYII=",
+        "$ASSETS/album/sub/d.png": "iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAAEUlEQVR42mN4cECBIGIYVQQAbteoAR+GwtgAAAAASUVORK5CYII=",
+        "$ASSETS/album/notes.txt": "bm8gcGljdHVyZQ==",
+        "$ASSETS/album/.hidden.png": "iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAAD0lEQVR42mP4TwRgGFUEAORTHvB7zRo3AAAAAElFTkSuQmCC"
+      },
+      "scene": {
+        "id": "tests/graph-to-app/localRandom",
+        "name": "Local",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "back",
+            "type": "app",
+            "data": {
+              "config": {
+                "color": "#203040"
+              },
+              "keyword": "render/color"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "stretch"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "there",
+            "type": "app",
+            "data": {
+              "config": {
+                "path": "$ASSETS/album",
+                "order": "random"
+              },
+              "keyword": "data/localImage"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>back",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "back",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "back>image",
+            "source": "back",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "there>image.image",
+            "source": "there",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        },
+        {
+          "event": "render"
+        },
+        {
+          "event": "render"
+        },
+        {
+          "event": "render"
+        },
+        {
+          "event": "render"
+        },
+        {
+          "event": "render"
+        },
+        {
+          "event": "render"
+        },
+        {
+          "event": "render"
+        }
+      ]
     }
   ],
   "refused": [
@@ -7231,68 +9773,6 @@
       },
       "kinds": [
         "data/downloadImage"
-      ]
-    },
-    {
-      "name": "a picture loaded from the frame's assets",
-      "scene": {
-        "id": "tests/graph-to-app/local",
-        "name": "Local",
-        "settings": {
-          "execution": "interpreted",
-          "refreshInterval": 3600,
-          "backgroundColor": "#000000"
-        },
-        "fields": [],
-        "apps": {},
-        "nodes": [
-          {
-            "id": "render",
-            "type": "event",
-            "data": {
-              "keyword": "render"
-            }
-          },
-          {
-            "id": "image",
-            "type": "app",
-            "data": {
-              "config": {
-                "placement": "stretch"
-              },
-              "keyword": "render/image"
-            }
-          },
-          {
-            "id": "there",
-            "type": "app",
-            "data": {
-              "config": {
-                "path": "photos"
-              },
-              "keyword": "data/localImage"
-            }
-          }
-        ],
-        "edges": [
-          {
-            "id": "render>image",
-            "source": "render",
-            "sourceHandle": "next",
-            "target": "image",
-            "targetHandle": "prev"
-          },
-          {
-            "id": "there>image.image",
-            "source": "there",
-            "sourceHandle": "fieldOutput",
-            "target": "image",
-            "targetHandle": "fieldInput/image"
-          }
-        ]
-      },
-      "kinds": [
-        "data/localImage"
       ]
     },
     {

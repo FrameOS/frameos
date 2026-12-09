@@ -14,6 +14,12 @@
 ## - `frameos.placeImage(picture, {part, box})`: part of a kept picture
 ##   resampled into the canvas, by the resampler Zoom & pan drew with.
 ##
+## And what a graph's Local Image node needs written as an app
+## (docs/graph-to-app.md, the helpers' `localImage`): a file's size anywhere
+## the app lists (the node left out a file with nothing in it), the photo's
+## EXIF beside its picture, every placement the node decoded under, and
+## `context.repainting`.
+##
 ## Through the interpreter, over folders of one-color pictures the test
 ## writes: which picture shows is the color in the middle of the canvas.
 
@@ -114,9 +120,16 @@ proc errors(): seq[string] =
 # --- What an app can ask of the runtime -------------------------------------
 
 const ProbeApp = """
-export function get(app) {
+export function get(app, context) {
   const s = app.state
   const where = s.storage ? { storage: s.storage } : {}
+  if (s.ask === 'bytes') frameos.setState('answer', frameos.assetSize(s.path, where))
+  if (s.ask === 'repainting') frameos.setState('answer', [context.repainting, Object.keys(context).includes('repainting')])
+  if (s.ask === 'exif' || s.ask === 'fit') {
+    const loaded = frameos.loadAssetImage(s.path, s.ask === 'exif' ? { exif: true, ...where } : { fit: s.fit, ...where })
+    frameos.setState('answer', loaded ? { exif: loaded.exif ?? null, exifSummary: loaded.exifSummary ?? null } : null)
+    return loaded || <div className="w-full h-full bg-black" />
+  }
   if (s.ask === 'list') frameos.setState('answer', frameos.listAssets(s.path, { shallow: s.shallow === true, ...where }))
   if (s.ask === 'read') frameos.setState('answer', frameos.readAsset(s.path, { text: true, ...where }))
   if (s.ask === 'exists') frameos.setState('answer', frameos.assetExists(s.path, where))
@@ -223,6 +236,83 @@ suite "a folder anywhere on the frame, for an app with \"files\"":
     check not filesGrantFromConfig(%*{"permissions": ["assets"]})
     check not filesGrantFromConfig(%*{"permissions": "files"})
     check not filesGrantFromConfig(%*{})
+
+proc withExif(jpeg: string): string =
+  ## The JPEG with a camera's name in an EXIF segment after its start: IFD0
+  ## with Make (its text after the directory) and Model (in the entry).
+  proc u16(v: int): string = result.add chr(v and 0xff); result.add chr((v shr 8) and 0xff)
+  proc u32(v: int): string = u16(v and 0xffff) & u16((v shr 16) and 0xffff)
+  let make = "Canon\0"
+  let tiff = "II" & u16(42) & u32(8) & u16(2) &
+    u16(0x010F) & u16(2) & u32(make.len) & u32(8 + 2 + 2 * 12 + 4) &
+    u16(0x0110) & u16(2) & u32(4) & "EOS\0" & u32(0) & make
+  let payload = "Exif\0\0" & tiff
+  jpeg[0 .. 1] & "\xFF\xE1" & chr((payload.len + 2) shr 8) & chr((payload.len + 2) and 0xff) & payload & jpeg[2 .. ^1]
+
+suite "what Local Image knew of a file, for an app":
+  setup:
+    folders()
+  teardown:
+    removeDir(base)
+
+  test "a file's size, in the assets folder and anywhere an app with \"files\" lists":
+    writeFile(assetsDir / "trip" / "empty.png", "")
+    writeFile(elsewhere / "empty.png", "")
+    check ask(@["files"], %*{"ask": "bytes", "path": "trip/notes.txt"}).answer == %10
+    check ask(@["files"], %*{"ask": "bytes", "path": "trip/empty.png"}).answer == %0
+    check ask(@["files"], %*{"ask": "bytes", "path": elsewhere / "empty.png", "storage": "files"}).answer == %0
+    check ask(@["files"], %*{"ask": "bytes", "path": elsewhere / "y.png", "storage": "files"}).answer.getInt() > 0
+    check ask(@["files"], %*{"ask": "bytes", "path": elsewhere / "none.png", "storage": "files"}).answer == %(-1)
+
+  test "and nowhere else: no grant, no storage said, a path that climbs, a frame that holds apps to their scene":
+    let there = elsewhere / "y.png"
+    check ask(@["assets"], %*{"ask": "bytes", "path": there, "storage": "files"}).answer == %(-1)
+    check ask(@["files"], %*{"ask": "bytes", "path": there}).answer == %(-1)
+    check ask(@["files"], %*{"ask": "bytes", "path": elsewhere & "/../elsewhere/y.png", "storage": "files"}).answer == %(-1)
+    check ask(@["files"], %*{"ask": "bytes", "path": there, "storage": "files"}, sandbox = "scene").answer == %(-1)
+    check ask(@["files"], %*{"ask": "bytes", "path": "trip/notes.txt", "storage": "files"}).answer == %(-1)
+
+  test "a photo's EXIF beside its picture when it is asked for, and not otherwise":
+    let jpeg = withExif(readFile(Samples & "Sand/image.jpg"))
+    writeFile(assetsDir / "trip" / "camera.jpg", jpeg)
+    writeFile(elsewhere / "camera.jpg", jpeg)
+    for state in [%*{"ask": "exif", "path": "trip/camera.jpg"},
+        %*{"ask": "exif", "path": elsewhere / "camera.jpg", "storage": "files"}]:
+      let (answer, image) = ask(@["files"], state)
+      check answer["exif"]["make"].getStr() == "Canon"
+      check answer["exif"]["model"].getStr() == "EOS"
+      check "Canon EOS" in answer["exifSummary"].getStr()
+      # The picture is the photo, drawn over the scene's black.
+      check image[100, 50] != rgbx(0, 0, 0, 255)
+    check ask(@["files"], %*{"ask": "fit", "fit": "cover", "path": "trip/camera.jpg"}).answer == %*{"exif": nil, "exifSummary": nil}
+    # A picture with none: no keys, and the picture all the same.
+    let (plain, image) = ask(@["files"], %*{"ask": "exif", "path": "trip/a.png"})
+    check plain{"exif", "make"}.isNil
+    check colorOf(image[100, 50]) == "red"
+    check errors().len == 0
+
+  test "a fit at an edge or a corner places the picture as it is, as Local Image decoded it for its image node":
+    # 60x40 in 200x100: which corners of the canvas hold the picture.
+    for (fit, at) in [("top-left", (10, 10)), ("top-right", (190, 10)), ("bottom-left", (10, 90)),
+        ("bottom-right", (190, 90)), ("top-center", (100, 10)), ("bottom-center", (100, 90)),
+        ("center-left", (10, 50)), ("center-right", (190, 50)), ("center", (100, 50))]:
+      let image = ask(@["assets"], %*{"ask": "fit", "fit": fit, "path": "trip/a.png"}).image
+      checkpoint fit
+      var red = 0
+      for y in 0 ..< 100:
+        for x in 0 ..< 200:
+          if colorOf(image[x, y]) == "red": inc red
+      check red == 60 * 40
+      check colorOf(image[at[0], at[1]]) == "red"
+    check errors().len == 0
+
+  test "context.repainting says the scene is drawn again before it is due":
+    let scene = start(probe(@[]), %*{"ask": "repainting"})
+    discard scene.draw()
+    check scene.state["answer"] == %*[false, true]
+    scene.repainting = true
+    discard scene.draw()
+    check scene.state["answer"] == %*[true, true]
 
 suite "a kept picture whole":
   test "in its own shape, as small as still covers the size; without it, the size":

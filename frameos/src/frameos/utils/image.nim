@@ -19,6 +19,7 @@ import frameos/utils/http_client
 import frameos/utils/memory
 import frameos/utils/font
 import frameos/utils/decode_progress
+import frameos/utils/exif
 import frameos/js_runtime/run_budget
 import std/monotimes
 # pixie.nim imports the fileformat modules without re-exporting them, so every
@@ -922,6 +923,11 @@ proc streamDecodeInto*(format: string, source: JpegSourceProc, totalLen: int,
     discard
   false
 
+proc isDecodeFit*(scalingMode: string): bool =
+  ## A placement a decode goes straight into its target under: cover, contain,
+  ## stretch, and 1:1 in the middle or at an edge or a corner.
+  scalingModeToFit(scalingMode).isSome
+
 proc readImageIntoTarget*(path: string, target: Image, scalingMode: string): bool =
   ## Decodes an image file directly into an existing target image (usually
   ## the render canvas) with aspect-correct fit, keeping peak memory at the
@@ -1730,6 +1736,15 @@ proc getExifMetadataFromPath*(path: string): Option[JsonNode] =
     except CatchableError:
       discard
     return none(JsonNode)
+
+proc addFileExif*(metadata: JsonNode, path: string) =
+  ## A photo file's EXIF into `metadata`, as "exif" and "exifSummary":
+  ## exiftool's where the host has it, then the built-in parser's. What Local
+  ## Image keeps in its metadata, and what loadAssetImage's `exif` answers.
+  let found = getExifMetadataFromPath(path)
+  if found.isSome:
+    metadata["exif"] = found.get()
+  mergeParsedExif(metadata, readExifHead(path))
 
 proc getExifMetadataFromData*(data: string): Option[JsonNode] =
   when defined(frameosEmbedded) or defined(frameosWasm):

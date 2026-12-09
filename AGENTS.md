@@ -230,6 +230,10 @@
   are the apps' code the same way: `frameos.picture` is New image's
   `filledImage`, `frameos.placeImage` Render Image's `utils/place_image.nim`
   (placements, offsets, blend modes, the fit on the rectangle drawn).
+  Local Image is the one node written as JavaScript over calls there were
+  (`G.localImage` on `listAssets` and `loadAssetImage`, as the SD card
+  image sample is: no native for it, so its Nim app can leave the image),
+  and its fixtures read files the test writes (`files`).
   **The test runs every graph again as a board** (`asBoard`: the fit on
   with a palette, memory for two pictures of the canvas, a device's
   decodes): what a picture's size is held to and which rectangle is fitted

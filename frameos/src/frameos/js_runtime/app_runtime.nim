@@ -124,7 +124,7 @@ type
     settingsKeys*: seq[string]
     assetGrant*: JsAssetGrant
     when not defined(frameosEmbedded):
-      filesGrant*: bool      ## "files": lists and loads pictures of any folder (anyFolderPath)
+      filesGrant*: bool      ## "files": lists, sizes and loads pictures of any folder (anyFolderPath)
     when not defined(frameosEmbedded) and not defined(frameosWasm):
       shellGrant*: bool
         ## "shell": `frameos.screenshot`, a browser run on the frame (jsScreenshot).
@@ -1841,8 +1841,9 @@ proc resolveAssetPath(e: JsAppEvalEnv, relPath: string, write = false, storage =
 
 when not defined(frameosEmbedded):
   proc anyFolderPath(e: JsAppEvalEnv, path, storage: string): string =
-    ## `path` as it is, for the two calls that were Local Image's reach:
-    ## listing a folder and loading a picture, anywhere on the frame (a disk
+    ## `path` as it is, for the three calls that were Local Image's reach:
+    ## listing a folder, a file's size (it left out a file with nothing in
+    ## it) and loading a picture, anywhere on the frame (a disk
     ## mounted beside the assets folder, a share). The call says so with
     ## `storage: "files"`, which is what a plane reads the permission off
     ## (utils/sceneAccess.ts: an app's list follows its code). Only an
@@ -1944,7 +1945,8 @@ type AssetOptions = object
   ## every exit of one proc, and every exit destroyed them all: 625 cleanup
   ## calls, 14.8 KB of the ESP32 image for this one bridge.
   storage, entry, background: string
-  shallow, strict, text, keep, whole, contain, cover, stretch, center, hasLength, inflate, bytes, hasPixels, hasMask, maskInflate: bool
+  fit: string ## a placement the picture is decoded under (image.isDecodeFit), else ""
+  shallow, strict, text, keep, whole, exif, hasLength, inflate, bytes, hasPixels, hasMask, maskInflate: bool
   offset, length, width, height, maskOffset, maskLength: int
   box: PictureBox
   pixels, mask: RawPixels
@@ -1970,10 +1972,8 @@ proc assetOptions(ctx: ptr JSContext, data: JSValue): AssetOptions {.noinline.} 
   result.keep = options{"keep"}.getBool(false)
   result.whole = options{"whole"}.getBool(false)
   let fit = options{"fit"}.getStr()
-  result.contain = fit == "contain"
-  result.cover = fit == "cover"
-  result.stretch = fit == "stretch"
-  result.center = fit == "center"
+  if isDecodeFit(fit): result.fit = fit
+  result.exif = options{"exif"}.getBool(false)
   result.offset = options{"offset"}.getInt(0)
   let length = options{"length"}
   if not length.isNil and length.kind == JInt:
@@ -2174,7 +2174,7 @@ proc assetPartImage(e: JsAppEvalEnv, full: string, options: AssetOptions): Image
       return decodeImageWithDisplayBounds(member)
     decoded = newImage(options.width, options.height)
     discard decodeImageWithFallback(member, decoded,
-      if options.contain: fitContain else: fitCover)
+      if options.fit == "contain": fitContain else: fitCover)
     member = ""
   if options.hasMask and decoded.width == options.width and decoded.height == options.height:
     # Its opacity from the mask's samples, scaled to the same size: the
@@ -2207,7 +2207,7 @@ proc assetFileImage(e: JsAppEvalEnv, full: string, options: AssetOptions): Image
   elif options.width > 0 and options.height > 0:
     # At the size asked, in the canvas's format: a browser's thumbnail of
     # a 12-megapixel photo is a scaled JPEG decode, never the photo.
-    let fit = if options.contain: "contain" else: "cover"
+    let fit = if options.fit == "contain": "contain" else: "cover"
     result = assetPicture(e, options.keep, options.width, options.height)
     if result.isNil:
       return nil
@@ -2233,13 +2233,11 @@ proc assetFileImage(e: JsAppEvalEnv, full: string, options: AssetOptions): Image
     # fetchImage's is, in the consumer's stead.
     let context = e.context
     # A box of the canvas for a picture with a fit of its own (`offerBox`).
-    if options.contain or options.cover or options.stretch or options.center:
+    if options.fit.len > 0:
       boxed = e.offerBox(options.box)
     let (target, offered) =
       if context.isNil: (Image(nil), "") else: e.owner.takeDecodeTarget(context)
-    let mode =
-      if options.contain: "contain" elif options.cover: "cover" elif options.stretch: "stretch"
-      elif options.center: "center" else: offered
+    let mode = if options.fit.len > 0: options.fit else: offered
     let adjusts = colorProfile.isSome and colorProfile.get().hasAdjustments()
     if not target.isNil and not (adjusts and mode notin ["cover", "stretch"]) and
         readImageIntoTarget(full, target, mode):
@@ -2297,9 +2295,13 @@ proc assetsImage(ctx: ptr JSContext, e: JsAppEvalEnv, pathStr: string, data: JSV
     else: assetFileImage(e, full, options)
   if image.isNil:
     return jsNull(ctx)
-  if options.keep:
-    return jsonToJS(ctx, e.runtime.storeKeptImageJson(e.owner, image))
-  jsonToJS(ctx, e.runtime.storeTransientImageJson(image))
+  let answer =
+    if options.keep: e.runtime.storeKeptImageJson(e.owner, image)
+    else: e.runtime.storeTransientImageJson(image)
+  # `exif`: the photo's EXIF beside the picture, as fetchImage's.
+  if options.exif and answer.kind == JObject:
+    addFileExif(answer, full)
+  jsonToJS(ctx, answer)
 
 proc jsAssets(ctx: ptr JSContext, op: JSValue, path: JSValue, data: JSValue): JSValue {.nimcall.} =
   ## Asset management scoped to the frame's assets folder. Ops:
@@ -2326,7 +2328,15 @@ proc jsAssets(ctx: ptr JSContext, op: JSValue, path: JSValue, data: JSValue): JS
       let full = resolveAssetPath(e, pathStr, storage = assetStorage(ctx, data))
       return nimBoolToJS(ctx, full.len > 0 and fileExists(full))
     of "size":
-      let full = resolveAssetPath(e, pathStr, storage = assetStorage(ctx, data))
+      let storage = assetStorage(ctx, data)
+      when defined(frameosEmbedded):
+        let full = resolveAssetPath(e, pathStr, storage = storage)
+      else:
+        # A file anywhere on the frame too (`storage: "files"`), as
+        # listAssets lists it and loadAssetImage loads it.
+        let
+          anywhere = anyFolderPath(e, pathStr, storage)
+          full = if anywhere.len > 0: anywhere else: resolveAssetPath(e, pathStr, storage = storage)
       if full.len == 0 or not fileExists(full):
         return nimIntToJS(ctx, -1)
       return nimFloatToJS(ctx, getFileSize(full).float)
@@ -3094,6 +3104,10 @@ proc jsGetAppContext(ctx: ptr JSContext, key: JSValue): JSValue {.nimcall.} =
     if e.context.hasImage and not e.context.image.isNil:
       return appLength(ctx, e, e.context.image.height)
     return jsUndefSentinel(ctx)
+  of "repainting":
+    # Its scene is drawn again before it is due (scene_rhythm.nim): what
+    # data/localImage read off its scene to show the photo it showed.
+    return nimBoolToJS(ctx, not e.owner.scene.isNil and e.owner.scene.repainting)
   of "round":
     # This app draws a round panel's whole canvas: only the circle inside it
     # shows, so the app keeps what matters there (docs/scene-guide.md "Round
@@ -3145,7 +3159,7 @@ proc jsGetAppKeys(ctx: ptr JSContext, scope: JSValue): JSValue {.nimcall.} =
       if windowLimit() > 0:
         keys.add("windows")
   of "context":
-    keys = @["event", "hasImage", "payload", "loopIndex", "loopKey", "nextSleep", "round"]
+    keys = @["event", "hasImage", "payload", "loopIndex", "loopKey", "nextSleep", "round", "repainting"]
     if e.context.hasImage and not e.context.image.isNil:
       keys.add("image")
       keys.add("imageWidth")

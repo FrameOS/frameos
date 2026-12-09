@@ -224,7 +224,9 @@ const fetching = (call, what, o) => {
   const [x, y, w, h] = here()
   const b = o && o.box
   const r = call(what, { ...o, fit: (o && o.fit) || fitNow, box: b ? [x + b[0], y + b[1], b[2], b[3]] : [x, y, w, h] })
-  if (r && r.image) placed = r.image.id
+  // (fetchImage answers { image }, loadAssetImage the picture itself.)
+  const p = r && (r.image || (r.id ? r : null))
+  if (p) placed = p.id
   return r
 }
 export const frameosFor = (id) => ({
@@ -762,6 +764,145 @@ export const download = (fit, c) => {
 }
 `,
   },
+  localImage: {
+    needs: ['frameosForP', 'read', 'errorPicture'],
+    code: `// Local Image: the pictures of a folder of the frame, one each time it is
+// asked, by name or dealt at random (every picture once a round), the node's
+// counter and the photo's metadata in the scene's state. The folder is listed
+// and the photo decoded by the calls the app was: frameos.listAssets (the same
+// walk past hidden and junk files) and loadAssetImage (the photo's color
+// profile, straight into its room under the image node's placement). What
+// the node kept between renders is remembered, so it outlives the
+// interpreter. \`again\`: the node's cache still wants the picture it had
+// (cached), so the photo shown is loaded again and nothing steps on; a
+// scene drawn again before it is due (context.repainting) shows it too.
+const KINDS = '.jpg.jpeg.png.gif.bmp.webp.svg.'
+const INTO =
+  ' cover contain stretch center top-left top-center top-right center-left center-right bottom-left bottom-center bottom-right '
+// The list dealt out by a number: the same order for the same number.
+const dealt = (list, seed) => {
+  const out = list.slice()
+  let a = seed >>> 0
+  for (let i = out.length - 1; i > 0; i--) {
+    a = (a + 0x6d2b79f5) >>> 0
+    let t = Math.imul(a ^ (a >>> 15), a | 1)
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+    const j = ((t ^ (t >>> 14)) >>> 0) % (i + 1)
+    const swap = out[i]
+    out[i] = out[j]
+    out[j] = swap
+  }
+  return out
+}
+export const localImage = (id, fit, c, again) => {
+  const path = read(c.path, 's', '')
+  const search = read(c.search, 's', '')
+  const random = read(c.order, 's', 'random') == 'random'
+  const counterKey = read(c.counterStateKey, 's', '')
+  const metaKey = read(c.metadataStateKey, 's', '')
+  // What the runtime decodes: an ESP32 has neither QOI nor PPM.
+  const kinds = app.frame.embedded ? KINDS : KINDS + 'qoi.ppm.'
+  const isPicture = (f) => {
+    const d = f.lastIndexOf('.')
+    return d > 0 && kinds.indexOf(f.slice(d).toLowerCase() + '.') >= 0
+  }
+  // The folder as the asset calls take it: from the frame's assets folder
+  // when it is in there, which every frame reads; any other is a whole path
+  // in the storage "files", the rest of a Raspberry Pi.
+  const root = String(app.frame.assetsPath || '/srv/assets').replace(/\\/+$/, '')
+  const given = path.replace(/\\/+$/, '') || root
+  const folder = given == root ? '' : given.startsWith(root + '/') ? given.slice(root.length + 1) : given
+  const where = folder[0] == '/' ? { storage: 'files' } : {}
+  const from = folder ? folder.length + 1 : 0
+  const whole = (file) => (file[0] == '/' ? file : root + '/' + file)
+  const wrong = (message) => {
+    api.error(message)
+    return errorPicture(message)
+  }
+  const none = () =>
+    wrong(
+      (search ? 'No images matching the search query "' + search + '" found' : 'No images found') +
+        ' in the folder: ' +
+        path
+    )
+  let files = api.listAssets(folder, where)
+  // One picture, named: whatever it is called and whatever the search.
+  if (!files.length && isPicture(folder)) files = [folder]
+  else {
+    const query = search.toLowerCase()
+    files = files.filter((f) => isPicture(f) && (!query || f.slice(from).toLowerCase().includes(query)))
+  }
+  const n = files.length
+  if (!n) return none()
+  // Where the node is: after the picture it showed last while that is still
+  // there, else at its counter, which a new folder or search starts again
+  // (by name from the state key, when it has one).
+  let m = api.recall('/local/' + id)
+  if (!m || m.path !== path || m.search !== search)
+    m = { path, search, counter: !random && counterKey ? Math.trunc(+app.state[counterKey]) || 0 : 0 }
+  if (random) {
+    // Dealt anew when the folder holds other pictures than the round was dealt from.
+    const mark = n + ':' + files[0] + ':' + files[n - 1]
+    if (m.mark !== mark) {
+      m.mark = mark
+      m.seed = Math.floor(Math.random() * 0x100000000)
+    }
+    files = dealt(files, m.seed)
+  } else {
+    // By name whatever its case, as a file browser lists them.
+    files = files
+      .map((f) => [f.toLowerCase(), f])
+      .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0))
+      .map((p) => p[1])
+  }
+  const last = m.file == null ? -1 : files.indexOf(m.file)
+  const same = (again || context.repainting) && last >= 0
+  let at = same ? last : last >= 0 ? (last + 1) % n : (((m.counter | 0) % n) + n) % n
+  if (!same) {
+    // A file with nothing in it is no picture: the next one.
+    let tries = 0
+    while (!(api.assetSize(files[at], where) > 0)) {
+      if (++tries >= n) return none()
+      at = (at + 1) % n
+    }
+    m.counter = (at + 1) % n
+    if (counterKey) api.setState(counterKey, m.counter)
+    api.log('Loading image: ' + whole(files[at]))
+  }
+  const file = files[at]
+  // It moves on before the picture is read: one that cannot be read does not stall the node.
+  m.file = file
+  api.remember('/local/' + id, m)
+  const was = fitNow
+  fitNow = INTO.indexOf(' ' + fit + ' ') >= 0 ? fit : ''
+  let v
+  try {
+    v = fetching(api.loadAssetImage, file, metaKey ? { ...where, exif: true } : where)
+  } finally {
+    fitNow = was
+  }
+  if (!v) return wrong('An error occurred while loading the image: ' + whole(file))
+  if (metaKey && !same) {
+    // Its size as the node had it: the room's, for a picture decoded into it.
+    const s = SCALED ? app.frame.scale || 1 : 1
+    const [, , W, H] = here()
+    const inRoom = v.id === placed
+    const meta = {
+      path: whole(file),
+      filename: file.slice(from),
+      index: at,
+      total: n,
+      width: inRoom ? Math.round(W * s) : v.width,
+      height: inRoom ? Math.round(H * s) : v.height,
+    }
+    if (v.exif) meta.exif = v.exif
+    if (v.exifSummary) meta.exifSummary = v.exifSummary
+    api.setState(metaKey, meta)
+  }
+  return v
+}
+`,
+  },
   webText: {
     needs: ['base', 'read'],
     code: `// Download URL: the text at a URL. What could not be had is its error's
@@ -840,21 +981,21 @@ export const match = (...want) => {
 // that render (\`pass\`): one picture for every node that takes it, as the
 // graph handed them the one it kept, and made again at the next. One a fetch
 // put straight into its node's room of the canvas (\`placed\`) is no picture
-// to hand on.
+// to hand on. A cache that is still good while its picture was the last
+// render's has the node make the same value again (\`again\`: Local Image
+// then loads the photo it showed and does not step on), and keeps the time
+// the first was made: the program's remakingCachedValue.
 const kept = {}
 export const cached = (id, seconds, expr, key, make) => {
   const k = kept[id]
   const now = Date.now()
-  if (
-    k &&
-    (k.pass ? k.pass == pass : seconds == null || now <= k.at + seconds * 1000) &&
-    (expr === undefined || k.expr === expr) &&
-    (key === undefined || k.key === key)
-  )
-    return k.value
-  const value = make()
+  const same = k && (expr === undefined || k.expr === expr) && (key === undefined || k.key === key)
+  const inTime = k && (seconds == null || now <= k.at + seconds * 1000)
+  if (same && (k.pass ? k.pass == pass : inTime)) return k.value
+  const again = !!(same && k.pass && inTime)
+  const value = make(again)
   const held = value != null && value.__frameosType == 'imageRef'
-  kept[id] = { at: now, expr, key, value, pass: held ? (value.id === placed ? -1 : pass) : 0 }
+  kept[id] = { at: again ? k.at : now, expr, key, value, pass: held ? (value.id === placed ? -1 : pass) : 0 }
   return value
 }
 `,
@@ -1048,6 +1189,7 @@ export function graphToApp(scene: any): GraphToAppResult {
         node.type === 'scene' ||
         (node.type === 'app' &&
           (node.keyword === 'data/downloadImage' ||
+            node.keyword === 'data/localImage' ||
             PICTURES.indexOf(node.keyword) >= 0 ||
             (node.keyword === 'render/image' && (placedUnder(node) || handedOn(node.id))) ||
             (node.keyword !== 'render/image' && DRAWING.indexOf(node.keyword) >= 0)))
@@ -1158,9 +1300,19 @@ export function graphToApp(scene: any): GraphToAppResult {
    * cache when it has one. With a cache that keys on its inputs they are
    * worked out once, for the key and for the value.
    */
-  const valueOf = (node: GraphNode, params: string, inputs: string, make: (inputs: string) => string): string => {
+  const valueOf = (
+    node: GraphNode,
+    params: string,
+    inputs: string,
+    make: (inputs: string, again: string) => string
+  ): string => {
     const cache = isObject(node.data.cache) ? node.data.cache : {}
-    if (cache.enabled !== true) return `const value_${node.n} = (${params}) => ${make(inputs)}`
+    if (cache.enabled !== true) return `const value_${node.n} = (${params}) => ${make(inputs, '')}`
+    // (\`again\`: the helpers' cached tells a make that takes it.)
+    const made = (given: string): string => {
+      const body = make(given, 'again')
+      return `(${body === make(given, '') ? '' : 'again'}) => ${body}`
+    }
     let seconds = 'null'
     if (cache.durationEnabled === true) {
       const given = Number(cache.duration)
@@ -1172,10 +1324,10 @@ export function graphToApp(scene: any): GraphToAppResult {
     if (cache.inputEnabled === true && inputs) {
       return (
         `const value_${node.n} = (${params}) => {\n  const inputs = ${inputs}\n` +
-        `  return ${use('cached')}(${node.n}, ${seconds}, ${expr}, JSON.stringify(inputs), () => ${make('inputs')})\n}`
+        `  return ${use('cached')}(${node.n}, ${seconds}, ${expr}, JSON.stringify(inputs), ${made('inputs')})\n}`
       )
     }
-    return `const value_${node.n} = (${params}) => ${use('cached')}(${node.n}, ${seconds}, ${expr}, undefined, () => ${make(inputs)})`
+    return `const value_${node.n} = (${params}) => ${use('cached')}(${node.n}, ${seconds}, ${expr}, undefined, ${made(inputs)})`
   }
 
   /** A module's static config: its config.json defaults under what the node set (app_runtime.nim runtimeConfigFromNode). */
@@ -1470,6 +1622,18 @@ export function graphToApp(scene: any): GraphToAppResult {
       const inputs = inputsOf(appInputs[node.id])
       lines.push(valueOf(node, 'fit', inputs, (given) => `${use('download')}(fit, ${over(lit(node.config), given)})`))
       if (isFlow) lines.push(fn(`flow_${node.n}`, [after()]))
+    } else if (node.type === 'app' && node.keyword === 'data/localImage') {
+      const inputs = inputsOf(appInputs[node.id])
+      lines.push(
+        valueOf(
+          node,
+          'fit',
+          inputs,
+          (given, again) =>
+            `${use('localImage')}(${node.n}, fit, ${over(lit(node.config), given)}${again ? `, ${again}` : ''})`
+        )
+      )
+      if (isFlow) lines.push(fn(`flow_${node.n}`, [after()]))
     } else if (node.type === 'app' && node.keyword === 'data/downloadUrl') {
       const inputs = inputsOf(appInputs[node.id])
       // Wired only into fields that read bytes as they come (byteIter), the
@@ -1706,6 +1870,8 @@ export function graphToApp(scene: any): GraphToAppResult {
       if (typeof name === 'string' && settings.indexOf(name) < 0) settings.push(name)
     }
   }
+  // Local Image's reach: a folder anywhere on the frame.
+  if (used.localImage && permissions.indexOf('files') < 0) permissions.push('files')
   const config: Record<string, any> = {
     name: String(scene.name || 'Scene'),
     category: 'data',

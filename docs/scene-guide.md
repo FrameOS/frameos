@@ -546,9 +546,10 @@ config.json's `"permissions"` list:
 - `"files"`: pictures anywhere on a Raspberry Pi, a disk mounted beside
   the assets folder or a share. `frameos.listAssets("/media/usb/photos",
   { storage: "files" })` lists a folder by its whole path and answers whole
-  paths, and `frameos.loadAssetImage(path, { storage: "files" })` loads
-  one. No other call reads there, and an ESP32, whose files are all in its
-  storages, lists nothing. A folder the owner picks (a field of type
+  paths, `frameos.loadAssetImage(path, { storage: "files" })` loads one
+  and `frameos.assetSize(path, { storage: "files" })` is its size in bytes
+  (a file with nothing in it is no picture). No other call reads there, and
+  an ESP32, whose files are all in its storages, lists nothing. A folder the owner picks (a field of type
   `path`) arrives whole: turn one inside `app.frame.assetsPath` into a
   path from there, which every frame reads, and ask the storage `"files"`
   only for the rest (the SD card image sample).
@@ -1734,6 +1735,8 @@ interface FrameOSContext {
   targetFit?: string;
   /** Whether this app draws a round panel's whole canvas: only the circle inside it shows and takes touches, so keep what matters inside that circle (docs/scene-guide.md "Round panels"). False in a window, a split's cell or a layout's hole, and on every other panel; undefined before FrameOS 2026.11.15. */
   round?: boolean;
+  /** Whether this scene is drawn again before it is due (a split's panel nothing kept a copy of, a window uncovered on a desktop): show what was shown, and move no slideshow on (2026.12.3+). */
+  repainting?: boolean;
   [key: string]: any;
 }
 
@@ -2143,7 +2146,9 @@ declare const frameos: {
   ): string[] | null;
   listAssets(dir?: string, options?: { shallow?: boolean; storage?: "assets" | "internal" | "files"; strict?: false }): string[];
   assetExists(path: string, options?: { storage?: "assets" | "internal" }): boolean;
-  assetSize(path: string, options?: { storage?: "assets" | "internal" }): number;
+  /** The file's size in bytes, -1 when it is not there. With storage "files", a whole path anywhere on a Raspberry
+   * Pi, for an app whose permissions have "files", as listAssets lists them there (FrameOS 2026.12.3+). */
+  assetSize(path: string, options?: { storage?: "assets" | "internal" | "files" }): number;
   /** The file's bytes as base64, or with text as a string (UTF-8, without the halves of characters a slice cuts at its
    * ends). entry reads that member of a ZIP file instead (an EPUB's chapter, inflated by the frame a window at a
    * time): offset and length are then the member's, and a file that is not a ZIP, or has no such member, is null.
@@ -2174,7 +2179,8 @@ declare const frameos: {
    * decodes) and keep holds it for later renders, as fetchImage's options do (FrameOS 2026.11.8+). With neither,
    * the picture an app returns is decoded straight into the canvas it is drawn on where the runtime offers one,
    * as fetchImage's is: a full-screen photo never costs a second canvas (FrameOS 2026.11.12+), and fit places it
-   * there as fetchImage's fit does, in a box of the canvas with box (FrameOS 2026.12.3+). */
+   * there as fetchImage's fit does, in a box of the canvas with box (FrameOS 2026.12.3+). With exif the picture
+   * that comes back also has the photo's exif and exifSummary, as fetchImage's answer does (FrameOS 2026.12.3+). */
   loadAssetImage(
     path: string,
     options?: {
@@ -2185,7 +2191,13 @@ declare const frameos: {
        * decodes, never enlarged), where a size alone crops it to the size. What placeImage cuts a moving view
        * from (FrameOS 2026.12.3+). */
       whole?: boolean;
-      fit?: "cover" | "contain" | "stretch" | "center";
+      /** With a size, "contain" keeps the picture whole in it where "cover" (the default) crops it. Without one,
+       * where the picture goes in the canvas: at its own size in the middle ("center") or at an edge or a corner
+       * (FrameOS 2026.12.3+), only the part that shows is decoded. */
+      fit?: "cover" | "contain" | "stretch" | "center" | "top-left" | "top-center" | "top-right" | "center-left"
+        | "center-right" | "bottom-left" | "bottom-center" | "bottom-right";
+      /** The photo's EXIF with the picture (FrameOS 2026.12.3+). */
+      exif?: boolean;
       /** With a fit, without keep: the rectangle of the canvas the picture goes in, as fetchImage's box. What comes
        * back is the canvas with the picture there (FrameOS 2026.12.3+). */
       box?: [number, number, number, number];
@@ -2209,7 +2221,7 @@ declare const frameos: {
        * Raspberry Pi, as listAssets lists them there (FrameOS 2026.12.3+). */
       storage?: "assets" | "internal" | "files";
     }
-  ): FrameOSImageRef | null;
+  ): (FrameOSImageRef & { exif?: Record<string, any>; exifSummary?: string }) | null;
   openAssetStream(path: string, mode?: "r" | "w" | "a"): FrameOSStreamRef | null;
   createStream(base64: string): FrameOSStreamRef | null;
   /**

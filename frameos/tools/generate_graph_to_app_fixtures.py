@@ -604,6 +604,194 @@ case("a cached picture is one picture for every node that takes it in a render",
             wire("counting", "small", "image"), wire("small", "left", "image"), wire("small", "right", "image")]),
      frame=(200, 100), steps=[{"event": "render"}, {"event": "render"}])
 
+# ---------------------------------------------------------------- Local Image
+#
+# A case's `files` are written by the test before the case runs, each under
+# the frame's assets folder ($ASSETS) or a folder beside it ($FILES), and
+# the two names are those folders wherever the case says them (a path, a
+# step's payload). The bytes are base64 here; "" is a file with nothing in it.
+
+def b64(data):
+    import base64
+    return base64.b64encode(data).decode()
+
+def png(width, height, color, inner=None):
+    """A PNG of one color, with a rectangle of half its size in its middle when `inner` is a color."""
+    import zlib, struct
+    def rgb(c): return bytes(int(c[i:i + 2], 16) for i in (1, 3, 5))
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xffffffff)
+    rows = b""
+    for y in range(height):
+        rows += b"\x00"
+        for x in range(width):
+            inside = inner and width // 4 <= x < width - width // 4 and height // 4 <= y < height - height // 4
+            rows += rgb(inner if inside else color)
+    return b64(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)) +
+               chunk(b"IDAT", zlib.compress(rows, 9)) + chunk(b"IEND", b""))
+
+# A 24x16 JPEG (orange around blue), and the same with a camera's name in its EXIF.
+JPEG = ("/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA0JCgsKCA0LCgsODg0PEyAVExISEyccHhcgLikxMC4pLSwzOko+MzZGNywtQFdBRkxOUlNSMj5a"
+        "YVpQYEpRUk//2wBDAQ4ODhMREyYVFSZPNS01T09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT0//wAAR"
+        "CAAQABgDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEG"
+        "E1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWG"
+        "h4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEB"
+        "AQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYk"
+        "NOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0"
+        "tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDKkfy4y2M47VB9r/6Z/rU8ieZGVzjPeoPs"
+        "n/TT9KnA/UfZv6x8V/Pb5HsYz65zr2G1vLf5k8b+ZGGxjPaiiNPLjC5zjvRXn1uT2kuT4bu3p0O6lzckefe2vqf/2Q==")
+
+def jpeg_with_exif():
+    import base64, struct
+    data = base64.b64decode(JPEG)
+    make, model = b"Canon\x00", b"EOS\x00"
+    # IFD0: Make (its text after the directory) and Model (four bytes, in the entry).
+    tiff = b"II" + struct.pack("<HI", 42, 8) + struct.pack("<H", 2) + \
+        struct.pack("<HHII", 0x010F, 2, len(make), 8 + 2 + 2 * 12 + 4) + \
+        struct.pack("<HHI", 0x0110, 2, len(model)) + model + struct.pack("<I", 0) + make
+    payload = b"Exif\x00\x00" + tiff
+    return b64(data[:2] + b"\xff\xe1" + struct.pack(">H", len(payload) + 2) + payload + data[2:])
+
+SUN = png(40, 20, "#e03020", "#f0d020")
+RED, GREEN, BLUE, GOLD = png(12, 8, "#d02020"), png(12, 8, "#20b040"), png(12, 8, "#2040d0"), png(12, 8, "#e0c020")
+KEPT = {"enabled": True, "inputEnabled": True, "durationEnabled": True, "duration": "900"}
+def local(id, cache=None, **config):
+    return app(id, "data/localImage", config, **({"cache": cache} if cache else {}))
+def album(order="alphabetical", **config):
+    return local("there", path="$ASSETS/album", order=order, **config)
+# (By name whatever its case: a.png, B.png, c.PNG, sub/d.png, where bytes alone put B first.)
+ALBUM = {"$ASSETS/album/B.png": GREEN, "$ASSETS/album/a.png": RED, "$ASSETS/album/c.PNG": BLUE,
+         "$ASSETS/album/sub/d.png": GOLD, "$ASSETS/album/notes.txt": b64(b"no picture"),
+         "$ASSETS/album/.hidden.png": png(12, 8, "#ffffff")}
+def over_ground(there, placement="stretch", fields=None, name="local"):
+    return scene(name, "Local", fields or [], {},
+                 [RENDER, fill("back", "#203040"), image("image", placement), there],
+                 [flow("render", "back"), flow("back", "image"), wire("there", "image", "image")])
+RENDERS = lambda n: [{"event": "render"}] * n
+
+case("a picture of the assets folder, named",
+     over_ground(local("there", path="$ASSETS/sun.png", order="alphabetical")),
+     frame=(120, 80), files={"$ASSETS/sun.png": SUN})
+
+for placement in ["cover", "contain", "center", "top-left", "bottom-right"]:
+    case(f"a local picture placed by its image node: {placement}",
+         over_ground(local("there", path="$ASSETS/sun.png", order="alphabetical"), placement, name=f"local-{placement}"),
+         frame=(120, 80), files={"$ASSETS/sun.png": SUN})
+
+case("a local picture larger than the canvas, its middle shown",
+     over_ground(local("there", path="$ASSETS/wide.png", order="alphabetical"), "center", name="localWide"),
+     frame=(120, 80), files={"$ASSETS/wide.png": png(200, 150, "#e03020", "#f0d020")})
+
+case("a folder's pictures by name, the node's counter in the state",
+     over_ground(album(counterStateKey="n"), fields=[field("n", "integer", "1")], name="localByName"),
+     frame=(120, 80), files=ALBUM, steps=RENDERS(5))
+
+case("the assets folder searched",
+     over_ground(local("there", path="", order="alphabetical", search="SUN"), name="localSearch"),
+     frame=(120, 80), steps=RENDERS(3),
+     files={"$ASSETS/sunrise.png": RED, "$ASSETS/moon.png": GREEN, "$ASSETS/deep/Sunset.png": BLUE})
+
+case("a folder with no picture in it: the node's error in words",
+     over_ground(local("there", path="$ASSETS/album", order="alphabetical"), name="localNone"),
+     frame=(480, 320), text=True, fails=True, files={"$ASSETS/album/notes.txt": b64(b"no picture")})
+
+# (The search is of a picture's name from the folder, never of the folder's.)
+case("a search that finds nothing: the node's error in words",
+     over_ground(album(search="alb"), name="localNoMatch"),
+     frame=(480, 320), text=True, fails=True, files=ALBUM)
+
+case("a cached local picture is the same one until its time is up",
+     over_ground(album(counterStateKey="n", cache=KEPT), fields=[field("n", "integer", "0")], name="localKept"),
+     frame=(120, 80), files=ALBUM, steps=RENDERS(3))
+
+case("a cached local picture in two cells: one picture a render",
+     scene("localShared", "Local shared", [field("n", "integer", "0")], {},
+           [RENDER, app("split", "render/split", {"columns": "2", "gap": "4"}), image("left", "contain"), image("right", "stretch"),
+            album(counterStateKey="n", cache=KEPT)],
+           [flow("render", "split"), cell("split", "left", 1, 1), cell("split", "right", 1, 2),
+            wire("there", "left", "image"), wire("there", "right", "image")]),
+     frame=(124, 60), files=ALBUM, steps=RENDERS(2))
+
+case("a local picture with no cache, in two cells: the next one in each",
+     scene("localTwice", "Local twice", [], {},
+           [RENDER, app("split", "render/split", {"columns": "2", "gap": "4"}), image("left", "stretch"), image("right", "stretch"),
+            album()],
+           [flow("render", "split"), cell("split", "left", 1, 1), cell("split", "right", 1, 2),
+            wire("there", "left", "image"), wire("there", "right", "image")]),
+     frame=(124, 60), files=ALBUM, steps=RENDERS(2))
+
+# (JPEGs: a picture that goes into its room is said to be as large as the room,
+# which is what the graph said of one it decoded into its canvas, any JPEG.
+# Of a format it could not decode there, a PNG on a host, it said the
+# picture's own size: docs/graph-to-app.md "What differs".)
+case("what the node learned of its picture, in the state",
+     over_ground(local("there", path="$ASSETS/camera", order="alphabetical", metadataStateKey="meta"), "contain",
+                 name="localMetadata"),
+     frame=(120, 80), steps=RENDERS(2),
+     files={"$ASSETS/camera/a.jpg": jpeg_with_exif(), "$ASSETS/camera/b.jpeg": JPEG})
+
+case("a photo as it is in a corner of the canvas, and what the node learned of it",
+     over_ground(local("there", path="$ASSETS/camera/a.jpg", order="alphabetical", metadataStateKey="meta"), "bottom-right",
+                 name="localCorner"),
+     frame=(120, 80), files={"$ASSETS/camera/a.jpg": jpeg_with_exif()})
+
+case("a local picture resized and turned, its own size in the state",
+     scene("localResized", "Local resized", [], {},
+           [RENDER, fill("back", "#203040"), app("split", "render/split", {"columns": "2"}), image("a", "center"), image("b", "center"),
+            local("there", path="$ASSETS/sun.png", order="alphabetical", metadataStateKey="meta", cache=KEPT),
+            app("small", "data/resizeImage", {"width": "30", "height": "30", "scalingMode": "cover"}),
+            app("turn", "data/rotateImage", {"rotationDegree": "90"})],
+           [flow("render", "back"), flow("back", "split"), cell("split", "a", 1, 1), cell("split", "b", 1, 2),
+            wire("there", "small", "image"), wire("small", "a", "image"), wire("there", "turn", "image"), wire("turn", "b", "image")]),
+     frame=(160, 80), files={"$ASSETS/sun.png": SUN})
+
+case("a folder outside the assets folder",
+     over_ground(local("there", path="$FILES/more", order="alphabetical"), "contain", name="localElsewhere"),
+     frame=(120, 80), steps=RENDERS(3), files={"$FILES/more/one.png": RED, "$FILES/more/two.png": SUN})
+
+case("a file with nothing in it is no picture",
+     over_ground(album(), name="localEmptyFile"),
+     frame=(120, 80), steps=RENDERS(3),
+     files={"$ASSETS/album/a.png": RED, "$ASSETS/album/b.png": "", "$ASSETS/album/c.png": BLUE})
+
+case("a local picture with a color profile of its own, stretched and contained",
+     scene("localProfile", "Local profile", [], {},
+           [RENDER, fill("back", "#203040"), app("split", "render/split", {"columns": "2", "gap": "4"}),
+            image("left", "stretch"), image("right", "contain"),
+            local("there", path="$ASSETS/sun.png", order="alphabetical"), local("again", path="$ASSETS/sun.png", order="alphabetical")],
+           [flow("render", "back"), flow("back", "split"), cell("split", "left", 1, 1), cell("split", "right", 1, 2),
+            wire("there", "left", "image"), wire("again", "right", "image")]),
+     frame=(124, 60),
+     files={"$ASSETS/sun.png": SUN,
+            "$ASSETS/sun.png.frameos.json": b64(json.dumps({"version": 1, "colors": {"exposure": -1.5}}).encode())})
+
+case("the folder a state field names",
+     scene("localWired", "Local wired", [field("folder", "string", "$ASSETS/album")], {},
+           [RENDER, image("image", "stretch"), album(cache=KEPT), state("folder", "folder")],
+           [flow("render", "image"), wire("there", "image", "image"), wire("folder", "there", "path")]),
+     frame=(120, 80), files={**ALBUM, "$ASSETS/other/y.png": SUN, "$ASSETS/other/z.png": GOLD},
+     steps=[{"event": "render"}, {"event": "render"},
+            {"event": "setSceneState", "payload": {"state": {"folder": "$ASSETS/other"}}}, {"event": "render"}])
+
+# `repaint`: a render of a scene that is not due (a split's panel nothing kept a
+# copy of, a window uncovered on a desktop). It shows what it showed.
+case("a scene drawn again before it is due shows the picture it showed",
+     over_ground(album(counterStateKey="n"), fields=[field("n", "integer", "0")], name="localRepaint"),
+     frame=(120, 80), files=ALBUM,
+     steps=[{"event": "render"}, {"event": "repaint"}, {"event": "repaint"}, {"event": "render"}, {"event": "repaint"}])
+
+# The words are not compared: the node's had the decoder's own line under them.
+case("a picture that cannot be read is said, and the next render shows the next",
+     over_ground(album(counterStateKey="n"), fields=[field("n", "integer", "0")], name="localUnreadable"),
+     frame=(480, 320), steps=RENDERS(2), fails=True, text=True,
+     files={"$ASSETS/album/a.png": b64(b"no picture at all"), "$ASSETS/album/b.png": GREEN})
+
+# At random the two are dealt differently, so no picture is compared: each
+# shows every picture once in `round` renders, and again in the next.
+case("a folder's pictures at random: every one once a round",
+     over_ground(album(order="random"), name="localRandom"),
+     frame=(120, 80), steps=RENDERS(8), pixels=False, round=4, files=ALBUM)
+
 refused = []
 def refuse(name, s, kinds): refused.append({"name": name, "scene": s, "kinds": kinds})
 refuse("an SVG drawn off its place",
@@ -615,10 +803,6 @@ refuse("a download that keeps what it learned of its picture",
              [RENDER, image(), app("there", "data/downloadImage", {"url": "https://photos.test/one.png", "metadataStateKey": "meta"})],
              [flow("render", "image"), wire("there", "image", "image")]),
        ["data/downloadImage"])
-refuse("a picture loaded from the frame's assets",
-       scene("local", "Local", [], {}, [RENDER, image(), app("there", "data/localImage", {"path": "photos"})],
-             [flow("render", "image"), wire("there", "image", "image")]),
-       ["data/localImage"])
 refuse("a QR code",
        scene("qr", "QR", [], {}, [RENDER, image(placement="center"), app("code", "data/qr", {"code": "https://frameos.net"})],
              [flow("render", "image"), wire("code", "image", "image")]),

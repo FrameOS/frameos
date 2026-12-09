@@ -18,13 +18,14 @@
 ## `FRAMEOS_GRAPH_TO_APP_SCENES=<dir>` adds a folder of scenes.json files to
 ## the second half (the sample graphs of an older checkout, say).
 
-import std/[algorithm, json, math, os, strutils, tables, unittest]
+import std/[algorithm, base64, json, math, os, strutils, tables, unittest]
 import pixie
 import ../interpreter
 import ../types
 import ../values
 import ../utils/app_images
 import ../utils/asset_colors
+import ../utils/dither
 import ../utils/http_client
 import ../utils/image
 import ../utils/memory
@@ -40,9 +41,29 @@ proc storeLogger(store: LogStore): Logger =
   logger.disable = proc() = logger.enabled = false
   logger
 
-proc testConfig(width = 800, height = 480): FrameConfig =
+proc testConfig(width = 800, height = 480, assetsPath = ""): FrameConfig =
   FrameConfig(name: "graph-to-app", mode: "embedded", width: width, height: height, rotate: 0,
-    scalingMode: "cover", debug: false, settings: %*{}, saveAssets: %*false, timeZone: "UTC")
+    scalingMode: "cover", debug: false, settings: %*{}, saveAssets: %*false, timeZone: "UTC",
+    assetsPath: assetsPath)
+
+# The files a case reads (Local Image): written under the frame's assets
+# folder ($ASSETS) or a folder beside it ($FILES), and the case then names
+# those folders wherever it said the two.
+let filesRoot = getTempDir() / ("frameos-graph-to-app-" & $getCurrentProcessId())
+
+proc withFiles(item: JsonNode): JsonNode =
+  ## The case with its files on disk and their folders named; the case as it
+  ## is when it has none.
+  removeDir(filesRoot)
+  if not item.hasKey("files"): return item
+  let folders = [("$ASSETS", filesRoot / "assets"), ("$FILES", filesRoot / "files")]
+  for (_, folder) in folders: createDir(folder)
+  var text = $item
+  for (name, folder) in folders: text = text.replace(name, folder)
+  result = parseJson(text)
+  for path, bytes in result["files"]:
+    createDir(path.parentDir)
+    writeFile(path, decode(bytes.getStr()))
 
 proc samePixels(a, b: Image): bool =
   if a.width != b.width or a.height != b.height: return false
@@ -175,6 +196,10 @@ proc run(scene: JsonNode, config: FrameConfig, steps: JsonNode, others: seq[Json
   ## A scene from its start through the steps: each an event, a render's
   ## picture kept. `others`: the scenes it draws inside itself.
   upload(scene, others)
+  # As a host does at a scene change (runner.nim): a photo's own palette and
+  # the marks of the pictures a color profile graded are the scene before's.
+  clearRenderPaletteOverride()
+  clearGradedImages()
   let store = LogStore()
   let instance = init(scene["id"].getStr().SceneId, config, storeLogger(store), %*{})
   for step in steps:
@@ -182,8 +207,13 @@ proc run(scene: JsonNode, config: FrameConfig, steps: JsonNode, others: seq[Json
     var context = ExecutionContext(scene: instance, event: event,
       payload: (if step.hasKey("payload"): step["payload"].copy() else: %*{}),
       hasImage: false, loopIndex: 0, loopKey: ".", nextSleep: 0.0)
-    if event == "render":
+    if event == "render" or event == "repaint":
+      # `repaint`: a render of a scene that is not due (scene_rhythm.nim: a
+      # split's panel nothing kept a copy of, a window uncovered).
+      context.event = "render"
+      instance.repainting = event == "repaint"
       result.images.add render(instance, context).copy()
+      instance.repainting = false
       result.sleeps.add context.nextSleep
     elif event == "setSceneState":
       # What the dispatcher does with it (event_loop.nim): the state changes.
@@ -298,9 +328,11 @@ proc asBoard(on: bool, config: FrameConfig = nil) =
 let fixtures = parseJson(readFile("../docs/graph-to-app-fixtures.json"))
 
 suite "docs/graph-to-app-fixtures.json":
-  for item in fixtures["written"]:
-    let name = item["name"].getStr()
+  for given in fixtures["written"]:
+    let name = given["name"].getStr()
     test name:
+      let item = withFiles(given)
+      defer: removeDir(filesRoot)
       let graph = item["scene"]
       let answer = graphToApp(graph)
       checkpoint $answer["problems"]
@@ -315,7 +347,8 @@ suite "docs/graph-to-app-fixtures.json":
       check app["id"] == graph["id"]
       check app{"fields"} == graph{"fields"}
       check app{"settings"} == graph{"settings"}
-      let config = testConfig(item["frame"]["width"].getInt(), item["frame"]["height"].getInt())
+      let config = testConfig(item["frame"]["width"].getInt(), item["frame"]["height"].getInt(),
+        if item.hasKey("files"): filesRoot / "assets" else: "")
       # As a host, with a photo as a device decodes it too, and as a board
       # (asBoard: the fit, memory and a device's decodes together).
       let modes = if item{"photo"}.getBool(): @[0, 1, 2] else: @[0, 2]
@@ -350,6 +383,16 @@ suite "docs/graph-to-app-fixtures.json":
             check alike(asGraph.images[i], asApp.images[i], text)
           # Text is held as a picture, and it must be there to hold.
           if text: check not samePixels(asGraph.images[i], newImage(asGraph.images[i].width, asGraph.images[i].height))
+        # `round`: pictures dealt at random, so the two are not compared: each
+        # shows every one once in that many renders, and again in the next.
+        let round = item{"round"}.getInt()
+        if round > 0:
+          for run in [asGraph, asApp]:
+            check run.images.len mod round == 0
+            for i in 0 ..< run.images.len:
+              for j in i + 1 ..< run.images.len:
+                if i div round == j div round:
+                  check not samePixels(run.images[i], run.images[j])
         check asGraph.states == asApp.states
         check asGraph.sleeps == asApp.sleeps
 
@@ -397,27 +440,26 @@ proc family(scenes: Table[string, JsonNode], scene: JsonNode, into: var seq[Json
     into.add child
     family(scenes, child, into)
 
-proc withDownloads(graph: JsonNode): JsonNode =
-  ## The graph with a download of the test's photo where it loads a local
-  ## image, nil when it loads none. Local image is not written as an app yet
-  ## (docs/graph-to-app.md), and the scenes of the tree that hold Render
-  ## Image's placements and blend modes, resize, rotate and opacity to their
-  ## pixels all load one: with a download in its place they are compared.
-  for node in graph{"nodes"}.getElems():
-    if node{"data", "keyword"}.getStr() != "data/localImage": continue
-    if result.isNil: result = graph.copy()
-  if result.isNil: return
-  for node in result["nodes"]:
-    if node{"data", "keyword"}.getStr() == "data/localImage":
-      node["data"]["keyword"] = %"data/downloadImage"
-      node["data"]["config"] = %*{"url": "https://files.test/photo.png"}
+proc withWholePaths(graph: JsonNode, folder: string): JsonNode =
+  ## The graph with the pictures its Local Image nodes name written whole. The
+  ## scenes of e2e name theirs from the folder the harness runs in
+  ## ("./assets/image.png"), which the node read from wherever the runtime was
+  ## started and an app reads from the frame's assets folder (docs/graph-to-app.md
+  ## "What differs"): whole, the two read the same file.
+  result = graph
+  for index, node in graph{"nodes"}.getElems():
+    let path = node{"data", "config", "path"}
+    if node{"data", "keyword"}.getStr() != "data/localImage" or path.isNil or path.kind != JString: continue
+    if path.getStr().len == 0 or path.getStr().isAbsolute: continue
+    if result == graph: result = graph.copy()
+    result["nodes"][index]["data"]["config"]["path"] = %absolutePath(folder / path.getStr()).normalizedPath
 
 suite "the graphs of e2e/scenes":
   test "every graph the converter writes draws what its program draws, on a host and as a board":
     var dirs = @["../e2e/scenes"]
     let more = getEnv("FRAMEOS_GRAPH_TO_APP_SCENES")
     if more.len > 0: dirs.add more
-    var refused, swaps: seq[string]
+    var refused: seq[string]
     var tallies: array[2, Tally]
     var graphs = 0
     var why = initCountTable[string]()
@@ -433,19 +475,10 @@ suite "the graphs of e2e/scenes":
           for given in (if parsed.kind == JArray: parsed.elems else: @[parsed]):
             if given.kind != JObject or given{"nodes"}.isNil or given["nodes"].len == 0: continue
             if not board: inc graphs
-            var graph = given
+            # The tree's own name their local pictures from e2e/.
+            let graph = if dir == dirs[0]: withWholePaths(given, dir.parentDir) else: given
             var label = path.splitFile().name & (if parsed.kind == JArray: " / " & graph{"name"}.getStr() else: "")
-            var answer = graphToApp(graph)
-            if answer["scene"].kind != JObject and dir == dirs[0]:
-              # One of the tree's refused for its local image: with a download in its place.
-              let swapped = withDownloads(graph)
-              if not swapped.isNil:
-                let again = graphToApp(swapped)
-                if again["scene"].kind == JObject:
-                  graph = swapped
-                  answer = again
-                  label &= " (a download where it loads a local image)"
-                  if not board: swaps.add label
+            let answer = graphToApp(graph)
             if answer["scene"].kind != JObject:
               if board: continue
               refused.add label

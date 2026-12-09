@@ -237,24 +237,55 @@ time:
 - **An image node with nothing wired** drew its error in words where the
   picture would be; so does the app (`G.noImage`).
 
+### A folder's pictures
+
+Local Image is `G.localImage`: JavaScript in the helpers over the two calls
+the SD card image sample stands on, with no new native and nothing more in
+an ESP32's image than what the calls were short of (below).
+`frameos.listAssets` walks the folder (the same walk past hidden and junk
+files the node made) and `frameos.loadAssetImage` decodes the photo: its
+color profile applied, straight into its room under the image node's
+placement, all twelve the node took. Around them, the node's own rules:
+
+- **The order.** By name whatever its case, or at random: a round dealt
+  from a number the helper keeps, every picture once before any comes
+  again, dealt anew when the folder holds other pictures. The search is of
+  a picture's name from the folder, in lower case.
+- **Where it is** is remembered (`frameos.remember`), so it outlives the
+  interpreter: the next picture is the one after the picture shown last
+  while that is still there, else the counter's, which a new folder or
+  search starts again (from the node's state key, by name). The counter and
+  the photo's metadata (`path`, `filename`, `index`, `total`, `width`,
+  `height`, `exif`, `exifSummary`) go into the state under the node's keys.
+- **The same picture again.** A node whose cache still wants its picture
+  gets the one it showed (`again` from `G.cached`: the program's
+  `remakingCachedValue`), and so does a scene drawn again before it is due
+  (`context.repainting`): nothing steps on, the counter and the metadata
+  stay.
+
+What the calls were short of, and have now (FrameOS 2026.12.3):
+`loadAssetImage` takes the edge and corner placements as a `fit` and
+answers the photo's EXIF with `exif: true`, as `fetchImage` does;
+`assetSize` reads a file anywhere an app with `"files"` lists (the node left
+out a file with nothing in it); `context.repainting`. Those are 208 bytes
+of an ESP32's image (3,469,312: the EXIF reader shared by the node and the
+call +233, `context.repainting` +39, the node's and the call's own code
+smaller by what they share, −239), and the helper is 4 KB of a converted
+scene's text. The node's Nim app, 8.6 KB of that image, leaves it with the
+graph's runtime.
+
 ## What is not written yet
 
 `graphToApp` refuses these, naming the node. Of the 83 graphs of
 `e2e/scenes` and the 41 sample graphs as they were before every sample
-became one app (main at 762d3d34e), 110 are written and 14 are not:
+became one app (main at 762d3d34e), 118 are written and 6 are not:
 
 | Node | Graphs it holds back | What it is as an app |
 |---|---|---|
-| `data/localImage` | 9 | `listAssets` and `loadAssetImage`: a folder walked, an order kept, a counter and the photo's metadata in the state, its color profile |
 | `data/qr` | 2 | `frameos.qr` gives the modules; the app's rounded modules and alignment marks are its own drawing |
 | `render/zoomPan` | 2 | `frameos.placeImage` with a `part` |
 | `data/rstpSnapshot`, `data/chromiumScreenshot` | 1 each | `videoFrame`, `screenshot` (a Raspberry Pi's alone) |
 
-Seven of the nine that load a local image are in `e2e/scenes` and are what
-holds Render Image's blend modes and masks, resize, rotate and opacity to
-their pixels there. The test compares them with a download of its photo in
-the local image's place (`withDownloads` in `test_graph_to_app.nim`), so
-every node of this page that is written is held by a scene of the tree.
 Also refused: Render SVG with an offset
 or a blend mode; Download Image with a state key for its metadata; a scene
 node used for its value; an app of the category `render` run from
@@ -301,6 +332,22 @@ program guards both at run time).
   straight into its cell unfitted when the scene also held a scene node:
   the scene's rectangle, in the canvas's pixels, was taken out of the
   cell's own. The app fits it like every other photo.
+- **Local Image.** A path that is not whole ("./assets/photo.png") is read
+  from the frame's assets folder, where the node read it from wherever the
+  runtime was started. A folder outside the assets folder is read on a
+  Raspberry Pi (the storage `"files"`); an ESP32's node read any path of
+  the board, its app the assets folder alone. A file with nothing in it is
+  passed over when its turn comes and still counted (`total`, `index`, the
+  counter's round), where the node left it out of its list at one stat a
+  file a render. The metadata's `width` and `height` are the room's for a
+  picture that went into its room: what the graph said of a photo it
+  decoded into its canvas (a JPEG anywhere), where it said the picture's
+  own size of one it could not decode there (a PNG on a host). A picture
+  that cannot be read is the node's error in words without the decoder's
+  own line under them. The random order is another shuffle (the app's is
+  dealt from a number it remembers, so a round goes on after the
+  interpreter went), and names that differ only by the case of a letter
+  outside ASCII may sort the other way round.
 - **Log lines** are the app's (`frameos.log`, `frameos.error`): the
   program's own events (`interpreter:setField:error`,
   `runEvent:noListenerMatched`, a node id on a code node's console) are not
@@ -331,9 +378,10 @@ program guards both at run time).
   (`app.ts` and `graph.ts`, without the graph's own apps) is parsed at every
   scene start, where the program's kit is bytecode in the image. Over the
   graphs of `e2e/scenes`: 3.3 KB at the median (0.9 to 5.4) for the 43 that
-  return one picture, 6.9 KB at the median (2.4 to 14.9) for the 31 that
+  return one picture, 7.7 KB at the median (2.4 to 16.7) for the 38 that
   paint (15 KB, 6.8 to 25, while text and the painter were JavaScript of
-  the app's own). And a graph of built-in apps alone ran no JavaScript: as
+  the app's own). A graph with a Local Image carries its helper, 4 KB of
+  that. And a graph of built-in apps alone ran no JavaScript: as
   an app it is a scene with code, with an interpreter of its own.
 
   **On a board** (a reTerminal E1002: ESP32-S3, 8 MB of PSRAM, Spectra 6,
@@ -407,14 +455,54 @@ program guards both at run time).
   rectangle than the graph's image node fitted, which no host test saw
   with the fit off.
 
+  **A folder's pictures**, the same board (2026-12-09, three times each in
+  turn, this branch's image): three JPEGs in a folder of its card (a.jpg
+  800x480, B.jpg 1200x800, c.jpg 640x480), a render's time in ms by the
+  photo it loaded, medians:
+
+  | Scene | Photo | Graph | App |
+  |---|---|---|---|
+  | localCover (the folder by name, covering the canvas, no cache) | a.jpg | 1,675 | 1,713 |
+  | | B.jpg | 2,349 | 2,342 |
+  | | c.jpg | 1,625 | 1,640 |
+  | localRandom (the same, dealt at random) | a.jpg | 1,642 | 1,697 |
+  | | B.jpg | 2,340 | 2,416 |
+  | | c.jpg | 1,639 | 1,642 |
+  | localCenter (B.jpg alone over a color, its middle shown) | B.jpg | 2,195 | 2,298 |
+  | localSearch (the whole card searched, 466 files on it) | a.jpg, the start | 2,083 | 1,940 |
+  | | B.jpg | 2,531 | 2,554 |
+  | localKept (over a color, contained, the node's cache of 900 s) | a.jpg, the start | 1,931 | 1,816 |
+  | | a.jpg again | 405 | 1,662 |
+
+  All five pairs put the same packed picture on the panel, and the node's
+  counter walks the folder in the same order in both. A render is the
+  photo's decode, the same call in both forms; the card searched starts
+  sooner as an app, which asks the size of the one file it picks where the
+  node asked every file's. Nothing crashed, ran out of memory or lost an
+  interpreter; the app's interpreter holds 140 KB of PSRAM the graph's
+  program did not. The one difference is the last row, the cache bullet
+  above with a photo in it: the graph's cache held the photo (a picture of
+  its own of the canvas's size, 1.5 MB here, while memory allowed) and the
+  next render drew it in 405 ms, where the app decodes the same photo again
+  (1,662). A photo node's cache is on unless the scene turns it off, so
+  this is every converted photo scene that renders more often than its
+  cache lasts (a clock over a photo). What closes it is the runtime keeping
+  the photo for the app (`keep`, at the room's size), which a view moving
+  over a photo (`render/zoomPan`) needs in any case: with that node, next.
+
 ## Tests
 
-- `docs/graph-to-app-fixtures.json`: 51 graphs, one or more for every row of
+- `docs/graph-to-app-fixtures.json`: 75 graphs, one or more for every row of
   the table above (every placement and every blend mode of Render Image a
   cell each), each with the events it is sent (and the scenes its scene
-  nodes name), and 8 graphs that are refused with the kinds their problems
+  nodes name), and 7 graphs that are refused with the kinds their problems
   name. Written by `frameos/tools/generate_graph_to_app_fixtures.py`, where
-  a case's apps read as code.
+  a case's apps read as code. A case's `files` (Local Image's folders: PNGs,
+  a JPEG with EXIF, a color profile, a file with nothing in it, one that is
+  no picture) are written to disk by the test, under the frame's assets
+  folder or beside it; `repaint` among its steps is a render of a scene
+  that is not due; `round` holds pictures dealt at random to showing each
+  once a round, in both forms.
 - `frameos/src/frameos/tests/test_graph_to_app.nim` runs the converter in
   QuickJS and each written graph both ways, on its program and as its app:
   the same picture at every render, the same state after every step (a tap
@@ -436,23 +524,23 @@ program guards both at run time).
   failed), which the app writes as a UI. There every 32-pixel tile's mean
   color is within 20 levels, a guard against what is wrong (a missing line
   was 28) and not a measure of what is the same.
-  Then every graph of `e2e/scenes`, with no network: **74 of 83 are
-  written, and 72 draw the picture their program draws to the pixel**; the
+  Then every graph of `e2e/scenes`, with no network: **81 of 83 are
+  written, and 79 draw the picture their program draws to the pixel**; the
   other two are errors drawn in words (Download Image's, and an image node
-  with nothing wired), 2 levels apart by their tiles at most. Seven more
-  are refused for their Local image alone and are compared with a download
-  of the test's photo in its place, all seven to the pixel: the scenes of
-  blend modes, masks, resize, rotate and opacity. As a board all 81 are
-  held the same way (the download that fails on a host fails there too, its
+  with nothing wired), 2 levels apart by their tiles at most. Seven of them
+  load a local image (the scenes of blend modes, masks, resize, rotate and
+  opacity), the pictures of `e2e/assets` named whole for both forms
+  (`withWholePaths`). As a board all 81 are held the same way (the download that fails on a host fails there too, its
   words fitted as the graph's image node fitted them). A graph and
   its app must fail alike: the one logs an error when the other does.
   `FRAMEOS_GRAPH_TO_APP_SCENES=<dir>` adds a folder as a report, on the
   network as it is, and `FRAMEOS_GRAPH_TO_APP_SHOTS=<dir>` keeps both
-  pictures of every render that differs. Of the 41 former sample graphs 36
+  pictures of every render that differs. Of the 41 former sample graphs 37
   are written: 16 the same pixels, 10 that fetch a random photo (no two
   renders of the graph alike; a small gallery now and then picks one
-  picture three times running, and is the same pixels then) and 10 that
-  fail as their graph fails (no key, a refused request).
+  picture three times running, and is the same pixels then) and 11 that
+  fail as their graph fails (no key, a refused request, a folder of
+  pictures this machine has not got).
 - `frameos/src/frameos/js_runtime/tests/test_canvas_natives.nim` holds the
   calls themselves to the built-in apps: `frameos.text` to the Text app's
   pixels (its defaults, every option, a box, a render scale, a round panel,
@@ -465,6 +553,12 @@ program guards both at run time).
   value, a picture turned and made clearer and a fade in place to the
   Rotate image and Opacity apps, and the twenty blend modes' names one by
   one.
+- `frameos/src/frameos/tests/test_local_photo_scenes.nim` holds what Local
+  Image's helper asks of the asset calls: a file's size in the assets
+  folder and anywhere an app with `"files"` lists, and nowhere else (no
+  grant, no storage said, a path that climbs, a frame that holds apps to
+  their scene's folder); a photo's EXIF beside its picture; the nine
+  placements at the picture's own size; `context.repainting`.
 - `cloud/apps/auth-web/src/test/shared-spa/graph-to-app-fixtures.test.ts`
   runs it as the SPA does: what it makes is a one-app scene by
   `sceneAppKey`, passes `sceneAppConfigProblem`, keeps every file of every
@@ -474,10 +568,9 @@ program guards both at run time).
 
 In the order `docs/greenfield.md` step 1.7 gives:
 
-1. the nodes in the table above: 14 graphs of 124, nine of them for
-   `data/localImage` alone, which is an app's `listAssets` and
-   `loadAssetImage` with the node's order, counter and metadata around
-   them;
+1. the nodes in the table above: 6 graphs of 124, and with
+   `render/zoomPan` a cached photo node's picture kept between renders
+   ("On a board", the last table);
 2. both planes and the store send a runtime that reads these calls the
    converted scene (as retired apps are converted,
    [retired-apps.md](retired-apps.md)), an older one the graph;
