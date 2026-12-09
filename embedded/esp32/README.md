@@ -2373,16 +2373,19 @@ on the render task, inside the scene's load, with the render task's own row
 moved to the new slot at once and nothing left for an apply. The set is
 still the one the plane sent (its ETag, its source, the cloud's checksum),
 so the next sync is a 304, and a patch after it is against the set held
-(both run on a reTerminal E1002 against a backend, 2026-12-09). It is
-refused, and the graph runs as before, while a change waits for its apply
-or the store task writes; a graph the converter or the store refuses for
-good is remembered by a hash of its text (`s_graph_stays`, eight in RTC
-memory: kept across deep sleep, gone at any other reset, and then asked
-once more). Nothing is written while the running image is an update not
-yet confirmed (`fos_ota_boot_unconfirmed`, until the boot's first render
-marks it valid): a reset before that boots the image from before, which
-may not read an app. The slot the graph had goes at the sweep after the
-load (`rewrite_sweep`). What it takes: half a second for the converter to
+(both run on a reTerminal E1002 against a backend, 2026-12-09). No runtime
+runs a graph, so where the store takes no write the app is written in
+memory and run from there, again at each start (`fos_scenes_graph_answer`):
+while a change waits for its apply or the store task writes, while the
+running image is an update not yet confirmed (`fos_ota_boot_unconfirmed`,
+until the boot's first render marks it valid: a reset before that boots
+the image from before, which may not read an app), and for a graph the
+store had no place for. A graph the converter refuses has no app: its
+scene does not start and says why on the panel. What the converter refused
+and what the store had no place for are remembered by a hash of the graph's
+text (`s_graph_memo`, eight in RTC memory: kept across deep sleep, gone at
+any other reset, and then asked once more). The slot the graph had goes at
+the sweep after the load (`rewrite_sweep`). What it takes: half a second for the converter to
 start, a slot written at about 31 KB a second, 1.4 to 4.3 s for a graph of
 7 to 58 KB; the room the runtime asks first is in the doc, with the one
 scene that did not fit it.

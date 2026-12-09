@@ -799,7 +799,7 @@
   ]
  },
  "sequences": {
-  "$comment": "A scene, then events delivered to it one by one. Per step: `listenersRun` = how many event nodes ran; `state` = a subset of the scene's state afterwards (null = not set); `queued` = what the scene dispatched, in order — exact, so [] means nothing; `logged` = log lines that must appear (subset match); `notLogged` = strings that must not appear in any log line of the step.",
+  "$comment": "A scene, then events delivered to it one by one. A scene of nodes is written as its one app when it starts (docs/graph-to-app.md): the app hears every event some node of the graph listened for, and what a node's filter lets through is the app's own question. Per step: `heard` = whether the scene's app ran for the event (an event no filter lets through is heard and changes nothing); `state` = a subset of the scene's state afterwards (null = not set); `queued` = what the scene dispatched, in order — exact, so [] means nothing; `logged` = log lines that must appear (subset match); `notLogged` = strings that must not appear in any log line of the step.",
   "cases": [
    {
     "name": "a listener runs for its event and no other",
@@ -880,7 +880,7 @@
         "level": 0
        }
       },
-      "listenersRun": 1,
+      "heard": true,
       "state": {
        "gotButton": true,
        "gotKey": null
@@ -894,7 +894,7 @@
         "code": 30
        }
       },
-      "listenersRun": 1,
+      "heard": true,
       "state": {
        "gotKey": true
       }
@@ -906,7 +906,7 @@
         "button": 1
        }
       },
-      "listenersRun": 0
+      "heard": false
      }
     ]
    },
@@ -989,7 +989,7 @@
         "level": 0
        }
       },
-      "listenersRun": 2,
+      "heard": true,
       "state": {
        "first": true,
        "second": true
@@ -1105,12 +1105,43 @@
       "send": {
        "event": "button",
        "payload": {
+        "pin": 7,
+        "label": "C",
+        "level": 0
+       }
+      },
+      "heard": true,
+      "state": {
+       "gotA": null,
+       "gotPin6": null
+      }
+     },
+     {
+      "send": {
+       "event": "keyDown",
+       "payload": {
+        "key": "KEY_P",
+        "code": 25
+       }
+      },
+      "heard": true,
+      "state": {
+       "gotKeyA": null
+      },
+      "notLogged": [
+       "KEY_P"
+      ]
+     },
+     {
+      "send": {
+       "event": "button",
+       "payload": {
         "pin": 5,
         "label": "A",
         "level": 0
        }
       },
-      "listenersRun": 1,
+      "heard": true,
       "state": {
        "gotA": true,
        "gotPin6": null
@@ -1125,44 +1156,10 @@
         "level": 0
        }
       },
-      "listenersRun": 1,
+      "heard": true,
       "state": {
        "gotPin6": true
       }
-     },
-     {
-      "send": {
-       "event": "button",
-       "payload": {
-        "pin": 7,
-        "label": "C",
-        "level": 0
-       }
-      },
-      "listenersRun": 0,
-      "logged": [
-       {
-        "event": "runEvent:noListenerMatched"
-       }
-      ]
-     },
-     {
-      "send": {
-       "event": "keyDown",
-       "payload": {
-        "key": "KEY_P",
-        "code": 25
-       }
-      },
-      "listenersRun": 0,
-      "logged": [
-       {
-        "event": "runEvent:noListenerMatched"
-       }
-      ],
-      "notLogged": [
-       "KEY_P"
-      ]
      }
     ]
    },
@@ -1221,7 +1218,10 @@
         "level": 0
        }
       },
-      "listenersRun": 0
+      "heard": true,
+      "state": {
+       "gotLegacyA": null
+      }
      },
      {
       "send": {
@@ -1232,7 +1232,7 @@
         "level": 0
        }
       },
-      "listenersRun": 1,
+      "heard": true,
       "state": {
        "gotLegacyA": true
       }
@@ -1384,7 +1384,7 @@
         "level": 0
        }
       },
-      "listenersRun": 1,
+      "heard": true,
       "queued": [
        {
         "event": "nextPage"
@@ -1399,7 +1399,7 @@
        "event": "nextPage",
        "payload": {}
       },
-      "listenersRun": 1,
+      "heard": true,
       "state": {
        "gotNextPage": true
       }
@@ -1457,7 +1457,7 @@
         "level": 0
        }
       },
-      "listenersRun": 1,
+      "heard": true,
       "queued": [
        {
         "event": "render"
@@ -1583,7 +1583,7 @@
         "level": 0
        }
       },
-      "listenersRun": 4,
+      "heard": true,
       "queued": [],
       "logged": [
        {

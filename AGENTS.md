@@ -26,9 +26,9 @@
   that exists.
 - **A scene is an app** (step 1): the rule is "A scene that is one app"
   below. Fields declared once (1.2) is not decided: a one-app scene's fields
-  are the scene's, read as `app.state`. A new node kind is a cost the
-  decision of step 1.7 (the graph's runtime off the device, measured at
-  159 KB) has to carry.
+  are the scene's, read as `app.state`. Step 1.7 is done (2026.12.3): no
+  runtime runs a graph ("No runtime runs a graph" below). A new node kind
+  is a case in the converter alone, never code in a runtime.
 
 ## The iOS app: `docs/ios-app.md`
 
@@ -121,49 +121,51 @@
   flight together, so the next failure explains itself instead of printing
   `expected 2 to be 1`.
 
-## A scene runs as a compiled program: `docs/scene-compiler.md`
+## No runtime runs a graph: `docs/graph-to-app.md` "What went"
 
-- `frameos/src/frameos/scene_compiler.nim` turns a scene's nodes and edges
-  into one JavaScript program when the scene first starts (on the device,
-  every host; scenes.json is unchanged). `interpreter.nim` keeps the hosting
-  (layouts, holes, rhythm, pointer routing, press maps) and gives the program
-  its natives (`programOp`): node ids and handles to the scene's `Value`s in,
-  so a value reaches an app exactly as an app made it. A new node type or edge
-  kind is a case in the compiler and, if it needs Nim, a native; never a walk
-  of the graph at run time. A scene with code of its own runs in a QuickJS
-  runtime of its own where there is room (a Pi, an ESP32 with more than 8 MB
-  of PSRAM: one scene running out of memory takes no other with it), and in a
-  realm of its own in one shared runtime on an 8 MB board
-  (`js_runtime/runtime.nim` `ensureSceneJs`); scenes without code share that
-  runtime's first context. A scene's JS apps run in that same context,
-  beside its program and each other (one QuickJS a scene, never one an app
-  node: 155 KB of PSRAM each on an ESP32), so a scene with JS apps counts as
-  one with code; each app is a module under its own prefix and an entry in
-  the app prelude's `__frameosApps` (`app_runtime.ensureReady`), and its
-  interpreter going is its scene's context going. What every
-  program has in common is not in the program: it is the kit
-  (`ProgramKit`), evaluated once per context (`programKit`; bytecode in the
-  ESP32 image via `tools/prelude_bytecode.nim`) and handed to each program.
-  A helper the glue needs goes there, not into each program's text, which
-  the device parses at every scene start.
-  Seven small built-in apps (`ProgramApps`: ifElse, setAsState, log,
-  parseJson, …) are no Nim app on a frame: the program runs them as
-  JavaScript (`"program": true` in their config.json keeps them out of the
-  registry; doc section "Program apps"). They have no Nim module: compiled
-  scenes, their only importers, were removed in 2026.12.0.
+- Since 2026.12.3 a scene a runtime runs is one app. The compiler that made
+  a program of a graph (`scene_compiler.nim`), its natives, the planner, the
+  node cache, the Nim app registry with its generated loaders and the
+  built-in Nim apps only a graph ran are out of the tree, on every host:
+  do not bring a walk of nodes back into a runtime. A scene of nodes that
+  reaches a runtime is written as its app by the converter the runtime
+  carries when it starts (`interpreter.graphAsApp`, in memory, once a
+  scene), and one the converter refuses does not start and says which node
+  has no way to be written (`test_graph_start.nim`). A new node type or
+  edge kind is a case in `sceneGraphToApp.ts` on calls every app has, and
+  if it needs Nim, a public `frameos` native.
+- **Where a scene's app runs** (`js_runtime/runtime.nim` `ensureSceneJs`,
+  docs/scene-apps.md "Where the app runs"): a QuickJS runtime of the
+  scene's own where there is room (a Pi, an ESP32 with more than 8 MB of
+  PSRAM: one scene running out of memory takes no other with it), a realm
+  of its own in one shared runtime on an 8 MB board; a scene with no app
+  asks for neither. One QuickJS a scene: the app is a module under its own
+  prefix and an entry in the app prelude's `__frameosApps`
+  (`app_runtime.ensureReady`), and its interpreter going is its scene's
+  context going. What every app has in common is the app prelude,
+  bytecode in the ESP32 image (`tools/prelude_bytecode.nim`): a helper every
+  app needs goes there, not into each app's text, which the device parses
+  at every scene start.
+- `frameos/src/apps/<category>/<app>/config.json` is the editor's catalog
+  of built-in nodes and what the converter reads a node's fields from; no
+  runtime reads it to run anything. Only Text, Split, Render Image, QR Code
+  (the screens the runtime draws in Nim: the Wi-Fi hotspot's, the boot
+  guard's, the runner's messages) and the browser screenshot
+  (`frameos.screenshot`) still have a Nim module. Nothing is generated
+  before a build for them: there are no app loaders.
 
 ## A scene that is one app: `docs/scene-apps.md`
 
 - A scene written `"app": "<key>"` with no nodes (the key an entry of its own
-  `apps`) IS that app: the runtime gives it no program and renders it with
-  `interpreter.runSceneApp` (the app's `get()` drawn over the canvas by
-  render/image), and `test_scene_app.nim` holds that render to the program
-  of the graph it stands for, pixels and log lines. The app is the unit; the
-  graph is for the scenes that need one. So: the scene says it is one app,
-  and nothing ever takes a graph for one by its shape; a one-app scene is
-  never turned back into a graph to be held, edited or run, only for a
-  runtime too old to read it; a change to what the program's render
-  listener does is a change to `runSceneApp` too. Its fields are the
+  `apps`) IS that app, and it is the only kind of scene a runtime runs: it
+  is rendered by `interpreter.runSceneApp` (the app's `get()` drawn over
+  the canvas by `utils/place_image.nim`), and `test_scene_app.nim` holds
+  that render to the same scene written as the graph it stands for, which
+  the runtime writes back as an app. The app is the unit; a graph is a way
+  to draw one in the editor. So: the scene says it is one app, and nothing
+  ever takes a graph for one by its shape; a one-app scene is never turned
+  back into a graph to be held, edited or run, only for a runtime too old
+  to read it. Its fields are the
   scene's, read as `app.state`. A reader of a scene's raw JSON on the frame
   asks `sceneNodes` / `sceneEdges` (`scene_app.nim`), and so does the SPA
   (`utils/sceneApp.ts`, the same corpus). In the editor its `scene.json` is a
@@ -205,7 +207,8 @@
 - `graphToApp(scene)` (`frontend/src/utils/sceneGraphToApp.ts`) writes a
   scene's node graph as a scene that is one app, on the public `frameos`
   API: greenfield's "lowering" (steps 1.6 and 1.7), the way the graph's
-  runtime leaves a frame. ("Lowered" in scene-apps.md is the other way, an
+  runtime left the frame, and since 2026.12.3 the only way a graph runs.
+  ("Lowered" in scene-apps.md is the other way, an
   app as three nodes for an old runtime.) **Both planes send a runtime that
   reads the calls (2026.12.3 on) each graph as its app**, and keep the graph
   (doc section "Sent to a frame"): the last step of `scenesForFrame` /
@@ -240,13 +243,17 @@
   runtime reads the graph off it (`slot_graphs.nim`, from `loadScene`),
   through `fos_scenes_rewrite`, which leaves the set's etag, source and
   cloud checksum as they were (a sync after it is still a 304) and moves
-  the render task's own row to the new slot; a graph that cannot be written
-  now runs as it did and the log says why, one that never can is remembered
-  in RTC memory so a sleeping board does not start the converter at every
-  wake, and nothing is written on an image an update has not confirmed
-  (`fos_ota_boot_unconfirmed`: a rollback's firmware may not read the app).
-  An app is written once per node that runs it, which is what the room
-  asked for it counts (`roomToWrite`). A new way a board loads a scene asks
+  the render task's own row to the new slot; where the store takes no
+  write now (`fos_scenes_graph_answer`: a change waiting, the store task
+  writing, an image an update has not confirmed, `fos_ota_boot_unconfirmed`:
+  a rollback's firmware may not read the app; or no place for the app) the
+  app runs from memory and the log says why, and a graph with no app (one
+  the converter refuses, remembered in RTC memory so a sleeping board does
+  not start the converter at every wake; one there is no room to convert
+  now, asked after what a render can rebuild was let go) does not start and
+  says why on the panel. An app is written once
+  per node that runs it, which is what the room asked for it counts
+  (`converterRoomProblem`). A new way a board loads a scene asks
   `slotGraphAsApp` too. The frame carries the
   converter without its comment lines (`--code` in
   `generate_compressed_asset_nim.py`: only whole lines outside its template
@@ -256,26 +263,35 @@
   `python3 frameos/tools/generate_graph_to_app_fixtures.py`. A copy of
   `frameos/` that runs `nimble assets` needs the converter beside it
   (`tools/build_driver_libraries.py` copies it, as it does `repo/scenes`).
-  Since a frame runs them as apps, the suites written for graphs run a
-  second time with their scenes written as apps
-  (`tests/graphs_as_apps.nim`, the three `*_as_apps.nim`): a new suite whose
-  scenes are graphs gets one the same way. **One file for
+  A graph nothing wrote before is written in memory when it starts
+  (`interpreter.graphAsApp`, doc section "A graph that starts"), the wasm
+  runtime included, so a suite whose scenes are graphs runs their apps.
+  **One file for
   every place a scene is**: it imports
   nothing and uses only syntax the frame's QuickJS parses, because
   `test_graph_to_app.nim` runs that file on the runtime; never a second
-  copy, never an import. What an edge is and what a built-in node does are
-  `scene_compiler.nim`'s rules: change one, change both, and the test that
-  renders every graph both ways (`docs/graph-to-app-fixtures.json`, every
-  graph of `e2e/scenes`: pixels, state, the sleep asked for) says so.
+  copy, never an import. What an edge is and what a built-in node does
+  were the compiler's rules and are the converter's alone now. What holds
+  it: `docs/graph-to-app-fixtures.json` (each graph written with no
+  problem, its app run through every step with no error, as a host, as a
+  device decodes and as a board) against `docs/graph-to-app-held.json`, the
+  record of what each app held on the day the suite last ran every graph on
+  its program beside its app: the state after every step, the sleep every
+  render asks for, and each picture as its 8x6 tiles' colors, a guard and
+  no measure of the same pixels (`FRAMEOS_GRAPH_TO_APP_RECORD=1` writes it
+  again: only after a change to a case, and after reading what changed in
+  it), and the scene renderer's snapshots of `e2e/scenes`, which are the
+  apps' pixels.
   A graph that draws more than one picture (a split, text, a fill, a scene
   node, a second image node) paints the canvas of the render
   (`frameos.canvas()`, docs/jsx-ui.md "The canvas of the render"), a room
   each, with the calls the built-in apps are: `frameos.text` is the Text
   app's `run` (`utils/text.nim` `drawTextIn`) and `frameos.split` the Split
   app's cells (`utils/split_cells.nim`), each one piece of code for the app
-  and the call, so the test holds every graph to its program's pixels. A
+  and the call. A
   rule of text or of a grid changes there, never in the converter or in a
-  second copy; `test_canvas_natives.nim` holds the calls to the apps. A UI
+  second copy; `test_canvas_natives.nim` holds the calls to the apps the
+  runtime still has, and to the shared helper otherwise. A UI
   and a `<Scene>` are returned over the painted canvas, so they keep their
   handlers and rhythm. An app that takes the canvas places the panel's
   automatic fit itself (`ExecutionContext.fitByApp`: a picture where it is
@@ -285,7 +301,7 @@
   (placements, offsets, blend modes, the fit on the rectangle drawn).
   Local Image is the one node written as JavaScript over calls there were
   (`G.localImage` on `listAssets` and `loadAssetImage`, as the SD card
-  image sample is: no native for it, so its Nim app can leave the image),
+  image sample is: no native for it, and its Nim app is gone),
   and its fixtures read files the test writes (`files`). A QR code is the
   QR Code app's picture (`frameos.qrImage`, `utils/image.nim` `qrPicture`),
   and **the frame's own address in one is the runtime's to write** (`link`,
@@ -1106,15 +1122,17 @@
 
 ## Scenes inside scenes: `docs/scene-rhythm.md`
 
-- A scene drawn through a scene node (a split's panel) renders on its own
+- A scene drawn inside another (a split's panel: a `<Scene>`, which a
+  graph's scene node is written as) renders on its own
   `refreshInterval`; one that is not due puts back a copy of what it drew
   last time (`frameos/src/frameos/scene_rhythm.nim`, one module for the Pi,
   the ESP32 and the preview). Copies are capped at a quarter of free render
   memory (1 MiB at most on an ESP32); without one the panel runs again with
   `FrameScene.repainting` set, which is the hook for exact repaints (#555).
 - On an LCD or HDMI a generated split wakes for its first panel, its own
-  interval no floor; on e-paper and a deep sleeper the interval is the fastest
-  it renders. A panel that is not due and that a canvas still holds is not
+  interval no floor, and a `<Scene>` in an app's UI brings its scene
+  forward; on e-paper and a deep sleeper the scene's own interval is the
+  fastest it renders, for both (`refresh_interval.contentInterval`). A panel that is not due and that a canvas still holds is not
   touched at all (`rdKeep`, `rhythmCanvasGeneration`; a new writer into a kept
   canvas that is not a render bumps that count or calls `rhythmForgetCanvases`). A `render` from outside the scene (API, cloud,
   schedule, button, console, preview) redraws every panel: `event_loop.nim`
@@ -1257,7 +1275,7 @@
   there is to press (one stop per element), Enter presses it, Escape lets
   go; a frame's buttons are those keys by role (a press once, the moment the
   key is up; a long press the event map's). The scene's own code hears a key
-  first and keeps it with an event node or an `onEvent` that returns true
+  first and keeps it with an `onEvent` that returns true
   (the desktops' Alt+Tab, the Commander's Tab). The scene's UI and its
   layout's are ONE walk with one ring (`interpreter.keysPlanned` / `keysTo`,
   `ui_events.uiKeys`), decided once at the top of `runEvent`; a built-in

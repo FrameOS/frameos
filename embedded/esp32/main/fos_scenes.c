@@ -2254,30 +2254,47 @@ esp_err_t fos_scenes_put(const char *json, size_t len, fos_scenes_source_t sourc
  * take the graph's place. All of it on the render task, from inside a
  * scene's load. */
 
-/* The graphs the converter does not write, by the runtime's key of their
- * text, so they are not asked again at every load. In RTC memory: a board
- * that sleeps would start the converter at every wake. Gone at any reset
- * that is not a wake from deep sleep, and then asked once more. */
-#define GRAPH_STAYS_MAX 8
-RTC_DATA_ATTR static uint32_t s_graph_stays[GRAPH_STAYS_MAX];
-RTC_DATA_ATTR static uint8_t s_graph_stays_next;
+/* What was learned of a graph, by the runtime's key of its text, so it is
+ * not learned again at every load: the converter does not write it
+ * (FOS_GRAPH_REFUSED: the scene says so without the converter being
+ * started), or the store has no place for its app (FOS_GRAPH_NO_PLACE: the
+ * app is written again in memory and no write is tried). In RTC memory: a
+ * board that sleeps would find out at every wake. Gone at any reset that is
+ * not a wake from deep sleep, and then asked once more. */
+#define GRAPH_MEMO_MAX 8
+typedef struct {
+    uint32_t key;
+    uint8_t answer;
+} graph_memo_t;
+RTC_DATA_ATTR static graph_memo_t s_graph_memo[GRAPH_MEMO_MAX];
+RTC_DATA_ATTR static uint8_t s_graph_memo_next;
 
-bool fos_scenes_graph_stays(uint32_t key)
+static void graph_remember(uint32_t key, uint8_t answer)
 {
-    for (int i = 0; i < GRAPH_STAYS_MAX; i++) {
-        if (s_graph_stays[i] == key) return true;
+    graph_memo_t *memo = &s_graph_memo[s_graph_memo_next++ % GRAPH_MEMO_MAX];
+    memo->key = key;
+    memo->answer = answer;
+}
+
+int fos_scenes_graph_answer(uint32_t key)
+{
+    for (int i = 0; i < GRAPH_MEMO_MAX; i++) {
+        if (s_graph_memo[i].key == key && s_graph_memo[i].answer != 0) return s_graph_memo[i].answer;
     }
     /* A rewrite goes on top of the index s_slots was read from: not while a
      * change waits for its apply, and not beside the store task's writes.
      * And not on an image the next reset may take back: the one from before
-     * the update may not read the app. */
-    return s_slot_count <= 0 || s_store_changing || s_pending || fos_scenes_store_busy() ||
-           fos_ota_boot_unconfirmed();
+     * the update may not read the app. The app runs from memory then, and
+     * the next load asks again. */
+    if (s_slot_count <= 0 || s_store_changing || s_pending || fos_scenes_store_busy() || fos_ota_boot_unconfirmed()) {
+        return FOS_GRAPH_NOT_NOW;
+    }
+    return FOS_GRAPH_WRITE;
 }
 
 void fos_scenes_graph_refused(uint32_t key)
 {
-    s_graph_stays[s_graph_stays_next++ % GRAPH_STAYS_MAX] = key;
+    graph_remember(key, FOS_GRAPH_REFUSED);
 }
 
 bool fos_scenes_rewrite(uint32_t key, const char *scene_id, const char *json, size_t len)
@@ -2318,7 +2335,7 @@ bool fos_scenes_rewrite(uint32_t key, const char *scene_id, const char *json, si
     if (!tried) return false; /* a change came in between: the next read asks again */
     /* What the store refuses it refuses the next time too (an app too big
      * for a file, /state full): the graph stays, like one never written. */
-    if (err != FOS_SCENE_STORE_OK) fos_scenes_graph_refused(key);
+    if (tried && err != FOS_SCENE_STORE_OK) graph_remember(key, FOS_GRAPH_NO_PLACE);
     log_scene_event("scenes:rewrite", err == FOS_SCENE_STORE_OK ? "stored" : "error", "graph", scene_id,
                     err == FOS_SCENE_STORE_OK ? "written-as-app" : fos_scene_store_err_str(err), len, 1, 0,
                     STORE_ERR_TO_ESP[err]);

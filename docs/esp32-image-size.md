@@ -771,7 +771,7 @@ behaviour change.
 *Same recipe, same paths. Main at 17bc7fbc6 builds at 3,223,680 bytes.*
 
 **3,223,680 → 3,216,560 bytes (−7,120).** A scene's graph runs as one
-JavaScript program written by `scene_compiler.nim` (docs/scene-compiler.md)
+JavaScript program written by `scene_compiler.nim` (docs/scene-compiler.md, both in the tree until 2026.12.3)
 instead of being walked by `runNode`.
 
 | | Bytes |
@@ -840,7 +840,7 @@ are each a few KB. One function was not: `jsAssets` grew 9.3 KB to 14.8 KB.*
 **3,285,312 → 3,280,448 bytes (−4,864).** Seven small built-in apps
 (`logic/ifElse`, `breakIfRendering`, `nextSleepDuration`, `setAsState`,
 `data/log`, `parseJson`, `prettyJson`) are run by the scene's program as
-JavaScript and left out of the registry (docs/scene-compiler.md "Program
+JavaScript and left out of the registry (the same doc's "Program
 apps").
 
 | | Bytes |
@@ -874,7 +874,7 @@ formatter, so most of that module goes with it: `formatPattern` (−3,841),
 the locale table and their literals.
 
 - What it costs instead is memory, not flash: a JS app node runs in a QuickJS
-  runtime of its own on an ESP32 (docs/scene-compiler.md "Next"), so a scene
+  runtime of its own on an ESP32 (the same doc's "Next"), so a scene
   whose only JS app is its clock now starts one.
 - A first take kept the clock in the program (a kit case) and had both
   planes add each clock's pattern translated to chrono's on delivery
@@ -2115,9 +2115,9 @@ What was cut on the way, of a first build at +36,816:
 Not taken: the converter minified (it would need node where the assets are
 made, and the Nim shards have none on a cache hit); its helpers' own
 comments, which are the planes' to decide, since a frame must write what a
-plane writes, byte for byte. The graph's runtime leaving the image gives
-back 159 KB (measured, greenfield step 1.7), and the converter leaving with
-it, behind a required upgrade stop, these 34 too.
+plane writes, byte for byte. The graph's runtime leaving the image gave
+back 145 KB ("The graph's runtime, out", below); the converter leaving
+too, behind a required upgrade stop, would give these 34.
 
 ## The cuts that change nothing, and the ones declined
 
@@ -2222,7 +2222,8 @@ every image draw, OverwriteBlend included: hot. `blends` is the modes above.
 
 ## Without the graph's runtime (2026-12-08)
 
-Not a cut that is taken: a measure (`docs/greenfield.md` step 1.7). A scene
+(Taken the day after: "The graph's runtime, out" at the end, and the switch
+below went with it.) Not a cut that is taken: a measure (`docs/greenfield.md` step 1.7). A scene
 that is one app no longer stands on its graph (`docs/scene-apps.md`), so the
 runtime builds with `-d:frameosNoGraph`
 (`FRAMEOS_EXTRA_NIM_FLAGS=-d:frameosNoGraph`), in which a scene is an app or
@@ -2257,3 +2258,40 @@ By the linker map, the branch's default build against its apps-only build
 It is the ceiling of step 1.7, not its result: what a lowered graph still
 calls (a picture placed, text, a view of the canvas, another app of the
 scene) comes back out of it.
+
+## The graph's runtime, out (2026-12-09)
+
+Step 1.7 taken (docs/graph-to-app.md "What went"): no runtime runs a graph,
+and the compiler, the program and its natives, the planner, the node cache,
+the Nim app registry and the Nim apps are out of the tree. Two local 8 MB
+S3 builds, the stack merged with main (15959f250) and the removal:
+3,503,744 to 3,349,952, **−153,792 bytes** (−4.4 %), 254,528 of the slot
+left (92.9 % used). Calls between functions in flash 89,800 → 84,010, the
+long ones 10,549 → 7,349.
+
+By `firmware_size.py`'s parts (152,785 listed):
+
+| What left | Bytes |
+|---|---:|
+| the Nim apps and their loaders (the "FrameOS apps" part, whole) | 46,296 |
+| `interpreter.nim`: the program's natives, the node cache, the hints, a node's set-up (78,611 → 52,191) | 26,420 |
+| `scene_compiler.nim` | 24,107 |
+| Nim's stdlib: what only those used (`Table` instances 8,242, `system.nim`'s generics 2,675, sets 929, `unicode` 894, …) | 13,818 |
+| `js_runtime`: the program kit's bytecode and its loader, the shared context, the program's side of an app call, the snippets' line maps | 10,250 |
+| `app_config`, `cache_key`, `app_capabilities`, `node_config` | 9,926 |
+| `planner.nim` | 7,917 |
+| `utils` (what only a Nim app called) | 3,020 |
+| `sceneSettings` (2,903), `types` (2,834), `values` (1,274), `pixie`, the rest | 12,254 |
+| `graph_to_app.nim` and the converter's text: a graph with no app says why, the room check, a dispatch node's `setSceneState` and an event node with nothing after it in the converter | +1,223 |
+
+Against the ceiling measured the day before (−175,632, "Without the graph's
+runtime"): what a written graph calls stayed or came in on the way here
+(`frameos.text`, `split`, `placeImage`, `picture`, the view, `qrImage`:
+the code the Nim apps were, behind public calls), and the converter is
+aboard (34 KB). Against main before the stack began (6d2a6aab9,
+3,451,728), the image with every graph still running, as its app, is
+101,776 bytes smaller.
+
+Left for another pass: `link_order.txt` names 43 objects that are gone
+(stale costs bytes, never correctness: `link_order.py optimize` on a build
+of this); `set fusion` on the console still parses and switches nothing.

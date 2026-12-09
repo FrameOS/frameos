@@ -1309,6 +1309,450 @@
       ]
     },
     {
+      "name": "an app whose comments name frameos remembers as any other",
+      "frame": {
+        "width": 64,
+        "height": 48
+      },
+      "scene": {
+        "id": "tests/graph-to-app/says",
+        "name": "Says",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {
+          "bar": {
+            "sources": {
+              "app.ts": "export function get(app, context) {\n  const W = context.imageWidth\n  const H = context.imageHeight\n  const n = Number(app.config.width) || 0\n  return frameos.svg(\n    `<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${W}\" height=\"${H}\" viewBox=\"0 0 ${W} ${H}\">` +\n      `<rect width=\"${W}\" height=\"${H}\" fill=\"${app.config.back}\"/>` +\n      `<rect x=\"0\" y=\"4\" width=\"${n}\" height=\"${H - 8}\" fill=\"${app.config.color}\"/></svg>`\n  )\n}\n",
+              "config.json": "{\"name\": \"Bar\", \"category\": \"data\", \"version\": \"1.0.0\", \"fields\": [{\"name\": \"width\", \"type\": \"integer\", \"value\": \"10\"}, {\"name\": \"color\", \"type\": \"color\", \"value\": \"#ffcc00\"}, {\"name\": \"back\", \"type\": \"color\", \"value\": \"#102030\"}], \"output\": [{\"name\": \"value\", \"type\": \"image\"}]}"
+            }
+          },
+          "tally": {
+            "sources": {
+              "app.ts": "// Counted as frameos.remember keeps it, read as frameos.recall reads it.\n/* import * as frameos from 'nowhere' */\ndeclare const frameos: any\nexport function get(app) {\n  const n = (frameos.recall('n') || 0) + 1\n  frameos.remember('n', n)\n  return n * Number(app.config.step)\n}\n",
+              "config.json": "{\"name\": \"Tally\", \"category\": \"data\", \"version\": \"1.0.0\", \"fields\": [{\"name\": \"step\", \"type\": \"integer\", \"value\": \"1\"}], \"output\": [{\"name\": \"value\", \"type\": \"integer\"}]}"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "stretch"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "bar",
+            "type": "app",
+            "data": {
+              "config": {},
+              "keyword": "bar"
+            }
+          },
+          {
+            "id": "ones",
+            "type": "app",
+            "data": {
+              "config": {
+                "step": "3"
+              },
+              "keyword": "tally"
+            }
+          },
+          {
+            "id": "tens",
+            "type": "app",
+            "data": {
+              "config": {
+                "step": "10"
+              },
+              "keyword": "tally"
+            }
+          },
+          {
+            "id": "sum",
+            "type": "code",
+            "data": {
+              "code": "",
+              "codeJS": "a + b",
+              "codeArgs": [
+                {
+                  "name": "a",
+                  "type": "integer"
+                },
+                {
+                  "name": "b",
+                  "type": "integer"
+                }
+              ],
+              "codeOutputs": [
+                {
+                  "name": "value",
+                  "type": "integer"
+                }
+              ]
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>image",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "bar>image.image",
+            "source": "bar",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "ones>sum:a",
+            "source": "ones",
+            "sourceHandle": "fieldOutput",
+            "target": "sum",
+            "targetHandle": "codeField/a",
+            "type": "codeNodeEdge"
+          },
+          {
+            "id": "tens>sum:b",
+            "source": "tens",
+            "sourceHandle": "fieldOutput",
+            "target": "sum",
+            "targetHandle": "codeField/b",
+            "type": "codeNodeEdge"
+          },
+          {
+            "id": "sum>bar.width",
+            "source": "sum",
+            "sourceHandle": "fieldOutput",
+            "target": "bar",
+            "targetHandle": "fieldInput/width"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        },
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "an app reads back in the same call what it set in the state",
+      "frame": {
+        "width": 64,
+        "height": 48
+      },
+      "scene": {
+        "id": "tests/graph-to-app/readsBack",
+        "name": "Reads back",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {
+          "readsBack": {
+            "sources": {
+              "app.ts": "export function get(app, context) {\n  frameos.setState('n', (Number(app.state.n) || 0) + 7)\n  frameos.setState('readBack', app.state.n)\n  return frameos.svg(\n    `<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${context.imageWidth}\" height=\"${context.imageHeight}\">` +\n      `<rect width=\"${app.state.n}\" height=\"${context.imageHeight}\" fill=\"#00ff00\"/></svg>`\n  )\n}\n",
+              "config.json": "{\"name\": \"Reads back\", \"category\": \"data\", \"version\": \"1.0.0\", \"fields\": [], \"output\": [{\"name\": \"value\", \"type\": \"image\"}]}"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "stretch"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "reads",
+            "type": "app",
+            "data": {
+              "config": {},
+              "keyword": "readsBack"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>image",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "reads>image.image",
+            "source": "reads",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        },
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "an event node with nothing after it still listens",
+      "frame": {
+        "width": 64,
+        "height": 48
+      },
+      "scene": {
+        "id": "tests/graph-to-app/listens",
+        "name": "Listens",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [
+          {
+            "name": "typed",
+            "label": "typed",
+            "type": "string",
+            "value": ""
+          }
+        ],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "pressed",
+            "type": "event",
+            "data": {
+              "keyword": "button"
+            }
+          },
+          {
+            "id": "typing",
+            "type": "event",
+            "data": {
+              "keyword": "keyDown"
+            }
+          },
+          {
+            "id": "typed",
+            "type": "app",
+            "data": {
+              "config": {
+                "stateKey": "typed",
+                "valueString": "a key"
+              },
+              "keyword": "logic/setAsState"
+            }
+          },
+          {
+            "id": "ground",
+            "type": "app",
+            "data": {
+              "config": {
+                "color": "#0000ff"
+              },
+              "keyword": "render/color"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>ground",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "ground",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "typing>typed",
+            "source": "typing",
+            "sourceHandle": "next",
+            "target": "typed",
+            "targetHandle": "prev"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        },
+        {
+          "event": "button",
+          "payload": {
+            "label": "A",
+            "role": "next",
+            "action": "press"
+          }
+        },
+        {
+          "event": "keyDown",
+          "payload": {
+            "key": "Tab"
+          }
+        },
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a dispatch node sets the scene's state, each key in its field's kind",
+      "frame": {
+        "width": 64,
+        "height": 48
+      },
+      "scene": {
+        "id": "tests/graph-to-app/turns",
+        "name": "Turns",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [
+          {
+            "name": "page",
+            "label": "page",
+            "type": "integer",
+            "value": "1",
+            "access": "public",
+            "persist": "memory"
+          },
+          {
+            "name": "title",
+            "label": "title",
+            "type": "string",
+            "value": "",
+            "access": "public",
+            "persist": "memory"
+          },
+          {
+            "name": "shown",
+            "label": "shown",
+            "type": "boolean",
+            "value": "false",
+            "access": "public",
+            "persist": "memory"
+          }
+        ],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "pressed",
+            "type": "event",
+            "data": {
+              "keyword": "button"
+            }
+          },
+          {
+            "id": "turn",
+            "type": "dispatch",
+            "data": {
+              "config": {
+                "page": "3",
+                "title": 7,
+                "shown": "yes",
+                "render": "true"
+              },
+              "keyword": "setSceneState"
+            }
+          },
+          {
+            "id": "ground",
+            "type": "app",
+            "data": {
+              "config": {
+                "color": "#0000ff"
+              },
+              "keyword": "render/color"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>ground",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "ground",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "pressed>turn",
+            "source": "pressed",
+            "sourceHandle": "next",
+            "target": "turn",
+            "targetHandle": "prev"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        },
+        {
+          "event": "button",
+          "payload": {
+            "label": "A"
+          }
+        },
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
       "name": "an app that listens hears its events",
       "frame": {
         "width": 64,
@@ -17540,6 +17984,96 @@
       ]
     },
     {
+      "name": "an app that remembers through a frameos of its own",
+      "scene": {
+        "id": "tests/graph-to-app/ownFrameos",
+        "name": "Own frameos",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {
+          "bar": {
+            "sources": {
+              "app.ts": "export function get(app, context) {\n  const W = context.imageWidth\n  const H = context.imageHeight\n  const n = Number(app.config.width) || 0\n  return frameos.svg(\n    `<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${W}\" height=\"${H}\" viewBox=\"0 0 ${W} ${H}\">` +\n      `<rect width=\"${W}\" height=\"${H}\" fill=\"${app.config.back}\"/>` +\n      `<rect x=\"0\" y=\"4\" width=\"${n}\" height=\"${H - 8}\" fill=\"${app.config.color}\"/></svg>`\n  )\n}\n",
+              "config.json": "{\"name\": \"Bar\", \"category\": \"data\", \"version\": \"1.0.0\", \"fields\": [{\"name\": \"width\", \"type\": \"integer\", \"value\": \"10\"}, {\"name\": \"color\", \"type\": \"color\", \"value\": \"#ffcc00\"}, {\"name\": \"back\", \"type\": \"color\", \"value\": \"#102030\"}], \"output\": [{\"name\": \"value\", \"type\": \"image\"}]}"
+            }
+          },
+          "tally": {
+            "sources": {
+              "app.ts": "const frameos = { recall: () => 0, remember: () => {} }\nexport function get(app) {\n  const n = (frameos.recall('n') || 0) + 1\n  frameos.remember('n', n)\n  return n * Number(app.config.step)\n}\n",
+              "config.json": "{\"name\": \"Tally\", \"category\": \"data\", \"version\": \"1.0.0\", \"fields\": [{\"name\": \"step\", \"type\": \"integer\", \"value\": \"1\"}], \"output\": [{\"name\": \"value\", \"type\": \"integer\"}]}"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "stretch"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "bar",
+            "type": "app",
+            "data": {
+              "config": {},
+              "keyword": "bar"
+            }
+          },
+          {
+            "id": "ones",
+            "type": "app",
+            "data": {
+              "config": {
+                "step": "3"
+              },
+              "keyword": "tally"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>image",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "bar>image.image",
+            "source": "bar",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "ones>bar.width",
+            "source": "ones",
+            "sourceHandle": "fieldOutput",
+            "target": "bar",
+            "targetHandle": "fieldInput/width"
+          }
+        ]
+      },
+      "kinds": [
+        "tally"
+      ]
+    },
+    {
       "name": "no graph at all",
       "scene": {
         "id": "tests/graph-to-app/none",
@@ -17560,7 +18094,7 @@
     }
   ],
   "sums": {
-    "from": "065e4620",
-    "as": "5be54ac2"
+    "from": "16e2ed12",
+    "as": "4dcac3b9"
   }
 }

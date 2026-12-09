@@ -26,7 +26,6 @@
 import std/[json, os, sets, strutils, tables, unittest]
 import pixie
 import ../interpreter
-import ../planner
 import ../types
 import ../utils/resample
 import ../js_runtime/app_runtime
@@ -393,24 +392,6 @@ suite "frameos.placeImage: part of a kept picture in the canvas":
     check colorOf(image[50, 50]) == "black"
     check colorOf(image[125, 25]) == "red"
     check colorOf(image[175, 75]) == "yellow"
-
-  test "with no canvas offered (the planner off) a host draws the same, into a picture of the canvas's size":
-    for state in [%*{"ask": "place", "path": "four.png", "part": [40, 0, 40, 40]},
-        %*{"ask": "place", "path": "four.png", "part": [0, 0, 40, 20], "box": [100, 20, 80, 60], "mark": true}]:
-      let offered = ask(@["assets"], state).image
-      imageFusionEnabled = false
-      try:
-        let (answer, unoffered) = ask(@["assets"], state)
-        check answer == %*[200, 100]
-        check errors().len == 0
-        var apart = 0
-        for y in 0 ..< 100:
-          for x in 0 ..< 200:
-            if offered[x, y] != unoffered[x, y]:
-              inc apart
-        check apart == 0
-      finally:
-        imageFusionEnabled = true
 
   test "no picture, no canvas":
     check ask(@["assets"], %*{"ask": "placeNothing"}).answer == %*[nil, nil]

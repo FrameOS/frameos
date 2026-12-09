@@ -40,7 +40,7 @@ draws from (`SvgNode`, FrameOS/pixie): no markup is built in JS and none is
 parsed in Nim. A UI goes through the layout (`ui/layout.nim`, with
 `ui/tailwind.nim` reading the classes), which hands back another node tree,
 an SVG one. From there both take the road a `frameos.svg` spec takes: into
-the target the planner offered when there is one (no second image), the
+the canvas the scene offered its app when there is one (no second image), the
 owed background waived by an opaque full-size first rect, and on an LCD only
 what changed repainted ([Repainting what changed](#repainting-what-changed)).
 
@@ -482,9 +482,8 @@ export function get(app) {
   canvas; a color profile the app gave the picture (`colors`, an asset's
   sidecar) stands, and the fit leaves that canvas alone. XKCD, Split agenda
   and Story, Word and Tarot of the day are the samples.
-- **With no canvas offered** (the planner off, which is how
-  `test_repo_scenes_differential.nim` holds every sample to the same pixels
-  either way: docs/value-pipeline.md, principle 4) a host places the app's
+- **With no canvas offered** (an app run with no target: the app tests, a
+  picture asked for as a value) a host places the app's
   picture in one of the canvas's size, clear around it, and the consumer
   draws that over the canvas (`unofferedCanvas`): a `fit`, a `box`,
   `placeImage` and what `frameos.draw` puts over them come out the same. A

@@ -1,21 +1,26 @@
 # A graph written as an app
 
-A scene is either one app (`"app": "<key>"`, [scene-apps.md](scene-apps.md))
-or a graph of nodes and edges that the runtime compiles to a program
-([scene-compiler.md](scene-compiler.md)). `graphToApp(scene)` writes the
-second as the first: the same scene with no nodes, its `app` an app made from
-what the nodes and edges said, calling the public `frameos` API as any app
-does. It is what `docs/greenfield.md` calls **the lowering** (step 1.6's
-proposal, step 1.7's route), and the way the graph's runtime (175 KB of the
-ESP32 image) can leave a frame without the graphs people have going with it.
+A scene is one app (`"app": "<key>"`, [scene-apps.md](scene-apps.md)). A
+scene of nodes and edges is how scenes were made before that, and how the
+editor still draws one, but since 2026.12.3 **no runtime runs a graph**: the
+compiler that made a program of one, its natives, the planner, the node
+cache and the built-in Nim apps that only a graph ran are out of the tree
+("What went"). `graphToApp(scene)` writes a graph as the scene it has to be
+to run: the same scene with no nodes, its `app` an app made from what the
+nodes and edges said, calling the public `frameos` API as any app does. It
+is what `docs/greenfield.md` calls **the lowering** (step 1.6's proposal,
+step 1.7's route), and why the graph's runtime could leave a frame without
+the graphs people have going with it.
 
 "Lowered" in scene-apps.md is the other direction: a one-app scene as the
 three nodes a runtime before 2026.12.3 reads.
 
-**Both planes call it for what they send** ("Sent to a frame" below): a
-runtime that reads the calls receives a graph as its app. What is stored
-stays the graph its owner draws: no plane converts a scene at a save, the
-editor has no button for it and a frame converts nothing yet.
+**A graph is written wherever it is met**: by both planes for what they
+send ("Sent to a frame"), by a frame for the graphs it holds ("Written on a
+frame"), and by the runtime itself when a scene of nodes starts that
+nothing wrote before ("A graph that starts"). What a plane stores stays the
+graph its owner draws: no plane converts a scene at a save and the editor
+has no button for it.
 
 ## One file, run anywhere a scene is
 
@@ -37,9 +42,11 @@ const { scene, problems, notes } = graphToApp(graph)
   because nothing reached them, a module given the graph's `frameos`).
 
 What it reads of an edge, the order inputs are set in, a code node's
-arguments and what the seven small built-in apps do are
-`scene_compiler.nim`'s rules; the two are held together by running every
-graph both ways (Tests).
+arguments and what the seven small built-in apps do were the rules of the
+compiler that ran graphs (`scene_compiler.nim`, in the tree until
+2026.12.3). The two were held together by running every graph both ways
+while there were two; what holds the converter since is the record of that
+(Tests).
 
 ## What it makes
 
@@ -276,7 +283,7 @@ out a file with nothing in it); `context.repainting`. Those are 208 bytes
 of an ESP32's image (3,469,312: the EXIF reader shared by the node and the
 call +233, `context.repainting` +39, the node's and the call's own code
 smaller by what they share, −239), and the helper is 4 KB of a converted
-scene's text. The node's Nim app, 8.6 KB of that image, leaves it with the
+scene's text. The node's Nim app, 8.6 KB of that image, left it with the
 graph's runtime.
 
 ### A view that moves over a picture
@@ -417,25 +424,104 @@ a large one with rounded modules is 0.4 s of drawing: "On a board").
 `frameLink`, shared with the node's app, +342, the app smaller by 231).
 `whole`, `keep` and `soft` are a Pi's alone: an ESP32 plays no video and
 runs no browser, and its image has none of them. The QR Code app's own
-0.4 KB and its loader leave the image with the graph's runtime.
+0.4 KB and its loader left the image with the graph's runtime.
 
-## What is not written yet
+## What is not written
 
 Every built-in node is written. Of the 83 graphs of `e2e/scenes` and the 41
 sample graphs as they were before every sample became one app (main at
 762d3d34e), all 124 are.
 
-`graphToApp` still refuses, naming the node: Render SVG with an offset
-or a blend mode; Download Image with a state key for its metadata; a scene
-node used for its value; an app of the category `render` run from
-a flow; data that feeds itself and a flow that returns to a node it ran (the
-program guards both at run time); an app that lists `"*"` in a scene where
-another node hears an event by a name that app does not list (what `"*"`
-hears is the events contract's, which the converter does not read: handed
-such an event, nothing in the app could tell whether `"*"` had brought it).
+`graphToApp` refuses, naming the node: Render SVG with an offset or a blend
+mode; Download Image with a state key for its metadata; a scene node used
+for its value; an app of the category `render` run from a flow; data that
+feeds itself and a flow that returns to a node it ran (the program guarded
+both at run time); a JS app whose own files declare a `frameos` (the
+converter gives each module the graph's by that name); an app that lists
+`"*"` in a scene where another node hears an event by a name that app does
+not list, an event node with nothing after it included (what `"*"` hears is
+the events contract's, which the converter does not read: handed such an
+event, nothing in the app could tell whether `"*"` had brought it).
+
+**A refused graph does not run.** Its scene does not start, and the error
+its frame shows says which node has no way to be written ("A graph that
+starts"). None of these is in a graph of the tree or of the former samples.
+
+## A graph that starts
+
+A scene of nodes that reaches the runtime as it is (an older backend's
+push, an upload, a frame's own save, the editor's preview of a diagram) is
+written when it is started: `initScene` asks `graphAsApp`
+(`interpreter.nim`), which runs the converter the runtime carries
+(`graph_to_app.nim`, "Written on a frame") on the scene's text and starts
+the app it answers, the app's files in memory.
+
+- One conversion a scene: what was written is kept by the scene's parsed
+  form (`writtenGraphs`), so a scene started again (a switch back, a second
+  window, a `<Scene>` of it) is not converted again, and a set that is
+  replaced lets its entries go.
+- A graph with no app is an error at its start, in the converter's words:
+  `Scene <id> is a node graph that cannot be run as an app: <why>`, drawn
+  on the panel as any scene's failure to start is. Asked again, it says the
+  same without converting again. Why: a node the converter refuses; on a
+  board, no room to convert now (`converterRoomProblem`: a megabyte and six
+  times the app's text, asked after what a render can rebuild was let go);
+  a graph whose text the runtime no longer has.
+- The scene that runs is one app and nothing else (the log's `nodes: 3`
+  are the three names a one-app scene stands for). Its panels, where
+  the graph had scene nodes, are that app's `<Scene>`s ("What differs").
+- The wasm runtime carries the converter too: a diagram previewed in the
+  editor, rendered for a thin client or a virtual frame, or checked by the
+  AI runs as its app there, written by the same file the planes call.
+
+Where a host already wrote the app (a Linux frame's copy, a board's slot),
+the runtime is handed the app and none of this runs.
+`frameos/src/frameos/tests/test_graph_start.nim` holds it: a graph written
+and run, one that cannot be written saying why each time with one
+conversion, and code that does not compile as the app's own error at its
+render.
 
 ## What differs
 
+What a graph did on the runtime that ran it (FrameOS before 2026.12.3: "the
+graph", "the program" below) and what its app does. The two were measured
+side by side until the graph's runtime left; the numbers are from then.
+
+- **A scene node is a `<Scene>`.** The graph's scene node made its scene
+  when the graph started and ran it inside the split's cell. The app draws
+  a `<Scene id>` there ([scene-layouts.md](scene-layouts.md)), so: the
+  panel's scene is made at the first render, not before it; a scene node
+  that fills several cells is a scene in each, with its own state, where
+  the graph ran one scene in all of them; a panel whose scene the frame
+  does not have is left empty with a `scene:embed:unknown` log line, where
+  the graph refused to start; on an LCD the panels pace the scene that
+  holds them ([scene-rhythm.md](scene-rhythm.md): a split built by hand is
+  brought forward by its soonest panel, where it rendered at its own
+  interval; on e-paper and a deep sleeper its own interval stays the
+  fastest it renders, as it was, which is now the rule for every
+  `<Scene>` in an app's UI); and the pictures kept of panels that are not
+  due share one budget with the app's other `<Scene>` pictures.
+- **An event node does not keep a key from the UI.** On the graph's
+  runtime a scene with a `button` or `keyDown` event node kept the frame's
+  keys from the ring of things to press (docs/jsx-ui.md "Keys"); the app
+  hears the event and the ring moves too. An app keeps a key by returning
+  true from `onEvent`, which also asks for a render, and a render a press
+  is not what the graph did.
+- **An event node with nothing after it still listens.** Input reaches a
+  scene only under the names it listens for (docs/events.md), so the app
+  lists the event and does nothing with it, as the graph did.
+- **A dispatch node that sets the scene's state** (`setSceneState`) sends
+  what the event takes: its keys under `state`, each in its field's kind
+  (an integer, a float, a boolean, text), and `render` beside it. A color
+  is sent as it was written.
+- **`init`** runs when the scene's interpreter starts: at its first render,
+  and again after the interpreter was let go (a board short of memory, a
+  deep sleeper at every wake). The graph ran its `init` flow once when the
+  scene started.
+- **The node cache's own rules are gone with it**: a spooled value kept on
+  the card, a cache keyed on an expression's bytes, a slideshow's kept
+  decode, the per-node profile of `set debug 1`. What an app keeps is
+  `G.cached` below and what the runtime keeps for it (`keep`).
 - **A picture that could not be made.** The graph paints the error as the
   picture and goes on; the app goes on without it, logs it, and the scene
   paints the error only when nothing else was drawn. What follows in the
@@ -551,7 +637,7 @@ such an event, nothing in the app could tell whether `"*"` had brought it).
   the picture.
 - **The size of the text, and a QuickJS of its own.** The generated code
   (`app.ts` and `graph.ts`, without the graph's own apps) is parsed at every
-  scene start, where the program's kit is bytecode in the image. Over the
+  scene start, where the program's kit was bytecode in the image. Over the
   graphs of `e2e/scenes`: 3.3 KB at the median (0.9 to 5.4) for the 43 that
   return one picture, 7.7 KB at the median (2.4 to 16.7) for the 38 that
   paint (15 KB, 6.8 to 25, while text and the painter were JavaScript of
@@ -592,7 +678,7 @@ such an event, nothing in the app could tell whether `"*"` had brought it).
   starts its scene at every render, so there the start is the render.
 
   What would take the start back: the helpers as a kit in the image
-  (bytecode, read once a context, as the program's kit is), for the compile
+  (bytecode, read once a context, as the program's kit was), for the compile
   and `init`.
 
   **Pictures handed from node to node**, the same board (2026-12-09, three
@@ -718,10 +804,10 @@ such an event, nothing in the app could tell whether `"*"` had brought it).
 
 ## Tests
 
-- `docs/graph-to-app-fixtures.json`: 133 graphs, one or more for every row of
+- `docs/graph-to-app-fixtures.json`: 137 graphs, one or more for every row of
   the table above (every placement and every blend mode of Render Image a
   cell each), each with the events it is sent (and the scenes its scene
-  nodes name), and 6 graphs that are refused with the kinds their problems
+  nodes name), and 7 graphs that are refused with the kinds their problems
   name. Written by `frameos/tools/generate_graph_to_app_fixtures.py`, where
   a case's apps read as code. A case's `files` (Local Image's folders: PNGs,
   a JPEG with EXIF, a color profile, a file with nothing in it, one that is
@@ -730,7 +816,7 @@ such an event, nothing in the app could tell whether `"*"` had brought it).
   the frame's assets folder or beside it, and a `write` among its steps
   writes one again; `repaint` among its steps is a render of a scene
   that is not due; `round` holds pictures dealt at random to showing each
-  once a round, in both forms. A download from an address with `another` in
+  once a round. A download from an address with `another` in
   it answers another photo each time, so a photo that is kept shows as the
   one it was. A view is held still by a phase its scene's state keeps and
   a cycle too long for any clock to move (the app read the frame's clock,
@@ -740,21 +826,32 @@ such an event, nothing in the app could tell whether `"*"` had brought it).
   held by the SPA's runner too; its `ram` is the frame's memory as the
   browser app reads it.
 - `frameos/src/frameos/tests/test_graph_to_app.nim` runs the converter in
-  QuickJS and each written graph both ways, on its program and as its app:
-  the same picture at every render, the same state after every step (a tap
-  on a UI among the steps), the same sleep asked for. Photos are answered
+  QuickJS and the app it writes of each graph, through every step (a tap
+  on a UI among them), with no error. **There is no program to hold the app
+  to any more.** Until the graph's runtime left, this suite ran each graph
+  both ways and held the two to the same pixels, the same state after every
+  step and the same sleep asked for; what the apps held on that day is
+  `docs/graph-to-app-held.json`, and the suite replays it: the state after
+  every step and the sleep of every render, exactly, and every render's
+  picture as the mean color of its 8x6 tiles, within 4 levels (a guard
+  against a picture that went wrong: a line of text gone, a photo placed
+  elsewhere, another blend; not a measure of the same pixels. Pictures dealt
+  at random have none, and an error in words that names the test's own
+  folder is left out). `FRAMEOS_GRAPH_TO_APP_RECORD=1` writes the record
+  again: only after a change to a case, and after reading what changed in
+  it, since the record is then the app's word about itself.
+  Photos are answered
   at the download seam as a host decodes and as a device does (into the
   canvas, under the fit asked for), and every other request by the test's
   own web (`httpRequestSeam`, a seam of the HTTP client that exists in a
   test build alone): a text, a feed of lines, a picture, a 404.
   The test's frame has an address and an access key, so a QR code of the
   frame's own link is a code of something. No ffmpeg and no browser runs:
-  a snapshot node's camera is the app's own seam for the graph and, for
-  `frameos.videoFrame`, an ffmpeg that is a script (`FRAMEOS_FFMPEG`), both
+  `frameos.videoFrame`'s ffmpeg is a script (`FRAMEOS_FFMPEG`)
   answering one BMP (another each time from a camera named so, none from
   one that is gone, one of its own to a caller that waits seven seconds, so
-  the seconds asked for show); a screenshot node's browser is the browser
-  app's seams, for the node and the call alike, answering a page that shows
+  the seconds asked for show); a screenshot's browser is the browser
+  app's seams, answering a page that shows
   the size it was asked at, whether it kept its session and how many were
   taken.
   Every graph then runs **again as a board** (`asBoard`): the panel's
@@ -762,52 +859,42 @@ such an event, nothing in the app could tell whether `"*"` had brought it).
   pictures of the canvas where a decode may take a third of it, and photos
   decoded into the target they are offered. A host with the fit off and
   memory to spare shows none of what a board does with a picture's size or
-  its colors. Four fixtures say why they are not held to their pixels there
-  (`board`: the UI and the photo beside a scene of "What differs"), and two
-  why not where a device decodes (`device`: one cached photo placed two
+  its colors. The record has a board's (and a device's) own entry wherever
+  it is not the host's. Two fixtures say why a device's picture is not a
+  host's (`device`: one cached photo placed two
   ways, and in rooms of two sizes); those two are held there to the app's
-  own picture as a host, which is its graph's (every 32-pixel tile within
-  20 levels: the same photo in each room, decoded at another size, where
-  the graph's first room's photo in the others is 22 apart or more). A
+  own picture as a host (every 32-pixel tile within
+  20 levels: the same photo in each room, decoded at another size). A
   fixture's `memory` is the render
   memory of its board: too little to keep a photo, which is then fetched at
-  every render in both forms.
-  "The same picture" is **the same pixels**, text, splits, fills and SVG
-  included: they are drawn by the code the built-in apps are. One kind of
-  picture is not: an error a built-in app drew in words (a download that
-  failed), which the app writes as a UI. There every 32-pixel tile's mean
-  color is within 20 levels, a guard against what is wrong (a missing line
-  was 28) and not a measure of what is the same. An error whose words are
-  not the same words (`unlike`: the decoder's own line under the graph's)
-  is held to being no picture its side shows in another render. And a view
-  over a picture is held to 2 levels a channel where a fixture says so
-  (`near`: the single precision of "What differs"; most views are the same
-  pixels and say nothing).
-  Then every graph of `e2e/scenes`, with no network: **all 83 are
-  written, and 80 draw the picture their program draws to the pixel**; two
-  are errors drawn in words (Download Image's, and an image node with
-  nothing wired), 2 levels apart by their tiles at most, and one is the
-  view of `renderZoomPan`, within 2 levels a channel. Seven of them
+  every render.
+  An error a built-in app drew in words (a download that failed), which the
+  app writes as a UI, is held to being no picture its scene shows in another
+  render (`unlike`).
+  Then every graph of `e2e/scenes`, with no network: **all 83 are written**
+  and run as a host and as a board, and the three that log an error are the
+  three whose graphs did (`Failing`: a download of nothing, an image node
+  with nothing wired). Seven of them
   load a local image (the scenes of blend modes, masks, resize, rotate and
-  opacity), the pictures of `e2e/assets` named whole for both forms
-  (`withWholePaths`). As a board all 83 are held the same way (the download that fails on a host fails there too, its
-  words fitted as the graph's image node fitted them). A graph and
-  its app must fail alike: the one logs an error when the other does.
+  opacity), the pictures of `e2e/assets` named whole
+  (`withWholePaths`). **Their pixels are the scene renderer's snapshots**
+  (`e2e/snapshots`), which are of the apps: the harness starts the real
+  runtime on these graphs. On the last day of the graph's runtime 80 of the
+  83 drew their program's picture to the pixel, two were errors drawn in
+  words (2 levels apart by their tiles at most) and one the view of
+  `renderZoomPan`, within 2 levels a channel.
   `FRAMEOS_GRAPH_TO_APP_SCENES=<dir>` adds a folder as a report, on the
-  network as it is, and `FRAMEOS_GRAPH_TO_APP_SHOTS=<dir>` keeps both
-  pictures of every render that differs. Of the 41 former sample graphs
-  all 41 are written: 18 the same pixels (the browser sample's page among
-  them, from the test's browser), 10 that fetch a random photo (no two
-  renders of the graph alike; a small gallery now and then picks one
-  picture three times running, and is the same pixels then), 12 that
-  fail as their graph fails (no key, a refused request, a folder of
-  pictures this machine has not got: the Ken Burns slideshow's, with this)
-  and the webcam sample, whose address is not filled in: "no URL
-  configured" in both, on the same ground, the letters 575 pixels apart at
-  their edges (the report names it a different picture: no error line says
-  its picture is words; the fixture of a camera with no address holds it).
+  network as it is (the 41 former sample graphs are all written; measured
+  both ways that day: 18 the same pixels, 10 that fetch a random photo, 12
+  that failed as their graph failed, and the webcam sample's "no URL
+  configured").
+- `frameos/src/frameos/tests/test_graph_start.nim` holds what a runtime does
+  with a graph nothing wrote for it ("A graph that starts"): it runs as its
+  app, written once; one the converter refuses does not start and says
+  which node; a scene with neither nodes nor an app draws its background.
 - `frameos/src/frameos/js_runtime/tests/test_canvas_natives.nim` holds the
-  calls themselves to the built-in apps: `frameos.text` to the Text app's
+  calls themselves, to the built-in app where the runtime still has its
+  module and to the helper the call shares with it otherwise: `frameos.text` to the Text app's
   pixels (its defaults, every option, a box, a render scale, a round panel,
   a canvas of the app's own), `frameos.split` to the Split app's cells, SVG
   in a box, a UI returned over a painted canvas and its tap, the fit of a
@@ -849,9 +936,10 @@ decided per runtime ([retired-apps.md](retired-apps.md)):
 - a runtime from `GRAPH_TO_APP_FIRST_RUNTIME` on (2026.12.3, the first that
   reads every call a converted scene makes), and one that never said its
   version, receives each graph as the app `graphToApp` writes from it;
-- an older runtime receives the graph;
-- a graph the converter refuses goes as the graph to both. The runtime
-  still reads one.
+- an older runtime receives the graph, which it runs;
+- a graph the converter refuses goes as the graph to both. A runtime from
+  2026.12.3 on does not start it, and says which node has no way to be
+  written ("A graph that starts").
 
 Where:
 
@@ -878,9 +966,11 @@ Where:
   however many frames pull it. The Docker image copies that one file beside
   `frontend/dist`. **Where node or the file is missing, or node cannot
   answer, a graph goes as the graph** and the log says so once (a node that
-  failed is not asked again for five minutes: the callers are requests);
-  that is no way to run once the graph's runtime has left a frame, and the
-  step that takes it out has to say what such a backend does.
+  failed is not asked again for five minutes: the callers are requests).
+  The frame then writes it itself, with the same file ("Written on a
+  frame"): such a backend goes on working, and so does one from before
+  2026.12.3, which converts nothing. What it costs is the frame's time and
+  memory where it was the plane's.
 - **The store, for a frame with no plane**: such a frame installs a scene
   from `GET /api/store/scenes/<id>/scenes.json` itself. From 2026.12.3 it
   says which runtime it is (`?runtime=<version>`: `scene_store_linux.nim`,
@@ -930,11 +1020,12 @@ What it costs a frame, beside "What differs" above:
   8 MB on 16 MB): sixty small graphs that took 80 KB take 600. Nothing new
   checks that a set still fits once it is converted: a board refuses what
   it has no room for, as it does any set. What takes this back is the
-  helpers as a kit in the image, once, as the program's kit is ("On a
+  helpers as a kit in the image, once, as the program's kit was ("On a
   board").
 - **The start**: the interpreter a graph of built-in apps alone never had,
-  40 to 90 ms and about 100 KB of PSRAM ("On a board"). A frame on battery
-  starts its scene at every wake.
+  40 to 90 ms and about 100 KB of PSRAM ("On a board", measured against the
+  graph's runtime while there was one). A frame on battery starts its scene
+  at every wake.
 - **One push.** The first set sent after a plane starts converting differs
   from the one the frame holds in every graph, and is sent whole.
 
@@ -952,7 +1043,10 @@ deploy, another converter's app, an app changed on the frame).
 A plane writes a graph's app before it sends it. A frame also holds graphs
 no plane wrote for it: deployed before its plane converted, pushed by a
 plane that does not convert, installed from the store by an older runtime,
-saved on its own admin page. It writes those itself, with the same file.
+saved on its own admin page. It writes those itself, with the same file,
+and since no runtime runs a graph that is how they run at all: an update
+to 2026.12.3 finds a frame's graphs and writes them, with no step for its
+owner and no required stop ([upgrade-stops.md](upgrade-stops.md)).
 
 **The converter in the runtime.** `prepare_assets.py` puts
 `sceneGraphToApp.ts` into the runtime deflated and without its comment
@@ -964,12 +1058,13 @@ QuickJS of its own, which goes when the caller is done: `asApp(sceneJson)`
 is the scene `graphToApp` writes, or "" where it writes none. On the
 machine the tests run on, the converter starts in 4 ms (inflate, compile)
 and a scene after that is 1 ms (the corpus's) to 14 ms (83 KB, the biggest
-of a bench frame's own), its interpreter holding 450 KB. A Linux frame and
-an ESP32's firmware carry it; the wasm runtime does not: nothing there
-imports it.
+of a bench frame's own), its interpreter holding 450 KB. Every runtime
+carries it: a Linux frame, an ESP32's firmware, and the wasm runtime of the
+preview and the planes' renders (27 KB of each, deflated), where it writes
+a graph that starts ("A graph that starts").
 
 **What a frame writes is what a plane writes.** The corpus has `sums`: the
-`written` of each of its 133 graphs' apps, folded in order into one number
+`written` of each of its 137 graphs' apps, folded in order into one number
 for the graphs given and one for the files written. The corpus's generator
 writes them from node; the planes' runner folds its own in node
 (`graph-to-app-fixtures.test.ts`) and `test_stored_graphs.nim` folds what
@@ -987,14 +1082,16 @@ diagram stays a diagram for whoever edits it there, and a backend reads
 back exactly what it sent. What runs is a copy beside it:
 
 - `state/scenes_as_apps.json` is the same list with each graph the
-  converter writes replaced by its app (a graph it refuses stays the graph,
-  and runs as one); `state/scenes_as_apps.meta.json` says which scenes it
+  converter writes replaced by its app (a graph it refuses stays the graph
+  there, and does not start: its scene says why);
+  `state/scenes_as_apps.meta.json` says which scenes it
   was made from (a digest of their text), by which converter (a digest of
   the file in the runtime) and each graph's own digest;
 - the loader (`loadInterpretedScenesFromDisk`) takes the copy when it is of
   the scenes on disk and of this runtime's converter, and the scenes
-  themselves otherwise, also when the copy cannot be read. The deployed
-  set's fingerprint is the scenes', as before;
+  themselves otherwise, also when the copy cannot be read: their graphs are
+  then written in memory, each when it starts. The deployed set's
+  fingerprint is the scenes', as before;
 - `stored_graphs.nim` writes it: when the frame starts, before the runner
   (a start that finds the copy loads it at once, and converts nothing), and
   at every reload (a deploy, a save on the frame, an install from the
@@ -1036,35 +1133,59 @@ a scene, not at every wake.
   sends the scene again as a graph (an older backend, a changed scene) has
   it written again the next time it is read; one that sends the app sends
   what the board wrote.
-- Nothing costs a scene. The graph stays, and runs as it did: while there
-  is no room for the converter (a megabyte and six times the app's text are
-  asked for first, the app taken for the graph's text times the nodes that
-  share one of its apps: `roomToWrite`, the numbers below); where the
-  converter does not write it, or the store has no place for its app
-  (`/state` full, an app too big for a file): both remembered by a hash of
+- Where the store takes no write, the app runs from memory. The firmware
+  answers what to do with a graph (`fos_scenes_graph_answer`): write its
+  app over it; or write nothing now and run the app from memory, its files
+  with it, the graph still in its slot and asked about again at the next
+  read (while a change waits for its apply or the store task writes; while
+  the running image is an update not confirmed yet, below; and for a graph
+  whose app the store had no place for: `/state` full, an app too big for a
+  file). The log says which: `loadScene: "<id>" was a graph, its app
+  written in ...` or `... is a graph, run as its app from memory (...):
+  <why>`. An app run from memory is written again at every start of its
+  scene: the converter's half second and the app's text, at each wake of a
+  board that sleeps.
+- A graph with no app does not run. One the converter does not write, and
+  one there is no room to convert now (a megabyte and six times the app's
+  text are asked for first, the app taken for the graph's text times the
+  nodes that share one of its apps: `converterRoomProblem`, the numbers
+  below): its scene does not start and says why on the panel
+  (`loadScene: "<id>" is a graph with no app: ...`). Before a graph is
+  refused for room, what a render can rebuild goes (the glyphs, the
+  interpreters idle between renders: the scene being left's), and it is
+  asked again at the scene's next start. The former Weather sample (56
+  nodes, a 412 KB app) asks 3.7 MB. On a reTerminal E1002 (8 MB, 7.3")
+  that had shown three other scenes it was 61 KB short and refused before
+  that letting go, and is written with it (22 s, 11 of them the store's,
+  2.1 MB the least ever free). A board that has less even then does not
+  start the scene, says so, and runs such a graph as the app a plane
+  sends it. What the converter
+  refused and what the store had no place for are remembered by a hash of
   the graph's text, eight of them in RTC memory, so a sleeping board does
-  not start the converter at every wake, and asked once more after any
-  restart that is not a wake from deep sleep; and while a change waits for
-  its apply or the store task writes, which is asked again at the next read.
-  The log says why whenever the converter was asked (`loadScene: "<id>"
-  stays a graph: ...`), and nothing where it was not.
+  not start the converter at every wake for a graph it refuses, and both
+  are asked once more after any restart that is not a wake from deep
+  sleep. The converter's words are the runtime's to keep while it lives
+  (`slot_graphs.refusalOf`): a refused scene opened again names its node
+  again, and one a board wakes to says only that the converter does not
+  write it.
 - Nothing is written on an image an update has not confirmed
   (`fos_ota_boot_unconfirmed`: the first boot after an update, until its
   first render): a reset before that goes back to the image from before,
-  which may not read the app. The scene that opens that boot runs as the
-  graph and is written the next time it is read. A board taken back to an
-  older firmware by hand keeps the apps it wrote, and the set's etag still
-  says the plane's: a firmware that does not read them shows their error
-  until the plane sends the whole set again (a backend does after a scene
-  is put on the board or taken off it by hand: the set is the board's own
-  then).
+  which may not read the app. The scene that opens that boot runs as its
+  app from memory and is written the next time it is read. A board taken
+  back to an older firmware by hand keeps the apps it wrote, and the set's
+  etag still says the plane's: a firmware that does not read them shows
+  their error until the plane sends the whole set again (a backend does
+  after a scene is put on the board or taken off it by hand: the set is
+  the board's own then).
 - The slot the graph had is emptied by the sweep after the scene's load is
   done, never from the rewrite: an apply that is loading the scene still
   goes back to the file from before when the runtime refuses the new one.
-- Not yet: a set a board takes whole into the runtime before it is on flash
-  (`loadScenes`: a backend's set that fits in memory) runs as it came, every
-  scene of it from memory, and no slot is read until the next boot: its
-  graphs are written then, each when it is first read off its slot.
+- A set a board takes whole into the runtime before it is on flash
+  (`loadScenes`: a backend's set that fits in memory) runs from memory,
+  every scene of it, and no slot is read until the next boot: its graphs
+  are written in memory, each when it starts ("A graph that starts"), and
+  over their slots when they are first read off them.
 
 **On a board** (a reTerminal E1002: ESP32-S3, 8 MB of PSRAM, a 956 KB
 `/state`; the four graphs its backend had given it and three of the corpus's,
@@ -1102,10 +1223,10 @@ writes of the same text, byte for byte.
   changed on the backend after them came as a patch the board took (not
   `base_mismatch`). A cloud's patch was not run.
 
-The firmware is 34 KB bigger for it (33,888 bytes on the 8 MB S3 image:
-the converter's 27 KB and 7 KB of code around it, `docs/esp32-image-size.md`
-"The graph converter on a board"; the slot has 99 KB free), until the
-graph's runtime goes. `test_slot_graphs.nim` holds the module (a graph
+The converter is 34 KB of the firmware (33,888 bytes on the 8 MB S3 image:
+its 27 KB and 7 KB of code around it, `docs/esp32-image-size.md`
+"The graph converter on a board"), and what it let go is more ("What
+went"). `test_slot_graphs.nim` holds the module (a graph
 written once and read as its app after, what stays and why and what the log
 says of it, the room asked for an app several nodes run, a changed scene
 asked again) against a store that is a table; `test_fos_scene_store.c`
@@ -1116,18 +1237,14 @@ What holds it: `test_stored_graphs.nim` (the sums; what the converter does
 not write; the scenes file byte for byte as it was; the copy run, kept,
 rewritten for the graphs that changed, refused when another converter
 wrote it or it is cut short; and one graph rendered through the loader
-both ways, the same pixels; and of an uploaded set the same: the file as
+from the copy and with no copy, written in memory, the same pixels; and of
+an uploaded set the same: the file as
 sent, the copy run, a start that writes nothing, a changed set, a set that
-went). And three suites that were written for graphs
-run a second time with every scene written as its app first
-(`tests/graphs_as_apps.nim`; `test_scene_layouts_as_apps.nim`,
-`test_windowed_layouts_as_apps.nim`, `test_windowed_desktops_as_apps.nim`:
-layouts, `<yield />`, `<Scene>`, taps and keys through a layout, apps that
-subscribe to events, the windows, the eight desktop samples). A suite whose
-scenes are graphs gets its second run the same way: a `when
-declared(GraphsAsApps)` where it parses them, and a file that sets it and
-includes the suite. The first such run is how the two rows about `events`
-above came to be right.
+went). The suites written for graphs (layouts, `<yield />`, `<Scene>`, taps
+and keys through a layout, apps that subscribe to events, the windows, the
+eight desktop samples, the rhythm of a split) run their graphs as the apps
+written of them when they start, like any frame: there is nothing else to
+run them as.
 
 The scene renderer's snapshots (`e2e/run`) are of the apps too: the harness
 starts the real runtime on the graphs of `e2e/scenes`, which writes them as
@@ -1137,21 +1254,56 @@ whole (see "What differs"); one snapshot is the app's words where it was
 the node's, `dataDownloadUrl`'s failed download (`HTTP 404`, without the
 reason phrase).
 
+## What went
+
+With 2026.12.3 the graph's runtime is out of the tree, on every host
+(`docs/greenfield.md` step 1.7):
+
+- the compiler and what it compiled to: `scene_compiler.nim`, the program
+  kit and its natives in `interpreter.nim` (`programOp`), the seven program
+  apps' JavaScript, the context the scenes without code shared, and the
+  line tables that mapped an error in a code node's snippet back to its
+  own lines (`js_runtime/source_map.nim`: a code node is a function of the
+  written app's module, and an error names that module's line);
+- the planner (`planner.nim`: image bounds and fusion; `set fusion` on the
+  console and in the wasm runtime now switches nothing), the node cache
+  (`cache_key.nim`, the spool of cached values), `node_config.nim`,
+  `app_config.nim` and `app_capabilities.nim`;
+- the Nim app registry (`apps/apps.nim`) and its generated loaders
+  (`makeapploaders.py`, the backend's `codegen/app_loader_nim.py` and
+  `apps_nim.py`, the `apploaders` step of every build), and the built-in
+  Nim apps that only a graph ran: Color, Gradient, Opacity, Render SVG,
+  Zoom and pan, Download Image, Download URL, Local Image, New image,
+  Resize, Rotate and the camera snapshot. Their `config.json` stays: it is
+  the editor's catalog and what the converter reads a node's fields from.
+  Text, Split, Render Image and QR Code keep their module for the screens
+  the runtime draws in Nim (the Wi-Fi hotspot's, the boot guard's, the
+  runner's messages), and the browser screenshot's is what
+  `frameos.screenshot` runs;
+- the suites that held the graph's runtime to itself (the compiler's, the
+  planner's, the node cache's, the program apps', the fusion differential,
+  the Nim apps' own), and the second runs of the layout and window suites
+  with their graphs written as apps first (`*_as_apps.nim`): every run is
+  that run now.
+
+What stays of a graph is its shape: `nodes` and `edges` in a stored scene,
+the editor that draws them, `sceneNodes` / `sceneEdges` for a reader of a
+scene's JSON, and the converter. An ESP32-S3's image is 153,792 bytes smaller
+for it, 3,349,952 with the converter aboard and 249 KB of its slot free
+(`docs/esp32-image-size.md` "The graph's runtime, out").
+
 ## What comes after
 
-In the order `docs/greenfield.md` step 1.7 gives:
+1. One text for an app, however many nodes of the graph run it ("On a
+   board": Weather's six panels are six copies of one 60 KB file, which is
+   its 22 seconds and the room a board cannot find for it).
+2. The helpers as a kit in the image, read once a context, for the start
+   every converted scene pays in parsing them ("What differs").
+3. The converter leaving the image would give back its 27 KB (34 KB with
+   the code around it) and make every sender convert: a required upgrade
+   stop ([upgrade-stops.md](upgrade-stops.md)), and no way left for a
+   frame to run what an older backend sends it. Not planned.
 
-1. one text for an app, however many nodes of the graph run it (above:
-   what a board measured). Then the graphs a board still runs as graphs: a
-   set taken whole into the runtime, a graph there was no room to convert,
-   one the store had no place for. Each is the app written in memory and
-   run from there, which the graph's runtime leaving the image needs anyway;
-2. the graph's runtime leaves the image (159 KB of an ESP32's, measured).
-   With the converter on the frame nothing has to be sent an app: a plane
-   that still sends graphs (an older backend, one with no node) goes on
-   working, and no required upgrade stop ([upgrade-stops.md](upgrade-stops.md))
-   is needed. One is needed only if the converter is to leave the image
-   too, which would give back its 27 KB and make every sender convert.
-
-What is still refused (above) is in no graph of the tree or of the former
-samples; a stored graph that has one stays a graph until it is written.
+What is still refused ("What is not written") is in no graph of the tree or
+of the former samples; a stored graph that has one does not run until it is
+written by hand as an app.

@@ -694,7 +694,8 @@ suite "js app runtime":
     check payload["payloadCopies"].getBool()
     check payload["x"].getInt() == 1
     check payload["sleep"].getFloat() == 3.0 # setNextSleep shows in the same call
-    check payload["keys"].getStr() == "event,hasImage,payload,loopIndex,loopKey,nextSleep,round"
+    # (What the canvas and the target say is there when they are; repainting always is.)
+    check payload["keys"].getStr() == "event,hasImage,payload,loopIndex,loopKey,nextSleep,round,repainting"
     # Nothing moved (the state the last call set was shown in it): all stay.
     payload = runtime.get(owner, configJson, context).asJson()
     check payload["same"]["config"].getBool()

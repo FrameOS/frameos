@@ -129,12 +129,15 @@ proc contentInterval*(scene: FrameScene): float =
   ## draws nothing that changes with time: it waits for its first panel, and
   ## its own interval only holds it back on a display that cannot show frames
   ## back to back. A JSX `<Scene>` brings the scene forward instead: the rest
-  ## of the UI still has its own interval (scene_rhythm.nim).
+  ## of the UI still has its own interval (scene_rhythm.nim). Not on such a
+  ## display: there the scene's own interval is the fastest it renders, as a
+  ## split's is (a panel at 24 fps must not make e-paper refresh back to
+  ## back, and a graph's scene nodes, which are `<Scene>`s now, never did).
   let own = ownRefreshInterval(scene)
   if scene.refreshFollowsChildren and scene.followInterval >= 0:
     if scene.holdsIntervalFloor: max(own, scene.followInterval) else: scene.followInterval
   elif scene.embedPaced:
-    min(own, scene.followInterval)
+    if scene.holdsIntervalFloor: own else: min(own, scene.followInterval)
   else:
     own
 

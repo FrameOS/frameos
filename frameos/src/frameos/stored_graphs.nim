@@ -8,7 +8,9 @@
 ## copies live. This writes them: the deployed scenes' when the frame starts
 ## and at every reload, an uploaded set's when it comes and when it is read
 ## again at a start, and only the graphs that changed are written again. A
-## graph the converter refuses stays a graph in the copy and runs as one.
+## graph the converter refuses stays a graph in the copy: no runtime runs a
+## graph, so its start says why there is no app of it (interpreter.nim
+## `graphAsApp`, which is also what writes a graph nothing here reached).
 
 import std/[json, md5, monotimes, os, times]
 import zippy
@@ -99,8 +101,8 @@ proc graphsAsApps(text: string, where: GraphApps, set: string, say: proc (payloa
       scenes.elems[index] = made
       madeFrom[id] = %sceneDigest
     if written.len == 0 and kept.len == 0:
-      # Nothing the converter writes: the scenes run as they are, and the
-      # next time asks again.
+      # Nothing the converter writes: the scenes are read as they are, and
+      # the next time asks again.
       removeGraphApps(where)
     else:
       writeGraphApps(scenes, digest, madeFrom, where)

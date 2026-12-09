@@ -137,7 +137,7 @@ suite "a Linux frame's stored graphs":
   let thirdApp = parseJson(writer.asApp($third))
   writer.close()
 
-  test "the scenes on disk run as they are until their apps are written":
+  test "the scenes on disk are loaded as they are until their apps are written":
     persistScenesPayload(%*[bar, left, otherApp])
     let loaded = loadInterpretedScenesFromDisk()
     check loaded.len == 3
@@ -185,7 +185,7 @@ suite "a Linux frame's stored graphs":
     let asApp = loadInterpretedScenesFromDisk()
     check asApp[barId].oneApp
     let fromCopy = drawn(asApp, barId)
-    # The same scenes with no copy: the graph, on its program.
+    # The same scenes with no copy: the graph, written in memory when it starts.
     let meta = readFile(GraphAppsMetaPath)
     removeFile(GraphAppsMetaPath)
     let asGraph = loadInterpretedScenesFromDisk()
@@ -260,7 +260,7 @@ suite "a Linux frame's stored graphs":
     check not fileExists(GraphAppsMetaPath)
     check loadInterpretedScenesFromDisk()[barId].oneApp
 
-  test "graphs the converter does not write run as they are, and no scenes is no copy":
+  test "graphs the converter does not write stay graphs, and no scenes is no copy":
     persistScenesPayload(%*[left])
     let logs = LogStore()
     check not storedGraphsAsApps(storeLogger(logs))
@@ -319,7 +319,7 @@ suite "a Linux frame's uploaded set":
   test "the copy draws what the set as sent draws":
     problems.setLen(0)
     let fromCopy = drawn(getUploadedInterpretedScenes(), barId)
-    # The same set with nobody to write its apps: the graph, on its program.
+    # The same set with nobody to write its apps: the graph, written in memory when it starts.
     let hook = uploadedGraphsAsAppsHook
     uploadedGraphsAsAppsHook = nil
     discard updateUploadedScenesFromPayload(%*{"scenes": [bar, left, otherApp], "source": "cloud"}, persistPayload = false)

@@ -107,8 +107,10 @@ newest event and counts it (`events:dropped`).
 
 **Filters** are string equality on top-level payload keys: an event node's
 `data.config` maps a payload key to the text it must equal (`{"pin": "6"}`
-matches the integer 6). An event no listener's filter lets through is reported
-once as `runEvent:noListenerMatched`, without its payload. A `button` listener
+matches the integer 6). A scene of nodes runs as the one app it is written as
+(`docs/graph-to-app.md`): the app hears every event some node listened for,
+and an event no filter lets through runs nothing and is not reported (the
+graph's program wrote `runEvent:noListenerMatched`). A `button` listener
 from before `data.config` keeps its `data.label` filter. Old names and old
 spellings never stop working: store scenes are versioned and immutable.
 

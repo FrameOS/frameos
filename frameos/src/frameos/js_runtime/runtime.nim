@@ -1,16 +1,14 @@
 # frameos/src/frameos/js_runtime/runtime.nim
-# A scene's own QuickJS context (the one its compiled program runs in,
-# scene_compiler.nim and interpreter.nim), its budgets, and the conversions
-# between Nim values and JavaScript ones that the program and the JS apps use.
+# A scene's own QuickJS context (the one its app runs in: docs/scene-apps.md
+# "Where the app runs"), its budgets, and the conversions between Nim values
+# and JavaScript ones that the apps use.
 
 import frameos/types
 import frameos/values
-import frameos/js_runtime/source_map
 import frameos/js_runtime/burrito
 import frameos/js_runtime/jsx_native
 import frameos/utils/json_depth
 from frameos/utils/memory import deviceMemoryBytes
-from frameos/scene_compiler import ProgramKit
 import lib/tz
 import tables, json, strutils, locks
 import chrono, times
@@ -20,42 +18,16 @@ import pixie
 # Internal evaluation scope
 # -------------------------
 
-type
-  LazySourceMap = object
-    ## A line map that may not have been built yet.
-    ##
-    ## It exists only to rewrite line numbers in error messages, and most
-    ## runs never throw, so the map is built on the first error that needs it
-    ## and cached from then on.
-    built: bool
-    map: SourceLineMap
-    provider: proc(): SourceLineMap {.closure, gcsafe, raises: [].}
-
-var jsSourceMapsByCtx = initTable[ptr JSContext, Table[string, LazySourceMap]]()
 var tzName = ""
 var sceneJsLock: Lock
-# Scenes whose program is running right now (the last is the innermost: a
-# scene node runs its scene inside its parent's program). After an
-# out-of-memory abort, what is still here is what the abort jumped out of
-# (abandonMidCallSceneJs).
+# After an out-of-memory abort: the scenes whose app the abort jumped out of
+# (noteSceneJsMidCall), for abandonMidCallSceneJs to drop their contexts.
 var sceneJsStack: seq[InterpretedFrameScene] = @[]
-
-template onSceneJsStack*(scene: InterpretedFrameScene, body: untyped) =
-  sceneJsStack.add(scene)
-  try:
-    body
-  finally:
-    if sceneJsStack.len > 0 and sceneJsStack[^1] == scene:
-      discard sceneJsStack.pop()
-
-proc sceneJsRunning*(scene: InterpretedFrameScene): bool =
-  ## The scene's program is running (its context can not be closed now).
-  scene in sceneJsStack
 
 proc noteSceneJsMidCall*(scene: InterpretedFrameScene) =
   ## After an out-of-memory abort: a JS app of `scene` was mid-call in the
   ## scene's context (app_runtime.abandonMidCallJsAppRuntimes), so that
-  ## context goes as a program's would (abandonMidCallSceneJs).
+  ## context goes (abandonMidCallSceneJs).
   if scene notin sceneJsStack:
     sceneJsStack.add(scene)
 
@@ -69,32 +41,23 @@ proc closingSceneJs(rt: ptr JSRuntime, ctx: ptr JSContext) {.inline.} =
   if not sceneJsClosing.isNil:
     sceneJsClosing(rt, ctx)
 
-# Where a scene's program runs (scene_compiler.nim). A scene with code of its
-# own (a code node, an inline input, a cache expression) is kept apart from
-# every other scene:
+# Where a scene's app runs. Every scene is kept apart from every other:
 #
 # * Where there is room (a Pi, a board with more than 8 MB of PSRAM, an
 #   ordinary browser preview) in a QuickJS runtime of its own: its own heap,
-#   its scene's heap budget (shared with its JS apps), its own garbage
-#   collector. One scene that runs out of memory, or whose runtime an
-#   out-of-memory abort drops, takes no other scene with it. 155 KB on a
-#   64-bit host.
+#   its scene's heap budget, its own garbage collector. One scene that runs
+#   out of memory, or whose runtime an out-of-memory abort drops, takes no
+#   other scene with it. 155 KB on a 64-bit host.
 # * On a board with 8 MB of PSRAM or less (and the preview simulating one) in
-#   a context of its own, a realm with its own globals and built-ins, in the
-#   runtime the programs share: what its code does to `globalThis` or
+#   a context of its own, a realm with its own globals and built-ins, in one
+#   runtime all of them share: what its code does to `globalThis` or
 #   `Array.prototype` no other scene sees, but the heap, the budget and an
 #   abort are shared. 40 KB.
 #
-# A scene's JS apps run in its context too, beside its program (one QuickJS
-# a scene, not one an app node: 155 KB of PSRAM each, docs/scene-compiler.md),
-# so a scene with JS apps counts as one with code.
-#
-# A scene without code runs its program, which the compiler wrote and nothing
-# untrusted is in, in one context of the shared runtime that all of them
-# share: a split's wrapper or a scene of Nim apps costs only its program, and
-# has no state to lose when that runtime is replaced. The context the
-# runtime is made with goes to whichever scene needs one first, so a frame
-# showing one scene pays for one context. `programJsGeneration` moves when it is (an
+# A scene with no app (it draws its background) asks for neither. The
+# context the shared runtime is made with goes to whichever scene needs one
+# first, so a frame showing one scene pays for one context.
+# `sharedJsGeneration` moves when that runtime is replaced (an
 # out-of-memory abort), and a scene in it whose `jsGeneration` is older sets
 # itself up again.
 const IsolatedRuntimeMinBytes = 8 * 1024 * 1024
@@ -105,22 +68,16 @@ proc isolatedSceneRuntimes*(): bool =
   let memory = deviceMemoryBytes()
   memory == 0 or memory > IsolatedRuntimeMinBytes
 
-var programJs: QuickJS
-  ## The programs' runtime. Its `context` is the one it was made with, until
+var sharedJs: QuickJS
+  ## The runtime scenes share on a small board. Its `context` is the one it was made with, until
   ## a scene takes it (then nil).
-var programJsReady = false
-var programJsGeneration = 1
-var glueJs: QuickJS
-var glueReady = false
-  ## The context the scenes without code share, made when one first needs it.
-var programContexts = 0
-  ## The contexts alive in the programs' runtime.
-var programKits: seq[tuple[runtime: ptr JSRuntime, context: ptr JSContext, kit: JSValue]]
-  ## Each program context's kit (scene_compiler.ProgramKit evaluated there
-  ## once, `programKit`): what every program evaluated in it is handed.
-const ProgramsBudgetId = "frameos:scene-programs"
-  ## The heap budget the programs share, the JS apps of a scene in a realm
-  ## included (a scene with a runtime of its own keeps its own budget).
+var sharedJsReady = false
+var sharedJsGeneration = 1
+var sharedContexts = 0
+  ## The contexts alive in the shared runtime.
+const SharedBudgetId = "frameos:shared-scenes"
+  ## The heap budget the scenes in the shared runtime share (a scene with a
+  ## runtime of its own keeps its own budget).
 initLock(sceneJsLock)
 
 const sceneJsPrelude* = compactJs("""
@@ -219,50 +176,6 @@ globalThis.memo = (component) => {
 };
 """)
 
-# Code nodes and inline expressions are TypeScript with JSX, whatever the
-# scene calls them; the bundled QuickJS (quickts) parses both directly, and
-# the scene's program around them with them.
-const snippetEvalFlags* = JS_EVAL_FLAG_TYPESCRIPT or JS_EVAL_FLAG_JSX
-
-proc registerJsSourceMap*(ctx: ptr JSContext, sourceMap: SourceLineMap) =
-  if ctx == nil or sourceMap.generatedName.len == 0:
-    return
-  if not jsSourceMapsByCtx.hasKey(ctx):
-    jsSourceMapsByCtx[ctx] = initTable[string, LazySourceMap]()
-  jsSourceMapsByCtx[ctx][sourceMap.generatedName] =
-    LazySourceMap(built: true, map: sourceMap)
-
-proc registerJsSourceMapProvider*(ctx: ptr JSContext, generatedName: string,
-    provider: proc(): SourceLineMap {.closure, gcsafe, raises: [].}) =
-  ## Register a map that is only built if an error needs it. `provider` must
-  ## stay valid for as long as the context does — in practice it closes over
-  ## the runtime that holds the source and the generated code.
-  if ctx == nil or generatedName.len == 0 or provider == nil:
-    return
-  if not jsSourceMapsByCtx.hasKey(ctx):
-    jsSourceMapsByCtx[ctx] = initTable[string, LazySourceMap]()
-  jsSourceMapsByCtx[ctx][generatedName] =
-    LazySourceMap(built: false, provider: provider)
-
-proc clearJsSourceMaps*(ctx: ptr JSContext) =
-  if ctx != nil and jsSourceMapsByCtx.hasKey(ctx):
-    jsSourceMapsByCtx.del(ctx)
-
-proc mapJsErrorText*(ctx: ptr JSContext, text: string): string =
-  result = text
-  if ctx == nil or not jsSourceMapsByCtx.hasKey(ctx):
-    return
-  for _, entry in jsSourceMapsByCtx[ctx].mpairs:
-    if not entry.built:
-      # First error for this source: build the map now, once.
-      if entry.provider != nil:
-        entry.map = entry.provider()
-      entry.built = true
-    result = result.rewriteQuickJsLocations(entry.map)
-
-proc mapJsErrorText*(text: string, sourceMap: SourceLineMap): string =
-  text.rewriteQuickJsLocations(sourceMap)
-
 # Convert Nim JsonNode -> JSValue (objects/arrays included).
 proc jsonToJS*(ctx: ptr JSContext, j: JsonNode): JSValue =
   if j.isNil: return jsNull(ctx)
@@ -337,9 +250,13 @@ proc jsChronoParseTs(ctx: ptr JSContext, fmt: JSValue, text: JSValue): JSValue {
   except CatchableError as e:
     raise newException(ValueError, "parseTs failed: " & e.msg)
 
+var jsCallTimeZone*: proc(ctx: ptr JSContext): string {.nimcall, raises: [].}
+  ## Set by app_runtime.nim: the configured zone of the frame whose app is
+  ## running in `ctx` right now, "" when no app is or its frame has none.
+
 proc setJsTimeZone*(name: string) =
   ## Fallback zone for `format` when the JS call has no scene behind it (a
-  ## bare context outside a render). Whenever a scene is evaluating, its
+  ## bare context outside a render). Whenever a scene's app is running, its
   ## frameConfig.timeZone wins — see jsTimeZone.
   tzName = name.strip()
 
@@ -355,8 +272,8 @@ proc jsTimeZone(ctx: ptr JSContext): string =
   ## while the Nim-side clock apps (which read frameConfig) were right.
   ## Chrono treats a zone it has no data for as UTC, so a name whose slice
   ## has not arrived yet degrades to what the old code did, never an error.
-  if sceneJsStack.len > 0 and sceneJsStack[^1].frameConfig != nil:
-    let configured = sceneJsStack[^1].frameConfig.timeZone.strip()
+  if not jsCallTimeZone.isNil:
+    let configured = jsCallTimeZone(ctx).strip()
     if configured.len > 0:
       return configured
   if tzName.len == 0:
@@ -510,55 +427,6 @@ proc jsPlainToJson*(ctx: ptr JSContext, v: JSValueConst): JsonNode =
   if not plain:
     result = nil
 
-proc jsValueToValue*(ctx: ptr JSContext, val: JSValueConst, expectedType: string = ""): Value =
-  if expectedType.len > 0:
-    if jsIsUndefined(val) or jsIsNull(val):
-      return valueFromJsonByType(newJNull(), expectedType)
-    case expectedType
-    of "float":
-      if jsIsNumber(val):
-        return VFloat(toNimFloat(ctx, val))
-    of "integer":
-      if jsIsNumber(val):
-        return VInt(toNimFloat(ctx, val).int64)
-    of "boolean":
-      if jsIsBool(val):
-        return VBool(toNimBool(ctx, val))
-    of "string":
-      if jsIsString(val):
-        return VString(toNimString(ctx, val))
-    of "text":
-      if jsIsString(val):
-        return VText(toNimString(ctx, val))
-    of "json":
-      return VJson(jsValueToJson(ctx, val))
-    else:
-      discard
-    return valueFromJsonByType(jsValueToJson(ctx, val), expectedType)
-
-  if jsIsUndefined(val):
-    return Value(kind: fkNone)
-  if jsIsNull(val):
-    return Value(kind: fkJson, j: newJNull())
-  if jsIsBool(val):
-    return Value(kind: fkBoolean, b: toNimBool(ctx, val))
-  if jsIsNumber(val):
-    let f = toNimFloat(ctx, val)
-    if f >= low(int64).float64 and f <= high(int64).float64:
-      let i = f.int64
-      if i.float64 == f:
-        return Value(kind: fkInteger, i: i)
-    return Value(kind: fkFloat, f: f)
-  if jsIsBigInt(ctx, val):
-    try:
-      return Value(kind: fkInteger, i: toNimInt64Ext(ctx, val))
-    except CatchableError:
-      return Value(kind: fkString, s: toNimString(ctx, val))
-  if jsIsString(val):
-    return Value(kind: fkString, s: toNimString(ctx, val))
-
-  return Value(kind: fkJson, j: jsValueToJson(ctx, val))
-
 proc jsExceptionDetails*(ctx: ptr JSContext): tuple[message: string, stack: string] =
   let exception = JS_GetException(ctx)
   defer: JS_FreeValue(ctx, exception)
@@ -585,10 +453,6 @@ proc jsExceptionDetails*(ctx: ptr JSContext): tuple[message: string, stack: stri
     # `out of memory` is the scene's shared ceiling, not the device's; say so.
     result.message = describeJsError(result.message)
 
-proc mappedJsExceptionDetails*(ctx: ptr JSContext): tuple[message: string, stack: string] =
-  result = jsExceptionDetails(ctx)
-  result.message = mapJsErrorText(ctx, result.message)
-  result.stack = mapJsErrorText(ctx, result.stack)
 
 proc callGlobalFunction*(ctx: ptr JSContext, fnName: string, args: openArray[JSValueConst] = []): JSValue =
   ## Every scene-authored function — code nodes, inline expressions and JS app
@@ -674,110 +538,35 @@ proc sceneJsConfig*(frameConfig: FrameConfig, sceneId: string = ""): QuickJSConf
 # Scene JS context
 # -------------------------
 
-proc programJsLive(scene: InterpretedFrameScene): bool {.inline.} =
+proc sceneJsLive(scene: InterpretedFrameScene): bool {.inline.} =
   ## The scene's context is still there to free its values in.
   scene.jsReady and (scene.jsKind == sjRuntime or
-    (programJsReady and scene.jsGeneration == programJsGeneration))
+    (sharedJsReady and scene.jsGeneration == sharedJsGeneration))
 
-# A program's natives find their scene by a handle (interpreter's
-# programNative): a small number survives the trip through JavaScript, where
-# a number is a double and a 64-bit address is not exact. The table holds
-# addresses, not references, so it keeps no scene alive, as the address it
-# stands in for did not. A handle is its scene's while the scene's program is
-# evaluated: taken when it is (programHandle), given back when it is dropped
-# (dropProgram), so a program evaluated again (the debug profile switched, its
-# context released for memory, a layout worn again) keeps one, and a scene that
-# goes by any path leaves none behind. Programs are evaluated, run and dropped
-# on the thread that renders: the table is that thread's.
-var programScenes {.threadvar.}: seq[pointer]
-var freeProgramHandles {.threadvar.}: seq[int32]
-
-proc programHandle*(scene: InterpretedFrameScene): int32 =
-  ## The scene's handle, taken on the first evaluation of its program.
-  if scene.programHandle != 0:
-    return scene.programHandle
-  if freeProgramHandles.len > 0:
-    result = freeProgramHandles.pop()
-    programScenes[result.int - 1] = cast[pointer](scene)
-  else:
-    programScenes.add cast[pointer](scene)
-    result = programScenes.len.int32
-  scene.programHandle = result
-
-proc programScene*(handle: int32): pointer =
-  ## The scene a handle stands for, nil for none. Not a reference: the caller
-  ## holds it as a cursor, for the length of a native call.
-  if handle > 0 and handle.int <= programScenes.len:
-    result = programScenes[handle.int - 1]
-
-proc releaseProgramHandle(scene: InterpretedFrameScene) =
-  let handle = scene.programHandle
-  if handle == 0:
-    return
-  scene.programHandle = 0
-  if handle.int <= programScenes.len and programScenes[handle.int - 1] == cast[pointer](scene):
-    programScenes[handle.int - 1] = nil
-    freeProgramHandles.add handle
-
-proc liveProgramHandlesForTest*(): int =
-  for scene in programScenes:
-    if not scene.isNil:
-      inc result
-
-proc dropProgram*(scene: InterpretedFrameScene) =
-  ## The program's ways in, given back (or forgotten, when the runtime they
-  ## lived in is gone): the program is evaluated again on demand. Its handle
-  ## goes with it: nothing calls a native of a program that is not there.
-  if scene.programReady and scene.programJsLive:
-    for entry in scene.programEntries:
-      JS_FreeValue(scene.js.context, entry)
-  scene.programReady = false
-  reset(scene.programEntries)
-  releaseProgramHandle(scene)
-
-proc freeProgramKit(ctx: ptr JSContext) =
-  ## A context's kit (`programKit`), given back before the context goes.
-  for i in countdown(programKits.high, 0):
-    if programKits[i].context == ctx:
-      JS_FreeValue(ctx, programKits[i].kit)
-      programKits.del(i)
-
-proc forgetProgramKits(rt: ptr JSRuntime) =
-  ## The kits of a runtime an out-of-memory abort dropped: forgotten, their
-  ## memory went with it.
-  for i in countdown(programKits.high, 0):
-    if programKits[i].runtime == rt:
-      programKits.del(i)
 
 proc closeSceneJsLocked(scene: InterpretedFrameScene) =
-  ## A scene lets go of where its program runs: its own runtime or context
-  ## freed, the shared one left. Caller holds sceneJsLock. Reversible: its
-  ## program is evaluated again the next time it runs.
-  let live = scene.programJsLive
-  dropProgram(scene)
-  if live and scene.jsKind != sjShared:
+  ## A scene lets go of where its app runs: its own runtime freed, or its
+  ## context in the shared one. Caller holds sceneJsLock. Reversible: its
+  ## app is evaluated again the next time it runs.
+  if scene.sceneJsLive:
     closingSceneJs(scene.js.runtime, scene.js.context)
-    clearJsSourceMaps(scene.js.context)
-    freeProgramKit(scene.js.context)
     if scene.jsKind == sjRuntime:
       scene.js.runPendingJobs()
       JS_RunGC(scene.js.runtime)
       scene.js.close()
     else:
       closeContext(scene.js)
-      dec programContexts
-      # What its program and code held, back now and not at some later
+      dec sharedContexts
+      # What its app held, back now and not at some later
       # allocation's GC (on an ESP32 the next scene wants the memory).
-      JS_RunGC(programJs.runtime)
+      JS_RunGC(sharedJs.runtime)
   scene.js = QuickJS()
   scene.jsReady = false
-  scene.jsKind = sjShared
+  scene.jsKind = sjNone
 
 # The scene context's prelude: the replacer the conversions stringify with,
-# plus sceneJsPrelude. `console`, `state`, `args` and `context` are the
-# program's own (scene_compiler.ProgramKit, `programKit`). Loaded as bytecode
-# from the firmware image when tools/prelude_bytecode.nim ran
-# (evalScenePrelude), as is the kit.
+# plus sceneJsPrelude. Loaded as bytecode from the firmware image when
+# tools/prelude_bytecode.nim ran (evalScenePrelude).
 const sceneContextJsPrelude* = compactJs("""
     "use strict";
     const __jsReplacer = (k, v) =>
@@ -802,12 +591,6 @@ when defined(frameosPreludeBytecode):
       " and the tree has " & quickjsVersionInTree & ": rerun tools/prelude_bytecode.nim"
     doAssert scenePreludeSourceChecksum == preludeChecksum(sceneContextJsPrelude),
       "src/assets/prelude_bytecode.nim is stale (sceneContextJsPrelude changed): rerun tools/prelude_bytecode.nim"
-    doAssert programKitSourceChecksum == preludeChecksum(ProgramKit),
-      "src/assets/prelude_bytecode.nim is stale (scene_compiler.ProgramKit changed): rerun tools/prelude_bytecode.nim"
-else:
-  var programKitCompiled: string
-    ## The kit as bytecode, compiled by the first context that needs one and
-    ## read into each after: a read is about a tenth of a parse.
 
 proc evalScenePrelude(js: QuickJS) =
   ## The prelude into a fresh context: the bytecode built into the image when
@@ -819,57 +602,9 @@ proc evalScenePrelude(js: QuickJS) =
   else:
     discard js.eval(sceneContextJsPrelude)
 
-const ProgramKitFile = "<frameos:kit>"
-
-proc js_free(ctx: ptr JSContext, p: pointer) {.importc: "js_free", header: "quickjs/quickjs.h".}
-
-proc readProgramKit(ctx: ptr JSContext, bytecode: string): JSValue =
-  ## The kit's bytecode run in `ctx`: the function every program there is
-  ## called with.
-  let compiled = JS_ReadObject(ctx, cast[ptr uint8](unsafeAddr bytecode[0]), bytecode.len.csize_t,
-    JS_READ_OBJ_BYTECODE.cint)
-  if JS_IsException(compiled) == 0:
-    result = JS_EvalFunction(ctx, compiled) # takes `compiled`
-    if JS_IsException(result) == 0:
-      return
-  raise newException(JSException, "The scene programs' kit did not load: " & jsExceptionDetails(ctx).message)
-
-proc loadProgramKit(ctx: ptr JSContext): JSValue =
-  ## The bytecode built into the image when there is one, else the source,
-  ## compiled once in this process.
-  when defined(frameosPreludeBytecode):
-    readProgramKit(ctx, programKitBytecode)
-  else:
-    if programKitCompiled.len == 0:
-      let compiled = JS_Eval(ctx, ProgramKit.cstring, ProgramKit.len.csize_t, ProgramKitFile,
-        (JS_EVAL_TYPE_GLOBAL or JS_EVAL_FLAG_COMPILE_ONLY).cint)
-      if JS_IsException(compiled) != 0:
-        raise newException(JSException, "The scene programs' kit did not compile: " & jsExceptionDetails(ctx).message)
-      var size: csize_t
-      let buf = JS_WriteObject(ctx, addr size, compiled, JS_WRITE_OBJ_BYTECODE.cint)
-      JS_FreeValue(ctx, compiled)
-      if buf.isNil:
-        raise newException(JSException, "The scene programs' kit did not serialize")
-      var bytes = newString(size.int)
-      copyMem(addr bytes[0], buf, size.int)
-      js_free(ctx, buf)
-      programKitCompiled = move bytes
-    readProgramKit(ctx, programKitCompiled)
-
-proc programKit*(js: QuickJS): JSValue =
-  ## The kit (scene_compiler.ProgramKit) in the context a scene's program
-  ## runs in, evaluated there the first time a program needs it: the
-  ## program's helpers and the scope its snippets see, which every program
-  ## used to carry and parse. Borrowed: it goes with the context.
-  withLock sceneJsLock:
-    for entry in programKits:
-      if entry.context == js.context:
-        return entry.kit
-    result = loadProgramKit(js.context)
-    programKits.add((js.runtime, js.context, result))
 
 proc setUpSceneContext*(js: var QuickJS) =
-  ## What every program's context has: the time helpers scene code calls by
+  ## What every scene's context has: the time helpers scene code calls by
   ## name, the prelude, the JSX factory in C (jsx_native.nim).
   js.registerFunction("parseTs", jsChronoParseTs)
   js.registerFunction("format", jsChronoFormat)
@@ -877,57 +612,45 @@ proc setUpSceneContext*(js: var QuickJS) =
   evalScenePrelude(js)
   discard js.installNativeJsx()
 
-proc takeProgramContext(): QuickJS =
-  ## A fresh context in the programs' runtime: the one the runtime was made
+proc takeSharedContext(): QuickJS =
+  ## A fresh context in the shared runtime: the one the runtime was made
   ## with while nobody has it (a frame showing one scene pays for one
   ## context, as before), else another. Never one a scene had: its globals
   ## are that scene's.
-  if programJs.context != nil:
-    result = programJs
-    programJs.context = nil
-    programJs.contextData = nil
+  if sharedJs.context != nil:
+    result = sharedJs
+    sharedJs.context = nil
+    sharedJs.contextData = nil
   else:
-    result = newContextIn(programJs)
+    result = newContextIn(sharedJs)
     setUpSceneContext(result)
-  inc programContexts
+  inc sharedContexts
 
-proc programContextsForTest*(): int = programContexts
+proc sharedContextsForTest*(): int = sharedContexts
 
 proc ensureSceneJs*(scene: InterpretedFrameScene) =
-  ## Where the scene's program runs (see above), set up on first use, its
+  ## Where the scene's app runs (see above), set up on first use, its
   ## ceilings following frame.json's `js`.
   withLock sceneJsLock:
-    if programJsReady:
-      programJs.applyLimits(sceneJsConfig(scene.frameConfig, ProgramsBudgetId))
-    if scene.programJsLive:
+    if sharedJsReady:
+      sharedJs.applyLimits(sceneJsConfig(scene.frameConfig, SharedBudgetId))
+    if scene.sceneJsLive:
       if scene.jsKind == sjRuntime:
         scene.js.applyLimits(sceneJsConfig(scene.frameConfig, scene.id.string))
       return
-    # What it had was in a runtime that is gone.
-    scene.programReady = false
-    reset(scene.programEntries)
-    let hasCode = scene.hasJsApps or (not scene.program.isNil and scene.program.snippets.len > 0)
-    if hasCode and isolatedSceneRuntimes():
+    if isolatedSceneRuntimes():
       scene.js = newQuickJS(sceneJsConfig(scene.frameConfig, scene.id.string))
       setUpSceneContext(scene.js)
       scene.jsKind = sjRuntime
     else:
-      if not programJsReady:
-        programJs = newQuickJS(sceneJsConfig(scene.frameConfig, ProgramsBudgetId))
-        setUpSceneContext(programJs)
-        programJsReady = true
-        glueReady = false
-        programContexts = 0
-      if hasCode:
-        scene.js = takeProgramContext()
-        scene.jsKind = sjRealm
-      else:
-        if not glueReady:
-          glueJs = takeProgramContext()
-          glueReady = true
-        scene.js = glueJs
-        scene.jsKind = sjShared
-      scene.jsGeneration = programJsGeneration
+      if not sharedJsReady:
+        sharedJs = newQuickJS(sceneJsConfig(scene.frameConfig, SharedBudgetId))
+        setUpSceneContext(sharedJs)
+        sharedJsReady = true
+        sharedContexts = 0
+      scene.js = takeSharedContext()
+      scene.jsKind = sjRealm
+      scene.jsGeneration = sharedJsGeneration
     scene.jsReady = true
 
 proc sceneJsLockFreeForTest*(): bool =
@@ -946,14 +669,14 @@ proc tryCleanupSceneJs*(scene: InterpretedFrameScene): bool =
   if not tryAcquire(sceneJsLock):
     return false
   try:
-    result = scene.programJsLive and scene.jsKind != sjShared
+    result = scene.sceneJsLive
     closeSceneJsLocked(scene)
   finally:
     release(sceneJsLock)
 
 proc abandonMidCallSceneJs*(): tuple[count, bytes: int] =
   ## After an out-of-memory abort (single_scene_host.recoverAbortedRun): drop
-  ## where the programs the abort jumped out of were running, as
+  ## where the apps the abort jumped out of were running, as
   ## app_runtime.abandonMidCallJsAppRuntimes does for JS apps, and let go of
   ## sceneJsLock should the abort have left it taken: tryAcquire fails on a
   ## lock this task holds (it is not recursive) and takes a free one, so
@@ -964,34 +687,22 @@ proc abandonMidCallSceneJs*(): tuple[count, bytes: int] =
   release(sceneJsLock)
   var shared = false
   for scene in sceneJsStack:
-    if scene.isNil or not scene.programJsLive:
+    if scene.isNil or not scene.sceneJsLive:
       continue
     if scene.jsKind == sjRuntime:
       closingSceneJs(scene.js.runtime, scene.js.context)
-      clearJsSourceMaps(scene.js.context)
-      forgetProgramKits(scene.js.runtime)
       result.bytes += scene.js.abandon()
       inc result.count
     else:
       shared = true
-      if scene.jsKind == sjRealm:
-        clearJsSourceMaps(scene.js.context)
-    scene.programReady = false # its values went with the runtime
-    reset(scene.programEntries)
     scene.js = QuickJS()
     scene.jsReady = false
-    scene.jsKind = sjShared
-  if shared and programJsReady:
-    closingSceneJs(programJs.runtime, nil)
-    clearJsSourceMaps(programJs.context)
-    if glueReady:
-      clearJsSourceMaps(glueJs.context)
-    forgetProgramKits(programJs.runtime)
-    result.bytes += programJs.abandon()
+    scene.jsKind = sjNone
+  if shared and sharedJsReady:
+    closingSceneJs(sharedJs.runtime, nil)
+    result.bytes += sharedJs.abandon()
     inc result.count
-    programJsReady = false
-    glueReady = false
-    glueJs = QuickJS()
-    programContexts = 0
-    inc programJsGeneration
+    sharedJsReady = false
+    sharedContexts = 0
+    inc sharedJsGeneration
   sceneJsStack.setLen(0)

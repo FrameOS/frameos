@@ -12,10 +12,12 @@
 //
 // This file imports nothing and is written so that the frame's own QuickJS
 // runs it as it is (test_graph_to_app.nim does): no enums, no namespaces, no
-// decorators. frameos/src/frameos/scene_compiler.nim is the compiler it stands
-// beside: what an edge is, the order inputs are set in and what each built-in
-// node does are that file's, and the two are held together by rendering every
-// graph both ways.
+// decorators. It is the only copy of what a graph means: what an edge is, the
+// order inputs are set in and what each built-in node does were the rules of
+// the runtime's scene compiler (scene_compiler.nim, "the program" in the
+// comments below), which left in FrameOS 2026.12.3, held to this file until
+// then by rendering every graph both ways. docs/graph-to-app-fixtures.json
+// and docs/graph-to-app-held.json hold it now.
 
 export const GRAPH_TO_APP_FIRST_RUNTIME = '2026.12.3'
 
@@ -38,7 +40,7 @@ export interface GraphToAppResult {
 
 const MAIN_FILES = ['app.ts', 'app.js', 'app.tsx', 'app.jsx']
 const CODE_FILE = /\.(ts|tsx|js|jsx)$/
-// The apps the program runs as JavaScript (scene_compiler.nim `ProgramApps`).
+// The small built-in apps that were JavaScript in the program too, never a Nim app.
 const LOGIC_APPS = ['logic/ifElse', 'logic/setAsState', 'logic/nextSleepDuration', 'logic/breakIfRendering']
 const DATA_APPS = ['data/log', 'data/parseJson', 'data/prettyJson']
 // The types `typed` in the helpers converts; any other value goes as it is.
@@ -144,10 +146,12 @@ export const config = (values, types) => {
   },
   node: {
     needs: ['base'],
-    code: `// The app object a module of the graph is called with: its node's.
+    code: `// The app object a module of the graph is called with: its node's. Its
+// state and frame are read where they are asked for, as the scene's own
+// are: what the module set with setState it reads back in the same call.
 const nodes = {}
 export const node = (id, name, category, config) =>
-  (nodes[id] = { nodeId: id, nodeName: name, category, config, state: app.state, frame: app.frame, log: app.log, logError: app.logError })
+  (nodes[id] = { nodeId: id, nodeName: name, category, config, get state() { return app.state }, get frame() { return app.frame }, log: app.log, logError: app.logError })
 export const sameNode = (id, name, category, config) => nodes[id] || node(id, name, category, config)
 // One of its functions, when it has it: a module without the one its node
 // calls does nothing and says so once, as the runtime says it of an app.
@@ -1251,6 +1255,31 @@ export const step = (work) => {
 }
 `,
   },
+  sceneState: {
+    needs: [],
+    code: `// A dispatch node's setSceneState: its keys are the state, each in its
+// field's kind (i an integer, f a number, b a boolean, s a text), under
+// "state" as the event takes it; "render" is the one key that is not state.
+export const sceneState = (p, kinds) => {
+  const state = {}
+  const root = {}
+  const yes = (v) => (typeof v == 'string' ? /^(true|1|yes|y)$/i.test(v) : v === true)
+  const num = (v) => (typeof v == 'number' || typeof v == 'string' ? +v || 0 : 0)
+  for (const k in p) {
+    const v = p[k]
+    const t = kinds[k]
+    if (t == 'i') state[k] = Math.trunc(num(v))
+    else if (t == 'f') state[k] = num(v)
+    else if (t == 'b') state[k] = yes(v)
+    else if (t == 's') state[k] = typeof v == 'string' ? v : JSON.stringify(v)
+    else if (k == 'render') root.render = yes(v)
+    else state[k] = v
+  }
+  if (Object.keys(state).length > 0) root.state = state
+  return root
+}
+`,
+  },
   listen: {
     needs: ['base'],
     code: `// An event's flow: what it throws is its log line, and the next listener still runs.
@@ -1379,14 +1408,14 @@ function lit(value: any): string {
   return JSON.stringify(value === undefined ? null : value)
 }
 
-/** scene_compiler.nim `normalizeExpressionSnippet` is the runtime's; a code node's JavaScript as it is kept. */
+/** A code node's JavaScript as it is kept. */
 function codeSnippet(data: any): string {
   if (typeof data.codeJS === 'string') return data.codeJS
   if (typeof data.code === 'string') return data.code
   return ''
 }
 
-/** scene_compiler.nim `toJsIdent`. */
+/** A name as a JavaScript identifier (the scene compiler's `toJsIdent`). */
 function toJsIdent(name: string): string {
   if (!name) return '_'
   let out = ''
@@ -1456,7 +1485,7 @@ export function graphToApp(scene: any): GraphToAppResult {
     isObject(ownApps[keyword]) &&
     isObject(ownApps[keyword].sources)
 
-  // The nodes and the edges, read as scene_compiler.nim `sceneGraph` reads them.
+  // The nodes and the edges, read as the scene compiler's `sceneGraph` read them.
   const nodes: GraphNode[] = []
   const byId: Record<string, GraphNode> = {}
   /** A node there is: by an id read off `byId` or an edge that was checked. */
@@ -1528,7 +1557,7 @@ export function graphToApp(scene: any): GraphToAppResult {
   }
   /**
    * The size a photo node is asked for its picture at, whole, by the image node or the view (`times`: its
-   * largest zoom, 0 when not known) the picture is for, as the program asked (planner.nim's planImageBounds):
+   * largest zoom, 0 when not known) the picture is for, as the program asked (its planner's planImageBounds):
    * through the nodes between that hand a size on (a resize: its own; a quarter turn: the other way round; a
    * view: times its zoom) to a Local Image or a Download Image node. `'0'`: no size, the photo as it comes.
    * That is when the chain ends anywhere else (a module sizes its own picture), when a size on the way is not
@@ -1638,8 +1667,16 @@ export function graphToApp(scene: any): GraphToAppResult {
       let text = sources[file]
       if (file === 'config.json' || typeof text !== 'string') continue
       if (own && CODE_FILE.test(file) && /\bframeos\b/.test(text)) {
+        // Its code, not what it says of itself: a comment's "as frameos.measure is" declares nothing, and
+        // neither does a type's `declare const frameos`.
+        const code = text
+          .replace(/\/\*[\s\S]*?\*\//g, '')
+          .replace(/(^|[^:'"\x60\\])\/\/.*$/gm, '$1')
+          .replace(/\bdeclare\s+(const|let|var|function|class)\s+frameos\b/g, '')
         if (
-          /\b(const|let|var|function|class)\s+frameos\b|\bas\s+frameos\b|\{[^}]*\bframeos\b[^}]*\}\s*from\b/.test(text)
+          /\b(const|let|var|function|class)\s+frameos\b|\bas\s+frameos\s*(,|\}|from\b)|\{[^}]*\bframeos\b[^}]*\}\s*from\b/.test(
+            code
+          )
         ) {
           fail(node, `${node.keyword}/${file} declares its own "frameos": the module cannot be given the graph's.`)
           continue
@@ -1830,7 +1867,19 @@ export function graphToApp(scene: any): GraphToAppResult {
       }
     } else if (node.type === 'dispatch') {
       const inputs = inputsOf(appInputs[node.id])
-      const send = stepped(`frameos.dispatch(${lit(node.keyword)}, ${over(lit(node.config), inputs)})`, inputs)
+      let payload = over(lit(node.config), inputs)
+      if (node.keyword === 'setSceneState') {
+        // What the node sets is the scene's state, each key in its field's
+        // kind; the event takes it under `state`.
+        const kinds: Record<string, string> = {}
+        for (const key of Object.keys(node.config).concat(ordered(appInputs[node.id]).map((input) => input.field))) {
+          const type = fieldTypes[key]
+          if (type === undefined || type === 'json') continue
+          kinds[key] = type === 'integer' ? 'i' : type === 'float' ? 'f' : type === 'boolean' ? 'b' : 's'
+        }
+        payload = `${use('sceneState')}(${payload}, ${lit(kinds)})`
+      }
+      const send = stepped(`frameos.dispatch(${lit(node.keyword)}, ${payload})`, inputs)
       if (isValue) lines.push(`const value_${node.n} = () => ${send}`)
       if (isFlow) lines.push(fn(`flow_${node.n}`, [send, after()]))
     } else if (node.type === 'app' && modules[node.id]) {
@@ -2161,7 +2210,7 @@ export function graphToApp(scene: any): GraphToAppResult {
     }
   }
   // Data that feeds itself, and a flow that comes back to where it was: the
-  // program guards both at run time; written out they would never end.
+  // program guarded both at run time; written out they would never end.
   const loops = (edgesOf: (id: string) => string[]): string | null => {
     const state: Record<string, number> = {}
     const visit = (id: string): string | null => {
@@ -2227,9 +2276,12 @@ export function graphToApp(scene: any): GraphToAppResult {
   const cases: string[] = []
   for (const event of Object.keys(starts)) {
     const flows = starts[event] || []
-    if (event === 'render' || event === 'init' || flows.length === 0) continue
+    if (event === 'render' || event === 'init') continue
+    // An event node with nothing after it listens all the same: its event
+    // reaches the scene (docs/events.md: input reaches a scene only under
+    // the names it listens for), and nothing runs.
     heard.push(event)
-    cases.push(`    case ${lit(event)}:\n      ${flows.join('\n      ')}\n      break`)
+    if (flows.length > 0) cases.push(`    case ${lit(event)}:\n      ${flows.join('\n      ')}\n      break`)
   }
   const forwards: string[] = []
   const listening: { node: GraphNode; names: string[]; all: boolean }[] = []
@@ -2254,7 +2306,7 @@ export function graphToApp(scene: any): GraphToAppResult {
       `${test}kept = G.call(${mod(node.id).name}, 'onEvent', ${moduleApp(node, `config_${node.n}`, true)}, ''${moduleContext(node)}) === true || kept`
     )
   }
-  if (cases.length > 0 || forwards.length > 0) {
+  if (heard.length > 0 || forwards.length > 0) {
     use('node')
     const lines = ['export function onEvent(app, context) {', '  G.enter(app, context)', '  let kept = false']
     for (const line of forwards) lines.push('  ' + line)

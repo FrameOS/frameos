@@ -19,7 +19,7 @@ run: build
 		./build/frameos --verbose; \
 	fi
 
-build: apploaders drivers maybe-driver-libraries
+build: drivers maybe-driver-libraries
 	python3 tools/prepare_assets.py
 	@# Every build, not only when quickjs/ is missing: the task skips a copy
 	@# at this checkout's pin and refuses any other. A quickjs/ left from
@@ -42,7 +42,7 @@ maybe-driver-libraries:
 driver-libraries: drivers
 	python3 tools/build_driver_libraries.py --config frame.json --out build/drivers
 
-debug: apploaders drivers maybe-driver-libraries
+debug: drivers maybe-driver-libraries
 	python3 tools/prepare_assets.py
 	@nimble build_quickjs --silent
 	@python3 tools/nimble_paths.py
@@ -50,16 +50,13 @@ debug: apploaders drivers maybe-driver-libraries
 	$(NIM) c $(NIM_BUILD_FLAGS) --debugger:native src/frameos.nim
 	lldb ./build/frameos
 
-apploaders:
-	FRAMEOS_ROOT_DIR="." python3 tools/makeapploaders.py
-
 cross-list:
 	python3 ../backend/bin/cross list
 
-release-%: apploaders
+release-%:
 	python3 ../backend/bin/cross release --target $* --frameos-root $(CURDIR) --artifacts-dir $(PREBUILT_OUT) $(RELEASE_ARGS)
 
-release-all: apploaders
+release-all:
 	python3 ../backend/bin/cross release --all-targets --frameos-root $(CURDIR) --artifacts-dir $(PREBUILT_OUT) $(RELEASE_ARGS)
 
 test:

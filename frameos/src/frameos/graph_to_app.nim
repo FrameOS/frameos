@@ -14,12 +14,14 @@ import assets/graph_to_app as converter_asset
 import frameos/types
 import frameos/values
 import frameos/js_runtime/app_runtime
+import frameos/utils/memory
+import frameos/retired_apps
 
 const ConverterApp = """
 import { graphToApp } from './sceneGraphToApp'
 export function get(app) {
-  const written = graphToApp(JSON.parse(app.config.scene)).scene
-  return written ? JSON.stringify(written) : ''
+  const { scene, problems } = graphToApp(JSON.parse(app.config.scene))
+  return scene ? JSON.stringify(scene) : '!' + ((problems[0] && problems[0].message) || '')
 }
 """
 
@@ -28,10 +30,43 @@ type GraphConverter* = ref object
   scene: FrameScene
   errors: seq[string]
   asked*: int ## scenes it was asked to write
+  problem*: string ## why the last scene asked of it was not written: the converter's words, "" when it was
 
 proc newGraphConverter*(): GraphConverter =
   ## Nothing is compiled until the first scene is asked of it.
   GraphConverter()
+
+const ConverterRoom = 1024 * 1024
+  ## What the converter takes before it is given a scene: its text inflated
+  ## (104 KB), compiled, and its interpreter. 0.7 MB on an ESP32-S3.
+
+when defined(testing):
+  var converterRoomChecked* = false
+    ## A host test asks for a board's room check (below), which a host with
+    ## memory to page into has no use for.
+
+proc converterRoomProblem*(appBytes: int): string =
+  ## "" where there is room to write an app of `appBytes` now, else why not,
+  ## for the log and the scene's error. A board's question, asked before the
+  ## converter is started: an allocation that fails there costs more than a
+  ## scene (docs/esp32-memory.md). Six times the app's text beside the
+  ## converter itself: the app as the converter's strings and its JSON, that
+  ## text here, and parsed. Measured on a reTerminal E1002: 3.3 MB for a
+  ## 412 KB app, under 1.4 MB for a 51 KB one. What a render can rebuild (the
+  ## glyphs, the interpreters idle between renders: the scene being left's)
+  ## goes before a graph is refused for it: nothing else runs a graph.
+  when not defined(frameosEmbedded):
+    when defined(testing):
+      if not converterRoomChecked: return ""
+    else:
+      return ""
+  let need = ConverterRoom + 6 * appBytes
+  var free = availableRenderHeadroomBytes()
+  if free < need:
+    discard releaseRenderMemory()
+    free = availableRenderHeadroomBytes()
+  if free < need:
+    result = "no room to write its app now (" & $(free div 1024) & " KB free, " & $(need div 1024) & " asked)"
 
 proc started*(self: GraphConverter): bool =
   ## Whether a scene was asked of it: a frame with no graph compiles nothing.
@@ -67,21 +102,31 @@ proc start(self: GraphConverter) =
 proc asApp*(self: GraphConverter, sceneJson: string): string =
   ## `sceneJson` (one scene) as the app written from its graph, JSON text;
   ## "" where the converter does not write it: no nodes, a node it refuses,
-  ## anything it throws on. The caller keeps that scene as it is.
+  ## anything it throws on. `problem` then says why, in the converter's
+  ## words (the first node's it names).
   if self.app.isNil:
     self.start()
   inc self.asked
   self.errors.setLen(0)
-  self.app.setDynamicJsAppField("scene", VString(sceneJson))
+  self.problem = ""
+  # A graph still on a Pi's disk that names a built-in app a JavaScript app
+  # replaced is given that app first (retired_apps.nim).
+  self.app.setDynamicJsAppField("scene", VString(withRetiredApps(sceneJson)))
   let context = ExecutionContext(scene: self.scene, event: "render", payload: newJObject(), hasImage: false)
   let answer =
     try:
       self.app.getDynamicJsApp(context)
-    except CatchableError:
+    except CatchableError as e:
+      self.problem = e.msg
       return ""
   if self.errors.len > 0 or answer.kind notin {fkString, fkText}:
+    self.problem = if self.errors.len > 0: self.errors[0] else: "the converter answered nothing"
     return ""
-  answer.asString()
+  result = answer.asString()
+  if result.len > 0 and result[0] == '!':
+    # Not a scene (which opens with a brace): why there is none.
+    self.problem = result[1 .. ^1]
+    result = ""
 
 proc close*(self: GraphConverter) =
   ## The converter's interpreter let go: it is a megabyte nobody needs again.

@@ -251,6 +251,63 @@ case("two nodes of one app remember apart",
             wire("sum", "bar", "width")]),
      steps=[{"event": "render"}, {"event": "render"}])
 
+# What an app says of `frameos` declares nothing: a comment's "as
+# frameos.remember keeps it", an import inside a comment, a type's `declare`.
+# The module is given the graph's `frameos` like any other that remembers.
+TALLY_SAYS = """// Counted as frameos.remember keeps it, read as frameos.recall reads it.
+/* import * as frameos from 'nowhere' */
+declare const frameos: any
+""" + TALLY
+tally_says = {"sources": {"app.ts": TALLY_SAYS, "config.json": cfg("Tally", [{"name": "step", "type": "integer", "value": "1"}], output="integer")}}
+case("an app whose comments name frameos remembers as any other",
+     scene("says", "Says", [], {"bar": bar, "tally": tally_says},
+           [RENDER, image(), app("bar", "bar"), app("ones", "tally", {"step": "3"}), app("tens", "tally", {"step": "10"}),
+            code("sum", "a + b", [("a", "integer"), ("b", "integer")], "integer")],
+           [flow("render", "image"), wire("bar", "image", "image"), arg("ones", "sum", "a"), arg("tens", "sum", "b"),
+            wire("sum", "bar", "width")]),
+     steps=[{"event": "render"}, {"event": "render"}])
+
+# What an app sets in the scene's state it reads back in the same call, as
+# `app.state` of a scene that is one app does.
+READS_BACK = """export function get(app, context) {
+  frameos.setState('n', (Number(app.state.n) || 0) + 7)
+  frameos.setState('readBack', app.state.n)
+  return frameos.svg(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${context.imageWidth}" height="${context.imageHeight}">` +
+      `<rect width="${app.state.n}" height="${context.imageHeight}" fill="#00ff00"/></svg>`
+  )
+}
+"""
+case("an app reads back in the same call what it set in the state",
+     scene("readsBack", "Reads back", [], {"readsBack": {"sources": {"app.ts": READS_BACK, "config.json": cfg("Reads back")}}},
+           [RENDER, image(), app("reads", "readsBack")],
+           [flow("render", "image"), wire("reads", "image", "image")]),
+     steps=[{"event": "render"}, {"event": "render"}])
+
+# An event node with nothing after it listens all the same: the scene hears
+# the event (the dispatcher hands it input only under the names it listens
+# for), and nothing runs.
+case("an event node with nothing after it still listens",
+     scene("listens", "Listens", [field("typed", "string", "")], {},
+           [RENDER, node("pressed", "event", "button"), node("typing", "event", "keyDown"),
+            app("typed", "logic/setAsState", {"stateKey": "typed", "valueString": "a key"}),
+            app("ground", "render/color", {"color": "#0000ff"})],
+           [flow("render", "ground"), flow("typing", "typed")]),
+     steps=[{"event": "render"}, {"event": "button", "payload": {"label": "A", "role": "next", "action": "press"}},
+            {"event": "keyDown", "payload": {"key": "Tab"}}, {"event": "render"}])
+
+# A dispatch node's setSceneState: what it sets is the scene's state, each
+# key in its field's kind, and `render` is the one key that is not state.
+case("a dispatch node sets the scene's state, each key in its field's kind",
+     scene("turns", "Turns", [field("page", "integer", "1", access="public", persist="memory"),
+                               field("title", "string", "", access="public", persist="memory"),
+                               field("shown", "boolean", "false", access="public", persist="memory")], {},
+           [RENDER, node("pressed", "event", "button"),
+            node("turn", "dispatch", "setSceneState", config={"page": "3", "title": 7, "shown": "yes", "render": "true"}),
+            app("ground", "render/color", {"color": "#0000ff"})],
+           [flow("render", "ground"), flow("pressed", "turn")]),
+     steps=[{"event": "render"}, {"event": "button", "payload": {"label": "A"}}, {"event": "render"}])
+
 case("an app that listens hears its events",
      scene("hears", "Hears", [field("lastKey", "string", "")], {"hears": hears},
            [RENDER, image(), app("hears", "hears")],
@@ -1452,6 +1509,13 @@ refuse("an app that hears everything beside an event another node names",
               app("set", "logic/setAsState", {"stateKey": "last", "valueString": "wheel"})],
              [flow("render", "image"), wire("hears", "image", "image"), flow("wheel", "set")]),
        ["hearsAll"])
+TALLY_OWN = """const frameos = { recall: () => 0, remember: () => {} }
+""" + TALLY
+refuse("an app that remembers through a frameos of its own",
+       scene("ownFrameos", "Own frameos", [], {"bar": bar, "tally": {"sources": {"app.ts": TALLY_OWN, "config.json": cfg("Tally", [{"name": "step", "type": "integer", "value": "1"}], output="integer")}}},
+             [RENDER, image(), app("bar", "bar"), app("ones", "tally", {"step": "3"})],
+             [flow("render", "image"), wire("bar", "image", "image"), wire("ones", "bar", "width")]),
+       ["tally"])
 refuse("no graph at all",
        {"id": "tests/graph-to-app/none", "name": "None", "app": "bar", "apps": {"bar": bar}},
        ["graph"])
