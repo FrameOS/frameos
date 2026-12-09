@@ -396,6 +396,7 @@ def generate_asset_modules(project_root: Path) -> None:
             "../frontend/src/utils/sceneGraphToApp.ts",
             "--deflate-const",
             "graphToAppDeflated",
+            "--code",
             "--output",
             "src/assets/graph_to_app.nim",
         ],

@@ -35,6 +35,7 @@ import frameos/tones
 from frameos/utils/memory import panelMemoryBytes, waitingTextDrops
 when defined(memProbe): import frameos/utils/memory
 import frameos/interpreter
+import frameos/slot_graphs
 import frameos/values
 import frameos/planner
 import frameos/js_runtime/runtime as jsRuntime
@@ -939,6 +940,20 @@ proc setSceneCatalog*(indexJson: string): int =
   log(&"setSceneCatalog: {sceneCatalog.len} scene(s) available, default \"{defaultSceneId.get().string}\"")
   sceneCatalog.len
 
+# A graph is written as its app the first time it is read off its slot, and
+# the app takes its place there (slot_graphs.nim, docs/graph-to-app.md
+# "Written on a frame"); the firmware's scene store answers (fos_scenes.h).
+proc fos_scenes_graph_stays(key: uint32): bool {.importc, cdecl.}
+proc fos_scenes_graph_refused(key: uint32) {.importc, cdecl.}
+proc fos_scenes_rewrite(key: uint32, sceneId: cstring, json: cstring, len: csize_t): bool {.importc, cdecl.}
+
+proc slotGraphStays(key: uint32): bool {.nimcall.} = fos_scenes_graph_stays(key)
+proc slotGraphRefused(key: uint32) {.nimcall.} = fos_scenes_graph_refused(key)
+proc slotRewrite(key: uint32, sceneId, app: string): bool {.nimcall.} =
+  fos_scenes_rewrite(key, sceneId.cstring, app.cstring, app.len.csize_t)
+
+let boardSlots = SlotStore(stays: slotGraphStays, refused: slotGraphRefused, rewrite: slotRewrite)
+
 proc loadScene*(payload: string, alongside = false): bool =
   when defined(memProbe): memProbe("  >>> loadScene payload=" & $payload.len & "B")
   persistOwedSceneState()
@@ -957,10 +972,18 @@ proc loadScene*(payload: string, alongside = false): bool =
   ## corrupt scene cannot take the frame down permanently.
   # Its apps' files stay in its slot (sfHost): read again from there when an
   # interpreter starts.
-  let inputs = parseInterpretedSceneInput(payload, SceneFiles(kind: sfHost))
+  var inputs = parseInterpretedSceneInput(payload, SceneFiles(kind: sfHost))
   if inputs.len == 0:
     log("loadScene: payload contained no scene")
     return false
+  if inputs[0].app.len == 0 and inputs[0].nodes.len > 0:
+    let began = getMonoTime()
+    let app = slotGraphAsApp(inputs[0], payload, boardSlots)
+    if not app.isNil:
+      # The store said so in the frame's log (scenes:rewrite); this is the time.
+      inputs[0] = app
+      log("loadScene: \"" & app.id.string & "\" was a graph, its app written in " &
+        $(getMonoTime() - began).inMilliseconds & " ms")
   if alongside:
     addInterpretedSceneToCache(inputs[0])
     inc scenesLoadedCount

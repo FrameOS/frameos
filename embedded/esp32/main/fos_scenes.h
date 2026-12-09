@@ -112,6 +112,27 @@ esp_err_t fos_scenes_delete(const char *scene_id, fos_scenes_source_t source);
 esp_err_t fos_scenes_apply_patch(const struct cJSON *put, const struct cJSON *order,
                                  fos_scenes_source_t source, const char *etag, bool urgent);
 
+/* A graph written as its app on the board (docs/graph-to-app.md "Written on
+ * a frame"):
+ * the runtime converts a graph the first time it reads it off its slot
+ * (frameos/src/frameos/slot_graphs.nim) and asks these. Render task only,
+ * from inside a scene's load.
+ * fos_scenes_graph_stays: the graph of that key (the runtime's, of its text)
+ * is not to be written now: the converter refused it before
+ * (fos_scenes_graph_refused, remembered across a deep sleep), or the store
+ * takes no rewrite at the moment (a change waits for its apply, the store
+ * task writes).
+ * fos_scenes_rewrite: `json` in the place of the scene `scene_id`, the same
+ * scene: a new slot, the index switched, and the render task's own map with
+ * it, so the runtime reads the scene's files from the new slot at once. The
+ * set stays the one it was (its etag, its source, the cloud's checksum) and
+ * nothing waits for an apply. False: nothing changed; what the store itself
+ * refused (no room on /state, a scene too big for a file) is remembered
+ * under `key` like a graph the converter refused. */
+bool fos_scenes_graph_stays(uint32_t key);
+void fos_scenes_graph_refused(uint32_t key);
+bool fos_scenes_rewrite(uint32_t key, const char *scene_id, const char *json, size_t len);
+
 /* One stored scene's JSON; caller frees. NULL when there is no such scene. */
 char *fos_scenes_get_json(const char *scene_id, size_t *out_len);
 

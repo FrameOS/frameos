@@ -955,13 +955,18 @@ plane that does not convert, installed from the store by an older runtime,
 saved on its own admin page. It writes those itself, with the same file.
 
 **The converter in the runtime.** `prepare_assets.py` puts
-`sceneGraphToApp.ts` into the runtime deflated (29 KB of its 100,
-`src/assets/graph_to_app.nim`), and `frameos/graph_to_app.nim` runs it as a
-JS app in a QuickJS of its own, which goes when the caller is done:
-`asApp(sceneJson)` is the scene `graphToApp` writes, or "" where it writes
-none. On the machine the tests run on, the first scene is 5 ms (inflate,
-compile, convert) and each one after 1.1 ms. The firmware and the wasm
-runtime do not carry it: nothing there imports it yet.
+`sceneGraphToApp.ts` into the runtime deflated and without its comment
+lines (27 KB of its 104, `src/assets/graph_to_app.nim`; `--code` in
+`generate_compressed_asset_nim.py` drops the lines that are only a comment
+outside the file's template literals, which are the helpers' text and stay
+byte for byte), and `frameos/graph_to_app.nim` runs it as a JS app in a
+QuickJS of its own, which goes when the caller is done: `asApp(sceneJson)`
+is the scene `graphToApp` writes, or "" where it writes none. On the
+machine the tests run on, the converter starts in 4 ms (inflate, compile)
+and a scene after that is 1 ms (the corpus's) to 14 ms (83 KB, the biggest
+of a bench frame's own), its interpreter holding 450 KB. A Linux frame and
+an ESP32's firmware carry it; the wasm runtime does not: nothing there
+imports it.
 
 **What a frame writes is what a plane writes.** The corpus has `sums`: the
 `written` of each of its 133 graphs' apps, folded in order into one number
@@ -1014,6 +1019,52 @@ took scenes out of the set alike.
 The frame logs `graphs:asApps` with the set (`scenes` or `uploaded`) and
 the ids written, kept and left.
 
+**A board writes the app over the graph.** An ESP32 keeps one scene a file
+(`embedded/esp32/README.md` "One scene at a time") and has no editor of
+diagrams, so it keeps no copy. The first time its runtime reads a graph off
+its slot (`loadScene` in `embedded_runtime.nim`: the scene that opens, and
+one it embeds), `slot_graphs.nim` writes the app and hands it to the store
+(`fos_scenes_rewrite` in `fos_scenes.c`), where it takes the graph's place:
+a new slot, the index switched, and the render task's own row with it, so
+the load that is under way reads the app's files from the new slot. Every
+read after that is the app's: a board that sleeps starts the converter once
+a scene, not at every wake.
+
+- The set stays the one the plane sent. Its etag, its source and the
+  cloud's checksum are not touched, so a backend's next sync is still a 304
+  and a cloud patch is still against the set the frame holds. A plane that
+  sends the scene again as a graph (an older backend, a changed scene) has
+  it written again the next time it is read; one that sends the app sends
+  what the board wrote.
+- Nothing costs a scene. The graph stays, and runs as it did: while there
+  is no room for the converter (a megabyte and six times the scene's text
+  are asked for first); where the converter does not write it, or the store
+  has no place for its app (`/state` full, an app too big for a file): both
+  remembered by a hash of the graph's text, eight of them in RTC memory, so
+  a sleeping board does not start the converter at every wake, and asked
+  once more after the power was off or an update; and while a change waits
+  for its apply or the store task writes, which is asked again at the next
+  read.
+- The slot the graph had is emptied by the sweep after the scene's load is
+  done, never from the rewrite: an apply that is loading the scene still
+  goes back to the file from before when the runtime refuses the new one.
+- Not yet: a set a board takes whole into the runtime before it is on flash
+  (`loadScenes`: a backend's set that fits in memory) runs as it came, and
+  each graph of it is written when it is first read off its slot (the next
+  switch, or the next boot).
+
+The firmware is 32 KB bigger for it (32,080 bytes on the 8 MB S3 image:
+the converter's 27 KB and 5 KB of code around it, `docs/esp32-image-size.md`
+"The graph converter on a board"; the slot has 101 KB free), until the
+graph's runtime goes. On a board it is not timed yet: an S3 runs such
+JavaScript 60 to 500 times slower than the machine above, which puts the
+converter's start at a second or two and the biggest scenes at a few more,
+once a scene. `test_slot_graphs.nim` holds the module (a graph written once
+and read as its app after, what stays and why, a changed scene asked
+again) against a store that is a table; `test_fos_scene_store.c` holds what
+the firmware's call relies on (a change says which slot its scene is in
+now).
+
 What holds it: `test_stored_graphs.nim` (the sums; what the converter does
 not write; the scenes file byte for byte as it was; the copy run, kept,
 rewritten for the graphs that changed, refused when another converter
@@ -1043,16 +1094,16 @@ reason phrase).
 
 In the order `docs/greenfield.md` step 1.7 gives:
 
-1. an ESP32's stored graphs. A board keeps one scene a file and has no
-   editor of diagrams, so there the app replaces the graph in its slot,
-   through the one-scene put, when a scene that is a graph is first read.
-   The converter is 29 KB more of an image whose 8 MB slot has 133 KB free;
+1. the graphs a board still runs as graphs: a set taken whole into the
+   runtime, a graph there was no room to convert, one the store had no
+   place for. Each is the app written in memory and run from there, which
+   the graph's runtime leaving the image needs anyway;
 2. the graph's runtime leaves the image (159 KB of an ESP32's, measured).
    With the converter on the frame nothing has to be sent an app: a plane
    that still sends graphs (an older backend, one with no node) goes on
    working, and no required upgrade stop ([upgrade-stops.md](upgrade-stops.md))
    is needed. One is needed only if the converter is to leave the image
-   too, which would give back those 29 KB and make every sender convert.
+   too, which would give back its 27 KB and make every sender convert.
 
 What is still refused (above) is in no graph of the tree or of the former
 samples; a stored graph that has one stays a graph until it is written.

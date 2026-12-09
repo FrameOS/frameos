@@ -2069,6 +2069,36 @@ by name), the picture turned into the display's shape and the `usb_inks`
 setting: 4,256 bytes more on the S3 image, between the build before them
 and the one after (0x34b910 to 0x34c9b0, 4% of the slot still free).
 
+## The graph converter on a board (2026-12-09)
+
+A board writes the graphs it holds as apps itself (docs/graph-to-app.md "A
+board writes the app over the graph"), so its image carries the converter
+the planes run. Two local 8 MB S3 builds, the commit before and this one:
+3,471,488 to 3,503,568, **+32,080 bytes**, 100,912 of the slot left. By
+function (`mapsyms.py diff`): the converter's text, deflated, 27,119 of
+rodata; `graph_to_app.nim` 2,150 (its start 811, its strings 500, `asApp`
+414, the logger's closure 230); `slot_graphs.nim` 470; `loadScene` +364;
+`fos_scenes_rewrite` 387, `fos_scenes_graph_stays` 87, `load_scene_slot`
++83.
+
+What was cut on the way, of a first build at +36,816:
+
+- the converter without its comment lines: 30,545 to 27,119 deflated
+  (`--code` in `generate_compressed_asset_nim.py`: whole lines, outside the
+  file's template literals). Most of its comments are inside those: they are
+  the helpers' text, written into every app, and stay;
+- its start without `%*` (two JSON texts parsed, three fields set): 1,960
+  to 811;
+- the load's line as text, not a JSON event (the store logs the rewrite as
+  `scenes:rewrite`): 579 to 364.
+
+Not taken: the converter minified (it would need node where the assets are
+made, and the Nim shards have none on a cache hit); its helpers' own
+comments, which are the planes' to decide, since a frame must write what a
+plane writes, byte for byte. The graph's runtime leaving the image gives
+back 159 KB (measured, greenfield step 1.7), and the converter leaving with
+it, behind a required upgrade stop, these 32 too.
+
 ## The cuts that change nothing, and the ones declined
 
 Built side by side against main, each measured alone, each green on CI:

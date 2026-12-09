@@ -234,7 +234,19 @@
   graph into it. An uploaded set (`state/uploaded.json`) is kept as sent the
   same way and run from `state/uploaded_as_apps.json`
   (`uploadedGraphsAsAppsHook`, asked where the set is parsed): a new place
-  that parses a set of scenes a frame holds asks for its copy too. The corpus's `sums` hold what the frame's QuickJS writes
+  that parses a set of scenes a frame holds asks for its copy too. **An
+  ESP32 keeps no copy: the app takes the graph's place in its slot** (doc
+  paragraph "A board writes the app over the graph"), the first time the
+  runtime reads the graph off it (`slot_graphs.nim`, from `loadScene`),
+  through `fos_scenes_rewrite`, which leaves the set's etag, source and
+  cloud checksum as they were (a sync after it is still a 304) and moves
+  the render task's own row to the new slot; a graph that cannot be written
+  now runs as it did, and one that never can is remembered in RTC memory so
+  a sleeping board does not start the converter at every wake. A new way a
+  board loads a scene asks `slotGraphAsApp` too. The frame carries the
+  converter without its comment lines (`--code` in
+  `generate_compressed_asset_nim.py`: only whole lines outside its template
+  literals, which are the helpers' text). The corpus's `sums` hold what the frame's QuickJS writes
   to what node writes (`test_stored_graphs.nim`, the cloud's runner): after
   a change to the converter run
   `python3 frameos/tools/generate_graph_to_app_fixtures.py`. A copy of
