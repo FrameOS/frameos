@@ -254,6 +254,13 @@ closed select is laid out as a box with two children, and its list is an
 ordinary tree of classes built on the fly, as the keyboard is; a scene that
 shows no select pays only the code.
 
+Letters with a line around them (`stroke-2 stroke-black`) added +1.1 KB
+(2026-12-08: the esp32-s3 OTA image 3,453,792 to 3,454,928 bytes, +1.4 KB on
+the S31): two fields and a case in the class reader, one more node per
+outlined letter in the layout, and the loop in pixie's SVG renderer that
+fills such a node around its place. The inherited text style is 8 bytes
+larger in every node of a UI.
+
 ## Elements
 
 | Element | What it is |
@@ -677,7 +684,8 @@ Handwriting notes, which grew themselves, while the setting moved only some).
   `uppercase`, `lowercase`, `capitalize`, `text-{left,center,right}`,
   `leading-{none,tight,snug,normal,relaxed,loose}`, `leading-6`,
   `leading-[1.2]`, `whitespace-nowrap`, `truncate`, `line-clamp-N` (both end
-  in an ellipsis).
+  in an ellipsis), `stroke-N` / `stroke-[3px]` with `stroke-<color>` (a line
+  around the letters, [Text and fonts](#text-and-fonts)).
 - **Overflow**: `overflow-{hidden,clip,auto,scroll,visible}` and per axis
   (`overflow-y-auto`, `overflow-x-hidden`).
 - **Variants**: `sm:`, `md:`, `lg:`, `xl:`, `2xl:` test the image's width
@@ -1571,6 +1579,29 @@ element's, kept at the size drawn in pixie's colour glyph cache
 (docs/esp32-fonts.md "Emoji"); its advance is in the layout and in
 `frameos.measureText`. SVG `<text>` does the same. White space collapses as in
 HTML; lines wrap at spaces.
+
+**Letters with a line around them**: `stroke-2 stroke-black` on an element
+(or one above it: both are inherited, like the text's color) outlines its
+letters, 2 px wide and black, outside them: the line never eats into a
+letter, and no letter's line is over another letter. It is what makes text
+readable over a photo without a band behind it (the Message board, Haiku of
+the hour and Bird field journal samples). Tailwind's names, where they are
+an SVG shape's stroke; here they are the text's too, and both are needed: a
+width with no color, or a color with no width, draws none. The width is a
+whole number of pixels up to 8 (`stroke-[3px]` too), in the layout's pixels.
+The line is no stroke: under all the fills, each letter has one more node
+with its glyph and the line's color, which pixie fills at whole pixels
+around the letter's place and not at it, a ring of eight copies for every
+two of the panel's pixels of width (`SvgNode.stamp`, set by `emitOutline`
+in `ui/layout.nim`: at a render scale of 2, `stroke-2` is four pixels and
+two rings). Whole pixels, so every copy is the mask the glyph cache
+holds for the letter itself, and there is no scratch picture: the Text
+app's outline grows the text's coverage in one, which a caption across a
+13.3" panel had no room for on an 8 MB board (2026-11-27). An outlined
+letter is two nodes whatever the width, and 9 fills at 1 or 2 px, 17 at 3
+or 4: it is for a caption or a headline, not a page of text. Such a node
+never counts as moved when a box scrolls (pixie's `movedAs`): it is drawn
+again.
 
 ### The glyph cache
 

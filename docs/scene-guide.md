@@ -446,7 +446,9 @@ What draws the image places it (`render/image`'s `placement`); with
 canvas it is drawn on, whatever draws it. A caption over that photo is
 `frameos.draw(photo.image, <div className="w-full h-full flex flex-col justify-end"><div className="bg-black/60 text-white p-3">{caption}</div></div>)`
 before the app returns `photo.image`: a UI laid out over the photo and drawn
-where the photo is, no second canvas.
+where the photo is, no second canvas. Big letters straight on the photo get
+a line around them instead of a band:
+`<div className="text-white text-6xl text-center stroke-2 stroke-black">`.
 Its image lasts one render. A JSX UI that shows a photo across renders
 (a tap, a hover, its interval) keeps it instead:
 `frameos.fetchImage(url, { keep: true, width, height })` decodes it at that
@@ -743,6 +745,10 @@ export function get(app, context) {
 - Text: `text-xs` .. `text-9xl`, `font-bold` and the other weights,
   `italic`, `underline`, `uppercase`, `text-center`, `leading-*`,
   `truncate`, `line-clamp-N`. Lines wrap at the box's width by themselves.
+  `stroke-2 stroke-black` puts a 2 px black line around the letters (both
+  classes, any width up to 8 and any color; FrameOS 2026.12.3+): white
+  letters with it read over any photo, where a band behind the text is not
+  wanted. For a caption or a headline, not for a page of text.
 - `<img src={...}>` takes what `frameos.fetchImage` or
   `frameos.loadAssetImage` returned, with `object-cover` or
   `object-contain`; an `<svg viewBox>` inside a UI is an icon sized by its

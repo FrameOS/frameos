@@ -32,6 +32,9 @@ let networkApps = toHashSet([
   # the Unsplash image, Wikimedia Commons and OpenAI image samples' own apps,
   # each the catalog's app as a module
   "unsplashImage", "wikimediaCommons", "generatedImage",
+  # Message board (Unsplash, and a clock that moves) and Haiku of the hour
+  # (OpenAI's text and picture), the catalog's apps as modules of their own
+  "messageBoard", "haiku",
   # the Chess puzzle sample's own JS app: Lichess's daily puzzle by default
   "lichessPuzzlePanel",
   # the Scene store sample's own JS app: the store's listing, with no host
