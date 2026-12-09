@@ -84,6 +84,26 @@ interface FrameOSImageRef {
   width: number;
   height: number;
 }
+/** What frameos.text draws: the text and how it is set. */
+interface FrameOSTextOptions {
+  text: string;
+  box?: [number, number, number, number];
+  /** "center" (the default), "left" or "right". */
+  position?: string;
+  /** "middle" (the default), "top" or "bottom". */
+  vAlign?: string;
+  fontSize?: number;
+  fontColor?: string;
+  /** A font file's name in the frame's assets; the frame's own font without one. */
+  font?: string;
+  padding?: number;
+  borderColor?: string;
+  borderWidth?: number;
+  offsetX?: number;
+  offsetY?: number;
+  overflow?: "fit-bounds" | "visible";
+  richText?: "disabled" | "basic-caret";
+}
 /** What frameos.canvas returns: an image ref an img's src takes, that frameos.draw and frameos.clear draw into. */
 interface FrameOSCanvasRef extends FrameOSImageRef {
   canvas: string;
@@ -666,11 +686,40 @@ declare const frameos: {
    * what a view that moves over a photo is drawn with, frame after frame (the Slideshow with motion sample). What
    * comes back is the canvas with the picture there, to return or to draw on, as a boxed fetchImage gives it; null
    * where there is no canvas (an event, init()) or no such picture (FrameOS 2026.12.3+).
+   * With a placement the picture is placed in the box as the Render Image app places it, at its own size unless the
+   * placement scales it: "cover", "contain", "stretch", "center", a corner or a side ("top-left", "top-center",
+   * "top-right", "center-left", "center-right", "bottom-left", "bottom-center", "bottom-right") or "tiled", moved by
+   * offsetX and offsetY (the panel's pixels), under a blend mode ("normal", "overwrite", "darken", "multiply",
+   * "color-burn", "lighten", "screen", "color-dodge", "overlay", "soft-light", "hard-light", "difference",
+   * "exclusion", "hue", "saturation", "color", "luminosity", "mask", "inverse-mask", "exclude-mask"), and fitted
+   * into the panel's colors where it landed (fit: false leaves it as drawn). into draws it in a picture of the
+   * app's own (frameos.picture, a canvas it made) in place of the canvas of this render, and that picture comes back.
    */
   placeImage(
     image: FrameOSImageRef | { image: FrameOSImageRef | null } | null,
-    options?: { part?: [number, number, number, number]; box?: [number, number, number, number] }
+    options?: {
+      part?: [number, number, number, number];
+      box?: [number, number, number, number];
+      placement?: string;
+      offsetX?: number;
+      offsetY?: number;
+      blend?: string;
+      fit?: boolean;
+      into?: FrameOSImageRef;
+    }
   ): FrameOSImageRef | null;
+  /**
+   * A picture of this render for the app to draw into (frameos.text, clear, fade, draw, placeImage with into) and
+   * place or return (FrameOS 2026.12.3+): width x height in the panel's pixels (as large as the canvas of this
+   * render without), filled with color at opacity, clear without a color. It is gone with the render unless it is
+   * what the app returns: a canvas with a key is the one that stays.
+   */
+  picture(width?: number, height?: number, color?: string, opacity?: number): FrameOSImageRef | null;
+  /**
+   * A copy of a picture the app holds, turned about its middle by rotate degrees (in a picture as large as the
+   * turned one needs) and made clearer by opacity (0 to 1): the picture copied is left as it was.
+   */
+  picture(image: FrameOSImageRef, options?: { rotate?: number; opacity?: number }): FrameOSImageRef | null;
   /**
    * The app's canvas called key: a picture it draws into and shows as an img's src. Made and filled with
    * color (white) the first time, or when the size changes; the same picture every render while the interpreter
@@ -703,6 +752,11 @@ declare const frameos: {
   /** Fills a canvas with color (white by default), or the rectangle box of it (FrameOS 2026.12.3+). */
   clear(canvas: FrameOSCanvasRef | FrameOSImageRef, color?: string, box?: [number, number, number, number]): boolean;
   /**
+   * Makes what is in a canvas, or in the rectangle box of it, clearer: every pixel's opacity multiplied by opacity
+   * (0 to 1), as the Opacity app does (FrameOS 2026.12.3+).
+   */
+  fade(canvas: FrameOSCanvasRef | FrameOSImageRef, opacity: number, box?: [number, number, number, number]): boolean;
+  /**
    * Draws text into a canvas (the canvas of this render, one the app made), or into a box of it, as the Text app
    * does (FrameOS 2026.12.3+): set by its position and vAlign inside its padding, made smaller until it fits
    * (overflow "fit-bounds", the default; "visible" keeps its size), with a line around its letters (borderWidth, 0
@@ -711,28 +765,13 @@ declare const frameos: {
    * No UI is laid out for it: a label or a caption costs a fraction of what JSX does on an ESP32. For anything a
    * finger presses, or laid out with other things, write JSX.
    */
-  text(
-    canvas: FrameOSCanvasRef | FrameOSImageRef,
-    options: {
-      text: string;
-      box?: [number, number, number, number];
-      /** "center" (the default), "left" or "right". */
-      position?: string;
-      /** "middle" (the default), "top" or "bottom". */
-      vAlign?: string;
-      fontSize?: number;
-      fontColor?: string;
-      /** A font file's name in the frame's assets; the frame's own font without one. */
-      font?: string;
-      padding?: number;
-      borderColor?: string;
-      borderWidth?: number;
-      offsetX?: number;
-      offsetY?: number;
-      overflow?: "fit-bounds" | "visible";
-      richText?: "disabled" | "basic-caret";
-    }
-  ): boolean;
+  text(canvas: FrameOSCanvasRef | FrameOSImageRef, options: FrameOSTextOptions): boolean;
+  /**
+   * With the options alone: the text as a picture of this render of its own, cropped to its letters and the line
+   * around them (FrameOS 2026.12.3+), set as it would be in a room as large as box (the canvas of this render
+   * without one). Place it with placeImage.
+   */
+  text(options: FrameOSTextOptions): FrameOSImageRef | null;
   /**
    * The cells of a grid over the canvas of this render, or over a box of it, as the Split app cuts them (FrameOS
    * 2026.12.3+): [x, y, width, height] each, row by row, in the app's pixels and each a whole number of the panel's.

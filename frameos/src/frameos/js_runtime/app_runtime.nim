@@ -26,6 +26,7 @@ import frameos/utils/asset_colors
 import frameos/utils/dither
 import frameos/utils/exif
 import frameos/utils/image
+import frameos/utils/place_image
 import frameos/utils/resample
 import frameos/utils/svg_frames
 import frameos/utils/qr
@@ -3512,38 +3513,6 @@ proc readNumbers(ctx: ptr JSContext, list: JSValueConst, into: var openArray[flo
     JS_FreeValue(ctx, item)
     into[i] = if value == value: clamp(value, -1e6, 1e6).float32 else: 0
 
-proc jsPlaceImage(ctx: ptr JSContext, id: JSValue, rects: JSValue): JSValue {.nimcall.} =
-  ## `frameos.placeImage(picture, {part, box})`: a picture the app holds drawn
-  ## into the canvas of this render, its rectangle `part` (the picture's
-  ## pixels; the whole picture without one) stretched over the rectangle
-  ## `box` of the canvas (the app's pixels; all of it without one). What
-  ## render/zoomPan did with a picture a node kept: a view that moves over a
-  ## photo frame after frame, nothing decoded, no second picture, the rows
-  ## resampled on both cores of an ESP32 (utils/resample.nim). `rects` is the
-  ## eight numbers, part then box, read where they lie. The canvas comes
-  ## back as the app's picture, as a boxed fetch gives it; null with no such
-  ## picture, no canvas, or the canvas itself for a picture.
-  let e = env(ctx)
-  if e == nil:
-    return jsNull(ctx)
-  let source = e.runtime.images.getOrDefault(toNimFloat(ctx, id).int, nil)
-  var r: array[8, float32]
-  readNumbers(ctx, rects, r)
-  if source.isNil:
-    return jsNull(ctx)
-  let canvas = e.appCanvas()
-  if canvas.isNil or canvas.bufferPointer == source.bufferPointer:
-    return jsNull(ctx)
-  if r[2] <= 0 or r[3] <= 0:
-    r[0] = 0
-    r[1] = 0
-    r[2] = source.width.float32
-    r[3] = source.height.float32
-  let into = if r[6] > 0 and r[7] > 0: e.boxView(canvas, [r[4], r[5], r[6], r[7]]) else: canvas
-  drawRectBilinear(into, source, r[0].float, r[1].float, r[2].float, r[3].float)
-  if not isImageGraded(source): e.fitPlaced(into)
-  jsonToJS(ctx, e.runtime.storeTransientImageJson(canvas))
-
 when not defined(frameosEmbedded) and not defined(frameosWasm):
   const NoShellGrant* = "This app may not take a screenshot: its permissions do not have \"shell\""
 
@@ -3800,17 +3769,23 @@ proc jsCanvasDraw(ctx: ptr JSContext, id: JSValue, content: JSValue, rect: JSVal
 proc jsCanvasClear(ctx: ptr JSContext, id: JSValue, color: JSValue, rect: JSValue): JSValue {.nimcall.} =
   ## `frameos.clear(canvas, color, box)`: the canvas filled (white by
   ## default), or the rectangle `box` of it; the canvas of this render too.
+  ## And `frameos.fade(canvas, opacity, box)`, which the prelude hands over
+  ## as a fifth and sixth number of `rect` (1 and the opacity): what is there
+  ## made that much clearer, as the Opacity app does to the picture it runs on.
   let e = env(ctx)
   if e == nil:
     return nimBoolToJS(ctx, false)
-  var r: array[4, float32]
+  var r: array[6, float32]
   readNumbers(ctx, rect, r)
   let target = e.drawTarget(toNimFloat(ctx, id).int, r)
   if target.image.isNil:
     return nimBoolToJS(ctx, false)
   try:
-    let name = toNimString(ctx, color)
-    target.image.fill(parseHtmlColor(if name.len > 0: name else: "#ffffff").rgbx)
+    if r[4] != 0:
+      applyOpacity(target.image, r[5])
+    else:
+      let name = toNimString(ctx, color)
+      target.image.fill(parseHtmlColor(if name.len > 0: name else: "#ffffff").rgbx)
     target.drewIn(0, 0, target.image.width, target.image.height)
     return nimBoolToJS(ctx, true)
   except CatchableError as err:
@@ -3828,6 +3803,107 @@ proc wordAt(ctx: ptr JSContext, list: JSValueConst, i: int): string =
     result = toNimString(ctx, item)
   JS_FreeValue(ctx, item)
 
+proc jsPlaceImage(ctx: ptr JSContext, id: JSValue, rects: JSValue, words: JSValue): JSValue {.nimcall.} =
+  ## `frameos.placeImage(picture, {part, box, into, placement, offsetX,
+  ## offsetY, blend})`: a picture the app holds drawn into the canvas of this
+  ## render, or `into` a picture of the app's own (frameos.picture, a canvas
+  ## it made). Without a `placement`, its rectangle `part` (the picture's
+  ## pixels; the whole picture without one) stretched over the rectangle
+  ## `box` of the target (the app's pixels; all of it without one): what
+  ## render/zoomPan did with a picture a node kept, a view that moves over a
+  ## photo frame after frame, nothing decoded, no second picture, the rows
+  ## resampled on both cores of an ESP32 (utils/resample.nim). With one, it
+  ## is placed in the box as the Render Image app places it
+  ## (utils/place_image.nim, which is the app's): cover, contain, stretch,
+  ## center, a corner or a side, tiled, moved by the offsets, under a blend
+  ## mode, and fitted into the panel's range where it landed (`fit: false`
+  ## leaves it as drawn: a picture made to be placed again, which is fitted
+  ## there). `rects` is part, box, the target's id, the offsets and whether
+  ## it is left unfitted, `words` the placement and the blend, read where
+  ## they lie. The canvas comes back as the app's
+  ## picture, as a boxed fetch gives it (true for `into`, which the prelude
+  ## answers with); null with no such picture, no target, or the target
+  ## itself for a picture.
+  let e = env(ctx)
+  if e == nil:
+    return jsNull(ctx)
+  let source = e.runtime.images.getOrDefault(toNimFloat(ctx, id).int, nil)
+  var r: array[12, float32]
+  readNumbers(ctx, rects, r)
+  if source.isNil:
+    return jsNull(ctx)
+  let given = r[8] != 0
+  var target: DrawTarget
+  if given:
+    target = e.drawTarget(r[8].int, r.toOpenArray(4, 7))
+  else:
+    target.base = e.appCanvas()
+    target.image =
+      if not target.base.isNil and r[6] > 0 and r[7] > 0: e.boxView(target.base, [r[4], r[5], r[6], r[7]])
+      else: target.base
+  let into = target.image
+  if into.isNil or target.base.bufferPointer == source.bufferPointer:
+    return jsNull(ctx)
+  let placement = wordAt(ctx, words, 0)
+  if placement.len > 0:
+    try:
+      if not given:
+        e.context.fitByApp = true
+      let blend = blendOf(wordAt(ctx, words, 1))
+      if r[11] != 0: scaleAndDrawImage(into, source, placement, r[9].int, r[10].int, blend)
+      else: placeImage(into, source, e.owner.scene, placement, r[9].int, r[10].int, blend)
+    except CatchableError as err:
+      frameos_apps.logError(e.owner, "frameos.placeImage failed: " & err.msg)
+      return jsNull(ctx)
+  else:
+    if r[2] <= 0 or r[3] <= 0:
+      r[0] = 0
+      r[1] = 0
+      r[2] = source.width.float32
+      r[3] = source.height.float32
+    drawRectBilinear(into, source, r[0].float, r[1].float, r[2].float, r[3].float)
+    if not given and not isImageGraded(source): e.fitPlaced(into)
+  if given:
+    target.drewIn(0, 0, into.width, into.height)
+    return nimBoolToJS(ctx, true)
+  jsonToJS(ctx, e.runtime.storeTransientImageJson(target.base))
+
+proc jsPicture(ctx: ptr JSContext, numbers: JSValue, color: JSValue): JSValue {.nimcall.} =
+  ## `frameos.picture(width, height, color, opacity)`: a picture of this
+  ## render for the app to draw into (frameos.text, clear, fade, draw,
+  ## placeImage with `into`) and place or return, as the New image app makes
+  ## it (utils/image.nim filledImage, which is the app's): clear without a
+  ## color, as large as the canvas of this render without a size, gone with
+  ## the render unless it is what the app returns. And
+  ## `frameos.picture(picture, {rotate, opacity})`: a copy of a picture the
+  ## app holds, turned about its middle (the Rotate image app's
+  ## rotatedImage) and made clearer (the Opacity app's). `numbers` is width,
+  ## height, opacity, the picture copied and the turn in degrees.
+  let e = env(ctx)
+  if e == nil:
+    return jsNull(ctx)
+  var n: array[5, float32]
+  readNumbers(ctx, numbers, n)
+  try:
+    var image: Image
+    if n[3] != 0:
+      let source = e.runtime.images.getOrDefault(n[3].int, nil)
+      if source.isNil:
+        return jsNull(ctx)
+      image = if n[4] != 0: rotatedImage(source, n[4]) else: source.copy()
+      if n[2] != 1:
+        applyOpacity(image, n[2])
+    else:
+      let name = toNimString(ctx, color)
+      image = filledImage(
+        if n[0] >= 1: n[0].int else: e.owner.contextImageWidth(e.context),
+        if n[1] >= 1: n[1].int else: e.owner.contextImageHeight(e.context),
+        (if name.len > 0: parseHtmlColor(name) else: color(0, 0, 0, 0)), (if name.len > 0: n[2].float else: 0.0))
+    return jsonToJS(ctx, e.runtime.storeTransientImageJson(image))
+  except CatchableError as err:
+    frameos_apps.logError(e.owner, "frameos.picture failed: " & err.msg)
+    return jsNull(ctx)
+
 proc jsDrawText(ctx: ptr JSContext, id: JSValue, words: JSValue, numbers: JSValue): JSValue {.nimcall.} =
   ## `frameos.text(canvas, options)`: text drawn into a canvas (the canvas
   ## of this render, one the app made) or a box of it, as the Text app draws
@@ -3835,7 +3911,11 @@ proc jsDrawText(ctx: ptr JSContext, id: JSValue, words: JSValue, numbers: JSValu
   ## box by its position, padding and overflow, with the line around its
   ## letters, its sizes larger by the render scale. No UI is laid out and
   ## nothing is rasterized from SVG, which is what a line of text costs on
-  ## an ESP32 otherwise. The prelude hands the options over in two arrays,
+  ## an ESP32 otherwise. With the options alone (`frameos.text(options)`), the
+  ## text as a picture of this render of its own, cropped to its letters, set
+  ## as it would be in a room as large as the box (the canvas of this render
+  ## without one): what the Text app answers as a value (utils/text.nim
+  ## textPicture). The prelude hands the options over in two arrays,
   ## read where they lie: `words` (text, richText, position, vAlign, font,
   ## fontColor, borderColor, overflow) and `numbers` (offsetX, offsetY,
   ## padding, fontSize, borderWidth, and the box).
@@ -3844,10 +3924,15 @@ proc jsDrawText(ctx: ptr JSContext, id: JSValue, words: JSValue, numbers: JSValu
     return nimBoolToJS(ctx, false)
   var n: array[9, float32]
   readNumbers(ctx, numbers, n)
-  let target = e.drawTarget(toNimFloat(ctx, id).int, n.toOpenArray(5, 8))
+  let canvasId = toNimFloat(ctx, id).int
+  var target: DrawTarget
+  if canvasId < 0:
+    target.own = true
+  else:
+    target = e.drawTarget(canvasId, n.toOpenArray(5, 8))
+    if target.image.isNil:
+      return nimBoolToJS(ctx, false)
   let image = target.image
-  if image.isNil:
-    return nimBoolToJS(ctx, false)
   try:
     let config = e.owner.frameConfig
     let opts = TextRenderOptions(
@@ -3865,6 +3950,12 @@ proc jsDrawText(ctx: ptr JSContext, id: JSValue, words: JSValue, numbers: JSValu
       assetsPath: config.assetsPath,
       # A canvas the app made is in its own pixels, as its boxes are.
       scale: if target.own: nodeRenderScale(e.owner.scene, config) else: 1.0)
+    if image.isNil:
+      let scale = e.runtime.jsxScale(e.owner)
+      return jsonToJS(ctx, e.runtime.storeTransientImageJson(e.runtime.textLayouts.textPicture(opts,
+        (if n[7] > 0: int(n[7] * scale + 0.5) else: e.owner.contextImageWidth(e.context)),
+        (if n[8] > 0: int(n[8] * scale + 0.5) else: e.owner.contextImageHeight(e.context)),
+        n[0], n[1], MaxTextLayouts)))
     # A round panel's whole canvas: the text keeps inside the circle, as the
     # Text app's does (not in a box, which is a room of its own).
     let round = target.own and panelIsRound(config.device) and
@@ -4376,20 +4467,28 @@ const appJsPrelude* = compactJs("""
       jsFetchImage(String(url || ""), JSON.stringify(options || {}, __appReplacer)) || '{"image":null}'
     ),
     releaseImage: (ref) => jsReleaseImage(Number(((ref && ref.image) || ref || {}).id || 0)) === true,
-    placeImage: (ref, o) => {
-      const p = (o && o.part) || [], b = (o && o.box) || [];
-      return jsPlaceImage(Number(((ref && ref.image) || ref || {}).id || 0), [p[0], p[1], p[2], p[3], b[0], b[1], b[2], b[3]]);
+    placeImage: (ref, o = {}) => {
+      const p = o.part || [], b = o.box || [], t = o.into;
+      const r = jsPlaceImage(Number(((ref && ref.image) || ref || {}).id || 0),
+        [p[0], p[1], p[2], p[3], b[0], b[1], b[2], b[3], Number((t && t.id) || 0), o.offsetX, o.offsetY, o.fit === false ? 1 : 0],
+        [o.placement || "", o.blend || ""].map(String));
+      return r === true ? t : r;
     },
+    picture: (a, b, color, opacity) => a && a.id
+      ? jsPicture([0, 0, (b && b.opacity) ?? 1, a.id, b && b.rotate], "")
+      : jsPicture([a, b, opacity ?? 1], String(color || "")),
     canvas: (key, width, height, color) => JSON.parse(jsCanvas(key == null && !width ? "" : String(key || "canvas"),
       JSON.stringify({ width: Number(width || 0), height: Number(height || 0), color: String(color || "") }))),
     draw: (canvas, content, o, b = (o && o.box) || []) => jsCanvasDraw(Number((canvas && canvas.id) || 0),
       (content && typeof content === "object") ? content : String(content || ""),
       [b[0], b[1], b[2], b[3], o && o.fit ? 1 : 0]) === true,
     clear: (canvas, color, box) => jsCanvasClear(Number((canvas && canvas.id) || 0), String(color || ""), box || []) === true,
-    text: (canvas, o, b = o.box || []) => jsDrawText(Number((canvas && canvas.id) || 0),
+    fade: (canvas, opacity, b = []) =>
+      jsCanvasClear(Number((canvas && canvas.id) || 0), "", [b[0], b[1], b[2], b[3], 1, opacity]) === true,
+    text: (canvas, o = canvas, b = o.box || []) => jsDrawText(o === canvas ? -1 : Number((canvas && canvas.id) || 0),
       [String(o.text ?? ""), o.richText || "disabled", o.position || "center", o.vAlign || "middle", o.font || "",
         o.fontColor || "#ffffff", o.borderColor || "#000000", o.overflow || "fit-bounds"].map(String),
-      [o.offsetX, o.offsetY, o.padding ?? 10, o.fontSize ?? 32, o.borderWidth ?? 2, b[0], b[1], b[2], b[3]]) === true,
+      [o.offsetX, o.offsetY, o.padding ?? 10, o.fontSize ?? 32, o.borderWidth ?? 2, b[0], b[1], b[2], b[3]]),
     split: (o = {}, b = o.box || []) => jsSplit([o.rows ?? 1, o.columns ?? 1, b[0], b[1], b[2], b[3]],
       [o.gap, o.margin, o.widthRatios, o.heightRatios].map((v) => String(v ?? ""))),
     video: (key, o) => __frameosVideo("play", { ...o, key: String(key || "video") }),
@@ -4745,8 +4844,8 @@ proc registerAppNatives(js: var QuickJS) =
     natives2 = [("jsAppLog", NimFunction2(jsAppLog)), ("jsDispatch", jsDispatch), ("jsMeasure", jsMeasure),
       ("jsStoreAction", jsStoreAction), ("jsFrame", jsFrame), ("jsCode", jsCode), ("jsSetState", jsSetState),
       ("jsRemember", jsRemember), ("jsHttpRequest", jsHttpRequest), ("jsText", jsText),
-      ("jsFetchImage", jsFetchImage), ("jsPlaceImage", jsPlaceImage),
-      ("jsCanvas", jsCanvas), ("jsSplit", jsSplit),
+      ("jsFetchImage", jsFetchImage),
+      ("jsCanvas", jsCanvas), ("jsSplit", jsSplit), ("jsPicture", jsPicture),
       ("jsVideo", jsVideo), ("jsStreams", jsStreams), ("jsOpenLines", jsOpenLines), ("jsNextBlock", jsNextBlock)]
   js.setModuleLoader(jsAppModuleLoader, jsAppModuleNormalize)
   for (name, fn) in natives1:
@@ -4764,6 +4863,7 @@ proc registerAppNatives(js: var QuickJS) =
   js.registerFunction("jsCanvasDraw", jsCanvasDraw)
   js.registerFunction("jsCanvasClear", jsCanvasClear)
   js.registerFunction("jsDrawText", jsDrawText)
+  js.registerFunction("jsPlaceImage", jsPlaceImage)
   when not defined(frameosEmbedded):
     js.registerFunction("jsTransfer", jsTransfer)
   when not defined(frameosEmbedded) and not defined(frameosWasm):

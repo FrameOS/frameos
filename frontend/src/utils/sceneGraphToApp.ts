@@ -43,10 +43,18 @@ const LOGIC_APPS = ['logic/ifElse', 'logic/setAsState', 'logic/nextSleepDuration
 const DATA_APPS = ['data/log', 'data/parseJson', 'data/prettyJson']
 // The types `typed` in the helpers converts; any other value goes as it is.
 const TYPED = ['integer', 'float', 'boolean', 'string', 'text', 'select', 'json', 'color']
-// The placements of Render Image an app can say for a picture (`fit`).
-const FITS = ['cover', 'contain', 'stretch', 'center']
 // The built-in apps that draw from a flow, each into the room it is in (a scene node does too).
-const DRAWING = ['render/image', 'render/split', 'render/text', 'render/color', 'render/gradient', 'render/svg']
+const DRAWING = [
+  'render/image',
+  'render/split',
+  'render/text',
+  'render/color',
+  'render/gradient',
+  'render/svg',
+  'render/opacity',
+]
+// The built-in apps whose value is a picture made of what they are given.
+const PICTURES = ['data/newImage', 'data/resizeImage', 'data/rotateImage']
 const CELL = /^render_functions\[(\d+)\]\[(\d+)\]$/
 
 // ---------------------------------------------------------------- helpers
@@ -71,9 +79,12 @@ let rendering = 0
 let picture = null
 let failed = null
 let fitNow = ''
+let pass = 0
+let placed = 0
 export const enter = (a, c) => {
   app = a
   context = c
+  pass++
 }
 const said = (e) => (e && e.message) || String(e)
 `,
@@ -200,7 +211,7 @@ export const frameosFor = (id) => ({
 // inside a UI of its own). Beside other pictures the photo goes in the box
 // of the canvas that is its node's room, and a box the module says is in it.
 const fetching = (call, what, o) => {
-  if (!fitNow || (o && o.keep)) return call(what, o)
+  if (!fitNow || (o && o.keep) || apart) return call(what, o)
   if (lone) return call(what, fitNow == 'stretch' || (o && o.fit) ? o : { ...o, fit: fitNow })
   onto()
   const [x, y, w, h] = here()
@@ -296,14 +307,15 @@ export const nextSleep = (c) => {
 // draws over is drawn into the canvas first. \`lone\` is a render's one image
 // node making its picture, \`placed\` the photo a fetch put in its room, and
 // \`top\` the render's own context, and \`laid\` what makes the waiting ones the
-// render's picture (put).
+// render's picture (put). \`apart\`: what is drawn now goes into a picture of
+// the app's own, not the canvas (pictures).
 let room = null
 let top = null
 let lone = true
-let placed = 0
 let ui = []
 let canvas = null
 let laid = null
+let apart = false
 const isRef = (v) => v != null && v.__frameosType == 'imageRef'
 const here = () => room || [0, 0, top.imageWidth, top.imageHeight]
 const box = () => ({ box: room || undefined })
@@ -409,39 +421,22 @@ export const render = (a, c, flows) => {
     code: `// Render Image: its picture, placed. The first of a render is the scene's
 // picture; a photo already there takes a UI or an SVG drawn over it, and a UI
 // takes a UI as a layer above it.
-const FITS = ['cover', 'contain', 'stretch', 'center']
 const isRef = (v) => v != null && v.__frameosType == 'imageRef'
 // A UI an app returned as JSX (not an <svg>, which is drawn as it is), and one as a layer of the canvas's size.
 const isUi = (v) => v != null && typeof v.type == 'string' && v.type != 'svg' && v.props != null
 const layer = (v) => ({ type: 'div', props: { className: 'absolute inset-0', children: v } })
+// A picture the app holds, placed in the canvas as the Render Image app
+// places it (frameos.placeImage with a placement: the app's own code).
+// Stretched is what the scene does with its app's picture, and one of the
+// canvas's size was fitted where it was made: those are the scene's as they are.
 const place = (v, fit) => {
   const s = SCALED ? app.frame.scale || 1 : 1
   const W = context.imageWidth
   const H = context.imageHeight
-  const w = v.width / s
-  const h = v.height / s
-  // Stretched is what the scene does with its app's picture; one of the
-  // canvas's size was fitted where it was made.
-  if (fit == 'stretch' || !W || !H || (w == W && h == H)) return null
-  let part = [0, 0, v.width, v.height]
-  let box = [0, 0, W, H]
-  if (fit == 'cover') {
-    const k = Math.max(W / w, H / h)
-    part = [(v.width - (W / k) * s) / 2, (v.height - (H / k) * s) / 2, (W / k) * s, (H / k) * s]
-  } else if (fit == 'contain') {
-    const k = Math.min(W / w, H / h)
-    box = [(W - w * k) / 2, (H - h * k) / 2, w * k, h * k]
-  } else {
-    const bw = Math.min(w, W)
-    const bh = Math.min(h, H)
-    part = [(v.width - bw * s) / 2, (v.height - bh * s) / 2, bw * s, bh * s]
-    box = [(W - bw) / 2, (H - bh) / 2, bw, bh]
-  }
-  return api.placeImage(v, { part, box })
+  if (fit == 'stretch' || !W || !H || (v.width / s == W && v.height / s == H)) return null
+  return api.placeImage(v, { placement: fit })
 }
 export const image = (fit, make) => {
-  if (!FITS.includes(fit))
-    throw new Error('Render Image: the placement "' + fit + '" is not written as an app yet (docs/graph-to-app.md)')
   let v
   try {
     v = make(fit)
@@ -464,41 +459,24 @@ export const image = (fit, make) => {
   },
   imageP: {
     needs: ['paint', 'put'],
-    code: `// Render Image: its picture, placed in the room the node is in. Alone in a
-// render (\`sole\`) it is the scene's picture as it comes; beside others a
-// photo goes into its box of the canvas, an SVG is drawn there and a UI waits.
-const FITS = ['cover', 'contain', 'stretch', 'center']
-// A picture the app holds, placed in the room under a fit (frameos.placeImage).
-const place = (v, fit) => {
-  const s = SCALED ? app.frame.scale || 1 : 1
-  const [X, Y, W, H] = here()
-  const w = v.width / s
-  const h = v.height / s
-  let part = [0, 0, v.width, v.height]
-  let box = [X, Y, W, H]
-  if (fit == 'cover') {
-    const k = Math.max(W / w, H / h)
-    part = [(v.width - (W / k) * s) / 2, (v.height - (H / k) * s) / 2, (W / k) * s, (H / k) * s]
-  } else if (fit == 'contain') {
-    const k = Math.min(W / w, H / h)
-    box = [X + (W - w * k) / 2, Y + (H - h * k) / 2, w * k, h * k]
-  } else if (fit == 'center') {
-    const bw = Math.min(w, W)
-    const bh = Math.min(h, H)
-    part = [(v.width - bw * s) / 2, (v.height - bh * s) / 2, bw * s, bh * s]
-    box = [X + (W - bw) / 2, Y + (H - bh) / 2, bw, bh]
-  }
-  return api.placeImage(v, { part, box })
-}
-export const image = (fit, make, sole) => {
-  if (!FITS.includes(fit))
-    throw new Error('Render Image: the placement "' + fit + '" is not written as an app yet (docs/graph-to-app.md)')
+    code: `// Render Image: its picture, placed in the room the node is in as the Render
+// Image app places it (frameos.placeImage with a placement: the app's own
+// code), under the node's offsets and blend mode (\`o\`) when it has any.
+// Alone in a render (\`sole\`) it is the scene's picture as it comes; beside
+// others a photo goes into its box of the canvas, an SVG is drawn there and a
+// UI waits.
+const place = (v, fit, o) =>
+  api.placeImage(v, { placement: fit, ...o, box: room || undefined, into: apart ? canvas : undefined })
+export const image = (fit, make, sole, o) => {
   let v
   const was = lone
+  sole = sole && !apart
   lone = !!sole
   placed = 0
   try {
-    v = make(fit)
+    // Under an offset or a blend mode the picture is made as it is, not
+    // decoded into its room: it is placed there by the call below.
+    v = make(o ? '' : fit)
     if (v == null) throw new Error('No image provided.')
   } catch (e) {
     // What made the picture failed: the flow goes on without it (render).
@@ -507,24 +485,114 @@ export const image = (fit, make, sole) => {
   } finally {
     lone = was
   }
+  // Offsets and a blend mode are a picture's: SVG and a UI are drawn into one first.
+  if (o && !isRef(v)) v = pictureOf(v)
   if (!isRef(v)) return put(v, sole)
   if (sole) {
     // Stretched is what the scene does with its app's picture; one of the
     // canvas's size was fitted where it was made.
     const [, , W, H] = here()
     const s = SCALED ? app.frame.scale || 1 : 1
-    if (!(fit == 'stretch' || !W || !H || (v.width / s == W && v.height / s == H))) v = place(v, fit) || v
+    if (o || !(fit == 'stretch' || !W || !H || (v.width / s == W && v.height / s == H))) v = place(v, fit, o) || v
     canvas = v
     return
   }
   // In its box already when the fetch that made it was given one (frameosFor).
   if (v.id !== placed) {
     onto()
-    v = place(v, fit)
+    v = place(v, fit, o)
   }
-  if (v == null) throw new Error('Render Image: the picture could not be placed in the canvas')
+  if (v == null) throw new Error('Render Image: the picture could not be placed')
   canvas = v
 }
+`,
+  },
+  pictures: {
+    needs: ['paint', 'put'],
+    code: `// A picture of the app's own (frameos.picture) for what \`flow\` draws: it is
+// the canvas while the flow runs and its whole the room, as a node of the
+// graph drew into a picture it was handed or made. A UI drawn there is drawn
+// at once (a picture keeps no handlers), and a scene cannot be.
+export const into = (p, flow) => {
+  if (!isRef(p)) throw new Error('No picture to draw into')
+  const s = SCALED ? app.frame.scale || 1 : 1
+  const was = [canvas, room, context, ui, apart]
+  const w = p.width / s
+  const h = p.height / s
+  canvas = p
+  room = [0, 0, w, h]
+  ui = []
+  apart = true
+  context = { __proto__: context, imageWidth: w, imageHeight: h, targetWidth: w, targetHeight: h, round: false }
+  try {
+    flow()
+    room = null
+    onto()
+  } finally {
+    ;[canvas, room, context, ui, apart] = was
+  }
+  return p
+}
+// A clear picture as large as the room the node is in: what a node that draws
+// makes when it is asked for its picture and handed none to draw into.
+export const blank = () => {
+  const s = SCALED ? app.frame.scale || 1 : 1
+  const [, , W, H] = here()
+  return api.picture(Math.round(W * s), Math.round(H * s))
+}
+// What a node made, as a picture to hand on: a photo as it is, SVG of a size
+// in one of that size, any other SVG and a UI in one as large as the room.
+export const pictureOf = (v) => {
+  if (v == null) throw new Error('No image provided.')
+  if (isRef(v)) return v
+  return into(v.width > 0 && v.height > 0 ? api.picture(v.width, v.height) : blank(), () => put(v))
+}
+`,
+  },
+  newImage: {
+    needs: ['pictures', 'read'],
+    code: `// New image: a picture as large as the node says (as its room without), in a
+// color at an opacity, and what the node's flow draws there.
+export const newImage = (c, flow) => {
+  const s = SCALED ? app.frame.scale || 1 : 1
+  const [, , W, H] = here()
+  const p = api.picture(
+    read(c.width, 'i', 0) || Math.round(W * s),
+    read(c.height, 'i', 0) || Math.round(H * s),
+    read(c.color, 's', '#ffffff'),
+    read(c.opacity, 'f', 1)
+  )
+  return flow ? into(p, flow) : p
+}
+`,
+  },
+  resize: {
+    needs: ['pictures', 'read'],
+    code: `// Resize image: the picture in one of the size asked for, placed as the node
+// says (apps/data/resizeImage: one that fits is centered, not grown, when
+// contained), and left as drawn: the frame fits it where it is shown.
+export const resize = (c) => {
+  const v = pictureOf(c.image)
+  const w = read(c.width, 'i', 0)
+  const h = read(c.height, 'i', 0)
+  let fit = read(c.scalingMode, 's', 'contain')
+  if (fit == 'contain' && v.width <= w && v.height <= h) fit = 'center'
+  return api.placeImage(v, { into: api.picture(w, h), placement: fit, blend: 'overwrite', fit: false })
+}
+`,
+  },
+  rotate: {
+    needs: ['pictures', 'read'],
+    code: `// Rotate image: the picture turned about its middle (frameos.picture: the app's own code).
+export const rotate = (c) => api.picture(pictureOf(c.image), { rotate: read(c.rotationDegree, 'f', 0) })
+`,
+  },
+  opacity: {
+    needs: ['pictures', 'read'],
+    code: `// Opacity: from a flow, what is in the room made that much clearer; asked for
+// its picture, a copy of the one it is given (a clear one without).
+export const fade = (c) => api.fade(onto(), read(c.opacity, 'f', 1), room || undefined)
+export const opacity = (c) => (c.image == null ? blank() : api.picture(pictureOf(c.image), { opacity: read(c.opacity, 'f', 1) }))
 `,
   },
   split: {
@@ -612,28 +680,33 @@ export const svg = (c) => {
     needs: ['paint', 'read'],
     code: `// Render Text: the node's text in its room, drawn by the Text app's own code
 // (frameos.text). No text draws nothing, and takes no canvas for it.
-export const text = (c) =>
-  read(c.text, 's', '') !== '' &&
-  api.text(onto(), {
-    text: read(c.text, 's', ''),
-    richText: read(c.richText, 's', 'disabled'),
-    position: read(c.position, 's', 'center'),
-    vAlign: read(c.vAlign, 's', 'middle'),
-    offsetX: read(c.offsetX, 'f', 0),
-    offsetY: read(c.offsetY, 'f', 0),
-    padding: read(c.padding, 'f', 10),
-    font: read(c.font, 's', ''),
-    fontColor: read(c.fontColor, 's', '#ffffff'),
-    fontSize: read(c.fontSize, 'f', 32),
-    borderColor: read(c.borderColor, 's', '#000000'),
-    borderWidth: read(c.borderWidth, 'i', 2),
-    overflow: read(c.overflow, 's', 'fit-bounds'),
-    ...box(),
-  })
+const words = (c) => ({
+  text: read(c.text, 's', ''),
+  richText: read(c.richText, 's', 'disabled'),
+  position: read(c.position, 's', 'center'),
+  vAlign: read(c.vAlign, 's', 'middle'),
+  offsetX: read(c.offsetX, 'f', 0),
+  offsetY: read(c.offsetY, 'f', 0),
+  padding: read(c.padding, 'f', 10),
+  font: read(c.font, 's', ''),
+  fontColor: read(c.fontColor, 's', '#ffffff'),
+  fontSize: read(c.fontSize, 'f', 32),
+  borderColor: read(c.borderColor, 's', '#000000'),
+  borderWidth: read(c.borderWidth, 'i', 2),
+  overflow: read(c.overflow, 's', 'fit-bounds'),
+})
+export const text = (c) => read(c.text, 's', '') !== '' && api.text(onto(), { ...words(c), ...box() })
 `,
   },
-  download: {
-    needs: ['frameosForP', 'read'],
+  textPicture: {
+    needs: ['text'],
+    code: `// Render Text asked for its picture: the text alone in one cropped to its
+// letters, set as it would be in the room (frameos.text with no canvas).
+export const textPicture = (c) => api.text({ ...words(c), box: [0, 0, here()[2], here()[3]] })
+`,
+  },
+  errorPicture: {
+    needs: ['paint', 'put'],
     code: `// An error as the picture a built-in app answered with (utils/image.nim
 // writeError): its words in the middle of a white room, sized by the room.
 export const errorPicture = (message) => {
@@ -646,7 +719,17 @@ export const errorPicture = (message) => {
     message.split('\\n').map((line) => el('', line))
   )
 }
-// Download Image: the picture at a URL, placed as the image node it feeds says.
+// Render Image with no picture wired: its error in words where the picture
+// would be, as the app drew it, and in the log.
+export const noImage = () => {
+  api.error('Error rendering image: No image provided.')
+  put(errorPicture('Error rendering image: No image provided.'))
+}
+`,
+  },
+  download: {
+    needs: ['frameosForP', 'read', 'errorPicture'],
+    code: `// Download Image: the picture at a URL, placed as the image node it feeds says.
 export const download = (fit, c) => {
   const was = fitNow
   fitNow = fit || ''
@@ -737,21 +820,25 @@ export const match = (...want) => {
     needs: ['base'],
     code: `// A node's cache: its value while its seconds, its expression's value and its
 // inputs (each when the node keys on it) say it is still good. It goes with
-// the interpreter. A picture the runtime holds for one render is never kept.
+// the interpreter. A picture the runtime holds for one render is good for
+// that render (\`pass\`): one picture for every node that takes it, as the
+// graph handed them the one it kept, and made again at the next. One a fetch
+// put straight into its node's room of the canvas (\`placed\`) is no picture
+// to hand on.
 const kept = {}
 export const cached = (id, seconds, expr, key, make) => {
   const k = kept[id]
   const now = Date.now()
   if (
     k &&
-    (seconds == null || now <= k.at + seconds * 1000) &&
+    (k.pass ? k.pass == pass : seconds == null || now <= k.at + seconds * 1000) &&
     (expr === undefined || k.expr === expr) &&
     (key === undefined || k.key === key)
   )
     return k.value
   const value = make()
-  if (value != null && value.__frameosType == 'imageRef') delete kept[id]
-  else kept[id] = { at: now, expr, key, value }
+  const held = value != null && value.__frameosType == 'imageRef'
+  kept[id] = { at: now, expr, key, value, pass: held ? (value.id === placed ? -1 : pass) : 0 }
   return value
 }
 `,
@@ -920,12 +1007,23 @@ export function graphToApp(scene: any): GraphToAppResult {
     return list.filter((i) => !i.inline && byId[i.source]).concat(list.filter((i) => i.inline))
   }
 
+  /** Whether a node's value is wired into another node. */
+  const handedOn = (id: string): boolean =>
+    [appInputs, codeInputs].some((table) =>
+      Object.keys(table).some((target) => (table[target] || []).some((i) => !i.inline && i.source === id))
+    )
+  /** What an image node places its picture under beside a placement: an offset, a blend mode, set or wired. */
+  const placedUnder = (node: GraphNode): boolean =>
+    ['offsetX', 'offsetY'].some((key) => node.config[key] !== undefined && Number(node.config[key]) !== 0) ||
+    (typeof node.config.blendMode === 'string' && ['', 'normal'].indexOf(node.config.blendMode) < 0) ||
+    (appInputs[node.id] || []).some((i) => ['offsetX', 'offsetY', 'blendMode'].indexOf(i.field) >= 0)
   /**
    * Whether the scene draws more than one picture of an app's own: a split, a
-   * built-in app that draws, a scene, a download, a second image node. Its
-   * helpers are the painter's (a room each, what was drawn kept in order);
-   * any other scene gets the few lines that return its one picture, and no
-   * text to parse at every start for what it never draws.
+   * built-in app that draws, a scene, a download, a second image node, a
+   * picture made to be handed on, an image node with an offset or a blend
+   * mode. Its helpers are the painter's (a room each, what was drawn kept in
+   * order); any other scene gets the few lines that return its one picture,
+   * and no text to parse at every start for what it never draws.
    */
   const painted =
     nodes.filter((node) => node.type === 'app' && node.keyword === 'render/image').length > 1 ||
@@ -934,6 +1032,8 @@ export function graphToApp(scene: any): GraphToAppResult {
         node.type === 'scene' ||
         (node.type === 'app' &&
           (node.keyword === 'data/downloadImage' ||
+            PICTURES.indexOf(node.keyword) >= 0 ||
+            (node.keyword === 'render/image' && (placedUnder(node) || handedOn(node.id))) ||
             (node.keyword !== 'render/image' && DRAWING.indexOf(node.keyword) >= 0)))
     )
 
@@ -1104,15 +1204,18 @@ export function graphToApp(scene: any): GraphToAppResult {
   let sole = true
   const draws = (node: GraphNode): boolean =>
     node.type === 'scene' || (node.type === 'app' && !modules[node.id] && DRAWING.indexOf(node.keyword) >= 0)
-  /** What a built-in node that draws does not take as an app yet. */
-  const plainOnly = (node: GraphNode, isValue: boolean): void => {
-    if (isValue) fail(node, `${node.keyword} used for its value (a picture handed on): not written as an app yet.`)
-    const into = node.config.inputImage
-    if (
-      (into !== undefined && into !== '' && into !== null) ||
-      (appInputs[node.id] || []).some((i) => i.field === 'inputImage')
-    )
-      fail(node, `${node.keyword} into a picture of its own (inputImage): not written as an app yet.`)
+  /** A node's inputs but the picture it would draw into: `inputImage` is read only when the node is asked for its picture. */
+  const drawnInputs = (node: GraphNode, without = 'inputImage'): GraphInput[] =>
+    (appInputs[node.id] || []).filter((i) => i.field !== without)
+  /**
+   * `const value_<n> = …` for a node that draws, asked for its picture: what
+   * `draw` draws, in the picture wired into its `inputImage`, or in a clear
+   * one as large as the room it is asked in (as the app's get() made one).
+   */
+  const drawnValue = (node: GraphNode, draw: string): string => {
+    const target = (appInputs[node.id] || []).filter((i) => i.field === 'inputImage' && (i.inline || byId[i.source]))[0]
+    const picture = target ? producer(target) : `${use('pictures', 'blank')}()`
+    return valueOf(node, '', '', () => `${use('pictures', 'into')}(${picture}, () => ${draw})`)
   }
   const emit = (node: GraphNode): void => {
     const lines: string[] = [label(node)]
@@ -1192,40 +1295,46 @@ export function graphToApp(scene: any): GraphToAppResult {
         )
       }
     } else if (node.type === 'app' && node.keyword === 'render/image') {
-      if (isValue) fail(node, 'Render Image used for its value (a picture handed on): not written as an app yet.')
       let picture = '() => null'
       let fit = lit(
         typeof node.config.placement === 'string' && node.config.placement ? node.config.placement : 'cover'
       )
+      // What it is placed under: the offsets and the blend mode the node set or has wired.
+      const under: Record<string, string> = {}
+      for (const key of ['offsetX', 'offsetY']) {
+        const n = Number(node.config[key])
+        if (node.config[key] !== undefined && n !== 0 && !isNaN(n)) under[key] = String(n)
+      }
+      if (typeof node.config.blendMode === 'string' && ['', 'normal'].indexOf(node.config.blendMode) < 0)
+        under.blend = lit(node.config.blendMode)
+      let wired = false
       for (const input of ordered(appInputs[node.id])) {
         if (input.field === 'image' && input.inline) picture = `() => ${producer(input)}`
         else if (input.field === 'image') {
           // The node that makes the picture is told the placement (helpers `call`).
           valueNodes[input.source] = true
           picture = `value_${nodeOf(input.source).n}`
-        } else if (input.field === 'placement') fit = `${use('typed')}('string', ${producer(input)})`
-        else fail(node, `Render Image with its "${input.field}" wired: not written as an app yet.`)
+        } else if (input.field === 'inputImage') continue
+        else if (['placement', 'offsetX', 'offsetY', 'blendMode'].indexOf(input.field) >= 0) {
+          wired = true
+          if (input.field === 'placement') fit = `${use('typed')}('string', ${producer(input)})`
+          else if (input.field === 'blendMode') under.blend = `${use('typed')}('string', ${producer(input)})`
+          else under[input.field] = `${use('typed')}('integer', ${producer(input)})`
+        } else fail(node, `Render Image with its "${input.field}" wired: not written as an app yet.`)
       }
-      if (fit[0] === '"' && FITS.indexOf(JSON.parse(fit)) < 0) {
-        fail(node, `Render Image with the placement ${fit}: not written as an app yet.`)
-      }
-      for (const key of ['offsetX', 'offsetY']) {
-        if (node.config[key] !== undefined && Number(node.config[key]) !== 0) {
-          fail(node, `Render Image with ${key}: not written as an app yet.`)
-        }
-      }
-      const blend = node.config.blendMode
-      if (blend !== undefined && blend !== 'normal' && blend !== '') {
-        fail(node, `Render Image with the blend mode "${blend}": not written as an app yet.`)
-      }
-      const into = node.config.inputImage
-      if (into !== undefined && into !== '' && into !== null) {
-        fail(node, 'Render Image into a picture of its own (inputImage): not written as an app yet.')
-      }
-      const place = painted
-        ? `${use('imageP', 'image')}(${fit}, ${picture}${sole ? ', true' : ''})`
-        : `${use('image')}(${fit}, ${picture})`
-      lines.push(fn(`flow_${node.n}`, [place, after()]))
+      const keys = Object.keys(under)
+      const o = keys.length > 0 ? `{ ${keys.map((key) => `${key}: ${under[key]}`).join(', ')} }` : ''
+      // SVG and a UI under an offset or a blend mode are drawn into a picture first (helpers `pictureOf`).
+      if (o) use('pictures')
+      const place = (alone: boolean): string =>
+        !painted
+          ? `${use('image')}(${fit}, ${picture})`
+          : picture === '() => null'
+            ? `${use('errorPicture', 'noImage')}()`
+            : `${use('imageP', 'image')}(${fit}, ${picture}${o ? `, ${alone}, ${o}` : alone ? ', true' : ''})`
+      // Asked for its picture: placed in the one wired into `inputImage`, or in a clear one (drawnValue).
+      if (isValue) lines.push(drawnValue(node, place(false)))
+      if (isFlow) lines.push(fn(`flow_${node.n}`, [stepped(place(sole), wired ? 'wired' : ''), after()]))
     } else if (node.type === 'app' && LOGIC_APPS.indexOf(node.keyword) >= 0) {
       if (isValue) fail(node, `${node.keyword} used for a value: it has none.`)
       const inputs = inputsOf(appInputs[node.id])
@@ -1263,7 +1372,6 @@ export function graphToApp(scene: any): GraphToAppResult {
       lines.push(valueOf(node, '', inputs, (given) => `make_${node.n}(${over(lit(node.config), given)})`))
       if (isFlow) lines.push(fn(`flow_${node.n}`, [stepped(`value_${node.n}()`, inputs), after()]))
     } else if (node.type === 'app' && node.keyword === 'render/split') {
-      plainOnly(node, isValue)
       const cells: string[] = []
       const config: Record<string, any> = {}
       let other = 'null'
@@ -1276,14 +1384,15 @@ export function graphToApp(scene: any): GraphToAppResult {
           if (target) other = target
         } else config[key] = node.config[key]
       }
-      const c = steppedConfig(lit(config), inputsOf(appInputs[node.id]))
-      lines.push(fn(`flow_${node.n}`, [`${use('split')}(${c}, { ${cells.join(', ')} }, ${other})`, after()]))
+      const c = steppedConfig(lit(config), inputsOf(drawnInputs(node)))
+      const cut = `${use('split')}(${c}, { ${cells.join(', ')} }, ${other})`
+      if (isValue) lines.push(drawnValue(node, cut))
+      if (isFlow) lines.push(fn(`flow_${node.n}`, [cut, after()]))
     } else if (
       node.type === 'app' &&
       ['render/text', 'render/color', 'render/gradient', 'render/svg'].indexOf(node.keyword) >= 0
     ) {
-      plainOnly(node, isValue)
-      const inputs = inputsOf(appInputs[node.id])
+      const inputs = inputsOf(drawnInputs(node))
       const c = over(lit(node.config), inputs)
       if (node.keyword === 'render/svg') {
         for (const key of ['offsetX', 'offsetY']) {
@@ -1295,7 +1404,46 @@ export function graphToApp(scene: any): GraphToAppResult {
           fail(node, `Render SVG with the blend mode "${blend}": not written as an app yet.`)
       }
       const call = `${use(node.keyword === 'render/color' ? 'fill' : node.keyword.slice(7))}(${c})`
-      lines.push(fn(`flow_${node.n}`, [stepped(call, inputs), after()]))
+      if (isValue) {
+        // Text handed no picture to draw into answers with its letters alone, cropped (helpers `textPicture`).
+        const alone =
+          node.keyword === 'render/text' && !(appInputs[node.id] || []).some((i) => i.field === 'inputImage')
+        lines.push(
+          alone
+            ? valueOf(node, '', inputs, (given) => `${use('textPicture')}(${over(lit(node.config), given)})`)
+            : drawnValue(node, call)
+        )
+      }
+      if (isFlow) lines.push(fn(`flow_${node.n}`, [stepped(call, inputs), after()]))
+    } else if (node.type === 'app' && node.keyword === 'render/opacity') {
+      // From a flow it fades its room and reads no picture; asked for its picture, a copy of the one it is given.
+      const c = over(lit(node.config), inputsOf(drawnInputs(node, 'image')))
+      if (isValue) {
+        const inputs = inputsOf(appInputs[node.id])
+        lines.push(valueOf(node, '', inputs, (given) => `${use('opacity')}(${over(lit(node.config), given)})`))
+      }
+      if (isFlow)
+        lines.push(
+          fn(`flow_${node.n}`, [
+            stepped(`${use('opacity', 'fade')}(${c})`, inputsOf(drawnInputs(node, 'image'))),
+            after(),
+          ])
+        )
+    } else if (node.type === 'app' && PICTURES.indexOf(node.keyword) >= 0) {
+      const inputs = inputsOf(appInputs[node.id])
+      const config: Record<string, any> = { ...node.config }
+      let make = node.keyword === 'data/resizeImage' ? 'resize' : 'rotate'
+      let flow = ''
+      if (node.keyword === 'data/newImage') {
+        make = 'newImage'
+        // What its flow draws is drawn into the picture (helpers `into`).
+        if (typeof config.renderNext === 'string') flow = flowCall(config.renderNext).slice(0, -2)
+        delete config.renderNext
+      }
+      lines.push(
+        valueOf(node, '', inputs, (given) => `${use(make)}(${over(lit(config), given)}${flow ? `, ${flow}` : ''})`)
+      )
+      if (isFlow) lines.push(fn(`flow_${node.n}`, [stepped(`value_${node.n}()`, inputs), after()]))
     } else if (node.type === 'app' && node.keyword === 'data/downloadImage') {
       const key = node.config.metadataStateKey
       if (

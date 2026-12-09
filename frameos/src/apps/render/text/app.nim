@@ -101,19 +101,9 @@ proc get*(self: App, context: ExecutionContext): Image =
     else:
       self.ensureLayout(self.frameConfig.renderWidth(), self.frameConfig.renderHeight())
 
+    # The picture is utils/text textPicture: an app's own frameos.text with
+    # no canvas is made by the same call (the layout just set is the one it draws).
     let lay = self.layout.get()
-    # Compute a tightly-cropped image size around the laid out text (ignoring padding),
-    # same behavior as before but via utils helpers.
-    let br = layoutBounds(lay.textTypeset)
-    let tl = layoutBoundsTopLeft(lay.textTypeset)
-    let border = lay.scaledBorder()
-    # Bounded: a huge font size or border is a scene-supplied allocation.
-    let (outW, outH) = boundedRequestedDimensions((br.x - tl.x).int + border, (br.y - tl.y).int + border)
-    let output = newImage(outW, outH)
-
-    # Offset so that the top-left of the layout sits at ~border/2 inset.
-    let (dx, dy) = self.offsets()
-    let ox = ceil(border.float / 2) - tl.x + dx
-    let oy = ceil(border.float / 2) - tl.y + dy
-    discard self.renderText(context, output, ox, oy)
-    return output
+    result = self.layouts.textPicture(self.toOptions(lay.width, lay.height), lay.width, lay.height,
+      self.appConfig.offsetX, self.appConfig.offsetY)
+    self.logStroke(lay)

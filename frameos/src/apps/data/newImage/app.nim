@@ -27,17 +27,9 @@ proc get*(self: App, context: ExecutionContext): Image =
                   context.image.height
                 else:
                   self.frameConfig.renderHeight()
-  # A scene-supplied size is a request, not an allocation: the same ceiling a
-  # decoded image gets (a failed Nim allocation is rawQuit(1), the whole frame).
-  let (boundedWidth, boundedHeight) = boundedRequestedDimensions(width, height)
-  let image = newImage(boundedWidth, boundedHeight)
-  if self.appConfig.opacity != 1.0:
-    var color = Color(r: self.appConfig.color.r, g: self.appConfig.color.g, b: self.appConfig.color.b,
-        a: float32(self.appConfig.opacity))
-    image.fill(color)
-  elif self.appConfig.opacity != 0.0:
-    image.fill(self.appConfig.color)
-
+  # The picture itself is utils/image filledImage: an app's own
+  # frameos.picture is made by the same call.
+  let image = filledImage(width, height, self.appConfig.color, self.appConfig.opacity)
   if self.appConfig.renderNext != 0.NodeId:
     var nextContext = ExecutionContext(
         scene: context.scene,

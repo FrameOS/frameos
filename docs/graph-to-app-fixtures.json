@@ -4607,11 +4607,13 @@
           "event": "render"
         }
       ]
-    }
-  ],
-  "refused": [
+    },
     {
-      "name": "text drawn into a picture that is handed on",
+      "name": "text asked for its picture: its letters alone, placed by the image node",
+      "frame": {
+        "width": 200,
+        "height": 120
+      },
       "scene": {
         "id": "tests/graph-to-app/textValue",
         "name": "Text value",
@@ -4635,7 +4637,7 @@
             "type": "app",
             "data": {
               "config": {
-                "placement": "stretch"
+                "placement": "center"
               },
               "keyword": "render/image"
             }
@@ -4645,7 +4647,8 @@
             "type": "app",
             "data": {
               "config": {
-                "text": "Hello"
+                "text": "Hello",
+                "fontSize": "18"
               },
               "keyword": "render/text"
             }
@@ -4668,15 +4671,1355 @@
           }
         ]
       },
-      "kinds": [
-        "render/text"
+      "steps": [
+        {
+          "event": "render"
+        }
       ]
     },
     {
-      "name": "a split of a picture handed in",
+      "name": "a split of a picture handed in, and the picture placed",
+      "frame": {
+        "width": 200,
+        "height": 120
+      },
       "scene": {
         "id": "tests/graph-to-app/splitInput",
         "name": "Split input",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "split",
+            "type": "app",
+            "data": {
+              "config": {
+                "rows": "2"
+              },
+              "keyword": "render/split"
+            }
+          },
+          {
+            "id": "new",
+            "type": "app",
+            "data": {
+              "config": {
+                "width": "80",
+                "height": "60",
+                "color": "#202020"
+              },
+              "keyword": "data/newImage"
+            }
+          },
+          {
+            "id": "fill",
+            "type": "app",
+            "data": {
+              "config": {
+                "color": "#ff0000"
+              },
+              "keyword": "render/color"
+            }
+          },
+          {
+            "id": "other",
+            "type": "app",
+            "data": {
+              "config": {
+                "color": "#00ff00"
+              },
+              "keyword": "render/color"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>image",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split>image.image",
+            "source": "split",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "new>split.inputImage",
+            "source": "new",
+            "sourceHandle": "fieldOutput",
+            "target": "split",
+            "targetHandle": "fieldInput/inputImage"
+          },
+          {
+            "id": "split[1][1]>fill",
+            "source": "split",
+            "sourceHandle": "field/render_functions[1][1]",
+            "target": "fill",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[]>other",
+            "source": "split",
+            "sourceHandle": "field/render_function",
+            "target": "other",
+            "targetHandle": "prev"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "every placement of a picture, one a cell",
+      "frame": {
+        "width": 240,
+        "height": 200
+      },
+      "scene": {
+        "id": "tests/graph-to-app/placements",
+        "name": "Placements",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#101010"
+        },
+        "fields": [],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "split",
+            "type": "app",
+            "data": {
+              "config": {
+                "rows": "4",
+                "columns": "4",
+                "gap": "2"
+              },
+              "keyword": "render/split"
+            }
+          },
+          {
+            "id": "new",
+            "type": "app",
+            "data": {
+              "config": {
+                "width": "30",
+                "height": "20",
+                "color": "#c04020"
+              },
+              "keyword": "data/newImage"
+            }
+          },
+          {
+            "id": "tall",
+            "type": "app",
+            "data": {
+              "config": {
+                "width": "20",
+                "height": "90",
+                "color": "#2040c0"
+              },
+              "keyword": "data/newImage"
+            }
+          },
+          {
+            "id": "at0",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "top-left"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "at1",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "top-center"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "at2",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "top-right"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "at3",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center-left"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "at4",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "at5",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center-right"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "at6",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "bottom-left"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "at7",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "bottom-center"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "at8",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "bottom-right"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "at9",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "tiled"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "at10",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "cover"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "at11",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "contain"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "at12",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "stretch"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "big",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "bigCorner",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "bottom-right"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "bigCover",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "cover"
+              },
+              "keyword": "render/image"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>split",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "split",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[1][1]>at0",
+            "source": "split",
+            "sourceHandle": "field/render_functions[1][1]",
+            "target": "at0",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[1][2]>at1",
+            "source": "split",
+            "sourceHandle": "field/render_functions[1][2]",
+            "target": "at1",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[1][3]>at2",
+            "source": "split",
+            "sourceHandle": "field/render_functions[1][3]",
+            "target": "at2",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[1][4]>at3",
+            "source": "split",
+            "sourceHandle": "field/render_functions[1][4]",
+            "target": "at3",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[2][1]>at4",
+            "source": "split",
+            "sourceHandle": "field/render_functions[2][1]",
+            "target": "at4",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[2][2]>at5",
+            "source": "split",
+            "sourceHandle": "field/render_functions[2][2]",
+            "target": "at5",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[2][3]>at6",
+            "source": "split",
+            "sourceHandle": "field/render_functions[2][3]",
+            "target": "at6",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[2][4]>at7",
+            "source": "split",
+            "sourceHandle": "field/render_functions[2][4]",
+            "target": "at7",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[3][1]>at8",
+            "source": "split",
+            "sourceHandle": "field/render_functions[3][1]",
+            "target": "at8",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[3][2]>at9",
+            "source": "split",
+            "sourceHandle": "field/render_functions[3][2]",
+            "target": "at9",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[3][3]>at10",
+            "source": "split",
+            "sourceHandle": "field/render_functions[3][3]",
+            "target": "at10",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[3][4]>at11",
+            "source": "split",
+            "sourceHandle": "field/render_functions[3][4]",
+            "target": "at11",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[4][1]>at12",
+            "source": "split",
+            "sourceHandle": "field/render_functions[4][1]",
+            "target": "at12",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "new>at0.image",
+            "source": "new",
+            "sourceHandle": "fieldOutput",
+            "target": "at0",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "new>at1.image",
+            "source": "new",
+            "sourceHandle": "fieldOutput",
+            "target": "at1",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "new>at2.image",
+            "source": "new",
+            "sourceHandle": "fieldOutput",
+            "target": "at2",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "new>at3.image",
+            "source": "new",
+            "sourceHandle": "fieldOutput",
+            "target": "at3",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "new>at4.image",
+            "source": "new",
+            "sourceHandle": "fieldOutput",
+            "target": "at4",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "new>at5.image",
+            "source": "new",
+            "sourceHandle": "fieldOutput",
+            "target": "at5",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "new>at6.image",
+            "source": "new",
+            "sourceHandle": "fieldOutput",
+            "target": "at6",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "new>at7.image",
+            "source": "new",
+            "sourceHandle": "fieldOutput",
+            "target": "at7",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "new>at8.image",
+            "source": "new",
+            "sourceHandle": "fieldOutput",
+            "target": "at8",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "new>at9.image",
+            "source": "new",
+            "sourceHandle": "fieldOutput",
+            "target": "at9",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "new>at10.image",
+            "source": "new",
+            "sourceHandle": "fieldOutput",
+            "target": "at10",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "new>at11.image",
+            "source": "new",
+            "sourceHandle": "fieldOutput",
+            "target": "at11",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "new>at12.image",
+            "source": "new",
+            "sourceHandle": "fieldOutput",
+            "target": "at12",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "split[4][2]>big",
+            "source": "split",
+            "sourceHandle": "field/render_functions[4][2]",
+            "target": "big",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[4][3]>bigCorner",
+            "source": "split",
+            "sourceHandle": "field/render_functions[4][3]",
+            "target": "bigCorner",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[4][4]>bigCover",
+            "source": "split",
+            "sourceHandle": "field/render_functions[4][4]",
+            "target": "bigCover",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "tall>big.image",
+            "source": "tall",
+            "sourceHandle": "fieldOutput",
+            "target": "big",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "tall>bigCorner.image",
+            "source": "tall",
+            "sourceHandle": "fieldOutput",
+            "target": "bigCorner",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "tall>bigCover.image",
+            "source": "tall",
+            "sourceHandle": "fieldOutput",
+            "target": "bigCover",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "every blend mode over a gradient, one a cell, the picture half clear",
+      "frame": {
+        "width": 240,
+        "height": 200
+      },
+      "scene": {
+        "id": "tests/graph-to-app/blends",
+        "name": "Blends",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "back",
+            "type": "app",
+            "data": {
+              "config": {
+                "startColor": "#ffffff",
+                "endColor": "#203060",
+                "angle": "0"
+              },
+              "keyword": "render/gradient"
+            }
+          },
+          {
+            "id": "split",
+            "type": "app",
+            "data": {
+              "config": {
+                "rows": "4",
+                "columns": "5"
+              },
+              "keyword": "render/split"
+            }
+          },
+          {
+            "id": "new",
+            "type": "app",
+            "data": {
+              "config": {
+                "width": "30",
+                "height": "24",
+                "color": "#40c080",
+                "opacity": "0.6"
+              },
+              "keyword": "data/newImage"
+            }
+          },
+          {
+            "id": "b0",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center",
+                "blendMode": "normal"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "b1",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center",
+                "blendMode": "overwrite"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "b2",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center",
+                "blendMode": "darken"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "b3",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center",
+                "blendMode": "multiply"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "b4",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center",
+                "blendMode": "color-burn"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "b5",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center",
+                "blendMode": "lighten"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "b6",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center",
+                "blendMode": "screen"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "b7",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center",
+                "blendMode": "color-dodge"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "b8",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center",
+                "blendMode": "overlay"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "b9",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center",
+                "blendMode": "soft-light"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "b10",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center",
+                "blendMode": "hard-light"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "b11",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center",
+                "blendMode": "difference"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "b12",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center",
+                "blendMode": "exclusion"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "b13",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center",
+                "blendMode": "hue"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "b14",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center",
+                "blendMode": "saturation"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "b15",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center",
+                "blendMode": "color"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "b16",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center",
+                "blendMode": "luminosity"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "b17",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center",
+                "blendMode": "mask"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "b18",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center",
+                "blendMode": "inverse-mask"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "b19",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center",
+                "blendMode": "exclude-mask"
+              },
+              "keyword": "render/image"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>back",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "back",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "back>split",
+            "source": "back",
+            "sourceHandle": "next",
+            "target": "split",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[1][1]>b0",
+            "source": "split",
+            "sourceHandle": "field/render_functions[1][1]",
+            "target": "b0",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[1][2]>b1",
+            "source": "split",
+            "sourceHandle": "field/render_functions[1][2]",
+            "target": "b1",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[1][3]>b2",
+            "source": "split",
+            "sourceHandle": "field/render_functions[1][3]",
+            "target": "b2",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[1][4]>b3",
+            "source": "split",
+            "sourceHandle": "field/render_functions[1][4]",
+            "target": "b3",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[1][5]>b4",
+            "source": "split",
+            "sourceHandle": "field/render_functions[1][5]",
+            "target": "b4",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[2][1]>b5",
+            "source": "split",
+            "sourceHandle": "field/render_functions[2][1]",
+            "target": "b5",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[2][2]>b6",
+            "source": "split",
+            "sourceHandle": "field/render_functions[2][2]",
+            "target": "b6",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[2][3]>b7",
+            "source": "split",
+            "sourceHandle": "field/render_functions[2][3]",
+            "target": "b7",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[2][4]>b8",
+            "source": "split",
+            "sourceHandle": "field/render_functions[2][4]",
+            "target": "b8",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[2][5]>b9",
+            "source": "split",
+            "sourceHandle": "field/render_functions[2][5]",
+            "target": "b9",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[3][1]>b10",
+            "source": "split",
+            "sourceHandle": "field/render_functions[3][1]",
+            "target": "b10",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[3][2]>b11",
+            "source": "split",
+            "sourceHandle": "field/render_functions[3][2]",
+            "target": "b11",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[3][3]>b12",
+            "source": "split",
+            "sourceHandle": "field/render_functions[3][3]",
+            "target": "b12",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[3][4]>b13",
+            "source": "split",
+            "sourceHandle": "field/render_functions[3][4]",
+            "target": "b13",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[3][5]>b14",
+            "source": "split",
+            "sourceHandle": "field/render_functions[3][5]",
+            "target": "b14",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[4][1]>b15",
+            "source": "split",
+            "sourceHandle": "field/render_functions[4][1]",
+            "target": "b15",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[4][2]>b16",
+            "source": "split",
+            "sourceHandle": "field/render_functions[4][2]",
+            "target": "b16",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[4][3]>b17",
+            "source": "split",
+            "sourceHandle": "field/render_functions[4][3]",
+            "target": "b17",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[4][4]>b18",
+            "source": "split",
+            "sourceHandle": "field/render_functions[4][4]",
+            "target": "b18",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[4][5]>b19",
+            "source": "split",
+            "sourceHandle": "field/render_functions[4][5]",
+            "target": "b19",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "new>b0.image",
+            "source": "new",
+            "sourceHandle": "fieldOutput",
+            "target": "b0",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "new>b1.image",
+            "source": "new",
+            "sourceHandle": "fieldOutput",
+            "target": "b1",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "new>b2.image",
+            "source": "new",
+            "sourceHandle": "fieldOutput",
+            "target": "b2",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "new>b3.image",
+            "source": "new",
+            "sourceHandle": "fieldOutput",
+            "target": "b3",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "new>b4.image",
+            "source": "new",
+            "sourceHandle": "fieldOutput",
+            "target": "b4",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "new>b5.image",
+            "source": "new",
+            "sourceHandle": "fieldOutput",
+            "target": "b5",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "new>b6.image",
+            "source": "new",
+            "sourceHandle": "fieldOutput",
+            "target": "b6",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "new>b7.image",
+            "source": "new",
+            "sourceHandle": "fieldOutput",
+            "target": "b7",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "new>b8.image",
+            "source": "new",
+            "sourceHandle": "fieldOutput",
+            "target": "b8",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "new>b9.image",
+            "source": "new",
+            "sourceHandle": "fieldOutput",
+            "target": "b9",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "new>b10.image",
+            "source": "new",
+            "sourceHandle": "fieldOutput",
+            "target": "b10",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "new>b11.image",
+            "source": "new",
+            "sourceHandle": "fieldOutput",
+            "target": "b11",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "new>b12.image",
+            "source": "new",
+            "sourceHandle": "fieldOutput",
+            "target": "b12",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "new>b13.image",
+            "source": "new",
+            "sourceHandle": "fieldOutput",
+            "target": "b13",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "new>b14.image",
+            "source": "new",
+            "sourceHandle": "fieldOutput",
+            "target": "b14",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "new>b15.image",
+            "source": "new",
+            "sourceHandle": "fieldOutput",
+            "target": "b15",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "new>b16.image",
+            "source": "new",
+            "sourceHandle": "fieldOutput",
+            "target": "b16",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "new>b17.image",
+            "source": "new",
+            "sourceHandle": "fieldOutput",
+            "target": "b17",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "new>b18.image",
+            "source": "new",
+            "sourceHandle": "fieldOutput",
+            "target": "b18",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "new>b19.image",
+            "source": "new",
+            "sourceHandle": "fieldOutput",
+            "target": "b19",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a blend mode and an offset from a field, a placement at a corner under an offset",
+      "frame": {
+        "width": 200,
+        "height": 120
+      },
+      "scene": {
+        "id": "tests/graph-to-app/under",
+        "name": "Under",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [
+          {
+            "name": "blend",
+            "label": "blend",
+            "type": "string",
+            "value": "multiply"
+          },
+          {
+            "name": "dx",
+            "label": "dx",
+            "type": "integer",
+            "value": 6
+          }
+        ],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "back",
+            "type": "app",
+            "data": {
+              "config": {
+                "color": "#c0c0c0"
+              },
+              "keyword": "render/color"
+            }
+          },
+          {
+            "id": "first",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "top-left",
+                "offsetY": "5"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "second",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "bottom-right",
+                "offsetX": "-8",
+                "offsetY": "-4",
+                "blendMode": "normal"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "new",
+            "type": "app",
+            "data": {
+              "config": {
+                "width": "40",
+                "height": "30",
+                "color": "#3060ff"
+              },
+              "keyword": "data/newImage"
+            }
+          },
+          {
+            "id": "blend",
+            "type": "state",
+            "data": {
+              "keyword": "blend"
+            }
+          },
+          {
+            "id": "dx",
+            "type": "state",
+            "data": {
+              "keyword": "dx"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>back",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "back",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "back>first",
+            "source": "back",
+            "sourceHandle": "next",
+            "target": "first",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "first>second",
+            "source": "first",
+            "sourceHandle": "next",
+            "target": "second",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "new>first.image",
+            "source": "new",
+            "sourceHandle": "fieldOutput",
+            "target": "first",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "new>second.image",
+            "source": "new",
+            "sourceHandle": "fieldOutput",
+            "target": "second",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "blend>first.blendMode",
+            "source": "blend",
+            "sourceHandle": "fieldOutput",
+            "target": "first",
+            "targetHandle": "fieldInput/blendMode"
+          },
+          {
+            "id": "dx>first.offsetX",
+            "source": "dx",
+            "sourceHandle": "fieldOutput",
+            "target": "first",
+            "targetHandle": "fieldInput/offsetX"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        },
+        {
+          "event": "setSceneState",
+          "payload": {
+            "state": {
+              "blend": "difference",
+              "dx": 30
+            }
+          }
+        },
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "an offset and a blend mode over an SVG an app drew: drawn into a picture first",
+      "frame": {
+        "width": 200,
+        "height": 120
+      },
+      "scene": {
+        "id": "tests/graph-to-app/blend",
+        "name": "Blend",
         "settings": {
           "execution": "interpreted",
           "refreshInterval": 3600,
@@ -4700,13 +6043,25 @@
             }
           },
           {
-            "id": "split",
+            "id": "back",
             "type": "app",
             "data": {
               "config": {
-                "rows": "2"
+                "color": "#808080"
               },
-              "keyword": "render/split"
+              "keyword": "render/color"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "cover",
+                "blendMode": "multiply",
+                "offsetX": "12"
+              },
+              "keyword": "render/image"
             }
           },
           {
@@ -4716,15 +6071,229 @@
               "config": {},
               "keyword": "bar"
             }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>back",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "back",
+            "targetHandle": "prev"
           },
           {
-            "id": "fill",
+            "id": "back>image",
+            "source": "back",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "bar>image.image",
+            "source": "bar",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a picture placed at a corner, the one picture of its scene",
+      "frame": {
+        "width": 64,
+        "height": 48
+      },
+      "scene": {
+        "id": "tests/graph-to-app/corner",
+        "name": "Corner",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {
+          "bar": {
+            "sources": {
+              "app.ts": "export function get(app, context) {\n  const W = context.imageWidth\n  const H = context.imageHeight\n  const n = Number(app.config.width) || 0\n  return frameos.svg(\n    `<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${W}\" height=\"${H}\" viewBox=\"0 0 ${W} ${H}\">` +\n      `<rect width=\"${W}\" height=\"${H}\" fill=\"${app.config.back}\"/>` +\n      `<rect x=\"0\" y=\"4\" width=\"${n}\" height=\"${H - 8}\" fill=\"${app.config.color}\"/></svg>`\n  )\n}\n",
+              "config.json": "{\"name\": \"Bar\", \"category\": \"data\", \"version\": \"1.0.0\", \"fields\": [{\"name\": \"width\", \"type\": \"integer\", \"value\": \"10\"}, {\"name\": \"color\", \"type\": \"color\", \"value\": \"#ffcc00\"}, {\"name\": \"back\", \"type\": \"color\", \"value\": \"#102030\"}], \"output\": [{\"name\": \"value\", \"type\": \"image\"}]}"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "image",
             "type": "app",
             "data": {
               "config": {
-                "color": "#ff0000"
+                "placement": "top-left"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "bar",
+            "type": "app",
+            "data": {
+              "config": {},
+              "keyword": "bar"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>image",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "bar>image.image",
+            "source": "bar",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a new picture, what its flow draws there, and text drawn into the picture it is handed",
+      "frame": {
+        "width": 200,
+        "height": 120
+      },
+      "scene": {
+        "id": "tests/graph-to-app/newNext",
+        "name": "New next",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "split",
+            "type": "app",
+            "data": {
+              "config": {
+                "columns": "2"
+              },
+              "keyword": "render/split"
+            }
+          },
+          {
+            "id": "left",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "right",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "bottom-right"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "new",
+            "type": "app",
+            "data": {
+              "config": {
+                "width": "70",
+                "height": "50",
+                "color": "#204080"
+              },
+              "keyword": "data/newImage"
+            }
+          },
+          {
+            "id": "inner",
+            "type": "app",
+            "data": {
+              "config": {
+                "rows": "2"
+              },
+              "keyword": "render/split"
+            }
+          },
+          {
+            "id": "top",
+            "type": "app",
+            "data": {
+              "config": {
+                "color": "#ffcc00"
               },
               "keyword": "render/color"
+            }
+          },
+          {
+            "id": "word",
+            "type": "app",
+            "data": {
+              "config": {
+                "text": "hi",
+                "fontSize": "14"
+              },
+              "keyword": "render/text"
+            }
+          },
+          {
+            "id": "label",
+            "type": "app",
+            "data": {
+              "config": {
+                "text": "on it",
+                "fontSize": "12"
+              },
+              "keyword": "render/text"
+            }
+          },
+          {
+            "id": "card",
+            "type": "app",
+            "data": {
+              "config": {
+                "width": "60",
+                "height": "40",
+                "color": "#802020"
+              },
+              "keyword": "data/newImage"
             }
           }
         ],
@@ -4737,25 +6306,820 @@
             "targetHandle": "prev"
           },
           {
-            "id": "bar>split.inputImage",
-            "source": "bar",
+            "id": "split[1][1]>left",
+            "source": "split",
+            "sourceHandle": "field/render_functions[1][1]",
+            "target": "left",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[1][2]>right",
+            "source": "split",
+            "sourceHandle": "field/render_functions[1][2]",
+            "target": "right",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "new>left.image",
+            "source": "new",
             "sourceHandle": "fieldOutput",
-            "target": "split",
+            "target": "left",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "new?inner",
+            "source": "new",
+            "sourceHandle": "field/renderNext",
+            "target": "inner",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "inner[1][1]>top",
+            "source": "inner",
+            "sourceHandle": "field/render_functions[1][1]",
+            "target": "top",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "inner[2][1]>word",
+            "source": "inner",
+            "sourceHandle": "field/render_functions[2][1]",
+            "target": "word",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "label>right.image",
+            "source": "label",
+            "sourceHandle": "fieldOutput",
+            "target": "right",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "card>label.inputImage",
+            "source": "card",
+            "sourceHandle": "fieldOutput",
+            "target": "label",
+            "targetHandle": "fieldInput/inputImage"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "an image node asked for its picture: one picture placed into another, under a mask",
+      "frame": {
+        "width": 200,
+        "height": 120
+      },
+      "scene": {
+        "id": "tests/graph-to-app/masked",
+        "name": "Masked",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "back",
+            "type": "app",
+            "data": {
+              "config": {
+                "color": "#404040"
+              },
+              "keyword": "render/color"
+            }
+          },
+          {
+            "id": "show",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "mask",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center",
+                "blendMode": "mask"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "under",
+            "type": "app",
+            "data": {
+              "config": {
+                "width": "80",
+                "height": "60",
+                "color": "#30a0e0"
+              },
+              "keyword": "data/newImage"
+            }
+          },
+          {
+            "id": "hole",
+            "type": "app",
+            "data": {
+              "config": {
+                "width": "40",
+                "height": "60",
+                "color": "#ffffff"
+              },
+              "keyword": "data/newImage"
+            }
+          },
+          {
+            "id": "plain",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "top-left"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "onNothing",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center"
+              },
+              "keyword": "render/image"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>back",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "back",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "back>show",
+            "source": "back",
+            "sourceHandle": "next",
+            "target": "show",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "show>plain",
+            "source": "show",
+            "sourceHandle": "next",
+            "target": "plain",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "mask>show.image",
+            "source": "mask",
+            "sourceHandle": "fieldOutput",
+            "target": "show",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "hole>mask.image",
+            "source": "hole",
+            "sourceHandle": "fieldOutput",
+            "target": "mask",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "under>mask.inputImage",
+            "source": "under",
+            "sourceHandle": "fieldOutput",
+            "target": "mask",
             "targetHandle": "fieldInput/inputImage"
           },
           {
-            "id": "split[]>fill",
+            "id": "onNothing>plain.image",
+            "source": "onNothing",
+            "sourceHandle": "fieldOutput",
+            "target": "plain",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "hole>onNothing.image",
+            "source": "hole",
+            "sourceHandle": "fieldOutput",
+            "target": "onNothing",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a color, a gradient and SVG asked for their pictures, each as large as the cell that asks",
+      "frame": {
+        "width": 210,
+        "height": 100
+      },
+      "scene": {
+        "id": "tests/graph-to-app/drawnValues",
+        "name": "Drawn values",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "split",
+            "type": "app",
+            "data": {
+              "config": {
+                "columns": "3",
+                "gap": "4"
+              },
+              "keyword": "render/split"
+            }
+          },
+          {
+            "id": "a",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "b",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "c",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "color",
+            "type": "app",
+            "data": {
+              "config": {
+                "color": "#aa3300"
+              },
+              "keyword": "render/color"
+            }
+          },
+          {
+            "id": "gradient",
+            "type": "app",
+            "data": {
+              "config": {
+                "startColor": "#000000",
+                "endColor": "#00ffaa",
+                "angle": "30"
+              },
+              "keyword": "render/gradient"
+            }
+          },
+          {
+            "id": "star",
+            "type": "app",
+            "data": {
+              "config": {
+                "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 100 50\"><defs><linearGradient id=\"a\" gradientUnits=\"userSpaceOnUse\" x1=\"10\" y1=\"0\" x2=\"90\" y2=\"0\"><stop offset=\"0\" stop-color=\"#ff0000\"/><stop offset=\"1\" stop-color=\"#0000ff\"/></linearGradient></defs><rect x=\"10\" y=\"10\" width=\"80\" height=\"30\" fill=\"url(#a)\"/><circle cx=\"50\" cy=\"25\" r=\"12\" fill=\"#ffffff\"/></svg>"
+              },
+              "keyword": "render/svg"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>split",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "split",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[1][1]>a",
             "source": "split",
-            "sourceHandle": "field/render_function",
-            "target": "fill",
+            "sourceHandle": "field/render_functions[1][1]",
+            "target": "a",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[1][2]>b",
+            "source": "split",
+            "sourceHandle": "field/render_functions[1][2]",
+            "target": "b",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[1][3]>c",
+            "source": "split",
+            "sourceHandle": "field/render_functions[1][3]",
+            "target": "c",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "color>a.image",
+            "source": "color",
+            "sourceHandle": "fieldOutput",
+            "target": "a",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "gradient>b.image",
+            "source": "gradient",
+            "sourceHandle": "fieldOutput",
+            "target": "b",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "star>c.image",
+            "source": "star",
+            "sourceHandle": "fieldOutput",
+            "target": "c",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a picture resized, turned and made clearer, and a room faded from a flow",
+      "frame": {
+        "width": 240,
+        "height": 100
+      },
+      "scene": {
+        "id": "tests/graph-to-app/turned",
+        "name": "Turned",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {
+          "bar": {
+            "sources": {
+              "app.ts": "export function get(app, context) {\n  const W = context.imageWidth\n  const H = context.imageHeight\n  const n = Number(app.config.width) || 0\n  return frameos.svg(\n    `<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${W}\" height=\"${H}\" viewBox=\"0 0 ${W} ${H}\">` +\n      `<rect width=\"${W}\" height=\"${H}\" fill=\"${app.config.back}\"/>` +\n      `<rect x=\"0\" y=\"4\" width=\"${n}\" height=\"${H - 8}\" fill=\"${app.config.color}\"/></svg>`\n  )\n}\n",
+              "config.json": "{\"name\": \"Bar\", \"category\": \"data\", \"version\": \"1.0.0\", \"fields\": [{\"name\": \"width\", \"type\": \"integer\", \"value\": \"10\"}, {\"name\": \"color\", \"type\": \"color\", \"value\": \"#ffcc00\"}, {\"name\": \"back\", \"type\": \"color\", \"value\": \"#102030\"}], \"output\": [{\"name\": \"value\", \"type\": \"image\"}]}"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "back",
+            "type": "app",
+            "data": {
+              "config": {
+                "color": "#606060"
+              },
+              "keyword": "render/color"
+            }
+          },
+          {
+            "id": "split",
+            "type": "app",
+            "data": {
+              "config": {
+                "columns": "4"
+              },
+              "keyword": "render/split"
+            }
+          },
+          {
+            "id": "a",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "b",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "c",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "d",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "new",
+            "type": "app",
+            "data": {
+              "config": {
+                "width": "40",
+                "height": "20",
+                "color": "#e0b020"
+              },
+              "keyword": "data/newImage"
+            }
+          },
+          {
+            "id": "bar",
+            "type": "app",
+            "data": {
+              "config": {
+                "width": "30"
+              },
+              "keyword": "bar"
+            }
+          },
+          {
+            "id": "small",
+            "type": "app",
+            "data": {
+              "config": {
+                "width": "30",
+                "height": "30",
+                "scalingMode": "cover"
+              },
+              "keyword": "data/resizeImage"
+            }
+          },
+          {
+            "id": "fits",
+            "type": "app",
+            "data": {
+              "config": {
+                "width": "45",
+                "height": "45",
+                "scalingMode": "contain"
+              },
+              "keyword": "data/resizeImage"
+            }
+          },
+          {
+            "id": "turn",
+            "type": "app",
+            "data": {
+              "config": {
+                "rotationDegree": "90"
+              },
+              "keyword": "data/rotateImage"
+            }
+          },
+          {
+            "id": "faint",
+            "type": "app",
+            "data": {
+              "config": {
+                "opacity": "0.4"
+              },
+              "keyword": "render/opacity"
+            }
+          },
+          {
+            "id": "fade",
+            "type": "app",
+            "data": {
+              "config": {
+                "opacity": "0.5"
+              },
+              "keyword": "render/opacity"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>back",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "back",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "back>split",
+            "source": "back",
+            "sourceHandle": "next",
+            "target": "split",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[1][1]>a",
+            "source": "split",
+            "sourceHandle": "field/render_functions[1][1]",
+            "target": "a",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[1][2]>b",
+            "source": "split",
+            "sourceHandle": "field/render_functions[1][2]",
+            "target": "b",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[1][3]>c",
+            "source": "split",
+            "sourceHandle": "field/render_functions[1][3]",
+            "target": "c",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[1][4]>d",
+            "source": "split",
+            "sourceHandle": "field/render_functions[1][4]",
+            "target": "d",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "bar>small.image",
+            "source": "bar",
+            "sourceHandle": "fieldOutput",
+            "target": "small",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "small>a.image",
+            "source": "small",
+            "sourceHandle": "fieldOutput",
+            "target": "a",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "new>fits.image",
+            "source": "new",
+            "sourceHandle": "fieldOutput",
+            "target": "fits",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "fits>b.image",
+            "source": "fits",
+            "sourceHandle": "fieldOutput",
+            "target": "b",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "new>turn.image",
+            "source": "new",
+            "sourceHandle": "fieldOutput",
+            "target": "turn",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "turn>c.image",
+            "source": "turn",
+            "sourceHandle": "fieldOutput",
+            "target": "c",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "new>faint.image",
+            "source": "new",
+            "sourceHandle": "fieldOutput",
+            "target": "faint",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "faint>d.image",
+            "source": "faint",
+            "sourceHandle": "fieldOutput",
+            "target": "d",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "d>fade",
+            "source": "d",
+            "sourceHandle": "next",
+            "target": "fade",
             "targetHandle": "prev"
           }
         ]
       },
-      "kinds": [
-        "render/split"
+      "steps": [
+        {
+          "event": "render"
+        }
       ]
     },
+    {
+      "name": "a cached picture is one picture for every node that takes it in a render",
+      "frame": {
+        "width": 200,
+        "height": 100
+      },
+      "scene": {
+        "id": "tests/graph-to-app/shared",
+        "name": "Shared",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {
+          "counting": {
+            "sources": {
+              "app.ts": "let made = 0\nexport function get(app, context) {\n  made += 1\n  const W = context.imageWidth\n  const H = context.imageHeight\n  return frameos.svg(\n    `<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${W}\" height=\"${H}\" viewBox=\"0 0 ${W} ${H}\">` +\n      `<rect width=\"${W}\" height=\"${H}\" fill=\"#000000\"/><rect width=\"${made * 10}\" height=\"${H}\" fill=\"#00ff00\"/></svg>`\n  )\n}\n",
+              "config.json": "{\"name\": \"Counting\", \"category\": \"data\", \"version\": \"1.0.0\", \"fields\": [], \"output\": [{\"name\": \"value\", \"type\": \"image\"}]}"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "split",
+            "type": "app",
+            "data": {
+              "config": {
+                "columns": "2"
+              },
+              "keyword": "render/split"
+            }
+          },
+          {
+            "id": "left",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "right",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "counting",
+            "type": "app",
+            "data": {
+              "config": {},
+              "cache": {
+                "enabled": true,
+                "durationEnabled": true,
+                "duration": "3600"
+              },
+              "keyword": "counting"
+            }
+          },
+          {
+            "id": "small",
+            "type": "app",
+            "data": {
+              "config": {
+                "width": "40",
+                "height": "30",
+                "scalingMode": "stretch"
+              },
+              "cache": {
+                "enabled": true,
+                "durationEnabled": true,
+                "duration": "3600"
+              },
+              "keyword": "data/resizeImage"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>split",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "split",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[1][1]>left",
+            "source": "split",
+            "sourceHandle": "field/render_functions[1][1]",
+            "target": "left",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[1][2]>right",
+            "source": "split",
+            "sourceHandle": "field/render_functions[1][2]",
+            "target": "right",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "counting>small.image",
+            "source": "counting",
+            "sourceHandle": "fieldOutput",
+            "target": "small",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "small>left.image",
+            "source": "small",
+            "sourceHandle": "fieldOutput",
+            "target": "left",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "small>right.image",
+            "source": "small",
+            "sourceHandle": "fieldOutput",
+            "target": "right",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        },
+        {
+          "event": "render"
+        }
+      ]
+    }
+  ],
+  "refused": [
     {
       "name": "an SVG drawn off its place",
       "scene": {
@@ -4866,24 +7230,17 @@
       ]
     },
     {
-      "name": "a picture placed at a corner",
+      "name": "a picture loaded from the frame's assets",
       "scene": {
-        "id": "tests/graph-to-app/corner",
-        "name": "Corner",
+        "id": "tests/graph-to-app/local",
+        "name": "Local",
         "settings": {
           "execution": "interpreted",
           "refreshInterval": 3600,
           "backgroundColor": "#000000"
         },
         "fields": [],
-        "apps": {
-          "bar": {
-            "sources": {
-              "app.ts": "export function get(app, context) {\n  const W = context.imageWidth\n  const H = context.imageHeight\n  const n = Number(app.config.width) || 0\n  return frameos.svg(\n    `<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${W}\" height=\"${H}\" viewBox=\"0 0 ${W} ${H}\">` +\n      `<rect width=\"${W}\" height=\"${H}\" fill=\"${app.config.back}\"/>` +\n      `<rect x=\"0\" y=\"4\" width=\"${n}\" height=\"${H - 8}\" fill=\"${app.config.color}\"/></svg>`\n  )\n}\n",
-              "config.json": "{\"name\": \"Bar\", \"category\": \"data\", \"version\": \"1.0.0\", \"fields\": [{\"name\": \"width\", \"type\": \"integer\", \"value\": \"10\"}, {\"name\": \"color\", \"type\": \"color\", \"value\": \"#ffcc00\"}, {\"name\": \"back\", \"type\": \"color\", \"value\": \"#102030\"}], \"output\": [{\"name\": \"value\", \"type\": \"image\"}]}"
-            }
-          }
-        },
+        "apps": {},
         "nodes": [
           {
             "id": "render",
@@ -4897,17 +7254,19 @@
             "type": "app",
             "data": {
               "config": {
-                "placement": "top-left"
+                "placement": "stretch"
               },
               "keyword": "render/image"
             }
           },
           {
-            "id": "bar",
+            "id": "there",
             "type": "app",
             "data": {
-              "config": {},
-              "keyword": "bar"
+              "config": {
+                "path": "photos"
+              },
+              "keyword": "data/localImage"
             }
           }
         ],
@@ -4920,8 +7279,8 @@
             "targetHandle": "prev"
           },
           {
-            "id": "bar>image.image",
-            "source": "bar",
+            "id": "there>image.image",
+            "source": "there",
             "sourceHandle": "fieldOutput",
             "target": "image",
             "targetHandle": "fieldInput/image"
@@ -4929,14 +7288,76 @@
         ]
       },
       "kinds": [
-        "render/image"
+        "data/localImage"
       ]
     },
     {
-      "name": "a blend mode",
+      "name": "a QR code",
       "scene": {
-        "id": "tests/graph-to-app/blend",
-        "name": "Blend",
+        "id": "tests/graph-to-app/qr",
+        "name": "QR",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "code",
+            "type": "app",
+            "data": {
+              "config": {
+                "code": "https://frameos.net"
+              },
+              "keyword": "data/qr"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>image",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "code>image.image",
+            "source": "code",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "kinds": [
+        "data/qr"
+      ]
+    },
+    {
+      "name": "a picture zoomed and panned",
+      "scene": {
+        "id": "tests/graph-to-app/zoom",
+        "name": "Zoom",
         "settings": {
           "execution": "interpreted",
           "refreshInterval": 3600,
@@ -4960,14 +7381,11 @@
             }
           },
           {
-            "id": "image",
+            "id": "zoom",
             "type": "app",
             "data": {
-              "config": {
-                "placement": "cover",
-                "blendMode": "multiply"
-              },
-              "keyword": "render/image"
+              "config": {},
+              "keyword": "render/zoomPan"
             }
           },
           {
@@ -4981,23 +7399,23 @@
         ],
         "edges": [
           {
-            "id": "render>image",
+            "id": "render>zoom",
             "source": "render",
             "sourceHandle": "next",
-            "target": "image",
+            "target": "zoom",
             "targetHandle": "prev"
           },
           {
-            "id": "bar>image.image",
+            "id": "bar>zoom.image",
             "source": "bar",
             "sourceHandle": "fieldOutput",
-            "target": "image",
+            "target": "zoom",
             "targetHandle": "fieldInput/image"
           }
         ]
       },
       "kinds": [
-        "render/image"
+        "render/zoomPan"
       ]
     },
     {

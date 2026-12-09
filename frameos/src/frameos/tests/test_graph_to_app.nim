@@ -335,12 +335,27 @@ proc family(scenes: Table[string, JsonNode], scene: JsonNode, into: var seq[Json
     into.add child
     family(scenes, child, into)
 
+proc withDownloads(graph: JsonNode): JsonNode =
+  ## The graph with a download of the test's photo where it loads a local
+  ## image, nil when it loads none. Local image is not written as an app yet
+  ## (docs/graph-to-app.md), and the scenes of the tree that hold Render
+  ## Image's placements and blend modes, resize, rotate and opacity to their
+  ## pixels all load one: with a download in its place they are compared.
+  for node in graph{"nodes"}.getElems():
+    if node{"data", "keyword"}.getStr() != "data/localImage": continue
+    if result.isNil: result = graph.copy()
+  if result.isNil: return
+  for node in result["nodes"]:
+    if node{"data", "keyword"}.getStr() == "data/localImage":
+      node["data"]["keyword"] = %"data/downloadImage"
+      node["data"]["config"] = %*{"url": "https://files.test/photo.png"}
+
 suite "the graphs of e2e/scenes":
   test "every graph the converter writes draws what its program draws":
     var dirs = @["../e2e/scenes"]
     let more = getEnv("FRAMEOS_GRAPH_TO_APP_SCENES")
     if more.len > 0: dirs.add more
-    var compared, asText, unsettled, refused, differs, failing: seq[string]
+    var compared, asText, unsettled, refused, differs, failing, swaps: seq[string]
     var furthest = 0
     var graphs = 0
     var why = initCountTable[string]()
@@ -348,11 +363,22 @@ suite "the graphs of e2e/scenes":
       let scenes = scenesOf(dir)
       for path in sceneFiles(dir):
         let parsed = parseJson(readFile(path))
-        for graph in (if parsed.kind == JArray: parsed.elems else: @[parsed]):
-          if graph.kind != JObject or graph{"nodes"}.isNil or graph["nodes"].len == 0: continue
+        for given in (if parsed.kind == JArray: parsed.elems else: @[parsed]):
+          if given.kind != JObject or given{"nodes"}.isNil or given["nodes"].len == 0: continue
           inc graphs
-          let label = path.splitFile().name & (if parsed.kind == JArray: " / " & graph{"name"}.getStr() else: "")
-          let answer = graphToApp(graph)
+          var graph = given
+          var label = path.splitFile().name & (if parsed.kind == JArray: " / " & graph{"name"}.getStr() else: "")
+          var answer = graphToApp(graph)
+          if answer["scene"].kind != JObject and dir == dirs[0]:
+            # One of the tree's refused for its local image: with a download in its place.
+            let swapped = withDownloads(graph)
+            if not swapped.isNil:
+              let again = graphToApp(swapped)
+              if again["scene"].kind == JObject:
+                graph = swapped
+                answer = again
+                label &= " (a download where it loads a local image)"
+                swaps.add label
           if answer["scene"].kind != JObject:
             refused.add label
             var kinds: seq[string]

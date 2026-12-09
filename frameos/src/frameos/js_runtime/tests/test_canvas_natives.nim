@@ -1,6 +1,10 @@
-import std/[json, strutils, tables, unittest]
+import std/[json, options, strutils, tables, unittest]
 import pixie
 
+import apps/data/newImage/app as new_image_app
+import apps/data/rotateImage/app as rotate_app
+import apps/render/image/app as image_app
+import apps/render/opacity/app as opacity_app
 import apps/render/text/app as text_app
 import frameos/js_runtime/app_runtime
 import frameos/types
@@ -365,6 +369,131 @@ suite "the canvas of the render":
     check canvas[60, 60] == rgbx(0x80, 0x80, 0x80, 255) # the fill: as drawn
     check canvas[150, 60].r > 0xa0 # the picture's light half: lighter
     check canvas[210, 60].r < 0x50 # its dark half: darker
+
+  test "frameos.picture is the New image app's picture, and placeImage with a placement is Render Image":
+    # A picture the size the app asks for, in a color at an opacity, placed
+    # in the canvas at a corner with offsets and under a blend mode: the two
+    # built-in apps, called.
+    for (placement, blend, dx, dy) in [("bottom-right", "normal", -6, -4), ("top-center", "multiply", 0, 3),
+        ("center", "overwrite", 0, 0), ("cover", "screen", 5, 0), ("contain", "normal", 0, 0),
+        ("stretch", "difference", 0, 0), ("tiled", "normal", 7, 9), ("center-left", "mask", 0, 0)]:
+      var ui = newUi("""
+        export function get(app) {
+          const c = app.config
+          const p = frameos.picture(60, 40, '#c08040', 0.75)
+          frameos.clear(p, '#3060ff', [10, 10, 20, 20])
+          return frameos.placeImage(p, { placement: c.placement, offsetX: c.dx, offsetY: c.dy, blend: c.blend })
+        }
+      """, "tests/natives-place")
+      let canvas = newImage(W, H)
+      ui.context = ExecutionContext(scene: ui.scene, event: "render", payload: %*{},
+        hasImage: true, image: canvas, loopIndex: 0, loopKey: ".", nextSleep: -1,
+        decodeTargetImage: canvas, decodeTargetNodeId: 1.NodeId, decodeTargetScalingMode: "stretch",
+        backgroundPending: true, backgroundColor: parseHtmlColor(Ground))
+      let answer = ui.runtime.get(ui.owner, %*{"placement": placement, "blend": blend, "dx": dx, "dy": dy},
+        ui.context).asImage()
+      check answer == canvas
+      let made = new_image_app.get(new_image_app.App(nodeId: 2.NodeId, scene: ui.scene,
+        frameConfig: ui.owner.frameConfig, appConfig: new_image_app.AppConfig(width: 60, height: 40,
+        color: parseHtmlColor("#c08040"), opacity: 0.75)), ExecutionContext(scene: ui.scene))
+      made.view(10, 10, 20, 20).fill(parseHtmlColor("#3060ff").rgbx)
+      let expected = ground()
+      image_app.run(image_app.App(nodeId: 3.NodeId, scene: ui.scene, frameConfig: ui.owner.frameConfig,
+        appConfig: image_app.AppConfig(image: made, placement: placement, offsetX: dx, offsetY: dy,
+        blendMode: blend)), ExecutionContext(scene: ui.scene, image: expected, hasImage: true))
+      checkpoint placement & " " & blend
+      check same(canvas, expected)
+
+  test "a picture placed into a picture, and a picture without a size or a color":
+    var ui = newUi("""
+      export function get() {
+        const whole = frameos.picture()
+        frameos.setState('whole', [whole.width, whole.height])
+        const p = frameos.picture(100, 80, '#102030')
+        const dot = frameos.picture(30, 30, '#ffffff')
+        frameos.setState('same', frameos.placeImage(dot, { into: p, placement: 'bottom-right', offsetX: -5 }) === p)
+        frameos.setState('gone', frameos.placeImage({ id: 99999 }, { into: p, placement: 'center' }))
+        return frameos.placeImage(p, { placement: 'top-left', box: [20, 10, 200, 100] })
+      }
+    """, "tests/natives-into")
+    let canvas = newImage(W, H)
+    discard ui.render(canvas)
+    check ui.scene.state["whole"] == %*[W, H]
+    check ui.scene.state["same"].getBool()
+    check ui.scene.state["gone"].kind == JNull
+    let p = newImage(100, 80)
+    p.fill(parseHtmlColor("#102030").rgbx)
+    let dot = newImage(30, 30)
+    dot.fill(rgbx(255, 255, 255, 255))
+    image_app.run(image_app.App(nodeId: 3.NodeId, scene: ui.scene, frameConfig: ui.owner.frameConfig,
+      appConfig: image_app.AppConfig(image: dot, placement: "bottom-right", offsetX: -5, blendMode: "normal")),
+      ExecutionContext(scene: ui.scene, image: p, hasImage: true))
+    let expected = ground()
+    image_app.run(image_app.App(nodeId: 3.NodeId, scene: ui.scene, frameConfig: ui.owner.frameConfig,
+      appConfig: image_app.AppConfig(image: p, placement: "top-left", blendMode: "normal")),
+      ExecutionContext(scene: ui.scene, image: expected.view(20, 10, 200, 100), hasImage: true))
+    check same(canvas, expected)
+
+  test "frameos.text with the options alone is the Text app's value: a picture cropped to its letters":
+    var ui = newUi("""
+      export function get() {
+        const word = frameos.text({ text: 'Crop', fontSize: 28, borderWidth: 3, offsetX: 2, box: [0, 0, 120, 60] })
+        frameos.setState('size', [word.width, word.height])
+        return frameos.placeImage(word, { placement: 'center' })
+      }
+    """, "tests/natives-text-picture")
+    let canvas = newImage(W, H)
+    discard ui.render(canvas)
+    var config = defaults("Crop")
+    config.fontSize = 28
+    config.borderWidth = 3
+    config.offsetX = 2
+    let word = text_app.get(ui.textApp(config), ExecutionContext(scene: ui.scene,
+      image: newImage(120, 60), hasImage: true))
+    check ui.scene.state["size"] == %*[word.width, word.height]
+    check word.width < 120 and word.height < 60
+    let expected = ground()
+    image_app.run(image_app.App(nodeId: 3.NodeId, scene: ui.scene, frameConfig: ui.owner.frameConfig,
+      appConfig: image_app.AppConfig(image: word, placement: "center", blendMode: "normal")),
+      ExecutionContext(scene: ui.scene, image: expected, hasImage: true))
+    check same(canvas, expected)
+
+  test "a picture of a picture, turned and made clearer, and a fade in place":
+    var ui = newUi("""
+      export function get() {
+        const p = frameos.picture(50, 20, '#ff0000')
+        frameos.clear(p, '#00ff00', [0, 0, 10, 20])
+        const turned = frameos.picture(p, { rotate: 90 })
+        const faint = frameos.picture(p, { opacity: 0.5 })
+        frameos.setState('sizes', [turned.width, turned.height, faint.width, faint.height, p.width])
+        const canvas = frameos.canvas()
+        frameos.placeImage(turned, { placement: 'top-left' })
+        frameos.placeImage(faint, { placement: 'top-right' })
+        frameos.fade(canvas, 0.25, [0, 60, 240, 60])
+        return canvas
+      }
+    """, "tests/natives-turned")
+    let canvas = newImage(W, H)
+    discard ui.render(canvas)
+    check ui.scene.state["sizes"] == %*[20, 50, 50, 20, 50]
+    let p = newImage(50, 20)
+    p.fill(rgbx(255, 0, 0, 255))
+    p.view(0, 0, 10, 20).fill(rgbx(0, 255, 0, 255))
+    let turned = rotate_app.get(rotate_app.App(nodeId: 2.NodeId, scene: ui.scene, frameConfig: ui.owner.frameConfig,
+      appConfig: rotate_app.AppConfig(image: p, rotationDegree: 90)), ExecutionContext(scene: ui.scene))
+    let faint = opacity_app.get(opacity_app.App(nodeId: 2.NodeId, scene: ui.scene, frameConfig: ui.owner.frameConfig,
+      appConfig: opacity_app.AppConfig(image: some(p), opacity: 0.5)), ExecutionContext(scene: ui.scene))
+    let expected = ground()
+    for (picture, placement) in [(turned, "top-left"), (faint, "top-right")]:
+      image_app.run(image_app.App(nodeId: 3.NodeId, scene: ui.scene, frameConfig: ui.owner.frameConfig,
+        appConfig: image_app.AppConfig(image: picture, placement: placement, blendMode: "normal")),
+        ExecutionContext(scene: ui.scene, image: expected, hasImage: true))
+    opacity_app.run(opacity_app.App(nodeId: 2.NodeId, scene: ui.scene, frameConfig: ui.owner.frameConfig,
+      appConfig: opacity_app.AppConfig(opacity: 0.25)),
+      ExecutionContext(scene: ui.scene, image: expected.view(0, 60, 240, 60), hasImage: true))
+    check same(canvas, expected)
+    # The picture copied is as it was.
+    check p[25, 10] == rgbx(255, 0, 0, 255)
 
   test "frameos.fetchStream: a body read as lines, and again after a rewind":
     jsHttpRequestHook = proc(url, httpMethod, body: string, headers: seq[SimpleHttpHeader]): tuple[code: int, body: string] =

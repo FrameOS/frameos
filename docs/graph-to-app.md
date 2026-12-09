@@ -90,6 +90,11 @@ canvas in the panel's pixels, as it was (`G.panel`).
 | an app with `events` of its own, or an `init()` | forwarded from the scene's `onEvent` and `init()` |
 | `render/image`, the one node of a scene that draws | its picture is the scene's (returned from `get()`, so a UI keeps its handlers) |
 | its `placement` (`cover`, `contain`, `stretch`, `center`; set or wired) | handed to the app that makes the picture, see below |
+| its other placements (a corner, a side, `tiled`), its `offsetX` / `offsetY` and its `blendMode` (set or wired) | `frameos.placeImage(picture, { placement, offsetX, offsetY, blend })`: the Render Image app's own code, "Pictures handed on" below |
+| `data/newImage`, and the flow it draws into its picture (`renderNext`) | `frameos.picture(width, height, color, opacity)`, the flow run with that picture as its canvas |
+| a node that draws (`render/image`, `split`, `color`, `gradient`, `svg`, `text`) asked for its picture, or handed one to draw into (`inputImage`) | the same call into that picture, or into a clear one as large as the room that asks; Text handed none answers `frameos.text(options)`, its letters cropped |
+| `data/resizeImage`, `data/rotateImage` | `frameos.placeImage` into a `frameos.picture` of the size asked for; `frameos.picture(picture, { rotate })` |
+| `render/opacity` | from a flow `frameos.fade` over its room; asked for its picture `frameos.picture(picture, { opacity })` |
 | more than one node that draws | each draws in its room, in order: "More than one picture" below |
 | `render/split`, its cells and its one flow for every other cell | each cell's flow run in a room of the canvas, the rooms `frameos.split`'s: the Split app's own arithmetic (margins, gaps and ratios, a cell a whole number of the panel's pixels and the last one what is left); the app in a cell is told the cell's size and its `loopIndex` |
 | `render/color`, `render/gradient`, `render/svg` | `frameos.clear` in the room; an `<svg>` of one `linearGradient`, and the markup as it is, drawn there by `frameos.draw` |
@@ -101,7 +106,7 @@ canvas in the panel's pixels, as it was (`G.panel`).
 | `logic/setAsState`, `logic/nextSleepDuration`, `logic/breakIfRendering` | `frameos.setState`, `frameos.setNextSleep`, a throw while `get()` runs |
 | `data/parseJson`, `data/prettyJson`, `data/log` | `JSON.parse`, `JSON.stringify`, `frameos.log` |
 | a dispatch node | `frameos.dispatch(event, payload)` |
-| a node's cache (seconds, an expression, its inputs) | `G.cached`: the value kept in the module while those say it is good |
+| a node's cache (seconds, an expression, its inputs) | `G.cached`: the value kept in the module while those say it is good; a picture for the render it was made in |
 | a node of a flow whose wired inputs could not be made | `G.step`: a log line, the node left out, the flow goes on |
 | a node nothing reaches | left out (a note says how many) |
 
@@ -188,29 +193,71 @@ default for what is unset), and the runtime keeps a text's layout while the
 text, its options and its room stay the same, as the app kept its own. A
 node with no text draws nothing and takes no canvas for it.
 
+### Pictures handed on
+
+A graph hands pictures from node to node: a New image is filled, a split
+draws into it, an image node places another picture in it under a mask, and
+the result is placed in the canvas at a corner. As an app each of those is
+the built-in app's own code, called (docs/jsx-ui.md "The canvas of the
+render"), so the pixels are the graph's and no rule is written a second
+time:
+
+- **A picture of the app's own** is `frameos.picture(width, height, color,
+  opacity)`: the New image app's (`utils/image.nim` `filledImage`). It
+  lives for the render. `G.into(picture, flow)` makes it the canvas while a
+  flow runs, its whole the room, so every node of that flow draws there
+  with the calls it draws into the canvas with (`G.fill`, `G.text`,
+  `G.split`, …); a UI drawn there is drawn at once, since a picture keeps
+  no handlers.
+- **A node that draws, asked for its picture** (wired into another node's
+  field) draws into the picture wired into its `inputImage`, or into a
+  clear one as large as the room it is asked in (`G.blank`), as the app's
+  `get()` did. From a flow a node never read its `inputImage`, and neither
+  does the app.
+- **Render Image** places with `frameos.placeImage(picture, { placement,
+  offsetX, offsetY, blend, box, into })`, which is the app's
+  `utils/place_image.nim`: all thirteen placements, the offsets, all twenty
+  blend modes, and the automatic fit on the rectangle it drew. The
+  placement arithmetic the helpers carried in JavaScript for `cover`,
+  `contain` and `center` is gone with it. A photo an app fetches under one
+  of those four, with no offset and no blend mode, is still decoded
+  straight into its room; under an offset or a blend mode it is fetched as
+  a picture of its own and placed, and SVG or a UI there is drawn into a
+  picture first (`G.pictureOf`).
+- **Resize, rotate, opacity**: `G.resize` places into a picture of the size
+  asked for (unfitted: `fit: false`, as the app left it for the node that
+  shows it), `frameos.picture(picture, { rotate })` is the Rotate image
+  app's `rotatedImage`, `{ opacity }` and `frameos.fade` the Opacity app's.
+- **A cached node's picture is one picture for the render**: every node
+  that takes it gets the same one, as the graph handed out the one its
+  cache kept. That is one download where the helpers made one a taker, and
+  it is what a graph that draws into a cached picture twice relied on (the
+  mask scene of `e2e/scenes` does). It is made again at the next render: a
+  picture of a render does not outlive it.
+- **An image node with nothing wired** drew its error in words where the
+  picture would be; so does the app (`G.noImage`).
+
 ## What is not written yet
 
 `graphToApp` refuses these, naming the node. Of the 83 graphs of
 `e2e/scenes` and the 41 sample graphs as they were before every sample
-became one app (main at 762d3d34e), 102 are written and 22 are not:
+became one app (main at 762d3d34e), 110 are written and 14 are not:
 
 | Node | Graphs it holds back | What it is as an app |
 |---|---|---|
-| `render/image` with a placement other than the four (a corner, a side, `tiled`), an offset, a blend mode, a picture of its own to draw into (`inputImage`), or used for its value | 7 | `frameos.placeImage` for the placements and offsets; a picture handed on is a canvas of the app's own (`frameos.canvas(key, …)`), which `frameos.text`, `clear` and `draw` take as they take the render's |
-| `data/newImage` | 7 | `frameos.canvas(key, width, height, color)`: the picture others draw into |
-| `data/localImage` | 6 | `listAssets` and `loadAssetImage` |
-| `render/split`, `render/gradient`, `render/color`, `render/text` used for their value or drawing into a picture of their own | 5 | the calls they are now, with that canvas as their target |
-| `data/resizeImage`, `data/rotateImage`, `render/opacity` | 4 | `placeImage`, an `<svg>` around the picture |
-| `data/qr`, `render/zoomPan` | 2 each | `frameos.qr`, `placeImage` |
-| `data/rstpSnapshot`, `data/chromiumScreenshot` | 1 each | `videoFrame`, `screenshot` |
+| `data/localImage` | 9 | `listAssets` and `loadAssetImage`: a folder walked, an order kept, a counter and the photo's metadata in the state, its color profile |
+| `data/qr` | 2 | `frameos.qr` gives the modules; the app's rounded modules and alignment marks are its own drawing |
+| `render/zoomPan` | 2 | `frameos.placeImage` with a `part` |
+| `data/rstpSnapshot`, `data/chromiumScreenshot` | 1 each | `videoFrame`, `screenshot` (a Raspberry Pi's alone) |
 
-A graph can be in more than one row. The calls in the right column exist
-(a canvas of the app's own has taken text, fills and boxes since the canvas
-of the render, FrameOS 2026.12.3); the converter does not write these nodes
-with them yet. Also refused: Render SVG with an offset
+Six of the nine that load a local image are in `e2e/scenes` and are what
+holds Render Image's blend modes and masks, resize, rotate and opacity to
+their pixels there. The test compares them with a download of its photo in
+the local image's place (`withDownloads` in `test_graph_to_app.nim`), so
+every node of this page that is written is held by a scene of the tree.
+Also refused: Render SVG with an offset
 or a blend mode; Download Image with a state key for its metadata; a scene
-node used for its value; a placement a field sets at run time to other than
-the four (it throws at the render); an app of the category `render` run from
+node used for its value; an app of the category `render` run from
 a flow; data that feeds itself and a flow that returns to a node it ran (the
 program guards both at run time).
 
@@ -220,8 +267,8 @@ program guards both at run time).
   picture and goes on; the app goes on without it, logs it, and the scene
   paints the error only when nothing else was drawn. What follows in the
   flow (a caption, the next sleep) runs either way. Download Image answers
-  its error as a picture in both: here the same words at the same size, set
-  by the UI layer.
+  its error as a picture in both, and so does an image node with nothing
+  wired into it: here the same words at the same size, set by the UI layer.
 - **An input that could not be made.** The program logged it, left the
   field as it was and ran the node; the app logs it and leaves the node out
   (`G.step`). The flow goes on in both. A node's own work that throws in a
@@ -252,8 +299,14 @@ program guards both at run time).
   made.
 - **A node's cache** goes when the scene's interpreter goes (a frame that
   sleeps deeply starts each render without it, as it started without the
-  program's), and never holds a picture the runtime keeps for one render:
-  such a node is made again each time.
+  program's), and holds a picture for the render it was made in alone: at
+  the next render such a node is made again, where the graph kept the
+  picture for the cache's seconds while memory allowed.
+- **A picture a node is asked for where a fetch could go straight into the
+  canvas.** A graph's color or gradient asked for its picture by an image
+  node that covers the canvas painted the canvas itself; the app paints a
+  clear picture of the room's size and places it: the same pixels, one more
+  picture in memory while it is placed.
 - **`init`** runs when the interpreter starts, which on a frame short of
   memory can be more than once a scene.
 - **A photo an app draws inside a UI of its own**, under an image node set
@@ -267,8 +320,8 @@ program guards both at run time).
 - **The size of the text, and a QuickJS of its own.** The generated code
   (`app.ts` and `graph.ts`, without the graph's own apps) is parsed at every
   scene start, where the program's kit is bytecode in the image. Over the
-  graphs of `e2e/scenes`: 4.0 KB at the median (0.9 to 6.1) for the 43 that
-  return one picture, 6.6 KB at the median (2.3 to 14.9) for the 23 that
+  graphs of `e2e/scenes`: 3.3 KB at the median (0.9 to 5.4) for the 43 that
+  return one picture, 6.8 KB at the median (2.4 to 14.9) for the 31 that
   paint (15 KB, 6.8 to 25, while text and the painter were JavaScript of
   the app's own). And a graph of built-in apps alone ran no JavaScript: as
   an app it is a scene with code, with an interpreter of its own.
@@ -356,9 +409,10 @@ program guards both at run time).
 
 In the order `docs/greenfield.md` step 1.7 gives:
 
-1. the nodes in the table above: 22 graphs of 124, most of them for a
-   picture handed from one node to the next, which is a canvas of the app's
-   own now that text, fills and boxes take one;
+1. the nodes in the table above: 14 graphs of 124, nine of them for
+   `data/localImage` alone, which is an app's `listAssets` and
+   `loadAssetImage` with the node's order, counter and metadata around
+   them;
 2. both planes and the store send a runtime that reads these calls the
    converted scene (as retired apps are converted,
    [retired-apps.md](retired-apps.md)), an older one the graph;

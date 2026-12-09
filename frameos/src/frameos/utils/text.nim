@@ -36,6 +36,7 @@ import pixie/blends
 import frameos/utils/font
 import frameos/utils/memory
 from frameos/panel_shape import RoundInset
+from frameos/utils/image import boundedRequestedDimensions
 
 type
   TextRenderOptions* = object
@@ -650,3 +651,21 @@ proc drawTextIn*(layouts: var TextLayouts, image: Image, opts: TextRenderOptions
   result = layouts.layoutIn(opts, box.w, box.h, most)
   let k = if result.opts.scale > 0: result.opts.scale else: 1.0
   drawText(result, image, offsetX = offsetX * k + box.x.float, offsetY = offsetY * k + box.y.float)
+
+proc textPicture*(layouts: var TextLayouts, opts: TextRenderOptions, width, height: int,
+    offsetX, offsetY: float, most = 1): Image =
+  ## What the Text app answers as a value, for the app and for
+  ## `frameos.text(options)`: `opts.text` set as it would be in a room of
+  ## `width` x `height`, in a picture of its own cropped to its letters and
+  ## the line around them (the padding left out), moved by the offsets.
+  let lay = layouts.layoutIn(opts, width, height, most)
+  let br = layoutBounds(lay.textTypeset)
+  let tl = layoutBoundsTopLeft(lay.textTypeset)
+  let border = lay.scaledBorder()
+  # Bounded: a huge font size or border is a scene-supplied allocation.
+  let (outW, outH) = boundedRequestedDimensions((br.x - tl.x).int + border, (br.y - tl.y).int + border)
+  result = newImage(outW, outH)
+  let k = if lay.opts.scale > 0: lay.opts.scale else: 1.0
+  # The top left of the letters sits half a border in.
+  drawText(lay, result, offsetX = ceil(border.float / 2) - tl.x + offsetX * k,
+    offsetY = ceil(border.float / 2) - tl.y + offsetY * k)

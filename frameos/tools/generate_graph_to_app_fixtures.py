@@ -472,17 +472,133 @@ case("a feed an app reads a line at a time is a stream, read again while its nod
            [flow("render", "image"), wire("lines", "image", "image"), wire("there", "lines", "feed")]),
      steps=[{"event": "render"}, {"event": "render"}])
 
+# ---- pictures handed from node to node (frameos.picture, placeImage with a placement)
+def new(id, **config): return app(id, "data/newImage", config)
+def nxt(a, b): return branch(a, b, "renderNext")
+
+case("text asked for its picture: its letters alone, placed by the image node",
+     scene("textValue", "Text value", [], {}, [RENDER, image(placement="center"), text("text", "Hello", fontSize="18")],
+           [flow("render", "image"), wire("text", "image", "image")]),
+     frame=(200, 120))
+
+case("a split of a picture handed in, and the picture placed",
+     scene("splitInput", "Split input", [], {},
+           [RENDER, image(placement="center"), app("split", "render/split", {"rows": "2"}), new("new", width="80", height="60", color="#202020"),
+            fill("fill", "#ff0000"), fill("other", "#00ff00")],
+           [flow("render", "image"), wire("split", "image", "image"), wire("new", "split", "inputImage"),
+            cell("split", "fill", 1, 1), rest("split", "other")]),
+     frame=(200, 120))
+
+PLACEMENTS = ["top-left", "top-center", "top-right", "center-left", "center", "center-right", "bottom-left",
+              "bottom-center", "bottom-right", "tiled", "cover", "contain", "stretch"]
+case("every placement of a picture, one a cell",
+     scene("placements", "Placements", [], {},
+           [RENDER, app("split", "render/split", {"rows": "4", "columns": "4", "gap": "2"}), new("new", width="30", height="20", color="#c04020"),
+            new("tall", width="20", height="90", color="#2040c0")] +
+           [image(f"at{i}", placement) for i, placement in enumerate(PLACEMENTS)] +
+           [image("big", "center"), image("bigCorner", "bottom-right"), image("bigCover", "cover")],
+           [flow("render", "split")] +
+           [cell("split", f"at{i}", i // 4 + 1, i % 4 + 1) for i in range(len(PLACEMENTS))] +
+           [wire("new", f"at{i}", "image") for i in range(len(PLACEMENTS))] +
+           [cell("split", "big", 4, 2), cell("split", "bigCorner", 4, 3), cell("split", "bigCover", 4, 4),
+            wire("tall", "big", "image"), wire("tall", "bigCorner", "image"), wire("tall", "bigCover", "image")],
+           background="#101010"),
+     frame=(240, 200))
+
+BLENDS = ["normal", "overwrite", "darken", "multiply", "color-burn", "lighten", "screen", "color-dodge", "overlay",
+          "soft-light", "hard-light", "difference", "exclusion", "hue", "saturation", "color", "luminosity", "mask",
+          "inverse-mask", "exclude-mask"]
+case("every blend mode over a gradient, one a cell, the picture half clear",
+     scene("blends", "Blends", [], {},
+           [RENDER, app("back", "render/gradient", {"startColor": "#ffffff", "endColor": "#203060", "angle": "0"}),
+            app("split", "render/split", {"rows": "4", "columns": "5"}),
+            new("new", width="30", height="24", color="#40c080", opacity="0.6")] +
+           [app(f"b{i}", "render/image", {"placement": "center", "blendMode": blend}) for i, blend in enumerate(BLENDS)],
+           [flow("render", "back"), flow("back", "split")] +
+           [cell("split", f"b{i}", i // 5 + 1, i % 5 + 1) for i in range(len(BLENDS))] +
+           [wire("new", f"b{i}", "image") for i in range(len(BLENDS))]),
+     frame=(240, 200))
+
+case("a blend mode and an offset from a field, a placement at a corner under an offset",
+     scene("under", "Under", [field("blend", "string", "multiply"), field("dx", "integer", 6)], {},
+           [RENDER, fill("back", "#c0c0c0"), app("first", "render/image", {"placement": "top-left", "offsetY": "5"}),
+            app("second", "render/image", {"placement": "bottom-right", "offsetX": "-8", "offsetY": "-4", "blendMode": "normal"}),
+            new("new", width="40", height="30", color="#3060ff"), state("blend", "blend"), state("dx", "dx")],
+           [flow("render", "back"), flow("back", "first"), flow("first", "second"), wire("new", "first", "image"),
+            wire("new", "second", "image"), wire("blend", "first", "blendMode"), wire("dx", "first", "offsetX")]),
+     frame=(200, 120),
+     steps=[{"event": "render"}, {"event": "setSceneState", "payload": {"state": {"blend": "difference", "dx": 30}}},
+            {"event": "render"}])
+
+case("an offset and a blend mode over an SVG an app drew: drawn into a picture first",
+     scene("blend", "Blend", [], {"bar": bar},
+           [RENDER, fill("back", "#808080"), app("image", "render/image", {"placement": "cover", "blendMode": "multiply", "offsetX": "12"}),
+            app("bar", "bar")],
+           [flow("render", "back"), flow("back", "image"), wire("bar", "image", "image")]),
+     frame=(200, 120))
+
+case("a picture placed at a corner, the one picture of its scene",
+     scene("corner", "Corner", [], {"bar": bar}, [RENDER, image(placement="top-left"), app("bar", "bar")],
+           [flow("render", "image"), wire("bar", "image", "image")]))
+
+case("a new picture, what its flow draws there, and text drawn into the picture it is handed",
+     scene("newNext", "New next", [], {},
+           [RENDER, app("split", "render/split", {"columns": "2"}), image("left", "center"), image("right", "bottom-right"),
+            new("new", width="70", height="50", color="#204080"), app("inner", "render/split", {"rows": "2"}),
+            fill("top", "#ffcc00"), text("word", "hi", fontSize="14"),
+            text("label", "on it", fontSize="12"), new("card", width="60", height="40", color="#802020")],
+           [flow("render", "split"), cell("split", "left", 1, 1), cell("split", "right", 1, 2), wire("new", "left", "image"),
+            nxt("new", "inner"), cell("inner", "top", 1, 1), cell("inner", "word", 2, 1),
+            wire("label", "right", "image"), wire("card", "label", "inputImage")]),
+     frame=(200, 120))
+
+case("an image node asked for its picture: one picture placed into another, under a mask",
+     scene("masked", "Masked", [], {},
+           [RENDER, fill("back", "#404040"), image("show", "center"),
+            app("mask", "render/image", {"placement": "center", "blendMode": "mask"}),
+            new("under", width="80", height="60", color="#30a0e0"), new("hole", width="40", height="60", color="#ffffff"),
+            image("plain", "top-left"), app("onNothing", "render/image", {"placement": "center"})],
+           [flow("render", "back"), flow("back", "show"), flow("show", "plain"), wire("mask", "show", "image"),
+            wire("hole", "mask", "image"), wire("under", "mask", "inputImage"),
+            wire("onNothing", "plain", "image"), wire("hole", "onNothing", "image")]),
+     frame=(200, 120))
+
+case("a color, a gradient and SVG asked for their pictures, each as large as the cell that asks",
+     scene("drawnValues", "Drawn values", [], {},
+           [RENDER, app("split", "render/split", {"columns": "3", "gap": "4"}), image("a", "center"), image("b", "center"), image("c", "center"),
+            fill("color", "#aa3300"), app("gradient", "render/gradient", {"startColor": "#000000", "endColor": "#00ffaa", "angle": "30"}),
+            app("star", "render/svg", {"svg": STAR})],
+           [flow("render", "split"), cell("split", "a", 1, 1), cell("split", "b", 1, 2), cell("split", "c", 1, 3),
+            wire("color", "a", "image"), wire("gradient", "b", "image"), wire("star", "c", "image")]),
+     frame=(210, 100))
+
+case("a picture resized, turned and made clearer, and a room faded from a flow",
+     scene("turned", "Turned", [], {"bar": bar},
+           [RENDER, fill("back", "#606060"), app("split", "render/split", {"columns": "4"}),
+            image("a", "center"), image("b", "center"), image("c", "center"), image("d", "center"),
+            new("new", width="40", height="20", color="#e0b020"), app("bar", "bar", {"width": "30"}),
+            app("small", "data/resizeImage", {"width": "30", "height": "30", "scalingMode": "cover"}),
+            app("fits", "data/resizeImage", {"width": "45", "height": "45", "scalingMode": "contain"}),
+            app("turn", "data/rotateImage", {"rotationDegree": "90"}),
+            app("faint", "render/opacity", {"opacity": "0.4"}), app("fade", "render/opacity", {"opacity": "0.5"})],
+           [flow("render", "back"), flow("back", "split"), cell("split", "a", 1, 1), cell("split", "b", 1, 2), cell("split", "c", 1, 3),
+            cell("split", "d", 1, 4), wire("bar", "small", "image"), wire("small", "a", "image"),
+            wire("new", "fits", "image"), wire("fits", "b", "image"), wire("new", "turn", "image"), wire("turn", "c", "image"),
+            wire("new", "faint", "image"), wire("faint", "d", "image"), flow("d", "fade")]),
+     frame=(240, 100))
+
+case("a cached picture is one picture for every node that takes it in a render",
+     scene("shared", "Shared", [], {"counting": counting},
+           [RENDER, app("split", "render/split", {"columns": "2"}), image("left", "center"), image("right", "center"),
+            app("counting", "counting", cache={"enabled": True, "durationEnabled": True, "duration": "3600"}),
+            app("small", "data/resizeImage", {"width": "40", "height": "30", "scalingMode": "stretch"},
+                cache={"enabled": True, "durationEnabled": True, "duration": "3600"})],
+           [flow("render", "split"), cell("split", "left", 1, 1), cell("split", "right", 1, 2),
+            wire("counting", "small", "image"), wire("small", "left", "image"), wire("small", "right", "image")]),
+     frame=(200, 100), steps=[{"event": "render"}, {"event": "render"}])
+
 refused = []
 def refuse(name, s, kinds): refused.append({"name": name, "scene": s, "kinds": kinds})
-refuse("text drawn into a picture that is handed on",
-       scene("textValue", "Text value", [], {}, [RENDER, image(), text("text", "Hello")],
-             [flow("render", "image"), wire("text", "image", "image")]),
-       ["render/text"])
-refuse("a split of a picture handed in",
-       scene("splitInput", "Split input", [], {"bar": bar},
-             [RENDER, app("split", "render/split", {"rows": "2"}), app("bar", "bar"), fill("fill", "#ff0000")],
-             [flow("render", "split"), wire("bar", "split", "inputImage"), rest("split", "fill")]),
-       ["render/split"])
 refuse("an SVG drawn off its place",
        scene("svgOffset", "SVG offset", [], {}, [RENDER, app("star", "render/svg", {"svg": STAR, "offsetX": "10"})],
              [flow("render", "star")]),
@@ -492,14 +608,18 @@ refuse("a download that keeps what it learned of its picture",
              [RENDER, image(), app("there", "data/downloadImage", {"url": "https://photos.test/one.png", "metadataStateKey": "meta"})],
              [flow("render", "image"), wire("there", "image", "image")]),
        ["data/downloadImage"])
-refuse("a picture placed at a corner",
-       scene("corner", "Corner", [], {"bar": bar}, [RENDER, image(placement="top-left"), app("bar", "bar")],
-             [flow("render", "image"), wire("bar", "image", "image")]),
-       ["render/image"])
-refuse("a blend mode",
-       scene("blend", "Blend", [], {"bar": bar}, [RENDER, app("image", "render/image", {"placement": "cover", "blendMode": "multiply"}), app("bar", "bar")],
-             [flow("render", "image"), wire("bar", "image", "image")]),
-       ["render/image"])
+refuse("a picture loaded from the frame's assets",
+       scene("local", "Local", [], {}, [RENDER, image(), app("there", "data/localImage", {"path": "photos"})],
+             [flow("render", "image"), wire("there", "image", "image")]),
+       ["data/localImage"])
+refuse("a QR code",
+       scene("qr", "QR", [], {}, [RENDER, image(placement="center"), app("code", "data/qr", {"code": "https://frameos.net"})],
+             [flow("render", "image"), wire("code", "image", "image")]),
+       ["data/qr"])
+refuse("a picture zoomed and panned",
+       scene("zoom", "Zoom", [], {"bar": bar}, [RENDER, app("zoom", "render/zoomPan", {}), app("bar", "bar")],
+             [flow("render", "zoom"), wire("bar", "zoom", "image")]),
+       ["render/zoomPan"])
 refuse("a scene inside the scene, handed on as a picture",
        scene("childValue", "Child value", [], {}, [RENDER, image(), node("child", "scene", "other-scene", config={})],
              [flow("render", "image"), wire("child", "image", "image")]),

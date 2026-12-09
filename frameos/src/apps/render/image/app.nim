@@ -3,8 +3,8 @@ import pixie
 import options
 import frameos/apps
 import frameos/types
-import frameos/utils/asset_colors
 import frameos/utils/image
+import frameos/utils/place_image
 from frameos/utils/memory import runsAsEmbedded
 
 type
@@ -25,56 +25,10 @@ proc clearTransientInputs(self: App) =
 
 proc render*(self: App, context: ExecutionContext, image: Image) =
   try:
-    let sourceImage = self.appConfig.image
-    if sourceImage.isNil:
-      raise newException(Exception, "No image provided.")
-    if sourceImage == image:
-      # The producer already decoded straight into this canvas. The fit then
-      # covers the whole of it (a fitted decode is cover or stretch; contain
-      # with a profile takes the other path, see data/localImage), but for
-      # the scenes it holds (a layout's `<yield />`, a `<Scene>`), whose own
-      # consumers fitted them already. An app that took the canvas to paint
-      # it itself fitted its pictures as it placed them (frameos.canvas()).
-      if context.fitByApp:
-        return
-      var around: seq[array[4, int]]
-      if not self.scene.isNil:
-        for slot in self.scene.slots:
-          let v = slot.visible
-          if v[2] > v[0] and v[3] > v[1]:
-            around.add [int(v[0]), int(v[1]), int(v[2] + 0.999), int(v[3] + 0.999)]
-      if around.len > 0: applyAutoFitAround(image, around)
-      else: applyAutoFitToDrawn(image, 0, 0, image.width, image.height)
-      return
-    let blendMode = case self.appConfig.blendMode:
-      of "normal": NormalBlend
-      of "overwrite": OverwriteBlend
-      of "darken": DarkenBlend
-      of "multiply": MultiplyBlend
-      of "color-burn": ColorBurnBlend
-      of "lighten": LightenBlend
-      of "screen": ScreenBlend
-      of "color-dodge": ColorDodgeBlend
-      of "overlay": OverlayBlend
-      of "soft-light": SoftLightBlend
-      of "hard-light": HardLightBlend
-      of "difference": DifferenceBlend
-      of "exclusion": ExclusionBlend
-      of "hue": HueBlend
-      of "saturation": SaturationBlend
-      of "color": ColorBlend
-      of "luminosity": LuminosityBlend
-      of "mask": MaskBlend
-      of "inverse-mask": SubtractMaskBlend
-      of "exclude-mask": ExcludeMaskBlend
-      else: NormalBlend
-    scaleAndDrawImage(image, sourceImage, self.appConfig.placement, self.appConfig.offsetX,
-        self.appConfig.offsetY, blendMode)
-    # Every image from every source lands here: the frame's automatic fit
-    # into the panel's range is applied to the rectangle it covers.
-    let rect = drawnImageRect(image.width, image.height, sourceImage.width, sourceImage.height,
-      self.appConfig.placement, self.appConfig.offsetX, self.appConfig.offsetY)
-    applyAutoFitToDrawn(image, rect.x, rect.y, rect.width, rect.height, sourceImage)
+    # The draw itself is utils/place_image: a scene that is one app and an
+    # app's own frameos.placeImage are drawn by the same call.
+    placeImage(image, self.appConfig.image, self.scene, self.appConfig.placement,
+      self.appConfig.offsetX, self.appConfig.offsetY, blendOf(self.appConfig.blendMode), context.fitByApp)
   except Exception as e:
     let message = &"Error rendering image: {e.msg}"
     self.logError(message)

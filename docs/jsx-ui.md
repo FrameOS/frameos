@@ -680,6 +680,29 @@ export function get(app) {
   what is there; `frameos.clear(canvas, color, box)` fills it.
 - **A picture goes in with a `box`**: `fetchImage` and `loadAssetImage`
   decode into it, `placeImage` resamples a kept picture into it.
+- **`frameos.placeImage(picture, { placement, offsetX, offsetY, blend, box,
+  into })`** places a picture as the Render Image app does, by that app's
+  own code (`utils/place_image.nim`): `cover`, `contain`, `stretch`,
+  `center`, a corner or a side, `tiled`; moved by the offsets, in the
+  panel's pixels; under a blend mode (`multiply`, `screen`, `mask`,
+  `inverse-mask`, … the app's list); fitted into the panel's colors where it
+  landed, unless `fit: false`. `into` is a picture of the app's own to place
+  it in, in the canvas's stead, and what comes back.
+- **`frameos.picture(width, height, color, opacity)`** is a picture of this
+  render of the app's own, as the New image app makes one
+  (`utils/image.nim` `filledImage`): the panel's pixels, the canvas's size
+  without one, clear without a color. Every call above draws into it (a
+  `box` there in the app's pixels, text at the render scale, as in the
+  canvas), and it is placed with `placeImage` or returned. It is gone with
+  the render: what stays between renders is a canvas with a key.
+  `frameos.picture(picture, { rotate, opacity })` is a copy of a picture
+  turned about its middle (the Rotate image app's `rotatedImage`) and made
+  clearer; `frameos.fade(canvas, opacity, box)` makes what is in a canvas or
+  a box of it clearer in place (the Opacity app's).
+- **`frameos.text(options)`**, with no canvas, is the Text app asked for its
+  value (`utils/text.nim` `textPicture`): the text set as it would be in a
+  room as large as `box` (the canvas without one), in a picture of its own
+  cropped to its letters and the line around them.
 - **What is returned.** The canvas, when everything was painted. Or JSX: an
   app that took the canvas and returns a UI gets the UI drawn *over* what it
   painted, handlers, `<Scene>`s and all, so a photo and a caption can sit

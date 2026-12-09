@@ -132,6 +132,41 @@ proc boundedRequestedDimensions*(width, height: int): tuple[width: int, height: 
   ## used to be an allocation failure — on the ESP32 an abort, not an error.
   displayDecodeDimensions(max(1, width), max(1, height))
 
+proc filledImage*(width, height: int, color: Color, opacity: float): Image =
+  ## The New image app's picture, for the app and for `frameos.picture`:
+  ## `width` x `height`, a size asked for and so held to what a decoded
+  ## picture may be (a failed allocation is the whole frame), filled with
+  ## `color`, at `opacity` when that is not 1; clear at none.
+  let (boundedWidth, boundedHeight) = boundedRequestedDimensions(width, height)
+  result = newImage(boundedWidth, boundedHeight)
+  var fill = color
+  if opacity != 1.0:
+    fill.a = float32(opacity)
+  if fill.a != 0:
+    result.fill(fill)
+
+proc rotatedImage*(image: Image, degrees: float): Image =
+  ## The Rotate image app's picture, for the app and for `frameos.picture`:
+  ## `image` turned about its middle, in a picture as large as the turned
+  ## one needs.
+  let angle = degToRad(degrees).float32
+  # Near-integer trig values are snapped first: float32 noise at exact right
+  # angles (sin(pi) ~ -8.7e-8) otherwise ceil()s a 180-degree bounding box one
+  # pixel too wide.
+  var cosAngle = abs(cos(angle))
+  var sinAngle = abs(sin(angle))
+  if abs(cosAngle - round(cosAngle)) < 1e-6: cosAngle = round(cosAngle)
+  if abs(sinAngle - round(sinAngle)) < 1e-6: sinAngle = round(sinAngle)
+  let newWidth = int(ceil(image.width.float32 * cosAngle + image.height.float32 * sinAngle))
+  let newHeight = int(ceil(image.width.float32 * sinAngle + image.height.float32 * cosAngle))
+  result = newImage(newWidth, newHeight)
+  # To the middle of the new picture, turned, and back by the middle of the old one.
+  result.draw(
+    image,
+    translate(vec2(newWidth.float32 / 2, newHeight.float32 / 2)) * rotate(angle) *
+      translate(vec2(-image.width.float32 / 2, -image.height.float32 / 2)),
+    OverwriteBlend)
+
 proc svgRoot*(markup: string): SvgNode =
   ## SVG markup as the node tree pixie draws from, or nil when it does not
   ## parse. Parsed once, a tree can be drawn at any size (the degrade
