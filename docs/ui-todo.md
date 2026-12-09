@@ -47,11 +47,20 @@ Spectra 6.
   inspired ... className='flex ... p-2' ... this seems the tightest"). One way
   to style; a class the reader does not know is ignored, as in a browser.
 - **A UI is an SVG.** The layout's output is pixie SVG nodes, so there is one
-  rasterizer, one damage model and one background rule.
-- **Immediate-mode render, retained hit-test.** `get()` returns the whole
-  tree every pass; the *layout result* (rects + handler ids) is to be
-  retained for hit-testing. No vdom, no hooks, no reconciler. State lives in
-  scene state; a handler calls `setState`, which schedules a re-render.
+  rasterizer, one damage model and one background rule. Still so with the
+  retained tree below: it changes what is read from the app, not what is
+  drawn. `docs/greenfield.md` step 4.4 (a display list) is where this one
+  would be revised.
+- **A retained tree, components with state** (owner, 2026-12-08; it replaces
+  "Immediate-mode render, retained hit-test … No vdom, no hooks, no
+  reconciler", which the caches had outgrown piece by piece: `memo()` in C,
+  `signal()` splices, `UiMemo`, kept parses). An app that says
+  `"jsx": "tree"` keeps the tree it rendered, reconciled by key and position
+  in C, its components with React's hooks (`docs/jsx-ui.md` "The retained
+  tree"). `get()` returning the whole tree at every pass stays what an app
+  without the switch does, until the tree carries every sample. A
+  component's state lives with its interpreter; what must outlive it stays
+  in scene state or `frameos.remember`.
 
 ## The work
 

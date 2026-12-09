@@ -129,7 +129,11 @@ const __frameosFragment = Symbol.for("frameos.fragment");
 // for the attributes (quickts_jsx.h), so the props object is this element's
 // own: no copy. 76 bytecodes and ~15 allocations an element with the copy,
 // about half without (2026-11-07).
-const __frameosJsx = (type, props, ...children) => {
+// A property of the global object, never a const: a global lexical binding
+// is found before the global object's properties, so the factory in C
+// (jsx_native.nim), which takes this one's place there, was never the one a
+// scene's JSX called (found 2026-12-08).
+globalThis.__frameosJsx = (type, props, ...children) => {
   const nextProps = props ?? {};
   if (children.length !== 0) {
     nextProps.children = children.length === 1 ? children[0] : children;
@@ -141,7 +145,6 @@ const __frameosJsx = (type, props, ...children) => {
   return typeof type === "function" ? type(nextProps) : { type, props: nextProps };
 };
 globalThis.__frameosFragment = __frameosFragment;
-globalThis.__frameosJsx = __frameosJsx;
 // <Scene id="..." /> (docs/scene-layouts.md): a plain tag, read by name in
 // js_runtime/jsx.nim, as <yield /> is.
 globalThis.Scene = "Scene";
