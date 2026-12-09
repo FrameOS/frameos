@@ -4092,6 +4092,12 @@ proc registerAppNatives(js: var QuickJS) =
   probe(phPrelude):
     evalAppPrelude(js)
 
+const
+  CollectionHoldRoomBytes = 2 * 1024 * 1024
+  CollectionHoldHeapBytes = 1024 * 1024
+    ## A module's compile puts its runtime's collections off (ensureReady)
+    ## with this much render memory free and a JS heap under this size.
+
 proc sceneContextFor(scene: FrameScene): InterpretedFrameScene =
   ## The scene whose context an app of `scene` runs in, set up: the scene's
   ## own, beside its program (runtime.ensureSceneJs). nil when there is none
@@ -4168,9 +4174,22 @@ proc ensureReady(runtime: JsAppRuntime, frameConfig: FrameConfig, scene: FrameSc
   # app's own lines and no line map is kept.
   let ctx = runtime.js.context
   var namespace: JSValue
+  # What a module's compile allocates stays, so a collection in the middle
+  # of it walks the heap and frees nothing: two of them in the first scene
+  # start after a boot, where the heap passes QuickJS's first 256 KB (39 ms
+  # of a SenseCAP's 1.73 s, docs/scene-compiler.md). Held on an ESP32 with
+  # memory to spare and a small heap: short of memory, or with a megabyte
+  # that may be garbage, a pass is worth what it frees.
+  var held: csize_t
+  when defined(frameosEmbedded):
+    if availableRenderHeadroomBytes() >= CollectionHoldRoomBytes:
+      held = runtime.js.holdCollections(CollectionHoldHeapBytes)
   try:
     probe(phCompile):
-      namespace = runtime.js.evalModuleNamespace(runtime.source, filename, quicktsFlagsFor(runtime.sourceName))
+      try:
+        namespace = runtime.js.evalModuleNamespace(runtime.source, filename, quicktsFlagsFor(runtime.sourceName))
+      finally:
+        runtime.js.releaseCollections(held)
   except CatchableError as error:
     let message = runtime.appText(mapJsErrorText(ctx, error.msg))
     if runtime.host.isNil:

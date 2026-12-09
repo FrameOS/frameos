@@ -89,6 +89,19 @@ endif()
 string(REPLACE "${FOS_QJS_LAST_INCLUDE}"
     "${FOS_QJS_LAST_INCLUDE}#include \"${CMAKE_CURRENT_LIST_DIR}/fos_qjs_assert.h\"\n"
     FOS_QJS_SOURCE "${FOS_QJS_SOURCE}")
+
+# The collection threshold, read: QuickJS has the setter alone, and a compile
+# that put a runtime's collections off must not leave the threshold lower
+# than it found it (burrito.nim holdCollections, declared in fos_qjs_glue.h).
+set(FOS_QJS_GC_SETTER "void JS_SetGCThreshold(JSRuntime *rt, size_t gc_threshold)\n{")
+string(FIND "${FOS_QJS_SOURCE}" "${FOS_QJS_GC_SETTER}" found)
+string(FIND "${FOS_QJS_SOURCE}" "${FOS_QJS_GC_SETTER}" found_last REVERSE)
+if(found EQUAL -1 OR NOT found EQUAL found_last)
+    message(FATAL_ERROR "frameos_quickjs: JS_SetGCThreshold is not once in ${QUICKJS_DIR}/quickjs.c: update FOS_QJS_GC_SETTER")
+endif()
+string(REPLACE "${FOS_QJS_GC_SETTER}"
+    "size_t fos_js_gc_threshold(JSRuntime *rt)\n{\n    return rt->malloc_gc_threshold;\n}\n\n${FOS_QJS_GC_SETTER}"
+    FOS_QJS_SOURCE "${FOS_QJS_SOURCE}")
 set(FOS_QJS_HOT_SOURCE "${CMAKE_CURRENT_BINARY_DIR}/quickjs_hot.c")
 file(WRITE "${FOS_QJS_HOT_SOURCE}.new" "${FOS_QJS_SOURCE}")
 execute_process(COMMAND ${CMAKE_COMMAND} -E copy_if_different "${FOS_QJS_HOT_SOURCE}.new" "${FOS_QJS_HOT_SOURCE}")
