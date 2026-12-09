@@ -1045,6 +1045,34 @@ In Nim where the code is Nim today, written to carry over to C.
     reads, and the next lever is fewer natives per first read. The image:
     +1,728 B against greenfield-step1 (+672 against this step before the
     fix).
+  - **The first reads, located (2026-12-09, on main 6d2a6aab9: a
+    collection counter and a timer per call and per view on the debug
+    render line, the SenseCAP, three starts a build in turn,
+    `~/.frameos-bench/greenfield-baselines/ab-gc/`):** against main the
+    whole start was even (1,732 → 1,725 ms) and the compile is placement
+    (691 → 682 ms for the same source, and 691 again in the next build);
+    both builds run the same two collections in it. What was slower is the
+    first `get`, 62 → 81 ms: the prelude made `app.state` four times in a
+    start (a desktop sets its state as it reads it), 3.5 ms a time, and
+    `app.frame` twice, 5 ms a time, 24 ms where main's reads of the same
+    values were 3.3. Each build of the state converted every window and
+    icon the desktop holds and walked the result again for its getters,
+    and a read of one copied it again in JavaScript. So the runtime makes
+    the views with QuickJS's own calls (`buildValuesView`,
+    `buildFrameView`, `show`: a property defined, no loop of the
+    prelude's), and an object or an array is a getter bound to its view
+    and key (`burrito.newBoundFunction`, `jsGetAppView`) that converts it
+    when it is read, once. The same six views: 3.6 to 4.2 ms and 2.7 to
+    3.3 ms in all, the first `get` 64 ms, the start 1,720 ms; a
+    Calculator key's render 70 ms as before, its `get` 12.5 → 11.5. What
+    is left of the start is the context's first fill, ~1.5 ms an app
+    (`init` outside the compile 38 → 42 ms). A view an app kept past a
+    change reads its objects and arrays as the runtime holds them now,
+    its plain values as they were. Builds without the timers, in turn
+    (main, this step before, now): the first `get` 58.9 → 81.8 → 59.0 ms,
+    the start 1,716 → 1,732 → 1,699 ms. The image: −32 B against this
+    step before it (the prelude's builders gone, 880 B of text, for the
+    native ones), +1,536 B against main before the step.
 - [x] **2.2 Options read straight off the JS object**, as `jsx.nim` reads a
   tree, retiring the `JSON.stringify` → `parseJsonBounded` natives one by
   one (27 sites in the app prelude).

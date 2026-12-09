@@ -559,12 +559,17 @@ suite "js app runtime":
           const list = app.config.list
           list.push(4)
           if (app.state.seen !== app.state.n) frameos.setState("seen", app.state.n)
+          if (!app.state.box) frameos.setState("box", { a: [1] })
           frameos.setNextSleep(3)
           last = { config: app.config, state: app.state, frame: app.frame, context }
           return {
             same, threw, n: app.state.n, seen: app.state.seen, word: app.config.word,
             frozen: Object.isFrozen(app.config) && Object.isFrozen(app.state) && Object.isFrozen(app.frame),
             copies: list.length === 4 && app.config.list.length === 3 && app.config.list !== list,
+            box: app.state.box.a[0] === 1 && app.state.box !== app.state.box && Object.keys(app.state).join(","),
+            read: typeof Object.getOwnPropertyDescriptor(app.config, "list").get +
+              typeof Object.getOwnPropertyDescriptor(app.config, "word").get,
+            frameKeys: Object.keys(app.frame).join(","),
             width: app.frame.width, payloadCopies: context.payload !== context.payload, x: context.payload.x,
             sleep: context.nextSleep, keys: Object.keys(context).join(","), event: context.event, wrote,
           }
@@ -575,6 +580,16 @@ suite "js app runtime":
     check payload["threw"].getBool()
     check payload["frozen"].getBool()
     check payload["copies"].getBool() # an object read is a copy the app may change
+    # An object set in the call is read in it, a copy too, in the state's order.
+    check payload["box"].getStr() == "n,seen,box"
+    # Only an object or an array is a getter (converted when read): a plain
+    # value is the property itself.
+    check payload["read"].getStr() == "functionundefined"
+    # Every key up to sceneId is there on every frame; the scene list's only
+    # where the frame lists its scenes.
+    check payload["frameKeys"].getStr() == "width,height,rotate,assetsPath,storages,timeZone,debug,embedded,scale," &
+      "fast,paper,color,round,sceneName,systemScene,typing,fullScreen,wentBack,batteryPercent,wifiRssi," &
+      "accelerometer,tone,theme,eventMap,sceneId"
     check payload["n"].getInt() == 1
     check payload["seen"].getInt() == 1 # setState shows in the same call
     check payload["word"].getStr() == "a"

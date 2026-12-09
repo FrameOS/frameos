@@ -219,6 +219,10 @@ proc JS_NewCFunctionData*(ctx: ptr JSContext, `func`: JSCFunctionData, length: c
     data: ptr JSValue): JSValue
 proc JS_DefinePropertyValueStr*(ctx: ptr JSContext, thisObj: JSValueConst, prop: cstring, val: JSValue,
     flags: cint): cint
+proc JS_DefinePropertyValue*(ctx: ptr JSContext, thisObj: JSValueConst, prop: JSAtom, val: JSValue, flags: cint): cint
+proc JS_DefinePropertyGetSet*(ctx: ptr JSContext, thisObj: JSValueConst, prop: JSAtom, getter, setter: JSValue,
+    flags: cint): cint
+proc JS_PreventExtensions*(ctx: ptr JSContext, obj: JSValueConst): cint
 
 # Context opaque data operations
 proc JS_SetContextOpaque*(ctx: ptr JSContext, opaque: pointer)
@@ -235,6 +239,7 @@ proc JS_DupValue*(ctx: ptr JSContext, v: JSValueConst): JSValue
 # Exception handling
 proc JS_IsException*(v: JSValueConst): cint
 proc JS_GetException*(ctx: ptr JSContext): JSValue
+proc JS_HasException*(ctx: ptr JSContext): cint
 proc JS_Throw*(ctx: ptr JSContext, obj: JSValueConst): JSValue
 proc JS_ThrowTypeError*(ctx: ptr JSContext, fmt: cstring): JSValue {.varargs.}
 proc JS_ThrowReferenceError*(ctx: ptr JSContext, fmt: cstring): JSValue {.varargs.}
@@ -492,6 +497,7 @@ type
     functions*: Table[cint, NimFunctionEntry]
     context*: ptr JSContext
     guard*: ptr JsExecutionGuard
+    boundId*: cint ## The function this context's bound functions call (registerBound).
 
   QuickJSConfig* = object
     ## Configuration for QuickJS instance creation
@@ -1468,6 +1474,21 @@ proc nimFunctionTrampoline(ctx: ptr JSContext, thisVal: JSValueConst, argc: cint
     # catch its way past the deadline.
     JS_SetUncatchableException(ctx, 1)
 
+proc nimBoundTrampoline(ctx: ptr JSContext, thisVal: JSValueConst, argc: cint, argv: ptr JSValueConst, magic: cint,
+    data: ptr JSValue): JSValue {.cdecl.} =
+  ## A bound function called (newBoundFunction): the Nim function it stands
+  ## for, with the two values it was made with, whatever it is called with.
+  nimFunctionTrampoline(ctx, thisVal, 2, data, magic)
+
+proc newBoundFunction*(ctx: ptr JSContext, a, b: JSValueConst): JSValue =
+  ## A function that calls the context's bound Nim function (registerBound)
+  ## with `a` and `b`, which it holds: a property's getter, made without a
+  ## closure of JavaScript's (a view of an app's values, app_runtime.nim).
+  let contextData = cast[ptr BurritoContextData](JS_GetContextOpaque(ctx))
+  var data = [a, b]
+  JS_NewCFunctionData(ctx, nimBoundTrampoline, 0, (if contextData == nil: 0.cint else: contextData.boundId), 2,
+    addr data[0])
+
 # Configuration helpers
 proc defaultConfig*(): QuickJSConfig =
   ## Create default configuration (no std/os modules)
@@ -2081,6 +2102,13 @@ proc registerFunction*(js: var QuickJS, name: string, nimFunc: NimFunction2) =
   discard JS_DefinePropertyValueStr(js.context, globalObj, name.cstring, jsFunc,
                                    JS_PROP_WRITABLE or JS_PROP_CONFIGURABLE)
   JS_FreeValue(js.context, globalObj)
+
+proc registerBound*(js: var QuickJS, nimFunc: NimFunction2) =
+  ## The two-argument Nim function this context's bound functions call
+  ## (newBoundFunction). No global names it.
+  js.contextData.boundId = js.nextFunctionId
+  js.nextFunctionId += 1
+  js.contextData.functions[js.contextData.boundId] = NimFunctionEntry(kind: nimFunc2, func2: nimFunc)
 
 proc registerFunction*(js: var QuickJS, name: string, nimFunc: NimFunction3) =
   ## Register a Nim function with three arguments to be callable from JavaScript

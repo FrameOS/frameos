@@ -1396,7 +1396,11 @@
   battery, `nextSleep`, the payload, the canvas) is a getter. On an
   ESP32-S3 a native call is ~0.12 ms and a JS object ~15 µs a property:
   never build per call what an app may not read (the scene start paid
-  6 ms an app for views it built eagerly, 2026-12-07).
+  6 ms an app for views it built eagerly, 2026-12-07). The runtime makes
+  a view with QuickJS's own calls (`buildValuesView`, `buildFrameView`),
+  never a loop in the prelude, and converts an object or array value when
+  the app reads it, not when the view is made (the prelude's builders
+  were 24 ms of a desktop's start, 2026-12-09).
   The views compare the values they were built from by identity, so **a
   scene's state and an app's config are changed by replacing a key's value
   (`node[key] = value`), never by changing a value in place**, tests
