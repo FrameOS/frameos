@@ -51,7 +51,7 @@ let networkApps = toHashSet([
   "hackerNews",
   # the Weather, Bird field journal and Flights Above Me samples' own JS apps:
   # Open-Meteo, iNaturalist and OpenSky for the scenes' default places
-  "weatherOpenMeteoJS", "birdJournal", "flightRadar",
+  "weatherPanels", "birdJournal", "flightRadar",
   # the Archive films sample's own JS app: archive.org's search
   "archiveFilms",
   # the Transit departures samples' own JS app: TfL (London) answers with no
