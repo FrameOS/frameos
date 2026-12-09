@@ -83,7 +83,7 @@ canvas in the panel's pixels, as it was (`G.panel`).
 | any other event, its filters (`config`, `label`) | the name under `events` in config.json, a case in `onEvent`, `G.match` on the payload; what the flow throws is a log line |
 | an `init` event | `init()` |
 | a state node | `app.state.<name>`, read as its field's type (`G.typed`) |
-| a code node, its arguments by name, `state`, `args`, `context` | the snippet as it is, in a function of those names; its value in its output's type, the type's zero when it throws |
+| a code node, its arguments by name, `state`, `args`, `context` | the snippet as it is, in a function of those names; its value in its output's type (what it leaves undefined is null: "null" as text), the type's zero when it throws |
 | a snippet written on an edge (`code/…`) | the snippet, `null` when it throws |
 | an app of the scene's own feeding a field | its module's `get`, called with its node's config: the config.json defaults under what the node set, each in its field's type, the wired inputs over them |
 | the same app after an event | its `run` |
@@ -243,8 +243,6 @@ program guards both at run time).
   long feed on an ESP32 is the reason not to send that frame the converted
   scene (below). Its error reads `HTTP 404: <body>`, without the reason
   phrase.
-- **A code node that leaves its value undefined** gives null (the text
-  "null" as text), as the program's did.
 - **A scene beside a photo** in one render throws: a `<Scene>` is an element
   of a UI, and a UI drawn over a photo is drawn into it. A UI drawn over a
   photo loses its handlers for the same reason.
@@ -269,13 +267,41 @@ program guards both at run time).
 - **What was drawn before a photo**, inside the photo's room, is gone under
   `contain` and `center`, where the graph's photo left it showing around
   the picture.
-- **The size of the text.** The generated code (`app.ts` and `graph.ts`,
-  without the graph's own apps) is parsed at every scene start, where the
-  program's kit is bytecode in the image. Over the graphs of `e2e/scenes`:
-  4.2 KB at the median (1.0 to 6.4) for the 43 that return one picture, 15
-  KB at the median (6.8 to 25) for the 23 that paint, of which the painter
-  is 5.0 KB and the text another 5.0. Not measured on a board, and not made
-  smaller yet (the helpers are written to be read).
+- **The size of the text, and a QuickJS of its own.** The generated code
+  (`app.ts` and `graph.ts`, without the graph's own apps) is parsed at every
+  scene start, where the program's kit is bytecode in the image. Over the
+  graphs of `e2e/scenes`: 4.2 KB at the median (1.0 to 6.4) for the 43 that
+  return one picture, 15 KB at the median (6.8 to 25) for the 23 that
+  paint, of which the painter is 5.0 KB and the text another 5.0. And a
+  graph of built-in apps alone ran no JavaScript: as an app it is a scene
+  with code, with an interpreter of its own.
+
+  On a host (x86, `-O3`, the median of 15 starts, a scene from nothing
+  through its first render, and a render after it; microseconds):
+
+  | Scene | Graph, start | App, start | Graph, again | App, again | Generated |
+  |---|---|---|---|---|---|
+  | black (one fill, no JavaScript) | 99 | 1,435 | 39 | 43 | 1.0 KB |
+  | jsxDvd (one JSX app) | 1,747 | 1,765 | 165 | 157 | 4.1 KB |
+  | renderTextRich (one text) | 553 | 2,605 | 377 | 473 | 11.6 KB |
+  | renderTextPosition (a split, nine texts) | 2,082 | 5,950 | 1,690 | 2,852 | 16.9 KB |
+  | dataClock | 3,348 | 4,275 | 525 | 768 | 17.4 KB |
+  | logicSetAsState | 1,957 | 3,764 | 1,480 | 1,933 | 14.7 KB |
+  | weatherStacked (a split of SVG apps) | 9,847 | 11,500 | 4,663 | 4,955 | 16.5 KB |
+  | inputTouch | 2,263 | 3,386 | 401 | 614 | 24.6 KB |
+
+  A graph that already ran an app of its own starts as it did. One that
+  did not pays for the interpreter (1.3 ms here) and about 0.1 ms for each
+  KB of helpers, and text set by the UI layer is a tenth to two thirds
+  more a render than the Text app's. **Not measured on a board.** The one
+  ratio there is for work of this kind (a context, a parse, a first call)
+  is the program's compile in JavaScript (#1263): 212 µs on this host, 94
+  to 159 ms on a SenseCAP, about 500 times. By it, 1 to 4 ms more here is
+  half a second to two seconds more a scene start on an ESP32-S3. That is
+  to be measured before a frame is sent a converted scene, and it is what
+  would make the helpers a kit in the image, as the program's is (bytecode,
+  parsed once a context), or text and the split natives a module calls, as
+  `docs/greenfield.md` step 1.7 has them.
 
 ## Tests
 
