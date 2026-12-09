@@ -16,6 +16,8 @@ from app.utils.graph_to_app import (
     graphs_as_apps,
     runtime_reads_graph_apps,
     scenes_for_graph_app_runtime,
+    written_from,
+    written_stamps,
 )
 from app.utils.retired_apps import REPO_ROOT, scenes_for_frame, scenes_for_runtime
 
@@ -168,3 +170,41 @@ def test_a_converter_that_cannot_answer_leaves_the_graphs(monkeypatch, tmp_path,
     graph_to_app._retry_at = 0.0
     assert is_app(graphs_as_apps(scenes)[0])
     assert len(started) == 1
+
+
+@needs_node
+def test_a_written_app_says_what_it_was_written_from():
+    """The converter's `written` (docs/graph-to-app.md "Sent to a frame"):
+    which scene an app was written from, and whether its files are still the
+    ones written."""
+    written = graphs_as_apps(copy.deepcopy(WRITTEN[:3]))
+    other = copy.deepcopy(written[0])
+    other_sources = other["apps"]["scene"]["sources"]
+    other_sources[next(name for name in other_sources if name.startswith("app."))] += "\n// touched\n"
+    stamps = written_stamps([*written, other, copy.deepcopy(GRAPH), ONE_APP])
+    assert all(stamp and stamp["untouched"] for stamp in stamps[:3])
+    # Read off the config.json without a process, the same sum.
+    assert [stamp["from"] for stamp in stamps[:3]] == [written_from(scene) for scene in written]
+    assert len({stamp["from"] for stamp in stamps[:3]}) == 3
+    assert stamps[3] == {"from": stamps[0]["from"], "untouched": False}
+    # A graph, and an app the converter did not write, say nothing.
+    assert stamps[4] is None and stamps[5] is None
+    assert written_from(GRAPH) is None and written_from(ONE_APP) is None
+
+
+@needs_node
+def test_the_test_files_go_before_a_graph_is_written():
+    """What is sent has no test files, and the written app's files are the
+    ones it says: taken out after, the app would read as touched."""
+    scene = copy.deepcopy(next(case["scene"] for case in FIXTURES["written"] if case["scene"].get("apps")))
+    key = next(iter(scene["apps"]))
+    scene["apps"][key]["sources"]["app.test.ts"] = "describe('nothing', () => {})\n"
+    [sent] = scenes_for_frame([scene], None)
+    assert is_app(sent)
+    assert not any(name.endswith(".test.ts") for name in sent["apps"][sent["app"]]["sources"])
+    assert written_stamps([sent])[0]["untouched"] is True
+
+
+def test_without_node_nothing_is_said_of_a_written_app(monkeypatch):
+    monkeypatch.setattr(shutil, "which", lambda name: None)
+    assert written_stamps([ONE_APP, GRAPH]) == [None, None]

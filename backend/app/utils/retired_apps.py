@@ -428,9 +428,11 @@ def scenes_for_frame(scenes: Any, runtime_version: str | None) -> list:
     the ones that runtime has; docs/graph-to-app.md "Sent to a frame"), and
     without the apps' test files, which run in the editor and never on a
     frame (a frame's code editor saving a scene back keeps the plane's,
-    keep_app_test_files)."""
-    return strip_app_test_files(
-        scenes_for_graph_app_runtime(scenes_for_runtime(scenes, runtime_version), runtime_version)
+    keep_app_test_files). The test files go before a graph is written: the
+    written app says what its files were (`written`), and nothing changes
+    them after."""
+    return scenes_for_graph_app_runtime(
+        strip_app_test_files(scenes_for_runtime(scenes, runtime_version)), runtime_version
     )
 
 

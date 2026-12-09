@@ -2305,6 +2305,10 @@ export function graphToApp(scene: any): GraphToAppResult {
   if (settings.length > 0) config.settings = settings
   if (hearsAll) config.events = ['*']
   else if (heard.length > 0) config.events = heard
+  // What this app is, for whoever holds the graph (`writtenFrom` below): the
+  // last key, so the config without it reads as it did when it was summed.
+  const as = filesSum(files, config)
+  config.written = { from: checksum(JSON.stringify(scene)), as }
   files['config.json'] = JSON.stringify(config, null, 2)
 
   const written: Record<string, any> = {}
@@ -2314,4 +2318,61 @@ export function graphToApp(scene: any): GraphToAppResult {
   written.app = GRAPH_APP_KEY
   written.apps = { [GRAPH_APP_KEY]: { sources: files } }
   return { scene: written, problems, notes }
+}
+
+// A sum of a text, sixteen hex digits: two 32-bit sums of its characters.
+// It tells one text from another by accident, never by intent: nothing is
+// decided by it that a frame could not decide for itself.
+const checksum = (text: string): string => {
+  let a = 0x811c9dc5
+  let b = 0x9e3779b9
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i)
+    a = Math.imul(a ^ c, 0x01000193)
+    b = Math.imul((b << 5) | (b >>> 27), 0x5bd1e995) ^ c
+  }
+  const hex = (n: number): string => ('0000000' + (n >>> 0).toString(16)).slice(-8)
+  return hex(a) + hex(b)
+}
+
+// The sum of a written app's files: every file but config.json by its name,
+// and the config as an object without `written`.
+const filesSum = (files: Record<string, any>, config: Record<string, any>): string => {
+  const names = Object.keys(files)
+    .filter((name) => name !== 'config.json')
+    .sort()
+  let text = JSON.stringify(config)
+  for (const name of names) text += '\n' + name + '\n' + String(files[name])
+  return checksum(text)
+}
+
+/**
+ * What a scene written by `graphToApp` says of itself (its config.json's
+ * `written`), or null for any other scene: `from`, the sum of the scene it
+ * was written from, and `untouched`, whether its files are still the ones
+ * written. A plane that reads back what a frame holds knows by it that the
+ * frame holds the plane's own graph, whichever version of this file wrote
+ * the app, and that nobody changed the app since. `graphSum` is the same
+ * sum of a graph one holds.
+ */
+export function writtenFrom(scene: any): { from: string; untouched: boolean } | null {
+  if (!isObject(scene) || scene.app !== GRAPH_APP_KEY || !isObject(scene.apps)) return null
+  const entry = scene.apps[GRAPH_APP_KEY]
+  const files = isObject(entry) ? entry.sources : null
+  if (!isObject(files) || typeof files['config.json'] !== 'string') return null
+  let config: any = null
+  try {
+    config = JSON.parse(files['config.json'])
+  } catch (error) {
+    return null
+  }
+  const stamp = isObject(config) ? config.written : null
+  if (!isObject(stamp) || typeof stamp.from !== 'string' || typeof stamp.as !== 'string') return null
+  delete config.written
+  return { from: stamp.from, untouched: filesSum(files, config) === stamp.as }
+}
+
+/** The `from` a scene written from `scene` carries. */
+export function graphSum(scene: any): string {
+  return checksum(JSON.stringify(scene))
 }

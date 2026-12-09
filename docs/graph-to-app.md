@@ -44,7 +44,8 @@ graph both ways (Tests).
 ## What it makes
 
 ```
-config.json           the app: its events, the permissions and settings of the graph's apps
+config.json           the app: its events, the permissions and settings of the graph's apps,
+                      and `written`: what it was written from ("Sent to a frame")
 app.ts | app.tsx      the nodes and edges: a function a node, and get / init / onEvent
 graph.ts              the helpers this scene needs, and no others
 apps/<keyword>/…      each JS app of the graph, a module, every file as it was
@@ -886,22 +887,42 @@ Where:
 - **The browser flasher** writes the repo's samples, which are apps
   already, and converts nothing.
 
+**A written app says what it was written from.** Its `config.json` ends in
+`"written": {"from", "as"}`: `from` is a sum of the scene the converter was
+given, `as` a sum of the files it wrote. `writtenFrom(scene)` reads it back
+(`{from, untouched}`: whether the files are still the ones written) and
+`graphSum(scene)` is the `from` of a graph one holds. They are sums of
+characters, sixteen hex digits, there to tell texts apart by accident:
+nothing is decided by them that a frame could not decide for itself. For the
+sum to hold, the apps' test files are taken out before a graph is written,
+on both planes, and nothing changes the written files after.
+
 **A frame's sync reads the sent form as the stored scene.** A Linux frame
 answers its scenes as it holds them, so a graph comes back as the app it was
 sent. `frame_sync.py` `_scenes_as_stored` puts the backend's scene in its
-place wherever the frame holds exactly what this backend sends that runtime
-(the same reading covers a one-app scene held as its graph by an older
-runtime): the form is no change to sync, and no merge stores a written app
-over the graph. A scene changed on the frame is a change as before, and
-taking the frame's side then stores an app: on a frame, a converted scene is
-one app, in its settings, its Code editor and its own admin page.
+place, so the form is no change to sync and no merge stores a written app
+over the graph. The backend's scene is the stored one or the one last
+deployed (a graph edited on the backend since is the backend's change
+alone), and the frame's copy is it when either holds:
+
+- it is exactly what this backend sends that runtime now (which also covers
+  a one-app scene held as its graph by an older runtime);
+- it is a written app whose files nobody touched, that says it was written
+  from that graph, and whose name, settings and fields are the scene's:
+  whichever version of the converter wrote it. The backend asks node for
+  that (`written_stamps`), once a sync.
+
+A scene changed on the frame (its code, its name, a field) is a change as
+before, and taking the frame's side then stores an app: on a frame, a
+converted scene is one app, in its settings, its Code editor and its own
+admin page.
 
 What it costs a frame, beside "What differs" above:
 
 - **Its size.** A converted scene carries the helpers it uses. The 131
-  graphs of the corpus are 201 KB as graphs and 1,392 KB as apps: a median
-  of 1.3 KB becomes 10.1 KB (1.6 to 20.6 KB). The QR code measured on the
-  board above is 953 bytes as a graph and 9,833 as its app. An ESP32 keeps
+  graphs of the corpus are 201 KB as graphs and 1,405 KB as apps: a median
+  of 1.3 KB becomes 10.2 KB (1.7 to 20.7 KB). The QR code measured on the
+  board above is 953 bytes as a graph and 9,928 as its app. An ESP32 keeps
   one file a scene on `/state` (512 KB on the 4 MB layout, 1 MB on 8 MB,
   8 MB on 16 MB): sixty small graphs that took 80 KB take 600. Nothing new
   checks that a set still fits once it is converted: a board refuses what
@@ -919,7 +940,9 @@ which runtimes, every graph of the corpus, the keys declared) and the
 store route's two cases in `store.integration.test.ts`; the backend's
 `test_graph_to_app.py` (the same corpus through node, the first runtime
 equal to the converter's, one conversion a scene, no node, a node that
-cannot answer) and `test_frame_sync_scene_compare.py`.
+cannot answer, what a written app says of itself) and
+`test_frame_sync_scene_compare.py` (the form sent, a graph edited since the
+deploy, another converter's app, an app changed on the frame).
 
 ## What comes after
 

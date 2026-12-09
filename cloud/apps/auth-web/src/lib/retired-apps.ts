@@ -352,8 +352,10 @@ export function scenesForFrame<T>(scenes: T[], runtimeVersion: string | null | u
 // reads something off the scenes as they are written for that runtime: what
 // a scene's apps declare (frames.ts) is the scene's, every app node of its
 // graph, and the app written from a graph leaves out a node no flow reaches.
+// The test files go before a graph is written: the written app says what its
+// files were (its config.json's `written`), and nothing changes them after.
 export function runtimeScenesForFrame<T>(forRuntime: T[], runtimeVersion: string | null | undefined): T[] {
-  return stripAppTestFiles(graphsForRuntime(forRuntime, runtimeVersion));
+  return graphsForRuntime(stripAppTestFiles(forRuntime), runtimeVersion);
 }
 
 export const scenesForEmbeddedRuntime = scenesForFrame;

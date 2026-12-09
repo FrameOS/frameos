@@ -5,23 +5,31 @@
 //
 //   node graph_to_app.mjs <path to sceneGraphToApp.ts>
 //
-// stdin: a JSON array of scenes. stdout: a JSON array as long, each entry the
-// scene as one app, or null where the converter does not write it (a scene
-// with no nodes, a node it refuses, anything it throws on): the caller sends
-// that scene as it is.
+// stdin: `{"op": ..., "scenes": [...]}`. stdout: a JSON array as long.
+//   op "apps":   each scene as one app, or null where the converter does not
+//                write it (a scene with no nodes, a node it refuses, anything
+//                it throws on): the caller sends that scene as it is.
+//   op "stamps": what each scene says of the graph it was written from
+//                (`writtenFrom`: `{from, untouched}`), or null for a scene
+//                the converter did not write.
 import { pathToFileURL } from 'node:url'
 
-const { graphToApp } = await import(pathToFileURL(process.argv[2]).href)
+const { graphToApp, writtenFrom } = await import(pathToFileURL(process.argv[2]).href)
 
 let text = ''
 process.stdin.setEncoding('utf8')
 for await (const chunk of process.stdin) text += chunk
 
-const written = JSON.parse(text).map((scene) => {
-  try {
-    return graphToApp(scene).scene || null
-  } catch {
-    return null
-  }
-})
-process.stdout.write(JSON.stringify(written))
+const asked = JSON.parse(text)
+const answer = asked.op === 'stamps' ? (scene) => writtenFrom(scene) : (scene) => graphToApp(scene).scene || null
+process.stdout.write(
+  JSON.stringify(
+    asked.scenes.map((scene) => {
+      try {
+        return answer(scene)
+      } catch {
+        return null
+      }
+    })
+  )
+)

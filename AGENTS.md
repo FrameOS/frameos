@@ -212,7 +212,11 @@
   `scenes_for_frame`, after the apps that runtime has are settled; a
   backend runs the one file by node (`app/utils/graph_to_app.py`, never a
   port), the store answers a frame that says `?runtime=`, and a frame's sync
-  reads the sent form as the stored scene (`_scenes_as_stored`). A new way
+  reads the sent form as the stored scene (`_scenes_as_stored`: by what the
+  backend sends now, or by the written app's own `written` in its
+  config.json, which says the graph it was written from and that its files
+  are the ones written; so nothing changes a written app's files after the
+  converter, and the test files go before it). A new way
   to send scenes goes through those two functions; a new reader of what a
   frame holds reads it the same way; and what a plane reads off a scene to
   decide something (the service keys it asks for) it reads off the scene

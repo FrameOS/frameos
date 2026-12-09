@@ -98,9 +98,10 @@ def _converter_stamp() -> str | None:
     return f"{stat.st_mtime_ns}:{stat.st_size}"
 
 
-def _run(scenes: list) -> list | None:
-    """The harness over `scenes`: each as its app, or None. None for all of
-    them when the process could not answer."""
+def _run(scenes: list, op: str = "apps") -> list | None:
+    """The harness over `scenes`: an answer each (`op`: "apps", each as its
+    app or None; "stamps", what each says it was written from). None for all
+    of them when the process could not answer."""
     global _node_flags, _retry_at
     node = shutil.which("node")
     if node is None:
@@ -108,7 +109,7 @@ def _run(scenes: list) -> list | None:
     if time.monotonic() < _retry_at:
         return None
     try:
-        payload = json.dumps(scenes, separators=(",", ":")).encode()
+        payload = json.dumps({"op": op, "scenes": scenes}, separators=(",", ":")).encode()
     except (TypeError, ValueError):
         # Not JSON: no scene a frame could be sent either. Left as it is.
         return None
@@ -189,6 +190,36 @@ def graphs_as_apps(scenes: Any) -> Any:
     return result
 
 
+def written_stamps(scenes: list) -> list:
+    """What each scene says of the graph it was written from (the
+    converter's `writtenFrom`): `{"from": sum, "untouched": bool}`, or None
+    for a scene the converter did not write, and for every scene where node
+    cannot answer. `from` is the sum of the scene the app was written from;
+    `untouched`, that its files are the ones written."""
+    asked = [index for index, scene in enumerate(scenes) if isinstance(scene, dict) and not _has_nodes(scene)]
+    result: list = [None] * len(scenes)
+    if not asked or _converter_stamp() is None:
+        return result
+    answered = _run([scenes[index] for index in asked], "stamps")
+    if answered is None:
+        return result
+    for index, stamp in zip(asked, answered):
+        if isinstance(stamp, dict) and isinstance(stamp.get("from"), str):
+            result[index] = {"from": stamp["from"], "untouched": stamp.get("untouched") is True}
+    return result
+
+
+def written_from(scene: Any) -> str | None:
+    """The `from` a scene this backend's converter wrote carries (read off
+    its config.json: no process), None for any other scene."""
+    try:
+        config = json.loads(scene["apps"][scene["app"]]["sources"]["config.json"])
+        stamp = config["written"]["from"]
+    except (KeyError, TypeError, ValueError):
+        return None
+    return stamp if isinstance(stamp, str) else None
+
+
 def scenes_for_graph_app_runtime(scenes: Any, runtime_version: str | None) -> Any:
     """What a runtime of `runtime_version` receives of the graphs: one that
     reads the calls, each as its app; an older one, the scenes as they are."""
@@ -202,4 +233,6 @@ __all__ = [
     "graphs_as_apps",
     "runtime_reads_graph_apps",
     "scenes_for_graph_app_runtime",
+    "written_from",
+    "written_stamps",
 ]

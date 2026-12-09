@@ -239,6 +239,31 @@ describe("graphs sent as apps (docs/graph-to-app.md)", () => {
     expect(groups([sent])).toEqual(["unsplash"]);
   });
 
+  it("sends a written app that says what it was written from, its test files gone before", async () => {
+    const { writtenFrom, graphSum } = await import("../../../../../frontend/src/utils/sceneGraphToApp");
+    const { scenesForFrame } = await import("./retired-apps");
+    const withApp = corpus.written.find((entry) => entry.scene.apps && Object.keys(entry.scene.apps).length > 0)!;
+    const scene = structuredClone(withApp.scene) as Scene & { apps: Record<string, { sources: Record<string, string> }> };
+    const key = Object.keys(scene.apps)[0]!;
+    scene.apps[key]!.sources["app.test.ts"] = "describe('nothing', () => {})\n";
+    const [sent] = scenesForFrame([scene], null) as Scene[];
+    expect(isApp(sent!)).toBe(true);
+    const files = (sent!.apps as Record<string, { sources: Record<string, string> }>)[sent!.app!]!.sources;
+    expect(Object.keys(files).some((name) => name.endsWith(".test.ts"))).toBe(false);
+    // Its files are the ones written (nothing took a file out after), and
+    // `from` is the sum of the scene the converter was given: the graph with
+    // the apps this runtime has and no test files.
+    const stamp = writtenFrom(sent);
+    expect(stamp?.untouched).toBe(true);
+    delete scene.apps[key]!.sources["app.test.ts"];
+    expect(stamp?.from).toBe(graphSum(scenesForRuntime([scene], null)[0]));
+    // A file changed on the frame shows; a graph and another app say nothing.
+    files[Object.keys(files).find((name) => name.startsWith("app."))!] += "\n// changed";
+    expect(writtenFrom(sent)).toEqual({ from: stamp!.from, untouched: false });
+    expect(writtenFrom(graph)).toBeNull();
+    expect(writtenFrom(oneApp)).toBeNull();
+  });
+
   it("writes every graph of the corpus, and leaves every refused one", async () => {
     const { graphsForRuntime } = await import("./retired-apps");
     const given = [...corpus.written, ...corpus.refused].map((entry) => structuredClone(entry.scene));
