@@ -387,9 +387,10 @@ its default: a test's knob (`seed`, `msPerRender`, a clock's `at`), set by a
 test or by the node of a scene written as a graph for it
 (`e2e/scenes/pixelToys.json`, `jsxSquareKitchenSink.json`).
 
-A new sample is written this way. The one that is still a graph runs a
-browser on a Raspberry Pi, which no app can do yet: a screenshot of a web
-page (Chromium Screenshot).
+A new sample is written this way, and every one is. The last graph ran the
+built-in Chromium screenshot app; Chromium Screenshot is now one app that
+runs the browser itself, through `frameos.linux` (docs/linux-door.md), on a
+Raspberry Pi alone.
 
 Where a sample goes straight to a device, it goes as that device's runtime
 reads it: a plane's install is lowered at the push like any scene, the

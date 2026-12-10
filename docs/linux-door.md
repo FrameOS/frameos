@@ -9,7 +9,8 @@ const where = frameos.linux.which('chromium')       // '/usr/bin/chromium' or nu
 ```
 
 It is how a scene does what only a Linux computer does, without a built-in app
-for each program. The code is `frameos/src/frameos/linux_door.nim` (the door) and
+for each program: the **Chromium Screenshot** sample is a JavaScript app on it
+(below). The code is `frameos/src/frameos/linux_door.nim` (the door) and
 `jsLinux` in `js_runtime/app_runtime.nim` (the native and its grant).
 
 ## Not the standard library
@@ -102,7 +103,8 @@ bounded pipes.
 **A program given a URL.** The door gives an app nothing of `spawn_guard.nim`:
 the app checks a URL it hands on, at least that it is `http://` or `https://`.
 A `file:` URL would put the frame's own files on its panel, and a value that
-starts with `-` would reach the program as one of its options. The private-network deny needs no pin here: the door is
+starts with `-` would reach the program as one of its options (the sample's
+`get()` refuses both). The private-network deny needs no pin here: the door is
 shut while it is on.
 
 ## `install(packages, { timeout })`
@@ -134,10 +136,39 @@ The calls block the thread that renders, as `videoFrame` and the built-in apps
 that run programs do. An install takes minutes: put it in `init()`, which runs
 once at the scene's start, and keep `get()` to what a render needs.
 
+## The Chromium Screenshot sample
+
+`repo/scenes/samples/Chromium Screenshot` is one app (`screenshot`, `app.ts`)
+that asks for `"shell"` and `"files"`:
+
+- `init()` finds a browser by its three names (`chromium-headless-shell`,
+  `chromium-browser`, `chromium`) and installs one when there is none.
+- `get()` checks the URL (http and https), the memory (the built-in app's
+  1 GB and its words, unless `disableLowMemoryCheck`), makes a private folder
+  (`mktemp -d`), runs the browser with its own `--screenshot` at the panel's
+  size (`--virtual-time-budget=5000`: the page's timers run ahead five
+  seconds), loads the picture (`loadAssetImage(path, { storage: "files" })`)
+  and removes the folder. `persistSession` keeps the browser's profile in
+  `~/.cache/frameos-screenshot`; without it the profile is in the folder and
+  goes with it. As root (accepted at the panel) it adds `--no-sandbox`, as the
+  built-in app does.
+- Any key takes the picture again (`onEvent`), and a failure is the app's
+  throw, painted.
+
+It needs neither Python nor Playwright: Chromium's own screenshot is enough for
+one page. What the built-in app does that the sample does not is the gate on
+the hosts a page reaches while Local network access is off, because the door
+is shut there. The built-in app stays, for the graphs that use it.
+
 ## Tests
 
 - `js_runtime/tests/test_linux_door.nim`: the grant, argv with no shell, the
   exit code, stderr and stdin, the timeout and the output cap, package names,
   and both ways the door is shut.
+- `tests/test_screenshot_scene.nim`: the sample through the interpreter with
+  a fake browser on a PATH of the test's own.
+- `tests/test_repo_scenes_esp32.nim` renders the sample with no
+  `frameos.linux` (`linuxDoorOffered = false`, as a board) and holds it to its
+  "Linux frames only" picture; the wasm differential renders it the same way.
 - `cloud/tests/test_hub_verbs.nim`: a cloud's `set_scenes` with such an app is
   refused.
