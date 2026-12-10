@@ -36,9 +36,24 @@ proc newGraphConverter*(): GraphConverter =
   ## Nothing is compiled until the first scene is asked of it.
   GraphConverter()
 
-const ConverterRoom = 1024 * 1024
+const ConverterRoom = 896 * 1024
   ## What the converter takes before it is given a scene: its text inflated
-  ## (104 KB), compiled, and its interpreter. 0.7 MB on an ESP32-S3.
+  ## (104 KB), compiled, and its interpreter. 0.7 MB on an ESP32-S3, and
+  ## what is collected late around that (`converterRoomFor`).
+
+proc converterRoomFor*(appBytes: int): int =
+  ## The room asked to write an app of `appBytes` (`graphAppBytes`): the
+  ## converter, and 5.25 times the app beside it (the app as the converter's
+  ## strings and its JSON, that text here, and parsed). Measured on boards
+  ## (2026-12-10, the PSRAM's least free during each write): 3,192 KB for the
+  ## former Weather sample (a 443 KB estimate, a 403 KB app) on an AMOLED
+  ## 1.75", 1,209 KB for the Scene store (64 KB) and 839 KB for the Windows 98
+  ## layout (67 KB) on a CrowPanel Advance 7". A megabyte and six times, the
+  ## ask before, was 0.2 to 0.5 MB more than any of them took, and refused the
+  ## layout on the Advance 7" every time (1,408 KB free, 1,427 asked). A write
+  ## that takes a little more than asked takes it from the render reserve,
+  ## not past it.
+  ConverterRoom + appBytes * 21 div 4
 
 when defined(testing):
   var converterRoomChecked* = false
@@ -49,18 +64,16 @@ proc converterRoomProblem*(appBytes: int): string =
   ## "" where there is room to write an app of `appBytes` now, else why not,
   ## for the log and the scene's error. A board's question, asked before the
   ## converter is started: an allocation that fails there costs more than a
-  ## scene (docs/esp32-memory.md). Six times the app's text beside the
-  ## converter itself: the app as the converter's strings and its JSON, that
-  ## text here, and parsed. Measured on a reTerminal E1002: 3.3 MB for a
-  ## 412 KB app, under 1.4 MB for a 51 KB one. What a render can rebuild (the
-  ## glyphs, the interpreters idle between renders: the scene being left's)
-  ## goes before a graph is refused for it: nothing else runs a graph.
+  ## scene (docs/esp32-memory.md). The room is `converterRoomFor`'s. What a
+  ## render can rebuild (the glyphs, the interpreters idle between renders:
+  ## the scene being left's) goes before a graph is refused for it: nothing
+  ## else runs a graph.
   when not defined(frameosEmbedded):
     when defined(testing):
       if not converterRoomChecked: return ""
     else:
       return ""
-  let need = ConverterRoom + 6 * appBytes
+  let need = converterRoomFor(appBytes)
   var free = availableRenderHeadroomBytes()
   if free < need:
     discard releaseRenderMemory()
