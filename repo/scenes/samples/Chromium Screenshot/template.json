@@ -1,10 +1,11 @@
 {
   "name": "Chromium screenshot",
-  "description": "A screenshot of any web page, taken with Chromium on the frame. Needs a Pi with more than 1 GB of RAM (not the Pi Zero 2 W).",
+  "description": "A screenshot of any web page, taken with Chromium on the frame (frameos.linux). Needs a Pi with more than 1 GB of RAM (not the Pi Zero 2 W).",
   "embedded": false,
   "config": null,
   "image": "./image.jpg",
   "imageWidth": 1280,
   "imageHeight": 720,
-  "scenes": "./scenes.json"
+  "scenes": "./scenes.json",
+  "frameosVersion": "2026.12.3"
 }

@@ -73,7 +73,9 @@ let networkApps = toHashSet([
   # the Github stars sample's own JS app: GitHub's API for the default repository
   "githubStars"
 ])
-let hostOnlyApps = toHashSet(["chromiumScreenshot", "rstpSnapshot"])
+# "screenshot" is the Chromium screenshot sample's own app: Chromium run on a
+# Linux frame through frameos.linux, which the tests keep shut.
+let hostOnlyApps = toHashSet(["chromiumScreenshot", "rstpSnapshot", "screenshot"])
 # Samples on the network whose app has a generic keyword, so networkApps
 # cannot name them: the Gallery's jsxUi app draws a random picture from
 # gallery.frameos.net, and a fetch that answers for one render and not the

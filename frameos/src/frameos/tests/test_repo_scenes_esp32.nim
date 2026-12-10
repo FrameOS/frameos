@@ -5,6 +5,7 @@ import ../types
 import ../utils/image
 import ../utils/memory
 import ./repo_scenes
+import ../linux_door
 
 # Renders the bundled repo scenes through the interpreter with an ESP32-like
 # memory budget. Catches scenes that stop parsing, apps that crash instead of
@@ -58,6 +59,11 @@ let hostOnlyApps = toHashSet([
   "chromiumScreenshot", "rstpSnapshot"
 ])
 
+# An ESP32 has no frameos.linux (docs/linux-door.md): the Chromium screenshot
+# sample draws its "Linux frames only" picture, as a board shows it.
+linuxDoorOffered = false
+var linuxOnlyDrawn: seq[string] = @[]
+
 # ESP32-S3-class headroom: ~4MB largest free PSRAM block for render work
 availableRenderBytesOverride = 4 * 1024 * 1024
 refreshDecodeBudget()
@@ -79,6 +85,12 @@ proc isMissingSettingsError(payload: JsonNode): bool =
   payload{"event"}.getStr() == "interpreter:setField:error" and
     (error.startsWith("Please provide ") or (error.startsWith("Add ") and error.endsWith(" in Settings.")))
 
+proc isLinuxOnlyError(payload: JsonNode): bool =
+  ## A scene that runs programs on a Linux frame, on a board that has none:
+  ## its app says so (frameos.linux is not there), painted as its error.
+  payload{"event"}.getStr() == "interpreter:setField:error" and
+    payload{"error"}.getStr().startsWith("Linux frames only: ")
+
 proc testLogger(): Logger =
   var logger = Logger(enabled: false)
   logger.log = proc(payload: JsonNode) =
@@ -91,6 +103,8 @@ proc testLogger(): Logger =
       picturesLoaded.add line[at + "Loading image: ".len .. ^1].split('"')[0].extractFilename
     if isMissingSettingsError(payload):
       discard
+    elif isLinuxOnlyError(payload):
+      linuxOnlyDrawn.add payload{"error"}.getStr()
     elif event == "runEventInterpreted:error" or
         (event.startsWith("interpreter:") and event.contains(":error")) or
         event in ["interpreter:graph:hopLimit", "interpreter:graph:cycle", "interpreter:nodeNotFound"]:
@@ -232,6 +246,13 @@ for kind, templateDir in walkDir(SamplesDir):
     doAssert secondImage.width == 800 and secondImage.height == 480
     doAssert renderChainErrors.len == 0,
       sceneLabel & ": render chain errors:\n" & renderChainErrors.join("\n")
+
+    if templateName == "Chromium Screenshot":
+      # Both renders are the board's picture of a scene it cannot run.
+      doAssert linuxOnlyDrawn.len == 2, "Chromium Screenshot drew " & $linuxOnlyDrawn
+    elif linuxOnlyDrawn.len > 0:
+      doAssert false, sceneLabel & ": " & $linuxOnlyDrawn
+    linuxOnlyDrawn = @[]
 
     if templateName == "SD card image":
       # The app must have loaded a real fixture from the "SD card", one a

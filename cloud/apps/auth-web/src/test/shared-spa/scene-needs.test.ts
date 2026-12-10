@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { readRepoScenes } from "../../../../../../frontend/scripts/repoScenes.mjs";
 import { sceneFitsFrame, sceneNeeds } from "../../../../../../frontend/src/utils/sceneNeeds";
+import { sceneAccessFlags } from "../../../../../../frontend/src/utils/sceneAccess";
 import {
   storeKindCountsOf,
   storeShelfCountsOf,
@@ -80,6 +81,12 @@ describe("scene needs", () => {
     expect(needsOf("Weather")).toEqual(["round"]);
     // A camera's still is a video frame (frameos.videoFrame), no shell command: a Pi with ffmpeg, cloud-managed or not.
     expect(needsOf("Webcam RSTP")).toEqual(["video"]);
+    // A web page's screenshot is a browser run on the frame (frameos.linux): its app asks for "shell" (and "files",
+    // to load the picture the browser wrote), and "shell" is the Linux need, as the store works it out at publish
+    // (detectSceneNeeds).
+    const chromium = readRepoScenes(join(samples, "Chromium Screenshot", "scenes.json"));
+    expect(sceneAccessFlags(chromium)).toEqual(["shell", "files"]);
+    expect(sceneNeeds(chromium, sceneAccessFlags(chromium))).toEqual(["buttons", "linux"]);
     expect(needsOf("Windows 98 layout")).not.toContain("fast");
     // Round: the clocks lay out in the circle, a photo fills it, a layout says nothing.
     expect(needsOf("Analog clock face")).toContain("round");
