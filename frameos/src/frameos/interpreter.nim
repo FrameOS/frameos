@@ -2269,12 +2269,35 @@ proc buildInterpretedSceneExport(scene: FrameSceneInput): ExportedInterpretedSce
     backgroundColor: settings.backgroundColor
   )
 
+proc mayKeepItsOwn(text: string, first, last: int): bool =
+  ## Whether the converter may write an app (its entry's JSON text,
+  ## `text[first ..< last]`) once for each node that runs it: where its code
+  ## fetches a picture or remembers (a `frameos` of the node's own) or keeps a
+  ## value at its top level (a `let` or a `var` at a line's start). Words, not
+  ## code: a comment or a string that says one counts too, so this says yes
+  ## wherever the converter might.
+  for word in ["fetchImage", "loadAssetImage", "remember", "recall"]:
+    if text.find(word, first, last - 1) >= 0: return true
+  for word in ["let", "var"]:
+    var at = text.find(word, first, last - 1)
+    while at >= 0:
+      var before = at
+      if before >= first + 7 and text.continuesWith("export ", before - 7): before -= 7
+      # (In the JSON a file's text starts after a quote, a line after a "\n".)
+      let starts = text[before - 1] == '"' or (before >= first + 2 and text[before - 2] == '\\' and
+        text[before - 1] in {'n', 'r'})
+      let ends = at + 3 < last and (text[at + 3] == ' ' or (text[at + 3] == '\\' and at + 4 < last and
+        text[at + 4] in {'t', 'n', 'r'}))
+      if starts and ends: return true
+      at = text.find(word, at + 3, last - 1)
+
 proc graphAppBytes*(text: string): int =
-  ## The most the app written of the graph `text` (one scene's JSON) takes.
-  ## The converter writes an app's files once for each node that runs it (a
-  ## module keeps its own values), so the app is the graph's text and one
-  ## more copy of an app for every node after its first: a weather scene of
-  ## six panels, 116 KB, is 412 KB as its app.
+  ## The most the app written of the graph `text` (one scene's JSON) takes:
+  ## the graph's text, and an app's once more for every node after the first
+  ## that runs it where it may be written once a node (`mayKeepItsOwn`). An
+  ## app the converter writes once is in the graph's text already: the
+  ## former Weather sample's six panels, 116 KB, are a 105 KB app (412 KB
+  ## when each node had a copy).
   result = text.len
   var i = 0
   if not openValue(text, i, '{'):
@@ -2290,7 +2313,7 @@ proc graphAppBytes*(text: string): int =
           let key = readKey(text, i)
           let first = i
           skipJson(text, i)
-          sizes[key] = i - first
+          if mayKeepItsOwn(text, first, i): sizes[key] = i - first
     else: skipJson(text, i)
   for node in nodes:
     if node.nodeType != "app" or node.data.isNil:

@@ -122,6 +122,33 @@ canvas in the panel's pixels, as it was (`G.panel`).
 | a node of a flow whose wired inputs could not be made | `G.step`: a log line, the node left out, the flow goes on |
 | a node nothing reaches | left out (a note says how many) |
 
+### An app that several nodes run
+
+Its files are written once, one module, and every node calls it with an
+app object of its own (`G.node`: its number, its name, its config): the
+former Weather sample's six panels are one copy of its 60 KB panel, a 105 KB
+app where a copy a node made 412 KB. In the graph each node had a module of
+its own, so the converter writes one a node (`apps/<keyword>_2/…`) where a
+node may need it:
+
+- its code fetches a picture or remembers (`fetchImage`, `loadAssetImage`,
+  `remember`, `recall`): its `frameos` is its node's, the image node's
+  placement and its own values (`frameosFor`);
+- its top level keeps a value: a `let` or a `var` (exported or not) at the
+  start of a line of its code, comments aside: a count, the last answer.
+
+An object or a `Map` at its top level (a table of glyphs filled once, a
+cache by key) is the module's, and so its nodes'. The graphs of the tree,
+of the former samples and of the bench boards' sets that run an app in more
+than one node (Weather's panel, the typographic clock's clock, the calendar,
+the chart) all write it once, and each draws what it drew: the 83 graphs of
+`e2e/scenes`, written by the converter before and after, rendered the same
+288 pictures byte for byte as a host and as a board, and
+test_graph_to_app.nim ("an app that several nodes run") holds a module two
+nodes share to the pixels of a module each. A board asks room for an app's
+copies only where the converter may write them (`graphAppBytes`, "Written on
+a frame").
+
 ### A picture's placement
 
 In a graph the image node offers its canvas and its placement to the app
@@ -1198,17 +1225,20 @@ a scene, not at every wake.
   Pixel toys by 10 KB a minute after it had run (2026-12-10).
 - A graph with no app does not run. One the converter does not write, and
   one there is no room to convert now (0.875 MB and 5.25 times the app's
-  text are asked for first, the app taken for the graph's text times the
-  nodes that share one of its apps: `converterRoomFor`, the numbers
-  below): its scene does not start and says why on the panel
+  text are asked for first, the app taken for the graph's text and an
+  app's once more for each node after the first that runs it where the
+  converter may write it once a node, "An app that several nodes run":
+  `graphAppBytes`, `converterRoomFor`, the numbers below): its scene does
+  not start and says why on the panel
   (`loadScene: "<id>" is a graph with no app: ...`). Before a graph is
   refused for room, what a render can rebuild goes (the glyphs, the
   interpreters idle between renders: the scene being left's), and it is
   asked again at the scene's next start. The former Weather sample (56
-  nodes, a 412 KB app) asks 3.15 MB (it asked 3.7 before the room was
-  measured, below). On a reTerminal E1002 (8 MB, 7.3")
+  nodes) asks 1.46 MB for its 105 KB app: 3.15 MB when each of its six
+  panels was a copy (a 412 KB app), and 3.7 before the room was measured,
+  below. Then, on a reTerminal E1002 (8 MB, 7.3")
   that had shown three other scenes it was 61 KB short and refused before
-  that letting go, and is written with it (22 s, 11 of them the store's,
+  that letting go, and was written with it (22 s, 11 of them the store's,
   2.1 MB the least ever free). A board that has less even then does not
   start the scene, says so, and runs such a graph as the app a plane
   sends it. **The room asked is what writes took** (2026-12-10, the PSRAM's
@@ -1221,12 +1251,11 @@ a scene, not at every wake.
   at every scene's start (1,408 KB free, 1,427 asked): the board's two
   800x480 frame buffers leave it 3.0 to 3.3 MB of PSRAM when a scene
   loads, the render reserve 1.5 MB of that, and its every scene went
-  without the desktop. It asks 1,249 KB now. Weather still asks more than
-  an AMOLED that has run a while has (2,622 KB), and its app (403 KB)
-  finds no place on that board's `/state` either, so it is written again
-  at each start: what takes that back is a converter that writes an app's
-  text once however many nodes run it (six copies of the panel's 66 KB are
-  most of those 403), which it does not do yet. What the converter
+  without the desktop. It asks 1,249 KB now. With its copies Weather asked
+  more than an AMOLED that had run a while has (2,622 KB), and its app
+  (403 KB) found no place on that board's `/state` either, so it was
+  written again at each start; the panel's 66 KB written once, it is a
+  105 KB app and asks 1,490 KB. What the converter
   refused and what the store had no place for are remembered by a hash of
   the graph's text, eight of them in RTC memory, so a sleeping board does
   not start the converter at every wake for a graph it refuses, and both
@@ -1270,17 +1299,15 @@ writes of the same text, byte for byte.
   0.6 to 0.8 s the first time, 0.1 s after), a slot is written at about
   31 KB a second, and the rest is the converter's work and the app read back.
   An app's scene after that loads in 0.1 to 0.6 s with no converter.
-- **An app is written once for each node that runs it**, because a module
-  keeps its own values: Weather's six panels are six copies of one 60 KB
-  file, 412 KB where the graph was 116. That one fact is its 22 seconds, its
-  memory (of the 5.5 MB of PSRAM free before it, the least ever free went to
-  2.1 MB while it was written; 4.8 to 5.0 MB for the three others, and
-  4.9 MB for the Weather app's own start once written), and a set that went
-  from 232 KB to 523 KB of a 956 KB `/state`. Under the room rule above,
-  which asks 5.1 MB for it, the board's 4.1 MB at boot leave Weather a
-  graph; the 22 seconds were measured before that rule, when 1.7 MB were
-  asked and a board with less to spare would have started what it could not
-  finish. One text for an app, however many nodes run it, is the next step.
+- **An app was written once for each node that ran it** then, because a
+  module kept its own values: Weather's six panels were six copies of one
+  60 KB file, 412 KB where the graph was 116. That one fact was its 22
+  seconds, its memory (of the 5.5 MB of PSRAM free before it, the least ever
+  free went to 2.1 MB while it was written; 4.8 to 5.0 MB for the three
+  others, and 4.9 MB for the Weather app's own start once written), and a
+  set that went from 232 KB to 523 KB of a 956 KB `/state`. An app is
+  written once now, however many nodes run it, unless a node needs a module
+  of its own ("An app that several nodes run"): Weather is a 105 KB app.
 - A restart reads the app straight off its slot. A scene inside a scene is
   written when its parent first draws it (the two of the corpus: 1.0 s and
   0.9 s). A refused graph is asked once a boot and not at a wake from deep
@@ -1295,8 +1322,8 @@ its 27 KB and 7 KB of code around it, `docs/esp32-image-size.md`
 "The graph converter on a board"), and what it let go is more ("What
 went"). `test_slot_graphs.nim` holds the module (a graph
 written once and read as its app after, what stays and why and what the log
-says of it, the room asked for an app several nodes run, a changed scene
-asked again) against a store that is a table; `test_fos_scene_store.c`
+says of it, the room asked for an app several nodes run, once or once a
+node, a changed scene asked again) against a store that is a table; `test_fos_scene_store.c`
 holds what the firmware's call relies on (a change says which slot its
 scene is in now).
 
@@ -1361,12 +1388,9 @@ for it, 3,349,952 with the converter aboard and 249 KB of its slot free
 
 ## What comes after
 
-1. One text for an app, however many nodes of the graph run it ("On a
-   board": Weather's six panels are six copies of one 60 KB file, which is
-   its 22 seconds and the room a board cannot find for it).
-2. The helpers as a kit in the image, read once a context, for the start
+1. The helpers as a kit in the image, read once a context, for the start
    every converted scene pays in parsing them ("What differs").
-3. The converter leaving the image would give back its 27 KB (34 KB with
+2. The converter leaving the image would give back its 27 KB (34 KB with
    the code around it) and make every sender convert: a required upgrade
    stop ([upgrade-stops.md](upgrade-stops.md)), and no way left for a
    frame to run what an older backend sends it. Not planned.

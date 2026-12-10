@@ -690,3 +690,48 @@ suite "the graphs of e2e/scenes":
     check ran[1] == ran[0]
     check sorted(failing[0]) == sorted(@Failing)
     check sorted(failing[1]) == sorted(@Failing)
+
+suite "an app that several nodes run":
+  test "is written once, and draws what a module a node does":
+    # Two cells of a split, each a node of one app with a config of its own:
+    # one module for both, and the same graph with the second node's app
+    # under a key of its own (two modules, as each node of the graph had)
+    # draws the same pixels.
+    let bar = fixtures["written"][0]["scene"]["apps"]["bar"]
+    proc panels(second: string): JsonNode =
+      %*{"id": "panels-" & second, "name": "Panels", "fields": [], "settings": {"backgroundColor": "#000000"},
+         "apps": {"bar": bar, "bar2": bar},
+         "nodes": [
+           {"id": "render", "type": "event", "data": {"keyword": "render"}},
+           {"id": "split", "type": "app", "data": {"keyword": "render/split", "config": {"columns": "2", "gap": "4"}}},
+           {"id": "left", "type": "app", "data": {"keyword": "render/image", "config": {"placement": "stretch"}}},
+           {"id": "right", "type": "app", "data": {"keyword": "render/image", "config": {"placement": "stretch"}}},
+           {"id": "a", "type": "app", "data": {"keyword": "bar", "config": {"width": "12", "color": "#ff0000"}}},
+           {"id": "b", "type": "app", "data": {"keyword": second, "config": {"width": "40", "color": "#00ff00"}}}],
+         "edges": [
+           {"id": "e1", "source": "render", "target": "split", "sourceHandle": "next", "targetHandle": "prev"},
+           {"id": "e2", "source": "split", "target": "left", "sourceHandle": "field/render_functions[1][1]",
+            "targetHandle": "prev"},
+           {"id": "e3", "source": "split", "target": "right", "sourceHandle": "field/render_functions[1][2]",
+            "targetHandle": "prev"},
+           {"id": "e4", "source": "a", "target": "left", "sourceHandle": "fieldOutput", "targetHandle": "fieldInput/image"},
+           {"id": "e5", "source": "b", "target": "right", "sourceHandle": "fieldOutput", "targetHandle": "fieldInput/image"}]}
+    let once = graphToApp(panels("bar"))["scene"]
+    let twice = graphToApp(panels("bar2"))["scene"]
+    var modules: seq[string]
+    for name, _ in once["apps"]["scene"]["sources"]:
+      if name.startsWith("apps/"): modules.add name
+    check modules == @["apps/bar/app.ts"]
+    check twice["apps"]["scene"]["sources"].hasKey("apps/bar2/app.ts")
+    let steps = %*[{"event": "render"}, {"event": "render"}]
+    let config = testConfig(200, 60)
+    let a = run(once, config, steps)
+    let b = run(twice, config, steps)
+    check errors(a.log).len == 0
+    check errors(b.log).len == 0
+    check a.images.len == 2
+    for i in 0 ..< a.images.len:
+      check samePixels(a.images[i], b.images[i])
+    # Both cells drew: the left bar is red, the right one green.
+    check a.images[0][10, 30] == rgba(255, 0, 0, 255)
+    check a.images[0][110, 30] == rgba(0, 255, 0, 255)

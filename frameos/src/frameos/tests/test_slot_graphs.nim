@@ -223,30 +223,59 @@ suite "a board's stored graphs":
     check converterRoomFor(64 * 1024) >= 1209 * 1024
     check converterRoomFor(68937) <= 1408 * 1024
 
-  test "an app that several nodes run is asked room for once a node":
-    # The converter writes an app's files once for each node that runs it
-    # (measured on a board: a weather scene of six panels, 116 KB, is a
-    # 412 KB app and took 3.3 MB to write).
-    var own = ""
-    for node in graph["nodes"]:
-      if node["type"].getStr() == "app" and graph["apps"].hasKey(node["data"]["keyword"].getStr()):
-        own = node["data"]["keyword"].getStr()
-    check own.len > 0
-    let many = copy(graph)
-    for n in 2 .. 3:
-      many["nodes"].add %*{"id": "again" & $n, "type": "app", "data": {"keyword": own, "config": {}}}
-    slots[id] = $many
-    # The graph's text, and that app's twice more.
-    let asApp = len($many) + 2 * len($(many["apps"][own]))
-    check graphAppBytes($many) == asApp
+  proc withNodesOf(scene: JsonNode, key, code: string, nodes: int): JsonNode =
+    ## `scene` with an app `key` of `code` that `nodes` more nodes run.
+    result = copy(scene)
+    result["apps"][key] = %*{"sources": {"app.ts": code, "config.json": $(%*{"name": key, "fields": []})}}
+    for n in 1 .. nodes:
+      result["nodes"].add %*{"id": key & $n, "type": "app", "data": {"keyword": key, "config": {}}}
+
+  test "an app that several nodes run is written once and asked room for once":
+    # The former Weather sample's six panels were six copies of one 60 KB
+    # file (a 412 KB app, 3.2 MB to write on an AMOLED 1.75"): 105 KB now.
+    let plain = "export function get(app, context) {\n  return frameos.svg('<svg/>')\n}\n"
+    let many = withNodesOf(graph, "plain", plain, 3)
+    check graphAppBytes($many) == len($many)
     check graphAppBytes($graph) == len($graph)
-    let once = converterRoomFor(len($many))
+    let writer = newGraphConverter()
+    let written = parseJson(writer.asApp($many))
+    writer.close()
+    let files = written["apps"]["scene"]["sources"]
+    check files.hasKey("apps/plain/app.ts")
+    check not files.hasKey("apps/plain_2/app.ts")
+    slots[id] = $many
     converterRoomChecked = true # as on a board
-    availableRenderBytesOverride = once + 1024
-    check load(id).app.len == 0
+    availableRenderBytesOverride = converterRoomFor(len($many)) + 1024
+    check load(id).app.len > 0
+
+  test "an app whose nodes keep their own values is asked room for once a node":
+    # A `frameos` of the node's own (a picture it fetches, what it remembers)
+    # or a value at the module's top level: written once a node, as each node
+    # of the graph had its own.
+    for code in ["export function get(app) {\n  return frameos.recall('n') || 0\n}\n",
+                 "let made = 0\nexport function get(app, context) {\n  made += 1\n  return made\n}\n",
+                 "// counts\nexport let made = 0\nexport function get() {\n  return made\n}\n"]:
+      let many = withNodesOf(graph, "keeps", code, 3)
+      # The graph's text, and that app's twice more.
+      let asApp = len($many) + 2 * len($(many["apps"]["keeps"]))
+      check graphAppBytes($many) == asApp
+      let writer = newGraphConverter()
+      let written = parseJson(writer.asApp($many))
+      writer.close()
+      check written["apps"]["scene"]["sources"].hasKey("apps/keeps_3/app.ts")
+      slots[id] = $many
+      let once = converterRoomFor(len($many))
+      converterRoomChecked = true # as on a board
+      availableRenderBytesOverride = once + 1024
+      forgetKeptApps()
+      check load(id).app.len == 0
+      check slotGraphNote == "no room to write its app now (" & $((once + 1024) div 1024) & " KB free, " &
+        $(converterRoomFor(asApp) div 1024) & " asked)"
     check slotGraphsConverted == 0
-    check slotGraphNote == "no room to write its app now (" & $((once + 1024) div 1024) & " KB free, " &
-      $(converterRoomFor(asApp) div 1024) & " asked)"
+    # A word that says one in a comment is asked for all the same: the
+    # estimate reads words, the converter code.
+    let says = withNodesOf(graph, "says", "/*\nlet it be\n*/\nexport function get() {\n  return 1\n}\n", 3)
+    check graphAppBytes($says) == len($says) + 2 * len($(says["apps"]["says"]))
     # The same room is enough for the graph whose app one node runs.
     slots[id] = $graph
     check load(id).app.len > 0

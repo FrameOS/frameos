@@ -110,3 +110,48 @@ describe('docs/graph-to-app-fixtures.json', () => {
     })
   }
 })
+
+describe('an app that several nodes run', () => {
+  const panel = (code: string) => ({ sources: { 'app.ts': code, 'config.json': '{"name": "Panel"}' } })
+  const graphWith = (code: string): any => ({
+    id: 'panels',
+    name: 'Panels',
+    apps: { panel: panel(code) },
+    nodes: [
+      { id: 'render', type: 'event', data: { keyword: 'render' } },
+      { id: 'left', type: 'app', data: { keyword: 'render/image', config: { placement: 'top-left' } } },
+      { id: 'right', type: 'app', data: { keyword: 'render/image', config: { placement: 'top-right' } } },
+      { id: 'a', type: 'app', data: { keyword: 'panel', config: {} } },
+      { id: 'b', type: 'app', data: { keyword: 'panel', config: {} } },
+    ],
+    edges: [
+      { id: 'e1', source: 'render', target: 'left', sourceHandle: 'next', targetHandle: 'prev' },
+      { id: 'e2', source: 'left', target: 'right', sourceHandle: 'next', targetHandle: 'prev' },
+      { id: 'e3', source: 'a', target: 'left', sourceHandle: 'fieldOutput', targetHandle: 'fieldInput/image' },
+      { id: 'e4', source: 'b', target: 'right', sourceHandle: 'fieldOutput', targetHandle: 'fieldInput/image' },
+    ],
+  })
+  const modules = (code: string): string[] => {
+    const { scene, problems } = graphToApp(graphWith(code))
+    expect(problems).toEqual([])
+    return Object.keys(scene.apps[GRAPH_APP_KEY].sources).filter((name) => name.startsWith('apps/'))
+  }
+
+  it('is written once', () => {
+    expect(modules("const G = {}\nexport function get() {\n  return frameos.svg('<svg/>')\n}\n")).toEqual([
+      'apps/panel/app.ts',
+    ])
+  })
+
+  it('is written once a node where a node keeps its own values', () => {
+    for (const code of [
+      "export function get() {\n  return frameos.recall('n')\n}\n",
+      'let made = 0\nexport function get() {\n  return ++made\n}\n',
+      'export var made = 0\nexport function get() {\n  return made\n}\n',
+    ]) {
+      expect(modules(code)).toEqual(['apps/panel/app.ts', 'apps/panel_2/app.ts'])
+    }
+    // What a comment says keeps nothing.
+    expect(modules('/*\nlet it be\n*/\nexport function get() {\n  return 1\n}\n')).toEqual(['apps/panel/app.ts'])
+  })
+})

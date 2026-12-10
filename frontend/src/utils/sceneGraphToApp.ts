@@ -1440,6 +1440,11 @@ function toJsIdent(name: string): string {
   return out
 }
 
+/** A file of code without its comments: what it does, not what it says of itself. */
+function withoutComments(text: string): string {
+  return text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"\x60\\])\/\/.*$/gm, '$1')
+}
+
 /** values.nim `eventFilterValue`. */
 function filterValue(value: any): string {
   if (value === undefined) return ''
@@ -1658,10 +1663,19 @@ export function graphToApp(scene: any): GraphToAppResult {
   const imports: string[] = []
   const folderCount: Record<string, number> = {}
   const modules: Record<string, GraphModule> = {}
+  /** The module every node of an app runs, by its keyword, where they can share one. */
+  const shared: Record<string, GraphModule> = {}
   /** The module of a node that has one. */
   const mod = (id: string): GraphModule => modules[id] as GraphModule
   for (const node of nodes) {
     if (node.type !== 'app' || !isOwn(node.keyword)) continue
+    if (shared[node.keyword]) {
+      // Written once, however many nodes run it: each calls it with an app
+      // object of its own (its config, its name), and nothing else of it is a
+      // node's.
+      modules[node.id] = shared[node.keyword] as GraphModule
+      continue
+    }
     const sources: Record<string, any> = ownApps[node.keyword].sources
     const main = MAIN_FILES.find((name) => typeof sources[name] === 'string')
     if (!main) {
@@ -1676,16 +1690,20 @@ export function graphToApp(scene: any): GraphToAppResult {
     const texts = Object.keys(sources).filter((file) => CODE_FILE.test(file) && typeof sources[file] === 'string')
     // `frameos` as this module's own (frameosFor), where its code places a picture or remembers.
     const own = texts.some((file) => /\b(fetchImage|loadAssetImage|remember|recall)\s*\(/.test(sources[file]))
+    // One module for all the nodes that run the app, unless a node needs one
+    // of its own, as each node of the graph had: a `frameos` that is its
+    // node's (above), or a value the module's top level keeps (a `let` or a
+    // `var` there: a count, the last answer), which each node kept apart.
+    if (!own && !texts.some((file) => /^(export\s+)?(let|var)\s/m.test(withoutComments(sources[file])))) {
+      shared[node.keyword] = modules[node.id] as GraphModule
+    }
     for (const file of Object.keys(sources)) {
       let text = sources[file]
       if (file === 'config.json' || typeof text !== 'string') continue
       if (own && CODE_FILE.test(file) && /\bframeos\b/.test(text)) {
         // Its code, not what it says of itself: a comment's "as frameos.measure is" declares nothing, and
         // neither does a type's `declare const frameos`.
-        const code = text
-          .replace(/\/\*[\s\S]*?\*\//g, '')
-          .replace(/(^|[^:'"\x60\\])\/\/.*$/gm, '$1')
-          .replace(/\bdeclare\s+(const|let|var|function|class)\s+frameos\b/g, '')
+        const code = withoutComments(text).replace(/\bdeclare\s+(const|let|var|function|class)\s+frameos\b/g, '')
         if (
           /\b(const|let|var|function|class)\s+frameos\b|\bas\s+frameos\s*(,|\}|from\b)|\{[^}]*\bframeos\b[^}]*\}\s*from\b/.test(
             code
