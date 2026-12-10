@@ -92,17 +92,22 @@ void EPD_7IN5B_HD_WaitUntilIdle(void)
 }
 
 
+static const DEV_SequenceOps EPD_7IN5B_HD_Ops = { EPD_7IN5B_HD_SendCommand, EPD_7IN5B_HD_SendData, EPD_7IN5B_HD_WaitUntilIdle };
+
 /******************************************************************************
 function :	Turn On Display
 parameter:
 ******************************************************************************/
 static void EPD_7IN5B_HD_TurnOnDisplay(void)
 {
-    EPD_7IN5B_HD_SendCommand(0x22);
-    EPD_7IN5B_HD_SendData(0xC7);    //Load LUT from MCU(0x32)
-    EPD_7IN5B_HD_SendCommand(0x20);
-    DEV_Delay_ms(200);      //!!!The delay here is necessary, 200uS at least!!!     
-    EPD_7IN5B_HD_WaitUntilIdle();       //waiting for the electronic paper IC to release the idle signal
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x22, 0xC7), //Load LUT from MCU(0x32)
+        SEQ_COMMAND(0x20),
+        SEQ_DELAY(200),          //!!!The delay here is necessary, 200uS at least!!!
+        SEQ_BUSY,                //waiting for the electronic paper IC to release the idle signal
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_7IN5B_HD_Ops);
 }
 
 /******************************************************************************
@@ -113,59 +118,46 @@ UBYTE EPD_7IN5B_HD_Init(void)
 {
     EPD_7IN5B_HD_Reset();
 
-    EPD_7IN5B_HD_SendCommand(0x12); 		  //SWRESET
-    EPD_7IN5B_HD_WaitUntilIdle();        //waiting for the electronic paper IC to release the idle signal
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x12),                   //SWRESET
+        SEQ_BUSY,                            //waiting for the electronic paper IC to release the idle signal
 
-    EPD_7IN5B_HD_SendCommand(0x46);  // Auto Write RAM
-    EPD_7IN5B_HD_SendData(0xF7);
-    EPD_7IN5B_HD_WaitUntilIdle();        //waiting for the electronic paper IC to release the idle signal
+        SEQ_COMMAND(0x46, 0xF7),             // Auto Write RAM
+        SEQ_BUSY,                            //waiting for the electronic paper IC to release the idle signal
 
-    EPD_7IN5B_HD_SendCommand(0x47);  // Auto Write RAM
-    EPD_7IN5B_HD_SendData(0xF7);
-    EPD_7IN5B_HD_WaitUntilIdle();        //waiting for the electronic paper IC to release the idle signal
+        SEQ_COMMAND(0x47, 0xF7),             // Auto Write RAM
+        SEQ_BUSY,                            //waiting for the electronic paper IC to release the idle signal
 
-    EPD_7IN5B_HD_SendCommand(0x0C);  // Soft start setting
-    EPD_7IN5B_HD_SendData(0xAE);
-    EPD_7IN5B_HD_SendData(0xC7);
-    EPD_7IN5B_HD_SendData(0xC3);
-    EPD_7IN5B_HD_SendData(0xC0);
-    EPD_7IN5B_HD_SendData(0x40);   
+        SEQ_COMMAND(0x0C, 0xAE, 0xC7, 0xC3, 0xC0, 0x40), // Soft start setting
 
-    EPD_7IN5B_HD_SendCommand(0x01);  // Set MUX as 527
-    EPD_7IN5B_HD_SendData(0xAF);
-    EPD_7IN5B_HD_SendData(0x02);
-    EPD_7IN5B_HD_SendData(0x01);
+        SEQ_COMMAND(0x01, 0xAF, 0x02, 0x01), // Set MUX as 527
 
-    EPD_7IN5B_HD_SendCommand(0x11);  // Data entry mode
-    EPD_7IN5B_HD_SendData(0x01);
+        SEQ_COMMAND(0x11, 0x01),             // Data entry mode
 
-    EPD_7IN5B_HD_SendCommand(0x44);
-    EPD_7IN5B_HD_SendData(0x00); // RAM x address start at 0
-    EPD_7IN5B_HD_SendData(0x00);
-    EPD_7IN5B_HD_SendData(0x6F); // RAM x address end at 36Fh -> 879
-    EPD_7IN5B_HD_SendData(0x03);
-    EPD_7IN5B_HD_SendCommand(0x45);
-    EPD_7IN5B_HD_SendData(0xAF); // RAM y address start at 20Fh;
-    EPD_7IN5B_HD_SendData(0x02);
-    EPD_7IN5B_HD_SendData(0x00); // RAM y address end at 00h;
-    EPD_7IN5B_HD_SendData(0x00);
+        SEQ_COMMAND(0x44,
+            0x00,                            // RAM x address start at 0
+            0x00,
+            0x6F,                            // RAM x address end at 36Fh -> 879
+            0x03),
+        SEQ_COMMAND(0x45,
+            0xAF,                            // RAM y address start at 20Fh;
+            0x02,
+            0x00,                            // RAM y address end at 00h;
+            0x00),
 
-    EPD_7IN5B_HD_SendCommand(0x3C); // VBD
-    EPD_7IN5B_HD_SendData(0x01); // LUT1, for white
+        SEQ_COMMAND(0x3C,                    // VBD
+            0x01),                           // LUT1, for white
 
-    EPD_7IN5B_HD_SendCommand(0x18);
-    EPD_7IN5B_HD_SendData(0X80);
-    EPD_7IN5B_HD_SendCommand(0x22);
-    EPD_7IN5B_HD_SendData(0XB1);	//Load Temperature and waveform setting.
-    EPD_7IN5B_HD_SendCommand(0x20);
-    EPD_7IN5B_HD_WaitUntilIdle();        //waiting for the electronic paper IC to release the idle signal
+        SEQ_COMMAND(0x18, 0X80),
+        SEQ_COMMAND(0x22, 0XB1),             //Load Temperature and waveform setting.
+        SEQ_COMMAND(0x20),
+        SEQ_BUSY,                            //waiting for the electronic paper IC to release the idle signal
 
-    EPD_7IN5B_HD_SendCommand(0x4E); 
-    EPD_7IN5B_HD_SendData(0x00);
-    EPD_7IN5B_HD_SendData(0x00);
-    EPD_7IN5B_HD_SendCommand(0x4F); 
-    EPD_7IN5B_HD_SendData(0xAF);
-    EPD_7IN5B_HD_SendData(0x02);
+        SEQ_COMMAND(0x4E, 0x00, 0x00),
+        SEQ_COMMAND(0x4F, 0xAF, 0x02),
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_7IN5B_HD_Ops);
     return 0;
 }
 

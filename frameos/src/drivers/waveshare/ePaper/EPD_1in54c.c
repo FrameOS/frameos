@@ -136,6 +136,8 @@ static void EPD_1IN54C_ReadBusy(void)
     DEV_Delay_ms(200);
 }
 
+static const DEV_SequenceOps EPD_1IN54C_Ops = { EPD_1IN54C_SendCommand, EPD_1IN54C_SendData, EPD_1IN54C_ReadBusy };
+
 /******************************************************************************
 function :	Initialize the e-Paper register
 parameter:
@@ -144,25 +146,26 @@ void EPD_1IN54C_Init(void)
 {
     EPD_1IN54C_Reset();
 
-    EPD_1IN54C_SendCommand(0x06); //boost soft start
-    EPD_1IN54C_SendData(0x17);
-    EPD_1IN54C_SendData(0x17);
-    EPD_1IN54C_SendData(0x17);
-    EPD_1IN54C_SendCommand(0x04);
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x06, 0x17, 0x17, 0x17), //boost soft start
+        SEQ_COMMAND(0x04),
 
-    EPD_1IN54C_ReadBusy();
+        SEQ_BUSY,
 
-    EPD_1IN54C_SendCommand(0x00); //panel setting
-    EPD_1IN54C_SendData(0x0f); //LUT from OTP£¬160x296
-    EPD_1IN54C_SendData(0x0d); //VCOM to 0V fast
+        SEQ_COMMAND(0x00,                    //panel setting
+            0x0f,                            //LUT from OTP£¬160x296
+            0x0d),                           //VCOM to 0V fast
 
-    EPD_1IN54C_SendCommand(0x61); //resolution setting
-    EPD_1IN54C_SendData(0x98); //152
-    EPD_1IN54C_SendData(0x00); //152
-    EPD_1IN54C_SendData(0x98);
+        SEQ_COMMAND(0x61,                    //resolution setting
+            0x98,                            //152
+            0x00,                            //152
+            0x98),
 
-    EPD_1IN54C_SendCommand(0X50); //VCOM AND DATA INTERVAL SETTING
-    EPD_1IN54C_SendData(0x77); //WBmode:VBDF 17|D7 VBDW 97 VBDB 57		WBRmode:VBDF F7 VBDW 77 VBDB 37  VBDR B7
+        SEQ_COMMAND(0X50,                    //VCOM AND DATA INTERVAL SETTING
+            0x77),                           //WBmode:VBDF 17|D7 VBDW 97 VBDB 57		WBRmode:VBDF F7 VBDW 77 VBDB 37  VBDR B7
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_1IN54C_Ops);
 }
 
 /******************************************************************************

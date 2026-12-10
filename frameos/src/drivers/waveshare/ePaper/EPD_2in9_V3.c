@@ -162,6 +162,8 @@ static void EPD_2IN9_V3_SetCursor(UWORD Xstart, UWORD Ystart)
     EPD_2IN9_V3_SendData((Ystart >> 8) & 0xFF);
 }
 
+static const DEV_SequenceOps EPD_2IN9_V3_Ops = { EPD_2IN9_V3_SendCommand, EPD_2IN9_V3_SendData, EPD_2IN9_V3_ReadBusy };
+
 /******************************************************************************
 function :	Initialize the e-Paper register
 parameter:
@@ -169,19 +171,19 @@ parameter:
 void EPD_2IN9_V3_Init(void)
 {
 	EPD_2IN9_V3_Reset();
-	DEV_Delay_ms(100);
+	static const UBYTE seq[] = {
+	    SEQ_DELAY(100),
 
-	EPD_2IN9_V3_ReadBusy();   
-	EPD_2IN9_V3_SendCommand(0x12); // soft reset
-	EPD_2IN9_V3_ReadBusy();
-	
-	EPD_2IN9_V3_SendCommand(0x01); //Driver output control      
-	EPD_2IN9_V3_SendData(0x27);
-	EPD_2IN9_V3_SendData(0x01);
-	EPD_2IN9_V3_SendData(0x00);
-	
-	EPD_2IN9_V3_SendCommand(0x11); //data entry mode       
-	EPD_2IN9_V3_SendData(0x03);
+	    SEQ_BUSY,
+	    SEQ_COMMAND(0x12),                   // soft reset
+	    SEQ_BUSY,
+
+	    SEQ_COMMAND(0x01, 0x27, 0x01, 0x00), //Driver output control
+
+	    SEQ_COMMAND(0x11, 0x03),             //data entry mode
+	    SEQ_END
+	};
+	DEV_Sequence(seq, &EPD_2IN9_V3_Ops);
 	
 	EPD_2IN9_V3_SetWindows(0, 0, EPD_2IN9_V3_WIDTH-1, EPD_2IN9_V3_HEIGHT-1);
 	
@@ -197,31 +199,31 @@ void EPD_2IN9_V3_Init(void)
 void EPD_2IN9_V3_Init_Fast(void)
 {
 	EPD_2IN9_V3_Reset();
-	DEV_Delay_ms(100);
+	static const UBYTE seq[] = {
+	    SEQ_DELAY(100),
 
-	EPD_2IN9_V3_ReadBusy();   
-	EPD_2IN9_V3_SendCommand(0x12); // soft reset
-	EPD_2IN9_V3_ReadBusy();
+	    SEQ_BUSY,
+	    SEQ_COMMAND(0x12),                   // soft reset
+	    SEQ_BUSY,
 
-    EPD_2IN9_V3_SendCommand(0x1a);
-    EPD_2IN9_V3_SendData(100);
-	
-	EPD_2IN9_V3_SendCommand(0x01); //Driver output control      
-	EPD_2IN9_V3_SendData(0x27);
-	EPD_2IN9_V3_SendData(0x01);
-	EPD_2IN9_V3_SendData(0x00);
-	
-	EPD_2IN9_V3_SendCommand(0x11); //data entry mode       
-	EPD_2IN9_V3_SendData(0x03);
+	    SEQ_COMMAND(0x1a, 100),
+
+	    SEQ_COMMAND(0x01, 0x27, 0x01, 0x00), //Driver output control
+
+	    SEQ_COMMAND(0x11, 0x03),             //data entry mode
+	    SEQ_END
+	};
+	DEV_Sequence(seq, &EPD_2IN9_V3_Ops);
 	
 	EPD_2IN9_V3_SetWindows(0, 0, EPD_2IN9_V3_WIDTH-1, EPD_2IN9_V3_HEIGHT-1);
 	
-    EPD_2IN9_V3_SendCommand(0x3C);       
-	EPD_2IN9_V3_SendData(0x05);
+    static const UBYTE seq2[] = {
+        SEQ_COMMAND(0x3C, 0x05),
 
-	EPD_2IN9_V3_SendCommand(0x21); //  Display update control
-	EPD_2IN9_V3_SendData(0x00);
-	EPD_2IN9_V3_SendData(0x80);	
+        SEQ_COMMAND(0x21, 0x00, 0x80), //  Display update control
+        SEQ_END
+    };
+    DEV_Sequence(seq2, &EPD_2IN9_V3_Ops);
 	
 	EPD_2IN9_V3_SetCursor(0, 0);
 	// EPD_2IN9_V3_ReadBusy();	
@@ -230,36 +232,34 @@ void EPD_2IN9_V3_Init_Fast(void)
 void EPD_2IN9_V3_Gray4_Init(void)
 {
 	EPD_2IN9_V3_Reset();
-	DEV_Delay_ms(100);
+	static const UBYTE seq[] = {
+	    SEQ_DELAY(100),
 
-	EPD_2IN9_V3_ReadBusy();   
-	EPD_2IN9_V3_SendCommand(0x12); // soft reset
-	EPD_2IN9_V3_ReadBusy();
+	    SEQ_BUSY,
+	    SEQ_COMMAND(0x12),                   // soft reset
+	    SEQ_BUSY,
 
-    EPD_2IN9_V3_SendCommand(0x1a);
-    EPD_2IN9_V3_SendData(90);
+	    SEQ_COMMAND(0x1a, 90),
 
-    EPD_2IN9_V3_SendCommand(0x74); //set analog block control       
-	EPD_2IN9_V3_SendData(0x54);
-	EPD_2IN9_V3_SendCommand(0x7E); //set digital block control          
-	EPD_2IN9_V3_SendData(0x3B);
-	
-	EPD_2IN9_V3_SendCommand(0x01); //Driver output control      
-	EPD_2IN9_V3_SendData(0x27);
-	EPD_2IN9_V3_SendData(0x01);
-	EPD_2IN9_V3_SendData(0x00);
-	
-	EPD_2IN9_V3_SendCommand(0x11); //data entry mode       
-	EPD_2IN9_V3_SendData(0x03);
+	    SEQ_COMMAND(0x74, 0x54),             //set analog block control
+	    SEQ_COMMAND(0x7E, 0x3B),             //set digital block control
+
+	    SEQ_COMMAND(0x01, 0x27, 0x01, 0x00), //Driver output control
+
+	    SEQ_COMMAND(0x11, 0x03),             //data entry mode
+	    SEQ_END
+	};
+	DEV_Sequence(seq, &EPD_2IN9_V3_Ops);
 	
 	EPD_2IN9_V3_SetWindows(0, 0, EPD_2IN9_V3_WIDTH-1, EPD_2IN9_V3_HEIGHT-1);
 
-	EPD_2IN9_V3_SendCommand(0x3C);       
-	EPD_2IN9_V3_SendData(0x00);
-	
-    EPD_2IN9_V3_SendCommand(0x21); //  Display update control
-	EPD_2IN9_V3_SendData(0x00);
-	EPD_2IN9_V3_SendData(0x80);
+	static const UBYTE seq2[] = {
+	    SEQ_COMMAND(0x3C, 0x00),
+
+	    SEQ_COMMAND(0x21, 0x00, 0x80), //  Display update control
+	    SEQ_END
+	};
+	DEV_Sequence(seq2, &EPD_2IN9_V3_Ops);
 
 	EPD_2IN9_V3_SetCursor(0, 0);
 	EPD_2IN9_V3_ReadBusy();	

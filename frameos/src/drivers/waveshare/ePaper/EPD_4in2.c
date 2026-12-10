@@ -434,6 +434,8 @@ static void EPD_4IN2_4Gray_lut(void)
 			{EPD_4IN2_SendData(EPD_4IN2_4Gray_lut_ww[count]);}
 	}	         
 }
+static const DEV_SequenceOps EPD_4IN2_Ops = { EPD_4IN2_SendCommand, EPD_4IN2_SendData, EPD_4IN2_ReadBusy };
+
 /******************************************************************************
 function :	Initialize the e-Paper register
 parameter:
@@ -443,37 +445,36 @@ void EPD_4IN2_Init_Partial(void)
 {
     EPD_4IN2_Reset();
 
-    EPD_4IN2_SendCommand(0x01); // POWER SETTING
-    EPD_4IN2_SendData(0x03);
-    EPD_4IN2_SendData(0x00);
-    EPD_4IN2_SendData(0x2b);
-    EPD_4IN2_SendData(0x2b);
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x01, 0x03, 0x00, 0x2b, 0x2b), // POWER SETTING
 
-    EPD_4IN2_SendCommand(0x06); // boost soft start
-    EPD_4IN2_SendData(0x17);		//A
-    EPD_4IN2_SendData(0x17);		//B
-    EPD_4IN2_SendData(0x17);		//C
+        SEQ_COMMAND(0x06,        // boost soft start
+            0x17,                //A
+            0x17,                //B
+            0x17),               //C
 
-    EPD_4IN2_SendCommand(0x04); // POWER_ON
-    EPD_4IN2_ReadBusy();
+        SEQ_COMMAND(0x04),       // POWER_ON
+        SEQ_BUSY,
 
-    EPD_4IN2_SendCommand(0x00); // panel setting
-    EPD_4IN2_SendData(0xbf); // KW-BF   KWR-AF	BWROTP 0f	BWOTP 1f
+        SEQ_COMMAND(0x00,        // panel setting
+            0xbf),               // KW-BF   KWR-AF	BWROTP 0f	BWOTP 1f
 
-    EPD_4IN2_SendCommand(0x30); // PLL setting
-    EPD_4IN2_SendData(0x3C); // 3A 100HZ   29 150Hz 39 200HZ	31 171HZ
+        SEQ_COMMAND(0x30,        // PLL setting
+            0x3C),               // 3A 100HZ   29 150Hz 39 200HZ	31 171HZ
 
-    EPD_4IN2_SendCommand(0x61); // resolution setting
-    EPD_4IN2_SendData(0x01);
-    EPD_4IN2_SendData(0x90); //128
-    EPD_4IN2_SendData(0x01); //
-    EPD_4IN2_SendData(0x2c);
+        SEQ_COMMAND(0x61,        // resolution setting
+            0x01,
+            0x90,                //128
+            0x01,                //
+            0x2c),
 
-    EPD_4IN2_SendCommand(0x82); // vcom_DC setting
-    EPD_4IN2_SendData(0x12);
+        SEQ_COMMAND(0x82, 0x12), // vcom_DC setting
 
-    EPD_4IN2_SendCommand(0X50); // VCOM AND DATA INTERVAL SETTING
-    EPD_4IN2_SendData(0x07); // 97white border 77black border		VBDF 17|D7 VBDW 97 VBDB 57		VBDF F7 VBDW 77 VBDB 37  VBDR B7
+        SEQ_COMMAND(0X50,        // VCOM AND DATA INTERVAL SETTING
+            0x07),               // 97white border 77black border		VBDF 17|D7 VBDW 97 VBDB 57		VBDF F7 VBDW 77 VBDB 37  VBDR B7
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_4IN2_Ops);
 
     EPD_4IN2_Partial_SetLut();
 }
@@ -482,39 +483,34 @@ void EPD_4IN2_Init_Partial(void)
 void EPD_4IN2_Init_Fast(void)
 {
 	EPD_4IN2_Reset();
-	EPD_4IN2_SendCommand(0x01);			//POWER SETTING 
-	EPD_4IN2_SendData (0x03);	          
-	EPD_4IN2_SendData (0x00);
-	EPD_4IN2_SendData (0x2b);  
-	EPD_4IN2_SendData (0x2b);
+	static const UBYTE seq[] = {
+	    SEQ_COMMAND(0x01, 0x03, 0x00, 0x2b, 0x2b), //POWER SETTING
 
-	EPD_4IN2_SendCommand(0x06);         //boost soft start
-	EPD_4IN2_SendData (0x17);		//A
-	EPD_4IN2_SendData (0x17);		//B
-	EPD_4IN2_SendData (0x17);		//C       
+	    SEQ_COMMAND(0x06,        //boost soft start
+	        0x17,                //A
+	        0x17,                //B
+	        0x17),               //C
 
-	EPD_4IN2_SendCommand(0x04);  
-	EPD_4IN2_ReadBusy();
+	    SEQ_COMMAND(0x04),
+	    SEQ_BUSY,
 
-	EPD_4IN2_SendCommand(0x00);			//panel setting
-	EPD_4IN2_SendData(0xbf);		//KW-bf   KWR-2F	BWROTP 0f	BWOTP 1f
+	    SEQ_COMMAND(0x00,        //panel setting
+	        0xbf),               //KW-bf   KWR-2F	BWROTP 0f	BWOTP 1f
 
+	    SEQ_COMMAND(0x30, 0x3c), // 3A 100HZ   29 150Hz 39 200HZ	31 171HZ
 
-	EPD_4IN2_SendCommand(0x30);			
-	EPD_4IN2_SendData (0x3c);      	// 3A 100HZ   29 150Hz 39 200HZ	31 171HZ
+	    SEQ_COMMAND(0x61,        //resolution setting
+	        0x01,
+	        0x90,                //400
+	        0x01,                //300
+	        0x2c),
 
-	EPD_4IN2_SendCommand(0x61);			//resolution setting
-	EPD_4IN2_SendData (0x01);        	 
-	EPD_4IN2_SendData (0x90);	 //400	
-	EPD_4IN2_SendData (0x01);	 //300
-	EPD_4IN2_SendData (0x2c);	   
+	    SEQ_COMMAND(0x82, 0x12), //vcom_DC setting
 
-
-	EPD_4IN2_SendCommand(0x82);			//vcom_DC setting  	
-	EPD_4IN2_SendData (0x12);	
-
-	EPD_4IN2_SendCommand(0X50);
-	EPD_4IN2_SendData(0x97);
+	    SEQ_COMMAND(0X50, 0x97),
+	    SEQ_END
+	};
+	DEV_Sequence(seq, &EPD_4IN2_Ops);
 
 	EPD_4IN2_SetLut();		
 		
@@ -523,38 +519,40 @@ void EPD_4IN2_Init_Fast(void)
 void EPD_4IN2_Init_4Gray(void)
 {
 	EPD_4IN2_Reset();
-	EPD_4IN2_SendCommand(0x01);			//POWER SETTING
-	EPD_4IN2_SendData (0x03);
-	EPD_4IN2_SendData (0x00);       //VGH=20V,VGL=-20V
-	EPD_4IN2_SendData (0x2b);		//VDH=15V															 
-	EPD_4IN2_SendData (0x2b);		//VDL=-15V
-	EPD_4IN2_SendData (0x13);
+	static const UBYTE seq[] = {
+	    SEQ_COMMAND(0x01,        //POWER SETTING
+	        0x03,
+	        0x00,                //VGH=20V,VGL=-20V
+	        0x2b,                //VDH=15V
+	        0x2b,                //VDL=-15V
+	        0x13),
 
-	EPD_4IN2_SendCommand(0x06);         //booster soft start
-	EPD_4IN2_SendData (0x17);		//A
-	EPD_4IN2_SendData (0x17);		//B
-	EPD_4IN2_SendData (0x17);		//C 
+	    SEQ_COMMAND(0x06,        //booster soft start
+	        0x17,                //A
+	        0x17,                //B
+	        0x17),               //C
 
-	EPD_4IN2_SendCommand(0x04);
-	EPD_4IN2_ReadBusy();
+	    SEQ_COMMAND(0x04),
+	    SEQ_BUSY,
 
-	EPD_4IN2_SendCommand(0x00);			//panel setting
-	EPD_4IN2_SendData(0x3f);		//KW-3f   KWR-2F	BWROTP 0f	BWOTP 1f
+	    SEQ_COMMAND(0x00,        //panel setting
+	        0x3f),               //KW-3f   KWR-2F	BWROTP 0f	BWOTP 1f
 
-	EPD_4IN2_SendCommand(0x30);			//PLL setting
-	EPD_4IN2_SendData (0x3c);      	//100hz 
+	    SEQ_COMMAND(0x30,        //PLL setting
+	        0x3c),               //100hz
 
-	EPD_4IN2_SendCommand(0x61);			//resolution setting
-	EPD_4IN2_SendData (0x01);		//400
-	EPD_4IN2_SendData (0x90);     	 
-	EPD_4IN2_SendData (0x01);		//300
-	EPD_4IN2_SendData (0x2c);
+	    SEQ_COMMAND(0x61,        //resolution setting
+	        0x01,                //400
+	        0x90,
+	        0x01,                //300
+	        0x2c),
 
-	EPD_4IN2_SendCommand(0x82);			//vcom_DC setting
-	EPD_4IN2_SendData (0x12);
+	    SEQ_COMMAND(0x82, 0x12), //vcom_DC setting
 
-	EPD_4IN2_SendCommand(0X50);			//VCOM AND DATA INTERVAL SETTING			
-	EPD_4IN2_SendData(0x97);
+	    SEQ_COMMAND(0X50, 0x97), //VCOM AND DATA INTERVAL SETTING
+	    SEQ_END
+	};
+	DEV_Sequence(seq, &EPD_4IN2_Ops);
 }
 /******************************************************************************
 function :	Clear screen
@@ -876,12 +874,14 @@ parameter:
 ******************************************************************************/
 void EPD_4IN2_Sleep(void)
 {
-	EPD_4IN2_SendCommand(0x50); // DEEP_SLEEP
-    EPD_4IN2_SendData(0XF7);
+	static const UBYTE seq[] = {
+	    SEQ_COMMAND(0x50, 0XF7), // DEEP_SLEEP
 
-    EPD_4IN2_SendCommand(0x02); // POWER_OFF
-    EPD_4IN2_ReadBusy();
+	    SEQ_COMMAND(0x02),       // POWER_OFF
+	    SEQ_BUSY,
 
-    EPD_4IN2_SendCommand(0x07); // DEEP_SLEEP
-    EPD_4IN2_SendData(0XA5);
+	    SEQ_COMMAND(0x07, 0XA5), // DEEP_SLEEP
+	    SEQ_END
+	};
+	DEV_Sequence(seq, &EPD_4IN2_Ops);
 }

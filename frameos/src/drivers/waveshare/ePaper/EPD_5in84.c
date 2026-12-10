@@ -103,6 +103,8 @@ static void EPD_5in84_TurnOnDisplay(void)
 	EPD_5in84_ReadBusy();			//waiting for the electronic paper IC to release the idle signal
 }
 
+static const DEV_SequenceOps EPD_5in84_Ops = { EPD_5in84_SendCommand, EPD_5in84_SendData, EPD_5in84_ReadBusy };
+
 /******************************************************************************
 function :	Initialize the e-Paper register
 parameter:
@@ -111,57 +113,36 @@ void EPD_5in84_Init(void)
 {
     EPD_5in84_Reset();
 
-	EPD_5in84_SendCommand(0x61);  // Resolution setting
-	EPD_5in84_SendData(0x03);
-	EPD_5in84_SendData(0x00);
-	EPD_5in84_SendData(0x01);
-	EPD_5in84_SendData(0x00);
-	
-	EPD_5in84_SendCommand(0x00);
-	EPD_5in84_SendData(0xdf); 
-	
-	EPD_5in84_SendCommand(0xF8);  // Enter FITI Command
-	EPD_5in84_SendData(0x60); 
-	EPD_5in84_SendData(0xA5); 
+	static const UBYTE seq[] = {
+	    SEQ_COMMAND(0x61, 0x03, 0x00, 0x01, 0x00), // Resolution setting
 
-	EPD_5in84_SendCommand(0xF8);  // Enter FITI Command
-	EPD_5in84_SendData(0x89); 
-	EPD_5in84_SendData(0xA5); 
+	    SEQ_COMMAND(0x00, 0xdf),
 
-	EPD_5in84_SendCommand(0xF8);  
-	EPD_5in84_SendData(0x76);
-	EPD_5in84_SendData(0x1F);
-				
-	EPD_5in84_SendCommand(0xF8);   //boost constant on time
-	EPD_5in84_SendData(0x7E);
-	EPD_5in84_SendData(0x31); 
-	
-	EPD_5in84_SendCommand(0xF8);  
-	EPD_5in84_SendData(0xB8);  
-	EPD_5in84_SendData(0x80);  
-	
-	EPD_5in84_SendCommand(0xF8);   //vgl=> GND:08, HZ:00[default]
-	EPD_5in84_SendData(0x92);  
-	EPD_5in84_SendData(0x00);  
-	
-	EPD_5in84_SendCommand(0xF8);   //VCOM(2frme off)=> GND:01(0x88=06)[default], HZ:11  
-	EPD_5in84_SendData(0x87);  
-	EPD_5in84_SendData(0x01);
-	
-	EPD_5in84_SendCommand(0xF8);   //r_vcom_init_sel
-	EPD_5in84_SendData(0x88);  
-	EPD_5in84_SendData(0x06); 
-				
-	EPD_5in84_SendCommand(0xF8);   
-	EPD_5in84_SendData(0xA8);  
-	EPD_5in84_SendData(0x30); 
-	
-	EPD_5in84_SendCommand(0xF8);   
-	EPD_5in84_SendData(0xE8); 
-	EPD_5in84_SendData(0x88); 
+	    SEQ_COMMAND(0xF8, 0x60, 0xA5), // Enter FITI Command
 
-	EPD_5in84_SendCommand(0x04);  //power on  
-	EPD_5in84_ReadBusy();
+	    SEQ_COMMAND(0xF8, 0x89, 0xA5), // Enter FITI Command
+
+	    SEQ_COMMAND(0xF8, 0x76, 0x1F),
+
+	    SEQ_COMMAND(0xF8, 0x7E, 0x31), //boost constant on time
+
+	    SEQ_COMMAND(0xF8, 0xB8, 0x80),
+
+	    SEQ_COMMAND(0xF8, 0x92, 0x00), //vgl=> GND:08, HZ:00[default]
+
+	    SEQ_COMMAND(0xF8, 0x87, 0x01), //VCOM(2frme off)=> GND:01(0x88=06)[default], HZ:11
+
+	    SEQ_COMMAND(0xF8, 0x88, 0x06), //r_vcom_init_sel
+
+	    SEQ_COMMAND(0xF8, 0xA8, 0x30),
+
+	    SEQ_COMMAND(0xF8, 0xE8, 0x88),
+
+	    SEQ_COMMAND(0x04),             //power on
+	    SEQ_BUSY,
+	    SEQ_END
+	};
+	DEV_Sequence(seq, &EPD_5in84_Ops);
 }
 
 /******************************************************************************

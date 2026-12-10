@@ -171,6 +171,8 @@ static void EPD_3in97_SetCursor(UWORD Xstart, UWORD Ystart)
     EPD_3in97_SendData((Ystart>>8) & 0x03);
 }
 
+static const DEV_SequenceOps EPD_3in97_Ops = { EPD_3in97_SendCommand, EPD_3in97_SendData, NULL };
+
 /******************************************************************************
 function :	What a full and a partial init share. They differ in the border
             waveform and in the RED plane: bypassed as 0 for a full refresh,
@@ -179,17 +181,15 @@ parameter:
 ******************************************************************************/
 static void EPD_3in97_Setup(UBYTE border, UBYTE ramControl)
 {
-    EPD_3in97_SendCommand(0x18); // use the internal temperature sensor
-    EPD_3in97_SendData(0x80);
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x18, 0x80), // use the internal temperature sensor
 
-    EPD_3in97_SendCommand(0x0C); //set soft start
-    EPD_3in97_SendData(0xAE);
-    EPD_3in97_SendData(0xC7);
-    EPD_3in97_SendData(0xC3);
-    EPD_3in97_SendData(0xC0);
-    EPD_3in97_SendData(0x80);
+        SEQ_COMMAND(0x0C, 0xAE, 0xC7, 0xC3, 0xC0, 0x80), //set soft start
 
-    EPD_3in97_SendCommand(0x01);   // drive output control
+        SEQ_COMMAND(0x01),       // drive output control
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_3in97_Ops);
     EPD_3in97_SendData((EPD_3in97_HEIGHT-1)%256);
     EPD_3in97_SendData((EPD_3in97_HEIGHT-1)/256);
     EPD_3in97_SendData(0x02);

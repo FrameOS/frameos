@@ -142,44 +142,58 @@ void EPD_5in79_ReadBusy(void)
     Debug("e-Paper busy release\r\n");
 }
 
+static const DEV_SequenceOps EPD_5in79_Ops = { EPD_5in79_SendCommand, EPD_5in79_SendData, EPD_5in79_ReadBusy };
+
 /******************************************************************************
 function :	Turn On Display
 parameter:
 ******************************************************************************/
 static void EPD_5in79_TurnOnDisplay(void)
 {
-    EPD_5in79_SendCommand(0x22);
-    EPD_5in79_SendData(0xF7);
-	EPD_5in79_SendCommand(0x20);			//DISPLAY REFRESH 	
-	DEV_Delay_ms(100);	        //!!!The delay here is necessary, 200uS at least!!!     
-	EPD_5in79_ReadBusy();        //waiting for the electronic paper IC to release the idle signal
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x22, 0xF7),
+        SEQ_COMMAND(0x20), //DISPLAY REFRESH
+        SEQ_DELAY(100),    //!!!The delay here is necessary, 200uS at least!!!
+        SEQ_BUSY,          //waiting for the electronic paper IC to release the idle signal
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_5in79_Ops);
 }
 
 static void EPD_5in79_TurnOnDisplay_Fast(void)
 {
-    EPD_5in79_SendCommand(0x22);
-    EPD_5in79_SendData(0xC7);
-	EPD_5in79_SendCommand(0x20);			//DISPLAY REFRESH 	
-	DEV_Delay_ms(100);	        //!!!The delay here is necessary, 200uS at least!!!     
-	EPD_5in79_ReadBusy();        //waiting for the electronic paper IC to release the idle signal
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x22, 0xC7),
+        SEQ_COMMAND(0x20), //DISPLAY REFRESH
+        SEQ_DELAY(100),    //!!!The delay here is necessary, 200uS at least!!!
+        SEQ_BUSY,          //waiting for the electronic paper IC to release the idle signal
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_5in79_Ops);
 }
 
 static void EPD_5in79_TurnOnDisplay_Partial(void)
 {
-    EPD_5in79_SendCommand(0x22);
-    EPD_5in79_SendData(0xFF);
-	EPD_5in79_SendCommand(0x20);			//DISPLAY REFRESH 	
-	DEV_Delay_ms(100);	        //!!!The delay here is necessary, 200uS at least!!!     
-	EPD_5in79_ReadBusy();        //waiting for the electronic paper IC to release the idle signal
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x22, 0xFF),
+        SEQ_COMMAND(0x20), //DISPLAY REFRESH
+        SEQ_DELAY(100),    //!!!The delay here is necessary, 200uS at least!!!
+        SEQ_BUSY,          //waiting for the electronic paper IC to release the idle signal
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_5in79_Ops);
 }
 
 static void EPD_5in79_TurnOnDisplay_4GRAY(void)
 {
-    EPD_5in79_SendCommand(0x22);
-    EPD_5in79_SendData(0xCF);
-	EPD_5in79_SendCommand(0x20);			//DISPLAY REFRESH 	
-	DEV_Delay_ms(100);	        //!!!The delay here is necessary, 200uS at least!!!     
-	EPD_5in79_ReadBusy();        //waiting for the electronic paper IC to release the idle signal
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x22, 0xCF),
+        SEQ_COMMAND(0x20), //DISPLAY REFRESH
+        SEQ_DELAY(100),    //!!!The delay here is necessary, 200uS at least!!!
+        SEQ_BUSY,          //waiting for the electronic paper IC to release the idle signal
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_5in79_Ops);
 }
 
 /******************************************************************************
@@ -217,49 +231,45 @@ UBYTE EPD_5in79_Init(void)
 {
     EPD_5in79_Reset();
 
-    EPD_5in79_ReadBusy();        //waiting for the electronic paper IC to release the idle signal
-	EPD_5in79_SendCommand(0x12); //POWER ON
-	EPD_5in79_ReadBusy();        //waiting for the electronic paper IC to release the idle signal
+    static const UBYTE seq[] = {
+        SEQ_BUSY,          //waiting for the electronic paper IC to release the idle signal
+        SEQ_COMMAND(0x12), //POWER ON
+        SEQ_BUSY,          //waiting for the electronic paper IC to release the idle signal
 
-    EPD_5in79_SendCommand(0x11);
-    EPD_5in79_SendData(0x01);
+        SEQ_COMMAND(0x11, 0x01),
 
-    EPD_5in79_SendCommand(0x44);	 						 // Set Ram X- address Start / End position
-	EPD_5in79_SendData(0x00);     						 // XStart, POR = 00h
-	EPD_5in79_SendData(0x31); //400/8-1
-	EPD_5in79_SendCommand(0x45);	 									// Set Ram Y- address  Start / End position 
-	EPD_5in79_SendData(0x0f);  
-	EPD_5in79_SendData(0x01);  //300-1	
-	EPD_5in79_SendData(0x00);     									// YEnd L
-	EPD_5in79_SendData(0x00);											// YEnd H 
+        SEQ_COMMAND(0x44,  // Set Ram X- address Start / End position
+            0x00,          // XStart, POR = 00h
+            0x31),         //400/8-1
+        SEQ_COMMAND(0x45,  // Set Ram Y- address  Start / End position
+            0x0f,
+            0x01,          //300-1
+            0x00,          // YEnd L
+            0x00),         // YEnd H
 
-    EPD_5in79_SendCommand(0x4e);	 						 
-	EPD_5in79_SendData(0x00);	
-	EPD_5in79_SendCommand(0x4f);	 
-	EPD_5in79_SendData(0x0f);  
-	EPD_5in79_SendData(0x01); 	
+        SEQ_COMMAND(0x4e, 0x00),
+        SEQ_COMMAND(0x4f, 0x0f, 0x01),
 
-    EPD_5in79_ReadBusy();   
-    
-    EPD_5in79_SendCommand(0x91);
-    EPD_5in79_SendData(0x00);
+        SEQ_BUSY,
 
-    EPD_5in79_SendCommand(0xC4);							 // Set Ram X- address Start / End position
-	EPD_5in79_SendData(0x31);     						 // XStart, POR = 00h
-	EPD_5in79_SendData(0x00); //400/8-1
-	EPD_5in79_SendCommand(0xC5);	 									// Set Ram Y- address  Start / End position 
-	EPD_5in79_SendData(0x0f);  
-	EPD_5in79_SendData(0x01);  //300-1	
-	EPD_5in79_SendData(0x00);     									// YEnd L
-	EPD_5in79_SendData(0x00);											// YEnd H 
+        SEQ_COMMAND(0x91, 0x00),
 
-    EPD_5in79_SendCommand(0xCE);	 						 
-	EPD_5in79_SendData(0x31);	
-	EPD_5in79_SendCommand(0xCF);	 
-	EPD_5in79_SendData(0x0f);  
-	EPD_5in79_SendData(0x01);
+        SEQ_COMMAND(0xC4,  // Set Ram X- address Start / End position
+            0x31,          // XStart, POR = 00h
+            0x00),         //400/8-1
+        SEQ_COMMAND(0xC5,  // Set Ram Y- address  Start / End position
+            0x0f,
+            0x01,          //300-1
+            0x00,          // YEnd L
+            0x00),         // YEnd H
 
-    EPD_5in79_ReadBusy();   
+        SEQ_COMMAND(0xCE, 0x31),
+        SEQ_COMMAND(0xCF, 0x0f, 0x01),
+
+        SEQ_BUSY,
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_5in79_Ops);
 
     return 0;
 }
@@ -268,66 +278,57 @@ UBYTE EPD_5in79_Init_Fast(void)
 {
     EPD_5in79_Reset();
 
-    EPD_5in79_ReadBusy();        //waiting for the electronic paper IC to release the idle signal
-	EPD_5in79_SendCommand(0x12); //POWER ON
-	EPD_5in79_ReadBusy();        //waiting for the electronic paper IC to release the idle signal
-    
-    EPD_5in79_SendCommand(0x18); //Read built-in temperature sensor
-    EPD_5in79_SendData(0x80);	
+    static const UBYTE seq[] = {
+        SEQ_BUSY,                      //waiting for the electronic paper IC to release the idle signal
+        SEQ_COMMAND(0x12),             //POWER ON
+        SEQ_BUSY,                      //waiting for the electronic paper IC to release the idle signal
 
-    EPD_5in79_SendCommand(0x22); // Load temperature value
-    EPD_5in79_SendData(0xB1);		
-    EPD_5in79_SendCommand(0x20);	
-    EPD_5in79_ReadBusy();   
+        SEQ_COMMAND(0x18, 0x80),       //Read built-in temperature sensor
 
-    EPD_5in79_SendCommand(0x1A); // Write to temperature register
-    EPD_5in79_SendData(0x64);		
-    EPD_5in79_SendData(0x00);	
-                
-    EPD_5in79_SendCommand(0x22); // Load temperature value
-    EPD_5in79_SendData(0x91);		
-    EPD_5in79_SendCommand(0x20);	
-    EPD_5in79_ReadBusy();   
+        SEQ_COMMAND(0x22, 0xB1),       // Load temperature value
+        SEQ_COMMAND(0x20),
+        SEQ_BUSY,
 
-    EPD_5in79_SendCommand(0x11);
-    EPD_5in79_SendData(0x01);
-    
-    EPD_5in79_SendCommand(0x44);	 						 // Set Ram X- address Start / End position
-	EPD_5in79_SendData(0x00);     						 // XStart, POR = 00h
-	EPD_5in79_SendData(0x31); //400/8-1
-	EPD_5in79_SendCommand(0x45);	 									// Set Ram Y- address  Start / End position 
-	EPD_5in79_SendData(0x0f);  
-	EPD_5in79_SendData(0x01);  //300-1	
-	EPD_5in79_SendData(0x00);     									// YEnd L
-	EPD_5in79_SendData(0x00);											// YEnd H 
+        SEQ_COMMAND(0x1A, 0x64, 0x00), // Write to temperature register
 
-    EPD_5in79_SendCommand(0x4e);	 						 
-	EPD_5in79_SendData(0x00);	
-	EPD_5in79_SendCommand(0x4f);	 
-	EPD_5in79_SendData(0x0f);  
-	EPD_5in79_SendData(0x01); 	
+        SEQ_COMMAND(0x22, 0x91),       // Load temperature value
+        SEQ_COMMAND(0x20),
+        SEQ_BUSY,
 
-    EPD_5in79_ReadBusy();   
-    
-    EPD_5in79_SendCommand(0x91);
-    EPD_5in79_SendData(0x00);
+        SEQ_COMMAND(0x11, 0x01),
 
-    EPD_5in79_SendCommand(0xC4);							 // Set Ram X- address Start / End position
-	EPD_5in79_SendData(0x31);     						 // XStart, POR = 00h
-	EPD_5in79_SendData(0x00); //400/8-1
-	EPD_5in79_SendCommand(0xC5);	 									// Set Ram Y- address  Start / End position 
-	EPD_5in79_SendData(0x0f);  
-	EPD_5in79_SendData(0x01);  //300-1	
-	EPD_5in79_SendData(0x00);     									// YEnd L
-	EPD_5in79_SendData(0x00);											// YEnd H 
+        SEQ_COMMAND(0x44,              // Set Ram X- address Start / End position
+            0x00,                      // XStart, POR = 00h
+            0x31),                     //400/8-1
+        SEQ_COMMAND(0x45,              // Set Ram Y- address  Start / End position
+            0x0f,
+            0x01,                      //300-1
+            0x00,                      // YEnd L
+            0x00),                     // YEnd H
 
-    EPD_5in79_SendCommand(0xCe);	 						 
-	EPD_5in79_SendData(0x31);	
-	EPD_5in79_SendCommand(0xCf);	 
-	EPD_5in79_SendData(0x0f);  
-	EPD_5in79_SendData(0x01);
+        SEQ_COMMAND(0x4e, 0x00),
+        SEQ_COMMAND(0x4f, 0x0f, 0x01),
 
-    EPD_5in79_ReadBusy();   
+        SEQ_BUSY,
+
+        SEQ_COMMAND(0x91, 0x00),
+
+        SEQ_COMMAND(0xC4,              // Set Ram X- address Start / End position
+            0x31,                      // XStart, POR = 00h
+            0x00),                     //400/8-1
+        SEQ_COMMAND(0xC5,              // Set Ram Y- address  Start / End position
+            0x0f,
+            0x01,                      //300-1
+            0x00,                      // YEnd L
+            0x00),                     // YEnd H
+
+        SEQ_COMMAND(0xCe, 0x31),
+        SEQ_COMMAND(0xCf, 0x0f, 0x01),
+
+        SEQ_BUSY,
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_5in79_Ops);
     
 
     return 0;
@@ -337,12 +338,15 @@ UBYTE EPD_5in79_Init_Partial(void)
 {
     EPD_5in79_Reset();
 
-    EPD_5in79_ReadBusy();        //waiting for the electronic paper IC to release the idle signal
-	EPD_5in79_SendCommand(0x12); //POWER ON
-	EPD_5in79_ReadBusy();        //waiting for the electronic paper IC to release the idle signal
+    static const UBYTE seq[] = {
+        SEQ_BUSY,                //waiting for the electronic paper IC to release the idle signal
+        SEQ_COMMAND(0x12),       //POWER ON
+        SEQ_BUSY,                //waiting for the electronic paper IC to release the idle signal
 
-    EPD_5in79_SendCommand(0x3C);  //BorderWavefrom
-    EPD_5in79_SendData(0x80);
+        SEQ_COMMAND(0x3C, 0x80), //BorderWavefrom
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_5in79_Ops);
 
     return 0;
 }
@@ -351,58 +355,49 @@ UBYTE EPD_5in79_Init_4Gray(void)
 {
     EPD_5in79_Reset();
 
-    EPD_5in79_ReadBusy();   
-	EPD_5in79_SendCommand(0x12); 
-	EPD_5in79_ReadBusy(); 
+    static const UBYTE seq[] = {
+        SEQ_BUSY,
+        SEQ_COMMAND(0x12),
+        SEQ_BUSY,
 
-    EPD_5in79_SendCommand(0x0C);     
-    EPD_5in79_SendData(0x8B);    
-    EPD_5in79_SendData(0x9C);    
-    EPD_5in79_SendData(0xA6);    
-    EPD_5in79_SendData(0x0F);
+        SEQ_COMMAND(0x0C, 0x8B, 0x9C, 0xA6, 0x0F),
 
-    EPD_5in79_SendCommand(0x3C); //set border 
-    EPD_5in79_SendData(0x81);
+        SEQ_COMMAND(0x3C, 0x81), //set border
 
-    EPD_5in79_ReadBusy();	
+        SEQ_BUSY,
 
-    EPD_5in79_SendCommand(0x11);
-    EPD_5in79_SendData(0x01);
-    
-    EPD_5in79_SendCommand(0x44);	 						 // Set Ram X- address Start / End position
-	EPD_5in79_SendData(0x00);     						 // XStart, POR = 00h
-	EPD_5in79_SendData(0x31); //400/8-1
-	EPD_5in79_SendCommand(0x45);	 									// Set Ram Y- address  Start / End position 
-	EPD_5in79_SendData(0x0f);  
-	EPD_5in79_SendData(0x01);  //300-1	
-	EPD_5in79_SendData(0x00);     									// YEnd L
-	EPD_5in79_SendData(0x00);											// YEnd H 
+        SEQ_COMMAND(0x11, 0x01),
 
-    EPD_5in79_SendCommand(0x4e);	 						 
-	EPD_5in79_SendData(0x00);	
-	EPD_5in79_SendCommand(0x4f);	 
-	EPD_5in79_SendData(0x0f);  
-	EPD_5in79_SendData(0x01); 	
+        SEQ_COMMAND(0x44,        // Set Ram X- address Start / End position
+            0x00,                // XStart, POR = 00h
+            0x31),               //400/8-1
+        SEQ_COMMAND(0x45,        // Set Ram Y- address  Start / End position
+            0x0f,
+            0x01,                //300-1
+            0x00,                // YEnd L
+            0x00),               // YEnd H
 
-    EPD_5in79_ReadBusy();   
-    
-    EPD_5in79_SendCommand(0x91);
-    EPD_5in79_SendData(0x00);
+        SEQ_COMMAND(0x4e, 0x00),
+        SEQ_COMMAND(0x4f, 0x0f, 0x01),
 
-    EPD_5in79_SendCommand(0xC4);							 // Set Ram X- address Start / End position
-	EPD_5in79_SendData(0x31);     						 // XStart, POR = 00h
-	EPD_5in79_SendData(0x00); //400/8-1
-	EPD_5in79_SendCommand(0xC5);	 									// Set Ram Y- address  Start / End position 
-	EPD_5in79_SendData(0x0f);  
-	EPD_5in79_SendData(0x01);  //300-1	
-	EPD_5in79_SendData(0x00);     									// YEnd L
-	EPD_5in79_SendData(0x00);											// YEnd H 
+        SEQ_BUSY,
 
-    EPD_5in79_SendCommand(0xCe);	 						 
-	EPD_5in79_SendData(0x31);	
-	EPD_5in79_SendCommand(0xCf);	 
-	EPD_5in79_SendData(0x0f);  
-	EPD_5in79_SendData(0x01);
+        SEQ_COMMAND(0x91, 0x00),
+
+        SEQ_COMMAND(0xC4,        // Set Ram X- address Start / End position
+            0x31,                // XStart, POR = 00h
+            0x00),               //400/8-1
+        SEQ_COMMAND(0xC5,        // Set Ram Y- address  Start / End position
+            0x0f,
+            0x01,                //300-1
+            0x00,                // YEnd L
+            0x00),               // YEnd H
+
+        SEQ_COMMAND(0xCe, 0x31),
+        SEQ_COMMAND(0xCf, 0x0f, 0x01),
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_5in79_Ops);
 
     EPD_5in79_Lut();
 
@@ -682,16 +677,17 @@ void EPD_5in79_Display_Partial(const UBYTE *Image, UWORD Xstart, UWORD Ystart, U
     Width =((Xend - Xstart) % 8 == 0)?((Xend - Xstart) / 8 ):((Xend - Xstart) / 8 + 1);
     Height = Yend - Ystart;
 
-    EPD_5in79_SendCommand(0x22); 
-    EPD_5in79_SendData(0xc0);   
-    EPD_5in79_SendCommand(0x20); 
-    EPD_5in79_ReadBusy(); 
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x22, 0xc0),
+        SEQ_COMMAND(0x20),
+        SEQ_BUSY,
 
-    EPD_5in79_SendCommand(0x11);
-    EPD_5in79_SendData(0x01);
+        SEQ_COMMAND(0x11, 0x01),
 
-    EPD_5in79_SendCommand(0x91);
-    EPD_5in79_SendData(0x00);
+        SEQ_COMMAND(0x91, 0x00),
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_5in79_Ops);
 
     if(Xstart>395)
     {

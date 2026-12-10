@@ -104,6 +104,8 @@ static void EPD_3IN52B_TurnOnDisplay(void)
     EPD_3IN52B_ReadBusy();
 }
 
+static const DEV_SequenceOps EPD_3IN52B_Ops = { EPD_3IN52B_SendCommand, EPD_3IN52B_SendData, EPD_3IN52B_ReadBusy };
+
 /******************************************************************************
 function :	Initialize the e-Paper register
 parameter:
@@ -112,25 +114,21 @@ void EPD_3IN52B_Init(void)
 {
     EPD_3IN52B_Reset();
 
-    EPD_3IN52B_SendCommand(0x04); //POWER ON
-	DEV_Delay_ms(100);
-    EPD_3IN52B_ReadBusy();
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x04), //POWER ON
+        SEQ_DELAY(100),
+        SEQ_BUSY,
 
-    EPD_3IN52B_SendCommand(0x00);	 
-    EPD_3IN52B_SendData(0x03);	
-    EPD_3IN52B_SendData(0x0D);	
+        SEQ_COMMAND(0x00, 0x03, 0x0D),
 
-    EPD_3IN52B_SendCommand(0x61);	 	
-	EPD_3IN52B_SendData(0xF0);	
-	EPD_3IN52B_SendData(0x01);	
-	EPD_3IN52B_SendData(0x68);
-	
-	EPD_3IN52B_SendCommand(0x06);	 	
-	EPD_3IN52B_SendData(0x2F);	
-	EPD_3IN52B_SendData(0x2F);	
-    EPD_3IN52B_SendData(0x2E);
+        SEQ_COMMAND(0x61, 0xF0, 0x01, 0x68),
 
-    EPD_3IN52B_ReadBusy();
+        SEQ_COMMAND(0x06, 0x2F, 0x2F, 0x2E),
+
+        SEQ_BUSY,
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_3IN52B_Ops);
 
 }
 

@@ -148,6 +148,8 @@ static void EPD_13IN3B_SetCursor(UWORD Xstart, UWORD Ystart)
     EPD_13IN3B_SendData((Ystart>>8) & 0x03);
 }
 
+static const DEV_SequenceOps EPD_13IN3B_Ops = { EPD_13IN3B_SendCommand, EPD_13IN3B_SendData, EPD_13IN3B_ReadBusy };
+
 /******************************************************************************
 function :	Initialize the e-Paper register
 parameter:
@@ -155,20 +157,19 @@ parameter:
 void EPD_13IN3B_Init(void)
 {
 	EPD_13IN3B_Reset();
-	DEV_Delay_ms(100);
+	static const UBYTE seq[] = {
+	    SEQ_DELAY(100),
 
-	EPD_13IN3B_ReadBusy();   
-	EPD_13IN3B_SendCommand(0x12);
-	EPD_13IN3B_ReadBusy();   
+	    SEQ_BUSY,
+	    SEQ_COMMAND(0x12),
+	    SEQ_BUSY,
 
-	EPD_13IN3B_SendCommand(0x0C);    
-	EPD_13IN3B_SendData(0xAE);
-	EPD_13IN3B_SendData(0xC7);
-	EPD_13IN3B_SendData(0xC3);
-	EPD_13IN3B_SendData(0xC0);
-	EPD_13IN3B_SendData(0x80);
+	    SEQ_COMMAND(0x0C, 0xAE, 0xC7, 0xC3, 0xC0, 0x80),
 
-	EPD_13IN3B_SendCommand(0x01); 
+	    SEQ_COMMAND(0x01),
+	    SEQ_END
+	};
+	DEV_Sequence(seq, &EPD_13IN3B_Ops);
 	EPD_13IN3B_SendData((EPD_13IN3B_HEIGHT-1)%256);
 	EPD_13IN3B_SendData((EPD_13IN3B_HEIGHT-1)/256);
 	EPD_13IN3B_SendData(0x00);

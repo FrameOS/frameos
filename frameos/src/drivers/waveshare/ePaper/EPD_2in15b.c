@@ -133,6 +133,8 @@ static void EPD_2IN15B_SetCursor(UWORD Xstart, UWORD Ystart)
     EPD_2IN15B_SendData((Ystart >> 8) & 0x01);
 }
 
+static const DEV_SequenceOps EPD_2IN15B_Ops = { EPD_2IN15B_SendCommand, EPD_2IN15B_SendData, EPD_2IN15B_ReadBusy };
+
 /******************************************************************************
 function :	Initialize the e-Paper register
 parameter:
@@ -140,12 +142,15 @@ parameter:
 void EPD_2IN15B_Init(void)
 {
     EPD_2IN15B_Reset();
-    EPD_2IN15B_ReadBusy();
-    EPD_2IN15B_SendCommand(0x12);//soft  reset
-    EPD_2IN15B_ReadBusy();
+    static const UBYTE seq[] = {
+        SEQ_BUSY,
+        SEQ_COMMAND(0x12),       //soft  reset
+        SEQ_BUSY,
 
-	EPD_2IN15B_SendCommand(0x11); //data entry mode       
-	EPD_2IN15B_SendData(0x03);
+        SEQ_COMMAND(0x11, 0x03), //data entry mode
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_2IN15B_Ops);
 
 	EPD_2IN15B_SetWindows(0, 0, EPD_2IN15B_WIDTH-1, EPD_2IN15B_HEIGHT-1);
 	

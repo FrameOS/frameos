@@ -149,6 +149,8 @@ static void EPD_4IN2B_V2_SetCursor(UWORD Xstart, UWORD Ystart)
 }
 
 
+static const DEV_SequenceOps EPD_4IN2B_V2_Ops = { EPD_4IN2B_V2_SendCommand, EPD_4IN2B_V2_SendData, EPD_4IN2B_V2_ReadBusy };
+
 /******************************************************************************
 function :	Initialize the e-Paper register
 parameter:
@@ -157,35 +159,40 @@ void EPD_4IN2B_V2_Init_old(void)
 {
     EPD_4IN2B_V2_Reset();
 
-    EPD_4IN2B_V2_ReadBusy();   
-    EPD_4IN2B_V2_SendCommand(0x04);   // soft  reset
-    EPD_4IN2B_V2_ReadBusy();
-    
-    EPD_4IN2B_V2_SendCommand(0x00); //BorderWavefrom
-    EPD_4IN2B_V2_SendData(0x0F);
+    static const UBYTE seq[] = {
+        SEQ_BUSY,
+        SEQ_COMMAND(0x04),       // soft  reset
+        SEQ_BUSY,
+
+        SEQ_COMMAND(0x00, 0x0F), //BorderWavefrom
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_4IN2B_V2_Ops);
 }
 
 void EPD_4IN2B_V2_Init_new(void)
 {
     EPD_4IN2B_V2_Reset();
 
-    EPD_4IN2B_V2_ReadBusy();   
-    EPD_4IN2B_V2_SendCommand(0x12);   // soft  reset
-    EPD_4IN2B_V2_ReadBusy();
-	
-    // EPD_4IN2B_V2_SendCommand(0x01); //Driver output control      
-    // EPD_4IN2B_V2_SendData((EPD_4IN2B_V2_HEIGHT-1)%256);   
-    // EPD_4IN2B_V2_SendData((EPD_4IN2B_V2_HEIGHT-1)/256);
-    // EPD_4IN2B_V2_SendData(0x00);
+    static const UBYTE seq[] = {
+        SEQ_BUSY,
+        SEQ_COMMAND(0x12),       // soft  reset
+        SEQ_BUSY,
 
-    EPD_4IN2B_V2_SendCommand(0x3C); //BorderWavefrom
-    EPD_4IN2B_V2_SendData(0x05);
+        // EPD_4IN2B_V2_SendCommand(0x01); //Driver output control
+        // EPD_4IN2B_V2_SendData((EPD_4IN2B_V2_HEIGHT-1)%256);
+        // EPD_4IN2B_V2_SendData((EPD_4IN2B_V2_HEIGHT-1)/256);
+        // EPD_4IN2B_V2_SendData(0x00);
 
-    EPD_4IN2B_V2_SendCommand(0x18); //Read built-in temperature sensor
-    EPD_4IN2B_V2_SendData(0x80);	
-	
-    EPD_4IN2B_V2_SendCommand(0x11);	// data  entry  mode
-    EPD_4IN2B_V2_SendData(0x03);		// X-mode   
+        SEQ_COMMAND(0x3C, 0x05), //BorderWavefrom
+
+        SEQ_COMMAND(0x18, 0x80), //Read built-in temperature sensor
+
+        SEQ_COMMAND(0x11,        // data  entry  mode
+            0x03),               // X-mode
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_4IN2B_V2_Ops);
 		
 	EPD_4IN2B_V2_SetWindows(0, 0, EPD_4IN2B_V2_WIDTH-1, EPD_4IN2B_V2_HEIGHT-1);
 	 
@@ -354,12 +361,14 @@ parameter:
 ******************************************************************************/
 void EPD_4IN2B_V2_Sleep_old(void)
 {
-    EPD_4IN2B_V2_SendCommand(0X50);  	
-    EPD_4IN2B_V2_SendData(0xf7);
-    EPD_4IN2B_V2_SendCommand(0x02);  
-    EPD_4IN2B_V2_ReadBusy();
-    EPD_4IN2B_V2_SendCommand(0x07);  
-    EPD_4IN2B_V2_SendData(0XA5);
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0X50, 0xf7),
+        SEQ_COMMAND(0x02),
+        SEQ_BUSY,
+        SEQ_COMMAND(0x07, 0XA5),
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_4IN2B_V2_Ops);
 }
 void EPD_4IN2B_V2_Sleep_new(void)
 {

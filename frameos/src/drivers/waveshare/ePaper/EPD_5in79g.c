@@ -110,6 +110,8 @@ static void EPD_5in79g_TurnOnDisplay(void)
     EPD_5in79g_ReadBus();
 }
 
+static const DEV_SequenceOps EPD_5in79g_Ops = { EPD_5in79g_SendCommand, EPD_5in79g_SendData, NULL };
+
 /******************************************************************************
 function :	Initialize the e-Paper register
 parameter:
@@ -121,47 +123,35 @@ UBYTE EPD_5in79g_Init(void)
     //  EPD_5in79g_SendCommand(0x4D);	
     //  EPD_5in79g_SendData(0x78);	
 
-    EPD_5in79g_SendCommand(0xA2);	//********************
-    EPD_5in79g_SendData(0x01);
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0xA2, 0x01),       //********************
 
-    EPD_5in79g_SendCommand(0x00);	//0x00
-    EPD_5in79g_SendData(0x03);	
-    EPD_5in79g_SendData(0x29);
+        SEQ_COMMAND(0x00, 0x03, 0x29), //0x00
 
-    EPD_5in79g_SendCommand(0xA2);	//********************
-    EPD_5in79g_SendData(0x02);	
+        SEQ_COMMAND(0xA2, 0x02),       //********************
 
-    EPD_5in79g_SendCommand(0x00);	//0x00
-    EPD_5in79g_SendData(0x07);	
-    EPD_5in79g_SendData(0x29);
+        SEQ_COMMAND(0x00, 0x07, 0x29), //0x00
 
-    EPD_5in79g_SendCommand(0xA2);	//********************
-    EPD_5in79g_SendData(0x00);	
+        SEQ_COMMAND(0xA2, 0x00),       //********************
 
-    EPD_5in79g_SendCommand(0x50);	//
-    EPD_5in79g_SendData(0x97);	
+        SEQ_COMMAND(0x50, 0x97),       //
 
-    EPD_5in79g_SendCommand(0x61); //0x61	
-    EPD_5in79g_SendData(0x01);	
-    EPD_5in79g_SendData(0x8c);	
-    EPD_5in79g_SendData(0x01);	
-    EPD_5in79g_SendData(0x10); 	
+        SEQ_COMMAND(0x61, 0x01, 0x8c, 0x01, 0x10), //0x61
 
-    EPD_5in79g_SendCommand(0x06);	//0x06
-    EPD_5in79g_SendData(0x38);	
-    EPD_5in79g_SendData(0x38);
-    EPD_5in79g_SendData(0x38);
-    EPD_5in79g_SendData(0x00);	//////////////////////////////////////////
+        SEQ_COMMAND(0x06,              //0x06
+            0x38,
+            0x38,
+            0x38,
+            0x00),                     //////////////////////////////////////////
 
+        SEQ_COMMAND(0xE9, 0x01),       //0xE0
 
-    EPD_5in79g_SendCommand(0xE9);	//0xE0
-    EPD_5in79g_SendData(0x01);
+        SEQ_COMMAND(0xE0, 0x01),       //0xE0
 
-
-    EPD_5in79g_SendCommand(0xE0);	//0xE0
-    EPD_5in79g_SendData(0x01);
-
-    EPD_5in79g_SendCommand(0x04);
+        SEQ_COMMAND(0x04),
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_5in79g_Ops);
     EPD_5in79g_ReadBus();  //while(1);	
 
 

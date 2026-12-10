@@ -3,6 +3,7 @@ import lib/lgpio
 {.passC: "-Isrc/lib".}
 {.compile: "DEV_Config.c".}
 {.compile: "DEV_Debug.c".}
+{.compile: "DEV_Sequence.c".}
 
 ## Nim binding for the Waveshare hardware layer (DEV_Config.c, lgpio backed).
 ## The panel drivers (EPD_*.c) are compiled through their own {.compile.}

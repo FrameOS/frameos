@@ -165,6 +165,8 @@ static void EPD_2IN7_V2_Lut(void)
 }
 
 
+static const DEV_SequenceOps EPD_2IN7_V2_Ops = { EPD_2IN7_V2_SendCommand, EPD_2IN7_V2_SendData, EPD_2IN7_V2_ReadBusy };
+
 /******************************************************************************
 function :	Initialize the e-Paper register
 parameter:
@@ -172,100 +174,92 @@ parameter:
 void EPD_2IN7_V2_Init(void)
 {
     EPD_2IN7_V2_Reset();
-	EPD_2IN7_V2_ReadBusy();
-	
-	EPD_2IN7_V2_SendCommand(0x12); //SWRESET
-	EPD_2IN7_V2_ReadBusy();
+	static const UBYTE seq[] = {
+	    SEQ_BUSY,
 
-    EPD_2IN7_V2_SendCommand(0x45); //set Ram-Y address start/end position          
-	EPD_2IN7_V2_SendData(0x00);
-	EPD_2IN7_V2_SendData(0x00);
-	EPD_2IN7_V2_SendData(0x07); //0x0107-->(263+1)=264
-	EPD_2IN7_V2_SendData(0x01);
+	    SEQ_COMMAND(0x12),             //SWRESET
+	    SEQ_BUSY,
 
-    EPD_2IN7_V2_SendCommand(0x4F);   // set RAM y address count to 0;    
-	EPD_2IN7_V2_SendData(0x00);
-	EPD_2IN7_V2_SendData(0x00);
+	    SEQ_COMMAND(0x45,              //set Ram-Y address start/end position
+	        0x00,
+	        0x00,
+	        0x07,                      //0x0107-->(263+1)=264
+	        0x01),
 
-    EPD_2IN7_V2_SendCommand(0x11);   // data entry mode
-	EPD_2IN7_V2_SendData(0x03);
+	    SEQ_COMMAND(0x4F, 0x00, 0x00), // set RAM y address count to 0;
+
+	    SEQ_COMMAND(0x11, 0x03),       // data entry mode
+	    SEQ_END
+	};
+	DEV_Sequence(seq, &EPD_2IN7_V2_Ops);
 
 }
 void EPD_2IN7_V2_Init_Fast(void)
 {
     EPD_2IN7_V2_Reset();
-    EPD_2IN7_V2_ReadBusy();
+    static const UBYTE seq[] = {
+        SEQ_BUSY,
 
-    EPD_2IN7_V2_SendCommand(0x12); //SWRESET
-    EPD_2IN7_V2_ReadBusy();
+        SEQ_COMMAND(0x12),             //SWRESET
+        SEQ_BUSY,
 
-    EPD_2IN7_V2_SendCommand(0x18); //Read built-in temperature sensor
-    EPD_2IN7_V2_SendData(0x80);	
+        SEQ_COMMAND(0x18, 0x80),       //Read built-in temperature sensor
 
-    EPD_2IN7_V2_SendCommand(0x22); // Load temperature value
-    EPD_2IN7_V2_SendData(0xB1);		
-    EPD_2IN7_V2_SendCommand(0x20);	
-    EPD_2IN7_V2_ReadBusy();
+        SEQ_COMMAND(0x22, 0xB1),       // Load temperature value
+        SEQ_COMMAND(0x20),
+        SEQ_BUSY,
 
-    EPD_2IN7_V2_SendCommand(0x1A); // Write to temperature register
-    EPD_2IN7_V2_SendData(0x64);		
-    EPD_2IN7_V2_SendData(0x00);	
+        SEQ_COMMAND(0x1A, 0x64, 0x00), // Write to temperature register
 
-    EPD_2IN7_V2_SendCommand(0x45); //set Ram-Y address start/end position          
-	EPD_2IN7_V2_SendData(0x00);   
-	EPD_2IN7_V2_SendData(0x00);
-	EPD_2IN7_V2_SendData(0x07); //0x0107-->(263+1)=264
-	EPD_2IN7_V2_SendData(0x01);
+        SEQ_COMMAND(0x45,              //set Ram-Y address start/end position
+            0x00,
+            0x00,
+            0x07,                      //0x0107-->(263+1)=264
+            0x01),
 
-    EPD_2IN7_V2_SendCommand(0x4F);   // set RAM y address count to 0;    
-	EPD_2IN7_V2_SendData(0x00);
-	EPD_2IN7_V2_SendData(0x00);
+        SEQ_COMMAND(0x4F, 0x00, 0x00), // set RAM y address count to 0;
 
-    EPD_2IN7_V2_SendCommand(0x11);   // data entry mode      
-	EPD_2IN7_V2_SendData(0x03);
-                
-    EPD_2IN7_V2_SendCommand(0x22); // Load temperature value
-    EPD_2IN7_V2_SendData(0x91);		
-    EPD_2IN7_V2_SendCommand(0x20);	
-    EPD_2IN7_V2_ReadBusy(); 
+        SEQ_COMMAND(0x11, 0x03),       // data entry mode
+
+        SEQ_COMMAND(0x22, 0x91),       // Load temperature value
+        SEQ_COMMAND(0x20),
+        SEQ_BUSY,
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_2IN7_V2_Ops);
 }
 void EPD_2IN7_V2_Init_4GRAY(void)
 {
 	EPD_2IN7_V2_Reset();
 
-	EPD_2IN7_V2_ReadBusy();
-	EPD_2IN7_V2_SendCommand(0x12); // soft reset
-	EPD_2IN7_V2_ReadBusy();
+	static const UBYTE seq[] = {
+	    SEQ_BUSY,
+	    SEQ_COMMAND(0x12),                   // soft reset
+	    SEQ_BUSY,
 
-	EPD_2IN7_V2_SendCommand(0x74); //set analog block control       
-	EPD_2IN7_V2_SendData(0x54);
-	EPD_2IN7_V2_SendCommand(0x7E); //set digital block control          
-	EPD_2IN7_V2_SendData(0x3B);
+	    SEQ_COMMAND(0x74, 0x54),             //set analog block control
+	    SEQ_COMMAND(0x7E, 0x3B),             //set digital block control
 
-	EPD_2IN7_V2_SendCommand(0x01); //Driver output control      
-	EPD_2IN7_V2_SendData(0x07);
-	EPD_2IN7_V2_SendData(0x01);
-	EPD_2IN7_V2_SendData(0x00);
+	    SEQ_COMMAND(0x01, 0x07, 0x01, 0x00), //Driver output control
 
-	EPD_2IN7_V2_SendCommand(0x11); //data entry mode       
-	EPD_2IN7_V2_SendData(0x03);
+	    SEQ_COMMAND(0x11, 0x03),             //data entry mode
 
-	EPD_2IN7_V2_SendCommand(0x44); //set Ram-X address start/end position   
-	EPD_2IN7_V2_SendData(0x00);
-	EPD_2IN7_V2_SendData(0x15);    //0x15-->(21+1)*8=176
+	    SEQ_COMMAND(0x44,                    //set Ram-X address start/end position
+	        0x00,
+	        0x15),                           //0x15-->(21+1)*8=176
 
-	EPD_2IN7_V2_SendCommand(0x45); //set Ram-Y address start/end position          
-	EPD_2IN7_V2_SendData(0x00);
-	EPD_2IN7_V2_SendData(0x00);
-	EPD_2IN7_V2_SendData(0x07);//0x0107-->(263+1)=264
-	EPD_2IN7_V2_SendData(0x01);
+	    SEQ_COMMAND(0x45,                    //set Ram-Y address start/end position
+	        0x00,
+	        0x00,
+	        0x07,                            //0x0107-->(263+1)=264
+	        0x01),
 
+	    SEQ_COMMAND(0x3C, 0x00),             //BorderWavefrom
 
-	EPD_2IN7_V2_SendCommand(0x3C); //BorderWavefrom
-	EPD_2IN7_V2_SendData(0x00);	
-
-
-	EPD_2IN7_V2_SendCommand(0x2C);     //VCOM Voltage
+	    SEQ_COMMAND(0x2C),                   //VCOM Voltage
+	    SEQ_END
+	};
+	DEV_Sequence(seq, &EPD_2IN7_V2_Ops);
 	EPD_2IN7_V2_SendData(LUT_DATA_4Gray[158]);    //0x1C
 
 
@@ -283,12 +277,13 @@ void EPD_2IN7_V2_Init_4GRAY(void)
 	EPD_2IN7_V2_Lut(); //LUT
 
 	
-	EPD_2IN7_V2_SendCommand(0x4E);   // set RAM x address count to 0;
-	EPD_2IN7_V2_SendData(0x00);
-	EPD_2IN7_V2_SendCommand(0x4F);   // set RAM y address count to 0X199;    
-	EPD_2IN7_V2_SendData(0x00);
-	EPD_2IN7_V2_SendData(0x00);
-    EPD_2IN7_V2_ReadBusy();
+	static const UBYTE seq2[] = {
+	    SEQ_COMMAND(0x4E, 0x00),       // set RAM x address count to 0;
+	    SEQ_COMMAND(0x4F, 0x00, 0x00), // set RAM y address count to 0X199;
+	    SEQ_BUSY,
+	    SEQ_END
+	};
+	DEV_Sequence(seq2, &EPD_2IN7_V2_Ops);
 }
 
 /******************************************************************************

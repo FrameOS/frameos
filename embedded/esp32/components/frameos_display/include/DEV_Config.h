@@ -129,4 +129,33 @@ void DEV_Debug_Preview(const UBYTE *image, unsigned long totalBytes);
  * (already reported through DEV_Error). Logs start/progress/end events. */
 int DEV_Busy_Wait(const char *stage, int busy_level, UDOUBLE poll_ms);
 
+/* A driver's run of constant sends, waits and busy waits, written as a table
+ * and read by DEV_Sequence (DEV_Sequence.c, built on the target's DEV_Config):
+ * the same calls in the same order, through the driver's own functions.
+ * frameos/tools/epd_sequences.py writes them into a driver's source.
+ *
+ *     static const UBYTE seq[] = {
+ *         SEQ_BUSY,
+ *         SEQ_COMMAND(0x01, 0xf9, 0x00, 0x00),   // a command and its data
+ *         SEQ_DATA(0x05, 0x06),                  // data alone (64 at most)
+ *         SEQ_DELAY(100),                        // DEV_Delay_ms(100)
+ *         SEQ_END
+ *     };
+ *     DEV_Sequence(seq, &EPD_xxx_Ops);
+ *
+ * In the bytes: h below 0x80 is a command (the byte after it) and h data
+ * bytes; 0x80 + n is n + 1 data bytes; 0xC0 a wait of the next two bytes in
+ * ms, low first; 0xC1 the busy wait; 0xFF the end. */
+typedef struct {
+    void (*command)(UBYTE value);
+    void (*data)(UBYTE value);
+    void (*busy)(void);
+} DEV_SequenceOps;
+void DEV_Sequence(const UBYTE *sequence, const DEV_SequenceOps *ops);
+#define SEQ_COMMAND(command, ...) (UBYTE)(sizeof((UBYTE[]){0, ##__VA_ARGS__}) - 1), (command), ##__VA_ARGS__
+#define SEQ_DATA(...) (UBYTE)(0x80 + sizeof((UBYTE[]){__VA_ARGS__}) - 1), __VA_ARGS__
+#define SEQ_DELAY(ms) 0xC0, (UBYTE)((ms) & 0xFF), (UBYTE)((ms) >> 8)
+#define SEQ_BUSY 0xC1
+#define SEQ_END 0xFF
+
 #endif

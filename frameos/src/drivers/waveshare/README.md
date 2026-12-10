@@ -42,6 +42,41 @@ The vendor drivers do not call `DEV_Busy_Wait`: each has its own bounded
 `DEV_Error` — so a wedged panel is a failed render in all 72 drivers without
 touching vendor code, and a resync cannot undo it.
 
+## Sequences: a driver's constant sends as a table
+
+Most of a vendor driver's `Init`, and much of its refresh and sleep, is one
+statement after another, each a `SendCommand` or `SendData` of a constant,
+a `DEV_Delay_ms` of a constant or the busy wait. On the ESP32 every such
+call is five or six bytes of the image for the one byte it sends, so in the
+drivers the firmware links (every panel in `generate_panel_table.py`'s
+table) a run of five or more of them is written as a table that
+`DEV_Sequence` (`DEV_Sequence.c`) reads, making the same calls in the same
+order through the driver's own functions:
+
+```c
+static const DEV_SequenceOps EPD_2in13_V3_Ops = { EPD_2in13_V3_SendCommand, EPD_2in13_V3_SendData, EPD_2in13_V3_ReadBusy };
+
+    static const UBYTE seq[] = {
+        SEQ_DELAY(100),
+        SEQ_BUSY,
+        SEQ_COMMAND(0x12),                   //SWRESET
+        SEQ_BUSY,
+        SEQ_COMMAND(0x01, 0xf9, 0x00, 0x00), //Driver output control
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_2in13_V3_Ops);
+```
+
+`SEQ_*` and `DEV_SequenceOps` are declared in both `DEV_Config.h` files.
+The tables were written by `frameos/tools/epd_sequences.py` (2026-12-11,
+4,064 bytes of the ESP32 image), and
+`backend/app/tasks/tests/test_epd_bus_traces.py` holds every one of those
+drivers to the bus trace it had before (`epd_bus_traces.json`: every pin
+write and read, byte, wait and debug line of init, clear, display, sleep
+and the partial waveforms), as written and as the ESP32 build copies it.
+A change to a driver that is meant to change what it sends writes that file
+again (`FRAMEOS_WRITE_EPD_BUS_TRACES=1`) and says which panels moved.
+
 ## Panels from per-product repositories
 
 Some newer panels ship in a repository of their own instead of the shared
@@ -61,7 +96,7 @@ tree; resync them from there:
 | `EPD_13in3k.c`, `EPD_2in7_V2.c`, `EPD_4in26.c`, `EPD_5in79.c`, `EPD_7in5b_V2.c` | `LUT_DATA_4Gray` / `partFlag` globals marked `static`: the ESP32 firmware links every driver into one binary and the vendor names collide |
 | `EPD_7in5_V2.c/.h` | vendor `EPD_7in5_V2_old` (the pre-V3 panel) plus FrameOS partial refresh (`Init_Partial`, `Display_PartialBase`, `Display_Partial`); `EPD_7in5_V2_gray` is the vendor's current `EPD_7in5_V2` |
 | `EPD_13in3b.c/.h` | FrameOS partial refresh (`Display_Base`, `Display_PartialBase`, `Display_Partial`) |
-| `DEV_Config.c/.h`, `DEV_Debug.c`, `Debug.h` | FrameOS hardware layer (see above); not vendor code. `DEV_Debug.c` is platform-neutral (command/data/preview events, `DEV_Busy_Wait`) and is compiled on the Pi and the ESP32 alike |
+| `DEV_Config.c/.h`, `DEV_Debug.c`, `DEV_Sequence.c`, `Debug.h` | FrameOS hardware layer (see above); not vendor code. `DEV_Debug.c` (command/data/preview events, `DEV_Busy_Wait`) and `DEV_Sequence.c` (below) are platform-neutral and compiled on the Pi and the ESP32 alike |
 
 Other driver families: `it8951/` (10.3" IT8951 controller, native Nim, Pi;
 the ESP32 drives the same controller from its own C driver,
@@ -85,3 +120,9 @@ took ~45 s per 1872x1404 frame on a Pi Zero 2 W.
 5. If the color remains `Unknown` and the `Display` function takes just one parameter, update the `VARIANT_COLORS` dictionary with the right color.
 6. Finally, copy the output of `list_devices.py` into `frontend/src/devices.ts`.
 7. Reapply the `static` on the `LUT_DATA_4Gray` globals (table above).
+8. Write the copied drivers' runs of constant sends as tables (Sequences,
+   above): `python3 frameos/tools/epd_sequences.py <the copied EPD_*.c>`.
+   `test_epd_bus_traces.py` says which drivers the firmware links still have
+   runs, and which panels say something new on the bus: a vendor change
+   that moves a panel's trace writes `epd_bus_traces.json` again, with the
+   reason in the pull request.

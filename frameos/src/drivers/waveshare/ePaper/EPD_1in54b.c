@@ -215,6 +215,8 @@ static void EPD_1IN54B_SetLutRed(void)
     }
 }
 
+static const DEV_SequenceOps EPD_1IN54B_Ops = { EPD_1IN54B_SendCommand, EPD_1IN54B_SendData, EPD_1IN54B_ReadBusy };
+
 /******************************************************************************
 function :	Initialize the e-Paper register
 parameter:
@@ -223,31 +225,25 @@ void EPD_1IN54B_Init(void)
 {
     EPD_1IN54B_Reset();
 
-    EPD_1IN54B_SendCommand(0x01);// POWER_SETTING
-    EPD_1IN54B_SendData(0x07);
-    EPD_1IN54B_SendData(0x00);
-    EPD_1IN54B_SendData(0x08);
-    EPD_1IN54B_SendData(0x00);
-    EPD_1IN54B_SendCommand(0x06);// BOOSTER_SOFT_START
-    EPD_1IN54B_SendData(0x07);
-    EPD_1IN54B_SendData(0x07);
-    EPD_1IN54B_SendData(0x07);
-    EPD_1IN54B_SendCommand(0x04);// POWER_ON
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x01, 0x07, 0x00, 0x08, 0x00), // POWER_SETTING
+        SEQ_COMMAND(0x06, 0x07, 0x07, 0x07), // BOOSTER_SOFT_START
+        SEQ_COMMAND(0x04),                   // POWER_ON
 
-    EPD_1IN54B_ReadBusy();
+        SEQ_BUSY,
 
-    EPD_1IN54B_SendCommand(0X00);// PANEL_SETTING
-    EPD_1IN54B_SendData(0xcf);
-    EPD_1IN54B_SendCommand(0X50);// VCOM_AND_DATA_INTERVAL_SETTING
-    EPD_1IN54B_SendData(0x37);// 0xF0
-    EPD_1IN54B_SendCommand(0x30);// PLL_CONTROL
-    EPD_1IN54B_SendData(0x39);
-    EPD_1IN54B_SendCommand(0x61);// TCON_RESOLUTION set x and y
-    EPD_1IN54B_SendData(0xC8);// 200
-    EPD_1IN54B_SendData(0x00);// y High eight: 0
-    EPD_1IN54B_SendData(0xC8);// y Low eight: 200
-    EPD_1IN54B_SendCommand(0x82);// VCM_DC_SETTING_REGISTER
-    EPD_1IN54B_SendData(0x0E);
+        SEQ_COMMAND(0X00, 0xcf),             // PANEL_SETTING
+        SEQ_COMMAND(0X50,                    // VCOM_AND_DATA_INTERVAL_SETTING
+            0x37),                           // 0xF0
+        SEQ_COMMAND(0x30, 0x39),             // PLL_CONTROL
+        SEQ_COMMAND(0x61,                    // TCON_RESOLUTION set x and y
+            0xC8,                            // 200
+            0x00,                            // y High eight: 0
+            0xC8),                           // y Low eight: 200
+        SEQ_COMMAND(0x82, 0x0E),             // VCM_DC_SETTING_REGISTER
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_1IN54B_Ops);
 
     EPD_1IN54B_SetLutBw();
     EPD_1IN54B_SetLutRed();
@@ -339,17 +335,15 @@ parameter:
 ******************************************************************************/
 void EPD_1IN54B_Sleep(void)
 {
-    EPD_1IN54B_SendCommand(0x50);// VCOM_AND_DATA_INTERVAL_SETTING
-    EPD_1IN54B_SendData(0x17);
-    EPD_1IN54B_SendCommand(0x82);// VCM_DC_SETTING_REGISTER
-    EPD_1IN54B_SendData(0x00);
-    EPD_1IN54B_SendCommand(0x01);// POWER_SETTING
-    EPD_1IN54B_SendData(0x02);
-    EPD_1IN54B_SendData(0x00);
-    EPD_1IN54B_SendData(0x00);
-    EPD_1IN54B_SendData(0x00);
-    EPD_1IN54B_ReadBusy();
-    DEV_Delay_ms(1000);
-	
-    EPD_1IN54B_SendCommand(0x02);// POWER_OFF
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x50, 0x17), // VCOM_AND_DATA_INTERVAL_SETTING
+        SEQ_COMMAND(0x82, 0x00), // VCM_DC_SETTING_REGISTER
+        SEQ_COMMAND(0x01, 0x02, 0x00, 0x00, 0x00), // POWER_SETTING
+        SEQ_BUSY,
+        SEQ_DELAY(1000),
+
+        SEQ_COMMAND(0x02),       // POWER_OFF
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_1IN54B_Ops);
 }

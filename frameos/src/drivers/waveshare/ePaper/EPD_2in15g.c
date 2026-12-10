@@ -131,6 +131,8 @@ static void EPD_2IN15G_TurnOnDisplay(void)
 
 }
 
+static const DEV_SequenceOps EPD_2IN15G_Ops = { EPD_2IN15G_SendCommand, EPD_2IN15G_SendData, EPD_2IN15G_ReadBusyH };
+
 /******************************************************************************
 function :	Initialize the e-Paper register
 parameter:
@@ -139,76 +141,55 @@ void EPD_2IN15G_Init(void)
 {
     EPD_2IN15G_Reset();
 
-    EPD_2IN15G_SendCommand(0x4D);
-    EPD_2IN15G_SendData(0x78);
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x4D, 0x78),
 
-    EPD_2IN15G_SendCommand(0x00);	//0x00
-    EPD_2IN15G_SendData(0x0F);	
-    EPD_2IN15G_SendData(0x29);	// D5=0
+        SEQ_COMMAND(0x00,                    //0x00
+            0x0F,
+            0x29),                           // D5=0
 
-    EPD_2IN15G_SendCommand(0x01);	//0x01
-    EPD_2IN15G_SendData(0x07);
-    EPD_2IN15G_SendData(0x00);
+        SEQ_COMMAND(0x01, 0x07, 0x00),       //0x01
 
+        SEQ_COMMAND(0x03, 0x10, 0x54, 0x44), //0x03
 
-    EPD_2IN15G_SendCommand(0x03);	//0x03
-    EPD_2IN15G_SendData(0x10);
-    EPD_2IN15G_SendData(0x54);
-    EPD_2IN15G_SendData(0x44);
+        SEQ_COMMAND(0x06, 0x0F, 0x0A, 0x2F, 0x25, 0x22, 0x2E, 0x21), //0x06
 
-    EPD_2IN15G_SendCommand(0x06);	//0x06
-    EPD_2IN15G_SendData(0x0F);	
-    EPD_2IN15G_SendData(0x0A);	
-    EPD_2IN15G_SendData(0x2F);   	
-    EPD_2IN15G_SendData(0x25);   	
-    EPD_2IN15G_SendData(0x22);      	
-    EPD_2IN15G_SendData(0x2E);   	
-    EPD_2IN15G_SendData(0x21);  
+        SEQ_COMMAND(0x30, 0x02),
 
-    EPD_2IN15G_SendCommand(0x30);
-    EPD_2IN15G_SendData(0x02);
+        SEQ_COMMAND(0x41, 0x00),             //0x41
 
-    EPD_2IN15G_SendCommand(0x41);	//0x41
-    EPD_2IN15G_SendData(0x00);	
+        SEQ_COMMAND(0x50, 0x37),             //0x50
 
-    EPD_2IN15G_SendCommand(0x50);	//0x50
-    EPD_2IN15G_SendData(0x37);
+        SEQ_COMMAND(0x60, 0x02, 0x02),       //0x60
 
-    EPD_2IN15G_SendCommand(0x60);	//0x60
-    EPD_2IN15G_SendData(0x02);
-    EPD_2IN15G_SendData(0x02);
-
-    EPD_2IN15G_SendCommand(0x61); //0x61
+        SEQ_COMMAND(0x61),                   //0x61
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_2IN15G_Ops);
     EPD_2IN15G_SendData(EPD_2IN15G_WIDTH/256);		
     EPD_2IN15G_SendData(EPD_2IN15G_WIDTH%256);		
     EPD_2IN15G_SendData(EPD_2IN15G_HEIGHT/256);		
     EPD_2IN15G_SendData(EPD_2IN15G_HEIGHT%256); 	
 
-    EPD_2IN15G_SendCommand(0x65);	//0x65
-    EPD_2IN15G_SendData(0x00);
-    EPD_2IN15G_SendData(0x00);
-    EPD_2IN15G_SendData(0x00);
-    EPD_2IN15G_SendData(0x00);
+    static const UBYTE seq2[] = {
+        SEQ_COMMAND(0x65, 0x00, 0x00, 0x00, 0x00), //0x65
 
-    EPD_2IN15G_SendCommand(0XE7); 	// 0XE7
-    EPD_2IN15G_SendData(0x1C);
+        SEQ_COMMAND(0XE7, 0x1C), // 0XE7
 
-    EPD_2IN15G_SendCommand(0xE3);	//0xE3
-    EPD_2IN15G_SendData(0x22);
+        SEQ_COMMAND(0xE3, 0x22), //0xE3
 
-    EPD_2IN15G_SendCommand(0xE0);	//0xE0
-    EPD_2IN15G_SendData(0x00);
+        SEQ_COMMAND(0xE0, 0x00), //0xE0
 
-    EPD_2IN15G_SendCommand(0xB4);
-    EPD_2IN15G_SendData(0xD0);
-    EPD_2IN15G_SendCommand(0xB5); 
-    EPD_2IN15G_SendData(0x03);
+        SEQ_COMMAND(0xB4, 0xD0),
+        SEQ_COMMAND(0xB5, 0x03),
 
-    EPD_2IN15G_SendCommand(0xE9);
-    EPD_2IN15G_SendData(0x01); 
+        SEQ_COMMAND(0xE9, 0x01),
 
-    EPD_2IN15G_SendCommand(0x04);
-    EPD_2IN15G_ReadBusyH();
+        SEQ_COMMAND(0x04),
+        SEQ_BUSY,
+        SEQ_END
+    };
+    DEV_Sequence(seq2, &EPD_2IN15G_Ops);
 }
 
 /******************************************************************************

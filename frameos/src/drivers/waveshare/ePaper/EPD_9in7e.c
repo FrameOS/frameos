@@ -125,6 +125,8 @@ static void EPD_9IN7E_TurnOnDisplay(void)
     Debug("Display Done!! \r\n");
 }
 
+static const DEV_SequenceOps EPD_9IN7E_Ops = { EPD_9IN7E_SendCommand, EPD_9IN7E_SendData, EPD_9IN7E_ReadBusyH };
+
 /******************************************************************************
 function :	Initialize the e-Paper register
 parameter:
@@ -132,108 +134,53 @@ parameter:
 void EPD_9IN7E_Init(void)
 {
     EPD_9IN7E_Reset();
-    EPD_9IN7E_ReadBusyH();
+    static const UBYTE seq[] = {
+        SEQ_BUSY,
 
-    EPD_9IN7E_SendCommand(0x74);
-    EPD_9IN7E_SendData(0x00);
-    EPD_9IN7E_SendData(0x0C);
-    EPD_9IN7E_SendData(0x0C);
-    EPD_9IN7E_SendData(0xD9);
-    EPD_9IN7E_SendData(0xDD);
-    EPD_9IN7E_SendData(0xDD);
-    EPD_9IN7E_SendData(0x15);
-    EPD_9IN7E_SendData(0x15);
-    EPD_9IN7E_SendData(0x55);
+        SEQ_COMMAND(0x74, 0x00, 0x0C, 0x0C, 0xD9, 0xDD, 0xDD, 0x15, 0x15, 0x55),
 
-    EPD_9IN7E_SendCommand(0xF0);
-    EPD_9IN7E_SendData(0x49);
-    EPD_9IN7E_SendData(0x55);
-    EPD_9IN7E_SendData(0x13);
-    EPD_9IN7E_SendData(0x5D);
-    EPD_9IN7E_SendData(0x05);
-    EPD_9IN7E_SendData(0x10);
+        SEQ_COMMAND(0xF0, 0x49, 0x55, 0x13, 0x5D, 0x05, 0x10),
 
-    EPD_9IN7E_SendCommand(0xA4);
-    EPD_9IN7E_SendData(0x03);
-    EPD_9IN7E_SendData(0x00);
-    EPD_9IN7E_SendData(0x01);
-    EPD_9IN7E_SendData(0x03);
-    EPD_9IN7E_SendData(0x00);
-    EPD_9IN7E_SendData(0x03);
-    EPD_9IN7E_SendData(0x00);
-    EPD_9IN7E_SendData(0x00);
-    EPD_9IN7E_SendData(0x00);
+        SEQ_COMMAND(0xA4, 0x03, 0x00, 0x01, 0x03, 0x00, 0x03, 0x00, 0x00, 0x00),
 
-    EPD_9IN7E_SendCommand(0x00);
-    EPD_9IN7E_SendData(0xDF);
-    EPD_9IN7E_SendData(0x6B);
+        SEQ_COMMAND(0x00, 0xDF, 0x6B),
 
-    EPD_9IN7E_SendCommand(0xA5);
-    EPD_9IN7E_SendData(0x44);
-    EPD_9IN7E_SendData(0x54);
-    EPD_9IN7E_SendData(0x00);
+        SEQ_COMMAND(0xA5, 0x44, 0x54, 0x00),
 
-    EPD_9IN7E_SendCommand(0x30);
-    EPD_9IN7E_SendData(0x08);
+        SEQ_COMMAND(0x30, 0x08),
 
-    EPD_9IN7E_SendCommand(0x50);
-    EPD_9IN7E_SendData(0x37);
+        SEQ_COMMAND(0x50, 0x37),
 
-    EPD_9IN7E_SendCommand(0x60);
-    EPD_9IN7E_SendData(0x03);
-    EPD_9IN7E_SendData(0x03);
+        SEQ_COMMAND(0x60, 0x03, 0x03),
 
-    EPD_9IN7E_SendCommand(0x03);
-    EPD_9IN7E_SendData(0x00);
-    EPD_9IN7E_SendData(0xC0);
-    EPD_9IN7E_SendData(0x03);
-    EPD_9IN7E_SendData(0xA8);
+        SEQ_COMMAND(0x03, 0x00, 0xC0, 0x03, 0xA8),
 
-    EPD_9IN7E_SendCommand(0x86);
-    EPD_9IN7E_SendData(0x00);
+        SEQ_COMMAND(0x86, 0x00),
 
-    EPD_9IN7E_SendCommand(0xE3);
-    EPD_9IN7E_SendData(0x22);
+        SEQ_COMMAND(0xE3, 0x22),
 
-    EPD_9IN7E_SendCommand(0xE0);
-    EPD_9IN7E_SendData(0x00);
+        SEQ_COMMAND(0xE0, 0x00),
 
-    EPD_9IN7E_SendCommand(0x61);
-    EPD_9IN7E_SendData(0x04);
-    EPD_9IN7E_SendData(0x60);
-    EPD_9IN7E_SendData(0x03);
-    EPD_9IN7E_SendData(0x10);
+        SEQ_COMMAND(0x61, 0x04, 0x60, 0x03, 0x10),
 
-    EPD_9IN7E_SendCommand(0x01);
-    EPD_9IN7E_SendData(0x0F);
-    EPD_9IN7E_SendData(0x02);
-    EPD_9IN7E_SendData(0x28);
-    EPD_9IN7E_SendData(0x30);
-    EPD_9IN7E_SendData(0x28);
-    EPD_9IN7E_SendData(0x42);
+        SEQ_COMMAND(0x01, 0x0F, 0x02, 0x28, 0x30, 0x28, 0x42),
 
-    EPD_9IN7E_SendCommand(0xE7);
-    EPD_9IN7E_SendData(0x01);
+        SEQ_COMMAND(0xE7, 0x01),
 
-    EPD_9IN7E_SendCommand(0xB6);
-    EPD_9IN7E_SendData(0x07);
+        SEQ_COMMAND(0xB6, 0x07),
 
-    EPD_9IN7E_SendCommand(0x06);
-    EPD_9IN7E_SendData(0xD0);
-    EPD_9IN7E_SendData(0x18);
+        SEQ_COMMAND(0x06, 0xD0, 0x18),
 
-    EPD_9IN7E_SendCommand(0xB7);
-    EPD_9IN7E_SendData(0x01);
+        SEQ_COMMAND(0xB7, 0x01),
 
-    EPD_9IN7E_SendCommand(0x05);
-    EPD_9IN7E_SendData(0xD0);
-    EPD_9IN7E_SendData(0x18);
+        SEQ_COMMAND(0x05, 0xD0, 0x18),
 
-    EPD_9IN7E_SendCommand(0xB0);
-    EPD_9IN7E_SendData(0x01);
+        SEQ_COMMAND(0xB0, 0x01),
 
-    EPD_9IN7E_SendCommand(0xB1);
-    EPD_9IN7E_SendData(0x02);
+        SEQ_COMMAND(0xB1, 0x02),
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_9IN7E_Ops);
 }
 
 /******************************************************************************

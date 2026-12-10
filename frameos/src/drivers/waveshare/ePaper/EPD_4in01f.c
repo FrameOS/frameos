@@ -85,6 +85,8 @@ static void EPD_4IN01F_BusyLow(const char *stage)// If BUSYN=1 then waiting
     DEV_Busy_Wait(stage, 1, 50);
 }
 
+static const DEV_SequenceOps EPD_4IN01F_Ops = { EPD_4IN01F_SendCommand, EPD_4IN01F_SendData, NULL };
+
 /******************************************************************************
 function:
 		module init
@@ -99,11 +101,11 @@ void EPD_4IN01F_Init(void)
     EPD_4IN01F_SendData(0x2f);
     EPD_4IN01F_SendData(0x00);
     DEV_Debug_Log("init:powerSetting", NULL);
-    EPD_4IN01F_SendCommand(0x01);
-    EPD_4IN01F_SendData(0x37);
-    EPD_4IN01F_SendData(0x00);
-    EPD_4IN01F_SendData(0x05);
-    EPD_4IN01F_SendData(0x05);
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x01, 0x37, 0x00, 0x05, 0x05),
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_4IN01F_Ops);
     DEV_Debug_Log("init:powerOffSequence", NULL);
     EPD_4IN01F_SendCommand(0x03);
     EPD_4IN01F_SendData(0x00);
@@ -122,11 +124,11 @@ void EPD_4IN01F_Init(void)
     EPD_4IN01F_SendCommand(0x60);
     EPD_4IN01F_SendData(0x22);
     DEV_Debug_Log("init:resolution", NULL);
-    EPD_4IN01F_SendCommand(0x61);
-    EPD_4IN01F_SendData(0x02);
-    EPD_4IN01F_SendData(0x80);
-    EPD_4IN01F_SendData(0x01);
-    EPD_4IN01F_SendData(0x90);
+    static const UBYTE seq2[] = {
+        SEQ_COMMAND(0x61, 0x02, 0x80, 0x01, 0x90),
+        SEQ_END
+    };
+    DEV_Sequence(seq2, &EPD_4IN01F_Ops);
     DEV_Debug_Log("init:powerSaving", NULL);
     EPD_4IN01F_SendCommand(0xE3);
     EPD_4IN01F_SendData(0xAA);
@@ -140,12 +142,12 @@ function:
 void EPD_4IN01F_Clear(UBYTE color)
 {
     DEV_Debug_Log("clear:start", NULL);
-    EPD_4IN01F_SendCommand(0x61);//Set Resolution setting
-    EPD_4IN01F_SendData(0x02);
-    EPD_4IN01F_SendData(0x80);
-    EPD_4IN01F_SendData(0x01);
-    EPD_4IN01F_SendData(0x90);
-    EPD_4IN01F_SendCommand(0x10);
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x61, 0x02, 0x80, 0x01, 0x90), //Set Resolution setting
+        SEQ_COMMAND(0x10),
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_4IN01F_Ops);
     for(int i=0; i<EPD_4IN01F_HEIGHT; i++) {
         for(int j=0; j<EPD_4IN01F_WIDTH/2; j++)
             EPD_4IN01F_SendData((color<<4)|color);
@@ -168,12 +170,12 @@ void EPD_4IN01F_Clear(UBYTE color)
 void EPD_4IN01F_ReClear(void)
 {
     DEV_Debug_Log("reClear:start", NULL);
-    EPD_4IN01F_SendCommand(0x61);//Set Resolution setting
-    EPD_4IN01F_SendData(0x02);
-    EPD_4IN01F_SendData(0x80);
-    EPD_4IN01F_SendData(0x01);
-    EPD_4IN01F_SendData(0x90);
-    EPD_4IN01F_SendCommand(0x10);
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x61, 0x02, 0x80, 0x01, 0x90), //Set Resolution setting
+        SEQ_COMMAND(0x10),
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_4IN01F_Ops);
     for(int i=0; i<EPD_4IN01F_HEIGHT; i++) {
         for(int j=0; j<EPD_4IN01F_WIDTH/2; j++)
             EPD_4IN01F_SendData(0x77);
@@ -204,12 +206,12 @@ void EPD_4IN01F_Show7Block(void)
 	{EPD_4IN01F_BLACK,EPD_4IN01F_BLUE,EPD_4IN01F_GREEN,EPD_4IN01F_ORANGE,
 	EPD_4IN01F_RED,EPD_4IN01F_YELLOW,EPD_4IN01F_WHITE,EPD_4IN01F_WHITE};
     DEV_Debug_Log("show7Block:start", NULL);
-    EPD_4IN01F_SendCommand(0x61);//Set Resolution setting
-    EPD_4IN01F_SendData(0x02);
-    EPD_4IN01F_SendData(0x80);
-    EPD_4IN01F_SendData(0x01);
-    EPD_4IN01F_SendData(0x90);
-    EPD_4IN01F_SendCommand(0x10);
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x61, 0x02, 0x80, 0x01, 0x90), //Set Resolution setting
+        SEQ_COMMAND(0x10),
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_4IN01F_Ops);
     for(i=0; i<EPD_4IN01F_HEIGHT/2; i++) {
         for(k = 0 ; k < 4; k ++) {
             for(j = 0 ; j < EPD_4IN01F_WIDTH/8; j ++) {
@@ -248,12 +250,12 @@ void EPD_4IN01F_Display(const UBYTE *image)
 	// UBYTE k = 0;
     DEV_Debug_Log("display:start", NULL);
     DEV_Debug_Preview(image, (unsigned long)EPD_4IN01F_WIDTH / 2 * EPD_4IN01F_HEIGHT);
-    EPD_4IN01F_SendCommand(0x61);//Set Resolution setting
-    EPD_4IN01F_SendData(0x02);
-    EPD_4IN01F_SendData(0x80);
-    EPD_4IN01F_SendData(0x01);
-    EPD_4IN01F_SendData(0x90);
-    EPD_4IN01F_SendCommand(0x10);
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x61, 0x02, 0x80, 0x01, 0x90), //Set Resolution setting
+        SEQ_COMMAND(0x10),
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_4IN01F_Ops);
     for(i=0; i<EPD_4IN01F_HEIGHT; i++) {
         for(j=0; j<EPD_4IN01F_WIDTH/2; j++) {
             EPD_4IN01F_SendData(image[j+((EPD_4IN01F_WIDTH/2)*i)]);
@@ -285,12 +287,12 @@ void EPD_4IN01F_Display_part(const UBYTE *image, UWORD xstart, UWORD ystart,
     unsigned long i, j;
 	// UBYTE k = 0;
     DEV_Debug_Log("displayPart:start", NULL);
-    EPD_4IN01F_SendCommand(0x61);//Set Resolution setting
-    EPD_4IN01F_SendData(0x02);
-    EPD_4IN01F_SendData(0x80);
-    EPD_4IN01F_SendData(0x01);
-    EPD_4IN01F_SendData(0x90);
-    EPD_4IN01F_SendCommand(0x10);
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x61, 0x02, 0x80, 0x01, 0x90), //Set Resolution setting
+        SEQ_COMMAND(0x10),
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_4IN01F_Ops);
     for(i=0; i<EPD_4IN01F_HEIGHT; i++) {
         for(j=0; j< EPD_4IN01F_WIDTH/2; j++) {
 						if(i<image_heigh+ystart && i>=ystart && j<(image_width+xstart)/2 && j>=xstart/2) {

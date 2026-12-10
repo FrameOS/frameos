@@ -154,6 +154,8 @@ static void EPD_4IN2BC_TurnOnDisplay(void)
     EPD_4IN2BC_ReadBusy();
 }
 
+static const DEV_SequenceOps EPD_4IN2BC_Ops = { EPD_4IN2BC_SendCommand, EPD_4IN2BC_SendData, EPD_4IN2BC_ReadBusy };
+
 /******************************************************************************
 function :	Initialize the e-Paper register
 parameter:
@@ -162,14 +164,18 @@ void EPD_4IN2BC_Init(void)
 {
     EPD_4IN2BC_Reset();
 
-    EPD_4IN2BC_SendCommand(0x06); // BOOSTER_SOFT_START
-    EPD_4IN2BC_SendData(0x17);
-    EPD_4IN2BC_SendData(0x17);
-    EPD_4IN2BC_SendData(0x17); // 07 0f 17 1f 27 2F 37 2f
-    EPD_4IN2BC_SendCommand(0x04); // POWER_ON
-    EPD_4IN2BC_ReadBusy();
-    EPD_4IN2BC_SendCommand(0x00); // PANEL_SETTING
-    EPD_4IN2BC_SendData(0x0F); // LUT from OTP
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x06,  // BOOSTER_SOFT_START
+            0x17,
+            0x17,
+            0x17),         // 07 0f 17 1f 27 2F 37 2f
+        SEQ_COMMAND(0x04), // POWER_ON
+        SEQ_BUSY,
+        SEQ_COMMAND(0x00,  // PANEL_SETTING
+            0x0F),         // LUT from OTP
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_4IN2BC_Ops);
 }
 
 /******************************************************************************

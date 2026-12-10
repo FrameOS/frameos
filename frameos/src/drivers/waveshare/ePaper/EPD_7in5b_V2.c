@@ -107,6 +107,8 @@ static void EPD_7IN5B_V2_TurnOnDisplay(void)
     EPD_7IN5B_V2_WaitUntilIdle();
 }
 
+static const DEV_SequenceOps EPD_7IN5B_V2_Ops = { EPD_7IN5B_V2_SendCommand, EPD_7IN5B_V2_SendData, EPD_7IN5B_V2_WaitUntilIdle };
+
 /******************************************************************************
 function :	Initialize the e-Paper register
 parameter:
@@ -115,41 +117,37 @@ UBYTE EPD_7IN5B_V2_Init(void)
 {
     EPD_7IN5B_V2_Reset();
 
-    EPD_7IN5B_V2_SendCommand(0x01);			//POWER SETTING
-    EPD_7IN5B_V2_SendData(0x07);
-    EPD_7IN5B_V2_SendData(0x07);    //VGH=20V,VGL=-20V
-    EPD_7IN5B_V2_SendData(0x3f);		//VDH=15V
-    EPD_7IN5B_V2_SendData(0x3f);		//VDL=-15V
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x01,              //POWER SETTING
+            0x07,
+            0x07,                      //VGH=20V,VGL=-20V
+            0x3f,                      //VDH=15V
+            0x3f),                     //VDL=-15V
 
-    //Enhanced display drive(Add 0x06 command)
-    EPD_7IN5B_V2_SendCommand(0x06);			//Booster Soft Start 
-    EPD_7IN5B_V2_SendData(0x17);
-    EPD_7IN5B_V2_SendData(0x17);   
-    EPD_7IN5B_V2_SendData(0x28);	
-    EPD_7IN5B_V2_SendData(0x17);	
+        //Enhanced display drive(Add 0x06 command)
+        SEQ_COMMAND(0x06, 0x17, 0x17, 0x28, 0x17), //Booster Soft Start
 
-    EPD_7IN5B_V2_SendCommand(0x04); //POWER ON
-    DEV_Delay_ms(100);
-    EPD_7IN5B_V2_WaitUntilIdle();
+        SEQ_COMMAND(0x04),             //POWER ON
+        SEQ_DELAY(100),
+        SEQ_BUSY,
 
-    EPD_7IN5B_V2_SendCommand(0X00);			//PANNEL SETTING
-    EPD_7IN5B_V2_SendData(0x0F);   //KW-3f   KWR-2F	BWROTP 0f	BWOTP 1f
+        SEQ_COMMAND(0X00,              //PANNEL SETTING
+            0x0F),                     //KW-3f   KWR-2F	BWROTP 0f	BWOTP 1f
 
-    EPD_7IN5B_V2_SendCommand(0x61);        	//tres
-    EPD_7IN5B_V2_SendData(0x03);		//source 800
-    EPD_7IN5B_V2_SendData(0x20);
-    EPD_7IN5B_V2_SendData(0x01);		//gate 480
-    EPD_7IN5B_V2_SendData(0xE0);
+        SEQ_COMMAND(0x61,              //tres
+            0x03,                      //source 800
+            0x20,
+            0x01,                      //gate 480
+            0xE0),
 
-    EPD_7IN5B_V2_SendCommand(0X15);
-    EPD_7IN5B_V2_SendData(0x00);
+        SEQ_COMMAND(0X15, 0x00),
 
-    EPD_7IN5B_V2_SendCommand(0X50);			//VCOM AND DATA INTERVAL SETTING
-    EPD_7IN5B_V2_SendData(0x11);
-    EPD_7IN5B_V2_SendData(0x07);
+        SEQ_COMMAND(0X50, 0x11, 0x07), //VCOM AND DATA INTERVAL SETTING
 
-    EPD_7IN5B_V2_SendCommand(0X60);			//TCON SETTING
-    EPD_7IN5B_V2_SendData(0x22);
+        SEQ_COMMAND(0X60, 0x22),       //TCON SETTING
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_7IN5B_V2_Ops);
     return 0;
 }
 
@@ -157,28 +155,24 @@ UBYTE EPD_7IN5B_V2_Init_Fast(void)
 {
     EPD_7IN5B_V2_Reset();
 
-    EPD_7IN5B_V2_SendCommand(0X00);			//PANNEL SETTING
-    EPD_7IN5B_V2_SendData(0x0F);   //KW-3f   KWR-2F	BWROTP 0f	BWOTP 1f
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0X00,              //PANNEL SETTING
+            0x0F),                     //KW-3f   KWR-2F	BWROTP 0f	BWOTP 1f
 
-    EPD_7IN5B_V2_SendCommand(0x04); //POWER ON
-    DEV_Delay_ms(100);
-    EPD_7IN5B_V2_WaitUntilIdle();
+        SEQ_COMMAND(0x04),             //POWER ON
+        SEQ_DELAY(100),
+        SEQ_BUSY,
 
-	//Enhanced display drive(Add 0x06 command)
-	EPD_7IN5B_V2_SendCommand(0x06);			//Booster Soft Start 
-	EPD_7IN5B_V2_SendData(0x27);
-	EPD_7IN5B_V2_SendData(0x27);
-	EPD_7IN5B_V2_SendData(0x18);
-	EPD_7IN5B_V2_SendData(0x17);
+        //Enhanced display drive(Add 0x06 command)
+        SEQ_COMMAND(0x06, 0x27, 0x27, 0x18, 0x17), //Booster Soft Start
 
-	EPD_7IN5B_V2_SendCommand(0xE0);
-	EPD_7IN5B_V2_SendData(0x02);
-	EPD_7IN5B_V2_SendCommand(0xE5);
-	EPD_7IN5B_V2_SendData(0x5A);
-	
-	EPD_7IN5B_V2_SendCommand(0X50);			//VCOM AND DATA INTERVAL SETTING
-	EPD_7IN5B_V2_SendData(0x11);
-	EPD_7IN5B_V2_SendData(0x07);
+        SEQ_COMMAND(0xE0, 0x02),
+        SEQ_COMMAND(0xE5, 0x5A),
+
+        SEQ_COMMAND(0X50, 0x11, 0x07), //VCOM AND DATA INTERVAL SETTING
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_7IN5B_V2_Ops);
     return 0;
 }
 
@@ -186,21 +180,21 @@ UBYTE EPD_7IN5B_V2_Init_Part(void)
 {
     EPD_7IN5B_V2_Reset();
 
-    EPD_7IN5B_V2_SendCommand(0X00);			//PANNEL SETTING
-    EPD_7IN5B_V2_SendData(0x1F);   //KW-3f   KWR-2F	BWROTP 0f	BWOTP 1f
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0X00,              //PANNEL SETTING
+            0x1F),                     //KW-3f   KWR-2F	BWROTP 0f	BWOTP 1f
 
-    EPD_7IN5B_V2_SendCommand(0x04); //POWER ON
-    DEV_Delay_ms(100);
-    EPD_7IN5B_V2_WaitUntilIdle();
+        SEQ_COMMAND(0x04),             //POWER ON
+        SEQ_DELAY(100),
+        SEQ_BUSY,
 
-	EPD_7IN5B_V2_SendCommand(0xE0);
-	EPD_7IN5B_V2_SendData(0x02);
-	EPD_7IN5B_V2_SendCommand(0xE5);
-	EPD_7IN5B_V2_SendData(0x6E);
-	
-	EPD_7IN5B_V2_SendCommand(0X50);			//VCOM AND DATA INTERVAL SETTING
-	EPD_7IN5B_V2_SendData(0xA9);
-	EPD_7IN5B_V2_SendData(0x07);
+        SEQ_COMMAND(0xE0, 0x02),
+        SEQ_COMMAND(0xE5, 0x6E),
+
+        SEQ_COMMAND(0X50, 0xA9, 0x07), //VCOM AND DATA INTERVAL SETTING
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_7IN5B_V2_Ops);
 
     partFlag = 0;
 
@@ -373,11 +367,14 @@ parameter:
 ******************************************************************************/
 void EPD_7IN5B_V2_Sleep(void)
 {
-    EPD_7IN5B_V2_SendCommand(0X50);  	//VCOM AND DATA INTERVAL SETTING			
-    EPD_7IN5B_V2_SendData(0xF7);    //WBmode:VBDF 17|D7 VBDW 97 VBDB 57		WBRmode:VBDF F7 VBDW 77 VBDB 37  VBDR B7	
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0X50,        //VCOM AND DATA INTERVAL SETTING
+            0xF7),               //WBmode:VBDF 17|D7 VBDW 97 VBDB 57		WBRmode:VBDF F7 VBDW 77 VBDB 37  VBDR B7
 
-    EPD_7IN5B_V2_SendCommand(0X02);  	//power off
-    EPD_7IN5B_V2_WaitUntilIdle();
-    EPD_7IN5B_V2_SendCommand(0X07);  	//deep sleep
-    EPD_7IN5B_V2_SendData(0xA5);
+        SEQ_COMMAND(0X02),       //power off
+        SEQ_BUSY,
+        SEQ_COMMAND(0X07, 0xA5), //deep sleep
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_7IN5B_V2_Ops);
 }

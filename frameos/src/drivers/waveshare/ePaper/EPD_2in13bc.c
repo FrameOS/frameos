@@ -154,6 +154,8 @@ static void EPD_2IN13BC_TurnOnDisplay(void)
     EPD_2IN13BC_ReadBusy();
 }
 
+static const DEV_SequenceOps EPD_2IN13BC_Ops = { EPD_2IN13BC_SendCommand, EPD_2IN13BC_SendData, EPD_2IN13BC_ReadBusy };
+
 /******************************************************************************
 function :	Initialize the e-Paper register
 parameter:
@@ -162,20 +164,19 @@ void EPD_2IN13BC_Init(void)
 {
     EPD_2IN13BC_Reset();
 
-    EPD_2IN13BC_SendCommand(0x06); // BOOSTER_SOFT_START
-    EPD_2IN13BC_SendData(0x17);
-    EPD_2IN13BC_SendData(0x17);
-    EPD_2IN13BC_SendData(0x17);
-	
-    EPD_2IN13BC_SendCommand(0x04); // POWER_ON
-    EPD_2IN13BC_ReadBusy();
-	
-    EPD_2IN13BC_SendCommand(0x00); // PANEL_SETTING
-    EPD_2IN13BC_SendData(0x8F);
-	
-    EPD_2IN13BC_SendCommand(0x50); // VCOM_AND_DATA_INTERVAL_SETTING
-    EPD_2IN13BC_SendData(0x70);
-    EPD_2IN13BC_SendCommand(0x61); // RESOLUTION_SETTING
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x06, 0x17, 0x17, 0x17), // BOOSTER_SOFT_START
+
+        SEQ_COMMAND(0x04),                   // POWER_ON
+        SEQ_BUSY,
+
+        SEQ_COMMAND(0x00, 0x8F),             // PANEL_SETTING
+
+        SEQ_COMMAND(0x50, 0x70),             // VCOM_AND_DATA_INTERVAL_SETTING
+        SEQ_COMMAND(0x61),                   // RESOLUTION_SETTING
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_2IN13BC_Ops);
     EPD_2IN13BC_SendData(EPD_2IN13BC_WIDTH); // width: 104
     EPD_2IN13BC_SendData(EPD_2IN13BC_HEIGHT >> 8); // height: 212
     EPD_2IN13BC_SendData(EPD_2IN13BC_HEIGHT & 0xFF);

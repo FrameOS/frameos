@@ -135,6 +135,8 @@ static void EPD_2IN66_TurnOnDisplay(void)
     EPD_2IN66_ReadBusy();
 }
 
+static const DEV_SequenceOps EPD_2IN66_Ops = { EPD_2IN66_SendCommand, EPD_2IN66_SendData, EPD_2IN66_ReadBusy };
+
 /******************************************************************************
 function :	Initialize the e-Paper register
 parameter:
@@ -142,16 +144,18 @@ parameter:
 void EPD_2IN66_Init(void)
 {
     EPD_2IN66_Reset();
-    EPD_2IN66_ReadBusy();
-    EPD_2IN66_SendCommand(0x12);//soft  reset
-    EPD_2IN66_ReadBusy();
-	
-	/* Y increment, X increment */
-    EPD_2IN66_SendCommand(0x11);
-    EPD_2IN66_SendData(0x03);
-    /*	Set RamX-address Start/End position	*/
-    EPD_2IN66_SendCommand(0x44);
-    EPD_2IN66_SendData(0x01); 
+    static const UBYTE seq[] = {
+        SEQ_BUSY,
+        SEQ_COMMAND(0x12), //soft  reset
+        SEQ_BUSY,
+
+        /* Y increment, X increment */
+        SEQ_COMMAND(0x11, 0x03),
+        /*	Set RamX-address Start/End position	*/
+        SEQ_COMMAND(0x44, 0x01),
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_2IN66_Ops);
     EPD_2IN66_SendData((EPD_2IN66_WIDTH % 8 == 0)? (EPD_2IN66_WIDTH / 8 ): (EPD_2IN66_WIDTH / 8 + 1) );
     /*	Set RamY-address Start/End position	*/
     EPD_2IN66_SendCommand(0x45);
@@ -177,24 +181,16 @@ void EPD_2IN66_Init_partial(void)
     EPD_2IN66_ReadBusy();
    
     EPD_2IN66_SetLUA();
-    EPD_2IN66_SendCommand(0x37); 
-    EPD_2IN66_SendData(0x00);  
-    EPD_2IN66_SendData(0x00);  
-    EPD_2IN66_SendData(0x00);  
-    EPD_2IN66_SendData(0x00); 
-    EPD_2IN66_SendData(0x00);  	
-    EPD_2IN66_SendData(0x40);  
-    EPD_2IN66_SendData(0x00);  
-    EPD_2IN66_SendData(0x00);   
-    EPD_2IN66_SendData(0x00);  
-    EPD_2IN66_SendData(0x00);
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x37, 0x00, 0x00, 0x00, 0x00, 0x00, 0x40, 0x00, 0x00, 0x00, 0x00),
 
-	/* Y increment, X increment */
-    EPD_2IN66_SendCommand(0x11);
-    EPD_2IN66_SendData(0x03);
-    /*	Set RamX-address Start/End position	*/
-    EPD_2IN66_SendCommand(0x44);
-    EPD_2IN66_SendData(0x01); 
+        /* Y increment, X increment */
+        SEQ_COMMAND(0x11, 0x03),
+        /*	Set RamX-address Start/End position	*/
+        SEQ_COMMAND(0x44, 0x01),
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_2IN66_Ops);
     EPD_2IN66_SendData((EPD_2IN66_WIDTH % 8 == 0)? (EPD_2IN66_WIDTH / 8 ): (EPD_2IN66_WIDTH / 8 + 1) );
     /*	Set RamY-address Start/End position	*/
     EPD_2IN66_SendCommand(0x45);
@@ -203,13 +199,15 @@ void EPD_2IN66_Init_partial(void)
     EPD_2IN66_SendData((EPD_2IN66_HEIGHT&0xff));
     EPD_2IN66_SendData((EPD_2IN66_HEIGHT&0x100)>>8);
 
-    EPD_2IN66_SendCommand(0x3C); 
-    EPD_2IN66_SendData(0x80);   
+    static const UBYTE seq2[] = {
+        SEQ_COMMAND(0x3C, 0x80),
 
-    EPD_2IN66_SendCommand(0x22); 
-    EPD_2IN66_SendData(0xcf); 
-    EPD_2IN66_SendCommand(0x20); 
-    EPD_2IN66_ReadBusy();
+        SEQ_COMMAND(0x22, 0xcf),
+        SEQ_COMMAND(0x20),
+        SEQ_BUSY,
+        SEQ_END
+    };
+    DEV_Sequence(seq2, &EPD_2IN66_Ops);
 }
 
 /******************************************************************************
@@ -222,15 +220,16 @@ void EPD_2IN66_Display(UBYTE *Image)
     Width = (EPD_2IN66_WIDTH % 8 == 0)? (EPD_2IN66_WIDTH / 8 ): (EPD_2IN66_WIDTH / 8 + 1);
     Height = EPD_2IN66_HEIGHT;
     
-    EPD_2IN66_SendCommand(0x4E);     
-    EPD_2IN66_SendData(0x01);
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x4E, 0x01),
 
-    EPD_2IN66_SendCommand(0x4F);       
-    EPD_2IN66_SendData(0x27);
-    EPD_2IN66_SendData(0x01);
-    
-    EPD_2IN66_ReadBusy();
-    EPD_2IN66_SendCommand(0x24);
+        SEQ_COMMAND(0x4F, 0x27, 0x01),
+
+        SEQ_BUSY,
+        SEQ_COMMAND(0x24),
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_2IN66_Ops);
     for (UWORD j = 0; j < Height; j++) {
         for (UWORD i = 0; i < Width; i++) {
             EPD_2IN66_SendData(Image[i + j * Width]);
@@ -250,15 +249,16 @@ void EPD_2IN66_Clear(void)
     Width = (EPD_2IN66_WIDTH % 8 == 0)? (EPD_2IN66_WIDTH / 8 ): (EPD_2IN66_WIDTH / 8 + 1);
     Height = EPD_2IN66_HEIGHT;
 
-    EPD_2IN66_SendCommand(0x4E);     
-    EPD_2IN66_SendData(0x01);
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x4E, 0x01),
 
-    EPD_2IN66_SendCommand(0x4F);       
-    EPD_2IN66_SendData(0x27);
-    EPD_2IN66_SendData(0x01);
-    
-    EPD_2IN66_ReadBusy();
-    EPD_2IN66_SendCommand(0x24);
+        SEQ_COMMAND(0x4F, 0x27, 0x01),
+
+        SEQ_BUSY,
+        SEQ_COMMAND(0x24),
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_2IN66_Ops);
     for (UWORD j = 0; j < Height; j++) {
         for (UWORD i = 0; i < Width; i++) {
             EPD_2IN66_SendData(0xff);

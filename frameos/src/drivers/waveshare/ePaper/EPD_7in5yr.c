@@ -87,19 +87,23 @@ static void EPD_7IN5YR_ReadBusyH(void)
     Debug("e-Paper busy H release\r\n");
 }
 
+static const DEV_SequenceOps EPD_7IN5YR_Ops = { EPD_7IN5YR_SendCommand, EPD_7IN5YR_SendData, EPD_7IN5YR_ReadBusyH };
+
 /******************************************************************************
 function :	Turn On Display
 parameter:
 ******************************************************************************/
 static void EPD_7IN5YR_TurnOnDisplay(void)
 {
-    EPD_7IN5YR_SendCommand(0x12); // DISPLAY_REFRESH
-    EPD_7IN5YR_SendData(0x00);
-    EPD_7IN5YR_ReadBusyH();
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x12, 0x00), // DISPLAY_REFRESH
+        SEQ_BUSY,
 
-    EPD_7IN5YR_SendCommand(0x02); // POWER_OFF
-    EPD_7IN5YR_SendData(0X00);
-    EPD_7IN5YR_ReadBusyH();
+        SEQ_COMMAND(0x02, 0X00), // POWER_OFF
+        SEQ_BUSY,
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_7IN5YR_Ops);
 }
 
 /******************************************************************************
@@ -109,75 +113,46 @@ parameter:
 void EPD_7IN5YR_Init(void)
 {
     EPD_7IN5YR_Reset();
-    EPD_7IN5YR_ReadBusyH();
+    static const UBYTE seq[] = {
+        SEQ_BUSY,
 
-    EPD_7IN5YR_SendCommand(0x00); // PSR
-    EPD_7IN5YR_SendData(0x0F);
-    EPD_7IN5YR_SendData(0x29);
+        SEQ_COMMAND(0x00, 0x0F, 0x29), // PSR
 
-    EPD_7IN5YR_SendCommand(0x06); // BTST
-    EPD_7IN5YR_SendData(0x0F);
-    EPD_7IN5YR_SendData(0x8B);
-    EPD_7IN5YR_SendData(0x93);
-    EPD_7IN5YR_SendData(0xA1);
+        SEQ_COMMAND(0x06, 0x0F, 0x8B, 0x93, 0xA1), // BTST
 
-    EPD_7IN5YR_SendCommand(0x41);
-    EPD_7IN5YR_SendData(0x00);
+        SEQ_COMMAND(0x41, 0x00),
 
-    EPD_7IN5YR_SendCommand(0x50); // CDI
-    EPD_7IN5YR_SendData(0x37);
+        SEQ_COMMAND(0x50, 0x37),       // CDI
 
-    EPD_7IN5YR_SendCommand(0x60); // TCON
-    EPD_7IN5YR_SendData(0x02);
-    EPD_7IN5YR_SendData(0x02);
+        SEQ_COMMAND(0x60, 0x02, 0x02), // TCON
 
-    EPD_7IN5YR_SendCommand(0x61); // TRES: 800x480
-    EPD_7IN5YR_SendData(0x03);
-    EPD_7IN5YR_SendData(0x20);
-    EPD_7IN5YR_SendData(0x01);
-    EPD_7IN5YR_SendData(0xE0);
+        SEQ_COMMAND(0x61, 0x03, 0x20, 0x01, 0xE0), // TRES: 800x480
 
-    EPD_7IN5YR_SendCommand(0x62);
-    EPD_7IN5YR_SendData(0x98);
-    EPD_7IN5YR_SendData(0x98);
-    EPD_7IN5YR_SendData(0x98);
-    EPD_7IN5YR_SendData(0x75);
-    EPD_7IN5YR_SendData(0xCA);
-    EPD_7IN5YR_SendData(0xB2);
-    EPD_7IN5YR_SendData(0x98);
-    EPD_7IN5YR_SendData(0x7E);
+        SEQ_COMMAND(0x62, 0x98, 0x98, 0x98, 0x75, 0xCA, 0xB2, 0x98, 0x7E),
 
-    EPD_7IN5YR_SendCommand(0x65);
-    EPD_7IN5YR_SendData(0x00);
-    EPD_7IN5YR_SendData(0x00);
-    EPD_7IN5YR_SendData(0x00);
-    EPD_7IN5YR_SendData(0x00);
+        SEQ_COMMAND(0x65, 0x00, 0x00, 0x00, 0x00),
 
-    EPD_7IN5YR_SendCommand(0xE7);
-    EPD_7IN5YR_SendData(0x1C);
+        SEQ_COMMAND(0xE7, 0x1C),
 
-    EPD_7IN5YR_SendCommand(0xE3);
-    EPD_7IN5YR_SendData(0x00);
+        SEQ_COMMAND(0xE3, 0x00),
 
-    EPD_7IN5YR_SendCommand(0xE9);
-    EPD_7IN5YR_SendData(0x01);
+        SEQ_COMMAND(0xE9, 0x01),
 
-    EPD_7IN5YR_SendCommand(0x30); // PLL
-    EPD_7IN5YR_SendData(0x08);
+        SEQ_COMMAND(0x30, 0x08),       // PLL
 
-    EPD_7IN5YR_SendCommand(0x04); // POWER_ON
-    EPD_7IN5YR_ReadBusyH();
+        SEQ_COMMAND(0x04),             // POWER_ON
+        SEQ_BUSY,
 
-    EPD_7IN5YR_SendCommand(0xE0);
-    EPD_7IN5YR_SendData(0x02);
+        SEQ_COMMAND(0xE0, 0x02),
 
-    EPD_7IN5YR_SendCommand(0xE6);
-    EPD_7IN5YR_SendData(0x5A);
+        SEQ_COMMAND(0xE6, 0x5A),
 
-    EPD_7IN5YR_SendCommand(0xA5);
-    EPD_7IN5YR_SendData(0x00);
+        SEQ_COMMAND(0xA5, 0x00),
 
-    EPD_7IN5YR_ReadBusyH();
+        SEQ_BUSY,
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_7IN5YR_Ops);
 }
 
 /******************************************************************************

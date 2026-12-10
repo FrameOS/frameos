@@ -224,6 +224,8 @@ static void EPD_4IN2_V2_4Gray_lut(void)
     EPD_4IN2_V2_SendData(LUT_ALL[i++]);//VCOM
 }
 
+static const DEV_SequenceOps EPD_4IN2_V2_Ops = { EPD_4IN2_V2_SendCommand, EPD_4IN2_V2_SendData, EPD_4IN2_V2_ReadBusy };
+
 /******************************************************************************
 function :	Initialize the e-Paper register
 parameter:
@@ -232,19 +234,20 @@ void EPD_4IN2_V2_Init(void)
 {
     EPD_4IN2_V2_Reset();
 
-    EPD_4IN2_V2_ReadBusy();   
-    EPD_4IN2_V2_SendCommand(0x12);   // soft  reset
-    EPD_4IN2_V2_ReadBusy();
+    static const UBYTE seq[] = {
+        SEQ_BUSY,
+        SEQ_COMMAND(0x12),             // soft  reset
+        SEQ_BUSY,
 
-    EPD_4IN2_V2_SendCommand(0x21); //  Display update control
-    EPD_4IN2_V2_SendData(0x40);		
-    EPD_4IN2_V2_SendData(0x00);		
+        SEQ_COMMAND(0x21, 0x40, 0x00), //  Display update control
 
-    EPD_4IN2_V2_SendCommand(0x3C); //BorderWavefrom
-    EPD_4IN2_V2_SendData(0x05);
-	
-    EPD_4IN2_V2_SendCommand(0x11);	// data  entry  mode
-    EPD_4IN2_V2_SendData(0x03);		// X-mode   
+        SEQ_COMMAND(0x3C, 0x05),       //BorderWavefrom
+
+        SEQ_COMMAND(0x11,              // data  entry  mode
+            0x03),                     // X-mode
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_4IN2_V2_Ops);
 		
 	EPD_4IN2_V2_SetWindows(0, 0, EPD_4IN2_V2_WIDTH-1, EPD_4IN2_V2_HEIGHT-1);
 	 
@@ -261,16 +264,17 @@ void EPD_4IN2_V2_Init_Fast(UBYTE Mode)
 {
     EPD_4IN2_V2_Reset();
 
-    EPD_4IN2_V2_ReadBusy();   
-    EPD_4IN2_V2_SendCommand(0x12);   // soft  reset
-    EPD_4IN2_V2_ReadBusy();
+    static const UBYTE seq[] = {
+        SEQ_BUSY,
+        SEQ_COMMAND(0x12), // soft  reset
+        SEQ_BUSY,
 
-    EPD_4IN2_V2_SendCommand(0x21);	 
-    EPD_4IN2_V2_SendData(0x40);
-    EPD_4IN2_V2_SendData(0x00); 
+        SEQ_COMMAND(0x21, 0x40, 0x00),
 
-    EPD_4IN2_V2_SendCommand(0x3C);     
-    EPD_4IN2_V2_SendData(0x05);  
+        SEQ_COMMAND(0x3C, 0x05),
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_4IN2_V2_Ops);
 
     if(Mode == Seconds_1_5S)
     {
@@ -285,13 +289,16 @@ void EPD_4IN2_V2_Init_Fast(UBYTE Mode)
         EPD_4IN2_V2_SendData(0x5A);	
     }
                  
-    EPD_4IN2_V2_SendCommand(0x22); // Load temperature value
-    EPD_4IN2_V2_SendData(0x91);		
-    EPD_4IN2_V2_SendCommand(0x20);	
-    EPD_4IN2_V2_ReadBusy();   
-	
-    EPD_4IN2_V2_SendCommand(0x11);	// data  entry  mode
-    EPD_4IN2_V2_SendData(0x03);		// X-mode   
+    static const UBYTE seq2[] = {
+        SEQ_COMMAND(0x22, 0x91), // Load temperature value
+        SEQ_COMMAND(0x20),
+        SEQ_BUSY,
+
+        SEQ_COMMAND(0x11,        // data  entry  mode
+            0x03),               // X-mode
+        SEQ_END
+    };
+    DEV_Sequence(seq2, &EPD_4IN2_V2_Ops);
 		
 	EPD_4IN2_V2_SetWindows(0, 0, EPD_4IN2_V2_WIDTH-1, EPD_4IN2_V2_HEIGHT-1);
 	 
@@ -305,21 +312,22 @@ void EPD_4IN2_V2_Init_4Gray(void)
 {
     EPD_4IN2_V2_Reset();
 
-    EPD_4IN2_V2_SendCommand(0x12);  //SWRESET
-    EPD_4IN2_V2_ReadBusy();   
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x12), //SWRESET
+        SEQ_BUSY,
 
-    EPD_4IN2_V2_SendCommand(0x21);	 
-    EPD_4IN2_V2_SendData(0x00);
-    EPD_4IN2_V2_SendData(0x00);
+        SEQ_COMMAND(0x21, 0x00, 0x00),
 
-    EPD_4IN2_V2_SendCommand(0x3C);     
-    EPD_4IN2_V2_SendData(0x03);
+        SEQ_COMMAND(0x3C, 0x03),
 
-    EPD_4IN2_V2_SendCommand(0x0C); //BTST
-    EPD_4IN2_V2_SendData(0x8B);//8B
-    EPD_4IN2_V2_SendData(0x9C);//9C
-    EPD_4IN2_V2_SendData(0xA4);//96 A4
-    EPD_4IN2_V2_SendData(0x0F);//0F	
+        SEQ_COMMAND(0x0C,  //BTST
+            0x8B,          //8B
+            0x9C,          //9C
+            0xA4,          //96 A4
+            0x0F),         //0F
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_4IN2_V2_Ops);
 
     EPD_4IN2_V2_4Gray_lut(); //LUT
 
@@ -512,15 +520,15 @@ void EPD_4IN2_V2_PartialDisplay(UBYTE *Image, UWORD x, UWORD y, UWORD w, UWORD l
     Width = (w % 8 == 0)? (w / 8 ): (w / 8 + 1);
     Height = l;
 
-	EPD_4IN2_V2_SendCommand(0x3C); //BorderWavefrom,
-	EPD_4IN2_V2_SendData(0x80);	
+	static const UBYTE seq[] = {
+	    SEQ_COMMAND(0x3C, 0x80), //BorderWavefrom,
 
-	EPD_4IN2_V2_SendCommand(0x21); 
-	EPD_4IN2_V2_SendData(0x00);
-	EPD_4IN2_V2_SendData(0x00);
+	    SEQ_COMMAND(0x21, 0x00, 0x00),
 
-	EPD_4IN2_V2_SendCommand(0x3C); 
-	EPD_4IN2_V2_SendData(0x80); 
+	    SEQ_COMMAND(0x3C, 0x80),
+	    SEQ_END
+	};
+	DEV_Sequence(seq, &EPD_4IN2_V2_Ops);
 
 	EPD_4IN2_V2_SetWindows(x, y, x+w-1, y+l-1);
 	EPD_4IN2_V2_SetCursor(x, y);

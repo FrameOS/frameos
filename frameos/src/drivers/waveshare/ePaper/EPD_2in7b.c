@@ -236,6 +236,8 @@ static void EPD_2IN7B_SetLut(void)
     } 
 }
 
+static const DEV_SequenceOps EPD_2IN7B_Ops = { EPD_2IN7B_SendCommand, EPD_2IN7B_SendData, EPD_2IN7B_ReadBusy };
+
 /******************************************************************************
 function :	Initialize the e-Paper register
 parameter:
@@ -244,38 +246,35 @@ void EPD_2IN7B_Init(void)
 {
     EPD_2IN7B_Reset();
     
-    EPD_2IN7B_SendCommand(0x06);         //boost soft start
-    EPD_2IN7B_SendData (0x07);		//A
-    EPD_2IN7B_SendData (0x07);		//B
-    EPD_2IN7B_SendData (0x17);		//C       
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x06,              //boost soft start
+            0x07,                      //A
+            0x07,                      //B
+            0x17),                     //C
 
-    EPD_2IN7B_SendCommand(0x04);  
-    EPD_2IN7B_ReadBusy();//waiting for the electronic paper IC to release the idle signal
+        SEQ_COMMAND(0x04),
+        SEQ_BUSY,                      //waiting for the electronic paper IC to release the idle signal
 
-    EPD_2IN7B_SendCommand(0x00);			//panel setting
-    EPD_2IN7B_SendData(0x0f);		//LUT from OTP￡?128x296
+        SEQ_COMMAND(0x00,              //panel setting
+            0x0f),                     //LUT from OTP￡?128x296
 
-    EPD_2IN7B_SendCommand(0x16);
-    EPD_2IN7B_SendData(0x00);				//KW-BF   KWR-AF	BWROTP 0f	
+        SEQ_COMMAND(0x16, 0x00),       //KW-BF   KWR-AF	BWROTP 0f
 
-    EPD_2IN7B_SendCommand(0xF8);         //boostéè?¨
-    EPD_2IN7B_SendData (0x60);
-    EPD_2IN7B_SendData(0xa5);
+        SEQ_COMMAND(0xF8, 0x60, 0xa5), //boostéè?¨
 
-    EPD_2IN7B_SendCommand(0xF8);         //boostéè?¨
-    EPD_2IN7B_SendData (0x90);
-    EPD_2IN7B_SendData (0x00);
+        SEQ_COMMAND(0xF8, 0x90, 0x00), //boostéè?¨
 
-    EPD_2IN7B_SendCommand(0xF8);         //boostéè?¨
-    EPD_2IN7B_SendData (0x93);
-    EPD_2IN7B_SendData(0x2A);
+        SEQ_COMMAND(0xF8, 0x93, 0x2A), //boostéè?¨
 
-    EPD_2IN7B_SendCommand(0x01); // PANEL_SETTING
-    EPD_2IN7B_SendData(0x03); // VDS_EN, VDG_EN
-    EPD_2IN7B_SendData(0x00); // VCOM_HV, VGHL_LV[1], VGHL_LV[0]
-    EPD_2IN7B_SendData(0x2b); // VDH
-    EPD_2IN7B_SendData(0x2b); // VDL
-    EPD_2IN7B_SendData(0x2b); // VDHR
+        SEQ_COMMAND(0x01,              // PANEL_SETTING
+            0x03,                      // VDS_EN, VDG_EN
+            0x00,                      // VCOM_HV, VGHL_LV[1], VGHL_LV[0]
+            0x2b,                      // VDH
+            0x2b,                      // VDL
+            0x2b),                     // VDHR
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_2IN7B_Ops);
     
 }
 
@@ -346,9 +345,11 @@ parameter:
 ******************************************************************************/
 void EPD_2IN7B_Sleep(void)
 {
-    EPD_2IN7B_SendCommand(0X50);
-    EPD_2IN7B_SendData(0xf7);
-    EPD_2IN7B_SendCommand(0X02); //power off
-    EPD_2IN7B_SendCommand(0X07); //deep sleep
-    EPD_2IN7B_SendData(0xA5);
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0X50, 0xf7),
+        SEQ_COMMAND(0X02),       //power off
+        SEQ_COMMAND(0X07, 0xA5), //deep sleep
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_2IN7B_Ops);
 }

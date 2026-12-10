@@ -93,6 +93,8 @@ static void EPD_7IN5_HD_WaitUntilIdle(void)
 }
 
 
+static const DEV_SequenceOps EPD_7IN5_HD_Ops = { EPD_7IN5_HD_SendCommand, EPD_7IN5_HD_SendData, EPD_7IN5_HD_WaitUntilIdle };
+
 /******************************************************************************
 function :	Initialize the e-Paper register
 parameter:
@@ -101,65 +103,42 @@ void EPD_7IN5_HD_Init(void)
 {
     EPD_7IN5_HD_Reset();
     
-    EPD_7IN5_HD_WaitUntilIdle();
-    EPD_7IN5_HD_SendCommand(0x12);  //SWRESET
-    EPD_7IN5_HD_WaitUntilIdle();
-    
-    EPD_7IN5_HD_SendCommand(0x46);  // Auto Write Red RAM
-    EPD_7IN5_HD_SendData(0xf7);
-    EPD_7IN5_HD_WaitUntilIdle();
-    EPD_7IN5_HD_SendCommand(0x47);  // Auto Write  B/W RAM
-    EPD_7IN5_HD_SendData(0xf7);
-    EPD_7IN5_HD_WaitUntilIdle();
+    static const UBYTE seq[] = {
+        SEQ_BUSY,
+        SEQ_COMMAND(0x12),             //SWRESET
+        SEQ_BUSY,
 
+        SEQ_COMMAND(0x46, 0xf7),       // Auto Write Red RAM
+        SEQ_BUSY,
+        SEQ_COMMAND(0x47, 0xf7),       // Auto Write  B/W RAM
+        SEQ_BUSY,
 
-    EPD_7IN5_HD_SendCommand(0x0C);  // Soft start setting
-    EPD_7IN5_HD_SendData(0xAE);
-    EPD_7IN5_HD_SendData(0xC7);
-    EPD_7IN5_HD_SendData(0xC3);
-    EPD_7IN5_HD_SendData(0xC0);
-    EPD_7IN5_HD_SendData(0x40); 
+        SEQ_COMMAND(0x0C, 0xAE, 0xC7, 0xC3, 0xC0, 0x40), // Soft start setting
 
+        SEQ_COMMAND(0x01,              // Set MUX as 527
+            0xAF,
+            0x02,
+            0x01),                     //0x01
 
-    EPD_7IN5_HD_SendCommand(0x01);  // Set MUX as 527
-    EPD_7IN5_HD_SendData(0xAF);
-    EPD_7IN5_HD_SendData(0x02);
-    EPD_7IN5_HD_SendData(0x01);//0x01
+        SEQ_COMMAND(0x11, 0x01),       // Data entry mode
 
+        SEQ_COMMAND(0x44, 0x00, 0x00, 0x6F, 0x03), // RAM x address start at 0
+        SEQ_COMMAND(0x45, 0xFF, 0x03, 0x00, 0x00),
 
-    EPD_7IN5_HD_SendCommand(0x11);  // Data entry mode      
-    EPD_7IN5_HD_SendData(0x01);
+        SEQ_COMMAND(0x3C,              // VBD
+            0x05),                     // LUT1, for white
 
-    EPD_7IN5_HD_SendCommand(0x44); 
-    EPD_7IN5_HD_SendData(0x00); // RAM x address start at 0
-    EPD_7IN5_HD_SendData(0x00); 
-    EPD_7IN5_HD_SendData(0x6F); 
-    EPD_7IN5_HD_SendData(0x03); 
-    EPD_7IN5_HD_SendCommand(0x45); 
-    EPD_7IN5_HD_SendData(0xFF); 
-    EPD_7IN5_HD_SendData(0x03);
-    EPD_7IN5_HD_SendData(0x00); 
-    EPD_7IN5_HD_SendData(0x00);
+        SEQ_COMMAND(0x18, 0X80),
 
+        SEQ_COMMAND(0x22, 0XB1),       //Load Temperature and waveform setting.
+        SEQ_COMMAND(0x20),
+        SEQ_BUSY,
 
-    EPD_7IN5_HD_SendCommand(0x3C); // VBD
-    EPD_7IN5_HD_SendData(0x05); // LUT1, for white
-
-    EPD_7IN5_HD_SendCommand(0x18);
-    EPD_7IN5_HD_SendData(0X80);
-
-
-    EPD_7IN5_HD_SendCommand(0x22);
-    EPD_7IN5_HD_SendData(0XB1); //Load Temperature and waveform setting.
-    EPD_7IN5_HD_SendCommand(0x20);
-    EPD_7IN5_HD_WaitUntilIdle();
-    
-    EPD_7IN5_HD_SendCommand(0x4E); // set RAM x address count to 0;
-    EPD_7IN5_HD_SendData(0x00);
-    EPD_7IN5_HD_SendData(0x00);
-    EPD_7IN5_HD_SendCommand(0x4F); 
-    EPD_7IN5_HD_SendData(0x00);
-    EPD_7IN5_HD_SendData(0x00);
+        SEQ_COMMAND(0x4E, 0x00, 0x00), // set RAM x address count to 0;
+        SEQ_COMMAND(0x4F, 0x00, 0x00),
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_7IN5_HD_Ops);
     
 }
 
@@ -186,13 +165,15 @@ void EPD_7IN5_HD_Clear(void)
     for(i=0; i<Height*Width; i++){
         EPD_7IN5_HD_SendData(0xff);
     }
-    EPD_7IN5_HD_SendCommand(0x22);
-    EPD_7IN5_HD_SendData(0xF7);//Load LUT from MCU(0x32)
-    EPD_7IN5_HD_SendCommand(0x20);
-    DEV_Delay_ms(10);
-    
-   
-    EPD_7IN5_HD_WaitUntilIdle();
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x22, 0xF7), //Load LUT from MCU(0x32)
+        SEQ_COMMAND(0x20),
+        SEQ_DELAY(10),
+
+        SEQ_BUSY,
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_7IN5_HD_Ops);
 }
 
 /******************************************************************************
@@ -221,11 +202,14 @@ void EPD_7IN5_HD_Display(const UBYTE *blackimage)
     for(i=0; i<Height*Width; i++)	{
         EPD_7IN5_HD_SendData(0xff);
     }
-    EPD_7IN5_HD_SendCommand(0x22);
-    EPD_7IN5_HD_SendData(0xF7);//Load LUT from MCU(0x32)
-    EPD_7IN5_HD_SendCommand(0x20);
-    DEV_Delay_ms(10);
-    EPD_7IN5_HD_WaitUntilIdle();
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x22, 0xF7), //Load LUT from MCU(0x32)
+        SEQ_COMMAND(0x20),
+        SEQ_DELAY(10),
+        SEQ_BUSY,
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_7IN5_HD_Ops);
 }
 
 /******************************************************************************

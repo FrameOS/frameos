@@ -171,6 +171,8 @@ void EPD_3IN7_Load_LUT(UBYTE lut)
   }
 }
 
+static const DEV_SequenceOps EPD_3IN7_Ops = { EPD_3IN7_SendCommand, EPD_3IN7_SendData, EPD_3IN7_ReadBusy_HIGH };
+
 /******************************************************************************
 function :	Initialize the e-Paper register
 parameter:
@@ -179,74 +181,41 @@ void EPD_3IN7_4Gray_Init(void)
 {
     EPD_3IN7_Reset();
     
-    EPD_3IN7_SendCommand(0x12);
-    DEV_Delay_ms(300);
-    
-    EPD_3IN7_SendCommand(0x46); 
-    EPD_3IN7_SendData(0xF7);
-    EPD_3IN7_ReadBusy_HIGH();
-    EPD_3IN7_SendCommand(0x47);
-    EPD_3IN7_SendData(0xF7);
-    EPD_3IN7_ReadBusy_HIGH(); 
-    
-    EPD_3IN7_SendCommand(0x01); // setting gaet number
-    EPD_3IN7_SendData(0xDF);
-    EPD_3IN7_SendData(0x01);
-    EPD_3IN7_SendData(0x00);
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x12),
+        SEQ_DELAY(300),
 
-    EPD_3IN7_SendCommand(0x03); // set gate voltage
-    EPD_3IN7_SendData(0x00);
+        SEQ_COMMAND(0x46, 0xF7),
+        SEQ_BUSY,
+        SEQ_COMMAND(0x47, 0xF7),
+        SEQ_BUSY,
 
-    EPD_3IN7_SendCommand(0x04); // set source voltage
-    EPD_3IN7_SendData(0x41);
-    EPD_3IN7_SendData(0xA8);
-    EPD_3IN7_SendData(0x32);
+        SEQ_COMMAND(0x01, 0xDF, 0x01, 0x00), // setting gaet number
 
-    EPD_3IN7_SendCommand(0x11); // set data entry sequence
-    EPD_3IN7_SendData(0x03);
+        SEQ_COMMAND(0x03, 0x00),             // set gate voltage
 
-    EPD_3IN7_SendCommand(0x3C); // set border 
-    EPD_3IN7_SendData(0x03);
+        SEQ_COMMAND(0x04, 0x41, 0xA8, 0x32), // set source voltage
 
-    EPD_3IN7_SendCommand(0x0C); // set booster strength
-    EPD_3IN7_SendData(0xAE);
-    EPD_3IN7_SendData(0xC7);
-    EPD_3IN7_SendData(0xC3);
-    EPD_3IN7_SendData(0xC0);
-    EPD_3IN7_SendData(0xC0);  
+        SEQ_COMMAND(0x11, 0x03),             // set data entry sequence
 
-    EPD_3IN7_SendCommand(0x18); // set internal sensor on
-    EPD_3IN7_SendData(0x80);
-     
-    EPD_3IN7_SendCommand(0x2C); // set vcom value
-    EPD_3IN7_SendData(0x44);
+        SEQ_COMMAND(0x3C, 0x03),             // set border
 
-    EPD_3IN7_SendCommand(0x37); // set display option, these setting turn on previous function
-    EPD_3IN7_SendData(0x00);
-    EPD_3IN7_SendData(0x00);
-    EPD_3IN7_SendData(0x00);
-    EPD_3IN7_SendData(0x00);
-    EPD_3IN7_SendData(0x00);  
-    EPD_3IN7_SendData(0x00);
-    EPD_3IN7_SendData(0x00);
-    EPD_3IN7_SendData(0x00);
-    EPD_3IN7_SendData(0x00);
-    EPD_3IN7_SendData(0x00);  
+        SEQ_COMMAND(0x0C, 0xAE, 0xC7, 0xC3, 0xC0, 0xC0), // set booster strength
 
-    EPD_3IN7_SendCommand(0x44); // setting X direction start/end position of RAM
-    EPD_3IN7_SendData(0x00);
-    EPD_3IN7_SendData(0x00);
-    EPD_3IN7_SendData(0x17);
-    EPD_3IN7_SendData(0x01);
+        SEQ_COMMAND(0x18, 0x80),             // set internal sensor on
 
-    EPD_3IN7_SendCommand(0x45); // setting Y direction start/end position of RAM
-    EPD_3IN7_SendData(0x00);
-    EPD_3IN7_SendData(0x00);
-    EPD_3IN7_SendData(0xDF);
-    EPD_3IN7_SendData(0x01);
+        SEQ_COMMAND(0x2C, 0x44),             // set vcom value
 
-    EPD_3IN7_SendCommand(0x22); // Display Update Control 2
-    EPD_3IN7_SendData(0xCF);
+        SEQ_COMMAND(0x37, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00), // set display option, these setting turn on previous function
+
+        SEQ_COMMAND(0x44, 0x00, 0x00, 0x17, 0x01), // setting X direction start/end position of RAM
+
+        SEQ_COMMAND(0x45, 0x00, 0x00, 0xDF, 0x01), // setting Y direction start/end position of RAM
+
+        SEQ_COMMAND(0x22, 0xCF),             // Display Update Control 2
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_3IN7_Ops);
 }
 
 /******************************************************************************
@@ -257,74 +226,51 @@ void EPD_3IN7_1Gray_Init(void)
 {
     EPD_3IN7_Reset();
     
-    EPD_3IN7_SendCommand(0x12);
-    DEV_Delay_ms(300);
-    
-    EPD_3IN7_SendCommand(0x46); 
-    EPD_3IN7_SendData(0xF7);
-    EPD_3IN7_ReadBusy_HIGH();
-    EPD_3IN7_SendCommand(0x47);
-    EPD_3IN7_SendData(0xF7);
-    EPD_3IN7_ReadBusy_HIGH(); 
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x12),
+        SEQ_DELAY(300),
 
-    EPD_3IN7_SendCommand(0x01); // setting gaet number
-    EPD_3IN7_SendData(0xDF);
-    EPD_3IN7_SendData(0x01);
-    EPD_3IN7_SendData(0x00);
+        SEQ_COMMAND(0x46, 0xF7),
+        SEQ_BUSY,
+        SEQ_COMMAND(0x47, 0xF7),
+        SEQ_BUSY,
 
-    EPD_3IN7_SendCommand(0x03); // set gate voltage
-    EPD_3IN7_SendData(0x00);
+        SEQ_COMMAND(0x01, 0xDF, 0x01, 0x00), // setting gaet number
 
-    EPD_3IN7_SendCommand(0x04); // set source voltage
-    EPD_3IN7_SendData(0x41);
-    EPD_3IN7_SendData(0xA8);
-    EPD_3IN7_SendData(0x32);
+        SEQ_COMMAND(0x03, 0x00),             // set gate voltage
 
-    EPD_3IN7_SendCommand(0x11); // set data entry sequence
-    EPD_3IN7_SendData(0x03);
+        SEQ_COMMAND(0x04, 0x41, 0xA8, 0x32), // set source voltage
 
-    EPD_3IN7_SendCommand(0x3C); // set border 
-    EPD_3IN7_SendData(0x03);
+        SEQ_COMMAND(0x11, 0x03),             // set data entry sequence
 
-    EPD_3IN7_SendCommand(0x0C); // set booster strength
-    EPD_3IN7_SendData(0xAE);
-    EPD_3IN7_SendData(0xC7);
-    EPD_3IN7_SendData(0xC3);
-    EPD_3IN7_SendData(0xC0);
-    EPD_3IN7_SendData(0xC0);  
+        SEQ_COMMAND(0x3C, 0x03),             // set border
 
-    EPD_3IN7_SendCommand(0x18); // set internal sensor on
-    EPD_3IN7_SendData(0x80);
-     
-    EPD_3IN7_SendCommand(0x2C); // set vcom value
-    EPD_3IN7_SendData(0x44);
-	
-    EPD_3IN7_SendCommand(0x37); // set display option, these setting turn on previous function
-    EPD_3IN7_SendData(0x00);     //can switch 1 gray or 4 gray
-    EPD_3IN7_SendData(0xFF);
-    EPD_3IN7_SendData(0xFF);
-    EPD_3IN7_SendData(0xFF);
-    EPD_3IN7_SendData(0xFF);  
-    EPD_3IN7_SendData(0x4F);
-    EPD_3IN7_SendData(0xFF);
-    EPD_3IN7_SendData(0xFF);
-    EPD_3IN7_SendData(0xFF);
-    EPD_3IN7_SendData(0xFF);  
+        SEQ_COMMAND(0x0C, 0xAE, 0xC7, 0xC3, 0xC0, 0xC0), // set booster strength
 
-    EPD_3IN7_SendCommand(0x44); // setting X direction start/end position of RAM
-    EPD_3IN7_SendData(0x00);
-    EPD_3IN7_SendData(0x00);
-    EPD_3IN7_SendData(0x17);
-    EPD_3IN7_SendData(0x01);
+        SEQ_COMMAND(0x18, 0x80),             // set internal sensor on
 
-    EPD_3IN7_SendCommand(0x45); // setting Y direction start/end position of RAM
-    EPD_3IN7_SendData(0x00);
-    EPD_3IN7_SendData(0x00);
-    EPD_3IN7_SendData(0xDF);
-    EPD_3IN7_SendData(0x01);
+        SEQ_COMMAND(0x2C, 0x44),             // set vcom value
 
-    EPD_3IN7_SendCommand(0x22); // Display Update Control 2
-    EPD_3IN7_SendData(0xCF);
+        SEQ_COMMAND(0x37,                    // set display option, these setting turn on previous function
+            0x00,                            //can switch 1 gray or 4 gray
+            0xFF,
+            0xFF,
+            0xFF,
+            0xFF,
+            0x4F,
+            0xFF,
+            0xFF,
+            0xFF,
+            0xFF),
+
+        SEQ_COMMAND(0x44, 0x00, 0x00, 0x17, 0x01), // setting X direction start/end position of RAM
+
+        SEQ_COMMAND(0x45, 0x00, 0x00, 0xDF, 0x01), // setting Y direction start/end position of RAM
+
+        SEQ_COMMAND(0x22, 0xCF),             // Display Update Control 2
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_3IN7_Ops);
 }
 
 /******************************************************************************
@@ -337,31 +283,30 @@ void EPD_3IN7_4Gray_Clear(void)
     Width = (EPD_3IN7_WIDTH % 8 == 0)? (EPD_3IN7_WIDTH / 8 ): (EPD_3IN7_WIDTH / 8 + 1);
     Height = EPD_3IN7_HEIGHT;
 
-    EPD_3IN7_SendCommand(0x49);
-    EPD_3IN7_SendData(0x00);
-    EPD_3IN7_SendCommand(0x4E);
-    EPD_3IN7_SendData(0x00);
-    EPD_3IN7_SendData(0x00);
-    EPD_3IN7_SendCommand(0x4F);
-    EPD_3IN7_SendData(0x00);
-    EPD_3IN7_SendData(0x00);
-    
-    EPD_3IN7_SendCommand(0x24);
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x49, 0x00),
+        SEQ_COMMAND(0x4E, 0x00, 0x00),
+        SEQ_COMMAND(0x4F, 0x00, 0x00),
+
+        SEQ_COMMAND(0x24),
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_3IN7_Ops);
     for (UWORD j = 0; j < Height; j++) {
        for (UWORD i = 0; i < Width; i++) {
            EPD_3IN7_SendData(0xff);
        }
     }
     
-    EPD_3IN7_SendCommand(0x4E);
-    EPD_3IN7_SendData(0x00);
-    EPD_3IN7_SendData(0x00);
-     
-    EPD_3IN7_SendCommand(0x4F);
-    EPD_3IN7_SendData(0x00);
-    EPD_3IN7_SendData(0x00);
-    
-    EPD_3IN7_SendCommand(0x26);
+    static const UBYTE seq2[] = {
+        SEQ_COMMAND(0x4E, 0x00, 0x00),
+
+        SEQ_COMMAND(0x4F, 0x00, 0x00),
+
+        SEQ_COMMAND(0x26),
+        SEQ_END
+    };
+    DEV_Sequence(seq2, &EPD_3IN7_Ops);
     for (UWORD j = 0; j < Height; j++) {
        for (UWORD i = 0; i < Width; i++) {
            EPD_3IN7_SendData(0xff);
@@ -385,14 +330,14 @@ void EPD_3IN7_1Gray_Clear(void)
     UWORD i;
     UWORD IMAGE_COUNTER = EPD_3IN7_WIDTH * EPD_3IN7_HEIGHT / 8;
 
-    EPD_3IN7_SendCommand(0x4E);
-    EPD_3IN7_SendData(0x00);
-    EPD_3IN7_SendData(0x00);
-    EPD_3IN7_SendCommand(0x4F);
-    EPD_3IN7_SendData(0x00);
-    EPD_3IN7_SendData(0x00);
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x4E, 0x00, 0x00),
+        SEQ_COMMAND(0x4F, 0x00, 0x00),
 
-    EPD_3IN7_SendCommand(0x24);
+        SEQ_COMMAND(0x24),
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_3IN7_Ops);
     for (i = 0; i < IMAGE_COUNTER; i++) {
         EPD_3IN7_SendData(0xff);
     }
@@ -412,20 +357,17 @@ void EPD_3IN7_4Gray_Display(const UBYTE *Image)
     UDOUBLE i,j,k;
     UBYTE temp1,temp2,temp3;
     
-    EPD_3IN7_SendCommand(0x49);
-    EPD_3IN7_SendData(0x00);
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x49, 0x00),
 
-    
-    EPD_3IN7_SendCommand(0x4E);
-    EPD_3IN7_SendData(0x00);
-    EPD_3IN7_SendData(0x00);
-    
-    
-    EPD_3IN7_SendCommand(0x4F);
-    EPD_3IN7_SendData(0x00);
-    EPD_3IN7_SendData(0x00);
-    
-    EPD_3IN7_SendCommand(0x24);
+        SEQ_COMMAND(0x4E, 0x00, 0x00),
+
+        SEQ_COMMAND(0x4F, 0x00, 0x00),
+
+        SEQ_COMMAND(0x24),
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_3IN7_Ops);
     for(i=0;i<16800;i++){
         temp3=0;
         for(j=0; j<2; j++) {
@@ -462,16 +404,15 @@ void EPD_3IN7_4Gray_Display(const UBYTE *Image)
         EPD_3IN7_SendData(temp3);
     }
     // new  data
-    EPD_3IN7_SendCommand(0x4E);
-    EPD_3IN7_SendData(0x00);
-    EPD_3IN7_SendData(0x00);
-     
-    
-    EPD_3IN7_SendCommand(0x4F);
-    EPD_3IN7_SendData(0x00);
-    EPD_3IN7_SendData(0x00);
-    
-    EPD_3IN7_SendCommand(0x26);
+    static const UBYTE seq2[] = {
+        SEQ_COMMAND(0x4E, 0x00, 0x00),
+
+        SEQ_COMMAND(0x4F, 0x00, 0x00),
+
+        SEQ_COMMAND(0x26),
+        SEQ_END
+    };
+    DEV_Sequence(seq2, &EPD_3IN7_Ops);
     for(i=0; i<16800; i++) {
         temp3=0;
         for(j=0; j<2; j++) {
@@ -526,14 +467,14 @@ void EPD_3IN7_1Gray_Display(const UBYTE *Image)
     UWORD i;
     UWORD IMAGE_COUNTER = EPD_3IN7_WIDTH * EPD_3IN7_HEIGHT / 8;
 
-    EPD_3IN7_SendCommand(0x4E);
-    EPD_3IN7_SendData(0x00);
-    EPD_3IN7_SendData(0x00);
-    EPD_3IN7_SendCommand(0x4F);
-    EPD_3IN7_SendData(0x00);
-    EPD_3IN7_SendData(0x00);
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x4E, 0x00, 0x00),
+        SEQ_COMMAND(0x4F, 0x00, 0x00),
 
-    EPD_3IN7_SendCommand(0x24);
+        SEQ_COMMAND(0x24),
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_3IN7_Ops);
     for (i = 0; i < IMAGE_COUNTER; i++) {
         EPD_3IN7_SendData(Image[i]);
     }
@@ -566,14 +507,14 @@ void EPD_3IN7_1Gray_Display_Dithered(const UBYTE *Image, int Ditherer)
         return;
     }
 
-    EPD_3IN7_SendCommand(0x4E);
-    EPD_3IN7_SendData(0x00);
-    EPD_3IN7_SendData(0x00);
-    EPD_3IN7_SendCommand(0x4F);
-    EPD_3IN7_SendData(0x00);
-    EPD_3IN7_SendData(0x00);
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x4E, 0x00, 0x00),
+        SEQ_COMMAND(0x4F, 0x00, 0x00),
 
-    EPD_3IN7_SendCommand(0x4D); /* Dithering engine start/stop */
+        SEQ_COMMAND(0x4D), /* Dithering engine start/stop */
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_3IN7_Ops);
     EPD_3IN7_SendData(ditherdat);
     EPD_3IN7_SendData(0x00);
     EPD_3IN7_SendData(0x78);
@@ -583,11 +524,11 @@ void EPD_3IN7_1Gray_Display_Dithered(const UBYTE *Image, int Ditherer)
     for (i = 0; i < IMAGE_COUNTER; i++)
         EPD_3IN7_SendData(Image[i]);
 
-    EPD_3IN7_SendCommand(0x4D); /* Dithering engine start/stop */
-    EPD_3IN7_SendData(0x00);
-    EPD_3IN7_SendData(0x00);
-    EPD_3IN7_SendData(0x78);
-    EPD_3IN7_SendData(0x00);
+    static const UBYTE seq2[] = {
+        SEQ_COMMAND(0x4D, 0x00, 0x00, 0x78, 0x00), /* Dithering engine start/stop */
+        SEQ_END
+    };
+    DEV_Sequence(seq2, &EPD_3IN7_Ops);
 
     EPD_3IN7_Load_LUT(1); /* Do a full refresh of the display */
 

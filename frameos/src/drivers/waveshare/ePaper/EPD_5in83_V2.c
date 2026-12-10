@@ -102,6 +102,8 @@ static void EPD_5in83_V2_TurnOnDisplay(void)
 	EPD_5in83_V2_ReadBusy();			//waiting for the electronic paper IC to release the idle signal
 }
 
+static const DEV_SequenceOps EPD_5in83_V2_Ops = { EPD_5in83_V2_SendCommand, EPD_5in83_V2_SendData, EPD_5in83_V2_ReadBusy };
+
 /******************************************************************************
 function :	Initialize the e-Paper register
 parameter:
@@ -110,81 +112,77 @@ void EPD_5in83_V2_Init(void)
 {
     EPD_5in83_V2_Reset();
 
-	EPD_5in83_V2_SendCommand(0X00);			//PANNEL SETTING
-	EPD_5in83_V2_SendData(0x1F);
+	static const UBYTE seq[] = {
+	    SEQ_COMMAND(0X00, 0x1F),       //PANNEL SETTING
 
-	EPD_5in83_V2_SendCommand(0X50);			//VCOM AND DATA INTERVAL SETTING
-	EPD_5in83_V2_SendData(0x21);
-	EPD_5in83_V2_SendData(0x07);
+	    SEQ_COMMAND(0X50, 0x21, 0x07), //VCOM AND DATA INTERVAL SETTING
 
-    EPD_5in83_V2_SendCommand(0x04); //POWER ON
-	DEV_Delay_ms(100);
-	EPD_5in83_V2_ReadBusy();        //waiting for the electronic paper IC to release the idle signal
+	    SEQ_COMMAND(0x04),             //POWER ON
+	    SEQ_DELAY(100),
+	    SEQ_BUSY,                      //waiting for the electronic paper IC to release the idle signal
+	    SEQ_END
+	};
+	DEV_Sequence(seq, &EPD_5in83_V2_Ops);
 }
 
 void EPD_5in83_V2_Init_Fast(void)
 {
     EPD_5in83_V2_Reset();
 
-	EPD_5in83_V2_SendCommand(0X00);			//PANNEL SETTING
-	EPD_5in83_V2_SendData(0x1F);
+	static const UBYTE seq[] = {
+	    SEQ_COMMAND(0X00, 0x1F),       //PANNEL SETTING
 
-	EPD_5in83_V2_SendCommand(0X50);			//VCOM AND DATA INTERVAL SETTING
-	EPD_5in83_V2_SendData(0x29);
-	EPD_5in83_V2_SendData(0x07);
+	    SEQ_COMMAND(0X50, 0x29, 0x07), //VCOM AND DATA INTERVAL SETTING
 
-    EPD_5in83_V2_SendCommand(0xE0);
-	EPD_5in83_V2_SendData(0x02);
-    EPD_5in83_V2_SendCommand(0xE5);
-	EPD_5in83_V2_SendData(0x5A);
+	    SEQ_COMMAND(0xE0, 0x02),
+	    SEQ_COMMAND(0xE5, 0x5A),
 
-    EPD_5in83_V2_SendCommand(0x04); //POWER ON
-	DEV_Delay_ms(100);
-	EPD_5in83_V2_ReadBusy();        //waiting for the electronic paper IC to release the idle signal
+	    SEQ_COMMAND(0x04),             //POWER ON
+	    SEQ_DELAY(100),
+	    SEQ_BUSY,                      //waiting for the electronic paper IC to release the idle signal
+	    SEQ_END
+	};
+	DEV_Sequence(seq, &EPD_5in83_V2_Ops);
 }
 
 void EPD_5in83_V2_Init_Part(void)
 {
     EPD_5in83_V2_Reset();
 
-	EPD_5in83_V2_SendCommand(0X00);			//PANNEL SETTING
-	EPD_5in83_V2_SendData(0x1F);
+	static const UBYTE seq[] = {
+	    SEQ_COMMAND(0X00, 0x1F), //PANNEL SETTING
 
-    EPD_5in83_V2_SendCommand(0xE0);
-	EPD_5in83_V2_SendData(0x02);
-    EPD_5in83_V2_SendCommand(0xE5);
-	EPD_5in83_V2_SendData(0x6E);
+	    SEQ_COMMAND(0xE0, 0x02),
+	    SEQ_COMMAND(0xE5, 0x6E),
 
-    EPD_5in83_V2_SendCommand(0x04); //POWER ON
-	DEV_Delay_ms(100);
-	EPD_5in83_V2_ReadBusy();        //waiting for the electronic paper IC to release the idle signal
+	    SEQ_COMMAND(0x04),       //POWER ON
+	    SEQ_DELAY(100),
+	    SEQ_BUSY,                //waiting for the electronic paper IC to release the idle signal
+	    SEQ_END
+	};
+	DEV_Sequence(seq, &EPD_5in83_V2_Ops);
 }
 
 void EPD_5in83_V2_Init_4GRAY(void)
 {
     EPD_5in83_V2_Reset();
 
-	EPD_5in83_V2_SendCommand(0X00);			//PANNEL SETTING
-	EPD_5in83_V2_SendData(0x1F);
+	static const UBYTE seq[] = {
+	    SEQ_COMMAND(0X00, 0x1F),       //PANNEL SETTING
 
-    EPD_5in83_V2_SendCommand(0X06);			//VCOM AND DATA INTERVAL SETTING
-	EPD_5in83_V2_SendData(0x27);
-	EPD_5in83_V2_SendData(0x27);
-    EPD_5in83_V2_SendData(0x18);
-	EPD_5in83_V2_SendData(0x17);
+	    SEQ_COMMAND(0X06, 0x27, 0x27, 0x18, 0x17), //VCOM AND DATA INTERVAL SETTING
 
-	EPD_5in83_V2_SendCommand(0X50);			//VCOM AND DATA INTERVAL SETTING
-	EPD_5in83_V2_SendData(0x21);
-	EPD_5in83_V2_SendData(0x07);
+	    SEQ_COMMAND(0X50, 0x21, 0x07), //VCOM AND DATA INTERVAL SETTING
 
-    EPD_5in83_V2_SendCommand(0xE0);
-	EPD_5in83_V2_SendData(0x02);
-    EPD_5in83_V2_SendCommand(0xE5);
-	EPD_5in83_V2_SendData(0x5F); //0x5A--1.5s, 0x5F--4 Gray
+	    SEQ_COMMAND(0xE0, 0x02),
+	    SEQ_COMMAND(0xE5, 0x5F),       //0x5A--1.5s, 0x5F--4 Gray
 
-    EPD_5in83_V2_SendCommand(0x04); //POWER ON
-	DEV_Delay_ms(100);
-	EPD_5in83_V2_ReadBusy();        //waiting for the electronic paper IC to release the idle signal
+	    SEQ_COMMAND(0x04),             //POWER ON
+	    SEQ_DELAY(100),
+	    SEQ_BUSY,                      //waiting for the electronic paper IC to release the idle signal
+	    SEQ_END
+	};
+	DEV_Sequence(seq, &EPD_5in83_V2_Ops);
 }
 
 /******************************************************************************
@@ -259,12 +257,14 @@ void EPD_5in83_V2_Display_Partial(const UBYTE *Image, UWORD Xstart, UWORD Ystart
     Xend -= 1;
 	Yend -= 1;
 
-    EPD_5in83_V2_SendCommand(0x50);
-    EPD_5in83_V2_SendData(0xA9);
-    EPD_5in83_V2_SendData(0x07);
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x50, 0xA9, 0x07),
 
-    EPD_5in83_V2_SendCommand(0x91);
-    EPD_5in83_V2_SendCommand(0x90);
+        SEQ_COMMAND(0x91),
+        SEQ_COMMAND(0x90),
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_5in83_V2_Ops);
     EPD_5in83_V2_SendData(((Xstart*8) >> 8) & 0xFF);
     EPD_5in83_V2_SendData((Xstart*8) & 0xFF);
     EPD_5in83_V2_SendData(((Xend*8) >> 8) & 0xFF);
@@ -378,12 +378,14 @@ parameter:
 ******************************************************************************/
 void EPD_5in83_V2_Sleep(void)
 {
-    EPD_5in83_V2_SendCommand(0X50);
-	EPD_5in83_V2_SendData(0xf7);
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0X50, 0xf7),
 
-	EPD_5in83_V2_SendCommand(0X02);  	//power off
-	EPD_5in83_V2_ReadBusy();			//waiting for the electronic paper IC to release the idle signal
-	EPD_5in83_V2_SendCommand(0X07);		//deep sleep
-	EPD_5in83_V2_SendData(0xA5);
+        SEQ_COMMAND(0X02),       //power off
+        SEQ_BUSY,                //waiting for the electronic paper IC to release the idle signal
+        SEQ_COMMAND(0X07, 0xA5), //deep sleep
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_5in83_V2_Ops);
 }
 

@@ -105,6 +105,8 @@ static void EPD_2IN9_DES_TurnOnDisplay(void)
 	EPD_2IN9_DES_ReadBusy();
 }
 
+static const DEV_SequenceOps EPD_2IN9_DES_Ops = { EPD_2IN9_DES_SendCommand, EPD_2IN9_DES_SendData, EPD_2IN9_DES_ReadBusy };
+
 /******************************************************************************
 function :	Initialize the e-Paper register
 parameter:
@@ -112,16 +114,18 @@ parameter:
 void EPD_2IN9_DES_Init(void)
 {
 	EPD_2IN9_DES_Reset();
-	DEV_Delay_ms(100);
- 
-	EPD_2IN9_DES_SendCommand(0x04);  //SWRESET
-	EPD_2IN9_DES_ReadBusy();   
+	static const UBYTE seq[] = {
+	    SEQ_DELAY(100),
 
-	EPD_2IN9_DES_SendCommand(0x00); //Driver output control      
-	EPD_2IN9_DES_SendData(0x1f);
-	
-	EPD_2IN9_DES_SendCommand(0x50);
-	EPD_2IN9_DES_SendData(0x97);
+	    SEQ_COMMAND(0x04),       //SWRESET
+	    SEQ_BUSY,
+
+	    SEQ_COMMAND(0x00, 0x1f), //Driver output control
+
+	    SEQ_COMMAND(0x50, 0x97),
+	    SEQ_END
+	};
+	DEV_Sequence(seq, &EPD_2IN9_DES_Ops);
 }
 
 /******************************************************************************
@@ -170,10 +174,12 @@ parameter:
 ******************************************************************************/
 void EPD_2IN9_DES_Sleep(void)
 {
-	EPD_2IN9_DES_SendCommand(0x50); //enter deep sleep
-	EPD_2IN9_DES_SendData(0xf7); 
-	EPD_2IN9_DES_SendCommand(0x02);
-	EPD_2IN9_DES_ReadBusy();
-	EPD_2IN9_DES_SendCommand(0x07);
-	EPD_2IN9_DES_SendData(0xa5);
+	static const UBYTE seq[] = {
+	    SEQ_COMMAND(0x50, 0xf7), //enter deep sleep
+	    SEQ_COMMAND(0x02),
+	    SEQ_BUSY,
+	    SEQ_COMMAND(0x07, 0xa5),
+	    SEQ_END
+	};
+	DEV_Sequence(seq, &EPD_2IN9_DES_Ops);
 }

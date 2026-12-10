@@ -221,6 +221,8 @@ static void EPD_13IN3K_SetCursor(UWORD Xstart, UWORD Ystart)
 
 
 
+static const DEV_SequenceOps EPD_13IN3K_Ops = { EPD_13IN3K_SendCommand, EPD_13IN3K_SendData, EPD_13IN3K_ReadBusy };
+
 /******************************************************************************
 function :	Initialize the e-Paper register
 parameter:
@@ -228,20 +230,19 @@ parameter:
 void EPD_13IN3K_Init(void)
 {
 	EPD_13IN3K_Reset();
-	DEV_Delay_ms(100);
+	static const UBYTE seq[] = {
+	    SEQ_DELAY(100),
 
-	EPD_13IN3K_ReadBusy();   
-	EPD_13IN3K_SendCommand(0x12);  //SWRESET
-	EPD_13IN3K_ReadBusy();   
+	    SEQ_BUSY,
+	    SEQ_COMMAND(0x12), //SWRESET
+	    SEQ_BUSY,
 
-	EPD_13IN3K_SendCommand(0x0C); //set soft start     
-	EPD_13IN3K_SendData(0xAE);
-	EPD_13IN3K_SendData(0xC7);
-	EPD_13IN3K_SendData(0xC3);
-	EPD_13IN3K_SendData(0xC0);
-	EPD_13IN3K_SendData(0x80);
+	    SEQ_COMMAND(0x0C, 0xAE, 0xC7, 0xC3, 0xC0, 0x80), //set soft start
 
-	EPD_13IN3K_SendCommand(0x01);   //      drive output control    
+	    SEQ_COMMAND(0x01), //      drive output control
+	    SEQ_END
+	};
+	DEV_Sequence(seq, &EPD_13IN3K_Ops);
 	EPD_13IN3K_SendData((EPD_13IN3K_HEIGHT-1)%256); //  Y  
 	EPD_13IN3K_SendData((EPD_13IN3K_HEIGHT-1)/256); //  Y 
 	EPD_13IN3K_SendData(0x00);
@@ -276,45 +277,36 @@ void EPD_13IN3K_Init_Part(void)
 
     EPD_13IN3K_Lut(Lut_Partial);
 
-    EPD_13IN3K_SendCommand(0x37); 
-    EPD_13IN3K_SendData(0x00);  
-    EPD_13IN3K_SendData(0x00);  
-    EPD_13IN3K_SendData(0x00);  
-    EPD_13IN3K_SendData(0x00);  
-    EPD_13IN3K_SendData(0x00); 
-    EPD_13IN3K_SendData(0x40);  
-    EPD_13IN3K_SendData(0x00);  
-    EPD_13IN3K_SendData(0x00);   
-    EPD_13IN3K_SendData(0x00);  
-    EPD_13IN3K_SendData(0x00);  
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x37, 0x00, 0x00, 0x00, 0x00, 0x00, 0x40, 0x00, 0x00, 0x00, 0x00),
 
-    EPD_13IN3K_SendCommand(0x3C); 
-    EPD_13IN3K_SendData(0x80);   
+        SEQ_COMMAND(0x3C, 0x80),
 
-    EPD_13IN3K_SendCommand(0x22); 
-    EPD_13IN3K_SendData(0xC0);   
-    EPD_13IN3K_SendCommand(0x20); 
+        SEQ_COMMAND(0x22, 0xC0),
+        SEQ_COMMAND(0x20),
 
-    EPD_13IN3K_ReadBusy();
+        SEQ_BUSY,
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_13IN3K_Ops);
 }
 
 void EPD_13IN3K_Init_4GRAY(void)
 {
 	EPD_13IN3K_Reset();
-	DEV_Delay_ms(100);
+	static const UBYTE seq[] = {
+	    SEQ_DELAY(100),
 
-	EPD_13IN3K_ReadBusy();   
-	EPD_13IN3K_SendCommand(0x12);  //SWRESET
-	EPD_13IN3K_ReadBusy();   
+	    SEQ_BUSY,
+	    SEQ_COMMAND(0x12), //SWRESET
+	    SEQ_BUSY,
 
-	EPD_13IN3K_SendCommand(0x0C); //set soft start     
-	EPD_13IN3K_SendData(0xAE);
-	EPD_13IN3K_SendData(0xC7);
-	EPD_13IN3K_SendData(0xC3);
-	EPD_13IN3K_SendData(0xC0);
-	EPD_13IN3K_SendData(0x80);
+	    SEQ_COMMAND(0x0C, 0xAE, 0xC7, 0xC3, 0xC0, 0x80), //set soft start
 
-	EPD_13IN3K_SendCommand(0x01);   //      drive output control    
+	    SEQ_COMMAND(0x01), //      drive output control
+	    SEQ_END
+	};
+	DEV_Sequence(seq, &EPD_13IN3K_Ops);
 	EPD_13IN3K_SendData((EPD_13IN3K_HEIGHT-1)%256); //  Y  
 	EPD_13IN3K_SendData((EPD_13IN3K_HEIGHT-1)/256); //  Y 
 	EPD_13IN3K_SendData(0x00);

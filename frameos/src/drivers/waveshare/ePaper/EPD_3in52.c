@@ -423,6 +423,8 @@ void EPD_3IN52_lut_DU(void)
 
 
 
+static const DEV_SequenceOps EPD_3IN52_Ops = { EPD_3IN52_SendCommand, EPD_3IN52_SendData, NULL };
+
 /******************************************************************************
 function :	Initialize the e-Paper register
 parameter:
@@ -432,41 +434,43 @@ void EPD_3IN52_Init(void)
     EPD_3IN52_Flag = 0;
     EPD_3IN52_Reset();
 
-    EPD_3IN52_SendCommand(0x00);		// panel setting   PSR
-    EPD_3IN52_SendData(0xFF);			// RES1 RES0 REG KW/R     UD    SHL   SHD_N  RST_N	
-    EPD_3IN52_SendData(0x01);			// x x x VCMZ TS_AUTO TIGE NORG VC_LUTZ
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x00, // panel setting   PSR
+            0xFF,         // RES1 RES0 REG KW/R     UD    SHL   SHD_N  RST_N
+            0x01),        // x x x VCMZ TS_AUTO TIGE NORG VC_LUTZ
 
-    EPD_3IN52_SendCommand(0x01);		// POWER SETTING   PWR
-    EPD_3IN52_SendData(0x03);			//  x x x x x x VDS_EN VDG_EN	
-    EPD_3IN52_SendData(0x10);			//  x x x VCOM_SLWE VGH[3:0]   VGH=20V, VGL=-20V	
-    EPD_3IN52_SendData(0x3F);			//  x x VSH[5:0]	VSH = 15V
-    EPD_3IN52_SendData(0x3F);			//  x x VSL[5:0]	VSL=-15V
-    EPD_3IN52_SendData(0x03);			//  OPTEN VDHR[6:0]  VHDR=6.4V
-                                        // T_VDS_OFF[1:0] 00=1 frame; 01=2 frame; 10=3 frame; 11=4 frame
-    EPD_3IN52_SendCommand(0x06);		// booster soft start   BTST 
-    EPD_3IN52_SendData(0x37);			//  BT_PHA[7:0]  	
-    EPD_3IN52_SendData(0x3D);			//  BT_PHB[7:0]	
-    EPD_3IN52_SendData(0x3D);			//  x x BT_PHC[5:0]	
+        SEQ_COMMAND(0x01, // POWER SETTING   PWR
+            0x03,         //  x x x x x x VDS_EN VDG_EN
+            0x10,         //  x x x VCOM_SLWE VGH[3:0]   VGH=20V, VGL=-20V
+            0x3F,         //  x x VSH[5:0]	VSH = 15V
+            0x3F,         //  x x VSL[5:0]	VSL=-15V
+            0x03),        //  OPTEN VDHR[6:0]  VHDR=6.4V
+        // T_VDS_OFF[1:0] 00=1 frame; 01=2 frame; 10=3 frame; 11=4 frame
+        SEQ_COMMAND(0x06, // booster soft start   BTST
+            0x37,         //  BT_PHA[7:0]
+            0x3D,         //  BT_PHB[7:0]
+            0x3D),        //  x x BT_PHC[5:0]
 
-    EPD_3IN52_SendCommand(0x60);		// TCON setting			TCON 
-    EPD_3IN52_SendData(0x22);			// S2G[3:0] G2S[3:0]   non-overlap = 12		
+        SEQ_COMMAND(0x60, // TCON setting			TCON
+            0x22),        // S2G[3:0] G2S[3:0]   non-overlap = 12
 
-    EPD_3IN52_SendCommand(0x82);		// VCOM_DC setting		VDCS 
-    EPD_3IN52_SendData(0x07);			// x  VDCS[6:0]	VCOM_DC value= -1.9v    00~3f,0x12=-1.9v
+        SEQ_COMMAND(0x82, // VCOM_DC setting		VDCS
+            0x07),        // x  VDCS[6:0]	VCOM_DC value= -1.9v    00~3f,0x12=-1.9v
 
-    EPD_3IN52_SendCommand(0x30);			 
-    EPD_3IN52_SendData(0x09);		
+        SEQ_COMMAND(0x30, 0x09),
 
-    EPD_3IN52_SendCommand(0xe3);		// power saving			PWS 
-    EPD_3IN52_SendData(0x88);			// VCOM_W[3:0] SD_W[3:0]
+        SEQ_COMMAND(0xe3, // power saving			PWS
+            0x88),        // VCOM_W[3:0] SD_W[3:0]
 
-    EPD_3IN52_SendCommand(0x61);		// resoultion setting 
-    EPD_3IN52_SendData(0xf0);			//  HRES[7:3] 0 0 0	
-    EPD_3IN52_SendData(0x01);			//  x x x x x x x VRES[8]	
-    EPD_3IN52_SendData(0x68);			//  VRES[7:0]
+        SEQ_COMMAND(0x61, // resoultion setting
+            0xf0,         //  HRES[7:3] 0 0 0
+            0x01,         //  x x x x x x x VRES[8]
+            0x68),        //  VRES[7:0]
 
-    EPD_3IN52_SendCommand(0x50);			
-    EPD_3IN52_SendData(0xB7);			
+        SEQ_COMMAND(0x50, 0xB7),
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_3IN52_Ops);
 }
 
 

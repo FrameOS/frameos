@@ -324,6 +324,8 @@ void EPD_2in7_gray_SetLut(void)
 
 }
 
+static const DEV_SequenceOps EPD_2in7_Ops = { EPD_2in7_SendCommand, EPD_2in7_SendData, EPD_2in7_ReadBusy };
+
 /******************************************************************************
 function :	Initialize the e-Paper register
 parameter:
@@ -332,65 +334,50 @@ void EPD_2IN7_Init(void)
 {
     EPD_2in7_Reset();
 
-    EPD_2in7_SendCommand(0x01); // POWER_SETTING
-    EPD_2in7_SendData(0x03); // VDS_EN, VDG_EN
-    EPD_2in7_SendData(0x00); // VCOM_HV, VGHL_LV[1], VGHL_LV[0]
-    EPD_2in7_SendData(0x2b); // VDH
-    EPD_2in7_SendData(0x2b); // VDL
-    EPD_2in7_SendData(0x09); // VDHR
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x01,                    // POWER_SETTING
+            0x03,                            // VDS_EN, VDG_EN
+            0x00,                            // VCOM_HV, VGHL_LV[1], VGHL_LV[0]
+            0x2b,                            // VDH
+            0x2b,                            // VDL
+            0x09),                           // VDHR
 
-    EPD_2in7_SendCommand(0x06);  // BOOSTER_SOFT_START
-    EPD_2in7_SendData(0x07);
-    EPD_2in7_SendData(0x07);
-    EPD_2in7_SendData(0x17);
+        SEQ_COMMAND(0x06, 0x07, 0x07, 0x17), // BOOSTER_SOFT_START
 
-    // Power optimization
-    EPD_2in7_SendCommand(0xF8);
-    EPD_2in7_SendData(0x60);
-    EPD_2in7_SendData(0xA5);
+        // Power optimization
+        SEQ_COMMAND(0xF8, 0x60, 0xA5),
 
-    // Power optimization
-    EPD_2in7_SendCommand(0xF8);
-    EPD_2in7_SendData(0x89);
-    EPD_2in7_SendData(0xA5);
+        // Power optimization
+        SEQ_COMMAND(0xF8, 0x89, 0xA5),
 
-    // Power optimization
-    EPD_2in7_SendCommand(0xF8);
-    EPD_2in7_SendData(0x90);
-    EPD_2in7_SendData(0x00);
+        // Power optimization
+        SEQ_COMMAND(0xF8, 0x90, 0x00),
 
-    // Power optimization
-    EPD_2in7_SendCommand(0xF8);
-    EPD_2in7_SendData(0x93);
-    EPD_2in7_SendData(0x2A);
+        // Power optimization
+        SEQ_COMMAND(0xF8, 0x93, 0x2A),
 
-    // Power optimization
-    EPD_2in7_SendCommand(0xF8);
-    EPD_2in7_SendData(0xA0);
-    EPD_2in7_SendData(0xA5);
+        // Power optimization
+        SEQ_COMMAND(0xF8, 0xA0, 0xA5),
 
-    // Power optimization
-    EPD_2in7_SendCommand(0xF8);
-    EPD_2in7_SendData(0xA1);
-    EPD_2in7_SendData(0x00);
+        // Power optimization
+        SEQ_COMMAND(0xF8, 0xA1, 0x00),
 
-    // Power optimization
-    EPD_2in7_SendCommand(0xF8);
-    EPD_2in7_SendData(0x73);
-    EPD_2in7_SendData(0x41);
+        // Power optimization
+        SEQ_COMMAND(0xF8, 0x73, 0x41),
 
-    EPD_2in7_SendCommand(0x16); // PARTIAL_DISPLAY_REFRESH
-    EPD_2in7_SendData(0x00);
+        SEQ_COMMAND(0x16, 0x00),             // PARTIAL_DISPLAY_REFRESH
 
-    EPD_2in7_SendCommand(0x04); // POWER_ON
-    EPD_2in7_ReadBusy();
+        SEQ_COMMAND(0x04),                   // POWER_ON
+        SEQ_BUSY,
 
-    EPD_2in7_SendCommand(0x00); // PANEL_SETTING
-    EPD_2in7_SendData(0xAF); // KW-BF   KWR-AF    BWROTP 0f
-    EPD_2in7_SendCommand(0x30); // PLL_CONTROL
-    EPD_2in7_SendData(0x3A); // 3A 100HZ   29 150Hz 39 200HZ    31 171HZ
-    EPD_2in7_SendCommand(0x82);  // VCM_DC_SETTING_REGISTER
-    EPD_2in7_SendData(0x12);
+        SEQ_COMMAND(0x00,                    // PANEL_SETTING
+            0xAF),                           // KW-BF   KWR-AF    BWROTP 0f
+        SEQ_COMMAND(0x30,                    // PLL_CONTROL
+            0x3A),                           // 3A 100HZ   29 150Hz 39 200HZ    31 171HZ
+        SEQ_COMMAND(0x82, 0x12),             // VCM_DC_SETTING_REGISTER
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_2in7_Ops);
 
     EPD_2in7_SetLut();
 }
@@ -398,69 +385,51 @@ void EPD_2IN7_Init(void)
 void EPD_2IN7_Init_4Gray(void)
 {
     EPD_2in7_Reset();
-    EPD_2in7_SendCommand(0x01);			//POWER SETTING
-    EPD_2in7_SendData (0x03);
-    EPD_2in7_SendData (0x00);
-    EPD_2in7_SendData (0x2b);
-    EPD_2in7_SendData (0x2b);
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x01, 0x03, 0x00, 0x2b, 0x2b), //POWER SETTING
 
+        SEQ_COMMAND(0x06,              //booster soft start
+            0x07,                      //A
+            0x07,                      //B
+            0x17),                     //C
 
-    EPD_2in7_SendCommand(0x06);         //booster soft start
-    EPD_2in7_SendData (0x07);		//A
-    EPD_2in7_SendData (0x07);		//B
-    EPD_2in7_SendData (0x17);		//C
+        SEQ_COMMAND(0xF8, 0x60, 0xA5), //boost??
 
-    EPD_2in7_SendCommand(0xF8);         //boost??
-    EPD_2in7_SendData (0x60);
-    EPD_2in7_SendData (0xA5);
+        SEQ_COMMAND(0xF8, 0x89, 0xA5), //boost??
 
-    EPD_2in7_SendCommand(0xF8);         //boost??
-    EPD_2in7_SendData (0x89);
-    EPD_2in7_SendData (0xA5);
+        SEQ_COMMAND(0xF8, 0x90, 0x00), //boost??
 
-    EPD_2in7_SendCommand(0xF8);         //boost??
-    EPD_2in7_SendData (0x90);
-    EPD_2in7_SendData (0x00);
+        SEQ_COMMAND(0xF8, 0x93, 0x2A), //boost??
 
-    EPD_2in7_SendCommand(0xF8);         //boost??
-    EPD_2in7_SendData (0x93);
-    EPD_2in7_SendData (0x2A);
+        SEQ_COMMAND(0xF8, 0xa0, 0xa5), //boost??
 
-    EPD_2in7_SendCommand(0xF8);         //boost??
-    EPD_2in7_SendData (0xa0);
-    EPD_2in7_SendData (0xa5);
+        SEQ_COMMAND(0xF8, 0xa1, 0x00), //boost??
 
-    EPD_2in7_SendCommand(0xF8);         //boost??
-    EPD_2in7_SendData (0xa1);
-    EPD_2in7_SendData (0x00);
+        SEQ_COMMAND(0xF8, 0x73, 0x41), //boost??
 
-    EPD_2in7_SendCommand(0xF8);         //boost??
-    EPD_2in7_SendData (0x73);
-    EPD_2in7_SendData (0x41);
+        SEQ_COMMAND(0x16, 0x00),
 
-    EPD_2in7_SendCommand(0x16);
-    EPD_2in7_SendData(0x00);
+        SEQ_COMMAND(0x04),
+        SEQ_BUSY,
 
-    EPD_2in7_SendCommand(0x04);
-    EPD_2in7_ReadBusy();
+        SEQ_COMMAND(0x00,              //panel setting
+            0xbf),                     //KW-BF   KWR-AF	BWROTP 0f
 
-    EPD_2in7_SendCommand(0x00);			//panel setting
-    EPD_2in7_SendData(0xbf);		//KW-BF   KWR-AF	BWROTP 0f
+        SEQ_COMMAND(0x30,              //PLL setting
+            0x90),                     //100hz
 
-    EPD_2in7_SendCommand(0x30);			//PLL setting
-    EPD_2in7_SendData (0x90);      	//100hz
+        SEQ_COMMAND(0x61,              //resolution setting
+            0x00,                      //176
+            0xb0,
+            0x01,                      //264
+            0x08),
 
-    EPD_2in7_SendCommand(0x61);			//resolution setting
-    EPD_2in7_SendData (0x00);		//176
-    EPD_2in7_SendData (0xb0);
-    EPD_2in7_SendData (0x01);		//264
-    EPD_2in7_SendData (0x08);
+        SEQ_COMMAND(0x82, 0x12),       //vcom_DC setting
 
-    EPD_2in7_SendCommand(0x82);			//vcom_DC setting
-    EPD_2in7_SendData (0x12);
-
-    EPD_2in7_SendCommand(0X50);			//VCOM AND DATA INTERVAL SETTING
-    EPD_2in7_SendData(0x97);
+        SEQ_COMMAND(0X50, 0x97),       //VCOM AND DATA INTERVAL SETTING
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_2in7_Ops);
 }
 
 /******************************************************************************
@@ -610,9 +579,11 @@ parameter:
 ******************************************************************************/
 void EPD_2IN7_Sleep(void)
 {
-    EPD_2in7_SendCommand(0X50);
-    EPD_2in7_SendData(0xf7);
-    EPD_2in7_SendCommand(0X02);  	//power off
-    EPD_2in7_SendCommand(0X07);  	//deep sleep
-    EPD_2in7_SendData(0xA5);
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0X50, 0xf7),
+        SEQ_COMMAND(0X02),       //power off
+        SEQ_COMMAND(0X07, 0xA5), //deep sleep
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_2in7_Ops);
 }
