@@ -1445,6 +1445,51 @@ function withoutComments(text: string): string {
   return text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"\x60\\])\/\/.*$/gm, '$1')
 }
 
+/**
+ * The key of the app when the graph is exactly the three nodes a scene that
+ * is one app stands for (utils/sceneApp.ts `sceneAppNodes` /
+ * `sceneAppEdges`, scene_app.nim; test_scene_app.nim holds the two to the
+ * same pixels), else ''. The converter's alone: no runtime and no plane takes
+ * a graph for one app by its shape (docs/graph-to-app.md "A graph that is one
+ * app"). Exactly is by what the graph does, as this file reads it: the ids,
+ * the places, an edge's type are the editor's; a node's data is its keyword
+ * and its config and nothing else (a name is not); the app's config is
+ * empty; the image node stretches and blends as it does unsaid (`normal`).
+ */
+function standsForOneApp(rawNodes: any[], rawEdges: any[]): string {
+  if (rawNodes.length !== 3 || rawEdges.length !== 2) return ''
+  const only = (data: any, keys: string[]): boolean => Object.keys(data).every((key) => keys.indexOf(key) >= 0)
+  const empty = (value: any): boolean => value === undefined || (isObject(value) && Object.keys(value).length === 0)
+  let event: any = null
+  let app: any = null
+  let image: any = null
+  for (const node of rawNodes) {
+    if (!isObject(node) || !isObject(node.data) || typeof node.id !== 'string') return ''
+    const data = node.data
+    if (node.type === 'event' && data.keyword === 'render' && only(data, ['keyword']) && !event) event = node
+    else if (node.type === 'app' && data.keyword === 'render/image' && !image) {
+      const config = data.config
+      if (!only(data, ['keyword', 'config']) || !isObject(config) || !only(config, ['placement', 'blendMode'])) return ''
+      if (config.placement !== 'stretch' || ['', 'normal', undefined].indexOf(config.blendMode) < 0) return ''
+      image = node
+    } else if (node.type === 'app' && typeof data.keyword === 'string' && /^[^/]+$/.test(data.keyword) && !app) {
+      if (!only(data, ['keyword', 'config']) || !empty(data.config)) return ''
+      app = node
+    } else return ''
+  }
+  if (!event || !app || !image || event.id === app.id || app.id === image.id || event.id === image.id) return ''
+  const edge = (source: string, sourceHandle: string, targetHandle: string): boolean =>
+    rawEdges.some(
+      (e) =>
+        isObject(e) &&
+        e.source === source &&
+        e.target === image.id &&
+        e.sourceHandle === sourceHandle &&
+        e.targetHandle === targetHandle
+    )
+  return edge(event.id, 'next', 'prev') && edge(app.id, 'fieldOutput', 'fieldInput/image') ? app.data.keyword : ''
+}
+
 /** values.nim `eventFilterValue`. */
 function filterValue(value: any): string {
   if (value === undefined) return ''
@@ -1502,6 +1547,20 @@ export function graphToApp(scene: any): GraphToAppResult {
     Object.prototype.hasOwnProperty.call(ownApps, keyword) &&
     isObject(ownApps[keyword]) &&
     isObject(ownApps[keyword].sources)
+
+  // A graph that is exactly what a scene that is one app stands for is
+  // written as that scene: the app as it is, no helpers and no glue.
+  const single = standsForOneApp(rawNodes, rawEdges)
+  if (single && isOwn(single) && MAIN_FILES.some((name) => typeof ownApps[single].sources[name] === 'string')) {
+    const written: Record<string, any> = {}
+    for (const key of Object.keys(scene)) {
+      if (key !== 'nodes' && key !== 'edges' && key !== 'apps' && key !== 'app') written[key] = scene[key]
+    }
+    written.app = single
+    written.apps = { [single]: ownApps[single] }
+    notes.push('The graph is the three nodes a scene that is one app stands for: written as that app (docs/scene-apps.md).')
+    return { scene: written, problems, notes }
+  }
 
   // The nodes and the edges, read as the scene compiler's `sceneGraph` read them.
   const nodes: GraphNode[] = []
