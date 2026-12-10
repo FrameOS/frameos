@@ -177,31 +177,6 @@
       "flags": ["assets"]
     },
     {
-      "name": "an app that calls frameos.screenshot runs a browser on the frame: shell",
-      "scene": {"id": "s", "nodes": [{"id": "a", "type": "app", "data": {"keyword": "myApp"}}], "edges": [], "apps": {"myApp": {"sources": {"app.tsx": "export function get(app) { const shot = frameos . screenshot (app.state.url, { persistSession: true }); return shot.image }"}}}},
-      "flags": ["shell"]
-    },
-    {
-      "name": "a scene that is one app asks for the browser its app runs",
-      "scene": {"id": "s", "app": "shot", "apps": {"shot": {"sources": {"app.tsx": "export function get(app) { return frameos.screenshot(app.state.url).image }", "config.json": "{\"name\": \"Page\", \"permissions\": [\"shell\"]}"}}}},
-      "flags": ["shell"]
-    },
-    {
-      "name": "a list without \"shell\" does not give it, whatever the code says (a save refills it)",
-      "scene": {"id": "s", "nodes": [{"id": "a", "type": "app", "data": {"keyword": "myApp"}}], "edges": [], "apps": {"myApp": {"sources": {"app.ts": "export function get(app) { return frameos.screenshot(app.state.url).image }", "config.json": "{\"name\": \"Page\", \"permissions\": []}"}}}},
-      "flags": []
-    },
-    {
-      "name": "the call written so that a runtime without it answers nothing is the same call",
-      "scene": {"id": "s", "nodes": [{"id": "a", "type": "app", "data": {"keyword": "myApp"}}], "edges": [], "apps": {"myApp": {"sources": {"app.tsx": "export function get(app) { const shot = frameos.screenshot?.(app.state.url); return shot?.image }"}}}},
-      "flags": ["shell"]
-    },
-    {
-      "name": "the word alone is no call: a picture an app calls its screenshot asks for nothing",
-      "scene": {"id": "s", "nodes": [{"id": "a", "type": "app", "data": {"keyword": "myApp"}}], "edges": [], "apps": {"myApp": {"sources": {"app.ts": "const screenshot = (url) => frameos.fetchImage(url); export function get(app) { return screenshot(app.state.url) }"}}}},
-      "flags": []
-    },
-    {
       "name": "a config.json with a comment is not one: it shows as asking for everything a JavaScript app can be given",
       "scene": {"id": "s", "nodes": [{"id": "a", "type": "app", "data": {"keyword": "myApp"}}], "edges": [], "apps": {"myApp": {"sources": {"app.ts": "export function get() { return globalThis['jsFrame']('read', '') }", "config.json": "{\n  // only a lenient parser reads this\n  \"permissions\": [\"frame\"]\n}\n"}}}},
       "flags": ["assets", "assets-write", "frame", "code", "store"]
@@ -407,27 +382,6 @@
       "code": "frameos.loadAssetImage('/media/usb/one.jpg')",
       "config": "{\n  \"name\": \"Photos\",\n  \"permissions\": [\n    \"files\"\n  ]\n}\n",
       "expect": "{\n  \"name\": \"Photos\",\n  \"permissions\": [\n    \"assets\"\n  ]\n}\n"
-    },
-    {
-      "name": "frameos.screenshot is asked for as \"shell\"",
-      "afterMigration": true,
-      "code": "const shot = frameos.screenshot(url, { persistSession })",
-      "config": "{\n  \"name\": \"Page\",\n  \"permissions\": []\n}\n",
-      "expect": "{\n  \"name\": \"Page\",\n  \"permissions\": [\n    \"shell\"\n  ]\n}\n"
-    },
-    {
-      "name": "frameos.screenshot?.( is asked for as \"shell\" too",
-      "afterMigration": true,
-      "code": "const shot = frameos.screenshot ?. (url)",
-      "config": "{\n  \"name\": \"Page\",\n  \"permissions\": []\n}\n",
-      "expect": "{\n  \"name\": \"Page\",\n  \"permissions\": [\n    \"shell\"\n  ]\n}\n"
-    },
-    {
-      "name": "\"shell\" in a list whose code takes no screenshot goes at a save: no call would use it",
-      "afterMigration": true,
-      "code": "export function get() { return 'shell' }",
-      "config": "{\n  \"name\": \"Page\",\n  \"permissions\": [\n    \"shell\"\n  ]\n}\n",
-      "expect": "{\n  \"name\": \"Page\",\n  \"permissions\": []\n}\n"
     }
   ]
 }

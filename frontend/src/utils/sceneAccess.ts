@@ -232,10 +232,6 @@ const storeCallPattern = /\bframeos\s*\.\s*storeAction\s*\(/
 // `storage: "files"` on listAssets or loadAssetImage: a folder anywhere on the frame, by its whole path. The frame
 // gives it only to a call that says so, so the code is where it is read from, like every other permission.
 const filesStoragePattern = /\bstorage\s*:\s*(["'`])files\1/
-// `frameos.screenshot(...)`: a headless Chromium run on the frame, the Chromium screenshot app's own capture. The
-// frame gives it to an app whose list has "shell", and loads no such scene from a cloud (cloud/scene_guard.nim).
-// Also as `frameos.screenshot?.(...)`, how the scene guide writes it: a runtime with no browser has no such call.
-const screenshotCallPattern = /\bframeos\s*\.\s*screenshot\s*(?:\?\.\s*)?\(/
 const literalStreamModePattern = /^\\?(["'`])([rwa])\\?\1$/
 
 /**
@@ -387,7 +383,6 @@ function detectSources(sources: Record<string, string>, cacheKey: object | null)
   let readCall: string | null = null
   let writeCall: string | null = null
   let shell = false
-  let screenshot = false
   let frame = false
   let codeCall = false
   let storeCall = false
@@ -404,7 +399,6 @@ function detectSources(sources: Record<string, string>, cacheKey: object | null)
     codeCall = codeCall || codeCallPattern.test(text)
     storeCall = storeCall || storeCallPattern.test(text)
     anyFile = anyFile || filesStoragePattern.test(text)
-    screenshot = screenshot || screenshotCallPattern.test(text)
     readCall = readCall ?? assetReadCallPattern.exec(text)?.[1] ?? null
     writeCall = writeCall ?? assetWriteCallPattern.exec(text)?.[1] ?? null
     for (const stream of text.matchAll(assetStreamPattern)) {
@@ -420,10 +414,6 @@ function detectSources(sources: Record<string, string>, cacheKey: object | null)
   if (shell) {
     found.push('shell')
     reasons.push('its Nim code runs processes')
-  }
-  if (screenshot) {
-    found.push('shell')
-    reasons.push('calls frameos.screenshot')
   }
   if (anyFile) {
     found.push('files')

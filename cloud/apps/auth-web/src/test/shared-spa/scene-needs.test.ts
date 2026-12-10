@@ -5,7 +5,6 @@ import { readdirSync, readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { sceneFitsFrame, sceneNeeds } from "../../../../../../frontend/src/utils/sceneNeeds";
-import { sceneAccessFlags } from "../../../../../../frontend/src/utils/sceneAccess";
 import {
   storeKindCountsOf,
   storeShelfCountsOf,
@@ -80,11 +79,6 @@ describe("scene needs", () => {
     expect(needsOf("Weather")).toEqual(["round"]);
     // A camera's still is a video frame (frameos.videoFrame), no shell command: a Pi with ffmpeg, cloud-managed or not.
     expect(needsOf("Webcam RSTP")).toEqual(["video"]);
-    // A web page's screenshot is a browser run on the frame (frameos.screenshot): its app asks for "shell", and
-    // that flag is the Linux need, as the store works it out at publish (detectSceneNeeds).
-    const chromium = JSON.parse(readFileSync(join(samples, "Chromium Screenshot", "scenes.json"), "utf8"));
-    expect(sceneAccessFlags(chromium)).toEqual(["shell"]);
-    expect(sceneNeeds(chromium, sceneAccessFlags(chromium))).toEqual(["buttons", "linux"]);
     expect(needsOf("Windows 98 layout")).not.toContain("fast");
     // Round: the clocks lay out in the circle, a photo fills it, a layout says nothing.
     expect(needsOf("Analog clock face")).toContain("round");

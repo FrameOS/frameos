@@ -39,9 +39,7 @@ NETWORK_APPS = {
     "unsplash", "immich", "googlePhotos", "openaiImage", "haSensor",
     "weatherPanels", "birdJournal", "flightRadar", "xkcd", "splitAgenda",
 }
-# "screenshot" is the Chromium screenshot sample's own app: frameos.screenshot is
-# a browser on a Linux frame, and null in the wasm runtime.
-HOST_ONLY_APPS = {"chromiumScreenshot", "rstpSnapshot", "screenshot"}
+HOST_ONLY_APPS = {"chromiumScreenshot", "rstpSnapshot"}
 
 WIDTH, HEIGHT = 800, 480
 

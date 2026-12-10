@@ -355,46 +355,55 @@ export const frameosDeclarations = `declare const frameos: {
    * device short of memory, which is then made again when it is wanted (FrameOS 2026.12.3+). */
   keepImage(image: FrameOSImageRef | { image: FrameOSImageRef | null } | null): boolean;
   /**
-   * Draws a picture the app holds ({ keep: true }) into the canvas of this render: its rectangle part ([x, y, width,
-   * height] in the picture's pixels; the whole picture without one) stretched over the rectangle box of the canvas
-   * (in the app's pixels; the whole canvas without one). Nothing is decoded and no second picture is made, so it is
-   * what a view that moves over a photo is drawn with, frame after frame (the Slideshow with motion sample). What
-   * comes back is the canvas with the picture there, to return or to draw on, as a boxed fetchImage gives it; null
-   * where there is no canvas (an event, init()) or no such picture (FrameOS 2026.12.3+).
-   * With a placement the picture is placed in the box as the Render Image app places it, at its own size unless the
-   * placement scales it: "cover", "contain", "stretch", "center", a corner or a side ("top-left", "top-center",
-   * "top-right", "center-left", "center-right", "bottom-left", "bottom-center", "bottom-right") or "tiled", moved by
-   * offsetX and offsetY (the panel's pixels), under a blend mode ("normal", "overwrite", "darken", "multiply",
-   * "color-burn", "lighten", "screen", "color-dodge", "overlay", "soft-light", "hard-light", "difference",
-   * "exclusion", "hue", "saturation", "color", "luminosity", "mask", "inverse-mask", "exclude-mask"), and fitted
-   * into the panel's colors where it landed (fit: false leaves it as drawn). into draws it in a picture of the
-   * app's own (frameos.picture, a canvas it made) in place of the canvas of this render, and that picture comes back.
+   * Draws a picture the app holds into target: a picture of the app's own (frameos.picture, a canvas it made), or
+   * the canvas of this render where target is null (FrameOS 2026.12.3+). Without a fit, its rectangle part ([x, y,
+   * width, height] in the picture's pixels; the whole picture without one) stretched over the rectangle box of the
+   * target (in the app's pixels; all of it without one): nothing is decoded and no second picture is made, so it is
+   * what a view that moves over a photo is drawn with, frame after frame (the Ken Burns slideshow sample). With a
+   * fit the picture is placed in the box as the Render Image app places it, at its own size unless the fit scales
+   * it: "cover", "contain", "stretch", "center", a corner or a side ("top-left", "top-center", "top-right",
+   * "center-left", "center-right", "bottom-left", "bottom-center", "bottom-right") or "tiled", moved by offsetX
+   * and offsetY (the panel's pixels), under a blend mode ("normal", "overwrite", "darken", "multiply", "color-burn",
+   * "lighten", "screen", "color-dodge", "overlay", "soft-light", "hard-light", "difference", "exclusion", "hue",
+   * "saturation", "color", "luminosity", "mask", "inverse-mask", "exclude-mask"). Either way it is fitted into
+   * the panel's colors where it landed (autoFit: false leaves it as drawn). What comes back is the target (for null,
+   * the canvas of this render, to return or to draw on, as a boxed fetchImage gives it); null where there is no
+   * canvas (an event, init()) or no such picture.
    */
   placeImage(
+    target: FrameOSCanvasRef | FrameOSImageRef | null,
     image: FrameOSImageRef | { image: FrameOSImageRef | null } | null,
     options?: {
       part?: [number, number, number, number];
       box?: [number, number, number, number];
-      placement?: string;
+      fit?: string;
       offsetX?: number;
       offsetY?: number;
       blend?: string;
-      fit?: boolean;
-      into?: FrameOSImageRef;
+      autoFit?: boolean;
     }
   ): FrameOSImageRef | null;
   /**
-   * A picture of this render for the app to draw into (frameos.text, clear, fade, draw, placeImage with into) and
-   * place or return (FrameOS 2026.12.3+): width x height in the panel's pixels (as large as the canvas of this
-   * render without), filled with color at opacity, clear without a color. It is gone with the render unless it is
-   * what the app returns: a canvas with a key is the one that stays.
+   * A picture of this render for the app to draw into (frameos.text, clear, fade, draw, placeImage) and place or
+   * return (FrameOS 2026.12.3+): width x height in the panel's pixels (as large as the canvas of this render without),
+   * filled with color at opacity, clear without a color. It is gone with the render unless it is what the app returns
+   * or keeps (frameos.keepImage): a canvas with a key is the one that stays.
    */
-  picture(width?: number, height?: number, color?: string, opacity?: number): FrameOSImageRef | null;
+  picture(options?: {
+    width?: number;
+    height?: number;
+    color?: string;
+    opacity?: number;
+  }): FrameOSImageRef | null;
   /**
    * A copy of a picture the app holds, turned about its middle by rotate degrees (in a picture as large as the
-   * turned one needs) and made clearer by opacity (0 to 1): the picture copied is left as it was.
+   * turned one needs) and made clearer by opacity (0 to 1), as the Rotate image and Opacity apps do (FrameOS
+   * 2026.12.3+): the picture copied is left as it was.
    */
-  picture(image: FrameOSImageRef, options?: { rotate?: number; opacity?: number }): FrameOSImageRef | null;
+  copyImage(image: FrameOSImageRef | { image: FrameOSImageRef | null } | null, options?: {
+    rotate?: number;
+    opacity?: number;
+  }): FrameOSImageRef | null;
   /**
    * The app's canvas called key: a picture it draws into and shows as an img's src. Made and filled with
    * color (white) the first time, or when the size changes; the same picture every render while the interpreter
@@ -411,28 +420,37 @@ export const frameosDeclarations = `declare const frameos: {
    */
   canvas(): FrameOSImageRef | null;
   /**
-   * Draws SVG (JSX: <line>, <circle>, <path>, <polyline>, <g>, an <svg viewBox>; or markup) into a canvas, over what
-   * is there. Also into a picture fetchImage or loadAssetImage returned this render or the app keeps, and into the
-   * canvas of this render (frameos.canvas()), before the app returns it (FrameOS 2026.12.3+): a caption over a photo,
-   * drawn where the photo is, with no second canvas. There JSX in a <div> is a UI, laid out over the whole picture by
-   * its classes (a band along the bottom, the caption in it); its handlers do nothing. With a box the content is drawn
-   * in that rectangle as it would be in a picture of its size; fit there is the frame's automatic fit of a picture
-   * into the panel's colors, over what was drawn.
+   * Draws SVG (JSX: <line>, <circle>, <path>, <polyline>, <g>, an <svg viewBox>; or markup) into target, over what is
+   * there: a canvas, a picture fetchImage or loadAssetImage returned this render or the app keeps, or the canvas of
+   * this render (frameos.canvas()), before the app returns it (FrameOS 2026.12.3+): a caption over a photo, drawn
+   * where the photo is, with no second canvas. There JSX in a <div> is a UI, laid out over the whole picture by its
+   * classes (a band along the bottom, the caption in it); its handlers do nothing. With a box the content is drawn in
+   * that rectangle as it would be in a picture of its size. autoFit (false by default: what is drawn is left as
+   * drawn) is the frame's automatic fit of a picture into the panel's colors, over what was drawn.
    */
   draw(
-    canvas: FrameOSCanvasRef | FrameOSImageRef,
+    target: FrameOSCanvasRef | FrameOSImageRef,
     content: FrameOSElement | string,
-    options?: { box?: [number, number, number, number]; fit?: boolean }
+    options?: {
+      box?: [number, number, number, number];
+      autoFit?: boolean;
+    }
   ): boolean;
-  /** Fills a canvas with color (white by default), or the rectangle box of it (FrameOS 2026.12.3+). */
-  clear(canvas: FrameOSCanvasRef | FrameOSImageRef, color?: string, box?: [number, number, number, number]): boolean;
   /**
-   * Makes what is in a canvas, or in the rectangle box of it, clearer: every pixel's opacity multiplied by opacity
-   * (0 to 1), as the Opacity app does (FrameOS 2026.12.3+).
+   * Fills target with color (white by default), or the rectangle box of it (FrameOS 2026.12.3+; clear(target, color)
+   * as before).
    */
-  fade(canvas: FrameOSCanvasRef | FrameOSImageRef, opacity: number, box?: [number, number, number, number]): boolean;
+  clear(target: FrameOSCanvasRef | FrameOSImageRef, options?: string | { color?: string; box?: [number, number, number, number] }): boolean;
   /**
-   * Draws text into a canvas (the canvas of this render, one the app made), or into a box of it, as the Text app
+   * Makes what is in target, or in the rectangle box of it, clearer: every pixel's opacity multiplied by opacity (0
+   * to 1), as the Opacity app does (FrameOS 2026.12.3+).
+   */
+  fade(target: FrameOSCanvasRef | FrameOSImageRef, options: {
+    opacity: number;
+    box?: [number, number, number, number];
+  }): boolean;
+  /**
+   * Draws text into target (the canvas of this render, a canvas or picture the app made), or into a box of it, as the Text app
    * does (FrameOS 2026.12.3+): set by its position and vAlign inside its padding, made smaller until it fits
    * (overflow "fit-bounds", the default; "visible" keeps its size), with a line around its letters (borderWidth, 0
    * for none). Its sizes are multiplied by the frame's render scale (the app's pixels in a .tsx app), a canvas of
@@ -440,7 +458,7 @@ export const frameosDeclarations = `declare const frameos: {
    * No UI is laid out for it: a label or a caption costs a fraction of what JSX does on an ESP32. For anything a
    * finger presses, or laid out with other things, write JSX.
    */
-  text(canvas: FrameOSCanvasRef | FrameOSImageRef, options: FrameOSTextOptions): boolean;
+  text(target: FrameOSCanvasRef | FrameOSImageRef, options: FrameOSTextOptions): boolean;
   /**
    * With the options alone: the text as a picture of this render of its own, cropped to its letters and the line
    * around them (FrameOS 2026.12.3+), set as it would be in a room as large as box (the canvas of this render
@@ -451,17 +469,17 @@ export const frameosDeclarations = `declare const frameos: {
    * The cells of a grid over the canvas of this render, or over a box of it, as the Split app cuts them (FrameOS
    * 2026.12.3+): [x, y, width, height] each, row by row, in the app's pixels and each a whole number of the panel's.
    * gap ("10" or "10 20": between columns, between rows) and margin ("10", "10 20" or all four, top first) are
-   * multiplied by the frame's render scale; widthRatios and heightRatios ("2 1 1") share the room out. A cell is the box of what is drawn in
-   * it. null for a grid that is none.
+   * multiplied by the frame's render scale; widthRatios and heightRatios ("2 1 1") share the room out. A cell is the
+   * box of what is drawn in it. null for a grid that is none.
    */
-  split(options: {
+  splitBox(options: {
+    box?: [number, number, number, number];
     rows?: number;
     columns?: number;
     gap?: string | number;
     margin?: string | number;
     widthRatios?: string;
     heightRatios?: string;
-    box?: [number, number, number, number];
   }): [number, number, number, number][] | null;
   /**
    * The app's video called key (FrameOS 2026.11.15+, docs/video.md): show it with <img src={video}> sized by its
@@ -519,21 +537,6 @@ export const frameosDeclarations = `declare const frameos: {
       headers?: Record<string, string>;
     }
   ): { image: FrameOSImageRef | null; width?: number; height?: number; error?: string };
-  /**
-   * A web page as a picture (FrameOS 2026.12.3+): a headless Chromium on the frame opens url at width x height (the
-   * canvas's size by default) and its screenshot comes back as { image, width, height }, or { image: null, error }.
-   * persistSession keeps the browser's cookies between calls; lowMemory skips the check for 1 GB of RAM; keep holds
-   * the picture for later renders as fetchImage's keep does. For an app
-   * whose config.json permissions have "shell", on a Raspberry Pi: the first call installs the browser (minutes),
-   * every call takes seconds, and the render waits for it. null on an ESP32 and in the preview, where no browser
-   * runs. A frame managed by FrameOS Cloud loads no scene that asks for "shell". soft says the browser or the
-   * capture failed and not the request (a browser that did not start, a capture that left no picture): keep what was
-   * drawn before, where an address that may not be opened or a page that timed out is worth saying.
-   */
-  screenshot(
-    url: string,
-    options?: { width?: number; height?: number; persistSession?: boolean; lowMemory?: boolean; keep?: boolean }
-  ): { image: FrameOSImageRef | null; width?: number; height?: number; error?: string; soft?: boolean } | null;
   /**
    * The 8-bit palette mode, to return from get() (FrameOS 2026.11.8+): width x height cells, a byte each, rows top to
    * bottom, each an index into palette (up to 256 0xRRGGBB colors; past its end, black) drawn as a pixelSize square.

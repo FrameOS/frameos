@@ -11,7 +11,7 @@
 ##   other (utils/sceneAccess.ts, docs/scene-access-fixtures.json);
 ## - a kept picture whole, in its own shape, as small as still covers a size
 ##   (`whole`);
-## - `frameos.placeImage(picture, {part, box})`: part of a kept picture
+## - `frameos.placeImage(null, picture, { part, box })`: part of a kept picture
 ##   resampled into the canvas, by the resampler Zoom & pan drew with.
 ##
 ## And what an app needs to do all a graph's Local Image node did: a file's
@@ -143,14 +143,14 @@ export function get(app, context) {
     const options = {}
     if (s.part) options.part = s.part
     if (s.box) options.box = s.box
-    const canvas = frameos.placeImage(kept, options)
+    const canvas = frameos.placeImage(null, kept, options)
     frameos.setState('answer', canvas ? [canvas.width, canvas.height] : null)
     // The canvas is one whoever is asked for it.
     if (s.mark) frameos.draw(canvas, '<rect x="0" y="0" width="10" height="10" fill="#ffffff" />')
     return canvas || <div className="w-full h-full" />
   }
   if (s.ask === 'placeNothing') {
-    frameos.setState('answer', [frameos.placeImage(null), frameos.placeImage({ __frameosType: 'imageRef', id: 9999 })])
+    frameos.setState('answer', [frameos.placeImage(null, null), frameos.placeImage(null, { __frameosType: 'imageRef', id: 9999 })])
     return <div className="w-full h-full" />
   }
   const loaded = s.ask === 'load' ? frameos.loadAssetImage(s.path, { fit: 'cover', ...where }) : null

@@ -398,14 +398,6 @@ the resampler Zoom & pan already had in the image, its line in the prelude,
 and the branch that decodes a kept picture whole. The `"files"` storage and
 the canvas a host makes when none is offered are not in the image.
 
-A call an ESP32 does not have still costs its line in the prelude, which is
-one text for every runtime: `frameos.screenshot` (a browser on a Linux
-frame) added +96 bytes (2026-12-08: 3,459,072 against 3,458,976, +112 on
-the S31), the entry that answers `null` where the native is not registered.
-Its options are read in the native for that reason: packed into an array by
-the prelude they would have been bytecode in every image. `frameos.videoFrame`'s
-`timeout` added none.
-
 ## Elements
 
 | Element | What it is |
@@ -757,9 +749,9 @@ to show, with the calls the built-in apps are made of (FrameOS 2026.12.3+):
 ```ts
 export function get(app) {
   const canvas = frameos.canvas() // no key: the canvas of this render
-  const [photo, caption] = frameos.split({ rows: 2, heightRatios: '4 1', gap: 8, margin: 8 })
+  const [photo, caption] = frameos.splitBox({ rows: 2, heightRatios: '4 1', gap: 8, margin: 8 })
   frameos.fetchImage(app.config.url, { fit: 'cover', box: photo })
-  frameos.clear(canvas, '#101010', caption)
+  frameos.clear(canvas, { color: '#101010', box: caption })
   frameos.text(canvas, { text: app.state.title, box: caption, fontSize: 24 })
   return canvas
 }
@@ -771,10 +763,19 @@ export function get(app) {
   `null` where nothing is being drawn (an event, `init()`).
 - **A box** is `[x, y, width, height]` in the app's pixels (the panel's
   divided by the render scale in a `.tsx` or `.jsx` app, the panel's own in
-  any other), cut to the canvas. Every call below takes one, and draws over
-  the whole canvas without. A canvas of the app's own (`frameos.canvas(key,
-  …)`) takes the same calls, a box there in that canvas's pixels.
-- **`frameos.text(canvas, { text, box, … })`** is the Text app's own code
+  any other), cut to the canvas. Every call below takes one as its `box`
+  option, and draws over the whole canvas without. A canvas of the app's own
+  (`frameos.canvas(key, …)`) takes the same calls, a box there in that
+  canvas's pixels.
+- **One shape for every call**: what is drawn into comes first (the
+  target: the canvas of this render, a canvas or a picture of the app's
+  own), then one options object. The words are the same everywhere: `box`
+  the rectangle, `fit` the placement (`"cover"`, `"contain"`, …, as
+  fetchImage's), `autoFit` the frame's fit into the panel's colors,
+  `color`, `opacity`. The calls are one native (`jsPaint` in
+  `js_runtime/app_runtime.nim`, the options read where they lie), so a call
+  added here is a case there and a reader of the same words.
+- **`frameos.text(target, { text, box, … })`** is the Text app's own code
   (`utils/text.nim` `drawTextIn`, which is that app's `run`): `position` and
   `vAlign` inside `padding`, `fontSize`, `fontColor`, `font`, a line around
   the letters (`borderColor`, `borderWidth`), `offsetX` / `offsetY`,
@@ -787,26 +788,29 @@ export function get(app) {
   it keeps inside the circle. The layout of a text is kept while the text, its options and its
   room stay the same (16 of them), so a clock that changes once a minute
   sets its text once a minute.
-- **`frameos.split({ rows, columns, gap, margin, widthRatios, heightRatios,
-  box })`** answers the cells of a grid, row by row, as the Split app cuts
+- **`frameos.splitBox({ box, rows, columns, gap, margin, widthRatios,
+  heightRatios })`** answers the cells of a grid, row by row, as the Split app cuts
   them (`utils/split_cells.nim`): each a whole number of the panel's pixels,
   the last of a row or column what is left, `gap` and `margin` multiplied by
   the render scale as text's sizes are. It draws nothing: a cell is the
   `box` of what goes there, and of a grid inside it.
-- **`frameos.draw(canvas, content, { box, fit })`** draws SVG (JSX or
+- **`frameos.draw(target, content, { box, autoFit })`** draws SVG (JSX or
   markup) in the box as it would be drawn in a picture of that size, over
-  what is there; `frameos.clear(canvas, color, box)` fills it.
+  what is there; `frameos.clear(target, { color, box })` fills it
+  (`clear(target, color)` as before).
 - **A picture goes in with a `box`**: `fetchImage` and `loadAssetImage`
   decode into it, `placeImage` resamples a kept picture into it.
-- **`frameos.placeImage(picture, { placement, offsetX, offsetY, blend, box,
-  into })`** places a picture as the Render Image app does, by that app's
+- **`frameos.placeImage(target, picture, { fit, offsetX, offsetY, blend,
+  box, part, autoFit })`** places a picture as the Render Image app does, by that app's
   own code (`utils/place_image.nim`): `cover`, `contain`, `stretch`,
   `center`, a corner or a side, `tiled`; moved by the offsets, in the
   panel's pixels; under a blend mode (`multiply`, `screen`, `mask`,
   `inverse-mask`, … the app's list); fitted into the panel's colors where it
-  landed, unless `fit: false`. `into` is a picture of the app's own to place
-  it in, in the canvas's stead, and what comes back.
-- **`frameos.picture(width, height, color, opacity)`** is a picture of this
+  landed, unless `autoFit: false`. The target is a picture of the app's own,
+  or null for the canvas of this render; it is what comes back. Without a
+  `fit`, the rectangle `part` of the picture is stretched over the box (a
+  view that moves over a photo).
+- **`frameos.picture({ width, height, color, opacity })`** is a picture of this
   render of the app's own, as the New image app makes one
   (`utils/image.nim` `filledImage`): the panel's pixels, the canvas's size
   without one, clear without a color. One that render memory has no room
@@ -817,11 +821,11 @@ export function get(app) {
   `box` there in the app's pixels, text at the render scale, as in the
   canvas), and it is placed with `placeImage` or returned. It is gone with
   the render: what stays between renders is a canvas with a key.
-  `frameos.picture(picture, { rotate, opacity })` is a copy of a picture
+  `frameos.copyImage(picture, { rotate, opacity })` is a copy of a picture
   turned about its middle (the Rotate image app's `rotatedImage`) and made
-  clearer; `frameos.fade(canvas, opacity, box)` makes what is in a canvas or
-  a box of it clearer in place (the Opacity app's).
-- **`frameos.text(options)`**, with no canvas, is the Text app asked for its
+  clearer; `frameos.fade(target, { opacity, box })` makes what is in a
+  target or a box of it clearer in place (the Opacity app's).
+- **`frameos.text(options)`**, with no target, is the Text app asked for its
   value (`utils/text.nim` `textPicture`): the text set as it would be in a
   room as large as `box` (the canvas without one), in a picture of its own
   cropped to its letters and the line around them.
@@ -835,7 +839,7 @@ export function get(app) {
   (`colors.autoFit`) is the app's to place once it takes the canvas
   (`ExecutionContext.fitByApp`): a picture is fitted in its box as it is
   placed (`fitPlaced`: a boxed fetch, `placeImage`, and `frameos.draw` with
-  `fit: true` for an SVG that is a picture), and text, fills and plain
+  `autoFit: true` for an SVG that is a picture), and text, fills and plain
   drawing are left as drawn, as a graph's nodes left them. An app that
   returns one whole picture, or a UI, without `frameos.canvas()` is fitted
   whole as before.

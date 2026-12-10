@@ -292,7 +292,7 @@ suite "a picture a render made, kept (frameos.keepImage)":
     let makes = 0
     export function get(app) {
       if (!mine || !frameos.hasImage(mine)) {
-        mine = frameos.picture(30, 20, '#ff0000')
+        mine = frameos.picture({ width: 30, height: 20, color: '#ff0000' })
         makes++
         frameos.setState('kept', [frameos.hasImage(mine), frameos.keepImage(mine), frameos.hasImage(mine), frameos.keepImage(mine)])
       }
@@ -371,7 +371,7 @@ suite "a picture a render made, kept (frameos.keepImage)":
     # with it held; one that did not stay was made again at the next render.)
     let ui = newUi("""
       export function get(app) {
-        const mine = frameos.picture(600, 500, '#ff0000')
+        const mine = frameos.picture({ width: 600, height: 500, color: '#ff0000' })
         frameos.log('the picture is made')
         frameos.setState('kept', frameos.keepImage(mine))
         return <div className="bg-white" />
@@ -429,7 +429,7 @@ suite "a photo decoded into a picture of the app's own (into)":
     let makes = 0
     export function get(app) {
       if (!mine || !frameos.hasImage(mine)) {
-        const room = frameos.picture(60, 40)
+        const room = frameos.picture({ width: 60, height: 40 })
         const got = MAKE
         const photo = got && (got.image || (got.id ? got : null))
         makes++

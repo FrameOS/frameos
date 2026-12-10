@@ -15,7 +15,7 @@ This script writes
 
 and refuses when frontend/src/utils/sceneAccess.ts would not detect a
 permission the table lists for a call (the `assets`, `assets-write`, `frame`,
-`code`, `store` and `shell` tags are found by those calls' names). The runtime's own
+`code` and `store` tags are found by those calls' names). The runtime's own
 objects are held to the table by
 frameos/src/frameos/js_runtime/tests/test_frameos_api_table.nim.
 
@@ -41,7 +41,7 @@ KINDS = {
     "string", "number", "boolean", "json", "object", "array", "image", "canvas", "video", "stream",
     "typedArray", "element", "promise", "void", "unknown", "any", "function", "class",
 }
-PERMISSIONS = {"assets", "assets-write", "frame", "code", "store", "shell", "settings"}
+PERMISSIONS = {"assets", "assets-write", "frame", "code", "store", "settings"}
 
 Member = dict[str, Any]
 
@@ -253,8 +253,6 @@ def check_permissions(table: dict[str, Any]) -> None:
         "frame": names("frameCallPattern"),
         "code": names("codeCallPattern"),
         "store": names("storeCallPattern"),
-        # frameos.screenshot: a browser run on the frame.
-        "shell": names("screenshotCallPattern"),
     }
     for permission, found in detected.items():
         listed = by_permission.get(permission, set())

@@ -53,17 +53,6 @@ describe("declaredSceneGrants", () => {
     expect(grantsWidenedBy({ permissions: ["files"], settings: [] }, grants)).toEqual([]);
   });
 
-  it("an app with no list that calls frameos.screenshot asks for \"shell\": a browser run on the frame, red", () => {
-    const scene = appScene({ page: { "app.tsx": "export function get(app) { return frameos.screenshot(app.state.url).image }" } }, [
-      { data: { keyword: "page" }, id: "n", type: "app" },
-    ]);
-    const grants = declaredSceneGrants(scene);
-    expect(grants.permissions).toEqual(["shell"]);
-    expect(redPermissionsAsked(grants)).toEqual(["shell"]);
-    expect(grantsWidenedBy({ permissions: ["assets", "files"], settings: [] }, grants)).toEqual(["shell"]);
-    expect(grantsWidenedBy({ permissions: ["shell"], settings: [] }, grants)).toEqual([]);
-  });
-
   it("skips junk in a list, and an app no node runs asks for nothing whatever its file says", () => {
     const scene = appScene({
       broken: { "app.ts": "", "config.json": "{ not json" },

@@ -220,10 +220,10 @@ suite "the canvas of the render":
     var ui = newUi("""
       export function get() {
         const canvas = frameos.canvas()
-        const cells = frameos.split({ rows: 2, columns: 3, gap: '4 6', margin: '5 7 9 11', widthRatios: '2 1 1', heightRatios: '1 3' })
+        const cells = frameos.splitBox({ rows: 2, columns: 3, gap: '4 6', margin: '5 7 9 11', widthRatios: '2 1 1', heightRatios: '1 3' })
         frameos.setState('cells', cells)
-        cells.forEach((box, i) => frameos.clear(canvas, i % 2 ? '#ffffff' : '#ff0000', box))
-        frameos.setState('inner', frameos.split({ columns: 2, box: cells[4] }))
+        cells.forEach((box, i) => frameos.clear(canvas, { color: i % 2 ? '#ffffff' : '#ff0000', box: box }))
+        frameos.setState('inner', frameos.splitBox({ columns: 2, box: cells[4] }))
         return canvas
       }
     """, "tests/natives-split")
@@ -249,8 +249,8 @@ suite "the canvas of the render":
   test "a grid that is none is null, and one whose numbers are no numbers is logged":
     var ui = newUi("""
       export function get() {
-        frameos.setState('none', frameos.split({ rows: 0 }) === null)
-        frameos.setState('bad', frameos.split({ rows: 2, margin: 'wide' }) === null)
+        frameos.setState('none', frameos.splitBox({ rows: 0 }) === null)
+        frameos.setState('bad', frameos.splitBox({ rows: 2, margin: 'wide' }) === null)
         return frameos.canvas()
       }
     """, "tests/natives-split-none")
@@ -258,7 +258,7 @@ suite "the canvas of the render":
     discard ui.render(newImage(W, H))
     check ui.scene.state{"none"}.getBool()
     check ui.scene.state{"bad"}.getBool()
-    check logged.join("\n").contains("frameos.split failed")
+    check logged.join("\n").contains("frameos.splitBox failed")
 
   test "SVG drawn in a box is the SVG drawn in a picture of that size":
     const star = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><path d=\"M5 0 L10 10 L0 10 Z\" fill=\"#ffcc00\"/></svg>"
@@ -292,7 +292,7 @@ suite "the canvas of the render":
       let taps = 0
       export function get() {
         const canvas = frameos.canvas()
-        frameos.clear(canvas, '#ff0000', [0, 0, 120, 120])
+        frameos.clear(canvas, { color: '#ff0000', box: [0, 0, 120, 120] })
         frameos.text(canvas, { text: 'Under', box: [0, 0, 120, 120] })
         return (
           <div className="w-full h-full">
@@ -321,10 +321,10 @@ suite "the canvas of the render":
     var ui = newUi("""
       export function get() {
         const own = frameos.canvas('note', 100, 50, '#000000')
-        frameos.clear(own, '#0000ff', [50, 0, 50, 50])
+        frameos.clear(own, { color: '#0000ff', box: [50, 0, 50, 50] })
         frameos.text(own, { text: 'A', fontSize: 30, padding: 2, borderWidth: 0, box: [0, 0, 50, 50] })
         const canvas = frameos.canvas()
-        frameos.placeImage(own, { box: [10, 10, 100, 50] })
+        frameos.placeImage(null, own, { box: [10, 10, 100, 50] })
         return canvas
       }
     """, "tests/natives-own", sourceName = "app.tsx", renderScale = 2.0)
@@ -361,10 +361,10 @@ suite "the canvas of the render":
       let photo = null
       export function get() {
         photo = photo || frameos.canvas('photo', 64, 64, '#505050')
-        if (photo.fresh) frameos.clear(photo, '#a0a0a0', [0, 0, 32, 64])
+        if (photo.fresh) frameos.clear(photo, { color: '#a0a0a0', box: [0, 0, 32, 64] })
         const canvas = frameos.canvas()
-        frameos.clear(canvas, '#808080', [0, 0, 120, 120])
-        frameos.placeImage(photo, { box: [120, 0, 120, 120] })
+        frameos.clear(canvas, { color: '#808080', box: [0, 0, 120, 120] })
+        frameos.placeImage(null, photo, { box: [120, 0, 120, 120] })
         return canvas
       }
     """
@@ -391,7 +391,7 @@ suite "the canvas of the render":
     var ui = newUi("""
       export function get() {
         const whole = frameos.picture()
-        const big = frameos.picture(4000, 3000, '#ffffff')
+        const big = frameos.picture({ width: 4000, height: 3000, color: '#ffffff' })
         frameos.setState('whole', [whole.width, whole.height])
         frameos.setState('big', [big.width, big.height])
         return whole
@@ -454,9 +454,9 @@ suite "the canvas of the render":
       var ui = newUi("""
         export function get(app) {
           const c = app.config
-          const p = frameos.picture(60, 40, '#c08040', 0.75)
-          frameos.clear(p, '#3060ff', [10, 10, 20, 20])
-          return frameos.placeImage(p, { placement: c.placement, offsetX: c.dx, offsetY: c.dy, blend: c.blend })
+          const p = frameos.picture({ width: 60, height: 40, color: '#c08040', opacity: 0.75 })
+          frameos.clear(p, { color: '#3060ff', box: [10, 10, 20, 20] })
+          return frameos.placeImage(null, p, { fit: c.placement, offsetX: c.dx, offsetY: c.dy, blend: c.blend })
         }
       """, "tests/natives-place")
       let canvas = newImage(W, H)
@@ -499,11 +499,11 @@ suite "the canvas of the render":
       export function get() {
         const whole = frameos.picture()
         frameos.setState('whole', [whole.width, whole.height])
-        const p = frameos.picture(100, 80, '#102030')
-        const dot = frameos.picture(30, 30, '#ffffff')
-        frameos.setState('same', frameos.placeImage(dot, { into: p, placement: 'bottom-right', offsetX: -5 }) === p)
-        frameos.setState('gone', frameos.placeImage({ id: 99999 }, { into: p, placement: 'center' }))
-        return frameos.placeImage(p, { placement: 'top-left', box: [20, 10, 200, 100] })
+        const p = frameos.picture({ width: 100, height: 80, color: '#102030' })
+        const dot = frameos.picture({ width: 30, height: 30, color: '#ffffff' })
+        frameos.setState('same', frameos.placeImage(p, dot, { fit: 'bottom-right', offsetX: -5 }) === p)
+        frameos.setState('gone', frameos.placeImage(p, { id: 99999 }, { fit: 'center' }))
+        return frameos.placeImage(null, p, { fit: 'top-left', box: [20, 10, 200, 100] })
       }
     """, "tests/natives-into")
     let canvas = newImage(W, H)
@@ -529,7 +529,7 @@ suite "the canvas of the render":
       export function get() {
         const word = frameos.text({ text: 'Crop', fontSize: 28, borderWidth: 3, offsetX: 2, box: [0, 0, 120, 60] })
         frameos.setState('size', [word.width, word.height])
-        return frameos.placeImage(word, { placement: 'center' })
+        return frameos.placeImage(null, word, { fit: 'center' })
       }
     """, "tests/natives-text-picture")
     let canvas = newImage(W, H)
@@ -551,15 +551,15 @@ suite "the canvas of the render":
   test "a picture of a picture, turned and made clearer, and a fade in place":
     var ui = newUi("""
       export function get() {
-        const p = frameos.picture(50, 20, '#ff0000')
-        frameos.clear(p, '#00ff00', [0, 0, 10, 20])
-        const turned = frameos.picture(p, { rotate: 90 })
-        const faint = frameos.picture(p, { opacity: 0.5 })
+        const p = frameos.picture({ width: 50, height: 20, color: '#ff0000' })
+        frameos.clear(p, { color: '#00ff00', box: [0, 0, 10, 20] })
+        const turned = frameos.copyImage(p, { rotate: 90 })
+        const faint = frameos.copyImage(p, { opacity: 0.5 })
         frameos.setState('sizes', [turned.width, turned.height, faint.width, faint.height, p.width])
         const canvas = frameos.canvas()
-        frameos.placeImage(turned, { placement: 'top-left' })
-        frameos.placeImage(faint, { placement: 'top-right' })
-        frameos.fade(canvas, 0.25, [0, 60, 240, 60])
+        frameos.placeImage(null, turned, { fit: 'top-left' })
+        frameos.placeImage(null, faint, { fit: 'top-right' })
+        frameos.fade(canvas, { opacity: 0.25, box: [0, 60, 240, 60] })
         return canvas
       }
     """, "tests/natives-turned")
@@ -593,7 +593,7 @@ suite "the canvas of the render":
           const p = frameos.qrImage('https://frameos.net/qr', { [c.option]: c.size, padding: 2, color: '#26415a',
             background: '#0b7c93', finderRadius: 100, moduleRadius: 60, moduleGap: 20 })
           frameos.setState('made', [p.width, p.height])
-          return frameos.placeImage(p, { placement: 'top-left' })
+          return frameos.placeImage(null, p, { fit: 'top-left' })
         }
       """, "tests/natives-qr")
       let canvas = newImage(W, H)
@@ -617,7 +617,7 @@ suite "the canvas of the render":
   test "frameos.qrImage with a text alone: four pixels a module, one of quiet zone, black on white, square":
     var ui = newUi("""
       export function get() {
-        return frameos.placeImage(frameos.qrImage('FRAMEOS'), { placement: 'center' })
+        return frameos.placeImage(null, frameos.qrImage('FRAMEOS'), { fit: 'center' })
       }
     """, "tests/natives-qr-plain")
     let canvas = newImage(W, H)
@@ -641,7 +641,7 @@ suite "the canvas of the render":
         frameos.setState('held', [kept ? frameos.hasImage(kept) : null, plain ? frameos.hasImage(plain) : null])
         if (!kept) kept = frameos.qrImage('FRAMEOS', { keep: true })
         if (!plain) plain = frameos.qrImage('FRAMEOS')
-        return frameos.placeImage(kept, { placement: 'center' })
+        return frameos.placeImage(null, kept, { fit: 'center' })
       }
     """, "tests/natives-qr-kept")
     let first = newImage(W, H)
@@ -659,8 +659,8 @@ suite "the canvas of the render":
         const control = frameos.qrImage(null, { link: 'control', module: 2 })
         const picture = frameos.qrImage('not this text', { link: 'image', module: 2 })
         frameos.setState('answers', JSON.stringify([control, picture]))
-        frameos.placeImage(control, { placement: 'top-left' })
-        return frameos.placeImage(picture, { placement: 'top-right' })
+        frameos.placeImage(null, control, { fit: 'top-left' })
+        return frameos.placeImage(null, picture, { fit: 'top-right' })
       }
     """, "tests/natives-qr-link")
     let config = ui.owner.frameConfig
