@@ -172,7 +172,7 @@ suite "a board's stored graphs":
     check first.app.len == 0
     check slotGraphsConverted == 0
     check refusals.len == 0
-    check slotGraphNote == "no room to write its app now (600 KB free, " & $((1024 * 1024 + 6 * len($graph)) div 1024) & " asked)"
+    check slotGraphNote == "no room to write its app now (600 KB free, " & $(converterRoomFor(len($graph)) div 1024) & " asked)"
     check first.graphProblem == slotGraphNote
     availableRenderBytesOverride = 0
     check load(id).app.len > 0
@@ -195,6 +195,15 @@ suite "a board's stored graphs":
     check load(id).app.len > 0
     check released == 1
 
+  test "the room asked holds what writes took on boards, and the layout that was refused fits":
+    # The PSRAM's least free during each write (2026-12-10): the former
+    # Weather sample, a 443 KB estimate, took 3,192 KB on an AMOLED 1.75"; the
+    # Scene store, 64 KB, 1,209 KB on a CrowPanel Advance 7". The Windows 98
+    # layout, 67 KB, was refused there with 1,408 KB free.
+    check converterRoomFor(443 * 1024) >= 3192 * 1024
+    check converterRoomFor(64 * 1024) >= 1209 * 1024
+    check converterRoomFor(68937) <= 1408 * 1024
+
   test "an app that several nodes run is asked room for once a node":
     # The converter writes an app's files once for each node that runs it
     # (measured on a board: a weather scene of six panels, 116 KB, is a
@@ -212,13 +221,13 @@ suite "a board's stored graphs":
     let asApp = len($many) + 2 * len($(many["apps"][own]))
     check graphAppBytes($many) == asApp
     check graphAppBytes($graph) == len($graph)
-    let once = 1024 * 1024 + 6 * len($many)
+    let once = converterRoomFor(len($many))
     converterRoomChecked = true # as on a board
     availableRenderBytesOverride = once + 1024
     check load(id).app.len == 0
     check slotGraphsConverted == 0
     check slotGraphNote == "no room to write its app now (" & $((once + 1024) div 1024) & " KB free, " &
-      $((1024 * 1024 + 6 * asApp) div 1024) & " asked)"
+      $(converterRoomFor(asApp) div 1024) & " asked)"
     # The same room is enough for the graph whose app one node runs.
     slots[id] = $graph
     check load(id).app.len > 0

@@ -493,7 +493,7 @@ the app it answers, the app's files in memory.
   `Scene <id> is a node graph that cannot be run as an app: <why>`, drawn
   on the panel as any scene's failure to start is. Asked again, it says the
   same without converting again. Why: a node the converter refuses; on a
-  board, no room to convert now (`converterRoomProblem`: a megabyte and six
+  board, no room to convert now (`converterRoomProblem`: 0.875 MB and 5.25
   times the app's text, asked after what a render can rebuild was let go);
   a graph whose text the runtime no longer has.
 - The scene that runs is one app and nothing else (the log's `nodes: 3`
@@ -1193,20 +1193,36 @@ a scene, not at every wake.
   scene: the converter's half second and the app's text, at each wake of a
   board that sleeps.
 - A graph with no app does not run. One the converter does not write, and
-  one there is no room to convert now (a megabyte and six times the app's
+  one there is no room to convert now (0.875 MB and 5.25 times the app's
   text are asked for first, the app taken for the graph's text times the
-  nodes that share one of its apps: `converterRoomProblem`, the numbers
+  nodes that share one of its apps: `converterRoomFor`, the numbers
   below): its scene does not start and says why on the panel
   (`loadScene: "<id>" is a graph with no app: ...`). Before a graph is
   refused for room, what a render can rebuild goes (the glyphs, the
   interpreters idle between renders: the scene being left's), and it is
   asked again at the scene's next start. The former Weather sample (56
-  nodes, a 412 KB app) asks 3.7 MB. On a reTerminal E1002 (8 MB, 7.3")
+  nodes, a 412 KB app) asks 3.15 MB (it asked 3.7 before the room was
+  measured, below). On a reTerminal E1002 (8 MB, 7.3")
   that had shown three other scenes it was 61 KB short and refused before
   that letting go, and is written with it (22 s, 11 of them the store's,
   2.1 MB the least ever free). A board that has less even then does not
   start the scene, says so, and runs such a graph as the app a plane
-  sends it. What the converter
+  sends it. **The room asked is what writes took** (2026-12-10, the PSRAM's
+  least free during each write, a probe build on two boards): the former
+  Weather sample 3,192 KB on an AMOLED 1.75" (4,834 KB free before it,
+  1,642 KB at the least), the Scene store 1,209 KB and the Windows 98
+  layout 839 KB on a CrowPanel Advance 7" (64 and 67 KB apps), Marble maze
+  627 KB (23 KB). The ask before, a megabyte and six times the app, was 0.2
+  to 0.5 MB over each, and refused the Windows 98 layout on the Advance 7"
+  at every scene's start (1,408 KB free, 1,427 asked): the board's two
+  800x480 frame buffers leave it 3.0 to 3.3 MB of PSRAM when a scene
+  loads, the render reserve 1.5 MB of that, and its every scene went
+  without the desktop. It asks 1,249 KB now. Weather still asks more than
+  an AMOLED that has run a while has (2,622 KB), and its app (403 KB)
+  finds no place on that board's `/state` either, so it is written again
+  at each start: what takes that back is a converter that writes an app's
+  text once however many nodes run it (six copies of the panel's 66 KB are
+  most of those 403), which it does not do yet. What the converter
   refused and what the store had no place for are remembered by a hash of
   the graph's text, eight of them in RTC memory, so a sleeping board does
   not start the converter at every wake for a graph it refuses, and both
