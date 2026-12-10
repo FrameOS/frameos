@@ -47,6 +47,17 @@ class Incident:
     line: str
 
 
+PROMPT_AT_START = re.compile(r'^(?:\s*frameos>)+\s*')
+
+
+def line_text(raw: bytes) -> str:
+    """A console line without the console's prompts in front of it. Only in
+    front: a usb_api payload is one line, and a scene's text may hold
+    `frameos>` (the Terminal sample's prompt). Taking it out anywhere saved
+    those scenes short (2026-12-10)."""
+    return PROMPT_AT_START.sub('', raw.decode(errors='replace').rstrip('\r')).strip()
+
+
 def parse_payload_json(body: str):
     """A usb_api JSON payload, read up to where its value ends: a log line the
     firmware printed as the payload finished can be glued to its last line
@@ -99,7 +110,7 @@ class Console:
             buf += data
             while b'\n' in buf:
                 raw, buf = buf.split(b'\n', 1)
-                text = raw.decode(errors='replace').rstrip('\r').replace('frameos>', '').strip()
+                text = line_text(raw)
                 if not text or any(n in text for n in PROMPT_NOISE):
                     continue
                 now = time.time()
