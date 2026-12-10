@@ -74,6 +74,9 @@ _CODE_CALLS = (
     (re.compile(r"\b(listAssets|assetExists|assetSize|readAsset|loadAssetImage)\b"), "assets"),
     # `storage: "files"`: a folder anywhere on the frame, by its whole path.
     (re.compile(r"""\bstorage\s*:\s*(["'`])files\1"""), "files"),
+    # `frameos.linux.run(...)`, `.install(...)`, `.which(...)`: programs and
+    # packages on a Linux frame (docs/linux-door.md).
+    (re.compile(r"\bframeos\s*\.\s*linux\b"), "shell"),
 )
 _STREAM_CALL = re.compile(r"\bopenAssetStream\s*\(([^)]*)\)")
 _READ_STREAM = re.compile(r"^[^,]*,\s*([\"'`])r\1\s*(,|$)")

@@ -3,6 +3,7 @@ import { hasNimOnlyAppSource, isJavaScriptCatalogApp, sceneAppToAppConfig } from
 import { isCloudMode } from './cloudMode'
 import { isEsp32Frame } from '../scenes/workspace/workspaceSurfaces'
 import { sceneNeeds } from './sceneNeeds'
+import { sceneAccessFlags } from './sceneAccess'
 import { sceneNodes } from './sceneApp'
 
 export interface CompatibilityResult {
@@ -167,12 +168,11 @@ export function templateCompatibilityForFrame(
   // What the store worked out at publish (utils/sceneNeeds.ts). A store
   // listing carries no scenes to scan below, so without this a Chromium or
   // FFmpeg scene offered Install on an ESP32.
+  const runsProgram = embedded
+    ? 'This scene runs a program on the frame (Chromium, FFmpeg or a shell command): a Raspberry Pi only, not an ESP32.'
+    : 'This scene runs a program on the frame (Chromium, FFmpeg or a shell command), which cloud-managed frames refuse by design.'
   if (template.needs?.includes('linux')) {
-    return unsupported(
-      embedded
-        ? 'This scene runs a program on the frame (Chromium, FFmpeg or a shell command): a Raspberry Pi only, not an ESP32.'
-        : 'This scene runs a program on the frame (Chromium, FFmpeg or a shell command), which cloud-managed frames refuse by design.'
-    )
+    return unsupported(runsProgram)
   }
 
   // Video takes a Pi with ffmpeg (docs/video.md): a cloud-managed one plays it.
@@ -188,8 +188,15 @@ export function templateCompatibilityForFrame(
   if (scenes.length === 0) {
     return supported
   }
-  if (embedded && sceneNeeds(scenes).includes('video')) {
+  const needs = sceneNeeds(scenes, sceneAccessFlags(scenes))
+  if (embedded && needs.includes('video')) {
     return unsupported('This scene plays video, which takes a Raspberry Pi frame: an ESP32 cannot play it.')
+  }
+  // The same read off the scenes a template carries: an app of the scene's
+  // own that runs programs on the frame (frameos.linux) is in no list of
+  // built-in apps below.
+  if (needs.includes('linux')) {
+    return unsupported(runsProgram)
   }
 
   for (const scene of scenes) {

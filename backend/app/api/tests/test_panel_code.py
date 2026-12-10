@@ -140,6 +140,12 @@ async def test_save_never_widens_what_a_scene_may_do(async_client, no_auth_clien
     anywhere["sources"]["app.ts"] = "frameos.listAssets('/media/usb', { strict: true, storage: 'files' })"
     response = await post(no_auth_client, frame, {"action": "save", "scene": scene(thing=anywhere)})
     assert response.json()["needs"] == ["files"]
+    # A program run on the frame is "shell", read off the call like the rest:
+    # a scene saved from the frame's own screen cannot come to it.
+    browser = js_app([])
+    browser["sources"]["app.tsx"] = "export function get(app) { return frameos.linux.run(['uptime']).stdout }"
+    response = await post(no_auth_client, frame, {"action": "save", "scene": scene("new", thing=browser)})
+    assert response.json()["needs"] == ["shell"]
     reads = js_app(["assets"], ["openAI"])
     reads["sources"]["app.ts"] = "frameos.openAssetStream('log.txt', 'r'); frameos.readAsset('x')"
     assert (await post(no_auth_client, frame, {"action": "save", "scene": scene(thing=reads)})).status_code == 200

@@ -45,7 +45,9 @@ const Probe = """export function get(app, context) {
     return {
       frameos: Object.keys(frameos),
       frameosTypes: Object.fromEntries(Object.keys(frameos).map((k) => [k, typeof frameos[k]])),
-      ops: Object.keys(frameos.ops),
+      // Each namespace's own calls (ops, and linux on a Linux frame).
+      spaces: Object.fromEntries(Object.keys(frameos).filter((k) => frameos[k] && typeof frameos[k] == "object")
+        .map((k) => [k, Object.keys(frameos[k])])),
       app: Object.keys(app),
       frame: Object.keys(app.frame),
       context: Object.keys(context),
@@ -88,7 +90,7 @@ suite "the JS API (docs/frameos-api.json)":
         let kind = seen["frameosTypes"][name].getStr()
         if member.hasKey("members"):
           check kind == "object"
-          check names(seen["ops"]) == listedIn(member["members"])
+          check names(seen["spaces"][name]) == listedIn(member["members"])
         else:
           check kind == "function"
 

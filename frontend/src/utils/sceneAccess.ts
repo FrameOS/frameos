@@ -232,6 +232,10 @@ const storeCallPattern = /\bframeos\s*\.\s*storeAction\s*\(/
 // `storage: "files"` on listAssets or loadAssetImage: a folder anywhere on the frame, by its whole path. The frame
 // gives it only to a call that says so, so the code is where it is read from, like every other permission.
 const filesStoragePattern = /\bstorage\s*:\s*(["'`])files\1/
+// `frameos.linux.run(...)`, `.install(...)`, `.which(...)`: programs run and packages installed on a Linux frame
+// (docs/linux-door.md). The frame gives the door to an app whose list has "shell", and loads no such scene from a
+// cloud (cloud/scene_guard.nim). Any use of `frameos.linux` counts, `frameos.linux?.run(...)` too.
+const linuxCallPattern = /\bframeos\s*\.\s*linux\b/
 const literalStreamModePattern = /^\\?(["'`])([rwa])\\?\1$/
 
 /**
@@ -383,6 +387,7 @@ function detectSources(sources: Record<string, string>, cacheKey: object | null)
   let readCall: string | null = null
   let writeCall: string | null = null
   let shell = false
+  let linux = false
   let frame = false
   let codeCall = false
   let storeCall = false
@@ -399,6 +404,7 @@ function detectSources(sources: Record<string, string>, cacheKey: object | null)
     codeCall = codeCall || codeCallPattern.test(text)
     storeCall = storeCall || storeCallPattern.test(text)
     anyFile = anyFile || filesStoragePattern.test(text)
+    linux = linux || linuxCallPattern.test(text)
     readCall = readCall ?? assetReadCallPattern.exec(text)?.[1] ?? null
     writeCall = writeCall ?? assetWriteCallPattern.exec(text)?.[1] ?? null
     for (const stream of text.matchAll(assetStreamPattern)) {
@@ -414,6 +420,10 @@ function detectSources(sources: Record<string, string>, cacheKey: object | null)
   if (shell) {
     found.push('shell')
     reasons.push('its Nim code runs processes')
+  }
+  if (linux) {
+    if (!found.includes('shell')) found.push('shell')
+    reasons.push('calls frameos.linux')
   }
   if (anyFile) {
     found.push('files')
