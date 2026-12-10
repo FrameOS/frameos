@@ -26,11 +26,9 @@
 ## `FRAMEOS_GRAPH_TO_APP_SCENES=<dir>` adds a folder of scenes.json files to
 ## the second half (the sample graphs of an older checkout, say), as a report.
 
-import std/[algorithm, base64, json, math, options, os, posix, strutils, tables, unittest]
+import std/[algorithm, base64, json, math, options, os, strutils, tables, unittest]
 import pixie
-import apps/data/chromiumScreenshot/app as browser_app
 import ../channels
-import ../local_access
 import ../interpreter
 import ../types
 import ../values
@@ -85,10 +83,6 @@ proc withFiles(item: JsonNode): JsonNode =
 # How many pictures a URL with "another" in it answered this run: each time
 # another picture, as a random photo's address does.
 var another = 0
-# The same of a browser whose host is named "another".
-var pagesTaken = 0
-# The frame's memory as the browser app reads it (a fixture's `ram`).
-var ramKb = 4_000_000
 let cameraDir = getTempDir() / ("frameos-graph-to-app-camera-" & $getCurrentProcessId())
 
 proc samePixels(a, b: Image): bool =
@@ -200,7 +194,6 @@ proc run(scene: JsonNode, config: FrameConfig, steps: JsonNode, others: seq[Json
   clearRenderPaletteOverride()
   clearGradedImages()
   another = 0
-  pagesTaken = 0
   removeFile(cameraDir / "count")
   let store = LogStore()
   # What the scene sends itself: a setSceneState is its state changed, as the
@@ -340,51 +333,7 @@ proc camera() =
   setFilePermissions(script, {fpUserRead, fpUserWrite, fpUserExec})
   putEnv("FRAMEOS_FFMPEG", script)
 
-# A screenshot node's browser: none runs. The browser app's own seams answer
-# frameos.screenshot (which is that app's capture) with a page that shows
-# what it was asked: as large as the
-# capture's script says, a corner lit when the script keeps its session, and
-# from a host named "another" a square that grows with every page taken. A
-# browser asked for a host named "down" does not start.
-proc browser() =
-  chromiumRamProbeHook = proc(): int = ramKb
-  chromiumEnsureSystemDependenciesHook = proc(self: browser_app.App) = discard
-  chromiumEnsureVenvExistsHook = proc(self: browser_app.App): string = "/tmp/frameos-test-venv"
-  chromiumEnsureBackgroundBrowserHook = proc(self: browser_app.App, width, height: int): bool =
-    "down.page.test" notin self.appConfig.url
-  chromiumCaptureHook = proc(self: browser_app.App, scriptFile, screenshotFile, blockedFile: string):
-      tuple[output: string, exitCode: int] =
-    let script = readFile(scriptFile)
-    var width, height = 0
-    for line in script.splitLines():
-      if line.startsWith("page.set_viewport_size("):
-        let size = parseJson(line[line.find('{') .. line.rfind('}')])
-        width = size["width"].getInt()
-        height = size["height"].getInt()
-    var grown = 0
-    if "another.page.test" in self.appConfig.url:
-      inc pagesTaken
-      grown = pagesTaken * 8
-    let page = newImage(width, height)
-    for y in 0 ..< height:
-      for x in 0 ..< width:
-        page[x, y] =
-          if x < grown and y < grown: rgba(255, 255, 255, 255)
-          elif x < 3 or y < 3 or x >= width - 3 or y >= height - 3: rgba(240, 200, 40, 255)
-          else: rgba(uint8(40 + 200 * x div width), uint8(40 + 200 * y div height), 120, 255)
-    if "context = browser.contexts[0] if browser.contexts" in script:
-      for y in max(height - 12, 0) ..< height:
-        for x in max(width - 12, 0) ..< width: page[x, y] = rgba(230, 30, 200, 255)
-    page.writeFile(screenshotFile)
-    writeFile(blockedFile, "")
-    ("", 0)
-  # As root the browser is refused until the panel's ceremony said yes (the
-  # app's own test covers the refusal).
-  if geteuid() == 0:
-    persistAllowShellApps(true)
-
 camera()
-browser()
 
 putEnv("FRAMEOS_E2E_FIXED_EPOCH", "1767225600")
 photoPng = encodeImage(photo(), PngFormat)
@@ -513,11 +462,10 @@ suite "docs/graph-to-app-fixtures.json":
       check app["id"] == graph["id"]
       check app{"fields"} == graph{"fields"}
       check app{"settings"} == graph{"settings"}
-      # `permissions`: what the app asks for (a page is a browser run on the
-      # frame: "shell"; a camera's still asks for nothing).
+      # `permissions`: what the app asks for (a camera's still asks for
+      # nothing).
       if item.hasKey("permissions"):
         check parseJson(app["apps"]["scene"]["sources"]["config.json"].getStr()){"permissions"} == item["permissions"]
-      ramKb = item{"ram"}.getInt(4_000_000)
       let config = testConfig(item["frame"]["width"].getInt(), item["frame"]["height"].getInt(),
         if item.hasKey("files"): filesRoot / "assets" else: "")
       # As a host, with a photo as a device decodes it too, and as a board
@@ -672,7 +620,6 @@ const Failing = ["dataDownloadImage", "dataDownloadUrl", "dataNewImage"]
 suite "the graphs of e2e/scenes":
   test "every graph is written or refused by node, and its app runs on a host and as a board":
     var dirs = @["../e2e/scenes"]
-    ramKb = 4_000_000 # the last case's may have been a frame with little memory
     let more = getEnv("FRAMEOS_GRAPH_TO_APP_SCENES")
     if more.len > 0: dirs.add more
     var refused: seq[string]

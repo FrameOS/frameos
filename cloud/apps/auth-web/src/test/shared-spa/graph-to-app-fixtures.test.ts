@@ -63,9 +63,9 @@ describe('docs/graph-to-app-fixtures.json', () => {
       // What a save writes (the permissions read off the code) parses still.
       const saved = withAppPermissions(scene)
       expect(sceneAppConfigProblem(saved)).toBeNull()
-      // `permissions`: what the app asks for, as the converter states it and as a save reads it off the code (a web
-      // page is a browser run on the frame: "shell"; a camera's still asks for nothing, where its node asked for a
-      // shell). `needs`: what the planes read off the app's text (`video`: the backend installs ffmpeg for it).
+      // `permissions`: what the app asks for, as the converter states it and as a save reads it off the code (a
+      // camera's still asks for nothing, where its node asked for a shell). `needs`: what the planes read off the
+      // app's text (`video`: the backend installs ffmpeg for it).
       if (testCase.permissions) {
         for (const written of [scene, saved]) {
           expect(JSON.parse(written.apps[GRAPH_APP_KEY].sources['config.json']).permissions).toEqual(

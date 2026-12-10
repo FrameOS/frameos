@@ -161,11 +161,10 @@
   at every scene start.
 - `frameos/src/apps/<category>/<app>/config.json` is the editor's catalog
   of built-in nodes and what the converter reads a node's fields from; no
-  runtime reads it to run anything. Only Text, Split, Render Image, QR Code
-  (the screens the runtime draws in Nim: the Wi-Fi hotspot's, the boot
-  guard's, the runner's messages) and the browser screenshot
-  (`frameos.screenshot`) still have a Nim module. Nothing is generated
-  before a build for them: there are no app loaders.
+  runtime reads it to run anything. Only Text, Split, Render Image and QR
+  Code (the screens the runtime draws in Nim: the Wi-Fi hotspot's, the boot
+  guard's, the runner's messages) still have a Nim module. Nothing is
+  generated before a build for them: there are no app loaders.
 
 ## A scene that is one app: `docs/scene-apps.md`
 

@@ -994,7 +994,7 @@ case("a resize whose cache keys on its inputs: another picture of the same size 
 PAINTED = """let made = 0
 export function get(app, context) {
   made += 1
-  const p = frameos.picture(60, 40, '#102030')
+  const p = frameos.picture({ width: 60, height: 40, color: '#102030' })
   frameos.draw(p, `<svg xmlns="http://www.w3.org/2000/svg" width="60" height="40" viewBox="0 0 60 40">` +
     `<rect width="${made * 12}" height="40" fill="#ffcc00"/></svg>`)
   return p
@@ -1013,7 +1013,7 @@ LATE = """let asked = 0
 export function get() {
   asked += 1
   if (asked == 1) throw new Error('not yet')
-  const p = frameos.picture(60, 40, '#102030')
+  const p = frameos.picture({ width: 60, height: 40, color: '#102030' })
   frameos.draw(p, `<svg xmlns="http://www.w3.org/2000/svg" width="60" height="40" viewBox="0 0 60 40">` +
     `<rect width="${asked * 12}" height="40" fill="#ffcc00"/></svg>`)
   return p
@@ -1515,85 +1515,6 @@ case("a camera with no address says so, as the node did",
            [flow("render", "back"), flow("back", "image"), wire("cam", "image", "image"), wire("url", "cam", "url")]),
      frame=(480, 320), text=True)
 
-# A web page: Chromium Screenshot by frameos.screenshot, the app's own capture (the test's browser answers a page that
-# shows the size it was asked at, whether it kept its session, and from a host named "another" how many were taken; one
-# asked for a host named "down" does not start).
-def shot(id, cache=None, **config):
-    return app(id, "data/chromiumScreenshot", config, **({"cache": cache} if cache else {}))
-PAGE_URL = "https://page.test/"
-case("a web page, as the sample graph was: the size of the frame, its address and session from the state",
-     scene("page", "Page", [field("url", "string", PAGE_URL), field("seconds", "float", "3600"),
-                            field("persistSession", "boolean", "true")], {},
-           [RENDER, image(placement="cover"), shot("shot", width="", height=""), state("url", "url"),
-            app("sleep", "logic/nextSleepDuration"), state("seconds", "seconds"), state("persist", "persistSession")],
-           [flow("render", "image"), wire("shot", "image", "image"), wire("url", "shot", "url"),
-            wire("persist", "shot", "persistSession"), flow("image", "sleep"), wire("seconds", "sleep", "duration")]),
-     frame=(160, 100), steps=RENDERS(2), permissions=["shell"], needs=[])
-
-case("web pages in two rooms: one the size of its room, one at the size its node states",
-     scene("pageRooms", "Page", [], {},
-           [RENDER, app("split", "render/split", {"columns": "2", "gap": "4"}), image("left", "center"), image("right", "contain"),
-            shot("room", url=PAGE_URL), shot("stated", url=PAGE_URL, width="300", height="120", persistSession="false")],
-           [flow("render", "split"), cell("split", "left", 1, 1), cell("split", "right", 1, 2),
-            wire("room", "left", "image"), wire("stated", "right", "image")]),
-     frame=(244, 100))
-
-case("a page node with nothing set: frameos.net the size of the frame, its session kept",
-     scene("pageBare", "Page", [], {}, [RENDER, image(placement="top-left"), shot("shot")],
-           [flow("render", "image"), wire("shot", "image", "image")]),
-     frame=(120, 90), permissions=["shell"])
-
-PAGE_SCALED = scene("pageScaled", "Page", [], {},
-                    [RENDER, app("split", "render/split", {"columns": "2"}), image("left", "center"), image("right", "center"),
-                     shot("one", url=PAGE_URL), shot("two", url=PAGE_URL, width="60")],
-                    [flow("render", "split"), cell("split", "left", 1, 1), cell("split", "right", 1, 2),
-                     wire("one", "left", "image"), wire("two", "right", "image")])
-PAGE_SCALED["settings"]["renderScale"] = 2
-case("web pages in a scene at a render scale of two: a room's size is its pixels", PAGE_SCALED, frame=(240, 120))
-
-PAGE_BESIDE = scene("pageBeside", "Page", [], {"band": band},
-                    [RENDER, app("split", "render/split", {"columns": "2"}), image("left", "center"), image("right", "center"),
-                     shot("one", url=PAGE_URL), shot("two", url=PAGE_URL, height="50"),
-                     image("over"), app("band", "band")],
-                    [flow("render", "split"), cell("split", "left", 1, 1), cell("split", "right", 1, 2),
-                     wire("one", "left", "image"), wire("two", "right", "image"),
-                     flow("split", "over"), wire("band", "over", "image")])
-PAGE_BESIDE["settings"]["renderScale"] = 2
-case("web pages beside a JSX app at a render scale of two", PAGE_BESIDE, frame=(240, 120), board=UI_UNFITTED)
-
-case("a page with no cache is taken at every render, a cached one once, and again when its address is another",
-     scene("pageKept", "Page", [field("url", "string", "https://another.page.test/")], {},
-           [RENDER, app("split", "render/split", {"columns": "2"}), image("left", "center"), image("right", "center"),
-            shot("each", url="https://another.page.test/each"), shot("kept", KEPT), state("url", "url")],
-           [flow("render", "split"), cell("split", "left", 1, 1), cell("split", "right", 1, 2),
-            wire("each", "left", "image"), wire("kept", "right", "image"), wire("url", "kept", "url")]),
-     frame=(200, 80),
-     steps=[{"event": "render"}, {"event": "render"}, {"event": "render"},
-            {"event": "setSceneState", "payload": {"state": {"url": "https://another.page.test/two"}}},
-            {"event": "render"}, {"event": "render"}])
-
-# (No error line of the node's or the app's: the browser says why it did not start.)
-case("a browser that does not start leaves the picture as it was",
-     scene("pageDown", "Page", [], {},
-           [RENDER, fill("back", "#306090"), image(placement="center"), shot("shot", url="https://down.page.test/")],
-           [flow("render", "back"), flow("back", "image"), wire("shot", "image", "image")]),
-     frame=(120, 80), steps=RENDERS(2))
-
-case("an address a browser may not open is the node's error in words",
-     scene("pageRefused", "Page", [], {},
-           [RENDER, fill("back", "#306090"), image(), shot("shot", url="ftp://page.test/file")],
-           [flow("render", "back"), flow("back", "image"), wire("shot", "image", "image")]),
-     frame=(480, 320), text=True, fails=True)
-
-# `ram`: the frame's memory in KB, as the browser app reads it (under 1 GB it takes no page unless the node says to).
-case("a frame with little memory: the page of a node told to skip the check, and the other node's error in words",
-     scene("pageRam", "Page", [], {},
-           [RENDER, app("split", "render/split", {"columns": "2"}), image("left"), image("right"),
-            shot("skip", url=PAGE_URL, disableLowMemoryCheck="true"), shot("check", url=PAGE_URL)],
-           [flow("render", "split"), cell("split", "left", 1, 1), cell("split", "right", 1, 2),
-            wire("skip", "left", "image"), wire("check", "right", "image")]),
-     frame=(640, 240), text=True, fails=True, ram=400_000)
-
 refused = []
 def refuse(name, s, kinds): refused.append({"name": name, "scene": s, "kinds": kinds})
 refuse("an SVG drawn off its place",
@@ -1626,6 +1547,11 @@ refuse("an app that remembers through a frameos of its own",
              [RENDER, image(), app("bar", "bar"), app("ones", "tally", {"step": "3"})],
              [flow("render", "image"), wire("bar", "image", "image"), wire("ones", "bar", "width")]),
        ["tally"])
+# A web page: Chromium Screenshot needs a browser on the frame, and no app has one yet.
+refuse("a web page",
+       scene("page", "Page", [], {}, [RENDER, image(), app("shot", "data/chromiumScreenshot", {"url": "https://page.test/"})],
+             [flow("render", "image"), wire("shot", "image", "image")]),
+       ["data/chromiumScreenshot"])
 refuse("no graph at all",
        {"id": "tests/graph-to-app/none", "name": "None", "app": "bar", "apps": {"bar": bar}},
        ["graph"])
