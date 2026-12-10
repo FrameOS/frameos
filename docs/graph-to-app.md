@@ -1189,9 +1189,13 @@ a scene, not at every wake.
   whose app the store had no place for: `/state` full, an app too big for a
   file). The log says which: `loadScene: "<id>" was a graph, its app
   written in ...` or `... is a graph, run as its app from memory (...):
-  <why>`. An app run from memory is written again at every start of its
-  scene: the converter's half second and the app's text, at each wake of a
-  board that sleeps.
+  <why>`. An app run from memory is kept while the runtime lives (the last
+  two, 192 KB of text at most, `keptApps` in `slot_graphs.nim`), so a scene
+  opened again is not written again; a restart or a wake from deep sleep
+  writes it again, the converter's half second and the app's text. Written
+  again at every start, it was 2.5 s a start on a SenseCAP whose store was
+  full, a megabyte of QuickJS each time, and a room asked again that refused
+  Pixel toys by 10 KB a minute after it had run (2026-12-10).
 - A graph with no app does not run. One the converter does not write, and
   one there is no room to convert now (0.875 MB and 5.25 times the app's
   text are asked for first, the app taken for the graph's text times the
