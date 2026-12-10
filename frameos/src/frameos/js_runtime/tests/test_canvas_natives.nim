@@ -21,7 +21,7 @@ import frameos/utils/split_cells
 
 # What a get() that paints its own picture draws with (docs/jsx-ui.md "The
 # canvas of the render"): `frameos.canvas()`, and `frameos.text`,
-# `frameos.split`, `frameos.draw` and `frameos.clear` with a box. Each is the
+# `frameos.splitBox`, `frameos.draw` and `frameos.clear` with a box. Each is the
 # built-in app it stands for, called: the pixels are held to that app's.
 
 var logged: seq[string]
@@ -216,7 +216,7 @@ suite "the canvas of the render":
     # In from the rim: nothing in the corner the circle does not show.
     check same(canvas.view(0, 0, 20, 20), ground(20, 20))
 
-  test "frameos.split is the Split app's grid":
+  test "frameos.splitBox is the Split app's grid":
     var ui = newUi("""
       export function get() {
         const canvas = frameos.canvas()

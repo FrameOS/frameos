@@ -1,6 +1,6 @@
 ## The Split app's grid: its margins, gaps and ratios, a cell's size a whole
 ## number of pixels and the last one what is left. For the app
-## (apps/render/split) and for `frameos.split`, which hands a scene that is
+## (apps/render/split) and for `frameos.splitBox`, which hands a scene that is
 ## one app the same cells.
 import strutils
 

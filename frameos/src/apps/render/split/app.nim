@@ -67,7 +67,7 @@ proc render*(self: App, context: ExecutionContext, image: var Image) =
   let
     scale = nodeRenderScale(self.scene, self.frameConfig)
     cellDims = splitDimensions(image.width, image.height, self.appConfig, scale)
-    cells = splitCells(image.width, image.height, self.appConfig.grid, scale) # frameos.split's
+    cells = splitCells(image.width, image.height, self.appConfig.grid, scale) # frameos.splitBox's
     (marginTop, marginRight {.used.}, marginBottom {.used.}, marginLeft) = extractMargins(self.appConfig.margin, scale)
     (gapHorizontal, gapVertical) = extractGaps(self.appConfig.gap, scale)
 
