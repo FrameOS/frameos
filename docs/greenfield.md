@@ -283,7 +283,8 @@ SVG nodes again with numbers and colours written as attribute strings, and
 pixie's element list, diffed for damage (`utils/svg_frames.nim`) and
 rasterized. A reconciler has grown in piece by piece (`memo` in C,
 `signal()` splices, `UiMemo`, held parses, keyed-style damage matching),
-while `docs/ui-todo.md` still records "No vdom, no hooks, no reconciler".
+while `docs/ui-todo.md` recorded "No vdom, no hooks, no reconciler" (taken
+back 2026-12-08: step 4.2 and 4.3 have begun, behind a per-app switch).
 Around it:
 
 - about eight change detectors (SVG damage and scroll moves, `PixelFrame`
@@ -609,8 +610,13 @@ behind a required upgrade stop (`docs/upgrade-stops.md`).
     objective.** So what stands in for a caught Defect is, for now, the
     Defect: code that keeps Nim keeps it, and a part moved to C answers
     the question when it moves.
-  - Still open: the two `docs/ui-todo.md` revisions (decision 4, needed by
-    step 4) and the open decisions below as their steps come.
+  - **Taken 2026-12-08** (owner): "Immediate-mode render … No vdom, no
+    hooks, no reconciler" is taken back, and `docs/ui-todo.md` says what
+    stands in its place (a retained tree, components with state). "A UI is
+    an SVG" stands for now: the tree of step 4.2 and 4.3 changes what is
+    read from an app, not what is drawn, and 4.4 is where it is revised.
+  - Still open: "A UI is an SVG" at step 4.4, and the open decisions below
+    as their steps come.
 - [x] **0.2 The freeze** above, written into AGENTS.md beside the rules it
   replaces, so a new subsystem does not add to what is being taken apart.
   (2026-12-04: AGENTS.md "Where the runtime is going".)
@@ -1245,7 +1251,7 @@ switched on per scene until it carries every sample, then the old path goes.
   packed style struct (what `ui/tailwind.nim` reads today, read once); the
   layout reads structs; what it emits carries numbers, not attribute
   strings (`docs/ui-todo.md` item 6).
-- [ ] **4.2 Component state.** Hooks with React's rules (`useState`,
+- [ ] **4.2 Component state** (begun 2026-12-08, see below). Hooks with React's rules (`useState`,
   `useReducer`, `useMemo`, keys), kept natively per component instance, so
   they outlive an interpreter torn down between renders; a change re-runs
   that component alone. `signal()` becomes the implementation or stays the
@@ -1260,7 +1266,8 @@ switched on per scene until it carries every sample, then the old path goes.
   and a second hook keeps what must survive. With 3.6 an awake frame no
   longer tears a scene's interpreter down for memory, which leaves the deep
   sleeper as the only case.
-- [ ] **4.3 The retained node tree**: components' output reconciled into it
+- [ ] **4.3 The retained node tree** (begun 2026-12-08, see below):
+  components' output reconciled into it
   by key and position (in C, where `memo` already is); dirty flags and
   relayout boundaries; a keypad press lays out the key, not 55 nodes.
 - [ ] **4.4 A display list between layout and rasterizer**: rectangles,
@@ -1306,6 +1313,67 @@ switched on per scene until it carries every sample, then the old path goes.
   for +15.4 KB, though it halved a laptop's walk) and a structural digest
   per JSX node. Both sped up the walk, which is 3–5 ms. Everything in this
   step is judged on the board.
+- **Begun 2026-12-08: 4.2 and the first half of 4.3**, behind an app's
+  `"jsx": "tree"` (off by default, no sample switched; `docs/jsx-ui.md`
+  "The retained tree"). What is there: the tree in C (fibers matched by key,
+  else place and type, `get()` its root component), `useState`,
+  `useReducer`, `useMemo`, `useCallback`, `useRef`, signals subscribing any
+  component, and only the nodes of what changed read again, every other
+  node the object it was. The decision inside 4.2 is taken the second way:
+  **hook state lives with the interpreter**, and `app.state` /
+  `frameos.remember` keep what must outlive one, as before. What is not:
+  `useEffect` and context, relayout boundaries (the layout still starts at
+  the root and takes back what node identity tells it), and everything from
+  4.4 on, so emit, parse, the damage diff and the raster are untouched.
+  - Flash: **+10,176 B** on the generic ESP32-S3 image (3,451,728 →
+    3,461,904, 95.76 % → 96.04 % of the slot). About 4.9 KB of today's
+    image is the classic `memo()` slots and splices this replaces, which go
+    when the tree carries every sample: about +5.2 KB then.
+  - SenseCAP, in turn, one tap's render in ms (debug 0; two rounds, n = 16), a 10 × 10
+    grid of cells a tap toggles, written four ways:
+
+    | The grid written as | ms | get | walk | layout | emit | parse | raster |
+    |---|---|---|---|---|---|---|---|
+    | plain components, module state (a whole `get()`) | 115.5 (111–140) | 20.4 | 31.3 | 20.2 | 8.4 | 4.5 | 11.4 |
+    | `memo()` and a `signal()` per cell | 50.5 (47–76) | 2.1 | 1.7 | 10.1 | 8.7 | 4.5 | 11.4 |
+    | `useState` in each cell, the tree | **50** (48–73) | 2.1 | 1.9 | 9.9 | 8.8 | 4.6 | 11.4 |
+    | the plain one, the tree switched on | **83** (79–108) | 35.3 | 1.8 | 9.7 | 7.7 | 4.6 | 11.1 |
+
+    Component state reaches what `memo()` and signals reach, written as
+    React is written; an app that changes nothing but the switch gets a
+    quarter off, from a walk and a layout that see what stayed. **Its
+    `get()` got slower, 20.4 → 35.3 ms**: reading a hundred components into
+    the tree costs 15 ms more than running them where they are written
+    (about 37 µs a fiber on the S3), and that is the next thing to cut.
+    The first cut is in: the tree keeps the atoms an element is read by
+    (`type`, `props`, `key`, `length`) instead of looking the names up per
+    element, 37.3 → 35.3 ms for +96 B (three rounds against two, in turn).
+    The other 15 ms are not in the names.
+  - The standing samples under the Windows 98 desktop, two rounds each in
+    turn (main, the branch, the branch with the tree forced on for every
+    app, `-d:frameosJsxTreeAll`):
+
+    | ms a tap's render (debug 0) | main | branch, tree off | tree on for every app |
+    |---|---|---|---|
+    | Calculator key | 62, 63.5 | 62, 62 | **56.5, 57.5** |
+    | Home card | 72.5, 72 | 74, 74 | 73.5, 74 |
+    | DVD Logo Bounce, fps | 29.2, 29.2 | 29.2, 28.6 | 29.2, 28.6 |
+
+    The Calculator, plain components and a whole `get()` a key, gains from
+    the walk and the layout (5.1 → 0.2 ms, 7.1 → 4.4 ms) and pays in `get()`
+    (11.9 → 12.8 ms). **Home did not improve**: it is `memo()` and signals
+    already, and under the tree its `get()` is 2.5 ms more and its walk 2 ms
+    less. It also reads 1.5–2 ms slower on
+    the branch with the tree off; the split puts that in the raster (17–18
+    ms against 14.5–16.7), which nothing here touches, so the likeliest
+    reading is code that moved (125 more long calls until `link_order.txt`
+    is made again). The DVD logo is where it was: it is step 4.5's. With
+    the tree kept for the desktop and three scenes, 22 to 36 KB less PSRAM
+    was free.
+  - Next, in the order the numbers give: the tree's own reading (props
+    compared without listing them is the next try); relayout boundaries
+    (layout 10 ms and emit + parse 13 ms of that 50 ms toggle are for one
+    cell of a hundred); `useEffect`; then the samples, a few at a time.
 
 ## Step 5: one engine shape, one native language (decisions 1, 7 and 9)
 
