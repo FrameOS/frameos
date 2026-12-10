@@ -292,6 +292,15 @@ export const frameosDeclarations = `declare const frameos: {
       // picture with a box of its own goes on the same canvas. A picture that does not come leaves image null and
       // the canvas alone: return the page as JSX then (FrameOS 2026.12.3+; ignored before).
       box?: [number, number, number, number];
+      // With a fit, without keep: a picture of the app's own (frameos.picture) to decode into, in the canvas's
+      // stead, all of it or its box. What the fit leaves of it stays as it was, so a contained photo in a clear
+      // picture is clear beside the photo. image is that picture (the same id), and nothing is fitted into the
+      // panel's colors: that is done where it is placed (frameos.placeImage). With frameos.keepImage it is a photo
+      // decoded once at the size it is drawn at and drawn again as it is. A photo that is not scaled as it is
+      // decoded (a download on a Raspberry Pi, a PNG with clear pixels) comes back as a picture of its own, at its
+      // own size, and the app's picture is left as it was: when image.id is not the picture's, place image with
+      // frameos.placeImage (FrameOS 2026.12.3+; ignored before).
+      into?: FrameOSImageRef;
     }
   ): {
     image: FrameOSImageRef | null;
@@ -620,6 +629,10 @@ export const frameosDeclarations = `declare const frameos: {
       /** With a fit, without keep: the rectangle of the canvas the picture goes in, as fetchImage's box. What comes
        * back is the canvas with the picture there (FrameOS 2026.12.3+). */
       box?: [number, number, number, number];
+      /** With a fit, without keep: a picture of the app's own to decode into, as fetchImage's into. What comes back
+       * is that picture, or the photo as a picture of its own where it is not scaled as it is decoded (FrameOS
+       * 2026.12.3+). */
+      into?: FrameOSImageRef;
       /** A picture inside a ZIP file (an EPUB's illustration or cover), as readAsset's entry (FrameOS 2026.11.11+). */
       entry?: string;
       /** With entry and a size: the colour under the picture's transparent parts (FrameOS 2026.11.11+). */

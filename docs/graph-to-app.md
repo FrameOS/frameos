@@ -118,7 +118,7 @@ canvas in the panel's pixels, as it was (`G.panel`).
 | `data/parseJson`, `data/prettyJson`, `data/log` | `JSON.parse`, `JSON.stringify`, `frameos.log` |
 | a dispatch node | `frameos.dispatch(event, payload)` |
 | `render/zoomPan` | `G.zoomPan`: where the view is, by the app's own arithmetic, drawn with `frameos.placeImage` and a `part`: "A view that moves over a picture" below |
-| a node's cache (seconds, an expression, its inputs) | `G.cached`: the value kept in the module while those say it is good; a picture kept by the runtime for as long: a photo as it is fetched (`keep`), any other picture the node made as it is (`frameos.keepImage`): "A cached photo" below |
+| a node's cache (seconds, an expression, its inputs) | `G.cached`: the value kept in the module while those say it is good; a picture kept by the runtime for as long: a photo as it is fetched (`keep`, or decoded `into` a picture of its room's size), any other picture the node made as it is (`frameos.keepImage`): "A cached photo" below |
 | a node of a flow whose wired inputs could not be made | `G.step`: a log line, the node left out, the flow goes on |
 | a node nothing reaches | left out (a note says how many) |
 
@@ -353,9 +353,20 @@ runtime keep it:
 - **A photo asked for at a size** (above: under a view, a resize, a turn),
   whole at that size: one picture for every node that asks so, the one the
   first asked for, as the graph's cache kept it.
-- **A photo under any other placement** (contained, centered, at a corner,
-  stretched, tiled): whole, no larger than covers its room (`keep` with
-  `whole` at the room's size), and the image node places it at every render
+- **A photo contained in its room, or stretched over it**: decoded once,
+  under that fit, into a clear picture of the room's size
+  (`frameos.picture`, and `into` on `fetchImage` / `loadAssetImage`,
+  FrameOS 2026.12.3), which is kept as it is (`frameos.keepImage`) and
+  drawn at every render as it is, a copy. It is what the graph's cache held
+  there: its image node offered the producer a picture of the room's size
+  and the fit, and drew what came back. Where a photo is not scaled as it
+  is decoded (a download on a Raspberry Pi, a PNG with clear pixels), the
+  photo is kept as it was decoded and the image node places it at every
+  render, which is what the graph did there too. One picture for every node
+  that takes it so, the one the first asked for.
+- **A photo under any other placement** (centered, at a corner, tiled):
+  whole, no larger than covers its room (`keep` with `whole` at the room's
+  size), and the image node places it at every render
   (`frameos.placeImage`), as the graph's image node placed the picture its
   cache held. One picture for every node that takes it so, the one the
   first asked for.
@@ -644,7 +655,9 @@ side by side until the graph's runtime left; the numbers are from then.
   placement together: the right picture in each, and one fetch each where
   the graph made one (from an address that answers another photo each
   time, another photo in each). Rooms that all place it another way than
-  `cover` share the one picture, as the graph's did.
+  `cover` share the one picture, as the graph's did (contained in the first
+  room, on a device that is a picture of that room's size, and the next
+  room contains that: the graph's own).
 - **A color or gradient asked for its picture.** A graph's color or
   gradient wired into an image node painted the image node's room itself;
   the app paints a clear picture of the room's size and places it: the

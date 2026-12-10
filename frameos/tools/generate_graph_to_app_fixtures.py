@@ -875,13 +875,14 @@ case("a download over a color, contained by a field",
      frame=(200, 120), photo=True)
 
 # (Kept as it covers its room, a picture of the room's size, it is no picture to contain there: contained, the photo
-# is fetched once more and kept whole, and each is there when its placement comes back.)
+# is fetched once more, into a clear picture of the room's size, and kept; each is there when its placement comes back.)
 case("a download kept by its node's cache, covering its room and then contained in it",
      scene("keptPlacements", "Kept", [field("how", "string", "cover")], {},
            [RENDER, fill("back", "#203040"), image("image"), state("how", "how"),
             app("there", "data/downloadImage", {"url": "https://photos.test/one.jpg"}, cache=KEPT)],
            [flow("render", "back"), flow("back", "image"), wire("there", "image", "image"), wire("how", "image", "placement")]),
      frame=(200, 120), photo=True,
+     device="the picture is made again to be contained, and a device decodes it into its room: the graph placed the one its cache held",
      steps=[{"event": "render"}, {"event": "setSceneState", "payload": {"state": {"how": "contain"}}}, {"event": "render"},
             {"event": "setSceneState", "payload": {"state": {"how": "cover"}}}, {"event": "render"}])
 
@@ -923,12 +924,20 @@ case("a module's photo kept by its node's cache",
            [flow("render", "image"), wire("photo", "image", "image")]),
      frame=(200, 120), photo=True, steps=RENDERS(3))
 
-# Under any other placement the photo is kept whole (no larger than covers its room) and its image node places it
-# at every render, as the graph's cache held the picture its image node placed: from an address that answers
-# another picture each time it is the one picture while the cache holds.
+# Contained or stretched, the photo is decoded once into a clear picture of its room's size, which is kept and drawn
+# as it is at every render (a device; where no decoder scales a photo into a picture as it reads it, a host's
+# download, the photo is kept as it was decoded and its image node places it), as the graph's cache held it: from
+# an address that answers another picture each time it is the one picture while the cache holds. Under any other
+# placement the photo is kept whole (no larger than covers its room) and its image node places it.
 case("a download kept by its node's cache, contained: the picture it had, from an address that answers another each time",
      scene("keptContained", "Kept", [], {},
            [RENDER, fill("back", "#203040"), image("image", "contain"), app("there", "data/downloadImage", {"url": ANOTHER}, cache=KEPT)],
+           [flow("render", "back"), flow("back", "image"), wire("there", "image", "image")]),
+     frame=(200, 120), photo=True, steps=RENDERS(3))
+
+case("a download kept by its node's cache, stretched over its room: the picture it had",
+     scene("keptStretched", "Kept", [], {},
+           [RENDER, fill("back", "#203040"), image("image", "stretch"), app("there", "data/downloadImage", {"url": ANOTHER}, cache=KEPT)],
            [flow("render", "back"), flow("back", "image"), wire("there", "image", "image")]),
      frame=(200, 120), photo=True, steps=RENDERS(3))
 
@@ -944,6 +953,8 @@ case("a module's photo kept by its node's cache, contained",
            [flow("render", "image"), wire("photo", "image", "image")]),
      frame=(200, 120), photo=True, steps=RENDERS(3))
 
+# (One picture a node: the first cell's, a picture of that cell's size on a device, which the second contains in its
+# own room as the graph's second image node did.)
 case("a download kept by its node's cache, contained in two cells of different sizes: the one photo in both",
      scene("keptContainedRooms", "Kept", [], {},
            [RENDER, app("split", "render/split", {"columns": "2", "width_ratios": "1 2"}), image("left", "contain"), image("right", "contain"),

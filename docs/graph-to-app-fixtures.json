@@ -8331,6 +8331,7 @@
         "height": 120
       },
       "photo": true,
+      "device": "the picture is made again to be contained, and a device decodes it into its room: the graph placed the one its cache held",
       "scene": {
         "id": "tests/graph-to-app/keptPlacements",
         "name": "Kept",
@@ -9025,6 +9026,104 @@
             "data": {
               "config": {
                 "placement": "contain"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "there",
+            "type": "app",
+            "data": {
+              "config": {
+                "url": "https://photos.test/another.jpg"
+              },
+              "cache": {
+                "enabled": true,
+                "inputEnabled": true,
+                "durationEnabled": true,
+                "duration": "900"
+              },
+              "keyword": "data/downloadImage"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>back",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "back",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "back>image",
+            "source": "back",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "there>image.image",
+            "source": "there",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        },
+        {
+          "event": "render"
+        },
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a download kept by its node's cache, stretched over its room: the picture it had",
+      "frame": {
+        "width": 200,
+        "height": 120
+      },
+      "photo": true,
+      "scene": {
+        "id": "tests/graph-to-app/keptStretched",
+        "name": "Kept",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "back",
+            "type": "app",
+            "data": {
+              "config": {
+                "color": "#203040"
+              },
+              "keyword": "render/color"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "stretch"
               },
               "keyword": "render/image"
             }
@@ -19092,7 +19191,7 @@
     }
   ],
   "sums": {
-    "from": "8f32d540",
-    "as": "a040c6ac"
+    "from": "184ab3e8",
+    "as": "c3a6d663"
   }
 }

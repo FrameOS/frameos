@@ -219,10 +219,14 @@ export const init = (module, a) => {
 // cache holds draw it with nothing decoded, as the graph's cache held the
 // picture its node made: under cover a picture of the room's size, for
 // a view that moves over a photo (\`bounds\`: zoomPan) the photo whole at
-// the size the view is cut from, and under any other placement the photo
-// whole, no larger than covers the room, which the image node places at
-// every render (kept: what the graph's cache held of a photo its image
-// node placed). \`keptNow\` is that picture, or -1 when
+// the size the view is cut from, under contain and stretch a clear picture
+// of the room's size that the photo is decoded into under that fit
+// (\`into\`) and the image node draws as it is, at every render, or the
+// photo as it was decoded where no decoder scales it into a picture as it
+// reads it (a PNG on a host), which the image node places (roomy: what the
+// graph's cache held there, made the same way), and under any other
+// placement the photo whole, no larger than covers the room, which the
+// image node places. \`keptNow\` is that picture, or -1 when
 // there was no room to keep one: the photo is fetched as without a cache
 // then, and the node does not ask again. A fetch that failed is not made
 // twice.
@@ -233,7 +237,19 @@ const keepFor = (call, what, o, w, h, more) => {
   return p || (r && r.error && r.error.indexOf('no room') != 0) ? r : undefined
 }
 const keeps = (o) => keeping && !keptNow && !(o && (o.keep || o.fit || o.box || o.whole || o.colors))
-const keptAs = (call, what, o, w, h) => keepFor(call, what, o, w, h, fitNow == 'cover' ? { fit: 'cover' } : { whole: true })
+const roomy = (call, what, o, w, h) => {
+  const into = api.picture(w, h)
+  if (!into || into.width != w || into.height != h) return
+  const r = call(what, { ...o, fit: fitNow, into })
+  // (fetchImage answers { image }, loadAssetImage the picture itself.)
+  const p = r && (r.image || (r.id ? r : null))
+  if (p) keptNow = api.keepImage(p) ? p.id : -1
+  return r
+}
+const keptAs = (call, what, o, w, h) =>
+  fitNow == 'contain' || fitNow == 'stretch'
+    ? roomy(call, what, o, w, h)
+    : keepFor(call, what, o, w, h, fitNow == 'cover' ? { fit: 'cover' } : { whole: true })
 `,
   },
   frameosFor: {
@@ -1343,7 +1359,8 @@ export const cached = (id, seconds, expr, key, make, fit) => {
     (seconds == null || now <= k.at + seconds * 1000)
   // Who takes it: under cover a room of a size (rooms of one size share
   // their picture), and any other taker the picture as it is, which its
-  // image node places (the graph kept the one its first such node asked for).
+  // image node places (the graph kept the one its first such node asked
+  // for: contained in a room, a picture of that room's size).
   const taker = fit != 'cover' || (bounds && bounds[2] === id) ? 'whole' : fit + '/' + (room ? room[2] + 'x' + room[3] : '')
   if (k) {
     // (A kept photo that was not the node's value was drawn in the render it was made in.)
@@ -1385,8 +1402,9 @@ export const cached = (id, seconds, expr, key, make, fit) => {
     k.plain = true
     if (mine > 0) k.loose = [pass, mine]
   }
-  // A picture of this render that is the node's value: kept as it is.
-  if (!k.held && ref && value.id !== placed && api.keepImage(value)) k.held = true
+  // A picture of this render that is the node's value: kept as it is
+  // (not one there was no room to keep a moment ago).
+  if (!k.held && mine != -1 && ref && value.id !== placed && api.keepImage(value)) k.held = true
   if (k.held) k.own[taker] = value
   k.value = value
   k.pass = ref && !k.held ? (value.id === placed ? -1 : pass) : 0

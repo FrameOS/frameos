@@ -192,7 +192,10 @@ let skipTemplates = toHashSet(["Gallery", "Scene store", "Browser", "Flights Abo
   "Transit departures (London, UK)", "Transit departures (Norway)",
   # Open-Meteo, Lichess, the map tiles and GitHub answer with no key
   "Weather dial", "Weather horizon", "Weather in words", "Weather window", "Weather year",
-  "World clock", "Sun and moon", "Chess puzzle of the day", "Map", "Github stars"])
+  "World clock", "Sun and moon", "Chess puzzle of the day", "Map", "Github stars",
+  # The Internet Archive too, and the film is picked at random: two renders
+  # in three can agree by chance and the third not (a red shard, 2026-12-10)
+  "Archive films"])
 
 # What draws the frame's error picture until it is given a key, an album, a
 # server, a folder of photos, a browser or a camera, and the two that fetch a

@@ -1702,7 +1702,7 @@ proc fitInOffer(e: JsAppEvalEnv, placed: Image, drawn: DrawnRect) {.noinline.} =
     applyAutoFitToDrawn(placed, drawn.x, drawn.y, drawn.width, drawn.height)
     e.context.fitByApp = true
 
-proc offerBox(e: JsAppEvalEnv, box: PictureBox): Image {.noinline.} =
+proc offerBox(e: JsAppEvalEnv, box: PictureBox, into = 0): Image {.noinline.} =
   ## `box` on a picture with a `fit` (docs/jsx-ui.md "A picture in a box"):
   ## the rectangle of the canvas it is placed in. The canvas is taken here,
   ## which paints the background it is owed, and a view of it is offered in
@@ -1710,8 +1710,29 @@ proc offerBox(e: JsAppEvalEnv, box: PictureBox): Image {.noinline.} =
   ## on an ESP32 with no second picture. The canvas, which is what the app
   ## gets back as its picture; nil with no box or no canvas offered, where
   ## the picture is fitted as without one.
+  ## `into`: a picture of the app's own (frameos.picture) in the canvas's
+  ## stead, all of it or its `box`: the photo is decoded into that under the
+  ## fit, and what the fit leaves of it stays as it was (clear, in a clear
+  ## picture). The room-sized picture a graph's cache held of a contained
+  ## photo, which its image node then drew with a plain draw. The canvas's
+  ## own offer is taken first, as a box of it takes it, so it is there for
+  ## what the app draws next. That picture; nil when it is none of the app's.
   let context = e.context
-  if box[2] <= 0 or box[3] <= 0 or context.isNil:
+  if context.isNil:
+    return nil
+  if into != 0:
+    if into notin e.runtime.transientImageIds and into notin e.runtime.keptImageIds:
+      return nil
+    result = e.runtime.images.getOrDefault(into, nil)
+    if result.isNil:
+      return nil
+    discard e.appCanvas()
+    context.decodeTargetImage =
+      if box[2] > 0 and box[3] > 0: viewAt(result, box, e.runtime.jsxScale(e.owner)).image
+      else: result
+    context.decodeTargetNodeId = e.owner.nodeId
+    return
+  if box[2] <= 0 or box[3] <= 0:
     return nil
   result = e.appCanvas()
   if result.isNil:
@@ -1733,8 +1754,16 @@ proc fetchImageJson(e: JsAppEvalEnv, urlStr: string, options: JsonNode, forceKee
     let context = e.context
     let maxBytes = frameos_apps.maxImageResponseBytes(owner)
     let keep = forceKeep or options{"keep"}.getBool(false)
+    # `into`: a picture of the app's own to decode into (offerBox).
+    var into = if keep: 0 else: options{"into"}{"id"}.getInt(0)
     if not keep and options{"fit"}.getStr() in OwnFits:
-      boxed = e.offerBox(boxOf(options))
+      boxed = e.offerBox(boxOf(options), into)
+      if boxed.isNil and into != 0:
+        # No picture of the app's own: as without `into`.
+        into = 0
+        boxed = e.offerBox(boxOf(options))
+    else:
+      into = 0
     let (offeredWidth, offeredHeight) = owner.offeredDecodeTargetSize(context)
     # `fit` of a picture that is not kept: the app places it in what it is
     # drawn on (the target offered) itself, in the consumer's stead. A scene
@@ -1839,7 +1868,11 @@ proc fetchImageJson(e: JsAppEvalEnv, urlStr: string, options: JsonNode, forceKee
       if placed.isNil: placed = offeredCanvas
       when not defined(frameosEmbedded):
         if placed.isNil: placed = newImage(offeredWidth, offeredHeight)
-      if not placed.isNil:
+      if into != 0:
+        # Not into a picture of the app's own: the photo is the answer as it
+        # was decoded, for the app to place (assetFileImage says why).
+        boxed = nil
+      elif not placed.isNil:
         scaleAndDrawImage(placed, downloaded.image, ownFit, blendMode = PlacedBlend)
         drawn = drawnImageRect(placed.width, placed.height, downloaded.image.width, downloaded.image.height, ownFit)
         if boxed.isNil and not adjustColors and placed == offeredCanvas: e.fitInOffer(placed, drawn)
@@ -1853,8 +1886,10 @@ proc fetchImageJson(e: JsAppEvalEnv, urlStr: string, options: JsonNode, forceKee
           scaleAndDrawImage(placed, downloaded.image, ownFit, blendMode = PlacedBlend)
           downloaded.image = placed
     if not boxed.isNil:
-      # In its box of the canvas: the canvas is the app's picture.
-      if not adjustColors: e.fitPlaced(e.boxView(boxed, boxOf(options)), drawn)
+      # In its box of the canvas: the canvas is the app's picture. In a
+      # picture of the app's own (`into`) nothing is fitted: that is done
+      # where the picture is placed.
+      if not adjustColors and into == 0: e.fitPlaced(e.boxView(boxed, boxOf(options)), drawn)
       downloaded.image = boxed
     if adjustColors:
       # Explicit sliders stand; the consumer's automatic fit skips this one.
@@ -1862,6 +1897,7 @@ proc fetchImageJson(e: JsAppEvalEnv, urlStr: string, options: JsonNode, forceKee
 
     response["image"] =
       if keep: e.runtime.storeKeptImageJson(owner, downloaded.image)
+      elif into != 0 and not boxed.isNil: options["into"] # the app's own picture, by the ref it gave
       else: e.runtime.storeTransientImageJson(downloaded.image)
     response["width"] = %*downloaded.image.width
     response["height"] = %*downloaded.image.height
@@ -2114,6 +2150,7 @@ type AssetOptions = object
   fit: string ## a placement the picture is decoded under (image.isDecodeFit), else ""
   shallow, strict, text, keep, whole, exif, hasLength, inflate, bytes, hasPixels, hasMask, maskInflate: bool
   offset, length, width, height, maskOffset, maskLength: int
+  into: int ## a picture of the app's own to decode into (offerBox), by its id
   box: PictureBox
   pixels, mask: RawPixels
 
@@ -2148,6 +2185,7 @@ proc assetOptions(ctx: ptr JSContext, data: JSValue): AssetOptions {.noinline.} 
   result.width = options{"width"}.getInt(0)
   result.height = options{"height"}.getInt(0)
   result.box = boxOf(options)
+  result.into = options{"into"}{"id"}.getInt(0)
   result.inflate = options{"inflate"}.getBool(false)
   result.bytes = options{"bytes"}.getBool(false)
   let pixels = options{"pixels"}
@@ -2388,6 +2426,7 @@ proc assetFileImage(e: JsAppEvalEnv, full: string, options: AssetOptions): Image
   var placeMode = ""
   var offeredHere = false # `place` is the canvas the consumer offered
   var boxed: Image
+  var into = options.into # a picture of the app's own to decode into (offerBox)
   if result.isNil and not options.keep:
     # The picture the app returns, as data/localImage and fetchImage give
     # it: decoded straight into the consumer's target where the interpreter
@@ -2400,7 +2439,13 @@ proc assetFileImage(e: JsAppEvalEnv, full: string, options: AssetOptions): Image
     let context = e.context
     # A box of the canvas for a picture with a fit of its own (`offerBox`).
     if options.fit.len > 0:
-      boxed = e.offerBox(options.box)
+      boxed = e.offerBox(options.box, into)
+      if boxed.isNil and into != 0:
+        # No picture of the app's own: as without `into`.
+        into = 0
+        boxed = e.offerBox(options.box)
+    else:
+      into = 0
     let (target, offered) =
       if context.isNil: (Image(nil), "") else: e.owner.takeDecodeTarget(context)
     let mode = if options.fit.len > 0: options.fit else: offered
@@ -2415,7 +2460,13 @@ proc assetFileImage(e: JsAppEvalEnv, full: string, options: AssetOptions): Image
       # Its own fit, and the decode did not go into the target: placed there
       # below, once the profile has had the photo alone. With no target
       # offered at all, in a picture of the canvas's size (unofferedCanvas).
-      if mode != offered or not boxed.isNil:
+      # Not into a picture of the app's own (`into`): a photo no decoder
+      # scales into a target as it reads it (a PNG on a host, one with clear
+      # pixels, a profile's contain) is the answer as it was decoded, for the
+      # app to place, as a graph's node handed its image node that photo.
+      if into != 0:
+        boxed = nil
+      elif mode != offered or not boxed.isNil:
         place = if target.isNil: e.unofferedCanvas() else: target
         offeredHere = not target.isNil
         placeMode = mode
@@ -2440,8 +2491,10 @@ proc assetFileImage(e: JsAppEvalEnv, full: string, options: AssetOptions): Image
     if boxed.isNil and not graded and offeredHere: e.fitInOffer(place, drawn)
     result = place
   if not boxed.isNil:
-    # In its box of the canvas: the canvas is the app's picture.
-    if not graded: e.fitPlaced(e.boxView(boxed, options.box), drawn)
+    # In its box of the canvas: the canvas is the app's picture. In a picture
+    # of the app's own (`into`) nothing is fitted: that is done where the
+    # picture is placed.
+    if not graded and into == 0: e.fitPlaced(e.boxView(boxed, options.box), drawn)
     result = boxed
   if graded:
     markImageGraded(result)
@@ -2463,6 +2516,9 @@ proc assetsImage(ctx: ptr JSContext, e: JsAppEvalEnv, pathStr: string, data: JSV
     return jsNull(ctx)
   let answer =
     if options.keep: e.runtime.storeKeptImageJson(e.owner, image)
+    elif options.into != 0 and image == e.runtime.images.getOrDefault(options.into, nil):
+      # The app's own picture (`into`), by the ref it holds it by.
+      %*{"__frameosType": "imageRef", "id": options.into, "width": image.width, "height": image.height}
     else: e.runtime.storeTransientImageJson(image)
   # `exif`: the photo's EXIF beside the picture, as fetchImage's.
   if options.exif and answer.kind == JObject:

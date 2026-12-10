@@ -7,6 +7,7 @@ import frameos/values
 import frameos/utils/font # the typeface resolver the layout's text uses
 import frameos/utils/memory # availableRenderBytesOverride
 import frameos/utils/image # probeSourceTarget, SourceProbeBytes: the device's sized downloads
+import frameos/utils/app_images # contextDownloadHook: a device's decode into the target offered
 
 # Pictures a JS app keeps across renders (`fetchImage(url, {keep: true})`,
 # docs/jsx-ui.md "Images"): a JSX gallery shows its photo again after a tap
@@ -405,6 +406,116 @@ suite "a picture a render made, kept (frameos.keepImage)":
 # that in miniature: 400x300 asked, 240x180 photos (2026-11-10).
 
 const jpegMasters = currentSourcePath().parentDir / "../../../../pixie/tests/fileformats/jpeg/masters"
+
+suite "a photo decoded into a picture of the app's own (into)":
+  # A photo decoded once at the size it is drawn at, into a clear picture of
+  # the app's own, which the app keeps (frameos.keepImage) and draws again
+  # as it is: what a graph's cache held of a photo contained in its room.
+  proc roomUi(source, id: string, assetsPath = "/tmp"): Ui =
+    let config = FrameConfig(width: 60, height: 40, rotate: 0, scalingMode: "cover", debug: true,
+      saveAssets: %*false, assetsPath: assetsPath)
+    result.scene = FrameScene(id: id.SceneId, frameConfig: config, state: %*{}, logger: testLogger(config))
+    result.owner = AppRoot(nodeId: 1.NodeId, nodeName: "ui", scene: result.scene, frameConfig: config)
+    result.runtime = newJsAppRuntime(category = "data", outputType = "image", source = source,
+      sourceName = "app.tsx", assetGrant = agReadWrite)
+
+  proc clearPixels(image: Image): int =
+    for y in 0 ..< image.height:
+      for x in 0 ..< image.width:
+        if image[x, y].a == 0: inc result
+
+  let roomy = """
+    let mine = null
+    let makes = 0
+    export function get(app) {
+      if (!mine || !frameos.hasImage(mine)) {
+        const room = frameos.picture(60, 40)
+        const got = MAKE
+        const photo = got && (got.image || (got.id ? got : null))
+        makes++
+        frameos.setState('same', !!photo && photo.id === room.id)
+        frameos.setState('size', photo ? [photo.width, photo.height] : null)
+        frameos.setState('kept', frameos.keepImage(photo))
+        mine = SHOW
+      }
+      frameos.setState('makes', makes)
+      return mine
+    }
+  """
+
+  test "a file is decoded into it under its fit: the same picture, clear beside the photo, kept":
+    let assetsDir = getTempDir() / "frameos-into-picture-test"
+    removeDir(assetsDir)
+    createDir(assetsDir)
+    defer: removeDir(assetsDir)
+    # (480x720: contained in 60x40 it is 27 wide, in the middle.)
+    copyFile(currentSourcePath().parentDir / ".." / ".." / "tests" / "fixtures" / "progressive-480x720.jpg",
+      assetsDir / "plate.jpg")
+    let ui = roomUi(roomy.replace("MAKE", "frameos.loadAssetImage('plate.jpg', { fit: 'contain', into: room })")
+      .replace("SHOW", "photo"), "tests/into-file", assetsDir)
+    # A canvas is offered, as a render's is: the photo goes into the app's picture, not into it.
+    let canvas = newImage(60, 40)
+    let first = ui.render(canvas)
+    check ui.scene.state{"same"}.getBool() == true
+    check ui.scene.state["size"] == %*[60, 40]
+    check ui.scene.state{"kept"}.getBool() == true
+    check first != canvas
+    check clearPixels(canvas) == 60 * 40
+    check first[30, 20].a == 255
+    check first[4, 20].a == 0
+    check first[55, 20].a == 0
+    let second = ui.render(newImage(60, 40))
+    check ui.scene.state{"makes"}.getInt() == 1
+    check second[30, 20] == first[30, 20]
+    check second[4, 20].a == 0
+
+  test "a photo no decoder scales into a picture as it reads it comes back as itself, the picture left clear":
+    # (A host decodes a download at the photo's own size: the app places it,
+    # as a graph's image node placed the photo its cache held.)
+    let ui = roomUi(roomy.replace("MAKE", "frameos.fetchImage('REDURL', { fit: 'contain', into: room })")
+      .replace("REDURL", red).replace("SHOW", "room"), "tests/into-apart")
+    let room = ui.render(newImage(60, 40))
+    check ui.scene.state{"same"}.getBool() == false
+    check ui.scene.state["size"] == %*[8, 8]
+    check ui.scene.state{"kept"}.getBool() == true
+    check (room.width, room.height) == (60, 40)
+    check clearPixels(room) == 60 * 40
+
+  test "a download a device decodes into its target goes into the picture":
+    contextDownloadHook = proc(url: string, maxBytes: int, target: Image, fit: ScaledDecodeFit,
+        boundWidth: int, boundHeight: int): tuple[image: Image, data: string] =
+      # As a device's decoder: the contained photo's rows written into the target, the rest left alone.
+      check not target.isNil
+      check fit == fitContain
+      for y in 0 ..< target.height:
+        for x in 10 ..< target.width - 10:
+          target[x, y] = rgbx(0, 200, 0, 255)
+      (target, "")
+    defer: contextDownloadHook = nil
+    let ui = roomUi(roomy.replace("MAKE", "frameos.fetchImage('https://photos.test/one.jpg', { fit: 'contain', into: room })")
+      .replace("SHOW", "photo"), "tests/into-device")
+    let canvas = newImage(60, 40)
+    let first = ui.render(canvas)
+    check ui.scene.state{"same"}.getBool() == true
+    check ui.scene.state{"kept"}.getBool() == true
+    check clearPixels(canvas) == 60 * 40
+    check first[30, 20] == rgbx(0, 200, 0, 255)
+    check first[4, 20].a == 0
+    discard ui.render(newImage(60, 40))
+    check ui.scene.state{"makes"}.getInt() == 1
+
+  test "into is a picture of this render or one the app keeps: anything else, and the photo goes where it would":
+    let ui = roomUi("""
+      export function get() {
+        const got = frameos.fetchImage('REDURL', { fit: 'contain', into: { id: 12345 } })
+        frameos.setState('got', got.image ? [got.image.width, got.image.height] : null)
+        return got.image
+      }
+    """.replace("REDURL", red), "tests/into-nothing")
+    let canvas = newImage(60, 40)
+    discard ui.render(canvas)
+    check ui.scene.state["got"] == %*[60, 40]
+    check clearPixels(canvas) < 60 * 40
 
 proc encoded(width, height: int): string =
   let image = newImage(width, height)
