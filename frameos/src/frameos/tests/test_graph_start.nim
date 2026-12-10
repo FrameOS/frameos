@@ -2,7 +2,9 @@
 ## graph, so it is written as its one app there and then, in memory
 ## (interpreter.graphAsApp), and runs as that. One the converter cannot write
 ## does not start, and its error says what in it has no way to be written;
-## asked again, it says the same without converting again. That every kind of
+## asked again, it says the same without converting again. A graph that came
+## in a list (the browser preview's payload, a board drawn on its plane) is
+## written from its own text, whatever its host reads again by its id. That every kind of
 ## node is written right is test_graph_to_app.nim's; that a graph on a
 ## frame's disk or in a board's slot is written over there is
 ## test_stored_graphs.nim's and test_slot_graphs.nim's.
@@ -48,6 +50,13 @@ proc flow(a, b: string): JsonNode =
 proc graph(id: string, nodes, edges: JsonNode): JsonNode =
   %*{"id": id, "name": id, "settings": {"refreshInterval": 60, "backgroundColor": "#102030"},
     "fields": [{"name": "bucket", "type": "string", "value": ""}], "nodes": nodes, "edges": edges}
+
+var hostText = ""
+
+proc hostReads(sceneId: SceneId): string {.nimcall, gcsafe.} =
+  ## What the browser preview's host reads again by a scene's id: the payload
+  ## it was sent, every scene of it (wasm_main.nim).
+  {.cast(gcsafe).}: hostText
 
 const
   RenderEvent = """{"id": "render", "type": "event", "data": {"keyword": "render"}}"""
@@ -96,5 +105,30 @@ suite "a graph when it starts":
     discard renderOnce(scene)
     check errors(store.entries).len > 0
     check scene.state{"bucket"}.getStr() == ""
+
+  test "in a list its host reads again whole, it is written from its own text":
+    # The wasm runtime's scenes (sfHost): their apps' files are read again from
+    # the payload, which is the list. The converter was handed that list and
+    # said the scene has no nodes (the Kitchen sink in CI, 2026-12-10).
+    let listed = graph("tests/graph-start/listed", %*[parseJson(RenderEvent),
+      parseJson(SetBucket.replace("\"x\"", "\"second\""))], %*[flow("render", "set")])
+    hostText = $(%*[graph("tests/graph-start/first", %*[parseJson(RenderEvent), parseJson(SetBucket)],
+      %*[flow("render", "set")]), listed])
+    sceneFileReader = hostReads
+    defer: sceneFileReader = nil
+    var uploaded = initTable[SceneId, ExportedInterpretedScene]()
+    for id, exported in buildInterpretedScenes(parseInterpretedSceneInputs(hostText, SceneFiles(kind: sfHost))):
+      uploaded[id] = exported
+    setUploadedInterpretedScenes(uploaded)
+    resetInterpretedScenes()
+    let store = LogStore()
+    let scene = init("tests/graph-start/listed".SceneId, testConfig(), storeLogger(store), %*{})
+    check InterpretedFrameScene(scene).appNode.int != 0
+    discard renderOnce(scene)
+    check scene.state{"bucket"}.getStr() == "second"
+    check errors(store.entries).len == 0
+    # Read alone, its host's text is the scene (an ESP32's slot): no copy kept.
+    check parseInterpretedSceneInput($listed, SceneFiles(kind: sfHost))[0].graphText.len == 0
+    check parseInterpretedSceneInputs(hostText, SceneFiles(kind: sfHost))[1].graphText == $listed
 
   setUploadedInterpretedScenes(initTable[SceneId, ExportedInterpretedScene]())

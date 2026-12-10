@@ -286,3 +286,31 @@ suite "per-scene heap budget":
     check logged.contains("heap budget")
     cleanupSceneJs(started)
     check sceneHeapBudgetUsedBytes("tests/js-limits") == 0
+
+  test "an out of memory error that has no words of its own still says so":
+    # What QuickJS throws when the limit is reached with no room left for a
+    # string: an InternalError with no message and no stack. Which allocation
+    # is the one refused is a matter of bytes: the test above read
+    # "JavaScript error" the day the prelude left it 1,721 bytes (2026-12-10).
+    var scene = testScene()
+    var logs: seq[JsonNode] = @[]
+    scene.logger.log = proc(payload: JsonNode) =
+      logs.add(payload)
+    let started = codeScene(scene, "throw Object.create(InternalError.prototype);")
+    started.renderOnce()
+    let logged = logs.mapIt($it).join(" ")
+    check logged.contains("JS app get failed: out of memory")
+    check logged.contains("heap budget")
+    cleanupSceneJs(started)
+
+  test "an InternalError a script throws without a message is not one":
+    var scene = testScene()
+    var logs: seq[JsonNode] = @[]
+    scene.logger.log = proc(payload: JsonNode) =
+      logs.add(payload)
+    let started = codeScene(scene, "throw new InternalError();")
+    started.renderOnce()
+    let logged = logs.mapIt($it).join(" ")
+    check logged.contains("JS app get failed: JavaScript error")
+    check not logged.contains("out of memory")
+    cleanupSceneJs(started)

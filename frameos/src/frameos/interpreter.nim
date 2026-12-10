@@ -2290,12 +2290,14 @@ proc graphAppBytes*(text: string): int =
       if sizes[keyword] < 0: result += -sizes[keyword] # a node after its first
       else: sizes[keyword] = -sizes[keyword]
 
-proc keepGraphText(scene: FrameSceneInput, s: string, first, last: int) =
+proc keepGraphText(scene: FrameSceneInput, s: string, first, last: int, alone = false) =
   ## A scene of nodes keeps its own text, `s[first ..< last]`: what the
-  ## converter is handed when the scene first starts (`graphAsApp`). Not
-  ## where the scene's JSON can be read again by its id (sfHost: an ESP32's
-  ## slot), which is one copy less at a scene switch.
-  if scene.app.len == 0 and scene.nodes.len > 0 and scene.files.kind != sfHost:
+  ## converter is handed when the scene first starts (`graphAsApp`). Not a
+  ## scene read `alone` whose host reads its JSON again by its id (sfHost: an
+  ## ESP32's slot), which is one copy less at a scene switch. In a list the
+  ## host's text is the list (the preview's payload), so a scene of it keeps
+  ## its own: the converter was handed the list and found no nodes.
+  if scene.app.len == 0 and scene.nodes.len > 0 and not (alone and scene.files.kind == sfHost):
     scene.graphText = s[first ..< last]
 
 proc parseInterpretedSceneInputs*(data: string, files = SceneFiles()): seq[FrameSceneInput] =
@@ -2325,7 +2327,7 @@ proc parseInterpretedSceneInput*(data: string, files = SceneFiles()): seq[FrameS
     let first = i - 1
     let scene = readScene(data, i, files.kind == sfResident)
     scene.files = files
-    scene.keepGraphText(data, first, i)
+    scene.keepGraphText(data, first, i, alone = true)
     result.add(scene)
   eatSpace(data, i)
   if i < data.len:

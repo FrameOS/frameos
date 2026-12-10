@@ -472,7 +472,10 @@ the app it answers, the app's files in memory.
   the graph had scene nodes, are that app's `<Scene>`s ("What differs").
 - The wasm runtime carries the converter too: a diagram previewed in the
   editor, rendered for a thin client or a virtual frame, or checked by the
-  AI runs as its app there, written by the same file the planes call.
+  AI runs as its app there, written by the same file the planes call. A
+  scene that came in a list keeps its own text for it (`keepGraphText`):
+  what that host reads again by a scene's id is the payload, every scene of
+  it, where a board's is the one scene in its slot.
 
 Where a host already wrote the app (a Linux frame's copy, a board's slot),
 the runtime is handed the app and none of this runs.

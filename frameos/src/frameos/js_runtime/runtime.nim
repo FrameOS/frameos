@@ -440,6 +440,17 @@ proc jsExceptionDetails*(ctx: ptr JSContext): tuple[message: string, stack: stri
     defer: JS_FreeValue(ctx, stackVal)
     result.message = toNimString(ctx, messageVal)
     result.stack = toNimString(ctx, stackVal)
+    if result.message.len == 0 and not jsIsString(stackVal):
+      # QuickJS writes an error's words and its stack as strings once the
+      # error is made, and its own "out of memory" has neither when the
+      # limit was reached with no room left for a string (they come out of
+      # 4 KB blocks): an InternalError nobody gave words, where one a script
+      # throws has its stack. It read "JavaScript error".
+      let nameVal = JS_GetPropertyStr(ctx, exception, "name")
+      if toNimString(ctx, nameVal) == "InternalError":
+        result.message = "out of memory"
+        result.stack = result.message
+      JS_FreeValue(ctx, nameVal)
   else:
     result.message = toNimString(ctx, exception)
     result.stack = result.message

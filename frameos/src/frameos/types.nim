@@ -675,8 +675,8 @@ type
     ## nodes.
     app*: string
     ## A scene of nodes: its own JSON text, for the converter when the scene
-    ## first starts (interpreter.graphAsApp). Not kept where the text can be
-    ## read again (sfHost: an ESP32's slot).
+    ## first starts (interpreter.graphAsApp). Not kept where the host reads
+    ## that scene's text again (sfHost and read alone: an ESP32's slot).
     graphText*: string
     ## A scene of nodes that cannot be run, and why: set by a host that asked
     ## the converter already (slot_graphs.nim), so the scene's start says it
