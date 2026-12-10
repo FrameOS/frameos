@@ -539,6 +539,7 @@ type
     embedImage*: Image    ## a `<Scene>`'s own picture (the UI draws it as an image)
     embedRefused*: bool   ## its last picture did not fit the largest free block (logged once)
     embedProps*: string   ## the props last written into its state, as JSON
+    quiet*: bool          ## `<Scene wakes={false}>`: never brings the scene holding it forward
     chromePass*: int      ## a UI with holes: the pass that last drew around them
     chromeDueAt*: float   ## and its own schedule, which its embedded scenes do not move
     chromeInterval*: float
@@ -872,6 +873,11 @@ type
     # into the canvas is the whole frame (utils/svg_frames.nim repaints only
     # the damage on an LCD's buffer then).
     wholeFrame*: bool
+    # The app whose picture this render is took the canvas to paint itself
+    # (`frameos.canvas()`): it fitted each picture it placed there into the
+    # panel's range as it placed it, and what it hands back is fitted no
+    # further (apps/render/image, which fits a canvas an app decoded into).
+    fitByApp*: bool
     # Set while resolving an image input whose consumer will draw the result
     # onto the canvas full-frame: producers may decode straight into
     # `decodeTargetImage` with `decodeTargetScalingMode` (cover/contain/

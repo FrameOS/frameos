@@ -251,6 +251,37 @@ export function get(app) {
       check image.color(20, 15).b > 200
       check "no such file" in ui.scene.state{"none"}.getStr()
 
+  test "videoFrame whole: the frame at the video's own size, and kept":
+    if not haveFfmpeg:
+      skip()
+    else:
+      # (The clip is 160x90; a frame is cut to the frame's own size by default.)
+      let ui = newUi("""
+let kept = null
+export function get(app) {
+  const boxed = frameos.videoFrame('videos/clip.mp4', { at: 1.5 })
+  const whole = frameos.videoFrame('videos/clip.mp4', { at: 1.5, whole: true })
+  const small = frameos.videoFrame('videos/clip.mp4', { at: 1.5, whole: true, width: 8, height: 8 })
+  if (!kept) kept = frameos.videoFrame('videos/clip.mp4', { at: 1.5, whole: true, keep: true }).image
+  const none = frameos.videoFrame('videos/nothing.mp4', { whole: true })
+  frameos.setState('sizes', [boxed.width, boxed.height, whole.width, whole.height, small.width, small.height])
+  frameos.setState('held', frameos.hasImage(kept))
+  frameos.setState('none', none.image === null ? none.error : 'a picture')
+  return <div className="w-full h-full bg-white"><img className="w-[160px] h-[90px]" src={app.state.held ? kept : whole.image} /></div>
+}
+""", "tests/video-whole")
+      let target = newImage(200, 120)
+      let (image, _) = ui.render(target)
+      # Cut to the canvas by default; whole, the clip's own 160x90, whatever
+      # size is said beside it (a bound on a decode far bigger, not a box).
+      check ui.scene.state{"sizes"} == %*[W, H, 160, 90, 160, 90]
+      check image.color(80, 45).b > 200
+      check "no such file" in ui.scene.state{"none"}.getStr()
+      # The kept one is there at the next render, and drawn.
+      check ui.scene.state{"held"}.getBool()
+      let (again, _) = ui.render(newImage(200, 120))
+      check again.color(80, 45).b > 200
+
   test "a hardware decoder that gives way says so in the log, once":
     if not haveFfmpeg:
       skip()

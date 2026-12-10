@@ -7,6 +7,7 @@ import frameos/values
 import frameos/utils/font # the typeface resolver the layout's text uses
 import frameos/utils/memory # availableRenderBytesOverride
 import frameos/utils/image # probeSourceTarget, SourceProbeBytes: the device's sized downloads
+import frameos/utils/app_images # contextDownloadHook: a device's decode into the target offered
 
 # Pictures a JS app keeps across renders (`fetchImage(url, {keep: true})`,
 # docs/jsx-ui.md "Images"): a JSX gallery shows its photo again after a tap
@@ -25,8 +26,8 @@ type Ui = object
   owner: AppRoot
   scene: FrameScene
 
-proc newUi(source: string, id: string): Ui =
-  let config = FrameConfig(width: 40, height: 20, rotate: 0, scalingMode: "cover", debug: true,
+proc newUi(source: string, id: string, width = 40, height = 20): Ui =
+  let config = FrameConfig(width: width, height: height, rotate: 0, scalingMode: "cover", debug: true,
     saveAssets: %*false, assetsPath: "/tmp")
   result.scene = FrameScene(id: id.SceneId, frameConfig: config, state: %*{}, logger: testLogger(config))
   result.owner = AppRoot(nodeId: 1.NodeId, nodeName: "ui", scene: result.scene, frameConfig: config)
@@ -164,6 +165,8 @@ suite "kept images":
       }
     """.replace("REDURL", red), "tests/kept-room")
     discard ui.render()
+    var lines: seq[JsonNode]
+    ui.scene.logger.log = proc(payload: JsonNode) = lines.add(payload)
     availableRenderBytesOverride = 100
     try:
       discard ui.render()
@@ -171,6 +174,14 @@ suite "kept images":
       availableRenderBytesOverride = 0
     check ui.scene.state{"second"}.getStr().contains("no room for the picture")
     check ui.scene.state{"firstKept"}.getBool() == false
+    # The app asked whether there was room and is told: the refusal is a line
+    # of the log (js:keptImages), and no error of the fetch.
+    var refused, errors = 0
+    for line in lines:
+      if line{"event"}.getStr().endsWith("js:keptImages") and line{"refused"}.getStr() == "no room": inc refused
+      if line{"event"}.getStr().startsWith("error") or line{"error"}.getStr().len > 0: inc errors
+    check refused == 1
+    check errors == 0
 
   test "eight large pictures are kept; the oldest goes for a ninth":
     let ui = newUi("""
@@ -185,6 +196,56 @@ suite "kept images":
     discard ui.render()
     check ui.scene.state{"first"}.getBool() == false
     check ui.scene.state{"second"}.getBool() == true
+
+  test "hasImage says whether a picture is still kept, and lets nothing go":
+    let ui = newUi("""
+      const refs = []
+      export function get() {
+        const t = frameos.fetchImage('REDURL').image
+        const k = frameos.fetchImage('REDURL', { keep: true })
+        frameos.setState('transient', frameos.hasImage(t))
+        frameos.setState('kept', frameos.hasImage(k))
+        frameos.setState('again', frameos.hasImage(k.image))
+        frameos.setState('none', frameos.hasImage(null))
+        frameos.setState('released', frameos.releaseImage(k))
+        frameos.setState('after', frameos.hasImage(k))
+        // The oldest of nine large ones went for the ninth.
+        for (let i = 0; i < 9; i++) refs.push(frameos.fetchImage('BIGURL', { keep: true, width: 700, height: 700 }))
+        frameos.setState('first', frameos.hasImage(refs[0]))
+        frameos.setState('last', frameos.hasImage(refs[8]))
+        return <div className="bg-white" />
+      }
+    """.replace("REDURL", red).replace("BIGURL", bigRed), "tests/has-image")
+    discard ui.render()
+    check ui.scene.state{"transient"}.getBool() == false
+    check ui.scene.state{"kept"}.getBool() == true
+    check ui.scene.state{"again"}.getBool() == true
+    check ui.scene.state{"none"}.getBool() == false
+    # Asked twice, it was still there to let go.
+    check ui.scene.state{"released"}.getBool() == true
+    check ui.scene.state{"after"}.getBool() == false
+    check ui.scene.state{"first"}.getBool() == false
+    check ui.scene.state{"last"}.getBool() == true
+
+  test "a fetched picture whole at a size is in its own shape, kept or not":
+    # (As small as still covers the size where a decoder scales as it reads:
+    # a device's download, a JPEG. A host decodes a data URL at its own size.)
+    let wide = block:
+      let image = newImage(300, 100)
+      image.fill(rgbx(255, 0, 0, 255))
+      "data:image/png;base64," & base64.encode(encodeImage(image, PngFormat))
+    let ui = newUi("""
+      export function get() {
+        const a = frameos.fetchImage('WIDEURL', { whole: true, width: 40, height: 40 })
+        const b = frameos.fetchImage('WIDEURL', { whole: true, width: 40, height: 40, keep: true })
+        frameos.setState('shapes', [a.width / a.height, b.width / b.height, a.width >= 40 && a.height >= 40])
+        frameos.setState('kept', [frameos.hasImage(a), frameos.hasImage(b)])
+        return <div className="bg-white" />
+      }
+    """.replace("WIDEURL", wide), "tests/whole")
+    discard ui.render()
+    check ui.scene.state["shapes"] == %*[3, 3, true]
+    check ui.scene.state["kept"] == %*[false, true]
 
   test "small ones are kept past eight, up to 48 (a grid of covers)":
     let ui = newUi("""
@@ -202,6 +263,140 @@ suite "kept images":
     check ui.scene.state{"second"}.getBool() == true
     check ui.scene.state{"ninth"}.getBool() == true
 
+  test "past eight, a host keeps pictures that are together no more than eight panels":
+    # Twelve 700x700 pictures are past the pixels of eight 480x480 photos,
+    # and under a 1920x1080 panel's eight: a split of twelve cached photos,
+    # which is one panel together.
+    let source = """
+      const refs = []
+      export function get() {
+        for (let i = 0; i < 12; i++) refs.push(frameos.fetchImage('REDURL', { keep: true, width: 700, height: 700 }))
+        frameos.setState('first', frameos.hasImage(refs[0]))
+        frameos.setState('last', frameos.hasImage(refs[11]))
+        return <div className="bg-white" />
+      }
+    """.replace("REDURL", bigRed)
+    let wide = newUi(source, "tests/kept-panels", 1920, 1080)
+    discard wide.render()
+    check wide.scene.state{"first"}.getBool() == true
+    check wide.scene.state{"last"}.getBool() == true
+    # On a small panel the pixels of eight 480x480 photos are the rule, as before.
+    let small = newUi(source, "tests/kept-panels-small")
+    discard small.render()
+    check small.scene.state{"first"}.getBool() == false
+    check small.scene.state{"last"}.getBool() == true
+
+suite "a picture a render made, kept (frameos.keepImage)":
+  let painter = """
+    let mine = null
+    let makes = 0
+    export function get(app) {
+      if (!mine || !frameos.hasImage(mine)) {
+        mine = frameos.picture({ width: 30, height: 20, color: '#ff0000' })
+        makes++
+        frameos.setState('kept', [frameos.hasImage(mine), frameos.keepImage(mine), frameos.hasImage(mine), frameos.keepImage(mine)])
+      }
+      frameos.setState('makes', makes)
+      if (app.state.mark) frameos.setState('drew', frameos.draw(mine, '<svg xmlns="http://www.w3.org/2000/svg" width="30" height="20"><rect width="30" height="20" fill="#0000ff"/></svg>'))
+      if (app.state.release) frameos.setState('released', frameos.releaseImage(mine))
+      return <div className="w-full h-full bg-white"><img className="w-full h-full" src={mine} /></div>
+    }
+  """
+
+  test "it is there at the next render, with nothing made again":
+    let ui = newUi(painter, "tests/keep-made")
+    let first = ui.render()
+    check ui.scene.state["kept"] == %*[false, true, true, true]
+    check first[20, 10] == rgbx(255, 0, 0, 255)
+    let second = ui.render()
+    check ui.scene.state{"makes"}.getInt() == 1
+    check second[20, 10] == rgbx(255, 0, 0, 255)
+
+  test "what is drawn into it later stays in it":
+    # (As it stayed in the picture a graph's cache held when a node drew into it.)
+    let ui = newUi(painter, "tests/keep-drawn")
+    discard ui.render()
+    ui.scene.state["mark"] = %*true
+    let marked = ui.render()
+    check ui.scene.state{"drew"}.getBool() == true
+    check marked[20, 10] == rgbx(0, 0, 255, 255)
+    ui.scene.state["mark"] = %*false
+    let after = ui.render()
+    check ui.scene.state{"makes"}.getInt() == 1
+    check after[20, 10] == rgbx(0, 0, 255, 255)
+
+  test "releaseImage lets it go, and it is made again":
+    let ui = newUi(painter, "tests/keep-released")
+    discard ui.render()
+    ui.scene.state["release"] = %*true
+    discard ui.render()
+    check ui.scene.state{"released"}.getBool() == true
+    ui.scene.state["release"] = %*false
+    discard ui.render()
+    check ui.scene.state{"makes"}.getInt() == 2
+
+  test "nothing that is no picture of this render is kept: null, the canvas of the render":
+    let ui = newUi("""
+      export function get() {
+        const canvas = frameos.canvas()
+        frameos.setState('kept', [frameos.keepImage(null), frameos.keepImage({ id: 12345 }), frameos.keepImage(canvas)])
+        return canvas
+      }
+    """, "tests/keep-nothing")
+    discard ui.render(newImage(40, 20))
+    check ui.scene.state["kept"] == %*[false, false, false]
+
+  test "a fetched picture of this render is kept as it is, with no second download":
+    let ui = newUi("""
+      let photo = null
+      let fetches = 0
+      export function get() {
+        if (!photo || !frameos.hasImage(photo)) {
+          photo = frameos.fetchImage('REDURL').image
+          fetches++
+          frameos.setState('kept', frameos.keepImage(photo))
+        }
+        frameos.setState('fetches', fetches)
+        return <div className="w-full h-full bg-white"><img className="w-full h-full" src={photo} /></div>
+      }
+    """.replace("REDURL", red), "tests/keep-fetched")
+    discard ui.render()
+    let second = ui.render()
+    check ui.scene.state{"kept"}.getBool() == true
+    check ui.scene.state{"fetches"}.getInt() == 1
+    check second[20, 10] == rgbx(255, 0, 0, 255)
+
+  test "on a board a large picture is kept only with room beside it":
+    # (The graph's cache: a picture over 1 MiB stayed while as much was free
+    # with it held; one that did not stay was made again at the next render.)
+    let ui = newUi("""
+      export function get(app) {
+        const mine = frameos.picture({ width: 600, height: 500, color: '#ff0000' })
+        frameos.log('the picture is made')
+        frameos.setState('kept', frameos.keepImage(mine))
+        return <div className="bg-white" />
+      }
+    """, "tests/keep-board")
+    # What is free once the picture is made: the test's log line sets it.
+    var left = 0
+    var refused = 0
+    ui.scene.logger.log = proc(payload: JsonNode) =
+      if ($payload).contains("the picture is made"):
+        availableRenderBytesOverride = left
+      if payload{"event"}.getStr().endsWith("js:keptImages") and payload{"refused"}.getStr() == "no room":
+        inc refused
+    setSimulatedEmbedded(true)
+    try:
+      for (room, kept) in [(600 * 1024, false), (2 * 1024 * 1024, true)]:
+        left = room
+        availableRenderBytesOverride = 8 * 1024 * 1024
+        discard ui.render()
+        check ui.scene.state{"kept"}.getBool() == kept
+      check refused == 1
+    finally:
+      availableRenderBytesOverride = 0
+      setSimulatedEmbedded(false)
+
 # What a kept picture with a size decodes into once the start of its download
 # says how big the photo is: utils/image.nim probeSourceTarget feeding
 # keptTargetFor, as the device's sized download does (downloadImageWithDataSizedBy;
@@ -211,6 +406,116 @@ suite "kept images":
 # that in miniature: 400x300 asked, 240x180 photos (2026-11-10).
 
 const jpegMasters = currentSourcePath().parentDir / "../../../../pixie/tests/fileformats/jpeg/masters"
+
+suite "a photo decoded into a picture of the app's own (into)":
+  # A photo decoded once at the size it is drawn at, into a clear picture of
+  # the app's own, which the app keeps (frameos.keepImage) and draws again
+  # as it is: what a graph's cache held of a photo contained in its room.
+  proc roomUi(source, id: string, assetsPath = "/tmp"): Ui =
+    let config = FrameConfig(width: 60, height: 40, rotate: 0, scalingMode: "cover", debug: true,
+      saveAssets: %*false, assetsPath: assetsPath)
+    result.scene = FrameScene(id: id.SceneId, frameConfig: config, state: %*{}, logger: testLogger(config))
+    result.owner = AppRoot(nodeId: 1.NodeId, nodeName: "ui", scene: result.scene, frameConfig: config)
+    result.runtime = newJsAppRuntime(category = "data", outputType = "image", source = source,
+      sourceName = "app.tsx", assetGrant = agReadWrite)
+
+  proc clearPixels(image: Image): int =
+    for y in 0 ..< image.height:
+      for x in 0 ..< image.width:
+        if image[x, y].a == 0: inc result
+
+  let roomy = """
+    let mine = null
+    let makes = 0
+    export function get(app) {
+      if (!mine || !frameos.hasImage(mine)) {
+        const room = frameos.picture({ width: 60, height: 40 })
+        const got = MAKE
+        const photo = got && (got.image || (got.id ? got : null))
+        makes++
+        frameos.setState('same', !!photo && photo.id === room.id)
+        frameos.setState('size', photo ? [photo.width, photo.height] : null)
+        frameos.setState('kept', frameos.keepImage(photo))
+        mine = SHOW
+      }
+      frameos.setState('makes', makes)
+      return mine
+    }
+  """
+
+  test "a file is decoded into it under its fit: the same picture, clear beside the photo, kept":
+    let assetsDir = getTempDir() / "frameos-into-picture-test"
+    removeDir(assetsDir)
+    createDir(assetsDir)
+    defer: removeDir(assetsDir)
+    # (480x720: contained in 60x40 it is 27 wide, in the middle.)
+    copyFile(currentSourcePath().parentDir / ".." / ".." / "tests" / "fixtures" / "progressive-480x720.jpg",
+      assetsDir / "plate.jpg")
+    let ui = roomUi(roomy.replace("MAKE", "frameos.loadAssetImage('plate.jpg', { fit: 'contain', into: room })")
+      .replace("SHOW", "photo"), "tests/into-file", assetsDir)
+    # A canvas is offered, as a render's is: the photo goes into the app's picture, not into it.
+    let canvas = newImage(60, 40)
+    let first = ui.render(canvas)
+    check ui.scene.state{"same"}.getBool() == true
+    check ui.scene.state["size"] == %*[60, 40]
+    check ui.scene.state{"kept"}.getBool() == true
+    check first != canvas
+    check clearPixels(canvas) == 60 * 40
+    check first[30, 20].a == 255
+    check first[4, 20].a == 0
+    check first[55, 20].a == 0
+    let second = ui.render(newImage(60, 40))
+    check ui.scene.state{"makes"}.getInt() == 1
+    check second[30, 20] == first[30, 20]
+    check second[4, 20].a == 0
+
+  test "a photo no decoder scales into a picture as it reads it comes back as itself, the picture left clear":
+    # (A host decodes a download at the photo's own size: the app places it,
+    # as a graph's image node placed the photo its cache held.)
+    let ui = roomUi(roomy.replace("MAKE", "frameos.fetchImage('REDURL', { fit: 'contain', into: room })")
+      .replace("REDURL", red).replace("SHOW", "room"), "tests/into-apart")
+    let room = ui.render(newImage(60, 40))
+    check ui.scene.state{"same"}.getBool() == false
+    check ui.scene.state["size"] == %*[8, 8]
+    check ui.scene.state{"kept"}.getBool() == true
+    check (room.width, room.height) == (60, 40)
+    check clearPixels(room) == 60 * 40
+
+  test "a download a device decodes into its target goes into the picture":
+    contextDownloadHook = proc(url: string, maxBytes: int, target: Image, fit: ScaledDecodeFit,
+        boundWidth: int, boundHeight: int): tuple[image: Image, data: string] =
+      # As a device's decoder: the contained photo's rows written into the target, the rest left alone.
+      check not target.isNil
+      check fit == fitContain
+      for y in 0 ..< target.height:
+        for x in 10 ..< target.width - 10:
+          target[x, y] = rgbx(0, 200, 0, 255)
+      (target, "")
+    defer: contextDownloadHook = nil
+    let ui = roomUi(roomy.replace("MAKE", "frameos.fetchImage('https://photos.test/one.jpg', { fit: 'contain', into: room })")
+      .replace("SHOW", "photo"), "tests/into-device")
+    let canvas = newImage(60, 40)
+    let first = ui.render(canvas)
+    check ui.scene.state{"same"}.getBool() == true
+    check ui.scene.state{"kept"}.getBool() == true
+    check clearPixels(canvas) == 60 * 40
+    check first[30, 20] == rgbx(0, 200, 0, 255)
+    check first[4, 20].a == 0
+    discard ui.render(newImage(60, 40))
+    check ui.scene.state{"makes"}.getInt() == 1
+
+  test "into is a picture of this render or one the app keeps: anything else, and the photo goes where it would":
+    let ui = roomUi("""
+      export function get() {
+        const got = frameos.fetchImage('REDURL', { fit: 'contain', into: { id: 12345 } })
+        frameos.setState('got', got.image ? [got.image.width, got.image.height] : null)
+        return got.image
+      }
+    """.replace("REDURL", red), "tests/into-nothing")
+    let canvas = newImage(60, 40)
+    discard ui.render(canvas)
+    check ui.scene.state["got"] == %*[60, 40]
+    check clearPixels(canvas) < 60 * 40
 
 proc encoded(width, height: int): string =
   let image = newImage(width, height)

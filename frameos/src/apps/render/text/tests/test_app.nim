@@ -52,7 +52,6 @@ suite "render/text app":
     check output.width == 40
     check output.height == 18
     check app.layout.isSome
-    check app.cacheKey.isSome
 
   test "get without input/context returns a bounded non-empty tight image":
     let config = makeConfig(70, 24)

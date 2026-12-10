@@ -35,6 +35,8 @@ import pixie
 import pixie/blends
 import frameos/utils/font
 import frameos/utils/memory
+from frameos/panel_shape import RoundInset
+from frameos/utils/image import boundedRequestedDimensions
 
 type
   TextRenderOptions* = object
@@ -567,3 +569,103 @@ proc measureTightImage*(layout: TextLayoutResult): (int, int) =
   let w = max(1, (br.x - tl.x).int + bw)
   let h = max(1, (br.y - tl.y).int + bw)
   (w, h)
+
+# ---------- The Text app's text, for the app and for `frameos.text`
+
+type
+  TextLayouts* = object
+    ## Text as it was set last time: setting it is most of what a text costs
+    ## (the fit into its bounds sets it a dozen times), and a clock's label or
+    ## a caption says the same thing render after render.
+    kept: seq[TextLayoutResult]
+    letters: int ## of the texts kept
+
+const MaxKeptLetters = 4096
+  ## The letters of the texts kept set, the newest aside: a set text is some
+  ## tens of bytes a letter, and a long one that changes every render must
+  ## not leave sixteen of itself behind on a board with 8 MB.
+
+proc layoutIn*(layouts: var TextLayouts, opts: TextRenderOptions, width, height: int,
+    most = 1): TextLayoutResult =
+  ## `opts.text` set into `width` x `height`: as it was set the last time
+  ## these same options were, else set now and kept, `most` of them.
+  # A set text keeps the options it was set with, its padding as it is inset
+  # by (typesetIntoBounds).
+  var asSet = opts
+  asSet.padding = opts.padding * (if opts.scale > 0: opts.scale else: 1.0)
+  for i in 0 ..< layouts.kept.len:
+    result = layouts.kept[i]
+    if result.width == width and result.height == height and result.opts == asSet:
+      if i < layouts.kept.high:
+        layouts.kept.delete(i)
+        layouts.kept.add(result)
+      return
+  result = typesetIntoBounds(opts, width, height)
+  # The one set longest ago goes while there are too many, or too many
+  # letters in those that stay beside this one.
+  while layouts.kept.len > 0 and (layouts.kept.len >= most or layouts.letters > MaxKeptLetters):
+    layouts.letters -= layouts.kept[0].opts.text.len
+    layouts.kept.delete(0)
+  layouts.kept.add(result)
+  layouts.letters += opts.text.len
+
+proc roundTextBox*(layouts: var TextLayouts, opts: TextRenderOptions, width, height: int,
+    most = 1): tuple[x, y, w, h: int] =
+  ## Where the text goes when it is drawn on a round panel's whole canvas, of
+  ## which only the circle shows (panel_shape.nim): text pinned to an edge or
+  ## a corner in the square inside the circle, the inset in from the rim;
+  ## text in the middle as wide as the circle is where its block reaches, a
+  ## line or two of a setup message across the whole glass. Laid out from the
+  ## canvas's corner, a scene's "add your key" note and a corner's clock lost
+  ## their first words to the rim (the UX bench, 2026-11-27).
+  let r = float(min(width, height)) / 2 - RoundInset.float
+  let side = max(8, int(r * sqrt(2.0)))
+  result = ((width - side) div 2, (height - side) div 2, side, side)
+  if opts.vAlign notin ["middle", "center"] or opts.position != "center":
+    return
+  # The block's height at a width sets the width the circle has there; the
+  # wider line may take fewer rows. Three rounds settle it.
+  var w = side
+  for _ in 0 ..< 3:
+    let lay = layouts.layoutIn(opts, w, side, most)
+    let blockH = layoutBounds(lay.textTypeset).y - layoutBoundsTopLeft(lay.textTypeset).y +
+      2 * lay.opts.padding * (if lay.opts.scale > 0: lay.opts.scale else: 1.0)
+    let half = sqrt(max(0.0, r * r - (blockH / 2) * (blockH / 2)))
+    let wider = max(side, int(2 * half))
+    if wider == w:
+      break
+    w = wider
+  result = ((width - w) div 2, (height - side) div 2, w, side)
+
+proc drawTextIn*(layouts: var TextLayouts, image: Image, opts: TextRenderOptions,
+    offsetX, offsetY: float, round = false, most = 1): TextLayoutResult =
+  ## What the Text app draws when it runs: `opts.text` set into the whole of
+  ## `image` and drawn there, moved by the offsets (larger by the render
+  ## scale, like the sizes). `round`: the image is a round panel's whole
+  ## canvas, and the text keeps inside its circle. nil for no text.
+  if opts.text.len == 0:
+    return nil
+  var box = (x: 0, y: 0, w: image.width, h: image.height)
+  if round:
+    box = layouts.roundTextBox(opts, image.width, image.height, most)
+  result = layouts.layoutIn(opts, box.w, box.h, most)
+  let k = if result.opts.scale > 0: result.opts.scale else: 1.0
+  drawText(result, image, offsetX = offsetX * k + box.x.float, offsetY = offsetY * k + box.y.float)
+
+proc textPicture*(layouts: var TextLayouts, opts: TextRenderOptions, width, height: int,
+    offsetX, offsetY: float, most = 1): Image =
+  ## What the Text app answers as a value, for the app and for
+  ## `frameos.text(options)`: `opts.text` set as it would be in a room of
+  ## `width` x `height`, in a picture of its own cropped to its letters and
+  ## the line around them (the padding left out), moved by the offsets.
+  let lay = layouts.layoutIn(opts, width, height, most)
+  let br = layoutBounds(lay.textTypeset)
+  let tl = layoutBoundsTopLeft(lay.textTypeset)
+  let border = lay.scaledBorder()
+  # Bounded: a huge font size or border is a scene-supplied allocation.
+  let (outW, outH) = boundedRequestedDimensions((br.x - tl.x).int + border, (br.y - tl.y).int + border)
+  result = newImage(outW, outH)
+  let k = if lay.opts.scale > 0: lay.opts.scale else: 1.0
+  # The top left of the letters sits half a border in.
+  drawText(lay, result, offsetX = ceil(border.float / 2) - tl.x + offsetX * k,
+    offsetY = ceil(border.float / 2) - tl.y + offsetY * k)

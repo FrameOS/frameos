@@ -6,6 +6,8 @@ import frameos/apps
 import frameos/types
 import frameos/render_scale
 import frameos/utils/image
+import frameos/utils/split_cells
+export split_cells
 
 type
   AppConfig* = object
@@ -23,94 +25,12 @@ type
   App* = ref object of AppRoot
     appConfig*: AppConfig
 
-proc extractMargins*(marginString: string, scale = 1.0): (float, float, float, float) =
-  ## The margins, each larger by the render scale (render_scale.nim).
-  let
-    margins = if marginString == "": @[] else: marginString.split(' ')
-    marginTop = if margins.len > 0: parseFloat(margins[0]) * scale else: 0.0
-    marginRight = if margins.len > 1: parseFloat(margins[1]) * scale else: marginTop
-    marginBottom = if margins.len > 2: parseFloat(margins[2]) * scale else: marginTop
-    marginLeft = if margins.len > 3: parseFloat(margins[3]) * scale else: marginRight
-  result = (marginTop, marginRight, marginBottom, marginLeft)
-
-proc extractGaps*(gapString: string, scale = 1.0): (float, float) =
-  ## The gaps, each larger by the render scale (render_scale.nim).
-  let
-    gaps = if gapString == "": @[] else: gapString.split(' ')
-    gapHorizontal = if gaps.len > 0: parseFloat(gaps[0]) * scale else: 0.0
-    gapVertical = if gaps.len > 1: parseFloat(gaps[1]) * scale else: gapHorizontal
-  result = (gapHorizontal, gapVertical)
-
-proc extractRatios*(widthRatios: string, heightRatios: string, columns: int,
-    rows: int): (seq[float], seq[float], float, float) =
-  let
-    widthRatios = if widthRatios == "": @[] else: widthRatios.split(' ')
-    heightRatios = if heightRatios == "": @[] else: heightRatios.split(' ')
-
-  var
-    normalizedWidthRatios = newSeq[float](columns)
-    normalizedHeightRatios = newSeq[float](rows)
-    totalWidthRatio = 0.0
-    totalHeightRatio = 0.0
-
-  for i in 0..(columns-1):
-    normalizedWidthRatios[i] = if widthRatios.len > 0: parseFloat(widthRatios[
-        i mod widthRatios.len]) else: 1.0
-    totalWidthRatio += normalizedWidthRatios[i]
-  for i in 0..(rows-1):
-    normalizedHeightRatios[i] = if heightRatios.len > 0: parseFloat(
-        heightRatios[i mod heightRatios.len]) else: 1.0
-    totalHeightRatio += normalizedHeightRatios[i]
-  if totalWidthRatio == 0.0:
-    for i in 0..(columns-1):
-      normalizedWidthRatios[i] = 1.0
-    totalWidthRatio = columns.toFloat
-  if totalHeightRatio == 0.0:
-    for i in 0..(rows-1):
-      normalizedHeightRatios[i] = 1.0
-    totalHeightRatio = rows.toFloat
-  result = (normalizedWidthRatios, normalizedHeightRatios, totalWidthRatio, totalHeightRatio)
+proc grid(appConfig: AppConfig): SplitGrid =
+  SplitGrid(rows: appConfig.rows, columns: appConfig.columns, gap: appConfig.gap, margin: appConfig.margin,
+    widthRatios: appConfig.widthRatios, heightRatios: appConfig.heightRatios)
 
 proc splitDimensions*(width: int, height: int, appConfig: AppConfig, scale = 1.0): seq[(int, int)] =
-  let
-    rows = appConfig.rows
-    columns = appConfig.columns
-
-    (marginTop, marginRight, marginBottom, marginLeft) = extractMargins(appConfig.margin, scale)
-    (gapHorizontal, gapVertical) = extractGaps(appConfig.gap, scale)
-
-    imageWidth = width.toFloat - marginLeft - marginRight - (columns - 1).toFloat * gapHorizontal
-    imageHeight = height.toFloat - marginTop - marginBottom - (rows - 1).toFloat * gapVertical
-
-    (widthRatios, heightRatios, totalWidthRatio, totalHeightRatio) = extractRatios(
-        appConfig.widthRatios, appConfig.heightRatios, columns, rows)
-
-  var
-    cellWidths, cellHeights: seq[int]
-
-  var
-    totalWidth: int = 0
-    totalHeight: int = 0
-
-  # Calculate cell dimensions
-  for i in 0..(columns-1):
-    let width: int = (imageWidth * widthRatios[i] / totalWidthRatio).toInt
-    totalWidth += width
-    cellWidths.add(width)
-  for i in 0..(rows-1):
-    let height: int = (imageHeight * heightRatios[i] / totalHeightRatio).toInt
-    totalHeight += height
-    cellHeights.add(height)
-
-  # Adjust last cell dimensions to fill the image
-  cellWidths[cellWidths.len - 1] = imageWidth.toInt - (totalWidth - cellWidths[cellWidths.len - 1])
-  cellHeights[cellHeights.len - 1] = imageHeight.toInt - (totalHeight - cellHeights[cellHeights.len - 1])
-
-  # Return cell dimensions as a sequence of tuples
-  result = newSeq[(int, int)](rows * columns)
-  for row in 0..<rows:
-    for col in 0..<columns:
-      result[row * columns + col] = (cellWidths[col], cellHeights[row])
+  splitDimensions(width, height, appConfig.grid, scale)
 
 proc rendersItsOwnCell(self: App, node: NodeId): bool =
   ## A scene node in a cell paints its own background, or leaves what the
@@ -147,6 +67,7 @@ proc render*(self: App, context: ExecutionContext, image: var Image) =
   let
     scale = nodeRenderScale(self.scene, self.frameConfig)
     cellDims = splitDimensions(image.width, image.height, self.appConfig, scale)
+    cells = splitCells(image.width, image.height, self.appConfig.grid, scale) # frameos.splitBox's
     (marginTop, marginRight {.used.}, marginBottom {.used.}, marginLeft) = extractMargins(self.appConfig.margin, scale)
     (gapHorizontal, gapVertical) = extractGaps(self.appConfig.gap, scale)
 
@@ -198,10 +119,7 @@ proc render*(self: App, context: ExecutionContext, image: var Image) =
         # Margins, gaps and ratios are floats, so a cell can round to a rect a
         # pixel outside the parent. A view has to fit exactly, so clamp rather
         # than let a rounding edge become a render error.
-        let viewX = clamp(cellX.toInt, 0, max(0, image.width - 1))
-        let viewY = clamp(cellY.toInt, 0, max(0, image.height - 1))
-        let viewW = clamp(cellWidth, 1, image.width - viewX)
-        let viewH = clamp(cellHeight, 1, image.height - viewY)
+        let (viewX, viewY, viewW, viewH) = cells[row * columns + column]
         let img = image.view(viewX, viewY, viewW, viewH)
         var cellContext = ExecutionContext(
             scene: context.scene,

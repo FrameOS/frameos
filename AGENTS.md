@@ -219,6 +219,34 @@
   guide teaches the form to the scene AIs. The browser flasher sends a
   standalone board its samples by the release it writes (`scenesForRelease`).
 
+## An app paints what the built-in apps painted: `docs/jsx-ui.md` "The canvas of the render"
+
+- An app can do on the public `frameos` API what a graph of built-in apps
+  does: paint the canvas of the render (`frameos.canvas()`), a room at a
+  time, with calls that ARE the built-in apps' code, never a second copy:
+  `frameos.text` is the Text app's `run` (`utils/text.nim` `drawTextIn`),
+  `frameos.splitBox` the Split app's cells (`utils/split_cells.nim`),
+  `frameos.picture` New image's `filledImage`, `frameos.placeImage` Render
+  Image's `utils/place_image.nim` (placements, offsets, blend modes, the fit
+  on the rectangle drawn), `frameos.qrImage` the QR Code app's picture
+  (`utils/image.nim` `qrPicture`) and a camera's still `frameos.videoFrame`.
+  A rule of text, of a grid or of a
+  placement changes in that one place, and `test_canvas_natives.nim` holds
+  each call to its app. They are one native (`jsPaint`): what is drawn
+  into comes first, then one options object read where it lies, with one
+  word for one thing (`box`, `fit` the placement, `autoFit` the color fit,
+  `color`, `opacity`); a new call is a case there, never a wrapper in the
+  prelude or a word of its own. **The frame's own address in a QR code is the
+  runtime's to write** (`link`, `utils/url.nim` `frameLink`): it holds the
+  frame's access key, so no call hands it to a scene's JavaScript as text.
+- An app that takes the canvas places the panel's automatic fit itself
+  (`ExecutionContext.fitByApp`: a picture where it is placed, text and fills
+  left as drawn). A picture an app keeps for later renders is the runtime's
+  (`keep`, `frameos.keepImage`, `hasImage`, `releaseImage`), held to the
+  memory rules a graph's cache had: what a picture's size is held to and
+  which rectangle is fitted show on a board, never on a host with the fit off
+  and memory to spare, so a test of them runs as a board too.
+
 ## Scene events: the contract is `docs/events-contract.json`
 
 - Event names, payloads, who may emit what (`origins`, an allow-list), the log

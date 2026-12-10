@@ -47,6 +47,14 @@ runtime side; this is what it does.
   sleeps deep (`rhythmHoldFloor`).
 - **A `<Scene>` in a UI and a layout bring the next wake forward** without being
   a split: the scene around them still keeps its own interval as its latest.
+- **`<Scene wakes={false}>` does not.** It keeps its own due time and its
+  copy, and runs when it is due on a pass something else asked for (the
+  scene's own interval, a tap, another `<Scene>`): it is never what wakes the
+  frame, as a scene node inside a hand-built scene is not. `wakes` is the
+  tag's own word, like `id`, and no state of the scene drawn
+  (`SceneRhythm.quiet`, read where the props are, `soonestEmbedded`). It is
+  for a tile that may be late: a clock in a dashboard on e-paper that
+  refreshes every five minutes.
 - **Any other scene keeps its own interval.** A scene node inside a hand-built
   scene renders at most as often as that scene does.
 

@@ -790,7 +790,9 @@
                   "comment": [
                     "Keep the picture for later renders (a JSX gallery's photo, drawn again without a download) until",
                     "frameos.releaseImage(ref) or the interpreter goes; 8 at most, or up to 48 small ones (a grid of",
-                    "thumbnails, no more pixels than eight 480x480 photos). Never the consumer's target."
+                    "thumbnails, no more pixels than eight 480x480 photos). Never the consumer's target. With a size and no room",
+                    "to keep it on the frame, { image: null, error: \"no room for the picture within the memory budget\" } (no",
+                    "error in the log from FrameOS 2026.12.3): fetch it without keep."
                   ]
                 },
                 {
@@ -803,6 +805,17 @@
                   ]
                 },
                 {"name": "height", "kind": "number", "ts": "number", "optional": true},
+                {
+                  "name": "whole",
+                  "kind": "boolean",
+                  "ts": "boolean",
+                  "optional": true,
+                  "comment": [
+                    "With a size, kept or not (FrameOS 2026.12.3+): the picture whole, in its own shape, as small as still covers",
+                    "the size and never enlarged, where keep and a size alone crop it to the size. What frameos.placeImage cuts",
+                    "a moving view from."
+                  ]
+                },
                 {
                   "name": "fit",
                   "kind": "string",
@@ -830,6 +843,22 @@
                     "<div className=\"w-full h-full ...\">), which is laid out over the whole canvas, and return image. A second",
                     "picture with a box of its own goes on the same canvas. A picture that does not come leaves image null and",
                     "the canvas alone: return the page as JSX then (FrameOS 2026.12.3+; ignored before)."
+                  ]
+                },
+                {
+                  "name": "into",
+                  "kind": "image",
+                  "ts": "FrameOSImageRef",
+                  "optional": true,
+                  "comment": [
+                    "With a fit, without keep: a picture of the app's own (frameos.picture) to decode into, in the canvas's",
+                    "stead, all of it or its box. What the fit leaves of it stays as it was, so a contained photo in a clear",
+                    "picture is clear beside the photo. image is that picture (the same id), and nothing is fitted into the",
+                    "panel's colors: that is done where it is placed (frameos.placeImage). With frameos.keepImage it is a photo",
+                    "decoded once at the size it is drawn at and drawn again as it is. A photo that is not scaled as it is",
+                    "decoded (a download on a Raspberry Pi, a PNG with clear pixels) comes back as a picture of its own, at its",
+                    "own size, and the app's picture is left as it was: when image.id is not the picture's, place image with",
+                    "frameos.placeImage (FrameOS 2026.12.3+; ignored before)."
                   ]
                 }
               ]
@@ -863,10 +892,47 @@
           ],
           "docStyle": "block",
           "args": [{"name": "text", "kind": "string", "ts": "string"}],
-          "returns": {
-            "kind": "object",
-            "ts": "{ size: number; path: string } | null"
-          }
+          "returns": {"kind": "object", "ts": "{ size: number; path: string } | null"}
+        }
+      ]
+    },
+    {
+      "name": "qrImage",
+      "signatures": [
+        {
+          "doc": [
+            "A QR code as a picture of this render (FrameOS 2026.12.3+), as the QR Code app made it: whole pixels a module,",
+            "module of them (4 without a size) or as many as fit a side of size, both in the panel's pixels",
+            "(app.frame.scale times a .tsx app's); padding modules of quiet zone around it (1); color on background;",
+            "the three finder patterns rounded by finderRadius, the modules rounded by moduleRadius and spaced by",
+            "moduleGap, each a percentage. With link the code is the frame's own address in place of the text, with the",
+            "access key it takes: its control page (\"control\") or its picture (\"image\"). The app gets the picture, never",
+            "that address. keep holds the picture for later renders as fetchImage's keep does. null for a text too long",
+            "for a code (about 2900 bytes)."
+          ],
+          "docStyle": "block",
+          "wrap": true,
+          "args": [
+            {"name": "text", "kind": "string", "ts": "string | null"},
+            {
+              "name": "options",
+              "kind": "object",
+              "optional": true,
+              "fields": [
+                {"name": "size", "kind": "number", "ts": "number", "optional": true},
+                {"name": "module", "kind": "number", "ts": "number", "optional": true},
+                {"name": "padding", "kind": "number", "ts": "number", "optional": true},
+                {"name": "color", "kind": "string", "ts": "string", "optional": true},
+                {"name": "background", "kind": "string", "ts": "string", "optional": true},
+                {"name": "finderRadius", "kind": "number", "ts": "number", "optional": true},
+                {"name": "moduleRadius", "kind": "number", "ts": "number", "optional": true},
+                {"name": "moduleGap", "kind": "number", "ts": "number", "optional": true},
+                {"name": "link", "kind": "string", "ts": "\"control\" | \"image\"", "optional": true},
+                {"name": "keep", "kind": "boolean", "ts": "boolean", "optional": true}
+              ]
+            }
+          ],
+          "returns": {"kind": "image", "ts": "FrameOSImageRef | null"}
         }
       ]
     },
@@ -881,27 +947,126 @@
       ]
     },
     {
+      "name": "hasImage",
+      "signatures": [
+        {
+          "doc": [
+            "Whether a picture fetchImage or loadAssetImage kept ({ keep: true }) is still kept: the runtime lets an app's",
+            "older kept pictures go when a new one needs their room, and one that is gone draws nothing (FrameOS 2026.12.3+)."
+          ],
+          "args": [{"name": "image", "kind": "image", "ts": "FrameOSImageRef | { image: FrameOSImageRef | null } | null"}],
+          "returns": {"kind": "boolean", "ts": "boolean"}
+        }
+      ]
+    },
+    {
+      "name": "keepImage",
+      "signatures": [
+        {
+          "doc": [
+            "Keeps a picture this render made (frameos.picture's, a fetch's without keep, one drawn into) for later renders,",
+            "as a fetch with { keep: true } keeps one: nothing is copied, hasImage and releaseImage are its too, and what is",
+            "drawn into it later stays in it. False where it cannot stay: the canvas of the render, or a large picture on a",
+            "device short of memory, which is then made again when it is wanted (FrameOS 2026.12.3+)."
+          ],
+          "args": [{"name": "image", "kind": "image", "ts": "FrameOSImageRef | { image: FrameOSImageRef | null } | null"}],
+          "returns": {"kind": "boolean", "ts": "boolean"}
+        }
+      ]
+    },
+    {
       "name": "placeImage",
       "signatures": [
         {
           "doc": [
-            "Draws a picture the app holds ({ keep: true }) into the canvas of this render: its rectangle part ([x, y, width,",
-            "height] in the picture's pixels; the whole picture without one) stretched over the rectangle box of the canvas",
-            "(in the app's pixels; the whole canvas without one). Nothing is decoded and no second picture is made, so it is",
-            "what a view that moves over a photo is drawn with, frame after frame (the Slideshow with motion sample). What",
-            "comes back is the canvas with the picture there, to return or to draw on, as a boxed fetchImage gives it; null",
-            "where there is no canvas (an event, init()) or no such picture (FrameOS 2026.12.3+)."
+            "Draws a picture the app holds into target: a picture of the app's own (frameos.picture, a canvas it made), or",
+            "the canvas of this render where target is null (FrameOS 2026.12.3+). Without a fit, its rectangle part ([x, y,",
+            "width, height] in the picture's pixels; the whole picture without one) stretched over the rectangle box of the",
+            "target (in the app's pixels; all of it without one): nothing is decoded and no second picture is made, so it is",
+            "what a view that moves over a photo is drawn with, frame after frame (the Ken Burns slideshow sample). With a",
+            "fit the picture is placed in the box as the Render Image app places it, at its own size unless the fit scales",
+            "it: \"cover\", \"contain\", \"stretch\", \"center\", a corner or a side (\"top-left\", \"top-center\", \"top-right\",",
+            "\"center-left\", \"center-right\", \"bottom-left\", \"bottom-center\", \"bottom-right\") or \"tiled\", moved by offsetX",
+            "and offsetY (the panel's pixels), under a blend mode (\"normal\", \"overwrite\", \"darken\", \"multiply\", \"color-burn\",",
+            "\"lighten\", \"screen\", \"color-dodge\", \"overlay\", \"soft-light\", \"hard-light\", \"difference\", \"exclusion\", \"hue\",",
+            "\"saturation\", \"color\", \"luminosity\", \"mask\", \"inverse-mask\", \"exclude-mask\"). Either way it is fitted into",
+            "the panel's colors where it landed (autoFit: false leaves it as drawn). What comes back is the target (for null,",
+            "the canvas of this render, to return or to draw on, as a boxed fetchImage gives it); null where there is no",
+            "canvas (an event, init()) or no such picture."
           ],
           "docStyle": "block",
           "wrap": true,
           "args": [
-            {"name": "image", "kind": "image", "ts": "FrameOSImageRef | { image: FrameOSImageRef | null } | null"},
-            {
-              "name": "options",
-              "kind": "object",
-              "optional": true,
-              "ts": "{ part?: [number, number, number, number]; box?: [number, number, number, number] }"
-            }
+              {"name": "target", "kind": "canvas", "ts": "FrameOSCanvasRef | FrameOSImageRef | null"},
+              {"name": "image", "kind": "image", "ts": "FrameOSImageRef | { image: FrameOSImageRef | null } | null"},
+              {
+                "name": "options",
+                "kind": "object",
+                "optional": true,
+                "fields": [
+                  {"name": "part", "kind": "array", "ts": "[number, number, number, number]", "optional": true},
+                  {"name": "box", "kind": "array", "ts": "[number, number, number, number]", "optional": true},
+                  {"name": "fit", "kind": "string", "ts": "string", "optional": true},
+                  {"name": "offsetX", "kind": "number", "ts": "number", "optional": true},
+                  {"name": "offsetY", "kind": "number", "ts": "number", "optional": true},
+                  {"name": "blend", "kind": "string", "ts": "string", "optional": true},
+                  {"name": "autoFit", "kind": "boolean", "ts": "boolean", "optional": true}
+                ]
+              }
+          ],
+          "returns": {"kind": "image", "ts": "FrameOSImageRef | null"}
+        }
+      ]
+    },
+    {
+      "name": "picture",
+      "signatures": [
+        {
+          "doc": [
+            "A picture of this render for the app to draw into (frameos.text, clear, fade, draw, placeImage) and place or",
+            "return (FrameOS 2026.12.3+): width x height in the panel's pixels (as large as the canvas of this render without),",
+            "filled with color at opacity, clear without a color. It is gone with the render unless it is what the app returns",
+            "or keeps (frameos.keepImage): a canvas with a key is the one that stays."
+          ],
+          "docStyle": "block",
+          "args": [
+              {
+                "name": "options",
+                "kind": "object",
+                "optional": true,
+                "fields": [
+                  {"name": "width", "kind": "number", "ts": "number", "optional": true},
+                  {"name": "height", "kind": "number", "ts": "number", "optional": true},
+                  {"name": "color", "kind": "string", "ts": "string", "optional": true},
+                  {"name": "opacity", "kind": "number", "ts": "number", "optional": true}
+                ]
+              }
+          ],
+          "returns": {"kind": "image", "ts": "FrameOSImageRef | null"}
+        }
+      ]
+    },
+    {
+      "name": "copyImage",
+      "signatures": [
+        {
+          "doc": [
+            "A copy of a picture the app holds, turned about its middle by rotate degrees (in a picture as large as the",
+            "turned one needs) and made clearer by opacity (0 to 1), as the Rotate image and Opacity apps do (FrameOS",
+            "2026.12.3+): the picture copied is left as it was."
+          ],
+          "docStyle": "block",
+          "args": [
+              {"name": "image", "kind": "image", "ts": "FrameOSImageRef | { image: FrameOSImageRef | null } | null"},
+              {
+                "name": "options",
+                "kind": "object",
+                "optional": true,
+                "fields": [
+                  {"name": "rotate", "kind": "number", "ts": "number", "optional": true},
+                  {"name": "opacity", "kind": "number", "ts": "number", "optional": true}
+                ]
+              }
           ],
           "returns": {"kind": "image", "ts": "FrameOSImageRef | null"}
         }
@@ -924,6 +1089,18 @@
             {"name": "color", "kind": "string", "optional": true, "ts": "string"}
           ],
           "returns": {"kind": "canvas", "ts": "FrameOSCanvasRef | null"}
+        },
+        {
+          "doc": [
+            "With no key: the canvas of this render, for a get() that paints its picture itself (FrameOS 2026.12.3+), with the",
+            "scene's background in it. Draw into it with frameos.draw, clear, text, placeImage and a fetchImage or",
+            "loadAssetImage with a box, each in a box of it ([x, y, width, height] in the app's pixels) or over all of it, and",
+            "return it; or return JSX, which is then drawn over what was painted. A picture placed in it is fitted into the",
+            "panel's colors where it is placed, and what is drawn beside it (text, a fill) is left as drawn. null where there",
+            "is no canvas (an event, init())."
+          ],
+          "docStyle": "block",
+          "returns": {"kind": "image", "ts": "FrameOSImageRef | null"}
         }
       ]
     },
@@ -932,16 +1109,28 @@
       "signatures": [
         {
           "doc": [
-            "Draws SVG (JSX: <line>, <circle>, <path>, <polyline>, <g>, an <svg viewBox>; or markup) into a canvas, over what",
-            "is there. Also into a picture fetchImage or loadAssetImage returned this render and did not keep, before the app",
-            "returns it (FrameOS 2026.12.3+): a caption over a photo, drawn where the photo is, with no second canvas. There",
-            "JSX in a <div> is a UI, laid out over the whole picture by its classes (a band along the bottom, the caption in",
-            "it); its handlers do nothing."
+            "Draws SVG (JSX: <line>, <circle>, <path>, <polyline>, <g>, an <svg viewBox>; or markup) into target, over what is",
+            "there: a canvas, a picture fetchImage or loadAssetImage returned this render or the app keeps, or the canvas of",
+            "this render (frameos.canvas()), before the app returns it (FrameOS 2026.12.3+): a caption over a photo, drawn",
+            "where the photo is, with no second canvas. There JSX in a <div> is a UI, laid out over the whole picture by its",
+            "classes (a band along the bottom, the caption in it); its handlers do nothing. With a box the content is drawn in",
+            "that rectangle as it would be in a picture of its size. autoFit (false by default: what is drawn is left as",
+            "drawn) is the frame's automatic fit of a picture into the panel's colors, over what was drawn."
           ],
           "docStyle": "block",
+          "wrap": true,
           "args": [
-            {"name": "canvas", "kind": "canvas", "ts": "FrameOSCanvasRef | FrameOSImageRef"},
-            {"name": "content", "kind": "element", "ts": "FrameOSElement | string"}
+              {"name": "target", "kind": "canvas", "ts": "FrameOSCanvasRef | FrameOSImageRef"},
+              {"name": "content", "kind": "element", "ts": "FrameOSElement | string"},
+              {
+                "name": "options",
+                "kind": "object",
+                "optional": true,
+                "fields": [
+                  {"name": "box", "kind": "array", "ts": "[number, number, number, number]", "optional": true},
+                  {"name": "autoFit", "kind": "boolean", "ts": "boolean", "optional": true}
+                ]
+              }
           ],
           "returns": {"kind": "boolean", "ts": "boolean"}
         }
@@ -951,12 +1140,103 @@
       "name": "clear",
       "signatures": [
         {
-          "doc": ["Fills a canvas with color (white by default)."],
+          "doc": [
+            "Fills target with color (white by default), or the rectangle box of it (FrameOS 2026.12.3+; clear(target, color)",
+            "as before)."
+          ],
+          "docStyle": "block",
           "args": [
-            {"name": "canvas", "kind": "canvas", "ts": "FrameOSCanvasRef"},
-            {"name": "color", "kind": "string", "optional": true, "ts": "string"}
+              {"name": "target", "kind": "canvas", "ts": "FrameOSCanvasRef | FrameOSImageRef"},
+              {"name": "options", "kind": "object", "optional": true, "ts": "string | { color?: string; box?: [number, number, number, number] }"}
           ],
           "returns": {"kind": "boolean", "ts": "boolean"}
+        }
+      ]
+    },
+    {
+      "name": "fade",
+      "signatures": [
+        {
+          "doc": [
+            "Makes what is in target, or in the rectangle box of it, clearer: every pixel's opacity multiplied by opacity (0",
+            "to 1), as the Opacity app does (FrameOS 2026.12.3+)."
+          ],
+          "docStyle": "block",
+          "args": [
+              {"name": "target", "kind": "canvas", "ts": "FrameOSCanvasRef | FrameOSImageRef"},
+              {
+                "name": "options",
+                "kind": "object",
+                "fields": [
+                  {"name": "opacity", "kind": "number", "ts": "number"},
+                  {"name": "box", "kind": "array", "ts": "[number, number, number, number]", "optional": true}
+                ]
+              }
+          ],
+          "returns": {"kind": "boolean", "ts": "boolean"}
+        }
+      ]
+    },
+    {
+      "name": "text",
+      "signatures": [
+        {
+          "doc": [
+            "Draws text into target (the canvas of this render, a canvas or picture the app made), or into a box of it, as the Text app",
+            "does (FrameOS 2026.12.3+): set by its position and vAlign inside its padding, made smaller until it fits",
+            "(overflow \"fit-bounds\", the default; \"visible\" keeps its size), with a line around its letters (borderWidth, 0",
+            "for none). Its sizes are multiplied by the frame's render scale (the app's pixels in a .tsx app), a canvas of",
+            "the app's own excepted. richText \"basic-caret\" reads ^(32,#ff0000,underline) marks in the text.",
+            "No UI is laid out for it: a label or a caption costs a fraction of what JSX does on an ESP32. For anything a",
+            "finger presses, or laid out with other things, write JSX."
+          ],
+          "docStyle": "block",
+          "args": [
+            {"name": "target", "kind": "canvas", "ts": "FrameOSCanvasRef | FrameOSImageRef"},
+            {"name": "options", "kind": "object", "ts": "FrameOSTextOptions"}
+          ],
+          "returns": {"kind": "boolean", "ts": "boolean"}
+        },
+        {
+          "doc": [
+            "With the options alone: the text as a picture of this render of its own, cropped to its letters and the line",
+            "around them (FrameOS 2026.12.3+), set as it would be in a room as large as box (the canvas of this render",
+            "without one). Place it with placeImage."
+          ],
+          "docStyle": "block",
+          "args": [{"name": "options", "kind": "object", "ts": "FrameOSTextOptions"}],
+          "returns": {"kind": "image", "ts": "FrameOSImageRef | null"}
+        }
+      ]
+    },
+    {
+      "name": "splitBox",
+      "signatures": [
+        {
+          "doc": [
+            "The cells of a grid over the canvas of this render, or over a box of it, as the Split app cuts them (FrameOS",
+            "2026.12.3+): [x, y, width, height] each, row by row, in the app's pixels and each a whole number of the panel's.",
+            "gap (\"10\" or \"10 20\": between columns, between rows) and margin (\"10\", \"10 20\" or all four, top first) are",
+            "multiplied by the frame's render scale; widthRatios and heightRatios (\"2 1 1\") share the room out. A cell is the",
+            "box of what is drawn in it. null for a grid that is none."
+          ],
+          "docStyle": "block",
+          "args": [
+              {
+                "name": "options",
+                "kind": "object",
+                "fields": [
+                  {"name": "box", "kind": "array", "ts": "[number, number, number, number]", "optional": true},
+                  {"name": "rows", "kind": "number", "ts": "number", "optional": true},
+                  {"name": "columns", "kind": "number", "ts": "number", "optional": true},
+                  {"name": "gap", "kind": "string", "ts": "string | number", "optional": true},
+                  {"name": "margin", "kind": "string", "ts": "string | number", "optional": true},
+                  {"name": "widthRatios", "kind": "string", "ts": "string", "optional": true},
+                  {"name": "heightRatios", "kind": "string", "ts": "string", "optional": true}
+                ]
+              }
+          ],
+          "returns": {"kind": "array", "ts": "[number, number, number, number][] | null"}
         }
       ]
     },
@@ -1074,7 +1354,9 @@
             "One frame of a video as a picture, at seconds in (0 by default), decoded at width x height (the canvas's size",
             "by default, cover by default): a thumbnail, a camera's still, or a very slow movie on e-paper. keep holds it for",
             "later renders as fetchImage's keep does. timeout is how many seconds it is waited for (1 to 120; 15 for a URL",
-            "when not given, FrameOS 2026.12.3+): the render waits that long for a camera that does not answer."
+            "when not given, FrameOS 2026.12.3+): the render waits that long for a camera that does not answer. whole",
+            "(FrameOS 2026.12.3+) is the frame at the video's own size, not scaled or cut to a box: a camera's still to place",
+            "with placeImage (width and height then only bound the decode of a frame far bigger than them)."
           ],
           "docStyle": "block",
           "wrap": true,
@@ -1091,6 +1373,7 @@
                 {"name": "fit", "kind": "string", "ts": "\"contain\" | \"cover\" | \"fill\"", "optional": true},
                 {"name": "keep", "kind": "boolean", "ts": "boolean", "optional": true},
                 {"name": "timeout", "kind": "number", "ts": "number", "optional": true},
+                {"name": "whole", "kind": "boolean", "ts": "boolean", "optional": true},
                 {"name": "storage", "kind": "string", "ts": "string", "optional": true},
                 {"name": "headers", "kind": "object", "ts": "Record<string, string>", "optional": true}
               ]
@@ -1281,9 +1564,18 @@
       "permission": "assets",
       "signatures": [
         {
+          "doc": [
+            "The file's size in bytes, -1 when it is not there. With storage \"files\", a whole path anywhere on a Raspberry",
+            "Pi, for an app whose permissions have \"files\", as listAssets lists them there (FrameOS 2026.12.3+)."
+          ],
           "args": [
             {"name": "path", "kind": "string", "ts": "string"},
-            {"name": "options", "kind": "object", "optional": true, "ts": "{ storage?: \"assets\" | \"internal\" }"}
+            {
+              "name": "options",
+              "kind": "object",
+              "optional": true,
+              "ts": "{ storage?: \"assets\" | \"internal\" | \"files\" }"
+            }
           ],
           "returns": {"kind": "number", "ts": "number"}
         }
@@ -1406,7 +1698,8 @@
             "decodes) and keep holds it for later renders, as fetchImage's options do (FrameOS 2026.11.8+). With neither,",
             "the picture an app returns is decoded straight into the canvas it is drawn on where the runtime offers one,",
             "as fetchImage's is: a full-screen photo never costs a second canvas (FrameOS 2026.11.12+), and fit places it",
-            "there as fetchImage's fit does, in a box of the canvas with box (FrameOS 2026.12.3+)."
+            "there as fetchImage's fit does, in a box of the canvas with box (FrameOS 2026.12.3+). With exif the picture",
+            "that comes back also has the photo's exif and exifSummary, as fetchImage's answer does (FrameOS 2026.12.3+)."
           ],
           "wrap": true,
           "args": [
@@ -1430,7 +1723,24 @@
                     "from (FrameOS 2026.12.3+)."
                   ]
                 },
-                {"name": "fit", "kind": "string", "ts": "\"cover\" | \"contain\" | \"stretch\" | \"center\"", "optional": true},
+                {
+                  "name": "fit",
+                  "kind": "string",
+                  "ts": "\"cover\" | \"contain\" | \"stretch\" | \"center\" | \"top-left\" | \"top-center\" | \"top-right\" | \"center-left\" | \"center-right\" | \"bottom-left\" | \"bottom-center\" | \"bottom-right\"",
+                  "optional": true,
+                  "doc": [
+                    "With a size, \"contain\" keeps the picture whole in it where \"cover\" (the default) crops it. Without one,",
+                    "where the picture goes in the canvas: at its own size in the middle (\"center\") or at an edge or a corner",
+                    "(FrameOS 2026.12.3+), only the part that shows is decoded."
+                  ]
+                },
+                {
+                  "name": "exif",
+                  "kind": "boolean",
+                  "ts": "boolean",
+                  "optional": true,
+                  "doc": ["The photo's EXIF with the picture (FrameOS 2026.12.3+)."]
+                },
                 {
                   "name": "box",
                   "kind": "array",
@@ -1439,6 +1749,17 @@
                   "doc": [
                     "With a fit, without keep: the rectangle of the canvas the picture goes in, as fetchImage's box. What comes",
                     "back is the canvas with the picture there (FrameOS 2026.12.3+)."
+                  ]
+                },
+                {
+                  "name": "into",
+                  "kind": "image",
+                  "ts": "FrameOSImageRef",
+                  "optional": true,
+                  "doc": [
+                    "With a fit, without keep: a picture of the app's own to decode into, as fetchImage's into. What comes back",
+                    "is that picture, or the photo as a picture of its own where it is not scaled as it is decoded (FrameOS",
+                    "2026.12.3+)."
                   ]
                 },
                 {
@@ -1503,7 +1824,7 @@
               ]
             }
           ],
-          "returns": {"kind": "image", "ts": "FrameOSImageRef | null"}
+          "returns": {"kind": "image", "ts": "(FrameOSImageRef & { exif?: Record<string, any>; exifSummary?: string }) | null"}
         }
       ]
     },
@@ -1525,6 +1846,25 @@
       "signatures": [
         {
           "args": [{"name": "base64", "kind": "string", "ts": "string"}],
+          "returns": {"kind": "stream", "ts": "FrameOSStreamRef | null"}
+        }
+      ]
+    },
+    {
+      "name": "fetchStream",
+      "signatures": [
+        {
+          "doc": [
+            "A GET whose answer is never a string of the app's (FrameOS 2026.12.3+): the body goes into memory or, when it is",
+            "big, into a file on the frame's card, and the app reads it through the stream: openLines for a feed longer than",
+            "memory (a calendar of some years), streamRead for its bytes. The stream is the scene's until streamClose: read it",
+            "again the next render after streamRewind. null for a request that failed, which is logged."
+          ],
+          "docStyle": "block",
+          "args": [
+            {"name": "url", "kind": "string", "ts": "string"},
+            {"name": "options", "kind": "object", "optional": true, "ts": "{ headers?: Record<string, string> }"}
+          ],
           "returns": {"kind": "stream", "ts": "FrameOSStreamRef | null"}
         }
       ]

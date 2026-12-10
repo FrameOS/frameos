@@ -91,6 +91,26 @@ interface FrameOSImageRef {
   width: number;
   height: number;
 }
+/** What frameos.text draws: the text and how it is set. */
+interface FrameOSTextOptions {
+  text: string;
+  box?: [number, number, number, number];
+  /** "center" (the default), "left" or "right". */
+  position?: string;
+  /** "middle" (the default), "top" or "bottom". */
+  vAlign?: string;
+  fontSize?: number;
+  fontColor?: string;
+  /** A font file's name in the frame's assets; the frame's own font without one. */
+  font?: string;
+  padding?: number;
+  borderColor?: string;
+  borderWidth?: number;
+  offsetX?: number;
+  offsetY?: number;
+  overflow?: "fit-bounds" | "visible";
+  richText?: "disabled" | "basic-caret";
+}
 /** What frameos.canvas returns: an image ref an img's src takes, that frameos.draw and frameos.clear draw into. */
 interface FrameOSCanvasRef extends FrameOSImageRef {
   canvas: string;
@@ -509,6 +529,7 @@ declare const mock: {
   loadAssetImage(impl?: (typeof frameos)["loadAssetImage"]): FrameOSMockFn<(typeof frameos)["loadAssetImage"]>;
   openAssetStream(impl?: (typeof frameos)["openAssetStream"]): FrameOSMockFn<(typeof frameos)["openAssetStream"]>;
   createStream(impl?: (typeof frameos)["createStream"]): FrameOSMockFn<(typeof frameos)["createStream"]>;
+  fetchStream(impl?: (typeof frameos)["fetchStream"]): FrameOSMockFn<(typeof frameos)["fetchStream"]>;
   streamRead(impl?: (typeof frameos)["streamRead"]): FrameOSMockFn<(typeof frameos)["streamRead"]>;
   streamWrite(impl?: (typeof frameos)["streamWrite"]): FrameOSMockFn<(typeof frameos)["streamWrite"]>;
   streamAtEnd(impl?: (typeof frameos)["streamAtEnd"]): FrameOSMockFn<(typeof frameos)["streamAtEnd"]>;

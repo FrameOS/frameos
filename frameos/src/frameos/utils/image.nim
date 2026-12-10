@@ -19,6 +19,8 @@ import frameos/utils/http_client
 import frameos/utils/memory
 import frameos/utils/font
 import frameos/utils/decode_progress
+import frameos/utils/exif
+import frameos/utils/qr
 import frameos/js_runtime/run_budget
 import std/monotimes
 # pixie.nim imports the fileformat modules without re-exporting them, so every
@@ -63,10 +65,16 @@ when defined(frameosEmbedded):
 proc scaleAndDrawImage*(targetImage: Image, srcImage: Image, scalingMode: string, offsetX: int = 0,
     offsetY: int = 0, blendMode: BlendMode = OverwriteBlend) {.raises: [PixieError].}
 
-proc decodeOutputMaxPixels*(): int =
+proc decodeOutputMaxPixels*(plain = false): int =
   ## Largest decoded-output pixel count the current memory headroom allows;
   ## 0 = unknown/unlimited. The output takes 4 bytes per pixel and shares
-  ## the headroom with decode intermediates and the canvas.
+  ## the headroom with decode intermediates and the canvas. `plain`: a
+  ## picture nothing is decoded into (New image, Resize image's,
+  ## frameos.picture), which has no intermediates and may be as large as
+  ## the block there is. Held to a decode's third, a picture the size of an
+  ## 800x480 canvas came out smaller on an 8 MB board, and placing it was a
+  ## stretch of every pixel: 1.4 s of a render that takes 0.1 (the reTerminal
+  ## E1002, 2026-12-09).
   ## On an ESP32-class runtime a 0 from availableRenderBytes is nothing left
   ## under the reserve, not "unknown": the floor then. Read as unlimited, it
   ## let a JS app's 800x480 SVG ask for 1.5 MB with 1.1 MB free on the
@@ -75,16 +83,16 @@ proc decodeOutputMaxPixels*(): int =
   let available = availableRenderBytes()
   if available <= 0:
     return if runsAsEmbedded(): FloorPixels else: 0
-  max(FloorPixels, (available div 3) div 4)
+  max(FloorPixels, (if plain: available else: available div 3) div 4)
 
 proc displayDecodeDimensions*(sourceWidth, sourceHeight: int,
     maxEdge = DisplayDecodeMaxEdge,
-    maxPixels = DisplayDecodeMaxPixels): tuple[width: int, height: int] =
+    maxPixels = DisplayDecodeMaxPixels, plain = false): tuple[width: int, height: int] =
   if sourceWidth <= 0 or sourceHeight <= 0:
     raise newException(PixieError, "Invalid image dimensions")
 
   var effectiveMaxPixels = maxPixels
-  let budgetPixels = decodeOutputMaxPixels()
+  let budgetPixels = decodeOutputMaxPixels(plain)
   if budgetPixels > 0 and (effectiveMaxPixels <= 0 or budgetPixels < effectiveMaxPixels):
     effectiveMaxPixels = budgetPixels
 
@@ -125,12 +133,61 @@ proc scaledFitPlacement*(fit: ScaledDecodeFit): string =
   of fitBottomCenter: "bottom-center"
   of fitBottomRight: "bottom-right"
 
-proc boundedRequestedDimensions*(width, height: int): tuple[width: int, height: int] =
+proc boundedRequestedDimensions*(width, height: int, plain = false): tuple[width: int, height: int] =
   ## A scene-requested raster size (an SVG's `width`/`height`, a plain
   ## canvas) held to the same ceiling as a decoded image: DisplayDecodeMaxEdge
   ## and the live decode budget. A JS app asking for a 20000x20000 canvas
   ## used to be an allocation failure — on the ESP32 an abort, not an error.
-  displayDecodeDimensions(max(1, width), max(1, height))
+  ## `plain`: a picture nothing is decoded or rasterized into
+  ## (decodeOutputMaxPixels).
+  displayDecodeDimensions(max(1, width), max(1, height), plain = plain)
+
+proc qrPicture*(code: string, size: float, perModule: bool, padding: int, dark, light: Color,
+    alRad, moRad, moSep: float): Image =
+  ## The QR Code app's picture (apps/data/qr, and frameos.qrImage): `code`
+  ## at most `size` pixels a side, or `size` pixels a module with its quiet
+  ## zone (`perModule`). Raises ValueError for a text too long for a code.
+  let qr = qrEncode(code)
+  let width = if perModule: size * (qr.size + padding * 2).float else: size
+  # A scene-supplied size is bounded like any other requested raster.
+  qr.qrImage(boundedRequestedDimensions(width.int, width.int).width, padding, dark = dark, light = light,
+    alRad = alRad, moRad = moRad, moSep = moSep)
+
+proc filledImage*(width, height: int, color: Color, opacity: float): Image =
+  ## The New image app's picture, for the app and for `frameos.picture`:
+  ## `width` x `height`, a size asked for and so held to the edge a decoded
+  ## picture may have and to the memory there is (a failed allocation is the
+  ## whole frame), filled with `color`, at `opacity` when that is not 1;
+  ## clear at none.
+  let (boundedWidth, boundedHeight) = boundedRequestedDimensions(width, height, plain = true)
+  result = newImage(boundedWidth, boundedHeight)
+  var fill = color
+  if opacity != 1.0:
+    fill.a = float32(opacity)
+  if fill.a != 0:
+    result.fill(fill)
+
+proc rotatedImage*(image: Image, degrees: float): Image =
+  ## The Rotate image app's picture, for the app and for `frameos.picture`:
+  ## `image` turned about its middle, in a picture as large as the turned
+  ## one needs.
+  let angle = degToRad(degrees).float32
+  # Near-integer trig values are snapped first: float32 noise at exact right
+  # angles (sin(pi) ~ -8.7e-8) otherwise ceil()s a 180-degree bounding box one
+  # pixel too wide.
+  var cosAngle = abs(cos(angle))
+  var sinAngle = abs(sin(angle))
+  if abs(cosAngle - round(cosAngle)) < 1e-6: cosAngle = round(cosAngle)
+  if abs(sinAngle - round(sinAngle)) < 1e-6: sinAngle = round(sinAngle)
+  let newWidth = int(ceil(image.width.float32 * cosAngle + image.height.float32 * sinAngle))
+  let newHeight = int(ceil(image.width.float32 * sinAngle + image.height.float32 * cosAngle))
+  result = newImage(newWidth, newHeight)
+  # To the middle of the new picture, turned, and back by the middle of the old one.
+  result.draw(
+    image,
+    translate(vec2(newWidth.float32 / 2, newHeight.float32 / 2)) * rotate(angle) *
+      translate(vec2(-image.width.float32 / 2, -image.height.float32 / 2)),
+    OverwriteBlend)
 
 proc svgRoot*(markup: string): SvgNode =
   ## SVG markup as the node tree pixie draws from, or nil when it does not
@@ -877,6 +934,11 @@ proc streamDecodeInto*(format: string, source: JpegSourceProc, totalLen: int,
   else:
     discard
   false
+
+proc isDecodeFit*(scalingMode: string): bool =
+  ## A placement a decode goes straight into its target under: cover, contain,
+  ## stretch, and 1:1 in the middle or at an edge or a corner.
+  scalingModeToFit(scalingMode).isSome
 
 proc readImageIntoTarget*(path: string, target: Image, scalingMode: string): bool =
   ## Decodes an image file directly into an existing target image (usually
@@ -1686,6 +1748,15 @@ proc getExifMetadataFromPath*(path: string): Option[JsonNode] =
     except CatchableError:
       discard
     return none(JsonNode)
+
+proc addFileExif*(metadata: JsonNode, path: string) =
+  ## A photo file's EXIF into `metadata`, as "exif" and "exifSummary":
+  ## exiftool's where the host has it, then the built-in parser's. What Local
+  ## Image keeps in its metadata, and what loadAssetImage's `exif` answers.
+  let found = getExifMetadataFromPath(path)
+  if found.isSome:
+    metadata["exif"] = found.get()
+  mergeParsedExif(metadata, readExifHead(path))
 
 proc getExifMetadataFromData*(data: string): Option[JsonNode] =
   when defined(frameosEmbedded) or defined(frameosWasm):

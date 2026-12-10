@@ -461,11 +461,13 @@ proc rhythmLeaveChild*(saved: bool) =
 proc soonestEmbedded(scene: FrameScene): float =
   ## When the first embedded scene that paces this one is due. A generated
   ## split is paced by every panel, anything else by its `<Scene>`s alone (a
-  ## hand-built scene node renders at most as often as the scene holding it).
+  ## hand-built scene node renders at most as often as the scene holding it),
+  ## less those that say `wakes={false}`: such a scene is drawn when it is
+  ## due on a pass something else asked for, as a scene node is.
   result = Inf
   for key, child in InterpretedFrameScene(scene).sceneNodes.pairs:
-    if (scene.refreshFollowsChildren or key.int < 0) and not child.rhythm.isNil and
-        child.rhythm.visitPass == passId:
+    if not child.rhythm.isNil and child.rhythm.visitPass == passId and
+        (scene.refreshFollowsChildren or (key.int < 0 and not child.rhythm.quiet)):
       result = min(result, child.rhythm.dueAt)
 
 proc rhythmLeaveRender*(scene: FrameScene, passStarted: bool) =

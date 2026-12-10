@@ -108,23 +108,6 @@ proc getImagesInFolder(folder: string, search: string): seq[string] =
       images.add(file)
   return images
 
-proc readExifHead*(path: string): string =
-  ## First 256KB of a JPEG file: enough for the EXIF segment without
-  ## re-reading whole multi-megabyte files.
-  let lowerPath = path.toLowerAscii()
-  if not (lowerPath.endsWith(".jpg") or lowerPath.endsWith(".jpeg")):
-    return ""
-  var file: File
-  if not open(file, path):
-    return ""
-  defer: file.close()
-  try:
-    result = newString(ExifScanBytes)
-    let bytesRead = file.readBuffer(addr result[0], result.len)
-    result.setLen(max(bytesRead, 0))
-  except CatchableError:
-    result = ""
-
 proc error*(self: App, context: ExecutionContext, message: string,
     target: Image = nil): Image =
   self.logError(message)
@@ -304,10 +287,7 @@ proc get*(self: App, context: ExecutionContext): Image =
       "width": image.width,
       "height": image.height
     }
-    let exifMetadata = getExifMetadataFromPath(path)
-    if exifMetadata.isSome:
-      metadata["exif"] = exifMetadata.get()
-    mergeParsedExif(metadata, readExifHead(path))
+    addFileExif(metadata, path)
     self.scene.state[self.appConfig.metadataStateKey] = metadata
 
   self.lastImage = some(currentImage)

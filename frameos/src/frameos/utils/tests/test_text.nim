@@ -1,4 +1,4 @@
-import std/[math, options, os, sequtils, unittest]
+import std/[math, options, os, sequtils, strutils, unittest]
 import pixie
 import pixie/blends
 import ../font
@@ -168,6 +168,41 @@ suite "text layout helpers":
       check solidMismatch * 20 < solidStamped
       # The corners the rings skipped: a thin share, never a different shape.
       check extra < inked div 4
+
+suite "text kept set between renders":
+  proc saying(text: string): TextRenderOptions =
+    result = makeOptions(overflow = "visible")
+    result.text = text
+
+  test "the same text is set once, and as many are kept as asked for":
+    var layouts: TextLayouts
+    let first = layouts.layoutIn(saying("one"), 200, 80, most = 2)
+    check layouts.layoutIn(saying("one"), 200, 80, most = 2) == first
+    # Another room is another setting.
+    check layouts.layoutIn(saying("one"), 220, 80, most = 2) != first
+    check layouts.layoutIn(saying("one"), 200, 80, most = 2) == first
+    # A third pushes out the one used longest ago.
+    let third = layouts.layoutIn(saying("three"), 200, 80, most = 2)
+    check layouts.layoutIn(saying("one"), 200, 80, most = 2) == first
+    check layouts.layoutIn(saying("three"), 200, 80, most = 2) == third
+    check layouts.layoutIn(saying("one"), 220, 80, most = 2) != nil
+
+  test "long texts that change are not kept sixteen deep: the newest, and those before it while they are short":
+    var layouts: TextLayouts
+    proc long(letter: char): TextRenderOptions = saying(repeat($letter & " ", 1500))
+    let a = layouts.layoutIn(long('a'), 400, 300, most = 16)
+    let b = layouts.layoutIn(long('b'), 400, 300, most = 16)
+    # Two of 3000 letters: the one before the newest fits the 4096 kept.
+    check layouts.layoutIn(long('a'), 400, 300, most = 16) == a
+    check layouts.layoutIn(long('b'), 400, 300, most = 16) == b
+    let c = layouts.layoutIn(long('c'), 400, 300, most = 16)
+    # Three do not: the one set longest ago went.
+    check layouts.layoutIn(long('c'), 400, 300, most = 16) == c
+    check layouts.layoutIn(long('b'), 400, 300, most = 16) == b
+    check layouts.layoutIn(long('a'), 400, 300, most = 16) != a
+    # One longer than all that may be kept is still kept while it is the newest.
+    let huge = layouts.layoutIn(saying(repeat("x ", 4000)), 400, 300, most = 16)
+    check layouts.layoutIn(saying(repeat("x ", 4000)), 400, 300, most = 16) == huge
 
 suite "the text border's grey scratch":
   test "the outline is the RGBA scratch's, a byte a pixel instead of six":

@@ -2552,6 +2552,36 @@ proc probeVideo*(source: VideoSource, shownSource: string): ProbeResult =
   ## ffprobe's answer, on the caller's thread (bounded by its timeout).
   probeSource(ReaderArg(source: source, shownSource: shownSource))
 
+proc stillTimeoutMs(source: VideoSource, waitMs: int): int =
+  if waitMs > 0: waitMs
+  elif source.scheme.len == 0: FileProbeTimeoutMs
+  else: ProbeTimeoutMs
+
+const MaxWholeStillBytes = 50 * 1024 * 1024
+  ## One frame at its own size as a BMP: 4K in 24 bits is 25 MB.
+
+proc videoStillFile*(source: VideoSource, shownSource: string, at: float, error: var string,
+    waitMs = 0): string =
+  ## One frame `at` seconds in at the video's own size, as the bytes of a BMP
+  ## the caller decodes within the bounds it decodes any picture in; empty
+  ## and `error` when there is none. `waitMs` as videoStill's.
+  try:
+    let run = runProcessPiped(ffmpegCommand(), wholeStillArgs(source, at, waitMs),
+      timeoutMs = stillTimeoutMs(source, waitMs), maxOutputBytes = MaxWholeStillBytes, maxErrorBytes = 4096)
+    if run.timedOut:
+      error = "the video did not answer in time"
+    elif run.outputExceeded:
+      error = "the frame is too big"
+    elif run.exitCode != 0 or run.output.len == 0:
+      let why = cleaned(run.errorOutput, shownSource, source.input)
+      error = if why.len > 0: why else: "no frame there"
+    else:
+      result = run.output
+  except OSError:
+    error = "ffmpeg is not installed on this frame"
+  except CatchableError as e:
+    error = e.msg
+
 proc videoStill*(source: VideoSource, shownSource: string, at: float, width, height: int,
     fit: VideoFit, like: Image, error: var string, waitMs = 0): Image =
   ## One frame `at` seconds in, at `width` x `height`, in `like`'s format;
@@ -2562,10 +2592,7 @@ proc videoStill*(source: VideoSource, shownSource: string, at: float, width, hei
     h = clamp(height, 1, MaxFrameEdge)
     pixels = pixelsFor(like)
     bytes = frameBytes(w, h, pixels)
-    timeout =
-      if waitMs > 0: waitMs
-      elif source.scheme.len == 0: FileProbeTimeoutMs
-      else: ProbeTimeoutMs
+    timeout = stillTimeoutMs(source, waitMs)
   try:
     let run = runProcessPiped(ffmpegCommand(), stillArgs(source, at, w, h, fit, pixels, waitMs),
       timeoutMs = timeout, maxOutputBytes = bytes, maxErrorBytes = 4096)

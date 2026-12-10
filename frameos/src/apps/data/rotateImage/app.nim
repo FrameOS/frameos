@@ -2,6 +2,7 @@ import pixie
 import std/math
 import frameos/types
 import frameos/utils/app_images
+import frameos/utils/image
 
 type
   AppConfig* = object
@@ -14,7 +15,6 @@ type
 
 proc get*(self: App, context: ExecutionContext): Image =
   let originalImage = self.appConfig.image
-  let rotationAngle = degToRad(self.appConfig.rotationDegree).float32
 
   # 180 degrees preserves the dimensions, so it is the one rotation that can
   # honour `forwardsTarget` (declared in config.json, gated on this config):
@@ -29,38 +29,6 @@ proc get*(self: App, context: ExecutionContext): Image =
     originalImage.flipVertical()
     return originalImage
 
-  # Calculate the new dimensions after rotation. Snap near-integer trig
-  # values first: float32 noise at exact right angles (sin(pi) ~ -8.7e-8)
-  # otherwise ceil()s a 180-degree bounding box one pixel too wide.
-  var cosAngle = abs(cos(rotationAngle))
-  var sinAngle = abs(sin(rotationAngle))
-  if abs(cosAngle - round(cosAngle)) < 1e-6: cosAngle = round(cosAngle)
-  if abs(sinAngle - round(sinAngle)) < 1e-6: sinAngle = round(sinAngle)
-  let newWidth = int(ceil(originalImage.width.float32 * cosAngle +
-      originalImage.height.float32 * sinAngle))
-  let newHeight = int(ceil(originalImage.width.float32 * sinAngle +
-      originalImage.height.float32 * cosAngle))
-
-  # Create a new target image with the calculated dimensions
-  let targetImage = newImage(newWidth, newHeight)
-  # targetImage.fill(self.scene.backgroundColor)
-
-  # Calculate the center of the original and target images
-  let originalCenterX = originalImage.width.float32 / 2
-  let originalCenterY = originalImage.height.float32 / 2
-  let targetCenterX = newWidth.float32 / 2
-  let targetCenterY = newHeight.float32 / 2
-
-  # Create a transformation that translates the image to the center of the target image, rotates it, and then translates it back
-  let transform =
-    translate(vec2(targetCenterX, targetCenterY)) *
-    rotate(rotationAngle) *
-    translate(vec2(-originalCenterX, -originalCenterY))
-
-  targetImage.draw(
-    originalImage,
-    transform,
-    OverwriteBlend
-  )
-
-  return targetImage
+  # The turn itself is utils/image rotatedImage: an app's own
+  # frameos.copyImage(picture, {rotate}) is made by the same call.
+  rotatedImage(originalImage, self.appConfig.rotationDegree)

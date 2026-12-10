@@ -24,45 +24,11 @@ type
     borderWidth*: int
     overflow*: string
 
-  # Internal cache key to avoid re-typesetting when nothing relevant changed.
-  CacheKey = object
-    text: string
-    richText: string
-    position: string
-    vAlign: string
-    width: int
-    height: int
-    padding: float
-    font: string
-    fontColor: Color
-    fontSize: float
-    borderColor: Color
-    borderWidth: int
-    overflow: string
-    assetsPath: string
-    scale: float
-
   App* = ref object of AppRoot
     appConfig*: AppConfig
     layout*: Option[TextLayoutResult]
-    cacheKey*: Option[CacheKey]
-
-proc `==`(a, b: CacheKey): bool =
-  a.text == b.text and
-  a.richText == b.richText and
-  a.position == b.position and
-  a.vAlign == b.vAlign and
-  a.width == b.width and
-  a.height == b.height and
-  a.padding == b.padding and
-  a.font == b.font and
-  a.fontColor == b.fontColor and
-  a.fontSize == b.fontSize and
-  a.borderColor == b.borderColor and
-  a.borderWidth == b.borderWidth and
-  a.overflow == b.overflow and
-  a.assetsPath == b.assetsPath and
-  a.scale == b.scale
+    layouts: TextLayouts
+      ## The text as it was set last time (utils/text.nim layoutIn).
 
 proc scale(self: App): float =
   ## The render scale in effect for the scene (render_scale.nim): the text's
@@ -87,41 +53,19 @@ proc toOptions(self: App, width, height: int): TextRenderOptions =
     scale: self.scale()
   )
 
-proc buildKey(self: App, width, height: int): CacheKey =
-  CacheKey(
-    text: self.appConfig.text,
-    richText: self.appConfig.richText,
-    position: self.appConfig.position,
-    vAlign: self.appConfig.vAlign,
-    width: width,
-    height: height,
-    padding: self.appConfig.padding,
-    font: self.appConfig.font,
-    fontColor: self.appConfig.fontColor,
-    fontSize: self.appConfig.fontSize,
-    borderColor: self.appConfig.borderColor,
-    borderWidth: self.appConfig.borderWidth,
-    overflow: self.appConfig.overflow,
-    assetsPath: self.frameConfig.assetsPath,
-    scale: self.scale()
-  )
-
 proc ensureLayout(self: App, maxWidth, maxHeight: int) =
-  let key = self.buildKey(maxWidth, maxHeight)
-  let need = if self.cacheKey.isSome: not (self.cacheKey.get == key) else: true
-  if need or not self.layout.isSome:
-    let opts = self.toOptions(maxWidth, maxHeight)
-    let layout = typesetIntoBounds(opts, maxWidth, maxHeight)
-    self.layout = some(layout)
-    self.cacheKey = some(key)
+  self.layout = some(self.layouts.layoutIn(self.toOptions(maxWidth, maxHeight), maxWidth, maxHeight))
 
-proc renderText*(self: App, context: ExecutionContext, image: Image, offsetX, offsetY: float): Image =
-  let lay = self.layout.get()
-  drawText(lay, image, offsetX = offsetX, offsetY = offsetY)
+proc logStroke(self: App, lay: TextLayoutResult) =
   if self.frameConfig.debug and lay.borderTypeset.isSome and lastApproxStroke.path.len > 0:
     self.log(%*{"event": "text:outline", "path": lastApproxStroke.path,
                 "scratchBytes": lastApproxStroke.scratchBytes,
                 "availableBytes": lastApproxStroke.availableBytes})
+
+proc renderText*(self: App, context: ExecutionContext, image: Image, offsetX, offsetY: float): Image =
+  let lay = self.layout.get()
+  drawText(lay, image, offsetX = offsetX, offsetY = offsetY)
+  self.logStroke(lay)
   image
 
 proc offsets(self: App): (float, float) =
@@ -129,34 +73,6 @@ proc offsets(self: App): (float, float) =
   let scale = self.layout.get().opts.scale
   let k = if scale > 0: scale else: 1.0
   (self.appConfig.offsetX * k, self.appConfig.offsetY * k)
-
-proc roundBox(self: App, width, height: int): tuple[x, y, w, h: int] =
-  ## Where the text goes when it is drawn on a round panel's whole canvas, of
-  ## which only the circle shows (panel_shape.nim): text pinned to an edge or
-  ## a corner in the square inside the circle, `RoundInset` in from the rim;
-  ## text in the middle as wide as the circle is where its block reaches, a
-  ## line or two of a setup message across the whole glass. Laid out from the
-  ## canvas's corner, a scene's "add your key" note and a corner's clock lost
-  ## their first words to the rim (the UX bench, 2026-11-27).
-  let r = float(min(width, height)) / 2 - RoundInset.float
-  let side = max(8, int(r * sqrt(2.0)))
-  result = ((width - side) div 2, (height - side) div 2, side, side)
-  if self.appConfig.vAlign notin ["middle", "center"] or self.appConfig.position != "center":
-    return
-  # The block's height at a width sets the width the circle has there; the
-  # wider line may take fewer rows. Three rounds settle it.
-  var w = side
-  for _ in 0 ..< 3:
-    self.ensureLayout(w, side)
-    let lay = self.layout.get()
-    let blockH = layoutBounds(lay.textTypeset).y - layoutBoundsTopLeft(lay.textTypeset).y +
-      2 * lay.opts.padding * (if lay.opts.scale > 0: lay.opts.scale else: 1.0)
-    let half = sqrt(max(0.0, r * r - (blockH / 2) * (blockH / 2)))
-    let wider = max(side, int(2 * half))
-    if wider == w:
-      break
-    w = wider
-  result = ((width - w) div 2, (height - side) div 2, w, side)
 
 proc roundCanvas(self: App, image: Image): bool =
   ## This run draws a round panel's whole canvas: not a window, a split's
@@ -166,17 +82,12 @@ proc roundCanvas(self: App, image: Image): bool =
     image.width == self.frameConfig.renderWidth() and image.height == self.frameConfig.renderHeight()
 
 proc run*(self: App, context: ExecutionContext) =
-  if self.appConfig.text.len == 0:
-    return
-  if self.roundCanvas(context.image):
-    let box = self.roundBox(context.image.width, context.image.height)
-    self.ensureLayout(box.w, box.h)
-    let (ox, oy) = self.offsets()
-    discard self.renderText(context, context.image, ox + box.x.float, oy + box.y.float)
-    return
-  self.ensureLayout(context.image.width, context.image.height)
-  let (ox, oy) = self.offsets()
-  discard self.renderText(context, context.image, ox, oy)
+  # What `frameos.text` draws too (utils/text.nim drawTextIn).
+  let lay = self.layouts.drawTextIn(context.image, self.toOptions(context.image.width, context.image.height),
+    self.appConfig.offsetX, self.appConfig.offsetY, self.roundCanvas(context.image))
+  if not lay.isNil:
+    self.layout = some(lay)
+    self.logStroke(lay)
 
 proc get*(self: App, context: ExecutionContext): Image =
   if self.appConfig.inputImage.isSome:
@@ -190,19 +101,9 @@ proc get*(self: App, context: ExecutionContext): Image =
     else:
       self.ensureLayout(self.frameConfig.renderWidth(), self.frameConfig.renderHeight())
 
+    # The picture is utils/text textPicture: an app's own frameos.text with
+    # no canvas is made by the same call (the layout just set is the one it draws).
     let lay = self.layout.get()
-    # Compute a tightly-cropped image size around the laid out text (ignoring padding),
-    # same behavior as before but via utils helpers.
-    let br = layoutBounds(lay.textTypeset)
-    let tl = layoutBoundsTopLeft(lay.textTypeset)
-    let border = lay.scaledBorder()
-    # Bounded: a huge font size or border is a scene-supplied allocation.
-    let (outW, outH) = boundedRequestedDimensions((br.x - tl.x).int + border, (br.y - tl.y).int + border)
-    let output = newImage(outW, outH)
-
-    # Offset so that the top-left of the layout sits at ~border/2 inset.
-    let (dx, dy) = self.offsets()
-    let ox = ceil(border.float / 2) - tl.x + dx
-    let oy = ceil(border.float / 2) - tl.y + dy
-    discard self.renderText(context, output, ox, oy)
-    return output
+    result = self.layouts.textPicture(self.toOptions(lay.width, lay.height), lay.width, lay.height,
+      self.appConfig.offsetX, self.appConfig.offsetY)
+    self.logStroke(lay)
