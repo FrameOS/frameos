@@ -1130,9 +1130,11 @@
   memory (1 MiB at most on an ESP32); without one the panel runs again with
   `FrameScene.repainting` set, which is the hook for exact repaints (#555).
 - On an LCD or HDMI a generated split wakes for its first panel, its own
-  interval no floor, and a `<Scene>` in an app's UI brings its scene
-  forward; on e-paper and a deep sleeper the scene's own interval is the
-  fastest it renders, for both (`refresh_interval.contentInterval`). A panel that is not due and that a canvas still holds is not
+  interval no floor; on e-paper and a deep sleeper the interval is the fastest
+  it renders. A `<Scene>` in an app's UI brings its scene forward on every
+  display, unless it says `wakes={false}` (drawn when due, never what wakes
+  the frame: how a graph's scene node is written, which rendered at most as
+  often as the scene holding it). A panel that is not due and that a canvas still holds is not
   touched at all (`rdKeep`, `rhythmCanvasGeneration`; a new writer into a kept
   canvas that is not a render bumps that count or calls `rhythmForgetCanvases`). A `render` from outside the scene (API, cloud,
   schedule, button, console, preview) redraws every panel: `event_loop.nim`

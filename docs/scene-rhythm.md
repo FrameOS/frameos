@@ -48,15 +48,19 @@ runtime side; this is what it does.
   sleeps deep (`rhythmHoldFloor`).
 - **A `<Scene>` in a UI and a layout bring the next wake forward** without being
   a split: the scene around them still keeps its own interval as its latest.
-  Not on e-paper or a deep sleeper: there the scene's own interval is the
-  fastest it renders, for a `<Scene>` in a UI as for a split
-  (`contentInterval`, since 2026.12.3; a layout's rule was that already).
-- **Any other scene keeps its own interval.** A split built by hand (a graph
-  with scene nodes and no `settings.splitScreenLayout`) is an app with
-  `<Scene>`s like any other: on an LCD its panels bring it forward, where
-  the graph's scene nodes rendered at most as often as the scene holding
-  them; on e-paper and a deep sleeper it renders at its own interval, as the
-  graph did.
+- **`<Scene wakes={false}>` does not.** It keeps its own due time and its
+  copy, and runs when it is due on a pass something else asked for (the
+  scene's own interval, a tap, another `<Scene>`): it is never what wakes the
+  frame. `wakes` is the tag's own word, like `id`, and no state of the scene
+  drawn (`SceneRhythm.quiet`, read where the props are, `soonestEmbedded`).
+  It is for a tile that may be late: a clock in a dashboard on e-paper that
+  refreshes every five minutes.
+- **Any other scene keeps its own interval.** A scene node inside a scene
+  built by hand (a graph with scene nodes and no
+  `settings.splitScreenLayout`) renders at most as often as that scene does,
+  on every display: the app written of the graph draws it
+  `<Scene wakes={false}>`. A generated split follows its panels whatever
+  they say.
 
 A scene counts as due a little early: a tenth of its wait, at least 2 ms, at
 most a minute, plus 1.5 s on an ESP32 whose next pass is a second or more

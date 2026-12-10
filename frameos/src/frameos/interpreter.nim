@@ -650,12 +650,19 @@ proc dropEmbedImage(r: SceneRhythm) =
   unregisterCanvas(r.embedImage)
   r.embedImage = nil
 
-proc parseEmbedProps(props: string): JsonNode =
+proc parseEmbedProps(props: string, quiet: var bool): JsonNode =
   ## What the walker stringified, less the tag's own names. An exception here
-  ## is the node's, like any failure of the UI that holds the tag.
+  ## is the node's, like any failure of the UI that holds the tag. `quiet`:
+  ## the tag says `wakes={false}` (SceneRhythm.quiet). `wakes` is the tag's
+  ## while it is a boolean: any other value is a field of the scene's.
   result = parseJsonBounded(if props.len > 0: props else: "{}")
   if result.kind != JObject:
     return newJObject()
+  let wakes = result{"wakes"}
+  quiet = false
+  if not wakes.isNil and wakes.kind == JBool:
+    quiet = not wakes.bval
+    result.delete("wakes")
   for key in ["id", "key", "ref", "children"]:
     if result.hasKey(key):
       result.delete(key)
@@ -679,7 +686,8 @@ proc windowedBy(owner: FrameScene, sceneId, props: string, child: var FrameScene
   if hostSceneFor.isNil or yieldScene.isNil or owner != yieldScene.wornLayout:
     return false
   try:
-    if parseEmbedProps(props).len > 0:
+    var quiet = false
+    if parseEmbedProps(props, quiet).len > 0:
       return false
   except CatchableError:
     return false
@@ -737,7 +745,8 @@ proc renderEmbeddedScene(owner: FrameScene, nodeId: NodeId, index: int, sceneId,
       if exported.isNil:
         owner.logScene("scene:embed:unknown", "embedded", sceneId)
         return nil
-      child = exported.init(SceneId(sceneId), owner.frameConfig, owner.logger, parseEmbedProps(props))
+      var quiet = false
+      child = exported.init(SceneId(sceneId), owner.frameConfig, owner.logger, parseEmbedProps(props, quiet))
       parent.sceneNodes[key] = child
   if child.rhythm.isNil:
     child.rhythm = SceneRhythm()
@@ -745,8 +754,9 @@ proc renderEmbeddedScene(owner: FrameScene, nodeId: NodeId, index: int, sceneId,
   if props != r.embedProps and not asItIs:
     # Before the schedule decides: a change of state makes the scene due.
     r.embedProps = props
+    let given = parseEmbedProps(props, r.quiet)
     if child.state.kind == JObject:
-      for key, value in parseEmbedProps(props).pairs:
+      for key, value in given.pairs:
         child.state[key] = value
   if asHole:
     if not r.embedImage.isNil:

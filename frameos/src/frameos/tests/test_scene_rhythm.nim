@@ -299,25 +299,23 @@ suite "scene rhythm":
     discard scene.pass()
     check abs(scene.child(4).rhythm.dueAt - 1010.0) < 0.001
 
-  test "a split built by hand is brought forward by its panels, which still keep their pictures":
-    # It runs as the app written of it, its panels that app's `<Scene>`s: the
-    # first of them due brings it forward, as a `<Scene>` does any scene
-    # (its own interval, 60 s, is how long the rest of it would wait).
+  test "a scene with its own interval keeps it, and its panels still keep their pictures":
+    # It runs as the app written of it, its panels that app's `<Scene>`s,
+    # written `wakes={false}`: a scene node never brought the scene holding
+    # it forward, so its 1 s clock ticks every 60 s, with the scene.
     let scene = newScene(plainSplitId)
     discard scene.pass()
-    check abs(scene.refreshInterval - 1.0) < 0.001
+    check abs(scene.refreshInterval - 60.0) < 0.001
+    check not scene.child(3).state.hasKey("wakes") # the tag's word, no state of the panel's
     rhythmClockOverride = 1060.0
     let second = scene.pass()
     check scene.child(3).runs == 2
     check scene.child(4).runs == 1
     check second.pixel(30, 5).b == 255
 
-  test "on e-paper a split built by hand keeps its own interval, as its graph did":
+  test "and so it does on e-paper":
     rhythmHoldFloor = true
     defer: rhythmHoldFloor = false
-    # Its panels are `<Scene>`s, and on a display that cannot show frames
-    # back to back no `<Scene>` wakes the frame sooner than the scene holding
-    # it would: a 1 s clock in a scene left on 60 s refreshes it every 60 s.
     let scene = newScene(plainSplitId)
     discard scene.pass()
     check abs(scene.refreshInterval - 60.0) < 0.001

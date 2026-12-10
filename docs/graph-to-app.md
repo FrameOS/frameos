@@ -497,13 +497,14 @@ side by side until the graph's runtime left; the numbers are from then.
   that fills several cells is a scene in each, with its own state, where
   the graph ran one scene in all of them; a panel whose scene the frame
   does not have is left empty with a `scene:embed:unknown` log line, where
-  the graph refused to start; on an LCD the panels pace the scene that
-  holds them ([scene-rhythm.md](scene-rhythm.md): a split built by hand is
-  brought forward by its soonest panel, where it rendered at its own
-  interval; on e-paper and a deep sleeper its own interval stays the
-  fastest it renders, as it was, which is now the rule for every
-  `<Scene>` in an app's UI); and the pictures kept of panels that are not
-  due share one budget with the app's other `<Scene>` pictures.
+  the graph refused to start; and the pictures kept of panels that are not
+  due share one budget with the app's other `<Scene>` pictures. **What
+  paces what is as it was** ([scene-rhythm.md](scene-rhythm.md)): the
+  `<Scene>` is written `wakes={false}`, so a scene node in a scene built by
+  hand still renders at most as often as the scene holding it, on every
+  display, and a generated split follows its panels as before (a child
+  scene's field named `wakes` cannot be set from the node, as one named
+  `id` could not).
 - **An event node does not keep a key from the UI.** On the graph's
   runtime a scene with a `button` or `keyDown` event node kept the frame's
   keys from the ring of things to press (docs/jsx-ui.md "Keys"); the app

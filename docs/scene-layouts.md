@@ -243,7 +243,11 @@ From then on, one host loop and one scene:
   at all (no JavaScript, no tree, no raster): a 20 fps scene in a clock bar pays
   for the bar once a second, and a dashboard of `<Scene>` tiles redraws only the
   tile that is due. Its chrome comes out of whichever frame buffer holds it,
-  around the holes. That holds inside another hole too.
+  around the holes. That holds inside another hole too. The first tile due
+  is what wakes the frame; one written `<Scene id="..." wakes={false} />`
+  is left out of that, and is drawn when it is due on a pass something else
+  asked for (`docs/scene-rhythm.md`). `wakes` (a boolean) is the tag's own
+  word, like `id`: no state of the scene drawn.
 - **What makes one a picture instead:** `opacity` on it or around it, anything
   painted after it that lands on it, a box that scrolls around it, a second
   `<yield />`, or a UI whose render is more than the one app. It still shows,

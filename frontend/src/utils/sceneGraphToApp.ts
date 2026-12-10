@@ -2148,8 +2148,12 @@ export function graphToApp(scene: any): GraphToAppResult {
     } else if (node.type === 'scene') {
       if (isValue) fail(node, 'A scene node used for its value (a picture handed on): not written as an app yet.')
       // A scene inside this one is a <Scene>: what the node's config gave it are its props.
+      // wakes: false, the tag's own word (no state of the scene's): it is drawn when it is
+      // due on a pass something else asked for, and never brings this scene forward. A
+      // scene node rendered at most as often as the scene holding it; a split the drawer
+      // generated follows its panels whatever they say (settings.splitScreenLayout).
       const inputs = inputsOf(appInputs[node.id])
-      const props = over(lit({ ...node.config, id: node.keyword }), inputs)
+      const props = over(lit({ ...node.config, id: node.keyword, wakes: false }), inputs)
       lines.push(fn(`flow_${node.n}`, [stepped(`${use('put')}({ type: 'Scene', props: ${props} })`, inputs), after()]))
     } else if (node.type === 'app') {
       fail(node, `The built-in app ${node.keyword} is not written as an app yet.`)

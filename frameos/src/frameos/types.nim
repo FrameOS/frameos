@@ -495,6 +495,7 @@ type
     embedImage*: Image    ## a `<Scene>`'s own picture (the UI draws it as an image)
     embedRefused*: bool   ## its last picture did not fit the largest free block (logged once)
     embedProps*: string   ## the props last written into its state, as JSON
+    quiet*: bool          ## `<Scene wakes={false}>`: never brings the scene holding it forward
     chromePass*: int      ## a UI with holes: the pass that last drew around them
     chromeDueAt*: float   ## and its own schedule, which its embedded scenes do not move
     chromeInterval*: float
