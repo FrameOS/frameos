@@ -410,7 +410,6 @@ proc teardownJsRuntime(runtime: JsAppRuntime) =
   if runtime.isNil or not runtime.ready:
     return
   if runtime.host.isNil:
-    clearJsSourceMaps(runtime.js.context)
     runtime.js.close()
     forgetJsApp(runtime)
   else:
@@ -506,9 +505,8 @@ proc releaseIdleJsAppRuntimes*(reason = "", keepAnswering = false,
   ## reports it. Empty for a release nobody loses by (a frame about to sleep).
   ## `keepAnswering`: not the ones holding a UI's handlers. Whether any went.
   ##
-  ## Apps in their scene's context go with the whole of it, the scene's
-  ## program included (evaluated again on its next run), and only when none
-  ## of them is held and the program is not running.
+  ## Apps in their scene's context go with the whole of it, and only when
+  ## none of them is held.
   ##
   ## `spare`: scenes whose interpreters stay whatever the reason
   ## (settleIdleJsAppRuntimes: the scene showing and the layout it wears).
@@ -518,7 +516,6 @@ proc releaseIdleJsAppRuntimes*(reason = "", keepAnswering = false,
     let scene = runtime.host
     var held = jsRuntimeStack.contains(runtime) or (keepAnswering and runtime.jsxMemo.handlers > 0)
     if not scene.isNil and not held:
-      held = sceneJsRunning(scene)
       for other in liveJsRuntimes:
         if other.host == scene and (jsRuntimeStack.contains(other) or
             (keepAnswering and other.jsxMemo.handlers > 0)):
@@ -638,9 +635,6 @@ proc abandonMidCallJsAppRuntimes*(): tuple[count, bytes: int] =
       # (runtime.abandonMidCallSceneJs, right after), and the app with it.
       noteSceneJsMidCall(runtime.host)
       continue
-    let ctx = runtime.js.context
-    if not ctx.isNil:
-      clearJsSourceMaps(ctx)
     result.bytes += runtime.js.abandon()
     inc result.count
     runtime.ready = false
@@ -660,6 +654,15 @@ proc env(ctx: ptr JSContext): JsAppEvalEnv =
   ## The call in progress, when it is in `ctx` (a promise job of another
   ## scene's realm, run at this call's checkpoint, gets nothing).
   if not currentEnv.isNil and currentEnv.ctx == ctx: currentEnv else: nil
+
+proc callTimeZone(ctx: ptr JSContext): string {.nimcall, raises: [].} =
+  ## The zone `format()` and the other time helpers answer in while an app
+  ## runs: its frame's (runtime.jsTimeZone).
+  let e = env(ctx)
+  if e != nil and e.owner != nil and e.owner.frameConfig != nil:
+    result = e.owner.frameConfig.timeZone
+
+jsCallTimeZone = callTimeZone
 
 proc appValueToJson(ctx: ptr JSContext, v: JSValueConst): JsonNode =
   ## A value an app hands over, as the runtime keeps it: read off its
@@ -4764,10 +4767,6 @@ proc initDynamicJsApp*(keyword: string, node: DiagramNode, scene: FrameScene, so
     events: config{"events"},
     byteIterFields: byteIterFields
   )
-  if scene of InterpretedFrameScene:
-    # Its scene's context is where it runs: one of the scene's own, whether
-    # or not the scene has code (runtime.ensureSceneJs).
-    InterpretedFrameScene(scene).hasJsApps = true
   when not defined(frameosEmbedded):
     app.trackDynamicJsApp()
   return app
@@ -5317,17 +5316,12 @@ const
     ## with this much render memory free and a JS heap under this size.
 
 proc sceneContextFor(scene: FrameScene): InterpretedFrameScene =
-  ## The scene whose context an app of `scene` runs in, set up: the scene's
-  ## own, beside its program (runtime.ensureSceneJs). nil when there is none
-  ## to share: no interpreted scene, or one whose JavaScript started in the
-  ## context of the scenes without code before it knew of its apps.
+  ## The scene whose context an app of `scene` runs in, set up
+  ## (runtime.ensureSceneJs). nil when there is none: no interpreted scene.
   if scene.isNil or not (scene of InterpretedFrameScene):
     return nil
   let host = InterpretedFrameScene(scene)
-  host.hasJsApps = true
   ensureSceneJs(host)
-  if host.jsKind == sjShared:
-    return nil
   let ctx = host.js.context
   for known in appContexts:
     if known.context == ctx:
@@ -5399,7 +5393,7 @@ proc ensureReady(runtime: JsAppRuntime, frameConfig: FrameConfig, scene: FrameSc
   # What a module's compile allocates stays, so a collection in the middle
   # of it walks the heap and frees nothing: two of them in the first scene
   # start after a boot, where the heap passes QuickJS's first 256 KB (39 ms
-  # of a SenseCAP's 1.73 s, docs/scene-compiler.md). Held on an ESP32 with
+  # of a SenseCAP's 1.73 s, docs/scene-apps.md "Where the app runs"). Held on an ESP32 with
   # memory to spare and a small heap: short of memory, or with a megabyte
   # that may be garbage, a pass is worth what it frees.
   var held: csize_t
@@ -5413,9 +5407,8 @@ proc ensureReady(runtime: JsAppRuntime, frameConfig: FrameConfig, scene: FrameSc
       finally:
         runtime.js.releaseCollections(held)
   except CatchableError as error:
-    let message = runtime.appText(mapJsErrorText(ctx, error.msg))
+    let message = runtime.appText(error.msg)
     if runtime.host.isNil:
-      clearJsSourceMaps(ctx)
       runtime.js.close()
     forgetJsApp(runtime)
     raise newException(JSException, message)
@@ -5742,7 +5735,7 @@ proc callJsxHandler(runtime: JsAppRuntime, owner: AppRoot, handler: int, name: s
           name == "scroll" and signalMarks() == marks)
     if JS_IsException(returned) != 0:
       frameos_apps.logError(owner, "JS app handler failed: " &
-        runtime.appText(mappedJsExceptionDetails(ctx).message))
+        runtime.appText(jsExceptionDetails(ctx).message))
     JS_FreeValue(ctx, returned)
 
 proc keepUiRegions(runtime: JsAppRuntime, owner: AppRoot, sceneId: string,
@@ -6434,7 +6427,7 @@ proc invoke(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, context
           # Read now: the checkpoint below runs under a deadline of its own,
           # and arming that forgets which clock stopped this call (a runaway
           # app said a bare "interrupted").
-          details = mappedJsExceptionDetails(ctx)
+          details = jsExceptionDetails(ctx)
         # The microtask checkpoint at the end of a call, as a browser has at
         # the end of a task: the callbacks of promises the call settled run
         # now, while the bridge still knows whose call it is (a `fetch` that
@@ -6470,7 +6463,7 @@ proc callAppGlobalForText*(runtime: JsAppRuntime, owner: AppRoot, configJson: Js
       payload = callGlobalFunction(ctx, fnName, [])
     defer: JS_FreeValue(ctx, payload)
     if JS_IsException(payload) != 0:
-      let details = mappedJsExceptionDetails(ctx)
+      let details = jsExceptionDetails(ctx)
       raise newException(JsAppError, runtime.appText(details.message))
     return toNimString(ctx, payload)
 

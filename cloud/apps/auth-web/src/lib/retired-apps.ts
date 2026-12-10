@@ -21,6 +21,7 @@
 import { REPLACEMENT_APPS, RETIRED_APPS } from "./retired-apps.gen";
 import { frameosVersionKey, compareFrameosVersions } from "./store-versions";
 import { SCENE_APP_FIRST_RUNTIME, expandSceneApps } from "../../../../../frontend/src/utils/sceneApp";
+import { GRAPH_TO_APP_FIRST_RUNTIME, graphToApp } from "../../../../../frontend/src/utils/sceneGraphToApp";
 
 type JsonObject = Record<string, unknown>;
 
@@ -263,7 +264,38 @@ export function runtimeReadsSceneApps(runtimeVersion: string | null | undefined)
   return compareFrameosVersions(version, SCENE_APP_FIRST_RUNTIME) >= 0;
 }
 
-// A copy of `scenes` as a runtime of `runtimeVersion` must receive them.
+// Whether a runtime reads the calls a graph written as an app makes
+// (docs/graph-to-app.md). Unknown counts as yes, as above.
+export function runtimeReadsGraphApps(runtimeVersion: string | null | undefined): boolean {
+  const version = typeof runtimeVersion === "string" ? runtimeVersion.trim().replace(/^v/, "") : runtimeVersion;
+  if (!frameosVersionKey(version)) {
+    return true;
+  }
+  return compareFrameosVersions(version, GRAPH_TO_APP_FIRST_RUNTIME) >= 0;
+}
+
+// `scenes` as a runtime of `runtimeVersion` runs their graphs: one that
+// reads the calls, each graph as the app the shared converter writes from it
+// (docs/graph-to-app.md "Sent to a frame"); an older one, and a graph the
+// converter refuses, the graph. What is stored stays the graph its owner
+// draws: this is the copy that is sent. After scenesForRuntime, whose apps
+// are the ones the converter then reads.
+export function graphsForRuntime<T>(scenes: T[], runtimeVersion: string | null | undefined): T[] {
+  if (!runtimeReadsGraphApps(runtimeVersion)) {
+    return scenes;
+  }
+  return scenes.map((scene) => {
+    try {
+      return (graphToApp(scene).scene as T | null) ?? scene;
+    } catch {
+      return scene;
+    }
+  });
+}
+
+// A copy of `scenes` with the apps and the form (`app`, or its graph) a
+// runtime of `runtimeVersion` reads. What a runtime is sent is scenesForFrame,
+// which also writes each graph as an app (graphsForRuntime).
 export function scenesForRuntime<T>(scenes: T[], runtimeVersion: string | null | undefined): T[] {
   // A scene that is one app goes to an older runtime as the graph it stands
   // for, before the restore below walks the nodes (docs/scene-apps.md): the
@@ -308,11 +340,22 @@ export function stripAppTestFiles<T>(scenes: T[]): T[] {
   return scenes;
 }
 
-// What any frame is sent: scenesForRuntime without the apps' test files,
-// which run in the editor and never on a frame (a frame's code editor saving
-// a scene back keeps the store's: keepAppTestFiles, panel-code.ts).
+// What any frame is sent: scenesForRuntime, each graph as its app for a
+// runtime that reads the calls (graphsForRuntime), and without the apps' test
+// files, which run in the editor and never on a frame (a frame's code editor
+// saving a scene back keeps the store's: keepAppTestFiles, panel-code.ts).
 export function scenesForFrame<T>(scenes: T[], runtimeVersion: string | null | undefined): T[] {
-  return stripAppTestFiles(scenesForRuntime(scenes, runtimeVersion));
+  return runtimeScenesForFrame(scenesForRuntime(scenes, runtimeVersion), runtimeVersion);
+}
+
+// The steps of scenesForFrame after scenesForRuntime, for a caller that first
+// reads something off the scenes as they are written for that runtime: what
+// a scene's apps declare (frames.ts) is the scene's, every app node of its
+// graph, and the app written from a graph leaves out a node no flow reaches.
+// The test files go before a graph is written: the written app says what its
+// files were (its config.json's `written`), and nothing changes them after.
+export function runtimeScenesForFrame<T>(forRuntime: T[], runtimeVersion: string | null | undefined): T[] {
+  return graphsForRuntime(stripAppTestFiles(forRuntime), runtimeVersion);
 }
 
 export const scenesForEmbeddedRuntime = scenesForFrame;

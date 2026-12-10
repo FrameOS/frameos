@@ -1,0 +1,232 @@
+## A board's stored graphs (docs/graph-to-app.md "Written on a frame", where a
+## board writes the app over the graph): a graph read off
+## its slot is written as its app once, by the converter the planes run, and
+## the app is handed to the store in the graph's place; where the store takes
+## none now, the app runs from memory. The store here is a table; the
+## firmware's is fos_scenes_rewrite (embedded/esp32/main/fos_scenes.c).
+
+import std/[json, os, tables, unittest]
+import ../graph_to_app
+import ../slot_graphs
+import ../types
+import ../interpreter
+import ../utils/memory
+
+let fixtures = parseJson(readFile(currentSourcePath().parentDir / ".." / ".." / ".." / ".." / "docs" /
+  "graph-to-app-fixtures.json"))
+
+proc named(list: JsonNode, name: string): JsonNode =
+  for item in list:
+    if item["name"].getStr() == name: return item["scene"]
+  doAssert false, "no case named " & name
+
+var
+  slots: Table[string, string] ## what the board holds, by scene id
+  refusals: seq[uint32]        ## the firmware's memo: graphs the converter refused
+  noPlace: seq[uint32]         ## and those the store had no place for
+  busy, full: bool
+  asked, rewrites: int
+
+proc boardAnswer(key: uint32): SlotAnswer {.nimcall.} =
+  inc asked
+  if key in refusals: saRefused
+  elif key in noPlace: saNoPlace
+  elif busy: saNotNow
+  else: saWrite
+
+proc boardRefused(key: uint32) {.nimcall.} =
+  refusals.add key
+
+proc boardRewrite(key: uint32, sceneId, app: string): bool {.nimcall.} =
+  # As fos_scenes_rewrite: what the store has no place for it remembers.
+  if full:
+    noPlace.add key
+    return false
+  inc rewrites
+  slots[sceneId] = app
+  true
+
+let board = SlotStore(answer: boardAnswer, refused: boardRefused, rewrite: boardRewrite)
+
+proc load(id: string): FrameSceneInput =
+  ## What the embedded runtime does with a scene read off its slot.
+  let payload = slots[id]
+  let read = parseInterpretedSceneInput(payload, SceneFiles(kind: sfHost))
+  doAssert read.len == 1
+  let app = slotGraphAsApp(read[0], payload, board)
+  if app.isNil: read[0] else: app
+
+var released = 0
+
+proc letGo(refused: bool): bool {.nimcall, raises: [].} =
+  ## The release hook of a board with something to let go: the interpreters
+  ## of the scene being left, idle between renders.
+  {.cast(gcsafe).}:
+    inc released
+    availableRenderBytesOverride = 64 * 1024 * 1024
+  true
+
+suite "a board's stored graphs":
+  let graph = named(fixtures["written"], "a state field and a code node into an app's fields")
+  graph["default"] = %true
+  graph["eventMap"] = %*{"rules": [{"key": "A", "emit": "render"}]}
+  let id = graph["id"].getStr()
+  let left = named(fixtures["refused"], "a node that feeds itself")
+  let leftId = left["id"].getStr()
+  let writer = newGraphConverter()
+  let app = writer.asApp($graph)
+  writer.close()
+
+  setup:
+    slots = {id: $graph, leftId: $left}.toTable
+    refusals.setLen(0)
+    noPlace.setLen(0)
+    busy = false
+    full = false
+    asked = 0
+    rewrites = 0
+    slotGraphsConverted = 0
+    availableRenderBytesOverride = 0
+    converterRoomChecked = false
+    forgetRefusalWords()
+
+  test "a graph read off its slot is its app from then on":
+    let first = load(id)
+    check first.app.len > 0
+    check first.id.string == id
+    check first.files.kind == sfHost
+    check slotGraphNote == ""
+    # The slot holds what a plane writes of that scene, with what the install put on it.
+    check slots[id] == app
+    check parseJson(slots[id])["default"].getBool()
+    check parseJson(slots[id])["eventMap"] == graph["eventMap"]
+    check rewrites == 1
+    # The next read is the app's: nothing is asked, nothing converted.
+    let again = load(id)
+    check again.app.len > 0
+    check slotGraphsConverted == 1
+    check asked == 1
+    check rewrites == 1
+
+  test "a graph the converter does not write has no app, says why, and is not asked twice":
+    let first = load(leftId)
+    check first.app.len == 0
+    check first.graphProblem.len > 0
+    check slotGraphNote == "the converter does not write it: " & first.graphProblem
+    check slots[leftId] == $left
+    check slotGraphsConverted == 1
+    check refusals == @[slotGraphKey($left)]
+    # Remembered: the converter is not started again, the log has no line,
+    # and the scene still names its node.
+    let again = load(leftId)
+    check again.app.len == 0
+    check again.graphProblem == first.graphProblem
+    check slotGraphNote == ""
+    check slotGraphsConverted == 1
+    check rewrites == 0
+    # A board that wakes from deep sleep has the store's memo and not the
+    # words: still no converter, and the scene says that much.
+    forgetRefusalWords()
+    let woken = load(leftId)
+    check woken.app.len == 0
+    check woken.graphProblem == "the converter does not write it"
+    check slotGraphsConverted == 1
+
+  test "a store that is busy: the app runs from memory, and the slot is asked again":
+    busy = true
+    let first = load(id)
+    check first.app.len > 0
+    check first.files.kind == sfResident # its files are here, the slot holds the graph
+    check first.apps.kind == JObject and first.apps.len > 0
+    check slots[id] == $graph
+    check slotGraphNote == "the store takes no write now"
+    check rewrites == 0
+    check refusals.len == 0 and noPlace.len == 0
+    busy = false
+    let again = load(id)
+    check again.app.len > 0
+    check again.files.kind == sfHost
+    check slots[id] == app
+
+  test "a store with no place for the app: from memory, and no write is tried again":
+    full = true
+    let first = load(id)
+    check first.app.len > 0
+    check first.files.kind == sfResident
+    check slots[id] == $graph
+    check slotGraphNote == "the store did not take its app (" & $(app.len div 1024) & " KB)"
+    check noPlace == @[slotGraphKey($graph)]
+    full = false
+    let again = load(id)
+    check again.app.len > 0
+    check again.files.kind == sfResident
+    check slotGraphNote == "the store had no place for its app (" & $(app.len div 1024) & " KB)"
+    check slots[id] == $graph
+    check rewrites == 0
+    check slotGraphsConverted == 2
+
+  test "no room for the converter: no app, nothing started, and the scene says why":
+    converterRoomChecked = true # as on a board
+    availableRenderBytesOverride = 600 * 1024
+    let first = load(id)
+    check first.app.len == 0
+    check slotGraphsConverted == 0
+    check refusals.len == 0
+    check slotGraphNote == "no room to write its app now (600 KB free, " & $((1024 * 1024 + 6 * len($graph)) div 1024) & " asked)"
+    check first.graphProblem == slotGraphNote
+    availableRenderBytesOverride = 0
+    check load(id).app.len > 0
+    check slotGraphNote == ""
+
+  test "room short of the converter's: what a render can rebuild goes first, then it is asked again":
+    converterRoomChecked = true # as on a board
+    availableRenderBytesOverride = 600 * 1024
+    released = 0
+    let before = renderMemoryReleaseHook
+    renderMemoryReleaseHook = letGo
+    defer: renderMemoryReleaseHook = before
+    let first = load(id)
+    check released == 1
+    check first.app.len > 0
+    check slotGraphNote == ""
+    check slotGraphsConverted == 1
+    # Room at once: nothing is let go.
+    slots[id] = $graph
+    check load(id).app.len > 0
+    check released == 1
+
+  test "an app that several nodes run is asked room for once a node":
+    # The converter writes an app's files once for each node that runs it
+    # (measured on a board: a weather scene of six panels, 116 KB, is a
+    # 412 KB app and took 3.3 MB to write).
+    var own = ""
+    for node in graph["nodes"]:
+      if node["type"].getStr() == "app" and graph["apps"].hasKey(node["data"]["keyword"].getStr()):
+        own = node["data"]["keyword"].getStr()
+    check own.len > 0
+    let many = copy(graph)
+    for n in 2 .. 3:
+      many["nodes"].add %*{"id": "again" & $n, "type": "app", "data": {"keyword": own, "config": {}}}
+    slots[id] = $many
+    # The graph's text, and that app's twice more.
+    let asApp = len($many) + 2 * len($(many["apps"][own]))
+    check graphAppBytes($many) == asApp
+    check graphAppBytes($graph) == len($graph)
+    let once = 1024 * 1024 + 6 * len($many)
+    converterRoomChecked = true # as on a board
+    availableRenderBytesOverride = once + 1024
+    check load(id).app.len == 0
+    check slotGraphsConverted == 0
+    check slotGraphNote == "no room to write its app now (" & $((once + 1024) div 1024) & " KB free, " &
+      $((1024 * 1024 + 6 * asApp) div 1024) & " asked)"
+    # The same room is enough for the graph whose app one node runs.
+    slots[id] = $graph
+    check load(id).app.len > 0
+
+  test "a changed scene is another graph":
+    check load(leftId).app.len == 0
+    let changed = copy(graph)
+    changed["id"] = %leftId
+    slots[leftId] = $changed
+    check load(leftId).app.len > 0
+    check slotGraphsConverted == 2

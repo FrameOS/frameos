@@ -49,6 +49,13 @@ platform-independent **as long as the app is deterministic**: fixtures
 must pin `now`, seeds and any network input (the harness serves fixtures
 from a local port, `E2E_FIXTURE_PORT`), or the snapshot will flap.
 
+The runtime runs the graphs it holds as apps (docs/graph-to-app.md "Written
+on a frame"), so what is drawn here is each fixture's app: the copy is in
+`state/scenes_as_apps.json`, and the process log's `graphs:asApps` names any
+fixture left a graph. A Local Image fixture names its picture from this
+folder (`./assets/image.png`), which an app would read from the frame's
+assets folder: `makescenes.py` writes those paths whole.
+
 CI runs the same thing in two shards and — on pull requests from this
 repository — commits any changed PNGs back to the PR branch as "FrameOS Bot"
 ("Commit Visual Regression Snapshots"). Pull `--rebase` before you push

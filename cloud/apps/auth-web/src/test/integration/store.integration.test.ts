@@ -1732,6 +1732,84 @@ describe("store publish and distribution", () => {
     expect("edges" in (asWritten ?? {})).toBe(false);
     expect(Object.keys((asWritten?.apps ?? {}) as object)).toEqual(["clock"]);
     expect((asWritten?.origin as { storeSceneId: string }).storeSceneId).toBe(sceneId);
+
+    // A frame with no plane says which runtime it is from 2026.12.3 on, and
+    // gets the scene as a plane would send it: one that reads `app`, as it is
+    // written; an older one, and a `runtime` that reads as no version, the graph.
+    for (const [runtime, form] of [
+      ["2026.12.3", "app"],
+      ["v2026.12.4", "app"],
+      ["2026.12.2", "graph"],
+      ["unknown", "graph"],
+    ] as const) {
+      const answered = await getScenesJson(
+        request(`/api/store/scenes/${sceneId}/scenes.json?runtime=${runtime}`, "GET"),
+        ctx(sceneId),
+      );
+      expect(answered.status).toBe(200);
+      const [scene] = (await answered.json()) as Record<string, unknown>[];
+      expect(scene?.app === "clock" ? "app" : "graph", runtime).toBe(form);
+      expect(Array.isArray(scene?.nodes) && (scene.nodes as unknown[]).length > 0, runtime).toBe(form === "graph");
+    }
+  });
+
+  it("serves a graph as the app written from it to a frame whose runtime reads the calls", async () => {
+    const { accessToken } = await linkClient(publishScopes);
+    // A graph of built-in nodes: a color, then a text over it.
+    const scenes = [
+      {
+        id: "scene-1",
+        name: "Graph",
+        settings: { execution: "interpreted" },
+        fields: [],
+        nodes: [
+          { id: "render", type: "event", position: { x: 0, y: 0 }, data: { keyword: "render" } },
+          { id: "back", type: "app", position: { x: 0, y: 0 }, data: { keyword: "render/color", config: { color: "#102030" } } },
+          { id: "words", type: "app", position: { x: 0, y: 0 }, data: { keyword: "render/text", config: { text: "Hello" } } },
+        ],
+        edges: [
+          { id: "e1", source: "render", sourceHandle: "next", target: "back", targetHandle: "prev" },
+          { id: "e2", source: "back", sourceHandle: "next", target: "words", targetHandle: "prev" },
+        ],
+      },
+    ];
+    const published = await readJson(
+      await publish(accessToken, {
+        content_base64: templateZip({ scenes }).toString("base64"),
+        visibility: "public",
+      }),
+    );
+    const sceneId = (published.scene as Record<string, unknown>).id as string;
+    cookieJar.clear();
+    const fetched = async (query: string): Promise<Record<string, unknown>> => {
+      const answered = await getScenesJson(
+        request(`/api/store/scenes/${sceneId}/scenes.json${query}`, "GET"),
+        ctx(sceneId),
+      );
+      expect(answered.status).toBe(200);
+      return ((await answered.json()) as Record<string, unknown>[])[0]!;
+    };
+
+    // What is stored is the graph: a caller that does not say which runtime
+    // it is, the workspace's `?app=1` and a runtime from before the calls get it.
+    for (const query of ["", "?app=1", "?runtime=2026.12.2"]) {
+      const scene = await fetched(query);
+      expect((scene.nodes as unknown[]).length, query).toBe(3);
+      expect("app" in scene, query).toBe(false);
+    }
+    // A runtime that reads the calls gets the one app written from it
+    // (docs/graph-to-app.md "Sent to a frame"), still this store scene.
+    const sent = await fetched("?runtime=2026.12.3");
+    expect(sent.app).toBe("scene");
+    expect("nodes" in sent).toBe(false);
+    const sources = ((sent.apps as Record<string, { sources: Record<string, string> }>).scene?.sources ?? {}) as Record<
+      string,
+      string
+    >;
+    expect(Object.keys(sources)).toContain("config.json");
+    expect(Object.values(sources).join("\n")).toContain("Hello");
+    expect((sent.origin as { storeSceneId: string }).storeSceneId).toBe(sceneId);
+    expect(sent.id).toBe("scene-1");
   });
 
   it("serves scenes.json for the live preview with download access rules", async () => {

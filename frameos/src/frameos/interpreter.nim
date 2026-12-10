@@ -12,16 +12,14 @@ when defined(memProbe): import frameos/utils/memory
 import frameos/js_runtime/app_runtime
 import frameos/js_runtime/runtime
 import frameos/js_runtime/burrito
-import frameos/scene_compiler
 import frameos/scene_app
-import frameos/cache_key
-import frameos/retired_apps
+import frameos/graph_to_app
+when not defined(frameosEmbedded) and not defined(frameosWasm):
+  import frameos/graph_apps_file
 import frameos/channels
 import frameos/js_runtime/run_budget
-import frameos/node_config
 import frameos/event_log
 import frameos/events
-import frameos/planner
 import frameos/refresh_interval
 import frameos/render_scale
 import frameos/full_screen
@@ -47,240 +45,13 @@ from frameos/utils/app_images import paintPendingBackground
 from frameos/utils/place_image import placeImage
 import tables, json, os, zippy, chroma, pixie, jsony, sequtils, options, strutils, times, math
 import frameos/utils/json_depth
-when not defined(frameosNoGraph):
-  import apps/apps # the built-in Nim apps: a graph's alone (GraphRuntime, below)
-
 # What a scene's dispatch node may not reach is the contract's: every event
 # whose `origins` (docs/events-contract.json) does not list "scene".
-
-const GraphRuntime* = not defined(frameosNoGraph)
-  ## Whether this build runs scenes of nodes. Without it (`-d:frameosNoGraph`,
-  ## docs/greenfield.md step 1.7) a scene is an app (`"app": "<key>"`,
-  ## docs/scene-apps.md) or it does not start: the compiler, the program and
-  ## its natives, the node cache, the image planner and every built-in Nim
-  ## app are in no such build, because nothing in it calls them. The few
-  ## calls into the graph below are the only places that say so; no
-  ## definition is fenced, so the two builds cannot drift apart in a proc.
-
-const NoGraphError = "this FrameOS runs only scenes that are one app (no node graph)"
 
 var eventListenersRun* {.threadvar.}: int
   ## Counts every event listener a run has started. Nothing in the runtime
   ## reads it any more (the render rule is the dispatcher's, and looks at scene
   ## state); the event fixtures do, to say how many listeners an event reached.
-
-const TRACING = false
-const EmbeddedMaxCachedImageBytes = 1024 * 1024
-
-when defined(testing):
-  var cachedImageMemoryLimitOverride* = 0
-    ## Lets host tests exercise the embedded cache-image tiers (the disk spill
-    ## and the live-canvas upgrade) without an embedded build.
-
-proc cachedImageMemoryLimit(): int =
-  ## Above this many bytes the node cache does not hold an image in memory: it
-  ## goes to the disk tier instead, or is not stored at all when there is no
-  ## disk to take it. 0 means no limit, which is the host behavior — a host
-  ## can afford to keep what it cached.
-  ##
-  ## The editor's preview running as an ESP32 takes the device's limit too.
-  ## It used to keep a host's, so a cached producer on a 1600x1200 frame was
-  ## always handed a canvas-sized scratch: 7.68 MB the device never allocates
-  ## (past this limit with no room for one it decodes into the live canvas),
-  ## and the preview ran out of memory where the frame renders.
-  when defined(testing):
-    if cachedImageMemoryLimitOverride > 0:
-      return cachedImageMemoryLimitOverride
-  if runsAsEmbedded():
-    EmbeddedMaxCachedImageBytes
-  else:
-    0
-
-const FlowAppsSettlingBackground = ["render/svg", "render/split"]
-  ## Flow apps that settle the scene background still owed themselves (paint
-  ## it before their first paint, or waive it when that paint covers the
-  ## canvas), so it is not painted ahead of them. render/svg: a full-canvas
-  ## background rect is how most SVG scenes begin, and the canvas was filled
-  ## twice per render; on an LCD it also repaints only what changed
-  ## (utils/svg_frames.nim), which a fill ahead of it would have wiped.
-
-proc aliasesCanvas(image: Image, context: ExecutionContext): bool =
-  ## Whether `image` addresses the live canvas's pixels (the canvas or a view
-  ## of it, in any format): never a value the node cache may keep, whatever
-  ## its size. A hit would hand the next pass its own canvas as the "photo",
-  ## since overwritten: a localImage error frame drawn into the canvas was
-  ## kept under the 1 MB limit, and render/zoomPan zoomed the canvas into
-  ## itself, then (refusing that, #797) left the frame black (2026-11-15).
-  not image.isNil and image.width > 0 and image.height > 0 and
-    context != nil and context.hasImage and not context.image.isNil and
-    image.bufferPointer == context.image.bufferPointer
-
-proc affordsKeeping(image: Image, memoryLimit: int, context: ExecutionContext): bool =
-  ## An image over the memory cache's limit is still kept while the frame
-  ## affords it easily: with it held (it is allocated already), render
-  ## headroom stays at or above that limit, room for as much again as the
-  ## memory tier holds of its own accord. A slideshow's photo under an
-  ## animation (render/zoomPan at 24 fps) is a cached producer's output every
-  ## frame, and refused here every frame decoded it again: 6 s a frame on the
-  ## SenseCAP Indicator (2026-10-25). The bar was 2 MB of headroom at first,
-  ## and that board's 1 MB photo left 2.03 MB: for the first minute after a
-  ## boot a few KB of TLS buffers put it under, and the slideshow decoded at
-  ## 0.2 fps until they went (2026-10-26). The live canvas is never kept
-  ## (aliasesCanvas, cacheStore).
-  when defined(testing):
-    # A host's headroom is its own RAM; a test says what the frame has.
-    availableRenderBytesOverride >= memoryLimit
-  else:
-    availableRenderHeadroomBytes() >= memoryLimit
-
-const KeptBoundedImageFloorBytes = 512 * 1024
-  ## Render headroom a bounded image (keepsBoundedImage) must leave, held.
-
-proc keepsBoundedImage(image: Image, nodeId: NodeId, context: ExecutionContext): bool =
-  ## An image its producer decoded to the consumer's bounds this pass
-  ## (`takeDecodeBounds`, the requestedBounds protocol) is kept whatever the
-  ## memory cache's limit. It is the useful resolution and no more (a
-  ## render/zoomPan at 1.45x on a 480x480 panel: 696 px on the short side),
-  ## and a miss would only allocate the same pixels again, with the decode's
-  ## intermediates on top: holding it never raises the render's peak. Not
-  ## keeping it is what ran "Slideshow with motion" at 0.5 fps on the SenseCAP
-  ## Indicator: every 42 ms frame decoded the photo again, 2.2 s each
-  ## (2026-11-15). The floor leaves the frame's other tasks some room; the
-  ## stale photo goes before the next one is decoded (cacheLookup).
-  if context.isNil or nodeId == 0.NodeId or context.decodeBoundsClaimedBy != nodeId:
-    return false
-  let (boundWidth, boundHeight) = (context.decodeBoundsClaimedWidth,
-    context.decodeBoundsClaimedHeight)
-  if boundWidth <= 0 or boundHeight <= 0:
-    return false
-  # Cover-sized at most: one axis within the box (boundedDecodeDims).
-  if image.width > boundWidth and image.height > boundHeight:
-    return false
-  if aliasesCanvas(image, context):
-    return false
-  when defined(testing):
-    availableRenderBytesOverride >= KeptBoundedImageFloorBytes
-  else:
-    availableRenderHeadroomBytes() >= KeptBoundedImageFloorBytes
-
-when defined(testing):
-  proc keepsBoundedImageForTest*(image: Image, nodeId: NodeId, context: ExecutionContext): bool =
-    keepsBoundedImage(image, nodeId, context)
-
-var imageSpillDisabled = false
-  ## Latched on the first failed spill write, so a full or vanished card is
-  ## probed once instead of on every render. Reset when scenes reload.
-
-proc imageSpillRefusalReason(frameConfig: FrameConfig, scratchBytes: int): string =
-  ## Whether an over-limit cached producer should still get an owned scratch,
-  ## because the disk tier can store what the memory cache would refuse — and
-  ## when not, *why* not, because "why is this scene re-downloading every
-  ## render" must be a log line, not an archaeology project (the same rule
-  ## the planner's refusals follow). Two conditions: somewhere to write, and
-  ## room to live — the scratch is PSRAM held for the whole render next to
-  ## the canvas and the producer's decode intermediates, so demand an equal
-  ## share of headroom beyond the scratch itself. Returns "" when the disk
-  ## tier can take the value.
-  if imageSpillDisabled:
-    return "spill disabled after an earlier storage failure"
-  let contiguous = availableRenderBytes()
-  if contiguous <= 0:
-    return "available render memory unknown"
-  if contiguous < scratchBytes:
-    # The scratch is one allocation; it needs one block.
-    return "largest free block " & $(contiguous div 1024) &
-      "K cannot hold the " & $(scratchBytes div 1024) & "K scratch"
-  let headroom = availableRenderHeadroomBytes()
-  if headroom < 2 * scratchBytes:
-    # The scratch lives next to the canvas and the producer's decode
-    # intermediates for the whole render; those pieces need not be
-    # contiguous, so this is a total-free question, not a block question —
-    # the bench frame keeps ~1.7MB blocks inside 5MB free, and asking the
-    # block answer here refused every spill the board could afford.
-    return "headroom " & $(headroom div 1024) & "K is under 2x the " &
-      $(scratchBytes div 1024) & "K scratch"
-  if spoolScratchDir(spoolDir(frameConfig)).len == 0:
-    return "no writable spill storage"
-  ""
-
-proc trySpillCachedImage(scene: InterpretedFrameScene, nodeId: NodeId,
-    image: Image, context: ExecutionContext): ImageSpool =
-  ## The store side of the cache's disk tier. Returns nil whenever spilling
-  ## would be unsafe or storage will not take it — every nil means "store
-  ## nothing", which is yesterday's behavior.
-  ##
-  ## The safety rule: only pixels the producer alone wrote may be snapshotted.
-  ## An owned scratch or a self-allocated image is exactly the value a memory
-  ## cache would have held, so the file is pixel-exact by construction. The
-  ## live canvas is not: a contain fit leaves the margins holding whatever
-  ## rendered before the producer this pass, and a compositing producer (JS,
-  ## SVG) blends over the same — baking either into the cache would replay a
-  ## stale background over later renders.
-  ## "skipped", not an error: nothing failed, the cache simply holds nothing
-  ## for this value. Logged only when the reason is worth a look; the canvas
-  ## alias below is the by-design case for every scene that draws one image
-  ## straight onto the canvas, so it fires on nearly every render and used to
-  ## read like a failure in the logs ("imageSpill:refused", 2026-10-12).
-  ## One way out: a refusal names its `reason` and leaves `spill`, and the
-  ## strings live out here, so leaving destroys nothing (a `return` per
-  ## refusal destroyed all of them again, docs/esp32-image-size.md).
-  var
-    reason, dir, shortfall: string
-    debugOnly = false
-    bytes = 0
-  block spill:
-    if imageSpillDisabled:
-      reason = "spill disabled after an earlier storage failure"
-      break spill
-    if aliasesCanvas(image, context):
-      reason = "value aliases the live canvas"
-      debugOnly = true
-      break spill
-    # The disk tier exists for canvas-shaped values. A native-resolution decode
-    # that some unfused shape materialized (tens of MB) would cost a huge write
-    # on every miss and could never be read back under the render budget anyway.
-    bytes = image.byteSize
-    var cap = 4 * cachedImageMemoryLimit()
-    if context != nil and context.hasImage and not context.image.isNil:
-      # The disk tier stores RGBX rows whatever the canvas format, so the cap
-      # is the canvas's pixel count at 4 bytes, not its own byte size.
-      cap = max(cap, context.image.width * context.image.height * 4)
-    if bytes > cap:
-      reason = $(bytes div 1024) & "K is over the " & $(cap div 1024) & "K spill cap"
-      break spill
-    # Room on the storage, with its own reason: this is the everyday answer on
-    # the ESP32's generic 8 MB layout (a 1 MB state partition, no SD card) and
-    # it must neither disable the tier — free space comes and goes — nor read
-    # as a storage failure.
-    dir = spoolScratchDir(spoolDir(scene.frameConfig))
-    if dir.len == 0:
-      reason = "no writable spill storage"
-      break spill
-    shortfall = spoolHeadroomShortfall(dir, image.width * image.height * 4)
-    if shortfall.len > 0:
-      reason = shortfall
-      break spill
-    result = spillImageToSpool(image, "node" & $nodeId.int & "-cache.rgbx",
-      spoolDir(scene.frameConfig))
-    if result.isNil:
-      imageSpillDisabled = true
-      reason = "storage write failed; disk tier disabled until scenes reload"
-  if reason.len > 0:
-    if not debugOnly or scene.frameConfig.debug:
-      scene.logger.log(%*{
-        "event": "interpreter:cache:imageSpill:skipped",
-        "sceneId": scene.id.string,
-        "nodeId": nodeId.int,
-        "reason": reason
-      })
-    return nil
-  scene.logger.log(%*{
-    "event": "interpreter:cache:imageSpill",
-    "sceneId": scene.id.string,
-    "nodeId": nodeId.int,
-    "bytes": bytes,
-    "path": result.path()
-  })
 
 when not defined(frameosEmbedded):
   var
@@ -346,134 +117,20 @@ proc appSourcesFor(scene: FrameScene, node: DiagramNode, keyword: string): JsonN
     result = appSourcesFromSceneFiles(scene, keyword)
 
 proc initInterpretedApp(keyword: string, node: DiagramNode, scene: FrameScene): AppRoot =
-  var sources = appSourcesFor(scene, node, keyword)
-  if not hasJsAppSource(sources):
-    # A scene still on disk from before this runtime dropped a built-in app
-    # (data/immich): run the JavaScript app that replaced it. Linux only —
-    # see frameos/retired_apps.nim.
-    sources = retiredAppSources(keyword)
-    if hasJsAppSource(sources):
-      return initDynamicJsApp(keyword, node, scene, sources)
+  let sources = appSourcesFor(scene, node, keyword)
   if hasJsAppSource(sources):
     # Compiled and let go: an interpreter that starts again (after a
     # teardown, or memory running short) reads its files again.
     let reload = proc (): JsonNode = appSourcesFor(scene, node, keyword)
     return initDynamicJsApp(keyword, node, scene, sources, reload)
-  when GraphRuntime:
-    initApp(keyword, node, scene)
-  else:
-    raise newException(ValueError, "App '" & keyword & "' has no source in the scene: " & NoGraphError)
+  # No app is built into the runtime: a scene carries the source of its own.
+  raise newException(ValueError, "App '" & keyword & "' has no source in the scene")
 
-proc setInterpretedAppField(keyword: string, app: AppRoot, field: string, value: Value) =
-  if app.isDynamicJsApp():
-    app.setDynamicJsAppField(field, value)
-  else:
-    when GraphRuntime: apps.setAppField(keyword, app, field, value)
-
-proc getInterpretedApp(keyword: string, app: AppRoot, context: ExecutionContext): Value =
-  if app.isDynamicJsApp():
-    return app.getDynamicJsApp(context)
-  when GraphRuntime: result = apps.getApp(keyword, app, context)
-
-proc runInterpretedApp(keyword: string, app: AppRoot, context: ExecutionContext) =
-  if app.isDynamicJsApp():
-    if isRetiredRenderApp(keyword) and context.hasImage and not context.image.isNil:
-      # A render/chart or render/calendar node still on a Pi's disk runs its JavaScript port,
-      # which returns its image instead of drawing it (frameos/retired_apps.nim).
-      let value = app.getDynamicJsApp(context)
-      if value.kind == fkImage and not value.asImage().isNil:
-        scaleAndDrawImage(context.image, value.asImage(), "stretch")
-      return
-    app.runDynamicJsApp(context)
-  else:
-    when GraphRuntime: apps.runApp(keyword, app, context)
 
 # -------------------------
 # Cache utilities
 # -------------------------
 
-proc cacheLookup(scene: InterpretedFrameScene, nodeId: NodeId, cache: NodeCacheConfig,
-    inputKey, expr: CacheKey, allowStore: bool): tuple[hit: bool, value: Value, remake: bool] =
-  ## The node cache's answer for a node about to compute: the value it holds,
-  ## if it is still good (its duration, its cache expression's value and its
-  ## inputs, each when the node keys on it). `inputKey` is NoCacheKey when no
-  ## input was set, `expr` when the node has no expression (or it failed).
-  ##
-  ## `allowStore = false` (the inputs were degraded: a producer failed and was
-  ## zero-filled) still serves an entry; it only keeps the entry from going
-  ## before the replacement is made, which that pass will not store.
-  # Whether what was made last for these keys is still good, held or not:
-  # cacheTimes is written on every make, kept or declined (cacheStore).
-  var current = scene.cacheTimes.hasKey(nodeId)
-  if current and cache.durationEnabled:
-    current = epochTime() <= scene.cacheTimes[nodeId] + cache.durationSec
-  if current and expr != NoCacheKey:
-    # Recompute when the cache expression's value changes.
-    current = scene.cacheExprs.getOrDefault(nodeId, NoCacheKey) == expr
-  if current and cache.inputEnabled and inputKey != NoCacheKey:
-    current = scene.cacheKeys.getOrDefault(nodeId, NoCacheKey) == inputKey
-  if current and scene.cacheValues.hasKey(nodeId):
-    var served = scene.cacheValues[nodeId]
-    if served.kind == fkImageSpool:
-      # The disk tier: read the pixels back, whole, byte for byte the image a
-      # memory cache would have held. An entry that cannot be served (the
-      # file swept, the card pulled, no memory to read it into) IS a miss.
-      let img = materializeImageSpool(served.imgSp)
-      if img.isNil:
-        scene.cacheValues.del(nodeId)
-      else:
-        return (true, VImage(img), false)
-    else:
-      return (true, served, false)
-  # Still good but not held (the cache declined it): this run makes the same
-  # value again (remakingCachedValue), it does not step on.
-  result.remake = current and not scene.cacheValues.hasKey(nodeId)
-  # A stale image goes before its replacement is made, not after: a
-  # slideshow's last photo held through the next one's decode was the
-  # difference between a photo and an error frame on the SenseCAP Indicator
-  # (2026-10-25). Not on degraded inputs, whose pass leaves the entry for a
-  # healthy one to hit.
-  if allowStore and scene.cacheValues.hasKey(nodeId) and
-      scene.cacheValues[nodeId].kind == fkImage:
-    scene.cacheValues.del(nodeId)
-
-proc cacheStore(scene: InterpretedFrameScene, nodeId: NodeId, context: ExecutionContext,
-    cache: NodeCacheConfig, inputKey, expr: CacheKey, fresh: Value) =
-  ## A freshly computed value into the node cache. `context` is read by the
-  ## image disk tier only: to refuse snapshotting the live canvas, and to
-  ## size the spill cap.
-  var toStore = fresh
-  var held = true
-  let memoryLimit = cachedImageMemoryLimit()
-  if fresh.kind == fkImage and aliasesCanvas(fresh.img, context):
-    # The live canvas, at any size: in no tier (aliasesCanvas).
-    held = false
-  elif memoryLimit > 0 and fresh.kind == fkImage and not fresh.img.isNil and
-      fresh.img.byteSize > memoryLimit and not affordsKeeping(fresh.img, memoryLimit, context) and
-      not keepsBoundedImage(fresh.img, nodeId, context):
-    # Never retain a frame-sized image in memory on embedded: the next render
-    # needs a second canvas and runs the module out of memory. The disk tier
-    # takes what memory refuses; with nothing to spill to, nothing is stored
-    # and the producer runs again next time.
-    let spool = trySpillCachedImage(scene, nodeId, fresh.img, context)
-    if spool.isNil:
-      held = false
-    else:
-      toStore = VImageSpool(spool)
-  if not held and context.remakingCachedValue:
-    # Nothing held, but the keys are, so the next miss knows it repeats this
-    # value (cacheLookup's remake). A remade value keeps the time the first
-    # one was made: the interval still ends when it would.
-    return
-  if held:
-    scene.cacheValues[nodeId] = toStore
-  else:
-    scene.cacheValues.del(nodeId) # an older disk-tier entry must not pass for this one
-  scene.cacheTimes[nodeId] = epochTime()
-  if expr != NoCacheKey:
-    scene.cacheExprs[nodeId] = expr
-  if cache.inputEnabled and inputKey != NoCacheKey:
-    scene.cacheKeys[nodeId] = inputKey
 
 # -------------------------
 # Global registries/state
@@ -514,9 +171,6 @@ proc interpretedScenesLoadError*(): string =
 proc resetInterpretedScenes*() =
   forgetMissingLayouts()
   allScenesLoaded = false
-  # A card that was full or missing may have been swapped along with the
-  # scenes; give the disk tier another chance.
-  imageSpillDisabled = false
   lastInterpretedScenesLoadError = ""
   loadedScenes = initTable[SceneId, ExportedInterpretedScene]()
 # The scenes written in Nim and built into the binary (system/*): a scene
@@ -726,8 +380,7 @@ proc dropLayout(layout: FrameScene) =
       dropLayout(child)
     for app in InterpretedFrameScene(layout).appsByNodeId.values:
       releaseJsAppRuntime(app)
-    if not sceneJsRunning(InterpretedFrameScene(layout)):
-      cleanupSceneJs(InterpretedFrameScene(layout))
+    cleanupSceneJs(InterpretedFrameScene(layout))
 
 var takeParkedLayout*: proc(layoutId: string): FrameScene {.nimcall.}
   ## A host that drops one scene for the next (single_scene_host.nim) keeps the
@@ -1095,7 +748,6 @@ proc renderEmbeddedScene(owner: FrameScene, nodeId: NodeId, index: int, sceneId,
       var quiet = false
       child = exported.init(SceneId(sceneId), owner.frameConfig, owner.logger, parseEmbedProps(props, quiet))
       parent.sceneNodes[key] = child
-      parent.sceneExportByNodeId[key] = exported
   if child.rhythm.isNil:
     child.rhythm = SceneRhythm()
   let r {.cursor.} = child.rhythm
@@ -1194,89 +846,13 @@ layoutWrappedSceneId = wrappedSceneId
 {.pop.}
 
 # -------------------------
-# The scene's program
+# A scene's one app
 # -------------------------
 #
-# A scene runs as the program scene_compiler.nim wrote for its diagram: a
-# function per node, calling the functions of the nodes that feed it. What the
-# program cannot do in JavaScript it asks of the natives below: run and read
-# the apps and set their fields, the node cache, the image hints, the state,
-# the scene nodes, the logs. They take node ids and handles (indexes into
-# `scene.values`), so a value goes from one app to the next as it is.
+# A scene is one app (docs/scene-apps.md): `runSceneApp` below renders it.
+# A scene of nodes is written as that app before it starts (`graphAsApp`):
+# no runtime runs a graph.
 
-type ProgramOp = enum
-  opGet, opRun, opSet, opInputImage, opPre, opPost, opState, opToJs, opFromJs, opZero,
-  opDispatch, opChildState, opScene, opCacheKey, opCacheLookup, opCacheStore, opMatch,
-  opBackground, opProfileStart, opProfileEnd, opLog, opLogOutput, opStateRead, opContextRead,
-  opStateWrite, opNextSleep, opRendering
-
-const ProgramNativeNames: array[ProgramOp, cstring] = ["g", "r", "s", "ei", "p", "q",
-  "t", "j", "v", "zv", "d", "ss", "sc", "ka", "cq", "cs", "m", "bg", "n0", "n1",
-  "L", "lo", "st", "cx", "sw", "ns", "ir"]
-
-const ProgramFile = "<frameos:scene>"
-
-proc sourceNodeIdForLog(scene: InterpretedFrameScene, nodeId: NodeId): string =
-  let node = scene.nodes.getOrDefault(nodeId, nil)
-  if node.isNil or node.data.isNil or node.data.kind != JObject:
-    return ""
-  node.data{"__frameosSourceNodeId"}.getStr()
-
-proc logNodeErrorPayload(scene: InterpretedFrameScene, nodeId: NodeId, payload: JsonNode) =
-  ## An error about a node, with the id the scene JSON gave it: what the
-  ## editor puts the error on.
-  let sourceNodeId = sourceNodeIdForLog(scene, nodeId)
-  if sourceNodeId.len > 0:
-    payload["sourceNodeId"] = %sourceNodeId
-  scene.logger.log(payload)
-
-proc hold(scene: InterpretedFrameScene, ctx: ptr JSContext, v: Value): JSValue =
-  ## A value for the program: its handle.
-  if v.kind == fkNone:
-    return JS_NewInt32(ctx, 0)
-  scene.values.add v
-  JS_NewInt32(ctx, scene.values.len.int32)
-
-proc held(scene: InterpretedFrameScene, ctx: ptr JSContext, h: JSValueConst): Value =
-  var i: int32
-  if JS_ToInt32(ctx, addr i, h) != 0 or i <= 0 or i > scene.values.len:
-    return VNone()
-  scene.values[i - 1]
-
-var passingError: ref Exception
-var passingErrorId: int32
-  ## The last Nim exception a native threw into a program, and its number on
-  ## the JavaScript error: one that no JavaScript caught leaves the program as
-  ## itself (a JsAppError stays one), not as a JSException carrying its text.
-
-proc throwNimError(ctx: ptr JSContext, e: ref Exception): JSValue =
-  ## A Nim exception as a JavaScript error: its message as it was, its stack
-  ## kept for the log line that will name it.
-  discard JS_ThrowInternalError(ctx, "%s", e.msg.cstring)
-  let error = JS_GetException(ctx)
-  inc passingErrorId
-  passingError = e
-  discard JS_SetPropertyStr(ctx, error, "nimStack", nimStringToJS(ctx, e.getStackTrace()))
-  discard JS_SetPropertyStr(ctx, error, "nimError", JS_NewInt32(ctx, passingErrorId))
-  JS_Throw(ctx, error)
-
-proc raiseProgramError(scene: InterpretedFrameScene, ctx: ptr JSContext) =
-  ## What a run of the program threw, as a Nim exception: the native's own
-  ## when it came through untouched, else the JavaScript error (a blown
-  ## budget named as one).
-  let error = JS_GetException(ctx)
-  var id: int32 = 0
-  if jsIsObject(error):
-    let tag = JS_GetPropertyStr(ctx, error, "nimError")
-    discard JS_ToInt32(ctx, addr id, tag)
-    JS_FreeValue(ctx, tag)
-  if id != 0 and id == passingErrorId and not passingError.isNil:
-    JS_FreeValue(ctx, error)
-    let original = passingError
-    passingError = nil
-    raise original
-  discard JS_Throw(ctx, error)
-  raise newException(JSException, jsExceptionDetails(ctx).message)
 
 proc appOf(scene: InterpretedFrameScene, nodeId: NodeId): AppRoot =
   result = scene.appsByNodeId.getOrDefault(nodeId, nil)
@@ -1285,220 +861,6 @@ proc appOf(scene: InterpretedFrameScene, nodeId: NodeId): AppRoot =
     raise newException(Exception, "App not initialized for node id: " & $nodeId.int &
       ", keyword: " & (if node.isNil: "" else: diagnosticKeyword(node)))
 
-proc stateFieldType(scene: InterpretedFrameScene, key: string): string =
-  result = "string"
-  if stateFieldTypesByScene.hasKey(scene.id):
-    result = stateFieldTypesByScene[scene.id].getOrDefault(key, "string")
-
-proc stateValue(scene: InterpretedFrameScene, key: string): Value =
-  ## A state node's value: the state, read as its field's type.
-  valueFromJsonByType(if scene.state.hasKey(key): scene.state[key] else: %"",
-    scene.stateFieldType(key))
-
-proc paintInputError(scene: InterpretedFrameScene, app: AppRoot, field, message: string,
-    context: ExecutionContext) =
-  ## A producer failed: if its field takes an image, the consumer gets an
-  ## image with the producer's error on it ("response too large", an HTTP
-  ## error …), not a nil one that would only say "No image provided". A field
-  ## that takes no image rejects it and keeps its default.
-  let keyword = app.appKeyword
-  try:
-    if runsAsEmbedded():
-      # The live canvas takes the error frame: a second full-frame image next
-      # to it is what runs a memory-tight board (and the preview running as
-      # one) out of memory. Painted only once the field took the image.
-      if context.hasImage and not context.image.isNil:
-        setInterpretedAppField(keyword, app, field, Value(kind: fkImage, img: context.image))
-        paintPendingBackground(context)
-        renderErrorInto(context.image, context.image.width, context.image.height, message)
-      else:
-        setInterpretedAppField(keyword, app, field, Value(kind: fkImage,
-          img: renderError(scene.frameConfig.width, scene.frameConfig.height, message)))
-    else:
-      let width = if context.hasImage and not context.image.isNil: context.image.width
-                  else: scene.frameConfig.width
-      let height = if context.hasImage and not context.image.isNil: context.image.height
-                   else: scene.frameConfig.height
-      setInterpretedAppField(keyword, app, field, Value(kind: fkImage,
-        img: renderError(width, height, message)))
-  except Exception:
-    discard
-
-proc offerImageHints(scene: InterpretedFrameScene, nodeId: NodeId, keyword: string,
-    context: ExecutionContext): int =
-  ## Before a flow app's inputs: the background it does not settle itself,
-  ## then what its image input may skip materializing (decided at load by
-  ## frameos/planner.nim; what is left here are the facts that are not
-  ## static: is there a canvas, is another hint in flight, what does a
-  ## placement wired from a state field say). Bit 1: a decode target was
-  ## offered; bit 2: bounds were.
-  let plan = scene.imageFusionPlans.getOrDefault(nodeId, nil)
-  if context.backgroundPending and plan.isNil and keyword notin FlowAppsSettlingBackground:
-    paintPendingBackground(context)
-  let profiled = scene.profiles.len > 0 and scene.profiles[^1].nodeId == nodeId
-  if not plan.isNil and context.hasImage and not context.image.isNil and
-      context.decodeTargetImage.isNil and context.decodeTargetWidth == 0:
-    var fit = plan.fit
-    if plan.fitFromNodeId != NoNodeId:
-      try:
-        let state = scene.nodes.getOrDefault(plan.fitFromNodeId, nil)
-        fit = scene.stateValue(state.data{"keyword"}.getStr()).asString()
-      except CatchableError:
-        fit = ""
-      if fit.len == 0:
-        # Scene JSON only stores explicitly set values; an empty state field
-        # means the app's config.json default.
-        fit = plan.defaultFit
-    if fit in plan.fits:
-      var tier = plan.tier
-      if tier == iftOwnedScratch and plan.ownedForCache:
-        # The scratch exists so a cached producer never owns the live canvas.
-        # Past the in-memory limit the cache cannot hold the value, so the
-        # scratch is only worth its PSRAM if the disk tier will take the
-        # pixels; when it will not, nothing is stored and nothing aliases the
-        # canvas across renders, so the producer decodes into the canvas.
-        let memoryLimit = cachedImageMemoryLimit()
-        let scratchBytes = context.image.width * context.image.height * 4
-        if memoryLimit > 0 and scratchBytes > memoryLimit:
-          let refusal = imageSpillRefusalReason(scene.frameConfig, scratchBytes)
-          if refusal.len > 0:
-            tier = iftLiveCanvas
-            scene.logger.log(%*{"event": "interpreter:cache:imageTier", "sceneId": scene.id.string,
-              "nodeId": plan.producerNodeId.int, "tier": "liveCanvas", "reason": refusal})
-      var offered = false
-      if tier == iftLiveCanvas:
-        context.decodeTargetImage = context.image
-        context.decodeTargetScalingMode = fit
-        offered = true
-      elif fit notin plan.excludedFits:
-        # Canvas-sized, allocated by the producer: the consumer then draws a
-        # same-size source, a plain draw.
-        context.decodeTargetWidth = context.image.width
-        context.decodeTargetHeight = context.image.height
-        context.decodeTargetScalingMode = fit
-        context.decodeTargetOwned = true
-        offered = true
-      if offered:
-        result = 1
-        context.decodeTargetNodeId = plan.producerNodeId
-        context.decodeTargetClaimedBy = 0.NodeId
-        if plan.inPlaceNodeIds.len > 0:
-          context.inPlaceImageNodes = plan.inPlaceNodeIds
-        if profiled:
-          scene.profiles[^1].fit = fit
-          scene.profiles[^1].tier = tier
-  # The consumer's useful resolution for an edge that could not fuse (a
-  # 90/270 rotation or a resize mid-chain): the producer decodes bounded
-  # instead of at native resolution.
-  if result == 0 and imageBoundsEnabled and context.hasImage and not context.image.isNil and
-      context.decodeBoundsNodeId == 0.NodeId:
-    let bounds = scene.imageBoundsPlans.getOrDefault(nodeId, nil)
-    if not bounds.isNil:
-      var width = if bounds.fromCanvas: context.image.width else: bounds.fixedWidth
-      var height = if bounds.fromCanvas: context.image.height else: bounds.fixedHeight
-      if bounds.swapped:
-        swap(width, height)
-      if bounds.scale > 1.0:
-        # A static zoom: the largest crop the consumer will show needs scale
-        # times its own resolution, rounded up.
-        width = int(ceil(width.float * bounds.scale))
-        height = int(ceil(height.float * bounds.scale))
-      if width > 0 and height > 0:
-        context.decodeBoundsWidth = width
-        context.decodeBoundsHeight = height
-        context.decodeBoundsNodeId = bounds.producerNodeId
-        context.decodeBoundsClaimedBy = 0.NodeId
-        context.decodeBoundsClaimedWidth = 0
-        context.decodeBoundsClaimedHeight = 0
-        result = 2
-        if profiled:
-          scene.profiles[^1].boundsWidth = width
-          scene.profiles[^1].boundsHeight = height
-
-proc withdrawImageHints(keyword: string, offered: int, context: ExecutionContext) =
-  ## After a flow app's inputs: the hints go, and whatever the producer did
-  ## not settle, the node draws over, unless it settles the background itself.
-  if (offered and 1) != 0:
-    context.decodeTargetImage = nil
-    context.decodeTargetScalingMode = ""
-    context.decodeTargetWidth = 0
-    context.decodeTargetHeight = 0
-    context.decodeTargetNodeId = 0.NodeId
-    context.decodeTargetOwned = false
-    context.inPlaceImageNodes = @[]
-  if keyword notin FlowAppsSettlingBackground:
-    paintPendingBackground(context)
-  if (offered and 2) != 0:
-    context.decodeBoundsWidth = 0
-    context.decodeBoundsHeight = 0
-    context.decodeBoundsNodeId = 0.NodeId
-
-proc cacheExpressionKey(scene: InterpretedFrameScene, ctx: ptr JSContext, x: JSValueConst): CacheKey =
-  ## A cache expression's value as the program hands it (`[value]`), as a
-  ## key; NoCacheKey when the node has none or it did not compile.
-  if JS_IsArray(ctx, x) == 0:
-    return NoCacheKey
-  let value = JS_GetPropertyUint32(ctx, x, 0)
-  result = valueKey(jsValueToValue(ctx, value))
-  JS_FreeValue(ctx, value)
-
-proc takeCacheInputKey(scene: InterpretedFrameScene, nodeId: NodeId): CacheKey =
-  var keys: seq[(uint64, CacheKey)]
-  if scene.cacheInputKeys.pop(nodeId, keys):
-    result = inputsKey(keys)
-
-proc ensureChildScene(scene: InterpretedFrameScene, nodeId: NodeId): tuple[child: FrameScene, exported: ExportedScene] =
-  ## A scene node's scene, started on first use.
-  result.exported = scene.sceneExportByNodeId.getOrDefault(nodeId, nil)
-  let node = scene.nodes.getOrDefault(nodeId, nil)
-  let childSceneId = (if node.isNil: "" else: node.data{"keyword"}.getStr()).SceneId
-  if result.exported.isNil:
-    result.exported = resolveSceneExport(childSceneId)
-    if result.exported.isNil:
-      raise newException(Exception, "Scene node references unknown scene id: " & childSceneId.string)
-    scene.sceneExportByNodeId[nodeId] = result.exported
-  result.child = scene.sceneNodes.getOrDefault(nodeId, nil)
-  if result.child.isNil:
-    let config = node.data{"config"}
-    result.child = result.exported.init(childSceneId, scene.frameConfig, scene.logger,
-      if not config.isNil and config.kind == JObject: config else: %*{})
-    scene.sceneNodes[nodeId] = result.child
-
-proc runChildScene(scene: InterpretedFrameScene, nodeId: NodeId, context: ExecutionContext) =
-  ## A scene node handling the current event: its scene's turn.
-  let (child, exported) = ensureChildScene(scene, nodeId)
-  if scene.frameConfig.debug:
-    markRuntimeCheckpoint("scene:delegate", currentSceneId = scene.id.string, contextEvent = context.event,
-      nodeId = nodeId.int, nodeType = "scene", keyword = child.id.string, childSceneId = child.id.string)
-  if context.event == "render" and context.hasImage and not context.image.isNil:
-    runSceneNodeRender(scene, child, exported.runEvent, context)
-  else:
-    exported.runEvent(child, context)
-
-proc dispatchNode(scene: InterpretedFrameScene, nodeId: NodeId, payload: JsonNode,
-    context: ExecutionContext): Value =
-  ## A dispatch node: the payload the program made of its config and its
-  ## inputs, the event sent from the scene; the payload is its value.
-  let node = scene.nodes.getOrDefault(nodeId, nil)
-  let eventName = node.data{"keyword"}.getStr()
-  var payload = if payload.kind == JObject: payload else: newJObject()
-  if eventName == "setSceneState":
-    # Typed as the scene's fields are; `render` is the one key that is not
-    # state.
-    var state = newJObject()
-    var root = newJObject()
-    for key, value in payload.pairs:
-      if stateFieldTypesByScene.hasKey(scene.id) and stateFieldTypesByScene[scene.id].hasKey(key):
-        state[key] = valueToJson(valueFromJsonByType(value, stateFieldTypesByScene[scene.id][key]))
-      elif key == "render":
-        root[key] = valueToJson(valueFromJsonByType(value, "boolean"))
-      else:
-        state[key] = copy(value)
-    if state.len > 0:
-      root["state"] = state
-    payload = root
-  dispatchFromScene(scene, eventName, payload, nodeId.int, context.event)
-  VJson(copy(payload))
 
 proc profileStart(scene: InterpretedFrameScene, nodeId: NodeId, asData: bool, context: ExecutionContext) =
   let node = scene.nodes.getOrDefault(nodeId, nil)
@@ -1542,483 +904,19 @@ proc profileEnd(scene: InterpretedFrameScene, nodeId: NodeId, asData: bool, valu
   let after = renderMemoryInUse()
   if entry.memoryBefore.known and after.known:
     profile["heapDeltaBytes"] = %(after.bytes - entry.memoryBefore.bytes)
-  let plan = scene.imageFusionPlans.getOrDefault(nodeId, nil)
-  if not plan.isNil:
-    # Applied: the offer was made. Claimed: the planned producer took it. A
-    # persistent applied-but-unclaimed edge is a producer allocating its own
-    # value while the plan says fused.
-    profile["fusion"] = %*{"input": plan.inputName, "applied": entry.fit.len > 0,
-      "claimed": entry.fit.len > 0 and context.decodeTargetClaimedBy == plan.producerNodeId,
-      "tier": (if entry.tier == iftLiveCanvas: "liveCanvas" else: "ownedScratch"),
-      "plannedTier": (if plan.tier == iftLiveCanvas: "liveCanvas" else: "ownedScratch"),
-      "producerNodeId": plan.producerNodeId.int, "forwardedThrough": plan.inPlaceNodeIds.len,
-      "fit": entry.fit}
-  let bounds = scene.imageBoundsPlans.getOrDefault(nodeId, nil)
-  if not bounds.isNil:
-    profile["bounds"] = %*{"input": bounds.inputName, "applied": entry.boundsWidth > 0,
-      "claimed": entry.boundsWidth > 0 and context.decodeBoundsClaimedBy == bounds.producerNodeId,
-      "producerNodeId": bounds.producerNodeId.int, "width": entry.boundsWidth,
-      "height": entry.boundsHeight}
   scene.logger.log(profile)
 
-proc contextValue(ctx: ptr JSContext, context: ExecutionContext, key: string): JSValue =
-  ## `context.<key>` in a snippet. The canvas size is this run's (a cell's
-  ## inside render/split); undefined without a canvas.
-  case key
-  of "loopIndex": nimIntToJS(ctx, context.loopIndex.int32)
-  of "loopKey": nimStringToJS(ctx, context.loopKey)
-  of "event": nimStringToJS(ctx, context.event)
-  of "payload": jsonToJS(ctx, context.payload)
-  of "hasImage": nimBoolToJS(ctx, context.hasImage)
-  of "imageWidth", "imageHeight":
-    if context.hasImage and not context.image.isNil:
-      nimIntToJS(ctx, (if key == "imageWidth": context.image.width else: context.image.height).int32)
-    else:
-      jsUndefined(ctx)
-  of "round":
-    # The run draws a round panel's whole canvas (app_runtime's context.round):
-    # a scene's graph can split another way there.
-    let config = if context.scene.isNil: nil else: context.scene.frameConfig
-    nimBoolToJS(ctx, not config.isNil and panelIsRound(config.device) and context.hasImage and
-      not context.image.isNil and context.image.width == config.renderWidth() and
-      context.image.height == config.renderHeight())
-  else: jsUndefined(ctx)
 
-proc programOp(scene: InterpretedFrameScene, ctx: ptr JSContext, op: ProgramOp, argc: int,
-    argv: ptr UncheckedArray[JSValueConst]): JSValue =
-  ## The natives. Most take a node id first; the log lines are written by the
-  ## program itself (`L`), which costs the program's memory and not flash.
-  let context = scene.programCtx
-  # Outside a run there is no context to work in. Only what the kit hands a
-  # snippet is answered then (its console, `state` and `context`, which a
-  # scene's code can keep and call from a timer): any other native has
-  # nothing to do, and reading the context it was not given was a crash.
-  if context.isNil and op notin {opLog, opStateRead, opContextRead}:
-    return JS_ThrowInternalError(ctx, "no run in progress")
-  template a(i: int): JSValueConst = (if i < argc: argv[i] else: jsUndefined(ctx))
-  proc num(ctx: ptr JSContext, v: JSValueConst): int {.inline.} =
-    var n: int32
-    discard JS_ToInt32(ctx, addr n, v)
-    n.int
-  let id = num(ctx, a(0)).NodeId
-  result = jsUndefined(ctx)
-  case op
-  of opGet:
-    let app = scene.appOf(id)
-    let cache = scene.cacheConfigs.getOrDefault(id)
-    if not cache.enabled:
-      return scene.hold(ctx, getInterpretedApp(app.appKeyword, app, context))
-    let key = scene.takeCacheInputKey(id)
-    let expr = scene.cacheExpressionKey(ctx, a(1))
-    let found = scene.cacheLookup(id, cache, key, expr, true)
-    if found.hit:
-      return scene.hold(ctx, found.value)
-    let wasRemaking = context.remakingCachedValue
-    context.remakingCachedValue = found.remake
-    var fresh: Value
-    try:
-      fresh = getInterpretedApp(app.appKeyword, app, context)
-      scene.cacheStore(id, context, cache, key, expr, fresh)
-    finally:
-      context.remakingCachedValue = wasRemaking
-    result = scene.hold(ctx, fresh)
-  of opRun:
-    let app = scene.appOf(id)
-    scene.cacheInputKeys.del(id)
-    runInterpretedApp(app.appKeyword, app, context)
-  of opSet:
-    let app = scene.appOf(id)
-    let field = toNimString(ctx, a(1))
-    let value = scene.held(ctx, a(2))
-    setInterpretedAppField(app.appKeyword, app, field, value)
-    let cache = scene.cacheConfigs.getOrDefault(id)
-    if cache.enabled and cache.inputEnabled:
-      scene.cacheInputKeys.mgetOrPut(id, @[]).setInputKey(field, value)
-  of opInputImage:
-    # A producer failed. It may have taken the decode target first, the state
-    # mayMutateImageInPlace reads as "the chain fused", and the error image
-    # can be the live canvas: the clearance goes, then the error is painted.
-    context.inPlaceImageNodes = @[]
-    let app = scene.appsByNodeId.getOrDefault(id, nil)
-    if not app.isNil:
-      scene.paintInputError(app, toNimString(ctx, a(1)), toNimString(ctx, a(2)), context)
-  of opPre:
-    result = JS_NewInt32(ctx, scene.offerImageHints(id, scene.appOf(id).appKeyword, context).int32)
-  of opPost:
-    withdrawImageHints(scene.appOf(id).appKeyword, num(ctx, a(1)), context)
-  of opState:
-    result = scene.hold(ctx, scene.stateValue(toNimString(ctx, a(0))))
-  of opToJs:
-    result = valueToJS(ctx, scene.held(ctx, a(0)))
-  of opFromJs:
-    result = scene.hold(ctx, jsValueToValue(ctx, a(0), toNimString(ctx, a(1))))
-  of opZero:
-    # The zero a value of this type gets when it failed: a code node's
-    # argument (spread-safe: "" or [] rather than null), or its result.
-    let kind = toNimString(ctx, a(0))
-    result = scene.hold(ctx, if num(ctx, a(1)) == 0: zeroValueForCodeArgType(kind)
-      elif kind.len == 0: VNone()
-      elif kind == "string": VString("")
-      else: valueFromJsonByType(newJNull(), kind))
-  of opDispatch:
-    result = scene.hold(ctx, scene.dispatchNode(id, jsValueToJson(ctx, a(1)), context))
-  of opChildState:
-    scene.ensureChildScene(id).child.state[toNimString(ctx, a(1))] = valueToJson(scene.held(ctx, a(2)))
-  of opScene:
-    scene.runChildScene(id, context)
-  of opCacheKey:
-    scene.cacheInputKeys.mgetOrPut(id, @[]).setInputKey(toNimString(ctx, a(1)), scene.held(ctx, a(2)))
-  of opCacheLookup:
-    let key = scene.takeCacheInputKey(id)
-    let expr = scene.cacheExpressionKey(ctx, a(2))
-    let found = scene.cacheLookup(id, scene.cacheConfigs.getOrDefault(id), key, expr, num(ctx, a(1)) != 0)
-    if found.hit:
-      return scene.hold(ctx, found.value)
-    scene.cachePending[id] = (key, expr)
-    result = JS_NewInt32(ctx, -1)
-  of opCacheStore:
-    let pending = scene.cachePending.getOrDefault(id)
-    scene.cachePending.del(id)
-    # Computed on degraded inputs (a producer failed and was zero-filled): the
-    # value is this pass's only, never pinned in the cache as real data.
-    if num(ctx, a(2)) != 0:
-      scene.cacheStore(id, context, scene.cacheConfigs.getOrDefault(id), pending.key, pending.expr,
-        scene.held(ctx, a(1)))
-  of opMatch:
-    var i = 0
-    while i + 1 < argc:
-      if not eventPayloadValueMatches(context.payload, toNimString(ctx, a(i)), toNimString(ctx, a(i + 1))):
-        return jsFalse(ctx)
-      i += 2
-    result = jsTrue(ctx)
-  of opBackground:
-    paintPendingBackground(context)
-  of opProfileStart:
-    scene.profileStart(id, num(ctx, a(1)) != 0, context)
-  of opProfileEnd:
-    scene.profileEnd(id, num(ctx, a(1)) != 0, scene.held(ctx, a(2)), context)
-  of opLog:
-    # A line the program wrote: whose scene it is, what `out of memory`
-    # means here, and (second argument) the event's payload where the
-    # event's may be logged.
-    var entry = jsValueToJson(ctx, a(0))
-    if entry.kind == JObject:
-      entry[if entry.hasKey("parentSceneId"): "parentSceneId" else: "sceneId"] = %scene.id.string
-      let message = entry{"message"}
-      if not message.isNil and message.kind == JString:
-        entry["message"] = %describeJsError(message.getStr())
-      if argc > 1 and not context.isNil:
-        entry = withEventPayload(entry, context.event, context.payload)
-      scene.logger.log(entry)
-  of opLogOutput:
-    logCodeNodeOutput(FrameScene(scene), id, scene.held(ctx, a(1)))
-  of opStateRead:
-    let key = toNimString(ctx, a(0))
-    if scene.state.hasKey(key):
-      result = jsonToJS(ctx, scene.state[key])
-  of opContextRead:
-    if not context.isNil:
-      result = contextValue(ctx, context, toNimString(ctx, a(0)))
-  # What the program apps (scene_compiler.ProgramApps) do that JavaScript
-  # cannot: logic/setAsState's write, logic/nextSleepDuration's sleep,
-  # logic/breakIfRendering's question.
-  of opStateWrite:
-    scene.state[toNimString(ctx, a(0))] = jsValueToJson(ctx, a(1))
-  of opNextSleep:
-    var seconds: float64
-    discard JS_ToFloat64(ctx, addr seconds, a(0))
-    context.nextSleep = seconds
-  of opRendering:
-    result = nimBoolToJS(ctx, scene.isRendering)
-
-proc programNative(ctx: ptr JSContext, thisVal: JSValueConst, argc: cint, argv: ptr JSValueConst,
-    magic: cint, data: ptr JSValue): JSValue {.cdecl.} =
-  ## Every native the program calls. The interpreter clock stops while one
-  ## runs (an app may wait on the network), as for any binding; the run's
-  ## wall-clock deadline does not.
-  # A handle (runtime.programHandle), never the address itself: the value
-  # crosses JavaScript, where a number is a double and a pointer is not a number.
-  var handle: int32
-  discard JS_ToInt32(ctx, addr handle, data[])
-  let scene {.cursor.} = cast[InterpretedFrameScene](programScene(handle))
-  if scene.isNil:
-    # A native outlived its scene: say so as a JavaScript error instead of
-    # running programOp against nil.
-    return JS_ThrowInternalError(ctx, "program native without a scene (handle %s)",
-      $handle)
-  let guard = guardForContext(ctx)
-  enterNativeCall(guard)
-  # An app's get is its own phase (`app`, and inside it `get`); timing it here
-  # too would count it twice.
-  let timed = probeOn and ProgramOp(magic) != opGet
-  let started = if timed: getMonoTime() else: MonoTime()
-  try:
-    result = programOp(scene, ctx, ProgramOp(magic), argc.int, cast[ptr UncheckedArray[JSValueConst]](argv))
-  except Exception as e:
-    result = throwNimError(ctx, e)
-  if timed:
-    probeAdd(phNative, (getMonoTime() - started).inNanoseconds)
-  leaveNativeCall(guard)
-  if guard != nil and guard.wallTripped:
-    JS_FreeValue(ctx, result)
-    result = JS_ThrowInternalError(ctx, "%s",
-      deadlineTripMessage(max(1, renderDeadlineBudgetMs()), true).cstring)
-    JS_SetUncatchableException(ctx, 1)
-
-proc graphOf(source: ExportedInterpretedScene): SceneGraph =
-  ## The scene's edges, read by its first instance and shared by the rest.
-  if source.graph.isNil:
-    source.graph = sceneGraph(source.nodes, source.edges)
-  source.graph
-
-proc programProfile(scene: InterpretedFrameScene): bool {.inline.} =
+proc profiled(scene: InterpretedFrameScene): bool {.inline.} =
+  ## The per-node debug profile (frameConfig.debug).
   scene.frameConfig != nil and scene.frameConfig.debug
-
-proc programFor(scene: InterpretedFrameScene): CompiledScene =
-  ## The scene's program: made by the first instance of the scene and shared
-  ## (a split may draw one scene many times), and made again when the debug
-  ## profile is switched on or off.
-  let profile = scene.programProfile
-  if not scene.program.isNil and scene.program.profile == profile:
-    return scene.program
-  let source = scene.source
-  if source.isNil:
-    return scene.program
-  if source.compiled.isNil or source.compiled.profile != profile:
-    source.compiled =
-      if source.oneApp:
-        # A scene that says it is one app has no program: runSceneApp renders
-        # it. Its nodes are the reader's (sceneAppGraph): the event, the app,
-        # the render/image that draws it.
-        CompiledScene(profile: profile, listens: @["render"], wholeFrame: true,
-          sceneApp: source.nodes[1].id, sceneImage: source.nodes[2].id)
-      else:
-        when GraphRuntime: compileScene(graphOf(source), profile)
-        else: raise newException(ValueError, NoGraphError)
-  source.compiled
-
-proc programFailure(scene: InterpretedFrameScene, message: string): ref Exception =
-  scene.logger.log(%*{"event": "interpreter:programError", "sceneId": scene.id.string, "error": message})
-  newException(JSException, "Evaluation failed: " & message)
-
-proc snippetFailure(scene: InterpretedFrameScene, k: int, message: string, line: int): ref Exception =
-  ## Snippet `k` of the program does not compile, at `line` of its own.
-  let snippet = scene.program.snippets[k]
-  let error = message & " (line " & $line & ")"
-  if snippet.kind == psCache:
-    if scene.source.isNil:
-      return scene.programFailure(message)
-    let program = compileScene(graphOf(scene.source), scene.program.profile,
-      scene.program.brokenCache & @[(snippet.nodeId, error)])
-    scene.program = program
-    scene.source.compiled = program
-    return nil
-  scene.logNodeErrorPayload(snippet.nodeId, %*{"event": "interpreter:jsCompileError",
-    "sceneId": scene.id.string, "nodeId": snippet.nodeId.int,
-    "sourceKind": (if snippet.kind == psCode: "code" else: "inline"),
-    "sourceName": snippet.name, "error": error, "snippet": snippet.snippet})
-  newException(JSException, "Evaluation failed: " & error)
-
-const SnippetCheckFile = "<frameos:snippet>"
-
-proc snippetStaysInside(ctx: ptr JSContext, snippet: string, message: var string, line: var int): bool =
-  ## Whether `snippet` is text the program can put between its parentheses
-  ## (scene_compiler.snippetFunction) without the text closing them.
-  ##
-  ## The program holds every snippet as it was written, and a scene's code
-  ## is anyone's: `1);…;(2` ends the wrapper early and runs what is between
-  ## when the program loads, before any budget is counting, and with a `}`
-  ## or two more it is out of the function that hides the kit and the
-  ## natives from it. So each snippet is compiled alone first, in square
-  ## brackets. What compiles there leaves every string, template and
-  ## comment it opened closed, so the next snippet starts as it would alone;
-  ## and the one bracket it can close without one of its own is a `]`, which
-  ## the `(` in the program refuses. Whatever passes here is therefore an
-  ## expression in the program, or a syntax error there (compileFailure).
-  ## Every expression a pair of parentheses takes, a pair of brackets takes
-  ## too, so nothing that ran before is refused.
-  var plain = true
-  for c in snippet:
-    if c notin {'a'..'z', 'A'..'Z', '0'..'9', '_', '$', '.', ' '}:
-      plain = false
-      break
-  if plain:
-    return true # `state.title`: no bracket, quote or comment to ask about
-  let text = "\"use strict\";[\n" & snippet & "\n]"
-  let compiled = JS_Eval(ctx, text.cstring, text.len.csize_t, SnippetCheckFile,
-    (JS_EVAL_TYPE_GLOBAL or JS_EVAL_FLAG_COMPILE_ONLY or snippetEvalFlags).cint)
-  if JS_IsException(compiled) == 0:
-    JS_FreeValue(ctx, compiled)
-    return true
-  let details = jsExceptionDetails(ctx)
-  message = details.message
-  line = 1
-  const at = SnippetCheckFile & ":"
-  let found = details.stack.find(at)
-  if found >= 0:
-    var k = found + at.len
-    var n = 0
-    while k < details.stack.len and details.stack[k] in {'0'..'9'}:
-      n = n * 10 + ord(details.stack[k]) - ord('0')
-      inc k
-    line = clamp(n - 1, 1, snippet.count('\n') + 1)
-  false
-
-proc compileFailure(scene: InterpretedFrameScene, message, stack: string): ref Exception =
-  ## The program did not compile: the snippet the error is in (or that left
-  ## something open the line after it) is named. A code node or an inline
-  ## input that does not compile fails the scene, as it always did; a cache
-  ## expression only loses its cache (nil: the program is made again with it
-  ## left out).
-  const at = ProgramFile & ":"
-  var line = 0
-  let found = stack.find(at)
-  if found >= 0:
-    var k = found + at.len
-    while k < stack.len and stack[k] in {'0'..'9'}:
-      line = line * 10 + ord(stack[k]) - ord('0')
-      inc k
-  var culprit = -1
-  for k, snippet in scene.program.snippets:
-    if snippet.firstLine > 0 and snippet.firstLine <= line and line <= snippet.lastLine + 1:
-      culprit = k
-  if culprit >= 0:
-    let snippet = scene.program.snippets[culprit]
-    return scene.snippetFailure(culprit, message, min(line, snippet.lastLine) - snippet.firstLine + 1)
-  # Nothing of the scene's own: the program around it.
-  scene.programFailure(message)
-
-proc ensureProgram(scene: InterpretedFrameScene) =
-  ## The scene's program evaluated into the programs' context, and its ways
-  ## in kept.
-  ensureSceneJs(scene)
-  if scene.programReady and not scene.program.isNil and scene.program.profile == scene.programProfile:
-    return
-  # The debug profile was switched: the same context, another program.
-  dropProgram(scene)
-  scene.program = programFor(scene)
-  let ctx = scene.js.context
-  var attempts = 0
-  while true:
-    inc attempts
-    if not scene.program.confined:
-      var refused = false
-      for k, snippet in scene.program.snippets:
-        var message = ""
-        var line = 1
-        # firstLine 0: a cache expression already left out of the program.
-        if snippet.firstLine > 0 and not snippetStaysInside(ctx, snippet.snippet, message, line):
-          let failure = scene.snippetFailure(k, message, line)
-          if not failure.isNil or attempts > 4:
-            raise (if failure.isNil: newException(JSException, "Evaluation failed: " & message) else: failure)
-          refused = true
-          break
-      if refused:
-        continue # the program was made again without that cache expression
-      scene.program.confined = true
-    let source = scene.program.source
-    let fn = JS_Eval(ctx, source.cstring, source.len.csize_t, ProgramFile,
-      (JS_EVAL_TYPE_GLOBAL or snippetEvalFlags).cint)
-    if JS_IsException(fn) == 0:
-      # The context's kit, given the natives, is what the program is called
-      # with (scene_compiler.ProgramKit).
-      # The natives find their scene by a handle (programNative), not by the
-      # address that handle stands for.
-      var address = JS_NewInt32(ctx, programHandle(scene))
-      let natives = JS_NewObject(ctx)
-      for op in ProgramOp:
-        discard JS_SetPropertyStr(ctx, natives, ProgramNativeNames[op],
-          JS_NewCFunctionData(ctx, programNative, 2, op.ord.cint, 1, addr address))
-      var argv = [natives]
-      let kit = JS_Call(ctx, programKit(scene.js), jsUndefined(ctx), 1, addr argv[0])
-      JS_FreeValue(ctx, natives)
-      if JS_IsException(kit) != 0:
-        JS_FreeValue(ctx, fn)
-        raise newException(JSException, "Evaluation failed: " & jsExceptionDetails(ctx).message)
-      argv[0] = kit
-      let entries = JS_Call(ctx, fn, jsUndefined(ctx), 1, addr argv[0])
-      JS_FreeValue(ctx, kit)
-      JS_FreeValue(ctx, fn)
-      if JS_IsException(entries) != 0:
-        raise newException(JSException, "Evaluation failed: " & jsExceptionDetails(ctx).message)
-      scene.programEntries[0] = JS_GetPropertyStr(ctx, entries, "ev")
-      scene.programEntries[1] = JS_GetPropertyStr(ctx, entries, "flow")
-      scene.programEntries[2] = JS_GetPropertyStr(ctx, entries, "data")
-      JS_FreeValue(ctx, entries)
-      scene.programReady = true
-      return
-    let details = jsExceptionDetails(ctx)
-    let failure = scene.compileFailure(details.message, details.stack)
-    if not failure.isNil or attempts > 4:
-      raise (if failure.isNil: newException(JSException, "Evaluation failed: " & details.message) else: failure)
-
-template programRun(scene: InterpretedFrameScene, context: ExecutionContext, entry: int,
-    argument: JSValue, onResult: untyped) =
-  ## One entry into the program: the context its natives work in, the
-  ## interpreter-time budget (re-entrant: a flow inside a flow rides on its
-  ## caller's), and the values its run made, dropped when the outermost run
-  ## ends.
-  ensureProgram(scene)
-  let ctx {.inject.} = scene.js.context
-  let savedContext = scene.programCtx
-  scene.programCtx = context
-  inc scene.programDepth
-  var argv = [argument]
-  scene.onSceneJsStack:
-    try:
-      withContextDeadline(ctx):
-        let value {.inject.} = JS_Call(ctx, scene.programEntries[entry], jsUndefined(ctx), 1, addr argv[0])
-        if JS_IsException(value) != 0:
-          scene.raiseProgramError(ctx)
-        try:
-          onResult
-        finally:
-          JS_FreeValue(ctx, value)
-    finally:
-      JS_FreeValue(ctx, argv[0])
-      scene.programCtx = savedContext
-      dec scene.programDepth
-      if scene.programDepth == 0:
-        scene.values.setLen(0)
 
 proc runSceneApp(scene: InterpretedFrameScene, context: ExecutionContext)
   ## Below, beside the listeners' error line.
 
 const SceneAppFit = "stretch"
-  ## How the picture of a scene that is one app lies over the canvas: as the
-  ## render/image of the graph it stands for places it (scene_app.nim).
-
-proc programEvent(scene: InterpretedFrameScene, context: ExecutionContext): int =
-  ## The event's listeners; how many ran.
-  if scene.program.sceneApp.int != 0:
-    # A scene that is one app: it listens for `render` alone.
-    scene.runSceneApp(context)
-    return 1
-  when GraphRuntime:
-    programRun(scene, context, 0, nimStringToJS(scene.js.context, context.event)):
-      var count: int32
-      discard JS_ToInt32(ctx, addr count, value)
-      result = count.int
-
-proc programFlow(scene: InterpretedFrameScene, nodeId: NodeId, context: ExecutionContext) =
-  ## The flow from a node: what an app's `execNode` runs. A scene that is one
-  ## app has no node to run from.
-  if scene.program.sceneApp.int != 0: return
-  when GraphRuntime:
-    programRun(scene, context, 1, JS_NewInt32(scene.js.context, nodeId.int32)):
-      discard
-
-proc programData(scene: InterpretedFrameScene, nodeId: NodeId, context: ExecutionContext): Value =
-  ## A node's value: what an app's `getDataNode` reads. A scene that is one
-  ## app has no node to read.
-  if scene.program.sceneApp.int != 0: return VNone()
-  when GraphRuntime:
-    programRun(scene, context, 2, JS_NewInt32(scene.js.context, nodeId.int32)):
-      result = scene.held(ctx, value)
-
-# -------------------------
-# Scene wiring helpers
-# -------------------------
+  ## How the picture of a scene that is one app lies over the canvas
+  ## (scene_app.nim).
 
 # -------------------------
 # Scene lifecycle
@@ -2040,6 +938,9 @@ proc anInterval(scene: FrameScene, key: string, value: JsonNode): JsonNode {.noi
   else:
     value
 
+proc graphAsApp(sceneId: SceneId, graph: ExportedInterpretedScene): ExportedInterpretedScene
+  ## Below, beside the readers it parses the app with.
+
 proc initScene(sceneId: SceneId, frameConfig: FrameConfig, logger: Logger,
     persistedState: JsonNode): FrameScene =
   var exportedScene: ExportedInterpretedScene
@@ -2049,6 +950,9 @@ proc initScene(sceneId: SceneId, frameConfig: FrameConfig, logger: Logger,
     exportedScene = loadedScenes[sceneId]
   else:
     raise newException(Exception, "Scene not found: " & sceneId.string)
+  if not exportedScene.oneApp and exportedScene.nodes.len > 0:
+    # A scene of nodes runs as the app the converter writes of it.
+    exportedScene = graphAsApp(sceneId, exportedScene)
 
   let scene = InterpretedFrameScene(
     id: sceneId,
@@ -2076,10 +980,6 @@ proc initScene(sceneId: SceneId, frameConfig: FrameConfig, logger: Logger,
     publicStateFields: exportedScene.publicStateFields,
     source: exportedScene,
   )
-  scene.execNode = proc(nodeId: NodeId, context: ExecutionContext) =
-    programFlow(scene, nodeId, context)
-  scene.getDataNode = proc(nodeId: NodeId, context: ExecutionContext): Value =
-    programData(scene, nodeId, context)
   if persistedState.kind == JObject:
     for key in persistedState.keys:
       scene.state[key] = scene.anInterval(key, persistedState[key])
@@ -2100,102 +1000,23 @@ proc initScene(sceneId: SceneId, frameConfig: FrameConfig, logger: Logger,
   scene.syncRefreshInterval()
 
   if exportedScene.oneApp:
-    # A scene that is one app (docs/scene-apps.md) stands on that app alone:
-    # no edge is read, nothing is planned, and no render/image app is made
-    # to draw it (runSceneApp places its picture itself). The three nodes it
-    # stands for stay as names, for the log lines and the editor.
+    # A scene that is one app (docs/scene-apps.md) stands on that app alone.
+    # The three nodes it stands for (scene_app.nim: the `render` event, the
+    # app, the place its picture is put) stay as names, for the log lines and
+    # the editor.
     for node in exportedScene.nodes:
       scene.nodes[node.id] = node
     let node = exportedScene.nodes[1]
     let app = initInterpretedApp(node.data{"keyword"}.getStr(), node, scene)
     scene.appsByNodeId[node.id] = app
+    scene.appNode = node.id
+    scene.imageNode = exportedScene.nodes[2].id
     if app.dynamicJsAppSubscribes():
       scene.eventApps.add(node.id)
-    # What the planner gives that graph, for the debug profile's line: the
-    # app is offered the canvas to draw into.
-    scene.imageFusionPlans[exportedScene.nodes[2].id] = ImageFusionPlan(inputName: "image",
-      tier: iftLiveCanvas, fit: SceneAppFit, producerNodeId: node.id)
-  else:
-    when GraphRuntime:
-      # A scene of nodes: its edges read, its apps and child scenes made, its
-      # image edges planned. First the nodes, and the edges as read once for
-      # every instance of the scene
-      # (scene_compiler.sceneGraph): which node feeds an app's field, for the
-      # planner, and the node a `field/<name>` edge names, already in the app's
-      # config (logic/ifElse's thenNode). The flow itself is the program's.
-      scene.graph = graphOf(exportedScene)
-      for node in exportedScene.nodes:
-        scene.nodes[node.id] = node
-        if node.nodeType in ["app", "code"]:
-          let cache = readCacheConfig(node.data)
-          if cache.enabled:
-            scene.cacheConfigs[node.id] = cache
-      for edge in scene.graph.ignored:
-        logger.log(%*{"event": "initInterpretedEdge:ignored", "sceneId": scene.id.string, "edgeId": edge.id.int,
-            "source": edge.source.int, "target": edge.target.int, "sourceHandle": edge.sourceHandle,
-            "targetHandle": edge.targetHandle})
-
-      # The apps, whose config holds what their `field/` edges name.
-      for node in exportedScene.nodes:
-        if node.nodeType == "app":
-          let keyword = node.data{"keyword"}.getStr()
-          if isProgramApp(keyword):
-            # The program runs it (scene_compiler.ProgramApps): no app instance.
-            continue
-          let app = initInterpretedApp(keyword, node, scene)
-          scene.appsByNodeId[node.id] = app
-          if app.dynamicJsAppSubscribes():
-            scene.eventApps.add(node.id)
-        elif node.nodeType == "scene":
-          let childSceneId = node.data{"keyword"}.getStr().SceneId
-          let exportedChild = resolveSceneExport(childSceneId)
-          if exportedChild.isNil:
-            raise newException(Exception,
-              "Scene node references unknown scene id: " & childSceneId.string)
-          # Its config is the child's initial state; the child's own init fires
-          # its "init" event.
-          let config = node.data{"config"}
-          let child = exportedChild.init(childSceneId, frameConfig, logger,
-            if not config.isNil and config.kind == JObject: config else: %*{})
-          scene.sceneNodes[node.id] = child
-          scene.sceneExportByNodeId[node.id] = exportedChild
-          scene.logger.log(%*{
-            "event": "initChildScene",
-            "parentSceneId": scene.id.string,
-            "nodeId": node.id.int,
-            "childSceneId": childSceneId.string,
-            "execution": if exportedChild of ExportedInterpretedScene: "interpreted" else: "native"
-          })
-
-      # What each image edge may skip materializing, after the apps exist: a
-      # node whose behaviour comes from scene JSON (a dynamic JS app) is opaque
-      # whatever its keyword declares. Then the edges the fusion planner left
-      # materialized get the consumer's useful resolution passed upstream.
-      let opaqueCheck: OpaqueCheck = proc (nodeId: NodeId): bool {.closure, gcsafe, raises: [].} =
-        scene.appsByNodeId.getOrDefault(nodeId, nil).isDynamicJsApp()
-      scene.planImageFusion(opaqueCheck)
-      scene.planImageBounds(opaqueCheck)
-    else:
-      raise newException(ValueError, "Scene " & sceneId.string & " is a node graph: " & NoGraphError)
-
-  # The program, made once per scene. A scene with code of its own compiles
-  # it now, so a snippet that does not parse fails the scene here, naming
-  # its node; one without needs no JavaScript until it runs.
-  scene.program = programFor(scene)
-  when GraphRuntime:
-    if scene.program.snippets.len > 0:
-      ensureProgram(scene)
+  # Else a scene with nothing in it: it draws its background.
 
   logger.log(%*{"event": "initInterpretedDone", "sceneId": sceneId.string, "nodes": scene.nodes.len,
-      "edges": exportedScene.edges.len, "eventListeners": scene.program.listens.len,
-      "apps": scene.appsByNodeId.len, "imageFusionPlans": scene.imageFusionPlans.len,
-      "imageBoundsPlans": scene.imageBoundsPlans.len})
-
-  # "init" fires here, once per scene instance and after its apps exist.
-  if "init" in scene.program.listens:
-    var initContext = ExecutionContext(scene: scene, event: "init", payload: scene.state,
-      hasImage: false, loopIndex: 0, loopKey: ".")
-    runEvent(scene, initContext)
+      "apps": scene.appsByNodeId.len})
 
   return scene
 
@@ -2264,9 +1085,9 @@ proc runSceneApp(scene: InterpretedFrameScene, context: ExecutionContext) =
   ## (test_scene_app.nim holds the two together). No node cache.
   if not context.hasImage or context.image.isNil:
     return # a render with no canvas has nowhere to draw
-  let appId = scene.program.sceneApp
-  let imageId = scene.program.sceneImage
-  let profile = scene.program.profile
+  let appId = scene.appNode
+  let imageId = scene.imageNode
+  let profile = scene.profiled
   let canvas = context.image
   try:
     if profile: scene.profileStart(imageId, false, context)
@@ -2276,9 +1097,6 @@ proc runSceneApp(scene: InterpretedFrameScene, context: ExecutionContext) =
       context.decodeTargetScalingMode = SceneAppFit
       context.decodeTargetNodeId = appId
       context.decodeTargetClaimedBy = 0.NodeId
-      if scene.profiles.len > 0 and scene.profiles[^1].nodeId == imageId:
-        scene.profiles[^1].fit = SceneAppFit
-        scene.profiles[^1].tier = iftLiveCanvas
     var picture = canvas
     try:
       if profile: scene.profileStart(appId, true, context)
@@ -2314,8 +1132,9 @@ proc runSceneApp(scene: InterpretedFrameScene, context: ExecutionContext) =
     scene.logListenerError(context.event, imageId, e)
 
 proc listensFor(scene: InterpretedFrameScene, event: string): bool {.inline.} =
-  ## An event node of its own listens for `event`.
-  not scene.program.isNil and event in scene.program.listens
+  ## The scene's app draws at `render`; any other event it hears through its
+  ## config.json's `events` (`appsHear`).
+  scene.appNode.int != 0 and event == "render"
 
 proc appsHear(scene: InterpretedFrameScene, event: string): bool =
   ## A JS app subscribed to `event` by name, or through "*".
@@ -2584,9 +1403,8 @@ proc runEventInner(self: FrameScene, context: ExecutionContext) =
     context.backgroundColor = sceneBackgroundColor(scene)
     context.backgroundPending = true
     scene.slots.setLen(0)
-    # One render listener whose flow is one node: what that node draws is the
-    # whole frame.
-    context.wholeFrame = not scene.program.isNil and scene.program.wholeFrame
+    # What the scene's app draws is the whole frame.
+    context.wholeFrame = scene.appNode.int != 0
   of "tap", "doubleTap", "longPress", "swipe", "pinch", "pointerDown", "pointerUp", "pointerMove", "pointerCancel",
      "uiTimer":
     # A JSX UI's handlers and hover:/active: classes, its fields and the
@@ -2621,11 +1439,11 @@ proc runEventInner(self: FrameScene, context: ExecutionContext) =
         uiSceneEvent(self.id.string)
 
   if scene.listensFor(context.event):
-    # The listeners are the program's (a listener filtered out that leaves
-    # none matched says so there). Each catches its own error; what reaches
-    # here is what no JavaScript catch can stop, the run's deadline.
+    # The scene's app draws. It catches its own error; what reaches here is
+    # what nothing in it can stop, the run's deadline.
     try:
-      eventListenersRun += programEvent(scene, context)
+      scene.runSceneApp(context)
+      inc eventListenersRun
     except Exception as e:
       self.logListenerError(context.event, 0.NodeId, e)
   scene.runEventApps(context)
@@ -2841,14 +1659,10 @@ proc keyIds(self, layout: FrameScene): seq[string] =
 proc keysPlanned(self, layout: FrameScene, context: ExecutionContext): bool =
   ## Before anything hears it: whether this key or button is the keys' (Tab,
   ## Enter, Escape; ui/events.nim "keys", docs/jsx-ui.md "Keys"), for the
-  ## scene's UIs and its layout's as one walk with one ring. A scene or a
-  ## layout with an event node for it keeps it. The UIs then do nothing more
-  ## with it (`uiKeyTaken`), and it is applied once the scene's and the
-  ## layout's own code has heard it, unless that code took it (`keysClaimed`).
-  for scene in [self, layout]:
-    if not scene.isNil and scene of InterpretedFrameScene and
-        InterpretedFrameScene(scene).listensFor(context.event):
-      return false
+  ## scene's UIs and its layout's as one walk with one ring. The UIs then do
+  ## nothing more with it (`uiKeyTaken`), and it is applied once the scene's
+  ## and the layout's own code has heard it, unless that code took it
+  ## (`keysClaimed`: an onEvent that returned true).
   uiKeysFor(keyIds(self, layout), context.event, context.payload, dry = true)
 
 proc keysTo(self, layout: FrameScene, context: ExecutionContext) =
@@ -2984,13 +1798,6 @@ proc runBuiltIn(self: FrameScene, context: ExecutionContext): bool =
 builtInRunner = runBuiltIn
 
 proc render*(self: FrameScene, context: ExecutionContext): Image =
-  if TRACING:
-    self.logger.log(%*{
-      "event": "renderInterpreted",
-      "sceneId": self.id,
-      "width": self.frameConfig.width,
-      "height": self.frameConfig.height
-    })
   runEvent(self, context)
   result = context.image
 
@@ -3002,39 +1809,23 @@ proc clearRunNodeStacks*(scene: FrameScene) =
   if scene.isNil or not (scene of InterpretedFrameScene):
     return
   let interpreted = InterpretedFrameScene(scene)
-  interpreted.programDepth = 0
-  interpreted.programCtx = nil
-  interpreted.values.setLen(0)
   interpreted.profiles.setLen(0)
-  interpreted.cacheInputKeys.clear()
   yieldScene = nil # the same abort skipped the layout's `finally`
   clearRunNodeStacks(scene.wornLayout)
   for _, child in interpreted.sceneNodes:
     clearRunNodeStacks(child)
 
 proc forgetSceneGraph*(scene: InterpretedFrameScene) =
-  ## A scene that goes lets go of its apps, its values and its program (the
-  ## hosts' teardown, scenes.nim and single_scene_host.nim, after its child
-  ## scenes). Closures go first: they hold the scene, an ORC cycle otherwise.
-  ## Its program's handle goes with the program, in cleanupSceneJs.
-  scene.execNode = nil
-  scene.getDataNode = nil
+  ## A scene that goes lets go of its apps (the hosts' teardown, scenes.nim
+  ## and single_scene_host.nim, after its child scenes).
   # Before the apps are dropped: each JS app node owns a QuickJS runtime
   # with no destructor, so losing the last reference would leak it outright.
   for _, app in scene.appsByNodeId:
     releaseJsAppRuntime(app)
   scene.appsByNodeId.clear()
-  scene.graph = nil
   scene.sceneNodes.clear()
-  scene.sceneExportByNodeId.clear()
   scene.eventApps = @[]
   scene.nodes.clear()
-  scene.values = @[]
-  scene.cacheValues.clear()
-  scene.cacheTimes.clear()
-  scene.cacheKeys.clear()
-  scene.cacheExprs.clear()
-  scene.cacheInputKeys.clear()
   cleanupSceneJs(scene)
 
 proc dumpHook*(s: var string, v: StateFieldOption) =
@@ -3433,6 +2224,8 @@ proc buildInterpretedSceneExport(scene: FrameSceneInput): ExportedInterpretedSce
     apps: if scene.apps.isNil: %*{} else: scene.apps,
     oneApp: scene.app.len > 0,
     files: scene.files,
+    graphText: scene.graphText,
+    graphProblem: scene.graphProblem,
     stateFields: refresh.fields,
     customEventOrigins: declaredCustomEventOrigins(scene.customEvents),
     # The installed copy's rules as they came; nil when there are none, so
@@ -3476,6 +2269,47 @@ proc buildInterpretedSceneExport(scene: FrameSceneInput): ExportedInterpretedSce
     backgroundColor: settings.backgroundColor
   )
 
+proc graphAppBytes*(text: string): int =
+  ## The most the app written of the graph `text` (one scene's JSON) takes.
+  ## The converter writes an app's files once for each node that runs it (a
+  ## module keeps its own values), so the app is the graph's text and one
+  ## more copy of an app for every node after its first: a weather scene of
+  ## six panels, 116 KB, is 412 KB as its app.
+  result = text.len
+  var i = 0
+  if not openValue(text, i, '{'):
+    return
+  var sizes: Table[string, int]
+  var nodes: seq[DiagramNode]
+  while moreItems(text, i, '}'):
+    case readKey(text, i)
+    of "nodes": nodes = readList(text, i, readNode)
+    of "apps":
+      if openValue(text, i, '{'):
+        while moreItems(text, i, '}'):
+          let key = readKey(text, i)
+          let first = i
+          skipJson(text, i)
+          sizes[key] = i - first
+    else: skipJson(text, i)
+  for node in nodes:
+    if node.nodeType != "app" or node.data.isNil:
+      continue
+    let keyword = node.data{"keyword"}.getStr()
+    if sizes.hasKey(keyword):
+      if sizes[keyword] < 0: result += -sizes[keyword] # a node after its first
+      else: sizes[keyword] = -sizes[keyword]
+
+proc keepGraphText(scene: FrameSceneInput, s: string, first, last: int, alone = false) =
+  ## A scene of nodes keeps its own text, `s[first ..< last]`: what the
+  ## converter is handed when the scene first starts (`graphAsApp`). Not a
+  ## scene read `alone` whose host reads its JSON again by its id (sfHost: an
+  ## ESP32's slot), which is one copy less at a scene switch. In a list the
+  ## host's text is the list (the preview's payload), so a scene of it keeps
+  ## its own: the converter was handed the list and found no nodes.
+  if scene.app.len == 0 and scene.nodes.len > 0 and not (alone and scene.files.kind == sfHost):
+    scene.graphText = s[first ..< last]
+
 proc parseInterpretedSceneInputs*(data: string, files = SceneFiles()): seq[FrameSceneInput] =
   ## scenes.json, an array of scenes ("Reading scenes.json" above). `files`:
   ## where the apps' files are read again; anything but sfResident leaves
@@ -3486,8 +2320,10 @@ proc parseInterpretedSceneInputs*(data: string, files = SceneFiles()): seq[Frame
   expectChar(data, i, '[') # anything but a list refuses the payload
   while moreItems(data, i, ']'):
     if openValue(data, i, '{'):
+      let first = i - 1
       let scene = readScene(data, i, files.kind == sfResident)
       scene.files = files
+      scene.keepGraphText(data, first, i)
       result.add(scene)
 
 proc parseInterpretedSceneInput*(data: string, files = SceneFiles()): seq[FrameSceneInput] =
@@ -3498,12 +2334,104 @@ proc parseInterpretedSceneInput*(data: string, files = SceneFiles()): seq[FrameS
   ## 2026-11-15). Anything but an object is no scene.
   var i = 0
   if openValue(data, i, '{'):
+    let first = i - 1
     let scene = readScene(data, i, files.kind == sfResident)
     scene.files = files
+    scene.keepGraphText(data, first, i, alone = true)
     result.add(scene)
   eatSpace(data, i)
   if i < data.len:
     raise newException(jsony.JsonError, "Unexpected text after the scene at offset " & $i)
+
+var writtenGraphs {.threadvar.}: Table[SceneId, tuple[graph, app: ExportedInterpretedScene, problem: string]]
+  ## The apps `graphAsApp` wrote, by scene, or why there is none: each for
+  ## the parsed graph it was asked of, so a set read again is asked again and
+  ## a graph the converter refuses is asked once. This thread's own (a scene
+  ## starts on the thread that renders): the scene tables are shared and
+  ## nothing is written into them from here.
+
+when defined(testing):
+  var graphsWritten*: int ## how many times `graphAsApp` ran the converter
+
+  proc graphTextOf(sceneId: SceneId, graph: ExportedInterpretedScene): string =
+    ## A test's scene, built by hand as a parsed one, as the text it would
+    ## have been read from: what the converter takes. On a frame every scene
+    ## was read from its text.
+    var nodes, edges, fields = newJArray()
+    for node in graph.nodes:
+      nodes.add %*{"id": $node.id.int, "type": node.nodeType,
+        "data": (if node.data.isNil: newJObject() else: node.data)}
+    for edge in graph.edges:
+      let item = %*{"id": $edge.id.int, "source": $edge.source.int, "target": $edge.target.int,
+        "sourceHandle": edge.sourceHandle, "targetHandle": edge.targetHandle}
+      if edge.edgeType.len > 0: item["type"] = %edge.edgeType
+      if not edge.data.isNil: item["data"] = edge.data
+      edges.add item
+    for field in (if graph.stateFields.len > 0: graph.stateFields else: graph.publicStateFields):
+      let item = %*{"name": field.name, "label": field.label, "type": field.fieldType}
+      if not field.value.isNil: item["value"] = field.value
+      if field.persist.len > 0: item["persist"] = %field.persist
+      if field.access.len > 0: item["access"] = %field.access
+      if field.role.len > 0: item["role"] = %field.role
+      fields.add item
+    let settings = %*{"backgroundColor": graph.backgroundColor.toHtmlHex(), "refreshInterval": graph.refreshInterval}
+    $(%*{"id": sceneId.string, "name": graph.name, "nodes": nodes, "edges": edges, "fields": fields,
+      "settings": settings, "apps": (if graph.apps.isNil: newJObject() else: graph.apps)})
+
+proc graphAsApp(sceneId: SceneId, graph: ExportedInterpretedScene): ExportedInterpretedScene =
+  ## A scene of nodes as the one app the converter writes of it
+  ## (graph_to_app.nim, docs/graph-to-app.md), in memory, its files with it:
+  ## for a graph no host wrote already where the scene is kept (a Linux
+  ## frame's copies, stored_graphs.nim; an ESP32's slot, slot_graphs.nim).
+  ## Raises where there is no app: the scene does not start, and says why.
+  let why = "Scene " & sceneId.string & " is a node graph that cannot be run as an app: "
+  if writtenGraphs.hasKey(sceneId) and writtenGraphs[sceneId].graph == graph:
+    if writtenGraphs[sceneId].app.isNil:
+      raise newException(ValueError, why & writtenGraphs[sceneId].problem)
+    return writtenGraphs[sceneId].app
+  if graph.graphProblem.len > 0:
+    raise newException(ValueError, why & graph.graphProblem)
+  var text =
+    if graph.graphText.len > 0: graph.graphText
+    elif graph.files.kind == sfHost and not sceneFileReader.isNil: sceneFileReader(sceneId)
+    else: ""
+  when defined(testing):
+    if text.len == 0: text = graphTextOf(sceneId, graph)
+  if text.len == 0:
+    raise newException(ValueError, why & "its text is not at hand")
+  let room = converterRoomProblem(graphAppBytes(text))
+  if room.len > 0:
+    raise newException(ValueError, why & room)
+  when defined(testing): inc graphsWritten
+  let writer = newGraphConverter()
+  var app: string
+  try:
+    app = writer.asApp(text)
+  finally:
+    writer.close()
+  # Entries for a set that is gone go when another graph is asked.
+  var gone: seq[SceneId]
+  for id, written in writtenGraphs:
+    if uploadedScenes.getOrDefault(id, nil) != written.graph and loadedScenes.getOrDefault(id, nil) != written.graph:
+      gone.add id
+  for id in gone: writtenGraphs.del(id)
+  if app.len == 0:
+    writtenGraphs[sceneId] = (graph, nil, writer.problem)
+    raise newException(ValueError, why & writer.problem)
+  let parsed = parseInterpretedSceneInput(app, SceneFiles(kind: sfResident))
+  if parsed.len != 1 or parsed[0].id != sceneId or parsed[0].app.len == 0:
+    raise newException(ValueError, why & "its app does not read back as the scene")
+  result = buildInterpretedSceneExport(parsed[0])
+  when defined(testing):
+    if graph.graphText.len == 0:
+      # What a test set on its parsed scene by hand, where a frame reads it
+      # off the scene's settings.
+      result.refreshFollowsChildren = graph.refreshFollowsChildren
+      result.eventMap = graph.eventMap
+      result.layoutSceneId = graph.layoutSceneId
+      result.layoutState = graph.layoutState
+      result.customEventOrigins = graph.customEventOrigins
+  writtenGraphs[sceneId] = (graph, result, "")
 
 proc buildInterpretedScenes*(scenes: seq[FrameSceneInput]): Table[SceneId, ExportedInterpretedScene] =
   result = initTable[SceneId, ExportedInterpretedScene]()
@@ -3579,7 +2507,20 @@ proc loadInterpretedScenesFromDisk*(): Table[SceneId, ExportedInterpretedScene] 
   try:
     # Each app's files are read again from this file when its interpreter
     # starts (appSourcesFromFiles): the parsed scenes keep none of them.
-    result = parseInterpretedScenes(decoded, SceneFiles(kind: sfJson, path: sourcePath))
+    var read = false
+    when not defined(frameosEmbedded) and not defined(frameosWasm):
+      # The graphs among them run as the apps written from them, where the
+      # frame has written those for these scenes (graph_apps_file.nim). A
+      # copy that cannot be read is no copy: the scenes as they are.
+      let apps = freshGraphApps(scenesDigest(decoded))
+      if apps.len > 0:
+        try:
+          result = parseInterpretedScenes(readFile(apps), SceneFiles(kind: sfJson, path: apps))
+          read = true
+        except CatchableError:
+          read = false
+    if not read:
+      result = parseInterpretedScenes(decoded, SceneFiles(kind: sfJson, path: sourcePath))
   except CatchableError as e:
     raise newException(InterpretedScenesLoadError,
       "The scenes on this frame are corrupt: " & sourcePath & " could not be parsed: " &

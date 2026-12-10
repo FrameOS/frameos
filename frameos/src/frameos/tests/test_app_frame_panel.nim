@@ -29,17 +29,7 @@ let probe = %*{
   "name": "Panel probe",
   "settings": {"execution": "interpreted", "refreshInterval": 3600, "backgroundColor": "#ffffff"},
   "fields": [],
-  "nodes": [
-    {"id": "render", "type": "event", "data": {"keyword": "render"}},
-    {"id": "draw", "type": "app", "data": {"keyword": "render/image", "config": {"placement": "cover"}}},
-    {"id": "probe", "type": "app", "data": {"keyword": "panelProbe", "config": {}}}
-  ],
-  "edges": [
-    {"id": "e1", "source": "render", "sourceHandle": "next", "target": "draw", "targetHandle": "prev",
-      "type": "appNodeEdge"},
-    {"id": "e2", "source": "probe", "sourceHandle": "fieldOutput", "target": "draw",
-      "targetHandle": "fieldInput/image", "type": "codeNodeEdge"}
-  ],
+  "app": "panelProbe",
   "apps": {"panelProbe": {"name": "Panel probe", "category": "data", "fields": [],
     "output": [{"name": "image", "type": "image"}],
     "sources": {

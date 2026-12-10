@@ -8,7 +8,6 @@ import frameos/js_runtime/run_budget
 import frameos/js_runtime/runtime
 import frameos/interpreter
 import frameos/types
-import frameos/values
 import pixie
 import std/tables
 
@@ -27,25 +26,25 @@ proc testScene(): InterpretedFrameScene =
     )
   )
 
-proc testContext(scene: FrameScene): ExecutionContext =
-  ExecutionContext(
-    scene: scene,
-    event: "render",
-    payload: %*{},
-    hasImage: false,
-    loopIndex: 0,
-    loopKey: "."
-  )
-
 proc codeScene(scene: InterpretedFrameScene, code: string): InterpretedFrameScene =
-  ## `scene`'s config and logger, started as a scene with one code node.
+  ## `scene`'s config and logger, started as a scene that is one app whose
+  ## get() runs `code`.
+  let source = "export function get(app) {\n  " & code & "\n  return frameos.canvas()\n}"
   var uploaded = initTable[SceneId, ExportedInterpretedScene]()
-  uploaded[scene.id] = ExportedInterpretedScene(name: "limits", backgroundColor: parseHtmlColor("#000000"),
-    refreshInterval: 60.0, publicStateFields: @[], apps: %*{}, edges: @[],
-    nodes: @[DiagramNode(id: 1.NodeId, nodeType: "code", data: %*{"codeArgs": [], "codeJS": code})])
+  for id, exported in buildInterpretedScenes(parseInterpretedSceneInputs($(%*[{"id": scene.id.string,
+      "name": "limits", "app": "main", "nodes": [], "edges": [],
+      "settings": {"refreshInterval": 60, "backgroundColor": "#000000"},
+      "apps": {"main": {"sources": {"app.ts": source,
+        "config.json": $(%*{"name": "App", "category": "data", "output": [{"name": "image", "type": "image"}]})}}}}]),
+      SceneFiles(kind: sfResident))):
+    uploaded[id] = exported
   setUploadedInterpretedScenes(uploaded)
   resetInterpretedScenes()
   InterpretedFrameScene(interpreter.init(scene.id, scene.frameConfig, scene.logger, %*{}))
+
+proc renderOnce(scene: InterpretedFrameScene) =
+  discard render(scene, ExecutionContext(scene: scene, event: "render", payload: %*{}, hasImage: true,
+    image: newImage(4, 3), loopIndex: 0, loopKey: "."))
 
 proc sleepingBinding(ctx: ptr JSContext): JSValue {.nimcall.} =
   ## Stands in for fetchText/readAsset: slow, but slow in Nim, not in JS.
@@ -118,20 +117,16 @@ suite "js execution deadline":
     check js.armDeadline() == false
     check js.eval("1 + 1") == "2"
 
-  test "scene code nodes inherit the deadline":
-    # The interrupt is uncatchable: the run of the scene's program ends with
-    # it, and says which budget it was.
+  test "a scene's app inherits the deadline":
+    # The interrupt is uncatchable: the app's get() ends with it, and the
+    # scene's error line says which budget it was.
     var logs: seq[JsonNode] = @[]
     var scene = testScene()
     scene.logger.log = proc(payload: JsonNode) =
       logs.add(payload)
-    let started = codeScene(scene, "(() => { while (true) {} })()")
-    var raised = ""
-    try:
-      discard started.getDataNode(1.NodeId, testContext(started))
-    except CatchableError as e:
-      raised = e.msg
-    check raised.contains("time budget")
+    let started = codeScene(scene, "while (true) {}")
+    started.renderOnce()
+    check logs.mapIt($it).join(" ").contains("time budget")
     cleanupSceneJs(started)
 
 suite "js memory ceiling":
@@ -278,21 +273,44 @@ suite "per-scene heap budget":
     check a.eval("globalThis.hog = new Array(100000).fill(7); 1") == "1"
     check b.eval("globalThis.hog = new Array(100000).fill(7); 1") == "1"
 
-  test "scene code nodes run under the scene's budget":
+  test "a scene's app runs under the scene's budget":
     var scene = testScene()
     scene.frameConfig.js.memoryLimitMb = 2
     var logs: seq[JsonNode] = @[]
     scene.logger.log = proc(payload: JsonNode) =
       logs.add(payload)
-    let started = codeScene(scene,
-      "(() => { const hog = []; for (;;) hog.push(new Array(10000).fill(1)); })()")
-    var raised = ""
-    try:
-      check started.getDataNode(1.NodeId, testContext(started)).kind == fkNone
-    except CatchableError as e:
-      raised = e.msg
-    let logged = logs.mapIt($it).join(" ") & raised
+    let started = codeScene(scene, "const hog = []; for (;;) hog.push(new Array(10000).fill(1));")
+    started.renderOnce()
+    let logged = logs.mapIt($it).join(" ")
     check logged.contains("out of memory")
     check logged.contains("heap budget")
     cleanupSceneJs(started)
     check sceneHeapBudgetUsedBytes("tests/js-limits") == 0
+
+  test "an out of memory error that has no words of its own still says so":
+    # What QuickJS throws when the limit is reached with no room left for a
+    # string: an InternalError with no message and no stack. Which allocation
+    # is the one refused is a matter of bytes: the test above read
+    # "JavaScript error" the day the prelude left it 1,721 bytes (2026-12-10).
+    var scene = testScene()
+    var logs: seq[JsonNode] = @[]
+    scene.logger.log = proc(payload: JsonNode) =
+      logs.add(payload)
+    let started = codeScene(scene, "throw Object.create(InternalError.prototype);")
+    started.renderOnce()
+    let logged = logs.mapIt($it).join(" ")
+    check logged.contains("JS app get failed: out of memory")
+    check logged.contains("heap budget")
+    cleanupSceneJs(started)
+
+  test "an InternalError a script throws without a message is not one":
+    var scene = testScene()
+    var logs: seq[JsonNode] = @[]
+    scene.logger.log = proc(payload: JsonNode) =
+      logs.add(payload)
+    let started = codeScene(scene, "throw new InternalError();")
+    started.renderOnce()
+    let logged = logs.mapIt($it).join(" ")
+    check logged.contains("JS app get failed: JavaScript error")
+    check not logged.contains("out of memory")
+    cleanupSceneJs(started)

@@ -132,9 +132,9 @@ block sequences:
       runEvent(scene, context)
       let queued = drainQueued()
 
-      if step.hasKey("listenersRun"):
-        doAssert eventListenersRun - listenersBefore == step["listenersRun"].getInt(),
-          where & ": " & $(eventListenersRun - listenersBefore) & " listeners ran"
+      if step.hasKey("heard"):
+        doAssert (eventListenersRun > listenersBefore) == step["heard"].getBool(),
+          where & ": the scene's app ran " & $(eventListenersRun - listenersBefore) & " times"
       if step.hasKey("state"):
         for key, value in step["state"]:
           if value.kind == JNull:

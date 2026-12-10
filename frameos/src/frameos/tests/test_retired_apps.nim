@@ -1,6 +1,7 @@
 ## A scene still on disk from before the runtime dropped a Nim app names
 ## `data/immich` (or `data/frameOSGallery`) with no scene-local app; the Linux
-## runtime runs the JavaScript app that replaced it (frameos/retired_apps.nim).
+## runtime gives the graph the JavaScript app that replaced it before the
+## graph is written as its app (frameos/retired_apps.nim).
 
 import std/[json, strutils, tables, unittest]
 import pixie
@@ -68,15 +69,16 @@ suite "retired Nim apps":
     defer: setUploadedInterpretedScenes(initTable[SceneId, ExportedInterpretedScene]())
 
     let config = testConfig()
+    logged.setLen(0)
     let scene = init(sceneId, config, testLogger(config), %*{})
-    check InterpretedFrameScene(scene).appsByNodeId[1.NodeId].isDynamicJsApp()
+    # The graph was written as one app.
+    check InterpretedFrameScene(scene).appNode.int != 0
 
     # No Immich settings on this frame: the JS app throws its message, which
     # proves it ran with the `immich` settings namespace it declares
     # (getSetting would refuse an undeclared one).
-    expect(JsAppError):
-      discard scene.getDataNode(1.NodeId, ExecutionContext(scene: scene, event: "render",
-        payload: %*{}, hasImage: false, loopIndex: 0, loopKey: ".", nextSleep: 0.0))
+    discard render(scene, ExecutionContext(scene: scene, event: "render", payload: %*{},
+      hasImage: true, image: newImage(8, 6), loopIndex: 0, loopKey: ".", nextSleep: 0.0))
     var sawMessage = false
     for entry in logged:
       if ($entry).contains("Please provide an Immich server URL"):
@@ -106,7 +108,8 @@ suite "retired Nim apps":
     let config = FrameConfig(width: 80, height: 60, rotate: 0, scalingMode: "cover", debug: false,
       saveAssets: %*false, settings: %*{})
     let scene = init(sceneId, config, testLogger(config), %*{})
-    check InterpretedFrameScene(scene).appsByNodeId[1.NodeId].isDynamicJsApp()
+    # The graph was written as one app.
+    check InterpretedFrameScene(scene).appNode.int != 0
     let canvas = newImage(80, 60)
     let image = render(scene, ExecutionContext(scene: scene, event: "render", payload: %*{},
       hasImage: true, image: canvas, loopIndex: 0, loopKey: ".", nextSleep: 0.0))

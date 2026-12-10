@@ -5,7 +5,7 @@ import { Worker } from "node:worker_threads";
 import { deflate } from "node:zlib";
 import { zlibSync } from "fflate";
 import { describeOutOfMemory, type DeviceLimits } from "frameos-wasm";
-import { scenesForRuntime } from "./retired-apps";
+import { graphsForRuntime, scenesForRuntime } from "./retired-apps";
 import { logWarn } from "./log";
 import { panelPackerSource } from "./panel-pack";
 import { addressIsPrivateSource } from "./private-address";
@@ -511,8 +511,11 @@ function runWorker(options: SceneRenderOptions): Promise<SceneRenderResult> {
         sceneId: options.sceneId ?? "",
         // The renderer is a release's runtime: it gets the scenes as a frame
         // of its version would (an older one a scene that is one app as its
-        // graph, docs/scene-apps.md; retired apps as it knows them).
-        scenesJson: JSON.stringify(scenesForRuntime(options.scenes, rendererVersion())),
+        // graph, docs/scene-apps.md; retired apps as it knows them; one that
+        // reads the calls a graph as its app, docs/graph-to-app.md).
+        scenesJson: JSON.stringify(
+          graphsForRuntime(scenesForRuntime(options.scenes, rendererVersion()), rendererVersion()),
+        ),
         settingsJson: JSON.stringify(options.settings ?? {}),
         settleMs,
         statesJson: JSON.stringify(options.states ?? {}),

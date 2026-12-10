@@ -2364,6 +2364,32 @@ behind an e-paper render a 30 KB scene waited up to half a second for each
 2 KB. A cloud push's `state` opens that scene with those values, through the
 same switch `set_current_scene` makes (`select_pushed_scene`).
 
+**A graph becomes its app in its slot.** A scene stored as a node graph is
+written as the one app it is the first time the runtime reads it off its
+slot, by the converter the planes run (`docs/graph-to-app.md` "A board
+writes the app over the graph"), and `fos_scenes_rewrite` puts the app in
+the graph's place: a new slot and the index switched like any change, but
+on the render task, inside the scene's load, with the render task's own row
+moved to the new slot at once and nothing left for an apply. The set is
+still the one the plane sent (its ETag, its source, the cloud's checksum),
+so the next sync is a 304, and a patch after it is against the set held
+(both run on a reTerminal E1002 against a backend, 2026-12-09). No runtime
+runs a graph, so where the store takes no write the app is written in
+memory and run from there, again at each start (`fos_scenes_graph_answer`):
+while a change waits for its apply or the store task writes, while the
+running image is an update not yet confirmed (`fos_ota_boot_unconfirmed`,
+until the boot's first render marks it valid: a reset before that boots
+the image from before, which may not read an app), and for a graph the
+store had no place for. A graph the converter refuses has no app: its
+scene does not start and says why on the panel. What the converter refused
+and what the store had no place for are remembered by a hash of the graph's
+text (`s_graph_memo`, eight in RTC memory: kept across deep sleep, gone at
+any other reset, and then asked once more). The slot the graph had goes at
+the sweep after the load (`rewrite_sweep`). What it takes: half a second for the converter to
+start, a slot written at about 31 KB a second, 1.4 to 4.3 s for a graph of
+7 to 58 KB; the room the runtime asks first is in the doc, with the one
+scene that did not fit it.
+
 **Lookups by name are what a write costs on a big partition.** Every SPIFFS
 `stat`, `open`, `remove` and `rename` walks the lookup page of every block:
 about 25 ms on a 1 MB `/state`, about half a second on the 32 MB boards' 24 MB

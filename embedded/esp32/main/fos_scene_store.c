@@ -801,6 +801,7 @@ fos_scene_store_err_t fos_scene_store_apply(const fos_scene_store_change_t *chan
                                             void *ctx)
 {
     memset(result, 0, sizeof(*result));
+    result->first_put_slot = -1;
     cJSON *old = fos_scene_store_read_index(); /* NULL: none yet */
     const cJSON *old_scenes = cJSON_GetObjectItem(old, "scenes");
 
@@ -837,6 +838,7 @@ fos_scene_store_err_t fos_scene_store_apply(const fos_scene_store_change_t *chan
                 fresh[fresh_count++] = entry;
                 if (!result->first_put_id[0]) {
                     snprintf(result->first_put_id, sizeof(result->first_put_id), "%s", entry_id(entry));
+                    result->first_put_slot = fos_scene_store_entry_slot(entry);
                 }
             }
             result->put_bytes = s_stage.written_bytes;
@@ -898,7 +900,10 @@ fos_scene_store_err_t fos_scene_store_apply(const fos_scene_store_change_t *chan
             fresh[fresh_count] = make_entry(scene, slot, len, content_hash(json, len));
             if (fresh[fresh_count] == NULL) err = FOS_SCENE_STORE_ERR_NO_MEMORY;
             else fresh_count++;
-            if (!result->first_put_id[0]) snprintf(result->first_put_id, sizeof(result->first_put_id), "%s", id);
+            if (!result->first_put_id[0]) {
+                snprintf(result->first_put_id, sizeof(result->first_put_id), "%s", id);
+                result->first_put_slot = slot;
+            }
         }
         cJSON_free(printed);
         cJSON_Delete(parsed);

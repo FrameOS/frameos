@@ -29,13 +29,8 @@ proc cardScene(id, color: string): JsonNode =
   let config = %*{"name": "card", "category": "data", "output": [{"name": "image", "type": "image"}], "fields": []}
   %*{"id": id, "name": "Card " & id,
     "settings": {"execution": "interpreted", "refreshInterval": 60, "backgroundColor": "#000000"},
-    "fields": [], "apps": {"card": {"name": "card", "category": "data", "version": "1.0.0",
-      "sources": {"app.ts": CardApp, "lib/color.ts": colorLib(color), "config.json": $config}}},
-    "nodes": [{"id": "1", "type": "event", "data": {"keyword": "render"}},
-      {"id": "2", "type": "app", "data": {"keyword": "card", "config": {}}},
-      {"id": "3", "type": "app", "data": {"keyword": "render/image", "config": {"placement": "stretch"}}}],
-    "edges": [{"id": "1", "source": "1", "sourceHandle": "next", "target": "3", "targetHandle": "prev"},
-      {"id": "2", "source": "2", "sourceHandle": "fieldOutput", "target": "3", "targetHandle": "fieldInput/image"}]}
+    "fields": [], "app": "card", "apps": {"card": {"name": "card", "category": "data", "version": "1.0.0",
+      "sources": {"app.ts": CardApp, "lib/color.ts": colorLib(color), "config.json": $config}}}}
 
 let config = FrameConfig(name: "files", width: 16, height: 8, rotate: 0, scalingMode: "cover",
   debug: false, settings: %*{}, saveAssets: %*false, assetsPath: Dir / "assets")
@@ -55,7 +50,7 @@ proc show(scenes: Table[SceneId, ExportedInterpretedScene], id: string): tuple[c
   let context = ExecutionContext(scene: scene, event: "render", payload: %*{}, image: canvas,
     hasImage: true, loopIndex: 0, loopKey: ".", nextSleep: -1)
   discard render(scene, context)
-  let app = InterpretedFrameScene(scene).appsByNodeId[2.NodeId]
+  let app = InterpretedFrameScene(scene).appsByNodeId[InterpretedFrameScene(scene).appNode]
   (canvas[8, 4], DynamicJsApp(app).runtime)
 
 const Red = rgbx(255, 0, 0, 255)
@@ -109,7 +104,7 @@ suite "a loaded scene keeps none of its apps' files":
       {.cast(gcsafe).}: slot
     let scenes = buildInterpretedScenes(parseInterpretedSceneInput(slot, SceneFiles(kind: sfHost)))
     checkKeepsNone(scenes, "slot")
-    # One read, for the one app the scene names; the built-in render/image none.
+    # One read, for the scene's app.
     check reads == 1
     rerenderReadsAgain(scenes, "slot", proc () = slot = $cardScene("slot", "#0000ff"))
     sceneFileReader = nil

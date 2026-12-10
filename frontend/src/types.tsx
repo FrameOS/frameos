@@ -1096,9 +1096,11 @@ export interface AppConfigField {
 }
 
 /**
- * Execution protocols a port declares, read by the frame's planner
- * (frameos/planner.nim) and never by the editor — see docs/value-pipeline.md.
- * Absent means "materialized", the floor every edge supports.
+ * Execution protocols a port declares (docs/value-pipeline.md). They were the
+ * frame's planner's, which left with the graph's runtime in 2026.12.3: only
+ * `byteIter` on an input is still read, by the converter that writes a graph
+ * as an app (sceneGraphToApp.ts) and by the runtime for a JS app's field. The
+ * rest are kept as what the built-in apps' config.json files say.
  */
 export interface ProvidesTargetCapability {
   /** Config field carrying the fit (cover/contain/stretch) to ask the producer for */
@@ -1187,8 +1189,6 @@ export interface AppConfig {
   description?: string
   /** Version for this app */
   version?: string
-  /** A built-in app the scene's program runs itself, as JavaScript (frameos/scene_compiler.nim `ProgramApps`): no Nim app on a frame */
-  program?: boolean
   /** List of top level settings exported for this app */
   settings?: string[]
   /**

@@ -155,14 +155,12 @@ describe("the JavaScript `context`", () => {
   });
 
   it("is what the runtime hands a code node and an app", () => {
-    // The keys of a getter's top-level `case`: one `of "a":` or several, `of "a", "b":`.
-    const caseKeys = (getter: string): string[] =>
-      [...getter.matchAll(/^ {2}of ((?:"\w+", )*"\w+"):/gm)].flatMap((m) => (m[1] ?? "").match(/\w+/g) ?? []);
-    // A code node's snippet reads it from the compiled scene program's natives
-    // (interpreter.nim `contextValue`, docs/scene-compiler.md).
-    const interpreter = repoFile("frameos/src/frameos/interpreter.nim");
-    const codeGetter = interpreter.slice(interpreter.indexOf("proc contextValue"));
-    expect(caseKeys(codeGetter.slice(0, codeGetter.indexOf("\nproc ", 10))).sort()).toEqual([...codeContextKeys].sort());
+    // A code node is a piece of the app its graph is written as
+    // (frontend/src/utils/sceneGraphToApp.ts): the `context` its snippet
+    // reads is that app's own, so every key it is declared is an app's.
+    for (const key of codeContextKeys) {
+      expect(appContextKeys, key).toContain(key);
+    }
     // An app's is one object the app keeps, its keys the app prelude's
     // `__frameosContextKeys` (contextArgs hands each as the call has it).
     const appRuntime = repoFile("frameos/src/frameos/js_runtime/app_runtime.nim");

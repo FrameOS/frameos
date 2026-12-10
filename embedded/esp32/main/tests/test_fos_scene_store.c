@@ -173,6 +173,9 @@ static void test_replace_writes_new_slot_keeps_old_until_sweep(void)
     CHECK(put_one("{\"id\":\"a\",\"name\":\"two\"}", &result) == FOS_SCENE_STORE_OK);
     int new_slot = slot_of("a");
     CHECK(new_slot != old_slot);
+    /* The change says where the scene is now: a caller that holds the index
+     * (the render task's s_slots) follows it without reading the index again. */
+    CHECK(result.first_put_slot == new_slot);
     CHECK(slot_file_exists(old_slot) && slot_file_exists(new_slot));
     /* Order and count are unchanged; the content is the new one. */
     CHECK(result.scene_count == 2);

@@ -23,7 +23,7 @@ trap 'rm -f "$MARK"' EXIT
 changed() {
     find "$FRAMEOS_DIR/src" "$FRAMEOS_DIR/pixie/src" "$FRAMEOS_DIR/tools/wasm" "$FRAMEOS_DIR/tools/build_wasm.sh" \
         -newer "$MARK" -type f \( -name '*.nim' -o -name '*.nims' -o -name '*.c' -o -name '*.h' -o -name '*.sh' \) \
-        -not -path "$FRAMEOS_DIR/src/assets/*" -not -name 'app_loader.nim' -print -quit 2>/dev/null
+        -not -path "$FRAMEOS_DIR/src/assets/*" -print -quit 2>/dev/null
 }
 
 build() {

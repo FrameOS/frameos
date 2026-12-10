@@ -378,50 +378,6 @@ type
     of fkNone:
       discard
 
-  ImageBoundsPlan* = ref object
-    ## Decided once per scene load, like the fusion plans: an image edge that
-    ## cannot fuse still carries the consumer's useful resolution upstream,
-    ## so the terminal producer decodes bounded instead of at native
-    ## resolution (the `requestedBounds` protocol, docs/value-pipeline.md).
-    ## Static shapes only: a wired rotation degree or resize dimension means
-    ## no plan, never a wrong bound.
-    inputName*: string          ## the consumer input the bounds derive from
-    producerNodeId*: NodeId     ## who may take them
-    fromCanvas*: bool           ## bounds follow the render canvas dimensions
-    fixedWidth*: int            ## a transformer pinned them instead (resize)
-    fixedHeight*: int
-    swapped*: bool              ## a 90/270 rotation sits mid-chain
-    scale*: float               ## static zoom multiplier (zoomPan), >= 1.0
-
-  ImageFusionTier* = enum
-    ## How far a planned image edge gets to skip materialization. Ordered by
-    ## preference; the always-available floor is "no plan at all", which is a
-    ## fully materialized `Value` (docs/value-pipeline.md, principle 3).
-    iftLiveCanvas,   ## the producer writes straight into the render canvas
-    iftOwnedScratch  ## the chain allocates a canvas-sized image it alone owns
-
-  ImageFusionPlan* = ref object
-    ## Decided once per scene load by frameos/planner.nim, from the
-    ## capabilities apps declare in their config.json. Everything here is a
-    ## property of the graph's shape, which is static between deploys; the
-    ## per-render facts (is there a canvas, what does a wired state field say)
-    ## stay cheap runtime checks against this plan.
-    inputName*: string          ## the consumer input the target is offered on
-    tier*: ImageFusionTier
-    fit*: string                ## resolved fit, empty when `fitFromNodeId` is set
-    fitFromNodeId*: NodeId      ## state node to read the fit from, -1 when static
-    defaultFit*: string         ## config.json default, for an empty state read
-    fits*: seq[string]          ## fits both ends of the chain agree on
-    excludedFits*: seq[string]  ## fits the owned-scratch tier must refuse
-    inPlaceNodeIds*: seq[NodeId] ## transformers cleared to mutate in place
-    producerNodeId*: NodeId
-    ## True when the owned-scratch tier was chosen *only* because the terminal
-    ## producer has a node cache — not because a transformer needs something of
-    ## its own to mutate. That distinction matters at render time: an embedded
-    ## cache refuses to store frame-sized images, so above that size there is no
-    ## cache to protect and the live canvas is safe after all.
-    ownedForCache*: bool
-
   # Runtime state while running the scene (for compiled frames)
   FrameScene* = ref object of RootObj
     id*: SceneId
@@ -610,15 +566,15 @@ type
   # Exported data/functions for interpreted scenes, adds some local state that's normally compiled into the scene
   ExportedInterpretedScene* {.acyclic.} = ref object of ExportedScene
     name*: string
-    compiled*: CompiledScene ## its program, made by the first instance (scene_compiler.nim)
-    graph*: SceneGraph ## its edges, read by the first instance (scene_compiler.sceneGraph)
     backgroundColor*: Color
     refreshInterval*: float
     nodes*: seq[DiagramNode]
     edges*: seq[DiagramEdge]
     apps*: JsonNode ## its apps without their files, unless `files` is sfResident
-    oneApp*: bool ## the scene says it is one app (`"app"`, docs/scene-apps.md): `nodes` is that graph, it has no program
+    oneApp*: bool ## the scene says it is one app (`"app"`, docs/scene-apps.md): `nodes` is the three names it stands for
     files*: SceneFiles ## where its apps' files are
+    graphText*: string ## see FrameSceneInput.graphText
+    graphProblem*: string ## see FrameSceneInput.graphProblem
     stateFields*: seq[StateField] # all state fields, including private ones
     customEventOrigins*: Table[string, set[EventOrigin]] ## see FrameScene.customEventOrigins
     eventMap*: JsonNode ## see FrameScene.eventMap
@@ -719,84 +675,27 @@ type
     ## (`interpreter.sceneAppGraph`), run with no program; "" for a scene of
     ## nodes.
     app*: string
-
-  # A scene's diagram as one JavaScript program (frameos/scene_compiler.nim),
-  # made once per scene and shared by the scene's instances.
-  ProgramSnippetKind* = enum
-    psCode, psInline, psCache
-
-  ProgramSnippet* = object
-    ## A piece of the scene's own code in the program: where it sits, so an
-    ## error's line can be put back into the snippet, and what it is, so a
-    ## snippet that does not compile can be named.
-    nodeId*: NodeId
-    kind*: ProgramSnippetKind
-    name*: string      ## the field or argument an inline snippet feeds
-    snippet*: string
-    firstLine*: int    ## its first line in the program, 1-based
-    lastLine*: int
-
-  CompiledScene* = ref object
-    source*: string
-    ## The events at least one event node listens for: what `sceneListensTo`
-    ## answers, and the events worth entering the program for.
-    listens*: seq[string]
-    ## One render listener whose flow is one node: that node draws the whole
-    ## frame (ExecutionContext.wholeFrame).
-    wholeFrame*: bool
-    snippets*: seq[ProgramSnippet]
-    ## Compiled with the per-node debug profile (frameConfig.debug).
-    profile*: bool
-    ## Cached nodes whose expression did not compile, and why: they say so
-    ## on every run instead of taking the scene down.
-    brokenCache*: seq[(NodeId, string)]
-    ## Every snippet has been checked to stay inside the parentheses the
-    ## program puts around it (interpreter.snippetStaysInside), once.
-    confined*: bool
-    ## A scene that says it is one app (docs/scene-apps.md): its app and the
-    ## render/image that draws it. Such a scene has no program (`source` is
-    ## empty): interpreter.runSceneApp renders it.
-    sceneApp*, sceneImage*: NodeId
-
-  SceneInput* = object
-    ## An edge into a node's field or code argument: from another node's
-    ## value, or inline code.
-    field*: string
-    source*: int       ## the producer's node id, for a wired input
-    snippet*: string   ## the code, for an inline one
-    inline*: bool
-
-  SceneGraph* {.acyclic.} = ref object
-    ## A scene's edges, read once (scene_compiler.sceneGraph) and shared by
-    ## the program's compiler, the image planner and every instance of the
-    ## scene. Acyclic like the export that holds it.
-    nodes*: seq[DiagramNode]
-    index*: Table[int, int]               ## node id -> position in `nodes`
-    next*: Table[int, int]                ## a `next` edge: node id -> node id
-    appInputs*: Table[int, seq[SceneInput]]  ## into app, dispatch and scene node fields
-    codeInputs*: Table[int, seq[SceneInput]] ## into code node arguments
-    fieldTargets*: seq[int]               ## nodes a `field/<name>` edge names
-    ignored*: seq[DiagramEdge]            ## edges nothing reads, logged at init
+    ## A scene of nodes: its own JSON text, for the converter when the scene
+    ## first starts (interpreter.graphAsApp). Not kept where the host reads
+    ## that scene's text again (sfHost and read alone: an ESP32's slot).
+    graphText*: string
+    ## A scene of nodes that cannot be run, and why: set by a host that asked
+    ## the converter already (slot_graphs.nim), so the scene's start says it
+    ## without asking again.
+    graphProblem*: string
 
   SceneJsKind* = enum
-    ## Where a scene's program runs (js_runtime/runtime.nim, ensureSceneJs).
-    sjShared,   ## the programs' runtime's first context: a scene without code or JS apps
+    ## Where a scene's apps run (js_runtime/runtime.nim, ensureSceneJs).
+    sjNone,     ## nowhere: its app has not started, or the scene has none
     sjRealm,    ## a context of its own in that runtime (a board with 8 MB or less)
     sjRuntime   ## a QuickJS runtime of its own
 
   NodeProfile* = object
-    ## One node's debug profile while it runs (interpreter.nim, `n0`/`n1`).
+    ## One node's debug profile while it runs (interpreter.nim, runSceneApp).
     nodeId*: NodeId
     startedAt*: float
     memoryBefore*: tuple[known: bool, bytes: int]
     keyword*: string
-    fit*: string       ## the fit a producer was offered this pass, "" for none
-    tier*: ImageFusionTier
-    boundsWidth*, boundsHeight*: int
-
-  NodeCacheConfig* = tuple[
-    enabled, inputEnabled, durationEnabled: bool, durationSec: float,
-    expressionEnabled: bool, expression: string]
 
   # Runtime state while running the scene (for interpreted frames)
   InterpretedFrameScene* = ref object of FrameScene
@@ -804,44 +703,24 @@ type
     apps*: JsonNode
     eventApps*: seq[NodeId]                                                    # JS app nodes with `events` in their config.json
     appsByNodeId*: Table[NodeId, AppRoot] # mapping from node id to instantiated app for quick lookup
-    graph*: SceneGraph # its edges as the program and the planner read them (scene_compiler.sceneGraph)
     sceneNodes*: Table[NodeId, FrameScene]                                     # cache of instantiated child scenes
     layoutSceneId*: SceneId
     layoutState*: JsonNode
     layoutFailedFor*: string                                                   # logged once; the scene shows without it
     capturedChild*: FrameScene                                                 # the embedded scene a pointer pressed on, until it lifts
     capturedPointer*: int
-    sceneExportByNodeId*: Table[NodeId, ExportedScene]                         # exported metadata for cached child scenes
     publicStateFields*: seq[StateField]
     js*: QuickJS       ## its context in the programs' runtime (runtime.nim)
     jsReady*: bool
-    jsKind*: SceneJsKind ## the shared context, a realm of its own, or a runtime of its own
+    jsKind*: SceneJsKind ## a realm of its own or a runtime of its own, once its app starts
     jsGeneration*: int ## which programs' runtime `js` and the program's entries are in
-    hasJsApps*: bool ## JS app nodes, which run in `js` too: never the context code-less scenes share
-    ## The scene's program (scene_compiler.nim), evaluated into `js` when
-    ## `programReady`: its three ways in, `ev`, `flow` and `data`.
     source*: ExportedInterpretedScene ## what it was started from
-    program*: CompiledScene
-    programReady*: bool
-    programEntries*: array[3, JSValue]
-    programHandle*: int32 ## what its natives find it by while its program is evaluated (runtime.programHandle); 0 for none
-    ## The context the program runs in right now, and how many runs of it are
-    ## on the stack (an app's execNode runs a flow inside a flow).
-    programCtx*: ExecutionContext
-    programDepth*: int
-    ## What the program's nodes produced in this run, by handle (index + 1;
-    ## 0 is nothing). Emptied when the outermost run ends.
-    values*: seq[Value]
-    cacheConfigs*: Table[NodeId, NodeCacheConfig] # nodes with their cache on
-    cacheInputKeys*: Table[NodeId, seq[(uint64, uint64)]] # their inputs this run, field by field (cache_key.nim)
-    cachePending*: Table[NodeId, tuple[key, expr: uint64]] # a code node's miss, until its result is stored
+    ## The scene's one app (docs/scene-apps.md) and the place its picture is
+    ## put, as the node ids its log lines and its debug profile carry
+    ## (scene_app.nim). 0: a scene with nothing in it, which draws its
+    ## background.
+    appNode*, imageNode*: NodeId
     profiles*: seq[NodeProfile]                   # the nodes being profiled (frameConfig.debug)
-    cacheValues*: Table[NodeId, Value]
-    cacheTimes*: Table[NodeId, float]
-    cacheKeys*: Table[NodeId, uint64]   # the inputs' key the held value was made for (cache_key.nim)
-    cacheExprs*: Table[NodeId, uint64]  # the cache expression's
-    imageFusionPlans*: Table[NodeId, ImageFusionPlan] # consumer node -> planned image edge
-    imageBoundsPlans*: Table[NodeId, ImageBoundsPlan] # consumer node -> bounded unfused edge
 
   # Context passed around during execution of a node/event in a scene
   ExecutionContext* = ref object

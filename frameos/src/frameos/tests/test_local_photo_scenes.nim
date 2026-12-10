@@ -14,10 +14,11 @@
 ## - `frameos.placeImage(null, picture, { part, box })`: part of a kept picture
 ##   resampled into the canvas, by the resampler Zoom & pan drew with.
 ##
-## And what an app needs to do all a graph's Local Image node did: a file's
-## size anywhere the app lists (the node left out a file with nothing in it),
-## the photo's EXIF beside its picture, every placement the node decoded
-## under, and `context.repainting`.
+## And what a graph's Local Image node needs written as an app
+## (docs/graph-to-app.md, the helpers' `localImage`): a file's size anywhere
+## the app lists (the node left out a file with nothing in it), the photo's
+## EXIF beside its picture, every placement the node decoded under, and
+## `context.repainting`.
 ##
 ## Through the interpreter, over folders of one-color pictures the test
 ## writes: which picture shows is the color in the middle of the canvas.
@@ -25,8 +26,6 @@
 import std/[json, os, sets, strutils, tables, unittest]
 import pixie
 import ../interpreter
-import ../planner
-import ../scene_app
 import ../types
 import ../utils/resample
 import ../js_runtime/app_runtime
@@ -161,20 +160,13 @@ export function get(app, context) {
 """
 
 proc probe(permissions: seq[string]): string =
-  ## With the planner off, the graph the scene stands for: a scene that is one
-  ## app is offered its canvas whatever the planner says (runSceneApp).
-  let scenes = %*[{"id": "tests/photos/probe", "name": "probe", "app": "probe",
+  $(%*[{"id": "tests/photos/probe", "name": "probe", "app": "probe",
     "settings": {"backgroundColor": "#000000"},
     "fields": [{"name": "ask", "type": "string", "value": ""}, {"name": "path", "type": "string", "value": ""},
       {"name": "answer", "type": "json", "value": ""}],
     "apps": {"probe": {"sources": {"app.tsx": ProbeApp,
       "config.json": $(%*{"name": "Probe", "category": "data", "permissions": permissions,
-        "output": [{"name": "image", "type": "image"}]})}}}}]
-  if not imageFusionEnabled:
-    scenes[0]["nodes"] = sceneAppNodes("probe")
-    scenes[0]["edges"] = sceneAppEdges()
-    scenes[0].delete("app")
-  $scenes
+        "output": [{"name": "image", "type": "image"}]})}}}}])
 
 proc ask(permissions: seq[string], state: JsonNode, sandbox = "", renderScale = 0.0): tuple[answer: JsonNode, image: Image] =
   let scene = start(probe(permissions), state, sandbox = sandbox, renderScale = renderScale)
@@ -401,24 +393,6 @@ suite "frameos.placeImage: part of a kept picture in the canvas":
     check colorOf(image[50, 50]) == "black"
     check colorOf(image[125, 25]) == "red"
     check colorOf(image[175, 75]) == "yellow"
-
-  test "with no canvas offered (the planner off) a host draws the same, into a picture of the canvas's size":
-    for state in [%*{"ask": "place", "path": "four.png", "part": [40, 0, 40, 40]},
-        %*{"ask": "place", "path": "four.png", "part": [0, 0, 40, 20], "box": [100, 20, 80, 60], "mark": true}]:
-      let offered = ask(@["assets"], state).image
-      imageFusionEnabled = false
-      try:
-        let (answer, unoffered) = ask(@["assets"], state)
-        check answer == %*[200, 100]
-        check errors().len == 0
-        var apart = 0
-        for y in 0 ..< 100:
-          for x in 0 ..< 200:
-            if offered[x, y] != unoffered[x, y]:
-              inc apart
-        check apart == 0
-      finally:
-        imageFusionEnabled = true
 
   test "no picture, no canvas":
     check ask(@["assets"], %*{"ask": "placeNothing"}).answer == %*[nil, nil]

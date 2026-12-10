@@ -46,5 +46,4 @@ snapshots:
 	cp "$$tmpdir/scenes.json" ./tmp/scenes.json
 
 	ls -l ./tmp/frameos-bin
-	DEBUG=1 $(PYTHON) ./makeapploaders.py
 	DEBUG=1 SCENE_FILTER="$(SCENE_FILTER)" FRAMEOS_E2E_FIXTURE_PORT="$(E2E_FIXTURE_PORT)" $(PYTHON) ./makesnapshots.py
