@@ -175,7 +175,10 @@
   that render to the same scene written as the graph it stands for, which
   the runtime writes back as an app. The app is the unit; a graph is a way
   to draw one in the editor. So: the scene says it is one app, and nothing
-  ever takes a graph for one by its shape; a one-app scene is never turned
+  ever takes a graph for one by its shape; an app several nodes of a graph
+  run is written once unless a node needs a module of its own
+  (docs/graph-to-app.md "An app that several nodes run"); a one-app scene
+  is never turned
   back into a graph to be held, edited or run, only for a runtime too old
   to read it. Its fields are the
   scene's, read as `app.state`. A reader of a scene's raw JSON on the frame
