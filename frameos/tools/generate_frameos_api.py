@@ -15,7 +15,8 @@ This script writes
 
 and refuses when frontend/src/utils/sceneAccess.ts would not detect a
 permission the table lists for a call (the `assets`, `assets-write`, `frame`,
-`code` and `store` tags are found by those calls' names). The runtime's own
+`code`, `store` and `shell` tags are found by those calls' names; `shell` is the
+`linux` namespace's, docs/linux-door.md). The runtime's own
 objects are held to the table by
 frameos/src/frameos/js_runtime/tests/test_frameos_api_table.nim.
 
@@ -41,7 +42,7 @@ KINDS = {
     "string", "number", "boolean", "json", "object", "array", "image", "canvas", "video", "stream",
     "typedArray", "element", "promise", "void", "unknown", "any", "function", "class",
 }
-PERMISSIONS = {"assets", "assets-write", "frame", "code", "store", "settings"}
+PERMISSIONS = {"assets", "assets-write", "frame", "code", "store", "shell", "settings"}
 
 Member = dict[str, Any]
 
@@ -160,7 +161,8 @@ def member_lines(member: Member, indent: int, table: dict[str, Any]) -> list[str
     if member.get("published") is False:
         return []
     if "members" in member:
-        lines = doc_lines(member, indent) + [f"{pad}{member['name']}: {{"]
+        optional = "?" if member.get("optional") else ""
+        lines = doc_lines(member, indent) + [f"{pad}{member['name']}{optional}: {{"]
         for sub in member["members"]:
             lines += member_lines(sub, indent + 2, table)
         return lines + [f"{pad}}};"]
@@ -246,6 +248,11 @@ def check_permissions(table: dict[str, Any]) -> None:
     for call in calls(table):
         if "permission" in call:
             by_permission.setdefault(call["permission"], set()).add(call["name"])
+    # A namespace that needs a permission as a whole (frameos.linux): any use
+    # of it is the call sceneAccess.ts looks for.
+    for member in table["frameos"]:
+        if "members" in member and "permission" in member:
+            by_permission.setdefault(member["permission"], set()).add(member["name"])
     detected = {
         "assets": names("assetReadCallPattern") | names("assetStreamPattern"),
         # openAssetStream is assets-write when it opens to write (assetStreamWrites).
@@ -253,6 +260,7 @@ def check_permissions(table: dict[str, Any]) -> None:
         "frame": names("frameCallPattern"),
         "code": names("codeCallPattern"),
         "store": names("storeCallPattern"),
+        "shell": names("linuxCallPattern"),
     }
     for permission, found in detected.items():
         listed = by_permission.get(permission, set())

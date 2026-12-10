@@ -591,8 +591,20 @@ config.json's `"permissions"` list:
   `path`) arrives whole: turn one inside `app.frame.assetsPath` into a
   path from there, which every frame reads, and ask the storage `"files"`
   only for the rest (the SD card image sample).
-- `"shell"` belongs to built-in apps: the screenshot and camera apps run
-  processes.
+- `"shell"`: `frameos.linux`, programs run and packages installed on a
+  Raspberry Pi (FrameOS 2026.12.3+, docs/linux-door.md).
+  `frameos.linux.run(argv, { timeout })` runs a program: argv is an array
+  handed to the program as it is, never a command line a shell reads, and
+  the answer is `{ code, stdout, stderr, timedOut, truncated }`.
+  `frameos.linux.install(packages)` installs Debian packages (minutes: call
+  it in `init()`), `frameos.linux.which(name)` finds a program. Every call
+  waits, and the render with it. `frameos.linux` is undefined on an ESP32
+  and in the preview: check for it and throw what the scene needs
+  (`Linux frames only: ...`). A URL handed to a program is checked first:
+  `http://` or `https://` only. Use it for what only a program can do (a
+  web page's screenshot, the Chromium screenshot sample): data comes from
+  `fetch`, a camera's still from `frameos.videoFrame`. A frame managed by
+  FrameOS Cloud loads no scene that asks for it.
 - `"frame"`: `frameos.frame`, what the frame's own settings page reads and
   does (its Wi-Fi, rotation and scale, render, restart, reboot), and only
   while the owner allows the
@@ -2198,6 +2210,32 @@ declare const frameos: {
       headers?: Record<string, string>;
     }
   ): { image: FrameOSImageRef | null; width?: number; height?: number; error?: string };
+  /**
+   * What only a Linux frame can do, outside the standard library (docs/linux-door.md, FrameOS 2026.12.3+): run a
+   * program and install a package. For an app whose config.json permissions have "shell" (a red tag, read off any
+   * use of frameos.linux by both planes; a cloud never sends such a scene). Undefined on an ESP32 and in the editor's
+   * preview: check for it (if (frameos.linux)). Its calls throw while the frame shuts the door: while Local network
+   * access is off on a cloud-managed frame, and while FrameOS runs as root and the owner has not accepted that at the
+   * panel. Every call blocks the render: put an install in init().
+   */
+  linux?: {
+    /**
+     * Runs a program: argv is the program (a name found on PATH, or a path) and its arguments, handed to exec as
+     * they are, never through a shell, so $HOME, ; and * reach it as those characters. timeout in seconds (60; 1
+     * to 1800), input written to its stdin, maxOutput the bytes kept of stdout and of stderr (65536; up to 1 MiB:
+     * past it the program is stopped and truncated is true). { code: -1, error } when it never started.
+     */
+    run(argv: string[], options?: { timeout?: number; input?: string; maxOutput?: number }): { code: number; stdout?: string; stderr?: string; timedOut?: boolean; truncated?: boolean; error?: string };
+    /**
+     * Installs packages through the frame's package manager (apt-get on Raspberry Pi OS, as root or through
+     * sudo -n), skipping those already installed, and running apt-get update once when a name is not known yet.
+     * timeout in seconds (1800 at most). { ok, code, output } with the package manager's last words; { ok: false,
+     * error } on a frame with no package manager (a Buildroot image) or for a name that is no Debian package's.
+     */
+    install(packages: string[], options?: { timeout?: number }): { ok: boolean; code: number; output?: string; error?: string };
+    /** The path run would start for a program's name, or null when the frame has none. */
+    which(name: string): string | null;
+  };
   /**
    * The 8-bit palette mode, to return from get() (FrameOS 2026.11.8+): width x height cells, a byte each, rows top to
    * bottom, each an index into palette (up to 256 0xRRGGBB colors; past its end, black) drawn as a pixelSize square.

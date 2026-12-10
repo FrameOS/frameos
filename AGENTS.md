@@ -556,6 +556,30 @@
   checks at publish and every reader of a stored zip. A new reader goes
   through it, never its own walk of the entries.
 
+## Programs on a Linux frame: `docs/linux-door.md`
+
+- `frameos.linux` (`run(argv)`, `install(packages)`, `which(name)`) is a JS
+  app's door to the Linux frame it runs on: `frameos/linux_door.nim`, one
+  native (`jsLinux`), added to `frameos` after the prelude on a Pi alone, so
+  it is no part of the standard library, `undefined` on an ESP32 and in
+  wasm, and nothing in the ESP32 image. A new power only a Linux frame has
+  is an op there and a member of its row in `docs/frameos-api.json`, never a
+  call on `frameos` or a built-in app per program.
+- `run` hands argv to exec, never to a shell, and holds the program to a
+  timeout and an output size (`utils/process.nim`'s `runProcessPiped`);
+  `install` is apt-get as root or `sudo -n`, Debian names only. An app that
+  hands a program a URL checks it is http or https itself: the door has no
+  `spawn_guard.nim` because it is shut while Local network access is off,
+  and while FrameOS runs as root without the owner's `shellApps` yes at the
+  panel.
+- The grant is `"shell"`, read off any use of `frameos.linux` by both planes
+  (`sceneAccess.ts` `linuxCallPattern`, the backend's `_CODE_CALLS`, the API
+  table, `docs/scene-access-fixtures.json`), so what holds `"shell"` holds
+  it: no cloud pushes such a scene and the frame's guard refuses it
+  (`cloud/scene_guard.nim`), the Scene store on a frame installs none,
+  `panel/code` never widens to it. Under `-d:testing` the door is shut
+  unless a test opens it (`linuxDoorOpenInTests`) and installs nothing.
+
 ## The terminal: `docs/terminal.md`
 
 - **Terminal** is a scene (`repo/scenes/samples/Terminal app`, id
