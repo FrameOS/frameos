@@ -882,7 +882,10 @@ runtime's, on both planes.
     a small scene's compile. So the win needs the S3's own compile time and
     a store that finds the file without a lookup (the scene store's one
     directory listing): wait for the deep sleeper's wake by phase (0.3).
-- [ ] **1.6 Decision: the program from the plane.** Port
+- [x] **1.6 Decision: the program from the plane.** *(Decided 2026-12-09
+  by the proposal below: no program travels. A graph is lowered to an app
+  on the public API, `docs/graph-to-app.md`, and the compiler left the
+  image with 1.7.)* Port
   `scene_compiler.nim` to the shared TypeScript, pinned to the Nim one by a
   corpus of programs, and let scenes arrive with their program. The device
   compiler can leave the image (−24 KB) only once a frame with no plane
@@ -912,7 +915,9 @@ runtime's, on both planes.
     (the compiler was ported to JavaScript once, kept as bytecode in the
     image: −7,152 B and +0.1 s a graph scene's start on the S3; never
     merged). The owner's to take.
-- [ ] **1.7 Decision: the graph's runtime off the device.** The compiler is
+- [x] **1.7 Decision: the graph's runtime off the device.** *(Done
+  2026-12-09, FrameOS 2026.12.3: −153,792 B of the S3 image, the last
+  bullet below.)* The compiler is
   24 KB; what runs the graph is the rest of the 180 KB (decision 1's
   table). Once a graph arrives as a module (1.6), its nodes are calls: the
   fifteen Nim apps become natives a module calls with the target to draw
@@ -999,6 +1004,24 @@ runtime's, on both planes.
        the calls the lowered scene, the store serves it, and a frame's own
        stored scenes are lowered at a required upgrade stop
        (`docs/upgrade-stops.json`) before the reader goes.
+  - **Done (2026-12-09).** Steps 2 to 4 as `docs/graph-to-app.md` tells
+    them, with one change to step 4: **no upgrade stop.** The converter
+    is one JavaScript file the frame carries too (27 KB deflated), so a
+    frame writes the graphs it holds itself (a Pi a copy beside its
+    scenes, an ESP32 over the graph's slot) and writes in memory, at its
+    start, whatever graph still reaches it: an older backend goes on
+    working, and an update finds a frame's graphs and runs them. The
+    compiler, the program and its natives, the planner, the node cache,
+    the registry, the loaders' generator and the Nim apps a graph ran are
+    out of the tree on every host, `-d:frameosNoGraph` with them (every
+    build is that build). **Image (ESP32-S3 generic, 8 MB layout): the
+    stack merged with main 3,503,744 B → 3,349,952 B, −153,792 B**,
+    92.9 % of the slot (`docs/esp32-image-size.md` "The graph's runtime,
+    out"); against main before the lowering began (3,451,728) −101,776 with
+    the converter and the calls a lowered graph needs aboard. What is left
+    of it for another step: one text for an app however many nodes run it,
+    the helpers as a kit in the image, and the converter itself (34 KB,
+    behind an upgrade stop, not planned).
 
 ## Step 2: the bridge (decision 5)
 
@@ -1477,7 +1500,7 @@ Independent of steps 1 to 5; either can go first.
 | Retained tree and hooks replace "A UI is an SVG" / "no reconciler" | 0.1 | the reasons for both (one rasterizer, one damage model) are kept by the display list |
 | Fields declared once | 1.2 | one declaration a field against a rule in three languages, lowering on both planes and a changed meaning for scenes already on frames (#1241, closed) |
 | The program compiled by the plane, or a graph lowered to an app on the public API (proposed 2026-12-08) | 1.6 | −24 KB against frames with no plane and the Code editor on the frame; lowered, the compiler is JavaScript and runs on the frame too |
-| The graph's runtime off the device | 1.7 | −175 KB measured (the apps-only build, 2026-12-08), less the calls a lowered graph needs, against lowering the stored corpus on both planes and keeping every picture (`render/text` the hard one) |
+| The graph's runtime off the device | 1.7 | −175 KB measured (the apps-only build, 2026-12-08), less the calls a lowered graph needs, against lowering the stored corpus on both planes and keeping every picture (`render/text` the hard one). **Taken 2026-12-09: −153,792 B, the converter on the frame, no upgrade stop** |
 | A runtime per scene on 8 MB boards | 3.1 | about 115 KB of PSRAM more per window against one scene's OOM resetting all |
 | The system runtime's heap | 3.1 | PSRAM held for good against UI in two languages and 15–45 KB of flash |
 | What state survives an interpreter | 4.2 | state limited to what copies, on every frame, against two hooks to teach |

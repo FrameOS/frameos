@@ -390,6 +390,7 @@ let scenesJson = "[" & [
   panel("tests/wearsHoleListener", "#0000ff", 600.0).withLayout("tests/holeHears"),
 ].join(",") & "]"
 
+# (The graphs among them run as the apps written of them, when they start.)
 let parsed = parseInterpretedScenes(scenesJson)
 setUploadedInterpretedScenes(parsed)
 setUploadedSceneOrder(@["tests/layout".SceneId, "tests/content".SceneId])

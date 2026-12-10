@@ -2446,10 +2446,19 @@ async def test_api_frame_sync_apply_resolves_individual_items_and_keeps_both_sce
 
     sync_write = next(payload for payload in posted_payloads if 'scenes' in payload)
     assert sync_write['rotate'] == 0
-    assert sync_write['scenes'] == updated_frame.scenes
+    # What the frame is written is the stored scenes as its runtime reads
+    # them (a graph as its app: docs/graph-to-app.md "Sent to a frame"). This
+    # frame had not said which runtime it is when the sync wrote to it.
+    from app.utils.retired_apps import scenes_for_frame
+
+    sent = scenes_for_frame(updated_frame.scenes, None)
+    assert sync_write['scenes'] == sent
     assert remote_frame['name'] == 'Frame Name'
     assert remote_frame['rotate'] == 0
-    assert remote_frame['scenes'] == updated_frame.scenes
+    # The frame holds the sent form, and the backend the scenes as written.
+    assert remote_frame['scenes'] == sent
+    assert [scene['id'] for scene in sent] == [scene['id'] for scene in updated_frame.scenes]
+    assert all(scene.get('nodes') for scene in updated_frame.scenes)
     assert response.json()['sync']['has_changes'] is False
     assert updated_frame.last_successful_deploy_at is not None
     assert posted_payloads[-1]['frame_sync_mark_deployed'] is True

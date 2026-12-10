@@ -137,7 +137,6 @@ jobs:
           nimble assets
           nimble build_quickjs --silent
           nimble setup
-          FRAMEOS_ROOT_DIR="." python3 tools/makeapploaders.py
           # The Remote (remote/) is its own nimble package with deps the
           # runtime does not have (nimcrypto, ws); its nimble.paths lets the
           # shard runner compile remote/tests like everything under src/.
@@ -375,7 +374,6 @@ jobs:
           nimble install -d
           nimble assets
           nimble setup
-          FRAMEOS_ROOT_DIR="." python3 ../e2e/makeapploaders.py
 
       # The binary's nimcache, kept like the Nim test shards' (one archive per
       # shard, frameos/tools/ci_nimcache.sh) outside e2e/tmp, which the
@@ -913,7 +911,6 @@ jobs:
           nimble assets
           nimble build_quickjs --silent
           nimble setup
-          FRAMEOS_ROOT_DIR="." python3 ../e2e/makeapploaders.py
 
       # The test builds a Debian image with a toolchain in it (~54 s). Its tag
       # is a hash of the build context, so an image by that name can only have
@@ -1064,7 +1061,6 @@ jobs:
           nimble assets
           nimble build_quickjs --silent
           nimble setup
-          FRAMEOS_ROOT_DIR="." python3 ../e2e/makeapploaders.py
           nimble build --nimcache:"$GITHUB_WORKSPACE/.tmp/runtime-nimcache"
 
       - name: Save the runtime's nimcache
@@ -1120,14 +1116,6 @@ jobs:
       - name: Set up Node and pnpm
         uses: ./.github/actions/setup-node-pnpm
 
-      # builtinApps.ts embeds each app's app_loader.nim, and those are
-      # generated and gitignored — without this step a clean checkout has none
-      # of them and the regenerated catalog can never match the committed one.
-      - name: Generate app loaders
-        run: |
-          cd frameos
-          FRAMEOS_ROOT_DIR="." python3 tools/makeapploaders.py
-
       - name: Build frontend
         run: |
           pnpm install --frozen-lockfile
@@ -1139,7 +1127,7 @@ jobs:
       - name: Generated frontend files are in sync
         run: |
           if ! git diff --exit-code -- frontend/src/generated frontend/schema; then
-            echo "::error::Committed generated files are stale. Run 'pnpm --dir frontend run build' and commit the result (app loaders first: cd frameos && FRAMEOS_ROOT_DIR=. python3 tools/makeapploaders.py)."
+            echo "::error::Committed generated files are stale. Run 'pnpm --dir frontend run build' and commit the result."
             exit 1
           fi
 

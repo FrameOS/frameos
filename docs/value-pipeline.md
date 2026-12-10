@@ -1,5 +1,20 @@
 # Value pipeline: capability-negotiated execution
 
+> **A record, not the runtime's rules any more.** The value pipeline was how
+> a scene's graph ran: the planner, the capability model, fusion, the node
+> cache and its disk tier. No runtime runs a graph since 2026.12.3
+> ([graph-to-app.md](graph-to-app.md) "What went"), and `planner.nim`,
+> `app_capabilities.nim`, `cache_key.nim` and the registry named below are
+> out of the tree. What it found stays in what an app is offered directly:
+> the canvas as the place to draw (`interpreter.runSceneApp`), a photo
+> decoded into its room at the size asked (`frameos.fetchImage`), a body
+> read as a stream (`frameos.fetchStream`, `openLines`, a field's
+> `byteIter`), and the measurements below, which are why. The switches named
+> below (`FRAMEOS_DISABLE_BOUNDS`, fusion off) and the differentials that
+> ran both ways (`test_repo_scenes_differential.nim`,
+> `tools/wasm_differential.py`) went with it; an ESP32's `set fusion` still
+> parses and switches nothing.
+
 How FrameOS decides, per edge of a scene graph, whether a value has to exist
 whole in memory — and what happens when it doesn't have to. The design
 record for the shipped system (image side, byte side, compiled-scene parity,

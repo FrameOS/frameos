@@ -145,3 +145,132 @@ describe("what a frame is sent", () => {
     expect(keepAppTestFiles(saved, undefined)).toBe(saved);
   });
 });
+
+describe("graphs sent as apps (docs/graph-to-app.md)", () => {
+  type Scene = Record<string, unknown> & { id: string; nodes?: unknown[]; app?: string; apps?: Record<string, unknown> };
+  const corpus = JSON.parse(readFileSync(join(repoRoot, "docs", "graph-to-app-fixtures.json"), "utf8")) as {
+    written: { name: string; scene: Scene }[];
+    refused: { name: string; scene: Scene }[];
+  };
+  const graph = corpus.written[0]!.scene;
+  const refused = corpus.refused[0]!.scene;
+  const oneApp: Scene = {
+    id: "one",
+    name: "One app",
+    app: "clock",
+    apps: { clock: { sources: { "app.tsx": "export function get() { return null }", "config.json": "{}" } } },
+  };
+  const isApp = (scene: Scene): boolean =>
+    !(scene.nodes && scene.nodes.length) && typeof scene.app === "string" && !!scene.apps && scene.app in scene.apps;
+
+  it("knows which runtimes read a written app", async () => {
+    const { runtimeReadsGraphApps } = await import("./retired-apps");
+    expect(runtimeReadsGraphApps("2026.12.2")).toBe(false);
+    expect(runtimeReadsGraphApps("v2026.11.17")).toBe(false);
+    expect(runtimeReadsGraphApps("2026.12.3")).toBe(true);
+    expect(runtimeReadsGraphApps("2026.12.3+0cd686f")).toBe(true);
+    expect(runtimeReadsGraphApps("2027.1.0")).toBe(true);
+    // A frame that never said: a fresh install of the current release.
+    expect(runtimeReadsGraphApps(null)).toBe(true);
+    expect(runtimeReadsGraphApps("")).toBe(true);
+  });
+
+  it("sends a runtime that reads the calls the app, and an older one the graph", async () => {
+    const { graphsForRuntime, scenesForFrame } = await import("./retired-apps");
+    const stored = structuredClone([graph, oneApp, refused]);
+    const before = structuredClone(stored);
+    const old = scenesForFrame(stored, "2026.12.2");
+    expect(old[0]).toEqual(graph);
+    expect(old[2]).toEqual(refused);
+    for (const version of ["2026.12.3", "v2026.12.4", null]) {
+      const sent = scenesForFrame(stored, version);
+      expect(isApp(sent[0]!)).toBe(true);
+      expect(sent[0]!.id).toBe(graph.id);
+      // A scene that is one app as it is, a graph the converter refuses as the graph.
+      expect(sent[1]).toEqual(oneApp);
+      expect(sent[2]).toEqual(refused);
+    }
+    // What is stored is never touched, and scenesForRuntime alone writes no
+    // graph as an app (its corpus, above, is the apps a runtime has).
+    expect(stored).toEqual(before);
+    expect(scenesForRuntime(stored, null)[0]).toEqual(graph);
+    expect(graphsForRuntime(stored, "2026.12.2")).toBe(stored);
+    // The same scene is the same bytes each time: a frame's stored set is
+    // compared by what it was sent.
+    expect(JSON.stringify(scenesForFrame(stored, null))).toBe(JSON.stringify(scenesForFrame(stored, null)));
+  });
+
+  it("declares the keys of the apps that run in the written app, and the scene's own before it", async () => {
+    const { requiredSettingsForScenes } = await import(
+      "../../../../../frontend/src/sceneWorkspace/lib/preview-settings"
+    );
+    const { runtimeScenesForFrame } = await import("./retired-apps");
+    // Unsplash feeds the image the render draws; the OpenAI node is wired to nothing.
+    const scene = {
+      id: "keys",
+      name: "Keys",
+      nodes: [
+        { id: "render", type: "event", data: { keyword: "render" } },
+        { id: "photo", type: "app", data: { keyword: "data/unsplash", config: {} } },
+        { id: "draw", type: "app", data: { keyword: "render/image", config: {} } },
+        { id: "stray", type: "app", data: { keyword: "data/openaiImage", config: {} } },
+      ],
+      edges: [
+        { id: "e1", source: "render", sourceHandle: "next", target: "draw", targetHandle: "prev" },
+        { id: "e2", source: "photo", sourceHandle: "fieldOutput", target: "draw", targetHandle: "fieldInput/image" },
+      ],
+    };
+    const groups = (scenes: unknown[]): string[] =>
+      requiredSettingsForScenes(scenes as Record<string, unknown>[])
+        .map((group) => group.key)
+        .sort();
+    // What the owner is asked to grant is the scene's, every app node of it:
+    // read off the scenes with the apps the runtime has (frames.ts).
+    const forRuntime = scenesForRuntime([scene], null);
+    expect(groups(forRuntime)).toEqual(["openAI", "unsplash"]);
+    // The app written from it holds the key of the node that runs, which is
+    // what the runtime lets its code read (config.json `settings`).
+    const [sent] = runtimeScenesForFrame(forRuntime, null) as Scene[];
+    expect(isApp(sent!)).toBe(true);
+    const config = JSON.parse(
+      (sent!.apps as Record<string, { sources: Record<string, string> }>)[sent!.app!]!.sources["config.json"]!,
+    ) as { settings?: string[] };
+    expect(config.settings).toEqual(["unsplash"]);
+    expect(groups([sent])).toEqual(["unsplash"]);
+  });
+
+  it("sends a written app that says what it was written from, its test files gone before", async () => {
+    const { writtenFrom, graphSum } = await import("../../../../../frontend/src/utils/sceneGraphToApp");
+    const { scenesForFrame } = await import("./retired-apps");
+    const withApp = corpus.written.find((entry) => entry.scene.apps && Object.keys(entry.scene.apps).length > 0)!;
+    const scene = structuredClone(withApp.scene) as Scene & { apps: Record<string, { sources: Record<string, string> }> };
+    const key = Object.keys(scene.apps)[0]!;
+    scene.apps[key]!.sources["app.test.ts"] = "describe('nothing', () => {})\n";
+    const [sent] = scenesForFrame([scene], null) as Scene[];
+    expect(isApp(sent!)).toBe(true);
+    const files = (sent!.apps as Record<string, { sources: Record<string, string> }>)[sent!.app!]!.sources;
+    expect(Object.keys(files).some((name) => name.endsWith(".test.ts"))).toBe(false);
+    // Its files are the ones written (nothing took a file out after), and
+    // `from` is the sum of the scene the converter was given: the graph with
+    // the apps this runtime has and no test files.
+    const stamp = writtenFrom(sent);
+    expect(stamp?.untouched).toBe(true);
+    delete scene.apps[key]!.sources["app.test.ts"];
+    expect(stamp?.from).toBe(graphSum(scenesForRuntime([scene], null)[0]));
+    // A file changed on the frame shows; a graph and another app say nothing.
+    files[Object.keys(files).find((name) => name.startsWith("app."))!] += "\n// changed";
+    expect(writtenFrom(sent)).toEqual({ from: stamp!.from, untouched: false });
+    expect(writtenFrom(graph)).toBeNull();
+    expect(writtenFrom(oneApp)).toBeNull();
+  });
+
+  it("writes every graph of the corpus, and leaves every refused one", async () => {
+    const { graphsForRuntime } = await import("./retired-apps");
+    const given = [...corpus.written, ...corpus.refused].map((entry) => structuredClone(entry.scene));
+    const sent = graphsForRuntime(given, null);
+    corpus.written.forEach((entry, index) => expect(isApp(sent[index]!), entry.name).toBe(true));
+    corpus.refused.forEach((entry, index) => {
+      expect(sent[corpus.written.length + index], entry.name).toBe(given[corpus.written.length + index]);
+    });
+  });
+});

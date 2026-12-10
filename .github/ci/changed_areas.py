@@ -60,8 +60,10 @@ AREAS: dict[str, list[tuple[str, bool]]] = {
     # The Nim test shards, pixie's suite, the ESP32 Nim compile check and the
     # Kitchen sink: frameos/ itself, repo/ (assets), docs/ fixtures, the root
     # manifests, frontend/ (the frame's admin bundle is built from
-    # frontend/src, and prepare_assets.py fingerprints it), e2e/scenes (read by
-    # test_interpreter_svg_paint_strips.nim), the ESP32's unicode case wrap.
+    # frontend/src, prepare_assets.py fingerprints it, and test_graph_to_app.nim
+    # runs frontend/src/utils/sceneGraphToApp.ts), e2e/scenes (read by
+    # test_interpreter_svg_paint_strips.nim and test_graph_to_app.nim), the
+    # ESP32's unicode case wrap.
     "runtime": [
         ("e2e/scenes/**", True),
         # test_unicode_case_wrap.nim compiles the firmware's case wrap.

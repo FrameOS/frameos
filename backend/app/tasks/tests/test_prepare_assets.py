@@ -84,6 +84,7 @@ def test_prepare_assets_uses_manifest_to_skip_or_regenerate_work(tmp_path, monke
         write(project_root / "src" / "assets" / "fonts.nim", f"# fonts {version}\n")
         write(project_root / "src" / "assets" / "repo_scenes.nim", f"# repo scenes {version}\n")
         write(project_root / "src" / "assets" / "tz_aliases.nim", f"# tz aliases {version}\n")
+        write(project_root / "src" / "assets" / "graph_to_app.nim", f"# graph to app {version}\n")
 
     monkeypatch.setattr(prepare_assets, "build_frontend", fake_build_frontend)
     monkeypatch.setattr(prepare_assets, "generate_asset_modules", fake_generate_asset_modules)
@@ -261,6 +262,7 @@ def test_prepare_assets_uses_packaged_frontend_when_shared_sources_are_missing(t
     write(frameos_root / "src" / "assets" / "fonts.nim", "# fonts\n")
     write(frameos_root / "src" / "assets" / "repo_scenes.nim", "# repo scenes\n")
     write(frameos_root / "src" / "assets" / "tz_aliases.nim", "# tz aliases\n")
+    write(frameos_root / "src" / "assets" / "graph_to_app.nim", "# graph to app\n")
     shutil.rmtree(frameos_root.parent / "frontend" / "src")
 
     build_calls: list[int] = []
@@ -280,3 +282,92 @@ def test_prepare_assets_uses_packaged_frontend_when_shared_sources_are_missing(t
     assert manifest is not None
     assert manifest.frontend_hash == frontend_hash
     assert manifest.modules_hash == modules_hash
+
+
+def load_compressed_asset_module():
+    repo_root = Path(__file__).resolve().parents[4]
+    module_path = repo_root / "frameos" / "tools" / "generate_compressed_asset_nim.py"
+    spec = importlib.util.spec_from_file_location("frameos_generate_compressed_asset_nim", module_path)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_code_a_frame_carries_loses_its_comment_lines_and_no_text():
+    # The converter a frame carries (frontend/src/utils/sceneGraphToApp.ts,
+    # docs/graph-to-app.md "Written on a frame"): its comment lines are flash
+    # on an ESP32, and its helpers' text, comments and all, is what it writes
+    # into an app, so that stays byte for byte.
+    without_comment_lines = load_compressed_asset_module().without_comment_lines
+    source = "\n".join(
+        [
+            "// what this file is",
+            "",
+            "/**",
+            " * a block",
+            " */",
+            "/* one line */",
+            "const a = 1 // said after code",
+            "const HELPERS = {",
+            "  // how the base helper is made",
+            "  base: {",
+            "    code: `// the helper's own comment (\\`quoted\\`)",
+            "",
+            "  // and another, indented",
+            "export const one = 1",
+            "`,",
+            "  },",
+            "  // between helpers",
+            "  line: (name) => `// ${name}`,",
+            "  /* kept: a backtick ` in it */",
+            "}",
+        ]
+    )
+    assert without_comment_lines(source) == "\n".join(
+        [
+            "const a = 1 // said after code",
+            "const HELPERS = {",
+            "  base: {",
+            "    code: `// the helper's own comment (\\`quoted\\`)",
+            "",
+            "  // and another, indented",
+            "export const one = 1",
+            "`,",
+            "  },",
+            "  line: (name) => `// ${name}`,",
+            "  /* kept: a backtick ` in it */",
+            "}",
+            "",
+        ]
+    )
+
+
+def test_the_frames_converter_keeps_every_helper_text():
+    # The real file: what is inside its template literals is all still there.
+    repo_root = Path(__file__).resolve().parents[4]
+    source = (repo_root / "frontend" / "src" / "utils" / "sceneGraphToApp.ts").read_text(encoding="utf-8")
+    module = load_compressed_asset_module()
+    kept = module.without_comment_lines(source)
+    assert len(kept) < len(source)
+
+    def texts(code: str) -> list[str]:
+        # The pieces between a line that opens a template literal and the line that closes it.
+        pieces: list[str] = []
+        current: list[str] | None = None
+        for line in code.split("\n"):
+            odd = len(module._BACKTICK.findall(line)) % 2 == 1
+            if current is None:
+                if odd:
+                    current = [line[line.index("`") :]]
+            else:
+                current.append(line)
+                if odd:
+                    pieces.append("\n".join(current))
+                    current = None
+        assert current is None
+        return pieces
+
+    assert texts(kept) == texts(source)
+    assert len(texts(source)) > 40

@@ -25,6 +25,7 @@ import frameos/frame_settings_linux
 from frameos/frame_settings_lock import framePageOffered
 import frameos/scene_store_linux
 import frameos/scene_code_linux
+import frameos/stored_graphs
 from frameos/upgrade import reconcileInterruptedUpgradeStatus, installedFrameOSVersion
 from frameos/interpreter import interpretedScenesLoadError
 import frameos/cloud/hub_client
@@ -459,4 +460,8 @@ proc startFrameOS*() {.async.} =
   # The scene store's host for JS apps (docs/scene-store.md).
   installSceneStoreHooks()
   installSceneCodeHooks()
+  # The frame's own stored graphs run as the apps written from them
+  # (stored_graphs.nim): written here when the scenes on disk have none yet.
+  if storedGraphsAsApps(frameOS.logger):
+    reloadInterpretedScenes(frameOS.logger)
   await frameOS.start()

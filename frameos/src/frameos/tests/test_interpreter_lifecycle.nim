@@ -2,11 +2,13 @@ import std/[json, tables, sequtils, strutils]
 import ../interpreter
 import ../types
 
-# The "init" event of an interpreted scene (docs/event-system-analysis.md §3.4):
-# - fired by the scene's own init, once per instance, after its apps exist —
-#   so a top-level scene hears it and its first render draws what it set
-# - a child scene still hears it exactly once (the parent used to fire it)
-# - a key event that every listener filters out is reported without its payload
+# The "init" event of a scene (docs/events.md "Lifecycle"). A scene of nodes
+# runs as the one app it is written as (docs/graph-to-app.md), and that app
+# hears `init` as its own init(), when its interpreter starts:
+# - before the scene's first frame, so that frame draws what it set, and once
+#   for as long as the interpreter lives
+# - a scene drawn inside another hears it once too
+# - a key no filter lets through runs nothing and is in no log line
 
 var logged: seq[JsonNode] = @[]
 
@@ -58,47 +60,50 @@ proc initScene(id: string): InterpretedFrameScene =
   let config = testConfig()
   InterpretedFrameScene(init(id.SceneId, config, testLogger(config), %*{}))
 
-proc stateSets(key: string): int =
-  logged.countIt(it{"event"}.getStr().endsWith(":setAsState") and it{"key"}.getStr() == key)
+proc render(scene: InterpretedFrameScene) =
+  var context = ExecutionContext(scene: scene, event: "render", payload: %*{}, hasImage: false,
+    loopIndex: 0, loopKey: ".")
+  runEvent(scene, context)
 
-block test_a_top_level_scene_hears_init_before_its_first_render:
+proc stateSets(key: string): int =
+  ## The debug line a "set as state" writes each time it runs.
+  logged.countIt(it{"event"}.getStr().startsWith("log:") and
+    it{"message"}.getStr().startsWith("{\"key\":\"" & key & "\""))
+
+block test_a_top_level_scene_hears_init_before_its_first_frame:
   logged.setLen(0)
-  let listenersBefore = eventListenersRun
   let scene = initScene("tests/lifecycle/top")
+  scene.render()
   doAssert scene.state{"gotInit"}.getBool(), "init ran no listener: " & $scene.state
-  doAssert stateSets("gotInit") == 1
-  doAssert eventListenersRun == listenersBefore + 1
+  doAssert stateSets("gotInit") == 1, $logged
+  scene.render()
+  doAssert stateSets("gotInit") == 1, "init ran again at the second render"
 
 block test_a_child_scene_hears_init_exactly_once:
   logged.setLen(0)
   let parent = initScene("tests/lifecycle/parent")
+  parent.render()
   doAssert parent.sceneNodes.len == 1
   for _, child in parent.sceneNodes:
-    doAssert child.state{"childInit"}.getBool()
+    doAssert child.state{"childInit"}.getBool(), $child.state
   doAssert stateSets("childInit") == 1, "child init fired " & $stateSets("childInit") & " times"
-  # Rendering the parent walks the scene node; the child is not initialized again.
-  var context = ExecutionContext(scene: parent, event: "render", payload: %*{}, hasImage: false,
-    loopIndex: 0, loopKey: ".")
-  runEvent(parent, context)
+  # Rendering the parent again draws the child again; it is not started again.
+  parent.render()
   doAssert stateSets("childInit") == 1
 
-block test_a_filtered_out_key_is_reported_without_what_was_typed:
+block test_a_filtered_out_key_runs_nothing_and_is_not_logged:
   let scene = initScene("tests/lifecycle/top")
+  scene.render()
   logged.setLen(0)
-  let listenersBefore = eventListenersRun
   var context = ExecutionContext(scene: scene, event: "keyDown", payload: %*{"key": "KEY_P", "code": 25},
     hasImage: false, loopIndex: 0, loopKey: ".")
   runEvent(scene, context)
-  doAssert eventListenersRun == listenersBefore
-  let reports = logged.filterIt(it{"event"}.getStr() == "runEvent:noListenerMatched")
-  doAssert reports.len == 1
-  doAssert not reports[0].hasKey("payload")
-  doAssert "KEY_P" notin $reports[0]
+  doAssert not scene.state.hasKey("gotKeyA")
+  doAssert "KEY_P" notin $logged
   # The matching key runs the listener.
   context = ExecutionContext(scene: scene, event: "keyDown", payload: %*{"key": "KEY_A", "code": 30},
     hasImage: false, loopIndex: 0, loopKey: ".")
   runEvent(scene, context)
   doAssert scene.state{"gotKeyA"}.getBool()
-  doAssert eventListenersRun == listenersBefore + 1
 
 echo "test_interpreter_lifecycle: ok"

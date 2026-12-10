@@ -1,13 +1,15 @@
 ## A scene that is one app (docs/scene-apps.md): `"app": "<key>"` and no
-## nodes. The runtime runs it with no program (interpreter.runSceneApp), and
-## it must draw and log exactly what the same scene written as its graph
-## does. docs/scene-app-fixtures.json pins the graph and which scenes are one
-## app; every offline sample that is one is rendered both ways.
+## nodes. The runtime runs it as that app (interpreter.runSceneApp). The same
+## scene written as the graph it stands for (what a runtime from before `app`
+## is sent, and what such a frame has stored) is written back as an app when
+## it starts (docs/graph-to-app.md) and must draw the same.
+## docs/scene-app-fixtures.json pins the graph and which scenes are one app;
+## every offline sample that is one is rendered both ways, and as it is
+## written logs no error.
 
 import std/[json, os, sets, strutils, tables, unittest]
 import pixie
 import ../interpreter
-import ../scene_compiler
 import ../types
 import ../scene_app
 import ../utils/memory
@@ -106,27 +108,11 @@ suite "the app key":
     let scenes = parseJson("""[{"id": "x", "app": "rstpSnapshot", "apps": {"rstpSnapshot": {"sources": {}}}}]""")
     check refusedCloudAppKeyword(scenes) == "rstpSnapshot"
 
-# ---------------------------------------------------------------- no program
-
-proc comparable(entries: seq[JsonNode]): seq[JsonNode] =
-  ## A run's log lines without what differs between two runs of anything
-  ## (times, memory, the native stack) and the program's own frames in a JS
-  ## stack (`<frameos:scene>`: the program is what the direct render has not).
-  for entry in entries:
-    if entry.kind != JObject: continue
-    let copy = entry.copy()
-    for key in ["stacktrace", "durationMs", "heapDeltaBytes"]:
-      if copy.hasKey(key): copy.delete(key)
-    if copy.hasKey("stack"):
-      var kept: seq[string]
-      for line in copy["stack"].getStr().splitLines():
-        if "<frameos:scene>" notin line: kept.add line
-      copy["stack"] = %kept.join("\n")
-    result.add copy
+# ---------------------------------------------------------------- the app alone
 
 proc asGraph(compactScenes: string): string =
   ## The same scenes written as the graph each stands for (scene_app.nim):
-  ## what a runtime from before `app` is sent, and what the program runs.
+  ## what a runtime from before `app` is sent.
   let scenes = parseJson(compactScenes)
   for scene in scenes:
     scene["nodes"] = sceneAppNodes(scene["app"].getStr())
@@ -134,94 +120,74 @@ proc asGraph(compactScenes: string): string =
     scene.delete("app")
   $scenes
 
-proc renderBoth(sceneId, compactScenes: string, config: FrameConfig):
-    tuple[direct, program: Image, directLog, programLog: seq[JsonNode]] =
-  ## The scene rendered as it is written (no program, no graph), and the same
-  ## scene written as the graph it stands for, on that graph's program.
-  for program in [false, true]:
-    upload(parseInterpretedSceneInputs(if program: asGraph(compactScenes) else: compactScenes,
-      SceneFiles(kind: sfResident)))
-    let store = LogStore()
-    let scene = init(sceneId.SceneId, config, storeLogger(store), %*{})
-    let s = InterpretedFrameScene(scene)
-    check (s.program.sceneApp != 0.NodeId) == (not program)
-    check (s.program.source.len > 0) == program
-    # A scene that is one app stands on that app alone: none of its graph is
-    # set up (no edges read, no render/image app made to draw it).
-    check s.graph.isNil == (not program)
-    check s.appsByNodeId.len == (if program: 2 else: 1)
-    store.entries.setLen(0)
-    let image = renderOnce(scene)
-    if program:
-      result.program = image
-      result.programLog = store.entries
-    else:
-      result.direct = image
-      result.directLog = store.entries
+proc renderApp(sceneId, scenes: string, config: FrameConfig): tuple[image: Image, log: seq[JsonNode]] =
+  upload(parseInterpretedSceneInputs(scenes, SceneFiles(kind: sfResident)))
+  let store = LogStore()
+  let scene = init(sceneId.SceneId, config, storeLogger(store), %*{})
+  # A scene that is one app stands on that app alone, however it was written.
+  check InterpretedFrameScene(scene).appNode.int != 0
+  check InterpretedFrameScene(scene).appsByNodeId.len == 1
+  store.entries.setLen(0)
+  result.image = renderOnce(scene)
+  result.log = store.entries
 
-suite "a scene that is one app runs with no program":
-  test "it has none, and draws what its graph draws":
-    let both = renderBoth("tests/scene-app/blue", compact("tests/scene-app/blue", BlueBox), testConfig(32, 24))
-    check samePixels(both.direct, both.program)
-    check both.direct[5, 5].b > 200
+proc painted(image: Image): bool =
+  ## Something was drawn: not one color all over.
+  let first = image[0, 0]
+  for pixel in image:
+    if pixel != first: return true
 
-  test "a scene written as that graph keeps its program":
-    var graphScene = %*{"id": "tests/scene-app/graph", "name": "Graph", "apps": {"box": appSources(BlueBox)}}
-    graphScene["nodes"] = sceneAppNodes("box")
-    graphScene["edges"] = sceneAppEdges()
-    let inputs = parseInterpretedSceneInputs($(%[graphScene]), SceneFiles(kind: sfResident))
-    check inputs[0].app == ""
-    upload(inputs)
-    let scene = init("tests/scene-app/graph".SceneId, testConfig(32, 24), storeLogger(LogStore()), %*{})
-    check InterpretedFrameScene(scene).program.sceneApp == 0.NodeId
-    check InterpretedFrameScene(scene).program.source.len > 0
-    check renderOnce(scene)[5, 5].b > 200
+suite "a scene that is one app runs as that app":
+  test "it draws what its app draws":
+    let direct = renderApp("tests/scene-app/blue", compact("tests/scene-app/blue", BlueBox), testConfig(32, 24))
+    check direct.image[5, 5].b > 200
 
-  test "an app that throws: the same painted error and the same log lines":
+  test "written as the graph it stands for, it is the same picture":
+    let scenes = compact("tests/scene-app/graph", BlueBox)
+    check parseInterpretedSceneInputs(asGraph(scenes), SceneFiles(kind: sfResident))[0].app == ""
+    let direct = renderApp("tests/scene-app/graph", scenes, testConfig(32, 24))
+    let graph = renderApp("tests/scene-app/graph", asGraph(scenes), testConfig(32, 24))
+    check samePixels(direct.image, graph.image)
+    check graph.image[5, 5].b > 200
+
+  test "an app that throws: its error is painted and logged":
     # As a Pi runs it, and as an ESP32 does (the error painted into the live
-    # canvas there, by the graph too).
+    # canvas there).
     for embedded in [false, true]:
       setSimulatedEmbedded(embedded)
-      let both = renderBoth("tests/scene-app/throws", compact("tests/scene-app/throws",
+      let run = renderApp("tests/scene-app/throws", compact("tests/scene-app/throws",
         "export function get() { throw new Error('feed returned HTTP 403') }", "app.ts"), testConfig(64, 48))
-      check samePixels(both.direct, both.program)
-      check comparable(both.directLog) == comparable(both.programLog)
-      check "feed returned HTTP 403" in $both.directLog
+      check "feed returned HTTP 403" in $run.log
+      check run.image.painted
     setSimulatedEmbedded(false)
 
-  test "an app that returns no picture: the same error, painted and logged":
+  test "an app that returns no picture: an error, painted and logged":
     for embedded in [false, true]:
       setSimulatedEmbedded(embedded)
       for k, source in ["export function get() { return 'no picture' }",
                         "export function get() { return null }"]:
         let id = "tests/scene-app/nothing" & $k
-        let both = renderBoth(id, compact(id, source, "app.ts"), testConfig(64, 48))
-        check samePixels(both.direct, both.program)
-        check comparable(both.directLog) == comparable(both.programLog)
-        check both.directLog.len > 0
+        let run = renderApp(id, compact(id, source, "app.ts"), testConfig(64, 48))
+        check run.log.len > 0
+        check run.image.painted
     setSimulatedEmbedded(false)
 
-  test "the debug profile names the same nodes":
-    let both = renderBoth("tests/scene-app/profile", compact("tests/scene-app/profile",
+  test "the debug profile names the app and what draws it":
+    let run = renderApp("tests/scene-app/profile", compact("tests/scene-app/profile",
       "export function get() { return <div class=\"bg-red-500 w-full h-full\" /> }"),
       testConfig(64, 48, debug = true))
-    check samePixels(both.direct, both.program)
-    proc profiled(entries: seq[JsonNode]): seq[(int, bool)] =
-      for entry in entries:
-        if entry{"event"}.getStr() == "interpreter:node:profile":
-          result.add (entry["nodeId"].getInt(), entry["dataNode"].getBool())
-    check profiled(both.directLog).len == 2
-    check profiled(both.directLog) == profiled(both.programLog)
-    # And says the same of them: the app was offered the canvas, and took it.
-    check comparable(both.directLog) == comparable(both.programLog)
-    check "\"claimed\":true" in $both.directLog
+    var profiled: seq[(string, bool)]
+    for entry in run.log:
+      if entry{"event"}.getStr() == "interpreter:node:profile":
+        profiled.add (entry["keyword"].getStr(), entry["dataNode"].getBool())
+    check profiled == @[("box", true), ("render/image", false)]
 
 # ---------------------------------------------------------------- the samples
 
 const SamplesDir = "../repo/scenes/samples"
 # What reaches the network or the host and so draws differently between two
-# renders (test_repo_scenes_differential.nim keeps the full list): a
-# bracketing render of the sample skips whatever still disagrees with itself.
+# renders: a bracketing render of the sample skips whatever still disagrees
+# with itself.
 let skipTemplates = toHashSet(["Gallery", "Scene store", "Browser", "Flights Above Me",
   "Transit departures (Boston, USA)", "Transit departures (GTFS-Realtime, any country)",
   "Transit departures (London, UK)", "Transit departures (Norway)",
@@ -232,13 +198,24 @@ let skipTemplates = toHashSet(["Gallery", "Scene store", "Browser", "Flights Abo
   # in three can agree by chance and the third not (a red shard, 2026-12-10)
   "Archive films"])
 
+# What draws the frame's error picture until it is given a key, an album, a
+# server, a folder of photos, a browser or a camera, and the two that fetch a
+# photo from the network: the same picture both ways, with an error line.
+let needsSomething = toHashSet(["Unsplash image", "OpenAI image", "Haiku of the hour", "MiniGPT", "Google Photos",
+  "Immich", "SD card image", "Ken Burns slideshow", "Chromium Screenshot", "Webcam RSTP", "Wikimedia Commons",
+  "Split screen"])
+
+proc errors(entries: seq[JsonNode]): seq[string] =
+  for entry in entries:
+    if "error" in entry{"event"}.getStr().toLowerAscii(): result.add $entry
+
 putEnv("FRAMEOS_E2E_FIXED_EPOCH", "1767225600")
 availableRenderBytesOverride = 8 * 1024 * 1024
 refreshDecodeBudget()
 
 suite "the samples":
-  test "every offline sample that is one app draws what the graph it stands for draws":
-    var compared, skipped: seq[string]
+  test "every offline sample that is one app draws the same written as the graph it stands for":
+    var compared, skipped, quiet, failed: seq[string]
     for kind, templateDir in walkDir(SamplesDir):
       if kind != pcDir or not fileExists(templateDir / "scenes.json"): continue
       let templateName = templateDir.splitPath().tail
@@ -262,17 +239,33 @@ suite "the samples":
         var images: array[3, Image]
         for k, inputs in [graphs, apps, graphs]:
           upload(inputs)
-          let scene = init(id.SceneId, testConfig(), storeLogger(LogStore()), %*{})
-          # The sample as it is written has no program; as its graph, one.
-          check (InterpretedFrameScene(scene).program.sceneApp != 0.NodeId) == (k == 1)
+          let store = LogStore()
+          let scene = init(id.SceneId, testConfig(), storeLogger(store), %*{})
+          # One app either way: as it is written, and written back from its graph.
+          check InterpretedFrameScene(scene).appNode.int != 0
           images[k] = renderOnce(scene)
+          # As it is written, a sample that needs nothing starts and draws
+          # with no error line.
+          if k == 1 and templateName notin needsSomething:
+            if errors(store.entries).len > 0: failed.add label & ": " & errors(store.entries).join(" ")
+            else: quiet.add label
         if not samePixels(images[0], images[2]):
           skipped.add label
           continue
         check samePixels(images[1], images[0])
         if not samePixels(images[1], images[0]):
           echo "  differs: ", label
+          # `FRAMEOS_SCENE_APP_SHOTS=<dir>`: both pictures, for the eye.
+          let dir = getEnv("FRAMEOS_SCENE_APP_SHOTS")
+          if dir.len > 0:
+            createDir(dir)
+            images[1].writeFile(dir / id & "-app.png")
+            images[0].writeFile(dir / id & "-graph.png")
         compared.add label
     echo "test_scene_app: ", compared.len, " samples compared pixel-exact, ", skipped.len,
       " drew differently from themselves (", skipped.join(", "), ")"
+    for line in failed: echo "  logged an error: ", line
+    echo "test_scene_app: ", quiet.len, " samples that need nothing drew with no error line"
     check compared.len >= 100
+    check failed.len == 0
+    check quiet.len >= 95

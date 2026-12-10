@@ -36,6 +36,7 @@ import frameos/utils/dither
 import frameos/utils/image
 import frameos/utils/time
 import frameos/scenes
+import frameos/stored_graphs
 import frameos/scene_switcher_linux
 from system/sceneSwitcher/scene import isBuiltInScene, listingItem
 from frameos/scene_rhythm import rhythmCanvasGeneration, rhythmAwaited, rhythmMarkDue
@@ -1150,6 +1151,8 @@ proc runtimeCommand(self: RunnerThread, command: RuntimeCommand, payload: JsonNo
       applyCpuMode(self.frameConfig.deviceConfig.cpuMode)
     except Exception as e:
       self.logger.log(%*{"event": "reload:config:error", "error": e.msg, "stacktrace": e.getStackTrace()})
+    # The scenes on disk changed: their graphs' apps first (stored_graphs.nim).
+    discard storedGraphsAsApps(self.logger)
     reloadInterpretedScenes(self.logger)
     applyDeployToUploads()
     # Every scene is read again, the layouts too: what a desktop kept (its

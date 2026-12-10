@@ -194,18 +194,22 @@ static SemaphoreHandle_t ota_lock(void)
     return s_ota_lock;
 }
 
+bool fos_ota_boot_unconfirmed(void)
+{
+    if (!ota_supported()) return false;
+
+    esp_ota_img_states_t state;
+    return esp_ota_get_state_partition(esp_ota_get_running_partition(), &state) == ESP_OK &&
+           state == ESP_OTA_IMG_PENDING_VERIFY;
+}
+
 void fos_ota_mark_boot_valid(void)
 {
-    if (!ota_supported()) return;
+    if (!fos_ota_boot_unconfirmed()) return;
 
-    const esp_partition_t *running = esp_ota_get_running_partition();
-    esp_ota_img_states_t state;
-    if (esp_ota_get_state_partition(running, &state) == ESP_OK &&
-        state == ESP_OTA_IMG_PENDING_VERIFY) {
-        ESP_LOGI(TAG, "first boot of new image on %s reached rendering: marking valid",
-                 running->label);
-        esp_ota_mark_app_valid_cancel_rollback();
-    }
+    ESP_LOGI(TAG, "first boot of new image on %s reached rendering: marking valid",
+             esp_ota_get_running_partition()->label);
+    esp_ota_mark_app_valid_cancel_rollback();
 }
 
 /* ----------------------------------------------------------- the signed path

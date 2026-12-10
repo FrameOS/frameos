@@ -263,10 +263,6 @@ RUN pnpm install --offline --frozen-lockfile
 COPY frontend frontend
 COPY repo/apps repo/apps
 COPY repo/scenes repo/scenes
-# build_wasm.sh runs makeapploaders.py, which loads the Nim codegen from
-# backend/app/codegen (self-contained, no backend package imports), so copy
-# just that directory into this stage.
-COPY backend/app/codegen /app/backend/app/codegen
 COPY frameos frameos
 # versions.json is rewritten by every release commit, so it enters the image
 # as late as it possibly can: right above its first consumer. Everything
@@ -447,6 +443,9 @@ COPY tools/prebuilt-deps/manifest.json tools/prebuilt-deps/manifest.json
 COPY --from=app-builder /app/frontend/dist frontend/dist
 COPY --from=app-builder /app/frontend/dist-editor frontend/dist-editor
 COPY --from=app-builder /app/frontend/schema frontend/schema
+# The one source file of the frontend the backend runs: the converter that
+# writes a graph as an app, by node (backend/app/utils/graph_to_app.py).
+COPY frontend/src/utils/sceneGraphToApp.ts frontend/src/utils/sceneGraphToApp.ts
 COPY --from=app-builder /app/frameos frameos
 # Last, so a release bump does not invalidate (and force a re-push of) every
 # layer above it.

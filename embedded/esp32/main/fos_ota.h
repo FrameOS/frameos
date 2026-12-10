@@ -35,6 +35,11 @@ const char *fos_ota_platform(void);
  * sleep, and on a fresh device with no Wi-Fi to lose (main.c). Idempotent:
  * only a pending-verify image is touched. */
 void fos_ota_mark_boot_valid(void);
+/* Whether the running image is still unconfirmed: the first boot after an
+ * update, before its first render, when the next reset goes back to the image
+ * from before. Nothing that image may not read is written to /state until
+ * then (a graph's app in its slot: fos_scenes_graph_answer). */
+bool fos_ota_boot_unconfirmed(void);
 /* Backend-managed frames: GET the backend's OTA manifest, compare it to the
  * running version, download + verify the release image into the inactive
  * slot when it differs, and reboot on success. */

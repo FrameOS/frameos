@@ -112,6 +112,7 @@ typedef struct {
     int scene_count;
     size_t put_bytes;
     char first_put_id[FOS_SCENE_STORE_ID_LEN];
+    int first_put_slot;        /* the slot that scene's file is in now; -1 without a put */
     fos_scene_store_slots_t freed; /* slots the old index named and the new one does not */
 } fos_scene_store_result_t;
 

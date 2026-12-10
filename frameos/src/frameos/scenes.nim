@@ -352,6 +352,33 @@ var
 # hub_client, which imports this module. Registered by startCloudManagement.
 var uploadedScenesChangedHook*: proc() {.gcsafe.} = nil
 
+when not defined(frameosEmbedded) and not defined(frameosWasm):
+  # A Linux frame runs the graphs of an uploaded set as apps, from a copy
+  # beside state/uploaded.json, which stays as it was sent (stored_graphs.nim
+  # sets this; docs/graph-to-app.md "Written on a frame"). Handed the set's
+  # scenes as text it answers the copy to run, written now when there is none
+  # of them, or "" to run them as sent; handed "", it lets the copy go. On
+  # the thread that runs the scenes' JavaScript, as every caller below is.
+  var uploadedGraphsAsAppsHook*: proc (scenes: string): string {.nimcall, gcsafe.} = nil
+
+proc uploadedSceneInputs(scenes: string): seq[FrameSceneInput] =
+  ## The uploaded set's scenes: from the copy of them written as apps where
+  ## there is one, their apps' files read from it, else as they were sent.
+  when not defined(frameosEmbedded) and not defined(frameosWasm):
+    if not uploadedGraphsAsAppsHook.isNil:
+      let apps = uploadedGraphsAsAppsHook(scenes)
+      if apps.len > 0:
+        try:
+          result = parseInterpretedSceneInputs(readFile(apps), SceneFiles(kind: sfJson, path: apps))
+        except CatchableError:
+          result = @[]
+        if result.len > 0:
+          return
+  # The apps' files stay in state/uploaded.json, which holds this set from
+  # here on (written by the caller, or read from at boot), and an
+  # interpreter reads them from there when it starts.
+  result = parseInterpretedSceneInputs(scenes, SceneFiles(kind: sfJson, path: UPLOADED_SCENES_JSON_PATH))
+
 proc setUploadedScenePayload*(payload: string, onDisk = false) =
   ## `onDisk`: the payload is state/uploaded.json's `scenes`, read from there.
   withLock uploadedScenePayloadLock:
@@ -533,11 +560,7 @@ proc updateUploadedScenesFromPayload*(
   # nim json -> jsony -> FrameSceneInput
   # clunky but works...
   let payloadString = $scenePayload
-  # The apps' files stay in state/uploaded.json, which holds this set from
-  # here on (written below, or read from at boot), and an interpreter reads
-  # them from there when it starts.
-  let sceneInputs = parseInterpretedSceneInputs(payloadString,
-    SceneFiles(kind: sfJson, path: UPLOADED_SCENES_JSON_PATH))
+  let sceneInputs = uploadedSceneInputs(payloadString)
   if sceneInputs.len == 0:
     return (none(SceneId), @[])
   # On disk before the scenes are registered: their apps read their files
@@ -777,6 +800,9 @@ proc clearUploadedScenes() =
       removeStoredFile(UPLOADED_SCENES_JSON_PATH)
   except OSError:
     discard
+  when not defined(frameosEmbedded) and not defined(frameosWasm):
+    if not uploadedGraphsAsAppsHook.isNil:
+      discard uploadedGraphsAsAppsHook("")
 
 proc readUploadedPayload(): JsonNode =
   ## state/uploaded.json, or nil when there is none worth reading.

@@ -17,7 +17,8 @@ import {
   identityRateLimitResponse,
   rateLimitResponse,
 } from "../../../../../../src/lib/rate-limit";
-import { withRetiredAppsReplaced } from "../../../../../../src/lib/retired-apps";
+import { scenesForFrame, withRetiredAppsReplaced } from "../../../../../../src/lib/retired-apps";
+import { frameosVersionKey } from "../../../../../../src/lib/store-versions";
 import { expandSceneApps } from "../../../../../../../../../frontend/src/utils/sceneApp";
 import { readSession } from "../../../../../../src/lib/session";
 import { withStoreSceneOrigin } from "../../../../../../src/lib/scene-origin";
@@ -192,7 +193,19 @@ async function handleGet(request: NextRequest, context: RouteContext) {
   // installs from this route and says nothing of its runtime, which may be
   // from before `app`, and so may an app in the field.
   const readsSceneApps = request.nextUrl.searchParams.get("app") === "1";
-  const body = JSON.stringify(readsSceneApps ? served : expandSceneApps(served));
+  // A frame with no plane that says which runtime it is (`?runtime=`, from
+  // 2026.12.3) gets what a plane would send it: a scene that is one app as
+  // it is written, a graph as the app written from it (docs/graph-to-app.md
+  // "Sent to a frame"). Only a version that reads as one counts: anything
+  // else is a caller that did not say.
+  const runtime = (request.nextUrl.searchParams.get("runtime") ?? "").trim().replace(/^v/, "");
+  const body = JSON.stringify(
+    frameosVersionKey(runtime)
+      ? scenesForFrame(served, runtime)
+      : readsSceneApps
+        ? served
+        : expandSceneApps(served),
+  );
 
   return new NextResponse(body, {
     headers: {

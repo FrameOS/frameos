@@ -43,7 +43,6 @@ if [[ ! -d quickjs ]]; then
 fi
 # Missing, or written before nimble.lock last moved: nimble setup again.
 python3 tools/nimble_paths.py
-FRAMEOS_ROOT_DIR="$FRAMEOS_DIR" python3 tools/makeapploaders.py
 python3 tools/prepare_assets.py
 
 # ------------------------------------------------------- QuickJS via emcc

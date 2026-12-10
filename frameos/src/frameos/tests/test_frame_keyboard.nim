@@ -17,6 +17,9 @@ import ../ui/layout
 import ../ui/keyboard
 import ./repo_scenes
 
+# The node a scene's app is: where its UI is kept.
+let AppNode = mapSourceNodeId("app").int
+
 const
   Samples = currentSourcePath().parentDir() / ".." / ".." / ".." / ".." / "repo" / "scenes" / "samples"
   Small = (w: 480, h: 320)
@@ -226,7 +229,7 @@ proc tap(scene: FrameScene, x, y: float): seq[string] =
 proc color(image: Image, x, y: int): ColorRGBX = image.getPixel(image.dataIndex(x, y))
 proc colored(hex: string): ColorRGBX = parseHtmlColor(hex).rgbx
 
-proc keyAt(sceneId: string, code: char, node = 2): tuple[x, y: float] =
+proc keyAt(sceneId: string, code: char, node = AppNode): tuple[x, y: float] =
   ## Where the frame's keyboard drew key `code`, on the frame's canvas.
   let target = uiTarget(sceneId, node, create = false)
   doAssert not target.isNil
@@ -307,7 +310,7 @@ suite "the frame's keyboard on a small screen":
     check frameKeyboard.accents[2] == 0
     # Enter: the field is done, and the layout has the panel again.
     var enter = (x: 0.0, y: 0.0)
-    let target = uiTarget("tests/form", 2, create = false)
+    let target = uiTarget("tests/form", AppNode, create = false)
     for r in target.regions:
       if r.handlers[ueClick] - 1 == KeyBase + ord(kEnter):
         enter = (float(frameKeyboard.sceneX + (r.x + r.w / 2) * target.scale),
@@ -343,7 +346,7 @@ suite "the frame's keyboard on a small screen":
     check frameKeyboard.sceneId == "tests/backForm"
     let heard = back()
     check not keyboardShown("tests/backForm")
-    check uiTarget("tests/backForm", 2, create = false).input.focus == 0
+    check uiTarget("tests/backForm", AppNode, create = false).input.focus == 0
     check "render" in heard
     check scene.state{"backs"}.getInt() == 1 and layout.state{"backs"}.getInt() == 1
     let after = pass(scene, Small)
@@ -415,7 +418,7 @@ suite "the frame's keyboard on a small screen":
     check frameKeyboard.sceneId == "tests/search"
     check open.color(10, top - 10) == colored("#0000ff")
     check open.color(Small.w - 10, 15) == colored("#fde047")
-    let k = keyAt("tests/search", 'k', node = 2)
+    let k = keyAt("tests/search", 'k')
     check k.y > top.float
     discard scene.tap(k.x, k.y)
     check scene.wornLayout.state{"q"}.getStr() == "k"
@@ -457,7 +460,7 @@ suite "the frame's keyboard on a small screen":
 proc rowsOf(sceneId: string): seq[tuple[y, left, right: float32]] =
   ## The keyboard's rows as its keys were laid out: each row's top, and its
   ## first key's left edge and its last key's right edge, top row first.
-  let target = uiTarget(sceneId, 2, create = false)
+  let target = uiTarget(sceneId, AppNode, create = false)
   doAssert not target.isNil
   for r in target.regions:
     let code = r.handlers[ueClick] - 1 - KeyBase
@@ -488,7 +491,7 @@ proc rowsMatch(sceneId: string): bool =
 
 proc pressKey(scene: FrameScene, sceneId: string, code: int, dx, dy: float32) =
   ## A tap on key `code` of the scene's keyboard, its canvas `dx`, `dy` on the frame's.
-  let target = uiTarget(sceneId, 2, create = false)
+  let target = uiTarget(sceneId, AppNode, create = false)
   let scale = if target.scale > 0: target.scale else: 1'f32
   for r in target.regions:
     if r.handlers[ueClick] - 1 == KeyBase + code:
@@ -690,7 +693,7 @@ suite "the frame's keyboard on a desktop":
     check win.w > 0
     # Not in its window either: its picture is its own, its keys none.
     check behind.color(win.x + 10, win.y + win.h - 10) == colored("#22c55e")
-    for r in uiTarget("tests/windowForm", 2, create = false).regions:
+    for r in uiTarget("tests/windowForm", AppNode, create = false).regions:
       check r.handlers[ueClick] - 1 < KeyBase
     # Forward again: the frame's keyboard is back for its field.
     switchTo("tests/windowForm")

@@ -84,6 +84,13 @@ async def build_driver_libraries(
             repo_scenes_dir = Path(tmp) / "repo" / "scenes"
             repo_scenes_dir.parent.mkdir(parents=True, exist_ok=True)
             shutil.copytree(repo_scenes, repo_scenes_dir, dirs_exist_ok=True)
+        # The other file of the tree `nimble assets` reads from beside frameos/
+        # (prepare_assets.py: the converter a frame runs on its stored graphs).
+        graph_to_app = frameos_root.parent / "frontend" / "src" / "utils" / "sceneGraphToApp.ts"
+        if graph_to_app.is_file():
+            beside = Path(tmp) / "frontend" / "src" / "utils" / graph_to_app.name
+            beside.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(graph_to_app, beside)
         generate_driver_sources(
             frameos_root=source_dir,
             config_path=config_path,

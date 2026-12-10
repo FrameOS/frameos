@@ -21,6 +21,20 @@ def immich_js_scene() -> dict:
     }
 
 
+def assert_sent_as_an_app_with_immich(scene: dict) -> None:
+    """The scene as a runtime that reads the calls is sent it: its graph
+    written as one app (docs/graph-to-app.md "Sent to a frame"), which holds
+    the immich JS app's code. Where node is not installed the backend sends
+    the graph, with the JS app as its node."""
+    import shutil
+
+    if shutil.which('node') is None:
+        assert scene['nodes'][0]['data']['keyword'] == 'immich'
+        return
+    assert not scene.get('nodes') and scene['app'] in scene['apps']
+    assert 'apps/immich/app.ts' in scene['apps'][scene['app']]['sources']
+
+
 def immich_nim_scene() -> dict:
     return {
         'id': 'photos',
@@ -76,7 +90,7 @@ async def test_esp32_that_never_reported_a_version_gets_the_js_app(async_client,
     db.commit()
     response = await no_auth_client.get(f'/api/frames/{frame.id}/embedded/scenes', headers=auth(frame))
     assert response.status_code == 200, response.text
-    assert response.json()[0]['nodes'][0]['data']['keyword'] == 'immich'
+    assert_sent_as_an_app_with_immich(response.json()[0])
 
 
 @pytest.mark.asyncio
@@ -134,6 +148,10 @@ def test_get_interpreted_scenes_json_follows_the_runtime(db):
     frame = Frame(scenes=[{**immich_js_scene(), 'settings': {'execution': 'interpreted'}}])
     assert get_interpreted_scenes_json(frame, '2026.10.10')[0]['nodes'][0]['data']['keyword'] == 'data/immich'
     assert get_interpreted_scenes_json(frame, '2026.10.11')[0]['nodes'][0]['data']['keyword'] == 'immich'
-    assert get_interpreted_scenes_json(frame)[0]['nodes'][0]['data']['keyword'] == 'immich'
+    # A runtime that reads the calls a written graph makes (2026.12.3 on, and
+    # one that never said) gets the graph as an app, the JS app inside it.
+    assert get_interpreted_scenes_json(frame, '2026.12.2')[0]['nodes'][0]['data']['keyword'] == 'immich'
+    assert_sent_as_an_app_with_immich(get_interpreted_scenes_json(frame, '2026.12.3')[0])
+    assert_sent_as_an_app_with_immich(get_interpreted_scenes_json(frame)[0])
     # The stored row is never rewritten for a device.
     assert frame.scenes[0]['nodes'][0]['data']['keyword'] == 'immich'

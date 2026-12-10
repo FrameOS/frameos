@@ -67,7 +67,7 @@ the one raster an app hands the runtime itself, and it is kept to the
 smallest shape that does the job, for the firmware's flash: no RGBA, no
 layers, no writes into a canvas (all three were built and taken out again).
 
-- It is written straight into the target the planner offers, the panel's own
+- It is written straight into the canvas the scene offers its app, the panel's own
   buffer on an LCD, and a grid that covers it waives the background it owes.
 - Each panel buffer keeps a copy of the cells and the 256 colors it was drawn
   with (`PixelFrame` in `utils/svg_frames.nim`, up to 256 KB of cells), so the
@@ -98,8 +98,8 @@ field, on by default): Previous and Next, the name of what shows, the frame
 rate the panel gets and Hide. Hidden, a tap along the bottom edge or the
 scene's settings bring it back. It is drawn in the picture's own cells with
 the 3x5 font, not as JSX: an `<img>` takes no pixel frame, and a node drawing
-over the pixels makes the render more than one node (`wholeFrame` in
-`scene_compiler.nim`), after which the panel gets every cell again each frame;
+over the pixels makes the render more than the app's one picture
+(`ExecutionContext.wholeFrame`), after which the panel gets every cell again each frame;
 the controls bar that was a layer of its own went with the layers in #666.
 The strip is drawn again only when its text changes (the rate, once a
 second) and copied over the bottom rows each frame, in the cells' own typed
@@ -562,7 +562,7 @@ translation is flattened once.
   `test_svg_xml.nim` compares the two over its SVG corpus and 30,000 fuzzed
   documents). Since 2026-12-07 it reads all of XML, so std/xml is in no
   frame's image.
-- An SVG drawn into the target the planner offered never computes the
+- An SVG drawn into the canvas its scene offered never computes the
   standalone raster bound (`boundedRequestedDimensions`): it is only needed
   when the SVG is rasterized on its own.
 - pixie's raster modules (`paths`, `images`, `blends`, `internal`, `rgb565`,
@@ -1445,16 +1445,16 @@ written to flash per picture. Measured on an ESP32-D0WD-V3 (#1217).
   the phases of that render, pixie's fills by kind (`fill`, `fillMask`,
   `stroke`, `strokeMask`, and `paint` for a gradient or an image through a
   shape), and, on the frame an animation logs in full, the average of the
-  quiet frames since the last one: `| quiet 234: scene 33.2 native 2.1 ...`
+  quiet frames since the last one: `| quiet 234: scene 33.2 app 30.9 ...`
   in ms a frame. Read that one for an animation: the logged frame builds its
   log lines and is a third slower than the frames between.
 - `set debug 1` on the console logs a profile line per node per render (not
   for an animation's quiet frames: the logger is off for those, and building
   the lines for nobody was most of the scene program's own cost per frame on
   a host), and puts the per-phase split on the render line
-  (`frameos/render_probe.nim`). `scene` less `app` is a pass's own cost;
-  `native` says how much of it is the Nim the scene program calls (fields,
-  state, the image hints, a Nim app's run) rather than the program's JS.
+  (`frameos/render_probe.nim`). `scene` less `app` is a pass's own cost
+  (the `native` phase, the Nim a graph's program called, went with the
+  graph's runtime in 2026.12.3).
 - `lcd` prints the scan-out's health (frames, drops, late refills, the worst
   refill) and `lcd pclk <MHz>` retunes the pixel clock live.
 - Whether the bounce buffers are in step is visible from the CPU: the LCD's

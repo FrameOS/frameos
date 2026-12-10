@@ -1,17 +1,24 @@
 # FrameOS JavaScript Runtime
 
 This directory contains the JavaScript support used by the on-device FrameOS
-runtime. It covers two related paths:
+runtime. A scene is one JavaScript app (`docs/scene-apps.md`; a scene of
+nodes is written as one before it runs, `docs/graph-to-app.md`), so there is
+one path:
 
-- Scene snippets and code nodes, compiled by `runtime.nim`.
-- Repository JavaScript apps, compiled and hosted by `app_runtime.nim`.
+- `runtime.nim`: where a scene's app runs (its QuickJS runtime or realm),
+  the budgets, and the conversions between Nim values and JavaScript ones.
+- `app_runtime.nim`: the app itself, compiled and hosted, and the `frameos`
+  API it calls.
 
-Both paths hand the source straight to the bundled QuickJS engine. That engine
+The source goes straight to the bundled QuickJS engine. That engine
 is [quickts](https://github.com/FrameOS/quickts): upstream QuickJS plus native
 TypeScript erasure and JSX lowering, switched on per eval with
 `JS_EVAL_FLAG_TYPESCRIPT` / `JS_EVAL_FLAG_JSX` (`burrito.quicktsFlagsFor`).
-Nothing in this directory transforms source text any more; the only generated
-JavaScript is the envelope a snippet is wrapped in.
+Nothing in this directory transforms source text: an app's files are real ES
+modules, and an error names the app's own file, line and column. (Until
+2026.12.3 a graph's code nodes ran here as snippets in a generated envelope,
+with a line table to map an error back, `source_map.nim`; they are functions
+of the written app's module now.)
 
 ## File Origins and Licenses
 
@@ -22,16 +29,13 @@ from Burrito under MIT and modified locally. The file-level lineage is below.
 ### FrameOS Runtime Files
 
 - `runtime.nim` is FrameOS code extracted from the older interpreter runtime.
-  It owns the scene-snippet bridge to QuickJS: context setup, global helpers,
-  state/args/context proxies, console logging, JSX runtime helpers, runtime
-  value conversion, source-location registration, and cleanup.
+  It owns a scene's QuickJS: where it runs, context setup, the scene prelude
+  (signals, `memo`), the time helpers, runtime value conversion, the heap
+  budgets, and cleanup.
 - `app_runtime.nim` is FrameOS code for repo-provided JavaScript apps. It wraps
   an app module, exposes the `frameos` app API to QuickJS, manages app lifecycle
   calls, handles image references, and converts JS return values back to
   FrameOS values.
-- `source_map.nim` is FrameOS code. It is not a standard source-map generator.
-  It stores a compact generated line/column table for the snippet envelope,
-  enough to rewrite a QuickJS error location back to the snippet's own line.
 
 ### The transpiler that used to be here
 
@@ -59,30 +63,25 @@ runtime stack:
   Charlie Gordon.
 
 FrameOS uses Burrito as the thin Nim/QuickJS FFI layer. The code in this
-directory deliberately keeps most app/snippet semantics in FrameOS code and
+directory deliberately keeps most app semantics in FrameOS code and
 uses QuickJS only to execute the resulting JavaScript.
 
 ## Runtime Responsibilities
 
-`runtime.nim` handles interpreted scene JavaScript:
+`runtime.nim` handles where a scene's JavaScript runs:
 
-- Creates one QuickJS context per interpreted scene with code or JS apps:
-  the scene's JS apps run in it beside its program
-  (`docs/scene-compiler.md`, "JS apps run in the scene's context").
-- Registers Nim bridge functions exposed to JS: `getState`, `getArg`,
-  `getContext`, `jsLog`, `parseTs`, `format`, and `now`.
-- Installs global JS proxies for `state`, `args`, and `context`.
-- Installs FrameOS classic JSX helpers:
-  `__frameosJsx(...)` and `__frameosFragment`.
-- Compiles code nodes, inline code snippets, and one-shot eval snippets into
-  named JS functions.
-- Wraps snippets in a JSON envelope so ordinary values return as strings rather
-  than crossing the Nim/QuickJS boundary as arbitrary `JSValue`s.
-- Coerces returned envelope JSON to FrameOS `Value` instances using expected
-  output types where available.
-- Logs JS compile/runtime errors through the scene logger.
-- Registers compact source-location data and rewrites QuickJS error stacks back
-  to app/snippet source lines and columns.
+- Gives a scene with an app its QuickJS on first use (`ensureSceneJs`): a
+  runtime of its own where there is room, a realm in one shared runtime on
+  an 8 MB board; a scene with no app asks for none
+  (`docs/scene-apps.md` "Where the app runs").
+- Sets every such context up the same way (`setUpSceneContext`): the time
+  helpers `parseTs`, `format` and `now`, the scene prelude (signals, `memo`;
+  bytecode in the ESP32 image), and the JSX factory in C (`jsx_native.nim`).
+- Converts between Nim values and JavaScript ones (`jsonToJS`, `valueToJS`,
+  `jsValueToJson`, `jsPlainToJson`).
+- Names why a script stopped (`jsExceptionDetails`: the interpreter's time
+  or the run's deadline ran out, the scene's memory ceiling).
+- Keeps each scene's heap budget (`sceneHeapBudgetFor`, frame.json's `js`).
 - Serializes scene JS access behind `sceneJsLock`; QuickJS contexts are not
   treated as thread-safe.
 
@@ -217,8 +216,7 @@ unsupported lists, and the tests behind them, live in the quickts README.
 
 `quicktsFlagsFor(filename)` decides what a source gets: `.js`/`.mjs`/`.cjs`
 nothing, `.jsx` JSX only, everything else both passes — a scene app's main
-file has always had both run over it whatever it was called. Code nodes and
-inline expressions always get both (`runtime.snippetEvalFlags`).
+file has always had both run over it whatever it was called.
 
 The JSX factory is the FrameOS classic runtime the prelude defines:
 `__frameosJsx(type, props, ...children)` and `__frameosFragment`. It makes
@@ -233,11 +231,10 @@ canvas spec.
 ## Source Locations
 
 App sources are parsed as-is, so a QuickJS location in an app is already a
-source location. The one place FrameOS still generates JavaScript is the
-envelope `buildEnvelopeFunctionWithMap` wraps around a snippet; it records a
-`SourceLineMap` for that wrapper and registers it per context, and
-`rewriteQuickJsLocations` rewrites `filename:line:column` in error text back
-to the snippet's lines before it is logged.
+source location: nothing rewrites one. A graph written as an app
+(`docs/graph-to-app.md`) is an app like any other, and an error in one of
+its code nodes names the written module's line, where the node's code
+stands under a comment with the node's name.
 
 ## Test Coverage
 
@@ -246,7 +243,6 @@ Focused tests for this directory live in:
 - `src/frameos/js_runtime/tests/test_js_runtime_helpers.nim`
 - `src/frameos/js_runtime/tests/test_js_app_runtime.nim`
 - `src/frameos/js_runtime/tests/test_scene_runtime_cleanup.nim`
-- `src/frameos/js_runtime/tests/test_source_map_lines.nim`
 - `src/frameos/js_runtime/tests/test_js_app_tests.nim` (the test harness, and every repo app's own tests)
 - `src/frameos/js_runtime/tests/test_jsx_ui.nim` (JSX returned as an image: `<svg>` and UIs)
 
@@ -257,7 +253,5 @@ TypeScript and JSX parsing itself is tested in the quickts repository
 
 - Syntax QuickJS cannot parse is a quickts change, not a FrameOS one; bump the
   pinned `quickjs-<version>` everywhere `frameos.nimble` lists.
-- Keep snippet errors mapped back to snippet lines: if the envelope changes
-  shape, update the map `buildEnvelopeFunctionWithMap` builds.
 - Keep source attribution in this README if code is copied or closely ported
   from an upstream project.
