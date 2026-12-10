@@ -89,6 +89,7 @@ suite "a board's stored graphs":
     availableRenderBytesOverride = 0
     converterRoomChecked = false
     forgetRefusalWords()
+    forgetKeptApps()
 
   test "a graph read off its slot is its app from then on":
     let first = load(id)
@@ -147,6 +148,8 @@ suite "a board's stored graphs":
     check again.app.len > 0
     check again.files.kind == sfHost
     check slots[id] == app
+    # The app written the first time is what goes into the slot: no second converter.
+    check slotGraphsConverted == 1
 
   test "a store with no place for the app: from memory, and no write is tried again":
     full = true
@@ -163,6 +166,22 @@ suite "a board's stored graphs":
     check slotGraphNote == "the store had no place for its app (" & $(app.len div 1024) & " KB)"
     check slots[id] == $graph
     check rewrites == 0
+    # The app written the first time, kept while the runtime lives: not written again.
+    check slotGraphsConverted == 1
+    # Not even where the converter's room is short now: a scene that ran a
+    # minute ago runs (a SenseCAP refused Pixel toys so, 2026-12-10).
+    converterRoomChecked = true
+    availableRenderBytesOverride = 600 * 1024
+    let short = load(id)
+    check short.app.len > 0
+    check short.graphProblem == ""
+    check slotGraphsConverted == 1
+    # A deep sleep or a restart forgets it: the converter writes it again.
+    availableRenderBytesOverride = 0
+    converterRoomChecked = false
+    forgetKeptApps()
+    let woken = load(id)
+    check woken.app.len > 0
     check slotGraphsConverted == 2
 
   test "no room for the converter: no app, nothing started, and the scene says why":

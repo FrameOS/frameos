@@ -10,8 +10,12 @@
 ## Where the store takes no write now (a change waits for its apply, the
 ## store task writes, the image is an update not confirmed yet) or has no
 ## place for the app, the app runs from memory, its files with it, and the
-## graph stays in its slot: asked again the next time the scene is read,
-## or, where the store had no place, written again in memory each time.
+## graph stays in its slot: asked again the next time the scene is read. The
+## app written is kept while this runtime lives (`keptApps`, the last two,
+## 192 KB at most), so a scene opened again is not written again: the
+## converter is a QuickJS of its own of more than a megabyte, 2.5 s a start
+## on a SenseCAP whose store was full, and its room asked again could refuse
+## a scene that ran a minute before (2026-12-10).
 ##
 ## A graph with no app does not run, and its scene says why: one the
 ## converter does not write (remembered, so a board that sleeps does not
@@ -51,7 +55,41 @@ var
 when defined(testing):
   var slotGraphsConverted*: int ## how many times the converter was started
 
-const RefusalsKept = 8 # as many as the store remembers (GRAPH_MEMO_MAX)
+const
+  RefusalsKept = 8 # as many as the store remembers (GRAPH_MEMO_MAX)
+  AppsKept = 2 ## written apps kept for the graphs whose slot still holds the graph
+  AppsKeptBytes = 192 * 1024 ## and no more text than this together
+
+var keptApps: seq[tuple[key: uint32, app: string]]
+  ## The apps written from graphs that are still graphs in their slot (the
+  ## store took no write, or had no place), the newest last, while this
+  ## runtime lives: a deep sleep or a restart writes them again.
+
+proc keptApp(key: uint32): string =
+  for i, kept in keptApps:
+    if kept.key == key:
+      result = kept.app
+      if i < keptApps.high:
+        keptApps.delete(i)
+        keptApps.add (key, result)
+      return
+
+proc keepApp(key: uint32, app: string) =
+  var total = app.len
+  for i in countdown(keptApps.high, 0):
+    if keptApps[i].key == key:
+      keptApps.delete(i)
+  for kept in keptApps: total += kept.app.len
+  while keptApps.len > 0 and (keptApps.len >= AppsKept or total > AppsKeptBytes):
+    total -= keptApps[0].app.len
+    keptApps.delete(0)
+  if app.len <= AppsKeptBytes:
+    keptApps.add (key, app)
+
+proc forgetApp(key: uint32) =
+  for i in countdown(keptApps.high, 0):
+    if keptApps[i].key == key:
+      keptApps.delete(i)
 
 var refusalWords: seq[tuple[key: uint32, why: string]]
   ## Why the converter refused a graph, while this runtime lives. The store
@@ -66,6 +104,7 @@ proc refusalOf(key: uint32): string =
 
 when defined(testing):
   proc forgetRefusalWords*() = refusalWords.setLen(0) ## as a deep sleep does
+  proc forgetKeptApps*() = keptApps.setLen(0) ## as a deep sleep does
 
 proc slotGraphKey*(payload: string): uint32 =
   ## Names a graph by its text: a changed scene is another graph. Never 0,
@@ -88,21 +127,25 @@ proc slotGraphAsApp*(scene: FrameSceneInput, payload: string, store: SlotStore,
   if answer == saRefused:
     scene.graphProblem = refusalOf(key)
     return nil
-  scene.graphProblem = converterRoomProblem(graphAppBytes(payload))
-  if scene.graphProblem.len > 0:
-    slotGraphNote = scene.graphProblem
-    return nil
-  when defined(testing): inc slotGraphsConverted
-  let writer = newGraphConverter()
-  let app = writer.asApp(payload)
-  writer.close()
+  # Written before while this runtime lives: that app, no converter (and no
+  # room asked for one).
+  var app = keptApp(key)
   if app.len == 0:
-    scene.graphProblem = writer.problem
-    slotGraphNote = "the converter does not write it: " & writer.problem
-    if refusalWords.len >= RefusalsKept: refusalWords.delete(0)
-    refusalWords.add (key, writer.problem)
-    store.refused(key)
-    return nil
+    scene.graphProblem = converterRoomProblem(graphAppBytes(payload))
+    if scene.graphProblem.len > 0:
+      slotGraphNote = scene.graphProblem
+      return nil
+    when defined(testing): inc slotGraphsConverted
+    let writer = newGraphConverter()
+    app = writer.asApp(payload)
+    writer.close()
+    if app.len == 0:
+      scene.graphProblem = writer.problem
+      slotGraphNote = "the converter does not write it: " & writer.problem
+      if refusalWords.len >= RefusalsKept: refusalWords.delete(0)
+      refusalWords.add (key, writer.problem)
+      store.refused(key)
+      return nil
   # What goes into the slot is a scene this runtime reads, the one it was.
   var parsed = parseInterpretedSceneInput(app, files)
   if parsed.len != 1 or parsed[0].id != scene.id or parsed[0].app.len == 0:
@@ -115,6 +158,7 @@ proc slotGraphAsApp*(scene: FrameSceneInput, payload: string, store: SlotStore,
     let stored = store.rewrite(key, scene.id.string, app)
     slotGraphStoreMs = int((getMonoTime() - began).inMilliseconds)
     if stored:
+      forgetApp(key)
       return parsed[0]
     slotGraphNote = "the store did not take its app (" & $(app.len div 1024) & " KB)"
   elif answer == saNoPlace:
@@ -122,5 +166,6 @@ proc slotGraphAsApp*(scene: FrameSceneInput, payload: string, store: SlotStore,
   else:
     slotGraphNote = "the store takes no write now"
   # From memory: the app's files are not in the slot, which holds the graph.
+  keepApp(key, app)
   parsed = parseInterpretedSceneInput(app, SceneFiles(kind: sfResident))
   parsed[0]
