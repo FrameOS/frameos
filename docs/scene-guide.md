@@ -591,8 +591,10 @@ config.json's `"permissions"` list:
   `path`) arrives whole: turn one inside `app.frame.assetsPath` into a
   path from there, which every frame reads, and ask the storage `"files"`
   only for the rest (the SD card image sample).
-- `"shell"` belongs to built-in apps: the screenshot and camera apps run
-  processes.
+- `"shell"` is no app's to ask for, and nothing on a frame gives it: no
+  app runs a process. It is the tag ("runs shell commands") of a scene
+  saved as a graph with a node that did (a web page's screenshot, a
+  camera's still).
 - `"frame"`: `frameos.frame`, what the frame's own settings page reads and
   does (its Wi-Fi, rotation and scale, render, restart, reboot), and only
   while the owner allows the
