@@ -63,7 +63,6 @@ const PICTURES = [
   'data/rotateImage',
   'data/qr',
   'data/rstpSnapshot',
-  'data/chromiumScreenshot',
 ]
 const MAKES: Record<string, string> = {
   'data/newImage': 'newImage',
@@ -71,7 +70,6 @@ const MAKES: Record<string, string> = {
   'data/rotateImage': 'rotate',
   'data/qr': 'qr',
   'data/rstpSnapshot': 'snapshot',
-  'data/chromiumScreenshot': 'screenshot',
 }
 const CELL = /^render_functions\[(\d+)\]\[(\d+)\]$/
 
@@ -238,7 +236,7 @@ const keepFor = (call, what, o, w, h, more) => {
 }
 const keeps = (o) => keeping && !keptNow && !(o && (o.keep || o.fit || o.box || o.whole || o.colors))
 const roomy = (call, what, o, w, h) => {
-  const into = api.picture(w, h)
+  const into = api.picture({ width: w, height: h })
   if (!into || into.width != w || into.height != h) return
   const r = call(what, { ...o, fit: fitNow, into })
   // (fetchImage answers { image }, loadAssetImage the picture itself.)
@@ -445,7 +443,7 @@ export const onto = () => {
     if (!meets(r, room)) return true
     if (v.type == 'Scene')
       throw new Error('A scene with something drawn over it: not written as an app yet (docs/graph-to-app.md)')
-    api.draw(canvas, v, { box: r || undefined, fit: !apart })
+    api.draw(canvas, v, { box: r || undefined, autoFit: !apart })
   })
   return canvas
 }
@@ -462,7 +460,7 @@ export const put = (v, sole) => {
   if (sole || (isUi && !v.words)) return ui.push([room, v])
   const svg = typeof v.svg == 'string' ? v.svg : v
   if (svg == v && v.type != 'svg' && !isUi) throw new Error('A picture of this kind beside others: not written as an app yet (docs/graph-to-app.md)')
-  api.draw(onto(), svg, { box: room || undefined, fit: !apart })
+  api.draw(onto(), svg, { box: room || undefined, autoFit: !apart })
 }
 // What waited, as the render's picture: one over the whole canvas is the
 // scene's as it is, others a UI of boxes over the canvas.
@@ -546,7 +544,7 @@ const isRef = (v) => v != null && v.__frameosType == 'imageRef'
 const isUi = (v) => v != null && typeof v.type == 'string' && v.type != 'svg' && v.props != null
 const layer = (v) => ({ type: 'div', props: { className: 'absolute inset-0', children: v } })
 // A picture the app holds, placed in the canvas as the Render Image app
-// places it (frameos.placeImage with a placement: the app's own code).
+// places it (frameos.placeImage with a fit: the app's own code).
 // Stretched is what the scene does with its app's picture, and one of the
 // canvas's size was fitted where it was made: those are the scene's as they are.
 const place = (v, fit) => {
@@ -554,7 +552,7 @@ const place = (v, fit) => {
   const W = context.imageWidth
   const H = context.imageHeight
   if (fit == 'stretch' || !W || !H || (v.width / s == W && v.height / s == H)) return null
-  return api.placeImage(v, { placement: fit })
+  return api.placeImage(null, v, { fit })
 }
 export const image = (fit, make) => {
   let v
@@ -580,13 +578,13 @@ export const image = (fit, make) => {
   imageP: {
     needs: ['paint', 'put'],
     code: `// Render Image: its picture, placed in the room the node is in as the Render
-// Image app places it (frameos.placeImage with a placement: the app's own
+// Image app places it (frameos.placeImage with a fit: the app's own
 // code), under the node's offsets and blend mode (\`o\`) when it has any.
 // Alone in a render (\`sole\`) it is the scene's picture as it comes; beside
 // others a photo goes into its box of the canvas, an SVG is drawn there and a
 // UI waits.
 const place = (v, fit, o) =>
-  api.placeImage(v, { placement: fit, ...o, box: room || undefined, into: apart ? canvas : undefined })
+  api.placeImage(apart ? canvas : null, v, { fit, ...o, box: room || undefined })
 export const image = (fit, make, sole, o, a) => {
   let v
   const was = lone
@@ -662,14 +660,14 @@ export const into = (p, flow) => {
 export const blank = () => {
   const s = SCALED ? app.frame.scale || 1 : 1
   const [, , W, H] = here()
-  return api.picture(Math.round(W * s), Math.round(H * s))
+  return api.picture({ width: Math.round(W * s), height: Math.round(H * s) })
 }
 // What a node made, as a picture to hand on: a photo as it is, SVG of a size
 // in one of that size, any other SVG and a UI in one as large as the room.
 export const pictureOf = (v) => {
   if (v == null) throw new Error('No image provided.')
   if (isRef(v)) return v
-  return into(v.width > 0 && v.height > 0 ? api.picture(v.width, v.height) : blank(), () => put(v))
+  return into(v.width > 0 && v.height > 0 ? api.picture({ width: v.width, height: v.height }) : blank(), () => put(v))
 }
 `,
   },
@@ -680,12 +678,12 @@ export const pictureOf = (v) => {
 export const newImage = (c, flow) => {
   const s = SCALED ? app.frame.scale || 1 : 1
   const [, , W, H] = here()
-  const p = api.picture(
-    read(c.width, 'i', 0) || Math.round(W * s),
-    read(c.height, 'i', 0) || Math.round(H * s),
-    read(c.color, 's', '#ffffff'),
-    read(c.opacity, 'f', 1)
-  )
+  const p = api.picture({
+    width: read(c.width, 'i', 0) || Math.round(W * s),
+    height: read(c.height, 'i', 0) || Math.round(H * s),
+    color: read(c.color, 's', '#ffffff'),
+    opacity: read(c.opacity, 'f', 1),
+  })
   return flow ? into(p, flow) : p
 }
 `,
@@ -701,7 +699,7 @@ export const resize = (c) => {
   const h = read(c.height, 'i', 0)
   let fit = read(c.scalingMode, 's', 'contain')
   if (fit == 'contain' && v.width <= w && v.height <= h) fit = 'center'
-  return api.placeImage(v, { into: api.picture(w, h), placement: fit, blend: 'overwrite', fit: false })
+  return api.placeImage(api.picture({ width: w, height: h }), v, { fit, blend: 'overwrite', autoFit: false })
 }
 `,
   },
@@ -770,41 +768,10 @@ export const snapshot = (c) => {
 }
 `,
   },
-  screenshot: {
-    needs: ['pictures', 'read', 'errorPicture', 'keep'],
-    code: `// Chromium Screenshot: a web page as a picture, by the browser the node ran
-// (frameos.screenshot: the app's own capture), the size of the node's room
-// unless the node states one. Under the node's cache the runtime keeps it
-// for the app (cached). A browser that failed (\`soft\`: it said why in the
-// log) leaves the picture as it was: a picture of nothing, where the node
-// handed on its canvas. A page that may not be opened is the error in
-// words, as the node drew it.
-// Written frameos.screenshot: the planes read a scene's text for that call
-// (the "shell" permission the app asks for).
-export const screenshot = (c) => {
-  const s = SCALED ? app.frame.scale || 1 : 1
-  const [, , W, H] = here()
-  const hold = keeping && !keptNow
-  const v = frameos.screenshot(read(c.url, 's', 'https://frameos.net/'), {
-    width: read(c.width, 'i', 0) || Math.round(W * s),
-    height: read(c.height, 'i', 0) || Math.round(H * s),
-    persistSession: read(c.persistSession, 'b', true),
-    lowMemory: read(c.disableLowMemoryCheck, 'b', false),
-    keep: hold,
-  })
-  if (v && v.image) {
-    if (hold) keptNow = v.image.id
-    return v.image
-  }
-  if (v && v.soft) return api.picture(1, 1, '#000000', 0)
-  return errorPicture(v ? v.error : 'No browser runs on this frame: a web page is a picture on a Raspberry Pi')
-}
-`,
-  },
   rotate: {
     needs: ['pictures', 'read'],
-    code: `// Rotate image: the picture turned about its middle (frameos.picture: the app's own code).
-export const rotate = (c) => api.picture(pictureOf(c.image), { rotate: read(c.rotationDegree, 'f', 0) })
+    code: `// Rotate image: the picture turned about its middle (frameos.copyImage: the app's own code).
+export const rotate = (c) => api.copyImage(pictureOf(c.image), { rotate: read(c.rotationDegree, 'f', 0) })
 `,
   },
   zoomPan: {
@@ -905,11 +872,10 @@ export const zoomPan = (id, c, make, a) => {
           : anchored(anchor, seed)
   onto()
   // (Not fitted to the panel's colors: the app drew its view as it came.)
-  const r = api.placeImage(v, {
+  const r = api.placeImage(apart ? canvas : null, v, {
     part: [(v.width - w) * unit(f[0]), (v.height - h) * unit(f[1]), w, h],
     box: room || undefined,
-    into: apart ? canvas : undefined,
-    fit: false,
+    autoFit: false,
   })
   // (Nothing is drawn of a picture that is the canvas itself.)
   if (!r) return
@@ -922,8 +888,8 @@ export const zoomPan = (id, c, make, a) => {
     needs: ['pictures', 'read'],
     code: `// Opacity: from a flow, what is in the room made that much clearer; asked for
 // its picture, a copy of the one it is given (a clear one without).
-export const fade = (c) => api.fade(onto(), read(c.opacity, 'f', 1), room || undefined)
-export const opacity = (c) => (c.image == null ? blank() : api.picture(pictureOf(c.image), { opacity: read(c.opacity, 'f', 1) }))
+export const fade = (c) => api.fade(onto(), { opacity: read(c.opacity, 'f', 1), box: room || undefined })
+export const opacity = (c) => (c.image == null ? blank() : api.copyImage(pictureOf(c.image), { opacity: read(c.opacity, 'f', 1) }))
 `,
   },
   split: {
@@ -951,13 +917,13 @@ export const inside = (r, index, flow) => {
     context = was[1]
   }
 }
-// Split: a grid of cells (frameos.split: the Split app's), each a room of the
+// Split: a grid of cells (frameos.splitBox: the Split app's), each a room of the
 // one the node is in and the flow that draws there.
 export const split = (c, cells, other) => {
   const rows = read(c.rows, 'i', 1)
   const columns = read(c.columns, 'i', 1)
   if (rows <= 0 || columns <= 0) throw new Error('Grid: Invalid ' + (rows <= 0 ? 'rows' : 'columns') + ' value')
-  const boxes = api.split({ rows, columns, gap: c.gap, margin: c.margin, widthRatios: c.width_ratios, heightRatios: c.height_ratios, ...box() })
+  const boxes = api.splitBox({ rows, columns, gap: c.gap, margin: c.margin, widthRatios: c.width_ratios, heightRatios: c.height_ratios, ...box() })
   if (!boxes) throw new Error('Grid: its cells could not be worked out')
   boxes.forEach((r, i) => {
     const flow = cells[Math.floor(i / columns) + ',' + (i % columns)] || other
@@ -969,7 +935,7 @@ export const split = (c, cells, other) => {
   fill: {
     needs: ['paint', 'read'],
     code: `// Render Color: its room filled.
-export const fill = (c) => api.clear(onto(), read(c.color, 's', '#ffffff'), room || undefined)
+export const fill = (c) => api.clear(onto(), { color: read(c.color, 's', '#ffffff'), box: room || undefined })
 `,
   },
   gradient: {
@@ -2121,6 +2087,8 @@ export function graphToApp(scene: any): GraphToAppResult {
       const draw = `${use('zoomPan')}(${node.n}, ${over(lit(config), inputs)}, ${picture}, ${a})`
       if (isValue) lines.push(drawnValue(node, draw))
       if (isFlow) lines.push(fn(`flow_${node.n}`, [stepped(draw, inputs), after()]))
+    } else if (node.type === 'app' && node.keyword === 'data/chromiumScreenshot') {
+      fail(node, 'Chromium Screenshot: a web page needs a browser on the frame, and no app has one: not written as an app yet.')
     } else if (node.type === 'app' && PICTURES.indexOf(node.keyword) >= 0) {
       const inputs = inputsOf(appInputs[node.id])
       const config: Record<string, any> = { ...node.config }
@@ -2415,8 +2383,6 @@ export function graphToApp(scene: any): GraphToAppResult {
   }
   // Local Image's reach: a folder anywhere on the frame.
   if (used.localImage && permissions.indexOf('files') < 0) permissions.push('files')
-  // Chromium Screenshot's: a browser run on the frame.
-  if (used.screenshot && permissions.indexOf('shell') < 0) permissions.push('shell')
   const config: Record<string, any> = {
     name: String(scene.name || 'Scene'),
     category: 'data',

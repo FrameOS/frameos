@@ -462,7 +462,9 @@ test or by the node of a scene written as a graph for it
 
 A new sample is written this way. The one that is still a graph runs a
 browser on a Raspberry Pi, which no app can do yet: a screenshot of a web
-page (Chromium Screenshot).
+page (Chromium Screenshot). No runtime runs a graph any more, and the
+converter refuses that node (docs/graph-to-app.md "What is not written"),
+so the sample does not run on this runtime: its scene says which node.
 
 Where a sample goes straight to a device, it goes as that device's runtime
 reads it: a plane's install is lowered at the push like any scene, the
