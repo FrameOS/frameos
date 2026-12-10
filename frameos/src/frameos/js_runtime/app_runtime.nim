@@ -210,6 +210,9 @@ type
     textLayouts: TextLayouts
       ## What `frameos.text` set last (utils/text.nim layoutIn).
     keptImageIds: seq[int]
+    keptPixelBudget: int
+      ## What the app's kept pictures past the eighth may hold together
+      ## (ensureReady, keptHasRoom).
     canvases: seq[tuple[key: string, id: int]]
       ## `frameos.canvas(key, ...)`: the pictures the app draws into, kept
       ## like the ones above until the interpreter goes (MaxCanvases at most).
@@ -3755,7 +3758,10 @@ const
   KeptThumbnailPixels = 8 * 480 * 480
     ## no more pixels than eight 480x480 photos, up to 48 of them (a store's or
     ## the Files sample's thumbnails). Memory still decides first
-    ## (keptPictureTarget).
+    ## (keptPictureTarget). Off a board the pixels are eight panels' when
+    ## that is more (keptPixelBudget): eight pictures of any size are an
+    ## app's already, so twelve that are one panel together cost no more (a
+    ## split of twelve cached photos, which a graph's cache held).
 
 proc keptPixels(runtime: JsAppRuntime): int =
   for id in runtime.keptImageIds:
@@ -3766,21 +3772,63 @@ proc keptPixels(runtime: JsAppRuntime): int =
 proc keptHasRoom(runtime: JsAppRuntime, pixels: int): bool =
   let count = runtime.keptImageIds.len + 1
   count <= MaxKeptImages or
-    (count <= MaxKeptThumbnails and runtime.keptPixels() + pixels <= KeptThumbnailPixels)
+    (count <= MaxKeptThumbnails and
+      runtime.keptPixels() + pixels <= max(KeptThumbnailPixels, runtime.keptPixelBudget))
+
+proc noteKept(runtime: JsAppRuntime, owner: AppRoot, id: int) =
+  ## One more picture the app keeps: the oldest go past what it may keep.
+  runtime.keptImageIds.add(id)
+  var dropped = 0
+  while runtime.keptImageIds.len > MaxKeptImages and
+      (runtime.keptImageIds.len > MaxKeptThumbnails or
+        runtime.keptPixels() > max(KeptThumbnailPixels, runtime.keptPixelBudget)):
+    runtime.images.del(runtime.keptImageIds[0])
+    runtime.keptImageIds.delete(0)
+    inc dropped
+  if dropped > 0:
+    frameos_apps.log(owner, %*{"event": "js:keptImages", "dropped": dropped,
+      "limit": runtime.keptImageIds.len})
 
 proc storeKeptImageJson(runtime: JsAppRuntime, owner: AppRoot, image: Image): JsonNode =
   result = runtime.storeImageJson(image)
   if result.kind == JObject:
-    runtime.keptImageIds.add(result["id"].getInt())
-    var dropped = 0
-    while runtime.keptImageIds.len > MaxKeptImages and
-        (runtime.keptImageIds.len > MaxKeptThumbnails or runtime.keptPixels() > KeptThumbnailPixels):
-      runtime.images.del(runtime.keptImageIds[0])
-      runtime.keptImageIds.delete(0)
-      inc dropped
-    if dropped > 0:
-      frameos_apps.log(owner, %*{"event": "js:keptImages", "dropped": dropped,
-        "limit": runtime.keptImageIds.len})
+    runtime.noteKept(owner, result["id"].getInt())
+
+const KeptAsMadeBytes = 1024 * 1024
+  ## A picture a render made that a device keeps as it is whatever is free
+  ## (keepMadeImage); a larger one only while the frame affords as much again.
+
+proc keepMadeImage(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionContext, id: int): bool =
+  ## `frameos.keepImage(picture)`: a picture this render made (one a fetch
+  ## decoded apart, frameos.picture's, a resize's) becomes one the app keeps,
+  ## as a fetch with `keep` makes one, and nothing is copied. What a graph's
+  ## node cache held of a node's picture, and by its rules: never the canvas
+  ## of the render or a view of it (the next render draws over it), and on a
+  ## device one over 1 MiB only while render headroom stays at or above that
+  ## with it held (it is allocated already; a canvas-sized picture kept on a
+  ## board with no room ran the next render out of memory). True for one
+  ## that is kept already.
+  if id in runtime.keptImageIds:
+    return true
+  let at = runtime.transientImageIds.find(id)
+  let image = runtime.images.getOrDefault(id, nil)
+  if at < 0 or image.isNil or image.width <= 0 or image.height <= 0:
+    return false
+  # (boxCanvas: the canvas the app took this render, offered or its own.)
+  var canvases = @[runtime.boxCanvas]
+  if not context.isNil:
+    canvases.add [context.image, context.decodeTargetImage]
+  for canvas in canvases:
+    if not canvas.isNil and image.bufferPointer == canvas.bufferPointer:
+      return false
+  if runsAsEmbedded() and image.byteSize > KeptAsMadeBytes and
+      availableRenderHeadroomBytes() < KeptAsMadeBytes:
+    frameos_apps.log(owner, %*{"event": "js:keptImages", "refused": "no room",
+      "width": image.width, "height": image.height, "headroomBytes": availableRenderHeadroomBytes()})
+    return false
+  runtime.transientImageIds.delete(at)
+  runtime.noteKept(owner, id)
+  true
 
 proc releaseKeptImage(runtime: JsAppRuntime, id: int): bool =
   let at = runtime.keptImageIds.find(id)
@@ -3794,11 +3842,16 @@ proc jsReleaseImage(ctx: ptr JSContext, id: JSValue): JSValue {.nimcall.} =
   ## `frameos.releaseImage(ref)`: a kept picture goes; false for any other.
   ## And `frameos.hasImage(ref)`, which asks with the id negative: whether
   ## that picture is still kept (the oldest go when an app keeps many or
-  ## memory is short, keptPictureTarget), and nothing goes.
+  ## memory is short, keptPictureTarget), and nothing goes. And
+  ## `frameos.keepImage(ref)`, which asks with half added to the id: a
+  ## picture of this render is kept (keepMadeImage).
   let e = env(ctx)
   if e == nil:
     return nimBoolToJS(ctx, false)
-  let n = toNimFloat(ctx, id).int
+  let asked = toNimFloat(ctx, id)
+  let n = asked.int
+  if asked != n.float:
+    return nimBoolToJS(ctx, n > 0 and e.runtime.keepMadeImage(e.owner, e.context, n))
   if n < 0:
     return nimBoolToJS(ctx, -n in e.runtime.keptImageIds)
   nimBoolToJS(ctx, e.runtime.releaseKeptImage(n))
@@ -3978,13 +4031,16 @@ type DrawTarget = tuple[base, image: Image, own: bool, x, y: int]
 
 proc drawTarget(e: JsAppEvalEnv, id: int, box: openArray[float32]): DrawTarget {.noinline.} =
   ## What `frameos.draw`, `frameos.clear` and `frameos.text` draw into: a
-  ## canvas the app made, or a picture it got this render and has not kept
-  ## (fetchImage's, loadAssetImage's, the canvas of this render), `own`.
+  ## canvas the app made, or a picture it got this render (fetchImage's,
+  ## loadAssetImage's, the canvas of this render) or keeps, `own`: what is
+  ## drawn into a kept picture stays in it, as it stayed in the picture a
+  ## graph's cache held when a node drew into it.
   ## With a box, that rectangle of it (`image`, at `x`, `y` in `base`): in
   ## the app's pixels for a picture of this render, which is in the panel's,
   ## and in the canvas's own for one the app made.
   result.base = e.runtime.canvasImage(id)
-  result.own = result.base.isNil and id in e.runtime.transientImageIds
+  result.own = result.base.isNil and
+    (id in e.runtime.transientImageIds or id in e.runtime.keptImageIds)
   if result.own:
     result.base = e.runtime.images.getOrDefault(id, nil)
   result.image = result.base
@@ -4786,6 +4842,7 @@ const appJsPrelude* = compactJs("""
     fetchImage: (url, options) => jsFetchImage(String(url || ""), options || {}) || { image: null },
     releaseImage: (ref) => jsReleaseImage(Number(((ref && ref.image) || ref || {}).id || 0)) === true,
     hasImage: (ref) => jsReleaseImage(-Number(((ref && ref.image) || ref || {}).id || 0)) === true,
+    keepImage: (ref) => jsReleaseImage(Number(((ref && ref.image) || ref || {}).id || 0) + 0.5) === true,
     placeImage: (ref, o = {}) => {
       const p = o.part || [], b = o.box || [], t = o.into;
       const r = jsPlaceImage(Number(((ref && ref.image) || ref || {}).id || 0),
@@ -5232,6 +5289,10 @@ proc ensureReady(runtime: JsAppRuntime, frameConfig: FrameConfig, scene: FrameSc
   ## joins the scene's heap budget (runtime.sceneHeapBudgetFor).
   if runtime.ready:
     return
+  when not defined(frameosEmbedded):
+    if not frameConfig.isNil and not runsAsEmbedded():
+      runtime.keptPixelBudget = MaxKeptImages * frameos_apps.renderWidth(frameConfig) *
+        frameos_apps.renderHeight(frameConfig)
   if runtime.source.len == 0 and not runtime.reload.isNil:
     # Started again (a teardown after a render, memory running short): its
     # files read again, from where its scene's JSON lives.

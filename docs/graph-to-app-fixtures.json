@@ -8207,7 +8207,6 @@
         "height": 120
       },
       "photo": true,
-      "device": "the picture is made again to be contained, and a device decodes it into its room: the graph placed the one its cache held",
       "scene": {
         "id": "tests/graph-to-app/keptPlacements",
         "name": "Kept",
@@ -8843,6 +8842,779 @@
           {
             "id": "photo>image.image",
             "source": "photo",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        },
+        {
+          "event": "render"
+        },
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a download kept by its node's cache, contained: the picture it had, from an address that answers another each time",
+      "frame": {
+        "width": 200,
+        "height": 120
+      },
+      "photo": true,
+      "scene": {
+        "id": "tests/graph-to-app/keptContained",
+        "name": "Kept",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "back",
+            "type": "app",
+            "data": {
+              "config": {
+                "color": "#203040"
+              },
+              "keyword": "render/color"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "contain"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "there",
+            "type": "app",
+            "data": {
+              "config": {
+                "url": "https://photos.test/another.jpg"
+              },
+              "cache": {
+                "enabled": true,
+                "inputEnabled": true,
+                "durationEnabled": true,
+                "duration": "900"
+              },
+              "keyword": "data/downloadImage"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>back",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "back",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "back>image",
+            "source": "back",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "there>image.image",
+            "source": "there",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        },
+        {
+          "event": "render"
+        },
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a download kept by its node's cache, centered and the one picture of its scene",
+      "frame": {
+        "width": 200,
+        "height": 120
+      },
+      "photo": true,
+      "scene": {
+        "id": "tests/graph-to-app/keptCentered",
+        "name": "Kept",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "there",
+            "type": "app",
+            "data": {
+              "config": {
+                "url": "https://photos.test/another.jpg"
+              },
+              "cache": {
+                "enabled": true,
+                "inputEnabled": true,
+                "durationEnabled": true,
+                "duration": "900"
+              },
+              "keyword": "data/downloadImage"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>image",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "there>image.image",
+            "source": "there",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        },
+        {
+          "event": "render"
+        },
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a module's photo kept by its node's cache, contained",
+      "frame": {
+        "width": 200,
+        "height": 120
+      },
+      "photo": true,
+      "scene": {
+        "id": "tests/graph-to-app/keptModuleContained",
+        "name": "Kept",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {
+          "photo": {
+            "sources": {
+              "app.ts": "export function get(app) {\n  return frameos.fetchImage(app.config.url).image\n}\n",
+              "config.json": "{\"name\": \"Photo\", \"category\": \"data\", \"version\": \"1.0.0\", \"fields\": [{\"name\": \"url\", \"type\": \"string\", \"value\": \"https://photos.test/one.jpg\"}], \"output\": [{\"name\": \"value\", \"type\": \"image\"}]}"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "contain"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "photo",
+            "type": "app",
+            "data": {
+              "config": {
+                "url": "https://photos.test/another.jpg"
+              },
+              "cache": {
+                "enabled": true,
+                "inputEnabled": true,
+                "durationEnabled": true,
+                "duration": "900"
+              },
+              "keyword": "photo"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>image",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "photo>image.image",
+            "source": "photo",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        },
+        {
+          "event": "render"
+        },
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a download kept by its node's cache, contained in two cells of different sizes: the one photo in both",
+      "frame": {
+        "width": 150,
+        "height": 60
+      },
+      "photo": true,
+      "scene": {
+        "id": "tests/graph-to-app/keptContainedRooms",
+        "name": "Kept",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "split",
+            "type": "app",
+            "data": {
+              "config": {
+                "columns": "2",
+                "width_ratios": "1 2"
+              },
+              "keyword": "render/split"
+            }
+          },
+          {
+            "id": "left",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "contain"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "right",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "contain"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "there",
+            "type": "app",
+            "data": {
+              "config": {
+                "url": "https://photos.test/another.jpg"
+              },
+              "cache": {
+                "enabled": true,
+                "inputEnabled": true,
+                "durationEnabled": true,
+                "duration": "900"
+              },
+              "keyword": "data/downloadImage"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>split",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "split",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[1][1]>left",
+            "source": "split",
+            "sourceHandle": "field/render_functions[1][1]",
+            "target": "left",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "split[1][2]>right",
+            "source": "split",
+            "sourceHandle": "field/render_functions[1][2]",
+            "target": "right",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "there>left.image",
+            "source": "there",
+            "sourceHandle": "fieldOutput",
+            "target": "left",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "there>right.image",
+            "source": "there",
+            "sourceHandle": "fieldOutput",
+            "target": "right",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        },
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a node's name with every kind of line end in it",
+      "frame": {
+        "width": 64,
+        "height": 48
+      },
+      "scene": {
+        "id": "tests/graph-to-app/namedLines",
+        "name": "Named",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "back",
+            "type": "app",
+            "data": {
+              "config": {
+                "color": "#204060"
+              },
+              "name": "one\rtwo\u2028three\u2029four\nfive",
+              "keyword": "render/color"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>back",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "back",
+            "targetHandle": "prev"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a resize kept by its node's cache: the download behind it is made once",
+      "frame": {
+        "width": 200,
+        "height": 120
+      },
+      "photo": true,
+      "scene": {
+        "id": "tests/graph-to-app/keptResize",
+        "name": "Kept",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "back",
+            "type": "app",
+            "data": {
+              "config": {
+                "color": "#203040"
+              },
+              "keyword": "render/color"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "small",
+            "type": "app",
+            "data": {
+              "config": {
+                "width": "90",
+                "height": "70",
+                "scalingMode": "cover"
+              },
+              "cache": {
+                "enabled": true,
+                "durationEnabled": true,
+                "duration": "900"
+              },
+              "keyword": "data/resizeImage"
+            }
+          },
+          {
+            "id": "there",
+            "type": "app",
+            "data": {
+              "config": {
+                "url": "https://photos.test/another.jpg"
+              },
+              "keyword": "data/downloadImage"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>back",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "back",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "back>image",
+            "source": "back",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "small>image.image",
+            "source": "small",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "there>small.image",
+            "source": "there",
+            "sourceHandle": "fieldOutput",
+            "target": "small",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        },
+        {
+          "event": "render"
+        },
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a resize whose cache keys on its inputs: another picture of the same size is the one it had",
+      "frame": {
+        "width": 200,
+        "height": 120
+      },
+      "photo": true,
+      "scene": {
+        "id": "tests/graph-to-app/keptResizeKeyed",
+        "name": "Kept",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {},
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "back",
+            "type": "app",
+            "data": {
+              "config": {
+                "color": "#203040"
+              },
+              "keyword": "render/color"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "small",
+            "type": "app",
+            "data": {
+              "config": {
+                "width": "90",
+                "height": "70",
+                "scalingMode": "cover"
+              },
+              "cache": {
+                "enabled": true,
+                "inputEnabled": true,
+                "durationEnabled": true,
+                "duration": "900"
+              },
+              "keyword": "data/resizeImage"
+            }
+          },
+          {
+            "id": "there",
+            "type": "app",
+            "data": {
+              "config": {
+                "url": "https://photos.test/another.jpg"
+              },
+              "keyword": "data/downloadImage"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>back",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "back",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "back>image",
+            "source": "back",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "small>image.image",
+            "source": "small",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "there>small.image",
+            "source": "there",
+            "sourceHandle": "fieldOutput",
+            "target": "small",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        },
+        {
+          "event": "render"
+        },
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
+      "name": "a picture a module drew, kept by its node's cache",
+      "frame": {
+        "width": 120,
+        "height": 80
+      },
+      "scene": {
+        "id": "tests/graph-to-app/keptPainted",
+        "name": "Kept",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {
+          "painted": {
+            "sources": {
+              "app.ts": "let made = 0\nexport function get(app, context) {\n  made += 1\n  const p = frameos.picture(60, 40, '#102030')\n  frameos.draw(p, `<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"60\" height=\"40\" viewBox=\"0 0 60 40\">` +\n    `<rect width=\"${made * 12}\" height=\"40\" fill=\"#ffcc00\"/></svg>`)\n  return p\n}\n",
+              "config.json": "{\"name\": \"Painted\", \"category\": \"data\", \"version\": \"1.0.0\", \"fields\": [], \"output\": [{\"name\": \"value\", \"type\": \"image\"}]}"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "back",
+            "type": "app",
+            "data": {
+              "config": {
+                "color": "#203040"
+              },
+              "keyword": "render/color"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "painted",
+            "type": "app",
+            "data": {
+              "config": {},
+              "cache": {
+                "enabled": true,
+                "durationEnabled": true,
+                "duration": "900"
+              },
+              "keyword": "painted"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>back",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "back",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "back>image",
+            "source": "back",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "painted>image.image",
+            "source": "painted",
             "sourceHandle": "fieldOutput",
             "target": "image",
             "targetHandle": "fieldInput/image"
@@ -18094,7 +18866,7 @@
     }
   ],
   "sums": {
-    "from": "16e2ed12",
-    "as": "5036dc3d"
+    "from": "3e50bdc8",
+    "as": "38f21305"
   }
 }

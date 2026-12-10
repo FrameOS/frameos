@@ -25,8 +25,8 @@ type Ui = object
   owner: AppRoot
   scene: FrameScene
 
-proc newUi(source: string, id: string): Ui =
-  let config = FrameConfig(width: 40, height: 20, rotate: 0, scalingMode: "cover", debug: true,
+proc newUi(source: string, id: string, width = 40, height = 20): Ui =
+  let config = FrameConfig(width: width, height: height, rotate: 0, scalingMode: "cover", debug: true,
     saveAssets: %*false, assetsPath: "/tmp")
   result.scene = FrameScene(id: id.SceneId, frameConfig: config, state: %*{}, logger: testLogger(config))
   result.owner = AppRoot(nodeId: 1.NodeId, nodeName: "ui", scene: result.scene, frameConfig: config)
@@ -261,6 +261,140 @@ suite "kept images":
     check ui.scene.state{"first"}.getBool() == false
     check ui.scene.state{"second"}.getBool() == true
     check ui.scene.state{"ninth"}.getBool() == true
+
+  test "past eight, a host keeps pictures that are together no more than eight panels":
+    # Twelve 700x700 pictures are past the pixels of eight 480x480 photos,
+    # and under a 1920x1080 panel's eight: a split of twelve cached photos,
+    # which is one panel together.
+    let source = """
+      const refs = []
+      export function get() {
+        for (let i = 0; i < 12; i++) refs.push(frameos.fetchImage('REDURL', { keep: true, width: 700, height: 700 }))
+        frameos.setState('first', frameos.hasImage(refs[0]))
+        frameos.setState('last', frameos.hasImage(refs[11]))
+        return <div className="bg-white" />
+      }
+    """.replace("REDURL", bigRed)
+    let wide = newUi(source, "tests/kept-panels", 1920, 1080)
+    discard wide.render()
+    check wide.scene.state{"first"}.getBool() == true
+    check wide.scene.state{"last"}.getBool() == true
+    # On a small panel the pixels of eight 480x480 photos are the rule, as before.
+    let small = newUi(source, "tests/kept-panels-small")
+    discard small.render()
+    check small.scene.state{"first"}.getBool() == false
+    check small.scene.state{"last"}.getBool() == true
+
+suite "a picture a render made, kept (frameos.keepImage)":
+  let painter = """
+    let mine = null
+    let makes = 0
+    export function get(app) {
+      if (!mine || !frameos.hasImage(mine)) {
+        mine = frameos.picture(30, 20, '#ff0000')
+        makes++
+        frameos.setState('kept', [frameos.hasImage(mine), frameos.keepImage(mine), frameos.hasImage(mine), frameos.keepImage(mine)])
+      }
+      frameos.setState('makes', makes)
+      if (app.state.mark) frameos.setState('drew', frameos.draw(mine, '<svg xmlns="http://www.w3.org/2000/svg" width="30" height="20"><rect width="30" height="20" fill="#0000ff"/></svg>'))
+      if (app.state.release) frameos.setState('released', frameos.releaseImage(mine))
+      return <div className="w-full h-full bg-white"><img className="w-full h-full" src={mine} /></div>
+    }
+  """
+
+  test "it is there at the next render, with nothing made again":
+    let ui = newUi(painter, "tests/keep-made")
+    let first = ui.render()
+    check ui.scene.state["kept"] == %*[false, true, true, true]
+    check first[20, 10] == rgbx(255, 0, 0, 255)
+    let second = ui.render()
+    check ui.scene.state{"makes"}.getInt() == 1
+    check second[20, 10] == rgbx(255, 0, 0, 255)
+
+  test "what is drawn into it later stays in it":
+    # (As it stayed in the picture a graph's cache held when a node drew into it.)
+    let ui = newUi(painter, "tests/keep-drawn")
+    discard ui.render()
+    ui.scene.state["mark"] = %*true
+    let marked = ui.render()
+    check ui.scene.state{"drew"}.getBool() == true
+    check marked[20, 10] == rgbx(0, 0, 255, 255)
+    ui.scene.state["mark"] = %*false
+    let after = ui.render()
+    check ui.scene.state{"makes"}.getInt() == 1
+    check after[20, 10] == rgbx(0, 0, 255, 255)
+
+  test "releaseImage lets it go, and it is made again":
+    let ui = newUi(painter, "tests/keep-released")
+    discard ui.render()
+    ui.scene.state["release"] = %*true
+    discard ui.render()
+    check ui.scene.state{"released"}.getBool() == true
+    ui.scene.state["release"] = %*false
+    discard ui.render()
+    check ui.scene.state{"makes"}.getInt() == 2
+
+  test "nothing that is no picture of this render is kept: null, the canvas of the render":
+    let ui = newUi("""
+      export function get() {
+        const canvas = frameos.canvas()
+        frameos.setState('kept', [frameos.keepImage(null), frameos.keepImage({ id: 12345 }), frameos.keepImage(canvas)])
+        return canvas
+      }
+    """, "tests/keep-nothing")
+    discard ui.render(newImage(40, 20))
+    check ui.scene.state["kept"] == %*[false, false, false]
+
+  test "a fetched picture of this render is kept as it is, with no second download":
+    let ui = newUi("""
+      let photo = null
+      let fetches = 0
+      export function get() {
+        if (!photo || !frameos.hasImage(photo)) {
+          photo = frameos.fetchImage('REDURL').image
+          fetches++
+          frameos.setState('kept', frameos.keepImage(photo))
+        }
+        frameos.setState('fetches', fetches)
+        return <div className="w-full h-full bg-white"><img className="w-full h-full" src={photo} /></div>
+      }
+    """.replace("REDURL", red), "tests/keep-fetched")
+    discard ui.render()
+    let second = ui.render()
+    check ui.scene.state{"kept"}.getBool() == true
+    check ui.scene.state{"fetches"}.getInt() == 1
+    check second[20, 10] == rgbx(255, 0, 0, 255)
+
+  test "on a board a large picture is kept only with room beside it":
+    # (The graph's cache: a picture over 1 MiB stayed while as much was free
+    # with it held; one that did not stay was made again at the next render.)
+    let ui = newUi("""
+      export function get(app) {
+        const mine = frameos.picture(600, 500, '#ff0000')
+        frameos.log('the picture is made')
+        frameos.setState('kept', frameos.keepImage(mine))
+        return <div className="bg-white" />
+      }
+    """, "tests/keep-board")
+    # What is free once the picture is made: the test's log line sets it.
+    var left = 0
+    var refused = 0
+    ui.scene.logger.log = proc(payload: JsonNode) =
+      if ($payload).contains("the picture is made"):
+        availableRenderBytesOverride = left
+      if payload{"event"}.getStr().endsWith("js:keptImages") and payload{"refused"}.getStr() == "no room":
+        inc refused
+    setSimulatedEmbedded(true)
+    try:
+      for (room, kept) in [(600 * 1024, false), (2 * 1024 * 1024, true)]:
+        left = room
+        availableRenderBytesOverride = 8 * 1024 * 1024
+        discard ui.render()
+        check ui.scene.state{"kept"}.getBool() == kept
+      check refused == 1
+    finally:
+      availableRenderBytesOverride = 0
+      setSimulatedEmbedded(false)
 
 # What a kept picture with a size decodes into once the start of its download
 # says how big the photo is: utils/image.nim probeSourceTarget feeding

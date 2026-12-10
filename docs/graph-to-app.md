@@ -118,7 +118,7 @@ canvas in the panel's pixels, as it was (`G.panel`).
 | `data/parseJson`, `data/prettyJson`, `data/log` | `JSON.parse`, `JSON.stringify`, `frameos.log` |
 | a dispatch node | `frameos.dispatch(event, payload)` |
 | `render/zoomPan` | `G.zoomPan`: where the view is, by the app's own arithmetic, drawn with `frameos.placeImage` and a `part`: "A view that moves over a picture" below |
-| a node's cache (seconds, an expression, its inputs) | `G.cached`: the value kept in the module while those say it is good; a photo the runtime keeps for the app for as long (`keep`: "A cached photo" below), any other picture for the render it was made in |
+| a node's cache (seconds, an expression, its inputs) | `G.cached`: the value kept in the module while those say it is good; a picture kept by the runtime for as long: a photo as it is fetched (`keep`), any other picture the node made as it is (`frameos.keepImage`): "A cached photo" below |
 | a node of a flow whose wired inputs could not be made | `G.step`: a log line, the node left out, the flow goes on |
 | a node nothing reaches | left out (a note says how many) |
 
@@ -244,8 +244,9 @@ time:
   that takes it gets the same one, as the graph handed out the one its
   cache kept. That is one download where the helpers made one a taker, and
   it is what a graph that draws into a cached picture twice relied on (the
-  mask scene of `e2e/scenes` does). It is made again at the next render: a
-  picture of a render does not outlive it.
+  mask scene of `e2e/scenes` does). It is kept for the cache's life, and
+  what a node draws into it stays in it, as it stayed in the picture the
+  graph's cache held ("A cached photo").
 - **An image node with nothing wired** drew its error in words where the
   picture would be; so does the app (`G.noImage`).
 
@@ -340,34 +341,55 @@ picture that is no photo node's own (a module sizes its own).
 ### A cached photo
 
 A photo node's cache is on unless the scene turns it off (900 seconds), and
-the graph's cache held the photo itself between renders while memory
-allowed. An app's picture lasts one render, so `G.cached` has the runtime
-keep the photo (`fetchImage` / `loadAssetImage` with `keep`):
+the graph's cache held the picture its node made between renders while
+memory allowed. An app's picture lasts one render, so `G.cached` has the
+runtime keep it:
 
-- **Under `cover`**, at the room's size and in the canvas's format: what
-  the graph's cache held (a picture of its own of the canvas's size), drawn
-  at each render as a copy. Rooms of one size share theirs (a split's
-  cells: one fetch, the one photo in each).
-- **Asked for at a size** (above: under a view, a resize, a turn), whole at
-  that size: one picture for every node that asks so, the one the first
-  asked for, as the graph's cache kept it.
-- A kept photo is the node's while its cache is good, and let go when it
+- **A photo under `cover`**, at the room's size and in the canvas's format
+  (`fetchImage` / `loadAssetImage` with `keep`): what the graph's cache held
+  (a picture of its own of the canvas's size), drawn at each render as a
+  copy. Rooms of one size share theirs (a split's cells: one fetch, the one
+  photo in each).
+- **A photo asked for at a size** (above: under a view, a resize, a turn),
+  whole at that size: one picture for every node that asks so, the one the
+  first asked for, as the graph's cache kept it.
+- **A photo under any other placement** (contained, centered, at a corner,
+  stretched, tiled): whole, no larger than covers its room (`keep` with
+  `whole` at the room's size), and the image node places it at every render
+  (`frameos.placeImage`), as the graph's image node placed the picture its
+  cache held. One picture for every node that takes it so, the one the
+  first asked for.
+- **Any other picture a cached node makes** (a resize, a turn, text as a
+  picture, a New image, one a module drew or fetched apart) is kept as it
+  is: `frameos.keepImage(picture)` (FrameOS 2026.12.3) turns a picture of
+  this render into one the app keeps, with nothing copied. What a later
+  node draws into it stays in it, which is what the graph's cache gave a
+  node that drew into a cached picture.
+- **A cache that keys on its inputs** keys a picture among them by its size
+  (`G.keyOf`), as the graph's did: another picture of the same size is no
+  new input, so a cached resize of a photo stands while the photo behind it
+  is fetched again.
+- A kept picture is the node's while its cache is good, and let go when it
   is not (`releaseImage`) before the next is made. The runtime lets an
   app's older kept pictures go when a new one needs the room:
   `frameos.hasImage(ref)` (FrameOS 2026.12.3) says whether one is still
-  there, and one that is gone is made again.
-- **With no room to keep it** (a kept picture is one more picture of the
-  room's size in render memory) the fetch says so, and the photo is made at
+  there, and one that is gone is made again. An app keeps eight pictures of
+  any size, and more while together they are no more than eight panels'
+  pixels (up to 48; off a board: there memory decides), so a split of
+  twelve cached photos keeps all twelve, as the graph's cache did.
+- **With no room to keep it** the fetch says so, and the photo is made at
   every render as without a cache, decoded straight into its room. The
-  graph's cache did the same when memory did not allow. (A refused keep is
-  no error line in the frame's log any more: the app asked, and is told.)
-- **Not kept**: a photo under any other placement (contained, centered,
-  at a corner: a kept picture of the room's size has no way to say where
-  its photo is, and a canvas without alpha would paint the rest black); a
-  photo with a color profile of its own (the runtime sets no render's
-  palette for a kept picture); a fetch of a module's with a `fit`, a `box`
-  or `colors` of its own. Those are made again at every render ("What
-  differs").
+  graph's cache did the same when memory did not allow: on a board a
+  picture over 1 MiB stays only while as much is free with it held
+  (`keepImage` answers false, and says so in the log once a refusal).
+  (A refused keep is no error line in the frame's log: the app asked, and
+  is told.)
+- **Not kept**: a photo with a color profile of its own (the runtime sets
+  no render's palette for a kept picture); a fetch of a module's with a
+  `fit`, a `box` or `colors` of its own, which goes straight into the
+  canvas; the canvas of the render itself. Those are made again at every
+  render ("What differs"). The graph's cache also spilled a picture memory
+  did not hold to the SD card and read it back: that is gone.
 
 ### A QR code, a camera, a web page
 
@@ -522,10 +544,11 @@ side by side until the graph's runtime left; the numbers are from then.
   and again after the interpreter was let go (a board short of memory, a
   deep sleeper at every wake). The graph ran its `init` flow once when the
   scene started.
-- **The node cache's own rules are gone with it**: a spooled value kept on
-  the card, a cache keyed on an expression's bytes, a slideshow's kept
-  decode, the per-node profile of `set debug 1`. What an app keeps is
-  `G.cached` below and what the runtime keeps for it (`keep`).
+- **A node's cache keeps its rules and its pictures** (its seconds, its
+  expression's value, its inputs with a picture among them by its size;
+  "A cached photo"). What went with the graph's own cache is what it did
+  beyond that: a picture memory did not hold spilled to the SD card, a
+  slideshow's kept decode, the per-node profile of `set debug 1`.
 - **A picture that could not be made.** The graph paints the error as the
   picture and goes on; the app goes on without it, logs it, and the scene
   paints the error only when nothing else was drawn. What follows in the
@@ -586,17 +609,14 @@ side by side until the graph's runtime left; the numbers are from then.
   made.
 - **A node's cache** goes when the scene's interpreter goes (a frame that
   sleeps deeply starts each render without it, as it started without the
-  program's). A photo under `cover`, and one asked for at a size (under a
-  view, a resize or a turn), is kept
-  for the cache's seconds as the graph kept it ("A cached photo"), and so
-  are a QR code, a camera's still and a web page. Any
-  other picture is held for the render it was made in alone and made again
-  at the next, where the graph kept it while memory allowed: a picture a
-  built-in app drew (what that costs is the making: the second table of "On
-  a board" below),
-  and a photo under any other placement, which is decoded
-  again at every render, and from an address that answers another photo
-  each time is another photo at every render, not every 900 seconds.
+  program's; a frame that stays awake loses it when memory runs so short
+  that its interpreter is let go, where the graph's cache, held outside the
+  interpreter, stayed). A picture a cached node makes is kept for the
+  cache's life as the graph kept it ("A cached photo"): a photo under any
+  placement, a QR code, a camera's still, a web page, and any picture a
+  built-in app or a module made. What is not kept is listed there: a photo
+  with a color profile of its own and a module's fetch straight into the
+  canvas are made again at every render.
 - **A camera that gives no picture** is said in `videoFrame`'s words, which
   are why (ffmpeg's own last line, "the video did not answer in time", the
   guard's refusal), under "No picture from the camera."; the node said how
@@ -614,15 +634,17 @@ side by side until the graph's runtime left; the numbers are from then.
   (`frameos.placeImage`'s `part`) and of double from the graph's node:
   where a row or a column's weight fell on a step it is one 256th off, a
   level or two in a channel of some pixels. Most views are the same pixels.
-- **One cached photo in rooms of two sizes, or placed two ways** (and a
-  cached still or page the same: one a room's size and placement). The
-  graph's cache held the picture its first node took (on a device, and for
-  a local picture anywhere, the one decoded into that node's room) and
+- **One cached photo covering rooms of two sizes, or covering one room and
+  placed another way in the next** (and a cached still or page the same).
+  The graph's cache held the picture its first node took (on a device, and
+  for a local picture anywhere, the one decoded into that node's room) and
   placed that same picture in every other room: enlarged and cropped again
   in a larger one, a covering crop where another node contained it. The app
-  makes each room's own: the right picture in each, and one fetch a room's
-  size and placement where the graph made one (from an address that
-  answers another photo each time, another photo in each).
+  makes a covered room's own for each size, and one more for every other
+  placement together: the right picture in each, and one fetch each where
+  the graph made one (from an address that answers another photo each
+  time, another photo in each). Rooms that all place it another way than
+  `cover` share the one picture, as the graph's did.
 - **A color or gradient asked for its picture.** A graph's color or
   gradient wired into an image node painted the image node's room itself;
   the app paints a clear picture of the room's size and places it: the

@@ -944,6 +944,21 @@
       ]
     },
     {
+      "name": "keepImage",
+      "signatures": [
+        {
+          "doc": [
+            "Keeps a picture this render made (frameos.picture's, a fetch's without keep, one drawn into) for later renders,",
+            "as a fetch with { keep: true } keeps one: nothing is copied, hasImage and releaseImage are its too, and what is",
+            "drawn into it later stays in it. False where it cannot stay: the canvas of the render, or a large picture on a",
+            "device short of memory, which is then made again when it is wanted (FrameOS 2026.12.3+)."
+          ],
+          "args": [{"name": "image", "kind": "image", "ts": "FrameOSImageRef | { image: FrameOSImageRef | null } | null"}],
+          "returns": {"kind": "boolean", "ts": "boolean"}
+        }
+      ]
+    },
+    {
       "name": "placeImage",
       "signatures": [
         {
@@ -1058,7 +1073,7 @@
         {
           "doc": [
             "Draws SVG (JSX: <line>, <circle>, <path>, <polyline>, <g>, an <svg viewBox>; or markup) into a canvas, over what",
-            "is there. Also into a picture fetchImage or loadAssetImage returned this render and did not keep, and into the",
+            "is there. Also into a picture fetchImage or loadAssetImage returned this render or the app keeps, and into the",
             "canvas of this render (frameos.canvas()), before the app returns it (FrameOS 2026.12.3+): a caption over a photo,",
             "drawn where the photo is, with no second canvas. There JSX in a <div> is a UI, laid out over the whole picture by",
             "its classes (a band along the bottom, the caption in it); its handlers do nothing. With a box the content is drawn",

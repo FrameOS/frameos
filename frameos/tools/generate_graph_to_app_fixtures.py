@@ -866,15 +866,14 @@ case("a download over a color, contained by a field",
            [flow("render", "back"), flow("back", "image"), wire("there", "image", "image"), wire("how", "image", "placement")]),
      frame=(200, 120), photo=True)
 
-# (Kept as it covers its room, it is no picture to contain there: under any other placement the picture is made
-# again, which an address that answers another each time would show. docs/graph-to-app.md "What differs".)
+# (Kept as it covers its room, a picture of the room's size, it is no picture to contain there: contained, the photo
+# is fetched once more and kept whole, and each is there when its placement comes back.)
 case("a download kept by its node's cache, covering its room and then contained in it",
      scene("keptPlacements", "Kept", [field("how", "string", "cover")], {},
            [RENDER, fill("back", "#203040"), image("image"), state("how", "how"),
             app("there", "data/downloadImage", {"url": "https://photos.test/one.jpg"}, cache=KEPT)],
            [flow("render", "back"), flow("back", "image"), wire("there", "image", "image"), wire("how", "image", "placement")]),
      frame=(200, 120), photo=True,
-     device="the picture is made again to be contained, and a device decodes it into its room: the graph placed the one its cache held",
      steps=[{"event": "render"}, {"event": "setSceneState", "payload": {"state": {"how": "contain"}}}, {"event": "render"},
             {"event": "setSceneState", "payload": {"state": {"how": "cover"}}}, {"event": "render"}])
 
@@ -915,6 +914,79 @@ case("a module's photo kept by its node's cache",
            [RENDER, image("image", "cover"), app("photo", "photo", {"url": ANOTHER}, cache=KEPT)],
            [flow("render", "image"), wire("photo", "image", "image")]),
      frame=(200, 120), photo=True, steps=RENDERS(3))
+
+# Under any other placement the photo is kept whole (no larger than covers its room) and its image node places it
+# at every render, as the graph's cache held the picture its image node placed: from an address that answers
+# another picture each time it is the one picture while the cache holds.
+case("a download kept by its node's cache, contained: the picture it had, from an address that answers another each time",
+     scene("keptContained", "Kept", [], {},
+           [RENDER, fill("back", "#203040"), image("image", "contain"), app("there", "data/downloadImage", {"url": ANOTHER}, cache=KEPT)],
+           [flow("render", "back"), flow("back", "image"), wire("there", "image", "image")]),
+     frame=(200, 120), photo=True, steps=RENDERS(3))
+
+case("a download kept by its node's cache, centered and the one picture of its scene",
+     scene("keptCentered", "Kept", [], {},
+           [RENDER, image("image", "center"), app("there", "data/downloadImage", {"url": ANOTHER}, cache=KEPT)],
+           [flow("render", "image"), wire("there", "image", "image")]),
+     frame=(200, 120), photo=True, steps=RENDERS(3))
+
+case("a module's photo kept by its node's cache, contained",
+     scene("keptModuleContained", "Kept", [], {"photo": photo},
+           [RENDER, image("image", "contain"), app("photo", "photo", {"url": ANOTHER}, cache=KEPT)],
+           [flow("render", "image"), wire("photo", "image", "image")]),
+     frame=(200, 120), photo=True, steps=RENDERS(3))
+
+case("a download kept by its node's cache, contained in two cells of different sizes: the one photo in both",
+     scene("keptContainedRooms", "Kept", [], {},
+           [RENDER, app("split", "render/split", {"columns": "2", "width_ratios": "1 2"}), image("left", "contain"), image("right", "contain"),
+            app("there", "data/downloadImage", {"url": ANOTHER}, cache=KEPT)],
+           [flow("render", "split"), cell("split", "left", 1, 1), cell("split", "right", 1, 2),
+            wire("there", "left", "image"), wire("there", "right", "image")]),
+     frame=(150, 60), photo=True, steps=RENDERS(2))
+
+# A node's name is a comment in the app: every character that ends a line of JavaScript there is a space
+# (a carriage return, U+2028 and U+2029 as well as a new line), or the rest of the name would be code.
+case("a node's name with every kind of line end in it",
+     scene("namedLines", "Named", [], {},
+           [RENDER, app("back", "render/color", {"color": "#204060"}, name="one\rtwo\u2028three\u2029four\nfive")],
+           [flow("render", "back")]))
+
+# A picture a node made that is no fetch of its own (a resize, one a module drew) is kept as it is
+# (frameos.keepImage), as the graph's cache held it: the node behind it is not asked again while the cache holds.
+ONLY_TIME = {"enabled": True, "durationEnabled": True, "duration": "900"}
+case("a resize kept by its node's cache: the download behind it is made once",
+     scene("keptResize", "Kept", [], {},
+           [RENDER, fill("back", "#203040"), image("image", "center"),
+            app("small", "data/resizeImage", {"width": "90", "height": "70", "scalingMode": "cover"}, cache=ONLY_TIME),
+            app("there", "data/downloadImage", {"url": ANOTHER})],
+           [flow("render", "back"), flow("back", "image"), wire("small", "image", "image"), wire("there", "small", "image")]),
+     frame=(200, 120), photo=True, steps=RENDERS(3))
+
+# A cache that keys on its inputs keys a picture among them by its size: another picture of the same size is no
+# new input, and the first resize stands (the download itself is asked at every render, for the key).
+case("a resize whose cache keys on its inputs: another picture of the same size is the one it had",
+     scene("keptResizeKeyed", "Kept", [], {},
+           [RENDER, fill("back", "#203040"), image("image", "center"),
+            app("small", "data/resizeImage", {"width": "90", "height": "70", "scalingMode": "cover"}, cache=KEPT),
+            app("there", "data/downloadImage", {"url": ANOTHER})],
+           [flow("render", "back"), flow("back", "image"), wire("small", "image", "image"), wire("there", "small", "image")]),
+     frame=(200, 120), photo=True, steps=RENDERS(3))
+
+PAINTED = """let made = 0
+export function get(app, context) {
+  made += 1
+  const p = frameos.picture(60, 40, '#102030')
+  frameos.draw(p, `<svg xmlns="http://www.w3.org/2000/svg" width="60" height="40" viewBox="0 0 60 40">` +
+    `<rect width="${made * 12}" height="40" fill="#ffcc00"/></svg>`)
+  return p
+}
+"""
+painted = {"sources": {"app.ts": PAINTED, "config.json": cfg("Painted")}}
+case("a picture a module drew, kept by its node's cache",
+     scene("keptPainted", "Kept", [], {"painted": painted},
+           [RENDER, fill("back", "#203040"), image("image", "center"), app("painted", "painted", cache=ONLY_TIME)],
+           [flow("render", "back"), flow("back", "image"), wire("painted", "image", "image")]),
+     frame=(120, 80), steps=RENDERS(3))
 
 case("a local picture kept by its node's cache while the file changes",
      over_ground(local("there", cache=KEPT, path="$ASSETS/sun.png", order="alphabetical"), "cover", name="keptLocal"),

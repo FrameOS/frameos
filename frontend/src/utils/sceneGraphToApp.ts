@@ -217,9 +217,12 @@ export const init = (module, a) => {
     code: `// A photo fetched while a node's cache makes its value (cached: \`keeping\`)
 // is one the runtime keeps for the app (keep: true), so the renders the
 // cache holds draw it with nothing decoded, as the graph's cache held the
-// picture its node made: under cover a picture of the room's size, and for
+// picture its node made: under cover a picture of the room's size, for
 // a view that moves over a photo (\`bounds\`: zoomPan) the photo whole at
-// the size the view is cut from. \`keptNow\` is that picture, or -1 when
+// the size the view is cut from, and under any other placement the photo
+// whole, no larger than covers the room, which the image node places at
+// every render (kept: what the graph's cache held of a photo its image
+// node placed). \`keptNow\` is that picture, or -1 when
 // there was no room to keep one: the photo is fetched as without a cache
 // then, and the node does not ask again. A fetch that failed is not made
 // twice.
@@ -230,6 +233,7 @@ const keepFor = (call, what, o, w, h, more) => {
   return p || (r && r.error && r.error.indexOf('no room') != 0) ? r : undefined
 }
 const keeps = (o) => keeping && !keptNow && !(o && (o.keep || o.fit || o.box || o.whole || o.colors))
+const keptAs = (call, what, o, w, h) => keepFor(call, what, o, w, h, fitNow == 'cover' ? { fit: 'cover' } : { whole: true })
 `,
   },
   frameosFor: {
@@ -244,9 +248,9 @@ const keeps = (o) => keeping && !keptNow && !(o && (o.keep || o.fit || o.box || 
 const withFit = (o) =>
   !fitNow || fitNow == 'stretch' || (o && (o.fit || o.keep)) ? o : { ...o, fit: fitNow }
 const fetching = (call, what, o) => {
-  if (fitNow == 'cover' && keeps(o)) {
+  if (fitNow && keeps(o)) {
     const s = SCALED ? app.frame.scale || 1 : 1
-    const r = keepFor(call, what, o, Math.round(context.imageWidth * s), Math.round(context.imageHeight * s), { fit: 'cover' })
+    const r = keptAs(call, what, o, Math.round(context.imageWidth * s), Math.round(context.imageHeight * s))
     if (r !== undefined) return r
   }
   return call(what, withFit(o))
@@ -287,10 +291,10 @@ const fetching = (call, what, o, id) => {
     if (!(o && o.keep)) api.canvas()
     return call(what, o)
   }
-  if (fitNow == 'cover' && keeps(o)) {
+  if (keeps(o)) {
     const [, , w, h] = here()
     const s = SCALED ? app.frame.scale || 1 : 1
-    const r = keepFor(call, what, o, Math.round(w * s), Math.round(h * s), { fit: 'cover' })
+    const r = keptAs(call, what, o, Math.round(w * s), Math.round(h * s))
     if (r !== undefined) return r
   }
   if (lone) return call(what, fitNow == 'stretch' || (o && o.fit) ? o : { ...o, fit: fitNow })
@@ -1305,20 +1309,30 @@ export const match = (...want) => {
     needs: ['base'],
     code: `// A node's cache: its value while its seconds, its expression's value and its
 // inputs (each when the node keys on it) say it is still good. It goes with
-// the interpreter. A picture the runtime holds for one render is good for
-// that render (\`pass\`): one picture for every node that takes it, as the
-// graph handed them the one it kept, and made again at the next. One a fetch
-// put straight into its node's room of the canvas (\`placed\`) is no picture
-// to hand on. A photo the runtime keeps for the app (keep) is good for the
-// renders the cache is, for the node that took it (its fit and room: \`own\`),
+// the interpreter. A picture is kept for the renders the cache is, as the
+// graph's cache held the picture its node made: a photo the runtime kept
+// for the app as it was fetched (keep), and any other picture the node made
+// (one a module drew, a resize's, a fetch decoded apart) kept as it is
+// (frameos.keepImage: nothing is copied). It is the picture of whoever took
+// it (\`own\`): a room of a size under cover, and one for every other taker,
+// the one its first asked for, as the graph's cache kept one. It is good
 // while it is still there: the runtime lets the oldest go when an app keeps
-// many, or memory is short. It goes before the next is made. A cache that is
+// many, and keeps none a device has no room for. Such a picture is good for
+// the render it was made in (\`pass\`): one picture for every node that takes
+// it, and made again at the next. One a fetch put straight into its node's
+// room of the canvas (\`placed\`) is no picture to hand on or to keep. A kept
+// picture goes before the next is made. A cache that is
 // still good while its picture is not held has the node make the same value
 // again (\`again\`: Local Image then loads the photo it showed and does not
 // step on), and keeps the time the first was made: the program's
 // remakingCachedValue. A node whose kept photo was not its value (a module
 // that draws it in a UI of its own) is not asked to keep one again.
 const kept = {}
+// The key of a node's inputs: as JSON, and a picture among them by its size
+// alone (the graph's cache keyed an image so: another picture of the same
+// size is no new input).
+export const keyOf = (inputs) =>
+  JSON.stringify(inputs, (name, v) => (v != null && v.__frameosType == 'imageRef' ? [v.width, v.height] : v))
 export const cached = (id, seconds, expr, key, make, fit) => {
   let k = kept[id]
   const now = Date.now()
@@ -1327,10 +1341,10 @@ export const cached = (id, seconds, expr, key, make, fit) => {
     (expr === undefined || k.expr === expr) &&
     (key === undefined || k.key === key) &&
     (seconds == null || now <= k.at + seconds * 1000)
-  // Who takes it: a placement in a room of a size (rooms of one size share
-  // their picture), or any node that asks for it whole at a size (the graph
-  // kept the one its first such node asked for).
-  const taker = bounds && bounds[2] === id ? 'whole' : fit + '/' + (room ? room[2] + 'x' + room[3] : '')
+  // Who takes it: under cover a room of a size (rooms of one size share
+  // their picture), and any other taker the picture as it is, which its
+  // image node places (the graph kept the one its first such node asked for).
+  const taker = fit != 'cover' || (bounds && bounds[2] === id) ? 'whole' : fit + '/' + (room ? room[2] + 'x' + room[3] : '')
   if (k) {
     // (A kept photo that was not the node's value was drawn in the render it was made in.)
     if (k.loose && k.loose[0] != pass) {
@@ -1358,11 +1372,13 @@ export const cached = (id, seconds, expr, key, make, fit) => {
   }
   const ref = value != null && value.__frameosType == 'imageRef'
   k.held = ref && value.id === mine
-  if (k.held) k.own[taker] = value
-  else if (mine) {
+  if (!k.held && mine) {
     k.plain = true
     if (mine > 0) k.loose = [pass, mine]
   }
+  // A picture of this render that is the node's value: kept as it is.
+  if (!k.held && ref && value.id !== placed && api.keepImage(value)) k.held = true
+  if (k.held) k.own[taker] = value
   k.value = value
   k.pass = ref && !k.held ? (value.id === placed ? -1 : pass) : 0
   return value
@@ -1701,7 +1717,8 @@ export function graphToApp(scene: any): GraphToAppResult {
   const label = (node: GraphNode): string => {
     const name = typeof node.data.name === 'string' && node.data.name ? `"${node.data.name}" ` : ''
     const what = node.type === 'app' ? node.keyword : node.type + (node.keyword ? ' ' + node.keyword : '')
-    return `// ${name}(${what})`.replace(/\n/g, ' ')
+    // (Every character that ends a line of JavaScript, or the name's rest would be code.)
+    return `// ${name}(${what})`.replace(/[\n\r\u2028\u2029]/g, ' ')
   }
   const fn = (name: string, statements: string[]): string =>
     `function ${name}() {\n${statements
@@ -1761,7 +1778,7 @@ export function graphToApp(scene: any): GraphToAppResult {
     if (cache.inputEnabled === true && inputs) {
       return (
         `const value_${node.n} = (${params}) => {\n  const inputs = ${inputs}\n` +
-        `  return ${use('cached')}(${node.n}, ${seconds}, ${expr}, JSON.stringify(inputs), ${made('inputs')}${params ? `, ${params}` : ''})\n}`
+        `  return ${use('cached')}(${node.n}, ${seconds}, ${expr}, G.keyOf(inputs), ${made('inputs')}${params ? `, ${params}` : ''})\n}`
       )
     }
     return `const value_${node.n} = (${params}) => ${use('cached')}(${node.n}, ${seconds}, ${expr}, undefined, ${made(inputs)}${params ? `, ${params}` : ''})`
