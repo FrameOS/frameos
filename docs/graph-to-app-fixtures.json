@@ -147,6 +147,130 @@
       ]
     },
     {
+      "name": "a code node saved with a comma and a semicolon after its JavaScript",
+      "frame": {
+        "width": 64,
+        "height": 48
+      },
+      "scene": {
+        "id": "tests/graph-to-app/codeTail",
+        "name": "Tail",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [
+          {
+            "name": "count",
+            "label": "count",
+            "type": "integer",
+            "value": "7"
+          }
+        ],
+        "apps": {
+          "bar": {
+            "sources": {
+              "app.ts": "export function get(app, context) {\n  const W = context.imageWidth\n  const H = context.imageHeight\n  const n = Number(app.config.width) || 0\n  return frameos.svg(\n    `<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${W}\" height=\"${H}\" viewBox=\"0 0 ${W} ${H}\">` +\n      `<rect width=\"${W}\" height=\"${H}\" fill=\"${app.config.back}\"/>` +\n      `<rect x=\"0\" y=\"4\" width=\"${n}\" height=\"${H - 8}\" fill=\"${app.config.color}\"/></svg>`\n  )\n}\n",
+              "config.json": "{\"name\": \"Bar\", \"category\": \"data\", \"version\": \"1.0.0\", \"fields\": [{\"name\": \"width\", \"type\": \"integer\", \"value\": \"10\"}, {\"name\": \"color\", \"type\": \"color\", \"value\": \"#ffcc00\"}, {\"name\": \"back\", \"type\": \"color\", \"value\": \"#102030\"}], \"output\": [{\"name\": \"value\", \"type\": \"image\"}]}"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "stretch"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "bar",
+            "type": "app",
+            "data": {
+              "config": {
+                "back": "#202020"
+              },
+              "keyword": "bar"
+            }
+          },
+          {
+            "id": "count",
+            "type": "state",
+            "data": {
+              "keyword": "count"
+            }
+          },
+          {
+            "id": "double",
+            "type": "code",
+            "data": {
+              "code": "",
+              "codeJS": "  n * 2 ,\n ; ",
+              "codeArgs": [
+                {
+                  "name": "n",
+                  "type": "integer"
+                }
+              ],
+              "codeOutputs": [
+                {
+                  "name": "value",
+                  "type": "integer"
+                }
+              ]
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>image",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "bar>image.image",
+            "source": "bar",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          },
+          {
+            "id": "count>double:n",
+            "source": "count",
+            "sourceHandle": "fieldOutput",
+            "target": "double",
+            "targetHandle": "codeField/n",
+            "type": "codeNodeEdge"
+          },
+          {
+            "id": "double>bar.width",
+            "source": "double",
+            "sourceHandle": "fieldOutput",
+            "target": "bar",
+            "targetHandle": "fieldInput/width"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
       "name": "a snippet written on an edge",
       "frame": {
         "width": 64,
@@ -9634,6 +9758,108 @@
       ]
     },
     {
+      "name": "a cached node that failed is asked again at the next render, and kept from then",
+      "frame": {
+        "width": 120,
+        "height": 80
+      },
+      "fails": true,
+      "scene": {
+        "id": "tests/graph-to-app/keptLate",
+        "name": "Kept",
+        "settings": {
+          "execution": "interpreted",
+          "refreshInterval": 3600,
+          "backgroundColor": "#000000"
+        },
+        "fields": [],
+        "apps": {
+          "late": {
+            "sources": {
+              "app.ts": "let asked = 0\nexport function get() {\n  asked += 1\n  if (asked == 1) throw new Error('not yet')\n  const p = frameos.picture(60, 40, '#102030')\n  frameos.draw(p, `<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"60\" height=\"40\" viewBox=\"0 0 60 40\">` +\n    `<rect width=\"${asked * 12}\" height=\"40\" fill=\"#ffcc00\"/></svg>`)\n  return p\n}\n",
+              "config.json": "{\"name\": \"Late\", \"category\": \"data\", \"version\": \"1.0.0\", \"fields\": [], \"output\": [{\"name\": \"value\", \"type\": \"image\"}]}"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "render",
+            "type": "event",
+            "data": {
+              "keyword": "render"
+            }
+          },
+          {
+            "id": "back",
+            "type": "app",
+            "data": {
+              "config": {
+                "color": "#203040"
+              },
+              "keyword": "render/color"
+            }
+          },
+          {
+            "id": "image",
+            "type": "app",
+            "data": {
+              "config": {
+                "placement": "center"
+              },
+              "keyword": "render/image"
+            }
+          },
+          {
+            "id": "late",
+            "type": "app",
+            "data": {
+              "config": {},
+              "cache": {
+                "enabled": true,
+                "durationEnabled": true,
+                "duration": "900"
+              },
+              "keyword": "late"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "render>back",
+            "source": "render",
+            "sourceHandle": "next",
+            "target": "back",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "back>image",
+            "source": "back",
+            "sourceHandle": "next",
+            "target": "image",
+            "targetHandle": "prev"
+          },
+          {
+            "id": "late>image.image",
+            "source": "late",
+            "sourceHandle": "fieldOutput",
+            "target": "image",
+            "targetHandle": "fieldInput/image"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "event": "render"
+        },
+        {
+          "event": "render"
+        },
+        {
+          "event": "render"
+        }
+      ]
+    },
+    {
       "name": "a local picture kept by its node's cache while the file changes",
       "frame": {
         "width": 120,
@@ -18866,7 +19092,7 @@
     }
   ],
   "sums": {
-    "from": "3e50bdc8",
-    "as": "38f21305"
+    "from": "8f32d540",
+    "as": "a040c6ac"
   }
 }

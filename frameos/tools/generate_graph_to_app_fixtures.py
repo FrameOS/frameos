@@ -184,6 +184,14 @@ case("a state field and a code node into an app's fields",
            [flow("render", "image"), wire("bar", "image", "image"), arg("count", "double", "n"),
             wire("double", "bar", "width"), wire("tint", "bar", "color")]))
 
+# The editor has saved some code nodes with a comma or a semicolon after their JavaScript: no expression once it
+# is a function's body, so they go, as the runtime that ran graphs took them off (the store's Haiku of the hour).
+case("a code node saved with a comma and a semicolon after its JavaScript",
+     scene("codeTail", "Tail", [field("count", "integer", "7")], {"bar": bar},
+           [RENDER, image(), app("bar", "bar", {"back": "#202020"}), state("count", "count"),
+            code("double", "  n * 2 ,\n ; ", [("n", "integer")], "integer")],
+           [flow("render", "image"), wire("bar", "image", "image"), arg("count", "double", "n"), wire("double", "bar", "width")]))
+
 case("a snippet written on an edge",
      scene("inline", "Inline", [field("count", "integer", "9")], {"bar": bar},
            [RENDER, image(), app("bar", "bar")],
@@ -987,6 +995,25 @@ case("a picture a module drew, kept by its node's cache",
            [RENDER, fill("back", "#203040"), image("image", "center"), app("painted", "painted", cache=ONLY_TIME)],
            [flow("render", "back"), flow("back", "image"), wire("painted", "image", "image")]),
      frame=(120, 80), steps=RENDERS(3))
+
+# A cached node that threw has nothing to keep: it is asked again at the next render, as the graph asked it, and
+# what it makes then is kept (the third render is the second's picture).
+LATE = """let asked = 0
+export function get() {
+  asked += 1
+  if (asked == 1) throw new Error('not yet')
+  const p = frameos.picture(60, 40, '#102030')
+  frameos.draw(p, `<svg xmlns="http://www.w3.org/2000/svg" width="60" height="40" viewBox="0 0 60 40">` +
+    `<rect width="${asked * 12}" height="40" fill="#ffcc00"/></svg>`)
+  return p
+}
+"""
+late = {"sources": {"app.ts": LATE, "config.json": cfg("Late")}}
+case("a cached node that failed is asked again at the next render, and kept from then",
+     scene("keptLate", "Kept", [], {"late": late},
+           [RENDER, fill("back", "#203040"), image("image", "center"), app("late", "late", cache=ONLY_TIME)],
+           [flow("render", "back"), flow("back", "image"), wire("late", "image", "image")]),
+     frame=(120, 80), steps=RENDERS(3), fails=True)
 
 case("a local picture kept by its node's cache while the file changes",
      over_ground(local("there", cache=KEPT, path="$ASSETS/sun.png", order="alphabetical"), "cover", name="keptLocal"),

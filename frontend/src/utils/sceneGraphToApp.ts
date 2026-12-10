@@ -1363,12 +1363,21 @@ export const cached = (id, seconds, expr, key, make, fit) => {
   keptNow = 0
   let value
   let mine
+  let made = false
   try {
     value = make(again)
+    made = true
   } finally {
     mine = keptNow
     keeping = was
     keptNow = before
+    // A node that threw is asked again at the next render, as the graph
+    // asked it: nothing of it is kept, and what it kept before goes.
+    if (!made) {
+      for (const t in k.own) api.releaseImage(k.own[t])
+      if (mine > 0) api.releaseImage({ id: mine })
+      delete kept[id]
+    }
   }
   const ref = value != null && value.__frameosType == 'imageRef'
   k.held = ref && value.id === mine
@@ -1424,9 +1433,13 @@ function lit(value: any): string {
   return JSON.stringify(value === undefined ? null : value)
 }
 
-/** A code node's JavaScript as it is kept. */
+/**
+ * A code node's JavaScript as it is kept. The editor has saved some with a
+ * comma or a semicolon after them, which is no expression once it is a
+ * function's body: those go, as the runtime that ran graphs took them off.
+ */
 function codeSnippet(data: any): string {
-  if (typeof data.codeJS === 'string') return data.codeJS
+  if (typeof data.codeJS === 'string') return data.codeJS.replace(/[\s,;]+$/, '').replace(/^\s+/, '')
   if (typeof data.code === 'string') return data.code
   return ''
 }
