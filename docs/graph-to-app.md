@@ -10,7 +10,9 @@ to run: the same scene with no nodes, its `app` an app made from what the
 nodes and edges said, calling the public `frameos` API as any app does. It
 is what `docs/greenfield.md` calls **the lowering** (step 1.6's proposal,
 step 1.7's route), and why the graph's runtime could leave a frame without
-the graphs people have going with it.
+the graphs people have going with it. A graph that is exactly the three
+nodes a scene that is one app stands for is written as that scene, its app
+as it was ("A graph that is one app").
 
 "Lowered" in scene-apps.md is the other direction: a one-app scene as the
 three nodes a runtime before 2026.12.3 reads.
@@ -148,6 +150,40 @@ test_graph_to_app.nim ("an app that several nodes run") holds a module two
 nodes share to the pixels of a module each. A board asks room for an app's
 copies only where the converter may write them (`graphAppBytes`, "Written on
 a frame").
+
+### A graph that is one app
+
+A graph that is exactly the three nodes a scene that is one app stands for
+([scene-apps.md](scene-apps.md) "The graph it stands for": `sceneAppNodes`
+/ `sceneAppEdges`, which `test_scene_app.nim` holds to the same pixels and
+log lines) is written as that scene: its `app` the app's key, its `apps`
+that one app as it was, no helpers and no glue, and everything else of the
+scene (`settings`, `fields`, `eventMap`, …) as it was; its fields are the
+scene's, read as `app.state`, as they were. This is the one place anything
+takes a graph for one app by its shape (the owner's call, 2026-12-10): the
+converter's alone, never a runtime's or a plane's, and exactly, by what the
+graph does as the converter reads it (`standsForOneApp`):
+
+- a `render` event, the app and `render/image`, and no other node: the
+  event's data its keyword alone, the app's its keyword and an empty config,
+  the image node's `placement: "stretch"` and a `blendMode` of `normal` or
+  none (the same node: the converter blends nothing for either);
+- `render` → image (`next` → `prev`) and app → image (`fieldOutput` →
+  `fieldInput/image`), and no other edge;
+- the ids, the places on the diagram and the edges' types are the editor's
+  and count for nothing; a node's `name` counts (it is in every log line of
+  the app, `nodeName`), and so does anything else on a node's data.
+
+Of the SenseCAP Indicator's 25 saved graphs, 16 are such a scene (the
+desktops' bars, Windows 98, the Scene store, the JSX samples), each about
+5 KB of helpers and glue lighter; Form showcase's app node has a name, and
+it stays a written graph. With apps written once too, that set is 660 KB
+written where it was 739 KB (the graphs themselves are 649 KB). Six cases
+of the corpus and 24 graphs of `e2e/scenes` are such scenes, and replay the
+record and render the same pictures. Such a scene says nothing of itself
+(no `written`: it is the app as it was), so a plane that reads it back
+finds it by the scene it sends, which is the same (`exact` in
+`frame_sync.py`), and it is in no sum of the corpus.
 
 ### A picture's placement
 

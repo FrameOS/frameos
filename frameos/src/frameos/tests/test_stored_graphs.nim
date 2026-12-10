@@ -22,7 +22,10 @@ import ../interpreter
 let fixtures = parseJson(readFile("../docs/graph-to-app-fixtures.json"))
 
 proc stamp(written: JsonNode): JsonNode =
-  ## What a written app says it was written from: config.json's `written`.
+  ## What a written app says it was written from: config.json's `written`;
+  ## nil for a graph written as the one app it stands for, which says nothing
+  ## of itself and is in no sum.
+  if written["app"].getStr() != "scene": return nil
   parseJson(written["apps"]["scene"]["sources"]["config.json"].getStr())["written"]
 
 proc fold(stamps: seq[string]): string =
@@ -58,6 +61,7 @@ suite "the converter in the frame's QuickJS":
         echo "not written: ", item["name"].getStr()
         continue
       let said = stamp(parseJson(text))
+      if said.isNil: continue
       fromSums.add said["from"].getStr()
       asSums.add said["as"].getStr()
       names.add item["name"].getStr()

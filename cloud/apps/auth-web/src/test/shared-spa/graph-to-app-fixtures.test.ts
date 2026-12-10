@@ -11,7 +11,13 @@ import {
   GRAPH_TO_APP_FIRST_RUNTIME,
   graphToApp,
 } from '../../../../../../frontend/src/utils/sceneGraphToApp'
-import { SCENE_APP_FIRST_RUNTIME, sceneAppKey, sceneNodes } from '../../../../../../frontend/src/utils/sceneApp'
+import {
+  SCENE_APP_FIRST_RUNTIME,
+  sceneAppEdges,
+  sceneAppKey,
+  sceneAppNodes,
+  sceneNodes,
+} from '../../../../../../frontend/src/utils/sceneApp'
 import { sceneAppConfigProblem, withAppPermissions } from '../../../../../../frontend/src/utils/sceneAccess'
 import { sceneNeedsForScene } from '../../../../../../frontend/src/utils/sceneNeeds'
 
@@ -32,16 +38,25 @@ describe('docs/graph-to-app-fixtures.json', () => {
       expect(problems).toEqual([])
       // The graph handed in is left as it was.
       expect(JSON.stringify(graph)).toBe(before)
-      // A scene that is one app, the app its own.
-      expect(sceneAppKey(scene)).toBe(GRAPH_APP_KEY)
-      expect(scene.nodes).toBeUndefined()
-      expect(scene.edges).toBeUndefined()
-      expect(Object.keys(scene.apps)).toEqual([GRAPH_APP_KEY])
-      expect(sceneAppConfigProblem(scene)).toBeNull()
       // Everything but the graph and its apps is the scene's still.
       for (const key of Object.keys(graph)) {
         if (!['nodes', 'edges', 'apps', 'app'].includes(key)) expect(scene[key]).toEqual(graph[key])
       }
+      expect(scene.nodes).toBeUndefined()
+      expect(scene.edges).toBeUndefined()
+      if (scene.app !== GRAPH_APP_KEY) {
+        // A graph that is exactly the three nodes a scene that is one app
+        // stands for is that scene, its app as it was.
+        expect(sceneNodes(graph).length).toBe(3)
+        expect(sceneAppKey(scene)).toBe(scene.app)
+        expect(scene.apps).toEqual({ [scene.app]: graph.apps[scene.app] })
+        expect(graphToApp(JSON.parse(before)).scene).toEqual(scene)
+        return
+      }
+      // A scene that is one app, the app its own.
+      expect(sceneAppKey(scene)).toBe(GRAPH_APP_KEY)
+      expect(Object.keys(scene.apps)).toEqual([GRAPH_APP_KEY])
+      expect(sceneAppConfigProblem(scene)).toBeNull()
       const sources = scene.apps[GRAPH_APP_KEY].sources
       expect(typeof (sources['app.ts'] ?? sources['app.tsx'])).toBe('string')
       expect(typeof sources['graph.ts']).toBe('string')
@@ -90,10 +105,11 @@ describe('docs/graph-to-app-fixtures.json', () => {
       }
       return ('0000000' + h.toString(16)).slice(-8)
     }
-    const stamps: { from: string; as: string }[] = fixtures.written.map(
-      (testCase: { scene: unknown }) =>
-        JSON.parse(graphToApp(testCase.scene).scene.apps[GRAPH_APP_KEY].sources['config.json']).written
-    )
+    // (A graph written as the one app it stands for says nothing of itself and is in no sum.)
+    const stamps: { from: string; as: string }[] = fixtures.written
+      .map((testCase: { scene: unknown }) => graphToApp(testCase.scene).scene)
+      .filter((scene: any) => scene.app === GRAPH_APP_KEY)
+      .map((scene: any) => JSON.parse(scene.apps[GRAPH_APP_KEY].sources['config.json']).written)
     // Stale after a change to the converter: python3 frameos/tools/generate_graph_to_app_fixtures.py
     expect({
       from: fold(stamps.map((stamp) => stamp.from)),
@@ -109,6 +125,49 @@ describe('docs/graph-to-app-fixtures.json', () => {
       for (const problem of problems) expect(problem.message.length).toBeGreaterThan(0)
     })
   }
+})
+
+// The converter's one look at a graph's shape (docs/graph-to-app.md "A graph
+// that is one app"): exactly the three nodes a scene that is one app stands
+// for, by what they do, and nothing looser.
+describe('a graph that is one app', () => {
+  const app = { sources: { 'app.tsx': 'export function get() { return null }\n', 'config.json': '{"name": "Clock"}' } }
+  const oneApp = { id: 'clock', name: 'Clock', app: 'clock', apps: { clock: app }, settings: { refreshInterval: 60 } }
+  const graphOf = (change: (graph: any) => void = () => {}): any => {
+    const graph: any = { ...JSON.parse(JSON.stringify(oneApp)), nodes: sceneAppNodes('clock'), edges: sceneAppEdges() }
+    delete graph.app
+    change(graph)
+    return graph
+  }
+
+  it('is written as that scene, its app as it was', () => {
+    expect(graphToApp(graphOf()).scene).toEqual(oneApp)
+    // Its ids, places and edge types are the editor's; the image node blending as it does unsaid is the same node.
+    const drawn = graphOf((graph) => {
+      graph.nodes = graph.nodes.map((node: any, i: number) => ({ ...node, id: `n${i}`, position: { x: i, y: i } }))
+      graph.edges = [
+        { id: 'a', source: 'n0', target: 'n2', sourceHandle: 'next', targetHandle: 'prev' },
+        { id: 'b', source: 'n1', target: 'n2', sourceHandle: 'fieldOutput', targetHandle: 'fieldInput/image' },
+      ]
+      graph.nodes[2].data.config.blendMode = 'normal'
+    })
+    expect(graphToApp(drawn).scene).toEqual(oneApp)
+  })
+
+  it('is a graph for anything else', () => {
+    const others = [
+      graphOf((graph) => (graph.nodes[1].data.name = 'The clock')),
+      graphOf((graph) => (graph.nodes[1].data.config = { size: 3 })),
+      graphOf((graph) => (graph.nodes[2].data.config.placement = 'contain')),
+      graphOf((graph) => (graph.nodes[2].data.config.blendMode = 'multiply')),
+      graphOf((graph) => (graph.nodes[2].data.config.offsetX = 4)),
+      graphOf((graph) => (graph.nodes[0].data.keyword = 'button')),
+      graphOf((graph) => graph.nodes.push({ id: 'log', type: 'app', data: { keyword: 'data/log', config: {} } })),
+      graphOf((graph) => (graph.edges[0].targetHandle = 'next')),
+      graphOf((graph) => graph.edges.pop()),
+    ]
+    for (const graph of others) expect(graphToApp(graph).scene?.app).toBe(GRAPH_APP_KEY)
+  })
 })
 
 describe('an app that several nodes run', () => {

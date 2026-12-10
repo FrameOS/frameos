@@ -1564,7 +1564,8 @@ doc = {
 
 # `sums`: what the converter says of every `written` graph in turn (the
 # `written` of each app's config.json), folded into one number for the
-# graphs it was given and one for the files it wrote. The planes run the
+# graphs it was given and one for the files it wrote. A graph written as the
+# one app it stands for says nothing of itself and is left out. The planes run the
 # converter in node and a frame in its QuickJS (frameos/graph_to_app.nim):
 # each runner folds its own and must get these, so the two write the same
 # app, and the runtime's tests run the app a plane sends. Stale after any
@@ -1581,9 +1582,10 @@ const fold = (stamps) => {
     for (const half of [stamp.slice(0, 8), stamp.slice(8)]) h = (Math.imul(h, 31) + parseInt(half, 16)) >>> 0
   return ('0000000' + h.toString(16)).slice(-8)
 }
-const stamps = JSON.parse(readFileSync(0, 'utf8')).map(
-  (scene) => JSON.parse(graphToApp(scene).scene.apps[GRAPH_APP_KEY].sources['config.json']).written
-)
+const stamps = JSON.parse(readFileSync(0, 'utf8'))
+  .map((scene) => graphToApp(scene).scene)
+  .filter((scene) => scene.app === GRAPH_APP_KEY)
+  .map((scene) => JSON.parse(scene.apps[GRAPH_APP_KEY].sources['config.json']).written)
 process.stdout.write(JSON.stringify({ from: fold(stamps.map((s) => s.from)), as: fold(stamps.map((s) => s.as)) }))
 """
 

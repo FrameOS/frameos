@@ -455,10 +455,17 @@ suite "docs/graph-to-app-fixtures.json":
       let app = answer["scene"]
       check app.kind == JObject
       if app.kind != JObject: continue
-      # A scene that is one app: no nodes, its app one of its own.
+      # A scene that is one app: no nodes, its app one of its own. A graph
+      # that is exactly the three nodes such a scene stands for is that scene,
+      # its app as it was (docs/graph-to-app.md "A graph that is one app").
       check not app.hasKey("nodes")
-      check app["app"].getStr() == "scene"
-      check app["apps"]["scene"]["sources"].hasKey("config.json")
+      let key = app["app"].getStr()
+      if key != "scene":
+        check graph["nodes"].len == 3
+        check app["apps"].len == 1
+        check app["apps"][key] == graph["apps"][key]
+      else:
+        check app["apps"]["scene"]["sources"].hasKey("config.json")
       check app["id"] == graph["id"]
       check app{"fields"} == graph{"fields"}
       check app{"settings"} == graph{"settings"}

@@ -83,10 +83,35 @@ def test_every_graph_of_the_corpus_is_written_and_every_refused_one_stays():
         # The scene's own keys stay: its id, name, settings and fields.
         for key in ("id", "name", "settings", "fields"):
             assert scene.get(key) == original.get(key)
-        config = json.loads(scene["apps"][scene["app"]]["sources"]["config.json"])
-        assert isinstance(config.get("permissions"), list)
+        if scene["app"] == "scene":
+            config = json.loads(scene["apps"]["scene"]["sources"]["config.json"])
+            assert isinstance(config.get("permissions"), list)
+        else:
+            # A graph that is exactly the three nodes a scene that is one app
+            # stands for is that scene, its app as it was.
+            assert scene["apps"] == {scene["app"]: original["apps"][scene["app"]]}
     for scene, original in zip(sent[len(WRITTEN) :], REFUSED):
         assert scene is given[len(WRITTEN) + REFUSED.index(original)]
+
+
+@needs_node
+def test_a_graph_that_is_one_app_is_sent_as_that_app():
+    """The converter's one look at a graph's shape (docs/graph-to-app.md "A
+    graph that is one app"): the three nodes `scene_nodes` gives a scene that
+    is one app are that scene again, and anything else is a graph."""
+    from app.utils.scene_app import scene_edges, scene_nodes
+
+    graph = {**copy.deepcopy(ONE_APP), "nodes": scene_nodes(ONE_APP), "edges": scene_edges(ONE_APP)}
+    del graph["app"]
+    [sent] = graphs_as_apps([graph])
+    assert sent == ONE_APP
+    named = copy.deepcopy(graph)
+    named["nodes"][1]["data"]["name"] = "Clock"
+    contained = copy.deepcopy(graph)
+    contained["nodes"][2]["data"]["config"]["placement"] = "contain"
+    for other in (named, contained):
+        [sent] = graphs_as_apps([other])
+        assert sent["app"] == "scene"
 
 
 @needs_node

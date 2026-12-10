@@ -24,7 +24,10 @@ handlers run on taps and keys, and the scene's fields are what it reads from
 `app.state`, as in the graph it stands for.
 
 The scene says it is one app. Nothing takes a graph for one app by its
-shape: a scene with nodes is its nodes.
+shape: a scene with nodes is its nodes. The one exception is the converter's
+alone: a graph that is exactly the three nodes below is written as the scene
+it stands for ([graph-to-app.md](graph-to-app.md) "A graph that is one
+app"); no runtime and no plane looks at a graph's shape.
 
 **It is the only kind of scene a runtime runs.** Since 2026.12.3 a scene
 with nodes is written as such a scene wherever it is met, by `graphToApp`
