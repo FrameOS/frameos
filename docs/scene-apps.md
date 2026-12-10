@@ -355,7 +355,7 @@ What a node did for such an app, the app does:
   shows it and its need is `video`, not `linux`. What differs: RTSP goes
   over TCP (the app let FFmpeg try UDP first), and a failure is the app's
   throw, painted like any;
-- `render/zoomPan` over a picture is `frameos.placeImage(picture, { part })`
+- `render/zoomPan` over a picture is `frameos.placeImage(null, picture, { part })`
   each render: the picture kept whole, a little larger than the canvas
   (`loadAssetImage(file, { keep: true, whole: true, width, height })`), and
   the view the app's arithmetic from the clock (the zoom, the pan, the

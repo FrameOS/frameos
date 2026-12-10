@@ -4090,10 +4090,24 @@ proc refId(ctx: ptr JSContext, v: JSValueConst): int {.noinline.} =
   result = (if jsIsObject(inner): optNum(ctx, inner, "id") else: optNum(ctx, v, "id")).int
   JS_FreeValue(ctx, inner)
 
+type
+  NumOption = tuple[name: cstring, default: float32]
+  WordOption = tuple[name, default: cstring]
+
+proc readNums(ctx: ptr JSContext, o: JSValueConst, fields: openArray[NumOption], into: var openArray[float32]) {.noinline.} =
+  ## The numbers `fields` names off `o`, in their order, each its default
+  ## where it is none: one loop for every call, not a reader a field.
+  for i, f in fields:
+    into[i] = optNum(ctx, o, f.name, f.default)
+
+proc readWords(ctx: ptr JSContext, o: JSValueConst, fields: openArray[WordOption], into: var openArray[string]) {.noinline.} =
+  ## The same for text.
+  for i, f in fields:
+    into[i] = optStr(ctx, o, f.name, $f.default)
+
 type PaintCall = enum
   ## `jsPaint`'s first argument, which the prelude binds: the call.
-  pcDraw = "draw", pcClear = "clear", pcFade = "fade", pcText = "text", pcSplitBox = "splitBox",
-  pcPicture = "picture", pcCopyImage = "copyImage", pcPlaceImage = "placeImage", pcQrImage = "qrImage"
+  pcDraw, pcClear, pcFade, pcText, pcSplitBox, pcPicture, pcCopyImage, pcPlaceImage, pcQrImage
 
 proc paintDraw(e: JsAppEvalEnv, ctx: ptr JSContext, a1, content, o: JSValueConst): JSValue =
   ## `frameos.draw(target, content, {box, autoFit})`: SVG drawn into the
@@ -4184,24 +4198,26 @@ proc paintText(e: JsAppEvalEnv, ctx: ptr JSContext, a1, a2: JSValueConst): JSVal
   let image = target.image
   try:
     let config = e.owner.frameConfig
+    const
+      Words: array[8, WordOption] = [("text".cstring, "".cstring), ("richText", "disabled"), ("position", "center"),
+        ("vAlign", "middle"), ("font", ""), ("fontColor", "#ffffff"), ("borderColor", "#000000"),
+        ("overflow", "fit-bounds")]
+      Nums: array[5, NumOption] = [("offsetX".cstring, 0'f32), ("offsetY", 0), ("padding", 10), ("fontSize", 32),
+        ("borderWidth", 2)]
+    var
+      w: array[8, string]
+      n: array[5, float32]
+    readWords(ctx, o, Words, w)
+    readNums(ctx, o, Nums, n)
     let opts = TextRenderOptions(
-      text: optStr(ctx, o, "text"),
-      richTextMode: optStr(ctx, o, "richText", "disabled"),
-      position: optStr(ctx, o, "position", "center"),
-      vAlign: optStr(ctx, o, "vAlign", "middle"),
-      padding: optNum(ctx, o, "padding", 10),
-      font: optStr(ctx, o, "font"),
-      fontColor: parseHtmlColor(optStr(ctx, o, "fontColor", "#ffffff")),
-      fontSize: optNum(ctx, o, "fontSize", 32),
-      borderColor: parseHtmlColor(optStr(ctx, o, "borderColor", "#000000")),
-      borderWidth: optNum(ctx, o, "borderWidth", 2).int,
-      overflow: optStr(ctx, o, "overflow", "fit-bounds"),
-      assetsPath: config.assetsPath,
+      text: w[0], richTextMode: w[1], position: w[2], vAlign: w[3], padding: n[2], font: w[4],
+      fontColor: parseHtmlColor(w[5]), fontSize: n[3], borderColor: parseHtmlColor(w[6]), borderWidth: n[4].int,
+      overflow: w[7], assetsPath: config.assetsPath,
       # A canvas the app made is in its own pixels, as its boxes are.
       scale: if target.own: nodeRenderScale(e.owner.scene, config) else: 1.0)
     let
-      offsetX = optNum(ctx, o, "offsetX")
-      offsetY = optNum(ctx, o, "offsetY")
+      offsetX = n[0]
+      offsetY = n[1]
     if image.isNil:
       let scale = e.runtime.jsxScale(e.owner)
       let size = e.roomSize(b[2] * scale + 0.5, b[3] * scale + 0.5)
@@ -4229,9 +4245,13 @@ proc paintSplitBox(e: JsAppEvalEnv, ctx: ptr JSContext, o: JSValueConst): JSValu
   optRect(ctx, o, "box", b)
   let
     scale = e.runtime.jsxScale(e.owner)
-    grid = SplitGrid(rows: optNum(ctx, o, "rows", 1).int, columns: optNum(ctx, o, "columns", 1).int,
-      gap: optStr(ctx, o, "gap"), margin: optStr(ctx, o, "margin"),
-      widthRatios: optStr(ctx, o, "widthRatios"), heightRatios: optStr(ctx, o, "heightRatios"))
+    grid = block:
+      const Words: array[4, WordOption] = [("gap".cstring, "".cstring), ("margin", ""), ("widthRatios", ""),
+        ("heightRatios", "")]
+      var w: array[4, string]
+      readWords(ctx, o, Words, w)
+      SplitGrid(rows: optNum(ctx, o, "rows", 1).int, columns: optNum(ctx, o, "columns", 1).int,
+        gap: w[0], margin: w[1], widthRatios: w[2], heightRatios: w[3])
     boxed = b[2] > 0 and b[3] > 0
     left = if boxed: int(b[0] * scale + 0.5) else: 0
     top = if boxed: int(b[1] * scale + 0.5) else: 0
@@ -4286,19 +4306,22 @@ proc paintPlaceImage(e: JsAppEvalEnv, ctx: ptr JSContext, a1, picture, o: JSValu
   let into = target.image
   if into.isNil or target.base.bufferPointer == source.bufferPointer:
     return jsNull(ctx)
-  let
-    fit = optStr(ctx, o, "fit")
-    autoFit = optFlag(ctx, o, "autoFit", true)
-  if fit.len > 0:
+  const
+    Words: array[2, WordOption] = [("fit".cstring, "".cstring), ("blend", "")]
+    Nums: array[2, NumOption] = [("offsetX".cstring, 0'f32), ("offsetY", 0)]
+  var
+    w: array[2, string]
+    n: array[2, float32]
+  readWords(ctx, o, Words, w)
+  readNums(ctx, o, Nums, n)
+  let autoFit = optFlag(ctx, o, "autoFit", true)
+  if w[0].len > 0:
     try:
       if not given:
         e.context.fitByApp = true
-      let
-        blend = blendOf(optStr(ctx, o, "blend"))
-        offsetX = optNum(ctx, o, "offsetX").int
-        offsetY = optNum(ctx, o, "offsetY").int
-      if not autoFit: scaleAndDrawImage(into, source, fit, offsetX, offsetY, blend)
-      else: placeImage(into, source, e.owner.scene, fit, offsetX, offsetY, blend)
+      let blend = blendOf(w[1])
+      if not autoFit: scaleAndDrawImage(into, source, w[0], n[0].int, n[1].int, blend)
+      else: placeImage(into, source, e.owner.scene, w[0], n[0].int, n[1].int, blend)
     except CatchableError as err:
       e.drawingFailed("placeImage", err)
       return jsNull(ctx)
@@ -4331,22 +4354,25 @@ proc paintPicture(e: JsAppEvalEnv, ctx: ptr JSContext, call: PaintCall, a1, a2: 
       let source = e.runtime.images.getOrDefault(refId(ctx, a1), nil)
       if source.isNil:
         return jsNull(ctx)
-      let
-        rotate = optNum(ctx, a2, "rotate")
-        opacity = optNum(ctx, a2, "opacity", 1)
-      image = if rotate != 0: rotatedImage(source, rotate) else: source.copy()
-      if opacity != 1:
-        applyOpacity(image, opacity)
+      const Nums: array[2, NumOption] = [("rotate".cstring, 0'f32), ("opacity", 1)]
+      var n: array[2, float32]
+      readNums(ctx, a2, Nums, n)
+      image = if n[0] != 0: rotatedImage(source, n[0]) else: source.copy()
+      if n[1] != 1:
+        applyOpacity(image, n[1])
     else:
       # No color is one at no opacity: a clear picture.
+      const Nums: array[3, NumOption] = [("width".cstring, 0'f32), ("height", 0), ("opacity", 1)]
+      var n: array[3, float32]
+      readNums(ctx, a1, Nums, n)
       let
         color = optStr(ctx, a1, "color")
-        size = e.roomSize(optNum(ctx, a1, "width"), optNum(ctx, a1, "height"))
+        size = e.roomSize(n[0], n[1])
       image = filledImage(size.w, size.h, parseHtmlColor(if color.len > 0: color else: "#000"),
-        if color.len > 0: optNum(ctx, a1, "opacity", 1) else: 0)
+        if color.len > 0: n[2] else: 0)
     return jsonToJS(ctx, e.runtime.storeTransientImageJson(image))
   except CatchableError as err:
-    e.drawingFailed($call, err)
+    e.drawingFailed(if call == pcCopyImage: "copyImage" else: "picture", err)
     return jsNull(ctx)
 
 proc paintQrImage(e: JsAppEvalEnv, ctx: ptr JSContext, text, o: JSValueConst): JSValue =
@@ -4362,17 +4388,21 @@ proc paintQrImage(e: JsAppEvalEnv, ctx: ptr JSContext, text, o: JSValueConst): J
   ## access key it takes (utils/url.nim frameLink), drawn and never handed
   ## to the app as text. `keep`: kept for later renders, as a photo is.
   try:
+    const
+      Words: array[3, WordOption] = [("link".cstring, "".cstring), ("color", "#000000"), ("background", "#ffffff")]
+      Nums: array[6, NumOption] = [("size".cstring, 0'f32), ("module", 0), ("padding", 1), ("finderRadius", 0),
+        ("moduleRadius", 0), ("moduleGap", 0)]
+    var
+      w: array[3, string]
+      n: array[6, float32]
+    readWords(ctx, o, Words, w)
+    readNums(ctx, o, Nums, n)
     let
-      link = optStr(ctx, o, "link")
-      size = optNum(ctx, o, "size")
-      module = optNum(ctx, o, "module")
       code =
-        if link == "control" or link == "image": frameLink(e.owner.frameConfig, link == "control", primaryIpAddress())
+        if w[0] == "control" or w[0] == "image": frameLink(e.owner.frameConfig, w[0] == "control", primaryIpAddress())
         else: valueText(ctx, text)
-      image = qrPicture(code, if size != 0: size elif module != 0: module else: 4, size == 0,
-        optNum(ctx, o, "padding", 1).int, parseHtmlColor(optStr(ctx, o, "color", "#000000")),
-        parseHtmlColor(optStr(ctx, o, "background", "#ffffff")), optNum(ctx, o, "finderRadius"),
-        optNum(ctx, o, "moduleRadius"), optNum(ctx, o, "moduleGap"))
+      image = qrPicture(code, if n[0] != 0: n[0] elif n[1] != 0: n[1] else: 4, n[0] == 0, n[2].int,
+        parseHtmlColor(w[1]), parseHtmlColor(w[2]), n[3], n[4], n[5])
     return jsonToJS(ctx,
       if optFlag(ctx, o, "keep", false): e.runtime.storeKeptImageJson(e.owner, image)
       else: e.runtime.storeTransientImageJson(image))
@@ -4380,6 +4410,7 @@ proc paintQrImage(e: JsAppEvalEnv, ctx: ptr JSContext, text, o: JSValueConst): J
     e.drawingFailed("qrImage", err)
     return jsNull(ctx)
 
+{.push boundChecks: off, rangeChecks: off.} # each index read after its length; `n` checked by hand
 proc jsPaint(ctx: ptr JSContext, args: seq[JSValue]): JSValue {.nimcall.} =
   ## Every call that draws into a picture or makes one, as one native: the
   ## prelude binds the call (PaintCall) and the app's arguments follow as it
@@ -4422,13 +4453,14 @@ proc jsPaint(ctx: ptr JSContext, args: seq[JSValue]): JSValue {.nimcall.} =
       target.drewIn(0, 0, target.image.width, target.image.height)
       nimBoolToJS(ctx, true)
     except CatchableError as err:
-      e.drawingFailed($call, err)
+      e.drawingFailed(if call == pcFade: "fade" else: "clear", err)
       nimBoolToJS(ctx, false)
   of pcText: e.paintText(ctx, a1, a2)
   of pcSplitBox: e.paintSplitBox(ctx, a1)
   of pcPicture, pcCopyImage: e.paintPicture(ctx, call, a1, a2)
   of pcPlaceImage: e.paintPlaceImage(ctx, a1, a2, a3)
   of pcQrImage: e.paintQrImage(ctx, a1, a2)
+{.pop.}
 
 include frameos/js_runtime/js_video
 

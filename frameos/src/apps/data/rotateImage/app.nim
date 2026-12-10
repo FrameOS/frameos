@@ -30,5 +30,5 @@ proc get*(self: App, context: ExecutionContext): Image =
     return originalImage
 
   # The turn itself is utils/image rotatedImage: an app's own
-  # frameos.picture(picture, {rotate}) is made by the same call.
+  # frameos.copyImage(picture, {rotate}) is made by the same call.
   rotatedImage(originalImage, self.appConfig.rotationDegree)
