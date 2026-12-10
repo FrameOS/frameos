@@ -733,10 +733,14 @@ side by side until the graph's runtime left; the numbers are from then.
   | renderColorImage (a color asked for as a picture the size of the canvas) | 107 | 486 | 83 | 415 |
 
   All six pairs put the same packed picture on the panel. The start is the
-  interpreter's again (40 to 90 ms). The renders after it differ by the two
-  bullets above: a cached New image is made again (dataNewImage: three small
-  ones, 70 ms; dataNewImageNext: one the size of the canvas with a split
-  drawn into it, 200 ms), and a color or gradient asked for its picture is a
+  interpreter's again (40 to 90 ms). The renders after it differed by the
+  two bullets above: a cached New image was made again then (dataNewImage:
+  three small ones, 70 ms; dataNewImageNext: one the size of the canvas with
+  a split drawn into it, 200 ms). It is kept now (`frameos.keepImage`, "A
+  cached photo"), and the two draw again in 575 and 343 ms where the graph
+  took 564 and 339 (2026-12-10, the image of 43e106708, each graph converted
+  on the board, three times, medians; they start in 784 and 626). And a
+  color or gradient asked for its picture is a
   picture placed (placing one the size of the canvas is 260 ms on this
   board, in a graph too: it is most of dataNewImageNext's 339). A photo an
   app fetches, placed under cover, contain, center and stretch, in a cell
@@ -783,10 +787,11 @@ side by side until the graph's runtime left; the numbers are from then.
   program did not. The one difference is the last row, the cache bullet
   above with a photo in it: the graph's cache held the photo (a picture of
   its own of the canvas's size, 1.5 MB here, while memory allowed) and the
-  next render drew it in 405 ms, where the app decodes the same photo again
-  (1,662). A photo node's cache is on unless the scene turns it off, so
-  this is every converted photo scene that renders more often than its
-  cache lasts (a clock over a photo): the next table.
+  next render drew it in 405 ms, where the app decoded the same photo again
+  (1,662). It is kept now as the graph kept it: on 2026-12-10 (the image of
+  43e106708, the graph converted on the board, three times, medians)
+  localKept started in 2,019 ms and drew again in 406. The next table has
+  the rest.
 
   **A cached photo, a view and a resize**, the same board (2026-12-09,
   three times each in turn, this branch's image), B.jpg (1200x800) from
@@ -817,12 +822,32 @@ side by side until the graph's runtime left; the numbers are from then.
   (the same decode: the times follow each other), and a scene starts 0.1 to
   0.2 s later as an app: its interpreter and the helpers' compile. Nothing
   crashed, ran out of memory or lost an interpreter.
-  **A contained photo is still decoded at every render** (2,217 ms where
-  the graph's cache answered in 370): a kept picture is the room's size
-  and says nothing of where in it the photo is. What closes it is the
-  kept picture placed by its photo's own rectangle (`placeImage` with the
-  `part` the contained photo takes), which is one more fixture of pixels
-  to hold to the graph's and is not written.
+
+  A contained photo was decoded again at every render when this was
+  measured (2,217 ms where the graph's cache answered in 370). It is kept
+  now the way the graph kept it, a clear picture of the room's size the
+  photo is decoded into (`into`), and so is a stretched one; a centered one
+  is kept whole and placed. The same board on 2026-12-10, the image of
+  43e106708 (no graph runtime in it: each graph converted on the board when
+  it starts), three times each, medians, the graph's numbers from the
+  table above:
+
+  | Scene | App, start | App, again | Graph, again | PSRAM free |
+  |---|---|---|---|---|
+  | keptContain | 2,530 | 372 | 370 | 3,975 K |
+  | keptStretch (stretched over the canvas) | 2,657 | 393 | | 3,965 K |
+  | keptCenter (centered at its own size) | 2,434 | 344 | | 4,190 K |
+  | keptCover | 2,486 | 153 | 394 | 4,675 K |
+  | keptAlone | 2,457 | 131 | 374 | 4,678 K |
+  | zoomKept | 2,229 | 135 | 139 | 4,118 K |
+
+  A contained or stretched photo now holds what the graph held (a picture
+  of four bytes a pixel, the canvas's size) and draws again in the graph's
+  time; it starts about 0.13 s later than the graph's (the interpreter, as
+  above) and 0.18 s later than the app that decoded it straight into the
+  canvas, which is the copy the graph made too. Nothing crashed, ran out
+  of memory or lost an interpreter, and every third render was the same
+  picture (the panel skipped it).
 
   **A QR code**, the same board (2026-12-09, three times each in turn,
   this branch's image), over a color, in the middle; the render line's
