@@ -25,32 +25,10 @@ proc clearTransientInputs(self: App) =
 
 proc render*(self: App, context: ExecutionContext, image: Image) =
   try:
-    let blendMode = case self.appConfig.blendMode:
-      of "normal": NormalBlend
-      of "overwrite": OverwriteBlend
-      of "darken": DarkenBlend
-      of "multiply": MultiplyBlend
-      of "color-burn": ColorBurnBlend
-      of "lighten": LightenBlend
-      of "screen": ScreenBlend
-      of "color-dodge": ColorDodgeBlend
-      of "overlay": OverlayBlend
-      of "soft-light": SoftLightBlend
-      of "hard-light": HardLightBlend
-      of "difference": DifferenceBlend
-      of "exclusion": ExclusionBlend
-      of "hue": HueBlend
-      of "saturation": SaturationBlend
-      of "color": ColorBlend
-      of "luminosity": LuminosityBlend
-      of "mask": MaskBlend
-      of "inverse-mask": SubtractMaskBlend
-      of "exclude-mask": ExcludeMaskBlend
-      else: NormalBlend
-    # The draw itself is utils/place_image: a scene that is one app is drawn
-    # by the same call (interpreter.runSceneApp).
+    # The draw itself is utils/place_image: a scene that is one app and an
+    # app's own frameos.placeImage are drawn by the same call.
     placeImage(image, self.appConfig.image, self.scene, self.appConfig.placement,
-      self.appConfig.offsetX, self.appConfig.offsetY, blendMode)
+      self.appConfig.offsetX, self.appConfig.offsetY, blendOf(self.appConfig.blendMode), context.fitByApp)
   except Exception as e:
     let message = &"Error rendering image: {e.msg}"
     self.logError(message)

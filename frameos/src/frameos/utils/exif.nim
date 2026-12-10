@@ -340,6 +340,23 @@ proc exifSummary*(exif: JsonNode): string =
     parts.add(shot.join(" "))
   parts.join(" · ")
 
+proc readExifHead*(path: string): string =
+  ## First 256KB of a JPEG file: enough for the EXIF segment without
+  ## re-reading whole multi-megabyte files.
+  let lowerPath = path.toLowerAscii()
+  if not (lowerPath.endsWith(".jpg") or lowerPath.endsWith(".jpeg")):
+    return ""
+  var file: File
+  if not open(file, path):
+    return ""
+  defer: file.close()
+  try:
+    result = newString(ExifScanBytes)
+    let bytesRead = file.readBuffer(addr result[0], result.len)
+    result.setLen(max(bytesRead, 0))
+  except CatchableError:
+    result = ""
+
 proc mergeParsedExif*(metadata: JsonNode, data: string) =
   ## Merge parseExif fields and a summary into an app metadata object.
   ## Keys already present under metadata["exif"] (e.g. from exiftool) win.

@@ -1261,7 +1261,7 @@ export const defaultKeyboardLayout = 'us'
 
 /** `context` keys per JavaScript sandbox. */
 export const codeContextKeys: readonly string[] = ["event", "payload", "loopIndex", "loopKey", "hasImage", "imageWidth", "imageHeight", "round"]
-export const appContextKeys: readonly string[] = ["event", "payload", "loopIndex", "loopKey", "hasImage", "nextSleep", "image", "imageWidth", "imageHeight", "targetWidth", "targetHeight", "targetFit", "round"]
+export const appContextKeys: readonly string[] = ["event", "payload", "loopIndex", "loopKey", "hasImage", "nextSleep", "image", "imageWidth", "imageHeight", "targetWidth", "targetHeight", "targetFit", "round", "repainting"]
 
 /** Ambient declarations for the Monaco editors: event names and payloads. */
 export const eventTypeDeclarations = `/** What each built-in scene event carries in \`context.payload\` (docs/events.md). */
@@ -1389,4 +1389,6 @@ export const appContextMembers = `  /** The name of the event this run is handli
   targetFit?: string;
   /** Whether this app draws a round panel's whole canvas: only the circle inside it shows and takes touches, so keep what matters inside that circle (docs/scene-guide.md "Round panels"). False in a window, a split's cell or a layout's hole, and on every other panel; undefined before FrameOS 2026.11.15. */
   round?: boolean;
+  /** Whether this scene is drawn again before it is due (a split's panel nothing kept a copy of, a window uncovered on a desktop): show what was shown, and move no slideshow on (2026.12.3+). */
+  repainting?: boolean;
 `

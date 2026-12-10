@@ -2,7 +2,7 @@
 
 Most scenes are one JSX or JavaScript app drawn whole: a `render` event, the
 app, and `render/image` stretching the app's picture over the canvas. Such a
-scene is written as the app it is, and of the repo's 169 sample scenes 165
+scene is written as the app it is, and all of the repo's 169 sample scenes
 are ([The samples](#the-samples)):
 
 ```json
@@ -124,7 +124,7 @@ scene reads `app.state`.
 
 ## The samples
 
-A sample that is one app is written as one: 165 of the 169 scenes under
+A sample that is one app is written as one: all 169 scenes under
 `repo/scenes`, and the playground's Welcome. 100 of them were exactly the
 graph above. 11 were that graph with the scene's state wired into the app's
 own fields by state nodes (Color cycling, Countdown, DVD Logo Bounce,
@@ -343,9 +343,10 @@ What a node did for such an app, the app does:
   frame reads, and any other is asked of the storage `"files"`
   (`{ storage: "files" }` on those two calls, an app's `"files"`
   permission: Local Image's own, read off the code by a save like every
-  other, and a Raspberry Pi's alone). What an app does not hear is
-  `repainting`: a panel of a split repainted with no copy kept shows the
-  next picture;
+  other, and a Raspberry Pi's alone). A scene drawn again before it is due
+  (a panel of a split repainted with no copy kept) is `context.repainting`
+  to an app (2026.12.3+), which the node read off its scene to show the
+  picture it showed; the two samples do not ask yet, and show the next;
 - `data/rstpSnapshot` (a camera's still, by FFmpeg) is
   `frameos.videoFrame(url, { fit, timeout })` (docs/video.md): the same
   FFmpeg behind the same guard on the URL, asked for one frame at the
@@ -354,6 +355,21 @@ What a node did for such an app, the app does:
   shows it and its need is `video`, not `linux`. What differs: RTSP goes
   over TCP (the app let FFmpeg try UDP first), and a failure is the app's
   throw, painted like any;
+- `data/chromiumScreenshot` (a web page's picture, by a headless Chromium)
+  is `frameos.screenshot(url, { persistSession })`, for an app whose
+  permissions have `"shell"`. The call IS the app's capture
+  (`apps/data/chromiumScreenshot` `capture`, one proc for the node and the
+  call): the browser's install, its sandbox rule, the guard on the URL and
+  on every host the page asks for. What held the built-in app holds the
+  call: both planes read `frameos.screenshot(` and `frameos.screenshot?.(`
+  as `"shell"` (a save writes the list from the code, `sceneAccess.ts`; one
+  detection: the flag is the scene's need `linux`), so the cloud pushes no such
+  scene, the Scene store on a frame installs none, and the frame's own
+  guard on what a cloud sends refuses a scene with an app that asks
+  (`cloud/scene_guard.nim`, which reads the file the grant is read from).
+  An app that does not ask is given nothing. It answers `{ image: null,
+  error }` where the node kept the canvas or drew its error, and `null`
+  where no browser runs;
 - `render/zoomPan` over a picture is `frameos.placeImage(picture, { part })`
   each render: the picture kept whole, a little larger than the canvas
   (`loadAssetImage(file, { keep: true, whole: true, width, height })`), and
@@ -364,7 +380,7 @@ What a node did for such an app, the app does:
   `frameos.remember` and the picture is read again when it is gone.
 
 A sample that calls what a runtime before it does not have says so in its
-`template.json` (`frameosVersion`: these twenty-six say 2026.12.3), and where it
+`template.json` (`frameosVersion`: these twenty-seven say 2026.12.3), and where it
 can it still draws there: the Emergency card leaves its codes out without
 `frameos.qr`, and a photo whose `fit` an older runtime does not read is
 asked of its server at the canvas's size and shape (the galleries, Google
@@ -379,9 +395,7 @@ its default: a test's knob (`seed`, `msPerRender`, a clock's `at`), set by a
 test or by the node of a scene written as a graph for it
 (`e2e/scenes/pixelToys.json`, `jsxSquareKitchenSink.json`).
 
-A new sample is written this way. The one that is still a graph runs a
-browser on a Raspberry Pi, which no app can do yet: a screenshot of a web
-page (Chromium Screenshot).
+A new sample is written this way: none is a graph any more.
 
 Where a sample goes straight to a device, it goes as that device's runtime
 reads it: a plane's install is lowered at the push like any scene, the
@@ -487,4 +501,4 @@ the render check goes through the same lowering as a frame.
    samples as written runs the AI evals;
 2. a backend's own zip export (a template, a frame's scenes) is as stored:
    an older backend that imports one holding a scene that is one app reads
-   it as empty. Most of the repo's own samples are such scenes now.
+   it as empty. All of the repo's own samples are such scenes now.

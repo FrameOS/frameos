@@ -256,6 +256,10 @@ when defined(testing):
   type ContextDownloadHook* = proc(url: string, maxBytes: int, target: Image,
     fit: ScaledDecodeFit, boundWidth: int, boundHeight: int): tuple[image: Image, data: string]
   var contextDownloadHook*: ContextDownloadHook = nil
+  var contextDownloadIntoKept* = false
+    ## A fetch that keeps its picture at a size hands the hook the kept
+    ## picture as its target, as a device's download decodes into it (a test
+    ## whose stub decodes as a device does); without it the hook has none.
 
 proc downloadImageWithDataForContext*(self: AppRoot, context: ExecutionContext, url: string,
     maxBytes = 0, headers: seq[SimpleHttpHeader] = @[], fallbackWidth = 0,

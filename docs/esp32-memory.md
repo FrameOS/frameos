@@ -1106,6 +1106,20 @@ free too), the boot's pick of a scene (`activate_from_index`: 2 KB, off
 the main task's 8 KB stack) and a backend set read in pieces (2 KB,
 `fos_cold_calloc`).
 
+## An out of memory with no words (2026-12-10)
+
+QuickJS writes an error's message and its stack as strings once the error
+is made, out of 4 KB blocks of its own. An "out of memory" raised with less
+than a block to spare has neither: an `InternalError` with no message and
+no stack, which the log read as `JS app get failed: JavaScript error`.
+Which allocation is the one refused is a matter of bytes: a host test whose
+app fills its 2 MB said "out of memory" for months and "JavaScript error"
+the day the prelude left the refused one 1,721 bytes to spare. Such an
+error is named for what it is where the exception is read
+(`jsExceptionDetails` in `js_runtime/runtime.nim`: no message, no stack
+string, an `InternalError`; one a script throws has its stack), so the log
+says `out of memory` and whose ceiling it was as for any other.
+
 ## Boot and render costs
 
 Same bench frame, for context when weighing "do less at boot" ideas:

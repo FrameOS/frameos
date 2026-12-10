@@ -190,16 +190,20 @@
   the editor, and a save, a preview and the AI get the scene as written.
   "Main app" in the scene settings (temporary) picks which of a scene's apps
   is the scene, or none for a diagram; a diagram made one app loses its
-  nodes. The samples that are one app are written so (168 of 169, the doc's
+  nodes. Every sample is one app, written so (169 of 169, the doc's
   "The samples"), and so is a new one: `app` and no nodes, its fields the
   scene's, read from `app.state`, a feed or a clock that fed the picture a
   module of the app (its cache `frameos.remember`), an event node its
   `onEvent`, `render/text` the app's own text, a photo placed by the app
   (`fetchImage`'s `fit`, a caption `frameos.draw` over it, a QR code
-  `frameos.qr`: docs/jsx-ui.md "A photo that is the picture"); a sample is a
-  graph only while it needs what an app cannot do yet (a browser run on a
-  Pi for a screenshot: the doc has it; a camera's snapshot is
-  `frameos.videoFrame`, no shell command). A
+  `frameos.qr`: docs/jsx-ui.md "A photo that is the picture"), a camera's
+  snapshot `frameos.videoFrame` (no shell command), a web page's screenshot
+  `frameos.screenshot` (the Chromium screenshot app's own capture, for an
+  app whose permissions have `"shell"`: read off the call by both planes,
+  never pushed by the cloud, and refused by the frame's guard on what a
+  cloud sends, `cloud/scene_guard.nim`, which reads the list the runtime
+  grants from; a new process an app may start goes the same way: one
+  capture shared with a built-in app, a grant, the guard). A
   JavaScript app's `"files"` permission (pictures anywhere on a Pi) is read
   off its code like the others, `storage: "files"` on `listAssets` or
   `loadAssetImage`: a list written by hand does not outlive a save. Both
@@ -218,6 +222,30 @@
   `scene_store_linux.nim` and `fos_store.c`: keep the two alike). The scene
   guide teaches the form to the scene AIs. The browser flasher sends a
   standalone board its samples by the release it writes (`scenesForRelease`).
+
+## An app paints what the built-in apps painted: `docs/jsx-ui.md` "The canvas of the render"
+
+- An app can do on the public `frameos` API what a graph of built-in apps
+  does: paint the canvas of the render (`frameos.canvas()`), a room at a
+  time, with calls that ARE the built-in apps' code, never a second copy:
+  `frameos.text` is the Text app's `run` (`utils/text.nim` `drawTextIn`),
+  `frameos.split` the Split app's cells (`utils/split_cells.nim`),
+  `frameos.picture` New image's `filledImage`, `frameos.placeImage` Render
+  Image's `utils/place_image.nim` (placements, offsets, blend modes, the fit
+  on the rectangle drawn), `frameos.qrImage` the QR Code app's picture
+  (`utils/image.nim` `qrPicture`), a camera's still `frameos.videoFrame` and
+  a web page `frameos.screenshot`. A rule of text, of a grid or of a
+  placement changes in that one place, and `test_canvas_natives.nim` holds
+  each call to its app. **The frame's own address in a QR code is the
+  runtime's to write** (`link`, `utils/url.nim` `frameLink`): it holds the
+  frame's access key, so no call hands it to a scene's JavaScript as text.
+- An app that takes the canvas places the panel's automatic fit itself
+  (`ExecutionContext.fitByApp`: a picture where it is placed, text and fills
+  left as drawn). A picture an app keeps for later renders is the runtime's
+  (`keep`, `frameos.keepImage`, `hasImage`, `releaseImage`), held to the
+  memory rules a graph's cache had: what a picture's size is held to and
+  which rectangle is fitted show on a board, never on a host with the fit off
+  and memory to spare, so a test of them runs as a board too.
 
 ## Scene events: the contract is `docs/events-contract.json`
 

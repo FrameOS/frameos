@@ -364,6 +364,16 @@ proc stillArgs*(source: VideoSource, at: float, width, height: int, fit: VideoFi
     "-vf", fitFilter(width, height, fit),
     "-f", "rawvideo", "-pix_fmt", pixels.pixFmt, "pipe:1"]
 
+proc wholeStillArgs*(source: VideoSource, at: float, waitMs = 0): seq[string] =
+  ## One frame `at` seconds in at the video's own size, as a BMP on stdout:
+  ## raw pixels would not say what size they are.
+  result = @["-hide_banner", "-loglevel", "error", "-nostdin", "-nostats"]
+  result.add source.inputArgs(waitMs)
+  if at > 0.001:
+    result.add @["-ss", formatFloat(at, ffDecimal, 3)]
+  result.add @["-i", source.input, "-an", "-sn", "-dn", "-frames:v", "1",
+    "-f", "image2", "-c:v", "bmp", "pipe:1"]
+
 # ------------------------------------------------- the ISP path (video/isp.nim)
 
 const

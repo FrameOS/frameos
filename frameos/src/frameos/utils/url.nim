@@ -89,6 +89,18 @@ proc authenticatedFrameUrl*(config: FrameConfig, path: string, requireWriteAcces
   if shouldIncludeAccessKey:
     result &= (if path.contains("?"): "&" else: "?") & "k=" & config.frameAccessKey
 
+proc frameLink*(config: FrameConfig, control: bool, ipAddress: string): string =
+  ## The link a code of the frame's own address holds (the QR Code app's
+  ## "Frame Control URL" and "Frame Image URL", frameos.qrImage's `link`):
+  ## its control page or its picture. A phone scans it, so it names the
+  ## address the phone can reach (`linkHost`), with the frame's access key
+  ## when it takes one.
+  let host = linkHost(config, ipAddress)
+  if control:
+    authenticatedFrameUrl(config, "/c", host = host)
+  else:
+    authenticatedFrameUrl(config, "/", requireWriteAccess = false, host = host)
+
 proc downloadUrl*(url: string): string =
   boundedGetContent(url, maxBytes = DefaultMaxHttpResponseBytes)
 

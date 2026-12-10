@@ -113,6 +113,10 @@ export function get(app) {
 }
 """
 
+# Two scenes that never wake the scene holding them.
+const quietScenesUi = twoScenesUi.replace("<Scene id=\"tests/child\" />", "<Scene id=\"tests/child\" wakes={false} />")
+  .replace("<Scene id=\"tests/fastChild\" />", "<Scene id=\"tests/fastChild\" wakes={false} />")
+
 # The same with something painted over the first of them.
 const coveredSceneUi = """
 export function get(app) {
@@ -361,6 +365,7 @@ let scenesJson = "[" & [
   panel("tests/notFull", "#0000ff", 600.0).withLayout("tests/fullLayout"),
   panel("tests/fastChild", "#ff00ff", 1.0),
   jsxScene("tests/twoHoles", twoScenesUi, 300.0),
+  jsxScene("tests/quietHoles", quietScenesUi, 300.0),
   jsxScene("tests/coveredScene", coveredSceneUi, 300.0),
   jsxScene("tests/pictureAndHole", pictureAndHoleUi, 300.0),
   jsxScene("tests/twoHolesInLayout", twoScenesUi, 300.0).withLayout("tests/holeLayout"),
@@ -789,6 +794,29 @@ suite "the frame's next wake":
     rhythmHoldFloor = true
     let scene = newScene("tests/split")
     discard pass(scene)
+    check abs(scene.refreshInterval - 300.0) < 0.001
+
+  test "a <Scene> brings the scene holding it forward, on e-paper and a deep sleeper too":
+    let scene = newScene("tests/twoHoles")
+    discard pass(scene)
+    check abs(scene.refreshInterval - 1.0) < 0.001
+    rhythmHoldFloor = true
+    let paper = newScene("tests/twoHoles")
+    discard pass(paper)
+    check abs(paper.refreshInterval - 1.0) < 0.001
+
+  test "a <Scene wakes={false}> keeps its schedule and never wakes the scene holding it":
+    let scene = newScene("tests/quietHoles")
+    let canvas = newImage(W, H)
+    discard pass(scene, canvas)
+    check abs(scene.refreshInterval - 300.0) < 0.001
+    let slow = scene.panelOf("tests/child")
+    let fast = scene.panelOf("tests/fastChild")
+    check not fast.state.hasKey("wakes") # the tag's own word, no state of the scene's
+    # A pass something else asked for: the one that is due runs, the other keeps its picture.
+    rhythmClockOverride = 1001.0
+    discard pass(scene, canvas)
+    check fast.runs == 2 and slow.runs == 1
     check abs(scene.refreshInterval - 300.0) < 0.001
 
   test "e-paper and deep sleep do not wake for a layout's clock":

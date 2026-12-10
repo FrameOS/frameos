@@ -138,12 +138,6 @@ const
     ## A streamed body ends here, with an error (fos_js_io.c STREAM_MAX_BYTES).
   StreamMaxSeconds = 120
 
-proc requestHeaders(options: JsonNode): seq[SimpleHttpHeader] =
-  let headersNode = options{"headers"}
-  if not headersNode.isNil and headersNode.kind == JObject:
-    for name, value in headersNode.pairs:
-      result.add((name, value.getStr($value)))
-
 proc streamPieceBytes(options: JsonNode): int =
   clamp(options{"chunkBytes"}.getInt(StreamPieceBytes), 2048, 65536)
 

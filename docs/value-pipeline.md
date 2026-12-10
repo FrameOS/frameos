@@ -508,11 +508,13 @@ scenes.json — all rendered through it on the ESP32.
   thin-client path use: **9 scenes byte-identical** there too. Both count
   fused edges, so a capability regression that silently unfuses everything
   fails loudly instead of comparing two materialized floors.
-- `test_repo_scenes_fusion.nim`: the inventory. **26 scenes, 19 image edges,
-  17 fused** (run with `FRAMEOS_FUSION_INVENTORY=1` for the table). The two
-  refusals are `chromiumScreenshot` and `rstpSnapshot` — host-only apps that
-  could not honour a declaration, which is exactly the bespoke hack this
-  design exists to avoid.
+- `test_repo_scenes_fusion.nim`: the inventory. **163 scenes, 163 image
+  edges, 163 fused** (run with `FRAMEOS_FUSION_INVENTORY=1` for the table):
+  since 2026-12 every sample is one app (docs/scene-apps.md), drawn over the
+  canvas it is offered. While the samples were graphs it was 26 scenes, 19
+  image edges, 17 fused, and the two refusals were `chromiumScreenshot` and
+  `rstpSnapshot` — host-only apps that could not honour a declaration, which
+  is exactly the bespoke hack this design exists to avoid.
 - Planner rules are unit-pinned in `test_planner_rules.nim`; the byte side's
   whole graph in `test_byte_tier_scene.nim` (a 2.4MB ICS over real HTTP
   under an ESP32-sized budget); the spool tiers, the keep-window and the
