@@ -108,8 +108,11 @@ describe('docs/graph-to-app-fixtures.json', () => {
     // (A graph written as the one app it stands for says nothing of itself and is in no sum.)
     const stamps: { from: string; as: string }[] = fixtures.written
       .map((testCase: { scene: unknown }) => graphToApp(testCase.scene).scene)
-      .filter((scene: any) => scene.app === GRAPH_APP_KEY)
-      .map((scene: any) => JSON.parse(scene.apps[GRAPH_APP_KEY].sources['config.json']).written)
+      .filter((scene: { app: string }) => scene.app === GRAPH_APP_KEY)
+      .map(
+        (scene: { apps: Record<typeof GRAPH_APP_KEY, { sources: { 'config.json': string } }> }) =>
+          JSON.parse(scene.apps[GRAPH_APP_KEY].sources['config.json']).written
+      )
     // Stale after a change to the converter: python3 frameos/tools/generate_graph_to_app_fixtures.py
     expect({
       from: fold(stamps.map((stamp) => stamp.from)),
@@ -127,14 +130,29 @@ describe('docs/graph-to-app-fixtures.json', () => {
   }
 })
 
+type GraphNode = {
+  id: string
+  type: string
+  position?: object
+  data: Record<string, unknown> & { config?: Record<string, unknown> }
+}
+type GraphEdge = { id: string; source: string; target: string; sourceHandle: string; targetHandle: string }
+type Graph = Record<string, unknown> & { nodes: GraphNode[]; edges: GraphEdge[] }
+const nodeAt = (graph: Graph, i: number): GraphNode => graph.nodes[i] as GraphNode
+const edgeAt = (graph: Graph, i: number): GraphEdge => graph.edges[i] as GraphEdge
+
 // The converter's one look at a graph's shape (docs/graph-to-app.md "A graph
 // that is one app"): exactly the three nodes a scene that is one app stands
 // for, by what they do, and nothing looser.
 describe('a graph that is one app', () => {
   const app = { sources: { 'app.tsx': 'export function get() { return null }\n', 'config.json': '{"name": "Clock"}' } }
   const oneApp = { id: 'clock', name: 'Clock', app: 'clock', apps: { clock: app }, settings: { refreshInterval: 60 } }
-  const graphOf = (change: (graph: any) => void = () => {}): any => {
-    const graph: any = { ...JSON.parse(JSON.stringify(oneApp)), nodes: sceneAppNodes('clock'), edges: sceneAppEdges() }
+  const graphOf = (change: (graph: Graph) => void = () => {}): Graph => {
+    const graph: Graph = {
+      ...JSON.parse(JSON.stringify(oneApp)),
+      nodes: sceneAppNodes('clock'),
+      edges: sceneAppEdges(),
+    }
     delete graph.app
     change(graph)
     return graph
@@ -144,26 +162,26 @@ describe('a graph that is one app', () => {
     expect(graphToApp(graphOf()).scene).toEqual(oneApp)
     // Its ids, places and edge types are the editor's; the image node blending as it does unsaid is the same node.
     const drawn = graphOf((graph) => {
-      graph.nodes = graph.nodes.map((node: any, i: number) => ({ ...node, id: `n${i}`, position: { x: i, y: i } }))
+      graph.nodes = graph.nodes.map((node, i) => ({ ...node, id: `n${i}`, position: { x: i, y: i } }))
       graph.edges = [
         { id: 'a', source: 'n0', target: 'n2', sourceHandle: 'next', targetHandle: 'prev' },
         { id: 'b', source: 'n1', target: 'n2', sourceHandle: 'fieldOutput', targetHandle: 'fieldInput/image' },
       ]
-      graph.nodes[2].data.config.blendMode = 'normal'
+      nodeAt(graph, 2).data.config = { ...nodeAt(graph, 2).data.config, blendMode: 'normal' }
     })
     expect(graphToApp(drawn).scene).toEqual(oneApp)
   })
 
   it('is a graph for anything else', () => {
     const others = [
-      graphOf((graph) => (graph.nodes[1].data.name = 'The clock')),
-      graphOf((graph) => (graph.nodes[1].data.config = { size: 3 })),
-      graphOf((graph) => (graph.nodes[2].data.config.placement = 'contain')),
-      graphOf((graph) => (graph.nodes[2].data.config.blendMode = 'multiply')),
-      graphOf((graph) => (graph.nodes[2].data.config.offsetX = 4)),
-      graphOf((graph) => (graph.nodes[0].data.keyword = 'button')),
+      graphOf((graph) => (nodeAt(graph, 1).data.name = 'The clock')),
+      graphOf((graph) => (nodeAt(graph, 1).data.config = { size: 3 })),
+      graphOf((graph) => (nodeAt(graph, 2).data.config = { placement: 'contain' })),
+      graphOf((graph) => (nodeAt(graph, 2).data.config = { placement: 'stretch', blendMode: 'multiply' })),
+      graphOf((graph) => (nodeAt(graph, 2).data.config = { placement: 'stretch', offsetX: 4 })),
+      graphOf((graph) => (nodeAt(graph, 0).data.keyword = 'button')),
       graphOf((graph) => graph.nodes.push({ id: 'log', type: 'app', data: { keyword: 'data/log', config: {} } })),
-      graphOf((graph) => (graph.edges[0].targetHandle = 'next')),
+      graphOf((graph) => (edgeAt(graph, 0).targetHandle = 'next')),
       graphOf((graph) => graph.edges.pop()),
     ]
     for (const graph of others) expect(graphToApp(graph).scene?.app).toBe(GRAPH_APP_KEY)
@@ -172,7 +190,7 @@ describe('a graph that is one app', () => {
 
 describe('an app that several nodes run', () => {
   const panel = (code: string) => ({ sources: { 'app.ts': code, 'config.json': '{"name": "Panel"}' } })
-  const graphWith = (code: string): any => ({
+  const graphWith = (code: string): Graph => ({
     id: 'panels',
     name: 'Panels',
     apps: { panel: panel(code) },
