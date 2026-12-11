@@ -80,7 +80,7 @@ proc parseHook(s: string, i: var int, v: var Color) =
 
 proc jsonyRead(data: string): seq[FrameSceneInput] =
   result = data.fromJson(seq[FrameSceneInput])
-  # A scene that is one app (scene_app.nim; most samples are) is read as the
+  # A scene that is one app (scene_app.nim) is read as the
   # graph it stands for: the one thing the reader does that jsony never did.
   let raw = parseJson(data)
   for i in 0 ..< result.len:

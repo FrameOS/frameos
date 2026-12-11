@@ -70,31 +70,365 @@
         "value": "0",
         "persist": "disk",
         "access": "private"
+      },
+      {
+        "name": "imageMetadata",
+        "label": "Image metadata",
+        "type": "json",
+        "value": "",
+        "persist": "memory",
+        "access": "private"
       }
     ],
-    "app": "slideshow",
-    "apps": {
-      "slideshow": {
-        "name": "Slideshow with motion",
-        "category": "data",
-        "description": "The pictures of a folder on the frame, one after another, each under a slow zoom and pan.",
-        "version": "1.0.0",
-        "fields": [],
-        "output": [
-          {
-            "name": "image",
-            "type": "image"
+    "nodes": [
+      {
+        "id": "780b4084-b70f-5067-9ce8-605e4cfcd965",
+        "type": "event",
+        "position": {
+          "x": -220,
+          "y": 100
+        },
+        "data": {
+          "keyword": "render"
+        },
+        "width": 300,
+        "height": 130
+      },
+      {
+        "id": "35470220-46e6-5c15-9da4-e7a75cd4e523",
+        "type": "app",
+        "position": {
+          "x": 500,
+          "y": 100
+        },
+        "data": {
+          "keyword": "render/zoomPan",
+          "config": {
+            "zoomEnd": "1.45"
           }
-        ],
-        "permissions": [
-          "files",
-          "assets"
-        ],
-        "sources": {
-          "config.json": "{\n  \"name\": \"Slideshow with motion\",\n  \"category\": \"data\",\n  \"description\": \"The pictures of a folder on the frame, one after another, each under a slow zoom and pan.\",\n  \"version\": \"1.0.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": [\n    \"files\",\n    \"assets\"\n  ]\n}\n",
-          "app.tsx": "// @name Slideshow with motion\n// The pictures of a folder on the frame, one after another by name, each\n// under a slow zoom and pan for as long as it shows. For LCD and HDMI\n// frames: e-paper refreshes far too slowly for it.\n\nconst PICTURE = /\\.(jpe?g|png|gif|bmp|webp|svg|qoi|ppm)$/i\n// How far in the picture is at its closest.\nconst ZOOM = 1.45\n\n// The picture in memory and the file it is. It goes when the interpreter\n// does; which file this cycle shows is remembered apart from it.\nlet held: { file: string; picture: FrameOSImageRef } | null = null\n\nconst between = (value: number) => Math.min(1, Math.max(0, value))\n// Slow at both ends.\nconst eased = (t: number) => t * t * (3 - 2 * t)\n// There and back in one cycle.\nconst andBack = (t: number) => (t < 0.5 ? t * 2 : 2 - t * 2)\n\n// 0 to 1 from whole numbers, the same for the same numbers.\nfunction chance(...values: number[]): number {\n  let h = 2166136261\n  for (const value of values) {\n    let rest = value\n    for (let i = 0; i < 8; i++) {\n      h = Math.imul(h ^ (rest % 256), 16777619) >>> 0\n      rest = Math.floor(rest / 256)\n    }\n  }\n  return (h & 0xffffff) / 0x1000000\n}\n\n// The part of the picture that shows at t, 0 to 1 through the cycle: the\n// canvas's shape, never past the picture's edges, the whole picture's width\n// or height at its widest.\nfunction view(iw: number, ih: number, W: number, H: number, motion: string, t: number, cycle: number) {\n  let w = iw\n  let h = (iw * H) / W\n  if (h > ih) {\n    h = ih\n    w = (ih * W) / H\n  }\n  const pans = motion === 'panLeftRight' || motion === 'panTopBottom'\n  const zoom = pans ? ZOOM : 1 + (ZOOM - 1) * eased(motion === 'zoomIn' || motion === 'kenBurns' ? t : andBack(t))\n  w /= zoom\n  h /= zoom\n  let fx = 0.5\n  let fy = 0.5\n  if (motion === 'panLeftRight') {\n    fx = eased(andBack(t))\n  } else if (motion === 'panTopBottom') {\n    fy = eased(andBack(t))\n  } else if (motion === 'kenBurns') {\n    // From near one corner towards the one across, which ones by the picture\n    // and the cycle.\n    const corner = Math.floor(chance(iw, ih, cycle, 101) * 4) % 4\n    const toX = corner % 2\n    const toY = corner < 2 ? 0 : 1\n    const offX = (chance(iw, ih, cycle, 7) - 0.5) * 0.3\n    const offY = (chance(iw, ih, cycle, 13) - 0.5) * 0.3\n    const fromX = between(1 - toX + offX)\n    const fromY = between(1 - toY + offY)\n    fx = fromX + (between(toX + offX) - fromX) * eased(t)\n    fy = fromY + (between(toY + offY) - fromY) * eased(t)\n  }\n  return { x: (iw - w) * between(fx), y: (ih - h) * between(fy), w, h }\n}\n\nexport function get(app: FrameOSApp, context: FrameOSContext) {\n  const state = app.state\n  const W = context.imageWidth || app.frame.width\n  const H = context.imageHeight || app.frame.height\n  const seconds = Number(state.cycleSeconds) > 0 ? Number(state.cycleSeconds) : 60\n  const cycles = Date.now() / 1000 / seconds\n  const cycle = Math.floor(cycles)\n  // Still (no picture in the folder, or one that cannot be read): look again\n  // at the next picture's time, in half a minute at most, not at the frame rate.\n  const still = (message: string) => {\n    frameos.setNextSleep(Math.min(30, Math.max(1, (cycle + 1 - cycles) * seconds)))\n    return new Error(message)\n  }\n\n  // The folder as the asset calls take it: a path from the frame's assets\n  // folder when it is in there, which every frame reads. Any other is a\n  // whole path in the storage \"files\", the rest of a Raspberry Pi: a disk\n  // mounted beside the assets folder, a share.\n  const root = String(app.frame.assetsPath || '/srv/assets').replace(/\\/+$/, '')\n  const given = String(state.imageFolder ?? '').trim().replace(/\\/+$/, '') || root\n  const folder = given === root ? '' : given.startsWith(root + '/') ? given.slice(root.length + 1) : given\n  const where = folder.startsWith('/') ? { storage: 'files' as const } : {}\n  const search = String(state.search ?? '').trim()\n  const asked = `${given}\\n${search}`\n\n  // One picture a cycle: the next by name after the one before, or where the\n  // counter the scene keeps on disk says.\n  let showing: any = frameos.recall('showing') || {}\n  if (showing.cycle !== cycle || showing.asked !== asked) {\n    let files = [folder]\n    if (!PICTURE.test(folder)) {\n      const from = folder ? folder.length + 1 : 0\n      const query = search.toLowerCase()\n      files = (frameos.listAssets(folder, where) || []).filter(\n        (file) => PICTURE.test(file) && (!query || file.slice(from).toLowerCase().includes(query))\n      )\n      // By name whatever its case, as a file browser lists them.\n      files.sort((a, b) => {\n        const x = a.toLowerCase()\n        const y = b.toLowerCase()\n        return x < y ? -1 : x > y ? 1 : a < b ? -1 : a > b ? 1 : 0\n      })\n    }\n    if (!files.length) {\n      throw still(search ? `No images matching the search query \"${search}\" found in the folder: ${given}` : `No images found in the folder: ${given}`)\n    }\n    const at = showing.asked === asked ? files.indexOf(showing.file) : -1\n    const index = (at >= 0 ? at + 1 : Math.max(0, Math.floor(Number(state.counter) || 0))) % files.length\n    showing = { cycle, asked, file: files[index] }\n    frameos.remember('showing', showing)\n    frameos.setState('counter', (index + 1) % files.length)\n  }\n\n  const file: string = showing.file\n  const path = file.startsWith('/') ? file : `${root}/${file}`\n  if (showing.failed) throw still(`An error occurred while loading the image: ${path}`)\n  if (!held || held.file !== file) {\n    if (held) frameos.releaseImage(held.picture)\n    held = null\n    frameos.log(`Loading image: ${path}`)\n    // Whole, in its own shape, as small as still covers the canvas at the\n    // closest zoom: what the view below is cut from, frame after frame.\n    const scale = app.frame.scale || 1\n    const picture = frameos.loadAssetImage(file, {\n      keep: true,\n      whole: true,\n      width: Math.ceil(W * scale * ZOOM),\n      height: Math.ceil(H * scale * ZOOM),\n      ...where,\n    })\n    if (!picture) {\n      frameos.remember('showing', { ...showing, failed: true })\n      throw still(`An error occurred while loading the image: ${path}`)\n    }\n    held = { file, picture }\n  }\n\n  // The view over the whole canvas, resampled from the picture.\n  const picture = held.picture\n  const part = view(picture.width, picture.height, W, H, String(state.motion || 'kenBurns'), cycles - cycle, cycle)\n  return frameos.placeImage(null, picture, { part: [part.x, part.y, part.w, part.h] })\n}\n"
-        }
+        },
+        "width": 300,
+        "height": 130
+      },
+      {
+        "id": "045962b7-124e-5ef2-a225-e2441d0fa2be",
+        "type": "app",
+        "position": {
+          "x": 420,
+          "y": -100
+        },
+        "data": {
+          "keyword": "data/localImage",
+          "config": {
+            "order": "alphabetical",
+            "counterStateKey": "counter",
+            "metadataStateKey": "imageMetadata"
+          },
+          "cache": {
+            "enabled": true,
+            "inputEnabled": true,
+            "durationEnabled": false,
+            "duration": "",
+            "expressionEnabled": true,
+            "expression": "Math.floor(Date.now() / 1000 / (state.cycleSeconds > 0 ? state.cycleSeconds : 60))",
+            "expressionType": "integer"
+          }
+        },
+        "width": 300,
+        "height": 130
+      },
+      {
+        "id": "485c3128-c8f4-5b1b-a7ce-0e1fab0f8a4a",
+        "type": "state",
+        "position": {
+          "x": 120,
+          "y": -200
+        },
+        "data": {
+          "keyword": "imageFolder"
+        },
+        "width": 220,
+        "height": 48
+      },
+      {
+        "id": "c6284198-1c92-5a64-b2cb-d0166a98253b",
+        "type": "state",
+        "position": {
+          "x": 120,
+          "y": -140
+        },
+        "data": {
+          "keyword": "search"
+        },
+        "width": 220,
+        "height": 48
+      },
+      {
+        "id": "929a97ed-0a4b-5f60-b51d-d22539c882cf",
+        "type": "state",
+        "position": {
+          "x": 200,
+          "y": 0
+        },
+        "data": {
+          "keyword": "motion"
+        },
+        "width": 220,
+        "height": 48
+      },
+      {
+        "id": "71fbc83a-5a3b-5aa3-8343-c70d091a8c1d",
+        "type": "state",
+        "position": {
+          "x": 200,
+          "y": 60
+        },
+        "data": {
+          "keyword": "cycleSeconds"
+        },
+        "width": 220,
+        "height": 48
+      },
+      {
+        "id": "0d023acc-0edb-5bfe-9cc0-b02ecbcd4cbc",
+        "type": "app",
+        "position": {
+          "x": 900,
+          "y": 100
+        },
+        "data": {
+          "keyword": "logic/nextSleepDuration",
+          "config": {}
+        },
+        "width": 300,
+        "height": 130
+      },
+      {
+        "id": "4f66643e-a402-53c4-b7a9-9ae3193b0e67",
+        "type": "state",
+        "position": {
+          "x": 900,
+          "y": -20
+        },
+        "data": {
+          "keyword": "seconds"
+        },
+        "width": 220,
+        "height": 48
+      },
+      {
+        "id": "photo-loaded",
+        "type": "code",
+        "position": {
+          "x": 120,
+          "y": 300
+        },
+        "data": {
+          "codeJS": "(() => {\n  // A photo of this folder has loaded (localImage keeps its metadata). Until\n  // one has, the folder's picture is drawn still: with none in it, the note\n  // saying so is read whole, not zoomed and panned like a photo.\n  const meta = state.imageMetadata\n  if (!meta || typeof meta !== 'object' || !meta.filename) return false\n  const folder = String(imageFolder || '').replace(/\\/+$/, '')\n  if (folder && !String(meta.path || '').startsWith(folder)) return false\n  const query = String(search || '').toLowerCase()\n  return !query || String(meta.filename).toLowerCase().includes(query)\n})()",
+          "codeArgs": [
+            {
+              "name": "imageFolder",
+              "type": "string"
+            },
+            {
+              "name": "search",
+              "type": "string"
+            }
+          ],
+          "codeOutputs": [
+            {
+              "name": "loaded",
+              "type": "boolean"
+            }
+          ]
+        },
+        "width": 420,
+        "height": 220
+      },
+      {
+        "id": "in-motion",
+        "type": "app",
+        "position": {
+          "x": 160,
+          "y": 100
+        },
+        "data": {
+          "keyword": "logic/ifElse",
+          "config": {}
+        },
+        "width": 300,
+        "height": 130
+      },
+      {
+        "id": "still-image",
+        "type": "app",
+        "position": {
+          "x": 500,
+          "y": 300
+        },
+        "data": {
+          "keyword": "render/image",
+          "config": {
+            "placement": "cover"
+          }
+        },
+        "width": 300,
+        "height": 130
+      },
+      {
+        "id": "sleep-seconds",
+        "type": "code",
+        "position": {
+          "x": 900,
+          "y": -260
+        },
+        "data": {
+          "codeJS": "(() => {\n  // In motion: the scene's own interval. Still (no photo yet, or none in the\n  // folder): look again every 30 seconds at most, not at the frame rate.\n  const meta = state.imageMetadata\n  const folder = String(imageFolder || '').replace(/\\/+$/, '')\n  const query = String(search || '').toLowerCase()\n  const loaded = !!meta && typeof meta === 'object' && !!meta.filename &&\n    (!folder || String(meta.path || '').startsWith(folder)) &&\n    (!query || String(meta.filename).toLowerCase().includes(query))\n  const seconds = Number(interval) > 0 ? Number(interval) : 0.0416\n  return loaded ? seconds : Math.max(seconds, 30)\n})()",
+          "codeArgs": [
+            {
+              "name": "imageFolder",
+              "type": "string"
+            },
+            {
+              "name": "search",
+              "type": "string"
+            },
+            {
+              "name": "interval",
+              "type": "float"
+            }
+          ],
+          "codeOutputs": [
+            {
+              "name": "duration",
+              "type": "float"
+            }
+          ]
+        },
+        "width": 420,
+        "height": 220
       }
-    }
+    ],
+    "edges": [
+      {
+        "id": "e7d4ecfa-ce9d-5717-b0f3-13ba24a54025",
+        "source": "780b4084-b70f-5067-9ce8-605e4cfcd965",
+        "sourceHandle": "next",
+        "target": "in-motion",
+        "targetHandle": "prev"
+      },
+      {
+        "id": "26172d0d-43fb-57a4-b0d9-11c5b16cb1c3",
+        "source": "045962b7-124e-5ef2-a225-e2441d0fa2be",
+        "sourceHandle": "fieldOutput",
+        "target": "35470220-46e6-5c15-9da4-e7a75cd4e523",
+        "targetHandle": "fieldInput/image"
+      },
+      {
+        "id": "0093f42e-98a5-5b1b-a465-2a89527e01b5",
+        "source": "485c3128-c8f4-5b1b-a7ce-0e1fab0f8a4a",
+        "sourceHandle": "fieldOutput",
+        "target": "045962b7-124e-5ef2-a225-e2441d0fa2be",
+        "targetHandle": "fieldInput/path"
+      },
+      {
+        "id": "a3d6deec-8eb0-5793-9ebc-717d993a028c",
+        "source": "c6284198-1c92-5a64-b2cb-d0166a98253b",
+        "sourceHandle": "fieldOutput",
+        "target": "045962b7-124e-5ef2-a225-e2441d0fa2be",
+        "targetHandle": "fieldInput/search"
+      },
+      {
+        "id": "73830420-0526-5b05-8598-88f9645e4317",
+        "source": "929a97ed-0a4b-5f60-b51d-d22539c882cf",
+        "sourceHandle": "fieldOutput",
+        "target": "35470220-46e6-5c15-9da4-e7a75cd4e523",
+        "targetHandle": "fieldInput/motion"
+      },
+      {
+        "id": "e0c96c79-a233-5bc1-b512-924c31510311",
+        "source": "71fbc83a-5a3b-5aa3-8343-c70d091a8c1d",
+        "sourceHandle": "fieldOutput",
+        "target": "35470220-46e6-5c15-9da4-e7a75cd4e523",
+        "targetHandle": "fieldInput/durationSeconds"
+      },
+      {
+        "id": "08a1fd27-433e-58ec-b630-0be9aab97671",
+        "source": "in-motion",
+        "sourceHandle": "next",
+        "target": "0d023acc-0edb-5bfe-9cc0-b02ecbcd4cbc",
+        "targetHandle": "prev"
+      },
+      {
+        "id": "ee7805d1-4995-5a30-9651-f72fa1f188e1",
+        "source": "4f66643e-a402-53c4-b7a9-9ae3193b0e67",
+        "sourceHandle": "fieldOutput",
+        "target": "sleep-seconds",
+        "targetHandle": "codeField/interval"
+      },
+      {
+        "id": "photo-loaded-to-if",
+        "source": "photo-loaded",
+        "sourceHandle": "fieldOutput",
+        "target": "in-motion",
+        "targetHandle": "fieldInput/condition"
+      },
+      {
+        "id": "if-then-zoom",
+        "source": "in-motion",
+        "sourceHandle": "field/thenNode",
+        "target": "35470220-46e6-5c15-9da4-e7a75cd4e523",
+        "targetHandle": "prev"
+      },
+      {
+        "id": "if-else-still",
+        "source": "in-motion",
+        "sourceHandle": "field/elseNode",
+        "target": "still-image",
+        "targetHandle": "prev"
+      },
+      {
+        "id": "local-to-still",
+        "source": "045962b7-124e-5ef2-a225-e2441d0fa2be",
+        "sourceHandle": "fieldOutput",
+        "target": "still-image",
+        "targetHandle": "fieldInput/image"
+      },
+      {
+        "id": "folder-to-loaded",
+        "source": "485c3128-c8f4-5b1b-a7ce-0e1fab0f8a4a",
+        "sourceHandle": "fieldOutput",
+        "target": "photo-loaded",
+        "targetHandle": "codeField/imageFolder"
+      },
+      {
+        "id": "search-to-loaded",
+        "source": "c6284198-1c92-5a64-b2cb-d0166a98253b",
+        "sourceHandle": "fieldOutput",
+        "target": "photo-loaded",
+        "targetHandle": "codeField/search"
+      },
+      {
+        "id": "folder-to-sleep",
+        "source": "485c3128-c8f4-5b1b-a7ce-0e1fab0f8a4a",
+        "sourceHandle": "fieldOutput",
+        "target": "sleep-seconds",
+        "targetHandle": "codeField/imageFolder"
+      },
+      {
+        "id": "search-to-sleep",
+        "source": "c6284198-1c92-5a64-b2cb-d0166a98253b",
+        "sourceHandle": "fieldOutput",
+        "target": "sleep-seconds",
+        "targetHandle": "codeField/search"
+      },
+      {
+        "id": "sleep-seconds-to-sleep",
+        "source": "sleep-seconds",
+        "sourceHandle": "fieldOutput",
+        "target": "0d023acc-0edb-5bfe-9cc0-b02ecbcd4cbc",
+        "targetHandle": "fieldInput/duration"
+      }
+    ]
   }
 ]

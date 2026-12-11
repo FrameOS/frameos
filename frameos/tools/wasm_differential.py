@@ -33,11 +33,11 @@ SAMPLES = REPO_ROOT / "repo" / "scenes" / "samples"
 RENDER_MJS = REPO_ROOT / "backend" / "tools" / "embedded_wasm_render.mjs"
 
 # Mirrors test_repo_scenes_differential.nim: downloadUrl stays in because every
-# sample that has one leaves its url empty, which fails fast and deterministically.
+# sample but XKCD leaves its url empty, which fails fast and deterministically.
 NETWORK_APPS = {
     "downloadImage", "wikicommons", "frameOSGallery", "weather", "beRecycle",
     "unsplash", "immich", "googlePhotos", "openaiImage", "haSensor",
-    "weatherPanels", "birdJournal", "flightRadar", "xkcd", "splitAgenda",
+    "weatherOpenMeteoJS", "birdJournal", "flightRadar",
 }
 HOST_ONLY_APPS = {"chromiumScreenshot", "rstpSnapshot"}
 

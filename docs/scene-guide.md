@@ -472,7 +472,7 @@ and each render return
 `frameos.placeImage(photo, { part: [x, y, width, height] })`, the part of
 the photo (in its pixels) that fills the canvas, or a `box` of it. Nothing
 is decoded again, and it is the frame's fast resampler: an LCD keeps its
-frame rate. The Slideshow with motion sample is the worked example.
+frame rate.
 A picture the app draws into itself is a canvas:
 `frameos.canvas(key, width, height, color)`, drawn into with
 `frameos.draw(canvas, <line .../>)` (any SVG, as JSX or markup) and shown with
@@ -590,7 +590,7 @@ config.json's `"permissions"` list:
   an ESP32, whose files are all in its storages, lists nothing. A folder the owner picks (a field of type
   `path`) arrives whole: turn one inside `app.frame.assetsPath` into a
   path from there, which every frame reads, and ask the storage `"files"`
-  only for the rest (the SD card image sample).
+  only for the rest.
 - `"shell"` belongs to built-in apps: the screenshot and camera apps run
   processes.
 - `"frame"`: `frameos.frame`, what the frame's own settings page reads and
@@ -2020,7 +2020,7 @@ declare const frameos: {
    * the canvas of this render where target is null (FrameOS 2026.12.3+). Without a fit, its rectangle part ([x, y,
    * width, height] in the picture's pixels; the whole picture without one) stretched over the rectangle box of the
    * target (in the app's pixels; all of it without one): nothing is decoded and no second picture is made, so it is
-   * what a view that moves over a photo is drawn with, frame after frame (the Ken Burns slideshow sample). With a
+   * what a view that moves over a photo is drawn with, frame after frame. With a
    * fit the picture is placed in the box as the Render Image app places it, at its own size unless the fit scales
    * it: "cover", "contain", "stretch", "center", a corner or a side ("top-left", "top-center", "top-right",
    * "center-left", "center-right", "bottom-left", "bottom-center", "bottom-right") or "tiled", moved by offsetX

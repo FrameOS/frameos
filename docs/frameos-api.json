@@ -983,7 +983,7 @@
             "the canvas of this render where target is null (FrameOS 2026.12.3+). Without a fit, its rectangle part ([x, y,",
             "width, height] in the picture's pixels; the whole picture without one) stretched over the rectangle box of the",
             "target (in the app's pixels; all of it without one): nothing is decoded and no second picture is made, so it is",
-            "what a view that moves over a photo is drawn with, frame after frame (the Ken Burns slideshow sample). With a",
+            "what a view that moves over a photo is drawn with, frame after frame. With a",
             "fit the picture is placed in the box as the Render Image app places it, at its own size unless the fit scales",
             "it: \"cover\", \"contain\", \"stretch\", \"center\", a corner or a side (\"top-left\", \"top-center\", \"top-right\",",
             "\"center-left\", \"center-right\", \"bottom-left\", \"bottom-center\", \"bottom-right\") or \"tiled\", moved by offsetX",

@@ -792,7 +792,7 @@ function asString(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
 }
 
-// An example's scenes as the model is shown them. Most samples are one app
+// An example's scenes as the model is shown them. A sample can be one app
 // (`"app"`, no nodes: docs/scene-apps.md). The scene guide teaches `app`, but
 // the examples are still shown as from before it did ("What is not there
 // yet": showing them as written runs the AI evals): such a scene goes as the

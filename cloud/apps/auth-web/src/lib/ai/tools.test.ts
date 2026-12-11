@@ -45,13 +45,11 @@ describe("tool registration", () => {
 });
 
 describe("get_example", () => {
-  // Most samples are one app (docs/scene-apps.md). The scene guide teaches
-  // the graph, so that is what the model reads until it teaches `app`.
-  it("hands the model a one-app sample as the graph it stands for", async () => {
-    const output = JSON.parse(
-      await executeTool("get_example", { slug: "samples/Calculator" }, {} as ToolContext),
-    ) as { scenes: Record<string, unknown>[] };
-    const [scene] = output.scenes;
+  // A sample can be one app (docs/scene-apps.md); the model is shown the
+  // graph it stands for.
+  it("hands the model a one-app sample as the graph it stands for", () => {
+    const sample = { id: "calculator", name: "Calculator", app: "jsxUi", apps: { jsxUi: { sources: {} } } };
+    const [scene] = exampleScenesForModel([sample]) as Record<string, unknown>[];
     expect(scene && "app" in scene).toBe(false);
     const keywords = (scene!.nodes as { data: { keyword: string } }[]).map((node) => node.data.keyword);
     expect(keywords).toEqual(["render", "jsxUi", "render/image"]);
