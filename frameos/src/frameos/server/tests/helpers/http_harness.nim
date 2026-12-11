@@ -99,9 +99,7 @@ proc configureServerState*(config: FrameConfig, hotspotActive = false) =
   if not recentLogsLockInitialized:
     initLock(globalRecentLogsLock)
     recentLogsLockInitialized = true
-  globalRecentLogs = initDeque[JsonNode]()
-  globalRecentMetrics = initDeque[JsonNode]()
-  globalRecentLogId = 0
+  resetUiLogs()
   globalFrameConfig = config
   clearAdminSessions()
   globalFrameOS = FrameOS(
