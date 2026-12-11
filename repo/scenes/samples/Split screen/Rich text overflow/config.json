@@ -1,0 +1,20 @@
+{
+  "name": "Rich text overflow",
+  "category": "data",
+  "description": "Text with caret styling (sizes, colors, fonts, underlines), made smaller until it fits its canvas.",
+  "version": "1.0.0",
+  "fields": [
+    {
+      "name": "text",
+      "label": "Text",
+      "type": "text",
+      "value": "^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here "
+    }
+  ],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ]
+}

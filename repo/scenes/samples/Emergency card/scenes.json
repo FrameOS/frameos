@@ -155,272 +155,30 @@
         "persist": "disk"
       }
     ],
-    "nodes": [
-      {
-        "id": "render",
-        "type": "event",
-        "position": {
-          "x": 0,
-          "y": 1
-        },
-        "data": {
-          "keyword": "render"
-        }
-      },
-      {
-        "id": "ui",
-        "type": "app",
-        "position": {
-          "x": 355,
-          "y": -126
-        },
-        "data": {
-          "keyword": "jsxUi",
-          "config": {}
-        }
-      },
-      {
-        "id": "image",
-        "type": "app",
-        "position": {
-          "x": 390,
-          "y": 0
-        },
-        "data": {
-          "keyword": "render/image",
-          "config": {
-            "placement": "stretch"
-          }
-        }
-      },
-      {
-        "id": "tel1",
-        "type": "code",
-        "position": {
-          "x": -520,
-          "y": -620
-        },
-        "data": {
-          "codeJS": "(() => {\n  // Emergency contact 1's phone as a tel: link for its QR code, read as the card reads it (card.ts).\n  const lines = String(state.contacts ?? '').split(/\\r?\\n/).map((line) => line.replace(/\\s+/g, ' ').trim()).filter((line) => line !== '')\n  const parts = (lines[0] ?? '').split(',').map((part) => part.trim()).filter((part) => part !== '')\n  const isPhone = (part) => part.replace(/\\D/g, '').length >= 3 && /^[+(\\d][\\d\\s().\\-\\/]*$/.test(part)\n  let phone = ''\n  for (let i = parts.length - 1; i >= 0 && !phone; i--) if (isPhone(parts[i])) phone = parts[i]\n  if (!phone && parts.length > 0) {\n    const trailing = /(\\+?\\(?\\d[\\d\\s().\\-\\/]{4,}\\d)$/.exec(parts[parts.length - 1])\n    if (trailing) phone = trailing[1]\n  }\n  const kept = phone.replace(/[^\\d+]/g, '')\n  const digits = kept.replace(/\\+/g, '')\n  return digits ? 'tel:' + (kept.startsWith('+') ? '+' : '') + digits : ''\n})()",
-          "codeArgs": [],
-          "codeOutputs": [
-            {
-              "name": "tel",
-              "type": "string"
-            }
-          ]
-        }
-      },
-      {
-        "id": "qr1",
-        "type": "app",
-        "position": {
-          "x": -90,
-          "y": -620
-        },
-        "data": {
-          "keyword": "data/qr",
-          "config": {
-            "codeType": "Custom",
-            "size": "15",
-            "sizeUnit": "percent",
-            "padding": "1",
-            "alRad": "0",
-            "moRad": "0",
-            "moSep": "0",
-            "qrCodeColor": "#000000",
-            "backgroundColor": "#ffffff"
-          }
-        }
-      },
-      {
-        "id": "tel2",
-        "type": "code",
-        "position": {
-          "x": -520,
-          "y": -430
-        },
-        "data": {
-          "codeJS": "(() => {\n  // Emergency contact 2's phone as a tel: link for its QR code, read as the card reads it (card.ts).\n  const lines = String(state.contacts ?? '').split(/\\r?\\n/).map((line) => line.replace(/\\s+/g, ' ').trim()).filter((line) => line !== '')\n  const parts = (lines[1] ?? '').split(',').map((part) => part.trim()).filter((part) => part !== '')\n  const isPhone = (part) => part.replace(/\\D/g, '').length >= 3 && /^[+(\\d][\\d\\s().\\-\\/]*$/.test(part)\n  let phone = ''\n  for (let i = parts.length - 1; i >= 0 && !phone; i--) if (isPhone(parts[i])) phone = parts[i]\n  if (!phone && parts.length > 0) {\n    const trailing = /(\\+?\\(?\\d[\\d\\s().\\-\\/]{4,}\\d)$/.exec(parts[parts.length - 1])\n    if (trailing) phone = trailing[1]\n  }\n  const kept = phone.replace(/[^\\d+]/g, '')\n  const digits = kept.replace(/\\+/g, '')\n  return digits ? 'tel:' + (kept.startsWith('+') ? '+' : '') + digits : ''\n})()",
-          "codeArgs": [],
-          "codeOutputs": [
-            {
-              "name": "tel",
-              "type": "string"
-            }
-          ]
-        }
-      },
-      {
-        "id": "qr2",
-        "type": "app",
-        "position": {
-          "x": -90,
-          "y": -430
-        },
-        "data": {
-          "keyword": "data/qr",
-          "config": {
-            "codeType": "Custom",
-            "size": "15",
-            "sizeUnit": "percent",
-            "padding": "1",
-            "alRad": "0",
-            "moRad": "0",
-            "moSep": "0",
-            "qrCodeColor": "#000000",
-            "backgroundColor": "#ffffff"
-          }
-        }
-      },
-      {
-        "id": "tel3",
-        "type": "code",
-        "position": {
-          "x": -520,
-          "y": -240
-        },
-        "data": {
-          "codeJS": "(() => {\n  // Emergency contact 3's phone as a tel: link for its QR code, read as the card reads it (card.ts).\n  const lines = String(state.contacts ?? '').split(/\\r?\\n/).map((line) => line.replace(/\\s+/g, ' ').trim()).filter((line) => line !== '')\n  const parts = (lines[2] ?? '').split(',').map((part) => part.trim()).filter((part) => part !== '')\n  const isPhone = (part) => part.replace(/\\D/g, '').length >= 3 && /^[+(\\d][\\d\\s().\\-\\/]*$/.test(part)\n  let phone = ''\n  for (let i = parts.length - 1; i >= 0 && !phone; i--) if (isPhone(parts[i])) phone = parts[i]\n  if (!phone && parts.length > 0) {\n    const trailing = /(\\+?\\(?\\d[\\d\\s().\\-\\/]{4,}\\d)$/.exec(parts[parts.length - 1])\n    if (trailing) phone = trailing[1]\n  }\n  const kept = phone.replace(/[^\\d+]/g, '')\n  const digits = kept.replace(/\\+/g, '')\n  return digits ? 'tel:' + (kept.startsWith('+') ? '+' : '') + digits : ''\n})()",
-          "codeArgs": [],
-          "codeOutputs": [
-            {
-              "name": "tel",
-              "type": "string"
-            }
-          ]
-        }
-      },
-      {
-        "id": "qr3",
-        "type": "app",
-        "position": {
-          "x": -90,
-          "y": -240
-        },
-        "data": {
-          "keyword": "data/qr",
-          "config": {
-            "codeType": "Custom",
-            "size": "15",
-            "sizeUnit": "percent",
-            "padding": "1",
-            "alRad": "0",
-            "moRad": "0",
-            "moSep": "0",
-            "qrCodeColor": "#000000",
-            "backgroundColor": "#ffffff"
-          }
-        }
-      }
-    ],
-    "edges": [
-      {
-        "id": "render-image",
-        "type": "appNodeEdge",
-        "source": "render",
-        "target": "image",
-        "sourceHandle": "next",
-        "targetHandle": "prev"
-      },
-      {
-        "id": "ui-image",
-        "type": "codeNodeEdge",
-        "source": "ui",
-        "target": "image",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/image"
-      },
-      {
-        "id": "tel1-qr1",
-        "type": "codeNodeEdge",
-        "source": "tel1",
-        "target": "qr1",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/code"
-      },
-      {
-        "id": "qr1-ui",
-        "type": "codeNodeEdge",
-        "source": "qr1",
-        "target": "ui",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/qr1"
-      },
-      {
-        "id": "tel2-qr2",
-        "type": "codeNodeEdge",
-        "source": "tel2",
-        "target": "qr2",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/code"
-      },
-      {
-        "id": "qr2-ui",
-        "type": "codeNodeEdge",
-        "source": "qr2",
-        "target": "ui",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/qr2"
-      },
-      {
-        "id": "tel3-qr3",
-        "type": "codeNodeEdge",
-        "source": "tel3",
-        "target": "qr3",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/code"
-      },
-      {
-        "id": "qr3-ui",
-        "type": "codeNodeEdge",
-        "source": "qr3",
-        "target": "ui",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/qr3"
-      }
-    ],
     "customEvents": [],
+    "app": "jsxUi",
     "apps": {
       "jsxUi": {
-        "origin": "jsxUi",
         "name": "Emergency card",
         "category": "data",
         "description": "An in case of emergency card from the scene's settings: allergies first and loudest, the contacts to call with QR codes that dial them, conditions, medications and more, the type as large as the panel lets it be.",
         "version": "1.0.0",
-        "fields": [
-          {
-            "name": "qr1",
-            "label": "QR code for contact 1",
-            "type": "image",
-            "required": false
-          },
-          {
-            "name": "qr2",
-            "label": "QR code for contact 2",
-            "type": "image",
-            "required": false
-          },
-          {
-            "name": "qr3",
-            "label": "QR code for contact 3",
-            "type": "image",
-            "required": false
-          }
-        ],
+        "fields": [],
         "output": [
           {
             "name": "image",
             "type": "image"
           }
         ],
+        "permissions": [],
         "sources": {
           "config.json": "./Emergency card/config.json",
           "app.tsx": "./Emergency card/app.tsx",
+          "app.test.ts": "./Emergency card/app.test.ts",
           "card.ts": "./Emergency card/card.ts",
-          "fit.ts": "./Emergency card/fit.ts",
-          "app.test.ts": "./Emergency card/app.test.ts"
-        }
+          "fit.ts": "./Emergency card/fit.ts"
+        },
+        "origin": "jsxUi"
       }
     }
   }

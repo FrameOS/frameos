@@ -1,0 +1,14 @@
+{
+  "name": "iCal agenda",
+  "category": "data",
+  "description": "A calendar's coming events as a list, a day's title over its events.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": []
+}

@@ -2,185 +2,6 @@
   {
     "id": "weather-painted",
     "name": "Weather, painted",
-    "nodes": [
-      {
-        "id": "render",
-        "type": "event",
-        "position": {
-          "x": 0,
-          "y": 0
-        },
-        "data": {
-          "keyword": "render"
-        }
-      },
-      {
-        "id": "paint",
-        "type": "app",
-        "position": {
-          "x": 0,
-          "y": -420
-        },
-        "data": {
-          "keyword": "weatherPainter",
-          "config": {}
-        }
-      },
-      {
-        "id": "state-location",
-        "type": "state",
-        "position": {
-          "x": -320,
-          "y": -700
-        },
-        "data": {
-          "keyword": "location",
-          "value": "Brussels"
-        }
-      },
-      {
-        "id": "state-every",
-        "type": "state",
-        "position": {
-          "x": -320,
-          "y": -630
-        },
-        "data": {
-          "keyword": "every",
-          "value": "6"
-        }
-      },
-      {
-        "id": "state-style",
-        "type": "state",
-        "position": {
-          "x": -320,
-          "y": -560
-        },
-        "data": {
-          "keyword": "style",
-          "value": "surprise"
-        }
-      },
-      {
-        "id": "state-imageModel",
-        "type": "state",
-        "position": {
-          "x": -320,
-          "y": -490
-        },
-        "data": {
-          "keyword": "imageModel",
-          "value": "gpt-image-2"
-        }
-      },
-      {
-        "id": "picture",
-        "type": "app",
-        "position": {
-          "x": 320,
-          "y": 0
-        },
-        "data": {
-          "keyword": "render/image",
-          "config": {
-            "placement": "cover"
-          }
-        }
-      },
-      {
-        "id": "overlay",
-        "type": "app",
-        "position": {
-          "x": 640,
-          "y": 0
-        },
-        "data": {
-          "keyword": "render/image",
-          "config": {
-            "placement": "stretch"
-          }
-        }
-      },
-      {
-        "id": "view",
-        "type": "app",
-        "position": {
-          "x": 640,
-          "y": -260
-        },
-        "data": {
-          "keyword": "weatherCard",
-          "config": {}
-        }
-      }
-    ],
-    "edges": [
-      {
-        "id": "state-location-edge",
-        "source": "state-location",
-        "target": "paint",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/location",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "state-every-edge",
-        "source": "state-every",
-        "target": "paint",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/every",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "state-style-edge",
-        "source": "state-style",
-        "target": "paint",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/style",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "state-imageModel-edge",
-        "source": "state-imageModel",
-        "target": "paint",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/imageModel",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "flow-1",
-        "source": "render",
-        "target": "picture",
-        "sourceHandle": "next",
-        "targetHandle": "prev",
-        "type": "appNodeEdge"
-      },
-      {
-        "id": "flow-2",
-        "source": "picture",
-        "target": "overlay",
-        "sourceHandle": "next",
-        "targetHandle": "prev",
-        "type": "appNodeEdge"
-      },
-      {
-        "id": "paint-picture",
-        "source": "paint",
-        "target": "picture",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/image",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "view-overlay",
-        "source": "view",
-        "target": "overlay",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/image",
-        "type": "codeNodeEdge"
-      }
-    ],
     "fields": [
       {
         "name": "location",
@@ -309,80 +130,16 @@
       "windowSize": "800x480",
       "icon": "M12,22C17.5,22 22,17.5 22,12C22,9.4 20.9,7 19.2,5.2L17.8,6.6C19.2,8.1 20,10 20,12A8,8 0 0,1 12,20A8,8 0 0,1 4,12C4,8.2 6.6,5 10.2,4.2L9.8,2.2C5.3,3.1 2,7.2 2,12C2,17.5 6.5,22 12,22M13,2V11H22C22,6 18,2 13,2M15,4.3C17.4,5 19,6.6 19.7,9H15V4.3Z"
     },
+    "app": "weatherPainted",
     "apps": {
-      "weatherPainter": {
-        "name": "Weather painter",
+      "weatherPainted": {
+        "name": "Weather, painted",
         "category": "data",
-        "description": "Paints the place in its weather and light right now.",
+        "description": "A painting of your city in the weather and light outside right now, with a card over it.",
         "version": "1.0.0",
-        "fields": [
-          {
-            "name": "location",
-            "label": "Location",
-            "type": "string",
-            "value": "Brussels"
-          },
-          {
-            "name": "every",
-            "label": "Paint a new one every",
-            "type": "select",
-            "value": "6",
-            "options": [
-              "3",
-              "6",
-              "12",
-              "24"
-            ]
-          },
-          {
-            "name": "style",
-            "label": "Painted as",
-            "type": "select",
-            "value": "surprise",
-            "options": [
-              "surprise",
-              "woodblock",
-              "impressionist",
-              "poster",
-              "watercolor",
-              "dutch",
-              "linocut",
-              "gouache",
-              "realist",
-              "pixel",
-              "nouveau"
-            ]
-          },
-          {
-            "name": "imageModel",
-            "label": "Image model",
-            "type": "select",
-            "value": "gpt-image-2",
-            "options": [
-              "gpt-image-2",
-              "gpt-image-1.5",
-              "gpt-image-1"
-            ]
-          }
+        "settings": [
+          "openAI"
         ],
-        "output": [
-          {
-            "name": "image",
-            "type": "image"
-          }
-        ],
-        "sources": {
-          "config.json": "./Weather painter/config.json",
-          "app.ts": "./Weather painter/app.ts",
-          "record.ts": "./Weather painter/record.ts",
-          "ai.ts": "./Weather painter/ai.ts"
-        }
-      },
-      "weatherCard": {
-        "name": "Weather card",
-        "category": "data",
-        "description": "The card over the painted weather.",
-        "version": "1.0.0",
         "fields": [],
         "output": [
           {
@@ -390,10 +147,16 @@
             "type": "image"
           }
         ],
+        "permissions": [
+          "assets",
+          "assets-write"
+        ],
         "sources": {
-          "config.json": "./Weather card/config.json",
-          "app.tsx": "./Weather card/app.tsx",
-          "record.ts": "./Weather card/record.ts"
+          "config.json": "./Weather, painted/config.json",
+          "app.tsx": "./Weather, painted/app.tsx",
+          "ai.ts": "./Weather, painted/ai.ts",
+          "card.tsx": "./Weather, painted/card.tsx",
+          "record.ts": "./Weather, painted/record.ts"
         }
       }
     }

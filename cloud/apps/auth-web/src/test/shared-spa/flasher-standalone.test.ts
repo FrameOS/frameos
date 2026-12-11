@@ -234,7 +234,7 @@ describe("starterSceneSet", () => {
 });
 
 describe("scenesForRelease", () => {
-  // A sample can be one app (docs/scene-apps.md): the firmware the flasher
+  // Most samples are one app (docs/scene-apps.md): the firmware the flasher
   // writes reads that from SCENE_APP_FIRST_RUNTIME on, and an older one would
   // show a scene with nothing in it.
   const clock = { id: "clock", app: "face", apps: { face: { sources: { "app.tsx": "" } } }, fields: [] };

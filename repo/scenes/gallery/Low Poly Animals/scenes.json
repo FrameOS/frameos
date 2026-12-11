@@ -23,116 +23,7 @@
         "value": "3600"
       }
     ],
-    "nodes": [
-      {
-        "data": {
-          "keyword": "render"
-        },
-        "id": "d100c407-73f8-4abd-bc5d-bdceab1caa05",
-        "position": {
-          "x": 0,
-          "y": 1
-        },
-        "type": "event"
-      },
-      {
-        "id": "fa795fb9-f446-48a5-8f14-aa18a389bba3",
-        "position": {
-          "x": 390,
-          "y": 0
-        },
-        "data": {
-          "keyword": "render/image",
-          "config": {}
-        },
-        "type": "app"
-      },
-      {
-        "id": "3e9372b7-aa70-4a52-80bd-a15abf992254",
-        "position": {
-          "x": 355,
-          "y": -224
-        },
-        "data": {
-          "keyword": "frameOSGallery",
-          "config": {
-            "category": "low-poly-animals"
-          },
-          "cache": {
-            "duration": "60",
-            "durationEnabled": true,
-            "enabled": false,
-            "inputEnabled": true
-          }
-        },
-        "type": "app"
-      },
-      {
-        "id": "a44176ed-d077-4505-a5dd-fd840f6855cd",
-        "position": {
-          "x": 809,
-          "y": 30
-        },
-        "data": {
-          "keyword": "logic/nextSleepDuration",
-          "config": {}
-        },
-        "type": "app"
-      },
-      {
-        "id": "e28b56c3-56bd-4b41-a2fa-36a27b66e7de",
-        "position": {
-          "x": 777,
-          "y": -68
-        },
-        "data": {
-          "keyword": "seconds"
-        },
-        "type": "state"
-      }
-    ],
-    "edges": [
-      {
-        "id": "frameos-gallery-hold",
-        "source": "e28b56c3-56bd-4b41-a2fa-36a27b66e7de",
-        "sourceHandle": "fieldOutput",
-        "target": "3e9372b7-aa70-4a52-80bd-a15abf992254",
-        "targetHandle": "fieldInput/hold",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "f6cc1471-21e5-4872-b1ec-afeaf90d5239",
-        "source": "d100c407-73f8-4abd-bc5d-bdceab1caa05",
-        "sourceHandle": "next",
-        "target": "fa795fb9-f446-48a5-8f14-aa18a389bba3",
-        "targetHandle": "prev",
-        "type": "appNodeEdge"
-      },
-      {
-        "id": "56669fe0-5eaf-427f-99ac-995da78e9a81",
-        "target": "fa795fb9-f446-48a5-8f14-aa18a389bba3",
-        "targetHandle": "fieldInput/image",
-        "source": "3e9372b7-aa70-4a52-80bd-a15abf992254",
-        "sourceHandle": "fieldOutput",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "7e38f97f-5b84-4482-824b-d5adff762c9c",
-        "target": "a44176ed-d077-4505-a5dd-fd840f6855cd",
-        "targetHandle": "prev",
-        "source": "fa795fb9-f446-48a5-8f14-aa18a389bba3",
-        "sourceHandle": "next",
-        "type": "appNodeEdge"
-      },
-      {
-        "id": "31bb8b59-9cc1-4f73-b088-3f58dbd3845b",
-        "source": "e28b56c3-56bd-4b41-a2fa-36a27b66e7de",
-        "sourceHandle": "fieldOutput",
-        "target": "a44176ed-d077-4505-a5dd-fd840f6855cd",
-        "targetHandle": "fieldInput/duration",
-        "type": "codeNodeEdge"
-      }
-    ],
+    "app": "frameOSGallery",
     "apps": {
       "frameOSGallery": {
         "name": "FrameOS Gallery",
@@ -158,7 +49,7 @@
               "space-odyssey",
               "other"
             ],
-            "value": "cute",
+            "value": "low-poly-animals",
             "required": false,
             "label": "Category"
           },
@@ -179,35 +70,15 @@
           {
             "name": "format",
             "type": "select",
-            "options": ["jpg", "png", "original"],
+            "options": [
+              "jpg",
+              "png",
+              "original"
+            ],
             "value": "jpg",
             "required": false,
             "label": "Image format",
             "hint": "jpg: the gallery scales the image to the area it is drawn in and sends a JPEG, a fraction of the bytes and the decoding of the original (recommended, every color kept). png: the same, lossless, about five times the bytes. original: the file as uploaded, scaled on the frame."
-          },
-          {
-            "name": "fit",
-            "type": "select",
-            "options": ["auto", "cover", "contain"],
-            "value": "auto",
-            "required": false,
-            "label": "Scale to the target",
-            "hint": "The gallery scales the image to the area it will be drawn in (the frame, or a split cell). auto follows the image node's placement; cover fills the area and crops the rest, contain keeps the whole image inside it. Neither upscales a small image.",
-            "showIf": [
-              {
-                "field": "format",
-                "operator": "ne",
-                "value": "original"
-              }
-            ]
-          },
-          {
-            "name": "hold",
-            "type": "float",
-            "value": "0",
-            "required": false,
-            "label": "Show each picture for (seconds)",
-            "hint": "0: a new picture every render. Otherwise one picture for this long (connect the scene's interval), the same one drawn again in between (a window moved, resized or uncovered), and the next one at once when the scene is tapped or swiped with a finger, a frame's button pressed, or a key: right or down arrow, Page Down, Space, Enter or N. Turn the node's cache off with it. Not on an ESP32, whose memory is the picture's size: there a new picture every render, as with 0."
           }
         ],
         "output": [
@@ -216,18 +87,25 @@
             "type": "image"
           }
         ],
-        "events": ["tap", "keyDown", "button", "swipe", "forward", "back"],
+        "events": [
+          "tap",
+          "keyDown",
+          "button",
+          "swipe",
+          "forward",
+          "back"
+        ],
         "cache": {
           "enabled": true,
           "inputEnabled": true,
           "durationEnabled": true,
           "duration": "900"
         },
-        "origin": "repo/apps/image/frameOSGallery",
         "sources": {
-          "app.ts": "./FrameOS Gallery/app.ts",
-          "config.json": "./FrameOS Gallery/config.json"
-        }
+          "config.json": "./FrameOS Gallery/config.json",
+          "app.tsx": "./FrameOS Gallery/app.tsx"
+        },
+        "origin": "repo/apps/image/frameOSGallery"
       }
     },
     "customEvents": [],

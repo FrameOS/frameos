@@ -1,0 +1,20 @@
+{
+  "name": "SD card image",
+  "category": "data",
+  "description": "The pictures of a folder on the frame, one a render, in order or at random.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": [
+    "files",
+    "assets"
+  ],
+  "events": [
+    "button"
+  ]
+}

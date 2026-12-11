@@ -1,0 +1,14 @@
+{
+  "name": "Webcam",
+  "category": "data",
+  "description": "A still from a camera's stream, taken by FFmpeg on the frame.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": []
+}

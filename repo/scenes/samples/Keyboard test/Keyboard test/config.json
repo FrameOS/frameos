@@ -1,0 +1,18 @@
+{
+  "name": "Keyboard test",
+  "category": "data",
+  "description": "Shows what a keyboard plugged into the frame types.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": [],
+  "events": [
+    "keyDown",
+    "textInput"
+  ]
+}

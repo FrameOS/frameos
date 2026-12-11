@@ -4,6 +4,7 @@
 // fog or lightning when Open-Meteo says so. The hills, trees and house are the
 // same every time; only the weather changes.
 import { kindOf, wordsFor, degrees, mix, dayIndex } from './weather'
+import { forecast } from './openMeteo'
 
 // The look. On an LCD the painting. On e-paper with no color (1-bit, or 16
 // greys) a line drawing, black on white by day and white on black by night,
@@ -141,10 +142,7 @@ export function get(app: FrameOSApp, context: FrameOSContext) {
   const fs = (k: number) => Math.max(u * k, 13)
   const look = lookOf(app)
   const paper = look !== 'color'
-  const weather = app.config.weather || {}
-  if (!weather.current || !weather.daily) {
-    throw new Error(weather.error || 'No weather yet')
-  }
+  const weather = forecast(app)
   const now = Date.now()
   const current = weather.current
   const kind = kindOf(current.code)

@@ -73,64 +73,7 @@
         "persist": "disk"
       }
     ],
-    "nodes": [
-      {
-        "id": "fa0b6ba2-42cb-5a82-9e4d-959c1fbed6fb",
-        "type": "event",
-        "position": {
-          "x": 0,
-          "y": 0
-        },
-        "data": {
-          "keyword": "render"
-        }
-      },
-      {
-        "id": "7b99c6f6-2ec3-54ae-875c-7aae0f8d0af8",
-        "type": "app",
-        "position": {
-          "x": 300,
-          "y": -190
-        },
-        "data": {
-          "keyword": "slowMovie",
-          "config": {}
-        }
-      },
-      {
-        "id": "bb287aa3-6776-5259-b3f2-8aa49fa22db1",
-        "type": "app",
-        "position": {
-          "x": 300,
-          "y": 0
-        },
-        "data": {
-          "keyword": "render/image",
-          "config": {
-            "placement": "stretch",
-            "blendMode": "normal"
-          }
-        }
-      }
-    ],
-    "edges": [
-      {
-        "id": "80fa354f-e3eb-5bb5-aedf-84c1862f013c",
-        "type": "appNodeEdge",
-        "source": "fa0b6ba2-42cb-5a82-9e4d-959c1fbed6fb",
-        "target": "bb287aa3-6776-5259-b3f2-8aa49fa22db1",
-        "sourceHandle": "next",
-        "targetHandle": "prev"
-      },
-      {
-        "id": "2564736e-691e-59e2-a1b8-2e26639c089b",
-        "type": "codeNodeEdge",
-        "source": "7b99c6f6-2ec3-54ae-875c-7aae0f8d0af8",
-        "target": "bb287aa3-6776-5259-b3f2-8aa49fa22db1",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/image"
-      }
-    ],
+    "app": "slowMovie",
     "apps": {
       "slowMovie": {
         "name": "Slow movie",

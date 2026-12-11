@@ -49,19 +49,15 @@ const AUTO_COLORS = [PALETTE.cyan, PALETTE.magenta, PALETTE.lime, PALETTE.amber,
 
 const DEFAULT_SPEED = 0.18
 
-// The speed field, in screen widths per half second (the logo moves twice its
-// value in screen widths a second). 0 holds the logo still. A float field
-// reaches the app as a number, and the runtime hands an empty or unreadable one
-// over as 0, so a 0 counts only when the scene's own `speed` state is a number.
+// The scene's speed field, in screen widths per half second (the logo moves
+// twice its value in screen widths a second). 0 holds the logo still; an
+// empty or unreadable one is the default.
 function readSpeed(app) {
-  const speed = Number(app.config.speed)
-  if (!Number.isFinite(speed)) {
+  if (!isNumber(app.state.speed)) {
     return DEFAULT_SPEED
   }
-  if (speed !== 0) {
-    return Math.max(0.02, speed)
-  }
-  return isNumber(app.state && app.state.speed) ? 0 : DEFAULT_SPEED
+  const speed = Number(app.state.speed)
+  return speed === 0 ? 0 : Math.max(0.02, speed)
 }
 
 function isNumber(value) {
@@ -134,7 +130,7 @@ function getRound(app, W, H) {
   const { cx, cy, bounces } = roundPosition(W, H, logoW, markHeight, Math.max(8, unit * 0.02) + shadow, speed)
   const x = cx - logoW / 2
   const y = cy - logoH / 2
-  const color = colorFor(app.config.logoColor, bounces)
+  const color = colorFor(app.state.logoColor, bounces)
   const mono = app.frame.color === false
   return (
     <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`}>
@@ -190,7 +186,7 @@ export function get(app, context) {
     y = Math.min(triangleWave(yCycles) * verticalTravel, bottomTurn)
     bounces = Math.floor(xCycles * 2) + Math.floor(yCycles * 2)
   }
-  const color = colorFor(app.config.logoColor, bounces)
+  const color = colorFor(app.state.logoColor, bounces)
   // No color (1-bit or greys): a white logo on black, no see-through shadow,
   // which a 1-bit panel dithers to speckle.
   const mono = app.frame.color === false

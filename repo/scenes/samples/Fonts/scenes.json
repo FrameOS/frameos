@@ -77,63 +77,7 @@
         "persist": "disk"
       }
     ],
-    "nodes": [
-      {
-        "id": "render",
-        "type": "event",
-        "position": {
-          "x": 0,
-          "y": 0
-        },
-        "data": {
-          "keyword": "render"
-        }
-      },
-      {
-        "id": "fonts",
-        "type": "app",
-        "position": {
-          "x": 300,
-          "y": -190
-        },
-        "data": {
-          "keyword": "fonts",
-          "config": {}
-        }
-      },
-      {
-        "id": "draw",
-        "type": "app",
-        "position": {
-          "x": 300,
-          "y": 0
-        },
-        "data": {
-          "keyword": "render/image",
-          "config": {
-            "placement": "stretch"
-          }
-        }
-      }
-    ],
-    "edges": [
-      {
-        "id": "render-draw",
-        "type": "appNodeEdge",
-        "source": "render",
-        "target": "draw",
-        "sourceHandle": "next",
-        "targetHandle": "prev"
-      },
-      {
-        "id": "fonts-draw",
-        "type": "codeNodeEdge",
-        "source": "fonts",
-        "target": "draw",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/image"
-      }
-    ],
+    "app": "fonts",
     "apps": {
       "fonts": {
         "name": "Fonts",

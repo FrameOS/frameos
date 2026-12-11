@@ -1,288 +1,136 @@
 [
   {
+    "app": "birdJournal",
     "apps": {
       "birdJournal": {
+        "name": "Bird field journal (JS)",
         "category": "data",
         "description": "Polls iNaturalist for birds recently spotted near you. Species get field-journal plates drawn by OpenAI from licensed reference photos one at a time, a few a day, each verified for accuracy and saved to the asset collection. Cycles through the collection on each render.",
+        "version": "1.1.0",
+        "settings": [
+          "openAI"
+        ],
+        "permissions": [
+          "assets",
+          "assets-write"
+        ],
         "fields": [
           {
-            "hint": "Center of the observation circle. Leave empty to pause the journal.",
-            "label": "Latitude",
-            "name": "latitude",
-            "placeholder": "50.85",
-            "type": "string",
-            "value": ""
-          },
-          {
-            "label": "Longitude",
-            "name": "longitude",
-            "placeholder": "4.35",
-            "type": "string",
-            "value": ""
-          },
-          {
-            "label": "Radius (km)",
-            "name": "radiusKm",
-            "type": "float",
-            "value": "25"
-          },
-          {
-            "hint": "Only sightings observed within this many days count.",
-            "label": "Time window (days)",
-            "name": "daysWindow",
-            "type": "integer",
-            "value": "7"
-          },
-          {
-            "hint": "How often to ask iNaturalist for new sightings.",
-            "label": "Poll every (minutes)",
             "name": "pollMinutes",
+            "label": "Poll every (minutes)",
             "type": "integer",
-            "value": "60"
+            "value": "60",
+            "hint": "How often to ask iNaturalist for new sightings."
           },
           {
-            "name": "platesPerDay",
-            "label": "Plates per day",
-            "type": "integer",
-            "value": "4",
-            "hint": "New plates are drawn one at a time, at most this many a day (failed attempts count too). Each is an OpenAI image generation billed to your key. 0 stops drawing."
-          },
-          {
-            "hint": "3 = birds (Aves). Change for moths, mushrooms, ...",
-            "label": "iNaturalist taxon ID",
             "name": "taxonId",
+            "label": "iNaturalist taxon ID",
             "type": "integer",
-            "value": "3"
+            "value": "3",
+            "hint": "3 = birds (Aves). Change for moths, mushrooms, ..."
           },
           {
-            "hint": "research = community-verified IDs only",
-            "label": "Observation quality",
             "name": "qualityGrade",
+            "label": "Observation quality",
+            "type": "select",
             "options": [
               "research",
               "any"
             ],
-            "type": "select",
-            "value": "research"
+            "value": "research",
+            "hint": "research = community-verified IDs only"
           },
           {
-            "label": "Plate style",
             "name": "style",
+            "label": "Plate style",
             "type": "text",
             "value": "A 19th-century naturalist's field-journal plate on lightly aged cream paper: fine ink linework with soft watercolor washes. The bird perches on a small branch or stands in typical habitat, anatomically accurate. Around it, small pencil detail studies (head, wing or feather) and short handwritten-style margin notes. Neatly hand-lettered at the bottom: the common name in larger letters and the scientific name in italics beneath it."
           },
           {
-            "hint": "Responses API model that drives image generation and the accuracy check",
-            "label": "OpenAI model",
             "name": "model",
+            "label": "OpenAI model",
             "type": "string",
-            "value": "gpt-5.1"
+            "value": "gpt-5.1",
+            "hint": "Responses API model that drives image generation and the accuracy check"
           },
           {
-            "label": "Plate quality",
             "name": "imageQuality",
+            "label": "Plate quality",
+            "type": "select",
             "options": [
               "low",
               "medium",
               "high"
             ],
-            "type": "select",
             "value": "medium"
           },
           {
-            "hint": "Have the model double-check each plate against a reference photo before adding it",
-            "label": "Verify plates",
             "name": "verifyPlates",
+            "label": "Verify plates",
             "type": "boolean",
-            "value": "true"
+            "value": "true",
+            "hint": "Have the model double-check each plate against a reference photo before adding it"
           },
           {
-            "hint": "Least recently seen species (and their plates) are pruned beyond this",
-            "label": "Max species kept",
             "name": "maxSpecies",
+            "label": "Max species kept",
             "type": "integer",
-            "value": "24"
+            "value": "24",
+            "hint": "Least recently seen species (and their plates) are pruned beyond this"
           },
           {
-            "label": "Max attempts per species",
             "name": "maxAttempts",
+            "label": "Max attempts per species",
             "type": "integer",
             "value": "3"
           },
           {
-            "hint": "Plates are saved under this folder in the frame's assets directory",
-            "label": "Asset folder",
             "name": "assetFolder",
+            "label": "Asset folder",
             "type": "string",
-            "value": "birdJournal"
+            "value": "birdJournal",
+            "hint": "Plates are saved under this folder in the frame's assets directory"
           },
           {
-            "hint": "Scene state key holding the species log; persist it to disk in scene fields",
-            "label": "Journal state key",
             "name": "journalStateKey",
+            "label": "Journal state key",
             "type": "string",
-            "value": "birdJournal"
+            "value": "birdJournal",
+            "hint": "Scene state key holding the species log; persist it to disk in scene fields"
           },
           {
-            "hint": "Scene state key that receives the caption / status line for a text overlay",
-            "label": "Caption state key",
             "name": "captionStateKey",
+            "label": "Caption state key",
             "type": "string",
-            "value": "birdCaption"
+            "value": "birdCaption",
+            "hint": "Scene state key that receives the caption / status line for a text overlay"
           },
           {
-            "label": "iNaturalist API host",
             "name": "inatHost",
+            "label": "iNaturalist API host",
             "type": "string",
             "value": "https://api.inaturalist.org"
           },
           {
-            "label": "OpenAI API host",
             "name": "openaiHost",
+            "label": "OpenAI API host",
             "type": "string",
             "value": "https://api.openai.com"
           }
         ],
-        "name": "Bird field journal (JS)",
         "output": [
           {
             "name": "image",
             "type": "image"
           }
         ],
-        "settings": [
-          "openAI"
-        ],
         "sources": {
-          "app.tsx": "./Bird field journal (JS)/app.tsx",
           "config.json": "./Bird field journal (JS)/config.json",
+          "app.tsx": "./Bird field journal (JS)/app.tsx",
           "app.test.ts": "./Bird field journal (JS)/app.test.ts"
-        },
-        "version": "1.1.0"
+        }
       }
     },
-    "edges": [
-      {
-        "id": "edge-5f0a6d1c-next-a1b2c3d4-prev",
-        "source": "5f0a6d1c-8f0e-4d5b-9a3e-1c2b3d4e5f60",
-        "sourceHandle": "next",
-        "target": "a1b2c3d4-2222-4aaa-8bbb-000000000002",
-        "targetHandle": "prev",
-        "type": "appNodeEdge"
-      },
-      {
-        "id": "edge-a1b2c3d4-next-a1b2c3d4-prev",
-        "source": "a1b2c3d4-2222-4aaa-8bbb-000000000002",
-        "sourceHandle": "next",
-        "target": "a1b2c3d4-3333-4aaa-8bbb-000000000003",
-        "targetHandle": "prev",
-        "type": "appNodeEdge"
-      },
-      {
-        "id": "edge-a1b2c3d4-fieldOutput-a1b2c3d4-fieldInput_image",
-        "source": "a1b2c3d4-1111-4aaa-8bbb-000000000001",
-        "sourceHandle": "fieldOutput",
-        "target": "a1b2c3d4-2222-4aaa-8bbb-000000000002",
-        "targetHandle": "fieldInput/image",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "edge-a1b2c3d4-fieldOutput-a1b2c3d4-fieldInput_latitude",
-        "source": "a1b2c3d4-4444-4aaa-8bbb-000000000004",
-        "sourceHandle": "fieldOutput",
-        "target": "a1b2c3d4-1111-4aaa-8bbb-000000000001",
-        "targetHandle": "fieldInput/latitude",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "edge-a1b2c3d4-fieldOutput-a1b2c3d4-fieldInput_longitude",
-        "source": "a1b2c3d4-5555-4aaa-8bbb-000000000005",
-        "sourceHandle": "fieldOutput",
-        "target": "a1b2c3d4-1111-4aaa-8bbb-000000000001",
-        "targetHandle": "fieldInput/longitude",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "edge-a1b2c3d4-fieldOutput-a1b2c3d4-fieldInput_radiusKm",
-        "source": "a1b2c3d4-6666-4aaa-8bbb-000000000006",
-        "sourceHandle": "fieldOutput",
-        "target": "a1b2c3d4-1111-4aaa-8bbb-000000000001",
-        "targetHandle": "fieldInput/radiusKm",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "edge-a1b2c3d4-fieldOutput-a1b2c3d4-fieldInput_daysWindow",
-        "source": "a1b2c3d4-7777-4aaa-8bbb-000000000007",
-        "sourceHandle": "fieldOutput",
-        "target": "a1b2c3d4-1111-4aaa-8bbb-000000000001",
-        "targetHandle": "fieldInput/daysWindow",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "edge-a1b2c3d4-fieldOutput-a1b2c3d4-fieldInput_text",
-        "source": "a1b2c3d4-8888-4aaa-8bbb-000000000008",
-        "sourceHandle": "fieldOutput",
-        "target": "a1b2c3d4-3333-4aaa-8bbb-000000000003",
-        "targetHandle": "fieldInput/text",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "edge-a1b2c3d4-fieldOutput-a1b2c3d4-fieldInput_platesPerDay",
-        "source": "a1b2c3d4-9999-4aaa-8bbb-000000000009",
-        "sourceHandle": "fieldOutput",
-        "target": "a1b2c3d4-1111-4aaa-8bbb-000000000001",
-        "targetHandle": "fieldInput/platesPerDay",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "bird-caption-to-align",
-        "source": "a1b2c3d4-8888-4aaa-8bbb-000000000008",
-        "sourceHandle": "fieldOutput",
-        "target": "bird-caption-align",
-        "targetHandle": "codeField/caption",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "bird-caption-to-size",
-        "source": "a1b2c3d4-8888-4aaa-8bbb-000000000008",
-        "sourceHandle": "fieldOutput",
-        "target": "bird-caption-size",
-        "targetHandle": "codeField/caption",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "bird-caption-align-to-text",
-        "source": "bird-caption-align",
-        "sourceHandle": "fieldOutput",
-        "target": "a1b2c3d4-3333-4aaa-8bbb-000000000003",
-        "targetHandle": "fieldInput/vAlign",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "bird-caption-size-to-text",
-        "source": "bird-caption-size",
-        "sourceHandle": "fieldOutput",
-        "target": "a1b2c3d4-3333-4aaa-8bbb-000000000003",
-        "targetHandle": "fieldInput/fontSize",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "bird-caption-border-in",
-        "source": "a1b2c3d4-8888-4aaa-8bbb-000000000008",
-        "target": "bird-caption-border",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "codeField/caption",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "bird-caption-border-out",
-        "source": "bird-caption-border",
-        "target": "a1b2c3d4-3333-4aaa-8bbb-000000000003",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/borderWidth",
-        "type": "codeNodeEdge"
-      }
-    ],
     "fields": [
       {
         "access": "public",
@@ -344,200 +192,6 @@
     ],
     "id": "9b7f5b0e-6c3a-4d9e-8a64-2f1c7f0b1d21",
     "name": "Bird field journal",
-    "nodes": [
-      {
-        "data": {
-          "keyword": "render"
-        },
-        "id": "5f0a6d1c-8f0e-4d5b-9a3e-1c2b3d4e5f60",
-        "position": {
-          "x": 0,
-          "y": 149
-        },
-        "type": "event"
-      },
-      {
-        "data": {
-          "config": {},
-          "keyword": "birdJournal"
-        },
-        "id": "a1b2c3d4-1111-4aaa-8bbb-000000000001",
-        "position": {
-          "x": 355,
-          "y": -586
-        },
-        "type": "app"
-      },
-      {
-        "data": {
-          "config": {
-            "placement": "contain"
-          },
-          "keyword": "render/image"
-        },
-        "id": "a1b2c3d4-2222-4aaa-8bbb-000000000002",
-        "position": {
-          "x": 390,
-          "y": 148
-        },
-        "type": "app"
-      },
-      {
-        "data": {
-          "config": {
-            "borderColor": "#f5f1e6",
-            "borderWidth": 2,
-            "fontColor": "#1c1a15",
-            "fontSize": "20",
-            "padding": "14",
-            "position": "center",
-            "vAlign": "top"
-          },
-          "keyword": "render/text"
-        },
-        "id": "a1b2c3d4-3333-4aaa-8bbb-000000000003",
-        "position": {
-          "x": 839,
-          "y": 0
-        },
-        "type": "app"
-      },
-      {
-        "data": {
-          "keyword": "latitude"
-        },
-        "id": "a1b2c3d4-4444-4aaa-8bbb-000000000004",
-        "position": {
-          "x": 323,
-          "y": -666
-        },
-        "type": "state"
-      },
-      {
-        "data": {
-          "keyword": "longitude"
-        },
-        "id": "a1b2c3d4-5555-4aaa-8bbb-000000000005",
-        "position": {
-          "x": 299,
-          "y": -730
-        },
-        "type": "state"
-      },
-      {
-        "data": {
-          "keyword": "radiusKm"
-        },
-        "id": "a1b2c3d4-6666-4aaa-8bbb-000000000006",
-        "position": {
-          "x": 275,
-          "y": -794
-        },
-        "type": "state"
-      },
-      {
-        "data": {
-          "keyword": "daysWindow"
-        },
-        "id": "a1b2c3d4-7777-4aaa-8bbb-000000000007",
-        "position": {
-          "x": 251,
-          "y": -858
-        },
-        "type": "state"
-      },
-      {
-        "data": {
-          "keyword": "birdCaption"
-        },
-        "id": "a1b2c3d4-8888-4aaa-8bbb-000000000008",
-        "position": {
-          "x": 831,
-          "y": -80
-        },
-        "type": "state"
-      },
-      {
-        "data": {
-          "keyword": "platesPerDay"
-        },
-        "id": "a1b2c3d4-9999-4aaa-8bbb-000000000009",
-        "position": {
-          "x": 227,
-          "y": -922
-        },
-        "type": "state"
-      },
-      {
-        "data": {
-          "codeJS": "// A plate's caption sits at its top; the journal's own note (no plate yet:\n// where to set it up, what it waits for) is the page's one message, in its middle.\nString(caption || '').startsWith('Bird field journal') ? 'middle' : 'top'",
-          "codeArgs": [
-            {
-              "name": "caption",
-              "type": "string"
-            }
-          ],
-          "codeOutputs": [
-            {
-              "name": "vAlign",
-              "type": "string"
-            }
-          ]
-        },
-        "id": "bird-caption-align",
-        "position": {
-          "x": 1060,
-          "y": -200
-        },
-        "type": "code"
-      },
-      {
-        "data": {
-          "codeJS": "(() => {\n  // 20 px under a plate. The journal's own note is the page's one message:\n  // 32 px, as on a 480 px panel, and the same share of a smaller one (on a\n  // wide strip, of its height). A bigger panel gets bigger text from the\n  // frame's render scale (docs/jsx-ui.md \"Scale\").\n  if (!String(caption || '').startsWith('Bird field journal')) return 20\n  const w = context.imageWidth || 480, h = context.imageHeight || 480\n  const side = w > h * 2.2 ? h * 1.7 : Math.min(w, h)\n  return Math.max(16, Math.min(32, Math.round(side / 15)))\n})()",
-          "codeArgs": [
-            {
-              "name": "caption",
-              "type": "string"
-            }
-          ],
-          "codeOutputs": [
-            {
-              "name": "fontSize",
-              "type": "float"
-            }
-          ]
-        },
-        "id": "bird-caption-size",
-        "position": {
-          "x": 1060,
-          "y": -80
-        },
-        "type": "code"
-      },
-      {
-        "id": "bird-caption-border",
-        "type": "code",
-        "position": {
-          "x": 520,
-          "y": 440
-        },
-        "data": {
-          "codeJS": "// The paper-coloured outline that keeps a caption clear of a plate; none\n// around the journal's own note on the bare page (on e-paper the page is\n// white and a pale outline dithers to dots).\nString(caption || '').startsWith('Bird field journal') ? 0 : 2",
-          "codeArgs": [
-            {
-              "name": "caption",
-              "type": "string"
-            }
-          ],
-          "codeOutputs": [
-            {
-              "name": "borderWidth",
-              "type": "integer"
-            }
-          ]
-        }
-      }
-    ],
     "settings": {
       "category": "AI & generative",
       "backgroundColor": "#f5f1e6",

@@ -1,0 +1,14 @@
+{
+  "name": "Weather",
+  "category": "data",
+  "description": "Current conditions and the hourly and daily forecasts from Open-Meteo, in the scene's layout.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": []
+}

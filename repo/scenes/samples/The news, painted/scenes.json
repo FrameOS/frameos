@@ -2,185 +2,6 @@
   {
     "id": "news-painted",
     "name": "The news, painted",
-    "nodes": [
-      {
-        "id": "render",
-        "type": "event",
-        "position": {
-          "x": 0,
-          "y": 0
-        },
-        "data": {
-          "keyword": "render"
-        }
-      },
-      {
-        "id": "paint",
-        "type": "app",
-        "position": {
-          "x": 0,
-          "y": -420
-        },
-        "data": {
-          "keyword": "newsPainter",
-          "config": {}
-        }
-      },
-      {
-        "id": "state-feedUrl",
-        "type": "state",
-        "position": {
-          "x": -320,
-          "y": -700
-        },
-        "data": {
-          "keyword": "feedUrl",
-          "value": "https://feeds.bbci.co.uk/news/world/rss.xml"
-        }
-      },
-      {
-        "id": "state-style",
-        "type": "state",
-        "position": {
-          "x": -320,
-          "y": -630
-        },
-        "data": {
-          "keyword": "style",
-          "value": "surprise"
-        }
-      },
-      {
-        "id": "state-textModel",
-        "type": "state",
-        "position": {
-          "x": -320,
-          "y": -560
-        },
-        "data": {
-          "keyword": "textModel",
-          "value": "gpt-6.1-terra"
-        }
-      },
-      {
-        "id": "state-imageModel",
-        "type": "state",
-        "position": {
-          "x": -320,
-          "y": -490
-        },
-        "data": {
-          "keyword": "imageModel",
-          "value": "gpt-image-2"
-        }
-      },
-      {
-        "id": "picture",
-        "type": "app",
-        "position": {
-          "x": 320,
-          "y": 0
-        },
-        "data": {
-          "keyword": "render/image",
-          "config": {
-            "placement": "cover"
-          }
-        }
-      },
-      {
-        "id": "overlay",
-        "type": "app",
-        "position": {
-          "x": 640,
-          "y": 0
-        },
-        "data": {
-          "keyword": "render/image",
-          "config": {
-            "placement": "stretch"
-          }
-        }
-      },
-      {
-        "id": "view",
-        "type": "app",
-        "position": {
-          "x": 640,
-          "y": -260
-        },
-        "data": {
-          "keyword": "newsPlacard",
-          "config": {}
-        }
-      }
-    ],
-    "edges": [
-      {
-        "id": "state-feedUrl-edge",
-        "source": "state-feedUrl",
-        "target": "paint",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/feedUrl",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "state-style-edge",
-        "source": "state-style",
-        "target": "paint",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/style",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "state-textModel-edge",
-        "source": "state-textModel",
-        "target": "paint",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/textModel",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "state-imageModel-edge",
-        "source": "state-imageModel",
-        "target": "paint",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/imageModel",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "flow-1",
-        "source": "render",
-        "target": "picture",
-        "sourceHandle": "next",
-        "targetHandle": "prev",
-        "type": "appNodeEdge"
-      },
-      {
-        "id": "flow-2",
-        "source": "picture",
-        "target": "overlay",
-        "sourceHandle": "next",
-        "targetHandle": "prev",
-        "type": "appNodeEdge"
-      },
-      {
-        "id": "paint-picture",
-        "source": "paint",
-        "target": "picture",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/image",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "view-overlay",
-        "source": "view",
-        "target": "overlay",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/image",
-        "type": "codeNodeEdge"
-      }
-    ],
     "fields": [
       {
         "name": "feedUrl",
@@ -278,71 +99,16 @@
       "windowSize": "800x480",
       "icon": "M20,2H4A2,2 0 0,0 2,4V22L6,18H20A2,2 0 0,0 22,16V4A2,2 0 0,0 20,2M8,14L10.5,10.79L12.29,12.94L14.79,9.71L18,14H8Z"
     },
+    "app": "newsPainted",
     "apps": {
-      "newsPainter": {
-        "name": "News painter",
+      "newsPainted": {
+        "name": "The news, painted",
         "category": "data",
-        "description": "Paints the day's headlines as one allegory, once a day.",
+        "description": "The day's headlines as one painting, painted once a day, with a museum placard over it.",
         "version": "1.0.0",
-        "fields": [
-          {
-            "name": "feedUrl",
-            "label": "News feed (RSS)",
-            "type": "string",
-            "value": "https://feeds.bbci.co.uk/news/world/rss.xml"
-          },
-          {
-            "name": "style",
-            "label": "Painted as",
-            "type": "select",
-            "value": "surprise",
-            "options": [
-              "surprise",
-              "oil",
-              "woodcut",
-              "watercolor",
-              "editorial",
-              "surreal",
-              "tapestry",
-              "fresco"
-            ]
-          },
-          {
-            "name": "textModel",
-            "label": "Text model",
-            "type": "string",
-            "value": "gpt-6.1-terra"
-          },
-          {
-            "name": "imageModel",
-            "label": "Image model",
-            "type": "select",
-            "value": "gpt-image-2",
-            "options": [
-              "gpt-image-2",
-              "gpt-image-1.5",
-              "gpt-image-1"
-            ]
-          }
+        "settings": [
+          "openAI"
         ],
-        "output": [
-          {
-            "name": "image",
-            "type": "image"
-          }
-        ],
-        "sources": {
-          "config.json": "./News painter/config.json",
-          "app.tsx": "./News painter/app.tsx",
-          "record.ts": "./News painter/record.ts",
-          "ai.ts": "./News painter/ai.ts"
-        }
-      },
-      "newsPlacard": {
-        "name": "News placard",
-        "category": "data",
-        "description": "The placard beside the day's painting.",
-        "version": "1.0.0",
         "fields": [],
         "output": [
           {
@@ -350,10 +116,16 @@
             "type": "image"
           }
         ],
+        "permissions": [
+          "assets",
+          "assets-write"
+        ],
         "sources": {
-          "config.json": "./News placard/config.json",
-          "app.tsx": "./News placard/app.tsx",
-          "record.ts": "./News placard/record.ts"
+          "config.json": "./The news, painted/config.json",
+          "app.tsx": "./The news, painted/app.tsx",
+          "ai.ts": "./The news, painted/ai.ts",
+          "placard.tsx": "./The news, painted/placard.tsx",
+          "record.ts": "./The news, painted/record.ts"
         }
       }
     }

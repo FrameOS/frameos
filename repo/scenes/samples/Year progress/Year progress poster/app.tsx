@@ -90,21 +90,23 @@ export function get(app, context) {
   const W = context?.imageWidth ?? app.frame.width
   const H = context?.imageHeight ?? app.frame.height
   const unit = Math.min(W, H) / 100
-  const today = parseDate(app.config.currentDate)
-  const birth = parseDate(app.config.birthDate)
-  const mode = app.config.mode === 'life' ? 'life' : 'year'
-  const themeName = THEMES[app.config.theme] ? app.config.theme : 'ember'
+  // Today on the frame: a JavaScript app's Date is in the frame's zone.
+  const now = new Date(Date.now())
+  const today = { y: now.getFullYear(), m: now.getMonth() + 1, d: now.getDate() }
+  const birth = parseDate(app.state.birthDate)
+  const mode = app.state.mode === 'life' ? 'life' : 'year'
+  const themeName = THEMES[app.state.theme] ? app.state.theme : 'ember'
   const palette = THEMES[themeName]
   const custom = themeName === 'custom'
   const themed = {
-    start: custom ? validColor(app.config.startColor, palette[0]) : palette[0], end: custom ? validColor(app.config.endColor, palette[1]) : palette[1],
-    text: custom ? validColor(app.config.textColor, palette[2]) : palette[2], accent: custom ? validColor(app.config.accentColor, palette[3]) : palette[3],
-    completed: custom ? validColor(app.config.completedColor, palette[4]) : palette[4], remaining: custom ? validColor(app.config.remainingColor, palette[5]) : palette[5]
+    start: custom ? validColor(app.state.startColor, palette[0]) : palette[0], end: custom ? validColor(app.state.endColor, palette[1]) : palette[1],
+    text: custom ? validColor(app.state.textColor, palette[2]) : palette[2], accent: custom ? validColor(app.state.accentColor, palette[3]) : palette[3],
+    completed: custom ? validColor(app.state.completedColor, palette[4]) : palette[4], remaining: custom ? validColor(app.state.remainingColor, palette[5]) : palette[5]
   }
   const colors = flatColors(app, themed)
   const margin = clamp(Math.min(W, H) * 0.045, 14, 56)
-  if (!today || (mode === 'life' && !birth)) {
-    const message = !today ? 'The clock value is unavailable.' : 'Use the Birth date field to start the life calendar.'
+  if (mode === 'life' && !birth) {
+    const message = 'Use the Birth date field to start the life calendar.'
     return <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`}><defs><linearGradient id="bg" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2={W} y2={H}><stop offset="0" stopColor={colors.start} /><stop offset="1" stopColor={colors.end} /></linearGradient></defs><rect width={W} height={H} fill="url(#bg)" /><text x={W / 2} y={H / 2 - unit * 3} textAnchor="middle" fontFamily="PT Sans" fontWeight="700" fontSize={unit * 8} fill={colors.text}>Set a birth date</text><text x={W / 2} y={H / 2 + unit * 4} textAnchor="middle" fontFamily="PT Sans" fontSize={unit * 3.5} fill={colors.text}>{message}</text></svg>
   }
 
@@ -115,7 +117,7 @@ export function get(app, context) {
   // A narrow panel gives the copy a little more of its width.
   const copyShare = W < 500 ? 0.36 : 0.31
   const copyW = portrait ? W - margin * 2 : W * copyShare - margin
-  const title = String(app.config.title || 'Memento mori'), subtitle = String(app.config.subtitle || '')
+  const title = String(app.state.title || 'Memento mori'), subtitle = String(app.state.subtitle || '')
   const titleSize = clamp(copyW * (portrait ? 0.07 : 0.11), unit * 4.4, unit * 9.5)
   const pctSize = clamp(copyW * (portrait ? 0.17 : 0.23), unit * 8.5, unit * 22)
   // Nothing a person reads under 12 px, however small the panel.
@@ -179,7 +181,7 @@ export function get(app, context) {
     }
     stat = { pct: percent(current / total * 100), caption: `Day ${current} of ${total}`, kicker: `${today.y} YEAR PROGRESS`, foot }
   } else {
-    const years = clamp(Math.round(Number(app.config.lifeExpectancyYears) || 80), 1, 130)
+    const years = clamp(Math.round(Number(app.state.lifeExpectancyYears) || 80), 1, 130)
     const total = Math.max(52, Math.round(years * 52)), lived = clamp(Math.floor((utcDay(today) - utcDay(birth)) / 7), 0, total)
     const cols = Math.ceil(Math.sqrt(total * gridW / gridH)), rows = Math.ceil(total / cols), pitch = Math.min(gridW / cols, gridH / rows), r = clamp(pitch * 0.28, 0.75, unit * 0.95)
     const x0 = gridX + (gridW - pitch * cols) / 2 + pitch / 2, y0 = gridY + (gridH - pitch * rows) / 2 + pitch / 2
@@ -203,7 +205,7 @@ function roundPoster({ W, H, today, birth, mode, colors, app }) {
   const S = Math.min(W, H)
   const cx = W / 2, cy = H / 2, k = S / 466
   const R = S / 2 - 12
-  const title = String(app.config.title || 'Memento mori')
+  const title = String(app.state.title || 'Memento mori')
   const dots = []
   let pct, caption, kicker
   const bg = <><defs><linearGradient id="bg" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2={W} y2={H}><stop offset="0" stopColor={colors.start} /><stop offset="1" stopColor={colors.end} /></linearGradient></defs><rect width={W} height={H} fill="url(#bg)" /></>
@@ -238,7 +240,7 @@ function roundPoster({ W, H, today, birth, mode, colors, app }) {
       <text x={cx} y={cy + inner * 0.5} textAnchor="middle" fontFamily="PT Sans" fontSize={Math.max(14, 15 * k)} fill={colors.text}>{caption}</text>
     </svg>
   }
-  const years = clamp(Math.round(Number(app.config.lifeExpectancyYears) || 80), 1, 130)
+  const years = clamp(Math.round(Number(app.state.lifeExpectancyYears) || 80), 1, 130)
   const total = Math.max(52, Math.round(years * 52)), lived = clamp(Math.floor((utcDay(today) - utcDay(birth)) / 7), 0, total)
   pct = percent(lived / total * 100)
   caption = `Week ${lived + 1} of ${total}`

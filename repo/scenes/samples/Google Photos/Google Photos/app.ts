@@ -53,9 +53,10 @@ function albumPaths(url, debug) {
 }
 
 export function get(app, context) {
+  // The album, the order and the fit are the scene's fields.
   const c = app.config
   const f = app.frame
-  const url = c.shareUrl.trim()
+  const url = String(app.state.shareUrl ?? '').trim()
   const counterKey = c.counterStateKey.trim()
   const metaKey = c.metadataStateKey.trim()
   // The size the photo is drawn at: the box it feeds, else the canvas. Both
@@ -87,7 +88,7 @@ export function get(app, context) {
 
   const count = album.paths.length
   let index
-  if (c.mode === 'sequential') {
+  if (app.state.mode === 'sequential') {
     const saved = frameos.recall('counter') ?? app.state[counterKey]
     index = wrapIndex(Number.isInteger(saved) ? saved : 0, count)
     const next = wrapIndex(index + 1, count)
@@ -95,15 +96,14 @@ export function get(app, context) {
     if (counterKey) frameos.setState(counterKey, next)
   } else index = Math.floor(Math.random() * count)
 
-  // The image node draws the photo with its own placement, so that is the fit
-  // to ask Google for: a contained photo drawn with cover is cropped again, and
-  // blurry. fitMode stands in where the frame does not say (FrameOS before
-  // 2026.10.24); the sample scene wires both to its Fit field.
-  const fit = context.targetFit || c.fitMode
+  // The scene's Fit is how the photo is placed in the canvas, so that is the
+  // fit to ask Google for: a contained photo drawn with cover is cropped
+  // again, and blurry.
+  const fit = app.state.fit === 'contain' ? 'contain' : 'cover'
   const imageUrl = sizedPhotoUrl(HOST + album.paths[index], width, height, fit)
   if (f.debug) frameos.log(`Downloading image: ${imageUrl}`)
   const name = `google-photos ${index} ${width}x${height}`
-  const photo = frameos.fetchImage(imageUrl, { saveAsset: { name, extension: 'jpg', mode: c.saveAssets } })
+  const photo = frameos.fetchImage(imageUrl, { fit, saveAsset: { name, extension: 'jpg', mode: c.saveAssets } })
   if (!photo.image) throw new Error(`Error fetching image from Google Photos: ${photo.error}`)
   if (metaKey) frameos.setState(metaKey, { source: 'googlePhotos', index, count, imageUrl })
   return photo.image

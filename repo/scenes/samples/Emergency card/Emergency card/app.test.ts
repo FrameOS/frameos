@@ -35,7 +35,8 @@ const FILLED = {
   notes: 'Spare key with the neighbor at number 12',
 }
 
-const qrRef = (id: number) => ({ __frameosType: 'imageRef', id, width: 72, height: 72 })
+// The QR codes on the card: each an svg with a module of white around the code.
+const qrCodes = (tree) => elementsIn(tree, 'svg').filter((svg) => String(svg.props.viewBox).startsWith('-1 -1 '))
 
 describe('a contact line', () => {
   it('reads name, relation and phone', () => {
@@ -117,7 +118,7 @@ describe('drawing it', () => {
   })
 
   it('draws the filled card, its phones as links and its QR codes beside them', () => {
-    const app = makeApp({ state: FILLED, config: { qr1: qrRef(1), qr2: qrRef(2), qr3: qrRef(3) } })
+    const app = makeApp({ state: FILLED })
     const tree = get(app, makeContext())
     const text = textIn(tree)
     expect(text).toContain('ALLERGIES')
@@ -126,19 +127,26 @@ describe('drawing it', () => {
     expect(text).not.toContain('Open the scene')
     const links = elementsIn(tree, 'a').map((a) => a.props.href)
     expect(links).toEqual(['tel:112', 'tel:+32470123456', 'tel:0470987654'])
-    expect(elementsIn(tree, 'img').map((img) => img.props.src.id)).toEqual([1, 2])
+    // One for each contact with a number to dial, and each is that number's code.
+    const codes = qrCodes(tree)
+    expect(codes.length).toBe(2)
+    const dial = frameos.qr('tel:+32470123456')
+    expect(elementsIn(codes[0], 'path').map((path) => path.props.d)).toEqual([dial.path])
+    expect(codes[0].props.viewBox).toBe(`-1 -1 ${dial.size + 2} ${dial.size + 2}`)
+    // 72 px of room on a 480 px panel, 23 modules: 3 px each, 69 px in all.
+    expect(codes[0].props.className).toBe('w-[69px] h-[69px]')
     // The allergies come before the contacts.
     expect(text.indexOf('Penicillin')).toBeLessThan(text.indexOf('Sam Example'))
   })
 
   it('leaves the QR codes out on a small panel, and on a round one', () => {
-    const small = makeApp({ state: FILLED, config: { qr1: qrRef(1), qr2: qrRef(2) }, frame: { width: 240, height: 320 } })
+    const small = makeApp({ state: FILLED, frame: { width: 240, height: 320 } })
     const smallTree = get(small, makeContext())
-    expect(elementsIn(smallTree, 'img').length).toBe(0)
+    expect(qrCodes(smallTree).length).toBe(0)
     expect(textIn(smallTree)).toContain('Penicillin')
-    const round = makeApp({ state: FILLED, config: { qr1: qrRef(1) }, frame: { width: 466, height: 466 } })
+    const round = makeApp({ state: FILLED, frame: { width: 466, height: 466 } })
     const roundTree = get(round, makeContext({ round: true }))
-    expect(elementsIn(roundTree, 'img').length).toBe(0)
+    expect(qrCodes(roundTree).length).toBe(0)
     expect(textIn(roundTree)).toContain('EMERGENCY')
     expect(elementsIn(roundTree, 'a').map((a) => a.props.href)).toContain('tel:+32470123456')
   })

@@ -2,77 +2,6 @@
   {
     "id": "f43a9cdc-562a-40a5-ba21-61e6c0b6bba4",
     "name": "Rainbow clock",
-    "nodes": [
-      {
-        "id": "f62ad543-256f-4fef-90a1-76dfd2dc4f2c",
-        "type": "event",
-        "data": {
-          "keyword": "render",
-          "config": {}
-        },
-        "position": {
-          "x": 0,
-          "y": 1
-        }
-      },
-      {
-        "id": "1e28e9d0-55d6-430b-b858-3983d5ff6f99",
-        "type": "app",
-        "data": {
-          "keyword": "rainbowClockJSX",
-          "config": {},
-          "cache": {
-            "enabled": false,
-            "inputEnabled": false,
-            "durationEnabled": false,
-            "duration": 0
-          }
-        },
-        "position": {
-          "x": 355,
-          "y": -310
-        },
-        "style": {
-          "width": 340,
-          "height": 260
-        }
-      },
-      {
-        "id": "16afdb7b-32ba-44bf-9fff-abec3963f38e",
-        "type": "app",
-        "data": {
-          "keyword": "render/image",
-          "config": {
-            "placement": "stretch",
-            "offsetX": "0",
-            "offsetY": "0",
-            "blendMode": "normal"
-          }
-        },
-        "position": {
-          "x": 390,
-          "y": 0
-        }
-      }
-    ],
-    "edges": [
-      {
-        "id": "552ba032-f4eb-4cdd-ad1d-002009910075",
-        "source": "f62ad543-256f-4fef-90a1-76dfd2dc4f2c",
-        "target": "16afdb7b-32ba-44bf-9fff-abec3963f38e",
-        "sourceHandle": "next",
-        "targetHandle": "prev",
-        "type": "appNodeEdge"
-      },
-      {
-        "id": "9cb5002b-23d1-444c-80ac-e653a68a6a53",
-        "source": "1e28e9d0-55d6-430b-b858-3983d5ff6f99",
-        "target": "16afdb7b-32ba-44bf-9fff-abec3963f38e",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/image",
-        "type": "codeNodeEdge"
-      }
-    ],
     "fields": [
       {
         "name": "refreshInterval",
@@ -183,10 +112,10 @@
       "execution": "interpreted",
       "refreshInterval": 60,
       "backgroundColor": "#07111f",
-      "autoArrangeOnLoad": true,
       "windowSize": "480x480",
       "icon": "M12,6A11,11 0 0,0 1,17H3C3,12.04 7.04,8 12,8C16.96,8 21,12.04 21,17H23A11,11 0 0,0 12,6M12,10C8.14,10 5,13.14 5,17H7A5,5 0 0,1 12,12A5,5 0 0,1 17,17H19C19,13.14 15.86,10 12,10Z"
     },
+    "app": "rainbowClockJSX",
     "apps": {
       "rainbowClockJSX": {
         "name": "Rainbow Clock JSX",

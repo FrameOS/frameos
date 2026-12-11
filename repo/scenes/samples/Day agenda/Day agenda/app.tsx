@@ -1,7 +1,9 @@
 // A day agenda from a calendar feed: the day on the left, its events on the
-// right. `events` is data/icalJson's list in the frame's time zone, each
+// right. The events are the iCal reader's list in the frame's time zone, each
 // { summary, startTime, endTime, location }: a time "YYYY-MM-DDTHH:MM:SS", an
 // all-day event's date alone ("YYYY-MM-DD", its end the last day it covers).
+import { get as eventsOf } from './icalJson'
+
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August',
   'September', 'October', 'November', 'December']
@@ -14,6 +16,31 @@ const stampOf = (d) => `${dayOf(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}:
 const dateOf = (s) => new Date(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10),
   +s.slice(11, 13) || 0, +s.slice(14, 16) || 0)
 const allDay = (e) => e.startTime.length <= 10
+
+// The scene's calendar (its `iCalURL` field) as the events from today on,
+// read once in a quarter of an hour; none while no URL is set.
+function calendarEvents(app) {
+  const url = String(app.state.iCalURL || '').trim()
+  if (!url) return []
+  const today = dayOf(new Date(Date.now()))
+  const asked = url + '|' + today
+  const kept = frameos.recall('events')
+  if (kept && kept.asked === asked && Date.now() - kept.at < 15 * 60 * 1000) {
+    return kept.events
+  }
+  const ical = frameos.fetchText(url)
+  const events = eventsOf({
+    config: { ical, exportFrom: today, exportCount: 40, addLocation: true, addUrl: false },
+    frame: app.frame,
+    log: (line) => app.log(line),
+    logError: (line) => app.logError(line),
+  })
+  // A feed that did not answer is asked again at the next render.
+  if (ical) {
+    frameos.remember('events', { asked, at: Date.now(), events })
+  }
+  return events
+}
 const covers = (e, day) => e.startTime.slice(0, 10) <= day && e.endTime.slice(0, 10) >= day
 // The bar's color follows the title, so an event keeps it from day to day.
 const bar = (title) => {
@@ -66,7 +93,7 @@ export function get(app, context) {
   const nowStamp = stampOf(now)
   const today = dayOf(now)
   const tomorrow = dayOf(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1))
-  const events = (Array.isArray(app.config.events) ? app.config.events : []).filter((e) =>
+  const events = calendarEvents(app).filter((e) =>
     e && typeof e.startTime === 'string' && typeof e.endTime === 'string')
   const past = (e) => !allDay(e) && e.endTime <= nowStamp
   const ongoing = (e) => !allDay(e) && e.startTime <= nowStamp && e.endTime > nowStamp

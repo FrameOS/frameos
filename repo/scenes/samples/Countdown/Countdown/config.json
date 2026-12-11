@@ -3,24 +3,7 @@
   "category": "data",
   "description": "Days to the dates that matter.",
   "version": "1.0.0",
-  "fields": [
-    {
-      "name": "events",
-      "label": "Dates",
-      "type": "text",
-      "value": ""
-    },
-    {
-      "name": "theme",
-      "label": "Look",
-      "type": "select",
-      "value": "paper",
-      "options": [
-        "paper",
-        "night"
-      ]
-    }
-  ],
+  "fields": [],
   "output": [
     {
       "name": "image",

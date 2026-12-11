@@ -1,16 +1,9 @@
 {
   "name": "Day agenda",
   "category": "data",
-  "description": "A day's events from a calendar feed, the day on the left: data/icalJson's events in, a JSX UI out.",
+  "description": "A day's events from a calendar feed, the day on the left.",
   "version": "1.0.0",
-  "fields": [
-    {
-      "name": "events",
-      "label": "Events (from iCal to Events JSON)",
-      "type": "json",
-      "value": "[]"
-    }
-  ],
+  "fields": [],
   "output": [
     {
       "name": "image",

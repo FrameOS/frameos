@@ -2,123 +2,6 @@
   {
     "id": "nixie-clock",
     "name": "Nixie clock",
-    "nodes": [
-      {
-        "id": "render",
-        "type": "event",
-        "position": {
-          "x": 0,
-          "y": 0
-        },
-        "data": {
-          "keyword": "render"
-        }
-      },
-      {
-        "id": "draw",
-        "type": "app",
-        "position": {
-          "x": 320,
-          "y": 0
-        },
-        "data": {
-          "keyword": "render/image",
-          "config": {
-            "placement": "stretch"
-          }
-        }
-      },
-      {
-        "id": "picture",
-        "type": "app",
-        "position": {
-          "x": 320,
-          "y": -260
-        },
-        "data": {
-          "keyword": "nixieClock",
-          "config": {}
-        }
-      },
-      {
-        "id": "state-clock-picture",
-        "type": "state",
-        "position": {
-          "x": 40,
-          "y": -700
-        },
-        "data": {
-          "keyword": "clock",
-          "value": "24h"
-        }
-      },
-      {
-        "id": "state-glow-picture",
-        "type": "state",
-        "position": {
-          "x": 40,
-          "y": -630
-        },
-        "data": {
-          "keyword": "glow",
-          "value": "orange"
-        }
-      },
-      {
-        "id": "state-showDate-picture",
-        "type": "state",
-        "position": {
-          "x": 40,
-          "y": -560
-        },
-        "data": {
-          "keyword": "showDate",
-          "value": "true"
-        }
-      }
-    ],
-    "edges": [
-      {
-        "id": "render-draw",
-        "source": "render",
-        "target": "draw",
-        "sourceHandle": "next",
-        "targetHandle": "prev",
-        "type": "appNodeEdge"
-      },
-      {
-        "id": "picture-draw",
-        "source": "picture",
-        "target": "draw",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/image",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "state-clock-picture-edge",
-        "source": "state-clock-picture",
-        "target": "picture",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/clock",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "state-glow-picture-edge",
-        "source": "state-glow-picture",
-        "target": "picture",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/glow",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "state-showDate-picture-edge",
-        "source": "state-showDate-picture",
-        "target": "picture",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/showDate",
-        "type": "codeNodeEdge"
-      }
-    ],
     "fields": [
       {
         "name": "clock",
@@ -199,41 +82,14 @@
       "windowSize": "800x480",
       "icon": "M8,2A4,4 0 0,0 4,6V18A2,2 0 0,0 6,20V22H8V20H10V22H12V20H14V22H16V20H18V22H20V20A2,2 0 0,0 20,18V6A4,4 0 0,0 16,2H8M12,5A3,3 0 0,1 15,8C15,9.5 14,10.5 13,11.5L10.5,14H15V16H9V14.5L12,11.5C12.8,10.7 13,10 13,9.5A1,1 0 0,0 12,8.5A1,1 0 0,0 11,9.5H9A3,3 0 0,1 12,5Z"
     },
+    "app": "nixieClock",
     "apps": {
       "nixieClock": {
         "name": "Nixie clock",
         "category": "data",
         "description": "The time in Nixie tubes.",
         "version": "1.0.0",
-        "fields": [
-          {
-            "name": "clock",
-            "label": "Clock",
-            "type": "select",
-            "value": "24h",
-            "options": [
-              "24h",
-              "12h"
-            ]
-          },
-          {
-            "name": "glow",
-            "label": "Neon",
-            "type": "select",
-            "value": "orange",
-            "options": [
-              "orange",
-              "blue",
-              "green"
-            ]
-          },
-          {
-            "name": "showDate",
-            "label": "Show the date",
-            "type": "boolean",
-            "value": "true"
-          }
-        ],
+        "fields": [],
         "output": [
           {
             "name": "image",

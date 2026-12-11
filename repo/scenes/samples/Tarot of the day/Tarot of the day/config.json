@@ -1,0 +1,20 @@
+{
+  "name": "Tarot of the day",
+  "category": "data",
+  "description": "A tarot card drawn and painted each morning, with a short reading beside it.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": [
+    "assets",
+    "assets-write"
+  ],
+  "settings": [
+    "openAI"
+  ]
+}

@@ -2,149 +2,6 @@
   {
     "id": "weather-year",
     "name": "Weather year",
-    "nodes": [
-      {
-        "id": "render",
-        "type": "event",
-        "position": {
-          "x": 0,
-          "y": 0
-        },
-        "data": {
-          "keyword": "render"
-        }
-      },
-      {
-        "id": "draw",
-        "type": "app",
-        "position": {
-          "x": 320,
-          "y": 0
-        },
-        "data": {
-          "keyword": "render/image",
-          "config": {
-            "placement": "stretch"
-          }
-        }
-      },
-      {
-        "id": "picture",
-        "type": "app",
-        "position": {
-          "x": 320,
-          "y": -260
-        },
-        "data": {
-          "keyword": "weatherYearChart",
-          "config": {}
-        }
-      },
-      {
-        "id": "forecast",
-        "type": "app",
-        "position": {
-          "x": 0,
-          "y": -420
-        },
-        "data": {
-          "keyword": "weatherYear",
-          "config": {},
-          "cache": {
-            "enabled": true,
-            "inputEnabled": true,
-            "durationEnabled": true,
-            "duration": 21600
-          }
-        }
-      },
-      {
-        "id": "state-location",
-        "type": "state",
-        "position": {
-          "x": -320,
-          "y": -700
-        },
-        "data": {
-          "keyword": "location",
-          "value": "Brussels"
-        }
-      },
-      {
-        "id": "state-temperatureUnit",
-        "type": "state",
-        "position": {
-          "x": -320,
-          "y": -630
-        },
-        "data": {
-          "keyword": "temperatureUnit",
-          "value": "celsius"
-        }
-      },
-      {
-        "id": "state-precipitationUnit",
-        "type": "state",
-        "position": {
-          "x": -320,
-          "y": -560
-        },
-        "data": {
-          "keyword": "precipitationUnit",
-          "value": "mm"
-        }
-      }
-    ],
-    "edges": [
-      {
-        "id": "render-draw",
-        "source": "render",
-        "target": "draw",
-        "sourceHandle": "next",
-        "targetHandle": "prev",
-        "type": "appNodeEdge"
-      },
-      {
-        "id": "picture-draw",
-        "source": "picture",
-        "target": "draw",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/image",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "forecast-picture",
-        "source": "forecast",
-        "target": "picture",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/weather",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "state-location-forecast",
-        "source": "state-location",
-        "target": "forecast",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/location",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "state-temperatureUnit-forecast",
-        "source": "state-temperatureUnit",
-        "target": "forecast",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/temperatureUnit",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "state-precipitationUnit-forecast",
-        "source": "state-precipitationUnit",
-        "target": "forecast",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/precipitationUnit",
-        "type": "codeNodeEdge"
-      }
-    ],
     "fields": [
       {
         "name": "location",
@@ -223,75 +80,26 @@
       "windowSize": "800x480",
       "icon": "M22,21H2V3H4V19H6V10H10V19H12V6H16V19H18V14H22V21Z"
     },
+    "app": "weatherYearChart",
     "apps": {
-      "weatherYear": {
-        "name": "Open-Meteo year of weather",
-        "category": "data",
-        "description": "Daily highs, lows and rain for the past year and the week ahead, from Open-Meteo.",
-        "version": "1.0.0",
-        "fields": [
-          {
-            "name": "location",
-            "label": "Location",
-            "type": "string",
-            "value": "Brussels",
-            "required": true
-          },
-          {
-            "name": "temperatureUnit",
-            "label": "Temperature unit",
-            "type": "select",
-            "options": [
-              "celsius",
-              "fahrenheit"
-            ],
-            "value": "celsius"
-          },
-          {
-            "name": "precipitationUnit",
-            "label": "Precipitation unit",
-            "type": "select",
-            "options": [
-              "mm",
-              "inch"
-            ],
-            "value": "mm"
-          }
-        ],
-        "output": [
-          {
-            "name": "weather",
-            "type": "json"
-          }
-        ],
-        "sources": {
-          "config.json": "./Open-Meteo year of weather/config.json",
-          "app.ts": "./Open-Meteo year of weather/app.ts"
-        }
-      },
       "weatherYearChart": {
         "name": "Weather year chart",
         "category": "data",
         "description": "A year of daily highs and lows, and the rain by month.",
         "version": "1.0.0",
-        "fields": [
-          {
-            "name": "weather",
-            "label": "Weather",
-            "type": "json",
-            "value": "{}"
-          }
-        ],
+        "fields": [],
         "output": [
           {
             "name": "image",
             "type": "image"
           }
         ],
+        "permissions": [],
         "sources": {
           "config.json": "./Weather year chart/config.json",
           "app.tsx": "./Weather year chart/app.tsx",
-          "weather.ts": "./Weather year chart/weather.ts"
+          "weather.ts": "./Weather year chart/weather.ts",
+          "weatherYear.ts": "./Weather year chart/weatherYear.ts"
         }
       }
     }

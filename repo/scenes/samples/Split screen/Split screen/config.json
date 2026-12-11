@@ -1,0 +1,8 @@
+{
+  "name": "Split screen",
+  "category": "data",
+  "description": "Four scenes side by side, two by two.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [{ "name": "image", "type": "image" }]
+}

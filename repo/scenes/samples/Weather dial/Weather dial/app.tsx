@@ -4,6 +4,7 @@
 // sunrise, and the hand points at now. The ring starts at the hand and runs
 // clockwise a whole day round.
 import { wordsFor, degrees, celsius, compass, placeClock, hourIndex, dayIndex, clockText, temperatureColor, mix } from './weather'
+import { forecast } from './openMeteo'
 
 // The look. On an LCD the colors below. On e-paper with no color (1-bit, or
 // 16 greys) black on white: the temperature is how far each hour's slice
@@ -89,14 +90,11 @@ function sunGlyph(x: number, y: number, r: number, color: string, outline: strin
 export function get(app: FrameOSApp, context: FrameOSContext) {
   const W = context.imageWidth ?? app.frame.width
   const H = context.imageHeight ?? app.frame.height
-  const weather = app.config.weather || {}
-  if (!weather.current || !weather.hourly) {
-    throw new Error(weather.error || 'No weather yet')
-  }
+  const weather = forecast(app)
   const look = lookOf(app)
   const paper = look !== 'color'
   const { back: BACK, face: FACE, night: NIGHT, line: LINE, text: TEXT, muted: MUTED, rain: RAIN } = COLORS[look]
-  const twelve = app.config.clock === '12h'
+  const twelve = app.state.clock === '12h'
   const f = weather.fahrenheit
   const offset = weather.offset || 0
   const now = Date.now()

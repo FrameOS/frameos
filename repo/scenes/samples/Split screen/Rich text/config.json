@@ -1,0 +1,8 @@
+{
+  "name": "Rich text",
+  "category": "data",
+  "description": "Text with caret styling (sizes, colors, fonts, underlines), made smaller until it fits its canvas.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [{ "name": "image", "type": "image" }]
+}

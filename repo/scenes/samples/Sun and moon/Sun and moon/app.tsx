@@ -6,6 +6,7 @@
 // out on the frame from the place's latitude and longitude.
 import { WEEKDAYS, MONTHS, timeText, two } from './time'
 import { sunAltitude, moonAltitude, moonIllumination, moonPhaseName, moonPath } from './sun'
+import { placeOf } from './place'
 
 const STEP = 5 * 60000
 
@@ -118,13 +119,10 @@ function lookOf(app: FrameOSApp): Look {
 export function get(app: FrameOSApp, context: FrameOSContext) {
   const W = context.imageWidth ?? app.frame.width
   const H = context.imageHeight ?? app.frame.height
-  const place = app.config.place || {}
-  if (place.latitude == null) {
-    throw new Error(place.error || 'No place yet')
-  }
+  const place = placeOf(app)
   const lat = Number(place.latitude)
   const lon = Number(place.longitude)
-  const twelve = app.config.clock === '12h'
+  const twelve = app.state.clock === '12h'
   const nowDate = new Date()
   const now = nowDate.getTime()
   const midnight = new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate()).getTime()

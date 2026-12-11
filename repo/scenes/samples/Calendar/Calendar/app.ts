@@ -3,6 +3,8 @@
 // same fields, the same layout arithmetic, the same themes, and text placed
 // where pixie's typeset put it, so a converted scene looks as it did.
 
+import { get as parseCalendar } from './icalJson'
+
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 
 // The vertical metrics (hhea ascent, descent, line gap, per em) of the fonts a
@@ -442,8 +444,39 @@ function truncate(line, fontSize, maxWidth) {
   return chars.slice(0, maxChars - 1).join('') + '…'
 }
 
+// The scene's calendar (its iCal URL field), from last month to the next: what
+// the grid shows. Asked for once in fifteen minutes. With no URL there are
+// none, and the month says where to add one.
+function eventsOf(app) {
+  const url = String(app.state?.url ?? '').trim()
+  if (!url) return null
+  const now = new Date(Date.now())
+  const asked = `${url}|${now.getFullYear()}-${now.getMonth() + 1}`
+  const kept = frameos.recall('events')
+  if (kept && kept.asked === asked && Date.now() - kept.at < 15 * 60 * 1000) return kept.events
+  const events = parseCalendar({
+    config: {
+      ical: frameos.fetchText(url),
+      exportFrom: 'last month',
+      exportUntil: 'next month',
+      exportCount: 500,
+      addLocation: true,
+      addUrl: true,
+    },
+    frame: app.frame,
+    log: (line) => app.log(line),
+    logError: (line) => app.logError(line),
+  })
+  frameos.remember('events', { asked, at: Date.now(), events })
+  return events
+}
+
 export function get(app, context) {
-  const c = app.config
+  // The month's events are the scene's calendar; its scale, theme and first weekday the scene's fields.
+  const c = { ...app.config }
+  for (const name of ['scale', 'theme', 'startWeekOnMonday']) if (app.state?.[name] !== undefined) c[name] = app.state[name]
+  const fed = eventsOf(app)
+  if (fed) c.events = fed
   const W = Math.round(context.targetWidth || context.imageWidth || 0)
   const H = Math.round(context.targetHeight || context.imageHeight || 0)
   if (!(W > 0 && H > 0)) throw new Error('No canvas to draw on: this app runs on render.')

@@ -1,0 +1,14 @@
+{
+  "name": "Render counter",
+  "category": "data",
+  "description": "A number that goes up by one at every render.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": []
+}

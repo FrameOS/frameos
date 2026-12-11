@@ -1,0 +1,14 @@
+{
+  "name": "XKCD",
+  "category": "data",
+  "description": "The newest xkcd strip and its title text, each as big as the panel allows: the text under the comic or beside it.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": []
+}

@@ -3,35 +3,7 @@
   "category": "data",
   "description": "The next event, big.",
   "version": "1.0.0",
-  "fields": [
-    {
-      "name": "events",
-      "label": "Events",
-      "type": "json",
-      "value": "[]"
-    },
-    {
-      "name": "theme",
-      "label": "Look",
-      "type": "select",
-      "value": "dusk",
-      "options": [
-        "dusk",
-        "daylight",
-        "sorbet"
-      ]
-    },
-    {
-      "name": "clock",
-      "label": "Clock",
-      "type": "select",
-      "value": "24h",
-      "options": [
-        "24h",
-        "12h"
-      ]
-    }
-  ],
+  "fields": [],
   "output": [
     {
       "name": "image",

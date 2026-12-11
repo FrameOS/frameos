@@ -1,95 +1,18 @@
 [
   {
-    "edges": [
+    "fields": [
       {
-        "id": "f9671947-579c-4b67-be4d-c346b2757c82",
-        "source": "9eb12a2c-9606-4663-80c5-b8a61fd23fa7",
-        "sourceHandle": "next",
-        "target": "fde55dc0-5e96-4048-a899-3510ebf42e63",
-        "targetHandle": "prev",
-        "type": "appNodeEdge"
-      },
-      {
-        "id": "6c1d6b53-d37e-49ed-847d-7cfaef52f573",
-        "source": "9f106977-5929-4c9a-884e-35b0bc7b51d4",
-        "sourceHandle": "fieldOutput",
-        "target": "fde55dc0-5e96-4048-a899-3510ebf42e63",
-        "targetHandle": "fieldInput/image",
-        "type": "codeNodeEdge"
+        "name": "seconds",
+        "role": "refreshInterval",
+        "label": "Seconds to show one image",
+        "type": "float",
+        "persist": "disk",
+        "access": "public",
+        "value": "3600"
       }
     ],
-    "fields": [],
     "id": "2521d06a-5eee-46fd-a41c-05a31a3e5f78",
     "name": "Cuteness Overload",
-    "nodes": [
-      {
-        "data": {
-          "keyword": "render"
-        },
-        "dragging": false,
-        "height": 161,
-        "id": "9eb12a2c-9606-4663-80c5-b8a61fd23fa7",
-        "position": {
-          "x": 210,
-          "y": 211
-        },
-        "positionAbsolute": {
-          "x": 210,
-          "y": 211
-        },
-        "selected": false,
-        "type": "event",
-        "width": 212
-      },
-      {
-        "data": {
-          "config": {},
-          "keyword": "render/image"
-        },
-        "dragging": false,
-        "height": 134,
-        "id": "fde55dc0-5e96-4048-a899-3510ebf42e63",
-        "position": {
-          "x": 521,
-          "y": 227
-        },
-        "positionAbsolute": {
-          "x": 521,
-          "y": 227
-        },
-        "selected": false,
-        "type": "app",
-        "width": 324
-      },
-      {
-        "data": {
-          "cache": {
-            "duration": "60",
-            "durationEnabled": true,
-            "enabled": true,
-            "inputEnabled": true
-          },
-          "config": {
-            "category": "cute"
-          },
-          "keyword": "frameOSGallery"
-        },
-        "dragging": false,
-        "height": 140,
-        "id": "9f106977-5929-4c9a-884e-35b0bc7b51d4",
-        "position": {
-          "x": 487,
-          "y": 16
-        },
-        "positionAbsolute": {
-          "x": 487,
-          "y": 16
-        },
-        "selected": false,
-        "type": "app",
-        "width": 330
-      }
-    ],
     "settings": {
       "category": "AI sample images",
       "backgroundColor": "#000000",
@@ -98,12 +21,13 @@
       "windowSize": "800x480",
       "icon": "M12,8L10.67,8.09C9.81,7.07 7.4,4.5 5,4.5C5,4.5 3.03,7.46 4.96,11.41C4.41,12.24 4.07,12.67 4,13.66L2.07,13.95L2.28,14.93L4.04,14.67L4.18,15.38L2.61,16.32L3.08,17.21L4.53,16.32C5.68,18.76 8.59,20 12,20C15.41,20 18.32,18.76 19.47,16.32L20.92,17.21L21.39,16.32L19.82,15.38L19.96,14.67L21.72,14.93L21.93,13.95L20,13.66C19.93,12.67 19.59,12.24 19.04,11.41C20.97,7.46 19,4.5 19,4.5C16.6,4.5 14.19,7.07 13.33,8.09L12,8M9,11A1,1 0 0,1 10,12A1,1 0 0,1 9,13A1,1 0 0,1 8,12A1,1 0 0,1 9,11M15,11A1,1 0 0,1 16,12A1,1 0 0,1 15,13A1,1 0 0,1 14,12A1,1 0 0,1 15,11M11,14H13L12.3,15.39C12.5,16.03 13.06,16.5 13.75,16.5A1.5,1.5 0 0,0 15.25,15H15.75A2,2 0 0,1 13.75,17C13,17 12.35,16.59 12,16V16H12C11.65,16.59 11,17 10.25,17A2,2 0 0,1 8.25,15H8.75A1.5,1.5 0 0,0 10.25,16.5C10.94,16.5 11.5,16.03 11.7,15.39L11,14Z"
     },
+    "app": "frameOSGallery",
     "apps": {
       "frameOSGallery": {
         "name": "FrameOS Gallery",
         "description": "Random image from the FrameOS gallery",
         "category": "data",
-        "version": "1.1.0",
+        "version": "1.3.0",
         "fields": [
           {
             "markdown": "[Click here](https://gallery.frameos.net/) to see all the galleries."
@@ -113,10 +37,12 @@
             "type": "select",
             "options": [
               "building-art-styles",
+              "claude-monet-5-5",
               "cute",
               "cyberpunk-europe",
               "low-poly-animals",
               "masterpieces",
+              "noble-beasts",
               "space-gallery",
               "space-odyssey",
               "other"
@@ -151,26 +77,6 @@
             "required": false,
             "label": "Image format",
             "hint": "jpg: the gallery scales the image to the area it is drawn in and sends a JPEG, a fraction of the bytes and the decoding of the original (recommended, every color kept). png: the same, lossless, about five times the bytes. original: the file as uploaded, scaled on the frame."
-          },
-          {
-            "name": "fit",
-            "type": "select",
-            "options": [
-              "auto",
-              "cover",
-              "contain"
-            ],
-            "value": "auto",
-            "required": false,
-            "label": "Scale to the target",
-            "hint": "The gallery scales the image to the area it will be drawn in (the frame, or a split cell). auto follows the image node's placement; cover fills the area and crops the rest, contain keeps the whole image inside it. Neither upscales a small image.",
-            "showIf": [
-              {
-                "field": "format",
-                "operator": "ne",
-                "value": "original"
-              }
-            ]
           }
         ],
         "output": [
@@ -179,111 +85,42 @@
             "type": "image"
           }
         ],
+        "events": [
+          "tap",
+          "keyDown",
+          "button",
+          "swipe",
+          "forward",
+          "back"
+        ],
         "cache": {
           "enabled": true,
           "inputEnabled": true,
           "durationEnabled": true,
           "duration": "900"
         },
-        "origin": "repo/apps/image/frameOSGallery",
         "sources": {
-          "app.ts": "./FrameOS Gallery/app.ts",
-          "config.json": "./FrameOS Gallery/config.json"
-        }
+          "config.json": "./FrameOS Gallery/config.json",
+          "app.tsx": "./FrameOS Gallery/app.tsx"
+        },
+        "origin": "repo/apps/image/frameOSGallery"
       }
     }
   },
   {
-    "edges": [
+    "fields": [
       {
-        "id": "f9671947-579c-4b67-be4d-c346b2757c82",
-        "source": "9eb12a2c-9606-4663-80c5-b8a61fd23fa7",
-        "sourceHandle": "next",
-        "target": "fde55dc0-5e96-4048-a899-3510ebf42e63",
-        "targetHandle": "prev",
-        "type": "appNodeEdge"
-      },
-      {
-        "id": "6c1d6b53-d37e-49ed-847d-7cfaef52f573",
-        "source": "9f106977-5929-4c9a-884e-35b0bc7b51d4",
-        "sourceHandle": "fieldOutput",
-        "target": "fde55dc0-5e96-4048-a899-3510ebf42e63",
-        "targetHandle": "fieldInput/image",
-        "type": "codeNodeEdge"
+        "name": "seconds",
+        "role": "refreshInterval",
+        "label": "Seconds to show one image",
+        "type": "float",
+        "persist": "disk",
+        "access": "public",
+        "value": "3600"
       }
     ],
-    "fields": [],
     "id": "d7476571-7cd0-4da3-a398-462b95fe9e91",
     "name": "Masterpieces",
-    "nodes": [
-      {
-        "data": {
-          "keyword": "render"
-        },
-        "dragging": false,
-        "height": 161,
-        "id": "9eb12a2c-9606-4663-80c5-b8a61fd23fa7",
-        "position": {
-          "x": 210,
-          "y": 211
-        },
-        "positionAbsolute": {
-          "x": 210,
-          "y": 211
-        },
-        "selected": false,
-        "type": "event",
-        "width": 212
-      },
-      {
-        "data": {
-          "config": {},
-          "keyword": "render/image"
-        },
-        "dragging": false,
-        "height": 134,
-        "id": "fde55dc0-5e96-4048-a899-3510ebf42e63",
-        "position": {
-          "x": 521,
-          "y": 227
-        },
-        "positionAbsolute": {
-          "x": 521,
-          "y": 227
-        },
-        "selected": false,
-        "type": "app",
-        "width": 324
-      },
-      {
-        "data": {
-          "cache": {
-            "duration": "60",
-            "durationEnabled": true,
-            "enabled": true,
-            "inputEnabled": true
-          },
-          "config": {
-            "category": "masterpieces"
-          },
-          "keyword": "frameOSGallery"
-        },
-        "dragging": false,
-        "height": 140,
-        "id": "9f106977-5929-4c9a-884e-35b0bc7b51d4",
-        "position": {
-          "x": 487,
-          "y": 16
-        },
-        "positionAbsolute": {
-          "x": 487,
-          "y": 16
-        },
-        "selected": false,
-        "type": "app",
-        "width": 333
-      }
-    ],
     "settings": {
       "category": "AI sample images",
       "backgroundColor": "#000000",
@@ -291,12 +128,13 @@
       "execution": "interpreted",
       "icon": "M11.5,1L2,6V8H21V6M16,10V17H19V10M2,22H21V19H2M10,10V17H13V10M4,10V17H7V10H4Z"
     },
+    "app": "frameOSGallery",
     "apps": {
       "frameOSGallery": {
         "name": "FrameOS Gallery",
         "description": "Random image from the FrameOS gallery",
         "category": "data",
-        "version": "1.1.0",
+        "version": "1.3.0",
         "fields": [
           {
             "markdown": "[Click here](https://gallery.frameos.net/) to see all the galleries."
@@ -306,15 +144,17 @@
             "type": "select",
             "options": [
               "building-art-styles",
+              "claude-monet-5-5",
               "cute",
               "cyberpunk-europe",
               "low-poly-animals",
               "masterpieces",
+              "noble-beasts",
               "space-gallery",
               "space-odyssey",
               "other"
             ],
-            "value": "cute",
+            "value": "masterpieces",
             "required": false,
             "label": "Category"
           },
@@ -344,26 +184,6 @@
             "required": false,
             "label": "Image format",
             "hint": "jpg: the gallery scales the image to the area it is drawn in and sends a JPEG, a fraction of the bytes and the decoding of the original (recommended, every color kept). png: the same, lossless, about five times the bytes. original: the file as uploaded, scaled on the frame."
-          },
-          {
-            "name": "fit",
-            "type": "select",
-            "options": [
-              "auto",
-              "cover",
-              "contain"
-            ],
-            "value": "auto",
-            "required": false,
-            "label": "Scale to the target",
-            "hint": "The gallery scales the image to the area it will be drawn in (the frame, or a split cell). auto follows the image node's placement; cover fills the area and crops the rest, contain keeps the whole image inside it. Neither upscales a small image.",
-            "showIf": [
-              {
-                "field": "format",
-                "operator": "ne",
-                "value": "original"
-              }
-            ]
           }
         ],
         "output": [
@@ -372,47 +192,29 @@
             "type": "image"
           }
         ],
+        "events": [
+          "tap",
+          "keyDown",
+          "button",
+          "swipe",
+          "forward",
+          "back"
+        ],
         "cache": {
           "enabled": true,
           "inputEnabled": true,
           "durationEnabled": true,
           "duration": "900"
         },
-        "origin": "repo/apps/image/frameOSGallery",
         "sources": {
-          "app.ts": "./FrameOS Gallery/app.ts",
-          "config.json": "./FrameOS Gallery/config.json"
-        }
+          "config.json": "./FrameOS Gallery 2/config.json",
+          "app.tsx": "./FrameOS Gallery 2/app.tsx"
+        },
+        "origin": "repo/apps/image/frameOSGallery"
       }
     }
   },
   {
-    "edges": [
-      {
-        "id": "aaab3d8f-7943-4df1-96ff-5553710e2ce6",
-        "source": "463556ab-e4fe-40c7-93f3-40bc723f454e",
-        "sourceHandle": "next",
-        "target": "c3bbaf66-f11d-45d2-9bed-5395ac0c01b2",
-        "targetHandle": "prev",
-        "type": "appNodeEdge"
-      },
-      {
-        "id": "rich-text-state-to-fit",
-        "type": "codeNodeEdge",
-        "source": "cf8d78de-d9ec-45de-a093-e615d46de7fa",
-        "sourceHandle": "fieldOutput",
-        "target": "rich-text-fit",
-        "targetHandle": "codeField/text"
-      },
-      {
-        "id": "rich-text-fit-to-text",
-        "type": "codeNodeEdge",
-        "source": "rich-text-fit",
-        "sourceHandle": "fieldOutput",
-        "target": "c3bbaf66-f11d-45d2-9bed-5395ac0c01b2",
-        "targetHandle": "fieldInput/text"
-      }
-    ],
     "fields": [
       {
         "name": "text",
@@ -425,379 +227,77 @@
     ],
     "id": "f7ab833a-ac42-4d28-a978-2333612ba5f6",
     "name": "Rich text",
-    "nodes": [
-      {
-        "data": {
-          "keyword": "render"
-        },
-        "height": 161,
-        "id": "463556ab-e4fe-40c7-93f3-40bc723f454e",
-        "position": {
-          "x": 121,
-          "y": 113
-        },
-        "type": "event",
-        "width": 212
-      },
-      {
-        "data": {
-          "config": {
-            "borderColor": "#ffffff",
-            "borderWidth": "0",
-            "fontColor": "#8a0a0a",
-            "richText": "basic-caret",
-            "text": "^(64,#FFFF00)This is a great day\n^(48,#00FF00)\nBecause ^(ComicRelief-Bold.ttf, underline)reasons^(no-underline)!\nBecause ^(FiraGO-Medium.ttf, underline)reasons^(no-underline)!\n"
-          },
-          "keyword": "render/text"
-        },
-        "height": 516,
-        "id": "c3bbaf66-f11d-45d2-9bed-5395ac0c01b2",
-        "position": {
-          "x": 457,
-          "y": 108.5
-        },
-        "resizing": false,
-        "selected": false,
-        "style": {
-          "height": 516,
-          "width": 597
-        },
-        "type": "app",
-        "width": 597
-      },
-      {
-        "id": "cf8d78de-d9ec-45de-a093-e615d46de7fa",
-        "position": {
-          "x": 430.5596774193548,
-          "y": 9.717096774193521
-        },
-        "data": {
-          "keyword": "text"
-        },
-        "type": "state",
-        "width": 117,
-        "height": 48,
-        "selected": false,
-        "positionAbsolute": {
-          "x": 430.5596774193548,
-          "y": 9.717096774193521
-        },
-        "dragging": false
-      },
-      {
-        "id": "rich-text-fit",
-        "type": "code",
-        "data": {
-          "codeJS": "(() => {\n  // Every word on one line: the rich text's sizes made smaller (never\n  // larger) until its longest word fits the canvas (a cell's, in a split),\n  // as the text's fit only shrinks it to the height and breaks a word that\n  // is wider than the box.\n  const raw = String(text || '')\n  const room = Math.max(1, (context.imageWidth || 800) - 20)\n  let size = 32\n  let word = 0\n  let widest = 0\n  const isSize = (arg) => arg.trim() !== '' && Number.isFinite(Number(arg.trim()))\n  for (const part of raw.split(/(\\^\\([^)]*\\))/)) {\n    const marker = /^\\^\\(([^)]*)\\)$/.exec(part)\n    if (marker) {\n      for (const arg of marker[1].split(',')) if (isSize(arg)) size = Number(arg.trim())\n      continue\n    }\n    part.split(/\\s/).forEach((piece, i) => {\n      if (i > 0) word = 0\n      word += piece.length * size * 0.62\n      widest = Math.max(widest, word)\n    })\n  }\n  const k = Math.min(1, room / Math.max(1, widest))\n  if (k >= 1) return raw\n  const fit = (n) => String(Math.max(1, Math.floor(n * k)))\n  return '^(' + fit(32) + ')' + raw.replace(/\\^\\(([^)]*)\\)/g, (_, args) =>\n    '^(' + args.split(',').map((arg) => (isSize(arg) ? fit(Number(arg.trim())) : arg)).join(',') + ')')\n})()",
-          "codeArgs": [
-            {
-              "name": "text",
-              "type": "string"
-            }
-          ],
-          "codeOutputs": [
-            {
-              "name": "text",
-              "type": "string"
-            }
-          ]
-        },
-        "position": {
-          "x": 640,
-          "y": -260
-        },
-        "style": {
-          "width": 420,
-          "height": 240
-        },
-        "width": 420,
-        "height": 240
-      }
-    ],
     "settings": {
       "category": "Demos & examples",
       "backgroundColor": "#000000",
       "refreshInterval": 3600,
       "execution": "interpreted",
       "icon": "M18.5,4L19.66,8.35L18.7,8.61C18.25,7.74 17.79,6.87 17.26,6.43C16.73,6 16.11,6 15.5,6H13V16.5C13,17 13,17.5 13.33,17.75C13.67,18 14.33,18 15,18V19H9V18C9.67,18 10.33,18 10.67,17.75C11,17.5 11,17 11,16.5V6H8.5C7.89,6 7.27,6 6.74,6.43C6.21,6.87 5.75,7.74 5.3,8.61L4.34,8.35L5.5,4H18.5Z"
+    },
+    "app": "richText",
+    "apps": {
+      "richText": {
+        "name": "Rich text",
+        "category": "data",
+        "description": "Text with caret styling (sizes, colors, fonts, underlines), made smaller until it fits its canvas.",
+        "version": "1.0.0",
+        "fields": [],
+        "output": [
+          {
+            "name": "image",
+            "type": "image"
+          }
+        ],
+        "sources": {
+          "config.json": "./Rich text/config.json",
+          "app.tsx": "./Rich text/app.tsx"
+        }
+      }
     }
   },
   {
     "default": false,
-    "edges": [
-      {
-        "id": "aaab3d8f-7943-4df1-96ff-5553710e2ce6",
-        "source": "463556ab-e4fe-40c7-93f3-40bc723f454e",
-        "sourceHandle": "next",
-        "target": "c3bbaf66-f11d-45d2-9bed-5395ac0c01b2",
-        "targetHandle": "prev",
-        "type": "appNodeEdge"
-      }
-    ],
     "fields": [],
     "id": "61d75907-f1d7-43da-9bf3-b59027c8262a",
     "name": "Rich text overflow",
-    "nodes": [
-      {
-        "data": {
-          "keyword": "render"
-        },
-        "height": 161,
-        "id": "463556ab-e4fe-40c7-93f3-40bc723f454e",
-        "position": {
-          "x": 121,
-          "y": 113
-        },
-        "type": "event",
-        "width": 212
-      },
-      {
-        "data": {
-          "config": {
-            "borderColor": "#ffffff",
-            "borderWidth": "0",
-            "fontColor": "#8a0a0a",
-            "richText": "basic-caret",
-            "text": "^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here "
-          },
-          "keyword": "render/text"
-        },
-        "height": 516,
-        "id": "c3bbaf66-f11d-45d2-9bed-5395ac0c01b2",
-        "position": {
-          "x": 457,
-          "y": 108.5
-        },
-        "resizing": false,
-        "selected": true,
-        "style": {
-          "height": 516,
-          "width": 597
-        },
-        "type": "app",
-        "width": 597
-      }
-    ],
     "settings": {
       "category": "Demos & examples",
       "backgroundColor": "#000000",
       "refreshInterval": 3600,
       "execution": "interpreted",
       "icon": "M7,21H5V3H7V21M14,3H12V9H14V3M14,15H12V21H14V15M19,12L16,9V11H9V13H16V15L19,12Z"
+    },
+    "app": "richText",
+    "apps": {
+      "richText": {
+        "name": "Rich text overflow",
+        "category": "data",
+        "description": "Text with caret styling (sizes, colors, fonts, underlines), made smaller until it fits its canvas.",
+        "version": "1.0.0",
+        "fields": [
+          {
+            "name": "text",
+            "label": "Text",
+            "type": "text",
+            "value": "^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here ^(64,#FFFF00)Batman ^(32,#00FF00)is not here "
+          }
+        ],
+        "output": [
+          {
+            "name": "image",
+            "type": "image"
+          }
+        ],
+        "sources": {
+          "config.json": "./Rich text overflow/config.json",
+          "app.tsx": "./Rich text overflow/app.tsx"
+        }
+      }
     }
   },
   {
     "id": "386d1313-bae0-4bdf-837d-adb8dfc2c422",
     "name": "Split screen",
-    "nodes": [
-      {
-        "id": "463556ab-e4fe-40c7-93f3-40bc723f454e",
-        "type": "event",
-        "position": {
-          "x": 121,
-          "y": 113
-        },
-        "data": {
-          "keyword": "render"
-        },
-        "width": 212,
-        "height": 161
-      },
-      {
-        "id": "7c4aabb9-7add-40ef-a676-db8d96de52e4",
-        "position": {
-          "x": 399.50099492126617,
-          "y": 104.239323453539
-        },
-        "data": {
-          "keyword": "render/split",
-          "config": {
-            "rows": "2",
-            "columns": "2",
-            "gap": "10",
-            "margin": "10"
-          }
-        },
-        "type": "app",
-        "width": 308,
-        "height": 415,
-        "selected": false
-      },
-      {
-        "id": "77af75c5-c844-40a9-82a3-b77b73ee1caf",
-        "position": {
-          "x": 766.6361439237193,
-          "y": 177.0675264174773
-        },
-        "data": {
-          "keyword": "2521d06a-5eee-46fd-a41c-05a31a3e5f78",
-          "config": {}
-        },
-        "type": "scene",
-        "width": 283,
-        "height": 40,
-        "selected": false,
-        "positionAbsolute": {
-          "x": 766.6361439237193,
-          "y": 177.0675264174773
-        },
-        "dragging": false
-      },
-      {
-        "id": "ac04661a-1f96-4ae3-b462-af934951a8af",
-        "position": {
-          "x": 818.2788484048018,
-          "y": 260.8512015291597
-        },
-        "data": {
-          "keyword": "61d75907-f1d7-43da-9bf3-b59027c8262a",
-          "config": {
-            "text": "this is cool"
-          }
-        },
-        "type": "scene",
-        "width": 513,
-        "height": 134,
-        "selected": false,
-        "positionAbsolute": {
-          "x": 818.2788484048018,
-          "y": 260.8512015291597
-        },
-        "dragging": false
-      },
-      {
-        "id": "9d992856-9b0b-4c69-a483-950d35b6b61d",
-        "position": {
-          "x": 775.9630978383374,
-          "y": 460.72933603944745
-        },
-        "data": {
-          "keyword": "f7ab833a-ac42-4d28-a978-2333612ba5f6",
-          "config": {
-            "text": "^(64,#FFFF00)bananas"
-          }
-        },
-        "type": "scene",
-        "width": 296,
-        "height": 126,
-        "selected": false
-      },
-      {
-        "id": "9edc8ab1-9e59-4a96-a834-a7253c478d52",
-        "position": {
-          "x": 772.5026410231573,
-          "y": 683.3520578160318
-        },
-        "data": {
-          "keyword": "d7476571-7cd0-4da3-a398-462b95fe9e91",
-          "config": {}
-        },
-        "type": "scene",
-        "width": 231,
-        "height": 40
-      },
-      {
-        "id": "1aa72782-60ad-4257-a04b-3d22924ccb9a",
-        "position": {
-          "x": 786.1137974450091,
-          "y": 101.62264705512399
-        },
-        "data": {
-          "keyword": "text"
-        },
-        "type": "state",
-        "width": 117,
-        "height": 48,
-        "selected": false,
-        "positionAbsolute": {
-          "x": 786.1137974450091,
-          "y": 101.62264705512399
-        },
-        "dragging": false
-      },
-      {
-        "id": "split-round-margin",
-        "type": "code",
-        "data": {
-          "codeJS": "(() => {\n  // On a round panel the grid fills the circle's square, all but a thin\n  // margin: each cell a quarter of the disc, its outer corner the glass's\n  // (a cell inside the square inside the circle is half the size).\n  if (context.round !== true || !context.imageWidth) return '10'\n  const side = Math.min(context.imageWidth, context.imageHeight || context.imageWidth)\n  return String(Math.round(side * 0.04))\n})()",
-          "codeArgs": [],
-          "codeOutputs": [
-            {
-              "name": "margin",
-              "type": "string"
-            }
-          ]
-        },
-        "position": {
-          "x": 360,
-          "y": -200
-        },
-        "style": {
-          "width": 380,
-          "height": 200
-        },
-        "width": 380,
-        "height": 200
-      }
-    ],
-    "edges": [
-      {
-        "id": "e80940c0-4f04-48f2-9091-3b2008c294d2",
-        "target": "7c4aabb9-7add-40ef-a676-db8d96de52e4",
-        "targetHandle": "prev",
-        "source": "463556ab-e4fe-40c7-93f3-40bc723f454e",
-        "sourceHandle": "next",
-        "type": "appNodeEdge"
-      },
-      {
-        "id": "95556eca-77fa-43b4-871c-449de3eea2ce",
-        "target": "77af75c5-c844-40a9-82a3-b77b73ee1caf",
-        "targetHandle": "prev",
-        "source": "7c4aabb9-7add-40ef-a676-db8d96de52e4",
-        "sourceHandle": "field/render_functions[1][1]",
-        "type": "appNodeEdge"
-      },
-      {
-        "id": "fbcfb67a-bb13-401f-bd69-dc792a3fe146",
-        "target": "ac04661a-1f96-4ae3-b462-af934951a8af",
-        "targetHandle": "prev",
-        "source": "7c4aabb9-7add-40ef-a676-db8d96de52e4",
-        "sourceHandle": "field/render_functions[1][2]",
-        "type": "appNodeEdge"
-      },
-      {
-        "id": "2708a413-0ebd-4797-89c0-6a677f34c9e4",
-        "target": "9d992856-9b0b-4c69-a483-950d35b6b61d",
-        "targetHandle": "prev",
-        "source": "7c4aabb9-7add-40ef-a676-db8d96de52e4",
-        "sourceHandle": "field/render_functions[2][1]",
-        "type": "appNodeEdge"
-      },
-      {
-        "id": "0f88839e-aff2-4916-b170-bf0d0eb6ea5d",
-        "target": "9edc8ab1-9e59-4a96-a834-a7253c478d52",
-        "targetHandle": "prev",
-        "source": "7c4aabb9-7add-40ef-a676-db8d96de52e4",
-        "sourceHandle": "field/render_functions[2][2]",
-        "type": "appNodeEdge"
-      },
-      {
-        "id": "2285bf8a-0f3f-4762-9ee9-8c0930b02c3c",
-        "source": "1aa72782-60ad-4257-a04b-3d22924ccb9a",
-        "sourceHandle": "fieldOutput",
-        "target": "ac04661a-1f96-4ae3-b462-af934951a8af",
-        "targetHandle": "fieldInput/text",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "split-round-margin-to-split",
-        "type": "codeNodeEdge",
-        "source": "split-round-margin",
-        "sourceHandle": "fieldOutput",
-        "target": "7c4aabb9-7add-40ef-a676-db8d96de52e4",
-        "targetHandle": "fieldInput/margin"
-      }
-    ],
     "fields": [
       {
         "name": "text",
@@ -814,6 +314,26 @@
       "backgroundColor": "#000000",
       "execution": "interpreted",
       "icon": "M13,5H21V19H13V5M3,5H11V7H3V5M3,11V9H11V11H3M3,19V17H11V19H3M3,15V13H11V15H3Z"
+    },
+    "app": "splitScreen",
+    "apps": {
+      "splitScreen": {
+        "name": "Split screen",
+        "category": "data",
+        "description": "Four scenes side by side, two by two.",
+        "version": "1.0.0",
+        "fields": [],
+        "output": [
+          {
+            "name": "image",
+            "type": "image"
+          }
+        ],
+        "sources": {
+          "config.json": "./Split screen/config.json",
+          "app.tsx": "./Split screen/app.tsx"
+        }
+      }
     }
   }
 ]

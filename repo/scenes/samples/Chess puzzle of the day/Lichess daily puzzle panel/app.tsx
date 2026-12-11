@@ -1008,7 +1008,7 @@ function renderRound(W, H, config, puzzle, revealed, look) {
 export function get(app, context) {
   const W = context.imageWidth || app.frame.width
   const H = context.imageHeight || app.frame.height
-  const url = String(app.config.puzzleUrl || '').trim() || 'https://lichess.org/api/puzzle/daily'
+  const url = String(app.state.puzzleUrl || '').trim() || 'https://lichess.org/api/puzzle/daily'
   let puzzle = null
 
   try {
@@ -1034,10 +1034,10 @@ export function get(app, context) {
 
   const look = lookOf(app.frame)
   const picture = context.round === true
-    ? renderRound(W, H, app.config, puzzle, revealed, look)
-    : renderPuzzle(W, H, app.config, puzzle, revealed, look)
+    ? renderRound(W, H, app.state, puzzle, revealed, look)
+    : renderPuzzle(W, H, app.state, puzzle, revealed, look)
   // A tap anywhere on the puzzle shows or hides the solution, as a frame's
-  // button does (the scene's button event): a touch screen whose only key is
+  // button does (onEvent below): a touch screen whose only key is
   // the screen's has no other way.
   return (
     <div className={`relative w-[${W}px] h-[${H}px]`}>
@@ -1046,4 +1046,17 @@ export function get(app, context) {
         onClick={() => frameos.setState('lichessPuzzleOfTheDay', { puzzleId: puzzleId, seen: true, revealed: !revealed, lastEvent: 'tap' })} />
     </div>
   )
+}
+
+// A frame's button shows or hides the solution.
+export function onEvent(app, context) {
+  if (context.event !== 'button' || context.payload?.action !== 'press') return false
+  const saved = app.state.lichessPuzzleOfTheDay || {}
+  frameos.setState('lichessPuzzleOfTheDay', {
+    puzzleId: saved.puzzleId || '',
+    seen: true,
+    revealed: !saved.revealed,
+    lastEvent: 'button'
+  })
+  return true
 }

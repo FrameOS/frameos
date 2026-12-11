@@ -1,0 +1,20 @@
+{
+  "name": "Word of the day",
+  "category": "data",
+  "description": "A word worth knowing each day, with its meaning and origin beside an illustration of it.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": [
+    "assets",
+    "assets-write"
+  ],
+  "settings": [
+    "openAI"
+  ]
+}

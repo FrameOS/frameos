@@ -46,15 +46,15 @@ function fitTextSize(text, maxWidth, preferred) {
 function roundMap(app, W, H) {
   const cx = W / 2, cy = H / 2, r = Math.min(W, H) / 2, R = r - 12
   const unit = Math.min(W, H) / 100
-  const lineWeight = Math.max(0.5, Math.min(5, Number(app.config.lineWeight || 2)))
-  const palette = paletteFor(app.config.theme)
-  const visited = parseVisited(app.config.visitedCountries)
+  const lineWeight = Math.max(0.5, Math.min(5, Number(app.state.lineWeight || 2)))
+  const palette = paletteFor(app.state.theme)
+  const visited = parseVisited(app.state.visitedCountries)
   const count = Object.keys(visited).length
   const share = Math.min(1, count / TOTAL_COUNTRIES)
   const percent = Math.round(share * 100)
-  const next = String(app.config.nextDestination || 'Next destination')
-  const countdown = daysUntil(app.config.tripStartDate)
-  const showBorder = String(app.config.showBorder == null ? 'true' : app.config.showBorder) !== 'false'
+  const next = String(app.state.nextDestination || 'Next destination')
+  const countdown = daysUntil(app.state.tripStartDate)
+  const showBorder = String(app.state.showBorder == null ? 'true' : app.state.showBorder) !== 'false'
   const chord = (dy) => 2 * Math.sqrt(Math.max(0, R * R - dy * dy))
   const mapW = Math.floor(R * 1.72)
   const mapH = mapW / MAP_RATIO
@@ -240,16 +240,16 @@ export function get(app, context) {
   if (context && context.round === true) return roundMap(app, context.imageWidth, context.imageHeight)
   const W = app.frame.width
   const H = app.frame.height
-  const lineWeight = Math.max(0.5, Math.min(5, Number(app.config.lineWeight || 2)))
+  const lineWeight = Math.max(0.5, Math.min(5, Number(app.state.lineWeight || 2)))
   const facts = {
-    palette: paletteFor(app.config.theme),
-    visited: parseVisited(app.config.visitedCountries),
+    palette: paletteFor(app.state.theme),
+    visited: parseVisited(app.state.visitedCountries),
     count: 0,
     percent: 0,
-    next: String(app.config.nextDestination || 'Next destination'),
-    countdown: daysUntil(app.config.tripStartDate),
+    next: String(app.state.nextDestination || 'Next destination'),
+    countdown: daysUntil(app.state.tripStartDate),
     lineWeight,
-    showBorder: String(app.config.showBorder == null ? 'true' : app.config.showBorder) !== 'false',
+    showBorder: String(app.state.showBorder == null ? 'true' : app.state.showBorder) !== 'false',
   }
   facts.count = Object.keys(facts.visited).length
   facts.percent = Math.round((facts.count / TOTAL_COUNTRIES) * 100)

@@ -455,30 +455,41 @@ function FlightCard({ plane, theme, type }: { plane: Aircraft; theme: Theme; typ
   </div>
 }
 
+const SKY_SECONDS = 300
+
 export function get(app: any, context: any) {
   const W = Math.round(context.targetWidth || context.imageWidth || app.frame.width)
   const H = Math.round(context.targetHeight || context.imageHeight || app.frame.height)
   const isLandscape = W > H
   const isUltraWide = isLandscape && W / H > 2.1
   const isNarrowPortrait = !isLandscape && H / W > 2.1
-  const latitude = Number(app.config.latitude)
-  const longitude = Number(app.config.longitude)
-  const radiusKm = Math.max(5, Math.min(250, Number(app.config.radiusKm) || 60))
-  const theme = highContrast(app) ? themes.contrast : colourPaper(app) ? themes.ink : themes[String(app.config.theme || "midnight")] || themes.midnight
+  const latitude = Number(app.state.latitude)
+  const longitude = Number(app.state.longitude)
+  const radiusKm = Math.max(5, Math.min(250, Number(app.state.radiusKm) || 60))
+  const theme = highContrast(app) ? themes.contrast : colourPaper(app) ? themes.ink : themes[String(app.state.theme || "midnight")] || themes.midnight
   const ui = themeUi(theme)
   if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) throw new Error("Set a valid latitude and longitude.")
   const north = latitude + radiusKm / kmPerDegreeLat
   const south = latitude - radiusKm / kmPerDegreeLat
   const lonSpan = radiusKm / (kmPerDegreeLat * Math.max(0.2, Math.cos(latitude * Math.PI / 180)))
-  let rows: any[] = []
+  // The sky is asked for once in five minutes: a render before that (a tap, a
+  // look changed in the settings) draws the last answer for the same place.
+  const url = `https://opensky-network.org/api/states/all?lamin=${south}&lomin=${longitude - lonSpan}&lamax=${north}&lomax=${longitude + lonSpan}`
+  const kept = frameos.recall("sky") as { url: string; at: number; aircraft: Aircraft[] } | null
+  let aircraft: Aircraft[] = []
   let failed = false
-  try {
-    rows = frameos.fetchJson(`https://opensky-network.org/api/states/all?lamin=${south}&lomin=${longitude - lonSpan}&lamax=${north}&lomax=${longitude + lonSpan}`)?.states || []
-  } catch (_) {
-    failed = true
+  if (kept && kept.url === url && Math.abs(Date.now() - kept.at) < SKY_SECONDS * 1000) {
+    aircraft = kept.aircraft
+  } else {
+    try {
+      const rows: any[] = frameos.fetchJson(url)?.states || []
+      aircraft = rows.map((row) => toAircraft(row, latitude, longitude, radiusKm)).filter(Boolean).sort((a: Aircraft, b: Aircraft) => a.distance - b.distance).slice(0, 35) as Aircraft[]
+      frameos.remember("sky", { url, at: Date.now(), aircraft })
+    } catch (_) {
+      failed = true
+    }
   }
-  const aircraft = rows.map((row) => toAircraft(row, latitude, longitude, radiusKm)).filter(Boolean).sort((a: Aircraft, b: Aircraft) => a.distance - b.distance).slice(0, 35) as Aircraft[]
-  const showInfoPanel = app.config.showInfoPanel !== false && app.config.showInfoPanel !== "false"
+  const showInfoPanel = app.state.showInfoPanel !== false && app.state.showInfoPanel !== "false"
   const cache = (frameos.recall("routeCache") || {}) as Record<string, any>
   const budget = { left: 8, changed: false }
   const roundPanel = context.round === true
@@ -494,7 +505,7 @@ export function get(app: any, context: any) {
   if (budget.changed) frameos.remember("routeCache", cache)
   // Whole pixels: the map lines come in the radar's own pixels.
   const radarSize = roundPanel ? Math.min(W, H) : Math.round(showInfoPanel ? (isLandscape ? Math.min(H - H * 0.035, W * 0.675) : Math.min(W - W * 0.035, H * 0.7)) : Math.min(W - W * 0.07, H - H * 0.07))
-  const mapMode = String(app.config.map || "names")
+  const mapMode = String(app.state.map || "names")
   const townSize = Math.max(10, radarSize * 0.02)
   // An ESP32 holds its canvas and the scene in a few MB: a smaller map there.
   const mapMaxKb = app.frame.embedded ? 40 : 120
