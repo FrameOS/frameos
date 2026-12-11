@@ -101,6 +101,9 @@ type
       ## Whether the showing scene's keyboard on the screen is under (x, y),
       ## in scene pixels: a press there is a key, never an edge swipe
       ## (input_state.nim). nil: no keyboard, ever.
+    tapNoScene*: proc (x, y: int): bool
+      ## A tap with no scene to take it: the buttons of the status screen an
+      ## ESP32 with no scene shows (frameos/status_buttons.nim). nil: none.
     log*: proc (entry: JsonNode)
 
   EventLoop* = ref object of RootObj
@@ -599,6 +602,12 @@ proc backFrom(loop: EventLoop, current: FrameScene): string =
     let lit = current.state{"highlight"}.getStr()
     if lit.len > 0 and SceneId(lit) in loop.sceneOrderOf():
       result = lit
+  when not defined(frameosEmbedded):
+    # The settings opened from the setup hotspot's screen ("Set up Wi-Fi
+    # here"): Back is a scene of the frame's, not the screen that asks for a
+    # phone again. The hotspot itself goes when a join works or its time is up.
+    if result == "system/wifiHotspot":
+      result = if loop.sceneOrderOf().len > 0: "" else: "system/index"
   if result.len == 0:
     let order = loop.sceneOrderOf()
     if order.len > 0:
@@ -838,7 +847,8 @@ proc deliverInput(loop: EventLoop, target: Option[SceneId], delivery: InputDeliv
     return true
   let scene = loop.host.sceneFor(target)
   if scene.isNil:
-    return false
+    return delivery.name == evTap and not loop.host.tapNoScene.isNil and
+      loop.host.tapNoScene(payload{"x"}.getInt(), payload{"y"}.getInt())
   # Then the installed scene's: a frame's REFRESH long press is the scene's
   # B, whoever listens.
   if not loop.sceneMapped(delivery.origin, scene, delivery.name, payload):

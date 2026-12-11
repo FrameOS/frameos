@@ -126,6 +126,8 @@ type
       ## The frame's scene list in the control plane's order, for a
       ## `setCurrentScene {direction}` (docs/events.md, "Event map"). nil:
       ## no such switch here.
+    tapNoScene*: proc (x, y: int): bool
+      ## A tap while there is no scene (EventHost.tapNoScene). nil: nothing.
     runtimeCommand*: proc (command: RuntimeCommand, payload: JsonNode)
     displayPower*: proc (on: bool)
       ## `turnOn` / `turnOff` / `toggleScreen`: the platform's backlight (an
@@ -766,6 +768,7 @@ proc start*(host: SingleSceneHost) =
     showing: proc (): Option[SceneId] = host.sceneId,
     keyboardAt: proc (x, y: int): bool =
       host.sceneId.isSome and sceneKeyboardAt(host.sceneId.get(), x, y),
+    tapNoScene: host.tapNoScene,
     log: proc (entry: JsonNode) =
       if not host.logEntry.isNil:
         host.logEntry(entry),

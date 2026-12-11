@@ -2,6 +2,9 @@ import std/[os, json, algorithm, strutils, times, sequtils, unittest]
 import pixie
 import lib/tz
 import ../../../frameos/types
+import ../../../frameos/channels
+import ../../../frameos/frame_settings_hooks
+import ../../../frameos/input_sources
 import ../../../frameos/network_state
 from ../../../frameos/utils/system import setSystemHostnameForTest
 import ../scene as index_scene
@@ -41,6 +44,19 @@ proc testLogger(config: FrameConfig): Logger =
 
 proc makeIndexScene(config: FrameConfig): index_scene.Scene =
   index_scene.Scene(index_scene.init("system/index".SceneId, config, testLogger(config), %*{}))
+
+proc tapEverywhere(press: proc(x, y: int), width, height: int): seq[(string, JsonNode)] =
+  ## What the taps on a canvas's buttons send, one an event and payload.
+  while eventChannel.tryRecv()[0]: discard
+  for y in countup(0, height - 1, 8):
+    for x in countup(0, width - 1, 8):
+      press(x, y)
+  while true:
+    let (ok, item) = eventChannel.tryRecv()
+    if not ok: break
+    if (item[1], item[2]) notin result: result.add((item[1], item[2]))
+
+proc noSettings(): JsonNode {.nimcall, gcsafe, raises: [].} = newJObject()
 
 proc withScenesJson(content: string, body: proc(path: string)) =
   let tempPath = getTempDir() / ("frameos-index-scene-" & $epochTime() & ".json")
@@ -120,6 +136,52 @@ suite "system/index scene":
           elif px.r < 30 and px.g < 30 and px.b < 30: inc black
       check white > 100
       check black > white
+
+  test "a touch screen gets buttons for the scene list and the settings, and a tap on one opens it":
+    # FRAMEOS_STATUS_SHOTS=<dir> writes the screens there.
+    defer: frameSettingsRead = nil
+    const scenes = """[{"id": "a", "name": "Clock"}, {"id": "b", "name": "Weather"}]"""
+    for (device, width, height, json, offered, sent) in [
+        ("pimoroni.hyperpixel4sq_touch", 720, 720, scenes, true, @["sceneSwitcher", "sceneSettings"]),
+        ("pimoroni.hyperpixel4_touch", 480, 800, scenes, true, @["sceneSwitcher", "sceneSettings"]),
+        ("pimoroni.hyperpixel2r", 480, 480, scenes, true, @["sceneSwitcher", "sceneSettings"]),
+        # No list to open, and a page its control plane turned off.
+        ("pimoroni.hyperpixel4sq_touch", 720, 720, "[]", true, @["sceneSettings"]),
+        ("pimoroni.hyperpixel4sq_touch", 720, 720, scenes, false, @["sceneSwitcher"])]:
+      withScenesJson(json) do (_: string):
+        var config = testConfig()
+        (config.device, config.width, config.height, config.rotate) = (device, width, height, 0)
+        config.frameSettingsOnScreen = offered
+        frameSettingsRead = noSettings
+        let scene = makeIndexScene(config)
+        let image = newImage(width, height)
+        discard index_scene.render(scene, ExecutionContext(scene: scene, event: "render", payload: %*{},
+          image: image, hasImage: true, loopIndex: 0, loopKey: "."))
+        let shots = getEnv("FRAMEOS_STATUS_SHOTS")
+        if shots.len > 0:
+          image.writeFile(shots / "index " & device & " " & $sent.len & (if offered: "" else: " off") & ".png")
+        let taps = tapEverywhere(proc(x, y: int) =
+          index_scene.runEvent(scene.FrameScene, ExecutionContext(scene: scene, event: "tap", payload: %*{"x": x, "y": y})),
+          width, height)
+        check taps.mapIt(it[0]).sorted() == sent.sorted()
+        for (event, payload) in taps:
+          check payload == (if event == "sceneSettings": %*{"page": "frame"} else: %*{})
+
+  test "e-paper with keys alone draws no buttons":
+    withScenesJson("""[{"id": "a", "name": "Clock"}]""") do (_: string):
+      frameSettingsRead = noSettings
+      defer: frameSettingsRead = nil
+      var config = testConfig()
+      config.device = "pimoroni.inky_impression"
+      if not pointerAttached():
+        check makeIndexScene(config).buildStatusScreen().buttons.card == 0
+
+  test "a mouse or a touch screen is told from the rest of /proc/bus/input/devices":
+    const kbd = "N: Name=\"Keyboard\"\nH: Handlers=sysrq kbd event0 leds \n"
+    check not listsPointer("")
+    check not listsPointer(kbd & "N: Name=\"vc4-hdmi\"\nH: Handlers=kbd event1 \n")
+    check listsPointer(kbd & "N: Name=\"Mouse\"\nH: Handlers=mouse0 event2 \n")
+    check listsPointer("N: Name=\"Goodix\"\nH: Handlers=event0 mouse1\n")
 
   test "management line prefers the cloud link and falls back to standalone":
     # loadCloudLinkState reads ./state/cloud_link.json relative to the cwd, so

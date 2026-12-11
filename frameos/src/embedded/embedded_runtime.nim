@@ -10,6 +10,7 @@
 import std/[json, locks, options, sequtils, strformat, tables]
 import pixie
 
+from embedded_scene import statusScreenTapped
 import frameos/render_probe
 import frameos/utils/json_depth
 from frameos/js_runtime/burrito import scriptBreathe
@@ -734,6 +735,7 @@ proc initRuntime*(width, height: int, name: string, maxHttpResponseBytes: int,
   host.displayPower = proc (on: bool) = requestDisplayPower(on)
   # The scene list in scenes.json order, for `setCurrentScene {direction}`:
   # the catalog's on the lazy path, the parsed payload's on the legacy one.
+  host.tapNoScene = statusScreenTapped
   host.sceneOrder = proc (): seq[SceneId] =
     if sceneCatalog.len == 0:
       return loadedSceneOrder

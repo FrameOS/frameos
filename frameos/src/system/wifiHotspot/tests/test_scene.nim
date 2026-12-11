@@ -1,7 +1,8 @@
-import std/[json, options, tables, unittest]
+import std/[json, options, os, tables, unittest]
 import pixie
 import ../../../frameos/types
 import ../../../frameos/channels
+import ../../../frameos/frame_settings_hooks
 import ../scene as wifi_scene
 
 proc clearEventChannel() =
@@ -60,6 +61,33 @@ suite "system/wifiHotspot scene":
 
     check image.width == 800
     check image.height == 480
+
+  test "a touch screen can set the Wi-Fi up without a phone: a button opens the frame's page":
+    # FRAMEOS_STATUS_SHOTS=<dir> writes the screens there.
+    defer: frameSettingsRead = nil
+    for offered in [true, false]:
+      let config = testConfig()
+      (config.device, config.width, config.height) = ("pimoroni.hyperpixel4sq_touch", 720, 720)
+      config.frameSettingsOnScreen = offered
+      frameSettingsRead = proc (): JsonNode {.nimcall, gcsafe, raises: [].} = newJObject()
+      let scene = wifi_scene.init("system/wifiHotspot".SceneId, config, testLogger(config), %*{})
+      let context = renderContext(scene)
+      let canvas = context.image
+      check wifi_scene.render(scene, context) == canvas
+      check context.image == canvas
+      let shots = getEnv("FRAMEOS_STATUS_SHOTS")
+      if shots.len > 0:
+        canvas.writeFile(shots / "hotspot " & $offered & ".png")
+      clearEventChannel()
+      var hits = 0
+      for y in countup(0, 719, 8):
+        for x in countup(0, 719, 8):
+          wifi_scene.runEvent(scene, ExecutionContext(scene: scene, event: "tap", payload: %*{"x": x, "y": y}))
+          let (ok, item) = eventChannel.tryRecv()
+          if ok:
+            inc hits
+            check item[1] == "sceneSettings" and item[2] == %*{"page": "frame"}
+      check (hits > 20) == offered
 
   test "setSceneState with render=true queues render event":
     clearEventChannel()
