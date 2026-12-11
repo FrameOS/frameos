@@ -2,169 +2,6 @@
   {
     "id": "weather-dial",
     "name": "Weather dial",
-    "nodes": [
-      {
-        "id": "render",
-        "type": "event",
-        "position": {
-          "x": 0,
-          "y": 0
-        },
-        "data": {
-          "keyword": "render"
-        }
-      },
-      {
-        "id": "draw",
-        "type": "app",
-        "position": {
-          "x": 320,
-          "y": 0
-        },
-        "data": {
-          "keyword": "render/image",
-          "config": {
-            "placement": "stretch"
-          }
-        }
-      },
-      {
-        "id": "picture",
-        "type": "app",
-        "position": {
-          "x": 320,
-          "y": -260
-        },
-        "data": {
-          "keyword": "weatherDial",
-          "config": {}
-        }
-      },
-      {
-        "id": "forecast",
-        "type": "app",
-        "position": {
-          "x": 0,
-          "y": -420
-        },
-        "data": {
-          "keyword": "openMeteo",
-          "config": {},
-          "cache": {
-            "enabled": true,
-            "inputEnabled": true,
-            "durationEnabled": true,
-            "duration": 1800
-          }
-        }
-      },
-      {
-        "id": "state-location",
-        "type": "state",
-        "position": {
-          "x": -320,
-          "y": -700
-        },
-        "data": {
-          "keyword": "location",
-          "value": "Brussels"
-        }
-      },
-      {
-        "id": "state-temperatureUnit",
-        "type": "state",
-        "position": {
-          "x": -320,
-          "y": -630
-        },
-        "data": {
-          "keyword": "temperatureUnit",
-          "value": "celsius"
-        }
-      },
-      {
-        "id": "state-windSpeedUnit",
-        "type": "state",
-        "position": {
-          "x": -320,
-          "y": -560
-        },
-        "data": {
-          "keyword": "windSpeedUnit",
-          "value": "kmh"
-        }
-      },
-      {
-        "id": "state-clock-picture",
-        "type": "state",
-        "position": {
-          "x": 40,
-          "y": -490
-        },
-        "data": {
-          "keyword": "clock",
-          "value": "24h"
-        }
-      }
-    ],
-    "edges": [
-      {
-        "id": "render-draw",
-        "source": "render",
-        "target": "draw",
-        "sourceHandle": "next",
-        "targetHandle": "prev",
-        "type": "appNodeEdge"
-      },
-      {
-        "id": "picture-draw",
-        "source": "picture",
-        "target": "draw",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/image",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "forecast-picture",
-        "source": "forecast",
-        "target": "picture",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/weather",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "state-location-forecast",
-        "source": "state-location",
-        "target": "forecast",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/location",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "state-temperatureUnit-forecast",
-        "source": "state-temperatureUnit",
-        "target": "forecast",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/temperatureUnit",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "state-windSpeedUnit-forecast",
-        "source": "state-windSpeedUnit",
-        "target": "forecast",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/windSpeedUnit",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "state-clock-picture-edge",
-        "source": "state-clock-picture",
-        "target": "picture",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/clock",
-        "type": "codeNodeEdge"
-      }
-    ],
     "fields": [
       {
         "name": "location",
@@ -269,97 +106,26 @@
       "windowSize": "480x480",
       "icon": "M12,20A8,8 0 0,0 20,12A8,8 0 0,0 12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20M12,2A10,10 0 0,1 22,12A10,10 0 0,1 12,22C6.47,22 2,17.5 2,12A10,10 0 0,1 12,2M12.5,7V12.25L17,14.92L16.25,16.15L11,13V7H12.5Z"
     },
+    "app": "weatherDial",
     "apps": {
-      "openMeteo": {
-        "name": "Open-Meteo forecast",
-        "category": "data",
-        "description": "The conditions now, two days by the hour and a week by the day, from Open-Meteo.",
-        "version": "1.0.0",
-        "fields": [
-          {
-            "name": "location",
-            "label": "Location",
-            "type": "string",
-            "value": "Brussels",
-            "required": true
-          },
-          {
-            "name": "temperatureUnit",
-            "label": "Temperature unit",
-            "type": "select",
-            "options": [
-              "celsius",
-              "fahrenheit"
-            ],
-            "value": "celsius"
-          },
-          {
-            "name": "windSpeedUnit",
-            "label": "Wind speed unit",
-            "type": "select",
-            "options": [
-              "kmh",
-              "ms",
-              "mph",
-              "kn"
-            ],
-            "value": "kmh"
-          },
-          {
-            "name": "precipitationUnit",
-            "label": "Precipitation unit",
-            "type": "select",
-            "options": [
-              "mm",
-              "inch"
-            ],
-            "value": "mm"
-          }
-        ],
-        "output": [
-          {
-            "name": "weather",
-            "type": "json"
-          }
-        ],
-        "sources": {
-          "config.json": "./Open-Meteo forecast/config.json",
-          "app.ts": "./Open-Meteo forecast/app.ts"
-        }
-      },
       "weatherDial": {
         "name": "Weather dial",
         "category": "data",
         "description": "The next 24 hours around a clock face.",
         "version": "1.0.0",
-        "fields": [
-          {
-            "name": "weather",
-            "label": "Weather",
-            "type": "json",
-            "value": "{}"
-          },
-          {
-            "name": "clock",
-            "label": "Clock",
-            "type": "select",
-            "options": [
-              "24h",
-              "12h"
-            ],
-            "value": "24h"
-          }
-        ],
+        "fields": [],
         "output": [
           {
             "name": "image",
             "type": "image"
           }
         ],
+        "permissions": [],
         "sources": {
           "config.json": "./Weather dial/config.json",
           "app.tsx": "./Weather dial/app.tsx",
-          "weather.ts": "./Weather dial/weather.ts"
+          "weather.ts": "./Weather dial/weather.ts",
+          "openMeteo.ts": "./Weather dial/openMeteo.ts"
         }
       }
     }

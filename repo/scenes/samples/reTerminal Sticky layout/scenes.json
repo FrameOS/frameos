@@ -143,64 +143,7 @@
         ]
       }
     ],
-    "nodes": [
-      {
-        "id": "render",
-        "type": "event",
-        "position": {
-          "x": 0,
-          "y": 0
-        },
-        "data": {
-          "keyword": "render"
-        }
-      },
-      {
-        "id": "layout",
-        "type": "app",
-        "position": {
-          "x": 300,
-          "y": -190
-        },
-        "data": {
-          "keyword": "stickyLayout",
-          "config": {}
-        }
-      },
-      {
-        "id": "draw",
-        "type": "app",
-        "position": {
-          "x": 300,
-          "y": 0
-        },
-        "data": {
-          "keyword": "render/image",
-          "config": {
-            "placement": "stretch",
-            "blendMode": "normal"
-          }
-        }
-      }
-    ],
-    "edges": [
-      {
-        "id": "render-draw",
-        "type": "appNodeEdge",
-        "source": "render",
-        "target": "draw",
-        "sourceHandle": "next",
-        "targetHandle": "prev"
-      },
-      {
-        "id": "layout-draw",
-        "type": "codeNodeEdge",
-        "source": "layout",
-        "target": "draw",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/image"
-      }
-    ],
+    "app": "stickyLayout",
     "apps": {
       "stickyLayout": {
         "name": "reTerminal Sticky",

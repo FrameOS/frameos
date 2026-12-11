@@ -1,0 +1,17 @@
+{
+  "name": "MiniGPT",
+  "category": "data",
+  "description": "Asks OpenAI the scene's prompt and shows the answer as text.",
+  "version": "1.0.0",
+  "settings": [
+    "openAI"
+  ],
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": []
+}

@@ -4,6 +4,7 @@
 // today, the warmest and coldest days marked, and the rain month by month
 // underneath.
 import { celsius, temperatureColor, MONTHS, degrees } from './weather'
+import { yearOfWeather } from './weatherYear'
 
 // The looks. "color" is the newspaper's; "high" is black on white for panels
 // without color (1-bit and grey e-paper), where a grey level means nothing;
@@ -46,10 +47,7 @@ function themeOf(app: FrameOSApp): Theme {
 export function get(app: FrameOSApp, context: FrameOSContext) {
   const W = context.imageWidth ?? app.frame.width
   const H = context.imageHeight ?? app.frame.height
-  const year = app.config.weather || {}
-  if (!year.high || !year.high.length) {
-    throw new Error(year.error || 'No weather yet')
-  }
+  const year = yearOfWeather(app)
   const theme = themeOf(app)
   const PAPER = theme.paper
   const INK = theme.ink

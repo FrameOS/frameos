@@ -64,10 +64,10 @@ function random(): number {
 }
 
 function settings(app: any) {
-  const scheme = String(app.config.colors || 'sand')
+  const scheme = String(app.state.colors || 'sand')
   return {
     colors: scheme === 'rainbow' || scheme === 'snow' ? scheme : 'sand',
-    amount: Math.max(5, Math.min(70, Number(app.config.amount) || 35)),
+    amount: Math.max(5, Math.min(70, Number(app.state.amount) || 35)),
   }
 }
 

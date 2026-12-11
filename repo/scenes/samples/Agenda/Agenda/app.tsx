@@ -2,6 +2,7 @@
 // under it each event's time, title and place. As many days as fit, in one
 // column on a tall screen and two on a wide one. Five looks.
 import { readEvents, eventsOn, addDays, startOfDay, dayName, dateText, timeText, colorFor, WEEKDAYS, MONTHS } from './events'
+import { calendarEvents } from './calendarFeed'
 
 type Look = {
   back: string
@@ -57,7 +58,7 @@ const INKS: Look = {
 const PAPER: Look = { ...LOOKS.ink, soft: '#000000' }
 
 function lookFor(app: FrameOSApp): Look {
-  const chosen = LOOKS[app.config.theme] ? app.config.theme : 'paper'
+  const chosen = LOOKS[app.state.theme] ? app.state.theme : 'paper'
   const paper = app.frame.paper === true
   if (chosen === 'paper' && (paper || app.frame.color === false)) return paper && app.frame.color !== false ? INKS : PAPER
   if (chosen === 'ink' && paper) return PAPER
@@ -68,11 +69,12 @@ export function get(app: FrameOSApp, context: FrameOSContext) {
   const W = context.imageWidth ?? app.frame.width
   const H = context.imageHeight ?? app.frame.height
   const look = lookFor(app)
-  const twelve = app.config.clock === '12h'
+  const twelve = app.state.clock === '12h'
+  const feed = calendarEvents(app, 60)
   const sample = app.state.sampleEvents === true || app.state.sampleEvents === 'true'
   const now = new Date()
   const today = startOfDay(now)
-  const events = readEvents(app.config.events).filter((e) => e.end > now)
+  const events = readEvents(feed).filter((e) => e.end > now)
 
   const wide = W > H * 1.2
   const columns = wide ? 2 : 1

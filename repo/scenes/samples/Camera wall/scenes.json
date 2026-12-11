@@ -134,64 +134,7 @@
         "persist": "disk"
       }
     ],
-    "nodes": [
-      {
-        "id": "2a94919f-2a00-5ad5-92ba-56a8e969c8a5",
-        "type": "event",
-        "position": {
-          "x": 0,
-          "y": 0
-        },
-        "data": {
-          "keyword": "render"
-        }
-      },
-      {
-        "id": "1a4daad8-a9d2-5d90-823c-c128a769d637",
-        "type": "app",
-        "position": {
-          "x": 300,
-          "y": -190
-        },
-        "data": {
-          "keyword": "cameraWall",
-          "config": {}
-        }
-      },
-      {
-        "id": "ebf14762-6e5c-59e3-83a6-fbc6c3349ac4",
-        "type": "app",
-        "position": {
-          "x": 300,
-          "y": 0
-        },
-        "data": {
-          "keyword": "render/image",
-          "config": {
-            "placement": "stretch",
-            "blendMode": "normal"
-          }
-        }
-      }
-    ],
-    "edges": [
-      {
-        "id": "724b6331-76f8-59e1-8f24-891fe72999ec",
-        "type": "appNodeEdge",
-        "source": "2a94919f-2a00-5ad5-92ba-56a8e969c8a5",
-        "target": "ebf14762-6e5c-59e3-83a6-fbc6c3349ac4",
-        "sourceHandle": "next",
-        "targetHandle": "prev"
-      },
-      {
-        "id": "01aa5b62-8607-53b0-92d2-272c52b7b3ab",
-        "type": "codeNodeEdge",
-        "source": "1a4daad8-a9d2-5d90-823c-c128a769d637",
-        "target": "ebf14762-6e5c-59e3-83a6-fbc6c3349ac4",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/image"
-      }
-    ],
+    "app": "cameraWall",
     "apps": {
       "cameraWall": {
         "name": "Camera wall",

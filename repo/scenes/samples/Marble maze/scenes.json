@@ -49,82 +49,7 @@
         "persist": "disk"
       }
     ],
-    "nodes": [
-      {
-        "id": "render",
-        "type": "event",
-        "position": {
-          "x": 0,
-          "y": 0
-        },
-        "data": {
-          "keyword": "render"
-        }
-      },
-      {
-        "id": "app",
-        "type": "app",
-        "position": {
-          "x": 0,
-          "y": 200
-        },
-        "data": {
-          "keyword": "marbleMaze",
-          "config": {}
-        }
-      },
-      {
-        "id": "image",
-        "type": "app",
-        "position": {
-          "x": 300,
-          "y": 0
-        },
-        "data": {
-          "keyword": "render/image",
-          "config": {
-            "placement": "stretch"
-          }
-        }
-      },
-      {
-        "id": "size",
-        "type": "state",
-        "position": {
-          "x": -300,
-          "y": 100
-        },
-        "data": {
-          "keyword": "size"
-        }
-      }
-    ],
-    "edges": [
-      {
-        "id": "render-image",
-        "type": "appNodeEdge",
-        "source": "render",
-        "target": "image",
-        "sourceHandle": "next",
-        "targetHandle": "prev"
-      },
-      {
-        "id": "app-image",
-        "type": "codeNodeEdge",
-        "source": "app",
-        "target": "image",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/image"
-      },
-      {
-        "id": "size-app",
-        "type": "codeNodeEdge",
-        "source": "size",
-        "target": "app",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/size"
-      }
-    ],
+    "app": "marbleMaze",
     "apps": {
       "marbleMaze": {
         "origin": "marbleMaze",
@@ -132,20 +57,7 @@
         "category": "data",
         "description": "A marble to roll through a maze into its hole by tipping the frame (its accelerometer): it rolls and bounces on a fast screen, and moves a corridor at a time on e-paper. Swipes and arrow keys move it too, a corridor at a time.",
         "version": "1.0.0",
-        "fields": [
-          {
-            "name": "size",
-            "type": "select",
-            "options": [
-              "small",
-              "medium",
-              "large"
-            ],
-            "value": "medium",
-            "required": true,
-            "label": "Maze size"
-          }
-        ],
+        "fields": [],
         "output": [
           {
             "name": "image",

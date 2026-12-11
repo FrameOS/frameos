@@ -2,123 +2,6 @@
   {
     "id": "flip-clock",
     "name": "Flip clock",
-    "nodes": [
-      {
-        "id": "render",
-        "type": "event",
-        "position": {
-          "x": 0,
-          "y": 0
-        },
-        "data": {
-          "keyword": "render"
-        }
-      },
-      {
-        "id": "draw",
-        "type": "app",
-        "position": {
-          "x": 320,
-          "y": 0
-        },
-        "data": {
-          "keyword": "render/image",
-          "config": {
-            "placement": "stretch"
-          }
-        }
-      },
-      {
-        "id": "picture",
-        "type": "app",
-        "position": {
-          "x": 320,
-          "y": -260
-        },
-        "data": {
-          "keyword": "flipClock",
-          "config": {}
-        }
-      },
-      {
-        "id": "state-clock-picture",
-        "type": "state",
-        "position": {
-          "x": 40,
-          "y": -700
-        },
-        "data": {
-          "keyword": "clock",
-          "value": "24h"
-        }
-      },
-      {
-        "id": "state-theme-picture",
-        "type": "state",
-        "position": {
-          "x": 40,
-          "y": -630
-        },
-        "data": {
-          "keyword": "theme",
-          "value": "black"
-        }
-      },
-      {
-        "id": "state-showDate-picture",
-        "type": "state",
-        "position": {
-          "x": 40,
-          "y": -560
-        },
-        "data": {
-          "keyword": "showDate",
-          "value": "true"
-        }
-      }
-    ],
-    "edges": [
-      {
-        "id": "render-draw",
-        "source": "render",
-        "target": "draw",
-        "sourceHandle": "next",
-        "targetHandle": "prev",
-        "type": "appNodeEdge"
-      },
-      {
-        "id": "picture-draw",
-        "source": "picture",
-        "target": "draw",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/image",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "state-clock-picture-edge",
-        "source": "state-clock-picture",
-        "target": "picture",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/clock",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "state-theme-picture-edge",
-        "source": "state-theme-picture",
-        "target": "picture",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/theme",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "state-showDate-picture-edge",
-        "source": "state-showDate-picture",
-        "target": "picture",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/showDate",
-        "type": "codeNodeEdge"
-      }
-    ],
     "fields": [
       {
         "name": "clock",
@@ -199,41 +82,14 @@
       "windowSize": "800x480",
       "icon": "M2,6A2,2 0 0,0 0,8V16A2,2 0 0,0 2,18H10A2,2 0 0,0 12,16V8A2,2 0 0,0 10,6H2M14,6A2,2 0 0,0 12,8V16A2,2 0 0,0 14,18H22A2,2 0 0,0 24,16V8A2,2 0 0,0 22,6H14M1,11.5H11V12.5H1V11.5M13,11.5H23V12.5H13V11.5Z"
     },
+    "app": "flipClock",
     "apps": {
       "flipClock": {
         "name": "Flip clock",
         "category": "data",
         "description": "A split-flap clock.",
         "version": "1.0.0",
-        "fields": [
-          {
-            "name": "clock",
-            "label": "Clock",
-            "type": "select",
-            "value": "24h",
-            "options": [
-              "24h",
-              "12h"
-            ]
-          },
-          {
-            "name": "theme",
-            "label": "Look",
-            "type": "select",
-            "value": "black",
-            "options": [
-              "black",
-              "cream",
-              "red"
-            ]
-          },
-          {
-            "name": "showDate",
-            "label": "Show the date",
-            "type": "boolean",
-            "value": "true"
-          }
-        ],
+        "fields": [],
         "output": [
           {
             "name": "image",

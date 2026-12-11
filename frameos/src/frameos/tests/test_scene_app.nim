@@ -2,7 +2,7 @@
 ## nodes. The runtime runs it with no program (interpreter.runSceneApp), and
 ## it must draw and log exactly what the same scene written as its graph
 ## does. docs/scene-app-fixtures.json pins the graph and which scenes are one
-## app; every offline sample that could be written so is rendered both ways.
+## app; every offline sample that is one is rendered both ways.
 
 import std/[json, os, sets, strutils, tables, unittest]
 import pixie
@@ -12,7 +12,6 @@ import ../types
 import ../scene_app
 import ../utils/memory
 import ../js_runtime/app_runtime
-import ./one_app_samples
 import ../cloud/scene_guard
 import ./repo_scenes
 
@@ -238,25 +237,33 @@ availableRenderBytesOverride = 8 * 1024 * 1024
 refreshDecodeBudget()
 
 suite "the samples":
-  test "every offline sample that could be one app draws the same written as one":
+  test "every offline sample that is one app draws what the graph it stands for draws":
     var compared, skipped: seq[string]
     for kind, templateDir in walkDir(SamplesDir):
       if kind != pcDir or not fileExists(templateDir / "scenes.json"): continue
       let templateName = templateDir.splitPath().tail
       if templateName in skipTemplates: continue
       let asWritten = repoScenes(templateDir / "scenes.json")
-      var asApps = asWritten.copy()
-      let ids = writeAsOneApp(asApps)
+      # The same scenes with the graph each one stands for in place of `app`.
+      var asGraphs = asWritten.copy()
+      var ids: seq[string]
+      for scene in asGraphs:
+        let key = sceneAppKey(scene)
+        if key.len == 0: continue
+        scene["nodes"] = sceneAppNodes(key)
+        scene["edges"] = sceneAppEdges()
+        scene.delete("app")
+        ids.add scene["id"].getStr()
       if ids.len == 0: continue
-      let graphs = parseInterpretedSceneInputs($asWritten)
-      let apps = parseInterpretedSceneInputs($asApps)
+      let apps = parseInterpretedSceneInputs($asWritten)
+      let graphs = parseInterpretedSceneInputs($asGraphs)
       for id in ids:
         let label = templateName & " / " & id
         var images: array[3, Image]
         for k, inputs in [graphs, apps, graphs]:
           upload(inputs)
           let scene = init(id.SceneId, testConfig(), storeLogger(LogStore()), %*{})
-          # The sample as it is written has a program; written as one app, none.
+          # The sample as it is written has no program; as its graph, one.
           check (InterpretedFrameScene(scene).program.sceneApp != 0.NodeId) == (k == 1)
           images[k] = renderOnce(scene)
         if not samePixels(images[0], images[2]):
@@ -268,4 +275,4 @@ suite "the samples":
         compared.add label
     echo "test_scene_app: ", compared.len, " samples compared pixel-exact, ", skipped.len,
       " drew differently from themselves (", skipped.join(", "), ")"
-    check compared.len >= 80
+    check compared.len >= 100

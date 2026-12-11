@@ -3,6 +3,7 @@
 // days it covers), today is circled, the days gone by are faded, and the next
 // few events are listed beside the months.
 import { readEvents, eventsOn, addDays, startOfDay, dayKey, colorFor, WEEKDAYS, MONTHS } from './events'
+import { calendarEvents } from './calendarFeed'
 
 type Look = { back: string; ink: string; soft: string; faint: string; weekend: string; accent: string; onAccent: string; palette: string[]; tint: number; paper?: boolean }
 
@@ -20,7 +21,7 @@ const PAPER: Look = { ...LOOKS.ink, soft: '#000000', faint: '#000000', paper: tr
 const INKS: Look = { ...PAPER, weekend: '#6b1119', accent: '#6b1119', palette: ['#18539a', '#6b1119', '#2a5531', '#c7bb00'] }
 
 function lookFor(app: FrameOSApp): Look {
-  const chosen = LOOKS[app.config.theme] ? app.config.theme : 'linen'
+  const chosen = LOOKS[app.state.theme] ? app.state.theme : 'linen'
   const paper = app.frame.paper === true
   if (chosen === 'linen' && (paper || app.frame.color === false)) return paper && app.frame.color !== false ? INKS : PAPER
   if (chosen === 'ink' && paper) return PAPER
@@ -45,11 +46,12 @@ export function get(app: FrameOSApp, context: FrameOSContext) {
   const W = context.imageWidth ?? app.frame.width
   const H = context.imageHeight ?? app.frame.height
   const look = lookFor(app)
-  const monday = String(app.config.startWeekOnMonday) !== 'false'
+  const monday = String(app.state.startWeekOnMonday) !== 'false'
+  const feed = calendarEvents(app, 200)
   const sample = app.state.sampleEvents === true || app.state.sampleEvents === 'true'
   const now = new Date()
   const today = startOfDay(now)
-  const events = readEvents(app.config.events)
+  const events = readEvents(feed)
 
   // What each day has: its dot colors, and a tint for a multi-day event.
   const dots: Record<string, string[]> = {}

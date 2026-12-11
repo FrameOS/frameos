@@ -1,0 +1,14 @@
+{
+  "name": "Github stars",
+  "category": "data",
+  "description": "How many stars a repository on GitHub has.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": []
+}

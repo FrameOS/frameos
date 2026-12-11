@@ -1,0 +1,17 @@
+{
+  "name": "Counter",
+  "category": "data",
+  "description": "A number the frame's keys count up and down.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": [],
+  "events": [
+    "button"
+  ]
+}

@@ -1,0 +1,42 @@
+{
+  "name": "Message board",
+  "description": "The scene's message in big letters over a photo from Unsplash, with the time in the corner.",
+  "category": "data",
+  "version": "1.0.0",
+  "settings": [
+    "unsplash"
+  ],
+  "fields": [
+    {
+      "name": "orientation",
+      "type": "select",
+      "value": "auto",
+      "options": [
+        "auto",
+        "any",
+        "landscape",
+        "portrait",
+        "squarish"
+      ],
+      "label": "Orientation"
+    },
+    {
+      "name": "saveAssets",
+      "type": "select",
+      "value": "auto",
+      "options": [
+        "auto",
+        "always",
+        "never"
+      ],
+      "label": "Save asset",
+      "hint": "Saves the image to the frame's assets folder. auto follows the frame's save-assets setting."
+    }
+  ],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ]
+}

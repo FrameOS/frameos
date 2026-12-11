@@ -72,11 +72,11 @@ function plateSize(app, context) {
 
 function pollSightings(app, journal, lat, lng, now) {
   const cfg = app.config
-  const days = Math.max(1, Number(cfg.daysWindow) || 7)
+  const days = Math.max(1, Number(app.state.daysWindow) || 7)
   const d1 = isoDate(now - days * DAY_MS)
   let url = `${cfg.inatHost}/v2/observations` +
     `?taxon_id=${Number(cfg.taxonId) || 3}` +
-    `&lat=${lat}&lng=${lng}&radius=${Number(cfg.radiusKm) || 25}` +
+    `&lat=${lat}&lng=${lng}&radius=${Number(app.state.radiusKm) || 25}` +
     `&d1=${d1}&photos=true` +
     `&photo_license=cc0,cc-by,cc-by-nc,cc-by-sa,cc-by-nc-sa` +
     `&per_page=200&order_by=observed_on&order=desc` +
@@ -406,17 +406,49 @@ function formatWait(ms) {
   return plural(Math.round(minutes / 60), "hour")
 }
 
+// What the journal says, in the picture: over a plate its caption along the
+// top, in the page's ink with the paper's color around the letters, which
+// keeps it clear of the drawing; on the bare page (no plate yet: where to set
+// it up, what it waits for) the page's one message, in its middle.
+function Words({ text, plate, W, H, round, paper }) {
+  const short = Math.min(W, H)
+  // 20 px over a plate, on a panel of 480 px or more; the page's message 32 px
+  // there, and the same share of a smaller panel (on a wide strip, of its height).
+  const side = W > H * 2.2 ? H * 1.7 : short
+  const size = plate
+    ? Math.max(11, Math.round(20 * Math.min(1, short / 480)))
+    : Math.max(16, Math.min(32, Math.round(side / 15)))
+  const pad = Math.max(4, Math.round(14 * Math.min(1, short / 480)))
+  // On a round panel the caption keeps to the square inside the circle.
+  const inner = round ? Math.floor((short / 2 - 12) * Math.SQRT2) : 0
+  const insetX = inner ? Math.round((W - inner) / 2) : pad
+  const insetY = inner && plate ? Math.round((H - inner) / 2) : pad
+  // White paper on e-paper and in greys, where the paper's tint dithers to dots.
+  const around = plate ? `stroke-2 stroke-[${paper ? "#ffffff" : PAPER_COLOR}]` : ""
+  return (
+    <div className={`w-full h-full flex flex-col ${plate ? "justify-start" : "justify-center"} px-[${insetX}px] py-[${insetY}px]`}>
+      <div className={`text-center text-[${size}px] leading-tight text-[#1c1a15] ${around}`}>
+        {String(text).split("\n").map((line) => <div>{line}</div>)}
+      </div>
+    </div>
+  )
+}
+
 export function get(app, context) {
   const cfg = app.config
+  const s = app.state
   const now = Date.now()
   const journalKey = cfg.journalStateKey || "birdJournal"
   const captionKey = cfg.captionStateKey || "birdCaption"
   const journal = readJournal(app, journalKey)
   const notes = []
   let status = ""
+  const width = context.imageWidth || app.frame.width
+  const height = context.imageHeight || app.frame.height
+  const paper = app.frame.paper === true || app.frame.color === false
 
-  const lat = parseFloat(cfg.latitude)
-  const lng = parseFloat(cfg.longitude)
+  const lat = parseFloat(s.latitude)
+  const lng = parseFloat(s.longitude)
   const hasCoords = isFinite(lat) && isFinite(lng)
 
   if (hasCoords) {
@@ -437,7 +469,7 @@ export function get(app, context) {
   } else {
     // On a wide panel in two lines that break where they read (one line
     // left "begin" alone on the next); a narrow one wraps it as it fits.
-    const wide = (context.imageWidth || app.frame.width) >= 700
+    const wide = width >= 700
     notes.push(`set a latitude and longitude${wide ? "\n" : " "}in the scene's settings to begin`)
   }
 
@@ -472,8 +504,8 @@ export function get(app, context) {
   const pending = Object.values(journal.species)
     .filter((e) => !e.plate && e.attempts < maxAttempts)
     .sort((a, b) => (b.sightings || 0) - (a.sightings || 0) || String(a.firstSeen || "").localeCompare(String(b.firstSeen || "")))
-  const perDay = Number(cfg.platesPerDay)
-  const platesPerDay = isFinite(perDay) && cfg.platesPerDay !== "" ? Math.max(0, perDay) : 4
+  const perDay = Number(s.platesPerDay)
+  const platesPerDay = isFinite(perDay) && s.platesPerDay !== "" && s.platesPerDay != null ? Math.max(0, perDay) : 4
   const nextDrawAt = platesPerDay > 0 ? (journal.lastDrawAt || 0) + DAY_MS / platesPerDay : Infinity
 
   if (!journal.job && pending.length && hasApiKey && !storageFull) {
@@ -503,11 +535,12 @@ export function get(app, context) {
     frameos.setState(journalKey, journal)
     const entry = plates[index]
     // No size and no keep: the runtime decodes the plate straight into the
-    // canvas it is drawn on. A picture of its own (a size asked for) is a
-    // second canvas, 3.8 MB on a 13.3" panel, which an 8 MB ESP32 lacks.
-    const image = frameos.loadAssetImage(entry.plate)
+    // canvas it is drawn on, whole, the page's color beside it. A picture of
+    // its own (a size asked for) is a second canvas, 3.8 MB on a 13.3" panel,
+    // which an 8 MB ESP32 lacks.
+    const image = frameos.loadAssetImage(entry.plate, { fit: "contain" })
     if (image) {
-      const days = Math.max(1, Number(cfg.daysWindow) || 7)
+      const days = Math.max(1, Number(s.daysWindow) || 7)
       let caption = entry.commonName
       if (entry.name && entry.name !== entry.commonName) {
         caption += ` · ${entry.name}`
@@ -519,6 +552,7 @@ export function get(app, context) {
         caption += `\n${notes.join(" · ")}`
       }
       frameos.setState(captionKey, caption)
+      frameos.draw(image, <Words text={caption} plate={true} W={width} H={height} round={context.round === true} paper={paper} />)
       return image
     }
     notes.push(`missing plate file for ${entry.commonName}`)
@@ -547,8 +581,9 @@ export function get(app, context) {
   // The bare page, drawn straight into the canvas: a panel-sized picture of
   // one colour would be a second canvas, which a 13" panel's memory lacks.
   // White on e-paper and in greys, where the paper's tint dithers to dots.
-  const width = context.imageWidth || app.frame.width
-  const height = context.imageHeight || app.frame.height
-  const page = app.frame.paper === true || app.frame.color === false ? "#ffffff" : PAPER_COLOR
-  return <div className={`w-[${width}px] h-[${height}px] bg-[${page}]`} />
+  return (
+    <div className={`w-[${width}px] h-[${height}px] bg-[${paper ? "#ffffff" : PAPER_COLOR}]`}>
+      <Words text={text} plate={false} W={width} H={height} round={context.round === true} paper={paper} />
+    </div>
+  )
 }

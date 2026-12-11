@@ -5,6 +5,7 @@
 import { timeText, secondsToNextMinute, two } from './time'
 import { subsolarPoint, sunAltitudeFrom } from './sun'
 import { LAND_COLUMNS, isLand } from './land'
+import { worldTimes } from './worldTimes'
 
 // Map rows from 84N to 60S (the land worth a dot), 3 degrees each.
 const FIRST_ROW = 2
@@ -102,13 +103,10 @@ const Moon = ({ className }) => (
 export function get(app: FrameOSApp, context: FrameOSContext) {
   const W = context.imageWidth ?? app.frame.width
   const H = context.imageHeight ?? app.frame.height
-  const cities = Array.isArray(app.config.cities) ? app.config.cities : []
-  if (!cities.length) {
-    throw new Error('No cities yet')
-  }
+  const cities = worldTimes(app)
   const look = lookOf(app)
   const t = THEMES[look]
-  const twelve = app.config.clock === '12h'
+  const twelve = app.state.clock === '12h'
   const nowDate = new Date()
   const now = nowDate.getTime()
   frameos.setNextSleep(secondsToNextMinute(nowDate))

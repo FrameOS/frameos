@@ -2,189 +2,6 @@
   {
     "id": "weather-in-words",
     "name": "Weather in words",
-    "nodes": [
-      {
-        "id": "render",
-        "type": "event",
-        "position": {
-          "x": 0,
-          "y": 0
-        },
-        "data": {
-          "keyword": "render"
-        }
-      },
-      {
-        "id": "draw",
-        "type": "app",
-        "position": {
-          "x": 320,
-          "y": 0
-        },
-        "data": {
-          "keyword": "render/image",
-          "config": {
-            "placement": "stretch"
-          }
-        }
-      },
-      {
-        "id": "picture",
-        "type": "app",
-        "position": {
-          "x": 320,
-          "y": -260
-        },
-        "data": {
-          "keyword": "weatherWords",
-          "config": {}
-        }
-      },
-      {
-        "id": "forecast",
-        "type": "app",
-        "position": {
-          "x": 0,
-          "y": -420
-        },
-        "data": {
-          "keyword": "openMeteo",
-          "config": {},
-          "cache": {
-            "enabled": true,
-            "inputEnabled": true,
-            "durationEnabled": true,
-            "duration": 1800
-          }
-        }
-      },
-      {
-        "id": "state-location",
-        "type": "state",
-        "position": {
-          "x": -320,
-          "y": -700
-        },
-        "data": {
-          "keyword": "location",
-          "value": "Brussels"
-        }
-      },
-      {
-        "id": "state-temperatureUnit",
-        "type": "state",
-        "position": {
-          "x": -320,
-          "y": -630
-        },
-        "data": {
-          "keyword": "temperatureUnit",
-          "value": "celsius"
-        }
-      },
-      {
-        "id": "state-windSpeedUnit",
-        "type": "state",
-        "position": {
-          "x": -320,
-          "y": -560
-        },
-        "data": {
-          "keyword": "windSpeedUnit",
-          "value": "kmh"
-        }
-      },
-      {
-        "id": "state-precipitationUnit",
-        "type": "state",
-        "position": {
-          "x": -320,
-          "y": -490
-        },
-        "data": {
-          "keyword": "precipitationUnit",
-          "value": "mm"
-        }
-      },
-      {
-        "id": "state-clock-picture",
-        "type": "state",
-        "position": {
-          "x": 40,
-          "y": -420
-        },
-        "data": {
-          "keyword": "clock",
-          "value": "24h"
-        }
-      }
-    ],
-    "edges": [
-      {
-        "id": "render-draw",
-        "source": "render",
-        "target": "draw",
-        "sourceHandle": "next",
-        "targetHandle": "prev",
-        "type": "appNodeEdge"
-      },
-      {
-        "id": "picture-draw",
-        "source": "picture",
-        "target": "draw",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/image",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "forecast-picture",
-        "source": "forecast",
-        "target": "picture",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/weather",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "state-location-forecast",
-        "source": "state-location",
-        "target": "forecast",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/location",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "state-temperatureUnit-forecast",
-        "source": "state-temperatureUnit",
-        "target": "forecast",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/temperatureUnit",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "state-windSpeedUnit-forecast",
-        "source": "state-windSpeedUnit",
-        "target": "forecast",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/windSpeedUnit",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "state-precipitationUnit-forecast",
-        "source": "state-precipitationUnit",
-        "target": "forecast",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/precipitationUnit",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "state-clock-picture-edge",
-        "source": "state-clock-picture",
-        "target": "picture",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/clock",
-        "type": "codeNodeEdge"
-      }
-    ],
     "fields": [
       {
         "name": "location",
@@ -307,97 +124,26 @@
       "windowSize": "800x480",
       "icon": "M5,4V7H10.5V19H13.5V7H19V4H5Z"
     },
+    "app": "weatherWords",
     "apps": {
-      "openMeteo": {
-        "name": "Open-Meteo forecast",
-        "category": "data",
-        "description": "The conditions now, two days by the hour and a week by the day, from Open-Meteo.",
-        "version": "1.0.0",
-        "fields": [
-          {
-            "name": "location",
-            "label": "Location",
-            "type": "string",
-            "value": "Brussels",
-            "required": true
-          },
-          {
-            "name": "temperatureUnit",
-            "label": "Temperature unit",
-            "type": "select",
-            "options": [
-              "celsius",
-              "fahrenheit"
-            ],
-            "value": "celsius"
-          },
-          {
-            "name": "windSpeedUnit",
-            "label": "Wind speed unit",
-            "type": "select",
-            "options": [
-              "kmh",
-              "ms",
-              "mph",
-              "kn"
-            ],
-            "value": "kmh"
-          },
-          {
-            "name": "precipitationUnit",
-            "label": "Precipitation unit",
-            "type": "select",
-            "options": [
-              "mm",
-              "inch"
-            ],
-            "value": "mm"
-          }
-        ],
-        "output": [
-          {
-            "name": "weather",
-            "type": "json"
-          }
-        ],
-        "sources": {
-          "config.json": "./Open-Meteo forecast/config.json",
-          "app.ts": "./Open-Meteo forecast/app.ts"
-        }
-      },
       "weatherWords": {
         "name": "Weather in words",
         "category": "data",
         "description": "The forecast as an editorial page.",
         "version": "1.0.0",
-        "fields": [
-          {
-            "name": "weather",
-            "label": "Weather",
-            "type": "json",
-            "value": "{}"
-          },
-          {
-            "name": "clock",
-            "label": "Clock",
-            "type": "select",
-            "options": [
-              "24h",
-              "12h"
-            ],
-            "value": "24h"
-          }
-        ],
+        "fields": [],
         "output": [
           {
             "name": "image",
             "type": "image"
           }
         ],
+        "permissions": [],
         "sources": {
           "config.json": "./Weather in words/config.json",
           "app.tsx": "./Weather in words/app.tsx",
-          "weather.ts": "./Weather in words/weather.ts"
+          "weather.ts": "./Weather in words/weather.ts",
+          "openMeteo.ts": "./Weather in words/openMeteo.ts"
         }
       }
     }

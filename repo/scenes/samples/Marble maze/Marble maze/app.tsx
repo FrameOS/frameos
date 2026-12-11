@@ -210,7 +210,7 @@ export function get(app: any, context: any) {
   const Hd = context.imageHeight || app.frame.height
   const round = context.round === true
   const fast = app.frame.fast ?? !app.frame.paper
-  const size = String(app.config.size || 'medium')
+  const size = String(app.state.size || 'medium')
   const g = accelerometer()
   const rolling = fast && !!g
   const game = readGame(app)

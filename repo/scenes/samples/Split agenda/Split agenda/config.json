@@ -1,0 +1,14 @@
+{
+  "name": "Split agenda",
+  "category": "data",
+  "description": "A calendar's coming days in one half of the panel, a photo from the FrameOS gallery in the other.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": []
+}

@@ -12,46 +12,11 @@
   ],
   "fields": [
     {
-      "name": "latitude",
-      "label": "Latitude",
-      "type": "string",
-      "value": "",
-      "placeholder": "50.85",
-      "hint": "Center of the observation circle. Leave empty to pause the journal."
-    },
-    {
-      "name": "longitude",
-      "label": "Longitude",
-      "type": "string",
-      "value": "",
-      "placeholder": "4.35"
-    },
-    {
-      "name": "radiusKm",
-      "label": "Radius (km)",
-      "type": "float",
-      "value": "25"
-    },
-    {
-      "name": "daysWindow",
-      "label": "Time window (days)",
-      "type": "integer",
-      "value": "7",
-      "hint": "Only sightings observed within this many days count."
-    },
-    {
       "name": "pollMinutes",
       "label": "Poll every (minutes)",
       "type": "integer",
       "value": "60",
       "hint": "How often to ask iNaturalist for new sightings."
-    },
-    {
-      "name": "platesPerDay",
-      "label": "Plates per day",
-      "type": "integer",
-      "value": "4",
-      "hint": "New plates are drawn one at a time, at most this many a day (failed attempts count too). Each is an OpenAI image generation billed to your key. 0 stops drawing."
     },
     {
       "name": "taxonId",

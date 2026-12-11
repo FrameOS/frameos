@@ -384,8 +384,11 @@ export const cases: EvalCase[] = [
       { type: "lint_clean" },
       { type: "preserves_node_ids", minFraction: 0.8 },
       { type: "preserves_fields" },
-      { type: "app_used", keyword: "render/text", min: 2 },
+      // The seed is the store's XKCD: a graph until the store has the sample
+      // as the one app it is since 2026.12.3, where the title is the app's
+      // own text and no second text node.
       { type: "json_matches", pattern: "title" },
+      { type: "json_matches", pattern: "[Bb]old" },
     ],
     id: "modify-xkcd-title",
     prompt: "Add the comic's title above the image in big bold text.",

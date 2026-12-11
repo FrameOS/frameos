@@ -2,103 +2,6 @@
   {
     "id": "countdown",
     "name": "Countdown",
-    "nodes": [
-      {
-        "id": "render",
-        "type": "event",
-        "position": {
-          "x": 0,
-          "y": 0
-        },
-        "data": {
-          "keyword": "render"
-        }
-      },
-      {
-        "id": "draw",
-        "type": "app",
-        "position": {
-          "x": 320,
-          "y": 0
-        },
-        "data": {
-          "keyword": "render/image",
-          "config": {
-            "placement": "stretch"
-          }
-        }
-      },
-      {
-        "id": "picture",
-        "type": "app",
-        "position": {
-          "x": 320,
-          "y": -260
-        },
-        "data": {
-          "keyword": "countdownBoard",
-          "config": {}
-        }
-      },
-      {
-        "id": "state-events-picture",
-        "type": "state",
-        "position": {
-          "x": 40,
-          "y": -700
-        },
-        "data": {
-          "keyword": "events",
-          "value": "12-25 Christmas\n01-01 New Year\n02-14 Valentine's Day\n2027-06-21 Summer holiday\n10-31 Halloween"
-        }
-      },
-      {
-        "id": "state-theme-picture",
-        "type": "state",
-        "position": {
-          "x": 40,
-          "y": -630
-        },
-        "data": {
-          "keyword": "theme",
-          "value": "paper"
-        }
-      }
-    ],
-    "edges": [
-      {
-        "id": "render-draw",
-        "source": "render",
-        "target": "draw",
-        "sourceHandle": "next",
-        "targetHandle": "prev",
-        "type": "appNodeEdge"
-      },
-      {
-        "id": "picture-draw",
-        "source": "picture",
-        "target": "draw",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/image",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "state-events-picture-edge",
-        "source": "state-events-picture",
-        "target": "picture",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/events",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "state-theme-picture-edge",
-        "source": "state-theme-picture",
-        "target": "picture",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/theme",
-        "type": "codeNodeEdge"
-      }
-    ],
     "fields": [
       {
         "name": "events",
@@ -159,30 +62,14 @@
       "windowSize": "800x480",
       "icon": "M6,2H18V8H18V8L14,12L18,16V16H18V22H6V16H6V16L10,12L6,8V8H6V2M16,16.5L12,12.5L8,16.5V20H16V16.5M12,11.5L16,7.5V4H8V7.5L12,11.5Z"
     },
+    "app": "countdownBoard",
     "apps": {
       "countdownBoard": {
         "name": "Countdown",
         "category": "data",
         "description": "Days to the dates that matter.",
         "version": "1.0.0",
-        "fields": [
-          {
-            "name": "events",
-            "label": "Dates",
-            "type": "text",
-            "value": ""
-          },
-          {
-            "name": "theme",
-            "label": "Look",
-            "type": "select",
-            "value": "paper",
-            "options": [
-              "paper",
-              "night"
-            ]
-          }
-        ],
+        "fields": [],
         "output": [
           {
             "name": "image",
