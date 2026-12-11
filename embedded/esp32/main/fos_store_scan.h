@@ -10,6 +10,28 @@
 #include <stdbool.h>
 #include <stddef.h>
 
+#define FOS_STORE_ORIGIN_ID_LEN 128 /* FOS_SCENE_STORE_ID_LEN */
+#define FOS_STORE_ORIGIN_STORE_LEN 40
+
+/* A stored scene as the last scan of the stored scenes read it (fos_store.c
+ * scan_origins): its id, the hash the scene index gave its bytes, and the
+ * store scene it came from ("" for none) at which version. */
+typedef struct {
+    char id[FOS_STORE_ORIGIN_ID_LEN];
+    double hash;
+    char store[FOS_STORE_ORIGIN_STORE_LEN];
+    int v;
+} fos_store_origin_t;
+
+/* The row of `rows` for the scene `id` whose bytes hash to `hash`, or -1: a
+ * scan reads a scene's file again only when no row says what it holds. Every
+ * scene seen has a row, the ones from no store too: each read is a lookup by
+ * name in /state, half a second on a 24 MB one, and a scan that read the
+ * scenes not from the store every time held a reTerminal E1003's render at a
+ * quarter of its core for 14 s whenever the store opened five minutes after
+ * the last (2026-12-11). A hash below 0 (the index had none) is never found. */
+int fos_store_origin_find(const fos_store_origin_t *rows, int count, const char *id, double hash);
+
 /* The objects of a JSON array, by where they start and how long they are, up
  * to `max` of them. -1 when `json` is not an array of whole objects (anything
  * but objects in it, unbalanced brackets, an open string). */

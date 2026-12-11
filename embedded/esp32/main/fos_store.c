@@ -67,12 +67,9 @@ static const char *TAG = "fos_store";
 #define WORD_LEN 24
 #define NAME_LEN 96
 
-typedef struct {
-    char id[SCENE_ID_LEN];
-    double hash;
-    char store[STORE_ID_LEN];
-    int v;
-} origin_t;
+typedef fos_store_origin_t origin_t;
+_Static_assert(FOS_STORE_ORIGIN_ID_LEN == SCENE_ID_LEN, "fos_store_scan.h's id length is the scene store's");
+_Static_assert(FOS_STORE_ORIGIN_STORE_LEN == STORE_ID_LEN, "fos_store_scan.h's store id length");
 
 /* What the app is shown and the work asked for: one block in PSRAM, made when
  * an app first asks (a board that never runs the store, the C3's thin client,
@@ -87,6 +84,8 @@ typedef struct {
     char preview_id[SCENE_ID_LEN];
     char preview_name[NAME_LEN];
     char preview_from[SCENE_ID_LEN];
+    /* Every stored scene the last scan read, from the store or not
+     * (fos_store_origin_find); the ones with a `store` are the store's. */
     origin_t origins[FOS_SCENE_STORE_SCENES];
     int origin_count;
     uint32_t origins_generation;
@@ -209,8 +208,9 @@ char *fos_store_json(const char *asker)
         }
         snprintf(line, sizeof(line), "\"removeAny\":%s,\"installed\":[", plane ? "false" : "true");
         put(&out, line);
-        for (int i = 0; i < S->origin_count; i++) {
-            put(&out, i ? ",{" : "{");
+        for (int i = 0, listed = 0; i < S->origin_count; i++) {
+            if (!S->origins[i].store[0]) continue;
+            put(&out, listed++ ? ",{" : "{");
             put_pair(&out, "id", S->origins[i].id);
             put_pair(&out, "store", S->origins[i].store);
             snprintf(line, sizeof(line), "\"v\":%d}", S->origins[i].v);
@@ -469,23 +469,35 @@ static bool scan_origins(void)
         row->hash = cJSON_IsNumber(hash) ? hash->valuedouble : -1;
         row->store[0] = '\0';
         lock();
-        for (int i = 0; i < S->origin_count; i++) {
-            if (row->hash >= 0 && S->origins[i].hash == row->hash && strcmp(S->origins[i].id, row->id) == 0) {
-                *row = S->origins[i];
-            }
-        }
+        int kept = fos_store_origin_find(S->origins, S->origin_count, row->id, row->hash);
+        if (kept >= 0) *row = S->origins[kept];
         unlock();
-        if (!row->store[0]) {
+        if (kept < 0) {
             char *json = fos_scenes_get_json(row->id, NULL);
             fos_store_read_origin(json, row->store, sizeof(row->store), &row->v);
+            /* Not read: asked again at the next scan, not taken for a scene
+             * from no store. */
+            if (json == NULL) row->hash = -1;
             free(json);
         }
-        if (row->store[0]) count++;
+        count++;
     }
     cJSON_Delete(index);
     lock();
     if (found != NULL) {
-        changed = count != S->origin_count || memcmp(S->origins, found, sizeof(origin_t) * (size_t)count) != 0;
+        /* What the app is told changed: the store's rows, in order. */
+        int was = 0, now = 0;
+        for (;;) {
+            while (was < S->origin_count && !S->origins[was].store[0]) was++;
+            while (now < count && !found[now].store[0]) now++;
+            if (was >= S->origin_count || now >= count) {
+                changed = changed || was < S->origin_count || now < count;
+                break;
+            }
+            if (memcmp(&S->origins[was], &found[now], sizeof(origin_t)) != 0) changed = true;
+            was++;
+            now++;
+        }
         memcpy(S->origins, found, sizeof(origin_t) * (size_t)count);
         S->origin_count = count;
     }
