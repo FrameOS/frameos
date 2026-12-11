@@ -437,6 +437,14 @@ def suite_benchmark(ctx, frame):
                 # The memory the scores read is what the other benchmarks
                 # left (SCORES.md): read before the long page and the switcher.
                 read_memory()
+                if 'anim' in results:
+                    # The animation still runs, and every frame is a line on
+                    # a 115200-baud console: the scroll scene put into that
+                    # arrived garbled twice on the Advance 7.0" (2026-12-11).
+                    # A still benchmark scene shows while it goes over.
+                    still = next(s for s in scenes_for(frame) if s['id'].split('-')[2] == 'base')
+                    switch_scene(con, frame, still['id'], still['name'])
+                    con.idle(1)
             payload = json.dumps(scene, separators=(',', ':')).encode()
             ok, line = con.put_bytes(f'scene-put {len(payload)}', payload, 120)
             if not ok:

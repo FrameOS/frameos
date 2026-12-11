@@ -31,6 +31,10 @@ INCIDENT_PATTERNS = {
     'task_wdt': re.compile(r'task_wdt: Task watchdog got triggered'),
     'int_wdt': re.compile(r'Interrupt wdt timeout'),
     'brownout': re.compile(r'Brownout detector was triggered'),
+    # Asked first and refused (frameos_nim_glue.c): the fetch fails, its
+    # scene shows it, nothing resets. The Scene store's cover on the Advance
+    # 7.0", behind the frame page (2026-12-11). Before `oom`: first match wins.
+    'oom_refused': re.compile(r'out of memory buffering HTTP response'),
     'oom': re.compile(r'ESP_ERR_NO_MEM|out of memory|alloc(ation)? failed|OutOfMemDefect|could not allocate', re.I),
     'interpreter_discard': re.compile(r'"event":"js:discard|interpreter.*discard', re.I),
     'layout_missing': re.compile(r'"event":"layout:missing"'),

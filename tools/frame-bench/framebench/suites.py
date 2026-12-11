@@ -109,7 +109,7 @@ def incidents_since(con, t0, where):
     out = []
     for inc in con.incidents:
         if inc.t >= t0:
-            sev = {'interpreter_discard': 'note', 'layout_missing': 'fail'}.get(inc.kind, 'crash')
+            sev = {'interpreter_discard': 'note', 'oom_refused': 'note', 'layout_missing': 'fail'}.get(inc.kind, 'crash')
             out.append(issue(sev, inc.kind, where, inc.line))
     for b in con.boots:
         if b >= t0:
@@ -144,6 +144,77 @@ def ota_before_boot(con, t_boot):
 def wait_render(con, timeout):
     """Wait for the next `render #N done` / `failed`; returns (t, line, lines)."""
     return con.wait_for(lambda x: bool(RENDER_DONE.match(x) or RENDER_FAILED.match(x)), timeout)
+
+
+ASKED = re.compile(r'"event":"render:scene".*"reason":"asked","count":(\d+)')
+ASKED_GRACE_S = 3.0  # after the first render to end, how long the one asked for may take to start
+
+
+def wait_requested_render(con, frame, timeout):
+    """After `render`: the render it asked for, to its `done` / `failed`;
+    returns (t, line, lines) as wait_render does.
+
+    The next render to end is often not it: one already running, or a
+    scene's own tick that starts while the console has not read the command
+    yet (one to two seconds on the Advance 7.0"). The Analog clock face's
+    one-second tick read as its warm render (72 ms at 4ca8102, the asked one
+    1.6 to 2.9 s), and the SenseCAP's Slideshow with motion an animation frame
+    (9 ms; asked, 391). Nor is the first render to start after the console's
+    `render triggered`: the render task can take the ask before the console
+    prints that, and many scenes render once more after it (Calculator on the
+    Advance 7.0": 623 ms asked, then 61). An ESP32 that says which pass took
+    the ask (`"reason":"asked"` on its `render:scene` start, fos_client.c) is
+    paired with that one. Firmware that never says it, a Pi, a network board
+    and the Pico: the next render to end, as before. A board that says it
+    gets ASKED_GRACE_S past the first render to end for the asked one to
+    start; an animation's quiet frame can take the ask without a word."""
+    if frame.get('linux') or frame.get('network') or frame.get('kind') == 'pico':
+        return wait_render(con, timeout)
+    deadline = time.time() + timeout
+    state = {'wanted': None, 'first': None, 'hit': None}
+    lines = []
+
+    def watch(x):
+        m = ASKED.search(x)
+        if m and state['wanted'] is None:
+            state['wanted'], state['hit'] = m.group(1), 'asked'
+            con.says_asked = True
+            return True
+        if state['first'] is None and (RENDER_DONE.match(x) or RENDER_FAILED.match(x)):
+            state['hit'] = 'done'
+            return True
+        return False
+
+    def take(wait):
+        state['hit'] = None
+        _, _, got = con.wait_for(watch, max(0.1, wait))
+        lines.extend(got)
+        if state['hit'] == 'done':
+            state['first'] = len(lines) - 1
+    take(deadline - time.time())
+    if state['wanted'] is None and state['first'] is not None:
+        if getattr(con, 'says_asked', None) is not False:
+            take(ASKED_GRACE_S)
+        if state['wanted'] is None:
+            if not getattr(con, 'says_asked', False):
+                misses = getattr(con, 'asked_misses', 0) + 1
+                con.asked_misses = misses
+                if misses >= 2:
+                    con.says_asked = False
+            t, x = lines[state['first']]
+            return t, x, lines[:state['first'] + 1]
+    if state['wanted'] is None:
+        return None, None, lines
+    wanted = state['wanted']
+
+    def ends(x):
+        m = RENDER_DONE.match(x) or RENDER_FAILED.match(x)
+        return bool(m and m.group(1) == wanted)
+    for i, (t, x) in enumerate(lines):
+        if ends(x):
+            return t, x, lines[:i + 1]
+    t, x, got = con.wait_for(ends, max(1.0, deadline - time.time()))
+    return t, x, lines + got
 
 
 def wait_scene_render(con, timeout, shows):
@@ -369,7 +440,7 @@ def suite_scenes(ctx, frame, scene_filter=None):
                 con.drain()
                 t_cmd = time.time()
                 con.send('render')
-                t_done, line, got = wait_render(con, render_timeout(frame))
+                t_done, line, got = wait_requested_render(con, frame, render_timeout(frame))
                 _, _, tail = con.wait_for(lambda x: x.startswith('{"event":"render:done"'), 3)
                 w = summarize(got + tail)
                 r = w['renders'][-1] if w['renders'] else {}

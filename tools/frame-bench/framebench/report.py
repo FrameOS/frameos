@@ -84,6 +84,20 @@ def animation_fps(scene: dict):
     return None
 
 
+def animation_period(scene: dict):
+    """The frame time the scene asked for in its first watched animation (its
+    interval, or the longer sleep it chose itself), or None."""
+    for a in ((scene.get('passive') or {}).get('animation') or [])[:1]:
+        return a.get('periodMs') or None
+    return None
+
+
+def kept_pace(fps, period):
+    """Whether an animation ran at the pace its scene asked for, as the
+    scenes suite judges it (suites.py ANIMATION_MIN_FPS_RATIO)."""
+    return bool(fps and period and fps >= 0.8 * 1000.0 / period)
+
+
 def compare(current: dict, baseline: dict) -> list[dict]:
     """Regressions against an earlier run of the same frames."""
     issues = []
@@ -102,10 +116,20 @@ def compare(current: dict, baseline: dict) -> list[dict]:
             if not o:
                 continue
             cf, of = animation_fps(r), animation_fps(o)
+            cp, op = animation_period(r), animation_period(o)
             if cf is not None and of and cf * FPS_REGRESS_RATIO < of and of - cf >= FPS_REGRESS_MIN:
-                issues.append({'severity': 'fail' if cf * FPS_FAIL_RATIO <= of else 'slow', 'kind': 'fps_regression',
-                               'where': f"{f['name']}: scene {name}",
-                               'detail': f'animation {of} fps -> {cf} fps'})
+                if cp and op and cp > op and kept_pace(cf, cp):
+                    # The scene asked for longer frames and got them: its own
+                    # choice, not the frame's speed. Cloud-5's Kitchen sink
+                    # slept 123 ms a frame and its Slideshow with motion,
+                    # with no pictures to move, 118 (2026-12-11).
+                    issues.append({'severity': 'note', 'kind': 'pace_asked', 'where': f"{f['name']}: scene {name}",
+                                   'detail': f'animation {of} fps -> {cf} fps: the scene asked for {cp} ms frames '
+                                             f'({op} ms before) and got them'})
+                else:
+                    issues.append({'severity': 'fail' if cf * FPS_FAIL_RATIO <= of else 'slow', 'kind': 'fps_regression',
+                                   'where': f"{f['name']}: scene {name}",
+                                   'detail': f'animation {of} fps -> {cf} fps'})
             # The scene's own work, at its best: the render time where the line has
             # one (an e-paper `done` adds a partial or a full panel refresh, which
             # alternate), the fastest of the warm renders (the first after a
