@@ -867,6 +867,36 @@ block windows_where_memory_is_short:
   render()
   desk(a.string, b.string)
   doAssert hostSceneFor(a).isNil, "and no window starts beside the one in front"
+  # A built-in scene takes no place (makeRoom): the frame page opened over the
+  # scene in front (a swipe down from the top) leaves it running in its window behind them, the one
+  # instance the desktop draws there. Kept aside as `covered` instead, its
+  # window started a second instance of it (the Scene store twice on the
+  # Advance 7.0", 400 KB of PSRAM, 2026-12-11).
+  render()
+  desk(b.string)
+  let front = lim.scene
+  doAssert front.id == b
+  doAssert lim.keepsInWindow(b, SceneSettingsId.SceneId), "a built-in scene coming takes no place"
+  doAssert not lim.keepsInWindow(b, c), "a scene coming takes the one place"
+  doAssert lim.send(eoHttpAdmin, "sceneSettings", %*{"page": "frame"})
+  doAssert lim.ensureScene() and lim.scene.id.string == SceneSettingsId
+  doAssert lim.windows.getOrDefault(b, nil) == front, "B runs on in its window behind the frame page"
+  doAssert lim.covered.isNil, "and is not kept aside a second way"
+  doAssert hostSceneFor(b) == front, "the desktop's window of B is that instance, no second one"
+  doAssert lim.send(eoHttpAdmin, "sceneSettings", %*{"page": "frame"})
+  doAssert lim.ensureScene() and lim.scene == front, "the frame page closed: the same B in front"
+  doAssert lim.windows.len == 0
+  # Without a desktop the scene under the frame page is kept aside (`covered`),
+  # and should a layout still draw it, it is that instance, never a second.
+  desk()
+  render()
+  doAssert lim.send(eoHttpAdmin, "sceneSettings", %*{"page": "frame"})
+  doAssert lim.ensureScene() and lim.scene.id.string == SceneSettingsId
+  doAssert lim.windows.len == 0 and lim.covered == front, "no desktop: B kept aside, as before"
+  doAssert hostSceneFor(b) == front, "a window of the covered scene is that instance"
+  doAssert lim.windows.len == 0
+  doAssert lim.send(eoHttpAdmin, "sceneSettings", %*{"page": "frame"})
+  doAssert lim.ensureScene() and lim.scene == front
   lim.setWindowed(false)
 
   # Where two run, the window kept longest ago goes at the switch, before the
