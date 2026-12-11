@@ -109,6 +109,8 @@ static void EPD_2IN13B_V3_TurnOnDisplay(void)
     EPD_2IN13B_V3_ReadBusy();
 }
 
+static const DEV_SequenceOps EPD_2IN13B_V3_Ops = { EPD_2IN13B_V3_SendCommand, EPD_2IN13B_V3_SendData, EPD_2IN13B_V3_ReadBusy };
+
 /******************************************************************************
 function :	Initialize the e-Paper register
 parameter:
@@ -116,22 +118,23 @@ parameter:
 void EPD_2IN13B_V3_Init(void)
 {
     EPD_2IN13B_V3_Reset();
-    DEV_Delay_ms(10);
-    
-    EPD_2IN13B_V3_SendCommand(0x04);  
-    EPD_2IN13B_V3_ReadBusy();//waiting for the electronic paper IC to release the idle signal
+    static const UBYTE seq[] = {
+        SEQ_DELAY(10),
 
-    EPD_2IN13B_V3_SendCommand(0x00);//panel setting
-    EPD_2IN13B_V3_SendData(0x0f);//LUT from OTP，128x296
-    EPD_2IN13B_V3_SendData(0x89);//Temperature sensor, boost and other related timing settings
+        SEQ_COMMAND(0x04),
+        SEQ_BUSY,                            //waiting for the electronic paper IC to release the idle signal
 
-    EPD_2IN13B_V3_SendCommand(0x61);//resolution setting
-    EPD_2IN13B_V3_SendData (0x68);
-    EPD_2IN13B_V3_SendData (0x00);
-    EPD_2IN13B_V3_SendData (0xD4);
+        SEQ_COMMAND(0x00,                    //panel setting
+            0x0f,                            //LUT from OTP，128x296
+            0x89),                           //Temperature sensor, boost and other related timing settings
 
-    EPD_2IN13B_V3_SendCommand(0X50);//VCOM AND DATA INTERVAL SETTING
-    EPD_2IN13B_V3_SendData(0x77);//WBmode:VBDF 17|D7 VBDW 97 VBDB 57
+        SEQ_COMMAND(0x61, 0x68, 0x00, 0xD4), //resolution setting
+
+        SEQ_COMMAND(0X50,                    //VCOM AND DATA INTERVAL SETTING
+            0x77),                           //WBmode:VBDF 17|D7 VBDW 97 VBDB 57
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_2IN13B_V3_Ops);
                                  //WBRmode:VBDF F7 VBDW 77 VBDB 37  VBDR B7;
 }
 
@@ -194,11 +197,13 @@ parameter:
 ******************************************************************************/
 void EPD_2IN13B_V3_Sleep(void)
 {
-    EPD_2IN13B_V3_SendCommand(0X50);
-    EPD_2IN13B_V3_SendData(0xf7); 
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0X50, 0xf7),
 
-    EPD_2IN13B_V3_SendCommand(0X02); //power off
-    EPD_2IN13B_V3_ReadBusy();          //waiting for the electronic paper IC to release the idle signal
-    EPD_2IN13B_V3_SendCommand(0X07); //deep sleep
-    EPD_2IN13B_V3_SendData(0xA5);
+        SEQ_COMMAND(0X02),       //power off
+        SEQ_BUSY,                //waiting for the electronic paper IC to release the idle signal
+        SEQ_COMMAND(0X07, 0xA5), //deep sleep
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_2IN13B_V3_Ops);
 }

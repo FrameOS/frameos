@@ -140,6 +140,8 @@ static void EPD_10IN2b_SetCursor(UWORD Xstart, UWORD Ystart)
     EPD_10IN2b_SendData((Ystart>>8) & 0x03);
 }
 
+static const DEV_SequenceOps EPD_10IN2b_Ops = { EPD_10IN2b_SendCommand, EPD_10IN2b_SendData, EPD_10IN2b_ReadBusy };
+
 /******************************************************************************
 function :	Initialize the e-Paper register
 parameter:
@@ -147,38 +149,38 @@ parameter:
 void EPD_10IN2b_Init(void)
 {
 	EPD_10IN2b_Reset();
-	DEV_Delay_ms(100);
+	static const UBYTE seq[] = {
+	    SEQ_DELAY(100),
 
-	EPD_10IN2b_ReadBusy();   
-	EPD_10IN2b_SendCommand(0x12);  //SWRESET
-	EPD_10IN2b_ReadBusy();   
+	    SEQ_BUSY,
+	    SEQ_COMMAND(0x12), //SWRESET
+	    SEQ_BUSY,
 
-	EPD_10IN2b_SendCommand(0x0C); //set soft start     
-	EPD_10IN2b_SendData(0xAE);
-	EPD_10IN2b_SendData(0xC7);
-	EPD_10IN2b_SendData(0xC3);
-	EPD_10IN2b_SendData(0xC0);
-	EPD_10IN2b_SendData(0x80);
+	    SEQ_COMMAND(0x0C, 0xAE, 0xC7, 0xC3, 0xC0, 0x80), //set soft start
 
-	EPD_10IN2b_SendCommand(0x01);   //      drive output control    
-	EPD_10IN2b_SendData(0xA7); //  Y  
-	EPD_10IN2b_SendData(0x02); //  Y 
-	EPD_10IN2b_SendData(0x00);
+	    SEQ_COMMAND(0x01,  //      drive output control
+	        0xA7,          //  Y
+	        0x02,          //  Y
+	        0x00),
 
-	EPD_10IN2b_SendCommand(0x11);        //    data  entry  mode
-	EPD_10IN2b_SendData(0x03);           //       X-mode  x+ y-    
+	    SEQ_COMMAND(0x11,  //    data  entry  mode
+	        0x03),         //       X-mode  x+ y-
+	    SEQ_END
+	};
+	DEV_Sequence(seq, &EPD_10IN2b_Ops);
 
 	EPD_10IN2b_SetWindows(0, 0, EPD_10IN2b_WIDTH-1, EPD_10IN2b_HEIGHT-1);
 
-	EPD_10IN2b_SendCommand(0x3C);        // Border       Border setting 
-	EPD_10IN2b_SendData(0x01);
+	static const UBYTE seq2[] = {
+	    SEQ_COMMAND(0x3C, 0x01), // Border       Border setting
 
-	EPD_10IN2b_SendCommand(0x18); // use the internal temperature sensor
-	EPD_10IN2b_SendData(0x80);
+	    SEQ_COMMAND(0x18, 0x80), // use the internal temperature sensor
 
-    EPD_10IN2b_SendCommand(0x22);  
-    EPD_10IN2b_SendData(0xB1); 
-    EPD_10IN2b_SendCommand(0x20); 
+	    SEQ_COMMAND(0x22, 0xB1),
+	    SEQ_COMMAND(0x20),
+	    SEQ_END
+	};
+	DEV_Sequence(seq2, &EPD_10IN2b_Ops);
 	
 	EPD_10IN2b_SetCursor(0, 0);
 	

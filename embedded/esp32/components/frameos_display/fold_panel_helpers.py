@@ -30,7 +30,9 @@ neither the driver and its headers nor the host file (`--host`, where the
 shared definitions are compiled) #defines again or keeps a static of, or a
 helper folded in an earlier round (so `SetCursor`, which calls
 `SendCommand`, can fold once `SendCommand` has). No body with a
-preprocessor line folds. Line numbers stay where they were.
+preprocessor line folds. Line numbers stay where they were. A folded
+helper named without a call (its address in a driver's DEV_SequenceOps)
+names the shared definition, so no forwarder is made out of line.
 
 Usage: fold_panel_helpers.py --include-dir DIR --host FILE --out-dir DIR SOURCE...
 """
@@ -262,6 +264,23 @@ def rewrite(source: Source) -> str:
         head = text[helper.start : helper.open]
         head = re.sub(r"^static\s+(?:inline\s+)?", "static inline ", head)
         text = text[: helper.start] + prototype + head + forwarder(helper) + text[helper.close + 1 :]
+    return named_shared(text, {h.name: h.shared for h in source.helpers if h.shared})
+
+
+def named_shared(text: str, folded: dict[str, str]) -> str:
+    """A folded helper named but not called (its address taken: a driver's
+    sequence ops, DEV_Config.h's DEV_SequenceOps) names the shared definition
+    instead, which the forwarder calls: the same function, and no copy of the
+    forwarder made out of line to have an address."""
+    if not folded:
+        return text
+    code = mask_comments(text)
+    strings = [m.span() for m in re.finditer(r'"(?:[^"\\\n]|\\.)*"|\'(?:[^\'\\\n]|\\.)*\'', code)]
+    pattern = re.compile(r"\b(" + "|".join(map(re.escape, folded)) + r")\b(?!\s*\()")
+    for match in reversed(list(pattern.finditer(code))):
+        if any(start <= match.start() < end for start, end in strings):
+            continue
+        text = text[: match.start()] + folded[match.group(1)] + text[match.end() :]
     return text
 
 

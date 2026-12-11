@@ -177,6 +177,8 @@ void EPD_2IN9D_ReadBusy(void)
     Debug("e-Paper busy release\r\n");
 }
 
+static const DEV_SequenceOps EPD_2IN9D_Ops = { EPD_2IN9D_SendCommand, EPD_2IN9D_SendData, EPD_2IN9D_ReadBusy };
+
 /******************************************************************************
 function :	LUT download
 parameter:
@@ -184,28 +186,27 @@ parameter:
 static void EPD_2IN9D_SetPartReg(void)
 {
 	
-    EPD_2IN9D_SendCommand(0x01);	//POWER SETTING
-    EPD_2IN9D_SendData(0x03);
-    EPD_2IN9D_SendData(0x00);
-    EPD_2IN9D_SendData(0x2b);
-    EPD_2IN9D_SendData(0x2b);
-    EPD_2IN9D_SendData(0x03);
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x01, 0x03, 0x00, 0x2b, 0x2b, 0x03), //POWER SETTING
 
-    EPD_2IN9D_SendCommand(0x06);	//boost soft start
-    EPD_2IN9D_SendData(0x17);     //A
-    EPD_2IN9D_SendData(0x17);     //B
-    EPD_2IN9D_SendData(0x17);     //C
+        SEQ_COMMAND(0x06,  //boost soft start
+            0x17,          //A
+            0x17,          //B
+            0x17),         //C
 
-    EPD_2IN9D_SendCommand(0x04);
-    EPD_2IN9D_ReadBusy();
+        SEQ_COMMAND(0x04),
+        SEQ_BUSY,
 
-    EPD_2IN9D_SendCommand(0x00);	//panel setting
-    EPD_2IN9D_SendData(0xbf);     //LUT from OTP，128x296
+        SEQ_COMMAND(0x00,  //panel setting
+            0xbf),         //LUT from OTP，128x296
 
-    EPD_2IN9D_SendCommand(0x30);	//PLL setting
-    EPD_2IN9D_SendData(0x3a);     // 3a 100HZ   29 150Hz 39 200HZ	31 171HZ
+        SEQ_COMMAND(0x30,  //PLL setting
+            0x3a),         // 3a 100HZ   29 150Hz 39 200HZ	31 171HZ
 
-    EPD_2IN9D_SendCommand(0x61);	//resolution setting
+        SEQ_COMMAND(0x61), //resolution setting
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_2IN9D_Ops);
     EPD_2IN9D_SendData(EPD_2IN9D_WIDTH);
     EPD_2IN9D_SendData((EPD_2IN9D_HEIGHT >> 8) & 0xff);
     EPD_2IN9D_SendData(EPD_2IN9D_HEIGHT & 0xff);
@@ -263,19 +264,20 @@ void EPD_2IN9D_Init(void)
 {
     EPD_2IN9D_Reset();
 	
-	EPD_2IN9D_SendCommand(0x04);  
-	EPD_2IN9D_ReadBusy();//waiting for the electronic paper IC to release the idle signal
+	static const UBYTE seq[] = {
+	    SEQ_COMMAND(0x04),
+	    SEQ_BUSY,                            //waiting for the electronic paper IC to release the idle signal
 
-	EPD_2IN9D_SendCommand(0x00);			//panel setting
-	EPD_2IN9D_SendData(0x1f);		//LUT from OTP，KW-BF   KWR-AF	BWROTP 0f	BWOTP 1f
+	    SEQ_COMMAND(0x00,                    //panel setting
+	        0x1f),                           //LUT from OTP，KW-BF   KWR-AF	BWROTP 0f	BWOTP 1f
 
-	EPD_2IN9D_SendCommand(0x61);			//resolution setting
-	EPD_2IN9D_SendData (0x80);        	 
-	EPD_2IN9D_SendData (0x01);		
-	EPD_2IN9D_SendData (0x28);	
+	    SEQ_COMMAND(0x61, 0x80, 0x01, 0x28), //resolution setting
 
-	EPD_2IN9D_SendCommand(0X50);			//VCOM AND DATA INTERVAL SETTING			
-	EPD_2IN9D_SendData(0x97);		//WBmode:VBDF 17|D7 VBDW 97 VBDB 57		WBRmode:VBDF F7 VBDW 77 VBDB 37  VBDR B7
+	    SEQ_COMMAND(0X50,                    //VCOM AND DATA INTERVAL SETTING
+	        0x97),                           //WBmode:VBDF 17|D7 VBDW 97 VBDB 57		WBRmode:VBDF F7 VBDW 77 VBDB 37  VBDR B7
+	    SEQ_END
+	};
+	DEV_Sequence(seq, &EPD_2IN9D_Ops);
 }
 
 /******************************************************************************
@@ -371,10 +373,12 @@ parameter:
 ******************************************************************************/
 void EPD_2IN9D_Sleep(void)
 {
-    EPD_2IN9D_SendCommand(0X50);
-    EPD_2IN9D_SendData(0xf7);
-    EPD_2IN9D_SendCommand(0X02);  	//power off
-    EPD_2IN9D_ReadBusy();
-    EPD_2IN9D_SendCommand(0X07);  	//deep sleep
-    EPD_2IN9D_SendData(0xA5);
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0X50, 0xf7),
+        SEQ_COMMAND(0X02),       //power off
+        SEQ_BUSY,
+        SEQ_COMMAND(0X07, 0xA5), //deep sleep
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_2IN9D_Ops);
 }

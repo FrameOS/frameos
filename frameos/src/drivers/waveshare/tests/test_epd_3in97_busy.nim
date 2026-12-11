@@ -11,6 +11,7 @@ import std/[os, unittest]
 const fakeHalDir = currentSourcePath().parentDir / "fake_hal"
 {.passC: "-I" & fakeHalDir.}
 {.compile: "../ePaper/DEV_Debug.c".}
+{.compile: "../ePaper/DEV_Sequence.c".}
 {.compile: "../ePaper/EPD_3in97.c".}
 {.compile: "epd_3in97_shim.c".}
 

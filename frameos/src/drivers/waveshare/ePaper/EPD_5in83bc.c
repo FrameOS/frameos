@@ -148,17 +148,23 @@ void EPD_5IN83BC_ReadBusy(void)
     Debug("e-Paper busy release\r\n");
 }
 
+static const DEV_SequenceOps EPD_5IN83BC_Ops = { EPD_5IN83BC_SendCommand, EPD_5IN83BC_SendData, EPD_5IN83BC_ReadBusy };
+
 /******************************************************************************
 function :	Turn On Display
 parameter:
 ******************************************************************************/
 static void EPD_5IN83BC_TurnOnDisplay(void)
 {
-    EPD_5IN83BC_SendCommand(0x04); // POWER ON
-    EPD_5IN83BC_ReadBusy();
-    EPD_5IN83BC_SendCommand(0x12); // display refresh
-    DEV_Delay_ms(100);
-    EPD_5IN83BC_ReadBusy();
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x04), // POWER ON
+        SEQ_BUSY,
+        SEQ_COMMAND(0x12), // display refresh
+        SEQ_DELAY(100),
+        SEQ_BUSY,
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_5IN83BC_Ops);
 
 }
 
@@ -170,42 +176,35 @@ void EPD_5IN83BC_Init(void)
 {
     EPD_5IN83BC_Reset();
 
-    EPD_5IN83BC_SendCommand(0x01); // POWER_SETTING
-    EPD_5IN83BC_SendData(0x37);
-    EPD_5IN83BC_SendData(0x00);
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x01, 0x37, 0x00),       // POWER_SETTING
 
-    EPD_5IN83BC_SendCommand(0x00); // PANEL_SETTING
-    EPD_5IN83BC_SendData(0xCF);
-    EPD_5IN83BC_SendData(0x08);
+        SEQ_COMMAND(0x00, 0xCF, 0x08),       // PANEL_SETTING
 
-    EPD_5IN83BC_SendCommand(0x30); // PLL_CONTROL
-    EPD_5IN83BC_SendData(0x3A); //PLL:  0-15:0x3C, 15+:0x3A
+        SEQ_COMMAND(0x30,                    // PLL_CONTROL
+            0x3A),                           //PLL:  0-15:0x3C, 15+:0x3A
 
-    EPD_5IN83BC_SendCommand(0x82); // VCM_DC_SETTING
-    EPD_5IN83BC_SendData(0x28); //all temperature  range
+        SEQ_COMMAND(0x82,                    // VCM_DC_SETTING
+            0x28),                           //all temperature  range
 
-    EPD_5IN83BC_SendCommand(0x06); // BOOSTER_SOFT_START
-    EPD_5IN83BC_SendData (0xc7);
-    EPD_5IN83BC_SendData (0xcc);
-    EPD_5IN83BC_SendData (0x15);
+        SEQ_COMMAND(0x06, 0xc7, 0xcc, 0x15), // BOOSTER_SOFT_START
 
-    EPD_5IN83BC_SendCommand(0x50); // VCOM AND DATA INTERVAL SETTING
-    EPD_5IN83BC_SendData(0x77);
+        SEQ_COMMAND(0x50, 0x77),             // VCOM AND DATA INTERVAL SETTING
 
-    EPD_5IN83BC_SendCommand(0x60); // TCON_SETTING
-    EPD_5IN83BC_SendData(0x22);
+        SEQ_COMMAND(0x60, 0x22),             // TCON_SETTING
 
-    EPD_5IN83BC_SendCommand(0x65); // FLASH CONTROL
-    EPD_5IN83BC_SendData(0x00);
+        SEQ_COMMAND(0x65, 0x00),             // FLASH CONTROL
 
-    EPD_5IN83BC_SendCommand(0x61); // TCON_RESOLUTION
-    EPD_5IN83BC_SendData (0x02); // source 600
-    EPD_5IN83BC_SendData (0x58);
-    EPD_5IN83BC_SendData (0x01); // gate 448
-    EPD_5IN83BC_SendData (0xc0);
+        SEQ_COMMAND(0x61,                    // TCON_RESOLUTION
+            0x02,                            // source 600
+            0x58,
+            0x01,                            // gate 448
+            0xc0),
 
-    EPD_5IN83BC_SendCommand(0xe5); // FLASH MODE
-    EPD_5IN83BC_SendData(0x03);
+        SEQ_COMMAND(0xe5, 0x03),             // FLASH MODE
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_5IN83BC_Ops);
 
 }
 

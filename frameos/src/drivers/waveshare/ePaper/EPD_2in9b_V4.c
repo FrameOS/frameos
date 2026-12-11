@@ -131,6 +131,8 @@ static void EPD_2IN9B_V4_TurnOnDisplay_Fast(void)
 	EPD_2IN9B_V4_ReadBusy();
 }
 
+static const DEV_SequenceOps EPD_2IN9B_V4_Ops = { EPD_2IN9B_V4_SendCommand, EPD_2IN9B_V4_SendData, EPD_2IN9B_V4_ReadBusy };
+
 /******************************************************************************
 function :	Initialize the e-Paper register
 parameter:
@@ -146,13 +148,15 @@ void EPD_2IN9B_V4_Init(void)
     EPD_2IN9B_V4_SendCommand(0x01); //Driver output control      
     EPD_2IN9B_V4_SendData((EPD_2IN9B_V4_HEIGHT-1)%256);    
     EPD_2IN9B_V4_SendData((EPD_2IN9B_V4_HEIGHT-1)/256);
-    EPD_2IN9B_V4_SendData(0x00);
+    static const UBYTE seq[] = {
+        SEQ_DATA(0x00),
 
-    EPD_2IN9B_V4_SendCommand(0x11); //data entry mode       
-    EPD_2IN9B_V4_SendData(0x03);
+        SEQ_COMMAND(0x11, 0x03), //data entry mode
 
-    EPD_2IN9B_V4_SendCommand(0x44); //set Ram-X address start/end position   
-    EPD_2IN9B_V4_SendData(0x00);
+        SEQ_COMMAND(0x44, 0x00), //set Ram-X address start/end position
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_2IN9B_V4_Ops);
     EPD_2IN9B_V4_SendData(EPD_2IN9B_V4_WIDTH/8-1);   
 
     EPD_2IN9B_V4_SendCommand(0x45); //set Ram-Y address start/end position          
@@ -161,59 +165,59 @@ void EPD_2IN9B_V4_Init(void)
     EPD_2IN9B_V4_SendData((EPD_2IN9B_V4_HEIGHT-1)%256);    
     EPD_2IN9B_V4_SendData((EPD_2IN9B_V4_HEIGHT-1)/256);
 
-    EPD_2IN9B_V4_SendCommand(0x3C); //BorderWavefrom
-    EPD_2IN9B_V4_SendData(0x05);	
+    static const UBYTE seq2[] = {
+        SEQ_COMMAND(0x3C, 0x05),       //BorderWavefrom
 
-    EPD_2IN9B_V4_SendCommand(0x21); //  Display update control
-    EPD_2IN9B_V4_SendData(0x00);		
-    EPD_2IN9B_V4_SendData(0x80);	
+        SEQ_COMMAND(0x21, 0x00, 0x80), //  Display update control
 
-    EPD_2IN9B_V4_SendCommand(0x18); //Read built-in temperature sensor
-    EPD_2IN9B_V4_SendData(0x80);	
+        SEQ_COMMAND(0x18, 0x80),       //Read built-in temperature sensor
 
-    EPD_2IN9B_V4_SendCommand(0x4E);   // set RAM x address count to 0;
-    EPD_2IN9B_V4_SendData(0x00);
-    EPD_2IN9B_V4_SendCommand(0x4F);   // set RAM y address count to 0X199;    
-    EPD_2IN9B_V4_SendData(0x00);    
-    EPD_2IN9B_V4_SendData(0x00);
-    EPD_2IN9B_V4_ReadBusy();
+        SEQ_COMMAND(0x4E, 0x00),       // set RAM x address count to 0;
+        SEQ_COMMAND(0x4F, 0x00, 0x00), // set RAM y address count to 0X199;
+        SEQ_BUSY,
+        SEQ_END
+    };
+    DEV_Sequence(seq2, &EPD_2IN9B_V4_Ops);
 }
 
 void EPD_2IN9B_V4_Init_Fast(void)
 {
     EPD_2IN9B_V4_Reset();
 
-    EPD_2IN9B_V4_ReadBusy();   
-    EPD_2IN9B_V4_SendCommand(0x12);  //SWRESET
-    EPD_2IN9B_V4_ReadBusy();   	
+    static const UBYTE seq[] = {
+        SEQ_BUSY,
+        SEQ_COMMAND(0x12),       //SWRESET
+        SEQ_BUSY,
 
-    EPD_2IN9B_V4_SendCommand(0x18); //Read built-in temperature sensor
-    EPD_2IN9B_V4_SendData(0x80);
+        SEQ_COMMAND(0x18, 0x80), //Read built-in temperature sensor
 
-    EPD_2IN9B_V4_SendCommand(0x22); // Load temperature value
-    EPD_2IN9B_V4_SendData(0xB1);		
-    EPD_2IN9B_V4_SendCommand(0x20);	
-    EPD_2IN9B_V4_ReadBusy();   
+        SEQ_COMMAND(0x22, 0xB1), // Load temperature value
+        SEQ_COMMAND(0x20),
+        SEQ_BUSY,
 
-    EPD_2IN9B_V4_SendCommand(0x1A); // Write to temperature register
-    EPD_2IN9B_V4_SendData(0x5a);		// 90		
-    EPD_2IN9B_V4_SendData(0x00);	
-                
-    EPD_2IN9B_V4_SendCommand(0x22); // Load temperature value
-    EPD_2IN9B_V4_SendData(0x91);		
-    EPD_2IN9B_V4_SendCommand(0x20);	
-    EPD_2IN9B_V4_ReadBusy();  
+        SEQ_COMMAND(0x1A,        // Write to temperature register
+            0x5a,                // 90
+            0x00),
 
-    EPD_2IN9B_V4_SendCommand(0x01); //Driver output control      
+        SEQ_COMMAND(0x22, 0x91), // Load temperature value
+        SEQ_COMMAND(0x20),
+        SEQ_BUSY,
+
+        SEQ_COMMAND(0x01),       //Driver output control
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_2IN9B_V4_Ops);
     EPD_2IN9B_V4_SendData((EPD_2IN9B_V4_HEIGHT-1)%256);    
     EPD_2IN9B_V4_SendData((EPD_2IN9B_V4_HEIGHT-1)/256);
-    EPD_2IN9B_V4_SendData(0x00);
+    static const UBYTE seq2[] = {
+        SEQ_DATA(0x00),
 
-    EPD_2IN9B_V4_SendCommand(0x11); //data entry mode       
-    EPD_2IN9B_V4_SendData(0x03);
+        SEQ_COMMAND(0x11, 0x03), //data entry mode
 
-    EPD_2IN9B_V4_SendCommand(0x44); //set Ram-X address start/end position   
-    EPD_2IN9B_V4_SendData(0x00);
+        SEQ_COMMAND(0x44, 0x00), //set Ram-X address start/end position
+        SEQ_END
+    };
+    DEV_Sequence(seq2, &EPD_2IN9B_V4_Ops);
     EPD_2IN9B_V4_SendData(EPD_2IN9B_V4_WIDTH/8-1);   
 
     EPD_2IN9B_V4_SendCommand(0x45); //set Ram-Y address start/end position          
@@ -222,12 +226,13 @@ void EPD_2IN9B_V4_Init_Fast(void)
     EPD_2IN9B_V4_SendData((EPD_2IN9B_V4_HEIGHT-1)%256);    
     EPD_2IN9B_V4_SendData((EPD_2IN9B_V4_HEIGHT-1)/256);	
 
-    EPD_2IN9B_V4_SendCommand(0x4E);   // set RAM x address count to 0;
-    EPD_2IN9B_V4_SendData(0x00);
-    EPD_2IN9B_V4_SendCommand(0x4F);   // set RAM y address count to 0X199;    
-    EPD_2IN9B_V4_SendData(0x00);    
-    EPD_2IN9B_V4_SendData(0x00);
-    EPD_2IN9B_V4_ReadBusy();	
+    static const UBYTE seq3[] = {
+        SEQ_COMMAND(0x4E, 0x00),       // set RAM x address count to 0;
+        SEQ_COMMAND(0x4F, 0x00, 0x00), // set RAM y address count to 0X199;
+        SEQ_BUSY,
+        SEQ_END
+    };
+    DEV_Sequence(seq3, &EPD_2IN9B_V4_Ops);
 
 }
 

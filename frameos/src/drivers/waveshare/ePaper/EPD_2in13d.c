@@ -315,6 +315,8 @@ static void EPD_2IN13D_TurnOnDisplay(void)
     EPD_2IN13D_ReadBusy();
 }
 
+static const DEV_SequenceOps EPD_2IN13D_Ops = { EPD_2IN13D_SendCommand, EPD_2IN13D_SendData, EPD_2IN13D_ReadBusy };
+
 /******************************************************************************
 function :	Initialize the e-Paper register
 parameter:
@@ -323,29 +325,28 @@ void EPD_2IN13D_Init()
 {
     EPD_2IN13D_Reset();
 
-    EPD_2IN13D_SendCommand(0x01);	//POWER SETTING
-    EPD_2IN13D_SendData(0x03);
-    EPD_2IN13D_SendData(0x00);
-    EPD_2IN13D_SendData(0x2b);
-    EPD_2IN13D_SendData(0x2b);
-    EPD_2IN13D_SendData(0x03);
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x01, 0x03, 0x00, 0x2b, 0x2b, 0x03), //POWER SETTING
 
-    EPD_2IN13D_SendCommand(0x06);	//boost soft start
-    EPD_2IN13D_SendData(0x17);     //A
-    EPD_2IN13D_SendData(0x17);     //B
-    EPD_2IN13D_SendData(0x17);     //C
+        SEQ_COMMAND(0x06,  //boost soft start
+            0x17,          //A
+            0x17,          //B
+            0x17),         //C
 
-    EPD_2IN13D_SendCommand(0x04);
-    EPD_2IN13D_ReadBusy();
+        SEQ_COMMAND(0x04),
+        SEQ_BUSY,
 
-    EPD_2IN13D_SendCommand(0x00);	//panel setting
-    EPD_2IN13D_SendData(0xbf);     //LUT from OTP，128x296
-    EPD_2IN13D_SendData(0x0e);     //VCOM to 0V fast
+        SEQ_COMMAND(0x00,  //panel setting
+            0xbf,          //LUT from OTP，128x296
+            0x0e),         //VCOM to 0V fast
 
-    EPD_2IN13D_SendCommand(0x30);	//PLL setting
-    EPD_2IN13D_SendData(0x3a);     // 3a 100HZ   29 150Hz 39 200HZ	31 171HZ
+        SEQ_COMMAND(0x30,  //PLL setting
+            0x3a),         // 3a 100HZ   29 150Hz 39 200HZ	31 171HZ
 
-    EPD_2IN13D_SendCommand(0x61);	//resolution setting
+        SEQ_COMMAND(0x61), //resolution setting
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_2IN13D_Ops);
     EPD_2IN13D_SendData(EPD_2IN13D_WIDTH);
     EPD_2IN13D_SendData((EPD_2IN13D_HEIGHT >> 8) & 0xff);
     EPD_2IN13D_SendData(EPD_2IN13D_HEIGHT& 0xff);
@@ -460,9 +461,11 @@ parameter:
 ******************************************************************************/
 void EPD_2IN13D_Sleep(void)
 {
-    EPD_2IN13D_SendCommand(0X50);
-    EPD_2IN13D_SendData(0xf7);
-    EPD_2IN13D_SendCommand(0X02);  	//power off
-    EPD_2IN13D_SendCommand(0X07);  	//deep sleep
-    EPD_2IN13D_SendData(0xA5);
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0X50, 0xf7),
+        SEQ_COMMAND(0X02),       //power off
+        SEQ_COMMAND(0X07, 0xA5), //deep sleep
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_2IN13D_Ops);
 }

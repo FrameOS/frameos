@@ -90,19 +90,23 @@ static void EPD_3IN0G_ReadBusyH(void)
     Debug("e-Paper busy H release\r\n");
 }
 
+static const DEV_SequenceOps EPD_3IN0G_Ops = { EPD_3IN0G_SendCommand, EPD_3IN0G_SendData, EPD_3IN0G_ReadBusyH };
+
 /******************************************************************************
 function :	Turn On Display
 parameter:
 ******************************************************************************/
 static void EPD_3IN0G_TurnOnDisplay(void)
 {
-    EPD_3IN0G_SendCommand(0x12); // DISPLAY_REFRESH
-    EPD_3IN0G_SendData(0x00);
-    EPD_3IN0G_ReadBusyH();
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x12, 0x00), // DISPLAY_REFRESH
+        SEQ_BUSY,
 
-    EPD_3IN0G_SendCommand(0x02); // POWER_OFF
-    EPD_3IN0G_SendData(0X00);
-    EPD_3IN0G_ReadBusyH();
+        SEQ_COMMAND(0x02, 0X00), // POWER_OFF
+        SEQ_BUSY,
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_3IN0G_Ops);
 }
 
 /******************************************************************************
@@ -113,48 +117,29 @@ void EPD_3IN0G_Init(void)
 {
     EPD_3IN0G_Reset();
 
-    EPD_3IN0G_SendCommand(0x66);
-    EPD_3IN0G_SendData(0x49);
-    EPD_3IN0G_SendData(0x55);
-    EPD_3IN0G_SendData(0x13);
-    EPD_3IN0G_SendData(0x5D);
-    EPD_3IN0G_SendData(0x05);
-    EPD_3IN0G_SendData(0x10);
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x66, 0x49, 0x55, 0x13, 0x5D, 0x05, 0x10),
 
-    EPD_3IN0G_SendCommand(0xB0);
-    EPD_3IN0G_SendData(0x00);//1 boost
+        SEQ_COMMAND(0xB0, 0x00), //1 boost
 
-    EPD_3IN0G_SendCommand(0x01);
-    EPD_3IN0G_SendData(0x0F);
-    EPD_3IN0G_SendData(0x00);
+        SEQ_COMMAND(0x01, 0x0F, 0x00),
 
-    EPD_3IN0G_SendCommand(0x00);
-    EPD_3IN0G_SendData(0x4F);
-    EPD_3IN0G_SendData(0x6B);
+        SEQ_COMMAND(0x00, 0x4F, 0x6B),
 
-    EPD_3IN0G_SendCommand(0x06);
-    EPD_3IN0G_SendData(0xD7);
-    EPD_3IN0G_SendData(0xDE);
-    EPD_3IN0G_SendData(0x12);
+        SEQ_COMMAND(0x06, 0xD7, 0xDE, 0x12),
 
-    EPD_3IN0G_SendCommand(0x61);
-    EPD_3IN0G_SendData(0x00);
-    EPD_3IN0G_SendData(0xA8);
-    EPD_3IN0G_SendData(0x01); 
-    EPD_3IN0G_SendData(0x90); 
+        SEQ_COMMAND(0x61, 0x00, 0xA8, 0x01, 0x90),
 
-    EPD_3IN0G_SendCommand(0x50);
-    EPD_3IN0G_SendData(0x37);
+        SEQ_COMMAND(0x50, 0x37),
 
-    EPD_3IN0G_SendCommand(0x60);
-    EPD_3IN0G_SendData(0x0C); 
-    EPD_3IN0G_SendData(0x05);
+        SEQ_COMMAND(0x60, 0x0C, 0x05),
 
-    EPD_3IN0G_SendCommand(0xE3);
-    EPD_3IN0G_SendData(0xFF);
+        SEQ_COMMAND(0xE3, 0xFF),
 
-    EPD_3IN0G_SendCommand(0x84);
-    EPD_3IN0G_SendData(0x00);
+        SEQ_COMMAND(0x84, 0x00),
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_3IN0G_Ops);
 }
 
 /******************************************************************************

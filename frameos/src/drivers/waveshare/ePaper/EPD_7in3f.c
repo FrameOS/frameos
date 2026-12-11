@@ -90,22 +90,26 @@ static void EPD_7IN3F_ReadBusyH(void)
     Debug("e-Paper busy H release\r\n");
 }
 
+static const DEV_SequenceOps EPD_7IN3F_Ops = { EPD_7IN3F_SendCommand, EPD_7IN3F_SendData, EPD_7IN3F_ReadBusyH };
+
 /******************************************************************************
 function :  Turn On Display
 parameter:
 ******************************************************************************/
 static void EPD_7IN3F_TurnOnDisplay(void)
 {
-    EPD_7IN3F_SendCommand(0x04); // POWER_ON
-    EPD_7IN3F_ReadBusyH();
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x04),       // POWER_ON
+        SEQ_BUSY,
 
-    EPD_7IN3F_SendCommand(0x12); // DISPLAY_REFRESH
-    EPD_7IN3F_SendData(0x00);
-    EPD_7IN3F_ReadBusyH();
+        SEQ_COMMAND(0x12, 0x00), // DISPLAY_REFRESH
+        SEQ_BUSY,
 
-    EPD_7IN3F_SendCommand(0x02); // POWER_OFF
-    EPD_7IN3F_SendData(0X00);
-    EPD_7IN3F_ReadBusyH();
+        SEQ_COMMAND(0x02, 0X00), // POWER_OFF
+        SEQ_BUSY,
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_7IN3F_Ops);
 }
 
 /******************************************************************************
@@ -115,93 +119,50 @@ parameter:
 void EPD_7IN3F_Init(void)
 {
     EPD_7IN3F_Reset();
-    EPD_7IN3F_ReadBusyH();
-    DEV_Delay_ms(30);
+    static const UBYTE seq[] = {
+        SEQ_BUSY,
+        SEQ_DELAY(30),
 
-    EPD_7IN3F_SendCommand(0xAA);    // CMDH
-    EPD_7IN3F_SendData(0x49);
-    EPD_7IN3F_SendData(0x55);
-    EPD_7IN3F_SendData(0x20);
-    EPD_7IN3F_SendData(0x08);
-    EPD_7IN3F_SendData(0x09);
-    EPD_7IN3F_SendData(0x18);
+        SEQ_COMMAND(0xAA, 0x49, 0x55, 0x20, 0x08, 0x09, 0x18), // CMDH
 
-    EPD_7IN3F_SendCommand(0x01);
-    EPD_7IN3F_SendData(0x3F);
-    EPD_7IN3F_SendData(0x00);
-    EPD_7IN3F_SendData(0x32);
-    EPD_7IN3F_SendData(0x2A);
-    EPD_7IN3F_SendData(0x0E);
-    EPD_7IN3F_SendData(0x2A);
+        SEQ_COMMAND(0x01, 0x3F, 0x00, 0x32, 0x2A, 0x0E, 0x2A),
 
-    EPD_7IN3F_SendCommand(0x00);
-    EPD_7IN3F_SendData(0x5F);
-    EPD_7IN3F_SendData(0x69);
+        SEQ_COMMAND(0x00, 0x5F, 0x69),
 
-    EPD_7IN3F_SendCommand(0x03);
-    EPD_7IN3F_SendData(0x00);
-    EPD_7IN3F_SendData(0x54);
-    EPD_7IN3F_SendData(0x00);
-    EPD_7IN3F_SendData(0x44); 
+        SEQ_COMMAND(0x03, 0x00, 0x54, 0x00, 0x44),
 
-    EPD_7IN3F_SendCommand(0x05);
-    EPD_7IN3F_SendData(0x40);
-    EPD_7IN3F_SendData(0x1F);
-    EPD_7IN3F_SendData(0x1F);
-    EPD_7IN3F_SendData(0x2C);
+        SEQ_COMMAND(0x05, 0x40, 0x1F, 0x1F, 0x2C),
 
-    EPD_7IN3F_SendCommand(0x06);
-    EPD_7IN3F_SendData(0x6F);
-    EPD_7IN3F_SendData(0x1F);
-    EPD_7IN3F_SendData(0x1F);
-    EPD_7IN3F_SendData(0x22);
+        SEQ_COMMAND(0x06, 0x6F, 0x1F, 0x1F, 0x22),
 
-    EPD_7IN3F_SendCommand(0x08);
-    EPD_7IN3F_SendData(0x6F);
-    EPD_7IN3F_SendData(0x1F);
-    EPD_7IN3F_SendData(0x1F);
-    EPD_7IN3F_SendData(0x22);
+        SEQ_COMMAND(0x08, 0x6F, 0x1F, 0x1F, 0x22),
 
-    EPD_7IN3F_SendCommand(0x13);    // IPC
-    EPD_7IN3F_SendData(0x00);
-    EPD_7IN3F_SendData(0x04);
+        SEQ_COMMAND(0x13, 0x00, 0x04), // IPC
 
-    EPD_7IN3F_SendCommand(0x30);
-    EPD_7IN3F_SendData(0x3C);
+        SEQ_COMMAND(0x30, 0x3C),
 
-    EPD_7IN3F_SendCommand(0x41);     // TSE
-    EPD_7IN3F_SendData(0x00);
+        SEQ_COMMAND(0x41, 0x00),       // TSE
 
-    EPD_7IN3F_SendCommand(0x50);
-    EPD_7IN3F_SendData(0x3F);
+        SEQ_COMMAND(0x50, 0x3F),
 
-    EPD_7IN3F_SendCommand(0x60);
-    EPD_7IN3F_SendData(0x02);
-    EPD_7IN3F_SendData(0x00);
+        SEQ_COMMAND(0x60, 0x02, 0x00),
 
-    EPD_7IN3F_SendCommand(0x61);
-    EPD_7IN3F_SendData(0x03);
-    EPD_7IN3F_SendData(0x20);
-    EPD_7IN3F_SendData(0x01); 
-    EPD_7IN3F_SendData(0xE0);
+        SEQ_COMMAND(0x61, 0x03, 0x20, 0x01, 0xE0),
 
-    EPD_7IN3F_SendCommand(0x82);
-    EPD_7IN3F_SendData(0x1E); 
+        SEQ_COMMAND(0x82, 0x1E),
 
-    EPD_7IN3F_SendCommand(0x84);
-    EPD_7IN3F_SendData(0x00);
+        SEQ_COMMAND(0x84, 0x00),
 
-    EPD_7IN3F_SendCommand(0x86);    // AGID
-    EPD_7IN3F_SendData(0x00);
+        SEQ_COMMAND(0x86, 0x00),       // AGID
 
-    EPD_7IN3F_SendCommand(0xE3);
-    EPD_7IN3F_SendData(0x2F);
+        SEQ_COMMAND(0xE3, 0x2F),
 
-    EPD_7IN3F_SendCommand(0xE0);   // CCSET
-    EPD_7IN3F_SendData(0x00); 
+        SEQ_COMMAND(0xE0, 0x00),       // CCSET
 
-    EPD_7IN3F_SendCommand(0xE6);   // TSSET
-    EPD_7IN3F_SendData(0x00);
+        SEQ_COMMAND(0xE6, 0x00),       // TSSET
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_7IN3F_Ops);
     
 }
 

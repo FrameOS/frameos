@@ -191,6 +191,8 @@ void EPD_1IN02_TurnOnDisplay(void)
     // EPD_1IN02_WaitUntilIdle();    //power off
 }
 
+static const DEV_SequenceOps EPD_1IN02_Ops = { EPD_1IN02_SendCommand, EPD_1IN02_SendData, EPD_1IN02_WaitUntilIdle };
+
 /******************************************************************************
 function :Initialize the e-Paper register
 ******************************************************************************/
@@ -198,43 +200,35 @@ UBYTE EPD_1IN02_Init(void)
 {
 	EPD_1IN02_Reset(); 
 	
-	EPD_1IN02_SendCommand(0xD2);			
-	EPD_1IN02_SendData(0x3F);
-						 
-	EPD_1IN02_SendCommand(0x00);  			
-	EPD_1IN02_SendData (0x6F);  //from outside
+	static const UBYTE seq[] = {
+	    SEQ_COMMAND(0xD2, 0x3F),
 
-	EPD_1IN02_SendCommand(0x01);  //power setting
-	EPD_1IN02_SendData (0x03);	    
-	EPD_1IN02_SendData (0x00);
-	EPD_1IN02_SendData (0x2b);		
-	EPD_1IN02_SendData (0x2b); 
-	
-	EPD_1IN02_SendCommand(0x06);  //Configuring the charge pump
-	EPD_1IN02_SendData(0x3f);
-	
-	EPD_1IN02_SendCommand(0x2A);  //Setting XON and the options of LUT
-	EPD_1IN02_SendData(0x00); 
-	EPD_1IN02_SendData(0x00); 
-	
-	EPD_1IN02_SendCommand(0x30);  //Set the clock frequency
-	EPD_1IN02_SendData(0x17); //50Hz
+	    SEQ_COMMAND(0x00, 0x6F),       //from outside
 
-	EPD_1IN02_SendCommand(0x50);  //Set VCOM and data output interval
-	EPD_1IN02_SendData(0x57);			
+	    SEQ_COMMAND(0x01, 0x03, 0x00, 0x2b, 0x2b), //power setting
 
-	EPD_1IN02_SendCommand(0x60);  //Set The non-overlapping period of Gate and Source.
-	EPD_1IN02_SendData(0x22);
+	    SEQ_COMMAND(0x06, 0x3f),       //Configuring the charge pump
 
-    EPD_1IN02_SendCommand(0x61);  //resolution setting
-    EPD_1IN02_SendData (0x50);    //source 128 	 
-    EPD_1IN02_SendData (0x80);       
+	    SEQ_COMMAND(0x2A, 0x00, 0x00), //Setting XON and the options of LUT
 
-	EPD_1IN02_SendCommand(0x82);  //sets VCOM_DC value
-	EPD_1IN02_SendData(0x12);  //-1v
+	    SEQ_COMMAND(0x30,              //Set the clock frequency
+	        0x17),                     //50Hz
 
-	EPD_1IN02_SendCommand(0xe3);//Set POWER SAVING
-	EPD_1IN02_SendData(0x33);
+	    SEQ_COMMAND(0x50, 0x57),       //Set VCOM and data output interval
+
+	    SEQ_COMMAND(0x60, 0x22),       //Set The non-overlapping period of Gate and Source.
+
+	    SEQ_COMMAND(0x61,              //resolution setting
+	        0x50,                      //source 128
+	        0x80),
+
+	    SEQ_COMMAND(0x82,              //sets VCOM_DC value
+	        0x12),                     //-1v
+
+	    SEQ_COMMAND(0xe3, 0x33),       //Set POWER SAVING
+	    SEQ_END
+	};
+	DEV_Sequence(seq, &EPD_1IN02_Ops);
 	EPD_1IN02_SetFulltReg();	
     EPD_1IN02_SendCommand(0x04);     		//power on
     EPD_1IN02_WaitUntilIdle();
@@ -247,39 +241,30 @@ function :Partial refresh initialization e-paper
 void EPD_1IN02_Part_Init(void)
 {
 	EPD_1IN02_Reset();
-	EPD_1IN02_SendCommand(0xD2);			
-	EPD_1IN02_SendData(0x3F);
-						 
-	EPD_1IN02_SendCommand(0x00);  			
-	EPD_1IN02_SendData (0x6F);  //from outside
-    
-	EPD_1IN02_SendCommand(0x01);  //power setting
-	EPD_1IN02_SendData (0x03);
-	EPD_1IN02_SendData (0x00);
-	EPD_1IN02_SendData (0x2b);		
-	EPD_1IN02_SendData (0x2b);
-	
-	EPD_1IN02_SendCommand(0x06);  //Configuring the charge pump
-	EPD_1IN02_SendData(0x3f);
-	
-	EPD_1IN02_SendCommand(0x2A);  //Setting XON and the options of LUT
-	EPD_1IN02_SendData(0x00);
-	EPD_1IN02_SendData(0x00);
-	
-	EPD_1IN02_SendCommand(0x30);  //Set the clock frequency
-	EPD_1IN02_SendData(0x17);
-				
-	EPD_1IN02_SendCommand(0x50);  //Set VCOM and data output interval
-	EPD_1IN02_SendData(0xf2);
+	static const UBYTE seq[] = {
+	    SEQ_COMMAND(0xD2, 0x3F),
 
-	EPD_1IN02_SendCommand(0x60);  //Set The non-overlapping period of Gate and Source.
-	EPD_1IN02_SendData(0x22);
+	    SEQ_COMMAND(0x00, 0x6F),       //from outside
 
-	EPD_1IN02_SendCommand(0x82);  //Set VCOM_DC value
-    EPD_1IN02_SendData(0x12);//-1v
+	    SEQ_COMMAND(0x01, 0x03, 0x00, 0x2b, 0x2b), //power setting
 
-	EPD_1IN02_SendCommand(0xe3);//Set POWER SAVING
-	EPD_1IN02_SendData(0x33);
+	    SEQ_COMMAND(0x06, 0x3f),       //Configuring the charge pump
+
+	    SEQ_COMMAND(0x2A, 0x00, 0x00), //Setting XON and the options of LUT
+
+	    SEQ_COMMAND(0x30, 0x17),       //Set the clock frequency
+
+	    SEQ_COMMAND(0x50, 0xf2),       //Set VCOM and data output interval
+
+	    SEQ_COMMAND(0x60, 0x22),       //Set The non-overlapping period of Gate and Source.
+
+	    SEQ_COMMAND(0x82,              //Set VCOM_DC value
+	        0x12),                     //-1v
+
+	    SEQ_COMMAND(0xe3, 0x33),       //Set POWER SAVING
+	    SEQ_END
+	};
+	DEV_Sequence(seq, &EPD_1IN02_Ops);
 
 	EPD_1IN02_SetPartReg();	
     
@@ -344,14 +329,17 @@ parameter:
 void EPD_1IN02_DisplayPartial(UBYTE *old_Image, UBYTE *Image)
 {
     /* Set partial Windows */
-    EPD_1IN02_SendCommand(0x91);		//This command makes the display enter partial mode
-    EPD_1IN02_SendCommand(0x90);		//resolution setting
-    EPD_1IN02_SendData(0);           //x-start
-    EPD_1IN02_SendData(79);       //x-end
-
-    EPD_1IN02_SendData(0);
-    EPD_1IN02_SendData(127);  //y-end
-    EPD_1IN02_SendData(0x00);
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x91), //This command makes the display enter partial mode
+        SEQ_COMMAND(0x90,  //resolution setting
+            0,             //x-start
+            79,            //x-end
+            0,
+            127,           //y-end
+            0x00),
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_1IN02_Ops);
 
     UWORD Width;
     Width = (EPD_1IN02_WIDTH % 8 == 0)? (EPD_1IN02_WIDTH / 8 ): (EPD_1IN02_WIDTH / 8 + 1);
@@ -380,14 +368,16 @@ function :	Enter sleep mode
 ******************************************************************************/
 void EPD_1IN02_Sleep(void)
 {
-    EPD_1IN02_SendCommand(0X50);
-    EPD_1IN02_SendData(0xf7);
-    EPD_1IN02_SendCommand(0X02);  	//power off
-    EPD_1IN02_WaitUntilIdle();
-    EPD_1IN02_SendCommand(0X07);  	//deep sleep
-    EPD_1IN02_SendData(0xA5);
-    
-    DEV_Delay_ms(200);
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0X50, 0xf7),
+        SEQ_COMMAND(0X02),       //power off
+        SEQ_BUSY,
+        SEQ_COMMAND(0X07, 0xA5), //deep sleep
+
+        SEQ_DELAY(200),
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_1IN02_Ops);
     printf("Turn off the power!!! \r\n");
     DEV_Digital_Write(EPD_RST_PIN, 0);// Module reset
 }

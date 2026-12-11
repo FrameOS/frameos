@@ -159,6 +159,8 @@ static void EPD_2in13_V4_TurnOnDisplay_Partial(void)
 	EPD_2in13_V4_ReadBusy();
 }
 
+static const DEV_SequenceOps EPD_2in13_V4_Ops = { EPD_2in13_V4_SendCommand, EPD_2in13_V4_SendData, EPD_2in13_V4_ReadBusy };
+
 /******************************************************************************
 function :	Initialize the e-Paper register
 parameter:
@@ -167,62 +169,64 @@ void EPD_2in13_V4_Init(void)
 {
 	EPD_2in13_V4_Reset();
 
-	EPD_2in13_V4_ReadBusy();   
-	EPD_2in13_V4_SendCommand(0x12);  //SWRESET
-	EPD_2in13_V4_ReadBusy();   
-		
-	EPD_2in13_V4_SendCommand(0x01); //Driver output control      
-	EPD_2in13_V4_SendData(0xF9);
-	EPD_2in13_V4_SendData(0x00);
-	EPD_2in13_V4_SendData(0x00);
+	static const UBYTE seq[] = {
+	    SEQ_BUSY,
+	    SEQ_COMMAND(0x12),                   //SWRESET
+	    SEQ_BUSY,
 
-	EPD_2in13_V4_SendCommand(0x11); //data entry mode       
-	EPD_2in13_V4_SendData(0x03);
+	    SEQ_COMMAND(0x01, 0xF9, 0x00, 0x00), //Driver output control
+
+	    SEQ_COMMAND(0x11, 0x03),             //data entry mode
+	    SEQ_END
+	};
+	DEV_Sequence(seq, &EPD_2in13_V4_Ops);
 
 	EPD_2in13_V4_SetWindows(0, 0, EPD_2in13_V4_WIDTH-1, EPD_2in13_V4_HEIGHT-1);
 	EPD_2in13_V4_SetCursor(0, 0);
 
-	EPD_2in13_V4_SendCommand(0x3C); //BorderWavefrom
-	EPD_2in13_V4_SendData(0x05);	
-		
-	EPD_2in13_V4_SendCommand(0x21); //  Display update control
-	EPD_2in13_V4_SendData(0x00);		
-	EPD_2in13_V4_SendData(0x80);	
-		
-	EPD_2in13_V4_SendCommand(0x18); //Read built-in temperature sensor
-	EPD_2in13_V4_SendData(0x80);	
-	EPD_2in13_V4_ReadBusy();  
+	static const UBYTE seq2[] = {
+	    SEQ_COMMAND(0x3C, 0x05),       //BorderWavefrom
+
+	    SEQ_COMMAND(0x21, 0x00, 0x80), //  Display update control
+
+	    SEQ_COMMAND(0x18, 0x80),       //Read built-in temperature sensor
+	    SEQ_BUSY,
+	    SEQ_END
+	};
+	DEV_Sequence(seq2, &EPD_2in13_V4_Ops);
 }
 
 void EPD_2in13_V4_Init_Fast(void)
 {
 	EPD_2in13_V4_Reset();
 
-	EPD_2in13_V4_SendCommand(0x12);  //SWRESET
-	EPD_2in13_V4_ReadBusy();   
+	static const UBYTE seq[] = {
+	    SEQ_COMMAND(0x12),       //SWRESET
+	    SEQ_BUSY,
 
-	EPD_2in13_V4_SendCommand(0x18); //Read built-in temperature sensor
-	EPD_2in13_V4_SendData(0x80);
+	    SEQ_COMMAND(0x18, 0x80), //Read built-in temperature sensor
 
-	EPD_2in13_V4_SendCommand(0x11); //data entry mode       
-	EPD_2in13_V4_SendData(0x03);
+	    SEQ_COMMAND(0x11, 0x03), //data entry mode
+	    SEQ_END
+	};
+	DEV_Sequence(seq, &EPD_2in13_V4_Ops);
 
 	EPD_2in13_V4_SetWindows(0, 0, EPD_2in13_V4_WIDTH-1, EPD_2in13_V4_HEIGHT-1);
 	EPD_2in13_V4_SetCursor(0, 0);	
 		
-	EPD_2in13_V4_SendCommand(0x22); // Load temperature value
-	EPD_2in13_V4_SendData(0xB1);		
-	EPD_2in13_V4_SendCommand(0x20);	
-	EPD_2in13_V4_ReadBusy();   
+	static const UBYTE seq2[] = {
+	    SEQ_COMMAND(0x22, 0xB1),       // Load temperature value
+	    SEQ_COMMAND(0x20),
+	    SEQ_BUSY,
 
-	EPD_2in13_V4_SendCommand(0x1A); // Write to temperature register
-	EPD_2in13_V4_SendData(0x64);		
-	EPD_2in13_V4_SendData(0x00);	
-					
-	EPD_2in13_V4_SendCommand(0x22); // Load temperature value
-	EPD_2in13_V4_SendData(0x91);		
-	EPD_2in13_V4_SendCommand(0x20);	
-	EPD_2in13_V4_ReadBusy();   
+	    SEQ_COMMAND(0x1A, 0x64, 0x00), // Write to temperature register
+
+	    SEQ_COMMAND(0x22, 0x91),       // Load temperature value
+	    SEQ_COMMAND(0x20),
+	    SEQ_BUSY,
+	    SEQ_END
+	};
+	DEV_Sequence(seq2, &EPD_2in13_V4_Ops);
 }
 
 /******************************************************************************
@@ -341,16 +345,15 @@ void EPD_2in13_V4_Display_Partial(UBYTE *Image)
     DEV_Delay_ms(1);
     DEV_Digital_Write(EPD_RST_PIN, 1);
 
-	EPD_2in13_V4_SendCommand(0x3C); //BorderWavefrom
-	EPD_2in13_V4_SendData(0x80);	
+	static const UBYTE seq[] = {
+	    SEQ_COMMAND(0x3C, 0x80),             //BorderWavefrom
 
-	EPD_2in13_V4_SendCommand(0x01); //Driver output control      
-	EPD_2in13_V4_SendData(0xF9);
-	EPD_2in13_V4_SendData(0x00);
-	EPD_2in13_V4_SendData(0x00);
-	
-	EPD_2in13_V4_SendCommand(0x11); //data entry mode       
-	EPD_2in13_V4_SendData(0x03);
+	    SEQ_COMMAND(0x01, 0xF9, 0x00, 0x00), //Driver output control
+
+	    SEQ_COMMAND(0x11, 0x03),             //data entry mode
+	    SEQ_END
+	};
+	DEV_Sequence(seq, &EPD_2in13_V4_Ops);
 
 	EPD_2in13_V4_SetWindows(0, 0, EPD_2in13_V4_WIDTH-1, EPD_2in13_V4_HEIGHT-1);
 	EPD_2in13_V4_SetCursor(0, 0);

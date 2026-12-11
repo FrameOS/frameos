@@ -94,6 +94,8 @@ static void EPD_1IN54B_V2_ReadBusy(void)
 }
 
 
+static const DEV_SequenceOps EPD_1IN54B_V2_Ops = { EPD_1IN54B_V2_SendCommand, EPD_1IN54B_V2_SendData, EPD_1IN54B_V2_ReadBusy };
+
 /******************************************************************************
 function :	Initialize the e-Paper register
 parameter:
@@ -102,40 +104,35 @@ void EPD_1IN54B_V2_Init(void)
 {
     EPD_1IN54B_V2_Reset();
 
-    EPD_1IN54B_V2_ReadBusy();   
-    EPD_1IN54B_V2_SendCommand(0x12);  //SWRESET
-    EPD_1IN54B_V2_ReadBusy();   
+    static const UBYTE seq[] = {
+        SEQ_BUSY,
+        SEQ_COMMAND(0x12),                   //SWRESET
+        SEQ_BUSY,
 
-    EPD_1IN54B_V2_SendCommand(0x01); //Driver output control      
-    EPD_1IN54B_V2_SendData(0xC7);
-    EPD_1IN54B_V2_SendData(0x00);
-    EPD_1IN54B_V2_SendData(0x01);
+        SEQ_COMMAND(0x01, 0xC7, 0x00, 0x01), //Driver output control
 
-    EPD_1IN54B_V2_SendCommand(0x11); //data entry mode       
-    EPD_1IN54B_V2_SendData(0x01);
+        SEQ_COMMAND(0x11, 0x01),             //data entry mode
 
-    EPD_1IN54B_V2_SendCommand(0x44); //set Ram-X address start/end position   
-    EPD_1IN54B_V2_SendData(0x00);
-    EPD_1IN54B_V2_SendData(0x18);    //0x18-->(24+1)*8=200
+        SEQ_COMMAND(0x44,                    //set Ram-X address start/end position
+            0x00,
+            0x18),                           //0x18-->(24+1)*8=200
 
-    EPD_1IN54B_V2_SendCommand(0x45); //set Ram-Y address start/end position          
-    EPD_1IN54B_V2_SendData(0xC7);    //0xC7-->(199+1)=200
-    EPD_1IN54B_V2_SendData(0x00);
-    EPD_1IN54B_V2_SendData(0x00);
-    EPD_1IN54B_V2_SendData(0x00); 
+        SEQ_COMMAND(0x45,                    //set Ram-Y address start/end position
+            0xC7,                            //0xC7-->(199+1)=200
+            0x00,
+            0x00,
+            0x00),
 
-    EPD_1IN54B_V2_SendCommand(0x3C); //BorderWavefrom
-    EPD_1IN54B_V2_SendData(0x05);
+        SEQ_COMMAND(0x3C, 0x05),             //BorderWavefrom
 
-    EPD_1IN54B_V2_SendCommand(0x18); //Read built-in temperature sensor
-    EPD_1IN54B_V2_SendData(0x80);
+        SEQ_COMMAND(0x18, 0x80),             //Read built-in temperature sensor
 
-    EPD_1IN54B_V2_SendCommand(0x4E);   // set RAM x address count to 0;
-    EPD_1IN54B_V2_SendData(0x00);
-    EPD_1IN54B_V2_SendCommand(0x4F);   // set RAM y address count to 0X199;    
-    EPD_1IN54B_V2_SendData(0xC7);
-    EPD_1IN54B_V2_SendData(0x00);
-    EPD_1IN54B_V2_ReadBusy();
+        SEQ_COMMAND(0x4E, 0x00),             // set RAM x address count to 0;
+        SEQ_COMMAND(0x4F, 0xC7, 0x00),       // set RAM y address count to 0X199;
+        SEQ_BUSY,
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_1IN54B_V2_Ops);
 }
 
 /******************************************************************************

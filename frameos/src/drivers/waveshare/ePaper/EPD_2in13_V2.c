@@ -170,6 +170,8 @@ static void EPD_2IN13_V2_TurnOnDisplayPart(void)
     EPD_2IN13_V2_SendCommand(0x20);
     EPD_2IN13_V2_ReadBusy();
 }
+static const DEV_SequenceOps EPD_2IN13_V2_Ops = { EPD_2IN13_V2_SendCommand, EPD_2IN13_V2_SendData, EPD_2IN13_V2_ReadBusy };
+
 /******************************************************************************
 function :	Initialize the e-Paper register
 parameter:
@@ -180,40 +182,37 @@ void EPD_2IN13_V2_Init(UBYTE Mode)
     EPD_2IN13_V2_Reset();
 
     if(Mode == EPD_2IN13_V2_FULL) {
-        EPD_2IN13_V2_ReadBusy();
-        EPD_2IN13_V2_SendCommand(0x12); // soft reset
-        EPD_2IN13_V2_ReadBusy();
+        static const UBYTE seq[] = {
+            SEQ_BUSY,
+            SEQ_COMMAND(0x12),                   // soft reset
+            SEQ_BUSY,
 
-        EPD_2IN13_V2_SendCommand(0x74); //set analog block control
-        EPD_2IN13_V2_SendData(0x54);
-        EPD_2IN13_V2_SendCommand(0x7E); //set digital block control
-        EPD_2IN13_V2_SendData(0x3B);
+            SEQ_COMMAND(0x74, 0x54),             //set analog block control
+            SEQ_COMMAND(0x7E, 0x3B),             //set digital block control
 
-        EPD_2IN13_V2_SendCommand(0x01); //Driver output control
-        EPD_2IN13_V2_SendData(0xF9);
-        EPD_2IN13_V2_SendData(0x00);
-        EPD_2IN13_V2_SendData(0x00);
+            SEQ_COMMAND(0x01, 0xF9, 0x00, 0x00), //Driver output control
 
-        EPD_2IN13_V2_SendCommand(0x11); //data entry mode
-        EPD_2IN13_V2_SendData(0x01);
+            SEQ_COMMAND(0x11, 0x01),             //data entry mode
 
-        EPD_2IN13_V2_SendCommand(0x44); //set Ram-X address start/end position
-        EPD_2IN13_V2_SendData(0x00);
-        EPD_2IN13_V2_SendData(0x0F);    //0x0C-->(15+1)*8=128
+            SEQ_COMMAND(0x44,                    //set Ram-X address start/end position
+                0x00,
+                0x0F),                           //0x0C-->(15+1)*8=128
 
-        EPD_2IN13_V2_SendCommand(0x45); //set Ram-Y address start/end position
-        EPD_2IN13_V2_SendData(0xF9);   //0xF9-->(249+1)=250
-        EPD_2IN13_V2_SendData(0x00);
-        EPD_2IN13_V2_SendData(0x00);
-        EPD_2IN13_V2_SendData(0x00);
+            SEQ_COMMAND(0x45,                    //set Ram-Y address start/end position
+                0xF9,                            //0xF9-->(249+1)=250
+                0x00,
+                0x00,
+                0x00),
 
-        EPD_2IN13_V2_SendCommand(0x3C); //BorderWavefrom
-        EPD_2IN13_V2_SendData(0x03);
+            SEQ_COMMAND(0x3C, 0x03),             //BorderWavefrom
 
-        EPD_2IN13_V2_SendCommand(0x2C); //VCOM Voltage
-        EPD_2IN13_V2_SendData(0x55); //
+            SEQ_COMMAND(0x2C,                    //VCOM Voltage
+                0x55),                           //
 
-        EPD_2IN13_V2_SendCommand(0x03);
+            SEQ_COMMAND(0x03),
+            SEQ_END
+        };
+        DEV_Sequence(seq, &EPD_2IN13_V2_Ops);
         EPD_2IN13_V2_SendData(EPD_2IN13_V2_lut_full_update[70]);
 
         EPD_2IN13_V2_SendCommand(0x04); //
@@ -231,12 +230,13 @@ void EPD_2IN13_V2_Init(UBYTE Mode)
             EPD_2IN13_V2_SendData(EPD_2IN13_V2_lut_full_update[count]);
         }
 
-        EPD_2IN13_V2_SendCommand(0x4E);   // set RAM x address count to 0;
-        EPD_2IN13_V2_SendData(0x00);
-        EPD_2IN13_V2_SendCommand(0x4F);   // set RAM y address count to 0X127;
-        EPD_2IN13_V2_SendData(0xF9);
-        EPD_2IN13_V2_SendData(0x00);
-        EPD_2IN13_V2_ReadBusy();
+        static const UBYTE seq2[] = {
+            SEQ_COMMAND(0x4E, 0x00),       // set RAM x address count to 0;
+            SEQ_COMMAND(0x4F, 0xF9, 0x00), // set RAM y address count to 0X127;
+            SEQ_BUSY,
+            SEQ_END
+        };
+        DEV_Sequence(seq2, &EPD_2IN13_V2_Ops);
     } else if(Mode == EPD_2IN13_V2_PART) {
         EPD_2IN13_V2_SendCommand(0x2C);     //VCOM Voltage
         EPD_2IN13_V2_SendData(0x26);
@@ -248,23 +248,18 @@ void EPD_2IN13_V2_Init(UBYTE Mode)
             EPD_2IN13_V2_SendData(EPD_2IN13_V2_lut_partial_update[count]);
         }
 
-        EPD_2IN13_V2_SendCommand(0x37);
-        EPD_2IN13_V2_SendData(0x00);
-        EPD_2IN13_V2_SendData(0x00);
-        EPD_2IN13_V2_SendData(0x00);
-        EPD_2IN13_V2_SendData(0x00);
-        EPD_2IN13_V2_SendData(0x40);
-        EPD_2IN13_V2_SendData(0x00);
-        EPD_2IN13_V2_SendData(0x00);
+        static const UBYTE seq3[] = {
+            SEQ_COMMAND(0x37, 0x00, 0x00, 0x00, 0x00, 0x40, 0x00, 0x00),
 
-        EPD_2IN13_V2_SendCommand(0x22);
-        EPD_2IN13_V2_SendData(0xC0);
+            SEQ_COMMAND(0x22, 0xC0),
 
-        EPD_2IN13_V2_SendCommand(0x20);
-        EPD_2IN13_V2_ReadBusy();
+            SEQ_COMMAND(0x20),
+            SEQ_BUSY,
 
-        EPD_2IN13_V2_SendCommand(0x3C); //BorderWavefrom
-        EPD_2IN13_V2_SendData(0x01);
+            SEQ_COMMAND(0x3C, 0x01), //BorderWavefrom
+            SEQ_END
+        };
+        DEV_Sequence(seq3, &EPD_2IN13_V2_Ops);
     } else {
         Debug("error, the Mode is EPD_2IN13_FULL or EPD_2IN13_PART");
     }
@@ -360,11 +355,13 @@ parameter:
 ******************************************************************************/
 void EPD_2IN13_V2_Sleep(void)
 {
-    EPD_2IN13_V2_SendCommand(0x22); //POWER OFF
-    EPD_2IN13_V2_SendData(0xC3);
-    EPD_2IN13_V2_SendCommand(0x20);
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x22, 0xC3), //POWER OFF
+        SEQ_COMMAND(0x20),
 
-    EPD_2IN13_V2_SendCommand(0x10); //enter deep sleep
-    EPD_2IN13_V2_SendData(0x01);
-    DEV_Delay_ms(100);
+        SEQ_COMMAND(0x10, 0x01), //enter deep sleep
+        SEQ_DELAY(100),
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_2IN13_V2_Ops);
 }

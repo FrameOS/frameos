@@ -123,6 +123,8 @@ static void EPD_2IN9_V2_SetWindows(void)
     EPD_2IN13G_SendData(Gate_BITS%256); 		// EPD_2IN13G_HEIGHT_L	
 }
 
+static const DEV_SequenceOps EPD_2IN13G_Ops = { EPD_2IN13G_SendCommand, EPD_2IN13G_SendData, EPD_2IN13G_ReadBusy };
+
 /******************************************************************************
 function :	Initialize the e-Paper register
 parameter:
@@ -131,60 +133,44 @@ void EPD_2IN13G_Init(void)
 {
     EPD_2IN13G_Reset();
 
-    EPD_2IN13G_ReadBusy();
-    EPD_2IN13G_SendCommand(0x4D);
-    EPD_2IN13G_SendData(0x78);
+    static const UBYTE seq[] = {
+        SEQ_BUSY,
+        SEQ_COMMAND(0x4D, 0x78),
 
-    EPD_2IN13G_SendCommand(0x00);	//PSR
-    EPD_2IN13G_SendData(0x0F);
-    EPD_2IN13G_SendData(0x29);
+        SEQ_COMMAND(0x00, 0x0F, 0x29),       //PSR
 
-    EPD_2IN13G_SendCommand(0x01);	//PWRR
-    EPD_2IN13G_SendData(0x07);
-    EPD_2IN13G_SendData(0x00);
+        SEQ_COMMAND(0x01, 0x07, 0x00),       //PWRR
 
-    EPD_2IN13G_SendCommand(0x03);	//POFS
-    EPD_2IN13G_SendData(0x10);
-    EPD_2IN13G_SendData(0x54);
-    EPD_2IN13G_SendData(0x44);
+        SEQ_COMMAND(0x03, 0x10, 0x54, 0x44), //POFS
 
-    EPD_2IN13G_SendCommand(0x06);	//BTST_P
-    EPD_2IN13G_SendData(0x05);
-    EPD_2IN13G_SendData(0x00);
-    EPD_2IN13G_SendData(0x3F);
-    EPD_2IN13G_SendData(0x0A);
-    EPD_2IN13G_SendData(0x25);
-    EPD_2IN13G_SendData(0x12);
-    EPD_2IN13G_SendData(0x1A); 
+        SEQ_COMMAND(0x06, 0x05, 0x00, 0x3F, 0x0A, 0x25, 0x12, 0x1A), //BTST_P
 
-    EPD_2IN13G_SendCommand(0x50);	//CDI
-    EPD_2IN13G_SendData(0x37);
+        SEQ_COMMAND(0x50, 0x37),             //CDI
 
-    EPD_2IN13G_SendCommand(0x60);	//TCON
-    EPD_2IN13G_SendData(0x02);
-    EPD_2IN13G_SendData(0x02);
+        SEQ_COMMAND(0x60, 0x02, 0x02),       //TCON
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_2IN13G_Ops);
 
     EPD_2IN9_V2_SetWindows();  // Setting the display window
 
-    EPD_2IN13G_SendCommand(0xE7);
-    EPD_2IN13G_SendData(0x1C);
+    static const UBYTE seq2[] = {
+        SEQ_COMMAND(0xE7, 0x1C),
 
-    EPD_2IN13G_SendCommand(0xE3);	
-    EPD_2IN13G_SendData(0x22);
+        SEQ_COMMAND(0xE3, 0x22),
 
-    EPD_2IN13G_SendCommand(0xB4);
-    EPD_2IN13G_SendData(0xD0);
-    EPD_2IN13G_SendCommand(0xB5);
-    EPD_2IN13G_SendData(0x03);
+        SEQ_COMMAND(0xB4, 0xD0),
+        SEQ_COMMAND(0xB5, 0x03),
 
-    EPD_2IN13G_SendCommand(0xE9);
-    EPD_2IN13G_SendData(0x01); 
+        SEQ_COMMAND(0xE9, 0x01),
 
-    EPD_2IN13G_SendCommand(0x30);
-    EPD_2IN13G_SendData(0x08);  
+        SEQ_COMMAND(0x30, 0x08),
 
-    EPD_2IN13G_SendCommand(0x04);
-    EPD_2IN13G_ReadBusy(); 
+        SEQ_COMMAND(0x04),
+        SEQ_BUSY,
+        SEQ_END
+    };
+    DEV_Sequence(seq2, &EPD_2IN13G_Ops);
 }
 
 /******************************************************************************
@@ -234,10 +220,13 @@ parameter:
 ******************************************************************************/
 void EPD_2IN13G_Sleep(void)
 {
-    EPD_2IN13G_SendCommand(0x02); //power off
-    EPD_2IN13G_ReadBusy();       //waiting for the electronic paper IC to release the idle signal
-    DEV_Delay_ms(100);           //!!!The delay here is necessary,100mS at least!!! 
-    
-    EPD_2IN13G_SendCommand(0x07);  //deep sleep
-    EPD_2IN13G_SendData(0XA5);
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x02),       //power off
+        SEQ_BUSY,                //waiting for the electronic paper IC to release the idle signal
+        SEQ_DELAY(100),          //!!!The delay here is necessary,100mS at least!!!
+
+        SEQ_COMMAND(0x07, 0XA5), //deep sleep
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_2IN13G_Ops);
 }

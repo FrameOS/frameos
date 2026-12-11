@@ -2218,3 +2218,31 @@ By the linker map, the branch's default build against its apps-only build
 It is the ceiling of step 1.7, not its result: what a lowered graph still
 calls (a picture placed, text, a view of the canvas, another app of the
 scene) comes back out of it.
+
+## The drivers' sequences in their own source: −4,064 (2026-12-11)
+
+What #1209 did at the copy step (declined: "I'd rather update the drivers
+than hack them after"), done in the drivers (`docs/greenfield.md` step 6.1).
+In the 73 vendored drivers the firmware links, each run of five or more
+constant `SendCommand` / `SendData`, `DEV_Delay_ms` and busy waits is a
+`static const UBYTE` table in the driver's source, written with the
+`SEQ_*` macros both `DEV_Config.h` files declare, and one
+`DEV_Sequence(seq, &ops)` call (`DEV_Sequence.c`); a driver's ops table
+names its own `SendCommand`, `SendData` and busy wait. 218 tables,
+written by `frameos/tools/epd_sequences.py`. The fold
+(`fold_panel_helpers.py`) points an ops table at the shared definitions of
+the helpers it folds (an address taken names the shared function, so no
+forwarder is made out of line).
+
+Against main 1b32003af on the S3 generic image: 3,482,848 → 3,478,784 B.
+The drivers −4,162 B, `DEV_Sequence.c` +107, the fold's shared helpers −62;
+everything else moved by call lengths, ±0 in all. About 2,070 calls fewer in
+flash. #1209 measured −5,120 for its form on the image of 2026-12-02; it
+also shared one ops table between drivers whose helpers all fold, not done
+here (at most about 18 tables of 12 bytes).
+
+`test_epd_bus_traces.py` holds every one of those drivers to the trace in
+`epd_bus_traces.json`, written from main's drivers before the change (90
+traces: init, clear, display and sleep, and the partial waveforms), as
+written and as the ESP32 build copies them. Breaking the delay's high byte,
+sending commands as data and dropping the busy wait each fail it.

@@ -143,6 +143,8 @@ void EPD_2IN9BC_ReadBusy(void)
     Debug("e-Paper busy release\r\n");
 }
 
+static const DEV_SequenceOps EPD_2IN9BC_Ops = { EPD_2IN9BC_SendCommand, EPD_2IN9BC_SendData, EPD_2IN9BC_ReadBusy };
+
 /******************************************************************************
 function :	Initialize the e-Paper register
 parameter:
@@ -151,27 +153,22 @@ void EPD_2IN9BC_Init(void)
 {
     EPD_2IN9BC_Reset();
 
-    EPD_2IN9BC_SendCommand(0x06); // BOOSTER_SOFT_START
-    EPD_2IN9BC_SendData(0x17);
-    EPD_2IN9BC_SendData(0x17);
-    EPD_2IN9BC_SendData(0x17);
-	
-    EPD_2IN9BC_SendCommand(0x04); // POWER_ON
-    EPD_2IN9BC_ReadBusy();
-	
-    EPD_2IN9BC_SendCommand(0x00); // PANEL_SETTING
-    EPD_2IN9BC_SendData(0x8F);
-	
-    EPD_2IN9BC_SendCommand(0x50); // VCOM_AND_DATA_INTERVAL_SETTING
-    EPD_2IN9BC_SendData(0x77);
-	
-    EPD_2IN9BC_SendCommand(0x61); // TCON_RESOLUTION
-    EPD_2IN9BC_SendData(0x80);
-    EPD_2IN9BC_SendData(0x01);
-    EPD_2IN9BC_SendData(0x28);
-	
-    EPD_2IN9BC_SendCommand(0x82); // VCM_DC_SETTING_REGISTER
-    EPD_2IN9BC_SendData(0X0A);
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x06, 0x17, 0x17, 0x17), // BOOSTER_SOFT_START
+
+        SEQ_COMMAND(0x04),                   // POWER_ON
+        SEQ_BUSY,
+
+        SEQ_COMMAND(0x00, 0x8F),             // PANEL_SETTING
+
+        SEQ_COMMAND(0x50, 0x77),             // VCOM_AND_DATA_INTERVAL_SETTING
+
+        SEQ_COMMAND(0x61, 0x80, 0x01, 0x28), // TCON_RESOLUTION
+
+        SEQ_COMMAND(0x82, 0X0A),             // VCM_DC_SETTING_REGISTER
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_2IN9BC_Ops);
 }
 
 /******************************************************************************

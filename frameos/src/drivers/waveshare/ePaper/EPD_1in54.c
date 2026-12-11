@@ -191,18 +191,23 @@ static void EPD_1IN54_SetCursor(UWORD Xstart, UWORD Ystart)
     EPD_1IN54_SendData((Ystart >> 8) & 0xFF);
 }
 
+static const DEV_SequenceOps EPD_1IN54_Ops = { EPD_1IN54_SendCommand, EPD_1IN54_SendData, EPD_1IN54_ReadBusy };
+
 /******************************************************************************
 function :	Turn On Display
 parameter:
 ******************************************************************************/
 static void EPD_1IN54_TurnOnDisplay(void)
 {
-    EPD_1IN54_SendCommand(0x22); // DISPLAY_UPDATE_CONTROL_2
-    EPD_1IN54_SendData(0xC4);
-    EPD_1IN54_SendCommand(0x20); // MASTER_ACTIVATION
-    EPD_1IN54_SendCommand(0xFF); // TERMINATE_FRAME_READ_WRITE
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x22, 0xC4), // DISPLAY_UPDATE_CONTROL_2
+        SEQ_COMMAND(0x20),       // MASTER_ACTIVATION
+        SEQ_COMMAND(0xFF),       // TERMINATE_FRAME_READ_WRITE
 
-    EPD_1IN54_ReadBusy();
+        SEQ_BUSY,
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_1IN54_Ops);
 }
 
 /******************************************************************************
@@ -216,27 +221,27 @@ void EPD_1IN54_Init(UBYTE Mode)
     EPD_1IN54_SendCommand(0x01); // DRIVER_OUTPUT_CONTROL
     EPD_1IN54_SendData((EPD_1IN54_HEIGHT - 1) & 0xFF);
     EPD_1IN54_SendData(((EPD_1IN54_HEIGHT - 1) >> 8) & 0xFF);
-    EPD_1IN54_SendData(0x00); // GD = 0; SM = 0; TB = 0;
+    static const UBYTE seq[] = {
+        SEQ_DATA(0x00),                      // GD = 0; SM = 0; TB = 0;
 
-    EPD_1IN54_SendCommand(0x0C); // BOOSTER_SOFT_START_CONTROL
-    EPD_1IN54_SendData(0xD7);
-    EPD_1IN54_SendData(0xD6);
-    EPD_1IN54_SendData(0x9D);
+        SEQ_COMMAND(0x0C, 0xD7, 0xD6, 0x9D), // BOOSTER_SOFT_START_CONTROL
 
-    EPD_1IN54_SendCommand(0x2C); // WRITE_VCOM_REGISTER
-    EPD_1IN54_SendData(0xA8); // VCOM 7C
+        SEQ_COMMAND(0x2C,                    // WRITE_VCOM_REGISTER
+            0xA8),                           // VCOM 7C
 
-    EPD_1IN54_SendCommand(0x3A); // SET_DUMMY_LINE_PERIOD
-    EPD_1IN54_SendData(0x1A); // 4 dummy lines per gate
+        SEQ_COMMAND(0x3A,                    // SET_DUMMY_LINE_PERIOD
+            0x1A),                           // 4 dummy lines per gate
 
-    EPD_1IN54_SendCommand(0x3B); // SET_GATE_TIME
-    EPD_1IN54_SendData(0x08); // 2us per line
+        SEQ_COMMAND(0x3B,                    // SET_GATE_TIME
+            0x08),                           // 2us per line
 
-    EPD_1IN54_SendCommand(0x11);
-    EPD_1IN54_SendData(0x03);
+        SEQ_COMMAND(0x11, 0x03),
 
-    //set the look-up table register
-    EPD_1IN54_SendCommand(0x32);
+        //set the look-up table register
+        SEQ_COMMAND(0x32),
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_1IN54_Ops);
     if(Mode == EPD_1IN54_FULL){
         for (UWORD i = 0; i < 30; i++) {
                 EPD_1IN54_SendData(EPD_1IN54_lut_full_update[i]);

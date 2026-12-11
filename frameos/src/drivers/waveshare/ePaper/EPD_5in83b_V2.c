@@ -108,6 +108,8 @@ static void EPD_5IN83B_V2_TurnOnDisplay(void)
 	EPD_5IN83B_V2_WaitUntilIdle();        //waiting for the electronic paper IC to release the idle signal
 }
 
+static const DEV_SequenceOps EPD_5IN83B_V2_Ops = { EPD_5IN83B_V2_SendCommand, EPD_5IN83B_V2_SendData, EPD_5IN83B_V2_WaitUntilIdle };
+
 /******************************************************************************
 function :	Initialize the e-Paper register
 parameter:
@@ -116,34 +118,34 @@ UBYTE EPD_5IN83B_V2_Init(void)
 {
     EPD_5IN83B_V2_Reset();
 
-	EPD_5IN83B_V2_SendCommand(0x01);			//POWER SETTING
-	EPD_5IN83B_V2_SendData (0x07);
-	EPD_5IN83B_V2_SendData (0x07);    //VGH=20V,VGL=-20V
-	EPD_5IN83B_V2_SendData (0x3f);		//VDH=15V
-	EPD_5IN83B_V2_SendData (0x3f);		//VDL=-15V
+	static const UBYTE seq[] = {
+	    SEQ_COMMAND(0x01,              //POWER SETTING
+	        0x07,
+	        0x07,                      //VGH=20V,VGL=-20V
+	        0x3f,                      //VDH=15V
+	        0x3f),                     //VDL=-15V
 
-	EPD_5IN83B_V2_SendCommand(0x04); //POWER ON
-	DEV_Delay_ms(100);  
-	EPD_5IN83B_V2_WaitUntilIdle();        //waiting for the electronic paper IC to release the idle signal
+	    SEQ_COMMAND(0x04),             //POWER ON
+	    SEQ_DELAY(100),
+	    SEQ_BUSY,                      //waiting for the electronic paper IC to release the idle signal
 
-	EPD_5IN83B_V2_SendCommand(0X00);			//PANNEL SETTING
-	EPD_5IN83B_V2_SendData(0x0F);   //KW-3f   KWR-2F	BWROTP 0f	BWOTP 1f
+	    SEQ_COMMAND(0X00,              //PANNEL SETTING
+	        0x0F),                     //KW-3f   KWR-2F	BWROTP 0f	BWOTP 1f
 
-	EPD_5IN83B_V2_SendCommand(0x61);        	//tres			
-	EPD_5IN83B_V2_SendData (0x02);		//source 648
-	EPD_5IN83B_V2_SendData (0x88);
-	EPD_5IN83B_V2_SendData (0x01);		//gate 480
-	EPD_5IN83B_V2_SendData (0xe0);
+	    SEQ_COMMAND(0x61,              //tres
+	        0x02,                      //source 648
+	        0x88,
+	        0x01,                      //gate 480
+	        0xe0),
 
-	EPD_5IN83B_V2_SendCommand(0X15);		
-	EPD_5IN83B_V2_SendData(0x00);		
+	    SEQ_COMMAND(0X15, 0x00),
 
-	EPD_5IN83B_V2_SendCommand(0X50);			//VCOM AND DATA INTERVAL SETTING
-	EPD_5IN83B_V2_SendData(0x11);
-	EPD_5IN83B_V2_SendData(0x07);
+	    SEQ_COMMAND(0X50, 0x11, 0x07), //VCOM AND DATA INTERVAL SETTING
 
-	EPD_5IN83B_V2_SendCommand(0X60);			//TCON SETTING
-	EPD_5IN83B_V2_SendData(0x22);
+	    SEQ_COMMAND(0X60, 0x22),       //TCON SETTING
+	    SEQ_END
+	};
+	DEV_Sequence(seq, &EPD_5IN83B_V2_Ops);
 		
     return 0;
 }

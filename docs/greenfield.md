@@ -1439,6 +1439,23 @@ Independent of steps 1 to 5; either can go first.
   their source, one by one, as sequence tables plus each controller's
   quirks, each checked against its bus trace (the harness #1209 built). The
   same for the LCD controllers' init tables.
+  - **The runs, done (2026-12-11):** in the 73 vendored drivers the
+    firmware links, every run of five or more constant sends, waits and busy
+    waits is a table in the driver's own source (218 of them), read by one
+    `DEV_Sequence` (`DEV_Sequence.c`, 107 B) through the driver's own
+    functions, on the Pi and the ESP32 alike
+    (`frameos/src/drivers/waveshare/README.md` "Sequences"). Every one of
+    those drivers is held to the bus trace it had before, as written and as
+    the ESP32 build folds it (`test_epd_bus_traces.py`,
+    `epd_bus_traces.json`: 90 traces of init, clear, display, sleep and the
+    partial waveforms). The ESP32-S3 image: 3,482,848 → 3,478,784 B
+    (**−4,064**, the drivers −4,162). The LCD controllers' inits were
+    tables already (`k_st7701s_init`, `k_co5300_init`, …).
+  - Left: the quirks. What a table cannot say (a busy wait between two
+    controllers, a LUT sent from an array in a loop, a window from the
+    panel's size) is still the vendor's code, controller by controller, and
+    FrameOS's own drivers (`it8951.c`, the X4 Pro's, the SSD2677) are their
+    own.
 - [ ] **6.2 Decision: `/state` off SPIFFS.** Land the filesystem bench's
   findings in `embedded/esp32/README.md` "Scene storage" first, its write
   side included (a scene put under a tap, the erase stalls, wear), and its

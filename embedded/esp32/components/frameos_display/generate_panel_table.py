@@ -597,11 +597,11 @@ def generate(repo_root: Path, out_dir: Path) -> None:
     keys.sort(key=lambda key: (key_to_float(key)[0] or 0.0, key))
 
     variants = {}
-    # Shared driver diagnostics (DEV_Debug.c) are built with the panels, on
-    # top of this component's DEV_Config_esp.c.
-    sources: dict[Path, None] = {
-        repo_root / "frameos" / "src" / "drivers" / "waveshare" / "ePaper" / "DEV_Debug.c": None
-    }
+    # Shared driver diagnostics (DEV_Debug.c) and the sequence reader
+    # (DEV_Sequence.c) are built with the panels, on top of this component's
+    # DEV_Config_esp.c.
+    shared_dir = repo_root / "frameos" / "src" / "drivers" / "waveshare" / "ePaper"
+    sources: dict[Path, None] = {shared_dir / "DEV_Debug.c": None, shared_dir / "DEV_Sequence.c": None}
     headers: dict[Path, None] = {}
     for key in keys:
         variant = convert_waveshare_source(key)

@@ -294,6 +294,8 @@ static void EPD_7IN5_V2_TurnOnDisplay(void)
     EPD_WaitUntilIdle();
 }
 
+static const DEV_SequenceOps EPD_Ops = { EPD_SendCommand, EPD_SendData, EPD_WaitUntilIdle };
+
 /******************************************************************************
 function :	Initialize the e-Paper register
 parameter:
@@ -302,46 +304,42 @@ UBYTE EPD_7IN5_V2_Init(void)
 {
     EPD_Reset();
 
-    EPD_SendCommand(0x01);			//POWER SETTING
-	EPD_SendData(0x07);
-	EPD_SendData(0x07);    //VGH=20V,VGL=-20V
-	EPD_SendData(0x3f);		//VDH=15V
-	EPD_SendData(0x3f);		//VDL=-15V
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x01,              //POWER SETTING
+            0x07,
+            0x07,                      //VGH=20V,VGL=-20V
+            0x3f,                      //VDH=15V
+            0x3f),                     //VDL=-15V
 
-	//Enhanced display drive(Add 0x06 command)
-	EPD_SendCommand(0x06);			//Booster Soft Start
-	EPD_SendData(0x17);
-	EPD_SendData(0x17);
-	EPD_SendData(0x28);
-	EPD_SendData(0x17);
+        //Enhanced display drive(Add 0x06 command)
+        SEQ_COMMAND(0x06, 0x17, 0x17, 0x28, 0x17), //Booster Soft Start
 
-    EPD_SendCommand(0x04); //POWER ON
-    DEV_Delay_ms(100);
-    EPD_WaitUntilIdle();        //waiting for the electronic paper IC to release the idle signal
+        SEQ_COMMAND(0x04),             //POWER ON
+        SEQ_DELAY(100),
+        SEQ_BUSY,                      //waiting for the electronic paper IC to release the idle signal
 
-    EPD_SendCommand(0X00);			//PANNEL SETTING
-    EPD_SendData(0x1F);   //KW-3f   KWR-2F	BWROTP 0f	BWOTP 1f
+        SEQ_COMMAND(0X00,              //PANNEL SETTING
+            0x1F),                     //KW-3f   KWR-2F	BWROTP 0f	BWOTP 1f
 
-    EPD_SendCommand(0x61);        	//tres
-    EPD_SendData(0x03);		//source 800
-    EPD_SendData(0x20);
-    EPD_SendData(0x01);		//gate 480
-    EPD_SendData(0xE0);
+        SEQ_COMMAND(0x61,              //tres
+            0x03,                      //source 800
+            0x20,
+            0x01,                      //gate 480
+            0xE0),
 
-    EPD_SendCommand(0X15);
-    EPD_SendData(0x00);
+        SEQ_COMMAND(0X15, 0x00),
 
-    EPD_SendCommand(0X50);			//VCOM AND DATA INTERVAL SETTING
-    EPD_SendData(0x10);
-    EPD_SendData(0x07);
-	// EPD_SendCommand(0X50);
-	// EPD_SendData(0x10);
-	// EPD_SendData(0x17);
-    // EPD_SendCommand(0X52);
-	// EPD_SendData(0x03);
+        SEQ_COMMAND(0X50, 0x10, 0x07), //VCOM AND DATA INTERVAL SETTING
+        // EPD_SendCommand(0X50);
+        // EPD_SendData(0x10);
+        // EPD_SendData(0x17);
+        // EPD_SendCommand(0X52);
+        // EPD_SendData(0x03);
 
-    EPD_SendCommand(0X60);			//TCON SETTING
-    EPD_SendData(0x22);
+        SEQ_COMMAND(0X60, 0x22),       //TCON SETTING
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_Ops);
 	
     return 0;
 }
@@ -405,37 +403,30 @@ UBYTE EPD_7IN5_V2_Init2(void)
 {
     EPD_Reset();
 
-    EPD_SendCommand(0x00);  // Panel setting   
-    EPD_SendData(0x3F);
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x00, 0x3F),       // Panel setting
 
-    EPD_SendCommand(0x06);  // Booster Setting
-    EPD_SendData(0x17);  
-    EPD_SendData(0x17);
-    EPD_SendData(0x28);
-    EPD_SendData(0x18);
+        SEQ_COMMAND(0x06, 0x17, 0x17, 0x28, 0x18), // Booster Setting
 
-    EPD_SendCommand(0x50);  // VCOM and DATA interval setting    
-    EPD_SendData(0x22);
-    EPD_SendData(0x07);
+        SEQ_COMMAND(0x50, 0x22, 0x07), // VCOM and DATA interval setting
 
-    EPD_SendCommand(0x60);  // TCON setting
-    EPD_SendData(0x22);  // S-G G-S
+        SEQ_COMMAND(0x60,              // TCON setting
+            0x22),                     // S-G G-S
 
-    EPD_SendCommand(0x61);  // Resolution setting
-    EPD_SendData(0x03);//800*480
-    EPD_SendData(0x20);
-    EPD_SendData(0x01);
-    EPD_SendData(0xE0); 
+        SEQ_COMMAND(0x61,              // Resolution setting
+            0x03,                      //800*480
+            0x20,
+            0x01,
+            0xE0),
 
-    EPD_SendCommand(0x65);  // Resolution setting
-    EPD_SendData(0x00);
-    EPD_SendData(0x00);
-    EPD_SendData(0x00);
-    EPD_SendData(0x00);
+        SEQ_COMMAND(0x65, 0x00, 0x00, 0x00, 0x00), // Resolution setting
 
-    EPD_SendCommand(0x04); //POWER ON
-    DEV_Delay_ms(100);
-    EPD_WaitUntilIdle();    
+        SEQ_COMMAND(0x04),             //POWER ON
+        SEQ_DELAY(100),
+        SEQ_BUSY,
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_Ops);
 
     return 0;
 }
@@ -444,33 +435,29 @@ UBYTE EPD_7IN5_V2_Init_Fast(void)
 {
     EPD_Reset();
 
-    EPD_SendCommand(0X00);			//PANNEL SETTING
-    EPD_SendData(0x1F);   //KW-3f   KWR-2F	BWROTP 0f	BWOTP 1f
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0X00,              //PANNEL SETTING
+            0x1F),                     //KW-3f   KWR-2F	BWROTP 0f	BWOTP 1f
 
-    EPD_SendCommand(0X50);			//VCOM AND DATA INTERVAL SETTING
-	EPD_SendData(0x10);
-	EPD_SendData(0x07);
-    // EPD_SendCommand(0X50);
-	// EPD_SendData(0x10);
-	// EPD_SendData(0x17);
-    // EPD_SendCommand(0X52);
-	// EPD_SendData(0x03);
+        SEQ_COMMAND(0X50, 0x10, 0x07), //VCOM AND DATA INTERVAL SETTING
+        // EPD_SendCommand(0X50);
+        // EPD_SendData(0x10);
+        // EPD_SendData(0x17);
+        // EPD_SendCommand(0X52);
+        // EPD_SendData(0x03);
 
-    EPD_SendCommand(0x04); //POWER ON
-    DEV_Delay_ms(100);
-	EPD_WaitUntilIdle();        //waiting for the electronic paper IC to release the idle signal
+        SEQ_COMMAND(0x04),             //POWER ON
+        SEQ_DELAY(100),
+        SEQ_BUSY,                      //waiting for the electronic paper IC to release the idle signal
 
-    //Enhanced display drive(Add 0x06 command)
-    EPD_SendCommand(0x06);			//Booster Soft Start
-    EPD_SendData(0x27);
-    EPD_SendData(0x27);
-    EPD_SendData(0x18);
-    EPD_SendData(0x17);
+        //Enhanced display drive(Add 0x06 command)
+        SEQ_COMMAND(0x06, 0x27, 0x27, 0x18, 0x17), //Booster Soft Start
 
-    EPD_SendCommand(0xE0);
-    EPD_SendData(0x02);
-    EPD_SendCommand(0xE5);
-    EPD_SendData(0x5A);
+        SEQ_COMMAND(0xE0, 0x02),
+        SEQ_COMMAND(0xE5, 0x5A),
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_Ops);
 
     return 0;
 }
@@ -479,17 +466,19 @@ UBYTE EPD_7IN5_V2_Init_Partial(void)
 {
     EPD_Reset();
 
-	EPD_SendCommand(0X00);			//PANNEL SETTING
-	EPD_SendData(0x1F);   //KW-3f   KWR-2F	BWROTP 0f	BWOTP 1f
+	static const UBYTE seq[] = {
+	    SEQ_COMMAND(0X00,  //PANNEL SETTING
+	        0x1F),         //KW-3f   KWR-2F	BWROTP 0f	BWOTP 1f
 
-	EPD_SendCommand(0x04); //POWER ON
-	DEV_Delay_ms(100);
-	EPD_WaitUntilIdle();        //waiting for the electronic paper IC to release the idle signal
+	    SEQ_COMMAND(0x04), //POWER ON
+	    SEQ_DELAY(100),
+	    SEQ_BUSY,          //waiting for the electronic paper IC to release the idle signal
 
-	EPD_SendCommand(0xE0);
-	EPD_SendData(0x02);
-	EPD_SendCommand(0xE5);
-	EPD_SendData(0x6E);
+	    SEQ_COMMAND(0xE0, 0x02),
+	    SEQ_COMMAND(0xE5, 0x6E),
+	    SEQ_END
+	};
+	DEV_Sequence(seq, &EPD_Ops);
 
     return 0;
 }
@@ -601,12 +590,14 @@ void EPD_7IN5_V2_Display_Partial(UBYTE *blackimage,UDOUBLE x_start, UDOUBLE y_st
     Width =((x_end - x_start) % 8 == 0)?((x_end - x_start) / 8 ):((x_end - x_start) / 8 + 1);
     Height = y_end - y_start;
 
-    EPD_SendCommand(0x50);
-	EPD_SendData(0xA9);
-	EPD_SendData(0x07);
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x50, 0xA9, 0x07),
 
-	EPD_SendCommand(0x91);		//This command makes the display enter partial mode
-	EPD_SendCommand(0x90);		//resolution setting
+        SEQ_COMMAND(0x91), //This command makes the display enter partial mode
+        SEQ_COMMAND(0x90), //resolution setting
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_Ops);
 	EPD_SendData(x_start/256);
 	EPD_SendData(x_start%256);   //x-start    
 
@@ -634,10 +625,12 @@ parameter:
 ******************************************************************************/
 void EPD_7IN5_V2_Sleep(void)
 {
-    EPD_SendCommand(0X50);
-    EPD_SendData(0xF7);
-    EPD_SendCommand(0X02);  	//power off
-    EPD_WaitUntilIdle();
-    EPD_SendCommand(0X07);  	//deep sleep
-    EPD_SendData(0xA5);
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0X50, 0xF7),
+        SEQ_COMMAND(0X02),       //power off
+        SEQ_BUSY,
+        SEQ_COMMAND(0X07, 0xA5), //deep sleep
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_Ops);
 }

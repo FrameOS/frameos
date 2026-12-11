@@ -636,6 +636,15 @@
   A function whose address is compared, or that something outside the
   archive names, must stay out of the fold: the tool refuses any use that is
   not a call or a Nim type descriptor's.
+- A vendored e-paper driver's runs of constant sends, waits and busy waits
+  are tables in its own source, read by `DEV_Sequence` on the Pi and the
+  ESP32 alike (`frameos/src/drivers/waveshare/README.md` "Sequences";
+  `frameos/tools/epd_sequences.py` writes them into a driver copied fresh
+  from upstream). `test_epd_bus_traces.py` holds every driver the firmware
+  links to the bus trace in `epd_bus_traces.json`, as written and as folded:
+  a driver change that moves a panel's trace writes the file again and says
+  why. Never turn a driver's statements into tables at the copy step (#1209
+  was declined for that).
 - newlib's formatter and scanner are not in the image: the `printf` family
   is `fos_printf.c` (doubles through QuickJS's `js_dtoa`) and `sscanf` /
   `siscanf` are `fos_sscanf.c`, both `--wrap`s, both byte for byte newlib's

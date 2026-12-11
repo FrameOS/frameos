@@ -235,6 +235,8 @@ static void EPD_2in13_V3_SetCursor(UWORD Xstart, UWORD Ystart)
     EPD_2in13_V3_SendData((Ystart >> 8) & 0xFF);
 }
 
+static const DEV_SequenceOps EPD_2in13_V3_Ops = { EPD_2in13_V3_SendCommand, EPD_2in13_V3_SendData, EPD_2in13_V3_ReadBusy };
+
 /******************************************************************************
 function :	Initialize the e-Paper register
 parameter:
@@ -242,34 +244,34 @@ parameter:
 void EPD_2in13_V3_Init(void)
 {
 	EPD_2in13_V3_Reset();
-	DEV_Delay_ms(100);
+	static const UBYTE seq[] = {
+	    SEQ_DELAY(100),
 
-	EPD_2in13_V3_ReadBusy();   
-	EPD_2in13_V3_SendCommand(0x12);  //SWRESET
-	EPD_2in13_V3_ReadBusy();   
+	    SEQ_BUSY,
+	    SEQ_COMMAND(0x12),                   //SWRESET
+	    SEQ_BUSY,
 
-	EPD_2in13_V3_SendCommand(0x01); //Driver output control      
-	EPD_2in13_V3_SendData(0xf9);
-	EPD_2in13_V3_SendData(0x00);
-	EPD_2in13_V3_SendData(0x00);
+	    SEQ_COMMAND(0x01, 0xf9, 0x00, 0x00), //Driver output control
 
-	EPD_2in13_V3_SendCommand(0x11); //data entry mode       
-	EPD_2in13_V3_SendData(0x03);
+	    SEQ_COMMAND(0x11, 0x03),             //data entry mode
+	    SEQ_END
+	};
+	DEV_Sequence(seq, &EPD_2in13_V3_Ops);
 
 	EPD_2in13_V3_SetWindows(0, 0, EPD_2in13_V3_WIDTH-1, EPD_2in13_V3_HEIGHT-1);
 	EPD_2in13_V3_SetCursor(0, 0);
 	
-	EPD_2in13_V3_SendCommand(0x3C); //BorderWavefrom
-	EPD_2in13_V3_SendData(0x05);	
+	static const UBYTE seq2[] = {
+	    SEQ_COMMAND(0x3C, 0x05),       //BorderWavefrom
 
-	EPD_2in13_V3_SendCommand(0x21); //  Display update control
-	EPD_2in13_V3_SendData(0x00);
-	EPD_2in13_V3_SendData(0x80);	
+	    SEQ_COMMAND(0x21, 0x00, 0x80), //  Display update control
 
-	EPD_2in13_V3_SendCommand(0x18); //Read built-in temperature sensor
-	EPD_2in13_V3_SendData(0x80);	
+	    SEQ_COMMAND(0x18, 0x80),       //Read built-in temperature sensor
 
-	EPD_2in13_V3_ReadBusy();
+	    SEQ_BUSY,
+	    SEQ_END
+	};
+	DEV_Sequence(seq2, &EPD_2in13_V3_Ops);
 	EPD_2IN13_V2_LUT_by_host(WS_20_30_2IN13_V3);
 }
 
@@ -359,25 +361,18 @@ void EPD_2in13_V3_Display_Partial(UBYTE *Image)
 
 	EPD_2IN13_V2_LUT_by_host(WF_PARTIAL_2IN13_V3);
 
-	EPD_2in13_V3_SendCommand(0x37); 
-	EPD_2in13_V3_SendData(0x00);  
-	EPD_2in13_V3_SendData(0x00);  
-	EPD_2in13_V3_SendData(0x00);  
-	EPD_2in13_V3_SendData(0x00); 
-	EPD_2in13_V3_SendData(0x00);  
-	EPD_2in13_V3_SendData(0x40);  ///RAM Ping-Pong enable 
-	EPD_2in13_V3_SendData(0x00);  
-	EPD_2in13_V3_SendData(0x00);   
-	EPD_2in13_V3_SendData(0x00);  
-	EPD_2in13_V3_SendData(0x00);
+	static const UBYTE seq[] = {
+	    SEQ_COMMAND(0x37, 0x00, 0x00, 0x00, 0x00, 0x00, 0x40, 0x00, 0x00, 0x00, 0x00), ///RAM Ping-Pong enable
 
-	EPD_2in13_V3_SendCommand(0x3C); //BorderWavefrom
-	EPD_2in13_V3_SendData(0x80);	
+	    SEQ_COMMAND(0x3C, 0x80), //BorderWavefrom
 
-	EPD_2in13_V3_SendCommand(0x22); //Display Update Sequence Option
-	EPD_2in13_V3_SendData(0xC0);    // Enable clock and  Enable analog
-	EPD_2in13_V3_SendCommand(0x20);  //Activate Display Update Sequence
-	EPD_2in13_V3_ReadBusy();  
+	    SEQ_COMMAND(0x22,        //Display Update Sequence Option
+	        0xC0),               // Enable clock and  Enable analog
+	    SEQ_COMMAND(0x20),       //Activate Display Update Sequence
+	    SEQ_BUSY,
+	    SEQ_END
+	};
+	DEV_Sequence(seq, &EPD_2in13_V3_Ops);
 	
 	EPD_2in13_V3_SetWindows(0, 0, EPD_2in13_V3_WIDTH-1, EPD_2in13_V3_HEIGHT-1);
 	EPD_2in13_V3_SetCursor(0, 0);

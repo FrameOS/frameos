@@ -88,6 +88,8 @@ static void EPD_4IN0E_ReadBusyH(const char *stage)
     Debug("e-Paper busy H release\r\n");
 }
 
+static const DEV_SequenceOps EPD_4IN0E_Ops = { EPD_4IN0E_SendCommand, EPD_4IN0E_SendData, NULL };
+
 /******************************************************************************
 function :  Turn On Display
 parameter:
@@ -102,12 +104,12 @@ static void EPD_4IN0E_TurnOnDisplay(void)
 
     //Second setting 
     DEV_Debug_Log("turnOnDisplay:secondSetting", NULL);
-    EPD_4IN0E_SendCommand(0x06);
-    EPD_4IN0E_SendData(0x6F);
-    EPD_4IN0E_SendData(0x1F);
-    EPD_4IN0E_SendData(0x17);
-    EPD_4IN0E_SendData(0x27);
-    DEV_Delay_ms(200);
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x06, 0x6F, 0x1F, 0x17, 0x27),
+        SEQ_DELAY(200),
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_4IN0E_Ops);
 
     DEV_Debug_Log("turnOnDisplay:refresh", NULL);
     EPD_4IN0E_SendCommand(0x12); // DISPLAY_REFRESH
@@ -133,13 +135,11 @@ void EPD_4IN0E_Init(void)
     DEV_Delay_ms(30);
 
     DEV_Debug_Log("init:cmdh", NULL);
-    EPD_4IN0E_SendCommand(0xAA);    // CMDH
-    EPD_4IN0E_SendData(0x49);
-    EPD_4IN0E_SendData(0x55);
-    EPD_4IN0E_SendData(0x20);
-    EPD_4IN0E_SendData(0x08);
-    EPD_4IN0E_SendData(0x09);
-    EPD_4IN0E_SendData(0x18);
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0xAA, 0x49, 0x55, 0x20, 0x08, 0x09, 0x18), // CMDH
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_4IN0E_Ops);
 
     DEV_Debug_Log("init:drvPLL", NULL);
     EPD_4IN0E_SendCommand(0x01);
@@ -151,32 +151,32 @@ void EPD_4IN0E_Init(void)
     EPD_4IN0E_SendData(0x69);
 
     DEV_Debug_Log("init:powerOptimisation1", NULL);
-    EPD_4IN0E_SendCommand(0x05);
-    EPD_4IN0E_SendData(0x40);
-    EPD_4IN0E_SendData(0x1F);
-    EPD_4IN0E_SendData(0x1F);
-    EPD_4IN0E_SendData(0x2C);
+    static const UBYTE seq2[] = {
+        SEQ_COMMAND(0x05, 0x40, 0x1F, 0x1F, 0x2C),
+        SEQ_END
+    };
+    DEV_Sequence(seq2, &EPD_4IN0E_Ops);
 
     DEV_Debug_Log("init:powerOptimisation3", NULL);
-    EPD_4IN0E_SendCommand(0x08);
-    EPD_4IN0E_SendData(0x6F);
-    EPD_4IN0E_SendData(0x1F);
-    EPD_4IN0E_SendData(0x1F);
-    EPD_4IN0E_SendData(0x22);
+    static const UBYTE seq3[] = {
+        SEQ_COMMAND(0x08, 0x6F, 0x1F, 0x1F, 0x22),
+        SEQ_END
+    };
+    DEV_Sequence(seq3, &EPD_4IN0E_Ops);
 
     DEV_Debug_Log("init:powerOptimisation2", NULL);
-    EPD_4IN0E_SendCommand(0x06);
-    EPD_4IN0E_SendData(0x6F);
-    EPD_4IN0E_SendData(0x1F);
-    EPD_4IN0E_SendData(0x17);
-    EPD_4IN0E_SendData(0x17);
+    static const UBYTE seq4[] = {
+        SEQ_COMMAND(0x06, 0x6F, 0x1F, 0x17, 0x17),
+        SEQ_END
+    };
+    DEV_Sequence(seq4, &EPD_4IN0E_Ops);
 
     DEV_Debug_Log("init:boosterSoftStart", NULL);
-    EPD_4IN0E_SendCommand(0x03);
-    EPD_4IN0E_SendData(0x00);
-    EPD_4IN0E_SendData(0x54);
-    EPD_4IN0E_SendData(0x00);
-    EPD_4IN0E_SendData(0x44); 
+    static const UBYTE seq5[] = {
+        SEQ_COMMAND(0x03, 0x00, 0x54, 0x00, 0x44),
+        SEQ_END
+    };
+    DEV_Sequence(seq5, &EPD_4IN0E_Ops);
 
     DEV_Debug_Log("init:resolution", NULL);
     EPD_4IN0E_SendCommand(0x60);
@@ -192,11 +192,11 @@ void EPD_4IN0E_Init(void)
     EPD_4IN0E_SendData(0x3F);
 
     DEV_Debug_Log("init:resolutionSetting", NULL);
-    EPD_4IN0E_SendCommand(0x61);
-    EPD_4IN0E_SendData(0x01);
-    EPD_4IN0E_SendData(0x90);
-    EPD_4IN0E_SendData(0x02); 
-    EPD_4IN0E_SendData(0x58);
+    static const UBYTE seq6[] = {
+        SEQ_COMMAND(0x61, 0x01, 0x90, 0x02, 0x58),
+        SEQ_END
+    };
+    DEV_Sequence(seq6, &EPD_4IN0E_Ops);
 
     DEV_Debug_Log("init:pllControl", NULL);
     EPD_4IN0E_SendCommand(0xE3);

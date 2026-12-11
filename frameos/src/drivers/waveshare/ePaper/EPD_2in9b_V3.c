@@ -97,6 +97,8 @@ void EPD_2IN9B_V3_ReadBusy(void)
     DEV_Delay_ms(200);
 }
 
+static const DEV_SequenceOps EPD_2IN9B_V3_Ops = { EPD_2IN9B_V3_SendCommand, EPD_2IN9B_V3_SendData, EPD_2IN9B_V3_ReadBusy };
+
 /******************************************************************************
 function :	Initialize the e-Paper register
 parameter:
@@ -105,20 +107,21 @@ void EPD_2IN9B_V3_Init(void)
 {
     EPD_2IN9B_V3_Reset();
 
-    EPD_2IN9B_V3_SendCommand(0x04);  
-    EPD_2IN9B_V3_ReadBusy();//waiting for the electronic paper IC to release the idle signal
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x04),
+        SEQ_BUSY,                            //waiting for the electronic paper IC to release the idle signal
 
-    EPD_2IN9B_V3_SendCommand(0x00);//panel setting
-    EPD_2IN9B_V3_SendData(0x0f);//LUT from OTP，128x296
-    EPD_2IN9B_V3_SendData(0x89);//Temperature sensor, boost and other related timing settings
+        SEQ_COMMAND(0x00,                    //panel setting
+            0x0f,                            //LUT from OTP，128x296
+            0x89),                           //Temperature sensor, boost and other related timing settings
 
-    EPD_2IN9B_V3_SendCommand(0x61);//resolution setting
-    EPD_2IN9B_V3_SendData (0x80);
-    EPD_2IN9B_V3_SendData (0x01);
-    EPD_2IN9B_V3_SendData (0x28);
+        SEQ_COMMAND(0x61, 0x80, 0x01, 0x28), //resolution setting
 
-    EPD_2IN9B_V3_SendCommand(0X50);//VCOM AND DATA INTERVAL SETTING			
-    EPD_2IN9B_V3_SendData(0x77);//WBmode:VBDF 17|D7 VBDW 97 VBDB 57		
+        SEQ_COMMAND(0X50,                    //VCOM AND DATA INTERVAL SETTING
+            0x77),                           //WBmode:VBDF 17|D7 VBDW 97 VBDB 57
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_2IN9B_V3_Ops);
                             //WBRmode:VBDF F7 VBDW 77 VBDB 37  VBDR B7
 }
 

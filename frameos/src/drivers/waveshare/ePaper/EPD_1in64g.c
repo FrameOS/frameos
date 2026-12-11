@@ -89,19 +89,23 @@ static void EPD_1IN64G_ReadBusyH(void)
     Debug("e-Paper busy H release\r\n");
 }
 
+static const DEV_SequenceOps EPD_1IN64G_Ops = { EPD_1IN64G_SendCommand, EPD_1IN64G_SendData, EPD_1IN64G_ReadBusyH };
+
 /******************************************************************************
 function :	Turn On Display
 parameter:
 ******************************************************************************/
 static void EPD_1IN64G_TurnOnDisplay(void)
 {
-    EPD_1IN64G_SendCommand(0x12); // DISPLAY_REFRESH
-    EPD_1IN64G_SendData(0x01);
-    EPD_1IN64G_ReadBusyH();
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x12, 0x01), // DISPLAY_REFRESH
+        SEQ_BUSY,
 
-    EPD_1IN64G_SendCommand(0x02); // POWER_OFF
-    EPD_1IN64G_SendData(0X00);
-    EPD_1IN64G_ReadBusyH();
+        SEQ_COMMAND(0x02, 0X00), // POWER_OFF
+        SEQ_BUSY,
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_1IN64G_Ops);
 }
 
 /******************************************************************************
@@ -112,56 +116,34 @@ void EPD_1IN64G_Init(void)
 {
     EPD_1IN64G_Reset();
 
-    EPD_1IN64G_SendCommand(0x66);
-    EPD_1IN64G_SendData(0x49);
-    EPD_1IN64G_SendData(0x55);
-    EPD_1IN64G_SendData(0x13);
-    EPD_1IN64G_SendData(0x5D);
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x66, 0x49, 0x55, 0x13, 0x5D),
 
-    EPD_1IN64G_SendCommand(0x66);
-    EPD_1IN64G_SendData(0x49);
-    EPD_1IN64G_SendData(0x55);
+        SEQ_COMMAND(0x66, 0x49, 0x55),
 
-    EPD_1IN64G_SendCommand(0xB0);
-    EPD_1IN64G_SendData(0x03);//1 boost 20211113
+        SEQ_COMMAND(0xB0, 0x03), //1 boost 20211113
 
-    EPD_1IN64G_SendCommand(0x00);
-    EPD_1IN64G_SendData(0x4F);
-    EPD_1IN64G_SendData(0x6B);
+        SEQ_COMMAND(0x00, 0x4F, 0x6B),
 
-    EPD_1IN64G_SendCommand(0x03);
-    EPD_1IN64G_SendData(0x00);
+        SEQ_COMMAND(0x03, 0x00),
 
-    EPD_1IN64G_SendCommand(0xF0);
-    EPD_1IN64G_SendData(0xF6);
-    EPD_1IN64G_SendData(0x0D);
-    EPD_1IN64G_SendData(0x00);
-    EPD_1IN64G_SendData(0x00);
-    EPD_1IN64G_SendData(0x00);
+        SEQ_COMMAND(0xF0, 0xF6, 0x0D, 0x00, 0x00, 0x00),
 
-    //20220303
-    EPD_1IN64G_SendCommand(0x06);
-    EPD_1IN64G_SendData(0xCF);
-    EPD_1IN64G_SendData(0xDF);
-    EPD_1IN64G_SendData(0x0F);
+        //20220303
+        SEQ_COMMAND(0x06, 0xCF, 0xDF, 0x0F),
 
-    EPD_1IN64G_SendCommand(0x41);
-    EPD_1IN64G_SendData(0x00);
+        SEQ_COMMAND(0x41, 0x00),
 
-    EPD_1IN64G_SendCommand(0x50);
-    EPD_1IN64G_SendData(0x30);
+        SEQ_COMMAND(0x50, 0x30),
 
-    EPD_1IN64G_SendCommand(0x60);
-    EPD_1IN64G_SendData(0x0C); 
-    EPD_1IN64G_SendData(0x05);
+        SEQ_COMMAND(0x60, 0x0C, 0x05),
 
-    EPD_1IN64G_SendCommand(0x61);
-    EPD_1IN64G_SendData(0xA8);
-    EPD_1IN64G_SendData(0x00); 
-    EPD_1IN64G_SendData(0xA8); 
+        SEQ_COMMAND(0x61, 0xA8, 0x00, 0xA8),
 
-    EPD_1IN64G_SendCommand(0x84);
-    EPD_1IN64G_SendData(0x01);
+        SEQ_COMMAND(0x84, 0x01),
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_1IN64G_Ops);
 
 }
 
@@ -175,13 +157,16 @@ void EPD_1IN64G_Clear(UBYTE color)
     Width = (EPD_1IN64G_WIDTH % 4 == 0)? (EPD_1IN64G_WIDTH / 4 ): (EPD_1IN64G_WIDTH / 4 + 1);
     Height = EPD_1IN64G_HEIGHT;
 
-    EPD_1IN64G_SendCommand(0x68);
-    EPD_1IN64G_SendData(0x01);
-    
-    EPD_1IN64G_SendCommand(0x04);
-    EPD_1IN64G_ReadBusyH();
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x68, 0x01),
 
-    EPD_1IN64G_SendCommand(0x10);
+        SEQ_COMMAND(0x04),
+        SEQ_BUSY,
+
+        SEQ_COMMAND(0x10),
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_1IN64G_Ops);
     for (UWORD j = 0; j < Height; j++) {
         for (UWORD i = 0; i < Width; i++) {
                 EPD_1IN64G_SendData((color << 6) | (color << 4) | (color << 2) | color);
@@ -204,13 +189,16 @@ void EPD_1IN64G_Display(UBYTE *Image)
     Width = (EPD_1IN64G_WIDTH % 4 == 0)? (EPD_1IN64G_WIDTH / 4 ): (EPD_1IN64G_WIDTH / 4 + 1);
     Height = EPD_1IN64G_HEIGHT;
 
-    EPD_1IN64G_SendCommand(0x68);
-    EPD_1IN64G_SendData(0x01);
-    
-    EPD_1IN64G_SendCommand(0x04);
-    EPD_1IN64G_ReadBusyH();
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x68, 0x01),
 
-    EPD_1IN64G_SendCommand(0x10);
+        SEQ_COMMAND(0x04),
+        SEQ_BUSY,
+
+        SEQ_COMMAND(0x10),
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_1IN64G_Ops);
     for (UWORD j = 0; j < Height; j++) {
         for (UWORD i = 0; i < Width; i++) {
             EPD_1IN64G_SendData(Image[i + j * Width]);

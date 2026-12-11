@@ -101,6 +101,8 @@ static void EPD_2IN66g_TurnOnDisplay(void)
     EPD_2IN66g_ReadBusyH();
 }
 
+static const DEV_SequenceOps EPD_2IN66g_Ops = { EPD_2IN66g_SendCommand, EPD_2IN66g_SendData, EPD_2IN66g_ReadBusyH };
+
 /******************************************************************************
 function :	Initialize the e-Paper register
 parameter:
@@ -108,65 +110,49 @@ parameter:
 void EPD_2IN66g_Init(void)
 {
     EPD_2IN66g_Reset();
-    EPD_2IN66g_ReadBusyH();
+    static const UBYTE seq[] = {
+        SEQ_BUSY,
 
-    EPD_2IN66g_SendCommand(0x4D);
-    EPD_2IN66g_SendData(0x78);
+        SEQ_COMMAND(0x4D, 0x78),
 
-    EPD_2IN66g_SendCommand(0x00);	//PSR
-    EPD_2IN66g_SendData(0x0F);
-    EPD_2IN66g_SendData(0x29);
+        SEQ_COMMAND(0x00, 0x0F, 0x29),       //PSR
 
-    EPD_2IN66g_SendCommand(0x01);	//PWRR
-    EPD_2IN66g_SendData(0x07);
-    EPD_2IN66g_SendData(0x00);
+        SEQ_COMMAND(0x01, 0x07, 0x00),       //PWRR
 
-    EPD_2IN66g_SendCommand(0x03);	//POFS
-    EPD_2IN66g_SendData(0x10);
-    EPD_2IN66g_SendData(0x54);
-    EPD_2IN66g_SendData(0x44);
+        SEQ_COMMAND(0x03, 0x10, 0x54, 0x44), //POFS
 
-    EPD_2IN66g_SendCommand(0x06);	//BTST_P
-    EPD_2IN66g_SendData(0x05);
-    EPD_2IN66g_SendData(0x00);
-    EPD_2IN66g_SendData(0x3F);
-    EPD_2IN66g_SendData(0x0A);
-    EPD_2IN66g_SendData(0x25);
-    EPD_2IN66g_SendData(0x12);
-    EPD_2IN66g_SendData(0x1A); 
+        SEQ_COMMAND(0x06, 0x05, 0x00, 0x3F, 0x0A, 0x25, 0x12, 0x1A), //BTST_P
 
-    EPD_2IN66g_SendCommand(0x50);	//CDI
-    EPD_2IN66g_SendData(0x37);
+        SEQ_COMMAND(0x50, 0x37),             //CDI
 
-    EPD_2IN66g_SendCommand(0x60);	//TCON
-    EPD_2IN66g_SendData(0x02);
-    EPD_2IN66g_SendData(0x02);
+        SEQ_COMMAND(0x60, 0x02, 0x02),       //TCON
 
-    EPD_2IN66g_SendCommand(0x61); //TRES
+        SEQ_COMMAND(0x61),                   //TRES
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_2IN66g_Ops);
     EPD_2IN66g_SendData(EPD_2IN66g_WIDTH/256);		// Source_BITS_H
     EPD_2IN66g_SendData(EPD_2IN66g_WIDTH%256);		// Source_BITS_L
     EPD_2IN66g_SendData(EPD_2IN66g_HEIGHT/256);			// Gate_BITS_H
     EPD_2IN66g_SendData(EPD_2IN66g_HEIGHT%256); 		// Gate_BITS_L	
 
-    EPD_2IN66g_SendCommand(0xE7);
-    EPD_2IN66g_SendData(0x1C);
+    static const UBYTE seq2[] = {
+        SEQ_COMMAND(0xE7, 0x1C),
 
-    EPD_2IN66g_SendCommand(0xE3);	
-    EPD_2IN66g_SendData(0x22);
+        SEQ_COMMAND(0xE3, 0x22),
 
-    EPD_2IN66g_SendCommand(0xB4);
-    EPD_2IN66g_SendData(0xD0);
-    EPD_2IN66g_SendCommand(0xB5);
-    EPD_2IN66g_SendData(0x03);
+        SEQ_COMMAND(0xB4, 0xD0),
+        SEQ_COMMAND(0xB5, 0x03),
 
-    EPD_2IN66g_SendCommand(0xE9);
-    EPD_2IN66g_SendData(0x01); 
+        SEQ_COMMAND(0xE9, 0x01),
 
-    EPD_2IN66g_SendCommand(0x30);
-    EPD_2IN66g_SendData(0x08);  
+        SEQ_COMMAND(0x30, 0x08),
 
-    EPD_2IN66g_SendCommand(0x04);
-    EPD_2IN66g_ReadBusyH();
+        SEQ_COMMAND(0x04),
+        SEQ_BUSY,
+        SEQ_END
+    };
+    DEV_Sequence(seq2, &EPD_2IN66g_Ops);
 }
 
 /******************************************************************************
@@ -215,11 +201,13 @@ parameter:
 ******************************************************************************/
 void EPD_2IN66g_Sleep(void)
 {
-    EPD_2IN66g_SendCommand(0x02); // POWER_OFF
-    EPD_2IN66g_SendData(0X00);
-    EPD_2IN66g_ReadBusyH();
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x02, 0X00), // POWER_OFF
+        SEQ_BUSY,
 
-    EPD_2IN66g_SendCommand(0x07); // DEEP_SLEEP
-    EPD_2IN66g_SendData(0XA5);
+        SEQ_COMMAND(0x07, 0XA5), // DEEP_SLEEP
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_2IN66g_Ops);
 }
 

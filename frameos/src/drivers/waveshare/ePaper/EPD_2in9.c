@@ -187,18 +187,23 @@ static void EPD_2IN9_SetCursor(UWORD Xstart, UWORD Ystart)
     EPD_2IN9_SendData((Ystart >> 8) & 0xFF);
 }
 
+static const DEV_SequenceOps EPD_2IN9_Ops = { EPD_2IN9_SendCommand, EPD_2IN9_SendData, EPD_2IN9_ReadBusy };
+
 /******************************************************************************
 function :	Turn On Display
 parameter:
 ******************************************************************************/
 static void EPD_2IN9_TurnOnDisplay(void)
 {
-    EPD_2IN9_SendCommand(0x22); // DISPLAY_UPDATE_CONTROL_2
-    EPD_2IN9_SendData(0xC4);
-    EPD_2IN9_SendCommand(0x20); // MASTER_ACTIVATION
-    EPD_2IN9_SendCommand(0xFF); // TERMINATE_FRAME_READ_WRITE
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x22, 0xC4), // DISPLAY_UPDATE_CONTROL_2
+        SEQ_COMMAND(0x20),       // MASTER_ACTIVATION
+        SEQ_COMMAND(0xFF),       // TERMINATE_FRAME_READ_WRITE
 
-    EPD_2IN9_ReadBusy();
+        SEQ_BUSY,
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_2IN9_Ops);
 }
 
 /******************************************************************************
@@ -212,29 +217,28 @@ void EPD_2IN9_Init(UBYTE Mode)
     EPD_2IN9_SendCommand(0x01); // DRIVER_OUTPUT_CONTROL
     EPD_2IN9_SendData((EPD_2IN9_HEIGHT - 1) & 0xFF);
     EPD_2IN9_SendData(((EPD_2IN9_HEIGHT - 1) >> 8) & 0xFF);
-    EPD_2IN9_SendData(0x00); // GD = 0; SM = 0; TB = 0;
-	
-    EPD_2IN9_SendCommand(0x0C); // BOOSTER_SOFT_START_CONTROL
-    EPD_2IN9_SendData(0xD7);
-    EPD_2IN9_SendData(0xD6);
-    EPD_2IN9_SendData(0x9D);
-	
-    EPD_2IN9_SendCommand(0x2C); // WRITE_VCOM_REGISTER
-    EPD_2IN9_SendData(0xA8); // VCOM 7C
-	
-    EPD_2IN9_SendCommand(0x3A); // SET_DUMMY_LINE_PERIOD
-    EPD_2IN9_SendData(0x1A); // 4 dummy lines per gate
-	
-    EPD_2IN9_SendCommand(0x3B); // SET_GATE_TIME
-    EPD_2IN9_SendData(0x08); // 2us per line
-	
-    EPD_2IN9_SendCommand(0x3C); // BORDER_WAVEFORM_CONTROL
-    EPD_2IN9_SendData(0x03);                     
-    EPD_2IN9_SendCommand(0x11); // DATA_ENTRY_MODE_SETTING
-    EPD_2IN9_SendData(0x03);
+    static const UBYTE seq[] = {
+        SEQ_DATA(0x00),                      // GD = 0; SM = 0; TB = 0;
 
-    //set the look-up table register
-    EPD_2IN9_SendCommand(0x32); // WRITE_LUT_REGISTER
+        SEQ_COMMAND(0x0C, 0xD7, 0xD6, 0x9D), // BOOSTER_SOFT_START_CONTROL
+
+        SEQ_COMMAND(0x2C,                    // WRITE_VCOM_REGISTER
+            0xA8),                           // VCOM 7C
+
+        SEQ_COMMAND(0x3A,                    // SET_DUMMY_LINE_PERIOD
+            0x1A),                           // 4 dummy lines per gate
+
+        SEQ_COMMAND(0x3B,                    // SET_GATE_TIME
+            0x08),                           // 2us per line
+
+        SEQ_COMMAND(0x3C, 0x03),             // BORDER_WAVEFORM_CONTROL
+        SEQ_COMMAND(0x11, 0x03),             // DATA_ENTRY_MODE_SETTING
+
+        //set the look-up table register
+        SEQ_COMMAND(0x32),                   // WRITE_LUT_REGISTER
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_2IN9_Ops);
     if(Mode == EPD_2IN9_FULL){
         for (UWORD i = 0; i < 30; i++) {
                 EPD_2IN9_SendData(EPD_2IN9_lut_full_update[i]);

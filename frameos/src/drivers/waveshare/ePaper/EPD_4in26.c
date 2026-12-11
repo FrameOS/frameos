@@ -218,6 +218,8 @@ static void EPD_4in26_SetCursor(UWORD Xstart, UWORD Ystart)
     EPD_4in26_SendData((Ystart>>8) & 0x03);
 }
 
+static const DEV_SequenceOps EPD_4in26_Ops = { EPD_4in26_SendCommand, EPD_4in26_SendData, EPD_4in26_ReadBusy };
+
 /******************************************************************************
 function :	Initialize the e-Paper register
 parameter:
@@ -225,32 +227,33 @@ parameter:
 void EPD_4in26_Init(void)
 {
 	EPD_4in26_Reset();
-	DEV_Delay_ms(100);
+	static const UBYTE seq[] = {
+	    SEQ_DELAY(100),
 
-	EPD_4in26_ReadBusy();   
-	EPD_4in26_SendCommand(0x12);  //SWRESET
-	EPD_4in26_ReadBusy();   
-	
-	EPD_4in26_SendCommand(0x18); // use the internal temperature sensor
-	EPD_4in26_SendData(0x80);
+	    SEQ_BUSY,
+	    SEQ_COMMAND(0x12),       //SWRESET
+	    SEQ_BUSY,
 
-	EPD_4in26_SendCommand(0x0C); //set soft start     
-	EPD_4in26_SendData(0xAE);
-	EPD_4in26_SendData(0xC7);
-	EPD_4in26_SendData(0xC3);
-	EPD_4in26_SendData(0xC0);
-	EPD_4in26_SendData(0x80);
+	    SEQ_COMMAND(0x18, 0x80), // use the internal temperature sensor
 
-	EPD_4in26_SendCommand(0x01);   //      drive output control    
+	    SEQ_COMMAND(0x0C, 0xAE, 0xC7, 0xC3, 0xC0, 0x80), //set soft start
+
+	    SEQ_COMMAND(0x01),       //      drive output control
+	    SEQ_END
+	};
+	DEV_Sequence(seq, &EPD_4in26_Ops);
 	EPD_4in26_SendData((EPD_4in26_HEIGHT-1)%256); //  Y  
 	EPD_4in26_SendData((EPD_4in26_HEIGHT-1)/256); //  Y 
-	EPD_4in26_SendData(0x02);
+	static const UBYTE seq2[] = {
+	    SEQ_DATA(0x02),
 
-	EPD_4in26_SendCommand(0x3C);        // Border       Border setting 
-	EPD_4in26_SendData(0x01);
+	    SEQ_COMMAND(0x3C, 0x01), // Border       Border setting
 
-	EPD_4in26_SendCommand(0x11);        //    data  entry  mode
-	EPD_4in26_SendData(0x01);           //       X-mode  x+ y-    
+	    SEQ_COMMAND(0x11,        //    data  entry  mode
+	        0x01),               //       X-mode  x+ y-
+	    SEQ_END
+	};
+	DEV_Sequence(seq2, &EPD_4in26_Ops);
 
 	EPD_4in26_SetWindows(0, EPD_4in26_HEIGHT-1, EPD_4in26_WIDTH-1, 0);
 
@@ -262,79 +265,83 @@ void EPD_4in26_Init(void)
 void EPD_4in26_Init_Fast(void)
 {
 	EPD_4in26_Reset();
-	DEV_Delay_ms(100);
+	static const UBYTE seq[] = {
+	    SEQ_DELAY(100),
 
-	EPD_4in26_ReadBusy();   
-	EPD_4in26_SendCommand(0x12);  //SWRESET
-	EPD_4in26_ReadBusy();   
-	
-	EPD_4in26_SendCommand(0x18); // use the internal temperature sensor
-	EPD_4in26_SendData(0x80);
+	    SEQ_BUSY,
+	    SEQ_COMMAND(0x12),       //SWRESET
+	    SEQ_BUSY,
 
-	EPD_4in26_SendCommand(0x0C); //set soft start     
-	EPD_4in26_SendData(0xAE);
-	EPD_4in26_SendData(0xC7);
-	EPD_4in26_SendData(0xC3);
-	EPD_4in26_SendData(0xC0);
-	EPD_4in26_SendData(0x80);
+	    SEQ_COMMAND(0x18, 0x80), // use the internal temperature sensor
 
-	EPD_4in26_SendCommand(0x01);   //      drive output control    
+	    SEQ_COMMAND(0x0C, 0xAE, 0xC7, 0xC3, 0xC0, 0x80), //set soft start
+
+	    SEQ_COMMAND(0x01),       //      drive output control
+	    SEQ_END
+	};
+	DEV_Sequence(seq, &EPD_4in26_Ops);
 	EPD_4in26_SendData((EPD_4in26_HEIGHT-1)%256); //  Y  
 	EPD_4in26_SendData((EPD_4in26_HEIGHT-1)/256); //  Y 
-	EPD_4in26_SendData(0x02);
+	static const UBYTE seq2[] = {
+	    SEQ_DATA(0x02),
 
-	EPD_4in26_SendCommand(0x3C);        // Border       Border setting 
-	EPD_4in26_SendData(0x01);
+	    SEQ_COMMAND(0x3C, 0x01), // Border       Border setting
 
-	EPD_4in26_SendCommand(0x11);        //    data  entry  mode
-	EPD_4in26_SendData(0x01);           //       X-mode  x+ y-    
+	    SEQ_COMMAND(0x11,        //    data  entry  mode
+	        0x01),               //       X-mode  x+ y-
+	    SEQ_END
+	};
+	DEV_Sequence(seq2, &EPD_4in26_Ops);
 
 	EPD_4in26_SetWindows(0, EPD_4in26_HEIGHT-1, EPD_4in26_WIDTH-1, 0);
 
 	EPD_4in26_SetCursor(0, 0);
 
-	EPD_4in26_ReadBusy();
+	static const UBYTE seq3[] = {
+	    SEQ_BUSY,
 
-	//TEMP (1.5s)
-	EPD_4in26_SendCommand(0x1A);  
-    EPD_4in26_SendData(0x5A); 
+	    //TEMP (1.5s)
+	    SEQ_COMMAND(0x1A, 0x5A),
 
-    EPD_4in26_SendCommand(0x22);  
-    EPD_4in26_SendData(0x91); 
-    EPD_4in26_SendCommand(0x20); 
-	
-	EPD_4in26_ReadBusy();
+	    SEQ_COMMAND(0x22, 0x91),
+	    SEQ_COMMAND(0x20),
+
+	    SEQ_BUSY,
+	    SEQ_END
+	};
+	DEV_Sequence(seq3, &EPD_4in26_Ops);
 }
 
 void EPD_4in26_Init_4GRAY(void)
 {
     EPD_4in26_Reset();
-	DEV_Delay_ms(100);
+	static const UBYTE seq[] = {
+	    SEQ_DELAY(100),
 
-	EPD_4in26_ReadBusy();   
-	EPD_4in26_SendCommand(0x12);  //SWRESET
-	EPD_4in26_ReadBusy();   
-	
-	EPD_4in26_SendCommand(0x18); // use the internal temperature sensor
-	EPD_4in26_SendData(0x80);
+	    SEQ_BUSY,
+	    SEQ_COMMAND(0x12),       //SWRESET
+	    SEQ_BUSY,
 
-	EPD_4in26_SendCommand(0x0C); //set soft start     
-	EPD_4in26_SendData(0xAE);
-	EPD_4in26_SendData(0xC7);
-	EPD_4in26_SendData(0xC3);
-	EPD_4in26_SendData(0xC0);
-	EPD_4in26_SendData(0x80);
+	    SEQ_COMMAND(0x18, 0x80), // use the internal temperature sensor
 
-	EPD_4in26_SendCommand(0x01);   //      drive output control    
+	    SEQ_COMMAND(0x0C, 0xAE, 0xC7, 0xC3, 0xC0, 0x80), //set soft start
+
+	    SEQ_COMMAND(0x01),       //      drive output control
+	    SEQ_END
+	};
+	DEV_Sequence(seq, &EPD_4in26_Ops);
 	EPD_4in26_SendData((EPD_4in26_WIDTH-1)%256); //  Y  
 	EPD_4in26_SendData((EPD_4in26_WIDTH-1)/256); //  Y 
-	EPD_4in26_SendData(0x02);
+	static const UBYTE seq2[] = {
+	    SEQ_DATA(0x02),
 
-	EPD_4in26_SendCommand(0x3C);        // Border       Border setting 
-	EPD_4in26_SendData(0x01);
+	    SEQ_COMMAND(0x3C, 0x01), // Border       Border setting
 
-	EPD_4in26_SendCommand(0x11);        //    data  entry  mode
-	EPD_4in26_SendData(0x01);           //       X-mode  x+ y-    
+	    SEQ_COMMAND(0x11,        //    data  entry  mode
+	        0x01),               //       X-mode  x+ y-
+	    SEQ_END
+	};
+	DEV_Sequence(seq2, &EPD_4in26_Ops);
 
 	EPD_4in26_SetWindows(0, EPD_4in26_HEIGHT-1, EPD_4in26_WIDTH-1, 0);
 

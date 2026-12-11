@@ -157,6 +157,8 @@ static void EPD_5IN83_TurnOnDisplay(void)
     EPD_5IN83_ReadBusy();
 }
 
+static const DEV_SequenceOps EPD_5IN83_Ops = { EPD_5IN83_SendCommand, EPD_5IN83_SendData, EPD_5IN83_ReadBusy };
+
 /******************************************************************************
 function :	Initialize the e-Paper register
 parameter:
@@ -165,35 +167,28 @@ void EPD_5IN83_Init(void)
 {
     EPD_5IN83_Reset();
 
-    EPD_5IN83_SendCommand(0x01); // POWER_SETTING
-    EPD_5IN83_SendData(0x37);
-    EPD_5IN83_SendData(0x00);
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x01, 0x37, 0x00),       // POWER_SETTING
 
-    EPD_5IN83_SendCommand(0x00); // PANEL_SETTING
-    EPD_5IN83_SendData(0xCF);
-    EPD_5IN83_SendData(0x08);
+        SEQ_COMMAND(0x00, 0xCF, 0x08),       // PANEL_SETTING
 
-    EPD_5IN83_SendCommand(0x06); // BOOSTER_SOFT_START
-    EPD_5IN83_SendData(0xc7);
-    EPD_5IN83_SendData(0xcc);
-    EPD_5IN83_SendData(0x28);
+        SEQ_COMMAND(0x06, 0xc7, 0xcc, 0x28), // BOOSTER_SOFT_START
 
-    EPD_5IN83_SendCommand(0x04); // POWER_ON
-    EPD_5IN83_ReadBusy();
+        SEQ_COMMAND(0x04),                   // POWER_ON
+        SEQ_BUSY,
 
-    EPD_5IN83_SendCommand(0x30); // PLL_CONTROL
-    EPD_5IN83_SendData(0x3c);
+        SEQ_COMMAND(0x30, 0x3c),             // PLL_CONTROL
 
-    EPD_5IN83_SendCommand(0x41); // TEMPERATURE_CALIBRATION
-    EPD_5IN83_SendData(0x00);
+        SEQ_COMMAND(0x41, 0x00),             // TEMPERATURE_CALIBRATION
 
-    EPD_5IN83_SendCommand(0x50); // VCOM_AND_DATA_INTERVAL_SETTING
-    EPD_5IN83_SendData(0x77);
+        SEQ_COMMAND(0x50, 0x77),             // VCOM_AND_DATA_INTERVAL_SETTING
 
-    EPD_5IN83_SendCommand(0x60); // TCON_SETTING
-    EPD_5IN83_SendData(0x22);
+        SEQ_COMMAND(0x60, 0x22),             // TCON_SETTING
 
-    EPD_5IN83_SendCommand(0x61); // TCON_RESOLUTION
+        SEQ_COMMAND(0x61),                   // TCON_RESOLUTION
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_5IN83_Ops);
     EPD_5IN83_SendData(EPD_5IN83_WIDTH >> 8); // source 600
     EPD_5IN83_SendData(EPD_5IN83_WIDTH & 0xff);
     EPD_5IN83_SendData(EPD_5IN83_HEIGHT >> 8); // gate 448
