@@ -273,6 +273,22 @@ def test_a_runtime_settling_is_no_leak():
     assert rss_trend_issues([int(v * mb) for v in (60, 64)]) == []
 
 
+def test_a_rise_while_the_budgeted_stores_fill_is_warming_up():
+    from framebench.suites import rss_trend_issues
+    mb = 1 << 20
+    # Cloud-5, 2026-12-12: the runtime's pixie caches and recent logs filling
+    # (`heldByStores`: renderCacheBytes + recentLogBytes of a metrics sample),
+    # its resident set rising at a steady pace with them for fifteen rounds,
+    # then flat. Five rounds of that read as a leak on every run.
+    rss = [int(v * mb) for v in (81.6, 83.1, 85.9, 88.6, 91.1)]
+    filling = [int(v * mb) for v in (1.8, 2.3, 2.8, 3.4, 3.9)]
+    assert [(i['severity'], i['kind']) for i in rss_trend_issues(rss)] == [('fail', 'leak')]
+    assert [(i['severity'], i['kind']) for i in rss_trend_issues(rss, filling)] == [('note', 'rss_warming')]
+    # The stores full and the resident set still climbing: a leak.
+    full = [int(9.9 * mb)] * 5
+    assert [(i['severity'], i['kind']) for i in rss_trend_issues(rss, full)] == [('fail', 'leak')]
+
+
 def test_module_names():
     assert module_of('Raspberry Pi Zero W Rev 1.1') == 'raspberry_pi_zero_w'
     assert module_of('Raspberry Pi 5 Model B Rev 1.0\x00') == 'raspberry_pi_5'

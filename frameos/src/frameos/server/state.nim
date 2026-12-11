@@ -7,6 +7,7 @@ import mummy
 import assets/frame_web as frameWebAssets
 import frameos/types
 from frameos/config import withLiveConfigLock
+from frameos/runtime_diagnostics import noteRecentLogBytes
 
 type
   UiLogEntry* = object
@@ -166,6 +167,7 @@ proc resetUiLogs*() =
   ## start, a test's).
   globalRecentLogs = initDeque[UiLogEntry]()
   globalRecentLogBytes = 0
+  noteRecentLogBytes(0)
   globalRecentMetrics = initDeque[JsonNode]()
   globalRecentLogId = 0
 
@@ -182,6 +184,7 @@ proc storeUiLog*(entry: sink UiLogEntry) =
       while globalRecentLogs.len > MAX_RECENT_LOGS or
           (globalRecentLogBytes > MAX_RECENT_LOG_BYTES and globalRecentLogs.len > 1):
         globalRecentLogBytes -= entryBytes(globalRecentLogs.popFirst())
+      noteRecentLogBytes(globalRecentLogBytes)
       if metricEntry != nil:
         globalRecentMetrics.addLast(move(metricEntry))
         while globalRecentMetrics.len > MAX_RECENT_METRICS:
