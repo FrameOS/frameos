@@ -162,7 +162,7 @@ void fos_client_switch_begin(uint32_t since_tick);
 bool fos_client_render_in_flight(void);
 /* What a scene (app.frame) and the frame page are told: the battery's charge
  * 0..100 as the last metrics sample believed it, -1 without a battery; the
- * Wi-Fi signal in dBm, 0 when not connected. Cheap enough to ask per render. */
+ * Wi-Fi signal in dBm, 1 on no network, 0 when the chip cannot say. Cheap enough to ask per render. */
 int fos_client_battery_percent(void);
 int fos_client_wifi_rssi(void);
 

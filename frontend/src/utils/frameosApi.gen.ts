@@ -75,9 +75,10 @@ export const appInterfaceDeclarations = `interface FrameOSApp {
     /** The battery's charge from 0 to 100, on an ESP32 frame with a battery. Undefined elsewhere, so check
      * before drawing it (FrameOS 2026.11.5+; undefined before). */
     batteryPercent?: number;
-    /** The Wi-Fi signal in dBm, about -50 strong and -85 weak, on an ESP32 frame that is connected. Undefined
-     * elsewhere, so check before drawing it (FrameOS 2026.11.5+; undefined before). */
-    wifiRssi?: number;
+    /** The Wi-Fi signal in dBm, about -50 strong and -85 weak, on an ESP32 frame. Null when it is on no network
+     * (FrameOS 2026.12.3+; undefined before): draw that, not nothing. Undefined where the frame cannot tell (a
+     * Pi, the preview), so check before drawing it (FrameOS 2026.11.5+; undefined before). */
+    wifiRssi?: number | null;
     /** True on a frame with an accelerometer (the reTerminal Sticky, the Waveshare 1.75" AMOLED): frameos.accelerometer()
      * reads it, and tilt, flick, shake and orientation are heard. Undefined elsewhere (FrameOS 2026.11.17+). */
     accelerometer?: boolean;

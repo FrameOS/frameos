@@ -721,6 +721,20 @@ suite "js app runtime":
     check payload["n"].getInt() == 2
     check payload["width"].getInt() == 8
 
+  test "app.frame.wifiRssi is the signal, null on no network, undefined where the frame cannot tell":
+    let config = testConfig()
+    let logger = testLogger(config)
+    let scene = FrameScene(id: "tests/js-app-wifi".SceneId, frameConfig: config, state: %*{}, logger: logger)
+    let owner = AppRoot(nodeId: 15.NodeId, nodeName: "jsWifi", scene: scene, frameConfig: config)
+    let context = ExecutionContext(scene: scene, event: "render", payload: %*{}, hasImage: false,
+      loopIndex: 0, loopKey: ".", nextSleep: -1)
+    let runtime = newJsAppRuntime(category = "data", outputType = "string",
+      source = "export function get(app) { return String(app.frame.wifiRssi) }")
+    defer: hostWifiRssi = 0
+    for (rssi, shown) in [(0, "undefined"), (-61, "-61"), (1, "null"), (0, "undefined")]:
+      hostWifiRssi = rssi
+      check runtime.get(owner, %*{}, context).asString() == shown
+
   test "what an app hands the runtime is read off its objects, as JSON.stringify would read it":
     # docs/greenfield.md step 2.2: no JSON text between the prelude and the
     # natives; a Date, a toJSON or a bigint read as stringify reads them.

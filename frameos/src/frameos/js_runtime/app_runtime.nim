@@ -3053,6 +3053,10 @@ when defined(freertos):
   # What only the firmware knows (fos_client.c).
   proc fos_client_battery_percent(): cint {.importc, cdecl.}
   proc fos_client_wifi_rssi(): cint {.importc, cdecl.}
+else:
+  var hostWifiRssi* = 0
+    ## What a host says as the firmware does (`fos_client_wifi_rssi`): 0, the
+    ## default, for nothing to tell. The tests set it.
 
 var
   layoutWrappedSceneId*: proc(owner: FrameScene): string {.nimcall.}
@@ -3126,12 +3130,13 @@ proc jsGetAppView(ctx: ptr JSContext, which: JSValue, key: JSValue): JSValue {.n
       else:
         undef = true
     of "wifiRssi":
-      when defined(freertos):
-        let rssi = fos_client_wifi_rssi()
-        if rssi != 0:
-          result = nimIntToJS(ctx, rssi.int32)
-        else:
-          undef = true
+      # The signal in dBm, null on a frame with Wi-Fi that is on no network
+      # (the firmware's 1), undefined where the frame cannot tell.
+      let rssi = when defined(freertos): fos_client_wifi_rssi().int32 else: hostWifiRssi.int32
+      if rssi < 0:
+        result = nimIntToJS(ctx, rssi)
+      elif rssi > 0:
+        result = jsNull(ctx)
       else:
         undef = true
     of "scenes":
