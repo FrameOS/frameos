@@ -139,3 +139,12 @@ bool fos_store_find_key(const char *json, size_t len, const char *key, const cha
     }
     return false;
 }
+
+int fos_store_origin_find(const fos_store_origin_t *rows, int count, const char *id, double hash)
+{
+    if (rows == NULL || id == NULL || !(hash >= 0)) return -1;
+    for (int i = 0; i < count; i++) {
+        if (rows[i].hash == hash && strcmp(rows[i].id, id) == 0) return i;
+    }
+    return -1;
+}

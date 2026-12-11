@@ -136,5 +136,28 @@ int main(void)
     assert(!fos_store_find_key(NULL, 0, "scene", &v, &vl));
 
     puts("fos_store_scan: ok");
+    /* A scan reads a scene again only when no row of the last says what it
+     * holds: found by id and hash, a scene from no store too. */
+    {
+        fos_store_origin_t rows[3];
+        memset(rows, 0, sizeof(rows));
+        snprintf(rows[0].id, sizeof(rows[0].id), "clock");
+        rows[0].hash = 1234;
+        snprintf(rows[1].id, sizeof(rows[1].id), "from-store");
+        rows[1].hash = 99;
+        snprintf(rows[1].store, sizeof(rows[1].store), "7f0c");
+        rows[1].v = 3;
+        snprintf(rows[2].id, sizeof(rows[2].id), "unread");
+        rows[2].hash = -1; /* its read failed: no answer for it */
+        assert(fos_store_origin_find(rows, 3, "clock", 1234) == 0);         /* from no store, kept */
+        assert(fos_store_origin_find(rows, 3, "from-store", 99) == 1);
+        assert(fos_store_origin_find(rows, 3, "clock", 1235) == -1);        /* its bytes changed */
+        assert(fos_store_origin_find(rows, 3, "other", 1234) == -1);        /* another scene, same hash */
+        assert(fos_store_origin_find(rows, 3, "unread", -1) == -1);         /* never a failed read */
+        assert(fos_store_origin_find(rows, 3, "clock", -1) == -1);          /* the index gave no hash */
+        assert(fos_store_origin_find(rows, 0, "clock", 1234) == -1);
+        assert(fos_store_origin_find(NULL, 3, "clock", 1234) == -1);
+    }
+
     return 0;
 }
