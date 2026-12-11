@@ -5,6 +5,5 @@
   "image": "./image.jpg",
   "imageWidth": 720,
   "imageHeight": 1280,
-  "scenes": "./scenes.json",
-  "frameosVersion": "2026.12.3"
+  "scenes": "./scenes.json"
 }

@@ -277,7 +277,7 @@ export function standaloneMaxScenes(release: string | null | undefined): number 
 }
 
 /**
- * The scenes as the release the flasher writes reads them. Most samples are
+ * The scenes as the release the flasher writes reads them. A sample can be
  * one app (`"app"`, no nodes: docs/scene-apps.md), which a firmware from
  * before `SCENE_APP_FIRST_RUNTIME` reads as a scene with nothing in it: such a
  * release, and one the listing does not name, is sent the graph each stands

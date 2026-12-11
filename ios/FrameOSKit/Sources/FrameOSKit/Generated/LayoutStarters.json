@@ -93,7 +93,6 @@
           "persist": "disk"
         }
       ],
-      "app": "beos",
       "apps": {
         "beos": {
           "name": "BeOS",
@@ -115,7 +114,65 @@
             "keyDown"
           ]
         }
-      }
+      },
+      "nodes": [
+        {
+          "id": "render-event",
+          "type": "event",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render"
+          }
+        },
+        {
+          "id": "chrome",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": -190
+          },
+          "data": {
+            "keyword": "beos",
+            "config": {}
+          }
+        },
+        {
+          "id": "draw",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render/image",
+            "config": {
+              "placement": "stretch",
+              "blendMode": "normal"
+            }
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "render-to-draw",
+          "type": "appNodeEdge",
+          "source": "render-event",
+          "target": "draw",
+          "sourceHandle": "next",
+          "targetHandle": "prev"
+        },
+        {
+          "id": "chrome-to-draw",
+          "type": "codeNodeEdge",
+          "source": "chrome",
+          "target": "draw",
+          "sourceHandle": "fieldOutput",
+          "targetHandle": "fieldInput/image"
+        }
+      ]
     }
   },
   {
@@ -196,7 +253,6 @@
           "persist": "disk"
         }
       ],
-      "app": "classicMac",
       "apps": {
         "classicMac": {
           "name": "Classic Mac",
@@ -218,7 +274,65 @@
             "keyDown"
           ]
         }
-      }
+      },
+      "nodes": [
+        {
+          "id": "render-event",
+          "type": "event",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render"
+          }
+        },
+        {
+          "id": "chrome",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": -190
+          },
+          "data": {
+            "keyword": "classicMac",
+            "config": {}
+          }
+        },
+        {
+          "id": "draw",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render/image",
+            "config": {
+              "placement": "stretch",
+              "blendMode": "normal"
+            }
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "render-to-draw",
+          "type": "appNodeEdge",
+          "source": "render-event",
+          "target": "draw",
+          "sourceHandle": "next",
+          "targetHandle": "prev"
+        },
+        {
+          "id": "chrome-to-draw",
+          "type": "codeNodeEdge",
+          "source": "chrome",
+          "target": "draw",
+          "sourceHandle": "fieldOutput",
+          "targetHandle": "fieldInput/image"
+        }
+      ]
     }
   },
   {
@@ -291,7 +405,6 @@
           "persist": "disk"
         }
       ],
-      "app": "commander",
       "apps": {
         "commander": {
           "name": "Commander",
@@ -313,7 +426,65 @@
             "keyDown"
           ]
         }
-      }
+      },
+      "nodes": [
+        {
+          "id": "render-event",
+          "type": "event",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render"
+          }
+        },
+        {
+          "id": "chrome",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": -190
+          },
+          "data": {
+            "keyword": "commander",
+            "config": {}
+          }
+        },
+        {
+          "id": "draw",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render/image",
+            "config": {
+              "placement": "stretch",
+              "blendMode": "normal"
+            }
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "render-to-draw",
+          "type": "appNodeEdge",
+          "source": "render-event",
+          "target": "draw",
+          "sourceHandle": "next",
+          "targetHandle": "prev"
+        },
+        {
+          "id": "chrome-to-draw",
+          "type": "codeNodeEdge",
+          "source": "chrome",
+          "target": "draw",
+          "sourceHandle": "fieldOutput",
+          "targetHandle": "fieldInput/image"
+        }
+      ]
     }
   },
   {
@@ -406,7 +577,6 @@
           "persist": "disk"
         }
       ],
-      "app": "macos",
       "apps": {
         "macos": {
           "name": "macOS",
@@ -428,7 +598,65 @@
             "keyDown"
           ]
         }
-      }
+      },
+      "nodes": [
+        {
+          "id": "render-event",
+          "type": "event",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render"
+          }
+        },
+        {
+          "id": "chrome",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": -190
+          },
+          "data": {
+            "keyword": "macos",
+            "config": {}
+          }
+        },
+        {
+          "id": "draw",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render/image",
+            "config": {
+              "placement": "stretch",
+              "blendMode": "normal"
+            }
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "render-to-draw",
+          "type": "appNodeEdge",
+          "source": "render-event",
+          "target": "draw",
+          "sourceHandle": "next",
+          "targetHandle": "prev"
+        },
+        {
+          "id": "chrome-to-draw",
+          "type": "codeNodeEdge",
+          "source": "chrome",
+          "target": "draw",
+          "sourceHandle": "fieldOutput",
+          "targetHandle": "fieldInput/image"
+        }
+      ]
     }
   },
   {
@@ -509,7 +737,6 @@
           "persist": "disk"
         }
       ],
-      "app": "nextstep",
       "apps": {
         "nextstep": {
           "name": "NeXTSTEP",
@@ -531,7 +758,65 @@
             "keyDown"
           ]
         }
-      }
+      },
+      "nodes": [
+        {
+          "id": "render-event",
+          "type": "event",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render"
+          }
+        },
+        {
+          "id": "chrome",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": -190
+          },
+          "data": {
+            "keyword": "nextstep",
+            "config": {}
+          }
+        },
+        {
+          "id": "draw",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render/image",
+            "config": {
+              "placement": "stretch",
+              "blendMode": "normal"
+            }
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "render-to-draw",
+          "type": "appNodeEdge",
+          "source": "render-event",
+          "target": "draw",
+          "sourceHandle": "next",
+          "targetHandle": "prev"
+        },
+        {
+          "id": "chrome-to-draw",
+          "type": "codeNodeEdge",
+          "source": "chrome",
+          "target": "draw",
+          "sourceHandle": "fieldOutput",
+          "targetHandle": "fieldInput/image"
+        }
+      ]
     }
   },
   {
@@ -684,7 +969,6 @@
           "persist": "disk"
         }
       ],
-      "app": "omarchy",
       "apps": {
         "omarchy": {
           "name": "Omarchy",
@@ -706,7 +990,65 @@
             "keyDown"
           ]
         }
-      }
+      },
+      "nodes": [
+        {
+          "id": "render-event",
+          "type": "event",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render"
+          }
+        },
+        {
+          "id": "chrome",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": -190
+          },
+          "data": {
+            "keyword": "omarchy",
+            "config": {}
+          }
+        },
+        {
+          "id": "draw",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render/image",
+            "config": {
+              "placement": "stretch",
+              "blendMode": "normal"
+            }
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "render-to-draw",
+          "type": "appNodeEdge",
+          "source": "render-event",
+          "target": "draw",
+          "sourceHandle": "next",
+          "targetHandle": "prev"
+        },
+        {
+          "id": "chrome-to-draw",
+          "type": "codeNodeEdge",
+          "source": "chrome",
+          "target": "draw",
+          "sourceHandle": "fieldOutput",
+          "targetHandle": "fieldInput/image"
+        }
+      ]
     }
   },
   {
@@ -803,7 +1145,6 @@
           "persist": "disk"
         }
       ],
-      "app": "os2warp",
       "apps": {
         "os2warp": {
           "name": "OS/2 Warp",
@@ -825,7 +1166,65 @@
             "keyDown"
           ]
         }
-      }
+      },
+      "nodes": [
+        {
+          "id": "render-event",
+          "type": "event",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render"
+          }
+        },
+        {
+          "id": "chrome",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": -190
+          },
+          "data": {
+            "keyword": "os2warp",
+            "config": {}
+          }
+        },
+        {
+          "id": "draw",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render/image",
+            "config": {
+              "placement": "stretch",
+              "blendMode": "normal"
+            }
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "render-to-draw",
+          "type": "appNodeEdge",
+          "source": "render-event",
+          "target": "draw",
+          "sourceHandle": "next",
+          "targetHandle": "prev"
+        },
+        {
+          "id": "chrome-to-draw",
+          "type": "codeNodeEdge",
+          "source": "chrome",
+          "target": "draw",
+          "sourceHandle": "fieldOutput",
+          "targetHandle": "fieldInput/image"
+        }
+      ]
     }
   },
   {
@@ -888,7 +1287,6 @@
           "persist": "disk"
         }
       ],
-      "app": "tiling",
       "apps": {
         "tiling": {
           "name": "Tiling",
@@ -908,7 +1306,65 @@
           },
           "origin": "tiling"
         }
-      }
+      },
+      "nodes": [
+        {
+          "id": "render-event",
+          "type": "event",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render"
+          }
+        },
+        {
+          "id": "chrome",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": -190
+          },
+          "data": {
+            "keyword": "tiling",
+            "config": {}
+          }
+        },
+        {
+          "id": "draw",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render/image",
+            "config": {
+              "placement": "stretch",
+              "blendMode": "normal"
+            }
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "render-to-draw",
+          "type": "appNodeEdge",
+          "source": "render-event",
+          "target": "draw",
+          "sourceHandle": "next",
+          "targetHandle": "prev"
+        },
+        {
+          "id": "chrome-to-draw",
+          "type": "codeNodeEdge",
+          "source": "chrome",
+          "target": "draw",
+          "sourceHandle": "fieldOutput",
+          "targetHandle": "fieldInput/image"
+        }
+      ]
     }
   },
   {
@@ -997,7 +1453,6 @@
           "persist": "disk"
         }
       ],
-      "app": "windows98",
       "apps": {
         "windows98": {
           "name": "Windows 98",
@@ -1022,6 +1477,64 @@
           ]
         }
       },
+      "nodes": [
+        {
+          "id": "render-event",
+          "type": "event",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render"
+          }
+        },
+        {
+          "id": "chrome",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": -190
+          },
+          "data": {
+            "keyword": "windows98",
+            "config": {}
+          }
+        },
+        {
+          "id": "draw",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render/image",
+            "config": {
+              "placement": "stretch",
+              "blendMode": "normal"
+            }
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "render-to-draw",
+          "type": "appNodeEdge",
+          "source": "render-event",
+          "target": "draw",
+          "sourceHandle": "next",
+          "targetHandle": "prev"
+        },
+        {
+          "id": "chrome-to-draw",
+          "type": "codeNodeEdge",
+          "source": "chrome",
+          "target": "draw",
+          "sourceHandle": "fieldOutput",
+          "targetHandle": "fieldInput/image"
+        }
+      ],
       "description": null
     }
   },
@@ -1066,7 +1579,6 @@
           "persist": "disk"
         }
       ],
-      "app": "bottomBar",
       "apps": {
         "bottomBar": {
           "name": "Bottom bar",
@@ -1086,7 +1598,65 @@
           },
           "origin": "bottomBar"
         }
-      }
+      },
+      "nodes": [
+        {
+          "id": "render-event",
+          "type": "event",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render"
+          }
+        },
+        {
+          "id": "chrome",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": -190
+          },
+          "data": {
+            "keyword": "bottomBar",
+            "config": {}
+          }
+        },
+        {
+          "id": "draw",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render/image",
+            "config": {
+              "placement": "stretch",
+              "blendMode": "normal"
+            }
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "render-to-draw",
+          "type": "appNodeEdge",
+          "source": "render-event",
+          "target": "draw",
+          "sourceHandle": "next",
+          "targetHandle": "prev"
+        },
+        {
+          "id": "chrome-to-draw",
+          "type": "codeNodeEdge",
+          "source": "chrome",
+          "target": "draw",
+          "sourceHandle": "fieldOutput",
+          "targetHandle": "fieldInput/image"
+        }
+      ]
     }
   },
   {
@@ -1174,7 +1744,6 @@
           "persist": "disk"
         }
       ],
-      "app": "eReader",
       "apps": {
         "eReader": {
           "name": "E-reader",
@@ -1193,7 +1762,65 @@
             "app.tsx": "// An e-reader's page around the scene it wraps: the scene's name, the clock and\n// the battery along the top, the scene on the page between margins, and a\n// footer with where it is in the frame's list and how much of the day is left,\n// over a line that fills as the day goes. Tap the name for the scene list, the\n// clock or the battery for the frame's page, and the footer's left or right\n// half for the scene before or after, as a page is turned.\nconst pad = (n) => String(n).padStart(2, '0')\nconst on = (value) => value === true || value === 'true'\nconst DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']\nconst MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']\n\nconst SWITCHER = 'system/sceneSwitcher'\n\n// Paper, sepia and night; a panel without color has paper and night alone.\nconst PAGES = {\n  paper: { page: '#ffffff', ink: '#111111', faint: '#6b6b6b', rule: '#c8c8c8' },\n  sepia: { page: '#f4ecd8', ink: '#5b4636', faint: '#8a7660', rule: '#d6c6a4' },\n  night: { page: '#000000', ink: '#e8e8e8', faint: '#9a9a9a', rule: '#4a4a4a' },\n}\nconst MONO = {\n  paper: { page: '#ffffff', ink: '#000000', faint: '#000000', rule: '#000000' },\n  night: { page: '#000000', ink: '#ffffff', faint: '#ffffff', rule: '#ffffff' },\n}\n\nfunction clock(now, twentyFour) {\n  if (twentyFour) return `${pad(now.getHours())}:${pad(now.getMinutes())}`\n  return `${now.getHours() % 12 || 12}:${pad(now.getMinutes())} ${now.getHours() < 12 ? 'AM' : 'PM'}`\n}\n\n// Three bars for the Wi-Fi signal, nothing on a frame that cannot tell.\nfunction Wifi({ rssi, color }) {\n  if (typeof rssi !== 'number') return null\n  const level = rssi >= -60 ? 3 : rssi >= -72 ? 2 : 1\n  return (\n    <svg viewBox=\"0 0 14 10\" className=\"w-[3.2vh] h-[2.3vh]\">\n      {[0, 1, 2].map((i) => (\n        <rect x={i * 5} y={6 - i * 3} width=\"3.4\" height={4 + i * 3} fill={color} fillOpacity={i < level ? 1 : 0.25} />\n      ))}\n    </svg>\n  )\n}\n\nfunction Battery({ percent, color }) {\n  if (typeof percent !== 'number') return null\n  return (\n    <div className=\"flex items-center gap-[0.6vh]\">\n      <svg viewBox=\"0 0 24 12\" className=\"w-[4.4vh] h-[2.2vh]\">\n        <rect x=\"0.75\" y=\"0.75\" width=\"20\" height=\"10.5\" rx=\"1.5\" fill=\"none\" stroke={color} strokeWidth=\"1.5\" />\n        <rect x=\"2.5\" y=\"2.5\" width={Math.max(1, (16.5 * Math.min(100, percent)) / 100)} height=\"7\" fill={color} />\n        <rect x=\"21.5\" y=\"3.5\" width=\"2\" height=\"5\" fill={color} />\n      </svg>\n      <span>{`${percent}%`}</span>\n    </div>\n  )\n}\n\n// Where the scene is in the frame's list, where the host says.\nfunction placeOf(app) {\n  const scenes = Array.isArray(app.frame.scenes) ? app.frame.scenes : null\n  if (!scenes || app.frame.systemScene === true) return null\n  const at = scenes.findIndex((scene) => scene.id === app.frame.sceneId)\n  return at < 0 ? null : { at: at + 1, of: scenes.length }\n}\n\nexport function get(app) {\n  // A scene that asks for the whole panel (its \"Full screen\" setting) gets it.\n  if (app.frame.fullScreen) return <yield />\n  const look = String(app.state.page || 'paper')\n  const mono = app.frame.color === false\n  const c = (mono ? MONO : PAGES)[look] || (mono ? MONO : PAGES).paper\n  const margin = { narrow: 2, normal: 4.5, wide: 8 }[String(app.state.margins)] ?? 4.5\n  const showClock = on(app.state.showClock)\n  const now = new Date()\n  // The clock changes on the minute; without it the page waits for the scene.\n  if (showClock) frameos.setNextSleep(60 - now.getSeconds())\n\n  const name = app.frame.sceneId === SWITCHER ? 'Library' : app.frame.sceneName || 'FrameOS'\n  const place = placeOf(app)\n  const minutes = now.getHours() * 60 + now.getMinutes()\n  const share = minutes / 1440\n  const left = 1440 - minutes\n  const leftText = left >= 60 ? `${Math.floor(left / 60)} h ${left % 60} min left in day` : `${left} min left in day`\n  const where = place\n    ? `Scene ${place.at} of ${place.of} · ${Math.round((place.at / place.of) * 100)}%`\n    : `${DAYS[now.getDay()]}, ${now.getDate()} ${MONTHS[now.getMonth()]}`\n\n  return (\n    <div className={`flex flex-col w-full h-full bg-[${c.page}] text-[${c.ink}]`}>\n      <div className={`flex items-center h-[8vh] px-[${margin}vw] gap-[2vw] text-[2.6vh]`}>\n        <div className=\"flex flex-1 basis-0 min-w-0 h-full items-center\" onClick={() => frameos.dispatch('sceneSwitcher', { swap: true })}>\n          <span className=\"truncate font-serif font-bold\">{name}</span>\n        </div>\n        <div\n          className=\"flex flex-1 basis-0 min-w-0 h-full items-center justify-center\"\n          onClick={() => frameos.dispatch('sceneSettings', { page: 'frame' })}\n        >\n          {showClock ? <span className=\"font-bold whitespace-nowrap\">{clock(now, on(app.state.twentyFourHour))}</span> : null}\n        </div>\n        <div\n          className=\"flex flex-1 basis-0 min-w-0 h-full items-center justify-end gap-[1.5vh]\"\n          onClick={() => frameos.dispatch('sceneSettings', { page: 'frame' })}\n        >\n          <Wifi rssi={app.frame.wifiRssi} color={c.ink} />\n          <Battery percent={app.frame.batteryPercent} color={c.ink} />\n        </div>\n      </div>\n      <div className={`flex flex-col flex-1 min-h-0 px-[${margin}vw] py-[1vh]`}>\n        <yield />\n      </div>\n      <div className={`flex items-center h-[6.5vh] px-[${margin}vw] gap-[2vw] text-[2.3vh] text-[${c.faint}]`}>\n        <div\n          className=\"flex flex-1 basis-0 min-w-0 h-full items-center\"\n          onClick={() => frameos.dispatch('setCurrentScene', { direction: 'prev' })}\n        >\n          <span className=\"truncate\">{where}</span>\n        </div>\n        <div\n          className=\"flex flex-1 basis-0 min-w-0 h-full items-center justify-end\"\n          onClick={() => frameos.dispatch('setCurrentScene', { direction: 'next' })}\n        >\n          <span className=\"truncate\">{leftText}</span>\n        </div>\n      </div>\n      {on(app.state.showProgress) ? (\n        <div className={`flex items-center h-[2.5vh] px-[${margin}vw] pb-[1.2vh]`}>\n          <div className={`relative flex-1 h-[0.5vh] bg-[${c.rule}]`}>\n            <div className={`absolute left-0 top-0 h-full w-[${Math.round(share * 1000) / 10}%] bg-[${c.ink}]`} />\n          </div>\n        </div>\n      ) : null}\n    </div>\n  )\n}\n"
           }
         }
-      }
+      },
+      "nodes": [
+        {
+          "id": "render-event",
+          "type": "event",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render"
+          }
+        },
+        {
+          "id": "chrome",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": -190
+          },
+          "data": {
+            "keyword": "eReader",
+            "config": {}
+          }
+        },
+        {
+          "id": "draw",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render/image",
+            "config": {
+              "placement": "stretch",
+              "blendMode": "normal"
+            }
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "render-to-draw",
+          "type": "appNodeEdge",
+          "source": "render-event",
+          "target": "draw",
+          "sourceHandle": "next",
+          "targetHandle": "prev"
+        },
+        {
+          "id": "chrome-to-draw",
+          "type": "codeNodeEdge",
+          "source": "chrome",
+          "target": "draw",
+          "sourceHandle": "fieldOutput",
+          "targetHandle": "fieldInput/image"
+        }
+      ]
     }
   },
   {
@@ -1237,7 +1864,6 @@
           "persist": "disk"
         }
       ],
-      "app": "frontPage",
       "apps": {
         "frontPage": {
           "name": "Front page",
@@ -1257,7 +1883,65 @@
           },
           "origin": "frontPage"
         }
-      }
+      },
+      "nodes": [
+        {
+          "id": "render-event",
+          "type": "event",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render"
+          }
+        },
+        {
+          "id": "chrome",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": -190
+          },
+          "data": {
+            "keyword": "frontPage",
+            "config": {}
+          }
+        },
+        {
+          "id": "draw",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render/image",
+            "config": {
+              "placement": "stretch",
+              "blendMode": "normal"
+            }
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "render-to-draw",
+          "type": "appNodeEdge",
+          "source": "render-event",
+          "target": "draw",
+          "sourceHandle": "next",
+          "targetHandle": "prev"
+        },
+        {
+          "id": "chrome-to-draw",
+          "type": "codeNodeEdge",
+          "source": "chrome",
+          "target": "draw",
+          "sourceHandle": "fieldOutput",
+          "targetHandle": "fieldInput/image"
+        }
+      ]
     }
   },
   {
@@ -1317,7 +2001,6 @@
           "persist": "disk"
         }
       ],
-      "app": "galleryWall",
       "apps": {
         "galleryWall": {
           "name": "Gallery wall",
@@ -1337,7 +2020,65 @@
           },
           "origin": "galleryWall"
         }
-      }
+      },
+      "nodes": [
+        {
+          "id": "render-event",
+          "type": "event",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render"
+          }
+        },
+        {
+          "id": "chrome",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": -190
+          },
+          "data": {
+            "keyword": "galleryWall",
+            "config": {}
+          }
+        },
+        {
+          "id": "draw",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render/image",
+            "config": {
+              "placement": "stretch",
+              "blendMode": "normal"
+            }
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "render-to-draw",
+          "type": "appNodeEdge",
+          "source": "render-event",
+          "target": "draw",
+          "sourceHandle": "next",
+          "targetHandle": "prev"
+        },
+        {
+          "id": "chrome-to-draw",
+          "type": "codeNodeEdge",
+          "source": "chrome",
+          "target": "draw",
+          "sourceHandle": "fieldOutput",
+          "targetHandle": "fieldInput/image"
+        }
+      ]
     }
   },
   {
@@ -1389,7 +2130,6 @@
           "persist": "disk"
         }
       ],
-      "app": "polaroid",
       "apps": {
         "polaroid": {
           "name": "Polaroid",
@@ -1409,7 +2149,65 @@
           },
           "origin": "polaroid"
         }
-      }
+      },
+      "nodes": [
+        {
+          "id": "render-event",
+          "type": "event",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render"
+          }
+        },
+        {
+          "id": "chrome",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": -190
+          },
+          "data": {
+            "keyword": "polaroid",
+            "config": {}
+          }
+        },
+        {
+          "id": "draw",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render/image",
+            "config": {
+              "placement": "stretch",
+              "blendMode": "normal"
+            }
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "render-to-draw",
+          "type": "appNodeEdge",
+          "source": "render-event",
+          "target": "draw",
+          "sourceHandle": "next",
+          "targetHandle": "prev"
+        },
+        {
+          "id": "chrome-to-draw",
+          "type": "codeNodeEdge",
+          "source": "chrome",
+          "target": "draw",
+          "sourceHandle": "fieldOutput",
+          "targetHandle": "fieldInput/image"
+        }
+      ]
     }
   },
   {
@@ -1627,7 +2425,64 @@
           ]
         }
       ],
-      "app": "reterminalLayout",
+      "nodes": [
+        {
+          "id": "render",
+          "type": "event",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render"
+          }
+        },
+        {
+          "id": "layout",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": -190
+          },
+          "data": {
+            "keyword": "reterminalLayout",
+            "config": {}
+          }
+        },
+        {
+          "id": "draw",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render/image",
+            "config": {
+              "placement": "stretch",
+              "blendMode": "normal"
+            }
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "render-draw",
+          "type": "appNodeEdge",
+          "source": "render",
+          "target": "draw",
+          "sourceHandle": "next",
+          "targetHandle": "prev"
+        },
+        {
+          "id": "layout-draw",
+          "type": "codeNodeEdge",
+          "source": "layout",
+          "target": "draw",
+          "sourceHandle": "fieldOutput",
+          "targetHandle": "fieldInput/image"
+        }
+      ],
       "apps": {
         "reterminalLayout": {
           "name": "reTerminal",
@@ -1798,7 +2653,64 @@
           ]
         }
       ],
-      "app": "stickyLayout",
+      "nodes": [
+        {
+          "id": "render",
+          "type": "event",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render"
+          }
+        },
+        {
+          "id": "layout",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": -190
+          },
+          "data": {
+            "keyword": "stickyLayout",
+            "config": {}
+          }
+        },
+        {
+          "id": "draw",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render/image",
+            "config": {
+              "placement": "stretch",
+              "blendMode": "normal"
+            }
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "render-draw",
+          "type": "appNodeEdge",
+          "source": "render",
+          "target": "draw",
+          "sourceHandle": "next",
+          "targetHandle": "prev"
+        },
+        {
+          "id": "layout-draw",
+          "type": "codeNodeEdge",
+          "source": "layout",
+          "target": "draw",
+          "sourceHandle": "fieldOutput",
+          "targetHandle": "fieldInput/image"
+        }
+      ],
       "apps": {
         "stickyLayout": {
           "name": "reTerminal Sticky",
@@ -1866,7 +2778,6 @@
           ]
         }
       ],
-      "app": "sideRail",
       "apps": {
         "sideRail": {
           "name": "Side rail",
@@ -1886,7 +2797,65 @@
           },
           "origin": "sideRail"
         }
-      }
+      },
+      "nodes": [
+        {
+          "id": "render-event",
+          "type": "event",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render"
+          }
+        },
+        {
+          "id": "chrome",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": -190
+          },
+          "data": {
+            "keyword": "sideRail",
+            "config": {}
+          }
+        },
+        {
+          "id": "draw",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render/image",
+            "config": {
+              "placement": "stretch",
+              "blendMode": "normal"
+            }
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "render-to-draw",
+          "type": "appNodeEdge",
+          "source": "render-event",
+          "target": "draw",
+          "sourceHandle": "next",
+          "targetHandle": "prev"
+        },
+        {
+          "id": "chrome-to-draw",
+          "type": "codeNodeEdge",
+          "source": "chrome",
+          "target": "draw",
+          "sourceHandle": "fieldOutput",
+          "targetHandle": "fieldInput/image"
+        }
+      ]
     }
   },
   {
@@ -1956,7 +2925,6 @@
           "persist": "disk"
         }
       ],
-      "app": "teletext",
       "apps": {
         "teletext": {
           "name": "Teletext",
@@ -1975,7 +2943,65 @@
             "app.tsx": "// A teletext page around the scene it wraps: the header row with the page\n// number, the service's name, the date and the clock; a double-height band with\n// the scene's name; and the four Fastext links along the bottom. Red and green\n// go to the scene before and after, yellow to the index (the scene list), cyan\n// to the scene's settings, and the clock to the frame's page. The page number\n// is the scene's place in the frame's list (P101 the first), P100 the index.\n//\n// Eight colors, as a teletext set has: on color e-paper the cyan and magenta it\n// cannot show are white, and a black-and-white or grey panel draws it in white\n// on black with a shape by each link, as the keys on a remote have.\nconst pad = (n) => String(n).padStart(2, '0')\nconst on = (value) => value === true || value === 'true'\nconst DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']\nconst MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']\n\nconst SWITCHER = 'system/sceneSwitcher'\nconst SETTINGS = 'system/sceneSettings'\n\nconst TELETEXT = {\n  black: '#000000', red: '#ff0000', green: '#00ff00', yellow: '#ffff00',\n  blue: '#0000ff', magenta: '#ff00ff', cyan: '#00ffff', white: '#ffffff',\n}\n\n// The colors a panel can show: all eight on a screen; the six inks of color\n// e-paper; white alone on a panel without color.\nfunction palette(app) {\n  if (app.frame.color === false) {\n    const white = TELETEXT.white\n    return { ...TELETEXT, red: white, green: white, yellow: white, blue: white, magenta: white, cyan: white, mono: true }\n  }\n  if (app.frame.paper) return { ...TELETEXT, cyan: TELETEXT.white, magenta: TELETEXT.red, mono: false }\n  return { ...TELETEXT, mono: false }\n}\n\n// A three-digit page for any scene: its place in the frame's list where the\n// host says, otherwise a number of its own made from its id.\nfunction pageOf(app, id) {\n  if (id === SWITCHER) return 100\n  if (typeof id === 'string' && id.startsWith(SETTINGS)) return 199\n  const scenes = Array.isArray(app.frame.scenes) ? app.frame.scenes : null\n  const at = scenes ? scenes.findIndex((scene) => scene.id === id) : -1\n  if (at >= 0) return Math.min(899, 101 + at)\n  let hash = 0\n  for (const ch of String(id || app.frame.sceneName || '')) hash = (hash * 31 + ch.charCodeAt(0)) % 100003\n  return 101 + (hash % 799)\n}\n\n// The scenes a step back and a step on from this one, where the host lists them.\nfunction neighbours(app, id) {\n  const scenes = Array.isArray(app.frame.scenes) ? app.frame.scenes : []\n  if (scenes.length < 2) return [null, null]\n  const at = scenes.findIndex((scene) => scene.id === id)\n  if (at < 0) return [null, null]\n  return [scenes[(at + scenes.length - 1) % scenes.length], scenes[(at + 1) % scenes.length]]\n}\n\n// A block of mosaic: two by three cells a character, set where `rows` has a\n// '#'. Drawn as one path, so the band costs one element however many cells.\nfunction Mosaic({ rows, color, className }) {\n  const h = rows.length\n  const w = rows[0].length\n  let d = ''\n  rows.forEach((row, y) => {\n    for (let x = 0; x < row.length; x++) if (row[x] === '#') d += `M${x} ${y}h1v1h-1Z`\n  })\n  return (\n    <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio=\"none\" className={className}>\n      <path d={d} fill={color} />\n    </svg>\n  )\n}\n\n// A picture frame in mosaic, the service's mark.\nconst MARK = [\n  '##########',\n  '#........#',\n  '#.##..##.#',\n  '#.######.#',\n  '#........#',\n  '##########',\n]\n\n// The shape by a Fastext link on a panel without color.\nfunction KeyShape({ index, color }) {\n  const shapes = [\n    <rect x=\"1\" y=\"1\" width=\"8\" height=\"8\" fill={color} />,\n    <circle cx=\"5\" cy=\"5\" r=\"4.2\" fill={color} />,\n    <path d=\"M5 0.8L9.4 9H0.6Z\" fill={color} />,\n    <path d=\"M5 0.6L9.4 5L5 9.4L0.6 5Z\" fill={color} />,\n  ]\n  return (\n    <svg viewBox=\"0 0 10 10\" className=\"w-[2.2vh] h-[2.2vh] shrink-0\">\n      {shapes[index]}\n    </svg>\n  )\n}\n\nexport function get(app) {\n  const c = palette(app)\n  const { service, band } = app.state\n  const now = new Date()\n  const id = app.frame.sceneId || ''\n  const builtIn = app.frame.systemScene === true\n  const name = app.frame.sceneName || 'FrameOS'\n  const title = id === SWITCHER ? 'Index' : name\n  const page = pageOf(app, id)\n  // Seconds only where a change shows at once (before 2026.11.10, where it is not paper).\n  const seconds = on(app.state.showSeconds) && (app.frame.fast ?? !app.frame.paper)\n  const clock = `${pad(now.getHours())}:${pad(now.getMinutes())}${seconds ? `/${pad(now.getSeconds())}` : ''}`\n  // The clock changes on the minute, or the second where it shows them.\n  frameos.setNextSleep(seconds ? 1 : 60 - now.getSeconds())\n\n  const [before, after] = builtIn ? [null, null] : neighbours(app, id)\n  const short = (scene, fallback) => (scene ? String(scene.name || fallback) : fallback)\n  const links = [\n    { color: c.red, label: short(before, 'Previous'), go: () => frameos.dispatch('setCurrentScene', { direction: 'prev' }) },\n    { color: c.green, label: short(after, 'Next'), go: () => frameos.dispatch('setCurrentScene', { direction: 'next' }) },\n    { color: c.yellow, label: 'Index', go: () => frameos.dispatch('sceneSwitcher', { swap: true }) },\n    { color: c.cyan, label: 'Settings', go: () => frameos.dispatch('sceneSettings') },\n  ]\n  // The band's color: one of the six a set has beside black and white; on a\n  // panel without color it is white, the name black on it.\n  const bandColor = c.mono ? c.white : c[band] || c.blue\n  const bandInk = c.mono || band === 'yellow' || band === 'cyan' || band === 'green' ? c.black : c.yellow\n  const markColor = c.mono ? c.black : band === 'yellow' || band === 'cyan' ? c.blue : c.cyan\n\n  return (\n    <div className={`flex flex-col w-full h-full bg-black text-white font-bold`}>\n      <div\n        className=\"flex items-center h-[4vh] px-[1.25vw] gap-[1.5vw] text-[3vh] whitespace-nowrap\"\n        onClick={() => frameos.dispatch('sceneSettings', { page: 'frame' })}\n      >\n        <span className=\"shrink-0\">{`P${page}`}</span>\n        <span className=\"shrink min-w-0 truncate\">{String(service || 'FRAMETEXT').toUpperCase()}</span>\n        <span className=\"shrink-0\">{String(page)}</span>\n        <div className=\"flex-1\" />\n        <span className=\"shrink-0\">{`${DAYS[now.getDay()]} ${pad(now.getDate())} ${MONTHS[now.getMonth()]}`}</span>\n        <span className={`shrink-0 text-[${c.yellow}]`}>{clock}</span>\n      </div>\n      <div\n        className={`flex items-center shrink-0 h-[9vh] mx-[1.25vw] mt-[0.5vh] px-[1.5vw] gap-[2vw] bg-[${bandColor}]`}\n        onClick={() => frameos.dispatch('sceneSwitcher', { swap: true })}\n      >\n        <Mosaic rows={MARK} color={markColor} className=\"w-[9vh] h-[6vh] shrink-0\" />\n        <span className={`shrink min-w-0 truncate text-[6.5vh] leading-[1] uppercase text-[${bandInk}]`}>{title}</span>\n      </div>\n      <div className=\"flex flex-col flex-1 min-h-0 px-[1.25vw] pt-[1vh] pb-[0.5vh]\">\n        <yield />\n      </div>\n      <div className=\"flex items-center h-[5vh] px-[1.25vw] gap-[2vw] text-[3vh]\">\n        {links.map((link, i) => (\n          <div className=\"flex flex-1 basis-0 min-w-0 items-center gap-[0.8vw] h-full\" onClick={link.go}>\n            {c.mono ? <KeyShape index={i} color={c.white} /> : null}\n            <span className={`truncate text-[${link.color}]`}>{link.label}</span>\n          </div>\n        ))}\n      </div>\n    </div>\n  )\n}\n"
           }
         }
-      }
+      },
+      "nodes": [
+        {
+          "id": "render-event",
+          "type": "event",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render"
+          }
+        },
+        {
+          "id": "chrome",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": -190
+          },
+          "data": {
+            "keyword": "teletext",
+            "config": {}
+          }
+        },
+        {
+          "id": "draw",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render/image",
+            "config": {
+              "placement": "stretch",
+              "blendMode": "normal"
+            }
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "render-to-draw",
+          "type": "appNodeEdge",
+          "source": "render-event",
+          "target": "draw",
+          "sourceHandle": "next",
+          "targetHandle": "prev"
+        },
+        {
+          "id": "chrome-to-draw",
+          "type": "codeNodeEdge",
+          "source": "chrome",
+          "target": "draw",
+          "sourceHandle": "fieldOutput",
+          "targetHandle": "fieldInput/image"
+        }
+      ]
     }
   },
   {
@@ -2011,7 +3037,6 @@
           "persist": "disk"
         }
       ],
-      "app": "terminal",
       "apps": {
         "terminal": {
           "name": "Terminal",
@@ -2034,7 +3059,65 @@
             "keyDown"
           ]
         }
-      }
+      },
+      "nodes": [
+        {
+          "id": "render-event",
+          "type": "event",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render"
+          }
+        },
+        {
+          "id": "chrome",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": -190
+          },
+          "data": {
+            "keyword": "terminal",
+            "config": {}
+          }
+        },
+        {
+          "id": "draw",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render/image",
+            "config": {
+              "placement": "stretch",
+              "blendMode": "normal"
+            }
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "render-to-draw",
+          "type": "appNodeEdge",
+          "source": "render-event",
+          "target": "draw",
+          "sourceHandle": "next",
+          "targetHandle": "prev"
+        },
+        {
+          "id": "chrome-to-draw",
+          "type": "codeNodeEdge",
+          "source": "chrome",
+          "target": "draw",
+          "sourceHandle": "fieldOutput",
+          "targetHandle": "fieldInput/image"
+        }
+      ]
     }
   },
   {
@@ -2086,7 +3169,6 @@
           "persist": "disk"
         }
       ],
-      "app": "topBar",
       "apps": {
         "topBar": {
           "name": "Top bar",
@@ -2106,7 +3188,65 @@
           },
           "origin": "topBar"
         }
-      }
+      },
+      "nodes": [
+        {
+          "id": "render-event",
+          "type": "event",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render"
+          }
+        },
+        {
+          "id": "chrome",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": -190
+          },
+          "data": {
+            "keyword": "topBar",
+            "config": {}
+          }
+        },
+        {
+          "id": "draw",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render/image",
+            "config": {
+              "placement": "stretch",
+              "blendMode": "normal"
+            }
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "render-to-draw",
+          "type": "appNodeEdge",
+          "source": "render-event",
+          "target": "draw",
+          "sourceHandle": "next",
+          "targetHandle": "prev"
+        },
+        {
+          "id": "chrome-to-draw",
+          "type": "codeNodeEdge",
+          "source": "chrome",
+          "target": "draw",
+          "sourceHandle": "fieldOutput",
+          "targetHandle": "fieldInput/image"
+        }
+      ]
     }
   }
 ]

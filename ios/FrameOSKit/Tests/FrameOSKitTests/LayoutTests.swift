@@ -68,10 +68,6 @@ import Testing
         #expect(one["id"]?.stringValue != two["id"]?.stringValue)
         #expect(one["default"] == nil)
         #expect(SceneLayouts.isLayout(one))
-        // The starters are one app each (docs/scene-apps.md): `app` and its
-        // sources are the scene, and it has no nodes.
-        #expect(one["app"] == starter.scene["app"])
-        #expect(one["apps"] == starter.scene["apps"])
         #expect(one["nodes"] == starter.scene["nodes"])
     }
 

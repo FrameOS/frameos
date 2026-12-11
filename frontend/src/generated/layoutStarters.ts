@@ -104,7 +104,6 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "persist": "disk"
         }
       ],
-      "app": "beos",
       "apps": {
         "beos": {
           "name": "BeOS",
@@ -126,7 +125,65 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
             "keyDown"
           ]
         }
-      }
+      },
+      "nodes": [
+        {
+          "id": "render-event",
+          "type": "event",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render"
+          }
+        },
+        {
+          "id": "chrome",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": -190
+          },
+          "data": {
+            "keyword": "beos",
+            "config": {}
+          }
+        },
+        {
+          "id": "draw",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render/image",
+            "config": {
+              "placement": "stretch",
+              "blendMode": "normal"
+            }
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "render-to-draw",
+          "type": "appNodeEdge",
+          "source": "render-event",
+          "target": "draw",
+          "sourceHandle": "next",
+          "targetHandle": "prev"
+        },
+        {
+          "id": "chrome-to-draw",
+          "type": "codeNodeEdge",
+          "source": "chrome",
+          "target": "draw",
+          "sourceHandle": "fieldOutput",
+          "targetHandle": "fieldInput/image"
+        }
+      ]
     }
   },
   {
@@ -207,7 +264,6 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "persist": "disk"
         }
       ],
-      "app": "classicMac",
       "apps": {
         "classicMac": {
           "name": "Classic Mac",
@@ -229,7 +285,65 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
             "keyDown"
           ]
         }
-      }
+      },
+      "nodes": [
+        {
+          "id": "render-event",
+          "type": "event",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render"
+          }
+        },
+        {
+          "id": "chrome",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": -190
+          },
+          "data": {
+            "keyword": "classicMac",
+            "config": {}
+          }
+        },
+        {
+          "id": "draw",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render/image",
+            "config": {
+              "placement": "stretch",
+              "blendMode": "normal"
+            }
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "render-to-draw",
+          "type": "appNodeEdge",
+          "source": "render-event",
+          "target": "draw",
+          "sourceHandle": "next",
+          "targetHandle": "prev"
+        },
+        {
+          "id": "chrome-to-draw",
+          "type": "codeNodeEdge",
+          "source": "chrome",
+          "target": "draw",
+          "sourceHandle": "fieldOutput",
+          "targetHandle": "fieldInput/image"
+        }
+      ]
     }
   },
   {
@@ -302,7 +416,6 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "persist": "disk"
         }
       ],
-      "app": "commander",
       "apps": {
         "commander": {
           "name": "Commander",
@@ -324,7 +437,65 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
             "keyDown"
           ]
         }
-      }
+      },
+      "nodes": [
+        {
+          "id": "render-event",
+          "type": "event",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render"
+          }
+        },
+        {
+          "id": "chrome",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": -190
+          },
+          "data": {
+            "keyword": "commander",
+            "config": {}
+          }
+        },
+        {
+          "id": "draw",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render/image",
+            "config": {
+              "placement": "stretch",
+              "blendMode": "normal"
+            }
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "render-to-draw",
+          "type": "appNodeEdge",
+          "source": "render-event",
+          "target": "draw",
+          "sourceHandle": "next",
+          "targetHandle": "prev"
+        },
+        {
+          "id": "chrome-to-draw",
+          "type": "codeNodeEdge",
+          "source": "chrome",
+          "target": "draw",
+          "sourceHandle": "fieldOutput",
+          "targetHandle": "fieldInput/image"
+        }
+      ]
     }
   },
   {
@@ -417,7 +588,6 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "persist": "disk"
         }
       ],
-      "app": "macos",
       "apps": {
         "macos": {
           "name": "macOS",
@@ -439,7 +609,65 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
             "keyDown"
           ]
         }
-      }
+      },
+      "nodes": [
+        {
+          "id": "render-event",
+          "type": "event",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render"
+          }
+        },
+        {
+          "id": "chrome",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": -190
+          },
+          "data": {
+            "keyword": "macos",
+            "config": {}
+          }
+        },
+        {
+          "id": "draw",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render/image",
+            "config": {
+              "placement": "stretch",
+              "blendMode": "normal"
+            }
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "render-to-draw",
+          "type": "appNodeEdge",
+          "source": "render-event",
+          "target": "draw",
+          "sourceHandle": "next",
+          "targetHandle": "prev"
+        },
+        {
+          "id": "chrome-to-draw",
+          "type": "codeNodeEdge",
+          "source": "chrome",
+          "target": "draw",
+          "sourceHandle": "fieldOutput",
+          "targetHandle": "fieldInput/image"
+        }
+      ]
     }
   },
   {
@@ -520,7 +748,6 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "persist": "disk"
         }
       ],
-      "app": "nextstep",
       "apps": {
         "nextstep": {
           "name": "NeXTSTEP",
@@ -542,7 +769,65 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
             "keyDown"
           ]
         }
-      }
+      },
+      "nodes": [
+        {
+          "id": "render-event",
+          "type": "event",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render"
+          }
+        },
+        {
+          "id": "chrome",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": -190
+          },
+          "data": {
+            "keyword": "nextstep",
+            "config": {}
+          }
+        },
+        {
+          "id": "draw",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render/image",
+            "config": {
+              "placement": "stretch",
+              "blendMode": "normal"
+            }
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "render-to-draw",
+          "type": "appNodeEdge",
+          "source": "render-event",
+          "target": "draw",
+          "sourceHandle": "next",
+          "targetHandle": "prev"
+        },
+        {
+          "id": "chrome-to-draw",
+          "type": "codeNodeEdge",
+          "source": "chrome",
+          "target": "draw",
+          "sourceHandle": "fieldOutput",
+          "targetHandle": "fieldInput/image"
+        }
+      ]
     }
   },
   {
@@ -695,7 +980,6 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "persist": "disk"
         }
       ],
-      "app": "omarchy",
       "apps": {
         "omarchy": {
           "name": "Omarchy",
@@ -717,7 +1001,65 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
             "keyDown"
           ]
         }
-      }
+      },
+      "nodes": [
+        {
+          "id": "render-event",
+          "type": "event",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render"
+          }
+        },
+        {
+          "id": "chrome",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": -190
+          },
+          "data": {
+            "keyword": "omarchy",
+            "config": {}
+          }
+        },
+        {
+          "id": "draw",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render/image",
+            "config": {
+              "placement": "stretch",
+              "blendMode": "normal"
+            }
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "render-to-draw",
+          "type": "appNodeEdge",
+          "source": "render-event",
+          "target": "draw",
+          "sourceHandle": "next",
+          "targetHandle": "prev"
+        },
+        {
+          "id": "chrome-to-draw",
+          "type": "codeNodeEdge",
+          "source": "chrome",
+          "target": "draw",
+          "sourceHandle": "fieldOutput",
+          "targetHandle": "fieldInput/image"
+        }
+      ]
     }
   },
   {
@@ -814,7 +1156,6 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "persist": "disk"
         }
       ],
-      "app": "os2warp",
       "apps": {
         "os2warp": {
           "name": "OS/2 Warp",
@@ -836,7 +1177,65 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
             "keyDown"
           ]
         }
-      }
+      },
+      "nodes": [
+        {
+          "id": "render-event",
+          "type": "event",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render"
+          }
+        },
+        {
+          "id": "chrome",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": -190
+          },
+          "data": {
+            "keyword": "os2warp",
+            "config": {}
+          }
+        },
+        {
+          "id": "draw",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render/image",
+            "config": {
+              "placement": "stretch",
+              "blendMode": "normal"
+            }
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "render-to-draw",
+          "type": "appNodeEdge",
+          "source": "render-event",
+          "target": "draw",
+          "sourceHandle": "next",
+          "targetHandle": "prev"
+        },
+        {
+          "id": "chrome-to-draw",
+          "type": "codeNodeEdge",
+          "source": "chrome",
+          "target": "draw",
+          "sourceHandle": "fieldOutput",
+          "targetHandle": "fieldInput/image"
+        }
+      ]
     }
   },
   {
@@ -899,7 +1298,6 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "persist": "disk"
         }
       ],
-      "app": "tiling",
       "apps": {
         "tiling": {
           "name": "Tiling",
@@ -919,7 +1317,65 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           },
           "origin": "tiling"
         }
-      }
+      },
+      "nodes": [
+        {
+          "id": "render-event",
+          "type": "event",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render"
+          }
+        },
+        {
+          "id": "chrome",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": -190
+          },
+          "data": {
+            "keyword": "tiling",
+            "config": {}
+          }
+        },
+        {
+          "id": "draw",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render/image",
+            "config": {
+              "placement": "stretch",
+              "blendMode": "normal"
+            }
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "render-to-draw",
+          "type": "appNodeEdge",
+          "source": "render-event",
+          "target": "draw",
+          "sourceHandle": "next",
+          "targetHandle": "prev"
+        },
+        {
+          "id": "chrome-to-draw",
+          "type": "codeNodeEdge",
+          "source": "chrome",
+          "target": "draw",
+          "sourceHandle": "fieldOutput",
+          "targetHandle": "fieldInput/image"
+        }
+      ]
     }
   },
   {
@@ -1008,7 +1464,6 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "persist": "disk"
         }
       ],
-      "app": "windows98",
       "apps": {
         "windows98": {
           "name": "Windows 98",
@@ -1033,6 +1488,64 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           ]
         }
       },
+      "nodes": [
+        {
+          "id": "render-event",
+          "type": "event",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render"
+          }
+        },
+        {
+          "id": "chrome",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": -190
+          },
+          "data": {
+            "keyword": "windows98",
+            "config": {}
+          }
+        },
+        {
+          "id": "draw",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render/image",
+            "config": {
+              "placement": "stretch",
+              "blendMode": "normal"
+            }
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "render-to-draw",
+          "type": "appNodeEdge",
+          "source": "render-event",
+          "target": "draw",
+          "sourceHandle": "next",
+          "targetHandle": "prev"
+        },
+        {
+          "id": "chrome-to-draw",
+          "type": "codeNodeEdge",
+          "source": "chrome",
+          "target": "draw",
+          "sourceHandle": "fieldOutput",
+          "targetHandle": "fieldInput/image"
+        }
+      ],
       "description": null
     }
   },
@@ -1077,7 +1590,6 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "persist": "disk"
         }
       ],
-      "app": "bottomBar",
       "apps": {
         "bottomBar": {
           "name": "Bottom bar",
@@ -1097,7 +1609,65 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           },
           "origin": "bottomBar"
         }
-      }
+      },
+      "nodes": [
+        {
+          "id": "render-event",
+          "type": "event",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render"
+          }
+        },
+        {
+          "id": "chrome",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": -190
+          },
+          "data": {
+            "keyword": "bottomBar",
+            "config": {}
+          }
+        },
+        {
+          "id": "draw",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render/image",
+            "config": {
+              "placement": "stretch",
+              "blendMode": "normal"
+            }
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "render-to-draw",
+          "type": "appNodeEdge",
+          "source": "render-event",
+          "target": "draw",
+          "sourceHandle": "next",
+          "targetHandle": "prev"
+        },
+        {
+          "id": "chrome-to-draw",
+          "type": "codeNodeEdge",
+          "source": "chrome",
+          "target": "draw",
+          "sourceHandle": "fieldOutput",
+          "targetHandle": "fieldInput/image"
+        }
+      ]
     }
   },
   {
@@ -1185,7 +1755,6 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "persist": "disk"
         }
       ],
-      "app": "eReader",
       "apps": {
         "eReader": {
           "name": "E-reader",
@@ -1204,7 +1773,65 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
             "app.tsx": "// An e-reader's page around the scene it wraps: the scene's name, the clock and\n// the battery along the top, the scene on the page between margins, and a\n// footer with where it is in the frame's list and how much of the day is left,\n// over a line that fills as the day goes. Tap the name for the scene list, the\n// clock or the battery for the frame's page, and the footer's left or right\n// half for the scene before or after, as a page is turned.\nconst pad = (n) => String(n).padStart(2, '0')\nconst on = (value) => value === true || value === 'true'\nconst DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']\nconst MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']\n\nconst SWITCHER = 'system/sceneSwitcher'\n\n// Paper, sepia and night; a panel without color has paper and night alone.\nconst PAGES = {\n  paper: { page: '#ffffff', ink: '#111111', faint: '#6b6b6b', rule: '#c8c8c8' },\n  sepia: { page: '#f4ecd8', ink: '#5b4636', faint: '#8a7660', rule: '#d6c6a4' },\n  night: { page: '#000000', ink: '#e8e8e8', faint: '#9a9a9a', rule: '#4a4a4a' },\n}\nconst MONO = {\n  paper: { page: '#ffffff', ink: '#000000', faint: '#000000', rule: '#000000' },\n  night: { page: '#000000', ink: '#ffffff', faint: '#ffffff', rule: '#ffffff' },\n}\n\nfunction clock(now, twentyFour) {\n  if (twentyFour) return `${pad(now.getHours())}:${pad(now.getMinutes())}`\n  return `${now.getHours() % 12 || 12}:${pad(now.getMinutes())} ${now.getHours() < 12 ? 'AM' : 'PM'}`\n}\n\n// Three bars for the Wi-Fi signal, nothing on a frame that cannot tell.\nfunction Wifi({ rssi, color }) {\n  if (typeof rssi !== 'number') return null\n  const level = rssi >= -60 ? 3 : rssi >= -72 ? 2 : 1\n  return (\n    <svg viewBox=\"0 0 14 10\" className=\"w-[3.2vh] h-[2.3vh]\">\n      {[0, 1, 2].map((i) => (\n        <rect x={i * 5} y={6 - i * 3} width=\"3.4\" height={4 + i * 3} fill={color} fillOpacity={i < level ? 1 : 0.25} />\n      ))}\n    </svg>\n  )\n}\n\nfunction Battery({ percent, color }) {\n  if (typeof percent !== 'number') return null\n  return (\n    <div className=\"flex items-center gap-[0.6vh]\">\n      <svg viewBox=\"0 0 24 12\" className=\"w-[4.4vh] h-[2.2vh]\">\n        <rect x=\"0.75\" y=\"0.75\" width=\"20\" height=\"10.5\" rx=\"1.5\" fill=\"none\" stroke={color} strokeWidth=\"1.5\" />\n        <rect x=\"2.5\" y=\"2.5\" width={Math.max(1, (16.5 * Math.min(100, percent)) / 100)} height=\"7\" fill={color} />\n        <rect x=\"21.5\" y=\"3.5\" width=\"2\" height=\"5\" fill={color} />\n      </svg>\n      <span>{`${percent}%`}</span>\n    </div>\n  )\n}\n\n// Where the scene is in the frame's list, where the host says.\nfunction placeOf(app) {\n  const scenes = Array.isArray(app.frame.scenes) ? app.frame.scenes : null\n  if (!scenes || app.frame.systemScene === true) return null\n  const at = scenes.findIndex((scene) => scene.id === app.frame.sceneId)\n  return at < 0 ? null : { at: at + 1, of: scenes.length }\n}\n\nexport function get(app) {\n  // A scene that asks for the whole panel (its \"Full screen\" setting) gets it.\n  if (app.frame.fullScreen) return <yield />\n  const look = String(app.state.page || 'paper')\n  const mono = app.frame.color === false\n  const c = (mono ? MONO : PAGES)[look] || (mono ? MONO : PAGES).paper\n  const margin = { narrow: 2, normal: 4.5, wide: 8 }[String(app.state.margins)] ?? 4.5\n  const showClock = on(app.state.showClock)\n  const now = new Date()\n  // The clock changes on the minute; without it the page waits for the scene.\n  if (showClock) frameos.setNextSleep(60 - now.getSeconds())\n\n  const name = app.frame.sceneId === SWITCHER ? 'Library' : app.frame.sceneName || 'FrameOS'\n  const place = placeOf(app)\n  const minutes = now.getHours() * 60 + now.getMinutes()\n  const share = minutes / 1440\n  const left = 1440 - minutes\n  const leftText = left >= 60 ? `${Math.floor(left / 60)} h ${left % 60} min left in day` : `${left} min left in day`\n  const where = place\n    ? `Scene ${place.at} of ${place.of} · ${Math.round((place.at / place.of) * 100)}%`\n    : `${DAYS[now.getDay()]}, ${now.getDate()} ${MONTHS[now.getMonth()]}`\n\n  return (\n    <div className={`flex flex-col w-full h-full bg-[${c.page}] text-[${c.ink}]`}>\n      <div className={`flex items-center h-[8vh] px-[${margin}vw] gap-[2vw] text-[2.6vh]`}>\n        <div className=\"flex flex-1 basis-0 min-w-0 h-full items-center\" onClick={() => frameos.dispatch('sceneSwitcher', { swap: true })}>\n          <span className=\"truncate font-serif font-bold\">{name}</span>\n        </div>\n        <div\n          className=\"flex flex-1 basis-0 min-w-0 h-full items-center justify-center\"\n          onClick={() => frameos.dispatch('sceneSettings', { page: 'frame' })}\n        >\n          {showClock ? <span className=\"font-bold whitespace-nowrap\">{clock(now, on(app.state.twentyFourHour))}</span> : null}\n        </div>\n        <div\n          className=\"flex flex-1 basis-0 min-w-0 h-full items-center justify-end gap-[1.5vh]\"\n          onClick={() => frameos.dispatch('sceneSettings', { page: 'frame' })}\n        >\n          <Wifi rssi={app.frame.wifiRssi} color={c.ink} />\n          <Battery percent={app.frame.batteryPercent} color={c.ink} />\n        </div>\n      </div>\n      <div className={`flex flex-col flex-1 min-h-0 px-[${margin}vw] py-[1vh]`}>\n        <yield />\n      </div>\n      <div className={`flex items-center h-[6.5vh] px-[${margin}vw] gap-[2vw] text-[2.3vh] text-[${c.faint}]`}>\n        <div\n          className=\"flex flex-1 basis-0 min-w-0 h-full items-center\"\n          onClick={() => frameos.dispatch('setCurrentScene', { direction: 'prev' })}\n        >\n          <span className=\"truncate\">{where}</span>\n        </div>\n        <div\n          className=\"flex flex-1 basis-0 min-w-0 h-full items-center justify-end\"\n          onClick={() => frameos.dispatch('setCurrentScene', { direction: 'next' })}\n        >\n          <span className=\"truncate\">{leftText}</span>\n        </div>\n      </div>\n      {on(app.state.showProgress) ? (\n        <div className={`flex items-center h-[2.5vh] px-[${margin}vw] pb-[1.2vh]`}>\n          <div className={`relative flex-1 h-[0.5vh] bg-[${c.rule}]`}>\n            <div className={`absolute left-0 top-0 h-full w-[${Math.round(share * 1000) / 10}%] bg-[${c.ink}]`} />\n          </div>\n        </div>\n      ) : null}\n    </div>\n  )\n}\n"
           }
         }
-      }
+      },
+      "nodes": [
+        {
+          "id": "render-event",
+          "type": "event",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render"
+          }
+        },
+        {
+          "id": "chrome",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": -190
+          },
+          "data": {
+            "keyword": "eReader",
+            "config": {}
+          }
+        },
+        {
+          "id": "draw",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render/image",
+            "config": {
+              "placement": "stretch",
+              "blendMode": "normal"
+            }
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "render-to-draw",
+          "type": "appNodeEdge",
+          "source": "render-event",
+          "target": "draw",
+          "sourceHandle": "next",
+          "targetHandle": "prev"
+        },
+        {
+          "id": "chrome-to-draw",
+          "type": "codeNodeEdge",
+          "source": "chrome",
+          "target": "draw",
+          "sourceHandle": "fieldOutput",
+          "targetHandle": "fieldInput/image"
+        }
+      ]
     }
   },
   {
@@ -1248,7 +1875,6 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "persist": "disk"
         }
       ],
-      "app": "frontPage",
       "apps": {
         "frontPage": {
           "name": "Front page",
@@ -1268,7 +1894,65 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           },
           "origin": "frontPage"
         }
-      }
+      },
+      "nodes": [
+        {
+          "id": "render-event",
+          "type": "event",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render"
+          }
+        },
+        {
+          "id": "chrome",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": -190
+          },
+          "data": {
+            "keyword": "frontPage",
+            "config": {}
+          }
+        },
+        {
+          "id": "draw",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render/image",
+            "config": {
+              "placement": "stretch",
+              "blendMode": "normal"
+            }
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "render-to-draw",
+          "type": "appNodeEdge",
+          "source": "render-event",
+          "target": "draw",
+          "sourceHandle": "next",
+          "targetHandle": "prev"
+        },
+        {
+          "id": "chrome-to-draw",
+          "type": "codeNodeEdge",
+          "source": "chrome",
+          "target": "draw",
+          "sourceHandle": "fieldOutput",
+          "targetHandle": "fieldInput/image"
+        }
+      ]
     }
   },
   {
@@ -1328,7 +2012,6 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "persist": "disk"
         }
       ],
-      "app": "galleryWall",
       "apps": {
         "galleryWall": {
           "name": "Gallery wall",
@@ -1348,7 +2031,65 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           },
           "origin": "galleryWall"
         }
-      }
+      },
+      "nodes": [
+        {
+          "id": "render-event",
+          "type": "event",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render"
+          }
+        },
+        {
+          "id": "chrome",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": -190
+          },
+          "data": {
+            "keyword": "galleryWall",
+            "config": {}
+          }
+        },
+        {
+          "id": "draw",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render/image",
+            "config": {
+              "placement": "stretch",
+              "blendMode": "normal"
+            }
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "render-to-draw",
+          "type": "appNodeEdge",
+          "source": "render-event",
+          "target": "draw",
+          "sourceHandle": "next",
+          "targetHandle": "prev"
+        },
+        {
+          "id": "chrome-to-draw",
+          "type": "codeNodeEdge",
+          "source": "chrome",
+          "target": "draw",
+          "sourceHandle": "fieldOutput",
+          "targetHandle": "fieldInput/image"
+        }
+      ]
     }
   },
   {
@@ -1400,7 +2141,6 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "persist": "disk"
         }
       ],
-      "app": "polaroid",
       "apps": {
         "polaroid": {
           "name": "Polaroid",
@@ -1420,7 +2160,65 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           },
           "origin": "polaroid"
         }
-      }
+      },
+      "nodes": [
+        {
+          "id": "render-event",
+          "type": "event",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render"
+          }
+        },
+        {
+          "id": "chrome",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": -190
+          },
+          "data": {
+            "keyword": "polaroid",
+            "config": {}
+          }
+        },
+        {
+          "id": "draw",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render/image",
+            "config": {
+              "placement": "stretch",
+              "blendMode": "normal"
+            }
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "render-to-draw",
+          "type": "appNodeEdge",
+          "source": "render-event",
+          "target": "draw",
+          "sourceHandle": "next",
+          "targetHandle": "prev"
+        },
+        {
+          "id": "chrome-to-draw",
+          "type": "codeNodeEdge",
+          "source": "chrome",
+          "target": "draw",
+          "sourceHandle": "fieldOutput",
+          "targetHandle": "fieldInput/image"
+        }
+      ]
     }
   },
   {
@@ -1638,7 +2436,64 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           ]
         }
       ],
-      "app": "reterminalLayout",
+      "nodes": [
+        {
+          "id": "render",
+          "type": "event",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render"
+          }
+        },
+        {
+          "id": "layout",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": -190
+          },
+          "data": {
+            "keyword": "reterminalLayout",
+            "config": {}
+          }
+        },
+        {
+          "id": "draw",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render/image",
+            "config": {
+              "placement": "stretch",
+              "blendMode": "normal"
+            }
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "render-draw",
+          "type": "appNodeEdge",
+          "source": "render",
+          "target": "draw",
+          "sourceHandle": "next",
+          "targetHandle": "prev"
+        },
+        {
+          "id": "layout-draw",
+          "type": "codeNodeEdge",
+          "source": "layout",
+          "target": "draw",
+          "sourceHandle": "fieldOutput",
+          "targetHandle": "fieldInput/image"
+        }
+      ],
       "apps": {
         "reterminalLayout": {
           "name": "reTerminal",
@@ -1809,7 +2664,64 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           ]
         }
       ],
-      "app": "stickyLayout",
+      "nodes": [
+        {
+          "id": "render",
+          "type": "event",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render"
+          }
+        },
+        {
+          "id": "layout",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": -190
+          },
+          "data": {
+            "keyword": "stickyLayout",
+            "config": {}
+          }
+        },
+        {
+          "id": "draw",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render/image",
+            "config": {
+              "placement": "stretch",
+              "blendMode": "normal"
+            }
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "render-draw",
+          "type": "appNodeEdge",
+          "source": "render",
+          "target": "draw",
+          "sourceHandle": "next",
+          "targetHandle": "prev"
+        },
+        {
+          "id": "layout-draw",
+          "type": "codeNodeEdge",
+          "source": "layout",
+          "target": "draw",
+          "sourceHandle": "fieldOutput",
+          "targetHandle": "fieldInput/image"
+        }
+      ],
       "apps": {
         "stickyLayout": {
           "name": "reTerminal Sticky",
@@ -1877,7 +2789,6 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           ]
         }
       ],
-      "app": "sideRail",
       "apps": {
         "sideRail": {
           "name": "Side rail",
@@ -1897,7 +2808,65 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           },
           "origin": "sideRail"
         }
-      }
+      },
+      "nodes": [
+        {
+          "id": "render-event",
+          "type": "event",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render"
+          }
+        },
+        {
+          "id": "chrome",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": -190
+          },
+          "data": {
+            "keyword": "sideRail",
+            "config": {}
+          }
+        },
+        {
+          "id": "draw",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render/image",
+            "config": {
+              "placement": "stretch",
+              "blendMode": "normal"
+            }
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "render-to-draw",
+          "type": "appNodeEdge",
+          "source": "render-event",
+          "target": "draw",
+          "sourceHandle": "next",
+          "targetHandle": "prev"
+        },
+        {
+          "id": "chrome-to-draw",
+          "type": "codeNodeEdge",
+          "source": "chrome",
+          "target": "draw",
+          "sourceHandle": "fieldOutput",
+          "targetHandle": "fieldInput/image"
+        }
+      ]
     }
   },
   {
@@ -1967,7 +2936,6 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "persist": "disk"
         }
       ],
-      "app": "teletext",
       "apps": {
         "teletext": {
           "name": "Teletext",
@@ -1986,7 +2954,65 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
             "app.tsx": "// A teletext page around the scene it wraps: the header row with the page\n// number, the service's name, the date and the clock; a double-height band with\n// the scene's name; and the four Fastext links along the bottom. Red and green\n// go to the scene before and after, yellow to the index (the scene list), cyan\n// to the scene's settings, and the clock to the frame's page. The page number\n// is the scene's place in the frame's list (P101 the first), P100 the index.\n//\n// Eight colors, as a teletext set has: on color e-paper the cyan and magenta it\n// cannot show are white, and a black-and-white or grey panel draws it in white\n// on black with a shape by each link, as the keys on a remote have.\nconst pad = (n) => String(n).padStart(2, '0')\nconst on = (value) => value === true || value === 'true'\nconst DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']\nconst MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']\n\nconst SWITCHER = 'system/sceneSwitcher'\nconst SETTINGS = 'system/sceneSettings'\n\nconst TELETEXT = {\n  black: '#000000', red: '#ff0000', green: '#00ff00', yellow: '#ffff00',\n  blue: '#0000ff', magenta: '#ff00ff', cyan: '#00ffff', white: '#ffffff',\n}\n\n// The colors a panel can show: all eight on a screen; the six inks of color\n// e-paper; white alone on a panel without color.\nfunction palette(app) {\n  if (app.frame.color === false) {\n    const white = TELETEXT.white\n    return { ...TELETEXT, red: white, green: white, yellow: white, blue: white, magenta: white, cyan: white, mono: true }\n  }\n  if (app.frame.paper) return { ...TELETEXT, cyan: TELETEXT.white, magenta: TELETEXT.red, mono: false }\n  return { ...TELETEXT, mono: false }\n}\n\n// A three-digit page for any scene: its place in the frame's list where the\n// host says, otherwise a number of its own made from its id.\nfunction pageOf(app, id) {\n  if (id === SWITCHER) return 100\n  if (typeof id === 'string' && id.startsWith(SETTINGS)) return 199\n  const scenes = Array.isArray(app.frame.scenes) ? app.frame.scenes : null\n  const at = scenes ? scenes.findIndex((scene) => scene.id === id) : -1\n  if (at >= 0) return Math.min(899, 101 + at)\n  let hash = 0\n  for (const ch of String(id || app.frame.sceneName || '')) hash = (hash * 31 + ch.charCodeAt(0)) % 100003\n  return 101 + (hash % 799)\n}\n\n// The scenes a step back and a step on from this one, where the host lists them.\nfunction neighbours(app, id) {\n  const scenes = Array.isArray(app.frame.scenes) ? app.frame.scenes : []\n  if (scenes.length < 2) return [null, null]\n  const at = scenes.findIndex((scene) => scene.id === id)\n  if (at < 0) return [null, null]\n  return [scenes[(at + scenes.length - 1) % scenes.length], scenes[(at + 1) % scenes.length]]\n}\n\n// A block of mosaic: two by three cells a character, set where `rows` has a\n// '#'. Drawn as one path, so the band costs one element however many cells.\nfunction Mosaic({ rows, color, className }) {\n  const h = rows.length\n  const w = rows[0].length\n  let d = ''\n  rows.forEach((row, y) => {\n    for (let x = 0; x < row.length; x++) if (row[x] === '#') d += `M${x} ${y}h1v1h-1Z`\n  })\n  return (\n    <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio=\"none\" className={className}>\n      <path d={d} fill={color} />\n    </svg>\n  )\n}\n\n// A picture frame in mosaic, the service's mark.\nconst MARK = [\n  '##########',\n  '#........#',\n  '#.##..##.#',\n  '#.######.#',\n  '#........#',\n  '##########',\n]\n\n// The shape by a Fastext link on a panel without color.\nfunction KeyShape({ index, color }) {\n  const shapes = [\n    <rect x=\"1\" y=\"1\" width=\"8\" height=\"8\" fill={color} />,\n    <circle cx=\"5\" cy=\"5\" r=\"4.2\" fill={color} />,\n    <path d=\"M5 0.8L9.4 9H0.6Z\" fill={color} />,\n    <path d=\"M5 0.6L9.4 5L5 9.4L0.6 5Z\" fill={color} />,\n  ]\n  return (\n    <svg viewBox=\"0 0 10 10\" className=\"w-[2.2vh] h-[2.2vh] shrink-0\">\n      {shapes[index]}\n    </svg>\n  )\n}\n\nexport function get(app) {\n  const c = palette(app)\n  const { service, band } = app.state\n  const now = new Date()\n  const id = app.frame.sceneId || ''\n  const builtIn = app.frame.systemScene === true\n  const name = app.frame.sceneName || 'FrameOS'\n  const title = id === SWITCHER ? 'Index' : name\n  const page = pageOf(app, id)\n  // Seconds only where a change shows at once (before 2026.11.10, where it is not paper).\n  const seconds = on(app.state.showSeconds) && (app.frame.fast ?? !app.frame.paper)\n  const clock = `${pad(now.getHours())}:${pad(now.getMinutes())}${seconds ? `/${pad(now.getSeconds())}` : ''}`\n  // The clock changes on the minute, or the second where it shows them.\n  frameos.setNextSleep(seconds ? 1 : 60 - now.getSeconds())\n\n  const [before, after] = builtIn ? [null, null] : neighbours(app, id)\n  const short = (scene, fallback) => (scene ? String(scene.name || fallback) : fallback)\n  const links = [\n    { color: c.red, label: short(before, 'Previous'), go: () => frameos.dispatch('setCurrentScene', { direction: 'prev' }) },\n    { color: c.green, label: short(after, 'Next'), go: () => frameos.dispatch('setCurrentScene', { direction: 'next' }) },\n    { color: c.yellow, label: 'Index', go: () => frameos.dispatch('sceneSwitcher', { swap: true }) },\n    { color: c.cyan, label: 'Settings', go: () => frameos.dispatch('sceneSettings') },\n  ]\n  // The band's color: one of the six a set has beside black and white; on a\n  // panel without color it is white, the name black on it.\n  const bandColor = c.mono ? c.white : c[band] || c.blue\n  const bandInk = c.mono || band === 'yellow' || band === 'cyan' || band === 'green' ? c.black : c.yellow\n  const markColor = c.mono ? c.black : band === 'yellow' || band === 'cyan' ? c.blue : c.cyan\n\n  return (\n    <div className={`flex flex-col w-full h-full bg-black text-white font-bold`}>\n      <div\n        className=\"flex items-center h-[4vh] px-[1.25vw] gap-[1.5vw] text-[3vh] whitespace-nowrap\"\n        onClick={() => frameos.dispatch('sceneSettings', { page: 'frame' })}\n      >\n        <span className=\"shrink-0\">{`P${page}`}</span>\n        <span className=\"shrink min-w-0 truncate\">{String(service || 'FRAMETEXT').toUpperCase()}</span>\n        <span className=\"shrink-0\">{String(page)}</span>\n        <div className=\"flex-1\" />\n        <span className=\"shrink-0\">{`${DAYS[now.getDay()]} ${pad(now.getDate())} ${MONTHS[now.getMonth()]}`}</span>\n        <span className={`shrink-0 text-[${c.yellow}]`}>{clock}</span>\n      </div>\n      <div\n        className={`flex items-center shrink-0 h-[9vh] mx-[1.25vw] mt-[0.5vh] px-[1.5vw] gap-[2vw] bg-[${bandColor}]`}\n        onClick={() => frameos.dispatch('sceneSwitcher', { swap: true })}\n      >\n        <Mosaic rows={MARK} color={markColor} className=\"w-[9vh] h-[6vh] shrink-0\" />\n        <span className={`shrink min-w-0 truncate text-[6.5vh] leading-[1] uppercase text-[${bandInk}]`}>{title}</span>\n      </div>\n      <div className=\"flex flex-col flex-1 min-h-0 px-[1.25vw] pt-[1vh] pb-[0.5vh]\">\n        <yield />\n      </div>\n      <div className=\"flex items-center h-[5vh] px-[1.25vw] gap-[2vw] text-[3vh]\">\n        {links.map((link, i) => (\n          <div className=\"flex flex-1 basis-0 min-w-0 items-center gap-[0.8vw] h-full\" onClick={link.go}>\n            {c.mono ? <KeyShape index={i} color={c.white} /> : null}\n            <span className={`truncate text-[${link.color}]`}>{link.label}</span>\n          </div>\n        ))}\n      </div>\n    </div>\n  )\n}\n"
           }
         }
-      }
+      },
+      "nodes": [
+        {
+          "id": "render-event",
+          "type": "event",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render"
+          }
+        },
+        {
+          "id": "chrome",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": -190
+          },
+          "data": {
+            "keyword": "teletext",
+            "config": {}
+          }
+        },
+        {
+          "id": "draw",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render/image",
+            "config": {
+              "placement": "stretch",
+              "blendMode": "normal"
+            }
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "render-to-draw",
+          "type": "appNodeEdge",
+          "source": "render-event",
+          "target": "draw",
+          "sourceHandle": "next",
+          "targetHandle": "prev"
+        },
+        {
+          "id": "chrome-to-draw",
+          "type": "codeNodeEdge",
+          "source": "chrome",
+          "target": "draw",
+          "sourceHandle": "fieldOutput",
+          "targetHandle": "fieldInput/image"
+        }
+      ]
     }
   },
   {
@@ -2022,7 +3048,6 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "persist": "disk"
         }
       ],
-      "app": "terminal",
       "apps": {
         "terminal": {
           "name": "Terminal",
@@ -2045,7 +3070,65 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
             "keyDown"
           ]
         }
-      }
+      },
+      "nodes": [
+        {
+          "id": "render-event",
+          "type": "event",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render"
+          }
+        },
+        {
+          "id": "chrome",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": -190
+          },
+          "data": {
+            "keyword": "terminal",
+            "config": {}
+          }
+        },
+        {
+          "id": "draw",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render/image",
+            "config": {
+              "placement": "stretch",
+              "blendMode": "normal"
+            }
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "render-to-draw",
+          "type": "appNodeEdge",
+          "source": "render-event",
+          "target": "draw",
+          "sourceHandle": "next",
+          "targetHandle": "prev"
+        },
+        {
+          "id": "chrome-to-draw",
+          "type": "codeNodeEdge",
+          "source": "chrome",
+          "target": "draw",
+          "sourceHandle": "fieldOutput",
+          "targetHandle": "fieldInput/image"
+        }
+      ]
     }
   },
   {
@@ -2097,7 +3180,6 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           "persist": "disk"
         }
       ],
-      "app": "topBar",
       "apps": {
         "topBar": {
           "name": "Top bar",
@@ -2117,7 +3199,65 @@ export const LAYOUT_STARTERS: LayoutStarter[] = [
           },
           "origin": "topBar"
         }
-      }
+      },
+      "nodes": [
+        {
+          "id": "render-event",
+          "type": "event",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render"
+          }
+        },
+        {
+          "id": "chrome",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": -190
+          },
+          "data": {
+            "keyword": "topBar",
+            "config": {}
+          }
+        },
+        {
+          "id": "draw",
+          "type": "app",
+          "position": {
+            "x": 300,
+            "y": 0
+          },
+          "data": {
+            "keyword": "render/image",
+            "config": {
+              "placement": "stretch",
+              "blendMode": "normal"
+            }
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "render-to-draw",
+          "type": "appNodeEdge",
+          "source": "render-event",
+          "target": "draw",
+          "sourceHandle": "next",
+          "targetHandle": "prev"
+        },
+        {
+          "id": "chrome-to-draw",
+          "type": "codeNodeEdge",
+          "source": "chrome",
+          "target": "draw",
+          "sourceHandle": "fieldOutput",
+          "targetHandle": "fieldInput/image"
+        }
+      ]
     }
   }
 ] as unknown as LayoutStarter[]
@@ -2159,7 +3299,6 @@ export const LAYOUT_PREVIEW_SCENES: FrameScene[] = [
         "persist": "disk"
       }
     ],
-    "app": "jsxUi",
     "apps": {
       "jsxUi": {
         "origin": "jsxUi",
@@ -2186,7 +3325,64 @@ export const LAYOUT_PREVIEW_SCENES: FrameScene[] = [
           "app.tsx": "// @name Clock\n// @background #0b1020\n// @refresh 1\n// An analog clock drawn as a JSX <svg>: no markup is built or parsed.\n// `at` (a field) pins the time, for a snapshot; empty, it is the clock.\nconst C = 240\nconst at = (angle, r) => [C + r * Math.sin(angle), C - r * Math.cos(angle)]\nconst Hand = ({ angle, from, to, width, color }) => {\n  const [x1, y1] = at(angle, from)\n  const [x2, y2] = at(angle, to)\n  return <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={color} strokeWidth={width} strokeLinecap=\"round\" />\n}\n// On a round panel the dial's marks reach to 14 units inside the rim.\nconst ROUND_SCALE = (C - 14) / 204\nconst days = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT']\n\n// High contrast where the panel shows no color (black and white, greys), or\n// when the scene's Contrast setting asks for it; solid inks on color e-paper,\n// where the navy dial and its thin grey ticks dither to faint dots.\nconst themeOf = (app) => {\n  const mode = app.state.contrast || 'auto'\n  if (mode === 'high' || (mode === 'auto' && app.frame.color === false)) return THEMES.high\n  if (mode === 'auto' && app.frame.paper === true) return THEMES.inks\n  return THEMES.color\n}\n\nconst THEMES = {\n  color: {\n    page: '#0b1020', face: '#131c38', rim: '#2a3a6b', tick: '#e2e8f0', minor: '#475569',\n    dateBox: '#0b1020', dateRim: 'none', date: '#fbbf24', hand: '#e2e8f0', second: '#f97316', pin: '#0b1020',\n  },\n  high: {\n    page: '#ffffff', face: '#ffffff', rim: '#000000', tick: '#000000', minor: '#000000',\n    dateBox: '#ffffff', dateRim: '#000000', date: '#000000', hand: '#000000', second: '#000000', pin: '#ffffff',\n  },\n  inks: {\n    page: '#000000', face: '#000000', rim: '#0000ff', tick: '#ffffff', minor: '#ffffff',\n    dateBox: '#000000', dateRim: '#ffff00', date: '#ffff00', hand: '#ffffff', second: '#ff0000', pin: '#000000',\n  },\n}\n\n// The face, its rim and its sixty marks: the same every second, so a memo()'d\n// component hands back the element it made last time, and the runtime takes\n// its nodes back without reading them again (docs/jsx-ui.md). Remade each\n// second they were most of a render on an ESP32 LCD (the JavaScript, the walk\n// and the parse of seventy elements: ~170 of ~340 ms on the CrowPanel 7.0\").\nconst Dial = memo(({ t, round, viewX, viewY, viewW, viewH }) => {\n  const tau = Math.PI * 2\n  return (\n    <g>\n      <rect x={viewX} y={viewY} width={viewW} height={viewH} fill={t.page} />\n      {round ? <circle cx={C} cy={C} r={C} fill={t.face} /> : <circle cx={C} cy={C} r={220} fill={t.face} />}\n      {round ? <circle cx={C} cy={C} r={C - 4} fill=\"none\" stroke={t.rim} strokeWidth={6} /> : <circle cx={C} cy={C} r={220} fill=\"none\" stroke={t.rim} strokeWidth={4} />}\n      <g transform={round ? `translate(${C} ${C}) scale(${ROUND_SCALE}) translate(${-C} ${-C})` : undefined}>\n        {Array.from({ length: 60 }).map((_, i) => (\n          <Hand angle={(i * tau) / 60} from={i % 5 === 0 ? 178 : 194} to={204}\n            width={i % 5 === 0 ? 6 : 2} color={i % 5 === 0 ? t.tick : t.minor} />\n        ))}\n      </g>\n    </g>\n  )\n})\n\n// The date: a day's the same, and its text, set in type, is the dearest\n// element left (~50 ms of a second's render on an ESP32 LCD).\nconst DateBox = memo(({ t, label }) => (\n  <g>\n    <rect x={C + 52} y={C - 18} width={88} height={36} rx={8} fill={t.dateBox} stroke={t.dateRim} strokeWidth={2} />\n    <text x={C + 96} y={C + 9} fontSize={24} fill={t.date} textAnchor=\"middle\">{label}</text>\n  </g>\n))\n\nexport function get(app, context) {\n  const t = themeOf(app)\n  // The dial is 480 units across and stays round: the view around it grows with the panel.\n  const W = context?.imageWidth ?? app.frame.width\n  const H = context?.imageHeight ?? app.frame.height\n  const unit = 480 / Math.min(W, H)\n  const viewW = W * unit, viewH = H * unit\n  const viewX = C - viewW / 2, viewY = C - viewH / 2\n  const now = app.config.at ? new Date(app.config.at) : new Date()\n  const s = now.getSeconds()\n  const m = now.getMinutes() + s / 60\n  const h = (now.getHours() % 12) + m / 60\n  const tau = Math.PI * 2\n  // A round panel: the face is the whole glass, the dial grown to reach the rim.\n  const round = context?.round === true\n  return (\n    <svg width={W} height={H} viewBox={`${viewX} ${viewY} ${viewW} ${viewH}`}>\n      <Dial t={t} round={round} viewX={viewX} viewY={viewY} viewW={viewW} viewH={viewH} />\n      <g transform={round ? `translate(${C} ${C}) scale(${ROUND_SCALE}) translate(${-C} ${-C})` : undefined}>\n      <DateBox t={t} label={`${days[now.getDay()]} ${now.getDate()}`} />\n      <Hand angle={(h * tau) / 12} from={-16} to={110} width={12} color={t.hand} />\n      <Hand angle={(m * tau) / 60} from={-20} to={170} width={8} color={t.hand} />\n      <Hand angle={(s * tau) / 60} from={-30} to={186} width={3} color={t.second} />\n      <circle cx={C} cy={C} r={9} fill={t.second} />\n      <circle cx={C} cy={C} r={3} fill={t.pin} />\n      </g>\n    </svg>\n  )\n}\n"
         }
       }
-    }
+    },
+    "nodes": [
+      {
+        "id": "render",
+        "type": "event",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "data": {
+          "keyword": "render"
+        }
+      },
+      {
+        "id": "ui",
+        "type": "app",
+        "position": {
+          "x": 0,
+          "y": 200
+        },
+        "data": {
+          "keyword": "jsxUi",
+          "config": {}
+        }
+      },
+      {
+        "id": "image",
+        "type": "app",
+        "position": {
+          "x": 300,
+          "y": 0
+        },
+        "data": {
+          "keyword": "render/image",
+          "config": {
+            "placement": "stretch"
+          }
+        }
+      }
+    ],
+    "edges": [
+      {
+        "id": "render-image",
+        "type": "appNodeEdge",
+        "source": "render",
+        "target": "image",
+        "sourceHandle": "next",
+        "targetHandle": "prev"
+      },
+      {
+        "id": "ui-image",
+        "type": "codeNodeEdge",
+        "source": "ui",
+        "target": "image",
+        "sourceHandle": "fieldOutput",
+        "targetHandle": "fieldInput/image"
+      }
+    ]
   },
   {
     "id": "weather-demo",
@@ -2223,7 +3419,6 @@ export const LAYOUT_PREVIEW_SCENES: FrameScene[] = [
         "persist": "disk"
       }
     ],
-    "app": "jsxUi",
     "apps": {
       "jsxUi": {
         "origin": "jsxUi",
@@ -2244,6 +3439,63 @@ export const LAYOUT_PREVIEW_SCENES: FrameScene[] = [
         }
       }
     },
+    "nodes": [
+      {
+        "id": "render",
+        "type": "event",
+        "position": {
+          "x": 0,
+          "y": 1
+        },
+        "data": {
+          "keyword": "render"
+        }
+      },
+      {
+        "id": "ui",
+        "type": "app",
+        "position": {
+          "x": 355,
+          "y": -126
+        },
+        "data": {
+          "keyword": "jsxUi",
+          "config": {}
+        }
+      },
+      {
+        "id": "image",
+        "type": "app",
+        "position": {
+          "x": 390,
+          "y": 0
+        },
+        "data": {
+          "keyword": "render/image",
+          "config": {
+            "placement": "stretch"
+          }
+        }
+      }
+    ],
+    "edges": [
+      {
+        "id": "render-image",
+        "type": "appNodeEdge",
+        "source": "render",
+        "target": "image",
+        "sourceHandle": "next",
+        "targetHandle": "prev"
+      },
+      {
+        "id": "ui-image",
+        "type": "codeNodeEdge",
+        "source": "ui",
+        "target": "image",
+        "sourceHandle": "fieldOutput",
+        "targetHandle": "fieldInput/image"
+      }
+    ],
     "customEvents": []
   },
   {
@@ -2281,7 +3533,6 @@ export const LAYOUT_PREVIEW_SCENES: FrameScene[] = [
         "persist": "disk"
       }
     ],
-    "app": "jsxUi",
     "apps": {
       "jsxUi": {
         "origin": "jsxUi",
@@ -2301,6 +3552,63 @@ export const LAYOUT_PREVIEW_SCENES: FrameScene[] = [
           "app.tsx": "// @name Calculator\n// @background #000000\n// @refresh 3600\n// A calculator: five rows of keys share the height under the display, active:\n// lights the key under the finger, and the operator waiting for its second\n// number stays lit. = again repeats the last operation (2 + 3 = 5, = 8, = 11),\n// as a pocket one does.\nconst rows = [\n  ['C', '±', '%', '÷'],\n  ['7', '8', '9', '×'],\n  ['4', '5', '6', '−'],\n  ['1', '2', '3', '+'],\n]\nconst ops = {\n  '+': (a, b) => a + b,\n  '−': (a, b) => a - b,\n  '×': (a, b) => a * b,\n  '÷': (a, b) => a / b,\n}\n\nlet display = '0'\nlet acc = null\nlet op = null\nlet fresh = true\nlet lastOp = null // what = repeats: the operator and its second number\nlet lastArg = null\n\n// What a key changes on the screen: the display, the sum above it and which\n// operator is lit. They are signals: a tap runs only the <Screen /> and the\n// <OpKey />s that read them, not get().\nconst shown = signal('0')\nconst sumLine = signal('')\nconst lit = { '÷': signal(false), '×': signal(false), '−': signal(false), '+': signal(false) }\nconst showSum = () => {\n  shown.value = display\n  sumLine.value = op && acc !== null ? `${formatNumber(acc)} ${op}` : ''\n  for (const key in lit) lit[key].value = key === op && fresh\n}\n\n// The sum in progress outlives the render: a board may start each render with\n// a fresh module, and a frame rendered on its server does, at every tap.\nlet recalled = false\nconst recallSum = () => {\n  if (recalled) return\n  recalled = true\n  const kept = frameos.recall('sum')\n  if (kept) {\n    display = kept.display\n    acc = kept.acc\n    op = kept.op\n    fresh = kept.fresh\n    lastOp = kept.lastOp\n    lastArg = kept.lastArg\n  }\n  showSum()\n}\nconst rememberSum = () => frameos.remember('sum', { display, acc, op, fresh, lastOp, lastArg })\n\n// High contrast where the panel shows no color (black and white, greys), or\n// when the scene's Contrast setting asks for it.\nconst highContrast = (app) => {\n  const mode = app.state.contrast || 'auto'\n  return mode === 'high' || (mode === 'auto' && app.frame.color === false)\n}\n\nconst THEMES = {\n  color: {\n    page: 'bg-black',\n    sum: 'text-neutral-500',\n    display: 'text-white',\n    lit: 'bg-white text-orange-500',\n    op: 'bg-orange-500 text-white active:bg-orange-300',\n    fn: 'bg-neutral-400 text-black active:bg-neutral-200',\n    digit: 'bg-neutral-800 text-white active:bg-neutral-600',\n  },\n  high: {\n    page: 'bg-white',\n    sum: 'text-black',\n    display: 'text-black',\n    lit: 'bg-white text-black border-4 border-black',\n    op: 'bg-black text-white',\n    fn: 'bg-white text-black border-2 border-black font-bold',\n    digit: 'bg-white text-black border-2 border-black',\n  },\n  // Colour e-paper (a Spectra's six inks): no greys, which it makes noise\n  // of. Black keys outlined in white, white function keys, and the operators\n  // in the yellow ink with black signs.\n  ink: {\n    page: 'bg-black',\n    sum: 'text-white',\n    display: 'text-white',\n    lit: 'bg-black text-[#ffff00] border-4 border-[#ffff00]',\n    op: 'bg-[#ffff00] text-black font-bold',\n    fn: 'bg-white text-black font-bold',\n    digit: 'bg-black text-white border-2 border-white',\n  },\n}\nconst themeOf = (app) => (highContrast(app) ? THEMES.high : app.frame.paper === true ? THEMES.ink : THEMES.color)\n\n// The keys take whatever height the screen has, so their labels and the\n// display grow with them: a tall screen should not show pocket-sized digits.\n// 156 px is the padding, the smallest display, its gap and the row gaps.\nconst sizes = (height) => {\n  const keyHeight = (height - 156) / 5\n  const roomy = { pad: 'p-4', gap: 'gap-3', keyGap: 'gap-2' }\n  if (keyHeight >= 180) return { ...roomy, key: 'text-7xl', display: 96, sum: 'text-3xl h-10', top: 'h-36' }\n  if (keyHeight >= 120) return { ...roomy, key: 'text-5xl', display: 72, sum: 'text-2xl h-8', top: 'h-28' }\n  if (keyHeight >= 90) return { ...roomy, key: 'text-4xl', display: 60, sum: 'text-xl h-7', top: 'h-24' }\n  if (keyHeight >= 40) return { ...roomy, key: 'text-3xl', display: 48, sum: 'text-lg h-6', top: 'h-20' }\n  // A short screen (the 2.8\" and 4.2\" CrowPanels, a watch, a 5.79\" strip):\n  // every row on it, the 0 . = row included, which fell off the bottom.\n  return { pad: 'p-2', gap: 'gap-1', keyGap: 'gap-1', key: 'text-xl', display: 30, sum: 'text-sm h-4', top: 'h-14' }\n}\n\n// The display's digits as large as the whole number fits its width, never\n// cut short: a narrow screen (a watch, a round panel's arc above the keys)\n// gets smaller digits, not \"222...\". A digit of the built-in face is under\n// 0.6 of its size.\nconst TEXT_SIZES = [\n  ['text-8xl', 96], ['text-7xl', 72], ['text-6xl', 60], ['text-5xl', 48], ['text-4xl', 36],\n  ['text-3xl', 30], ['text-2xl', 24], ['text-xl', 20], ['text-lg', 18], ['text-base', 16],\n]\nconst fitText = (text, width, largest) => {\n  let fits = 'text-base'\n  for (const [name, px] of TEXT_SIZES) {\n    if (px > largest) continue\n    fits = name\n    if (text.length * px * 0.6 <= width) break\n  }\n  return fits\n}\n\nconst formatNumber = (n) => {\n  if (!isFinite(n)) return 'Error'\n  const s = String(parseFloat(n.toPrecision(9)))\n  return s.length > 10 ? n.toExponential(3) : s\n}\n\nconst press = (key) => {\n  if (key >= '0' && key <= '9') {\n    display = fresh || display === '0' ? key : display.length < 9 ? display + key : display\n    fresh = false\n  } else if (key === '.') {\n    if (fresh) display = '0.'\n    else if (!display.includes('.')) display += '.'\n    fresh = false\n  } else if (key === 'C') {\n    display = '0'; acc = null; op = null; fresh = true; lastOp = null; lastArg = null\n  } else if (key === '±') {\n    if (display !== '0') display = display.startsWith('-') ? display.slice(1) : '-' + display\n  } else if (key === '%') {\n    display = formatNumber(parseFloat(display) / 100); fresh = true\n  } else if (key === '=') {\n    if (op && acc !== null) {\n      lastOp = op; lastArg = parseFloat(display)\n      display = formatNumber(ops[op](acc, lastArg))\n    } else if (lastOp) {\n      display = formatNumber(ops[lastOp](parseFloat(display), lastArg))\n    }\n    acc = null; op = null; fresh = true\n  } else {\n    if (op && acc !== null && !fresh) display = formatNumber(ops[op](acc, parseFloat(display)))\n    acc = parseFloat(display); op = key; fresh = true\n  }\n  rememberSum()\n  showSum()\n}\n\nconst tone = (t, key) => {\n  if (key in ops || key === '=') return t.op\n  if (key === 'C' || key === '±' || key === '%') return t.fn\n  return t.digit\n}\n\nconst Key = ({ size, tone, k }) => (\n  <div className={`flex-1 rounded-2xl flex items-center justify-center ${size} ${tone}`}\n    onClick={() => press(k)}>{k}</div>\n)\n\n// An operator key, lit while it waits for its second number.\nconst OpKey = memo(({ size, t, k }) => <Key size={size} tone={lit[k].value ? t.lit : t.op} k={k} />)\n\nconst button = (t, s, key) =>\n  key in lit ? <OpKey size={s.key} t={t} k={key} /> : <Key size={s.key} tone={tone(t, key)} k={key} />\n\nconst Screen = memo(({ top, sum, size, w, t }) => (\n  <div className={`flex flex-col items-end justify-end px-3 ${top}`}>\n    <span className={`${sum} ${t.sum}`}>{sumLine.value}</span>\n    <span className={`${fitText(shown.value, w, size)} truncate ${t.display}`}>{shown.value}</span>\n  </div>\n))\n\n// On a round panel the keys are round too, in five rows inside the circle,\n// the display in the arc above them: every row as wide as its chord allows.\nconst RoundKey = ({ x, y, w, d, tone, k }) => (\n  <div className={`absolute left-[${x}px] top-[${y}px] w-[${w}px] h-[${d}px] rounded-full flex items-center justify-center text-2xl ${tone}`}\n    onClick={() => press(k)}>{k}</div>\n)\nconst RoundOpKey = memo(({ x, y, w, d, t, k }) => <RoundKey x={x} y={y} w={w} d={d} tone={lit[k].value ? t.lit : t.op} k={k} />)\n\nconst RoundScreen = memo(({ x, y, w, t }) => (\n  <div className={`absolute left-[${x}px] top-[${y}px] w-[${w}px] flex flex-col items-center`}>\n    <span className={`text-lg h-6 ${t.sum}`}>{sumLine.value}</span>\n    <span className={`${fitText(shown.value, w - 8, 48)} truncate ${t.display}`}>{shown.value}</span>\n  </div>\n))\n\nconst roundCalculator = (t, W, H) => {\n  const cx = W / 2, cy = H / 2\n  const R = Math.min(W, H) / 2 - 12\n  const d = Math.round(R * 0.25)\n  const gap = Math.round(d * 0.12)\n  const bottom = Math.round(R * 0.75)\n  const top = bottom - 5 * d - 4 * gap\n  // One column spacing for every row, the widest the narrowest row allows.\n  const far = Math.max(Math.abs(top), Math.abs(bottom))\n  const chord = 2 * Math.sqrt(Math.max(0, R * R - far * far))\n  const gx = Math.round(Math.max(gap, Math.min(d * 0.5, (chord - 4 * d) / 3)))\n  const width = 4 * d + 3 * gx\n  const keys = []\n  const all = [...rows, ['0', '.', '=']]\n  all.forEach((row, i) => {\n    const y = top + i * (d + gap)\n    let x = Math.round(cx - width / 2)\n    for (const key of row) {\n      const w = key === '0' ? 2 * d + gx : d\n      keys.push(key in lit\n        ? <RoundOpKey x={x} y={Math.round(cy + y)} w={w} d={d} t={t} k={key} />\n        : <RoundKey x={x} y={Math.round(cy + y)} w={w} d={d} tone={tone(t, key)} k={key} />)\n      x += w + gx\n    }\n  })\n  // The display: 72 px above the keys, as wide as the circle is there.\n  const screenTop = top - gap - 72\n  const sw = Math.floor(2 * Math.sqrt(Math.max(0, R * R - (screenTop + 24) * (screenTop + 24))))\n  return (\n    <div className={`relative w-[${W}px] h-[${H}px] ${t.page}`}>\n      <RoundScreen x={Math.round(cx - sw / 2)} y={Math.round(cy + screenTop)} w={sw} t={t} />\n      {keys}\n    </div>\n  )\n}\n\nexport function get(app, context) {\n  recallSum()\n  const t = themeOf(app)\n  if (context?.round === true) return roundCalculator(t, context.imageWidth, context.imageHeight)\n  // The canvas's height, already turned with the frame (app.frame is the\n  // panel's size before the turn).\n  const turned = (app.frame.rotate || 0) % 180 !== 0\n  const H = context?.imageHeight ?? (turned ? app.frame.width : app.frame.height)\n  const W = context?.imageWidth ?? (turned ? app.frame.height : app.frame.width)\n  // A strip much wider than tall (the CrowPanel 5.79\"): the display beside\n  // the keys, each with the whole height.\n  const strip = W >= H * 2\n  // On a strip the display has the whole height beside the keys: its digits\n  // as large as that allows.\n  const s = strip ? { ...sizes(H), display: Math.min(96, Math.round(H * 0.3)), sum: 'text-lg h-6' } : sizes(H)\n  // The last row is two halves with the rows' gap between them: a half is\n  // exactly two keys and a gap, so 0 spans two columns and . and = line up.\n  const keys = (\n    <div className={`flex-1 flex flex-col ${s.keyGap}`}>\n      {rows.map((row) => (\n        <div className={`flex-1 flex ${s.keyGap}`}>{row.map((key) => button(t, s, key))}</div>\n      ))}\n      <div className={`flex-1 flex ${s.keyGap}`}>\n        <div className=\"flex-1 flex\">{button(t, s, '0')}</div>\n        <div className={`flex-1 flex ${s.keyGap}`}>{button(t, s, '.')}{button(t, s, '=')}</div>\n      </div>\n    </div>\n  )\n  if (strip) {\n    const screenW = Math.round(W * 0.38)\n    return (\n      <div className={`flex flex-row ${s.gap} ${s.pad} ${t.page}`}>\n        <div className={`flex flex-col justify-end w-[${screenW}px]`}>\n          <Screen top=\"flex-1\" sum={s.sum} size={s.display} w={screenW - 24} t={t} />\n        </div>\n        {keys}\n      </div>\n    )\n  }\n  return (\n    <div className={`flex flex-col ${s.gap} ${s.pad} ${t.page}`}>\n      <Screen top={s.top} sum={s.sum} size={s.display} w={W - 56} t={t} />\n      {keys}\n    </div>\n  )\n}\n"
         }
       }
-    }
+    },
+    "nodes": [
+      {
+        "id": "render",
+        "type": "event",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "data": {
+          "keyword": "render"
+        }
+      },
+      {
+        "id": "ui",
+        "type": "app",
+        "position": {
+          "x": 0,
+          "y": 200
+        },
+        "data": {
+          "keyword": "jsxUi",
+          "config": {}
+        }
+      },
+      {
+        "id": "image",
+        "type": "app",
+        "position": {
+          "x": 300,
+          "y": 0
+        },
+        "data": {
+          "keyword": "render/image",
+          "config": {
+            "placement": "stretch"
+          }
+        }
+      }
+    ],
+    "edges": [
+      {
+        "id": "render-image",
+        "type": "appNodeEdge",
+        "source": "render",
+        "target": "image",
+        "sourceHandle": "next",
+        "targetHandle": "prev"
+      },
+      {
+        "id": "ui-image",
+        "type": "codeNodeEdge",
+        "source": "ui",
+        "target": "image",
+        "sourceHandle": "fieldOutput",
+        "targetHandle": "fieldInput/image"
+      }
+    ]
   }
 ] as unknown as FrameScene[]

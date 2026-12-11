@@ -590,8 +590,7 @@ export function get(app) {
   fit into its panel's range is the consumer's and takes the canvas as one,
   the picture and what is drawn around it, as for any app that returns its
   canvas; a color profile the app gave the picture (`colors`, an asset's
-  sidecar) stands, and the fit leaves that canvas alone. XKCD, Split agenda
-  and Story, Word and Tarot of the day are the samples.
+  sidecar) stands, and the fit leaves that canvas alone.
 - **With no canvas offered** (the planner off, which is how
   `test_repo_scenes_differential.nim` holds every sample to the same pixels
   either way: docs/value-pipeline.md, principle 4) a host places the app's
@@ -601,11 +600,9 @@ export function get(app) {
   device has no room for a second picture of its panel's size: there the
   offer is all there is, and without one the consumer places what it gets.
 - **A photo held across renders** is the `<img>` of the section above
-  instead, with `object-cover` or `object-contain`: the gallery scenes hold
-  theirs for the scene's interval on a frame that stays awake and decode
-  each render's into the canvas on an ESP32 (`app.frame.embedded`). Split
-  agenda does both: its photo is an `<img>` held fifteen minutes on a host,
-  and a `box` of the canvas on an ESP32.
+  instead, with `object-cover` or `object-contain`: held on a frame that
+  stays awake, where an ESP32 (`app.frame.embedded`) decodes each render's
+  into the canvas, or a `box` of it.
 
 - **A view that moves over a photo** (a slow zoom, a pan) is
   `frameos.placeImage(photo, { part, box })`: the rectangle `part` of a
@@ -637,15 +634,14 @@ export function get(app) {
   still covers the size (a JPEG scaled as it decodes, never enlarged), where
   a size alone crops it to the size: what a view is cut from, as Zoom & pan
   asked Local Image for. The numbers are read where they lie (no JSON), and
-  ones that are no numbers are 0. The Slideshow with motion sample.
+  ones that are no numbers are 0.
 
 A QR code is no picture: `frameos.qr(text)` is its modules as one SVG path
 (`{ size, path }`, null for a text too long), drawn in an `<svg>` whose
 viewBox leaves a quiet zone, `-2 -2 size+4 size+4`, on a light ground. The
 rasterizer is exact where a module is a whole number of the panel's pixels,
 and soft between: size the `<svg>` `n * (size + 4) / app.frame.scale` px a
-side (the Emergency card sample's `Qr` does, with one module of quiet zone
-inside a white square). The native hands the path over as text,
+side. The native hands the path over as text,
 `"<size> <path>"`, and the prelude splits it: no image, no JSON.
 
 ### A picture at another size
@@ -1907,8 +1903,8 @@ size that block comes to when it is laid out that wide, `{ width, height }`,
 its own width where its classes say one and as tall as what is in it: text
 of several sizes that wraps, a card, a list. Nothing is drawn and nothing of
 it kept (its handlers are nothing, as in `frameos.draw`). The app makes it
-smaller until `height` fits, a loop of a few measures (the Split screen
-sample's rich text: down in steps, then back up between the last two). It
+smaller until `height` fits, a loop of a few measures (down in steps, then
+back up between the last two). It
 is `measureUi` in `ui/layout.nim`, the layout's own build and layout of
 that tree and no more; `frameos.measureText` stays what a list of plain
 lines asks, many at once.
@@ -1917,8 +1913,7 @@ lines asks, many at once.
 (or one above it: both are inherited, like the text's color) outlines its
 letters, 2 px wide and black, outside them: the line never eats into a
 letter, and no letter's line is over another letter. It is what makes text
-readable over a photo without a band behind it (the Message board, Haiku of
-the hour and Bird field journal samples). Tailwind's names, where they are
+readable over a photo without a band behind it. Tailwind's names, where they are
 an SVG shape's stroke; here they are the text's too, and both are needed: a
 width with no color, or a color with no width, draws none. The width is a
 whole number of pixels up to 8 (`stroke-[3px]` too), in the layout's pixels.
