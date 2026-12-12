@@ -42,7 +42,8 @@ from ./ui/events as uiEvents import uiTimerDue, uiTimersPending, uiGlideDue
 
 export events, input_event
 export input_state.InputState, input_state.cursorVisible, input_state.takeCursorDirty, input_state.cursorSpace,
-  input_state.cursorX, input_state.cursorY, input_state.pointersDown, input_state.buttonsHeld, input_state.buttonsBusy
+  input_state.cursorX, input_state.cursorY, input_state.pointersDown, input_state.buttonsHeld, input_state.buttonsBusy,
+  input_state.waitsOnTime
 export uiTimersPending, uiGlideDue
 
 const
