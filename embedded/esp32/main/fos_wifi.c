@@ -513,7 +513,7 @@ bool fos_wifi_join_reason_auth(uint8_t reason)
            reason == WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT || reason == WIFI_REASON_802_1X_AUTH_FAILED;
 }
 
-/* --- the scan the frame settings run --- */
+/* --- the scan the frame settings and the setup hotspot run --- */
 
 static void scan_task(void *arg)
 {
@@ -557,9 +557,10 @@ static void scan_task(void *arg)
         }
     }
     /* Back on to the network, the one it left for the scan or one it lost
-     * during it (scan_only held that reconnect too). */
-    if (fos_config()->wifi_ssid[0] && s_state != FOS_WIFI_CONNECTED && !s_portal_active) {
-        s_state = FOS_WIFI_CONNECTING;
+     * during it (scan_only held that reconnect too), and the one the setup
+     * hotspot keeps trying. */
+    if (fos_config()->wifi_ssid[0] && s_state != FOS_WIFI_CONNECTED && (!s_portal_active || s_portal_sta_retry)) {
+        if (!s_portal_active) s_state = FOS_WIFI_CONNECTING;
         s_retries = 0;
         esp_wifi_connect();
     }
@@ -798,6 +799,9 @@ esp_err_t fos_wifi_start_portal(void)
     }
     s_dns_hijack_run = true;
     xTaskCreate(dns_hijack_task, "fos_dns", 3072, NULL, 5, NULL);
+    /* The networks in range, for the setup page: now, before a phone is on
+     * the hotspot, whose radio leaves its channel for the scan. */
+    fos_wifi_scan_start();
     ESP_LOGI(TAG, "provisioning portal up: ssid=%s ip=%s", s_ap_ssid, s_ip);
     return ESP_OK;
 }

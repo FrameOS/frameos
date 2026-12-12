@@ -1208,13 +1208,21 @@ on white for e-ink.
   facts. It re-renders the moment the cloud link state changes (enrollment
   completing, a disconnect) instead of at its 5-minute interval — only the
   `system/*` scenes do; a photo scene on e-ink is never refreshed because the
-  provider reconnected.
+  provider reconnected. Where somebody can tap it (a HyperPixel, or a mouse or
+  touch screen plugged in: `input_sources.nim` `pointerAttached`) it has two
+  buttons: **Scenes**, the scene list, when the frame holds any, and
+  **Settings**, the frame's own page, when the frame offers one
+  (`frameos/status_buttons.nim`). The setup hotspot's screen
+  (`system/wifiHotspot`) has **Set up Wi-Fi here** under the same rule: the
+  frame's page, whose join lets the hotspot go and raises it again when it
+  fails.
 - **ESP32 with the Nim runtime, no scenes**: the built-in fallback scene
   (`frameos/src/embedded/embedded_scene.nim`) is the same screen;
   `fos_client.c` pushes name/panel/IP/cloud state/version into the runtime
   (`frameos_nim_set_status_info`) before a pass that has no scene to draw.
   The screen is static on purpose (no render counter), so the packed-image
-  hash skips the e-ink refresh when nothing changed.
+  hash skips the e-ink refresh when nothing changed. A touch board's has the
+  **Settings** button (a tap with no scene to take it: `EventHost.tapNoScene`).
 - **ESP32 without Wi-Fi**: while the setup hotspot is up, the render task
   draws the portal screen once (`fos_client.c` `show_portal_screen`): the
   status screen's header over the QR code a phone joins the hotspot by (the
