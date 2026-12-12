@@ -268,6 +268,11 @@ export function registerFrameTools(server: McpServer, ctx: ToolContext) {
           .uuid()
           .optional()
           .describe("Copy this frame's scenes onto the new one at enrollment."),
+        scene_ids: z
+          .array(z.string().uuid())
+          .max(20)
+          .optional()
+          .describe("Store scenes the new frame starts with, by id, in the order it lists them."),
         timezone: z.string().max(64).optional().describe("IANA zone for the new frame."),
         ttl_days: z
           .union([z.number().int().min(1).max(365), z.literal("forever")])

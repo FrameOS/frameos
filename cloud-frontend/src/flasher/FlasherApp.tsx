@@ -8,7 +8,7 @@ import { Spinner } from '../../../frontend/src/components/Spinner'
 import { ESP32_HARDWARE_PRESET_CONFIGS } from '../../../frontend/src/scenes/frame/panels/FrameSettings/esp32Hardware'
 import { PortAgainPrompt } from '../../../frontend/src/scenes/workspace/PortAgainPrompt'
 import { NOT_A_LOGIN } from '../../../frontend/src/utils/notALogin'
-import { sceneNeedLabel } from '../../../frontend/src/utils/sceneNeeds'
+import { SceneChecklist } from '../components/SceneChecklist'
 import { esp32Panels } from '../lib/generated-devices'
 import { FLASHER_FRAME_ID, flasherLogic } from './flasherLogic'
 import type { FlasherLayout } from './sampleCatalog'
@@ -232,9 +232,6 @@ function uploadTimeLabel(seconds: number): string {
   return seconds < 90 ? `about ${Math.max(seconds, 1)} s` : `about ${Math.round(seconds / 60)} min`
 }
 
-// The needs a row shows: what decides where a scene fits.
-const SHOWN_NEEDS = ['fast', 'touch', 'keys'] as const
-
 function LayoutThumb({ layout }: { layout: FlasherLayout | null }): JSX.Element {
   return (
     <span className="block h-9 w-12 shrink-0 overflow-hidden rounded border border-[color:var(--tool-border)]">
@@ -369,91 +366,28 @@ function ScenePicker(): JSX.Element {
             value={query}
             onChange={(event) => setQuery(event.target.value)}
           />
-          <div className="frameos-inset max-h-[28rem] space-y-4 overflow-y-auto rounded-xl border p-3">
-            {sampleGroups.length === 0 ? (
-              <div className="frame-tool-muted text-sm">No scenes match your search.</div>
-            ) : null}
-            {sampleGroups.map((group) => (
-              <section key={group.category} className="space-y-1.5">
-                <h3 className="text-xs font-semibold uppercase tracking-wide text-[color:var(--tool-strong)]">
-                  {/* Ticks every scene of the category shown (a search narrows it); the store is always in. */}
-                  <label
-                    className={clsx(
-                      'flex items-center gap-2 px-1',
-                      group.pickable.length > 0 ? 'cursor-pointer' : 'cursor-default'
-                    )}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={group.picked === 'all'}
-                      ref={(element) => {
-                        if (element) {
-                          element.indeterminate = group.picked === 'some'
-                        }
-                      }}
-                      disabled={group.pickable.length === 0}
-                      onChange={() => setGroupPicked(group.pickable, group.picked !== 'all')}
-                    />
-                    {group.category}
-                  </label>
-                </h3>
-                {group.rows.map(({ sample, picked, cover, picture }) => (
-                  <label
-                    key={sample.name}
-                    className={clsx(
-                      'flex items-start gap-2 rounded-lg px-1 py-1 text-sm',
-                      sample.store ? 'cursor-default' : 'cursor-pointer'
-                    )}
-                  >
-                    <input
-                      type="checkbox"
-                      className="mt-1"
-                      checked={picked}
-                      disabled={sample.store}
-                      onChange={() => togglePicked(sample.name)}
-                    />
-                    {cover ? (
-                      // A link inside the label opens the store page and leaves the box as it is.
-                      <a
-                        href={cover.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        title={`${sample.title} on the Scene store`}
-                        className="mt-0.5 block h-12 w-16 shrink-0 overflow-hidden rounded-md border border-[color:var(--tool-border)] focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
-                      >
-                        {picture ? (
-                          <img src={picture} alt="" loading="lazy" className="h-full w-full object-cover" />
-                        ) : null}
-                      </a>
-                    ) : picture ? (
-                      <span className="mt-0.5 block h-12 w-16 shrink-0 overflow-hidden rounded-md border border-[color:var(--tool-border)]">
-                        <img src={picture} alt="" loading="lazy" className="h-full w-full object-cover" />
-                      </span>
-                    ) : (
-                      <span className="mt-0.5 block h-12 w-16 shrink-0" aria-hidden />
-                    )}
-                    <span className="min-w-0 flex-1">
-                      <span className="flex flex-wrap items-baseline gap-x-2">
-                        <span className="font-semibold text-[color:var(--tool-strong)]">{sample.title}</span>
-                        {SHOWN_NEEDS.filter((need) => sample.needs.includes(need)).map((need) => (
-                          <span key={need} className="frame-tool-muted text-[11px]">
-                            {sceneNeedLabel(need)}
-                          </span>
-                        ))}
-                      </span>
-                      <span className="frame-tool-muted line-clamp-2 block text-xs leading-5">
-                        {sample.store ? 'Always included. Use it on the frame to install more scenes. ' : ''}
-                        {sample.description}
-                      </span>
-                    </span>
-                    <span className="frame-tool-muted shrink-0 text-xs tabular-nums">
-                      {sceneBytesLabel(sample.bytes)}
-                    </span>
-                  </label>
-                ))}
-              </section>
-            ))}
-          </div>
+          <SceneChecklist
+            groups={sampleGroups.map((group) => ({
+              title: group.category,
+              pickable: group.pickable,
+              picked: group.picked,
+              rows: group.rows.map(({ sample, picked, cover, picture }) => ({
+                key: sample.name,
+                title: sample.title,
+                description: `${
+                  sample.store ? 'Always included. Use it on the frame to install more scenes. ' : ''
+                }${sample.description}`,
+                needs: sample.needs,
+                picture,
+                href: cover?.url ?? null,
+                picked,
+                disabled: sample.store,
+                aside: sceneBytesLabel(sample.bytes),
+              })),
+            }))}
+            onToggle={togglePicked}
+            onToggleGroup={setGroupPicked}
+          />
         </>
       ) : null}
     </div>

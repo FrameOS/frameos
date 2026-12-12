@@ -229,6 +229,9 @@ function mockCloudApi(
   // GET /api/account/usage's cloud_rendered_frames: the room an ESP32-C3
   // takes. Defaults to a plan with one free.
   cloudRendered: { count: number; max_count: number } = { count: 0, max_count: 1 },
+  // The store's index for the release: what a new frame can start with.
+  // Defaults to a store that is down, where there is nothing to pick.
+  store: unknown = null,
 ) {
   fetchMock.mockImplementation((input) => {
     const url = String(input);
@@ -252,6 +255,9 @@ function mockCloudApi(
     }
     if (url === "/api/flasher/events") {
       return Promise.resolve(new Response(null, { status: 204 }));
+    }
+    if (url === "/api/store/1.2.3/repository.json") {
+      return Promise.resolve(store ? Response.json(store) : new Response(null, { status: 503 }));
     }
     return Promise.reject(new Error(`unexpected fetch: ${url}`));
   });
@@ -417,7 +423,8 @@ describe("Esp32CloudFlasher", () => {
     // have fired — validation must run before anything else touches the
     // network.
     expect(
-      fetchedUrls().filter((url) => url !== "/api/frames/firmware"),
+      // But for what the form itself is filled from.
+      fetchedUrls().filter((url) => url !== "/api/frames/firmware" && !url.startsWith("/api/store/")),
     ).toHaveLength(0);
   });
 
@@ -436,7 +443,8 @@ describe("Esp32CloudFlasher", () => {
     );
     // Only the mount-time release probe may have fired.
     expect(
-      fetchedUrls().filter((url) => url !== "/api/frames/firmware"),
+      // But for what the form itself is filled from.
+      fetchedUrls().filter((url) => url !== "/api/frames/firmware" && !url.startsWith("/api/store/")),
     ).toHaveLength(0);
   });
 
@@ -694,6 +702,89 @@ describe("Esp32CloudFlasher", () => {
       ...timeZoneWrites(),
       "restart",
     ]);
+  });
+
+  describe("scenes to start with", () => {
+    const scene = (name: string, n: number, more: Record<string, unknown> = {}) => ({
+      name,
+      sceneId: `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`,
+      category: "clocks",
+      id: `scene-${n}`,
+      url: `https://scenes.example/s/scene-${n}`,
+      ...more,
+    });
+    const store = {
+      templates: [
+        scene("Weather", 9, { category: "weather" }), // anybody can publish a "Weather"
+        scene("Ticking clock", 1, { needs: ["fast"] }),
+        scene("Weather", 2, { category: "weather", authorBadge: "frameos" }),
+        scene("Files", 3, { category: "system", needs: ["touch"] }),
+        scene("Word clock", 4),
+        scene("Nixie clock", 5),
+        scene("Windows 98", 6, { category: "desktops" }),
+        scene("Video player", 7, { needs: ["video", "linux"] }),
+        scene("AI picture", 8, { flags: ["key:openAI"] }),
+      ],
+    };
+    const ids = (...numbers: number[]) => numbers.map((n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`);
+    const mintBody = () =>
+      JSON.parse(
+        String(fetchMock.mock.calls.find(([url]) => String(url) === "/api/frames/claim-tokens")![1]!.body),
+      ) as { scene_ids?: string[]; scene_source_frame_id?: string };
+    const flashed = async () => {
+      clickFlash();
+      await screen.findByText(/Done\. Connect the frame to WiFi/, undefined, { timeout: 4000 });
+    };
+
+    it("sends a few to start with, another few for a board that takes taps", async () => {
+      stubSerial(createHealthyPort());
+      mockCloudApi(undefined, undefined, undefined, undefined, store);
+      render(<Esp32CloudFlasher cloudOrigin="https://cloud.example" />);
+      await fillRequiredFields("hw:seeed_reterminal_e1002");
+      expect((await screen.findByTestId("starter-scenes")).textContent).toContain("Ticking clock, Weather, Word clock.");
+      fireEvent.change(screen.getByLabelText("Frame hardware"), { target: { value: "hw:seeed_sensecap_indicator_d1" } });
+      expect(screen.getByTestId("starter-scenes").textContent).toContain("Ticking clock, Weather, Files.");
+      await flashed();
+      // Of the two called Weather, the one by a publisher with a badge.
+      expect(mintBody().scene_ids).toEqual(ids(1, 2, 3));
+    });
+
+    it("lets them be picked from the store, without what an ESP32 cannot start with", async () => {
+      stubSerial(createHealthyPort());
+      mockCloudApi(undefined, undefined, undefined, undefined, store);
+      render(<Esp32CloudFlasher cloudOrigin="https://cloud.example" />);
+      await fillRequiredFields();
+      fireEvent.click(await screen.findByRole("button", { name: "Let me pick" }));
+      for (const left of ["Windows 98", "Video player", "AI picture"]) {
+        expect(screen.queryByText(left)).toBeNull();
+      }
+      // It starts from the few that were ticked.
+      expect(screen.getByTestId("starter-scenes").textContent).toContain("3 of 20 picked");
+      fireEvent.click(screen.getByRole("checkbox", { name: /Word clock/ }));
+      fireEvent.change(screen.getByLabelText("Search the scenes"), { target: { value: "nixie" } });
+      expect(screen.queryByText("Ticking clock")).toBeNull();
+      fireEvent.click(screen.getByRole("checkbox", { name: /Nixie clock/ }));
+      await flashed();
+      expect(mintBody().scene_ids).toEqual(ids(1, 2, 5));
+    });
+
+    it("starts empty when asked to, and leaves it to another frame's scenes when one was chosen", async () => {
+      stubSerial(createHealthyPort());
+      mockCloudApi(undefined, undefined, undefined, undefined, store);
+      const view = render(<Esp32CloudFlasher cloudOrigin="https://cloud.example" />);
+      await fillRequiredFields();
+      fireEvent.click(await screen.findByRole("button", { name: "None" }));
+      await flashed();
+      expect(mintBody()).not.toHaveProperty("scene_ids");
+      view.unmount();
+      fetchMock.mockClear();
+      render(<Esp32CloudFlasher cloudOrigin="https://cloud.example" sceneSourceFrameId="frame-1" />);
+      await fillRequiredFields();
+      expect(screen.queryByTestId("starter-scenes")).toBeNull();
+      await flashed();
+      expect(mintBody()).toMatchObject({ scene_source_frame_id: "frame-1" });
+      expect(mintBody()).not.toHaveProperty("scene_ids");
+    });
   });
 
   it("offers the Samsung EM32DX by name, as a USB stick the board draws for", async () => {

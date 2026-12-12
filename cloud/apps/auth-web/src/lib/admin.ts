@@ -156,6 +156,7 @@ export type AdminSceneRow = {
   ownerEmail: string | null;
   ownerId: string;
   ownerName: string | null;
+  ownerPublisherBadge: string | null;
   ownerVerifiedAt: Date | null;
   pulledReason: string | null;
   riskFlags: string[];
@@ -193,6 +194,7 @@ export async function listScenesForAdmin(
       ownerEmail: accounts.primaryEmail,
       ownerId: accounts.id,
       ownerName: accounts.displayName,
+      ownerPublisherBadge: accounts.publisherBadge,
       ownerVerifiedAt: accounts.verifiedPublisherAt,
       pulledReason: storeScenes.pulledReason,
       riskFlags: storeScenes.riskFlags,

@@ -9,13 +9,14 @@ import ./channels
 import ./events_gen
 import ./utils/status_screen
 
+{.push boundChecks: off, overflowChecks: off, rangeChecks: off.}
+
 proc pressStatusButton*(buttons: openArray[StatusButton], x, y: int): bool =
   ## A tap at (x, y), in the canvas's pixels. False where there is no button.
   let index = statusButtonAt(buttons, x, y)
-  if index < 0:
-    return false
-  let payload = newJObject()
-  if buttons[index].kind != sbScenes:
-    payload["page"] = newJString("frame")
-  sendEvent(if buttons[index].kind == sbScenes: evSceneSwitcher else: evSceneSettings, payload, eoScene)
-  true
+  result = index >= 0
+  if result:
+    if buttons[index].kind == sbScenes: sendEvent(evSceneSwitcher, newJObject(), eoScene)
+    else: sendEvent(evSceneSettings, %*{"page": "frame"}, eoScene)
+
+{.pop.}

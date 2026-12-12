@@ -896,6 +896,10 @@ export interface TemplateType {
   imageHeight?: number
   /** Publisher display name (FrameOS Cloud store scenes). */
   author?: string
+  /** The publisher's page on the cloud store: everything they published (FrameOS Cloud store scenes). */
+  authorUrl?: string
+  /** The publisher's mark, a key of utils/publisherBadge.ts (FrameOS Cloud store scenes). */
+  authorBadge?: string
   /** When the scene last changed, ISO 8601 (FrameOS Cloud store scenes). */
   updated?: string
   /** When the scene was first added, ISO 8601 (FrameOS Cloud store scenes). */

@@ -45,6 +45,7 @@ import { LivePreviewModal } from '../Scenes/LivePreviewModal'
 import { CURRENT_FRAMEOS_VERSION } from '../../frameDeployUtils'
 import { templateSceneIcon } from '../../../../utils/sceneIcon'
 import { SceneIcon } from '../../../../components/SceneIcon'
+import { PublisherName } from '../../../../components/PublisherName'
 
 /** A description past about three lines of the drawer's card: it is clamped
  * and gets "Read more". The publisher writes it, and some read like prompts. */
@@ -335,7 +336,7 @@ export function TemplateRow({
               </H6>
               {template.author || newerThanThisInstall ? (
                 <div className="frame-tool-muted text-xs">
-                  {template.author ? <>by {template.author}</> : null}
+                  {template.author ? <PublisherName template={template} /> : null}
                   {template.author && newerThanThisInstall ? ' · ' : null}
                   {/* The store index is already filtered to scenes this
                       FrameOS can run, so the version a scene was published

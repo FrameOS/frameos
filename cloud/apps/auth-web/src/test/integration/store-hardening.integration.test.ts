@@ -20,6 +20,10 @@ import {
   it,
   vi,
 } from "vitest";
+import PublisherPage, {
+  generateMetadata as generatePublisherMetadata,
+} from "../../../app/publishers/[accountId]/page";
+import { renderToStaticMarkup } from "react-dom/server";
 import { PATCH as adminPatchPublisher } from "../../../app/api/admin/publishers/[accountId]/route";
 import { PATCH as adminPatchReport } from "../../../app/api/admin/reports/[reportId]/route";
 import { POST as editSceneContent } from "../../../app/api/account/scenes/[sceneId]/content/route";
@@ -603,6 +607,70 @@ describe("risk flags", () => {
     expect(body.error).toBe("scene_requires_compilation");
     expect(body.scenes).toEqual(["Old timer"]);
     expect(String(body.hint)).toContain("/nim-converter");
+  });
+});
+
+describe("a publisher's page and badge", () => {
+  const page = (accountId: string) => ({ params: Promise.resolve({ accountId }) });
+  const setBadge = (accountId: string, body: Record<string, unknown>) =>
+    adminPatchPublisher(
+      request(`/api/admin/publishers/${accountId}`, "PATCH", { body, headers: { origin: baseUrl } }),
+      ctx({ accountId }),
+    );
+  const listed = async () => {
+    const repo = await readJson(await getRepositoryJson(request("/api/store/repository.json", "GET")));
+    return (repo.templates as Record<string, unknown>[])[0];
+  };
+
+  it("lists what they published, names them, and shows the badge an operator gave", async () => {
+    const { accessToken, accountId } = await linkClient(publishScopes);
+    // Nothing public yet: no page, so an account id cannot be probed.
+    expect((await publish(accessToken, { name: "Private Clock" })).status).toBe(200);
+    await expect(PublisherPage(page(accountId))).rejects.toThrow(/NEXT_HTTP_ERROR_FALLBACK;404|NEXT_NOT_FOUND/);
+    expect(await generatePublisherMetadata(page(accountId))).toEqual({});
+
+    expect((await publish(accessToken, { name: "Public Clock", visibility: "public" })).status).toBe(200);
+    await db.update(accounts).set({ displayName: "Ada" }).where(eq(accounts.id, accountId));
+    let markup = renderToStaticMarkup(await PublisherPage(page(accountId)));
+    expect(markup).toContain("Ada");
+    expect(markup).toContain("Public Clock");
+    expect(markup).not.toContain("Private Clock");
+    expect(markup).toContain("1 scene ·");
+    // Nothing of the account but the name: no address anywhere on it.
+    const [account] = await db.select().from(accounts).where(eq(accounts.id, accountId));
+    expect(account!.primaryEmail).toBeTruthy();
+    expect(markup).not.toContain(account!.primaryEmail!);
+    expect(markup).not.toContain("Verified");
+    expect(await generatePublisherMetadata(page(accountId))).toMatchObject({ title: "Ada" });
+    // The store's index names the page, and no badge where there is none.
+    expect(String((await listed())?.authorUrl)).toMatch(new RegExp(`/publishers/${accountId}$`));
+    expect(await listed()).not.toHaveProperty("authorBadge");
+
+    // Not the publisher's to give.
+    expect((await setBadge(accountId, { badge: "staff" })).status).toBe(403);
+    const adminId = await signIn();
+    await db.update(accounts).set({ isSuperadmin: true }).where(eq(accounts.id, adminId));
+    expect((await setBadge(accountId, { badge: "royalty" })).status).toBe(400);
+    for (const [badge, words] of [
+      ["staff", "FrameOS staff"],
+      ["frameos", "FrameOS"],
+      ["verified", "Verified"],
+    ] as const) {
+      expect((await setBadge(accountId, { badge })).status).toBe(200);
+      expect((await listed())?.authorBadge).toBe(badge);
+      markup = renderToStaticMarkup(await PublisherPage(page(accountId)));
+      expect(markup).toContain(`</svg>${words}</span>`);
+    }
+    // The trust flag the AI's catalog search reads goes with it, both ways.
+    const trusted = async () =>
+      (await db.select().from(accounts).where(eq(accounts.id, accountId)))[0]!.verifiedPublisherAt !== null;
+    expect(await trusted()).toBe(true);
+    expect((await setBadge(accountId, { badge: null })).status).toBe(200);
+    expect(await trusted()).toBe(false);
+    expect(await listed()).not.toHaveProperty("authorBadge");
+    // An account verified before there were badges reads as verified.
+    await db.update(accounts).set({ verifiedPublisherAt: new Date() }).where(eq(accounts.id, accountId));
+    expect((await listed())?.authorBadge).toBe("verified");
   });
 });
 

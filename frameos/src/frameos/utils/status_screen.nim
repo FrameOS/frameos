@@ -226,43 +226,49 @@ proc statusButtonHeight*(width, height: int): int =
   ## A finger's height: a ninth of the shorter edge, 40 px at least.
   max(min(width, height) div 9, 40)
 
+{.push boundChecks: off, overflowChecks: off, rangeChecks: off.}
+
 proc drawStatusButtons*(image: Image, kinds: set[StatusButtonKind], dark: bool, left, top, height: int,
     centered = false): seq[StatusButton] =
   ## The buttons side by side from `left` (`centered`: in the middle of the
-  ## canvas), as tall as `height`: filled on an LCD, outlined in ink. Returns
-  ## where each one is.
+  ## canvas), as tall as `height`: filled on an LCD, outlined in ink (always,
+  ## on an ESP32: its status screen is black on white). Returns where each
+  ## one is.
+  when defined(frameosEmbedded):
+    const dark = false
   let
-    fg = if dark: color(1, 1, 1, 1) else: color(0, 0, 0, 1)
-    font = makeFont(fontUtils.getDefaultTypeface(), height.float32 * 0.4, fg)
+    font = makeFont(fontUtils.getDefaultTypeface(), height.float32 * 0.4,
+      if dark: color(1, 1, 1, 1) else: color(0, 0, 0, 1))
     gap = height div 4
-  var x = left
+  var x = 0
   for kind in kinds:
-    result.add StatusButton(kind: kind, x: x, y: top, h: height,
-      w: int(font.layoutBounds(statusButtonLabels[kind]).x) + height)
-    x += result[^1].w + gap
-  if centered and result.len > 0:
-    let shift = (image.width - (x - gap - left)) div 2 - left
-    for button in result.mitems:
-      button.x += shift
-  for button in result:
-    var box = newPath()
-    let edge = if dark: 0.0'f32 else: 1.0'f32
-    box.roundedRect(button.x.float32 + edge, button.y.float32 + edge, button.w.float32 - 2 * edge,
-      button.h.float32 - 2 * edge, height.float32 * 0.2, height.float32 * 0.2, height.float32 * 0.2,
-      height.float32 * 0.2)
-    if dark:
-      image.fillPath(box, color(0.2, 0.2, 0.22, 1))
-    else:
-      image.strokePath(box, fg, strokeWidth = 2)
-    image.fillText(font.typeset(statusButtonLabels[button.kind], bounds = vec2(button.w.float32, button.h.float32),
-      hAlign = CenterAlign, vAlign = MiddleAlign), translate(vec2(button.x.float32, button.y.float32)))
+    let w = int(font.layoutBounds(statusButtonLabels[kind]).x) + height
+    result.add StatusButton(kind: kind, x: x, y: top, w: w, h: height)
+    x += w + gap
+  x = if centered: (image.width - x + gap) div 2 else: left
+  for i in 0 ..< result.len:
+    result[i].x += x
+    let
+      button = result[i]
+      size = vec2(button.w.float32, height.float32)
+      at = translate(vec2(button.x.float32, top.float32))
+    let box = newPath()
+    box.roundedRect(0, 0, size.x, size.y, size.y * 0.2, size.y * 0.2, size.y * 0.2, size.y * 0.2)
+    if dark: image.fillPath(box, color(0.2, 0.2, 0.22, 1), at)
+    else: image.strokePath(box, color(0, 0, 0, 1), at, 2)
+    image.fillText(font.typeset(statusButtonLabels[button.kind], bounds = size, hAlign = CenterAlign,
+      vAlign = MiddleAlign), at)
 
 proc statusButtonAt*(buttons: openArray[StatusButton], x, y: int): int =
   ## The button under (x, y), -1 for none.
-  for i, button in buttons:
-    if x >= button.x and y >= button.y and x < button.x + button.w and y < button.y + button.h:
-      return i
-  -1
+  result = buttons.len - 1
+  while result >= 0:
+    template b: untyped = buttons[result]
+    if x >= b.x and y >= b.y and x < b.x + b.w and y < b.y + b.h:
+      break
+    dec result
+
+{.pop.}
 
 proc drawStatusScreen*(image: Image, screen: StatusScreen): seq[StatusButton] {.discardable.} =
   ## Paints `screen` over the whole of `image`. Returns where its buttons are.
