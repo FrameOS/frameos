@@ -48,6 +48,7 @@ when not defined(frameosEmbedded) and not defined(frameosWasm):
   import frameos/video/player # docs/video.md: ffmpeg on a Linux frame
   import frameos/panel_canvas # isPanelCanvas: a video may be a display plane there
   import frameos/spawn_guard
+  import frameos/linux_door # frameos.linux: docs/linux-door.md
 import frameos/js_runtime/jsx
 import frameos/ui/layout
 import std/hashes
@@ -152,6 +153,12 @@ type
     assetGrant*: JsAssetGrant
     when not defined(frameosEmbedded):
       filesGrant*: bool      ## "files": lists, sizes and loads pictures of any folder (anyFolderPath)
+    when not defined(frameosEmbedded) and not defined(frameosWasm):
+      shellGrant*: bool
+        ## config.json `permissions` asks for "shell": `frameos.linux`, programs
+        ## run and packages installed on a Linux frame (linux_door.nim,
+        ## docs/linux-door.md). A cloud never sends such an app
+        ## (cloud/scene_guard.nim reads the same list of the same file).
     frameGrant*: bool
       ## config.json `permissions` asks for "frame": `frameos.frame`, the frame
       ## page's facts and powers (docs/terminal.md). Installing the scene is
@@ -4721,6 +4728,16 @@ when not defined(frameosEmbedded):
       for item in declared.elems:
         if item.getStr() == "files":
           return true
+when not defined(frameosEmbedded) and not defined(frameosWasm):
+  proc shellGrantFromConfig*(config: JsonNode): bool =
+    ## config.json `permissions` has "shell": `frameos.linux` (linux_door.nim).
+    ## The frame's guard on what a cloud sends reads the same list of the same
+    ## file (cloud/scene_guard.nim): a scene that asks is not loaded from one.
+    let declared = config{"permissions"}
+    if not declared.isNil and declared.kind == JArray:
+      for item in declared.elems:
+        if item.getStr() == "shell":
+          return true
 template frameGrantFromConfig*(config: JsonNode): bool = grantsFromConfig(config).frame
 template codeGrantFromConfig*(config: JsonNode): bool = grantsFromConfig(config).code
 template storeGrantFromConfig*(config: JsonNode): bool = grantsFromConfig(config).store
@@ -4741,6 +4758,8 @@ proc initDynamicJsApp*(keyword: string, node: DiagramNode, scene: FrameScene, so
   runtime.frameGrant = grants.frame
   when not defined(frameosEmbedded):
     runtime.filesGrant = filesGrantFromConfig(config)
+  when not defined(frameosEmbedded) and not defined(frameosWasm):
+    runtime.shellGrant = shellGrantFromConfig(config)
   runtime.codeGrant = grants.code
   runtime.storeGrant = grants.store
   if config{"jsx"}.getStr() == "tree":
@@ -5274,6 +5293,48 @@ proc evalAppPrelude(js: QuickJS) =
     if pinned > 0:
       discard js.eval("Date.now=()=>" & $(pinned * 1000) & ";")
 
+when not defined(frameosEmbedded) and not defined(frameosWasm):
+  const LinuxDoorJs = """{
+    const call = (op, arg) => {
+      const r = jsLinux(op, arg);
+      if (r && r.refused) throw new Error("frameos.linux." + op + ": " + r.refused);
+      return r;
+    };
+    frameos.linux = {
+      run: (argv, o) => call("run", { ...o, argv: Array.isArray(argv) ? argv.map(String) : [] }),
+      install: (packages, o) => call("install", { ...o, packages: Array.isArray(packages) ? packages.map(String) : [] }),
+      which: (name) => call("which", { name: String(name || "") }),
+    };
+  }"""
+    ## frameos.linux, on a Linux frame alone: evaluated after the prelude
+    ## (registerAppNatives), so the prelude and its bytecode in an ESP32's
+    ## image know nothing of it (docs/linux-door.md "Not the standard library").
+
+  proc jsLinux(ctx: ptr JSContext, op: JSValue, arg: JSValue): JSValue {.nimcall.} =
+    ## `frameos.linux.run / install / which` (linux_door.nim): for an app
+    ## whose permissions have "shell", while the door is open on this frame.
+    ## `{refused}` is what the JavaScript around it throws.
+    let e = env(ctx)
+    if e == nil:
+      return jsNull(ctx)
+    if not e.runtime.shellGrant:
+      return jsonToJS(ctx, %*{"refused": "this app's permissions do not include \"shell\""})
+    let refusal = linuxDoorRefusal()
+    if refusal.len > 0:
+      return jsonToJS(ctx, %*{"refused": refusal})
+    let options = jsPlainToJson(ctx, arg)
+    case toNimString(ctx, op)
+    of "run":
+      jsonToJS(ctx, runArgv(options))
+    of "install":
+      frameos_apps.log(e.owner, %*{"event": "linux:install", "packages": options{"packages"}})
+      jsonToJS(ctx, installPackages(options))
+    of "which":
+      let path = whichProgram(options{"name"}.getStr(""))
+      if path.len == 0: jsNull(ctx) else: jsonToJS(ctx, %*path)
+    else:
+      jsNull(ctx)
+
 proc registerAppNatives(js: var QuickJS) =
   ## The bridge the app prelude calls, into a context. Tables, not a call
   ## each: 35 inline registrations were 875 bytes of the ESP32 image.
@@ -5307,8 +5368,13 @@ proc registerAppNatives(js: var QuickJS) =
   js.registerFunction("jsPaint", jsPaint)
   when not defined(frameosEmbedded):
     js.registerFunction("jsTransfer", jsTransfer)
+  when not defined(frameosEmbedded) and not defined(frameosWasm):
+    js.registerFunction("jsLinux", jsLinux)
   probe(phPrelude):
     evalAppPrelude(js)
+    when not defined(frameosEmbedded) and not defined(frameosWasm):
+      if linuxDoorOffered:
+        discard js.eval(LinuxDoorJs, "<frameos.linux>")
 
 const
   CollectionHoldRoomBytes = 2 * 1024 * 1024

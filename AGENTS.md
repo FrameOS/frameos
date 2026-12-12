@@ -190,16 +190,15 @@
   the editor, and a save, a preview and the AI get the scene as written.
   "Main app" in the scene settings (temporary) picks which of a scene's apps
   is the scene, or none for a diagram; a diagram made one app loses its
-  nodes. The samples that are one app are written so (168 of 169, the doc's
+  nodes. Every sample is one app, written so (169 of 169, the doc's
   "The samples"), and so is a new one: `app` and no nodes, its fields the
   scene's, read from `app.state`, a feed or a clock that fed the picture a
   module of the app (its cache `frameos.remember`), an event node its
   `onEvent`, `render/text` the app's own text, a photo placed by the app
   (`fetchImage`'s `fit`, a caption `frameos.draw` over it, a QR code
-  `frameos.qr`: docs/jsx-ui.md "A photo that is the picture"); a sample is a
-  graph only while it needs what an app cannot do yet (a browser run on a
-  Pi for a screenshot: the doc has it; a camera's snapshot is
-  `frameos.videoFrame`, no shell command). A
+  `frameos.qr`: docs/jsx-ui.md "A photo that is the picture"), a camera's
+  snapshot `frameos.videoFrame` (no shell command), a web page's screenshot
+  a browser the app runs through `frameos.linux` (below). A
   JavaScript app's `"files"` permission (pictures anywhere on a Pi) is read
   off its code like the others, `storage: "files"` on `listAssets` or
   `loadAssetImage`: a list written by hand does not outlive a save. Both
@@ -555,6 +554,30 @@
   `src/lib/scene-zip.ts` (the file beside the shallowest template.json): the
   checks at publish and every reader of a stored zip. A new reader goes
   through it, never its own walk of the entries.
+
+## Programs on a Linux frame: `docs/linux-door.md`
+
+- `frameos.linux` (`run(argv)`, `install(packages)`, `which(name)`) is a JS
+  app's door to the Linux frame it runs on: `frameos/linux_door.nim`, one
+  native (`jsLinux`), added to `frameos` after the prelude on a Pi alone, so
+  it is no part of the standard library, `undefined` on an ESP32 and in
+  wasm, and nothing in the ESP32 image. A new power only a Linux frame has
+  is an op there and a member of its row in `docs/frameos-api.json`, never a
+  call on `frameos` or a built-in app per program.
+- `run` hands argv to exec, never to a shell, and holds the program to a
+  timeout and an output size (`utils/process.nim`'s `runProcessPiped`);
+  `install` is apt-get as root or `sudo -n`, Debian names only. An app that
+  hands a program a URL checks it is http or https itself: the door has no
+  `spawn_guard.nim` because it is shut while Local network access is off,
+  and while FrameOS runs as root without the owner's `shellApps` yes at the
+  panel.
+- The grant is `"shell"`, read off any use of `frameos.linux` by both planes
+  (`sceneAccess.ts` `linuxCallPattern`, the backend's `_CODE_CALLS`, the API
+  table, `docs/scene-access-fixtures.json`), so what holds `"shell"` holds
+  it: no cloud pushes such a scene and the frame's guard refuses it
+  (`cloud/scene_guard.nim`), the Scene store on a frame installs none,
+  `panel/code` never widens to it. Under `-d:testing` the door is shut
+  unless a test opens it (`linuxDoorOpenInTests`) and installs nothing.
 
 ## The terminal: `docs/terminal.md`
 

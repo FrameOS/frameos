@@ -1,0 +1,20 @@
+{
+  "name": "Browser screenshot",
+  "category": "data",
+  "description": "A screenshot of a web page, taken by Chromium run headless on the frame (frameos.linux).",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": [
+    "shell",
+    "files"
+  ],
+  "events": [
+    "button"
+  ]
+}

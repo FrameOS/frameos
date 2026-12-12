@@ -422,8 +422,9 @@ reads the frame's assets folder, `assets-write` also changes it, `frame`
 reads and changes what the frame's settings page does, `docs/terminal.md`,
 `code` reads and changes the frame's scenes, `docs/code-editor.md`, `store`
 installs and removes them as the Scene store does, `docs/scene-store.md`;
-`files` and `shell` belong to the built-in Local Image and the two
-process-spawning apps). The file is read one way everywhere
+`files` reads pictures anywhere on a Pi, as the built-in Local Image does,
+and `shell` runs programs: the two process-spawning built-in apps, and a JS
+app's `frameos.linux`, `docs/linux-door.md`). The file is read one way everywhere
 (`docs/app-config-fixtures.json`: strict JSON, an object): one that is not
 is refused at every save and publish (`invalid_app_config`), the frame gives
 its app nothing, and a version stored before that rule shows as asking for
@@ -502,7 +503,14 @@ included. A stamp is not something the frame can keep true across copies,
 forks and imports, so neither check reads it any more. A scene that uses
 either app says so in its own JSON, every surface shows it as "runs shell
 commands", and installing it is the approval; cloud-managed frames still
-refuse both apps outright. Whatever the scene, the URL such an app hands to
+refuse both apps outright. A scene's own JavaScript app that runs programs
+(`frameos.linux`, FrameOS 2026.12.3, given only to an app whose config.json
+`permissions` has `"shell"`) is held the same way: both planes read any use
+of it as `"shell"` (the risk flag every assignment checks), and the frame's
+guard on what a cloud sends (`cloud/scene_guard.nim`, at the transport and
+again at load) refuses a payload with an app that asks, reading the list the
+runtime grants from. The frame also shuts that door while its deny is on.
+Whatever the scene, the URL a built-in app hands to
 its child process passes the same private-network policy as the HTTP client
 (`frameos/spawn_guard.nim`). The deny itself is armed by who installed the
 scenes: a cloud-managed frame, or scenes the cloud pushed.
