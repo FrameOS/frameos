@@ -89,7 +89,14 @@ export interface EmbeddedUsbApiCommandOptions {
   // not appear there: `set api_key <key>` and `set wifi_pass <password>` are
   // sent verbatim to the device but logged as "set api_key (redacted)".
   logLabel?: string
+  // How much of the payload has gone over the cable, in bytes.
+  onPayloadProgress?: (sentBytes: number) => void
+  // How much of it the board has worked through, in the bytes the command
+  // named: `__FRAMEOS_USB_PROGRESS__` lines, on firmware that sends them.
+  onDeviceProgress?: (doneBytes: number) => void
 }
+
+type UsbApiProgressCallbacks = Pick<EmbeddedUsbApiCommandOptions, 'onPayloadProgress' | 'onDeviceProgress'>
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => window.setTimeout(resolve, ms))
@@ -100,9 +107,11 @@ function isPortSelectionCanceled(error: unknown): boolean {
   return /NotFoundError|No port selected|user cancelled|user canceled/i.test(detail)
 }
 
-function serialErrorMessage(error: unknown): string {
+export function serialErrorMessage(error: unknown): string {
   const detail = error instanceof Error ? error.message : String(error)
-  if (/Failed to open serial port|already open|busy/i.test(detail)) {
+  // The port's own errors alone: a board's answer may say "busy" too
+  // (`store-busy`), and no serial monitor is to blame for that.
+  if (/Failed to open serial port|already open|\b(?:port|device|resource) (?:is )?busy\b/i.test(detail)) {
     return 'Could not open the serial port. Close other serial monitors and try again.'
   }
   return detail || 'USB serial log stream failed.'
@@ -707,7 +716,7 @@ export function createUsbProtocolLogFilter(): (line: string) => string | null {
     if (error) {
       return `${error[1]} failed: ${(error[2] ?? '').trim()}`
     }
-    if (/^__FRAMEOS_USB_(OK|READY|END)__\b/.test(line)) {
+    if (/^__FRAMEOS_USB_(OK|READY|END|PROGRESS)__\b/.test(line)) {
       return null
     }
     return line
@@ -728,10 +737,30 @@ function usbConsoleLogFilter(frameId: FrameId): (line: string) => string | null 
   return filter
 }
 
-async function writeUsbPayload(writer: WritableStreamDefaultWriter<Uint8Array>, payload: Uint8Array): Promise<void> {
+async function writeUsbPayload(
+  writer: WritableStreamDefaultWriter<Uint8Array>,
+  payload: Uint8Array,
+  onSent?: (sentBytes: number) => void
+): Promise<void> {
   for (let offset = 0; offset < payload.byteLength; offset += USB_PAYLOAD_CHUNK_SIZE) {
-    await writeWithTimeout(writer, payload.slice(offset, Math.min(payload.byteLength, offset + USB_PAYLOAD_CHUNK_SIZE)))
+    const end = Math.min(payload.byteLength, offset + USB_PAYLOAD_CHUNK_SIZE)
+    await writeWithTimeout(writer, payload.slice(offset, end))
+    onSent?.(end)
   }
+}
+
+/** The last whole `__FRAMEOS_USB_PROGRESS__ <command> <bytes>` line in what
+ * just arrived, or null. */
+function usbProgressIn(received: string, freshLength: number, command: string): number | null {
+  // Overlap window: a line can straddle the chunk boundary.
+  const tail = received.slice(-(freshLength + 96))
+  let bytes: number | null = null
+  for (const match of tail.matchAll(/__FRAMEOS_USB_PROGRESS__ (\S+) (\d+)\r?\n/g)) {
+    if (match[1] === command) {
+      bytes = Number(match[2])
+    }
+  }
+  return bytes
 }
 
 async function readWithTimeout(
@@ -759,7 +788,8 @@ async function runUsbApiCommandOnPort(
   payload?: Uint8Array,
   timeoutMs = 30000,
   onText?: (text: string) => void,
-  keepOpen = false
+  keepOpen = false,
+  progress: UsbApiProgressCallbacks = {}
 ): Promise<EmbeddedUsbApiCommandResult> {
   const encoder = new TextEncoder()
   const decoder = new TextDecoder()
@@ -801,6 +831,12 @@ async function runUsbApiCommandOnPort(
     received += decoded
     onText?.(decoded)
     notePayloadHeader()
+    if (progress.onDeviceProgress) {
+      const done = usbProgressIn(received, decoded.length, expectedCommand)
+      if (done !== null) {
+        progress.onDeviceProgress(done)
+      }
+    }
     if (!parseArmed && tailHasUsbTerminator(received, decoded.length)) {
       parseArmed = true
     }
@@ -849,7 +885,7 @@ async function runUsbApiCommandOnPort(
       if (!payloadReady) {
         throw new Error(`Timed out waiting for USB command ready: ${command}`)
       }
-      await writeUsbPayload(writer, payload)
+      await writeUsbPayload(writer, payload, progress.onPayloadProgress)
     }
     const timeoutDeadline = Date.now() + timeoutMs
     const deadline = (): number => Math.max(timeoutDeadline, payloadDeadline)
@@ -1061,7 +1097,15 @@ async function runEmbeddedUsbApiCommandLocked(
     })
     let result: EmbeddedUsbApiCommandResult
     try {
-      result = await runUsbApiCommandOnPort(port, command, payload, options?.timeoutMs, appendCommandLogText, keepOpen)
+      result = await runUsbApiCommandOnPort(
+        port,
+        command,
+        payload,
+        options?.timeoutMs,
+        appendCommandLogText,
+        keepOpen,
+        options
+      )
     } catch (error) {
       const replacement = isSerialPortGoneError(error) ? await resolveLiveSerialPort(port) : null
       if (!replacement || replacement === port) {
@@ -1078,7 +1122,15 @@ async function runEmbeddedUsbApiCommandLocked(
       appendUsbLine(frameId, `[USB API] USB device re-enumerated; retrying ${label} on the new port`)
       port = replacement
       appendSelectedUsbPort(frameId, port)
-      result = await runUsbApiCommandOnPort(port, command, payload, options?.timeoutMs, appendCommandLogText, keepOpen)
+      result = await runUsbApiCommandOnPort(
+        port,
+        command,
+        payload,
+        options?.timeoutMs,
+        appendCommandLogText,
+        keepOpen,
+        options
+      )
     }
     flushCommandLogText()
     if (!options?.probe) {

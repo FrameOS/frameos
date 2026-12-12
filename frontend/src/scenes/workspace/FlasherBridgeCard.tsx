@@ -102,7 +102,7 @@ export function FlasherBridgeCard({ frame, uf2 }: { frame: FrameType; uf2: boole
       ) : status === 'closed' && phase !== 'done' ? (
         <div className="frame-tool-muted text-xs leading-5">The {flasherHost} window was closed.</div>
       ) : null}
-      {phase === 'flashing' && progress !== null ? (
+      {progress !== null ? (
         <div className="frameos-inset h-2 w-full overflow-hidden rounded-full border">
           <div className="h-full rounded-full bg-blue-500 transition-all" style={{ width: `${progress}%` }} />
         </div>

@@ -521,7 +521,9 @@ export async function flashAndSetUpBoard(reporter: FlashReporter, setup: BoardSe
       reporter.frameId,
       await setup.scenes(),
       port,
-      (message) => say(reporter, message)
+      (message) => say(reporter, message),
+      reporter.setProgress,
+      image.release
     )
     if (scenesUploaded && setup.onScenesUploaded) {
       await setup.onScenesUploaded()
@@ -778,7 +780,7 @@ export async function updateBoardKeepingSettings(
   if (scenes.length > 0) {
     say(reporter, `Pushing ${scenes.length} scene${scenes.length === 1 ? '' : 's'} over USB.`)
     try {
-      await pushScenesOverUsb(reporter.frameId, scenes as Parameters<typeof pushScenesOverUsb>[1])
+      await pushScenesOverUsb(reporter.frameId, scenes as Parameters<typeof pushScenesOverUsb>[1], reporter.setProgress)
       reporter.setPhase('done')
       say(
         reporter,

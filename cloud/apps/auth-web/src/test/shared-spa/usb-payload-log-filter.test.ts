@@ -17,6 +17,7 @@ import {
   embeddedUsbLinkIsUartBridge,
   embeddedUsbLogsModel,
   runEmbeddedUsbApiCommand,
+  serialErrorMessage,
   startEmbeddedUsbLogStream,
   stopEmbeddedUsbLogStream,
   usbPayloadTransferMs,
@@ -118,7 +119,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
-  for (const frameId of [11, 12, 13, 14]) {
+  for (const frameId of [11, 12, 13, 14, 16, 17]) {
     await stopEmbeddedUsbLogStream(frameId);
   }
   delete (navigator as { serial?: unknown }).serial;
@@ -200,6 +201,55 @@ describe("USB payloads slower than the command timeout", () => {
     const logged = usbLogLines(frameId);
     expect(logged).toContain("I (5) render: after");
     expect(logged).not.toContain(lines[1]);
+  });
+});
+
+describe("USB payload progress", () => {
+  it("says what went over the cable, then what the board has done of it", async () => {
+    const payload = new Uint8Array(10_000).fill(0x20);
+    const port = new FakeSerialPort((command, device) => {
+      device.send(`__FRAMEOS_USB_READY__ ${command}\r\n`);
+      setTimeout(() => {
+        device.send(`__FRAMEOS_USB_PROGRESS__ ${command} 0\r\n__FRAMEOS_USB_PROG`);
+        // Cut inside a line, as serial chunks are.
+        setTimeout(() => device.send(`RESS__ ${command} 32768\r\nI (5) render: done\r\n`), 20);
+        setTimeout(() => device.send(`__FRAMEOS_USB_OK__ ${command}\r\n`), 40);
+      }, 20);
+    });
+    const sent: number[] = [];
+    const done: number[] = [];
+    await runEmbeddedUsbApiCommand(16, "scenes-deflated set 65536", {
+      port: port as unknown as SerialPort,
+      payload,
+      timeoutMs: 2000,
+      onPayloadProgress: (bytes) => sent.push(bytes),
+      onDeviceProgress: (bytes) => done.push(bytes),
+    });
+
+    expect(sent).toEqual([4096, 8192, 10_000]);
+    expect([...new Set(done)]).toEqual([0, 32768]);
+    const logged = usbLogLines(16);
+    expect(logged).toContain("I (5) render: done");
+    expect(logged.some((line) => line.includes("PROGRESS"))).toBe(false);
+  });
+
+  it("logs a board's own `store-busy` as it said it, not as a port in use", async () => {
+    const port = new FakeSerialPort((command, device) => {
+      device.send(`__FRAMEOS_USB_ERROR__ ${command} ERROR store-busy, payload=6211200\r\n`);
+    });
+    await expect(
+      runEmbeddedUsbApiCommand(17, "scenes-deflated set 6211200", {
+        port: port as unknown as SerialPort,
+        payload: new Uint8Array(10),
+        timeoutMs: 2000,
+      }),
+    ).rejects.toThrow(/store-busy/);
+    expect(usbLogLines(17).some((line) => /failed: .*store-busy/.test(line))).toBe(true);
+    expect(usbLogLines(17).some((line) => /Close other serial monitors/.test(line))).toBe(false);
+
+    expect(serialErrorMessage(new Error("Failed to open serial port."))).toMatch(/Close other serial monitors/);
+    expect(serialErrorMessage(new Error("The port is already open."))).toMatch(/Close other serial monitors/);
+    expect(serialErrorMessage(new Error("Resource busy"))).toMatch(/Close other serial monitors/);
   });
 });
 

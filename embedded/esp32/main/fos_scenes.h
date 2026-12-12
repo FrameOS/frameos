@@ -74,8 +74,9 @@ bool fos_scenes_state_mounted(void);
  * on an error): each scene written to the store as it comes, the way a
  * backend's big answer is, and made the set in one change. The usb_api
  * `scenes-deflated set` past FOS_SCENES_HELD_MAX_BYTES, inflated as it is
- * read. fos_scenes_room_for_set says first whether /state has room for it
- * beside the set it holds. */
+ * read. It goes over a set that waits for its apply. fos_scenes_room_for_set
+ * says first whether /state has room for it beside the set it holds, and
+ * whether what waits is a combined payload the store cannot add to yet. */
 esp_err_t fos_scenes_room_for_set(size_t len);
 esp_err_t fos_scenes_set_streamed(int (*read)(void *ctx, char *buf, int len), void *ctx, size_t len);
 

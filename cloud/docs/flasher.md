@@ -242,7 +242,12 @@ runs too; embedded/esp32/README.md "A set over USB"). A board that cannot
 take it whole answers before anything is sent (`bad upload length` from
 firmware before 2026-12-05, which held 512 KB of JSON at most,
 `FOS_SCENES_HELD_MAX_BYTES`), and gets the set in batches of 512 KB of JSON:
-the first replaces what the board held, the rest are added to it. Firmware through
+the first replaces what the board held, the rest are added to it. A board of
+2026.12.2 that held scenes before the flash refuses the whole set too
+(`store-busy`), and only after all of it was sent, so the page sends that
+release batches from the start (`RELEASE_WITHOUT_WHOLE_SETS`). The bar under
+the status covers the upload: the bytes sent over the cable, then, for a
+whole set, the bytes the board says it has stored. Firmware through
 2026.11.14 does not know the command: it gets the scenes that fit one
 `upload-scenes`, then the rest a scene at a time with `scene-put`, and it
 holds that first set back until it restarts when it has no network yet (all

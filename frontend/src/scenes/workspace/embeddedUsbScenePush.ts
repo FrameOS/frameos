@@ -15,12 +15,23 @@ import type { FrameId, FrameScene } from '../../types'
  * A cloud frame picks them up (and confirms the scene push) the next time it
  * connects; a backend frame gets them on its next deploy.
  */
-export async function pushScenesOverUsb(frameId: FrameId, scenes: FrameScene[]): Promise<void> {
+export async function pushScenesOverUsb(
+  frameId: FrameId,
+  scenes: FrameScene[],
+  // The upload's bar, in percent; null once it is all sent.
+  onProgress?: (percent: number | null) => void
+): Promise<void> {
   const payload = new TextEncoder().encode(JSON.stringify(scenes))
-  await runEmbeddedUsbApiCommand(frameId, 'upload-scenes', {
-    payload,
-    timeoutMs: embeddedUsbUploadTimeoutMs(payload.byteLength),
-  })
+  try {
+    await runEmbeddedUsbApiCommand(frameId, 'upload-scenes', {
+      payload,
+      timeoutMs: embeddedUsbUploadTimeoutMs(payload.byteLength),
+      onPayloadProgress: (sentBytes) =>
+        onProgress?.(sentBytes < payload.byteLength ? Math.floor((sentBytes / payload.byteLength) * 100) : null),
+    })
+  } finally {
+    onProgress?.(null)
+  }
 }
 
 export function pushedScenesMessage(count: number): string {

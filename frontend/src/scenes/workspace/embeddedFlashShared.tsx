@@ -223,8 +223,15 @@ const USB_COMMAND_UNKNOWN = /unknown subcommand/i
  * answers this before READY, so nothing was sent: firmware before 2026-12-05
  * holds the set it inflates in memory, 512 KB at most; an 8 MB board holds
  * 512 KB of the deflated bytes; `/state` may have no room for the set beside
- * the one it replaces. The set then goes in batches. */
-const USB_SET_IN_BATCHES = /bad upload length|no room on \/state/i
+ * the one it replaces. The set then goes in batches. So it does to a board
+ * that answers `store-busy`: flashed again, it still has the scenes from
+ * before in `/state`, waits out its Wi-Fi portal without loading them, and
+ * 2026.12.2 refuses a whole set until it has, after all of it was sent (a
+ * first batch it takes). Trying again gets the same answer. */
+const USB_SET_IN_BATCHES = /bad upload length|no room on \/state|store-busy/i
+/** The one release that says `store-busy` only after all of a set was sent
+ * (2.5 minutes for every sample, for nothing): batches from the start. */
+const RELEASE_WITHOUT_WHOLE_SETS = /^v?2026\.12\.2$/
 /** Firmware through 2026.11.14 refuses a `scene-put` while a whole set it
  * stored waits for its render task's apply, and a board that has no network
  * yet holds that apply until it reboots: every scene after the first upload
@@ -244,24 +251,55 @@ const USB_SET_WAITS_FOR_APPLY = /waiting to be applied/i
  * replaces what the board held, the rest are added to it. Firmware
  * without that command gets the scenes that fit one `upload-scenes`, then the
  * rest a scene at a time (`scene-put`), and a restart in between if it holds
- * the first set back. Returns false when there are no scenes to send. */
+ * the first set back. Returns false when there are no scenes to send.
+ *
+ * `onProgress` is the bar, in percent: the scenes' way over the cable, then,
+ * for a set sent whole, the board's store of it on firmware that says how far
+ * it is. Null when there is no telling. `release` is the one just written to
+ * the board. */
 export async function uploadScenesOverUsbAfterFlash(
   frameId: FrameId,
   scenes: unknown[],
   port: SerialPort,
-  onStatus: (message: string) => void
+  onStatus: (message: string) => void,
+  onProgress: (percent: number | null) => void = () => undefined,
+  release?: string
 ): Promise<boolean> {
   if (scenes.length === 0) {
     return false
   }
+  try {
+    return await uploadScenes(frameId, scenes, port, onStatus, onProgress, release)
+  } finally {
+    onProgress(null)
+  }
+}
 
+async function uploadScenes(
+  frameId: FrameId,
+  scenes: unknown[],
+  port: SerialPort,
+  onStatus: (message: string) => void,
+  onProgress: (percent: number | null) => void,
+  release?: string
+): Promise<boolean> {
   const total = scenes.length
   let livePort = port
+  let percent: number | null = null
+  const showProgress = (done: number | null): void => {
+    const next = done === null ? null : Math.min(100, Math.floor(done * 100))
+    if (next !== percent) {
+      percent = next
+      onProgress(next)
+    }
+  }
   const send = async (
     command: string,
     payload: Uint8Array,
     // What the board stores: the wait for the answer is as long as for these bytes sent plain.
     storedBytes: number,
+    // Which of the scenes these are: how many went before, how many are here.
+    { before, count }: { before: number; count: number },
     status: (attempt: number) => string
   ): Promise<void> => {
     let lastError: unknown = null
@@ -273,6 +311,19 @@ export async function uploadScenesOverUsbAfterFlash(
           port: livePort,
           timeoutMs: embeddedUsbUploadTimeoutMs(storedBytes),
           keepOpen: true,
+          onPayloadProgress: (sentBytes) => {
+            showProgress((before + (count * sentBytes) / payload.byteLength) / total)
+            if (count === total && sentBytes >= payload.byteLength) {
+              // Minutes for a big set: each scene is a file of its own.
+              showProgress(null)
+              onStatus(`Storing ${total} scene(s) on the board. This can take a few minutes.`)
+            }
+          },
+          onDeviceProgress: (doneBytes) => {
+            if (count === total) {
+              showProgress(doneBytes / storedBytes)
+            }
+          },
         })
         return
       } catch (error) {
@@ -296,7 +347,9 @@ export async function uploadScenesOverUsbAfterFlash(
   const range = (from: number, to: number): string => (from === to ? `scene ${from}` : `scenes ${from} to ${to}`)
 
   // The whole set first; in batches if the board answers that it cannot take it.
-  let batches: unknown[][] = [scenes]
+  let batches: unknown[][] = RELEASE_WITHOUT_WHOLE_SETS.test(release ?? '')
+    ? embeddedUsbScenesBatches(scenes)
+    : [scenes]
   let sent = 0
   for (let index = 0; index < batches.length; index += 1) {
     const batch = batches[index]!
@@ -309,6 +362,7 @@ export async function uploadScenesOverUsbAfterFlash(
         `scenes-deflated ${index === 0 ? 'set' : 'put'} ${json.byteLength}`,
         body,
         json.byteLength,
+        { before: sent, count: batch.length },
         (attempt) =>
           attempt === 1
             ? batches.length === 1
@@ -340,7 +394,7 @@ export async function uploadScenesOverUsbAfterFlash(
   const plan = embeddedUsbScenesUploadPlan(scenes)
   const plain = (scene: unknown): Uint8Array => new TextEncoder().encode(JSON.stringify(scene))
   const whole = plain(plan.whole)
-  await send('upload-scenes', whole, whole.byteLength, (attempt) =>
+  await send('upload-scenes', whole, whole.byteLength, { before: 0, count: plan.whole.length }, (attempt) =>
     attempt === 1
       ? plan.each.length > 0
         ? `Uploading ${plan.whole.length} of ${total} scenes over USB`
@@ -351,12 +405,13 @@ export async function uploadScenesOverUsbAfterFlash(
   for (const [index, scene] of plan.each.entries()) {
     const number = plan.whole.length + index + 1
     const payload = plain(scene)
+    const which = { before: number - 1, count: 1 }
     const status = (attempt: number): string =>
       attempt === 1
         ? `Uploading scene ${number} of ${total} over USB`
         : `Retrying scene ${number} of ${total} over USB (${attempt}/${POST_FLASH_SCENE_UPLOAD_ATTEMPTS})`
     try {
-      await send('scene-put', payload, payload.byteLength, status)
+      await send('scene-put', payload, payload.byteLength, which, status)
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error)
       if (restarted || !USB_SET_WAITS_FOR_APPLY.test(detail)) {
@@ -371,7 +426,7 @@ export async function uploadScenesOverUsbAfterFlash(
       appendBrowserFlashLog(frameId, `The board holds back the first ${plan.whole.length} scenes until it restarts.`)
       await usbRestart(frameId, { port: livePort, keepOpen: true })
       livePort = await waitForUsbApiReadyAfterFlash(frameId, livePort, onStatus, 'Waiting for the board to restart.')
-      await send('scene-put', payload, payload.byteLength, status)
+      await send('scene-put', payload, payload.byteLength, which, status)
     }
   }
   return true

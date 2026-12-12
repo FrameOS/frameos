@@ -5,9 +5,10 @@
 // cannot take it whole ("bad upload length" before READY: firmware before
 // 2026-12-05 holds 512 KB of JSON at most, FOS_SCENES_HELD_MAX_BYTES) gets it
 // in batches of what it holds, the first replacing the board's set and the
-// rest added to it. Firmware without that command gets the scenes that fit
-// one `upload-scenes`, then the rest a scene at a time with `scene-put`, and a
-// restart when it holds the first set back.
+// rest added to it, and so does one that answers `store-busy`. Firmware
+// without that command gets the scenes that fit one `upload-scenes`, then the
+// rest a scene at a time with `scene-put`, and a restart when it holds the
+// first set back.
 import { inflateSync } from "node:zlib";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -19,16 +20,32 @@ interface Sent {
 const sent: Sent[] = [];
 const logLines: string[] = [];
 let answer: (command: string) => void = () => undefined;
+// Bytes the board says it has stored of a set, after all of it was sent.
+let stored: number[] = [];
+let reportProgress = false;
 
 vi.mock("../../../../../../frontend/src/models/embeddedUsbLogsModel", async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
   return {
     ...actual,
     runEmbeddedUsbApiCommand: vi.fn(
-      async (_frameId: unknown, command: string, options?: { payload?: Uint8Array | string }) => {
+      async (
+        _frameId: unknown,
+        command: string,
+        options?: {
+          payload?: Uint8Array | string;
+          onPayloadProgress?: (sentBytes: number) => void;
+          onDeviceProgress?: (doneBytes: number) => void;
+        },
+      ) => {
         const payload = options?.payload;
         sent.push({ command, payload: payload instanceof Uint8Array ? payload : null });
         answer(command);
+        if (payload instanceof Uint8Array && reportProgress) {
+          options?.onPayloadProgress?.(Math.ceil(payload.byteLength / 2));
+          options?.onPayloadProgress?.(payload.byteLength);
+          stored.forEach((bytes) => options?.onDeviceProgress?.(bytes));
+        }
         return { command: command.split(" ")[0] };
       },
     ),
@@ -125,6 +142,8 @@ describe("uploadScenesOverUsbAfterFlash", () => {
     sent.length = 0;
     logLines.length = 0;
     answer = () => undefined;
+    stored = [];
+    reportProgress = false;
   });
 
   it("uploads a small set in one deflated command", async () => {
@@ -177,6 +196,97 @@ describe("uploadScenesOverUsbAfterFlash", () => {
       "Uploading scenes 4 to 5 of 5 over USB",
     ]);
     expect(logLines.some((line) => line.includes("in 3 parts"))).toBe(true);
+  });
+
+  it("sends batches to a board that still has a set from before its flash to load", async () => {
+    // Flashed again, a board keeps /state and waits out its Wi-Fi portal with
+    // that set never applied: 2026.12.2 answers every whole set `store-busy`,
+    // after all of its bytes (the reTerminal Sticky, 2026-12-12).
+    answer = (command) => {
+      const [verb, mode, bytes] = command.split(" ");
+      if (verb === "scenes-deflated" && mode === "set" && Number(bytes) > EMBEDDED_USB_WHOLE_SET_MAX_BYTES) {
+        throw new Error("UNKNOWN ERROR store-busy, payload=6211200, stateUsed=934401, stateTotal=21798465");
+      }
+    };
+    const scenes = [scene("store", 64), scene("a", 300), scene("b", 300)];
+    await expect(uploadScenesOverUsbAfterFlash("flasher", scenes, {} as SerialPort, () => undefined)).resolves.toBe(
+      true,
+    );
+    expect(verbs()).toEqual(["scenes-deflated set", "scenes-deflated set", "scenes-deflated put"]);
+    expect(sent.slice(1).flatMap(inflated)).toEqual(scenes);
+  });
+
+  it("sends batches from the start to the release that refuses a whole set after all of it was sent", async () => {
+    const scenes = [scene("store", 64), scene("a", 300), scene("b", 300)];
+    const upload = (release: string) =>
+      uploadScenesOverUsbAfterFlash("flasher", scenes, {} as SerialPort, () => undefined, () => undefined, release);
+    await upload("v2026.12.2");
+    expect(verbs()).toEqual(["scenes-deflated set", "scenes-deflated put"]);
+    expect(sent.flatMap(inflated)).toEqual(scenes);
+
+    sent.length = 0;
+    await upload("v2026.12.20");
+    expect(verbs()).toEqual(["scenes-deflated set"]);
+  });
+
+  it("shows how much of a whole set was sent, then how much of it the board stored", async () => {
+    reportProgress = true;
+    const scenes = [scene("a", 10), scene("b", 10)];
+    const bytes = Buffer.byteLength(JSON.stringify(scenes));
+    stored = [0, Math.ceil(bytes / 4), bytes];
+    const statuses: string[] = [];
+    const progress: (number | null)[] = [];
+    await uploadScenesOverUsbAfterFlash(
+      "flasher",
+      scenes,
+      {} as SerialPort,
+      (message) => statuses.push(message),
+      (percent) => progress.push(percent),
+    );
+    expect(progress[0]).toBeGreaterThanOrEqual(50);
+    expect(progress.slice(1)).toEqual([100, null, 0, 25, 100, null]);
+    expect(statuses).toEqual([
+      "Uploading 2 scene(s) over USB",
+      "Storing 2 scene(s) on the board. This can take a few minutes.",
+    ]);
+  });
+
+  it("shows one bar across the batches of a set", async () => {
+    reportProgress = true;
+    answer = (command) => {
+      const [verb, mode, bytes] = command.split(" ");
+      if (verb === "scenes-deflated" && mode === "set" && Number(bytes) > EMBEDDED_USB_WHOLE_SET_MAX_BYTES) {
+        throw new Error("ERROR scenes-deflated ESP_ERR_INVALID_SIZE bad upload length");
+      }
+    };
+    const scenes = [scene("a", 300), scene("b", 300), scene("c", 300), scene("d", 300)];
+    const progress: (number | null)[] = [];
+    await uploadScenesOverUsbAfterFlash(
+      "flasher",
+      scenes,
+      {} as SerialPort,
+      () => undefined,
+      (percent) => progress.push(percent),
+    );
+    expect(progress.filter((percent) => percent !== null)).toEqual([12, 25, 37, 50, 62, 75, 87, 100]);
+    expect(progress.at(-1)).toBeNull();
+  });
+
+  it("takes the bar away when the upload fails", async () => {
+    answer = () => {
+      throw new Error("ERROR scenes-deflated ESP_ERR_INVALID_ARG bad upload length");
+    };
+    const progress: (number | null)[] = [];
+    await expect(
+      uploadScenesOverUsbAfterFlash(
+        "flasher",
+        [scene("a", 1)],
+        {} as SerialPort,
+        () => undefined,
+        (percent) => progress.push(percent),
+      ),
+    ).rejects.toThrow(/bad upload length/);
+    expect(progress).toEqual([null]);
   });
 
   it("does not split a set the board refuses for another reason", async () => {

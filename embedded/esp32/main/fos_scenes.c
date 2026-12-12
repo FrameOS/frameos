@@ -2500,6 +2500,7 @@ typedef struct {
     bool busy;                 /* another payload is being stored or waits for its apply */
     bool updating;             /* "Updating" is on the glass */
     bool urgent;               /* written as fast as flash goes (s_store_urgent) */
+    bool whole_set;            /* the frame's set from here on, whatever it held or waits to apply */
     int scenes;                /* written or found stored, for the `scenes:toStore` line */
 } spool_t;
 
@@ -2541,10 +2542,14 @@ static fos_http_body_err_t spool_begin(void *ctx)
     if (spool->id == 0) {
         /* The first scene. Not beside a whole payload a producer is storing
          * or one that waits for its apply: the set this one is read against
-         * is about to be another. */
+         * is about to be another. A set from USB is read against none and
+         * replaces whatever waits: a board flashed again keeps the /state it
+         * had and waits out the Wi-Fi portal, where nothing applies that old
+         * set, and each whole set was refused after all of its bytes had come
+         * (the browser flasher on the reTerminal Sticky, 2026-12-12). */
         bool combined = combined_stored();
         bool set_waits = false;
-        if (s_store_changing || fos_scenes_store_busy() || (s_pending && !s_patch_pending) ||
+        if (s_store_changing || fos_scenes_store_busy() || (s_pending && !s_patch_pending && !spool->whole_set) ||
             ensure_split_locked(&set_waits) != ESP_OK) {
             spool->busy = true;
             store_unlock();
@@ -2626,6 +2631,12 @@ esp_err_t fos_scenes_room_for_set(size_t len)
 {
     esp_err_t err = mount_state();
     if (err != ESP_OK) return err;
+    if (s_pending && combined_stored()) {
+        /* One file not split yet, which only its apply may take apart
+         * (ensure_split_locked): said now, before the bytes are sent. */
+        set_scene_simple_error("store-busy", len);
+        return ESP_ERR_INVALID_STATE;
+    }
     size_t total = 0, used = 0;
     state_usage(&total, &used);
     if (total > used + SPOOL_ROOM_MARGIN && len <= total - used - SPOOL_ROOM_MARGIN) return ESP_OK;
@@ -2663,7 +2674,7 @@ esp_err_t fos_scenes_set_streamed(int (*read)(void *ctx, char *buf, int len), vo
      * took 174 s beside the DVD logo's renders on the reTerminal Sticky
      * (2026-12-05), as a backend's set the runtime did not take whole took
      * minutes (s_store_job_urgent). */
-    spool_t spool = {.urgent = true};
+    spool_t spool = {.urgent = true, .whole_set = true};
     fos_scene_sink_t sink = {.begin = spool_begin, .bytes = spool_bytes, .end = spool_end, .ctx = &spool};
     int64_t started = esp_timer_get_time();
     fos_http_body_err_t read_err = fos_scene_pieces_read_to((int64_t)len, len, &io, &sink, pieces);

@@ -178,6 +178,7 @@ static int console_channel_read(fos_console_channel_t channel, uint8_t *buf, siz
 static const char *USB_API_OK = "__FRAMEOS_USB_OK__";
 static const char *USB_API_ERROR = "__FRAMEOS_USB_ERROR__";
 static const char *USB_API_READY = "__FRAMEOS_USB_READY__";
+static const char *USB_API_PROGRESS = "__FRAMEOS_USB_PROGRESS__";
 static const char *USB_API_BEGIN = "__FRAMEOS_USB_BEGIN__";
 static const char *USB_API_END = "__FRAMEOS_USB_END__";
 
@@ -1722,6 +1723,7 @@ typedef struct {
     size_t at;       /* where tinfl writes next in `window` */
     size_t out_at;   /* inflated bytes not handed over yet: from here, */
     size_t out_left; /* this many */
+    size_t stored;   /* inflated bytes the store has taken */
     tinfl_status status;
     uint8_t window[TINFL_LZ_DICT_SIZE];
 } usb_inflate_t;
@@ -1733,6 +1735,9 @@ static int usb_inflate_read(void *ctx, char *buf, int len)
         if (z->status == TINFL_STATUS_DONE) return 0;
         /* All of the input is there: wanting more is a stream cut short. */
         if (z->status < 0 || z->status == TINFL_STATUS_NEEDS_MORE_INPUT) return -1;
+        /* A line a window: storing a set takes as long as sending it did, and
+         * the page at the other end draws its bar from this. */
+        printf("%s scenes-deflated %u\n", USB_API_PROGRESS, (unsigned)z->stored);
         size_t in_size = z->in_left, out_size = TINFL_LZ_DICT_SIZE - z->at;
         z->status = tinfl_decompress(&z->inflater, z->in, &in_size, z->window, z->window + z->at, &out_size,
                                      TINFL_FLAG_PARSE_ZLIB_HEADER);
@@ -1740,6 +1745,7 @@ static int usb_inflate_read(void *ctx, char *buf, int len)
         z->in_left -= in_size;
         z->out_at = z->at;
         z->out_left = out_size;
+        z->stored += out_size;
         z->at = (z->at + out_size) & (TINFL_LZ_DICT_SIZE - 1);
     }
     size_t n = z->out_left < (size_t)len ? z->out_left : (size_t)len;
@@ -2133,7 +2139,7 @@ static int cmd_usb_api(int argc, char **argv)
             tinfl_init(&z->inflater);
             z->in = body;
             z->in_left = len;
-            z->at = z->out_at = z->out_left = 0;
+            z->at = z->out_at = z->out_left = z->stored = 0;
             z->status = TINFL_STATUS_HAS_MORE_OUTPUT;
             err = fos_scenes_set_streamed(usb_inflate_read, z, inflated);
             free(z);

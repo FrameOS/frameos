@@ -2262,13 +2262,21 @@ console has no flow control, and a slot file made while bytes come (a
 second on a 24 MB `/state`) would overrun the UART's buffer. A board that
 cannot take a set whole answers before READY (`bad upload length`: firmware
 before 2026-12-05, which held 512 KB of JSON at most, or more deflated bytes
-than it holds; `no room on /state`), and the page sends it in batches of
+than it holds; `no room on /state`; `store-busy`, a combined payload not
+split yet), and the page sends it in batches of
 512 KB of JSON: the first (`set`) replaces the set, the rest (`put`) are
 added to it as one change each, written the way a whole set is
 (`fos_scene_store_add_set`: unnamed slots, the index once). The board
 inflates with the ROM's tinfl and the stream's Adler-32 checks what came
 over the cable; firmware before it answers `unknown subcommand` before
-READY, and the page sends `upload-scenes` and a `scene-put` a scene. Scene
+READY, and the page sends `upload-scenes` and a `scene-put` a scene. A set
+goes over whatever the store still has to apply: a board flashed again keeps
+its `/state` (the image ends before it) but not its settings, so it waits out
+the Wi-Fi portal with the set from before never applied. 2026.12.2 answers
+every whole set `store-busy` there, after all of its bytes (2026-12-12); the
+page sends that board batches. While the store takes a whole set the board
+prints `__FRAMEOS_USB_PROGRESS__ scenes-deflated <inflated bytes stored>` a
+32 KB window, which the page's bar follows once everything is sent. Scene
 JSON deflates to between a third and a quarter, and the console reads 11.5
 KB a second at 115200 baud: every sample (105 scenes, 4.2 MB) went onto a
 reTerminal Sticky in 302 s, 100 s of it on the cable and most of the rest
