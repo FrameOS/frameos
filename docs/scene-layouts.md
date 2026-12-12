@@ -706,7 +706,10 @@ and was not drawn in that pass, and otherwise stays empty (said once in the
 log). After each pass the host lets go of a kept window the desktop does not
 have open, every one without a desktop, and a scene the frame leaves stays
 running only while the desktop has it open and there is room beside the next
-(`keepsInWindow`): never where one runs at a time, and the window kept longest
+(`keepsInWindow`): where one runs at a time, only while what comes is a built-in
+scene, which takes no place (the frame page or the switcher over it: kept aside
+as `covered` instead, its window on the desktop started it a second time, the
+Scene store twice on the Advance 7.0", 2026-12-11), and the window kept longest
 ago goes at the switch, before the next scene comes off flash beside them (a
 reTerminal E1004 ran the scene it left beside the one coming, and ran out of
 memory, 2026-11-19). A layout parked between two scenes goes when the next one
