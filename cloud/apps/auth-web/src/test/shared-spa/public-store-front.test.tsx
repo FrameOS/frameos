@@ -26,6 +26,8 @@ const repository = {
   templates: [
     {
       author: "Marius",
+      authorBadge: "staff",
+      authorUrl: "https://scenes.example/publishers/33333333-3333-4333-8333-333333333333",
       category: "weather",
       description: "A big clock",
       id: "big-clock",
@@ -90,6 +92,12 @@ describe("the signed-out store front", () => {
     // is the dev server; in production the cloud host forwards /s/* to the
     // scenes host), whatever host the index names.
     expect(screen.getByText("Big clock").closest("a")?.getAttribute("href")).toBe("/s/big-clock");
+    // The publisher's name opens their page, on this origin too, with the
+    // mark they wear beside it. It is a link of its own, not the tile's.
+    const publisher = screen.getByRole("link", { name: "Marius" });
+    expect(publisher.getAttribute("href")).toBe("/publishers/33333333-3333-4333-8333-333333333333");
+    expect(publisher.parentElement?.closest("a")).toBeNull();
+    expect(screen.getAllByRole("img", { name: "FrameOS staff" })).toHaveLength(1);
     // Categories as a row of pills.
     const categories = screen.getByRole("navigation", { name: "Categories" });
     expect(within(categories).getByRole("link", { name: /Weather/ })).toBeTruthy();

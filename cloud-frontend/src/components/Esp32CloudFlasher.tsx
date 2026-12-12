@@ -27,7 +27,9 @@ import { clearRememberedWifi, loadRememberedWifi, storeRememberedWifi } from '..
 import { classicEsp32MaxPictureBytes, esp32Panels } from '../lib/generated-devices'
 import { usbDiskDeviceSettings, usbDiskThinDevices } from '../../../frontend/src/utils/usbDiskDevices'
 import { cloudFrameUrl } from '../routes'
+import { TOUCH_PRESETS } from '../flasher/touchPresets'
 import { fetchFrameList, useEnrollmentWatch } from './enrollmentWatch'
+import { StarterScenePicker } from './StarterScenePicker'
 import { browserTimeZone, claimTokenTimeZoneFields } from '../lib/browser-time-zone'
 
 // Browser flasher for cloud-managed ESP32 frames (docs/cloud-frames.md,
@@ -903,6 +905,10 @@ export function Esp32CloudFlasher({
   // Optional GPIO override, like the backend frame settings: applied after
   // the hardware/panel choice, so it wins over a preset's wiring.
   const [pinsSpec, setPinsSpec] = useState('')
+  // The release the listing names, for the scenes it can run; null when it
+  // could not be read. And the scenes picked to start with.
+  const [release, setRelease] = useState<string | null | undefined>(undefined)
+  const [starterSceneIds, setStarterSceneIds] = useState<string[]>([])
   const busyRef = useRef(false)
   const logRef = useRef<HTMLPreElement | null>(null)
   // The frames that already existed when this flash started (snapshotted just
@@ -912,15 +918,22 @@ export function Esp32CloudFlasher({
 
   useEffect(() => {
     let cancelled = false
-    fetchReleaseListing<{ assets?: FirmwareAsset[] }>(firmwareApiUrl)
-      .then((release) => {
-        if (!cancelled && release.assets?.some((entry) => entry.platform === genericPlatform)) {
+    fetchReleaseListing<FirmwareListing>(firmwareApiUrl)
+      .then((listing) => {
+        if (cancelled) {
+          return
+        }
+        setRelease(listing.release ?? null)
+        if (listing.assets?.some((entry) => entry.platform === genericPlatform)) {
           setPanelSelectable(true)
         }
       })
       .catch(() => {
         // The flash flow does its own lookup with real error reporting; a
         // failed probe here only means the picker stays hidden.
+        if (!cancelled) {
+          setRelease(null)
+        }
       })
     return () => {
       cancelled = true
@@ -939,6 +952,12 @@ export function Esp32CloudFlasher({
   const needsCarrierPanel = Boolean(chosenBoard && 'takesAnyPanel' in chosenBoard)
   const drawnByCloud = drawnByCloudFor(panelChoice)
   const onClassic = firmwarePlatform === genericClassicPlatform
+  // A board whose screen takes taps is given its network there (the frame's
+  // settings): it never opens the setup hotspot the others do.
+  const setUpOnScreen = TOUCH_PRESETS.has(provisionKey)
+  const joinByHand = setUpOnScreen
+    ? 'on its screen: swipe down from the top, then Wi-Fi'
+    : 'serial: `wifi <ssid> <pass>` or its FrameOS-XXXX setup hotspot'
 
   // The account's usage (GET /api/account/usage), asked once a board the cloud
   // draws for is picked and read by the flash; null when it could not be read,
@@ -1008,7 +1027,13 @@ export function Esp32CloudFlasher({
               // What the picked display reads, the frame's settings from the
               // start: the board is told the same below.
               ...(usbDiskSettings ? { settings: usbDiskSettings } : {}),
-              ...(sceneSourceFrameId ? { scene_source_frame_id: sceneSourceFrameId } : {}),
+              // What it starts with: another frame's scenes, or the ones
+              // picked here.
+              ...(sceneSourceFrameId
+                ? { scene_source_frame_id: sceneSourceFrameId }
+                : starterSceneIds.length > 0
+                ? { scene_ids: starterSceneIds }
+                : {}),
               // Enrollment seeds the frame's time zone from this.
               ...claimTokenTimeZoneFields(),
             }
@@ -1031,6 +1056,8 @@ export function Esp32CloudFlasher({
           ? 'This frame has been revoked — delete it and add the board as a new frame.'
           : data.error === 'invalid_frame'
           ? 'This frame no longer exists in your account.'
+          : data.error === 'invalid_scenes'
+          ? 'One of the picked scenes is no longer in the store. Open this page again and pick once more.'
           : 'Could not prepare the enrollment — are you still signed in?'
       )
     }
@@ -1395,10 +1422,10 @@ export function Esp32CloudFlasher({
         reenrollFrame
           ? wifiSsid
             ? `Done. The board joins WiFi and links back to "${reenrollFrame.name}" — its scenes and settings are already there.`
-            : `Done. Connect the board to WiFi (serial: \`wifi <ssid> <pass>\` or its FrameOS-XXXX setup hotspot); it then links back to "${reenrollFrame.name}".`
+            : `Done. Connect the board to WiFi (${joinByHand}); it then links back to "${reenrollFrame.name}".`
           : wifiSsid
           ? 'Done. The frame joins WiFi, enrolls, and appears in this workspace as pending — confirm it there.'
-          : 'Done. Connect the frame to WiFi (serial: `wifi <ssid> <pass>` or its FrameOS-XXXX setup hotspot); it then enrolls and appears in this workspace as pending.'
+          : `Done. Connect the frame to WiFi (${joinByHand}); it then enrolls and appears in this workspace as pending.`
       )
     } catch (flashError) {
       const message = flashError instanceof Error ? flashError.message : String(flashError)
@@ -1575,7 +1602,9 @@ export function Esp32CloudFlasher({
           disabled={busy}
           maxLength={maxSsidLength}
           onChange={(event) => setWifiSsid(event.target.value)}
-          placeholder="WiFi network (optional — portal works too)"
+          placeholder={`WiFi network (optional — ${
+            setUpOnScreen ? "or set it on the frame's screen" : 'portal works too'
+          })`}
           value={wifiSsid}
           {...NOT_A_LOGIN}
         />
@@ -1604,6 +1633,14 @@ export function Esp32CloudFlasher({
           />
           Remember WiFi credentials in this browser (never sent to the cloud)
         </label>
+        {reenrollFrame || sceneSourceFrameId ? null : (
+          <StarterScenePicker
+            disabled={busy || phase === 'done'}
+            onChange={setStarterSceneIds}
+            release={release}
+            touch={setUpOnScreen}
+          />
+        )}
         <div className="flex flex-wrap items-center gap-2">
           <button
             className="frameos-primary-action inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold text-white transition focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 disabled:cursor-not-allowed disabled:opacity-50"

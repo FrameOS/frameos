@@ -149,8 +149,8 @@ export function onEvent(app, context) {
 
 // The Wi-Fi signal as a fan of four, the dot and three arcs: the strength
 // solid, the rest a hairline down the middle of its arc. One ink, crisp on
-// e-paper. Nothing on a frame that cannot tell (the preview, a Pi, a frame
-// off its network).
+// e-paper. Hairlines alone and a line through them on no network (`rssi` null);
+// nothing on a frame that cannot tell (the preview, a Pi).
 const WIFI_FAN = [
   { band: 'M12 20L9.525 17.525A3.5 3.5 0 0 1 14.475 17.525Z' },
   {
@@ -167,14 +167,16 @@ const WIFI_FAN = [
   },
 ]
 function Signal({ rssi, u, color }) {
-  if (typeof rssi !== 'number') return null
-  const level = rssi >= -55 ? 4 : rssi >= -65 ? 3 : rssi >= -75 ? 2 : 1
+  if (rssi === undefined) return null
+  const level = rssi === null ? 0 : rssi >= -55 ? 4 : rssi >= -65 ? 3 : rssi >= -75 ? 2 : 1
   const w = Math.round(u * 4.6)
   return (
     <svg viewBox="0 8 24 13" width={w} height={Math.round((w * 13) / 24)}>
       {WIFI_FAN.map((arc, i) =>
-        i < level ? <path d={arc.band} fill={color} /> : <path d={arc.line} fill="none" stroke={color} strokeWidth={1} />,
+        i < level ? <path d={arc.band} fill={color} /> : <path d={arc.line || arc.band} fill="none" stroke={color} strokeWidth={1} />,
       )}
+      {level ? null : <path d="M5 20L19 9" fill="none" stroke={PAPER} strokeWidth={5} />}
+      {level ? null : <path d="M5 20L19 9" fill="none" stroke={color} strokeWidth={2} />}
     </svg>
   )
 }
@@ -314,7 +316,7 @@ function Home({ app, u, set, now, wide }) {
     </div>
   )
   const shown = (set.battery && typeof app.frame.batteryPercent === 'number') ||
-    (set.signal && typeof app.frame.wifiRssi === 'number')
+    (set.signal && app.frame.wifiRssi !== undefined)
   const status = shown ? (
     <div className={`flex ${wide ? `flex-row items-center px-[${pad}px] py-[${Math.round(u * 2)}px]` : `flex-col items-end pb-[${Math.round(u * 0.5)}px]`} gap-[${Math.round(u * 1.5)}px]`}>
       {set.battery ? <Battery percent={app.frame.batteryPercent} u={u} color={INK} /> : null}
@@ -383,7 +385,7 @@ function Bar({ app, u, set, now, ruled = true }) {
   const date = set.date ? `${DAYS[now.getDay()].slice(0, 3)} ${now.getDate()} ${MONTHS[now.getMonth()].slice(0, 3)}` : null
   // The signal and the battery where the frame tells them (nothing on one that
   // cannot, and then no place to tap either).
-  const signal = set.signal && typeof app.frame.wifiRssi === 'number'
+  const signal = set.signal && app.frame.wifiRssi !== undefined
   const battery = set.battery && typeof app.frame.batteryPercent === 'number'
   return (
     <div className={`flex flex-col w-full h-full bg-[${PAPER}] text-[${INK}]`}>

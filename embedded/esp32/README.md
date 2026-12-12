@@ -694,13 +694,18 @@ controller, as does the original M5Paper's ESP32 (not an S3) with an IT8951.
 ## First boot and provisioning
 
 Unprovisioned devices start a captive portal: join the `FrameOS-XXXX` Wi-Fi network
-and any page redirects to the setup form (Wi-Fi, backend URL, frame ID/API key,
-panel, render mode). A board flashed from a FrameOS backend or the cloud is
+and any page redirects to the setup page: the network, picked from the ones in
+range (`fos_wifi_start_portal` scans as the hotspot comes up, before a phone is
+on it), its password, Connect. Everything else it can set (backend URL, frame
+ID and API key, panel, pins, SD card, HTTPS, the page's login) is folded under
+"More settings", and the scenes under "Scenes" off the hotspot alone. It is
+2.4 KB gzipped: keep what is added to it behind a fold, and small. A board flashed from a FrameOS backend or the cloud is
 provisioned over the USB console instead (below) and never sees the portal;
 the frame's HTTPS certificate — the same per-frame material the Linux
 runtime serves with OpenSSL — arrives with its first `/embedded/settings` pull.
 
-A **touch board** (a touch panel found at boot: the SenseCAP Indicator's and
+A **touch board** (a touch panel found at boot, which a board that should have
+one is asked twice for, seconds apart: the SenseCAP Indicator's and
 the Sunton's LCDs, and the fast e-paper of the reTerminal Sticky and E1003,
 `fos_wake_wifi_plan` in `fos_wake.c`, `touch_setup` in `main.c`) never opens
 the portal and never holds its first picture for Wi-Fi: it starts its scenes

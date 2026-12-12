@@ -266,7 +266,22 @@ export function onEvent(app, context) {
 }
 
 function Signal({ rssi, u }) {
-  if (typeof rssi !== 'number') return null
+  if (rssi === undefined) return null
+  if (rssi === null) {
+    // On no network: the bars' outlines, a cross over them.
+    const bar = Math.max(2, Math.round(u * 0.6))
+    const step = bar + Math.max(1, Math.round(u * 0.4))
+    const h = Math.round(u * 3)
+    const x = Math.round(h * 0.42)
+    return (
+      <svg width={step * 3 + bar} height={h} viewBox={`0 0 ${step * 3 + bar} ${h}`}>
+        {[0.3, 0.55, 0.8, 1].map((share, i) => (
+          <rect x={i * step + 0.5} y={Math.round(h * (1 - share)) + 0.5} width={bar - 1} height={Math.round(h * share) - 1} fill="none" stroke={INK} strokeWidth={1} />
+        ))}
+        <path d={`M1 1L${x} ${x}M${x} 1L1 ${x}`} fill="none" stroke={INK} strokeWidth={Math.max(2, Math.round(u * 0.35))} />
+      </svg>
+    )
+  }
   const level = rssi >= -55 ? 4 : rssi >= -65 ? 3 : rssi >= -75 ? 2 : 1
   return (
     <div className={`flex items-end gap-[${Math.max(1, Math.round(u * 0.4))}px] h-[${Math.round(u * 3)}px]`}>
@@ -505,7 +520,7 @@ function Bar({ app, model, side, W, H, u, onList, set }) {
   const held = capsHold && MODELS[model].keys.some((key) => keyRule(map, key.label, 'longPress', rotate, model))
   const groups = tipGroups({ model, map, rotate, onList, touch, capsHold, held, set })
   const time = timeText(now, set.clock)
-  const rssi = set.signal && typeof frame.wifiRssi === 'number'
+  const rssi = set.signal && frame.wifiRssi !== undefined
   const battery = set.battery && typeof frame.batteryPercent === 'number'
   const gearShown = touch && !onList
   // The scene's name; over the scene list, which titles itself, the date, as

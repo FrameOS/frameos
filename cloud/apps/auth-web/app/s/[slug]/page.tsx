@@ -41,7 +41,9 @@ import { listingForVersion } from "../../../src/lib/store-listing";
 import { previewDeviceFor } from "../../../../../../frontend/src/sceneWorkspace/lib/preview-devices";
 import { storeEmbedFor } from "../../../src/lib/store-embed";
 import { imageSetForVersion, imageSetForVersionId } from "../../../src/lib/store-images";
+import { PublisherBadge } from "../../../../../../frontend/src/components/PublisherBadge";
 import { SceneIcon } from "../../../../../../frontend/src/components/SceneIcon";
+import { accountPublisherBadge } from "../../../../../../frontend/src/utils/publisherBadge";
 
 export const dynamic = "force-dynamic";
 
@@ -179,6 +181,8 @@ export default async function ScenePage({
       latestVersion: storeScenes.latestVersion,
       name: storeScenes.name,
       publisher: accounts.displayName,
+      publisherBadge: accounts.publisherBadge,
+      publisherVerifiedAt: accounts.verifiedPublisherAt,
       pulledReason: storeScenes.pulledReason,
       riskFlags: storeScenes.riskFlags,
       shareToken: storeScenes.shareToken,
@@ -197,6 +201,10 @@ export default async function ScenePage({
     notFound();
   }
 
+  const publisherBadge = accountPublisherBadge({
+    publisherBadge: scene.publisherBadge,
+    verifiedPublisherAt: scene.publisherVerifiedAt,
+  });
   const session = await readSession();
   const isOwner = Boolean(
     session?.accountId && session.accountId === scene.accountId,
@@ -399,6 +407,7 @@ export default async function ScenePage({
       latestVersion: scene.latestVersion,
       name: scene.name,
       publisher: scene.publisher,
+      publisherBadge,
       pulledReason: scene.pulledReason,
       riskFlags: scene.riskFlags,
       slug: scene.slug,
@@ -461,6 +470,7 @@ export default async function ScenePage({
             <Link href={`/publishers/${scene.accountId}`}>
               {scene.publisher ?? "FrameOS user"}
             </Link>{" "}
+            {publisherBadge ? <PublisherBadge kind={publisherBadge} /> : null}{" "}
             · {scene.downloadCount} download
             {scene.downloadCount === 1 ? "" : "s"} · updated{" "}
             {formatDate(scene.updatedAt)}

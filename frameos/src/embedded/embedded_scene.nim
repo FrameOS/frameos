@@ -8,7 +8,9 @@
 import std/[math, strformat, strutils]
 import pixie
 import pixie/fileformats/svg
+import frameos/frame_settings_hooks
 import frameos/panel_shape
+import frameos/status_buttons
 import frameos/ui/layout
 import frameos/ui/tree
 import frameos/utils/image
@@ -25,7 +27,9 @@ type
 
 # The last status pushed from C: empty until the first push; the screen then
 # shows what Nim knows on its own.
-var statusInfo: StatusInfo
+var
+  statusInfo: StatusInfo
+  shownButtons: seq[StatusButton] ## The buttons on the screen, while it is the status screen.
 
 proc initScene*() =
   ## Deliberately does nothing but exist.
@@ -80,6 +84,11 @@ proc buildStatusScreen*(canvas: Image; frameName: string): StatusScreen =
     elif backendUrl.len > 0: &"self-hosted backend ({backendUrl})"
     else: "standalone (no server configured)"
 
+  # A touch screen opens the frame's own page from here, while the frame
+  # offers one. No Scenes button: a frame with a scene to list shows it.
+  if onScreen and not frameSettingsRead.isNil and not frameSettingsRead().isNil:
+    result.buttons = {sbSettings}
+  result.round = boardPanelRound
   result.dark = false
   result.rows = @[
     ("Name", name),
@@ -92,7 +101,7 @@ proc buildStatusScreen*(canvas: Image; frameName: string): StatusScreen =
   result.footer = if version.len > 0: "FrameOS v" & version else: "FrameOS"
   result.status =
     if onScreen and ip.len == 0:
-      "Not on Wi-Fi. Swipe down from the top of the screen to connect."
+      "Not on Wi-Fi. Open Settings to connect."
     elif cloudUrl.len > 0 and cloudState == "enrolled" and cloudConnected:
       "Connected to FrameOS Cloud. Add a scene from the workspace to get started."
     elif cloudUrl.len > 0 and cloudState == "enrolled": "Enrolled with FrameOS Cloud. Connecting…"
@@ -102,8 +111,6 @@ proc buildStatusScreen*(canvas: Image; frameName: string): StatusScreen =
     elif backendUrl.len > 0: "Waiting for the backend to deploy a scene."
     else: "No scenes installed yet."
   result.notes = @["No scenes installed yet."]
-  if onScreen:
-    result.notes.add("Swipe down from the top for the frame's settings.")
 
 proc renderDemoInto*(canvas: Image; frameName: string; renderCount: int): Image =
   ## Draws the status screen into `canvas` (the persistent canvas) and returns
@@ -112,7 +119,15 @@ proc renderDemoInto*(canvas: Image; frameName: string; renderCount: int): Image 
   ## changed.
   discard renderCount
   result = canvas
-  drawStatusScreen(result, buildStatusScreen(canvas, frameName))
+  shownButtons = drawStatusScreen(result, buildStatusScreen(canvas, frameName))
+
+proc statusScreenGone*() =
+  ## Another picture is on the panel: a tap there is no button's.
+  shownButtons.setLen(0)
+
+proc statusScreenTapped*(x, y: int): bool =
+  ## A tap with no scene to take it (EventHost.tapNoScene).
+  pressStatusButton(shownButtons, x, y)
 
 # ------------------------------------------------------- the portal's screen
 #

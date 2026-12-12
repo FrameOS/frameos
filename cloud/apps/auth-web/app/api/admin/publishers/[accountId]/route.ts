@@ -1,5 +1,9 @@
 import { eq } from "drizzle-orm";
 import { accounts } from "@frameos-cloud/db";
+import {
+  accountPublisherBadge,
+  publisherBadgeKind,
+} from "../../../../../../../../frontend/src/utils/publisherBadge";
 import { recordAuditEvent } from "../../../../../src/lib/audit";
 import { NextRequest, NextResponse } from "next/server";
 import { getSuperadminContext, isUuid, superadminRefusal } from "../../../../../src/lib/admin";
@@ -19,9 +23,11 @@ type RouteContext = { params: Promise<{ accountId: string }> };
 // Account-level publisher moderation: the publish ban (the account keeps
 // working — sign-in, backups, existing scenes — but every new store publish
 // is rejected until the ban is lifted; existing scenes are moderated
-// separately, pull them per scene if needed) and the verified-publisher
-// trust mark (surfaced as a trust signal in the AI chat's store search and
-// toggled from the admin store-scenes page).
+// separately, pull them per scene if needed) and the publisher badge: the
+// verified-publisher trust flag (also a signal in the AI chat's store search)
+// with the mark shown beside the name in the store (publisherBadge.ts).
+// `badge` names one or takes it away (null); `verified_publisher` is the plain
+// "verified" one, on or off.
 export async function PATCH(request: NextRequest, context: RouteContext) {
   const csrf = csrfResponse(request);
   if (csrf) {
@@ -56,8 +62,15 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
 
   const body = await readJsonObject(request);
   const hasBan = typeof body.store_banned === "boolean";
-  const hasVerified = typeof body.verified_publisher === "boolean";
-  if (!hasBan && !hasVerified) {
+  const badge =
+    body.badge === null || body.verified_publisher === false
+      ? null
+      : body.verified_publisher === true
+        ? "verified"
+        : publisherBadgeKind(body.badge);
+  // A badge this store does not know is refused, not taken for "none".
+  const hasBadge = badge !== null || body.badge === null || body.verified_publisher === false;
+  if (!hasBan && !hasBadge) {
     return jsonError("invalid_ban", 400);
   }
 
@@ -65,6 +78,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     .select({
       displayName: accounts.displayName,
       id: accounts.id,
+      publisherBadge: accounts.publisherBadge,
       storeBannedAt: accounts.storeBannedAt,
       verifiedPublisherAt: accounts.verifiedPublisherAt,
     })
@@ -103,23 +117,28 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     });
   }
 
-  const verified = body.verified_publisher === true;
+  const verified = badge !== null;
   await db
     .update(accounts)
-    .set({ verifiedPublisherAt: verified ? new Date() : null })
+    .set({
+      publisherBadge: badge,
+      // Since when: another badge on a verified account keeps its date.
+      verifiedPublisherAt: verified ? (account.verifiedPublisherAt ?? new Date()) : null,
+    })
     .where(eq(accounts.id, account.id));
-  if (verified !== Boolean(account.verifiedPublisherAt)) {
+  if (badge !== accountPublisherBadge(account)) {
     await recordAuditEvent(db, {
       accountId: account.id,
       actor: { accountId: admin.accountId, role: "superadmin" },
       eventType: verified
         ? "store.publisher_verified"
         : "store.publisher_unverified",
-      metadata: {},
+      metadata: verified ? { badge } : {},
       target: { accountId: account.id },
     });
   }
   return NextResponse.json({
+    badge,
     status: verified ? "verified" : "unverified",
   });
 }

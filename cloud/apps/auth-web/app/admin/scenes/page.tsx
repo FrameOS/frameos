@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { createDb } from "@frameos-cloud/db";
 import { AdminPublisherBanButton } from "../../../src/components/AdminPublisherBanButton";
-import { AdminPublisherVerifyButton } from "../../../src/components/AdminPublisherVerifyButton";
+import { AdminPublisherBadgeSelect } from "../../../src/components/AdminPublisherBadgeSelect";
 import { AdminRecategorizeButton } from "../../../src/components/AdminRecategorizeButton";
 import { AdminSceneActions } from "../../../src/components/AdminSceneActions";
 import { AdminSceneCategorySelect } from "../../../src/components/AdminSceneCategorySelect";
@@ -11,6 +11,7 @@ import { SortableTable } from "../../../src/components/SortableTable";
 import { listScenesForAdmin } from "../../../src/lib/admin";
 import { requireSuperadmin, searchQueryOf } from "../../../src/lib/admin-page";
 import { formatDate } from "../../../src/lib/format";
+import { accountPublisherBadge } from "../../../../../../frontend/src/utils/publisherBadge";
 
 export const metadata = { title: "Store scenes" };
 
@@ -100,10 +101,9 @@ export default async function AdminScenesPage({
                 </>,
                 <>
                   <div>
-                    {scene.ownerName ?? "—"}
-                    {scene.ownerVerifiedAt ? (
-                      <span className="pill pill-ok">verified</span>
-                    ) : null}
+                    <Link href={`/publishers/${scene.ownerId}`}>
+                      {scene.ownerName ?? "—"}
+                    </Link>
                     {scene.ownerBannedAt ? (
                       <span className="risk-badge">banned</span>
                     ) : null}
@@ -142,12 +142,15 @@ export default async function AdminScenesPage({
                     sceneId={scene.id}
                     status={scene.status}
                   />
-                  <AdminPublisherVerifyButton
+                  <AdminPublisherBadgeSelect
                     accountId={scene.ownerId}
+                    badge={accountPublisherBadge({
+                      publisherBadge: scene.ownerPublisherBadge,
+                      verifiedPublisherAt: scene.ownerVerifiedAt,
+                    })}
                     ownerLabel={
                       scene.ownerName ?? scene.ownerEmail ?? "this account"
                     }
-                    verified={scene.ownerVerifiedAt !== null}
                   />
                   <AdminPublisherBanButton
                     accountId={scene.ownerId}

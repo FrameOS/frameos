@@ -180,7 +180,7 @@ function Info({ app, now, count, showing }) {
     [clock(now), 'time'],
     [`${Math.round(app.frame.width)} x ${Math.round(app.frame.height)}`, app.frame.paper ? 'e-paper' : 'screen'],
     ...(typeof app.frame.batteryPercent === 'number' ? [[`${app.frame.batteryPercent}%`, 'battery']] : []),
-    ...(typeof app.frame.wifiRssi === 'number' ? [[`${app.frame.wifiRssi} dBm`, 'Wi-Fi']] : []),
+    ...(app.frame.wifiRssi !== undefined ? [[app.frame.wifiRssi === null ? 'none' : `${app.frame.wifiRssi} dBm`, 'Wi-Fi']] : []),
     ...(count ? [[String(count), count === 1 ? 'scene' : 'scenes']] : []),
   ]
   return (

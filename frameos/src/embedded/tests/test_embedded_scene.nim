@@ -1,5 +1,7 @@
-import std/[os, strutils, unittest]
+import std/[json, os, strutils, unittest]
 import pixie
+import frameos/channels
+import frameos/frame_settings_hooks
 import frameos/utils/qr
 import frameos/utils/status_screen
 import frameos/panel_shape
@@ -56,6 +58,34 @@ proc shot(canvas: Image; name: string) =
   if shots.len > 0:
     createDir(shots)
     canvas.writeFile(shots / (name & ".png"))
+
+suite "the ESP32's status screen":
+  test "a touch board with no scene opens the frame's settings from a button":
+    defer:
+      frameSettingsRead = nil
+      boardPanelRound = false
+      setStatusInfo(StatusInfo())
+    for (w, h, round) in [(480, 480, false), (466, 466, true), (800, 480, false)]:
+      for (touch, offered) in [(true, true), (false, true), (true, false)]:
+        boardPanelRound = round
+        setStatusInfo(StatusInfo(name: "frame", panel: "LCD", setupOnScreen: touch))
+        frameSettingsRead = if offered: (proc (): JsonNode {.nimcall, gcsafe, raises: [].} = newJObject()) else: nil
+        while eventChannel.tryRecv()[0]: discard
+        let canvas = renderDemoInto(newImage(w, h), "frame", 1)
+        if touch and offered:
+          canvas.shot("status_" & $w & "x" & $h & (if round: "_round" else: ""))
+        var hits = 0
+        for y in countup(0, h - 1, 6):
+          for x in countup(0, w - 1, 6):
+            if statusScreenTapped(x, y):
+              inc hits
+              if round: check insideRound(w, h, x, y)
+              let (ok, item) = eventChannel.tryRecv()
+              check ok and item[1] == "sceneSettings" and item[2] == %*{"page": "frame"}
+        check (hits > 20) == (touch and offered)
+        # Another picture on the panel: no button there.
+        statusScreenGone()
+        check not statusScreenTapped(w div 4, h - h div 8)
 
 suite "the ESP32's portal screen":
   test "the hotspot's join code escapes what the format reserves":

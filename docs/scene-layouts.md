@@ -158,7 +158,8 @@ wears the frame's choice alone (docs/scene-switcher.md), never the layout the
 scenes name.
 
 **What a layout can ask.** `app.frame.sceneName` is the name of the scene it
-wraps (its own, shown on its own), `app.frame.wifiRssi` and
+wraps (its own, shown on its own), `app.frame.wifiRssi` (null on no network,
+which every layout here draws as a crossed-out signal) and
 `app.frame.batteryPercent` are what the frame knows, `app.frame.eventMap` is
 what the frame's keys and swipes do whatever scene shows (the frame's event
 map, undefined in the preview of a scene: keep a default), and its handlers can open

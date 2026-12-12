@@ -22,6 +22,7 @@ import {
   mergeFrameSettings,
   sweepExpiredClaimTokens,
 } from "../../../../src/lib/frames";
+import { readStarterSceneIds, scenesInstallable } from "../../../../src/lib/frame-provisioning";
 import { frameIsCloudRendered } from "../../../../src/lib/cloud-rendered";
 import { accountLimits, countCloudRenderedFramesForAccount } from "../../../../src/lib/usage";
 import { rateLimitResponse } from "../../../../src/lib/rate-limit";
@@ -168,6 +169,19 @@ export async function POST(request: NextRequest) {
     }
   }
 
+  // Or scenes picked one by one ("Scenes to start with" in the flasher):
+  // store scenes the account may install, by id. Checked here as a deploy
+  // checks them, so a list that could never be installed is refused while
+  // somebody is there to read it; what stops being installable between now and
+  // the enrollment is left out then (frame-provisioning.ts).
+  const starterSceneIds = readStarterSceneIds(body.scene_ids);
+  if (
+    starterSceneIds === false ||
+    (starterSceneIds && !(await scenesInstallable(db, session.accountId, starterSceneIds)))
+  ) {
+    return jsonError("invalid_scenes", 400);
+  }
+
   // Multi-use tokens back the SD-image download: one image, many cards,
   // each boot enrolls a distinct pending frame. Budget capped at the frame
   // quota — a leaked image can never enroll more than the account could
@@ -275,6 +289,7 @@ export async function POST(request: NextRequest) {
       name: name ?? null,
       sceneSourceFrameId: sceneSourceFrame?.id ?? null,
       settings: seedSettings,
+      starterSceneIds,
       timezone,
       tokenHash: hashSecret(token),
     })

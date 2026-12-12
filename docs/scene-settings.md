@@ -112,7 +112,8 @@ swipe down from the top in every touch preset, the tray of the Windows 98
 layout) opens straight on the frame page, and there Back from its list goes to
 the scene. Without it the panel opens on the scene's form, off Wi-Fi or on a
 scene without fields too, and on the frame page only when no scene is showing
-(an ESP32 with nothing installed opens it from its status screen).
+(an ESP32 with nothing installed opens it from its status screen, which has a
+Settings button, as a Pi's has beside one for the scene list).
 
 **Current scene.** The list's first row, under its buttons and over Wi-Fi, is the scene the
 page was opened over, by name: it opens that scene's form, where Back goes to

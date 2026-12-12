@@ -29,13 +29,15 @@ function clock(now, twentyFour) {
 
 // Three bars for the Wi-Fi signal, nothing on a frame that cannot tell.
 function Wifi({ rssi, color }) {
-  if (typeof rssi !== 'number') return null
-  const level = rssi >= -60 ? 3 : rssi >= -72 ? 2 : 1
+  if (rssi === undefined) return null
+  // On no network: the bars faint, a cross over them.
+  const level = rssi === null ? 0 : rssi >= -60 ? 3 : rssi >= -72 ? 2 : 1
   return (
     <svg viewBox="0 0 14 10" className="w-[3.2vh] h-[2.3vh]">
       {[0, 1, 2].map((i) => (
         <rect x={i * 5} y={6 - i * 3} width="3.4" height={4 + i * 3} fill={color} fillOpacity={i < level ? 1 : 0.25} />
       ))}
+      {level ? null : <path d="M0.6 0.6L4 4M4 0.6L0.6 4" fill="none" stroke={color} strokeWidth="1.1" />}
     </svg>
   )
 }

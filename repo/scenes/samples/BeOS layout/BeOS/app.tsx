@@ -319,6 +319,17 @@ function glyphOf(id) {
 
 // Four bars for the Wi-Fi signal and the battery, nothing on a frame that cannot tell.
 function Signal({ rssi }) {
+  if (rssi === null) {
+    // On no network: the bars grey, a cross over them.
+    return (
+      <svg viewBox="0 0 15 12" className={`w-[${px(15)}] h-[${px(12)}]`}>
+        {[4, 6, 9, 12].map((height, i) => (
+          <rect x={i * 4} y={12 - height} width={3} height={height} fill={c.shade} />
+        ))}
+        <path d="M0.8 0.8L5.2 5.2M5.2 0.8L0.8 5.2" fill="none" stroke="#c00000" strokeWidth={1.6} />
+      </svg>
+    )
+  }
   if (typeof rssi !== 'number') return null
   const level = rssi >= -55 ? 4 : rssi >= -65 ? 3 : rssi >= -75 ? 2 : 1
   return (

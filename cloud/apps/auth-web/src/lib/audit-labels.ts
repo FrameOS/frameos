@@ -86,6 +86,8 @@ export const eventLabels: Record<string, string> = {
   "store.image_removed": "Image removed from a store scene",
   "store.publisher_banned": "Banned from store publishing",
   "store.publisher_unbanned": "Store publishing ban lifted",
+  "store.publisher_unverified": "Publisher badge removed",
+  "store.publisher_verified": "Publisher badge given",
   "store.report_resolved": "Store scene report resolved",
   "store.scene_deleted": "Store scene deleted",
   "store.scene_reported": "Store scene reported",

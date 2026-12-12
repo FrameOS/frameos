@@ -22,7 +22,7 @@ export function onEvent(app, context) {
 
 function status(frame, now) {
   const parts = [`${pad(now.getHours())}:${pad(now.getMinutes())}`]
-  if (typeof frame.wifiRssi === 'number') parts.push(`wifi ${frame.wifiRssi} dBm`)
+  if (frame.wifiRssi !== undefined) parts.push(frame.wifiRssi === null ? 'no wifi' : `wifi ${frame.wifiRssi} dBm`)
   if (typeof frame.batteryPercent === 'number') parts.push(`battery ${frame.batteryPercent}%`)
   return parts.join('  |  ')
 }

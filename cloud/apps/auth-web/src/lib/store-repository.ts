@@ -1,5 +1,6 @@
 import { and, desc, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
 import { accounts, createDb, storeScenes } from "@frameos-cloud/db";
+import { accountPublisherBadge } from "../../../../../frontend/src/utils/publisherBadge";
 import { getScenesBaseUrl } from "./env";
 import { frameosVersionSatisfiesSql } from "./store-versions-sql";
 import { sceneCoverHeightSql, sceneCoverWidthSql, sceneHasImageSql } from "./store-listing";
@@ -37,7 +38,10 @@ export async function buildStoreRepository(
 
   const scenes = await db
     .select({
+      authorBadge: accounts.publisherBadge,
+      authorId: storeScenes.accountId,
       authorName: accounts.displayName,
+      authorVerifiedAt: accounts.verifiedPublisherAt,
       category: storeScenes.category,
       createdAt: storeScenes.createdAt,
       description: storeScenes.description,
@@ -88,6 +92,14 @@ export async function buildStoreRepository(
     templates: scenes.map((scene) => ({
       // Extra fields (author, flags) are ignored by older frameos installs.
       author: scene.authorName ?? undefined,
+      // The publisher's page and the mark they wear (publisherBadge.ts), for
+      // the name on a tile. Older frameos installs ignore both.
+      authorBadge:
+        accountPublisherBadge({
+          publisherBadge: scene.authorBadge,
+          verifiedPublisherAt: scene.authorVerifiedAt,
+        }) ?? undefined,
+      authorUrl: absolute(`/publishers/${scene.authorId}`),
       category: scene.category ?? undefined,
       // When the scene was first added, so a client can show the store's
       // latest additions (the frames home); `updated` below is its last

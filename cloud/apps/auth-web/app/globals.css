@@ -305,6 +305,41 @@ html.theme-dark .button-primary {
   font-size: 30px;
 }
 
+/* A publisher's page (app/publishers): their initial, name and badge. */
+.content-header.publisher-header {
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 16px;
+}
+
+.publisher-header h1 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin-bottom: 4px;
+}
+
+.publisher-header__mark {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 999px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-size: 28px;
+  font-weight: 700;
+}
+
+.publisher-header__badge {
+  font-size: 15px;
+  font-weight: 600;
+}
+
 /* The account header's storage meters (StorageUsageMeters.tsx): one thin
    capacity bar per quota bucket, sitting to the right of the user's name.
    Deliberately quiet — muted labels, 5px tracks, the accent fill shifting

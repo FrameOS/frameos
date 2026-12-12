@@ -287,6 +287,36 @@ block the_frame_page_is_withheld_from_a_run_on_the_access_keys_event:
   sceneStoreAction = nil
   localEventSink = nil
 
+block a_tap_with_no_scene_goes_to_the_status_screen:
+  # An ESP32 given no scene yet: its status screen has a button
+  # (embedded_scene.nim), and nothing but a tap reaches it.
+  let logs = new(seq[JsonNode])
+  let host = newRecordingHost(SceneId(""), logs)
+  var taps: seq[(int, int)]
+  host.loop.host.tapNoScene = proc (x, y: int): bool =
+    taps.add((x, y))
+    true
+  for event in ["pointerDown", "pointerUp"]:
+    host.loop.enqueue(eoDriver, event, %*{"x": 32767, "y": 32767, "button": 0}) # the panel's far corner, as a driver says it
+  discard host.loop.drain()
+  doAssert taps == @[(3, 2)], $taps
+
+block back_from_the_settings_opened_over_the_hotspots_screen:
+  # "Set up Wi-Fi here" on the setup hotspot's screen opens the frame page
+  # over it: Back goes to a scene of the frame's, or the status screen.
+  let logs = new(seq[JsonNode])
+  for (order, back) in [(@["fixtures/dispatcher/voiceKey"], "fixtures/dispatcher/voiceKey"), (newSeq[string](), "system/index")]:
+    let host = newRecordingHost("fixtures/dispatcher/voiceKey".SceneId, logs)
+    for id in order: host.order.add(id.SceneId)
+    discard host.loop.dispatchNow(eoScene, "sceneSettings", %*{"page": "frame"})
+    discard host.loop.drain()
+    host.sceneInstance(host.current).state["from"] = %"system/wifiHotspot"
+    host.trace.setLen(0)
+    discard host.loop.dispatchNow(eoScene, "sceneSettings", %*{"page": "frame"})
+    discard host.loop.drain()
+    doAssert host.trace.len > 0 and host.trace[0].startsWith("select " & back), $host.trace
+  localEventSink = nil
+
 block a_payload_is_an_object:
   # `payload{"state"}` is nil without the key, and `.kind` on nil took an ESP32
   # down on the bench (a scene's setCurrentScene carries no state). Hosts ask

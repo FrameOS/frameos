@@ -79,9 +79,13 @@ export const accounts = pgTable("accounts", {
   // asks again (migration 0084, recent-auth.ts savedKeysRevealMaxAge). Null =
   // the default two hours; 0 = as long as the session lasts.
   savedKeysReauthSeconds: integer("saved_keys_reauth_seconds"),
-  // Verified publisher: superadmin-granted trust mark. Today its only consumer
-  // is the AI chat's store-catalog tool, which recommends public scenes from
-  // verified publishers only. Null = not verified.
+  // Which mark a verified publisher wears beside their name in the store
+  // (migration 0089): a key of publisherBadges (the SPA's publisherBadge.ts).
+  // Only with verified_publisher_at; null there reads as "verified".
+  publisherBadge: text("publisher_badge"),
+  // Verified publisher: superadmin-granted trust mark, shown beside the name
+  // wherever the store names the publisher, and read by the AI chat's
+  // store-catalog tool. Null = not verified.
   verifiedPublisherAt: timestamp("verified_publisher_at", {
     withTimezone: true,
   }),
@@ -1074,6 +1078,9 @@ export const frames = pgTable(
       (): AnyPgColumn => frames.id,
       { onDelete: "set null" },
     ),
+    // Store scenes picked for it in the flasher (migration 0090), the same
+    // intent by name: installed and cleared when the frame turns active.
+    starterSceneIds: jsonb("starter_scene_ids").$type<string[]>(),
     ...timestamps,
   },
   (table) => ({
@@ -1142,6 +1149,10 @@ export const frameEnrollmentTokens = pgTable(
     // and the flasher told the board the same over its console. Contract
     // keys and values, checked at mint (claimTokenSeedSettings, migration 0087).
     settings: jsonb("settings").$type<Record<string, unknown>>(),
+    // The store scenes every frame this token enrolls starts with, picked in
+    // the flasher (migration 0090), in the order they were picked; checked at
+    // mint like scene_source_frame_id, and installed at the same moment.
+    starterSceneIds: jsonb("starter_scene_ids").$type<string[]>(),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),

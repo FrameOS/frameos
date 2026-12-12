@@ -649,7 +649,9 @@ QuickJS change, so they add up to a little more than the bin's −67,392.
   (same access check, no secrets: it says only whether a Wi-Fi password is
   saved). The form stays disabled until they are in, so a failed fetch never
   posts blank fields. Measured −3,680 before the stripping, which took
-  another 381 off the blob.
+  another 381 off the blob. Written again around the Wi-Fi alone
+  (2026-12-12: everything else under a fold, the board's figures left to
+  `/status`), it is 2.4 KB.
 
 ## Measured, needs a decision
 

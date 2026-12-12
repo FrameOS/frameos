@@ -19,7 +19,9 @@ import { SceneImageGallery } from "./SceneImageGallery";
 import { SceneMarkdown } from "./SceneMarkdown";
 import { ShareLinkControls } from "./ShareLinkControls";
 import { StoreSceneActions } from "./StoreSceneActions";
+import { PublisherBadge } from "../../../../../frontend/src/components/PublisherBadge";
 import { SceneIcon } from "../../../../../frontend/src/components/SceneIcon";
+import type { PublisherBadgeKind } from "../../../../../frontend/src/utils/publisherBadge";
 
 /** The listing a version records (and the workspace drafts): plain JSON. */
 export type SceneListingData = {
@@ -38,6 +40,8 @@ export type SceneInfoScene = SceneListingData & {
   name: string;
   accountId: string;
   publisher: string | null;
+  /** The mark the publisher wears (publisherBadge.ts), null for none. */
+  publisherBadge?: PublisherBadgeKind | null | undefined;
   downloadCount: number;
   /** ISO timestamp. */
   updatedAt: string;
@@ -188,6 +192,7 @@ export function SceneInfoPanel({
         <p className="copy scene-info__byline">
           by{" "}
           <Link href={`/publishers/${scene.accountId}`}>{scene.publisher ?? "FrameOS user"}</Link>{" "}
+          {scene.publisherBadge ? <PublisherBadge kind={scene.publisherBadge} /> : null}{" "}
           · {scene.downloadCount} download
           {scene.downloadCount === 1 ? "" : "s"} · updated {formatDate(new Date(scene.updatedAt))}
         </p>

@@ -337,15 +337,17 @@ const Toggles = () => (
 
 // The Wi-Fi fan, its arcs lit by the signal; nothing on a frame that cannot tell.
 function Wifi({ rssi }) {
-  if (typeof rssi !== 'number') return null
-  const level = rssi >= -60 ? 3 : rssi >= -72 ? 2 : 1
+  if (rssi === undefined) return null
+  // On no network: the fan faint, a line through it.
+  const level = rssi === null ? 0 : rssi >= -60 ? 3 : rssi >= -72 ? 2 : 1
   const arc = (lit) => (lit ? 1 : 0.3)
   return (
     <svg viewBox="0 0 20 15" className={`w-[${px(18)}] h-[${px(14)}]`}>
-      <circle cx="10" cy="12.6" r="1.7" fill="currentColor" />
+      <circle cx="10" cy="12.6" r="1.7" fill="currentColor" fillOpacity={arc(level >= 1)} />
       <path d="M6.8 9.5A4.5 4.5 0 0 1 13.2 9.5" fill="none" stroke="currentColor" strokeOpacity={arc(level >= 1)} strokeWidth="1.8" strokeLinecap="round" />
       <path d="M4 6.6A8.5 8.5 0 0 1 16 6.6" fill="none" stroke="currentColor" strokeOpacity={arc(level >= 2)} strokeWidth="1.8" strokeLinecap="round" />
       <path d="M1.2 3.8A12.5 12.5 0 0 1 18.8 3.8" fill="none" stroke="currentColor" strokeOpacity={arc(level >= 3)} strokeWidth="1.8" strokeLinecap="round" />
+      {level ? null : <path d="M4 13.6L16 1.4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />}
     </svg>
   )
 }

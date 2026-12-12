@@ -297,15 +297,17 @@ const LayoutGlyph = ({ how, c }) => (
 // The Wi-Fi's arcs, lit as far as the signal reaches; nothing on a frame that
 // cannot tell.
 function WifiGlyph({ rssi, c, dim }) {
-  if (typeof rssi !== 'number') return null
-  const level = rssi >= -55 ? 4 : rssi >= -65 ? 3 : rssi >= -75 ? 2 : 1
+  if (rssi === undefined) return null
+  // On no network: the fan faint, a line through it.
+  const level = rssi === null ? 0 : rssi >= -55 ? 4 : rssi >= -65 ? 3 : rssi >= -75 ? 2 : 1
   const at = (n) => (level >= n ? c : dim)
   return (
     <Glyph s={13} w={17} vb="0 0 16 12">
       <path d="M1 4.6a10 10 0 0 1 14 0" fill="none" stroke={at(4)} strokeWidth="1.7" />
       <path d="M3.4 7.1a6.6 6.6 0 0 1 9.2 0" fill="none" stroke={at(3)} strokeWidth="1.7" />
       <path d="M5.8 9.5a3.2 3.2 0 0 1 4.4 0" fill="none" stroke={at(2)} strokeWidth="1.7" />
-      <circle cx="8" cy="11.2" r="0.9" fill={c} />
+      <circle cx="8" cy="11.2" r="0.9" fill={at(1)} />
+      {level ? null : <path d="M3 11.4L13 1.4" fill="none" stroke="#f7768e" strokeWidth="1.7" />}
     </Glyph>
   )
 }

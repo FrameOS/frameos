@@ -1434,6 +1434,34 @@ suite "the starter layouts":
       check hole.w * hole.h < W * H
       check canvas.color(hole.x + hole.w div 2, hole.y + hole.h div 2) == colored("#0000ff")
       check not ($logged).contains("error")
+    # A layout that shows the signal says "no network" too (app.frame.wifiRssi
+    # null), and shows nothing where the frame cannot tell (undefined).
+    # FRAMEOS_LAYOUT_SHOTS=<dir> writes the pictures there.
+    if "wifiRssi" in $starter["apps"]:
+      test path.extractFilename & " draws a frame on no network its own way":
+        let content = parseJson(panel("tests/starterContent", "#0000ff", 600.0))
+        content["layout"] = %*{"sceneId": starter["id"].getStr()}
+        config.width = 800
+        config.height = 480
+        defer:
+          hostWifiRssi = 0
+          config.width = W
+          config.height = H
+        var shown: seq[Image]
+        for (name, rssi) in [("unknown", 0), ("on", -50), ("off", 1)]:
+          hostWifiRssi = rssi
+          setUploadedInterpretedScenes(parseInterpretedScenes($(%*[starter, content])))
+          resetInterpretedScenes()
+          let canvas = newImage(800, 480)
+          discard pass(newScene("tests/starterContent"), canvas)
+          check not ($logged).contains("error")
+          shown.add canvas
+          let shots = getEnv("FRAMEOS_LAYOUT_SHOTS")
+          if shots.len > 0:
+            canvas.writeFile(shots / path.extractFilename & " " & name & ".png")
+        check shown[0].data != shown[1].data
+        check shown[1].data != shown[2].data
+        check shown[0].data != shown[2].data
   test "there are starters to check":
     check found >= 3
 

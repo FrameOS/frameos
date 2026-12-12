@@ -4,6 +4,7 @@ import type { ProvisioningCommands } from '../../../frontend/src/scenes/workspac
 import type { EmbeddedUsbConfigKey } from '../../../frontend/src/models/embeddedUsbLogsModel'
 import { SCENE_APP_FIRST_RUNTIME, expandSceneApps } from '../../../frontend/src/utils/sceneApp'
 import { SCENE_STORE_ID, type FlasherLayout, type FlasherSample } from './sampleCatalog'
+import { TOUCH_PRESETS } from './touchPresets'
 
 // A standalone ESP32 (cloud/docs/flasher.md "A standalone frame"): a board
 // with no backend and no account, set up by flash.frameos.net from what the
@@ -16,28 +17,7 @@ import { SCENE_STORE_ID, type FlasherLayout, type FlasherSample } from './sample
 /** "Other ESP32-S3 board": a panel wired to it, the XIAO's pins unless told. */
 export const CUSTOM_BOARD = 'custom'
 
-// The touch boards: their on-screen frame page joins a network (a swipe down
-// from the top, then the gear), so Wi-Fi may wait (docs/scene-settings.md
-// "A boot that does not wait for the network"). A standalone frame runs its
-// firmware's event map (fos_board_keys_gen.h, generated with BOARD_KEYS in
-// frontend/src/generated/boardKeys.gen.ts), and these are the boards whose map
-// has more than button rules (the edge swipes): the frames that take taps
-// (`takesNoTaps` in system/sceneSwitcher/scene.nim says the rest take none).
-// flasher-standalone.test.ts reads BOARD_KEYS for it.
-export const TOUCH_PRESETS = new Set([
-  'seeed_reterminal_sticky',
-  'seeed_reterminal_e1003',
-  'seeed_sensecap_indicator_d1',
-  'guition_esp32_4848s040',
-  'sunton_esp32_8048s070',
-  'waveshare_esp32_s3_touch_amoled_1_75',
-  'elecrow_crowpanel_watch_2in01',
-  'elecrow_crowpanel_advance_7',
-  'elecrow_crowpanel_advance_2in8',
-  'elecrow_crowpanel_rotary_1in46',
-  'xteink_x4_pro',
-  'espressif_esp_mosaico',
-])
+export { TOUCH_PRESETS }
 
 export interface StandaloneBoard {
   key: string

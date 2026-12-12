@@ -491,6 +491,7 @@ proc renderFrameImage(): tuple[image: Image, source: string] =
     rhythmForgetCanvases()
     return (renderPortalInto(renderCanvas(), boardPanelFormat == PanelFormatRgb565, boardPanelRound), "portal screen")
   let interpreted = renderCurrentScene()
+  statusScreenGone()
   if interpreted.isSome:
     # The frame-wide colour correction, once on the finished canvas.
     applyGlobalColorCorrection(interpreted.get())

@@ -458,6 +458,10 @@
   (`frameSettingsRead` / `Apply` / `Action`): the ESP32's
   `main/fos_frame_settings.c` (via `embedded_runtime.nim`) and the Pi's
   `frameos/frame_settings_linux.nim` (portal Wi-Fi code on its own thread).
+  The screens a frame shows with no scene of its own lead there by a button
+  where something can tap it (`utils/status_screen.nim` draws them,
+  `frameos/status_buttons.nim` is what they do): the status screen's Settings
+  beside Scenes, and the Pi's setup hotspot's "Set up Wi-Fi here".
   Words go in the scene, never in a host. Its buttons send the contract's
   device commands from the origin `panel`. A touch frame boots without
   waiting for its network and never opens a hotspot in its scene's place: the
@@ -1829,6 +1833,21 @@
   `parseFrameSetupDocument` and pinned by `test_embedded_setup.py`. A setup
   never carries `cloud_url` / `claim_token`: a board joins the cloud from the
   cloud's flasher. Backend-only by nature (the cloud is always a secure page).
+
+- **What a new frame starts with is asked twice, with one list**
+  (`cloud-frontend/src/components/SceneChecklist.tsx`): the flasher's samples
+  over the cable, and on the cloud's Add frame the store's scenes by id on the
+  claim token (`scene_ids`, `starterScenes.ts`, installed by
+  `frame-provisioning.ts` as the frame enrolls; docs/cloud-frames.md "A3").
+
+## Publishers: `cloud/docs/operational-runbooks.md` "Publisher Badges"
+
+- A publisher's name links to `/publishers/<account id>` wherever the store
+  names one (`PublisherName.tsx`, the scene page), with the badge an operator
+  gave beside it. The kinds are one table, `frontend/src/utils/publisherBadge.ts`,
+  read by every plane's tiles through the store index (`authorUrl`,
+  `authorBadge`); a new kind is a row there. The page shows the name, the badge
+  and what is public of their scenes, never an address or the account's age.
 
 ## The playground: `cloud/docs/playground.md`
 

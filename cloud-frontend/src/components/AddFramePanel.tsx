@@ -419,7 +419,7 @@ export function AddFramePanel({ claimTokenTtlHours, cloudOrigin, onClose }: AddF
               onChange={(event) => setSceneSourceFrameId(event.target.value)}
               value={sceneSourceFrameId}
             >
-              <option value="">Nothing — start empty</option>
+              <option value="">{path === 'esp32' ? 'No frame: pick them below' : 'Nothing — start empty'}</option>
               {sceneSourceChoices.map((choice) => (
                 <option key={choice.id} value={choice.id}>
                   {choice.name}

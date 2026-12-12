@@ -387,9 +387,9 @@ calls, and it calls no other:
   there; it says the look, `fast` says the speed) and `color` (false on a
   black and white or grey panel), which say the frame's panel the same way in `get()`,
   `init()`, `onEvent`, a handler and after an `await`, and `batteryPercent`
-  (0 to 100) and `wifiRssi` (dBm), which are undefined wherever the frame
-  cannot tell (a Pi, the preview, an ESP32 with no battery or off Wi-Fi), so
-  draw them only when they are numbers.
+  (0 to 100) and `wifiRssi` (dBm, null on an ESP32 that is on no network),
+  which are undefined wherever the frame cannot tell (a Pi, the preview, an
+  ESP32 with no battery), so draw them only when they are numbers.
 - `app.nodeId`, `app.nodeName`.
 - `context`: this run: `event`, `payload`, and when an image is flowing
   through, `imageWidth` / `imageHeight`. That is the area being drawn into (a
@@ -922,7 +922,8 @@ export function get(app) {
   around it, or the frame has to composite a picture of the scene at a real cost.
 - `app.frame.sceneName` is the name of the scene it wraps. `app.frame.wifiRssi`
   and `app.frame.batteryPercent` are undefined on a frame that cannot tell: check
-  first and draw nothing then.
+  first and draw nothing then. `wifiRssi` is null on a frame that is on no
+  network: draw a crossed-out signal then, not nothing.
 - `app.frame.eventMap` is what the frame's keys and swipes do whatever scene
   shows (`{event, match, emit, as}` rules: a `button` rule's `match` names the
   key's `label` and its `action`, `longPress` for a hold). A layout that labels
@@ -1613,9 +1614,10 @@ interface FrameOSApp {
     /** The battery's charge from 0 to 100, on an ESP32 frame with a battery. Undefined elsewhere, so check
      * before drawing it (FrameOS 2026.11.5+; undefined before). */
     batteryPercent?: number;
-    /** The Wi-Fi signal in dBm, about -50 strong and -85 weak, on an ESP32 frame that is connected. Undefined
-     * elsewhere, so check before drawing it (FrameOS 2026.11.5+; undefined before). */
-    wifiRssi?: number;
+    /** The Wi-Fi signal in dBm, about -50 strong and -85 weak, on an ESP32 frame. Null when it is on no network
+     * (FrameOS 2026.12.3+; undefined before): draw that, not nothing. Undefined where the frame cannot tell (a
+     * Pi, the preview), so check before drawing it (FrameOS 2026.11.5+; undefined before). */
+    wifiRssi?: number | null;
     /** True on a frame with an accelerometer (the reTerminal Sticky, the Waveshare 1.75" AMOLED): frameos.accelerometer()
      * reads it, and tilt, flick, shake and orientation are heard. Undefined elsewhere (FrameOS 2026.11.17+). */
     accelerometer?: boolean;

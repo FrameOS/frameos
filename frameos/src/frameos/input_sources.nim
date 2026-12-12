@@ -6,7 +6,7 @@
 ## preview and the ESP32 too, where `drivers/drivers` does not exist, so the
 ## dependency has to point this way: the host registers, the scene reads.
 
-import std/locks
+import std/[locks, strutils]
 
 var inputSourcesLock: Lock
 initLock(inputSourcesLock)
@@ -25,6 +25,27 @@ proc inputSourceNames*(): seq[string] {.gcsafe.} =
   {.cast(gcsafe).}:
     withLock inputSourcesLock:
       result = inputSources
+
+proc listsPointer*(devices: string): bool =
+  ## Whether a /proc/bus/input/devices names something that points: a mouse, a
+  ## touchpad or a touch screen, which are the ones the kernel hangs a
+  ## `mouseN` handler on (a keyboard, HDMI's CEC and a headphone jack have none).
+  for line in devices.splitLines():
+    if line.startsWith("H: Handlers="):
+      for handler in line["H: Handlers=".len .. ^1].splitWhitespace():
+        if handler.len > 5 and handler.startsWith("mouse") and handler[5] in {'0'..'9'}:
+          return true
+
+proc pointerAttached*(): bool =
+  ## Whether somebody at this frame can point at its screen now: Linux only,
+  ## false anywhere else. A file read; a mouse plugged in later shows at the
+  ## next one.
+  when defined(linux) and not defined(frameosWasm) and not defined(frameosEmbedded):
+    try:
+      return listsPointer(readFile("/proc/bus/input/devices"))
+    except CatchableError:
+      discard
+  false
 
 proc resetInputSourcesForTest*() =
   withLock inputSourcesLock:

@@ -74,6 +74,7 @@ export async function buildAccountExport(
       id: accounts.id,
       isSuperadmin: accounts.isSuperadmin,
       primaryEmail: accounts.primaryEmail,
+      publisherBadge: accounts.publisherBadge,
       storeBannedAt: accounts.storeBannedAt,
       storeBanReason: accounts.storeBanReason,
       updatedAt: accounts.updatedAt,

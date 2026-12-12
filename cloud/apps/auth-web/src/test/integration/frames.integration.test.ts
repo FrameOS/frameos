@@ -2571,6 +2571,58 @@ describe("frame management API", () => {
     expect((await frameRow(newFrameId)).sceneSourceFrameId).toBeNull();
   });
 
+  it("starts a new frame with the scenes picked in the flasher, in their order, without what cannot be installed", async () => {
+    const accountId = await signIn();
+    const clock = await createStoreScene(accountId, { name: "Clock", visibility: "public" });
+    const weather = await createStoreScene(accountId, { name: "Weather" });
+    const pulled = await createStoreScene(accountId, { name: "Pulled", visibility: "public" });
+    const mint = (body: Record<string, unknown>) =>
+      mintClaimToken(postJson("/api/frames/claim-tokens", body, { origin: baseUrl }));
+    const minted = await mint({ scene_ids: [weather.id, pulled.id, clock.id] });
+    expect(minted.status).toBe(200);
+    const { claim_token: claimToken } = (await minted.json()) as { claim_token: string };
+    // Pulled between the pick and the board's first connection.
+    await db.update(storeScenes).set({ status: "pulled" }).where(eq(storeScenes.id, pulled.id));
+
+    const enrolled = await enroll(claimToken, deviceKeypair().publicKeyBase64);
+    expect(enrolled.status).toBe(200);
+    const { frame_id: frameId } = (await enrolled.json()) as { frame_id: string };
+    const assigned = await db
+      .select()
+      .from(frameSceneAssignments)
+      .where(eq(frameSceneAssignments.frameId, frameId))
+      .orderBy(frameSceneAssignments.position);
+    expect(assigned.map((row) => row.sceneId)).toEqual([weather.id, clock.id]);
+    const queued = await db.select().from(frameCommands).where(eq(frameCommands.frameId, frameId));
+    expect(queued.map((row) => row.type)).toContain("set_scenes");
+    // Consumed exactly once.
+    expect((await frameRow(frameId)).starterSceneIds).toBeNull();
+  });
+
+  it("refuses scenes the account could not install, at mint time", async () => {
+    const stranger = await signIn();
+    const theirs = await createStoreScene(stranger, { name: "Their private scene" });
+    const accountId = await signIn();
+    const mine = await createStoreScene(accountId, { name: "Mine" });
+    for (const scene_ids of [
+      [theirs.id],
+      [mine.id, theirs.id],
+      [mine.id, mine.id],
+      ["not-a-uuid"],
+      "Clock",
+      Array.from({ length: 21 }, () => crypto.randomUUID()),
+    ]) {
+      const refused = await mintClaimToken(
+        postJson("/api/frames/claim-tokens", { scene_ids }, { origin: baseUrl }),
+      );
+      expect(refused.status).toBe(400);
+      expect(((await refused.json()) as { error: string }).error).toBe("invalid_scenes");
+    }
+    // None is no list.
+    const none = await mintClaimToken(postJson("/api/frames/claim-tokens", { scene_ids: [] }, { origin: baseUrl }));
+    expect(none.status).toBe(200);
+  });
+
   it("refuses a scene source that is not the caller's frame", async () => {
     await signIn();
     const stranger = await enrolledFrame();

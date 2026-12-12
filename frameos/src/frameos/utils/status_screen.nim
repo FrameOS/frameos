@@ -18,6 +18,11 @@
 ##
 ##   Last button: Next (GPIO 5) 14:32:05  v2026.8.33 ← `bar` (left) + `footer`
 ##
+## On a frame somebody can tap (`buttons`), a row of buttons over the bottom
+## band opens the scene list and the frame's settings. Who draws the screen
+## keeps the places `drawStatusScreen` returns and asks `statusButtonAt` where
+## a tap went; what the buttons do is frameos/status_buttons.nim.
+##
 ## The bottom band holds `bar` on the left and `footer` on the right; on dark
 ## panels it is a grey strip, on light ones just the text. `markPhase` ≥ 0
 ## cycles the brand colours through the mark's three squares — the "alive"
@@ -36,6 +41,14 @@ import frameos/utils/font as fontUtils
 
 type
   StatusRow* = tuple[label: string, value: string]
+  StatusButtonKind* = enum
+    sbScenes   ## The frame's scene list.
+    sbSettings ## The frame's own page.
+    sbSetUpHere ## The hotspot screen's: the frame's own page, for its Wi-Fi.
+  StatusButton* = object
+    ## A button as it was drawn: what it is, and where, in the canvas's pixels.
+    kind*: StatusButtonKind
+    x*, y*, w*, h*: int
   StatusAside* = object
     ## Something to read off the panel and type or scan elsewhere — the
     ## FrameOS Cloud link code. On a landscape panel it takes a column on
@@ -53,6 +66,8 @@ type
     dark*: bool            ## White on black (true) or black on white.
     markPhase*: float      ## 0 (the default): static brand colours; 0..1: animation phase (markSquareColorsAt).
     aside*: StatusAside    ## A code + QR beside the rows; empty when there is none.
+    buttons*: set[StatusButtonKind] ## What somebody at the frame can open; empty where nothing takes a tap.
+    round*: bool           ## Only the circle inside the panel shows: everything stays in the square inside it.
 
 proc hasAside*(screen: StatusScreen): bool =
   screen.aside.code.len > 0 or screen.aside.qr != nil
@@ -205,8 +220,58 @@ proc makeFont(typeface: Typeface, size: float32, color: Color): Font =
   result.paint = newPaint(SolidPaint)
   result.paint.color = color
 
-proc drawStatusScreen*(image: Image, screen: StatusScreen) =
-  ## Paints `screen` over the whole of `image`.
+const statusButtonLabels*: array[StatusButtonKind, string] = ["Scenes", "Settings", "Set up Wi-Fi here"]
+
+proc statusButtonHeight*(width, height: int): int =
+  ## A finger's height: a ninth of the shorter edge, 40 px at least.
+  max(min(width, height) div 9, 40)
+
+{.push boundChecks: off, overflowChecks: off, rangeChecks: off.}
+
+proc drawStatusButtons*(image: Image, kinds: set[StatusButtonKind], dark: bool, left, top, height: int,
+    centered = false): seq[StatusButton] =
+  ## The buttons side by side from `left` (`centered`: in the middle of the
+  ## canvas), as tall as `height`: filled on an LCD, outlined in ink (always,
+  ## on an ESP32: its status screen is black on white). Returns where each
+  ## one is.
+  when defined(frameosEmbedded):
+    const dark = false
+  let
+    font = makeFont(fontUtils.getDefaultTypeface(), height.float32 * 0.4,
+      if dark: color(1, 1, 1, 1) else: color(0, 0, 0, 1))
+    gap = height div 4
+  var x = 0
+  for kind in kinds:
+    let w = int(font.layoutBounds(statusButtonLabels[kind]).x) + height
+    result.add StatusButton(kind: kind, x: x, y: top, w: w, h: height)
+    x += w + gap
+  x = if centered: (image.width - x + gap) div 2 else: left
+  for i in 0 ..< result.len:
+    result[i].x += x
+    let
+      button = result[i]
+      size = vec2(button.w.float32, height.float32)
+      at = translate(vec2(button.x.float32, top.float32))
+    let box = newPath()
+    box.roundedRect(0, 0, size.x, size.y, size.y * 0.2, size.y * 0.2, size.y * 0.2, size.y * 0.2)
+    if dark: image.fillPath(box, color(0.2, 0.2, 0.22, 1), at)
+    else: image.strokePath(box, color(0, 0, 0, 1), at, 2)
+    image.fillText(font.typeset(statusButtonLabels[button.kind], bounds = size, hAlign = CenterAlign,
+      vAlign = MiddleAlign), at)
+
+proc statusButtonAt*(buttons: openArray[StatusButton], x, y: int): int =
+  ## The button under (x, y), -1 for none.
+  result = buttons.len - 1
+  while result >= 0:
+    template b: untyped = buttons[result]
+    if x >= b.x and y >= b.y and x < b.x + b.w and y < b.y + b.h:
+      break
+    dec result
+
+{.pop.}
+
+proc drawStatusScreen*(image: Image, screen: StatusScreen): seq[StatusButton] {.discardable.} =
+  ## Paints `screen` over the whole of `image`. Returns where its buttons are.
   let width = image.width
   let height = image.height
   if width <= 0 or height <= 0:
@@ -221,7 +286,8 @@ proc drawStatusScreen*(image: Image, screen: StatusScreen) =
 
   let typeface = fontUtils.getDefaultTypeface()
   let unit = min(width, height).float32
-  let padding = max(16.0'f32, unit * 0.06)
+  # Round: the square inside the circle (1 - 1/sqrt 2, halved).
+  let padding = if screen.round: unit * 0.147 else: max(16.0'f32, unit * 0.06)
   let innerWidth = width.float32 - 2 * padding
   let innerHeight = height.float32 - 2 * padding
   # The aside takes a right-hand column on a landscape panel; a portrait
@@ -240,6 +306,8 @@ proc drawStatusScreen*(image: Image, screen: StatusScreen) =
   var labelFont, valueFont, noteFont: Font
   var valueArrangements: seq[Arrangement]
   var rowHeights: seq[float32]
+
+  let buttonHeight = statusButtonHeight(width, height)
 
   proc measure() =
     let mh = markHeight * shrink
@@ -282,6 +350,8 @@ proc drawStatusScreen*(image: Image, screen: StatusScreen) =
         result += gap * 0.5 + min(screen.aside.qr.width.float32, innerWidth * 0.34)
     if screen.footer.len > 0 or screen.bar.len > 0:
       result += gap + footerFontSize * 1.4
+    if screen.buttons != {}:
+      result += gap + buttonHeight.float32
 
   measure()
   var attempts = 0
@@ -323,9 +393,14 @@ proc drawStatusScreen*(image: Image, screen: StatusScreen) =
   let footerHeight = if hasBand: footerFontSize * 1.4 else: 0.0'f32
   # On dark panels the band is a grey strip flush with the bottom edge, tall
   # enough to breathe; on light panels the same text sits inside the padding.
-  let bandHeight = if hasBand and screen.dark: footerHeight * 1.7 else: footerHeight
-  let bandTop = if screen.dark: height.float32 - bandHeight else: height.float32 - padding - footerHeight
-  let bottomLimit = if screen.dark and hasBand: bandTop - gap * 0.5 else: height.float32 - padding - footerHeight
+  let strip = screen.dark and not screen.round
+  let bandHeight = if hasBand and strip: footerHeight * 1.7 else: footerHeight
+  let bandTop = if strip: height.float32 - bandHeight else: height.float32 - padding - footerHeight
+  var bottomLimit = if strip and hasBand: bandTop - gap * 0.5 else: height.float32 - padding - footerHeight
+  if screen.buttons != {}:
+    let top = bottomLimit - gap * 0.5 - buttonHeight.float32
+    result = drawStatusButtons(image, screen.buttons, screen.dark, padding.int, top.int, buttonHeight, screen.round)
+    bottomLimit = top - gap * 0.5
 
   # Rows: label column, value column. Label and the value's first line share
   # a baseline; a wrapped value continues below it.
@@ -391,7 +466,7 @@ proc drawStatusScreen*(image: Image, screen: StatusScreen) =
     if hintHeight > 0 and ay + hintHeight <= bottomLimit + 1:
       image.fillText(hintArrangement, translate(vec2(asideX, ay)))
   if hasBand:
-    if screen.dark:
+    if strip:
       var bandPath = newPath()
       bandPath.rect(0, bandTop, width.float32, bandHeight)
       image.fillPath(bandPath, band)

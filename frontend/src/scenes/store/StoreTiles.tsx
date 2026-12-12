@@ -1,6 +1,6 @@
 import clsx from 'clsx'
 import { STORE_SORT_OPTIONS, storeSortOf, type StoreSort } from '../../utils/storeSort'
-import { useEffect, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useState, type ReactNode } from 'react'
 import { PhotoIcon } from '@heroicons/react/24/outline'
 import { A } from 'kea-router'
 
@@ -20,6 +20,7 @@ import {
 } from './storeShelves'
 import { templateSceneIcon } from '../../utils/sceneIcon'
 import { SceneIcon } from '../../components/SceneIcon'
+import { PublisherName } from '../../components/PublisherName'
 
 // The store's tiles and shelves, as the cloud's store page drew them:
 // small, 4:3. The category is the shelf's heading, not a pill on the tile. Shared by the signed-in library
@@ -103,8 +104,8 @@ export function SceneTile({
   // screen, touch & mouse, a keyboard, the frame's buttons, a Pi.
   const needs = knownSceneNeeds(template.needs)
   const installs = typeof template.downloads === 'number' && template.downloads > 0 ? template.downloads : null
-  const meta = [
-    showAuthor && template.author ? `by ${template.author}` : null,
+  const meta: ReactNode[] = [
+    showAuthor && template.author ? <PublisherName template={template} /> : null,
     template.version ? `v${template.version}` : null,
     installs !== null ? `${installs} ${installs === 1 ? 'install' : 'installs'}` : null,
   ].filter(Boolean)
@@ -150,7 +151,16 @@ export function SceneTile({
       ) : (
         <div className="flex flex-col">{body}</div>
       )}
-      {meta.length > 0 ? <div className="frameos-muted mt-auto px-2.5 text-[11px]">{meta.join(' · ')}</div> : null}
+      {meta.length > 0 ? (
+        <div className="frameos-muted mt-auto px-2.5 text-[11px]">
+          {meta.map((part, index) => (
+            <Fragment key={index}>
+              {index > 0 ? ' · ' : null}
+              {part}
+            </Fragment>
+          ))}
+        </div>
+      ) : null}
       {actions ? <div className="flex flex-wrap gap-2 px-2.5">{actions}</div> : null}
     </div>
   )

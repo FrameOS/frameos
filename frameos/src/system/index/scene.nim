@@ -21,6 +21,11 @@ import frameos/utils/status_screen
 import frameos/render_stats
 import frameos/network_state
 import frameos/input_sources
+import frameos/boot_network
+import frameos/frame_settings_hooks
+from frameos/frame_settings_lock import framePageOffered
+import frameos/panel_shape
+import frameos/status_buttons
 import frameos/version
 import system/options as sceneOptions
 
@@ -65,6 +70,8 @@ type
     networkInterface: string
     mdnsHost: string
     linkState: JsonNode
+    buttons: set[StatusButtonKind]
+      ## What somebody at the frame can open from here.
 
   Scene* = ref object of FrameScene
     linkQr: Image      ## The pending link code's QR, kept while the payload is unchanged.
@@ -82,6 +89,7 @@ type
     sceneListCache: seq[(string, string)]
     sceneListKey: string
     sceneListAt: float
+    shownButtons: seq[StatusButton] ## Where the last render drew its buttons.
 
 proc loadInterpretedSceneOptions(): seq[(SceneId, string)] =
   var data = ""
@@ -385,7 +393,15 @@ proc envFacts(self: Scene, epoch: float): EnvFacts =
   if self.envFactsAt > 0 and epoch >= self.envFactsAt and
       epoch - self.envFactsAt < envFactsSeconds:
     return self.envFactsCache
+  # Buttons where a tap can reach them: a touch screen, or a mouse plugged in.
+  # The settings only where the frame offers its page on the screen.
+  var buttons: set[StatusButtonKind]
+  if setsUpOnScreen(self.frameConfig.device) or pointerAttached():
+    buttons.incl sbScenes
+    if not frameSettingsRead.isNil and framePageOffered(self.frameConfig):
+      buttons.incl sbSettings
   self.envFactsCache = EnvFacts(
+    buttons: buttons,
     ipAddress: primaryIpAddress(),
     networkInterface: defaultRouteInterface(),
     mdnsHost: mdnsHostname(),
@@ -475,6 +491,11 @@ proc buildStatusScreen*(self: Scene, epoch = epochTime()): StatusScreen =
 
   result.dark = true
   result.markPhase = if animating: markPhaseAt(epoch) else: 0.0
+  result.round = panelIsRound(frameConfig.device)
+  result.buttons = facts.buttons
+  if entries.len == 0:
+    # An empty list is nothing to open.
+    result.buttons.excl sbScenes
   result.bar = self.lastButtonLine()
   # A pending FrameOS Cloud link code lives IN this screen, beside the rows,
   # instead of the runner painting it over whatever is showing (which on this
@@ -569,7 +590,7 @@ proc runNode*(self: Scene, nodeId: NodeId, context: ExecutionContext) =
   case nodeId:
   of 1.NodeId:
     if context.hasImage and not context.image.isNil:
-      drawStatusScreen(context.image, self.buildStatusScreen())
+      self.shownButtons = drawStatusScreen(context.image, self.buildStatusScreen())
       self.paceRefresh(durationToSeconds(getMonoTime() - timer))
   else:
     discard
@@ -603,6 +624,8 @@ proc runEvent*(self: Scene, context: ExecutionContext) =
         let key = field.name
         if payload.hasKey(key) and payload[key] != self.state{key}:
           self.state[key] = copy(payload[key])
+  of "tap":
+    discard pressStatusButton(self.shownButtons, context.payload{"x"}.getInt(-1), context.payload{"y"}.getInt(-1))
   of "button":
     # A GPIO key went down (drivers/gpioButton, or the ESP32's fos_buttons):
     # remember it for the bottom bar and redraw now rather than at the next

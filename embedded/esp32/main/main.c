@@ -794,6 +794,12 @@ void app_main(void)
      * wait, and a join that does not come opens no hotspot: the frame draws
      * and sleeps again. With no network saved it opens the frame page when it
      * has no scene to show (fos_wake_wifi_plan). */
+    /* A board with a touch panel that did not answer as the display came up
+     * is asked once more, seconds later: taken for a board without one it
+     * would open the hotspot, and have no touch until the next restart. */
+    if (!fos_touch_present() && config->touch_pins.sda >= 0 && fos_touch_start() == ESP_OK) {
+        ESP_LOGW(TAG, "touch panel answered at the second try");
+    }
     bool woke_by_timer = esp_reset_reason() == ESP_RST_DEEPSLEEP &&
                          esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_TIMER;
     fos_wake_wifi_t wifi_plan = fos_wake_wifi_plan(fos_touch_present(), fos_display_is_lcd(), woke_by_timer,

@@ -34,6 +34,12 @@ function sameOriginScenePage(url: unknown, slug: unknown): string | undefined {
   return typeof url === 'string' ? url : undefined
 }
 
+/** The publisher's page, on this origin for the same reason as the scene's. */
+function sameOriginPublisherPage(url: unknown): string | undefined {
+  const page = typeof url === 'string' ? /^https?:\/\/[^/]+(\/publishers\/[0-9a-f-]+)$/i.exec(url) : null
+  return page?.[1]
+}
+
 function resolveRepositoryUrl(repositoryUrl: string, value: string | undefined): string | undefined {
   if (!value || !value.startsWith('./')) {
     return value
@@ -50,7 +56,7 @@ export function cloudStoreRepository(id: string, url: string, data: RepositoryJs
   return {
     id,
     name: data.name || 'FrameOS Cloud store',
-    description: data.description,
+    ...(data.description !== undefined ? { description: data.description } : {}),
     url,
     templates: (data.templates ?? []).map((template) => {
       const sceneId = typeof template.sceneId === 'string' ? template.sceneId : undefined
@@ -60,6 +66,7 @@ export function cloudStoreRepository(id: string, url: string, data: RepositoryJs
         // the dev server, not the scenes host the index names; in production
         // the cloud host sends /s/* to the scenes host anyway.
         url: sameOriginScenePage(template.url, template.id),
+        authorUrl: sameOriginPublisherPage(template.authorUrl),
         image: resolveRepositoryUrl(url, typeof template.image === 'string' ? template.image : undefined),
         zip: resolveRepositoryUrl(url, typeof template.zip === 'string' ? template.zip : undefined),
         ...(sceneId && !template.scenesUrl && !template.scenes?.length

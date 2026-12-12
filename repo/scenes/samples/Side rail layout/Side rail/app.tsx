@@ -7,6 +7,17 @@ const clock = (now, seconds) =>
 
 // Four bars for the Wi-Fi signal, nothing on a frame that cannot tell.
 function Signal({ rssi, color }) {
+  if (rssi === null) {
+    // On no network: the bars faint, a cross over them.
+    return (
+      <svg viewBox="0 0 40 30" className="w-[4vh] h-[3vh]">
+        {[12, 18, 24, 30].map((height, i) => (
+          <rect x={i * 11} y={30 - height} width={7} height={height} fill={color} fillOpacity={0.3} />
+        ))}
+        <path d="M2 2L11 11M11 2L2 11" fill="none" stroke={color} strokeWidth={3} />
+      </svg>
+    )
+  }
   if (typeof rssi !== 'number') return null
   const level = rssi >= -55 ? 4 : rssi >= -65 ? 3 : rssi >= -75 ? 2 : 1
   return (

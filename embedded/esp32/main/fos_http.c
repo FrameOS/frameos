@@ -559,7 +559,7 @@ void fos_http_collect_storage_info(fos_storage_info_t *info)
 /* ------------------------------------------------------------------ pages */
 
 /* main/setup_page.html, gzipped at build time (main/CMakeLists.txt) and sent
- * as it is: 2.5 KB of flash where the page built here in C took 7.3 KB of
+ * as it is: 2.4 KB of flash where the page built here in C took 7.3 KB of
  * strings plus the code that wrote them. Every browser that reaches a
  * frame's setup page (captive-portal helpers included) takes gzip. The
  * values come from GET /api/setup below. */
@@ -594,6 +594,15 @@ static esp_err_t setup_get_handler(httpd_req_t *req)
     if (!root) return httpd_resp_send_500(req);
     cJSON_AddStringToObject(root, "ssid", config->wifi_ssid);
     cJSON_AddBoolToObject(root, "wifiPassSaved", config->wifi_pass[0] != '\0');
+    if (s_portal_mode && request_from_hotspot(req)) {
+        /* What the page picks the network from, and how it knows it is on the
+         * hotspot (fos_wifi_start_portal scanned as it came up). */
+        cJSON *names = cJSON_AddArrayToObject(root, "networks");
+        fos_wifi_network_t *networks = fos_big_malloc(FOS_WIFI_SCAN_MAX * sizeof(*networks));
+        int count = networks ? fos_wifi_scan_results(networks, FOS_WIFI_SCAN_MAX) : 0;
+        for (int i = 0; i < count; i++) cJSON_AddItemToArray(names, cJSON_CreateString(networks[i].ssid));
+        free(networks);
+    }
     cJSON_AddStringToObject(root, "backend", config->backend_url);
     cJSON_AddBoolToObject(root, "tlsEnable", config->tls_enable);
     cJSON_AddNumberToObject(root, "tlsPort", config->tls_port);
@@ -1297,7 +1306,11 @@ static esp_err_t setup_post_handler(httpd_req_t *req)
                                    "outside /state and /dev, e.g. /srv/assets");
     }
 
-    if (form_value(body, "ssid", value, sizeof(value))) strlcpy(config->wifi_ssid, value, sizeof(config->wifi_ssid));
+    if (form_value(body, "ssid", value, sizeof(value)) && strcmp(value, config->wifi_ssid) != 0) {
+        strlcpy(config->wifi_ssid, value, sizeof(config->wifi_ssid));
+        /* Another network: the saved password was the old one's. */
+        config->wifi_pass[0] = '\0';
+    }
     if (form_value(body, "pass", value, sizeof(value)) && value[0]) {
         strlcpy(config->wifi_pass, value, sizeof(config->wifi_pass));
     }
@@ -1333,7 +1346,8 @@ static esp_err_t setup_post_handler(httpd_req_t *req)
         return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "save failed");
     }
     httpd_resp_set_type(req, "text/html");
-    httpd_resp_send(req, "<html><body><h1>Saved</h1><p>Rebooting…</p></body></html>", HTTPD_RESP_USE_STRLEN);
+    httpd_resp_send(req, "<meta charset=utf-8><meta name=viewport content=width=device-width>"
+                    "<h1>Saved</h1><p>The frame restarts and joins the network. You can close this page.", HTTPD_RESP_USE_STRLEN);
     ESP_LOGI(TAG, "configuration saved via portal, rebooting");
     vTaskDelay(pdMS_TO_TICKS(500));
     fos_restart_notice("Restarting...");

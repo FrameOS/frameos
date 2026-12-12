@@ -430,7 +430,7 @@ int fos_client_battery_percent(void)
 
 int fos_client_wifi_rssi(void)
 {
-    return fos_wifi_state() == FOS_WIFI_CONNECTED ? fos_wifi_rssi() : 0;
+    return fos_wifi_state() == FOS_WIFI_CONNECTED ? fos_wifi_rssi() : 1;
 }
 
 /* Why this boot happened, for the metrics sample and the wake log line: a

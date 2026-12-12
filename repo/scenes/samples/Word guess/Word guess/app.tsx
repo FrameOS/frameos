@@ -276,7 +276,7 @@ const Key = memo(({ t, k, label, className, thin }) => (
 ))
 
 // The keys, `width` across: ten keys a row, the middle row set in by half a
-// key, Enter and Del a key and a half wide.
+// key, Del and Enter a key and a half wide.
 const Keyboard = ({ t, width, keyH, text, gap }) => {
   const keyW = Math.floor((width - gap * 9) / 10)
   const wideW = Math.floor(keyW * 1.5 + gap / 2)
@@ -292,9 +292,9 @@ const Keyboard = ({ t, width, keyH, text, gap }) => {
       <div className={`flex gap-[${gap}px]`}>{ROWS[0].split('').map((k) => key(k, k, keyW))}</div>
       <div className={`flex gap-[${gap}px]`}>{ROWS[1].split('').map((k) => key(k, k, keyW))}</div>
       <div className={`flex gap-[${gap}px]`}>
-        {key('enter', 'Enter', wideW)}
-        {ROWS[2].split('').map((k) => key(k, k, keyW))}
         {key('back', 'Del', wideW)}
+        {ROWS[2].split('').map((k) => key(k, k, keyW))}
+        {key('enter', 'Enter', wideW)}
       </div>
     </div>
   )
@@ -354,7 +354,7 @@ const Result = ({ app, ui, t, game, stats, compact }) => {
 }
 
 // Round: the keys narrow row by row as the circle does (ten, nine, seven
-// letters, then Enter and Del), as low as the circle lets them go; the grid
+// letters, then Del and Enter), as low as the circle lets them go; the grid
 // above them as big as the room left allows, the note in the arc on top and
 // Options beside the grid. A finished game shows its result in the keys'
 // place.
@@ -368,8 +368,8 @@ const RoundKeyboard = ({ t, keyW, keyH, gap }) => {
     <div className={`flex flex-col items-center gap-[${gap}px]`}>
       {ROWS.map((row) => <div className={`flex gap-[${gap}px]`}>{row.split('').map((k) => key(k, k, keyW))}</div>)}
       <div className={`flex gap-[${gap * 3}px]`}>
-        {key('enter', 'Enter', wide)}
         {key('back', 'Del', wide)}
+        {key('enter', 'Enter', wide)}
       </div>
     </div>
   )

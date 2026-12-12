@@ -372,6 +372,17 @@ const Window = ({ title, icon, onSettings, onMinimize, onClose, children }) => (
 
 // Four bars for the Wi-Fi signal, nothing on a frame that cannot tell.
 function Signal({ rssi }) {
+  if (rssi === null) {
+    // On no network: the bars grey, a cross over them.
+    return (
+      <svg viewBox="0 0 18 15" className={`w-[${px(18)}] h-[${px(15)}]`}>
+        {[6, 9, 12, 15].map((height, i) => (
+          <rect x={i * 5} y={15 - height} width={3} height={height} fill="#808080" />
+        ))}
+        <path d="M1 1L6 6M6 1L1 6" fill="none" stroke="#c00000" strokeWidth={1.6} />
+      </svg>
+    )
+  }
   if (typeof rssi !== 'number') return null
   const level = rssi >= -55 ? 4 : rssi >= -65 ? 3 : rssi >= -75 ? 2 : 1
   return (
