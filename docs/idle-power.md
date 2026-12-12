@@ -125,7 +125,11 @@ the sleep in a way that hides its level.
 - **An RGB LCD scans as it did** with the power management compiled in (CrowPanel
   Advance 7.0", a minute each): no dropped frame and no late refill either way,
   the worst line 408 µs off before and 472 after, of 780 to spare.
-- **It costs** 3,120 bytes of flash and about 0.7 KB of internal RAM on the S3,
+- **Restarts are clean** with ESP-IDF's power management in (on top of the fix
+  for the data cache's preload, `main/fos_restart.c`): forty in a row each on the
+  CrowPanel Advance 7.0" and the E1002, every one a plain software reset and
+  a boot of 3 to 7 s.
+- **It costs** 3,136 bytes of flash and about 0.7 KB of internal RAM on the S3,
   the radio, codec and metrics parts included.
 
 Supply current was not measured: on USB the cell carries no current, so the
