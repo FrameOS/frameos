@@ -1271,16 +1271,20 @@ proc fos_nim_next_async_ms_impl(): cint {.exportc, cdecl.} =
   ## (0: something is ready now), -1 when none is pending. An answer from the
   ## request task wakes the wait itself. A UI timing something (a key's light,
   ## a quick tap's press: ui/events.nim) is looked at every 50 ms, or its
-  ## light would stay up to a whole slice (a second) past its moment. A box
+  ## light would stay up to a whole slice (a second) past its moment. Held
+  ## input the same, whoever holds it: the firmware knows of its own keys and
+  ## glass (fos_buttons_busy, fos_touch_finger_down), and a key held over
+  ## HTTP, the cloud or the console, or a Bluetooth mouse's button, got its
+  ## `longPress` at the end of a slice, up to a second late. A box
   ## let go whose last picture is drawn has its next due now: the glide goes
   ## on render after render, as the drag under the finger did.
-  const UiTimerSliceMs = 50
+  const TimerSliceMs = 50
   try:
     var ms = nextJsAsyncMs()
     if uiGlideDue():
       ms = 0
-    elif uiTimersPending() and (ms < 0 or ms > UiTimerSliceMs):
-      ms = UiTimerSliceMs
+    elif (ms < 0 or ms > TimerSliceMs) and (uiTimersPending() or inputWaitsOnTime()):
+      ms = TimerSliceMs
     ms.cint
   except Exception:
     -1.cint

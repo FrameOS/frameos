@@ -197,6 +197,12 @@ void fos_input_tick(fos_input_state_t *s, void *ctx, int64_t now);
 void fos_input_cancel(fos_input_state_t *s, void *ctx, uint8_t origin, int device, bool mouse_too);
 /* The pointer `in` is about, its position applied. */
 const fos_input_pointer_t *fos_input_locate(fos_input_state_t *s, const fos_input_event_t *in);
+/* Whether a tick soon has something to make: a key or a pointer on its way to
+ * its longPress, a short press in its double-press window. Whoever pressed it
+ * (a pin, a Bluetooth mouse, HTTP, the cloud, the console), and no longer once
+ * the longPress is out: a pointer whose `up` never comes costs a host that
+ * sleeps between ticks nothing. */
+bool fos_input_waits_on_time(const fos_input_state_t *s);
 int fos_input_pointers_down(const fos_input_state_t *s);
 int fos_input_keys_down(const fos_input_state_t *s);
 /* How far from its edge a held press must go to be the frame's swipe. */

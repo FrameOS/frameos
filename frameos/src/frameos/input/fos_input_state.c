@@ -456,7 +456,9 @@ static void pointer_moved(fos_input_state_t *s, void *ctx, fos_input_pointer_t *
 static void cursor_moved(fos_input_state_t *s, void *ctx, const fos_input_event_t *in, int64_t now)
 {
     double scale = in->scale > 0.0 && isfinite(in->scale) ? in->scale : 1.0;
-    double fx = in->move_x * scale + s->carry_x, fy = in->move_y * scale + s->carry_y;
+    /* Farther than any screen is across is its edge, not an int's. */
+    double fx = fmax(-32767, fmin(32767, in->move_x * scale + s->carry_x));
+    double fy = fmax(-32767, fmin(32767, in->move_y * scale + s->carry_y));
     int dx = (int)fx, dy = (int)fy;
     s->carry_x = fx - dx;
     s->carry_y = fy - dy;
@@ -773,14 +775,29 @@ void fos_input_apply(fos_input_state_t *s, void *ctx, const fos_input_event_t *i
     }
 }
 
+/* Held, and nothing yet but a press: time makes a longPress of it. */
+static bool may_long_press(const fos_input_pointer_t *p)
+{
+    return p->down && !p->edge_taken && !p->moved && !p->long_pressed && p->paired_with < 0 && !p->pinched;
+}
+
+bool fos_input_waits_on_time(const fos_input_state_t *s)
+{
+    for (int i = 0; i < s->pointer_count; i++)
+        if (may_long_press(&s->pointers[i])) return true;
+    for (int i = 0; i < s->key_count; i++) {
+        const fos_input_key_t *key = &s->keys[i];
+        if (!key->down || !(key->long_pressed || key->twice || (key->chord && s->chord_done))) return true;
+    }
+    return false;
+}
+
 void fos_input_tick(fos_input_state_t *s, void *ctx, int64_t now)
 {
     for (int i = 0; i < s->pointer_count; i++) {
         fos_input_pointer_t *p = &s->pointers[i];
         int held = ms_since(now, p->down_at);
-        if (!p->down || p->edge_taken || p->moved || p->long_pressed || p->paired_with >= 0 || p->pinched ||
-            held < FOS_INPUT_GESTURE_LONG_PRESS_MS)
-            continue;
+        if (!may_long_press(p) || held < FOS_INPUT_GESTURE_LONG_PRESS_MS) continue;
         if (p->edge) release_edge(ctx, p); /* held still at the edge: the scene's long press */
         p->long_pressed = true;
         emit_long_press(ctx, p, p->origin, held);

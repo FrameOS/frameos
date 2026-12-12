@@ -1454,9 +1454,11 @@ is by that table: the biggest pieces that stay are pixie, the bridge and
     is as big as it was, and goes only when a payload is no `JsonNode`.
     One table of fields reads a JSON event into the struct and writes the
     struct out as JSON.
-    Held to the Nim module it replaces: 9.6 million random inputs through
+    Held to the Nim module it replaces: ten million random inputs through
     both doors made the same events, key order included, and ASan found
-    nothing. What is different on purpose: at most 12 pointers and 8 keys
+    nothing. A width is what to look for in the next one: an `int` of Nim's
+    is 64 bits on the host it was tested on and a C `int` is 32, so the
+    fuzzer feeds the ends of both. What is different on purpose: at most 12 pointers and 8 keys
     are kept (the Nim lists had no end: a caller that never sent an `up`
     grew them), a label is held to 47 bytes, and a pointer that changes its
     type inside a press held at an edge says the new one. The state is 2.9 KB.

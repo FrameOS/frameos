@@ -139,6 +139,7 @@ proc fos_input_apply(s: ptr CState, ctx: ptr Call, event: ptr CEvent, now: int64
 proc fos_input_tick(s: ptr CState, ctx: ptr Call, now: int64) {.importc.}
 proc fos_input_cancel(s: ptr CState, ctx: ptr Call, origin: uint8, device: cint, mouseToo: bool) {.importc.}
 proc fos_input_locate(s: ptr CState, event: ptr CEvent): ptr CPointer {.importc.}
+proc fos_input_waits_on_time(s: ptr CState): bool {.importc.}
 proc fos_input_pointers_down(s: ptr CState): cint {.importc.}
 proc fos_input_keys_down(s: ptr CState): cint {.importc.}
 proc fos_input_edge_swipe_px(sideways: bool, width, height: cint): cint {.importc.}
@@ -497,6 +498,11 @@ proc takeCursorDirty*(state: var InputState): bool =
 proc cursorSpace*(state: InputState): (int, int) =
   ## The scene's size in pixels: what `cursorX` / `cursorY` are positions in.
   (state.c.width.int, state.c.height.int)
+
+proc waitsOnTime*(state: InputState): bool =
+  ## Whether a `tick` soon has something to make: a hold on its way to its
+  ## `longPress`, a short press in its double-press window, whoever pressed it.
+  fos_input_waits_on_time(unsafeAddr state.c)
 
 proc pointersDown*(state: InputState): int =
   ## How many pointers are held: what a host asks to know whether to tick.
