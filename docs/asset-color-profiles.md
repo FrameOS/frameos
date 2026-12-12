@@ -161,6 +161,52 @@ frame while a panel is chosen: **Auto colors** (on by default) and a
 preview has only the finished frame, so the whole picture stands in for the
 photo; both are display only and remembered per browser.
 
+## Colors the inks cannot mix
+
+The inks of a panel mix only the colors inside their convex hull in RGB.
+Floyd-Steinberg cannot reach a color outside it: the error has nowhere to
+go, the neighbours are clipped at 0 and 255, and the color comes out as its
+one nearest ink, solid. A pure `#00ff00` on a Spectra 6 was all green ink,
+as dark as the green ink is, where the eye wanted a lighter green.
+
+So the dither first moves every color outside the hull to the nearest color
+inside it (the hull's nearest point by RGB distance) and dithers that one:
+`#00ff00` comes out about two thirds green ink and a third yellow, `#ff0000`
+red ink with some yellow. A color inside the hull is left exactly as it
+is, every ink included, so a picture drawn in the inks' own colors stays
+solid. Pure black and white land on the black and white inks, as before.
+
+This runs after the automatic fit, on what it made: the fit brings a photo's
+range into the palette's, and the pull deals with the colors still past the
+inks, mostly saturated ones. It is not a setting: it applies to every
+palette dither (Spectra 6, seven colors, black/white/yellow/red, and the
+black/white/accent panels, whose three colors make a triangle). A palette
+whose colors lie on one line (black and white, greys) has no hull and
+dithers as before.
+
+How (`inkReach` in `utils/dither.nim`, the section "the inks' reach"):
+
+* The hull's faces are found once per palette by trying every three colors
+  (16 at most). Whether a pixel is inside is integer arithmetic, exact.
+* Where a pixel outside goes is read from a grid: the exact nearest point at
+  every 15th value of each channel (18³ points, 17 KB, worked out once per
+  palette and kept), interpolated between the four corners of the
+  tetrahedron the color is in, as color management interpolates its tables.
+  That is within 5 units of the exact point everywhere (0.6 on average) at a
+  few multiplications a pixel: the exact point costs a dozen 64-bit
+  multiplications and divisions a face, which an ESP32 cannot spend on two
+  million pixels. On a 1200x1600 photo with grain (four pixels in five past
+  the inks) the pull is 47 ms of a 145 ms dither on a laptop.
+* A row is pulled as it is loaded, before any error is pushed into it, and
+  a run of one color is pulled once.
+
+The SPA's preview port (`frontend/src/utils/assetColors/inkReach.ts`) gives
+the same bytes, pinned by the dither parity vector in `test_asset_colors.nim`
+and `asset-colors.test.ts`. The planes' packers do it in kind: the cloud's
+`panel-pack.ts` with the same grid, the backend's `app/utils/ink_reach.py`
+with the same exact inside test (Pillow's ImageMath) and the same grid read
+by Pillow's `Color3DLUT` (eight corners).
+
 ## The dither palette override
 
 `palette` replaces the colors the panel dither quantises against, for this

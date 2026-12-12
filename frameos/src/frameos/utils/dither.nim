@@ -190,6 +190,254 @@ proc closestPalette*(palette: seq[(int, int, int)], r, g, b: int): (int, int, in
       index = i
   return (index, palette[index][0], palette[index][1], palette[index][2])
 
+# ------------------------------------------------------------ the inks' reach
+#
+# The inks can mix only the colors inside their convex hull in RGB. A color
+# outside it has an error the dither cannot spend: the neighbours take it,
+# are clipped at 0 and 255, and the color comes out as its nearest ink,
+# solid (a pure #00ff00 on a Spectra 6 was all green ink, as dark as that
+# ink, where the eye wanted something lighter). So before a pixel is
+# dithered, a color outside the hull is moved to the nearest color inside it,
+# the hull's nearest point by RGB distance, and the dither mixes that one:
+# #00ff00 comes out about two thirds green ink and a third yellow. A color
+# inside, every ink included, is left exactly as it is, so a picture drawn in
+# the inks' own colors stays solid (docs/asset-color-profiles.md "Colors the
+# inks cannot mix").
+#
+# The hull is found once per palette, every three colors tried as a face (16
+# colors at most; a panel has seven). A palette whose colors lie on one line
+# (black and white, greys) has no face and is dithered as before; one whose
+# colors lie in a plane (black, white and red) has its triangle's two sides.
+# Whether a color is inside is integer arithmetic, exact. Where a color
+# outside goes is read from a grid: the nearest mix worked out exactly at
+# every 15th value of each channel (18³ points, 17 KB, kept for the palette),
+# and interpolated between the four corners of the grid's tetrahedron the
+# color is in, as color management interpolates its tables. That is within 5
+# of the exact point (0.6 on average) at a few multiplications a pixel; the
+# exact one is a dozen 64-bit multiplications and a division a face, which
+# an ESP32 cannot spend on two million pixels. Every step is integer
+# arithmetic but the choice between two faces' points, so the SPA's port
+# (frontend/src/utils/assetColors/dither.ts) gives the same bytes:
+# test_asset_colors.nim pins both with the dither's parity vector. The
+# planes' packers do it in kind (backend app/utils/ink_reach.py, the cloud's
+# panel-pack.ts).
+
+const
+  InkReachMaxColors = 16
+  InkGridStep = 15
+  InkGridSize = 18 # 255 / InkGridStep + 1
+
+type
+  InkFace* = object
+    nx, ny, nz, d: int # outward normal: a color with n·c > d is past this face
+    ax, ay, az, bx, by, bz, cx, cy, cz: int # its corners
+  InkReach* = object
+    palette: seq[(int, int, int)]
+    faces*: seq[InkFace]
+    grid: seq[uint8] # the nearest mix at each grid point, 3 bytes, r major
+
+proc inkFaces*(palette: seq[(int, int, int)]): seq[InkFace] =
+  ## The faces of the palette's convex hull (none for a palette on a line).
+  ## n·c stays under 10^8 (|n| ≤ 2·255², c ≤ 255), so an ESP32's 32-bit int
+  ## holds it.
+  var colors: seq[(int, int, int)] = @[]
+  for color in palette:
+    if color[0] in 0 .. 255 and color[1] in 0 .. 255 and color[2] in 0 .. 255 and
+        color notin colors:
+      colors.add(color)
+  if colors.len < 3 or colors.len > InkReachMaxColors:
+    return
+  let count = colors.len
+  for i in 0 ..< count:
+    for j in i + 1 ..< count:
+      for k in j + 1 ..< count:
+        let
+          a = colors[i]
+          b = colors[j]
+          c = colors[k]
+          ux = b[0] - a[0]
+          uy = b[1] - a[1]
+          uz = b[2] - a[2]
+          vx = c[0] - a[0]
+          vy = c[1] - a[1]
+          vz = c[2] - a[2]
+          nx = uy * vz - uz * vy
+          ny = uz * vx - ux * vz
+          nz = ux * vy - uy * vx
+        if nx == 0 and ny == 0 and nz == 0:
+          continue
+        var above, below = false
+        for m in colors:
+          let side = nx * (m[0] - a[0]) + ny * (m[1] - a[1]) + nz * (m[2] - a[2])
+          if side > 0: above = true
+          elif side < 0: below = true
+        if above and below:
+          continue
+        let d = nx * a[0] + ny * a[1] + nz * a[2]
+        var face = InkFace(nx: nx, ny: ny, nz: nz, d: d, ax: a[0], ay: a[1], az: a[2],
+          bx: b[0], by: b[1], bz: b[2], cx: c[0], cy: c[1], cz: c[2])
+        if not above:
+          result.add(face)
+        if not below:
+          face.nx = -nx
+          face.ny = -ny
+          face.nz = -nz
+          face.d = -d
+          result.add(face)
+
+template inkPast(f: InkFace, r, g, b: int): bool =
+  f.nx * r + f.ny * g + f.nz * b > f.d
+
+proc inkPastAny(faces: seq[InkFace], r, g, b: int): bool {.inline.} =
+  for f in faces:
+    if f.inkPast(r, g, b):
+      return true
+  false
+
+type InkPoint = object
+  x, y, z, den: int64 # the point (x, y, z) / den
+
+proc closestOnFace(f: InkFace, px, py, pz: int): InkPoint =
+  ## The point of the triangle nearest to p (Ericson, "Real-Time Collision
+  ## Detection" 5.1.5), decided in integers: each case is a weighted sum of
+  ## the corners over one denominator.
+  let
+    abx = f.bx - f.ax
+    aby = f.by - f.ay
+    abz = f.bz - f.az
+    acx = f.cx - f.ax
+    acy = f.cy - f.ay
+    acz = f.cz - f.az
+    d1 = abx * (px - f.ax) + aby * (py - f.ay) + abz * (pz - f.az)
+    d2 = acx * (px - f.ax) + acy * (py - f.ay) + acz * (pz - f.az)
+  if d1 <= 0 and d2 <= 0:
+    return InkPoint(x: f.ax, y: f.ay, z: f.az, den: 1)
+  let
+    d3 = abx * (px - f.bx) + aby * (py - f.by) + abz * (pz - f.bz)
+    d4 = acx * (px - f.bx) + acy * (py - f.by) + acz * (pz - f.bz)
+  if d3 >= 0 and d4 <= d3:
+    return InkPoint(x: f.bx, y: f.by, z: f.bz, den: 1)
+  let vc = d1.int64 * d4 - d3.int64 * d2
+  if vc <= 0 and d1 >= 0 and d3 <= 0:
+    let den = int64(d1 - d3)
+    return InkPoint(x: f.ax * den + abx.int64 * d1, y: f.ay * den + aby.int64 * d1,
+      z: f.az * den + abz.int64 * d1, den: den)
+  let
+    d5 = abx * (px - f.cx) + aby * (py - f.cy) + abz * (pz - f.cz)
+    d6 = acx * (px - f.cx) + acy * (py - f.cy) + acz * (pz - f.cz)
+  if d6 >= 0 and d5 <= d6:
+    return InkPoint(x: f.cx, y: f.cy, z: f.cz, den: 1)
+  let vb = d5.int64 * d2 - d1.int64 * d6
+  if vb <= 0 and d2 >= 0 and d6 <= 0:
+    let den = int64(d2 - d6)
+    return InkPoint(x: f.ax * den + acx.int64 * d2, y: f.ay * den + acy.int64 * d2,
+      z: f.az * den + acz.int64 * d2, den: den)
+  let va = d3.int64 * d6 - d5.int64 * d4
+  if va <= 0 and d4 - d3 >= 0 and d5 - d6 >= 0:
+    let
+      den = int64((d4 - d3) + (d5 - d6))
+      w = int64(d4 - d3)
+    return InkPoint(x: f.bx * den + (f.cx - f.bx) * w, y: f.by * den + (f.cy - f.by) * w,
+      z: f.bz * den + (f.cz - f.bz) * w, den: den)
+  let den = va + vb + vc
+  InkPoint(x: f.ax * den + abx * vb + acx * vc, y: f.ay * den + aby * vb + acy * vc,
+    z: f.az * den + abz * vb + acz * vc, den: den)
+
+proc inkRound(num, den: int64): int {.inline.} =
+  ## num / den rounded half up; both are non-negative here.
+  int((2 * num + den) div (2 * den))
+
+proc nearestInkMix*(faces: seq[InkFace], r, g, b: int): (int, int, int) =
+  ## `(r, g, b)` if the inks can mix it, else the nearest color they can,
+  ## exactly (rounded). The nearest point of a convex hull to a point outside
+  ## it lies on a face the point is past; the faces' points are compared
+  ## before they are rounded (rounded, a point moves its squared distance by
+  ## a hundred, and near the seam of two faces the wrong one won by that).
+  if not faces.inkPastAny(r, g, b):
+    return (r, g, b)
+  result = (r, g, b)
+  var
+    best = Inf
+    found = false
+  for f in faces:
+    if f.inkPast(r, g, b):
+      let
+        q = closestOnFace(f, r, g, b)
+        den = q.den.float
+        ex = float(q.x - r * q.den) / den
+        ey = float(q.y - g * q.den) / den
+        ez = float(q.z - b * q.den) / den
+        xx = ex * ex # one product a statement: no fused multiply-add
+        yy = ey * ey
+        zz = ez * ez
+        distance = xx + yy + zz
+      if not found or distance < best:
+        found = true
+        best = distance
+        result = (inkRound(q.x, q.den), inkRound(q.y, q.den), inkRound(q.z, q.den))
+
+proc inkReach*(palette: seq[(int, int, int)]): InkReach =
+  ## The palette's hull and its grid (both empty for a palette with no hull).
+  result.palette = palette
+  result.faces = inkFaces(palette)
+  if result.faces.len == 0:
+    return
+  result.grid = newSeq[uint8](InkGridSize * InkGridSize * InkGridSize * 3)
+  var at = 0
+  for i in 0 ..< InkGridSize:
+    for j in 0 ..< InkGridSize:
+      for k in 0 ..< InkGridSize:
+        let q = nearestInkMix(result.faces, i * InkGridStep, j * InkGridStep, k * InkGridStep)
+        result.grid[at] = q[0].uint8
+        result.grid[at + 1] = q[1].uint8
+        result.grid[at + 2] = q[2].uint8
+        at += 3
+
+var inkReachKept {.threadvar.}: InkReach
+
+proc inkReachFor*(palette: seq[(int, int, int)]): ptr InkReach =
+  ## The palette's reach, kept on this thread for the next dither: a panel
+  ## dithers to one palette, and its grid is ~5000 exact points to work out.
+  if inkReachKept.palette != palette or inkReachKept.palette.len == 0:
+    inkReachKept = inkReach(palette)
+  inkReachKept.addr
+
+proc pulledIntoInks*(reach: InkReach, r, g, b: int): (int, int, int) =
+  ## `(r, g, b)` if the inks can mix it, else the nearest mix as the grid has
+  ## it: the four corners of the grid's tetrahedron around the color.
+  if not reach.faces.inkPastAny(r, g, b):
+    return (r, g, b)
+  let
+    i = min(r div InkGridStep, InkGridSize - 2)
+    j = min(g div InkGridStep, InkGridSize - 2)
+    k = min(b div InkGridStep, InkGridSize - 2)
+    fx = r - i * InkGridStep
+    fy = g - j * InkGridStep
+    fz = b - k * InkGridStep
+    grid = cast[ptr UncheckedArray[uint8]](reach.grid[0].unsafeAddr)
+  template corner(di, dj, dk: int): int =
+    (((i + di) * InkGridSize + j + dj) * InkGridSize + k + dk) * 3
+  # The path from corner 000 to 111 that the color's tetrahedron follows,
+  # each step weighted by the fraction it covers (Sakamoto's interpolation).
+  var c1, c2, w1, w2, w3: int
+  if fx >= fy:
+    if fy >= fz: (c1, c2, w1, w2, w3) = (corner(1, 0, 0), corner(1, 1, 0), fx, fy, fz)
+    elif fx >= fz: (c1, c2, w1, w2, w3) = (corner(1, 0, 0), corner(1, 0, 1), fx, fz, fy)
+    else: (c1, c2, w1, w2, w3) = (corner(0, 0, 1), corner(1, 0, 1), fz, fx, fy)
+  else:
+    if fz > fy: (c1, c2, w1, w2, w3) = (corner(0, 0, 1), corner(0, 1, 1), fz, fy, fx)
+    elif fz > fx: (c1, c2, w1, w2, w3) = (corner(0, 1, 0), corner(0, 1, 1), fy, fz, fx)
+    else: (c1, c2, w1, w2, w3) = (corner(0, 1, 0), corner(1, 1, 0), fy, fx, fz)
+  let
+    c0 = corner(0, 0, 0)
+    c3 = corner(1, 1, 1)
+  var mixed: array[3, int]
+  for ch in 0 .. 2:
+    let acc = grid[c0 + ch].int * InkGridStep + w1 * (grid[c1 + ch].int - grid[c0 + ch].int) +
+      w2 * (grid[c2 + ch].int - grid[c1 + ch].int) + w3 * (grid[c3 + ch].int - grid[c2 + ch].int)
+    mixed[ch] = (2 * acc + InkGridStep) div (2 * InkGridStep)
+  (mixed[0], mixed[1], mixed[2])
+
 # ---------------------------------------------------------------------------
 # Row-streamed dithering.
 #
@@ -230,6 +478,10 @@ template forEachPaletteDithered*(
   ## reference, on RGBX, 565 and views). Measured on the 2026-08-27 E1004
   ## log the old loop cost ~22 s per 1200x1600 render, half the awake time
   ## of every battery wake.
+  ##
+  ## Each pixel is first pulled within the inks' reach (`pulledIntoInks`,
+  ## above): a color the palette cannot mix is dithered as the nearest one
+  ## it can.
   block:
     let
       ditherWidth = image.width
@@ -274,6 +526,10 @@ template forEachPaletteDithered*(
         is565 = image.isRgb565
         isGray = image.isGray8
         isGray4 = image.format == pfGray4
+        inkReachOf = inkReachFor(palette)
+      var
+        inkLastKey = -1
+        inkLast = (0, 0, 0)
       template loadRow(row: ptr UncheckedArray[uint8], ry: int) =
         # Rows are contiguous within themselves for owners and views alike
         # (`dataIndex` = origin + stride * y + x), so one base index per row
@@ -312,6 +568,18 @@ template forEachPaletteDithered*(
             row[rx * 3 + 0] = p.r
             row[rx * 3 + 1] = p.g
             row[rx * 3 + 2] = p.b
+        # The inks' reach: a color they cannot mix is moved to the nearest
+        # one they can, before any error is pushed into it.
+        if inkReachOf[].faces.len > 0:
+          for rx in 0 ..< ditherWidth:
+            let key = (row[rx * 3 + 0].int shl 16) or (row[rx * 3 + 1].int shl 8) or row[rx * 3 + 2].int
+            if key != inkLastKey:
+              inkLastKey = key
+              inkLast = pulledIntoInks(inkReachOf[], row[rx * 3 + 0].int, row[rx * 3 + 1].int,
+                row[rx * 3 + 2].int)
+            row[rx * 3 + 0] = inkLast[0].uint8
+            row[rx * 3 + 1] = inkLast[1].uint8
+            row[rx * 3 + 2] = inkLast[2].uint8
       template push(row: ptr UncheckedArray[uint8], rx: int, er, eg, eb: int, weight: int) =
         row[rx * 3 + 0] = clip8(row[rx * 3 + 0].int + (er * weight div 16))
         row[rx * 3 + 1] = clip8(row[rx * 3 + 1].int + (eg * weight div 16))

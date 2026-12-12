@@ -18,6 +18,13 @@ import {
   ditherToPalette,
 } from "../../../../../../frontend/src/utils/assetColors/dither";
 import {
+  inkFaces,
+  inkReach,
+  nearestInkMix,
+  pulledIntoInks,
+} from "../../../../../../frontend/src/utils/assetColors/inkReach";
+import type { RgbTriplet } from "../../../../../../frontend/src/utils/assetColors/profile";
+import {
   defaultAssetColorProfile,
   parseAssetColorProfile,
   profileHasAdjustments,
@@ -164,11 +171,52 @@ describe("panel dither port", () => {
 
   it("reproduces the runtime's index vector exactly", () => {
     // frameos/src/frameos/utils/tests/test_asset_colors.nim, "dither parity
-    // vector": forEachPaletteDithered on the 8x4 gradient, Spectra table.
+    // vector": forEachPaletteDithered on the 8x4 gradient, Spectra table,
+    // the inks' reach included (most of the gradient is past the inks).
     const indices = ditherPaletteIndices(gradient(8, 4), 8, 4, SPECTRA6_PALETTE);
     expect(Array.from(indices)).toEqual([
-      0, 0, 0, 3, 3, 3, 3, 3, 5, 5, 5, 5, 1, 3, 1, 3, 6, 6, 1, 2, 1, 1, 2, 1, 5, 6, 6, 1, 2, 1, 2, 1,
+      0, 6, 0, 3, 3, 3, 6, 3, 5, 6, 5, 5, 1, 6, 1, 2, 6, 5, 2, 1, 2, 1, 2, 1, 5, 1, 6, 1, 2, 1, 2, 2,
     ]);
+  });
+
+  it("pulls a color past the inks to the nearest they can mix, as the runtime does", () => {
+    // The same cases as test_dither.nim's "the inks' reach".
+    const faces = inkFaces(SPECTRA6_PALETTE);
+    const reach = inkReach(SPECTRA6_PALETTE);
+    expect(faces).toHaveLength(8);
+    for (const ink of SPECTRA6_PALETTE.filter(([r]) => r <= 255)) {
+      expect(nearestInkMix(faces, ...ink)).toEqual(ink);
+      expect(pulledIntoInks(reach, ...ink)).toEqual(ink);
+    }
+    const cases: [RgbTriplet, RgbTriplet][] = [
+      [[255, 255, 255], [178, 193, 192]],
+      [[0, 0, 0], [25, 20, 38]],
+      [[255, 255, 0], [199, 187, 0]],
+      [[0, 0, 255], [24, 83, 154]],
+      [[0, 255, 0], [97, 121, 32]],
+      [[255, 0, 0], [134, 68, 18]],
+      [[100, 100, 100], [100, 100, 100]],
+    ];
+    for (const [color, nearest] of cases) {
+      expect(nearestInkMix(faces, ...color)).toEqual(nearest);
+      expect(pulledIntoInks(reach, ...color)).toEqual(nearest);
+    }
+    expect(inkFaces([[0, 0, 0], [255, 255, 255]])).toHaveLength(0);
+    expect(inkFaces([[0, 0, 0], [255, 0, 0], [255, 255, 255]])).toHaveLength(2);
+  });
+
+  it("draws an ink solid and mixes pure green with yellow", () => {
+    const swatch = (r: number, g: number, b: number) => {
+      const pixels = new Uint8ClampedArray(32 * 32 * 4);
+      for (let i = 0; i < pixels.length; i += 4) pixels.set([r, g, b, 255], i);
+      return ditherPaletteIndices(pixels, 32, 32, SPECTRA6_PALETTE);
+    };
+    const share = (indices: Uint8Array, index: number) =>
+      indices.filter((value) => value === index).length / indices.length;
+    expect(share(swatch(42, 85, 49), 6)).toBe(1);
+    const green = swatch(0, 255, 0);
+    expect(share(green, 6)).toBeGreaterThan(0.55);
+    expect(share(green, 2)).toBeGreaterThan(0.25);
   });
 
   it("paints the palette's own colors and never the placeholder", () => {

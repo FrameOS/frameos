@@ -14,6 +14,8 @@
 //   3. sha256 the W*H*3 bytes.
 //
 // All eight matched byte for byte when the port was written (2026-08-28).
+// The five colour panels' were made again when the inks' reach came
+// (2026-12-06, inkReach.ts); the harness gave main's old ones back first.
 // A digest changing here means the port drifted from the device — or that
 // the device's dither changed, in which case fix the port and re-run the
 // harness rather than editing the number.
@@ -27,13 +29,13 @@ const HEIGHT = 61;
 
 const digests: Record<string, string> = {
   blackWhite: "ad045e600895dcdf3fbee8bcd8d05e4e32cda449d08ad4e95c8b54232ed372a4",
-  blackWhiteRed: "4a4db3f7b19c5e657a8e0940c181545c0d47998f6aecbc7fe9a663f024c429e9",
-  blackWhiteYellow: "8c7b6db4642b98cd6f0ecbb4ba6958f7a378dc92225b6ee740fd29f8cf0d8115",
-  fourColor: "512f5ca7e940c4b6397afa2b50c6108efc0e7d679976636b0c35031b45c87a15",
+  blackWhiteRed: "0b51999e42ba443b4e5e5a2721e40d82bd6458b524e0f111fd70f681bd5d18ea",
+  blackWhiteYellow: "98b82a7d26cc0cbf0af42249ea1bfecef4c865f7361f03fe545c0f81ef4c154d",
+  fourColor: "ac81d030708506c7b1db4fc95126174dd8b0b133bde5b57f704ced6b3d68f96f",
   fourGray: "f6c4d92b2c984d888f0c148816df5aff2e8461e6ea823aa7976f4c1feda7754f",
-  sevenColor: "c7c1a30a6e76088371b6f8ac91235b1682d7888f85e52d9ed31bcacc81bfd5c5",
+  sevenColor: "5956367afca4d33b0a3f876fde838dca6dd5f691b02312d5255f29ec6ac74400",
   sixteenGray: "dcffd0ccf3590a5b36f5390fb74c5c1d6143e8715bda2be81d77c63e2eaf63b5",
-  spectra6: "48b4d0b1b3b3b789c7cf18c9545f40c42b6c30add22c5ea5124e4f3d912ec496",
+  spectra6: "5a0fe12d0a02c342fbb646a635b3d1fc68588e1d470a219270bc5d3de639a8be",
 };
 
 // Gradients in all three channels (where the threshold jitter earns its
