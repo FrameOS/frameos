@@ -2,41 +2,47 @@
 ## host: where each pointer is and what it holds, the cursor a relative mouse
 ## moves, which modifier keys are down, what a key means under the frame's
 ## keyboard layout, and which GPIO buttons are held. Out of that it makes the
-## events a scene hears — one `pointerMove` per motion report with the position
-## every pointer event carries, `textInput` from a key, `tap` / `doubleTap` /
-## `longPress` / `swipe` from a down and an up, `pinch` from two fingers, a button's `gpio` edges and
-## the `button` press / doublePress / triplePress / longPress they add up to — so the three hosts
-## agree on all of it, and a driver or a preview has to say only what it saw.
+## events a scene hears (docs/events.md "Input").
+##
+## **The rules are C** (input/fos_input_state.c, one file every host compiles;
+## docs/greenfield.md step 5): the pointers, the gestures, the button layer,
+## the modifiers. A new rule is a case there and a test in
+## tests/test_input_state.nim. This module is its Nim side: the JSON an event
+## comes as and goes to a scene as, the panel's geometry, the keyboard tables
+## and the questions asked of the host (`bound`, `keyboardAt`).
 ##
 ## Pure: no clock (every entry point takes `now`), no channel, no scene. Fed by
-## `event_loop.nim`, tested by `tests/test_input_state.nim`, its numbers from
-## docs/events-contract.json (`gestures`, `buttons`, `keyboard`).
+## `event_loop.nim`, its numbers from docs/events-contract.json (`gestures`,
+## `buttons`, `keyboard`).
 ##
 ## Positions are scene pixels — the picture as the viewer sees it, rotation and
-## flip applied — from the moment they enter here; the 0..PointerWireMax wire
-## form (docs/events.md) is converted at the door. That makes the cursor of a
+## flip applied — from the moment they enter the C; the 0..PointerWireMax wire
+## form (docs/events.md) is converted here. That makes the cursor of a
 ## relative mouse move along the picture's axes on a rotated frame.
 ##
 ## Two doors, one set of rules. What a device of the frame made comes as
 ## values (`applyInput`, an `InputEvent`: a Linux driver's struct, the ESP32's
 ## touch panel, keys, Bluetooth keyboard and mouse and accelerometer, handed
 ## over by the firmware as `fos_input_t`); what an HTTP request, a schedule, a
-## scene or the preview says comes as JSON (`applyNamedInput`), read where it
-## lands. Both end in the same procs below.
+## scene or the preview says comes as JSON (`applyNamedInput`). Both are one
+## struct by the time the C reads them.
 
-import std/[json, math, monotimes, strutils, tables, times]
+import std/[json, monotimes, os, strutils, tables]
 import ./driver_abi
 import ./events
 import ./input_event
 import ./types
 import ./panel_shape
 import ./utils/image
-import std/unicode
 import ./keyboard_tables
+
+const inputDir = currentSourcePath().parentDir / "input"
+{.passC: "-I" & inputDir.}
+{.compile: "input/fos_input_state.c".} # the firmware's CMake has it of its own (components/frameos_nim)
 
 const
   ## A relative pointer's cursor is drawn (by the Linux runner) for this long
-  ## after it last moved, then hidden until it moves again.
+  ## after it last moved, then hidden until it moves again (fos_input_state.c).
   CursorHideMs* = 5000
   ## The most positions a coalesced `pointerMove` carries in `points`: the
   ## moves it stands for that no scene heard (docs/events.md "Pointer"). Past
@@ -51,79 +57,38 @@ type
     payload*: JsonNode
     origin*: EventOrigin
 
-  ButtonKey = object
-    ## A key the button layer has not finished with: held (`down`), or a
-    ## short press of a key some rule binds a `doublePress` or `triplePress`
-    ## of, over and not yet a `press` (a down of the same pin within
-    ## `ButtonDoublePressMs` of `releasedAt` makes the pair a `doublePress`
-    ## instead; once the window has passed it is a `press`), or a pair held
-    ## back for a third press (`third`: a down within the window makes it a
-    ## `triplePress`; once the window has passed it is the `doublePress`). A
-    ## key no rule binds twice is a `press` at its `up`, and never waits. One
-    ## record for all of it, so the ESP32 carries one set of seq hooks.
-    pin: int
-    label, role: string
-    origin: EventOrigin
-    down: bool
-    downAt, releasedAt: MonoTime
-    atMs: int       ## the down edge's `atMs`, -1 without one: the `press` or `longPress` it becomes says it
-    durationMs: int ## a waiting tap's hold
-    twice: bool     ## the second (or third) down of a run: no long press, no `press`
-    longPressed: bool ## its `longPress` came while it was held: its `up` makes nothing more
-    third: bool     ## the second down, held back: a third may make the run a `triplePress`
-    wake: bool      ## began with the down that woke the device: its button-layer event says so
-    chord: bool     ## held together with another key: half of the frame's two-key Back key, nothing of its own
+  CState {.importc: "fos_input_state_t", header: "fos_input_state.h".} = object
+    width, height: cint
+    lost, cursor_shown, cursor_dirty: bool
+    cursor_x, cursor_y: cint
+    key_count: uint8
 
-type PointerRecord = object
-  id: int
-  x, y: int
-  buttons: int
-  pointerType: string
-  origin: EventOrigin
-  down: bool
-  downAt: MonoTime
-  seen: MonoTime    ## when its last press, move or release was seen (their `atMs`)
-  downX, downY: int
-  moved: bool       ## left the tap slop while down
-  longPressed: bool
-  hasLastTap: bool
-  lastTapAt: MonoTime
-  lastTapX, lastTapY: int
-  # A touch or a pen press that began within `GestureEdgePx` of an edge
-  # (`edge`, "" for none) is held back (`edgeHeld`, its pointerDown) until it
-  # is an `edgeSwipe` — then the frame's (`edgeTaken`), and the scene hears
-  # nothing of it — or not: then the held press goes out, late, and the rest
-  # as it comes. `downStamped`: its down carried the glass's own time
-  # (`atMs`), so a move is timed against it only when it carries one too.
-  edge: string
-  downStamped: bool
-  edgeHeld: seq[InputDelivery]
-  edgeTaken: bool
-  onKeys: bool ## went down on the keyboard on the screen (`keyboardAt`)
-  # Two fingers down together are a pair (`pairedWith`, the other's id; -1
-  # for none), each from where it was when the second went down
-  # (`pairX`, `pairY`). When the first lifts, a pair that moved is a `pinch`,
-  # and neither finger makes a gesture of its own (`pinched`).
-  pairedWith: int
-  pairX, pairY: int
-  pinched: bool
+  CEvent {.importc: "fos_input_event_t", header: "fos_input_state.h".} = object
+    has, on: uint32
+    event, origin: uint8
+    relative: bool
+    pin, level, x, y, pointer_id, button, linux_code, points_len, move_x, move_y: cint
+    at_ms: int64
+    delta_x, delta_y, scale: cdouble
+    label, role, action, pointer_type, code, key: cstring
+    points: ptr UncheckedArray[int32]
 
-type
+  CField {.importc: "fos_input_field_t", header: "fos_input_state.h".} = object
+    name: cstring
+    kind, offset: uint8
+
+  CPointer {.importc: "fos_input_pointer_t", header: "fos_input_state.h".} = object
+    x, y, id: cint
+    `type`: array[12, char]
+
+  FieldKind = enum ## fos_input_kind_t
+    fkInt, fkLong, fkReal, fkBool, fkText, fkPoints, fkMove
+
   InputState* = object
+    c: CState
     buttonRoles: seq[(int, string)] ## pin -> the role the frame configured
-    buttons: seq[ButtonKey]         ## held, or a short press in its double-press window
-    chordLabel: string              ## the two keys held together now, "LEFT+RIGHT"; "" for none
-    chordAt: MonoTime               ## when the second of them went down: its hold is timed from there
-    chordAtMs: int
-    chordOrigin: EventOrigin
-    chordDone: bool                 ## its `press` or `longPress` came: the ups make nothing more
-    chordRole: string               ## "back" where the pair is the frame's Back key, else "" (`chordWanted`)
-    width, height: int             ## scene pixels
     panelWidth, panelHeight, rotate: int
     flip: string
-    cursorX*, cursorY*: int        ## pointer 0: the one cursor every mouse moves
-    pointers: seq[PointerRecord]   ## a handful at most: a search beats a table's code
-    pointerInputLost*: bool        ## a queue dropped pointer input: what is down gets a cancel
     bound*: proc (pin: int, label, role, action: string): bool
       ## What event_loop.nim asks of the event maps for this key. `doublePress`
       ## and `triplePress`: whether a rule of the frame's map or the showing
@@ -132,7 +97,7 @@ type
       ## so a key no rule binds twice is a `press` the moment it comes up. A
       ## `back` press of the key two held keys make (`pin` -1, a label with a
       ## `+`): whether a rule binds Back by its role, not by a key's label —
-      ## only then are two keys held together that key (`chordWanted`); its
+      ## only then are two keys held together that key; its
       ## `longPress` with no role: whether a rule names a pair by its label
       ## ("DOWN+UP"), which then is a pair too. `longPress`: whether the frame takes the hold for a
       ## gesture of its own (the frame's map binds it to `voiceChat`: the
@@ -143,84 +108,67 @@ type
       ## under (x, y), from the host (event_loop.nim's EventHost); nil: none.
       ## A press there is a key: never an edge swipe, and a tap however the
       ## finger rolled, as long as it lifts on the keyboard.
-    round: bool                      ## only the inscribed circle shows and takes touches (panel_shape.nim)
     cursorScale*: proc (): float
       ## How many scene pixels one count of a relative mouse moves: the
       ## showing scene's render scale, from event_loop.nim. A UI laid out at
       ## half the panel and stretched (scale 2) is crossed as fast as an
       ## unscaled one, so the cursor moves twice as far. nil: 1.
-    cursorCarryX, cursorCarryY: float ## what a fractional scale left of a move, so slow moves still add up
-    # A relative mouse (its drawn cursor, the wheel) and a keyboard: Linux and
-    # the preview have them, and an ESP32 has them over Bluetooth
-    # (embedded/esp32/main/fos_bt.c).
-    cursorMovedAt: MonoTime
-    cursorEverMoved: bool
-    cursorShown: bool
-    cursorDirty*: bool             ## the host should draw (or clear) the cursor
     keyboardLayout: string
     customLayout: CustomKeyboardLayout ## a frame's own (keyboard_tables.nim); none by default
-    shift, ctrl, altLeft, altRight, meta, capsLock: bool
+
+  Call = object
+    ## What a call into the C hands its callbacks: the state asked and where
+    ## the events it makes go.
+    state: ptr InputState
+    output: ptr seq[InputDelivery]
+    keyText: string
+
+{.push header: "fos_input_state.h".}
+var
+  fos_input_fields {.importc, nodecl.}: array[34, CField] ## the last two only read
+  fos_input_event_names {.importc, nodecl.}: array[EventId, cstring] ## nil for the ones no input makes
+  fos_input_nothing {.importc, nodecl.}: CEvent
+  hasX {.importc: "FOS_INPUT_X", nodecl.}: uint32
+  hasY {.importc: "FOS_INPUT_Y", nodecl.}: uint32
+  hasLevel {.importc: "FOS_INPUT_LEVEL", nodecl.}: uint32
+  onWake {.importc: "FOS_INPUT_WAKE", nodecl.}: uint32
+  onClaimed {.importc: "FOS_INPUT_CLAIMED", nodecl.}: uint32
+  onRepeat {.importc: "FOS_INPUT_REPEAT", nodecl.}: uint32
+proc fos_input_init(s: ptr CState, width, height: cint, round: bool) {.importc.}
+proc fos_input_apply(s: ptr CState, ctx: ptr Call, event: ptr CEvent, now: int64) {.importc.}
+proc fos_input_tick(s: ptr CState, ctx: ptr Call, now: int64) {.importc.}
+proc fos_input_cancel(s: ptr CState, ctx: ptr Call, origin: uint8, device: cint, mouseToo: bool) {.importc.}
+proc fos_input_locate(s: ptr CState, event: ptr CEvent): ptr CPointer {.importc.}
+proc fos_input_pointers_down(s: ptr CState): cint {.importc.}
+proc fos_input_keys_down(s: ptr CState): cint {.importc.}
+proc fos_input_edge_swipe_px(sideways: bool, width, height: cint): cint {.importc.}
+{.pop.}
 
 proc initInputState*(config: FrameConfig): InputState =
-  result = InputState(buttonRoles: @[], buttons: @[])
   result.keyboardLayout = "us"
   result.customLayout.parent = -1
   if config.isNil:
+    fos_input_init(addr result.c, 0, 0, false)
     return
   for button in config.gpioButtons:
     if not button.isNil and button.role.len > 0:
       result.buttonRoles.add((button.pin, button.role))
-  result.round = panelIsRound(config.device)
   result.panelWidth = config.width
   result.panelHeight = config.height
   result.rotate = config.rotate
   result.flip = config.flip
-  if config.rotate in [90, 270]:
-    result.width = config.height
-    result.height = config.width
-  else:
-    result.width = config.width
-    result.height = config.height
+  let turned = config.rotate in [90, 270]
+  fos_input_init(addr result.c, cint(if turned: config.height else: config.width),
+    cint(if turned: config.width else: config.height), panelIsRound(config.device))
   if not config.inputSettings.isNil and config.inputSettings.keyboardLayout.len > 0:
     result.keyboardLayout = config.inputSettings.keyboardLayout
-  # A cursor parked in a corner needs a full sweep of the desk before it is
-  # anywhere useful: start at the centre.
-  result.cursorX = max(0, result.width div 2)
-  result.cursorY = max(0, result.height div 2)
 
-proc msSince(now, then: MonoTime): int =
-  int(inMilliseconds(now - then))
-
-proc isInt(payload: JsonNode, key: string): bool =
-  ## `payload{key}` is nil without the key, and `.kind` on nil is a nil
-  ## dereference (the ESP32 bench found that once; wasm hides it).
-  let node = payload{key}
-  not node.isNil and node.kind == JInt
-
-proc seenAt(atMs: int64, now: MonoTime): MonoTime =
-  ## When the driver saw this edge: its `atMs` (ms on the host's monotonic
-  ## clock, the one `now` reads; CLOCK_MONOTONIC on Linux, esp_timer on the
-  ## ESP32), or `now` for a producer that gives none. An ESP32 drains its
-  ## button queue between renders, so an edge can be half a minute old by the
-  ## time it is delivered; measuring the hold from `now` made a tap during a
-  ## panel refresh a 30 s long press. A time in the future is a clock the
-  ## producer does not share: it reads as now. -1: none.
-  if atMs >= 0:
-    let nowMs = now.ticks div 1_000_000
-    let ago = nowMs - atMs
-    if ago > 0:
-      return now - initDuration(milliseconds = ago)
-  now
-
-proc stampOf(payload: JsonNode): int64 =
-  ## A JSON event's `atMs`, -1 without one.
-  let atMs = payload{"atMs"}
-  if not atMs.isNil and atMs.kind == JInt: atMs.getInt().int64 else: -1
-
-proc seenAt(payload: JsonNode, now: MonoTime): MonoTime =
-  seenAt(payload.stampOf, now)
-
-# ------------------------------------------------------------------- buttons
+proc cursorX*(state: InputState): int = state.c.cursor_x.int
+  ## Pointer 0, the one cursor every mouse moves, in scene pixels.
+proc cursorY*(state: InputState): int = state.c.cursor_y.int
+proc pointerInputLost*(state: InputState): bool = state.c.lost
+  ## A queue dropped pointer input: what is down gets a cancel.
+proc `pointerInputLost=`*(state: var InputState, lost: bool) = state.c.lost = lost
 
 proc facing*(state: InputState, role: string): string =
   ## What a key that points somewhere means on this frame (docs/events.md
@@ -258,387 +206,9 @@ proc buttonRole*(state: InputState, pin: int, label: string): string =
       return state.facing(role)
   state.facing(buttonRoleForLabel(label.strip().toUpperAscii()))
 
-const ChordProbe = "+" ## the label `chordWanted` asks the maps about: no key has it
-
-proc chordWanted(state: InputState): string =
-  ## Whether two keys held together are one key, and what it is: "back" where
-  ## they are the frame's Back key (docs/events.md "Buttons"), a map binding a
-  ## `back` press by role, as the default map of a board with no key of its
-  ## own for Back does, and not by a key's label (EXIT's, an Inky's D); ""
-  ## where a map names a pair by its label alone (the Sticky's screen lock,
-  ## docs/buttons.md), which is that pair's and nothing else's; "-" for
-  ## neither: nothing would hear it, and a scene that wants two keys at once
-  ## (a game) keeps them.
-  if state.bound.isNil:
-    return "-"
-  if state.bound(-1, ChordProbe, "back", "press"):
-    return "back"
-  if state.bound(-1, ChordProbe, "", "longPress"):
-    return ""
-  "-"
-
-proc addButton(output: var seq[InputDelivery], name: string, origin: EventOrigin, pin: int,
-               label, role, action: string, atMs = -1, durationMs = -1, level = -1, wake = false,
-               claimed = false) =
-  ## One `gpio` (an edge) or `button` (a press) event for the scene. Every one
-  ## is built here, so the ESP32 carries this code once: the four fields each
-  ## has, then the optional ones when set.
-  let payload = %*{"pin": pin, "label": label, "role": role, "action": action}
-  if level >= 0:
-    payload["level"] = %level
-  if wake:
-    payload["wake"] = %true
-  if claimed:
-    payload["claimed"] = %true
-  if atMs >= 0:
-    payload["atMs"] = %atMs
-  if durationMs >= 0:
-    payload["durationMs"] = %durationMs
-  output.add(InputDelivery(name: name, origin: origin, payload: payload))
-
-proc keyFor(state: InputState, pin: int, label: string): int =
-  ## A key is its pin and its label. On a frame a pin's label never changes;
-  ## the preview's buttons have no pin at all (-1), and a tap on A then on B
-  ## is two presses, not a double press.
-  for index, key in state.buttons:
-    if key.pin == pin and key.label == label:
-      return index
-  -1
-
-proc tickButtons(state: var InputState, now: MonoTime, output: var seq[InputDelivery]) =
-  ## Time passing for the button layer: a key held `ButtonLongPressMs` is a
-  ## `longPress` then, while it is still down, so whoever holds it knows when
-  ## to let go (its `up` makes nothing more); a short press whose double-press
-  ## window has closed is a `press`, a pair held back for a third press whose
-  ## window has closed the `doublePress`.
-  # Two keys held together (the frame's Back key, `chordWanted`): their hold is
-  # one long press, the Back key's, while both are still down.
-  if state.chordLabel.len > 0 and not state.chordDone and msSince(now, state.chordAt) >= ButtonLongPressMs:
-    state.chordDone = true
-    output.addButton(evButton, state.chordOrigin, -1, state.chordLabel, state.chordRole, "longPress", state.chordAtMs,
-      msSince(now, state.chordAt))
-  var index = 0
-  while index < state.buttons.len:
-    let key = state.buttons[index]
-    if key.down:
-      # Not the second down of a run (a double press is that and nothing
-      # more; a held-back pair is decided by its `up`), not half of two keys
-      # held together, not a key the frame takes at the hold.
-      if not key.twice and not key.longPressed and not key.chord and msSince(now, key.downAt) >= ButtonLongPressMs and
-          (state.bound.isNil or not state.bound(key.pin, key.label, key.role, "longPress")):
-        state.buttons[index].longPressed = true
-        output.addButton(evButton, key.origin, key.pin, key.label, key.role, "longPress", key.atMs,
-          msSince(now, key.downAt), wake = key.wake)
-      inc index
-    elif msSince(now, key.releasedAt) > ButtonDoublePressMs:
-      if key.third:
-        output.addButton(evButton, key.origin, key.pin, key.label, key.role, "doublePress", key.atMs,
-          wake = key.wake)
-      else:
-        output.addButton(evButton, key.origin, key.pin, key.label, key.role, "press", key.atMs, key.durationMs,
-          wake = key.wake)
-      state.buttons.delete(index)
-    else:
-      inc index
-
-proc button(state: var InputState, name: string, pin: int, label, givenRole, action: string, atMs: int,
-            given: int, wake, claimed, hasLevel: bool, level: int, origin: EventOrigin, now: MonoTime,
-            output: var seq[InputDelivery]) =
-  ## GPIO buttons, as two events (docs/events.md, "Buttons").
-  ##
-  ## An edge — `gpio` with `level` (0 is down: the line is pulled up) or the
-  ## action `down` / `up` — is delivered at once as `gpio`, and fed to the
-  ## button layer, which makes a `button` `press` / `doublePress` /
-  ## `triplePress` / `longPress` out of the edges, each press exactly one of
-  ## them. Producers
-  ## until 2026.10.16 sent their edges as `button` (with `level`, the action
-  ## `down` / `up`, or before that `press` / `release`); such a `button` is an
-  ## edge too, so they still work.
-  ##
-  ## A `button` that is not an edge — HTTP, the cloud, a schedule or a scene
-  ## saying a button was pressed — moved no line and has nothing to time: it
-  ## is delivered as said, with no `action` meaning `press`. A `gpio` that
-  ## names no edge moved no line either, and is dropped.
-  ##
-  ## Time is the edge's: a driver that says when it saw the edge (`atMs`) has
-  ## every rule timed from there, and the button layer advances to that
-  ## moment before the edge applies (a `press` whose window closed before
-  ## this down comes first). A host must therefore not tick to now on an
-  ## event's way in: a tick is time passing between events.
-  ##
-  ## An `up` with `claimed` is a key the frame took for a gesture of its own
-  ## (the ESP32's voice key held, docs/voice-chat.md): the edge is
-  ## delivered as the line it is, and the button layer makes nothing of the
-  ## press — no `press`, no `longPress`, and no double-press window opens.
-  ##
-  ## The edge's facts as values: a device's struct (`applyInput`) or a JSON
-  ## event read (`buttonFromPayload`). `givenRole` "" is the label's default.
-  let role = if givenRole.len == 0: state.buttonRole(pin, label) else: state.facing(givenRole)
-  if not (hasLevel or action in ["down", "up"]):
-    if name == evButton:
-      output.addButton(evButton, origin, pin, label, role, if action.len == 0: "press" else: action, atMs, given,
-        wake = wake)
-    return
-  let down = if hasLevel: level == 0 else: action == "down"
-  let at = seenAt(atMs.int64, now)
-  state.tickButtons(at, output) # a tap whose window closed before this edge is a press first
-  let index = state.keyFor(pin, label)
-  if down:
-    output.addButton(evGpio, origin, pin, label, role, "down", atMs, level = 0, wake = wake)
-    # A key still waiting out its window makes this down the double press,
-    # or the triple press when its pair was held back for one; one still
-    # held missed its `up`, and this down starts over. The down that woke
-    # the device is a press like any other: the ESP32 stamps it (at the
-    # reset when the key is still down once it can look, else when it first
-    # saw it), and its hold, its `up` and a second tap follow.
-    let twice = index >= 0 and not state.buttons[index].down
-    let thrice = twice and state.buttons[index].third
-    let startedByWake = wake or (twice and state.buttons[index].wake)
-    if index >= 0:
-      state.buttons.delete(index)
-    # Another key already held: on a frame with no key for Back, the two are
-    # that key (docs/events.md "Buttons", two keys together), and neither
-    # makes a press or a long press of its own; a third joins them, unheard.
-    var chord = state.chordLabel.len > 0
-    if not chord and not twice:
-      for other in state.buttons.mitems:
-        # Held a long press already (a voice key the frame took at the hold):
-        # no pair.
-        if other.down and not other.longPressed and not other.chord and
-            msSince(at, other.downAt) < ButtonLongPressMs:
-          let role = state.chordWanted()
-          if role != "-":
-            state.chordRole = role
-            other.chord = true
-            chord = true
-            state.chordLabel = if other.label < label: other.label & "+" & label else: label & "+" & other.label
-            state.chordAt = at
-            state.chordAtMs = atMs
-            state.chordOrigin = origin
-            state.chordDone = false
-          break
-    # The second down waits for a third only where a rule binds one.
-    let third = twice and not thrice and not chord and not state.bound.isNil and
-      state.bound(pin, label, role, "triplePress")
-    state.buttons.add(ButtonKey(pin: pin, label: label, role: role, origin: origin, down: true,
-      downAt: at, atMs: atMs, twice: twice and not chord, third: third, wake: startedByWake, chord: chord))
-    if chord:
-      discard
-    elif thrice:
-      output.addButton(evButton, origin, pin, label, role, "triplePress", atMs, wake = startedByWake)
-    elif twice and not third:
-      output.addButton(evButton, origin, pin, label, role, "doublePress", atMs, wake = startedByWake)
-  elif index < 0 or not state.buttons[index].down:
-    # No down to measure from (a key held since before the driver started):
-    # the host's own count if it gave one.
-    output.addButton(evGpio, origin, pin, label, role, "up", atMs, max(given, 0), level = 1, claimed = claimed)
-  else:
-    let key = state.buttons[index]
-    let duration = msSince(at, key.downAt)
-    output.addButton(evGpio, origin, pin, label, role, "up", atMs, duration, level = 1, claimed = claimed)
-    if key.chord:
-      # Half of two keys held together: the first to come up is their press,
-      # unless their hold already was their long press.
-      state.buttons.delete(index)
-      if not state.chordDone:
-        state.chordDone = true
-        output.addButton(evButton, state.chordOrigin, -1, state.chordLabel, state.chordRole, "press", state.chordAtMs,
-          msSince(at, state.chordAt))
-      var held = false
-      for other in state.buttons:
-        held = held or other.chord
-      if not held:
-        state.chordLabel = ""
-    elif claimed or key.longPressed:
-      # The frame's own gesture took this press, or its long press came
-      # while it was held: the key is done, and nothing more follows.
-      state.buttons.delete(index)
-    elif not key.twice and duration < ButtonLongPressMs and
-        (state.bound.isNil or not (state.bound(pin, label, role, "doublePress") or
-          state.bound(pin, label, role, "triplePress"))):
-      # A short press of a key no rule binds twice: a `press` now. Two of them
-      # quickly are two presses (docs/events.md "Buttons"): the same digit on
-      # a calculator twice, the next key two steps.
-      state.buttons.delete(index)
-      output.addButton(evButton, key.origin, pin, label, role, "press", key.atMs, duration, wake = key.wake)
-    elif (not key.twice or key.third) and duration < ButtonLongPressMs:
-      # A short press: it waits out its window before it is a `press`; a
-      # held-back pair, before it is the `doublePress`.
-      state.buttons[index].down = false
-      state.buttons[index].releasedAt = at
-      state.buttons[index].durationMs = duration
-    else:
-      state.buttons.delete(index)
-      if key.third:
-        # A held-back pair whose second press was held: no third comes now.
-        output.addButton(evButton, key.origin, pin, label, role, "doublePress", key.atMs, wake = key.wake)
-      elif not key.twice:
-        # Held at least `ButtonLongPressMs` with no tick between (a host busy
-        # the whole hold, or a key the frame takes at the hold that it did
-        # not): the long press now, with how long it was. (A double press is
-        # that and nothing more.)
-        output.addButton(evButton, key.origin, pin, label, role, "longPress", key.atMs, duration, wake = key.wake)
-
-proc buttonFromPayload(state: var InputState, name: string, payload: JsonNode, origin: EventOrigin,
-                       now: MonoTime, output: var seq[InputDelivery]) =
-  ## A `gpio` or `button` as JSON (HTTP, a schedule, a scene, the preview).
-  state.button(name, payload{"pin"}.getInt(-1), payload{"label"}.getStr(), payload{"role"}.getStr(),
-    payload{"action"}.getStr(), payload{"atMs"}.getInt(-1), payload{"durationMs"}.getInt(-1),
-    payload{"wake"}.getBool(), payload{"claimed"}.getBool(), payload.isInt("level"), payload{"level"}.getInt(),
-    origin, now, output)
-
-proc buttonsHeld*(state: InputState): int =
-  for key in state.buttons:
-    if key.down:
-      inc result
-
-proc buttonsBusy*(state: InputState): int =
-  ## Keys down plus short presses (and held-back pairs) still in their
-  ## window: a `press`, `doublePress`, `triplePress` or `longPress` is still
-  ## to come. A host keeps
-  ## ticking while a tap waits, so its `press` arrives on time.
-  state.buttons.len
-
-proc isStr(payload: JsonNode, key: string): bool =
-  let node = payload{key}
-  not node.isNil and node.kind == JString
-
-# ----------------------------------------------------------------- positions
-
-proc clampX(state: InputState, x: int): int =
-  if state.width > 0: max(0, min(state.width - 1, x)) else: max(0, min(PointerWireMax, x))
-
-proc clampY(state: InputState, y: int): int =
-  if state.height > 0: max(0, min(state.height - 1, y)) else: max(0, min(PointerWireMax, y))
-
-proc wireToScene(state: InputState, wireX, wireY: int): (int, int) =
-  ## The 0..PointerWireMax wire position across the panel as a scene pixel.
-  if state.panelWidth > 0 and state.panelHeight > 0:
-    let point = pointerToScenePoint(wireX, wireY, state.panelWidth, state.panelHeight, state.rotate, state.flip)
-    (point.x, point.y)
-  else:
-    (state.clampX(wireX), state.clampY(wireY))
-
-proc pointerTypeName(kind: int): string =
-  case kind
-  of ord(dptTouch): "touch"
-  of ord(dptPen): "pen"
-  else: "mouse"
-
-# ------------------------------------------------------------------ pointers
-
-proc findPointer(state: InputState, id: int): int =
-  for index in 0 ..< state.pointers.len:
-    if state.pointers[index].id == id:
-      return index
-  -1
-
-proc pointer(state: var InputState, id: int, pointerType: string, origin: EventOrigin): ptr PointerRecord =
-  var index = state.findPointer(id)
-  if index < 0:
-    index = state.pointers.len
-    state.pointers.add(PointerRecord(id: id, x: state.cursorX, y: state.cursorY,
-      pointerType: (if pointerType.len > 0: pointerType else: "mouse"), origin: origin, pairedWith: -1))
-  result = addr state.pointers[index]
-  if pointerType.len > 0:
-    result.pointerType = pointerType
-  result.origin = origin
-
-proc pointerEvent(rec: PointerRecord, name: string, origin: EventOrigin, buttons = false): InputDelivery =
-  ## Every pointer and gesture payload: where, which pointer, what kind; a
-  ## move, a press and a release also say which buttons are held and when
-  ## they were seen (`atMs`, ms on the host's monotonic clock: the driver's
-  ## stamp where it gave one), so a reader that times a finger times the
-  ## glass, not the queue. A box let go glides by the finger's speed
-  ## (ui/glide.nim): an ESP32 delivers its touch reports between renders,
-  ## and timed at delivery a quick flick read as no speed at all (cloud-w
-  ## and the SenseCAP, 2026-12-02).
-  let payload = newJObject()
-  payload["x"] = %rec.x
-  payload["y"] = %rec.y
-  payload["pointerId"] = %rec.id
-  payload["pointerType"] = %rec.pointerType
-  if buttons:
-    payload["buttons"] = %rec.buttons
-    payload["atMs"] = %(rec.seen.ticks div 1_000_000)
-  InputDelivery(name: name, origin: origin, payload: payload)
-
-proc pressEvent(rec: PointerRecord, name: string, origin: EventOrigin, button: int): InputDelivery =
-  result = pointerEvent(rec, name, origin, buttons = true)
-  result.payload["button"] = %button
-
-proc moveCursorTo(state: var InputState, x, y: int, now: MonoTime) =
-  state.cursorX = state.clampX(x)
-  state.cursorY = state.clampY(y)
-  state.cursorMovedAt = now
-  state.cursorEverMoved = true
-
-proc place(state: var InputState, rec: ptr PointerRecord, x, y: int) =
-  ## The pointer is here now — from a move, or the position a press or a
-  ## release carries. A held pointer that got this far from where it went down
-  ## has moved, whichever event said so: a `pointerUp` far from its down is a
-  ## swipe, not a tap.
-  rec.x = state.clampX(x)
-  rec.y = state.clampY(y)
-  if rec.down and not rec.moved and (abs(rec.x - rec.downX) > GestureTapSlopPx or
-      abs(rec.y - rec.downY) > GestureTapSlopPx):
-    rec.moved = true
-  # The cursor follows every pointer, so a mouse picked up after a touch
-  # continues from where the finger was. Only a relative mouse SHOWS it, and
-  # a finger or a pen puts it away, as on a laptop with a touch screen.
-  state.cursorX = rec.x
-  state.cursorY = rec.y
-  if rec.id != 0 and state.cursorShown:
-    state.cursorShown = false
-    state.cursorDirty = true
-
-proc edgeAt(state: InputState, x, y: int): string =
-  ## The edge of the screen within `GestureEdgePx` of (x, y), the nearest
-  ## one in a corner; "" when there is none, or the screen is too small to
-  ## spare four edge widths across. On a round screen the edge is the rim,
-  ## named for the quarter it is in: a finger cannot reach the square's.
-  if state.width < 4 * GestureEdgePx or state.height < 4 * GestureEdgePx:
-    return ""
-  if state.round:
-    if insideRound(state.width, state.height, x, y, GestureEdgePx):
-      return ""
-    let dx = 2 * x + 1 - state.width
-    let dy = 2 * y + 1 - state.height
-    if abs(dx) > abs(dy):
-      return (if dx < 0: "left" else: "right")
-    return (if dy < 0: "top" else: "bottom")
-  var best = GestureEdgePx
-  for (edge, distance) in [("left", x), ("right", state.width - 1 - x), ("top", y),
-                           ("bottom", state.height - 1 - y)]:
-    if distance < best:
-      best = distance
-      result = edge
-
-proc onKeyboard(state: InputState, x, y: int): bool =
-  not state.keyboardAt.isNil and state.keyboardAt(x, y)
-
-proc edgeTravel(rec: PointerRecord): tuple[inward, along: int] =
-  ## How far a held edge press went away from its edge, and along it.
-  case rec.edge
-  of "left": (rec.x - rec.downX, rec.y - rec.downY)
-  of "right": (rec.downX - rec.x, rec.y - rec.downY)
-  of "top": (rec.y - rec.downY, rec.x - rec.downX)
-  else: (rec.downY - rec.y, rec.x - rec.downX)
-
-proc edgeSwipePx*(edge: string, width, height: int): int =
-  ## How far from its edge a held press must go to be the frame's swipe:
-  ## `GestureEdgeSwipePercent` of the screen across that edge, never less
-  ## than `GestureSwipeMinPx` (docs/events.md "Edge swipes"; the ESP32's chirp
-  ## mirrors it, fos_touch_edge_step).
-  let across = if edge == "left" or edge == "right": width else: height
-  max(GestureSwipeMinPx, across * GestureEdgeSwipePercent div 100)
-
-proc releaseEdge(rec: ptr PointerRecord, output: var seq[InputDelivery]) =
-  ## The held edge press is the scene's after all: its pointerDown now.
-  for held in rec.edgeHeld:
-    output.add(held)
-  rec.edgeHeld.setLen(0)
-  rec.edge = ""
+proc roleOf(state: InputState, pin: int, label, given: string): string =
+  ## A key event's role: the one it says, or its button's.
+  if given.len == 0: state.buttonRole(pin, label) else: state.facing(given)
 
 proc thinPoints*[T](points: var seq[T]) =
   ## `points` (x, y, x, y, ...) down to MovePointsMax pairs: every other pair
@@ -654,456 +224,142 @@ proc thinPoints*[T](points: var seq[T]) =
     kept.add points[^1]
     points = move(kept)
 
-proc pointerMoved(state: var InputState, id: int, pointerType: string, x, y: int,
-                  origin: EventOrigin, now: MonoTime, output: var seq[InputDelivery],
-                  passed: seq[int] = @[], stamped = false) =
-  ## `passed`: where the pointer was between its last move delivered and this
-  ## one (scene pixels, oldest first), from moves a queue coalesced into it.
-  ## `now`: when the move was seen; `stamped` when that is the glass's own
-  ## time (`atMs`) rather than its delivery.
-  let rec = state.pointer(id, pointerType, origin)
-  rec.seen = now
-  state.place(rec, x, y)
-  if rec.down and rec.edgeTaken:
-    return
-  if rec.down and rec.edge.len > 0:
-    # Too slow to be the frame's swipe: a stroke drawn near the edge, the
-    # scene's from here. A move with no stamp after a down with one (an older
-    # ESP32's moves, relayed to a plane long after) cannot say how long it
-    # took, and is not held to it.
-    if (stamped or not rec.downStamped) and msSince(now, rec.downAt) > GestureEdgeSwipeMs:
-      releaseEdge(rec, output)
-  if rec.down and rec.edge.len > 0:
-    let (inward, along) = edgeTravel(rec[])
-    if inward >= edgeSwipePx(rec.edge, state.width, state.height) and inward > abs(along):
-      # Away from the edge: the frame's swipe, and none of it the scene's.
-      rec.edgeTaken = true
-      rec.edgeHeld.setLen(0)
-      var swipe = pointerEvent(rec[], evEdgeSwipe, origin)
-      swipe.payload["edge"] = %rec.edge
-      swipe.payload["direction"] = %(case rec.edge
-        of "left": "right"
-        of "right": "left"
-        of "top": "down"
-        else: "up")
-      swipe.payload["startX"] = %rec.downX
-      swipe.payload["startY"] = %rec.downY
-      output.add(swipe)
-      return
-    if abs(along) <= GestureTapSlopPx or abs(along) < inward:
-      return # not yet one or the other: held, the move with it
-    releaseEdge(rec, output) # along the edge: a drag that happens to start there
-  var moved = pointerEvent(rec[], evPointerMove, origin, buttons = true)
-  if passed.len >= 2:
-    let points = newJArray()
-    for i in 0 ..< passed.len div 2:
-      points.add(%state.clampX(passed[2 * i]))
-      points.add(%state.clampY(passed[2 * i + 1]))
-    moved.payload["points"] = points
-  output.add(moved)
+proc wireToScene(state: InputState, wireX, wireY: int): (cint, cint) =
+  ## The 0..PointerWireMax wire position across the panel as a scene pixel
+  ## (the C holds it to the screen).
+  if state.panelWidth > 0 and state.panelHeight > 0:
+    let point = pointerToScenePoint(wireX, wireY, state.panelWidth, state.panelHeight, state.rotate, state.flip)
+    (point.x.cint, point.y.cint)
+  else:
+    (wireX.cint, wireY.cint)
 
-proc scaledCursorMove(state: var InputState, dx, dy: int): (int, int) =
-  ## A relative move in scene pixels: the counts times the render scale, what
-  ## a fraction of a pixel left carried to the next move.
-  var scale = if state.cursorScale.isNil: 1.0 else: state.cursorScale()
-  if scale <= 0.0 or scale.classify in {fcNan, fcInf}:
-    scale = 1.0
-  let fx = dx.float * scale + state.cursorCarryX
-  let fy = dy.float * scale + state.cursorCarryY
-  result = (int(fx), int(fy))
-  state.cursorCarryX = fx - result[0].float
-  state.cursorCarryY = fy - result[1].float
+proc toScene(state: InputState, event: var CEvent, wire: seq[int32], points: var seq[int32]) =
+  ## The positions a queue coalesced into a move, as scene pixels in `points`,
+  ## which the event then shows.
+  let (width, height) = (max(state.c.width.int, 1), max(state.c.height.int, 1))
+  for i in 0 ..< min(wire.len, 2 * MovePointsMax) div 2:
+    let (x, y) = state.wireToScene(wire[2 * i].int, wire[2 * i + 1].int)
+    points.add clamp(x.int, 0, if state.c.width > 0: width - 1 else: PointerWireMax).int32
+    points.add clamp(y.int, 0, if state.c.height > 0: height - 1 else: PointerWireMax).int32
+  if points.len > 0:
+    event.points = cast[ptr UncheckedArray[int32]](addr points[0])
+    event.points_len = points.len.cint
 
-proc cursorMovedBy(state: var InputState, dx, dy: int, origin: EventOrigin, now: MonoTime,
-                   output: var seq[InputDelivery]) =
-  ## A relative mouse: the host owns the position. One count is one scene
-  ## pixel times the render scale (`cursorScale`).
-  let (mx, my) = state.scaledCursorMove(dx, dy)
-  state.moveCursorTo(state.cursorX + mx, state.cursorY + my, now)
-  if not state.cursorShown:
-    state.cursorShown = true
-  state.cursorDirty = true
-  state.pointerMoved(0, "mouse", state.cursorX, state.cursorY, origin, now, output)
+# ------------------------------------------------------- what the C asks back
 
-proc pair(state: var InputState, id: int) =
-  ## A finger that went down while another (the scene's, unpaired) is held:
-  ## the two are a pair from here, each from where it is now. A third finger
-  ## is no part of it.
-  let index = state.findPointer(id)
-  if index < 0 or state.pointers[index].pairedWith >= 0 or state.pointers[index].pinched:
-    return
-  for other in state.pointers.mitems:
-    if other.id != id and other.down and other.pairedWith < 0 and not other.pinched and
-        not other.edgeTaken and other.edge.len == 0 and other.buttons == 1:
-      other.pairedWith = id
-      other.pairX = other.x
-      other.pairY = other.y
-      state.pointers[index].pairedWith = other.id
-      state.pointers[index].pairX = state.pointers[index].x
-      state.pointers[index].pairY = state.pointers[index].y
-      return
-
-proc unpair(state: var InputState, rec: ptr PointerRecord): int =
-  ## The pair `rec` is in ends; the other finger's index, -1 for none.
-  result = -1
-  if rec.pairedWith >= 0:
-    result = state.findPointer(rec.pairedWith)
-    if result >= 0 and state.pointers[result].pairedWith == rec.id:
-      state.pointers[result].pairedWith = -1
-    else:
-      result = -1
-    rec.pairedWith = -1
-
-proc addModifiers(state: InputState, payload: JsonNode) =
-  ## The modifier keys held, on a press and a tap: `shift` and the rest, each
-  ## only while it is down (shift+click extends a selection in a JSX field,
-  ## docs/jsx-ui.md).
-  if state.shift: payload["shift"] = %true
-  if state.ctrl: payload["ctrl"] = %true
-  if state.altLeft or state.altRight: payload["alt"] = %true
-  if state.meta: payload["meta"] = %true
-
-proc pointerDown(state: var InputState, id: int, pointerType: string, button: int,
-                 origin: EventOrigin, now: MonoTime, output: var seq[InputDelivery],
-                 stamped = false) =
-  let rec = state.pointer(id, pointerType, origin)
-  rec.seen = now
-  if button >= 0 and button < 31:
-    rec.buttons = rec.buttons or (1 shl button)
-  var pressed = false
-  if not rec.down:
-    rec.down = true
-    rec.downAt = now
-    rec.downX = rec.x
-    rec.downY = rec.y
-    rec.moved = false
-    rec.longPressed = false
-    rec.edgeTaken = false
-    rec.edgeHeld.setLen(0)
-    rec.downStamped = stamped
-    # The keyboard on the screen reaches the screen's edges: a finger on its
-    # outer keys is typing, not swiping, and the key lights up as it goes down.
-    rec.onKeys = state.onKeyboard(rec.x, rec.y)
-    rec.edge = if rec.pointerType == "mouse": "" else: state.edgeAt(rec.x, rec.y)
-    # On the keyboard only its bottom edge, where it is docked, stays one: a
-    # swipe up from there is the frame's as anywhere (the scene switcher with
-    # the keys up, the reTerminal Sticky 2026-11-23), held like any edge press
-    # until it is a swipe, a tap or a drag along the edge (the space bar's).
-    # The others are typing on the outer keys.
-    if rec.onKeys and rec.edge != "bottom":
-      rec.edge = ""
-    pressed = true
-  let down = pressEvent(rec[], evPointerDown, origin, button)
-  state.addModifiers(down.payload)
-  if rec.edgeTaken:
-    return
-  if pressed and rec.edge.len > 0 or rec.edgeHeld.len > 0:
-    rec.edgeHeld.add(down) # an edge press: the scene's only if it is no swipe
-    return
-  output.add(down)
-  if pressed and button == 0:
-    state.pair(id)
-
-proc pointerUp(state: var InputState, id: int, pointerType: string, button: int,
-               origin: EventOrigin, now: MonoTime, output: var seq[InputDelivery]) =
-  let rec = state.pointer(id, pointerType, origin)
-  rec.seen = now
-  if button >= 0 and button < 31:
-    rec.buttons = rec.buttons and not (1 shl button)
-  if rec.edgeTaken:
-    # The frame's swipe: its release, and no gesture, go nowhere.
-    if rec.buttons == 0:
-      rec.down = false
-      rec.edgeTaken = false
-      rec.hasLastTap = false
-    return
-  if rec.edge.len > 0:
-    releaseEdge(rec, output) # lifted before it was a swipe: the scene's press after all
-  output.add(pressEvent(rec[], evPointerUp, origin, button))
-  if not rec.down or rec.buttons != 0:
-    return
-  rec.down = false
-  # Gestures are made of the primary button only: a right click is not a tap.
-  if button != 0:
-    return
-  let other = state.unpair(rec)
-  if other >= 0:
-    let mate = addr state.pointers[other]
-    if rec.moved or mate.moved:
-      # The first of a pair to lift: the two moved, so they were a pinch.
-      let
-        span0 = hypot(float(rec.pairX - mate.pairX), float(rec.pairY - mate.pairY))
-        span1 = hypot(float(rec.x - mate.x), float(rec.y - mate.y))
-      var pinch = pointerEvent(rec[], evPinch, origin)
-      pinch.payload["x"] = %((rec.x + mate.x) div 2)
-      pinch.payload["y"] = %((rec.y + mate.y) div 2)
-      pinch.payload["startX"] = %((rec.pairX + mate.pairX) div 2)
-      pinch.payload["startY"] = %((rec.pairY + mate.pairY) div 2)
-      pinch.payload["scale"] = %(round(span1 / max(1.0, span0) * 1000) / 1000)
-      output.add(pinch)
-      rec.pinched = true
-      mate.pinched = true
-  if rec.pinched:
-    # A finger of a pinch: the pinch was its gesture.
-    rec.pinched = false
-    rec.hasLastTap = false
-    return
-  let held = msSince(now, rec.downAt)
-  let dx = rec.x - rec.downX
-  let dy = rec.y - rec.downY
-  if rec.longPressed:
-    # Delivered while held (a host that ticks) or now (one that does not).
-    return
-  # A key of the keyboard on the screen is typed where the finger lifts, however
-  # it rolled on the way, as on a phone: at the glass's edge a finger's reported
-  # position wanders further than a tap's slop while it lands and lifts.
-  if not rec.moved or rec.onKeys and state.onKeyboard(rec.x, rec.y):
-    if held >= GestureLongPressMs:
-      var press = pointerEvent(rec[], evLongPress, origin)
-      press.payload["durationMs"] = %held
-      output.add(press)
-      rec.hasLastTap = false
-      return
-    if held <= GestureTapMs:
-      let tap = pointerEvent(rec[], evTap, origin)
-      state.addModifiers(tap.payload)
-      output.add(tap)
-      if rec.hasLastTap and msSince(now, rec.lastTapAt) <= GestureDoubleTapMs and
-          abs(rec.x - rec.lastTapX) <= GestureTapSlopPx and abs(rec.y - rec.lastTapY) <= GestureTapSlopPx:
-        output.add(pointerEvent(rec[], evDoubleTap, origin))
-        rec.hasLastTap = false
-      else:
-        rec.hasLastTap = true
-        rec.lastTapAt = now
-        rec.lastTapX = rec.x
-        rec.lastTapY = rec.y
-    return
-  rec.hasLastTap = false
-  if max(abs(dx), abs(dy)) >= GestureSwipeMinPx:
-    var swipe = pointerEvent(rec[], evSwipe, origin)
-    swipe.payload["direction"] = %(if abs(dx) >= abs(dy): (if dx > 0: "right" else: "left")
-                                   else: (if dy > 0: "down" else: "up"))
-    swipe.payload["startX"] = %rec.downX
-    swipe.payload["startY"] = %rec.downY
-    output.add(swipe)
-
-proc pointerCancel(state: var InputState, id: int, origin: EventOrigin, output: var seq[InputDelivery]) =
-  let index = state.findPointer(id)
-  if index < 0:
-    return
-  let rec = addr state.pointers[index]
-  # An edge press the scene never heard (held back, or the frame's) has
-  # nothing for the scene to cancel.
-  let heard = not rec.edgeTaken and rec.edge.len == 0
-  if heard and (rec.down or rec.buttons != 0):
-    output.add(pointerEvent(rec[], evPointerCancel, origin))
-  rec.edge = ""
-  rec.edgeHeld.setLen(0)
-  rec.edgeTaken = false
-  rec.down = false
-  rec.buttons = 0
-  rec.hasLastTap = false
-  rec.pinched = false
-  discard state.unpair(rec) # the other finger is one finger again
-
-proc cancelPointers*(state: var InputState, origin: EventOrigin, output: var seq[InputDelivery],
-                     deviceId = -1, mouseToo = true) =
-  ## Every pointer that is down lets go: the queue dropped input between a down
-  ## and its up, or a device went away (`deviceId`: only that device's
-  ## pointers, and the cursor when `mouseToo`). A scene holding a drag hears it.
-  var ids: seq[int]
-  for rec in state.pointers:
-    let id = rec.id
-    if not (rec.down or rec.buttons != 0):
+proc fos_input_emit(call: ptr Call, event: ptr CEvent) {.exportc, cdecl.} =
+  ## An event the C made, as the scene hears it: its fields in the table's
+  ## order.
+  let payload = newJObject()
+  for i in 0 ..< 32:
+    if (event.has shr i and 1) == 0:
       continue
-    if deviceId >= 0 and id != 0 and id div PointersPerDevice != deviceId:
-      continue
-    if id == 0 and not mouseToo:
-      continue
-    ids.add(id)
-  for id in ids:
-    state.pointerCancel(id, origin, output)
-  if deviceId < 0:
-    state.pointerInputLost = false
-  # A mouse that went away (or lost input) takes its cursor along; the
-  # next move of any mouse brings it back.
-  if deviceId >= 0 and mouseToo and state.cursorShown:
-    state.cursorShown = false
-    state.cursorDirty = true
+    let at = cast[pointer](cast[uint](event) + fos_input_fields[i].offset.uint)
+    payload.fields[$fos_input_fields[i].name] =
+      case FieldKind(fos_input_fields[i].kind)
+      of fkInt: newJInt(cast[ptr int32](at)[])
+      of fkLong: newJInt(cast[ptr int64](at)[])
+      of fkReal: newJFloat(cast[ptr cdouble](at)[])
+      of fkBool: newJBool((event.on shr i and 1) != 0)
+      of fkText: newJString($cast[ptr cstring](at)[])
+      of fkPoints:
+        let points = newJArray()
+        for j in 0 ..< event.points_len:
+          points.elems.add newJInt(event.points[j])
+        points
+      of fkMove: nil
+  call.output[].add InputDelivery(name: $fos_input_event_names[EventId(event.event)], payload: payload,
+    origin: EventOrigin(event.origin))
 
-proc wheel(state: var InputState, deltaX, deltaY: float, origin: EventOrigin, output: var seq[InputDelivery]) =
-  ## Notches, and a trackpad's fractions of one.
-  let rec = state.pointer(0, "", origin)
-  output.add(InputDelivery(name: evWheel, origin: origin,
-    payload: %*{"deltaX": deltaX, "deltaY": deltaY, "x": rec.x, "y": rec.y}))
+proc fos_input_bound(call: ptr Call, pin: cint, label, role, action: cstring): bool {.exportc, cdecl.} =
+  not call.state.bound.isNil and call.state.bound(pin.int, $label, $role, $action)
 
-proc setCustomKeyboardLayout*(state: var InputState, json: string) =
-  ## A frame's own layout as JSON (keyboard_tables.nim), read before the
-  ## layout's own keys; "" for none. Raises a ValueError naming what is
-  ## wrong, and keeps the one it had then.
-  state.customLayout = customKeyboardLayout(json)
+proc fos_input_on_keyboard(call: ptr Call, x, y: cint): bool {.exportc, cdecl.} =
+  not call.state.keyboardAt.isNil and call.state.keyboardAt(x.int, y.int)
 
-# ------------------------------------------------------------------ keyboard
+proc fos_input_inside_round(width, height, x, y, inset: cint): bool {.exportc, cdecl.} =
+  insideRound(width.int, height.int, x.int, y.int, inset.int)
 
-proc isLetterKey(code: string): bool =
-  code.len == 4 and code.startsWith("Key")
-
-proc keyValue(state: InputState, code: string, shift, altGr: bool): string =
+proc fos_input_key_text(call: ptr Call, code: cstring, shift, capsLock, altGr: bool): cstring {.exportc, cdecl.} =
   ## What `code` means right now: a named key, or the layout's character under
   ## the modifiers held. "Unidentified" is the W3C's word for a key it has no
   ## name for (a gamepad button, a code the tables do not know).
-  let named = keyNamedValue(code)
-  if named.len > 0:
-    return named
-  let (base, shifted, third) = keyboardLayoutKey(state.keyboardLayout, code, state.customLayout)
-  if altGr and third.len > 0:
-    return third
-  let upper = if isLetterKey(code): shift != state.capsLock else: shift
-  if upper and shifted.len > 0:
-    return shifted
-  if base.len > 0:
-    return base
-  "Unidentified"
-
-proc isPrintable(key: string): bool =
-  key.runeLen == 1
-
-proc trackModifier(state: var InputState, code: string, down: bool) =
-  case code
-  of "ShiftLeft", "ShiftRight": state.shift = down
-  of "ControlLeft", "ControlRight": state.ctrl = down
-  of "AltLeft": state.altLeft = down
-  of "AltRight": state.altRight = down
-  of "MetaLeft", "MetaRight": state.meta = down
-  of "CapsLock":
-    if down: state.capsLock = not state.capsLock
-  else: discard
-
-proc key(state: var InputState, down: bool, linuxCode: int, code, givenKey: string, flags: JsonNode,
-         repeat: bool, origin: EventOrigin, output: var seq[InputDelivery]) =
-  ## A key, whoever said it: a Linux or HID number (`linuxCode`, -1 for none)
-  ## and its W3C `code`, the `key` a sender gave ("" to map it through the
-  ## layout, and only then is a `textInput` made — a browser sends its own),
-  ## and the sender's own modifier flags (`flags`: a preview's shift / ctrl /
-  ## alt / meta; nil for a keyboard's, which the state keeps).
-  let code = if code.len == 0: "Unidentified" else: code
-  let repeat = down and repeat
-  let ownFlags = not flags.isNil and
-    (flags.hasKey("shift") or flags.hasKey("ctrl") or flags.hasKey("alt") or flags.hasKey("meta"))
-  if not repeat and (not ownFlags or code != "CapsLock"):
-    # A modifier key itself goes down and up whoever says so: a preview,
-    # which sends its own flags with every key, holds shift for the
-    # pointer's presses too (shift+click). Caps lock is its own word then.
-    state.trackModifier(code, down)
-  let shift = if ownFlags and flags.hasKey("shift"): flags["shift"].getBool() else: state.shift
-  let ctrl = if ownFlags and flags.hasKey("ctrl"): flags["ctrl"].getBool() else: state.ctrl
-  let alt = if ownFlags and flags.hasKey("alt"): flags["alt"].getBool() else: state.altLeft or state.altRight
-  let meta = if ownFlags and flags.hasKey("meta"): flags["meta"].getBool() else: state.meta
-  let key = if givenKey.len > 0: givenKey else: state.keyValue(code, shift, state.altRight)
-  var delivered = %*{"code": code, "key": key, "shift": shift, "ctrl": ctrl, "alt": alt, "meta": meta}
-  if down:
-    delivered["repeat"] = %repeat
-  if linuxCode >= 0:
-    delivered["linuxCode"] = %linuxCode
-  output.add(InputDelivery(name: (if down: evKeyDown else: evKeyUp), origin: origin, payload: delivered))
-  # Left Alt is a shortcut, right Alt (AltGr) the layout's third level.
-  let altShortcut = if ownFlags: alt and not state.altRight else: state.altLeft
-  if down and givenKey.len == 0 and isPrintable(key) and not (ctrl or meta or altShortcut):
-    output.add(InputDelivery(name: evTextInput, origin: origin, payload: %*{"text": key}))
-
-proc keyFromPayload(state: var InputState, name: string, payload: JsonNode,
-                    origin: EventOrigin, output: var seq[InputDelivery]) =
-  ## A key as a preview, an HTTP request or a scene says it: W3C `code` and
-  ## `key` when it knows them, the flags it knows. What it leaves out is
-  ## filled in by `key`.
-  var linuxCode = -1
-  var code = payload{"code"}.getStr()
-  if payload.isInt("code"):
-    # The 2026.9.21 payload: `key` was the Linux name, `code` its number.
-    linuxCode = payload["code"].getInt()
-    code = linuxKeyCode(linuxCode)
-  elif payload.isInt("linuxCode"):
-    linuxCode = payload["linuxCode"].getInt()
-    if code.len == 0:
-      code = linuxKeyCode(linuxCode)
-  let given = payload{"key"}.getStr()
-  state.key(name == evKeyDown, linuxCode, code, (if given.startsWith("KEY_"): "" else: given), payload,
-    payload{"repeat"}.getBool(), origin, output)
+  let code = $code
+  call.keyText = keyNamedValue(code)
+  if call.keyText.len == 0:
+    let (base, shifted, third) = keyboardLayoutKey(call.state.keyboardLayout, code, call.state.customLayout)
+    # Caps lock is a letter's alone.
+    let upper = shift != (capsLock and code.len == 4 and code.startsWith("Key"))
+    call.keyText =
+      if altGr and third.len > 0: third
+      elif upper and shifted.len > 0: shifted
+      elif base.len > 0: base
+      else: "Unidentified"
+  call.keyText.cstring
 
 # ------------------------------------------------------------------- entries
 
-proc pointerInput(state: var InputState, down: int, id: int, pointerType: string, position: bool,
-                  wireX, wireY: int, trail: openArray[int32], button: int, atMs: int64,
-                  origin: EventOrigin, now: MonoTime, output: var seq[InputDelivery]) =
-  ## A pointer's move (`down` 0), press (1) or release (2), from either door:
-  ## where it is on the wire when it says (`position`), the positions a queue
-  ## coalesced into a move (`trail`, wire, oldest first), when the device saw
-  ## it (`atMs`, -1 when it does not say: timed now).
-  let stamped = atMs >= 0
-  let at = if stamped: seenAt(atMs, now) else: now
-  let rec = state.pointer(id, pointerType, origin)
-  if down == 0:
-    if position:
-      let (x, y) = state.wireToScene(wireX, wireY)
-      var passed: seq[int]
-      for i in 0 ..< min(trail.len, 2 * MovePointsMax) div 2:
-        let (px, py) = state.wireToScene(trail[2 * i].int, trail[2 * i + 1].int)
-        passed.add px
-        passed.add py
-      state.pointerMoved(id, rec.pointerType, x, y, origin, at, output, passed, stamped = stamped)
-    else:
-      state.pointerMoved(id, rec.pointerType, rec.x, rec.y, origin, now, output)
-    return
-  if position:
-    let (x, y) = state.wireToScene(wireX, wireY)
-    state.place(rec, x, y)
-  if down == 1:
-    # Timed as a button edge is: an ESP32 delivers the glass's reports
-    # between renders, so a release waits out the render its press caused,
-    # and a 100 ms tap on a 1 s render was a long press timed from `now`.
-    state.pointerDown(id, rec.pointerType, button, origin, at, output, stamped = stamped)
-  else:
-    state.pointerUp(id, rec.pointerType, button, origin, at, output)
+proc apply(state: var InputState, event: var CEvent, now: MonoTime, output: var seq[InputDelivery]) =
+  var call = Call(state: addr state, output: addr output)
+  if event.relative and not state.cursorScale.isNil:
+    event.scale = state.cursorScale()
+  fos_input_apply(addr state.c, addr call, addr event, now.ticks)
 
 proc applyInput*(state: var InputState, event: InputEvent, origin: EventOrigin,
                  now: MonoTime, output: var seq[InputDelivery]) =
   ## One input event a device of the frame made (input_event.nim) -> the events
   ## it means. The rules are the JSON door's (`applyNamedInput`): a device
   ## that says when it saw an edge (`ifStamped`) has it timed from there.
-  let pointerType = pointerTypeName(event.pointerType.int)
-  let stamped = ifStamped in event.flags
+  if event.id == eiPointerCancel and event.pointerId < 0:
+    var call = Call(state: addr state, output: addr output)
+    fos_input_cancel(addr state.c, addr call, origin.uint8, event.deviceId, event.pointerType.int == ord(dptMouse))
+    return
+  var e = fos_input_nothing
+  var code, role: string
+  var trail: seq[int32]
+  e.event = event.id.uint8
+  e.origin = origin.uint8
+  if ifStamped in event.flags:
+    e.at_ms = event.atMs
   case event.id
-  of eiPointerMove, eiPointerDown, eiPointerUp:
-    if ifRelative in event.flags:
-      state.cursorMovedBy(event.x.int, event.y.int, origin, now, output)
-    else:
-      let down = if event.id == eiPointerMove: 0 elif event.id == eiPointerDown: 1 else: 2
-      state.pointerInput(down, event.pointerId.int, pointerType,
-        ifPosition in event.flags, event.x.int, event.y.int, event.trail, event.button.int,
-        (if stamped: event.atMs else: -1), origin, now, output)
-  of eiPointerCancel:
-    if event.pointerId < 0:
-      state.cancelPointers(origin, output, deviceId = event.deviceId.int,
-        mouseToo = event.pointerType.int == ord(dptMouse))
-    else:
-      discard state.pointer(event.pointerId.int, pointerType, origin)
-      state.pointerCancel(event.pointerId.int, origin, output)
   of eiWheel:
     # x, y are the notches here: a wheel is at the cursor.
-    state.wheel(event.x.float, event.y.float, origin, output)
+    e.delta_x = event.x.cdouble
+    e.delta_y = event.y.cdouble
   of eiKeyDown, eiKeyUp:
-    state.key(event.id == eiKeyDown, event.code.int, linuxKeyCode(event.code.int), "", nil,
-      ifRepeat in event.flags, origin, output)
+    code = linuxKeyCode(event.code.int)
+    e.code = code.cstring
+    e.linux_code = event.code
+    if ifRepeat in event.flags:
+      e.on = onRepeat
   of eiGpio, eiButton:
-    let action =
-      if event.id == eiGpio: (if event.action == 0: "down" elif event.action == 1: "up" else: "")
-      elif event.action >= 0 and event.action.int < ButtonActions.len: ButtonActions[event.action]
-      else: ""
-    state.button(if event.id == eiGpio: evGpio else: evButton, event.code.int, event.label, event.role, action,
-      (if stamped: event.atMs.int else: -1), -1, ifWake in event.flags, ifClaimed in event.flags,
-      ifLevel in event.flags, event.action.int, origin, now, output)
+    e.pin = event.code
+    e.label = event.label.cstring
+    role = state.roleOf(event.code.int, event.label, event.role)
+    e.role = role.cstring
+    if event.id == eiGpio:
+      e.action = if event.action == 0: "down" elif event.action == 1: "up" else: ""
+    elif event.action >= 0 and event.action.int < ButtonActions.len:
+      e.action = ButtonActions[event.action].cstring
+    if ifLevel in event.flags:
+      e.has = hasLevel
+      e.level = event.action.cint
+    if ifWake in event.flags: e.on = onWake
+    if ifClaimed in event.flags: e.on = e.on or onClaimed
   else:
-    discard
+    e.pointer_id = event.pointerId
+    e.pointer_type = if event.pointerType == ord(dptTouch): "touch" elif event.pointerType == ord(dptPen): "pen" else: "mouse"
+    e.button = event.button
+    if ifRelative in event.flags:
+      e.relative = true
+      e.pointer_id = 0
+      e.move_x = event.x
+      e.move_y = event.y
+    elif ifPosition in event.flags:
+      e.has = hasX or hasY
+      (e.x, e.y) = state.wireToScene(event.x.int, event.y.int)
+      state.toScene(e, event.trail, trail)
+  state.apply(e, now, output)
 
 proc applyDriverInput*(state: var InputState, event: DriverInputEvent, origin: EventOrigin,
                        now: MonoTime, output: var seq[InputDelivery], trail: seq[int32] = @[]) =
@@ -1113,101 +369,36 @@ proc applyDriverInput*(state: var InputState, event: DriverInputEvent, origin: E
   input.trail = trail
   state.applyInput(input, origin, now, output)
 
-proc pointerFromPayload(state: var InputState, payload: JsonNode, origin: EventOrigin): (int, string) =
-  ## The pointer a JSON pointer event is about, its position applied.
-  let id = payload{"pointerId"}.getInt(0)
-  let pointerType = payload{"pointerType"}.getStr()
-  let rec = state.pointer(id, pointerType, origin)
-  if payload.isInt("x") and payload.isInt("y"):
-    let (x, y) = state.wireToScene(payload["x"].getInt(), payload["y"].getInt())
-    state.place(rec, x, y)
-  (id, rec.pointerType)
-
-proc applyNamedPointerOrKey(state: var InputState, name: string, payload: JsonNode, origin: EventOrigin,
-                            now: MonoTime, output: var seq[InputDelivery]): bool =
-  case name
-  of evPointerMove, evMouseMove, evPointerDown, evMouseDown, evPointerUp, evMouseUp:
-    let id = payload{"pointerId"}.getInt(0)
-    if name in [evPointerMove, evMouseMove] and id == 0 and
-        (payload.isInt("movementX") or payload.isInt("movementY")):
-      # A relative mouse that says how far it went, not where it is (the
-      # ESP32's Bluetooth mouse relayed to a plane, docs/events.md "Pointer"):
-      # the cursor's.
-      state.cursorMovedBy(payload{"movementX"}.getInt(0), payload{"movementY"}.getInt(0), origin, now, output)
-      return true
-    # The positions of the moves a queue coalesced into this one, on the wire
-    # too (event_loop.enqueue). Timed by the device's stamp where it has one
-    # (`atMs`): an ESP32 delivers its touch queue between renders, and a quick
-    # swipe read at delivery would be a slow one (an edge swipe has a time limit).
-    var trail: seq[int32]
-    let points = payload{"points"}
-    if not points.isNil and points.kind == JArray:
-      for i in 0 ..< min(points.len, 2 * MovePointsMax) div 2:
-        if points[2 * i].kind == JInt and points[2 * i + 1].kind == JInt:
-          trail.add points[2 * i].getInt().int32
-          trail.add points[2 * i + 1].getInt().int32
-    let down = if name in [evPointerMove, evMouseMove]: 0 elif name in [evPointerDown, evMouseDown]: 1 else: 2
-    state.pointerInput(down, id, payload{"pointerType"}.getStr(), payload.isInt("x") and payload.isInt("y"),
-      payload{"x"}.getInt(), payload{"y"}.getInt(), trail, payload{"button"}.getInt(0), stampOf(payload),
-      origin, now, output)
-  of evPointerCancel:
-    let id = payload{"pointerId"}.getInt(0)
-    discard state.pointer(id, payload{"pointerType"}.getStr(), origin)
-    state.pointerCancel(id, origin, output)
-  of evWheel:
-    if payload.isInt("x") and payload.isInt("y"):
-      discard state.pointerFromPayload(payload, origin)
-    state.wheel(payload{"deltaX"}.getFloat(), payload{"deltaY"}.getFloat(), origin, output)
-  of evTap, evDoubleTap, evLongPress, evSwipe, evEdgeSwipe, evPinch:
-    # Injected, not made here: the position is converted, the rest passes.
-    let (id, pointerType) = state.pointerFromPayload(payload, origin)
-    let rec = state.pointers[state.findPointer(id)]
-    var delivered = copy(payload)
-    delivered["x"] = %rec.x
-    delivered["y"] = %rec.y
-    delivered["pointerId"] = %id
-    delivered["pointerType"] = %pointerType
-    output.add(InputDelivery(name: name, origin: origin, payload: delivered))
-  of evKeyDown, evKeyUp:
-    state.keyFromPayload(name, payload, origin, output)
-  of evTextInput:
-    output.add(InputDelivery(name: name, origin: origin, payload: %*{"text": payload{"text"}.getStr()}))
-  else:
-    return false
-  true
-
-proc tickPointers(state: var InputState, now: MonoTime, output: var seq[InputDelivery]) =
-  for rec in state.pointers.mitems:
-    if rec.down and not rec.edgeTaken and not rec.moved and not rec.longPressed and
-        rec.pairedWith < 0 and not rec.pinched and msSince(now, rec.downAt) >= GestureLongPressMs:
-      if rec.edge.len > 0:
-        releaseEdge(addr rec, output) # held still at the edge: the scene's long press
-      rec.longPressed = true
-      rec.hasLastTap = false
-      var press = pointerEvent(rec, evLongPress, rec.origin)
-      press.payload["durationMs"] = %msSince(now, rec.downAt)
-      output.add(press)
-  if state.cursorShown and msSince(now, state.cursorMovedAt) >= CursorHideMs:
-    state.cursorShown = false
-    state.cursorDirty = true
-
-proc cursorVisible*(state: InputState): bool =
-  ## Whether the host should draw the cursor: a relative mouse moved it lately.
-  state.cursorShown
-
-proc takeCursorDirty*(state: var InputState): bool =
-  result = state.cursorDirty
-  state.cursorDirty = false
-
-proc cursorSpace*(state: InputState): (int, int) =
-  ## The scene's size in pixels: what `cursorX` / `cursorY` are positions in.
-  (state.width, state.height)
-
-proc pointersDown*(state: InputState): int =
-  ## How many pointers are held: what a host asks to know whether to tick.
-  for rec in state.pointers:
-    if rec.down:
-      inc result
+proc readFields(event: var CEvent, payload: JsonNode, trail: var seq[int32]) =
+  ## The fields of a JSON event the C knows, each only where it is of its
+  ## kind; `payload` outlives the call the texts are read in.
+  for i in 0 ..< fos_input_fields.len:
+    let value = payload{$fos_input_fields[i].name}
+    if value.isNil:
+      continue
+    let at = cast[pointer](cast[uint](addr event) + fos_input_fields[i].offset.uint)
+    var kind = FieldKind(fos_input_fields[i].kind)
+    case kind
+    of fkInt, fkLong, fkMove:
+      if value.kind != JInt: continue
+      if kind == fkLong: cast[ptr int64](at)[] = value.num
+      else: cast[ptr int32](at)[] = clamp(value.num, int32.low.int64, int32.high.int64).int32
+      if kind == fkMove:
+        event.relative = true
+        continue
+    of fkReal: cast[ptr cdouble](at)[] = value.getFloat()
+    of fkBool:
+      if value.getBool(): event.on = event.on or (1'u32 shl i)
+    of fkText:
+      if value.kind != JString: continue
+      cast[ptr cstring](at)[] = value.str.cstring
+    of fkPoints:
+      if value.kind != JArray: continue
+      for j in 0 ..< min(value.elems.len, 2 * MovePointsMax) div 2:
+        if value.elems[2 * j].kind == JInt and value.elems[2 * j + 1].kind == JInt:
+          trail.add value.elems[2 * j].num.int32
+          trail.add value.elems[2 * j + 1].num.int32
+    event.has = event.has or (1'u32 shl i)
 
 proc applyNamedInput*(state: var InputState, name: string, payload: JsonNode, origin: EventOrigin,
                       now: MonoTime, output: var seq[InputDelivery]): bool =
@@ -1216,16 +407,52 @@ proc applyNamedInput*(state: var InputState, name: string, payload: JsonNode, or
   ## on the wire are 0..PointerWireMax across the panel (docs/events.md); a
   ## payload without one is at the pointer's last position. False when `name`
   ## is not an input event this module makes: the caller delivers it as it is.
-  if name == evGpio or name == evButton:
-    state.buttonFromPayload(name, payload, origin, now, output)
-    return true
-  if eventPolicy(name).device == edMotion:
+  let id = eventIdOf(name)
+  if eventPolicy(id).device == edMotion:
     # The frame's accelerometer (docs/accelerometer.md): the firmware made
     # the gesture already, so it is delivered as it came, through the maps
     # and to a scene only when it listens, as any input is.
     output.add(InputDelivery(name: name, payload: payload, origin: origin))
     return true
-  state.applyNamedPointerOrKey(name, payload, origin, now, output)
+  if eventPolicy(id).class != ecInput or id == eiUiTimer:
+    return false
+  var e = fos_input_nothing
+  var trail, points: seq[int32]
+  var code, role: string
+  e.readFields(payload, trail)
+  e.event = id.uint8
+  e.origin = origin.uint8
+  let position = hasX or hasY
+  if (e.has and position) == position:
+    (e.x, e.y) = state.wireToScene(e.x.int, e.y.int)
+  case id
+  of eiTap, eiDoubleTap, eiLongPress, eiSwipe, eiEdgeSwipe, eiPinch:
+    # Injected, not made here: the position is converted, the rest passes.
+    let at = fos_input_locate(addr state.c, addr e)
+    let delivered = copy(payload)
+    delivered.fields["x"] = newJInt(at.x)
+    delivered.fields["y"] = newJInt(at.y)
+    delivered.fields["pointerId"] = newJInt(at.id)
+    delivered.fields["pointerType"] = newJString($cast[cstring](addr at.`type`[0]))
+    output.add(InputDelivery(name: name, origin: origin, payload: delivered))
+    return true
+  of eiKeyDown, eiKeyUp:
+    # The 2026.9.21 payload: `key` was the Linux name, `code` its number.
+    let number = payload{"code"}
+    if not number.isNil and number.kind == JInt:
+      e.linux_code = number.num.cint
+    if e.code[0] == '\0':
+      code = linuxKeyCode(e.linux_code.int)
+      e.code = code.cstring
+  of eiGpio, eiButton:
+    role = state.roleOf(e.pin.int, $e.label, $e.role)
+    e.role = role.cstring
+  of eiPointerMove, eiMouseMove:
+    state.toScene(e, trail, points)
+  else:
+    discard
+  state.apply(e, now, output)
+  true
 
 proc tick*(state: var InputState, now: MonoTime, output: var seq[InputDelivery]) =
   ## Time passing: a pointer or a button held long enough is a `longPress`,
@@ -1235,5 +462,52 @@ proc tick*(state: var InputState, now: MonoTime, output: var seq[InputDelivery])
   ## to its own time. A host that cannot tick (the ESP32 in a render) gets a
   ## long press at its next tick or edge (a pointer's on release), and a
   ## button's `press` the same.
-  state.tickPointers(now, output)
-  state.tickButtons(now, output)
+  var call = Call(state: addr state, output: addr output)
+  fos_input_tick(addr state.c, addr call, now.ticks)
+
+proc cancelPointers*(state: var InputState, origin: EventOrigin, output: var seq[InputDelivery],
+                     deviceId = -1, mouseToo = true) =
+  ## Every pointer that is down lets go: the queue dropped input between a down
+  ## and its up, or a device went away (`deviceId`: only that device's
+  ## pointers, and the cursor when `mouseToo`). A scene holding a drag hears it.
+  var call = Call(state: addr state, output: addr output)
+  fos_input_cancel(addr state.c, addr call, origin.uint8, deviceId.cint, mouseToo)
+
+proc edgeSwipePx*(edge: string, width, height: int): int =
+  ## How far from its edge a held press must go to be the frame's swipe:
+  ## `GestureEdgeSwipePercent` of the screen across that edge, never less
+  ## than `GestureSwipeMinPx` (docs/events.md "Edge swipes"; the ESP32's chirp
+  ## mirrors it, fos_touch_edge_step).
+  fos_input_edge_swipe_px(edge == "left" or edge == "right", width.cint, height.cint).int
+
+proc setCustomKeyboardLayout*(state: var InputState, json: string) =
+  ## A frame's own layout as JSON (keyboard_tables.nim), read before the
+  ## layout's own keys; "" for none. Raises a ValueError naming what is
+  ## wrong, and keeps the one it had then.
+  state.customLayout = customKeyboardLayout(json)
+
+proc cursorVisible*(state: InputState): bool =
+  ## Whether the host should draw the cursor: a relative mouse moved it lately.
+  state.c.cursor_shown
+
+proc takeCursorDirty*(state: var InputState): bool =
+  result = state.c.cursor_dirty
+  state.c.cursor_dirty = false
+
+proc cursorSpace*(state: InputState): (int, int) =
+  ## The scene's size in pixels: what `cursorX` / `cursorY` are positions in.
+  (state.c.width.int, state.c.height.int)
+
+proc pointersDown*(state: InputState): int =
+  ## How many pointers are held: what a host asks to know whether to tick.
+  fos_input_pointers_down(unsafeAddr state.c).int
+
+proc buttonsHeld*(state: InputState): int =
+  fos_input_keys_down(unsafeAddr state.c).int
+
+proc buttonsBusy*(state: InputState): int =
+  ## Keys down plus short presses (and held-back pairs) still in their
+  ## window: a `press`, `doublePress`, `triplePress` or `longPress` is still
+  ## to come. A host keeps ticking while a tap waits, so its `press` arrives
+  ## on time.
+  state.c.key_count.int
