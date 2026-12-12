@@ -352,7 +352,9 @@ bool fos_codec_init(void)
         s_has_speaker = false;
         if (!es7210) s_has_mic = false;
     }
-    if (s_has_mic && es7210 && es7210_setup() != ESP_OK) {
+    /* Set up to see that it takes it, then off until a recording: its four
+     * ADCs and the microphone bias drew for as long as the frame was awake. */
+    if (s_has_mic && es7210 && (es7210_setup() != ESP_OK || es7210_power_down() != ESP_OK)) {
         ESP_LOGW(TAG, "ES7210 did not take its configuration");
         s_has_mic = false;
     }
@@ -397,6 +399,8 @@ esp_err_t fos_codec_rx_begin(size_t eof_bytes)
     return ESP_ERR_NOT_SUPPORTED;
 #else
     if (!fos_codec_has_mic()) return ESP_ERR_NOT_FOUND;
+    esp_err_t err = fos_i2c_present(FOS_I2C_ES7210) ? es7210_setup() : ESP_OK;
+    if (err != ESP_OK) return err;
     xSemaphoreTake(s_lock, portMAX_DELAY);
     i2s_ll_rx_set_eof_num(CODEC_HW, (int)eof_bytes);
     s_rx_on = true;
@@ -414,6 +418,7 @@ void fos_codec_rx_end(void)
     s_rx_on = false;
     if (!s_tone_on) tx_run_locked(false);
     xSemaphoreGive(s_lock);
+    if (fos_i2c_present(FOS_I2C_ES7210)) es7210_power_down();
 #endif
 }
 

@@ -647,6 +647,18 @@
   (`main/fos_veneers.h`): a file with `IRAM_ATTR` code stays out of it
   (`test_esp32_veneers.py`).
 
+## What a waiting ESP32 draws: `docs/idle-power.md`
+
+- An ESP32-S3 waits at 80 MHz and runs at `cpu_mode`'s clock: ESP-IDF's power
+  management moves between the two (`main/fos_cpu.c`), so code never asks for
+  the clock before it works. An RGB LCD keeps one clock, and 80 is the floor
+  because below it the APB clock moves: what runs off that (PWM, I2S at the
+  register layer, DMA from PSRAM) would need a lock first.
+- A chip that only works now and then is powered down between (the ES7210
+  microphone ADC, ~19 mA when left on), and whatever is on in a deep sleep is
+  in that doc's table: a new one goes in it, with its datasheet's number. The
+  radio rests on the cell (`fos_wake_radio_rests`), never on USB.
+
 ## One scene at a time on the ESP32: `embedded/esp32/README.md` "Scene storage"
 
 - The firmware keeps one file per scene (`main/fos_scene_store.c`, pure, host

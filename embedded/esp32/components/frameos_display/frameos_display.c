@@ -339,6 +339,11 @@ bool fos_display_is_lcd(void)
     return s_panel && (s_panel->bus == FOS_PANEL_BUS_RGB || s_panel->bus == FOS_PANEL_BUS_QSPI);
 }
 
+bool fos_display_is_rgb(void)
+{
+    return s_panel && s_panel->bus == FOS_PANEL_BUS_RGB;
+}
+
 bool fos_display_fast(void)
 {
     return fos_display_is_lcd() || (s_panel && strncmp(s_panel->name, "RLCD_", 5) == 0);

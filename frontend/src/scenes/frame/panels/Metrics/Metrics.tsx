@@ -39,6 +39,7 @@ const metricLabels: Record<string, string> = {
   wifiRssi: 'WiFi signal (RSSI)',
   batteryPercent: 'Battery charge (%)',
   batteryMillivolts: 'Battery voltage (mV)',
+  batteryIdleMilliamps: 'Battery draw while waiting (mA)',
 }
 
 // "60 s" / "5 min" — the sampling rate, at the resolution people set it in.

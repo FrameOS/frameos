@@ -267,10 +267,10 @@ export function CpuModeField({
   const help =
     platform === 'esp32' ? (
       <>
-        Battery runs the chip at 160 MHz, performance at 240 MHz. Performance renders about a third faster, but the chip
-        also waits out the screen refresh at the higher speed, about 20 seconds on a reTerminal E1002. On a battery
-        e-paper frame that costs roughly 5 to 10% of battery life. Automatic is battery on e-paper and performance on
-        LCD and touch screens. Saving a change reboots the frame.
+        Battery runs the chip at 160 MHz, performance at 240 MHz, which renders about a third faster. Automatic renders
+        at 240 MHz. On Automatic and Battery the chip slows down while it waits, for the screen to refresh or for the
+        next tap. Performance keeps it at full speed all the time, which costs battery life. Saving a change reboots the
+        frame.
       </>
     ) : (
       <>

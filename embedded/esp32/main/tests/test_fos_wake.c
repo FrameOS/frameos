@@ -324,6 +324,14 @@ static void test_a_touch_board_never_waits_for_wifi_unless_nobody_tapped(void)
           "a timer wake has nobody to open the page for, and nothing to wait for");
 }
 
+static void test_the_radio_rests_on_the_cell(void)
+{
+    CHECK(fos_wake_radio_rests(true, false), "a frame that deep-sleeps, on USB too");
+    CHECK(fos_wake_radio_rests(true, true), "and on its cell");
+    CHECK(fos_wake_radio_rests(false, true), "a frame that stays awake, on its cell");
+    CHECK(!fos_wake_radio_rests(false, false), "on USB it listens all the time");
+}
+
 int main(void)
 {
     test_arms_every_rtc_capable_button();
@@ -338,6 +346,7 @@ int main(void)
     test_a_slice_never_waits_zero_ticks();
     test_a_pass_longer_than_its_interval_rests_as_long();
     test_a_touch_board_never_waits_for_wifi_unless_nobody_tapped();
+    test_the_radio_rests_on_the_cell();
     printf("%s: %d checks, %d failures\n", g_failures ? "FAILED" : "ok",
            g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;

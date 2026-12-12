@@ -47,3 +47,7 @@ CONFIG_ESP_SYSTEM_ALLOW_RTC_FAST_MEM_AS_HEAP=y
 
 # No Bluetooth: a thin client has no runtime to hand the keys to.
 # CONFIG_BT_ENABLED is not set
+
+# The waiting clock (sdkconfig.defaults) has only met an ESP32-S3: this chip
+# keeps one clock.
+CONFIG_PM_ENABLE=n

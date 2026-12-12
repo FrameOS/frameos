@@ -30,6 +30,9 @@ esp_err_t fos_wifi_start_portal(void);
 typedef void (*fos_wifi_portal_exit_cb)(void);
 void fos_wifi_set_portal_exit_cb(fos_wifi_portal_exit_cb cb);
 fos_wifi_state_t fos_wifi_state(void);
+/* Whether the frame runs on its cell (the render task's power read): the radio
+ * rests between beacons then, on a frame that stays awake too. */
+void fos_wifi_set_on_battery(bool on_battery);
 /* IP as string when connected, AP IP in portal mode, else "". */
 const char *fos_wifi_ip(void);
 /* True when `local_addr` (an IPv4 address in network byte order, as

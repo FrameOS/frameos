@@ -476,7 +476,8 @@ for the two Spectra boards most of the bench work runs on:
   days on USB; driven low, STAT went low at once and the cell rose to
   3768 mV and 32% in twenty minutes. Seeed set the gauge up in tenths (a
   100 mΩ sense resistor, `design=7500mAh` for the 750 mAh cell), so its
-  `current` reads ten times the milliamps: 5860 while charging at 586 mA.
+  current register reads ten times the milliamps, 5860 while charging at
+  586 mA, and `fos_gauge_read` divides it.
   The LSM6DS3TR-C IMU (0x6a) and the SHT40 are
   found and reported, not read. The sensor bus's SCL is GPIO0, a strapping
   pin: the bus's pull-ups keep it high across a reset. Seeed notes the SD
@@ -1339,7 +1340,8 @@ per 900 s, with the radio listening the whole time. Three things changed:
   disabled for the whole wake (~80-100 mA on an S3); DTIM-paced listening
   costs a little throughput and a few ms of latency, which a frame that spends
   its wake dithering and waiting on BUSY never notices. Stay-connected frames
-  keep power save off for their local HTTP API.
+  keep power save off for their local HTTP API, but not while they run on
+  their cell (docs/idle-power.md).
 - **No SNTP wait on a deep-sleep wake.** The RTC keeps the clock through the
   sleep (and the wake timer runs on the same oscillator, so the wake-check
   bookkeeping agrees with it); SNTP now corrects it in the background instead
@@ -1555,7 +1557,10 @@ could only be changed over the console.
 The generic image boots every board at 160 MHz. `cpu_mode` decides whether
 `main.c` moves it to 240 at boot: `battery` keeps 160, `performance` goes to
 240, and `auto` (the default) goes to 240 on an RGB LCD or once a touch panel
-answers, and stays at 160 on any other board. Set it with `set cpu_mode
+answers, and stays at 160 on any other board. That is the clock code runs
+at: with nothing to run an S3 waits at 80 MHz, but on an RGB LCD and under
+`performance` (docs/idle-power.md has why, what it saves and what else a
+waiting frame has powered). Set it with `set cpu_mode
 battery|performance|auto` (next boot), "Processor speed" under the frame's
 Power settings (`cpuMode` on the backend's settings pull, `cpu_mode` on the
 cloud's `set_settings`, firmware 2026.11.7+; the device reboots to take it).
@@ -1566,15 +1571,15 @@ Why battery is the default on e-paper, the reTerminal E1002 being the case
 that decided it: a wake is mostly waiting, not computing. The Spectra 6
 refresh takes about 20 s, and Wi-Fi, the cloud round trips and the settle
 before sleep add more, while the render and dither are a few seconds of real
-work. The S3 idles through those waits at whatever clock it runs, and idling
+work. The S3 idled through those waits at whatever clock it ran, and idling
 at 240 MHz draws roughly 5 mA more than at 160 (the datasheet's modem-sleep
-figures, about 33 against 28 mA with both cores waiting). At 240 the render
-work itself is about a third shorter and costs a little less energy, which
-wins back part of it. Put together, an estimate, not a measurement: a frame
-that deep-sleeps and refreshes every 15 minutes loses roughly 5 to 10% of its
-battery life at 240, and one that stays awake on battery more, closer to
-15%. An LCD or a touch panel is a screen someone is looking at, where a
-third off every render matters more, so `auto` gives those 240.
+figures, about 33 against 28 mA with both cores waiting). An estimate from
+then, not a measurement: 5 to 10% of the battery of a frame that deep-sleeps
+and refreshes every 15 minutes, and closer to 15% of one that stays awake on
+it. Since the chip waits at 80 whatever it runs at, 240 costs a battery only
+while code runs, which it does a third shorter. An LCD or a touch panel is a
+screen someone is looking at, where a third off every render matters more, so
+`auto` gives those 240.
 
 The same setting on a Raspberry Pi (2026.11.15+) picks the kernel's CPU
 frequency governor instead, live and with no restart: `battery` is

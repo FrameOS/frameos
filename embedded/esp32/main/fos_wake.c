@@ -124,3 +124,8 @@ fos_wake_wifi_t fos_wake_wifi_plan(bool touch, bool lcd, bool timer_wake, bool w
     plan.frame_page = !wifi_saved && !timer_wake;
     return plan;
 }
+
+bool fos_wake_radio_rests(bool deep_sleeps, bool on_battery)
+{
+    return deep_sleeps || on_battery;
+}

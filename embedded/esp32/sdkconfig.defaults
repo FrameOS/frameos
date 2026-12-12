@@ -1,5 +1,11 @@
 CONFIG_IDF_TARGET="esp32s3"
 
+# The CPU waits at 80 MHz and runs at 160 or 240 (main/fos_cpu.c,
+# docs/idle-power.md). Nothing here light-sleeps, so no code to power the CPU
+# down in one.
+CONFIG_PM_ENABLE=y
+CONFIG_PM_POWER_DOWN_CPU_IN_LIGHT_SLEEP=n
+
 # Console: UART0 primary, the chip's USB-Serial/JTAG device secondary. Boards
 # bring USB-C to different places — the S3's own USB pins (XIAO ESP32-S3:
 # "USB JTAG/serial debug unit"), a USB-UART bridge on UART0 (Seeed reTerminal
