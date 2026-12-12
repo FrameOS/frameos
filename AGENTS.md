@@ -1278,7 +1278,7 @@
   reads the tree straight off the JS objects into pixie's `SvgNode`s (no
   JSON, no markup); an `<svg>` is drawn as it is, anything else is a UI that
   `ui/layout.nim` lays out (block, flex, grid, absolute; Tailwind classes read
-  by `ui/tailwind.nim`) and **emits as SVG nodes**. There is one rasterizer:
+  by `ui/fos_style.c`, whose Nim side is `ui/tailwind.nim`) and **emits as SVG nodes**. There is one rasterizer:
   never paint a UI some other way, or it loses the damage repaint and the
   background waiver (`utils/svg_frames.nim`). pixie's SVG input is the
   `SvgNode` tree, markup included (`parseSvgNodes`).
@@ -1390,7 +1390,8 @@
   never a `const`: a global lexical binding hides the C factory that is
   installed as that property (it did until 2026-12-08).
 - Flash is the budget: the layer cost +37.3 KB on the ESP32-S3 image. A new
-  class or element goes in `tailwind.nim` / `layout.nim`, `docs/jsx-ui.md`
+  class goes in `ui/fos_style.c` (a row of its table where it sets one field),
+  an element in `layout.nim`, and either in `docs/jsx-ui.md`
   and the scene guide's JSX section, and the PR says what it cost (the
   firmware-size comment). Keep the reader allocation-free (classes read in
   place against packed word lists, `boundChecks`/`raises` pushed off): the
