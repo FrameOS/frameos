@@ -30,6 +30,7 @@
 #include "fos_events_gen.h"
 #include "fos_json_guard.h"
 #include "fos_mem.h"
+#include "fos_ota.h"
 #include "fos_scene_state.h"
 #include "fos_scene_store.h"
 #include "fos_store_scan.h"
@@ -89,6 +90,10 @@ static volatile bool s_patch_pending = false;
 static volatile bool s_store_changing = false;
 static bool store_split_behind(void);
 static bool store_sweep_behind(void);
+/* A graph written as its app took a new slot (fos_scenes_rewrite): the one
+ * it had waits for a sweep, asked for once the scene's load is done. */
+static bool s_rewrite_sweep_owed = false;
+static void rewrite_sweep(void);
 /* The boot's sweep, left for after its first render (fos_scenes_init). */
 static bool s_boot_sweep_due = false;
 static void store_split_stored(void);
@@ -1165,6 +1170,7 @@ static bool load_scene_slot(int slot, const char *scene_id, const char *origin)
     s_loaded = 1;
     snprintf(s_resident_scene_id, sizeof(s_resident_scene_id), "%s",
              scene_id ? scene_id : "");
+    rewrite_sweep();
     size_t internal_after = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
     ESP_LOGI(TAG, "scene slot %d live (%s); %d available, internal RAM %u -> %u",
              slot, scene_id ? scene_id : "?", s_slot_count,
@@ -2240,6 +2246,123 @@ esp_err_t fos_scenes_put(const char *json, size_t len, fos_scenes_source_t sourc
     esp_err_t err = apply_store_change(&change, source, NULL, "scenes:put", urgent, &result);
     snprintf(out_id, out_id_len, "%s", result.first_put_id);
     return err;
+}
+
+/* Graphs written as apps on the board (frameos/src/frameos/slot_graphs.nim,
+ * docs/graph-to-app.md "Written on a frame"): the runtime writes a graph's
+ * app the first time it reads the graph off its slot, and hands it here to
+ * take the graph's place. All of it on the render task, from inside a
+ * scene's load. */
+
+/* What was learned of a graph, by the runtime's key of its text, so it is
+ * not learned again at every load: the converter does not write it
+ * (FOS_GRAPH_REFUSED: the scene says so without the converter being
+ * started), or the store has no place for its app (FOS_GRAPH_NO_PLACE: the
+ * app is written again in memory and no write is tried). In RTC memory: a
+ * board that sleeps would find out at every wake. Gone at any reset that is
+ * not a wake from deep sleep, and then asked once more. */
+#define GRAPH_MEMO_MAX 8
+typedef struct {
+    uint32_t key;
+    uint8_t answer;
+} graph_memo_t;
+RTC_DATA_ATTR static graph_memo_t s_graph_memo[GRAPH_MEMO_MAX];
+RTC_DATA_ATTR static uint8_t s_graph_memo_next;
+
+static void graph_remember(uint32_t key, uint8_t answer)
+{
+    graph_memo_t *memo = &s_graph_memo[s_graph_memo_next++ % GRAPH_MEMO_MAX];
+    memo->key = key;
+    memo->answer = answer;
+}
+
+int fos_scenes_graph_answer(uint32_t key)
+{
+    for (int i = 0; i < GRAPH_MEMO_MAX; i++) {
+        if (s_graph_memo[i].key == key && s_graph_memo[i].answer != 0) return s_graph_memo[i].answer;
+    }
+    /* A rewrite goes on top of the index s_slots was read from: not while a
+     * change waits for its apply, and not beside the store task's writes.
+     * And not on an image the next reset may take back: the one from before
+     * the update may not read the app. The app runs from memory then, and
+     * the next load asks again. */
+    if (s_slot_count <= 0 || s_store_changing || s_pending || fos_scenes_store_busy() || fos_ota_boot_unconfirmed()) {
+        return FOS_GRAPH_NOT_NOW;
+    }
+    return FOS_GRAPH_WRITE;
+}
+
+void fos_scenes_graph_refused(uint32_t key)
+{
+    graph_remember(key, FOS_GRAPH_REFUSED);
+}
+
+bool fos_scenes_rewrite(uint32_t key, const char *scene_id, const char *json, size_t len)
+{
+    int row = -1;
+    for (int i = 0; i < s_slot_count && row < 0; i++) {
+        if (strcmp(s_slots[i].id, scene_id) == 0) row = i;
+    }
+    if (row < 0 || json == NULL || len == 0) return false;
+    fos_scene_store_put_t put = {.json = json, .len = len};
+    /* No source, no order: the set is the one it was, and so are its etag
+     * and the cloud's checksum, which name what the plane sent. A sync after
+     * this is still a 304, a patch still against the set the frame holds. */
+    fos_scene_store_change_t change = {.puts = &put, .put_count = 1};
+    fos_scene_store_result_t result = {.first_put_slot = -1};
+    fos_scene_store_err_t err = FOS_SCENE_STORE_OK;
+    bool tried = false;
+    store_lock();
+    /* Asked again under the lock, where a producer raises them. */
+    if (!s_store_changing && !s_pending) {
+        tried = true;
+        s_store_urgent = true; /* the scene's first picture waits for this write */
+        err = fos_scene_store_apply(&change, &result, NULL, NULL);
+        s_store_urgent = false;
+        if (err == FOS_SCENE_STORE_OK && strcmp(result.first_put_id, scene_id) != 0) {
+            err = FOS_SCENE_STORE_ERR_INVALID; /* the runtime checked the id: not reached */
+        }
+        if (err == FOS_SCENE_STORE_OK) {
+            /* The render task's row follows the file: the runtime reads the
+             * app's files from it as this load goes on. Nothing else of the
+             * row changed, and the runtime's catalog names no slot. */
+            s_slots[row].slot = result.first_put_slot;
+            fos_slot_cache_clear(&s_slot_cache);
+            s_rewrite_sweep_owed = true;
+        }
+    }
+    store_unlock();
+    if (!tried) return false; /* a change came in between: the next read asks again */
+    /* What the store refuses it refuses the next time too (an app too big
+     * for a file, /state full): the graph stays, like one never written. */
+    if (tried && err != FOS_SCENE_STORE_OK) graph_remember(key, FOS_GRAPH_NO_PLACE);
+    log_scene_event("scenes:rewrite", err == FOS_SCENE_STORE_OK ? "stored" : "error", "graph", scene_id,
+                    err == FOS_SCENE_STORE_OK ? "written-as-app" : fos_scene_store_err_str(err), len, 1, 0,
+                    STORE_ERR_TO_ESP[err]);
+    return err == FOS_SCENE_STORE_OK;
+}
+
+/* The slot a rewritten graph had, emptied for the next put. Not from the
+ * rewrite itself: an apply that is loading this scene still goes back to the
+ * file from before when the runtime refuses the new one (apply_index_change),
+ * so the sweep waits for the load to be done. */
+static void rewrite_sweep(void)
+{
+    if (!s_rewrite_sweep_owed) return;
+    if (s_boot_sweep_due) {
+        /* The boot's own sweep takes it, after the first picture. */
+        s_rewrite_sweep_owed = false;
+        return;
+    }
+    store_lock();
+    /* A change that waits for its apply sweeps there: s_slots still names
+     * the slots it replaced. */
+    if (!s_pending) {
+        s_rewrite_sweep_owed = false;
+        if (!store_sweep_behind()) fos_scene_store_sweep();
+        fos_slot_cache_clear(&s_slot_cache);
+    }
+    store_unlock();
 }
 
 esp_err_t fos_scenes_put_many(const char *json, size_t len, fos_scenes_source_t source)

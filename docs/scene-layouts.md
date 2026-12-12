@@ -688,8 +688,8 @@ same aspect) is drawn straight into the window at the window's size
 A scene that cannot start in a window is not tried again until the scenes
 change.
 
-**An ESP32 runs a few at once.** Each window is a scene running, its program,
-its JS apps' interpreters and its UI, beside the panel's buffers and the scene
+**An ESP32 runs a few at once.** Each window is a scene running, its app's
+interpreter and its UI, beside the panel's buffers and the scene
 in front, so where memory is short the host lets only so many run at once, the
 one in front included: `app_runtime.windowLimit`, by what the device leaves its
 scenes once the panel has its canvas and buffers (`memory.sceneMemoryBytes`):

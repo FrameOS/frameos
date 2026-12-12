@@ -170,6 +170,7 @@ let scenesJson = "[" & [
     """{"open": ["tests/scroller"], "pressCover": true}"""),
 ].join(",") & "]"
 
+# (The graphs among them run as the apps written of them, when they start.)
 let parsed = parseInterpretedScenes(scenesJson)
 setUploadedInterpretedScenes(parsed)
 setUploadedSceneOrder(@["tests/blue".SceneId, "tests/yellow".SceneId])
@@ -235,7 +236,7 @@ proc wheel(scene: FrameScene, x, y: int, notches: float) =
 
 proc scrolledY(sceneId: string): float32 =
   ## How far the box that scrolls in a scene's UI is scrolled.
-  let target = uiTarget(sceneId, 2, create = false)
+  let target = uiTarget(sceneId, InterpretedFrameScene(hosted[sceneId]).appNode.int, create = false)
   if target.isNil:
     return -1
   for r in target.regions:

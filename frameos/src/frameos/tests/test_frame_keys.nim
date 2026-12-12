@@ -13,6 +13,9 @@ import ../types
 import ../ui/events as ui_events
 import ../ui/layout
 
+# The node a scene's app is: where its UI is kept.
+let AppNode = mapSourceNodeId("app").int
+
 proc jsxScene(id, source: string, extra = "", events: seq[string] = @[]): JsonNode =
   let app = %*{"origin": "ui", "name": "ui", "category": "data", "version": "1.0.0", "fields": [],
     "output": [{"name": "image", "type": "image"}], "sources": {"app.tsx": source,
@@ -100,11 +103,9 @@ let scenes = %*[
     "backgroundColor": "#000000", "isLayout": true}}"""),
   jsxScene("keys/listed", listUi, """{"layout": {"sceneId": "keys/chrome"}}"""),
   jsxScene("keys/long", longListUi, """{"layout": {"sceneId": "keys/chrome"}}"""),
-  # A scene with its own button listener: its buttons are its own.
-  jsxScene("keys/own", listUi, """{"nodes": [{"id": "1", "type": "event", "data": {"keyword": "render"}},
-      {"id": "2", "type": "app", "data": {"keyword": "ui", "config": {}}},
-      {"id": "3", "type": "app", "data": {"keyword": "render/image", "config": {"placement": "stretch"}}},
-      {"id": "4", "type": "event", "data": {"keyword": "button"}}]}""")]
+  # A scene whose own code takes its buttons: they are its own.
+  jsxScene("keys/own", listUi & "\nexport function onEvent(app, context) { return context.event === 'button' }\n",
+    events = @["button"])]
 setUploadedInterpretedScenes(parseInterpretedScenes($scenes))
 resetInterpretedScenes()
 
@@ -165,7 +166,7 @@ proc button(scene: FrameScene, role: string, action = "press"): seq[string] =
 
 proc ringedText(sceneId: string): int =
   ## Which row is ringed in the scene's UI (node 2): 1, 2, 3; 0 for none.
-  let target = uiTarget(sceneId, 2, create = false)
+  let target = uiTarget(sceneId, AppNode, create = false)
   if target.isNil or target.input.ring == 0:
     return 0
   var row = 0
@@ -230,13 +231,13 @@ suite "the keys on a frame":
     check ringedText("keys/listed") == 3
     discard scene.button("next")
     check ringedText("keys/listed") == 0 # on to the layout's Start
-    check uiTarget("keys/chrome", 2).input.ring > 0
+    check uiTarget("keys/chrome", AppNode).input.ring > 0
     pass(scene).shot("layout-ringed")
     discard scene.button("primary")
     check layout.state{"menu"}.getStr() == "open"
     check scene.state{"pressed"}.getStr() == ""
     discard scene.button("next")
-    check ringedText("keys/listed") == 1 and uiTarget("keys/chrome", 2).input.ring == 0
+    check ringedText("keys/listed") == 1 and uiTarget("keys/chrome", AppNode).input.ring == 0
     check problems.len == 0
 
   test "next turns the page of a list in a layout before it goes on to the layout's chrome":
@@ -245,7 +246,7 @@ suite "the keys on a frame":
     let config = configOf()
     let scene = init("keys/long".SceneId, config, logger(config), %*{})
     discard pass(scene)
-    let target = uiTarget("keys/long", 2)
+    let target = uiTarget("keys/long", AppNode)
     var box = -1
     for r in target.regions:
       if r.scrollY > 0: box = r.key
@@ -258,14 +259,14 @@ suite "the keys on a frame":
     discard scene.button("next")
     discard pass(scene)
     check target.input.scrolled(box)[1] > 200 # a page, not the 10 px row 7 needed
-    check ringedText("keys/long") > 0 and uiTarget("keys/chrome", 2).input.ring == 0
+    check ringedText("keys/long") > 0 and uiTarget("keys/chrome", AppNode).input.ring == 0
     for _ in 1 .. 20:
-      if uiTarget("keys/chrome", 2).input.ring > 0:
+      if uiTarget("keys/chrome", AppNode).input.ring > 0:
         break
       discard scene.button("next")
       discard pass(scene)
     # The layout's bar only once the list is at its end, its last row seen.
-    check uiTarget("keys/chrome", 2).input.ring > 0
+    check uiTarget("keys/chrome", AppNode).input.ring > 0
     check target.input.scrolled(box)[1] == float32(20 * 40 - 290)
     discard scene.button("prev")
     discard scene.button("primary")

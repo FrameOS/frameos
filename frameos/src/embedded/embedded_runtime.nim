@@ -35,8 +35,8 @@ import frameos/tones
 from frameos/utils/memory import panelMemoryBytes, waitingTextDrops
 when defined(memProbe): import frameos/utils/memory
 import frameos/interpreter
+import frameos/slot_graphs
 import frameos/values
-import frameos/planner
 import frameos/js_runtime/runtime as jsRuntime
 import frameos/js_runtime/app_runtime
 import frameos/utils/svg_frames
@@ -939,6 +939,22 @@ proc setSceneCatalog*(indexJson: string): int =
   log(&"setSceneCatalog: {sceneCatalog.len} scene(s) available, default \"{defaultSceneId.get().string}\"")
   sceneCatalog.len
 
+# A graph is written as its app the first time it is read off its slot, and
+# the app takes its place there (slot_graphs.nim, docs/graph-to-app.md
+# "Written on a frame"); the firmware's scene store answers (fos_scenes.h).
+proc fos_scenes_graph_answer(key: uint32): cint {.importc, cdecl.}
+proc fos_scenes_graph_refused(key: uint32) {.importc, cdecl.}
+proc fos_scenes_rewrite(key: uint32, sceneId: cstring, json: cstring, len: csize_t): bool {.importc, cdecl.}
+
+proc slotGraphAnswer(key: uint32): SlotAnswer {.nimcall.} =
+  let answer = fos_scenes_graph_answer(key)
+  if answer in 0 .. ord(high(SlotAnswer)): SlotAnswer(answer) else: saNotNow
+proc slotGraphRefused(key: uint32) {.nimcall.} = fos_scenes_graph_refused(key)
+proc slotRewrite(key: uint32, sceneId, app: string): bool {.nimcall.} =
+  fos_scenes_rewrite(key, sceneId.cstring, app.cstring, app.len.csize_t)
+
+let boardSlots = SlotStore(answer: slotGraphAnswer, refused: slotGraphRefused, rewrite: slotRewrite)
+
 proc loadScene*(payload: string, alongside = false): bool =
   when defined(memProbe): memProbe("  >>> loadScene payload=" & $payload.len & "B")
   persistOwedSceneState()
@@ -957,10 +973,26 @@ proc loadScene*(payload: string, alongside = false): bool =
   ## corrupt scene cannot take the frame down permanently.
   # Its apps' files stay in its slot (sfHost): read again from there when an
   # interpreter starts.
-  let inputs = parseInterpretedSceneInput(payload, SceneFiles(kind: sfHost))
+  var inputs = parseInterpretedSceneInput(payload, SceneFiles(kind: sfHost))
   if inputs.len == 0:
     log("loadScene: payload contained no scene")
     return false
+  if inputs[0].app.len == 0 and inputs[0].nodes.len > 0:
+    let began = getMonoTime()
+    let app = slotGraphAsApp(inputs[0], payload, boardSlots)
+    let took = $(getMonoTime() - began).inMilliseconds & " ms"
+    if app.isNil:
+      # Its start says why on the panel (interpreter.graphAsApp).
+      if slotGraphNote.len > 0:
+        log("loadScene: \"" & inputs[0].id.string & "\" is a graph with no app: " & slotGraphNote)
+    else:
+      inputs[0] = app
+      if slotGraphNote.len == 0:
+        log("loadScene: \"" & app.id.string & "\" was a graph, its app written in " & took &
+          " (" & $slotGraphStoreMs & " in the store)")
+      else:
+        log("loadScene: \"" & app.id.string & "\" is a graph, run as its app from memory (" & took & "): " &
+          slotGraphNote)
   if alongside:
     addInterpretedSceneToCache(inputs[0])
     inc scenesLoadedCount
@@ -1213,22 +1245,10 @@ proc sceneRunning*(sceneIdText: string): bool =
   host.windowed and host.windows.hasKey(SceneId(sceneIdText))
 
 proc fos_nim_set_fusion_impl(enabled: cint) {.exportc, cdecl.} =
-  ## Test hook for the value-pipeline differential (docs/value-pipeline.md,
-  ## principle 4): with fusion off, every image edge falls back to a fully
-  ## materialized `Value` — and the panel must come out identical. Rendering the
-  ## same scene both ways and comparing the two previews is the on-hardware
-  ## version of the host harness, and the only way to check the claim against
-  ## the real decoders rather than a test seam.
-  ##
-  ## Plans are built when a scene loads, so the flag alone would not take
-  ## effect: drop the live scene and let the next render re-plan it.
-  let wanted = enabled != 0
-  if imageFusionEnabled == wanted:
-    return
-  imageFusionEnabled = wanted
-  host.dropScene()
-  host.renderRequested = true
-  log("image fusion " & (if wanted: "enabled" else: "disabled") & "; scene will re-plan")
+  ## The console's `set fusion 0|1` switched the graph's image planner, which
+  ## went with the graph's runtime: a scene is one app, offered the canvas to
+  ## draw into. Nothing to switch; the setting is the firmware's to drop.
+  discard enabled
 
 # ------------------------------------------------------------- the canvas
 #

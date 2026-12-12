@@ -140,7 +140,12 @@ void fos_animation_asked(fos_animation_t *a, int64_t start_us, int64_t asked_us)
 void fos_animation_scene_started(fos_animation_t *a, int64_t start_us, int64_t end_us)
 {
     if (!a->active) return;
-    int64_t took = end_us - start_us;
+    /* Only what of the start is inside the window: the switch loaded its
+     * scene (a slot read, a graph written as its app: seconds) before the
+     * frame that opens the window was logged. Counted whole, a 3.9 s load
+     * made the watch's Color cycling 36.8 fps against 20 (2026-12-10). */
+    int64_t from = start_us > a->logged_us ? start_us : a->logged_us;
+    int64_t took = end_us - from;
     if (took > 0 && a->logged_us != 0) a->started_us += took;
     a->next_due_us = end_us;
     a->wait_open = false; /* not one of the window's frames: what it asks for neither */

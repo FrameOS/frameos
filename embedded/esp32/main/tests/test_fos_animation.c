@@ -198,6 +198,25 @@ static void test_a_scene_start_is_not_a_frame(void)
     CHECK(fos_animation_take_stats(&a, at + 80 * MS, true, &stats), "the next summary");
     CHECK(stats.window_us == 80 * MS && stats.frames == 1, "has no start in it: %lld",
           (long long)stats.window_us);
+    /* A start that began before the window, with its scene's load (a graph
+     * written as its app: 3.9 s), counts from the window's start alone. The
+     * bench, 2026-12-10, the CrowPanel watch's Color cycling: 174 frames in
+     * 8.5 s said 36.8 fps. */
+    fos_animation_frame_done(&a, at, at + 80 * MS); /* the old scene's last frame */
+    at += 80 * MS;
+    int64_t switched = at;          /* cycle_start: the switch, then the load */
+    int64_t logged = at + 3900 * MS; /* the old scene's summary, after the load */
+    CHECK(fos_animation_take_stats(&a, logged, true, &stats), "the old scene's last frame");
+    fos_animation_scene_started(&a, switched, logged + 1270 * MS);
+    at = logged + 1270 * MS;
+    for (int i = 0; i < 174; i++) {
+        fos_animation_frame_done(&a, at, at + 15 * MS);
+        at += 50 * MS;
+    }
+    CHECK(fos_animation_take_stats(&a, at, true, &stats), "the new scene's summary");
+    CHECK(stats.window_us == 174 * 50 * MS, "the window is the frames', not less the load: %lld",
+          (long long)stats.window_us);
+    CHECK(stats.fps_x10 == 200, "20 fps: %u", stats.fps_x10);
     /* Outside animation a start is nobody's business here. */
     fos_animation_update(&a, false, 5.0, at + 1 * S);
     fos_animation_scene_started(&a, at + 1 * S, at + 3 * S);

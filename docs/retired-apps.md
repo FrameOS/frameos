@@ -2,7 +2,12 @@
 
 A built-in Nim app that gets a repo JavaScript replacement is deleted from the
 runtime in the same change, without anyone redeploying, re-editing a scene or
-noticing. `docs/retired-apps.json` lists them:
+noticing. `docs/retired-apps.json` lists them. (Since 2026.12.3 no runtime
+runs a built-in app as Nim at all: a graph is written as one app,
+[graph-to-app.md](graph-to-app.md), and a built-in keyword is a case in that
+converter. The list below is still how a stored scene and an older runtime
+are kept in step, and a keyword the converter stops writing is retired the
+same way.)
 
 | retired keyword | replacement | first runtime | why that runtime |
 |---|---|---|---|
@@ -103,11 +108,12 @@ judged as that release.
 - **Linux runtime:** a Pi updates itself (`auto_update`, the admin UI) and
   carries `scenes.json` forward without a redeploy. A scene deployed under the
   old release therefore still names the retired keyword. The Linux runtime
-  runs the replacement for such a node from a generated copy
-  (`frameos/src/frameos/retired_apps.nim`). For a retired render app in the
-  render flow, which is not rewritten there, the interpreter draws the
-  replacement's image onto the canvas itself. The ESP32 and the wasm preview
-  do not carry that copy.
+  gives such a graph the replacement from a generated copy before it is
+  written as its app (`frameos/src/frameos/retired_apps.nim`
+  `withRetiredApps`, asked by `graph_to_app.nim`): the node's keyword and
+  the app's entry, and for a retired render app in the render flow the same
+  two nodes the planes make of it (`render/image` fed by the replacement).
+  The ESP32 and the wasm preview do not carry that copy.
 
 ## Adding an entry
 
@@ -122,8 +128,9 @@ judged as that release.
    table (`retired-apps.gen.ts`) and the Linux fallback
    (`retired_apps_gen.nim`).
 5. Add a backend alembic migration that calls `retire_apps_in_scenes`.
-6. Delete the Nim app and regenerate the registries and catalogs (`make
-   apploaders`, `generate_apps_asset_nim.py`, `generateBuiltinApps.mjs`).
+6. Delete the built-in app's folder and its case in the converter
+   (`sceneGraphToApp.ts`), and regenerate the catalogs
+   (`generate_apps_asset_nim.py`, `generateBuiltinApps.mjs`).
 
 A change to a replacement's files needs the generator run again, since the
 cloud and the Linux fallback carry a copy. `test_retired_apps.py` fails until

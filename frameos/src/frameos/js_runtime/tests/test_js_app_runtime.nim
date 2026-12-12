@@ -694,6 +694,7 @@ suite "js app runtime":
     check payload["payloadCopies"].getBool()
     check payload["x"].getInt() == 1
     check payload["sleep"].getFloat() == 3.0 # setNextSleep shows in the same call
+    # (What the canvas and the target say is there when they are; repainting always is.)
     check payload["keys"].getStr() == "event,hasImage,payload,loopIndex,loopKey,nextSleep,round,repainting"
     # Nothing moved (the state the last call set was shown in it): all stay.
     payload = runtime.get(owner, configJson, context).asJson()
@@ -799,29 +800,6 @@ suite "js app runtime":
     let stackLogs = logged.filterIt("jsApp:error" in it{"event"}.getStr())
     check stackLogs.len == 1
     check "app.ts:3:" in stackLogs[0]{"stack"}.getStr()
-
-  test "an out of memory error that has no words of its own still says so":
-    # What QuickJS throws when the limit is reached with no room left for a
-    # string: an InternalError with no message and no stack. Which allocation
-    # is the one refused is a matter of bytes: a heap-budget test read
-    # "JavaScript error" the day the prelude left it 1,721 bytes (2026-12-10).
-    # One a script throws without a message is not one.
-    let config = testConfig()
-    for (code, oom) in [("throw Object.create(InternalError.prototype)", true), ("throw new InternalError()", false)]:
-      var logged: seq[JsonNode] = @[]
-      var logger = testLogger(config)
-      logger.log = proc(payload: JsonNode) =
-        logged.add(payload)
-      let scene = FrameScene(id: "tests/js-app-no-words".SceneId, frameConfig: config, state: %*{}, logger: logger)
-      let owner = AppRoot(nodeId: 17.NodeId, nodeName: "jsNoWords", scene: scene, frameConfig: config)
-      let context = ExecutionContext(scene: scene, event: "render", payload: %*{}, hasImage: false, loopIndex: 0, loopKey: ".", nextSleep: -1)
-      let runtime = newJsAppRuntime(category = "data", outputType = "text",
-        source = "export function get() { " & code & " }")
-      expect(JsAppError):
-        discard runtime.get(owner, %*{}, context)
-      let text = logged.mapIt($it).join(" ")
-      check text.contains("JS app get failed: out of memory") == oom
-      check text.contains("JS app get failed: JavaScript error") == not oom
 
   test "asset management bindings":
     let assetsDir = getTempDir() / "frameos-js-assets-test"

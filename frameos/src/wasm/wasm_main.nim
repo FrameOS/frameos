@@ -29,7 +29,6 @@ from frameos/js_runtime/app_runtime import keepAppMemoryAcrossProcesses, keptApp
   urlImagesOneARender
 import frameos/interpreter
 from frameos/layout_choice import chooseLayout
-import frameos/planner
 import frameos/utils/image as frameos_image
 import frameos/utils/memory
 import frameos/utils/dither
@@ -579,11 +578,10 @@ proc frameos_wasm_set_scene_state(sceneId: cstring, stateJson: cstring): bool {.
     false
 
 proc frameos_wasm_set_fusion(enabled: bool) {.exportc, cdecl.} =
-  ## The differential's kill switch, same contract as the device console's
-  ## `set fusion 0|1`: with fusion off every image edge falls back to the
-  ## materialized floor, and the rendered pixels must not change. Plans are
-  ## built at scene init, so call this before selecting the scene.
-  imageFusionEnabled = enabled
+  ## Switched the graph's image planner, which went with the graph's runtime
+  ## (as the device console's `set fusion 0|1`). Kept for the pages that
+  ## still call it; nothing to switch.
+  discard enabled
 
 proc frameos_wasm_set_embedded(enabled: bool) {.exportc, cdecl.} =
   ## Run as an ESP32 (memory.runsAsEmbedded): `app.frame.embedded` is true,

@@ -24,7 +24,16 @@ handlers run on taps and keys, and the scene's fields are what it reads from
 `app.state`, as in the graph it stands for.
 
 The scene says it is one app. Nothing takes a graph for one app by its
-shape: a scene with nodes is its nodes.
+shape: a scene with nodes is its nodes. The one exception is the converter's
+alone: a graph that is exactly the three nodes below is written as the scene
+it stands for ([graph-to-app.md](graph-to-app.md) "A graph that is one
+app"); no runtime and no plane looks at a graph's shape.
+
+**It is the only kind of scene a runtime runs.** Since 2026.12.3 a scene
+with nodes is written as such a scene wherever it is met, by `graphToApp`
+([graph-to-app.md](graph-to-app.md): the graph's nodes and edges as one app
+on the public API): by the planes for what they send, by a frame for what
+it holds, and by the runtime when a graph starts.
 
 ## The graph it stands for
 
@@ -54,18 +63,18 @@ nodes and gives the scene the three nodes it stands for (`sceneAppGraph`:
 the `render` event, the app, `render/image` stretched; one constant text in
 `frameos/src/frameos/scene_app.nim`). They are names: what a log line and the
 editor call the app and its picture. The scene is marked as one app
-(`ExportedInterpretedScene.oneApp`) and **stands on that app alone**:
-
-- it **has no program**: nothing is compiled at its start and no kit is
-  evaluated in its context;
-- **none of its graph is set up**: no edge is read, nothing is planned, and
-  no `render/image` app is made to draw it. Its start makes the one app.
+(`ExportedInterpretedScene.oneApp`) and **stands on that app alone**: its
+start makes the one app, and nothing else is set up. There is no program, no
+kit, no edge to read and nothing to plan, for this scene or any other: the
+compiler, the program and its natives, the node cache, the image planner and
+the built-in Nim apps a graph ran left the tree in 2026.12.3
+([graph-to-app.md](graph-to-app.md) "What went").
 
 Its render is `interpreter.runSceneApp`, which does what that graph did, in
 its order:
 
 1. the canvas is offered to the app as the place to draw (what the planner
-   gives the graph's one edge: a stretched picture is made in the live
+   gave the graph's one edge: a stretched picture is made in the live
    canvas, no second image);
 2. the app's `get()` runs. An app that throws, or returns no picture, gets
    its error painted over the canvas, with the `interpreter:setField:error`
@@ -79,31 +88,97 @@ its order:
    520 B of the ESP32 image.
 
 The log lines, the node ids in them and the debug profile's two node lines
-are those of the same scene written as its graph. `test_scene_app.nim` holds
-the two together: the scene as written against the same scene written as
-its graph, on that graph's program (pixels, log lines, the profile's lines
-whole; the error cases as a Pi and as an ESP32 run them), and every offline
-sample that is one app (97) against the graph it stands for.
+are those of the graph it stands for. `test_scene_app.nim` holds it: the
+scene as written draws what its app draws; written as the graph it stands
+for, which the runtime writes back as an app when it starts, it is the same
+picture, and so is every offline sample that is one app; an app that throws
+or returns no picture has its error painted and logged; the debug profile
+names the app and what draws it.
 
-### The apps-only build
+Only a scene that says `app` is read this way. A scene written as those
+three nodes is a graph, written as an app by the converter like any other:
+the runtime never looks at a graph's shape.
 
-Since nothing on that path reaches the graph, the runtime builds without
-one: `-d:frameosNoGraph` (`interpreter.GraphRuntime`). In that build a scene
-is an app or it does not start (`... is a node graph: this FrameOS runs only
-scenes that are one app`), and the compiler, the program and its natives,
-the node cache, the image planner and every built-in Nim app are not in it,
-because nothing calls them: the switch is a `when` at each call into the
-graph and fences no definition. No release is built so. It is the measure
-of `docs/greenfield.md` step 1.7 (the ESP32 image without the graph's
-runtime) and its guard: `test_scene_app_only.nim` is compiled so and renders
-every offline sample that is one app, so a change that makes a one-app scene
-reach into the graph again stops compiling there. An image:
-`FRAMEOS_EXTRA_NIM_FLAGS=-d:frameosNoGraph` to `ci_build_image.sh`.
+Until 2026.12.3 the runtime ran graphs too, and `-d:frameosNoGraph` built
+it without them (`docs/greenfield.md` step 1.7's measure and guard). Every
+build is that build now, and the switch is gone.
 
-Only a scene that says `app` is run this way. A scene written as those three
-nodes keeps its program like any graph: the runtime never looks at a graph's
-shape. An app's `execNode` / `getDataNode` do nothing on a scene that is one
-app (it has no node to name).
+### Where the app runs
+
+A scene's app runs in a QuickJS context of the scene's own
+(`js_runtime/runtime.nim`, `ensureSceneJs`), set up when the app first runs:
+
+- **Where there is room** (a Pi, an ESP32 with more than 8 MB of PSRAM, an
+  ordinary browser preview): in a QuickJS runtime of its own, with its own
+  heap, its scene's heap budget and its own garbage collector. A scene that
+  runs out of memory, or whose runtime an out-of-memory abort drops, takes
+  no other scene with it, which matters when several render together (a
+  layout, `<Scene>`s, windows).
+- **On an ESP32 with 8 MB of PSRAM or less** (and the preview simulating
+  one): in a context of its own, a realm with its own globals and
+  built-ins, in one runtime every scene shares. What its code does to
+  `globalThis` or `Array.prototype` no other scene sees, but the heap, the
+  budget and an out-of-memory abort are shared: after one, every scene in
+  the runtime sets itself up again on its next run.
+
+The context the shared runtime is made with goes to whichever scene needs
+one first, so an 8 MB board showing one scene pays for one runtime and one
+context; a context a scene had is never handed to another. A scene with no
+app (it draws its background) asks for neither.
+
+Measured on a 64-bit host: a runtime with its first context is 155 KB, one
+more context in it 40 KB. `deviceMemoryBytes` (utils/memory.nim) says which
+case a device is: the PSRAM heap's size on an ESP32
+(`fos_psram_total_bytes`), the simulated ceiling in the preview, 0 (plenty)
+on a Pi. A scene's runtime or context closes with the scene, and the
+garbage collector runs right after, so the next scene gets the memory.
+frame.json's `js` ceilings are applied to a live runtime in place.
+
+In its context the app is two things (`app_runtime.ensureReady`), after
+the app prelude, which is evaluated once a context:
+
+- its modules, named `#<key>/app.ts` (`modulePrefix`); error text has the
+  prefix taken off (`appText`), so it still reads `app.ts:12:3`;
+- an entry in the prelude's `__frameosApps` (`__frameosAddApp`): its module
+  namespace, the `app` object its functions are called with, the handlers
+  of its last UI (`jsx.nim` writes them there, not on a global).
+
+The bridge knows which app is calling from the env of the call
+(`withAppEnv`, which puts the caller's back: a `<Scene>` runs another
+scene's app inside this one's render), never from the context. An app's
+interpreter going (the release after a render on a frame that sleeps, a
+decode short of memory, an out-of-memory abort) is its scene's context
+going, and only while the app is not mid-call. A module stays in the
+context until the context goes (QuickJS does not unload one), so an app
+released alone (`releaseJsAppRuntime`) leaves only its entry. A layout the
+frame stops wearing closes its context (`interpreter.dropLayout`). An app
+with no interpreted scene around it (the app tests, a bare runtime in a
+test) gets a QuickJS of its own.
+
+While an app's module compiles on an ESP32 its runtime runs no collection
+(`holdCollections` / `releaseCollections` in `burrito.nim`, around the
+compile in `app_runtime.ensureReady`). What a compile allocates stays, so a
+pass in the middle of it walks the whole heap and frees nothing, and the
+first scene after a boot got two: QuickJS collects when the heap passes a
+threshold that starts at 256 KB and is half again the heap after each pass,
+and a start takes the heap through both. On a SenseCAP opening the
+Calculator in the Windows 98 desktop (2026-12-09, a collection counter on
+the debug render line, three starts a build, builds in turn) the passes
+came at 291 and 437 KB, 10.8 and 28.8 ms, and freed nothing; held, that
+first render is 1,716 → 1,662 ms and its compile 689 → 647 ms (builds
+without the counter: 1,710 → 1,664 ms). The threshold afterwards is what a
+pass would have left (half again the heap: 647 KB, 656 before) and never
+lower than the compile found it, so the hold takes passes away and adds
+none: QuickJS has no reader for its threshold, and the firmware's copy of
+quickjs.c gets one (`fos_js_gc_threshold`, the component's CMakeLists.txt).
+A switch to another scene later ran no pass before or after: the threshold
+is past its heap by then. Held only with 2 MB of render memory free and a
+heap under 1 MB: short of memory, or with a megabyte that may be garbage, a
+pass is worth what it frees. The image: +240 B.
+
+`tests/test_scene_runtimes.nim` (an 8 MB board's contexts counted) and
+`js_runtime/tests/test_scene_shared_js_apps.nim` (the app in its scene's
+context, both ways) hold it.
 
 The runtime's four readers of a scene's raw JSON ask `sceneNodes` /
 `sceneEdges` instead of `scene{"nodes"}`: the cloud's guard and the hub
@@ -111,7 +186,8 @@ client's check of a pushed set, the apt packages a setup installs, and the
 scene store's check for red permissions.
 
 Measured on the SenseCAP Indicator with #1241's build (2026-12-06, two
-builds alternating on one board): no program around the app is −2.8 ms on a
+builds alternating on one board, while a one-app scene still ran inside a
+program): no program around the app is −2.8 ms on a
 Calculator key (the 4.5 ms of the program's natives gone) and −90 ms on a
 scene start, about half of it the compile.
 
@@ -389,7 +465,9 @@ test or by the node of a scene written as a graph for it
 
 A new sample is written this way. The one that is still a graph runs a
 browser on a Raspberry Pi, which no app can do yet: a screenshot of a web
-page (Chromium Screenshot).
+page (Chromium Screenshot). No runtime runs a graph any more, and the
+converter refuses that node (docs/graph-to-app.md "What is not written"),
+so the sample does not run on this runtime: its scene says which node.
 
 Where a sample goes straight to a device, it goes as that device's runtime
 reads it: a plane's install is lowered at the push like any scene, the
@@ -463,12 +541,15 @@ the release with #1268). `runtime` in the corpus is what each is sent:
   the scene workspace's live preview. Without it a one-app scene draws
   blank there until the pinned release reads `app`.
 - **A frame with no plane** installs from the store's
-  `GET /api/store/scenes/<id>/scenes.json`. That route serves the graph
-  unless the caller says it reads the form (`?app=1`): the workspace, the
-  editors, the MCP tools, a backend's own store install, and a frame whose
-  runtime reads `app` (`scene_store_linux.storeScenesUrl`, the ESP32's
-  `fos_store.c`) ask for it as written; a frame from before, and an app from
-  before this, say nothing and get what they have always got.
+  `GET /api/store/scenes/<id>/scenes.json`. A runtime before 2026.12.3 says
+  nothing of itself there, and the route serves the graph unless the caller
+  says it reads the form (`?app=1`): the workspace, the editors, the MCP
+  tools and a backend's own store install ask for it as written; such a
+  frame, and an app from before this, get what they have always got. From
+  2026.12.3 a frame says which runtime it is (`?runtime=<version>`) and is
+  answered as a plane would send it (`scenesForFrame`): a scene that is one
+  app as it is written, and a graph as the app written from it
+  ([graph-to-app.md](graph-to-app.md) "Sent to a frame").
 - **A store zip** (`GET /api/store/scenes/<id>/download`) is saved by hand
   and imported anywhere, an older backend included, so it holds the graph
   too unless asked `?app=1` (`rebuildZipWithSceneOrigins`). A backend that

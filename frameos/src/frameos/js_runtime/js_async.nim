@@ -434,7 +434,7 @@ when jsAsyncOn:
           let value = callGlobalFunction(ctx, fnName, args)
           if JS_IsException(value) != 0:
             frameos_apps.logError(wait.owner, "async code failed: " &
-              runtime.appText(mappedJsExceptionDetails(ctx).message))
+              runtime.appText(jsExceptionDetails(ctx).message))
           elif said != nil:
             said[] = JS_ToBool(ctx, value) > 0
           JS_FreeValue(ctx, value)

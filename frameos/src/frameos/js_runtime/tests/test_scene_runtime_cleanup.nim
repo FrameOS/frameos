@@ -23,7 +23,6 @@ suite "scene runtime cleanup":
       id: "tests/cleanup-child".SceneId,
       logger: logger,
       sceneNodes: initTable[NodeId, FrameScene](),
-      sceneExportByNodeId: initTable[NodeId, ExportedScene]()
     )
     ensureSceneJs(child)
 
@@ -31,7 +30,6 @@ suite "scene runtime cleanup":
       id: "tests/cleanup-parent".SceneId,
       logger: logger,
       sceneNodes: initTable[NodeId, FrameScene](),
-      sceneExportByNodeId: initTable[NodeId, ExportedScene]()
     )
     ensureSceneJs(parent)
     parent.sceneNodes[1.NodeId] = child
@@ -55,7 +53,6 @@ suite "scene runtime cleanup":
         id: "tests/cleanup-leak".SceneId,
         logger: logger,
         sceneNodes: initTable[NodeId, FrameScene](),
-        sceneExportByNodeId: initTable[NodeId, ExportedScene]()
       )
       ensureSceneJs(scene)
       cleanupSceneRuntime(scene)
@@ -93,7 +90,6 @@ suite "scene runtime cleanup":
       logger: logger,
       appsByNodeId: initTable[NodeId, AppRoot](),
       sceneNodes: initTable[NodeId, FrameScene](),
-      sceneExportByNodeId: initTable[NodeId, ExportedScene]()
     )
     let runtime = newJsAppRuntime(
       category = "data",
@@ -114,10 +110,8 @@ suite "scene runtime cleanup":
     cleanupSceneRuntime(scene)
     check runtime.ready == false
 
-  test "a scene with no code of its own builds no runtime when it starts":
-    # Its program needs a context only when it first runs; init() builds one
-    # up front only for a scene with snippets, so that one that does not
-    # compile fails the scene there.
+  test "a scene with nothing in it builds no runtime when it starts":
+    # A context is built for a scene's app, when the app first runs.
     let config = FrameConfig(width: 4, height: 3, rotate: 0, scalingMode: "cover",
       saveAssets: %*false, assetsPath: "/tmp")
     let logger = testLogger()
@@ -125,16 +119,11 @@ suite "scene runtime cleanup":
     var uploaded = initTable[SceneId, ExportedInterpretedScene]()
     uploaded[sceneId] = ExportedInterpretedScene(
       name: "No JS",
-      backgroundColor: parseHtmlColor("#000000"),
+      backgroundColor: parseHtmlColor("#102030"),
       refreshInterval: 60.0,
       publicStateFields: @[],
-      nodes: @[
-        DiagramNode(id: 1.NodeId, nodeType: "event", data: %*{"keyword": "render"}),
-        DiagramNode(id: 2.NodeId, nodeType: "app",
-          data: %*{"keyword": "render/gradient", "config": {}})
-      ],
-      edges: @[DiagramEdge(id: 1.NodeId, source: 1.NodeId, sourceHandle: "next",
-        target: 2.NodeId, targetHandle: "prev", data: %*{})],
+      nodes: @[],
+      edges: @[],
       apps: %*{}
     )
     setUploadedInterpretedScenes(uploaded)
@@ -143,49 +132,51 @@ suite "scene runtime cleanup":
     let scene = InterpretedFrameScene(interpreter.init(sceneId, config, logger, %*{}))
     check scene.jsReady == false
     check scene.js.runtime == nil
+    # It draws its background.
+    let image = render(scene, ExecutionContext(scene: scene, event: "render", payload: %*{},
+      hasImage: true, image: newImage(4, 3), loopIndex: 0, loopKey: ".", nextSleep: -1))
+    check image[1, 1] == rgbx(0x10, 0x20, 0x30, 255)
+    check scene.jsReady == false
 
     setUploadedInterpretedScenes(initTable[SceneId, ExportedInterpretedScene]())
 
-  test "a torn-down scene evaluates its program again on demand":
+  test "a torn-down scene runs its app again on demand":
     # This is the invariant that makes evicting a scene's interpreter safe at
     # all. Under memory pressure an embedded frame drops other scenes' JS
-    # contexts to make room; the program then has to be evaluated again the
-    # next time the scene runs. If that stopped holding, eviction would turn
-    # into "the code node silently stops running", so it is asserted here.
+    # contexts to make room; the app then has to be compiled again the next
+    # time the scene runs. If that stopped holding, eviction would turn into
+    # "the scene silently stops drawing", so it is asserted here.
     let config = FrameConfig(width: 4, height: 3, rotate: 0, scalingMode: "cover",
       saveAssets: %*false, assetsPath: "/tmp")
     let logger = testLogger()
-    let sceneId = "tests/rebuild-code-fn".SceneId
-    let codeNode = DiagramNode(id: 2.NodeId, nodeType: "code",
-      data: %*{"codeArgs": [], "codeJS": "20 + 3"})
+    let sceneId = "tests/rebuild-app".SceneId
+    let source = "export function get(app) { frameos.setState('sum', (app.state.sum || 0) + 23); return frameos.canvas() }"
     var uploaded = initTable[SceneId, ExportedInterpretedScene]()
-    uploaded[sceneId] = ExportedInterpretedScene(
-      name: "Rebuild",
-      backgroundColor: parseHtmlColor("#000000"),
-      refreshInterval: 60.0,
-      publicStateFields: @[],
-      nodes: @[DiagramNode(id: 1.NodeId, nodeType: "event", data: %*{"keyword": "render"}), codeNode],
-      edges: @[],
-      apps: %*{}
-    )
+    for id, exported in buildInterpretedScenes(parseInterpretedSceneInputs($(%*[{"id": sceneId.string,
+        "name": "Rebuild", "app": "main", "nodes": [], "edges": [],
+        "settings": {"refreshInterval": 60, "backgroundColor": "#000000"},
+        "apps": {"main": {"sources": {"app.ts": source,
+          "config.json": $(%*{"name": "App", "category": "data", "output": [{"name": "image", "type": "image"}]})}}}}]),
+        SceneFiles(kind: sfResident))):
+      uploaded[id] = exported
     setUploadedInterpretedScenes(uploaded)
     resetInterpretedScenes()
 
     let scene = InterpretedFrameScene(interpreter.init(sceneId, config, logger, %*{}))
-    let context = ExecutionContext(scene: scene, event: "render", payload: %*{},
-      hasImage: false, loopIndex: 0, loopKey: ".", nextSleep: -1)
+    proc draw() =
+      discard render(scene, ExecutionContext(scene: scene, event: "render", payload: %*{},
+        hasImage: true, image: newImage(4, 3), loopIndex: 0, loopKey: ".", nextSleep: -1))
 
-    let before = scene.getDataNode(2.NodeId, context)
-    check before.asInt() == 23
+    draw()
+    check scene.state["sum"].getInt() == 23
     check scene.jsReady == true
 
     # What eviction does to a scene that is not currently running.
     cleanupSceneJs(scene)
     check scene.jsReady == false
-    check scene.programReady == false
 
-    let after = scene.getDataNode(2.NodeId, context)
-    check after.asInt() == 23
+    draw()
+    check scene.state["sum"].getInt() == 46
     check scene.jsReady == true
 
     setUploadedInterpretedScenes(initTable[SceneId, ExportedInterpretedScene]())

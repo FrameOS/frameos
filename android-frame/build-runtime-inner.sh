@@ -17,8 +17,6 @@ echo "== registry (android.frame)"
 # linked: the driver is one module of this binary, not a .so it dlopens.
 python3 tools/generate_driver_sources.py --config "$APP/frame-android.json" \
     --linked
-echo "== app loaders"
-python3 tools/makeapploaders.py
 echo "== quickjs $ABI"
 QJS="$WORK/quickjs-$ABI"
 # QuickJS is compiled outside this script, so the armv7 FPU choice has to be

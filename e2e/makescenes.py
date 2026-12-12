@@ -89,6 +89,20 @@ def apply_shard(files):
     print(f"Generating e2e scene shard {shard}/{shard_count}: {len(selected)} of {len(files)} scenes")
     return selected
 
+def whole_local_image_paths(scene, folder):
+    """A Local Image node's path that is not whole ("./assets/image.png") was
+    read from wherever the runtime was started. A frame runs the graphs it
+    holds as apps, and an app reads such a path from the frame's assets
+    folder (docs/graph-to-app.md "What differs"). Written whole, both read
+    the fixture's file."""
+    for node in scene.get('nodes') or []:
+        data = node.get('data') or {}
+        config = data.get('config') or {}
+        path = config.get('path')
+        if data.get('keyword') == 'data/localImage' and isinstance(path, str) and path and not os.path.isabs(path):
+            config['path'] = os.path.normpath(os.path.join(folder, path))
+    return scene
+
 if __name__ == '__main__':
     scenes_dir = Path('./scenes')
     generated_dir = Path('./generated')
@@ -131,6 +145,8 @@ if __name__ == '__main__':
     for file_path in files:
         with open(file_path, 'r') as file:
             scene = rewrite_fixture_urls(json.load(file), fixture_base_url)
+            # (The runtime is started in this folder: makesnapshots.py.)
+            scene = whole_local_image_paths(scene, os.getcwd())
             scene['id'] = file_path.stem
             scene['default'] = False
             scenes[file_path.stem] = scene

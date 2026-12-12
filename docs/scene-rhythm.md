@@ -1,7 +1,8 @@
 # Scenes inside scenes: each on its own schedule
 
-A split screen holds other scenes: each panel is a `scene` node pointing at a
-scene of its own. Before this, a frame had one render loop and one interval,
+A split screen holds other scenes: each panel is a scene of its own, drawn by
+a `<Scene>` (a graph's `scene` node is written as one since 2026.12.3,
+[graph-to-app.md](graph-to-app.md)). Before this, a frame had one render loop and one interval,
 and every pass ran every panel. A split of a 24 fps clock and an Unsplash photo
 either never ticked (the photo's interval won) or fetched a photo 24 times a
 second (the clock's did). `frameos/src/frameos/scene_rhythm.nim` is the
@@ -9,14 +10,14 @@ runtime side; this is what it does.
 
 ## The model
 
-- **A scene drawn through a scene node has its own due time:** its last due
+- **A scene drawn inside another has its own due time:** its last due
   run plus its `refreshInterval` (the state field every scene has,
   `refresh_interval.nim`, which a split panel's options can set), or plus the
   `nextSleep` that run set (`logic/nextSleepDuration`, `frameos.setNextSleep`).
   A panel's `nextSleep` is the panel's: it never reaches the frame.
-- **Every pass still starts at the top scene.** When it reaches a scene node
-  whose scene is not due, the node puts back the pixels that scene drew last
-  time and the scene does not run: no fetch, no decode, no JS.
+- **Every pass still starts at the top scene.** When it reaches a scene
+  that is not due, the pixels that scene drew last time are put back and the
+  scene does not run: no fetch, no decode, no JS.
 - **A scene in a hole comes back by its damage records where it has them.**
   A window on a desktop of three LCD buffers is drawn into whichever buffer
   is the back one, and what puts it back there is the buffer that holds its
@@ -50,13 +51,16 @@ runtime side; this is what it does.
 - **`<Scene wakes={false}>` does not.** It keeps its own due time and its
   copy, and runs when it is due on a pass something else asked for (the
   scene's own interval, a tap, another `<Scene>`): it is never what wakes the
-  frame, as a scene node inside a hand-built scene is not. `wakes` is the
-  tag's own word, like `id`, and no state of the scene drawn
-  (`SceneRhythm.quiet`, read where the props are, `soonestEmbedded`). It is
-  for a tile that may be late: a clock in a dashboard on e-paper that
+  frame. `wakes` is the tag's own word, like `id`, and no state of the scene
+  drawn (`SceneRhythm.quiet`, read where the props are, `soonestEmbedded`).
+  It is for a tile that may be late: a clock in a dashboard on e-paper that
   refreshes every five minutes.
-- **Any other scene keeps its own interval.** A scene node inside a hand-built
-  scene renders at most as often as that scene does.
+- **Any other scene keeps its own interval.** A scene node inside a scene
+  built by hand (a graph with scene nodes and no
+  `settings.splitScreenLayout`) renders at most as often as that scene does,
+  on every display: the app written of the graph draws it
+  `<Scene wakes={false}>`. A generated split follows its panels whatever
+  they say.
 
 A scene counts as due a little early: a tenth of its wait, at least 2 ms, at
 most a minute, plus 1.5 s on an ESP32 whose next pass is a second or more
@@ -121,10 +125,11 @@ would be free without them** (`availableRenderHeadroomBytes`), and on an
 ESP32-class device never more than **1 MiB**. A new copy also needs one
 contiguous block. A copy that does not fit is not taken (logged once as
 `render:rhythm:copyRefused`), and the scene is then *repainted* (below) on the
-passes where it is not due. A scene drawn into several cells in one pass (a
-split's "render all other cells") keeps one copy per cell, each found by its
-place on the canvas; a cell its last due run did not draw (the layout changed)
-loses its copy. Passes that reused or repainted something log one
+passes where it is not due. A graph's scene node that fills several cells (a
+split's "render all other cells") is a `<Scene>` in each: a scene of its own
+there, with its own state and its own copy. A copy is found by its place on
+the canvas; a cell its last due run did not draw (the layout changed) loses
+its copy. Passes that reused or repainted something log one
 `render:rhythm` line with how many of each (not on the ESP32).
 
 In practice, for what is left (a canvas that cannot be trusted, a hand-built
@@ -149,19 +154,19 @@ window sized) runs as due, because what its apps made last is the wrong shape.
 A due run on every pass of a drag stepped the SD card image through its folder
 (2026-11-16).
 
-The node store (PR #555, `frameos/node_store.nim`) is how a repaint becomes
-exact: a node cache that sees `repainting` should serve what it stored last
-time, whatever its age, instead of computing again. Nothing else in the
-runtime needs to change for that; `repainting` is the whole interface.
+`repainting` is the whole interface (`context.repainting` in an app): one
+that sees it shows what it showed last time, whatever its age, instead of
+computing again, as the helper a graph's Local Image is written with does.
 
 ## The ESP32's one-scene loader
 
 The firmware keeps one scene resident (`fos_scenes.c`, the lazy path). A split
-needs its panels resident too, or `interpreter.init` fails with "Scene node
-references unknown scene id". So when a scene node names a scene that is not
+needs its panels resident too. So when a `<Scene>` names a scene that is not
 resident, the interpreter asks `sceneLoader` (set by `embedded_runtime.nim`),
 which reads that one scene off its slot (`fos_scenes_read_scene_json`) and
 parses it alongside; a panel's own panels come the same way, at any depth.
+A scene the frame does not have is left empty, with a `scene:embed:unknown`
+log line.
 Every Nim entry point the firmware calls now catches `Exception`, not only
 `CatchableError`: with `--exceptions:goto` a root `Exception` escaping one
 poisoned the runtime (found on the E1004 with exactly that error).
@@ -175,7 +180,7 @@ bytes; a panel whose picture cannot be kept still says so once.
   interval as a floor, a panel's own `nextSleep`, panel options, state
   changes, fresh passes from the
   dispatcher, repaints without memory and the `repainting` flag, the budget,
-  one scene in several cells, nested splits, switching scenes, RGB565 copies,
+  a scene node in several cells, nested splits, switching scenes, RGB565 copies,
   the loader hook that brings an ESP32 split's panels in.
 - `embedded/esp32/main/tests/test_fos_events_dispatch.c`: which render
   origins are fresh on the ESP32.

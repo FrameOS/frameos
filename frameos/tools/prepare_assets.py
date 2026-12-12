@@ -28,6 +28,7 @@ MODULE_OUTPUTS = (
     Path("src/assets/fonts.nim"),
     Path("src/assets/repo_scenes.nim"),
     Path("src/assets/tz_aliases.nim"),
+    Path("src/assets/graph_to_app.nim"),
 )
 
 MODULE_SOURCE_FILES = (
@@ -35,6 +36,9 @@ MODULE_SOURCE_FILES = (
     Path("assets/compiled/fonts/Ubuntu-Regular.fosf"),
     Path("assets/compiled/tz/timezone_aliases.json"),
     Path("../repo/scenes"),
+    # The converter a frame runs on its own stored graphs
+    # (src/frameos/graph_to_app.nim): the planes' file, never a copy of it.
+    Path("../frontend/src/utils/sceneGraphToApp.ts"),
     Path("tools/generate_apps_asset_nim.py"),
     Path("tools/generate_compressed_asset_nim.py"),
     Path("tools/prepare_assets.py"),
@@ -372,6 +376,19 @@ def generate_asset_modules(project_root: Path) -> None:
             "timeZoneAliasesDeflated",
             "--output",
             "src/assets/tz_aliases.nim",
+        ],
+        [
+            python,
+            "tools/generate_compressed_asset_nim.py",
+            "--source-dir",
+            ".",
+            "--file",
+            "../frontend/src/utils/sceneGraphToApp.ts",
+            "--deflate-const",
+            "graphToAppDeflated",
+            "--code",
+            "--output",
+            "src/assets/graph_to_app.nim",
         ],
     )
 
