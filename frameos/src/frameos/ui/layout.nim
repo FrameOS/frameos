@@ -429,28 +429,6 @@ proc tagStyle(tag: string, text: var Text) =
   elif tag == "u": text.underline = true
   elif tag == "s": text.strike = true
 
-proc variant(classes, name: string): bool =
-  ## Whether `classes` has a `name:` variant (hover:, not group-hover:).
-  var at = classes.find(name & ":")
-  while at >= 0:
-    if at == 0 or classes[at - 1] in {' ', '\t', '\n', ':', '!'}:
-      return true
-    at = classes.find(name & ":", at + 1)
-
-proc hasClass(classes, name: string): bool =
-  var at = classes.find(name)
-  while at >= 0:
-    let stop = at + name.len
-    if (at == 0 or classes[at - 1] in Whitespace) and (stop == classes.len or classes[stop] in Whitespace):
-      return true
-    at = classes.find(name, at + 1)
-
-proc pointerClasses(classes: string): bool {.inline.} =
-  ## Classes the pointer can change: hover:, active:, group and group-hover:;
-  ## and focus:, which a tap on a field changes.
-  classes.contains("hover:") or classes.contains("active:") or classes.contains("group") or
-    classes.contains("focus:")
-
 proc addRuns(n: SvgNode, style: Text, into: UiNode, rootW, rootH: float32, depth: int,
     states: set[UiState]) =
   ## The text of an inline element and everything inside it, each run in the
@@ -466,7 +444,7 @@ proc addRuns(n: SvgNode, style: Text, into: UiNode, rootW, rootH: float32, depth
     box = initBox()
   tagStyle(n.tag, text)
   let classes = n.attr("class")
-  if classes.pointerClasses:
+  if cfPointer in classes.classFlags:
     into.pointer = true
   box.applyClasses(text, classes, rootW, rootH, states)
   if box.display != diNone:
@@ -653,26 +631,17 @@ proc selectRow(n: SvgNode): SvgNode =
 # class strings, and a toggle rebuilt a dozen nodes whose classes were read
 # again from the characters each time (~4 ms of a tap on an ESP32).
 type
-  ClassFlags = object
-    ## What build() asks of a class string besides its box: its pointer
-    ## classes, hover:, active: and group.
-    pointer, hover, active, group: bool
   ClassRead = object
     classes: string
     states: set[UiState]
     w, h: float32
     textIn, textOut: Text
     box: Box
-  ClassFlagsRead = object
-    classes: string
-    flags: ClassFlags
 
 # On the heap, made on first use: a global array is the ESP32's internal
 # .bss (--threads:off makes a threadvar a global), and these were 47 KB of
 # the 80 KB of internal RAM a frame has.
-var
-  classReads {.threadvar.}: seq[ClassRead]
-  classFlagReads {.threadvar.}: seq[ClassFlagsRead]
+var classReads {.threadvar.}: seq[ClassRead]
 
 proc readClasses(box: var Box, text: var Text, classes: string, w, h: float32, states: set[UiState]) =
   if classReads.len == 0:
@@ -688,16 +657,6 @@ proc readClasses(box: var Box, text: var Text, classes: string, w, h: float32, s
   box.applyClasses(text, classes, w, h, states)
   classReads[slot] = ClassRead(classes: classes, states: states, w: w, h: h, textIn: textIn,
     textOut: text, box: box)
-
-proc classFlags(classes: string): ClassFlags =
-  if classFlagReads.len == 0:
-    classFlagReads = newSeq[ClassFlagsRead](128)
-  let slot = hash(classes).int and classFlagReads.high
-  if classFlagReads[slot].classes.len > 0 and classFlagReads[slot].classes == classes:
-    return classFlagReads[slot].flags
-  result = ClassFlags(pointer: classes.pointerClasses, hover: classes.variant("hover"),
-    active: classes.variant("active"), group: classes.hasClass("group"))
-  classFlagReads[slot] = ClassFlagsRead(classes: classes, flags: result)
 
 proc build(n: SvgNode, inherited: Text, rootW, rootH: float32, depth: int,
     key: int, input: UiInput, groupHover: bool, prev: UiNode): UiNode =
@@ -727,12 +686,12 @@ proc build(n: SvgNode, inherited: Text, rootW, rootH: float32, depth: int,
   result.inherited = inherited
   result.inGroup = groupHover
   let flags = classFlags(classes)
-  result.pointer = flags.pointer
+  result.pointer = cfPointer in flags
   result.key = key
   result.fieldBox = n.attr("look") == "field"
-  result.hover = flags.hover
-  result.active = flags.active
-  result.group = flags.group
+  result.hover = cfHover in flags
+  result.active = cfActive in flags
+  result.group = cfGroup in flags
   for event in UiEvent:
     var id: float32
     # onInput is a field's onChange by another name, as in React.
