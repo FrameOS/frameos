@@ -1,9 +1,10 @@
 // What a scene needs of a frame (frontend/src/utils/sceneNeeds.ts): the
 // store's badges and screen filter, and what a frame's own store leaves out
 // (docs/scene-store.md "What a scene needs").
-import { readdirSync, readFileSync, existsSync } from "node:fs";
+import { readdirSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { readRepoScenes } from "../../../../../../frontend/scripts/repoScenes.mjs";
 import { sceneFitsFrame, sceneNeeds } from "../../../../../../frontend/src/utils/sceneNeeds";
 import {
   storeKindCountsOf,
@@ -13,7 +14,7 @@ import {
 import type { TemplateType } from "../../../../../../frontend/src/types";
 
 const samples = join(__dirname, "../../../../../../repo/scenes/samples");
-const needsOf = (name: string) => sceneNeeds(JSON.parse(readFileSync(join(samples, name, "scenes.json"), "utf8")));
+const needsOf = (name: string) => sceneNeeds(readRepoScenes(join(samples, name, "scenes.json")));
 
 describe("scene needs", () => {
   it("reads a fast screen from a refresh under a second, never for a layout", () => {

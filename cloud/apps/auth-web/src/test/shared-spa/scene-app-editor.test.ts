@@ -6,10 +6,11 @@
 // written, `app` and no nodes (sceneOutOfEditor). Every repo sample that
 // could be written as one app goes through it, written so here.
 
-import { readFileSync, readdirSync, existsSync } from 'node:fs'
+import { readdirSync, existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
+import { readRepoScenes } from '../../../../../../frontend/scripts/repoScenes.mjs'
 import { sanitizeScene } from '../../../../../../frontend/src/scenes/frame/frameLogic'
 import {
   graphIsSceneApp,
@@ -29,7 +30,7 @@ function samplesAsOneApp(): FrameScene[] {
     for (const folder of readdirSync(join(repoScenes, group))) {
       const path = join(repoScenes, group, folder, 'scenes.json')
       if (!existsSync(path)) continue
-      for (const scene of JSON.parse(readFileSync(path, 'utf8')) as FrameScene[]) {
+      for (const scene of readRepoScenes(path) as FrameScene[]) {
         if (sceneAppKey(scene)) {
           found.push(scene)
           continue

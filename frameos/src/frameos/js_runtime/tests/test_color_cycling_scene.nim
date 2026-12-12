@@ -15,6 +15,7 @@ import frameos/utils/memory
 import frameos/utils/svg_frames
 import frameos/types
 import frameos/values
+import ../../tests/repo_scenes
 
 const
   Repo = currentSourcePath().parentDir() / ".." / ".." / ".." / ".." / ".."
@@ -22,7 +23,7 @@ const
   Scenes = ["falls", "harbor", "rain", "snow", "aurora", "campfire"]
 
 let
-  sample = parseJson(readFile(SamplePath))[0]
+  sample = repoScenes(SamplePath)[0]
   app = sample["apps"]["colorCycling"]
 
 proc testLogger(config: FrameConfig): Logger =

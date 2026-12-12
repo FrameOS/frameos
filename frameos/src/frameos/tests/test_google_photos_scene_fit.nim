@@ -6,6 +6,7 @@ import ../utils/app_images
 import ../utils/image
 import ../utils/http_client
 import ../js_runtime/app_runtime
+import ./repo_scenes
 
 # The Google Photos sample scene's Fit field, through the interpreter
 # (issue #695). The app's fitMode alone did nothing: render/image drew the
@@ -56,7 +57,7 @@ proc logger(config: FrameConfig): Logger =
   logger
 
 proc renderSample(state: JsonNode): Image =
-  let inputs = parseInterpretedSceneInputs(readFile(ScenePath))
+  let inputs = parseInterpretedSceneInputs($repoScenes(ScenePath))
   var uploaded = initTable[SceneId, ExportedInterpretedScene]()
   for id, exported in buildInterpretedScenes(inputs):
     uploaded[id] = exported

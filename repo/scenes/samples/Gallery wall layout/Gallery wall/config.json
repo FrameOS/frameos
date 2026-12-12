@@ -1,0 +1,13 @@
+{
+  "name": "Gallery wall",
+  "category": "data",
+  "description": "The scene hangs on a wall in a thin dark frame with a white mat, with a small museum label beside it.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ]
+}

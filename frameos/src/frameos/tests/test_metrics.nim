@@ -55,6 +55,29 @@ suite "metrics loop":
     foldDisplayBattery(0)
     check takeDisplayBattery() == some((percent: 100, onBattery: true))
 
+  test "a sample says what the budgeted stores hold":
+    # The runner's pixie caches and the admin page's recent logs fill to their
+    # budgets over a frame's first dozen rounds of its scenes; a soak tells
+    # that from a leak by these (tools/frame-bench, Cloud-5 2026-12-11).
+    setMetricsHooksForTest(
+      readFileHook = proc(path: string): string {.gcsafe, nimcall.} = "0 0 0 1/1 1\n",
+      cpuUsageHook = proc(interval: float): float {.gcsafe, nimcall.} = 1.0,
+      sleepHook = proc(ms: int) {.gcsafe, nimcall.} = discard,
+      memoryUsageHook = proc(): tuple[total, used: int64, percentage: float] {.gcsafe, nimcall.} =
+        (2000'i64, 1000'i64, 50.0),
+      openFileDescriptorsHook = proc(): int {.gcsafe, nimcall.} = 3
+    )
+    noteRenderCacheBytes(9_000_000)
+    noteRecentLogBytes(1_500_000)
+    logMetricsNow()
+    let (ok, payload) = logChannel.tryRecv()
+    check ok
+    let sample = logJson(payload)
+    check sample["renderCacheBytes"].getInt() == 9_000_000
+    check sample["recentLogBytes"].getInt() == 1_500_000
+    noteRenderCacheBytes(0)
+    noteRecentLogBytes(0)
+
   test "disabled interval logs disabled state and skips samples":
     # The disabled sampler dozes MetricsDisabledPollMs (a minute) between
     # looks at its interval; with the real sleep this one test was 60 s of

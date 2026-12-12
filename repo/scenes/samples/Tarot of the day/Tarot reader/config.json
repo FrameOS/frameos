@@ -1,0 +1,62 @@
+{
+  "name": "Tarot reader",
+  "category": "data",
+  "description": "Draws, paints and reads the day's card.",
+  "version": "1.0.0",
+  "fields": [
+    {
+      "name": "deck",
+      "label": "Deck",
+      "type": "select",
+      "value": "nouveau",
+      "options": [
+        "nouveau",
+        "marseille",
+        "celestial",
+        "botanical"
+      ]
+    },
+    {
+      "name": "focus",
+      "label": "Read for",
+      "type": "select",
+      "value": "the day ahead",
+      "options": [
+        "the day ahead",
+        "work and projects",
+        "friends and love",
+        "creativity"
+      ]
+    },
+    {
+      "name": "textModel",
+      "label": "Text model",
+      "type": "string",
+      "value": "gpt-6.1-terra"
+    },
+    {
+      "name": "imageModel",
+      "label": "Image model",
+      "type": "select",
+      "value": "gpt-image-2",
+      "options": [
+        "gpt-image-2",
+        "gpt-image-1.5",
+        "gpt-image-1"
+      ]
+    }
+  ],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": [
+    "assets",
+    "assets-write"
+  ],
+  "settings": [
+    "openAI"
+  ]
+}

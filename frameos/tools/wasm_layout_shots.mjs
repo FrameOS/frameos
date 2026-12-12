@@ -26,6 +26,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { deflateSync } from 'node:zlib'
+import { readRepoScenes } from '../../frontend/scripts/repoScenes.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const [wasmDirArg, specArg, outArg] = process.argv.slice(2)
@@ -65,13 +66,8 @@ const wasmBinary = await readFile(join(wasmDir, 'frameos.wasm'))
 const { default: createFrameOS } = await import(pathToFileURL(join(wasmDir, 'frameos.js')).href)
 await mkdir(outDir, { recursive: true })
 
-async function samplesScenes(names) {
-  const scenes = []
-  for (const name of names) {
-    const file = join(root, 'repo', 'scenes', 'samples', name, 'scenes.json')
-    scenes.push(...JSON.parse(await readFile(file, 'utf8')))
-  }
-  return scenes
+function samplesScenes(names) {
+  return names.flatMap((name) => readRepoScenes(join(root, 'repo', 'scenes', 'samples', name, 'scenes.json')))
 }
 
 // A PNG of RGBA pixels: no dependency for one file format.

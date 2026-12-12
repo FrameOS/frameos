@@ -1,0 +1,28 @@
+{
+  "name": "Snake",
+  "category": "data",
+  "description": "Snake, in chunky pixels: eat the fruit, grow longer and never bite yourself or the walls.",
+  "version": "1.0.0",
+  "fields": [],
+  "events": [
+    "pointerDown",
+    "pointerMove",
+    "pointerUp",
+    "pointerCancel",
+    "keyDown",
+    "keyUp",
+    "gpio",
+    "button",
+    "back",
+    "forward",
+    "open",
+    "close"
+  ],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": []
+}

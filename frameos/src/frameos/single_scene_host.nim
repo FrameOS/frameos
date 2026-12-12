@@ -386,15 +386,20 @@ proc openInLayout(host: SingleSceneHost, sceneId: SceneId): bool =
     if id.kind == JString and id.str == sceneId.string:
       return true
 
-proc keepsInWindow*(host: SingleSceneHost, sceneId: SceneId): bool =
-  ## Whether a scene the frame leaves stays running, for a window: always
-  ## where there is no limit, as on a Pi; where only a few run at once
-  ## (app_runtime.windowLimit), while the desktop around it has it open, and
-  ## never where only one does: the scene in front takes that place. Kept
-  ## there, a reTerminal E1004 (one at a time) ran the scene it left beside
-  ## the next one while that came off flash, and ran out of memory (2026-11-19).
+proc keepsInWindow*(host: SingleSceneHost, sceneId: SceneId, coming = SceneId("")): bool =
+  ## Whether a scene the frame leaves for `coming` stays running, for a
+  ## window: always where there is no limit, as on a Pi; where only a few run
+  ## at once (app_runtime.windowLimit), while the desktop around it has it
+  ## open; and where only one does, only while what comes is a built-in scene,
+  ## which takes no place (makeRoom): the scene in front takes the one place.
+  ## Kept there, a reTerminal E1004 (one at a time) ran the scene it left
+  ## beside the next one while that came off flash, and ran out of memory
+  ## (2026-11-19). Not kept under the frame page, the scene went aside as
+  ## `covered` and its window on the desktop started it a second time (the
+  ## Scene store twice on the Advance 7.0", 400 KB of PSRAM, 2026-12-11).
   let limit = windowLimit()
-  limit <= 0 or limit >= 2 and host.openInLayout(sceneId)
+  limit <= 0 or host.openInLayout(sceneId) and
+    (limit >= 2 or isBuiltInScene(coming.string))
 
 proc desktopShown(host: SingleSceneHost): bool =
   ## The frame's scene wears a desktop: a layout with scenes open.
@@ -472,6 +477,10 @@ proc windowScene(host: SingleSceneHost, sceneId: SceneId): FrameScene =
   ## (runner.nim windowScene).
   if host.sceneId == some(sceneId) and not host.scene.isNil:
     return host.scene
+  if not host.covered.isNil and host.covered.id == sceneId:
+    # The scene a built-in one opened over, kept aside for its way back:
+    # that instance, never a second one beside it.
+    return host.covered
   result = host.windows.getOrDefault(sceneId, nil)
   if isBuiltInScene(sceneId.string) and not result.isNil and not result.state{"away"}.getBool():
     result = nil
@@ -561,7 +570,7 @@ proc makeCurrent*(host: SingleSceneHost, sceneId: SceneId, drop = true) =
     # the photos a sidecar graded.
     clearRenderPaletteOverride()
     clearGradedImages()
-  if drop and host.windowed and (windowLimit() <= 0 or not host.scene.isNil and host.keepsInWindow(host.scene.id)):
+  if drop and host.windowed and (windowLimit() <= 0 or not host.scene.isNil and host.keepsInWindow(host.scene.id, sceneId)):
     if host.sceneId != some(sceneId):
       # Room for the scene left and the one coming, where only so many run at
       # once: the window kept longest ago goes now, not once the next scene

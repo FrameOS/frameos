@@ -13,6 +13,7 @@ import ../js_runtime/app_runtime
 import ../scene_rhythm
 import ../types
 import ../channels
+import ./repo_scenes
 
 const Samples = currentSourcePath().parentDir() / ".." / ".." / ".." / ".." / "repo" / "scenes" / "samples"
 
@@ -78,7 +79,7 @@ suite "the Book highlights scene":
       loopKey: ".", nextSleep: -1))
 
   proc load(config: FrameConfig, state = %*{}): FrameScene =
-    setUploadedInterpretedScenes(parseInterpretedScenes($(%*[parseFile(Samples / "Book highlights" /
+    setUploadedInterpretedScenes(parseInterpretedScenes($(%*[repoScenes(Samples / "Book highlights" /
       "scenes.json")[0]])))
     resetInterpretedScenes()
     logger.frameConfig = config
@@ -108,7 +109,7 @@ suite "the Book highlights scene":
     if problems.len > 0: echo problems
 
   test "is the Book highlights scene, a sample with an icon and a category, that only reads files":
-    let scene = parseFile(Samples / "Book highlights" / "scenes.json")[0]
+    let scene = repoScenes(Samples / "Book highlights" / "scenes.json")[0]
     check scene["id"].getStr() == "book-highlights"
     check scene["settings"]["icon"].getStr().len > 0
     check scene["settings"]["category"].getStr() == "Notes & tools"

@@ -1,0 +1,13 @@
+{
+  "name": "Polaroid",
+  "category": "data",
+  "description": "A print with a wide white border: the scene is the photo, and its name is written along the bottom.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ]
+}

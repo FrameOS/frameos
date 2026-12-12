@@ -1,0 +1,20 @@
+{
+  "name": "Files",
+  "category": "data",
+  "description": "The frame's files (on a frame with a TF card, the card and its internal storage): folders, pictures and videos as thumbnails or a list, a picture on the whole screen with a swipe to the next, a video played there (on a Raspberry Pi), new folders, upload and download where the frame is shown on a computer (the browser preview), and where you were kept for next time. On a desktop it takes the desktop's look.",
+  "version": "1.7.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": [
+    "assets",
+    "assets-write"
+  ],
+  "events": [
+    "back"
+  ]
+}

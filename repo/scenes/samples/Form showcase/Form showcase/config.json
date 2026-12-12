@@ -1,0 +1,14 @@
+{
+  "name": "Form showcase",
+  "category": "data",
+  "description": "Every form control on one touch screen, from text and passwords to lists, switches and sliders, with an on-screen keyboard.",
+  "version": "1.3.1",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": []
+}

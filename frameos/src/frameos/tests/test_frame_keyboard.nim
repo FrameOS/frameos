@@ -15,6 +15,7 @@ import ../js_runtime/app_runtime
 import ../ui/events as ui_events
 import ../ui/layout
 import ../ui/keyboard
+import ./repo_scenes
 
 const
   Samples = currentSourcePath().parentDir() / ".." / ".." / ".." / ".." / "repo" / "scenes" / "samples"
@@ -140,7 +141,7 @@ proc panel(id, hex: string, layout: string): JsonNode =
       {"id": "2", "type": "app", "data": {"keyword": "render/color", "config": {"color": hex}}}],
     "edges": [{"id": "1", "source": "1", "sourceHandle": "next", "target": "2", "targetHandle": "prev"}]}
 
-let win98 = parseFile(Samples / "Windows 98 layout" / "scenes.json")[0]
+let win98 = repoScenes(Samples / "Windows 98 layout" / "scenes.json")[0]
 doAssert win98["id"].getStr() == Win98
 let scenes = %*[
   jsxScene("tests/bars", barsLayout, """{"settings": {"execution": "interpreted", "refreshInterval": 600,

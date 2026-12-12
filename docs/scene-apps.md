@@ -130,7 +130,8 @@ The 169 scenes under `repo/scenes`, and the playground's Welcome, are graphs.
 with their tests and how each kind of node is written in an app. A new sample
 is a graph until it lands. The tests of this form write the samples that are
 exactly the graph above as one app themselves
-(`frameos/src/frameos/tests/one_app_samples.nim`).
+(`frameos/src/frameos/tests/one_app_samples.nim`). In the repo a sample's apps
+are files beside its `scenes.json` (`repo/README.md`), in either form.
 
 Where a sample goes straight to a device, it goes as that device's runtime
 reads it: a plane's install is lowered at the push like any scene, the

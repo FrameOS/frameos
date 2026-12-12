@@ -1,0 +1,20 @@
+{
+  "name": "Fonts",
+  "category": "data",
+  "description": "The fonts this frame has, a page at a time with each name in its own face, a specimen of the one you pick, and Get fonts: a catalog of fonts (Google Fonts and FrameOS's own) the frame downloads into its fonts folder by itself. On an ESP32 the fonts are the ones on its SD card, each read where it lies.",
+  "version": "1.1.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "events": [
+    "back"
+  ],
+  "permissions": [
+    "assets",
+    "assets-write"
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "name": "Clock",
+  "category": "data",
+  "description": "An analog clock with a ticking second hand and the date.",
+  "version": "1.1.0",
+  "fields": [
+    {
+      "name": "at",
+      "label": "Time to show (empty: now)",
+      "type": "string",
+      "value": ""
+    }
+  ],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": []
+}

@@ -1,0 +1,18 @@
+{
+  "name": "Life counter",
+  "category": "data",
+  "description": "A table-top life counter for 2 to 4 players: tap a half to lose or gain a life, hold for five, the top row turned to face across the table, and dice (d6, two d6, d20, a coin). The game is kept.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": [],
+  "events": [
+    "keyDown",
+    "back"
+  ]
+}

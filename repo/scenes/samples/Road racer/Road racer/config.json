@@ -1,0 +1,28 @@
+{
+  "name": "Road racer",
+  "category": "data",
+  "description": "A pseudo-3D race against the clock drawn in the 8-bit palette mode: curves, hills, traffic and checkpoints, for touch, keys and GPIO buttons.",
+  "version": "1.0.0",
+  "fields": [],
+  "events": [
+    "pointerDown",
+    "pointerMove",
+    "pointerUp",
+    "pointerCancel",
+    "keyDown",
+    "keyUp",
+    "gpio",
+    "button",
+    "back",
+    "forward",
+    "open",
+    "close"
+  ],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": []
+}

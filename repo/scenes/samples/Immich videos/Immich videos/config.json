@@ -1,0 +1,17 @@
+{
+  "name": "Immich videos",
+  "category": "data",
+  "description": "Plays random videos from a self-hosted Immich server (the whole library, an album or the favorites) with the key from the frame's Immich settings; a tap skips to the next.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": [],
+  "settings": [
+    "immich"
+  ]
+}

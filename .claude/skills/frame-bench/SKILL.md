@@ -162,7 +162,13 @@ backend's `serverApiKey` bearer), SSH for the rest (`restart` is
   in `resp.boot.first_render_ms`. **Memory** is RAM and the runtime's RSS
   (`mem.idle.ram_available`, `mem.process.rss`, `mem.bench.process_peak_rss`),
   never scored against PSRAM; a soak flags a resident set that rises every
-  round. A crash is the service ending badly (a core dump, a kill, a non-zero
+  round once the runtime's budgeted stores have stopped filling (its pixie
+  caches and recent logs: `renderCacheBytes` + `recentLogBytes` of a metrics
+  sample the soak asks for with `event metrics`; a rise while they fill is
+  `rss_warming`, a note). They fill over a Pi's first fifteen rounds of its
+  scenes (Cloud-5: +1 to +2.5 MB a round, then flat), which five rounds read
+  as a leak before runtimes said it. A falling `ramAvailable` there is the
+  system's (the journal lives in /run, a tmpfs), a note. A crash is the service ending badly (a core dump, a kill, a non-zero
   exit, systemd's watchdog, the OOM killer); a restart that was asked for (a
   push, `restart`) ends `Deactivated successfully` and is none.
 - One SSH connection carries every call (`ControlMaster`): a burst of fresh

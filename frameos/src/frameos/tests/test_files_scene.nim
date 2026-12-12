@@ -14,6 +14,7 @@ import ../ui/theme
 import ../file_transfer_hooks
 import ../file_transfer_preview
 import ../channels
+import ./repo_scenes
 
 const Samples = currentSourcePath().parentDir() / ".." / ".." / ".." / ".." / "repo" / "scenes" / "samples"
 # The header's Reload button on an 800x480 frame, left of the grid and list toggles.
@@ -85,7 +86,7 @@ suite "the Files scene":
     scene.send("swipe", %*{"x": 400, "y": 240, "direction": direction, "pointerId": 0, "pointerType": "touch"})
 
   proc load(config: FrameConfig): FrameScene =
-    setUploadedInterpretedScenes(parseInterpretedScenes($(%*[parseFile(Samples / "Files" /
+    setUploadedInterpretedScenes(parseInterpretedScenes($(%*[repoScenes(Samples / "Files" /
       "scenes.json")[0]])))
     resetInterpretedScenes()
     logger.frameConfig = config
@@ -94,7 +95,7 @@ suite "the Files scene":
   proc spot(scene: FrameScene): JsonNode = scene.state{"spot"}
 
   test "is the Files scene, under the id the desktops find it by":
-    let scene = parseFile(Samples / "Files" / "scenes.json")[0]
+    let scene = repoScenes(Samples / "Files" / "scenes.json")[0]
     check scene["id"].getStr() == "asset-browser"
     check scene["name"].getStr() == "Files"
     check parseFile(Samples / "Files" / "template.json")["name"].getStr() == "Files"
@@ -262,10 +263,10 @@ suite "the Files scene":
     for (folder, id, page, view) in [
         ("Windows 98 layout", "layout-windows-98", rgbx(0xc0, 0xc0, 0xc0, 255), "grid"),
         ("macOS layout", "layout-macos", rgbx(0xec, 0xec, 0xec, 255), "list")]:
-      var files = parseFile(Samples / "Files" / "scenes.json")[0]
+      var files = repoScenes(Samples / "Files" / "scenes.json")[0]
       files["layout"] = %*{"sceneId": id}
       setUploadedInterpretedScenes(parseInterpretedScenes($(%*[files,
-        parseFile(Samples / folder / "scenes.json")[0]])))
+        repoScenes(Samples / folder / "scenes.json")[0]])))
       resetInterpretedScenes()
       logger.frameConfig = config
       let scene = init("asset-browser".SceneId, config, logger, %*{})

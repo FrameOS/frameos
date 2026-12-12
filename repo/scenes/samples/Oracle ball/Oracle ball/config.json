@@ -1,0 +1,9 @@
+{
+  "name": "Oracle ball",
+  "category": "data",
+  "description": "A fortune-telling ball: ask a question and shake the frame (its accelerometer), turn it face down and back, tap it or press a key, and an answer floats up in its window.",
+  "version": "1.0.0",
+  "fields": [],
+  "events": ["shake", "orientation", "tap", "button", "keyDown"],
+  "output": [{ "name": "image", "type": "image" }]
+}

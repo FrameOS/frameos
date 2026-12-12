@@ -1,0 +1,13 @@
+{
+  "name": "Rainbow Clock JSX",
+  "category": "data",
+  "description": "Draws a configurable rainbow analog clock as an ESP32-safe JSX image.",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": []
+}

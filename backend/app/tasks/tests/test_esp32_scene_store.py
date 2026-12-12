@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from app.utils.repo_scenes import packed_scenes_text
+
 # Runs embedded/esp32/main/tests/test_fos_scene_store.c: the per-scene store on
 # /state (embedded/esp32/README.md "Scene storage"). The module is pure C and
 # cJSON; cJSON is ESP-IDF's copy, and without an IDF checkout the host build is
@@ -93,7 +95,13 @@ def test_what_the_index_keeps_is_read_off_every_sample_scene(tmp_path: Path):
         text=True,
     )
     assert compile_result.returncode == 0, compile_result.stderr
-    samples = sorted(str(path) for path in SAMPLES_DIR.glob("*/scenes.json"))
+    # As a board is sent them, their apps' files in them.
+    samples = []
+    for path in sorted(SAMPLES_DIR.glob("*/scenes.json")):
+        packed = tmp_path / path.parent.name / "scenes.json"
+        packed.parent.mkdir()
+        packed.write_text(packed_scenes_text(path), encoding="utf-8")
+        samples.append(str(packed))
     assert len(samples) > 50
     result = subprocess.run([str(binary), *samples], capture_output=True, text=True, timeout=120)
     assert result.returncode == 0, result.stdout + result.stderr

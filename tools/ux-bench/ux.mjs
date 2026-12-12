@@ -18,6 +18,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFile
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { deflateSync } from 'node:zlib'
+import { readRepoScenes } from '../../frontend/scripts/repoScenes.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const repoRoot = process.env.UX_REPO || resolve(here, '../..') // UX_REPO: another checkout's samples
@@ -65,7 +66,7 @@ function loadSamples() {
       if (!existsSync(file)) continue
       let scenes
       try {
-        scenes = JSON.parse(readFileSync(file, 'utf-8'))
+        scenes = readRepoScenes(file)
       } catch {
         continue
       }

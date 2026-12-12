@@ -1,0 +1,20 @@
+{
+  "name": "Hacker News",
+  "category": "data",
+  "description": "A Hacker News reader in the site's look: stories, threads with collapsible replies and user pages, by touch, mouse, keyboard or a frame's buttons.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "events": [
+    "back",
+    "forward",
+    "button",
+    "keyDown"
+  ],
+  "permissions": []
+}

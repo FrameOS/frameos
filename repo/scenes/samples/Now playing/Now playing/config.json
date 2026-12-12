@@ -1,0 +1,21 @@
+{
+  "name": "Now playing",
+  "category": "data",
+  "description": "A music player to tap and drag through, with made-up tracks. It plays no sound.",
+  "version": "1.2.0",
+  "fields": [
+    {
+      "name": "at",
+      "label": "Time to show (empty: now)",
+      "type": "string",
+      "value": ""
+    }
+  ],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": []
+}

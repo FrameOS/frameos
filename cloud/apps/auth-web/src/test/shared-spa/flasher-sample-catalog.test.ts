@@ -6,6 +6,7 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { readRepoScenes } from "../../../../../../frontend/scripts/repoScenes.mjs";
 import {
   compareFlasherCategories,
   flasherSampleFile,
@@ -46,7 +47,7 @@ function repoSamples(): FlasherSampleSource[] {
     const dir = join(repoRoot, "repo", "scenes", shelf);
     for (const entry of readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.isDirectory())) {
       const meta = JSON.parse(readFileSync(join(dir, entry.name, "template.json"), "utf8"));
-      const scenes = JSON.parse(readFileSync(join(dir, entry.name, String(meta.scenes ?? "./scenes.json")), "utf8"));
+      const scenes = readRepoScenes(join(dir, entry.name, String(meta.scenes ?? "./scenes.json")));
       // As cloud-frontend/build.mjs reads them.
       sources.push({
         name: entry.name,

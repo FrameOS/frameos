@@ -76,12 +76,9 @@ proc listenForLogThread(connectionsState: ConnectionsState) {.thread.} =
   while true:
     let (success, payload) = logBroadcastChannel.tryRecv()
     if success:
-      var uiLog = toUiLog(payload)
-      # Serialise for the admin sockets BEFORE the store: storeUiLog hands the
-      # node to the deque the HTTP workers read, and from then on this thread
-      # has no business with it (state.nim).
+      var uiLog = toUiLogEntry(payload)
       let message =
-        if hasConnections(connectionsState): $(%*{"event": "new_log", "data": uiLog})
+        if hasConnections(connectionsState): $(%*{"event": "new_log", "data": toJson(uiLog)})
         else: ""
       storeUiLog(move(uiLog))
       if message.len > 0:
@@ -107,9 +104,7 @@ proc initServerGlobals(frameOS: FrameOS) =
   setGlobalAdminSessionSalt(getOrCreateAdminSessionSalt(getConfigFilename()))
   clearAdminSessions()
   initLock(globalRecentLogsLock)
-  globalRecentLogs = initDeque[JsonNode]()
-  globalRecentMetrics = initDeque[JsonNode]()
-  globalRecentLogId = 0
+  resetUiLogs()
 
 proc newServer*(frameOS: FrameOS): types.Server =
   initServerGlobals(frameOS)

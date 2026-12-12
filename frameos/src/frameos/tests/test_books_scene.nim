@@ -22,6 +22,7 @@ import ../ui/events
 import ../ui/layout
 import ../utils/http_client
 import ../utils/memory
+import ./repo_scenes
 
 const Samples = currentSourcePath().parentDir() / ".." / ".." / ".." / ".." / "repo" / "scenes" / "samples"
 
@@ -297,7 +298,7 @@ suite "the Books scene":
     scene.send("textInput", %*{"text": text})
 
   proc load(config: FrameConfig, state = %*{}): FrameScene =
-    setUploadedInterpretedScenes(parseInterpretedScenes($(%*[parseFile(Samples / "Books" /
+    setUploadedInterpretedScenes(parseInterpretedScenes($(%*[repoScenes(Samples / "Books" /
       "scenes.json")[0]])))
     resetInterpretedScenes()
     logger.frameConfig = config
@@ -362,7 +363,7 @@ suite "the Books scene":
     discard scene.draw(config, "")
 
   test "is the ePub reader scene, a sample with an icon, that may write its notes and downloads":
-    let scene = parseFile(Samples / "Books" / "scenes.json")[0]
+    let scene = repoScenes(Samples / "Books" / "scenes.json")[0]
     check scene["id"].getStr() == "books"
     check scene["settings"]["icon"].getStr().len > 0
     check parseFile(Samples / "Books" / "template.json")["name"].getStr() == "ePub reader"
@@ -460,7 +461,7 @@ suite "the Books scene":
 
   test "opens the .epub files another scene hands it (settings.opens), where each was left":
     problems = @[]
-    check parseFile(Samples / "Books" / "scenes.json")[0]["settings"]["opens"].getStr() == "epub"
+    check repoScenes(Samples / "Books" / "scenes.json")[0]["settings"]["opens"].getStr() == "epub"
     let config = frame(800, 480)
     let scene = load(config)
     discard scene.draw(config, "library")

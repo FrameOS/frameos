@@ -18,6 +18,7 @@ import ../panel_canvas
 import ../driver_render_hint
 import ../video/planes
 import ../video/tests/plane_sink
+import ./repo_scenes
 
 const Samples = currentSourcePath().parentDir() / ".." / ".." / ".." / ".." / "repo" / "scenes" / "samples"
 
@@ -141,7 +142,7 @@ suite "the video samples":
       assetsPath: assets)
 
   proc load(sample, id: string, state = %*{}): FrameScene =
-    setUploadedInterpretedScenes(parseInterpretedScenes($(%*[parseFile(Samples / sample / "scenes.json")[0]])))
+    setUploadedInterpretedScenes(parseInterpretedScenes($(%*[repoScenes(Samples / sample / "scenes.json")[0]])))
     resetInterpretedScenes()
     let config = frame()
     logger.frameConfig = config
@@ -446,7 +447,7 @@ suite "the video samples":
       try:
         # archive.org is the stand-in server: "long" (12 s red, 12 s blue)
         # and "short" (6 s green) found by turns.
-        let scenes = parseFile(Samples / "Archive films" / "scenes.json")
+        let scenes = repoScenes(Samples / "Archive films" / "scenes.json")
         let sources = scenes[0]["apps"]["archiveFilms"]["sources"]
         const Real = "const ARCHIVE = 'https://archive.org'"
         doAssert Real in sources["app.tsx"].getStr()
@@ -542,7 +543,7 @@ suite "the video samples":
         "nodes": [{"id": "1", "type": "event", "data": {"keyword": "render"}}], "edges": [],
         "layout": {"sceneId": "tests/desk", "state": {}}}
       setUploadedInterpretedScenes(parseInterpretedScenes($(%*[desk, front,
-        parseFile(Samples / "Video player" / "scenes.json")[0]])))
+        repoScenes(Samples / "Video player" / "scenes.json")[0]])))
       resetInterpretedScenes()
       let config = frame()
       logger.frameConfig = config
@@ -631,7 +632,7 @@ suite "the video samples":
         "<div className=\"absolute left-[120px] top-[20px] w-[180px] h-[120px] flex\"><Scene id=\"video-player\" /></div>" &
         "{app.state.cover ? <div className=\"absolute left-[220px] top-[60px] w-[90px] h-[90px] flex\"><Scene id=\"tests/cover\" /></div> : null}"),
         plain("tests/front", "#00ff00", "tests/desk"), plain("tests/cover", "#ffff00"),
-        parseFile(Samples / "Video player" / "scenes.json")[0]])))
+        repoScenes(Samples / "Video player" / "scenes.json")[0]])))
       resetInterpretedScenes()
       let config = frame()
       logger.frameConfig = config
@@ -695,7 +696,7 @@ suite "the video samples":
         noSink()
         reportPanelCanvas(0, 0, 0)
         discard panelCanvasFor(320, 180, 320, 180, 0, "")
-      var player = parseFile(Samples / "Video player" / "scenes.json")[0]
+      var player = repoScenes(Samples / "Video player" / "scenes.json")[0]
       player["layout"] = %*{"sceneId": "tests/frame", "state": {}}
       let frameLayout = %*{"id": "tests/frame", "name": "Frame", "settings": {"execution": "interpreted",
         "refreshInterval": 300, "backgroundColor": "#ffffff", "isLayout": true}, "fields": [],

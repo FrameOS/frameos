@@ -1,0 +1,218 @@
+{
+  "name": "Analog clock face renderer",
+  "category": "data",
+  "description": "Responsive SVG analog clock dial with selectable station, minimal and roman styles.",
+  "version": "1.0.0",
+  "fields": [
+    {
+      "name": "time",
+      "label": "Current time",
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "style",
+      "label": "Clock style",
+      "type": "select",
+      "options": [
+        "station clock",
+        "minimal",
+        "roman"
+      ],
+      "value": "station clock"
+    },
+    {
+      "name": "showTitle",
+      "label": "Show title",
+      "type": "boolean",
+      "value": "true"
+    },
+    {
+      "name": "title",
+      "label": "Title",
+      "type": "string",
+      "value": "Local time",
+      "showIf": [
+        {
+          "field": "showTitle",
+          "operator": "eq",
+          "value": true
+        }
+      ]
+    },
+    {
+      "name": "showDigital",
+      "label": "Show digital time",
+      "type": "boolean",
+      "value": "true"
+    },
+    {
+      "name": "use24Hour",
+      "label": "Use 24-hour time",
+      "type": "boolean",
+      "value": "true",
+      "showIf": [
+        {
+          "field": "showDigital",
+          "operator": "eq",
+          "value": true
+        }
+      ]
+    },
+    {
+      "name": "showMinuteTicks",
+      "label": "Show minute ticks",
+      "type": "boolean",
+      "value": "true"
+    },
+    {
+      "name": "showSecondHand",
+      "label": "Show second hand",
+      "type": "boolean",
+      "value": "false"
+    },
+    {
+      "name": "showBackgroundFlair",
+      "label": "Show background flair",
+      "type": "boolean",
+      "value": "true"
+    },
+    {
+      "name": "theme",
+      "label": "Theme",
+      "type": "select",
+      "options": [
+        {
+          "value": "dusk",
+          "label": "Dusk"
+        },
+        {
+          "value": "midnight",
+          "label": "Midnight outline"
+        },
+        {
+          "value": "tron",
+          "label": "Neon grid"
+        },
+        {
+          "value": "cyberpunk",
+          "label": "Cyberpunk magenta"
+        },
+        {
+          "value": "blacklight",
+          "label": "Blacklight violet"
+        },
+        {
+          "value": "lava",
+          "label": "Lava core"
+        },
+        {
+          "value": "aurora",
+          "label": "Aurora wild"
+        },
+        {
+          "value": "paper",
+          "label": "Paper"
+        },
+        {
+          "value": "maritime",
+          "label": "Maritime"
+        },
+        {
+          "value": "monochrome",
+          "label": "Monochrome"
+        },
+        {
+          "value": "custom",
+          "label": "Custom"
+        }
+      ],
+      "value": "dusk"
+    },
+    {
+      "name": "backgroundStart",
+      "label": "Background start",
+      "type": "color",
+      "value": "#172033",
+      "showIf": [
+        {
+          "field": "theme",
+          "operator": "eq",
+          "value": "custom"
+        }
+      ]
+    },
+    {
+      "name": "backgroundEnd",
+      "label": "Background end",
+      "type": "color",
+      "value": "#315469",
+      "showIf": [
+        {
+          "field": "theme",
+          "operator": "eq",
+          "value": "custom"
+        }
+      ]
+    },
+    {
+      "name": "dialColor",
+      "label": "Dial color",
+      "type": "color",
+      "value": "#F4EBDD",
+      "showIf": [
+        {
+          "field": "theme",
+          "operator": "eq",
+          "value": "custom"
+        }
+      ]
+    },
+    {
+      "name": "inkColor",
+      "label": "Ink color",
+      "type": "color",
+      "value": "#16202A",
+      "showIf": [
+        {
+          "field": "theme",
+          "operator": "eq",
+          "value": "custom"
+        }
+      ]
+    },
+    {
+      "name": "mutedColor",
+      "label": "Muted mark color",
+      "type": "color",
+      "value": "#7C8A92",
+      "showIf": [
+        {
+          "field": "theme",
+          "operator": "eq",
+          "value": "custom"
+        }
+      ]
+    },
+    {
+      "name": "accentColor",
+      "label": "Accent color",
+      "type": "color",
+      "value": "#C66A4A",
+      "showIf": [
+        {
+          "field": "theme",
+          "operator": "eq",
+          "value": "custom"
+        }
+      ]
+    }
+  ],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": []
+}

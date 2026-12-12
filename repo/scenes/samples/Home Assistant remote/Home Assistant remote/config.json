@@ -1,0 +1,22 @@
+{
+  "name": "Home Assistant remote",
+  "category": "data",
+  "description": "A touch remote for Home Assistant: cards for lights, switches, climate, covers, media players, locks, scenes, scripts, sensors and more, on pages, from the scene's Cards setting.",
+  "version": "1.1.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "settings": [
+    "homeAssistant"
+  ],
+  "events": [
+    "back",
+    "forward",
+    "keyDown"
+  ],
+  "permissions": []
+}

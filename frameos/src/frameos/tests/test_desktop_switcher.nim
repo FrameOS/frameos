@@ -16,6 +16,7 @@ import ../types
 import ../js_runtime/app_runtime
 import ../layout_choice
 import system/sceneSwitcher/scene as switcher
+import ./repo_scenes
 
 const Samples = currentSourcePath().parentDir() / ".." / ".." / ".." / ".." / "repo" / "scenes" / "samples"
 
@@ -38,7 +39,7 @@ proc picked(): seq[SwitcherEntry] =
   for name in Picked:
     let path = Samples / name / "scenes.json"
     if not fileExists(path): continue
-    let scene = parseFile(path)[0]
+    let scene = repoScenes(path)[0]
     result.add SwitcherEntry(id: "tests/" & name, name: scene{"name"}.getStr(name),
       icon: scene{"settings", "icon"}.getStr(""), category: scene{"settings", "category"}.getStr(""))
 
@@ -57,7 +58,7 @@ proc panel(id, hex, layout: string): JsonNode =
 
 var scenes = newJArray()
 for (folder, id) in Desktops:
-  scenes.add parseFile(Samples / folder / "scenes.json")[0]
+  scenes.add repoScenes(Samples / folder / "scenes.json")[0]
   scenes.add panel("tests/red-" & id, "#ff0000", id)
 # The listed scenes themselves, for a desktop that draws them (Commander's panels).
 for i, entry in entries:

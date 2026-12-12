@@ -1,0 +1,17 @@
+{
+  "name": "Todoist",
+  "category": "data",
+  "description": "Your Todoist tasks: what a filter finds (today and overdue by default), overdue first, each with its time, priority and project. Tap a ring to tick a task off.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": [],
+  "events": [
+    "sendTicks"
+  ]
+}

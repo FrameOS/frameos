@@ -1,0 +1,14 @@
+{
+  "name": "Video from URL",
+  "category": "data",
+  "description": "Plays one video from a web address (a file, an .m3u8 stream, an rtsp:// camera) on the whole screen, looped; a tap pauses it.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": []
+}

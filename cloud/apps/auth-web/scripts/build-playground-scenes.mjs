@@ -8,6 +8,7 @@
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { readRepoScenes } from "../../../../frontend/scripts/repoScenes.mjs";
 import { expandSceneApps } from "../../../../frontend/src/utils/sceneApp.ts";
 
 const appDir = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -104,7 +105,7 @@ export function playgroundScenes() {
   for (const template of templates) {
     const meta = JSON.parse(readFileSync(join(template.dir, "template.json"), "utf8"));
     const file = join(template.dir, String(meta.scenes ?? "./scenes.json"));
-    for (const scene of JSON.parse(readFileSync(file, "utf8"))) {
+    for (const scene of readRepoScenes(file)) {
       if (!scene?.id || seen.has(scene.id)) {
         throw new Error(`${template.name}: scene id ${scene?.id ?? "(none)"} missing or repeated`);
       }

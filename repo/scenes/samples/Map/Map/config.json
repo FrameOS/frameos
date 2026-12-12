@@ -1,0 +1,249 @@
+{
+  "name": "Map",
+  "description": "The view around a latitude and longitude: land, water, buildings, rivers, roads, rail, borders and names from maps.frameos.net (OpenStreetMap), in one of four themes.",
+  "category": "data",
+  "version": "3.0.0",
+  "fields": [
+    {
+      "name": "latitude",
+      "type": "float",
+      "value": "58.65",
+      "required": true,
+      "label": "Latitude"
+    },
+    {
+      "name": "longitude",
+      "type": "float",
+      "value": "25.2",
+      "required": true,
+      "label": "Longitude"
+    },
+    {
+      "name": "zoom",
+      "type": "float",
+      "value": "7",
+      "label": "Zoom",
+      "hint": "4 shows a country, 7 a region, 10 a city, 13 a neighbourhood and 15 its buildings. Fractions work."
+    },
+    {
+      "name": "theme",
+      "type": "select",
+      "value": "light",
+      "label": "Theme",
+      "options": [
+        {
+          "value": "light",
+          "label": "Light"
+        },
+        {
+          "value": "dark",
+          "label": "Dark (deep blue)"
+        },
+        {
+          "value": "vintage",
+          "label": "Vintage"
+        },
+        {
+          "value": "mono",
+          "label": "Black and white"
+        }
+      ],
+      "hint": "Black and white draws the water black and nothing grey, for e-paper panels with two inks."
+    },
+    {
+      "name": "detail",
+      "type": "select",
+      "value": "0",
+      "label": "Detail",
+      "options": [
+        {
+          "value": "-3",
+          "label": "-3, the least"
+        },
+        {
+          "value": "-2",
+          "label": "-2"
+        },
+        {
+          "value": "-1",
+          "label": "-1, less"
+        },
+        {
+          "value": "0",
+          "label": "0, as the zoom shows"
+        },
+        {
+          "value": "1",
+          "label": "+1, more"
+        },
+        {
+          "value": "2",
+          "label": "+2"
+        },
+        {
+          "value": "3",
+          "label": "+3, the most"
+        }
+      ],
+      "hint": "More shows smaller roads, streams, parks and buildings for the zoom, and takes longer to download and draw."
+    },
+    {
+      "name": "pin",
+      "type": "boolean",
+      "value": "false",
+      "label": "Pin",
+      "hint": "A pin on the latitude and longitude, in the middle of the map."
+    },
+    {
+      "name": "places",
+      "type": "select",
+      "value": "locality,region,country",
+      "label": "Names of",
+      "options": [
+        {
+          "value": "locality,region,country",
+          "label": "Cities, towns, regions and countries"
+        },
+        {
+          "value": "locality",
+          "label": "Cities and towns"
+        },
+        {
+          "value": "neighbourhood,macrohood,locality,region,country",
+          "label": "Also neighbourhoods"
+        },
+        {
+          "value": "neighbourhood,macrohood,locality",
+          "label": "Cities, towns and neighbourhoods"
+        },
+        {
+          "value": "region,country",
+          "label": "Regions and countries"
+        }
+      ]
+    },
+    {
+      "name": "labels",
+      "type": "integer",
+      "value": "100",
+      "label": "Most names",
+      "hint": "At most this many place names, 0 for none. Names that would overlap are left out."
+    },
+    {
+      "name": "labelSize",
+      "type": "integer",
+      "value": "13",
+      "label": "Name size",
+      "hint": "In pixels, before the scale. 11 to 18 reads well."
+    },
+    {
+      "name": "lang",
+      "type": "select",
+      "value": "local",
+      "label": "Language",
+      "options": [
+        {
+          "value": "local",
+          "label": "Local names"
+        },
+        {
+          "value": "en",
+          "label": "English"
+        },
+        {
+          "value": "de",
+          "label": "German"
+        },
+        {
+          "value": "fr",
+          "label": "French"
+        },
+        {
+          "value": "es",
+          "label": "Spanish"
+        },
+        {
+          "value": "it",
+          "label": "Italian"
+        },
+        {
+          "value": "nl",
+          "label": "Dutch"
+        },
+        {
+          "value": "pt",
+          "label": "Portuguese"
+        },
+        {
+          "value": "pl",
+          "label": "Polish"
+        },
+        {
+          "value": "sv",
+          "label": "Swedish"
+        },
+        {
+          "value": "fi",
+          "label": "Finnish"
+        },
+        {
+          "value": "et",
+          "label": "Estonian"
+        },
+        {
+          "value": "ru",
+          "label": "Russian"
+        },
+        {
+          "value": "uk",
+          "label": "Ukrainian"
+        }
+      ],
+      "hint": "Place names in this language where OpenStreetMap has them, else the local name."
+    },
+    {
+      "name": "maxKb",
+      "type": "select",
+      "value": "auto",
+      "label": "Most data",
+      "options": [
+        {
+          "value": "auto",
+          "label": "Automatic: 400 KB on an ESP32, no limit elsewhere"
+        },
+        {
+          "value": "100",
+          "label": "100 KB"
+        },
+        {
+          "value": "200",
+          "label": "200 KB"
+        },
+        {
+          "value": "400",
+          "label": "400 KB"
+        },
+        {
+          "value": "800",
+          "label": "800 KB"
+        },
+        {
+          "value": "1600",
+          "label": "1.6 MB"
+        },
+        {
+          "value": "0",
+          "label": "No limit"
+        }
+      ],
+      "hint": "The most map data the frame downloads. A view over it comes with less detail."
+    }
+  ],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": []
+}

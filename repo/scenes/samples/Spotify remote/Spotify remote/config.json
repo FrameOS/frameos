@@ -1,0 +1,19 @@
+{
+  "name": "Spotify remote",
+  "category": "data",
+  "description": "What plays on your Spotify account, and a remote for it: play and pause, skip, seek, shuffle, repeat, the volume and the heart, the speaker it plays on, and a playlist to start. Signs in with a Spotify app of your own (Premium).",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "events": [
+    "back",
+    "forward",
+    "keyDown"
+  ],
+  "permissions": []
+}

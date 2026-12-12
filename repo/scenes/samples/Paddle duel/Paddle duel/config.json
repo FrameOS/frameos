@@ -1,0 +1,28 @@
+{
+  "name": "Paddle duel",
+  "category": "data",
+  "description": "A two-player paddle-and-ball game drawn in the 8-bit palette mode: one finger per paddle, or one player against the computer.",
+  "version": "1.0.0",
+  "fields": [],
+  "events": [
+    "pointerDown",
+    "pointerMove",
+    "pointerUp",
+    "pointerCancel",
+    "keyDown",
+    "keyUp",
+    "gpio",
+    "button",
+    "back",
+    "forward",
+    "open",
+    "close"
+  ],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": []
+}

@@ -1,0 +1,23 @@
+{
+  "name": "ePub reader",
+  "category": "data",
+  "description": "A book reader for EPUB books on the frame's card: a library with covers and progress, pages that fit the screen with the books' pictures, contents, bookmarks, highlights and notes, find, go to any place, text and layout settings, reading stats with time left at your pace, notes exported as Markdown and a Kindle My Clippings.txt, and free books from Project Gutenberg, Standard Ebooks and any OPDS catalog, downloaded on the frame.",
+  "version": "2.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "events": [
+    "button",
+    "keyDown",
+    "back",
+    "forward"
+  ],
+  "permissions": [
+    "assets",
+    "assets-write"
+  ]
+}

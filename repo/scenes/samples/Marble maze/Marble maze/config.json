@@ -1,0 +1,11 @@
+{
+  "name": "Marble maze",
+  "category": "data",
+  "description": "A marble to roll through a maze into its hole by tipping the frame (its accelerometer): it rolls and bounces on a fast screen, and moves a corridor at a time on e-paper. Swipes and arrow keys move it too, a corridor at a time.",
+  "version": "1.0.0",
+  "fields": [
+    { "name": "size", "type": "select", "options": ["small", "medium", "large"], "value": "medium", "required": true, "label": "Maze size" }
+  ],
+  "events": ["tilt", "flick", "shake", "swipe", "keyDown", "tap", "button"],
+  "output": [{ "name": "image", "type": "image" }]
+}

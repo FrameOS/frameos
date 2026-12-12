@@ -1,0 +1,36 @@
+{
+  "name": "DVD bouncing logo (JS)",
+  "category": "data",
+  "description": "A responsive, continuously animated DVD-style logo that changes color on each bounce.",
+  "version": "1.2.0",
+  "fields": [
+    {
+      "name": "speed",
+      "label": "Speed (screen widths per half second)",
+      "description": "How far the logo moves sideways in half a second, in screen widths: 0.18 moves it 0.36 screen widths a second. It moves up and down 0.73 times as fast. 0 holds it still in the middle of the screen. On e-paper panels it moves at half this speed.",
+      "type": "float",
+      "value": "0.18"
+    },
+    {
+      "name": "logoColor",
+      "label": "Logo color",
+      "type": "select",
+      "options": [
+        "auto",
+        "cyan",
+        "magenta",
+        "lime",
+        "amber",
+        "white"
+      ],
+      "value": "auto"
+    }
+  ],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": []
+}

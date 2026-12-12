@@ -1,0 +1,44 @@
+{
+  "name": "Agenda",
+  "category": "data",
+  "description": "Upcoming events, day by day.",
+  "version": "1.0.0",
+  "fields": [
+    {
+      "name": "events",
+      "label": "Events",
+      "type": "json",
+      "value": "[]"
+    },
+    {
+      "name": "theme",
+      "label": "Look",
+      "type": "select",
+      "value": "paper",
+      "options": [
+        "paper",
+        "modern",
+        "night",
+        "bold",
+        "ink"
+      ]
+    },
+    {
+      "name": "clock",
+      "label": "Clock",
+      "type": "select",
+      "value": "24h",
+      "options": [
+        "24h",
+        "12h"
+      ]
+    }
+  ],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": []
+}

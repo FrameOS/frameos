@@ -28,6 +28,7 @@ REPO_ROOT = FRAMEOS_DIR.parent
 # asked of the backend's reader.
 sys.path.insert(0, str(REPO_ROOT / "backend"))
 from app.utils.scene_app import scene_nodes  # noqa: E402
+from repo_scenes import packed_scenes_text  # noqa: E402
 
 SAMPLES = REPO_ROOT / "repo" / "scenes" / "samples"
 RENDER_MJS = REPO_ROOT / "backend" / "tools" / "embedded_wasm_render.mjs"
@@ -99,7 +100,7 @@ def main():
         scenes_path = template_dir / "scenes.json"
         if not scenes_path.exists():
             continue
-        scenes_json = scenes_path.read_text()
+        scenes_json = packed_scenes_text(scenes_path)
         data = json.loads(scenes_json)
         scenes = data if isinstance(data, list) else data.get("scenes", [data])
         by_id = {s.get("id"): s for s in scenes}

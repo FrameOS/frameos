@@ -22,6 +22,7 @@ import ../utils/http_client
 import ../utils/memory
 import ../utils/text
 import ../js_runtime/app_runtime
+import ./repo_scenes
 
 const
   Samples = currentSourcePath().parentDir() / ".." / ".." / ".." / ".." / "repo" / "scenes" / "samples"
@@ -36,7 +37,7 @@ const
     "Nepal border in the east, on a very clear winter day."
 
 proc sample(name: string): JsonNode =
-  parseFile(Samples / name / "scenes.json")[0]
+  repoScenes(Samples / name / "scenes.json")[0]
 
 let photo = rgba(40, 120, 200, 255)
 

@@ -1,0 +1,31 @@
+{
+  "name": "Sun and moon",
+  "category": "data",
+  "description": "The sun and moon over a day.",
+  "version": "1.0.0",
+  "fields": [
+    {
+      "name": "place",
+      "label": "Place",
+      "type": "json",
+      "value": "{}"
+    },
+    {
+      "name": "clock",
+      "label": "Clock",
+      "type": "select",
+      "value": "24h",
+      "options": [
+        "24h",
+        "12h"
+      ]
+    }
+  ],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": []
+}

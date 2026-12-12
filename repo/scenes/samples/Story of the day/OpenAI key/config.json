@@ -1,0 +1,17 @@
+{
+  "name": "OpenAI key",
+  "category": "data",
+  "description": "Whether the frame has an OpenAI API key.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "keyed",
+      "type": "boolean"
+    }
+  ],
+  "permissions": [],
+  "settings": [
+    "openAI"
+  ]
+}

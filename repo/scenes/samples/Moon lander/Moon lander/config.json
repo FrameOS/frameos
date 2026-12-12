@@ -1,0 +1,28 @@
+{
+  "name": "Moon lander",
+  "category": "data",
+  "description": "A moon-landing game in the 8-bit palette mode: turn and fire the engine against gravity, land slow and upright on a pad of jagged, new ground every level. Touch, keys and GPIO buttons.",
+  "version": "1.0.0",
+  "fields": [],
+  "events": [
+    "pointerDown",
+    "pointerMove",
+    "pointerUp",
+    "pointerCancel",
+    "keyDown",
+    "keyUp",
+    "gpio",
+    "button",
+    "back",
+    "forward",
+    "open",
+    "close"
+  ],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": []
+}
