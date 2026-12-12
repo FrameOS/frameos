@@ -1,0 +1,16 @@
+{
+  "name": "BeOS",
+  "category": "data",
+  "description": "A yellow-tabbed window on a blue desktop, with the Deskbar in the corner: its menu opens the scene list, the tray with the clock the frame's page, and the list below it the scene and its settings. On a Pi or an ESP32 every scene opens in a window of its own, listed in the Deskbar.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "events": [
+    "keyDown"
+  ]
+}

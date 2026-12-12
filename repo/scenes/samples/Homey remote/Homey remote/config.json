@@ -1,0 +1,19 @@
+{
+  "name": "Homey remote",
+  "category": "data",
+  "description": "A touch remote for a Homey Pro on your network: cards for its devices (on and off, dimming, thermostats, blinds, speakers, locks, sensors) and flows, on pages by zone or as you list them.",
+  "version": "1.1.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "events": [
+    "back",
+    "forward",
+    "keyDown"
+  ],
+  "permissions": []
+}

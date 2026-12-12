@@ -1,0 +1,13 @@
+{
+  "name": "Bottom bar",
+  "category": "data",
+  "description": "A bar below each scene with the date, the time, the Wi-Fi signal and the battery.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ]
+}

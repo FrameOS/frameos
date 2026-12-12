@@ -1,0 +1,54 @@
+{
+  "name": "Open-Meteo forecast",
+  "category": "data",
+  "description": "The conditions now, two days by the hour and a week by the day, from Open-Meteo.",
+  "version": "1.0.0",
+  "fields": [
+    {
+      "name": "location",
+      "label": "Location",
+      "type": "string",
+      "value": "Brussels",
+      "required": true
+    },
+    {
+      "name": "temperatureUnit",
+      "label": "Temperature unit",
+      "type": "select",
+      "options": [
+        "celsius",
+        "fahrenheit"
+      ],
+      "value": "celsius"
+    },
+    {
+      "name": "windSpeedUnit",
+      "label": "Wind speed unit",
+      "type": "select",
+      "options": [
+        "kmh",
+        "ms",
+        "mph",
+        "kn"
+      ],
+      "value": "kmh"
+    },
+    {
+      "name": "precipitationUnit",
+      "label": "Precipitation unit",
+      "type": "select",
+      "options": [
+        "mm",
+        "inch"
+      ],
+      "value": "mm"
+    }
+  ],
+  "output": [
+    {
+      "name": "weather",
+      "type": "json"
+    }
+  ],
+  "permissions": []
+}

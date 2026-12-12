@@ -1,0 +1,21 @@
+{
+  "name": "Sketchbook",
+  "category": "data",
+  "description": "A sketchbook: draw with a finger in a calm palette, erase, undo and redo, draw over a picture, and save and open drawings as SVG files in the assets folder.",
+  "version": "1.2.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "events": [
+    "back",
+    "keyDown"
+  ],
+  "permissions": [
+    "assets",
+    "assets-write"
+  ]
+}

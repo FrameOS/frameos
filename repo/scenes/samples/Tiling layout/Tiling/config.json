@@ -1,0 +1,13 @@
+{
+  "name": "Tiling",
+  "category": "data",
+  "description": "Every scene opened tiled on the desktop and running at once: the one with the focus large on the left, the others in a column beside it. On a Pi or an ESP32; elsewhere a bar above the scene.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ]
+}

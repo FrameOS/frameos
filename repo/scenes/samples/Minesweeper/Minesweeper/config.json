@@ -1,0 +1,19 @@
+{
+  "name": "Minesweeper",
+  "category": "data",
+  "description": "Minesweeper for a touch screen: open squares, flag the mines, clear the board.",
+  "version": "1.1.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "events": [
+    "back",
+    "forward",
+    "keyDown"
+  ],
+  "permissions": []
+}

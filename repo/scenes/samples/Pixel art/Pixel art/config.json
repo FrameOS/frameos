@@ -1,0 +1,22 @@
+{
+  "name": "Pixel art",
+  "category": "data",
+  "description": "A pixel art editor: a 16, 24 or 32 square grid, a 16-color palette, pen, fill, eraser, picker, mirror, undo and redo, pictures saved and opened as SVG files in the assets folder.",
+  "version": "1.1.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "events": [
+    "back",
+    "forward",
+    "keyDown"
+  ],
+  "permissions": [
+    "assets",
+    "assets-write"
+  ]
+}

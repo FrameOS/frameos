@@ -1,0 +1,18 @@
+{
+  "name": "Gomoku",
+  "category": "data",
+  "description": "Five in a row against a threat-scoring computer (open fours and threes, blocks, wins by fours) or a second player, with undo and a kept game.",
+  "version": "1.1.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "events": [
+    "keyDown",
+    "back"
+  ],
+  "permissions": []
+}

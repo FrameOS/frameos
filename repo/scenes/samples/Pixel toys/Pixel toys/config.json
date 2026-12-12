@@ -1,0 +1,14 @@
+{
+  "name": "Pixel toys",
+  "category": "data",
+  "description": "Hellfire (the Doom fire), fireworks, a fountain, a waterfall, a starfield, Matrix rain, ripples, blobs, a plasma and Life, each computed cell by cell in JS and written into the frame in the 8-bit palette mode (frameos.pixels). Tap, swipe or press a key for the next one, or use the buttons in the footer.",
+  "version": "1.0.0",
+  "fields": [
+    { "name": "effect", "type": "select", "options": ["fire", "bluefire", "greenfire", "fireworks", "fountain", "waterfall", "starfield", "matrix", "ripples", "blobs", "plasma", "life"], "value": "fire", "required": true, "label": "Effect" },
+    { "name": "pixelSize", "type": "integer", "value": "0", "required": true, "label": "Pixel size", "hint": "Each cell is a square this many pixels wide. 0 picks for the effect and the device: finer where the effect is cheap, coarser on an ESP32." },
+    { "name": "footer", "type": "boolean", "value": "true", "label": "Footer", "hint": "Previous and next buttons, the effect's name and the frame rate along the bottom. Hide takes it away; a tap along the bottom edge brings it back." },
+    { "name": "seed", "type": "integer", "value": "0", "label": "Seed", "hint": "0 for a different show every time; any other number for the same one." }
+  ],
+  "events": ["tap", "swipe", "back", "forward", "keyDown"],
+  "output": [{ "name": "image", "type": "image" }]
+}

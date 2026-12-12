@@ -1,0 +1,15 @@
+{
+  "name": "Strava",
+  "category": "data",
+  "description": "Your week of running, cycling or swimming from Strava: this week's distance and time against a weekly goal, the last eight weeks as bars, the year's totals and your last activities with their pace. Signs in with a Strava API app of your own.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "events": [],
+  "permissions": []
+}

@@ -1,0 +1,13 @@
+{
+  "name": "Front page",
+  "category": "data",
+  "description": "A newspaper masthead above each scene, with the date and the name of the scene under the title.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ]
+}

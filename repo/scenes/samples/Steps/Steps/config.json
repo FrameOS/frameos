@@ -1,0 +1,17 @@
+{
+  "name": "Steps",
+  "category": "data",
+  "description": "Made-up step counts on today, week and month tabs.",
+  "version": "1.1.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": [],
+  "events": [
+    "back"
+  ]
+}

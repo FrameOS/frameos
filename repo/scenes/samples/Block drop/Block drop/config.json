@@ -1,0 +1,28 @@
+{
+  "name": "Block drop",
+  "category": "data",
+  "description": "A falling-block puzzle in the 8-bit palette mode: seven shapes of four cells, a well ten by twenty, turns with wall kicks, a ghost, previews and a keep slot. Touch, keys and GPIO buttons; one move a press on e-paper.",
+  "version": "1.0.0",
+  "fields": [],
+  "events": [
+    "pointerDown",
+    "pointerMove",
+    "pointerUp",
+    "pointerCancel",
+    "keyDown",
+    "keyUp",
+    "gpio",
+    "button",
+    "back",
+    "forward",
+    "open",
+    "close"
+  ],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": []
+}

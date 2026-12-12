@@ -1,0 +1,26 @@
+{
+  "name": "Browser",
+  "category": "data",
+  "description": "A web browser in the spirit of Lynx and Opera Mini: a page is read as it downloads and shown as its words, links, pictures and forms in one column, without its scripts or style sheets. Tap a link to open it, hold one for its QR code.",
+  "version": "2.0.0",
+  "fields": [
+    {
+      "name": "homepage",
+      "label": "Home page",
+      "type": "string",
+      "value": "",
+      "placeholder": "The start page, with your bookmarks"
+    }
+  ],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "events": [
+    "back",
+    "forward"
+  ],
+  "permissions": []
+}

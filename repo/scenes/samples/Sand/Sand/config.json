@@ -1,0 +1,12 @@
+{
+  "name": "Sand",
+  "category": "data",
+  "description": "A box of sand that falls the way the frame is tipped (its accelerometer), drawn cell by cell in the 8-bit palette mode. A shake throws it up again; a finger pours more. Without an accelerometer a swipe or an arrow key tips the box.",
+  "version": "1.0.0",
+  "fields": [
+    { "name": "colors", "type": "select", "options": ["sand", "rainbow", "snow"], "value": "sand", "required": true, "label": "Colors" },
+    { "name": "amount", "type": "integer", "value": "35", "required": true, "label": "Amount", "hint": "How much of the box the sand fills at the start, in percent (5 to 70)." }
+  ],
+  "events": ["tilt", "shake", "orientation", "pointerDown", "pointerMove", "tap", "swipe", "keyDown", "button"],
+  "output": [{ "name": "image", "type": "image" }]
+}

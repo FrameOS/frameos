@@ -1,0 +1,15 @@
+{
+  "name": "Garmin running",
+  "category": "data",
+  "description": "Your running from Garmin Connect: this week's distance against a weekly goal and twelve weeks of it, your last run with its pace, heart rate zones, training effect and running form, VO2 max and its trend, the race times it suggests, and the year so far. Reads Garmin's Personal API with a key you make on Garmin Connect.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "events": [],
+  "permissions": []
+}

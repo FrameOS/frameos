@@ -1,0 +1,21 @@
+{
+  "name": "Weather window",
+  "category": "data",
+  "description": "A landscape painted from the weather now.",
+  "version": "1.0.0",
+  "fields": [
+    {
+      "name": "weather",
+      "label": "Weather",
+      "type": "json",
+      "value": "{}"
+    }
+  ],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": []
+}

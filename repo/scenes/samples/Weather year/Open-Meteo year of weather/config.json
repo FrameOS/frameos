@@ -1,0 +1,42 @@
+{
+  "name": "Open-Meteo year of weather",
+  "category": "data",
+  "description": "Daily highs, lows and rain for the past year and the week ahead, from Open-Meteo.",
+  "version": "1.0.0",
+  "fields": [
+    {
+      "name": "location",
+      "label": "Location",
+      "type": "string",
+      "value": "Brussels",
+      "required": true
+    },
+    {
+      "name": "temperatureUnit",
+      "label": "Temperature unit",
+      "type": "select",
+      "options": [
+        "celsius",
+        "fahrenheit"
+      ],
+      "value": "celsius"
+    },
+    {
+      "name": "precipitationUnit",
+      "label": "Precipitation unit",
+      "type": "select",
+      "options": [
+        "mm",
+        "inch"
+      ],
+      "value": "mm"
+    }
+  ],
+  "output": [
+    {
+      "name": "weather",
+      "type": "json"
+    }
+  ],
+  "permissions": []
+}

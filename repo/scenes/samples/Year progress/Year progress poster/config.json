@@ -1,0 +1,197 @@
+{
+  "name": "Year progress poster",
+  "category": "data",
+  "description": "Adaptive year-progress and memento-mori dot-grid poster.",
+  "version": "1.0.0",
+  "fields": [
+    {
+      "name": "currentDate",
+      "label": "Current date",
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "mode",
+      "label": "Mode",
+      "type": "select",
+      "options": [
+        "year",
+        "life"
+      ],
+      "value": "year"
+    },
+    {
+      "name": "birthDate",
+      "label": "Birth date",
+      "type": "date",
+      "value": "1990-01-01"
+    },
+    {
+      "name": "lifeExpectancyYears",
+      "label": "Life expectancy in years",
+      "type": "integer",
+      "value": "80"
+    },
+    {
+      "name": "title",
+      "label": "Title",
+      "type": "string",
+      "value": "Memento mori"
+    },
+    {
+      "name": "subtitle",
+      "label": "Subtitle",
+      "type": "text",
+      "value": "A quiet daily reminder to spend the year well."
+    },
+    {
+      "name": "theme",
+      "label": "Theme",
+      "type": "select",
+      "options": [
+        {
+          "value": "ember",
+          "label": "Ember teal"
+        },
+        {
+          "value": "classicLight",
+          "label": "Classic black on white"
+        },
+        {
+          "value": "classicDark",
+          "label": "Classic white on black"
+        },
+        {
+          "value": "sepia",
+          "label": "Sepia"
+        },
+        {
+          "value": "forest",
+          "label": "Forest"
+        },
+        {
+          "value": "ocean",
+          "label": "Ocean"
+        },
+        {
+          "value": "plum",
+          "label": "Plum"
+        },
+        {
+          "value": "terracotta",
+          "label": "Terracotta"
+        },
+        {
+          "value": "slate",
+          "label": "Slate"
+        },
+        {
+          "value": "sage",
+          "label": "Sage"
+        },
+        {
+          "value": "sand",
+          "label": "Sand"
+        },
+        {
+          "value": "rose",
+          "label": "Rose"
+        },
+        {
+          "value": "midnight",
+          "label": "Midnight"
+        },
+        {
+          "value": "custom",
+          "label": "Custom colors"
+        }
+      ],
+      "value": "ember"
+    },
+    {
+      "name": "accentColor",
+      "label": "Accent color",
+      "type": "color",
+      "value": "#D69A5E",
+      "showIf": [
+        {
+          "field": "theme",
+          "operator": "eq",
+          "value": "custom"
+        }
+      ]
+    },
+    {
+      "name": "startColor",
+      "label": "Background start",
+      "type": "color",
+      "value": "#102033",
+      "showIf": [
+        {
+          "field": "theme",
+          "operator": "eq",
+          "value": "custom"
+        }
+      ]
+    },
+    {
+      "name": "endColor",
+      "label": "Background end",
+      "type": "color",
+      "value": "#214A4F",
+      "showIf": [
+        {
+          "field": "theme",
+          "operator": "eq",
+          "value": "custom"
+        }
+      ]
+    },
+    {
+      "name": "textColor",
+      "label": "Text color",
+      "type": "color",
+      "value": "#F6EFE7",
+      "showIf": [
+        {
+          "field": "theme",
+          "operator": "eq",
+          "value": "custom"
+        }
+      ]
+    },
+    {
+      "name": "completedColor",
+      "label": "Completed dot color",
+      "type": "color",
+      "value": "#D8C6AD",
+      "showIf": [
+        {
+          "field": "theme",
+          "operator": "eq",
+          "value": "custom"
+        }
+      ]
+    },
+    {
+      "name": "remainingColor",
+      "label": "Remaining dot color",
+      "type": "color",
+      "value": "#5C7478",
+      "showIf": [
+        {
+          "field": "theme",
+          "operator": "eq",
+          "value": "custom"
+        }
+      ]
+    }
+  ],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": []
+}

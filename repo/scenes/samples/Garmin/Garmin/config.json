@@ -1,0 +1,15 @@
+{
+  "name": "Garmin",
+  "category": "data",
+  "description": "Your day from Garmin Connect: Body Battery over the last day, steps against your goal, last night's sleep and its score, HRV status, stress, the week's steps and intensity minutes, resting heart rate and your last activities. Reads Garmin's Personal API with a key you make on Garmin Connect.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "events": [],
+  "permissions": []
+}

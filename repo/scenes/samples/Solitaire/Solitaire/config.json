@@ -1,0 +1,19 @@
+{
+  "name": "Solitaire",
+  "category": "data",
+  "description": "Klondike solitaire for a touch screen: tap a card, then where it goes; tap it twice to send it home.",
+  "version": "1.1.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "events": [
+    "back",
+    "forward",
+    "keyDown"
+  ],
+  "permissions": []
+}

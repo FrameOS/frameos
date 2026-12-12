@@ -1,0 +1,42 @@
+{
+  "name": "Nixie clock",
+  "category": "data",
+  "description": "The time in Nixie tubes.",
+  "version": "1.0.0",
+  "fields": [
+    {
+      "name": "clock",
+      "label": "Clock",
+      "type": "select",
+      "value": "24h",
+      "options": [
+        "24h",
+        "12h"
+      ]
+    },
+    {
+      "name": "glow",
+      "label": "Neon",
+      "type": "select",
+      "value": "orange",
+      "options": [
+        "orange",
+        "blue",
+        "green"
+      ]
+    },
+    {
+      "name": "showDate",
+      "label": "Show the date",
+      "type": "boolean",
+      "value": "true"
+    }
+  ],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": []
+}

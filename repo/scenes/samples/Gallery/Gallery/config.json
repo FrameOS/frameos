@@ -1,0 +1,14 @@
+{
+  "name": "Gallery",
+  "category": "data",
+  "description": "Full-screen pictures from the FrameOS gallery. Swipe for the next one or pick a category.",
+  "version": "1.1.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": []
+}
