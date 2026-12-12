@@ -18,10 +18,11 @@ import frameos/js_runtime/runtime
 import frameos/channels
 import frameos/utils/http_client
 import frameos/utils/memory
+import ../../tests/repo_scenes
 
 const Samples = currentSourcePath().parentDir() / ".." / ".." / ".." / ".." / ".." / "repo" / "scenes" / "samples"
 
-let sample = parseFile(Samples / "Browser" / "scenes.json")[0]
+let sample = repoScenes(Samples / "Browser" / "scenes.json")[0]
 
 const FrontPage = """<html op="news"><head><link rel="stylesheet" href="news.css?v"><title>Hacker News</title>
 <script>document.write("<b>not text</b>")</script></head><body><center>

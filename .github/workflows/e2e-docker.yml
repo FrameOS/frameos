@@ -462,7 +462,8 @@ jobs:
             -I"$IDF_PATH/components/json/cJSON" "$IDF_PATH/components/json/cJSON/cJSON.c" \
             embedded/esp32/main/fos_scene_meta.c embedded/esp32/main/tests/test_fos_scene_meta.c \
             -lm -o /tmp/test_fos_scene_meta
-          /tmp/test_fos_scene_meta repo/scenes/samples/*/scenes.json
+          python3 frameos/tools/repo_scenes.py pack repo/scenes/samples /tmp/packed-samples
+          /tmp/test_fos_scene_meta /tmp/packed-samples/*/scenes.json
           # What the scene store on the frame reads off store answers and
           # stored scenes without a JSON tree (fos_store_scan.c).
           cc -std=c11 -Wall -Wextra -Werror -O2 -Iembedded/esp32/main \

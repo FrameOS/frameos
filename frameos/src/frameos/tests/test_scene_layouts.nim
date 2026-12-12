@@ -16,6 +16,7 @@ import ../js_runtime/app_runtime
 from ../ui/events import uiListens
 import system/sceneSwitcher/scene as switcher
 import system/sceneSettings/scene as sceneSettings
+import ./repo_scenes
 
 # Layouts, <yield /> and <Scene> (docs/scene-layouts.md), and the pass the
 # canvas keeps for free. Each panel counts its runs in its state.
@@ -1415,7 +1416,7 @@ suite "the starter layouts":
   for kind, path in walkDir(samples):
     if kind != pcDir or not fileExists(path / "scenes.json"):
       continue
-    let starter = parseJson(readFile(path / "scenes.json"))[0]
+    let starter = repoScenes(path / "scenes.json")[0]
     if not starter{"settings"}{"isLayout"}.getBool(false):
       continue
     inc found

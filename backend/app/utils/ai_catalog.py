@@ -8,6 +8,7 @@ from typing import Any, Iterable, Literal
 
 from app.models.apps import get_app_configs
 from app.utils.repo_apps import repo_app_configs
+from app.utils.repo_scenes import load_scenes
 from app.utils.scene_app import scene_edges, scene_nodes
 
 MAX_DESCRIPTION_LENGTH = 220
@@ -192,7 +193,7 @@ def _scene_item(template_path: Path, repo_root: Path) -> AiCatalogItem:
     scenes_data = template.get("scenes")
     if isinstance(scenes_data, str):
         scenes_path = template_path.parent / scenes_data
-        scenes_data = _load_json(scenes_path) if scenes_path.exists() else []
+        scenes_data = load_scenes(scenes_path) if scenes_path.exists() else []
 
     app_keywords: set[str] = set()
     event_keywords: set[str] = set()

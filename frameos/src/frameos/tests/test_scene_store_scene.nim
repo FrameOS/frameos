@@ -17,11 +17,12 @@ import ../js_runtime/app_runtime
 import ../js_runtime/js_io
 from ../ui/events import keyboardShown, forgetTypedKeys
 import ../utils/http_client
+import ./repo_scenes
 
 const Samples = currentSourcePath().parentDir() / ".." / ".." / ".." / ".." / "repo" / "scenes" / "samples"
 
 proc sample(name: string): JsonNode =
-  parseFile(Samples / name / "scenes.json")[0]
+  repoScenes(Samples / name / "scenes.json")[0]
 
 proc coverUrl(color: string): string =
   let image = newImage(80, 60)
@@ -67,7 +68,7 @@ proc repoStore(): seq[JsonNode] =
   var i = 0
   for copy in 1 .. 2:
     for dir in dirs:
-      let scene = parseFile(dir / "scenes.json")[0]
+      let scene = repoScenes(dir / "scenes.json")[0]
       let settings = scene{"settings"}
       var slug = "demos"
       if settings{"isLayout"}.getBool(false):

@@ -2,6 +2,7 @@ import std/[json, os, sets, strutils, tables]
 import pixie
 import ../interpreter
 import ../planner
+import ./repo_scenes
 
 # Bounded decodes are equivalent, not byte-identical; the pixel-exact A/B
 # runs with requestedBounds off (it has its own classified test).
@@ -152,7 +153,7 @@ for kind, templateDir in walkDir(SamplesDir):
   if not fileExists(scenesPath):
     continue
   let templateName = templateDir.splitPath().tail
-  let inputs = parseInterpretedSceneInputs(readFile(scenesPath))
+  let inputs = parseInterpretedSceneInputs($repoScenes(scenesPath))
   var uploaded = initTable[SceneId, ExportedInterpretedScene]()
   for id, exported in buildInterpretedScenes(inputs):
     uploaded[id] = exported

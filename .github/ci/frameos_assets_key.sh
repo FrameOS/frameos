@@ -27,6 +27,7 @@ paths=(
   frameos/frontend
   frameos/tools/prepare_assets.py
   ':(glob)frameos/tools/generate_*.py'
+  frameos/tools/repo_scenes.py
   frontend/src
   frontend/schema
   frontend/public

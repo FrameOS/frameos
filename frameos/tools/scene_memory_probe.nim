@@ -17,6 +17,7 @@ import pixie
 import frameos/interpreter
 import frameos/types
 import frameos/js_runtime/app_runtime
+import ../src/frameos/tests/repo_scenes
 
 const Samples = currentSourcePath().parentDir() / ".." / ".." / "repo" / "scenes" / "samples"
 
@@ -34,7 +35,7 @@ logger.enable = proc() = discard
 logger.disable = proc() = discard
 
 proc measure(name: string, files: SceneFiles): tuple[parsed, held: int] =
-  let scene = parseJson(readFile(Samples / name / "scenes.json"))[0]
+  let scene = repoScenes(Samples / name / "scenes.json")[0]
   slot = $scene
   GC_fullCollect()
   let before = getOccupiedMem()
@@ -62,6 +63,6 @@ for name in commandLineParams():
   discard measure(name, SceneFiles(kind: sfResident)) # warms the caches a render keeps (fonts, the preludes)
   let resident = measure(name, SceneFiles(kind: sfResident))
   let lazy = measure(name, SceneFiles(kind: sfHost))
-  echo name, " (", kb(readFile(Samples / name / "scenes.json").len), " of JSON): parsed ", kb(resident.parsed),
+  echo name, " (", kb(slot.len), " of JSON): parsed ", kb(resident.parsed),
     " -> ", kb(lazy.parsed), ", held after a render ", kb(resident.held), " -> ", kb(lazy.held),
     " (", kb(resident.held - lazy.held), " less)"

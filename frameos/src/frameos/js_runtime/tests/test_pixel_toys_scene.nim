@@ -14,6 +14,7 @@ import frameos/utils/memory
 import frameos/utils/svg_frames
 import frameos/types
 import frameos/values
+import ../../tests/repo_scenes
 
 const
   Repo = currentSourcePath().parentDir() / ".." / ".." / ".." / ".." / ".."
@@ -23,7 +24,7 @@ const
     "ripples", "blobs", "plasma", "life"]
 
 let
-  sample = parseJson(readFile(SamplePath))[0]
+  sample = repoScenes(SamplePath)[0]
   app = sample["apps"]["pixelToys"]
   fixture = parseJson(readFile(FixturePath))
 

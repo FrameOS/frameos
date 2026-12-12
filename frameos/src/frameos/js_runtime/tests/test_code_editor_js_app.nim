@@ -17,10 +17,11 @@ import frameos/js_runtime/app_tests
 import frameos/ui/events
 import frameos/ui/layout
 import frameos/values
+import ../../tests/repo_scenes
 
 const Samples = currentSourcePath().parentDir() / ".." / ".." / ".." / ".." / ".." / "repo" / "scenes" / "samples"
 
-let sample = parseFile(Samples / "Code editor" / "scenes.json")[0]
+let sample = repoScenes(Samples / "Code editor" / "scenes.json")[0]
 
 # The host as a frame would hand it over, and what reached it.
 var

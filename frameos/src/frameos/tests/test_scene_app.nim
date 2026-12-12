@@ -14,6 +14,7 @@ import ../utils/memory
 import ../js_runtime/app_runtime
 import ./one_app_samples
 import ../cloud/scene_guard
+import ./repo_scenes
 
 type LogStore = ref object
   entries: seq[JsonNode]
@@ -243,7 +244,7 @@ suite "the samples":
       if kind != pcDir or not fileExists(templateDir / "scenes.json"): continue
       let templateName = templateDir.splitPath().tail
       if templateName in skipTemplates: continue
-      let asWritten = parseJson(readFile(templateDir / "scenes.json"))
+      let asWritten = repoScenes(templateDir / "scenes.json")
       var asApps = asWritten.copy()
       let ids = writeAsOneApp(asApps)
       if ids.len == 0: continue

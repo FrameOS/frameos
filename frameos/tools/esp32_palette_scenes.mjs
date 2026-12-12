@@ -16,6 +16,7 @@ import { readFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { performance } from 'node:perf_hooks'
+import { readRepoScenes } from '../../frontend/scripts/repoScenes.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const wasmDir = resolve(process.argv[2] ?? join(root, 'frontend', 'public', 'frameos-wasm'))
@@ -60,8 +61,8 @@ call('frameos_wasm_set_memory_limit', null, ['number', 'number'], [limits.memory
 call('frameos_wasm_set_embedded', null, ['boolean'], [true])
 call('frameos_wasm_set_canvas_bits_per_pixel', null, ['number'], [limits.canvasBytesPerPixel * 8])
 
-const [toys] = await readJson('repo', 'scenes', 'samples', 'Pixel toys', 'scenes.json')
-const [cycling] = await readJson('repo', 'scenes', 'samples', 'Color cycling', 'scenes.json')
+const [toys] = readRepoScenes(join(root, 'repo', 'scenes', 'samples', 'Pixel toys', 'scenes.json'))
+const [cycling] = readRepoScenes(join(root, 'repo', 'scenes', 'samples', 'Color cycling', 'scenes.json'))
 // A tenth of a second of cycling a render, so every frame moves however fast
 // this host renders.
 cycling.nodes.find((node) => node.id === 'cycling').data.config.msPerRender = '100'

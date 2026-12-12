@@ -13,6 +13,7 @@ import ../scene_rhythm
 import ../types
 import ../ui/events
 import ../ui/layout
+import ./repo_scenes
 
 const
   Samples = currentSourcePath().parentDir() / ".." / ".." / ".." / ".." / "repo" / "scenes" / "samples"
@@ -63,7 +64,7 @@ suite "the Theme roles scene":
     runEvent(scene, ExecutionContext(scene: scene, event: event, payload: payload, loopIndex: 0,
       loopKey: ".", nextSleep: -1))
 
-  proc gallery(): JsonNode = parseFile(Samples / "Theme roles" / "scenes.json")[0]
+  proc gallery(): JsonNode = repoScenes(Samples / "Theme roles" / "scenes.json")[0]
 
   proc load(config: FrameConfig, scenes: JsonNode): FrameScene =
     setUploadedInterpretedScenes(parseInterpretedScenes($scenes))
@@ -128,7 +129,7 @@ suite "the Theme roles scene":
     for (name, folder, id, look) in Themes:
       var scene = gallery()
       scene["layout"] = %*{"sceneId": id, "state": {"look": look}}
-      let frameScene = load(config, %*[scene, parseFile(Samples / folder / "scenes.json")[0]])
+      let frameScene = load(config, %*[scene, repoScenes(Samples / folder / "scenes.json")[0]])
       var image: Image
       for i in 0 ..< 3:
         image = frameScene.draw(config)

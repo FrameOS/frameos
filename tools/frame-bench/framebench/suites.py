@@ -12,6 +12,7 @@ import re
 import socket
 import threading
 import time
+from pathlib import Path
 
 from .console import parse_payload_json, Console
 from .linux import open_console
@@ -1066,14 +1067,19 @@ def samples_root():
                            os.path.join(os.path.dirname(__file__), '..', '..', '..'))
 
 
-def _sample_layout(repo_root, layout_id):
+def _sample_scene(repo_root, scene_id):
+    """A sample of a checkout by its scene id, its apps' files in it as a frame takes it."""
     import glob
+    import importlib.util
     import os
+    tool = os.path.join(os.path.dirname(__file__), '..', '..', '..', 'frameos', 'tools', 'repo_scenes.py')
+    spec = importlib.util.spec_from_file_location('repo_scenes', tool)
+    repo_scenes = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(repo_scenes)
     for path in glob.glob(os.path.join(repo_root, 'repo', 'scenes', 'samples', '*', 'scenes.json')):
-        with open(path) as fh:
-            data = json.load(fh)
+        data = repo_scenes.load_scenes(Path(path))
         for s in data if isinstance(data, list) else [data]:
-            if s.get('id') == layout_id:
+            if s.get('id') == scene_id:
                 return s
     return None
 
@@ -1150,7 +1156,7 @@ def suite_desktop(ctx, frame, layouts=None):
                                     f"slow panel: {', '.join(skipped_layouts)} left for another run's turn"))
         for lid in todo:
             where = f'desktop {lid}'
-            sample = _sample_layout(repo_root, lid)
+            sample = _sample_scene(repo_root, lid)
             if not sample:
                 issues.append(issue('fail', 'desktop_missing_sample', where, 'no such sample layout in repo/scenes/samples'))
                 continue
@@ -1166,7 +1172,7 @@ def suite_desktop(ctx, frame, layouts=None):
                     s['layout'] = {'sceneId': lid}
             scenes.append(sample)
             if chosen and chosen != lid:
-                extra = _sample_layout(repo_root, chosen)
+                extra = _sample_scene(repo_root, chosen)
                 if extra and all(x.get('id') != chosen for x in scenes):
                     scenes.append(extra)
             t0 = time.time()
@@ -1512,14 +1518,7 @@ def suite_code(ctx, frame, opens=None):
     con = ctx.console(frame)
     be, fid = ctx.backend, frame['backend_frame']
     repo_root = samples_root()
-    editor = None
-    import glob
-    for path in glob.glob(os.path.join(repo_root, 'repo', 'scenes', 'samples', '*', 'scenes.json')):
-        with open(path) as fh:
-            data = json.load(fh)
-        for s in data if isinstance(data, list) else [data]:
-            if s.get('id') == CODE_EDITOR_ID:
-                editor = s
+    editor = _sample_scene(repo_root, CODE_EDITOR_ID)
     if not editor:
         return {'skipped': 'no Code editor sample in repo/scenes/samples', 'issues': []}
     row = be.frame(fid)
