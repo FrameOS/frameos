@@ -38,8 +38,13 @@ proc placeImage*(target, source: Image, scene: FrameScene, placement: string,
   ## ExecutionContext.fitByApp), which fitted its pictures as it placed them.
   if source.isNil:
     raise newException(Exception, "No image provided.")
+  # A system app's picture is the frame's own UI (docs/system-apps.md), drawn
+  # in the panel's colours as the Nim screens it replaced were: no automatic
+  # fit, which on an e-paper's canvas is 75 ms of an E1002's every render of
+  # the scene switcher.
+  let system = not scene.isNil and scene.systemApp
   if source == target:
-    if fitted:
+    if fitted or system:
       return
     # The producer already decoded straight into this canvas. The fit then
     # covers the whole of it (a fitted decode is cover or stretch; contain
@@ -56,6 +61,8 @@ proc placeImage*(target, source: Image, scene: FrameScene, placement: string,
     else: applyAutoFitToDrawn(target, 0, 0, target.width, target.height)
     return
   scaleAndDrawImage(target, source, placement, offsetX, offsetY, blend)
+  if system:
+    return
   let rect = drawnImageRect(target.width, target.height, source.width, source.height,
     placement, offsetX, offsetY)
   applyAutoFitToDrawn(target, rect.x, rect.y, rect.width, rect.height, source)

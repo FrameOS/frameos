@@ -55,6 +55,28 @@ size_t fos_js_gc_threshold(struct JSRuntime *rt);
 // for its overflow check.
 struct JSRuntime *fos_js_new_runtime(void);
 
+/* The system runtime's heap (docs/system-apps.md): FOS_SYSTEM_HEAP_BYTES of
+ * PSRAM reserved at boot (fos_system_heap_reserve, main.c, before any scene),
+ * that the system runtime alone allocates from, spilling past it into PSRAM
+ * as the scenes allocate while there is room. reserve answers whether the
+ * arena is there (false on a board without PSRAM, where the system runtime
+ * allocates as the scenes do); reset makes it whole again after an
+ * out-of-memory abort dropped the runtime (runtime.nim
+ * abandonMidCallSceneJs). */
+#ifndef FOS_SYSTEM_HEAP_BYTES
+#define FOS_SYSTEM_HEAP_BYTES (256 * 1024)
+#endif
+bool fos_system_heap_reserve(void);
+void fos_system_heap_reset(void);
+/* The arena as it stands, and what spilled past it into PSRAM (`heapinfo`):
+ * false where none was reserved. */
+typedef struct {
+    size_t total, free_now, min_ever_free;
+    size_t spilled, spilled_peak;
+} fos_system_heap_info_t;
+bool fos_system_heap_info(fos_system_heap_info_t *info);
+struct JSRuntime *fos_js_new_runtime_system(fos_js_runtime_account_t *account);
+
 /* Growing a block the heap must move: the IDF heap's realloc copies the old
  * contents while holding its spinlock, interrupts off on that core for the
  * whole copy — 1-2 ms for the 50-100 KB buffers a render grows. An RGB LCD's

@@ -686,7 +686,7 @@ suite "js app runtime":
     # where the frame lists its scenes.
     check payload["frameKeys"].getStr() == "width,height,rotate,assetsPath,storages,timeZone,debug,embedded,scale," &
       "fast,paper,color,round,sceneName,systemScene,typing,fullScreen,wentBack,batteryPercent,wifiRssi," &
-      "accelerometer,tone,theme,eventMap,sceneId"
+      "accelerometer,tone,theme,eventMap,arrowless,inWindow,framePage,sceneId"
     check payload["n"].getInt() == 1
     check payload["seen"].getInt() == 1 # setState shows in the same call
     check payload["word"].getStr() == "a"

@@ -2059,6 +2059,23 @@ typedef struct {
 } http_head_t;
 enum { HEAD_PLAIN, HEAD_GZIP, HEAD_ZLIB, HEAD_OTHER };
 
+/* A raw deflate stream from the image inflated whole into `out` (`out_len`
+ * bytes, what it inflates to): the system apps' bytecode (system/apps.nim,
+ * docs/system-apps.md), with the ROM's tinfl. The decompressor's state is
+ * in PSRAM for the call. True when exactly `out_len` bytes came out. */
+bool fos_inflate_image(const uint8_t *in, size_t in_len, uint8_t *out, size_t out_len)
+{
+    tinfl_decompressor *state = heap_caps_malloc(sizeof(tinfl_decompressor), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (state == NULL)
+        return false;
+    tinfl_init(state);
+    size_t in_size = in_len, out_size = out_len;
+    tinfl_status status = tinfl_decompress(state, in, &in_size, out, out, &out_size,
+                                           TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF);
+    heap_caps_free(state);
+    return status == TINFL_STATUS_DONE && out_size == out_len;
+}
+
 /* A gzip body inflated as it is read (fos_nim_http_stream_open_text): the
  * ROM's tinfl, its state, the 32 KiB window a deflate stream refers back
  * into and what comes off the wire, in PSRAM while the stream is open. */

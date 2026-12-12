@@ -295,6 +295,10 @@ var sceneFileReader*: proc (sceneId: SceneId): string {.nimcall, gcsafe.}
   ## (embedded_runtime.nim, from the slot cache when it has it), the browser
   ## preview's payload (wasm_main.nim).
 
+var systemAppSources*: proc (sceneId, keyword: string): JsonNode {.nimcall.}
+  ## A system app's files, from the image (system/apps.nim): its config.json
+  ## and its main file, which on an ESP32 is the image's bytecode.
+
 proc appSourcesFromSceneApps(scene: FrameScene, keyword: string): JsonNode =
   if scene of InterpretedFrameScene:
     let apps = InterpretedFrameScene(scene).apps
@@ -333,6 +337,9 @@ proc appSourcesFromSceneFiles(scene: FrameScene, keyword: string): JsonNode =
     of sfHost:
       if not sceneFileReader.isNil:
         return appSourcesInJson(sceneFileReader(scene.id), scene.id.string, keyword)
+    of sfSystem:
+      if not systemAppSources.isNil:
+        return systemAppSources(scene.id.string, keyword)
   except CatchableError:
     return nil
 
@@ -485,6 +492,10 @@ var stateFieldTypesByScene = initTable[SceneId, Table[string, string]]()
 var allScenesLoaded = false
 var loadedScenes = initTable[SceneId, ExportedInterpretedScene]()
 var uploadedScenes = initTable[SceneId, ExportedInterpretedScene]()
+var systemScenes = initTable[SceneId, ExportedInterpretedScene]()
+  ## The system apps' scenes (system/apps.nim, docs/system-apps.md): in no
+  ## scene list, never replaced by a push, their JavaScript in the system
+  ## runtime.
 var lastInterpretedScenesLoadError = ""
 # The deployed scenes' content, as last read off the disk: what an uploaded
 # scene set records it was made over (scenes.nim, dropUploadsTheDeployReplaced).
@@ -704,7 +715,9 @@ proc renderContext(scene: FrameScene, image: Image, parent: ExecutionContext): E
 proc resolveSceneExport(sceneId: SceneId): ExportedScene =
   ## The scene with this id, resident or read in, nil when there is none. An
   ## uploaded one comes before a deployed one, as in scenes.nim.
-  result = uploadedScenes.getOrDefault(sceneId, nil)
+  result = systemScenes.getOrDefault(sceneId, nil)
+  if result.isNil:
+    result = uploadedScenes.getOrDefault(sceneId, nil)
   if result.isNil:
     result = loadedScenes.getOrDefault(sceneId, nil)
   when not defined(frameosEmbedded):
@@ -716,7 +729,8 @@ proc resolveSceneExport(sceneId: SceneId): ExportedScene =
 proc heldDefinition*(sceneId: SceneId, exported: ExportedInterpretedScene): bool =
   ## Whether the scene table (an ESP32's, the preview's) still holds
   ## `exported` for `sceneId`: one replaced since is not. No copy of the table.
-  loadedScenes.getOrDefault(sceneId, nil) == exported
+  ## A system app's scene is never replaced.
+  loadedScenes.getOrDefault(sceneId, nil) == exported or systemScenes.getOrDefault(sceneId, nil) == exported
 
 proc dropLayout(layout: FrameScene) =
   ## A layout the frame stopped wearing: its interpreters go with it, its
@@ -876,9 +890,9 @@ proc wearLayout*(scene: FrameScene) =
   ## single_scene_host.nim): what comes before that pass (the release of the
   ## press that switched, a second Alt+Tab) reaches it through the layout,
   ## in the layout's place, as everything after does.
-  if scene of InterpretedFrameScene:
+  if scene of InterpretedFrameScene and not scene.systemApp:
     discard ensureLayoutScene(InterpretedFrameScene(scene))
-  elif not scene.isNil and not scene.ownRun.isNil:
+  elif not scene.isNil and (not scene.ownRun.isNil or scene.systemApp):
     discard ensureBuiltInLayout(scene)
 
 proc translatedPayload(payload: JsonNode, dx, dy: float32): JsonNode =
@@ -2043,7 +2057,9 @@ proc anInterval(scene: FrameScene, key: string, value: JsonNode): JsonNode {.noi
 proc initScene(sceneId: SceneId, frameConfig: FrameConfig, logger: Logger,
     persistedState: JsonNode): FrameScene =
   var exportedScene: ExportedInterpretedScene
-  if uploadedScenes.hasKey(sceneId):
+  if systemScenes.hasKey(sceneId):
+    exportedScene = systemScenes[sceneId]
+  elif uploadedScenes.hasKey(sceneId):
     exportedScene = uploadedScenes[sceneId]
   elif loadedScenes.hasKey(sceneId):
     exportedScene = loadedScenes[sceneId]
@@ -2075,6 +2091,7 @@ proc initScene(sceneId: SceneId, frameConfig: FrameConfig, logger: Logger,
     layoutState: exportedScene.layoutState,
     publicStateFields: exportedScene.publicStateFields,
     source: exportedScene,
+    systemApp: exportedScene.system,
   )
   scene.execNode = proc(nodeId: NodeId, context: ExecutionContext) =
     programFlow(scene, nodeId, context)
@@ -2629,6 +2646,11 @@ proc runEventInner(self: FrameScene, context: ExecutionContext) =
     except Exception as e:
       self.logListenerError(context.event, 0.NodeId, e)
   scene.runEventApps(context)
+  if scene.systemApp and context.event in ["open", "close"]:
+    # Left open in a desktop's window, or not (docs/scene-layouts.md
+    # "Windows"): what the app says in its `away`, for the layouts'
+    # `keptOpen`.
+    builtInAway(self.id.string, scene.state{"away"}.getBool())
   # A render in which nothing drew still shows the background.
   paintPendingBackground(context)
 
@@ -2880,9 +2902,9 @@ proc runEvent*(self: FrameScene, context: ExecutionContext) =
     # life on the pass that starts here and is looked at no other time.
     let layout =
       if self == yieldScene: nil
-      elif self of InterpretedFrameScene:
+      elif self of InterpretedFrameScene and not self.systemApp:
         (if passStarted: ensureLayoutScene(InterpretedFrameScene(self)) else: self.wornLayout)
-      elif self.ownRun.isNil: nil
+      elif self.ownRun.isNil and not self.systemApp: nil
       # The switch that opens a built-in scene says which layout it wears and
       # what it opened over (`state.layout`): it goes on once the scene has
       # read that, not before. Made here, a layout chosen on the frame came
@@ -2904,7 +2926,10 @@ proc runEvent*(self: FrameScene, context: ExecutionContext) =
     # keys'? A built-in scene walks its own (its highlight, its form).
     let keys = yieldScene.isNil and context.event in ["keyDown", "button"]
     if keys:
-      uiKeyTaken = self of InterpretedFrameScene and self.ownRun.isNil and keysPlanned(self, layout, context)
+      # A system app walks its own too (the switcher's highlight): its
+      # onEvent hears every key, and its UI the rest.
+      uiKeyTaken = self of InterpretedFrameScene and self.ownRun.isNil and not self.systemApp and
+        keysPlanned(self, layout, context)
       keysClaimed = false
     if layout.isNil:
       if rendering:
@@ -3509,6 +3534,19 @@ proc buildInterpretedScenes*(scenes: seq[FrameSceneInput]): Table[SceneId, Expor
   result = initTable[SceneId, ExportedInterpretedScene]()
   for scene in scenes:
     result[scene.id] = buildInterpretedSceneExport(scene)
+
+proc addSystemScene*(data: string): ExportedInterpretedScene =
+  ## A system app's scene (system/apps.nim), from its scene.json: kept apart
+  ## from every scene list, its apps' files read from the image (sfSystem),
+  ## its JavaScript in the system runtime (docs/system-apps.md).
+  let input = parseInterpretedSceneInput(data, SceneFiles(kind: sfSystem))[0]
+  result = buildInterpretedSceneExport(input)
+  result.system = true
+  systemScenes[input.id] = result
+
+proc systemScene*(sceneId: string): ExportedInterpretedScene =
+  ## A registered system app's scene, nil for none.
+  systemScenes.getOrDefault(sceneId.SceneId, nil)
 
 proc parseInterpretedScenes*(data: string, files = SceneFiles()): Table[SceneId, ExportedInterpretedScene] =
   ## The deployed scenes (scenes.json), and their order (sceneOrderSnapshot).

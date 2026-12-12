@@ -468,6 +468,10 @@ type
     wornLayout*: FrameScene
     wornLayoutFailedFor*: string
     systemScene*: bool
+    systemApp*: bool
+      ## A system app's scene (system/apps.nim, docs/system-apps.md): its
+      ## JavaScript runs in the system runtime (sjSystem), its UI at the
+      ## built-in scenes' scale (render_scale.effectiveRenderScale).
     ## On a layout: the scene it wraps has the keyboard on the screen up
     ## (`app.frame.typing`), as its last render pass found.
     typing*: bool
@@ -602,6 +606,7 @@ type
     sfResident ## in the scene's `apps` (nowhere to read them again)
     sfJson     ## a JSON file at `path`: a scenes.json(.gz), state/uploaded.json
     sfHost     ## the host's text of the scene, by id (sceneFileReader): an ESP32's slot, the preview's payload
+    sfSystem   ## the image's own, a system app's (system/apps.nim `systemAppSources`): on an ESP32 its bytecode
 
   SceneFiles* = object
     kind*: SceneFilesKind
@@ -626,6 +631,7 @@ type
     isLayout*: bool ## `settings.isLayout`: in no scene list (docs/scene-layouts.md)
     isDesktop*: bool ## a layout with `settings.desktop`: the frame page lists it apart
     windowSize*: string ## `settings.windowSize`, "WxH": the size it opens at in a desktop's window
+    system*: bool ## a system app's scene (system/apps.nim): its JavaScript runs in the system runtime
     icon*: string ## `settings.icon` as read by scene_icon.nim: one path in 0 0 24 24, "" for none
     category*: string ## `settings.category`, its name ("Photos") as the scene has it, "" for none
     opens*: string ## `settings.opens`, the file types it opens ("pdf") as the scene has it, "" for none
@@ -783,6 +789,7 @@ type
     sjShared,   ## the programs' runtime's first context: a scene without code or JS apps
     sjRealm,    ## a context of its own in that runtime (a board with 8 MB or less)
     sjRuntime   ## a QuickJS runtime of its own
+    sjSystem    ## a context of its own in the system runtime (a system app's scene, docs/system-apps.md)
 
   NodeProfile* = object
     ## One node's debug profile while it runs (interpreter.nim, `n0`/`n1`).
@@ -1067,7 +1074,7 @@ var onDesktop*: proc(): bool {.nimcall, gcsafe.}
   ## Set by the interpreter: whether what is drawn now is inside a desktop of
   ## windows, a layout that keeps the scenes it has open (`openScenes`,
   ## docs/scene-layouts.md "Windows"). A built-in scene there is sized like
-  ## the desktop's apps, not like the whole panel (sceneSwitcher's panelUnit).
+  ## the desktop's apps, not like the whole panel (builtInUi's panelUnit).
 var frameLayoutShown*: proc(): FrameScene {.nimcall, gcsafe.}
   ## Set by the interpreter: the layout the frame's scene wears on the run at
   ## hand, nil outside one. On a desktop that is the scene with the focus: the

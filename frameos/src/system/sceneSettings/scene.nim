@@ -51,15 +51,15 @@ import frameos/utils/image
 import frameos/utils/qr
 import frameos/utils/svg_frames
 from frameos/utils/asset_colors import panelShowsColor
-import system/sceneSwitcher/scene as switcher
+import system/builtInUi
+from frameos/scene_listing import listEntries, isBuiltInScene, SwitcherEntry
 
 {.push overflowChecks: off, rangeChecks: off, boundChecks: off, fieldChecks: off, stackTrace: off,
   lineTrace: off.}
 
 type
-  SceneSettingsScene* = SceneSwitcherScene
-    ## The switcher's own type, its `entries` unused, `paper` and `slow` the panel's:
-    ## one set of destroy and trace hooks in flash for the two built-in scenes.
+  SceneSettingsScene* = BuiltInUiScene
+    ## `paper` and `slow` the panel's.
 
 const
   SettingsNode = 1 ## the ui/events target its form lives in
@@ -135,7 +135,7 @@ const
   CodePath = "M29.2 33.2 38.4 24 29.2 14.8 32 12l12 12-12 12zM18.8 33.2 9.6 24l9.2-9.2L16 12 4 24l12 12z"
   CodeEditorId = "code-editor"
   CodeEditorName = "Code editor"
-  # A circle with an arrow, 48 units square as the gear is (switcher.gearPath).
+  # A circle with an arrow, 48 units square as the gear is (builtInUi.gearPath).
   RefreshPath = "M24 8a16 16 0 1 0 16 16h-5a11 11 0 1 1-11-11v6l10-8.5L24 2Z"
   # A minus and a plus, 48 units square: the brightness's steps.
   MinusPath = "M10 21h28v6H10z"
@@ -1767,7 +1767,7 @@ proc tree*(self: SceneSettingsScene, width, height: int, paper: bool, title: str
   ## `info` (frameSettingsRead) a gear left of Save opens the frame page,
   ## where Cancel is Back. On a `round` panel the scene's alone inside its
   ## circle, the keyboard's top at `keyboardTop` while it is up. `sizeUnit`:
-  ## what its sizes are a share of (sceneSwitcher's panelUnit: the panel's
+  ## what its sizes are a share of (builtInUi's panelUnit: the panel's
   ## shorter edge up to 480, for a UI laid out at its render scale, uiRoom);
   ## the canvas's without it.
   let unit = if sizeUnit > 0: sizeUnit else: min(width, height)
@@ -1946,7 +1946,7 @@ proc settingsOwnRun(self: FrameScene, context: ExecutionContext) {.nimcall.} =
     else:
       # The focus went to a window beside it (docs/scene-layouts.md
       # "Windows"): it stays open there as it was, and does not go back by
-      # itself (switcher.drawUi). Opened from a scene again, it starts afresh.
+      # itself (builtInUi.drawUi). Opened from a scene again, it starts afresh.
       if self.onFrame():
         frameAction("close")
       self.state.put("away", newJBool(true))

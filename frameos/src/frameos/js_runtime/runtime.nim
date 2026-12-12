@@ -118,6 +118,27 @@ var programContexts = 0
 var programKits: seq[tuple[runtime: ptr JSRuntime, context: ptr JSContext, kit: JSValue]]
   ## Each program context's kit (scene_compiler.ProgramKit evaluated there
   ## once, `programKit`): what every program evaluated in it is handed.
+# The system runtime (docs/system-apps.md): where the frame's own apps run,
+# the scene switcher first. One QuickJS runtime for all of them, apart from
+# every scene's: a scene that used up its JS heap, or whose runtime an
+# out-of-memory abort dropped, leaves it whole, so the way out of that scene
+# still opens. On an ESP32 its heap is an arena reserved at boot
+# (fos_system_heap.c: no scene allocation can take its room); elsewhere a
+# runtime with a ceiling of its own. Each system scene gets a context of its
+# own in it (`sjSystem`), made when the scene first runs and freed with it.
+var systemJs: QuickJS
+var systemJsReady = false
+var systemContexts = 0
+  ## The contexts alive in the system runtime, its first included.
+var systemJsGeneration = 1
+  ## Moves when the system runtime is dropped (an out-of-memory abort out of
+  ## a system app): a system scene whose `jsGeneration` is older sets up again.
+
+const SystemJsHeapBytes* {.intdefine: "frameosSystemJsHeapBytes".} = 1024 * 1024
+  ## The system runtime's ceiling where it is no arena (a Pi, the preview):
+  ## the ESP32's arena is FOS_SYSTEM_HEAP_BYTES (fos_qjs_glue.h). A test
+  ## build sets it lower to find what the system apps need.
+
 const ProgramsBudgetId = "frameos:scene-programs"
   ## The heap budget the programs share, the JS apps of a scene in a realm
   ## included (a scene with a runtime of its own keeps its own budget).
@@ -691,7 +712,8 @@ proc sceneJsConfig*(frameConfig: FrameConfig, sceneId: string = ""): QuickJSConf
 proc programJsLive(scene: InterpretedFrameScene): bool {.inline.} =
   ## The scene's context is still there to free its values in.
   scene.jsReady and (scene.jsKind == sjRuntime or
-    (programJsReady and scene.jsGeneration == programJsGeneration))
+    (if scene.jsKind == sjSystem: systemJsReady and scene.jsGeneration == systemJsGeneration
+     else: programJsReady and scene.jsGeneration == programJsGeneration))
 
 # A program's natives find their scene by a handle (interpreter's
 # programNative): a small number survives the trip through JavaScript, where
@@ -777,6 +799,10 @@ proc closeSceneJsLocked(scene: InterpretedFrameScene) =
       scene.js.runPendingJobs()
       JS_RunGC(scene.js.runtime)
       scene.js.close()
+    elif scene.jsKind == sjSystem:
+      closeContext(scene.js)
+      dec systemContexts
+      JS_RunGC(systemJs.runtime)
     else:
       closeContext(scene.js)
       dec programContexts
@@ -907,6 +933,37 @@ proc takeProgramContext(): QuickJS =
 
 proc programContextsForTest*(): int = programContexts
 
+proc systemContextsForTest*(): int = systemContexts
+
+proc systemJsBytesForTest*(): int =
+  ## What the system runtime holds now, as QuickJS counts it.
+  if systemJsReady:
+    var usage: JSMemoryUsage
+    JS_ComputeMemoryUsage(systemJs.runtime, addr usage)
+    result = usage.malloc_size.int
+
+proc takeSystemContext(scene: InterpretedFrameScene): QuickJS =
+  ## A context of its own in the system runtime, which is made with the first
+  ## one asked for and stays for the life of the process.
+  if not systemJsReady:
+    var config = sceneJsConfig(scene.frameConfig)
+    config.systemHeap = true
+    config.heapBudget = nil
+    when not defined(frameosEmbedded):
+      config.memoryLimitBytes = SystemJsHeapBytes
+    systemJs = newQuickJS(config)
+    setUpSceneContext(systemJs)
+    systemJsReady = true
+    systemContexts = 0
+  if systemJs.context != nil:
+    result = systemJs
+    systemJs.context = nil
+    systemJs.contextData = nil
+  else:
+    result = newContextIn(systemJs)
+    setUpSceneContext(result)
+  inc systemContexts
+
 proc ensureSceneJs*(scene: InterpretedFrameScene) =
   ## Where the scene's program runs (see above), set up on first use, its
   ## ceilings following frame.json's `js`.
@@ -921,7 +978,11 @@ proc ensureSceneJs*(scene: InterpretedFrameScene) =
     scene.programReady = false
     reset(scene.programEntries)
     let hasCode = scene.hasJsApps or (not scene.program.isNil and scene.program.snippets.len > 0)
-    if hasCode and isolatedSceneRuntimes():
+    if scene.systemApp:
+      scene.js = takeSystemContext(scene)
+      scene.jsKind = sjSystem
+      scene.jsGeneration = systemJsGeneration
+    elif hasCode and isolatedSceneRuntimes():
       scene.js = newQuickJS(sceneJsConfig(scene.frameConfig, scene.id.string))
       setUpSceneContext(scene.js)
       scene.jsKind = sjRuntime
@@ -977,10 +1038,14 @@ proc abandonMidCallSceneJs*(): tuple[count, bytes: int] =
   discard tryAcquire(sceneJsLock)
   release(sceneJsLock)
   var shared = false
+  var system = false
   for scene in sceneJsStack:
     if scene.isNil or not scene.programJsLive:
       continue
-    if scene.jsKind == sjRuntime:
+    if scene.jsKind == sjSystem:
+      system = true
+      clearJsSourceMaps(scene.js.context)
+    elif scene.jsKind == sjRuntime:
       closingSceneJs(scene.js.runtime, scene.js.context)
       clearJsSourceMaps(scene.js.context)
       forgetProgramKits(scene.js.runtime)
@@ -1008,4 +1073,18 @@ proc abandonMidCallSceneJs*(): tuple[count, bytes: int] =
     glueJs = QuickJS()
     programContexts = 0
     inc programJsGeneration
+  if system and systemJsReady:
+    # Every system scene's context goes with it, each set up again on its
+    # next run. On an ESP32 its arena is whole again at once: all it held
+    # was the runtime's (fos_system_heap_reset).
+    closingSceneJs(systemJs.runtime, nil)
+    forgetProgramKits(systemJs.runtime)
+    result.bytes += systemJs.abandon()
+    inc result.count
+    when defined(frameosEmbedded):
+      proc fos_system_heap_reset() {.importc, header: "fos_qjs_glue.h".}
+      fos_system_heap_reset()
+    systemJsReady = false
+    systemContexts = 0
+    inc systemJsGeneration
   sceneJsStack.setLen(0)

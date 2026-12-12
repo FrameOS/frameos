@@ -1659,6 +1659,16 @@ interface FrameOSApp {
      * "triplePress", "longPress"), an edgeSwipe rule { edge }. For a layout that labels the keys beside the glass. Undefined where
      * the frame has none (the preview of a scene) (FrameOS 2026.11.14+; undefined before). */
     eventMap?: { event: string; match?: Record<string, any>; emit?: string; as?: Record<string, any> }[];
+    /** True on a frame whose keys are listed and none of them moves anything (no arrows, no Next or Prev): a list
+     * there walks on a press and opens on a hold. Undefined elsewhere (FrameOS 2026.12.3+; undefined before). */
+    arrowless?: boolean;
+    /** True where the frame offers its own page (Wi-Fi, display, updates, …), opened with
+     * frameos.dispatch('sceneSettings', { page: 'frame' }): not where no runtime has one, nor while its control
+     * plane turned the settings on the screen off (FrameOS 2026.12.3+; undefined before). */
+    framePage?: boolean;
+    /** True while the app is drawn in a window of a desktop layout, not on the whole panel (FrameOS 2026.12.3+;
+     * undefined before). */
+    inWindow?: boolean;
   };
   initialized?: boolean;
   log(...args: any[]): void;

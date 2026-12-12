@@ -1,0 +1,14 @@
+{
+  "id": "system/sceneSwitcher",
+  "name": "Scene switcher",
+  "settings": {"execution": "interpreted", "refreshInterval": 3600, "backgroundColor": "#09090b"},
+  "fields": [
+    {"name": "from", "type": "string", "access": "public", "value": ""},
+    {"name": "home", "type": "boolean", "access": "public", "value": false},
+    {"name": "layout", "type": "json", "access": "public"},
+    {"name": "fields", "type": "json", "access": "public"},
+    {"name": "values", "type": "json", "access": "public"}
+  ],
+  "app": "sceneSwitcher",
+  "apps": {"sceneSwitcher": {}}
+}

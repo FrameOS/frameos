@@ -170,7 +170,13 @@ proc sceneRenderScale*(scene: FrameScene): float {.inline.} =
 
 proc effectiveRenderScale*(scene: FrameScene, config: FrameConfig): float =
   let own = sceneRenderScale(scene)
-  if own > 0.0: own else: frameRenderScale(config)
+  result = if own > 0.0: own else: frameRenderScale(config)
+  if not scene.isNil and scene.systemApp and not config.isNil:
+    # A system app (docs/system-apps.md) is the frame's own UI: kept where it
+    # stays usable, no smaller than 3/4 and laid out on no less than 320 px,
+    # so the settings that set the scale can always set it back.
+    let edge = min(config.width, config.height)
+    result = clamp(result, 0.75, max(1.0, edge.float / 320.0))
 
 proc nodeRenderScale*(scene: FrameScene, config: FrameConfig): float =
   ## What a Nim app's pixel sizes are multiplied by (render/text's, a
