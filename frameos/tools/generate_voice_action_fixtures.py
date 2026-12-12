@@ -28,12 +28,13 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "backend"))
 from app.utils import voice_actions as va  # noqa: E402
+from app.utils.repo_scenes import load_scenes  # noqa: E402
 
 OUT = REPO / "docs" / "voice-action-fixtures.json"
 NOW = "2026-11-20T18:45:00Z"
 
-TODO = json.loads((REPO / "repo/scenes/samples/To-do/scenes.json").read_text())[0]
-MEMOS = json.loads((REPO / "repo/scenes/samples/Voice memos/scenes.json").read_text())[0]
+TODO = load_scenes(REPO / "repo/scenes/samples/To-do/scenes.json")[0]
+MEMOS = load_scenes(REPO / "repo/scenes/samples/Voice memos/scenes.json")[0]
 
 
 def lean(scene: dict) -> dict:

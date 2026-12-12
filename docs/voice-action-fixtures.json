@@ -660,7 +660,7 @@
         "apps": {
           "jsxUi": {
             "sources": {
-              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list: tick, edit, delete and add to-dos. The list scrolls and is kept.\",\n  \"version\": \"1.3.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": []\n}\n"
+              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list with reminders: tick, edit, delete and add to-dos, \\\"milk at 5\\\" due at five. The list scrolls and is kept.\",\n  \"version\": \"1.4.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": [],\n  \"events\": [\n    \"back\"\n  ]\n}\n"
             }
           }
         }
@@ -702,6 +702,7 @@
             "criteria": {
               "fill": "Put words into a text field on the screen: add an item by typing it in, or change what a field says",
               "press": "Press something on the screen: a button, an icon, a checkbox, an item in a list",
+              "action": "One of the scene's own actions: Go back: the previous page, photo or step (also said as: previous page)",
               "switch": "Show another scene or app, or bring an open window to the front",
               "several": "Several different things to do in one request (two items to add, or a change and then a switch)",
               "other": "Something else: a question, making a new scene or picture, a setting of the frame or of the scene, or nothing on this screen fits"
@@ -746,6 +747,14 @@
               "f4": "Text field that says “Take the recycling out”",
               "f5": "Text field that says “Fix the bike light”",
               "f6": "Text field “Add a to-do”, on the row “Add”",
+              "none": "None of these"
+            }
+          },
+          "action": {
+            "type": "choice",
+            "instructions": "Which of the scene's actions did they ask for?",
+            "criteria": {
+              "a0": "Go back: the previous page, photo or step (also said as: previous page)",
               "none": "None of these"
             }
           },
@@ -906,7 +915,7 @@
         "apps": {
           "jsxUi": {
             "sources": {
-              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list: tick, edit, delete and add to-dos. The list scrolls and is kept.\",\n  \"version\": \"1.3.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": []\n}\n"
+              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list with reminders: tick, edit, delete and add to-dos, \\\"milk at 5\\\" due at five. The list scrolls and is kept.\",\n  \"version\": \"1.4.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": [],\n  \"events\": [\n    \"back\"\n  ]\n}\n"
             }
           }
         }
@@ -948,6 +957,7 @@
             "criteria": {
               "fill": "Put words into a text field on the screen: add an item by typing it in, or change what a field says",
               "press": "Press something on the screen: a button, an icon, a checkbox, an item in a list",
+              "action": "One of the scene's own actions: Go back: the previous page, photo or step (also said as: previous page)",
               "switch": "Show another scene or app, or bring an open window to the front",
               "several": "Several different things to do in one request (two items to add, or a change and then a switch)",
               "other": "Something else: a question, making a new scene or picture, a setting of the frame or of the scene, or nothing on this screen fits"
@@ -992,6 +1002,14 @@
               "f4": "Text field that says “Take the recycling out”",
               "f5": "Text field that says “Fix the bike light”",
               "f6": "Text field “Add a to-do”, on the row “Add”",
+              "none": "None of these"
+            }
+          },
+          "action": {
+            "type": "choice",
+            "instructions": "Which of the scene's actions did they ask for?",
+            "criteria": {
+              "a0": "Go back: the previous page, photo or step (also said as: previous page)",
               "none": "None of these"
             }
           },
@@ -1156,7 +1174,7 @@
         "apps": {
           "jsxUi": {
             "sources": {
-              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list: tick, edit, delete and add to-dos. The list scrolls and is kept.\",\n  \"version\": \"1.3.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": []\n}\n"
+              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list with reminders: tick, edit, delete and add to-dos, \\\"milk at 5\\\" due at five. The list scrolls and is kept.\",\n  \"version\": \"1.4.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": [],\n  \"events\": [\n    \"back\"\n  ]\n}\n"
             }
           }
         }
@@ -1198,6 +1216,7 @@
             "criteria": {
               "fill": "Put words into a text field on the screen: add an item by typing it in, or change what a field says",
               "press": "Press something on the screen: a button, an icon, a checkbox, an item in a list",
+              "action": "One of the scene's own actions: Go back: the previous page, photo or step (also said as: previous page)",
               "switch": "Show another scene or app, or bring an open window to the front",
               "several": "Several different things to do in one request (two items to add, or a change and then a switch)",
               "other": "Something else: a question, making a new scene or picture, a setting of the frame or of the scene, or nothing on this screen fits"
@@ -1242,6 +1261,14 @@
               "f4": "Text field that says “Take the recycling out”",
               "f5": "Text field that says “Fix the bike light”",
               "f6": "Text field “Add a to-do”, on the row “Add”",
+              "none": "None of these"
+            }
+          },
+          "action": {
+            "type": "choice",
+            "instructions": "Which of the scene's actions did they ask for?",
+            "criteria": {
+              "a0": "Go back: the previous page, photo or step (also said as: previous page)",
               "none": "None of these"
             }
           },
@@ -1402,7 +1429,7 @@
         "apps": {
           "jsxUi": {
             "sources": {
-              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list: tick, edit, delete and add to-dos. The list scrolls and is kept.\",\n  \"version\": \"1.3.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": []\n}\n"
+              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list with reminders: tick, edit, delete and add to-dos, \\\"milk at 5\\\" due at five. The list scrolls and is kept.\",\n  \"version\": \"1.4.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": [],\n  \"events\": [\n    \"back\"\n  ]\n}\n"
             }
           }
         }
@@ -1444,6 +1471,7 @@
             "criteria": {
               "fill": "Put words into a text field on the screen: add an item by typing it in, or change what a field says",
               "press": "Press something on the screen: a button, an icon, a checkbox, an item in a list",
+              "action": "One of the scene's own actions: Go back: the previous page, photo or step (also said as: previous page)",
               "switch": "Show another scene or app, or bring an open window to the front",
               "several": "Several different things to do in one request (two items to add, or a change and then a switch)",
               "other": "Something else: a question, making a new scene or picture, a setting of the frame or of the scene, or nothing on this screen fits"
@@ -1488,6 +1516,14 @@
               "f4": "Text field that says “Take the recycling out”",
               "f5": "Text field that says “Fix the bike light”",
               "f6": "Text field “Add a to-do”, on the row “Add”",
+              "none": "None of these"
+            }
+          },
+          "action": {
+            "type": "choice",
+            "instructions": "Which of the scene's actions did they ask for?",
+            "criteria": {
+              "a0": "Go back: the previous page, photo or step (also said as: previous page)",
               "none": "None of these"
             }
           },
@@ -1625,7 +1661,7 @@
         "apps": {
           "jsxUi": {
             "sources": {
-              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list: tick, edit, delete and add to-dos. The list scrolls and is kept.\",\n  \"version\": \"1.3.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": []\n}\n"
+              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list with reminders: tick, edit, delete and add to-dos, \\\"milk at 5\\\" due at five. The list scrolls and is kept.\",\n  \"version\": \"1.4.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": [],\n  \"events\": [\n    \"back\"\n  ]\n}\n"
             }
           }
         }
@@ -1667,6 +1703,7 @@
             "criteria": {
               "fill": "Put words into a text field on the screen: add an item by typing it in, or change what a field says",
               "press": "Press something on the screen: a button, an icon, a checkbox, an item in a list",
+              "action": "One of the scene's own actions: Go back: the previous page, photo or step (also said as: previous page)",
               "switch": "Show another scene or app, or bring an open window to the front",
               "several": "Several different things to do in one request (two items to add, or a change and then a switch)",
               "other": "Something else: a question, making a new scene or picture, a setting of the frame or of the scene, or nothing on this screen fits"
@@ -1711,6 +1748,14 @@
               "f4": "Text field that says “Take the recycling out”",
               "f5": "Text field that says “Fix the bike light”",
               "f6": "Text field “Add a to-do”, on the row “Add”",
+              "none": "None of these"
+            }
+          },
+          "action": {
+            "type": "choice",
+            "instructions": "Which of the scene's actions did they ask for?",
+            "criteria": {
+              "a0": "Go back: the previous page, photo or step (also said as: previous page)",
               "none": "None of these"
             }
           },
@@ -1848,7 +1893,7 @@
         "apps": {
           "jsxUi": {
             "sources": {
-              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list: tick, edit, delete and add to-dos. The list scrolls and is kept.\",\n  \"version\": \"1.3.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": []\n}\n"
+              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list with reminders: tick, edit, delete and add to-dos, \\\"milk at 5\\\" due at five. The list scrolls and is kept.\",\n  \"version\": \"1.4.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": [],\n  \"events\": [\n    \"back\"\n  ]\n}\n"
             }
           }
         }
@@ -1890,6 +1935,7 @@
             "criteria": {
               "fill": "Put words into a text field on the screen: add an item by typing it in, or change what a field says",
               "press": "Press something on the screen: a button, an icon, a checkbox, an item in a list",
+              "action": "One of the scene's own actions: Go back: the previous page, photo or step (also said as: previous page)",
               "switch": "Show another scene or app, or bring an open window to the front",
               "several": "Several different things to do in one request (two items to add, or a change and then a switch)",
               "other": "Something else: a question, making a new scene or picture, a setting of the frame or of the scene, or nothing on this screen fits"
@@ -1934,6 +1980,14 @@
               "f4": "Text field that says “Take the recycling out”",
               "f5": "Text field that says “Fix the bike light”",
               "f6": "Text field “Add a to-do”, on the row “Add”",
+              "none": "None of these"
+            }
+          },
+          "action": {
+            "type": "choice",
+            "instructions": "Which of the scene's actions did they ask for?",
+            "criteria": {
+              "a0": "Go back: the previous page, photo or step (also said as: previous page)",
               "none": "None of these"
             }
           },
@@ -2093,7 +2147,7 @@
         "apps": {
           "jsxUi": {
             "sources": {
-              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list: tick, edit, delete and add to-dos. The list scrolls and is kept.\",\n  \"version\": \"1.3.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": []\n}\n"
+              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list with reminders: tick, edit, delete and add to-dos, \\\"milk at 5\\\" due at five. The list scrolls and is kept.\",\n  \"version\": \"1.4.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": [],\n  \"events\": [\n    \"back\"\n  ]\n}\n"
             }
           }
         }
@@ -2135,6 +2189,7 @@
             "criteria": {
               "fill": "Put words into a text field on the screen: add an item by typing it in, or change what a field says",
               "press": "Press something on the screen: a button, an icon, a checkbox, an item in a list",
+              "action": "One of the scene's own actions: Go back: the previous page, photo or step (also said as: previous page)",
               "switch": "Show another scene or app, or bring an open window to the front",
               "several": "Several different things to do in one request (two items to add, or a change and then a switch)",
               "other": "Something else: a question, making a new scene or picture, a setting of the frame or of the scene, or nothing on this screen fits"
@@ -2179,6 +2234,14 @@
               "f4": "Text field that says “Take the recycling out”",
               "f5": "Text field that says “Fix the bike light”",
               "f6": "Text field “Add a to-do”, on the row “Add”",
+              "none": "None of these"
+            }
+          },
+          "action": {
+            "type": "choice",
+            "instructions": "Which of the scene's actions did they ask for?",
+            "criteria": {
+              "a0": "Go back: the previous page, photo or step (also said as: previous page)",
               "none": "None of these"
             }
           },
@@ -2316,7 +2379,7 @@
         "apps": {
           "jsxUi": {
             "sources": {
-              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list: tick, edit, delete and add to-dos. The list scrolls and is kept.\",\n  \"version\": \"1.3.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": []\n}\n"
+              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list with reminders: tick, edit, delete and add to-dos, \\\"milk at 5\\\" due at five. The list scrolls and is kept.\",\n  \"version\": \"1.4.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": [],\n  \"events\": [\n    \"back\"\n  ]\n}\n"
             }
           }
         }
@@ -2358,6 +2421,7 @@
             "criteria": {
               "fill": "Put words into a text field on the screen: add an item by typing it in, or change what a field says",
               "press": "Press something on the screen: a button, an icon, a checkbox, an item in a list",
+              "action": "One of the scene's own actions: Go back: the previous page, photo or step (also said as: previous page)",
               "switch": "Show another scene or app, or bring an open window to the front",
               "several": "Several different things to do in one request (two items to add, or a change and then a switch)",
               "other": "Something else: a question, making a new scene or picture, a setting of the frame or of the scene, or nothing on this screen fits"
@@ -2402,6 +2466,14 @@
               "f4": "Text field that says “Take the recycling out”",
               "f5": "Text field that says “Fix the bike light”",
               "f6": "Text field “Add a to-do”, on the row “Add”",
+              "none": "None of these"
+            }
+          },
+          "action": {
+            "type": "choice",
+            "instructions": "Which of the scene's actions did they ask for?",
+            "criteria": {
+              "a0": "Go back: the previous page, photo or step (also said as: previous page)",
               "none": "None of these"
             }
           },
@@ -2541,7 +2613,7 @@
         "apps": {
           "jsxUi": {
             "sources": {
-              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list: tick, edit, delete and add to-dos. The list scrolls and is kept.\",\n  \"version\": \"1.3.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": []\n}\n"
+              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list with reminders: tick, edit, delete and add to-dos, \\\"milk at 5\\\" due at five. The list scrolls and is kept.\",\n  \"version\": \"1.4.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": [],\n  \"events\": [\n    \"back\"\n  ]\n}\n"
             }
           }
         }
@@ -2583,6 +2655,7 @@
             "criteria": {
               "fill": "Put words into a text field on the screen: add an item by typing it in, or change what a field says",
               "press": "Press something on the screen: a button, an icon, a checkbox, an item in a list",
+              "action": "One of the scene's own actions: Go back: the previous page, photo or step (also said as: previous page)",
               "switch": "Show another scene or app, or bring an open window to the front",
               "several": "Several different things to do in one request (two items to add, or a change and then a switch)",
               "other": "Something else: a question, making a new scene or picture, a setting of the frame or of the scene, or nothing on this screen fits"
@@ -2627,6 +2700,14 @@
               "f4": "Text field that says “Take the recycling out”",
               "f5": "Text field that says “Fix the bike light”",
               "f6": "Text field “Add a to-do”, on the row “Add”",
+              "none": "None of these"
+            }
+          },
+          "action": {
+            "type": "choice",
+            "instructions": "Which of the scene's actions did they ask for?",
+            "criteria": {
+              "a0": "Go back: the previous page, photo or step (also said as: previous page)",
               "none": "None of these"
             }
           },
@@ -2749,7 +2830,7 @@
         "apps": {
           "jsxUi": {
             "sources": {
-              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list: tick, edit, delete and add to-dos. The list scrolls and is kept.\",\n  \"version\": \"1.3.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": []\n}\n"
+              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list with reminders: tick, edit, delete and add to-dos, \\\"milk at 5\\\" due at five. The list scrolls and is kept.\",\n  \"version\": \"1.4.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": [],\n  \"events\": [\n    \"back\"\n  ]\n}\n"
             }
           }
         }
@@ -2791,6 +2872,7 @@
             "criteria": {
               "fill": "Put words into a text field on the screen: add an item by typing it in, or change what a field says",
               "press": "Press something on the screen: a button, an icon, a checkbox, an item in a list",
+              "action": "One of the scene's own actions: Go back: the previous page, photo or step (also said as: previous page)",
               "switch": "Show another scene or app, or bring an open window to the front",
               "several": "Several different things to do in one request (two items to add, or a change and then a switch)",
               "other": "Something else: a question, making a new scene or picture, a setting of the frame or of the scene, or nothing on this screen fits"
@@ -2835,6 +2917,14 @@
               "f4": "Text field that says “Take the recycling out”",
               "f5": "Text field that says “Fix the bike light”",
               "f6": "Text field “Add a to-do”, on the row “Add”",
+              "none": "None of these"
+            }
+          },
+          "action": {
+            "type": "choice",
+            "instructions": "Which of the scene's actions did they ask for?",
+            "criteria": {
+              "a0": "Go back: the previous page, photo or step (also said as: previous page)",
               "none": "None of these"
             }
           },
@@ -2957,7 +3047,7 @@
         "apps": {
           "jsxUi": {
             "sources": {
-              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list: tick, edit, delete and add to-dos. The list scrolls and is kept.\",\n  \"version\": \"1.3.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": []\n}\n"
+              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list with reminders: tick, edit, delete and add to-dos, \\\"milk at 5\\\" due at five. The list scrolls and is kept.\",\n  \"version\": \"1.4.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": [],\n  \"events\": [\n    \"back\"\n  ]\n}\n"
             }
           }
         }
@@ -2999,6 +3089,7 @@
             "criteria": {
               "fill": "Put words into a text field on the screen: add an item by typing it in, or change what a field says",
               "press": "Press something on the screen: a button, an icon, a checkbox, an item in a list",
+              "action": "One of the scene's own actions: Go back: the previous page, photo or step (also said as: previous page)",
               "switch": "Show another scene or app, or bring an open window to the front",
               "several": "Several different things to do in one request (two items to add, or a change and then a switch)",
               "other": "Something else: a question, making a new scene or picture, a setting of the frame or of the scene, or nothing on this screen fits"
@@ -3043,6 +3134,14 @@
               "f4": "Text field that says “Take the recycling out”",
               "f5": "Text field that says “Fix the bike light”",
               "f6": "Text field “Add a to-do”, on the row “Add”",
+              "none": "None of these"
+            }
+          },
+          "action": {
+            "type": "choice",
+            "instructions": "Which of the scene's actions did they ask for?",
+            "criteria": {
+              "a0": "Go back: the previous page, photo or step (also said as: previous page)",
               "none": "None of these"
             }
           },
@@ -3165,7 +3264,7 @@
         "apps": {
           "jsxUi": {
             "sources": {
-              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list: tick, edit, delete and add to-dos. The list scrolls and is kept.\",\n  \"version\": \"1.3.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": []\n}\n"
+              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list with reminders: tick, edit, delete and add to-dos, \\\"milk at 5\\\" due at five. The list scrolls and is kept.\",\n  \"version\": \"1.4.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": [],\n  \"events\": [\n    \"back\"\n  ]\n}\n"
             }
           }
         }
@@ -3207,6 +3306,7 @@
             "criteria": {
               "fill": "Put words into a text field on the screen: add an item by typing it in, or change what a field says",
               "press": "Press something on the screen: a button, an icon, a checkbox, an item in a list",
+              "action": "One of the scene's own actions: Go back: the previous page, photo or step (also said as: previous page)",
               "switch": "Show another scene or app, or bring an open window to the front",
               "several": "Several different things to do in one request (two items to add, or a change and then a switch)",
               "other": "Something else: a question, making a new scene or picture, a setting of the frame or of the scene, or nothing on this screen fits"
@@ -3251,6 +3351,14 @@
               "f4": "Text field that says “Take the recycling out”",
               "f5": "Text field that says “Fix the bike light”",
               "f6": "Text field “Add a to-do”, on the row “Add”",
+              "none": "None of these"
+            }
+          },
+          "action": {
+            "type": "choice",
+            "instructions": "Which of the scene's actions did they ask for?",
+            "criteria": {
+              "a0": "Go back: the previous page, photo or step (also said as: previous page)",
               "none": "None of these"
             }
           },
@@ -3373,7 +3481,7 @@
         "apps": {
           "jsxUi": {
             "sources": {
-              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list: tick, edit, delete and add to-dos. The list scrolls and is kept.\",\n  \"version\": \"1.3.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": []\n}\n"
+              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list with reminders: tick, edit, delete and add to-dos, \\\"milk at 5\\\" due at five. The list scrolls and is kept.\",\n  \"version\": \"1.4.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": [],\n  \"events\": [\n    \"back\"\n  ]\n}\n"
             }
           }
         }
@@ -3415,6 +3523,7 @@
             "criteria": {
               "fill": "Put words into a text field on the screen: add an item by typing it in, or change what a field says",
               "press": "Press something on the screen: a button, an icon, a checkbox, an item in a list",
+              "action": "One of the scene's own actions: Go back: the previous page, photo or step (also said as: previous page)",
               "switch": "Show another scene or app, or bring an open window to the front",
               "several": "Several different things to do in one request (two items to add, or a change and then a switch)",
               "other": "Something else: a question, making a new scene or picture, a setting of the frame or of the scene, or nothing on this screen fits"
@@ -3459,6 +3568,14 @@
               "f4": "Text field that says “Take the recycling out”",
               "f5": "Text field that says “Fix the bike light”",
               "f6": "Text field “Add a to-do”, on the row “Add”",
+              "none": "None of these"
+            }
+          },
+          "action": {
+            "type": "choice",
+            "instructions": "Which of the scene's actions did they ask for?",
+            "criteria": {
+              "a0": "Go back: the previous page, photo or step (also said as: previous page)",
               "none": "None of these"
             }
           },
@@ -3619,7 +3736,7 @@
         "apps": {
           "jsxUi": {
             "sources": {
-              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list: tick, edit, delete and add to-dos. The list scrolls and is kept.\",\n  \"version\": \"1.3.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": []\n}\n"
+              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list with reminders: tick, edit, delete and add to-dos, \\\"milk at 5\\\" due at five. The list scrolls and is kept.\",\n  \"version\": \"1.4.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": [],\n  \"events\": [\n    \"back\"\n  ]\n}\n"
             }
           }
         }
@@ -3655,6 +3772,7 @@
               "enter": "Press Enter in the text field that has the keyboard: send it, add it, done, that's it",
               "fill": "Put words into a text field on the screen: add an item by typing it in, or change what a field says",
               "press": "Press something on the screen: a button, an icon, a checkbox, an item in a list",
+              "action": "One of the scene's own actions: Go back: the previous page, photo or step (also said as: previous page)",
               "switch": "Show another scene or app, or bring an open window to the front",
               "several": "Several different things to do in one request (two items to add, or a change and then a switch)",
               "other": "Something else: a question, making a new scene or picture, a setting of the frame or of the scene, or nothing on this screen fits"
@@ -3690,6 +3808,14 @@
               "f1": "Text field that says “Take the recycling out”",
               "f2": "Text field that says “Fix the bike brakes” (it has the keyboard)",
               "f3": "Text field “Add a to-do”, on the row “Add”",
+              "none": "None of these"
+            }
+          },
+          "action": {
+            "type": "choice",
+            "instructions": "Which of the scene's actions did they ask for?",
+            "criteria": {
+              "a0": "Go back: the previous page, photo or step (also said as: previous page)",
               "none": "None of these"
             }
           },
@@ -3824,7 +3950,7 @@
         "apps": {
           "jsxUi": {
             "sources": {
-              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list: tick, edit, delete and add to-dos. The list scrolls and is kept.\",\n  \"version\": \"1.3.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": []\n}\n"
+              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list with reminders: tick, edit, delete and add to-dos, \\\"milk at 5\\\" due at five. The list scrolls and is kept.\",\n  \"version\": \"1.4.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": [],\n  \"events\": [\n    \"back\"\n  ]\n}\n"
             }
           }
         }
@@ -3860,6 +3986,7 @@
               "enter": "Press Enter in the text field that has the keyboard: send it, add it, done, that's it",
               "fill": "Put words into a text field on the screen: add an item by typing it in, or change what a field says",
               "press": "Press something on the screen: a button, an icon, a checkbox, an item in a list",
+              "action": "One of the scene's own actions: Go back: the previous page, photo or step (also said as: previous page)",
               "switch": "Show another scene or app, or bring an open window to the front",
               "several": "Several different things to do in one request (two items to add, or a change and then a switch)",
               "other": "Something else: a question, making a new scene or picture, a setting of the frame or of the scene, or nothing on this screen fits"
@@ -3895,6 +4022,14 @@
               "f1": "Text field that says “Take the recycling out”",
               "f2": "Text field that says “Fix the bike brakes” (it has the keyboard)",
               "f3": "Text field “Add a to-do”, on the row “Add”",
+              "none": "None of these"
+            }
+          },
+          "action": {
+            "type": "choice",
+            "instructions": "Which of the scene's actions did they ask for?",
+            "criteria": {
+              "a0": "Go back: the previous page, photo or step (also said as: previous page)",
               "none": "None of these"
             }
           },
@@ -4029,7 +4164,7 @@
         "apps": {
           "jsxUi": {
             "sources": {
-              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list: tick, edit, delete and add to-dos. The list scrolls and is kept.\",\n  \"version\": \"1.3.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": []\n}\n"
+              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list with reminders: tick, edit, delete and add to-dos, \\\"milk at 5\\\" due at five. The list scrolls and is kept.\",\n  \"version\": \"1.4.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": [],\n  \"events\": [\n    \"back\"\n  ]\n}\n"
             }
           }
         }
@@ -4065,6 +4200,7 @@
               "enter": "Press Enter in the text field that has the keyboard: send it, add it, done, that's it",
               "fill": "Put words into a text field on the screen: add an item by typing it in, or change what a field says",
               "press": "Press something on the screen: a button, an icon, a checkbox, an item in a list",
+              "action": "One of the scene's own actions: Go back: the previous page, photo or step (also said as: previous page)",
               "switch": "Show another scene or app, or bring an open window to the front",
               "several": "Several different things to do in one request (two items to add, or a change and then a switch)",
               "other": "Something else: a question, making a new scene or picture, a setting of the frame or of the scene, or nothing on this screen fits"
@@ -4100,6 +4236,14 @@
               "f1": "Text field that says “Take the recycling out”",
               "f2": "Text field that says “Fix the bike brakes” (it has the keyboard)",
               "f3": "Text field “Add a to-do”, on the row “Add”",
+              "none": "None of these"
+            }
+          },
+          "action": {
+            "type": "choice",
+            "instructions": "Which of the scene's actions did they ask for?",
+            "criteria": {
+              "a0": "Go back: the previous page, photo or step (also said as: previous page)",
               "none": "None of these"
             }
           },
@@ -5381,7 +5525,7 @@
         "apps": {
           "jsxUi": {
             "sources": {
-              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list: tick, edit, delete and add to-dos. The list scrolls and is kept.\",\n  \"version\": \"1.3.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": []\n}\n"
+              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list with reminders: tick, edit, delete and add to-dos, \\\"milk at 5\\\" due at five. The list scrolls and is kept.\",\n  \"version\": \"1.4.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": [],\n  \"events\": [\n    \"back\"\n  ]\n}\n"
             }
           }
         }
@@ -5423,6 +5567,7 @@
             "criteria": {
               "fill": "Put words into a text field on the screen: add an item by typing it in, or change what a field says",
               "press": "Press something on the screen: a button, an icon, a checkbox, an item in a list",
+              "action": "One of the scene's own actions: Go back: the previous page, photo or step (also said as: previous page)",
               "switch": "Show another scene or app, or bring an open window to the front",
               "several": "Several different things to do in one request (two items to add, or a change and then a switch)",
               "other": "Something else: a question, making a new scene or picture, a setting of the frame or of the scene, or nothing on this screen fits"
@@ -5467,6 +5612,14 @@
               "f4": "Text field that says “Take the recycling out”",
               "f5": "Text field that says “Fix the bike light”",
               "f6": "Text field “Add a to-do”, on the row “Add”",
+              "none": "None of these"
+            }
+          },
+          "action": {
+            "type": "choice",
+            "instructions": "Which of the scene's actions did they ask for?",
+            "criteria": {
+              "a0": "Go back: the previous page, photo or step (also said as: previous page)",
               "none": "None of these"
             }
           },
@@ -5523,7 +5676,7 @@
         "apps": {
           "jsxUi": {
             "sources": {
-              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list: tick, edit, delete and add to-dos. The list scrolls and is kept.\",\n  \"version\": \"1.3.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": []\n}\n"
+              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list with reminders: tick, edit, delete and add to-dos, \\\"milk at 5\\\" due at five. The list scrolls and is kept.\",\n  \"version\": \"1.4.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": [],\n  \"events\": [\n    \"back\"\n  ]\n}\n"
             }
           }
         }
@@ -5565,6 +5718,7 @@
             "criteria": {
               "fill": "Put words into a text field on the screen: add an item by typing it in, or change what a field says",
               "press": "Press something on the screen: a button, an icon, a checkbox, an item in a list",
+              "action": "One of the scene's own actions: Go back: the previous page, photo or step (also said as: previous page)",
               "switch": "Show another scene or app, or bring an open window to the front",
               "several": "Several different things to do in one request (two items to add, or a change and then a switch)",
               "other": "Something else: a question, making a new scene or picture, a setting of the frame or of the scene, or nothing on this screen fits"
@@ -5609,6 +5763,14 @@
               "f4": "Text field that says “Take the recycling out”",
               "f5": "Text field that says “Fix the bike light”",
               "f6": "Text field “Add a to-do”, on the row “Add”",
+              "none": "None of these"
+            }
+          },
+          "action": {
+            "type": "choice",
+            "instructions": "Which of the scene's actions did they ask for?",
+            "criteria": {
+              "a0": "Go back: the previous page, photo or step (also said as: previous page)",
               "none": "None of these"
             }
           },
@@ -5672,12 +5834,12 @@
         "apps": {
           "jsxUi": {
             "sources": {
-              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list: tick, edit, delete and add to-dos. The list scrolls and is kept.\",\n  \"version\": \"1.3.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": []\n}\n"
+              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list with reminders: tick, edit, delete and add to-dos, \\\"milk at 5\\\" due at five. The list scrolls and is kept.\",\n  \"version\": \"1.4.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": [],\n  \"events\": [\n    \"back\"\n  ]\n}\n"
             }
           }
         }
       },
-      "block": "On the screen (press and type_text take these ids):\n- 2:90366: “Mark not done”, on the row “Water the plants”\n- 2:90367: Text field that says “Water the plants”\n- 2:90368: “Delete”, on the row “Water the plants”\n- 2:90397: “Mark done”, on the row “Call grandma about Sunday”\n- 2:90398: Text field that says “Call grandma about Sunday”\n- 2:90399: “Delete”, on the row “Call grandma about Sunday”\n- 2:90428: “Mark done”, on the row “Book the dentist”\n- 2:90429: Text field that says “Book the dentist”\n- 2:90430: “Delete”, on the row “Book the dentist”\n- 2:90459: “Mark done”, on the row “Oat milk, coffee beans, lemons”\n- 2:90460: Text field that says “Oat milk, coffee beans, lemons”\n- 2:90461: “Delete”, on the row “Oat milk, coffee beans, lemons”\n- 2:90490: “Mark done”, on the row “Take the recycling out”\n- 2:90491: Text field that says “Take the recycling out”\n- 2:90492: “Delete”, on the row “Take the recycling out”\n- 2:90521: “Mark done”, on the row “Fix the bike light”\n- 2:90522: Text field that says “Fix the bike light”\n- 2:90523: “Delete”, on the row “Fix the bike light”\n- 2:125: Text field “Add a to-do”, on the row “Add”\n- 2:126: “Add”\nThe on-screen keyboard is down."
+      "block": "On the screen (press and type_text take these ids):\n- 2:90366: “Mark not done”, on the row “Water the plants”\n- 2:90367: Text field that says “Water the plants”\n- 2:90368: “Delete”, on the row “Water the plants”\n- 2:90397: “Mark done”, on the row “Call grandma about Sunday”\n- 2:90398: Text field that says “Call grandma about Sunday”\n- 2:90399: “Delete”, on the row “Call grandma about Sunday”\n- 2:90428: “Mark done”, on the row “Book the dentist”\n- 2:90429: Text field that says “Book the dentist”\n- 2:90430: “Delete”, on the row “Book the dentist”\n- 2:90459: “Mark done”, on the row “Oat milk, coffee beans, lemons”\n- 2:90460: Text field that says “Oat milk, coffee beans, lemons”\n- 2:90461: “Delete”, on the row “Oat milk, coffee beans, lemons”\n- 2:90490: “Mark done”, on the row “Take the recycling out”\n- 2:90491: Text field that says “Take the recycling out”\n- 2:90492: “Delete”, on the row “Take the recycling out”\n- 2:90521: “Mark done”, on the row “Fix the bike light”\n- 2:90522: Text field that says “Fix the bike light”\n- 2:90523: “Delete”, on the row “Fix the bike light”\n- 2:125: Text field “Add a to-do”, on the row “Add”\n- 2:126: “Add”\nThe on-screen keyboard is down.\nScene actions (scene_action takes these names):\n- back: Go back: the previous page, photo or step (also said as: previous page)"
     },
     {
       "screen": "voice-memos",
@@ -5751,7 +5913,7 @@
         "apps": {
           "jsxUi": {
             "sources": {
-              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list: tick, edit, delete and add to-dos. The list scrolls and is kept.\",\n  \"version\": \"1.3.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": []\n}\n"
+              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list with reminders: tick, edit, delete and add to-dos, \\\"milk at 5\\\" due at five. The list scrolls and is kept.\",\n  \"version\": \"1.4.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": [],\n  \"events\": [\n    \"back\"\n  ]\n}\n"
             }
           }
         }
@@ -5800,7 +5962,9 @@
           {
             "ok": false,
             "error": "unknown_action",
-            "actions": []
+            "actions": [
+              "back"
+            ]
           }
         ]
       ],
