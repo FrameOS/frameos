@@ -87,6 +87,7 @@
 #define FOS_EVENT_RESTART "restart"
 #define FOS_EVENT_REBOOT "reboot"
 #define FOS_EVENT_UPLOAD_SCENES "uploadScenes"
+#define FOS_EVENT_UI_ACTION "uiAction"
 #define FOS_EVENT_VOICE_CHAT "voiceChat"
 #define FOS_EVENT_SCREEN_LOCK "screenLock"
 
@@ -136,6 +137,7 @@ typedef enum {
     FOS_EVENT_ID_RESTART,
     FOS_EVENT_ID_REBOOT,
     FOS_EVENT_ID_UPLOAD_SCENES,
+    FOS_EVENT_ID_UI_ACTION,
     FOS_EVENT_ID_VOICE_CHAT,
     FOS_EVENT_ID_SCREEN_LOCK,
     FOS_EVENT_ID_CUSTOM,
@@ -152,6 +154,7 @@ typedef enum {
     FOS_ORIGIN_SYSTEM = 1u << 7,
     FOS_ORIGIN_EVENT_MAP = 1u << 8,
     FOS_ORIGIN_PANEL = 1u << 9,
+    FOS_ORIGIN_VOICE = 1u << 10,
 } fos_event_origin_t;
 
 typedef enum {
@@ -170,7 +173,7 @@ typedef struct {
     uint8_t coalesce_latest; /* a newer one waiting replaces the older (pointer moves) */
 } fos_event_spec_t;
 
-#define FOS_EVENT_SPEC_COUNT 44
+#define FOS_EVENT_SPEC_COUNT 45
 extern const fos_event_spec_t FOS_EVENT_SPECS[FOS_EVENT_SPEC_COUNT];
 extern const fos_event_spec_t FOS_CUSTOM_EVENT_SPEC;
 /* Origins a scene opts into per custom event; the Nim dispatcher knows the scene's answer. */
@@ -211,6 +214,7 @@ static inline const char *fos_event_origin_name(fos_event_origin_t origin)
         case FOS_ORIGIN_SYSTEM: return "system";
         case FOS_ORIGIN_EVENT_MAP: return "eventMap";
         case FOS_ORIGIN_PANEL: return "panel";
+        case FOS_ORIGIN_VOICE: return "voice";
     }
     return "unknown";
 }

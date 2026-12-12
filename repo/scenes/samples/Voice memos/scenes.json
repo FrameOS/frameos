@@ -1,0 +1,193 @@
+[
+  {
+    "id": "voice-memos",
+    "name": "Voice memos",
+    "settings": {
+      "category": "Notes & tools",
+      "execution": "interpreted",
+      "refreshInterval": 3600,
+      "backgroundColor": "#f6f1e7",
+      "windowSize": "800x480",
+      "icon": "M12,2A3,3 0 0,1 15,5V11A3,3 0 0,1 12,14A3,3 0 0,1 9,11V5A3,3 0 0,1 12,2M19,11C19,14.53 16.39,17.44 13,17.93V21H11V17.93C7.61,17.44 5,14.53 5,11H7A5,5 0 0,0 12,16A5,5 0 0,0 17,11H19Z"
+    },
+    "fields": [
+      {
+        "name": "title",
+        "label": "Title",
+        "type": "string",
+        "value": "Voice memos",
+        "placeholder": "Voice memos",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "folder",
+        "label": "Folder in the assets",
+        "type": "string",
+        "value": "Voice memos",
+        "placeholder": "Voice memos",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "sort",
+        "label": "Order",
+        "type": "select",
+        "value": "newest",
+        "options": [
+          {
+            "value": "newest",
+            "label": "Newest first"
+          },
+          {
+            "value": "oldest",
+            "label": "Oldest first"
+          }
+        ],
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "timeFormat",
+        "label": "Times",
+        "type": "select",
+        "value": "24h",
+        "options": [
+          {
+            "value": "24h",
+            "label": "24-hour (14:05)"
+          },
+          {
+            "value": "12h",
+            "label": "12-hour (2:05 PM)"
+          }
+        ],
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "contrast",
+        "label": "Contrast",
+        "type": "select",
+        "value": "auto",
+        "options": [
+          {
+            "value": "auto",
+            "label": "Auto: high contrast where the panel shows no color"
+          },
+          {
+            "value": "color",
+            "label": "Color"
+          },
+          {
+            "value": "high",
+            "label": "High contrast"
+          }
+        ],
+        "access": "public",
+        "persist": "disk"
+      }
+    ],
+    "nodes": [
+      {
+        "id": "render",
+        "type": "event",
+        "position": {
+          "x": 0,
+          "y": 1
+        },
+        "data": {
+          "keyword": "render"
+        }
+      },
+      {
+        "id": "ui",
+        "type": "app",
+        "position": {
+          "x": 355,
+          "y": -126
+        },
+        "data": {
+          "keyword": "voiceMemos",
+          "config": {}
+        }
+      },
+      {
+        "id": "image",
+        "type": "app",
+        "position": {
+          "x": 390,
+          "y": 0
+        },
+        "data": {
+          "keyword": "render/image",
+          "config": {
+            "placement": "stretch"
+          }
+        }
+      }
+    ],
+    "edges": [
+      {
+        "id": "render-image",
+        "type": "appNodeEdge",
+        "source": "render",
+        "target": "image",
+        "sourceHandle": "next",
+        "targetHandle": "prev"
+      },
+      {
+        "id": "ui-image",
+        "type": "codeNodeEdge",
+        "source": "ui",
+        "target": "image",
+        "sourceHandle": "fieldOutput",
+        "targetHandle": "fieldInput/image"
+      }
+    ],
+    "apps": {
+      "voiceMemos": {
+        "name": "Voice memos",
+        "category": "data",
+        "description": "Memos spoken into the frame's microphone (the voiceMemo event) or typed, saved as text files in the assets folder and listed newest first.",
+        "version": "1.0.0",
+        "fields": [],
+        "output": [
+          {
+            "name": "image",
+            "type": "image"
+          }
+        ],
+        "sources": {
+          "config.json": "./Voice memos/config.json",
+          "app.tsx": "./Voice memos/app.tsx"
+        }
+      }
+    },
+    "customEvents": [
+      {
+        "name": "voiceMemo",
+        "description": "Save what was said as a voice memo",
+        "aliases": [
+          "take a note",
+          "note this down",
+          "remember this",
+          "new memo"
+        ],
+        "voice": "fallback",
+        "fields": [
+          {
+            "name": "text",
+            "label": "Text",
+            "type": "string"
+          },
+          {
+            "name": "at",
+            "label": "At",
+            "type": "string"
+          }
+        ]
+      }
+    ]
+  }
+]
