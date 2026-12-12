@@ -125,3 +125,9 @@ typedef struct {
     bool frame_page;   /* nothing to join: the frame page when there is no scene */
 } fos_wake_wifi_t;
 fos_wake_wifi_t fos_wake_wifi_plan(bool touch, bool lcd, bool timer_wake, bool wifi_saved);
+
+/* Whether the station rests between the AP's beacons (modem sleep) instead of
+ * keeping its receiver open: on a frame that deep-sleeps, whose every awake
+ * second is the cell's, and on any frame that is on its cell now. On USB, or
+ * with nobody to say what powers it, a frame that stays awake answers at once. */
+bool fos_wake_radio_rests(bool deep_sleeps, bool on_battery);

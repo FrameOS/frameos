@@ -439,6 +439,10 @@ const char *fos_config_cpu_mode_name(uint8_t mode);
 /* The clock `mode` runs the chip at, in MHz: auto picks 240 for a board
  * whose screen is watched (an RGB LCD, a touch panel) and 160 otherwise. */
 int fos_config_cpu_mhz(uint8_t mode, bool lcd, bool touch);
+/* The clock the chip waits at with nothing to run (fos_cpu.h): 80 MHz, the
+ * least Wi-Fi works at. Performance keeps its 240, and an RGB LCD, which is
+ * never idle, the clock it runs at. */
+int fos_config_idle_mhz(uint8_t mode, bool rgb_lcd);
 /* The clock a render runs at: auto renders at 240 even where it waits at 160. */
 int fos_config_render_mhz(uint8_t mode, bool lcd, bool touch);
 /* Pins the firmware refuses to hand to a button, the battery ADC read or the

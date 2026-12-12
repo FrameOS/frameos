@@ -644,6 +644,8 @@ void app_main(void)
      * (the SenseCAP Indicator's took ~3.8 s at 160, 2026-10-25). A touch
      * board goes to 240 too, below, once its controller answers. */
     if (fos_display_is_lcd() || config->cpu_mode == FOS_CPU_PERFORMANCE) cpu_for_mode(config, false);
+    /* And waits at 80 from here on, where it ever waits (docs/idle-power.md). */
+    fos_cpu_set_idle_mhz(fos_config_idle_mhz(config->cpu_mode, fos_display_is_rgb()));
 
     /* Not where the pin is wired to something else (heartbeat_pin_free), nor
      * on an RGB LCD, whose pixel clock is GPIO21 (the SenseCAP Indicator):

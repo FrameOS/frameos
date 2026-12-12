@@ -179,6 +179,14 @@ static void test_cpu_mode(void)
     CHECK(fos_config_render_mhz(FOS_CPU_BATTERY, true, true) == 160, "battery on an LCD renders at 160");
     CHECK(fos_config_render_mhz(FOS_CPU_PERFORMANCE, false, false) == 240, "performance renders at 240");
     CHECK(fos_config_render_mhz(200, false, false) == 240, "a stray stored value renders as auto");
+    /* Waiting, with nothing to run: 80 MHz but on an RGB LCD, whose refill
+     * interrupt never rests, and where the owner asked for performance. */
+    CHECK(fos_config_idle_mhz(FOS_CPU_AUTO, false) == 80, "auto waits at 80");
+    CHECK(fos_config_idle_mhz(FOS_CPU_BATTERY, false) == 80, "battery waits at 80");
+    CHECK(fos_config_idle_mhz(FOS_CPU_PERFORMANCE, false) == 240, "performance waits at 240");
+    CHECK(fos_config_idle_mhz(FOS_CPU_AUTO, true) == 240, "an RGB LCD waits at its clock");
+    CHECK(fos_config_idle_mhz(FOS_CPU_BATTERY, true) == 160, "an RGB LCD on battery waits at 160");
+    CHECK(fos_config_idle_mhz(200, false) == 80, "a stray stored value waits as auto");
 }
 
 static void test_click_sounds(void)

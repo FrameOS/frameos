@@ -68,6 +68,9 @@ int fos_display_bus(void);
 /* True when the display refreshes on its own (an LCD scanned from a frame
  * buffer): a blit shows at once and costs no e-paper wait. */
 bool fos_display_is_lcd(void);
+/* The RGB kind of LCD alone: the chip itself scans the glass, around the
+ * clock, its refill interrupt copying every line. */
+bool fos_display_is_rgb(void);
 /* True when a picture shows as soon as it is written, with no waveform to
  * wait for: every LCD, the RGB and QSPI ones above and the 1-bit reflective
  * LCD on the EPD SPI module (the Waveshare ESP32-S3-RLCD-4.2's ST7305,

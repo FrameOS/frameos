@@ -301,6 +301,8 @@ esp_err_t fos_gauge_read(fos_gauge_status_t *out)
     if (err == ESP_OK) err = read_word(FOS_GAUGE_CMD_BATTERY_STATUS, &status);
     if (err != ESP_OK) return err;
     fos_gauge_decode(voltage, soc, (int16_t)current, status, out);
+    /* Seeed set the Sticky's gauge up in tenths of a milliamp (README). */
+    if (strcmp(fos_config()->hardware_preset, "seeed_reterminal_sticky") == 0) out->current_ma /= 10;
     return ESP_OK;
 }
 #endif /* ESP_PLATFORM */

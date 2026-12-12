@@ -347,6 +347,15 @@ int fos_config_cpu_mhz(uint8_t mode, bool lcd, bool touch)
     return lcd || touch ? 240 : 160;
 }
 
+int fos_config_idle_mhz(uint8_t mode, bool rgb_lcd)
+{
+    if (mode == FOS_CPU_PERFORMANCE) return 240;
+    /* The refill interrupt copies the picture to the glass all the time, and
+     * would wait for the clock at every copy. */
+    if (rgb_lcd) return fos_config_cpu_mhz(mode, true, false);
+    return 80;
+}
+
 int fos_config_render_mhz(uint8_t mode, bool lcd, bool touch)
 {
     /* auto keeps an e-paper frame at 160 MHz for its long refresh waits, but

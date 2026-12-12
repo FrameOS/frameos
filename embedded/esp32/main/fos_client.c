@@ -460,6 +460,9 @@ static const char *wake_cause_name(void)
 }
 
 static bool input_hold_on(void);
+/* What the cell gave during the last wait, in mA; 0: on USB, or no gauge
+ * that measures it (usb_left_while_waiting). */
+static int s_idle_draw_ma = 0;
 
 /* The PSRAM's largest free block, for the metrics sample and the animation
  * line. Every scene render samples, and its walk cost an RGB LCD one frame
@@ -563,6 +566,10 @@ static void log_metrics_sample(void)
         if (battery_raw_mv != battery_mv && used < sizeof(json) - 40) {
             used += (size_t)snprintf(json + used, sizeof(json) - used,
                                      ",\"batteryRawMillivolts\":%d", battery_raw_mv);
+        }
+        if (s_idle_draw_ma > 0 && used < sizeof(json) - 40) {
+            used += (size_t)snprintf(json + used, sizeof(json) - used, ",\"batteryIdleMilliamps\":%d",
+                                     s_idle_draw_ma);
         }
     }
     if (charger_known && used < sizeof(json) - 48) {
@@ -4342,8 +4349,10 @@ static int s_pass_usb_power = -1;
 /* The charger, where the board has one (fos_charger.c), else the fuel gauge's
  * discharge flag (the reTerminal Sticky): USB in means not on battery,
  * whatever the divider reads of a charging cell. False when neither says. */
+static int s_gauge_ma = 0; /* the last reading's: negative is out of the cell */
 static bool power_source_read(fos_charger_status_t *charger)
 {
+    s_gauge_ma = 0;
     if (fos_charger_present() && fos_charger_read(charger) == ESP_OK) return true;
     fos_gauge_status_t gauge;
     if (fos_gauge_present() && fos_gauge_read(&gauge) == ESP_OK && gauge.present) {
@@ -4351,6 +4360,7 @@ static bool power_source_read(fos_charger_status_t *charger)
         charger->usb_power = !gauge.discharging;
         charger->charging = gauge.charging;
         charger->charge_done = gauge.full;
+        s_gauge_ma = gauge.current_ma;
         return true;
     }
     return false;
@@ -4359,16 +4369,21 @@ static bool power_source_read(fos_charger_status_t *charger)
 /* USB came out during an idle wait, on a frame that sleeps on battery: the
  * power is only read on a pass, and an idle frame's next one was the scene's
  * next render, an hour away on Form showcase, so an unplugged Sticky stayed
- * up on its cell (2026-11-23). Two I2C reads every 5 s. */
+ * up on its cell (2026-11-23). Two I2C reads every 5 s. On the way it notes
+ * what the cell gives while the frame waits, where a gauge measures it, and
+ * lets the radio follow the cable on a frame that stays awake. */
 static bool usb_left_while_waiting(const fos_config_t *config)
 {
     static int64_t s_checked_us = 0;
-    if (!config->deep_sleep_on_battery || s_pass_usb_power != 1) return false;
+    if (s_pass_usb_power < 0 || input_hold_on()) return false;
     int64_t now_us = esp_timer_get_time();
     if (now_us - s_checked_us < 5000000) return false;
     s_checked_us = now_us;
     fos_charger_status_t charger;
-    return power_source_read(&charger) && !charger.usb_power;
+    if (!power_source_read(&charger)) return false;
+    s_idle_draw_ma = !charger.usb_power && s_gauge_ma < 0 ? -s_gauge_ma : 0;
+    fos_wifi_set_on_battery(!charger.usb_power);
+    return config->deep_sleep_on_battery && s_pass_usb_power == 1 && !charger.usb_power;
 }
 static int s_pass_battery_pct = -1;
 
@@ -4992,6 +5007,7 @@ static void client_task(void *arg)
             /* On USB the IT8951 is never put in standby between taps: its
              * first waveform after one is 300 ms longer. */
             fos_display_keep_controller_awake(s_pass_usb_power == 1);
+            fos_wifi_set_on_battery(s_pass_usb_power == 0);
             /* The backend round trips leave this task while the frame stays
              * awake; a frame about to sleep, and a boot's first pass, do
              * them here (the link task, above). */

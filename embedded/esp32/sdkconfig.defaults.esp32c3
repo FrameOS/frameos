@@ -35,3 +35,7 @@ CONFIG_LWIP_TCPIP_RECVMBOX_SIZE=32
 # No Bluetooth on the C3: a thin client has no runtime to hand the keys to,
 # and its 4 MB has no room for the stack.
 # CONFIG_BT_ENABLED is not set
+
+# The waiting clock (sdkconfig.defaults) has only met an ESP32-S3: this chip
+# keeps one clock.
+CONFIG_PM_ENABLE=n

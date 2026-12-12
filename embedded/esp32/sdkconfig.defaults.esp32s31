@@ -40,3 +40,7 @@ CONFIG_TINYUSB_DESC_CDC_STRING="FrameOS console"
 # eight was full by then, the registration failed and the port answered
 # nothing, its commands read and run (on the Mosaico, 2026-12-03).
 CONFIG_VFS_MAX_COUNT=12
+
+# The waiting clock (sdkconfig.defaults) has only met an ESP32-S3: this chip
+# keeps one clock.
+CONFIG_PM_ENABLE=n
