@@ -391,7 +391,8 @@
   on the 8 KB HTTP task and crashed the frame (2026-10-26). New behaviour
   gets a case in the `dispatcher` section of `docs/event-fixtures.json`
   (`test_event_loop.nim` runs it). **Input** (pointers, keys, buttons) goes
-  through `frameos/src/frameos/input_state.nim` — the cursor, the modifiers,
+  through `frameos/src/frameos/input_state.nim` (its rules are C, one file for
+  every host: `input/fos_input_state.c`; a new rule is a case there) — the cursor, the modifiers,
   the keyboard layout, the gestures, the button holds — and reaches a scene only
   under the names it listens for, old names (`mouseMove`) included as contract
   aliases; the driver side is a struct, never JSON per motion report: an

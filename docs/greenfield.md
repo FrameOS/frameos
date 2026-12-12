@@ -1445,6 +1445,28 @@ is by that table: the biggest pieces that stay are pixie, the bridge and
   - a module that is -O2 today because its loops are the frame rate
     (`FRAMEOS_NIM_HOT_MODULES`) is benched on a board against its Nim
     version before the Nim one goes, in turn on one board.
+  - **The pilot (2026-12-12): `input_state.nim`**, the first Nim module
+    ported to C (`frameos/src/frameos/input/fos_input_state.c`, one file for
+    every host; the Nim module is its JSON, geometry and keyboard side). On
+    the S3 image of #1308's head: 3,364,608 → 3,355,792 B, **−8,816**. The
+    module was 24,015 B and is 15,360: 8,038 of C and 7,322 of Nim, 37 %
+    less. The rules alone halved (about 16 KB of Nim, 8 of C); the JSON side
+    is as big as it was, and goes only when a payload is no `JsonNode`.
+    One table of fields reads a JSON event into the struct and writes the
+    struct out as JSON.
+    Held to the Nim module it replaces: ten million random inputs through
+    both doors made the same events, key order included, and ASan found
+    nothing. A width is what to look for in the next one: an `int` of Nim's
+    is 64 bits on the host it was tested on and a C `int` is 32, so the
+    fuzzer feeds the ends of both. What is different on purpose: at most 12 pointers and 8 keys
+    are kept (the Nim lists had no end: a caller that never sent an `up`
+    grew them), a label is held to 47 bytes, and a pointer that changes its
+    type inside a press held at an edge says the new one. The state is 2.9 KB.
+  - **What it says of the rest.** It is the kind case: values in, values out,
+    no scene. Of `event_loop.nim`'s 26,852 B, 11.4 KB read and build scene
+    JSON and would be calls back into Nim, so about 5 KB is what its port
+    gives before the payloads are values. The modules to take next are the
+    ones that work on values: the layout (59 KB, step 4's anyway).
 - [ ] **5.6 The last Nim module out**: the Nim toolchain, the patched
   stdlib modules, the passes over generated C, the hot-module list by file
   name and `nimble.lock` go; the wasm build is emscripten over the C. The
