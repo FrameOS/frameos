@@ -7,13 +7,23 @@ import mummy
 import assets/frame_web as frameWebAssets
 import frameos/types
 from frameos/config import withLiveConfigLock
+from frameos/runtime_diagnostics import noteRecentLogBytes
+
+type
+  UiLogEntry* = object
+    ## One of the recent logs the admin page and the hub client read.
+    id*: int
+    timestamp*: string
+    event*: string
+    line*: string
 
 var globalFrameOS*: FrameOS
 var globalFrameConfig*: FrameConfig
 var globalRunner*: RunnerControl
 var globalAdminSessionSalt*: cstring
 var globalAdminConnectionsState*: ConnectionsState
-var globalRecentLogs*: Deque[JsonNode]
+var globalRecentLogs*: Deque[UiLogEntry]
+var globalRecentLogBytes*: int
 var globalRecentMetrics*: Deque[JsonNode]
 var globalRecentLogsLock*: Lock
 var globalRecentLogId* = 0
@@ -25,6 +35,10 @@ let frameWebIndexHtml* =
     frameWebAssets.getAsset("assets/compiled/frame_web/index.html")
 
 const MAX_RECENT_LOGS* = 5000
+# The text the recent logs may hold, every entry's line, event and time
+# together: a few scenes that log long lines (a stack, a payload) would
+# otherwise fill 5000 entries with megabytes.
+const MAX_RECENT_LOG_BYTES* = 2 * 1024 * 1024
 # Metrics are sampled about once a minute and only feed the admin UI charts;
 # parsed JsonNodes are kept in RAM for the life of the process, so keep this
 # small (500 entries covers ~8 hours).
@@ -94,27 +108,40 @@ proc parseFrameApiId*(rawId: string): int =
   except CatchableError:
     return -1
 
-proc toUiLog*(payload: SerializedLog): JsonNode =
+proc toUiLogEntry*(payload: SerializedLog): UiLogEntry =
+  ## A log line as the recent logs keep it: values, numbered here. Kept as a
+  ## JsonNode each, an entry was ten allocations and ~1.1 KB beside its text,
+  ## so the 5000 the admin page shows grew a Pi's heap by 1.5 MB a round of
+  ## its scenes for a dozen rounds, and the bench read that as a leak
+  ## (Cloud-5, 2026-12-11). The JSON is built when somebody reads them.
   globalRecentLogId += 1
-  let isoTimestamp = format(fromUnix(int64(payload.timestamp)), "yyyy-MM-dd'T'HH:mm:ss'Z'", utc())
-  result = %*{
-    "id": globalRecentLogId,
-    "timestamp": isoTimestamp,
+  UiLogEntry(
+    id: globalRecentLogId,
+    timestamp: format(fromUnix(int64(payload.timestamp)), "yyyy-MM-dd'T'HH:mm:ss'Z'", utc()),
+    event: payload.event,
+    line: payload.line,
+  )
+
+proc toJson*(entry: UiLogEntry): JsonNode =
+  %*{
+    "id": entry.id,
+    "timestamp": entry.timestamp,
     "ip": "",
     "type": "webhook",
-    "event": payload.event,
-    "line": payload.line,
+    "event": entry.event,
+    "line": entry.line,
     "frame_id": FRAME_API_ID,
   }
 
-proc metricsEntryFromLog(logEntry: JsonNode): JsonNode =
-  if not logEntry.hasKey("event") or logEntry["event"].getStr() != "metrics":
-    return nil
-  if not logEntry.hasKey("line"):
+proc toUiLog*(payload: SerializedLog): JsonNode =
+  toJson(toUiLogEntry(payload))
+
+proc metricsEntryFromLog(entry: UiLogEntry): JsonNode =
+  if entry.event != "metrics" or entry.line.len == 0:
     return nil
 
   try:
-    let payload = parseJson(logEntry["line"].getStr())
+    let payload = parseJson(entry.line)
     if payload.kind != JObject:
       return nil
 
@@ -124,32 +151,54 @@ proc metricsEntryFromLog(logEntry: JsonNode): JsonNode =
         metricsPayload[key] = value
 
     return %*{
-      "id": $logEntry["id"].getInt(),
-      "timestamp": logEntry["timestamp"].getStr(),
-      "frame_id": logEntry["frame_id"].getInt(),
+      "id": $entry.id,
+      "timestamp": entry.timestamp,
+      "frame_id": FRAME_API_ID,
       "metrics": metricsPayload,
     }
   except CatchableError:
     return nil
 
-proc storeUiLog*(logEntry: sink JsonNode) =
-  ## Takes the node over: once it is in the deque it belongs to whoever holds
-  ## globalRecentLogsLock, and the caller must not touch it again — not even
-  ## to serialise it. The log thread used to store the entry and THEN build
-  ## the WebSocket message from the same node, outside the lock, while the
-  ## workers copied it under the lock; two threads moving one node's
-  ## refcounts is the bug the readers below were already fixed for.
-  # Read for the metrics buffer while the entry is still this thread's alone.
-  var metricEntry = metricsEntryFromLog(logEntry)
+proc entryBytes(entry: UiLogEntry): int =
+  entry.line.len + entry.event.len + entry.timestamp.len
+
+proc resetUiLogs*() =
+  ## Empty recent logs and metrics, numbering from 1 again (the server's
+  ## start, a test's).
+  globalRecentLogs = initDeque[UiLogEntry]()
+  globalRecentLogBytes = 0
+  noteRecentLogBytes(0)
+  globalRecentMetrics = initDeque[JsonNode]()
+  globalRecentLogId = 0
+
+proc storeUiLog*(entry: sink UiLogEntry) =
+  ## Keeps the newest MAX_RECENT_LOGS entries, and fewer when their text is
+  ## over MAX_RECENT_LOG_BYTES. Values only: the workers and the hub client
+  ## read them under the lock into JsonNodes of their own (getUiLogs).
+  var metricEntry = metricsEntryFromLog(entry)
+  let bytes = entryBytes(entry)
   {.gcsafe.}:
     withLock globalRecentLogsLock:
-      globalRecentLogs.addLast(logEntry)
-      while globalRecentLogs.len > MAX_RECENT_LOGS:
-        discard globalRecentLogs.popFirst()
+      globalRecentLogs.addLast(entry)
+      globalRecentLogBytes += bytes
+      while globalRecentLogs.len > MAX_RECENT_LOGS or
+          (globalRecentLogBytes > MAX_RECENT_LOG_BYTES and globalRecentLogs.len > 1):
+        globalRecentLogBytes -= entryBytes(globalRecentLogs.popFirst())
+      noteRecentLogBytes(globalRecentLogBytes)
       if metricEntry != nil:
         globalRecentMetrics.addLast(move(metricEntry))
         while globalRecentMetrics.len > MAX_RECENT_METRICS:
           discard globalRecentMetrics.popFirst()
+
+proc storeUiLog*(logEntry: sink JsonNode) =
+  ## A log entry in its JSON form (toUiLog's, a test's): kept as values.
+  storeUiLog(UiLogEntry(
+    id: logEntry{"id"}.getInt(0),
+    timestamp: logEntry{"timestamp"}.getStr(""),
+    event: logEntry{"event"}.getStr(""),
+    line: logEntry{"line"}.getStr(""),
+  ))
+  logEntry = nil
 
 # Both readers hand back COPIES. The array used to be built from the very
 # refs still sitting in the deque, then serialised — outside the lock, on a
@@ -161,7 +210,7 @@ proc getUiLogs*(): JsonNode =
     withLock globalRecentLogsLock:
       result = newJArray()
       for entry in globalRecentLogs:
-        result.add(copy(entry))
+        result.add(toJson(entry))
 
 proc getUiMetrics*(): JsonNode =
   {.gcsafe.}:

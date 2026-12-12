@@ -1,4 +1,5 @@
 import json, locks, random, times
+import std/atomics
 import frameos/hal/entropy
 import frameos/reboot_reason
 
@@ -159,3 +160,23 @@ proc resetRuntimeDiagnosticsForTest*() =
   withLock diagnosticsLock:
     runtimeState = RuntimeDiagnosticsState(nodeId: -1)
     nextSequence = 0
+
+# What the runtime's budgeted stores hold now: the runner's pixie caches
+# (coverage masks, glyphs, colour glyphs: runner.nim sets their budgets) and
+# the admin page's recent logs (server/state.nim). Each fills to its budget
+# over a frame's first dozen rounds of its scenes, which a soak otherwise
+# takes for a leak; the metrics sample reports both (tools/frame-bench).
+var renderCacheBytesGauge: Atomic[int]
+var recentLogBytesGauge: Atomic[int]
+
+proc noteRenderCacheBytes*(bytes: int) =
+  renderCacheBytesGauge.store(bytes, moRelaxed)
+
+proc noteRecentLogBytes*(bytes: int) =
+  recentLogBytesGauge.store(bytes, moRelaxed)
+
+proc renderCacheBytes*(): int =
+  renderCacheBytesGauge.load(moRelaxed)
+
+proc recentLogBytes*(): int =
+  recentLogBytesGauge.load(moRelaxed)

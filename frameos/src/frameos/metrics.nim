@@ -355,6 +355,9 @@ proc buildMetricsSample(self: MetricsLoggerThread): JsonNode =
   probe(result, errors, "cpuCount"): self.getCPUCount()
   probe(result, errors, "openFileDescriptors"): self.getOpenFileDescriptors()
   probe(result, errors, "runtime"): runtimeDiagnosticsSnapshot()
+  # What the budgeted stores hold: a soak tells a leak from their filling.
+  result["renderCacheBytes"] = %renderCacheBytes()
+  result["recentLogBytes"] = %recentLogBytes()
   # The charge of a display with a battery of its own (a Samsung EMDX, read
   # at each push: frameos/driver_render_hint), in the sample after it was
   # read and in no other.

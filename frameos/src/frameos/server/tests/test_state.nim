@@ -1,4 +1,4 @@
-import std/[atomics, deques, json, locks, monotimes, os, strutils, times, unittest]
+import std/[atomics, json, locks, monotimes, os, strutils, times, unittest]
 
 import ../state
 import ../../types
@@ -18,8 +18,7 @@ suite "Server state helpers":
 
   test "stored log entries belong to the store, and readers get copies":
     initLock(globalRecentLogsLock)
-    globalRecentLogs = initDeque[JsonNode]()
-    globalRecentMetrics = initDeque[JsonNode]()
+    resetUiLogs()
     var entry = toUiLog(SerializedLog(timestamp: 1.0, event: "metrics", line: """{"event":"metrics","load":1}"""))
     storeUiLog(move(entry))
     # The caller's handle is gone: nothing outside the lock can touch the node.
@@ -36,8 +35,7 @@ suite "Server state helpers":
     # Built like the Pi binary (-d:useMalloc) a node shared between them is
     # freed under its reader; this passes because no node ever is.
     initLock(globalRecentLogsLock)
-    globalRecentLogs = initDeque[JsonNode]()
-    globalRecentMetrics = initDeque[JsonNode]()
+    resetUiLogs()
     var done: Atomic[bool]
     var bad: Atomic[int]
     proc reader(args: tuple[done: ptr Atomic[bool], bad: ptr Atomic[int]]) {.thread.} =
@@ -72,6 +70,29 @@ suite "Server state helpers":
     check bad.load == 0
     check getUiLogs().len == MAX_RECENT_LOGS
     check getUiMetrics().len == MAX_RECENT_METRICS
+
+  test "the recent logs keep their lines as values, within a byte budget":
+    # Kept as JsonNodes, 5000 entries were ~1.1 KB each beside their text:
+    # a Pi's heap grew 1.5 MB a round of its scenes until they were full
+    # (Cloud-5, 2026-12-11). Long lines are held to MAX_RECENT_LOG_BYTES.
+    initLock(globalRecentLogsLock)
+    resetUiLogs()
+    let long = repeat('x', 10_000)
+    for i in 0 ..< 1000:
+      storeUiLog(toUiLogEntry(SerializedLog(timestamp: float(i), event: "log", line: long & $i)))
+    check globalRecentLogBytes <= MAX_RECENT_LOG_BYTES
+    let logs = getUiLogs()
+    check logs.len < 1000
+    check logs.len >= MAX_RECENT_LOG_BYTES div 10_100
+    # The newest are the ones kept, numbered in order, in the JSON readers had.
+    check logs[^1]["line"].getStr() == long & "999"
+    check logs[^1]["id"].getInt() == 1000
+    check logs[^1]["frame_id"].getInt() == FRAME_API_ID
+    check logs[^1]["type"].getStr() == "webhook"
+    check logs[0]["id"].getInt() == 1000 - logs.len + 1
+    # One line over the budget alone is still kept, as the newest.
+    storeUiLog(toUiLogEntry(SerializedLog(timestamp: 1.0, event: "log", line: repeat('y', MAX_RECENT_LOG_BYTES + 1))))
+    check getUiLogs().len == 1
 
   test "workers copy the live config's strings while the runner reloads it":
     # What auth.nim does on every request (frameAccess, frameAccessKey,
