@@ -17,6 +17,7 @@ import frameos/types
 import frameos/values
 import frameos/ui/events
 import frameos/utils/font # the typeface resolver the layout's text uses
+import ../../tests/repo_scenes
 
 const
   Repo = currentSourcePath().parentDir() / ".." / ".." / ".." / ".." / ".."
@@ -40,7 +41,7 @@ type Board = object
   id: string
 
 proc sampleApp(folder: string): JsonNode =
-  parseJson(readFile(Samples / folder / "scenes.json"))[0]["apps"]["jsxUi"]
+  repoScenes(Samples / folder / "scenes.json")[0]["apps"]["jsxUi"]
 
 proc newBoard(folder, id, device: string, source = ""): Board =
   let app = sampleApp(folder)

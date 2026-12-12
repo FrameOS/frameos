@@ -12,6 +12,7 @@ import re
 import socket
 import threading
 import time
+from pathlib import Path
 
 from .console import parse_payload_json, Console
 from .linux import open_console
@@ -853,8 +854,15 @@ def suite_soak(ctx, frame, rounds=None):
         rounds = min(rounds, 3)
     t0 = time.time()
     samples = []
-    st = status(con)
-    samples.append({'round': 0, **{k: (st.get('memory') or {}).get(k) for k in SOAK_MEMORY}})
+
+    def sample(r):
+        st = status(con)
+        out = {'round': r, **{k: (st.get('memory') or {}).get(k) for k in SOAK_MEMORY}}
+        held = held_by_stores(con, frame)
+        if held is not None:
+            out['heldByStores'] = held
+        samples.append(out)
+    sample(0)
     for r in range(1, rounds + 1):
         for s in scenes:
             con.drain()
@@ -862,26 +870,60 @@ def suite_soak(ctx, frame, rounds=None):
             wait_render(con, render_timeout(frame))
             con.idle(0.5)
         con.idle(3)
-        st = status(con)
-        samples.append({'round': r, **{k: (st.get('memory') or {}).get(k) for k in SOAK_MEMORY}})
+        sample(r)
     issues = incidents_since(con, t0, 'soak')
+    linux_rss = any(s.get('processRss') is not None for s in samples[1:])
     for key, tol in (('internalFree', 4096), ('psramFree', 65536), ('ramAvailable', 4 << 20)):
         vals = [s[key] for s in samples[1:] if s.get(key) is not None]
         if len(vals) >= min(5, rounds) and len(vals) >= 3 and all(b < a for a, b in zip(vals, vals[1:])) and vals[0] - vals[-1] > tol:
-            issues.append(issue('fail', 'leak', 'soak', f'{key} fell every round: {vals}'))
+            if key == 'ramAvailable' and linux_rss:
+                # The whole system's: on a Buildroot Pi the journal lives in
+                # /run, a tmpfs, and grows with every line the soak makes
+                # (145 MB on Cloud-5, 2026-12-12). The runtime's own memory is
+                # its resident set, judged below.
+                issues.append(issue('note', 'ram_falling', 'soak', f'{key} fell every round (the system\'s, not the runtime\'s): {vals}'))
+            else:
+                issues.append(issue('fail', 'leak', 'soak', f'{key} fell every round: {vals}'))
     # A Linux frame: the runtime's resident memory climbing every round. It
     # climbs for the first rounds anyway (its caches, malloc's arenas) and
     # settles: on x86 +5, +5, +2 MB, then flat for twelve rounds of the
     # cloud-w scenes (2026-11-24). A leak keeps its pace; warming up slows.
-    issues += rss_trend_issues([s['processRss'] for s in samples[1:] if s.get('processRss') is not None])
+    # While the runtime's budgeted stores are still filling it is warming up
+    # whatever the pace: on Cloud-5 (Pi 5) +1 to +2.5 MB a round for fifteen
+    # rounds, then flat, which five rounds read as a leak on every run
+    # (2026-12-11; their bytes alone are less than that: the allocator's
+    # share of what they hold is not in them).
+    rss = [s for s in samples[1:] if s.get('processRss') is not None]
+    held = [s.get('heldByStores') for s in rss]
+    issues += rss_trend_issues([s['processRss'] for s in rss],
+                               held if held and all(h is not None for h in held) else None)
     return {'soak': samples, 'issues': issues, 'left_out': left_out}
 
 
-def rss_trend_issues(vals):
+def held_by_stores(con, frame):
+    """What a Linux runtime's budgeted stores hold now (its pixie caches and
+    its recent logs: `renderCacheBytes` + `recentLogBytes` in a metrics sample
+    asked for with `event metrics`), or None: not a Pi, or a runtime from
+    before it said."""
+    if not frame.get('linux'):
+        return None
+    con.drain()
+    con.send('event metrics')
+    _, line, _ = con.wait_for(lambda x: x.startswith('{"event":"metrics"') and '"renderCacheBytes"' in x, 15)
+    try:
+        ev = json.loads(line) if line else {}
+        return int(ev['renderCacheBytes']) + int(ev.get('recentLogBytes') or 0)
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
+def rss_trend_issues(vals, held=None):
     """`processRss` after each soak round: a leak when it rose every round,
     by over 2 MB, and the later rounds' rises are not smaller than the
     earlier ones' (a leak keeps its pace); still rising but slowing is the
-    runtime settling, a note."""
+    runtime settling, a note. `held`: what the runtime's budgeted stores held
+    after each round (`heldByStores`); while they still filled, a rise is
+    their warming up, a note."""
     steps = [b - a for a, b in zip(vals, vals[1:])]
     if len(vals) < 3 or not all(step > 0 for step in steps) or vals[-1] - vals[0] <= (2 << 20):
         return []
@@ -889,6 +931,10 @@ def rss_trend_issues(vals):
     early = sum(steps[:half]) / half
     late = sum(steps[half:]) / (len(steps) - half)
     mb = [round(v / (1 << 20), 1) for v in vals]
+    if held and len(held) == len(vals) and held[-1] - held[0] > (256 << 10):
+        stores = [round(h / (1 << 20), 1) for h in held]
+        return [issue('note', 'rss_warming', 'soak', f'processRss rose every round while the runtime\'s budgeted '
+                      f'stores still filled ({stores} MB): {mb} MB')]
     if late >= early * 0.5:
         return [issue('fail', 'leak', 'soak', f'processRss rose every round, at the same pace: {mb} MB')]
     return [issue('note', 'rss_settling', 'soak', f'processRss still rising, slower each round: {mb} MB')]
@@ -1066,14 +1112,19 @@ def samples_root():
                            os.path.join(os.path.dirname(__file__), '..', '..', '..'))
 
 
-def _sample_layout(repo_root, layout_id):
+def _sample_scene(repo_root, scene_id):
+    """A sample of a checkout by its scene id, its apps' files in it as a frame takes it."""
     import glob
+    import importlib.util
     import os
+    tool = os.path.join(os.path.dirname(__file__), '..', '..', '..', 'frameos', 'tools', 'repo_scenes.py')
+    spec = importlib.util.spec_from_file_location('repo_scenes', tool)
+    repo_scenes = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(repo_scenes)
     for path in glob.glob(os.path.join(repo_root, 'repo', 'scenes', 'samples', '*', 'scenes.json')):
-        with open(path) as fh:
-            data = json.load(fh)
+        data = repo_scenes.load_scenes(Path(path))
         for s in data if isinstance(data, list) else [data]:
-            if s.get('id') == layout_id:
+            if s.get('id') == scene_id:
                 return s
     return None
 
@@ -1150,7 +1201,7 @@ def suite_desktop(ctx, frame, layouts=None):
                                     f"slow panel: {', '.join(skipped_layouts)} left for another run's turn"))
         for lid in todo:
             where = f'desktop {lid}'
-            sample = _sample_layout(repo_root, lid)
+            sample = _sample_scene(repo_root, lid)
             if not sample:
                 issues.append(issue('fail', 'desktop_missing_sample', where, 'no such sample layout in repo/scenes/samples'))
                 continue
@@ -1166,7 +1217,7 @@ def suite_desktop(ctx, frame, layouts=None):
                     s['layout'] = {'sceneId': lid}
             scenes.append(sample)
             if chosen and chosen != lid:
-                extra = _sample_layout(repo_root, chosen)
+                extra = _sample_scene(repo_root, chosen)
                 if extra and all(x.get('id') != chosen for x in scenes):
                     scenes.append(extra)
             t0 = time.time()
@@ -1512,14 +1563,7 @@ def suite_code(ctx, frame, opens=None):
     con = ctx.console(frame)
     be, fid = ctx.backend, frame['backend_frame']
     repo_root = samples_root()
-    editor = None
-    import glob
-    for path in glob.glob(os.path.join(repo_root, 'repo', 'scenes', 'samples', '*', 'scenes.json')):
-        with open(path) as fh:
-            data = json.load(fh)
-        for s in data if isinstance(data, list) else [data]:
-            if s.get('id') == CODE_EDITOR_ID:
-                editor = s
+    editor = _sample_scene(repo_root, CODE_EDITOR_ID)
     if not editor:
         return {'skipped': 'no Code editor sample in repo/scenes/samples', 'issues': []}
     row = be.frame(fid)

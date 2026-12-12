@@ -1,0 +1,21 @@
+{
+  "name": "Weather year chart",
+  "category": "data",
+  "description": "A year of daily highs and lows, and the rain by month.",
+  "version": "1.0.0",
+  "fields": [
+    {
+      "name": "weather",
+      "label": "Weather",
+      "type": "json",
+      "value": "{}"
+    }
+  ],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": []
+}

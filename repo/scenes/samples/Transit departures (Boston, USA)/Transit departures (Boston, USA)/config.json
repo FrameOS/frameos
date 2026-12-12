@@ -1,0 +1,14 @@
+{
+  "name": "Transit departures (Boston, USA)",
+  "category": "data",
+  "description": "MBTA departures in Boston from the MBTA's own API (no key), as a station board for one or two stops.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": []
+}

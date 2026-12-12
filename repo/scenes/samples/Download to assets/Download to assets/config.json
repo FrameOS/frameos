@@ -1,0 +1,17 @@
+{
+  "name": "Download to assets",
+  "category": "data",
+  "description": "Downloads files from the web into the frame's assets folder a chunk at a time, and lists the folder's files to delete.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": [
+    "assets",
+    "assets-write"
+  ]
+}

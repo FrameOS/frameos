@@ -1,0 +1,15 @@
+{
+  "name": "Picture caption",
+  "description": "The picture's description, author and licence in a band along one edge",
+  "category": "data",
+  "version": "1.0.0",
+  "fields": [
+    { "name": "position", "type": "select", "options": ["left", "center", "right"], "value": "left", "label": "Align" },
+    { "name": "vAlign", "type": "select", "options": ["top", "middle", "bottom"], "value": "bottom", "label": "Align V" },
+    { "name": "fontSize", "type": "float", "value": "22", "label": "Font size", "hint": "On a panel 480 px or more on its shorter side; smaller ones get less." },
+    { "name": "fontColor", "type": "color", "value": "#ffffff", "label": "Font color" },
+    { "name": "bandColor", "type": "color", "value": "#000000", "label": "Band color" },
+    { "name": "padding", "type": "float", "value": "12", "label": "Padding" }
+  ],
+  "output": [{ "name": "image", "type": "image" }]
+}

@@ -1,0 +1,70 @@
+{
+  "name": "Events to Agenda",
+  "description": "Convert events to a basic-caret formatted agenda string",
+  "category": "data",
+  "version": "1.0.0",
+  "fields": [
+    {
+      "name": "events",
+      "type": "json",
+      "required": true,
+      "label": "Events"
+    },
+    {
+      "name": "baseFontSize",
+      "type": "float",
+      "value": "24",
+      "required": true,
+      "label": "Base font size"
+    },
+    {
+      "name": "titleFontSize",
+      "type": "float",
+      "value": "48",
+      "required": true,
+      "label": "Title font size"
+    },
+    {
+      "name": "titleColor",
+      "type": "color",
+      "value": "#FFFFFF",
+      "required": true,
+      "label": "Day title color"
+    },
+    {
+      "name": "textColor",
+      "type": "color",
+      "value": "#FFFFFF",
+      "required": true,
+      "label": "Base text color"
+    },
+    {
+      "name": "timeColor",
+      "type": "color",
+      "value": "#FF0000",
+      "required": true,
+      "label": "Time color"
+    },
+    {
+      "name": "startWithToday",
+      "type": "boolean",
+      "value": "true",
+      "required": true,
+      "label": "Always start with today's date"
+    },
+    {
+      "name": "setupHint",
+      "type": "string",
+      "value": "",
+      "required": false,
+      "label": "Shown instead, while there are no events",
+      "hint": "What to say where nothing came in because nothing is set up yet (the iCal URL): drawn alone, larger."
+    }
+  ],
+  "output": [
+    {
+      "name": "result",
+      "type": "string"
+    }
+  ]
+}

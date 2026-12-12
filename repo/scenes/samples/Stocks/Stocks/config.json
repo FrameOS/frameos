@@ -1,0 +1,17 @@
+{
+  "name": "Stocks",
+  "category": "data",
+  "description": "A watchlist of stocks, indexes, crypto and currencies: price, change since the previous close and a chart, from Yahoo Finance (no key) or Twelve Data. One symbol is a big chart.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": [],
+  "events": [
+    "back"
+  ]
+}

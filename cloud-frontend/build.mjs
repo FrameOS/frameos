@@ -18,6 +18,8 @@ import postcssPresetEnv from 'postcss-preset-env'
 import sharp from 'sharp'
 import tailwindcss from 'tailwindcss'
 
+import { readRepoScenes } from '../frontend/scripts/repoScenes.mjs'
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const isDev = process.argv.includes('--dev')
 const isWatch = process.argv.includes('--watch')
@@ -65,7 +67,7 @@ await fs.copyFile(path.resolve(__dirname, 'src/flasher/index.html'), path.join(o
     for (const entry of entries.filter((entry) => entry.isDirectory())) {
       const dir = path.join(scenesRoot, shelf, entry.name)
       const meta = JSON.parse(await fs.readFile(path.join(dir, 'template.json'), 'utf8'))
-      const scenes = JSON.parse(await fs.readFile(path.join(dir, String(meta.scenes ?? './scenes.json')), 'utf8'))
+      const scenes = readRepoScenes(path.join(dir, String(meta.scenes ?? './scenes.json')))
       const image = typeof meta.image === 'string' && meta.image ? path.join(dir, meta.image) : null
       const hasImage =
         image !== null &&

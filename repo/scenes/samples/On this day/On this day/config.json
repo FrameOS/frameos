@@ -1,0 +1,19 @@
+{
+  "name": "On this day",
+  "category": "data",
+  "description": "What happened on this day in other years, from Wikipedia's \"On this day\" feed: one event at a time with its year and how long ago, the next one each render or tap.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": [],
+  "events": [
+    "back",
+    "forward",
+    "keyDown"
+  ]
+}

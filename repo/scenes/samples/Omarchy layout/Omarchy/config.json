@@ -1,0 +1,16 @@
+{
+  "name": "Omarchy",
+  "category": "data",
+  "description": "A thin bar along the top and the scene in a tile with gaps and a colored border, after Omarchy 4: the menu opens a scene, the window's name its settings, and the signal and the battery the frame's Setup. On a Pi or an ESP32 it tiles every scene opened on numbered workspaces, in dwindle, scrolling or floating layouts, with a menu that filters, Omarchy's keys and its themes.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "events": [
+    "keyDown"
+  ]
+}

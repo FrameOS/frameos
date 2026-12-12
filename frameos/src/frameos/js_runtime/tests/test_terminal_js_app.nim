@@ -15,10 +15,11 @@ import frameos/types
 import frameos/js_runtime/app_runtime
 import frameos/js_runtime/app_tests
 import frameos/values
+import ../../tests/repo_scenes
 
 const Samples = currentSourcePath().parentDir() / ".." / ".." / ".." / ".." / ".." / "repo" / "scenes" / "samples"
 
-let sample = parseFile(Samples / "Terminal app" / "scenes.json")[0]
+let sample = repoScenes(Samples / "Terminal app" / "scenes.json")[0]
 
 # The frame page as a host would hand it over, and what reached it.
 var

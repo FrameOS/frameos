@@ -1,0 +1,22 @@
+{
+  "name": "PDF viewer",
+  "category": "data",
+  "description": "PDF files from the frame's card: a library, pages drawn to fit the screen (or its width, a part at a time), the bookmarks, go to a page by number, and each document kept where you left it.",
+  "version": "1.1.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "events": [
+    "button",
+    "keyDown",
+    "back",
+    "forward"
+  ],
+  "permissions": [
+    "assets"
+  ]
+}

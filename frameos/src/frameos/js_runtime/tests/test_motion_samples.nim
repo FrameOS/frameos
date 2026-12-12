@@ -11,6 +11,7 @@ import pixie
 import frameos/js_runtime/app_runtime
 import frameos/types
 import frameos/values
+import ../../tests/repo_scenes
 
 const
   Repo = currentSourcePath().parentDir() / ".." / ".." / ".." / ".." / ".."
@@ -39,7 +40,7 @@ proc tilted(x, y, z: float) =
 proc noAccelerometer() =
   hasAccelerometer = false
 
-proc sample(name: string): JsonNode = parseJson(readFile(Samples / name / "scenes.json"))[0]
+proc sample(name: string): JsonNode = repoScenes(Samples / name / "scenes.json")[0]
 
 proc testLogger(config: FrameConfig): Logger =
   var logger = Logger(frameConfig: config, enabled: true)

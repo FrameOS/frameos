@@ -1,0 +1,21 @@
+{
+  "name": "Code editor",
+  "category": "data",
+  "description": "The code of the frame's scenes, and the files in its folders, on its screen: read and change them, and ask the control plane's AI for a new scene or a change.",
+  "version": "1.2.0",
+  "permissions": [
+    "code",
+    "assets",
+    "assets-write"
+  ],
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "events": [
+    "back"
+  ]
+}

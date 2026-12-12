@@ -1,0 +1,33 @@
+{
+  "name": "Emergency card",
+  "category": "data",
+  "description": "An in case of emergency card from the scene's settings: allergies first and loudest, the contacts to call with QR codes that dial them, conditions, medications and more, the type as large as the panel lets it be.",
+  "version": "1.0.0",
+  "fields": [
+    {
+      "name": "qr1",
+      "label": "QR code for contact 1",
+      "type": "image",
+      "required": false
+    },
+    {
+      "name": "qr2",
+      "label": "QR code for contact 2",
+      "type": "image",
+      "required": false
+    },
+    {
+      "name": "qr3",
+      "label": "QR code for contact 3",
+      "type": "image",
+      "required": false
+    }
+  ],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": []
+}

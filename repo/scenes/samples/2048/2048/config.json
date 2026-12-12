@@ -1,0 +1,20 @@
+{
+  "name": "2048",
+  "category": "data",
+  "description": "2048 with swipes, arrow buttons and arrow keys, or by tilting the frame where it has an accelerometer; one undo, the best score per board size.",
+  "version": "1.2.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "events": [
+    "keyDown",
+    "back",
+    "tilt",
+    "flick"
+  ],
+  "permissions": []
+}

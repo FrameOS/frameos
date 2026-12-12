@@ -1,0 +1,24 @@
+{
+  "name": "Writing",
+  "category": "data",
+  "description": "A quiet page to write on, with the files it writes: Markdown or plain text in the frame's assets folder, saved as you type, with a list of files, undo, and typewriter and focus modes.",
+  "version": "1.0.0",
+  "permissions": [
+    "assets",
+    "assets-write"
+  ],
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "events": [
+    "back",
+    "open",
+    "close",
+    "keyDown",
+    "textInput"
+  ]
+}

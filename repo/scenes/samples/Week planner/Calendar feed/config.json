@@ -1,0 +1,21 @@
+{
+  "name": "Calendar feed",
+  "category": "data",
+  "description": "The iCal file at a URL, or a week of sample events while no URL is set.",
+  "version": "1.0.0",
+  "fields": [
+    {
+      "name": "url",
+      "label": "iCal link",
+      "type": "text",
+      "value": ""
+    }
+  ],
+  "output": [
+    {
+      "name": "ical",
+      "type": "string"
+    }
+  ],
+  "permissions": []
+}

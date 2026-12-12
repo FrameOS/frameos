@@ -1,0 +1,16 @@
+{
+  "name": "NeXTSTEP",
+  "category": "data",
+  "description": "NeXTSTEP around each scene: the main menu, a window with a resize bar, and the Dock with the frame's scenes, the NeXT ellipsis under the ones not running. On a Pi or an ESP32 every scene opens in a window of its own.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "events": [
+    "keyDown"
+  ]
+}

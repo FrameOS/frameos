@@ -766,6 +766,7 @@ proc startRenderLoop*(self: RunnerThread, maxCycles = -1): Future[void] {.async.
             "error": e.msg,
           })
       noteRenderActivity()
+      noteRenderCacheBytes(coverageCacheUsedBytes() + glyphCacheUsedBytes() + colorGlyphCacheBytes())
       markRuntimeDone()
 
       if interval < 1 or (nextSleep > 0 and nextSleep < interval):

@@ -13,6 +13,8 @@ export default tseslint.config(
       "**/public/frameos-wasm/**",
       "**/public/frameos-editor/**",
       "**/public/frames-app/**",
+      // The playground's Welcome: an app a frame runs, not this package's code.
+      "**/playground-scenes/**",
       "pnpm-lock.yaml",
       // Renders the legacy workspace's FrameActionsMenu; its import graph
       // (frontend/src) predates auth-web's strict compiler options, so the

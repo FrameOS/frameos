@@ -16,6 +16,7 @@ import ../types
 import ../scene_app
 import ../utils/memory
 import ./one_app_samples
+import ./repo_scenes
 
 type LogStore = ref object
   entries: seq[JsonNode]
@@ -119,7 +120,7 @@ suite "the samples in the apps-only build":
       if kind != pcDir or not fileExists(templateDir / "scenes.json"): continue
       let templateName = templateDir.splitPath().tail
       if templateName in skipTemplates: continue
-      let scenes = parseJson(readFile(templateDir / "scenes.json"))
+      let scenes = repoScenes(templateDir / "scenes.json")
       let ids = writeAsOneApp(scenes)
       if ids.len == 0: continue
       upload(parseInterpretedSceneInputs($scenes))

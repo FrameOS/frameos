@@ -1,0 +1,19 @@
+{
+  "name": "Word guess",
+  "category": "data",
+  "description": "Guess the five-letter word in six tries, a daily word or endless ones, with stats.",
+  "version": "1.1.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "events": [
+    "back",
+    "forward",
+    "keyDown"
+  ],
+  "permissions": []
+}

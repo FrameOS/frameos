@@ -18,6 +18,7 @@ import ../utils/font
 import ../utils/http_client
 import ../utils/memory
 import ../js_runtime/app_runtime
+import ./repo_scenes
 
 const
   Root = normalizedPath(currentSourcePath().parentDir() / ".." / ".." / ".." / "..")
@@ -58,7 +59,7 @@ suite "the Fonts scene":
 
   proc load(config: FrameConfig, state = %*{}): FrameScene =
     setSvgFontAssetsPath(config.assetsPath)
-    setUploadedInterpretedScenes(parseInterpretedScenes($parseFile(Samples / "Fonts" / "scenes.json")))
+    setUploadedInterpretedScenes(parseInterpretedScenes($repoScenes(Samples / "Fonts" / "scenes.json")))
     resetInterpretedScenes()
     logger.frameConfig = config
     init(Id.SceneId, config, logger, state)

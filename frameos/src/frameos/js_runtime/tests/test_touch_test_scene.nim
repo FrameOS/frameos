@@ -20,6 +20,7 @@ import frameos/panel_shape
 import frameos/utils/svg_frames
 import frameos/types
 import frameos/values
+import ../../tests/repo_scenes
 
 const
   Repo = currentSourcePath().parentDir() / ".." / ".." / ".." / ".." / ".."
@@ -35,7 +36,7 @@ const
   Black = rgbx(0, 0, 0, 255)
 
 let
-  sample = parseJson(readFile(SamplePath))[0]
+  sample = repoScenes(SamplePath)[0]
   app = sample["apps"]["touchCursor"]
 
 proc testLogger(config: FrameConfig): Logger =

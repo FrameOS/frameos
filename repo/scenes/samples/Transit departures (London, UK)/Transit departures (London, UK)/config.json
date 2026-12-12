@@ -1,0 +1,14 @@
+{
+  "name": "Transit departures (London, UK)",
+  "category": "data",
+  "description": "Arrivals in London from Transport for London's API (no key), as a station board for one or two stops.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": []
+}

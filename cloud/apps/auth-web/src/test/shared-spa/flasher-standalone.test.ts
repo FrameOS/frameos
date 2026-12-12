@@ -10,6 +10,7 @@ import {
   type FlasherLayout,
   type FlasherSample,
 } from "../../../../../../cloud-frontend/src/flasher/sampleCatalog";
+import { readRepoScenes } from "../../../../../../frontend/scripts/repoScenes.mjs";
 import { BOARD_KEYS } from "../../../../../../frontend/src/generated/boardKeys.gen";
 import {
   SCENE_APP_FIRST_RUNTIME,
@@ -505,7 +506,7 @@ describe("the scenes to start with", () => {
         title: entry.name,
         description: "",
         hasImage: true,
-        scenes: JSON.parse(readFileSync(join(root, entry.name, "scenes.json"), "utf8")),
+        scenes: readRepoScenes(join(root, entry.name, "scenes.json")),
       }));
     const index = flasherSampleIndex(sources);
     const board = { touch: true, fast: true, flashSize: "32MB" };

@@ -1,0 +1,14 @@
+{
+  "name": "Transit departures (GTFS-Realtime, any country)",
+  "category": "data",
+  "description": "Departures from any agency's GTFS-Realtime TripUpdates feed, read on the frame, as a station board for one or two stops.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": []
+}

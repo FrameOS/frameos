@@ -4,7 +4,8 @@
  *   cc -std=c11 -Wall -Wextra -Werror -O2 -Iembedded/esp32/main \
  *     -I"$IDF_PATH/components/json/cJSON" "$IDF_PATH/components/json/cJSON/cJSON.c" \
  *     embedded/esp32/main/fos_scene_meta.c embedded/esp32/main/tests/test_fos_scene_meta.c \
- *     -lm -o /tmp/test_fos_scene_meta && /tmp/test_fos_scene_meta repo/scenes/samples/<name>/scenes.json ...
+ *     -lm -o /tmp/test_fos_scene_meta && python3 frameos/tools/repo_scenes.py pack repo/scenes/samples /tmp/packed-samples && \
+ *     /tmp/test_fos_scene_meta /tmp/packed-samples/<name>/scenes.json ...
  * Each file named is a JSON array of scenes: every one is read both ways.
  */
 #include <stdio.h>

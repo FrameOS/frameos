@@ -151,7 +151,7 @@ idf_component_register(
 if(CONFIG_IDF_TARGET_ESP32S3)
     get_target_property(fos_veneered_srcs ${COMPONENT_LIB} SOURCES)
     list(FILTER fos_veneered_srcs INCLUDE REGEX "\\.c$")
-    list(FILTER fos_veneered_srcs EXCLUDE REGEX "/?(fos_led|fos_mic|fos_touch)\\.c$")
+    list(FILTER fos_veneered_srcs EXCLUDE REGEX "/?(fos_led|fos_mic|fos_restart|fos_touch)\\.c$")
     set_source_files_properties(${fos_veneered_srcs} PROPERTIES
         COMPILE_OPTIONS "-include;${CMAKE_CURRENT_LIST_DIR}/fos_veneers.h")
 endif()
@@ -194,6 +194,16 @@ endif()
 # linked after main.
 target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_panic_handler"
     "-u __wrap_esp_panic_handler")
+
+# A restart on the S3 lets the data cache's preload finish first
+# (fos_restart.c): the RGB panel driver starts one after every bounce buffer,
+# and esp_restart_noos turning the cache off under one hung until the RTC
+# watchdog reset the chip. -u: the references are esp_system's, linked after
+# main.
+if(CONFIG_IDF_TARGET_ESP32S3)
+    target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_restart_noos"
+        "-u __wrap_esp_restart_noos")
+endif()
 
 # sscanf and siscanf go through fos_sscanf.c: cJSON's "%lg" read-back is
 # strtod there and tzset's five TZ formats are read by its integer scanner,

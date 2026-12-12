@@ -1,0 +1,50 @@
+{
+  "name": "Word smith",
+  "category": "data",
+  "description": "Chooses and illustrates the day's word.",
+  "version": "1.0.0",
+  "fields": [
+    {
+      "name": "kind",
+      "label": "Kind of word",
+      "type": "select",
+      "value": "delightful",
+      "options": [
+        "delightful",
+        "useful",
+        "untranslatable",
+        "old"
+      ]
+    },
+    {
+      "name": "textModel",
+      "label": "Text model",
+      "type": "string",
+      "value": "gpt-6.1-terra"
+    },
+    {
+      "name": "imageModel",
+      "label": "Image model",
+      "type": "select",
+      "value": "gpt-image-2",
+      "options": [
+        "gpt-image-2",
+        "gpt-image-1.5",
+        "gpt-image-1"
+      ]
+    }
+  ],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": [
+    "assets",
+    "assets-write"
+  ],
+  "settings": [
+    "openAI"
+  ]
+}

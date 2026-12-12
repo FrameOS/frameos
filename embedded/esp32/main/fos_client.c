@@ -3652,8 +3652,13 @@ static esp_err_t render_once(bool quiet)
             strlcpy(scene_id, s_remote_scene, sizeof(scene_id));
             scene_name[0] = '\0';
         }
+        /* `asked`: the pass someone asked for (fos_client_render_fresh, the
+         * console's `render`), which takes the ask below. The bench pairs its
+         * `render` with this, not with a clock's own tick that starts while
+         * the console has not read the command yet. */
+        bool asked = local_render && __atomic_load_n(&s_render_fresh, __ATOMIC_SEQ_CST);
         log_render_event("render:scene", scene_id, scene_name, "rendering", "start",
-                         mode, fos_display_present() ? "pending" : "none", "",
+                         mode, fos_display_present() ? "pending" : "none", asked ? "asked" : "",
                          render_attempt, 0, width, height, format, buf_len, ESP_OK);
         if (!s_link_on && !fos_display_supports_partial()) frameos_nim_flush_logs();
     }

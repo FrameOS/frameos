@@ -16,6 +16,7 @@ from ../events import SceneSettingsId, SceneSwitcherId, settingsWindowId
 from ../layout_choice import layoutListing
 import system/sceneSettings/scene as sceneSettings
 from ../scene_switcher_linux import installSceneSwitcherHooks
+import ./repo_scenes
 
 const Samples = currentSourcePath().parentDir() / ".." / ".." / ".." / ".." / "repo" / "scenes" / "samples"
 
@@ -39,7 +40,7 @@ suite "windows on the Pi's runner":
   test "a switch carries the layout, and the scene left runs in a tile as itself":
     let sceneA = "tests/windows/a".SceneId
     let sceneB = "tests/windows/b".SceneId
-    let tiling = parseFile(Samples / "Tiling layout" / "scenes.json")[0]
+    let tiling = repoScenes(Samples / "Tiling layout" / "scenes.json")[0]
     updateUploadedScenes(parseInterpretedScenes($(%*[tiling, panel(sceneA.string, "#ff0000"),
       panel(sceneB.string, "#00ff00")])))
     setUploadedSceneOrder(@[sceneA, sceneB])
@@ -83,7 +84,7 @@ suite "windows on the Pi's runner":
     # On a desktop, a scene's own settings (event_loop.settingsWindows).
     let settingsA = settingsWindowId(sceneA.string).SceneId
     let settingsB = settingsWindowId(sceneB.string).SceneId
-    let desktop = parseFile(Samples / "Windows 98 layout" / "scenes.json")[0]
+    let desktop = repoScenes(Samples / "Windows 98 layout" / "scenes.json")[0]
     updateUploadedScenes(parseInterpretedScenes($(%*[desktop, panel(sceneA.string, "#ff0000", "layout-windows-98"),
       panel(sceneB.string, "#00ff00", "layout-windows-98")])))
     setUploadedSceneOrder(@[sceneA, sceneB])
@@ -191,7 +192,7 @@ suite "windows on the Pi's runner":
     let sceneB = "tests/windows/b".SceneId
     let settingsA = settingsWindowId(sceneA.string).SceneId
     let settingsB = settingsWindowId(sceneB.string).SceneId
-    let tiling = parseFile(Samples / "Tiling layout" / "scenes.json")[0]
+    let tiling = repoScenes(Samples / "Tiling layout" / "scenes.json")[0]
     updateUploadedScenes(parseInterpretedScenes($(%*[tiling, panel(sceneA.string, "#ff0000"),
       panel(sceneB.string, "#00ff00")])))
     setUploadedSceneOrder(@[sceneA, sceneB])
@@ -250,7 +251,7 @@ suite "windows on the Pi's runner":
 proc desktopRunner(layoutFile, layoutId: string, ids: seq[SceneId], layoutState: JsonNode = nil): RunnerThread =
   ## A Pi's runner with the sample `layoutFile` around `ids`, the first one
   ## showing, the way the tests above start one.
-  var scenes = %*[parseFile(Samples / layoutFile / "scenes.json")[0]]
+  var scenes = %*[repoScenes(Samples / layoutFile / "scenes.json")[0]]
   for i, id in ids:
     let scene = panel(id.string, ["#ff0000", "#00ff00", "#0000ff"][i mod 3], layoutId)
     if not layoutState.isNil:

@@ -1,0 +1,14 @@
+{
+  "name": "NASA picture of the day",
+  "category": "data",
+  "description": "NASA's Astronomy Picture of the Day with its title, date, credit and explanation, fetched from science.nasa.gov (api.nasa.gov as the fallback) once a day.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": []
+}

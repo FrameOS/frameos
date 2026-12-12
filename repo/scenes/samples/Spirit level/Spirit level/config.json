@@ -1,0 +1,9 @@
+{
+  "name": "Spirit level",
+  "category": "data",
+  "description": "The frame's accelerometer as a spirit level: a bullseye lying flat, a tube along the level side standing up, with the angle in degrees. A tap zeroes it, a long press takes the zero away. Without an accelerometer it shows a demo.",
+  "version": "1.0.0",
+  "fields": [],
+  "events": ["tap", "longPress", "button", "keyDown", "orientation", "tilt"],
+  "output": [{ "name": "image", "type": "image" }]
+}

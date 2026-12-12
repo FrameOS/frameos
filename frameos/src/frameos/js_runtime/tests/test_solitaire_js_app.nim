@@ -12,10 +12,11 @@ import frameos/interpreter
 import frameos/scene_rhythm
 import frameos/types
 import frameos/js_runtime/app_tests
+import ../../tests/repo_scenes
 
 const Samples = currentSourcePath().parentDir() / ".." / ".." / ".." / ".." / ".." / "repo" / "scenes" / "samples"
 
-let sample = parseFile(Samples / "Solitaire" / "scenes.json")[0]
+let sample = repoScenes(Samples / "Solitaire" / "scenes.json")[0]
 
 proc testConfig(device: string, width = 800, height = 480): FrameConfig =
   FrameConfig(name: "solitaire", mode: "rpios", device: device, width: width, height: height, rotate: 0,

@@ -14,6 +14,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import vm from 'node:vm'
 import { crc32, deflateSync } from 'node:zlib'
+import { readRepoScenes } from '../../frontend/scripts/repoScenes.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const wasmDir = resolve(process.argv[2] ?? join(root, 'frontend', 'public', 'frameos-wasm'))
@@ -51,7 +52,7 @@ function png([r, g, b], size = 64) {
 
 const { default: createFrameOS } = await import(pathToFileURL(join(wasmDir, 'frameos.js')).href)
 const wasmBinary = await readFile(join(wasmDir, 'frameos.wasm'))
-const scenes = JSON.parse(await readFile(join(root, 'repo', 'scenes', 'samples', 'Files', 'scenes.json'), 'utf8'))
+const scenes = readRepoScenes(join(root, 'repo', 'scenes', 'samples', 'Files', 'scenes.json'))
 
 // The worker, as a script, with the bundle loaded from disk.
 let source = await readFile(join(wasmDir, 'preview-worker.js'), 'utf8')

@@ -1,7 +1,7 @@
 import { strToU8, zipSync, zlibSync } from "fflate";
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { readRepoScenes } from "../../../../../frontend/scripts/repoScenes.mjs";
 import {
   isProvablyFullyTransparentImage,
   listingIconOf,
@@ -301,16 +301,14 @@ describe("validateSceneZip transparency rejection", () => {
           }),
         ),
       );
-    const sample = JSON.parse(
-      readFileSync(join(__dirname, "../../../../../repo/scenes/samples/Polaroid layout/scenes.json"), "utf8"),
+    const sample = readRepoScenes(
+      join(__dirname, "../../../../../repo/scenes/samples/Polaroid layout/scenes.json"),
     );
     const layout = pack(sample);
     expect(layout.ok && layout.value.isLayout).toBe(true);
     expect(layout.ok && layout.value.isDesktop).toBe(false);
     const desktop = pack(
-      JSON.parse(
-        readFileSync(join(__dirname, "../../../../../repo/scenes/samples/Windows 98 layout/scenes.json"), "utf8"),
-      ),
+      readRepoScenes(join(__dirname, "../../../../../repo/scenes/samples/Windows 98 layout/scenes.json")),
     );
     expect(desktop.ok && desktop.value.isLayout).toBe(true);
     expect(desktop.ok && desktop.value.isDesktop).toBe(true);
@@ -335,7 +333,7 @@ describe("validateSceneZip transparency rejection", () => {
     // that says it is for a device is still a scene.
     for (const sample of ["reTerminal layout", "reTerminal Sticky layout"]) {
       const made = pack(
-        JSON.parse(readFileSync(join(__dirname, `../../../../../repo/scenes/samples/${sample}/scenes.json`), "utf8")),
+        readRepoScenes(join(__dirname, `../../../../../repo/scenes/samples/${sample}/scenes.json`)),
       );
       expect(made.ok && made.value.sceneCategory).toBe("devices");
     }

@@ -1,0 +1,14 @@
+{
+  "name": "Transit departures (Norway)",
+  "category": "data",
+  "description": "Departures in Norway from Entur's journey planner (no key), as a station board for one or two stops.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": []
+}

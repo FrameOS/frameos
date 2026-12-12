@@ -6,6 +6,7 @@
 import std/[json, os, strutils, unittest]
 import frameos/js_runtime/app_tests
 import frameos/types
+import ../../tests/repo_scenes
 
 const RepoApps = currentSourcePath().parentDir() / ".." / ".." / ".." / ".." / ".." / "repo" / "apps"
 const RepoScenes = currentSourcePath().parentDir() / ".." / ".." / ".." / ".." / ".." / "repo" / "scenes"
@@ -158,10 +159,10 @@ suite "JavaScript app tests":
     check ran >= 15
 
   test "every sample scene's own app tests pass":
-    # A sample's apps live inline in its scenes.json (sources by file name).
+    # The files a sample's scenes.json names for its apps, read as a frame gets them.
     var ran = 0
     for scenesFile in walkFiles(RepoScenes / "*" / "*" / "scenes.json"):
-      for scene in parseFile(scenesFile):
+      for scene in repoScenes(scenesFile):
         let apps = scene{"apps"}
         if apps.isNil or apps.kind != JObject:
           continue

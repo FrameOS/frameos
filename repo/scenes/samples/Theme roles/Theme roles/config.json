@@ -1,0 +1,14 @@
+{
+  "name": "Theme roles",
+  "category": "data",
+  "description": "Every role of a desktop's theme, each with its name: buttons, a field, options, a switch, text, a card, tiles and keys. In a desktop window it shows that desktop's look, full screen FrameOS's own.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": []
+}

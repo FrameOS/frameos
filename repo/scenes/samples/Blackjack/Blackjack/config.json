@@ -1,0 +1,18 @@
+{
+  "name": "Blackjack",
+  "category": "data",
+  "description": "Blackjack against the dealer: chips, hit, stand, double, split; the bank is kept.",
+  "version": "1.1.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "events": [
+    "keyDown",
+    "back"
+  ],
+  "permissions": []
+}

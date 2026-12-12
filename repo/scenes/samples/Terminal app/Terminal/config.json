@@ -1,0 +1,16 @@
+{
+  "name": "Terminal",
+  "category": "data",
+  "description": "A terminal on the frame's screen: type the commands of an ESP32's serial console (status, version, about, set, wifi, wifi-scan, render, scenes, restart, reboot) and read the frame's answers.",
+  "version": "1.0.0",
+  "permissions": [
+    "frame"
+  ],
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ]
+}

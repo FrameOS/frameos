@@ -1,0 +1,14 @@
+{
+  "name": "Camera wall",
+  "category": "data",
+  "description": "Up to four live camera feeds (rtsp://, or http(s) MJPEG and HLS streams) in a grid, a tap on one for the whole screen; a feed that drops is opened again.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": []
+}

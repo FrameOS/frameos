@@ -1,0 +1,21 @@
+{
+  "name": "Kitchen sink",
+  "category": "data",
+  "description": "Five touch pages in one: switches and sliders, a paint canvas, Lights Out, bouncing balls and a gesture tester.",
+  "version": "1.1.0",
+  "fields": [
+    {
+      "name": "at",
+      "label": "Time to show (empty: now)",
+      "type": "string",
+      "value": ""
+    }
+  ],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": []
+}

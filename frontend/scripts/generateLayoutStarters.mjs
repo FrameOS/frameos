@@ -10,6 +10,7 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { readRepoScenes } from './repoScenes.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const frontendRoot = path.resolve(__dirname, '..')
@@ -31,7 +32,7 @@ for (const entry of await fs.readdir(samplesRoot, { withFileTypes: true })) {
   if (!entry.isDirectory()) {
     continue
   }
-  const scenes = JSON.parse(await fs.readFile(path.join(samplesRoot, entry.name, 'scenes.json'), 'utf8'))
+  const scenes = readRepoScenes(path.join(samplesRoot, entry.name, 'scenes.json'))
   if (scenes[0]?.settings?.isLayout !== true) {
     continue
   }
@@ -47,7 +48,7 @@ for (const entry of await fs.readdir(samplesRoot, { withFileTypes: true })) {
 const PREVIEW_SAMPLES = ['Clock', 'Weather demo', 'Calculator']
 const previewScenes = []
 for (const name of PREVIEW_SAMPLES) {
-  const scenes = JSON.parse(await fs.readFile(path.join(samplesRoot, name, 'scenes.json'), 'utf8'))
+  const scenes = readRepoScenes(path.join(samplesRoot, name, 'scenes.json'))
   const { default: _default, ...scene } = scenes[0]
   previewScenes.push(scene)
 }

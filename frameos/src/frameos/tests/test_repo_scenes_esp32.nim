@@ -4,6 +4,7 @@ import ../interpreter
 import ../types
 import ../utils/image
 import ../utils/memory
+import ./repo_scenes
 
 # Renders the bundled repo scenes through the interpreter with an ESP32-like
 # memory budget. Catches scenes that stop parsing, apps that crash instead of
@@ -170,7 +171,7 @@ for kind, templateDir in walkDir(SamplesDir):
   let templateName = templateDir.splitPath().tail
 
   # Every template must parse and build
-  let inputs = parseInterpretedSceneInputs(readFile(scenesPath))
+  let inputs = parseInterpretedSceneInputs($repoScenes(scenesPath))
   doAssert inputs.len > 0, templateName & ": no scenes parsed"
   let exportedScenes = buildInterpretedScenes(inputs)
   doAssert exportedScenes.len == inputs.len, templateName & ": failed to build all scenes"
