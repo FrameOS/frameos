@@ -16,7 +16,7 @@ enum LayoutRoundTrip {
         if installed.allSatisfy(\.isLayout) {
             var item = try await service.catalog().items.first { !$0.needsShell }
             if item == nil, service.kind == .cloud {
-                let sample = try RepoFixtures.json("repo/scenes/samples/Word clock/scenes.json")
+                let sample = try RepoFixtures.scenes("repo/scenes/samples/Word clock/scenes.json")
                 _ = try await service.client.call("POST", "/api/account/scenes", body: .json([
                     "name": "Word clock", "scenes": sample,
                 ]), timeout: 120)

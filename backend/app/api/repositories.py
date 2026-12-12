@@ -2,6 +2,7 @@ import logging
 import asyncio
 import hashlib
 import json
+import os
 from functools import lru_cache
 from datetime import datetime, timedelta
 from http import HTTPStatus
@@ -17,6 +18,7 @@ from app.models.settings import Settings
 from app.models.repository import Repository
 from app.tenancy import current_project_id
 from app.utils.network import assert_url_target_allowed
+from app.utils.repo_scenes import load_scenes, packed_scenes_text
 from app.schemas.repositories import (
     RepositoryCreateRequest,
     RepositoryUpdateRequest,
@@ -116,12 +118,20 @@ def _schedule_repository_refresh(repository: Repository) -> asyncio.Task | None:
 
 
 @lru_cache(maxsize=256)
-def _scenes_file_version(path: str, mtime_ns: int, size: int) -> str:
-    digest = hashlib.sha256()
-    with open(path, "rb") as scenes_file:
-        for chunk in iter(lambda: scenes_file.read(65536), b""):
-            digest.update(chunk)
-    return digest.hexdigest()[:12]
+def _packed_scenes_version(scenes_path: Path, _files: tuple[tuple[str, int, int], ...]) -> str:
+    return hashlib.sha256(packed_scenes_text(scenes_path).encode("utf-8")).hexdigest()[:12]
+
+
+def _scenes_file_version(scenes_path: Path) -> str:
+    """A hash of the packed scenes, taken again when a file beside them changes.
+    The text, not the files it is in: how the repo keeps a scene is no update of it."""
+    files = []
+    for folder, _, names in os.walk(scenes_path.parent):
+        for name in names:
+            path = os.path.join(folder, name)
+            stat = os.stat(path)
+            files.append((path, stat.st_mtime_ns, stat.st_size))
+    return _packed_scenes_version(scenes_path, tuple(sorted(files)))
 
 
 def _load_template_definition(repository_slug: str, template_dir: Path):
@@ -153,8 +163,7 @@ def _load_template_definition(repository_slug: str, template_dir: Path):
                 f"/api/repositories/system/{repository_slug}/templates/{template_dir.name}/scenes.json"
             )
             if not version:
-                scenes_stat = scenes_path.stat()
-                version = _scenes_file_version(str(scenes_path), scenes_stat.st_mtime_ns, scenes_stat.st_size)
+                version = _scenes_file_version(scenes_path)
     elif isinstance(scenes_reference, list):
         template_data["scenes"] = scenes_reference
         if not version:
@@ -188,8 +197,7 @@ def _load_template_scenes(repository_slug: str, template_slug: str):
     if isinstance(scenes_reference, str):
         scenes_path = _resolve_template_resource(template_dir, scenes_reference)
         if scenes_path and scenes_path.is_file():
-            with scenes_path.open("r", encoding="utf-8") as scenes_file:
-                return json.load(scenes_file)
+            return load_scenes(scenes_path)
 
     raise HTTPException(status_code=404, detail="Template scenes not found")
 

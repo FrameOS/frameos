@@ -1,0 +1,17 @@
+{
+  "name": "Pomodoro",
+  "category": "data",
+  "description": "A pomodoro timer: focus sessions, short breaks and a long break after a set, with today's sessions as tomatoes.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": [],
+  "events": [
+    "keyDown"
+  ]
+}

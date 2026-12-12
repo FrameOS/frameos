@@ -1,0 +1,19 @@
+{
+  "name": "Scene store",
+  "category": "data",
+  "description": "The FrameOS scene store on the frame: pick a shelf or search, preview a scene or install it, and open, update or delete the ones the frame has.",
+  "version": "1.0.0",
+  "permissions": [
+    "store"
+  ],
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "events": [
+    "back"
+  ]
+}

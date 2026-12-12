@@ -5,6 +5,7 @@ import ../scene_rhythm
 import ../types
 import ../js_runtime/app_runtime
 import ../utils/memory
+import ./repo_scenes
 
 # An awake ESP32 whose headroom never reaches the floors between renders (a
 # reTerminal E1004: a 3.84 MB canvas on 8 MB) keeps the interpreters of the
@@ -13,8 +14,8 @@ import ../utils/memory
 # every render, a `js:interpreterDiscarded` each time (2026-11-23).
 
 let root = currentSourcePath().parentDir / ".." / ".." / ".." / ".."
-let clock = parseJson(readFile(root / "repo" / "scenes" / "samples" / "Big typographic clock" /
-  "scenes.json"))[0]
+let clock = repoScenes(root / "repo" / "scenes" / "samples" / "Big typographic clock" /
+  "scenes.json")[0]
 
 let config = FrameConfig(name: "e1004", mode: "embedded", width: 400, height: 240, rotate: 0,
   scalingMode: "cover", debug: false, settings: %*{}, saveAssets: %*false,

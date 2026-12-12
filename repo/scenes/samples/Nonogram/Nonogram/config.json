@@ -1,0 +1,18 @@
+{
+  "name": "Nonogram",
+  "category": "data",
+  "description": "A daily nonogram (picross), the same on every frame: fill the squares the clues ask for and a picture appears. Today's progress is kept.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": [],
+  "events": [
+    "back",
+    "keyDown"
+  ]
+}

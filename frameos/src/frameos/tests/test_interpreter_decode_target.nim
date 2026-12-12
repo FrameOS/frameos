@@ -4,6 +4,7 @@ import ../interpreter
 import ../types
 import ../utils/app_images
 from ../utils/memory import setSimulatedEmbedded
+import ./repo_scenes
 
 # The interpreter's decode-target hint, from the interpreter's side.
 #
@@ -272,7 +273,7 @@ setSimulatedEmbedded(true)
 for scenesPath in walkDirRec(RepoScenesDir):
   if scenesPath.splitPath().tail != "scenes.json":
     continue
-  let raw = readFile(scenesPath)
+  let raw = $repoScenes(scenesPath)
   if not raw.usesImageProducer() or raw.needsUnseamedNetwork():
     continue
 

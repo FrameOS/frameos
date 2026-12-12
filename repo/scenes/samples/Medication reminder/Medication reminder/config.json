@@ -1,0 +1,18 @@
+{
+  "name": "Medication reminder",
+  "category": "data",
+  "description": "Today's doses from a typed schedule (\"08:00, 20:00 Metformin\", \"every 8h from 07:00 Ibuprofen\", \"Mon Wed Fri 09:00 Iron\"): rings at each, again if not taken, then shows it missed. Taken times are kept.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": [],
+  "events": [
+    "back",
+    "button"
+  ]
+}

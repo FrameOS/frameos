@@ -35,7 +35,8 @@ visitor's own browser.
   an account in the frame's settings, or a process on a Pi (its
   `excludedTemplates`). `leadingTemplates` is the Start menu's order; the
   first is the window the desktop opens on: the **Welcome**
-  (`playground-scenes/Welcome`, one JSX app), which says what the visitor is
+  (`playground-scenes/Welcome`, one JSX app, its files as files like the
+  repo's, `repo/README.md`), which says what the visitor is
   looking at and opens the store, the Terminal, Control Panel and the scene
   list from its buttons. It is the playground's alone, kept beside this page
   and not in `repo/scenes`, whose every template also reaches frames and the

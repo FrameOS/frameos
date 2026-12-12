@@ -1,0 +1,42 @@
+{
+  "name": "Flip clock",
+  "category": "data",
+  "description": "A split-flap clock.",
+  "version": "1.0.0",
+  "fields": [
+    {
+      "name": "clock",
+      "label": "Clock",
+      "type": "select",
+      "value": "24h",
+      "options": [
+        "24h",
+        "12h"
+      ]
+    },
+    {
+      "name": "theme",
+      "label": "Look",
+      "type": "select",
+      "value": "black",
+      "options": [
+        "black",
+        "cream",
+        "red"
+      ]
+    },
+    {
+      "name": "showDate",
+      "label": "Show the date",
+      "type": "boolean",
+      "value": "true"
+    }
+  ],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": []
+}

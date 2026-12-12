@@ -1,0 +1,16 @@
+{
+  "name": "OS/2 Warp",
+  "category": "data",
+  "description": "The WarpCenter along the top and a window with its title in the middle around each scene: the Desktop menu opens a scene, the Window List the windows, and the clock the frame's System Setup. On a Pi or an ESP32 every scene opens in a window of its own, with the LaunchPad and its drawer on the desktop, a system menu on every window and OS/2's keys.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "events": [
+    "keyDown"
+  ]
+}

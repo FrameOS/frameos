@@ -11,6 +11,7 @@ import ../interpreter
 import ../scene_app
 import ../utils/json_depth
 import ../types
+import ./repo_scenes
 
 # ---- the reference: jsony and its hooks, as interpreter.nim had them ----
 
@@ -165,7 +166,7 @@ proc sameScenes(a, b: seq[FrameSceneInput], where: string): bool =
 proc corpus(): seq[tuple[name, json: string]] =
   for path in walkDirRec("../repo/scenes"):
     if path.extractFilename == "scenes.json":
-      result.add((path, readFile(path)))
+      result.add((path, repoScenes(path).pretty))
   for path in walkDir("../e2e/scenes"):
     if path.path.endsWith(".json"):
       let text = readFile(path.path)

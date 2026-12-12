@@ -1,0 +1,31 @@
+{
+  "name": "Weather horizon",
+  "category": "data",
+  "description": "Two days of weather as one long sky.",
+  "version": "1.0.0",
+  "fields": [
+    {
+      "name": "weather",
+      "label": "Weather",
+      "type": "json",
+      "value": "{}"
+    },
+    {
+      "name": "clock",
+      "label": "Clock",
+      "type": "select",
+      "options": [
+        "24h",
+        "12h"
+      ],
+      "value": "24h"
+    }
+  ],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": []
+}

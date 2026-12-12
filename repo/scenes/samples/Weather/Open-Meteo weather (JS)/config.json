@@ -1,0 +1,72 @@
+{
+  "name": "Open-Meteo weather (JS)",
+  "category": "data",
+  "description": "Fetches geocoding and forecast data from Open-Meteo, returning the same weather JSON shape used by the Weather panel app.",
+  "version": "1.0.0",
+  "fields": [
+    {
+      "name": "location",
+      "label": "Location",
+      "type": "string",
+      "value": "Brussels",
+      "required": true
+    },
+    {
+      "name": "forecastDays",
+      "label": "Forecast days",
+      "type": "integer",
+      "value": "7"
+    },
+    {
+      "name": "language",
+      "label": "Language",
+      "type": "select",
+      "options": [
+        "en",
+        "de",
+        "fr",
+        "nl"
+      ],
+      "value": "en"
+    },
+    {
+      "name": "temperatureUnit",
+      "label": "Temperature unit",
+      "type": "select",
+      "options": [
+        "celsius",
+        "fahrenheit"
+      ],
+      "value": "celsius"
+    },
+    {
+      "name": "windSpeedUnit",
+      "label": "Wind speed unit",
+      "type": "select",
+      "options": [
+        "kmh",
+        "ms",
+        "mph",
+        "kn"
+      ],
+      "value": "kmh"
+    },
+    {
+      "name": "precipitationUnit",
+      "label": "Precipitation unit",
+      "type": "select",
+      "options": [
+        "mm",
+        "inch"
+      ],
+      "value": "mm"
+    }
+  ],
+  "output": [
+    {
+      "name": "weather",
+      "type": "json"
+    }
+  ],
+  "permissions": []
+}

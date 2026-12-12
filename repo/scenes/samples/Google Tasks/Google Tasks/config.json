@@ -1,0 +1,17 @@
+{
+  "name": "Google Tasks",
+  "category": "data",
+  "description": "The open tasks of a Google Tasks list, with due dates and subtasks: tap one to tick it off. Signs in with a Google Cloud OAuth client of your own and reads the list again every 15 minutes.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "events": [
+    "back"
+  ],
+  "permissions": []
+}

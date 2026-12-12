@@ -1,0 +1,14 @@
+{
+  "name": "Weather card",
+  "category": "data",
+  "description": "The card over the painted weather.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": []
+}

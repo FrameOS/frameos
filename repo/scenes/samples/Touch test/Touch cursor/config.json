@@ -1,0 +1,23 @@
+{
+  "name": "Touch cursor",
+  "category": "data",
+  "description": "Draws where the pointer is and the path of a drag: a ring where it went down, a dot for every move, and the pointer as a dot, red while held. Says which of the frame's keys was pressed.",
+  "fields": [],
+  "events": [
+    "pointerDown",
+    "pointerMove",
+    "pointerUp",
+    "pointerCancel",
+    "tap",
+    "doubleTap",
+    "longPress",
+    "swipe",
+    "button"
+  ],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ]
+}

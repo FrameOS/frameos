@@ -10,6 +10,7 @@
 import { readFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { readRepoScenes } from '../../frontend/scripts/repoScenes.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const wasmDir = resolve(process.argv[2] ?? join(root, 'frontend', 'public', 'frameos-wasm'))
@@ -56,7 +57,7 @@ call('frameos_wasm_set_canvas_bits_per_pixel', null, ['number'], [limits.canvasB
 
 const rawSink = await readJson('e2e', 'scenes', 'jsxSquareKitchenSink.json')
 const sink = Array.isArray(rawSink) ? rawSink[0] : rawSink
-const [topBar] = await readJson('repo', 'scenes', 'samples', 'Top bar layout', 'scenes.json')
+const [topBar] = readRepoScenes(join(root, 'repo', 'scenes', 'samples', 'Top bar layout', 'scenes.json'))
 if (call('frameos_wasm_load_scenes', 'number', ['string'],
   [JSON.stringify([topBar, { ...sink, layout: { sceneId: topBar.id } }])]) < 2) {
   fail(`load scenes: ${lastError()}`)

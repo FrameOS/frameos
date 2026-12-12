@@ -1,0 +1,20 @@
+{
+  "name": "Archive films",
+  "category": "data",
+  "description": "Plays films from an Internet Archive collection (archive.org) one after another, from its most watched, with the title and year at the start. A tap pauses and shows the controls (the film before and after, pause, a bar to drag); a swipe or the next and prev keys change the film.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "events": [
+    "button",
+    "back",
+    "forward",
+    "keyDown"
+  ],
+  "permissions": []
+}

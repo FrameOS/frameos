@@ -1,0 +1,19 @@
+{
+  "name": "Sliding puzzle",
+  "category": "data",
+  "description": "The 15 puzzle for a touch screen: slide the tiles back into order, as numbers or a picture.",
+  "version": "1.1.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "events": [
+    "back",
+    "forward",
+    "keyDown"
+  ],
+  "permissions": []
+}

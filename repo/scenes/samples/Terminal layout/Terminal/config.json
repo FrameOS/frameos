@@ -1,0 +1,16 @@
+{
+  "name": "Terminal",
+  "category": "data",
+  "description": "A shell prompt above each scene and a status line below it. Tap the prompt for the scene list, settings at the top right (or press F2) for the scene's settings, and the status line for the frame settings.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "events": [
+    "keyDown"
+  ]
+}

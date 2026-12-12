@@ -6,6 +6,7 @@ import ../single_scene_host
 import ../types
 import ../js_runtime/app_runtime
 import ../utils/memory
+import ./repo_scenes
 
 # The Kitchen sink as a SenseCAP Indicator (ESP32-S3, 8 MB PSRAM, 480x480) runs
 # it: RGB565 in the panel's own buffer, the interpreters settled after every
@@ -26,7 +27,7 @@ let root = currentSourcePath().parentDir / ".." / ".." / ".." / ".."
 let kitchenSink = block:
   let raw = parseJson(readFile(root / "e2e" / "scenes" / "jsxSquareKitchenSink.json"))
   if raw.kind == JArray: raw[0] else: raw
-let topBar = parseJson(readFile(root / "repo" / "scenes" / "samples" / "Top bar layout" / "scenes.json"))[0]
+let topBar = repoScenes(root / "repo" / "scenes" / "samples" / "Top bar layout" / "scenes.json")[0]
 
 let config = FrameConfig(name: "sensecap", mode: "embedded", width: W, height: H, rotate: 0,
   scalingMode: "cover", debug: false, settings: %*{}, saveAssets: %*false,
@@ -202,7 +203,7 @@ suite "the sample":
   test "repo/scenes/samples/Kitchen sink is this scene, its clock not pinned":
     # The sample (on every frame's list, and in the playground) is the
     # snapshot's scene with the time left to the clock: one app, kept alike.
-    let sample = parseJson(readFile(root / "repo" / "scenes" / "samples" / "Kitchen sink" / "scenes.json"))[0]
+    let sample = repoScenes(root / "repo" / "scenes" / "samples" / "Kitchen sink" / "scenes.json")[0]
     check sample["apps"] == kitchenSink["apps"]
     check sample["settings"] == kitchenSink["settings"]
     check sample["edges"] == kitchenSink["edges"]

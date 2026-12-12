@@ -1,0 +1,32 @@
+{
+  "name": "World times",
+  "category": "data",
+  "description": "For each city: where it is, its UTC offset now and its weather, from Open-Meteo.",
+  "version": "1.0.0",
+  "fields": [
+    {
+      "name": "cities",
+      "label": "Cities",
+      "type": "text",
+      "value": "San Francisco\nNew York\nLondon\nBrussels\nDubai\nTokyo\nSydney",
+      "required": true
+    },
+    {
+      "name": "temperatureUnit",
+      "label": "Temperature unit",
+      "type": "select",
+      "options": [
+        "celsius",
+        "fahrenheit"
+      ],
+      "value": "celsius"
+    }
+  ],
+  "output": [
+    {
+      "name": "cities",
+      "type": "json"
+    }
+  ],
+  "permissions": []
+}

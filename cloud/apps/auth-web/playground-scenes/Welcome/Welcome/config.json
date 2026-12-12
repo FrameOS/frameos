@@ -1,0 +1,13 @@
+{
+  "name": "Welcome",
+  "category": "data",
+  "description": "The playground's welcome: what FrameOS is, what the desktop shows and what to try.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ]
+}

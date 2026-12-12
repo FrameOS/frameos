@@ -1,0 +1,14 @@
+{
+  "name": "News placard",
+  "category": "data",
+  "description": "The placard beside the day's painting.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": []
+}

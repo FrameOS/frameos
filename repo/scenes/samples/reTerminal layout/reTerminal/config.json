@@ -1,0 +1,16 @@
+{
+  "name": "reTerminal",
+  "category": "data",
+  "description": "Made for the Seeed reTerminal E1001, E1002, E1003 and E1004. A status bar beside the keys shows the signal, the battery and when the picture was drawn. Under each key it says what a press does, and smaller what a hold does. The bar changes only when the scene draws. Both arrows pressed together are Back, and held the scene list, where the bar shows how to move through it and the date. On the touch E1003 the bar is also buttons for a finger. A scene that asks for the whole glass, as a reader does, gets it. Its settings choose what the bar shows, the time format, white on black and the text size, and what the Refresh key does for it.",
+  "version": "1.2.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "events": [
+    "gpio"
+  ]
+}

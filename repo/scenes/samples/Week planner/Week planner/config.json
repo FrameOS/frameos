@@ -1,0 +1,42 @@
+{
+  "name": "Week planner",
+  "category": "data",
+  "description": "Seven days of events side by side.",
+  "version": "1.0.0",
+  "fields": [
+    {
+      "name": "events",
+      "label": "Events",
+      "type": "json",
+      "value": "[]"
+    },
+    {
+      "name": "theme",
+      "label": "Look",
+      "type": "select",
+      "value": "light",
+      "options": [
+        "light",
+        "dark",
+        "ink"
+      ]
+    },
+    {
+      "name": "clock",
+      "label": "Clock",
+      "type": "select",
+      "value": "24h",
+      "options": [
+        "24h",
+        "12h"
+      ]
+    }
+  ],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": []
+}

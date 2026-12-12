@@ -7,6 +7,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -37,6 +38,7 @@ MODULE_SOURCE_FILES = (
     Path("tools/generate_apps_asset_nim.py"),
     Path("tools/generate_compressed_asset_nim.py"),
     Path("tools/prepare_assets.py"),
+    Path("tools/repo_scenes.py"),
 )
 
 REPO_ROOT_FILES = (
@@ -371,22 +373,33 @@ def generate_asset_modules(project_root: Path) -> None:
             "--output",
             "src/assets/tz_aliases.nim",
         ],
-        [
-            python,
-            "tools/generate_compressed_asset_nim.py",
-            "--source-dir",
-            ".",
-            "--dir",
-            "../repo/scenes",
-            "--key-prefix",
-            "repo/scenes",
-            "--output",
-            "src/assets/repo_scenes.nim",
-        ],
     )
 
     for command in commands:
         run_command(command, cwd=project_root)
+
+    # The frame serves a template's scenes.json as it lies in the binary
+    # (server/routes/repository_api_routes.nim), so it goes in packed.
+    with tempfile.TemporaryDirectory(prefix="frameos-repo-scenes-") as packed:
+        run_command(
+            [python, "tools/repo_scenes.py", "pack", "../repo/scenes", packed],
+            cwd=project_root,
+        )
+        run_command(
+            [
+                python,
+                "tools/generate_compressed_asset_nim.py",
+                "--source-dir",
+                ".",
+                "--dir",
+                packed,
+                "--key-prefix",
+                "repo/scenes",
+                "--output",
+                "src/assets/repo_scenes.nim",
+            ],
+            cwd=project_root,
+        )
 
     if not module_outputs_exist(project_root):
         raise RuntimeError("Asset generation completed without producing expected Nim modules")

@@ -1,0 +1,38 @@
+{
+  "name": "Year at a glance",
+  "category": "data",
+  "description": "Twelve months with their events.",
+  "version": "1.0.0",
+  "fields": [
+    {
+      "name": "events",
+      "label": "Events",
+      "type": "json",
+      "value": "[]"
+    },
+    {
+      "name": "theme",
+      "label": "Look",
+      "type": "select",
+      "value": "linen",
+      "options": [
+        "linen",
+        "slate",
+        "ink"
+      ]
+    },
+    {
+      "name": "startWeekOnMonday",
+      "label": "Weeks start on Monday",
+      "type": "boolean",
+      "value": "true"
+    }
+  ],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": []
+}

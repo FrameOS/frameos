@@ -1,0 +1,17 @@
+{
+  "name": "Notion database",
+  "category": "data",
+  "description": "A Notion database's rows: each title with up to two properties, done rows left out, sorted. Tap a row's box to tick its checkbox in Notion.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": [],
+  "events": [
+    "sendTicks"
+  ]
+}

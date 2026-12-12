@@ -4,6 +4,7 @@
 // save fills a JS app's list. docs/scene-access-fixtures.json is the corpus;
 // the store's publish-time risk_flags call the same function.
 import { readFileSync, readdirSync, existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
   BUILTIN_APP_ACCESS,
@@ -18,6 +19,7 @@ import {
   sceneAccessFlags,
   withAppPermissions,
 } from "../../../../../../frontend/src/utils/sceneAccess";
+import { readRepoScenes } from "../../../../../../frontend/scripts/repoScenes.mjs";
 import { sceneUpdateAccessNotice } from "../../../../../../frontend/src/utils/sceneUpdateAccess";
 import { detectRiskFlags } from "../../lib/store";
 
@@ -277,6 +279,6 @@ describe("repo sample scenes", () => {
     // The Scene store installs, updates and removes the frame's scenes.
     ["repo/scenes/samples/Scene store/scenes.json", ["store"]],
   ])("%s", (path, flags) => {
-    expect(sceneAccessFlags(JSON.parse(repoFile(path)))).toEqual(flags);
+    expect(sceneAccessFlags(readRepoScenes(fileURLToPath(repoUrl(path))))).toEqual(flags);
   });
 });

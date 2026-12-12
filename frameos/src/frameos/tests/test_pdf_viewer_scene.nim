@@ -16,6 +16,7 @@ import ../interpreter
 import ../js_runtime/app_runtime
 import ../scene_rhythm
 import ../types
+import ./repo_scenes
 
 const
   Samples = currentSourcePath().parentDir() / ".." / ".." / ".." / ".." / "repo" / "scenes" / "samples"
@@ -196,7 +197,7 @@ suite "the PDF viewer scene":
     scene.send("keyDown", %*{"key": key})
 
   proc load(config: FrameConfig): FrameScene =
-    setUploadedInterpretedScenes(parseInterpretedScenes($(%*[parseFile(Samples / "PDF viewer" /
+    setUploadedInterpretedScenes(parseInterpretedScenes($(%*[repoScenes(Samples / "PDF viewer" /
       "scenes.json")[0]])))
     resetInterpretedScenes()
     logger.frameConfig = config
@@ -236,7 +237,7 @@ suite "the PDF viewer scene":
     scene.tap(300, 56 + 60 * row + 30)
 
   test "is the PDF viewer scene, a sample with an icon":
-    let scene = parseFile(Samples / "PDF viewer" / "scenes.json")[0]
+    let scene = repoScenes(Samples / "PDF viewer" / "scenes.json")[0]
     check scene["id"].getStr() == "pdf-viewer"
     check scene["settings"]["icon"].getStr().len > 0
     check scene["settings"]["category"].getStr() == "System"
@@ -265,7 +266,7 @@ suite "the PDF viewer scene":
 
   test "opens the .pdf files another scene hands it (settings.opens), where each was left":
     problems = @[]
-    let sample = parseFile(Samples / "PDF viewer" / "scenes.json")[0]
+    let sample = repoScenes(Samples / "PDF viewer" / "scenes.json")[0]
     check sample["settings"]["opens"].getStr() == "pdf"
     let config = frame(800, 480)
     let scene = load(config)

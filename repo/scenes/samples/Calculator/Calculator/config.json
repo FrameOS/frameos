@@ -1,0 +1,14 @@
+{
+  "name": "Calculator",
+  "category": "data",
+  "description": "A pocket calculator for touch screens.",
+  "version": "1.4.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": []
+}

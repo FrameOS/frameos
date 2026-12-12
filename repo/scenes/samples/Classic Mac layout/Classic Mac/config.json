@@ -1,0 +1,16 @@
+{
+  "name": "Classic Mac",
+  "category": "data",
+  "description": "A menu bar and a pinstriped window around each scene, in black and white: File opens a scene and its info, the clock the frame's page. On a Pi or an ESP32 every scene opens in a window of its own, the frame's own apps are icons down the desktop's right, and a double click on a title bar rolls its window up.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "events": [
+    "keyDown"
+  ]
+}

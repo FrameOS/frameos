@@ -1,0 +1,75 @@
+{
+  "name": "Lichess daily puzzle panel",
+  "category": "data",
+  "description": "Fetches the public Lichess daily puzzle and renders a responsive SVG chess board. Reconstructs the puzzle position from Lichess PGN when no FEN is provided; the solution is hidden on first render and revealed on the next refresh or button event.",
+  "version": "1.1.0",
+  "fields": [
+    {
+      "name": "puzzleUrl",
+      "label": "Lichess puzzle API URL",
+      "type": "string",
+      "value": "https://lichess.org/api/puzzle/daily"
+    },
+    {
+      "name": "title",
+      "label": "Title",
+      "type": "string",
+      "value": "Chess puzzle of the day"
+    },
+    {
+      "name": "accentColor",
+      "label": "Accent colour",
+      "type": "color",
+      "value": "#c08457"
+    },
+    {
+      "name": "backgroundTop",
+      "label": "Background top colour",
+      "type": "color",
+      "value": "#11243a"
+    },
+    {
+      "name": "backgroundBottom",
+      "label": "Background bottom colour",
+      "type": "color",
+      "value": "#213b45"
+    },
+    {
+      "name": "lightSquare",
+      "label": "Light square colour",
+      "type": "color",
+      "value": "#f3ead7"
+    },
+    {
+      "name": "darkSquare",
+      "label": "Dark square colour",
+      "type": "color",
+      "value": "#6e7f71"
+    },
+    {
+      "name": "showCoordinates",
+      "label": "Show board coordinates",
+      "type": "boolean",
+      "value": "true"
+    },
+    {
+      "name": "autoOrient",
+      "label": "Put side to move at bottom",
+      "type": "boolean",
+      "value": "true"
+    },
+    {
+      "name": "showThemes",
+      "label": "Show puzzle themes",
+      "type": "boolean",
+      "value": "true"
+    }
+  ],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": []
+}

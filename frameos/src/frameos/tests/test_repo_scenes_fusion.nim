@@ -4,6 +4,7 @@ import ../interpreter
 import ../js_runtime/app_runtime
 import ../planner
 import ../types
+import ./repo_scenes
 
 # An inventory of every image edge in every scene the repo ships, and what the
 # planner decided about it.
@@ -56,7 +57,7 @@ for scenesPath in walkDirRec(SamplesDir):
   let templateName = scenesPath.parentDir().splitPath().tail
   var inputs: seq[FrameSceneInput]
   try:
-    inputs = parseInterpretedSceneInputs(readFile(scenesPath))
+    inputs = parseInterpretedSceneInputs($repoScenes(scenesPath))
   except CatchableError:
     continue
   if inputs.len == 0:

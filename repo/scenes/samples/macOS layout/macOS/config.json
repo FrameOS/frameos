@@ -1,0 +1,16 @@
+{
+  "name": "macOS",
+  "category": "data",
+  "description": "A menu bar, a window and a Dock around each scene: the menu and the Dock open the scene list and its settings, the traffic lights close, hide or unframe the window, and the clock opens the frame's page. On a Pi or an ESP32 every scene opens in a window of its own, with the frame's scenes in the Dock.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "events": [
+    "keyDown"
+  ]
+}

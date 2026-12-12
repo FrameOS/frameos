@@ -1,0 +1,28 @@
+{
+  "name": "Brick breaker",
+  "category": "data",
+  "description": "Brick breaker in the 8-bit palette mode: a paddle, a ball, bricks of one to three hits and steel, capsules that fall, levels from compact strings. Touch, keys and GPIO buttons.",
+  "version": "1.0.0",
+  "fields": [],
+  "events": [
+    "pointerDown",
+    "pointerMove",
+    "pointerUp",
+    "pointerCancel",
+    "keyDown",
+    "keyUp",
+    "gpio",
+    "button",
+    "back",
+    "forward",
+    "open",
+    "close"
+  ],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": []
+}

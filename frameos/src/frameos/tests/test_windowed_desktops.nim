@@ -15,6 +15,7 @@ from ../ui/events import uiPressRects
 from ../utils/memory import deviceMemoryBytesOverride, panelMemoryBytes
 import ../events_gen
 import system/sceneSettings/scene as sceneSettings
+import ./repo_scenes
 
 const
   Samples = currentSourcePath().parentDir() / ".." / ".." / ".." / ".." / "repo" / "scenes" / "samples"
@@ -104,29 +105,29 @@ proc slideshowPanel(id, name: string): JsonNode =
     "edges": [{"id": "1", "source": "1", "sourceHandle": "next", "target": "3", "targetHandle": "prev"},
       {"id": "2", "source": "2", "sourceHandle": "fieldOutput", "target": "3", "targetHandle": "fieldInput/image"}]}
 
-let layout = parseFile(Samples / "Windows 98 layout" / "scenes.json")[0]
+let layout = repoScenes(Samples / "Windows 98 layout" / "scenes.json")[0]
 doAssert layout["id"].getStr() == Layout
-let tiling = parseFile(Samples / "Tiling layout" / "scenes.json")[0]
+let tiling = repoScenes(Samples / "Tiling layout" / "scenes.json")[0]
 doAssert tiling["id"].getStr() == Tiling
-let macos = parseFile(Samples / "macOS layout" / "scenes.json")[0]
+let macos = repoScenes(Samples / "macOS layout" / "scenes.json")[0]
 doAssert macos["id"].getStr() == MacOS
-let beos = parseFile(Samples / "BeOS layout" / "scenes.json")[0]
+let beos = repoScenes(Samples / "BeOS layout" / "scenes.json")[0]
 doAssert beos["id"].getStr() == BeOS
-let classicMac = parseFile(Samples / "Classic Mac layout" / "scenes.json")[0]
+let classicMac = repoScenes(Samples / "Classic Mac layout" / "scenes.json")[0]
 doAssert classicMac["id"].getStr() == ClassicMac
-let nextstep = parseFile(Samples / "NeXTSTEP layout" / "scenes.json")[0]
+let nextstep = repoScenes(Samples / "NeXTSTEP layout" / "scenes.json")[0]
 doAssert nextstep["id"].getStr() == NeXT
-let os2 = parseFile(Samples / "OS2 Warp layout" / "scenes.json")[0]
+let os2 = repoScenes(Samples / "OS2 Warp layout" / "scenes.json")[0]
 doAssert os2["id"].getStr() == Os2
-let omarchy = parseFile(Samples / "Omarchy layout" / "scenes.json")[0]
+let omarchy = repoScenes(Samples / "Omarchy layout" / "scenes.json")[0]
 doAssert omarchy["id"].getStr() == Omarchy
-let commander = parseFile(Samples / "Commander layout" / "scenes.json")[0]
+let commander = repoScenes(Samples / "Commander layout" / "scenes.json")[0]
 doAssert commander["id"].getStr() == Commander
-let teletext = parseFile(Samples / "Teletext layout" / "scenes.json")[0]
+let teletext = repoScenes(Samples / "Teletext layout" / "scenes.json")[0]
 doAssert teletext["id"].getStr() == Teletext
-let eReader = parseFile(Samples / "E-reader layout" / "scenes.json")[0]
+let eReader = repoScenes(Samples / "E-reader layout" / "scenes.json")[0]
 doAssert eReader["id"].getStr() == EReader
-let terminalLayout = parseFile(Samples / "Terminal layout" / "scenes.json")[0]
+let terminalLayout = repoScenes(Samples / "Terminal layout" / "scenes.json")[0]
 doAssert terminalLayout["id"].getStr() == TerminalLayout
 var allScenes = %*[layout, tiling, macos, beos, classicMac, nextstep, os2, omarchy, commander, teletext, eReader, terminalLayout,
   panel("tests/red", "Red", "#ff0000"), panel("tests/green", "Green", "#00ff00"),

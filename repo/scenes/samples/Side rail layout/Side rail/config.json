@@ -1,0 +1,13 @@
+{
+  "name": "Side rail",
+  "category": "data",
+  "description": "A rail beside each scene with the time, the date, the Wi-Fi signal and the battery.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ]
+}

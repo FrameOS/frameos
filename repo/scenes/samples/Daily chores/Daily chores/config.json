@@ -1,0 +1,17 @@
+{
+  "name": "Daily chores",
+  "category": "data",
+  "description": "A checklist of chores that starts again every day: tick them off, see who does what, and how the last days went.",
+  "version": "1.1.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": [],
+  "events": [
+    "back"
+  ]
+}

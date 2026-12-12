@@ -19,6 +19,7 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { readRepoScenes } from '../../../../frontend/scripts/repoScenes.mjs'
 import { sceneEdges, sceneNodes } from '../../../../frontend/src/utils/sceneApp.ts'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -145,7 +146,7 @@ async function collectExampleScenes() {
         continue
       }
       const template = await readJson(templatePath)
-      const scenes = await readJson(scenesPath)
+      const scenes = readRepoScenes(scenesPath)
       if (!Array.isArray(scenes) || scenes.length === 0) {
         continue
       }
