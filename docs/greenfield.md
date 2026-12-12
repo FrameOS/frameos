@@ -1467,6 +1467,26 @@ is by that table: the biggest pieces that stay are pixie, the bridge and
     JSON and would be calls back into Nim, so about 5 KB is what its port
     gives before the payloads are values. The modules to take next are the
     ones that work on values: the layout (59 KB, step 4's anyway).
+  - **The second: the class reader (`ui/tailwind.nim`), 3,352,032 →
+    3,348,608 B, −3,424.** The layout
+    is taken from its leaf, and this is 4.1's typed style: `ui/fos_style.c`
+    reads a class string into `fos_box_t` / `fos_text_t`, which the Nim
+    layout uses as its `Box` and `Text` (the module asserts in C that they
+    are, field by field). A class that sets one field is a row of a table, so
+    a new one costs its name and four bytes. What the layout asked of a class
+    string besides (`hover:`, `group`) is one pass over it, and its cache of
+    128 answers is gone. 2.4 million random class strings read as the Nim
+    reader read them, the samples' own among them; ASan clean. The module with
+    those questions was 11.4 KB and is 7.9, 31 % less.
+    On the rotary CrowPanel reading classes is no faster and no slower: a cold
+    open of the Kitchen sink builds in 9.1 ms (12.0), of the Calculator in 5.5
+    (4.7), a focus moved in 1.5 (1.4).
+  - **Measure and place, drafted and not taken yet** (`layoutFlex`,
+    `layoutAbsolute`, `layout`, `minContentW`): 8.3 KB of Nim, and a draft in C
+    (compiled for its size, never run) is 6.5, a fifth less and not a third:
+    it is float arithmetic with little of Nim's own around it. So the big part of the
+    layout's 58 KB is not to be had by translating it: it is in what builds
+    and emits SVG nodes, which 4.4's display list drops.
 - [ ] **5.6 The last Nim module out**: the Nim toolchain, the patched
   stdlib modules, the passes over generated C, the hot-module list by file
   name and `nimble.lock` go; the wasm build is emscripten over the C. The

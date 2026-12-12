@@ -43,7 +43,7 @@ was never the one a scene's JSX called.) The runtime reads that tree
 straight off the JS objects (`js_runtime/jsx.nim`) into the node tree pixie
 draws from (`SvgNode`, FrameOS/pixie): no markup is built in JS and none is
 parsed in Nim. A UI goes through the layout (`ui/layout.nim`, with
-`ui/tailwind.nim` reading the classes), which hands back another node tree,
+`ui/fos_style.c` reading the classes, `ui/tailwind.nim` its Nim side), which hands back another node tree,
 an SVG one. From there both take the road a `frameos.svg` spec takes: into
 the canvas the scene offered its app when there is one (no second image), the
 owed background waived by an opaque full-size first rect, and on an LCD only
