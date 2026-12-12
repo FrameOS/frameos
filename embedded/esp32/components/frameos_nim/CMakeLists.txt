@@ -6,13 +6,18 @@
 # otherwise a stub keeps the firmware buildable (thin-client only).
 file(GLOB NIM_GENERATED_SRCS "${CMAKE_CURRENT_LIST_DIR}/nimcache/*.c")
 
+set(runtime_dir "${CMAKE_CURRENT_LIST_DIR}/../../../../frameos/src/frameos")
+
 if(NIM_GENERATED_SRCS)
     idf_component_register(
         SRCS ${NIM_GENERATED_SRCS} "frameos_nim_glue.c" "fos_log_backoff.c" "fos_oom_policy.c" "fos_netguard.c" "fos_version.c" "fos_rows.c" "fos_js_io.c"
              "fos_heap_walk.c" "fos_log_ring.c"
              "fos_veneer_island_a.c" "fos_veneer_island_b.c" "fos_veneer_island_c.c"
+             # The runtime's own C, one file for every host (the Pi and the
+             # preview compile it through the Nim module beside it).
+             "${runtime_dir}/input/fos_input_state.c"
         INCLUDE_DIRS "include"
-        PRIV_INCLUDE_DIRS "nimcache"
+        PRIV_INCLUDE_DIRS "nimcache" "${runtime_dir}/input"
         # frameos_quickjs: the Nim js_runtime binds QuickJS (include path +
         # fos_js_new_runtime); esp_http_client/mbedtls back the Nim HTTP HAL;
         # lwip is fos_netguard.c's getaddrinfo(); esp_netif tells a failed
