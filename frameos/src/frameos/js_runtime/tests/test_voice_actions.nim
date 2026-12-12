@@ -18,6 +18,7 @@ import frameos/values
 import frameos/voice_screen
 import frameos/ui/events
 import frameos/ui/layout
+import ../../tests/repo_scenes
 
 const
   Repo = currentSourcePath().parentDir() / ".." / ".." / ".." / ".." / ".."
@@ -35,13 +36,13 @@ type Ui = object
   owner: AppRoot
   scene: FrameScene
 
-proc newUi(source, id: string, width = 480, height = 640): Ui =
+proc newUi(sources: JsonNode, id: string, width = 480, height = 640): Ui =
   let config = FrameConfig(width: width, height: height, rotate: 0, scalingMode: "cover", debug: true,
     saveAssets: %*false, assetsPath: "/tmp", device: "framebuffer")
   result.scene = FrameScene(id: id.SceneId, frameConfig: config, state: %*{}, logger: testLogger(config))
   result.owner = AppRoot(nodeId: 2.NodeId, nodeName: "ui", scene: result.scene, frameConfig: config)
-  result.runtime = newJsAppRuntime(category = "data", outputType = "image", source = source,
-    sourceName = "app.tsx")
+  result.runtime = newJsAppRuntime(category = "data", outputType = "image",
+    source = sources["app.tsx"].getStr(), sourceName = "app.tsx", sources = sources)
 
 proc render(ui: Ui): Image =
   let context = ExecutionContext(scene: ui.scene, event: "render", payload: %*{},
@@ -66,12 +67,12 @@ proc findNear(digest: JsonNode, label, near: string): JsonNode =
     if t{"label"}.getStr() == label and t{"near"}.getStr() == near:
       return t
 
-proc todoSource(): string =
-  parseJson(readFile(TodoPath))[0]["apps"]["jsxUi"]["sources"]["app.tsx"].getStr()
+proc todoSources(): JsonNode =
+  repoScenes(TodoPath)[0]["apps"]["jsxUi"]["sources"]
 
 suite "voice actions":
   test "the To-do's screen digest lists its fields, buttons and icons with their rows":
-    let ui = newUi(todoSource(), "tests/voice-todo")
+    let ui = newUi(todoSources(), "tests/voice-todo")
     discard ui.render()
     let digest = ui.screen("to-do")
     check digest["v"].getInt() == 1
@@ -92,7 +93,7 @@ suite "voice actions":
     check tick["id"].getStr().startsWith("2:")
 
   test "uiAction types into a field and sends it, ticks a row off, scrolls":
-    let ui = newUi(todoSource(), "tests/voice-todo-act")
+    let ui = newUi(todoSources(), "tests/voice-todo-act")
     discard ui.render()
     var digest = ui.screen()
     let draft = digest.find("label", "Add a to-do")
@@ -130,7 +131,7 @@ suite "voice actions":
     createDir(dir / "Voice memos")
     writeFile(dir / "Voice memos" / "2026-11-19 08.15.00.txt", "Call the plumber about the kitchen tap")
     writeFile(dir / "Voice memos" / "2026-11-20 18.40.12.txt", "Buy oat milk and coffee beans")
-    let sample = parseJson(readFile(Repo / "repo" / "scenes" / "samples" / "Voice memos" / "scenes.json"))[0]
+    let sample = repoScenes(Repo / "repo" / "scenes" / "samples" / "Voice memos" / "scenes.json")[0]
     let app = sample["apps"]["voiceMemos"]
     let config = FrameConfig(width: 800, height: 480, rotate: 0, scalingMode: "cover", debug: true,
       saveAssets: %*false, assetsPath: dir, device: "framebuffer", timeZone: "UTC")
