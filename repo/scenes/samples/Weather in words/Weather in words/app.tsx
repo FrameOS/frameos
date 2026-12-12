@@ -5,6 +5,7 @@ import {
   kindOf, wordsFor, degrees, celsius, compass, placeClock, hourIndex, dayIndex,
   clockText, WEEKDAYS, MONTHS, temperatureColor,
 } from './weather'
+import { forecast } from './openMeteo'
 
 // The looks. "color" is the newspaper's; "high" is black on white for panels
 // without color (1-bit and grey e-paper), where a grey means nothing; "inks"
@@ -88,16 +89,13 @@ function capitalize(text: string) {
 export function get(app: FrameOSApp, context: FrameOSContext) {
   const W = context.imageWidth ?? app.frame.width
   const H = context.imageHeight ?? app.frame.height
-  const weather = app.config.weather || {}
-  if (!weather.current || !weather.hourly) {
-    throw new Error(weather.error || 'No weather yet')
-  }
+  const weather = forecast(app)
   const theme = themeOf(app)
   const PAPER = theme.paper
   const INK = theme.ink
   const SOFT = theme.soft
   const ACCENT = theme.accent
-  const twelve = app.config.clock === '12h'
+  const twelve = app.state.clock === '12h'
   const now = Date.now()
   const offset = weather.offset || 0
   const units = weather.units

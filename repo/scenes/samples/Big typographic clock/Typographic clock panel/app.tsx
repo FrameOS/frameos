@@ -167,6 +167,24 @@ function truncateToWidth(text, size, maxWidth) {
   return out + '…'
 }
 
+// The time as the scene's Time format writes it, and the date as
+// year-month-day, both on the frame's own clock: a JavaScript app's Date is
+// in the frame's zone.
+function clockTexts(format) {
+  const now = new Date(Date.now())
+  const two = (value) => String(value).padStart(2, '0')
+  const hour = now.getHours()
+  const twelve = two(hour % 12 || 12)
+  const half = hour < 12 ? 'am' : 'pm'
+  const minute = two(now.getMinutes())
+  const second = two(now.getSeconds())
+  const time = format === 'HH:mm:ss' ? `${two(hour)}:${minute}:${second}`
+    : format === 'hh:mm:ss tt' ? `${twelve}:${minute}:${second} ${half}`
+    : format === 'hh:mm tt' ? `${twelve}:${minute} ${half}`
+    : `${two(hour)}:${minute}`
+  return { time, date: `${String(now.getFullYear()).padStart(4, '0')}-${two(now.getMonth() + 1)}-${two(now.getDate())}` }
+}
+
 function timeLines(time) {
   const text = String(time || '')
   const spaceParts = text.split(' ')
@@ -263,30 +281,30 @@ export function get(app, context) {
     return 2 * Math.sqrt(Math.max(0, safeR * safeR - dy * dy))
   }
 
-  const time = String(app.config.time || '--:--')
-  const dateStyle = String(app.config.dateStyle || 'weekday-month-day')
-  const date = formatDate(String(app.config.dateRaw || ''), dateStyle)
-  const subtitle = dateStyle === 'none' ? '' : String(app.config.subtitle || '')
+  const { time, date: dateRaw } = clockTexts(String(app.state.timeFormat || 'HH:mm'))
+  const dateStyle = String(app.state.dateStyle || 'weekday-month-day')
+  const date = formatDate(dateRaw, dateStyle)
+  const subtitle = dateStyle === 'none' ? '' : String(app.state.subtitle || '')
   const customTheme = {
-    textColor: onlyHex(app.config.textColor, '#F7F1E3'),
-    dateColor: onlyHex(app.config.dateColor, '#D8CBA8'),
-    accentColor: onlyHex(app.config.accentColor, '#D9A441'),
-    backgroundStart: onlyHex(app.config.backgroundStart, '#132238'),
-    backgroundEnd: onlyHex(app.config.backgroundEnd, '#2A1E3F'),
+    textColor: onlyHex(app.state.textColor, '#F7F1E3'),
+    dateColor: onlyHex(app.state.dateColor, '#D8CBA8'),
+    accentColor: onlyHex(app.state.accentColor, '#D9A441'),
+    backgroundStart: onlyHex(app.state.backgroundStart, '#132238'),
+    backgroundEnd: onlyHex(app.state.backgroundEnd, '#2A1E3F'),
   }
   const flat = flatLook(app)
-  const colors = flat || themeColors(String(app.config.theme || 'midnight-gallery'), customTheme)
+  const colors = flat || themeColors(String(app.state.theme || 'midnight-gallery'), customTheme)
   const textColor = colors.textColor
   const dateColor = colors.dateColor
   const accentColor = colors.accentColor
   const bgStart = colors.backgroundStart
   const bgEnd = colors.backgroundEnd
-  const textureEnabled = !flat && asBool(app.config.decorativeElements, true)
-  const ornamentalEnabled = asBool(app.config.ornamentalDetails, true)
-  const dateBoxEnabled = asBool(app.config.dateBox, true)
-  const bgStyle = textureEnabled ? String(app.config.backgroundStyle || 'poster-dither') : 'none'
-  const gradientEnabled = !flat && asBool(app.config.backgroundGradient, true)
-  const font = String(app.config.fontFamily || 'PTSans-Bold.ttf')
+  const textureEnabled = !flat && asBool(app.state.decorativeElements, true)
+  const ornamentalEnabled = asBool(app.state.ornamentalDetails, true)
+  const dateBoxEnabled = asBool(app.state.dateBox, true)
+  const bgStyle = textureEnabled ? String(app.state.backgroundStyle || 'poster-dither') : 'none'
+  const gradientEnabled = !flat && asBool(app.state.backgroundGradient, true)
+  const font = String(app.state.fontFamily || 'PTSans-Bold.ttf')
 
   const innerW = W - margin * 2
   const innerH = H - margin * 2
@@ -327,7 +345,7 @@ export function get(app, context) {
     if (shrunk >= dateSize * 0.82) {
       dateFont = shrunk
     } else if (dateStyle === 'weekday-month-day') {
-      dateWords = formatDate(String(app.config.dateRaw || ''), 'short-weekday')
+      dateWords = formatDate(dateRaw, 'short-weekday')
       dateFont = Math.max(dateSize * 0.82, Math.min(dateSize, (dateSize * dateRoom) / estimatedTextWidth(dateWords, dateSize)))
     }
   }

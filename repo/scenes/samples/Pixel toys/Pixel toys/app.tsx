@@ -61,13 +61,16 @@ let rows = 0
 let size = 1
 let counting = false
 
+// The scene's own fields, read from its state: `effect`, `quality` (the pixel
+// size, 0 for automatic) and `footer`. The app's one field (`seed`) is for a
+// test or a show that repeats: nothing sets it here.
 function settings(app: any) {
-  const config = app.config
+  const state = app.state
   return {
-    effect: KIND[config.effect] ? config.effect : ORDER[0],
-    asked: Math.round(Number(config.pixelSize) || 0),
-    footer: config.footer !== false && config.footer !== 'false',
-    seed: Math.round(Number(config.seed) || 0),
+    effect: KIND[state.effect] ? state.effect : ORDER[0],
+    asked: Math.round(Number(state.quality) || 0),
+    footer: state.footer !== false && state.footer !== 'false',
+    seed: Math.round(Number(app.config.seed) || 0),
   }
 }
 

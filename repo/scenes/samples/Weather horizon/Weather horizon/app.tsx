@@ -3,6 +3,7 @@
 // the temperature is drawn across it as a line, and the rain hangs from the
 // top like curtains, as long as the rain is heavy.
 import { kindOf, wordsFor, degrees, mix, placeClock, hourIndex, dayIndex, WEEKDAYS, two } from './weather'
+import { forecast } from './openMeteo'
 
 // Sky color by minutes from the nearest sunrise or sunset: - night, + day.
 const SKY: [number, string][] = [
@@ -61,15 +62,12 @@ function smooth(points: number[][], floor = -Infinity) {
 export function get(app: FrameOSApp, context: FrameOSContext) {
   const W = context.imageWidth ?? app.frame.width
   const H = context.imageHeight ?? app.frame.height
-  const weather = app.config.weather || {}
-  if (!weather.current || !weather.hourly) {
-    throw new Error(weather.error || 'No weather yet')
-  }
+  const weather = forecast(app)
   const look = lookOf(app)
   const paper = look !== 'color'
   const ink = paper ? INK.black : '#ffffff'
   const ground = paper ? INK.white : '#000000'
-  const twelve = app.config.clock === '12h'
+  const twelve = app.state.clock === '12h'
   const offset = weather.offset || 0
   const now = Date.now()
   const hourly = weather.hourly

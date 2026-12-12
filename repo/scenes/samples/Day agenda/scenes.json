@@ -20,284 +20,29 @@
         "placeholder": "https://calendar.google.com/calendar/ical/.../basic.ics"
       }
     ],
+    "app": "dayAgenda",
     "apps": {
       "dayAgenda": {
         "name": "Day agenda",
-        "description": "A day's events from a calendar feed, the day on the left: data/icalJson's events in, a JSX UI out.",
+        "description": "A day's events from a calendar feed, the day on the left.",
         "category": "data",
         "version": "1.0.0",
-        "fields": [
-          {
-            "name": "events",
-            "label": "Events (from iCal to Events JSON)",
-            "type": "json",
-            "value": "[]"
-          }
-        ],
+        "fields": [],
         "output": [
           {
             "name": "image",
             "type": "image"
           }
         ],
+        "origin": "dayAgenda",
+        "permissions": [],
         "sources": {
           "config.json": "./Day agenda/config.json",
-          "app.tsx": "./Day agenda/app.tsx"
-        },
-        "origin": "dayAgenda"
-      },
-      "safeIcalDownload": {
-        "name": "Safe iCal download",
-        "description": "Downloads an iCal feed when a URL is configured; otherwise returns an empty calendar.",
-        "category": "data",
-        "version": "1.0.0",
-        "fields": [
-          {
-            "name": "url",
-            "label": "URL",
-            "type": "text",
-            "value": ""
-          }
-        ],
-        "output": [
-          {
-            "name": "result",
-            "type": "string"
-          }
-        ],
-        "origin": "safeIcalDownload",
-        "sources": {
-          "config.json": "./Safe iCal download/config.json",
-          "app.ts": "./Safe iCal download/app.ts"
-        }
-      },
-      "icalJson": {
-        "name": "iCal to Events JSON",
-        "description": "Convert an iCal file into a JSON event list",
-        "category": "data",
-        "version": "1.0.0",
-        "fields": [
-          {
-            "name": "ical",
-            "type": "string",
-            "required": true,
-            "label": "iCal file contents",
-            "capabilities": {
-              "byteIter": {}
-            }
-          },
-          {
-            "name": "exportFrom",
-            "type": "string",
-            "value": "",
-            "placeholder": "now",
-            "required": false,
-            "label": "Export events from (YYYY-MM-DD)"
-          },
-          {
-            "name": "exportUntil",
-            "type": "string",
-            "value": "",
-            "placeholder": "1 year later",
-            "required": false,
-            "label": "Export events until (YYYY-MM-DD)"
-          },
-          {
-            "name": "exportCount",
-            "type": "integer",
-            "value": "50",
-            "placeholder": "50",
-            "required": false,
-            "label": "Maximum number of events to export"
-          },
-          {
-            "name": "search",
-            "type": "string",
-            "value": "",
-            "placeholder": "",
-            "required": false,
-            "label": "Filter events by keyword"
-          },
-          {
-            "name": "addLocation",
-            "type": "boolean",
-            "value": "true",
-            "required": false,
-            "label": "Add 'location' to the result JSON"
-          },
-          {
-            "name": "addUrl",
-            "type": "boolean",
-            "value": "true",
-            "required": false,
-            "label": "Add 'url' to the result JSON"
-          },
-          {
-            "name": "addDescription",
-            "type": "boolean",
-            "value": "false",
-            "required": false,
-            "label": "Add 'description' to the result JSON"
-          },
-          {
-            "name": "addTimezone",
-            "type": "boolean",
-            "value": "false",
-            "required": false,
-            "label": "Add 'timezone' to the result JSON"
-          },
-          {
-            "markdown": "[{ summary, startTime, endTime, location, url, description, timezone }]"
-          }
-        ],
-        "output": [
-          {
-            "name": "events",
-            "type": "json"
-          }
-        ],
-        "cache": {
-          "enabled": true,
-          "inputEnabled": true
-        },
-        "origin": "repo/apps/json/icalJson",
-        "sources": {
-          "app.ts": "./iCal to Events JSON/app.ts",
-          "config.json": "./iCal to Events JSON/config.json"
+          "app.tsx": "./Day agenda/app.tsx",
+          "icalJson.ts": "./Day agenda/icalJson.ts"
         }
       }
     },
-    "nodes": [
-      {
-        "id": "73230ec3-09c7-4b11-b560-edc9016bde44",
-        "type": "event",
-        "position": {
-          "x": 0,
-          "y": 1
-        },
-        "data": {
-          "keyword": "render"
-        }
-      },
-      {
-        "id": "7f860850-e81e-4f50-8e14-187b6b2d8543",
-        "type": "state",
-        "position": {
-          "x": 277,
-          "y": -940
-        },
-        "data": {
-          "keyword": "iCalURL"
-        }
-      },
-      {
-        "id": "748c9b8f-3b3a-4eb8-9bb4-a49803b2e260",
-        "type": "app",
-        "position": {
-          "x": 285,
-          "y": -842
-        },
-        "data": {
-          "keyword": "safeIcalDownload",
-          "config": {},
-          "cache": {
-            "enabled": true,
-            "inputEnabled": true,
-            "durationEnabled": true,
-            "duration": "900"
-          }
-        }
-      },
-      {
-        "id": "f48f06e1-b1d8-45e8-a40c-6684d7318bb6",
-        "type": "app",
-        "position": {
-          "x": 320,
-          "y": -678
-        },
-        "data": {
-          "keyword": "icalJson",
-          "cache": {
-            "enabled": true,
-            "inputEnabled": true
-          },
-          "config": {
-            "exportFrom": "2026-10-31",
-            "exportCount": "40",
-            "addLocation": "true",
-            "addUrl": "false"
-          }
-        }
-      },
-      {
-        "id": "769c14ee-7bdf-4a42-949b-4eb91e3bc181",
-        "type": "app",
-        "position": {
-          "x": 355,
-          "y": -164
-        },
-        "data": {
-          "keyword": "dayAgenda",
-          "config": {}
-        }
-      },
-      {
-        "id": "cd5d2471-9d04-4592-b08b-f4f83a87ecdf",
-        "type": "app",
-        "position": {
-          "x": 390,
-          "y": 0
-        },
-        "data": {
-          "keyword": "render/image",
-          "config": {
-            "placement": "stretch"
-          }
-        }
-      }
-    ],
-    "edges": [
-      {
-        "id": "render-image",
-        "type": "appNodeEdge",
-        "source": "73230ec3-09c7-4b11-b560-edc9016bde44",
-        "target": "cd5d2471-9d04-4592-b08b-f4f83a87ecdf",
-        "sourceHandle": "next",
-        "targetHandle": "prev"
-      },
-      {
-        "id": "ui-image",
-        "type": "codeNodeEdge",
-        "source": "769c14ee-7bdf-4a42-949b-4eb91e3bc181",
-        "target": "cd5d2471-9d04-4592-b08b-f4f83a87ecdf",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/image"
-      },
-      {
-        "id": "ical-ui",
-        "type": "codeNodeEdge",
-        "source": "f48f06e1-b1d8-45e8-a40c-6684d7318bb6",
-        "target": "769c14ee-7bdf-4a42-949b-4eb91e3bc181",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/events"
-      },
-      {
-        "id": "download-ical",
-        "type": "codeNodeEdge",
-        "source": "748c9b8f-3b3a-4eb8-9bb4-a49803b2e260",
-        "target": "f48f06e1-b1d8-45e8-a40c-6684d7318bb6",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/ical"
-      },
-      {
-        "id": "url-download",
-        "type": "codeNodeEdge",
-        "source": "7f860850-e81e-4f50-8e14-187b6b2d8543",
-        "target": "748c9b8f-3b3a-4eb8-9bb4-a49803b2e260",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/url"
-      }
-    ],
     "customEvents": []
   }
 ]

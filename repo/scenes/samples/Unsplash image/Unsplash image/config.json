@@ -1,0 +1,45 @@
+{
+  "name": "Unsplash image",
+  "description": "A random Unsplash photo for the scene's search term, with what it shows in a band over it.",
+  "category": "data",
+  "version": "1.0.0",
+  "settings": [
+    "unsplash"
+  ],
+  "fields": [
+    {
+      "name": "orientation",
+      "type": "select",
+      "value": "auto",
+      "options": [
+        "auto",
+        "any",
+        "landscape",
+        "portrait",
+        "squarish"
+      ],
+      "label": "Orientation"
+    },
+    {
+      "name": "saveAssets",
+      "type": "select",
+      "value": "auto",
+      "options": [
+        "auto",
+        "always",
+        "never"
+      ],
+      "label": "Save asset",
+      "hint": "Saves the image to the frame's assets folder. auto follows the frame's save-assets setting."
+    }
+  ],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "events": [
+    "button"
+  ]
+}

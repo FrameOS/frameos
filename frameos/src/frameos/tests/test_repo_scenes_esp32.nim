@@ -20,7 +20,15 @@ const SamplesDir = "../repo/scenes/samples"
 # Apps that reach the network with default scene state (bare names)
 let networkApps = toHashSet([
   "downloadUrl", "downloadImage", "wikicommons",
+  # the Wikimedia Commons sample's own app, the catalog's app as a module
+  "wikimediaCommons",
   "frameOSGallery", "weather", "beRecycle",
+  # the Split screen sample's grid: its cells are <Scene>s, two of them the
+  # gallery's (a scene node named its scene; a <Scene> is the app's own JSX)
+  "splitScreen",
+  # XKCD (xkcd.com's newest comic) and Split agenda (the gallery's photo
+  # beside the calendar), each one app
+  "xkcd", "splitAgenda",
   # the Chess puzzle sample's own JS app: Lichess's daily puzzle by default
   "lichessPuzzlePanel",
   # the Scene store sample's own JS app: the store's listing, with no host
@@ -31,16 +39,19 @@ let networkApps = toHashSet([
   "hackerNews",
   # the Weather, Bird field journal and Flights Above Me samples' own JS apps:
   # Open-Meteo, iNaturalist and OpenSky for the scenes' default places
-  "weatherOpenMeteoJS", "birdJournal", "flightRadar",
-  # the weather samples' shared forecast app (Weather dial and its siblings):
-  # Open-Meteo for the default place; offline CI got "No weather yet"
-  "openMeteo",
+  "weatherPanels", "birdJournal", "flightRadar",
+  # the samples that draw an Open-Meteo forecast (Weather dial and its
+  # siblings, each one app with the forecast as a module): Open-Meteo for the
+  # default place; offline CI got "No weather yet"
+  "weatherDial", "weatherHorizon", "weatherWords", "weatherWindow",
   # Weather year's, Sun and moon's and World clock's own JS apps: Open-Meteo's
   # history, geocoding and forecast for their default places, each a throw
   # when the call fails (CI got "No history for Brussels", 2026-11-30)
-  "weatherYear", "placeLookup", "worldTimes",
+  "weatherYearChart", "sunAndMoon", "worldClock",
   # the Archive films sample's own JS app: archive.org's search
-  "archiveFilms"
+  "archiveFilms",
+  # the Github stars sample's own JS app: GitHub's API for the default repository
+  "githubStars"
 ])
 # Apps that need host-only child processes; excluded from embedded builds
 let hostOnlyApps = toHashSet([
@@ -61,6 +72,7 @@ let verboseLogs = getEnv("FRAMEOS_TEST_VERBOSE") == "1"
 # reports missing settings, and the interpreter paints it as the same error
 # frame.
 var renderChainErrors: seq[string] = @[]
+var picturesLoaded: seq[string] = @[] ## what the photo-folder samples said they load, by file name
 
 proc isMissingSettingsError(payload: JsonNode): bool =
   let error = payload{"error"}.getStr()
@@ -73,6 +85,10 @@ proc testLogger(): Logger =
     if verboseLogs:
       echo payload
     let event = payload{"event"}.getStr()
+    let line = $payload
+    let at = line.find("Loading image: ")
+    if at >= 0:
+      picturesLoaded.add line[at + "Loading image: ".len .. ^1].split('"')[0].extractFilename
     if isMissingSettingsError(payload):
       discard
     elif event == "runEventInterpreted:error" or
@@ -201,6 +217,7 @@ for kind, templateDir in walkDir(SamplesDir):
         %*{"imageFolder": fixtureDir}
       else: %*{}
     renderChainErrors = @[]
+    picturesLoaded = @[]
     let (scene, image) = renderScene(sceneInput.id, fixtureDir, persistedState)
     doAssert image.width == 800 and image.height == 480,
       sceneLabel & ": rendered " & $image.width & "x" & $image.height
@@ -217,19 +234,17 @@ for kind, templateDir in walkDir(SamplesDir):
       sceneLabel & ": render chain errors:\n" & renderChainErrors.join("\n")
 
     if templateName == "SD card image":
-      # localImage must have loaded a real fixture from the "SD card"
-      let metadata = scene.state{"localImageMetadata"}
-      doAssert not metadata.isNil and metadata.kind == JObject,
-        "SD card image scene did not store image metadata"
-      doAssert metadata{"filename"}.getStr() in fixtureNames,
-        "unexpected SD card image: " & metadata{"filename"}.getStr()
-      doAssert metadata{"width"}.getInt() > 0
+      # The app must have loaded a real fixture from the "SD card", one a
+      # render (and no error frame: the render chain is clean above).
+      doAssert picturesLoaded.len == 2, "SD card image loaded " & $picturesLoaded
+      for name in picturesLoaded:
+        doAssert name in fixtureNames, "unexpected SD card image: " & name
 
     if templateName == "Ken Burns slideshow":
-      # zoomPan must have drawn a crop of the fixture, not an error frame
-      let metadata = scene.state{"imageMetadata"}
-      doAssert not metadata.isNil and metadata{"filename"}.getStr() in fixtureNames,
-        "Ken Burns scene did not load the fixture image"
+      # The app must have drawn a crop of the fixture, not an error frame,
+      # reading it once for both renders.
+      doAssert picturesLoaded.len == 1 and picturesLoaded[0] in fixtureNames,
+        "Ken Burns scene loaded " & $picturesLoaded
       # The image must HOLD for a whole zoom cycle: the sequential counter
       # advances once on the first load and then stays put across renders
       # (a cache regression here makes slideshows flick a new image every

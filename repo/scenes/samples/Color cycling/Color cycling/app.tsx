@@ -50,23 +50,27 @@ let renders = 0
 let counting = false
 const palette = new Uint32Array(256)
 
-function sceneOf(config: any): string {
-  return SCENES[config.scene] ? config.scene : ORDER[0]
+// The scene's own fields, read from its state: `scene`, `quality` (the pixel
+// size, 0 for automatic) and `footer`. The app's two fields (`seed`,
+// `msPerRender`) are for a test or a fixed picture: nothing sets them here.
+function sceneOf(state: any): string {
+  return SCENES[state.scene] ? state.scene : ORDER[0]
 }
 
-function footerOn(config: any): boolean {
-  return config.footer !== false && config.footer !== 'false'
+function footerOn(state: any): boolean {
+  return state.footer !== false && state.footer !== 'false'
 }
 
 export function get(app, context) {
   footerOut() // the art as it was drawn, under where the footer went
   const config = app.config
-  const scene = sceneOf(config)
+  const state = app.state
+  const scene = sceneOf(state)
   const width = context.imageWidth || app.frame.width
   const height = context.imageHeight || app.frame.height
   // Automatic: about 240 cells across the short side, 160 on an ESP32, where
   // drawing the scene the first time is the slow part.
-  const asked = Math.round(Number(config.pixelSize) || 0)
+  const asked = Math.round(Number(state.quality) || 0)
   const px = asked >= 1 ? Math.min(32, asked) : Math.max(2, Math.round(Math.min(width, height) / (app.frame.embedded ? 160 : 240)))
   const seed = Math.round(Number(config.seed) || 0)
   const next = [scene, px, width, height, seed].join(':')
@@ -88,7 +92,7 @@ export function get(app, context) {
   const step = Number(config.msPerRender) || 0
   cycled(art, step > 0 ? renders++ * step : Date.now(), palette)
   placeFooter(art.cells, art.cols, art.rows, size, width, height, context.round === true)
-  if (footerOn(config)) {
+  if (footerOn(state)) {
     if (!counting) restartCount(true)
     counting = true
     countFrame()
@@ -125,7 +129,7 @@ export function onEvent(app, context) {
   if (context.event === 'tap') {
     // The footer's buttons, or the bottom edge of a hidden one, before
     // anything else; a tap on the bar between the buttons does nothing.
-    const hit = footerHit(payload.x / size, payload.y / size, footerOn(app.config))
+    const hit = footerHit(payload.x / size, payload.y / size, footerOn(app.state))
     if (hit === 'hide' || hit === 'show') {
       frameos.setState('footer', hit === 'show')
       return true
@@ -135,7 +139,7 @@ export function onEvent(app, context) {
   }
   if (!step) step = stepOf(context.event, payload)
   if (!step) return false
-  const at = ORDER.indexOf(sceneOf(app.config))
+  const at = ORDER.indexOf(sceneOf(app.state))
   frameos.setState('scene', ORDER[(at + step + ORDER.length) % ORDER.length])
   return true
 }

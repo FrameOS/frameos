@@ -97,7 +97,9 @@ function yRange(series, minY, maxY, includeZero) {
 }
 
 export function get(app, context) {
-  const c = app.config
+  // What to draw is the scene's (its data, type and title fields); how, this app's own settings.
+  const c = { ...app.config }
+  for (const name of ['data', 'chartType', 'title']) if (app.state?.[name] !== undefined) c[name] = app.state[name]
   // The size the chart is drawn at: the box it feeds, else the canvas. Both
   // are in scene pixels, already turned with the frame.
   const W = Math.round(context.targetWidth || context.imageWidth || 0)

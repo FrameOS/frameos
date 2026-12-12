@@ -4,6 +4,7 @@
 // the hours would be too short to read (a small or a short screen), each day
 // lists its events instead, in order, as many as fit.
 import { readEvents, addDays, startOfDay, dayKey, colorFor, timeText, WEEKDAYS, MONTHS } from './events'
+import { calendarEvents } from './calendarFeed'
 
 type Look = {
   back: string; column: string; today: string; ink: string; soft: string; grid: string; accent: string; onAccent: string
@@ -32,7 +33,7 @@ const PAPER: Look = { ...LOOKS.ink, soft: '#000000', grid: '#000000' }
 const INKS: Look = { ...PAPER, accent: '#6b1119', stripes: ['#18539a', '#6b1119', '#2a5531', '#c7bb00'] }
 
 function lookFor(app: FrameOSApp): Look {
-  const chosen = LOOKS[app.config.theme] ? app.config.theme : 'light'
+  const chosen = LOOKS[app.state.theme] ? app.state.theme : 'light'
   const paper = app.frame.paper === true
   if (chosen === 'light' && (paper || app.frame.color === false)) return paper && app.frame.color !== false ? INKS : PAPER
   if (chosen === 'ink' && paper) return PAPER
@@ -87,12 +88,13 @@ export function get(app: FrameOSApp, context: FrameOSContext) {
   const W = context.imageWidth ?? app.frame.width
   const H = context.imageHeight ?? app.frame.height
   const look = lookFor(app)
-  const twelve = app.config.clock === '12h'
+  const twelve = app.state.clock === '12h'
+  const feed = calendarEvents(app, 80)
   const sample = app.state.sampleEvents === true || app.state.sampleEvents === 'true'
   const now = new Date()
   const today = startOfDay(now)
 
-  if (context.round === true) return roundWeek(W, H, look, now, today, readEvents(app.config.events).filter((e) => e.end > today), twelve, sample)
+  if (context.round === true) return roundWeek(W, H, look, now, today, readEvents(feed).filter((e) => e.end > today), twelve, sample)
 
   // Sizes from the panel, with floors so nothing is too small to read: an
   // event's text, the hour labels, the day heads.
@@ -117,7 +119,7 @@ export function get(app: FrameOSApp, context: FrameOSContext) {
   const dateSize = Math.max(12, u * 3.6)
   const headH = Math.max(u * 10, daySize * 1.2 + dateSize * 1.6 + 6)
 
-  const allEvents = readEvents(app.config.events)
+  const allEvents = readEvents(feed)
   const plan = (count: number) => {
     const days = Array.from({ length: count }, (_, i) => addDays(today, i))
     const weekEnd = addDays(today, count)

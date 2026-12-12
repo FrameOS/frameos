@@ -1,0 +1,17 @@
+{
+  "name": "Image from URL",
+  "category": "data",
+  "description": "One picture from a web address on the whole screen, fetched again at every render.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": [],
+  "events": [
+    "button"
+  ]
+}

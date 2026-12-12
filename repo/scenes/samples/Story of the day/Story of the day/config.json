@@ -1,0 +1,20 @@
+{
+  "name": "Story of the day",
+  "category": "data",
+  "description": "A story told one illustrated chapter a day: the day's picture beside its page.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": [
+    "assets",
+    "assets-write"
+  ],
+  "settings": [
+    "openAI"
+  ]
+}

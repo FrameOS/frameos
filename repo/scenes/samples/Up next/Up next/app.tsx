@@ -3,6 +3,7 @@
 // where, and beside it the rest of today and the start of tomorrow. Close to
 // an event it draws every minute, so "in 5 min" stays true.
 import { readEvents, eventsOn, addDays, startOfDay, timeText, untilText, colorFor, WEEKDAYS, MONTHS } from './events'
+import { calendarEvents } from './calendarFeed'
 
 type Look = { back: string; backTo: string; cardFrom: string; cardTo: string; cardInk: string; cardSoft: string; ink: string; soft: string; line: string; dots: string[]; track?: string }
 
@@ -26,8 +27,8 @@ const inksLook = (theme: string): Look => {
 function lookOf(app: FrameOSApp): Look {
   const mode = app.state.contrast || 'auto'
   if (mode === 'high' || (mode === 'auto' && app.frame.color === false)) return HIGH
-  if (mode === 'auto' && app.frame.paper === true) return inksLook(app.config.theme)
-  return LOOKS[app.config.theme] || LOOKS.dusk
+  if (mode === 'auto' && app.frame.paper === true) return inksLook(app.state.theme)
+  return LOOKS[app.state.theme] || LOOKS.dusk
 }
 
 const Clock = ({ className }) => (
@@ -45,12 +46,13 @@ export function get(app: FrameOSApp, context: FrameOSContext) {
   const W = context.imageWidth ?? app.frame.width
   const H = context.imageHeight ?? app.frame.height
   const look = lookOf(app)
-  const twelve = app.config.clock === '12h'
+  const twelve = app.state.clock === '12h'
+  const feed = calendarEvents(app, 40)
   const sample = app.state.sampleEvents === true || app.state.sampleEvents === 'true'
   const now = new Date()
   const today = startOfDay(now)
   const tomorrow = addDays(today, 1)
-  const events = readEvents(app.config.events).filter((e) => e.end > now)
+  const events = readEvents(feed).filter((e) => e.end > now)
   const timed = events.filter((e) => !e.allDay)
 
   // The one that is on now, else the next to start.

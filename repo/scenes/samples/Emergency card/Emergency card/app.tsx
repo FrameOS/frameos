@@ -10,7 +10,7 @@
 //
 // Each contact's phone is a link: a tap shows its QR code on the frame, for
 // a phone to dial. Where there is room, the QR code is on the card itself
-// (the scene's data/qr nodes make one for each of the first three contacts).
+// (frameos.qr makes one for each of the first three contacts).
 import { cardOf, telOf } from './card'
 import type { Card } from './card'
 import { captionOf, contactWords, dropNote, fitLine, fitsLine, hasQr, lineHeight, planCard, textClass } from './fit'
@@ -78,10 +78,31 @@ const themeOf = (app): Theme => {
   return THEMES.color
 }
 
-// The QR code the scene's data/qr node made for contact i (the first three).
-const qrOf = (app, i: number) => {
-  const ref = app.config[`qr${i + 1}`]
-  return ref && ref.__frameosType === 'imageRef' && ref.width > 0 ? ref : null
+// The QR code that dials contact i (the first three, where there is a number),
+// with how many of the panel's pixels one of ours is. A runtime from before
+// frameos.qr (2026.12.3) draws the card without codes.
+const qrOf = (card: Card, i: number, scale: number) => {
+  const contact = (card.sections.find((section) => section.contacts)?.contacts ?? [])[i]
+  const code = i < 3 && contact && contact.tel && typeof frameos.qr === 'function' ? frameos.qr(contact.tel) : null
+  return code ? { ...code, scale } : null
+}
+
+// A QR code in a white square of `side`: black, a module of white around it
+// and each module a whole number of the panel's pixels, so its edges are
+// sharp; what is left of the square is white.
+const Qr = ({ code, side }) => {
+  const scale = code.scale
+  const modules = code.size + 2
+  const dot = Math.max(1, Math.floor((side * scale) / modules))
+  const inner = (dot * modules) / scale
+  const edge = Math.floor((side * scale - dot * modules) / 2) / scale
+  return (
+    <div className={`w-[${px(side)}] h-[${px(side)}] shrink-0 bg-white pl-[${px(edge)}] pt-[${px(edge)}]`}>
+      <svg className={`w-[${px(inner)}] h-[${px(inner)}]`} viewBox={`-1 -1 ${modules} ${modules}`}>
+        <path d={code.path} fill="#000000" />
+      </svg>
+    </div>
+  )
 }
 
 const px = (n: number) => `${Math.round(n * 100) / 100}px`
@@ -178,7 +199,7 @@ const ContactRow = ({ contact, s, t, words, qr }) => (
         <div className={`${s.phone} whitespace-nowrap`}>{contact.phone}</div>
       ) : null}
     </div>
-    {qr ? <img src={qr.ref} className={`w-[${px(qr.side)}] h-[${px(qr.side)}] shrink-0`} /> : null}
+    {qr ? <Qr code={qr.ref} side={qr.side} /> : null}
   </div>
 )
 
@@ -187,7 +208,7 @@ const CodeRow = ({ codes, s, side }) => (
   <div className={`flex flex-row gap-[${s.qrGap}px]`}>
     {codes.map((code) => (
       <div className={`flex flex-col items-center w-[${px(side)}]`}>
-        <img src={code.ref} className={`w-[${px(side)}] h-[${px(side)}]`} />
+        <Qr code={code.ref} side={side} />
         <div className={`${s.label} mt-[${s.labelGap}px] w-full text-center truncate`}>{code.caption}</div>
       </div>
     ))}
@@ -286,12 +307,11 @@ const typeRange = (side: number) => ({
 const flatCard = (app, t: Theme, card: Card, W: number, H: number) => {
   const side = Math.min(W, H)
   const pad = Math.round(Math.max(6, Math.min(48, side * 0.035)))
-  const refs = [0, 1, 2].map((i) => qrOf(app, i))
   const scale = app.frame.scale || 1
-  // The QR codes are drawn at their own size (a pixel of the code a pixel of
-  // the panel), and only where the panel is not small.
-  const firstQr = refs.find((ref) => ref)
-  const qr = side >= 360 && firstQr ? firstQr.width / scale : 0
+  const refs = [0, 1, 2].map((i) => qrOf(card, i, scale))
+  // The QR codes are 15% of the panel's shorter side, in whole pixels of the
+  // panel, and only where the panel is not small.
+  const qr = side >= 360 && refs.some((ref) => ref) ? Math.floor(side * scale * 0.15) / scale : 0
   const roomUnder = (band: number): Room => ({
     width: W - 2 * pad,
     height: H - band - 2 * pad,

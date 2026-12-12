@@ -2,63 +2,6 @@
  {
   "id": "garmin",
   "name": "Garmin",
-  "nodes": [
-   {
-    "id": "render",
-    "type": "event",
-    "position": {
-     "x": 0,
-     "y": 1
-    },
-    "data": {
-     "keyword": "render"
-    }
-   },
-   {
-    "id": "ui",
-    "type": "app",
-    "position": {
-     "x": 355,
-     "y": -126
-    },
-    "data": {
-     "keyword": "garmin",
-     "config": {}
-    }
-   },
-   {
-    "id": "image",
-    "type": "app",
-    "position": {
-     "x": 390,
-     "y": 0
-    },
-    "data": {
-     "keyword": "render/image",
-     "config": {
-      "placement": "stretch"
-     }
-    }
-   }
-  ],
-  "edges": [
-   {
-    "id": "render-image",
-    "type": "appNodeEdge",
-    "source": "render",
-    "target": "image",
-    "sourceHandle": "next",
-    "targetHandle": "prev"
-   },
-   {
-    "id": "ui-image",
-    "type": "codeNodeEdge",
-    "source": "ui",
-    "target": "image",
-    "sourceHandle": "fieldOutput",
-    "targetHandle": "fieldInput/image"
-   }
-  ],
   "fields": [
    {
     "name": "apiKey",
@@ -138,6 +81,7 @@
    "icon": "M20,12C20,9.46 18.81,7.2 16.96,5.74L16,0H8L7.05,5.74C5.19,7.2 4,9.45 4,12C4,14.54 5.19,16.8 7.05,18.26L8,24H16L16.96,18.26C18.81,16.8 20,14.54 20,12M6,12A6,6 0 0,1 12,6A6,6 0 0,1 18,12A6,6 0 0,1 12,18A6,6 0 0,1 6,12Z"
   },
   "customEvents": [],
+  "app": "garmin",
   "apps": {
    "garmin": {
     "origin": "garmin",

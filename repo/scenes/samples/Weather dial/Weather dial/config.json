@@ -3,24 +3,7 @@
   "category": "data",
   "description": "The next 24 hours around a clock face.",
   "version": "1.0.0",
-  "fields": [
-    {
-      "name": "weather",
-      "label": "Weather",
-      "type": "json",
-      "value": "{}"
-    },
-    {
-      "name": "clock",
-      "label": "Clock",
-      "type": "select",
-      "options": [
-        "24h",
-        "12h"
-      ],
-      "value": "24h"
-    }
-  ],
+  "fields": [],
   "output": [
     {
       "name": "image",

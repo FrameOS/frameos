@@ -3,24 +3,7 @@
   "category": "data",
   "description": "Cities' times around a day and night map.",
   "version": "1.0.0",
-  "fields": [
-    {
-      "name": "cities",
-      "label": "Cities",
-      "type": "json",
-      "value": "[]"
-    },
-    {
-      "name": "clock",
-      "label": "Clock",
-      "type": "select",
-      "value": "24h",
-      "options": [
-        "24h",
-        "12h"
-      ]
-    }
-  ],
+  "fields": [],
   "output": [
     {
       "name": "image",

@@ -1,0 +1,17 @@
+{
+  "name": "Slideshow with motion",
+  "category": "data",
+  "description": "The pictures of a folder on the frame, one after another, each under a slow zoom and pan.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": [
+    "files",
+    "assets"
+  ]
+}

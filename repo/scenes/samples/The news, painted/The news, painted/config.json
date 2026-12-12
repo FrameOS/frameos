@@ -1,0 +1,20 @@
+{
+  "name": "The news, painted",
+  "category": "data",
+  "description": "The day's headlines as one painting, painted once a day, with a museum placard over it.",
+  "version": "1.0.0",
+  "settings": [
+    "openAI"
+  ],
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": [
+    "assets",
+    "assets-write"
+  ]
+}

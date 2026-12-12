@@ -2,149 +2,6 @@
   {
     "id": "world-clock",
     "name": "World clock",
-    "nodes": [
-      {
-        "id": "render",
-        "type": "event",
-        "position": {
-          "x": 0,
-          "y": 0
-        },
-        "data": {
-          "keyword": "render"
-        }
-      },
-      {
-        "id": "draw",
-        "type": "app",
-        "position": {
-          "x": 320,
-          "y": 0
-        },
-        "data": {
-          "keyword": "render/image",
-          "config": {
-            "placement": "stretch"
-          }
-        }
-      },
-      {
-        "id": "picture",
-        "type": "app",
-        "position": {
-          "x": 320,
-          "y": -260
-        },
-        "data": {
-          "keyword": "worldClock",
-          "config": {}
-        }
-      },
-      {
-        "id": "lookup",
-        "type": "app",
-        "position": {
-          "x": 0,
-          "y": -420
-        },
-        "data": {
-          "keyword": "worldTimes",
-          "config": {},
-          "cache": {
-            "enabled": true,
-            "inputEnabled": true,
-            "durationEnabled": true,
-            "duration": 1800
-          }
-        }
-      },
-      {
-        "id": "state-cities-lookup",
-        "type": "state",
-        "position": {
-          "x": -320,
-          "y": -700
-        },
-        "data": {
-          "keyword": "cities",
-          "value": "San Francisco\nNew York\nLondon\nBrussels\nDubai\nTokyo\nSydney"
-        }
-      },
-      {
-        "id": "state-temperatureUnit-lookup",
-        "type": "state",
-        "position": {
-          "x": -320,
-          "y": -630
-        },
-        "data": {
-          "keyword": "temperatureUnit",
-          "value": "celsius"
-        }
-      },
-      {
-        "id": "state-clock-picture",
-        "type": "state",
-        "position": {
-          "x": 40,
-          "y": -560
-        },
-        "data": {
-          "keyword": "clock",
-          "value": "24h"
-        }
-      }
-    ],
-    "edges": [
-      {
-        "id": "render-draw",
-        "source": "render",
-        "target": "draw",
-        "sourceHandle": "next",
-        "targetHandle": "prev",
-        "type": "appNodeEdge"
-      },
-      {
-        "id": "picture-draw",
-        "source": "picture",
-        "target": "draw",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/image",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "lookup-picture",
-        "source": "lookup",
-        "target": "picture",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/cities",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "state-cities-lookup-edge",
-        "source": "state-cities-lookup",
-        "target": "lookup",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/cities",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "state-temperatureUnit-lookup-edge",
-        "source": "state-temperatureUnit-lookup",
-        "target": "lookup",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/temperatureUnit",
-        "type": "codeNodeEdge"
-      },
-      {
-        "id": "state-clock-picture-edge",
-        "source": "state-clock-picture",
-        "target": "picture",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/clock",
-        "type": "codeNodeEdge"
-      }
-    ],
     "fields": [
       {
         "name": "cities",
@@ -223,77 +80,28 @@
       "windowSize": "800x480",
       "icon": "M17.9,17.39C17.64,16.59 16.89,16 16,16H15V13A1,1 0 0,0 14,12H8V10H10A1,1 0 0,0 11,9V7H13A2,2 0 0,0 15,5V4.59C17.93,5.77 20,8.64 20,12C20,14.08 19.2,15.97 17.9,17.39M11,19.93C7.05,19.44 4,16.08 4,12C4,11.38 4.08,10.78 4.21,10.21L9,15V16A2,2 0 0,0 11,18M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2Z"
     },
+    "app": "worldClock",
     "apps": {
       "worldClock": {
         "name": "World clock",
         "category": "data",
         "description": "Cities' times around a day and night map.",
         "version": "1.0.0",
-        "fields": [
-          {
-            "name": "cities",
-            "label": "Cities",
-            "type": "json",
-            "value": "[]"
-          },
-          {
-            "name": "clock",
-            "label": "Clock",
-            "type": "select",
-            "value": "24h",
-            "options": [
-              "24h",
-              "12h"
-            ]
-          }
-        ],
+        "fields": [],
         "output": [
           {
             "name": "image",
             "type": "image"
           }
         ],
+        "permissions": [],
         "sources": {
           "config.json": "./World clock/config.json",
           "app.tsx": "./World clock/app.tsx",
           "land.ts": "./World clock/land.ts",
           "time.ts": "./World clock/time.ts",
-          "sun.ts": "./World clock/sun.ts"
-        }
-      },
-      "worldTimes": {
-        "name": "World times",
-        "category": "data",
-        "description": "For each city: where it is, its UTC offset now and its weather, from Open-Meteo.",
-        "version": "1.0.0",
-        "fields": [
-          {
-            "name": "cities",
-            "label": "Cities",
-            "type": "text",
-            "value": "San Francisco\nNew York\nLondon\nBrussels\nDubai\nTokyo\nSydney",
-            "required": true
-          },
-          {
-            "name": "temperatureUnit",
-            "label": "Temperature unit",
-            "type": "select",
-            "options": [
-              "celsius",
-              "fahrenheit"
-            ],
-            "value": "celsius"
-          }
-        ],
-        "output": [
-          {
-            "name": "cities",
-            "type": "json"
-          }
-        ],
-        "sources": {
-          "config.json": "./World times/config.json",
-          "app.ts": "./World times/app.ts"
+          "sun.ts": "./World clock/sun.ts",
+          "worldTimes.ts": "./World clock/worldTimes.ts"
         }
       }
     }

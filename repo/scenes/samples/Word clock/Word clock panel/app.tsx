@@ -121,17 +121,29 @@ function hour12(hour) {
   return value === 0 ? 12 : value
 }
 
-function themeFromConfig(config) {
-  const selected = THEMES[config.theme]
+function themeFromState(state) {
+  const selected = THEMES[state.theme]
   if (selected) {
     return { start: selected[0], end: selected[1], lit: selected[2], dim: selected[3], accent: selected[4] }
   }
   return {
-    start: color(config.startColor, '#101826'),
-    end: color(config.endColor, '#28485c'),
-    lit: color(config.litColor, '#fff4d6'),
-    dim: color(config.dimColor, '#51677a'),
-    accent: color(config.accentColor, '#d9a441'),
+    start: color(state.startColor, '#101826'),
+    end: color(state.endColor, '#28485c'),
+    lit: color(state.litColor, '#fff4d6'),
+    dim: color(state.dimColor, '#51677a'),
+    accent: color(state.accentColor, '#d9a441'),
+  }
+}
+
+// The frame's own time: a JS app's Date is in the frame's time zone.
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+function timeNow() {
+  const now = new Date()
+  return {
+    hour: now.getHours(),
+    minute: now.getMinutes(),
+    date: WEEKDAYS[now.getDay()] + ', ' + MONTHS[now.getMonth()] + ' ' + now.getDate(),
   }
 }
 
@@ -227,7 +239,7 @@ function makeClock(timeInfo) {
     phrase,
     hour,
     minute,
-    clock: timeInfo.clock || pad2(hour) + ':' + pad2(minute),
+    clock: pad2(hour) + ':' + pad2(minute),
     date: timeInfo.date || '',
   }
 }
@@ -640,14 +652,14 @@ function TypesetClock({ width, height, clock, theme, showDigital, clockDialLocat
 export function get(app: FrameOSApp, context: FrameOSContext) {
   const width = context.imageWidth || app.frame.width
   const height = context.imageHeight || app.frame.height
-  const theme = themeForLook(lookOf(app), themeFromConfig(app.config))
-  const clock = makeClock(app.config.timeInfo || {})
-  const showFlair = isTrue(app.config.showFlair)
-  const showDigital = showFlair && isTrue(app.config.showDigital)
-  const mode = app.config.displayMode === 'typeset' ? 'typeset' : 'grid'
+  const theme = themeForLook(lookOf(app), themeFromState(app.state))
+  const clock = makeClock(timeNow())
+  const showFlair = isTrue(app.state.showFlair)
+  const showDigital = showFlair && isTrue(app.state.showDigital)
+  const mode = app.state.displayMode === 'typeset' ? 'typeset' : 'grid'
   const clockDialLocation =
-    showFlair && DIAL_LOCATIONS.indexOf(app.config.clockDialLocation) >= 0 ? app.config.clockDialLocation : 'hidden'
-  const useGradient = isTrue(app.config.backgroundGradient) && !theme.flat
+    showFlair && DIAL_LOCATIONS.indexOf(app.state.clockDialLocation) >= 0 ? app.state.clockDialLocation : 'hidden'
+  const useGradient = isTrue(app.state.backgroundGradient) && !theme.flat
   // The render scale: a .tsx app on a big panel (shorter edge about 1200 px) is told its canvas is half the
   // panel's size and its <svg> is stretched to fit. The few lengths fixed in panel pixels (the clamps' floors
   // and ceilings, the accent bar's corners) are divided by it so the panel shows the same layout at any scale.
