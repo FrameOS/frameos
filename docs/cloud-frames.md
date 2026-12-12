@@ -239,6 +239,28 @@ intent is then cleared — it fires once and never fights the owner's own later
 edits. A source frame deleted in the meantime simply means there is nothing
 left to copy.
 
+Or the scenes are named one by one, which is all a first frame can do:
+
+```http
+POST {provider}/api/frames/claim-tokens
+{"scene_ids": ["…a store scene…", "…another…"]}
+```
+
+Add frame's ESP32 flasher sends the ones picked under "Scenes to start with"
+(`StarterScenePicker.tsx`, `starterScenes.ts` in `cloud-frontend`): a few by
+default, another few for a board that takes taps, any of the store's that run
+on an ESP32, or none. At most 20 (`maxScenesPerFrame`), each the account's own
+or public (`400 invalid_scenes` otherwise), installed in that order after a
+source frame's, at the same moment and through the same gates
+(`starter_scene_ids` on the token and the frame, migration 0090). One
+difference: a scene that cannot be installed any more when the board enrolls
+(pulled since, or it needs a newer FrameOS than the board runs) is left out and
+the others go on, because nobody is there to read a refusal. A scene whose apps
+read an account key is not offered: it would start without its grant.
+
+The self-hosted backend has no such step, and needs none: there the frame is
+made before its board is flashed, with whatever scenes it was given.
+
 ### B. Link code on the device (RFC 8628)
 
 The device-authorization flow from `docs/cloud-link.md`, initiated from the
@@ -1599,7 +1621,7 @@ These are the endpoints the management UI uses; they are provider-internal
 but documented so the shared frontend's cloud adapter is reimplementable:
 
 ```http
-POST {provider}/api/frames/claim-tokens        # mint a claim token ("Add frame"); {"frame_id": …} binds it to an existing frame (re-enrollment); {"scene_source_frame_id": …} starts every frame it enrolls with that frame's scenes; {"timezone": "Europe/Brussels"} seeds the enrolled frame's time zone (and queues the set_settings push)
+POST {provider}/api/frames/claim-tokens        # mint a claim token ("Add frame"); {"frame_id": …} binds it to an existing frame (re-enrollment); {"scene_source_frame_id": …} starts every frame it enrolls with that frame's scenes; {"scene_ids": […]} with those store scenes; {"timezone": "Europe/Brussels"} seeds the enrolled frame's time zone (and queues the set_settings push)
 GET  {provider}/api/frames                     # list the account's frames
 GET  {provider}/api/frames/{id}                # one frame, state + sync status
 GET  {provider}/api/frames/{id}/metrics        # retained metrics + `reboots` markers (telemetry:metrics)

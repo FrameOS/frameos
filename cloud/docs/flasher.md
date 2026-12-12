@@ -57,6 +57,15 @@ manifests are its planes' routes, and it has none.
   (`getAppOrigins`). It must never send `Cross-Origin-Opener-Policy`: that
   would cut the bridge's link to the page that opened it.
 
+## The same choice in the cloud
+
+FrameOS Cloud's own Add frame flow asks a new ESP32's owner what to start with
+too, with the same list (`components/SceneChecklist.tsx`, which both draw).
+What differs is where the scenes come from and go: there the rows are the
+store's own scenes, by id, and they ride the claim code to the account
+(`docs/cloud-frames.md` "A3"), where here they are the samples built into the
+page, sent over the cable.
+
 ## Every image is checked against the release signature
 
 `frontend/src/scenes/workspace/releaseFirmware.ts`: the bytes, whatever

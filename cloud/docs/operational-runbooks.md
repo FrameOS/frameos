@@ -371,6 +371,26 @@ If a session cookie is suspected stolen:
    `UPDATE sessions SET revoked_at = now() WHERE account_id = $1 AND revoked_at IS NULL;`
 3. Review `audit_events` for actions taken during the compromise window.
 
+## Publisher Badges
+
+A publisher's name in the store opens their page (`/publishers/<account id>`:
+the name, the badge, their public scenes, since when they publish, and nothing
+else of the account). The badge beside the name is an operator's to give: on
+`/admin/scenes`, search for the owner's email address and pick one in the
+**Badge** select of any of their scenes.
+
+- **FrameOS**: the project's own account.
+- **FrameOS staff**: somebody who works on FrameOS.
+- **Verified**: somebody whose identity we checked.
+
+Each also sets the trust flag the AI chat's catalog search reads
+(`accounts.verified_publisher_at`), and each change is in the account's
+activity. An account marked verified before there were badges shows Verified.
+The kinds are the table in `frontend/src/utils/publisherBadge.ts`
+(`accounts.publisher_badge` holds its key): one for companies is a row there.
+The in-app "Scenes to start with" prefers a publisher with a badge when two
+scenes share a name it ticks by default.
+
 ## Scene Store Moderation
 
 The Digital Services Act treats the Scene Store as a hosting service at any

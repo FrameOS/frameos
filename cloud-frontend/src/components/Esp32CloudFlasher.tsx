@@ -952,6 +952,12 @@ export function Esp32CloudFlasher({
   const needsCarrierPanel = Boolean(chosenBoard && 'takesAnyPanel' in chosenBoard)
   const drawnByCloud = drawnByCloudFor(panelChoice)
   const onClassic = firmwarePlatform === genericClassicPlatform
+  // A board whose screen takes taps is given its network there (the frame's
+  // settings): it never opens the setup hotspot the others do.
+  const setUpOnScreen = TOUCH_PRESETS.has(provisionKey)
+  const joinByHand = setUpOnScreen
+    ? 'on its screen: swipe down from the top, then Wi-Fi'
+    : 'serial: `wifi <ssid> <pass>` or its FrameOS-XXXX setup hotspot'
 
   // The account's usage (GET /api/account/usage), asked once a board the cloud
   // draws for is picked and read by the flash; null when it could not be read,
@@ -1416,10 +1422,10 @@ export function Esp32CloudFlasher({
         reenrollFrame
           ? wifiSsid
             ? `Done. The board joins WiFi and links back to "${reenrollFrame.name}" — its scenes and settings are already there.`
-            : `Done. Connect the board to WiFi (serial: \`wifi <ssid> <pass>\` or its FrameOS-XXXX setup hotspot); it then links back to "${reenrollFrame.name}".`
+            : `Done. Connect the board to WiFi (${joinByHand}); it then links back to "${reenrollFrame.name}".`
           : wifiSsid
           ? 'Done. The frame joins WiFi, enrolls, and appears in this workspace as pending — confirm it there.'
-          : 'Done. Connect the frame to WiFi (serial: `wifi <ssid> <pass>` or its FrameOS-XXXX setup hotspot); it then enrolls and appears in this workspace as pending.'
+          : `Done. Connect the frame to WiFi (${joinByHand}); it then enrolls and appears in this workspace as pending.`
       )
     } catch (flashError) {
       const message = flashError instanceof Error ? flashError.message : String(flashError)
@@ -1596,7 +1602,9 @@ export function Esp32CloudFlasher({
           disabled={busy}
           maxLength={maxSsidLength}
           onChange={(event) => setWifiSsid(event.target.value)}
-          placeholder="WiFi network (optional — portal works too)"
+          placeholder={`WiFi network (optional — ${
+            setUpOnScreen ? "or set it on the frame's screen" : 'portal works too'
+          })`}
           value={wifiSsid}
           {...NOT_A_LOGIN}
         />
@@ -1630,7 +1638,7 @@ export function Esp32CloudFlasher({
             disabled={busy || phase === 'done'}
             onChange={setStarterSceneIds}
             release={release}
-            touch={TOUCH_PRESETS.has(provisionKey)}
+            touch={setUpOnScreen}
           />
         )}
         <div className="flex flex-wrap items-center gap-2">

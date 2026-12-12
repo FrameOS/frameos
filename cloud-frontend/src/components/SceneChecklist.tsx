@@ -51,10 +51,10 @@ export function SceneChecklist({
 }): ReactElement {
   return (
     <div className="frameos-inset max-h-[28rem] space-y-4 overflow-y-auto rounded-xl border p-3">
-      {groups.length === 0 ? <div className="frame-tool-muted text-sm">No scenes match your search.</div> : null}
+      {groups.length === 0 ? <div className="frameos-muted text-sm">No scenes match your search.</div> : null}
       {groups.map((group) => (
         <section key={group.title} className="space-y-1.5">
-          <h3 className="text-xs font-semibold uppercase tracking-wide text-[color:var(--tool-strong)]">
+          <h3 className="text-xs frameos-strong font-semibold uppercase tracking-wide">
             {onToggleGroup ? (
               // Ticks every scene of the category shown (a search narrows it).
               <label
@@ -106,12 +106,12 @@ export function SceneChecklist({
                     target="_blank"
                     rel="noopener noreferrer"
                     title={`${row.title} on the Scene store`}
-                    className="mt-0.5 block h-12 w-16 shrink-0 overflow-hidden rounded-md border border-[color:var(--tool-border)] focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
+                    className="mt-0.5 block h-12 w-16 shrink-0 overflow-hidden rounded-md border border-slate-500/20 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
                   >
                     {picture}
                   </a>
                 ) : picture ? (
-                  <span className="mt-0.5 block h-12 w-16 shrink-0 overflow-hidden rounded-md border border-[color:var(--tool-border)]">
+                  <span className="mt-0.5 block h-12 w-16 shrink-0 overflow-hidden rounded-md border border-slate-500/20">
                     {picture}
                   </span>
                 ) : (
@@ -119,17 +119,17 @@ export function SceneChecklist({
                 )}
                 <span className="min-w-0 flex-1">
                   <span className="flex flex-wrap items-baseline gap-x-2">
-                    <span className="font-semibold text-[color:var(--tool-strong)]">{row.title}</span>
+                    <span className="frameos-strong font-semibold">{row.title}</span>
                     {SHOWN_NEEDS.filter((need) => row.needs.includes(need)).map((need) => (
-                      <span key={need} className="frame-tool-muted text-[11px]">
+                      <span key={need} className="frameos-muted text-[11px]">
                         {sceneNeedLabel(need)}
                       </span>
                     ))}
                   </span>
-                  <span className="frame-tool-muted line-clamp-2 block text-xs leading-5">{row.description}</span>
+                  <span className="frameos-muted line-clamp-2 block text-xs leading-5">{row.description}</span>
                 </span>
                 {row.aside ? (
-                  <span className="frame-tool-muted shrink-0 text-xs tabular-nums">{row.aside}</span>
+                  <span className="frameos-muted shrink-0 text-xs tabular-nums">{row.aside}</span>
                 ) : null}
               </label>
             )
