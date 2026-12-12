@@ -602,6 +602,56 @@ block test_a_long_press_comes_at_the_hold:
   discard state.applyNamedInput(evGpio, %*{"pin": 18, "label": "OK", "level": 1}, eoDriver, at(13600), output)
   doAssert output.kinds == @["gpio:down", "gpio:up", "button:longPress"], $output.kinds
 
+block test_a_host_that_sleeps_between_ticks_wakes_for_a_hold:
+  # The ESP32's idle wait sleeps a second at a time unless something is to
+  # come (embedded_main.nim fos_nim_next_async_ms_impl): whoever holds the
+  # key or the pointer, its longPress is on time, and a hold that has had it
+  # wakes nobody again.
+  type Edge = tuple[name: string, payload: JsonNode]
+  proc lateness(origin: EventOrigin, down: Edge, phase: int): int =
+    var state = initInputState(config(800, 480))
+    var output: seq[InputDelivery]
+    var now = 0
+    var nextSlice = phase
+    var wakes = 0
+    discard state.applyNamedInput(down.name, down.payload, origin, at(0), output)
+    result = -1
+    while now < 10_000:
+      now = if state.waitsOnTime: min(now + 50, nextSlice) else: nextSlice
+      if now == nextSlice:
+        nextSlice += 1000
+      inc wakes
+      output.setLen(0)
+      state.tick(at(now), output)
+      for d in output:
+        if d.name == evLongPress or d.payload{"action"}.getStr() == "longPress":
+          doAssert result < 0 # once
+          result = now - (if d.name == evLongPress: GestureLongPressMs else: ButtonLongPressMs)
+    doAssert not state.waitsOnTime and wakes < 40
+  for phase in [1, 130, 499, 501, 999]:
+    for origin in [eoHttpWrite, eoCloud, eoSystem, eoDriver]:
+      let key = lateness(origin, (evGpio, %*{"pin": 4, "label": "OK", "action": "down"}), phase)
+      let mouse = lateness(origin, (evPointerDown, %*{"x": 16000, "y": 16000, "pointerId": 0,
+        "pointerType": "mouse", "button": 0, "buttons": 1}), phase)
+      doAssert key in 0..50 and mouse in 0..50, $(phase, origin, key, mouse)
+  # A tap in its double-press window is waited for, a mouse that is dragged
+  # and a key whose second press is held are not.
+  var state = initInputState(config(800, 480))
+  var output: seq[InputDelivery]
+  doAssert not state.waitsOnTime
+  state.bound = proc (pin: int, label, role, action: string): bool = action == "doublePress"
+  discard state.applyNamedInput(evGpio, %*{"pin": 6, "label": "B", "action": "down"}, eoHttpWrite, at(0), output)
+  discard state.applyNamedInput(evGpio, %*{"pin": 6, "label": "B", "action": "up"}, eoHttpWrite, at(80), output)
+  doAssert state.waitsOnTime
+  discard state.applyNamedInput(evGpio, %*{"pin": 6, "label": "B", "action": "down"}, eoHttpWrite, at(200), output)
+  doAssert not state.waitsOnTime
+  discard state.applyNamedInput(evGpio, %*{"pin": 6, "label": "B", "action": "up"}, eoHttpWrite, at(260), output)
+  state.applyDriverInput(abs(1, 8000, 8000), eoDriver, at(1000), output)
+  state.applyDriverInput(down(1, 0), eoDriver, at(1000), output)
+  doAssert state.waitsOnTime
+  state.applyDriverInput(abs(1, 16000, 8000), eoDriver, at(1040), output)
+  doAssert not state.waitsOnTime
+
 block test_a_tap_is_a_press_at_its_up:
   # No rule binds a double press of the key: its up is the press, at once,
   # and two quick taps are two presses (the same digit twice on a
