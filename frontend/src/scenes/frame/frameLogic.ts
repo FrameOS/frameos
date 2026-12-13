@@ -881,6 +881,31 @@ export function sceneEqualForComparison(
   return equal(normalizeSceneForComparison(first), normalizeSceneForComparison(second))
 }
 
+/**
+ * Cloud only: the form's scenes against a row that has moved under them, as
+ * after a save. The store stamps every scene it serves with `origin` (its
+ * page, uuid and version), so what comes back from a save is the scene the
+ * form holds under a stamp the form cannot know: a first one for a new scene,
+ * the next version for an edited one. The stamp is the server's word and
+ * never the owner's edit, so the form takes the row's, and takes the row's
+ * scene whole where that was the only difference. An edit made since the save
+ * stays. The same array when there is nothing to take.
+ */
+export function formScenesWithRowOrigins(formScenes: FrameScene[], frame: Partial<FrameType>): FrameScene[] {
+  const rowScenes = new Map((frame.scenes ?? []).map((scene) => [scene.id, scene]))
+  let moved = false
+  const scenes = formScenes.map((scene) => {
+    const rowScene = rowScenes.get(scene.id)
+    if (!rowScene?.origin || equal(scene.origin, rowScene.origin)) {
+      return scene
+    }
+    moved = true
+    const stamped = { ...scene, origin: rowScene.origin }
+    return sceneEqualForComparison(rowScene, sanitizeScene(stamped, frame)) ? rowScene : stamped
+  })
+  return moved ? scenes : formScenes
+}
+
 function sceneChangeDetails(currentScenes: FrameScene[], deployedScenes: FrameScene[]): ChangeDetail[] {
   // Every scene is interpreted (compiled scenes were removed in FrameOS
   // 2026.12.0), so no scene change needs a full deploy.
@@ -3664,6 +3689,18 @@ export const frameLogic = kea<frameLogicType>([
           : false
         if (frame && (!oldFrame || frameFormMatchesPrevious)) {
           actions.resetFrameForm(sanitizeFrame(frame) as FrameType)
+        } else if (frame && isCloudMode() && values.frameForm?.scenes) {
+          // An edited form never matches the row before it, so after a save
+          // it has to be held to the row the save made. Without this a saved
+          // scene read as unsaved, "not on the frame yet" and Save lit, until
+          // a reload (2026-12-14).
+          const formScenes = values.frameForm.scenes as FrameScene[]
+          const scenes = formScenesWithRowOrigins(formScenes, frame)
+          if (computeChangeDetails(frame, { ...values.frameForm, scenes }, previousMode, false).length === 0) {
+            actions.resetFrameForm(sanitizeFrame(frame) as FrameType)
+          } else if (scenes !== formScenes) {
+            actions.setFrameFormValues({ scenes })
+          }
         }
       }
       if (
