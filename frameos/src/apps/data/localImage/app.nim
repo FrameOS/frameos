@@ -41,7 +41,8 @@ type
     lastSearch*: string
     lastPath*: string
     images: seq[string]
-    counter: int
+    counter: int   ## the next image, in alphabetical order
+    place: int64   ## where the round is, in random order (drawNext)
     lastImage*: Option[string]
 
 # Function to check if a file is an image
@@ -59,15 +60,61 @@ proc compareImagePaths(a, b: string): int =
 proc sortImagesAlphabetically(images: var seq[string]) =
   images.sort(compareImagePaths)
 
-proc hasSameImages(a, b: seq[string]): bool =
-  if a.len != b.len:
-    return false
+# Random order goes in rounds: every image once, then all of them again in
+# another order. Nothing holds the shuffled list. A round has a seed, the seed
+# gives every filename a key, and the round shows the images by rising key. So
+# where a round is fits in one number, the seed and the key of the image last
+# shown, which the counter's state key keeps through a restart and a deep sleep
+# (on a battery frame that is every image; each wake used to shuffle afresh and
+# show the first of it). An image added or removed moves no other: a new one
+# comes up in this round when its key is still ahead, else in the next.
+const
+  KeyBits = 32
+  SeedBits = 21 # 53 bits with the key: what a JavaScript number holds exactly
+  MaxSeed = (1 shl SeedBits) - 1
 
-  var left = a
-  var right = b
-  left.sortImagesAlphabetically()
-  right.sortImagesAlphabetically()
-  return left == right
+proc mixBits(value: uint32): uint32 =
+  ## murmur3's finalizer.
+  result = value
+  result = (result xor (result shr 16)) * 0x85ebca6b'u32
+  result = (result xor (result shr 13)) * 0xc2b2ae35'u32
+  result = result xor (result shr 16)
+
+proc shuffleKey(seed: uint32, name: string): uint32 =
+  ## Where `name` comes in the round of `seed`: 1 or more, 0 is before them all.
+  result = mixBits(seed)
+  for c in name:
+    result = (result xor uint32(ord(c))) * 16777619'u32
+  result = max(mixBits(result), 1'u32)
+
+proc drawNext(images: seq[string], place: int64): tuple[image, index: int, place: int64] =
+  ## The image after `place`, how many of its round came before it, and the
+  ## place to keep. Past the last one, and for a place that is none (0, a
+  ## counter from before rounds), a new round starts, and not with the image
+  ## just shown.
+  var seed = if place > 0 and place shr (KeyBits + SeedBits) == 0: uint32(place shr KeyBits) else: 0'u32
+  var last = uint32(place and 0xffffffff'i64)
+  var shown = -1
+  var rng: Rand
+  for attempt in 0 .. 16:
+    if seed != 0:
+      result = (image: -1, index: 0, place: 0'i64)
+      var lowest = high(uint32)
+      for i, name in images:
+        let key = shuffleKey(seed, name)
+        if key <= last:
+          inc result.index
+          if key == last: shown = i
+        elif result.image < 0 or key < lowest:
+          result.image = i
+          lowest = key
+      result.place = (int64(seed) shl KeyBits) or int64(lowest)
+      if result.image >= 0 and (last != 0 or result.image != shown or images.len == 1):
+        return
+    if attempt == 0:
+      rng = initRandSafe()
+    seed = uint32(rng.rand(1 .. MaxSeed))
+    last = 0
 
 proc lowerRunes(s: string): string =
   ## unicode's toLower a rune at a time: the ESP32 answers a Rune's from
@@ -130,38 +177,24 @@ proc init*(self: App) =
   if self.appConfig.search != "":
     self.log("Search query: " & self.appConfig.search)
   self.log("Found " & $self.images.len & " images in the folder: " & folder)
-  if self.appConfig.order == "random":
-    randomizeSafe()
-    self.images.shuffle()
-  else:
+  if self.appConfig.order != "random":
     self.images.sortImagesAlphabetically()
-  if self.appConfig.order != "random" and self.appConfig.counterStateKey != "" and self.images.len > 0:
-    self.counter = self.scene.state{self.appConfig.counterStateKey}.getInt() mod self.images.len
+  if self.appConfig.counterStateKey != "":
+    # getBiggestInt: a round's place is more than an ESP32's int holds.
+    self.place = self.scene.state{self.appConfig.counterStateKey}.getBiggestInt()
+    if self.images.len > 0 and self.place in 0'i64 .. int64(high(int32)):
+      self.counter = int(self.place) mod self.images.len
 
 proc refreshImages(self: App) =
   let folder = if self.appConfig.path == "": self.frameConfig.assetsPath else: self.appConfig.path
   let previousImage = self.lastImage
-  let newImages = getImagesInFolder(folder, self.appConfig.search)
-  var nextImages = newImages
-  var hasChanged = false
+  self.images = getImagesInFolder(folder, self.appConfig.search)
   self.lastPath = self.appConfig.path
   self.lastSearch = self.appConfig.search
 
-  if self.appConfig.order == "random":
-    hasChanged = not hasSameImages(newImages, self.images)
-    if hasChanged:
-      randomizeSafe()
-      nextImages.shuffle()
-    else:
-      nextImages = self.images
-  else:
-    nextImages.sortImagesAlphabetically()
-    hasChanged = nextImages != self.images
-
-  self.images = nextImages
-
-  if self.images.len == 0:
-    return
+  if self.images.len == 0 or self.appConfig.order == "random":
+    return # drawNext needs no order
+  self.images.sortImagesAlphabetically()
 
   if previousImage.isSome:
     let lastIndex = self.images.find(previousImage.get())
@@ -194,7 +227,13 @@ proc get*(self: App, context: ExecutionContext): Image =
     else: (0, 0)
 
   if self.appConfig.search != self.lastSearch or self.appConfig.path != self.lastPath:
-    self.init() # re-init if the query changes
+    # Re-init if the query changes. A scene's fields reach the app after its
+    # first init, so this runs at every start too: only a change while images
+    # were showing starts a new round.
+    let showing = self.lastImage.isSome
+    self.init()
+    if showing:
+      self.place = 0
 
   self.refreshImages()
 
@@ -216,15 +255,23 @@ proc get*(self: App, context: ExecutionContext): Image =
     if (context.remakingCachedValue or repainting) and self.lastImage.isSome: self.images.find(self.lastImage.get())
     else: -1
   let remaking = lastIndex >= 0
-  let currentIndex = if remaking: lastIndex else: self.counter
-  let currentImage = self.images[currentIndex]
+  var
+    currentIndex = self.counter ## how many come before it in this order
+    imageIndex = self.counter   ## where it is in self.images
+  if remaking:
+    imageIndex = lastIndex
+  elif self.appConfig.order == "random":
+    (imageIndex, currentIndex, self.place) = drawNext(self.images, self.place)
+  let currentImage = self.images[imageIndex]
   var nextImage: Option[Image] = none(Image)
   let path = joinPath(folder, currentImage)
   if not remaking:
     self.log("Loading image: " & path)
-    self.counter = (self.counter + 1) mod len(self.images)
+    if self.appConfig.order != "random":
+      self.counter = (self.counter + 1) mod len(self.images)
+      self.place = self.counter
     if self.appConfig.counterStateKey != "":
-      self.scene.state[self.appConfig.counterStateKey] = %*(self.counter)
+      self.scene.state[self.appConfig.counterStateKey] = %self.place
   # A canvas handed over for an into-target decode is a fresh one each
   # render; a mark left on it by an earlier photo must not outlive it.
   unmarkImageGraded(decodeTarget)

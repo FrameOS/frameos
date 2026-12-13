@@ -29,7 +29,7 @@
       "value": "",
       "required": false,
       "label": "Optional state key for persistence",
-      "hint": "Enter a state key to persist the current image index between restarts."
+      "hint": "Enter a state key to remember the place in the slideshow between restarts and deep sleeps, in either order."
     },
     {
       "name": "metadataStateKey",

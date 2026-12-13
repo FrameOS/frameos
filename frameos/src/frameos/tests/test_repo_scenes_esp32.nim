@@ -4,6 +4,7 @@ import ../interpreter
 import ../types
 import ../utils/image
 import ../utils/memory
+import ../values
 import ./repo_scenes
 
 # Renders the bundled repo scenes through the interpreter with an ESP32-like
@@ -224,6 +225,30 @@ for kind, templateDir in walkDir(SamplesDir):
       doAssert metadata{"filename"}.getStr() in fixtureNames,
         "unexpected SD card image: " & metadata{"filename"}.getStr()
       doAssert metadata{"width"}.getInt() > 0
+
+      # A board that deep sleeps after every image builds the scene anew each
+      # time, from its state file alone: random order still shows every image
+      # of the folder once before any comes again.
+      let sleeperDir = getTempDir() / "frameos-test-sd-sleeper"
+      removeDir(sleeperDir)
+      createDir(sleeperDir)
+      for i in 0 ..< 6:
+        newImage(8, 8).writeFile(sleeperDir / ("photo" & $i & ".png"))
+      var stateFile = $(%*{"imageFolder": sleeperDir})
+      for round in 0 ..< 3:
+        var shown = initHashSet[string]()
+        for _ in 0 ..< 6:
+          let (woken, _) = renderScene(sceneInput.id, fixtureDir, parseJson(stateFile))
+          shown.incl(woken.state{"localImageMetadata", "filename"}.getStr())
+          var kept = newJObject()
+          let exported = exportedScenes[sceneInput.id]
+          for key in exported.persistedStateKeys:
+            if woken.state.hasKey(key) and
+                worthPersistingState(declaredStateFields(exported), key, woken.state[key]):
+              kept[key] = woken.state[key]
+          stateFile = $kept
+        doAssert shown.len == 6, "round " & $round & " of a sleeping frame showed " & $shown
+      removeDir(sleeperDir)
 
     if templateName == "Ken Burns slideshow":
       # zoomPan must have drawn a crop of the fixture, not an error frame
