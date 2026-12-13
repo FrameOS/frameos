@@ -263,6 +263,8 @@ export const localSceneEditorLogic = kea<localSceneEditorLogicType>([
         showInPreview: (state, { narrow }) => (narrow ? 'preview' : state),
       },
     ],
+    // What the Preview panel runs: the draft, followed as it is edited while
+    // the panel is open, like the store's.
     previewScenes: [
       null as SceneJson[] | null,
       {
@@ -295,10 +297,19 @@ export const localSceneEditorLogic = kea<localSceneEditorLogicType>([
     setEditorWindow: ({ editorWindow }) => {
       cache.editorWindow = editorWindow
     },
-    editorScenesChanged: () => {
+    editorScenesChanged: ({ scenes }) => {
+      if (values.panels.preview) {
+        actions.setPreviewScenes(scenes)
+      }
       const waiters = (cache.scenesWaiters ?? []) as (() => void)[]
       cache.scenesWaiters = []
       waiters.forEach((resolve) => resolve())
+    },
+    // The AI's: the editor is loaded with them.
+    loadEditorScenes: ({ scenes }) => {
+      if (values.panels.preview) {
+        actions.setPreviewScenes(scenes)
+      }
     },
     loadTemplateSuccess: ({ template }) => {
       if (!values.selectedSceneId && template?.scenes?.length) {

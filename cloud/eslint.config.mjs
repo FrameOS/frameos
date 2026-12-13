@@ -161,6 +161,8 @@ export default tseslint.config(
       "**/src/test/shared-spa/home-page.test.ts",
       // Mounts scenesLogic (→ frameLogic, framesModel); out of the tsconfig too.
       "**/src/test/shared-spa/scene-preview-plane-first.test.ts",
+      // Mounts sceneEditorPageLogic (→ frameLogic, framesModel); out of the tsconfig too.
+      "**/src/test/shared-spa/scene-page-preview-follows-edits.test.ts",
       // Mounts assetsLogic (→ frameLogic) and renders the Assets panel; out of the tsconfig too.
       "**/src/test/shared-spa/asset-storages.test.tsx",
       // flash.frameos.net's bridge, standalone plan and the backend page's
