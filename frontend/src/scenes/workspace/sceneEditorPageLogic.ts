@@ -18,7 +18,7 @@ import {
 } from '../../sceneWorkspace/lib/scene-views'
 import { readStoredPanels, storePanels } from '../../sceneWorkspace/SceneEditorWorkspace'
 import { urls } from '../../urls'
-import { frameLogic, sanitizeScene } from '../frame/frameLogic'
+import { frameLogic, sanitizeScene, sceneEqualForComparison } from '../frame/frameLogic'
 import { scenesLogic } from '../frame/panels/Scenes/scenesLogic'
 import { workspaceLogic } from './workspaceLogic'
 
@@ -114,6 +114,16 @@ export function scenesAsJson(scenes: FrameScene[]): SceneJson[] {
   return scenes as unknown as SceneJson[]
 }
 
+/** Whether two lists hold the same scenes as saved: a broadcast or a save's
+ * answer rebuilds the form with new objects, and that is no edit. */
+function sameScenes(scenes: FrameScene[], previous: FrameScene[] | undefined): boolean {
+  return (
+    !!previous &&
+    scenes.length === previous.length &&
+    scenes.every((scene, index) => scene === previous[index] || sceneEqualForComparison(scene, previous[index]))
+  )
+}
+
 /** The AI panel's scenes event, applied to the frame's form (unsaved, like
  * every edit in the editor): a modified scene replaces its namesake, a new
  * one joins the frame's scenes. Returns the scene to show — the AI panel's
@@ -173,8 +183,9 @@ export const sceneEditorPageLogic = kea<sceneEditorPageLogicType>([
         showInPreview: (state, { narrow }) => (narrow ? 'preview' : state),
       },
     ],
-    // What the Preview panel runs: the frame's scenes as they were when it
-    // opened (or the ones an AI frame was rendered from, "Show in preview").
+    // What the Preview panel runs: the frame's scenes, followed as they are
+    // edited while it is open (the `scenes` subscription below), or the ones
+    // an AI frame was rendered from ("Show in preview") until the next edit.
     previewScenes: [
       null as SceneJson[] | null,
       {
@@ -228,7 +239,8 @@ export const sceneEditorPageLogic = kea<sceneEditorPageLogicType>([
       frameLogic({ frameId: props.frameId }).actions.updateScene(sceneId, { name })
     },
     togglePanel: ({ panel, narrow }) => {
-      // The preview runs what the frame's form holds as it opens.
+      // The preview runs what the frame's form holds as it opens, and what
+      // the form holds from then on (the `scenes` subscription).
       if (panel === 'preview' && (narrow || values.panels.preview)) {
         actions.setPreviewScenes(scenesAsJson(values.scenes))
       }
@@ -243,11 +255,16 @@ export const sceneEditorPageLogic = kea<sceneEditorPageLogicType>([
     },
   })),
   subscriptions(({ actions, values, props }) => ({
-    // A page opened at its address mounts before the frame is in: the open
-    // preview runs the frame's scenes once they come, not the none there were
-    // ("no scenes loaded: loadScenes: no scenes in payload", 2026-11-25).
-    scenes: (scenes: FrameScene[]) => {
-      if (values.panels.preview && !values.previewScenes?.length && scenes.length > 0) {
+    // The open preview runs the scenes as they are edited, like the store's:
+    // a diagram edit, an app saved in its editor, what the AI delivers. A page
+    // opened at its address mounts before the frame is in: the preview starts
+    // once the scenes come, not on the none there were ("no scenes loaded:
+    // loadScenes: no scenes in payload", 2026-11-25).
+    scenes: (scenes: FrameScene[], previous: FrameScene[] | undefined) => {
+      if (!values.panels.preview || scenes.length === 0) {
+        return
+      }
+      if (!values.previewScenes?.length || !sameScenes(scenes, previous)) {
         actions.setPreviewScenes(scenesAsJson(scenes))
       }
     },
