@@ -100,6 +100,7 @@ import {
   normalizeFrameosVersion,
 } from './frameDeployUtils'
 import { getDeployPlanErrorMessage, getResponseDetail } from './frameDeployErrors'
+import { isAndroidFrame } from '../workspace/workspaceSurfaces'
 import { urls } from '../../urls'
 import { frameHasActivityLog } from '../../decorators/frame'
 import { normalizeCustomEvent } from '../../utils/frameEvents'
@@ -1030,8 +1031,13 @@ function computeChangeDetails(
   // the row learns the new version from the device (the upgrade status it
   // answers, its bootup line), never from a fast deploy.
   const shellLessDeviceVersion = shellLess ? deployedFrameosVersion(previous) : null
+  // An Android frame's FrameOS is an APK installed on the device: nothing
+  // here can clear that change, so it is none.
   const shellLessUpdateWaiting =
-    shellLess && Boolean(shellLessDeviceVersion) && frameosVersionRequiresDeploy(shellLessDeviceVersion)
+    shellLess &&
+    !isAndroidFrame(next) &&
+    Boolean(shellLessDeviceVersion) &&
+    frameosVersionRequiresDeploy(shellLessDeviceVersion)
 
   for (const key of frameDiffKeys().filter((k) => k !== 'scenes')) {
     if (shellLess && SHELL_LESS_BACKEND_ONLY_KEYS.has(key)) {

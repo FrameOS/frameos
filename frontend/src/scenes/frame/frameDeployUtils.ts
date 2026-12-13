@@ -412,9 +412,10 @@ function previousFrameosVersion(plan?: DeployPlanResponse | null): string {
 /**
  * True when the frame's admin login is the only way this backend reaches it:
  * a Buildroot card with no FrameOS Remote, no SSH password and no SSH keys
- * (an adopted generic image). Deploys over SSH/Remote cannot connect to such
- * a frame; scenes and settings sync over its admin API and FrameOS updates
- * itself to the latest signed release.
+ * (an adopted generic image), or an Android frame. Deploys over SSH/Remote
+ * cannot connect to such a frame; scenes and settings sync over its admin API
+ * and FrameOS updates itself to the latest signed release (an Android frame's
+ * comes with its app).
  */
 export function frameAdminLoginIsOnlyAccess(frame: Partial<FrameType> | null | undefined): boolean {
   // One predicate for the whole SPA: the surface gating in

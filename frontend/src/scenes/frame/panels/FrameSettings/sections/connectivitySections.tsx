@@ -571,8 +571,8 @@ export function FrameAdminPanelSection(): JSX.Element {
           <div className="flex items-start gap-2 rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200">
             <ExclamationTriangleIcon className="mt-0.5 h-5 w-5 flex-none" />
             <div>
-              This login is the only way this backend reaches the frame: the card has no FrameOS Remote and no SSH key
-              or password. It stays on, and the password cannot be left blank. Change it here and it is written to the
+              This login is the only way this backend reaches the frame: it has no FrameOS Remote and no SSH key or
+              password. It stays on, and the password cannot be left blank. Change it here and it is written to the
               frame on Save.
             </div>
           </div>

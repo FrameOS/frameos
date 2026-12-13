@@ -438,6 +438,12 @@ describe("the esp32 cloud device profile", () => {
     expect(isAndroidFrame(piFrame)).toBe(false);
     expect(frameMenuActionIsAllowed("cloud", "updateFirmware", cloudAndroid)).toBe(false);
     expect(frameMenuActionIsAllowed("cloud", "updateFirmware", piFrame)).toBe(true);
+    // An app cannot reboot its device: the runtime takes the verb and does
+    // nothing. Restart FrameOS works, on both planes.
+    for (const [mode, frame] of [["cloud", cloudAndroid], ["backend", backendAndroid]] as const) {
+      expect(frameMenuActionIsAllowed(mode, "reboot", frame)).toBe(false);
+      expect(frameMenuActionIsAllowed(mode, "restart", frame)).toBe(true);
+    }
   });
 
   it("offers the display-power actions only to displays whose driver has one", () => {
@@ -693,6 +699,19 @@ describe("frames the backend reaches only over their admin API", () => {
     for (const frame of [undefined, null, {}]) {
       expect(isAdminApiOnlyFrame(frame)).toBe(false);
     }
+  });
+
+  it("counts an Android frame, whose row says rpios, whatever keys or Remote flags it holds", () => {
+    // docs/android-frame.md: an app runs neither sshd nor a Remote, so a
+    // deploy over SSH failed with "No SSH private keys available".
+    const android = { device: "android.frame", mode: "rpios" };
+    expect(isAdminApiOnlyFrame(android)).toBe(true);
+    expect(isAdminApiOnlyFrame({ ...android, ssh_keys: ["default"], ssh_pass: "secret" })).toBe(true);
+    expect(isAdminApiOnlyFrame({ ...android, agent: { agentEnabled: true, agentRunCommands: true } })).toBe(true);
+    expect(isAdminApiOnlyFrame({ ...android, device: "framebuffer" })).toBe(false);
+    expect(frameToolPanelIsAllowed("backend", "terminal", android)).toBe(false);
+    expect(frameMenuActionIsAllowed("backend", "deployRemote", android)).toBe(false);
+    expect(frameMenuActionIsAllowed("backend", "deploy", android)).toBe(true);
   });
 
   it("hides the Terminal (an SSH session that could never connect) but keeps Ping", () => {

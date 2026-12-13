@@ -2,7 +2,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 from arq import ArqRedis as Redis
 
-from app.models.frame import Frame, frame_has_shell_access
+from app.models.frame import Frame, frame_has_shell_access, is_android_frame
 from app.models.log import new_log as log
 from app.models.frame import update_frame
 from app.tasks.utils import advance_deploy_progress, get_fresh_frame, record_task_failure
@@ -11,6 +11,10 @@ from app.utils.remote_exec import run_commands
 # How long a restart or reboot waits for an awake frame's ack before the
 # task reports it as queued instead of done.
 EMBEDDED_ACTION_WAIT_SECONDS = 5.0
+
+# The runtime takes the verb, logs it and can do nothing (docs/android-frame.md),
+# so the frame would read "rebooting" for good.
+ANDROID_REBOOT_REASON = "An Android app cannot reboot the device it runs on. Restart FrameOS instead."
 
 
 async def restart_frame(id: int, redis: Redis):
@@ -233,6 +237,10 @@ async def reboot_frame_task(ctx: dict[str, Any], id: int):
             final_status=None,
             action_label="reboot",
         )
+        return
+
+    if is_android_frame(frame):
+        await record_task_failure(db, redis, id, Exception(ANDROID_REBOOT_REASON), frame=frame)
         return
 
     if not frame_has_shell_access(frame):

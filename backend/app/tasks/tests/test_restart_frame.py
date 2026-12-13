@@ -180,6 +180,24 @@ async def test_reboot_frame_task_shell_less_card_posts_the_control_event(monkeyp
 
 
 @pytest.mark.asyncio
+async def test_android_frame_restarts_over_its_api_and_refuses_a_reboot(monkeypatch: pytest.MonkeyPatch):
+    # docs/android-frame.md: its row says rpios, and an app has no shell. The
+    # runtime takes a reboot and does nothing, so it is never sent one: the
+    # frame would read "rebooting" for good.
+    frame = _adopted_card(mode="rpios", buildroot=None, device="android.frame")
+    statuses, logs, http_calls, _queued = _patch_common(monkeypatch, frame)
+
+    await restart_frame_task({"db": None, "redis": None}, 14)
+    assert http_calls == [("POST", "/event/restart")]
+    assert statuses == ["restarting", "starting"]
+
+    await reboot_frame_task({"db": None, "redis": None}, 14)
+    assert http_calls == [("POST", "/event/restart")]
+    assert "rebooting" not in statuses
+    assert any(t == "stderr" and "cannot reboot" in message for t, message in logs)
+
+
+@pytest.mark.asyncio
 async def test_restart_frame_task_shell_less_card_reports_a_refused_event(monkeypatch: pytest.MonkeyPatch):
     frame = _adopted_card()
     statuses, logs, http_calls, _queued = _patch_common(monkeypatch, frame)

@@ -17,7 +17,9 @@ from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from app.utils.frame_secrets import SETTINGS_FINGERPRINTS_KEY, deployed_frame_snapshot
+from app.utils.frame_settings_adopt import ROTATIONS
 from app.models.frame import (
+    ANDROID_FRAME_DEVICE,
     frame_has_shell_access,  # noqa: F401 — re-exported for app.api.frames
     Frame,
     cached_app_configs,
@@ -1073,6 +1075,37 @@ def _frame_sync_baseline(frame: Frame, backend_frame: dict[str, Any]) -> dict[st
     return backend_frame
 
 
+def _frame_written_sync_keys(device: Any) -> frozenset[str]:
+    """The sync keys the frame alone writes. The Android app (docs/android-frame.md
+    "The panel's own settings") saves `rotate` as the device turns, or as its
+    settings sheet says, and sends it once: a deploy that put the row's older
+    angle back would leave the picture on its side until the device is turned
+    again. Such a key is never pushed and never a conflict to resolve; the row
+    takes the frame's (`_adopt_frame_written_keys`)."""
+    return frozenset({"rotate"}) if device == ANDROID_FRAME_DEVICE else frozenset()
+
+
+def _adopt_frame_written_keys(frame: Frame, remote_frame: dict[str, Any]) -> bool:
+    """Take the keys only the frame writes into the row and its deploy
+    baseline, so nothing offers to deploy what the frame already has.
+    Returns whether anything changed."""
+    if "rotate" not in _frame_written_sync_keys(frame.device):
+        return False
+    rotate = remote_frame.get("rotate")
+    if rotate not in ROTATIONS:
+        return False
+    rotate = int(rotate)
+    changed = False
+    if (frame.rotate or 0) != rotate:
+        frame.rotate = rotate
+        changed = True
+    snapshot = frame.last_successful_deploy if isinstance(frame.last_successful_deploy, dict) else None
+    if snapshot and (snapshot.get("rotate") or 0) != rotate:
+        frame.last_successful_deploy = {**snapshot, "rotate": rotate}
+        changed = True
+    return changed
+
+
 def _build_frame_sync_section(
     backend_frame: dict[str, Any],
     remote_frame: dict[str, Any],
@@ -1080,7 +1113,10 @@ def _build_frame_sync_section(
 ) -> dict[str, Any]:
     baseline_frame = baseline_frame or backend_frame
     changes: list[dict[str, Any]] = []
+    frame_written_keys = _frame_written_sync_keys(backend_frame.get("device"))
     for key in FRAME_SYNC_FRAME_KEYS:
+        if key in frame_written_keys:
+            continue
         backend_value = _sync_frame_value(key, backend_frame.get(key))
         frame_value = _sync_frame_value(key, remote_frame.get(key))
         baseline_value = _sync_frame_value(key, baseline_frame.get(key))
@@ -1598,7 +1634,10 @@ def backend_state_push_payload(frame: Frame) -> dict[str, Any]:
     carries, the scenes and the admin login."""
     backend_frame = frame.to_dict()
     payload: dict[str, Any] = {}
+    frame_written_keys = _frame_written_sync_keys(frame.device)
     for key in FRAME_SYNC_FRAME_KEYS:
+        if key in frame_written_keys:
+            continue
         raw = backend_frame.get(key)
         value = _sync_frame_value(key, raw)
         if value in (None, "", [], {}):
@@ -1705,6 +1744,8 @@ async def push_backend_state_to_device(
     (`{"sceneId", "state"}`) the scene is switched to once the save has
     landed — after the runtime is back, when the save restarted it.
     Returns the payload that was pushed."""
+    if _frame_written_sync_keys(frame.device):
+        _adopt_frame_written_keys(frame, await _load_live_frame_api_payload(frame, redis, fetch_frame_http_bytes))
     settings_payload = await push_service_settings_to_device(frame, db, redis, fetch_frame_http_bytes)
     payload = backend_state_push_payload(frame)
     answer = await _push_frame_sync_payload(frame, redis, payload, fetch_frame_http_bytes, reload_runtime=True)
@@ -2476,6 +2517,10 @@ async def get_frame_sync_status(
     fetch_frame_http_bytes: FrameFetch,
 ) -> dict[str, Any]:
     remote_frame = await _load_live_frame_api_payload(frame, redis, fetch_frame_http_bytes)
+    adopted = _adopt_frame_written_keys(frame, remote_frame)
+    if adopted:
+        await update_frame(db, redis, frame)
+        db.refresh(frame)
     sync_status = _build_frame_sync_status(frame, remote_frame)
     repaired_baseline = False
     if (
@@ -2490,7 +2535,7 @@ async def get_frame_sync_status(
         sync_status = _build_frame_sync_status(frame, remote_frame)
         repaired_baseline = True
     response: dict[str, Any] = {"sync": sync_status}
-    if repaired_baseline:
+    if adopted or repaired_baseline:
         response["frame"] = frame.to_dict()
     return response
 
