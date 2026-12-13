@@ -324,10 +324,10 @@ static int cmd_status(int argc, char **argv)
     if (fos_assets_sd_last_error()[0]) {
         printf("sd_error:    %s\n", fos_assets_sd_last_error());
     }
-    printf("sleep:       deep_sleep=%d, deep_sleep_on_battery=%d, wake_check=%lu s, wake_schedule=%d\n",
+    printf("sleep:       deep_sleep=%d, deep_sleep_on_battery=%d, wake_check=%lu s, wake_schedule=%d, sleep_mark=%d\n",
            (int)config->deep_sleep,
            (int)config->deep_sleep_on_battery, (unsigned long)config->wake_check_sec,
-           (int)config->wake_schedule);
+           (int)config->wake_schedule, (int)config->sleep_mark);
     if (config->gpio_button_count > 0) {
         printf("wake_on_button:");
         int listed = 0;

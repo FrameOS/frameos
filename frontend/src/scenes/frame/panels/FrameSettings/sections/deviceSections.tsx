@@ -666,6 +666,7 @@ export function EmbeddedPowerSection(): JSX.Element | null {
     setEmbeddedPowerSettings,
     embeddedRenderOnServer,
     embeddedBrightness,
+    embeddedSleepMark,
   } = useFrameSettings()
   if (!showEmbeddedPowerSection) {
     return null
@@ -682,6 +683,7 @@ export function EmbeddedPowerSection(): JSX.Element | null {
           onChange={setEmbeddedPowerSettings}
           renderOnServer={embeddedRenderOnServer}
           brightness={embeddedBrightness}
+          sleepMark={embeddedSleepMark}
           footnote={
             embeddedPowerProfile === 'pico'
               ? 'This reaches the board on its next settings poll and is sent over USB when a board is provisioned.'

@@ -27,7 +27,8 @@ void fos_client_set_boot_wifi(bool render_first, bool join_first, bool frame_pag
  * if none has, which will have it. Any task. */
 void fos_client_render_after_join(void);
 /* A tap or a key woke a frame asleep under its moon: a loading ring in its
- * place, drawn once, and the loading chirp until the first picture. Early in boot, once the
+ * place, drawn once, and the loading chirp until the first picture (the chirp
+ * alone where no moon is on the glass: `sleep_mark` off). Early in boot, once the
  * panel is up; nothing on any other wake. */
 void fos_client_wake_mark_begin(void);
 /* Allow the render loop to run after startup has reserved its stack. */

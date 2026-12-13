@@ -353,6 +353,13 @@ export function cloudFrameSupportsEsp32UsbDisk(frameosVersion: string | null | u
   return cloudFrameSupportsSettingsFrom(esp32UsbDiskCloudFrameSettingsMinVersion, frameosVersion)
 }
 
+/** 2026.12.3: the moon a deep-sleeping e-paper frame draws over its picture (`sleep_mark`, utils/sleepMark.ts). Live. */
+export const esp32SleepMarkCloudFrameSettingsMinVersion = '2026.12.3'
+
+export function cloudFrameSupportsEsp32SleepMark(frameosVersion: string | null | undefined): boolean {
+  return cloudFrameSupportsSettingsFrom(esp32SleepMarkCloudFrameSettingsMinVersion, frameosVersion)
+}
+
 /** 2026.11.6: the click of a press on the glass (`touch_beep`). */
 export const esp32TouchBeepCloudFrameSettingsMinVersion = '2026.11.6'
 

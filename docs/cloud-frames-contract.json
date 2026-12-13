@@ -275,6 +275,12 @@
       "profiles": {"esp32": {"since": "2026.11.6"}},
       "parity": {"only": "esp32", "why": "ESP32 deep sleep; a Pi never sleeps."}
     },
+    "sleep_mark": {
+      "$comment": "The small moon a deep-sleeping frame puts in the corner of its picture, on e-paper with a fast waveform (the reTerminal Sticky and E1003, the CrowPanels, the X4 Pro); another panel never draws one. Off, the picture stays as the scene drew it. Default on. Live: switched off under a moon, the next pass renders the scene over it. Reported as hardware.sleepMark.",
+      "rule": {"type": "bool"},
+      "profiles": {"esp32": {"since": "2026.12.3"}},
+      "parity": {"only": "esp32", "why": "ESP32 deep sleep; a Pi never sleeps, so it has no mark to draw."}
+    },
     "wake_check_seconds": {
       "$comment": "0 = only wake to render; the firmware clamps 1..59 up to 60 (sub-minute check-ins drain a battery for nothing).",
       "rule": {"type": "int", "min": 0, "max": 86400},

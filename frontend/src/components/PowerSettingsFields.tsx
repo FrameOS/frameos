@@ -6,6 +6,7 @@ import type { CpuMode, RenderMode } from '../types'
 import { Label } from './Label'
 import { NumberTextInput } from './NumberTextInput'
 import { Select } from './Select'
+import { Switch } from './Switch'
 import { Tooltip } from './Tooltip'
 
 /**
@@ -37,6 +38,8 @@ export interface PowerSettingsValues {
   wakeCheckSeconds: number | undefined
   /** How long a press or a tap keeps a deep-sleeping frame awake; undefined = the firmware's 5 minutes. */
   awakeAfterInputSeconds?: number | undefined
+  /** The moon over the picture while deep asleep; undefined = on. */
+  sleepMark?: boolean | undefined
   batteryPin: number | undefined
   batteryDivider: number | undefined
   /** GPIO held high to switch the divider on while sampling; -1 = none (always on). */
@@ -102,6 +105,12 @@ export interface PowerSettingsFieldsProps {
    * the frame's firmware predates the keys).
    */
   brightness?: { disabledReason?: string }
+  /**
+   * Offer the sleep mark while the frame deep-sleeps (utils/sleepMark.ts);
+   * omitted on a display that never draws one. `disabledReason`: why not here
+   * (cloud: the frame's firmware predates the key).
+   */
+  sleepMark?: { disabledReason?: string }
   className?: string
 }
 
@@ -328,6 +337,7 @@ export function PowerSettingsFields({
   reportedCpuMhz,
   renderOnServer,
   brightness,
+  sleepMark,
   className,
 }: PowerSettingsFieldsProps): JSX.Element {
   const wakeCheckValue = String(value.wakeCheckSeconds ?? 0)
@@ -417,6 +427,28 @@ export function PowerSettingsFields({
             ]}
           />
         </PowerField>
+      ) : null}
+      {sleeps && sleepMark ? (
+        <fieldset
+          disabled={sleepMark.disabledReason !== undefined}
+          className="min-w-0"
+          title={sleepMark.disabledReason}
+        >
+          <PowerField
+            label="Sleep mark"
+            tooltip={
+              sleepMark.disabledReason ??
+              'A small moon in the corner of the picture while the frame sleeps, so you can tell it is asleep and not frozen. Turn it off to see the picture alone.'
+            }
+          >
+            <Switch
+              value={value.sleepMark !== false}
+              onChange={(next) => onChange({ sleepMark: next })}
+              label={value.sleepMark !== false ? 'On: a moon shows while it sleeps' : 'Off: only the picture'}
+              fullWidth
+            />
+          </PowerField>
+        </fieldset>
       ) : null}
       {sleeps ? (
         <PowerField

@@ -152,6 +152,8 @@ const OPTIONAL_ON_OLDER_FIRMWARE: ReadonlySet<EmbeddedUsbConfigKey> = new Set<Em
   'brightness',
   'dim_after',
   'dim_brightness',
+  // 2026.12.3: the moon over a sleeping frame's picture, on the settings pull too.
+  'sleep_mark',
   // 2026.10.20: the PDM microphone's pins (docs/voice-chat.md), one console
   // spec; they ride the settings pull too, and the reTerminal presets carry
   // their own.

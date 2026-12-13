@@ -1505,6 +1505,7 @@ export type EmbeddedUsbConfigKey =
   | 'wake_schedule'
   | 'wake_check'
   | 'awake_input'
+  | 'sleep_mark'
   | 'battery_pin'
   | 'battery_divider'
   | 'battery_enable_pin'

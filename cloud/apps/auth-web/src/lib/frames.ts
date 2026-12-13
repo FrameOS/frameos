@@ -696,6 +696,12 @@ export const esp32UsbDiskFrameSettingsMinVersion = "2026.12.2";
 export const esp32UsbDiskFrameSettingKeys = new Set<string>(
   [...contractSettingKeysSince("esp32", esp32UsbDiskFrameSettingsMinVersion)].filter((key) => key.startsWith("usb_")),
 );
+// 2026.12.3: `sleep_mark`, the moon a deep-sleeping e-paper frame draws over
+// its picture. Live: switched off, the next wake renders over it.
+export const esp32SleepMarkFrameSettingsMinVersion = "2026.12.3";
+export const esp32SleepMarkFrameSettingKeys = new Set<string>(
+  contractSettingKeysSince("esp32", esp32SleepMarkFrameSettingsMinVersion),
+);
 
 // An IANA zone name as the device console and fos_tz accept it
 // ("Europe/Brussels", "UTC", "America/Argentina/Buenos_Aires"); the tzdata

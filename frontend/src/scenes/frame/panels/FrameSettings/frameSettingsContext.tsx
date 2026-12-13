@@ -23,6 +23,8 @@ import {
   esp32ClickSoundsCloudFrameSettingsMinVersion,
   cloudFrameSupportsEsp32Brightness,
   esp32BrightnessCloudFrameSettingsMinVersion,
+  cloudFrameSupportsEsp32SleepMark,
+  esp32SleepMarkCloudFrameSettingsMinVersion,
   cloudFrameSupportsEsp32CpuMode,
   cloudFrameSupportsCpuMode,
   cpuModeCloudFrameSettingsMinVersion,
@@ -67,6 +69,7 @@ import type {
 } from '../../../../components/PowerSettingsFields'
 import { backendFrameRenderMode, cloudFrameRenderMode, frameCanRenderItself } from '../../../../utils/renderOnServer'
 import { deviceCanDim } from '../../../../utils/displayBrightness'
+import { deviceDrawsSleepMark } from '../../../../utils/sleepMark'
 import { clickSoundsOf, frameHasSounds } from '../../../../utils/clickSounds'
 import { frameHasAccelerometer } from '../../../../utils/accelerometer'
 import type {
@@ -333,6 +336,9 @@ export interface FrameSettingsContextValue extends FrameSettingsProps {
   /** The glass's brightness and its dim after idle, on a display that can dim (utils/displayBrightness.ts); undefined hides them. */
   cloudBrightness: { disabledReason?: string } | undefined
   embeddedBrightness: { disabledReason?: string } | undefined
+  /** The moon over a sleeping frame's picture, on a display that draws one (utils/sleepMark.ts); undefined hides it. */
+  cloudSleepMark: { disabledReason?: string } | undefined
+  embeddedSleepMark: { disabledReason?: string } | undefined
   /** Real ESP32 hardware on the backend plane: not virtual, not a pico. */
   /** Which Power controls this board's firmware implements; null = none. */
   embeddedPowerProfile: EmbeddedPowerProfile | null
@@ -489,6 +495,16 @@ export function FrameSettingsProvider({
           disabledReason: cloudFrameSupportsEsp32Brightness(frame.frameos_version)
             ? undefined
             : `Brightness needs FrameOS ${esp32BrightnessCloudFrameSettingsMinVersion} or newer on the frame.`,
+        }
+      : undefined
+  // 2026.12.3: the moon over a sleeping frame's picture, where the panel
+  // draws one (e-paper with a fast waveform).
+  const cloudSleepMark: { disabledReason?: string } | undefined =
+    esp32CloudProfile && deviceDrawsSleepMark(frame.hardware?.device)
+      ? {
+          disabledReason: cloudFrameSupportsEsp32SleepMark(frame.frameos_version)
+            ? undefined
+            : `The sleep mark needs FrameOS ${esp32SleepMarkCloudFrameSettingsMinVersion} or newer on the frame.`,
         }
       : undefined
   const cloudCpuModeDisabledReason =
@@ -654,6 +670,7 @@ export function FrameSettingsProvider({
       ...('deepSleepOnBattery' in patch ? { deep_sleep_on_battery: patch.deepSleepOnBattery } : {}),
       ...('wakeCheckSeconds' in patch ? { wake_check_seconds: patch.wakeCheckSeconds } : {}),
       ...('awakeAfterInputSeconds' in patch ? { awake_after_input_seconds: patch.awakeAfterInputSeconds } : {}),
+      ...('sleepMark' in patch ? { sleep_mark: patch.sleepMark } : {}),
       ...('brightness' in patch ? { brightness: patch.brightness } : {}),
       ...('dimAfterSeconds' in patch ? { dim_after_seconds: patch.dimAfterSeconds } : {}),
       ...('dimBrightness' in patch ? { dim_brightness: patch.dimBrightness } : {}),
@@ -669,6 +686,7 @@ export function FrameSettingsProvider({
         | 'deepSleepOnBattery'
         | 'wakeCheckSeconds'
         | 'awakeAfterInputSeconds'
+        | 'sleepMark'
         | 'brightness'
         | 'dimAfterSeconds'
         | 'dimBrightness'
@@ -682,6 +700,7 @@ export function FrameSettingsProvider({
         | 'deep_sleep_on_battery'
         | 'wake_check_seconds'
         | 'awake_after_input_seconds'
+        | 'sleep_mark'
         | 'brightness'
         | 'dim_after_seconds'
         | 'dim_brightness'
@@ -709,6 +728,7 @@ export function FrameSettingsProvider({
     write('deepSleepOnBattery', 'deep_sleep_on_battery')
     write('wakeCheckSeconds', 'wake_check_seconds')
     write('awakeAfterInputSeconds', 'awake_after_input_seconds')
+    write('sleepMark', 'sleep_mark')
     write('brightness', 'brightness')
     write('dimAfterSeconds', 'dim_after_seconds')
     write('dimBrightness', 'dim_brightness')
@@ -1274,6 +1294,7 @@ export function FrameSettingsProvider({
         frameForm.deep_sleep_on_battery ?? presetWakeCheckSeconds(frame.hardware?.hardwarePreset) !== undefined,
       wakeCheckSeconds: frameForm.wake_check_seconds ?? presetWakeCheckSeconds(frame.hardware?.hardwarePreset),
       awakeAfterInputSeconds: frameForm.awake_after_input_seconds,
+      sleepMark: frameForm.sleep_mark ?? frame.hardware?.sleepMark ?? undefined,
       brightness: frameForm.brightness,
       dimAfterSeconds: frameForm.dim_after_seconds,
       dimBrightness: frameForm.dim_brightness,
@@ -1288,6 +1309,7 @@ export function FrameSettingsProvider({
     setCloudPowerSettings,
     cloudRenderOnServer,
     cloudBrightness,
+    cloudSleepMark,
     embeddedPowerSettings: {
       batteryDivider: powerDeviceConfig.batteryDivider ?? powerDeviceConfig.battery_divider,
       batteryEnablePin: powerDeviceConfig.batteryEnablePin ?? powerDeviceConfig.battery_enable_pin,
@@ -1296,6 +1318,7 @@ export function FrameSettingsProvider({
       deepSleepOnBattery: (powerDeviceConfig.deepSleepOnBattery ?? powerDeviceConfig.deep_sleep_on_battery) === true,
       wakeCheckSeconds: powerDeviceConfig.wakeCheckSeconds ?? powerDeviceConfig.wake_check_seconds,
       awakeAfterInputSeconds: powerDeviceConfig.awakeAfterInputSeconds ?? powerDeviceConfig.awake_after_input_seconds,
+      sleepMark: powerDeviceConfig.sleepMark ?? powerDeviceConfig.sleep_mark,
       brightness: powerDeviceConfig.brightness,
       dimAfterSeconds: powerDeviceConfig.dimAfterSeconds ?? powerDeviceConfig.dim_after_seconds,
       dimBrightness: powerDeviceConfig.dimBrightness ?? powerDeviceConfig.dim_brightness,
@@ -1311,6 +1334,7 @@ export function FrameSettingsProvider({
     embeddedRenderOnServer,
     // A backend frame's display, by its device: the AMOLED, the CrowPanel watch.
     embeddedBrightness: deviceCanDim(frameForm.device ?? frame.device) ? {} : undefined,
+    embeddedSleepMark: deviceDrawsSleepMark(frameForm.device ?? frame.device) ? {} : undefined,
     // Backend/on-device planes: real hardware only — a virtual frame has no
     // battery and never sleeps. The profile picks the controls: every knob on
     // an ESP32, deep sleep alone on a Pico (all its firmware implements).

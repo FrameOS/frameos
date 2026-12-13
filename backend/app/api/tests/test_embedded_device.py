@@ -1486,6 +1486,28 @@ async def test_settings_carry_auto_rotate_only_when_set(async_client, no_auth_cl
 
 
 @pytest.mark.asyncio
+async def test_settings_carry_the_sleep_mark_only_when_set(async_client, no_auth_client, db):
+    """The moon over a sleeping frame's picture (sleep_mark): present-only, a bool."""
+    frame = await device_frame(async_client, db)
+    base_config = {
+        key: value for key, value in (frame.device_config or {}).items() if key not in ('sleepMark', 'sleep_mark')
+    }
+    for config, expected in (
+        (base_config, None),
+        ({**base_config, 'sleepMark': False}, False),
+        ({**base_config, 'sleep_mark': True}, True),
+        ({**base_config, 'sleepMark': 'off'}, None),
+    ):
+        frame.device_config = config
+        db.add(frame)
+        db.commit()
+        response = await no_auth_client.get(
+            f'/api/frames/{frame.id}/embedded/settings', headers=auth(frame))
+        assert response.status_code == 200, response.text
+        assert response.json()['frame'].get('sleepMark') == expected
+
+
+@pytest.mark.asyncio
 async def test_settings_carry_the_cpu_mode_only_when_set(async_client, no_auth_client, db):
     """The chip's clock (cpu_mode) is present-only: unset, the board runs its
     own rule (160 MHz on e-paper, 240 on an LCD or touch panel), and a value

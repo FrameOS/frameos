@@ -119,7 +119,9 @@ describe("settings parity between the device planes", () => {
     // `usb_file`, `usb_replug_ms`, `usb_inks`, `usb_width`, `usb_height`,
     // 2026.12.2): the board is a USB stick through the S3's own USB port; a
     // Pi drives such a display over the network instead (drivers/samsungEmdx).
-    expect(counts.esp32 ?? 0).toBeLessThanOrEqual(29);
+    // 30 with `sleep_mark` (2026.12.3): the moon a deep-sleeping e-paper frame
+    // draws over its picture; a Pi never sleeps.
+    expect(counts.esp32 ?? 0).toBeLessThanOrEqual(30);
   });
 });
 

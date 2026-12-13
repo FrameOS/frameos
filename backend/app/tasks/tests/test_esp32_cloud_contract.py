@@ -121,5 +121,6 @@ def test_single_plane_settings_carry_a_parity_reason():
     # `usb_replug_ms`, `usb_inks`, `usb_width`, `usb_height` (2026.12.2: the
     # board as a USB stick for a display is an ESP32-S3 panel,
     # docs/usb-disk.md; a Pi has a USB port of its own and no need to pose as
-    # a stick).
-    assert by_plane.get("esp32", 0) <= 29, by_plane
+    # a stick); 30 with `sleep_mark` (2026.12.3: the moon a deep-sleeping
+    # e-paper frame draws over its picture; a Pi never sleeps).
+    assert by_plane.get("esp32", 0) <= 30, by_plane

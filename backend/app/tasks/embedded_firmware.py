@@ -2954,6 +2954,9 @@ def embedded_provisioning_plan(frame: Frame, published_assets: Optional[set[str]
     awake_after_input = _embedded_device_config_value(frame, "awakeAfterInputSeconds", "awake_after_input_seconds")
     if isinstance(awake_after_input, int) and not isinstance(awake_after_input, bool):
         settings.append(_provisioning_setting("awake_input", max(0, awake_after_input)))
+    sleep_mark = _embedded_device_config_value(frame, "sleepMark", "sleep_mark")
+    if isinstance(sleep_mark, bool):
+        settings.append(_provisioning_setting("sleep_mark", 1 if sleep_mark else 0))
     # The glass's brightness and its idle dim, where the display can set it.
     for console_key, camel, snake, low, high in (
         ("brightness", "brightness", "brightness", 5, 100),
