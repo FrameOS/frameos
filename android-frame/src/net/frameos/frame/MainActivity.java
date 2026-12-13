@@ -31,6 +31,7 @@ import android.os.MemoryFile;
 import android.provider.Settings;
 import android.system.Os;
 import android.util.Log;
+import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.OrientationEventListener;
 import android.view.View;
@@ -164,7 +165,8 @@ public class MainActivity extends Activity {
     static final String ADMIN_USER = "admin";
     /** The password the first prototype wrote into every frame. */
     static final String DEFAULT_PASSWORD = "frameos";
-    private String adminPass;
+    private final Object adminPassLock = new Object();
+    private String adminPass;               // under adminPassLock
 
     // The panel's own settings (Panel.java). `rotate` is the one value that
     // must also reach the runtime: the scene is rendered at the turned size.
@@ -236,7 +238,11 @@ public class MainActivity extends Activity {
         FrameLayout.LayoutParams fill = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT);
         root.addView(view, fill);
-        root.addView(panel, new FrameLayout.LayoutParams(fill));
+        // Centered: turned a quarter it is measured as wide as the window is
+        // tall (Panel.setTurn), and the turn is about its middle.
+        root.addView(panel, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT,
+                Gravity.CENTER));
         setContentView(root);
         root.setSystemUiVisibility(immersiveFlags());
         applyBrightness(brightness());
@@ -1240,7 +1246,7 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * A finger held still in the top-left corner for a moment: the panel. Read
+     * A finger held still in the picture's top-left corner for a moment: the panel. Read
      * before any child sees the event, so the same hold opens and closes it and
      * the picture never gets a tap meant for the panel. Nothing is consumed:
      * the touch still reaches the scene, and a hold over the panel's own rows
@@ -1250,8 +1256,8 @@ public class MainActivity extends Activity {
         int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
             cancelHold();
-            if (event.getPointerCount() != 1 || event.getX() >= ADMIN_CORNER
-                    || event.getY() >= ADMIN_CORNER) return false;
+            if (event.getPointerCount() != 1
+                    || !inAdminCorner(event.getX(), event.getY())) return false;
             holdX = event.getX();
             holdY = event.getY();
             holdTask = this::togglePanel;
@@ -1273,6 +1279,14 @@ public class MainActivity extends Activity {
         return false;
     }
 
+    /** Whether a point of the window is in the corner that is top left as the picture hangs. */
+    private boolean inAdminCorner(float x, float y) {
+        int turn = pictureTurn();
+        if (turn == 90 || turn == 180) x = view.getWidth() - 1 - x;
+        if (turn == 180 || turn == 270) y = view.getHeight() - 1 - y;
+        return x < ADMIN_CORNER && y < ADMIN_CORNER;
+    }
+
     private void cancelHold() {
         if (holdTask != null) {
             view.removeCallbacks(holdTask);
@@ -1286,7 +1300,18 @@ public class MainActivity extends Activity {
         if (panel.getVisibility() == View.VISIBLE) hidePanel(); else showPanel();
     }
 
+    /**
+     * How the picture hangs: the angle picked, or the sensor's, and before
+     * either (no sensor, or not settled yet) what the runtime drew it at. The
+     * window never turns, so the panel and its corner turn by this.
+     */
+    private int pictureTurn() {
+        int turn = storedRotate >= 0 ? storedRotate : deviceRotate;
+        return turn >= 0 ? turn : rotate;
+    }
+
     void showPanel() {
+        panel.setTurn(pictureTurn());
         panel.refresh();
         panel.setVisibility(View.VISIBLE);
     }
@@ -1316,7 +1341,11 @@ public class MainActivity extends Activity {
             requestRotate(deg);
         } else if (orientation != null && orientation.canDetectOrientation()) {
             orientation.enable();
+            // The sensor speaks up when the angle changes, and the frame may
+            // not have moved since: the last one it gave is the angle again.
+            if (pendingRotate >= 0) applyRotate(pendingRotate);
         }
+        panel.setTurn(pictureTurn());
         panel.refresh();
     }
 
@@ -1434,18 +1463,27 @@ public class MainActivity extends Activity {
      * the frame's, and the frame page may have changed it), minted on the first
      * start otherwise, as a Pi's setup script generates one. A constant would be
      * the same password on every frame ever flashed.
+     *
+     * One thread at a time, and the field only ever holds a whole answer: on a
+     * first start the sheet asks for it while the runtime's thread writes
+     * frame.json, and an empty one seen halfway went into that file. That is no
+     * admin login at all, so no turn of the frame was saved until the app was
+     * started again.
      */
     String adminPassword() {
-        if (adminPass == null) {
-            JSONObject admin = frameConfig().optJSONObject("frameAdminAuth");
-            adminPass = admin == null ? "" : admin.optString("pass", "");
-            if (adminPass.isEmpty()) adminPass = prefs.getString("adminPass", "");
-            if (adminPass.isEmpty() || adminPass.equals(DEFAULT_PASSWORD)) {
-                adminPass = randomPassword(8);
-                prefs.edit().putString("adminPass", adminPass).apply();
+        synchronized (adminPassLock) {
+            if (adminPass == null) {
+                JSONObject admin = frameConfig().optJSONObject("frameAdminAuth");
+                String pass = admin == null ? "" : admin.optString("pass", "");
+                if (pass.isEmpty()) pass = prefs.getString("adminPass", "");
+                if (pass.isEmpty() || pass.equals(DEFAULT_PASSWORD)) {
+                    pass = randomPassword(8);
+                    prefs.edit().putString("adminPass", pass).apply();
+                }
+                adminPass = pass;
             }
+            return adminPass;
         }
-        return adminPass;
     }
 
     /** boot/frame.json as the runtime wrote it; empty when there is none. */
@@ -1646,6 +1684,7 @@ public class MainActivity extends Activity {
         if (deg == deviceRotate) return;
         deviceRotate = deg;
         Log.i(TAG, "device rotated " + deg);
+        panel.setTurn(pictureTurn());
         requestRotate(deg);
     }
 

@@ -296,6 +296,13 @@ stops reporting until a reboot. Once the hold opens the sheet the app sends the
 runtime a cancel, so a scene never acts on a hand meant for the panel. On a first start (no saved rotation) the sheet comes up on its own, so
 the way the frame hangs is chosen before a picture is there.
 
+The window is locked to the panel, so the sheet is turned as the picture is
+(`Panel.setTurn`, the same degrees clockwise): an ordinary view with a
+rotation, laid out as wide as the window is tall on a quarter turn, its touches
+mapped by the framework. Top left is the picture's too: `inAdminCorner` finds
+it in the window from the same turn. What Android draws itself (a toast, its
+settings) still lies as the window does.
+
 The sheet holds what only the Android side knows: orientation (Auto, the
 accelerometer as before, or a fixed `rotate` for a frame hung on its side),
 brightness, night dimming, keep-awake, a status line (scene size, rotate, fps,

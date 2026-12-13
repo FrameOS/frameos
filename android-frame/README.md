@@ -12,7 +12,8 @@ No WebView, no libraries, one Activity.
   picture: orientation (auto or a fixed turn), day brightness, night dimming
   (on/off and its hours, 23:00–08:00 by default), keep-awake, status,
   redraw / restart the runtime, Android settings, leave the frame. A hold in
-  the top-left corner opens and closes it; a first start opens it once.
+  the top-left corner opens and closes it; a first start opens it once. It is
+  turned as the picture is, and so is its corner.
 - `AndroidManifest.xml` — `HOME` + `LAUNCHER`, `singleTask`, locked to the
   panel's natural orientation, `configChanges` for every configuration that
   must not recreate the activity.

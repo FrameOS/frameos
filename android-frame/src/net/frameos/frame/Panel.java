@@ -46,6 +46,7 @@ final class Panel extends ScrollView {
     private final TextView diagnostics;
     private final TextView credentials;
     private final ImageView qr;
+    private int turn;
 
     private final Runnable tick = new Runnable() {
         @Override public void run() {
@@ -150,6 +151,25 @@ final class Panel extends ScrollView {
         system.addView(button("Android settings", v -> host.openAndroidSettings()));
         system.addView(button("Leave the frame", v -> host.leaveFrame()));
         body.addView(system);
+    }
+
+    /**
+     * Turns the sheet as the picture is turned (degrees clockwise, the canvas's
+     * own direction). The window is locked to the panel, so nothing else would:
+     * on a frame hung upright the sheet lay on its side. Touches follow, the
+     * framework maps them through the view's rotation.
+     */
+    void setTurn(int degrees) {
+        if (degrees == turn) return;
+        turn = degrees;
+        setRotation(degrees);
+        requestLayout();
+    }
+
+    /** A quarter turn lays the sheet out as wide as the window is tall. */
+    @Override protected void onMeasure(int widthSpec, int heightSpec) {
+        boolean quarter = turn % 180 != 0;
+        super.onMeasure(quarter ? heightSpec : widthSpec, quarter ? widthSpec : heightSpec);
     }
 
     /** Puts the controls where the app's own state is, then refreshes the status. */
