@@ -337,6 +337,10 @@ proc tickInput*(): bool =
     persistSceneState()
   syncCursor()
 
+proc inputWaitsOnTime*(): bool =
+  ## Whether the next tick may have something to make (input_state.waitsOnTime).
+  not host.events.isNil and host.events.inputState.waitsOnTime
+
 proc drainSceneEvents*(): bool =
   ## What async code dispatched (single_scene_host.drainQueued), after the pump.
   result = host.drainQueued()

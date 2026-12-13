@@ -1176,10 +1176,13 @@ proc applyNamedPointerOrKey(state: var InputState, name: string, payload: JsonNo
     return false
   true
 
+proc mayLongPress(rec: PointerRecord): bool =
+  ## Held, and nothing yet but a press: time makes a `longPress` of it.
+  rec.down and not rec.edgeTaken and not rec.moved and not rec.longPressed and rec.pairedWith < 0 and not rec.pinched
+
 proc tickPointers(state: var InputState, now: MonoTime, output: var seq[InputDelivery]) =
   for rec in state.pointers.mitems:
-    if rec.down and not rec.edgeTaken and not rec.moved and not rec.longPressed and
-        rec.pairedWith < 0 and not rec.pinched and msSince(now, rec.downAt) >= GestureLongPressMs:
+    if rec.mayLongPress and msSince(now, rec.downAt) >= GestureLongPressMs:
       if rec.edge.len > 0:
         releaseEdge(addr rec, output) # held still at the edge: the scene's long press
       rec.longPressed = true
@@ -1208,6 +1211,19 @@ proc pointersDown*(state: InputState): int =
   for rec in state.pointers:
     if rec.down:
       inc result
+
+proc waitsOnTime*(state: InputState): bool =
+  ## Whether a `tick` soon has something to make: a key or a pointer on its
+  ## way to its `longPress`, a short press in its double-press window. Whoever
+  ## pressed it (a pin, a Bluetooth mouse, HTTP, the cloud, the console), and
+  ## no longer once the `longPress` is out: a pointer whose `up` never comes
+  ## costs a host that sleeps between ticks nothing.
+  for rec in state.pointers:
+    if rec.mayLongPress:
+      return true
+  for key in state.buttons:
+    if not key.down or not (key.longPressed or key.twice or (key.chord and state.chordDone)):
+      return true
 
 proc applyNamedInput*(state: var InputState, name: string, payload: JsonNode, origin: EventOrigin,
                       now: MonoTime, output: var seq[InputDelivery]): bool =
