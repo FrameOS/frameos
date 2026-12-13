@@ -56,6 +56,7 @@ from app.models.frame import (
     Frame,
     compact_timezone_updater,
     get_frame_json,
+    is_android_frame,
     new_frame,
     delete_frame,
     normalize_error_behavior,
@@ -3955,6 +3956,10 @@ async def api_frame_reboot_event(
     db: Session = Depends(get_db),
 ):
     frame = _project_frame(db, id) or _not_found()
+    if is_android_frame(frame):
+        from app.tasks.restart_frame import ANDROID_REBOOT_REASON
+
+        _bad_request(ANDROID_REBOOT_REASON)
     try:
         from app.tasks import reboot_frame
 

@@ -479,3 +479,115 @@ async def test_scene_snapshot_is_pulled_from_the_frame_once(async_client, db, re
             )
             assert missing.status_code == 200
         assert [path for _m, path in card.calls if "scene-9" in path] == ["/api/frames/1/scene_images/scene-9"]
+
+
+# ---------------------------------------------------------------------------
+# The Android frame (docs/android-frame.md): an app, so never a shell
+# ---------------------------------------------------------------------------
+
+
+def _android_payload(**overrides) -> dict:
+    """What the app's runtime answers: its frame.json has no `mode`
+    (android-frame Provision.java), which the API reads back as null."""
+    return {
+        **_standalone_device_payload(),
+        "mode": None,
+        "device": "android.frame",
+        "device_config": None,
+        "width": 1280,
+        "height": 800,
+        "rotate": 0,
+        "assets_path": "/data/user/0/net.frameos.frame/files/assets",
+        **overrides,
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("task", ["fast", "full"])
+async def test_an_adopted_android_frame_deploys_over_its_admin_api(async_client, db, redis, task):
+    from app.tasks.deploy_frame import deploy_frame_task
+    from app.tasks.fast_deploy_frame import fast_deploy_frame_task
+
+    phone = FakeCard(_android_payload())
+    frame = await _adopt(async_client, db, phone)
+    assert frame.mode == "rpios"
+    # Keys and Remote flags on the row (picked while looking for a way past
+    # "No SSH private keys available for this frame") open no shell on an app.
+    frame.ssh_keys = ["default"]
+    frame.agent = {**frame.agent, "agentEnabled": True, "agentRunCommands": True}
+    frame.scenes = [{"id": "scene-2", "name": "From the backend", "nodes": [], "edges": []}]
+    db.commit()
+    assert not frame_has_shell_access(frame)
+
+    run = fast_deploy_frame_task if task == "fast" else deploy_frame_task
+    with _device(phone), patch("app.utils.ssh_utils.asyncssh.connect", side_effect=AssertionError("no SSH")):
+        await run({"db": db, "redis": redis, "job_id": "job-1"}, frame.id, task_id="task-1")
+
+    saved = next(entry for entry in phone.posted if "scenes" in entry)
+    assert [scene["id"] for scene in saved["scenes"]] == ["scene-2"]
+    db.expire_all()
+    logs = [log.line for log in db.query(Log).filter_by(frame_id=frame.id).all()]
+    assert any("pushing scenes and settings over its admin API" in line for line in logs)
+    assert not any("SSH private keys" in line for line in logs)
+    assert db.get(Frame, frame.id).status == "ready"
+
+
+@pytest.mark.asyncio
+async def test_a_deploy_leaves_the_android_frame_its_rotation(async_client, db, redis):
+    """The app saves `rotate` once per turn of the device: an older angle
+    pushed back would leave the picture on its side."""
+    from app.api.frame_sync import push_backend_state_to_device
+
+    phone = FakeCard(_android_payload())
+    frame = await _adopt(async_client, db, phone)
+    assert frame.rotate == 0
+    phone.device_payload["rotate"] = 90  # the device was turned since
+
+    with _device(phone):
+        pushed = await push_backend_state_to_device(frame, db, redis, phone.fetch)
+    assert "rotate" not in pushed
+    assert pushed["width"] == 1280 and pushed["device"] == "android.frame"
+    db.expire_all()
+    frame = db.get(Frame, frame.id)
+    assert frame.rotate == 90
+    assert frame.last_successful_deploy["rotate"] == 90
+
+
+@pytest.mark.asyncio
+async def test_a_turned_android_frame_is_adopted_not_a_sync_conflict(async_client, db, redis):
+    def changed_keys(sync: dict) -> set[str]:
+        return {change["path"] for section in sync["sections"] for change in section["changes"]}
+
+    phone = FakeCard(_android_payload())
+    frame = await _adopt(async_client, db, phone)
+    phone.device_payload["rotate"] = 270
+
+    with _device(phone):
+        response = await async_client.get(f"/api/frames/{frame.id}/sync")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert "rotate" not in changed_keys(body["sync"])
+    assert body["frame"]["rotate"] == 270
+    db.expire_all()
+    assert db.get(Frame, frame.id).rotate == 270
+
+    # Any other frame's rotation is still the owner's to settle.
+    card = FakeCard(_card_payload(rotate=0))
+    other = await _adopt(async_client, db, card)
+    card.device_payload["rotate"] = 270
+    with _device(card):
+        sync = (await async_client.get(f"/api/frames/{other.id}/sync")).json()["sync"]
+    assert "rotate" in changed_keys(sync)
+
+
+@pytest.mark.asyncio
+async def test_an_android_frame_refuses_a_reboot_and_the_shell_verbs(async_client, db, redis):
+    phone = FakeCard(_android_payload())
+    frame = await _adopt(async_client, db, phone)
+    for verb in ("reboot", "deploy_remote", "restart_remote", "stop", "clear_build_cache"):
+        response = await async_client.post(f"/api/frames/{frame.id}/{verb}")
+        assert response.status_code == 400, (verb, response.text)
+    db.expire_all()
+    assert db.get(Frame, frame.id).status == "ready"
+    restart = await async_client.post(f"/api/frames/{frame.id}/restart")
+    assert restart.status_code == 200, restart.text

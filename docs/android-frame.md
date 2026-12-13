@@ -323,6 +323,24 @@ settings, the runtime draws them on the device. Do **not** turn "Render scenes"
 on for it (`render_mode: remote`), or the plane renders and the device only
 shows pictures — the opposite of what this is for.
 
+**A backend reaches it over its admin API alone.** The app's `frame.json` has
+no `mode`, so an adopted row says `rpios`, and `rpios` otherwise means SSH:
+until 2026-12-13 every deploy ended in "No SSH private keys available for this
+frame". An app runs neither sshd nor FrameOS Remote, so
+`frame_has_shell_access()` (the SPA's `isAdminApiOnlyFrame`) answers false for
+the display device `android.frame`, whatever keys or Remote flags the row
+holds, and the frame is managed like an adopted Buildroot card
+(`docs/api-triality.md`, "Admin-API-only frames"). Two things are its own:
+
+- **`rotate` is the frame's to write.** The app saves it once per turn of the
+  device, so a deploy never sends it (an older angle would leave the picture on
+  its side until the next turn) and a sync never shows it as a conflict: the
+  row takes the frame's (`_adopt_frame_written_keys` in `frame_sync.py`).
+- **No reboot.** An app cannot restart the device: the runtime logs the verb
+  and does nothing. Neither plane's menu offers it, and the backend's route and
+  task refuse it. Restart FrameOS works: the runtime exits and the app starts
+  it again.
+
 ## Releases, versions and updates
 
 The app is `net.frameos.frame`, named "FrameOS Frame" ("FrameOS" alone is the

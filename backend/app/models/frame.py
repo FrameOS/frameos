@@ -848,13 +848,27 @@ async def set_deploy_progress(db: Session, redis: Redis, frame: Frame, record: A
     return True
 
 
+ANDROID_FRAME_DEVICE = "android.frame"
+
+
+def is_android_frame(frame: Any) -> bool:
+    """The Android frame (docs/android-frame.md): the runtime inside an app.
+    Its frame.json carries no `mode`, so its row says rpios; the display
+    device is what tells it apart (the SPA's `isAndroidFrame`)."""
+    return getattr(frame, "device", None) == ANDROID_FRAME_DEVICE
+
+
 def frame_has_shell_access(frame: Any) -> bool:
     """Whether this backend has any way onto the frame besides its admin HTTP
     API. A generic Buildroot card adopted over that API ships no FrameOS
     Remote and accepts root SSH only with keys or a password installed from
     the boot partition — so for it the admin login is THE way in, and the
-    SSH/Remote-based deploy cannot even connect (2026-09-07). rpios frames
-    are SSH-managed by definition."""
+    SSH/Remote-based deploy cannot even connect (2026-09-07). An Android
+    frame never has a shell, whatever keys or Remote flags its row holds: an
+    app runs no sshd and no Remote. Any other rpios frame is SSH-managed by
+    definition."""
+    if is_android_frame(frame):
+        return False
     if (getattr(frame, "mode", None) or "rpios") != "buildroot":
         return True
     agent = getattr(frame, "agent", None) or {}

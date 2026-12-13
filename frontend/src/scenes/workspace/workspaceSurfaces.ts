@@ -618,7 +618,8 @@ export function isAndroidFrame(frame?: FrameCapabilityInput | null): boolean {
   return frameDisplayDevice(frame) === 'android.frame'
 }
 
-const androidFrameHiddenMenuActions: readonly FrameMenuAction[] = ['updateFirmware']
+/** An app cannot reboot its device either: the runtime takes the verb and does nothing with it. */
+const androidFrameHiddenMenuActions: readonly FrameMenuAction[] = ['updateFirmware', 'reboot']
 
 /**
  * The settings a cloud virtual frame has headings for: its own section (size
@@ -670,7 +671,8 @@ const embeddedHardwareHiddenMenuActions: readonly FrameMenuAction[] = [
 /**
  * A Linux frame this backend reaches only over the frame's own admin HTTP
  * API: an adopted generic Buildroot card, which ships no FrameOS Remote and
- * on which this backend holds neither an SSH key nor a password. Mirrors
+ * on which this backend holds neither an SSH key nor a password, or an
+ * Android frame, whose app runs neither sshd nor a Remote. Mirrors
  * `frame_has_shell_access()` (backend/app/models/frame.py), inverted — keep
  * the two in step. Such a frame is managed the way the cloud manages one:
  * scenes, settings, service keys, assets and fonts go over its API, FrameOS
@@ -678,6 +680,9 @@ const embeddedHardwareHiddenMenuActions: readonly FrameMenuAction[] = [
  * ever installs a shell on it.
  */
 export function isAdminApiOnlyFrame(frame?: FrameCapabilityInput | null): boolean {
+  if (isAndroidFrame(frame)) {
+    return true
+  }
   if (!frame || (frame.mode ?? 'rpios') !== 'buildroot') {
     return false
   }

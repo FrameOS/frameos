@@ -1005,19 +1005,26 @@ function ShellLessDeploySection({
     latestVersion
   const stopNotice = upgradeStopNoticeForDeviceStatus(status)
   // The frame's own answer wins; before it arrives the backend's release is
-  // the best guess at "latest".
-  const updateAvailable = status
-    ? status.update_available === true
-    : Boolean(deviceVersion && isFrameosVersionBefore(deviceVersion, latestVersion))
+  // the best guess at "latest". An Android frame never looks one up (its
+  // FrameOS is the APK), so the backend's release is all there is to go by.
+  const isAndroid = isAndroidFrame(frame)
+  const updateAvailable =
+    status && !isAndroid
+      ? status.update_available === true
+      : Boolean(deviceVersion && isFrameosVersionBefore(deviceVersion, latestVersion))
   const refreshing = deviceUpgradeLoading || deployPlansLoading
   // upgrade-status.json is the record of the frame's LAST run and stays
   // there for good; only a failure is worth a line once the run is over.
   const lastRunFailed = status && !inFlight && status.status === 'failed' ? status : null
-  const versionProblems = [
-    lastRunFailed ? `Last update failed${lastRunFailed.message ? `: ${lastRunFailed.message}` : ''}` : null,
-    status?.latest_error ? String(status.latest_error) : null,
-    status?.target_error ? String(status.target_error) : null,
-  ].filter((line): line is string => Boolean(line))
+  const versionProblems = (
+    isAndroid
+      ? []
+      : [
+          lastRunFailed ? `Last update failed${lastRunFailed.message ? `: ${lastRunFailed.message}` : ''}` : null,
+          status?.latest_error ? String(status.latest_error) : null,
+          status?.target_error ? String(status.target_error) : null,
+        ]
+  ).filter((line): line is string => Boolean(line))
   const problemLines = versionProblems.length ? (
     <>
       {versionProblems.map((line) => (
@@ -1045,7 +1052,9 @@ function ShellLessDeploySection({
         value={`${deviceVersion} → ${newestVersion}`}
         detail={
           <>
-            {stopNotice ?? 'A newer release is published; the frame installs it itself.'}
+            {isAndroid
+              ? 'A newer release is published. Install its APK on the device to update.'
+              : (stopNotice ?? 'A newer release is published; the frame installs it itself.')}
             {problemLines}
           </>
         }
@@ -1146,9 +1155,9 @@ function ShellLessDeploySection({
             <button
               type="button"
               onClick={() => startDeviceUpgrade()}
-              disabled={deviceUpgradeLoading || inFlight || !updateAvailable || isAndroidFrame(frame)}
+              disabled={deviceUpgradeLoading || inFlight || !updateAvailable || isAndroid}
               title={
-                isAndroidFrame(frame)
+                isAndroid
                   ? "An Android frame's FrameOS comes with its app: install the new release's APK on the device"
                   : inFlight
                     ? 'The frame is installing the update'
@@ -1157,7 +1166,7 @@ function ShellLessDeploySection({
                       : 'The frame already runs the latest release'
               }
               className={clsx(
-                updateAvailable && !inFlight ? 'frameos-primary-action' : 'frameos-secondary-button',
+                updateAvailable && !inFlight && !isAndroid ? 'frameos-primary-action' : 'frameos-secondary-button',
                 buttonClass
               )}
             >
@@ -1169,7 +1178,9 @@ function ShellLessDeploySection({
               onClick={onDeploy}
               title="Sends this frame's scenes and settings over its admin API and reloads the runtime"
               className={clsx(
-                pendingChanges.length > 0 || !updateAvailable ? 'frameos-primary-action' : 'frameos-secondary-button',
+                pendingChanges.length > 0 || !updateAvailable || isAndroid
+                  ? 'frameos-primary-action'
+                  : 'frameos-secondary-button',
                 buttonClass
               )}
             >
