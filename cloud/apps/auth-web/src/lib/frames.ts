@@ -696,6 +696,12 @@ export const esp32UsbDiskFrameSettingsMinVersion = "2026.12.2";
 export const esp32UsbDiskFrameSettingKeys = new Set<string>(
   [...contractSettingKeysSince("esp32", esp32UsbDiskFrameSettingsMinVersion)].filter((key) => key.startsWith("usb_")),
 );
+// 2026.12.3: `sleep_mark`, the moon a deep-sleeping e-paper frame draws over
+// its picture. Live: switched off, the next wake renders over it.
+export const esp32SleepMarkFrameSettingsMinVersion = "2026.12.3";
+export const esp32SleepMarkFrameSettingKeys = new Set<string>(
+  contractSettingKeysSince("esp32", esp32SleepMarkFrameSettingsMinVersion),
+);
 
 // An IANA zone name as the device console and fos_tz accept it
 // ("Europe/Brussels", "UTC", "America/Argentina/Buenos_Aires"); the tzdata
@@ -810,6 +816,9 @@ const reportedFrameSettings: ReadonlyArray<readonly [string, string, unknown]> =
   // How long a tap keeps a deep-sleeping ESP32 up, set on the frame page too
   // (the firmware's default, 300 s).
   ["awakeAfterInputSeconds", "awake_after_input_seconds", 300],
+  // The moon over a sleeping frame's picture (2026.12.3), set on the frame
+  // page too.
+  ["sleepMark", "sleep_mark", true],
   // The glass's brightness (2026.11.16), set on the frame page too.
   ["brightness", "brightness", 100],
   // Auto-rotate (2026.11.17), set on the frame page too.

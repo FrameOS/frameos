@@ -794,6 +794,16 @@ export const cloudFramesContract = {
         }
       }
     },
+    "sleep_mark": {
+      "rule": {
+        "type": "bool"
+      },
+      "profiles": {
+        "esp32": {
+          "since": "2026.12.3"
+        }
+      }
+    },
     "wake_check_seconds": {
       "rule": {
         "type": "int",

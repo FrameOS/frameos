@@ -343,6 +343,35 @@ describe("the Settings panel on a cloud-managed ESP32", () => {
     expect(screen.getByRole("heading", { name: "Power" })).toBeTruthy();
   });
 
+  it("offers the sleep mark only where a sleeping panel draws one, and pushes it off", () => {
+    const sticky = (frameosVersion: string, fields: Partial<FrameType> = {}) =>
+      ({ ...cloudFrame("esp32-s3", frameosVersion, "EPD_3in97"), deep_sleep_on_battery: true, ...fields }) as FrameType;
+
+    // A panel whose only refresh is a slow full one never draws a moon.
+    renderPanel({ ...sticky("2026.12.3"), hardware: { platform: "esp32-s3", device: "EPD_7in3e" } } as FrameType);
+    expect(screen.getByText("Between renders")).toBeTruthy();
+    expect(screen.queryByText("Sleep mark")).toBeNull();
+    cleanup();
+
+    // Nor does a frame that never sleeps.
+    renderPanel(sticky("2026.12.3", { deep_sleep_on_battery: false }));
+    expect(screen.queryByText("Sleep mark")).toBeNull();
+    cleanup();
+
+    // Firmware from before the key refuses the whole push on it. The switch
+    // carries its label twice, the first inside the button for a screen reader.
+    const toggle = () => screen.getAllByText("On: a moon shows while it sleeps")[0]!.closest("button")!;
+    renderPanel(sticky("2026.12.2"));
+    expect(toggle().matches(":disabled")).toBe(true);
+    cleanup();
+
+    renderPanel(sticky("2026.12.3"));
+    expect(toggle().matches(":disabled")).toBe(false);
+    fireEvent.click(toggle());
+    expect(screen.getAllByText("Off: only the picture").length).toBeGreaterThan(0);
+    expect(frameLogic({ frameId: sticky("2026.12.3").id }).values.frameForm.sleep_mark).toBe(false);
+  });
+
   it("offers no SSH keys: an ESP32 is flashed, not imaged", () => {
     renderPanel(cloudFrame("esp32-s3"));
 

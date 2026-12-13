@@ -181,6 +181,8 @@ export interface FrameType {
     microphone?: boolean | null
     voiceChat?: boolean | null
     touchBeep?: boolean | null
+    /** ESP32 only: the moon over a sleeping frame's picture (`sleep_mark`, 2026.12.3+). */
+    sleepMark?: boolean | null
     /** ESP32 only: the sounds of a tap and a press (`click_sounds`, 2026.11.15+). */
     clickSounds?: ClickSounds | null
     /** ESP32 only: the board makes sounds (a buzzer, a speaker, an LED that follows them), 2026.11.15+. */
@@ -383,6 +385,9 @@ export interface FrameType {
     wake_check_seconds?: number
     awakeAfterInputSeconds?: number
     awake_after_input_seconds?: number
+    /** ESP32: the moon over the picture while deep asleep, where the panel draws one (utils/sleepMark.ts). Default on. */
+    sleepMark?: boolean
+    sleep_mark?: boolean
     /** ESP32: the glass's brightness in percent and its dim after idle (2026.11.16, docs/cloud-frames-contract.json). */
     brightness?: number
     dimAfterSeconds?: number
@@ -517,6 +522,8 @@ export interface FrameType {
   deep_sleep_on_battery?: boolean
   wake_check_seconds?: number
   awake_after_input_seconds?: number
+  /** ESP32: the moon over the picture while deep asleep (`sleep_mark`, 2026.12.3+); unset = on. */
+  sleep_mark?: boolean
   /** ESP32: the glass's brightness in percent, and its dim after idle (`dim_after_seconds`, 0 = never). */
   brightness?: number
   dim_after_seconds?: number

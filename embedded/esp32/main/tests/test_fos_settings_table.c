@@ -123,7 +123,8 @@ static void test_defaults(void)
     fos_config_t *c = fresh();
     CHECK(c->brightness == 100 && c->dim_brightness == 10 && c->frontlight == 0 && c->frontlight_warmth == 50,
           "light defaults");
-    CHECK(c->voice_chat && c->touch_beep && c->frame_settings_on_screen && c->image_fusion, "on by default");
+    CHECK(c->voice_chat && c->touch_beep && c->frame_settings_on_screen && c->image_fusion && c->sleep_mark,
+          "on by default");
     CHECK(!c->auto_rotate && !c->bluetooth && !c->settings_unlock && !c->debug_logging, "off by default");
     CHECK(c->click_sounds == FOS_CLICK_SOUNDS_NORMAL && c->cpu_mode == FOS_CPU_AUTO && c->led_type == FOS_LED_GPIO,
           "enum defaults");
@@ -218,6 +219,10 @@ static void test_backend_poll(void)
               (FOS_APPLY_CHANGED | FOS_APPLY_AUTO_ROTATE_ON),
           "auto-rotate on");
     CHECK(apply(c, "{\"autoRotate\": false}", FOS_SN_FRAME, &refused) == FOS_APPLY_CHANGED, "off");
+    CHECK(apply(c, "{\"sleepMark\": false}", FOS_SN_FRAME, &refused) == FOS_APPLY_CHANGED && !c->sleep_mark,
+          "a backend's sleep mark off, live");
+    CHECK(apply(c, "{\"sleep_mark\": true}", FOS_SN_SETTING, &refused) == FOS_APPLY_CHANGED && c->sleep_mark,
+          "the cloud's on again");
     CHECK(apply(c, "{\"usbReplugMs\": 100, \"usbInks\": \"spectra6\"}", FOS_SN_FRAME, &refused) ==
               (FOS_APPLY_CHANGED | FOS_APPLY_USB_DISK),
           "usb");

@@ -366,6 +366,7 @@ export function CloudEsp32Sections(): JSX.Element | null {
     cloudCpuModeDisabledReason,
     cloudRenderOnServer,
     cloudBrightness,
+    cloudSleepMark,
     cloudEsp32ExtendedSettingsSupported,
   } = useFrameSettings()
   const renders = useFrameSettingsSectionRenders('cloud-esp32-power')
@@ -386,6 +387,7 @@ export function CloudEsp32Sections(): JSX.Element | null {
           reportedCpuMhz={frame.hardware?.cpuMhz ?? undefined}
           renderOnServer={cloudRenderOnServer}
           brightness={cloudBrightness}
+          sleepMark={cloudSleepMark}
           footnote="Power settings need a FrameOS firmware from 2026.8.21 on — older firmware refuses the whole settings push. Update the frame first if saving fails."
         />
       </SectionBody>

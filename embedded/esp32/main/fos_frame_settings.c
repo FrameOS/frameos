@@ -246,6 +246,10 @@ char *fos_frame_settings_json(void)
     if (config->deep_sleep || config->deep_sleep_on_battery) {
         snprintf(line, sizeof(line), ",\"awakeAfterInputSeconds\":%lu", (unsigned long)config->awake_after_input_sec);
         put(&out, line);
+        /* And its sleep mark, where one is drawn (fos_client.c draw_sleep_mark). */
+        if (fos_display_supports_partial() && !fos_display_is_lcd()) {
+            put(&out, config->sleep_mark ? ",\"sleepMark\":true" : ",\"sleepMark\":false");
+        }
     }
     int battery = fos_client_battery_percent();
     if (battery >= 0) {
@@ -336,11 +340,11 @@ static void restart_task(void *arg)
 /* One `settings:frame` line for what was saved, with the values a control
  * plane adopts (a backend reads it from the log, app/models/log.py; the cloud
  * follows the hardware report instead). Never the network's name. */
-static void log_applied(const char *changes, bool rotate, bool scale, bool sounds, bool awake, bool bright,
-                        bool turns)
+static void log_applied(const char *changes, bool rotate, bool scale, bool sounds, bool awake, bool mark,
+                        bool bright, bool turns)
 {
     const fos_config_t *config = fos_config();
-    char line[288];
+    char line[352];
     int n = snprintf(line, sizeof(line), "{\"event\":\"settings:frame\",\"source\":\"esp32\",\"origin\":\"panel\","
                      "\"changes\":\"%s\"", changes);
     if (rotate && n > 0 && n < (int)sizeof(line)) {
@@ -356,6 +360,9 @@ static void log_applied(const char *changes, bool rotate, bool scale, bool sound
     if (awake && n > 0 && n < (int)sizeof(line)) {
         n += snprintf(line + n, sizeof(line) - n, ",\"awakeAfterInputSeconds\":%lu",
                       (unsigned long)config->awake_after_input_sec);
+    }
+    if (mark && n > 0 && n < (int)sizeof(line)) {
+        n += snprintf(line + n, sizeof(line) - n, ",\"sleepMark\":%s", config->sleep_mark ? "true" : "false");
     }
     if (bright && n > 0 && n < (int)sizeof(line)) {
         n += snprintf(line + n, sizeof(line) - n, ",\"brightness\":%u", (unsigned)config->brightness);
@@ -376,7 +383,7 @@ void fos_frame_settings_apply(const char *json)
     }
     fos_config_t *config = fos_config();
     bool wifi = false, restart = false, scale = false;
-    char changes[128] = "";
+    char changes[144] = "";
     s_refused[0] = '\0';
 
     const cJSON *ssid = cJSON_GetObjectItem(root, "wifiSsid");
@@ -454,6 +461,14 @@ void fos_frame_settings_apply(const char *json)
         config->awake_after_input_sec = (uint32_t)awake_after->valuedouble;
         awake = true;
     }
+    /* The moon over a sleeping frame's picture: live (the next sleep draws
+     * it or does not), adopted like the time awake. */
+    const cJSON *sleep_mark = cJSON_GetObjectItem(root, "sleepMark");
+    bool mark = false;
+    if (cJSON_IsBool(sleep_mark) && cJSON_IsTrue(sleep_mark) != config->sleep_mark) {
+        config->sleep_mark = cJSON_IsTrue(sleep_mark);
+        mark = true;
+    }
     /* The glass's brightness: on the glass at once, saved unless a finger is
      * still dragging it (`live`): its lift, or a step, sends it again. */
     const cJSON *bright_pct = cJSON_GetObjectItem(root, "brightness");
@@ -530,6 +545,7 @@ void fos_frame_settings_apply(const char *json)
     if (clock_changed) strlcat(changes, "clock,", sizeof(changes));
     if (sounds) strlcat(changes, "clickSounds,", sizeof(changes));
     if (awake) strlcat(changes, "awakeAfterInputSeconds,", sizeof(changes));
+    if (mark) strlcat(changes, "sleepMark,", sizeof(changes));
     if (bright) strlcat(changes, "brightness,", sizeof(changes));
     if (lamp) strlcat(changes, "frontlight,", sizeof(changes));
     if (wifi) strlcat(changes, "wifi,", sizeof(changes));
@@ -543,7 +559,7 @@ void fos_frame_settings_apply(const char *json)
         ESP_LOGW(TAG, "frame settings not saved: %s", esp_err_to_name(err));
     }
     ESP_LOGI(TAG, "frame settings from the panel: %s", changes);
-    log_applied(changes, rotated, scale, sounds, awake, bright, turns);
+    log_applied(changes, rotated, scale, sounds, awake, mark, bright, turns);
     if (restart || (wifi && fos_wifi_state() == FOS_WIFI_PORTAL)) {
         /* The runtime sizes its canvas at init (fos_settings.c does the same
          * for a rotation from a plane), and a frame on the setup hotspot
@@ -560,7 +576,7 @@ void fos_frame_settings_apply(const char *json)
         fos_client_render_now();
     }
     /* The cloud's mirror follows the hardware report (hardware.clickSounds). */
-    if ((sounds || awake || bright || turns) && !scale) fos_cloud_request_state();
+    if ((sounds || awake || mark || bright || turns) && !scale) fos_cloud_request_state();
     if (turns) fos_client_render_fresh();
     if (cloud) {
         /* The link on the page, under way or failed, starts over at the new

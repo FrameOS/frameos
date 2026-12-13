@@ -39,6 +39,13 @@ describe("settingsWithReported", () => {
     expect(settingsWithReported({}, { awakeAfterInputSeconds: 1.5 })).toBeUndefined();
   });
 
+  it("takes the sleep mark set on the frame page; on is the default", () => {
+    expect(settingsWithReported({ rotate: 90 }, { sleepMark: false })).toEqual({ rotate: 90, sleep_mark: false });
+    expect(settingsWithReported({ sleep_mark: false }, { sleepMark: true })).toEqual({ sleep_mark: true });
+    expect(settingsWithReported({}, { sleepMark: true })).toBeUndefined();
+    expect(settingsWithReported({}, { sleepMark: "off" })).toBeUndefined();
+  });
+
   it("takes the glass's brightness set on the frame page; 100 % is the default", () => {
     expect(settingsWithReported({ rotate: 90 }, { brightness: 40 })).toEqual({ rotate: 90, brightness: 40 });
     expect(settingsWithReported({ brightness: 40 }, { brightness: 100 })).toEqual({ brightness: 100 });

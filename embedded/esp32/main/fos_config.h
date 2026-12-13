@@ -285,6 +285,9 @@ typedef struct {
                                     * control plane for commands (0 = only wake to render) */
     uint32_t awake_after_input_sec; /* a press or a tap keeps a deep-sleeping frame up this long,
                                      * so the next one finds it awake (0 = sleep as soon as it can) */
+    bool sleep_mark;               /* the moon over the picture while deep
+                                    * asleep (fos_client.c draw_sleep_mark).
+                                    * Default on. */
     int8_t battery_pin;            /* ADC1 GPIO for battery voltage, -1 = none */
     float battery_divider;         /* Vbat = Vpin * divider (default 2.0) */
     int8_t battery_enable_pin;     /* GPIO driven high to enable the battery

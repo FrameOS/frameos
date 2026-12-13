@@ -133,6 +133,9 @@ export const cloudFramesContractSettings = {
     "awake_after_input_seconds": {
       "since": "2026.11.6"
     },
+    "sleep_mark": {
+      "since": "2026.12.3"
+    },
     "wake_check_seconds": {
       "since": null
     },

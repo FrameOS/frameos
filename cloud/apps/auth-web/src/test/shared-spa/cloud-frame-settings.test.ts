@@ -55,6 +55,8 @@ import {
   cloudFrameSupportsEsp32Brightness,
   esp32AutoRotateCloudFrameSettingsMinVersion,
   cloudFrameSupportsEsp32AutoRotate,
+  esp32SleepMarkCloudFrameSettingsMinVersion,
+  cloudFrameSupportsEsp32SleepMark,
   esp32UsbDiskCloudFrameSettingKeys,
   esp32UsbDiskCloudFrameSettingsMinVersion,
   cloudFrameSupportsEsp32UsbDisk,
@@ -99,6 +101,8 @@ import {
   esp32BrightnessFrameSettingsMinVersion,
   esp32AutoRotateFrameSettingKeys,
   esp32AutoRotateFrameSettingsMinVersion,
+  esp32SleepMarkFrameSettingKeys,
+  esp32SleepMarkFrameSettingsMinVersion,
   esp32UsbDiskFrameSettingKeys,
   esp32UsbDiskFrameSettingsMinVersion,
   esp32CpuModeFrameSettingsMinVersion,
@@ -214,7 +218,8 @@ describe("cloud settings push", () => {
         !esp32ClickSoundsFrameSettingKeys.has(key) &&
         !esp32BrightnessFrameSettingKeys.has(key) &&
         !esp32AutoRotateFrameSettingKeys.has(key) &&
-        !esp32UsbDiskFrameSettingKeys.has(key),
+        !esp32UsbDiskFrameSettingKeys.has(key) &&
+        !esp32SleepMarkFrameSettingKeys.has(key),
     );
     expect(new Set(esp32CloudFrameSettingKeys)).toEqual(new Set(ungated));
     expect(new Set(esp32ExtendedCloudFrameSettingKeys)).toEqual(esp32ExtendedFrameSettingKeys);
@@ -404,6 +409,22 @@ describe("cloud settings push", () => {
     expect(esp32AutoRotateCloudFrameSettingsMinVersion).toBe(esp32AutoRotateFrameSettingsMinVersion);
     expect(cloudFrameSupportsEsp32AutoRotate("2026.11.16")).toBe(false);
     expect(cloudFrameSupportsEsp32AutoRotate("2026.11.17")).toBe(true);
+  });
+
+  it("gates the sleep mark on its floor", () => {
+    expect([...esp32SleepMarkFrameSettingKeys]).toEqual(["sleep_mark"]);
+    expect(esp32SleepMarkCloudFrameSettingsMinVersion).toBe(esp32SleepMarkFrameSettingsMinVersion);
+    expect(cloudFrameSupportsEsp32SleepMark("2026.12.2")).toBe(false);
+    expect(cloudFrameSupportsEsp32SleepMark("2026.12.3")).toBe(true);
+    expect(esp32CloudFrameSettingKeysForVersion("2026.12.2")).not.toContain("sleep_mark");
+    expect(esp32CloudFrameSettingKeysForVersion("2026.12.3")).toContain("sleep_mark");
+    expect(cloudFrameSettingsPayload({ sleep_mark: false }, ["sleep_mark"])).toEqual({ sleep_mark: false });
+    const esp32 = { frameosVersion: "2026.12.2", hardware: { platform: "esp32-s3", panel: "EPD_3in97" } };
+    expect(frameSettingsRefusal(esp32, { sleep_mark: false })).toEqual({
+      error: "settings_need_newer_firmware",
+      minFrameosVersion: "2026.12.3",
+    });
+    expect(frameSettingsRefusal({ ...esp32, frameosVersion: "2026.12.3" }, { sleep_mark: false })).toBeNull();
   });
 
   it("gates the USB disk's stick on its floor, an ESP32-only batch", () => {

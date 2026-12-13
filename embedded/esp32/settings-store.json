@@ -52,6 +52,7 @@
     {"field": "wake_schedule", "type": "bool", "nvs": "wake_sched", "console": "wake_schedule", "frame": "wakeSchedule", "default": "FRAMEOS_DEFAULT_WAKE_SCHEDULE", "flags": ["describe"]},
     {"field": "wake_check_sec", "type": "u32", "nvs": "wake_check", "console": "wake_check", "setting": "wake_check_seconds", "default": "FRAMEOS_DEFAULT_WAKE_CHECK_SEC", "flags": ["clamp", "floor60", "describe"]},
     {"field": "awake_after_input_sec", "type": "u32", "nvs": "awake_input", "console": "awake_input", "setting": "awake_after_input_seconds", "default": "FRAMEOS_DEFAULT_AWAKE_AFTER_INPUT_SEC", "flags": ["clamp", "describe", "report"]},
+    {"field": "sleep_mark", "type": "bool", "nvs": "sleep_mark", "console": "sleep_mark", "setting": "sleep_mark", "default": "1", "flags": ["describe", "report"]},
     {"field": "battery_pin", "type": "i8", "nvs": "batt_pin", "console": "battery_pin", "setting": "battery_pin", "default": "FRAMEOS_DEFAULT_BATTERY_PIN", "flags": ["pin", "describe"]},
     {"field": "battery_divider", "type": "milli", "nvs": "batt_div_m", "console": "battery_divider", "setting": "battery_divider", "default": "(int32_t)(FRAMEOS_DEFAULT_BATTERY_DIVIDER * 1000.0f)", "flags": ["describe"]},
     {"field": "battery_enable_pin", "type": "i8", "nvs": "batt_en", "console": "battery_enable_pin", "setting": "battery_enable_pin", "default": "FRAMEOS_DEFAULT_BATTERY_ENABLE_PIN", "flags": ["pin", "describe"]},

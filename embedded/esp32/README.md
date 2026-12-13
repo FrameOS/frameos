@@ -1195,6 +1195,13 @@ SSD1677 drives the whole panel on a partial update whatever its RAM window
 says, so every frame greyed the picture, and a spinner left it grey by its end. How
 long a tap keeps the frame up is `awake_input` below, on the frame page too.
 
+`sleep_mark` (default 1; `set sleep_mark 0`, "Sleep mark" under Power on both
+control planes and on the frame's own settings page: `sleepMark` on a backend's settings pull, `sleep_mark` on the
+cloud's `set_settings`) leaves the mark off, and the picture stays as the scene
+drew it. A tap then answers with the chirp alone: no mark, no ring in its
+place. Live: switched off while a frame sleeps under its moon, the wake that
+fetches the setting renders the scene over it instead of only checking in.
+
 `awake_input` (`awake_after_input_seconds` on the control planes, seconds, default
 300, 0 = off) keeps a deep-sleeping frame up after a press or a tap, as an awake
 frame with its interpreters and partial updates, so the next one is answered at

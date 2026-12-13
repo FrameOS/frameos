@@ -175,6 +175,9 @@ enum CloudFramesContractSource {
       "scaling_mode": {
         "since": null
       },
+      "sleep_mark": {
+        "since": "2026.12.3"
+      },
       "timezone": {
         "since": "2026.8.34"
       },
@@ -839,6 +842,9 @@ enum CloudFramesContractSource {
         "center"
       ],
       "type": "string"
+    },
+    "sleep_mark": {
+      "type": "bool"
     },
     "timezone": {
       "format": "iana_zone",

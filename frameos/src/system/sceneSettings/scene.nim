@@ -577,6 +577,9 @@ proc frameFields(self: SceneSettingsScene, info: JsonNode, autoScale: string): J
     # Only a frame that deep-sleeps: the host says so by handing it over.
     result.elems.add choiceField("awakeAfterInputSeconds", "Stay awake after a press or tap",
       $info{"awakeAfterInputSeconds"}.getInt(300), " seconds", AwakeAfterInput)
+  if section == SPower and not info{"sleepMark"}.isNil:
+    # Only a panel the moon is drawn on (an ESP32's draw_sleep_mark).
+    result.elems.add field("sleepMark", "Sleep mark", "boolean")
   if section == SClock and not info{"clock"}.isNil:
     # An ESP32's clock, set by hand where no network time reaches it.
     let clock = field("clock", "Date and time", "string")
@@ -1692,6 +1695,7 @@ proc frameList(self: SceneSettingsScene, look: Look, info, fields: JsonNode, aut
       if name == "rotate" and not look.paper: "A new rotation restarts the frame. Any rotation but 0\xc2\xb0 adds a noticeable delay to every frame of an animated scene."
       elif name == "rotate": "A new rotation restarts the frame."
       elif name == "autoRotate": "The picture turns to stand upright as the frame is turned. Rotation is how it stands when it lies flat."
+      elif name == "sleepMark": "A small moon over the picture while the frame sleeps."
       elif name == "clock" and info{"wifi", "state"}.getStr() == "connected": "Online, the clock follows network time."
       else: ""
     if note.len > 0:

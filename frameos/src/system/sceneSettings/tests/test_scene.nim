@@ -1712,6 +1712,45 @@ block the_frame_page_offers_how_long_a_tap_keeps_it_awake:
   frameSettingsApply = nil
   echo "time awake after a tap ok"
 
+block the_frame_page_turns_the_sleep_mark_off:
+  var
+    applied: seq[JsonNode]
+    mark = %true
+  frameSettingsRead = proc (): JsonNode {.nimcall, gcsafe, raises: [].} =
+    {.cast(gcsafe).}:
+      result = %*{"rotate": 0, "renderScale": 0, "version": "2026.12.3", "awakeAfterInputSeconds": 300}
+      if not mark.isNil:
+        result["sleepMark"] = mark
+  frameSettingsApply = proc (values: JsonNode) {.nimcall, gcsafe, raises: [].} =
+    {.cast(gcsafe).}: applied.add values
+  # A panel that draws the moon is e-paper, here the reTerminal Sticky's.
+  let
+    paper = FrameConfig(width: 480, height: 480, device: "waveshare.EPD_3in97", scalingMode: "cover",
+      saveAssets: %*false)
+    scene = settings.exportedScene.init(SceneSettingsId.SceneId, paper, logger, %*{})
+  scene.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather", "opened": "frame"}})
+  proc words(): string = texts(SceneSettingsScene(scene).tree(480, 800, true, "", info = frameSettingsRead()))
+  # A panel that draws no moon: Power has the time awake alone.
+  mark = nil
+  discard scene.draw()
+  scene.openSection(SPower)
+  discard scene.draw()
+  doAssert "Sleep mark" notin words() and "Stay awake after a press or tap" in words(), words()
+  # One that does has the switch under it; off and Save hands that alone over.
+  mark = %true
+  discard scene.draw()
+  doAssert "Sleep mark" in words() and "A small moon over the picture while the frame sleeps." in words(), words()
+  if previews.len > 0: scene.draw().writeFile(previews / "frame-sleep-mark.png")
+  scene.tap(regionWith(2000 + 1)) # the second field's switch
+  discard scene.draw()
+  if previews.len > 0: scene.draw().writeFile(previews / "frame-sleep-mark-off.png")
+  scene.tap(regionWith(1))
+  doAssert applied.len == 1 and applied[0] == %*{"sleepMark": false}, $applied
+  scene.send("close", %*{})
+  frameSettingsRead = nil
+  frameSettingsApply = nil
+  echo "sleep mark ok"
+
 block the_frame_page_pairs_and_forgets_bluetooth_devices:
   # An ESP32 with Bluetooth (main/fos_bt.c): a section of the frame page, its
   # row saying how many are connected; on its page the switch, the devices on

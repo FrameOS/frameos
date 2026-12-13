@@ -3244,13 +3244,15 @@ static void wake_mark_task(void *arg)
 
 void fos_client_wake_mark_begin(void)
 {
-    if (!s_sleep_mark_on_glass || !fos_display_present() || fos_display_is_lcd() ||
-        !fos_display_supports_partial() || esp_reset_reason() != ESP_RST_DEEPSLEEP) {
+    if (!fos_display_present() || fos_display_is_lcd() || !fos_display_supports_partial() ||
+        esp_reset_reason() != ESP_RST_DEEPSLEEP) {
         return;
     }
     esp_sleep_wakeup_cause_t cause = esp_sleep_get_wakeup_cause();
     if (cause != ESP_SLEEP_WAKEUP_EXT0 && cause != ESP_SLEEP_WAKEUP_EXT1 && cause != ESP_SLEEP_WAKEUP_GPIO) return;
     if (fos_config()->touch_beep) fos_buzzer_loading_begin(); /* ends with the first render */
+    /* No moon to turn into a ring (`sleep_mark` off): the chirp alone. */
+    if (!s_sleep_mark_on_glass) return;
     s_wake_mark_done = xSemaphoreCreateBinary();
     if (!s_wake_mark_done) return;
     s_wake_mark_stop = false;
@@ -3459,12 +3461,13 @@ static void draw_voice_progress(void)
  * is asleep (a tap or a key wakes it), not frozen. Once a picture: a check-in
  * wake that drew nothing finds it on the glass still. E-paper with a fast
  * waveform only: an LCD goes dark asleep, and a classic panel's full refresh
- * (20 s on a Spectra) is too dear for a mark. Render task. */
+ * (20 s on a Spectra) is too dear for a mark. Never with `sleep_mark` off.
+ * Render task. */
 static void draw_sleep_mark(void)
 {
     wake_mark_stop();
-    if (s_sleep_mark_on_glass || !fos_display_present() || fos_display_is_lcd() ||
-        !fos_display_supports_partial() || !s_snapshot_lock) {
+    if (!fos_config()->sleep_mark || s_sleep_mark_on_glass || !fos_display_present() ||
+        fos_display_is_lcd() || !fos_display_supports_partial() || !s_snapshot_lock) {
         return;
     }
     const char *status = "no-snapshot";
@@ -5042,6 +5045,11 @@ static void client_task(void *arg)
         }
         /* A local network access code to show, or one to take off the panel. */
         if (lan_access_panel_changed()) {
+            force_render = true;
+        }
+        /* The sleep mark switched off with the moon still on the glass: a
+         * check-in wake draws the scene over it, not the render hours on. */
+        if (s_sleep_mark_on_glass && !config->sleep_mark) {
             force_render = true;
         }
         /* A wake up to a minute early renders: the deep-sleep timer runs
