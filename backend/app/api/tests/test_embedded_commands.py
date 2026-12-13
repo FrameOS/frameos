@@ -801,3 +801,27 @@ async def test_the_frame_page_time_awake_lands_in_device_config(_pub, async_clie
     await process_log(db, redis, frame, {'event': 'settings:frame', 'origin': 'panel', 'awakeAfterInputSeconds': 300})
     db.refresh(frame)
     assert frame.device_config == {"hardwarePreset": "seeed_reterminal_sticky"}
+
+
+@pytest.mark.asyncio
+@patch("app.models.log.publish_message", new_callable=AsyncMock)
+async def test_the_frame_page_sleep_mark_lands_in_device_config(_pub, async_client, db, redis):
+    frame = await _embedded_frame(async_client, db)
+    frame.device_config = {"hardwarePreset": "seeed_reterminal_sticky", "sleep_mark": True}
+    db.commit()
+    await process_log(db, redis, frame, {
+        'event': 'settings:frame', 'source': 'esp32', 'origin': 'panel', 'changes': 'sleepMark', 'sleepMark': False,
+    })
+    db.refresh(frame)
+    assert frame.device_config == {"hardwarePreset": "seeed_reterminal_sticky", "sleepMark": False}
+    # Not a bool, or from anyone but the page: nothing.
+    await process_log(db, redis, frame, {'event': 'settings:frame', 'origin': 'panel', 'sleepMark': 'on'})
+    await process_log(db, redis, frame, {'event': 'settings:frame', 'origin': 'scene', 'sleepMark': True})
+    db.refresh(frame)
+    assert frame.device_config["sleepMark"] is False
+    # The default on a frame that never had one changes nothing either.
+    frame.device_config = {"hardwarePreset": "seeed_reterminal_sticky"}
+    db.commit()
+    await process_log(db, redis, frame, {'event': 'settings:frame', 'origin': 'panel', 'sleepMark': True})
+    db.refresh(frame)
+    assert frame.device_config == {"hardwarePreset": "seeed_reterminal_sticky"}

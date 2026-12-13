@@ -816,6 +816,9 @@ const reportedFrameSettings: ReadonlyArray<readonly [string, string, unknown]> =
   // How long a tap keeps a deep-sleeping ESP32 up, set on the frame page too
   // (the firmware's default, 300 s).
   ["awakeAfterInputSeconds", "awake_after_input_seconds", 300],
+  // The moon over a sleeping frame's picture (2026.12.3), set on the frame
+  // page too.
+  ["sleepMark", "sleep_mark", true],
   // The glass's brightness (2026.11.16), set on the frame page too.
   ["brightness", "brightness", 100],
   // Auto-rotate (2026.11.17), set on the frame page too.

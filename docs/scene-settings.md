@@ -150,8 +150,8 @@ runtime; a JS app the owner lets have them reads and uses the same three
 
 | Hook | What |
 |---|---|
-| `frameSettingsRead` | on every render: nil when the host offers no page (a plane's render of a board) or the frame's control plane turned it off (below); else `wifi` (`state`: connected, connecting, notFound, auth, hotspot, unset, off; `ssid`, `hotspot`, `rssi`, `ip`, `networks` in range, `scanning`, `password`: one is saved; absent: no Wi-Fi to set here), `rotate`, `renderScale`, `managedBy`, `version`, `actions` (what the page may offer besides Render again and Reboot: `restart` on a Pi; `linkCloud` and `adopt`, below), `cloudLink` (`code`, `uri`) and `adopt` (`address`, `seconds`) while a link is under way, `note` (what the last Save could not do), `clickSounds` (`silent`, `normal`: only on a frame that makes sounds), `awakeAfterInputSeconds` (0 to 3600: only on a frame that deep-sleeps), `brightness` (5 to 100: only where the glass can dim), `frontlight` and `frontlightWarmth` (0 to 100: only on a frontlit e-paper), and on an ESP32 `clock` and `updateState` (0 idle, 1 checking, 2 current, 3 available, 4 failed, 5 installing; `fos_ota_check_t`) with `updateVersion`, and on an S3 `bluetooth` (`on`, `ready`, `pairing`, `devices`: each bond's `address`, `name`, `keyboard`, `mouse`, `connected`; while pairing `found`: each new device heard, `address`, `name`, `keyboard`, `mouse`, `connecting`; absent: no Bluetooth in the image); `about`, what the frame is (below, "About") |
-| `frameSettingsApply` | Save: what changed, `wifiSsid` with `wifiPassword`, `rotate`, `renderScale`, `clickSounds`, `awakeAfterInputSeconds`, `frontlight`, `frontlightWarmth`, `clock`, `bluetooth`; and with no Save, `brightness` as it moves (`live: true` while a finger drags it: set, not kept) |
+| `frameSettingsRead` | on every render: nil when the host offers no page (a plane's render of a board) or the frame's control plane turned it off (below); else `wifi` (`state`: connected, connecting, notFound, auth, hotspot, unset, off; `ssid`, `hotspot`, `rssi`, `ip`, `networks` in range, `scanning`, `password`: one is saved; absent: no Wi-Fi to set here), `rotate`, `renderScale`, `managedBy`, `version`, `actions` (what the page may offer besides Render again and Reboot: `restart` on a Pi; `linkCloud` and `adopt`, below), `cloudLink` (`code`, `uri`) and `adopt` (`address`, `seconds`) while a link is under way, `note` (what the last Save could not do), `clickSounds` (`silent`, `normal`: only on a frame that makes sounds), `awakeAfterInputSeconds` (0 to 3600: only on a frame that deep-sleeps), `sleepMark` (only on one of those whose panel draws the moon), `brightness` (5 to 100: only where the glass can dim), `frontlight` and `frontlightWarmth` (0 to 100: only on a frontlit e-paper), and on an ESP32 `clock` and `updateState` (0 idle, 1 checking, 2 current, 3 available, 4 failed, 5 installing; `fos_ota_check_t`) with `updateVersion`, and on an S3 `bluetooth` (`on`, `ready`, `pairing`, `devices`: each bond's `address`, `name`, `keyboard`, `mouse`, `connected`; while pairing `found`: each new device heard, `address`, `name`, `keyboard`, `mouse`, `connecting`; absent: no Bluetooth in the image); `about`, what the frame is (below, "About") |
+| `frameSettingsApply` | Save: what changed, `wifiSsid` with `wifiPassword`, `rotate`, `renderScale`, `clickSounds`, `awakeAfterInputSeconds`, `sleepMark`, `frontlight`, `frontlightWarmth`, `clock`, `bluetooth`; and with no Save, `brightness` as it moves (`live: true` while a finger drags it: set, not kept) |
 | `frameSettingsAction` | `open` and `close` as the page comes and goes, `scan`, `checkUpdate`, `installUpdate`, `linkCloud`, `adopt`, `cancelLink`, `btPair` / `btStop` (a minute of pairing), `btConnect <address>` (pair with one found), `btForget <address>` |
 
 The page is for somebody at the frame. A key or a tap that came in over the
@@ -258,6 +258,10 @@ What the sections hold:
   30 minutes; `AwakeAfterInput` in the scene) and the frame's own value when
   it is none of them. Live, no restart; NVS `awake_input`, default 300 s; the
   console's `set awake_input <seconds>`.
+- **Sleep mark** (the same frames, where the panel is an e-paper with a
+  partial waveform: the only ones that draw it): the small moon over the
+  picture while the frame sleeps, on or off. Live, from the next sleep; NVS
+  `sleep_mark`, on by default; the console's `set sleep_mark 0`.
 - **Date and time** (an ESP32): the frame's clock in its own time zone, as
   YYYY-MM-DD HH:MM. Saved to the system clock and the board's battery clock
   where it has one. A frame that reaches the internet goes back to network time
@@ -598,6 +602,10 @@ replaces it.
   row's `device_config` (`awakeAfterInputSeconds`, which its settings pull
   sends back), the cloud as `awake_after_input_seconds`; 300 is the default
   neither writes.
+- **Sleep mark: the plane adopts it** the same way: `"sleepMark": false` on
+  the `settings:frame` line and `hardware.sleepMark`; a backend's
+  `device_config.sleepMark`, the cloud's `sleep_mark`, on the default neither
+  writes.
 - **Brightness: the plane adopts it** on an ESP32 the same way: the
   `settings:frame` line carries `"brightness": 40` when it was kept, and the
   hardware report `hardware.brightness`. A backend keeps it in the row's

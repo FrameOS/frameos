@@ -1196,7 +1196,7 @@ says, so every frame greyed the picture, and a spinner left it grey by its end. 
 long a tap keeps the frame up is `awake_input` below, on the frame page too.
 
 `sleep_mark` (default 1; `set sleep_mark 0`, "Sleep mark" under Power on both
-control planes: `sleepMark` on a backend's settings pull, `sleep_mark` on the
+control planes and on the frame's own settings page: `sleepMark` on a backend's settings pull, `sleep_mark` on the
 cloud's `set_settings`) leaves the mark off, and the picture stays as the scene
 drew it. A tap then answers with the chirp alone: no mark, no ring in its
 place. Live: switched off while a frame sleeps under its moon, the wake that

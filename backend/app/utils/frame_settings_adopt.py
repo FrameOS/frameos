@@ -6,7 +6,8 @@ the rotation and the render scale on the device, and says so in one log line:
 1.5, ...}` (the ESP32's fos_frame_settings.c, the Pi's
 frame_settings_linux.nim), and on a board that has them the sounds of a tap
 and a press (`clickSounds`, the row's device_config) and, on one that deep-sleeps, how long a
-tap keeps it up (`awakeAfterInputSeconds`, device_config too) and, where the glass can dim, its
+tap keeps it up (`awakeAfterInputSeconds`, device_config too) and whether a moon shows while it
+sleeps (`sleepMark`, device_config too) and, where the glass can dim, its
 `brightness` (device_config too) and, on a board with an accelerometer, auto-rotate
 (`autoRotate`, device_config too). The row takes them, so the next deploy keeps what
 the person chose, and so does the deploy baseline, so the drawer does not offer
@@ -73,6 +74,11 @@ def panel_settings_changes(frame: Frame, log: dict[str, Any]) -> dict[str, Any]:
     if awake is not None and awake != (AWAKE_AFTER_INPUT_DEFAULT if held_awake is None else held_awake):
         config.pop("awake_after_input_seconds", None)
         config["awakeAfterInputSeconds"] = awake
+    mark = log.get("sleepMark")
+    held_mark = device_config.get("sleepMark", device_config.get("sleep_mark"))
+    if isinstance(mark, bool) and mark != (held_mark is not False):
+        config.pop("sleep_mark", None)
+        config["sleepMark"] = mark
     bright = log.get("brightness")
     held_bright = device_config.get("brightness")
     if (isinstance(bright, int) and not isinstance(bright, bool) and 5 <= bright <= 100
