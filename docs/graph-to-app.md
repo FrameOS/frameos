@@ -524,7 +524,8 @@ Every built-in node is written but one. **A web page
 frame, no app has one, and nothing replaces it (docs/retired-apps.md "An app
 that goes without a replacement"). Its Nim app left with the graph's runtime,
 so **a scene that has it does not run on this runtime**: it does not start
-and says which node ("A graph that starts"). Of the 83 graphs of
+and says which node ("A graph that starts"), as the 2026.12.4 release notice
+tells owners (docs/release-notices/2026.12.4.md). Of the 83 graphs of
 `e2e/scenes` and the 41 sample graphs there were at main 762d3d34e, all but
 the Chromium Screenshot sample's are written: 123 of 124. That sample is gone
 (#1341); the samples that are graphs (docs/scene-apps.md "The samples") are

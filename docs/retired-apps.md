@@ -125,7 +125,9 @@ picker, the system apps page, the scene AIs' and both MCP servers' app lists
 `searchApps`). A scene that has it keeps working, draws in the editor and
 passes the linter, because whatever looks a keyword up still reads the whole
 list. Its samples go in the same change, and `docs/release-notices/` tells the
-owners. `data/chromiumScreenshot` is one, since 2026.12.4.
+owners. `data/chromiumScreenshot` went faster, the owner's call: taken off
+offer and out of the runtime in the same release, 2026.12.4, where a scene
+that has it no longer starts (docs/graph-to-app.md "What is not written").
 
 ## Adding an entry
 
