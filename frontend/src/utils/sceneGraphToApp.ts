@@ -107,6 +107,11 @@ export const enter = (a, c) => {
   pass++
 }
 const said = (e) => (e && e.message) || String(e)
+// What a node threw and the render goes on without: the error itself, whose
+// stack names the node (value_3, flow_7) for the editor's mark on it
+// (frameRuntimeErrors.ts). Its words alone to a runtime that writes an error
+// as JSON (2026.12.3).
+const tell = (e) => api.error(e instanceof Error ? Object.assign(e, { toJSON: () => said(e) }) : said(e))
 `,
   },
   typed: {
@@ -337,7 +342,7 @@ export const inline = (f) => {
   try {
     return f(app.state, {}, context)
   } catch (e) {
-    api.error(said(e))
+    tell(e)
     return null
   }
 }
@@ -352,7 +357,7 @@ export const code = (type, f, args) => {
     const v = f(app.state, args, context)
     return typed(type, v === undefined ? null : v)
   } catch (e) {
-    api.error(said(e))
+    tell(e)
     return zero(type)
   }
 }
@@ -493,7 +498,7 @@ export const render = (a, c, flows) => {
     rendering--
   }
   if (failed && picture == null) throw failed
-  if (failed) api.error(said(failed))
+  if (failed) tell(failed)
   return picture ?? api.canvas()
 }
 `,
@@ -518,7 +523,7 @@ export const render = (a, c, flows) => {
     rendering--
   }
   if (failed && !canvas && !ui.length) throw failed
-  if (failed) api.error(said(failed))
+  if (failed) tell(failed)
   const all = ui
   ui = []
   // What waited is the render's picture, over the canvas where something was drawn there.
@@ -1279,7 +1284,7 @@ export const step = (work) => {
   try {
     return work()
   } catch (e) {
-    api.error(said(e))
+    tell(e)
   }
 }
 `,
@@ -1316,7 +1321,7 @@ export const listen = (flow) => {
   try {
     flow()
   } catch (e) {
-    api.error(said(e))
+    tell(e)
   }
 }
 // An event node's filters against the payload (values.nim eventPayloadValueMatches).

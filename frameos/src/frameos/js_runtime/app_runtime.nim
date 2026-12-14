@@ -722,8 +722,22 @@ proc jsAppLogMessage(payload: JsonNode): string =
     parts.add(if arg.kind == JString: arg.getStr() else: $arg)
   parts.join(" ")
 
+proc logJsStack(runtime: JsAppRuntime, owner: AppRoot, message, stack: string) =
+  ## Where an app's error came from, beside the line that says it. The editor
+  ## reads a diagram's failing node off the stack (frameRuntimeErrors.ts).
+  if stack.len > 0:
+    frameos_apps.log(owner, %*{
+      "event": "jsApp:error",
+      "sceneId": owner.scene.id.string,
+      "nodeId": owner.nodeId.int,
+      "nodeName": owner.nodeName,
+      "error": message,
+      "stack": runtime.appText(stack)
+    })
+
 proc jsAppLog(ctx: ptr JSContext, level: JSValue, args: JSValue): JSValue {.nimcall.} =
-  ## `frameos.log(...args)` and friends: the arguments, as an array.
+  ## `frameos.log(...args)` and friends: the arguments, as an array. An Error
+  ## alone (`frameos.error(e)`) is its words, and its stack beside them.
   let e = env(ctx)
   if e == nil:
     return jsUndefSentinel(ctx)
@@ -743,7 +757,15 @@ proc jsAppLog(ctx: ptr JSContext, level: JSValue, args: JSValue): JSValue {.nimc
       # console.warn: a log line that says so, since the logger has no level of its own for it.
       let prefix = if lvl == "warn": "warning: " else: ""
       if lvl == "error":
-        frameos_apps.logError(e.owner, jsAppLogMessage(payload))
+        let thrown = JS_GetPropertyUint32(ctx, args, 0)
+        if payload.len == 1 and JS_IsError(ctx, thrown) != 0:
+          discard JS_Throw(ctx, thrown) # what jsExceptionDetails reads, and takes back
+          let (message, stack) = jsExceptionDetails(ctx)
+          frameos_apps.logError(e.owner, e.runtime.appText(message))
+          e.runtime.logJsStack(e.owner, message, stack)
+        else:
+          JS_FreeValue(ctx, thrown)
+          frameos_apps.logError(e.owner, jsAppLogMessage(payload))
       else:
         frameos_apps.log(e.owner, prefix & jsAppLogMessage(payload))
   except CatchableError:
@@ -6266,13 +6288,7 @@ proc raiseJsFailure(runtime: JsAppRuntime, owner: AppRoot, fnName: string,
   ## JsAppError.
   let message = runtime.appText(details.message)
   frameos_apps.logError(owner, &"JS app {fnName} failed: " & message)
-  if details.stack.len > 0:
-    frameos_apps.log(owner, %*{
-      "event": "jsApp:error",
-      "nodeId": owner.nodeId.int,
-      "nodeName": owner.nodeName,
-      "stack": runtime.appText(details.stack)
-    })
+  runtime.logJsStack(owner, message, details.stack)
   raise newException(JsAppError, message)
 
 proc readTree(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, context: ExecutionContext,

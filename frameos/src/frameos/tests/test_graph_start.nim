@@ -106,6 +106,67 @@ suite "a graph when it starts":
     check errors(store.entries).len > 0
     check scene.state{"bucket"}.getStr() == ""
 
+  test "an error names the diagram's node in its stack, for the editor's mark on it":
+    # What frontend/src/utils/frameRuntimeErrors.ts reads, and the lines its
+    # test (frame-runtime-errors.test.ts) has: the function of the node
+    # (`value_3`: the third of the scene), the folder of its app.
+    proc wire(a, b, field: string): JsonNode =
+      %*{"id": a & ">" & b, "source": a, "sourceHandle": "fieldOutput", "target": b, "targetHandle": "fieldInput/" & field}
+    proc image(placement: string): JsonNode =
+      %*{"id": "image", "type": "app", "data": {"keyword": "render/image", "config": {"placement": placement}}}
+    let photo = parseJson("""{"id": "photo", "type": "app", "data": {"keyword": "photo app", "config": {}}}""")
+    let scenes = %*[
+      graph("tests/graph-start/app-throws", %*[parseJson(RenderEvent), image("cover"), photo, parseJson(SetBucket)],
+        %*[flow("render", "image"), wire("photo", "image", "image"), flow("image", "set")]),
+      graph("tests/graph-start/code-throws", %*[parseJson(RenderEvent), parseJson(SetBucket),
+        {"id": "bad", "type": "code", "data": {"codeJS": "nothing.here", "codeArgs": [], "codeOutputs": [
+          {"name": "value", "type": "string"}]}}],
+        %*[flow("render", "set"), wire("bad", "set", "valueString")]),
+      graph("tests/graph-start/exact", %*[parseJson(RenderEvent), image("stretch"), photo],
+        %*[flow("render", "image"), wire("photo", "image", "image")])]
+    for scene in scenes:
+      scene["apps"] = %*{"photo app": {"name": "Photo app", "category": "data", "sources": {
+        "app.ts": "export function get(app) {\n  throw new Error('no key')\n}\n" &
+          "export function onEvent() {\n  throw new Error('no button')\n}\n",
+        "config.json": $(%*{"name": "Photo app", "category": "data", "events": ["button"], "fields": [],
+          "output": [{"name": "image", "type": "image"}]})}}}
+    upload(scenes)
+
+    proc said(id: string): seq[tuple[error, stack: string]] =
+      ## The scene's errors with a stack: of a render, then of a button.
+      let store = LogStore()
+      let scene = init(id.SceneId, testConfig(), storeLogger(store), %*{})
+      discard renderOnce(scene)
+      var context = ExecutionContext(scene: scene, event: "button", payload: %*{"action": "press"}, hasImage: false,
+        loopIndex: 0, loopKey: ".", nextSleep: 0.0)
+      scene.runEvent(context)
+      for entry in store.entries:
+        if entry{"event"}.getStr().endsWith(":jsApp:error"):
+          check entry{"sceneId"}.getStr() == id
+          result.add (entry{"error"}.getStr(), entry{"stack"}.getStr())
+
+    let thrown = said("tests/graph-start/app-throws")
+    check thrown.len == 2
+    check thrown[0].error == "no key"
+    check "at get (apps/photo_app/app.ts:2:" in thrown[0].stack
+    check "at value_3 (app.ts:" in thrown[0].stack
+    check thrown[0].stack.find("value_3 (app.ts:") < thrown[0].stack.find("flow_2 (app.ts:")
+    check thrown[1].error == "no button"
+    check "at onEvent (apps/photo_app/app.ts:5:" in thrown[1].stack
+    check "value_" notin thrown[1].stack and "flow_" notin thrown[1].stack
+
+    # A code node's error is caught (its value is its type's zero): said all the same.
+    let caught = said("tests/graph-start/code-throws")
+    check caught.len == 1
+    check caught[0].error == "'nothing' is not defined"
+    check "at code_3 (app.ts:" in caught[0].stack
+
+    # Exactly one app: it runs as it is, with nothing of a graph around it.
+    let exact = said("tests/graph-start/exact")
+    check exact.len == 2
+    check "at get (app.ts:2:" in exact[0].stack
+    check "graph.ts" notin exact[0].stack
+
   test "in a list its host reads again whole, it is written from its own text":
     # The wasm runtime's scenes (sfHost): their apps' files are read again from
     # the payload, which is the list. The converter was handed that list and

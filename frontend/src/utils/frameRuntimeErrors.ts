@@ -1,6 +1,6 @@
 import type { FrameScene, LogType } from '../types'
 import { publicSceneId, sceneIdsRefer } from './systemScenes'
-import { sceneNodes, sceneEdges } from './sceneApp'
+import { SCENE_APP_FIRST_RUNTIME, sceneAppKey, sceneNodes, sceneEdges } from './sceneApp'
 
 export interface RuntimeNodeError {
   event: string
@@ -58,7 +58,8 @@ function isRuntimeNodeErrorEvent(event: unknown): event is string {
   if (typeof event !== 'string') {
     return false
   }
-  if (event === 'runEventInterpreted:error' || event === 'jsApp:error') {
+  // An app's line carries its name: `log:<app>:jsApp:error`.
+  if (event === 'runEventInterpreted:error' || /(^|:)jsApp:error$/.test(event)) {
     return true
   }
   return event.startsWith('interpreter:') && event.toLowerCase().includes('error')
@@ -140,10 +141,48 @@ function buildRuntimeNodeMaps(scenes: FrameScene[]): Record<string, Record<numbe
   return builder.maps
 }
 
+/** Whether a frame runs a diagram as the app written of it (docs/graph-to-app.md). One that never said its version is taken for a current one. */
+function runsDiagramsAsApps(frameosVersion: string | null | undefined): boolean {
+  const numbers = (version: string): number[] => (version.match(/\d+/g) ?? []).slice(0, 3).map(Number)
+  const runs = numbers(frameosVersion ?? '')
+  const first = numbers(SCENE_APP_FIRST_RUNTIME)
+  const differs = first.findIndex((part, index) => runs[index] !== part)
+  return runs.length < 3 || differs < 0 || runs[differs] > first[differs]
+}
+
+/**
+ * The node of a diagram an error of its app came from, by the error's stack:
+ * the innermost of the functions the converter writes a node (`value_3`,
+ * `flow_7`: the node's place in the scene, from 1), else the module of the
+ * app it is in. A diagram that is exactly one app runs as that app, with
+ * neither: there it is the node that runs it.
+ */
+function diagramNodeOfStack(scene: FrameScene, stack: unknown): string | null {
+  if (typeof stack !== 'string' || !stack.trim()) {
+    return null
+  }
+  const nodes = sceneNodes(scene)
+  const place = /\b(?:value|flow|code)_(\d+) \(app\.tsx?:/.exec(stack)
+  if (place) {
+    return nodes[Number(place[1]) - 1]?.id ?? null
+  }
+  const keywordOf = (node: { data: unknown }): string => (node.data as { keyword?: string } | undefined)?.keyword ?? ''
+  const own = nodes.filter((node) => node.type === 'app' && scene.apps?.[keywordOf(node)])
+  const folder = /\bapps\/([^/]+)\//.exec(stack)?.[1]
+  if (!folder) {
+    return own.length === 1 && !/\bgraph\.ts:/.test(stack) ? own[0].id : null
+  }
+  // A folder is named after its app's keyword, `_2` on when a second node has a module of its own.
+  const plain = (text: string): string => text.replace(/[^A-Za-z0-9]/g, '').toLowerCase()
+  const runs = own.filter((node) => [folder, folder.replace(/_\d+$/, '')].some((name) => plain(name) === plain(keywordOf(node))))
+  return runs.length === 1 ? runs[0].id : null
+}
+
 export function runtimeNodeErrorsByNodeId(
   logs: LogType[],
   scenes: FrameScene[],
-  sceneId: string
+  sceneId: string,
+  frameosVersion?: string | null
 ): Record<string, RuntimeNodeError> {
   const scene = scenes.find((candidate) => candidate.id === sceneId)
   if (!scene) {
@@ -151,6 +190,8 @@ export function runtimeNodeErrorsByNodeId(
   }
 
   const nodeIds = new Set(sceneNodes(scene).map((node) => node.id))
+  // The numbers in a written app's lines are of the nodes that app stands for: none of them is the diagram's.
+  const ranAsApp = runsDiagramsAsApps(frameosVersion) && !sceneAppKey(scene)
   const runtimeNodeMaps = buildRuntimeNodeMaps(scenes)
   const errors: Record<string, RuntimeNodeError> = {}
   const start = Math.max(0, logs.length - RECENT_RUNTIME_ERROR_LOG_LIMIT)
@@ -172,7 +213,12 @@ export function runtimeNodeErrorsByNodeId(
       runtimeNodeId !== null
         ? (runtimeNodeMaps[publicSceneId(runtimeSceneId)]?.[runtimeNodeId] ?? valueAsId(payload.nodeId))
         : valueAsId(payload.nodeId)
-    const nodeId = explicitNodeId && nodeIds.has(explicitNodeId) ? explicitNodeId : fallbackNodeId
+    const nodeId =
+      explicitNodeId && nodeIds.has(explicitNodeId)
+        ? explicitNodeId
+        : ranAsApp
+        ? diagramNodeOfStack(scene, payload.stack)
+        : fallbackNodeId
     if (!nodeId || !nodeIds.has(nodeId) || errors[nodeId]) {
       continue
     }

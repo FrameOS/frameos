@@ -683,6 +683,18 @@ side by side until the graph's runtime left; the numbers are from then.
   program's own events (`interpreter:setField:error`,
   `runEvent:noListenerMatched`, a node id on a code node's console) are not
   made.
+- **The node an error is marked on** in the editor
+  (`frontend/src/utils/frameRuntimeErrors.ts`) is the one that failed, where
+  the graph marked the one it was wired into. The app's lines number the
+  app's own nodes, so for a frame that runs diagrams as apps the numbers are
+  not read: the node is the innermost function of the diagram in the error's
+  stack (`value_3`, `flow_7`, `code_3`: its place in the scene, from 1), or
+  the app whose folder it is in. So a function the converter writes for a
+  node keeps that name, and what a helper catches it hands to
+  `frameos.error` whole (`tell`), which logs the stack beside the words. A
+  2026.12.3 frame logs the words alone and nothing is marked. Code that does
+  not compile marks nothing either: the app has no function to name, and the
+  whole scene says why it did not start.
 - **A node's cache** goes when the scene's interpreter goes (a frame that
   sleeps deeply starts each render without it, as it started without the
   program's; a frame that stays awake loses it when memory runs so short

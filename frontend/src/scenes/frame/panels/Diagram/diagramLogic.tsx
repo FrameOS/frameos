@@ -1200,7 +1200,13 @@ export const diagramLogic = kea<diagramLogicType>([
         logs: diagramLogicValues['logs'],
         editingFrame: diagramLogicValues['editingFrame'],
         sceneId: diagramLogicValues['sceneId']
-      ) => runtimeNodeErrorsByNodeId(logs, editingFrame?.scenes ?? [], sceneId),
+      ) =>
+        runtimeNodeErrorsByNodeId(
+          logs,
+          editingFrame?.scenes ?? [],
+          sceneId,
+          editingFrame?.frameos_version ?? editingFrame?.last_successful_deploy?.frameos_version
+        ),
       { resultEqualityCheck: equal },
     ],
     canUndo: [(s) => [s.history], (history: diagramLogicValues['history']) => history.past.length > 1],
