@@ -194,7 +194,7 @@
   nodes. **Which samples are one app** (the doc's "The samples"): only one
   that is a single app already, a `render` event, one app of its own,
   `render/image`, and at most state nodes handing it the scene's fields (108
-  of 169). More than one app, a built-in app beside it, a code node, an
+  of 168). More than one app, a built-in app beside it, a code node, an
   event's flow or a node's cache, and it stays a diagram: as one app it
   loses the settings of its nodes (an agenda's colors, a calendar's search)
   and writes again in JavaScript what nodes do. 60 such rewrites were made
