@@ -14,6 +14,8 @@
 #include <string.h>
 
 #include "esp_heap_caps.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "quickjs/quickjs.h"
 #include "fos_qjs_glue.h"
 
@@ -24,9 +26,19 @@
 // from starving pixie's framebuffers (8MB PSRAM total on the XIAO ESP32-S3).
 #define FOS_JS_MEMORY_LIMIT (4 * 1024 * 1024)
 
-// The render task stack is 48KB (fos_client.c); leave headroom for the Nim
-// and pixie frames beneath the interpreter.
-#define FOS_JS_STACK_SIZE (20 * 1024)
+// Where JavaScript stops, counted from the END of the render task's stack
+// (40 KB, fos_client.c) and not from where its runtime was made, which is
+// however far down the first scene's start was: 4 to 7 KB, measured. A scene in
+// a layout starts 5 KB further down than the same scene alone. A fixed 20 KB from there refused to
+// compile the Agenda sample in a layout ("SyntaxError: stack overflow",
+// 2026.12.3, 144 bytes over) with 16 KB of the stack never used
+// (docs/esp32-memory.md "Where JavaScript stops").
+//
+// Running: what the natives a script calls (a fetch's TLS, a picture drawn)
+// have below it, as much as 2026.12.2 left them.
+#define FOS_JS_STACK_RESERVE_RUN (13 * 1024)
+// Compiling: the parser calls the allocator and nothing else.
+#define FOS_JS_STACK_RESERVE_COMPILE (6 * 1024)
 
 static void *fos_js_alloc(size_t size)
 {
@@ -190,13 +202,22 @@ static const JSMallocFunctions fos_js_malloc_funcs = {
     .js_malloc_usable_size = fos_js_usable_size,
 };
 
+void fos_js_stack_for(struct JSRuntime *rt, bool compile)
+{
+    uintptr_t here = (uintptr_t)__builtin_frame_address(0);
+    uintptr_t stop = (uintptr_t)pxTaskGetStackStart(NULL) +
+                     (compile ? FOS_JS_STACK_RESERVE_COMPILE : FOS_JS_STACK_RESERVE_RUN);
+    JS_UpdateStackTop(rt);
+    JS_SetMaxStackSize(rt, here > stop ? here - stop : 1); /* 0 is no limit */
+}
+
 struct JSRuntime *fos_js_new_runtime_accounted(fos_js_runtime_account_t *account)
 {
     JSRuntime *rt = JS_NewRuntime2(&fos_js_malloc_funcs, account);
     if (rt == NULL)
         return NULL;
     JS_SetMemoryLimit(rt, FOS_JS_MEMORY_LIMIT);
-    JS_SetMaxStackSize(rt, FOS_JS_STACK_SIZE);
+    fos_js_stack_for(rt, false);
     return rt;
 }
 

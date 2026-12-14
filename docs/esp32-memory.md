@@ -363,8 +363,8 @@ Browser's own (its app files, host-checked with the scene run as an ESP32: a
   collects nothing first. A plain function, and the heap stays at the live
   1.6 MB. Big text held by a recursive closure is the pattern to avoid in a
   JS app on an ESP32.
-- **The JS stack is 20 KB** (`FOS_JS_STACK_SIZE`), and every walk of a page
-  is a call a level: GitHub's boxes nest 26 deep (12 once plain wrappers
+- **The JS stack is what the render task's leaves** (20 KB until 2026.12.3,
+  "Where JavaScript stops" below), and every walk of a page is a call a level: GitHub's boxes nest 26 deep (12 once plain wrappers
   go), against Hacker News's 10. The Browser lays out no box deeper than 14
   on an ESP32 (`maxNest`: a block past it is lines of the box it is in).
 - **A piece of a page is one JS string**, two bytes a character once one is
@@ -880,6 +880,47 @@ get smaller under the rule. What would make the servers' stacks smaller is
 the put itself: it parses the scene and writes its slot on the server's
 task (`fos_scenes_put`), and its frames, not the handler's, are the 2.7 KB
 above the status page's 4.6 KB.
+### Where JavaScript stops (2026-12-15)
+
+QuickJS refuses to go further down a stack than it is told. Until 2026.12.3
+that was 20 KB from where the runtime was made, which is however far down the
+first scene's start was. A user's Agenda in a layout then drew
+`SyntaxError: stack overflow` in place of the calendar after the update to
+2026.12.3. Measured on an E1002 (8 MB, one shared runtime), the Agenda sample in
+the reTerminal Sticky layout, bytes from where the runtime was made:
+
+| | 2026.12.2 | 2026.12.3 |
+| --- | ---: | ---: |
+| its app starts to compile, the scene alone | 3,024 | 3,184 |
+| the same in the layout (the layout's render is above it) | 8,144 | 8,304 |
+| the compile itself, the parser's recursion | 12,320 | 12,320 |
+| reached in the layout, of the 20,480 allowed | 20,464 | **20,624** |
+| the task's stack left below that | 13,356 | 16,108 |
+
+The 160 bytes are two bigger frames on the way to the compile (`ensureReady`
++96, `invoke` +64), and 16 bytes had been the whole margin. The Agenda's
+`app.tsx` compiles deepest of the repo's 224 apps; in a split in a layout, a
+few KB further down, Word guess (the fourth) failed as well.
+
+So the limit is counted from the END of the task's stack now
+(`fos_js_stack_for`, `fos_qjs_glue.c`), and there are two:
+
+- **Running code stops 13 KB above it**: what 2026.12.2 left the natives a
+  script calls. Runaway recursion that makes an HTTPS request from the deepest
+  call that can make one leaves 7.3 KB, one that draws an SVG with a gradient
+  in a half-clear group 5.0 KB: no less than 13.
+- **A compile stops 6 KB above it** (`burrito.compileStack`, around every
+  `JS_Eval` that parses scene code): the parser calls the allocator and
+  nothing else. 3,000 nested parentheses end in the same `stack overflow`
+  error on the panel, with 4.9 KB left.
+
+The Agenda in a split in the layout leaves 10.3 KB. `renderStackFreeBytes` in
+the metrics is the number to watch; the bench's `layouts` suite draws these
+scenes on every board, as graphs. A layout that is one app
+(docs/scene-apps.md) has no program above it and takes less of the stack: the
+Agenda in the Sticky layout as the samples write it since #1316 draws on
+2026.12.3 too. A frame keeps the graph it was given.
+
 ### The cloud task's enrollment (2026-11-28)
 
 The one path the table above did not measure overflowed: a reTerminal E1004

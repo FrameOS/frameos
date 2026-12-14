@@ -1845,8 +1845,8 @@ proc snippetStaysInside(ctx: ptr JSContext, snippet: string, message: var string
   if plain:
     return true # `state.title`: no bracket, quote or comment to ask about
   let text = "\"use strict\";[\n" & snippet & "\n]"
-  let compiled = JS_Eval(ctx, text.cstring, text.len.csize_t, SnippetCheckFile,
-    (JS_EVAL_TYPE_GLOBAL or JS_EVAL_FLAG_COMPILE_ONLY or snippetEvalFlags).cint)
+  let compiled = compileStack(ctx, JS_Eval(ctx, text.cstring, text.len.csize_t, SnippetCheckFile,
+    (JS_EVAL_TYPE_GLOBAL or JS_EVAL_FLAG_COMPILE_ONLY or snippetEvalFlags).cint))
   if JS_IsException(compiled) == 0:
     JS_FreeValue(ctx, compiled)
     return true
@@ -1917,8 +1917,9 @@ proc ensureProgram(scene: InterpretedFrameScene) =
         continue # the program was made again without that cache expression
       scene.program.confined = true
     let source = scene.program.source
-    let fn = JS_Eval(ctx, source.cstring, source.len.csize_t, ProgramFile,
-      (JS_EVAL_TYPE_GLOBAL or snippetEvalFlags).cint)
+    # A function made and nothing called: a compile (compileStack).
+    let fn = compileStack(ctx, JS_Eval(ctx, source.cstring, source.len.csize_t, ProgramFile,
+      (JS_EVAL_TYPE_GLOBAL or snippetEvalFlags).cint))
     if JS_IsException(fn) == 0:
       # The context's kit, given the natives, is what the program is called
       # with (scene_compiler.ProgramKit).
