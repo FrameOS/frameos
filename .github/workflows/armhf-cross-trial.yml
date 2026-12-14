@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        slug: [debian-bookworm-armhf, debian-trixie-armhf]
+        slug: [debian-bookworm-armhf, debian-trixie-armhf, debian-bookworm-armv6, debian-trixie-armv6]
         runner: [ubuntu-24.04]
     steps:
       # Anonymous git over HTTP/2 is throttled by GitHub from the self-hosted
