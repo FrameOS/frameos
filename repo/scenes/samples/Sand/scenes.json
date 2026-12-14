@@ -62,101 +62,7 @@
         "description": "How much of the box the sand fills when it starts. A change pours it again."
       }
     ],
-    "nodes": [
-      {
-        "id": "render",
-        "type": "event",
-        "position": {
-          "x": 0,
-          "y": 0
-        },
-        "data": {
-          "keyword": "render"
-        }
-      },
-      {
-        "id": "app",
-        "type": "app",
-        "position": {
-          "x": 0,
-          "y": 200
-        },
-        "data": {
-          "keyword": "sand",
-          "config": {}
-        }
-      },
-      {
-        "id": "image",
-        "type": "app",
-        "position": {
-          "x": 300,
-          "y": 0
-        },
-        "data": {
-          "keyword": "render/image",
-          "config": {
-            "placement": "stretch"
-          }
-        }
-      },
-      {
-        "id": "colors",
-        "type": "state",
-        "position": {
-          "x": -300,
-          "y": 100
-        },
-        "data": {
-          "keyword": "colors"
-        }
-      },
-      {
-        "id": "amount",
-        "type": "state",
-        "position": {
-          "x": -300,
-          "y": 200
-        },
-        "data": {
-          "keyword": "amount"
-        }
-      }
-    ],
-    "edges": [
-      {
-        "id": "render-image",
-        "type": "appNodeEdge",
-        "source": "render",
-        "target": "image",
-        "sourceHandle": "next",
-        "targetHandle": "prev"
-      },
-      {
-        "id": "app-image",
-        "type": "codeNodeEdge",
-        "source": "app",
-        "target": "image",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/image"
-      },
-      {
-        "id": "colors-app",
-        "type": "codeNodeEdge",
-        "source": "colors",
-        "target": "app",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/colors"
-      },
-      {
-        "id": "amount-app",
-        "type": "codeNodeEdge",
-        "source": "amount",
-        "target": "app",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/amount"
-      }
-    ],
+    "app": "sand",
     "apps": {
       "sand": {
         "origin": "sand",
@@ -164,28 +70,7 @@
         "category": "data",
         "description": "A box of sand that falls the way the frame is tipped (its accelerometer), drawn cell by cell in the 8-bit palette mode. A shake throws it up again; a finger pours more. Without an accelerometer a swipe or an arrow key tips the box.",
         "version": "1.0.0",
-        "fields": [
-          {
-            "name": "colors",
-            "type": "select",
-            "options": [
-              "sand",
-              "rainbow",
-              "snow"
-            ],
-            "value": "sand",
-            "required": true,
-            "label": "Colors"
-          },
-          {
-            "name": "amount",
-            "type": "integer",
-            "value": "35",
-            "required": true,
-            "label": "Amount",
-            "hint": "How much of the box the sand fills at the start, in percent (5 to 70)."
-          }
-        ],
+        "fields": [],
         "output": [
           {
             "name": "image",

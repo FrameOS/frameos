@@ -34,6 +34,7 @@
         "persist": "disk"
       }
     ],
+    "app": "jsxUi",
     "apps": {
       "jsxUi": {
         "origin": "jsxUi",
@@ -53,63 +54,6 @@
           "app.tsx": "./Steps/app.tsx"
         }
       }
-    },
-    "nodes": [
-      {
-        "id": "render",
-        "type": "event",
-        "position": {
-          "x": 0,
-          "y": 0
-        },
-        "data": {
-          "keyword": "render"
-        }
-      },
-      {
-        "id": "ui",
-        "type": "app",
-        "position": {
-          "x": 0,
-          "y": 200
-        },
-        "data": {
-          "keyword": "jsxUi",
-          "config": {}
-        }
-      },
-      {
-        "id": "image",
-        "type": "app",
-        "position": {
-          "x": 300,
-          "y": 0
-        },
-        "data": {
-          "keyword": "render/image",
-          "config": {
-            "placement": "stretch"
-          }
-        }
-      }
-    ],
-    "edges": [
-      {
-        "id": "render-image",
-        "type": "appNodeEdge",
-        "source": "render",
-        "target": "image",
-        "sourceHandle": "next",
-        "targetHandle": "prev"
-      },
-      {
-        "id": "ui-image",
-        "type": "codeNodeEdge",
-        "source": "ui",
-        "target": "image",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/image"
-      }
-    ]
+    }
   }
 ]

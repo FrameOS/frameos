@@ -2,63 +2,6 @@
   {
     "id": "spotify-remote",
     "name": "Spotify remote",
-    "nodes": [
-      {
-        "id": "render",
-        "type": "event",
-        "position": {
-          "x": 0,
-          "y": 1
-        },
-        "data": {
-          "keyword": "render"
-        }
-      },
-      {
-        "id": "ui",
-        "type": "app",
-        "position": {
-          "x": 355,
-          "y": -126
-        },
-        "data": {
-          "keyword": "spotifyRemote",
-          "config": {}
-        }
-      },
-      {
-        "id": "image",
-        "type": "app",
-        "position": {
-          "x": 390,
-          "y": 0
-        },
-        "data": {
-          "keyword": "render/image",
-          "config": {
-            "placement": "stretch"
-          }
-        }
-      }
-    ],
-    "edges": [
-      {
-        "id": "render-image",
-        "type": "appNodeEdge",
-        "source": "render",
-        "target": "image",
-        "sourceHandle": "next",
-        "targetHandle": "prev"
-      },
-      {
-        "id": "ui-image",
-        "type": "codeNodeEdge",
-        "source": "ui",
-        "target": "image",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/image"
-      }
-    ],
     "fields": [
       {
         "name": "clientId",
@@ -150,6 +93,7 @@
       "windowSize": "800x480",
       "icon": "M12 2A10 10 0 1 1 12 22A10 10 0 1 1 12 2ZM10 8V16L16 12Z"
     },
+    "app": "spotifyRemote",
     "apps": {
       "spotifyRemote": {
         "name": "Spotify remote",

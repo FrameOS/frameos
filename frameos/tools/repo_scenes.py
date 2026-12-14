@@ -46,6 +46,9 @@ from pathlib import Path
 from typing import Any
 
 SCENES_FILE = "scenes.json"
+# The first FrameOS that reads a scene that is one app: `firstRuntime` of
+# docs/scene-app-fixtures.json, which test_repo_scenes.py holds it to.
+ONE_APP_RUNTIME = "2026.12.3"
 REPO_ROOT = Path(__file__).resolve().parents[2]
 # Every folder of templates kept in the repo.
 TEMPLATE_ROOTS = (
@@ -205,9 +208,14 @@ def unnamed_files(scenes_path: Path) -> list[Path]:
     return sorted(path for path in files if path.resolve() not in named)
 
 
+def _version(text: Any) -> tuple[int, ...]:
+    return tuple(int(part) for part in re.findall(r"\d+", text)[:3]) if isinstance(text, str) else ()
+
+
 def problems(root: Path) -> list[str]:
     """What is wrong with the templates under a folder, in words: a file
-    written inside a scenes.json, a path with no file, a file no path names."""
+    written inside a scenes.json, a path with no file, a file no path names, a
+    scene that is one app whose template does not say the FrameOS it needs."""
     found: list[str] = []
     for scenes_path in sorted(root.rglob(SCENES_FILE)):
         folder = scenes_path.parent
@@ -218,6 +226,14 @@ def problems(root: Path) -> list[str]:
                 found.append(f"{scenes_path}: there is no {value}")
         for path in unnamed_files(scenes_path):
             found.append(f"{scenes_path}: no app's sources name ./{path.relative_to(folder).as_posix()}")
+        if any(isinstance(scene, dict) and scene.get("app") for scene in json.loads(_read(scenes_path))):
+            template = folder / "template.json"
+            says = json.loads(_read(template)).get("frameosVersion") if template.is_file() else None
+            if _version(says) < _version(ONE_APP_RUNTIME):
+                found.append(
+                    f"{template}: a scene that is one app needs \"frameosVersion\" {ONE_APP_RUNTIME} or newer, "
+                    f"and this says {says or 'none'}"
+                )
     return found
 
 

@@ -29,7 +29,7 @@ function flatLook(app: FrameOSApp): Flat | null {
   const mode = app.state.contrast || 'auto'
   if (mode === 'high' || (mode === 'auto' && app.frame.color === false)) return HIGH
   if (mode === 'auto' && app.frame.paper === true) {
-    const ink = INK_DIGITS[app.config.glow] || INK_DIGITS.orange
+    const ink = INK_DIGITS[app.state.glow] || INK_DIGITS.orange
     return { room: '#000000', outline: '#ffffff', digit: ink.digit, edge: ink.edge, base: '#ff0000', socket: '#000000', plate: '#ffff00', plateRim: '#000000', plateText: '#000000' }
   }
   return null
@@ -145,14 +145,14 @@ function neonDot(cx: number, cy: number, r: number, glow: any) {
 export function get(app: FrameOSApp, context: FrameOSContext) {
   const W = context.imageWidth ?? app.frame.width
   const H = context.imageHeight ?? app.frame.height
-  const glow = GLOWS[app.config.glow] || GLOWS.orange
+  const glow = GLOWS[app.state.glow] || GLOWS.orange
   const flat = flatLook(app)
   const drawTube = (id: string, x: number, y: number, w: number, h: number, digit: string) =>
     flat ? flatTube(x, y, w, h, digit, flat) : tube(id, x, y, w, h, digit, glow)
   const drawDot = (cx: number, cy: number, r: number) =>
     flat ? <circle cx={cx} cy={cy} r={r * 1.3} fill={flat.digit} stroke={flat.edge} strokeWidth={Math.max(1, r * 0.3)} /> : neonDot(cx, cy, r, glow)
-  const twelve = app.config.clock === '12h'
-  const showDate = String(app.config.showDate) !== 'false'
+  const twelve = app.state.clock === '12h'
+  const showDate = String(app.state.showDate) !== 'false'
   const now = new Date()
   frameos.setNextSleep(secondsToNextMinute(now))
   const hours = now.getHours()

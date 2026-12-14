@@ -2,8 +2,8 @@
 
 Most scenes are one JSX or JavaScript app drawn whole: a `render` event, the
 app, and `render/image` stretching the app's picture over the canvas. Such a
-scene can be written as the app it is (the repo's samples are not yet:
-[The samples](#the-samples)):
+scene is written as the app it is, and of the repo's 169 sample scenes 108
+are ([The samples](#the-samples)):
 
 ```json
 {
@@ -83,7 +83,7 @@ are those of the same scene written as its graph. `test_scene_app.nim` holds
 the two together: the scene as written against the same scene written as
 its graph, on that graph's program (pixels, log lines, the profile's lines
 whole; the error cases as a Pi and as an ESP32 run them), and every offline
-sample that could be one app (90), written so, against the graph it is.
+sample that is one app (100) against the graph it stands for.
 
 ### The apps-only build
 
@@ -96,7 +96,7 @@ because nothing calls them: the switch is a `when` at each call into the
 graph and fences no definition. No release is built so. It is the measure
 of `docs/greenfield.md` step 1.7 (the ESP32 image without the graph's
 runtime) and its guard: `test_scene_app_only.nim` is compiled so and renders
-every offline sample that could be one app, so a change that makes a one-app scene
+every offline sample that is one app, so a change that makes a one-app scene
 reach into the graph again stops compiling there. An image:
 `FRAMEOS_EXTRA_NIM_FLAGS=-d:frameosNoGraph` to `ci_build_image.sh`.
 
@@ -124,14 +124,47 @@ scene reads `app.state`.
 
 ## The samples
 
-The 169 scenes under `repo/scenes`, and the playground's Welcome, are graphs.
-168 of them were written as one app between 2026.12.2 and 2026.12.3 (#1276 to
-#1290) and taken back before the release; one pull request holds all of them,
-with their tests and how each kind of node is written in an app. A new sample
-is a graph until it lands. The tests of this form write the samples that are
-exactly the graph above as one app themselves
-(`frameos/src/frameos/tests/one_app_samples.nim`). In the repo a sample's apps
-are files beside its `scenes.json` (`repo/README.md`), in either form.
+**A sample is written as one app when it is one app already and nothing more:
+a `render` event, one app of the scene's own, `render/image`, and at most
+state nodes that hand the scene's fields to the app's.** 108 of the 169 scenes
+under `repo/scenes`, and the playground's Welcome. 100 of them were exactly
+the graph above. 8 had the scene's state wired into the app's own fields by
+state nodes (Color cycling, Countdown, DVD Logo Bounce, Flip clock, Marble
+maze, Nixie clock, Pixel toys, Sand): their apps read the scene's fields from
+`app.state` now, under the scene field's name (Color cycling and Pixel toys
+read `quality`, which fed `pixelSize`), and declare none of their own for
+them.
+
+Everything else stays a diagram: more than one app, a built-in app beside it
+(text, a split, a download, a branch, a sleep), a code node, an event with a
+flow of its own, a node that caches. Such a sample can be written as one app,
+and 60 of the 61 were, between 2026.12.2 and 2026.12.3 (#1276 to #1290). It
+was taken back because of what it cost:
+
+- **The settings of its nodes go.** A node's app has fields of its own, set on
+  the node: an agenda's colors, a calendar's search and how far ahead it
+  reads, Chart's axes, OpenAI's model. A scene that is one app has no node to
+  set them on, so each is either gone or a default in a `config.json`.
+- **What a node did is written again in JavaScript.** SD card image is one
+  line of code as a diagram and 142 as an app, Slideshow with motion 23 and
+  151, a rich text 29 and 123.
+- **Its parts can no longer be swapped.** Another photo app before the same
+  caption, another feed before the same agenda is one edge of a diagram.
+
+So a conversion must lose no setting: every field of the app is a field of
+the scene, or one nobody sets.
+
+**A sample that is one app says `"frameosVersion": "2026.12.3"` or newer in
+its `template.json`**: the first FrameOS that reads `app`. The store lists it
+for frames of that version on and installs it on no older one
+(`repo_scenes.py check` refuses a template that does not say it).
+
+A field of the app's own that no scene sets stays in its `config.json` at
+its default: a test's knob (`seed`, `msPerRender`, a clock's `at`), set by a
+test or by the node of a scene written as a graph for it
+(`e2e/scenes/pixelToys.json`, `jsxSquareKitchenSink.json`).
+
+A new sample goes by the same line.
 
 Where a sample goes straight to a device, it goes as that device's runtime
 reads it: a plane's install is lowered at the push like any scene, the
@@ -237,4 +270,4 @@ the render check goes through the same lowering as a frame.
    samples as written runs the AI evals;
 2. a backend's own zip export (a template, a frame's scenes) is as stored:
    an older backend that imports one holding a scene that is one app reads
-   it as empty.
+   it as empty. Most of the repo's own samples are such scenes now.
