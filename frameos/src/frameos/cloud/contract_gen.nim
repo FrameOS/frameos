@@ -348,8 +348,8 @@ const CloudContractSettings* = @[
   SettingSpec(key: "epaper_waveform", rule:
     Rule(kind: rkString, strEnum: @["stock", "fastwave", "spectra6-fast"]),
   profiles: @[
-    ProfileSpec(profile: "linux", since: "2026.12.1", restart: true),
-    ProfileSpec(profile: "esp32", since: "2026.12.1", restart: true)]),
+    ProfileSpec(profile: "linux", since: "2026.12.4", restart: true),
+    ProfileSpec(profile: "esp32", since: "2026.12.4", restart: true)]),
   SettingSpec(key: "render_mode", rule:
     Rule(kind: rkString, strEnum: @["local", "remote"]),
   profiles: @[

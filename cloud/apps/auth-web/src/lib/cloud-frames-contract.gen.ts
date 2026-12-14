@@ -1086,11 +1086,11 @@ export const cloudFramesContract = {
       },
       "profiles": {
         "linux": {
-          "since": "2026.12.1",
+          "since": "2026.12.4",
           "restart": true
         },
         "esp32": {
-          "since": "2026.12.1",
+          "since": "2026.12.4",
           "restart": true
         }
       }

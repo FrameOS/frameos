@@ -146,7 +146,7 @@ const OPTIONAL_ON_OLDER_FIRMWARE: ReadonlySet<EmbeddedUsbConfigKey> = new Set<Em
   'usb_inks',
   'usb_width',
   'usb_height',
-  // 2026.12.1: the experimental e-paper waveform, on the settings pull too.
+  // 2026.12.4: the experimental e-paper waveform, on the settings pull too.
   'epaper_waveform',
   // 2026.11.7: the chip's clock, on the settings pull too (`cpuMode`).
   'cpu_mode',

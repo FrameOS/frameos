@@ -60,7 +60,7 @@ enum CloudFramesContractSource {
       },
       "epaper_waveform": {
         "restart": true,
-        "since": "2026.12.1"
+        "since": "2026.12.4"
       },
       "event_map": {
         "rule": {
@@ -243,7 +243,7 @@ enum CloudFramesContractSource {
       },
       "epaper_waveform": {
         "restart": true,
-        "since": "2026.12.1"
+        "since": "2026.12.4"
       },
       "error_behavior": {
         "since": "2026.8.30"
