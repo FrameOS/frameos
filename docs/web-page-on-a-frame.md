@@ -5,7 +5,11 @@ Grafana or Home Assistant dashboard, a status page), let a small server on your
 network take the picture, and show that picture with the **Image from URL**
 scene.
 
-This works on every frame: an ESP32, any Raspberry Pi, and a Buildroot image.
+This works on every frame that draws its own scenes or has a self-hosted
+backend draw them: an ESP32, any Raspberry Pi, and a Buildroot image. It does
+not work on a frame whose scenes FrameOS Cloud draws, because the cloud cannot
+reach your network.
+
 It replaces the Chromium Screenshot scene, which ran the browser on the frame
 itself and needed Raspberry Pi OS with at least 1 GB of memory.
 
@@ -20,7 +24,7 @@ backend.
 |---|---|
 | Most web pages | [url-to-png](https://github.com/jasonraimondi/url-to-png): images for 64-bit x86 and ARM |
 | A page behind a login, or one that loads slowly | [screenshoter](https://github.com/mingalevme/screenshoter): takes cookies, headers, a password and a delay; its image is x86 only |
-| A Home Assistant dashboard | [Puppet](https://github.com/balloob/home-assistant-addons/tree/main/puppet), a Home Assistant add-on |
+| A Home Assistant dashboard | [Puppet](https://github.com/balloob/home-assistant-addons/tree/main/puppet), a Home Assistant add-on: put a long-lived access token in its `access_token` option |
 
 `url-to-png`, with Docker:
 
@@ -33,13 +37,18 @@ docker run -d --restart always --name url-to-png -p 3089:3089 \
 
 - `BROWSER_WAIT_UNTIL=networkidle` waits until the page has stopped loading.
   Without it a dashboard can be photographed before its numbers are in. A page
-  that never stops loading runs into the server's own time limit: use
-  `screenshoter` with `delay-ms` for those.
-- `ALLOW_LIST` names the sites it may open, separated by commas. Leave it out to
-  allow all of them.
+  that has not stopped after 10 seconds is an error instead of a picture: raise
+  `BROWSER_TIMEOUT` (milliseconds) for a slow one, and use `screenshoter` with
+  `delay-ms` for one that never stops.
+- `ALLOW_LIST` names the sites it may open, separated by commas, each exactly as
+  it stands in the page's address: with the port if there is one
+  (`192.168.1.30:3000`), and every subdomain by itself. Any other site is
+  answered with "Access to this URL is forbidden". Leave it out to allow all of
+  them.
 
-**Keep the server on your own network.** It has no password, and whoever
-reaches it can take a picture of any page it can open, your router's included.
+**Keep the server on your own network.** None of the three asks for a password,
+and whoever reaches it can take a picture of any page it can open, your router's
+included.
 
 ## 2. Make the picture's address
 
@@ -56,7 +65,7 @@ ending in `.local`, which not every frame can look up.
 - The page's own address has to be URL-encoded (`https%3A%2F%2F…`), or the part
   after its first `&` is lost.
 - `url-to-png` needs `width` as well as `viewportWidth`: without it the picture
-  comes back 250 pixels wide.
+  comes back 250 pixels wide. It makes no side longer than 1920 pixels.
 
 Open the address in a browser first. If the picture is right there, it will be
 right on the frame.
