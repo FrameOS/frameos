@@ -125,3 +125,94 @@ def test_a_refused_http_buffer_is_its_own_kind():
     kinds = [k for k, pat in INCIDENT_PATTERNS.items() if pat.search(line)]
     assert kinds[0] == 'oom_refused'
     assert next(k for k, pat in INCIDENT_PATTERNS.items() if pat.search('E (1) heap: alloc failed')) == 'oom'
+
+
+# ---- What the full bench of 2026-12-14 (release 2026.12.3) misread.
+
+def test_the_render_after_the_asked_one_is_not_read_for_it():
+    # The Advance 7.0" wore Windows 98: every benchmark render was followed by
+    # a pass of the desktop's own, and 73 ms were filed for 2490.
+    con = ScriptConsole(render(31, 2490, asked=True) + ['render triggered'] + render(32, 73))
+    t, line, w = suites.requested_render(con, ESP32, 30)
+    assert line == 'render #31 done in 2493 ms'
+    assert [r['ms'] for r in w['renders']] == [2490] and [d['ms'] for d in w['done']] == [2493]
+
+
+def test_a_slow_panel_is_judged_by_what_it_drew():
+    # The 13.3" Spectra draws in the buffer its last refresh still reads.
+    waited = {'done_ms': 35318, 'render_ms': 7116, 'pack_ms': 2432}
+    assert suites.drawing_ms({'refresh_s': 35}, waited) == 9548
+    assert suites.drawing_ms({'refresh_s': 4}, waited) == 35318
+    assert suites.drawing_ms({'refresh_s': 35}, {'done_ms': 12000, 'render_ms': None}) == 12000
+
+
+class RestartConsole(ScriptConsole):
+    """Lines at the times given, as `wait_for` and `history` have them."""
+
+    def __init__(self, script, boots):
+        super().__init__([x for _, x in script])
+        self.times = [t for t, _ in script]
+        self.history = list(script)
+        self.boots, self.incidents, self.t0 = boots, [], 0.0
+
+    def wait_for(self, pred, timeout):
+        got = []
+        while self.script:
+            t, x = self.times.pop(0), self.script.pop(0)
+            got.append((t, x))
+            if pred(x):
+                return t, x, got
+        return None, None, got
+
+    def idle(self, seconds):
+        return []
+
+    def history_since(self, t0):
+        return [x for t, x in self.history if t >= t0]
+
+
+def restarted(taken, boot, refresh_s):
+    con = RestartConsole([
+        (taken, '{"event":"settings:sync","source":"esp32","status":"applied","detail":"restarting","changed":"rotate=90"}'),
+        (boot, '{"event":"bootup","source":"esp32"}'),
+        (boot + 1, '{"event":"wake","source":"esp32","cause":"restart"}'),
+        (boot + 2, 'render #1 done in 900 ms'),
+    ], [boot])
+    out, issues = suites._asked_restart(con, {'refresh_s': refresh_s}, 100.0, 'rotate 90')
+    return out, [i['kind'] for i in issues]
+
+
+def test_a_restart_is_judged_from_the_setting_taken():
+    # The SenseCAP: 32.5 of its 35.5 s were the wait for its next check-in.
+    out, kinds = restarted(132.5, 135.5, 0)
+    assert out['restart_ms'] == 35500 and out['held_ms'] == 3000 and kinds == []
+
+
+def test_one_refresh_is_waited_out_before_a_restart_and_not_two():
+    assert restarted(105.0, 131.0, 32)[1] == []
+    # The E1002 on 2026.12.3: the picture queued behind it was shown too.
+    out, kinds = restarted(105.0, 153.0, 32)
+    assert out['held_ms'] == 48000 and kinds == ['restart_slow']
+
+
+class LayoutConsole:
+    linux = network = False
+
+    def __init__(self, lines, scene):
+        self.history = [(float(i), x) for i, x in enumerate(lines)]
+        self.boots, self.scene = [1.0], scene
+
+    def usb_api_json(self, sub, timeout=20.0):
+        return self.scene
+
+
+def test_a_layout_chosen_on_the_frame_is_seen():
+    from framebench.benchmarks import frame_layout
+    worn = 'loadScene: "layout-windows-98" resident alongside'
+    assert frame_layout(LayoutConsole(['', '', worn], {'id': 'clock'}), 'clock') == 'layout-windows-98'
+    # The scene's own (its install's), one from before the boot, and none.
+    own = {'id': 'clock', 'layout': {'sceneId': 'layout-windows-98'}}
+    assert frame_layout(LayoutConsole(['', '', worn], own), 'clock') is None
+    assert frame_layout(LayoutConsole([worn, ''], {'id': 'clock'}), 'clock') is None
+    assert frame_layout(LayoutConsole(['', '', worn], None), 'clock') is None
+    assert frame_layout(LayoutConsole(['', 'loadScene: "clock" resident (1 of 11)'], {'id': 'clock'}), 'clock') is None

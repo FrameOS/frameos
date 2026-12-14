@@ -158,9 +158,46 @@ def _journal_set(port, entry):
         _write_journal(j)
 
 
-def isolate(con, frame, backend_url: str):
+LAYOUT_LOADED = re.compile(r'^loadScene: "([^"]+)" resident alongside')
+
+
+def frame_layout(con, shown):
+    """The layout chosen on the frame itself (its frame page; layout_choice.nim),
+    or None. No status says it, but the firmware does as it loads one beside a
+    scene: the last one since the boot, unless the scene showing names it as
+    its own. The choice goes around every scene, the benchmark's too: the
+    Advance 7.0" wore Windows 98 and was benched as a window on a desktop,
+    whose own pass after each render (73 ms) the suite took for the render
+    (its score read 4101, 1475, 4071 and 1809 in four runs, 2026-12-14)."""
+    if getattr(con, 'linux', False) or getattr(con, 'network', False):
+        return None
+    boot = max(con.boots, default=0)
+    worn = [m.group(1) for t, x in list(con.history) if t >= boot and (m := LAYOUT_LOADED.match(x))]
+    if not worn or not shown:
+        return None
+    scene = con.usb_api_json(f'scene-get {shown}', 60)
+    if not scene:  # whose layout it is, nobody said: never a choice made up
+        return None
+    own = (scene.get('layout') or {}).get('sceneId')
+    return worn[-1] if worn[-1] not in (own, None) else None
+
+
+def set_frame_layout(con, frame, layout):
+    """The choice, and the restart it takes (fos_console.c `set_layout_choice`)."""
+    from .suites import recover_after_boot
+    con.command(f'set layout {layout}', 1.5)
+    t = time.time()
+    con.send('restart')
+    con.wait_for(lambda x: '"event":"bootup"' in x, 90)
+    recover_after_boot(con, frame)
+    con.boots = [b for b in con.boots if b < t]  # asked for
+
+
+def isolate(con, frame, backend_url: str, layout=None):
     _journal_set(frame['port'], {'backend': backend_url, 'module': frame.get('module'), 'frame_id': frame.get('frame_id'),
-                                 'scenes': [], 'since': time.strftime('%Y-%m-%dT%H:%M:%S')})
+                                 'scenes': [], 'layout': layout, 'since': time.strftime('%Y-%m-%dT%H:%M:%S')})
+    if layout:
+        set_frame_layout(con, frame, 'none')
     if backend_url:
         con.command(f'set backend {ISOLATED_BACKEND}', 1.5)
 
@@ -196,6 +233,8 @@ def restore(con, frame, entry=None):
             con.usb_api(f'scene-delete {sid}', 30)
     if entry.get('backend'):
         con.command(f"set backend {entry['backend']}", 1.5)
+    if entry.get('layout'):
+        set_frame_layout(con, frame, entry['layout'])
     _journal_set(frame['port'], None)
     return entry
 
@@ -396,7 +435,7 @@ def suite_benchmark(ctx, frame):
     and a long page and the scene switcher scrolled by a finger on a fast
     panel, and the memory afterwards. Console only: no backend."""
     from .suites import (SLOW_PANEL_S, incidents_since, issue, recover_after_boot, render_timeout, status,
-                         switch_scene, tap, wait_render)
+                         switch_scene, requested_render, tap, wait_render)
     if frame['kind'] != 'local':
         return {'skipped': 'rendered by its plane: see the thin suite', 'issues': []}
     con = ctx.console(frame)
@@ -423,7 +462,13 @@ def suite_benchmark(ctx, frame):
         # Journaled either way, so a killed run's scenes are deleted.
         # A board over the network is never pointed away: its lines are its
         # backend's (network.py).
-        isolate(con, frame, backend_url if getattr(ctx, 'isolate', True) and not frame.get('network') else None)
+        layout = frame_layout(con, before)
+        if layout:
+            issues.append(issue('note', 'frame_layout', 'benchmark',
+                                f'the frame wears {layout} around every scene: taken off for the benchmark, and put back after'))
+            t_suite = None  # its restart, asked for
+        isolate(con, frame, backend_url if getattr(ctx, 'isolate', True) and not frame.get('network') else None, layout)
+        t_suite = t_suite or time.time()
         if debug_was == '1':
             # The probe split is not on every firmware's render line: time
             # every board without it, as it ships.
@@ -500,9 +545,8 @@ def suite_benchmark(ctx, frame):
                     con.drain()
                     t = time.time()
                     con.send('render')
-                    t_done, line, got = wait_render(con, render_timeout(frame))
-                    _, _, tail = con.wait_for(lambda x: x.startswith('{"event":"render:done"'), 3)
-                    warm.append(_render_entry(summarize(got + tail), t, t_done))
+                    t_done, line, w = requested_render(con, frame, render_timeout(frame))
+                    warm.append(_render_entry(w, t, t_done))
                     refreshing = (warm[-1].get('refresh') or [None])[-1] == 'update'
                     if not t_done:
                         issues.append(issue('fail', 'bench_render', scene['name'], 'a `render` produced no render within the timeout'))
