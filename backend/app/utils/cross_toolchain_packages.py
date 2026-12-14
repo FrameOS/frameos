@@ -19,6 +19,12 @@ class TargetCrossToolchain:
     tarball_cc: str | None = None
     tarball_cxx: str | None = None
 
+    @property
+    def strip(self) -> str:
+        """The `strip` beside the compiler. The container's own cannot read
+        the target's files, and the driver Makefiles carry on without it."""
+        return (self.tarball_cc or self.cc).removesuffix("gcc") + "strip"
+
 
 TARGET_CROSS_TOOLCHAINS = {
     "linux/arm64": TargetCrossToolchain(

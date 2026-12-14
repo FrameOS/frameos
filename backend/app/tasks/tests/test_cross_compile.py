@@ -311,6 +311,7 @@ async def test_run_docker_build_armv6_avoids_poisoned_toolchain_paths(
     assert "-I/usr/" not in script
     assert "-L/usr/" not in script
     assert 'ln -sfn /usr/include "$debian_mirror/include"' in script
+    assert 'export STRIP="$toolchain_root/bin/arm-buildroot-linux-gnueabihf-strip"' in script
     # Debian lib stubs are filtered per-file: anything the toolchain sysroot
     # already provides (libc, libm, crt*.o, ...) must not be linked from
     # Debian, whose glibc is older than the toolchain's.
@@ -372,10 +373,12 @@ async def test_run_docker_build_cross_compiles_armhf_in_the_container_it_is_give
         assert captured["platform"] == "linux/arm/v7"
         assert ":debian_trixie-linux_arm_v7-" in captured["image"]
         assert "export CC=" not in captured["script"]
+        assert "export STRIP=" not in captured["script"]
     else:
         assert captured["platform"] == "linux/amd64"
         assert ":debian_trixie-linux_amd64-" in captured["image"]
         assert "export CC=arm-linux-gnueabihf-gcc" in captured["script"]
+        assert "export STRIP=arm-linux-gnueabihf-strip" in captured["script"]
         assert "-L/usr/lib/arm-linux-gnueabihf" in captured["script"]
     assert "-fno-dce" in captured["script"]
 
