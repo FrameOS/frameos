@@ -99,6 +99,7 @@ configured with: they are read as `primary`.
 | CrowPanel 5.79" / 4.2" e-paper | OK (Home) | PREV / NEXT | EXIT | HOME; EXIT held | — |
 | PhotoPainter | KEY1 (voice) | BOOT is Next | KEY1 and BOOT together | held together | — |
 | ESP32-S3-RLCD-4.2 | BOOT (voice) | KEY is Next | BOOT and KEY together | held together | — |
+| Good Display ESP32-133C02 | SW3 (Home) | SW2 / SW4 | two keys together | held together | — |
 | XIAO ePaper EE02–EE05 | KEY2 (Home) | KEY1 / KEY3 | two keys together | held together | — |
 | TRMNL DIY kits | BOOT (Home) | KEY3 or KEY1 is Next | both together | held together | — |
 | XTEINK X4 Pro | POWER (Home) | LEFT / RIGHT | a swipe | HOME (the touch pad), POWER held, a swipe (LEFT and RIGHT held: the screen lock) | — |
@@ -125,8 +126,11 @@ LEFT and RIGHT under the glass: on the panel unrotated LEFT is `down` and
 RIGHT `up`, Prev and Next as it is held. A direction is always where the key
 sits on the panel unrotated, seen from the front.
 
-The XIAO ePaper boards' key order, the PhotoPainter's and the RLCD-4.2's
-(which key is easier to reach) have not been checked on the hardware yet.
+The XIAO ePaper boards' key order, the ESP32-133C02's, the PhotoPainter's and
+the RLCD-4.2's (which key is easier to reach) have not been checked on the
+hardware yet. The ESP32-133C02's keys connect to 3.3 V and read high while
+pressed, the one board's that do (`fos_board_extras`' `keys_high`): nothing
+above the firmware's button task knows, a press is level 0 on every board.
 
 ## The screen lock
 

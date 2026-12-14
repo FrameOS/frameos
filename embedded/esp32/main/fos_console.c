@@ -748,6 +748,16 @@ static int cmd_set(int argc, char **argv)
               "rst=2,dc=11,cs=10,cs2=3,busy=12,sck=9,mosi=46,pwr=1",
               "0:BOOT",
               8, 3.0f, -1, 0, 0 },
+            /* Good Display ESP32-133C02 (ESP32-S3-WROOM-1-N16R8) with its
+             * GDEP133C02: the two chip selects IO18 / IO17, the panel's load
+             * switch IO45, D/C wired to IO2 and never used. The Ref2's three
+             * keys read high while pressed (fos_board's keys_high); no
+             * battery sense. The panel's refresh is chosen by this name in
+             * the display component. */
+            { "gooddisplay_esp32_133c02", "EPD_13in3e",
+              "rst=6,dc=2,cs=18,cs2=17,busy=7,sck=9,mosi=41,pwr=45",
+              "12:SW2\n13:SW3\n14:SW4",
+              -1, 2.0f, -1, 0, 0 },
             /* TRMNL OG / BWRY (ESP32-C3 firmware). Battery: VBAT through a
              * 2:1 divider on GPIO3 (ADC1_CH3) — usetrmnl/trmnl-firmware
              * PIN_BATTERY 3, adc_battery.cpp multiplies the pin reading by 2. */

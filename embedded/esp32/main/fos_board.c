@@ -477,9 +477,21 @@ static const fos_board_extras_t k_x4_pro_extras = {
     .sd_power_low = true,
 };
 
+/* The Good Display ESP32-133C02 (its Ref2): SW2, SW3 and SW4 read high while
+ * pressed (Good Display's specification rev 2.0, "triggered by a high
+ * level"; the ESPHome package for the board and a firmware that wakes on
+ * them). */
+static const fos_board_extras_t k_133c02_extras = {
+    .charge_pin = -1,
+    .light = {-1, -1},
+    .keys_high = true,
+};
+
 const fos_board_extras_t *fos_board_extras(const char *hardware_preset)
 {
-    return is_x4_pro(hardware_preset) ? &k_x4_pro_extras : NULL;
+    if (is_x4_pro(hardware_preset)) return &k_x4_pro_extras;
+    if (hardware_preset && strcmp(hardware_preset, "gooddisplay_esp32_133c02") == 0) return &k_133c02_extras;
+    return NULL;
 }
 
 size_t fos_board_expander_keys(const char *hardware_preset, fos_board_key_t *out, size_t max)
@@ -595,6 +607,9 @@ static const struct {
 } k_sd_pins[] = {
     {"waveshare_esp32_s3_photopainter", "cs=38,sck=39,miso=40,mosi=41"},
     {"waveshare_esp32_s3_epaper_13_3e6", "cs=15,sck=6,miso=5,mosi=7"},
+    /* The Good Display ESP32-133C02's microSD slot on its own bus: CS15,
+     * SCK8, MISO5, MOSI3 (Good Display's manual). */
+    {"gooddisplay_esp32_133c02", "cs=15,sck=8,miso=5,mosi=3"},
     /* The reTerminal Sticky's socket on its panel's SCK13/MOSI14 with MISO
      * on GPIO12 and CS on GPIO8, a TPS22916 switch on GPIO10 and the detect
      * contact on GPIO11 (Seeed's porting specification; SPI mode only, D1/D2

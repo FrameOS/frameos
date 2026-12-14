@@ -351,7 +351,10 @@
   `--check`. Change a board in the backend and run the generator; never edit a
   copy, and never add a hand-written map. An ESP32 sends each key's role with
   its edges (`fos_board_key_role`). The firmware finds its voice key by label,
-  so a voice rule always names a label.
+  so a voice rule always names a label. A press is level 0 on every host: a
+  board whose keys connect to 3.3 V says so in `fos_board_extras`'
+  `keys_high` (the Good Display ESP32-133C02), and `fos_buttons.c` alone turns
+  the level round, for the poll and for the wake from a deep sleep.
 - **The screen lock** (docs/buttons.md of that name): two keys a board marks
   `lock` (the Sticky's UP and DOWN, the X4 Pro's LEFT and RIGHT) held emit `screenLock`; the dispatcher
   keeps `locked` and lets nothing at the frame through but a frame-map rule

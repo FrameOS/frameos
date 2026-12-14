@@ -20,6 +20,10 @@ export const BOARD_KEYS: Record<string, BoardKeys> = {
     gpioButtons: [{"pin": 0, "label": "BOOT", "role": "primary"}],
     eventMap: [{"event": "button", "match": {"label": "BOOT", "action": "longPress"}, "emit": "voiceChat", "as": {}}],
   },
+  "gooddisplay_esp32_133c02": {
+    gpioButtons: [{"pin": 12, "label": "SW2", "role": "prev"}, {"pin": 13, "label": "SW3", "role": "primary"}, {"pin": 14, "label": "SW4", "role": "next"}],
+    eventMap: [{"event": "button", "match": {"label": "SW3", "action": "longPress"}, "emit": "sceneSwitcher", "as": {}}, {"event": "button", "match": {"role": "prev", "action": "longPress"}, "emit": "setCurrentScene", "as": {"direction": "prev"}}, {"event": "button", "match": {"role": "next", "action": "longPress"}, "emit": "setCurrentScene", "as": {"direction": "next"}}, {"event": "button", "match": {"role": "back", "action": "press"}, "emit": "back", "as": {}}, {"event": "button", "match": {"role": "back", "action": "longPress"}, "emit": "sceneSwitcher", "as": {}}],
+  },
   "trmnl_og": {
     gpioButtons: [{"pin": 2, "label": "BUTTON", "role": "primary"}],
     eventMap: [{"event": "button", "match": {"label": "BUTTON", "action": "longPress"}, "emit": "sceneSwitcher", "as": {}}],

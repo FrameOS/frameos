@@ -33,6 +33,30 @@ has never seen a Sticky. In order of what breaks the most:
 - [ ] **The TF socket** mounts on the shared bus (CS8, MISO12, power 10,
   detect 11); if not, try mounting before the display init (Seeed's note).
 
+### Good Display ESP32-133C02: no board has run this yet
+
+`gooddisplay_esp32_133c02` (GitHub #1332), from Good Display's manual and
+ESP-IDF example and three firmwares for the board. In the order of what breaks
+the most:
+
+- [ ] **The panel powers up and draws**: `set hardware gooddisplay_esp32_133c02`
+  and a restart, then `display_test bands`. Both halves refresh (second CS
+  IO17), in the right colors, in about 30 s. The debug line says
+  `"variant":"GDEP133C02"`.
+- [ ] **The keys** (Ref2 only: SW2, SW3, SW4 on IO12 to IO14): `buttons` prints
+  `level=0` with nothing pressed and `level=1` for the key held down. Which of
+  the three sits where, for Prev / Action / Next. If one reads the other way
+  round, `keys_high` (`fos_board.c`) is wrong for that revision.
+- [ ] **The first revision** (no SW2 to SW4; SW7 and SW8 on the edge): its
+  reset key SW8 pulls IO12 LOW, so it reads as SW2 held down. `set gpio_buttons`
+  with nothing clears the keys there.
+- [ ] **A key wakes it from deep sleep** (`woke from deep sleep: button GPIO 12
+  (SW2)`), and it does not wake by itself right after falling asleep.
+- [ ] **The microSD slot** mounts (CS15, SCK8, MISO5, MOSI3).
+- [ ] **On a cell**: the battery charger may switch its output off at the few
+  µA of a deep sleep (an IP5306 does, on the first revision), which no setting
+  of ours prevents.
+
 ### Seeed XIAO ePaper Display Boards (EE02–EE05): no board has run these yet
 
 Every pin comes from Seeed's schematics and Seeed_GFX2 (`seeed_xiao_ee02` …

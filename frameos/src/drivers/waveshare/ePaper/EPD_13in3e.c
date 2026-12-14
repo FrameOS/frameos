@@ -121,8 +121,13 @@ const UBYTE DCDC_V_T133A01[3] = {
  * the Waveshare 0x00, and programs the cascade setting (CCSET 0x01, both
  * chips) right before every pixel-data transfer instead of once at init.
  * Without CCSET the refresh never completes: BUSY stays low until the
- * 120 s timeout and the second controller's half shows garbage. */
-const UBYTE DRF_V_T133A01[1] = {
+ * 120 s timeout and the second controller's half shows garbage.
+ *
+ * Good Display's GDEP133C02 (its ESP32-133C02 board; GDEP133C02.c in its
+ * ESP-IDF example, mirrored by the esphome-epaper-spectra6-133 component):
+ * Waveshare's registers to the byte, CCSET at init as there, refreshed with
+ * DRF 0x01 and the power-off waited for, as the T133A01. */
+const UBYTE DRF_V_VENDOR[1] = {
 	0x01
 };
 
@@ -130,8 +135,9 @@ static int s_variant = EPD_13IN3E_VARIANT_WAVESHARE;
 
 void EPD_13IN3E_SetVariant(int variant)
 {
-    s_variant = (variant == EPD_13IN3E_VARIANT_T133A01) ? EPD_13IN3E_VARIANT_T133A01
-                                                         : EPD_13IN3E_VARIANT_WAVESHARE;
+    s_variant = (variant == EPD_13IN3E_VARIANT_T133A01 || variant == EPD_13IN3E_VARIANT_GDEP133C02)
+                    ? variant
+                    : EPD_13IN3E_VARIANT_WAVESHARE;
 }
 
 int EPD_13IN3E_GetVariant(void)
@@ -165,11 +171,12 @@ static void EPD_13IN3E_Settle(void)
 
 /* Vendor pacing between rows of pixel data. Waveshare's reference sleeps
  * 1 ms per row, which on FreeRTOS at 100 Hz rounds up to a full 10 ms tick:
- * 3200 half-rows = 32 s per refresh. The T133A01 references send the rows
- * back to back and only yield now and then, so do the same there. */
+ * 3200 half-rows = 32 s per refresh. The T133A01 and GDEP133C02 references
+ * send the rows back to back and only yield now and then, so do the same
+ * there. */
 static void EPD_13IN3E_RowPace(UDOUBLE row)
 {
-    if (s_variant == EPD_13IN3E_VARIANT_T133A01) {
+    if (s_variant != EPD_13IN3E_VARIANT_WAVESHARE) {
         if ((row & 0x3F) == 0) DEV_Delay_ms(1);
         return;
     }
@@ -268,8 +275,8 @@ static void EPD_13IN3E_TurnOnDisplay(void)
     DEV_Debug_Log("turnOnDisplay:refresh", NULL);
     DEV_Delay_ms(50);
     EPD_13IN3E_CS_ALL(0);
-    if (s_variant == EPD_13IN3E_VARIANT_T133A01) {
-        EPD_13IN3E_SPI_Sand(DRF, DRF_V_T133A01, sizeof(DRF_V_T133A01));
+    if (s_variant != EPD_13IN3E_VARIANT_WAVESHARE) {
+        EPD_13IN3E_SPI_Sand(DRF, DRF_V_VENDOR, sizeof(DRF_V_VENDOR));
     } else {
         EPD_13IN3E_SPI_Sand(DRF, DRF_V, sizeof(DRF_V));
     }
@@ -283,8 +290,8 @@ static void EPD_13IN3E_TurnOnDisplay(void)
     EPD_13IN3E_CS_ALL(0);
     EPD_13IN3E_SPI_Sand(POF, POF_V, sizeof(POF_V));
     EPD_13IN3E_CS_ALL(1);
-    if (s_variant == EPD_13IN3E_VARIANT_T133A01) {
-        /* The vendor sequence waits for power-off to finish (5 s budget);
+    if (s_variant != EPD_13IN3E_VARIANT_WAVESHARE) {
+        /* The vendors' sequences wait for power-off to finish (5 s budget);
          * the Waveshare one does not. */
         EPD_13IN3E_ReadBusyH("turnOnDisplay:powerOff");
     }
@@ -297,7 +304,9 @@ parameter:
 ******************************************************************************/
 void EPD_13IN3E_Init(void)
 {
-    DEV_Debug_Log("init:start", s_variant == EPD_13IN3E_VARIANT_T133A01 ? "\"variant\":\"T133A01\"" : "\"variant\":\"waveshare\"");
+    DEV_Debug_Log("init:start", s_variant == EPD_13IN3E_VARIANT_T133A01      ? "\"variant\":\"T133A01\""
+                                : s_variant == EPD_13IN3E_VARIANT_GDEP133C02 ? "\"variant\":\"GDEP133C02\""
+                                                                             : "\"variant\":\"waveshare\"");
 	EPD_13IN3E_Reset();
     if (EPD_13IN3E_ReadBusyH("init:reset") != 0) {
         return;

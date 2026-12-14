@@ -154,6 +154,19 @@ export const ESP32_TRMNL_OG_PIN_LAYOUT: Esp32PinLayout = {
   pwr: -1,
 }
 
+// Good Display ESP32-133C02, the panel's load switch on IO45. Mirrors
+// EMBEDDED_GOODDISPLAY_133C02_PINS.
+export const ESP32_GOODDISPLAY_133C02_PIN_LAYOUT: Esp32PinLayout = {
+  rst: 6,
+  dc: 2,
+  cs: 18,
+  cs2: 17,
+  busy: 7,
+  sck: 9,
+  mosi: 41,
+  pwr: 45,
+}
+
 // Seeed XIAO ePaper Display Boards. Mirrors EMBEDDED_SEEED_XIAO_EE_PINS.
 export const ESP32_SEEED_XIAO_EE_PIN_LAYOUT: Esp32PinLayout = {
   rst: 38,
@@ -381,6 +394,15 @@ export const ESP32_ELECROW_CROWPANEL_5IN79_SD_CARD_PIN_LAYOUT: Esp32SdCardPinLay
   sck: 39,
   miso: 13,
   mosi: 40,
+  pwr: -1,
+  det: -1,
+}
+// The Good Display ESP32-133C02's microSD slot, on a bus of its own.
+export const ESP32_GOODDISPLAY_133C02_SD_CARD_PIN_LAYOUT: Esp32SdCardPinLayout = {
+  cs: 15,
+  sck: 8,
+  miso: 5,
+  mosi: 3,
   pwr: -1,
   det: -1,
 }
@@ -835,6 +857,22 @@ export const ESP32_HARDWARE_PRESET_CONFIGS: Partial<Record<FrameEmbeddedHardware
       enabled: true,
       preset: 'seeed_reterminal_e1004',
       pins: ESP32_SEEED_RETERMINAL_SD_CARD_PIN_LAYOUT,
+      maxFrequencyKHz: 20000,
+      mountPath: '/srv/assets',
+    },
+  },
+  // Its keys (SW2 to SW4) read high while pressed: the firmware knows by the preset.
+  gooddisplay_esp32_133c02: {
+    label: 'Good Display ESP32-133C02 (13.3" color ESP32-S3)',
+    platform: EMBEDDED_ESP32_S3,
+    device: 'waveshare.EPD_13in3e',
+    flashSize: '16MB',
+    psramMB: 8,
+    pins: ESP32_GOODDISPLAY_133C02_PIN_LAYOUT,
+    sdCardAssets: {
+      enabled: true,
+      preset: 'gooddisplay_esp32_133c02',
+      pins: ESP32_GOODDISPLAY_133C02_SD_CARD_PIN_LAYOUT,
       maxFrequencyKHz: 20000,
       mountPath: '/srv/assets',
     },
