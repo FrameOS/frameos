@@ -27,6 +27,7 @@ vi.mock("../../../../../../frontend/src/scenes/frame/panels/Logs/logsLogic", asy
 import { embedFrameLogic } from "../../../../../../frontend/src/embed/embedFrameLogic";
 import { appsModel } from "../../../../../../frontend/src/models/appsModel";
 import { framesModel } from "../../../../../../frontend/src/models/framesModel";
+import { appsLogic } from "../../../../../../frontend/src/scenes/frame/panels/Apps/appsLogic";
 import { diagramLogic } from "../../../../../../frontend/src/scenes/frame/panels/Diagram/diagramLogic";
 import {
   CANVAS_NODE_ID,
@@ -146,6 +147,42 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
   delete testWindow.FRAMEOS_EMBEDDED_NO_BACKEND;
+});
+
+describe("newNodePickerLogic.allNewNodeOptions", () => {
+  it("offers no app on its way out, from the canvas or a handle, and keeps knowing it", () => {
+    const image = [{ name: "image", type: "image" }];
+    appsModel.actions.loadAppsSuccess({
+      weather: weatherApp,
+      current: { ...upperApp, name: "Current", output: image } as unknown as AppConfig,
+      old: { ...upperApp, name: "Old", output: image, deprecated: true } as unknown as AppConfig,
+    });
+    const offered = (): string[] =>
+      picker()
+        .values.allNewNodeOptions.map((candidate) => candidate.value)
+        .filter((value) => value === "app/current" || value === "app/old");
+    const open = (at: NewNodePicker): void =>
+      picker().actions.openNewNodePicker(
+        at.screenX, at.screenY, at.diagramX, at.diagramY, at.nodeId, at.handleId, at.handleType
+      );
+
+    open(from(CANVAS_NODE_ID, "", "canvas"));
+    expect(offered()).toEqual(["app/current"]);
+    open(from("code1", "codeField/+", "target"));
+    expect(offered()).toEqual(["app/current"]);
+    // A value an app takes: the code node's string output into `text`.
+    open(from("code1", "fieldOutput", "source"));
+    expect(offered()).toEqual(["app/current"]);
+
+    // The Apps panel beside the diagram, too.
+    const unmountApps = appsLogic({ frameId }).mount();
+    const panel = Object.keys(appsLogic({ frameId }).values.appsByCategory.data ?? {});
+    unmountApps();
+    expect(panel).toContain("current");
+    expect(panel).not.toContain("old");
+
+    expect(diagram().values.effectiveApps.old?.name).toBe("Old");
+  });
 });
 
 describe("newNodePickerLogic.selectNewNodeOption", () => {

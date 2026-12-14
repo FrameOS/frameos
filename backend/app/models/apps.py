@@ -62,6 +62,23 @@ def get_app_configs() -> dict[str, dict]:
     return configs
 
 
+def get_offered_app_configs() -> dict[str, dict]:
+    """The built-in apps to pick from or to tell an AI about: not the ones on
+    their way out (``deprecated`` in config.json). A scene that has one keeps
+    working, so whatever checks or reads a scene asks get_app_configs."""
+    return {keyword: config for keyword, config in get_app_configs().items() if not config.get("deprecated")}
+
+
+def get_offered_app_configs_for_scene(scene: dict) -> dict[str, dict]:
+    """The offered apps and the ones `scene` has already: an AI told that a
+    list is all there is would take a deprecated app out of the scene it edits."""
+    datas = [node.get("data") for node in scene_nodes(scene) if isinstance(node, dict)]
+    used = [data.get("keyword") for data in datas if isinstance(data, dict)]
+    return {
+        keyword: config for keyword, config in get_app_configs().items() if keyword in used or not config.get("deprecated")
+    }
+
+
 def get_local_frame_apps() -> list[str]:
     clean_apps: list[str] = []
     for keyword, app_dir in _iter_local_app_dirs():

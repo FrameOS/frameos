@@ -1658,6 +1658,11 @@
   replacement for a scene still on disk. `docs/retired-apps.md` has the
   steps; run `python3 frameos/tools/generate_retired_apps.py` after touching
   the contract or a replacement's files (`test_retired_apps.py` checks it).
+- An app that goes without a replacement (`data/chromiumScreenshot`) is first
+  `"deprecated": true` in its config.json: no picker and no AI or MCP app list
+  offers it, and scenes that have it work, edit and lint as before. A new list
+  of apps to pick from goes through `offeredApps` / `get_offered_app_configs`
+  / `searchApps`; a lookup by keyword never does.
 - A port must behave like the Nim app on an ESP32 too: a deep-sleeping one
   tears every idle JS interpreter down after each render, and one that stays
   awake (and the editor's preview running as one, which a tapped scene needs)

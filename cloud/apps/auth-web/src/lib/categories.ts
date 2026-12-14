@@ -118,7 +118,7 @@ export const storeCategories: StoreCategory[] = [
     slug: "utilities",
     title: "Notes & tools",
     description:
-      "To-dos, notes, drawing, and practical helpers like webcams and web page screenshots.",
+      "To-dos, notes, drawing, and practical helpers like webcams and message boards.",
     hint: "a practical tool the viewer uses: to-do lists, chores, notes, drawing, calculators, message boards, webcam/RTSP feeds, web page screenshots, file downloads",
     kind: "scene",
     formerTitles: ["Tools & utilities"],

@@ -1,6 +1,8 @@
 import pytest
 from app.models.apps import (
     get_app_configs,
+    get_offered_app_configs,
+    get_offered_app_configs_for_scene,
     get_local_frame_apps,
     get_one_app_sources,
     get_apps_from_scenes,
@@ -16,6 +18,22 @@ async def test_get_app_configs():
     assert "render/text" in configs
     assert "repo/apps/logic/jsLogic" not in configs
     assert "repo/apps/text/jsText" not in configs
+
+def test_a_deprecated_app_is_known_and_not_offered():
+    keyword = "data/chromiumScreenshot"
+    assert get_app_configs()[keyword]["deprecated"] is True
+    offered = get_offered_app_configs()
+    assert keyword not in offered
+    assert set(get_app_configs()) - set(offered) == {keyword}
+
+
+def test_a_scene_being_edited_keeps_the_deprecated_app_it_has():
+    keyword = "data/chromiumScreenshot"
+    scene = {"nodes": [{"id": "a", "type": "app", "data": {"keyword": keyword}}, {"id": "b", "type": "event"}]}
+    assert keyword in get_offered_app_configs_for_scene(scene)
+    assert keyword not in get_offered_app_configs_for_scene({"nodes": []})
+    assert keyword not in get_offered_app_configs_for_scene({})
+
 
 @pytest.mark.asyncio
 async def test_get_local_frame_apps():

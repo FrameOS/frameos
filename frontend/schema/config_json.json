@@ -21,6 +21,10 @@
           "description": "Category for this app",
           "type": "string"
         },
+        "deprecated": {
+          "description": "On its way out: scenes that have it keep working, and nothing offers it any more (the app pickers, the scene AIs' and MCP servers' app lists)",
+          "type": "boolean"
+        },
         "description": {
           "description": "Description for this app",
           "type": "string"
