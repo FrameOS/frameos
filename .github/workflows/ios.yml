@@ -1,6 +1,6 @@
 name: iOS app
 
-# The native iOS app (ios/, docs/ios-app.md). Two checks:
+# The native iOS app (ios/, docs/mobile-apps.md, docs/ios-app.md). Two checks:
 #
 # - FrameOSKit's tests replay the repo's shared corpora (docs/*-fixtures.json)
 #   and read the generated contract tables, so a change to a corpus, a

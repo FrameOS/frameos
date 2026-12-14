@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# The tests that need a device (app/src/androidTest), on an emulator of their
+# own: made, booted without a window, and shut down again. Then a picture of
+# the app in each appearance, in android/shots/.
+#
+#   android/bin/ui-test         # Android 16, what the app targets
+#   android/bin/ui-test 26      # Android 8, the oldest it runs on
+#
+# Needs ANDROID_HOME with the command line tools, its licenses accepted, and a
+# processor the emulator can use: on Linux that is /dev/kvm, which your user
+# must be allowed to open (group `kvm`).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+api="${1:-36}"
+: "${ANDROID_HOME:?the Android SDK}"
+tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+name="frameos_ui_$api"
+port="${FRAMEOS_EMULATOR_PORT:-5584}"
+export ANDROID_SERIAL="emulator-$port"
+image="system-images;android-$api;default;x86_64"
+[[ "$(uname -m)" == arm64 || "$(uname -m)" == aarch64 ]] && image="system-images;android-$api;default;arm64-v8a"
+
+"$tools/sdkmanager" --install emulator platform-tools "$image" >/dev/null
+echo no | "$tools/avdmanager" create avd --force --name "$name" --package "$image" --device pixel_5 >/dev/null
+
+adb="$ANDROID_HOME/platform-tools/adb"
+log="build/emulator-$api.log"
+mkdir -p build shots
+"$ANDROID_HOME/emulator/emulator" -avd "$name" -port "$port" -no-window -no-audio -no-boot-anim -no-snapshot \
+  -gpu swiftshader_indirect >"$log" 2>&1 &
+emulator=$!
+trap 'kill "$emulator" 2>/dev/null || true; wait "$emulator" 2>/dev/null || true' EXIT
+
+for _ in $(seq 150); do
+  kill -0 "$emulator" 2>/dev/null || { echo "The emulator stopped:" >&2; tail -20 "$log" >&2; exit 1; }
+  [[ "$("$adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]] && break
+  sleep 2
+done
+[[ "$("$adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]] || { echo "The emulator did not boot" >&2; exit 1; }
+# A test taps what an animation is still moving.
+for scale in window_animation_scale transition_animation_scale animator_duration_scale; do
+  "$adb" shell settings put global "$scale" 0
+done
+"$adb" shell input keyevent 82
+
+./gradlew :app:connectedDebugAndroidTest
+
+./gradlew -q :app:installDebug
+for night in no yes; do
+  # Before Android 10 the dark appearance is no setting of the system's.
+  if ((api < 29)) && [[ "$night" == yes ]]; then continue; fi
+  if ((api >= 29)); then "$adb" shell cmd uimode night "$night" >/dev/null; fi
+  "$adb" shell am start -W -n net.frameos.app/.MainActivity >/dev/null
+  sleep 2
+  "$adb" exec-out screencap -p >"shots/android-$api-night-$night.png"
+done
+ls shots

@@ -6,7 +6,8 @@
     "ios/FrameOSKit/Tests/FrameOSKitTests/UpgradeStopsFixtureTests.swift.",
     "`next` cases: nextUpgradeVersion(from, to, component, stops) and upgradeStopsBetween(...) (`between`, the stops' versions).",
     "`merge` cases: mergeUpgradeStops(a, b). `parse` cases: parseUpgradeStops(document).",
-    "`notice` cases: what the SPA and the iOS app say before an update (upgradeStopNotice); null when it goes straight to `to`."
+    "`notice` cases: what the SPA and the iOS app say before an update (upgradeStopNotice); null when it goes straight to `to`.",
+    "The Android app's port is android/kit's contracts/UpgradeStops.kt, its runner contracts/UpgradeStopsTest.kt."
   ],
   "next": [
     {

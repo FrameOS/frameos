@@ -47,18 +47,23 @@
   there: it never calls into the compiler, the program, the planner or a
   Nim app.
 
-## The iOS app: `docs/ios-app.md`
+## The phone apps: `docs/mobile-apps.md`
 
-- `ios/` is a native SwiftUI client of BOTH planes (`FrameOSKit`: the
-  transport, the contract readers, one service per workspace area;
-  `FrameOSUI`: the screens). It calls the routes the SPA calls, through
-  `APIClient` (its `apiFetch`: project scoping on a backend, `Origin` on the
-  cloud), and never gets a route of its own. A change to a frame-facing
-  route or payload checks `ios/FrameOSKit/Sources/FrameOSKit/Services/` too.
-- What the SPA decides in shared code the app never hand-copies: it is
+- `ios/` (SwiftUI, `docs/ios-app.md`) and `android/` (Kotlin, Compose,
+  `docs/android-app.md`: its kit is whole, its screens are being written) are
+  native clients of BOTH planes. Each is a kit (the transport, the contract
+  readers, one service per workspace area: `ios/FrameOSKit`, `android/kit`)
+  under its screens. They call the routes the SPA calls, through an
+  `apiFetch` of their own (`APIClient` / `ApiClient`: project scoping on a
+  backend, `Origin` on the cloud), and never get a route of their own. A
+  change to a frame-facing route or payload checks both kits' services too.
+  **The two kits are ports of one another**: what changes in one changes in
+  the other. (`android-frame/` is no client: it makes an Android device a
+  frame, and shares nothing with `android/`.)
+- What the SPA decides in shared code the apps never hand-copy: it is
   generated (`generate_deploy_progress_contract.py` and
-  `generate_cloud_contract.py` write Swift tables, under the backend suite's
-  `--check`) or pinned by a corpus both replay —
+  `generate_cloud_contract.py` write Swift tables and the Android kit's JSON,
+  under the backend suite's `--check`) or pinned by a corpus they all replay —
   `docs/frame-status-fixtures.json` (`decorators/frame.tsx`),
   `scene-form-fixtures.json` (`refreshInterval.ts`, `showIf.ts`),
   `button-map-fixtures.json` (`frameEventMap.ts`), `api-path-fixtures.json`
@@ -66,12 +71,14 @@
   `render-on-server-fixtures.json` (`renderOnServer.ts`),
   `upgrade-stops-fixtures.json` (`upgradeStops.ts`),
   `frame-update-fixtures.json` (`fleetUpdateLogic.ts`). Change the SPA
-  function, its Swift port and the corpus together; the SPA's runners are
+  function, its two ports and the corpus together; the SPA's runners are
   `cloud/apps/auth-web/src/test/shared-spa/*-fixtures.test.ts`.
 - A backend's scene and album installs are its own MCP tools
   (`frame_scene_install`, `photo_album_install`): keep their arguments.
-- `ios/bin/test` and `ios/bin/check-ui` run without Xcode; the **iOS app**
-  workflow (`.github/workflows/ios.yml`) builds for the simulator.
+- `ios/bin/test` and `ios/bin/check-ui` run without Xcode; `android`'s
+  `./gradlew :kit:test` needs a JDK (and the SDK, for the project to load).
+  The **iOS app** and **Android app** workflows (`ios.yml`, `android.yml`)
+  build the apps and run them on a simulator and on emulators.
 
 ## Tests: CI is the gate, and you watch it
 
@@ -1952,8 +1959,8 @@
 - `frameos/` – Nim-based runtime for devices, containing system drivers, Nim app definitions, and assets compiled into the on-device application. Nim apps live in `src/apps`; repo-provided JavaScript app templates live outside the runtime under `repo/apps/<folder>/<app>`, the folder naming what the app returns (`image`, `text`, `json`, `logic`). Entry point `src/frameos.nim` is a small CLI (see "Device runtime" below); `make build` writes the binary to the gitignored `frameos/build/frameos`.
 - `e2e/` – The end-to-end suites: the scene-renderer snapshot harness (`e2e/run`, `e2e/snapshots`), the Playwright frontend suite (`e2e/frontend-visual`, incl. the cloud `/frames` specs) and the opt-in real-SSH deploy test (`e2e/deploy`). `e2e/README.md` describes each, how CI runs them and which snapshots CI commits itself.
 - `embedded/` – The ESP32 firmware (`embedded/esp32`, ESP-IDF + the Nim runtime compiled to C) and the Pico W / Pico 2 W thin client (`embedded/pico`, pico-sdk C; Pimoroni Inky Frames). Neither control plane builds firmware: both flash signed release images (a Pico's is a `.uf2` dragged onto the BOOTSEL drive, then provisioned over the same `usb_api` console as an ESP32). The Pico is a thin client by hardware — its PSRAM cannot be memory-mapped — so a plane renders for it. The cloud renders for thin clients (an ESP32-C3 links to it), but the Pico's firmware has no cloud client yet, so the self-hosted backend is its only plane for now (`embedded/pico/README.md` "Limitations", `docs/embedded-todo.md`). The IDF-free ESP32 modules have host tests (`embedded/esp32/main/tests`, see that README's Layout); the Pico's SDK-free modules have theirs in `embedded/pico/tests` (`make -C embedded/pico/tests`). The ESP32-S31 (the Espressif ESP-Mosaico, image `esp32-s31-generic`) is the one chip on ESP-IDF 6.1.1, a preview target built in Espressif's own image with a component lock of its own (README "Toolchain"), and its USB-C is the chip's OTG port: FrameOS's console and the ROM's download mode are two USB devices, so every browser flasher asks for the port again at each change (`s31DownloadPort.ts`, `askForPortAgain`, `PortAgainPrompt.tsx`). `'esp32-s31'` starts with `'esp32-s3'`: tell chips apart with `releaseChip` / `releasePlatformChip`, never a prefix.
-- `android-frame/` – The Android frame: an app (`net.frameos.frame`, "FrameOS Frame"; "FrameOS" alone is kept for a control-panel app) that runs the bionic FrameOS runtime as its child and is the panel, touch and accelerometer for it (`docs/android-frame.md`). Every release publishes one APK per ABI (`ci-build.sh`, the release's `build-android-frame` job) and builds Google Play's App Bundle from the same runtimes (`build-android-bundle`: signed with the upload key, a workflow artifact the owner uploads, `continue-on-error` so Play never holds a release; docs "Google Play"); its runtime is the Linux one built for `--os:android`, so frame-facing work reaches it with no plane of its own. A new FrameOS is a new APK: neither plane offers it an update (`isAndroidFrame`). A backend reaches it over its admin API alone, though its row says `rpios` (`frame_has_shell_access`, `is_android_frame`), and never writes its `rotate`, which is the app's. Its first start is the app's too ("The first start" there): the store's scenes to tick and Link to cloud, through the runtime's admin API, with `SceneStore.java`'s starters the flasher's (`starterScenes.ts`).
-- `ios/` – The native iOS app (SwiftUI) for both control planes; `docs/ios-app.md` is how it stays in step with the SPA, `ios/README.md` how to build it.
+- `android-frame/` – The Android frame: an app (`net.frameos.frame`, "FrameOS Frame"; "FrameOS" alone is the phone app's, `android/`) that runs the bionic FrameOS runtime as its child and is the panel, touch and accelerometer for it (`docs/android-frame.md`). Every release publishes one APK per ABI (`ci-build.sh`, the release's `build-android-frame` job) and builds Google Play's App Bundle from the same runtimes (`build-android-bundle`: signed with the upload key, a workflow artifact the owner uploads, `continue-on-error` so Play never holds a release; docs "Google Play"); its runtime is the Linux one built for `--os:android`, so frame-facing work reaches it with no plane of its own. A new FrameOS is a new APK: neither plane offers it an update (`isAndroidFrame`). A backend reaches it over its admin API alone, though its row says `rpios` (`frame_has_shell_access`, `is_android_frame`), and never writes its `rotate`, which is the app's. Its first start is the app's too ("The first start" there): the store's scenes to tick and Link to cloud, through the runtime's admin API, with `SceneStore.java`'s starters the flasher's (`starterScenes.ts`).
+- `ios/`, `android/` – The native phone apps (SwiftUI; Kotlin and Compose) for both control planes; `docs/mobile-apps.md` is how they stay in step with the SPA, `ios/README.md` and `android/README.md` how to build them.
 - `cloud/` – FrameOS Cloud: the hosted service (Next.js + Drizzle/Postgres) behind `cloud.frameos.net` and `scenes.frameos.net` (legacy `account.frameos.net` redirects) — accounts, device/backend linking, and the scene store. Part of the monorepo's single pnpm workspace (one root lockfile, Turborepo builds); run pnpm commands from `cloud/`, see `cloud/README.md` and `cloud/docs/cloud-frames.md`. CI runs via `.github/workflows/cloud-ci.yml`.
 - Supporting files at the root include the Docker configuration (`Dockerfile`, `docker-compose.yml`, `docker-entrypoint.sh`), the install/setup scripts under `scripts/`, and the version metadata (`versions.json`, `project-folders.json`, `buildroot-images.json`, `cross-toolchain-images.json`) for packaging and deployment. There is no Procfile any more.
 

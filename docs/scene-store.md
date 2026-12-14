@@ -149,8 +149,8 @@ itself above that.
 ### Categories
 
 The store's shelves are `cloud/apps/auth-web/src/lib/categories.ts` (the SPA's
-copy `frontend/src/utils/storeCategories.ts`, the iOS app's
-`StoreCategories.swift`, kept equal by tests). The store front's first split is
+copy `frontend/src/utils/storeCategories.ts`, the phone apps'
+`StoreCategories.swift` and `StoreCategories.kt`, kept equal by tests). The store front's first split is
 **Scenes | Layouts**: what a scene is (`settings.isLayout`, `settings.desktop`,
 `settings.devices`),
 never a category it states. The scenes' shelves say what a scene is about:

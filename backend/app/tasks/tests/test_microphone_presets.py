@@ -7,15 +7,16 @@ from app.tasks.embedded_firmware import EMBEDDED_HARDWARE_PRESETS, embedded_pres
 
 # Which presets have a microphone is the backend's to say (a preset's
 # `micClkPin` / `micDataPin` / `micPwrPin`, or its `codecPins`), and the
-# voice controls are drawn only on a frame with one. Two copies decide that
-# on their own: the SPA's utils/voiceChat.ts and the iOS app's `Microphone`.
+# voice controls are drawn only on a frame with one. Three copies decide that
+# on their own: the SPA's utils/voiceChat.ts and the two phone apps' `Microphone`.
 # They fell behind once (the Touch-AMOLED-1.75's codec in both, the two
 # CrowPanels' PDM pins in the iOS app), and its owner found no voice controls
-# on a board whose BOOT held talked. This reads both against the presets.
+# on a board whose BOOT held talked. This reads each against the presets.
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 VOICE_CHAT_TS = REPO_ROOT / "frontend" / "src" / "utils" / "voiceChat.ts"
 SETTINGS_SWIFT = REPO_ROOT / "ios" / "FrameOSKit" / "Sources" / "FrameOSKit" / "Services" / "SettingsService.swift"
+VOICE_KT = REPO_ROOT / "android" / "kit" / "src" / "main" / "kotlin" / "net" / "frameos" / "kit" / "services" / "Voice.kt"
 
 
 def _block(source: str, start: str, end: str) -> str:
@@ -61,4 +62,16 @@ def test_the_ios_app_lists_every_microphone():
     ios_pdm = {key: (int(clk), int(data)) for key, clk, data in re.findall(r'"(\w+)": \((-?\d+), (-?\d+)\)', pins)}
     assert ios_pdm == {key: (clk, data) for key, (clk, data, _pwr) in _backend_pdm().items()}
     codec = _block(source, "static let codecPresets:", "\n    ]\n")
+    assert set(re.findall(r'"(\w+)"', codec)) == _backend_codec()
+
+
+def test_the_android_app_lists_every_microphone():
+    source = VOICE_KT.read_text()
+    pins = _block(source, "val presetPins = mapOf(", "\n    )\n")
+    android_pdm = {
+        key: (int(clk), int(data))
+        for key, clk, data in re.findall(r'"(\w+)" to Pins\(clk = (-?\d+), data = (-?\d+)\)', pins)
+    }
+    assert android_pdm == {key: (clk, data) for key, (clk, data, _pwr) in _backend_pdm().items()}
+    codec = _block(source, "val codecPresets = setOf(", "\n    )\n")
     assert set(re.findall(r'"(\w+)"', codec)) == _backend_codec()

@@ -1,5 +1,5 @@
 {
-  "description": "The frames list's words for a frame, read the same way by every client that draws a frame row: the shared SPA's decorators (frontend/src/decorators/frame.tsx: frameStatusLabel, frameActivityDescription, frameDeployProgress, frameFirmwareUpdateProgress) and the iOS app's ports (ios/FrameOSKit/Sources/FrameOSKit/Contracts/FrameStatus.swift, DeployProgress.swift). Each case is a frame as a control plane serves it, read at `now` on `plane` (the cloud and a backend decide 'waiting for first deploy' differently). `expect.label` is frameStatusLabel, `expect.activity` frameActivityDescription, `expect.deploy` the fields of frameDeployProgress the row draws (null: no bar), `expect.firmware` those of frameFirmwareUpdateProgress (null: nothing in flight). Replayed by cloud/apps/auth-web/src/test/shared-spa/frame-status-fixtures.test.ts and ios/FrameOSKit/Tests/FrameOSKitTests/FrameStatusFixtureTests.swift; change a decorator, its port and this corpus together. `expect.active` is frameIsActive; `groups` is the frames list's order (groupFramesByStatus in frontend/src/scenes/workspace/frameStatusGroups.ts): Active, Inactive, Archived, each by name.",
+  "description": "The frames list's words for a frame, read the same way by every client that draws a frame row: the shared SPA's decorators (frontend/src/decorators/frame.tsx: frameStatusLabel, frameActivityDescription, frameDeployProgress, frameFirmwareUpdateProgress) and the iOS app's ports (ios/FrameOSKit/Sources/FrameOSKit/Contracts/FrameStatus.swift, DeployProgress.swift). Each case is a frame as a control plane serves it, read at `now` on `plane` (the cloud and a backend decide 'waiting for first deploy' differently). `expect.label` is frameStatusLabel, `expect.activity` frameActivityDescription, `expect.deploy` the fields of frameDeployProgress the row draws (null: no bar), `expect.firmware` those of frameFirmwareUpdateProgress (null: nothing in flight). Replayed by cloud/apps/auth-web/src/test/shared-spa/frame-status-fixtures.test.ts and ios/FrameOSKit/Tests/FrameOSKitTests/FrameStatusFixtureTests.swift; change a decorator, its port and this corpus together. `expect.active` is frameIsActive; `groups` is the frames list's order (groupFramesByStatus in frontend/src/scenes/workspace/frameStatusGroups.ts): Active, Inactive, Archived, each by name. The Android app's port is android/kit's contracts/FrameStatus.kt, DeployProgress.kt, FrameGroups.kt, its runner contracts/FrameStatusTest.kt.",
   "now": "2026-10-12T12:00:00Z",
   "cases": [
     {
@@ -325,6 +325,23 @@
       "expect": {
         "label": "stale",
         "activity": "last seen 2 days ago",
+        "deploy": null,
+        "firmware": null,
+        "active": false
+      }
+    },
+    {
+      "name": "backend frame quiet for thirty hours: one day, not 30 hours or two days",
+      "plane": "backend",
+      "frame": {
+        "id": 5,
+        "status": "ready",
+        "last_log_at": "2026-10-11T06:00:00",
+        "last_successful_deploy_at": "2026-10-01T10:00:00"
+      },
+      "expect": {
+        "label": "stale",
+        "activity": "last seen 1 day ago",
         "deploy": null,
         "firmware": null,
         "active": false

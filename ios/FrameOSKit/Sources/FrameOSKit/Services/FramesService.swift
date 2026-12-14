@@ -3,7 +3,7 @@ import Foundation
 /// Everything the app asks a control plane, as one value per signed-in
 /// account. Each method calls the route the SPA calls for the same action,
 /// and where the planes differ the branch is here, commented with the SPA
-/// file that makes the same choice. docs/ios-app.md lists every action and
+/// file that makes the same choice. docs/mobile-apps.md lists every action and
 /// its route on both planes.
 public struct FrameOSService: Sendable {
     public let client: APIClient
