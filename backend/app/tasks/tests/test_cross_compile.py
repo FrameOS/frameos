@@ -9,7 +9,7 @@ import pytest
 from app.models.frame import Frame
 from app.tasks._frame_deployer import FrameDeployer
 from app.tasks.prebuilt_deps import PrebuiltEntry, resolve_prebuilt_target
-from app.utils.build_executor import create_build_executor
+from app.utils.build_executor import BuildExecutor, create_build_executor
 from app.utils.cross_compile import CrossCompiler, TargetMetadata
 from app.utils.modal_sandbox import ModalSandboxConfig
 
@@ -317,6 +317,67 @@ async def test_run_docker_build_armv6_avoids_poisoned_toolchain_paths(
     assert '"$CC" -print-sysroot' in script
     assert 'if [ -e "$toolchain_sysroot/usr/lib/$name" ] || [ -e "$toolchain_sysroot/lib/$name" ]; then' in script
     assert 'ln -sfn "$lib" "$debian_stub_dir/$name"' in script
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("container_platform", [None, "linux/amd64"])
+async def test_run_docker_build_cross_compiles_armhf_in_the_container_it_is_given(
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+    container_platform: str | None,
+):
+    # A release names an amd64 container for armhf. A backend building FrameOS
+    # Remote for a frame names none and keeps the target's own.
+    monkeypatch.setenv("FRAMEOS_CROSS_CACHE", str(tmp_path / "cross-cache"))
+    temp_dir = tmp_path / "tmp"
+    build_dir = tmp_path / "build"
+    temp_dir.mkdir()
+    build_dir.mkdir()
+    captured: dict[str, str] = {}
+
+    compiler = CrossCompiler(
+        db=None,
+        redis=None,
+        frame=cast(Frame, SimpleNamespace(id=1)),
+        deployer=cast(FrameDeployer, SimpleNamespace(build_id="build12345678")),
+        target=TargetMetadata(
+            arch="armhf",
+            distro="debian",
+            version="trixie",
+            platform="linux/arm/v7",
+            image="debian:trixie",
+            container_platform=container_platform,
+        ),
+        temp_dir=str(temp_dir),
+        prebuilt_entry=None,
+    )
+
+    async def fake_run(*_args, **_kwargs):
+        return 0, "", ""
+
+    async def fake_docker_run(**kwargs):
+        captured["image"] = kwargs["image"]
+        captured["platform"] = kwargs["platform"]
+        captured["script"] = (temp_dir / "frameos-cross-build.sh").read_text()
+        return 0, "", ""
+
+    compiler.executor = cast(
+        BuildExecutor,
+        SimpleNamespace(run=fake_run, docker_run=fake_docker_run, uses_container_images_directly=False),
+    )
+
+    await compiler._run_docker_build(str(build_dir))
+
+    if container_platform is None:
+        assert captured["platform"] == "linux/arm/v7"
+        assert ":debian_trixie-linux_arm_v7-" in captured["image"]
+        assert "export CC=" not in captured["script"]
+    else:
+        assert captured["platform"] == "linux/amd64"
+        assert ":debian_trixie-linux_amd64-" in captured["image"]
+        assert "export CC=arm-linux-gnueabihf-gcc" in captured["script"]
+        assert "-L/usr/lib/arm-linux-gnueabihf" in captured["script"]
+    assert "-fno-dce" in captured["script"]
 
 
 @pytest.mark.asyncio

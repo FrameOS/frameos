@@ -25,8 +25,9 @@ jobs:
   # EPYC pool ("epyc-32" / "epyc-8" = ephemeral Incus VMs on the monster
   # host, see tools/gha-runners/README.md): Buildroot release image on
   # the 32-core slot, ESP32 firmware on an 8-core slot. Cross builds split
-  # per-arch — amd64/armv6 on epyc-8, arm64+armhf on GitHub's free ARM
-  # runners — see backend/bin/cross for the mapping and measurements. The
+  # per-arch — amd64/armv6 on epyc-8, arm64 on GitHub's free ARM runners,
+  # armhf cross-compiled on its x64 ones — see
+  # backend/app/utils/release_targets.py for the mapping and why. The
   # container images build with buildx against a registry layer cache on
   # GHCR: the esp32-ci cache that e2e-docker.yml writes
   # on every push to main, and one cache per platform for the runtime image

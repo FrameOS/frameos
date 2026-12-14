@@ -48,6 +48,10 @@ class TargetMetadata:
     version: str
     platform: str | None = None
     image: str | None = None
+    # The Docker platform to compile in when it is not `platform`: the build
+    # then uses that platform's toolchain image and the target's cross
+    # compiler from cross_toolchain_packages.py.
+    container_platform: str | None = None
 
 
 SAFE_SEGMENT = re.compile(r"[^A-Za-z0-9_.-]+")
@@ -880,6 +884,8 @@ class CrossCompiler:
         platform = self._platform()
         if platform in CONTAINERLESS_TARGET_PLATFORMS:
             return CONTAINERLESS_TARGET_PLATFORMS[platform]
+        if self.target.container_platform:
+            return self.target.container_platform
         if self.executor is None:
             return platform
         platform_for_target = getattr(self.executor, "container_platform_for_target", None)
