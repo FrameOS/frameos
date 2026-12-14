@@ -1,0 +1,116 @@
+name: armhf cross trial (throwaway)
+
+on:
+  push:
+    branches: [armhf-cross-trial]
+
+permissions:
+  contents: read
+
+jobs:
+  build-prebuilt-cross:
+    name: Build Prebuilt Cross (${{ matrix.slug }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        slug: [debian-bookworm-armhf, debian-trixie-armhf]
+        runner: [ubuntu-24.04]
+    steps:
+      # Anonymous git over HTTP/2 is throttled by GitHub from the self-hosted
+      # runner pool's address: nimble's fetch of QRgen died with "expected
+      # flush after ref listing" on all six epyc-8 legs of the 2026.9.1 run
+      # while the GitHub-hosted ARM legs sailed through. HTTP/1.1 from the
+      # same host succeeds every time (pull-request-tests.yml
+      # carries the same step). Harmless on GitHub-hosted
+      # runners.
+      - name: Use HTTP/1.1 toward github.com
+        run: git config --global http.https://github.com/.version HTTP/1.1
+
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          run_install: false
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+          cache-dependency-path: pnpm-lock.yaml
+
+      # Cache pip's wheel cache: installing backend requirements from a warm
+      # cache saves ~35-45s on each of the 11 matrix jobs.
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install backend dependencies
+        run: |
+          pip install --require-hashes -r backend/requirements.txt
+
+      - name: Install Nim (prebuilt)
+        env:
+          NIM_VERSION: 2.2.4
+        run: |
+          set -euo pipefail
+          distro=$(lsb_release -si | tr '[:upper:]' '[:lower:]')
+          version=$(lsb_release -sr)
+          case "$(uname -m)" in
+            aarch64) host_arch=arm64 ;;
+            armv7l|armv6l) host_arch=armhf ;;
+            x86_64) host_arch=amd64 ;;
+            *) echo "Unsupported runner architecture: $(uname -m)" >&2; exit 1 ;;
+          esac
+          nim_slug="${distro}-${version}-${host_arch}"
+          echo "$nim_slug"
+          # The archive digest must be on the committed list or the runner
+          # refuses it: the CDN alone is not a trust anchor (recipe for a new
+          # Nim at the top of .github/nim-prebuilt.sha256).
+          expected="$(grep -E "^[0-9a-f]{64}  ${nim_slug}/nim-${NIM_VERSION}\.tar\.gz$" .github/nim-prebuilt.sha256 | cut -d' ' -f1 || true)"
+          if [ -z "$expected" ]; then
+            echo "::error::no sha256 recorded for ${nim_slug}/nim-${NIM_VERSION}.tar.gz in .github/nim-prebuilt.sha256"
+            exit 1
+          fi
+          mkdir -p "$HOME/.nim"
+          curl -fsSL --retry 3 "https://archive.frameos.net/prebuilt-deps/${nim_slug}/nim-${NIM_VERSION}.tar.gz" -o /tmp/nim.tar.gz
+          echo "${expected}  /tmp/nim.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/nim.tar.gz -C "$HOME/.nim"
+          rm -rf "$HOME/.nim/nim-${NIM_VERSION}/nim/bin"
+          mv "$HOME/.nim/nim-${NIM_VERSION}/nim/"* "$HOME/.nim/nim-${NIM_VERSION}/"
+          echo "$HOME/.nim/nim-${NIM_VERSION}/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.nim/nim-${NIM_VERSION}/bin:$PATH"
+          nim --version
+
+      - name: Build release artifacts for ${{ matrix.slug }}
+        run: |
+          cd frameos
+          make release-${{ matrix.slug }}
+
+      - name: Package release artifacts
+        env:
+          DOCKER_VERSION: trial
+          TARGET_SLUG: ${{ matrix.slug }}
+        run: |
+          mkdir -p release-assets
+          archive_root="frameos-${DOCKER_VERSION}-${TARGET_SLUG}"
+          mkdir -p "release-assets/${archive_root}"
+          cp -a "frameos/build/prebuilt-cross/${TARGET_SLUG}/." "release-assets/${archive_root}/"
+          tar -czf "release-assets/${archive_root}.tar.gz" \
+            -C release-assets \
+            "${archive_root}"
+          rm -rf "release-assets/${archive_root}"
+
+      - name: Upload release artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: frameos-trial-${{ matrix.slug }}
+          path: release-assets/*.tar.gz
+          if-no-files-found: error
