@@ -54,7 +54,7 @@ from framebench import benchmarks, bookings, inventory, records, report  # noqa:
 from framebench.backend import Backend  # noqa: E402
 from framebench.suites import DEFAULT, SUITES, Ctx  # noqa: E402
 
-LOCAL_ONLY = {'scenes', 'builtin', 'input', 'storm', 'soak', 'offline', 'desktop', 'reboot', 'benchmark'}
+LOCAL_ONLY = {'scenes', 'layouts', 'builtin', 'input', 'storm', 'soak', 'offline', 'desktop', 'reboot', 'benchmark'}
 
 HOME = os.path.expanduser(os.environ.get('FRAMEOS_BENCH_HOME', '~/.frameos-bench'))
 REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))

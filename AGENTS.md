@@ -1641,6 +1641,14 @@
   (`JsAppRuntime.reload`). A new place that parses scenes says where their
   JSON lives, or passes `sfResident`, which keeps it all. No frame is sent
   an app's `*.test.*` files (`scenes_for_frame` / `scenesForFrame`).
+- **JavaScript stops a fixed way above the end of the render task's stack**
+  (`fos_js_stack_for`), not below where its runtime was made: 13 KB for
+  running code, 6 KB for a compile, whose parser calls nothing native. A
+  `JS_Eval` that parses scene code goes through `burrito.compileStack`. A
+  scene in a layout starts 5 KB further down than alone and one in a split in
+  a layout more, so a change that adds frames between a render and an app's
+  compile or `get()` is run through the bench's `layouts` suite (a user's
+  Agenda drew `SyntaxError: stack overflow` in its layout, 2026.12.3).
 - Measure on the board (`-d:memProbe`, `heapinfo`'s `min_ever_free`) and add
   what you find to the doc: a host model has been wrong both ways.
 - **A scene's HTTPS request resumes its host's TLS session** (ESP32:

@@ -275,7 +275,7 @@ def write(run: dict, out_dir: str, baseline: dict | None = None) -> str:
                     md.append(f"| {name} | {g} | {v.get('frames')} | {_ms(v.get('avg_ms'))} | {_ms(v.get('max_ms'))} | "
                               f"{v.get('fps') if v.get('fps') is not None else '—'} |")
             md.append('')
-        for key in ('builtin', 'input', 'storm', 'offline', 'thin', 'device'):
+        for key in ('layouts', 'builtin', 'input', 'storm', 'offline', 'thin', 'device'):
             src = suites.get(key) or (suites.get('thin') if key == 'device' else None)
             if not src:
                 continue
