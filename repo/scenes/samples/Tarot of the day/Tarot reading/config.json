@@ -1,0 +1,14 @@
+{
+  "name": "Tarot reading",
+  "category": "data",
+  "description": "The reading beside the card.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": []
+}

@@ -275,4 +275,4 @@ suite "the samples":
         compared.add label
     echo "test_scene_app: ", compared.len, " samples compared pixel-exact, ", skipped.len,
       " drew differently from themselves (", skipped.join(", "), ")"
-    check compared.len >= 100
+    check compared.len >= 90

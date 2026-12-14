@@ -1,0 +1,9 @@
+{
+  "name": "Map wheel",
+  "description": "Zooms the map around the point under a mouse wheel.",
+  "category": "logic",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [],
+  "permissions": []
+}

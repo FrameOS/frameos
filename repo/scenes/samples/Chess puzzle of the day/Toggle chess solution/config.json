@@ -1,0 +1,9 @@
+{
+  "name": "Toggle chess solution",
+  "category": "logic",
+  "description": "Toggles whether the current chess puzzle solution is shown when a frame button is pressed.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [],
+  "permissions": []
+}

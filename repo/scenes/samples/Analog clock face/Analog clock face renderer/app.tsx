@@ -224,6 +224,18 @@ function wrapLines(text, maxWidth, size, maxLines) {
   return lines.map((part) => ellipsize(part, maxWidth, size))
 }
 
+function parseTime(value) {
+  const match = String(value || '').match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?/)
+  if (!match) {
+    return null
+  }
+  return {
+    hour: clamp(parseInt(match[1], 10), 0, 23),
+    minute: clamp(parseInt(match[2], 10), 0, 59),
+    second: clamp(parseInt(match[3] || '0', 10), 0, 59),
+  }
+}
+
 function arcPath(cx, cy, radius, startDegrees, endDegrees) {
   const start = polar(cx, cy, radius, startDegrees)
   const end = polar(cx, cy, radius, endDegrees)
@@ -701,6 +713,38 @@ function PosterText({ layout, card, time, palette, config, unit }) {
   )
 }
 
+function Placeholder({ W, H, palette, unit }) {
+  const size = clamp(unit * 5.2, 16, 54)
+  return (
+    <>
+      <rect x="0" y="0" width={W} height={H} fill={palette.bgStart} />
+      <text
+        x={round2(W / 2)}
+        y={round2(H / 2 - size * 0.4)}
+        fontFamily="PTSans-Bold.ttf"
+        fontSize={round2(size)}
+        fontWeight="700"
+        textAnchor="middle"
+        dominantBaseline="middle"
+        fill={palette.title || '#F7F0E6'}
+      >
+        Clock time is starting…
+      </text>
+      <text
+        x={round2(W / 2)}
+        y={round2(H / 2 + size * 0.95)}
+        fontFamily="PTSans-Regular.ttf"
+        fontSize={round2(size * 0.52)}
+        textAnchor="middle"
+        dominantBaseline="middle"
+        fill={palette.accent}
+      >
+        The frame will render the dial as soon as the clock value is available.
+      </text>
+    </>
+  )
+}
+
 // On a round panel's dial: the title above the hands' hub, the digital time
 // below it, both centred and as wide as the space between the numerals.
 function RoundDialText({ cx, cy, radius, time, palette, config, unit }) {
@@ -836,17 +880,19 @@ export function get(app, context) {
   const W = context?.imageWidth ?? app.frame.width
   const H = context?.imageHeight ?? app.frame.height
   const unit = Math.min(W, H) / 100
-  // The frame's own time: a JavaScript app's Date is in the frame's zone.
-  const now = new Date(Date.now())
-  const time = { hour: now.getHours(), minute: now.getMinutes(), second: now.getSeconds() }
+  const time = parseTime(app.config.time)
   const themes = ['dusk', 'midnight', 'tron', 'cyberpunk', 'blacklight', 'lava', 'aurora', 'paper', 'maritime', 'monochrome', 'custom']
-  const theme = themes.indexOf(app.state.theme) >= 0 ? app.state.theme : 'dusk'
+  const theme = themes.indexOf(app.config.theme) >= 0 ? app.config.theme : 'dusk'
   const look = lookOf(app)
-  const palette = look === 'high' ? HIGH_PALETTE : look === 'inks' ? inksPalette(theme, themePalette(theme, app.state)) : themePalette(theme, app.state)
+  const palette = look === 'high' ? HIGH_PALETTE : look === 'inks' ? inksPalette(theme, themePalette(theme, app.config)) : themePalette(theme, app.config)
 
   return (
     <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`}>
-      <Clock W={W} H={H} unit={unit} time={time} palette={palette} appConfig={app.state} fullScreen={boolValue(app.state.fullScreen)} round={context?.round === true} />
+      {time ? (
+        <Clock W={W} H={H} unit={unit} time={time} palette={palette} appConfig={{ ...app.config, extremeFullScreen: app.state.extremeFullScreen }} fullScreen={boolValue(app.state.fullScreen)} round={context?.round === true} />
+      ) : (
+        <Placeholder W={W} H={H} palette={palette} unit={unit} />
+      )}
     </svg>
   )
 }

@@ -1,0 +1,22 @@
+{
+  "name": "Place lookup",
+  "category": "data",
+  "description": "A place name to its latitude and longitude, from Open-Meteo's geocoder.",
+  "version": "1.0.0",
+  "fields": [
+    {
+      "name": "location",
+      "label": "Location",
+      "type": "string",
+      "value": "Brussels",
+      "required": true
+    }
+  ],
+  "output": [
+    {
+      "name": "place",
+      "type": "json"
+    }
+  ],
+  "permissions": []
+}

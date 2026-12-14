@@ -1,0 +1,21 @@
+{
+  "name": "Safe iCal download",
+  "category": "data",
+  "description": "Downloads an iCal feed when a URL is configured; otherwise returns an empty calendar.",
+  "version": "1.0.0",
+  "fields": [
+    {
+      "name": "url",
+      "label": "URL",
+      "type": "text",
+      "value": ""
+    }
+  ],
+  "output": [
+    {
+      "name": "result",
+      "type": "string"
+    }
+  ],
+  "permissions": []
+}

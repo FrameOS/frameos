@@ -1,0 +1,14 @@
+{
+  "name": "Word entry",
+  "category": "data",
+  "description": "The dictionary entry beside the illustration.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": []
+}

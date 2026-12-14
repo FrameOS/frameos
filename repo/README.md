@@ -12,31 +12,32 @@ This used to be http://repo.frameos.net/, but is now bundled within the app itse
 scenes/samples/Calendar/
   template.json            the listing: name, description, picture, "scenes": "./scenes.json"
   image.jpg
-  scenes.json              the scene: the app it is, its fields, its settings, and which files its apps are
+  scenes.json              the scene: nodes, edges, fields, settings, and which files its apps are
   Calendar/                one folder an app, by the name the editor's file tree shows
     config.json
     app.ts
-    icalJson.ts
     app.test.ts
+  iCal to Events JSON/
+    config.json
+    app.ts
 ```
 
 `scenes.json` names each file of an app by its path, where the file's text would be in any other scene:
 
 ```json
-"calendar": {
-  "name": "Calendar",
+"icalJson": {
+  "name": "iCal to Events JSON",
   "sources": {
-    "config.json": "./Calendar/config.json",
-    "app.ts": "./Calendar/app.ts",
-    "icalJson.ts": "./Calendar/icalJson.ts",
-    "app.test.ts": "./Calendar/app.test.ts"
+    "config.json": "./iCal to Events JSON/config.json",
+    "app.ts": "./iCal to Events JSON/app.ts"
   }
 }
 ```
 
-Most samples are one app (`docs/scene-apps.md`), and such a template says `"frameosVersion": "2026.12.3"` or newer: the
-first FrameOS that reads one. A scene of several has a folder for each, and the short code of a code
-node stays in its node. A new file of an app is a file and a line there. Nothing else is
+A sample that is one app (`docs/scene-apps.md`) has `"app"` in place of the nodes and edges, and its `template.json` says
+`"frameosVersion": "2026.12.3"` or newer: the first FrameOS that reads one.
+
+A new file of an app is a file and a line there. The short code of a code node stays in its node. Nothing else is
 written differently from the scene a frame runs, and the app's name, fields and version are still both in its entry here
 and in its `config.json`: change them together.
 

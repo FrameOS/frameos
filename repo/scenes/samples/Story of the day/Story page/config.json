@@ -1,0 +1,14 @@
+{
+  "name": "Story page",
+  "category": "data",
+  "description": "The chapter, set like a book.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": []
+}
