@@ -109,6 +109,18 @@ judged as that release.
   replacement's image onto the canvas itself. The ESP32 and the wasm preview
   do not carry that copy.
 
+## An app that goes without a replacement
+
+Before such an app is deleted it is taken off offer, a release or more ahead:
+`"deprecated": true` in its `config.json` (then regenerate the catalogs, step 6
+below). Nothing offers it from then on: the editor's app list and new node
+picker, the system apps page, the scene AIs' and both MCP servers' app lists
+(`offeredApps` in `utils/sceneApps.ts`, `get_offered_app_configs`,
+`searchApps`). A scene that has it keeps working, draws in the editor and
+passes the linter, because whatever looks a keyword up still reads the whole
+list. Its samples go in the same change, and `docs/release-notices/` tells the
+owners. `data/chromiumScreenshot` is one, since 2026.12.4.
+
 ## Adding an entry
 
 1. Ship the replacement as `repo/apps/<folder>/<app>`, the folder naming what it

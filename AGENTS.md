@@ -1666,6 +1666,11 @@
   replacement for a scene still on disk. `docs/retired-apps.md` has the
   steps; run `python3 frameos/tools/generate_retired_apps.py` after touching
   the contract or a replacement's files (`test_retired_apps.py` checks it).
+- An app that goes without a replacement (`data/chromiumScreenshot`) is first
+  `"deprecated": true` in its config.json: no picker and no AI or MCP app list
+  offers it, and scenes that have it work, edit and lint as before. A new list
+  of apps to pick from goes through `offeredApps` / `get_offered_app_configs`
+  / `searchApps`; a lookup by keyword never does.
 - A port must behave like the Nim app on an ESP32 too: a deep-sleeping one
   tears every idle JS interpreter down after each render, and one that stays
   awake (and the editor's preview running as one, which a tapped scene needs)
@@ -1677,14 +1682,6 @@
   with `jsHttpRequestHook` / `contextDownloadHook`, and give the contract the
   first runtime with every bridge call the port makes (2026.10.13 for
   `remember`, `app.frame.embedded`, `fetchImage` `exif`).
-
-- **An app on its way out with no replacement is `deprecated`**: a string in its
-  config.json saying what to use instead. Every list that offers apps leaves
-  it out (`offeredApps` in the SPA, `offered_apps` in the backend, the cloud's
-  `searchApps`), and the catalog keeps it, so a scene that has it loads, edits
-  and runs. A new list of apps to pick from goes through one of those.
-  `data/chromiumScreenshot` is the first (docs/web-page-on-a-frame.md is what
-  to do instead).
 
 ## Per-photo colour profiles: `docs/asset-color-profiles.md` is the contract
 

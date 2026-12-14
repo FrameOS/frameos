@@ -45,7 +45,6 @@ import {
   isJavaScriptCatalogApp,
   isRepoAppKeyword,
   normalizeSceneApps,
-  offeredApps,
 } from '../../utils/sceneApps'
 import { systemAppSourceLogic } from './systemAppSourceLogic'
 import { isInFrameAdminMode } from '../../utils/frameAdmin'
@@ -196,8 +195,10 @@ function repoAppGroup(keyword: string): { key: string; label: string } {
 // Every catalog app: the repo JavaScript apps by folder, then the built-in
 // Nim apps by category. Both are read only here; the sources of the
 // repo apps are embedded in the bundle, the Nim ones come from the API.
-function systemAppOptions(apps: Record<string, AppConfig>): SystemAppOption[] {
+// A deprecated app is listed only while its own address is open.
+function systemAppOptions(apps: Record<string, AppConfig>, openKeyword?: string | null): SystemAppOption[] {
   return Object.entries(apps)
+    .filter(([keyword, app]) => !app.deprecated || keyword === openKeyword)
     .map(([keyword, app]) => {
       const javascript = isRepoAppKeyword(keyword)
       const group = javascript ? repoAppGroup(keyword) : null
@@ -1224,7 +1225,7 @@ function AppsWorkspaceFrame({
   const { frame, scenes, unsavedChanges } = useValues(frameLogic(frameLogicProps))
   const { framesList } = useValues(framesModel)
   const { apps } = useValues(appsModel)
-  const installedSystemApps = systemAppOptions(apps)
+  const installedSystemApps = systemAppOptions(apps, routeSystemAppKeyword)
   const inFrameAdminMode = isInFrameAdminMode()
   const effectiveSourceMode: AppsSourceMode = inFrameAdminMode ? 'frames' : sourceMode
 
@@ -1274,7 +1275,7 @@ function AppsWorkspaceFrame({
               selectedApp={selectedApp}
               appOptions={visibleAppOptions}
               selectedSystemApp={selectedSystemApp}
-              systemApps={systemAppOptions(offeredApps(apps))}
+              systemApps={installedSystemApps}
               openFile={routeFile ?? null}
             />
           }
@@ -1311,7 +1312,7 @@ function AppsWorkspaceSystemOnly({
   routeFile?: string | null
 }): JSX.Element {
   const { apps } = useValues(appsModel)
-  const installedSystemApps = systemAppOptions(apps)
+  const installedSystemApps = systemAppOptions(apps, routeSystemAppKeyword)
   const selectedSystemApp =
     (routeSystemAppKeyword ? installedSystemApps.find((option) => option.keyword === routeSystemAppKeyword) : null) ??
     null
@@ -1329,7 +1330,7 @@ function AppsWorkspaceSystemOnly({
           selectedApp={null}
           appOptions={[]}
           selectedSystemApp={selectedSystemApp}
-          systemApps={systemAppOptions(offeredApps(apps))}
+          systemApps={installedSystemApps}
           openFile={routeFile ?? null}
         />
       }

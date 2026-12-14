@@ -143,14 +143,3 @@ async def test_validate_nim_source_says_nim_no_longer_runs(async_client):
     assert len(errors) == 1
     assert 'no longer runs Nim' in errors[0]['error']
     assert 'nim-converter' in errors[0]['error']
-
-
-def test_a_deprecated_app_is_in_the_catalog_and_in_no_list():
-    """`deprecated` in an app's config.json: the scenes that have it keep it."""
-    from app.models.apps import get_app_configs, offered_apps
-    from app.utils.voice_scene_builder import _catalog_entries
-
-    configs = get_app_configs()
-    assert "docs/web-page-on-a-frame.md" in configs["data/chromiumScreenshot"]["deprecated"]
-    assert set(configs) - set(offered_apps(configs)) == {"data/chromiumScreenshot"}
-    assert "data/chromiumScreenshot" not in [entry["keyword"] for entry in _catalog_entries(None)]

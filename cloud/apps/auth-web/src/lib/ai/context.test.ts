@@ -51,12 +51,14 @@ describe("bundled AI context", () => {
     expect(dataOnly.every((app) => app.category === "data")).toBe(true);
   });
 
-  it("offers no deprecated app, and still knows one a scene has", () => {
-    const offered = searchApps().map((app) => app.keyword);
-    expect(offered).not.toContain("data/chromiumScreenshot");
-    expect(searchApps("chromium screenshot web page").every((app) => !app.deprecated)).toBe(true);
-    expect(getApp("data/chromiumScreenshot")?.deprecated).toContain("docs/web-page-on-a-frame.md");
-    expect(knownAppKeywords().has("data/chromiumScreenshot")).toBe(true);
+  it("does not offer an app on its way out, and still knows it", () => {
+    const keyword = "data/chromiumScreenshot";
+    expect(searchApps().map((app) => app.keyword)).not.toContain(keyword);
+    expect(searchApps("chromium screenshot of a web page").map((app) => app.keyword)).not.toContain(keyword);
+    expect(JSON.stringify(exampleScenes())).not.toContain(keyword);
+    // A scene that has it lints and edits as before.
+    expect(knownAppKeywords().has(keyword)).toBe(true);
+    expect(getApp(keyword)?.deprecated).toBe(true);
   });
 
   it("serves example scenes with full JSON", () => {

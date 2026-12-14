@@ -22,8 +22,8 @@
           "type": "string"
         },
         "deprecated": {
-          "description": "Set on an app no list offers any more (utils/sceneApps.ts `offeredApps`), and what to use instead. A scene that has the app keeps it: it loads, edits and runs as before.",
-          "type": "string"
+          "description": "On its way out: scenes that have it keep working, and nothing offers it any more (the app pickers, the scene AIs' and MCP servers' app lists)",
+          "type": "boolean"
         },
         "description": {
           "description": "Description for this app",

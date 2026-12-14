@@ -8,9 +8,10 @@ export type AiAppConfig = {
   keyword: string;
   name?: string;
   category?: string;
+  // On its way out (its config.json says so): scenes that have it keep working
+  // and lint as before, and searchApps no longer offers it.
+  deprecated?: boolean;
   description?: string;
-  /** No list offers the app any more, and what to use instead: only a scene that has it still uses it. */
-  deprecated?: string;
   fields?: unknown[];
   output?: unknown[];
   settings?: string[];
@@ -89,7 +90,6 @@ function scoreTokens(queryTokens: string[], haystack: string): number {
   return score;
 }
 
-/** The apps to build with: a deprecated one is in the catalog (get_app, the lint) and never in a list. */
 export function searchApps(query?: string, category?: string): AiAppConfig[] {
   const queryTokens = tokenize(query ?? "");
   const apps = Object.values(context.apps).filter(

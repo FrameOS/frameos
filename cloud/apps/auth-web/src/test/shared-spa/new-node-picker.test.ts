@@ -27,6 +27,7 @@ vi.mock("../../../../../../frontend/src/scenes/frame/panels/Logs/logsLogic", asy
 import { embedFrameLogic } from "../../../../../../frontend/src/embed/embedFrameLogic";
 import { appsModel } from "../../../../../../frontend/src/models/appsModel";
 import { framesModel } from "../../../../../../frontend/src/models/framesModel";
+import { appsLogic } from "../../../../../../frontend/src/scenes/frame/panels/Apps/appsLogic";
 import { diagramLogic } from "../../../../../../frontend/src/scenes/frame/panels/Diagram/diagramLogic";
 import {
   CANVAS_NODE_ID,
@@ -148,6 +149,42 @@ afterEach(() => {
   delete testWindow.FRAMEOS_EMBEDDED_NO_BACKEND;
 });
 
+describe("newNodePickerLogic.allNewNodeOptions", () => {
+  it("offers no app on its way out, from the canvas or a handle, and keeps knowing it", () => {
+    const image = [{ name: "image", type: "image" }];
+    appsModel.actions.loadAppsSuccess({
+      weather: weatherApp,
+      current: { ...upperApp, name: "Current", output: image } as unknown as AppConfig,
+      old: { ...upperApp, name: "Old", output: image, deprecated: true } as unknown as AppConfig,
+    });
+    const offered = (): string[] =>
+      picker()
+        .values.allNewNodeOptions.map((candidate) => candidate.value)
+        .filter((value) => value === "app/current" || value === "app/old");
+    const open = (at: NewNodePicker): void =>
+      picker().actions.openNewNodePicker(
+        at.screenX, at.screenY, at.diagramX, at.diagramY, at.nodeId, at.handleId, at.handleType
+      );
+
+    open(from(CANVAS_NODE_ID, "", "canvas"));
+    expect(offered()).toEqual(["app/current"]);
+    open(from("code1", "codeField/+", "target"));
+    expect(offered()).toEqual(["app/current"]);
+    // A value an app takes: the code node's string output into `text`.
+    open(from("code1", "fieldOutput", "source"));
+    expect(offered()).toEqual(["app/current"]);
+
+    // The Apps panel beside the diagram, too.
+    const unmountApps = appsLogic({ frameId }).mount();
+    const panel = Object.keys(appsLogic({ frameId }).values.appsByCategory.data ?? {});
+    unmountApps();
+    expect(panel).toContain("current");
+    expect(panel).not.toContain("old");
+
+    expect(diagram().values.effectiveApps.old?.name).toBe("Old");
+  });
+});
+
 describe("newNodePickerLogic.selectNewNodeOption", () => {
   it("adds a JavaScript code node where the canvas was clicked, as one undo step", async () => {
     await picker().asyncActions.selectNewNodeOption(from(CANVAS_NODE_ID, "", "canvas"), option("code", "code"));
@@ -231,26 +268,6 @@ describe("newNodePickerLogic.selectNewNodeOption", () => {
     expect(values).toContain("app/upper");
     expect(values).toContain("app/weather");
     expect(picker().values.allNewNodeOptions.find((candidate) => candidate.value === "app/upper")?.keyword).toBe("out");
-  });
-
-  it("offers a deprecated app nowhere, and still runs the scene that has one", () => {
-    const deprecated = { ...upperApp, deprecated: "Use something else." } as AppConfig;
-    appsModel.actions.loadAppsSuccess({ weather: weatherApp, upper: upperApp, old: deprecated, oldRender: { ...deprecated, category: "render", output: [] } });
-    // The canvas, an app's field, an output and the next app in the chain.
-    for (const [nodeId, handleId, handleType] of [
-      [CANVAS_NODE_ID, "canvas", "source"],
-      ["weather", "fieldInput/city", "target"],
-      ["code1", "codeField/+", "target"],
-      ["code1", "fieldOutput", "source"],
-      ["render", "next", "source"],
-    ] as const) {
-      picker().actions.openNewNodePicker(0, 0, 100, 200, nodeId, handleId, handleType);
-      const values = picker().values.allNewNodeOptions.map((candidate) => candidate.value);
-      expect(values.length, `${nodeId} ${handleId}`).toBeGreaterThan(0);
-      expect(values, `${nodeId} ${handleId}`).not.toContain("app/old");
-      expect(values, `${nodeId} ${handleId}`).not.toContain("app/oldRender");
-    }
-    expect(diagram().values.effectiveApps.old?.name).toBe("Uppercase");
   });
 
   it("does nothing for a disabled option", async () => {

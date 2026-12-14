@@ -591,10 +591,7 @@ config.json's `"permissions"` list:
   `path`) arrives whole: turn one inside `app.frame.assetsPath` into a
   path from there, which every frame reads, and ask the storage `"files"`
   only for the rest.
-- `"shell"` belongs to the built-in camera app, which runs a process. Nothing on
-  a frame takes a picture of a web page: for a dashboard or a site as a browser
-  shows it, the owner runs a small screenshot server and the scene shows its
-  picture by URL (docs/web-page-on-a-frame.md).
+- `"shell"` belongs to built-in apps: the RTSP camera app runs ffmpeg.
 - `"frame"`: `frameos.frame`, what the frame's own settings page reads and
   does (its Wi-Fi, rotation and scale, render, restart, reboot), and only
   while the owner allows the

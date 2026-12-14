@@ -365,13 +365,13 @@ async def test_saved_scenes_catalog_and_settings(async_client, db: Session, redi
     assert any(app["keyword"] == "render/text" for app in apps["apps"])
     photos = result_json(await call(async_client, "apps_list", {"search": "google photos"}))
     assert any(app["keyword"] == "repo/apps/image/googlePhotos" for app in photos["apps"])
+    # On its way out (`deprecated`): not offered, still there to read for a scene that has it.
+    gone = result_json(await call(async_client, "apps_list", {"search": "chromium"}))
+    assert gone["apps"] == []
+    old = result_json(await call(async_client, "app_source_get", {"keyword": "data/chromiumScreenshot"}))
+    assert "config.json" in old
     sources = result_json(await call(async_client, "app_source_get", {"keyword": "repo/apps/image/googlePhotos"}))
     assert "app.ts" in sources
-    # A deprecated app is offered to nobody, and still read by a scene that has it.
-    everything = result_json(await call(async_client, "apps_list"))
-    assert "data/chromiumScreenshot" not in [app["keyword"] for app in everything["apps"]]
-    retiring = result_json(await call(async_client, "app_source_get", {"keyword": "data/chromiumScreenshot"}))
-    assert json.loads(retiring["config.json"])["deprecated"]
 
     guide = result_text(await call(async_client, "scene_guide"))
     assert "# Writing FrameOS scenes" in guide and "apps_list" in guide

@@ -99,7 +99,7 @@ export const appsLogic = kea<appsLogicType>([
       (s) => [s.search, s.allApps],
       (search: appsLogicValues['search'], allApps: appsLogicValues['allApps']): Record<string, AppConfig> => {
         return Object.fromEntries(
-          Object.entries(offeredApps(allApps)).filter(
+          Object.entries(allApps).filter(
             ([_, app]) => searchInText(search, app.name) || searchInText(search, app.description)
           )
         )
@@ -124,7 +124,7 @@ export const appsLogic = kea<appsLogicType>([
         }
         return Object.fromEntries(
           Object.entries(
-            Object.entries(apps).reduce((acc, [keyword, app]) => {
+            Object.entries(offeredApps(apps)).reduce((acc, [keyword, app]) => {
               const category = appListCategory(keyword, app)
               if (!acc[category]) {
                 acc[category] = {}

@@ -1200,13 +1200,10 @@ export interface AppConfig {
   description?: string
   /** Version for this app */
   version?: string
-  /**
-   * Set on an app no list offers any more (utils/sceneApps.ts `offeredApps`), and what to use instead. A scene
-   * that has the app keeps it: it loads, edits and runs as before.
-   */
-  deprecated?: string
   /** A built-in app the scene's program runs itself, as JavaScript (frameos/scene_compiler.nim `ProgramApps`): no Nim app on a frame */
   program?: boolean
+  /** On its way out: scenes that have it keep working, and nothing offers it any more (the app pickers, the scene AIs' and MCP servers' app lists) */
+  deprecated?: boolean
   /** List of top level settings exported for this app */
   settings?: string[]
   /**
