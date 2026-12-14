@@ -95,19 +95,23 @@ extension AuthService {
                                             expecting existing: Account? = nil) async throws -> (Account, APIClient)
     {
         let code = try request.code(from: callback)
-        let draft = existing ?? Account(kind: .cloud, baseURL: request.baseURL, email: "")
-        let client = APIClient(account: draft, credentials: AccountCredentials())
-        let answer = try await client.call("POST", "/api/auth/app/token", body: .json([
+        // Whose session the code brings is known once it is here: until then
+        // nothing is kept, or a browser signed in as someone else would put
+        // that session in `existing`'s place in the Keychain.
+        let signingIn = APIClient(account: Account(kind: .cloud, baseURL: request.baseURL, email: ""),
+                                  credentials: AccountCredentials(), keepsCredentials: false)
+        let answer = try await signingIn.call("POST", "/api/auth/app/token", body: .json([
             "code": .string(code), "code_verifier": .string(request.verifier),
         ]))
         let email = answer["email"]?.stringValue ?? ""
         if let existing, email.lowercased() != existing.email.lowercased() {
-            await endCloudSession(client)
+            await endCloudSession(signingIn)
             throw APIError(status: 0, code: "other_account",
                            message: "That browser is signed in as \(email). Sign in there as \(existing.email), then try again.")
         }
-        var account = draft
+        var account = existing ?? signingIn.account
         if !email.isEmpty { account.email = email }
+        let client = APIClient(account: account, credentials: signingIn.currentCredentials)
         return (try await finishCloud(account, client), client)
     }
 
