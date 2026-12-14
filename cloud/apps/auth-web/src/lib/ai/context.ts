@@ -8,6 +8,9 @@ export type AiAppConfig = {
   keyword: string;
   name?: string;
   category?: string;
+  // On its way out (its config.json says so): scenes that have it keep working
+  // and lint as before, and searchApps no longer offers it.
+  deprecated?: boolean;
   description?: string;
   fields?: unknown[];
   output?: unknown[];
@@ -90,7 +93,7 @@ function scoreTokens(queryTokens: string[], haystack: string): number {
 export function searchApps(query?: string, category?: string): AiAppConfig[] {
   const queryTokens = tokenize(query ?? "");
   const apps = Object.values(context.apps).filter(
-    (app) => !category || app.category === category,
+    (app) => !app.deprecated && (!category || app.category === category),
   );
   if (queryTokens.length === 0) {
     return apps;

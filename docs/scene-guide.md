@@ -591,8 +591,7 @@ config.json's `"permissions"` list:
   `path`) arrives whole: turn one inside `app.frame.assetsPath` into a
   path from there, which every frame reads, and ask the storage `"files"`
   only for the rest.
-- `"shell"` belongs to built-in apps: the screenshot and camera apps run
-  processes.
+- `"shell"` belongs to built-in apps: the RTSP camera app runs ffmpeg.
 - `"frame"`: `frameos.frame`, what the frame's own settings page reads and
   does (its Wi-Fi, rotation and scale, render, restart, reboot), and only
   while the owner allows the

@@ -5,7 +5,7 @@ import { searchInText } from '../../../../utils/searchInText'
 import { AppConfig, AppNodeData, SceneApp, FrameId } from '../../../../types'
 import { frameLogic } from '../../frameLogic'
 import { frameEditorsLogic } from '../../frameEditorsLogic'
-import { appListCategory, normalizeSceneApps, sceneAppsToAppConfigs } from '../../../../utils/sceneApps'
+import { appListCategory, normalizeSceneApps, offeredApps, sceneAppsToAppConfigs } from '../../../../utils/sceneApps'
 import type { FrameScene } from '../../../../types'
 import type { FrameType } from '../../../../types'
 import { sceneNodes } from '../../../../utils/sceneApp'
@@ -124,7 +124,7 @@ export const appsLogic = kea<appsLogicType>([
         }
         return Object.fromEntries(
           Object.entries(
-            Object.entries(apps).reduce((acc, [keyword, app]) => {
+            Object.entries(offeredApps(apps)).reduce((acc, [keyword, app]) => {
               const category = appListCategory(keyword, app)
               if (!acc[category]) {
                 acc[category] = {}

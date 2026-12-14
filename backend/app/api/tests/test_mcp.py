@@ -365,6 +365,11 @@ async def test_saved_scenes_catalog_and_settings(async_client, db: Session, redi
     assert any(app["keyword"] == "render/text" for app in apps["apps"])
     photos = result_json(await call(async_client, "apps_list", {"search": "google photos"}))
     assert any(app["keyword"] == "repo/apps/image/googlePhotos" for app in photos["apps"])
+    # On its way out (`deprecated`): not offered, still there to read for a scene that has it.
+    gone = result_json(await call(async_client, "apps_list", {"search": "chromium"}))
+    assert gone["apps"] == []
+    old = result_json(await call(async_client, "app_source_get", {"keyword": "data/chromiumScreenshot"}))
+    assert "config.json" in old
     sources = result_json(await call(async_client, "app_source_get", {"keyword": "repo/apps/image/googlePhotos"}))
     assert "app.ts" in sources
 

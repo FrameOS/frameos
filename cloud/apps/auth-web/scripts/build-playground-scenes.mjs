@@ -27,7 +27,6 @@ export const excludedTemplates = new Set([
   // Any page, through the store's anonymous preview proxy: a public web proxy.
   "Browser",
   "Camera wall",
-  "Chromium Screenshot",
   // A Personal API key of one's own, made on Garmin Connect.
   "Garmin",
   "Garmin running",
