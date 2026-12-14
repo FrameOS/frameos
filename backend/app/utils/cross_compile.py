@@ -957,6 +957,7 @@ class CrossCompiler:
                 fi
                 export CC="$toolchain_root/bin/{toolchain.tarball_cc}"
                 export CXX="$toolchain_root/bin/{toolchain.tarball_cxx or toolchain.tarball_cc}"
+                export STRIP="$toolchain_root/bin/{toolchain.strip}"
                 debian_mirror={shlex.quote(TARBALL_TOOLCHAIN_DEBIAN_MIRROR)}
                 mkdir -p "$debian_mirror"
                 ln -sfn /usr/include "$debian_mirror/include"
@@ -983,7 +984,7 @@ class CrossCompiler:
                 """
             ).strip()
         else:
-            script += f"\nexport CC={shlex.quote(toolchain.cc)}"
+            script += f"\nexport CC={shlex.quote(toolchain.cc)}\nexport STRIP={shlex.quote(toolchain.strip)}"
         script += (
             f"\nexport PKG_CONFIG_LIBDIR={shlex.quote(pkg_config_libdir)}"
             '\nlog_debug "Using target compiler: $CC"'
