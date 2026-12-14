@@ -106,7 +106,7 @@ canvas in the panel's pixels, as it was (`G.panel`).
 | `data/resizeImage`, `data/rotateImage` | `frameos.placeImage` into a `frameos.picture` of the size asked for; `frameos.copyImage(picture, { rotate })` |
 | `data/qr` | `frameos.qrImage(text, { module or size, padding, colors, radii, link, keep })`: the QR Code app's own picture; the frame's own address is the runtime's to write (`link`): "A QR code, a camera, a web page" below |
 | `data/rstpSnapshot` | `frameos.videoFrame(url, { whole: true, timeout })`: one frame at the stream's own size, for the image node to place; the app asks for no permission |
-| `data/chromiumScreenshot` | not written: a web page needs a browser on the frame, and no app has one yet ("What is not written") |
+| `data/chromiumScreenshot` | not written: a web page needs a browser on the frame, and no app has one ("What is not written") |
 | `render/opacity` | from a flow `frameos.fade` over its room; asked for its picture `frameos.copyImage(picture, { opacity })` |
 | more than one node that draws | each draws in its room, in order: "More than one picture" below |
 | `render/split`, its cells and its one flow for every other cell | each cell's flow run in a room of the canvas, the rooms `frameos.splitBox`'s: the Split app's own arithmetic (margins, gaps and ratios, a cell a whole number of the panel's pixels and the last one what is left); the app in a cell is told the cell's size and its `loopIndex` |
@@ -519,15 +519,16 @@ and its image has none of them. The QR Code app's own
 
 ## What is not written
 
-Every built-in node is written but one. **A web page (Chromium Screenshot)
-is refused, by node**: it needs a browser on the frame, and no app has one
-yet (a JS app that asks the frame for a browser or a package is work of its
-own). Its Nim app left with the graph's runtime, so **the Chromium
-Screenshot sample does not run on this runtime**: its scene does not start
+Every built-in node is written but one. **A web page
+(`data/chromiumScreenshot`) is refused, by node**: it needs a browser on the
+frame, no app has one, and nothing replaces it (docs/retired-apps.md "An app
+that goes without a replacement"). Its Nim app left with the graph's runtime,
+so **a scene that has it does not run on this runtime**: it does not start
 and says which node ("A graph that starts"). Of the 83 graphs of
-`e2e/scenes` and the 41 sample graphs there were at main 762d3d34e (61
-samples are graphs, docs/scene-apps.md "The samples"), all but that
-sample's are written: 123 of 124.
+`e2e/scenes` and the 41 sample graphs there were at main 762d3d34e, all but
+the Chromium Screenshot sample's are written: 123 of 124. That sample is gone
+(#1341); the samples that are graphs (docs/scene-apps.md "The samples") are
+all written.
 
 `graphToApp` refuses, naming the node: Render SVG with an offset or a blend
 mode; Download Image with a state key for its metadata; a scene node used

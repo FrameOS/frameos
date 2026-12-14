@@ -188,6 +188,13 @@ export function mergeSceneAndCatalogApps(
   return { ...apps, ...sceneAppsToAppConfigs(scene) }
 }
 
+/** The apps to pick a new node from. One on its way out (`deprecated` in its
+ * config.json) is not offered; a node that has it is still drawn and edited,
+ * so look a keyword up in the whole list, never in this one. */
+export function offeredApps(apps: Record<string, AppConfig>): Record<string, AppConfig> {
+  return Object.fromEntries(Object.entries(apps).filter(([, app]) => !app.deprecated))
+}
+
 export function appTag(app?: (Pick<AppConfig, 'origin'> & LegacyAppOrigin) | null): string | null {
   const origin = appOrigin(app)
   if (!origin) {

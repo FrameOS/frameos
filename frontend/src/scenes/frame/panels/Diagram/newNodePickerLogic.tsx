@@ -36,6 +36,7 @@ import {
   installSceneAppForKeyword,
   isJavaScriptCatalogApp,
   javascriptCatalogAppKeywords,
+  offeredApps,
 } from '../../../../utils/sceneApps'
 import { appCompatibilityForFrame } from '../../../../utils/embeddedCompatibility'
 import { frameEventsForScene } from '../../../../utils/frameEvents'
@@ -541,6 +542,7 @@ export const newNodePickerLogic = kea<newNodePickerLogicType>([
         const mode = frameForm.mode
         const { handleId, handleType, nodeId } = newNodePicker
         const options: OptionWithType[] = []
+        const offered = offeredApps(effectiveApps)
 
         if (nodeId === CANVAS_NODE_ID) {
           options.push({
@@ -556,7 +558,7 @@ export const newNodePickerLogic = kea<newNodePickerLogicType>([
             keyword: 'code',
             category: 'code',
           })
-          addJavaScriptCatalogAppOptions(options, effectiveApps, mode, frameForm)
+          addJavaScriptCatalogAppOptions(options, offered, mode, frameForm)
           const events = frameEventsForScene(scene)
           const dispatchableEvents = events.filter((event) => event.canDispatch)
           for (const event of dispatchableEvents) {
@@ -582,7 +584,7 @@ export const newNodePickerLogic = kea<newNodePickerLogicType>([
               category: 'event',
             })
           }
-          for (const [keyword, app] of Object.entries(effectiveApps)) {
+          for (const [keyword, app] of Object.entries(offered)) {
             if (isJavaScriptCatalogApp(keyword)) {
               continue
             }
@@ -624,7 +626,7 @@ export const newNodePickerLogic = kea<newNodePickerLogicType>([
             category: 'state',
           })
           if (newNodeHandleDataType) {
-            const appsForType = getAppsForType(effectiveApps, newNodeHandleDataType)
+            const appsForType = getAppsForType(offered, newNodeHandleDataType)
             addJavaScriptCatalogAppOptions(options, appsForType, mode, frameForm, undefined, key)
             for (const [keyword, app] of Object.entries(appsForType)) {
               if (isJavaScriptCatalogApp(keyword)) {
@@ -663,13 +665,13 @@ export const newNodePickerLogic = kea<newNodePickerLogicType>([
           } else if (handleId === 'codeField/+') {
             addJavaScriptCatalogAppOptions(
               options,
-              effectiveApps,
+              offered,
               mode,
               frameForm,
               (app) => !!app.output && app.output.length > 0,
               key
             )
-            for (const [keyword, app] of Object.entries(effectiveApps)) {
+            for (const [keyword, app] of Object.entries(offered)) {
               if (isJavaScriptCatalogApp(keyword)) {
                 continue
               }
@@ -702,8 +704,8 @@ export const newNodePickerLogic = kea<newNodePickerLogicType>([
           (handleType === 'source' && (handleId === 'next' || handleId.startsWith('field/'))) ||
           (handleType === 'target' && handleId === 'prev')
         ) {
-          addJavaScriptCatalogAppOptions(options, effectiveApps, mode, frameForm, isRunnableApp)
-          for (const [keyword, app] of Object.entries(effectiveApps)) {
+          addJavaScriptCatalogAppOptions(options, offered, mode, frameForm, isRunnableApp)
+          for (const [keyword, app] of Object.entries(offered)) {
             if (isJavaScriptCatalogApp(keyword)) {
               continue
             }
@@ -759,7 +761,7 @@ export const newNodePickerLogic = kea<newNodePickerLogicType>([
           // way a runnable app slots into the next/prev chain.
           if (newNodeHandleDataType) {
             const consumingApps = Object.fromEntries(
-              Object.entries(effectiveApps).filter(([, app]) => appInputFieldForType(app, newNodeHandleDataType))
+              Object.entries(offered).filter(([, app]) => appInputFieldForType(app, newNodeHandleDataType))
             )
             addJavaScriptCatalogAppOptions(options, consumingApps, mode, frameForm, undefined, keyword)
             for (const [appKeyword, app] of Object.entries(consumingApps)) {

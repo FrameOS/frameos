@@ -244,8 +244,6 @@ A new sample goes by the same line.
 
 No runtime runs a graph any more: a sample that is a diagram runs as the app
 the converter writes of it, like anybody's ([graph-to-app.md](graph-to-app.md)).
-It refuses one node, the web page's, so the Chromium Screenshot does not run
-on this runtime and its scene says which node ("What is not written" there).
 
 Where a sample goes straight to a device, it goes as that device's runtime
 reads it: a plane's install is lowered at the push like any scene, the

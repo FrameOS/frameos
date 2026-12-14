@@ -4,6 +4,7 @@
     "category": "data",
     "version": "1.0.0",
     "permissions": ["shell"],
+    "deprecated": true,
     "fields": [
       {
         "name": "url",

@@ -51,6 +51,16 @@ describe("bundled AI context", () => {
     expect(dataOnly.every((app) => app.category === "data")).toBe(true);
   });
 
+  it("does not offer an app on its way out, and still knows it", () => {
+    const keyword = "data/chromiumScreenshot";
+    expect(searchApps().map((app) => app.keyword)).not.toContain(keyword);
+    expect(searchApps("chromium screenshot of a web page").map((app) => app.keyword)).not.toContain(keyword);
+    expect(JSON.stringify(exampleScenes())).not.toContain(keyword);
+    // A scene that has it lints and edits as before.
+    expect(knownAppKeywords().has(keyword)).toBe(true);
+    expect(getApp(keyword)?.deprecated).toBe(true);
+  });
+
   it("serves example scenes with full JSON", () => {
     expect(exampleScenes().length).toBeGreaterThan(20);
     const weatherHits = searchExamples("weather");

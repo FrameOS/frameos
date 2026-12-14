@@ -181,6 +181,10 @@ class AppConfigSchema(BaseModel):
     category: Optional[str] = Field(None, description="Category of this app")
     description: Optional[str] = Field(None, description="Short description for this app")
     version: Optional[str] = Field(None, description="Version number for this app")
+    deprecated: Optional[bool] = Field(
+        None,
+        description="On its way out: scenes that have it keep working, and nothing offers it any more."
+    )
     settings: Optional[List[str]] = Field(
         None,
         description="List of global settings keys that this app depends on (pulled from system settings)."

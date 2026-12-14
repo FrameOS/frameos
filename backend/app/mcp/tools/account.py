@@ -165,6 +165,8 @@ def register_account_tools(server: McpServer, ctx: ToolContext) -> None:
             payload = await api.json("GET", "/api/apps", project_id=project_id, params={"include_repo": "true"})
             apps = []
             for keyword, config in (payload.get("apps") or {}).items():
+                if config.get("deprecated"):  # on its way out: scenes that have it work, no new one should
+                    continue
                 entry = {
                     "keyword": keyword,
                     "name": config.get("name"),

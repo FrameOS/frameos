@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable, Literal
 
-from app.models.apps import get_app_configs
+from app.models.apps import get_offered_app_configs
 from app.utils.repo_apps import repo_app_configs
 from app.utils.repo_scenes import load_scenes
 from app.utils.scene_app import scene_edges, scene_nodes
@@ -250,7 +250,7 @@ def collect_catalog_items(settings: dict[str, Any] | None = None) -> list[AiCata
     items: list[AiCatalogItem] = []
     # The repo's JS app templates too: the scene AI names them by
     # repo/apps/<folder>/<name>, and bundle_repo_apps copies them into the scene.
-    for keyword, config in sorted({**get_app_configs(), **repo_app_configs()}.items()):
+    for keyword, config in sorted({**get_offered_app_configs(), **repo_app_configs()}.items()):
         item = _app_item(keyword, config)
         required_settings = item.metadata_json.get("settings") or []
         if _settings_available(required_settings, missing_keys):

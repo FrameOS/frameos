@@ -1202,6 +1202,8 @@ export interface AppConfig {
   description?: string
   /** Version for this app */
   version?: string
+  /** On its way out: scenes that have it keep working, and nothing offers it any more (the app pickers, the scene AIs' and MCP servers' app lists) */
+  deprecated?: boolean
   /** List of top level settings exported for this app */
   settings?: string[]
   /**

@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from arq import ArqRedis as Redis
 
 from app.database import get_db
-from app.models.apps import get_app_configs
+from app.models.apps import get_offered_app_configs_for_scene
 from app.models.chat import Chat, ChatMessage, find_project_chat, project_chat_id
 from app.models.settings import get_settings_dict
 from app.redis import get_redis
@@ -874,7 +874,7 @@ async def chat_scene(
             scene_model = openai_model(openai_settings, "sceneModel", SCENE_MODEL)
             response_payload = None
             validation_issues = []
-            available_apps = sorted({*get_app_configs(), *repo_app_configs()})
+            available_apps = sorted({*get_offered_app_configs_for_scene(scene_payload or {}), *repo_app_configs()})
             max_attempts = 2
             for attempt in range(1, max_attempts + 1):
                 await _publish_ai_scene_log(
