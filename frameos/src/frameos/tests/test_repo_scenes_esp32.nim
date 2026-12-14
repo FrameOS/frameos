@@ -253,8 +253,10 @@ for kind, templateDir in walkDir(SamplesDir):
       for round in 0 ..< 3:
         var shown = initHashSet[string]()
         for _ in 0 ..< 6:
+          picturesLoaded = @[]
           let (woken, _) = renderScene(sceneInput.id, fixtureDir, parseJson(stateFile))
-          shown.incl(woken.state{"localImageMetadata", "filename"}.getStr())
+          doAssert picturesLoaded.len == 1, "a waking frame loaded " & $picturesLoaded
+          shown.incl(picturesLoaded[0])
           var kept = newJObject()
           let exported = exportedScenes[sceneInput.id]
           for key in exported.persistedStateKeys:

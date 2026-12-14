@@ -13,21 +13,55 @@ const byName = (a: string, b: string) => {
   return x < y ? -1 : x > y ? 1 : a < b ? -1 : a > b ? 1 : 0
 }
 
-// The list dealt out by a number: the same order for the same number, and
-// every picture once before any comes again.
-function dealt(list: string[], seed: number): string[] {
-  const out = list.slice()
-  let a = seed >>> 0
-  for (let i = out.length - 1; i > 0; i--) {
-    a = (a + 0x6d2b79f5) >>> 0
-    let t = Math.imul(a ^ (a >>> 15), a | 1)
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-    const j = ((t ^ (t >>> 14)) >>> 0) % (i + 1)
-    const swap = out[i]
-    out[i] = out[j]
-    out[j] = swap
+// Random order goes in rounds: every picture once, then all of them again in
+// another order. A round has a seed, the seed gives every name a key, and the
+// round shows the pictures by rising key. So where a round is fits in one
+// number, the seed and the key shown last, which the scene's counter keeps
+// through a restart and a deep sleep (on a battery frame that is every
+// picture). A picture added or removed moves no other: a new one comes up in
+// this round when its key is still ahead, else in the next.
+const KEYS = 0x100000000
+const SEEDS = 0x200000 // 53 bits with the key: what a number holds exactly
+
+const mixed = (value: number) => {
+  let v = Math.imul(value ^ (value >>> 16), 0x85ebca6b)
+  v = Math.imul(v ^ (v >>> 13), 0xc2b2ae35)
+  return (v ^ (v >>> 16)) >>> 0
+}
+
+// The picture after `place`, and the place to keep. Past the last one, and
+// for a place that is none, a new round starts, and not with the picture just
+// shown.
+function drawn(names: string[], place: number): { index: number; place: number } {
+  let seed = place > 0 && place < KEYS * SEEDS ? Math.floor(place / KEYS) : 0
+  let last = seed ? place % KEYS : 0
+  let shown = -1
+  let next = { index: 0, place: 0 }
+  for (let tries = 0; tries < 17; tries++) {
+    if (seed) {
+      let index = -1
+      let lowest = KEYS
+      const start = mixed(seed)
+      for (let i = 0; i < names.length; i++) {
+        const name = names[i]
+        let key = start
+        for (let c = 0; c < name.length; c++) key = Math.imul(key ^ name.charCodeAt(c), 16777619)
+        key = mixed(key) || 1
+        if (key === last) shown = i
+        if (key > last && key < lowest) {
+          index = i
+          lowest = key
+        }
+      }
+      if (index >= 0) {
+        next = { index, place: seed * KEYS + lowest }
+        if (last || index !== shown || names.length === 1) return next
+      }
+    }
+    seed = 1 + Math.floor(Math.random() * (SEEDS - 1))
+    last = 0
   }
-  return out
+  return next
 }
 
 // The picture's name at its bottom left, white with a black line around it.
@@ -63,27 +97,30 @@ export function get(app: FrameOSApp, context: FrameOSContext) {
   }
 
   // Where the slideshow is. By name: after the picture shown last while it is
-  // still there, else at the counter the scene keeps on disk. At random: the
-  // next of the round it is in, and a new round, dealt anew, when the folder
-  // holds other pictures than the round was dealt from.
+  // still there, else at the counter the scene keeps on disk. At random: after
+  // the place in the round the counter holds, and a new round when the folder
+  // or the search is another than the one that was showing.
   const last: any = frameos.recall('shown') || {}
-  const mark = `${files.length}:${files[0]}:${files[files.length - 1]}`
+  const asked = `${given}\n${search}`
+  const counter = Math.floor(Number(state.counter)) || 0
   let index = 0
-  let seed = 0
+  let next = 0
   if (state.imageOrder === 'alphabetical') {
     const at = files.indexOf(last.file)
-    index = (at >= 0 ? at + 1 : Math.max(0, Math.floor(Number(state.counter) || 0))) % files.length
+    // A place in a round of random order is no counter.
+    index = (at >= 0 ? at + 1 : counter > 0 && counter < KEYS / 2 ? counter : 0) % files.length
+    next = (index + 1) % files.length
   } else {
-    const same = last.mark === mark && typeof last.seed === 'number'
-    seed = same ? last.seed : Math.floor(Math.random() * 0x100000000)
-    index = same ? (last.at + 1) % files.length : 0
-    files = dealt(files, seed)
+    const names = files.map((file) => file.slice(from))
+    const round = drawn(names, last.file && last.asked !== asked ? 0 : counter)
+    index = round.index
+    next = round.place
   }
   const file = files[index]
   // Move on before the picture is read, so one that cannot be read does not
   // stall the slideshow.
-  frameos.remember('shown', { file, mark, seed, at: index })
-  if (state.imageOrder === 'alphabetical') frameos.setState('counter', (index + 1) % files.length)
+  frameos.remember('shown', { file, asked })
+  frameos.setState('counter', next)
 
   const path = file.startsWith('/') ? file : `${root}/${file}`
   frameos.log(`Loading image: ${path}`)

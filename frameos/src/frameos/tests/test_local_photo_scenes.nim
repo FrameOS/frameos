@@ -22,7 +22,7 @@
 ## Through the interpreter, over folders of one-color pictures the test
 ## writes: which picture shows is the color in the middle of the canvas.
 
-import std/[json, os, sets, strutils, tables, unittest]
+import std/[algorithm, json, os, sets, strutils, tables, unittest]
 import pixie
 import ../interpreter
 import ../planner
@@ -482,7 +482,48 @@ suite "SD card image is one app":
       for i in 1 .. 5:
         seen.incl scene.shown()
       check seen.len == 5
-    check scene.state{"counter"}.getInt() == 0
+    check errors().len == 0
+
+  test "at random: a frame that starts anew goes on in its round, and no round opens with the picture just shown":
+    picture(assetsDir / "trip" / "d.png", "yellow")
+    var counter = %0
+    var before = ""
+    for round in 1 .. 8:
+      var seen = initHashSet[string]()
+      for i in 1 .. 4:
+        let scene = sdCard(%*{"imageFolder": assetsDir / "trip", "imageOrder": "random", "counter": counter})
+        let shown = scene.shown()
+        check shown != before
+        before = shown
+        seen.incl shown
+        # The seed and the key: more than an ESP32's int holds.
+        counter = scene.state{"counter"}
+        check counter.getBiggestInt() > int64(high(int32))
+      check seen.len == 4
+
+  test "at random: the place Local Image kept is this app's too":
+    # Round 5's keys of the three names, as data/localImage makes them
+    # (apps/data/localImage/app.nim, shuffleKey): the same order, so a frame
+    # in the middle of a round stays in it when the scene becomes an app.
+    var expected = @[("a.png", "red"), ("B.png", "green"), ("day2/c.png", "blue")]
+    proc mixBits(value: uint32): uint32 =
+      result = value
+      result = (result xor (result shr 16)) * 0x85ebca6b'u32
+      result = (result xor (result shr 13)) * 0xc2b2ae35'u32
+      result = result xor (result shr 16)
+    proc key(name: string): uint32 =
+      result = mixBits(5)
+      for c in name: result = (result xor uint32(ord(c))) * 16777619'u32
+      result = max(mixBits(result), 1'u32)
+    expected.sort(proc(a, b: (string, string)): int = cmp(key(a[0]), key(b[0])))
+    let scene = sdCard(%*{"imageFolder": assetsDir / "trip", "imageOrder": "random", "counter": 5'i64 shl 32})
+    for (name, color) in expected:
+      check scene.shown() == color
+      check scene.state{"counter"}.getBiggestInt() == ((5'i64 shl 32) or int64(key(name)))
+
+  test "from random to by name: a place in a round is no counter":
+    check sdCard(%*{"imageFolder": assetsDir / "trip", "imageOrder": "alphabetical",
+      "counter": (5'i64 shl 32) or 1}).shown() == "red"
 
   test "the whole assets folder when none is given, and the search in a name":
     check sdCard(%*{"imageFolder": "", "imageOrder": "alphabetical"}).shown() == "red"
