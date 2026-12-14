@@ -262,12 +262,13 @@ static void EPD_5in79_Fastwave(void)
     EPD_5in79_SendData(0xC0);
     EPD_5in79_SendCommand(0x20);
     EPD_5in79_FastwaveWait();
-    EPD_5in79_SendCommand(0x21);
-    EPD_5in79_SendData(0x00);
-    EPD_5in79_SendData(0x10); // cascade application
-    EPD_5in79_SendCommand(0x22);
-    EPD_5in79_SendData(0x0C);
-    EPD_5in79_SendCommand(0x20);
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x21, 0x00, 0x10), // cascade application
+        SEQ_COMMAND(0x22, 0x0C),
+        SEQ_COMMAND(0x20),
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_5in79_Ops);
     EPD_5in79_FastwaveWait();
     EPD_5in79_SendCommand(0x22);
     EPD_5in79_SendData(0x83);

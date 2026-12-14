@@ -251,11 +251,14 @@ static void EPD_1IN54_V2_Fastwave(void)
 {
     UBYTE lut[EPD_FASTWAVE_SSD1681_BYTES];
     EPD_Fastwave_SSD1681(lut);
-    EPD_1IN54_V2_SendCommand(0x22);
-    EPD_1IN54_V2_SendData(0xC0);
-    EPD_1IN54_V2_SendCommand(0x20);
-    EPD_1IN54_V2_ReadBusy();
-    EPD_1IN54_V2_SendCommand(0x32);
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x22, 0xC0),
+        SEQ_COMMAND(0x20),
+        SEQ_BUSY,
+        SEQ_COMMAND(0x32),
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_1IN54_V2_Ops);
     for (UBYTE i = 0; i < EPD_FASTWAVE_SSD1681_BYTES; i++)
         EPD_1IN54_V2_SendData(lut[i]);
     EPD_1IN54_V2_SendCommand(0x3F);
@@ -266,17 +269,17 @@ static void EPD_1IN54_V2_Fastwave(void)
     EPD_1IN54_V2_SendData(EPD_FASTWAVE_VSL);
     EPD_1IN54_V2_SendCommand(0x2C);
     EPD_1IN54_V2_SendData(EPD_FASTWAVE_VCOM_SSD1681);
-    EPD_1IN54_V2_SendCommand(0x21);
-    EPD_1IN54_V2_SendData(0x00);
-    EPD_1IN54_V2_SendData(0x00);
-    EPD_1IN54_V2_SendCommand(0x22);
-    EPD_1IN54_V2_SendData(0x0C);
-    EPD_1IN54_V2_SendCommand(0x20);
-    EPD_1IN54_V2_ReadBusy();
-    EPD_1IN54_V2_SendCommand(0x22);
-    EPD_1IN54_V2_SendData(0x03);
-    EPD_1IN54_V2_SendCommand(0x20);
-    EPD_1IN54_V2_ReadBusy();
+    static const UBYTE seq2[] = {
+        SEQ_COMMAND(0x21, 0x00, 0x00),
+        SEQ_COMMAND(0x22, 0x0C),
+        SEQ_COMMAND(0x20),
+        SEQ_BUSY,
+        SEQ_COMMAND(0x22, 0x03),
+        SEQ_COMMAND(0x20),
+        SEQ_BUSY,
+        SEQ_END
+    };
+    DEV_Sequence(seq2, &EPD_1IN54_V2_Ops);
 }
 
 /******************************************************************************

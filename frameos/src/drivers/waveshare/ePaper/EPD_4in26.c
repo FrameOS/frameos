@@ -271,21 +271,20 @@ static void EPD_4in26_Fastwave(void)
 	EPD_4in26_SendData(EPD_FASTWAVE_VSL);
 	EPD_4in26_SendCommand(0x2C);
 	EPD_4in26_SendData(EPD_FASTWAVE_VCOM_SSD1677);
-	EPD_4in26_SendCommand(0x21);
-	EPD_4in26_SendData(0x00);
-	EPD_4in26_SendData(0x00);
-	EPD_4in26_SendCommand(0x22);
-	EPD_4in26_SendData(0xC0);
-	EPD_4in26_SendCommand(0x20);
-	EPD_4in26_ReadBusy();
-	EPD_4in26_SendCommand(0x22);
-	EPD_4in26_SendData(0x0C);
-	EPD_4in26_SendCommand(0x20);
-	EPD_4in26_ReadBusy();
-	EPD_4in26_SendCommand(0x22);
-	EPD_4in26_SendData(0x03);
-	EPD_4in26_SendCommand(0x20);
-	EPD_4in26_ReadBusy();
+	static const UBYTE seq[] = {
+	    SEQ_COMMAND(0x21, 0x00, 0x00),
+	    SEQ_COMMAND(0x22, 0xC0),
+	    SEQ_COMMAND(0x20),
+	    SEQ_BUSY,
+	    SEQ_COMMAND(0x22, 0x0C),
+	    SEQ_COMMAND(0x20),
+	    SEQ_BUSY,
+	    SEQ_COMMAND(0x22, 0x03),
+	    SEQ_COMMAND(0x20),
+	    SEQ_BUSY,
+	    SEQ_END
+	};
+	DEV_Sequence(seq, &EPD_4in26_Ops);
 }
 
 /******************************************************************************
