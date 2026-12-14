@@ -69,6 +69,17 @@ static bool s_started = false;
  * takes a restart. */
 static fos_gpio_button_t s_buttons[FOS_GPIO_BUTTONS_MAX];
 static size_t s_button_count = 0;
+/* The board's keys connect to 3.3 V and read high while pressed
+ * (fos_board_extras' keys_high); everything above button_level works on the
+ * level of a key to ground, 0 while pressed. */
+static bool s_keys_high = false;
+
+static bool board_keys_high(void)
+{
+    const fos_board_extras_t *extras = fos_board_extras(fos_config()->hardware_preset);
+    return extras && extras->keys_high;
+}
+
 /* This boot's wake, when a button caused it (fos_buttons_wake_boot). */
 static int s_wake_pin = -1;
 static char s_wake_label[FOS_GPIO_BUTTON_LABEL_LEN] = "";
@@ -350,7 +361,7 @@ static void read_expander(void)
 static int button_level(const fos_gpio_button_t *button)
 {
     if (button->pin == FOS_BUTTON_TOUCH_KEY) return fos_touch_key_down() ? 0 : 1;
-    if (!FOS_BUTTON_IS_EXPANDER(button->pin)) return gpio_get_level(button->pin);
+    if (!FOS_BUTTON_IS_EXPANDER(button->pin)) return gpio_get_level(button->pin) ^ (s_keys_high ? 1 : 0);
     if (s_expander_in < 0) return 1;
     int bit = button->pin - FOS_BUTTON_EXPANDER_BASE;
     return (s_expander_in >> bit) & 1 ? 0 : 1;
@@ -523,6 +534,7 @@ esp_err_t fos_buttons_start(void)
         strlcpy(button->label, keys[i].label, sizeof(button->label));
     }
     const fos_board_extras_t *extras = fos_board_extras(config->hardware_preset);
+    s_keys_high = board_keys_high();
     if (extras && extras->touch_key && s_button_count < FOS_GPIO_BUTTONS_MAX) {
         fos_gpio_button_t *button = &s_buttons[s_button_count++];
         button->pin = FOS_BUTTON_TOUCH_KEY;
@@ -561,8 +573,8 @@ esp_err_t fos_buttons_start(void)
         gpio_config_t gpio = {
             .pin_bit_mask = 1ULL << button->pin,
             .mode = GPIO_MODE_INPUT,
-            .pull_up_en = GPIO_PULLUP_ENABLE,
-            .pull_down_en = GPIO_PULLDOWN_DISABLE,
+            .pull_up_en = s_keys_high ? GPIO_PULLUP_DISABLE : GPIO_PULLUP_ENABLE,
+            .pull_down_en = s_keys_high ? GPIO_PULLDOWN_ENABLE : GPIO_PULLDOWN_DISABLE,
             .intr_type = GPIO_INTR_DISABLE,
         };
         esp_err_t err = gpio_config(&gpio);
@@ -848,13 +860,15 @@ esp_err_t fos_buttons_arm_wake(uint64_t *armed_mask)
     size_t count = 0;
     button_pins(config, pins, &count);
     if (count == 0) return ESP_OK;
+    const bool keys_high = board_keys_high();
 
     /* A key held down right now would wake the chip the instant it sleeps
-     * (any-low), and keep doing so for as long as the finger stays: a
-     * render-sleep-render loop on a battery. Held keys sit this sleep out. */
+     * (any-low, any-high on a board whose keys read high), and keep doing so
+     * for as long as the finger stays: a render-sleep-render loop on a
+     * battery. Held keys sit this sleep out. */
     uint64_t held = 0;
     for (size_t i = 0; i < count; i++) {
-        if (pins[i] >= 0 && pins[i] < 64 && gpio_get_level(pins[i]) == 0) {
+        if (pins[i] >= 0 && pins[i] < 64 && gpio_get_level(pins[i]) == (keys_high ? 1 : 0)) {
             held |= 1ULL << pins[i];
         }
     }
@@ -875,16 +889,21 @@ esp_err_t fos_buttons_arm_wake(uint64_t *armed_mask)
 
     esp_err_t err = ESP_ERR_NOT_SUPPORTED;
 #if SOC_PM_SUPPORT_EXT1_WAKEUP
-    /* The buttons rely on internal pull-ups (no board here has external
-     * ones), and those live in the RTC_PERIPH domain: keep it powered, and
-     * set the RTC-side pulls so the pads stay high while the digital domain
+    /* The buttons rely on internal pulls (up, or down where a key reads
+     * high), and those live in the RTC_PERIPH domain: keep it powered, and
+     * set the RTC-side pulls so the pads stay put while the digital domain
      * is off. Straight from the IDF deep_sleep example's ext1 branch. Costs a
      * few µA of sleep current, which a single skipped wake repays. */
     esp_sleep_pd_config(ESP_PD_DOMAIN_RTC_PERIPH, ESP_PD_OPTION_ON);
     for (int pin = 0; pin < 64; pin++) {
         if ((mask & (1ULL << pin)) == 0) continue;
-        rtc_gpio_pulldown_dis((gpio_num_t)pin);
-        rtc_gpio_pullup_en((gpio_num_t)pin);
+        if (keys_high) {
+            rtc_gpio_pullup_dis((gpio_num_t)pin);
+            rtc_gpio_pulldown_en((gpio_num_t)pin);
+        } else {
+            rtc_gpio_pulldown_dis((gpio_num_t)pin);
+            rtc_gpio_pullup_en((gpio_num_t)pin);
+        }
     }
 #if CONFIG_IDF_TARGET_ESP32
     /* The classic ESP32's ext1 wakes on every pin low or any pin high: for
@@ -902,7 +921,7 @@ esp_err_t fos_buttons_arm_wake(uint64_t *armed_mask)
     mask = first;
     err = esp_sleep_enable_ext1_wakeup(mask, ESP_EXT1_WAKEUP_ALL_LOW);
 #else
-    err = esp_sleep_enable_ext1_wakeup(mask, ESP_EXT1_WAKEUP_ANY_LOW);
+    err = esp_sleep_enable_ext1_wakeup(mask, keys_high ? ESP_EXT1_WAKEUP_ANY_HIGH : ESP_EXT1_WAKEUP_ANY_LOW);
 #endif
 #elif SOC_GPIO_SUPPORT_DEEPSLEEP_WAKEUP
     /* C3: the driver sets the internal pull-ups itself

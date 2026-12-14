@@ -505,6 +505,31 @@ static void test_rlcd_4_2(void)
     CHECK(strstr(map, "\"edgeSwipe\"") == NULL, "no glass to swipe");
 }
 
+/* The Good Display ESP32-133C02: its slot, its three keys, and that they read
+ * high while pressed, which no other board's do. */
+static void test_gooddisplay_133c02(void)
+{
+    const char *preset = "gooddisplay_esp32_133c02";
+    const fos_board_extras_t *extras = fos_board_extras(preset);
+    CHECK(extras && extras->keys_high, "its keys connect to 3.3 V");
+    CHECK(extras && !extras->touch_key && !extras->cw2017_profile && extras->charge_pin == -1 &&
+              extras->light[0] == -1 && extras->light[1] == -1 && !extras->sd_power_low,
+          "and nothing else of the X4 Pro's");
+    CHECK(fos_board_extras("xteink_x4_pro") && !fos_board_extras("xteink_x4_pro")->keys_high,
+          "the X4 Pro's keys connect to ground");
+    CHECK(strcmp(fos_board_sd_pins(preset), "cs=15,sck=8,miso=5,mosi=3") == 0, "the slot on its own bus");
+    CHECK(fos_board_buzzer_pin(preset) == -1, "no buzzer: GPIO45 is the panel's power");
+    CHECK(fos_board_rails(preset) == NULL, "no rails");
+    char role[16];
+    CHECK(fos_board_key_role(preset, "SW2", role, sizeof(role)) && strcmp(role, "prev") == 0, "SW2 is Prev");
+    CHECK(fos_board_key_role(preset, "SW3", role, sizeof(role)) && strcmp(role, "primary") == 0, "SW3 is Action");
+    CHECK(fos_board_key_role(preset, "SW4", role, sizeof(role)) && strcmp(role, "next") == 0, "SW4 is Next");
+    char map[1024];
+    fos_board_event_map(preset, map, sizeof(map));
+    CHECK(strstr(map, "\"label\":\"SW3\",\"action\":\"longPress\"},\"emit\":\"sceneSwitcher\"") != NULL,
+          "SW3 held is the scene list");
+}
+
 /* The Elecrow CrowPanel 2.01" watch: its rails, its crown, its bus and
  * glass, and its keys' rules; the CrowPanel 5.79"'s slot, LED and keys. */
 static void test_crowpanel_boards(void)
@@ -706,6 +731,7 @@ int main(void)
     test_esp_mosaico();
     test_amoled_1_75();
     test_rlcd_4_2();
+    test_gooddisplay_133c02();
     test_touch_pins();
     test_codec_pins();
     test_target_names();

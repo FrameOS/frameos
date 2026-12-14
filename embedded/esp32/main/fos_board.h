@@ -109,8 +109,8 @@ typedef struct {
 size_t fos_board_expander_keys(const char *hardware_preset, fos_board_key_t *out, size_t max);
 /* What a board has that no shared table says, NULL for a board with none of
  * it: the XTEINK X4 Pro's Home pad, gauge, charger line, frontlight and TF
- * slot's power. One lookup for them all, where a function each cost flash
- * for one board. */
+ * slot's power, the ESP32-133C02's keys. One lookup for them all, where a
+ * function each cost flash for one board. */
 typedef struct {
     /* A key the touch controller reports beside its glass (fos_buttons.c
      * adds it as FOS_BUTTON_TOUCH_KEY): its label, NULL for none. The X4
@@ -131,6 +131,12 @@ typedef struct {
      * GPIO5): fos_assets_sd.c pulses it high, then holds it low, before each
      * mount attempt. Every other board's is on high. */
     bool sd_power_low;
+    /* The board's GPIO keys connect to 3.3 V, so a key reads HIGH while it
+     * is pressed (the Good Display ESP32-133C02): fos_buttons.c pulls them
+     * down, reads them the other way round and wakes the chip on a high
+     * line. Every key of the board: a deep sleep has one level to wake on
+     * for them all. Every other board's keys connect to ground. */
+    bool keys_high;
 } fos_board_extras_t;
 const fos_board_extras_t *fos_board_extras(const char *hardware_preset);
 /* GPIOs the board drives at boot, before anything it powers is probed: its

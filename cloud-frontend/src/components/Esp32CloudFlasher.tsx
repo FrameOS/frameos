@@ -196,6 +196,11 @@ const boardChoices = [
     platform: genericPlatform,
   },
   {
+    label: 'Good Display ESP32-133C02 (13.3" color ESP32-S3)',
+    value: 'hw:gooddisplay_esp32_133c02',
+    platform: genericPlatform,
+  },
+  {
     label: 'Seeed XIAO ePaper EE02 (13.3" color ESP32-S3)',
     value: 'hw:seeed_xiao_ee02',
     platform: genericPlatform,

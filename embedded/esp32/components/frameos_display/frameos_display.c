@@ -33,6 +33,7 @@ void EPD_7IN3E_SetPhotoPainterMode(int enabled) __attribute__((weak));
 void EPD_13IN3E_SetVariant(int variant) __attribute__((weak));
 #define FOS_EPD_13IN3E_VARIANT_WAVESHARE 0
 #define FOS_EPD_13IN3E_VARIANT_T133A01 1
+#define FOS_EPD_13IN3E_VARIANT_GDEP133C02 2
 
 static const fos_panel_entry_t *s_panel = NULL;
 static bool s_module_ready = false;
@@ -125,6 +126,14 @@ static bool has_t133a01_panel(const fos_display_config_t *config)
             strcmp(config->hardware_preset, "seeed_xiao_ee02") == 0);
 }
 
+/* Good Display's ESP32-133C02 carries its own GDEP133C02: Waveshare's
+ * registers, refreshed the way Good Display's driver does. */
+static bool has_gdep133c02_panel(const fos_display_config_t *config)
+{
+    return config && config->hardware_preset &&
+           strcmp(config->hardware_preset, "gooddisplay_esp32_133c02") == 0;
+}
+
 /* Seeed reTerminal E1003 and XIAO EE03: the Waveshare 10.3" HAT's ED103TC2
  * behind the same IT8951, panel key EPD_10in3, but Seeed's own build of it:
  * its own VCOM, columns that run right to left and a controller that must be
@@ -213,9 +222,9 @@ esp_err_t fos_display_init(const fos_display_config_t *config)
         EPD_7IN3E_SetPhotoPainterMode(photo_painter ? 1 : 0);
     }
     if (EPD_13IN3E_SetVariant) {
-        EPD_13IN3E_SetVariant(has_t133a01_panel(config)
-                                  ? FOS_EPD_13IN3E_VARIANT_T133A01
-                                  : FOS_EPD_13IN3E_VARIANT_WAVESHARE);
+        EPD_13IN3E_SetVariant(has_t133a01_panel(config)      ? FOS_EPD_13IN3E_VARIANT_T133A01
+                              : has_gdep133c02_panel(config) ? FOS_EPD_13IN3E_VARIANT_GDEP133C02
+                                                             : FOS_EPD_13IN3E_VARIANT_WAVESHARE);
     }
     fos_it8951_set_variant(has_seeed_it8951_panel(config) ? FOS_IT8951_VARIANT_SEEED_E1003
                                                           : FOS_IT8951_VARIANT_WAVESHARE);

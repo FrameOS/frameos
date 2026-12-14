@@ -199,6 +199,30 @@ EMBEDDED_WAVESHARE_13IN3E6_PINS = {
     "mosi": 46,
     "pwr": 1,
 }
+# Good Display ESP32-133C02 (ESP32-S3-WROOM-1-N16R8) and its GDEP133C02, from
+# Good Display's manual and ESP-IDF example (pindefine.h): SCK IO9, DATA0 IO41,
+# the left controller's chip select IO18 and the right one's IO17, RST IO6,
+# BUSY IO7, the panel's load switch IO45 (high). D/C is wired to IO2 and the
+# panel does not use it.
+EMBEDDED_GOODDISPLAY_133C02_PINS = {
+    "rst": 6,
+    "dc": 2,
+    "cs": 18,
+    "cs2": 17,
+    "busy": 7,
+    "sck": 9,
+    "mosi": 41,
+    "pwr": 45,
+}
+# The board's second revision (Ref2) has three keys; they connect to 3.3 V and
+# read HIGH while pressed, which the firmware knows by the preset
+# (fos_board_extras' keys_high). The first has none of them, only a power and
+# a reset key (SW7, SW8) on the board's edge.
+EMBEDDED_GOODDISPLAY_133C02_GPIO_BUTTONS = [
+    {"pin": 12, "label": "SW2"},
+    {"pin": 13, "label": "SW3"},
+    {"pin": 14, "label": "SW4"},
+]
 # The four bus pins every socket has, then the two a slot may add: a power
 # switch the firmware drives high before the mount and a card-detect contact
 # (low = a card is seated). -1 = not wired; the console spec names them only
@@ -327,6 +351,16 @@ EMBEDDED_SD_CARD_ASSETS_PRESET_PINS = {
         "sck": 6,
         "miso": 5,
         "mosi": 7,
+        "pwr": -1,
+        "det": -1,
+    },
+    # On a bus of its own, no power switch and no card-detect contact (Good
+    # Display's manual). fos_board.c's k_sd_pins is the device copy.
+    "gooddisplay_esp32_133c02": {
+        "cs": 15,
+        "sck": 8,
+        "miso": 5,
+        "mosi": 3,
         "pwr": -1,
         "det": -1,
     },
@@ -1081,6 +1115,22 @@ EMBEDDED_HARDWARE_PRESETS: dict[str, dict[str, Any]] = {
             "mountPath": "/srv/assets",
         },
     },
+    "gooddisplay_esp32_133c02": {
+        # The E1004's resolution on an 8MB module: the same 16-bit canvas. No
+        # battery sense: the cell's connector has no divider to an ADC.
+        "device": "waveshare.EPD_13in3e",
+        "flashSize": "16MB",
+        "psramMB": 8,
+        "pins": EMBEDDED_GOODDISPLAY_133C02_PINS,
+        "gpioButtons": EMBEDDED_GOODDISPLAY_133C02_GPIO_BUTTONS,
+        "sdCardAssets": {
+            "enabled": True,
+            "preset": "gooddisplay_esp32_133c02",
+            "pins": EMBEDDED_SD_CARD_ASSETS_PRESET_PINS["gooddisplay_esp32_133c02"],
+            "maxFrequencyKHz": EMBEDDED_SD_CARD_ASSETS_DEFAULT_MAX_FREQUENCY_KHZ,
+            "mountPath": "/srv/assets",
+        },
+    },
     "trmnl_og": {
         "device": "waveshare.EPD_7in5_V2",
         "platform": "esp32-c3",
@@ -1573,6 +1623,13 @@ EMBEDDED_BOARD_KEYS: dict[str, list[dict[str, Any]]] = {
     # KEY1 is the Action key (the voice key), BOOT the next one.
     "waveshare_esp32_s3_photopainter": [{"label": "KEY1", "role": "primary"}, {"label": "BOOT", "role": "next"}],
     "waveshare_esp32_s3_epaper_13_3e6": [{"label": "BOOT", "role": "primary"}],
+    # A row in the order of their numbers is assumed, as on the XIAO ePaper
+    # boards: not checked on the hardware.
+    "gooddisplay_esp32_133c02": [
+        {"label": "SW2", "role": "prev"},
+        {"label": "SW3", "role": "primary"},
+        {"label": "SW4", "role": "next"},
+    ],
     "trmnl_og": [{"label": "BUTTON", "role": "primary"}],
     "trmnl_bwry": [{"label": "BUTTON", "role": "primary"}],
     "trmnl_og_diy_kit": [{"label": "BOOT", "role": "primary"}, {"label": "KEY3", "role": "next"}],
