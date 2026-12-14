@@ -31,6 +31,7 @@ follow turns a test red, on the side that did not follow.
 | A typed backend address | `docs/server-address-fixtures.json` | `Contracts/ServerAddress.swift` | the same corpus (its fourth runner) |
 | Where "Render scenes" is offered, and what it shows | `frontend/src/utils/renderOnServer.ts` | `Contracts/RenderOnServer.swift` | `docs/render-on-server-fixtures.json` |
 | What an update installs first: a required upgrade stop (docs/upgrade-stops.md), and the sentence before Update | `frontend/src/utils/upgradeStops.ts` | `Contracts/UpgradeStops.swift` (the table is the listing's `upgrade_stops`) | `docs/upgrade-stops-fixtures.json` (its `notice` cases are the sentence) |
+| Which request updates a frame, whether one is waiting or on its way, what "Update all" asks | `fleetUpdateVerbForFrame`, `fleetUpdateInFlight`, `updateAllTitle` (`scenes/workspace/fleetUpdateLogic.ts`), `pendingFrameosUpgrade` (`scenes/frame/frameLogic.ts`) | `Contracts/FrameUpdate.swift` | `docs/frame-update-fixtures.json` |
 | The words for queued commands | `commandLabels` in `framePendingCommandsLogic.ts` | `PendingCommand.labels` | `PendingCommandLabelTests` reads the SPA's file |
 | Installing scenes and albums on a backend (fresh ids, references rewritten) | the backend's `duplicate_scenes` and its MCP tools | `frame_scene_install`, `photo_album_install` over `POST /api/mcp` | the backend's own tests: the app adds no copy |
 
@@ -83,7 +84,8 @@ way the SPA does, and the comment there names the SPA file.
 | Preview row | `GET`/`DELETE /api/frames/{id}/scene_preview` | `GET`/`DELETE /api/frames/{id}/scene-preview` |
 | Render, restart, reboot | `POST …/event/render`, `…/restart`, `…/reboot` | the same |
 | Screen on / off | `POST …/event/turnOn`, `…/turnOff` | the same |
-| Update FrameOS / firmware | `POST …/embedded/firmware/ota` (ESP32), `POST …/device/upgrade` (Linux) | `POST …/command {"type": "notify_update_available"}` |
+| Update FrameOS / firmware | `POST …/embedded/firmware/ota` (ESP32), `POST …/device/upgrade` (a card it has no shell on), `POST …/deploy` (any other Linux frame) | `POST …/command {"type": "notify_update_available"}` |
+| What there is to update to | the version the backend was built with (MCP `account_info`, `backend_version`) and `GET /api/frames/firmware` | `GET /api/frames/firmware` |
 | Deploy | `POST …/fast_deploy` or `…/deploy` | (none: the cloud pushes as it saves) |
 | Waiting for the frame | `GET`/`DELETE …/commands` | the same |
 | Logs, metrics | `GET …/logs`, `…/metrics`, `POST …/event/metrics` | the same |
@@ -114,6 +116,16 @@ sign-in screen says so under the field; how the address is read stays the
 shared rule (`docs/server-address-fixtures.json`).
 
 App Store submission, TestFlight and the guidelines: `docs/ios-app-store.md`.
+
+## Updates
+
+A frame that is behind has an **update** tag beside its name on the list and
+an **Update available** section at the top of its own page: the version it
+runs, the one waiting, a required release on the way, and the button. While
+active frames are behind, **Update all** stands above the list, names what it
+is about to do and asks them one after another. A frame that cannot be updated
+from its control plane (a virtual or Android frame, a Pico, a 4 MB board) is
+offered nothing. The releases are looked up once an hour (`AppModel.loadReleases`).
 
 ## What the app leaves to the web
 

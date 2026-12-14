@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # A throwaway self-hosted backend for the app's tests, from this checkout:
 # its own SQLite and Redis in a temp folder, the API on :8997 with its
-# worker, a first user and two virtual frames ("Kitchen", "Hallway"; the
-# backend renders their scenes). Ctrl-C stops it and removes everything.
+# worker, a first user, two virtual frames ("Kitchen", "Hallway"; the
+# backend renders their scenes) and a Pi that is not there ("Garage"), last
+# deployed with an older FrameOS: the one with an update waiting. Ctrl-C
+# stops it and removes everything.
 #
 #   ios/bin/test-backend
 #   FRAMEOS_UITEST_BACKEND=http://127.0.0.1:8997 ios/bin/ui-test     # in another shell
@@ -52,13 +54,28 @@ for name in Kitchen Hallway; do
     -H 'content-type: application/json' \
     -d "{\"name\":\"$name\",\"frame_host\":\"\",\"server_host\":\"127.0.0.1:$port\",\"mode\":\"embedded\",\"platform\":\"virtual\"}" >/dev/null
 done
+curl -sf -X POST "$base/api/projects/1/frames/new" -H "authorization: Bearer $token" \
+  -H 'content-type: application/json' \
+  -d "{\"name\":\"Garage\",\"frame_host\":\"garage.invalid\",\"server_host\":\"127.0.0.1:$port\",\"mode\":\"rpios\",\"device\":\"web_only\"}" >/dev/null
+# No route says a frame was deployed: the row is written here.
+"$python" - "$work/frameos.db" <<'EOF'
+import json, sqlite3, sys
+from datetime import datetime, timezone
+db = sqlite3.connect(sys.argv[1])
+now = datetime.now(timezone.utc).replace(tzinfo=None).isoformat(sep=" ")
+db.execute(
+    "update frame set status = 'ready', last_successful_deploy = ?, last_successful_deploy_at = ? where name = 'Garage'",
+    (json.dumps({"name": "Garage", "mode": "rpios", "frameos_version": "2026.12.1"}), now),
+)
+db.commit()
+EOF
 
 [[ -d "$repo/frontend/public/frameos-wasm" ]] || echo "No wasm runtime in frontend/public/frameos-wasm: the virtual frames' pictures will be blank."
 cat <<EOF
 A test backend is running at $base (logs in $work).
   email: $email
   password: $password
-  frames: Kitchen, Hallway (virtual)
+  frames: Kitchen, Hallway (virtual), Garage (a Pi with an update waiting)
 Ctrl-C stops it.
 EOF
 wait

@@ -13,9 +13,6 @@ final class FrameDetailModel {
     var scenesError: String?
     var states = FrameStates()
     var commands: [PendingCommand] = []
-    var latestRelease: String?
-    /// The required upgrade stops the plane listed with it (docs/upgrade-stops.md).
-    var upgradeStops: [UpgradeStop] = []
     var imageNonce = 0
     /// Cloud: scenes the frame ran before it joined, waiting to be imported.
     var deviceScenes: (count: Int, names: [String])?
@@ -29,7 +26,7 @@ final class FrameDetailModel {
         async let scenes: Void = loadScenes(service, frame)
         async let states: Void = loadStates(service, frame)
         async let commands: Void = loadCommands(service, frame)
-        async let release: Void = loadRelease(service)
+        async let release: Void = app.loadReleases()
         async let brought: Void = loadDeviceScenes(service, frame)
         _ = await (scenes, states, commands, release, brought)
     }
@@ -78,12 +75,6 @@ final class FrameDetailModel {
 
     func loadCommands(_ service: FrameOSService, _ frame: Frame) async {
         commands = (try? await service.commands(frame)) ?? []
-    }
-
-    func loadRelease(_ service: FrameOSService) async {
-        guard latestRelease == nil, let listing = try? await service.releaseListing() else { return }
-        latestRelease = listing.release
-        upgradeStops = listing.upgradeStops
     }
 
     /// Scenes shown on the list: no layouts, no built-ins.
@@ -170,23 +161,6 @@ final class FrameDetailModel {
 
     func values(for scene: InstalledScene) -> [String: JSONValue] {
         states.states[SceneIds.publicId(scene.id)] ?? [:]
-    }
-
-    /// A newer FrameOS than the frame runs.
-    func updateAvailable(_ frame: Frame) -> Bool {
-        guard let release = latestRelease?.trimmingCharacters(in: CharacterSet(charactersIn: "v")),
-              let running = frame.frameosVersion?.trimmingCharacters(in: CharacterSet(charactersIn: "v")),
-              !release.isEmpty, !running.isEmpty else { return false }
-        return release.compare(running, options: .numeric) == .orderedDescending
-    }
-
-    /// What an update installs first, when a required stop lies between the
-    /// release the frame runs and the newest (the SPA's sentence); nil when
-    /// it goes straight to the newest.
-    func updateNotice(_ frame: Frame) -> String? {
-        UpgradeStops.notice(frame.frameosVersion, latestRelease,
-                            component: UpgradeStops.component(isEmbedded: frame.isEmbedded),
-                            stops: upgradeStops)
     }
 
     // MARK: actions

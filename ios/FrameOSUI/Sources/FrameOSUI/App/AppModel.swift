@@ -36,6 +36,14 @@ final class AppModel {
     /// Bumped when a frame's picture changes, keyed by frame id.
     var imageVersions: [String: Int] = [:]
 
+    /// What the account's plane can update its frames to (nil until it answered).
+    private(set) var releases: FrameReleases?
+    private var releasesLoadedAt: Date?
+    private(set) var updatingAll = false
+    /// "Update all" asked these already, for this version: they leave its
+    /// count at once, before the plane lists the update as queued.
+    private var updatesAsked: [String: String] = [:]
+
     private var live: LiveUpdates?
     private var pollTask: Task<Void, Never>?
     private var clients: [String: APIClient] = [:]
@@ -77,6 +85,9 @@ final class AppModel {
         frames = []
         framesError = nil
         framesLoadedAt = nil
+        releases = nil
+        releasesLoadedAt = nil
+        updatesAsked = [:]
         startLive()
         Task { await refreshFrames() }
     }
@@ -166,6 +177,64 @@ final class AppModel {
             framesLoadedAt = Date()
         } catch {
             if (error as? APIError)?.isUnauthorized != true { framesError = error.localizedDescription }
+        }
+        // On its own: a plane with no way out takes long to say so.
+        Task { await loadReleases() }
+    }
+
+    // MARK: updates
+
+    /// What there is to update to, looked up once an hour: the answer belongs
+    /// to the plane, not to a frame. A failed lookup says nothing is waiting.
+    func loadReleases() async {
+        guard let service, let account = current?.id else { return }
+        if let at = releasesLoadedAt, Date().timeIntervalSince(at) < 3600 { return }
+        releasesLoadedAt = Date()
+        let found = try? await service.releases()
+        guard current?.id == account else { return }
+        if let found { releases = found } else { releasesLoadedAt = nil }
+    }
+
+    /// The update waiting for a frame that can take it and has none on its way.
+    func waitingUpdate(_ frame: Frame) -> FrameReleases.Offer? {
+        FrameUpdate.inFlight(frame) ? nil : releases?.offer(frame)
+    }
+
+    var framesNeedingUpdate: [Frame] {
+        guard let releases else { return [] }
+        return releases.needing(frames).filter { updatesAsked[$0.id] == nil || updatesAsked[$0.id] != releases.target }
+    }
+
+    /// The web's "Update all" (fleetUpdateLogic): one frame after another
+    /// with a pause between, one run at a time.
+    func updateAll() async {
+        guard !updatingAll, let service, let releases, let account = current?.id else { return }
+        updatingAll = true
+        defer { updatingAll = false }
+        var asked = 0
+        var refused: [String] = []
+        for frame in framesNeedingUpdate {
+            if asked + refused.count > 0 { try? await Task.sleep(nanoseconds: 1_500_000_000) }
+            guard current?.id == account else { return }
+            updatesAsked[frame.id] = releases.target
+            do {
+                if case .failed(let error) = try await service.updateFirmware(frame).kind {
+                    refused.append("\(frame.displayName): \(error)")
+                } else {
+                    asked += 1
+                }
+            } catch {
+                refused.append("\(frame.displayName): \(error.localizedDescription)")
+            }
+            guard current?.id == account else { return }
+            await reloadFrame(frame.id)
+        }
+        if refused.isEmpty {
+            show("Asked \(asked) \(asked == 1 ? "frame" : "frames") to update.", tone: .success)
+            Haptics.success()
+        } else {
+            show(refused.joined(separator: "\n"), tone: .failure)
+            Haptics.failure()
         }
     }
 

@@ -109,6 +109,8 @@ struct FrameDetailView: View {
                 }
             }
 
+            FrameUpdateSection(frame: frame, model: model)
+
             if kind == .cloud && frame.status == "pending" {
                 Section {
                     Text("This frame joined with a claim code and waits for you to confirm it is yours.")
@@ -250,16 +252,8 @@ struct FrameDetailView: View {
                 if let width = frame.width, let height = frame.height {
                     LabeledContent("Size", value: "\(width) × \(height)\((frame.rotate ?? 0) != 0 ? " · rotated \(frame.rotate!)°" : "")")
                 }
-                if let version = frame.frameosVersion ?? frame["version"]?.stringValue {
+                if let version = FrameUpdate.runningVersion(frame, plane: kind) {
                     LabeledContent("FrameOS", value: version)
-                }
-                if let release = model.latestRelease, model.updateAvailable(frame) {
-                    LabeledContent("Newest release", value: release)
-                    if let notice = model.updateNotice(frame) {
-                        Text(notice)
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
                 }
                 LabeledContent("Control plane", value: app.current?.planeLabel ?? "")
             } header: {
@@ -369,11 +363,14 @@ struct FrameDetailView: View {
                 newName = frame.name
                 renaming = true
             } label: { Label("Rename", systemImage: "pencil") }
-            Button {
-                Task { await model.run(app, "Update") { try await $0.updateFirmware($1) } }
-            } label: {
-                Label(frame.isEmbedded ? "Update firmware" : "Update FrameOS",
-                      systemImage: model.updateAvailable(frame) ? "arrow.down.circle.fill" : "arrow.down.circle")
+            // A full deploy has its own entry below ("Deploy FrameOS, scenes & settings").
+            if let verb = FrameUpdate.verb(frame, plane: app.current?.kind ?? .cloud), verb != .fullDeploy {
+                Button {
+                    Task { await model.run(app, "Update") { try await $0.updateFirmware($1) } }
+                } label: {
+                    Label(UpdateWords.button(frame), systemImage: "arrow.down.circle")
+                }
+                .disabled(FrameUpdate.inFlight(frame))
             }
             if !frame.isEmbedded {
                 Button {

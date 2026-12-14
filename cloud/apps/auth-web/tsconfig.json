@@ -110,6 +110,7 @@
     "src/test/shared-spa/frame-service-keys-change.test.ts",
     // Same story: fleetUpdateLogic reaches frameLogic and decorators/frame.tsx.
     "src/test/shared-spa/fleet-update.test.ts",
+    "src/test/shared-spa/frame-update-fixtures.test.ts",
     // Same story: the preview key gate reaches utils/sceneApps through secretSettings.
     "src/test/shared-spa/preview-key-consent.test.ts",
     // Same story: frameStatusGroups imports decorators/frame.tsx, which
