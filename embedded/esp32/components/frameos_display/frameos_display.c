@@ -646,8 +646,9 @@ static void note_full_refresh(const uint8_t *buf, size_t len)
  * copied and the caller goes on; one asked for while a refresh runs waits as
  * the next (the newest only: the glass catches up with what the frame shows
  * now, not with every frame between). Every other use of the panel waits for
- * both first (refresh_wait), and so do a deep sleep (fos_display_park) and a
- * restart (the shutdown handler). Not the IT8951, which keeps the picture and
+ * both first (refresh_wait), and so does a deep sleep (fos_display_park). A
+ * restart waits for the one running alone (fos_display_before_restart). Not
+ * the IT8951, which keeps the picture and
  * waits for its waveform at the next use anyway (and whose 1.25 MiB copy an
  * 8 MB board cannot spare); and a copy that does not fit refreshes in place.
  * A picture packed in the scene canvas is not copied at all
@@ -714,10 +715,24 @@ static void partial_shutdown(void)
     s_panel_awake = false;
 }
 
-void fos_display_before_restart(void)
+/* Only the waveform running is waited for. The picture after it is dropped,
+ * and no other refresh starts: waited for too, it held a new rotation on the
+ * reTerminal E1002 for 48 s, two color refreshes, to show a picture the boot
+ * draws over at once (the hardware bench, 2026-12-14), and a third asked for
+ * meanwhile would have run into the 60 s, the panel cut off mid-waveform. */
+bool fos_display_before_restart(void)
 {
+    if (s_refresh_lock != NULL) xSemaphoreTake(s_refresh_lock, portMAX_DELAY);
+    fos_refresh_queue_close(&s_refresh_queue);
+    if (s_refresh_lock != NULL) xSemaphoreGive(s_refresh_lock);
     refresh_shutdown();
     partial_shutdown();
+    return s_refresh_queue.dropped;
+}
+
+bool fos_display_restarting(void)
+{
+    return s_refresh_queue.closed;
 }
 
 static bool refresh_task_ready(void)

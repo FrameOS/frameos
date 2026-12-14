@@ -771,7 +771,8 @@ static void load_display_state(void)
 static void save_display_state(const fos_display_state_t *state)
 {
     if (!state || state->magic != FOS_DISPLAY_STATE_MAGIC) return;
-    if (!display_state_persists()) return;
+    /* A picture drawn on the way to a restart never gets to the glass. */
+    if (!display_state_persists() || fos_display_restarting()) return;
     nvs_handle_t nvs;
     esp_err_t err = nvs_open("frameos", NVS_READWRITE, &nvs);
     if (err != ESP_OK) {
@@ -3163,6 +3164,14 @@ static void erase_display_state(void)
     if (err == ESP_OK) err = nvs_commit(nvs);
     nvs_close(nvs);
     if (err == ESP_OK || err == ESP_ERR_NVS_NOT_FOUND) s_display_state_in_flash = false;
+}
+
+/* The hash is saved when a picture is handed over, not once it shows: of one
+ * the restart dropped it would have the boot's first render, the same picture,
+ * skip its refresh as unchanged and leave the older one on the glass. */
+void fos_client_before_restart(void)
+{
+    if (fos_display_before_restart()) erase_display_state();
 }
 
 static void forget_display_state(void)

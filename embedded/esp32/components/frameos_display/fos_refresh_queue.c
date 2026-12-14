@@ -4,6 +4,10 @@
 
 fos_refresh_put_t fos_refresh_queue_put(fos_refresh_queue_t *queue, const uint8_t *buf, size_t len)
 {
+    if (queue->closed) {
+        queue->dropped = true;
+        return FOS_REFRESH_DROPPED;
+    }
     /* The picture being shown is the refresh task's: never written here. */
     uint8_t **slot = queue->busy ? &queue->next : &queue->now;
     bool *slot_lent = queue->busy ? &queue->next_lent : &queue->now_lent;
@@ -39,6 +43,16 @@ bool fos_refresh_queue_done(fos_refresh_queue_t *queue)
     queue->next_lent = false;
     queue->busy = queue->now != NULL;
     return queue->busy;
+}
+
+void fos_refresh_queue_close(fos_refresh_queue_t *queue)
+{
+    queue->closed = true;
+    if (queue->next == NULL) return;
+    if (!queue->next_lent) queue->release(queue->next);
+    queue->next = NULL;
+    queue->next_lent = false;
+    queue->dropped = true;
 }
 
 bool fos_refresh_queue_holds(const fos_refresh_queue_t *queue, const uint8_t *buf)

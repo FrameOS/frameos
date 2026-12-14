@@ -1299,8 +1299,10 @@ a small change cost what it should:
   scene switch no longer hold the render task, which answers keys and
   commands meanwhile. A picture asked for during one waits as the next (the
   newest only), every other use of the panel waits for the task first, a deep
-  sleep parks the panel after it and a restart waits for it (a shutdown
-  handler). A timed render waits for the glass too (the idle wait in
+  sleep parks the panel after it, and a restart waits for the one running and
+  drops the picture waiting (`fos_client_before_restart`: a new rotation on the
+  E1002 took 48 s to restart, two color refreshes, the second of a picture the
+  boot drew over). A timed render waits for the glass too (the idle wait in
   `fos_client.c`), or a one-second scene on a color panel would draw pictures
   nobody sees, seconds of the render task each; a render somebody asked for
   does not. The IT8951 keeps the picture, so it is left awake after a full

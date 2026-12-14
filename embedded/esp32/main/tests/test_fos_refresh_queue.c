@@ -237,8 +237,63 @@ static void test_a_lent_picture_is_taken_as_it_is(void)
     CHECK(s_allocs == s_frees);
 }
 
+/* A restart waits for the waveform running and for nothing after it: the
+ * E1002 sat out two color refreshes, 48 s, before it came back at a new
+ * rotation and drew the picture a third time (2026-12-14). */
+static void test_a_restart_drops_what_is_not_on_its_way(void)
+{
+    fos_refresh_queue_t queue = fresh_queue();
+    uint8_t buf[LEN];
+    uint8_t canvas[LEN];
+    /* Idle: nothing to lose, and nothing new starts. */
+    fos_refresh_queue_close(&queue);
+    CHECK(!queue.dropped);
+    CHECK(!fos_refresh_queue_busy(&queue));
+    picture(buf, 1);
+    CHECK(fos_refresh_queue_put(&queue, buf, LEN) == FOS_REFRESH_DROPPED);
+    CHECK(queue.dropped);
+    CHECK(!fos_refresh_queue_busy(&queue));
+    CHECK(s_allocs == 0);
+
+    /* One on its way and none after it: it ends, and nothing was lost. */
+    queue = fresh_queue();
+    fos_refresh_queue_put(&queue, buf, LEN);
+    fos_refresh_queue_close(&queue);
+    CHECK(!queue.dropped);
+    CHECK(fos_refresh_queue_busy(&queue));
+    CHECK(shows(fos_refresh_queue_current(&queue), 1));
+    CHECK(!fos_refresh_queue_done(&queue));
+    CHECK(s_allocs == s_frees);
+
+    /* One waiting after it goes, and so does one asked for meanwhile. */
+    queue = fresh_queue();
+    fos_refresh_queue_put(&queue, buf, LEN);
+    picture(buf, 2);
+    CHECK(fos_refresh_queue_put(&queue, buf, LEN) == FOS_REFRESH_QUEUED);
+    fos_refresh_queue_close(&queue);
+    CHECK(queue.dropped);
+    picture(buf, 3);
+    CHECK(fos_refresh_queue_put(&queue, buf, LEN) == FOS_REFRESH_DROPPED);
+    CHECK(shows(fos_refresh_queue_current(&queue), 1));
+    CHECK(!fos_refresh_queue_done(&queue));
+    CHECK(!fos_refresh_queue_busy(&queue));
+    CHECK(s_allocs == 2 && s_frees == 2);
+
+    /* The lent canvas waiting is let go, never released. */
+    queue = fresh_queue();
+    queue.lent = canvas;
+    fos_refresh_queue_put(&queue, buf, LEN);
+    CHECK(fos_refresh_queue_put(&queue, canvas, LEN) == FOS_REFRESH_QUEUED);
+    fos_refresh_queue_close(&queue);
+    CHECK(queue.dropped);
+    CHECK(!fos_refresh_queue_holds(&queue, canvas));
+    CHECK(!fos_refresh_queue_done(&queue));
+    CHECK(s_allocs == 1 && s_frees == 1);
+}
+
 int main(void)
 {
+    test_a_restart_drops_what_is_not_on_its_way();
     test_a_lent_picture_is_taken_as_it_is();
     test_one_refresh();
     test_the_newest_waits_as_the_next();
