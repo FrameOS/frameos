@@ -25,63 +25,7 @@
         "persist": "disk"
       }
     ],
-    "nodes": [
-      {
-        "id": "render",
-        "type": "event",
-        "position": {
-          "x": 0,
-          "y": 0
-        },
-        "data": {
-          "keyword": "render"
-        }
-      },
-      {
-        "id": "app",
-        "type": "app",
-        "position": {
-          "x": 0,
-          "y": 200
-        },
-        "data": {
-          "keyword": "spiritLevel",
-          "config": {}
-        }
-      },
-      {
-        "id": "image",
-        "type": "app",
-        "position": {
-          "x": 300,
-          "y": 0
-        },
-        "data": {
-          "keyword": "render/image",
-          "config": {
-            "placement": "stretch"
-          }
-        }
-      }
-    ],
-    "edges": [
-      {
-        "id": "render-image",
-        "type": "appNodeEdge",
-        "source": "render",
-        "target": "image",
-        "sourceHandle": "next",
-        "targetHandle": "prev"
-      },
-      {
-        "id": "app-image",
-        "type": "codeNodeEdge",
-        "source": "app",
-        "target": "image",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/image"
-      }
-    ],
+    "app": "spiritLevel",
     "apps": {
       "spiritLevel": {
         "origin": "spiritLevel",

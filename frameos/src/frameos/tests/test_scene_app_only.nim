@@ -3,7 +3,7 @@
 ## (docs/scene-apps.md) or it does not start. The build has no compiler, no
 ## program, no planner and none of the built-in Nim apps, because nothing in
 ## it calls them: this test is what keeps that build compiling and running,
-## and renders every offline sample that could be one app in it, written so.
+## and renders every offline sample that is one app in it.
 ##
 ## That it draws what the full build draws is test_scene_app.nim's: the
 ## render of a scene that is one app is the same code in both builds, and
@@ -15,7 +15,6 @@ import ../interpreter
 import ../types
 import ../scene_app
 import ../utils/memory
-import ./one_app_samples
 import ./repo_scenes
 
 type LogStore = ref object
@@ -114,14 +113,17 @@ availableRenderBytesOverride = 8 * 1024 * 1024
 refreshDecodeBudget()
 
 suite "the samples in the apps-only build":
-  test "every offline sample that could be one app starts and draws, written as one":
+  test "every offline sample that is one app starts and draws":
     var drew, failed: seq[string]
     for kind, templateDir in walkDir(SamplesDir):
       if kind != pcDir or not fileExists(templateDir / "scenes.json"): continue
       let templateName = templateDir.splitPath().tail
       if templateName in skipTemplates: continue
       let scenes = repoScenes(templateDir / "scenes.json")
-      let ids = writeAsOneApp(scenes)
+      var ids: seq[string]
+      for scene in scenes:
+        if sceneAppKey(scene).len > 0:
+          ids.add scene["id"].getStr()
       if ids.len == 0: continue
       upload(parseInterpretedSceneInputs($scenes))
       for id in ids:
@@ -139,4 +141,4 @@ suite "the samples in the apps-only build":
     for line in failed: echo "  failed: ", line
     echo "test_scene_app_only: ", drew.len, " samples drew in the apps-only build"
     check failed.len == 0
-    check drew.len >= 85
+    check drew.len >= 95

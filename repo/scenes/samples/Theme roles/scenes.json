@@ -20,6 +20,7 @@
         "persist": "memory"
       }
     ],
+    "app": "themeRoles",
     "apps": {
       "themeRoles": {
         "origin": "themeRoles",
@@ -39,63 +40,6 @@
           "app.tsx": "./Theme roles/app.tsx"
         }
       }
-    },
-    "nodes": [
-      {
-        "id": "render",
-        "type": "event",
-        "position": {
-          "x": 0,
-          "y": 0
-        },
-        "data": {
-          "keyword": "render"
-        }
-      },
-      {
-        "id": "ui",
-        "type": "app",
-        "position": {
-          "x": 300,
-          "y": -190
-        },
-        "data": {
-          "keyword": "themeRoles",
-          "config": {}
-        }
-      },
-      {
-        "id": "draw",
-        "type": "app",
-        "position": {
-          "x": 300,
-          "y": 0
-        },
-        "data": {
-          "keyword": "render/image",
-          "config": {
-            "placement": "stretch"
-          }
-        }
-      }
-    ],
-    "edges": [
-      {
-        "id": "render-draw",
-        "type": "appNodeEdge",
-        "source": "render",
-        "target": "draw",
-        "sourceHandle": "next",
-        "targetHandle": "prev"
-      },
-      {
-        "id": "ui-draw",
-        "type": "codeNodeEdge",
-        "source": "ui",
-        "target": "draw",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/image"
-      }
-    ]
+    }
   }
 ]

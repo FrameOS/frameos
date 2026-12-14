@@ -20,7 +20,7 @@ const INKS = {
 function lookOf(app: FrameOSApp) {
   const mode = app.state.contrast || 'auto'
   if (mode === 'high' || (mode === 'auto' && app.frame.color === false)) return HIGH
-  const theme = app.config.theme === 'night' ? 'night' : 'paper'
+  const theme = app.state.theme === 'night' ? 'night' : 'paper'
   if (mode === 'auto' && app.frame.paper === true) return INKS[theme]
   return LOOKS[theme]
 }
@@ -85,7 +85,7 @@ export function get(app: FrameOSApp, context: FrameOSContext) {
   const tomorrow = localMidnight(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate() + 1)
   frameos.setNextSleep(Math.min(3600, Math.max(5, (tomorrow - nowDate.getTime()) / 1000 + 5)))
 
-  const events = parseEvents(app.config.events, today)
+  const events = parseEvents(app.state.events, today)
   if (!events.length) {
     throw new Error('Add a date: "12-25 Christmas"')
   }

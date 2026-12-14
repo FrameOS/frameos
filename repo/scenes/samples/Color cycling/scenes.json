@@ -82,6 +82,7 @@
         "persist": "disk"
       }
     ],
+    "app": "colorCycling",
     "apps": {
       "colorCycling": {
         "origin": "colorCycling",
@@ -90,36 +91,6 @@
         "description": "Cozy pixel-art scenes animated the 8-bit way: drawn once, a byte a cell, and from then on only the palette moves. Water falls, waves roll in, rain and snow come down, smoke rises, flames lick and stars twinkle. Tap, swipe or press a key for the next one, or use the buttons in the footer.",
         "version": "1.0.0",
         "fields": [
-          {
-            "name": "scene",
-            "type": "select",
-            "options": [
-              "falls",
-              "harbor",
-              "rain",
-              "snow",
-              "aurora",
-              "campfire"
-            ],
-            "value": "falls",
-            "required": true,
-            "label": "Scene"
-          },
-          {
-            "name": "pixelSize",
-            "type": "integer",
-            "value": "0",
-            "required": true,
-            "label": "Pixel size",
-            "hint": "Each cell is a square this many pixels wide. 0 picks for the frame: about 240 cells across its short side, 160 on an ESP32."
-          },
-          {
-            "name": "footer",
-            "type": "boolean",
-            "value": "true",
-            "label": "Footer",
-            "hint": "Previous and next buttons, the scene's name and the frame rate along the bottom. Hide takes it away; a tap along the bottom edge brings it back."
-          },
           {
             "name": "msPerRender",
             "type": "integer",
@@ -156,120 +127,6 @@
           "footer.ts": "./Color cycling/footer.ts"
         }
       }
-    },
-    "nodes": [
-      {
-        "id": "render",
-        "type": "event",
-        "position": {
-          "x": 0,
-          "y": 0
-        },
-        "data": {
-          "keyword": "render"
-        }
-      },
-      {
-        "id": "cycling",
-        "type": "app",
-        "position": {
-          "x": 0,
-          "y": 200
-        },
-        "data": {
-          "keyword": "colorCycling",
-          "config": {}
-        }
-      },
-      {
-        "id": "image",
-        "type": "app",
-        "position": {
-          "x": 300,
-          "y": 0
-        },
-        "data": {
-          "keyword": "render/image",
-          "config": {
-            "placement": "stretch"
-          }
-        }
-      },
-      {
-        "id": "scene",
-        "type": "state",
-        "position": {
-          "x": -300,
-          "y": 100
-        },
-        "data": {
-          "keyword": "scene"
-        }
-      },
-      {
-        "id": "quality",
-        "type": "state",
-        "position": {
-          "x": -300,
-          "y": 200
-        },
-        "data": {
-          "keyword": "quality"
-        }
-      },
-      {
-        "id": "footer",
-        "type": "state",
-        "position": {
-          "x": -300,
-          "y": 300
-        },
-        "data": {
-          "keyword": "footer"
-        }
-      }
-    ],
-    "edges": [
-      {
-        "id": "render-image",
-        "type": "appNodeEdge",
-        "source": "render",
-        "target": "image",
-        "sourceHandle": "next",
-        "targetHandle": "prev"
-      },
-      {
-        "id": "cycling-image",
-        "type": "codeNodeEdge",
-        "source": "cycling",
-        "target": "image",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/image"
-      },
-      {
-        "id": "scene-cycling",
-        "type": "codeNodeEdge",
-        "source": "scene",
-        "target": "cycling",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/scene"
-      },
-      {
-        "id": "quality-cycling",
-        "type": "codeNodeEdge",
-        "source": "quality",
-        "target": "cycling",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/pixelSize"
-      },
-      {
-        "id": "footer-cycling",
-        "type": "codeNodeEdge",
-        "source": "footer",
-        "target": "cycling",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/footer"
-      }
-    ]
+    }
   }
 ]

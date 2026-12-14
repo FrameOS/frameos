@@ -191,9 +191,17 @@
   the editor, and a save, a preview and the AI get the scene as written.
   "Main app" in the scene settings (temporary) picks which of a scene's apps
   is the scene, or none for a diagram; a diagram made one app loses its
-  nodes. The samples under `repo/scenes` are graphs, a new one too, until the
-  one pull request that writes them as apps lands (the doc's "The samples"):
-  never write a few of them short on main. A
+  nodes. **Which samples are one app** (the doc's "The samples"): only one
+  that is a single app already, a `render` event, one app of its own,
+  `render/image`, and at most state nodes handing it the scene's fields (108
+  of 169). More than one app, a built-in app beside it, a code node, an
+  event's flow or a node's cache, and it stays a diagram: as one app it
+  loses the settings of its nodes (an agenda's colors, a calendar's search)
+  and writes again in JavaScript what nodes do. 60 such rewrites were made
+  and taken back (#1316): do not make them again. A one-app sample has `app`
+  and no nodes, its fields the scene's, read from `app.state`, and
+  `"frameosVersion"` 2026.12.3 or newer in its `template.json` (the first
+  runtime that reads `app`; `repo_scenes.py check` asks for it). A
   JavaScript app's `"files"` permission (pictures anywhere on a Pi) is read
   off its code like the others, `storage: "files"` on `listAssets` or
   `loadAssetImage`: a list written by hand does not outlive a save. Both

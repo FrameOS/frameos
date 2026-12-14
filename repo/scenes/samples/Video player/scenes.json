@@ -119,64 +119,7 @@
         "persist": "disk"
       }
     ],
-    "nodes": [
-      {
-        "id": "a20c8d2b-839b-58e3-851a-7ab2d845b8fd",
-        "type": "event",
-        "position": {
-          "x": 0,
-          "y": 0
-        },
-        "data": {
-          "keyword": "render"
-        }
-      },
-      {
-        "id": "df7f1946-5d72-5c16-8e7d-f48e92a663cd",
-        "type": "app",
-        "position": {
-          "x": 300,
-          "y": -190
-        },
-        "data": {
-          "keyword": "player",
-          "config": {}
-        }
-      },
-      {
-        "id": "42bbdad2-34a5-5073-ad28-79ee1e897c52",
-        "type": "app",
-        "position": {
-          "x": 300,
-          "y": 0
-        },
-        "data": {
-          "keyword": "render/image",
-          "config": {
-            "placement": "stretch",
-            "blendMode": "normal"
-          }
-        }
-      }
-    ],
-    "edges": [
-      {
-        "id": "37503020-5418-5f85-923d-df861f95bae8",
-        "type": "appNodeEdge",
-        "source": "a20c8d2b-839b-58e3-851a-7ab2d845b8fd",
-        "target": "42bbdad2-34a5-5073-ad28-79ee1e897c52",
-        "sourceHandle": "next",
-        "targetHandle": "prev"
-      },
-      {
-        "id": "0bc02f68-542d-5b79-9222-d2422c8959eb",
-        "type": "codeNodeEdge",
-        "source": "df7f1946-5d72-5c16-8e7d-f48e92a663cd",
-        "target": "42bbdad2-34a5-5073-ad28-79ee1e897c52",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/image"
-      }
-    ],
+    "app": "player",
     "apps": {
       "player": {
         "name": "Video player",

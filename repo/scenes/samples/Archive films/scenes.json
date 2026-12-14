@@ -112,64 +112,7 @@
         "persist": "disk"
       }
     ],
-    "nodes": [
-      {
-        "id": "63141b64-dcf5-5f13-83bf-f9cfdbe1027e",
-        "type": "event",
-        "position": {
-          "x": 0,
-          "y": 0
-        },
-        "data": {
-          "keyword": "render"
-        }
-      },
-      {
-        "id": "9b12ca69-57b2-5e81-ad4e-183fbbaae004",
-        "type": "app",
-        "position": {
-          "x": 300,
-          "y": -190
-        },
-        "data": {
-          "keyword": "archiveFilms",
-          "config": {}
-        }
-      },
-      {
-        "id": "aa15c886-2559-5fa7-8ddb-ef3e03fee0ac",
-        "type": "app",
-        "position": {
-          "x": 300,
-          "y": 0
-        },
-        "data": {
-          "keyword": "render/image",
-          "config": {
-            "placement": "stretch",
-            "blendMode": "normal"
-          }
-        }
-      }
-    ],
-    "edges": [
-      {
-        "id": "68418e9c-13f6-58e8-86b4-6984f7452258",
-        "type": "appNodeEdge",
-        "source": "63141b64-dcf5-5f13-83bf-f9cfdbe1027e",
-        "target": "aa15c886-2559-5fa7-8ddb-ef3e03fee0ac",
-        "sourceHandle": "next",
-        "targetHandle": "prev"
-      },
-      {
-        "id": "d82b5b30-0322-54d4-989c-dceae79ff42d",
-        "type": "codeNodeEdge",
-        "source": "9b12ca69-57b2-5e81-ad4e-183fbbaae004",
-        "target": "aa15c886-2559-5fa7-8ddb-ef3e03fee0ac",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/image"
-      }
-    ],
+    "app": "archiveFilms",
     "apps": {
       "archiveFilms": {
         "name": "Archive films",

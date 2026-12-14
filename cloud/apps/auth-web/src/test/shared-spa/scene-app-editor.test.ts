@@ -3,8 +3,8 @@
 // A scene that is one app in the editor (docs/scene-apps.md "In the
 // editor"): it opens with the three nodes it stands for (sanitizeScene,
 // every way a scene enters the form) and its `app` kept, and goes out as
-// written, `app` and no nodes (sceneOutOfEditor). Every repo sample that
-// could be written as one app goes through it, written so here.
+// written, `app` and no nodes (sceneOutOfEditor). Every repo sample that is
+// one app goes through it, as it is written.
 
 import { readdirSync, existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -12,19 +12,14 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { readRepoScenes } from '../../../../../../frontend/scripts/repoScenes.mjs'
 import { sanitizeScene } from '../../../../../../frontend/src/scenes/frame/frameLogic'
-import {
-  graphIsSceneApp,
-  sceneAppEdges,
-  sceneAppKey,
-  sceneAppNodes,
-} from '../../../../../../frontend/src/utils/sceneApp'
+import { sceneAppEdges, sceneAppKey, sceneAppNodes } from '../../../../../../frontend/src/utils/sceneApp'
 import { editorSceneApp, sceneIntoEditor, sceneOutOfEditor } from '../../../../../../frontend/src/utils/sceneAppConvert'
 import type { FrameScene } from '../../../../../../frontend/src/types'
 
 const repoScenes = join(dirname(fileURLToPath(import.meta.url)), '../../../../../../repo/scenes')
 
-/** The samples whose graph is one of their own apps drawn whole, written as that app. */
-function samplesAsOneApp(): FrameScene[] {
+/** The samples that are one app. */
+function oneAppSamples(): FrameScene[] {
   const found: FrameScene[] = []
   for (const group of ['samples', 'gallery']) {
     for (const folder of readdirSync(join(repoScenes, group))) {
@@ -33,12 +28,6 @@ function samplesAsOneApp(): FrameScene[] {
       for (const scene of readRepoScenes(path) as FrameScene[]) {
         if (sceneAppKey(scene)) {
           found.push(scene)
-          continue
-        }
-        const app = Object.keys(scene.apps ?? {}).find((key) => graphIsSceneApp(scene, key))
-        if (app) {
-          const { nodes: _nodes, edges: _edges, ...rest } = scene
-          found.push({ ...rest, app } as FrameScene)
         }
       }
     }
@@ -55,10 +44,10 @@ function clockApp() {
 }
 
 describe('a scene that is one app, in the editor', () => {
-  const samples = samplesAsOneApp()
+  const samples = oneAppSamples()
 
-  it('the repo has samples that can be written as one app', () => {
-    expect(samples.length).toBeGreaterThan(50)
+  it('most of the repo\'s samples are one app', () => {
+    expect(samples.length).toBeGreaterThan(100)
   })
 
   it('opens with its three nodes and saves as written again', () => {

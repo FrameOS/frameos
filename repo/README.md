@@ -34,6 +34,9 @@ scenes/samples/Calendar/
 }
 ```
 
+A sample that is one app (`docs/scene-apps.md`) has `"app"` in place of the nodes and edges, and its `template.json` says
+`"frameosVersion": "2026.12.3"` or newer: the first FrameOS that reads one.
+
 A new file of an app is a file and a line there. The short code of a code node stays in its node. Nothing else is
 written differently from the scene a frame runs, and the app's name, fields and version are still both in its entry here
 and in its `config.json`: change them together.

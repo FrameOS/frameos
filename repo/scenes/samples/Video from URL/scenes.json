@@ -87,64 +87,7 @@
         "persist": "disk"
       }
     ],
-    "nodes": [
-      {
-        "id": "f30e51ce-748a-5b98-8f00-f405e244c2f5",
-        "type": "event",
-        "position": {
-          "x": 0,
-          "y": 0
-        },
-        "data": {
-          "keyword": "render"
-        }
-      },
-      {
-        "id": "5c098408-6255-58d7-9d51-34fe21adf35c",
-        "type": "app",
-        "position": {
-          "x": 300,
-          "y": -190
-        },
-        "data": {
-          "keyword": "videoUrl",
-          "config": {}
-        }
-      },
-      {
-        "id": "31fe53dd-1986-5c9e-86da-36b429ff1e5f",
-        "type": "app",
-        "position": {
-          "x": 300,
-          "y": 0
-        },
-        "data": {
-          "keyword": "render/image",
-          "config": {
-            "placement": "stretch",
-            "blendMode": "normal"
-          }
-        }
-      }
-    ],
-    "edges": [
-      {
-        "id": "aee3d388-8e72-55da-8145-415ba32937c8",
-        "type": "appNodeEdge",
-        "source": "f30e51ce-748a-5b98-8f00-f405e244c2f5",
-        "target": "31fe53dd-1986-5c9e-86da-36b429ff1e5f",
-        "sourceHandle": "next",
-        "targetHandle": "prev"
-      },
-      {
-        "id": "0a682ca2-3a70-54be-844a-9fd01fc0ab3c",
-        "type": "codeNodeEdge",
-        "source": "5c098408-6255-58d7-9d51-34fe21adf35c",
-        "target": "31fe53dd-1986-5c9e-86da-36b429ff1e5f",
-        "sourceHandle": "fieldOutput",
-        "targetHandle": "fieldInput/image"
-      }
-    ],
+    "app": "videoUrl",
     "apps": {
       "videoUrl": {
         "name": "Video from URL",

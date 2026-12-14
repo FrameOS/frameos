@@ -26,7 +26,7 @@ const INKS: Record<string, Flat> = {
 function flatLook(app: FrameOSApp): Flat | null {
   const mode = app.state.contrast || 'auto'
   if (mode === 'high' || (mode === 'auto' && app.frame.color === false)) return HIGH
-  if (mode === 'auto' && app.frame.paper === true) return INKS[app.config.theme] || INKS.black
+  if (mode === 'auto' && app.frame.paper === true) return INKS[app.state.theme] || INKS.black
   return null
 }
 
@@ -100,13 +100,13 @@ function themedFlap(id: string, x: number, y: number, w: number, h: number, text
 export function get(app: FrameOSApp, context: FrameOSContext) {
   const W = context.imageWidth ?? app.frame.width
   const H = context.imageHeight ?? app.frame.height
-  const themed = LOOKS[app.config.theme] || LOOKS.black
+  const themed = LOOKS[app.state.theme] || LOOKS.black
   const flatStyle = flatLook(app)
   const look = themed
   const flap = (id: string, x: number, y: number, w: number, h: number, text: string, size: number, _look: any, tag?: string) =>
     flatStyle ? flatFlap(x, y, w, h, text, size, flatStyle, tag, !id.startsWith('d')) : themedFlap(id, x, y, w, h, text, size, themed, tag)
-  const twelve = app.config.clock === '12h'
-  const showDate = String(app.config.showDate) !== 'false'
+  const twelve = app.state.clock === '12h'
+  const showDate = String(app.state.showDate) !== 'false'
   const now = new Date()
   frameos.setNextSleep(secondsToNextMinute(now))
 
