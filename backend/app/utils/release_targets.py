@@ -17,20 +17,22 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-# Runner assignment (post-Depot, 2026-08): amd64 and the armv6
-# cross-toolchain targets build on the self-hosted EPYC pool ("epyc-8" =
-# ephemeral 8-core Incus VMs on the monster host; see
-# tools/gha-runners/README.md). Both ARM targets build on GitHub's free
-# ubuntu-24.04-arm runners (Ampere Altra): arm64 natively, and armhf too —
-# Ampere runs AArch32 at EL0, unlike AWS Graviton (Depot), where armhf fell
-# back to QEMU (measured 773-825s emulated vs 501-516s native across two
-# releases, on par with arm64's 507s).
-# The permanent fix is to give linux/arm/v7 the same treatment as arm/v6 (an
-# amd64 container plus the arm-linux-gnueabihf cross toolchain that
-# cross_toolchain_packages.py already defines and the Modal executor already
-# uses); until that is validated, keep armhf on GitHub's ARM runners.
-ARMHF_RUNNER = "ubuntu-24.04-arm"
+# Runner assignment: amd64 and the armv6 cross-toolchain targets build on the
+# self-hosted EPYC pool ("epyc-8" = ephemeral 8-core Incus VMs on the monster
+# host; see tools/gha-runners/README.md), arm64 natively on GitHub's free
+# ubuntu-24.04-arm runners.
+#
+# armhf is cross-compiled in an amd64 container with Debian's
+# arm-linux-gnueabihf gcc. Until 2026.12.3 it compiled in an arm/v7 container
+# on ubuntu-24.04-arm, which is only native on a CPU that runs AArch32 at EL0.
+# GitHub hands out more than one kind of CPU under that label: one without
+# AArch32 ran the 2026.12.3 trixie leg under QEMU, and it was cancelled after
+# 47 minutes (13 is normal). Any x64 machine does now, so the two legs take
+# GitHub's free runners: a release already fills nine of the pool's ten
+# epyc-8 slots.
 ARM64_RUNNER = "ubuntu-24.04-arm"
+ARMHF_RUNNER = "ubuntu-24.04"
+ARMHF_CONTAINER_PLATFORM = "linux/amd64"
 
 
 @dataclass(frozen=True)
@@ -41,13 +43,16 @@ class TargetDefinition:
     platform: str
     image: str
     runner: str = "epyc-8"
+    # Set when the target is cross-compiled in another platform's container
+    # (TargetMetadata.container_platform).
+    container_platform: str | None = None
 
     @property
     def slug(self) -> str:
         return f"{self.distro}-{self.version}-{self.arch}"
 
     def to_matrix_entry(self) -> dict[str, str]:
-        return {
+        entry = {
             "slug": self.slug,
             "distro": self.distro,
             "version": self.version,
@@ -56,10 +61,21 @@ class TargetDefinition:
             "image": self.image,
             "runner": self.runner,
         }
+        if self.container_platform:
+            entry["container_platform"] = self.container_platform
+        return entry
 
 
 TARGETS: tuple[TargetDefinition, ...] = (
-    TargetDefinition("debian", "bookworm", "armhf", "linux/arm/v7", "debian:bookworm", runner=ARMHF_RUNNER),
+    TargetDefinition(
+        "debian",
+        "bookworm",
+        "armhf",
+        "linux/arm/v7",
+        "debian:bookworm",
+        runner=ARMHF_RUNNER,
+        container_platform=ARMHF_CONTAINER_PLATFORM,
+    ),
     TargetDefinition("debian", "bookworm", "arm64", "linux/arm64", "debian:bookworm", runner=ARM64_RUNNER),
     TargetDefinition("debian", "bookworm", "amd64", "linux/amd64", "debian:bookworm"),
     # ARMv6 hard-float for the Raspberry Pi Zero W Buildroot image. Debian has
@@ -67,7 +83,15 @@ TARGETS: tuple[TargetDefinition, ...] = (
     # armv6-eabihf toolchain (see cross_toolchain_packages.py); armhf packages
     # only provide headers and link stubs.
     TargetDefinition("debian", "bookworm", "armv6", "linux/arm/v6", "debian:bookworm"),
-    TargetDefinition("debian", "trixie", "armhf", "linux/arm/v7", "debian:trixie", runner=ARMHF_RUNNER),
+    TargetDefinition(
+        "debian",
+        "trixie",
+        "armhf",
+        "linux/arm/v7",
+        "debian:trixie",
+        runner=ARMHF_RUNNER,
+        container_platform=ARMHF_CONTAINER_PLATFORM,
+    ),
     TargetDefinition("debian", "trixie", "arm64", "linux/arm64", "debian:trixie", runner=ARM64_RUNNER),
     TargetDefinition("debian", "trixie", "amd64", "linux/amd64", "debian:trixie"),
     # Same Bootlin-toolchain build as bookworm armv6 (Raspberry Pi OS trixie
@@ -113,6 +137,7 @@ def release_distro_summary() -> str:
 
 __all__ = [
     "ARM64_RUNNER",
+    "ARMHF_CONTAINER_PLATFORM",
     "ARMHF_RUNNER",
     "RELEASE_TARGET_SLUGS",
     "TARGETS",

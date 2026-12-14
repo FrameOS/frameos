@@ -6,6 +6,7 @@ from importlib.machinery import SourceFileLoader
 from pathlib import Path
 
 from app.tasks.buildroot_platforms import BUILDROOT_PLATFORMS
+from app.utils.cross_toolchain_packages import CONTAINERLESS_TARGET_PLATFORMS, TARGET_CROSS_TOOLCHAINS
 from app.utils.release_targets import (
     RELEASE_TARGET_SLUGS,
     TARGETS,
@@ -37,6 +38,18 @@ def test_release_matrix_covers_bookworm_trixie_and_ubuntu_only():
     assert not precompiled_release_published("debian-bullseye-arm64")
     assert not precompiled_release_published(None)
     assert not precompiled_release_published("")
+
+
+def test_a_release_leg_never_runs_the_compiler_under_emulation():
+    # An arm/v7 container is only native on an arm64 CPU that runs AArch32, and
+    # GitHub's ARM runners do not all have one: 2026.12.3's trixie leg landed
+    # on one that does not and compiled under QEMU.
+    native = {"ubuntu-24.04-arm": "linux/arm64", "ubuntu-24.04": "linux/amd64", "epyc-8": "linux/amd64"}
+    for target in TARGETS:
+        container = CONTAINERLESS_TARGET_PLATFORMS.get(target.platform) or target.container_platform or target.platform
+        assert container == native[target.runner], target.slug
+        if container != target.platform:
+            assert target.platform in TARGET_CROSS_TOOLCHAINS, target.slug
 
 
 def test_release_distro_summary_reads_naturally():

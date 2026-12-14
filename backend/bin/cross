@@ -535,6 +535,7 @@ async def build_release_target(
                 version=target.version,
                 platform=target.platform,
                 image=target.image,
+                container_platform=target.container_platform,
             )
             prebuilt_entry, prebuilt_target = await resolve_prebuilt_entry(
                 distro=target.distro,
@@ -594,6 +595,7 @@ async def build_release_target(
                     version=target.version,
                     platform=target.platform,
                     image=target.image,
+                    container_platform=target.container_platform,
                 )
                 remote_compiler = CrossCompiler(
                     db=None,
