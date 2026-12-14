@@ -2,7 +2,7 @@
 
 > **A record, not the runtime's rules any more.** The value pipeline was how
 > a scene's graph ran: the planner, the capability model, fusion, the node
-> cache and its disk tier. No runtime runs a graph since 2026.12.3
+> cache and its disk tier. No runtime runs a graph since 2026.12.4
 > ([graph-to-app.md](graph-to-app.md) "What went"), and `planner.nim`,
 > `app_capabilities.nim`, `cache_key.nim` and the registry named below are
 > out of the tree. What it found stays in what an app is offered directly:

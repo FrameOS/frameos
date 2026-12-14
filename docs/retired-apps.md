@@ -2,7 +2,7 @@
 
 A built-in Nim app that gets a repo JavaScript replacement is deleted from the
 runtime in the same change, without anyone redeploying, re-editing a scene or
-noticing. `docs/retired-apps.json` lists them. (Since 2026.12.3 no runtime
+noticing. `docs/retired-apps.json` lists them. (Since 2026.12.4 no runtime
 runs a built-in app as Nim at all: a graph is written as one app,
 [graph-to-app.md](graph-to-app.md), and a built-in keyword is a case in that
 converter. The list below is still how a stored scene and an older runtime

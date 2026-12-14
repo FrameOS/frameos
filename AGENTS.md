@@ -39,7 +39,7 @@
   `frameApiKeyMap`).
 - **A scene is an app** (step 1): the rule is "A scene that is one app"
   below. Fields declared once (1.2) is not decided: a one-app scene's fields
-  are the scene's, read as `app.state`. Step 1.7 is done (2026.12.3): no
+  are the scene's, read as `app.state`. Step 1.7 is done (2026.12.4): no
   runtime runs a graph ("No runtime runs a graph" below). A new node kind
   is a case in the converter alone, never code in a runtime.
 
@@ -136,7 +136,7 @@
 
 ## No runtime runs a graph: `docs/graph-to-app.md` "What went"
 
-- Since 2026.12.3 a scene a runtime runs is one app. The compiler that made
+- Since 2026.12.4 a scene a runtime runs is one app. The compiler that made
   a program of a graph (`scene_compiler.nim`), its natives, the planner, the
   node cache, the Nim app registry with its generated loaders and the
   built-in Nim apps only a graph ran are out of the tree, on every host:
@@ -227,7 +227,7 @@
 - `graphToApp(scene)` (`frontend/src/utils/sceneGraphToApp.ts`) writes a
   scene's node graph as a scene that is one app, on the public `frameos`
   API: greenfield's "lowering" (steps 1.6 and 1.7), the way the graph's
-  runtime left the frame, and since 2026.12.3 the only way a graph runs.
+  runtime left the frame, and since 2026.12.4 the only way a graph runs.
   ("Lowered" in scene-apps.md is the other way, an
   app as three nodes for an old runtime.) **Both planes send a runtime that
   reads the calls (2026.12.3 on) each graph as its app**, and keep the graph

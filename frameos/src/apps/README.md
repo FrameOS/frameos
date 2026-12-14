@@ -8,7 +8,7 @@ are: the editor draws the node from it, and the converter that writes a
 graph as one app (`frontend/src/utils/sceneGraphToApp.ts`,
 `docs/graph-to-app.md`) reads a node's fields from it.
 
-No runtime runs a node any more (since 2026.12.3): what a built-in node
+No runtime runs a node any more (since 2026.12.4): what a built-in node
 does is a case in that converter, written on the `frameos` API every app
 has. So most folders hold a `config.json` alone. Four still have a Nim
 module, for the runtime's own use: `render/text`, `render/split`,

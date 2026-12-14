@@ -194,7 +194,7 @@ async function handleGet(request: NextRequest, context: RouteContext) {
   // from before `app`, and so may an app in the field.
   const readsSceneApps = request.nextUrl.searchParams.get("app") === "1";
   // A frame with no plane that says which runtime it is (`?runtime=`, from
-  // 2026.12.3) gets what a plane would send it: a scene that is one app as
+  // 2026.12.4) gets what a plane would send it: a scene that is one app as
   // it is written, a graph as the app written from it (docs/graph-to-app.md
   // "Sent to a frame"). Only a version that reads as one counts: anything
   // else is a caller that did not say.

@@ -1733,7 +1733,7 @@ describe("store publish and distribution", () => {
     expect(Object.keys((asWritten?.apps ?? {}) as object)).toEqual(["clock"]);
     expect((asWritten?.origin as { storeSceneId: string }).storeSceneId).toBe(sceneId);
 
-    // A frame with no plane says which runtime it is from 2026.12.3 on, and
+    // A frame with no plane says which runtime it is from 2026.12.4 on, and
     // gets the scene as a plane would send it: one that reads `app`, as it is
     // written; an older one, and a `runtime` that reads as no version, the graph.
     for (const [runtime, form] of [

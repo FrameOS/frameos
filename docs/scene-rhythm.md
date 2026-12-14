@@ -1,7 +1,7 @@
 # Scenes inside scenes: each on its own schedule
 
 A split screen holds other scenes: each panel is a scene of its own, drawn by
-a `<Scene>` (a graph's `scene` node is written as one since 2026.12.3,
+a `<Scene>` (a graph's `scene` node is written as one since 2026.12.4,
 [graph-to-app.md](graph-to-app.md)). Before this, a frame had one render loop and one interval,
 and every pass ran every panel. A split of a 24 fps clock and an Unsplash photo
 either never ticked (the photo's interval won) or fetched a photo 24 times a

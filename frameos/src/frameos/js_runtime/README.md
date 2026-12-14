@@ -16,7 +16,7 @@ TypeScript erasure and JSX lowering, switched on per eval with
 `JS_EVAL_FLAG_TYPESCRIPT` / `JS_EVAL_FLAG_JSX` (`burrito.quicktsFlagsFor`).
 Nothing in this directory transforms source text: an app's files are real ES
 modules, and an error names the app's own file, line and column. (Until
-2026.12.3 a graph's code nodes ran here as snippets in a generated envelope,
+2026.12.4 a graph's code nodes ran here as snippets in a generated envelope,
 with a line table to map an error back, `source_map.nim`; they are functions
 of the written app's module now.)
 

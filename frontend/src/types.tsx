@@ -1108,7 +1108,7 @@ export interface AppConfigField {
 
 /**
  * Execution protocols a port declares (docs/value-pipeline.md). They were the
- * frame's planner's, which left with the graph's runtime in 2026.12.3: only
+ * frame's planner's, which left with the graph's runtime in 2026.12.4: only
  * `byteIter` on an input is still read, by the converter that writes a graph
  * as an app (sceneGraphToApp.ts) and by the runtime for a JS app's field. The
  * rest are kept as what the built-in apps' config.json files say.

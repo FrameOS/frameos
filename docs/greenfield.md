@@ -916,7 +916,7 @@ runtime's, on both planes.
     image: −7,152 B and +0.1 s a graph scene's start on the S3; never
     merged). The owner's to take.
 - [x] **1.7 Decision: the graph's runtime off the device.** *(Done
-  2026-12-09, FrameOS 2026.12.3: −153,792 B of the S3 image, the last
+  2026-12-09, FrameOS 2026.12.4: −153,792 B of the S3 image, the last
   bullet below.)* The compiler is
   24 KB; what runs the graph is the rest of the 180 KB (decision 1's
   table). Once a graph arrives as a module (1.6), its nodes are calls: the

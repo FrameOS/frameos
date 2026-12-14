@@ -29,7 +29,7 @@ alone: a graph that is exactly the three nodes below is written as the scene
 it stands for ([graph-to-app.md](graph-to-app.md) "A graph that is one
 app"); no runtime and no plane looks at a graph's shape.
 
-**It is the only kind of scene a runtime runs.** Since 2026.12.3 a scene
+**It is the only kind of scene a runtime runs.** Since 2026.12.4 a scene
 with nodes is written as such a scene wherever it is met, by `graphToApp`
 ([graph-to-app.md](graph-to-app.md): the graph's nodes and edges as one app
 on the public API): by the planes for what they send, by a frame for what
@@ -67,7 +67,7 @@ editor call the app and its picture. The scene is marked as one app
 start makes the one app, and nothing else is set up. There is no program, no
 kit, no edge to read and nothing to plan, for this scene or any other: the
 compiler, the program and its natives, the node cache, the image planner and
-the built-in Nim apps a graph ran left the tree in 2026.12.3
+the built-in Nim apps a graph ran left the tree in 2026.12.4
 ([graph-to-app.md](graph-to-app.md) "What went").
 
 Its render is `interpreter.runSceneApp`, which does what that graph did, in
@@ -99,7 +99,7 @@ Only a scene that says `app` is read this way. A scene written as those
 three nodes is a graph, written as an app by the converter like any other:
 the runtime never looks at a graph's shape.
 
-Until 2026.12.3 the runtime ran graphs too, and `-d:frameosNoGraph` built
+Until 2026.12.4 the runtime ran graphs too, and `-d:frameosNoGraph` built
 it without them (`docs/greenfield.md` step 1.7's measure and guard). Every
 build is that build now, and the switch is gone.
 
@@ -541,12 +541,12 @@ the release with #1268). `runtime` in the corpus is what each is sent:
   the scene workspace's live preview. Without it a one-app scene draws
   blank there until the pinned release reads `app`.
 - **A frame with no plane** installs from the store's
-  `GET /api/store/scenes/<id>/scenes.json`. A runtime before 2026.12.3 says
+  `GET /api/store/scenes/<id>/scenes.json`. A runtime before 2026.12.4 says
   nothing of itself there, and the route serves the graph unless the caller
   says it reads the form (`?app=1`): the workspace, the editors, the MCP
   tools and a backend's own store install ask for it as written; such a
   frame, and an app from before this, get what they have always got. From
-  2026.12.3 a frame says which runtime it is (`?runtime=<version>`) and is
+  2026.12.4 a frame says which runtime it is (`?runtime=<version>`) and is
   answered as a plane would send it (`scenesForFrame`): a scene that is one
   app as it is written, and a graph as the app written from it
   ([graph-to-app.md](graph-to-app.md) "Sent to a frame").

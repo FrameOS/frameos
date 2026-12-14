@@ -1454,7 +1454,7 @@ written to flash per picture. Measured on an ESP32-D0WD-V3 (#1217).
   a host), and puts the per-phase split on the render line
   (`frameos/render_probe.nim`). `scene` less `app` is a pass's own cost
   (the `native` phase, the Nim a graph's program called, went with the
-  graph's runtime in 2026.12.3).
+  graph's runtime in 2026.12.4).
 - `lcd` prints the scan-out's health (frames, drops, late refills, the worst
   refill) and `lcd pclk <MHz>` retunes the pixel clock live.
 - Whether the bounce buffers are in step is visible from the CPU: the LCD's

@@ -773,7 +773,7 @@ behaviour change.
 *Same recipe, same paths. Main at 17bc7fbc6 builds at 3,223,680 bytes.*
 
 **3,223,680 → 3,216,560 bytes (−7,120).** A scene's graph runs as one
-JavaScript program written by `scene_compiler.nim` (docs/scene-compiler.md, both in the tree until 2026.12.3)
+JavaScript program written by `scene_compiler.nim` (docs/scene-compiler.md, both in the tree until 2026.12.4)
 instead of being walked by `runNode`.
 
 | | Bytes |
