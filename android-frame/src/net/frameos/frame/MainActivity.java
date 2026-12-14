@@ -40,7 +40,6 @@ import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.Toast;
 
-import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
@@ -60,6 +59,7 @@ import java.nio.MappedByteBuffer;
 import java.nio.channels.FileChannel;
 import java.security.SecureRandom;
 import java.util.Calendar;
+import java.util.List;
 
 /**
  * The panel half of the FrameOS Android frame: the picture the driver
@@ -154,6 +154,7 @@ public class MainActivity extends Activity {
     private Runnable rotateRunnable;
     private volatile int pendingRotate = -1;
     private volatile String sessionCookie;
+    private String frameId;
     private final Object rotateLock = new Object();
     private volatile int retrySeconds = 3;
     // Back twice in a row leaves the app when it is not the home screen.
@@ -179,6 +180,7 @@ public class MainActivity extends Activity {
     private static final long ADMIN_HOLD_MS = 900;
     private SharedPreferences prefs;
     private int storedRotate = AUTO;
+    private Sheet sheet;    // the settings and what opens over them
     private Panel panel;
     // The night hours dim the panel to its lowest step, 1/255; the day
     // brightness stays the panel's slider. The task wakes once a minute to
@@ -229,7 +231,9 @@ public class MainActivity extends Activity {
         }
         view = new Frame(this);
         panel = new Panel(this);
-        panel.setVisibility(View.GONE);
+        sheet = new Sheet(this);
+        sheet.addView(panel, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         FrameLayout root = new FrameLayout(this) {
             @Override public boolean dispatchTouchEvent(MotionEvent event) {
                 return adminGesture(event) || super.dispatchTouchEvent(event);
@@ -239,8 +243,8 @@ public class MainActivity extends Activity {
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT);
         root.addView(view, fill);
         // Centered: turned a quarter it is measured as wide as the window is
-        // tall (Panel.setTurn), and the turn is about its middle.
-        root.addView(panel, new FrameLayout.LayoutParams(
+        // tall (Sheet.setTurn), and the turn is about its middle.
+        root.addView(sheet, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT,
                 Gravity.CENTER));
         setContentView(root);
@@ -1297,7 +1301,7 @@ public class MainActivity extends Activity {
     // ------------------------------------------------------------- the panel
 
     void togglePanel() {
-        if (panel.getVisibility() == View.VISIBLE) hidePanel(); else showPanel();
+        if (sheet.isOpen()) hidePanel(); else showPanel();
     }
 
     /**
@@ -1311,13 +1315,128 @@ public class MainActivity extends Activity {
     }
 
     void showPanel() {
-        panel.setTurn(pictureTurn());
+        sheet.setTurn(pictureTurn());
         panel.refresh();
-        panel.setVisibility(View.VISIBLE);
+        sheet.setVisibility(View.VISIBLE);
     }
 
     void hidePanel() {
-        panel.setVisibility(View.GONE);
+        sheet.closeOver();
+        sheet.setVisibility(View.GONE);
+    }
+
+    // ------------------------------------------------------------ the scenes
+
+    void openScenePicker() { sheet.showOver(new ScenePicker(this)); }
+
+    /** The page over the settings goes, and the settings are read again. */
+    void closeOver() {
+        if (sheet.closeOver()) panel.refresh();
+    }
+
+    // ------------------------------------------------------------- the cloud
+
+    void openCloudLink() { sheet.showOver(new CloudLink(this)); }
+
+    /** The settings were read while the link was still being let go. */
+    void cloudUnlinked() { panel.readScenes(); }
+
+    void cloudLinked() {
+        closeOver();
+        Toast.makeText(this, "Linked to FrameOS Cloud", Toast.LENGTH_LONG).show();
+    }
+
+    /**
+     * One of the runtime's cloud routes (server/routes/cloud_api_routes.nim):
+     * a POST with a body, a GET without. The runtime asks the cloud before it
+     * answers, hence the minute.
+     */
+    JSONObject cloudCall(String path, JSONObject body) throws Exception {
+        java.net.HttpURLConnection c = frameRequest(path, 60000);
+        // The address a browser would open this frame at: the runtime tells the
+        // cloud the Host of this request as where a sign-in comes back to.
+        String page = frameUrl();
+        if (!page.isEmpty()) c.setRequestProperty("Host", new java.net.URL(page).getAuthority());
+        if (body != null) {
+            c.setRequestMethod("POST");
+            c.setDoOutput(true);
+            c.setRequestProperty("Content-Type", "application/json");
+            c.getOutputStream().write(body.toString().getBytes("UTF-8"));
+        }
+        int code = answer(c);
+        if (code != 200) {
+            InputStream error = c.getErrorStream();
+            throw new Exception("http " + code + (error == null ? "" : " " + readAll(error)));
+        }
+        return new JSONObject(readAll(c.getInputStream()));
+    }
+
+    // ------------------------------------------------------ installing scenes
+
+    interface Say { void say(String message); }
+
+    private boolean installing;   // the UI thread's
+
+    /**
+     * Installs the scenes off the UI thread and then shows them: one by
+     * itself, several as the runtime's own list of every scene. `progress` and
+     * `failed` are called on the UI thread.
+     */
+    void installScenes(SceneStore.FrameState frame, List<SceneStore.Scene> picks, Say progress, Say failed) {
+        // Two at once would each save the frame's scenes without the other's.
+        if (installing) {
+            failed.say("The scenes picked before are still being installed.");
+            return;
+        }
+        installing = true;
+        new Thread(() -> {
+            try {
+                SceneStore.Installed installed = SceneStore.install(this, frame, picks,
+                        (done, total) -> runOnUiThread(() -> progress.say(done < total
+                                ? "Downloading " + (done + 1) + " of " + total + "..."
+                                : "Installing...")));
+                Log.i(TAG, "installed " + installed.sceneIds.size() + " scenes, " + installed.failed + " failed");
+                // The first one picked, and for several the list over it: what
+                // the runtime would start with by itself is any of them.
+                postFrame("/event/setCurrentScene",
+                        new JSONObject().put("sceneId", installed.sceneIds.get(0)).toString());
+                if (installed.sceneIds.size() > 1) postFrame("/event/sceneSwitcher", "{}");
+                runOnUiThread(() -> {
+                    installing = false;
+                    panel.installDone();
+                    hidePanel();
+                    if (installed.failed > 0) {
+                        Toast.makeText(this, installed.failed == 1 ? "1 scene could not be downloaded"
+                                : installed.failed + " scenes could not be downloaded", Toast.LENGTH_LONG).show();
+                    }
+                });
+            } catch (Exception e) {
+                Log.w(TAG, "install: " + e);
+                String why = e instanceof SceneStore.TooMany
+                        ? "Too many scenes were downloaded from here just now. Try again in 15 minutes."
+                        : "The scenes could not be installed. Check that this device is on Wi-Fi, then try again.";
+                runOnUiThread(() -> {
+                    installing = false;
+                    failed.say(why);
+                });
+            }
+        }, "frame-install").start();
+    }
+
+    /** Closes the sheet on the runtime's list of every scene (docs/scene-switcher.md). */
+    void showAllScenes() {
+        hidePanel();
+        new Thread(() -> {
+            try {
+                // The event is a toggle: where the list shows already, it would close it.
+                java.net.HttpURLConnection c = frameRequest("/api/frames/" + frameId() + "/state", 10000);
+                boolean shown = answer(c) == 200 && new JSONObject(readAll(c.getInputStream()))
+                        .optString("sceneId").equals("system/sceneSwitcher");
+                if (!shown) postFrame("/event/sceneSwitcher", "{}");
+            } catch (Exception e) {
+                Log.w(TAG, "scene list: " + e);
+            }
+        }, "frame-action").start();
     }
 
     int storedRotation() { return storedRotate; }
@@ -1345,7 +1464,7 @@ public class MainActivity extends Activity {
             // not have moved since: the last one it gave is the angle again.
             if (pendingRotate >= 0) applyRotate(pendingRotate);
         }
-        panel.setTurn(pictureTurn());
+        sheet.setTurn(pictureTurn());
         panel.refresh();
     }
 
@@ -1565,13 +1684,7 @@ public class MainActivity extends Activity {
     }
 
     private static String readText(File file) throws Exception {
-        try (InputStream in = new FileInputStream(file)) {
-            ByteArrayOutputStream body = new ByteArrayOutputStream();
-            byte[] buffer = new byte[8192];
-            int read;
-            while ((read = in.read(buffer)) > 0) body.write(buffer, 0, read);
-            return body.toString("UTF-8");
-        }
+        return readAll(new FileInputStream(file));
     }
 
     void restartRuntime() {
@@ -1628,8 +1741,8 @@ public class MainActivity extends Activity {
      * a row leave it (and the runtime goes with it).
      */
     @Override public void onBackPressed() {
-        if (panel != null && panel.getVisibility() == View.VISIBLE) {
-            hidePanel();
+        if (sheet != null && sheet.isOpen()) {
+            if (sheet.closeOver()) panel.refresh(); else hidePanel();
             return;
         }
         if (launchedAsHome()) return;
@@ -1684,7 +1797,7 @@ public class MainActivity extends Activity {
         if (deg == deviceRotate) return;
         deviceRotate = deg;
         Log.i(TAG, "device rotated " + deg);
-        panel.setTurn(pictureTurn());
+        sheet.setTurn(pictureTurn());
         requestRotate(deg);
     }
 
@@ -1742,25 +1855,71 @@ public class MainActivity extends Activity {
      * like: the caller has its own retry.
      */
     private int postFrame(String suffix, String body) throws Exception {
-        String cookie = sessionCookie;
-        if (cookie == null) {
-            cookie = adminLogin();
-            if (cookie == null) return 0;
-            sessionCookie = cookie;
-        }
-        String id = frameId(cookie);
-        if (id == null) return 0;
+        String cookie = session();
+        if (cookie == null) return 0;
+        String id = frameId();
         int code = post("http://127.0.0.1:8787/api/frames/"
                 + URLEncoder.encode(id, "UTF-8").replace("+", "%20") + suffix, body, cookie);
         if (code == 401) sessionCookie = null;
         return code;
     }
 
-    /** The runtime's one frame; its id names the save route. */
-    private String frameId(String cookie) throws Exception {
-        JSONArray frames = new JSONObject(get("http://127.0.0.1:8787/api/frames", cookie))
-                .getJSONArray("frames");
-        return frames.length() == 0 ? null : String.valueOf(frames.getJSONObject(0).get("id"));
+    /** The admin session, made when there is none; null when the login failed. */
+    private String session() {
+        String cookie = sessionCookie;
+        if (cookie == null) {
+            cookie = adminLogin();
+            sessionCookie = cookie;
+        }
+        return cookie;
+    }
+
+    /**
+     * A request to the runtime's own API with the admin session, not yet sent:
+     * the caller may make it a POST, and asks `answer` for the status.
+     */
+    java.net.HttpURLConnection frameRequest(String path, int readTimeoutMs) throws Exception {
+        String cookie = session();
+        if (cookie == null) throw new Exception("no admin session");
+        java.net.HttpURLConnection c = (java.net.HttpURLConnection)
+                new java.net.URL("http://127.0.0.1:8787" + path).openConnection();
+        c.setConnectTimeout(3000);
+        c.setReadTimeout(readTimeoutMs);
+        c.setRequestProperty("Cookie", cookie);
+        return c;
+    }
+
+    /** The status of a frameRequest. A session the runtime no longer knows is dropped: the next one logs in. */
+    int answer(java.net.HttpURLConnection c) throws Exception {
+        int code = c.getResponseCode();
+        if (code == 401) sessionCookie = null;
+        return code;
+    }
+
+    /**
+     * The runtime's one frame; its id names the save route. Asked once, and
+     * read in a stream no further than the id: the answer carries every scene
+     * on the frame, and each turn of the device asks.
+     */
+    synchronized String frameId() throws Exception {
+        if (frameId != null) return frameId;
+        java.net.HttpURLConnection c = frameRequest("/api/frames", 10000);
+        int code = answer(c);
+        if (code != 200) throw new Exception("http " + code);
+        try (android.util.JsonReader json = new android.util.JsonReader(
+                new java.io.InputStreamReader(c.getInputStream(), "UTF-8"))) {
+            json.beginObject();
+            while (json.hasNext()) {
+                if (!json.nextName().equals("frames")) { json.skipValue(); continue; }
+                json.beginArray();
+                json.beginObject();
+                while (json.hasNext()) {
+                    if (json.nextName().equals("id")) return frameId = json.nextString();
+                    json.skipValue();
+                }
+            }
+        }
+        throw new Exception("the runtime has no frame");
     }
 
     /** The frame's own admin login; null when it refused (401, 429). */
@@ -1789,16 +1948,8 @@ public class MainActivity extends Activity {
         }
     }
 
-    private String get(String url, String cookie) throws Exception {
-        java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
-        c.setRequestMethod("GET");
-        c.setConnectTimeout(3000);
-        c.setReadTimeout(5000);
-        if (cookie != null) c.setRequestProperty("Cookie", cookie);
-        int code = c.getResponseCode();
-        if (code == 401) sessionCookie = null;
-        if (code != 200) throw new Exception("http " + code);
-        try (InputStream in = c.getInputStream()) {
+    private static String readAll(InputStream stream) throws Exception {
+        try (InputStream in = stream) {
             ByteArrayOutputStream body = new ByteArrayOutputStream();
             byte[] buffer = new byte[8192];
             int read;

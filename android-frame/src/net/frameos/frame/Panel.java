@@ -1,8 +1,10 @@
 package net.frameos.frame;
 
+import android.graphics.Canvas;
+import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
@@ -14,20 +16,20 @@ import android.widget.TextView;
 
 /**
  * The panel's own settings, drawn over the picture: what the Android side
- * knows and the runtime does not. It is opened and closed by a four-finger
- * tap (see MainActivity.adminGesture), and by nothing else, so a scene never
- * shows a way into it.
+ * knows and the runtime does not. It is opened and closed by a hold in the
+ * top-left corner (see MainActivity.adminGesture), and by nothing else, so a
+ * scene never shows a way into it: the first thing on it is how to come back.
+ * A frame with no scenes yet is offered some right below (ScenePicker), and
+ * one no plane holds is offered a link to FrameOS Cloud (CloudLink).
  *
- * Only the settings the app owns live here. The runtime's own frame page
- * (rotation, scale, Wi-Fi, restart) is built for a Linux frame and is not
- * reachable on Android; the two actions that still make sense here go
- * through the runtime's frame API on localhost.
+ * The rest are the settings the app owns. What the runtime owns is asked of it
+ * through its API on localhost.
  */
 final class Panel extends ScrollView {
-    private static final int ACCENT = 0xFF2F6FEB;
-    private static final int BUTTON = 0xFF2A2A2E;
-    private static final int TEXT = 0xFFECECEC;
-    private static final int MUTED = 0xFF9A9A9A;
+    private static final int ACCENT = Ui.ACCENT;
+    private static final int BUTTON = Ui.BUTTON;
+    private static final int TEXT = Ui.TEXT;
+    private static final int MUTED = Ui.MUTED;
     /** Auto, then the frame.json rotates the runtime already uses. */
     private static final int[] ANGLES = {-1, 0, 90, 180, 270};
     private static final String[] LABELS = {"Auto", "0\u00b0", "90\u00b0", "180\u00b0", "270\u00b0"};
@@ -46,11 +48,17 @@ final class Panel extends ScrollView {
     private final TextView diagnostics;
     private final TextView credentials;
     private final ImageView qr;
-    private int turn;
+    private final TextView title;
+    private final LinearLayout scenes;    // the scenes, filled by showScenes
+    private final LinearLayout cloud;     // the link to FrameOS Cloud, filled by showCloud
+    private SceneStore.FrameState frame;  // null until the runtime has answered
+    private boolean reading, readAgain, installing;
 
     private final Runnable tick = new Runnable() {
         @Override public void run() {
             diagnostics.setText(host.diagnostics());
+            // A first start opens this before the runtime is up: ask until it answers.
+            if (frame == null) readScenes();
             postDelayed(this, 1000);
         }
     };
@@ -58,7 +66,6 @@ final class Panel extends ScrollView {
     Panel(MainActivity host) {
         super(host);
         this.host = host;
-        setBackgroundColor(0xF2000000);
         setFillViewport(true);
 
         LinearLayout body = new LinearLayout(host);
@@ -68,7 +75,7 @@ final class Panel extends ScrollView {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         LinearLayout header = row();
-        TextView title = text("Panel", 26, TEXT);
+        title = text("Settings", 26, TEXT);
         title.setTypeface(null, Typeface.BOLD);
         header.addView(title, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         Button done = button("Done", v -> host.hidePanel());
@@ -76,8 +83,13 @@ final class Panel extends ScrollView {
         header.addView(done);
         body.addView(header);
 
-        body.addView(text("Hold a finger in the top-left corner to open and close this panel. The picture keeps running behind it.",
-                14, MUTED));
+        body.addView(notice());
+        scenes = new LinearLayout(host);
+        scenes.setOrientation(LinearLayout.VERTICAL);
+        body.addView(scenes);
+        cloud = new LinearLayout(host);
+        cloud.setOrientation(LinearLayout.VERTICAL);
+        body.addView(cloud);
 
         body.addView(text("Orientation", 18, TEXT));
         body.addView(text("Auto follows the sensor. A fixed angle turns the picture: pick one for a frame hung on its side.",
@@ -153,43 +165,176 @@ final class Panel extends ScrollView {
         body.addView(system);
     }
 
-    /**
-     * Turns the sheet as the picture is turned (degrees clockwise, the canvas's
-     * own direction). The window is locked to the panel, so nothing else would:
-     * on a frame hung upright the sheet lay on its side. Touches follow, the
-     * framework maps them through the view's rotation.
-     */
-    void setTurn(int degrees) {
-        if (degrees == turn) return;
-        turn = degrees;
-        setRotation(degrees);
-        requestLayout();
+    /** How to come back here, said where it is read first, with the corner drawn. */
+    private View notice() {
+        LinearLayout box = row();
+        box.setGravity(Gravity.CENTER_VERTICAL);
+        box.setPadding(dp(16), dp(12), dp(16), dp(12));
+        GradientDrawable look = background(0xFF14233F);
+        look.setStroke(dp(1), ACCENT);
+        box.setBackground(look);
+        ((LinearLayout.LayoutParams) box.getLayoutParams()).setMargins(0, dp(10), 0, dp(10));
+        box.addView(new Corner(), new LinearLayout.LayoutParams(dp(56), dp(38)));
+        LinearLayout words = new LinearLayout(host);
+        words.setOrientation(LinearLayout.VERTICAL);
+        words.setPadding(dp(16), 0, 0, 0);
+        TextView how = text("To open this page again, hold a finger in the top-left corner for a second.", 16, TEXT);
+        how.setTypeface(null, Typeface.BOLD);
+        how.setPadding(0, 0, 0, dp(2));
+        words.addView(how);
+        TextView more = text("The same hold closes it. The picture keeps running behind it.", 13, MUTED);
+        more.setPadding(0, 0, 0, 0);
+        words.addView(more);
+        box.addView(words, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        return box;
     }
 
-    /** A quarter turn lays the sheet out as wide as the window is tall. */
-    @Override protected void onMeasure(int widthSpec, int heightSpec) {
-        boolean quarter = turn % 180 != 0;
-        super.onMeasure(quarter ? heightSpec : widthSpec, quarter ? widthSpec : heightSpec);
+    /** A screen with its top-left corner lit. */
+    private final class Corner extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        Corner() { super(host); }
+
+        @Override protected void onDraw(Canvas canvas) {
+            float line = dp(2), w = getWidth(), h = getHeight();
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(line);
+            paint.setColor(MUTED);
+            canvas.drawRoundRect(line, line, w - line, h - line, dp(5), dp(5), paint);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(0x662F6FEB);
+            canvas.drawCircle(dp(12), dp(12), dp(10), paint);
+            paint.setColor(0xFFFFFFFF);
+            canvas.drawCircle(dp(12), dp(12), dp(4), paint);
+        }
+    }
+
+    // ------------------------------------------------------------- the scenes
+
+    /** Asks the runtime what is on the frame, off the UI thread. */
+    void readScenes() {
+        readAgain = reading;   // what is being read may be from before the change asked about
+        if (reading || installing) return;
+        reading = true;
+        new Thread(() -> {
+            SceneStore.FrameState read = null;
+            try {
+                read = SceneStore.readFrame(host);
+            } catch (Exception e) {
+                // Still starting, or restarting: the tick asks again.
+            }
+            final SceneStore.FrameState state = read;
+            host.runOnUiThread(() -> {
+                reading = false;
+                if (readAgain) { readScenes(); return; }
+                if (state == null || installing) return;
+                // The key in the frame page's address is the runtime's, made at its first start.
+                if (frame == null) showLink();
+                frame = state;
+                showScenes();
+                showCloud();
+            });
+        }, "frame-scenes").start();
+    }
+
+    private void showScenes() {
+        boolean none = frame != null && frame.scenes == 0 && frame.installsHere();
+        title.setText(none ? "Welcome to FrameOS" : "Settings");
+        scenes.removeAllViews();
+        scenes.addView(text(none ? "Start with some scenes" : "Scenes", 18, TEXT));
+        if (frame == null) {
+            scenes.addView(text("FrameOS is starting...", 13, MUTED));
+            return;
+        }
+        LinearLayout buttons = row();
+        if (none) {
+            scenes.addView(text("A scene is what the frame shows: a clock, the weather, a game, your photos. This frame has none yet.",
+                    13, MUTED));
+            buttons.addView(accent(button("Choose scenes", v -> host.openScenePicker())));
+            buttons.addView(button("Just the Scene store", v -> installStore()));
+            scenes.addView(buttons);
+            scenes.addView(text("The Scene store is a scene too. With it on the frame you can look around and install the others later.",
+                    13, MUTED));
+            return;
+        }
+        String count = frame.scenes == 0 ? "No scenes installed yet."
+                : frame.scenes == 1 ? "1 scene installed." : frame.scenes + " scenes installed.";
+        if (frame.plane.equals("backend")) count += " This frame's scenes come from its FrameOS backend.";
+        else if (frame.plane.equals("cloud")) count += " This frame's scenes come from FrameOS Cloud.";
+        else if (frame.locked) count += " Installing on the frame is turned off in its settings.";
+        scenes.addView(text(count, 13, MUTED));
+        if (frame.scenes > 0) buttons.addView(button("Show all scenes", v -> host.showAllScenes()));
+        if (frame.installsHere()) buttons.addView(button("Install more", v -> host.openScenePicker()));
+        scenes.addView(buttons);
+    }
+
+    /** Nothing here for a backend's frame: it has one plane at a time. */
+    private void showCloud() {
+        cloud.removeAllViews();
+        if (frame == null || !(frame.linked || frame.canLink())) return;
+        cloud.addView(text("FrameOS Cloud", 18, TEXT));
+        if (frame.linked) {
+            cloud.addView(text("Linked to FrameOS Cloud" + (frame.account.isEmpty() ? "." : " as " + frame.account + "."),
+                    13, MUTED));
+            return;
+        }
+        cloud.addView(text("Look after this frame from your phone or computer: install scenes, change settings and see what it shows.",
+                13, MUTED));
+        LinearLayout buttons = row();
+        buttons.addView(button("Link to cloud", v -> host.openCloudLink()));
+        cloud.addView(buttons);
+    }
+
+    private Button accent(Button button) {
+        button.setBackground(background(ACCENT));
+        return button;
+    }
+
+    /** The Scene store scene alone, from its button: no list to go through. */
+    private void installStore() {
+        if (installing) return;
+        installing = true;
+        scenes.removeAllViews();
+        scenes.addView(text("Start with some scenes", 18, TEXT));
+        TextView status = text("Installing the Scene store...", 13, MUTED);
+        scenes.addView(status);
+        SceneStore.FrameState state = frame;
+        new Thread(() -> {
+            SceneStore.Scene found = null;
+            try {
+                found = SceneStore.storeScene(SceneStore.listing(state));
+            } catch (Exception e) {
+                android.util.Log.w("FrameOSFrame", "scene store: " + e);
+            }
+            final SceneStore.Scene store = found;
+            host.runOnUiThread(() -> {
+                if (store == null) {
+                    storeFailed("The scene store could not be reached. Check that this device is on Wi-Fi, then try again.");
+                    return;
+                }
+                host.installScenes(state, java.util.Collections.singletonList(store), status::setText, this::storeFailed);
+            });
+        }, "frame-store").start();
+    }
+
+    /** The scenes are on the frame: the next look reads them again. */
+    void installDone() {
+        installing = false;
+        frame = null;
+    }
+
+    private void storeFailed(String why) {
+        installing = false;
+        showScenes();
+        scenes.addView(text(why, 14, 0xFFFFB4A9));
     }
 
     /** Puts the controls where the app's own state is, then refreshes the status. */
     void refresh() {
-        String link = host.frameUrl();
-        credentials.setText("Page: " + (link.isEmpty() ? "(no address yet)" : link)
-                + "\nAdmin: " + MainActivity.ADMIN_USER + " / " + host.adminPassword());
-        qr.setImageBitmap(null);
-        qr.setVisibility(View.GONE);
-        if (!link.isEmpty()) {
-            // The runtime draws it; the request is a network call to this
-            // device's own server, so it does not run on the UI thread.
-            new Thread(() -> {
-                android.graphics.Bitmap bitmap = host.frameQr(link);
-                host.runOnUiThread(() -> {
-                    qr.setImageBitmap(bitmap);
-                    qr.setVisibility(bitmap == null ? View.GONE : View.VISIBLE);
-                });
-            }, "frame-qr").start();
-        }
+        showLink();
+        showScenes();
+        showCloud();
+        readScenes();
         int current = host.storedRotation();
         for (int i = 0; i < ANGLES.length; i++) {
             angleButtons[i].setBackground(background(ANGLES[i] == current ? ACCENT : BUTTON));
@@ -206,11 +351,31 @@ final class Panel extends ScrollView {
         diagnostics.setText(host.diagnostics());
     }
 
+    /** The frame page's address with its key, as text and as a QR code. */
+    private void showLink() {
+        String link = host.frameUrl();
+        credentials.setText("Page: " + (link.isEmpty() ? "(no address yet)" : link)
+                + "\nAdmin: " + MainActivity.ADMIN_USER + " / " + host.adminPassword());
+        qr.setImageBitmap(null);
+        qr.setVisibility(View.GONE);
+        if (!link.isEmpty()) {
+            // The runtime draws it; the request is a network call to this
+            // device's own server, so it does not run on the UI thread.
+            new Thread(() -> {
+                android.graphics.Bitmap bitmap = host.frameQr(link);
+                host.runOnUiThread(() -> {
+                    qr.setImageBitmap(bitmap);
+                    qr.setVisibility(bitmap == null ? View.GONE : View.VISIBLE);
+                });
+            }, "frame-qr").start();
+        }
+    }
+
     @Override protected void onVisibilityChanged(View changed, int visibility) {
         super.onVisibilityChanged(changed, visibility);
-        if (changed != this) return;
+        // The sheet around this is what opens and closes, and a page over it hides it.
         removeCallbacks(tick);
-        if (visibility == View.VISIBLE) post(tick);
+        if (isShown()) post(tick);
     }
 
     /** A bar picking an hour of the day, with the label saying which. */
@@ -238,47 +403,13 @@ final class Panel extends ScrollView {
         void set(int hour);
     }
 
-    private LinearLayout row() {
-        LinearLayout row = new LinearLayout(host);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setLayoutParams(new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-        return row;
-    }
+    private LinearLayout row() { return Ui.row(host); }
 
-    private TextView text(String value, int sp, int color) {
-        TextView view = new TextView(host);
-        view.setText(value);
-        view.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
-        view.setTextColor(color);
-        view.setPadding(0, dp(6), 0, dp(6));
-        return view;
-    }
+    private TextView text(String value, int sp, int color) { return Ui.text(host, value, sp, color); }
 
-    private Button button(String label, View.OnClickListener onClick) {
-        Button button = new Button(host);
-        button.setText(label);
-        button.setAllCaps(false);
-        button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-        button.setTextColor(0xFFFFFFFF);
-        button.setBackground(background(BUTTON));
-        button.setOnClickListener(onClick);
-        button.setPadding(dp(12), dp(10), dp(12), dp(10));
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1);
-        params.setMargins(dp(4), dp(4), dp(4), dp(4));
-        button.setLayoutParams(params);
-        return button;
-    }
+    private Button button(String label, View.OnClickListener onClick) { return Ui.button(host, label, onClick); }
 
-    private GradientDrawable background(int color) {
-        GradientDrawable drawable = new GradientDrawable();
-        drawable.setColor(color);
-        drawable.setCornerRadius(dp(10));
-        return drawable;
-    }
+    private GradientDrawable background(int color) { return Ui.background(host, color); }
 
-    private int dp(float value) {
-        return Math.round(value * getResources().getDisplayMetrics().density);
-    }
+    private int dp(float value) { return Ui.dp(host, value); }
 }
