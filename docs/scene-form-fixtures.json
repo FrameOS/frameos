@@ -1,5 +1,5 @@
 {
-  "description": "What a scene's settings form draws, read the same way by every client that draws one: the shared SPA (frontend/src/utils/refreshInterval.ts sceneStateFields: the scene's fields plus the implicit 'Refresh interval (seconds)' field; frontend/src/utils/showIf.ts visiblePublicStateFields: the public fields whose showIf passes against the defaults overlaid with `values`, later maps winning) and the iOS app (ios/FrameOSKit/Sources/FrameOSKit/Contracts/SceneFields.swift, SceneForm.stateFields / visiblePublicFields). `expect.fields` is every state field (name, label, type, value, access, role), `expect.visible` the names the form shows, in order. Replayed by cloud/apps/auth-web/src/test/shared-spa/scene-form-fixtures.test.ts and ios/FrameOSKit/Tests/FrameOSKitTests/SceneFormFixtureTests.swift; the runtime's own copy of the refresh-interval rule is frameos/src/frameos/refresh_interval.nim.",
+  "description": "What a scene's settings form draws, read the same way by every client that draws one: the shared SPA (frontend/src/utils/refreshInterval.ts sceneStateFields: the scene's fields plus the implicit 'Refresh interval (seconds)' field; frontend/src/utils/showIf.ts visiblePublicStateFields: the public fields whose showIf passes against the defaults overlaid with `values`, later maps winning) and the iOS app (ios/FrameOSKit/Sources/FrameOSKit/Contracts/SceneFields.swift, SceneForm.stateFields / visiblePublicFields). `expect.fields` is every state field (name, label, type, value, access, role), `expect.visible` the names the form shows, in order. Replayed by cloud/apps/auth-web/src/test/shared-spa/scene-form-fixtures.test.ts and ios/FrameOSKit/Tests/FrameOSKitTests/SceneFormFixtureTests.swift; the runtime's own copy of the refresh-interval rule is frameos/src/frameos/refresh_interval.nim. The Android app's port is android/kit's contracts/SceneForm.kt, its runner contracts/SceneFormTest.kt.",
   "cases": [
     {
       "name": "no fields: the implicit refresh interval from settings",
@@ -545,6 +545,127 @@
         "visible": [
           "count",
           "spacing",
+          "refreshInterval"
+        ]
+      }
+    },
+    {
+      "name": "showIf gte and lte hold on an equal value, gt and lt do not",
+      "scene": {
+        "id": "a",
+        "fields": [
+          {
+            "name": "count",
+            "type": "integer",
+            "access": "public",
+            "value": "3"
+          },
+          {
+            "name": "atLeast",
+            "type": "string",
+            "access": "public",
+            "showIf": [
+              {
+                "field": "count",
+                "operator": "gte",
+                "value": 3
+              }
+            ]
+          },
+          {
+            "name": "atMost",
+            "type": "string",
+            "access": "public",
+            "showIf": [
+              {
+                "field": "count",
+                "operator": "lte",
+                "value": 3
+              }
+            ]
+          },
+          {
+            "name": "above",
+            "type": "string",
+            "access": "public",
+            "showIf": [
+              {
+                "field": "count",
+                "operator": "gt",
+                "value": 3
+              }
+            ]
+          },
+          {
+            "name": "below",
+            "type": "string",
+            "access": "public",
+            "showIf": [
+              {
+                "field": "count",
+                "operator": "lt",
+                "value": 3
+              }
+            ]
+          }
+        ]
+      },
+      "values": [],
+      "expect": {
+        "fields": [
+          {
+            "name": "count",
+            "label": null,
+            "type": "integer",
+            "value": "3",
+            "access": "public",
+            "role": null
+          },
+          {
+            "name": "atLeast",
+            "label": null,
+            "type": "string",
+            "value": null,
+            "access": "public",
+            "role": null
+          },
+          {
+            "name": "atMost",
+            "label": null,
+            "type": "string",
+            "value": null,
+            "access": "public",
+            "role": null
+          },
+          {
+            "name": "above",
+            "label": null,
+            "type": "string",
+            "value": null,
+            "access": "public",
+            "role": null
+          },
+          {
+            "name": "below",
+            "label": null,
+            "type": "string",
+            "value": null,
+            "access": "public",
+            "role": null
+          },
+          {
+            "name": "refreshInterval",
+            "label": "Refresh interval (seconds)",
+            "type": "float",
+            "value": "300",
+            "access": "public",
+            "role": "refreshInterval"
+          }
+        ],
+        "visible": [
+          "count",
+          "atLeast",
+          "atMost",
           "refreshInterval"
         ]
       }

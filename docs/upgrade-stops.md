@@ -20,10 +20,12 @@ The table is **`docs/upgrade-stops.json`**. The conformance corpus is
 `docs/upgrade-stops-fixtures.json`, replayed by the backend
 (`app/utils/tests/test_upgrade_stops.py`), the Linux runtime
 (`frameos/src/frameos/tests/test_upgrade_stops.nim`), the SPA/cloud
-(`cloud/apps/auth-web/src/test/shared-spa/upgrade-stops-fixtures.test.ts`)
-and the iOS app (`ios/FrameOSKit/Tests/FrameOSKitTests/UpgradeStopsFixtureTests.swift`,
-its port `Contracts/UpgradeStops.swift`). Its `notice` cases pin the sentence
-the SPA and the app show before an update, word for word.
+(`cloud/apps/auth-web/src/test/shared-spa/upgrade-stops-fixtures.test.ts`),
+the iOS app (`ios/FrameOSKit/Tests/FrameOSKitTests/UpgradeStopsFixtureTests.swift`,
+its port `Contracts/UpgradeStops.swift`) and the Android app (`android/kit`'s
+`UpgradeStopsTest.kt`, its port `contracts/UpgradeStops.kt`). Its `notice`
+cases pin the sentence the SPA and the apps show before an update, word for
+word.
 
 ## Declaring a stop
 

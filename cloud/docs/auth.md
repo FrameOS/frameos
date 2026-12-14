@@ -56,7 +56,7 @@ is no external identity provider in the login path.
 
 ## Signing in to the app
 
-The FrameOS iOS app (`ios/`, `docs/ios-app.md`) signs in with email and
+The FrameOS iOS app (`ios/`, `docs/mobile-apps.md`) signs in with email and
 password through `/api/auth/login` like the web, and with Apple through its
 own native route ("Sign in with Apple" below). For everything else the web
 can do (Google, a passkey, a password with two-factor), it borrows the web's

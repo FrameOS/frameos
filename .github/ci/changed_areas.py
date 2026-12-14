@@ -27,15 +27,17 @@ import re
 import subprocess
 import sys
 
-# Paths no heavy job reads: the iOS app (ios.yml has its own triggers), prose,
+# Paths no heavy job reads: the phone apps (ios.yml and android.yml have their own triggers), prose,
 # the runner pool's host scripts, and workflows that are not these two.
 COMMON_IRRELEVANT = [
     "ios/**",
+    "android/**",
     "*.md",
     "docs/**/*.md",
     "tools/gha-runners/**",
     "mprocs.yaml",
     ".github/workflows/ios.yml",
+    ".github/workflows/android.yml",
     ".github/workflows/cloud-ci.yml",
     ".github/workflows/npm-publish.yml",
     ".github/workflows/discord-release.yml",

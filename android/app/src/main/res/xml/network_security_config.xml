@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config xmlns:tools="http://schemas.android.com/tools">
+    <!-- A self-hosted backend is its owner's own server, at an address the
+         owner types: often plain http on the home network, or https with a
+         certificate of the owner's own, installed on the phone. The sign-in
+         screen says when a typed address sends the password in the clear
+         beyond the local network (LocalNetwork.kt). -->
+    <base-config cleartextTrafficPermitted="true" tools:ignore="InsecureBaseConfiguration">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" tools:ignore="AcceptsUserCertificates" />
+        </trust-anchors>
+    </base-config>
+    <!-- FrameOS Cloud is https, with a public certificate, and nothing else. -->
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">frameos.net</domain>
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </domain-config>
+</network-security-config>
