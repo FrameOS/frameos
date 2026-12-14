@@ -1,7 +1,7 @@
 """Frame dither setting
 
 Revision ID: b4d6f8a0c2e3
-Revises: d1b5e7a9c3f2
+Revises: b4d9f2a6e8c1
 Create Date: 2026-11-22
 
 How the control plane dithers a frame's picture when it packs it for the
@@ -14,7 +14,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision = 'b4d6f8a0c2e3'
-down_revision = 'd1b5e7a9c3f2'
+down_revision = 'b4d9f2a6e8c1'
 branch_labels = None
 depends_on = None
 
