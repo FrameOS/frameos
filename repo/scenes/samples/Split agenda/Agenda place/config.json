@@ -1,0 +1,25 @@
+{
+  "name": "Agenda place",
+  "description": "Where the agenda goes in its half of the split: against the split on a round panel, from the top left with a calendar, the setup hint in the middle.",
+  "category": "data",
+  "version": "1.0.0",
+  "fields": [
+    {
+      "name": "what",
+      "type": "select",
+      "options": [
+        "position",
+        "vAlign"
+      ],
+      "value": "position",
+      "required": true,
+      "label": "For the text's"
+    }
+  ],
+  "output": [
+    {
+      "name": "place",
+      "type": "string"
+    }
+  ]
+}

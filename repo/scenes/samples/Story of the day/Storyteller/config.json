@@ -1,0 +1,76 @@
+{
+  "name": "Storyteller",
+  "category": "data",
+  "description": "Writes and illustrates the day's chapter.",
+  "version": "1.0.0",
+  "fields": [
+    {
+      "name": "genre",
+      "label": "Kind of story",
+      "type": "select",
+      "value": "a cozy mystery",
+      "options": [
+        "a cozy mystery",
+        "a fairy tale",
+        "a space adventure",
+        "a ghost story that is more charming than scary",
+        "a seaside adventure",
+        "a slice-of-life story"
+      ]
+    },
+    {
+      "name": "hero",
+      "label": "Hero (optional)",
+      "type": "string",
+      "value": ""
+    },
+    {
+      "name": "chapters",
+      "label": "Chapters a story",
+      "type": "integer",
+      "value": "7"
+    },
+    {
+      "name": "illustration",
+      "label": "Illustrated as",
+      "type": "select",
+      "value": "storybook",
+      "options": [
+        "storybook",
+        "gouache",
+        "engraving",
+        "anime"
+      ]
+    },
+    {
+      "name": "textModel",
+      "label": "Text model",
+      "type": "string",
+      "value": "gpt-6.1-terra"
+    },
+    {
+      "name": "imageModel",
+      "label": "Image model",
+      "type": "select",
+      "value": "gpt-image-2",
+      "options": [
+        "gpt-image-2",
+        "gpt-image-1.5",
+        "gpt-image-1"
+      ]
+    }
+  ],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": [
+    "assets",
+    "assets-write"
+  ],
+  "settings": [
+    "openAI"
+  ]
+}

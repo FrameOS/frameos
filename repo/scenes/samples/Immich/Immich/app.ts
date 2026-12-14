@@ -122,26 +122,24 @@ function album(server, key, albumId) {
 }
 
 export function get(app) {
-  // What to show is the scene's (its Show and Album ID fields).
   const c = app.config
-  const mode = app.state.mode
   const server = String(frameos.getSetting('immich', 'url') ?? '')
     .trim()
     .replace(/\/+$/, '')
   if (!server) throw new Error('Please provide an Immich server URL in the settings.')
   const key = String(frameos.getSetting('immich', 'apiKey') ?? '')
   if (!key) throw new Error('Please provide an Immich API key in the settings.')
-  const albumId = String(app.state.albumId ?? '').trim()
-  if (mode === 'album' && !albumId) {
+  const albumId = c.albumId.trim()
+  if (c.mode === 'album' && !albumId) {
     throw new Error("Please provide an album ID. It's the UUID visible in the album's URL.")
   }
 
   let asset
-  if (mode === 'album') {
+  if (c.mode === 'album') {
     asset = album(server, key, albumId)
-  } else if (mode === 'favorites') {
+  } else if (c.mode === 'favorites') {
     asset = random(server, key, 'No favorite images found in Immich.', '', '', true)
-  } else if (mode === 'memories') {
+  } else if (c.mode === 'memories') {
     const now = new Date()
     const date = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, '0')).join('-')
     const r = request(key, `${server}/api/memories?for=${date}`)
@@ -172,8 +170,7 @@ export function get(app) {
         }
       : undefined
   const url = full ? `${server}/api/assets/${id}/original` : `${server}/api/assets/${id}/thumbnail?size=preview`
-  // The photo fills the canvas, cropped to its shape.
-  const photo = frameos.fetchImage(url, { fit: 'cover', headers: { 'x-api-key': key }, saveAsset })
+  const photo = frameos.fetchImage(url, { headers: { 'x-api-key': key }, saveAsset })
   if (!photo.image) throw new Error(`Error fetching image from Immich: ${photo.error ?? 'no image'}`)
   const stateKey = c.metadataStateKey.trim()
   if (stateKey) {

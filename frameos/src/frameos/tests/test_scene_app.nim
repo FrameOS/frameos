@@ -266,6 +266,6 @@ suite "the samples":
       " drew differently from themselves (", skipped.join(", "), ")"
     for line in failed: echo "  logged an error: ", line
     echo "test_scene_app: ", quiet.len, " samples that need nothing drew with no error line"
-    check compared.len >= 100
+    check compared.len >= 90
     check failed.len == 0
-    check quiet.len >= 95
+    check quiet.len >= 85

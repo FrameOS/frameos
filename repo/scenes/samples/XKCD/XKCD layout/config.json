@@ -1,0 +1,27 @@
+{
+  "name": "XKCD layout",
+  "category": "data",
+  "description": "Where the comic and its title text go on the panel: the text under the comic or beside it.",
+  "version": "1.0.0",
+  "fields": [
+    {
+      "name": "src",
+      "label": "Comic URL",
+      "type": "string",
+      "value": ""
+    },
+    {
+      "name": "alt",
+      "label": "Title text",
+      "type": "text",
+      "value": ""
+    }
+  ],
+  "output": [
+    {
+      "name": "layout",
+      "type": "json"
+    }
+  ],
+  "permissions": []
+}

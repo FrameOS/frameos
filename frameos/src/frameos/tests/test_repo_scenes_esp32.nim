@@ -21,12 +21,7 @@ const SamplesDir = "../repo/scenes/samples"
 # Apps that reach the network with default scene state (bare names)
 let networkApps = toHashSet([
   "downloadUrl", "downloadImage", "wikicommons",
-  # the Wikimedia Commons sample's own app, the catalog's app as a module
-  "wikimediaCommons",
   "frameOSGallery", "weather", "beRecycle",
-  # XKCD (xkcd.com's newest comic) and Split agenda (the gallery's photo
-  # beside the calendar), each one app
-  "xkcd", "splitAgenda",
   # the Chess puzzle sample's own JS app: Lichess's daily puzzle by default
   "lichessPuzzlePanel",
   # the Scene store sample's own JS app: the store's listing, with no host
@@ -37,19 +32,16 @@ let networkApps = toHashSet([
   "hackerNews",
   # the Weather, Bird field journal and Flights Above Me samples' own JS apps:
   # Open-Meteo, iNaturalist and OpenSky for the scenes' default places
-  "weatherPanels", "birdJournal", "flightRadar",
-  # the samples that draw an Open-Meteo forecast (Weather dial and its
-  # siblings, each one app with the forecast as a module): Open-Meteo for the
-  # default place; offline CI got "No weather yet"
-  "weatherDial", "weatherHorizon", "weatherWords", "weatherWindow",
+  "weatherOpenMeteoJS", "birdJournal", "flightRadar",
+  # the weather samples' shared forecast app (Weather dial and its siblings):
+  # Open-Meteo for the default place; offline CI got "No weather yet"
+  "openMeteo",
   # Weather year's, Sun and moon's and World clock's own JS apps: Open-Meteo's
   # history, geocoding and forecast for their default places, each a throw
   # when the call fails (CI got "No history for Brussels", 2026-11-30)
-  "weatherYearChart", "sunAndMoon", "worldClock",
+  "weatherYear", "placeLookup", "worldTimes",
   # the Archive films sample's own JS app: archive.org's search
-  "archiveFilms",
-  # the Github stars sample's own JS app: GitHub's API for the default repository
-  "githubStars"
+  "archiveFilms"
 ])
 # Apps that need host-only child processes; excluded from embedded builds
 let hostOnlyApps = toHashSet([

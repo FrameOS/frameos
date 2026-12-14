@@ -34,11 +34,8 @@ let writeOk = true
 let oldRuntime = false
 let verifyBodies: string[] = []
 let loaded: any[] = []
-// What the app drew over a plate: its caption.
-let drawn: any[] = []
 
-// fields: the scene's (platesPerDay, latitude...), which the app reads from its state.
-function setup(fields: Record<string, any> = {}, state: Record<string, any> = {}) {
+function setup(config: Record<string, any> = {}, state: Record<string, any> = {}) {
   clock = START
   created = []
   gets = []
@@ -96,19 +93,14 @@ function setup(fields: Record<string, any> = {}, state: Record<string, any> = {}
   })
   mock.deleteAsset(() => true)
   loaded = []
-  drawn = []
-  mock.draw((image: any, content: any) => {
-    drawn.push(content)
-    return true
-  })
   mock.loadAssetImage((path: string, options: any) => {
     loaded.push({ path, options })
     return written[path] ? mock.image({ width: 1024, height: 1536 }).image : null
   })
   const app = makeApp({
     // Room for all 25, so none is pruned.
-    config: { maxSpecies: 30 },
-    state: { latitude: '', longitude: '', birdJournal: { species: species(25), cursor: 0, lastPollAt: 0 }, ...fields, ...state },
+    config: { latitude: '', longitude: '', maxSpecies: 30, ...config },
+    state: { birdJournal: { species: species(25), cursor: 0, lastPollAt: 0 }, ...state },
     settings: { openAI: { apiKey: 'sk-test' } },
   })
   return app
@@ -157,12 +149,7 @@ describe('plates, one at a time', () => {
     expect(app.state.birdCaption).toContain('Bird 25')
     expect(created.length).toBe(1)
     // Into the canvas: no size, no keep, so no second picture of its size.
-    expect(loaded[loaded.length - 1]).toEqual({ path: 'birdJournal/25-avis-25.jpg', options: { fit: 'contain' } })
-    // And its caption over it, by the app.
-    expect(drawn.length).toBe(1)
-    const caption = JSON.stringify(drawn[0])
-    expect(caption).toContain('Bird 25 · Avis 25 · 25 sightings in 7 days · 1/1')
-    expect(caption).toContain('stroke-2 stroke-[#f5f1e6]')
+    expect(loaded[loaded.length - 1]).toEqual({ path: 'birdJournal/25-avis-25.jpg', options: undefined })
   })
 
   it('saves the plate from the reply and verifies it from its file', () => {

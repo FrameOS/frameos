@@ -525,8 +525,8 @@ yet (a JS app that asks the frame for a browser or a package is work of its
 own). Its Nim app left with the graph's runtime, so **the Chromium
 Screenshot sample does not run on this runtime**: its scene does not start
 and says which node ("A graph that starts"). Of the 83 graphs of
-`e2e/scenes` and the 41 sample graphs there were at main 762d3d34e (thirteen
-samples are graphs still, docs/scene-apps.md "The samples"), all but that
+`e2e/scenes` and the 41 sample graphs there were at main 762d3d34e (61
+samples are graphs, docs/scene-apps.md "The samples"), all but that
 sample's are written: 123 of 124.
 
 `graphToApp` refuses, naming the node: Render SVG with an offset or a blend
@@ -1106,7 +1106,7 @@ Where:
   that is one app as it is written and a graph as its app. A caller that
   does not say is any runtime there ever was, and gets graphs as before.
 - **The browser flasher** writes the repo's samples as they are and converts
-  nothing: most are apps already, and a board writes the app of one that is a
+  nothing: some are apps already, and a board writes the app of one that is a
   diagram itself ("Written on a frame").
 
 **A written app says what it was written from.** Its `config.json` ends in
