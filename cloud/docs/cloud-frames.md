@@ -504,7 +504,7 @@ forks and imports, so neither check reads it any more. A scene that uses
 either app says so in its own JSON, every surface shows it as "runs shell
 commands", and installing it is the approval; cloud-managed frames still
 refuse both apps outright. A scene's own JavaScript app that runs programs
-(`frameos.linux`, FrameOS 2026.12.3, given only to an app whose config.json
+(`frameos.linux`, FrameOS 2026.12.4, given only to an app whose config.json
 `permissions` has `"shell"`) is held the same way: both planes read any use
 of it as `"shell"` (the risk flag every assignment checks), and the frame's
 guard on what a cloud sends (`cloud/scene_guard.nim`, at the transport and

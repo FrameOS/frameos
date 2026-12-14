@@ -539,7 +539,7 @@ export const frameosDeclarations = `declare const frameos: {
     }
   ): { image: FrameOSImageRef | null; width?: number; height?: number; error?: string };
   /**
-   * What only a Linux frame can do, outside the standard library (docs/linux-door.md, FrameOS 2026.12.3+): run a
+   * What only a Linux frame can do, outside the standard library (docs/linux-door.md, FrameOS 2026.12.4+): run a
    * program and install a package. For an app whose config.json permissions have "shell" (a red tag, read off any
    * use of frameos.linux by both planes; a cloud never sends such a scene). Undefined on an ESP32 and in the editor's
    * preview: check for it (if (frameos.linux)). Its calls throw while the frame shuts the door: while Local network
