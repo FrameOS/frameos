@@ -101,34 +101,46 @@ extension FrameOSService {
         try await sendEvent(frame, on ? "turnOn" : "turnOff")
     }
 
-    /// The newest signed FrameOS release (`GET /api/frames/firmware`, both planes).
-    public func latestRelease() async throws -> String? {
-        try await releaseListing().release
-    }
-
     /// The release listing: the newest release and the required upgrade
     /// stops the plane knows (docs/upgrade-stops.md).
     public func releaseListing() async throws -> ReleaseListing {
         ReleaseListing(try await client.get("/api/frames/firmware"))
     }
 
-    /// "Update FrameOS" / "Update firmware": the cloud's
-    /// `notify_update_available` verb (framesModel.updateFrameFirmware);
-    /// a backend's ESP32 OTA or a Linux frame's signed self-upgrade.
+    /// What the plane can update its frames to. A backend deploys the FrameOS
+    /// it was built with, whatever is newest: its MCP says which that is. It
+    /// may have no way out to the release listing, and still updates its Pis.
+    public func releases() async throws -> FrameReleases {
+        if kind == .cloud {
+            let listing = try await releaseListing()
+            return FrameReleases(plane: kind, release: listing.release, stops: listing.upgradeStops)
+        }
+        let listing = try? await releaseListing()
+        let account = try await client.mcpTool("account_info", arguments: [:])
+        return FrameReleases(plane: kind, release: listing?.release, stops: listing?.upgradeStops ?? [],
+                             backendVersion: account["backend_version"]?.stringValueIfString)
+    }
+
+    /// "Update FrameOS" / "Update firmware", by the frame's own way to a
+    /// newer one (`FrameUpdate.verb`, the SPA's startFrameUpdate in
+    /// fleetUpdateLogic.ts).
     public func updateFirmware(_ frame: Frame) async throws -> ActionOutcome {
-        switch kind {
-        case .cloud:
+        switch FrameUpdate.verb(frame, plane: kind) {
+        case .cloudNotify:
             let answer = try await client.call("POST", Self.framePath(frame.id, "/command"),
                                                body: .json(["type": "notify_update_available"]))
             return ActionOutcome.from(answer, queuedMessage: "Update queued. The frame downloads it when it next checks in.")
-        case .backend:
-            if frame.isEmbedded {
-                let answer = try await client.call("POST", Self.framePath(frame.id, "/embedded/firmware/ota"))
-                return ActionOutcome(kind: .done, message: answer["message"]?.stringValue ?? "Update sent to the frame.")
-            }
+        case .embeddedOta:
+            let answer = try await client.call("POST", Self.framePath(frame.id, "/embedded/firmware/ota"))
+            return ActionOutcome(kind: .done, message: answer["message"]?.stringValue ?? "Update sent to the frame.")
+        case .deviceUpgrade:
             let answer = try await client.call("POST", Self.framePath(frame.id, "/device/upgrade"),
                                                body: .json(["dry_run": false]), timeout: 120)
             return ActionOutcome(kind: .done, message: answer["message"]?.stringValue ?? "Update started on the frame.")
+        case .fullDeploy:
+            return try await deploy(frame, full: true)
+        case nil:
+            throw APIError(status: 0, message: "This frame cannot be updated from here.")
         }
     }
 

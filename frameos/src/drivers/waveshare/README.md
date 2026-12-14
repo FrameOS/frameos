@@ -90,7 +90,7 @@ tree; resync them from there:
 
 | File | Why it differs from the vendor tree |
 | --- | --- |
-| `EPD_13in3e.c/.h` | dual chip select, bounded busy waits, debug events, `EPD_13IN3E_SetVariant` for the Seeed reTerminal E1004's T133A01 panel tuning, `DisplayPart` |
+| `EPD_13in3e.c/.h` | dual chip select, bounded busy waits, debug events, `EPD_13IN3E_SetVariant` for the Seeed reTerminal E1004's T133A01 panel tuning and the refresh of Good Display's GDEP133C02, `DisplayPart` |
 | `EPD_7in3e.c/.h` | bounded busy waits, debug events, bulk SPI framebuffer write, `EPD_7IN3E_SetPhotoPainterMode` (Waveshare PhotoPainter PMIC board) |
 | `EPD_4in0e.c`, `EPD_4in01f.c` | bounded busy waits |
 | `EPD_13in3k.c`, `EPD_2in7_V2.c`, `EPD_4in26.c`, `EPD_5in79.c`, `EPD_7in5b_V2.c` | `LUT_DATA_4Gray` / `partFlag` globals marked `static`: the ESP32 firmware links every driver into one binary and the vendor names collide |

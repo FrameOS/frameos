@@ -359,10 +359,14 @@ uint32_t fos_display_refresh_ms(void);
 bool fos_display_settle_due(int64_t now_us);
 void fos_display_park(void);
 
-/* Before a restart (main.c adds it to fos_on_restart): a refresh in flight
- * waited out, bounded, and a panel a partial update left awake put to sleep,
- * its high voltage off. Safe before the display is up. */
-void fos_display_before_restart(void);
+/* Before a restart (fos_client_before_restart): a refresh in flight waited
+ * out, bounded, the picture waiting after it dropped, no other one started,
+ * and a panel a partial update left awake put to sleep, its high voltage off.
+ * True when a picture was dropped: the glass does not show the last one
+ * handed over. Safe before the display is up. */
+bool fos_display_before_restart(void);
+/* Whether it ran: a picture handed over now never gets to the glass. */
+bool fos_display_restarting(void);
 void fos_display_park_if_idle(int64_t now_us);
 /* A block of PSRAM kept for good, NULL when there is none to give. */
 void *fos_display_alloc_psram(size_t len);

@@ -867,24 +867,21 @@ esp_err_t fos_wifi_sync_time(uint32_t timeout_ms)
     config.sync_cb = on_sntp_synced;
     esp_err_t err = esp_netif_sntp_init(&config);
     if (err != ESP_OK) return err;
-    /* Back from deep sleep with the RTC still counting: the clock is the
-     * one we set last boot, off by at most the RTC oscillator's drift over
-     * one sleep — and the sleep timer that woke us ran on that same
-     * oscillator, so the wake-check bookkeeping (s_next_render_due) agrees
-     * with it either way. Don't sit on the boot path for a round trip to the
-     * pool (or the full timeout when it is slow); let SNTP correct the clock
-     * in the background while the render already runs. */
+    /* The chip's clock counts on through a deep sleep and through a restart
+     * (esp_restart, a panic), so it is the one set before, off by the RTC oscillator's
+     * drift over one sleep at most (the sleep timer that woke us ran on that
+     * same oscillator, so the wake-check bookkeeping, s_next_render_due, agrees
+     * with it either way). A power-on starts it in 1970, unless the board's
+     * own RTC set it (fos_rtc.c, good to a second). A clock that is set never
+     * holds the boot for a round trip to the pool: SNTP corrects it in the
+     * background while the render already runs. Only deep sleep and the board's
+     * RTC used to count, so an e-paper board without one waited at every
+     * restart and every update, up to the full timeout when the pool was slow
+     * (the CrowPanel 5.79" came back in 17 s for 8, 2026-12-14). */
     time_t kept = time(NULL);
-    if (esp_reset_reason() == ESP_RST_DEEPSLEEP && kept > 1000000000) {
+    if (kept > 1000000000) {
         s_time_synced = true;
-        ESP_LOGI(TAG, "clock kept through deep sleep: %s", ctime(&kept));
-        return ESP_OK;
-    }
-    /* The same for a clock set from the board's RTC at boot (fos_rtc.c): the
-     * time is good to a second, so render now and let SNTP trim it behind. */
-    if (fos_rtc_time_loaded() && kept > 1000000000) {
-        s_time_synced = true;
-        ESP_LOGI(TAG, "clock from the RTC: %s", ctime(&kept));
+        ESP_LOGI(TAG, "clock kept: %s", ctime(&kept));
         return ESP_OK;
     }
     if (timeout_ms == 0) {

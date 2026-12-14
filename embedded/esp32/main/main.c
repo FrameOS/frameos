@@ -636,7 +636,7 @@ void app_main(void)
     }
     /* A restart waits for the panel's waveform and puts it to sleep, its
      * high voltage off. */
-    fos_on_restart(fos_display_before_restart);
+    fos_on_restart(fos_client_before_restart);
     fos_display_set_temperature_hook(panel_temperature);
 
     /* An RGB LCD board renders at 240 MHz unless its cpu_mode says battery:

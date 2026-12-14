@@ -1641,6 +1641,28 @@ def test_embedded_hardware_presets_for_seeed_xiao_epaper_boards():
         check_embedded_panel_fits_memory(frame)
 
 
+def test_embedded_hardware_preset_for_good_display_esp32_133c02():
+    # Good Display's manual and ESP-IDF example (GitHub #1332).
+    frame = Frame(id=9, embedded={"hardwarePreset": "gooddisplay_esp32_133c02"})
+    ensure_embedded_frame_defaults(frame)
+    assert embedded_panel_for_frame(frame) == "EPD_13in3e"
+    assert embedded_platform_for_frame(frame) == "esp32-s3"
+    assert embedded_flash_size_for_frame(frame) == "16MB"
+    assert embedded_pins_for_frame(frame) == {
+        "rst": 6, "dc": 2, "cs": 18, "cs2": 17,
+        "busy": 7, "sck": 9, "mosi": 41, "pwr": 45,
+    }
+    assert frame.gpio_buttons == [
+        {"pin": 12, "label": "SW2", "role": "prev"},
+        {"pin": 13, "label": "SW3", "role": "primary"},
+        {"pin": 14, "label": "SW4", "role": "next"},
+    ]
+    sd_card = embedded_sd_card_assets_for_frame(frame)
+    assert sd_card["enabled"] is True
+    assert sd_card["pins"] == {"cs": 15, "sck": 8, "miso": 5, "mosi": 3, "pwr": -1, "det": -1}
+    check_embedded_panel_fits_memory(frame)
+
+
 def test_carrier_board_preset_keeps_the_panel_the_frame_names():
     frame = Frame(id=9, device="waveshare.EPD_7in3e", embedded={"hardwarePreset": "seeed_xiao_ee04"})
     ensure_embedded_frame_defaults(frame)

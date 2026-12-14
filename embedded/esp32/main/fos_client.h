@@ -147,6 +147,9 @@ uint32_t fos_client_snapshot_render_count_locked(void);
  * or a render signal is queued. An image_get arriving now waits for it
  * instead of answering "no image" seconds before there is one. */
 bool fos_client_render_pending(void);
+/* main.c adds it to fos_on_restart: fos_display_before_restart, and the hash
+ * of a picture that never got to the glass forgotten. */
+void fos_client_before_restart(void);
 /* A load starts, on the render task, with when it was asked for (a FreeRTOS
  * tick): the LCD's loading mark, or e-paper's quiet taps when someone at the
  * frame asked (fos_loading_taps_wanted). `end` for one that shows no picture

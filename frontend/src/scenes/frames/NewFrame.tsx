@@ -338,6 +338,23 @@ const TRMNL_OG_PINS: NonNullable<NonNullable<NewFrameFormType['device_config']>[
   pwr: -1,
 }
 // Seeed XIAO ePaper Display Boards. Mirrors EMBEDDED_SEEED_XIAO_EE_* in the backend.
+const GOODDISPLAY_133C02_PINS: NonNullable<NonNullable<NewFrameFormType['device_config']>['pins']> = {
+  rst: 6,
+  dc: 2,
+  cs: 18,
+  cs2: 17,
+  busy: 7,
+  sck: 9,
+  mosi: 41,
+  pwr: 45,
+}
+const GOODDISPLAY_133C02_SD_CARD_ASSETS: NonNullable<NonNullable<NewFrameFormType['device_config']>['sdCardAssets']> = {
+  enabled: true,
+  preset: 'gooddisplay_esp32_133c02',
+  mountPath: '/srv/assets',
+  pins: { cs: 15, sck: 8, miso: 5, mosi: 3, pwr: -1, det: -1 },
+  maxFrequencyKHz: 20000,
+}
 const SEEED_XIAO_EE_PINS: NonNullable<NonNullable<NewFrameFormType['device_config']>['pins']> = {
   rst: 38,
   dc: 10,
@@ -827,6 +844,15 @@ const EMBEDDED_HARDWARE_PRESET_CONFIGS: Partial<Record<FrameEmbeddedHardwarePres
     // Its keys (GPIO3 and GPIO5 the other way round from the E1001/E1002,
     // #527) are BOARD_KEYS', with every board's.
     sdCardAssets: seeedReterminalSdCardAssets('seeed_reterminal_e1004'),
+  },
+  gooddisplay_esp32_133c02: {
+    label: 'Good Display ESP32-133C02 (13.3" color ESP32-S3)',
+    platform: EMBEDDED_ESP32_S3,
+    device: 'waveshare.EPD_13in3e',
+    flashSize: '16MB',
+    psramMB: 8,
+    pins: GOODDISPLAY_133C02_PINS,
+    sdCardAssets: GOODDISPLAY_133C02_SD_CARD_ASSETS,
   },
   seeed_xiao_ee02: {
     label: 'Seeed XIAO ePaper EE02 (13.3" color ESP32-S3)',

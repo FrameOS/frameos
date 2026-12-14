@@ -76,6 +76,15 @@ describe("standalone boards", () => {
       fast: true,
       flashSize: "16MB",
     });
+    // Good Display's 13.3" board: its own panel, an e-paper that refreshes slowly.
+    expect(standaloneBoards.find((board) => board.key === "gooddisplay_esp32_133c02")).toMatchObject({
+      platform: "esp32-s3",
+      panelSelectable: false,
+      defaultPanel: "EPD_13in3e",
+      touch: false,
+      fast: false,
+      flashSize: "16MB",
+    });
     // The ESP-Mosaico is an ESP32-S31, flashed with that chip's own image.
     expect(standaloneBoards.find((board) => board.key === "espressif_esp_mosaico")?.platform).toBe("esp32-s31");
     expect(standaloneBoards.find((board) => board.key === "seeed_reterminal_e1002")?.platform).toBe("esp32-s3");

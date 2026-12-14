@@ -22,6 +22,8 @@ struct FramesListView: View {
         min(max(app.frames.map(\.aspectRatio).max() ?? 4.0 / 3.0, 4.0 / 3.0), 16.0 / 9.0)
     }
 
+    var showsUpdates: Bool { search.isEmpty && (app.updatingAll || !app.framesNeedingUpdate.isEmpty) }
+
     var body: some View {
         NavigationStack {
             Group {
@@ -37,6 +39,7 @@ struct FramesListView: View {
                     }
                 } else if layout == "list" {
                     List {
+                        if showsUpdates { Section { UpdateAllRow() } }
                         ForEach(groups) { group in
                             Section(group.label) {
                                 ForEach(group.frames) { frame in
@@ -49,6 +52,13 @@ struct FramesListView: View {
                     .searchable(text: $search, prompt: "Search frames")
                 } else {
                     ScrollView {
+                        if showsUpdates {
+                            UpdateAllRow()
+                                .padding(14)
+                                .background(.background, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(.quaternary))
+                                .padding([.horizontal, .top])
+                        }
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 16, alignment: .top)], alignment: .leading, spacing: 16) {
                             ForEach(groups) { group in
                                 Section {
@@ -109,7 +119,10 @@ struct FrameRow: View {
             FrameImageView(frame: frame, boxAspect: 4.0 / 3.0, cornerRadius: 6)
                 .frame(width: 72, height: 54)
             VStack(alignment: .leading, spacing: 3) {
-                Text(frame.displayName).font(.body.weight(.medium)).lineLimit(1)
+                HStack(spacing: 6) {
+                    Text(frame.displayName).font(.body.weight(.medium)).lineLimit(1)
+                    UpdateTag(frame: frame)
+                }
                 FrameStatusLine(frame: frame)
             }
         }
@@ -127,7 +140,10 @@ struct FrameCard: View {
         VStack(alignment: .leading, spacing: 10) {
             FrameImageView(frame: frame, boxAspect: pictureAspect)
             VStack(alignment: .leading, spacing: 4) {
-                Text(frame.displayName).font(.headline).lineLimit(1)
+                HStack(spacing: 8) {
+                    Text(frame.displayName).font(.headline).lineLimit(1)
+                    UpdateTag(frame: frame)
+                }
                 FrameStatusLine(frame: frame)
             }
             .padding(.horizontal, 4)

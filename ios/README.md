@@ -46,8 +46,9 @@ screens are written to compile for macOS too (`Common/Platform.swift` wraps
 what is iOS-only), which is what makes `check-ui` possible.
 
 Against a real backend, `ios/bin/test-backend` starts a throwaway one from
-this checkout (its own SQLite and Redis, port 8997, a first user and two
-virtual frames; Ctrl-C removes it all). Then, in another shell:
+this checkout (its own SQLite and Redis, port 8997, a first user, two
+virtual frames and a Pi with an update waiting; Ctrl-C removes it all). Then,
+in another shell:
 
 ```sh
 # The whole app, tapped through on a simulator, with a screenshot of every

@@ -40,6 +40,32 @@ struct BackendIntegrationTests {
         if let failure { throw failure }
     }
 
+    /// What a backend has to update to, and the request that does it: a Pi
+    /// gets a full deploy (this one is not there, so it fails), a virtual
+    /// frame nothing.
+    @Test func updates() async throws {
+        let service = try await signedIn()
+        let releases = try await service.releases()
+        let version = try #require(releases.backendVersion)
+        #expect(UpgradeStops.normalize(version) != nil, "\(version)")
+
+        func create(_ body: JSONValue) async throws -> Frame {
+            let created = try await service.client.call("POST", "/api/frames/new", body: .json(body))
+            return try await service.frame(try #require(created["frame"]?["id"]?.stringValue))
+        }
+        let pi = try await create(["name": "iOS update frame", "frame_host": "frame.invalid", "server_host": "127.0.0.1:8997",
+                                   "mode": "rpios"])
+        #expect(releases.offer(pi) == nil, "never deployed: an install, not an update")
+        _ = try await service.updateFirmware(pi)
+        #expect(DeployProgress.view(try await service.frame(pi.id))?.kind == "linux_full")
+        try await service.delete(pi)
+
+        let virtual = try await create(["name": "iOS virtual frame", "frame_host": "", "server_host": "127.0.0.1:8997",
+                                        "mode": "embedded", "platform": "virtual"])
+        await #expect(throws: APIError.self) { try await service.updateFirmware(virtual) }
+        try await service.delete(virtual)
+    }
+
     @Test func endToEnd() async throws {
         let service = try await signedIn()
         let client = service.client

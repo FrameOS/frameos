@@ -1,0 +1,1103 @@
+{
+  "description": "How a frame is updated to a newer FrameOS from its control plane, read the same way by the shared SPA and the iOS app. `verb` is which request updates this frame, null when none does from here (fleetUpdateVerbForFrame, frontend/src/scenes/workspace/fleetUpdateLogic.ts); `inFlight` is whether an update or deploy is already on its way at `now` (fleetUpdateInFlight, without the SPA's own running tasks); `pending` is the version a frame runs and the one waiting for it, null when it is not behind (pendingFrameosUpgrade, scenes/frame/frameLogic.ts): a cloud frame is compared with `latestRelease`, the newest published, a backend's with `backendVersion`, what that backend deploys; `updateAll` is what \"Update all\" asks and its words (fleetUpdateLogic's framesNeedingUpdate and updateAllTitle, `stops` the required upgrade stops listed with the release). The app's port is ios/FrameOSKit/Sources/FrameOSKit/Contracts/FrameUpdate.swift. Replayed by cloud/apps/auth-web/src/test/shared-spa/frame-update-fixtures.test.ts and ios/FrameOSKit/Tests/FrameOSKitTests/FrameUpdateFixtureTests.swift; change the SPA, the port and this corpus together.",
+  "now": "2026-12-14T12:00:00Z",
+  "latestRelease": "2026.12.3",
+  "backendVersion": "2026.12.2",
+  "verb": [
+    {
+      "name": "cloud ESP32",
+      "plane": "cloud",
+      "frame": {
+        "id": "c1",
+        "name": "c1",
+        "managed_by": "cloud",
+        "status": "active",
+        "connected": true,
+        "hardware": {
+          "platform": "esp32-s3"
+        },
+        "frameos_version": "2026.12.1"
+      },
+      "expect": "cloudNotify"
+    },
+    {
+      "name": "cloud Pi",
+      "plane": "cloud",
+      "frame": {
+        "id": "c2",
+        "name": "c2",
+        "managed_by": "cloud",
+        "status": "active",
+        "connected": true,
+        "hardware": {
+          "platform": "buildroot"
+        },
+        "frameos_version": "2026.12.1"
+      },
+      "expect": "cloudNotify"
+    },
+    {
+      "name": "cloud frame that never said what it is",
+      "plane": "cloud",
+      "frame": {
+        "id": "c3",
+        "name": "c3",
+        "managed_by": "cloud",
+        "status": "active",
+        "connected": true,
+        "hardware": null,
+        "frameos_version": "2026.12.1"
+      },
+      "expect": "cloudNotify"
+    },
+    {
+      "name": "cloud virtual frame runs whatever the cloud runs",
+      "plane": "cloud",
+      "frame": {
+        "id": "c4",
+        "name": "c4",
+        "managed_by": "cloud",
+        "status": "active",
+        "connected": true,
+        "hardware": {
+          "platform": "virtual"
+        },
+        "frameos_version": "2026.12.1"
+      },
+      "expect": null
+    },
+    {
+      "name": "cloud Android frame: a new FrameOS is a new APK",
+      "plane": "cloud",
+      "frame": {
+        "id": "c5",
+        "name": "c5",
+        "managed_by": "cloud",
+        "status": "active",
+        "connected": true,
+        "hardware": {
+          "platform": "rpios",
+          "device": "android.frame"
+        },
+        "frameos_version": "2026.12.1"
+      },
+      "expect": null
+    },
+    {
+      "name": "backend Pi with a shell",
+      "plane": "backend",
+      "frame": {
+        "id": 1,
+        "name": "Frame 1",
+        "mode": "rpios",
+        "status": "ready",
+        "active_connections": 1,
+        "last_successful_deploy": {
+          "frameos_version": "2026.12.1"
+        }
+      },
+      "expect": "fullDeploy"
+    },
+    {
+      "name": "backend frame with no mode is a Pi",
+      "plane": "backend",
+      "frame": {
+        "id": 2,
+        "name": "Frame 2",
+        "status": "ready",
+        "active_connections": 1,
+        "last_successful_deploy": {
+          "frameos_version": "2026.12.1"
+        }
+      },
+      "expect": "fullDeploy"
+    },
+    {
+      "name": "backend Buildroot card it wrote",
+      "plane": "backend",
+      "frame": {
+        "id": 3,
+        "name": "Frame 3",
+        "mode": "buildroot",
+        "status": "ready",
+        "active_connections": 1,
+        "last_successful_deploy": {
+          "frameos_version": "2026.12.1"
+        },
+        "buildroot": {
+          "platform": "raspberry-pi-zero-2-w"
+        }
+      },
+      "expect": "fullDeploy"
+    },
+    {
+      "name": "backend adopted card, admin login only",
+      "plane": "backend",
+      "frame": {
+        "id": 4,
+        "name": "Frame 4",
+        "mode": "buildroot",
+        "status": "ready",
+        "active_connections": 1,
+        "last_successful_deploy": {
+          "frameos_version": "2026.12.1"
+        },
+        "ssh_pass": "",
+        "ssh_keys": [],
+        "buildroot": {
+          "adopted": true
+        }
+      },
+      "expect": "deviceUpgrade"
+    },
+    {
+      "name": "backend adopted card with an SSH password",
+      "plane": "backend",
+      "frame": {
+        "id": 5,
+        "name": "Frame 5",
+        "mode": "buildroot",
+        "status": "ready",
+        "active_connections": 1,
+        "last_successful_deploy": {
+          "frameos_version": "2026.12.1"
+        },
+        "ssh_pass": "secret",
+        "ssh_keys": [],
+        "buildroot": {
+          "adopted": true
+        }
+      },
+      "expect": "fullDeploy"
+    },
+    {
+      "name": "backend adopted card with an SSH key",
+      "plane": "backend",
+      "frame": {
+        "id": 6,
+        "name": "Frame 6",
+        "mode": "buildroot",
+        "status": "ready",
+        "active_connections": 1,
+        "last_successful_deploy": {
+          "frameos_version": "2026.12.1"
+        },
+        "ssh_pass": "",
+        "ssh_keys": [
+          "default"
+        ],
+        "buildroot": {
+          "adopted": true
+        }
+      },
+      "expect": "fullDeploy"
+    },
+    {
+      "name": "backend adopted card with FrameOS Remote",
+      "plane": "backend",
+      "frame": {
+        "id": 7,
+        "name": "Frame 7",
+        "mode": "buildroot",
+        "status": "ready",
+        "active_connections": 1,
+        "last_successful_deploy": {
+          "frameos_version": "2026.12.1"
+        },
+        "ssh_pass": "",
+        "ssh_keys": [],
+        "buildroot": {
+          "adopted": true
+        },
+        "agent": {
+          "agentEnabled": true,
+          "agentRunCommands": true
+        }
+      },
+      "expect": "fullDeploy"
+    },
+    {
+      "name": "backend adopted card whose Remote runs no commands",
+      "plane": "backend",
+      "frame": {
+        "id": 8,
+        "name": "Frame 8",
+        "mode": "buildroot",
+        "status": "ready",
+        "active_connections": 1,
+        "last_successful_deploy": {
+          "frameos_version": "2026.12.1"
+        },
+        "ssh_pass": "",
+        "ssh_keys": [],
+        "buildroot": {
+          "adopted": true
+        },
+        "agent": {
+          "agentEnabled": true,
+          "agentRunCommands": false
+        }
+      },
+      "expect": "deviceUpgrade"
+    },
+    {
+      "name": "backend Android frame",
+      "plane": "backend",
+      "frame": {
+        "id": 9,
+        "name": "Frame 9",
+        "mode": "rpios",
+        "status": "ready",
+        "active_connections": 1,
+        "last_successful_deploy": {
+          "frameos_version": "2026.12.1"
+        },
+        "device": "android.frame"
+      },
+      "expect": null
+    },
+    {
+      "name": "backend cloud frame: the cloud updates it",
+      "plane": "backend",
+      "frame": {
+        "id": 10,
+        "name": "Frame 10",
+        "mode": "rpios",
+        "status": "ready",
+        "active_connections": 1,
+        "last_successful_deploy": {
+          "frameos_version": "2026.12.1"
+        },
+        "managed_by": "cloud"
+      },
+      "expect": null
+    },
+    {
+      "name": "backend ESP32-S3",
+      "plane": "backend",
+      "frame": {
+        "id": 11,
+        "name": "Frame 11",
+        "mode": "embedded",
+        "status": "ready",
+        "active_connections": 1,
+        "last_successful_deploy": {
+          "frameos_version": "2026.12.1"
+        },
+        "embedded": {
+          "platform": "esp32-s3"
+        }
+      },
+      "expect": "embeddedOta"
+    },
+    {
+      "name": "backend ESP32-S3, 16 MB",
+      "plane": "backend",
+      "frame": {
+        "id": 12,
+        "name": "Frame 12",
+        "mode": "embedded",
+        "status": "ready",
+        "active_connections": 1,
+        "last_successful_deploy": {
+          "frameos_version": "2026.12.1"
+        },
+        "embedded": {
+          "platform": "esp32-s3",
+          "flashSize": "16 mb"
+        }
+      },
+      "expect": "embeddedOta"
+    },
+    {
+      "name": "backend 4 MB board has one app slot",
+      "plane": "backend",
+      "frame": {
+        "id": 13,
+        "name": "Frame 13",
+        "mode": "embedded",
+        "status": "ready",
+        "active_connections": 1,
+        "last_successful_deploy": {
+          "frameos_version": "2026.12.1"
+        },
+        "embedded": {
+          "platform": "esp32-c3",
+          "flashSize": "4MB"
+        }
+      },
+      "expect": null
+    },
+    {
+      "name": "backend classic ESP32 is 4 MB unless it says otherwise",
+      "plane": "backend",
+      "frame": {
+        "id": 14,
+        "name": "Frame 14",
+        "mode": "embedded",
+        "status": "ready",
+        "active_connections": 1,
+        "last_successful_deploy": {
+          "frameos_version": "2026.12.1"
+        },
+        "embedded": {
+          "platform": "esp32"
+        }
+      },
+      "expect": null
+    },
+    {
+      "name": "backend classic ESP32 that says 8 MB",
+      "plane": "backend",
+      "frame": {
+        "id": 15,
+        "name": "Frame 15",
+        "mode": "embedded",
+        "status": "ready",
+        "active_connections": 1,
+        "last_successful_deploy": {
+          "frameos_version": "2026.12.1"
+        },
+        "embedded": {
+          "platform": "esp32",
+          "layout": {
+            "flash": {
+              "flashSize": "8MB"
+            }
+          }
+        }
+      },
+      "expect": "embeddedOta"
+    },
+    {
+      "name": "the layout's own word on OTA wins over the size",
+      "plane": "backend",
+      "frame": {
+        "id": 16,
+        "name": "Frame 16",
+        "mode": "embedded",
+        "status": "ready",
+        "active_connections": 1,
+        "last_successful_deploy": {
+          "frameos_version": "2026.12.1"
+        },
+        "embedded": {
+          "platform": "esp32-s3",
+          "layout": {
+            "flash": {
+              "flashSize": "8MB",
+              "otaSupported": false
+            }
+          }
+        }
+      },
+      "expect": null
+    },
+    {
+      "name": "backend Pico: a new image is dragged onto it",
+      "plane": "backend",
+      "frame": {
+        "id": 17,
+        "name": "Frame 17",
+        "mode": "embedded",
+        "status": "ready",
+        "active_connections": 1,
+        "last_successful_deploy": {
+          "frameos_version": "2026.12.1"
+        },
+        "embedded": {
+          "platform": "pico-2w"
+        }
+      },
+      "expect": null
+    },
+    {
+      "name": "backend virtual frame",
+      "plane": "backend",
+      "frame": {
+        "id": 18,
+        "name": "Frame 18",
+        "mode": "embedded",
+        "status": "ready",
+        "active_connections": 1,
+        "last_successful_deploy": {
+          "frameos_version": "2026.12.1"
+        },
+        "embedded": {
+          "platform": "virtual"
+        }
+      },
+      "expect": null
+    }
+  ],
+  "inFlight": [
+    {
+      "name": "nothing on its way",
+      "plane": "cloud",
+      "frame": {
+        "id": "a",
+        "name": "a",
+        "managed_by": "cloud",
+        "status": "active",
+        "connected": true,
+        "hardware": {
+          "platform": "esp32-s3"
+        },
+        "frameos_version": "2026.12.1"
+      },
+      "expect": false
+    },
+    {
+      "name": "the cloud's nudge is queued",
+      "plane": "cloud",
+      "frame": {
+        "id": "a",
+        "name": "a",
+        "managed_by": "cloud",
+        "status": "active",
+        "connected": true,
+        "hardware": {
+          "platform": "esp32-s3"
+        },
+        "frameos_version": "2026.12.1",
+        "pending_command_types": [
+          "notify_update_available"
+        ]
+      },
+      "expect": true
+    },
+    {
+      "name": "another command is queued",
+      "plane": "cloud",
+      "frame": {
+        "id": "a",
+        "name": "a",
+        "managed_by": "cloud",
+        "status": "active",
+        "connected": true,
+        "hardware": {
+          "platform": "esp32-s3"
+        },
+        "frameos_version": "2026.12.1",
+        "pending_command_types": [
+          "set_scenes"
+        ]
+      },
+      "expect": false
+    },
+    {
+      "name": "downloading",
+      "plane": "cloud",
+      "frame": {
+        "id": "a",
+        "name": "a",
+        "managed_by": "cloud",
+        "status": "active",
+        "connected": true,
+        "hardware": {
+          "platform": "esp32-s3"
+        },
+        "frameos_version": "2026.12.1",
+        "firmware_update": {
+          "status": "progress",
+          "detail": "400/1000",
+          "version": "2026.12.3",
+          "at": "2026-12-14T11:59:00Z"
+        }
+      },
+      "expect": true
+    },
+    {
+      "name": "a download that stopped reporting",
+      "plane": "cloud",
+      "frame": {
+        "id": "a",
+        "name": "a",
+        "managed_by": "cloud",
+        "status": "active",
+        "connected": true,
+        "hardware": {
+          "platform": "esp32-s3"
+        },
+        "frameos_version": "2026.12.1",
+        "firmware_update": {
+          "status": "progress",
+          "detail": "400/1000",
+          "version": "2026.12.3",
+          "at": "2026-12-14T11:00:00Z"
+        }
+      },
+      "expect": false
+    },
+    {
+      "name": "the last update failed",
+      "plane": "cloud",
+      "frame": {
+        "id": "a",
+        "name": "a",
+        "managed_by": "cloud",
+        "status": "active",
+        "connected": true,
+        "hardware": {
+          "platform": "esp32-s3"
+        },
+        "frameos_version": "2026.12.1",
+        "firmware_update": {
+          "status": "error",
+          "detail": "no route",
+          "at": "2026-12-14T11:59:00Z"
+        }
+      },
+      "expect": false
+    },
+    {
+      "name": "a deploy is running",
+      "plane": "backend",
+      "frame": {
+        "id": 1,
+        "name": "Frame 1",
+        "mode": "rpios",
+        "status": "ready",
+        "active_connections": 1,
+        "last_successful_deploy": {
+          "frameos_version": "2026.12.1"
+        },
+        "deploy_progress": {
+          "id": "d",
+          "kind": "linux_full",
+          "stage": "installing",
+          "status": "running",
+          "started_at": "2026-12-14T11:58:00Z",
+          "at": "2026-12-14T11:59:50Z"
+        }
+      },
+      "expect": true
+    },
+    {
+      "name": "a deploy that is done",
+      "plane": "backend",
+      "frame": {
+        "id": 1,
+        "name": "Frame 1",
+        "mode": "rpios",
+        "status": "ready",
+        "active_connections": 1,
+        "last_successful_deploy": {
+          "frameos_version": "2026.12.1"
+        },
+        "deploy_progress": {
+          "id": "d",
+          "kind": "linux_full",
+          "stage": "done",
+          "status": "done",
+          "started_at": "2026-12-14T11:58:00Z",
+          "at": "2026-12-14T11:59:50Z"
+        }
+      },
+      "expect": false
+    },
+    {
+      "name": "a backend's busy status",
+      "plane": "backend",
+      "frame": {
+        "id": 1,
+        "name": "Frame 1",
+        "mode": "rpios",
+        "status": "deploying",
+        "active_connections": 1,
+        "last_successful_deploy": {
+          "frameos_version": "2026.12.1"
+        }
+      },
+      "expect": true
+    }
+  ],
+  "pending": [
+    {
+      "name": "cloud frame a release behind",
+      "plane": "cloud",
+      "frame": {
+        "id": "a",
+        "name": "a",
+        "managed_by": "cloud",
+        "status": "active",
+        "connected": true,
+        "hardware": {
+          "platform": "esp32-s3"
+        },
+        "frameos_version": "2026.12.1"
+      },
+      "expect": {
+        "from": "2026.12.1",
+        "to": "2026.12.3"
+      }
+    },
+    {
+      "name": "a tag's v is no difference",
+      "plane": "cloud",
+      "frame": {
+        "id": "a",
+        "name": "a",
+        "managed_by": "cloud",
+        "status": "active",
+        "connected": true,
+        "hardware": {
+          "platform": "esp32-s3"
+        },
+        "frameos_version": "v2026.12.3"
+      },
+      "expect": null
+    },
+    {
+      "name": "cloud frame on the newest release",
+      "plane": "cloud",
+      "frame": {
+        "id": "a",
+        "name": "a",
+        "managed_by": "cloud",
+        "status": "active",
+        "connected": true,
+        "hardware": {
+          "platform": "esp32-s3"
+        },
+        "frameos_version": "2026.12.3"
+      },
+      "expect": null
+    },
+    {
+      "name": "cloud frame that never said its version",
+      "plane": "cloud",
+      "frame": {
+        "id": "a",
+        "name": "a",
+        "managed_by": "cloud",
+        "status": "active",
+        "connected": true,
+        "hardware": {
+          "platform": "esp32-s3"
+        },
+        "frameos_version": ""
+      },
+      "expect": null
+    },
+    {
+      "name": "a build of one's own is not the release",
+      "plane": "cloud",
+      "frame": {
+        "id": "a",
+        "name": "a",
+        "managed_by": "cloud",
+        "status": "active",
+        "connected": true,
+        "hardware": {
+          "platform": "esp32-s3"
+        },
+        "frameos_version": "2026.12.3+abc"
+      },
+      "expect": {
+        "from": "2026.12.3+abc",
+        "to": "2026.12.3"
+      }
+    },
+    {
+      "name": "archived",
+      "plane": "cloud",
+      "frame": {
+        "id": "a",
+        "name": "a",
+        "managed_by": "cloud",
+        "status": "active",
+        "connected": true,
+        "hardware": {
+          "platform": "esp32-s3"
+        },
+        "frameos_version": "2026.12.1",
+        "archived": true
+      },
+      "expect": null
+    },
+    {
+      "name": "backend frame behind the backend's own version, not the newest release",
+      "plane": "backend",
+      "frame": {
+        "id": 1,
+        "name": "Frame 1",
+        "mode": "rpios",
+        "status": "ready",
+        "active_connections": 1,
+        "last_successful_deploy": {
+          "frameos_version": "2026.12.1"
+        }
+      },
+      "expect": {
+        "from": "2026.12.1",
+        "to": "2026.12.2"
+      }
+    },
+    {
+      "name": "backend frame deployed with a build of that version",
+      "plane": "backend",
+      "frame": {
+        "id": 1,
+        "name": "Frame 1",
+        "mode": "rpios",
+        "status": "ready",
+        "active_connections": 1,
+        "last_successful_deploy": {
+          "frameos_version": "2026.12.2+abc"
+        }
+      },
+      "expect": null
+    },
+    {
+      "name": "backend frame newer than the backend",
+      "plane": "backend",
+      "frame": {
+        "id": 1,
+        "name": "Frame 1",
+        "mode": "rpios",
+        "status": "ready",
+        "active_connections": 1,
+        "last_successful_deploy": {
+          "frameos_version": "2026.12.3"
+        }
+      },
+      "expect": null
+    },
+    {
+      "name": "10 is after 9",
+      "plane": "backend",
+      "frame": {
+        "id": 1,
+        "name": "Frame 1",
+        "mode": "rpios",
+        "status": "ready",
+        "active_connections": 1,
+        "last_successful_deploy": {
+          "frameos_version": "2026.9.10"
+        }
+      },
+      "expect": {
+        "from": "2026.9.10",
+        "to": "2026.12.2"
+      }
+    },
+    {
+      "name": "backend frame that runs no release",
+      "plane": "backend",
+      "frame": {
+        "id": 1,
+        "name": "Frame 1",
+        "mode": "rpios",
+        "status": "ready",
+        "active_connections": 1,
+        "last_successful_deploy": {
+          "frameos_version": "dev"
+        }
+      },
+      "expect": {
+        "from": "dev",
+        "to": "2026.12.2"
+      }
+    },
+    {
+      "name": "backend frame never deployed is an install",
+      "plane": "backend",
+      "frame": {
+        "id": 1,
+        "name": "Frame 1",
+        "mode": "rpios",
+        "status": "ready",
+        "active_connections": 1
+      },
+      "expect": null
+    },
+    {
+      "name": "flashed over USB, no deploy on record",
+      "plane": "backend",
+      "frame": {
+        "id": 1,
+        "name": "Frame 1",
+        "mode": "embedded",
+        "status": "ready",
+        "active_connections": 1,
+        "embedded": {
+          "platform": "esp32-s3"
+        },
+        "last_log_at": "2026-12-14T11:59:00Z"
+      },
+      "expect": null
+    },
+    {
+      "name": "adopted card",
+      "plane": "backend",
+      "frame": {
+        "id": 1,
+        "name": "Frame 1",
+        "mode": "buildroot",
+        "status": "ready",
+        "active_connections": 1,
+        "last_successful_deploy": {
+          "frameos_version": "2026.12.1"
+        },
+        "ssh_pass": "",
+        "ssh_keys": [],
+        "buildroot": {
+          "adopted": true
+        }
+      },
+      "expect": {
+        "from": "2026.12.1",
+        "to": "2026.12.2"
+      }
+    }
+  ],
+  "updateAll": [
+    {
+      "name": "the active ones that are behind with nothing on its way",
+      "plane": "cloud",
+      "stops": [],
+      "frames": [
+        {
+          "id": "behind",
+          "name": "behind",
+          "managed_by": "cloud",
+          "status": "active",
+          "connected": true,
+          "hardware": {
+            "platform": "esp32-s3"
+          },
+          "frameos_version": "2026.12.1"
+        },
+        {
+          "id": "queued",
+          "name": "queued",
+          "managed_by": "cloud",
+          "status": "active",
+          "connected": true,
+          "hardware": {
+            "platform": "esp32-s3"
+          },
+          "frameos_version": "2026.12.1",
+          "pending_command_types": [
+            "notify_update_available"
+          ]
+        },
+        {
+          "id": "current",
+          "name": "current",
+          "managed_by": "cloud",
+          "status": "active",
+          "connected": true,
+          "hardware": {
+            "platform": "esp32-s3"
+          },
+          "frameos_version": "2026.12.3"
+        },
+        {
+          "id": "asleep",
+          "name": "asleep",
+          "managed_by": "cloud",
+          "status": "active",
+          "connected": false,
+          "hardware": {
+            "platform": "esp32-s3"
+          },
+          "frameos_version": "2026.12.1",
+          "last_seen_at": "2026-12-14T06:00:00Z"
+        },
+        {
+          "id": "virtual",
+          "name": "virtual",
+          "managed_by": "cloud",
+          "status": "active",
+          "connected": true,
+          "hardware": {
+            "platform": "virtual"
+          },
+          "frameos_version": "2026.12.1"
+        },
+        {
+          "id": "pi",
+          "name": "pi",
+          "managed_by": "cloud",
+          "status": "active",
+          "connected": true,
+          "hardware": {
+            "platform": "buildroot"
+          },
+          "frameos_version": "2026.12.1"
+        }
+      ],
+      "expect": {
+        "ids": [
+          "behind",
+          "pi"
+        ],
+        "title": "Update 2 active frames to FrameOS 2026.12.3"
+      }
+    },
+    {
+      "name": "one",
+      "plane": "cloud",
+      "stops": [],
+      "frames": [
+        {
+          "id": "behind",
+          "name": "behind",
+          "managed_by": "cloud",
+          "status": "active",
+          "connected": true,
+          "hardware": {
+            "platform": "esp32-s3"
+          },
+          "frameos_version": "2026.12.1"
+        }
+      ],
+      "expect": {
+        "ids": [
+          "behind"
+        ],
+        "title": "Update 1 active frame to FrameOS 2026.12.3"
+      }
+    },
+    {
+      "name": "a required release comes first on some",
+      "plane": "cloud",
+      "stops": [
+        {
+          "version": "2026.12.2",
+          "components": [
+            "esp32"
+          ],
+          "reason": "Moves the state partition."
+        }
+      ],
+      "frames": [
+        {
+          "id": "board",
+          "name": "board",
+          "managed_by": "cloud",
+          "status": "active",
+          "connected": true,
+          "hardware": {
+            "platform": "esp32-s3"
+          },
+          "frameos_version": "2026.12.1"
+        },
+        {
+          "id": "pi",
+          "name": "pi",
+          "managed_by": "cloud",
+          "status": "active",
+          "connected": true,
+          "hardware": {
+            "platform": "buildroot"
+          },
+          "frameos_version": "2026.12.1"
+        }
+      ],
+      "expect": {
+        "ids": [
+          "board",
+          "pi"
+        ],
+        "title": "Update 2 active frames to FrameOS 2026.12.3 (1 to FrameOS 2026.12.2 first)"
+      }
+    },
+    {
+      "name": "a required release comes first on all",
+      "plane": "cloud",
+      "stops": [
+        {
+          "version": "2026.12.2",
+          "components": [
+            "esp32"
+          ],
+          "reason": "Moves the state partition."
+        }
+      ],
+      "frames": [
+        {
+          "id": "board",
+          "name": "board",
+          "managed_by": "cloud",
+          "status": "active",
+          "connected": true,
+          "hardware": {
+            "platform": "esp32-s3"
+          },
+          "frameos_version": "2026.12.1"
+        }
+      ],
+      "expect": {
+        "ids": [
+          "board"
+        ],
+        "title": "Update 1 active frame to FrameOS 2026.12.3 (all to FrameOS 2026.12.2 first)"
+      }
+    },
+    {
+      "name": "a backend's, to the version it deploys",
+      "plane": "backend",
+      "stops": [],
+      "frames": [
+        {
+          "id": 1,
+          "name": "Frame 1",
+          "mode": "rpios",
+          "status": "ready",
+          "active_connections": 1,
+          "last_successful_deploy": {
+            "frameos_version": "2026.12.1"
+          }
+        },
+        {
+          "id": 2,
+          "name": "Frame 2",
+          "mode": "buildroot",
+          "status": "ready",
+          "active_connections": 1,
+          "last_successful_deploy": {
+            "frameos_version": "2026.12.1"
+          },
+          "ssh_pass": "",
+          "ssh_keys": [],
+          "buildroot": {
+            "adopted": true
+          }
+        },
+        {
+          "id": 3,
+          "name": "Frame 3",
+          "mode": "embedded",
+          "status": "ready",
+          "active_connections": 1,
+          "last_successful_deploy": {
+            "frameos_version": "2026.12.1"
+          },
+          "embedded": {
+            "platform": "pico-2w"
+          }
+        },
+        {
+          "id": 4,
+          "name": "Frame 4",
+          "mode": "rpios",
+          "status": "ready",
+          "active_connections": 1,
+          "last_successful_deploy": {
+            "frameos_version": "2026.12.2"
+          }
+        }
+      ],
+      "expect": {
+        "ids": [
+          "1",
+          "2"
+        ],
+        "title": "Update 2 active frames to FrameOS 2026.12.2"
+      }
+    }
+  ]
+}

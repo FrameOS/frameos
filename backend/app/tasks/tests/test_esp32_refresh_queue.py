@@ -79,8 +79,20 @@ def test_nothing_talks_to_the_panel_while_a_picture_is_owed():
         "fos_display_blit refreshes in place without waiting for the refresh task"
     )
     # A deep sleep and a restart wait for the refresh too.
-    assert "refresh_shutdown()" in functions["fos_display_before_restart"]
-    assert "fos_on_restart(fos_display_before_restart)" in (ESP32_DIR / "main" / "main.c").read_text()
+    # (the restart for the one running alone: the queue is closed first).
+    before_restart = functions["fos_display_before_restart"]
+    assert before_restart.index("fos_refresh_queue_close(") < before_restart.index("refresh_shutdown()")
+    assert "fos_on_restart(fos_client_before_restart)" in (ESP32_DIR / "main" / "main.c").read_text()
+
+
+def test_a_picture_a_restart_drops_is_not_taken_for_the_one_on_the_glass():
+    """The panel's hash is saved when a picture is handed over. Kept for one the
+    restart dropped, the boot's first render of the same picture would skip
+    its refresh as unchanged, the older picture still on the glass."""
+    functions = _functions((ESP32_DIR / "main" / "fos_client.c").read_text())
+    assert "if (fos_display_before_restart()) erase_display_state();" in functions["fos_client_before_restart"]
+    save = functions["save_display_state"]
+    assert save.index("fos_display_restarting()") < save.index("nvs_set_blob(")
 
 
 @pytest.mark.skipif(shutil.which("cc") is None, reason="no C compiler on PATH")
