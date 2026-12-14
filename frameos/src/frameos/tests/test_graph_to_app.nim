@@ -742,3 +742,41 @@ suite "an app that several nodes run":
     # Both cells drew: the left bar is red, the right one green.
     check a.images[0][10, 30] == rgba(255, 0, 0, 255)
     check a.images[0][110, 30] == rgba(0, 255, 0, 255)
+
+suite "a folder's pictures at random":
+  test "a frame that starts anew at each one goes on in its round":
+    # A board that deep sleeps between pictures has the scene's state alone:
+    # every picture once a round still, and no round opens with the picture
+    # just shown (data/localImage's rounds, the same numbers in the state key).
+    var item: JsonNode
+    for other in fixtures["written"]:
+      if other["name"].getStr() == "a folder's pictures at random: every one once a round": item = withFiles(other)
+    defer: removeDir(filesRoot)
+    check not item.isNil
+    let graph = item["scene"].copy()
+    for node in graph["nodes"]:
+      if node["data"]{"keyword"}.getStr() == "data/localImage":
+        node["data"]["config"]["counterStateKey"] = %"counter"
+        node["data"]["config"]["metadataStateKey"] = %"photo"
+    graph["fields"] = %*[{"name": "counter", "type": "integer", "value": 0}]
+    let app = graphToApp(graph)["scene"]
+    var
+      counter = %0
+      before = ""
+    for round in 1 .. 4:
+      var seen: seq[string]
+      for index in 0 ..< 4:
+        app["fields"][0]["value"] = counter
+        let woken = run(app, testConfig(120, 80, filesRoot / "assets"), %*[{"event": "render"}])
+        check errors(woken.log) == newSeq[string]()
+        let photo = woken.states[^1]["photo"]
+        let name = photo["filename"].getStr()
+        check name notin seen
+        check name != before
+        check photo["index"].getInt() == index
+        check photo["total"].getInt() == 4
+        seen.add name
+        before = name
+        counter = woken.states[^1]["counter"]
+        # A seed and a key: more than an ESP32's int holds.
+        check counter.getBiggestInt() > int64(high(int32))

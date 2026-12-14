@@ -2,7 +2,7 @@
 
 A scene is one app (`"app": "<key>"`, [scene-apps.md](scene-apps.md)). A
 scene of nodes and edges is how scenes were made before that, and how the
-editor still draws one, but since 2026.12.3 **no runtime runs a graph**: the
+editor still draws one, but since 2026.12.4 **no runtime runs a graph**: the
 compiler that made a program of one, its natives, the planner, the node
 cache and the built-in Nim apps that only a graph ran are out of the tree
 ("What went"). `graphToApp(scene)` writes a graph as the scene it has to be
@@ -46,7 +46,7 @@ const { scene, problems, notes } = graphToApp(graph)
 What it reads of an edge, the order inputs are set in, a code node's
 arguments and what the seven small built-in apps do were the rules of the
 compiler that ran graphs (`scene_compiler.nim`, in the tree until
-2026.12.3). The two were held together by running every graph both ways
+2026.12.4). The two were held together by running every graph both ways
 while there were two; what holds the converter since is the record of that
 (Tests).
 
@@ -323,15 +323,21 @@ files the node made) and `frameos.loadAssetImage` decodes the photo: its
 color profile applied, straight into its room under the image node's
 placement, all twelve the node took. Around them, the node's own rules:
 
-- **The order.** By name whatever its case, or at random: a round dealt
-  from a number the helper keeps, every picture once before any comes
-  again, dealt anew when the folder holds other pictures. The search is of
-  a picture's name from the folder, in lower case.
+- **The order.** By name whatever its case, or at random: in rounds, every
+  picture once before any comes again, each round in an order of its own
+  that does not open with the picture just shown. A round has a seed, the
+  seed gives each name a key, and the pictures show by rising key, so one
+  that comes or goes moves no other. The search is of a picture's name from
+  the folder, in lower case.
 - **Where it is** is remembered (`frameos.remember`), so it outlives the
   interpreter: the next picture is the one after the picture shown last
   while that is still there, else the counter's, which a new folder or
-  search starts again (from the node's state key, by name). The counter and
-  the photo's metadata (`path`, `filename`, `index`, `total`, `width`,
+  search starts again from the node's state key. At random the counter is the
+  place in the round, the seed and the key shown last as one number: a frame
+  that deep sleeps between pictures starts anew at each one and goes on in
+  the round its state key says, and a new folder or search starts a new
+  round. The numbers are the node's own, so a scene converted in the middle
+  of a round stays in it. The counter and the photo's metadata (`path`, `filename`, `index`, `total`, `width`,
   `height`, `exif`, `exifSummary`) go into the state under the node's keys.
 - **The same picture again.** A node whose cache still wants its picture
   gets the one it showed (`again` from `G.cached`: the program's
@@ -578,7 +584,7 @@ render.
 
 ## What differs
 
-What a graph did on the runtime that ran it (FrameOS before 2026.12.3: "the
+What a graph did on the runtime that ran it (FrameOS before 2026.12.4: "the
 graph", "the program" below) and what its app does. The two were measured
 side by side until the graph's runtime left; the numbers are from then.
 
@@ -1048,7 +1054,7 @@ decided per runtime ([retired-apps.md](retired-apps.md)):
   version, receives each graph as the app `graphToApp` writes from it;
 - an older runtime receives the graph, which it runs;
 - a graph the converter refuses goes as the graph to both. A runtime from
-  2026.12.3 on does not start it, and says which node has no way to be
+  2026.12.4 on does not start it, and says which node has no way to be
   written ("A graph that starts").
 
 Where:
@@ -1079,10 +1085,10 @@ Where:
   failed is not asked again for five minutes: the callers are requests).
   The frame then writes it itself, with the same file ("Written on a
   frame"): such a backend goes on working, and so does one from before
-  2026.12.3, which converts nothing. What it costs is the frame's time and
+  2026.12.4, which converts nothing. What it costs is the frame's time and
   memory where it was the plane's.
 - **The store, for a frame with no plane**: such a frame installs a scene
-  from `GET /api/store/scenes/<id>/scenes.json` itself. From 2026.12.3 it
+  from `GET /api/store/scenes/<id>/scenes.json` itself. From 2026.12.4 it
   says which runtime it is (`?runtime=<version>`: `scene_store_linux.nim`,
   the ESP32's `fos_store.c`) and gets what a plane would send it, a scene
   that is one app as it is written and a graph as its app. A caller that
@@ -1155,7 +1161,7 @@ no plane wrote for it: deployed before its plane converted, pushed by a
 plane that does not convert, installed from the store by an older runtime,
 saved on its own admin page. It writes those itself, with the same file,
 and since no runtime runs a graph that is how they run at all: an update
-to 2026.12.3 finds a frame's graphs and writes them, with no step for its
+to 2026.12.4 finds a frame's graphs and writes them, with no step for its
 owner and no required stop ([upgrade-stops.md](upgrade-stops.md)).
 
 **The converter in the runtime.** `prepare_assets.py` puts
@@ -1386,7 +1392,7 @@ reason phrase).
 
 ## What went
 
-With 2026.12.3 the graph's runtime is out of the tree, on every host
+With 2026.12.4 the graph's runtime is out of the tree, on every host
 (`docs/greenfield.md` step 1.7):
 
 - the compiler and what it compiled to: `scene_compiler.nim`, the program

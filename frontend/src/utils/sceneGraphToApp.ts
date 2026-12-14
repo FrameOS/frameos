@@ -15,7 +15,7 @@
 // decorators. It is the only copy of what a graph means: what an edge is, the
 // order inputs are set in and what each built-in node does were the rules of
 // the runtime's scene compiler (scene_compiler.nim, "the program" in the
-// comments below), which left in FrameOS 2026.12.3, held to this file until
+// comments below), which left in FrameOS 2026.12.4, held to this file until
 // then by rendering every graph both ways. docs/graph-to-app-fixtures.json
 // and docs/graph-to-app-held.json hold it now.
 
@@ -1051,7 +1051,7 @@ export const download = (id, fit, c) => {
   localImage: {
     needs: ['frameosForP', 'read', 'errorPicture'],
     code: `// Local Image: the pictures of a folder of the frame, one each time it is
-// asked, by name or dealt at random (every picture once a round), the node's
+// asked, by name or at random (every picture once a round), the node's
 // counter and the photo's metadata in the scene's state. The folder is listed
 // and the photo decoded by the calls the app was: frameos.listAssets (the same
 // walk past hidden and junk files) and loadAssetImage (the photo's color
@@ -1063,20 +1063,53 @@ export const download = (id, fit, c) => {
 const KINDS = '.jpg.jpeg.png.gif.bmp.webp.svg.'
 const INTO =
   ' cover contain stretch center top-left top-center top-right center-left center-right bottom-left bottom-center bottom-right '
-// The list dealt out by a number: the same order for the same number.
-const dealt = (list, seed) => {
-  const out = list.slice()
-  let a = seed >>> 0
-  for (let i = out.length - 1; i > 0; i--) {
-    a = (a + 0x6d2b79f5) >>> 0
-    let t = Math.imul(a ^ (a >>> 15), a | 1)
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-    const j = ((t ^ (t >>> 14)) >>> 0) % (i + 1)
-    const swap = out[i]
-    out[i] = out[j]
-    out[j] = swap
+// Random order goes in rounds. A round has a seed, the seed gives every name
+// a key, and the round shows the pictures by rising key: where it is is one
+// number, the seed and the key shown last, which the node's state key keeps
+// through a restart and a deep sleep (the node's own numbers, so a frame goes
+// on in the round it was in). The picture after \`place\`, how many of its
+// round came before it, and the place to keep; past the last one, and for a
+// place that is none, a new round, and not with the picture just shown.
+const KEYS = 0x100000000
+const SEEDS = 0x200000 // 53 bits with the key: what a number holds exactly
+const mixed = (v) => {
+  v = Math.imul(v ^ (v >>> 16), 0x85ebca6b)
+  v = Math.imul(v ^ (v >>> 13), 0xc2b2ae35)
+  return (v ^ (v >>> 16)) >>> 0
+}
+const drawn = (names, place) => {
+  let seed = place > 0 && place < KEYS * SEEDS ? Math.floor(place / KEYS) : 0
+  let last = seed ? place % KEYS : 0
+  let shown = -1
+  let next = { at: 0, before: 0, place: 0 }
+  for (let tries = 0; tries < 17; tries++) {
+    if (seed) {
+      let at = -1
+      let before = 0
+      let lowest = KEYS
+      const start = mixed(seed)
+      for (let i = 0; i < names.length; i++) {
+        const name = names[i]
+        let key = start
+        for (let j = 0; j < name.length; j++) key = Math.imul(key ^ name.charCodeAt(j), 16777619)
+        key = mixed(key) || 1
+        if (key <= last) {
+          before++
+          if (key == last) shown = i
+        } else if (key < lowest) {
+          at = i
+          lowest = key
+        }
+      }
+      if (at >= 0) {
+        next = { at, before, place: seed * KEYS + lowest }
+        if (last || at != shown || names.length == 1) return next
+      }
+    }
+    seed = 1 + Math.floor(Math.random() * (SEEDS - 1))
+    last = 0
   }
-  return out
+  return next
 }
 export const localImage = (id, fit, c, again) => {
   const path = read(c.path, 's', '')
@@ -1118,45 +1151,55 @@ export const localImage = (id, fit, c, again) => {
   }
   const n = files.length
   if (!n) return none()
-  // Where the node is: after the picture it showed last while that is still
-  // there, else at its counter, which a new folder or search starts again
-  // (by name from the state key, when it has one).
-  let m = api.recall('/local/' + id)
+  // Where the node is. By name: after the picture it showed last while that is
+  // still there, else at its counter. At random: after its place in the round.
+  // Both start at the state key when the node has one; a new folder or search
+  // reads the counter again, and starts a new round.
+  const key = '/local/' + id
+  let m = api.recall(key)
   if (!m || m.path !== path || m.search !== search)
-    m = { path, search, counter: !random && counterKey ? Math.trunc(+app.state[counterKey]) || 0 : 0 }
-  if (random) {
-    // Dealt anew when the folder holds other pictures than the round was dealt from.
-    const mark = n + ':' + files[0] + ':' + files[n - 1]
-    if (m.mark !== mark) {
-      m.mark = mark
-      m.seed = Math.floor(Math.random() * 0x100000000)
-    }
-    files = dealt(files, m.seed)
-  } else {
+    m = { path, search, counter: counterKey && !(m && random) ? Math.trunc(+app.state[counterKey]) || 0 : 0 }
+  if (!random)
     // By name whatever its case, as a file browser lists them.
     files = files
       .map((f) => [f.toLowerCase(), f])
       .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0))
       .map((p) => p[1])
-  }
   const last = m.file == null ? -1 : files.indexOf(m.file)
   const same = (again || context.repainting) && last >= 0
-  let at = same ? last : last >= 0 ? (last + 1) % n : (((m.counter | 0) % n) + n) % n
+  // A file with nothing in it is no picture: the next one.
+  const empty = (at) => !(api.assetSize(files[at], where) > 0)
+  let at = last
+  let index = last
+  let tries = 0
   if (!same) {
-    // A file with nothing in it is no picture: the next one.
-    let tries = 0
-    while (!(api.assetSize(files[at], where) > 0)) {
-      if (++tries >= n) return none()
-      at = (at + 1) % n
+    if (random) {
+      const names = files.map((f) => f.slice(from))
+      do {
+        if (tries++ >= 2 * n) return none()
+        const next = drawn(names, m.counter)
+        at = next.at
+        index = next.before
+        m.counter = next.place
+      } while (empty(at))
+    } else {
+      // A place in a round of random order is no counter.
+      const counter = m.counter < KEYS / 2 ? m.counter | 0 : 0
+      at = last >= 0 ? (last + 1) % n : ((counter % n) + n) % n
+      while (empty(at)) {
+        if (++tries >= n) return none()
+        at = (at + 1) % n
+      }
+      index = at
+      m.counter = (at + 1) % n
     }
-    m.counter = (at + 1) % n
     if (counterKey) api.setState(counterKey, m.counter)
     api.log('Loading image: ' + whole(files[at]))
   }
   const file = files[at]
   // It moves on before the picture is read: one that cannot be read does not stall the node.
   m.file = file
-  api.remember('/local/' + id, m)
+  api.remember(key, m)
   const was = fitNow
   const keepsNow = keeping
   fitNow = INTO.indexOf(' ' + fit + ' ') >= 0 ? fit : ''
@@ -1179,7 +1222,7 @@ export const localImage = (id, fit, c, again) => {
     const meta = {
       path: whole(file),
       filename: file.slice(from),
-      index: at,
+      index,
       total: n,
       width: inRoom ? Math.round(W * s) : v.width,
       height: inRoom ? Math.round(H * s) : v.height,
