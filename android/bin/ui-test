@@ -20,12 +20,17 @@ export ANDROID_SERIAL="emulator-$port"
 image="system-images;android-$api;default;x86_64"
 [[ "$(uname -m)" == arm64 || "$(uname -m)" == aarch64 ]] && image="system-images;android-$api;default;arm64-v8a"
 
+# Devices of this script's own, apart from Android Studio's. Said outright:
+# avdmanager and the emulator do not agree on a default where XDG_CONFIG_HOME
+# is set (GitHub's runners).
+export ANDROID_AVD_HOME="$PWD/build/avd"
+mkdir -p "$ANDROID_AVD_HOME" shots
+
 "$tools/sdkmanager" --install emulator platform-tools "$image" >/dev/null
 echo no | "$tools/avdmanager" create avd --force --name "$name" --package "$image" --device pixel_5 >/dev/null
 
 adb="$ANDROID_HOME/platform-tools/adb"
 log="build/emulator-$api.log"
-mkdir -p build shots
 "$ANDROID_HOME/emulator/emulator" -avd "$name" -port "$port" -no-window -no-audio -no-boot-anim -no-snapshot \
   -gpu swiftshader_indirect >"$log" 2>&1 &
 emulator=$!
