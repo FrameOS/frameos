@@ -147,7 +147,7 @@ function runsDiagramsAsApps(frameosVersion: string | null | undefined): boolean 
   const runs = numbers(frameosVersion ?? '')
   const first = numbers(SCENE_APP_FIRST_RUNTIME)
   const differs = first.findIndex((part, index) => runs[index] !== part)
-  return runs.length < 3 || differs < 0 || runs[differs] > first[differs]
+  return runs.length < 3 || differs < 0 || (runs[differs] ?? 0) > (first[differs] ?? 0)
 }
 
 /**
@@ -174,7 +174,9 @@ function diagramNodeOfStack(scene: FrameScene, stack: unknown): string | null {
   }
   // A folder is named after its app's keyword, `_2` on when a second node has a module of its own.
   const plain = (text: string): string => text.replace(/[^A-Za-z0-9]/g, '').toLowerCase()
-  const runs = own.filter((node) => [folder, folder.replace(/_\d+$/, '')].some((name) => plain(name) === plain(keywordOf(node))))
+  const runs = own.filter((node) =>
+    [folder, folder.replace(/_\d+$/, '')].some((name) => plain(name) === plain(keywordOf(node)))
+  )
   return runs.length === 1 ? runs[0].id : null
 }
 
@@ -217,8 +219,8 @@ export function runtimeNodeErrorsByNodeId(
       explicitNodeId && nodeIds.has(explicitNodeId)
         ? explicitNodeId
         : ranAsApp
-        ? diagramNodeOfStack(scene, payload.stack)
-        : fallbackNodeId
+          ? diagramNodeOfStack(scene, payload.stack)
+          : fallbackNodeId
     if (!nodeId || !nodeIds.has(nodeId) || errors[nodeId]) {
       continue
     }
