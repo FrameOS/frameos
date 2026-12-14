@@ -1670,6 +1670,14 @@
   first runtime with every bridge call the port makes (2026.10.13 for
   `remember`, `app.frame.embedded`, `fetchImage` `exif`).
 
+- **An app on its way out with no replacement is `deprecated`**: a string in its
+  config.json saying what to use instead. Every list that offers apps leaves
+  it out (`offeredApps` in the SPA, `offered_apps` in the backend, the cloud's
+  `searchApps`), and the catalog keeps it, so a scene that has it loads, edits
+  and runs. A new list of apps to pick from goes through one of those.
+  `data/chromiumScreenshot` is the first (docs/web-page-on-a-frame.md is what
+  to do instead).
+
 ## Per-photo colour profiles: `docs/asset-color-profiles.md` is the contract
 
 - A photo may carry a `<image>.frameos.json` sidecar (exposure, white point,
