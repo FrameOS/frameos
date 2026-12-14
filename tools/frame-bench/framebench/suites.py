@@ -16,10 +16,11 @@ from pathlib import Path
 
 from .console import parse_payload_json, Console
 from .linux import open_console
-from .parse import RENDER_DONE, RENDER_FAILED, event, stats, summarize
+from .parse import RENDER_DONE, RENDER_FAILED, event, of_render, stats, summarize
 
 ANIMATION_MIN_FPS_RATIO = 0.8   # an animation below 80 % of its scene's target rate is `slow`
-WARM_SLOW_MS = 10_000           # a warm render above this is `slow` anywhere
+WARM_SLOW_MS = 10_000           # a warm render above this is `slow` anywhere (`drawing_ms` on a slow panel)
+RESTART_SLOW_MS = 15_000        # taking a setting that restarts the board, the panel's own refresh apart
 SWITCH_SLOW_MS = 5_000          # a switch (excluding the panel refresh) above this is `slow`
 LOW_PSRAM = 1_000_000           # free PSRAM below this after a render is a `note`
 
@@ -106,6 +107,17 @@ def render_timeout(frame):
     return 90 + 3 * frame.get('refresh_s', 30)
 
 
+def drawing_ms(frame, r):
+    """What a render is judged by: to its `done`, but on a slow panel what the
+    scene and the packing took. A 13.3" Spectra draws in the buffer its last
+    refresh still reads, so `done` holds up to 28 s of waiting for the glass:
+    eleven of the E1004's scenes were `slow` in every run, the same eleven
+    (7 to 10 s of drawing, 2026-12-14)."""
+    if frame.get('refresh_s', 0) >= SLOW_PANEL_S and r.get('render_ms') is not None:
+        return r['render_ms'] + (r.get('pack_ms') or 0)
+    return r.get('done_ms')
+
+
 def incidents_since(con, t0, where):
     out = []
     for inc in con.incidents:
@@ -147,6 +159,7 @@ def wait_render(con, timeout):
     return con.wait_for(lambda x: bool(RENDER_DONE.match(x) or RENDER_FAILED.match(x)), timeout)
 
 
+RESTARTING = re.compile(r'"event":"settings:sync".*"detail":"restarting"')
 ASKED = re.compile(r'"event":"render:scene".*"reason":"asked","count":(\d+)')
 ASKED_GRACE_S = 3.0  # after the first render to end, how long the one asked for may take to start
 
@@ -216,6 +229,22 @@ def wait_requested_render(con, frame, timeout):
             return t, x, lines[:i + 1]
     t, x, got = con.wait_for(ends, max(1.0, deadline - time.time()))
     return t, x, lines + got
+
+
+def requested_render(con, frame, timeout):
+    """`wait_requested_render`, summarized: (t, line, window), the window's
+    renders the one asked for alone. A scene that draws again at once had
+    that render's line read for it (a window on a desktop: 73 ms for 2490).
+    A firmware that does not say which was asked for may print the render's
+    `render:done` event after its `done` line: three seconds for it."""
+    t, line, got = wait_requested_render(con, frame, timeout)
+    m = RENDER_DONE.match(line or '') or RENDER_FAILED.match(line or '')
+    n = int(m.group(1)) if m else None
+    w = summarize(got)
+    if not getattr(con, 'says_asked', False) or not any(e['n'] == n for e in w['events_done']):
+        _, _, tail = con.wait_for(lambda x: x.startswith('{"event":"render:done"'), 3)
+        w = summarize(got + tail)
+    return t, line, of_render(w, n) if n is not None else w
 
 
 def wait_scene_render(con, timeout, shows):
@@ -441,9 +470,7 @@ def suite_scenes(ctx, frame, scene_filter=None):
                 con.drain()
                 t_cmd = time.time()
                 con.send('render')
-                t_done, line, got = wait_requested_render(con, frame, render_timeout(frame))
-                _, _, tail = con.wait_for(lambda x: x.startswith('{"event":"render:done"'), 3)
-                w = summarize(got + tail)
+                t_done, line, w = requested_render(con, frame, render_timeout(frame))
                 r = w['renders'][-1] if w['renders'] else {}
                 ev = w['events_done'][-1] if w['events_done'] else {}
                 warm.append({'wall_ms': round((t_done - t_cmd) * 1000) if t_done else None,
@@ -457,8 +484,9 @@ def suite_scenes(ctx, frame, scene_filter=None):
                     break
         entry['warm'] = warm
         entry['warm_stats'] = stats([x['done_ms'] for x in warm])
-        if entry['warm_stats'] and entry['warm_stats']['median'] > WARM_SLOW_MS:
-            issues.append(issue('slow', 'render_slow', where, f"warm render median {entry['warm_stats']['median']} ms"))
+        drawing = stats([drawing_ms(frame, x) for x in warm])
+        if drawing and drawing['median'] > WARM_SLOW_MS:
+            issues.append(issue('slow', 'render_slow', where, f"warm render median {drawing['median']} ms"))
         # The fastest path: an LCD draws in its back buffer (`in place`). On a
         # Linux frame `in place` is the framebuffer's depth (linux.py: a
         # 16 bpp one has the RGB565 panel canvas, panel_canvas.nim), not a
@@ -1318,7 +1346,14 @@ def _asked_restart(con, frame, t, where, rotate=None):
     the runtime up at the rotation asked for, and a picture after. A panic, a
     watchdog or a second boot is the crash a person saw as "it crashed, and
     came back rotated ten seconds later" (the reTerminal Sticky, 2026-11-22).
-    Returns (measurements, issues); the asked-for boot leaves `con.boots`."""
+    Returns (measurements, issues); the asked-for boot leaves `con.boots`.
+
+    `restart_ms` runs from the ask, and a pushed setting waits for the board's
+    next check-in, up to half a minute (the SenseCAP's 35.5 s, 2026-12-14:
+    32.5 of them that). What is judged is `held_ms`, from the line that says
+    the setting was taken to the boot, with one refresh of the panel allowed:
+    it must end before the chip goes. Two of them is a finding (the E1002
+    waited for the picture queued behind it too, 48 s)."""
     issues = []
     # A Linux frame takes a pushed setting by reloading its config, or by a
     # restart (linux.py): either is the apply asked for.
@@ -1339,12 +1374,17 @@ def _asked_restart(con, frame, t, where, rotate=None):
     out = {'restart_ms': round((t_boot - t) * 1000), 'to_render_ms': round((t_done - t) * 1000) if t_done else None,
            'wake': causes[-1] if causes else None, 'rotate': turned[-1] if turned else None, 'boots': len(boots),
            'notice': notices[-1] if notices else None}
+    taken = next((lt for lt, x in list(con.history) if t <= lt <= t_boot and RESTARTING.search(x)), None)
+    if taken is not None:
+        out['held_ms'] = round((t_boot - taken) * 1000)
     if linux:
         out['applied_by'] = 'restart' if '"event":"bootup"' in (line or '') else 'reload'
     if notices and notices[-1] not in ('ok', 'ESP_OK'):
         issues.append(issue('note', 'restart_notice', where, f'the restart notice was not drawn: {notices[-1]}'))
-    if out['restart_ms'] > 25000:
-        issues.append(issue('slow', 'restart_slow', where, f"{out['restart_ms']} ms from the ask to the boot"))
+    held = out.get('held_ms', out['restart_ms'])
+    if held > RESTART_SLOW_MS + frame.get('refresh_s', 0) * 1000:
+        issues.append(issue('slow', 'restart_slow', where, f"{held} ms from the setting taken to the boot"
+                            if 'held_ms' in out else f'{held} ms from the ask to the boot'))
     issues += [i for i in incidents_since(con, t, where) if i['kind'] not in ('reboot', 'ota_mid_run')]
     if any(c not in (None, 'restart') for c in causes):
         issues.append(issue('crash', 'restart_cause', where, f"woke by {', '.join(str(c) for c in causes)}, not the restart asked for"))
@@ -1607,9 +1647,11 @@ def suite_code(ctx, frame, opens=None):
                 line = done_line or line
             w = summarize(got)
             ev = w['events_done'][-1] if w['events_done'] else {}
+            r = w['renders'][-1] if w['renders'] else {}
             entry = {'scene': target.get('name') if target else None, **(_scene_kinds(target) if target else {}),
                      'wall_ms': round((t_done - t0) * 1000) if t_done else None,
                      'done_ms': w['done'][-1]['ms'] if w['done'] else None,
+                     'render_ms': r.get('ms'), 'pack_ms': r.get('pack_ms'),
                      'scene_shown': ev.get('sceneId'), 'freePsram': ev.get('freePsram')}
             if not t_done:
                 shown = (w['events_done'][-1] if w['events_done'] else {}).get('sceneId')
@@ -1642,8 +1684,8 @@ def suite_code(ctx, frame, opens=None):
                         entry['image_error'] = str(exc)[:120]
             if entry['wall_ms'] and entry['done_ms'] is not None and entry['wall_ms'] - entry['done_ms'] > SWITCH_SLOW_MS:
                 issues.append(issue('slow', 'code_open_wait', where, f"{entry['wall_ms']} ms for a {entry['done_ms']} ms render"))
-            if (entry['done_ms'] or 0) > WARM_SLOW_MS:
-                issues.append(issue('slow', 'code_render_slow', where, f"the editor rendered in {entry['done_ms']} ms"))
+            if (drawing_ms(frame, entry) or 0) > WARM_SLOW_MS:
+                issues.append(issue('slow', 'code_render_slow', where, f"the editor rendered in {drawing_ms(frame, entry)} ms"))
             results.append(entry)
         issues += incidents_since(con, t_suite, 'code')
     finally:

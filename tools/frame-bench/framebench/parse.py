@@ -118,7 +118,7 @@ def summarize(lines) -> dict:
         if ev:
             name = ev.get('event', '')
             if name == 'render:done':
-                r['events_done'].append({'t': t, **{k: ev.get(k) for k in ('sceneId', 'sceneName', 'status', 'ms', 'freeHeap', 'freePsram', 'refresh', 'stage')}})
+                r['events_done'].append({'t': t, 'n': ev.get('count'), **{k: ev.get(k) for k in ('sceneId', 'sceneName', 'status', 'ms', 'freeHeap', 'freePsram', 'refresh', 'stage')}})
             elif name == 'render:animation':
                 r['animation'].append({'t': t, **ev})
             elif name == 'render:burst':
@@ -126,12 +126,19 @@ def summarize(lines) -> dict:
             elif name == 'metrics':
                 r['metrics'].append({'t': t, **ev})
             elif name == 'render:device':
-                r['device'].append({'t': t, **{k: ev.get(k) for k in ('status', 'refresh', 'reason', 'stage', 'ms')}})
+                r['device'].append({'t': t, 'n': ev.get('count'), **{k: ev.get(k) for k in ('status', 'refresh', 'reason', 'stage', 'ms')}})
             elif name in ('render:error',) or (ev.get('status') == 'error' and not name.startswith(('scenes:sync', 'settings:sync', 'ota:'))):
                 r['errors'].append({'t': t, **ev})
         elif text.startswith('E ('):
             r['errors'].append({'t': t, 'line': text[:300]})
     return r
+
+
+def of_render(w: dict, n: int) -> dict:
+    """A window (`summarize`) with only render #n's own lines: a scene may draw
+    again within the same window. A line that says no number (a Pi's) stays."""
+    own = ('renders', 'done', 'failed', 'events_done', 'device', 'started')
+    return {k: [x for x in v if x.get('n') in (None, n)] if k in own else v for k, v in w.items()}
 
 
 def stats(values):

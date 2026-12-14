@@ -243,6 +243,11 @@ existed is benched exactly like main. While it runs, the board's backend points
 at a closed port on the board (no pulls, and no over-the-air update to the
 backend's release halfway: a board on 2026.11.10 checks every 8.3 minutes);
 `~/.frameos-bench/isolated.json` keeps the real address until it is back.
+A layout chosen on the frame itself (its frame page) goes around every scene,
+the benchmark's too, so the suite takes it off first and puts it back after
+(`set layout`, a restart each; note `frame_layout`): the Advance 7.0" was
+scored as a window of Windows 98 until 2026.12.3, which is no score to compare
+with a later one.
 
 A build is known by its image's ELF sha, never by the version it prints:
 `bench.py sizes --elf <tag>` records each release's sha, so a run on a bench
@@ -301,7 +306,10 @@ Exit code 2 means a `crash` or `fail` issue.
 
 Issue severities: `crash` (panic, abort, watchdog, brownout, reboot, OOM),
 `fail` (didn't work), `slow` (a number out of line or a slower path),
-`note` (worth knowing). Thresholds are at the top of `suites.py`.
+`note` (worth knowing). Thresholds are at the top of `suites.py`. A panel of 20 s
+or more a refresh is judged by what a render drew, not by its wait for the glass
+(`drawing_ms`), and a restart by the time from the setting taken to the boot with
+one refresh allowed (`held_ms`), not by the wait for the board's next check-in.
 
 ## The UX bench (no boards needed)
 
