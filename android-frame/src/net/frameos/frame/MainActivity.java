@@ -31,6 +31,7 @@ import android.os.MemoryFile;
 import android.provider.Settings;
 import android.system.Os;
 import android.util.Log;
+import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.OrientationEventListener;
 import android.view.View;
@@ -39,7 +40,6 @@ import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.Toast;
 
-import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
@@ -59,6 +59,7 @@ import java.nio.MappedByteBuffer;
 import java.nio.channels.FileChannel;
 import java.security.SecureRandom;
 import java.util.Calendar;
+import java.util.List;
 
 /**
  * The panel half of the FrameOS Android frame: the picture the driver
@@ -153,6 +154,9 @@ public class MainActivity extends Activity {
     private Runnable rotateRunnable;
     private volatile int pendingRotate = -1;
     private volatile String sessionCookie;
+    private volatile long loginRefusedAt = -LOGIN_PAUSE_MS;
+    private static final long LOGIN_PAUSE_MS = 60_000;
+    private String frameId;
     private final Object rotateLock = new Object();
     private volatile int retrySeconds = 3;
     // Back twice in a row leaves the app when it is not the home screen.
@@ -164,7 +168,8 @@ public class MainActivity extends Activity {
     static final String ADMIN_USER = "admin";
     /** The password the first prototype wrote into every frame. */
     static final String DEFAULT_PASSWORD = "frameos";
-    private String adminPass;
+    private final Object adminPassLock = new Object();
+    private String adminPass;               // under adminPassLock
 
     // The panel's own settings (Panel.java). `rotate` is the one value that
     // must also reach the runtime: the scene is rendered at the turned size.
@@ -177,6 +182,7 @@ public class MainActivity extends Activity {
     private static final long ADMIN_HOLD_MS = 900;
     private SharedPreferences prefs;
     private int storedRotate = AUTO;
+    private Sheet sheet;    // the settings and what opens over them
     private Panel panel;
     // The night hours dim the panel to its lowest step, 1/255; the day
     // brightness stays the panel's slider. The task wakes once a minute to
@@ -227,7 +233,9 @@ public class MainActivity extends Activity {
         }
         view = new Frame(this);
         panel = new Panel(this);
-        panel.setVisibility(View.GONE);
+        sheet = new Sheet(this);
+        sheet.addView(panel, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         FrameLayout root = new FrameLayout(this) {
             @Override public boolean dispatchTouchEvent(MotionEvent event) {
                 return adminGesture(event) || super.dispatchTouchEvent(event);
@@ -236,7 +244,11 @@ public class MainActivity extends Activity {
         FrameLayout.LayoutParams fill = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT);
         root.addView(view, fill);
-        root.addView(panel, new FrameLayout.LayoutParams(fill));
+        // Centered: turned a quarter it is measured as wide as the window is
+        // tall (Sheet.setTurn), and the turn is about its middle.
+        root.addView(sheet, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT,
+                Gravity.CENTER));
         setContentView(root);
         root.setSystemUiVisibility(immersiveFlags());
         applyBrightness(brightness());
@@ -1240,7 +1252,7 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * A finger held still in the top-left corner for a moment: the panel. Read
+     * A finger held still in the picture's top-left corner for a moment: the panel. Read
      * before any child sees the event, so the same hold opens and closes it and
      * the picture never gets a tap meant for the panel. Nothing is consumed:
      * the touch still reaches the scene, and a hold over the panel's own rows
@@ -1250,8 +1262,8 @@ public class MainActivity extends Activity {
         int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
             cancelHold();
-            if (event.getPointerCount() != 1 || event.getX() >= ADMIN_CORNER
-                    || event.getY() >= ADMIN_CORNER) return false;
+            if (event.getPointerCount() != 1
+                    || !inAdminCorner(event.getX(), event.getY())) return false;
             holdX = event.getX();
             holdY = event.getY();
             holdTask = this::togglePanel;
@@ -1273,6 +1285,14 @@ public class MainActivity extends Activity {
         return false;
     }
 
+    /** Whether a point of the window is in the corner that is top left as the picture hangs. */
+    private boolean inAdminCorner(float x, float y) {
+        int turn = pictureTurn();
+        if (turn == 90 || turn == 180) x = view.getWidth() - 1 - x;
+        if (turn == 180 || turn == 270) y = view.getHeight() - 1 - y;
+        return x < ADMIN_CORNER && y < ADMIN_CORNER;
+    }
+
     private void cancelHold() {
         if (holdTask != null) {
             view.removeCallbacks(holdTask);
@@ -1283,16 +1303,142 @@ public class MainActivity extends Activity {
     // ------------------------------------------------------------- the panel
 
     void togglePanel() {
-        if (panel.getVisibility() == View.VISIBLE) hidePanel(); else showPanel();
+        if (sheet.isOpen()) hidePanel(); else showPanel();
+    }
+
+    /**
+     * How the picture hangs: the angle picked, or the sensor's, and before
+     * either (no sensor, or not settled yet) what the runtime drew it at. The
+     * window never turns, so the panel and its corner turn by this.
+     */
+    private int pictureTurn() {
+        int turn = storedRotate >= 0 ? storedRotate : deviceRotate;
+        return turn >= 0 ? turn : rotate;
     }
 
     void showPanel() {
+        sheet.setTurn(pictureTurn());
         panel.refresh();
-        panel.setVisibility(View.VISIBLE);
+        sheet.setVisibility(View.VISIBLE);
     }
 
     void hidePanel() {
-        panel.setVisibility(View.GONE);
+        sheet.closeOver();
+        sheet.setVisibility(View.GONE);
+    }
+
+    // ------------------------------------------------------------ the scenes
+
+    void openScenePicker() { sheet.showOver(new ScenePicker(this)); }
+
+    /** The page over the settings goes, and the settings are read again. */
+    void closeOver() {
+        if (sheet.closeOver()) panel.refresh();
+    }
+
+    // ------------------------------------------------------------- the cloud
+
+    void openCloudLink() { sheet.showOver(new CloudLink(this)); }
+
+    /** The settings were read while the link was still being let go. */
+    void cloudUnlinked() { panel.readScenes(); }
+
+    void cloudLinked() {
+        closeOver();
+        Toast.makeText(this, "Linked to FrameOS Cloud", Toast.LENGTH_LONG).show();
+    }
+
+    /**
+     * One of the runtime's cloud routes (server/routes/cloud_api_routes.nim):
+     * a POST with a body, a GET without. The runtime asks the cloud before it
+     * answers, hence the minute.
+     */
+    JSONObject cloudCall(String path, JSONObject body) throws Exception {
+        java.net.HttpURLConnection c = frameRequest(path, 60000);
+        // The address a browser would open this frame at: the runtime tells the
+        // cloud the Host of this request as where a sign-in comes back to.
+        String page = frameUrl();
+        if (!page.isEmpty()) c.setRequestProperty("Host", new java.net.URL(page).getAuthority());
+        if (body != null) {
+            c.setRequestMethod("POST");
+            c.setDoOutput(true);
+            c.setRequestProperty("Content-Type", "application/json");
+            c.getOutputStream().write(body.toString().getBytes("UTF-8"));
+        }
+        int code = answer(c);
+        if (code != 200) {
+            InputStream error = c.getErrorStream();
+            throw new Exception("http " + code + (error == null ? "" : " " + readAll(error)));
+        }
+        return new JSONObject(readAll(c.getInputStream()));
+    }
+
+    // ------------------------------------------------------ installing scenes
+
+    interface Say { void say(String message); }
+
+    private boolean installing;   // the UI thread's
+
+    /**
+     * Installs the scenes off the UI thread and then shows them: one by
+     * itself, several as the runtime's own list of every scene. `progress` and
+     * `failed` are called on the UI thread.
+     */
+    void installScenes(SceneStore.FrameState frame, List<SceneStore.Scene> picks, Say progress, Say failed) {
+        // Two at once would each save the frame's scenes without the other's.
+        if (installing) {
+            failed.say("The scenes picked before are still being installed.");
+            return;
+        }
+        installing = true;
+        new Thread(() -> {
+            try {
+                SceneStore.Installed installed = SceneStore.install(this, frame, picks,
+                        (done, total) -> runOnUiThread(() -> progress.say(done < total
+                                ? "Downloading " + (done + 1) + " of " + total + "..."
+                                : "Installing...")));
+                Log.i(TAG, "installed " + installed.sceneIds.size() + " scenes, " + installed.failed + " failed");
+                // The first one picked, and for several the list over it: what
+                // the runtime would start with by itself is any of them.
+                postFrame("/event/setCurrentScene",
+                        new JSONObject().put("sceneId", installed.sceneIds.get(0)).toString());
+                if (installed.sceneIds.size() > 1) postFrame("/event/sceneSwitcher", "{}");
+                runOnUiThread(() -> {
+                    installing = false;
+                    panel.installDone();
+                    hidePanel();
+                    if (installed.failed > 0) {
+                        Toast.makeText(this, installed.failed == 1 ? "1 scene could not be downloaded"
+                                : installed.failed + " scenes could not be downloaded", Toast.LENGTH_LONG).show();
+                    }
+                });
+            } catch (Exception e) {
+                Log.w(TAG, "install: " + e);
+                String why = e instanceof SceneStore.TooMany
+                        ? "Too many scenes were downloaded from here just now. Try again in 15 minutes."
+                        : "The scenes could not be installed. Check that this device is on Wi-Fi, then try again.";
+                runOnUiThread(() -> {
+                    installing = false;
+                    failed.say(why);
+                });
+            }
+        }, "frame-install").start();
+    }
+
+    /** Closes the sheet on the runtime's list of every scene (docs/scene-switcher.md). */
+    void showAllScenes() {
+        hidePanel();
+        new Thread(() -> {
+            try {
+                // The event is a toggle: where the list shows already, it would close it.
+                java.net.HttpURLConnection c = frameRequest("/api/frames/" + frameId() + "/state", 10000);
+                boolean shown = answer(c) == 200 && new JSONObject(readAll(c.getInputStream()))
+                        .optString("sceneId").equals("system/sceneSwitcher");
+                if (!shown) postFrame("/event/sceneSwitcher", "{}");
+            } catch (Exception e) {
+                Log.w(TAG, "scene list: " + e);
+            }
+        }, "frame-action").start();
     }
 
     int storedRotation() { return storedRotate; }
@@ -1316,7 +1462,11 @@ public class MainActivity extends Activity {
             requestRotate(deg);
         } else if (orientation != null && orientation.canDetectOrientation()) {
             orientation.enable();
+            // The sensor speaks up when the angle changes, and the frame may
+            // not have moved since: the last one it gave is the angle again.
+            if (pendingRotate >= 0) applyRotate(pendingRotate);
         }
+        sheet.setTurn(pictureTurn());
         panel.refresh();
     }
 
@@ -1434,18 +1584,27 @@ public class MainActivity extends Activity {
      * the frame's, and the frame page may have changed it), minted on the first
      * start otherwise, as a Pi's setup script generates one. A constant would be
      * the same password on every frame ever flashed.
+     *
+     * One thread at a time, and the field only ever holds a whole answer: on a
+     * first start the sheet asks for it while the runtime's thread writes
+     * frame.json, and an empty one seen halfway went into that file. That is no
+     * admin login at all, so no turn of the frame was saved until the app was
+     * started again.
      */
     String adminPassword() {
-        if (adminPass == null) {
-            JSONObject admin = frameConfig().optJSONObject("frameAdminAuth");
-            adminPass = admin == null ? "" : admin.optString("pass", "");
-            if (adminPass.isEmpty()) adminPass = prefs.getString("adminPass", "");
-            if (adminPass.isEmpty() || adminPass.equals(DEFAULT_PASSWORD)) {
-                adminPass = randomPassword(8);
-                prefs.edit().putString("adminPass", adminPass).apply();
+        synchronized (adminPassLock) {
+            if (adminPass == null) {
+                JSONObject admin = frameConfig().optJSONObject("frameAdminAuth");
+                String pass = admin == null ? "" : admin.optString("pass", "");
+                if (pass.isEmpty()) pass = prefs.getString("adminPass", "");
+                if (pass.isEmpty() || pass.equals(DEFAULT_PASSWORD)) {
+                    pass = randomPassword(8);
+                    prefs.edit().putString("adminPass", pass).apply();
+                }
+                adminPass = pass;
             }
+            return adminPass;
         }
-        return adminPass;
     }
 
     /** boot/frame.json as the runtime wrote it; empty when there is none. */
@@ -1527,13 +1686,7 @@ public class MainActivity extends Activity {
     }
 
     private static String readText(File file) throws Exception {
-        try (InputStream in = new FileInputStream(file)) {
-            ByteArrayOutputStream body = new ByteArrayOutputStream();
-            byte[] buffer = new byte[8192];
-            int read;
-            while ((read = in.read(buffer)) > 0) body.write(buffer, 0, read);
-            return body.toString("UTF-8");
-        }
+        return readAll(new FileInputStream(file));
     }
 
     void restartRuntime() {
@@ -1590,8 +1743,8 @@ public class MainActivity extends Activity {
      * a row leave it (and the runtime goes with it).
      */
     @Override public void onBackPressed() {
-        if (panel != null && panel.getVisibility() == View.VISIBLE) {
-            hidePanel();
+        if (sheet != null && sheet.isOpen()) {
+            if (sheet.closeOver()) panel.refresh(); else hidePanel();
             return;
         }
         if (launchedAsHome()) return;
@@ -1646,6 +1799,7 @@ public class MainActivity extends Activity {
         if (deg == deviceRotate) return;
         deviceRotate = deg;
         Log.i(TAG, "device rotated " + deg);
+        sheet.setTurn(pictureTurn());
         requestRotate(deg);
     }
 
@@ -1703,29 +1857,95 @@ public class MainActivity extends Activity {
      * like: the caller has its own retry.
      */
     private int postFrame(String suffix, String body) throws Exception {
-        String cookie = sessionCookie;
-        if (cookie == null) {
-            cookie = adminLogin();
-            if (cookie == null) return 0;
-            sessionCookie = cookie;
-        }
-        String id = frameId(cookie);
-        if (id == null) return 0;
+        String cookie = session();
+        if (cookie == null) return 0;
+        String id = frameId();
         int code = post("http://127.0.0.1:8787/api/frames/"
                 + URLEncoder.encode(id, "UTF-8").replace("+", "%20") + suffix, body, cookie);
         if (code == 401) sessionCookie = null;
         return code;
     }
 
-    /** The runtime's one frame; its id names the save route. */
-    private String frameId(String cookie) throws Exception {
-        JSONArray frames = new JSONObject(get("http://127.0.0.1:8787/api/frames", cookie))
-                .getJSONArray("frames");
-        return frames.length() == 0 ? null : String.valueOf(frames.getJSONObject(0).get("id"));
+    /**
+     * The admin session, made when there is none; null when the login failed.
+     * One that was refused is not tried again for a minute: the runtime takes
+     * ten logins in five minutes from here, and the sheet asks every second.
+     */
+    private String session() {
+        String cookie = sessionCookie;
+        if (cookie == null) {
+            if (loginRefused()) return null;
+            cookie = adminLogin();
+            sessionCookie = cookie;
+        }
+        return cookie;
+    }
+
+    /** The runtime turned this app's login down just now: another password, or password login switched off. */
+    boolean loginRefused() {
+        return android.os.SystemClock.elapsedRealtime() - loginRefusedAt < LOGIN_PAUSE_MS;
+    }
+
+    /**
+     * A request to the runtime's own API with the admin session, not yet sent:
+     * the caller may make it a POST, and asks `answer` for the status.
+     */
+    java.net.HttpURLConnection frameRequest(String path, int readTimeoutMs) throws Exception {
+        String cookie = session();
+        if (cookie == null) throw new Exception("no admin session");
+        java.net.HttpURLConnection c = (java.net.HttpURLConnection)
+                new java.net.URL("http://127.0.0.1:8787" + path).openConnection();
+        c.setConnectTimeout(3000);
+        c.setReadTimeout(readTimeoutMs);
+        c.setRequestProperty("Cookie", cookie);
+        return c;
+    }
+
+    /** The status of a frameRequest. A session the runtime no longer knows is dropped: the next one logs in. */
+    int answer(java.net.HttpURLConnection c) throws Exception {
+        int code = c.getResponseCode();
+        if (code == 401) sessionCookie = null;
+        return code;
+    }
+
+    /**
+     * The runtime's one frame; its id names the save route. Asked once, and
+     * read in a stream no further than the id: the answer carries every scene
+     * on the frame, and each turn of the device asks.
+     */
+    synchronized String frameId() throws Exception {
+        if (frameId != null) return frameId;
+        java.net.HttpURLConnection c = frameRequest("/api/frames", 10000);
+        int code = answer(c);
+        if (code != 200) throw new Exception("http " + code);
+        try (android.util.JsonReader json = new android.util.JsonReader(
+                new java.io.InputStreamReader(c.getInputStream(), "UTF-8"))) {
+            json.beginObject();
+            while (json.hasNext()) {
+                if (!json.nextName().equals("frames")) { json.skipValue(); continue; }
+                json.beginArray();
+                json.beginObject();
+                while (json.hasNext()) {
+                    if (json.nextName().equals("id")) return frameId = json.nextString();
+                    json.skipValue();
+                }
+            }
+        }
+        throw new Exception("the runtime has no frame");
     }
 
     /** The frame's own admin login; null when it refused (401, 429). */
     private String adminLogin() {
+        String tried = adminPassword();
+        String cookie = adminLogin(tried);
+        if (cookie != null || !loginRefused()) return cookie;
+        // Changed on the frame page since it was read: frame.json has the new one.
+        synchronized (adminPassLock) { adminPass = null; }
+        String now = adminPassword();
+        return now.equals(tried) ? null : adminLogin(now);
+    }
+
+    private String adminLogin(String password) {
         try {
             java.net.HttpURLConnection c = (java.net.HttpURLConnection)
                     new java.net.URL("http://127.0.0.1:8787/api/admin/login").openConnection();
@@ -1734,14 +1954,16 @@ public class MainActivity extends Activity {
             c.setConnectTimeout(3000);
             c.setReadTimeout(5000);
             c.setRequestProperty("Content-Type", "application/json");
-            c.getOutputStream().write(("{\"username\":\"" + ADMIN_USER + "\",\"password\":\"" + adminPassword() + "\"}")
+            c.getOutputStream().write(("{\"username\":\"" + ADMIN_USER + "\",\"password\":\"" + jsonEscape(password) + "\"}")
                     .getBytes("UTF-8"));
             int code = c.getResponseCode();
             String setCookie = c.getHeaderField("Set-Cookie");
             if (code == 200 && setCookie != null) {
+                loginRefusedAt = -LOGIN_PAUSE_MS;
                 Log.i(TAG, "admin session ok");
                 return setCookie.split(";", 2)[0];
             }
+            loginRefusedAt = android.os.SystemClock.elapsedRealtime();
             Log.w(TAG, "admin login refused: http " + code);
             return null;
         } catch (Exception e) {
@@ -1750,16 +1972,8 @@ public class MainActivity extends Activity {
         }
     }
 
-    private String get(String url, String cookie) throws Exception {
-        java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
-        c.setRequestMethod("GET");
-        c.setConnectTimeout(3000);
-        c.setReadTimeout(5000);
-        if (cookie != null) c.setRequestProperty("Cookie", cookie);
-        int code = c.getResponseCode();
-        if (code == 401) sessionCookie = null;
-        if (code != 200) throw new Exception("http " + code);
-        try (InputStream in = c.getInputStream()) {
+    private static String readAll(InputStream stream) throws Exception {
+        try (InputStream in = stream) {
             ByteArrayOutputStream body = new ByteArrayOutputStream();
             byte[] buffer = new byte[8192];
             int read;

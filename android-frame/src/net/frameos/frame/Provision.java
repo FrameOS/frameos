@@ -14,7 +14,22 @@ import java.io.FileOutputStream;
 final class Provision {
     private static final String TAG = "FrameOS";
 
+    private static final String HOST = "127.0.0.1";
+
     private Provision() {}
+
+    /**
+     * What a new frame is called until its owner names it: the tablet's make
+     * and model ("Samsung SM-T510"). A frame.json without a name is named after
+     * `frameHost`, and "127.0.0.1" is what FrameOS Cloud was told.
+     */
+    private static String deviceName() {
+        String make = android.os.Build.MANUFACTURER, model = android.os.Build.MODEL;
+        if (model == null || model.trim().isEmpty()) return "Android frame";
+        String name = make == null || make.isEmpty() || make.equals(android.os.Build.UNKNOWN) || model.toLowerCase().startsWith(make.toLowerCase())
+                ? model : make + " " + model;
+        return name.substring(0, 1).toUpperCase() + name.substring(1);
+    }
 
     /** True when this frame's config has been written. */
     static boolean ready(File files) {
@@ -37,7 +52,8 @@ final class Provision {
     static String frameJson(File assets, int width, int height, String timeZone,
                             String adminPassword) {
         return "{\n"
-                + "  \"frameHost\": \"127.0.0.1\",\n"
+                + "  \"name\": " + jsonString(deviceName()) + ",\n"
+                + "  \"frameHost\": \"" + HOST + "\",\n"
                 + "  \"framePort\": 8787,\n"
                 // The frame's API asks for its own key (frame_access_key.nim):
                 // the runtime mints one at its first start and keeps it here.
@@ -65,9 +81,10 @@ final class Provision {
     /**
      * A frame provisioned by the first version of this app answered on
      * `frameAccess: "public"` and logged in with the same password on every
-     * frame. Rewritten once, before the runtime starts (it mints the API key
-     * then), and never touched again: the runtime is otherwise the only writer
-     * of this file. A password the owner has changed is left alone.
+     * frame, and later ones gave a frame no name. Rewritten once, before the
+     * runtime starts (it mints the API key then), and never touched again: the
+     * runtime is otherwise the only writer of this file. A password or a name
+     * the owner has changed is left alone.
      */
     static void upgradeConfig(File files, String password) throws Exception {
         File config = new File(files, "boot/frame.json");
@@ -76,6 +93,13 @@ final class Provision {
         boolean changed = false;
         if ("public".equals(json.optString("frameAccess", ""))) {
             json.put("frameAccess", "private");
+            changed = true;
+        }
+        // The runtime's stand-in for no name (config.nim). A backend's frame is
+        // called what the backend calls it.
+        String name = json.optString("name", "");
+        if ((name.isEmpty() || name.equals(HOST)) && json.optString("serverHost", "").isEmpty()) {
+            json.put("name", deviceName());
             changed = true;
         }
         org.json.JSONObject admin = json.optJSONObject("frameAdminAuth");
@@ -92,7 +116,7 @@ final class Provision {
             out.write(json.toString(2).getBytes("UTF-8"));
         }
         if (!temp.renameTo(config)) throw new Exception("cannot replace " + config);
-        Log.i(TAG, "frame.json: private access, own password");
+        Log.i(TAG, "frame.json: brought up to date");
     }
 
     private static String readText(File file) throws Exception {

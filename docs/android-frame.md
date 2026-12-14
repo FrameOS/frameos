@@ -253,7 +253,7 @@ Provisioning is the app's, in `android-frame/src/net/frameos/frame/Provision.jav
 on first start, when `boot/frame.json` is missing, it writes
 
 ```json
-{"frameHost": "127.0.0.1", "framePort": 8787, "frameAccess": "private",
+{"name": "<make and model>", "frameHost": "127.0.0.1", "framePort": 8787, "frameAccess": "private",
  "width": <panel>, "height": <panel>, "device": "android.frame", "rotate": 0,
  "timeZone": "<device>", "assetsPath": "<files>/assets",
  "frameAdminAuth": {"enabled": true, "user": "admin", "pass": "<generated>"}}
@@ -266,7 +266,11 @@ screen. `frameAccess` is `private` and carries no key: the runtime mints one at
 its first start (`frame_access_key.nim`, as it does on a card with no plane) and
 writes it into `frame.json`. A frame provisioned by an earlier build is upgraded
 once on start — `frameAccess: "public"` becomes `"private"`, and the shared
-`frameos` password is replaced by this frame's own.
+`frameos` password is replaced by this frame's own. The name is the tablet's
+make and model ("Samsung SM-T510") until the owner gives another: without one
+the runtime calls a frame by its `frameHost`, and FrameOS Cloud was told
+"127.0.0.1". An upgrade replaces that stand-in too, never a name somebody chose
+and never a backend's.
 
 The panel size comes from `getRealSize` (the window metrics leave the status
 bar out and gave a 1280×752 scene), not from the window. Nothing is downloaded:
@@ -275,26 +279,69 @@ scenes then shows the built-in `system/index` ("No scenes installed yet", its
 address to open) — that is the first-run state, not a failure. Everything lives
 under the app's storage, so `pm uninstall` leaves nothing behind.
 
-### Nothing of our own for the cloud or the scenes
+### The first start: scenes, or the cloud
 
-A frame with no scenes is a normal first state: the runtime falls back to its
-built-in `system/index` (frame URL, address, network, link state), and the cloud
-link is the runtime's own device flow (`cloud/device_flow.nim`: a user code and
-a QR drawn on the panel, started from the frame's portal page or the admin
-`POST /api/cloud/connect`) or a claim code typed on the portal
-(`claimToken`). The app adds **no** pairing screen and no link button of its
-own: it only gives the runtime its network, and the panel keeps the one
-shortcut that needs a keyboard Android provides — Wi-Fi settings.
+A frame with no scenes is a normal first state, and the runtime shows its
+built-in `system/index` then (frame URL, address, network, link state), which
+asks for a second device. So the settings sheet, which a first start opens by
+itself, is a welcome until there is a scene: how to come back to it, then
+**Choose scenes**, **Just the Scene store** and **Link to cloud**. The same
+three stay on the sheet later (Scenes: Show all scenes, Install more).
+
+- **Choose scenes** (`ScenePicker.java`) is the scene store's public scenes by
+  its shelves, each with its picture and a tick: a whole shelf at once, or all
+  of them. "A few to start with" is first and ticked on a frame that has none
+  (the flasher's starters of a touch board, `cloud-frontend`
+  `starterScenes.ts`). Left out: layouts, what needs `linux` or `video`, shell
+  scenes, and scenes that wait for a service key.
+- **Just the Scene store** installs that one scene and shows it: the rest is
+  installed from there (docs/scene-store.md).
+- `SceneStore.java` does the work, all in the app: the listing is
+  `/api/store/<version>/repository.json` of the frame's own provider, the small
+  covers and the shelves' titles are the listing for frames
+  (`/api/store/device/scenes`), each scene its `scenes.json?app=1`, straight
+  from the store. They are put behind the frame's own scenes in one save
+  (`POST /api/frames/<id>`, the admin page's), the frame's copied as they
+  stand. A scene that does not download is counted in a toast; one already on
+  the frame is marked Installed. Then the first one picked is shown, under the
+  list of scenes when there are several. The store allows an address 240 scene
+  downloads in 15 minutes, which is every scene (124 in 2026-12) not quite
+  twice.
+- Only on a frame nobody else keeps the scenes of: a backend's or the cloud's
+  next push would take them away again, so there the sheet says where the
+  scenes come from. A frame whose settings on the screen are off
+  (`frameSettingsOnScreen`) offers none of it.
+- **Link to cloud** (`CloudLink.java`) is the runtime's own device flow
+  (`cloud/device_flow.nim`) through the routes its admin page uses: `POST
+  /api/cloud/connect` with that page's scopes, then `/poll` until it is
+  approved and the frame enrolled. The page shows the code, where it is entered
+  and a QR with the code in it. The code is a presence code
+  (docs/scene-settings.md "Connecting the frame"), so leaving the page any way
+  ends a link that is still waiting, and one that was approved but refused a
+  place; never a link made. Unlinking is the runtime's frame page (the gear on
+  the list of scenes, Managed by), which can link too.
+
+A claim code typed on the portal (`claimToken`) works as on any frame.
 
 ### The panel's own settings
 
 A one-finger hold of ~0.9 s in the top-left corner (`ADMIN_CORNER = 140` px)
 opens a settings sheet over the picture; the same hold closes it, and so does
-Done. The upstream four-finger tap does not work on the DPF103's `gslX680`:
+Done. Nothing on the picture says so, so the sheet's first lines do, with the
+corner drawn. The upstream four-finger tap does not work on the DPF103's `gslX680`:
 the panel sees three fingers, and after any multi-finger gesture the controller
 stops reporting until a reboot. Once the hold opens the sheet the app sends the
-runtime a cancel, so a scene never acts on a hand meant for the panel. On a first start (no saved rotation) the sheet comes up on its own, so
-the way the frame hangs is chosen before a picture is there.
+runtime a cancel, so a scene never acts on a hand meant for the panel. On a
+first start (no saved rotation) the sheet comes up on its own ("The first
+start" above).
+
+The window is locked to the panel, so the sheet is turned as the picture is
+(`Sheet.setTurn`, the same degrees clockwise, the pages that open over the
+settings with it): an ordinary view with a
+rotation, laid out as wide as the window is tall on a quarter turn, its touches
+mapped by the framework. Top left is the picture's too: `inAdminCorner` finds
+it in the window from the same turn. What Android draws itself (a toast, its
+settings) still lies as the window does.
 
 The sheet holds what only the Android side knows: orientation (Auto, the
 accelerometer as before, or a fixed `rotate` for a frame hung on its side),
@@ -306,8 +353,8 @@ frame API on localhost, Android settings, and Leave the frame (Settings >
 Home: the app is the home screen, so this is the way out). It is all kept in
 the app's `SharedPreferences`; a fixed rotation is also saved as frame.json's
 `rotate`, because the runtime renders the scene at the turned size. The app
-is the only writer of `rotate` on Android: the runtime's frame page is not
-reachable here, and its value would fight the chosen angle.
+puts its angle back when a picture comes at another one, so a rotation set on
+the runtime's own frame page (the gear on the list of scenes) does not last.
 
 Night dimming is on by default, 23:00–08:00, and the sheet changes the hours
 or turns it off. Inside the window the app asks for `1/255`; Android clamps a
