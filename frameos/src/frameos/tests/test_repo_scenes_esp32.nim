@@ -24,9 +24,6 @@ let networkApps = toHashSet([
   # the Wikimedia Commons sample's own app, the catalog's app as a module
   "wikimediaCommons",
   "frameOSGallery", "weather", "beRecycle",
-  # the Split screen sample's grid: its cells are <Scene>s, two of them the
-  # gallery's (a scene node named its scene; a <Scene> is the app's own JSX)
-  "splitScreen",
   # XKCD (xkcd.com's newest comic) and Split agenda (the gallery's photo
   # beside the calendar), each one app
   "xkcd", "splitAgenda",
@@ -73,7 +70,6 @@ let verboseLogs = getEnv("FRAMEOS_TEST_VERBOSE") == "1"
 # reports missing settings, and the interpreter paints it as the same error
 # frame.
 var renderChainErrors: seq[string] = @[]
-var picturesLoaded: seq[string] = @[] ## what the photo-folder samples said they load, by file name
 
 proc isMissingSettingsError(payload: JsonNode): bool =
   let error = payload{"error"}.getStr()
@@ -86,10 +82,6 @@ proc testLogger(): Logger =
     if verboseLogs:
       echo payload
     let event = payload{"event"}.getStr()
-    let line = $payload
-    let at = line.find("Loading image: ")
-    if at >= 0:
-      picturesLoaded.add line[at + "Loading image: ".len .. ^1].split('"')[0].extractFilename
     if isMissingSettingsError(payload):
       discard
     elif event == "runEventInterpreted:error" or
@@ -218,7 +210,6 @@ for kind, templateDir in walkDir(SamplesDir):
         %*{"imageFolder": fixtureDir}
       else: %*{}
     renderChainErrors = @[]
-    picturesLoaded = @[]
     let (scene, image) = renderScene(sceneInput.id, fixtureDir, persistedState)
     doAssert image.width == 800 and image.height == 480,
       sceneLabel & ": rendered " & $image.width & "x" & $image.height
@@ -235,11 +226,13 @@ for kind, templateDir in walkDir(SamplesDir):
       sceneLabel & ": render chain errors:\n" & renderChainErrors.join("\n")
 
     if templateName == "SD card image":
-      # The app must have loaded a real fixture from the "SD card", one a
-      # render (and no error frame: the render chain is clean above).
-      doAssert picturesLoaded.len == 2, "SD card image loaded " & $picturesLoaded
-      for name in picturesLoaded:
-        doAssert name in fixtureNames, "unexpected SD card image: " & name
+      # localImage must have loaded a real fixture from the "SD card"
+      let metadata = scene.state{"localImageMetadata"}
+      doAssert not metadata.isNil and metadata.kind == JObject,
+        "SD card image scene did not store image metadata"
+      doAssert metadata{"filename"}.getStr() in fixtureNames,
+        "unexpected SD card image: " & metadata{"filename"}.getStr()
+      doAssert metadata{"width"}.getInt() > 0
 
       # A board that deep sleeps after every image builds the scene anew each
       # time, from its state file alone: random order still shows every image
@@ -253,10 +246,8 @@ for kind, templateDir in walkDir(SamplesDir):
       for round in 0 ..< 3:
         var shown = initHashSet[string]()
         for _ in 0 ..< 6:
-          picturesLoaded = @[]
           let (woken, _) = renderScene(sceneInput.id, fixtureDir, parseJson(stateFile))
-          doAssert picturesLoaded.len == 1, "a waking frame loaded " & $picturesLoaded
-          shown.incl(picturesLoaded[0])
+          shown.incl(woken.state{"localImageMetadata", "filename"}.getStr())
           var kept = newJObject()
           let exported = exportedScenes[sceneInput.id]
           for key in exported.persistedStateKeys:
@@ -268,10 +259,10 @@ for kind, templateDir in walkDir(SamplesDir):
       removeDir(sleeperDir)
 
     if templateName == "Ken Burns slideshow":
-      # The app must have drawn a crop of the fixture, not an error frame,
-      # reading it once for both renders.
-      doAssert picturesLoaded.len == 1 and picturesLoaded[0] in fixtureNames,
-        "Ken Burns scene loaded " & $picturesLoaded
+      # zoomPan must have drawn a crop of the fixture, not an error frame
+      let metadata = scene.state{"imageMetadata"}
+      doAssert not metadata.isNil and metadata{"filename"}.getStr() in fixtureNames,
+        "Ken Burns scene did not load the fixture image"
       # The image must HOLD for a whole zoom cycle: the sequential counter
       # advances once on the first load and then stays put across renders
       # (a cache regression here makes slideshows flick a new image every

@@ -36,9 +36,6 @@ let networkApps = toHashSet([
   # Message board (Unsplash, and a clock that moves) and Haiku of the hour
   # (OpenAI's text and picture), the catalog's apps as modules of their own
   "messageBoard", "haiku",
-  # the Split screen sample's grid: its cells are <Scene>s, two of them the
-  # gallery's (a scene node named its scene; a <Scene> is the app's own JSX)
-  "splitScreen",
   # XKCD (xkcd.com's newest comic) and Split agenda (the gallery's photo
   # beside the calendar), each one app
   "xkcd", "splitAgenda",

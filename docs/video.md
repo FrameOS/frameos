@@ -626,18 +626,12 @@ Pi plays one. Its scenes say `video` among their needs, never `linux`.
   most watched, the title and year at the start.
 - **Slow movie**: a still every few minutes, each a few seconds of film
   further on (`videoFrame`): made for e-paper.
-- **Webcam (RTSP)**: a still of a camera's stream at the scene's interval
-  (`videoFrame` with the settings' `timeout`). It was a graph around the
-  RTSP snapshot app, a shell command; as a still it asks no permission and
-  a cloud-managed Pi shows it.
 
 `frameos/src/frameos/tests/test_video_scenes.nim` plays them over clips made
 with lavfi (Video from URL over a local HTTP server); the player has its own
 tests (`video/tests/test_video_player.nim`), and so does the bridge
 (`js_runtime/tests/test_video_js.nim`, a frame repainting only the video's
-box). All three skip without ffmpeg. `test_webcam_scene.nim` gives the
-webcam an ffmpeg of its own (`FRAMEOS_FFMPEG`): a camera that answers, one
-that refuses and one that says nothing.
+box). All three skip without ffmpeg.
 
 ## Next
 

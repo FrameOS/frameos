@@ -190,16 +190,21 @@
   the editor, and a save, a preview and the AI get the scene as written.
   "Main app" in the scene settings (temporary) picks which of a scene's apps
   is the scene, or none for a diagram; a diagram made one app loses its
-  nodes. The samples that are one app are written so (168 of 169, the doc's
-  "The samples"), and so is a new one: `app` and no nodes, its fields the
-  scene's, read from `app.state`, a feed or a clock that fed the picture a
-  module of the app (its cache `frameos.remember`), an event node its
-  `onEvent`, `render/text` the app's own text, a photo placed by the app
+  nodes. **Which samples are one app** (the doc's "The samples"): a sample
+  that has JavaScript apps of its own is one app (156 of 169), and a sample
+  made of built-in nodes and code nodes alone stays a diagram (13: Counter,
+  Render counter, Keyboard test, Split screen, SD card image, Slideshow with
+  motion, Image from URL, Webcam, Chromium Screenshot). The line is what the
+  sample is made of: an app that would write again in JavaScript what a node
+  does is a diagram, and a diagram whose nodes only hand settings to an app
+  is that app. A new sample goes by it. One that is an app has `app` and no
+  nodes, `"frameosVersion"` 2026.12.3 or newer in its `template.json` (the
+  first runtime that reads `app`; `repo_scenes.py check` asks for it), its
+  fields the scene's, read from `app.state`, a feed or a clock that fed the
+  picture a module of the app (its cache `frameos.remember`), an event node
+  its `onEvent`, `render/text` the app's own text, a photo placed by the app
   (`fetchImage`'s `fit`, a caption `frameos.draw` over it, a QR code
-  `frameos.qr`: docs/jsx-ui.md "A photo that is the picture"); a sample is a
-  graph only while it needs what an app cannot do yet (a browser run on a
-  Pi for a screenshot: the doc has it; a camera's snapshot is
-  `frameos.videoFrame`, no shell command). A
+  `frameos.qr`: docs/jsx-ui.md "A photo that is the picture"). A
   JavaScript app's `"files"` permission (pictures anywhere on a Pi) is read
   off its code like the others, `storage: "files"` on `listAssets` or
   `loadAssetImage`: a list written by hand does not outlive a save. Both
@@ -1611,7 +1616,7 @@
   states `settings.needs` is taken at its word, `video` included: Files plays
   video on a Pi, lists none on an ESP32 and states its needs without it. The samples are
   Video player, Files (its viewer), Immich videos, Camera wall, Video from
-  URL, Archive films, Slow movie and Webcam (RTSP), all out of the playground.
+  URL, Archive films and Slow movie, all out of the playground.
 
 ## ESP32 memory: `docs/esp32-memory.md`
 

@@ -637,7 +637,7 @@ export function get(app) {
   still covers the size (a JPEG scaled as it decodes, never enlarged), where
   a size alone crops it to the size: what a view is cut from, as Zoom & pan
   asked Local Image for. The numbers are read where they lie (no JSON), and
-  ones that are no numbers are 0. The Slideshow with motion sample.
+  ones that are no numbers are 0.
 
 A QR code is no picture: `frameos.qr(text)` is its modules as one SVG path
 (`{ size, path }`, null for a text too long), drawn in an `<svg>` whose
@@ -1907,8 +1907,8 @@ size that block comes to when it is laid out that wide, `{ width, height }`,
 its own width where its classes say one and as tall as what is in it: text
 of several sizes that wraps, a card, a list. Nothing is drawn and nothing of
 it kept (its handlers are nothing, as in `frameos.draw`). The app makes it
-smaller until `height` fits, a loop of a few measures (the Split screen
-sample's rich text: down in steps, then back up between the last two). It
+smaller until `height` fits, a loop of a few measures (down in steps, then
+back up between the last two). It
 is `measureUi` in `ui/layout.nim`, the layout's own build and layout of
 that tree and no more; `frameos.measureText` stays what a list of plain
 lines asks, many at once.

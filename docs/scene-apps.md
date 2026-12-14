@@ -2,7 +2,7 @@
 
 Most scenes are one JSX or JavaScript app drawn whole: a `render` event, the
 app, and `render/image` stretching the app's picture over the canvas. Such a
-scene is written as the app it is, and of the repo's 169 sample scenes 168
+scene is written as the app it is, and of the repo's 169 sample scenes 156
 are ([The samples](#the-samples)):
 
 ```json
@@ -83,7 +83,7 @@ are those of the same scene written as its graph. `test_scene_app.nim` holds
 the two together: the scene as written against the same scene written as
 its graph, on that graph's program (pixels, log lines, the profile's lines
 whole; the error cases as a Pi and as an ESP32 run them), and every offline
-sample that is one app (97) against the graph it stands for.
+sample that is one app (131) against the graph it stands for.
 
 ### The apps-only build
 
@@ -124,11 +124,34 @@ scene reads `app.state`.
 
 ## The samples
 
-A sample that is one app is written as one: 168 of the 169 scenes under
-`repo/scenes`, and the playground's Welcome, each app's files beside the
-`scenes.json` that names them (`repo/README.md`). 100 of them were exactly the
-graph above. 11 were that graph with the scene's state wired into the app's
-own fields by state nodes (Color cycling, Countdown, DVD Logo Bounce,
+**A sample that has JavaScript apps of its own is one app; a sample made of
+built-in nodes and code nodes alone stays a diagram.** The line is what a
+sample is made of. Where its nodes only hand settings to an app, or an app's
+picture to the canvas, the app is the scene and the diagram says nothing more.
+Where the nodes are the scene, an app would write again in JavaScript what
+they do already, and the diagram is the shorter way to say it:
+
+| Stays a diagram | Nodes | Code in its code nodes | As one app |
+|---|---|---|---|
+| SD card image | 15 | 1 line | 142 lines |
+| Slideshow with motion | 13 | 23 | 151 |
+| Rich text, Rich text overflow (Split screen's) | 4, 2 | 29, none | 123 each |
+| Image from URL | 17 | 2 | 55 |
+| Keyboard test | 13 | 11 | 38 |
+| Counter | 12 | 3 | 29 |
+| Split screen | 8 | 8 | 24 |
+| Render counter | 8 | 5 | 22 |
+| Webcam (RTSP) | 7 | none | 15 |
+
+With them the Chromium Screenshot (no app can run a browser) and the two
+gallery pictures the Split screen holds: 13 of the 169 scenes. They are also
+what there is to read of how a diagram is made: a flow with branches, events
+that set the state, a split with a scene in each cell, a photo with a caption.
+
+The other 156 scenes under `repo/scenes`, and the playground's Welcome, are
+one app each, the app's files beside the `scenes.json` that names them
+(`repo/README.md`). 100 of them were exactly the graph above. 11 were that
+graph with the scene's state wired into the app's own fields by state nodes (Color cycling, Countdown, DVD Logo Bounce,
 Flights Above Me, Flip clock, Marble maze, Nixie clock, Pixel toys, Sand,
 Visited World Map, Word clock): their apps read the scene's fields from
 `app.state` now and declare none of their own for them. 17 were several
@@ -142,25 +165,23 @@ apps of the scene's own in a row, rebuilt as the one that draws:
 - an event node, a small logic app and a `dispatch` of `render` beside the
   picture (Map's mouse wheel, Chess puzzle of the day's button).
 
-8 were built from built-in apps and code nodes, or from an app of
-`repo/apps` set up by its node, and are written again as one app:
+5 were an app among built-in apps and code nodes, or an app of `repo/apps`
+set up by its node, and are written again as one app:
 
-- text drawn by `render/text` from code nodes, with state set by
-  `logic/setAsState` on a key or a render (Counter, Render Counter, Keyboard
-  test), or from a download (Github stars: `data/downloadUrl`,
-  `data/parseJson`) or an app's reply (MiniGPT), or a calendar's events as
-  caret text (iCal agenda): the app draws its own text, as an `<svg>` or a
-  JSX block;
+- text drawn by `render/text` from code nodes, from a download (Github
+  stars: `data/downloadUrl`, `data/parseJson`), an app's reply (MiniGPT) or a
+  calendar's events as caret text (iCal agenda): the app draws its own text,
+  as an `<svg>` or a JSX block;
 - a `repo/apps` picture app with the scene's state wired into its fields
   (Chart, Calendar): the scene's copy of that app, taking those fields from
   the scene.
 
-10 were a photo placed by `render/image`, or needed a QR code, and are one
+9 were a photo placed by `render/image`, or needed a QR code, and are one
 app since an app can place its own photo, draw over it and make a QR code
 (2026.12.3):
 
 - a photo app under an image node with a placement (Google Photos, Immich,
-  Image from URL, and the six gallery scenes of `repo/scenes/gallery`): the
+  and the six gallery scenes of `repo/scenes/gallery`): the
   scene's copy of the app, saying `fit` to `frameos.fetchImage`;
 - pictures of `data/qr` handed to a panel (Emergency card): the panel draws
   `frameos.qr`'s path.
@@ -191,17 +212,6 @@ and fonts"), and are one app that writes them itself:
 - a caption over an app's picture (Bird field journal): the app draws it,
   over its plate or in the middle of its bare page.
 
-5 are the Split screen sample, a grid of four scenes and the four:
-
-- the grid (`render/split` with a scene node in each cell) is an app whose
-  JSX is the grid, a `<Scene id>` in each cell: a hole in the canvas each
-  scene draws into, on its own interval, as a cell was. What a scene node's
-  config gave the scene is the `<Scene>`'s props;
-- its two pictures are the gallery's scenes of the same names, as they are;
-- its two texts (`render/text` with caret styling, shrunk to fit) are one
-  app that reads the carets into spans and makes them smaller until
-  `frameos.measure` says they fit (2026.12.3).
-
 5 were a `render/split` around a picture and what is said of it, and are one
 app that puts the picture in a box of the canvas (`box` beside a `fit`,
 2026.12.3, docs/jsx-ui.md "A photo that is the picture") and draws the rest
@@ -229,12 +239,6 @@ icon set and the panel are modules of one app, which calls the panel once
 a row with the config that row's node had and puts each answer, an SVG
 document, in its row of one document. Nothing new was needed: a nested
 `<svg x y width height>` is a viewport that clips, as a cell was.
-
-3 took their picture from an app that reads the frame or runs a program on
-it: a folder's photos through `data/localImage` (SD card image, and
-Slideshow with motion under `render/zoomPan`) and a camera's still through
-`data/rstpSnapshot` (Webcam (RTSP)). Each is the app that asks for the
-picture itself, below.
 
 What a node did for such an app, the app does:
 
@@ -276,17 +280,16 @@ What a node did for such an app, the app does:
 - `render/image`'s placement is the photo's `fit`:
   `frameos.fetchImage(url, { fit })`, still decoded straight into the canvas
   on an ESP32 (docs/jsx-ui.md "A photo that is the picture"). A scene field
-  that fed the placement (Google Photos' Fit, Image from URL's Scaling mode)
-  is read from `app.state`, and one that fed the image node's background
-  has the role `backgroundColor`;
+  that fed the placement (Google Photos' Fit) is read from `app.state`, and
+  one that fed the image node's background has the role `backgroundColor`;
 - a picture the app holds between renders (the gallery scenes, on a frame
   that stays awake) is an `<img className="w-full h-full object-cover">` of
   the kept picture, placed at every render in the canvas as it is by then;
   such an app is `.tsx`, is told its canvas in the render scale's pixels,
   and asks its server for the panel's (times `app.frame.scale`);
 - `render/text` over a photo is `frameos.draw(photo.image, <div>...</div>)`
-  before the app returns the photo: a band with the text in it (Image from
-  URL's address), no outline around the letters;
+  before the app returns the photo: a band with the text in it, no outline
+  around the letters;
 - a `data/qr` picture is `frameos.qr(text)`'s path in an `<svg>`, a module
   a whole number of the panel's pixels;
 - a second image node that stretched an app's picture over the first (a
@@ -305,13 +308,7 @@ What a node did for such an app, the app does:
   asked for down until they fit;
 - `render/split` is the app's own layout: a flex row or column per split,
   `gap-[..px]` and `p-[..px]` for its gap and margin (both in the app's
-  pixels, which the render scale multiplies, as it did the node's), and a
-  `<Scene id="..." field={value} />` where a cell held a scene node;
-- `render/text`'s `richText: "basic-caret"` is spans of the app's own, one
-  per run of a style (`text-[..px]`, `text-[#..]`, `font-[File.ttf]`,
-  `underline`), and its `overflow: fit-bounds` a loop over
-  `frameos.measure(<the block>, { width }).height` from the sizes as written
-  down until the block fits, with `leading-[1.15]`, the Text app's line;
+  pixels, which the render scale multiplies, as it did the node's);
 - a node's cache of something that costs (an hour's OpenAI picture) is a
   record in the scene's state of what it is for and where it is, the
   picture a file of the assets (`fetchImage`'s `savedAs`) loaded with
@@ -340,56 +337,28 @@ What a node did for such an app, the app does:
   document's, so each cell's gets its own. A split's cell is
   `Math.round(H * share / total)` high, the last one what is left. The
   panel's `width` and `height` are the panel's pixels: such an app is
-  `.ts`, which the render scale does not divide;
-- `data/localImage` is the app listing its folder and loading one picture
-  (`frameos.listAssets`, `frameos.loadAssetImage(file, { fit })`): the
-  filter, the search, the order by name and the round dealt at random are
-  the app's JavaScript, its place in the folder the scene's `counter` and a
-  `frameos.remember`. The folder a `path` field holds is a whole path: one
-  inside `app.frame.assetsPath` becomes a path from there, which every
-  frame reads, and any other is asked of the storage `"files"`
-  (`{ storage: "files" }` on those two calls, an app's `"files"`
-  permission: Local Image's own, read off the code by a save like every
-  other, and a Raspberry Pi's alone). A scene drawn again before it is due
-  (a panel of a split repainted with no copy kept) is `context.repainting`
-  to an app (2026.12.3+), which the node read off its scene to show the
-  picture it showed; the two samples do not ask yet, and show the next;
-- `data/rstpSnapshot` (a camera's still, by FFmpeg) is
-  `frameos.videoFrame(url, { fit, timeout })` (docs/video.md): the same
-  FFmpeg behind the same guard on the URL, asked for one frame at the
-  canvas's size, waited for as long as the scene's settings say. A still is
-  no shell command, so Webcam (RTSP) asks no permission, a cloud-managed Pi
-  shows it and its need is `video`, not `linux`. What differs: RTSP goes
-  over TCP (the app let FFmpeg try UDP first), and a failure is the app's
-  throw, painted like any;
-- `render/zoomPan` over a picture is `frameos.placeImage(null, picture, { part })`
-  each render: the picture kept whole, a little larger than the canvas
-  (`loadAssetImage(file, { keep: true, whole: true, width, height })`), and
-  the view the app's arithmetic from the clock (the zoom, the pan, the
-  corner a Ken Burns move starts from). It is Zoom & pan's resampler, at
-  its speed; an `<img>` moved about each frame was three times the time.
-  The picture goes with the interpreter, so which file a cycle shows is a
-  `frameos.remember` and the picture is read again when it is gone.
+  `.ts`, which the render scale does not divide.
 
-A sample that calls what a runtime before it does not have says so in its
-`template.json` (`frameosVersion`: these twenty-six say 2026.12.3), and where it
-can it still draws there: the Emergency card leaves its codes out without
-`frameos.qr`, and a photo whose `fit` an older runtime does not read is
-asked of its server at the canvas's size and shape (the galleries, Google
-Photos' cover), and text that cannot be measured is sized by the room its
-letters take, roughly (Split screen's rich text), and a picture that cannot
-go in a `box` is kept beside the canvas and drawn as an `<img>` of the same
-page (the five above, which ask whether `frameos.measure` is there: the two
-came together).
+**A sample that is one app says `"frameosVersion": "2026.12.3"` or newer in
+its `template.json`**: the first FrameOS that reads `app`. The store lists it
+for frames of that version on and installs it on no older one
+(`repo_scenes.py check` refuses a template that does not say it). A frame
+that has such a scene and goes back to an older FrameOS is still sent the
+graph it stands for ("On the planes"), and the app draws there what it can:
+the Emergency card leaves its codes out without `frameos.qr`, a photo whose
+`fit` an older runtime does not read is asked of its server at the canvas's
+size and shape (the galleries, Google Photos' cover), and a picture that
+cannot go in a `box` is kept beside the canvas and drawn as an `<img>` of the
+same page (the five above, which ask whether `frameos.measure` is there: the
+two came together).
 
 A field of the app's own that no scene sets stays in its `config.json` at
 its default: a test's knob (`seed`, `msPerRender`, a clock's `at`), set by a
 test or by the node of a scene written as a graph for it
 (`e2e/scenes/pixelToys.json`, `jsxSquareKitchenSink.json`).
 
-A new sample is written this way. The one that is still a graph runs a
-browser on a Raspberry Pi, which no app can do yet: a screenshot of a web
-page (Chromium Screenshot).
+A new sample goes by the line above: one app when it has an app of its own, a
+diagram when built-in nodes say all of it.
 
 Where a sample goes straight to a device, it goes as that device's runtime
 reads it: a plane's install is lowered at the push like any scene, the
