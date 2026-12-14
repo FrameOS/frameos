@@ -108,6 +108,22 @@ def test_check_names_a_missing_file_and_one_nobody_names(template: Path):
     assert "name ./OS2 Warp 2/new.ts" in extra
 
 
+def test_check_wants_the_runtime_a_one_app_scene_needs(template: Path):
+    corpus = json.loads((TOOL.parents[2] / "docs" / "scene-app-fixtures.json").read_text())
+    assert tool.ONE_APP_RUNTIME == corpus["firstRuntime"]
+    tool.unpack_scenes(template / "scenes.json")
+    listing = template / "template.json"
+    # A diagram says what it likes.
+    assert tool.problems(template) == []
+    scenes = (template / "scenes.json").read_text()
+    (template / "scenes.json").write_text(scenes.replace('"id": "two",', '"id": "two", "app": "same",'))
+    for says, fine in [(None, False), ("2026.11.14", False), ("2026.9.30", False), ("2026.12.3", True), ("2027.1.0", True)]:
+        listing.write_text(json.dumps({"name": "Warp", **({"frameosVersion": says} if says else {})}))
+        found = tool.problems(template)
+        assert (found == []) is fine, (says, found)
+        assert fine or ("2026.12.3" in found[0] and "template.json" in found[0])
+
+
 def test_pruning_removes_the_files_of_an_app_that_is_gone(template: Path, monkeypatch: pytest.MonkeyPatch):
     scenes_path = template / "scenes.json"
     tool.unpack_scenes(scenes_path)

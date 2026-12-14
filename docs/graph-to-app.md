@@ -315,8 +315,8 @@ time:
 
 ### A folder's pictures
 
-Local Image is `G.localImage`: JavaScript in the helpers over the two calls
-the SD card image sample stands on, with no new native and nothing more in
+Local Image is `G.localImage`: JavaScript in the helpers over two calls
+every app has, with no new native and nothing more in
 an ESP32's image than what the calls were short of (below).
 `frameos.listAssets` walks the folder (the same walk past hidden and junk
 files the node made) and `frameos.loadAssetImage` decodes the photo: its
@@ -523,11 +523,11 @@ Every built-in node is written but one. **A web page (Chromium Screenshot)
 is refused, by node**: it needs a browser on the frame, and no app has one
 yet (a JS app that asks the frame for a browser or a package is work of its
 own). Its Nim app left with the graph's runtime, so **the Chromium
-Screenshot sample does not run on this runtime**: it is the one sample
-still a graph, and its scene does not start and says which node ("A graph
-that starts"). Of the 83 graphs of `e2e/scenes` and the 41 sample graphs
-as they were before every sample became one app (main at 762d3d34e), all
-but that sample's are written: 123 of 124.
+Screenshot sample does not run on this runtime**: its scene does not start
+and says which node ("A graph that starts"). Of the 83 graphs of
+`e2e/scenes` and the 41 sample graphs there were at main 762d3d34e (thirteen
+samples are graphs still, docs/scene-apps.md "The samples"), all but that
+sample's are written: 123 of 124.
 
 `graphToApp` refuses, naming the node: Render SVG with an offset or a blend
 mode; Download Image with a state key for its metadata; a scene node used
@@ -1105,8 +1105,9 @@ Where:
   the ESP32's `fos_store.c`) and gets what a plane would send it, a scene
   that is one app as it is written and a graph as its app. A caller that
   does not say is any runtime there ever was, and gets graphs as before.
-- **The browser flasher** writes the repo's samples, which are apps
-  already, and converts nothing.
+- **The browser flasher** writes the repo's samples as they are and converts
+  nothing: most are apps already, and a board writes the app of one that is a
+  diagram itself ("Written on a frame").
 
 **A written app says what it was written from.** Its `config.json` ends in
 `"written": {"from", "as"}`: `from` is a sum of the scene the converter was
