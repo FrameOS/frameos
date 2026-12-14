@@ -60,10 +60,29 @@ def test_two_fast_frames_are_an_animation_summary():
         journal(con, at, {'event': 'render:scene', 'sceneId': 'anim'})
         journal(con, at + 0.03, {'event': 'render:done', 'sceneId': 'anim', 'ms': 25})
         journal(con, at + 0.04, {'event': 'render:driver', 'ms': 10})
+    journal(con, t + 0.095, {'event': 'render:pause', 'message': 'Rendering fast.'})
     w = summarize(con.drain())
     assert len(w['animation']) == 1
     a = w['animation'][0]
     assert a['status'] == 'running' and a['fps'] == 20.0 and a['periodMs'] == 33 and a['avgMs'] == 35
+
+
+def test_a_runtime_that_counts_its_frames_is_not_guessed_at():
+    # One gap between two frames read as 18, 28.7 and 21 fps on Cloud-W's DVD
+    # logo bounce in three runs; a pause with `summary` has the runtime say
+    # what it drew (runner.nim resumeRenderLog).
+    con = LinuxConsole.offline()
+    con.intervals['anim'] = 0.033
+    t = time.time() - 20
+    for at in (t - 1, t, t + 0.05):
+        journal(con, at, {'event': 'render:scene', 'sceneId': 'anim'})
+        journal(con, at + 0.03, {'event': 'render:done', 'sceneId': 'anim', 'ms': 25})
+        journal(con, at + 0.04, {'event': 'render:driver', 'ms': 10})
+    journal(con, t + 0.095, {'event': 'render:pause', 'summary': True, 'message': 'Rendering fast.'})
+    journal(con, t + 10.1, {'event': 'render:animation', 'status': 'running', 'sceneId': 'anim', 'frames': 287,
+                            'seconds': 10.0, 'fps': 28.7, 'avgMs': 34, 'maxMs': 51, 'periodMs': 33})
+    w = summarize(con.drain())
+    assert [(a['fps'], a['frames']) for a in w['animation']] == [(28.7, 287)]
 
 
 def test_a_scene_that_asks_for_a_longer_sleep_is_judged_by_it():

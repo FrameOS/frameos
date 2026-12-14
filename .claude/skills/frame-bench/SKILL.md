@@ -153,9 +153,10 @@ backend's `serverApiKey` bearer), SSH for the rest (`restart` is
   runtime (an upload leaves memory no other way); `bench.py restore` does it
   for a killed run from `~/.frameos-bench/uploaded-before-bench-<host>.json`.
 - **An animation is not logged frame by frame**: the runtime pauses its render
-  log for ten seconds after two fast renders. The two frames logged at each
-  pause give a frame's period (`render:animation`, `via: linux log burst`).
-  That pause also hides the first render after an animation (2026.11.14): such
+  log for ten seconds after two fast renders and then says how many it drew and
+  how fast (`render:animation`). A runtime up to 2026.12.3 says nothing: the two
+  frames logged at each pause give one frame's period (`via: linux log burst`),
+  which is no frame rate to compare runs by. That pause also hides the first render after an animation (2026.11.14): such
   a switch is confirmed by a render after it and reported `switch_unlogged`,
   untimed.
 - **Restart** is the runtime's (systemd), not the OS's: the Pi's boot is not

@@ -1463,7 +1463,9 @@ written to flash per picture. Measured on an ESP32-D0WD-V3 (#1217).
   it or behind. Sampled through a refill, a healthy scan-out is ~63% "idle
   one ahead" (the refill's copy is the rest); one stuck a buffer ahead is
   the reverse. That probe found the restart bug above; it is not in the tree.
-- `render:animation` lines carry the frame rate while a scene animates.
+- `render:animation` lines carry the frame rate while a scene animates, on a Pi
+  too: its runner logs no render of a fast scene for ten seconds at a time
+  (`render:pause`) and then says what it drew meanwhile (`resumeRenderLog`).
 - A per-phase probe like the ones behind the tables above is a dozen lines of
   `getMonoTime` around the phases (`ensureReady`, the `get()` call and
   `toValue` in app_runtime.nim, the parse and the raster in svg_frames.nim),
