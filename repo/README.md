@@ -34,7 +34,8 @@ scenes/samples/Calendar/
 }
 ```
 
-Most samples are one app (`docs/scene-apps.md`); a scene of several has a folder for each, and the short code of a code
+Most samples are one app (`docs/scene-apps.md`), and such a template says `"frameosVersion": "2026.12.3"` or newer: the
+first FrameOS that reads one. A scene of several has a folder for each, and the short code of a code
 node stays in its node. A new file of an app is a file and a line there. Nothing else is
 written differently from the scene a frame runs, and the app's name, fields and version are still both in its entry here
 and in its `config.json`: change them together.
