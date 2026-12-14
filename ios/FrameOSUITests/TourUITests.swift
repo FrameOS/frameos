@@ -23,9 +23,7 @@ final class TourUITests: XCTestCase {
     }
 
     @MainActor
-    func testBackendTour() throws {
-        let backend = value("FRAMEOS_UITEST_BACKEND")
-        try XCTSkipIf(backend.isEmpty, "FRAMEOS_UITEST_BACKEND is not set (ios/bin/ui-test with ios/bin/test-backend)")
+    func signIn(to backend: String) -> XCUIApplication {
         let app = launchClean()
         waitForText(app, "Control your frames")
         let backendButton = button(app, containing: "Sign in to a self-hosted backend")
@@ -37,8 +35,39 @@ final class TourUITests: XCTestCase {
         type(app.secureTextFields["Password"], value("FRAMEOS_UITEST_PASSWORD", "frameos-test-1"))
         snapshot(app, "b10 sign in")
         app.buttons["Sign in"].tap()
+        return app
+    }
+
+    @MainActor
+    func testBackendTour() throws {
+        let backend = value("FRAMEOS_UITEST_BACKEND")
+        try XCTSkipIf(backend.isEmpty, "FRAMEOS_UITEST_BACKEND is not set (ios/bin/ui-test with ios/bin/test-backend)")
+        let app = signIn(to: backend)
         tour(app, prefix: "b", frame: value("FRAMEOS_UITEST_FRAME", "Kitchen"),
              scene: value("FRAMEOS_UITEST_SCENE", "Analog clock face"))
+    }
+
+    /// A frame that is behind says so on the list and on its own page
+    /// ("Garage" on ios/bin/test-backend). Nothing is updated.
+    @MainActor
+    func testBackendUpdateWaiting() throws {
+        let backend = value("FRAMEOS_UITEST_BACKEND")
+        try XCTSkipIf(backend.isEmpty, "FRAMEOS_UITEST_BACKEND is not set (ios/bin/ui-test with ios/bin/test-backend)")
+        let app = signIn(to: backend)
+        waitForText(app, "Garage can update to FrameOS", timeout: 30)
+        sleep(3) // the pictures
+        snapshot(app, "u11 frames, one behind")
+        app.buttons["Update"].tap()
+        waitForText(app, "Update 1 active frame to FrameOS")
+        sleep(1)
+        snapshot(app, "u12 update all asks first")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
+        sleep(1)
+        button(app, containing: "Garage, ").tap()
+        waitForText(app, "Update available")
+        XCTAssertTrue(app.buttons["Update FrameOS"].waitForExistence(timeout: 5), "no Update button on the frame's page")
+        waitForText(app, "This frame runs 2026.12.1")
+        snapshot(app, "u13 frame, update waiting")
     }
 
     @MainActor
@@ -253,7 +282,12 @@ final class TourUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["New layout"].waitForExistence(timeout: 10))
         sleep(1)
         snapshot(app, "\(prefix)27 new layout")
-        button(app, containing: "Top bar").tap()
+        // The last of the starters: far down a list that makes its rows as they show.
+        let topBar = button(app, containing: "Top bar")
+        var swipes = 0
+        while !onScreen(app, topBar) && swipes < 12 { app.swipeUp(); swipes += 1 }
+        sleep(1)
+        topBar.tap()
         // "On the scene" on a frame with one, "On every scene" on one with more.
         let layoutRow = app.buttons.matching(
             NSPredicate(format: "label CONTAINS %@ OR label CONTAINS %@", "On the scene", "On every scene")).firstMatch
