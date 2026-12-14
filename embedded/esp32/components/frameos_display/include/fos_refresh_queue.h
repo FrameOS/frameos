@@ -33,11 +33,14 @@ typedef struct {
      * waits). NULL: every picture is copied. */
     const uint8_t *lent;
     bool now_lent, next_lent; /* that slot is `lent` itself: never released */
+    bool closed;              /* a restart is coming (fos_refresh_queue_close) */
+    bool dropped;             /* a picture never got to the glass because of it */
 } fos_refresh_queue_t;
 
 typedef enum {
     FOS_REFRESH_STARTED,   /* the queue was idle: wake the refresh task */
     FOS_REFRESH_QUEUED,    /* a refresh runs: this one is next */
+    FOS_REFRESH_DROPPED,   /* a restart is coming: not shown, not kept */
     FOS_REFRESH_NO_MEMORY, /* nothing changed: refresh in place */
 } fos_refresh_put_t;
 
@@ -50,6 +53,12 @@ const uint8_t *fos_refresh_queue_current(const fos_refresh_queue_t *queue);
 /* The refresh task, once `current` is on the glass: true when another picture
  * waits (it is current now); false when the queue went idle. */
 bool fos_refresh_queue_done(fos_refresh_queue_t *queue);
+
+/* A restart is coming: the picture on its way to the glass stays, for its
+ * waveform must end, and the one waiting after it goes, as does any asked for
+ * from here on. The boot draws the frame's picture anyway. `dropped` then says
+ * whether one was lost: the glass shows an older picture than the last put. */
+void fos_refresh_queue_close(fos_refresh_queue_t *queue);
 
 /* Whether `buf` is a picture owed to the glass as it is (`lent`): whoever
  * writes it waits until this is false. */
