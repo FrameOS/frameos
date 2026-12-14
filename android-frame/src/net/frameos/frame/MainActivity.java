@@ -154,6 +154,8 @@ public class MainActivity extends Activity {
     private Runnable rotateRunnable;
     private volatile int pendingRotate = -1;
     private volatile String sessionCookie;
+    private volatile long loginRefusedAt = -LOGIN_PAUSE_MS;
+    private static final long LOGIN_PAUSE_MS = 60_000;
     private String frameId;
     private final Object rotateLock = new Object();
     private volatile int retrySeconds = 3;
@@ -1864,14 +1866,24 @@ public class MainActivity extends Activity {
         return code;
     }
 
-    /** The admin session, made when there is none; null when the login failed. */
+    /**
+     * The admin session, made when there is none; null when the login failed.
+     * One that was refused is not tried again for a minute: the runtime takes
+     * ten logins in five minutes from here, and the sheet asks every second.
+     */
     private String session() {
         String cookie = sessionCookie;
         if (cookie == null) {
+            if (loginRefused()) return null;
             cookie = adminLogin();
             sessionCookie = cookie;
         }
         return cookie;
+    }
+
+    /** The runtime turned this app's login down just now: another password, or password login switched off. */
+    boolean loginRefused() {
+        return android.os.SystemClock.elapsedRealtime() - loginRefusedAt < LOGIN_PAUSE_MS;
     }
 
     /**
@@ -1924,6 +1936,16 @@ public class MainActivity extends Activity {
 
     /** The frame's own admin login; null when it refused (401, 429). */
     private String adminLogin() {
+        String tried = adminPassword();
+        String cookie = adminLogin(tried);
+        if (cookie != null || !loginRefused()) return cookie;
+        // Changed on the frame page since it was read: frame.json has the new one.
+        synchronized (adminPassLock) { adminPass = null; }
+        String now = adminPassword();
+        return now.equals(tried) ? null : adminLogin(now);
+    }
+
+    private String adminLogin(String password) {
         try {
             java.net.HttpURLConnection c = (java.net.HttpURLConnection)
                     new java.net.URL("http://127.0.0.1:8787/api/admin/login").openConnection();
@@ -1932,14 +1954,16 @@ public class MainActivity extends Activity {
             c.setConnectTimeout(3000);
             c.setReadTimeout(5000);
             c.setRequestProperty("Content-Type", "application/json");
-            c.getOutputStream().write(("{\"username\":\"" + ADMIN_USER + "\",\"password\":\"" + adminPassword() + "\"}")
+            c.getOutputStream().write(("{\"username\":\"" + ADMIN_USER + "\",\"password\":\"" + jsonEscape(password) + "\"}")
                     .getBytes("UTF-8"));
             int code = c.getResponseCode();
             String setCookie = c.getHeaderField("Set-Cookie");
             if (code == 200 && setCookie != null) {
+                loginRefusedAt = -LOGIN_PAUSE_MS;
                 Log.i(TAG, "admin session ok");
                 return setCookie.split(";", 2)[0];
             }
+            loginRefusedAt = android.os.SystemClock.elapsedRealtime();
             Log.w(TAG, "admin login refused: http " + code);
             return null;
         } catch (Exception e) {

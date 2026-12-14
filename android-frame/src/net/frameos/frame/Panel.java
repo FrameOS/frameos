@@ -52,13 +52,15 @@ final class Panel extends ScrollView {
     private final LinearLayout scenes;    // the scenes, filled by showScenes
     private final LinearLayout cloud;     // the link to FrameOS Cloud, filled by showCloud
     private SceneStore.FrameState frame;  // null until the runtime has answered
+    private boolean stale = true;         // until it has answered since the sheet was opened
     private boolean reading, readAgain, installing;
 
     private final Runnable tick = new Runnable() {
         @Override public void run() {
             diagnostics.setText(host.diagnostics());
-            // A first start opens this before the runtime is up: ask until it answers.
-            if (frame == null) readScenes();
+            // A first start opens this before the runtime is up, and a session
+            // can have run out: ask until it answers.
+            if (stale) readScenes();
             postDelayed(this, 1000);
         }
     };
@@ -213,6 +215,7 @@ final class Panel extends ScrollView {
 
     /** Asks the runtime what is on the frame, off the UI thread. */
     void readScenes() {
+        stale = true;
         readAgain = reading;   // what is being read may be from before the change asked about
         if (reading || installing) return;
         reading = true;
@@ -227,7 +230,16 @@ final class Panel extends ScrollView {
             host.runOnUiThread(() -> {
                 reading = false;
                 if (readAgain) { readScenes(); return; }
-                if (state == null || installing) return;
+                if (installing) return;
+                if (state == null) {
+                    if (host.loginRefused()) frame = null;
+                    if (frame == null) {
+                        showScenes();
+                        showCloud();
+                    }
+                    return;
+                }
+                stale = false;
                 // The key in the frame page's address is the runtime's, made at its first start.
                 if (frame == null) showLink();
                 frame = state;
@@ -243,7 +255,9 @@ final class Panel extends ScrollView {
         scenes.removeAllViews();
         scenes.addView(text(none ? "Start with some scenes" : "Scenes", 18, TEXT));
         if (frame == null) {
-            scenes.addView(text("FrameOS is starting...", 13, MUTED));
+            scenes.addView(text(host.loginRefused()
+                    ? "FrameOS did not accept this page's sign-in, so its scenes cannot be shown here. Signing in with its admin password may be turned off."
+                    : "FrameOS is starting...", 13, MUTED));
             return;
         }
         LinearLayout buttons = row();
@@ -321,6 +335,7 @@ final class Panel extends ScrollView {
     void installDone() {
         installing = false;
         frame = null;
+        stale = true;
     }
 
     private void storeFailed(String why) {
