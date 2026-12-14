@@ -1,6 +1,6 @@
 // A store listing carries no scenes, only what the store worked out at
 // publish (`needs`, utils/sceneNeeds.ts). The Add scene drawer's Install has
-// to read it: "Chromium screenshot" offered Install on an ESP32.
+// to read it: a Chromium screenshot scene offered Install on an ESP32.
 import { describe, expect, it } from "vitest";
 import { templateCompatibilityForFrame } from "../../../../../../frontend/src/utils/embeddedCompatibility";
 import type { TemplateType } from "../../../../../../frontend/src/types";

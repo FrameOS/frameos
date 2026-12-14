@@ -26,7 +26,7 @@ from typing import Any, Awaitable, Callable
 
 import httpx
 
-from app.models.apps import get_app_configs, get_one_app_sources
+from app.models.apps import get_app_configs, get_one_app_sources, offered_apps
 from app.models.frame import Frame
 from app.utils.ai_chat_agent import AgentResult, ToolOutput, assistant_message, build_initial_input, run_agent_loop, user_message
 from app.utils.ai_chat_prompt import build_chat_system_prompt
@@ -99,7 +99,7 @@ MAX_CATALOG_RESULT_CHARS = 60_000
 
 def _catalog_entries(search: str | None) -> list[JsonObject]:
     apps: list[JsonObject] = []
-    for keyword, config in {**get_app_configs(), **repo_app_configs()}.items():
+    for keyword, config in offered_apps({**get_app_configs(), **repo_app_configs()}).items():
         if not isinstance(config, dict):
             continue
         entry = {

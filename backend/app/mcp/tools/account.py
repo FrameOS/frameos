@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.models.apps import offered_apps
 from app.schemas.settings import SettingsUpdateRequest
 from app.utils.scene_guide_gen import SCENE_GUIDE_SECTIONS
 from app.utils.settings_secrets import MASK_BULLETS
@@ -164,7 +165,7 @@ def register_account_tools(server: McpServer, ctx: ToolContext) -> None:
         async def go():
             payload = await api.json("GET", "/api/apps", project_id=project_id, params={"include_repo": "true"})
             apps = []
-            for keyword, config in (payload.get("apps") or {}).items():
+            for keyword, config in offered_apps(payload.get("apps") or {}).items():
                 entry = {
                     "keyword": keyword,
                     "name": config.get("name"),

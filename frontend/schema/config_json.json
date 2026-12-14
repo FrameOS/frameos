@@ -21,6 +21,10 @@
           "description": "Category for this app",
           "type": "string"
         },
+        "deprecated": {
+          "description": "Set on an app no list offers any more (utils/sceneApps.ts `offeredApps`), and what to use instead. A scene that has the app keeps it: it loads, edits and runs as before.",
+          "type": "string"
+        },
         "description": {
           "description": "Description for this app",
           "type": "string"

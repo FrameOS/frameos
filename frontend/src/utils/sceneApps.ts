@@ -28,6 +28,11 @@ export function repoAppKeywordByName(name: string): string | undefined {
   return javascriptCatalogAppKeywords.find((keyword) => keyword.slice(keyword.lastIndexOf('/') + 1) === name)
 }
 
+/** The apps a list offers: all but the deprecated ones, which only the scenes that have them still use. */
+export function offeredApps(apps: Record<string, AppConfig>): Record<string, AppConfig> {
+  return Object.fromEntries(Object.entries(apps).filter(([, app]) => !app.deprecated))
+}
+
 /** Where an app lists in the apps panel and the new node picker. */
 export function appListCategory(keyword: string, app: Pick<AppConfig, 'category'>): string {
   if (javascriptTemplateAppKeywords.includes(keyword)) {

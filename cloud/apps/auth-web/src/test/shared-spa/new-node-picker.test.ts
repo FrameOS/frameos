@@ -233,6 +233,26 @@ describe("newNodePickerLogic.selectNewNodeOption", () => {
     expect(picker().values.allNewNodeOptions.find((candidate) => candidate.value === "app/upper")?.keyword).toBe("out");
   });
 
+  it("offers a deprecated app nowhere, and still runs the scene that has one", () => {
+    const deprecated = { ...upperApp, deprecated: "Use something else." } as AppConfig;
+    appsModel.actions.loadAppsSuccess({ weather: weatherApp, upper: upperApp, old: deprecated, oldRender: { ...deprecated, category: "render", output: [] } });
+    // The canvas, an app's field, an output and the next app in the chain.
+    for (const [nodeId, handleId, handleType] of [
+      [CANVAS_NODE_ID, "canvas", "source"],
+      ["weather", "fieldInput/city", "target"],
+      ["code1", "codeField/+", "target"],
+      ["code1", "fieldOutput", "source"],
+      ["render", "next", "source"],
+    ] as const) {
+      picker().actions.openNewNodePicker(0, 0, 100, 200, nodeId, handleId, handleType);
+      const values = picker().values.allNewNodeOptions.map((candidate) => candidate.value);
+      expect(values.length, `${nodeId} ${handleId}`).toBeGreaterThan(0);
+      expect(values, `${nodeId} ${handleId}`).not.toContain("app/old");
+      expect(values, `${nodeId} ${handleId}`).not.toContain("app/oldRender");
+    }
+    expect(diagram().values.effectiveApps.old?.name).toBe("Uppercase");
+  });
+
   it("does nothing for a disabled option", async () => {
     await picker().asyncActions.selectNewNodeOption(
       from(CANVAS_NODE_ID, "", "canvas"),

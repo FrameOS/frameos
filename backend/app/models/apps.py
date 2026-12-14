@@ -62,6 +62,17 @@ def get_app_configs() -> dict[str, dict]:
     return configs
 
 
+def offered_apps(configs: dict[str, dict]) -> dict[str, dict]:
+    """The apps a list offers: all but the deprecated ones (config.json
+    `deprecated`), which only the scenes that have them still use. The SPA's
+    `offeredApps` and the cloud's `searchApps` say the same."""
+    return {
+        keyword: config
+        for keyword, config in configs.items()
+        if not (isinstance(config, dict) and config.get("deprecated"))
+    }
+
+
 def get_local_frame_apps() -> list[str]:
     clean_apps: list[str] = []
     for keyword, app_dir in _iter_local_app_dirs():

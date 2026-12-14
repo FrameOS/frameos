@@ -45,6 +45,7 @@ import {
   isJavaScriptCatalogApp,
   isRepoAppKeyword,
   normalizeSceneApps,
+  offeredApps,
 } from '../../utils/sceneApps'
 import { systemAppSourceLogic } from './systemAppSourceLogic'
 import { isInFrameAdminMode } from '../../utils/frameAdmin'
@@ -1273,7 +1274,7 @@ function AppsWorkspaceFrame({
               selectedApp={selectedApp}
               appOptions={visibleAppOptions}
               selectedSystemApp={selectedSystemApp}
-              systemApps={installedSystemApps}
+              systemApps={systemAppOptions(offeredApps(apps))}
               openFile={routeFile ?? null}
             />
           }
@@ -1328,7 +1329,7 @@ function AppsWorkspaceSystemOnly({
           selectedApp={null}
           appOptions={[]}
           selectedSystemApp={selectedSystemApp}
-          systemApps={installedSystemApps}
+          systemApps={systemAppOptions(offeredApps(apps))}
           openFile={routeFile ?? null}
         />
       }

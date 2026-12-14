@@ -3,6 +3,7 @@
     "description": "Capture a snapshot of a website with playwright and headless chromium. Needs a 64-bit system and at least 1GB of RAM.",
     "category": "data",
     "version": "1.0.0",
+    "deprecated": "Web page screenshots are going away. Run a small screenshot server beside the frame and show its picture with the Image from URL scene: docs/web-page-on-a-frame.md",
     "permissions": ["shell"],
     "fields": [
       {

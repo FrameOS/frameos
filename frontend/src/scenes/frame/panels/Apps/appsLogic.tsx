@@ -5,7 +5,7 @@ import { searchInText } from '../../../../utils/searchInText'
 import { AppConfig, AppNodeData, SceneApp, FrameId } from '../../../../types'
 import { frameLogic } from '../../frameLogic'
 import { frameEditorsLogic } from '../../frameEditorsLogic'
-import { appListCategory, normalizeSceneApps, sceneAppsToAppConfigs } from '../../../../utils/sceneApps'
+import { appListCategory, normalizeSceneApps, offeredApps, sceneAppsToAppConfigs } from '../../../../utils/sceneApps'
 import type { FrameScene } from '../../../../types'
 import type { FrameType } from '../../../../types'
 import { sceneNodes } from '../../../../utils/sceneApp'
@@ -99,7 +99,7 @@ export const appsLogic = kea<appsLogicType>([
       (s) => [s.search, s.allApps],
       (search: appsLogicValues['search'], allApps: appsLogicValues['allApps']): Record<string, AppConfig> => {
         return Object.fromEntries(
-          Object.entries(allApps).filter(
+          Object.entries(offeredApps(allApps)).filter(
             ([_, app]) => searchInText(search, app.name) || searchInText(search, app.description)
           )
         )
