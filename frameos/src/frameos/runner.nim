@@ -55,6 +55,7 @@ proc presentCursor(self: RunnerThread)
 
 # How fast must a scene render to be condidered fast. Two in a row pauses logging for 10s.
 const FAST_SCENE_CUTOFF_SECONDS = 0.5
+const RENDER_LOG_PAUSE_SECONDS = 10
 const INKY_FAST_RENDER_THRESHOLD_MS = 2.0
 const SCENE_INIT_ERROR_REFRESH_SECONDS = 60.0
 const SCENE_INIT_ERROR_STATE_KEY = "__frameosSceneInitError"
@@ -172,6 +173,64 @@ proc logSignal(self: RunnerThread, payload: JsonNode) =
   self.logger.log(payload)
   if not wasEnabled:
     self.logger.disable()
+
+type RenderLogPause = object
+  ## A scene that renders fast twice in a row gets ten seconds without its
+  ## render lines, which would fill the log. What was drawn meanwhile is
+  ## counted, and `render:animation` says it when the log comes back: the
+  ## ESP32's line of that name (fos_client.c `log_animation`), and without it
+  ## a frame rate could only be guessed from the two frames logged between
+  ## two pauses (Cloud-W's DVD logo bounce read as 18, 28.7 and 21 fps in
+  ## three runs of the hardware bench, 2026-12-14).
+  fastRenders: int          # in a row, before the pause
+  resumeAt: Option[MonoTime]
+  sceneId: SceneId          # whose frames these are
+  since, lastFrameAt: MonoTime
+  frames: int               # drawn while paused
+  totalMs, maxMs, periodMs: float
+
+proc resumeRenderLog(self: RunnerThread, pause: var RenderLogPause, status: string) =
+  ## The log back on, with a line for the frames it missed. `status`: "running"
+  ## while the scene goes on, "stop" when it is over, rests or had a frame that
+  ## was not fast (the ESP32's words).
+  if pause.resumeAt.isSome:
+    self.logger.enable()
+    let seconds = durationToSeconds(pause.lastFrameAt - pause.since)
+    if pause.frames > 0 and seconds > 0:
+      self.logger.log(%*{
+        "event": "render:animation",
+        "status": status,
+        "sceneId": pause.sceneId.string,
+        "frames": pause.frames,
+        "seconds": round(seconds, 1),
+        "fps": round(pause.frames.float / seconds, 1),
+        "avgMs": round(pause.totalMs / pause.frames.float),
+        "maxMs": round(pause.maxMs),
+        "periodMs": round(pause.periodMs),
+      })
+  pause = RenderLogPause()
+
+proc noteFastRender(self: RunnerThread, pause: var RenderLogPause, sceneId: SceneId,
+                    elapsedSeconds, periodSeconds: float) =
+  let now = getMonoTime()
+  if pause.resumeAt.isSome:
+    inc pause.frames
+    pause.lastFrameAt = now
+    pause.totalMs += elapsedSeconds * 1000
+    pause.maxMs = max(pause.maxMs, elapsedSeconds * 1000)
+    pause.periodMs = periodSeconds * 1000
+    return
+  inc pause.fastRenders
+  if pause.fastRenders == 2:
+    # TODO: capture logs per _scene_ and log if slow
+    # `summary`: a render:animation line follows (tools/frame-bench linux.py).
+    self.logger.log(%*{"event": "render:pause", "summary": true,
+      "message": "Rendering fast. Pausing all scene render logs for 10 seconds."})
+    self.logger.disable()
+    pause.sceneId = sceneId
+    pause.since = now
+    pause.lastFrameAt = now
+    pause.resumeAt = some(now + initDuration(seconds = RENDER_LOG_PAUSE_SECONDS))
 
 proc renderSceneInitError(scene: FrameScene, context: ExecutionContext): Image =
   let message = scene.state{SCENE_INIT_ERROR_STATE_KEY}.getStr("Scene failed to start.")
@@ -547,8 +606,7 @@ proc startRenderLoop*(self: RunnerThread, maxCycles = -1): Future[void] {.async.
   var timer = getMonoTime()
   var driverTimer = getMonoTime()
   var sleepDuration = 0.0
-  var fastSceneCount = 0
-  var fastSceneResumeAt = none(MonoTime)
+  var logPause = RenderLogPause()
   var nextServerRenderAt = getMonoTime()
   var lastSceneId = "".SceneId
   var currentScene: FrameScene
@@ -565,10 +623,8 @@ proc startRenderLoop*(self: RunnerThread, maxCycles = -1): Future[void] {.async.
       # regardless of which render path this iteration takes. Otherwise switching
       # to a slow scene after a fast burst (when the block below is skipped) would
       # leave the logger disabled forever, silently dropping all scene/app logs.
-      if fastSceneResumeAt.isSome and getMonoTime() > fastSceneResumeAt.get():
-        fastSceneCount = 0
-        fastSceneResumeAt = none(MonoTime)
-        self.logger.enable()
+      if logPause.resumeAt.isSome and getMonoTime() > logPause.resumeAt.get():
+        self.resumeRenderLog(logPause, "running")
       if self.forceSceneReload:
         lastSceneId = "".SceneId
         self.forceSceneReload = false
@@ -601,10 +657,7 @@ proc startRenderLoop*(self: RunnerThread, maxCycles = -1): Future[void] {.async.
         # next one's: a switch away from an animation logs its first render
         # (its `render:done` is what the backend and a deploy wait for), and
         # the new scene earns a pause of its own by rendering fast twice.
-        if fastSceneResumeAt.isSome or fastSceneCount > 0:
-          fastSceneCount = 0
-          fastSceneResumeAt = none(MonoTime)
-          self.logger.enable()
+        self.resumeRenderLog(logPause, "stop")
         self.logSignal(%*{"event": "render:sceneChange", "sceneId": sceneId.string})
         # A photo's own dither palette (utils/asset_colors) outlives the
         # render that loaded it, not the scene that showed it; same for the
@@ -770,24 +823,17 @@ proc startRenderLoop*(self: RunnerThread, maxCycles = -1): Future[void] {.async.
       markRuntimeDone()
 
       if interval < 1 or (nextSleep > 0 and nextSleep < interval):
-        let now = getMonoTime()
-        let elapsedSeconds = durationToSeconds(now - timer)
+        let elapsedSeconds = durationToSeconds(getMonoTime() - timer)
         if elapsedSeconds < FAST_SCENE_CUTOFF_SECONDS:
-          fastSceneCount += 1
-          # Two fast scenes in a row
-          if fastSceneCount == 2:
-            # TODO: capture logs per _scene_ and log if slow
-            self.logger.log(%*{"event": "render:pause", "message": "Rendering fast. Pausing all scene render logs for 10 seconds."})
-            self.logger.disable()
-            fastSceneResumeAt = some(now + initDuration(seconds = 10))
-          elif fastSceneResumeAt.isSome and now > fastSceneResumeAt.get():
-            fastSceneCount = 0
-            fastSceneResumeAt = none(MonoTime)
-            self.logger.enable()
+          # The pace the scene asked for: its own next sleep, else its interval.
+          self.noteFastRender(logPause, currentScene.id, elapsedSeconds,
+            if nextSleep >= 0: elapsedSeconds + nextSleep else: interval)
         else:
-          fastSceneCount = 0
-          fastSceneResumeAt = none(MonoTime)
-          self.logger.enable()
+          self.resumeRenderLog(logPause, "stop")
+      else:
+        # The scene rests again (a scroll's glide over, a transition done): said
+        # now, or the next burst's first render would end this one's pause.
+        self.resumeRenderLog(logPause, "stop")
 
       # Gives a chance for the gathered events to be collected
       await sleepAsync(0.001)

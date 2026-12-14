@@ -174,6 +174,15 @@ var switchingTo: SceneId
 var switchAfterRenders = 0
 var switchingRenders = 0
 
+var glideRenders = 0
+
+proc glidingRender(scene: FrameScene, context: ExecutionContext): Image =
+  ## Three pictures of a glide, each asking for the next one at once, then rest.
+  inc glideRenders
+  if glideRenders <= 3:
+    context.nextSleep = 0.01
+  fastRender(scene, context)
+
 proc switchingRender(scene: FrameScene, context: ExecutionContext): Image =
   inc switchingRenders
   if switchingRenders == switchAfterRenders and not switchingRunner.isNil:
@@ -526,8 +535,64 @@ suite "runner loop safety":
       # first is logged.
       check doneFor == @[fastId.string, fastId.string, nextId.string]
       check logger.enabled
+      # What the pause hid is said when it ends: the one frame, whose it was.
+      var said: seq[JsonNode]
+      for entry in store.entries:
+        if entry{"event"}.getStr() == "render:animation":
+          said.add(entry)
+      check said.len == 1
+      if said.len == 1:
+        check said[0]{"status"}.getStr() == "stop"
+        check said[0]{"sceneId"}.getStr() == fastId.string
+        check said[0]{"frames"}.getInt() == 1
+        check said[0]{"fps"}.getFloat() > 0
     finally:
       switchingRunner = nil
+      updateUploadedScenes(initTable[SceneId, ExportedInterpretedScene]())
+
+  test "a scene that rests ends the log pause of its glide, and says what it drew":
+    # A finger's scroll on a Pi is a burst of fast renders and then nothing for
+    # an hour: its pause used to end at the next burst's first render.
+    let sceneId = "tests/runner/glide".SceneId
+    try:
+      var uploaded = initTable[SceneId, ExportedInterpretedScene]()
+      uploaded[sceneId] = ExportedInterpretedScene(
+        name: "Glide",
+        publicStateFields: @[],
+        persistedStateKeys: @[],
+        init: oneSecondInit,
+        render: glidingRender,
+        runEvent: proc (self: FrameScene, context: ExecutionContext): void = discard
+      )
+      updateUploadedScenes(uploaded)
+      var config = loadConfig()
+      config.controlCode = ControlCode(enabled: false, position: "center",
+        qrCodeColor: parseHtmlColor("#000000"), backgroundColor: parseHtmlColor("#ffffff"))
+      let store = LogStore(entries: @[])
+      let logger = testLogger(config, store)
+      var runnerThread = RunnerThread(
+        frameConfig: config,
+        scenes: initTable[SceneId, FrameScene](),
+        currentSceneId: sceneId,
+        lastRenderAt: 0.0,
+        sleepFuture: none(Future[void]),
+        isRendering: false,
+        triggerRenderNext: false,
+        logger: logger
+      )
+      glideRenders = 0
+
+      waitFor runnerThread.startRenderLoop(maxCycles = 4)
+
+      check glideRenders == 4
+      check logger.enabled
+      let said = store.entries.filterIt(it{"event"}.getStr() == "render:animation")
+      check said.len == 1
+      if said.len == 1:
+        # Two logged, one while paused; the picture it rests on is no frame of it.
+        check said[0]{"frames"}.getInt() == 1
+        check said[0]{"status"}.getStr() == "stop"
+    finally:
       updateUploadedScenes(initTable[SceneId, ExportedInterpretedScene]())
 
   test "activation control events are logged while render logging is paused":

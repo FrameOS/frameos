@@ -33,7 +33,11 @@ row (runner.nim `render:pause`), so an animation is never logged frame by
 frame: each pause ends with two frames logged back to back, and the time
 between their start lines (the journal's own stamps) is a frame's period,
 said as a `render:animation` summary (`fps` = 1000 / period), one every ten
-seconds as the firmware's are.
+seconds as the firmware's are. That is a guess from one gap: Cloud-W's DVD
+logo bounce read as 18, 28.7 and 21 fps in three runs. A runtime whose pause
+says `summary` (after 2026.12.3) counts what it drew and says it itself when
+the log comes back, the firmware's own line: the guess is held until its pass
+ends, in the pause that says which runtime this is or in a `render:sleep`.
 
 Every line is stamped with the frame's own time (the journal's, to the
 microsecond), turned into this machine's by a measured clock offset: the
@@ -45,8 +49,8 @@ wrote before the bench cleared its queue (`drain`) can still arrive after it:
 it goes to the history and the raw log, never to the queue, as on a console
 without the lag.
 
-The render-log pause ends only after a render of a slow scene (runner.nim),
-so the first render after leaving an animation is never logged (2026.11.14);
+Up to 2026.12.3 the render-log pause ends only after a render of a slow scene
+(runner.nim; since then it ends with the pass that asks for no fast one), so the first render after leaving an animation is never logged (2026.11.14);
 a scene that ticks itself faster than its interval (a clock's `nextSleep`)
 counts as fast and keeps the pause going; and the bench hears of a pause a
 quarter second late or more. So every switch is watched on the frame's own
@@ -225,6 +229,7 @@ class LinuxConsole:
         self._cfg_stale = False
         self.log_paused = False   # the runtime's render-log pause (runner.nim `render:pause`), as last heard
         self._paused_at = 0.0     # when it began, on this machine's clock
+        self._guessed = None      # a frame rate read off one gap, until the runtime may say its own (_start)
         self._switch_watch = None  # a switch sent: did its render get logged?
         self._scene_changed = False
         self._fence = 0.0  # lines the frame wrote before the last drain stay out of the queue
@@ -354,12 +359,16 @@ class LinuxConsole:
             return
         name = ev.get('event') if isinstance(ev, dict) else None
         if name == 'render:pause':
+            if ev.get('summary'):
+                self._guessed = None
+            self._say_guess()
             self.log_paused = True
             self._paused_at = now
-        elif name in ('render:scene', 'render:done', 'render:driver', 'render:sleep'):
+        elif name in ('render:scene', 'render:done', 'render:driver', 'render:sleep', 'render:animation'):
             # Logged by the runner's own logger: it is not paused.
             self.log_paused = False
         if name == 'render:sleep':
+            self._say_guess()  # the pass ended, and no pause with it
             # The wait the runtime chose after a render: the scene's own
             # rhythm when it asks for more than its interval (_start).
             try:
@@ -465,7 +474,14 @@ class LinuxConsole:
             self.offset, self.offset_rtt = off, rtt
             self._log(f'#linux clock {off * 1000:+.1f} ms from this machine\'s (+-{rtt * 500:.0f})')
 
+    def _say_guess(self):
+        if self._guessed is not None:
+            line, t = self._guessed
+            self._guessed = None
+            self._emit(line, t)
+
     def _start(self, sid, t_dev, now):
+        self._say_guess()
         prev = self._last_start
         if self._render is not None and not self._render.get('ended'):
             self._log(f"#linux render #{self._render['n']} ended without a panel push", now)
@@ -488,11 +504,11 @@ class LinuxConsole:
                     own = prev['cost'] + self._asked_sleep_ms
                     if own > 1.5 * asked:
                         asked = round(own)
-                self._emit(json.dumps({'event': 'render:animation', 'status': 'running', 'sceneId': sid,
-                                       'frames': 1, 'fps': round(1000 / period, 1), 'avgMs': prev['cost'], 'maxMs': prev['cost'],
-                                       'periodMs': asked,
-                                       'seconds': round(period / 1000, 3), 'via': 'linux log burst'},
-                                      separators=(',', ':')), now)
+                self._guessed = (json.dumps({'event': 'render:animation', 'status': 'running', 'sceneId': sid,
+                                             'frames': 1, 'fps': round(1000 / period, 1), 'avgMs': prev['cost'],
+                                             'maxMs': prev['cost'], 'periodMs': asked,
+                                             'seconds': round(period / 1000, 3), 'via': 'linux log burst'},
+                                            separators=(',', ':')), now)
         self._asked_sleep_ms = None
         self._n += 1
         self.current_scene = sid

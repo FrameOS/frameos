@@ -353,9 +353,11 @@ def gesture_summary(w: dict) -> dict:
     the `render:burst` line that sums the rest up (fos_animation.h): how many,
     the average and the longest picture, and the frame rate of the longest
     burst (a flick's glide is one burst with its drag). A Linux runtime logs
-    a gesture's first two pictures and pauses its log, and the console says
-    their period as a `render:animation` line (linux.py): those."""
-    kept = [{k: b.get(k) for k in ('frames', 'seconds', 'fps', 'avgMs', 'maxMs')} for b in w.get('burst') or []]
+    a gesture's first two pictures and pauses its log; it sums the rest up in
+    a `render:animation` line when the glide ends, or (up to 2026.12.3) the
+    console says the two's period as one (linux.py): those."""
+    glides = [a for a in w.get('animation') or [] if a.get('status') == 'stop' and a.get('frames')]
+    kept = [{k: b.get(k) for k in ('frames', 'seconds', 'fps', 'avgMs', 'maxMs')} for b in (w.get('burst') or []) + glides]
     logged = [d['ms'] for d in w.get('done') or [] if d.get('ms') is not None]
     frames = sum(b.get('frames') or 0 for b in kept) + len(logged)
     total = sum((b.get('avgMs') or 0) * (b.get('frames') or 0) for b in kept) + sum(logged)
