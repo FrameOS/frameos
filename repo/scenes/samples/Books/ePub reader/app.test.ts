@@ -1,4 +1,4 @@
-import { feedsOf, request, absolute, parseAtom, searchTemplate, fromGutendex, personName, bookFile, gutendexUrl, stepDownload, startDownload } from './catalog'
+import { feedsOf, hostOf, request, absolute, parseAtom, searchTemplate, fromGutendex, personName, bookFile, gutendexUrl, stepDownload, startDownload } from './catalog'
 import { toClippings, toMarkdown, mergeBackup, bookmarkOn, textBetween, putMark, dropMark, fileName } from './marks'
 import { countTurn, streak, summary } from './stats'
 import { prefsOf, layoutPage, justified, xOf, DEFAULT_SIZE } from './pages'
@@ -96,7 +96,7 @@ describe('catalogs', () => {
   it('asks a server it cannot reach once while there is another, and the last one three times', () => {
     const asked = []
     mock.httpRequest((url) => {
-      asked.push(new URL(url).hostname)
+      asked.push(hostOf(url))
       return url.includes('untrusted')
         ? { status: 0, error: 'This frame does not trust the certificate of untrusted.example' }
         : { status: 0, error: 'Could not connect to gone.example' }
