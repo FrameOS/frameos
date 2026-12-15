@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it } from "vitest";
 import { getProcessors } from "../../src/lib/legal";
+import DeleteAccountPage from "./delete-account/page";
 import ImprintPage from "./imprint/page";
 import PrivacyPage from "./privacy/page";
 import RefundsPage from "./refunds/page";
@@ -75,6 +76,37 @@ describe("privacy policy", () => {
     expect(page).toContain(
       "Nothing else about you survives the deletion of your account.",
     );
+  });
+});
+
+describe("delete your account", () => {
+  // Google Play's "Delete account URL" (docs/android-play.md): read without a
+  // sign-in, it names the app and who makes it, and shows the way.
+  it("names the app and its maker, both ways, and what is kept", () => {
+    process.env.FRAMEOS_LEGAL_ENTITY_NAME = "Example Frames BV";
+    process.env.FRAMEOS_LEGAL_CONTACT_EMAIL = "legal@example.com";
+    const markup = renderToStaticMarkup(<DeleteAccountPage />);
+    const page = text(markup);
+
+    expect(page).toContain("FrameOS app are made by Example Frames BV");
+    expect(markup).toContain('href="/account/security"');
+    expect(page).toContain("In the FrameOS app");
+    expect(page).toContain("If you cannot sign in");
+    expect(page).toContain("contact@example.com");
+    expect(page).toContain("What is deleted");
+    expect(page).toContain("What is kept, and for how long");
+  });
+
+  it("keeps no less and no more than the privacy policy says", () => {
+    const page = text(renderToStaticMarkup(<DeleteAccountPage />));
+    const privacy = text(renderToStaticMarkup(<PrivacyPage />));
+
+    for (const kept of ["up to two years", "up to ten years"]) {
+      expect(page).toContain(kept);
+      expect(privacy).toContain(kept);
+    }
+    expect(page).toContain("overwritten within 30 days");
+    expect(privacy).toContain("for up to 30 days");
   });
 });
 

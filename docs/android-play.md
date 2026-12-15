@@ -9,7 +9,7 @@ is another app with its own listing and keys (`docs/android-frame.md`).
 
 | Policy | What it asks | Where the app stands |
 | --- | --- | --- |
-| Account deletion (User Data) | An app where accounts can be made deletes them in the app, and a web page asks for it without the app | Settings → Delete account (`POST /api/account/delete`: the password, or "Confirm it is you" for an account without one, and the typed email); on the web, `https://cloud.frameos.net/account/security` |
+| Account deletion (User Data) | An app where accounts can be made deletes them in the app, and a web page asks for it without the app | Settings → Delete account (`POST /api/account/delete`: the password, or "Confirm it is you" for an account without one, and the typed email); on the web, `https://cloud.frameos.net/legal/delete-account`, which loads without a sign-in, names the app and Raaven BV, shows both ways and says what is kept (`/account/security` alone is a sign-in form to a reviewer) |
 | Data safety form | Say what is collected and shared, and why | Below ("Data safety") |
 | Privacy policy | A link in the app and in Play Console | Settings → About → Privacy policy, Terms (`cloud.frameos.net/legal/…`) |
 | AI-generated content | Users can report offensive AI output in the app, without leaving it | "Report" under each reply of the AI on FrameOS Cloud ("Reporting what the AI wrote", below). The chat asks before its first message what it sends to OpenAI |
@@ -67,14 +67,18 @@ keytool -list -v -keystore frameos-app.p12 -alias frameos-app | grep SHA256   # 
 
 ## Before the first upload (yours)
 
-1. The Play developer account the app is published under: Raaven BV's, an
-   organization account. A new personal account's "twelve testers for
-   fourteen days" before production applies to personal accounts; check in
-   Play Console that it does not to this one.
+1. The Play developer account the app is published under: **Raaven**, an
+   organization account, its identity verified on 2026-12-04. Its two phone
+   numbers (the one Google calls, the one shown on Play) are to be verified
+   by a code each, under Account details; until then **Create app** is grey
+   (seen 2026-12-15). "Twelve testers for fourteen days" before production is
+   for personal accounts, not this one.
 2. In Play Console → Create app: name **FrameOS**, app, free; the package
    comes with the first bundle: `net.frameos.app`.
 3. The two keys above, as repository secrets; the app signing key handed to
-   Play App Signing at the first upload; its SHA-256 in
+   Play App Signing at the first upload (Play makes one of its own unless told
+   otherwise, and it can be changed only before the first rollout to open
+   testing or production); its SHA-256 in
    `android/release-cert.sha256` and in the cloud's
    `FRAMEOS_ANDROID_APP_CERT_SHA256`.
 
@@ -103,12 +107,17 @@ Play Console, then promote it.
   `https://cloud.frameos.net/legal/privacy`.
 - **Content rating** (IARC): users interact and share content (store scenes,
   share links); no violence, no gambling.
-- **Screenshots**: phone and 10-inch tablet. `android/bin/ui-test` with
+- **Icon and feature graphic**: `android/store/icon-512.png` and
+  `feature-graphic.png` (1024×500). Play publishes no listing without them.
+- **Delete account URL** (Data safety form):
+  `https://cloud.frameos.net/legal/delete-account`.
+- **Screenshots**: two to eight of a phone; of a 10-inch tablet, four or more,
+  which Play recommends and does not require. `android/bin/ui-test` with
   `FRAMEOS_UITEST_BACKEND` writes every screen to `android/shots/tour/`
-  (`TourTest`); CI keeps the same pictures of a bare backend as the
+  (`TourTest`), and with `FRAMEOS_UITEST_DEVICE=pixel_tablet` too as a tablet
+  shows them; CI keeps the phone's pictures of a bare backend as the
   `android-tour-screenshots` artifact. For the listing, run it against a
-  backend with good-looking scenes and photos, on a phone and on a tablet
-  emulator.
+  backend with good-looking scenes and photos.
 
 ### Data safety
 
@@ -128,10 +137,10 @@ The app has no analytics and no crash reporting of its own.
 
 ### App access
 
-A demo FrameOS Cloud account (email and password; no two-factor) with one or
-two virtual frames that have scenes and an album, as for the App Store
-(`docs/ios-app-store.md` "Submitting for review"): virtual frames need a
-paid plan, given on `/admin/billing/customers`. Say that a self-hosted
+The App Store's review account (`docs/ios-app-store.md` "Submitting for
+review") does for Play too: a FrameOS Cloud account with email and password,
+no two-factor, and one or two virtual frames that have scenes and an album.
+Virtual frames need a paid plan, given on `/admin/billing/customers`. Say that a self-hosted
 backend is the owner's own server, often plain http on their network (why
 the app allows cleartext to addresses it is given), that the AI chat sends
 text to OpenAI after asking, that a reply of the AI is reported with the

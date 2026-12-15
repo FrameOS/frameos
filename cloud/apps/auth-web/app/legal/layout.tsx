@@ -8,6 +8,7 @@ const pages = [
   { href: "/legal/privacy", label: "Privacy Policy" },
   { href: "/legal/refunds", label: "Refund policy" },
   { href: "/legal/imprint", label: "Imprint" },
+  { href: "/legal/delete-account", label: "Delete your account" },
 ] as const;
 
 // Public by definition: these pages must be readable before anyone has an

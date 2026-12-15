@@ -33,6 +33,7 @@ The version is FrameOS's, read from `versions.json`.
 | `kit/src/main/resources/` | the generated tables (`frameos/tools/generate_*_contract.py` write them) |
 | `kit/src/test/` | the runners of the repo's shared corpora (`docs/*-fixtures.json`) and the client's own tests |
 | `app/` | the app: the screens |
+| `store/` | the Play listing's icon and feature graphic (`docs/android-play.md`) |
 | `gradle/libs.versions.toml` | every version it builds with |
 
 ## Tests
@@ -71,6 +72,8 @@ of each in `shots/tour/` (the store's screenshots, `docs/android-play.md`):
 ios/bin/test-backend                                               # one shell
 FRAMEOS_UITEST_BACKEND=http://127.0.0.1:8997 android/bin/ui-test   # another
 ```
+
+`FRAMEOS_UITEST_DEVICE=pixel_tablet` runs it all on a tablet.
 
 A development build signs in to a cloud on your laptop (`http://10.0.2.2:3000`
 from the emulator) with Google or a passkey too: it takes the web sign-in back
