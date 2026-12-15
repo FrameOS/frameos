@@ -1,4 +1,5 @@
-// The reTerminal Sticky's own layout: a thin bar along the top of every scene
+// A pocket reader's own layout (the reTerminal Sticky, the XTEINK X4 Pro: BOARDS
+// below): a thin bar along the top of every scene
 // (the time, the date, the signal, the battery), and around the scene list a
 // home screen with the same, big, and how to get around: what each key does
 // and the swipes, read off the frame's event map. One header that shrinks:
@@ -435,10 +436,13 @@ function Bar({ app, u, set, now, ruled = true }) {
   )
 }
 
-export function get(app) {
+export function get(app, context) {
   const frame = app.frame
-  const W = frame.width
-  const H = frame.height
+  // The picture's own size, the way up it is held: frame.width is the panel's,
+  // unturned, and an upright board (both are) was given the sideways home.
+  const turned = turnOf(frame) % 180 !== 0
+  const W = context.imageWidth ?? (turned ? frame.height : frame.width)
+  const H = context.imageHeight ?? (turned ? frame.width : frame.height)
   const set = settingsOf(app.state)
   INK = set.dark ? '#ffffff' : '#000000'
   PAPER = set.dark ? '#000000' : '#ffffff'

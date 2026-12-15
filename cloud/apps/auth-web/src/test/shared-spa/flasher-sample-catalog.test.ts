@@ -166,12 +166,12 @@ describe("the flasher's index", () => {
     // flasher-standalone.test.ts's.
   });
 
-  it("offers the repo's layouts beside the samples, the reTerminals' first", () => {
+  it("offers the repo's layouts beside the samples, those made for a board first", () => {
     const index = flasherSampleIndex(repoSamples());
     const titles = index.layouts.map((layout) => layout.title);
-    expect(titles.slice(0, 2)).toEqual(["reTerminal", "reTerminal Sticky"]);
-    const sticky = index.layouts.find((layout) => layout.id === "layout-reterminal-sticky");
-    expect(sticky?.devices).toEqual(["seeed_reterminal_sticky", "xteink_x4_pro"]);
+    expect(titles.slice(0, 2)).toEqual(["Pocket reader", "reTerminal"]);
+    const pocket = index.layouts.find((layout) => layout.id === "layout-reterminal-sticky");
+    expect(pocket?.devices).toEqual(["seeed_reterminal_sticky", "xteink_x4_pro"]);
     expect(index.layouts.find((layout) => layout.id === "layout-reterminal")?.devices).toEqual([
       "seeed_reterminal_e1001",
       "seeed_reterminal_e1002",
