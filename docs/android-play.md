@@ -1,0 +1,138 @@
+# The Android app on Google Play
+
+How the app (`android/`, `docs/android-app.md`) gets to Google Play and onto
+the release, and where it stands against Google Play's policies. The iOS
+app's is `docs/ios-app-store.md`; the Android **frame** (`android-frame/`)
+is another app with its own listing and keys (`docs/android-frame.md`).
+
+## Against the policies
+
+| Policy | What it asks | Where the app stands |
+| --- | --- | --- |
+| Account deletion (User Data) | An app where accounts can be made deletes them in the app, and a web page asks for it without the app | Settings → Delete account (`POST /api/account/delete`: the password, or "Confirm it is you" for an account without one, and the typed email); on the web, `https://cloud.frameos.net/account/security` |
+| Data safety form | Say what is collected and shared, and why | Below ("Data safety") |
+| Privacy policy | A link in the app and in Play Console | Settings → About → Privacy policy, Terms (`cloud.frameos.net/legal/…`) |
+| AI-generated content | Users can report offensive AI output in the app, without leaving it | **Open**: neither plane has a route to report what the AI wrote ("Reporting what the AI wrote", below). The chat asks before its first message what it sends to OpenAI |
+| User-generated content | Report objectionable content, act on reports | Store scenes: "Report this scene" in the install sheet (`POST /api/store/scenes/{id}/report`, the cloud's report queue, `/admin/reports`) |
+| Payments | Digital goods through Play's billing, or none | None sold: no plan, pricing or billing link in the app (the plan is shown, not sold) |
+| Photo and video permissions | Only an app whose core use is the whole library may ask for it | No media permission: uploads come through the system's photo picker, which hands over only the photos picked |
+| Permissions | Ask only for what is used | `INTERNET` alone. From `targetSdk` 37 a backend on the local network needs `ACCESS_LOCAL_NETWORK` (`docs/android-app.md` "What differs from iOS") |
+| Target API level | New apps target a recent level | `targetSdk` 36 (Android 16) |
+| Families | Not for children unless designed for them | Target audience 18 and over; not in Designed for Families |
+| App access | Reviewers can sign in | A demo account in "App access" (below) |
+
+### Reporting what the AI wrote
+
+Google Play's AI-generated content policy wants a way, inside the app, to
+report or flag what the AI made. The store's report queue is for store
+scenes; a reply in the chat or a scene the AI made for a frame has no route
+to go to on either plane yet. Until one exists (a cloud route with a queue
+of its own and a retention on the privacy page; a backend's owner is their
+own moderator), the listing should not go to review.
+
+## Signing
+
+Two keys, neither of them the Android frame's:
+
+- **The app signing key** (`ANDROID_APP_KEYSTORE_BASE64`,
+  `ANDROID_APP_KEYSTORE_PASS`, `ANDROID_APP_KEY_ALIAS`, default alias
+  `frameos-app`): the release signs the APK it attaches with it
+  (`github-release` in `docker-publish-multi.yml`), and the same key is
+  handed to Play App Signing ("Use your own app signing key", Play's PEPK
+  tool), so an APK from the release and Play's build install over each
+  other and the cloud's App Link names one certificate. Its SHA-256 goes in
+  `android/release-cert.sha256` (the release refuses an APK signed by
+  another) and in the cloud's `FRAMEOS_ANDROID_APP_CERT_SHA256`
+  (`cloud/docs/deployment.md` "The Android app's App Link"): until then the
+  web sign-in cannot come back to the app.
+- **The upload key** (`ANDROID_APP_UPLOAD_KEYSTORE_BASE64`,
+  `ANDROID_APP_UPLOAD_KEYSTORE_PASS`, `ANDROID_APP_UPLOAD_KEY_ALIAS`, default
+  `frameos-app-upload`): the release signs the App Bundle with it
+  (`build-android-app-bundle`) and keeps it as a workflow artifact,
+  `play-app-bundle-<version>`, for the owner to upload. Play resets an upload
+  key on request; the app signing key it cannot.
+
+Without the app signing key a release ships no app APK (rather than one no
+later release could update); without the upload key the bundle is built and
+not kept. A key is made once, kept offline, and stored as a repository
+secret as base64 of a PKCS12 file:
+
+```sh
+keytool -genkeypair -storetype PKCS12 -keystore frameos-app.p12 -alias frameos-app \
+  -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=Raaven BV, O=Raaven BV, C=NL"
+base64 -w0 frameos-app.p12   # ANDROID_APP_KEYSTORE_BASE64
+keytool -list -v -keystore frameos-app.p12 -alias frameos-app | grep SHA256   # the certificate
+```
+
+## Before the first upload (yours)
+
+1. The Play developer account the app is published under: Raaven BV's, an
+   organization account. A new personal account's "twelve testers for
+   fourteen days" before production applies to personal accounts; check in
+   Play Console that it does not to this one.
+2. In Play Console → Create app: name **FrameOS**, app, free; the package
+   comes with the first bundle: `net.frameos.app`.
+3. The two keys above, as repository secrets; the app signing key handed to
+   Play App Signing at the first upload; its SHA-256 in
+   `android/release-cert.sha256` and in the cloud's
+   `FRAMEOS_ANDROID_APP_CERT_SHA256`.
+4. A route to report what the AI wrote ("Reporting what the AI wrote").
+
+## A release
+
+Every FrameOS release builds the app (`build-android-app`): its version is
+the release's and its version code grows with it (`app/build.gradle.kts`).
+The release attaches `frameos-<version>-app.apk`, signed with the app
+signing key and with a `.minisig` like every asset, and the run keeps the
+App Bundle for Play. Upload the bundle to the internal testing track in
+Play Console, then promote it.
+
+## The listing
+
+- **Name**: FrameOS. **Category**: Tools. **Price**: free. No ads.
+- **Short description** (80 characters): "The remote for your FrameOS picture
+  frames: scenes, photos, settings."
+- **Full description**: the iOS app's ("FrameOS runs e-ink and LCD picture
+  frames that show what you choose: your photos, the weather, your calendar,
+  art, clocks and more. This app is the remote for them. See every frame and
+  what it shows, switch scenes, install new ones from the scene store, change
+  their settings, schedule them, upload photos into albums and play them on a
+  frame, manage files, read logs, and ask the AI to make a scene. Works with
+  FrameOS Cloud and with a FrameOS backend you run yourself.").
+- **Contact**: `https://frameos.net`; privacy policy
+  `https://cloud.frameos.net/legal/privacy`.
+- **Content rating** (IARC): users interact and share content (store scenes,
+  share links); no violence, no gambling.
+- **Screenshots**: phone and 10-inch tablet. `android/bin/ui-test` with
+  `FRAMEOS_UITEST_BACKEND` writes every screen to `android/shots/tour/`
+  (`TourTest`); CI keeps the same pictures of a bare backend as the
+  `android-tour-screenshots` artifact. For the listing, run it against a
+  backend with good-looking scenes and photos, on a phone and on a tablet
+  emulator.
+
+### Data safety
+
+Collected (sent to the plane the person signs in to), none shared with third
+parties for their own use, none for ads or analytics, all encrypted in
+transit, all deletable (Delete account):
+
+- Personal info → Email address, Name (the account's, from the sign-in):
+  app functionality, account management.
+- Photos and videos → Photos (the ones uploaded): app functionality.
+- App activity → Other user-generated content (scenes, frame settings, files,
+  chat messages): app functionality. The AI chat's messages go on to OpenAI,
+  which processes them to answer (the chat says so before the first message):
+  "shared" for app functionality.
+
+The app has no analytics and no crash reporting of its own.
+
+### App access
+
+A demo FrameOS Cloud account (email and password; no two-factor) with one or
+two virtual frames that have scenes and an album, as for the App Store
+(`docs/ios-app-store.md` "Submitting for review"): virtual frames need a
+paid plan, given on `/admin/billing/customers`. Say that a self-hosted
+backend is the owner's own server, often plain http on their network (why
+the app allows cleartext to addresses it is given), that the AI chat sends
+text to OpenAI after asking, that store scenes are reported from the install
+sheet, and where account deletion is (Settings → Delete account).

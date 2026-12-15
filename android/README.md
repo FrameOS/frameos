@@ -3,9 +3,9 @@
 A native Android app (Kotlin, Jetpack Compose, Android 8 and up) for FrameOS
 Cloud and self-hosted FrameOS backends. It is being built: the kit under it is
 whole, and it does what the iOS app does on both planes: the frames and a
-frame's pages, the store, Photos, the AI chat and the app's settings. Its
-screenshot tour, store listing and release job come next. What it is to do,
-where it stands and
+frame's pages, the store, Photos, the AI chat and the app's settings. Every
+FrameOS release attaches its APK and builds its Google Play bundle
+(`docs/android-play.md`). What it is to do, where it stands and
 how it stays in step with the web workspace and the iOS app:
 `docs/android-app.md` and `docs/mobile-apps.md`.
 
@@ -63,6 +63,15 @@ FRAMEOS_IT_CLOUD=http://localhost:3000 FRAMEOS_IT_CLOUD_EMAIL=… FRAMEOS_IT_CLO
 
 Its web sign-in test comes back through the cloud's App Link;
 `FRAMEOS_IT_CLOUD_SCHEME=1` tries `frameos://` instead.
+
+On a device: `bin/ui-test` makes an emulator (it needs `/dev/kvm`), runs the
+device tests, and with a backend named, the tour of every screen, a picture
+of each in `shots/tour/` (the store's screenshots, `docs/android-play.md`):
+
+```sh
+ios/bin/test-backend                                               # one shell
+FRAMEOS_UITEST_BACKEND=http://127.0.0.1:8997 android/bin/ui-test   # another
+```
 
 A development build signs in to a cloud on your laptop (`http://10.0.2.2:3000`
 from the emulator) with Google or a passkey too: it takes the web sign-in back

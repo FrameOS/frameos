@@ -20,7 +20,10 @@ and no signing key.
    below). **Done.**
 5. The tabs, Photos, the AI chat, the app's settings, deleting an account
    ("The tabs", below). **Done.**
-6. A tour that photographs every screen, the Play listing, a release job.
+6. A tour that photographs every screen (`TourTest`), the Play listing and
+   the release's APK and bundle (`docs/android-play.md`). **Done**, but for
+   reporting what the AI wrote, which Google Play wants in the app and
+   neither plane has a route for yet.
 
 ## Frames
 
@@ -179,7 +182,7 @@ with a key of the Android Keystore that never leaves the phone
   which go as a JPEG of the same picture, as on iOS. Keeping the location
   would take access to the whole library.
 - **Reporting what the AI wrote**: Google Play wants it in the app, and
-  neither plane has a route for it yet (step 6).
+  neither plane has a route for it yet (`docs/android-play.md`).
 
 ## Checks
 
@@ -193,6 +196,11 @@ the tabs' back stacks saved and read);
 as errors. On a device (`bin/ui-test`): the app opens, the encrypted store,
 and a backend through the screens: signing in, its frame on the list, the
 frame's page, a scene's page and Activate with a value, Settings, Files and
-Logs, the Scenes and AI tabs, and the accounts in Settings. The **Android
-app** workflow (`.github/workflows/android.yml`) runs them on every change to
-`android/`, a corpus, a contract or an SPA file the kit's tests read.
+Logs, the Scenes and AI tabs, and the accounts in Settings. With
+`FRAMEOS_UITEST_BACKEND` it also runs the tour (`TourTest`, the iOS app's
+TourUITests): every screen against a real backend, a picture of each in
+`android/shots/tour/`, a scene installed from the store on the way. The
+**Android app** workflow (`.github/workflows/android.yml`) runs them on every
+change to `android/`, a corpus, a contract or an SPA file the kit's tests
+read, the tour on Android 16 against `ios/bin/test-backend` (its pictures the
+`android-tour-screenshots` artifact).

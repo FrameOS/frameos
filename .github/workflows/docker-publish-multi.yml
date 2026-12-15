@@ -1064,6 +1064,101 @@ jobs:
           path: play/*.aab
           if-no-files-found: error
 
+  # The phone app ("FrameOS", net.frameos.app, android/; docs/android-play.md;
+  # not the Android frame above: two apps, two keys). Its APK goes on the
+  # release, unsigned here: github-release signs it with the app's own key,
+  # which the build never sees. Its version and version code are the
+  # release's, read from versions.json by the build.
+  build-android-app:
+    name: Build the Android app
+    needs: [update-versions]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.update-versions.outputs.release_sha }}
+
+      - name: Java 17
+        run: echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+
+      - name: Build the APK
+        working-directory: android
+        env:
+          DOCKER_VERSION: ${{ needs.update-versions.outputs.docker_version }}
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon :app:assembleRelease
+          mkdir -p ../release-assets
+          cp app/build/outputs/apk/release/app-release-unsigned.apk "../release-assets/frameos-$DOCKER_VERSION-app.apk"
+          ls -lh ../release-assets
+
+      - name: Upload the APK
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          # github-release downloads artifacts by the frameos-<version>-*
+          # name pattern, so this name must keep that prefix. The file is
+          # not frameos-*-android-*.apk: that is the frame's, and its key.
+          name: frameos-${{ needs.update-versions.outputs.docker_version }}-app
+          path: release-assets/*-app.apk
+          if-no-files-found: error
+
+  # The phone app's App Bundle for Google Play, signed with the app's UPLOAD
+  # key (docs/android-play.md "Signing"), kept as a workflow artifact for the
+  # owner to upload. Without ANDROID_APP_UPLOAD_KEYSTORE_BASE64 it is built
+  # and not kept. Play is not the release: nothing waits for this job and it
+  # cannot fail the run (continue-on-error), as for the Android frame's bundle.
+  build-android-app-bundle:
+    name: Build the Android app's App Bundle
+    needs: [update-versions]
+    runs-on: ubuntu-24.04
+    continue-on-error: true
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.update-versions.outputs.release_sha }}
+
+      - name: Java 17
+        run: echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+
+      - name: Build and sign the App Bundle
+        id: bundle
+        working-directory: android
+        env:
+          DOCKER_VERSION: ${{ needs.update-versions.outputs.docker_version }}
+          ANDROID_APP_UPLOAD_KEYSTORE_BASE64: ${{ secrets.ANDROID_APP_UPLOAD_KEYSTORE_BASE64 }}
+          ANDROID_APP_UPLOAD_KEYSTORE_PASS: ${{ secrets.ANDROID_APP_UPLOAD_KEYSTORE_PASS }}
+          ANDROID_APP_UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_APP_UPLOAD_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon :app:bundleRelease
+          bundle=app/build/outputs/bundle/release/app-release.aab
+          if [ -z "${ANDROID_APP_UPLOAD_KEYSTORE_BASE64:-}" ]; then
+            echo "::warning::ANDROID_APP_UPLOAD_KEYSTORE_BASE64 is not set: the App Bundle is built and not kept"
+            exit 0
+          fi
+          keystore="$RUNNER_TEMP/upload.p12"
+          printf '%s' "$ANDROID_APP_UPLOAD_KEYSTORE_BASE64" | base64 -d > "$keystore"
+          status=0
+          jarsigner -keystore "$keystore" -storepass:env ANDROID_APP_UPLOAD_KEYSTORE_PASS \
+            -sigalg SHA256withRSA -digestalg SHA-256 \
+            "$bundle" "${ANDROID_APP_UPLOAD_KEY_ALIAS:-frameos-app-upload}" || status=$?
+          shred -u "$keystore"
+          [ "$status" -eq 0 ] || exit "$status"
+          jarsigner -verify "$bundle" >/dev/null
+          mkdir -p ../play
+          cp "$bundle" "../play/frameos-$DOCKER_VERSION-app.aab"
+          echo "kept=true" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the App Bundle
+        if: steps.bundle.outputs.kept == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: play-app-bundle-${{ needs.update-versions.outputs.docker_version }}
+          path: play/*.aab
+          if-no-files-found: error
+
   # The runtime image, one native build per platform:
   # amd64 on an epyc-8 slot, arm64 on GitHub's free Ampere runners, where the
   # cross legs already build. Never under QEMU: the image compiles QuickJS,
@@ -1284,7 +1379,7 @@ jobs:
 
   github-release:
     name: Create GitHub Release
-    needs: [update-versions, push-multiarch, build-prebuilt-cross, build-buildroot-release-image, build-esp32-generic-firmware, build-esp32-layout-firmware, build-esp32-s31-firmware, sign-wasm-runtime, build-pico-firmware, build-android-frame, update-addon-repo, release-notes]
+    needs: [update-versions, push-multiarch, build-prebuilt-cross, build-buildroot-release-image, build-esp32-generic-firmware, build-esp32-layout-firmware, build-esp32-s31-firmware, sign-wasm-runtime, build-pico-firmware, build-android-frame, build-android-app, update-addon-repo, release-notes]
     runs-on: ubuntu-24.04
     permissions:
       actions: write # dispatches the Discord notification
@@ -1382,6 +1477,54 @@ jobs:
               exit 1
             fi
           done
+
+      # The phone app's APK (android/, net.frameos.app), signed with the
+      # app's own key: the one Google Play's app signing holds too
+      # (docs/android-play.md "Signing"), so an APK from here and Play's
+      # build install over each other, and the cloud's App Link
+      # (FRAMEOS_ANDROID_APP_CERT_SHA256) names one certificate. Never the
+      # Android frame's key. Without it the release ships no app APK rather
+      # than one no later release could update; its certificate is pinned in
+      # android/release-cert.sha256 once it exists.
+      - name: Sign the Android app's APK
+        env:
+          ANDROID_APP_KEYSTORE_BASE64: ${{ secrets.ANDROID_APP_KEYSTORE_BASE64 }}
+          ANDROID_APP_KEYSTORE_PASS: ${{ secrets.ANDROID_APP_KEYSTORE_PASS }}
+          ANDROID_APP_KEY_ALIAS: ${{ secrets.ANDROID_APP_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          apks=(release-assets/frameos-*-app.apk)
+          [ ${#apks[@]} -eq 1 ] || { echo "::error::expected one Android app APK, found ${#apks[@]}"; exit 1; }
+          if [ -z "${ANDROID_APP_KEYSTORE_BASE64:-}" ]; then
+            echo "::warning::ANDROID_APP_KEYSTORE_BASE64 is not set: this release ships no Android app APK"
+            rm -f "${apks[@]}"
+            exit 0
+          fi
+          build_tools=("$ANDROID_HOME"/build-tools/*)
+          bt=$(printf '%s\n' "${build_tools[@]}" | sort -V | tail -1)
+          keystore=$(mktemp)
+          printf '%s' "$ANDROID_APP_KEYSTORE_BASE64" | base64 -d > "$keystore"
+          status=0
+          "$bt/apksigner" sign --ks "$keystore" --ks-pass env:ANDROID_APP_KEYSTORE_PASS \
+            --key-pass env:ANDROID_APP_KEYSTORE_PASS --ks-key-alias "${ANDROID_APP_KEY_ALIAS:-frameos-app}" \
+            "${apks[0]}" || status=$?
+          shred -u "$keystore"
+          [ "$status" -eq 0 ] || exit "$status"
+          rm -f release-assets/*.apk.idsig
+          pinned=android/release-cert.sha256
+          cert=$("$bt/apksigner" verify --print-certs "${apks[0]}" \
+            | sed -n 's/^.*certificate SHA-256 digest: //p' | sort -u)
+          [ -n "$cert" ] || { echo "::error::${apks[0]} does not verify"; exit 1; }
+          if [ "$(printf '%s\n' "$cert" | wc -l)" -ne 1 ]; then
+            echo "::error::${apks[0]} has more than one signing certificate: $(printf '%s' "$cert" | tr '\n' ' ')"
+            exit 1
+          fi
+          if [ -f "$pinned" ] && [ "$cert" != "$(tr -d '[:space:]' < "$pinned")" ]; then
+            echo "::error::${apks[0]} is signed by $cert, not the certificate in $pinned"
+            exit 1
+          fi
+          echo "The Android app's certificate: $cert"
 
       - name: Sign release archives and firmware
         env:
