@@ -924,6 +924,7 @@ static volatile int64_t s_inject_until_us = 0; /* 0: none; the lift once past it
 static volatile int64_t s_inject_from_us = 0;
 static volatile int16_t s_inject_x = 0, s_inject_y = 0;
 static volatile bool s_inject_drag = false;
+static volatile bool s_inject_read = false; /* the task saw it: a controller keeps a report until it is read */
 static volatile int16_t s_drag_x[2], s_drag_y[2], s_drag_amp, s_drag_waves;
 
 /* The panel's pixel back into the controller's range, the other way round
@@ -949,16 +950,18 @@ static bool inject_points(fos_touch_point_t *points, int *count)
     int64_t until = s_inject_until_us;
     if (until == 0) return false;
     int64_t now = esp_timer_get_time();
-    if (now >= until) {
+    if (now >= until && s_inject_read) {
         s_inject_until_us = 0;
         *count = 0;
         return true;
     }
+    s_inject_read = true;
     if (s_inject_drag) {
         /* Integers (a float's sine is a kilobyte of software doubles here):
          * along the line, and a zigzag across it, `waves` periods of `amp`
          * pixels, sideways to a mostly level drag and up and down otherwise. */
         int64_t done = now - s_inject_from_us, span = until - s_inject_from_us;
+        if (done > span) done = span;
         int dx = s_drag_x[1] - s_drag_x[0], dy = s_drag_y[1] - s_drag_y[0];
         int f = (int)(((int64_t)s_drag_waves * done * 4096 / span) % 4096);
         int zig = f < 1024 ? f : f < 3072 ? 2048 - f : f - 4096; /* -1024..1024 */
@@ -989,6 +992,7 @@ static esp_err_t inject_start(int px, int py, int hold_ms)
     s_inject_y = y;
     s_seen_us = 0;
     s_lit_us = 0;
+    s_inject_read = false;
     s_inject_from_us = esp_timer_get_time();
     s_inject_until_us = s_inject_from_us + (int64_t)hold_ms * 1000;
     xSemaphoreGive(s_irq);

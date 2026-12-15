@@ -821,7 +821,8 @@ on e-paper the chrome never wakes the frame sooner than its scene would
   signal and the battery on the right (a tap: the frame's page; nothing there
   on a frame that tells neither), a 2 px rule
   under it, one ink and no greys, so it stays crisp on the black-and-white
-  panel. Its two taps are pointer handlers, not `onClick`: an `onClick` is a
+  panel. White on black, a band over a white scene ("Colors" has black on
+  white, the default until 2026-12-15). Its two taps are pointer handlers, not `onClick`: an `onClick` is a
   stop of the keys' ring (docs/jsx-ui.md "Keys"), and the bar would take the
   arrows from every scene with nothing to press, whose arrows are its back and
   forward (the keys reach the same places by their holds). When the scene list is open (a swipe up, two keys held), the same
