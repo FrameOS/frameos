@@ -11,6 +11,7 @@ import {
   selectors,
 } from 'kea'
 
+import { timezoneOptions } from '../../../frontend/src/decorators/timezones'
 import {
   askForPortAgain,
   embeddedUsbLogsModel,
@@ -37,6 +38,7 @@ import {
 } from '../../../frontend/src/scenes/workspace/releaseFirmware'
 import type { LogType } from '../../../frontend/src/types'
 import { FrameSetupError, parseFrameSetupDocument, type FlasherJob } from '../../../frontend/src/utils/flasherBridge'
+import { DEFAULT_TIMEZONE } from '../../../frontend/src/utils/timezone'
 import { webSerialNeedsFlasher, webSerialSupported } from '../../../frontend/src/utils/webSerial'
 import { browserTimeZone } from '../lib/browser-time-zone'
 import { bridgeFirmwareSource, listenForBridgeJob, type BridgeConnection } from './bridgeClient'
@@ -139,7 +141,9 @@ export interface flasherLogicValues {
   name: string
   ssid: string
   password: string
-  timeZone: string | null
+  /** The password is readable as it is typed, until it is masked again. */
+  passwordShown: boolean
+  timeZone: string
   samples: FlasherSample[] | null
   samplesError: string | null
   /** The release the flasher writes ("v2026.11.17"), once its listing is in. */
@@ -162,11 +166,14 @@ export interface flasherLogicValues {
   lastRun: FlasherRunResult | null
   toolSsid: string
   toolPassword: string
+  toolPasswordShown: boolean
   toolBusy: boolean
   toolMessage: string | null
   busy: boolean
   usbSupported: boolean
   usbBlockedHere: boolean
+  /** Every zone there is to pick, this browser's among them. */
+  timeZones: string[]
   choices: StandaloneChoices
   standaloneIssue: string | null
   boardKind: StandaloneBoardKind
@@ -194,7 +201,8 @@ export interface flasherLogicActions {
   setName: (name: string) => { name: string }
   setSsid: (ssid: string) => { ssid: string }
   setPassword: (password: string) => { password: string }
-  setTimeZone: (timeZone: string | null) => { timeZone: string | null }
+  togglePasswordShown: () => { value: true }
+  setTimeZone: (timeZone: string) => { timeZone: string }
   loadSamples: () => { value: true }
   loadRelease: () => { value: true }
   setRelease: (release: string | null) => { release: string | null }
@@ -229,6 +237,7 @@ export interface flasherLogicActions {
   disconnectBoard: () => { value: true }
   setToolSsid: (ssid: string) => { ssid: string }
   setToolPassword: (password: string) => { password: string }
+  toggleToolPasswordShown: () => { value: true }
   applyToolWifi: () => { value: true }
   restartBoard: () => { value: true }
   setToolBusy: (busy: boolean) => { busy: boolean }
@@ -255,7 +264,8 @@ export const flasherLogic = kea<flasherLogicType>([
     setName: (name: string) => ({ name }),
     setSsid: (ssid: string) => ({ ssid }),
     setPassword: (password: string) => ({ password }),
-    setTimeZone: (timeZone: string | null) => ({ timeZone }),
+    togglePasswordShown: true,
+    setTimeZone: (timeZone: string) => ({ timeZone }),
     loadSamples: true,
     loadRelease: true,
     setRelease: (release: string | null) => ({ release }),
@@ -280,6 +290,7 @@ export const flasherLogic = kea<flasherLogicType>([
     disconnectBoard: true,
     setToolSsid: (ssid: string) => ({ ssid }),
     setToolPassword: (password: string) => ({ password }),
+    toggleToolPasswordShown: true,
     applyToolWifi: true,
     restartBoard: true,
     setToolBusy: (busy: boolean) => ({ busy }),
@@ -297,7 +308,8 @@ export const flasherLogic = kea<flasherLogicType>([
     name: ['FrameOS', { setName: (_, { name }) => name }],
     ssid: ['', { setSsid: (_, { ssid }) => ssid }],
     password: ['', { setPassword: (_, { password }) => password }],
-    timeZone: [null as string | null, { setTimeZone: (_, { timeZone }) => timeZone }],
+    passwordShown: [false, { togglePasswordShown: (shown) => !shown }],
+    timeZone: [DEFAULT_TIMEZONE, { setTimeZone: (_, { timeZone }) => timeZone }],
     samples: [null as FlasherSample[] | null, { setSamples: (_, { samples }) => samples }],
     samplesError: [null as string | null, { setSamples: (_, { error }) => error }],
     release: [null as string | null, { setRelease: (_, { release }) => release }],
@@ -329,7 +341,8 @@ export const flasherLogic = kea<flasherLogicType>([
     progress: [null as number | null, { setProgress: (_, { progress }) => progress }],
     lastRun: [null as FlasherRunResult | null, { setLastRun: (_, { result }) => result, setJob: () => null }],
     toolSsid: ['', { setToolSsid: (_, { ssid }) => ssid }],
-    toolPassword: ['', { setToolPassword: (_, { password }) => password, applyToolWifi: () => '' }],
+    toolPassword: ['', { setToolPassword: (_, { password }) => password }],
+    toolPasswordShown: [false, { toggleToolPasswordShown: (shown) => !shown, applyToolWifi: () => false }],
     toolBusy: [false, { setToolBusy: (_, { busy }) => busy }],
     toolMessage: [null as string | null, { setToolMessage: (_, { message }) => message }],
   }),
@@ -341,6 +354,14 @@ export const flasherLogic = kea<flasherLogicType>([
     ],
     usbSupported: [() => [], (): boolean => webSerialSupported()],
     usbBlockedHere: [() => [], (): boolean => webSerialNeedsFlasher()],
+    timeZones: [
+      () => [],
+      (): string[] => {
+        const zones = timezoneOptions.map((option) => option.value)
+        const here = browserTimeZone()
+        return here && !zones.includes(here) ? [here, ...zones] : zones
+      },
+    ],
     choices: [
       (s) => [s.board, s.panel, s.pins, s.name, s.ssid, s.password, s.timeZone],
       (board, panel, pins, name, ssid, password, timeZone): StandaloneChoices => ({
@@ -756,8 +777,10 @@ export const flasherLogic = kea<flasherLogicType>([
         actions.setToolBusy(true)
         actions.setToolMessage(null)
         try {
-          // The password field empties on this action; the value went with it.
-          await usbProvisionWifi(FLASHER_FRAME_ID, ssid, values.toolPassword || '', { promptIfNeeded: true })
+          await usbProvisionWifi(FLASHER_FRAME_ID, ssid, values.toolPassword, { promptIfNeeded: true })
+          // Once the board has it: a reducer on this action runs before this
+          // listener, and the board was given no password.
+          actions.setToolPassword('')
           actions.setToolMessage(`Wi-Fi saved. The board restarted and is joining “${ssid}”.`)
           sendFlasherEvent('flasher tool used', { tool: 'wifi', outcome: 'done' })
         } catch (error) {
@@ -785,7 +808,7 @@ export const flasherLogic = kea<flasherLogicType>([
   }),
   afterMount(({ actions, values, cache }) => {
     const state = cache as FlasherCache
-    actions.setTimeZone(browserTimeZone() ?? null)
+    actions.setTimeZone(browserTimeZone() ?? DEFAULT_TIMEZONE)
     const board = boardFromQuery(window.location.search)
     if (board) {
       actions.setBoard(board)

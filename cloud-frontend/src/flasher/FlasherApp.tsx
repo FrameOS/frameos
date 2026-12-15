@@ -2,7 +2,7 @@ import { useActions, useValues } from 'kea'
 import clsx from 'clsx'
 import type { ChangeEvent, DragEvent, ReactNode } from 'react'
 import { Listbox } from '@headlessui/react'
-import { CheckIcon, ChevronUpDownIcon } from '@heroicons/react/20/solid'
+import { CheckIcon, ChevronUpDownIcon, EyeIcon, EyeSlashIcon } from '@heroicons/react/20/solid'
 
 import { Spinner } from '../../../frontend/src/components/Spinner'
 import { ESP32_HARDWARE_PRESET_CONFIGS } from '../../../frontend/src/scenes/frame/panels/FrameSettings/esp32Hardware'
@@ -49,6 +49,48 @@ function Field({ label, hint, children }: { label: string; hint?: ReactNode; chi
       {children}
       {hint ? <span className="frame-tool-muted block text-xs leading-5">{hint}</span> : null}
     </label>
+  )
+}
+
+/** A Wi-Fi password, masked until its eye is pressed. */
+function WifiPasswordInput({
+  label,
+  value,
+  shown,
+  onChange,
+  onToggle,
+}: {
+  label: string
+  value: string
+  shown: boolean
+  onChange: (password: string) => void
+  onToggle: () => void
+}): JSX.Element {
+  const Icon = shown ? EyeSlashIcon : EyeIcon
+  const action = shown ? 'Hide the password' : 'Show the password'
+  return (
+    <span className="relative block">
+      <input
+        className={clsx(inputClass, 'pr-10')}
+        aria-label={label}
+        type={shown ? 'text' : 'password'}
+        autoCapitalize="none"
+        autoCorrect="off"
+        spellCheck={false}
+        value={value}
+        {...NOT_A_LOGIN}
+        onChange={(event) => onChange(event.target.value)}
+      />
+      <button
+        type="button"
+        className="frame-tool-muted absolute inset-y-0 right-0 flex w-10 items-center justify-center rounded-lg transition hover:text-[color:var(--tool-strong)] focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
+        aria-label={action}
+        title={action}
+        onClick={onToggle}
+      >
+        <Icon className="h-5 w-5" aria-hidden />
+      </button>
+    </span>
   )
 }
 
@@ -403,14 +445,26 @@ function StandaloneCard(): JSX.Element {
     name,
     ssid,
     password,
+    passwordShown,
     timeZone,
+    timeZones,
     busy,
     usbSupported,
     standaloneIssue,
     scenesIssue,
     choices,
   } = useValues(flasherLogic)
-  const { setBoard, setPanel, setPins, setName, setSsid, setPassword, setTimeZone, runSetup } = useActions(flasherLogic)
+  const {
+    setBoard,
+    setPanel,
+    setPins,
+    setName,
+    setSsid,
+    setPassword,
+    togglePasswordShown,
+    setTimeZone,
+    runSetup,
+  } = useActions(flasherLogic)
   const chosen = standaloneBoard(board)
   const custom = board === CUSTOM_BOARD
   return (
@@ -490,21 +544,23 @@ function StandaloneCard(): JSX.Element {
           />
         </Field>
         <Field label="Wi-Fi password">
-          <input
-            className={inputClass}
-            type="password"
+          <WifiPasswordInput
+            label="Wi-Fi password"
             value={password}
-            {...NOT_A_LOGIN}
-            onChange={(event) => setPassword(event.target.value)}
+            shown={passwordShown}
+            onChange={setPassword}
+            onToggle={togglePasswordShown}
           />
         </Field>
       </div>
-      <Field label="Time zone" hint="Filled in from this browser. Use a name like Europe/Brussels.">
-        <input
-          className={inputClass}
-          value={timeZone ?? ''}
-          onChange={(event) => setTimeZone(event.target.value.trim() || null)}
-        />
+      <Field label="Time zone" hint="Filled in from this browser.">
+        <select className={inputClass} value={timeZone} onChange={(event) => setTimeZone(event.target.value)}>
+          {timeZones.map((zone) => (
+            <option key={zone} value={zone}>
+              {zone}
+            </option>
+          ))}
+        </select>
       </Field>
       <ScenePicker />
       <div className="flex flex-wrap items-center gap-3">
@@ -572,10 +628,28 @@ function SetupFileCard(): JSX.Element {
 }
 
 function BoardToolsCard(): JSX.Element {
-  const { boardConnected, toolSsid, toolPassword, toolBusy, toolMessage, busy, usbLogs, usbSupported, lastRun } =
-    useValues(flasherLogic)
-  const { connectBoard, disconnectBoard, setToolSsid, setToolPassword, applyToolWifi, restartBoard, runUpdate } =
-    useActions(flasherLogic)
+  const {
+    boardConnected,
+    toolSsid,
+    toolPassword,
+    toolPasswordShown,
+    toolBusy,
+    toolMessage,
+    busy,
+    usbLogs,
+    usbSupported,
+    lastRun,
+  } = useValues(flasherLogic)
+  const {
+    connectBoard,
+    disconnectBoard,
+    setToolSsid,
+    setToolPassword,
+    toggleToolPasswordShown,
+    applyToolWifi,
+    restartBoard,
+    runUpdate,
+  } = useActions(flasherLogic)
   return (
     <Card title="Board tools">
       <div className={mutedClass}>
@@ -614,12 +688,12 @@ function BoardToolsCard(): JSX.Element {
           />
         </Field>
         <Field label="Password">
-          <input
-            className={inputClass}
-            type="password"
-            {...NOT_A_LOGIN}
+          <WifiPasswordInput
+            label="Password"
             value={toolPassword}
-            onChange={(event) => setToolPassword(event.target.value)}
+            shown={toolPasswordShown}
+            onChange={setToolPassword}
+            onToggle={toggleToolPasswordShown}
           />
         </Field>
         <button
