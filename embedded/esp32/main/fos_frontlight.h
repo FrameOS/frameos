@@ -30,13 +30,17 @@ uint8_t fos_frontlight_toggled(uint8_t level, uint8_t last);
 
 /* The board has a frontlight (fos_board_extras). */
 bool fos_frontlight_present(void);
-/* The configured level on the glass, now (unless the screen is off), and
+/* The configured level on the glass, now (unless the screen is off or locked:
+ * fos_screen_lock, which calls this, and the level stays as it was set), and
  * remembered as the one to come back to when it is on. Whoever changes
  * `frontlight` calls this before saving. */
 void fos_frontlight_apply(void);
 /* Off when it is on, else on as it last was: at once, and saved. The level
  * it went to, -1 on a board with no light. */
 int fos_frontlight_toggle(void);
+/* What the two strings are driven with, out of FOS_FRONTLIGHT_DUTY_MAX (0 the
+ * cool one, 1 the warm one), for the console. */
+unsigned fos_frontlight_driven(int warm);
 /* The screen turned on or off (fos_client.c display_power). */
 void fos_frontlight_power(bool on);
 /* Off and the pins held low, before a deep sleep. */

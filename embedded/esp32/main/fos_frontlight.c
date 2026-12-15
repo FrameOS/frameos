@@ -23,6 +23,7 @@ uint8_t fos_frontlight_toggled(uint8_t level, uint8_t last)
 #include "driver/ledc.h"
 #include "esp_log.h"
 #include "fos_board.h"
+#include "fos_buttons.h"
 #include "fos_config.h"
 
 /* Below the buzzer's and the AMOLED backlight's (the last two): a channel a
@@ -85,11 +86,16 @@ void fos_frontlight_apply(void)
     if (!set_up()) return;
     fos_config_t *config = fos_config();
     if (config->frontlight) config->frontlight_last = config->frontlight;
+    int level = s_dark || fos_screen_locked ? 0 : config->frontlight;
     for (int i = 0; i < 2; i++) {
-        ledc_set_duty(FL_MODE, FL_CHANNEL(i), s_dark ? 0 : fos_frontlight_duty(config->frontlight,
-                                                                              config->frontlight_warmth, i));
+        ledc_set_duty(FL_MODE, FL_CHANNEL(i), fos_frontlight_duty(level, config->frontlight_warmth, i));
         ledc_update_duty(FL_MODE, FL_CHANNEL(i));
     }
+}
+
+unsigned fos_frontlight_driven(int warm)
+{
+    return s_ready == 1 ? ledc_get_duty(FL_MODE, FL_CHANNEL(warm)) : 0;
 }
 
 int fos_frontlight_toggle(void)

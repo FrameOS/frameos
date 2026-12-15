@@ -195,7 +195,9 @@ and let go turn it off, and on again at the level it had.
 - It is not `toggleScreen`: that turns the display off, and the next key or
   touch only wakes it. A frame read by daylight with its light off is on.
 - The light comes on when the first of the two keys comes up, so a hold that
-  becomes the lock never flashes it. While the screen is locked the pair
+  becomes the lock never flashes it. **Locking the screen turns it off**, the
+  moment the lock takes, and unlocking brings it back if it was on: the level
+  set stays as it was (`fos_screen_lock`). While the screen is locked the pair
   pressed does nothing, as any key.
 - `default_event_map` makes the rule for a board with a lock pair whose preset
   is in `EMBEDDED_FRONTLIGHT_PRESETS`. A board rendered on its plane

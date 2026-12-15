@@ -359,7 +359,8 @@
   are the scene's too (`page`), never another scene; pressed together they
   turn its light off and on (`toggleLight`, docs/buttons.md "The light": a
   device command the firmware carries out, not `toggleScreen`, after which the
-  next key only wakes the screen). A key that points somewhere is configured
+  next key only wakes the screen), and locking the screen puts it out until the
+  unlock (`EventHost.screenLocked`, `fos_screen_lock`). A key that points somewhere is configured
   as its direction (`left`/`right`/`up`/`down`) and delivered as `next`/`prev` through the
   frame's rotation (`facing`). A `next`/`prev` press no scene hears is its
   `forward`/`back` (`event_loop.nim`).

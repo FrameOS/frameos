@@ -427,6 +427,9 @@ block a_pair_a_rule_names_is_one_key_without_a_back_rule:
       "as": {"keys": [[0.26, 0], [0.38, 0]]}}])
   var lockHost = EventHost()
   lockHost.requestRender = proc () = inc renders
+  # The host hears of it before the render that shows it (a light goes out).
+  var told: seq[(bool, int)]
+  lockHost.screenLocked = proc (locked: bool) = told.add((locked, renders))
   lockHost.sceneFor = proc (target: Option[SceneId]): FrameScene = nil
   lockHost.log = proc (entry: JsonNode) = discard
   let loop = newEventLoop(lockHost, config)
@@ -444,5 +447,6 @@ block a_pair_a_rule_names_is_one_key_without_a_back_rule:
   doAssert loop.lockKeys == %*[[0.26, 0], [0.38, 0]]
   loop.hold()
   doAssert not loop.locked and renders == 2
+  doAssert told == @[(true, 0), (false, 1)]
 
 echo "test_event_loop: ok"

@@ -56,9 +56,11 @@ proc espFlushLogs() {.importc: "frameos_nim_flush_logs", cdecl.}
   ## task: it takes the log lock, never the Nim lock.
 proc requestSceneSelect(sceneId: cstring): bool {.importc: "frameos_nim_request_scene_select", cdecl.}
 proc requestDisplayPower(on: bool) {.importc: "frameos_nim_display_power", cdecl.}
-var screenLockedForButtons {.importc: "fos_screen_locked".}: bool
   ## Queues a scene switch with the firmware (fos_scenes_select), which owns
   ## it: the scene may have to come off flash, and the choice is persisted.
+proc screenLock(locked: bool) {.importc: "fos_screen_lock", cdecl.}
+  ## The firmware's share of a locked screen (fos_buttons.c): no voice chat
+  ## starts, and an e-paper's own light goes out.
 proc requestRuntimeCommand(command: cstring, payloadJson: cstring): bool {.importc: "frameos_nim_request_runtime_command", cdecl.}
   ## A device command a scene-side producer reached the dispatcher with
   ## (`metrics` is the only one a scene may say). The firmware owns them all:
@@ -737,6 +739,7 @@ proc initRuntime*(width, height: int, name: string, maxHttpResponseBytes: int,
   # The backlight is the firmware's (fos_client.c): a panel without one
   # switches nothing there.
   host.displayPower = proc (on: bool) = requestDisplayPower(on)
+  host.screenLocked = proc (locked: bool) = screenLock(locked)
   # The scene list in scenes.json order, for `setCurrentScene {direction}`:
   # the catalog's on the lazy path, the parsed payload's on the legacy one.
   host.tapNoScene = statusScreenTapped
@@ -1513,8 +1516,6 @@ proc renderCurrentScene*(): Option[Image] =
   var image: Image
   probe(phScene):
     image = host.renderScene(context)
-  # The button task starts no voice chat on a locked screen (fos_buttons.c).
-  screenLockedForButtons = not host.events.isNil and host.events.locked
   # An animation's quiet frames look four times a second: the look builds the
   # state it would write and compares the text, 0.9 ms of a 34 ms frame of
   # DVD Logo Bounce on the SenseCAP Indicator (2026-11-18). Every other
