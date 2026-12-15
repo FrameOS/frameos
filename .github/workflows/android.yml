@@ -24,6 +24,8 @@ on:
       - "frontend/src/utils/accelerometer.ts"
       - "frontend/src/utils/storeCategories.ts"
       - "ios/FrameOSKit/Sources/FrameOSKit/Generated/LayoutStarters.json"
+      # The tour's backend.
+      - "ios/bin/test-backend"
       - ".github/workflows/android.yml"
   pull_request:
     paths: *paths
@@ -113,7 +115,7 @@ jobs:
     needs: build
     if: needs.build.outputs.app == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -144,6 +146,27 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
+      # The tour (TourTest): every screen of the app against a backend of
+      # this checkout (ios/bin/test-backend: a user, two virtual frames and
+      # a Pi with an update waiting), on Android 16. No wasm runtime here, so
+      # the frames' pictures are blank; the screens are not.
+      - name: Set up the backend's Python
+        if: matrix.api == 36
+        uses: ./.github/actions/setup-backend-python
+
+      - name: A backend for the tour
+        if: matrix.api == 36
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends redis-server >/dev/null
+          FRAMEOS_PYTHON="$PWD/backend/.venv/bin/python" nohup ios/bin/test-backend >"$RUNNER_TEMP/test-backend.log" 2>&1 &
+          for _ in $(seq 120); do
+            grep -q "A test backend is running" "$RUNNER_TEMP/test-backend.log" && break
+            sleep 1
+          done
+          grep -q "A test backend is running" "$RUNNER_TEMP/test-backend.log" || { cat "$RUNNER_TEMP/test-backend.log"; exit 1; }
+          echo "FRAMEOS_UITEST_BACKEND=http://127.0.0.1:8997" >> "$GITHUB_ENV"
+
       - name: The device tests
         run: android/bin/ui-test ${{ matrix.api }}
 
@@ -155,6 +178,14 @@ jobs:
           path: android/shots/*.png
           if-no-files-found: ignore
 
+      - name: Upload the tour
+        if: always() && matrix.api == 36
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-tour-screenshots
+          path: android/shots/tour/*.png
+          if-no-files-found: ignore
+
       - name: Upload the reports
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -163,4 +194,5 @@ jobs:
           path: |
             android/app/build/reports
             android/build/emulator-*.log
+            ${{ runner.temp }}/test-backend.log
           if-no-files-found: ignore

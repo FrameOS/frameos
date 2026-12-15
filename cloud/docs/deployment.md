@@ -878,7 +878,9 @@ The Android app's web sign-in (Google, Apple, passkeys) comes back through an
 App Link this cloud must vouch for (`docs/auth.md` "Signing in to the app"):
 set `FRAMEOS_ANDROID_APP_CERT_SHA256` to the SHA-256 of the app's signing
 certificate, as Play Console shows it under App integrity → App signing
-("SHA-256 certificate fingerprint"), comma-separated if there are more.
+("SHA-256 certificate fingerprint"), comma-separated if there are more. The
+APK each release attaches is signed with the same key (`docs/android-play.md`
+"Signing", `android/release-cert.sha256`).
 `{FRAMEOS_CLOUD_APP_URL}/.well-known/assetlinks.json` then names the app.
 Unset, it names none, and the app offers the password sign-in alone.
 

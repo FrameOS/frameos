@@ -6,6 +6,15 @@
 #   android/bin/ui-test         # Android 16, what the app targets
 #   android/bin/ui-test 26      # Android 8, the oldest it runs on
 #
+# With FRAMEOS_UITEST_BACKEND, the tour too (TourTest: every screen against
+# that backend, pictures in android/shots/tour/). ios/bin/test-backend makes
+# one; the phone reaches it through `adb reverse`, at the same port:
+#
+#   ios/bin/test-backend                                          # one shell
+#   FRAMEOS_UITEST_BACKEND=http://127.0.0.1:8997 android/bin/ui-test   # another
+#
+# FRAMEOS_UITEST_EMAIL, _PASSWORD, _FRAME and _SCENE as the iOS tour's.
+#
 # Needs ANDROID_HOME with the command line tools, its licenses accepted, and a
 # processor the emulator can use: on Linux that is /dev/kvm, which your user
 # must be allowed to open (group `kvm`).
@@ -62,3 +71,31 @@ for night in no yes; do
   "$adb" exec-out screencap -p >"shots/android-$api-night-$night.png"
 done
 ls shots
+
+# The tour, against the backend named. Run by `am instrument`, not Gradle:
+# Gradle uninstalls the app after, and the pictures with it.
+if [[ -n "${FRAMEOS_UITEST_BACKEND:-}" ]]; then
+  if ((api >= 29)); then "$adb" shell cmd uimode night no >/dev/null; fi
+  port_part="${FRAMEOS_UITEST_BACKEND##*:}"
+  backend_port="${port_part%%/*}"
+  [[ "$backend_port" =~ ^[0-9]+$ ]] || { echo "FRAMEOS_UITEST_BACKEND needs a port: $FRAMEOS_UITEST_BACKEND" >&2; exit 2; }
+  "$adb" reverse "tcp:$backend_port" "tcp:$backend_port" >/dev/null
+  ./gradlew -q :app:installDebug :app:installDebugAndroidTest
+  args=(-e class net.frameos.app.TourTest -e tourBackend "http://127.0.0.1:$backend_port")
+  [[ -n "${FRAMEOS_UITEST_EMAIL:-}" ]] && args+=(-e tourEmail "$FRAMEOS_UITEST_EMAIL")
+  [[ -n "${FRAMEOS_UITEST_PASSWORD:-}" ]] && args+=(-e tourPassword "$FRAMEOS_UITEST_PASSWORD")
+  [[ -n "${FRAMEOS_UITEST_FRAME:-}" ]] && args+=(-e tourFrame "$FRAMEOS_UITEST_FRAME")
+  [[ -n "${FRAMEOS_UITEST_SCENE:-}" ]] && args+=(-e tourScene "$FRAMEOS_UITEST_SCENE")
+  result="$("$adb" shell am instrument -w "${args[@]}" net.frameos.app.test/androidx.test.runner.AndroidJUnitRunner | tr -d '\r')"
+  rm -rf shots/tour
+  mkdir -p shots/tour
+  for picture in $("$adb" shell run-as net.frameos.app ls files/tour 2>/dev/null | tr -d '\r'); do
+    "$adb" exec-out run-as net.frameos.app cat "files/tour/$picture" >"shots/tour/$picture"
+  done
+  ls shots/tour
+  if ! grep -q '^OK (1 test)' <<<"$result"; then
+    echo "The tour failed:" >&2
+    tail -40 <<<"$result" >&2
+    exit 1
+  fi
+fi
