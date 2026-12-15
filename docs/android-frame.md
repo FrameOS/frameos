@@ -55,7 +55,13 @@ the size never has to change (a mapping that shrinks under a reader is a
 on an abstract socket of its own (`@frameos-shm`): the driver connects, writes
 `F\n`, and reads back the size as text with the fd attached in `SCM_RIGHTS`
 (`android-frame/jni/frameosshm.c` is the one native piece; the driver's
-`requestShm` is the other side). Reopening `/proc/<pid>/fd/<n>` is not an
+`requestShm` is the other side). The name belongs to one screen at a time, so
+both sockets (`MainActivity.Door`, the touch one too), the region and the
+runtime go with the activity that made them: Android destroys and makes it
+again when the app is closed and opened, and when the font size, the language
+or dark mode changes. Until 2026.12.5 the region's socket stayed open with the
+screen that was gone and gave the next runtime its region, which was a black
+screen until Android ended the app. Reopening `/proc/<pid>/fd/<n>` is not an
 option: on this kernel it opens a fresh, empty ashmem region (`mmap` fails with
 `EINVAL`).
 
