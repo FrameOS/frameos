@@ -1,0 +1,10 @@
+{
+  "name": "Mega weather",
+  "description": "Everything about the weather of one place on one page: now, the next 48 hours, ten days, and the sun, moon, wind and air. Live from Open-Meteo.",
+  "config": null,
+  "image": "./image.jpg",
+  "imageWidth": 600,
+  "imageHeight": 800,
+  "scenes": "./scenes.json",
+  "frameosVersion": "2026.12.3"
+}

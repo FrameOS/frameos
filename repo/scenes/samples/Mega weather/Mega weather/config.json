@@ -1,0 +1,14 @@
+{
+  "name": "Mega weather",
+  "category": "data",
+  "description": "Everything about the weather of one place on one page: now, the next 48 hours, ten days, and the sun, moon, wind and air. Live from Open-Meteo.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": []
+}

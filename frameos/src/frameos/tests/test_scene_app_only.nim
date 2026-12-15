@@ -100,7 +100,8 @@ let skipTemplates = toHashSet(["Gallery", "Scene store", "Browser", "Flights Abo
   "Transit departures (Boston, USA)", "Transit departures (GTFS-Realtime, any country)",
   "Transit departures (London, UK)", "Transit departures (Norway)",
   # Open-Meteo, Lichess, the map tiles, GitHub and Wikimedia answer with no key
-  "Weather dial", "Weather horizon", "Weather in words", "Weather window", "Weather year",
+  "Mega weather", "Weather dial", "Weather horizon", "Weather in words", "Weather window",
+  "Weather year",
   "World clock", "Sun and moon", "Chess puzzle of the day", "Map", "Github stars",
   "Wikimedia Commons", "Split screen",
   # A share link, a server, an Unsplash key, an OpenAI key, a camera's address
