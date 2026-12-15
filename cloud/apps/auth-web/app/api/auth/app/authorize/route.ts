@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import {
   appSignInCallbackUrl,
   appSignInProvider,
+  appSignInReturn,
   createAppSignInRequestToken,
   validChallenge,
   validState,
@@ -28,11 +29,12 @@ export const runtime = "nodejs";
 // The app's sign-in sheet opens this (src/lib/app-sign-in.ts):
 //
 //   GET /api/auth/app/authorize?code_challenge=<S256>&code_challenge_method=S256
-//       &state=<app's>[&provider=google|apple][&reauth=1]
+//       &state=<app's>[&provider=google|apple][&reauth=1][&return=link]
 //
 // It comes back here with ?request=<signed token> after each detour (sign-in,
-// Google, sudo mode), and ends in a redirect to frameos://sign-in with a code
-// or an error. &cancel=1 (the "Cancel" on /login/app) ends it with
+// Google, sudo mode), and ends in a redirect to frameos://sign-in (or, with
+// return=link, the Android App Link /api/auth/app/signed-in) with a code or
+// an error. &cancel=1 (the "Cancel" on /login/app) ends it with
 // error=access_denied.
 export async function GET(request: NextRequest) {
   const limited = await rateLimitResponse(request, "app-sign-in:authorize", {
@@ -53,12 +55,15 @@ export async function GET(request: NextRequest) {
       return jsonError("invalid_state", 400);
     }
     if (!validChallenge(challenge) || (params.get("code_challenge_method") ?? "S256") !== "S256") {
-      return NextResponse.redirect(appSignInCallbackUrl({ error: "invalid_request", state }));
+      return NextResponse.redirect(
+        appSignInCallbackUrl({ error: "invalid_request", state }, appSignInReturn(params.get("return"))),
+      );
     }
     token = await createAppSignInRequestToken({
       challenge,
       provider: appSignInProvider(params.get("provider")),
       reauth: params.get("reauth") === "1",
+      return: appSignInReturn(params.get("return")),
       state,
     });
   }
@@ -68,14 +73,14 @@ export async function GET(request: NextRequest) {
   }
   if (params.get("cancel") === "1") {
     return NextResponse.redirect(
-      appSignInCallbackUrl({ error: "access_denied", state: signInRequest.state }),
+      appSignInCallbackUrl({ error: "access_denied", state: signInRequest.state }, signInRequest.return),
     );
   }
 
   const { db } = requireDatabase();
   if (!db) {
     return NextResponse.redirect(
-      appSignInCallbackUrl({ error: "temporarily_unavailable", state: signInRequest.state }),
+      appSignInCallbackUrl({ error: "temporarily_unavailable", state: signInRequest.state }, signInRequest.return),
     );
   }
 

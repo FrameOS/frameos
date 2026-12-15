@@ -12,6 +12,8 @@ plugins {
 val frameosVersion = providers.fileContents(rootProject.layout.projectDirectory.file("../versions.json")).asText.map {
     (JsonSlurper().parseText(it) as Map<*, *>)["frameos"].toString().substringBefore('+')
 }.get()
+val APP_LINK_HOST = "cloud.frameos.net"
+
 val (year, month, number) = Regex("""(\d{4})\.(\d{1,2})\.(\d{1,3})""").matchEntire(frameosVersion)?.destructured
     ?: error("versions.json has no frameos version yyyy.mm.n: $frameosVersion")
 
@@ -29,6 +31,12 @@ android {
         versionName = frameosVersion
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         versionCode = year.toInt() * 100_000 + month.toInt() * 1_000 + number.toInt()
+
+        // The cloud whose App Link the web sign-in comes back through
+        // (docs/android-app.md "Signing in"): the manifest's filter and the
+        // code that asks for it read this one name.
+        manifestPlaceholders["appLinkHost"] = APP_LINK_HOST
+        buildConfigField("String", "APP_LINK_HOST", "\"$APP_LINK_HOST\"")
     }
 
     buildTypes {
@@ -77,11 +85,19 @@ dependencies {
     implementation(libs.compose.ui.tooling.preview)
     implementation(libs.activity.compose)
     implementation(libs.core.ktx)
+    implementation(libs.browser)
+    implementation(libs.lifecycle.viewmodel.compose)
+    implementation(libs.coroutines.android)
     debugImplementation(libs.compose.ui.tooling)
+
+    testImplementation(libs.kotlin.test.junit)
+    testImplementation(libs.coroutines.test)
+    testImplementation(libs.okhttp.mockwebserver)
 
     debugImplementation(libs.compose.ui.test.manifest)
     androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.compose.ui.test.junit4)
     androidTestImplementation(libs.test.runner)
     androidTestImplementation(libs.test.junit)
+    androidTestImplementation(libs.okhttp.mockwebserver)
 }

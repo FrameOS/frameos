@@ -2,7 +2,8 @@
 
 A native Android app (Kotlin, Jetpack Compose, Android 8 and up) for FrameOS
 Cloud and self-hosted FrameOS backends. It is being built: the kit under it is
-whole, its screens are not there yet. What it is to do, where it stands and
+whole, it signs in to both planes, and its frames, scenes and photos screens
+come next. What it is to do, where it stands and
 how it stays in step with the web workspace and the iOS app:
 `docs/android-app.md` and `docs/mobile-apps.md`.
 
@@ -57,6 +58,14 @@ FRAMEOS_IT_CLOUD=http://localhost:3000 ./gradlew :kit:test --tests '*CloudProbeT
 FRAMEOS_IT_CLOUD=http://localhost:3000 FRAMEOS_IT_CLOUD_EMAIL=… FRAMEOS_IT_CLOUD_PASSWORD=… \
   ./gradlew :kit:test --tests '*CloudIntegrationTest'
 ```
+
+Its web sign-in test comes back through the cloud's App Link;
+`FRAMEOS_IT_CLOUD_SCHEME=1` tries `frameos://` instead.
+
+A development build signs in to a cloud on your laptop (`http://10.0.2.2:3000`
+from the emulator) with Google or a passkey too: it takes the web sign-in back
+through `frameos://`, which a release does not (`docs/android-app.md`
+"Signing in").
 
 ## Moving to a newer version of something
 

@@ -112,7 +112,7 @@ class SignInTest {
 
     @Test
     fun `opens the authorize route with its challenge`() {
-        val request = CloudWebSignIn(Account.defaultCloudUrl, CloudWebSignIn.Provider.GOOGLE, reauth = true, state = "s1")
+        val request = CloudWebSignIn(Account.defaultCloudUrl, CloudWebSignIn.Provider.GOOGLE, reauth = true, link = false, state = "s1")
         assertEquals("/api/auth/app/authorize", request.url.encodedPath)
         assertEquals(
             mapOf(
@@ -123,20 +123,42 @@ class SignInTest {
         )
         // The verifier itself never leaves the app until the token exchange.
         assertFalse(request.verifier in request.url.toString())
-        val plain = CloudWebSignIn("http://localhost:3000".toHttpUrl()).url
+        val plain = CloudWebSignIn("http://localhost:3000".toHttpUrl(), link = false).url
         assertEquals(3000, plain.port)
         assertEquals(setOf("code_challenge", "code_challenge_method", "state"), plain.queryParameterNames)
     }
 
     @Test
-    fun `reads the callback`() {
+    fun `comes back through the cloud's App Link`() {
         val request = CloudWebSignIn(Account.defaultCloudUrl, state = "s1")
+        assertEquals("link", request.url.queryParameter("return"))
+        assertEquals("https://cloud.frameos.net/api/auth/app/signed-in", request.callback)
+        assertEquals("c", request.code("https://cloud.frameos.net/api/auth/app/signed-in?code=c&state=s1"))
+        assertEquals("c", request.code("HTTPS://Cloud.FrameOS.net:443/api/auth/app/signed-in?state=s1&code=c"))
+        for (callback in listOf(
+            "frameos://sign-in?code=c&state=s1",
+            "https://cloud.frameos.net.evil.example/api/auth/app/signed-in?code=c&state=s1",
+            "https://cloud.frameos.net:8443/api/auth/app/signed-in?code=c&state=s1",
+            "http://cloud.frameos.net/api/auth/app/signed-in?code=c&state=s1",
+            "https://cloud.frameos.net/api/auth/app/signed-in/x?code=c&state=s1",
+            "https://cloud.frameos.net/api/auth/app/signed-in?code=c&state=s2",
+        )) {
+            assertEquals("invalid_state", assertFailsWith<ApiError>(callback) { request.code(callback) }.code, callback)
+        }
+        assertEquals("cancelled", assertFailsWith<ApiError> { request.code("${request.callback}?error=access_denied&state=s1") }.code)
+    }
+
+    @Test
+    fun `reads the callback`() {
+        val request = CloudWebSignIn(Account.defaultCloudUrl, link = false, state = "s1")
         assertEquals("abc.def", request.code("frameos://sign-in?code=abc.def&state=s1"))
         for ((callback, code) in mapOf(
             "frameos://sign-in?code=abc&state=other" to "invalid_state",
             "frameos://sign-in?code=abc" to "invalid_state",
             "https://evil.example/sign-in?code=abc&state=s1" to "invalid_state",
             "nonsense" to "invalid_state",
+            "frameos://sign-in.evil?code=abc&state=s1" to "invalid_state",
+            "https://cloud.frameos.net/api/auth/app/signed-in?code=abc&state=s1" to "invalid_state",
             "frameos://sign-in?error=access_denied&state=s1" to "cancelled",
             "frameos://sign-in?error=invalid_request&state=s1" to "invalid_request",
             "frameos://sign-in?state=s1" to "invalid_grant",
@@ -151,7 +173,7 @@ class SignInTest {
         val mine = Account(PlaneKind.CLOUD, url, "me@example.com")
         val session = StoredCookie("session", "mine", url.host, "/", null, secure = false, httpOnly = true, hostOnly = true)
         AccountCredentials(cookies = listOf(session)).save(store, mine.id)
-        val request = CloudWebSignIn(url, reauth = true, state = "s1")
+        val request = CloudWebSignIn(url, reauth = true, link = false, state = "s1")
         answer("""{"email":"other@example.com"}""", cookie = "session=other; Path=/")
         answer()
         val error = assertFailsWith<ApiError> { auth.cloudFinishWebSignIn(request, "frameos://sign-in?code=c&state=s1", expecting = mine) }

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A development build also takes the web sign-in back through frameos://,
+     for a cloud on a laptop that no App Link can name. A release never does:
+     any app can claim a scheme (docs/android-app.md "Signing in"). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity
+            android:name=".MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:host="sign-in"
+                    android:scheme="frameos" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

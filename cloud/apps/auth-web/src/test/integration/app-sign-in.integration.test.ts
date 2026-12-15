@@ -170,6 +170,41 @@ describe("app sign-in", () => {
     }
   });
 
+  // The Android app's way back (return=link): the cloud's own App Link,
+  // signed in during the request or after "Continue", and its errors too.
+  it("sends the code to its App Link when the app asks for one", async () => {
+    const link = `${baseUrl}/api/auth/app/signed-in`;
+    const { challenge, verifier } = pkce();
+    const { token } = await startSignedOut(challenge, "&return=link");
+    await signIn();
+    const back = location(await authorize(get(`/api/auth/app/authorize?request=${encodeURIComponent(token)}`)));
+    expect(back.origin + back.pathname).toBe(link);
+    const answer = await exchange(
+      postJson("/api/auth/app/token", { code: back.searchParams.get("code"), code_verifier: verifier }),
+    );
+    expect(answer.status).toBe(200);
+
+    const browser = await signIn();
+    await setAuthenticatedAt(browser.token, new Date(Date.now() - 60 * 60 * 1000));
+    const confirm = location(
+      await authorize(get(`/api/auth/app/authorize?code_challenge=${pkce().challenge}&state=s2&return=link`)),
+    );
+    const request = confirm.searchParams.get("request")!;
+    const pressed = await confirmAuthorize(postJson("/api/auth/app/authorize", { request }));
+    expect((await pressed.json()).redirect).toMatch(new RegExp(`^${link}\\?code=`));
+    const cancelled = location(
+      await authorize(get(`/api/auth/app/authorize?request=${encodeURIComponent(request)}&cancel=1`)),
+    );
+    expect(cancelled.origin + cancelled.pathname).toBe(link);
+    expect(cancelled.searchParams.get("error")).toBe("access_denied");
+
+    // Anything else is the scheme, never an address a request names.
+    const other = location(
+      await authorize(get(`/api/auth/app/authorize?code_challenge=bad&state=s3&return=https://evil.example/`)),
+    );
+    expect(other.toString()).toMatch(/^frameos:\/\/sign-in\?/);
+  });
+
   it("asks before handing on a session from before the request", async () => {
     const browser = await signIn();
     await setAuthenticatedAt(browser.token, new Date(Date.now() - 60 * 60 * 1000));

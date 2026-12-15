@@ -1,13 +1,15 @@
-// Signing in to a native app (the FrameOS iOS app) with whatever signs in to
+// Signing in to a native app (the FrameOS iOS and Android apps) with whatever signs in to
 // the web: Google, a passkey, a password, two-factor. The app cannot read a
 // browser's cookies, so the browser hands it a session instead
 // (cloud/docs/auth.md "Signing in to the app"):
 //
 //   1. The app opens GET /api/auth/app/authorize?code_challenge=…&state=…
-//      in the system's sign-in sheet (ASWebAuthenticationSession). The route
+//      in the system's sign-in sheet (ASWebAuthenticationSession; Android's
+//      Auth Tab, with return=link). The route
 //      wraps the request in a signed token and sends the person through the
 //      usual /login (or straight to Google or Apple, provider=google|apple).
-//   2. Signed in, the route redirects to frameos://sign-in with a code: a
+//   2. Signed in, the route redirects to frameos://sign-in (or its App Link,
+//      appSignInLinkPath) with a code: a
 //      two-minute signed token naming the account and identity by id (no
 //      email in the URL) and the browser session's `authenticated_at`.
 //   3. The app posts the code with its PKCE verifier to /api/auth/app/token,
@@ -21,11 +23,26 @@
 
 import { createHash, randomUUID } from "node:crypto";
 import { jwtVerify, SignJWT, type JWTPayload } from "jose";
+import { getCloudBaseUrl } from "./env";
 import { derivedSigningKey } from "./keys";
 
-// The one place a code goes. The app's sign-in sheet catches this scheme;
-// nothing else is accepted, so a request cannot send a code anywhere else.
+// The two places a code goes, and nothing else is accepted, so a request
+// cannot send a code anywhere else:
+//
+// - `frameos://sign-in`, which the iOS app's sign-in sheet catches. On iOS
+//   the sheet hands it to the app that opened it; on Android any app can
+//   claim a scheme, so the Android app does not use it outside development.
+// - this cloud's own `https` address of it (`return=link`), an Android App
+//   Link: Android verifies against /.well-known/assetlinks.json that the app
+//   receiving it is the one this cloud names, signed with its key.
 export const appSignInCallback = "frameos://sign-in";
+export const appSignInLinkPath = "/api/auth/app/signed-in";
+
+export type AppSignInReturn = "scheme" | "link";
+
+export function appSignInReturn(value: unknown): AppSignInReturn {
+  return value === "link" ? "link" : "scheme";
+}
 
 export const appSignInCodeMaxAgeSeconds = 2 * 60;
 const requestMaxAgeSeconds = 10 * 60;
@@ -46,6 +63,8 @@ export type AppSignInRequest = {
   issuedAt: number;
   provider?: AppSignInProvider | undefined;
   reauth: boolean;
+  // Where the code goes (appSignInCallback, appSignInLinkPath).
+  return: AppSignInReturn;
   state: string;
 };
 
@@ -88,8 +107,11 @@ export function pkceMatches(verifier: unknown, challenge: string) {
   );
 }
 
-export function appSignInCallbackUrl(params: Record<string, string>) {
-  const url = new URL(appSignInCallback);
+export function appSignInCallbackUrl(
+  params: Record<string, string>,
+  back: AppSignInReturn = "scheme",
+) {
+  const url = new URL(back === "link" ? new URL(appSignInLinkPath, getCloudBaseUrl()) : appSignInCallback);
   for (const [key, value] of Object.entries(params)) {
     url.searchParams.set(key, value);
   }
@@ -105,6 +127,9 @@ export async function createAppSignInRequestToken(
     reauth: request.reauth,
     state: request.state,
   };
+  if (request.return === "link") {
+    payload.return = "link";
+  }
   if (request.provider) {
     payload.provider = request.provider;
   }
@@ -135,6 +160,7 @@ export async function verifyAppSignInRequestToken(
       issuedAt: payload.iat,
       provider: appSignInProvider(payload.provider),
       reauth: payload.reauth === true,
+      return: appSignInReturn(payload.return),
       state: payload.state,
     };
   } catch {

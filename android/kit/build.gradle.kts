@@ -56,6 +56,7 @@ tasks.test {
     val planes = listOf(
         "FRAMEOS_IT_BACKEND", "FRAMEOS_IT_EMAIL", "FRAMEOS_IT_PASSWORD",
         "FRAMEOS_IT_CLOUD", "FRAMEOS_IT_CLOUD_EMAIL", "FRAMEOS_IT_CLOUD_PASSWORD", "FRAMEOS_IT_CLOUD_LIVE",
+        "FRAMEOS_IT_CLOUD_SCHEME",
     )
     planes.forEach { inputs.property(it, providers.environmentVariable(it).orElse("")) }
     if (providers.environmentVariable("FRAMEOS_IT_BACKEND").isPresent || providers.environmentVariable("FRAMEOS_IT_CLOUD").isPresent) {
