@@ -19,12 +19,17 @@ public final class APIClient: @unchecked Sendable {
     private let lock = NSLock()
     private var credentials: AccountCredentials
     private var lastSavedCookies: [StoredCookie] = []
+    private var keepsCredentials: Bool
     /// Called (on any thread) when the plane says the credentials are no longer good.
     public var onUnauthorized: (@Sendable () -> Void)?
 
-    public init(account: Account, credentials: AccountCredentials) {
+    /// `keepsCredentials: false`: nothing it is handed goes to the Keychain.
+    /// For a sign-in that may turn out to be another account's (and what
+    /// `retire` makes of a client the app has let go).
+    public init(account: Account, credentials: AccountCredentials, keepsCredentials: Bool = true) {
         self.account = account
         self.credentials = credentials
+        self.keepsCredentials = keepsCredentials
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpCookieAcceptPolicy = .always
         configuration.httpShouldSetCookies = true
@@ -56,8 +61,21 @@ public final class APIClient: @unchecked Sendable {
         lock.lock()
         change(&credentials)
         let snapshot = credentials
+        let keeps = keepsCredentials
         lock.unlock()
-        snapshot.save(accountId: account.id)
+        if keeps { snapshot.save(accountId: account.id) }
+    }
+
+    /// The app has let this client go: a fresher session took its place
+    /// (`AppModel.adoptSession`), or the account was signed out or forgotten.
+    /// What it still sends (a request already out, a retry that captured it)
+    /// writes nothing to the Keychain, which holds the account's new session
+    /// or none, and its 401 says nothing about the account.
+    public func retire() {
+        lock.lock()
+        keepsCredentials = false
+        lock.unlock()
+        onUnauthorized = nil
     }
 
     // MARK: paths
@@ -266,8 +284,9 @@ public final class APIClient: @unchecked Sendable {
             credentials.cookies = current
         }
         let snapshot = credentials
+        let keeps = keepsCredentials
         lock.unlock()
-        if changed { snapshot.save(accountId: account.id) }
+        if changed && keeps { snapshot.save(accountId: account.id) }
     }
 
     public func clearCookies() {

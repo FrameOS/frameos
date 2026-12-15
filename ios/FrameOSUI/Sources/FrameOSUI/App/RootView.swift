@@ -19,7 +19,6 @@ public struct RootView: View {
                 MainTabs()
             }
         }
-        .environment(app)
         .tint(Brand.teal)
         .task { await app.restore() }
         .onChange(of: scenePhase) { _, phase in
@@ -45,6 +44,8 @@ public struct RootView: View {
         .sheet(item: Binding(get: { app.reauth }, set: { app.reauth = $0 })) { request in
             ReauthSheet(request: request)
         }
+        // Last: what is presented here (the sheet above) reads it too.
+        .environment(app)
     }
 }
 

@@ -227,18 +227,23 @@ struct DeleteAccountView: View {
     }
 
     func delete() async {
-        guard let service = app.service else { return }
+        guard app.service != nil else { return }
         let password = hasPassword == true ? password : nil
         let email = email.trimmingCharacters(in: .whitespaces)
-        var deleted = false
-        await app.perform("Delete account") {
+        let account = account
+        await app.perform("Delete account") { [app, dismiss] in
+            // The service now, not when the button was pressed: after
+            // confirming it is you on the web the action runs again, and the
+            // session it had then was ended (AppModel.adoptSession).
+            guard let service = await app.service, service.account.id == account.id else {
+                throw APIError(status: 0, message: "Signed in to another account now. Nothing was deleted.")
+            }
             try await service.deleteCloudAccount(password: password, confirmEmail: email)
-            deleted = true
+            await MainActor.run {
+                app.accountDeleted(account)
+                dismiss()
+            }
             return ActionOutcome(kind: .done, message: "Your FrameOS Cloud account is deleted.")
-        }
-        if deleted {
-            app.accountDeleted(account)
-            dismiss()
         }
     }
 }

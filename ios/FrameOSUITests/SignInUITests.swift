@@ -44,4 +44,20 @@ final class SignInUITests: XCTestCase {
         waitForText(app, "Cannot reach that backend", timeout: 30)
         snapshot(app, "03 backend unreachable")
     }
+
+    /// "Confirm it is you", the sheet the cloud's sudo mode opens (deleting a
+    /// frame, the account): it opens, and Cancel closes it. It crashed the
+    /// app the moment it opened until RootView handed it the app's model.
+    @MainActor
+    func testConfirmSheetOpens() {
+        let app = XCUIApplication()
+        app.launchArguments += ["-FrameOSUITesting", "-FrameOSUITestingConfirm"]
+        app.launch()
+        waitForText(app, "Confirm it is you")
+        XCTAssertTrue(app.textFields["Code from your authenticator"].exists)
+        snapshot(app, "04 confirm it is you")
+        app.buttons["Cancel"].tap()
+        waitForText(app, "Control your frames, scenes and photos.")
+        XCTAssertEqual(app.state, .runningForeground)
+    }
 }
