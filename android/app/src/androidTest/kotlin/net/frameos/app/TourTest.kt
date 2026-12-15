@@ -82,12 +82,18 @@ class TourTest {
         texts.any { compose.onAllNodesWithText(it).fetchSemanticsNodes().isNotEmpty() }
     }
 
-    /** A row of the page's list, scrolled to (a list makes only the rows in view; the tab bar may say the same). */
+    /**
+     * A row of the page's list, scrolled to (a list makes only the rows in
+     * view; the tab bar may say the same). Never a field: the store's search
+     * holds the very name of the scene it finds.
+     */
+    private fun listed(text: String, substring: Boolean = false) =
+        hasText(text, substring = substring) and !hasSetTextAction() and hasAnyAncestor(hasScrollToNodeAction())
+
     private fun row(text: String, substring: Boolean = false): SemanticsNodeInteraction {
         compose.waitForIdle()
-        val matcher = hasText(text, substring = substring)
-        compose.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(matcher)
-        return compose.onNode(matcher and hasAnyAncestor(hasScrollToNodeAction()))
+        compose.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText(text, substring = substring) and !hasSetTextAction())
+        return compose.onNode(listed(text, substring))
     }
 
     private fun tab(title: String) = compose.onNode(hasText(title) and hasAnyAncestor(hasTestTag(TAB_BAR))).press()
@@ -138,7 +144,7 @@ class TourTest {
         shot("b12 frame")
 
         // A scene from the store, installed and shown.
-        if (compose.onAllNodes(hasText(scene) and hasAnyAncestor(hasScrollToNodeAction())).fetchSemanticsNodes().isEmpty()) {
+        if (compose.onAllNodes(listed(scene)).fetchSemanticsNodes().isEmpty()) {
             row("Add scene").press()
             shows("Store")
             Thread.sleep(3_000)
@@ -151,7 +157,7 @@ class TourTest {
             // The page's one field: its search.
             compose.onAllNodes(hasSetTextAction()).onFirst().performTextInput(scene)
             compose.waitUntil(40_000) {
-                compose.onAllNodes(hasText(scene) and hasAnyAncestor(hasScrollToNodeAction())).fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodes(listed(scene)).fetchSemanticsNodes().isNotEmpty()
             }
             Thread.sleep(2_000)
             shot("b13b search")
@@ -163,7 +169,7 @@ class TourTest {
             compose.waitUntil(120_000) {
                 compose.onAllNodesWithText("Install & activate").fetchSemanticsNodes().isEmpty() &&
                     compose.onAllNodesWithText("Store").fetchSemanticsNodes().isEmpty() &&
-                    compose.onAllNodes(hasText(scene) and hasAnyAncestor(hasScrollToNodeAction())).fetchSemanticsNodes().isNotEmpty()
+                    compose.onAllNodes(listed(scene)).fetchSemanticsNodes().isNotEmpty()
             }
         }
         Thread.sleep(8_000) // the frame renders it
