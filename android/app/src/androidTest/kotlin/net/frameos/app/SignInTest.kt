@@ -144,7 +144,9 @@ class SignInTest {
         row("Logs").press()
         shows("render:done")
         back()
-        shows("Render")
+        // The frame's page by its title: its list comes back where it was
+        // scrolled to, and the tiles at its top are no longer made.
+        shows("Kitchen")
         back()
 
         // The other tabs, and the accounts in Settings.
