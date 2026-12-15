@@ -6,6 +6,8 @@
 #   android/bin/ui-test         # Android 16, what the app targets
 #   android/bin/ui-test 26      # Android 8, the oldest it runs on
 #
+# FRAMEOS_UITEST_DEVICE is the device it is (avdmanager's names: pixel_tablet).
+#
 # With FRAMEOS_UITEST_BACKEND, the tour too (TourTest: every screen against
 # that backend, pictures in android/shots/tour/). ios/bin/test-backend makes
 # one; the phone reaches it through `adb reverse`, at the same port:
@@ -23,7 +25,8 @@ cd "$(dirname "$0")/.."
 api="${1:-36}"
 : "${ANDROID_HOME:?the Android SDK}"
 tools="$ANDROID_HOME/cmdline-tools/latest/bin"
-name="frameos_ui_$api"
+device="${FRAMEOS_UITEST_DEVICE:-pixel_5}"
+name="frameos_ui_${api}_$device"
 port="${FRAMEOS_EMULATOR_PORT:-5584}"
 export ANDROID_SERIAL="emulator-$port"
 image="system-images;android-$api;default;x86_64"
@@ -36,7 +39,7 @@ export ANDROID_AVD_HOME="$PWD/build/avd"
 mkdir -p "$ANDROID_AVD_HOME" shots
 
 "$tools/sdkmanager" --install emulator platform-tools "$image" >/dev/null
-echo no | "$tools/avdmanager" create avd --force --name "$name" --package "$image" --device pixel_5 >/dev/null
+echo no | "$tools/avdmanager" create avd --force --name "$name" --package "$image" --device "$device" >/dev/null
 
 adb="$ANDROID_HOME/platform-tools/adb"
 log="build/emulator-$api.log"
