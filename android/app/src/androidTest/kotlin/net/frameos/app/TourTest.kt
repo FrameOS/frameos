@@ -16,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
@@ -175,9 +176,15 @@ class TourTest {
         Thread.sleep(8_000) // the frame renders it
         shot("b15 frame with scene")
 
-        // The scene's own page.
+        // The scene's own page: its picture and form, then lower, Activate.
         row(scene).press()
-        showsAny("Activate", "Apply")
+        val list = { compose.onAllNodes(hasScrollToNodeAction()).onFirst() }
+        compose.waitUntil(20_000) {
+            runCatching { list().performScrollToNode(hasText("Activate") or hasText("Apply")) }.isSuccess
+        }
+        Thread.sleep(1_000)
+        shot("b17 scene, lower")
+        list().performScrollToIndex(0)
         Thread.sleep(2_000)
         shot("b16 scene")
         back()
