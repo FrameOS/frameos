@@ -67,6 +67,9 @@ chat (`FrameSettingsScreen.kt`), Schedule, Button actions, Files and a file
   on a scene's page is on the frame page's list when Back comes. A page's own
   state (a form's edits, a folder's listing) is the page's, dropped with it,
   kept through a turn of the phone (`rememberPageState`, a page's model).
+  Those models are the shown account's (`ModelStores`): Navigation 3 keeps a
+  page's models until the page is closed, and showing another account closes
+  none, so in one store another account's frame 1 opened the first one's.
 - **A form is the scene's fields as the SPA reads them** (`SceneForm`, the
   scene form corpus): the same field editors draw a scene's settings, a
   layout's and the values a button press shows a scene with (`Fields.kt`).

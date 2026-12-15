@@ -102,24 +102,31 @@ sealed interface Screen {
 }
 
 /**
- * Each frame's [FrameModel], shared by every page about that frame (its
- * scenes, layouts, settings, files), and let go with the last of them. Kept
- * in the app's model: a turn of the phone keeps them.
+ * View models kept by key, and let go of together. The app's model keeps two
+ * sets: each frame's [FrameModel], shared by every page about that frame
+ * (its scenes, layouts, settings, files) and let go with the last of them;
+ * and each account's pages' own models, let go when another account shows.
+ * A turn of the phone keeps both.
+ *
+ * The pages' models are an account's because Navigation 3 keeps a page's
+ * models until the page is closed, and showing another account closes none:
+ * it starts that account's pages afresh. Kept in one store, another
+ * account's frame 1 opened the models of the first one's.
  */
-class FrameModelStores {
-    private val stores = HashMap<String, ViewModelStore>()
+class ModelStores {
+    private val owners = HashMap<String, ViewModelStoreOwner>()
 
-    /** The owner of [key]'s models (the account and the frame: two accounts' frame 1 are two frames). */
-    fun owner(key: String): ViewModelStoreOwner {
-        val store = stores.getOrPut(key) { ViewModelStore() }
-        return object : ViewModelStoreOwner {
+    /** The owner of [key]'s models: one object while it is kept, so what remembers it keeps it. */
+    fun owner(key: String): ViewModelStoreOwner = owners.getOrPut(key) {
+        val store = ViewModelStore()
+        object : ViewModelStoreOwner {
             override val viewModelStore = store
         }
     }
 
-    /** Lets go of every frame's model but those of [keys]. */
+    /** Lets go of the models of every key but [keys]. */
     fun keepOnly(keys: Set<String>) {
-        for (key in stores.keys - keys) stores.remove(key)?.clear()
+        for (key in owners.keys - keys) owners.remove(key)?.viewModelStore?.clear()
     }
 }
 

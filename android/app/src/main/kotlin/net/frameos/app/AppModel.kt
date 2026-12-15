@@ -100,8 +100,11 @@ class AppModel(
 
     val service: FrameOsService? get() = accounts.service
 
-    /** Each frame's page model, shared by that frame's pages ([FrameModelStores]). */
-    val frameModels = FrameModelStores()
+    /** Each frame's page model, shared by that frame's pages ([ModelStores]). */
+    val frameModels = ModelStores()
+
+    /** The shown account's pages' own models ([ModelStores]). */
+    val pageModels = ModelStores()
 
     private val events = MutableSharedFlow<LiveEvent>(extraBufferCapacity = 256)
 
@@ -483,6 +486,7 @@ class AppModel(
 
     override fun onCleared() {
         frameModels.keepOnly(emptySet())
+        pageModels.keepOnly(emptySet())
     }
 
     private companion object {

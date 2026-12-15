@@ -52,20 +52,21 @@ class Accounts(prefs: KeyValueStore, private val host: KitHost) {
 
     /**
      * A sign-in finished: keep the account and show it. One already kept for
-     * the same plane and email is replaced, its stored credentials with it.
+     * the same plane and email is replaced, its stored credentials with it,
+     * and its client retired: what it still does must not write its session
+     * over the new one in the store (the iOS app's #1344).
      */
     fun add(signedIn: SignedIn) {
         val account = signedIn.account
         watch(signedIn.client)
-        state.update { now ->
-            val same = now.accounts.filter { it.kind == account.kind && it.origin == account.origin && it.email == account.email }
-            for (old in same) {
-                clients.remove(old.id)
-                if (old.id != account.id) AccountCredentials.delete(host.secrets, old.id)
-            }
-            clients[account.id] = signedIn.client
-            State(now.accounts - same.toSet() + account, account, signedOut = null)
+        val now = state.value
+        val same = now.accounts.filter { it.kind == account.kind && it.origin == account.origin && it.email == account.email }
+        for (old in same) {
+            clients.remove(old.id)?.takeIf { it !== signedIn.client }?.retire()
+            if (old.id != account.id) AccountCredentials.delete(host.secrets, old.id)
         }
+        clients[account.id] = signedIn.client
+        state.update { State(it.accounts - same.toSet() + account, account, signedOut = null) }
         save()
     }
 
@@ -107,8 +108,15 @@ class Accounts(prefs: KeyValueStore, private val host: KitHost) {
         state.update { it.copy(signedOut = account) }
     }
 
+    /**
+     * Gone on the plane (the cloud account deleted): forgotten here, with no
+     * sign-out to send.
+     */
+    fun deleted(account: Account) = forget(account)
+
     private fun forget(account: Account) {
-        clients.remove(account.id)
+        // Retired first: nothing it still does puts the credentials back.
+        clients.remove(account.id)?.retire()
         AccountCredentials.delete(host.secrets, account.id)
         state.update { now ->
             val left = now.accounts.filter { it.id != account.id }

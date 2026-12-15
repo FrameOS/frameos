@@ -130,10 +130,16 @@ class MainActivity : ComponentActivity() {
         // A frame's model lives while a page of the frame is on the stack.
         val frameKeys = stack.filterIsInstance<Screen.OfFrame>().map { frameKey(it.frameId) }.toSet()
         LaunchedEffect(frameKeys) { model.frameModels.keepOnly(frameKeys) }
+        // The pages' own models are this account's: another one shown starts afresh.
+        val pages = model.pageModels.owner(current.id)
+        LaunchedEffect(current.id) { model.pageModels.keepOnly(setOf(current.id)) }
         NavDisplay(
             backStack = stack,
             onBack = { if (stack.size > 1) stack.removeAt(stack.lastIndex) },
-            entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator(), rememberViewModelStoreNavEntryDecorator()),
+            entryDecorators = listOf(
+                rememberSaveableStateHolderNavEntryDecorator(),
+                rememberViewModelStoreNavEntryDecorator(viewModelStoreOwner = pages),
+            ),
             entryProvider = { screen ->
                 NavEntry(screen) {
                     val back = { nav.close(screen) }
