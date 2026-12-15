@@ -82,13 +82,23 @@ jobs:
         working-directory: android
         run: ./gradlew :kit:test
 
-      # The device tests' runner too, fetched here: the cache this job saves
-      # is what the device jobs restore, and fetched by each of them Maven
-      # Central answered it 429. (v2 in the key: a cache is saved only under
-      # a key it was not found under.)
       - name: Build and lint the app
         working-directory: android
-        run: ./gradlew :app:assembleDebug :app:assembleRelease :app:lintDebug :app:fetchTestRunner
+        run: ./gradlew :app:assembleDebug :app:assembleRelease :app:lintDebug
+
+      # The device tests' runner, fetched here: the cache this job saves is
+      # what the device jobs restore, and fetched by each of them Maven
+      # Central answered it 429. It answers a busy runner so now and then:
+      # asked again after a pause. (v2 in the key: a cache is saved only
+      # under a key it was not found under.)
+      - name: Fetch the device tests' runner
+        working-directory: android
+        run: |
+          for attempt in 1 2 3 4; do
+            ./gradlew --no-configuration-cache :app:fetchTestRunner && exit 0
+            [ "$attempt" -lt 4 ] && sleep $((attempt * 30))
+          done
+          exit 1
 
       - name: Upload the reports
         if: failure()
