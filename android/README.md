@@ -1,13 +1,12 @@
 # FrameOS for Android
 
 A native Android app (Kotlin, Jetpack Compose, Android 8 and up) for FrameOS
-Cloud and self-hosted FrameOS backends. It is being built: the kit under it is
-whole, and it does what the iOS app does on both planes: the frames and a
-frame's pages, the store, Photos, the AI chat and the app's settings. Every
-FrameOS release attaches its APK and builds its Google Play bundle
-(`docs/android-play.md`). What it is to do, where it stands and
-how it stays in step with the web workspace and the iOS app:
-`docs/android-app.md` and `docs/mobile-apps.md`.
+Cloud and self-hosted FrameOS backends. It does what the iOS app does on both
+planes: the frames and a frame's pages, the store, Photos, the AI chat and the
+app's settings. Every FrameOS release builds its APK and its Google Play
+bundle, and ships them once the app's signing keys are set
+(`docs/android-play.md`). What it does and how it stays in step with the web
+workspace and the iOS app: `docs/android-app.md` and `docs/mobile-apps.md`.
 
 Looking for the app that makes an Android device a **frame**? That is
 `android-frame/`.
