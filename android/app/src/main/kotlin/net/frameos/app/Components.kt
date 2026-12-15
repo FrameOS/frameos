@@ -34,11 +34,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SheetState
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
@@ -393,3 +396,13 @@ fun <T> rememberPageState(key: String, init: () -> T): MutableState<T> {
     val page: PageState = viewModel { PageState() }
     return remember(page, key) { page.state(key, init) }
 }
+
+/**
+ * A sheet that opens whole and closes, never half open (the iOS app's
+ * sheets). Material's second argument is the values a sheet may take: a
+ * sheet without Expanded among them crashes as it opens.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun rememberWholeSheetState(): SheetState =
+    rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))

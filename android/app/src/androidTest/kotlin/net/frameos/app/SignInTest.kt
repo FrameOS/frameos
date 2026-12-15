@@ -124,6 +124,14 @@ class SignInTest {
         row("Settings").press()
         shows("Rotation")
         back()
+        // A sheet opens whole (Button actions' Add), and Cancel closes it.
+        row("Button actions").press()
+        shows("Buttons and swipes")
+        compose.onNodeWithText("Add").press()
+        shows("A swipe", seconds = 5)
+        compose.onNodeWithText("Cancel").press()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("A swipe").fetchSemanticsNodes().isEmpty() }
+        back()
         row("Files").press()
         shows("notes.txt")
         back()

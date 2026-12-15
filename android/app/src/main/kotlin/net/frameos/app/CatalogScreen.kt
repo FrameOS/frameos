@@ -31,8 +31,6 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.SheetValue
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -348,7 +346,7 @@ private fun InstallSheet(
     var activate by rememberSaveable { mutableStateOf(true) }
     var reporting by rememberSaveable { mutableStateOf(false) }
     val frame = target ?: frameId?.let { app.frame(it) }
-    ModalBottomSheet(onDismissRequest = dismiss, sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.PartiallyExpanded))) {
+    ModalBottomSheet(onDismissRequest = dismiss, sheetState = rememberWholeSheetState()) {
         Column(Modifier.navigationBarsPadding()) {
             Column(
                 Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
