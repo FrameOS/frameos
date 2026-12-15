@@ -11,11 +11,11 @@
 // if they were pulled down out of it. The other look: nothing, the scene on
 // the whole glass. What it shows, and what the Action key does for the
 // layout, are its settings.
-// Black on white, or white on black (the "Colors" setting, put in place at
+// White on black, or black on white (the "Colors" setting, put in place at
 // the start of each render).
-let INK = '#000000'
-let GREY = '#555555'
-let PAPER = '#ffffff'
+let INK = '#ffffff'
+let GREY = '#aaaaaa'
+let PAPER = '#000000'
 
 const pad = (n) => String(n).padStart(2, '0')
 
@@ -32,7 +32,7 @@ function settingsOf(state) {
     signal: on(state.signal),
     battery: on(state.battery),
     clock: state.clock === '12' || state.clock === 'off' ? state.clock : '24',
-    dark: state.colors === 'dark',
+    dark: state.colors !== 'light',
     scale: SIZES[state.size] || 1,
   }
 }

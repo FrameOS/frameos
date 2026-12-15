@@ -107,7 +107,7 @@
         "name": "colors",
         "type": "select",
         "label": "Colors",
-        "value": "light",
+        "value": "dark",
         "access": "public",
         "persist": "disk",
         "options": [
