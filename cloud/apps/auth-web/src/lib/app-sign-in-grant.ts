@@ -68,5 +68,5 @@ export async function appSignInStep(
     challenge: request.challenge,
     identityId: identity.id,
   });
-  return { kind: "code", redirect: appSignInCallbackUrl({ code, state: request.state }) };
+  return { kind: "code", redirect: appSignInCallbackUrl({ code, state: request.state }, request.return) };
 }

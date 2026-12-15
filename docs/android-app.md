@@ -14,14 +14,44 @@ and no signing key.
 ## Where it stands
 
 1. The project, the kit with every corpus passing, CI. **Done.**
-2. Sign-in and accounts on both planes, after the cloud's side of it ("What
-   differs from iOS", below).
+2. Sign-in and accounts on both planes ("Signing in", below). **Done.**
 3. Frames: the list, a frame's page, live updates, FrameOS updates.
 4. Scenes, layouts, frame settings, logs and files.
 5. Photos, the AI chat, the app's settings, deleting an account.
 6. A tour that photographs every screen, the Play listing, a release job.
 
-Until 2 the app opens on one page that says it has no screens.
+Until 3 a signed-in app shows its accounts: which one is shown, the others,
+adding and signing out.
+
+## Signing in
+
+The iOS app's screen, word for word (`SignInScreen.kt`, its state
+`SignInModel.kt`): FrameOS Cloud with a password and, when the account has
+one, the code of its second factor; or a self-hosted backend's address, which
+offers to make the first account of a backend that has none, and says when
+the address sends the password in the clear beyond the local network.
+
+**Google, Apple and passkeys** are the cloud's web sign-in in the browser's
+**Auth Tab** (Chrome 137 and later; a Custom Tab in other browsers), handed to
+the app as a session of its own (`cloud/docs/auth.md` "Signing in to the
+app"). The way back is the cloud's own **App Link**,
+`https://cloud.frameos.net/api/auth/app/signed-in`, never `frameos://`: any
+app can claim a scheme, and Android hands an App Link only to the app the
+cloud names in its `/.well-known/assetlinks.json` (the certificates in
+`FRAMEOS_ANDROID_APP_CERT_SHA256`, `cloud/docs/deployment.md`). So:
+
+- the release build offers the web sign-in on `cloud.frameos.net` alone
+  (`APP_LINK_HOST` in `app/build.gradle.kts`, which the manifest's filter
+  reads too), and a password everywhere else;
+- a development build also comes back through `frameos://sign-in`
+  (`src/debug/AndroidManifest.xml`), for a cloud on a laptop;
+- until the cloud names the app's signing certificate, Android refuses the
+  App Link and the app says to sign in with a password.
+
+A web sign-in in flight survives Android ending the app while the browser
+shows: its verifier is in the screen's saved state. Credentials are encrypted
+with a key of the Android Keystore that never leaves the phone
+(`SecretStore`); the account list is plain preferences. Neither is backed up.
 
 ## Where things are
 
@@ -46,12 +76,8 @@ Until 2 the app opens on one page that says it has no screens.
 
 - **Apple and Google sign-in** both go through the cloud's web sign-in
   (`CloudWebSignIn`); there is no native Apple button to have.
-- **The way back from it is open.** iOS hands `frameos://sign-in` to the app
-  that opened the sheet. On Android any app can claim a scheme: the code is
-  useless to it without the verifier, but an app that starts the sign-in
-  itself has one. So before the app offers it, the cloud gets a verified
-  `https` return address, and asks before it hands a session to an app
-  (`docs/security-todo.md`, "The app sign-in handoff").
+- **The way back from it is an App Link**, not `frameos://` ("Signing in",
+  above).
 - **Plain http and the owner's own certificates** are allowed for a
   self-hosted backend, by `network_security_config.xml`: Android refuses both
   unless an app says so. `frameos.net` is https with a public certificate,
@@ -66,7 +92,10 @@ Until 2 the app opens on one page that says it has no screens.
 
 ## Checks
 
-`./gradlew :kit:test` replays the corpora; `:app:assembleDebug` and
-`:app:lintDebug` build the app and lint it, warnings as errors. The **Android
+`./gradlew :kit:test` replays the corpora and runs the account book;
+`:app:testDebugUnitTest` the sign-in screen's model against a stand-in plane;
+`:app:assembleDebug` and `:app:lintDebug` build the app and lint it, warnings
+as errors. On a device (`bin/ui-test`): the app opens, the encrypted store,
+and a whole sign-in to a backend through the screen. The **Android
 app** workflow (`.github/workflows/android.yml`) runs them on every change to
 `android/`, a corpus, a contract or an SPA file the kit's tests read.

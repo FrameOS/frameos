@@ -190,7 +190,8 @@ class CloudIntegrationTest {
     @Test
     fun `web sign-in handoff`() = runBlocking {
         val browser = signedIn().client
-        val request = CloudWebSignIn(address)
+        // Both ways back: the App Link, and the scheme a development build takes.
+        val request = CloudWebSignIn(address, link = System.getenv("FRAMEOS_IT_CLOUD_SCHEME") == null)
         // Older than the request by more than the cloud's second of slack.
         delay(2.5.seconds)
         val visit = Request.Builder().url(request.url)

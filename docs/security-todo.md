@@ -391,7 +391,9 @@ Worth a second look; none of these is a finding yet.
   plans` is missing, the dashboard default may allow a plan switch that
   `billing-provider.ts:955-985` grants before payment. The app sign-in
   handoff to `frameos://sign-in` shows no consent step to a victim who signs
-  in after an attacker began it. `sendEmail` logs whole bodies, reset links
+  in after an attacker began it (the Android app does not use the scheme: it
+  comes back through a verified App Link, `cloud/docs/auth.md`; the iOS app
+  could do the same with a universal link). `sendEmail` logs whole bodies, reset links
   included, when `POSTMARK_SERVER_TOKEN` is unset.
 - **Backend.** `render_scene` in the chat runs model-written code under the
   frame's network policy, LAN and backend loopback included when that is on

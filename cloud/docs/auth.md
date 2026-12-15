@@ -82,9 +82,20 @@ is handed a session of its own (`src/lib/app-sign-in.ts`):
 
 What keeps it safe:
 
-- **The code only goes to `frameos://sign-in`**, and only the app that holds
-  the verifier can spend it. A code read off a screen or a log is useless
-  without the verifier.
+- **The code only goes to `frameos://sign-in`, or to this cloud's own App
+  Link**, and only the app that holds the verifier can spend it. A code read
+  off a screen or a log is useless without the verifier.
+- **The Android app comes back through the App Link** (`&return=link`:
+  `{FRAMEOS_CLOUD_APP_URL}/api/auth/app/signed-in`), never the scheme. Any
+  Android app can claim `frameos://`, but Android hands an App Link only to
+  the app this cloud names in `/.well-known/assetlinks.json`: `net.frameos.app`
+  signed with a certificate listed in `FRAMEOS_ANDROID_APP_CERT_SHA256`
+  (colon-separated SHA-256, comma-separated list: Play's app signing key).
+  Unset, the file names no app, and the Android app offers only the password
+  sign-in. If the link opens in a browser after all, the route draws a page
+  that sends the person back to the app and shows nothing of the code.
+  `frameos://` stays for the iOS app, whose sign-in sheet hands it only to
+  the app that opened it.
 - **A browser session from before the request is not handed on silently.**
   Another app could open the same URL in its own sign-in sheet; when the
   browser is already signed in, the route stops at `/login/app` ("Sign in to

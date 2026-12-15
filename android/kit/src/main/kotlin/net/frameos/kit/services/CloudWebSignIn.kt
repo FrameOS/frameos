@@ -10,16 +10,23 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 /**
  * Signing in to FrameOS Cloud through its web sign-in (Google, Apple, a
  * passkey, two-factor), for what a password form in the app cannot do: the
- * browser's sign-in tab opens [url], the cloud comes back to
- * `frameos://sign-in` with a code, and [AuthService.cloudFinishWebSignIn]
- * trades it, with this request's PKCE verifier, for the app's own session. The
- * cloud side is cloud/docs/auth.md "Signing in to the app".
+ * browser's sign-in tab opens [url], the cloud comes back with a code, and
+ * [AuthService.cloudFinishWebSignIn] trades it, with this request's PKCE
+ * verifier, for the app's own session. The cloud side is cloud/docs/auth.md
+ * "Signing in to the app".
+ *
+ * The way back is the cloud's own App Link, [LINK_PATH] on its address
+ * ([link]): Android hands that only to the app the cloud names. Any app can
+ * claim `frameos://sign-in`, the other way back, which only a development
+ * build takes.
  */
 class CloudWebSignIn(
     val baseUrl: HttpUrl,
     val provider: Provider? = null,
     /** Confirming it is you (sudo mode): the cloud asks for a fresh proof. */
     val reauth: Boolean = false,
+    /** Back through the cloud's App Link rather than `frameos://`. */
+    val link: Boolean = true,
     val verifier: String = randomToken(),
     val state: String = randomToken(bytes = 16),
 ) {
@@ -34,7 +41,12 @@ class CloudWebSignIn(
             .apply {
                 provider?.let { addQueryParameter("provider", it.wire) }
                 if (reauth) addQueryParameter("reauth", "1")
+                if (link) addQueryParameter("return", "link")
             }.build()
+
+    /** Where the cloud sends the code back: its App Link, or the scheme. */
+    val callback: String
+        get() = if (link) baseUrl.resolve(LINK_PATH).toString() else "$CALLBACK_SCHEME://sign-in"
 
     /**
      * The code the tab came back with, or why there is none. A "Cancel" on the
@@ -42,10 +54,8 @@ class CloudWebSignIn(
      * closing the tab.
      */
     fun code(callback: String): String {
-        // The callback is no http URL: its query is read through one that is.
-        val scheme = callback.substringBefore("://", "").lowercase()
-        val answer = "https://${callback.substringAfter("://", "")}".toHttpUrlOrNull()
-        if (scheme != CALLBACK_SCHEME || answer == null || answer.queryParameter("state") != state) {
+        val answer = cameBack(callback)
+        if (answer == null || answer.queryParameter("state") != state) {
             throw ApiError(0, "The sign-in came back for another request. Try again.", "invalid_state")
         }
         answer.queryParameter("error")?.let { error ->
@@ -56,8 +66,25 @@ class CloudWebSignIn(
             ?: throw ApiError(0, "The sign-in did not finish. Try again.", "invalid_grant")
     }
 
+    /** The callback as an http URL, when it is the way back this request asked for. */
+    private fun cameBack(callback: String): HttpUrl? {
+        if (link) {
+            val url = callback.toHttpUrlOrNull() ?: return null
+            val expected = baseUrl.resolve(LINK_PATH) ?: return null
+            val same = url.scheme == expected.scheme && url.host == expected.host && url.port == expected.port &&
+                url.encodedPath == expected.encodedPath
+            return if (same) url else null
+        }
+        // frameos://sign-in?…, no http URL: its query is read through one that is.
+        if (callback.substringBefore("://", "").lowercase() != CALLBACK_SCHEME) return null
+        return "https://${callback.substringAfter("://")}".toHttpUrlOrNull()?.takeIf { it.host == "sign-in" }
+    }
+
     companion object {
         const val CALLBACK_SCHEME = "frameos"
+
+        /** The cloud's App Link back (`appSignInLinkPath` in its src/lib/app-sign-in.ts). */
+        const val LINK_PATH = "/api/auth/app/signed-in"
 
         private val base64Url = Base64.getUrlEncoder().withoutPadding()
 

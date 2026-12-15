@@ -2,6 +2,7 @@ import { SignJWT } from "jose";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   appSignInCallbackUrl,
+  appSignInReturn,
   createAppSignInCode,
   createAppSignInRequestToken,
   isAppSignInReturn,
@@ -60,6 +61,21 @@ describe("the callback", () => {
     expect(url.searchParams.get("code")).toBe("c&d");
     expect(url.searchParams.get("state")).toBe("s");
   });
+
+  it("is this cloud's own App Link with return=link, whatever a request says", () => {
+    const original = process.env.FRAMEOS_CLOUD_APP_URL;
+    process.env.FRAMEOS_CLOUD_APP_URL = "https://cloud.example.com";
+    try {
+      const url = new URL(appSignInCallbackUrl({ code: "c", state: "s" }, "link"));
+      expect(url.origin + url.pathname).toBe("https://cloud.example.com/api/auth/app/signed-in");
+      expect(url.searchParams.get("code")).toBe("c");
+      expect(appSignInReturn("https://evil.example/x")).toBe("scheme");
+      expect(appSignInReturn(undefined)).toBe("scheme");
+    } finally {
+      if (original === undefined) delete process.env.FRAMEOS_CLOUD_APP_URL;
+      else process.env.FRAMEOS_CLOUD_APP_URL = original;
+    }
+  });
 });
 
 describe("tokens", () => {
@@ -81,6 +97,7 @@ describe("tokens", () => {
       challenge: rfcChallenge,
       provider: "google",
       reauth: true,
+      return: "link",
       state: "state-1",
     });
     const request = await verifyAppSignInRequestToken(token);
@@ -88,6 +105,7 @@ describe("tokens", () => {
       challenge: rfcChallenge,
       provider: "google",
       reauth: true,
+      return: "link",
       state: "state-1",
     });
     expect(request?.issuedAt).toBeGreaterThanOrEqual(before);
@@ -115,6 +133,7 @@ describe("tokens", () => {
     const request = await createAppSignInRequestToken({
       challenge: rfcChallenge,
       reauth: false,
+      return: "scheme",
       state: "s",
     });
     const code = await createAppSignInCode({

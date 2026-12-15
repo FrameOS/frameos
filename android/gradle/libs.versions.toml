@@ -11,6 +11,8 @@ compose-bom = "2026.12.00"
 activity = "1.13.0"
 core = "1.19.1"
 test-runner = "1.7.0"
+browser = "1.10.0"
+lifecycle = "2.11.1"
 test-junit = "1.3.0"
 
 [libraries]
@@ -27,6 +29,10 @@ compose-ui-tooling = { module = "androidx.compose.ui:ui-tooling" }
 compose-ui-tooling-preview = { module = "androidx.compose.ui:ui-tooling-preview" }
 compose-ui-test-junit4 = { module = "androidx.compose.ui:ui-test-junit4" }
 compose-ui-test-manifest = { module = "androidx.compose.ui:ui-test-manifest" }
+browser = { module = "androidx.browser:browser", version.ref = "browser" }
+lifecycle-viewmodel-compose = { module = "androidx.lifecycle:lifecycle-viewmodel-compose", version.ref = "lifecycle" }
+coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
+kotlin-test-junit = { module = "org.jetbrains.kotlin:kotlin-test-junit", version.ref = "kotlin" }
 activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activity" }
 core-ktx = { module = "androidx.core:core-ktx", version.ref = "core" }
 test-runner = { module = "androidx.test:runner", version.ref = "test-runner" }
