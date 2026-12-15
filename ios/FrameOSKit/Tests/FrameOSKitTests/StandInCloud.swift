@@ -9,6 +9,7 @@ final class StandInCloud: @unchecked Sendable {
         var body: String
         /// The answer's `Set-Cookie`.
         var cookie: String?
+        var status = 200
     }
 
     private let answers: [String: Answer]
@@ -77,7 +78,8 @@ final class StandInCloud: @unchecked Sendable {
     private func answer(_ connection: NWConnection, _ path: String) {
         let known = answers[path]
         let body = Data((known?.body ?? #"{"error":"not_found"}"#).utf8)
-        var head = "HTTP/1.1 \(known == nil ? "404 Not Found" : "200 OK")\r\n"
+        let status = known?.status ?? 404
+        var head = "HTTP/1.1 \(status) \(HTTPURLResponse.localizedString(forStatusCode: status))\r\n"
         head += "Content-Type: application/json\r\nContent-Length: \(body.count)\r\nConnection: close\r\n"
         if let cookie = known?.cookie { head += "Set-Cookie: \(cookie)\r\n" }
         connection.send(content: Data((head + "\r\n").utf8) + body, completion: .contentProcessed { _ in connection.cancel() })

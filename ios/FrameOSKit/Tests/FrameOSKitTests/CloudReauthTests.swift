@@ -66,4 +66,40 @@ enum KeychainProbe {
         #expect(client.cookies().map(\.value) == ["fresh"])
         #expect(AccountCredentials.load(accountId: account.id)?.cookies.map(\.value) == ["fresh"])
     }
+
+    /// The client the fresh session replaced, let go before its session is
+    /// ended (`AppModel.adoptSession`): what it still sends afterwards (a
+    /// retry that captured it, a picture loading) writes nothing over the
+    /// fresh session, and the 401 it gets does not sign the account out.
+    @Test func theClientItReplacedKeepsNothing() async throws {
+        let cloud = try StandInCloud([
+            "/api/auth/app/token": .init(body: #"{"email":"me@example.com"}"#, cookie: "session=fresh; Path=/; HttpOnly"),
+            "/api/account/security": .init(body: #"{"email":"me@example.com"}"#),
+            "/api/auth/logout": .init(body: "{}", cookie: "session=; Path=/; Max-Age=0"),
+            "/api/frames": .init(body: #"{"error":"unauthorized"}"#, status: 401),
+        ])
+        let address = try await cloud.start()
+        defer { cloud.stop() }
+        let account = signedIn(at: address)
+        defer { AccountCredentials.delete(accountId: account.id) }
+        let old = APIClient(account: account, credentials: AccountCredentials.load(accountId: account.id) ?? AccountCredentials())
+        let signedOut = Flag()
+        old.onUnauthorized = { signedOut.raise() }
+
+        _ = try await AuthService.cloudFinishWebSignIn(CloudWebSignIn(baseURL: address, reauth: true, state: "s1"),
+                                                       callback: callback, expecting: account)
+        old.retire()
+        await AuthService.endCloudSession(old)
+        await #expect(throws: APIError.self) { try await old.get("/api/frames") }
+
+        #expect(AccountCredentials.load(accountId: account.id)?.cookies.map(\.value) == ["fresh"])
+        #expect(!signedOut.raised)
+    }
+}
+
+final class Flag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = false
+    var raised: Bool { lock.withLock { value } }
+    func raise() { lock.withLock { value = true } }
 }

@@ -104,6 +104,7 @@ final class AppModel {
         let duplicate = accounts.first { $0.kind == account.kind && $0.baseURL == account.baseURL && $0.email == account.email }
         if let duplicate {
             accounts.removeAll { $0.id == duplicate.id }
+            clients[duplicate.id]?.retire()
             clients[duplicate.id] = nil
             if duplicate.id != account.id { AccountCredentials.delete(accountId: duplicate.id) }
         }
@@ -133,7 +134,14 @@ final class AppModel {
             service = FrameOSService(client: client)
             startLive()
         }
-        if let old, old !== client { await AuthService.endCloudSession(old) }
+        if let old, old !== client {
+            // Let go before its session ends: a request it still has out, or
+            // an action that captured it, must not write the ended session
+            // over the fresh one in the Keychain, nor sign the account out
+            // with the 401 it gets.
+            old.retire()
+            await AuthService.endCloudSession(old)
+        }
     }
 
     func signOut(_ account: Account) async {
@@ -152,6 +160,8 @@ final class AppModel {
 
     private func forget(_ account: Account) {
         accounts.removeAll { $0.id == account.id }
+        // Nothing it still does puts the credentials back.
+        clients[account.id]?.retire()
         clients[account.id] = nil
         AccountCredentials.delete(accountId: account.id)
         AccountList.save(accounts)
