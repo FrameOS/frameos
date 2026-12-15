@@ -91,3 +91,35 @@ def test_the_frontlight_and_the_sd_power_are_the_x4_pros():
     for key in ("frontlight", "frontlightWarmth"):
         assert f'"{key}"' in scene
         assert f'\\"{key}\\"' in frame_settings and f'"{key}"' in frame_settings
+
+
+def _c_function(source: str, signature: str) -> str:
+    body = source[source.index(signature + "\n{") :]
+    return body[: body.index("\n}\n")]
+
+
+def test_the_fuel_gauge_is_not_taken_for_a_touch_controller():
+    """The CW2017 answers at 0x63, the AXS5106L's address, and that probe asks
+    for an address alone: its registers read as a finger that never lifts, and
+    the GT911 was never looked for (found on the board, 2026-12-15)."""
+    touch = (ESP32_DIR / "main" / "fos_touch.c").read_text()
+    chips = (ESP32_DIR / "main" / "fos_i2c.c").read_text()
+    assert re.search(r"#define TOUCH_AXS_ADDR\s+0x63", touch)
+    assert '[FOS_I2C_CW2017] = {"cw2017", 0x63}' in chips
+    probe = touch[touch.index("static const uint8_t addrs[] = {TOUCH_AXS_ADDR, TOUCH_CST816_ADDR};") :]
+    probe = probe[: probe.index("\n}\n")]
+    assert "board->cw2017_profile" in probe
+    assert "i = gauge ? 1 : 0;" in probe
+    assert probe.index("cw2017_profile") < probe.index("i2c_master_probe")
+
+
+def test_the_heartbeat_leaves_the_charger_line_alone():
+    """GPIO21 is the S3's heartbeat pin and the X4 Pro's charger status line:
+    driven, it read back as "not charging" (found on the board, 2026-12-15)."""
+    main = (ESP32_DIR / "main" / "main.c").read_text()
+    board = (ESP32_DIR / "main" / "fos_board.c").read_text()
+    assert "#define FRAMEOS_HEARTBEAT_GPIO 21" in main
+    assert ".charge_pin = 21," in board
+    free = _c_function(main, "static bool heartbeat_pin_free(const fos_config_t *config)")
+    assert "fos_board_extras(config->hardware_preset)" in free
+    assert "board->charge_pin" in free

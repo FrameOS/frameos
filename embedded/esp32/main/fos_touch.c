@@ -682,7 +682,12 @@ static void reset_cst92(const fos_touch_pins_t *pins)
 static uint8_t probe_reg1(const fos_touch_pins_t *pins, bool reset)
 {
     static const uint8_t addrs[] = {TOUCH_AXS_ADDR, TOUCH_CST816_ADDR};
-    for (size_t i = 0; i < sizeof(addrs); i++) {
+    /* 0x63 is a CW2017 fuel gauge's address too (the XTEINK X4 Pro's), and
+     * this probe asks for an address alone: the gauge's registers read as one
+     * finger that never lifts, its GT911 never looked for (2026-12-15). */
+    const fos_board_extras_t *board = fos_board_extras(fos_config()->hardware_preset);
+    bool gauge = board && board->cw2017_profile;
+    for (size_t i = gauge ? 1 : 0; i < sizeof(addrs); i++) {
         if (i2c_master_probe(s_bus, addrs[i], TOUCH_I2C_TIMEOUT_MS) != ESP_OK) continue;
         if (reset) {
             reset_cst92(pins);
