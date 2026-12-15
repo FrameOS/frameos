@@ -108,8 +108,8 @@ function themePalette(theme, config) {
 }
 
 // High contrast where the panel shows no color: black ink on white, no
-// gradient, glow or glass. Solid inks on color e-paper, where those dither to
-// confetti: the page in black, white or blue by the theme, the dial white or
+// gradient, glow or glass. Color e-paper's solid inks where the Contrast
+// setting asks for them: the page in black, white or blue by the theme, the dial white or
 // black as the theme's is light or dark, the accent red (yellow on a dark dial).
 const HIGH_PALETTE = {
   bgStart: '#FFFFFF', bgEnd: '#FFFFFF', dial: '#FFFFFF', ink: '#000000', muted: '#000000', accent: '#000000',
@@ -135,7 +135,7 @@ function inksPalette(theme, palette) {
 function lookOf(app) {
   const mode = app.state.contrast || 'auto'
   if (mode === 'high' || (mode === 'auto' && app.frame.color === false)) return 'high'
-  if (mode === 'auto' && app.frame.paper === true) return 'inks'
+  if (mode === 'inks') return 'inks'
   return 'color'
 }
 

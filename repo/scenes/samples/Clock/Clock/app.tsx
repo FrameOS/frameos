@@ -15,12 +15,12 @@ const ROUND_SCALE = (C - 14) / 204
 const days = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT']
 
 // High contrast where the panel shows no color (black and white, greys), or
-// when the scene's Contrast setting asks for it; solid inks on color e-paper,
-// where the navy dial and its thin grey ticks dither to faint dots.
+// when the scene's Contrast setting asks for it; solid inks where the setting
+// asks for those, which keep the thin ticks sharper on color e-paper.
 const themeOf = (app) => {
   const mode = app.state.contrast || 'auto'
   if (mode === 'high' || (mode === 'auto' && app.frame.color === false)) return THEMES.high
-  if (mode === 'auto' && app.frame.paper === true) return THEMES.inks
+  if (mode === 'inks') return THEMES.inks
   return THEMES.color
 }
 

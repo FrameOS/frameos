@@ -87,10 +87,10 @@ function nextPhase(from: number, target: number) {
 
 // The colors. A panel with no color (1-bit, or e-paper's greys) dithers the
 // sky's gradient and its pale lines to dots: there the page is white, the
-// night hatched and every line and word black. Color e-paper has the night
-// a solid blue and its other inks for the sun: a blend of inks is confetti,
-// and so is a thin colored line, so a line over the night has the page under
-// it.
+// night hatched and every line and word black. Solid inks, where the
+// Contrast setting asks for them, have the night a solid blue and color
+// e-paper's other inks for the sun; a thin colored line dithers there, so a
+// line over the night has the page under it.
 type Look = {
   sky: boolean; page: string; ink: string; soft: string; label: string; rule: string; axis: string; hatch: string; night: string; horizon: string
   sunPath: string; moonPath: string; sun: string; sunRing: string; moonDark: string; moonLit: string; moonRing: string
@@ -111,7 +111,7 @@ const INKS: Look = { ...HIGH, hatch: '', night: '#0000ff', sunPath: '#800000', s
 function lookOf(app: FrameOSApp): Look {
   const mode = app.state.contrast || 'auto'
   if (mode === 'high' || (mode === 'auto' && app.frame.color === false)) return HIGH
-  if (mode === 'auto' && app.frame.paper === true) return INKS
+  if (mode === 'inks') return INKS
   return COLOR
 }
 

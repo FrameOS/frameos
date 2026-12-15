@@ -5,18 +5,18 @@
 // same every time; only the weather changes.
 import { kindOf, wordsFor, degrees, mix, dayIndex } from './weather'
 
-// The look. On an LCD the painting. On e-paper with no color (1-bit, or 16
+// The look. In color the painting. On e-paper with no color (1-bit, or 16
 // greys) a line drawing, black on white by day and white on black by night,
-// with no grey anywhere; on color e-paper a poster in the Spectra inks, so they
-// print solid. On
-// both the words have a ring of the other color around them. The Contrast
-// setting can choose either.
+// with no grey anywhere. On color e-paper by night a poster in the Spectra inks
+// (the night painting's dark blues dither to mud there; by day it is the
+// painting). On both the words have a ring of the other color around them. The Contrast
+// setting can choose any of the three.
 type Look = 'color' | 'mono' | 'inks'
-function lookOf(app: FrameOSApp): Look {
+function lookOf(app: FrameOSApp, night: boolean): Look {
   const mode = app.state.contrast || 'auto'
   if (mode === 'high' || (mode === 'auto' && app.frame.color === false)) return 'mono'
-  if (mode === 'color') return 'color'
-  return app.frame.paper ? 'inks' : 'color'
+  if (mode === 'inks' || (mode === 'auto' && night && app.frame.paper === true)) return 'inks'
+  return 'color'
 }
 // The six inks of a Spectra panel, as the colors that come through its fit and
 // dither as one ink each (tried in the bench's simulator of the panel).
@@ -139,8 +139,6 @@ export function get(app: FrameOSApp, context: FrameOSContext) {
   // Nothing a person reads under 13 px (a cap height of 9: the place and the
   // caption on a 2.8" or a 4.2" e-paper).
   const fs = (k: number) => Math.max(u * k, 13)
-  const look = lookOf(app)
-  const paper = look !== 'color'
   const weather = app.config.weather || {}
   if (!weather.current || !weather.daily) {
     throw new Error(weather.error || 'No weather yet')
@@ -160,6 +158,8 @@ export function get(app: FrameOSApp, context: FrameOSContext) {
     ? Math.min(now - sunrise, sunset - now) / 60000
     : -Math.min(Math.abs(now - sunset), Math.abs(now < sunrise ? sunrise - now : nextSunrise - now)) / 60000
   const night = minutes < -30
+  const look = lookOf(app, night)
+  const paper = look !== 'color'
   let [skyTop, skyLow] = skyAt(minutes)
   // Clouds grey the sky; rain and storms darken it.
   const gloom = kind === 'storm' ? 0.95 : kind === 'rain' || kind === 'snow' ? 0.85 : cloud * 0.8

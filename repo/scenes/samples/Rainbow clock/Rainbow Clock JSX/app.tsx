@@ -2,8 +2,7 @@ const RAINBOW = ['#ff2d55', '#ff7a00', '#ffd60a', '#32d74b', '#00c7be', '#0a84ff
 
 // The looks. 'color' is the rainbow; 'high' black on white where the panel
 // shows no color (every other ray black, nothing grey or see-through); 'inks'
-// the rainbow in solid inks on color e-paper, where a blend or a tint
-// dithers to confetti.
+// the rainbow in color e-paper's solid inks, where the setting asks for it.
 const LOOKS = {
   color: { colors: RAINBOW, flat: false, page: '', rim: '#fffaf0', dial: '#101827', dialRim: '', ink: '', hour: '#ffd60a', minute: '#64d2ff', second: '#ff375f', cap: '#ffffff', capDot: '#ff2d55', label: '#fffaf0', pill: '' },
   high: { colors: ['#000000'], flat: true, page: '#ffffff', rim: '#ffffff', dial: '#ffffff', dialRim: '#000000', ink: '#000000', hour: '#000000', minute: '#000000', second: '#000000', cap: '#000000', capDot: '#ffffff', label: '#000000', pill: '#ffffff' },
@@ -13,7 +12,7 @@ const LOOKS = {
 function lookOf(app: any) {
   const mode = app.state.contrast || 'auto';
   if (mode === 'high' || (mode === 'auto' && app.frame.color === false)) return LOOKS.high;
-  if (mode === 'auto' && app.frame.paper === true) return LOOKS.inks;
+  if (mode === 'inks') return LOOKS.inks;
   return LOOKS.color;
 }
 

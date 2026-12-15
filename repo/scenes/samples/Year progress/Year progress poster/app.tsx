@@ -72,13 +72,13 @@ function lightness(hex) {
 
 // High contrast where the panel shows no color: black on white, the days to
 // come as rings (a grey dot vanishes when it is dithered to black and white).
-// Solid inks on color e-paper, in the theme's light or dark.
+// Solid inks where the setting asks for them, in the theme's light or dark.
 function flatColors(app, colors) {
   const mode = app.state.contrast || 'auto'
   if (mode === 'high' || (mode === 'auto' && app.frame.color === false)) {
     return { start: '#FFFFFF', end: '#FFFFFF', text: '#000000', accent: '#000000', completed: '#000000', remaining: '#000000', hollow: true }
   }
-  if (mode === 'auto' && app.frame.paper === true) {
+  if (mode === 'inks') {
     return lightness(colors.start) > 0.5
       ? { start: '#FFFFFF', end: '#FFFFFF', text: '#000000', accent: '#FF0000', completed: '#000000', remaining: '#0000FF', hollow: true }
       : { start: '#000000', end: '#000000', text: '#FFFFFF', accent: '#FFFF00', completed: '#FFFFFF', remaining: '#0000FF' }

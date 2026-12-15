@@ -92,11 +92,15 @@
         "options": [
           {
             "value": "auto",
-            "label": "Auto: high contrast where the panel shows no color, solid inks on color e-paper"
+            "label": "Auto: high contrast where the panel shows no color"
           },
           {
             "value": "color",
             "label": "Color"
+          },
+          {
+            "value": "inks",
+            "label": "Solid inks"
           },
           {
             "value": "high",
