@@ -41,6 +41,7 @@ import net.frameos.kit.services.LiveEvent
 @OptIn(ExperimentalCoroutinesApi::class)
 class FramePagesTest {
     private val server = MockWebServer()
+    private val models = TestModels()
     private val asked = ConcurrentLinkedQueue<String>()
     private val bodies = ConcurrentHashMap<String, String>()
     private val authorizations = ConcurrentHashMap<String, String>()
@@ -104,6 +105,7 @@ class FramePagesTest {
 
     @AfterTest
     fun stop() {
+        models.clear()
         server.close()
         Dispatchers.resetMain()
     }
@@ -118,7 +120,7 @@ class FramePagesTest {
 
     private fun signedIn(): AppModel {
         runBlocking { accounts.add(AuthService(host).backendSignIn(server.url("/"), "owner@example.com", "pw")) }
-        val app = AppModel(accounts, host, SavedStateHandle(), MutableStateFlow(null), debugBuild = true)
+        val app = models.keep("app") { AppModel(accounts, host, SavedStateHandle(), MutableStateFlow(null), debugBuild = true) }
         runBlocking { app.refreshFrames() }
         return app
     }
@@ -130,7 +132,7 @@ class FramePagesTest {
     @Test
     fun `a scene's values go with Activate, and Apply sends only what changed`() {
         val app = signedIn()
-        val page = FrameModel("1", app)
+        val page = models.keep("page") { FrameModel("1", app) }
         eventually("the page is in") { page.scenesLoaded && page.states.activeSceneId != null }
         val clock = page.scene("clock")!!
         assertEquals(mapOf("format" to JsonValue.Str("24h")), page.values(clock))
@@ -146,7 +148,7 @@ class FramePagesTest {
     @Test
     fun `a layout goes on every scene, its settings on one, and off one again`() {
         val app = signedIn()
-        val page = FrameModel("1", app)
+        val page = models.keep("page") { FrameModel("1", app) }
         eventually("the page is in") { page.scenesLoaded }
         assertEquals(listOf("Desk"), page.layouts.map { it.name })
         assertEquals("", page.commonLayoutId, "no scene wears one yet")
@@ -174,7 +176,7 @@ class FramePagesTest {
     @Test
     fun `a removed scene leaves the list, and Start on boot marks one scene alone`() {
         val app = signedIn()
-        val page = FrameModel("1", app)
+        val page = models.keep("page") { FrameModel("1", app) }
         eventually("the page is in") { page.scenesLoaded }
 
         runBlocking { page.startOnBoot(page.scene("photos")!!)?.join() }
@@ -189,20 +191,20 @@ class FramePagesTest {
     @Test
     fun `the files of a folder, folders first, and a new one`() {
         val app = signedIn()
-        val files = FilesModel(app, "1", "")
+        val files = models.keep("files") { FilesModel(app, "1", "") }
         eventually("the listing is in") { files.entries.isNotEmpty() }
         assertEquals(listOf("photos" to true, "notes.txt" to false), files.entries.map { it.name to it.isDir })
 
         files.makeFolder("fonts")
         eventually("the new folder is listed") { files.entries.any { it.name == "fonts" } }
         assertEquals("path=fonts", bodies.getValue("POST /api/projects/1/frames/1/assets/mkdir"))
-        assertEquals("photos/sunset.jpg", FilesModel(app, "1", "photos").path("sunset.jpg"))
+        assertEquals("photos/sunset.jpg", models.keep("photos") { FilesModel(app, "1", "photos") }.path("sunset.jpg"))
     }
 
     @Test
     fun `the log follows the socket for its own frame alone`() {
         val app = signedIn()
-        val logs = LogsModel(app, "1")
+        val logs = models.keep("logs") { LogsModel(app, "1") }
         eventually("the log is in") { logs.lines.size == 1 }
 
         fun line(id: Int, frameId: String) = LogLine(
