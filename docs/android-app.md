@@ -18,11 +18,9 @@ and no signing key.
 3. Frames: the list, a frame's page, live updates, FrameOS updates. **Done.**
 4. Scenes, layouts, frame settings, logs and files ("A frame's pages",
    below). **Done.**
-5. Photos, the AI chat, the app's settings, deleting an account.
+5. The tabs, Photos, the AI chat, the app's settings, deleting an account
+   ("The tabs", below). **Done.**
 6. A tour that photographs every screen, the Play listing, a release job.
-
-Until 5 the app has no tabs: the frames are its home, and Add scene, on a
-frame's page, is the store. Generate scene and Ask AI come with the chat.
 
 ## Frames
 
@@ -83,6 +81,35 @@ chat (`FrameSettingsScreen.kt`), Schedule, Button actions, Files and a file
 - **Logs and metrics follow the socket** while their page is open
   (`AppModel.liveEvents`); the log keeps its newest line in view unless it was
   scrolled up to read.
+
+## The tabs
+
+Frames, Scenes, Photos, AI and Settings, as the iOS app has them: a bar
+under the pages on a phone, out of the way while the keyboard is up, and a
+rail beside them from 600 dp (`TabBar.kt`). Each tab keeps its own back
+stack and what its pages hold while another shows; the tab showing, pressed
+again, goes back to its first page, and Back on another tab's first page is
+the frames, as on every Android app with tabs. The stacks are saved as text
+(`Tabs`), so they outlive Android ending the app.
+
+- **Scenes** is the store without a frame: the install asks which one.
+- **Photos** (`PhotosScreen.kt`) is the library on both planes: albums and
+  photos, a long press for Play on a frame, Share links, Rename, Move and
+  Delete, a photo large with its Info (what its file says, and taking the
+  location or everything out when the owner asks). Uploads run in the app's
+  scope and go as picked, HEIC as a JPEG ("What differs from iOS").
+- **AI** (`ChatScreen.kt`) is the conversations and the chat: the same agent
+  loop and events as the web's chat boxes, asked once before the first
+  message what it sends where (kept in the app's preferences). A turn runs
+  in the app's scope, so leaving the page does not cut it; a proposal to
+  install is a card to approve. A frame's page has Generate scene and Ask AI
+  about this frame, and Add scene has Generate scene, as on iOS.
+- **Settings** (`SettingsScreen.kt`) is the accounts, this account (its
+  plan and quotas, the API keys scenes may be granted, the web workspace,
+  Delete account) and about. Deleting the cloud account asks for the
+  password, or confirms it is you for one without, and then forgets the
+  account here (`AppModel.deleteAccount`, `Accounts.deleted`): Google Play
+  wants it in the app. No plan or billing link.
 
 ## Signing in
 
@@ -148,20 +175,24 @@ with a key of the Android Keystore that never leaves the phone
   home asks for it when it moves.
 - **Photos lose their location** before the app gets them: Android's photo
   picker takes it out. Uploads are otherwise stored as picked
-  (`docs/photos.md`). Keeping it would take access to the whole library.
-- **Reporting what the AI wrote**: Google Play wants it in the app.
+  (`docs/photos.md`), but for HEIC and the other formats the planes refuse,
+  which go as a JPEG of the same picture, as on iOS. Keeping the location
+  would take access to the whole library.
+- **Reporting what the AI wrote**: Google Play wants it in the app, and
+  neither plane has a route for it yet (step 6).
 
 ## Checks
 
 `./gradlew :kit:test` replays the corpora and runs the account book;
 `:app:testDebugUnitTest` the sign-in screen's, the app's and a frame's pages'
 models against a stand-in plane (Activate with values, the layouts, Remove,
-Start on boot, the files, the live log, where a cover's credentials go, the
-back stack saved and read);
+Start on boot, the files, the live log, where a cover's credentials go, a
+chat's turn, an album, deleting the account through "Confirm it is you",
+the tabs' back stacks saved and read);
 `:app:assembleDebug` and `:app:lintDebug` build the app and lint it, warnings
 as errors. On a device (`bin/ui-test`): the app opens, the encrypted store,
 and a backend through the screens: signing in, its frame on the list, the
 frame's page, a scene's page and Activate with a value, Settings, Files and
-Logs, the accounts. The **Android
+Logs, the Scenes and AI tabs, and the accounts in Settings. The **Android
 app** workflow (`.github/workflows/android.yml`) runs them on every change to
 `android/`, a corpus, a contract or an SPA file the kit's tests read.

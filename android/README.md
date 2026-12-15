@@ -2,9 +2,10 @@
 
 A native Android app (Kotlin, Jetpack Compose, Android 8 and up) for FrameOS
 Cloud and self-hosted FrameOS backends. It is being built: the kit under it is
-whole, it signs in to both planes and does what a frame's page does there (its
-scenes and layouts, settings, files, logs); Photos, the AI chat and the app's
-settings come next. What it is to do, where it stands and
+whole, and it does what the iOS app does on both planes: the frames and a
+frame's pages, the store, Photos, the AI chat and the app's settings. Its
+screenshot tour, store listing and release job come next. What it is to do,
+where it stands and
 how it stays in step with the web workspace and the iOS app:
 `docs/android-app.md` and `docs/mobile-apps.md`.
 

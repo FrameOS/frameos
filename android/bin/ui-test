@@ -46,6 +46,8 @@ done
 for scale in window_animation_scale transition_animation_scale animator_duration_scale; do
   "$adb" shell settings put global "$scale" 0
 done
+# A loaded emulator's own "isn't responding" dialogs (its launcher's): never the app's.
+"$adb" shell settings put global hide_error_dialogs 1
 "$adb" shell input keyevent 82
 
 ./gradlew :app:connectedDebugAndroidTest

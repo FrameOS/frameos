@@ -104,3 +104,12 @@ dependencies {
     androidTestImplementation(libs.test.junit)
     androidTestImplementation(libs.okhttp.mockwebserver)
 }
+
+// CI's build job fetches the device tests' runner (AGP's Unified Test
+// Platform) so that the Gradle cache the device jobs restore holds it:
+// fetched by each device job, Maven Central answered it 429 (2026-12-15).
+tasks.register("fetchTestRunner") {
+    val runner = files(configurations.named("unified-test-platform-gradle-work-action"))
+    inputs.files(runner)
+    doLast { println("The device tests' runner: ${runner.files.size} files") }
+}

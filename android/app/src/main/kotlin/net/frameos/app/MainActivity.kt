@@ -7,7 +7,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.ActivityResultLauncher
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -17,10 +17,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -77,14 +77,17 @@ class MainActivity : ComponentActivity() {
         // "Add account": the sign-in screen over the signed-in app, by plane.
         var adding by rememberSaveable { mutableStateOf<PlaneKind?>(null) }
         val notices = remember { SnackbarHostState() }
-        Box(Modifier.fillMaxSize()) {
-            if (state.current == null || adding != null) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val signedIn = state.current != null && adding == null
+            if (!signedIn) {
                 SignIn(state, adding) { adding = it }
             } else {
-                // Another account shown: its own stack, from its frames.
+                // Another account shown: its own tabs, from its frames.
                 key(state.current?.id) { SignedIn(model, state) { adding = it } }
             }
-            SnackbarHost(notices, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 8.dp))
+            // Above the tab bar, where there is one under the pages.
+            val bar = if (signedIn && maxWidth < RAIL_MIN_WIDTH) 80.dp else 0.dp
+            SnackbarHost(notices, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 8.dp + bar))
         }
         Notices(model, notices)
         model.reauth?.let { request -> ReauthSheet(model, request) { WebSignIn.open(webSignIn, it) } }
@@ -122,45 +125,51 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun SignedIn(model: AppModel, state: Accounts.State, addAccount: (PlaneKind) -> Unit) {
-        val stack = rememberSaveable(saver = Screen.stackSaver) { mutableStateListOf<Screen>(Screen.Frames) }
+        val tabs = rememberSaveable(saver = Tabs.saver) { Tabs() }
         val current = state.current ?: return
-        val nav = remember(stack) { Nav(stack) }
+        val nav = remember(tabs) { Nav(tabs) }
         // Two accounts' frame 1 are two frames.
         val frameKey = { frameId: String -> "${current.id}/$frameId" }
-        // A frame's model lives while a page of the frame is on the stack.
-        val frameKeys = stack.filterIsInstance<Screen.OfFrame>().map { frameKey(it.frameId) }.toSet()
+        // A frame's model lives while a page of the frame is on a tab.
+        val frameKeys = tabs.all.filterIsInstance<Screen.OfFrame>().map { frameKey(it.frameId) }.toSet()
         LaunchedEffect(frameKeys) { model.frameModels.keepOnly(frameKeys) }
         // The pages' own models are this account's: another one shown starts afresh.
         val pages = model.pageModels.owner(current.id)
         LaunchedEffect(current.id) { model.pageModels.keepOnly(setOf(current.id)) }
-        NavDisplay(
-            backStack = stack,
-            onBack = { if (stack.size > 1) stack.removeAt(stack.lastIndex) },
-            entryDecorators = listOf(
-                rememberSaveableStateHolderNavEntryDecorator(),
-                rememberViewModelStoreNavEntryDecorator(viewModelStoreOwner = pages),
-            ),
-            entryProvider = { screen ->
-                NavEntry(screen) {
-                    val back = { nav.close(screen) }
-                    when (screen) {
-                        Screen.Frames -> FramesScreen(
-                            model, app.accounts, state,
-                            openFrame = { nav.open(Screen.FramePage(it)) },
-                            openAccounts = { nav.open(Screen.AccountsPage) },
-                            addAccount = addAccount,
-                        )
-                        Screen.AccountsPage -> AccountsScreen(app.accounts, state, back = back, addAccount = addAccount)
-                        is Screen.OfFrame -> {
-                            val page: FrameModel = viewModel(viewModelStoreOwner = model.frameModels.owner(frameKey(screen.frameId)), key = "frame") {
-                                FrameModel(screen.frameId, model)
+        // Back on another tab's first page is the frames, as on every Android app with tabs.
+        BackHandler(enabled = tabs.shown != Tab.FRAMES && tabs.stack.size == 1) { tabs.select(Tab.FRAMES) }
+        val holder = rememberSaveableStateHolder()
+        TabBar(tabs) {
+            // Each tab keeps what its pages hold (a scroll, a field) while another shows.
+            holder.SaveableStateProvider(tabs.shown.wire) {
+                key(tabs.shown) {
+                    val tab = tabs.shown
+                    val stack = tabs.stack
+                    NavDisplay(
+                        backStack = stack,
+                        onBack = { if (stack.size > 1) stack.removeAt(stack.lastIndex) },
+                        entryDecorators = listOf(
+                            rememberSaveableStateHolderNavEntryDecorator(),
+                            rememberViewModelStoreNavEntryDecorator(viewModelStoreOwner = pages),
+                        ),
+                        entryProvider = { screen ->
+                            NavEntry(screen, contentKey = "${tab.wire}:${Screen.write(screen)}") {
+                                val back = { nav.close(screen) }
+                                when (screen) {
+                                    is Screen.OfFrame -> {
+                                        val page: FrameModel = viewModel(
+                                            viewModelStoreOwner = model.frameModels.owner(frameKey(screen.frameId)), key = "frame",
+                                        ) { FrameModel(screen.frameId, model) }
+                                        FramePages(screen, model, page, current.kind, current.planeLabel, nav, back)
+                                    }
+                                    else -> AppPages(screen, model, app.accounts, state, nav, back, addAccount)
+                                }
                             }
-                            FramePages(screen, model, page, current.kind, current.planeLabel, nav, back)
-                        }
-                    }
+                        },
+                    )
                 }
-            },
-        )
+            }
+        }
     }
 
     /** What an action came to, at the bottom of the screen, felt as well as seen. */
