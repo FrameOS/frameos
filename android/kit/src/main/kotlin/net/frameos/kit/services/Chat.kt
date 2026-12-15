@@ -30,7 +30,8 @@ sealed interface ChatEvent {
     data class Delta(val text: String) : ChatEvent
     data class Tool(val name: String, val label: String, val status: String, val detail: String?) : ChatEvent
     data class Proposal(val proposal: JsonValue) : ChatEvent
-    data class Done(val reply: String?) : ChatEvent
+    /** [messageId]: the stored reply's, what a report of it names. */
+    data class Done(val reply: String?, val messageId: String? = null) : ChatEvent
     data class Failed(val message: String) : ChatEvent
 
     companion object {
@@ -43,7 +44,7 @@ sealed interface ChatEvent {
                 Tool(name, event["label"].string ?: name, event["status"].string.orEmpty(), event["detail"].string)
             }
             "proposal" -> Proposal(event)
-            "done" -> Done(event["reply"].string)
+            "done" -> Done(event["reply"].string, event["messageId"].string)
             "error" -> Failed(event["detail"].string ?: "The AI could not answer.")
             else -> null
         }
@@ -58,7 +59,16 @@ data class ChatMessage(
     val tool: String? = null,
     val proposals: List<JsonValue> = emptyList(),
     val id: String = UUID.randomUUID().toString(),
-)
+    /** The id the server stored it under, once it did. */
+    val serverId: String? = null,
+) {
+    /**
+     * Whether this is something the AI wrote that the server can find: what
+     * Report is for (docs/ai-chat.md "Reporting a reply"; the SPA's
+     * `isReportableReply`).
+     */
+    val reportable: Boolean get() = role == "assistant" && serverId != null && tool != "error" && tool != "log"
+}
 
 /**
  * Send a prompt; events stream in as the turn runs. [frame] puts the frame in
@@ -97,8 +107,20 @@ suspend fun FrameOsService.chatMessages(chatId: String): List<ChatMessage> =
             tool = message["tool"].string,
             proposals = message["payload"]["proposals"].items,
             id = message["id"].string ?: UUID.randomUUID().toString(),
+            serverId = message["id"].string,
         )
     }
+
+/**
+ * Report a reply of the AI to the FrameOS team, FrameOS Cloud's alone: the
+ * server reports its own copy of the message.
+ */
+suspend fun FrameOsService.reportReply(chatId: String, messageId: String, reason: String) {
+    client.post(
+        "/api/ai/chats/${ApiPaths.segment(chatId)}/messages/${ApiPaths.segment(messageId)}/report",
+        jsonObject("reason" to reason),
+    )
+}
 
 suspend fun FrameOsService.deleteChat(chatId: String) {
     client.call("DELETE", "/api/ai/chats/${ApiPaths.segment(chatId)}")

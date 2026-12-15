@@ -31,6 +31,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -73,6 +74,7 @@ import net.frameos.kit.core.PlaneKind
 import net.frameos.kit.core.get
 import net.frameos.kit.core.items
 import net.frameos.kit.core.string
+import net.frameos.kit.models.ActionOutcome
 import net.frameos.kit.services.ChatEvent
 import net.frameos.kit.services.ChatMessage
 import net.frameos.kit.services.ChatSummary
@@ -81,6 +83,7 @@ import net.frameos.kit.services.chat
 import net.frameos.kit.services.chatMessages
 import net.frameos.kit.services.chats
 import net.frameos.kit.services.deleteChat
+import net.frameos.kit.services.reportReply
 
 /** One tool the turn ran: its label and how it went (`running`, `done`, `error`). */
 data class ChatTool(val label: String, val status: String)
@@ -101,6 +104,10 @@ class ChatModel(private val app: AppModel, chatId: String?, val frameId: String?
     var tools by mutableStateOf<List<ChatTool>>(emptyList())
         private set
     var error by mutableStateOf<String?>(null)
+        private set
+
+    /** Replies reported from here, by their stored id. */
+    var reported by mutableStateOf<Set<String>>(emptySet())
         private set
     private var turn: Job? = null
 
@@ -145,7 +152,7 @@ class ChatModel(private val app: AppModel, chatId: String?, val frameId: String?
                             tools + ChatTool(event.label, event.status)
                         }
                         is ChatEvent.Proposal -> put(reply.copy(proposals = reply.proposals + event.proposal))
-                        is ChatEvent.Done -> if (reply.content.isEmpty() && event.reply != null) put(reply.copy(content = event.reply.orEmpty()))
+                        is ChatEvent.Done -> put(reply.copy(content = reply.content.ifEmpty { event.reply.orEmpty() }, serverId = event.messageId))
                         is ChatEvent.Failed -> error = event.message
                     }
                 }
@@ -164,6 +171,18 @@ class ChatModel(private val app: AppModel, chatId: String?, val frameId: String?
     fun stop() {
         turn?.cancel()
         running = false
+    }
+
+    /** Report a reply to the FrameOS team (docs/ai-chat.md "Reporting a reply"). */
+    fun report(message: ChatMessage, reason: String) {
+        val service = app.service ?: return
+        val chat = chatId ?: return
+        val stored = message.serverId ?: return
+        app.launch("Report", {
+            service.reportReply(chat, stored, reason.ifBlank { "Reported from the Android app." })
+            reported = reported + stored
+            ActionOutcome.done("Reported. Thank you.")
+        })
     }
 }
 
@@ -220,7 +239,7 @@ fun ChatScreen(app: AppModel, plane: PlaneKind, screen: Screen.Chat, back: () ->
                     }
                 }
                 // One column of messages on a tablet, not lines across the screen.
-                items(model.messages, key = { it.id }) { message -> Box(Modifier.widthIn(max = 720.dp)) { MessageBubble(app, message) } }
+                items(model.messages, key = { it.id }) { message -> Box(Modifier.widthIn(max = 720.dp)) { MessageBubble(app, model, plane, message) } }
                 if (model.running) {
                     item("running") {
                         Column(Modifier.widthIn(max = 720.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -267,7 +286,7 @@ fun ChatScreen(app: AppModel, plane: PlaneKind, screen: Screen.Chat, back: () ->
 }
 
 @Composable
-private fun MessageBubble(app: AppModel, message: ChatMessage) {
+private fun MessageBubble(app: AppModel, model: ChatModel, plane: PlaneKind, message: ChatMessage) {
     val mine = message.role == "user"
     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (message.content.isNotEmpty()) {
@@ -277,6 +296,26 @@ private fun MessageBubble(app: AppModel, message: ChatMessage) {
             }
         }
         for (proposal in message.proposals) ProposalCard(app, proposal)
+        // To the FrameOS team: a backend's AI runs on its owner's own key.
+        if (plane == PlaneKind.CLOUD && message.reportable) ReportReply(message.serverId in model.reported) { model.report(message, it) }
+    }
+}
+
+/** Report under a reply of the AI, in the web's words. */
+@Composable
+private fun ReportReply(reported: Boolean, report: (String) -> Unit) {
+    var asking by rememberSaveable { mutableStateOf(false) }
+    if (reported) {
+        Text("Reported. Thank you.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        return
+    }
+    TextButton(onClick = { asking = true }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+        val muted = MaterialTheme.colorScheme.onSurfaceVariant
+        Icon(painterResource(R.drawable.ic_flag), null, Modifier.size(16.dp), tint = muted)
+        Text("Report", Modifier.padding(start = 6.dp), style = MaterialTheme.typography.bodySmall, color = muted)
+    }
+    if (asking) {
+        ReportDialog("Report this reply", "The FrameOS team gets this reply and your reason.", dismiss = { asking = false }, report = report)
     }
 }
 

@@ -27,7 +27,9 @@ import mockwebserver3.RecordedRequest
 import net.frameos.kit.core.JsonValue
 import net.frameos.kit.core.KitHost
 import net.frameos.kit.core.MemoryStore
+import net.frameos.kit.core.get
 import net.frameos.kit.core.obj
+import net.frameos.kit.core.string
 import net.frameos.kit.models.ActionOutcome
 import net.frameos.kit.models.LogLine
 import net.frameos.kit.services.Accounts
@@ -225,7 +227,7 @@ class AppModelTest {
                 """{"type":"ping"}""",
                 """{"type":"tool","name":"list_frames","label":"Looking at your frames","status":"done"}""",
                 """{"type":"delta","text":"one frame."}""",
-                """{"type":"done","reply":"You have one frame."}""",
+                """{"type":"done","reply":"You have one frame.","messageId":"42"}""",
             ).joinToString("\n"),
         )
         val model = signedIn()
@@ -238,6 +240,14 @@ class AppModelTest {
         assertEquals(listOf(ChatTool("Looking at your frames", "done")), chat.tools)
         assertNull(chat.error)
         assertEquals("", chat.draft)
+
+        // Reported by the id the server stored it under, and said once it is.
+        val reply = chat.messages.last()
+        assertTrue(reply.reportable)
+        answer("POST /api/ai/chats/c9/messages/42/report", """{"status":"reported"}""")
+        chat.report(reply, "Wrong count")
+        eventually("the report is taken") { "42" in chat.reported }
+        assertEquals("Wrong count", JsonValue.parseOrNull(bodies.getValue("POST /api/ai/chats/c9/messages/42/report").peek()!!)!!["reason"].string)
 
         // A turn that fails says why, and leaves no empty reply.
         answer("POST /api/ai/chat", """{"type":"error","detail":"No OpenAI key."}""")
