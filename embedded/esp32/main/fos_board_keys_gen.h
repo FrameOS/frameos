@@ -41,7 +41,7 @@ static const char *const k_board_rules[] = {
     "\x02" "HOME" "\x05" "sceneSwitcher" "\x08",
     "\x02" "HOME" "\x04" "sceneSettings" "\x08",
     "\x02" "LEFT+RIGHT" "\x05" "toggleLight" "\x08",
-    "\x02" "LEFT+RIGHT" "\x04" "screenLock\",\"as\":{\"keys\":[[0.5,1],[0.5,0]]}}",
+    "\x02" "LEFT+RIGHT" "\x04" "screenLock\",\"as\":{\"keys\":[[0.32,1],[0.32,0]]}}",
     "\x01" "right" "\x07" "forward" "\x08",
     "\x01" "left" "\x07" "back" "\x08",
     "\x01" "bottom" "\x07" "sceneSwitcher" "\x08",

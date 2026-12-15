@@ -136,7 +136,7 @@ describe("bindings and rules", () => {
     const { bindings } = frameBindings(BOARD_KEYS.xteink_x4_pro!.eventMap);
     expect(bindings.filter((binding) => "label" in binding.gesture && binding.gesture.label === "LEFT+RIGHT")).toEqual([
       light,
-      { gesture: { label: "LEFT+RIGHT", action: "longPress" }, action: { kind: "screenLock", keys: [[0.5, 1], [0.5, 0]] } },
+      { gesture: { label: "LEFT+RIGHT", action: "longPress" }, action: { kind: "screenLock", keys: [[0.32, 1], [0.32, 0]] } },
     ]);
   });
 

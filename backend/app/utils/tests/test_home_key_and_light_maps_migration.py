@@ -72,8 +72,11 @@ def test_the_new_maps_are_the_old_ones_without_a_second_home_key():
 
 def test_the_x4_pro_keeps_its_page_keys_for_the_scene_and_gets_its_light():
     light = {"event": "button", "match": {"label": "LEFT+RIGHT", "action": "press"}, "emit": "toggleLight", "as": {}}
-    assert _without(NEW["xteink_x4_pro"], light) == _without(
+    # The lock is drawn beside the keys, above the middle of the glass.
+    old_lock, lock = (_held({"label": "LEFT+RIGHT"}, "screenLock", {"keys": [[x, 1], [x, 0]]}) for x in (0.5, 0.32))
+    assert _without(NEW["xteink_x4_pro"], light, lock) == _without(
         migration.OLD_PRESET_MAPS["xteink_x4_pro"],
+        old_lock,
         _held({"label": "POWER"}, "sceneSwitcher"),
         _held({"role": "prev"}, "setCurrentScene", {"direction": "prev"}),
         _held({"role": "next"}, "setCurrentScene", {"direction": "next"}),

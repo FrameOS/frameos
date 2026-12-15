@@ -8,7 +8,8 @@ The button standard changed for the boards with a Home key and no microphone
 (the XTEINK X4 Pro, the CrowPanel e-papers, the Inky Frames): their Action key
 held is no longer the scene list, which their Home key is. On the X4 Pro LEFT
 and RIGHT held alone stay the scene's, and pressed together turn its light off
-and on (`toggleLight`). A frame whose stored map is still its preset's map as
+and on (`toggleLight`); the lock screen's tabs stand beside them, higher than
+they were drawn. A frame whose stored map is still its preset's map as
 it was (OLD_PRESET_MAPS, frozen here) gets the new one; a map anyone changed
 stays as it is. On firmware from before `toggleLight` that press does nothing,
 and the rest of the map runs as before.
