@@ -36,6 +36,13 @@
 /* The ROM's inflater (tinfl), for a streamed body that came gzipped. */
 #include "miniz.h"
 #include "mbedtls/ssl.h"
+#if CONFIG_MBEDTLS_SSL_PROTO_TLS1_3
+#include <sys/lock.h>
+#include "psa/crypto.h"
+#if CONFIG_MBEDTLS_DYNAMIC_BUFFER
+#include "mbedtls/esp_mbedtls_dynamic.h"
+#endif
+#endif
 #include "esp_vfs_fat.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -2617,11 +2624,14 @@ typedef struct {
     bool offered;
     bool taken;                 /* the server resumed the one offered */
     bool resumes;               /* the host took one it was offered before */
+    bool tls13;                 /* this connect offers TLS 1.3 */
+    bool refused;               /* the server would not speak the 1.2 offered */
     char key[FOS_TLS_SESSION_KEY_LEN];
 } tls_resume_t;
 
 typedef struct {
     fos_tls_sessions_t kept;
+    fos_tls13_hosts_t tls13;
     tls_resume_t tasks[TLS_RESUME_TASKS];
 } tls_resume_state_t;
 
@@ -2688,6 +2698,8 @@ static void tls_resume_begin(const char *url)
         mine->got = NULL;
         mine->offered = false;
         mine->taken = false;
+        mine->refused = false;
+        mine->tls13 = fos_tls13_hosts_has(&s_tls_resume->tls13, key);
         strcpy(mine->key, key);
     }
     taskEXIT_CRITICAL(&s_tls_resume_mux);
@@ -2715,6 +2727,7 @@ static void tls_resume_end(bool connected)
         offer = mine->offer;
         spare = mine->got;
         bool resumes = mine->taken || mine->resumes;
+        if (connected && mine->tls13) fos_tls13_hosts_add(&s_tls_resume->tls13, mine->key);
         if (connected && spare != NULL && (offer == NULL || resumes)) {
             spare = fos_tls_sessions_put(&s_tls_resume->kept, mine->key, spare, now_ms, resumes);
         }
@@ -2725,7 +2738,150 @@ static void tls_resume_end(bool connected)
     tls_session_free(spare);
 }
 
+/* ------------------------------------------------------------------------
+ * A host that wants TLS 1.3. Nearly every server still speaks 1.2, and 1.2 is
+ * what the firmware offers: its sessions resume (above), and a connection
+ * costs what it always did. A server that speaks 1.3 alone (Garmin's Personal
+ * API, 2026-12-15: the first one a sample asks) refuses that hello with a
+ * "protocol version" alert, and the same connect goes out again at once
+ * offering 1.3 (http_open_with_retry). The host is remembered, so its next
+ * request is not refused first.
+ *
+ * Which versions a connection offers is decided where mbedTLS fills in its
+ * configuration: __wrap_mbedtls_ssl_config_defaults holds every one of the
+ * firmware (the cloud link, OTA, the frame's own HTTPS server) to 1.2, but the
+ * connect of a task marked for 1.3. No server of the firmware's ever speaks
+ * 1.3, so mbedTLS's half for one is kept out of the image
+ * (__wrap_mbedtls_ssl_tls13_handshake_server_step). A 1.3 session is not
+ * resumed: its ticket comes after the handshake, and the image has no
+ * pre-shared key modes.
+ *
+ * mbedTLS's keys of TLS 1.3 live in PSA, one store for the whole image that
+ * is no thread's (MBEDTLS_THREADING_C is off), while the render task and the
+ * request task may both be connecting: s_tls13_lock lets one 1.3 handshake
+ * run at a time. The records after it use no PSA.
+ *
+ * And a 1.3 connection has one receive buffer of a whole record (16 KB, in
+ * PSRAM) from the server's hello to its last, not ESP-IDF's dynamic ones
+ * (CONFIG_MBEDTLS_DYNAMIC_BUFFER). Those are as big as the record that comes
+ * next, and mbedTLS 1.3 may read two into one: a server sends a "change
+ * cipher spec" of one byte after its hello, which is skipped, and the record
+ * after it, its certificates, went over the end of the block made for that
+ * byte. Every connect to Garmin corrupted the heap (a reTerminal E1002,
+ * 2026-12-15).
+ *
+ * With those buffers on, ESP-TLS has mbedTLS hand each ticket over
+ * (mbedtls_ssl_conf_tls13_enable_signal_new_session_tickets) so that the
+ * record after it gets a buffer of its own. Nothing here wants the ticket, the
+ * buffer is whole, and a ticket mbedTLS could not read held ESP-TLS in its
+ * read loop for good (esp_mbedtls_read: "while the state is new session
+ * ticket"; api.github.com, the same day). So that call does nothing, and
+ * mbedTLS reads past tickets by itself. */
+#if CONFIG_MBEDTLS_SSL_PROTO_TLS1_3
+static _lock_t s_tls13_lock;
+
+psa_status_t __real_psa_crypto_init(void);
+
+/* ESP-TLS calls it at every connect, from any task, and mbedTLS again inside a
+ * 1.3 handshake: the lock is recursive. */
+psa_status_t __wrap_psa_crypto_init(void)
+{
+    _lock_acquire_recursive(&s_tls13_lock);
+    psa_status_t status = __real_psa_crypto_init();
+    _lock_release_recursive(&s_tls13_lock);
+    return status;
+}
+
+int __real_mbedtls_ssl_config_defaults(mbedtls_ssl_config *conf, int endpoint, int transport, int preset);
+
+int __wrap_mbedtls_ssl_config_defaults(mbedtls_ssl_config *conf, int endpoint, int transport, int preset)
+{
+    int ret = __real_mbedtls_ssl_config_defaults(conf, endpoint, transport, preset);
+    bool tls13 = false;
+    if (s_tls_resume != NULL && endpoint == MBEDTLS_SSL_IS_CLIENT) {
+        taskENTER_CRITICAL(&s_tls_resume_mux);
+        tls_resume_t *mine = tls_resume_mine();
+        tls13 = mine != NULL && mine->tls13;
+        taskEXIT_CRITICAL(&s_tls_resume_mux);
+    }
+    if (!tls13) mbedtls_ssl_conf_max_tls_version(conf, MBEDTLS_SSL_VERSION_TLS1_2);
+    return ret;
+}
+
+void __wrap_mbedtls_ssl_conf_tls13_enable_signal_new_session_tickets(mbedtls_ssl_config *conf, int signal)
+{
+    (void)conf;
+    (void)signal;
+}
+
+int __wrap_mbedtls_ssl_tls13_handshake_server_step(mbedtls_ssl_context *ssl)
+{
+    (void)ssl;
+    return MBEDTLS_ERR_SSL_BAD_CONFIG;
+}
+
+/* After a handshake that failed: did the server answer the hello with
+ * "protocol version"? The alert is still in the receive buffer (the dynamic
+ * one goes after a step that succeeded). */
+static bool tls_refused_version(mbedtls_ssl_context *ssl, int ret)
+{
+    return ret == MBEDTLS_ERR_SSL_FATAL_ALERT_MESSAGE &&
+           ssl->MBEDTLS_PRIVATE(state) == MBEDTLS_SSL_SERVER_HELLO &&
+           ssl->MBEDTLS_PRIVATE(in_buf) != NULL &&
+           ssl->MBEDTLS_PRIVATE(in_msg)[1] == MBEDTLS_SSL_ALERT_MSG_PROTOCOL_VERSION;
+}
+
+/* The calling task's connect failed: whether it is worth making again with
+ * TLS 1.3, which it then offers. Once a connect. */
+static bool tls_try_13(void)
+{
+    if (s_tls_resume == NULL) return false;
+    taskENTER_CRITICAL(&s_tls_resume_mux);
+    tls_resume_t *mine = tls_resume_mine();
+    bool again = mine != NULL && mine->refused && !mine->tls13;
+    if (again) mine->tls13 = true;
+    taskEXIT_CRITICAL(&s_tls_resume_mux);
+    return again;
+}
+#else
+#define tls_refused_version(ssl, ret) false
+#define tls_try_13() false
+#endif
+
 int __real_mbedtls_ssl_handshake(mbedtls_ssl_context *ssl);
+
+/* A handshake, whole: the real call, or the steps of one that offers 1.3. */
+static int tls_handshake(mbedtls_ssl_context *ssl)
+{
+#if CONFIG_MBEDTLS_SSL_PROTO_TLS1_3
+    /* The version a connection may end up with, until the server chose. */
+    if (mbedtls_ssl_get_version_number(ssl) == MBEDTLS_SSL_VERSION_TLS1_3) {
+        int ret = 0;
+        _lock_acquire_recursive(&s_tls13_lock);
+        /* A step at a time, as mbedtls_ssl_handshake does it. */
+        while (ret == 0 && !mbedtls_ssl_is_handshake_over(ssl)) {
+#if CONFIG_MBEDTLS_DYNAMIC_BUFFER
+            int before = ssl->MBEDTLS_PRIVATE(state);
+#endif
+            ret = mbedtls_ssl_handshake_step(ssl);
+#if CONFIG_MBEDTLS_DYNAMIC_BUFFER
+            /* The whole-record buffer, from the hello on: before it there is
+             * none to replace, and behind it stands a whole record, read and
+             * done with. A server that chose 1.2 keeps the dynamic ones: its
+             * hello may share its record with what follows. */
+            if (ret == 0 && before == MBEDTLS_SSL_SERVER_HELLO &&
+                mbedtls_ssl_get_version_number(ssl) == MBEDTLS_SSL_VERSION_TLS1_3 &&
+                esp_mbedtls_dynamic_set_rx_buf_static(ssl) != ESP_OK) {
+                ret = MBEDTLS_ERR_SSL_ALLOC_FAILED;
+            }
+#endif
+        }
+        _lock_release_recursive(&s_tls13_lock);
+        return ret;
+    }
+#endif
+    return __real_mbedtls_ssl_handshake(ssl);
+}
 
 #if CONFIG_MBEDTLS_DYNAMIC_BUFFER
 /* ESP-IDF's (mbedtls/port/dynamic/esp_mbedtls_dynamic_impl.c). */
@@ -2769,7 +2925,8 @@ static int tls_handshake_resuming(mbedtls_ssl_context *ssl, bool *taken)
 }
 
 /* Every TLS handshake of the firmware comes through here (the linker's
- * --wrap). All but a scene request's are the real call and nothing else. */
+ * --wrap). All but a scene request's are the real call and nothing else (one
+ * of TLS 1.3 under its lock). */
 int __wrap_mbedtls_ssl_handshake(mbedtls_ssl_context *ssl)
 {
     tls_resume_t *mine = NULL;
@@ -2778,7 +2935,7 @@ int __wrap_mbedtls_ssl_handshake(mbedtls_ssl_context *ssl)
         mine = tls_resume_mine();
         taskEXIT_CRITICAL(&s_tls_resume_mux);
     }
-    if (mine == NULL) return __real_mbedtls_ssl_handshake(ssl);
+    if (mine == NULL) return tls_handshake(ssl);
     /* Its own task alone writes a record between begin and end. Offered
      * once: a connect tried again (http_open_with_retry) after a handshake
      * that failed with it starts from nothing. */
@@ -2786,13 +2943,24 @@ int __wrap_mbedtls_ssl_handshake(mbedtls_ssl_context *ssl)
         mine->offered = true;
         (void)mbedtls_ssl_set_session(ssl, mine->offer);
     }
-    int ret = mine->offer != NULL ? tls_handshake_resuming(ssl, &mine->taken) : __real_mbedtls_ssl_handshake(ssl);
-    if (ret == 0 && mine->got == NULL) {
+    int ret = mine->offer != NULL && !mine->tls13 ? tls_handshake_resuming(ssl, &mine->taken) : tls_handshake(ssl);
+    if (tls_refused_version(ssl, ret)) mine->refused = true;
+    if (ret == 0 && mine->got == NULL && mbedtls_ssl_get_version_number(ssl) == MBEDTLS_SSL_VERSION_TLS1_2) {
         mbedtls_ssl_session *session = tls_resume_alloc(sizeof(*session));
         if (session != NULL) {
             mbedtls_ssl_session_init(session);
-            if (mbedtls_ssl_get_session(ssl, session) == 0) mine->got = session;
-            else tls_session_free(session);
+            if (mbedtls_ssl_get_session(ssl, session) == 0) {
+                mine->got = session;
+#if CONFIG_MBEDTLS_SSL_KEEP_PEER_CERTIFICATE
+                /* Its copy of the server's certificate is nothing a resumed
+                 * handshake reads. */
+                mbedtls_x509_crt_free(session->MBEDTLS_PRIVATE(peer_cert));
+                free(session->MBEDTLS_PRIVATE(peer_cert));
+                session->MBEDTLS_PRIVATE(peer_cert) = NULL;
+#endif
+            } else {
+                tls_session_free(session);
+            }
         }
     }
     return ret;
@@ -2816,6 +2984,12 @@ static esp_err_t http_open_with_retry(esp_http_client_handle_t client, size_t bo
 {
     int64_t started_us = esp_timer_get_time();
     esp_err_t err = esp_http_client_open(client, body_len);
+    if (err == ESP_ERR_HTTP_CONNECT && tls_try_13()) {
+        ESP_LOGI(TAG, "%s: no TLS 1.2 there, offering 1.3", log_url);
+        esp_http_client_close(client);
+        started_us = esp_timer_get_time();
+        err = esp_http_client_open(client, body_len);
+    }
     if (err == ESP_ERR_HTTP_CONNECT &&
         esp_timer_get_time() - started_us < HTTP_FAST_CONNECT_FAIL_US) {
         s_http_connect_retries++;

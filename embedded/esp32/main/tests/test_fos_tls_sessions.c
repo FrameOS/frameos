@@ -231,6 +231,43 @@ static void test_a_host_that_resumed_is_remembered_with_its_session(void)
     CHECK(sizeof(void *) != 4 || sizeof(fos_tls_sessions_t) == 576);
 }
 
+static void test_a_host_that_refused_12_is_remembered(void)
+{
+    fos_tls13_hosts_t hosts;
+    memset(&hosts, 0, sizeof(hosts));
+    CHECK(!fos_tls13_hosts_has(&hosts, "api.example:443"));
+    /* A free place is nobody's. */
+    CHECK(!fos_tls13_hosts_has(&hosts, ""));
+    fos_tls13_hosts_add(&hosts, "api.example:443");
+    CHECK(fos_tls13_hosts_has(&hosts, "api.example:443"));
+    /* That host and port alone. */
+    CHECK(!fos_tls13_hosts_has(&hosts, "api.example:8443"));
+    CHECK(!fos_tls13_hosts_has(&hosts, "api.example.org:443"));
+    /* Added at every connect: one place, or it would put the others out. */
+    for (int i = 0; i < 10; i++) fos_tls13_hosts_add(&hosts, "api.example:443");
+    fos_tls13_hosts_add(&hosts, "b:443");
+    fos_tls13_hosts_add(&hosts, "c:443");
+    fos_tls13_hosts_add(&hosts, "d:443");
+    CHECK(fos_tls13_hosts_has(&hosts, "api.example:443"));
+    CHECK(fos_tls13_hosts_has(&hosts, "d:443"));
+    /* Full: the one added longest ago makes room. */
+    fos_tls13_hosts_add(&hosts, "e:443");
+    CHECK(!fos_tls13_hosts_has(&hosts, "api.example:443"));
+    CHECK(fos_tls13_hosts_has(&hosts, "b:443"));
+    CHECK(fos_tls13_hosts_has(&hosts, "e:443"));
+    /* What is no key is not kept. */
+    char long_key[FOS_TLS_SESSION_KEY_LEN + 8];
+    memset(long_key, 'a', sizeof(long_key));
+    long_key[sizeof(long_key) - 1] = '\0';
+    fos_tls13_hosts_add(&hosts, long_key);
+    CHECK(!fos_tls13_hosts_has(&hosts, long_key));
+    fos_tls13_hosts_add(&hosts, "");
+    fos_tls13_hosts_add(&hosts, NULL);
+    fos_tls13_hosts_add(NULL, "f:443");
+    CHECK(!fos_tls13_hosts_has(NULL, "f:443"));
+    CHECK(fos_tls13_hosts_has(&hosts, "b:443"));
+}
+
 int main(void)
 {
     test_a_key_is_the_host_in_lower_case_and_its_port();
@@ -241,6 +278,7 @@ int main(void)
     test_a_session_not_used_for_ten_minutes_is_not_offered();
     test_what_cannot_be_kept_comes_straight_back();
     test_a_host_that_resumed_is_remembered_with_its_session();
+    test_a_host_that_refused_12_is_remembered();
     printf("%d checks, %d failures\n", checks, failures);
     return failures == 0 ? 0 : 1;
 }

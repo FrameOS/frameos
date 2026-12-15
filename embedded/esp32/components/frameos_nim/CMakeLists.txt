@@ -91,6 +91,17 @@ if(NIM_GENERATED_SRCS)
     # where mbedTLS hands a session over (frameos_nim_glue.c "TLS sessions
     # resumed"). -u: the only reference is esp-tls's.
     target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=mbedtls_ssl_handshake" "-u __wrap_mbedtls_ssl_handshake")
+    # TLS 1.3 is offered to a host that refused 1.2 and to nobody else, and
+    # the frame's own HTTPS server never speaks it (frameos_nim_glue.c "A host
+    # that wants TLS 1.3"): mbedTLS's server half of it stays out of the link.
+    if(CONFIG_MBEDTLS_SSL_PROTO_TLS1_3)
+        target_link_libraries(${COMPONENT_LIB} INTERFACE
+            "-Wl,--wrap=mbedtls_ssl_config_defaults" "-u __wrap_mbedtls_ssl_config_defaults"
+            "-Wl,--wrap=mbedtls_ssl_tls13_handshake_server_step" "-u __wrap_mbedtls_ssl_tls13_handshake_server_step"
+            "-Wl,--wrap=mbedtls_ssl_conf_tls13_enable_signal_new_session_tickets"
+            "-u __wrap_mbedtls_ssl_conf_tls13_enable_signal_new_session_tickets"
+            "-Wl,--wrap=psa_crypto_init" "-u __wrap_psa_crypto_init")
+    endif()
     # The hand-written C that stands among the shell's objects (link_order.txt)
     # calls ROM and IRAM through the shell's veneers (main/fos_veneers.h,
     # test_esp32_veneers.py). None of it is IRAM code; fos_rows.c, whose

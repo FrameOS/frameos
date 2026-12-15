@@ -134,6 +134,13 @@ if(IDF_VERSION_MAJOR LESS 6)
     idf_build_set_property(COMPILE_DEFINITIONS "CJSON_NESTING_LIMIT=32" APPEND)
 endif()
 
+# TLS 1.3 brings mbedTLS's PSA crypto into the image: fos_mbedtls_config.h
+# holds it to what a TLS 1.3 client asks of it.
+if(CONFIG_MBEDTLS_SSL_PROTO_TLS1_3 AND IDF_VERSION_MAJOR LESS 6)
+    idf_build_set_property(COMPILE_DEFINITIONS
+        "MBEDTLS_USER_CONFIG_FILE=\"${CMAKE_CURRENT_LIST_DIR}/fos_mbedtls_config.h\"" APPEND)
+endif()
+
 # A failed assert calls __assert_func with no arguments, in everything
 # compiled from source (main/fos_assert.h, which says why that is the same
 # call): newlib defines the function and QuickJS has its own, so they keep

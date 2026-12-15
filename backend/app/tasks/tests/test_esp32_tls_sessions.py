@@ -99,7 +99,7 @@ def test_only_a_marked_task_goes_past_the_real_handshake():
     glue = GLUE.read_text()
     wrap = glue[glue.index("int __wrap_mbedtls_ssl_handshake(mbedtls_ssl_context *ssl)") :]
     wrap = wrap[: wrap.index("\n}\n")]
-    assert "if (mine == NULL) return __real_mbedtls_ssl_handshake(ssl);" in wrap
+    assert "if (mine == NULL) return tls_handshake(ssl);" in wrap
     assert wrap.index("if (mine == NULL) return") < wrap.index("mbedtls_ssl_set_session")
     # Offered once a connect: a retry after a handshake that failed with it
     # starts from nothing.
@@ -125,7 +125,7 @@ def test_a_session_the_server_takes_frees_the_receive_buffers_its_skipped_states
     assert steps.index("mbedtls_ssl_handshake_step(ssl)") < steps.index("esp_mbedtls_free_rx_buffer(ssl)")
     wrap = glue[glue.index("int __wrap_mbedtls_ssl_handshake(mbedtls_ssl_context *ssl)") :]
     wrap = wrap[: wrap.index("\n}\n")]
-    assert "mine->offer != NULL ? tls_handshake_resuming(ssl, &mine->taken) : __real_mbedtls_ssl_handshake(ssl)" in wrap
+    assert "mine->offer != NULL && !mine->tls13 ? tls_handshake_resuming(ssl, &mine->taken) : tls_handshake(ssl)" in wrap
     # The buffers it stands on are the ones the image is built with.
     assert "CONFIG_MBEDTLS_DYNAMIC_BUFFER=y" in (ESP32_DIR / "sdkconfig.defaults").read_text()
 
@@ -163,3 +163,93 @@ def test_no_connection_is_kept_open_for_it():
     # switch (which keeps a session inside one client only) stays off.
     assert "CONFIG_MBEDTLS_CLIENT_SSL_SESSION_TICKETS is not set" not in sdkconfig
     assert "CONFIG_ESP_TLS_CLIENT_SESSION_TICKETS=y" not in sdkconfig
+
+
+def _function(glue: str, signature: str) -> str:
+    body = glue[glue.index(signature) :]
+    return body[: body.index("\n}\n")]
+
+
+def test_only_a_host_that_refused_tls_12_is_offered_13():
+    # Garmin's Personal API speaks TLS 1.3 alone and answered the 1.2 hello
+    # with a "protocol version" alert, which a scene read as "Could not
+    # connect" (2026-12-15). Everybody else keeps 1.2, whose sessions resume:
+    # offered both, a server takes 1.3, and the hosts of the README's table
+    # would pay a full handshake at every request again.
+    glue = GLUE.read_text()
+    defaults = _function(glue, "int __wrap_mbedtls_ssl_config_defaults(mbedtls_ssl_config *conf, int endpoint, int transport, int preset)\n{")
+    assert "endpoint == MBEDTLS_SSL_IS_CLIENT" in defaults
+    assert "if (!tls13) mbedtls_ssl_conf_max_tls_version(conf, MBEDTLS_SSL_VERSION_TLS1_2);" in defaults
+    refused = _function(glue, "static bool tls_refused_version(mbedtls_ssl_context *ssl, int ret)")
+    assert "MBEDTLS_ERR_SSL_FATAL_ALERT_MESSAGE" in refused
+    assert "== MBEDTLS_SSL_SERVER_HELLO" in refused
+    assert "MBEDTLS_SSL_ALERT_MSG_PROTOCOL_VERSION" in refused
+    # Once a connect, and at once: not after the second a refused connect waits.
+    again = _function(glue, "static bool tls_try_13(void)")
+    assert "mine->refused && !mine->tls13" in again
+    retry = _function(glue, "static esp_err_t http_open_with_retry(")
+    assert retry.index("tls_try_13()") < retry.index("vTaskDelay(")
+    # Remembered once it worked.
+    end = _function(glue, "static void tls_resume_end(bool connected)")
+    assert "if (connected && mine->tls13) fos_tls13_hosts_add(&s_tls_resume->tls13, mine->key);" in end
+
+
+def test_tls_13_holds_its_lock_around_psa():
+    # PSA's key store is one for the image and no thread's: MBEDTLS_THREADING_C
+    # is off, and the render task and the request task both connect.
+    # Recursive: mbedTLS calls psa_crypto_init() inside the handshake too, and a
+    # plain lock hung the render task there (a reTerminal E1002, 2026-12-15).
+    glue = GLUE.read_text()
+    for signature, call in (
+        ("psa_status_t __wrap_psa_crypto_init(void)\n{", "__real_psa_crypto_init()"),
+        ("static int tls_handshake(mbedtls_ssl_context *ssl)", "mbedtls_ssl_handshake_step(ssl)"),
+    ):
+        body = _function(glue, signature)
+        assert body.index("_lock_acquire_recursive(&s_tls13_lock)") < body.index(call)
+        assert body.index(call) < body.index("_lock_release_recursive(&s_tls13_lock)")
+    assert "CONFIG_MBEDTLS_THREADING_C=y" not in (ESP32_DIR / "sdkconfig.defaults").read_text()
+
+
+def test_a_tls_13_connection_reads_into_a_whole_record_buffer():
+    # ESP-IDF's dynamic receive buffer is as big as the record that comes next,
+    # and TLS 1.3 reads two into one: the one-byte "change cipher spec" after
+    # the server's hello is skipped, and the certificates after it went over
+    # the end of the block (heap corruption at every connect to Garmin).
+    glue = GLUE.read_text()
+    steps = _function(glue, "static int tls_handshake(mbedtls_ssl_context *ssl)")
+    assert steps.index("mbedtls_ssl_handshake_step(ssl)") < steps.index("esp_mbedtls_dynamic_set_rx_buf_static(ssl)")
+    # Right after the hello, at the end of its record: before it ESP-IDF has no
+    # buffer to replace (a null copied from). A server that chose 1.2 may have
+    # more in that record, which the new buffer would not hold.
+    assert "before == MBEDTLS_SSL_SERVER_HELLO &&" in steps
+    assert "mbedtls_ssl_get_version_number(ssl) == MBEDTLS_SSL_VERSION_TLS1_3 &&\n" in steps
+    # And no ticket is handed to ESP-TLS, whose read loop never ended on one
+    # mbedTLS could not take (api.github.com).
+    signal = _function(
+        glue, "void __wrap_mbedtls_ssl_conf_tls13_enable_signal_new_session_tickets(mbedtls_ssl_config *conf, int signal)"
+    )
+    assert "__real_" not in signal
+
+
+def test_the_image_has_tls_13_for_a_client_and_no_more():
+    # The server's half, pre-shared keys, PSA's key files and all of PSA a
+    # handshake does not ask for stay out: 41 KB of flash as ESP-IDF's switch
+    # alone gives it.
+    sdkconfig = (ESP32_DIR / "sdkconfig.defaults").read_text()
+    assert "CONFIG_MBEDTLS_SSL_PROTO_TLS1_3=y" in sdkconfig
+    for off in ("MBEDTLS_SSL_TLS1_3_KEXM_PSK", "MBEDTLS_SSL_TLS1_3_KEXM_PSK_EPHEMERAL", "MBEDTLS_FS_IO"):
+        assert f"# CONFIG_{off} is not set" in sdkconfig
+    cmake = (COMPONENT / "CMakeLists.txt").read_text()
+    for wrapped in (
+        "mbedtls_ssl_config_defaults",
+        "mbedtls_ssl_tls13_handshake_server_step",
+        "mbedtls_ssl_conf_tls13_enable_signal_new_session_tickets",
+        "psa_crypto_init",
+    ):
+        assert f'"-Wl,--wrap={wrapped}"' in cmake
+    assert "fos_mbedtls_config.h" in (ESP32_DIR / "CMakeLists.txt").read_text()
+    config = (ESP32_DIR / "fos_mbedtls_config.h").read_text()
+    assert "RSA" not in re.sub(r"/\*.*?\*/", "", config, flags=re.S)
+    # Boards that run no scene, and the chip nobody tried it on.
+    for chip in ("esp32", "esp32c3", "esp32s31"):
+        assert "# CONFIG_MBEDTLS_SSL_PROTO_TLS1_3 is not set" in (ESP32_DIR / f"sdkconfig.defaults.{chip}").read_text()

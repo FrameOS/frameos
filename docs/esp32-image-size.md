@@ -2248,3 +2248,27 @@ here (at most about 18 tables of 12 bytes).
 traces: init, clear, display and sleep, and the partial waveforms), as
 written and as the ESP32 build copies them. Breaking the delay's high byte,
 sending commands as data and dropping the busy wait each fail it.
+
+## TLS 1.3, for a client alone: +27,776 (2026-12-15)
+
+Garmin's Personal API speaks nothing else (`embedded/esp32/README.md`, "A host
+that speaks TLS 1.3 alone"). Against main 01fb57912 on the S3 generic image:
+
+| | Image | Δ |
+|---|---:|---:|
+| main | 3,481,008 | |
+| `CONFIG_MBEDTLS_SSL_PROTO_TLS1_3` and what it needs, nothing else | 3,522,416 | +41,408 |
+| as shipped | 3,508,784 | +27,776 |
+
+What is left out: mbedTLS's server half of 1.3 (a `--wrap` of its one entry;
+the frame's own HTTPS server stays on 1.2), the pre-shared key modes, mbedTLS's
+file functions and with them PSA's key storage (`MBEDTLS_FS_IO`), and all of
+PSA that a client's handshake does not ask for (`fos_mbedtls_config.h`: RSA
+key generation and export, the TLS 1.2 PRF, AEADs and ciphers). What stays,
+by the linker map: PSA 11.6 KB, the client's handshake, keys and messages
+11.6 KB, 2.7 KB in the shared TLS files, 0.5 KB of
+glue. Internal RAM: +704 bytes of statics.
+
+Not done: a key schedule of our own on `mbedtls_md` instead of PSA would save
+most of PSA's 11.6 KB, at the price of keeping a copy of mbedTLS's
+`ssl_tls13_keys.c`.

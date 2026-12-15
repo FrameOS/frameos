@@ -139,7 +139,16 @@ CONFIG_ESP_HTTPS_SERVER_ENABLE=y
 # public HTTPS APIs reliably on 8MB PSRAM boards.
 CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
 CONFIG_MBEDTLS_DYNAMIC_BUFFER=y
-# CONFIG_MBEDTLS_SSL_KEEP_PEER_CERTIFICATE is not set
+# TLS 1.3, offered to a host that refused 1.2 (frameos_nim_glue.c "A host that
+# wants TLS 1.3"; Garmin's Personal API speaks nothing else). No pre-shared key
+# modes: the glue resumes 1.2 sessions alone. 1.3 asks for the peer's
+# certificate to be kept with the session.
+CONFIG_MBEDTLS_SSL_PROTO_TLS1_3=y
+CONFIG_MBEDTLS_SSL_KEEP_PEER_CERTIFICATE=y
+# CONFIG_MBEDTLS_SSL_TLS1_3_KEXM_PSK is not set
+# CONFIG_MBEDTLS_SSL_TLS1_3_KEXM_PSK_EPHEMERAL is not set
+# mbedTLS reads no file here, and with files PSA would bring its key storage.
+# CONFIG_MBEDTLS_FS_IO is not set
 # TLS no frame negotiates (6.8K of image). P-256, P-384, P-521 and X25519
 # stay: they are what WPA3-SAE and every public TLS server use. Static ECDH
 # key exchanges have no forward secrecy and no current server offers them;
