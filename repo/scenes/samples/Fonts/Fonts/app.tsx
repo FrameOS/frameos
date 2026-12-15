@@ -16,10 +16,12 @@
 // is a family a line: Google Fonts' TrueType files and FrameOS's own. A
 // family's files come straight from where they are into the fonts folder, a
 // range of bytes a request (64 KB on an ESP32, so no file is ever a string in
-// its memory) and a few requests a render, the renders following each other
-// until it is done: the progress shows on a fast screen, e-paper refreshes
-// once with the font. The download is the private `getting` field, so one a
-// restart cut short goes on.
+// its memory) and a request or two a render, the renders following each other
+// until it is done, so a tap is answered between two of them: families wait
+// their turn, and Get is "Downloading" the moment it is pressed. The downloads
+// are the private `getting` field, and how far a file is the file itself, so one
+// a restart cut short goes on, and nothing is saved but when a file is done (a
+// write to a frame's flash holds everything else up, a press included).
 //
 // The font picked is the public `font` field (pick it here, or in the scene's
 // settings); the rest of where you are is private.
@@ -41,6 +43,7 @@ let listed = { at: 0, names: [] }
 let tries = 0 // the catalog asked for again
 let parsed = { text: null, entries: [], kinds: [] }
 let confirming = ''
+let drawn = '' // what the last render showed ('' before this interpreter's first)
 // What the page showing's own back button does (Get fonts, a family, a round
 // panel's specimen), for the frame's Back; null on the first page.
 let goBack = null
@@ -120,49 +123,82 @@ function familyOf(entry) {
   return { name, kind: kind || '', license: license || '', files, bytes: files.reduce((n, f) => n + f.bytes, 0) }
 }
 
-function readJob(app) {
-  let job = app.state.getting
-  if (typeof job === 'string') {
+// The downloads, in the order they were asked for: a family each, {name,
+// files, i (the file it is at), error}. The first with no error is the one
+// under way, the rest of those wait.
+function readJobs(app) {
+  let jobs = app.state.getting
+  if (typeof jobs === 'string') {
     try {
-      job = JSON.parse(job)
+      jobs = JSON.parse(jobs)
     } catch (e) {
-      job = null
+      jobs = null
     }
   }
-  return job && typeof job === 'object' && Array.isArray(job.files) ? job : null
+  if (!Array.isArray(jobs)) jobs = [jobs] // one family at a time, before 2026.12.5
+  return jobs.filter((job) => job && Array.isArray(job.files) && job.i < job.files.length)
+}
+const underWay = (jobs) => jobs.find((job) => !job.error)
+const setJobs = (jobs) => frameos.setState('getting', jobs)
+const bytesIn = (files) => files.reduce((n, f) => n + f.bytes, 0)
+
+// What a render shows, but for how far a download is: where it moved, somebody
+// pressed something, and the page is drawn before anything else is done.
+const showing = (app, jobs) =>
+  JSON.stringify([app.state.view, app.state.font, app.state.page, app.state.kind, app.state.shelf, app.state.family,
+    frameos.recall('find') || '', confirming, jobs.map((job) => [job.name, !!job.error])])
+
+// The file a download is at: how much of it is here, read off the card the
+// first time (a restart cut it short), and how often its next piece failed.
+let piece = { file: '', at: 0, tries: 0 }
+const pathOf = (f) => `fonts/${f.file}`
+function pieceOf(job) {
+  const f = job.files[job.i]
+  if (piece.file !== f.file) {
+    const here = frameos.assetSize(pathOf(f))
+    piece = { file: f.file, at: here > 0 && here <= f.bytes ? here : 0, tries: 0 }
+  }
+  return piece
 }
 
-// Downloads for up to budget ms: each file a range at a time, written as it
-// comes. The job as it is now: done when i is past its files, `error` when it
-// gave up (tried three times, at three renders).
+// Downloads for up to budget ms, one range at the least: each file a range at
+// a time, written as it comes. The job as it is now, the same one while it is
+// at the same file: done when i is past its files, `error` when it gave up
+// (tried three times, at three renders).
 function work(job, chunk, budget) {
   const began = Date.now()
   while (job.i < job.files.length && !job.error && Date.now() - began < budget) {
     const f = job.files[job.i]
-    const path = `fonts/${f.file}`
-    // A download a restart cut short goes on from what is on the card.
-    if (job.at > 0 && frameos.assetSize(path) !== job.at) job = { ...job, at: 0 }
-    const res = frameos.httpRequest(f.url, {
-      headers: { Range: `bytes=${job.at}-${Math.min(job.at + chunk, f.bytes) - 1}` },
-      base64: true,
-      timeoutMs: 30000,
-    })
-    const whole = res && res.status === 200 // a server that sends the whole file
-    if (!res || (res.status !== 206 && !whole)) {
-      const why = res && res.status ? `the server answered ${res.status}` : (res && res.error) || 'no answer'
-      if ((job.tries || 0) < 2) return { ...job, tries: (job.tries || 0) + 1 }
-      if (job.at > 0) frameos.deleteAsset(path)
-      return { ...job, error: `Could not get ${f.file}: ${why}` }
+    const path = pathOf(f)
+    const now = pieceOf(job)
+    if (now.at > 0 && frameos.assetSize(path) !== now.at) now.at = 0
+    if (now.at < f.bytes) {
+      const res = frameos.httpRequest(f.url, {
+        headers: { Range: `bytes=${now.at}-${Math.min(now.at + chunk, f.bytes) - 1}` },
+        base64: true,
+        timeoutMs: 30000,
+      })
+      const whole = res && res.status === 200 // a server that sends the whole file
+      if (!res || (res.status !== 206 && !whole)) {
+        const why = res && res.status ? `the server answered ${res.status}` : (res && res.error) || 'no answer'
+        if (++now.tries < 3) return job
+        if (now.at > 0) frameos.deleteAsset(path)
+        piece = { file: '', at: 0, tries: 0 }
+        return { ...job, error: `Could not get ${f.file}: ${why}` }
+      }
+      const b64 = res.bodyBase64 || ''
+      const got = Math.floor((b64.length * 3) / 4) - (b64.endsWith('==') ? 2 : b64.endsWith('=') ? 1 : 0)
+      const wrote = got > 0 && (whole || now.at === 0 ? frameos.writeAsset(path, b64) : frameos.appendAsset(path, b64))
+      const at = (whole ? 0 : now.at) + got
+      if (!wrote || at > f.bytes || (at === f.bytes && frameos.assetSize(path) !== f.bytes)) {
+        frameos.deleteAsset(path)
+        piece = { file: '', at: 0, tries: 0 }
+        return { ...job, error: wrote ? `${f.file} did not come whole` : `The frame could not write ${f.file}: is there room on its card?` }
+      }
+      now.at = at
+      now.tries = 0
     }
-    const b64 = res.bodyBase64 || ''
-    const got = Math.floor((b64.length * 3) / 4) - (b64.endsWith('==') ? 2 : b64.endsWith('=') ? 1 : 0)
-    const wrote = got > 0 && (whole || job.at === 0 ? frameos.writeAsset(path, b64) : frameos.appendAsset(path, b64))
-    const at = (whole ? 0 : job.at) + got
-    if (!wrote || at > f.bytes || (at === f.bytes && frameos.assetSize(path) !== f.bytes)) {
-      frameos.deleteAsset(path)
-      return { ...job, error: wrote ? `${f.file} did not come whole` : `The frame could not write ${f.file}: is there room on its card?` }
-    }
-    job = at < f.bytes ? { ...job, at, tries: 0 } : { ...job, i: job.i + 1, at: 0, tries: 0 }
+    if (now.at === f.bytes) job = { ...job, i: job.i + 1 }
   }
   return job
 }
@@ -177,6 +213,7 @@ function looks(app) {
         primary: 'rounded-full bg-black text-white',
         row: 'rounded-lg',
         selected: 'rounded-lg bg-black text-white',
+        onSelected: 'rounded-full border-2 border-white',
         muted: '',
         card: 'rounded-lg border-2 border-black',
         field: 'rounded-full border-2 border-black bg-white',
@@ -190,6 +227,7 @@ function looks(app) {
         primary: 'rounded-full bg-sky-600 active:bg-sky-500',
         row: 'rounded-lg active:bg-zinc-800',
         selected: 'rounded-lg bg-sky-600',
+        onSelected: 'rounded-full bg-sky-800 active:bg-sky-700',
         muted: 'text-zinc-400',
         card: 'rounded-lg bg-zinc-900',
         field: 'rounded-full bg-zinc-800 focus:bg-zinc-700 placeholder:text-zinc-500',
@@ -219,18 +257,33 @@ export function get(app, context) {
     </svg>
   )
 
-  // A download in progress goes on at every render of this scene.
-  let job = readJob(app)
-  if (job && !job.error && job.i < job.files.length) {
-    const fast = app.frame.fast ?? !app.frame.paper
-    const was = job.i
-    job = work(job, app.frame.embedded ? 65536 : 1048576, fast ? 1200 : 40000)
-    if (job.i > was) listed.at = 0
-    if (job.i >= job.files.length) job = null
-    frameos.setState('getting', job)
-    if (job && !job.error) frameos.setNextSleep(fast ? 0.05 : 0.5)
+  // A download under way goes on at every render of this scene, a piece each.
+  // Not at one somebody's press asked for: that one draws at once
+  // ("Downloading…" where Get was), and the next goes on.
+  let jobs = readJobs(app)
+  const fast = app.frame.fast ?? !app.frame.paper
+  if (underWay(jobs)) {
+    const job = underWay(jobs)
+    if (!drawn || drawn === showing(app, jobs)) {
+      const now = work(job, app.frame.embedded ? 65536 : 1048576, fast ? 400 : 700)
+      if (now !== job) {
+        if (now.i > job.i) listed.at = 0
+        jobs = jobs.map((other) => (other === job ? now : other)).filter((other) => other.i < other.files.length)
+        setJobs(jobs)
+      }
+    }
+    if (underWay(jobs)) frameos.setNextSleep(fast ? 0.05 : 0.5)
   }
-  const coming = job && !job.error && job.at > 0 ? job.files[job.i].file : ''
+  drawn = showing(app, jobs)
+  const getting = underWay(jobs)
+  const coming = getting ? getting.files[getting.i].file : '' // not here yet, whatever there is of it
+  const arrived = getting ? bytesIn(getting.files.slice(0, getting.i)) + pieceOf(getting).at : 0
+  // How far it is, in steps the screen can show: every render on a fast one, a
+  // quarter at a time on black and white e-paper, and not at all on color
+  // e-paper, which takes twenty seconds of flashing to say it.
+  const step = fast ? 1 : app.frame.color === false ? 25 : 100
+  const share = getting ? (Math.floor((100 * arrived) / bytesIn(getting.files) / step) * step) % 100 : 0
+  const downloading = share ? `Downloading ${share}%` : 'Downloading…'
 
   // One page has nothing to turn: its arrows would be buttons that do nothing.
   const pager = (page, pages, text, turn) => (
@@ -273,18 +326,23 @@ export function get(app, context) {
     const asked = Number(app.state.shelf)
     const page = Math.min(pages - 1, Math.max(0, Number.isFinite(asked) && asked >= 0 ? asked : pageOfPicked))
     const turn = (by) => frameos.setState('shelf', Math.min(pages - 1, Math.max(0, page + by)))
-    const getting = job && !job.error ? job : null
-    const doneOf = (j) => j.files.slice(0, j.i).reduce((n, f) => n + f.bytes, 0) + j.at
-    const totalOf = (j) => j.files.reduce((n, f) => n + f.bytes, 0)
+    const jobOf = (fam) => jobs.find((job) => job.name === fam.name)
 
+    // Get: after what is already asked for. Pressed again before the screen
+    // has said so, it changes nothing.
     const start = (fam) => {
+      const asked = readJobs(app)
+      if (asked.some((job) => job.name === fam.name && !job.error)) return
       const files = fam.files.filter((f) => !hasFile(f)).map(({ url, file, bytes }) => ({ url, file, bytes }))
-      if (files.length) frameos.setState('getting', { name: fam.name, files, i: 0, at: 0, tries: 0 })
+      if (files.length) setJobs(asked.filter((job) => job.name !== fam.name).concat({ name: fam.name, files, i: 0 }))
     }
-    const stop = () => {
-      const current = readJob(app)
-      if (current && current.at > 0 && current.files[current.i]) frameos.deleteAsset(`fonts/${current.files[current.i].file}`)
-      frameos.setState('getting', null)
+    const stop = (fam) => {
+      const asked = readJobs(app)
+      const job = asked.find((other) => other.name === fam.name)
+      // What there is of the file it is at.
+      if (job && pieceOf(job).at > 0) frameos.deleteAsset(pathOf(job.files[job.i]))
+      piece = { file: '', at: 0, tries: 0 }
+      setJobs(asked.filter((other) => other !== job))
     }
     const remove = (fam) => {
       for (const f of fam.files) if (names.has(f.file)) frameos.deleteAsset(`fonts/${f.file}`)
@@ -301,13 +359,26 @@ export function get(app, context) {
       frameos.setState('page', -1)
     }
 
-    const status = (e) => {
-      const fam = familyOf(e)
+    // The end of a family's row: what there is to get and the button that gets
+    // it, or where that has got to. A tap on the last is the one that was meant
+    // for Get, and opens nothing.
+    const rowEnd = (fam, on) => {
+      const job = jobOf(fam)
       const have = fam.files.filter(hasFile).length
-      if (getting && getting.name === fam.name) return `${Math.floor((100 * doneOf(getting)) / Math.max(1, totalOf(getting)))}%`
-      if (have && have === fam.files.length) return <Icon d={CHECK} size={px(18)} />
-      if (have) return `${have} of ${fam.files.length}`
-      return sizeText(fam.bytes)
+      const words = job && !job.error ? (job === getting ? downloading : 'Queued') : have ? `${have} of ${fam.files.length}` : sizeText(fam.bytes)
+      const whole = have === fam.files.length
+      return (
+        <div className={`flex items-center gap-[${px(8)}] h-full shrink-0`} onClick={job && !job.error ? () => {} : undefined}>
+          <span look="muted" className={`flex items-center text-[${px(13)}] shrink-0 ${on ? '' : own.muted}`}>
+            {whole ? <Icon d={CHECK} size={px(18)} /> : job && job.error ? 'Failed' : words}
+          </span>
+          {whole || (job && !job.error) ? null : (
+            <div look="button" className={`${button} ${on ? own.onSelected : own.button}`} onClick={() => start(fam)}>
+              Get
+            </div>
+          )}
+        </div>
+      )
     }
 
     const list = (
@@ -326,9 +397,7 @@ export function get(app, context) {
               }}
             >
               <span className={`flex-1 min-w-0 ${faceOf(regular)} text-[${px(19)}] truncate`}>{fam.name}</span>
-              <span look="muted" className={`flex items-center text-[${px(13)}] shrink-0 ${on ? '' : own.muted}`}>
-                {status(e)}
-              </span>
+              {rowEnd(fam, on)}
             </div>
           )
         })}
@@ -356,14 +425,19 @@ export function get(app, context) {
     let detail = null
     if (family) {
       const have = family.files.filter(hasFile)
-      const mine = getting && getting.name === family.name
+      const job = jobOf(family)
+      const mine = job && job === getting
+      const waits = job && !job.error && !mine
       const face = have.length && hasFile(family.files[0]) ? faceOf(family.files[0].file) : ''
-      const share = mine ? doneOf(getting) / Math.max(1, totalOf(getting)) : 0
       const trackWidth = Math.round((wide ? width * 0.6 - 60 * zoom : width - 52 * zoom) * 0.6)
-      const failed = job && job.error && job.name === family.name ? job.error : ''
+      const files = job ? `${job.files.length} ${job.files.length === 1 ? 'file' : 'files'}, ${sizeText(bytesIn(job.files))}` : ''
       const note = mine
-        ? `Getting ${getting.files[getting.i].file}: ${sizeText(doneOf(getting))} of ${sizeText(totalOf(getting))}`
-        : failed || (getting ? `Getting ${getting.name} first.` : have.length ? 'Pick a style to see it.' : '')
+        ? fast
+          ? `${getting.files[getting.i].file}: ${sizeText(arrived)} of ${sizeText(bytesIn(getting.files))}`
+          : `${downloading} ${files}`
+        : waits
+          ? `Queued after ${getting.name}: ${files}`
+          : (job && job.error) || (have.length ? 'Pick a style to see it.' : '')
       detail = (
         <div look="card" className={`flex flex-col flex-1 min-w-0 gap-[${px(6)}] p-[${px(14)}] ${own.card} overflow-hidden`}>
           <span className={`${face} text-[${px(32)}] leading-tight truncate shrink-0`}>{family.name}</span>
@@ -387,10 +461,16 @@ export function get(app, context) {
           {mine ? (
             <div className={`flex items-center gap-[${px(10)}] shrink-0`}>
               <div className={`h-[${px(10)}] w-[${trackWidth}px] rounded-full ${own.track} overflow-hidden`}>
-                <div className={`h-full w-[${Math.round(trackWidth * share)}px] ${own.fill}`} />
+                <div className={`h-full w-[${Math.round((trackWidth * share) / 100)}px] ${own.fill}`} />
               </div>
-              <div look="button" className={`${button} ${own.button}`} onClick={stop}>
+              <div look="button" className={`${button} ${own.button}`} onClick={() => stop(family)}>
                 Stop
+              </div>
+            </div>
+          ) : waits ? (
+            <div className="flex items-center shrink-0">
+              <div look="button" className={`${button} ${own.button}`} onClick={() => stop(family)}>
+                Cancel
               </div>
             </div>
           ) : confirming === family.name ? (
@@ -405,7 +485,7 @@ export function get(app, context) {
             </div>
           ) : (
             <div className={`flex items-center gap-[${px(8)}] shrink-0`}>
-              {have.length < family.files.length && !getting ? (
+              {have.length < family.files.length ? (
                 <div look="primary" className={`${button} ${own.primary}`} onClick={() => start(family)}>
                   {have.length ? 'Get the rest' : 'Get'}
                 </div>
@@ -434,7 +514,7 @@ export function get(app, context) {
         <div look="card" className={`flex flex-col flex-1 min-w-0 items-center justify-center p-[${px(14)}] ${own.card}`}>
           <span look="muted" className={`text-[${px(15)}] text-center ${own.muted}`}>
             {getting
-              ? `Getting ${getting.name}: ${sizeText(doneOf(getting))} of ${sizeText(totalOf(getting))}`
+              ? `${getting.name}: ${downloading}`
               : 'Pick a font to get it onto this frame.'}
           </span>
         </div>
@@ -453,7 +533,7 @@ export function get(app, context) {
           </div>
           <span className={`text-[${px(20)}] font-bold truncate`}>{listing ? 'Get fonts' : family.name}</span>
           <div className="flex-1" />
-          <span look="muted" className={`text-[${px(13)}] shrink-0 ${own.muted}`}>{`${fontsOf(coming).length - 1} on this frame`}</span>
+          <span look="muted" className={`text-[${px(13)}] shrink-0 ${own.muted}`}>{getting ? `${jobs.filter((job) => !job.error).length} to download` : `${fontsOf(coming).length - 1} on this frame`}</span>
         </div>
         {listing ? (
           <div className={`flex items-center gap-[${px(8)}] px-[${px(12)}] pt-[${px(10)}]`}>
@@ -580,8 +660,12 @@ export function get(app, context) {
             {fonts.length > 1 ? `${fonts.length - 1} on this frame` : 'only the built-in face here'}
           </span>
         ) : null}
-        <div look="button" className={`${button} ${own.button}`} onClick={() => frameos.setState('view', 'get')}>
-          {job && !job.error ? `Getting ${job.name}…` : 'Get fonts'}
+        <div look="button" className={`${button} ${own.button}`} onClick={() => {
+          const asked = readJobs(app)
+          if (asked.some((job) => job.error)) setJobs(asked.filter((job) => !job.error)) // may go well now
+          frameos.setState('view', 'get')
+        }}>
+          {getting ? downloading : 'Get fonts'}
         </div>
       </div>
       <div className={`flex ${wide ? 'flex-row' : 'flex-col'} flex-1 min-h-0 gap-[${gap}px] p-[${pad}px]`}>
