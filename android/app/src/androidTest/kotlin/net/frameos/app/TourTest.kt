@@ -16,7 +16,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
@@ -68,6 +67,8 @@ class TourTest {
     /** The whole screen, the system's bars and all, as the store shows it. */
     private fun shot(name: String) {
         compose.waitForIdle()
+        // A page that just came is drawn a frame or two after Compose is idle.
+        Thread.sleep(700)
         val screen: Bitmap = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot() ?: return
         // No spaces: bin/ui-test lists the pictures through the shell.
         File(shots, name.replace(' ', '-') + ".png").outputStream().use { screen.compress(Bitmap.CompressFormat.PNG, 100, it) }
@@ -176,17 +177,20 @@ class TourTest {
         Thread.sleep(8_000) // the frame renders it
         shot("b15 frame with scene")
 
-        // The scene's own page: its picture and form, then lower, Activate.
+        // The scene's own page (its name the title, in no list): its picture
+        // and form, then lower, Activate.
         row(scene).press()
-        val list = { compose.onAllNodes(hasScrollToNodeAction()).onFirst() }
         compose.waitUntil(20_000) {
-            runCatching { list().performScrollToNode(hasText("Activate") or hasText("Apply")) }.isSuccess
+            compose.onAllNodes(hasText(scene) and !hasAnyAncestor(hasScrollToNodeAction())).fetchSemanticsNodes().isNotEmpty()
         }
-        Thread.sleep(1_000)
-        shot("b17 scene, lower")
-        list().performScrollToIndex(0)
         Thread.sleep(2_000)
         shot("b16 scene")
+        compose.waitUntil(20_000) {
+            runCatching {
+                compose.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Activate") or hasText("Apply"))
+            }.isSuccess
+        }
+        shot("b17 scene, lower")
         back()
 
         // Every page linked from the frame, then back.
