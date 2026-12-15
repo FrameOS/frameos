@@ -436,8 +436,8 @@ The APK a release carries has **Updates** in its settings: Check for updates,
 then Install update, which downloads the next release's APK for this device
 from GitHub and hands it to Android's installer. Android asks before it
 installs (and, the first time, whether the app may install apps at all), keeps
-the app's data, and offers to open it again; as the home screen it comes back
-by itself.
+the app's data, and offers to open it again. That Open is how the frame comes
+back: Android starts its own launcher in the place of a home app it replaced.
 
 - **Which release** is the runtime's to say: the app runs the runtime in the
   APK as a program, `libframeosrt.so upgrade --check`, which prints as JSON
