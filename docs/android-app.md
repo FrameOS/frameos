@@ -16,13 +16,13 @@ and no signing key.
 1. The project, the kit with every corpus passing, CI. **Done.**
 2. Sign-in and accounts on both planes ("Signing in", below). **Done.**
 3. Frames: the list, a frame's page, live updates, FrameOS updates. **Done.**
-4. Scenes, layouts, frame settings, logs and files.
+4. Scenes, layouts, frame settings, logs and files ("A frame's pages",
+   below). **Done.**
 5. Photos, the AI chat, the app's settings, deleting an account.
 6. A tour that photographs every screen, the Play listing, a release job.
 
-Until 4 a scene on a frame's page has Activate and nothing more (its form,
-Remove, Update and the API keys are the scene sheet), and the page has no
-Settings, Schedule, Button actions, Files, Logs or Metrics.
+Until 5 the app has no tabs: the frames are its home, and Add scene, on a
+frame's page, is the store. Generate scene and Ask AI come with the chat.
 
 ## Frames
 
@@ -49,6 +49,37 @@ you".
   by the kit's `AccountsTest`).
 - **Navigation** is Navigation 3: a back stack of `Screen`s, saved as text,
   each page's model dropped with the page.
+
+## A frame's pages
+
+Every sheet and pushed view of the iOS app's frame page is a page here, on
+the one back stack (`Navigation.kt`): a scene (`SceneScreen.kt`, the iOS
+app's SceneSheet: its form, Activate or Apply, the layout it wears, Update,
+the API keys, Start on boot, Remove), a layout and its settings and the
+starters (`LayoutScreens.kt`), Settings with Local network access and Voice
+chat (`FrameSettingsScreen.kt`), Schedule, Button actions, Files and a file
+(`FilesScreen.kt`), Logs and Metrics (`LogsScreen.kt`), and Add scene
+(`CatalogScreen.kt`). The words are the iOS app's.
+
+- **One model for a frame's pages.** The frame page, a scene's, a layout's
+  and the rest read and change one `FrameModel`, kept by the app's model for
+  as long as a page of that frame is on the stack (`FrameModelStores`): Apply
+  on a scene's page is on the frame page's list when Back comes. A page's own
+  state (a form's edits, a folder's listing) is the page's, dropped with it,
+  kept through a turn of the phone (`rememberPageState`, a page's model).
+- **A form is the scene's fields as the SPA reads them** (`SceneForm`, the
+  scene form corpus): the same field editors draw a scene's settings, a
+  layout's and the values a button press shows a scene with (`Fields.kt`).
+  A color is picked by hue, saturation and brightness, or typed.
+- **A cover goes with the account's credentials to the plane alone**
+  (`catalogImage`): a catalog names any address, and another port or plain
+  http on the same host is no longer the plane.
+- **Files are shared through the app's cache** (`FileProvider`, one file at a
+  time) and uploaded from the system's file picker or its photo picker; a
+  photo the planes refuse (HEIC) goes as a JPEG of the same picture.
+- **Logs and metrics follow the socket** while their page is open
+  (`AppModel.liveEvents`); the log keeps its newest line in view unless it was
+  scrolled up to read.
 
 ## Signing in
 
@@ -120,11 +151,14 @@ with a key of the Android Keystore that never leaves the phone
 ## Checks
 
 `./gradlew :kit:test` replays the corpora and runs the account book;
-`:app:testDebugUnitTest` the sign-in screen's, the app's and a frame page's
-models against a stand-in plane;
+`:app:testDebugUnitTest` the sign-in screen's, the app's and a frame's pages'
+models against a stand-in plane (Activate with values, the layouts, Remove,
+Start on boot, the files, the live log, where a cover's credentials go, the
+back stack saved and read);
 `:app:assembleDebug` and `:app:lintDebug` build the app and lint it, warnings
 as errors. On a device (`bin/ui-test`): the app opens, the encrypted store,
 and a backend through the screens: signing in, its frame on the list, the
-frame's page and Activate, the accounts. The **Android
+frame's page, a scene's page and Activate with a value, Settings, Files and
+Logs, the accounts. The **Android
 app** workflow (`.github/workflows/android.yml`) runs them on every change to
 `android/`, a corpus, a contract or an SPA file the kit's tests read.

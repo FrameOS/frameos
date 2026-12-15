@@ -11,7 +11,9 @@ import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.launch
 import net.frameos.kit.contracts.FrameReleases
 import net.frameos.kit.contracts.FrameUpdate
@@ -97,6 +99,14 @@ class AppModel(
         private set
 
     val service: FrameOsService? get() = accounts.service
+
+    /** Each frame's page model, shared by that frame's pages ([FrameModelStores]). */
+    val frameModels = FrameModelStores()
+
+    private val events = MutableSharedFlow<LiveEvent>(extraBufferCapacity = 256)
+
+    /** What the plane's socket says, as it says it: the Logs and Metrics pages follow their frame's here. */
+    val liveEvents: SharedFlow<LiveEvent> get() = events
 
     /** The account shown and its session ([Accounts.State.sessions]): a change of either starts the socket again. */
     private var shown: Pair<String, Int>? = null
@@ -185,6 +195,7 @@ class AppModel(
 
     /** One message of the socket, on the frames it is about. */
     internal fun apply(event: LiveEvent) {
+        events.tryEmit(event)
         when (event) {
             is LiveEvent.UpdateFrame, is LiveEvent.NewFrame -> {
                 val patch = if (event is LiveEvent.UpdateFrame) event.patch else (event as LiveEvent.NewFrame).frame
@@ -356,6 +367,28 @@ class AppModel(
             after()
         }
 
+    /**
+     * An action whose success needs no word (a switch flipped), in this
+     * model's scope so leaving the page does not stop it: only a failure is
+     * said, and the cloud's "Confirm it is you" asked as for any action.
+     */
+    fun quietly(failure: String, action: suspend () -> Unit): Job = viewModelScope.launch {
+        try {
+            action()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: ApiError) {
+            if (error.needsReauth) {
+                reauthError = null
+                reauth = ReauthRequest(error) { quietly(failure, action).join() }
+            } else {
+                notice = Notice("$failure: ${error.message}", Notice.Tone.FAILURE)
+            }
+        } catch (error: Exception) {
+            notice = Notice("$failure: ${error.message ?: error.javaClass.simpleName}", Notice.Tone.FAILURE)
+        }
+    }
+
     fun show(text: String, tone: Notice.Tone = Notice.Tone.INFO) {
         notice = Notice(text, tone)
     }
@@ -447,6 +480,10 @@ class AppModel(
     }
 
     // endregion
+
+    override fun onCleared() {
+        frameModels.keepOnly(emptySet())
+    }
 
     private companion object {
         const val REAUTH_URL = "reauth.url"
