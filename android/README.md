@@ -1,0 +1,66 @@
+# FrameOS for Android
+
+A native Android app (Kotlin, Jetpack Compose, Android 8 and up) for FrameOS
+Cloud and self-hosted FrameOS backends. It is being built: the kit under it is
+whole, its screens are not there yet. What it is to do, where it stands and
+how it stays in step with the web workspace and the iOS app:
+`docs/android-app.md` and `docs/mobile-apps.md`.
+
+Looking for the app that makes an Android device a **frame**? That is
+`android-frame/`.
+
+## Run it
+
+Open this folder in Android Studio and press Run. Or, with a JDK (17 or
+newer) and the Android SDK (`ANDROID_HOME`; Gradle fetches the platform and
+build tools it misses, once you have accepted the SDK's licenses):
+
+```sh
+cd android
+./gradlew :app:installDebug   # on the phone or emulator adb knows
+./gradlew :app:assembleDebug  # app/build/outputs/apk/debug/app-debug.apk
+```
+
+The version is FrameOS's, read from `versions.json`.
+
+## Layout
+
+| | |
+| --- | --- |
+| `kit/` | everything that is not a screen, plain Kotlin: the two control planes' client (`core`), the contract readers (`contracts`), the models and the services (`services`, one file per area of the workspace) |
+| `kit/src/main/resources/` | the generated tables (`frameos/tools/generate_*_contract.py` write them) |
+| `kit/src/test/` | the runners of the repo's shared corpora (`docs/*-fixtures.json`) and the client's own tests |
+| `app/` | the app: the screens |
+| `gradle/libs.versions.toml` | every version it builds with |
+
+## Tests
+
+```sh
+./gradlew :kit:test                          # the corpora, the contracts, the client: no phone, no emulator
+./gradlew :app:lintDebug                     # Android's lint, warnings as errors
+```
+
+Against a real backend, `ios/bin/test-backend` starts a throwaway one from
+this checkout (its own SQLite and Redis, port 8997, a first user; Ctrl-C
+removes it all). Then, in another shell:
+
+```sh
+FRAMEOS_IT_BACKEND=http://127.0.0.1:8997 ./gradlew :kit:test --tests '*BackendIntegrationTest'
+```
+
+Against a cloud: read-only (a wrong-password sign-in, the public store), or
+signed in, on a cloud you may write to (a local dev server, never production)
+with an account without two-factor sign-in that has a frame:
+
+```sh
+FRAMEOS_IT_CLOUD=http://localhost:3000 ./gradlew :kit:test --tests '*CloudProbeTest'
+FRAMEOS_IT_CLOUD=http://localhost:3000 FRAMEOS_IT_CLOUD_EMAIL=… FRAMEOS_IT_CLOUD_PASSWORD=… \
+  ./gradlew :kit:test --tests '*CloudIntegrationTest'
+```
+
+## Moving to a newer version of something
+
+Versions are in `gradle/libs.versions.toml`. Gradle itself:
+`./gradlew wrapper --gradle-version <v> --gradle-distribution-sha256-sum <sum>`,
+the sum from https://gradle.org/release-checksums/, and the wrapper jar's own
+sum, from the same page, in `.github/workflows/android.yml`.

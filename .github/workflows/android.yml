@@ -1,0 +1,152 @@
+name: Android app
+
+# The native Android app (android/, docs/mobile-apps.md, docs/android-app.md;
+# the Android frame, android-frame/, is another app with jobs of its own in
+# pull-request-tests.yml). Two jobs:
+#
+# - The kit's tests replay the repo's shared corpora (docs/*-fixtures.json),
+#   read the generated contract tables and compare its copies with the SPA's
+#   files, so a change to one of those has to keep the app agreeing: they are
+#   in the paths below for that reason. The app is built and linted beside it.
+# - The tests that need a device run on an emulator, on the oldest Android the
+#   app runs on and the one it targets, when the app itself changes.
+#
+# Nothing is signed or published here.
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - "android/**"
+      - "docs/*-fixtures.json"
+      - "docs/deploy-progress-contract.json"
+      - "docs/cloud-frames-contract.json"
+      - "frontend/src/scenes/workspace/framePendingCommandsLogic.ts"
+      - "frontend/src/utils/accelerometer.ts"
+      - "frontend/src/utils/storeCategories.ts"
+      - "ios/FrameOSKit/Sources/FrameOSKit/Generated/LayoutStarters.json"
+      - ".github/workflows/android.yml"
+  pull_request:
+    paths: *paths
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: "Android app: kit tests, build, lint"
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      app: ${{ steps.app.outputs.changed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+
+      # A pull request's checkout is its merge commit: what it changes is the
+      # difference to the first parent.
+      - name: Does the app itself change
+        id: app
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          changed=true
+          if [ "$EVENT" = pull_request ] &&
+            ! git diff --name-only HEAD^1 HEAD | grep -qE '^(android/|\.github/workflows/android\.yml$)'; then
+            changed=false
+          fi
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+
+      # The jar that starts every build, against the sum Gradle publishes for
+      # it: a pull request could carry another one, and nobody reads a jar.
+      - name: The Gradle wrapper is Gradle's
+        run: echo "621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8  android/gradle/wrapper/gradle-wrapper.jar" | sha256sum -c -
+
+      - name: Java 17
+        run: echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+
+      - name: Cache Gradle and the libraries
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+          key: android-gradle-${{ hashFiles('android/gradle/**', 'android/**/*.gradle.kts') }}
+          restore-keys: android-gradle-
+
+      - name: Kit tests (the shared corpora)
+        working-directory: android
+        run: ./gradlew :kit:test
+
+      - name: Build and lint the app
+        working-directory: android
+        run: ./gradlew :app:assembleDebug :app:assembleRelease :app:lintDebug
+
+      - name: Upload the reports
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-reports
+          path: android/*/build/reports
+          if-no-files-found: ignore
+
+  device:
+    name: "Android app: on Android ${{ matrix.android }}"
+    needs: build
+    if: needs.build.outputs.app == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - android: "8"
+            api: 26
+          - android: "16"
+            api: 36
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Java 17
+        run: echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+
+      - name: Cache Gradle and the libraries
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+          key: android-gradle-${{ hashFiles('android/gradle/**', 'android/**/*.gradle.kts') }}
+          restore-keys: android-gradle-
+
+      # The runner has the processor's virtualization; its user may not open it.
+      - name: Let the emulator use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: The device tests
+        run: android/bin/ui-test ${{ matrix.api }}
+
+      - name: Upload the screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-${{ matrix.api }}-screenshots
+          path: android/shots/*.png
+          if-no-files-found: ignore
+
+      - name: Upload the reports
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-${{ matrix.api }}-reports
+          path: |
+            android/app/build/reports
+            android/build/emulator-*.log
+          if-no-files-found: ignore

@@ -2,7 +2,8 @@
 
 A native SwiftUI app (iOS 17 and up, iPhone and iPad) for FrameOS Cloud and
 self-hosted FrameOS backends. What it does, which routes it calls and how it
-stays in step with the web workspace: `docs/ios-app.md`.
+stays in step with the web workspace: `docs/mobile-apps.md`; what is the iOS
+app's alone: `docs/ios-app.md`.
 
 ## Run it
 

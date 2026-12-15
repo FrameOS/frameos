@@ -1700,6 +1700,7 @@ def suite_code(ctx, frame, opens=None):
 
 
 from .benchmarks import suite_benchmark  # noqa: E402  (it imports helpers from here)
+from .layouts import suite_layouts  # noqa: E402  (it imports helpers from here)
 from .video import suite_video  # noqa: E402  (it imports helpers from here)
 
 SUITES = {
@@ -1707,6 +1708,7 @@ SUITES = {
     'benchmark': suite_benchmark,
     'code': suite_code,
     'scenes': suite_scenes,
+    'layouts': suite_layouts,
     'builtin': suite_builtin,
     'input': suite_input,
     'storm': suite_storm,
@@ -1722,8 +1724,8 @@ SUITES = {
 DEFAULT = {
     # `benchmark` right after the restart: its memory reading (heapinfo's
     # minimum since boot) then covers the boot and the benchmark alone.
-    'local': ['status', 'reboot', 'benchmark', 'scenes', 'builtin', 'input', 'desktop', 'code', 'settings', 'video',
-              'storm', 'soak', 'offline'],
+    'local': ['status', 'reboot', 'benchmark', 'scenes', 'layouts', 'builtin', 'input', 'desktop', 'code', 'settings',
+              'video', 'storm', 'soak', 'offline'],
     'thin': ['status', 'thin'],
     'pico': ['thin'],
 }

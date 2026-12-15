@@ -2,7 +2,7 @@
 
 Most scenes are one JSX or JavaScript app drawn whole: a `render` event, the
 app, and `render/image` stretching the app's picture over the canvas. Such a
-scene is written as the app it is, and of the repo's 169 sample scenes 108
+scene is written as the app it is, and of the repo's 168 sample scenes 108
 are ([The samples](#the-samples)):
 
 ```json
@@ -202,7 +202,7 @@ scene reads `app.state`.
 
 **A sample is written as one app when it is one app already and nothing more:
 a `render` event, one app of the scene's own, `render/image`, and at most
-state nodes that hand the scene's fields to the app's.** 108 of the 169 scenes
+state nodes that hand the scene's fields to the app's.** 108 of the 168 scenes
 under `repo/scenes`, and the playground's Welcome. 100 of them were exactly
 the graph above. 8 had the scene's state wired into the app's own fields by
 state nodes (Color cycling, Countdown, DVD Logo Bounce, Flip clock, Marble
@@ -214,7 +214,7 @@ them.
 Everything else stays a diagram: more than one app, a built-in app beside it
 (text, a split, a download, a branch, a sleep), a code node, an event with a
 flow of its own, a node that caches. Such a sample can be written as one app,
-and 60 of the 61 were, between 2026.12.2 and 2026.12.3 (#1276 to #1290). It
+and all 60 were, between 2026.12.2 and 2026.12.3 (#1276 to #1290). It
 was taken back because of what it cost:
 
 - **The settings of its nodes go.** A node's app has fields of its own, set on

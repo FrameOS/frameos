@@ -1,0 +1,324 @@
+package net.frameos.kit.services
+
+import java.time.DateTimeException
+import java.time.Instant
+import java.time.ZoneId
+import java.util.UUID
+import net.frameos.kit.contracts.ButtonBindings
+import net.frameos.kit.contracts.CloudSettingsContract
+import net.frameos.kit.contracts.RenderMode
+import net.frameos.kit.contracts.RenderOnServer
+import net.frameos.kit.core.JsonValue
+import net.frameos.kit.core.PlaneKind
+import net.frameos.kit.core.array
+import net.frameos.kit.core.bool
+import net.frameos.kit.core.get
+import net.frameos.kit.core.int
+import net.frameos.kit.core.items
+import net.frameos.kit.core.jsonObject
+import net.frameos.kit.core.nonNull
+import net.frameos.kit.core.obj
+import net.frameos.kit.core.strictString
+import net.frameos.kit.core.string
+import net.frameos.kit.models.ActionOutcome
+import net.frameos.kit.models.Frame
+
+/** A schedule entry (`frame.schedule.events`, both planes). */
+data class ScheduleEvent(val raw: Map<String, JsonValue>) {
+    val id: String get() = raw["id"].string.orEmpty()
+    val hour: Int get() = raw["hour"].int ?: 0
+    val minute: Int get() = raw["minute"].int ?: 0
+
+    /** 0 every day, 1–7 Monday–Sunday, 8 weekdays, 9 weekends. */
+    val weekday: Int get() = raw["weekday"].int ?: 0
+    val event: String get() = raw["event"].string ?: "setCurrentScene"
+    val sceneId: String? get() = raw["payload"]["sceneId"].string
+    val disabled: Boolean get() = raw["disabled"].bool == true
+
+    /** The same entry at another time, what else it holds kept. */
+    fun at(hour: Int = this.hour, minute: Int = this.minute, weekday: Int = this.weekday) =
+        ScheduleEvent(raw + jsonObject("hour" to hour, "minute" to minute, "weekday" to weekday).entries)
+
+    /** An entry that runs says nothing of `disabled`. */
+    fun disabled(disabled: Boolean) = ScheduleEvent(if (disabled) raw + ("disabled" to JsonValue.Bool(true)) else raw - "disabled")
+
+    companion object {
+        val weekdayNames = listOf(
+            "Every day", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday", "Weekdays", "Weekends",
+        )
+
+        fun new(sceneId: String, hour: Int, minute: Int, weekday: Int) = ScheduleEvent(
+            jsonObject(
+                "id" to UUID.randomUUID().toString(), "hour" to hour, "minute" to minute, "weekday" to weekday,
+                "event" to "setCurrentScene", "payload" to mapOf("sceneId" to sceneId),
+            ).entries,
+        )
+    }
+}
+
+data class FrameSchedule(val events: List<ScheduleEvent>, val disabled: Boolean)
+
+/**
+ * "Render scenes" as the settings offer it on one frame (the SPA's
+ * RenderOnServerChoice, PowerSettingsFields.tsx). The words are the SPA's.
+ */
+data class RenderOnServerChoice(
+    val serverName: String,
+    /** What the scenes reach once they run there. */
+    val reach: String,
+    /** Why it cannot be chosen yet (firmware too old), or null. */
+    val disabledReason: String? = null,
+    /** What choosing it costs, said under it once it is chosen. */
+    val note: String? = null,
+) {
+    val remoteLabel: String get() = "On $serverName"
+    val explanation: String
+        get() = "On the server, $serverName runs this frame's scenes and sends it the finished picture. The frame only " +
+            "wakes, downloads the picture and refreshes the screen: no scene code, no image decoding and no data " +
+            "fetching on the frame, so a battery lasts longer. When nothing changed, the frame skips the download and " +
+            "the refresh. A sleeping frame's next picture is drawn just before it wakes. $reach The frame changes over " +
+            "at its next render."
+}
+
+/**
+ * "Processor speed" as the settings offer it (PowerSettingsFields.tsx
+ * CpuModeField): an ESP32's chip clock, or a Pi/Linux frame's CPU governor
+ * (frameos/src/frameos/cpu_governor.nim).
+ */
+data class CpuModeChoice(
+    val disabledReason: String? = null,
+    /** What the frame says it runs at now (cloud `hardware.cpuMhz`). */
+    val reportedMhz: Int? = null,
+    /** A Pi/Linux frame: the kernel's governor, set live, not the chip's clock. */
+    val linux: Boolean = false,
+    /** The governor a Linux frame reported running (cloud `hardware.cpuGovernor`). */
+    val reportedGovernor: String? = null,
+    /** When a Linux frame takes a change (live on the cloud, with the next deploy on a backend). */
+    val appliedNote: String? = null,
+) {
+    data class Option(val value: String, val label: String)
+
+    val choices: List<Option> get() = if (linux) linuxOptions else options
+    val text: String
+        get() = if (linux) "$LINUX_EXPLANATION ${appliedNote ?: "Applied without a restart."}" else EXPLANATION
+
+    /** What the frame last said it runs at, in words; null when it said nothing. */
+    val reported: String?
+        get() {
+            if (!linux) return reportedMhz?.let { "Running at $it MHz now." }
+            val parts = listOfNotNull(reportedMhz?.let { "$it MHz" }, reportedGovernor?.let { "the $it governor" })
+            return if (parts.isEmpty()) null else "Last reported: ${parts.joinToString(", ")}."
+        }
+
+    companion object {
+        /** The ESP32's words; [choices] has the ones for this frame. */
+        val options = listOf(
+            Option("auto", "Automatic (default)"),
+            Option("battery", "Battery: 160 MHz"),
+            Option("performance", "Performance: 240 MHz"),
+        )
+        val linuxOptions = listOf(
+            Option("auto", "Automatic (default): fast while busy"),
+            Option("battery", "Battery: always the lowest speed"),
+            Option("performance", "Performance: always the highest speed"),
+        )
+        const val EXPLANATION = "Battery runs the chip at 160 MHz, performance at 240 MHz, which renders about a third " +
+            "faster. Automatic renders at 240 MHz. On Automatic and Battery the chip slows down while it waits, for the " +
+            "screen to refresh or for the next tap. Performance keeps it at full speed all the time, which costs battery " +
+            "life. Saving a change reboots the frame."
+        const val LINUX_EXPLANATION = "How fast the processor runs. Automatic runs it at its highest speed while the frame " +
+            "works (a render, a video, a scene switch) and at its lowest while it waits. Performance keeps it at its " +
+            "highest speed: the quickest renders, for a little more power and heat. Battery keeps it at its lowest speed. " +
+            "A Raspberry Pi frame on mains power is best on Automatic or Performance."
+    }
+}
+
+/**
+ * The settings the app edits for this frame, by wire name. On the cloud it is
+ * what the contract lets this frame's profile and firmware take; on a backend
+ * every one of them (the backend validates the rest).
+ */
+fun FrameOsService.editableSettings(frame: Frame): Set<String> {
+    // No "interval": a frame renders on its scene's own refresh interval.
+    val power = setOf("deep_sleep", "deep_sleep_on_battery", "wake_check_seconds")
+    val common = setOf("rotate", "scaling_mode", "render_scale", "timezone", "frame_settings_on_screen", "debug", "flip")
+    if (kind == PlaneKind.CLOUD) return (common + power) intersect CloudSettingsContract.shared.keys(frame)
+    // A backend keeps an ESP32's power settings in device_config (edited in
+    // the web workspace), and flip is a Linux setting.
+    return if (frame.isEmbedded) common - "flip" else common
+}
+
+/**
+ * Settings the app edits by their cloud name that a backend keeps in an
+ * ESP32's device_config, under the camelCase name (`cpu_mode` a Pi's too:
+ * app/utils/cpu_mode.py).
+ */
+private val deviceConfigSettings = mapOf("render_mode" to "renderMode", "cpu_mode" to "cpuMode")
+
+/**
+ * Save settings and send them to the frame. Cloud: `POST …/settings` (queued
+ * as `set_settings`). Backend: `POST /api/frames/{id}` then a deploy ("Deploy
+ * settings").
+ */
+suspend fun FrameOsService.saveSettings(frame: Frame, changes: Map<String, JsonValue>): ActionOutcome {
+    if (kind == PlaneKind.CLOUD) {
+        // The contract wants a zone (minLen 1): no zone is not a setting.
+        val settings = if (changes["timezone"] == JsonValue.Str("")) changes - "timezone" else changes
+        if (settings.isEmpty()) return ActionOutcome.done("Nothing changed.")
+        val answer = client.post(framePath(frame, "/settings"), jsonObject("settings" to settings))
+        return ActionOutcome.from(answer, "Saved. The frame takes the settings when it next checks in.")
+    }
+    if (changes.isEmpty()) return ActionOutcome.done("Nothing changed.")
+    // Where the scenes run and the processor speed live in an ESP32's
+    // device_config, which the board reads on its next settings poll (the
+    // SPA's setEmbeddedPowerSettings): no deploy for those alone.
+    val (device, columns) = changes.entries.partition { it.key in deviceConfigSettings }
+    val body = columns.associate { it.toPair() }.toMutableMap()
+    if (device.isNotEmpty()) {
+        // The snake_case twin is what a USB provisioning writes; the device
+        // would keep reading a stale copy it checks first.
+        body["device_config"] = JsonValue.Obj(
+            frame.deviceConfig - device.map { it.key }.toSet() + device.map { deviceConfigSettings.getValue(it.key) to it.value },
+        )
+    }
+    client.post(framePath(frame), jsonObject(body))
+    // A Pi takes its processor speed (device_config.cpuMode) in frame.json,
+    // with a deploy; an ESP32 on its settings poll.
+    if (columns.isEmpty() && frame.isEmbedded) {
+        return ActionOutcome.done("Saved. The frame takes it on its next settings poll.")
+    }
+    return deploy(frame)
+}
+
+// region where the scenes run, and the processor speed (Settings, Power)
+
+/**
+ * "Render scenes" for this frame (the SPA's RenderScenesField, offered where
+ * frameSettingsContext.tsx offers it), or null where it is not: on the cloud
+ * an ESP32 that can render itself (a C3 is rendered by the cloud anyway),
+ * gated on the firmware that takes `render_mode`; on a backend an embedded
+ * ESP32 that is not a thin client.
+ */
+fun FrameOsService.renderOnServerChoice(frame: Frame): RenderOnServerChoice? {
+    if (kind == PlaneKind.BACKEND) {
+        if (frame.mode != "embedded" || !RenderOnServer.backendOffers(embeddedPlatform(frame))) return null
+        return RenderOnServerChoice(
+            serverName = "the backend",
+            reach = "Scenes then fetch their data from the backend, so they reach what it reaches: your network, a VPN.",
+        )
+    }
+    if (CloudSettingsContract.profile(frame) != "esp32" || !RenderOnServer.canRenderItself(frame["hardware"])) return null
+    return RenderOnServerChoice(
+        serverName = "FrameOS Cloud",
+        reach = "Scenes then fetch their data from FrameOS Cloud, which reaches public addresses only, not your network.",
+        disabledReason = needsNewer(frame, "render_mode", "Rendering on the server"),
+        note = "Counts as one of your plan's cloud-rendered frames (Settings, Usage), and the cloud draws it no more " +
+            "often than your plan's minimum interval.",
+    )
+}
+
+/** "… needs FrameOS 2026.11.7 or newer on the frame.", or null when the frame's firmware takes [key]. */
+private fun needsNewer(frame: Frame, key: String, what: String): String? {
+    val contract = CloudSettingsContract.shared
+    if (key in contract.keys(frame)) return null
+    return "$what needs FrameOS ${contract.since(key, CloudSettingsContract.profile(frame)).orEmpty()} or newer on the frame."
+}
+
+/**
+ * Where the frame's scenes run now: the owner's setting, else (cloud) what the
+ * device reports running with.
+ */
+fun FrameOsService.renderMode(frame: Frame): RenderMode = when (kind) {
+    PlaneKind.CLOUD -> RenderOnServer.cloudMode(frame["render_mode"], frame["hardware"])
+    PlaneKind.BACKEND -> RenderOnServer.backendMode(frame["device_config"], frame["embedded"])
+}
+
+/**
+ * "Processor speed" for this frame (the SPA's CpuModeField), or null: every
+ * cloud frame but a virtual one, gated on the firmware that takes `cpu_mode`
+ * on its profile (an ESP32's clock, a Pi's governor later); on a backend an
+ * embedded board with the ESP32 power profile, and every Pi/Linux frame.
+ */
+fun FrameOsService.cpuModeChoice(frame: Frame): CpuModeChoice? {
+    if (kind == PlaneKind.BACKEND) {
+        if (frame.mode != "embedded") {
+            return CpuModeChoice(linux = true, appliedNote = "The frame takes it with the next deploy, without a restart.")
+        }
+        return if (RenderOnServer.backendPowerProfile(embeddedPlatform(frame)) == "esp32") CpuModeChoice() else null
+    }
+    val linux = CloudSettingsContract.profile(frame) != "esp32"
+    if (linux && frame.hardware["platform"].string == "virtual") return null
+    return CpuModeChoice(
+        disabledReason = needsNewer(frame, "cpu_mode", "The processor speed"),
+        reportedMhz = frame.hardware["cpuMhz"].int,
+        linux = linux,
+        reportedGovernor = if (linux) frame.hardware["cpuGovernor"].string else null,
+        appliedNote = if (linux) "Applied without a restart." else null,
+    )
+}
+
+/** The processor speed the frame is set to (cloud: else what it reports), `auto` by default. */
+fun FrameOsService.cpuMode(frame: Frame): String {
+    val value = when (kind) {
+        PlaneKind.CLOUD -> frame["cpu_mode"].nonNull ?: frame.hardware["cpuMode"]
+        PlaneKind.BACKEND -> frame.deviceConfig["cpuMode"].nonNull ?: frame.deviceConfig["cpu_mode"]
+    }
+    return value.strictString?.takeIf { mode -> CpuModeChoice.options.any { it.value == mode } } ?: "auto"
+}
+
+private fun embeddedPlatform(frame: Frame): String? = frame["embedded"]["platform"].strictString
+
+// endregion
+// region the schedule and the button map
+
+fun FrameOsService.schedule(frame: Frame): FrameSchedule = FrameSchedule(
+    frame["schedule"]["events"].items.mapNotNull { it.obj }.map(::ScheduleEvent), frame["schedule"]["disabled"].bool == true,
+)
+
+suspend fun FrameOsService.saveSchedule(frame: Frame, schedule: FrameSchedule): ActionOutcome {
+    val value = buildMap {
+        put("events", JsonValue.of(schedule.events.map { it.raw }))
+        if (schedule.disabled) put("disabled", JsonValue.Bool(true))
+    }
+    if (kind == PlaneKind.BACKEND) {
+        client.post(framePath(frame), jsonObject("schedule" to value))
+        return deploy(frame)
+    }
+    val zone = try {
+        ZoneId.of(frame["timezone"].string.orEmpty())
+    } catch (_: DateTimeException) {
+        ZoneId.systemDefault()
+    }
+    val answer = client.post(
+        framePath(frame, "/schedule"),
+        jsonObject("schedule" to value, "utcOffsetMinutes" to zone.rules.getOffset(Instant.now()).totalSeconds / 60),
+    )
+    return ActionOutcome.from(answer, "Saved. The frame takes the schedule when it next checks in.")
+}
+
+/**
+ * The frame's own button map, or null when it runs its board's preset (read
+ * with [ButtonBindings.split]).
+ */
+fun FrameOsService.eventMap(frame: Frame): List<JsonValue>? = frame["event_map"].array
+
+/**
+ * How many rules the frame's button map holds: an ESP32 keeps it in a 1 KB
+ * slot (the contract's esp32 rule; eight on firmware before the triple press,
+ * which the cloud keeps to), the rest 32.
+ */
+fun FrameOsService.eventMapLimit(frame: Frame): Int {
+    val profile = CloudSettingsContract.profile(frame)
+    val limit = CloudSettingsContract.shared.maxItems("event_map", profile) ?: 32
+    val older = profile == "esp32" && !ButtonBindings.supportsTriplePress(frame, cloud = kind == PlaneKind.CLOUD)
+    return if (older) minOf(limit, 8) else limit
+}
+
+/**
+ * Replace the frame's button map. An empty list is a choice and stays empty
+ * (no buttons do anything frame-wide).
+ */
+suspend fun FrameOsService.saveEventMap(frame: Frame, rules: List<JsonValue>): ActionOutcome =
+    saveSettings(frame, mapOf("event_map" to JsonValue.Arr(rules)))
+
+// endregion

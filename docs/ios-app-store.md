@@ -1,6 +1,6 @@
 # The iOS app on the App Store
 
-How the app (`ios/`, `docs/ios-app.md`) gets to TestFlight and through App
+How the app (`ios/`, `docs/mobile-apps.md`) gets to TestFlight and through App
 Review, and where it stands against the App Review Guidelines.
 
 ## Against the guidelines

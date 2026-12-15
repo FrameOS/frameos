@@ -191,6 +191,7 @@ proc JS_NewRuntime*(): ptr JSRuntime
 proc JS_NewRuntime2*(mf: ptr JSMallocFunctions, opaque: pointer): ptr JSRuntime
 proc JS_FreeRuntime*(rt: ptr JSRuntime)
 proc JS_NewContext*(rt: ptr JSRuntime): ptr JSContext
+proc JS_GetRuntime*(ctx: ptr JSContext): ptr JSRuntime
 proc JS_FreeContext*(ctx: ptr JSContext)
 
 # Value operations
@@ -1852,6 +1853,21 @@ proc moduleDefOf*(compiled: JSValue): ptr JSModuleDef =
   """.}
   moduleDef
 
+template compileStack*(ctx: ptr JSContext, parse: untyped): untyped =
+  ## `parse`, a JS_Eval that compiles scene code, with the room on the stack a
+  ## compile may have: more on an ESP32 than running code has (fos_qjs_glue.c),
+  ## which leaves some for the natives it calls. JSX nested deep took 12 KB
+  ## there, and a scene in a layout starts 8 KB down.
+  when defined(frameosEmbedded):
+    proc fos_js_stack_for(rt: ptr JSRuntime, deep: bool) {.importc: "fos_js_stack_for", header: "fos_qjs_glue.h".}
+    let rt = JS_GetRuntime(ctx)
+    fos_js_stack_for(rt, true)
+    let parsed = parse
+    fos_js_stack_for(rt, false)
+    parsed
+  else:
+    parse
+
 proc compileModule*(ctx: ptr JSContext, code: string, filename: string, flags: cint = 0): ptr JSModuleDef =
   ## Compile `code` as an ES module named `filename` without running it — the
   ## shape a module loader callback returns. On a syntax error the exception
@@ -1889,8 +1905,8 @@ proc evalModuleNamespace*(js: QuickJS, code: string, filename: string = "<module
   ##
   ## The caller owns the returned value and must JS_FreeValue it.
   let ctx = js.context
-  let compiled = JS_Eval(ctx, code.cstring, code.len.csize_t, filename.cstring,
-                         (JS_EVAL_TYPE_MODULE or JS_EVAL_FLAG_COMPILE_ONLY or flags).cint)
+  let compiled = compileStack(ctx, JS_Eval(ctx, code.cstring, code.len.csize_t, filename.cstring,
+    (JS_EVAL_TYPE_MODULE or JS_EVAL_FLAG_COMPILE_ONLY or flags).cint))
   if JS_IsException(compiled) != 0:
     let exception = JS_GetException(ctx)
     defer: JS_FreeValue(ctx, exception)

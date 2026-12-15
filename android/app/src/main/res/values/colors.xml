@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="background">#FFF9F8F2</color>
+    <color name="icon_background">#FFF9F8F2</color>
+    <!-- The logo's frame: the ink of the page it is on. -->
+    <color name="logo_frame">#FF111418</color>
+</resources>

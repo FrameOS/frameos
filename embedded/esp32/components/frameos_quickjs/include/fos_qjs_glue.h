@@ -48,11 +48,17 @@ struct JSRuntime *fos_js_new_runtime_accounted(fos_js_runtime_account_t *account
  * this reader into its copy of quickjs.c). */
 size_t fos_js_gc_threshold(struct JSRuntime *rt);
 
+/* How far down the calling task's stack `rt` may go from now on: while it
+ * compiles (nothing native runs under the parser), or while it runs. A new
+ * runtime has the second; a compile asks for the first and puts it back
+ * (burrito.nim compileStack). Never call it with JavaScript of `rt` running on
+ * another task. */
+void fos_js_stack_for(struct JSRuntime *rt, bool compile);
+
 // Create a JSRuntime whose allocations go to PSRAM (8-bit capable SPIRAM,
 // falling back to internal RAM when PSRAM is absent), with a memory limit
 // and an interpreter stack limit sized for the render task. Must be called
-// from the task that will run JS: QuickJS records the stack top at creation
-// for its overflow check.
+// from the task that will run JS: its overflow check is that task's stack.
 struct JSRuntime *fos_js_new_runtime(void);
 
 /* Growing a block the heap must move: the IDF heap's realloc copies the old

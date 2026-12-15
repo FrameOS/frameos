@@ -1,0 +1,38 @@
+# Every version the app builds with, in one place. `./gradlew` itself is in
+# gradle/wrapper/gradle-wrapper.properties, with the checksum of what it runs.
+[versions]
+android-gradle = "9.5.3"
+kotlin = "2.5.0"
+coroutines = "1.11.0"
+okhttp = "5.5.1"
+# 5, not 6: the kit is compiled for Java 8, which 6 does not run on.
+junit = "5.14.5"
+compose-bom = "2026.12.00"
+activity = "1.13.0"
+core = "1.19.1"
+test-runner = "1.7.0"
+test-junit = "1.3.0"
+
+[libraries]
+coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
+coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }
+okhttp = { module = "com.squareup.okhttp3:okhttp", version.ref = "okhttp" }
+okhttp-mockwebserver = { module = "com.squareup.okhttp3:mockwebserver3", version.ref = "okhttp" }
+junit-bom = { module = "org.junit:junit-bom", version.ref = "junit" }
+junit-launcher = { module = "org.junit.platform:junit-platform-launcher" }
+compose-bom = { module = "androidx.compose:compose-bom", version.ref = "compose-bom" }
+compose-material3 = { module = "androidx.compose.material3:material3" }
+compose-ui = { module = "androidx.compose.ui:ui" }
+compose-ui-tooling = { module = "androidx.compose.ui:ui-tooling" }
+compose-ui-tooling-preview = { module = "androidx.compose.ui:ui-tooling-preview" }
+compose-ui-test-junit4 = { module = "androidx.compose.ui:ui-test-junit4" }
+compose-ui-test-manifest = { module = "androidx.compose.ui:ui-test-manifest" }
+activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activity" }
+core-ktx = { module = "androidx.core:core-ktx", version.ref = "core" }
+test-runner = { module = "androidx.test:runner", version.ref = "test-runner" }
+test-junit = { module = "androidx.test.ext:junit", version.ref = "test-junit" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "android-gradle" }
+kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
+kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }

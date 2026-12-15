@@ -2,7 +2,8 @@
 // The layout starters the frame's Settings offers (docs/scene-layouts.md): every
 // repo sample whose scene is a layout, embedded so they work on both control
 // planes with no repository to reach. The iOS app gets the same list as JSON
-// (ios/FrameOSKit, LayoutStarters.swift).
+// (ios/FrameOSKit, LayoutStarters.swift), and the Android app's build packs that
+// file (android/kit/build.gradle.kts).
 //
 // Beside them, the scenes a layout is previewed around when it is all there
 // is (a layout's store page, a starter on its own: docs/scene-layouts.md "In
