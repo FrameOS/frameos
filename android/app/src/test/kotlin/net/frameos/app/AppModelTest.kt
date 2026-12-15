@@ -1,6 +1,9 @@
 package net.frameos.app
 
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.test.AfterTest
@@ -31,6 +34,7 @@ import net.frameos.kit.services.Accounts
 import net.frameos.kit.services.AuthService
 import net.frameos.kit.services.CloudStep
 import net.frameos.kit.services.LiveEvent
+import net.frameos.kit.services.createAlbum
 import net.frameos.kit.services.delete
 
 /** The app's shared state against a cloud of its own: the frames, what the socket says of them, and sudo mode. */
@@ -41,6 +45,7 @@ class AppModelTest {
     /** Answers by "METHOD /path", each one once, the last one again and again. */
     private val answers = ConcurrentHashMap<String, ConcurrentLinkedQueue<MockResponse>>()
     private val asked = ConcurrentLinkedQueue<String>()
+    private val bodies = ConcurrentHashMap<String, ConcurrentLinkedQueue<String>>()
     private val host = KitHost(MemoryStore())
     private val accounts = Accounts(MemoryStore(), host)
     private val returns = MutableStateFlow<WebSignInReturn?>(null)
@@ -52,6 +57,7 @@ class AppModelTest {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val key = "${request.method} ${request.url.encodedPath}"
                 asked += key
+                request.body?.utf8()?.let { bodies.getOrPut(key) { ConcurrentLinkedQueue() } += it }
                 val queue = answers[key] ?: return MockResponse(code = 404, body = """{"error":"not_found"}""")
                 return (if (queue.size > 1) queue.poll() else queue.peek())!!
             }
@@ -63,9 +69,23 @@ class AppModelTest {
 
     @AfterTest
     fun stop() {
+        // Their work stops before the main dispatcher goes: a request still out resumed on it.
+        models.clear()
         server.close()
         Dispatchers.resetMain()
     }
+
+    /** The models a test makes, let go together when it ends. */
+    private val models = ViewModelStore()
+
+    private inline fun <reified T : ViewModel> kept(key: String, crossinline make: () -> T): T =
+        ViewModelProvider.create(
+            models,
+            object : ViewModelProvider.Factory {
+                @Suppress("UNCHECKED_CAST")
+                override fun <M : ViewModel> create(modelClass: Class<M>): M = make() as M
+            },
+        )[key, T::class.java]
 
     private fun answer(key: String, body: String, code: Int = 200) {
         answers.getOrPut(key) { ConcurrentLinkedQueue() } += MockResponse(code = code, body = body)
@@ -74,7 +94,7 @@ class AppModelTest {
     private fun signedIn(): AppModel = runBlocking {
         val done = AuthService(host).cloudSignIn(server.url("/"), "me@example.com", "pw") as CloudStep.Done
         accounts.add(done.signedIn)
-        AppModel(accounts, host, SavedStateHandle(), returns, debugBuild = true)
+        kept("app") { AppModel(accounts, host, SavedStateHandle(), returns, debugBuild = true) }
     }
 
     private fun eventually(what: String, condition: () -> Boolean) {
@@ -173,4 +193,87 @@ class AppModelTest {
         eventually("the notice says it") { model.notice?.text == "Deleted." }
         assertEquals(2, asked.count { it == "DELETE /api/frames/f1" })
     }
+
+    @Test
+    fun `deleting the cloud account confirms it is you, then forgets it here`() {
+        val reauth = """{"error":"reauth_required","reauth":{"methods":{"password":true,"code":false,"passkey":false,"sign_in":false}}}"""
+        answer("POST /api/account/delete", reauth, 403)
+        answer("POST /api/account/delete", """{"ok":true}""")
+        answer("POST /api/auth/reauth", "{}")
+        val model = signedIn()
+        val account = accounts.states.value.current!!
+
+        runBlocking { model.deleteAccount(account, null, "me@example.com").join() }
+        assertNotNull(model.reauth, "no password: confirmed first")
+        assertEquals(listOf(account), accounts.states.value.accounts, "nothing forgotten before the cloud said so")
+
+        model.confirmReauth("pw")
+        eventually("the account is forgotten") { accounts.states.value.accounts.isEmpty() }
+        eventually("the notice says it") { model.notice?.text == "Your FrameOS Cloud account is deleted." }
+        val sent = JsonValue.parse(server.takeRequestsTo("POST /api/account/delete").last())
+        assertEquals("me@example.com", sent.obj!!["confirmEmail"]?.let { (it as JsonValue.Str).value })
+    }
+
+    @Test
+    fun `a chat turn streams its reply, its tools and its conversation's id`() {
+        answer(
+            "POST /api/ai/chat",
+            listOf(
+                """{"type":"chat","chatId":"c9","turnId":"t1"}""",
+                """{"type":"tool","name":"list_frames","label":"Looking at your frames","status":"running"}""",
+                """{"type":"delta","text":"You have "}""",
+                """{"type":"ping"}""",
+                """{"type":"tool","name":"list_frames","label":"Looking at your frames","status":"done"}""",
+                """{"type":"delta","text":"one frame."}""",
+                """{"type":"done","reply":"You have one frame."}""",
+            ).joinToString("\n"),
+        )
+        val model = signedIn()
+        val chat = kept("chat") { ChatModel(model, null, null) }
+        chat.draft = "How many frames?"
+        chat.send()
+        eventually("the turn ends") { !chat.running }
+        assertEquals("c9", chat.chatId)
+        assertEquals(listOf("user" to "How many frames?", "assistant" to "You have one frame."), chat.messages.map { it.role to it.content })
+        assertEquals(listOf(ChatTool("Looking at your frames", "done")), chat.tools)
+        assertNull(chat.error)
+        assertEquals("", chat.draft)
+
+        // A turn that fails says why, and leaves no empty reply.
+        answer("POST /api/ai/chat", """{"type":"error","detail":"No OpenAI key."}""")
+        answers.getValue("POST /api/ai/chat").poll()
+        chat.draft = "Again"
+        chat.send()
+        eventually("the turn ends") { !chat.running }
+        assertEquals("No OpenAI key.", chat.error)
+        assertEquals("user" to "Again", chat.messages.last().let { it.role to it.content })
+    }
+
+    @Test
+    fun `an album lists its albums and photos, and a new one is made in it`() {
+        answer("GET /api/photos/status", """{"ready":true,"used_bytes":1000,"quota_bytes":1000000}""")
+        answer(
+            "GET /api/photos/files",
+            """{"entries":[{"path":"Trips","name":"Trips","kind":"folder","files":3},{"path":"a.jpg","name":"a.jpg","kind":"file","size":10,"location":{"latitude":1}}]}""",
+        )
+        answer("POST /api/photos/folders", """{"entry":{"path":"Trips/2026","kind":"folder"}}""")
+        val model = signedIn()
+        val album = kept("album") { PhotoFolderModel(model, "") }
+        eventually("the album is in") { album.entries.isNotEmpty() }
+        assertEquals(listOf("Trips" to true, "a.jpg" to false), album.entries.map { it.name to it.isFolder })
+        assertTrue(album.entries.last().hasLocation)
+        assertEquals(1_000_000.0, album.status?.quotaBytes)
+
+        val trips = kept("trips") { PhotoFolderModel(model, "Trips") }
+        val target = trips.child("2026")
+        trips.run("New album") {
+            it.createAlbum(target)
+            "Created 2026."
+        }
+        eventually("the notice says it") { model.notice?.text == "Created 2026." }
+        assertEquals("Trips/2026", JsonValue.parse(server.takeRequestsTo("POST /api/photos/folders").last()).obj!!["path"]?.let { (it as JsonValue.Str).value })
+    }
+
+    /** The bodies of what the stand-in was asked at [key], in order. */
+    private fun MockWebServer.takeRequestsTo(key: String): List<String> = bodies.getValue(key).toList()
 }

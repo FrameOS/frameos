@@ -280,6 +280,9 @@ private fun LazyListScope.sections(
         }
     }
     row("add-scene") { LinkRow("Add scene", R.drawable.ic_add) { open(Screen.FramePart(frame.id, Screen.Part.ADD_SCENE)) } }
+    row("generate-scene") {
+        LinkRow("Generate scene", R.drawable.ic_sparkles, "Open AI chat for this frame") { open(Screen.Chat(null, frame.id, generating = true)) }
+    }
 
     if (model.layouts.isNotEmpty()) layoutsSection(model, open)
 
@@ -314,6 +317,7 @@ private fun LazyListScope.sections(
         LinkRow("Files", R.drawable.ic_folder) { open(Screen.FilesPage(frame.id, "")) }
         LinkRow("Logs", R.drawable.ic_logs) { part(Screen.Part.LOGS) }
         LinkRow("Metrics", R.drawable.ic_chart) { part(Screen.Part.METRICS) }
+        LinkRow("Ask AI about this frame", R.drawable.ic_sparkles) { open(Screen.Chat(null, frame.id)) }
     }
 
     section("about", "About") {

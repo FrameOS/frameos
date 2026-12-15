@@ -1,21 +1,59 @@
 package net.frameos.app
 
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
+import java.util.UUID
 import net.frameos.kit.core.JsonValue
+import net.frameos.kit.core.bool
 import net.frameos.kit.core.get
 import net.frameos.kit.core.items
 import net.frameos.kit.core.jsonObject
+import net.frameos.kit.core.obj
 import net.frameos.kit.core.string
 
-/** Where the app is: one back stack of these, from the frames list up. */
+/** Where the app is: a back stack of these on each tab. */
 sealed interface Screen {
+    /** The Frames tab: the account's frames. */
     data object Frames : Screen
 
-    data object AccountsPage : Screen
+    /** The Scenes tab: the store, installed on a frame picked at install time. */
+    data object Store : Screen
+
+    /** An album of the photo library ("" the top: the Photos tab). */
+    data class Album(val path: String) : Screen
+
+    /** One photo, large: [entry] is its listing, as JSON. */
+    data class Photo(val entry: String) : Screen
+
+    /** The AI tab: the conversations. */
+    data object Chats : Screen
+
+    /**
+     * A conversation with the AI: [chatId] an earlier one, [frameId] the frame
+     * it is about, [generating] opened as Generate scene. [token] tells two
+     * new conversations apart.
+     */
+    data class Chat(
+        val chatId: String?,
+        val frameId: String? = null,
+        val generating: Boolean = false,
+        val token: String = UUID.randomUUID().toString(),
+    ) : Screen
+
+    /** The Settings tab: the accounts, this account, about. */
+    data object Settings : Screen
+
+    /** The account's API keys that scenes may be granted. */
+    data object ServiceKeys : Screen
+
+    /** Deleting the FrameOS Cloud account [accountId]. */
+    data class DeleteAccount(val accountId: String) : Screen
 
     /** A page about one frame: every one of them shares the frame's [FrameModel]. */
     sealed interface OfFrame : Screen {
@@ -61,7 +99,17 @@ sealed interface Screen {
     companion object {
         internal fun write(screen: Screen): String = when (screen) {
             Frames -> jsonObject("page" to "frames")
-            AccountsPage -> jsonObject("page" to "accounts")
+            Store -> jsonObject("page" to "store")
+            is Album -> jsonObject("page" to "album", "path" to screen.path)
+            is Photo -> jsonObject("page" to "photo", "entry" to screen.entry)
+            Chats -> jsonObject("page" to "chats")
+            is Chat -> jsonObject(
+                "page" to "chat", "chat" to screen.chatId, "frame" to screen.frameId, "generating" to screen.generating,
+                "token" to screen.token,
+            )
+            Settings -> jsonObject("page" to "app-settings")
+            ServiceKeys -> jsonObject("page" to "service-keys")
+            is DeleteAccount -> jsonObject("page" to "delete-account", "account" to screen.accountId)
             is FramePage -> jsonObject("page" to "frame", "frame" to screen.frameId)
             is ScenePage -> jsonObject("page" to "scene", "frame" to screen.frameId, "scene" to screen.sceneId)
             is LayoutPage -> jsonObject("page" to "layout", "frame" to screen.frameId, "layout" to screen.layoutId)
@@ -76,9 +124,21 @@ sealed interface Screen {
 
         internal fun read(text: String): Screen? {
             val saved = JsonValue.parseOrNull(text) ?: return null
-            val page = saved["page"].string ?: return null
-            if (page == "frames") return Frames
-            if (page == "accounts") return AccountsPage
+            when (saved["page"].string ?: return null) {
+                "frames" -> return Frames
+                "store" -> return Store
+                "album" -> return Album(saved["path"].string.orEmpty())
+                "photo" -> return Photo(saved["entry"].string ?: return null)
+                "chats" -> return Chats
+                "chat" -> return Chat(
+                    saved["chat"].string, saved["frame"].string, saved["generating"].bool == true,
+                    saved["token"].string ?: UUID.randomUUID().toString(),
+                )
+                "app-settings" -> return Settings
+                "service-keys" -> return ServiceKeys
+                "delete-account" -> return DeleteAccount(saved["account"].string ?: return null)
+            }
+            val page = saved["page"].string
             val frame = saved["frame"].string ?: return null
             return when (page) {
                 "frame" -> FramePage(frame)
@@ -92,12 +152,62 @@ sealed interface Screen {
                 else -> Part.entries.firstOrNull { it.wire == page }?.let { FramePart(frame, it) }
             }
         }
+    }
+}
 
-        /** The back stack as text: it outlives a turn of the phone and Android ending the app in the back. */
-        val stackSaver = listSaver<SnapshotStateList<Screen>, String>(
-            save = { stack -> stack.map(::write) },
-            restore = { saved -> mutableStateListOf<Screen>().apply { addAll(saved.mapNotNull(::read).ifEmpty { listOf(Frames) }) } },
-        )
+/** The app's tabs (the iOS app's MainTabs), each with the page it starts on. */
+enum class Tab(val wire: String, val title: String, val icon: Int, val root: Screen) {
+    FRAMES("frames", "Frames", R.drawable.ic_image, Screen.Frames),
+    SCENES("scenes", "Scenes", R.drawable.ic_grid, Screen.Store),
+    PHOTOS("photos", "Photos", R.drawable.ic_photos, Screen.Album("")),
+    AI("ai", "AI", R.drawable.ic_sparkles, Screen.Chats),
+    SETTINGS("settings", "Settings", R.drawable.ic_settings, Screen.Settings),
+}
+
+/**
+ * The tab showing and each tab's back stack: another tab shows where it was
+ * left. Saved as text: it outlives a turn of the phone and Android ending
+ * the app in the back.
+ */
+class Tabs(shown: Tab = Tab.FRAMES, saved: Map<Tab, List<Screen>> = emptyMap()) {
+    var shown by mutableStateOf(shown)
+
+    val stacks: Map<Tab, SnapshotStateList<Screen>> = Tab.entries.associateWith { tab ->
+        mutableStateListOf<Screen>().apply { addAll(saved[tab].orEmpty().ifEmpty { listOf(tab.root) }) }
+    }
+
+    val stack: SnapshotStateList<Screen> get() = stacks.getValue(shown)
+
+    /** Every page on every tab. */
+    val all: List<Screen> get() = stacks.values.flatten()
+
+    /** Another tab shows; the tab showing, pressed again, goes back to its first page. */
+    fun select(tab: Tab) {
+        if (tab != shown) {
+            shown = tab
+            return
+        }
+        val stack = stacks.getValue(tab)
+        while (stack.size > 1) stack.removeAt(stack.lastIndex)
+    }
+
+    companion object {
+        internal fun write(tabs: Tabs): String = jsonObject(
+            "shown" to tabs.shown.wire,
+            "stacks" to tabs.stacks.entries.associate { (tab, stack) -> tab.wire to stack.map(Screen::write) },
+        ).encode()
+
+        internal fun read(text: String): Tabs {
+            val saved = JsonValue.parseOrNull(text)
+            val shown = Tab.entries.firstOrNull { it.wire == saved["shown"].string } ?: Tab.FRAMES
+            val stacks = saved["stacks"].obj.orEmpty().mapNotNull { (wire, stack) ->
+                val tab = Tab.entries.firstOrNull { it.wire == wire } ?: return@mapNotNull null
+                tab to stack.items.mapNotNull { it.string?.let(Screen::read) }
+            }.toMap()
+            return Tabs(shown, stacks)
+        }
+
+        val saver = Saver<Tabs, String>(save = { write(it) }, restore = { read(it) })
     }
 }
 
@@ -130,28 +240,42 @@ class ModelStores {
     }
 }
 
-/** The moves between pages, on the stack they move. */
-class Nav(private val stack: SnapshotStateList<Screen>) {
+/** The moves between pages, on the tabs' stacks. */
+class Nav(private val tabs: Tabs) {
     fun open(screen: Screen) {
-        stack.add(screen)
+        tabs.stack.add(screen)
     }
 
-    /** Takes [screen] off, wherever it is: a page that closes itself after an action may no longer be on top. */
+    fun show(tab: Tab) = tabs.select(tab)
+
+    /**
+     * Takes [screen] off, wherever it is: a page that closes itself after an
+     * action may no longer be on top, or on the tab showing.
+     */
     fun close(screen: Screen) {
-        val at = stack.lastIndexOf(screen)
-        if (at > 0) stack.removeAt(at)
+        for (stack in tabs.stacks.values) {
+            val at = stack.lastIndexOf(screen)
+            if (at > 0) {
+                stack.removeAt(at)
+                return
+            }
+        }
     }
 
     /** Back to the frame's page, every page opened from it closed. */
     fun backToFrame(frameId: String) {
-        val at = stack.lastIndexOf(Screen.FramePage(frameId))
-        if (at < 0) return
-        while (stack.lastIndex > at) stack.removeAt(stack.lastIndex)
+        for (stack in tabs.stacks.values) {
+            val at = stack.lastIndexOf(Screen.FramePage(frameId))
+            if (at < 0) continue
+            while (stack.lastIndex > at) stack.removeAt(stack.lastIndex)
+        }
     }
 
     /** Every page of a frame closed: it is gone. */
     fun closeFrame(frameId: String) {
-        stack.removeAll { it is Screen.OfFrame && it.frameId == frameId }
-        if (stack.isEmpty()) stack.add(Screen.Frames)
+        for ((tab, stack) in tabs.stacks) {
+            stack.removeAll { it is Screen.OfFrame && it.frameId == frameId }
+            if (stack.isEmpty()) stack.add(tab.root)
+        }
     }
 }

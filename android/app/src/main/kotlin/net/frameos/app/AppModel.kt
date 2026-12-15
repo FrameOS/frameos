@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.launch
 import net.frameos.kit.contracts.FrameReleases
 import net.frameos.kit.contracts.FrameUpdate
+import net.frameos.kit.core.Account
 import net.frameos.kit.core.ApiError
 import net.frameos.kit.core.JsonValue
 import net.frameos.kit.core.KitHost
@@ -33,6 +34,7 @@ import net.frameos.kit.services.frame
 import net.frameos.kit.services.frames
 import net.frameos.kit.services.liveUpdates
 import net.frameos.kit.services.releases
+import net.frameos.kit.services.deleteCloudAccount
 import net.frameos.kit.services.updateFirmware
 import okhttp3.HttpUrl.Companion.toHttpUrl
 
@@ -391,6 +393,26 @@ class AppModel(
             notice = Notice("$failure: ${error.message ?: error.javaClass.simpleName}", Notice.Tone.FAILURE)
         }
     }
+
+    /** Work that outlives the page that started it (a chat's turn): it runs to its end, or until its job is cancelled. */
+    fun background(work: suspend () -> Unit): Job = viewModelScope.launch { work() }
+
+    /**
+     * Deletes the FrameOS Cloud [account] on the cloud, with its password or,
+     * for one without, a fresh check of who it is (the cloud's "Confirm it is
+     * you"), then forgets it here. The service is read when the action runs:
+     * after confirming on the web it runs again, and the session it had before
+     * was ended.
+     */
+    fun deleteAccount(account: Account, password: String?, confirmEmail: String): Job = launch("Delete account", {
+        val service = service
+        if (service == null || service.account.id != account.id) {
+            throw ApiError(0, "Signed in to another account now. Nothing was deleted.")
+        }
+        service.deleteCloudAccount(password, confirmEmail)
+        accounts.deleted(account)
+        ActionOutcome.done("Your FrameOS Cloud account is deleted.")
+    })
 
     fun show(text: String, tone: Notice.Tone = Notice.Tone.INFO) {
         notice = Notice(text, tone)

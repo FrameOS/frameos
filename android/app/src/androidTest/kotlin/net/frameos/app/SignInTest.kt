@@ -2,7 +2,9 @@ package net.frameos.app
 
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -27,7 +29,8 @@ import org.junit.runner.RunWith
 /**
  * A self-hosted backend through the screens, end to end on the phone: sign
  * in, its frame on the list, the frame's page, a scene's page and Activate
- * with a value, the frame's settings, files and logs, the accounts.
+ * with a value, the frame's settings, files and logs, the other tabs, and
+ * the accounts in Settings.
  * The backend is a stand-in on the phone itself, over plain http as a home
  * backend is (network_security_config.xml).
  */
@@ -83,11 +86,14 @@ class SignInTest {
 
     /** A row of a long page, scrolled to: a list makes only the rows in view. */
     private fun row(text: String): SemanticsNodeInteraction {
-        // The page before has slid away: one list, one node of that name.
+        // The page before has slid away: one list, and the row of that name in it (the tab bar may say it too).
         compose.waitForIdle()
         compose.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText(text))
-        return compose.onNodeWithText(text)
+        return compose.onNode(hasText(text) and hasAnyAncestor(hasScrollToNodeAction()))
     }
+
+    /** A tab of the bar under the pages. */
+    private fun tab(title: String) = compose.onNode(hasText(title) and hasAnyAncestor(hasTestTag(TAB_BAR))).press()
 
     private fun back() = compose.onNodeWithContentDescription("Back").press()
 
@@ -141,13 +147,16 @@ class SignInTest {
         shows("Render")
         back()
 
-        // The accounts, from the account menu.
+        // The other tabs, and the accounts in Settings.
         shows("Frames")
-        compose.onNodeWithContentDescription("Account: 127.0.0.1:${backend.port}").press()
-        shows("Accounts", seconds = 5)
-        compose.onNodeWithText("Accounts").press()
-        shows("Signed in to 127.0.0.1:${backend.port} as owner@example.com.")
-        control("Add a self-hosted backend").press()
+        tab("Scenes")
+        shows("Store")
+        tab("AI")
+        shows("New chat")
+        tab("Settings")
+        shows("Signed in as")
+        shows("127.0.0.1:${backend.port}")
+        row("Add a self-hosted backend").press()
         shows("Add account", seconds = 5)
     }
 

@@ -242,15 +242,34 @@ class FramePagesTest {
     }
 
     @Test
-    fun `the back stack is written and read again whole`() {
-        val stack = listOf(
-            Screen.Frames, Screen.AccountsPage, Screen.FramePage("1"), Screen.ScenePage("1", "uploaded/clock"),
+    fun `the tabs' back stacks are written and read again whole`() {
+        val screens = listOf(
+            Screen.Frames, Screen.Store, Screen.Album(""), Screen.Album("Trips/2026"),
+            Screen.Photo("""{"path":"Trips/a.jpg","kind":"file"}"""), Screen.Chats, Screen.Chat(null), Screen.Chat("c1", "1", generating = true),
+            Screen.Settings, Screen.ServiceKeys, Screen.DeleteAccount("acc"),
+            Screen.FramePage("1"), Screen.ScenePage("1", "uploaded/clock"),
             Screen.LayoutPage("1", "desk"), Screen.LayoutSettingsPage("1", "desk", listOf("a", "b"), "For every scene wearing it"),
             Screen.LayoutSettingsPage("1", "desk", listOf("a"), null), Screen.FilesPage("1", ""), Screen.FilesPage("1", "photos/2026"),
             Screen.FilePage("1", "notes: one.txt"),
         ) + Screen.Part.entries.map { Screen.FramePart("frame:1", it) }
-        for (screen in stack) assertEquals(screen, Screen.read(Screen.write(screen)))
+        for (screen in screens) assertEquals(screen, Screen.read(Screen.write(screen)))
         assertNull(Screen.read("frame:1"), "what an older app wrote is no screen")
-        assertFalse(Screen.Part.entries.map { it.wire }.toSet().size < Screen.Part.entries.size, "every part its own word")
+        assertNull(Screen.read("""{"page":"accounts"}"""), "a page the app no longer has")
+
+        val tabs = Tabs()
+        tabs.stacks.getValue(Tab.FRAMES).addAll(listOf(Screen.FramePage("1"), Screen.ScenePage("1", "clock")))
+        tabs.select(Tab.PHOTOS)
+        tabs.stack.add(Screen.Album("Trips"))
+        val again = Tabs.read(Tabs.write(tabs))
+        assertEquals(Tab.PHOTOS, again.shown)
+        assertEquals(Tab.entries.map { tabs.stacks.getValue(it).toList() }, Tab.entries.map { again.stacks.getValue(it).toList() })
+
+        // The tab showing, pressed again, goes back to its first page; another keeps where it was.
+        again.select(Tab.PHOTOS)
+        assertEquals(listOf<Screen>(Screen.Album("")), again.stack.toList())
+        again.select(Tab.FRAMES)
+        assertEquals(3, again.stack.size)
+        // Every tab starts on its own page, even from nothing.
+        assertEquals(Tab.entries.map { listOf(it.root) }, Tab.entries.map { Tabs.read("not json").stacks.getValue(it).toList() })
     }
 }

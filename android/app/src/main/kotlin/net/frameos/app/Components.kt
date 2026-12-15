@@ -95,15 +95,16 @@ fun LazyListScope.row(key: Any, content: @Composable () -> Unit) {
 }
 
 /**
- * A page of the app: its title, Back, what the bar holds, and a list of
- * sections in the middle of the screen. [onRefresh] pulls to refresh; the
- * spinner turns only for a pull, never for a load the page started itself.
+ * A page of the app: its title, Back (none on a tab's first page), what the
+ * bar holds, and a list of sections in the middle of the screen. [onRefresh]
+ * pulls to refresh; the spinner turns only for a pull, never for a load the
+ * page started itself.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun Page(
     title: String,
-    back: () -> Unit,
+    back: (() -> Unit)?,
     actions: @Composable RowScope.() -> Unit = {},
     onRefresh: (suspend () -> Unit)? = null,
     listState: LazyListState = rememberLazyListState(),
@@ -114,7 +115,9 @@ fun Page(
         topBar = {
             TopAppBar(
                 title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                navigationIcon = { IconButton(onClick = back) { Icon(painterResource(R.drawable.ic_arrow_back), "Back") } },
+                navigationIcon = {
+                    if (back != null) IconButton(onClick = back) { Icon(painterResource(R.drawable.ic_arrow_back), "Back") }
+                },
                 actions = actions,
             )
         },

@@ -73,7 +73,6 @@ fun FramesScreen(
     accounts: Accounts,
     state: Accounts.State,
     openFrame: (String) -> Unit,
-    openAccounts: () -> Unit,
     addAccount: (PlaneKind) -> Unit,
 ) {
     val context = LocalContext.current
@@ -109,7 +108,7 @@ fun FramesScreen(
                             if (list) "Show as cards" else "Show as a list",
                         )
                     }
-                    AccountMenu(accounts, state, openAccounts, addAccount)
+                    AccountMenu(accounts, state, addAccount)
                 },
             )
         },
@@ -297,7 +296,7 @@ private fun updateWords(app: AppModel, waiting: List<Frame>): String {
 
 /** Which account is showing, a quick switch to another, adding one, and the accounts page. */
 @Composable
-private fun AccountMenu(accounts: Accounts, state: Accounts.State, openAccounts: () -> Unit, addAccount: (PlaneKind) -> Unit) {
+private fun AccountMenu(accounts: Accounts, state: Accounts.State, addAccount: (PlaneKind) -> Unit) {
     var open by remember { mutableStateOf(false) }
     val current = state.current
     Box {
@@ -328,10 +327,6 @@ private fun AccountMenu(accounts: Accounts, state: Accounts.State, openAccounts:
             DropdownMenuItem(text = { Text("Add a self-hosted backend") }, onClick = {
                 open = false
                 addAccount(PlaneKind.BACKEND)
-            })
-            DropdownMenuItem(text = { Text("Accounts") }, onClick = {
-                open = false
-                openAccounts()
             })
         }
     }

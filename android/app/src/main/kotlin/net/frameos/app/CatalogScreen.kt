@@ -150,7 +150,7 @@ class CatalogModel(private val app: AppModel) : ViewModel() {
  * app's CatalogView.
  */
 @Composable
-fun CatalogScreen(app: AppModel, target: FrameModel?, plane: PlaneKind, open: (Screen) -> Unit, back: () -> Unit, installed: () -> Unit) {
+fun CatalogScreen(app: AppModel, target: FrameModel?, plane: PlaneKind, open: (Screen) -> Unit, back: (() -> Unit)?, installed: () -> Unit) {
     val model: CatalogModel = viewModel { CatalogModel(app) }
     var chosen by remember { mutableStateOf<CatalogItem?>(null) }
     val focus = LocalFocusManager.current
@@ -170,11 +170,17 @@ fun CatalogScreen(app: AppModel, target: FrameModel?, plane: PlaneKind, open: (S
             if (target == null) "Scenes" else "Add scene", back,
             onRefresh = { model.load() },
         ) {
-            if (target != null && target.layouts.isEmpty()) {
-                // A frame with no layout yet has "Add layout" here (the SPA's drawer); one with a layout has New layout under Layouts.
+            if (target != null) {
+                // The web drawer's first actions: here only Generate scene (no editor in the app).
                 section("actions") {
-                    LinkRow("Add layout", R.drawable.ic_layout, "Drawn around your scenes, like a bar with the clock") {
-                        open(Screen.FramePart(target.frameId, Screen.Part.LAYOUT_STARTERS))
+                    LinkRow("Generate scene", R.drawable.ic_sparkles, "Open AI chat for this frame") {
+                        open(Screen.Chat(null, target.frameId, generating = true))
+                    }
+                    // A frame with no layout yet has "Add layout" here (the SPA's drawer); one with a layout has New layout under Layouts.
+                    if (target.layouts.isEmpty()) {
+                        LinkRow("Add layout", R.drawable.ic_layout, "Drawn around your scenes, like a bar with the clock") {
+                            open(Screen.FramePart(target.frameId, Screen.Part.LAYOUT_STARTERS))
+                        }
                     }
                 }
             }
