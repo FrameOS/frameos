@@ -4,6 +4,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import mockwebserver3.Dispatcher
@@ -53,17 +54,22 @@ class SignInTest {
         backend.close()
     }
 
+    /** The form scrolls on a phone: each control is brought into view before it is used. */
+    private fun control(text: String) = compose.onNodeWithText(text).performScrollTo()
+
     @Test
     fun signsInToABackend() {
-        compose.onNodeWithText("Sign in to a self-hosted backend").performClick()
-        compose.onNodeWithText("Address").performTextInput("127.0.0.1:${backend.port}")
-        compose.onNodeWithText("Email").performTextInput("owner@example.com")
-        compose.onNodeWithText("Password").performTextInput("hunter22")
-        compose.onNodeWithText("Sign in").performClick()
+        control("Sign in to a self-hosted backend").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Address").fetchSemanticsNodes().isNotEmpty() }
+        // The scheme said: a random port that ends in 443 would be read as https.
+        control("Address").performTextInput("http://127.0.0.1:${backend.port}")
+        control("Email").performTextInput("owner@example.com")
+        control("Password").performTextInput("hunter22")
+        control("Sign in").performClick()
         compose.waitUntil(15_000) {
             compose.onAllNodesWithText("Signed in to 127.0.0.1:${backend.port} as owner@example.com.").fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onNodeWithText("Add a self-hosted backend").performClick()
-        compose.onNodeWithText("Add account").assertExists()
+        control("Add a self-hosted backend").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Add account").fetchSemanticsNodes().isNotEmpty() }
     }
 }

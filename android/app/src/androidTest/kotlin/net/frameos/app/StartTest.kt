@@ -3,6 +3,7 @@ package net.frameos.app
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Before
 import org.junit.Rule
@@ -21,6 +22,7 @@ class StartTest {
     @Test
     fun opens() {
         compose.onNodeWithText("Control your frames, scenes and photos.").assertIsDisplayed()
-        compose.onNodeWithText("Continue with Google").assertIsDisplayed()
+        // Below the fold on a phone: the form scrolls.
+        compose.onNodeWithText("Continue with Google").performScrollTo().assertIsDisplayed()
     }
 }
