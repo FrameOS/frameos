@@ -383,9 +383,10 @@ calls, and it calls no other:
   (true on an ESP32, and in a preview running as one), `fast` (false where
   each change costs a refresh, as on e-paper today: animate, follow a finger
   and show presses only where it is true), `paper` (true on a panel that
-  draws in inks, e-paper: few colors, greys dithered, so draw solid colors
-  there; it says the look, `fast` says the speed) and `color` (false on a
-  black and white or grey panel), which say the frame's panel the same way in `get()`,
+  draws in inks, e-paper: every other shade is dots of them, so nothing small
+  or thin in a grey or a pale color there; it says the look, `fast` says the
+  speed) and `color` (false on a black and white or grey panel: high contrast
+  there, and only there), which say the frame's panel the same way in `get()`,
   `init()`, `onEvent`, a handler and after an `await`, and `batteryPercent`
   (0 to 100) and `wifiRssi` (dBm, null on an ESP32 that is on no network),
   which are undefined wherever the frame cannot tell (a Pi, the preview, an
@@ -1060,6 +1061,21 @@ SVG"; in a JS app, "No image provided"): `svg` (with a `viewBox`), `g`,
   terracotta, ochre, charcoal, warm off-white), and one accent color for the
   key figure. Never put pure primaries side by side or use them as large
   fills. Keep text-to-background contrast high so it survives dithering.
+- Color e-paper (`app.frame.paper` with `app.frame.color` not false) is a color
+  panel. A shade that is no ink prints as dots of ink, which read as that shade
+  from where a frame is looked at, but not in a small letter or a thin line. So
+  there are two kinds of scene:
+  - a picture with a few big words (the weather, a clock, a poster) fills the
+    panel with color, as on a screen: a sky, a ground, shapes with fills,
+    gradients, its words white on the dark or deep parts. Black words and an
+    outline drawing on an empty white page are the look for a panel without
+    color, never for this one.
+  - a page of small text or thin lines (an agenda, a list, a table) is white,
+    every word and line in black or a solid ink (`#ff0000`, `#0000ff`,
+    `#008000`), no grey captions.
+
+  Any hue will do for a ground, by what the scene shows; only a dark blue wants
+  no red in it (`#00124e`, not `#2c3f86`, which gets red speckle).
 
 ## Round panels
 
@@ -1576,8 +1592,9 @@ interface FrameOSApp {
      * opposite, so read app.frame.fast ?? !app.frame.paper). The same in get(), init(), onEvent, a handler
      * and after an await. */
     fast?: boolean;
-    /** Whether the panel draws in inks, as e-paper (and a monochrome OLED) does, with few colors, greys
-     * dithered and nothing faint, so draw solid colors there. It says how the panel looks. Whether a change
+    /** Whether the panel draws in inks, as e-paper (and a monochrome OLED) does: every other shade is dots
+     * of them, so draw nothing small or thin in a grey or a pale color there. With color true it is still a
+     * color panel: a picture keeps its colors. It says how the panel looks. Whether a change
      * costs a refresh is fast, which a fast e-paper would say true with paper true (FrameOS 2026.11.5+;
      * undefined before; until 2026.11.10 it stood for both, and an ESP32 said true on an LCD outside get()). */
     paper?: boolean;

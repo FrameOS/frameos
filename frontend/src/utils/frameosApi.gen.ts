@@ -38,8 +38,9 @@ export const appInterfaceDeclarations = `interface FrameOSApp {
      * opposite, so read app.frame.fast ?? !app.frame.paper). The same in get(), init(), onEvent, a handler
      * and after an await. */
     fast?: boolean;
-    /** Whether the panel draws in inks, as e-paper (and a monochrome OLED) does, with few colors, greys
-     * dithered and nothing faint, so draw solid colors there. It says how the panel looks. Whether a change
+    /** Whether the panel draws in inks, as e-paper (and a monochrome OLED) does: every other shade is dots
+     * of them, so draw nothing small or thin in a grey or a pale color there. With color true it is still a
+     * color panel: a picture keeps its colors. It says how the panel looks. Whether a change
      * costs a refresh is fast, which a fast e-paper would say true with paper true (FrameOS 2026.11.5+;
      * undefined before; until 2026.11.10 it stood for both, and an ESP32 said true on an LCD outside get()). */
     paper?: boolean;
