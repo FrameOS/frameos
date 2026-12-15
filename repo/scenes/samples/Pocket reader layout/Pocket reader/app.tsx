@@ -64,14 +64,14 @@ const STICKY_MAP = [
 // the press to the scene, draws the picture again. `points` is where an arrow
 // key points on the panel unturned (the preset's EMBEDDED_BOARD_KEYS), the one
 // that is `prev` as the board is held first; `menu` is a Home key, where there
-// is one, and `hidden` how many rows of the glass its case covers at the top,
-// held that way. Another board is another entry, and its id in
+// is one, and `hidden` how many rows at the top to leave blank, held that way, for a
+// case that covers the first of them. Another board is another entry, and its id in
 // `settings.devices`.
 const BOARDS = [
   // Seeed prints AI on the Action key, and AI stays its label in the event map.
   { action: 'AI', actionName: 'Action', points: { UP: [-1, 0], DOWN: [1, 0] } },
   // The XTEINK X4 Pro: the page keys on its long sides, the Home pad under the glass.
-  { action: 'POWER', actionName: 'Power', points: { LEFT: [0, 1], RIGHT: [0, -1] }, menu: 'HOME', hidden: 2 },
+  { action: 'POWER', actionName: 'Power', points: { LEFT: [0, 1], RIGHT: [0, -1] }, menu: 'HOME', hidden: 4 },
 ]
 // The board it runs on: the one whose keys the frame's event map names, else
 // the Sticky (a map that names none, the preview).
@@ -97,7 +97,7 @@ function roleOf(board, label, rotate) {
   return (Math.abs(x) >= Math.abs(y) ? x > 0 : y > 0) ? 'next' : 'prev'
 }
 const turnOf = (frame) => ((Number(frame.rotate) || 0) % 360 + 360) % 360
-// The rows at the top nobody sees, left blank over the bar and the home screen.
+// The rows left blank over the bar and the home screen.
 const hiddenTop = (frame) => (turnOf(frame) === 270 && boardOf(eventMap(frame)).hidden) || 0
 
 // What the frame's event map makes of a key, in a word. Under an arrow that
