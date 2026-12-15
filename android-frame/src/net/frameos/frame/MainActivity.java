@@ -208,6 +208,7 @@ public class MainActivity extends Activity {
     // nothing else may start.
     private volatile boolean startPending;
     private volatile Process runtime;
+    private int densityDpi;                // the display's, as the runtime was told it
     // What the frame is doing before its runtime exists: "" when there is one.
     private volatile boolean provisioning;
     private volatile String provisionStatus = "";
@@ -261,6 +262,7 @@ public class MainActivity extends Activity {
         ensureInput();
         openFrameMemory();
         if (frameFd >= 0) new Thread(this::serveShm, "frame-shm").start();
+        densityDpi = getResources().getConfiguration().densityDpi;
         startRuntime();
         new Thread(this::watchRuntime, "frame-watchdog").start();
         new Thread(this::readLoop, "frame-read").start();
@@ -363,6 +365,9 @@ public class MainActivity extends Activity {
         // /tmp does not exist on Android, and the runtime's temp files
         // (spools, image decodes) live on the app's own storage.
         pb.environment().put("TMPDIR", new File(files, "tmp").getPath());
+        // What Android draws at, its owner's display size included: the
+        // runtime's automatic scale follows it (frameos/render_scale.nim).
+        pb.environment().put("FRAMEOS_DISPLAY_SCALE", String.valueOf(getResources().getDisplayMetrics().density));
         // OpenSSL is loaded at run time by soname, and the cloud key's
         // Ed25519 dlopens libcrypto by path: both travel in the APK's
         // lib/<abi>/ and are unpacked by the installer.
@@ -668,6 +673,14 @@ public class MainActivity extends Activity {
         if (sensorManager != null && gravitySensor != null) {
             sensorManager.registerListener(gravityListener, gravitySensor, SensorManager.SENSOR_DELAY_GAME);
         }
+    }
+
+    /** Android's display size was changed: the runtime reads it as it starts. */
+    @Override public void onConfigurationChanged(android.content.res.Configuration next) {
+        super.onConfigurationChanged(next);
+        if (next.densityDpi == densityDpi) return;
+        densityDpi = next.densityDpi;
+        startRuntime();
     }
 
     /** Android's bars come back with a dialog, another app or a key: away again with the focus. */
@@ -1366,7 +1379,9 @@ public class MainActivity extends Activity {
 
     // ------------------------------------------------------------ the scenes
 
-    void openScenePicker() { sheet.showOver(new ScenePicker(this)); }
+    void openScenePicker() { sheet.showOver(new ScenePicker(this, false)); }
+
+    void openLayoutPicker() { sheet.showOver(new ScenePicker(this, true)); }
 
     /** The page over the settings goes, and the settings are read again. */
     void closeOver() {
@@ -1418,10 +1433,12 @@ public class MainActivity extends Activity {
 
     /**
      * Installs the scenes off the UI thread and then shows them: one by
-     * itself, several as the runtime's own list of every scene. `progress` and
-     * `failed` are called on the UI thread.
+     * itself, several as the runtime's own list of every scene. `wear`, one
+     * of them or null, is the layout they are shown in. `progress` and `failed`
+     * are called on the UI thread.
      */
-    void installScenes(SceneStore.FrameState frame, List<SceneStore.Scene> picks, Say progress, Say failed) {
+    void installScenes(SceneStore.FrameState frame, List<SceneStore.Scene> picks, SceneStore.Scene wear,
+                       Say progress, Say failed) {
         // Two at once would each save the frame's scenes without the other's.
         if (installing) {
             failed.say("The scenes picked before are still being installed.");
@@ -1430,15 +1447,17 @@ public class MainActivity extends Activity {
         installing = true;
         new Thread(() -> {
             try {
-                SceneStore.Installed installed = SceneStore.install(this, frame, picks,
+                SceneStore.Installed installed = SceneStore.install(this, frame, picks, wear,
                         (done, total) -> runOnUiThread(() -> progress.say(done < total
                                 ? "Downloading " + (done + 1) + " of " + total + "..."
                                 : "Installing...")));
                 Log.i(TAG, "installed " + installed.sceneIds.size() + " scenes, " + installed.failed + " failed");
                 // The first one picked, and for several the list over it: what
                 // the runtime would start with by itself is any of them.
-                postFrame("/event/setCurrentScene",
-                        new JSONObject().put("sceneId", installed.sceneIds.get(0)).toString());
+                if (!installed.sceneIds.isEmpty()) {
+                    postFrame("/event/setCurrentScene",
+                            new JSONObject().put("sceneId", installed.sceneIds.get(0)).toString());
+                }
                 if (installed.sceneIds.size() > 1) postFrame("/event/sceneSwitcher", "{}");
                 runOnUiThread(() -> {
                     installing = false;
@@ -1460,6 +1479,21 @@ public class MainActivity extends Activity {
                 });
             }
         }, "frame-install").start();
+    }
+
+    /** A layout the frame has, or none, around every scene; then the picture, to see it. */
+    void wearLayout(String layoutId, Say failed) {
+        new Thread(() -> {
+            String problem = null;
+            try {
+                SceneStore.wear(this, layoutId);
+            } catch (Exception e) {
+                Log.w(TAG, "layout: " + e);
+                problem = "The layout could not be changed. Try again.";
+            }
+            final String why = problem;
+            runOnUiThread(() -> { if (why == null) hidePanel(); else failed.say(why); });
+        }, "frame-action").start();
     }
 
     /** Closes the sheet on the runtime's list of every scene (docs/scene-switcher.md). */
@@ -1897,7 +1931,7 @@ public class MainActivity extends Activity {
      * admin login itself failed, which is what a runtime still starting looks
      * like: the caller has its own retry.
      */
-    private int postFrame(String suffix, String body) throws Exception {
+    int postFrame(String suffix, String body) throws Exception {
         String cookie = session();
         if (cookie == null) return 0;
         String id = frameId();

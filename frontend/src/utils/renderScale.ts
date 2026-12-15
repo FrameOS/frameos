@@ -19,7 +19,8 @@ import type { StateField } from '../types'
  *   scenes are made on) to the nearest whole number, never below 1 and never
  *   leaving a layout under 576 px on the shorter edge; 1 for a panel of
  *   unknown size. HDMI is the largest whole number that leaves 1080 px, and
- *   no panel (web_only) is 1. Whole numbers keep lines and box edges on
+ *   no panel (web_only) is 1. An Android frame follows Android's own display
+ *   size, which only the frame knows: here it is the room alone. Whole numbers keep lines and box edges on
  *   pixels; a fraction stays the owner's to set.
  *
  * The runtime applies the same rules (`frameos/src/frameos/render_scale.nim`);
@@ -30,6 +31,7 @@ export const RENDER_SCALE_ROLE = 'renderScale'
 export const RENDER_SCALE_LABEL = 'Scale'
 export const MAX_RENDER_SCALE = 4
 const HDMI_DEVICE = 'framebuffer'
+const ANDROID_DEVICE = 'android.frame'
 /** A frame that draws for nobody: no panel to fit. */
 const NO_PANEL = 'web_only'
 /** The density a scene's pixels are drawn at as made: the 7" to 7.5" 800x480 panels. */
@@ -84,6 +86,9 @@ export function autoRenderScale(width: number, height: number, device?: string |
   if (device === HDMI_DEVICE) {
     return Math.min(MAX_RENDER_SCALE, Math.max(1, Math.floor(edge / HDMI_ROOM)))
   }
+  if (device === ANDROID_DEVICE) {
+    return Math.min(MAX_RENDER_SCALE, Math.max(1, Math.floor(edge / MIN_LAYOUT_EDGE)))
+  }
   const inches = panelInches(device)
   if (!(inches > 0)) {
     return 1
@@ -121,6 +126,9 @@ function knownSize(value: unknown): number | null {
 
 /** "Automatic (2× on this panel)", or just "Automatic" when the panel's size is unknown. */
 export function automaticRenderScaleLabel(width: unknown, height: unknown, device?: string | null): string {
+  if (device === ANDROID_DEVICE) {
+    return "Automatic (Android's display size)"
+  }
   const w = knownSize(width)
   const h = knownSize(height)
   return w !== null && h !== null

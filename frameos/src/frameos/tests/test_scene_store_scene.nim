@@ -505,6 +505,29 @@ suite "the Scene store scene":
     # Put on from inside a render, it is worn from the next pass: the store
     # asks for one, or it wore it only once something else drew.
     check "render" in sent
+    # Kept on a frame with a plane, the plane puts it around every scene, so
+    # the frame's own choice goes back to each scene's. With no plane nobody
+    # does: the choice stays, and the layout itself is never the scene shown.
+    for alone in [false, true]:
+      facts["removeAny"] = %alone
+      chooseLayout("layout-top-bar")
+      scene.state["spot"] = %*{"page": 1, "detail": detail, "tried": {"store": detail["id"].getStr(), "before": ""}}
+      discard draw(scene, config, "layout-keep")
+      var kept = false
+      # Keep stands left of Discard, so it is the first of the two a tap finds.
+      for x in countup(420, 780, 20):
+        for y in countup(BelowHeader, 470, 10):
+          if not kept:
+            asked = @[]
+            scene.tap(x, y)
+            kept = asked.len > 0 and asked[0][1] == "install"
+            if kept: check asked[0][2]{"show"}.getBool() == not alone
+      check kept
+      check chosenLayout() == (if alone: "layout-top-bar" else: "")
+    facts["removeAny"] = %false
+    chooseLayout("layout-top-bar")
+    scene.state["spot"] = %*{"page": 1, "detail": detail, "tried": {"store": detail["id"].getStr(), "before": ""}}
+    discard draw(scene, config, "layout-tried")
     # Discard drops the preview and gives the frame back what it wore.
     var discarded = false
     for (action, _) in tapAll():

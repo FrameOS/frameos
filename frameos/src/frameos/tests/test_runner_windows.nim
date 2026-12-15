@@ -13,7 +13,7 @@ import ../scenes
 import ../types
 import ../channels
 from ../events import SceneSettingsId, SceneSwitcherId, settingsWindowId
-from ../layout_choice import layoutListing
+from ../layout_choice import layoutListing, askForLayout, chooseLayout
 import system/sceneSettings/scene as sceneSettings
 from ../scene_switcher_linux import installSceneSwitcherHooks
 import ./repo_scenes
@@ -248,10 +248,14 @@ suite "windows on the Pi's runner":
       updateUploadedScenes(initTable[SceneId, ExportedInterpretedScene]())
 
 
-proc desktopRunner(layoutFile, layoutId: string, ids: seq[SceneId], layoutState: JsonNode = nil): RunnerThread =
+proc desktopRunner(layoutFile, layoutId: string, ids: seq[SceneId], layoutState: JsonNode = nil,
+    beside = ""): RunnerThread =
   ## A Pi's runner with the sample `layoutFile` around `ids`, the first one
-  ## showing, the way the tests above start one.
+  ## showing, the way the tests above start one. `beside`: another layout's
+  ## sample, on the frame and worn by nobody.
   var scenes = %*[repoScenes(Samples / layoutFile / "scenes.json")[0]]
+  if beside.len > 0:
+    scenes.add repoScenes(Samples / beside / "scenes.json")[0]
   for i, id in ids:
     let scene = panel(id.string, ["#ff0000", "#00ff00", "#0000ff"][i mod 3], layoutId)
     if not layoutState.isNil:
@@ -508,4 +512,39 @@ suite "closing a window on a desktop opens nothing else":
       waitFor renderLoop
       waitFor messageLoop
     finally:
+      updateUploadedScenes(initTable[SceneId, ExportedInterpretedScene]())
+
+  test "another layout chosen at a reload opens no window for a built-in scene that is gone":
+    # A layout picked in the Android app's settings: the built-in scenes go
+    # with the reload, the frame's own start again in the new desktop's windows.
+    let sceneA = "tests/windows/reload-a".SceneId
+    let sceneB = "tests/windows/reload-b".SceneId
+    let runnerThread = desktopRunner("Windows 98 layout", "layout-windows-98", @[sceneA, sceneB],
+      beside = "BeOS layout")
+    try:
+      let renderLoop = runnerThread.startRenderLoop(maxCycles = 300)
+      let messageLoop = runnerThread.startMessageLoop(maxIterations = 6000)
+      proc worn(): FrameScene =
+        let shown = runnerThread.scenes.getOrDefault(runnerThread.currentSceneId, nil)
+        if not shown.isNil: result = shown.wornLayout
+      proc open(): seq[string] =
+        if not worn().isNil:
+          for id in worn().state{"openScenes"}.getElems(): result.add id.getStr()
+      check waitUntil(proc(): bool = sceneA.string in open())
+      check worn().id.string == "layout-windows-98"
+      sendEvent("setCurrentScene", %*{"sceneId": sceneB.string}, eoScene)
+      check waitUntil(proc(): bool = sceneB.string in open())
+      sendEvent("sceneSettings", %*{"page": "frame"}, eoHttpAdmin)
+      check waitUntil(proc(): bool = SceneSettingsId in open())
+      askForLayout("layout-beos")
+      sendEvent("reload", newJObject(), eoSystem)
+      check waitUntil(proc(): bool = not worn().isNil and worn().id.string == "layout-beos" and sceneB.string in open())
+      check sceneA.string in open()
+      check SceneSettingsId notin open()
+      runnerThread.stopMessageLoop = true
+      runnerThread.stopRenderLoop = true
+      waitFor renderLoop
+      waitFor messageLoop
+    finally:
+      chooseLayout("")
       updateUploadedScenes(initTable[SceneId, ExportedInterpretedScene]())

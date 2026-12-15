@@ -4,6 +4,7 @@ import zippy
 
 import ../../channels
 import ../../config
+import ../../layout_choice
 import ../../scenes
 import ../rate_limit
 import ../settings_apply
@@ -438,6 +439,46 @@ suite "frame api route behavior":
         body = $(%*{"assets_path": "/home/pi/elsewhere"}))
       check other.status == 400
     finally:
+      if hadConfigEnv: putEnv("FRAMEOS_CONFIG", oldConfigEnv) else: delEnv("FRAMEOS_CONFIG")
+      removeDir(tempRoot)
+
+  test "a save chooses the layout every scene wears, for the runner to take at its reload":
+    drainEventChannel()
+    let tempRoot = getTempDir() / "frameos-frame-api-layout"
+    createDir(tempRoot)
+    let configPath = tempRoot / "frame.json"
+    writeFile(configPath, "{}")
+    let hadConfigEnv = existsEnv("FRAMEOS_CONFIG")
+    let oldConfigEnv = if hadConfigEnv: getEnv("FRAMEOS_CONFIG") else: ""
+    try:
+      putEnv("FRAMEOS_CONFIG", configPath)
+      var config = defaultFrameConfig()
+      config.frameAdminAuth = %*{"enabled": true, "user": "admin", "pass": "secret"}
+      configureServerState(config)
+      let login = httpRequest(server.port, "POST", "/api/admin/login",
+        headers = [("Content-Type", "application/json")],
+        body = $(%*{"username": "admin", "password": "secret"}))
+      let headers = [("Content-Type", "application/json"), ("Cookie", adminCookieFrom(login))]
+      let save = httpRequest(server.port, "POST", "/api/frames/1", headers = headers,
+        body = $(%*{"layout_choice": "layout-98"}))
+      check save.status == 200
+      check parseJson(save.body)["apply"]["runtime"].getStr() == "reload"
+      let (received, event) = eventChannel.tryRecv()
+      check received and event[1] == "reload"
+      # Said back at once, and written into no setting.
+      let frame = httpRequest(server.port, "GET", "/api/frames/1", headers = headers)
+      check parseJson(frame.body)["frame"]["layout_choice"].getStr() == "layout-98"
+      check "layout_choice" notin readFile(configPath)
+      chooseLayout("")
+      takeAskedLayout()
+      check chosenLayout() == "layout-98"
+      # Once: a later reload keeps what was chosen on the frame since.
+      chooseLayout("none")
+      takeAskedLayout()
+      check chosenLayout() == "none"
+      check layoutChoiceTold() == "none"
+    finally:
+      chooseLayout("")
       if hadConfigEnv: putEnv("FRAMEOS_CONFIG", oldConfigEnv) else: delEnv("FRAMEOS_CONFIG")
       removeDir(tempRoot)
 

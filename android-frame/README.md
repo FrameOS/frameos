@@ -17,7 +17,7 @@ No WebView, no libraries, one Activity.
 - `src/net/frameos/frame/Sheet.java` — what holds the settings and the pages
   that open over them, turned as the picture is (and so is the corner).
 - `src/net/frameos/frame/ScenePicker.java`, `SceneStore.java` — the scene
-  store's scenes to tick, and the install of the ones picked.
+  store's scenes to tick, or its layouts to pick one of, and the install.
 - `src/net/frameos/frame/CloudLink.java` — the code and QR that link the frame
   to FrameOS Cloud.
 - `src/net/frameos/frame/Ui.java` — the rows, buttons and colors they share.

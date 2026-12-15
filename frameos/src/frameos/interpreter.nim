@@ -765,13 +765,24 @@ proc keepOpenScenes(layout: FrameScene) =
         if not value.isNil:
           carriedOpen[key] = copy(value)
 
-proc carryLayoutState*(scene: FrameScene) =
+proc carryLayoutState*(scene: FrameScene, builtInsGo = false) =
   ## Before a host drops its scenes: the state of the layout `scene` wears
-  ## (or a parked layout, given as `scene`), for the next one.
+  ## (or a parked layout, given as `scene`), for the next one. `builtInsGo`:
+  ## the built-in scenes go too and none starts again by itself (a Pi's
+  ## runner), so another layout is not handed them to open: their windows had
+  ## nothing in them. The same one knows its own and closes them.
   let layout = if scene.isNil: nil elif scene.wornLayout.isNil: scene else: scene.wornLayout
   if not layout.isNil and not layout.state.isNil and layout.state.kind == JObject:
     carried = (layout.id.string, copy(layout.state))
     keepOpenScenes(layout)
+    if builtInsGo:
+      let open = layout.state{"openScenes"}
+      if not open.isNil and open.kind == JArray:
+        let own = newJArray()
+        for id in open.elems:
+          if not id.getStr().startsWith("system/"):
+            own.add id
+        carriedOpen["openScenes"] = own
 
 proc startLayout(owner: FrameScene, layoutId: string, ownId: string, ownState: JsonNode): FrameScene =
   ## The layout `owner` wears, made: what the install set for it, under what

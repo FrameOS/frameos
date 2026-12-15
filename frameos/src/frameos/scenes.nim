@@ -692,9 +692,18 @@ proc setPersistedStateFromPayload*(sceneId: SceneId, payload: JsonNode) =
     persistedState[key] = copy(payload[key])
   writeTextFile(&"{SCENE_STATE_JSON_FOLDER}/scene-{sanitizePathString(sceneId.string)}.json", $persistedState)
 
+proc loadPersistedState*(sceneId: SceneId): JsonNode
+
 proc readLayoutState(id: string): JsonNode {.nimcall, gcsafe.} =
+  ## Off the disk the first time: nothing else reads the frame's own layout
+  ## choice, which is no scene's state, and a layout's may be asked for before
+  ## it runs. Kept in memory alone, both were gone after a restart.
   {.cast(gcsafe).}:
-    if lastPersistedStates.hasKey(id):
+    if not lastPersistedStates.hasKey(id):
+      discard loadPersistedState(id.SceneId)
+      if not lastPersistedStates.hasKey(id):
+        lastPersistedStates[id] = newJObject() # none: looked for once
+    if lastPersistedStates[id].len > 0:
       result = lastPersistedStates[id]
 
 proc writeLayoutState(id: string, state: JsonNode) {.nimcall, gcsafe.} =
@@ -829,7 +838,6 @@ when defined(testing):
       exportedScenesGeneration = 1
       retiredExportedScenes = @[]
 
-proc loadPersistedState*(sceneId: SceneId): JsonNode
 
 # State persistence runs from the render loop; a full SD card must degrade to
 # in-memory state, not crash the runner thread. Log failures at most once a

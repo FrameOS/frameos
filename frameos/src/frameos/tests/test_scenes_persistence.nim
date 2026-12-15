@@ -1,6 +1,7 @@
 import std/[json, options, os, tables, unittest]
 
 import ../interpreter
+import ../layout_choice
 import ../scenes
 import ../types
 
@@ -51,6 +52,21 @@ suite "scene persistence helpers":
     check persisted["count"].getInt() == 1
     check persisted["name"].getStr() == "alpha"
     check persisted["enabled"].getBool()
+
+  test "the layout chosen on the frame, and its settings, are read off the disk after a restart":
+    # Written by the process before this one: no scene of these ids ran here.
+    let files = [persistedPath("frame-layout".SceneId), persistedPath("tests/layout-kept".SceneId)]
+    let backups = [backupFile(files[0]), backupFile(files[1])]
+    writeFile(files[0], $(%*{"active": "tests/layout-kept"}))
+    writeFile(files[1], $(%*{"height": 64}))
+    try:
+      check chosenLayout() == "tests/layout-kept"
+      check layoutChoiceTold() == "tests/layout-kept"
+      check savedLayoutState("tests/layout-kept") == %*{"height": 64}
+      check savedLayoutState("tests/layout-never-set").isNil
+    finally:
+      chooseLayout("")
+      for i in 0 .. 1: restoreFile(files[i], backups[i])
 
   test "interpreted scenes persist only fields marked for disk":
     let sceneInputs = parseInterpretedSceneInputs($(%*[

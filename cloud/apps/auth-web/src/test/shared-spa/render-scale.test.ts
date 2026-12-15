@@ -71,6 +71,11 @@ describe("the Scale selects", () => {
       { label: "3×", value: "3" },
       { label: "4×", value: "4" },
     ]);
+    // What an Android frame's is, Android says on the frame alone.
+    expect(frameRenderScaleOptions(2560, 1600, "android.frame")[0]).toEqual({
+      label: "Automatic (Android's display size)",
+      value: "0",
+    });
     // A scale set through the API stays selectable as itself.
     expect(frameRenderScaleOptions(800, 480, "waveshare.EPD_3in97", 1.75).map((option) => option.value)).toEqual([
       "0", "0.25", "0.5", "0.75", "1", "1.25", "1.5", "1.75", "2", "2.5", "3", "4",
