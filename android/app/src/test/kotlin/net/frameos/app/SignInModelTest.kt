@@ -178,14 +178,17 @@ class SignInModelTest {
         assertNull(returns.value)
     }
 
+    /** One that answers another request (a confirmation of the cloud's sudo mode waits too) is left for it. */
     @Test
-    fun `a way back for another request is refused`() {
+    fun `a way back for another request is not taken`() {
         val saved = SavedStateHandle()
         val model = model(saved)
         model.cloudAddress = "http://$address"
         model.startWebSignIn(null)
-        returns.value = WebSignInReturn.Came("frameos://sign-in?code=c&state=someone-else")
-        assertEquals("The sign-in came back for another request. Try again.", model.settled().error)
+        val stray = WebSignInReturn.Came("frameos://sign-in?code=c&state=someone-else")
+        returns.value = stray
+        assertNull(model.settled().error)
         assertFalse(model.signedIn)
+        assertEquals(stray, returns.value)
     }
 }

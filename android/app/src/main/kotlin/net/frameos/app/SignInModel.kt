@@ -73,10 +73,11 @@ class SignInModel(
     init {
         viewModelScope.launch {
             webReturns.collect { returned ->
-                // Taken by the screen that has a web sign-in in flight, and by it alone.
-                if (returned != null && pendingWebSignIn() != null && webReturns.compareAndSet(returned, null)) {
-                    webSignInReturned(returned)
-                }
+                // Taken by the screen whose web sign-in it answers, and by it alone
+                // (a confirmation of the cloud's sudo mode waits for one too: AppModel).
+                val request = pendingWebSignIn() ?: return@collect
+                val mine = returned !is WebSignInReturn.Came || request.answers(returned.callback)
+                if (returned != null && mine && webReturns.compareAndSet(returned, null)) webSignInReturned(returned)
             }
         }
     }

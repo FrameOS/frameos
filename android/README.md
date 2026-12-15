@@ -2,8 +2,8 @@
 
 A native Android app (Kotlin, Jetpack Compose, Android 8 and up) for FrameOS
 Cloud and self-hosted FrameOS backends. It is being built: the kit under it is
-whole, it signs in to both planes, and its frames, scenes and photos screens
-come next. What it is to do, where it stands and
+whole, it signs in to both planes and shows their frames; its scenes and
+photos screens come next. What it is to do, where it stands and
 how it stays in step with the web workspace and the iOS app:
 `docs/android-app.md` and `docs/mobile-apps.md`.
 

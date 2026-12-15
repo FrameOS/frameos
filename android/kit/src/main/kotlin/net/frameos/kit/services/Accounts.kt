@@ -24,6 +24,8 @@ class Accounts(prefs: KeyValueStore, private val host: KitHost) {
         val current: Account? = null,
         /** The plane said this account's sign-in is no longer good, and it was let go. */
         val signedOut: Account? = null,
+        /** Moves when an account's client is replaced ([adopt]): what holds the old one (a live socket) starts again. */
+        val sessions: Int = 0,
     )
 
     private val list = AccountList(prefs)
@@ -65,6 +67,21 @@ class Accounts(prefs: KeyValueStore, private val host: KitHost) {
             State(now.accounts - same.toSet() + account, account, signedOut = null)
         }
         save()
+    }
+
+    /**
+     * A fresher session for an account already kept (confirmed through the
+     * web, the cloud's sudo mode): it replaces the old one, which is retired
+     * first and then signed out on the cloud.
+     */
+    suspend fun adopt(signedIn: SignedIn) {
+        val account = signedIn.account
+        val old = clients[account.id]
+        old?.retire()
+        watch(signedIn.client)
+        clients[account.id] = signedIn.client
+        state.update { it.copy(sessions = it.sessions + 1) }
+        if (old != null && old !== signedIn.client) auth.endCloudSession(old)
     }
 
     fun activate(account: Account) {

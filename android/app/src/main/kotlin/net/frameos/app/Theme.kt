@@ -16,6 +16,15 @@ object Brand {
     val gold = Color(0xFFC8A247)
 }
 
+/** A frame's state at a glance (the iOS app's StatusDot and tags). */
+object StatusColors {
+    val good = Color(0xFF2E9D4E)
+    val busy = Color(0xFF2F74D0)
+    val warn = Color(0xFFE08A1E)
+    val bad = Color(0xFFD13C34)
+    val idle = Color(0xFF8A8F98)
+}
+
 @Composable
 fun FrameOsTheme(content: @Composable () -> Unit) {
     val background = colorResource(R.color.background)

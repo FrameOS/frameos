@@ -15,13 +15,40 @@ and no signing key.
 
 1. The project, the kit with every corpus passing, CI. **Done.**
 2. Sign-in and accounts on both planes ("Signing in", below). **Done.**
-3. Frames: the list, a frame's page, live updates, FrameOS updates.
+3. Frames: the list, a frame's page, live updates, FrameOS updates. **Done.**
 4. Scenes, layouts, frame settings, logs and files.
 5. Photos, the AI chat, the app's settings, deleting an account.
 6. A tour that photographs every screen, the Play listing, a release job.
 
-Until 3 a signed-in app shows its accounts: which one is shown, the others,
-adding and signing out.
+Until 4 a scene on a frame's page has Activate and nothing more (its form,
+Remove, Update and the API keys are the scene sheet), and the page has no
+Settings, Schedule, Button actions, Files, Logs or Metrics.
+
+## Frames
+
+The frames list (`FramesScreen.kt`) and a frame's page (`FrameScreen.kt`,
+its state `FrameModel.kt`) are the iOS app's, word for word, and decide
+nothing of their own: the groups, the status words, the deploy bar, what a
+frame can update to and the update's words are the kit's contracts, pinned
+to the SPA by the corpora. What the screens share is `AppModel.kt`: the
+account's frames, the releases, the notices and the cloud's "Confirm it is
+you".
+
+- **Live while in front.** The plane's socket (`liveUpdates`) runs from the
+  activity's start to its stop (`LifecycleStartEffect`), with the list polled
+  every 15 s while it is down and every minute while it is up, as the SPA
+  and the iOS app do. A frame row patch is merged by id; a `render:done`
+  moves the frame's picture.
+- **An action outlives its page.** It runs in `AppModel`'s scope, so leaving
+  the page does not cancel a Reboot half sent; its tile spins until it ends.
+- **Confirm it is you** (the cloud's sudo mode: deleting a frame, confirming
+  one) is a sheet with the code or the password, or the web's sign-in for an
+  account with neither. The web's way back adopts the fresh session
+  (`Accounts.adopt`): the old client is retired before its session is ended,
+  so its answer writes nothing over the new one (the iOS app's #1344, held
+  by the kit's `AccountsTest`).
+- **Navigation** is Navigation 3: a back stack of `Screen`s, saved as text,
+  each page's model dropped with the page.
 
 ## Signing in
 
@@ -93,9 +120,11 @@ with a key of the Android Keystore that never leaves the phone
 ## Checks
 
 `./gradlew :kit:test` replays the corpora and runs the account book;
-`:app:testDebugUnitTest` the sign-in screen's model against a stand-in plane;
+`:app:testDebugUnitTest` the sign-in screen's, the app's and a frame page's
+models against a stand-in plane;
 `:app:assembleDebug` and `:app:lintDebug` build the app and lint it, warnings
 as errors. On a device (`bin/ui-test`): the app opens, the encrypted store,
-and a whole sign-in to a backend through the screen. The **Android
+and a backend through the screens: signing in, its frame on the list, the
+frame's page and Activate, the accounts. The **Android
 app** workflow (`.github/workflows/android.yml`) runs them on every change to
 `android/`, a corpus, a contract or an SPA file the kit's tests read.

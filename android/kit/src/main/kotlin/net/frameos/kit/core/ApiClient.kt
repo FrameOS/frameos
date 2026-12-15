@@ -86,6 +86,25 @@ class ApiClient(val account: Account, credentials: AccountCredentials, val host:
     @Volatile
     var onUnauthorized: (() -> Unit)? = null
 
+    /**
+     * Replaced by a client with a fresher session for the same account
+     * ([retire]): whatever it still does writes nothing to the store, where
+     * the fresh session's credentials now are.
+     */
+    @Volatile
+    var retired: Boolean = false
+        private set
+
+    /**
+     * Let go of the store and of sign-outs. A request still out, or the end
+     * of this client's own session on the plane, must not write its cookies
+     * over the session that replaced it (the iOS app's #1344).
+     */
+    fun retire() {
+        retired = true
+        onUnauthorized = null
+    }
+
     val kind: PlaneKind get() = account.kind
 
     val currentCredentials: AccountCredentials get() = synchronized(lock) { credentials }
@@ -93,7 +112,7 @@ class ApiClient(val account: Account, credentials: AccountCredentials, val host:
     fun updateCredentials(change: (AccountCredentials) -> AccountCredentials) {
         synchronized(lock) {
             credentials = change(credentials)
-            credentials.save(host.secrets, account.id)
+            if (!retired) credentials.save(host.secrets, account.id)
         }
     }
 
@@ -288,7 +307,7 @@ class ApiClient(val account: Account, credentials: AccountCredentials, val host:
         synchronized(lock) {
             if (current.toSet() == credentials.cookies.toSet()) return
             credentials = credentials.copy(cookies = current)
-            credentials.save(host.secrets, account.id)
+            if (!retired) credentials.save(host.secrets, account.id)
         }
     }
 
