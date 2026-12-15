@@ -2557,6 +2557,8 @@ static void http_connect_reason(const char *url, esp_err_t err, char *buf, size_
         snprintf(buf, len, "No Wi-Fi connection, could not reach %s", host);
     } else if (err == ESP_ERR_HTTP_EAGAIN || err == ESP_ERR_TIMEOUT) {
         snprintf(buf, len, "%s did not answer in time", host);
+    } else if (err == ESP_ERR_MBEDTLS_SSL_HANDSHAKE_FAILED) {
+        snprintf(buf, len, "This frame does not trust the certificate of %s", host);
     } else {
         snprintf(buf, len, "Could not connect to %s", host);
     }
@@ -2979,6 +2981,16 @@ uint32_t fos_nim_http_connect_retries(void)
     return s_http_connect_retries;
 }
 
+/* Whether the connect failed on the server's certificate: from a CA that is
+ * not in the bundle (mbedTLS makes a fatal error of the bundle's refusal), or
+ * run out. A second later it is the same certificate. */
+static bool http_certificate_refused(esp_http_client_handle_t client)
+{
+    int code = 0; /* mbedTLS's, positive */
+    (void)esp_http_client_get_and_clear_last_tls_error(client, &code, NULL);
+    return code == -MBEDTLS_ERR_X509_FATAL_ERROR || code == -MBEDTLS_ERR_X509_CERT_VERIFY_FAILED;
+}
+
 static esp_err_t http_open_with_retry(esp_http_client_handle_t client, size_t body_len,
                                       const char *log_url)
 {
@@ -2989,6 +3001,9 @@ static esp_err_t http_open_with_retry(esp_http_client_handle_t client, size_t bo
         esp_http_client_close(client);
         started_us = esp_timer_get_time();
         err = esp_http_client_open(client, body_len);
+    }
+    if (err == ESP_ERR_HTTP_CONNECT && http_certificate_refused(client)) {
+        return ESP_ERR_MBEDTLS_SSL_HANDSHAKE_FAILED;
     }
     if (err == ESP_ERR_HTTP_CONNECT &&
         esp_timer_get_time() - started_us < HTTP_FAST_CONNECT_FAIL_US) {

@@ -125,9 +125,12 @@ CONFIG_ESP32S3_INSTRUCTION_CACHE_32KB=y
 # The "common" bundle (43 roots: ISRG/Let's Encrypt, DigiCert, Amazon, Google,
 # GlobalSign, Sectigo, GoDaddy, IdenTrust, ...) covers every public CA our
 # endpoints use and is ~45KB smaller than the full bundle. Private CAs were
-# never in the full bundle either.
+# never in the full bundle either. A public CA that is not in it and that a
+# scene needs goes in extra_ca_roots.pem.
 CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y
 CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_CMN=y
+CONFIG_MBEDTLS_CUSTOM_CERTIFICATE_BUNDLE=y
+CONFIG_MBEDTLS_CUSTOM_CERTIFICATE_BUNDLE_PATH="extra_ca_roots.pem"
 # A certificate's validity dates are checked: one that ran out is refused, so
 # a leaked key ages out with it. What a frame without the time does is
 # main/fos_tls_dates.h (it still reaches its plane), told to mbedTLS by

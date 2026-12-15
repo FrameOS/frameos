@@ -337,7 +337,11 @@ export function stepDownload(job, limits) {
     if (job.offset === 0 && job.u + 1 < job.urls.length) return { ...job, u: job.u + 1, retries: 0, total: null, lastError: error }
     return null
   }
+  // A server that is not reached at all (down, or with a certificate the frame
+  // does not trust) is not asked again while there is another.
   const retry = (error) => {
+    const other = /could not connect|certificate/i.test(String(error)) && nextUrl(error)
+    if (other) return other
     const retries = (job.retries || 0) + 1
     if (retries >= 3) return nextUrl(error) || fail(plain(error))
     return { ...job, retries, lastError: plain(error) }

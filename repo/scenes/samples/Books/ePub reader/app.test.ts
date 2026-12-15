@@ -93,6 +93,19 @@ describe('catalogs', () => {
     expect(job.state).toBe('done')
     expect(asked).toEqual(['https://down.example/b.epub bytes=0-1023', 'https://up.example/b.epub bytes=0-1023'])
   })
+  it('asks a server it cannot reach once while there is another, and the last one three times', () => {
+    const asked = []
+    mock.httpRequest((url) => {
+      asked.push(new URL(url).hostname)
+      return url.includes('untrusted')
+        ? { status: 0, error: 'This frame does not trust the certificate of untrusted.example' }
+        : { status: 0, error: 'Could not connect to gone.example' }
+    })
+    let job = startDownload({ title: 'T', urls: ['https://untrusted.example/b.epub', 'https://gone.example/b.epub'] }, 'Books/T.epub', 0)
+    for (let i = 0; i < 9 && job.state === 'busy'; i++) job = stepDownload(job, { chunk: 1024, maxBytes: 1 << 20 })
+    expect(asked).toEqual(['untrusted.example', 'gone.example', 'gone.example', 'gone.example'])
+    expect(job).toMatchObject({ state: 'failed', error: 'Could not connect to gone.example' })
+  })
 })
 
 describe('marks', () => {

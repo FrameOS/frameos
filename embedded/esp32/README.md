@@ -2729,6 +2729,18 @@ Three rules guard that server, whichever port it is on:
   browser tab left polling with an old password spends the ten too: close it.
 - **JSON nested deeper than 32 levels is refused** (see "One scene at a time").
 
+### Certificate authorities
+
+The firmware trusts ESP-IDF's "common" list (43 roots) and the roots in
+`extra_ca_roots.pem`, which is for a public CA that is not in the list and that
+a scene needs, about 0.7 KB a root. A host whose CA is in neither cannot be
+reached: the scene reads "This frame does not trust the certificate of
+<host>", and the request is not tried a second time, as a connect that was
+refused at once otherwise is. A host changes its CA when it likes:
+`www.gutenberg.org` moved to SSL.com in October 2026, and until 2026.12.5 the
+ePub reader's list of books stood still for 38 seconds a page, its eleven
+covers refused four times each, and its books came from the mirror alone.
+
 ### Certificate dates
 
 A certificate's validity dates are checked (`CONFIG_MBEDTLS_HAVE_TIME_DATE`,
