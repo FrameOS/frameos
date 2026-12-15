@@ -2,12 +2,12 @@
 
 Two native apps, for both control planes: **iOS** (`ios/`, SwiftUI,
 `docs/ios-app.md`) and **Android** (`android/`, Kotlin and Compose,
-`docs/android-app.md`, which says how far it is: its screens come after the
-part this page is about). Each signs in to **FrameOS Cloud** by default and,
-below that, to a **self-hosted backend**, and keeps several accounts side by
-side. It does on a phone what the workspace does, without the diagram editor:
-no node graphs, no code, no app editing. (The Android **frame**,
-`android-frame/`, is another app: it makes an Android device a frame.)
+`docs/android-app.md`). They do the same things. Each signs in to **FrameOS
+Cloud** by default and, below that, to a **self-hosted backend**, and keeps
+several accounts side by side. It does on a phone what the workspace does,
+without the diagram editor: no node graphs, no code, no app editing. (The
+Android **frame**, `android-frame/`, is another app: it makes an Android
+device a frame.)
 
 The apps are clients of the same HTTP API as the shared SPA (`frontend/src`)
 on the backend and on the cloud. The rule that keeps them in step is the

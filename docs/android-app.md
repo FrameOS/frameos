@@ -13,15 +13,10 @@ and no signing key.
 
 ## Where it stands
 
-1. The project, the kit with every corpus passing, CI. **Done.**
-2. Sign-in and accounts on both planes ("Signing in", below). **Done.**
-3. Frames: the list, a frame's page, live updates, FrameOS updates. **Done.**
-4. Scenes, layouts, frame settings, logs and files ("A frame's pages",
-   below). **Done.**
-5. The tabs, Photos, the AI chat, the app's settings, deleting an account
-   ("The tabs", below). **Done.**
-6. A tour that photographs every screen (`TourTest`), the Play listing and
-   the release's APK and bundle (`docs/android-play.md`). **Done.**
+It does what the iOS app does, on both planes. What is left before it is on
+Google Play is the signing keys and the listing (`docs/android-play.md`
+"Before the first upload"); a release attaches no app APK until the keys are
+set.
 
 ## Frames
 
