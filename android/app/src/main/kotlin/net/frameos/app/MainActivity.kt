@@ -20,10 +20,8 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -39,36 +37,6 @@ import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 import net.frameos.kit.core.PlaneKind
 import net.frameos.kit.services.Accounts
-
-/** Where the app is: the frames, a frame's page, the accounts. */
-sealed interface Screen {
-    data object Frames : Screen
-
-    data class FramePage(val frameId: String) : Screen
-
-    data object AccountsPage : Screen
-
-    companion object {
-        private fun write(screen: Screen) = when (screen) {
-            Frames -> "frames"
-            AccountsPage -> "accounts"
-            is FramePage -> "frame:${screen.frameId}"
-        }
-
-        private fun read(text: String): Screen? = when {
-            text == "frames" -> Frames
-            text == "accounts" -> AccountsPage
-            text.startsWith("frame:") -> FramePage(text.removePrefix("frame:"))
-            else -> null
-        }
-
-        /** The back stack as text: it outlives a turn of the phone and Android ending the app in the back. */
-        val stackSaver = listSaver<SnapshotStateList<Screen>, String>(
-            save = { stack -> stack.map(::write) },
-            restore = { saved -> mutableStateListOf<Screen>().apply { addAll(saved.mapNotNull(::read).ifEmpty { listOf(Frames) }) } },
-        )
-    }
-}
 
 class MainActivity : ComponentActivity() {
     private lateinit var webSignIn: ActivityResultLauncher<Intent>
@@ -156,28 +124,39 @@ class MainActivity : ComponentActivity() {
     private fun SignedIn(model: AppModel, state: Accounts.State, addAccount: (PlaneKind) -> Unit) {
         val stack = rememberSaveable(saver = Screen.stackSaver) { mutableStateListOf<Screen>(Screen.Frames) }
         val current = state.current ?: return
+        val nav = remember(stack) { Nav(stack) }
+        // Two accounts' frame 1 are two frames.
+        val frameKey = { frameId: String -> "${current.id}/$frameId" }
+        // A frame's model lives while a page of the frame is on the stack.
+        val frameKeys = stack.filterIsInstance<Screen.OfFrame>().map { frameKey(it.frameId) }.toSet()
+        LaunchedEffect(frameKeys) { model.frameModels.keepOnly(frameKeys) }
+        // The pages' own models are this account's: another one shown starts afresh.
+        val pages = model.pageModels.owner(current.id)
+        LaunchedEffect(current.id) { model.pageModels.keepOnly(setOf(current.id)) }
         NavDisplay(
             backStack = stack,
             onBack = { if (stack.size > 1) stack.removeAt(stack.lastIndex) },
-            entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator(), rememberViewModelStoreNavEntryDecorator()),
+            entryDecorators = listOf(
+                rememberSaveableStateHolderNavEntryDecorator(),
+                rememberViewModelStoreNavEntryDecorator(viewModelStoreOwner = pages),
+            ),
             entryProvider = { screen ->
                 NavEntry(screen) {
+                    val back = { nav.close(screen) }
                     when (screen) {
                         Screen.Frames -> FramesScreen(
                             model, app.accounts, state,
-                            openFrame = { stack.add(Screen.FramePage(it)) },
-                            openAccounts = { stack.add(Screen.AccountsPage) },
+                            openFrame = { nav.open(Screen.FramePage(it)) },
+                            openAccounts = { nav.open(Screen.AccountsPage) },
                             addAccount = addAccount,
                         )
-                        is Screen.FramePage -> {
-                            val page: FrameModel = viewModel { FrameModel(screen.frameId, model) }
-                            FrameScreen(
-                                model, page, current.kind, current.planeLabel,
-                                back = { stack.remove(screen) },
-                                gone = { stack.remove(screen) },
-                            )
+                        Screen.AccountsPage -> AccountsScreen(app.accounts, state, back = back, addAccount = addAccount)
+                        is Screen.OfFrame -> {
+                            val page: FrameModel = viewModel(viewModelStoreOwner = model.frameModels.owner(frameKey(screen.frameId)), key = "frame") {
+                                FrameModel(screen.frameId, model)
+                            }
+                            FramePages(screen, model, page, current.kind, current.planeLabel, nav, back)
                         }
-                        Screen.AccountsPage -> AccountsScreen(app.accounts, state, back = { stack.remove(screen) }, addAccount = addAccount)
                     }
                 }
             },

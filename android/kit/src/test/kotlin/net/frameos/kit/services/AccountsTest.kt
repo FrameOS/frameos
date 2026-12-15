@@ -67,10 +67,28 @@ class AccountsTest {
     @Test
     fun `signing in again replaces the account, and forgets the old token`() = runBlocking {
         val accounts = Accounts(prefs, host)
-        val old = signIn("a@example.com").also(accounts::add).account
+        val first = signIn("a@example.com").also(accounts::add)
+        val old = first.account
         val new = signIn("a@example.com").also(accounts::add).account
         assertEquals(listOf(new), accounts.states.value.accounts)
         assertNull(AccountCredentials.load(secrets, old.id))
+        // What the old client still does writes nothing over the new session.
+        assertTrue(first.client.retired)
+        assertFalse(accounts.client(new).retired)
+    }
+
+    @Test
+    fun `an account deleted on the plane is forgotten here, with nothing sent`() = runBlocking {
+        val accounts = Accounts(prefs, host)
+        val first = signIn("a@example.com").also(accounts::add)
+        val second = signIn("b@example.com").also(accounts::add)
+        val asked = server.requestCount
+        accounts.deleted(second.account)
+        assertEquals(asked, server.requestCount, "no sign-out: the account is gone")
+        assertEquals(listOf(first.account), accounts.states.value.accounts)
+        assertEquals(first.account, accounts.states.value.current)
+        assertNull(AccountCredentials.load(secrets, second.account.id))
+        assertTrue(second.client.retired)
     }
 
     @Test
@@ -79,7 +97,9 @@ class AccountsTest {
         val first = signIn("a@example.com").also(accounts::add).account
         val second = signIn("b@example.com").also(accounts::add).account
         repeat(2) { answer() }
+        val client = accounts.client(second)
         accounts.signOut(second)
+        assertTrue(client.retired, "nothing it still does puts the credentials back")
         assertEquals(listOf(first), accounts.states.value.accounts)
         assertEquals(first, accounts.states.value.current)
         assertNull(AccountCredentials.load(secrets, second.id))

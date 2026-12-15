@@ -47,5 +47,17 @@
                     android:scheme="https" />
             </intent-filter>
         </activity>
+
+        <!-- A file of the frame's handed to another app (Files, Share): one at
+             a time, from the app's cache, read only by the app it went to. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/shared_files" />
+        </provider>
     </application>
 </manifest>

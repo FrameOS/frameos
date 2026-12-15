@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What the app may hand another app: the one file it is sharing (PickedFiles.kt shareFile). -->
+<paths>
+    <cache-path name="shared" path="shared/" />
+</paths>

@@ -2,12 +2,16 @@ package net.frameos.app
 
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import mockwebserver3.Dispatcher
@@ -22,7 +26,8 @@ import org.junit.runner.RunWith
 
 /**
  * A self-hosted backend through the screens, end to end on the phone: sign
- * in, its frame on the list, the frame's page and Activate, the accounts.
+ * in, its frame on the list, the frame's page, a scene's page and Activate
+ * with a value, the frame's settings, files and logs, the accounts.
  * The backend is a stand-in on the phone itself, over plain http as a home
  * backend is (network_security_config.xml).
  */
@@ -49,6 +54,9 @@ class SignInTest {
             "/api/projects/1/frames/1/states" to """{"sceneId":"clock","states":{}}""",
             "/api/projects/1/frames/1/commands" to """{"commands":[]}""",
             "/api/projects/1/frames/1/event/setCurrentScene" to """{"status":"queued"}""",
+            "/api/projects/1/frames/1/assets" to """{"assets":[{"path":"/srv/assets/notes.txt","size":12,"is_dir":false}]}""",
+            "/api/projects/1/frames/1/logs" to
+                """{"logs":[{"id":1,"frame_id":1,"timestamp":"2026-12-15T10:00:00Z","type":"webhook","line":"{\"event\":\"render:done\"}"}]}""",
         )
         backend.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest) =
@@ -73,6 +81,16 @@ class SignInTest {
      */
     private fun SemanticsNodeInteraction.press() = performSemanticsAction(SemanticsActions.OnClick)
 
+    /** A row of a long page, scrolled to: a list makes only the rows in view. */
+    private fun row(text: String): SemanticsNodeInteraction {
+        // The page before has slid away: one list, one node of that name.
+        compose.waitForIdle()
+        compose.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText(text))
+        return compose.onNodeWithText(text)
+    }
+
+    private fun back() = compose.onNodeWithContentDescription("Back").press()
+
     private fun shows(text: String, seconds: Long = 15, substring: Boolean = false) = compose.waitUntil(seconds * 1_000) {
         compose.onAllNodesWithText(text, substring = substring).fetchSemanticsNodes().isNotEmpty()
     }
@@ -92,11 +110,36 @@ class SignInTest {
         compose.onNodeWithText("Kitchen").press()
         shows("Render")
         shows("Photos")
-        // Clock shows: Photos alone has Activate.
         shows("showing")
-        compose.onNodeWithText("Activate").performScrollTo().press()
+
+        // A scene's page: its form, and Activate with what was typed.
+        row("Photos").press()
+        shows("Album")
+        compose.waitForIdle()
+        compose.onNodeWithText("Album").performTextInput("Holidays")
+        row("Activate").press()
         shows("Queued.", seconds = 10, substring = true)
-        compose.onNodeWithContentDescription("Back").press()
+
+        // The frame's pages.
+        row("Settings").press()
+        shows("Rotation")
+        back()
+        // A sheet opens whole (Button actions' Add), and Cancel closes it.
+        row("Button actions").press()
+        shows("Buttons and swipes")
+        compose.onNodeWithText("Add").press()
+        shows("A swipe", seconds = 5)
+        compose.onNodeWithText("Cancel").press()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("A swipe").fetchSemanticsNodes().isEmpty() }
+        back()
+        row("Files").press()
+        shows("notes.txt")
+        back()
+        row("Logs").press()
+        shows("render:done")
+        back()
+        shows("Render")
+        back()
 
         // The accounts, from the account menu.
         shows("Frames")
@@ -110,6 +153,7 @@ class SignInTest {
 
     private companion object {
         const val KITCHEN = """{"id":1,"name":"Kitchen","status":"ready","width":800,"height":480,"active_scene_id":"clock",
-            "scenes":[{"id":"clock","name":"Clock"},{"id":"photos","name":"Photos"}]}"""
+            "scenes":[{"id":"clock","name":"Clock"},
+                {"id":"photos","name":"Photos","fields":[{"name":"album","label":"Album","type":"string","access":"public"}]}]}"""
     }
 }

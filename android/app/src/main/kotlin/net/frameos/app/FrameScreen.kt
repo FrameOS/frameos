@@ -99,13 +99,21 @@ object UpdateWords {
 
 /**
  * A frame's page: its picture, what it is doing and the buttons for it, the
- * update waiting, its scenes (which one shows, Activate), what waits for the
- * frame, and what it is. The iOS app's FrameDetailView, for step 3 of
- * docs/android-app.md: a scene's form, settings, logs and files come next.
+ * update waiting, its scenes (which one shows, Activate, each one's page),
+ * its layouts, what waits for the frame, the pages of its settings, files,
+ * logs and metrics, and what it is. The iOS app's FrameDetailView.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun FrameScreen(app: AppModel, model: FrameModel, plane: PlaneKind, planeLabel: String, back: () -> Unit, gone: () -> Unit) {
+fun FrameScreen(
+    app: AppModel,
+    model: FrameModel,
+    plane: PlaneKind,
+    planeLabel: String,
+    open: (Screen) -> Unit,
+    back: () -> Unit,
+    gone: () -> Unit,
+) {
     val frame = model.frame
     var renaming by remember { mutableStateOf(false) }
     var asking by rememberSaveable { mutableStateOf<String?>(null) }
@@ -150,7 +158,7 @@ fun FrameScreen(app: AppModel, model: FrameModel, plane: PlaneKind, planeLabel: 
                                 .padding(20.dp),
                         ) { top() }
                         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(20.dp)) {
-                            sections(app, model, frame, plane, planeLabel) { asking = it }
+                            sections(app, model, frame, plane, planeLabel, open) { asking = it }
                         }
                     }
                 } else {
@@ -160,7 +168,7 @@ fun FrameScreen(app: AppModel, model: FrameModel, plane: PlaneKind, planeLabel: 
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         item(key = "top") { Box(Modifier.readableWidth()) { top() } }
-                        sections(app, model, frame, plane, planeLabel) { asking = it }
+                        sections(app, model, frame, plane, planeLabel, open) { asking = it }
                     }
                 }
             }
@@ -168,7 +176,7 @@ fun FrameScreen(app: AppModel, model: FrameModel, plane: PlaneKind, planeLabel: 
     }
     if (frame != null) {
         Questions(model, frame, plane, asking, done = { asking = null }, gone = gone)
-        if (renaming) RenameDialog(frame.name, onDismiss = { renaming = false }) { model.rename(it) }
+        if (renaming) NameDialog("Rename frame", frame.name, "Rename", dismiss = { renaming = false }) { model.rename(it) }
     }
 }
 
@@ -198,18 +206,13 @@ private fun Top(app: AppModel, model: FrameModel, frame: Frame, plane: PlaneKind
     }
 }
 
-private fun LazyListScope.section(key: String, title: String?, footer: String? = null, content: @Composable () -> Unit) {
-    item(key = key) {
-        Box(Modifier.readableWidth().padding(top = 24.dp)) { Section(title, footer) { content() } }
-    }
-}
-
 private fun LazyListScope.sections(
     app: AppModel,
     model: FrameModel,
     frame: Frame,
     plane: PlaneKind,
     planeLabel: String,
+    open: (Screen) -> Unit,
     ask: (String) -> Unit,
 ) {
     app.releases?.offer(frame)?.let { offer ->
@@ -273,9 +276,12 @@ private fun LazyListScope.sections(
     }
     for (scene in model.listedScenes) {
         item(key = "scene:${scene.id}") {
-            Box(Modifier.readableWidth()) { SceneRow(app, model, frame, scene) }
+            Box(Modifier.readableWidth()) { SceneRow(app, model, frame, scene) { open(Screen.ScenePage(frame.id, scene.id)) } }
         }
     }
+    row("add-scene") { LinkRow("Add scene", R.drawable.ic_add) { open(Screen.FramePart(frame.id, Screen.Part.ADD_SCENE)) } }
+
+    if (model.layouts.isNotEmpty()) layoutsSection(model, open)
 
     if (model.commands.isNotEmpty()) {
         val asleep = FrameStatus.checkin(frame)?.kind == FrameStatus.Checkin.Kind.SLEEPING
@@ -299,6 +305,17 @@ private fun LazyListScope.sections(
         }
     }
 
+    section("pages") {
+        val part = { part: Screen.Part -> open(Screen.FramePart(frame.id, part)) }
+        LinkRow("Settings", R.drawable.ic_tune) { part(Screen.Part.SETTINGS) }
+        LinkRow("Schedule", R.drawable.ic_calendar) { part(Screen.Part.SCHEDULE) }
+        LinkRow("Button actions", R.drawable.ic_gamepad) { part(Screen.Part.BUTTONS) }
+        if (hasMicrophone(frame, plane)) LinkRow("Voice chat", R.drawable.ic_mic) { part(Screen.Part.VOICE) }
+        LinkRow("Files", R.drawable.ic_folder) { open(Screen.FilesPage(frame.id, "")) }
+        LinkRow("Logs", R.drawable.ic_logs) { part(Screen.Part.LOGS) }
+        LinkRow("Metrics", R.drawable.ic_chart) { part(Screen.Part.METRICS) }
+    }
+
     section("about", "About") {
         Fact("Device", deviceWords(frame))
         val width = frame.width
@@ -313,27 +330,19 @@ private fun LazyListScope.sections(
     item(key = "end") { Box(Modifier.padding(bottom = 24.dp)) }
 }
 
-@Composable
-private fun Fact(label: String, value: String) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label)
-        Text(value, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
 private fun deviceWords(frame: Frame): String {
     frame.hardware["board"].string?.takeIf { it.isNotEmpty() }?.let { return it }
     (frame.device ?: frame.hardware["device"].string)?.takeIf { it.isNotEmpty() }?.let { return it }
     return if (frame.isEmbedded) "ESP32" else frame.mode ?: "Raspberry Pi"
 }
 
-/** A scene on the frame's list: its last picture, its name, what is up with it, and Activate. */
+/** A scene on the frame's list: its last picture, its name, what is up with it, and Activate; a tap opens its page. */
 @Composable
-private fun SceneRow(app: AppModel, model: FrameModel, frame: Frame, scene: InstalledScene) {
+private fun SceneRow(app: AppModel, model: FrameModel, frame: Frame, scene: InstalledScene, open: () -> Unit) {
     val active = model.isActive(scene)
     val service = app.service
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        Modifier.fillMaxWidth().clickable(onClickLabel = "Open ${scene.name}", onClick = open).padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -436,33 +445,5 @@ private fun Questions(model: FrameModel, frame: Frame, plane: PlaneKind, asking:
         ) { model.delete(gone) }
         else -> return
     }
-    AlertDialog(
-        onDismissRequest = done,
-        title = { Text(question.title) },
-        text = { Text(question.text) },
-        confirmButton = {
-            TextButton(onClick = {
-                done()
-                question.action()
-            }) { Text(question.button, color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold) }
-        },
-        dismissButton = { TextButton(onClick = done) { Text("Cancel") } },
-    )
-}
-
-@Composable
-private fun RenameDialog(current: String, onDismiss: () -> Unit, rename: (String) -> Unit) {
-    var name by rememberSaveable { mutableStateOf(current) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Rename frame") },
-        text = { OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true) },
-        confirmButton = {
-            TextButton(onClick = {
-                onDismiss()
-                rename(name)
-            }, enabled = name.isNotBlank()) { Text("Rename") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+    ConfirmDialog(question.title, question.text, question.button, done, question.action)
 }
