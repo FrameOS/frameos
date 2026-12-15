@@ -448,8 +448,10 @@ static const char *ask_plane(const char *url, const char *auth, bool backend, co
     return error;
 }
 
-/* The scenes on the frame that came from the store, read again. A scene whose
- * content is what was read last time is not opened. */
+/* The scenes on the frame that came from the store, read again: off the scene
+ * index, which says it of each. An entry from a firmware before 2026.12.5 does
+ * not: its file is read, once, and the index told (fos_scenes_keep_origins).
+ * A scene whose content is what was read last time is not opened either. */
 static bool scan_origins(void)
 {
     bool changed = false;
@@ -459,6 +461,7 @@ static bool scan_origins(void)
     /* Zeroed: the rows are compared whole with the last read's. */
     if (found != NULL) memset(found, 0, sizeof(origin_t) * FOS_SCENE_STORE_SCENES);
     int count = 0;
+    bool learned = false;
     const cJSON *entry = NULL;
     cJSON_ArrayForEach(entry, cJSON_GetObjectItem(index, "scenes")) {
         const cJSON *id = cJSON_GetObjectItem(entry, "id");
@@ -468,6 +471,14 @@ static bool scan_origins(void)
         snprintf(row->id, sizeof(row->id), "%s", id->valuestring);
         row->hash = cJSON_IsNumber(hash) ? hash->valuedouble : -1;
         row->store[0] = '\0';
+        const char *store = cJSON_GetStringValue(cJSON_GetObjectItem(entry, "store"));
+        if (store != NULL) {
+            snprintf(row->store, sizeof(row->store), "%s", store);
+            const cJSON *version = cJSON_GetObjectItem(entry, "v");
+            row->v = cJSON_IsNumber(version) ? version->valueint : 0;
+            count++;
+            continue;
+        }
         lock();
         int kept = fos_store_origin_find(S->origins, S->origin_count, row->id, row->hash);
         if (kept >= 0) *row = S->origins[kept];
@@ -478,11 +489,13 @@ static bool scan_origins(void)
             /* Not read: asked again at the next scan, not taken for a scene
              * from no store. */
             if (json == NULL) row->hash = -1;
+            else learned = true;
             free(json);
         }
         count++;
     }
     cJSON_Delete(index);
+    if (learned) fos_scenes_keep_origins(found, count);
     lock();
     if (found != NULL) {
         /* What the app is told changed: the store's rows, in order. */

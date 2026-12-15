@@ -757,7 +757,7 @@ static void test_the_index_stays_readable(void)
 /* A full set of scenes that each keep the most the index takes of one (a
  * 127-character id, a 256-byte name, a kilobyte of icon, a category and the
  * file types of 128 bytes, "WxH" of 32) is still an index every reader
- * takes: what FOS_SCENE_STORE_SCENES may be is bounded by this (some 470 KB
+ * takes: what FOS_SCENE_STORE_SCENES may be is bounded by this (some 485 KB
  * of FOS_SCENE_STORE_MAX_BYTES at 256 scenes). Only escapes go past it, and
  * those are refused (test_the_index_stays_readable). */
 static void test_a_full_set_of_the_longest_entries(void)
@@ -788,7 +788,8 @@ static void test_a_full_set_of_the_longest_entries(void)
         char *scene = texts + (size_t)i * SCENE_LEN;
         int len = snprintf(scene, SCENE_LEN,
                            "{\"id\":\"%s\",\"name\":\"%s\",\"refreshInterval\":3600,\"settings\":{\"icon\":\"%s\","
-                           "\"category\":\"%s\",\"opens\":\"%s\",\"windowSize\":\"%s\"}}",
+                           "\"category\":\"%s\",\"opens\":\"%s\",\"windowSize\":\"%s\"},"
+                           "\"origin\":{\"storeSceneId\":\"0b1e8a52-6f0e-4a33-9f39-7a0d0b0b0a01\",\"version\":\"1000\"}}",
                            id, name, icon, text, text, size);
         CHECK(len > 0 && len < SCENE_LEN);
         puts[i] = (fos_scene_store_put_t){scene, (size_t)len};
@@ -809,6 +810,80 @@ static void test_a_full_set_of_the_longest_entries(void)
     free(entries);
     free(puts);
     free(texts);
+}
+
+/* The store scene an entry says its scene came from; NULL when it says nothing. */
+static bool origin_is(const char *scene_id, const char *store, int version)
+{
+    cJSON *index = fos_scene_store_read_index();
+    const cJSON *entry = NULL, *found = NULL;
+    cJSON_ArrayForEach(entry, cJSON_GetObjectItem(index, "scenes")) {
+        if (strcmp(cJSON_GetObjectItem(entry, "id")->valuestring, scene_id) == 0) found = entry;
+    }
+    const char *kept = cJSON_GetStringValue(cJSON_GetObjectItem(found, "store"));
+    const cJSON *v = cJSON_GetObjectItem(found, "v");
+    bool ok = found != NULL && (store == NULL ? kept == NULL : kept != NULL && strcmp(kept, store) == 0) &&
+              (cJSON_IsNumber(v) ? v->valueint : 0) == version;
+    cJSON_Delete(index);
+    return ok;
+}
+
+/* Where a scene came from is in its entry (the scene store and the frame
+ * page's updates ask it of every scene): no file is read for it. */
+static void test_origin_in_the_index(void)
+{
+#define STORE_ID "0b1e8a52-6f0e-4a33-9f39-7a0d0b0b0a01"
+    fresh_dir();
+    fos_scene_store_result_t result;
+    CHECK(put_one("{\"id\":\"a\",\"origin\":{\"href\":\"x\",\"storeSceneId\":\"" STORE_ID "\",\"version\":\"12\"}}", &result) == FOS_SCENE_STORE_OK);
+    CHECK(origin_is("a", STORE_ID, 12));
+    CHECK(put_one("{\"id\":\"b\",\"origin\":{\"storeSceneId\":\"" STORE_ID "\",\"version\":3}}", &result) == FOS_SCENE_STORE_OK);
+    CHECK(origin_is("b", STORE_ID, 3));
+    /* From no store, which is said too; an app's origin is not the scene's. */
+    CHECK(put_one("{\"id\":\"own\",\"apps\":{\"x\":{\"origin\":{\"storeSceneId\":\"" STORE_ID "\"}}}}", &result) == FOS_SCENE_STORE_OK);
+    CHECK(origin_is("own", "", 0));
+    CHECK(put_one("{\"id\":\"long\",\"origin\":{\"storeSceneId\":\"" STORE_ID "-and-more\"}}", &result) == FOS_SCENE_STORE_OK);
+    CHECK(origin_is("long", "", 0));
+
+    /* An index from before: its entries say nothing, until they are told. */
+    cJSON *index = fos_scene_store_read_index();
+    double hash[2] = {0, 0};
+    cJSON *entry = NULL;
+    cJSON_ArrayForEach(entry, cJSON_GetObjectItem(index, "scenes")) {
+        cJSON_DeleteItemFromObject(entry, "store");
+        cJSON_DeleteItemFromObject(entry, "v");
+        const char *id = cJSON_GetObjectItem(entry, "id")->valuestring;
+        if (strcmp(id, "a") == 0) hash[0] = cJSON_GetObjectItem(entry, "hash")->valuedouble;
+        if (strcmp(id, "own") == 0) hash[1] = cJSON_GetObjectItem(entry, "hash")->valuedouble;
+    }
+    char *text = cJSON_PrintUnformatted(index);
+    cJSON_Delete(index);
+    write_text("scene-index.json", text);
+    cJSON_free(text);
+    CHECK(origin_is("a", NULL, 0) && origin_is("own", NULL, 0));
+    fos_store_origin_t rows[4];
+    memset(rows, 0, sizeof(rows));
+    strcpy(rows[0].id, "a");
+    strcpy(rows[0].store, STORE_ID);
+    rows[0].hash = hash[0];
+    rows[0].v = 12;
+    strcpy(rows[1].id, "own");
+    rows[1].hash = hash[1];
+    strcpy(rows[2].id, "b"); /* changed since it was read */
+    strcpy(rows[2].store, STORE_ID);
+    rows[2].hash = 1;
+    strcpy(rows[3].id, "long"); /* not read */
+    rows[3].hash = -1;
+    CHECK(fos_scene_store_keep_origins(rows, 4) == FOS_SCENE_STORE_OK);
+    CHECK(origin_is("a", STORE_ID, 12) && origin_is("own", "", 0));
+    CHECK(origin_is("b", NULL, 0) && origin_is("long", NULL, 0));
+    /* Told twice changes nothing, and a change of another scene keeps it. */
+    rows[0].v = 13;
+    CHECK(fos_scene_store_keep_origins(rows, 4) == FOS_SCENE_STORE_OK);
+    CHECK(origin_is("a", STORE_ID, 12));
+    CHECK(put_one("{\"id\":\"b\"}", &result) == FOS_SCENE_STORE_OK);
+    CHECK(origin_is("a", STORE_ID, 12) && origin_is("b", "", 0));
+#undef STORE_ID
 }
 
 static void test_layouts_and_the_default(void)
@@ -1370,6 +1445,7 @@ static void test_a_set_staged_as_it_arrives(void)
     fos_scene_store_result_t result;
     const char *clock = "{\"apps\":{\"a\":{\"name\":\"not it\",\"sources\":{\"app.ts\":\"{}}\"}}},\"default\":true,"
                         "\"id\":\"clock\",\"name\":\"Cl\\u00f6ck\",\"nodes\":[{\"id\":\"n\"}],"
+                        "\"origin\":{\"storeSceneId\":\"u-1\",\"version\":\"7\",\"sceneId\":\"clock\"},"
                         "\"settings\":{\"category\":\"Real time\",\"icon\":\"M1 2Z\",\"opens\":\"txt\",\"windowSize\":\"800x600\"}}";
     const char *desk = "{\"id\":\"desk\",\"name\":\"Desk\",\"settings\":{\"desktop\":true,\"isLayout\":true}}";
     const char *photo = "{\"id\":\"photo\",\"name\":\"Photo\",\"refreshInterval\":300}";
@@ -1629,6 +1705,7 @@ int main(void)
     test_recover_index_after_power_cut();
     test_the_store_knows_its_slot_files();
     test_old_index_without_bytes();
+    test_origin_in_the_index();
     test_layouts_and_the_default();
     test_window_size_in_the_index();
     test_icon_in_the_index();

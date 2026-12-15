@@ -6,8 +6,9 @@
  *
  * The reader keeps the scene's top-level scalar members (`id`, `name`,
  * `default`, `refreshInterval`, ...) and the scalar members of its `settings`
- * (`isLayout`, `desktop`, `windowSize`, `icon`, `category`, ...) as their own
- * text, in one small JSON object: `{"id":"a","name":"A","settings":{...}}`.
+ * (`isLayout`, `desktop`, `windowSize`, `icon`, `category`, ...) and of its
+ * `origin` (`storeSceneId`, `version`, ...) as their own text, in one small
+ * JSON object: `{"id":"a","name":"A","settings":{...},"origin":{...}}`.
  * cJSON reads that, escapes and all, and the store makes the index entry from
  * it exactly as it does from the whole scene (make_entry). Arrays and objects
  * (nodes, edges, apps, fields) are passed over, and so is a member longer
@@ -32,7 +33,7 @@ typedef struct {
     size_t mark;        /* where the member being kept began: cut back to it when it is dropped */
     int depth;          /* 0 outside the scene's braces */
     int max_depth;
-    int level;          /* the depth whose members are read: 1 the scene's, 2 its settings' */
+    int level;          /* the depth whose members are read: 1 the scene's, 2 its settings' or its origin's */
     uint8_t phase;
     bool in_string, escaped;
     bool keeping;       /* the member being read is copied to `text` */

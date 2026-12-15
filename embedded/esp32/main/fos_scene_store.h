@@ -35,6 +35,8 @@
 
 #include "cJSON.h"
 
+#include "fos_store_scan.h"
+
 /* The most scenes a set holds. What the index keeps of each (its icon is up
  * to a kilobyte) is read whole for every catalog, so this is what bounds a
  * set's count; its bytes are bounded by /state alone. 256 scenes that keep
@@ -245,6 +247,13 @@ char *fos_scene_store_read_scene(const char *scene_id, size_t *out_len);
 /* Point `scene_id` back at `slot` (a scene the runtime refused goes back to
  * the file that worked). */
 fos_scene_store_err_t fos_scene_store_repoint(const char *scene_id, int slot);
+
+/* An entry's `store` and `v` say where its scene came from since 2026.12.5
+ * (the scene store's scene, "" for none, and its version). The entries from
+ * before say nothing: what was read off their files is put in the index here,
+ * in one write, and no file is read for it again. A row whose scene changed
+ * meanwhile is passed over, and so is one that was not read (a hash below 0). */
+fos_scene_store_err_t fos_scene_store_keep_origins(const fos_store_origin_t *rows, int count);
 
 /* Empty every slot file the index does not name, for the next put: the first
  * one each boot lists the directory once (what a crash left, and the spares
